@@ -34,6 +34,7 @@ class LifecycleCoordinator {
     std::function<void()> apply_startup_setting_overrides;
     std::function<void(bool)> reset_project_scoped_state;
     std::function<bool()> skip_workspace_session_restore;
+    std::function<bool()> restore_session_on_launch;
     std::function<bool()> restore_project_persistence;
     std::function<void()> reload_plugins_for_current_project;
     std::function<bool(const std::filesystem::path&, bool, bool)> open_project_tab;

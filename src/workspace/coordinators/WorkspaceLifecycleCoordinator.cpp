@@ -73,16 +73,21 @@ bool LifecycleCoordinator::Initialize(const std::filesystem::path& project_root)
     operations_.reset_project_scoped_state(true);
   }
 
+  const bool restores_layout = operations_.restore_session_on_launch();
   if (!operations_.skip_workspace_session_restore()) {
     util::StartupTrace::Scope restore_workspace_scope("WorkspaceShell::RestoreWorkspaceSession");
-    if (services_.persistence.RestoreWorkspaceSession()) {
+    if (services_.persistence.RestoreWorkspaceSession(
+            restores_layout ? PersistenceCoordinator::StoredWorkspace::EveryProject
+                            : PersistenceCoordinator::StoredWorkspace::ProjectsHoldingUnsavedWork)) {
       return true;
     }
   }
 
   if (project_root.empty()) {
     if (!operations_.skip_workspace_session_restore()) {
-      (void)services_.persistence.RestoreSessionOfNoProject();
+      (void)services_.persistence.RestoreSessionOfNoProject(
+          restores_layout ? PersistenceCoordinator::StoredSession::Always
+                          : PersistenceCoordinator::StoredSession::WhenItHoldsUnsavedWork);
     }
     operations_.reload_plugins_for_current_project();
     return true;
@@ -296,9 +301,10 @@ LifecycleCoordinator& WorkspaceShell::MakeLifecycleCoordinator() {
             ResetProjectScopedState(show_welcome);
           },
           .skip_workspace_session_restore =
+              [this]() { return startup_options_.skip_workspace_session_restore(); },
+          .restore_session_on_launch =
               [this]() {
-                return startup_options_.skip_workspace_session_restore() ||
-                       !SettingFlagEnabled(GetSettingValue("session.restore_on_launch"), true);
+                return SettingFlagEnabled(GetSettingValue("session.restore_on_launch"), true);
               },
           .restore_project_persistence =
               [this]() {

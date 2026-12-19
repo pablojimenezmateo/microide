@@ -301,6 +301,22 @@ is `LocalWriteFaultMatrix/EveryCrashPointOfAnOverwritingTreeOpLeavesTheOldOrTheN
 with both the link and the exchange refused by fault points. Not done because no
 supported setup needs it yet (feature minimalism, 2026-12-19).
 
+### TD-2026-12-19-477 — a safe-mode launch on a project writes away what that project had stored.
+
+`--safe-mode` restores nothing, by contract (`git-workstation-release` spec): a
+project named on its command line opens without its settings, its session and
+the unsaved text that session holds. The shell then persists that project as any
+other (the crash-safety flush, a project switch, quit), so the stored project
+settings, review marks, commit draft and unsaved buffers are overwritten by the
+empty ones. The same launch with `session.restore_on_launch` off was fixed
+(soak a33475791579: the session comes back when it holds unsaved text, the
+settings always); safe mode was left alone because restoring there defeats its
+purpose when a stored record is what breaks the start. The fix that keeps the
+contract is for a project opened in safe mode to write none of the records it
+did not read (`SaveConfigState`, `SaveSessionState`, the crash-safety flush), or
+to set them aside on its first write. It needs a product decision on what safe
+mode should say about unsaved text it is not showing.
+
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and

@@ -8,28 +8,13 @@
 #include "util/InvokeIfSet.h"
 namespace microide::workspace {
 
-namespace {
-
-bool SessionHoldsUnsavedWork(const PersistenceService& persistence, const std::filesystem::path& root) {
-  PersistedProjectSessionState session;
-  if (!persistence.LoadProjectSession(ProjectStateDirectory(root) / "session", &session)) {
-    return false;
-  }
-  return std::any_of(session.groups.begin(), session.groups.end(), [](const PersistedEditorGroupState& group) {
-    return std::any_of(group.tabs.begin(), group.tabs.end(),
-                       [](const PersistedEditorTabState& tab) { return tab.dirty_snapshot; });
-  });
-}
-
-}
-
 std::filesystem::path PersistenceCoordinator::WorkspaceSessionStatePath() const {
   const std::filesystem::path state_root =
       platform::ResolveAppDirectory(platform::UserDirectoryKind::State, "microide");
   return state_root.empty() ? std::filesystem::path{} : state_root / "workspace-session";
 }
 
-bool PersistenceCoordinator::RestoreWorkspaceSession() {
+bool PersistenceCoordinator::RestoreWorkspaceSession(StoredWorkspace restore) {
   util::StartupTrace::Scope trace_scope("WorkspaceShell::RestoreWorkspaceSession");
   const std::filesystem::path session_path = WorkspaceSessionStatePath();
   if (session_path.empty() || operations_.persistence_service == nullptr) {
@@ -49,7 +34,11 @@ bool PersistenceCoordinator::RestoreWorkspaceSession() {
   const bool from_ids = !persisted_session.projects.empty();
   const std::size_t project_count =
       from_ids ? persisted_session.projects.size() : persisted_session.project_roots.size();
+  const bool every_project = restore == StoredWorkspace::EveryProject;
   if (project_count == 0) {
+    if (!every_project && !StoredSessionHoldsUnsavedWork(SessionOfNoProjectPath())) {
+      return false;
+    }
     operations_.reset_project_catalog_to_welcome_state();
     return true;
   }
@@ -70,15 +59,18 @@ bool PersistenceCoordinator::RestoreWorkspaceSession() {
           persisted_session.projects[original_index].local()->root);
       id = project::ProjectId::ForLocal(normalized_root);
     }
+    if (normalized_root.empty()) {
+      continue;
+    }
     std::error_code error;
-    bool root_missing = false;
-    if (normalized_root.empty() || !std::filesystem::exists(normalized_root, error) || error ||
-        !std::filesystem::is_directory(normalized_root, error)) {
-      if (normalized_root.empty() || id.IsRemote() ||
-          !SessionHoldsUnsavedWork(*operations_.persistence_service, normalized_root)) {
-        continue;
-      }
-      root_missing = true;
+    const bool root_missing = !std::filesystem::exists(normalized_root, error) || error ||
+                              !std::filesystem::is_directory(normalized_root, error);
+    if (root_missing && id.IsRemote()) {
+      continue;
+    }
+    if ((root_missing || !every_project) &&
+        !StoredSessionHoldsUnsavedWork(ProjectStateDirectory(normalized_root) / "session")) {
+      continue;
     }
     auto project_state = std::make_unique<ProjectWorkspaceState>();
     project_state->root = normalized_root;
@@ -92,6 +84,9 @@ bool PersistenceCoordinator::RestoreWorkspaceSession() {
   }
 
   if (context_.project_catalog.entries.empty()) {
+    if (!every_project) {
+      return false;
+    }
     operations_.reset_project_catalog_to_welcome_state();
     return true;
   }

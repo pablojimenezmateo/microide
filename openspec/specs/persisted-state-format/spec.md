@@ -44,6 +44,22 @@ A project session SHALL carry the unsaved text of every loaded file buffer, whic
 - **WHEN** the session holds the same unsaved file in an editor record and in a compare record
 - **THEN** the restore SHALL give both tabs one shared buffer
 
+### Requirement: Unsaved text comes back whether or not the session is restored
+
+`session.restore_on_launch` SHALL decide only whether a launch reopens the last run's projects, tabs and layout. With it off, a launch SHALL still restore the session of every project of the last run that holds unsaved text, and of the window with no project when that holds unsaved text; a project opened without restoring its session SHALL still restore it when it holds unsaved text, and SHALL apply its stored project settings. Safe mode restores nothing.
+
+#### Scenario: A crash with session restore off
+- **WHEN** `session.restore_on_launch` is off, a buffer of a project is unsaved, and the editor is killed after the crash-safety flush and started again in another folder
+- **THEN** the launch SHALL open that project with the buffer's unsaved text, marked unsaved, and SHALL not reopen a project of the last run that holds none
+
+#### Scenario: A project named on the command line
+- **WHEN** `session.restore_on_launch` is off and the editor is started on a project whose session holds unsaved text
+- **THEN** the project SHALL open with that text, marked unsaved
+
+#### Scenario: Nothing unsaved
+- **WHEN** `session.restore_on_launch` is off and no session of the last run holds unsaved text
+- **THEN** the launch SHALL open its folder with none of the tabs it had, and with the project settings stored for it
+
 #### Scenario: A diff that cannot be rebuilt
 - **WHEN** a compare record carries an unsaved buffer and the compare tab cannot be rebuilt
 - **THEN** the restore SHALL open an editor tab on the buffer's file holding the unsaved text, and SHALL NOT drop it

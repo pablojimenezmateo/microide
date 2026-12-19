@@ -774,7 +774,8 @@ std::span<const SettingSpec> BuiltinSettingSpecs() {
       SettingSpec{
           .id = "session.restore_on_launch",
           .label = "Restore Session on Launch",
-          .description = "Reopen the previous projects, tabs, and layout when the app starts.",
+          .description = "Reopen the previous projects, tabs, and layout when the app starts. "
+                         "Unsaved text comes back either way.",
           .type = SettingType::Bool,
           .scope = SettingScope::User,
           .default_bool = true,

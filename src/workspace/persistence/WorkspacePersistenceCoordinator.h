@@ -65,11 +65,13 @@ class PersistenceCoordinator {
   bool RestoreConfigState();
   void SaveConfigState() const;
   void MaterializeCanonicalPreferences();
-  bool RestoreSessionState();
-  bool RestoreSessionOfNoProject();
+  enum class StoredSession { Always, WhenItHoldsUnsavedWork };
+  bool RestoreSessionState(StoredSession restore = StoredSession::Always);
+  bool RestoreSessionOfNoProject(StoredSession restore = StoredSession::Always);
   void SaveSessionState();
   bool SaveTerminalLayout(const std::filesystem::path& root, TerminalLayoutRecord layout);
-  bool RestoreWorkspaceSession();
+  enum class StoredWorkspace { EveryProject, ProjectsHoldingUnsavedWork };
+  bool RestoreWorkspaceSession(StoredWorkspace restore = StoredWorkspace::EveryProject);
   void SaveWorkspaceSession() const;
 
   static void SetMaxDirtySnapshotBytesForTesting(std::size_t bytes);
@@ -77,6 +79,9 @@ class PersistenceCoordinator {
  private:
   std::filesystem::path SessionStatePath() const;
   std::filesystem::path WorkspaceSessionStatePath() const;
+  std::filesystem::path SessionOfNoProjectPath() const;
+  static bool HoldsUnsavedWork(const PersistedProjectSessionState& session);
+  bool StoredSessionHoldsUnsavedWork(const std::filesystem::path& session_path) const;
   std::filesystem::path DebugStatePath() const;
   void SaveDebugState();
   void RestoreDebugState();

@@ -13,6 +13,13 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **A pane whose only file is gone no longer comes back empty.** Restoring a
   session closed the tabs of files deleted since, but kept their pane, empty,
   beside the others.
+- **Turning off Restore Session on Launch no longer loses unsaved text or
+  project settings.** Quitting keeps unsaved text for the next start without
+  asking, but with the setting off the next start dropped it, after a crash
+  as well, and opened its folder without the project's own settings, review
+  marks and commit draft, which the next save then wrote away. Now the setting
+  decides only whether the last projects, tabs and layout come back: a project
+  holding unsaved text reopens with it, and a project's settings always apply.
 - **Reopening a remote project on another machine no longer brings back
   terminals that were closed.** A host terminal recorded by this machine's
   last session is reopened only when the host still lists it. One closed from

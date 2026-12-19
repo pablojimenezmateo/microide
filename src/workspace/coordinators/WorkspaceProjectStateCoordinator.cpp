@@ -324,17 +324,20 @@ bool WorkspaceShell::InitializeCurrentProject(const project::ProjectId& id,
         "WorkspaceShell::InitializeCurrentProject::ApplyEditorPreferences");
     ApplyEditorPreferences(context_.current_project_state.focused_group().welcome_surface.viewport);
   }
-  if (restore_persistence) {
+  const bool stored_state_applies = restore_persistence || !startup_options_.safe_mode;
+  if (stored_state_applies) {
     util::PerformanceTrace::Scope scope(
         "WorkspaceShell::InitializeCurrentProject::RestoreConfigState");
     persistence.RestoreConfigState();
   }
 
   bool restored_session = false;
-  if (restore_persistence) {
+  if (stored_state_applies) {
     util::PerformanceTrace::Scope scope(
         "WorkspaceShell::InitializeCurrentProject::RestoreSessionState");
-    restored_session = persistence.RestoreSessionState();
+    restored_session = persistence.RestoreSessionState(
+        restore_persistence ? PersistenceCoordinator::StoredSession::Always
+                            : PersistenceCoordinator::StoredSession::WhenItHoldsUnsavedWork);
   }
   if (root_missing) {
     Notify(NotificationService::Request{
@@ -346,7 +349,7 @@ bool WorkspaceShell::InitializeCurrentProject(const project::ProjectId& id,
         .sticky = true,
     });
   }
-  if (restore_persistence && restored_session) {
+  if (restored_session) {
     if (context_.current_project_state.terminal_tabs.empty() && !root_missing) {
       util::PerformanceTrace::Scope scope(
           "WorkspaceShell::InitializeCurrentProject::OpenDefaultTerminal");

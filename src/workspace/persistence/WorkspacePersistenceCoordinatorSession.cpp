@@ -185,9 +185,26 @@ std::filesystem::path PersistenceCoordinator::SessionStatePath() const {
   if (!CurrentProjectState().root.empty()) {
     return operations_.project_state_directory() / "session";
   }
+  return SessionOfNoProjectPath();
+}
+
+std::filesystem::path PersistenceCoordinator::SessionOfNoProjectPath() const {
   const std::filesystem::path workspace_session = WorkspaceSessionStatePath();
   return workspace_session.empty() ? std::filesystem::path{}
                                    : workspace_session.parent_path() / "no-project-session";
+}
+
+bool PersistenceCoordinator::HoldsUnsavedWork(const PersistedProjectSessionState& session) {
+  return std::any_of(session.groups.begin(), session.groups.end(), [](const PersistedEditorGroupState& group) {
+    return std::any_of(group.tabs.begin(), group.tabs.end(),
+                       [](const PersistedEditorTabState& tab) { return tab.dirty_snapshot; });
+  });
+}
+
+bool PersistenceCoordinator::StoredSessionHoldsUnsavedWork(const std::filesystem::path& session_path) const {
+  PersistedProjectSessionState session;
+  return !session_path.empty() && operations_.persistence_service != nullptr &&
+         operations_.persistence_service->LoadProjectSession(session_path, &session) && HoldsUnsavedWork(session);
 }
 
 std::optional<TabEntry> PersistenceCoordinator::RestoreCompareTab(
@@ -329,8 +346,8 @@ std::optional<TabEntry> PersistenceCoordinator::RestoreMergeTab(
   return merge_tab;
 }
 
-bool PersistenceCoordinator::RestoreSessionOfNoProject() {
-  if (!CurrentProjectState().root.empty() || !RestoreSessionState()) {
+bool PersistenceCoordinator::RestoreSessionOfNoProject(StoredSession restore) {
+  if (!CurrentProjectState().root.empty() || !RestoreSessionState(restore)) {
     return false;
   }
   operations_.apply_editor_preferences_to_all_tabs();
@@ -338,7 +355,7 @@ bool PersistenceCoordinator::RestoreSessionOfNoProject() {
   return true;
 }
 
-bool PersistenceCoordinator::RestoreSessionState() {
+bool PersistenceCoordinator::RestoreSessionState(StoredSession restore) {
   util::StartupTrace::Scope trace_scope("WorkspaceShell::RestoreSessionState");
   util::PerformanceTrace::Scope perf_scope("WorkspaceShell::RestoreSessionState");
   const std::filesystem::path session_path = SessionStatePath();
@@ -364,6 +381,9 @@ bool PersistenceCoordinator::RestoreSessionState() {
     if (!operations_.persistence_service->LoadProjectSession(session_path, &persisted_session)) {
       return false;
     }
+  }
+  if (restore == StoredSession::WhenItHoldsUnsavedWork && !HoldsUnsavedWork(persisted_session)) {
+    return false;
   }
 
   auto& state = CurrentProjectState();
@@ -451,6 +471,20 @@ void DropUnrestorableReadingViews(std::vector<EditorGroup>& groups) {
   }
 }
 
+void CloseGroupsRestoredEmpty(ProjectWorkspaceState& state) {
+  for (std::size_t g = state.editor_groups.size(); g-- > 0 && state.editor_groups.size() > 1;) {
+    if (!state.editor_groups[g].open_tabs.empty()) {
+      continue;
+    }
+    state.editor_groups.erase(state.editor_groups.begin() + static_cast<std::ptrdiff_t>(g));
+    state.editor_split.RemoveLeaf(g);
+    if (state.focused_group_index > g) {
+      --state.focused_group_index;
+    }
+  }
+  state.focused_group_index = std::min(state.focused_group_index, state.editor_groups.size() - 1);
+}
+
 }
 
 std::optional<TabEntry> PersistenceCoordinator::RebuildTab(
@@ -471,20 +505,6 @@ std::optional<TabEntry> PersistenceCoordinator::RebuildTab(
     return RestoreMergeTab(persisted_tab, state.root);
   } else if (persisted_tab.kind == TabKindName(TabEntry::Kind::Settings)) {
     return MakeToolTab(TabEntry::Kind::Settings);
-void CloseGroupsRestoredEmpty(ProjectWorkspaceState& state) {
-  for (std::size_t g = state.editor_groups.size(); g-- > 0 && state.editor_groups.size() > 1;) {
-    if (!state.editor_groups[g].open_tabs.empty()) {
-      continue;
-    }
-    state.editor_groups.erase(state.editor_groups.begin() + static_cast<std::ptrdiff_t>(g));
-    state.editor_split.RemoveLeaf(g);
-    if (state.focused_group_index > g) {
-      --state.focused_group_index;
-    }
-  }
-  state.focused_group_index = std::min(state.focused_group_index, state.editor_groups.size() - 1);
-}
-
   } else if (persisted_tab.kind == TabKindName(TabEntry::Kind::Shortcuts)) {
     return MakeToolTab(TabEntry::Kind::Shortcuts);
   } else if (persisted_tab.kind == kPersistedReadingViewKind) {
@@ -583,6 +603,7 @@ void PersistenceCoordinator::RestoreEditorGroups(
   }
   state.focused_group_index =
       std::min(persisted_session.focused_group_index, state.editor_groups.size() - 1);
+  CloseGroupsRestoredEmpty(state);
 }
 
 void PersistenceCoordinator::RestoreSessionLayout(
@@ -603,7 +624,6 @@ void PersistenceCoordinator::RestoreSessionLayout(
                                   static_cast<std::uint8_t>(DebugPaneMode::Breakpoints)
                               ? static_cast<DebugPaneMode>(persisted_session.right_pane_mode)
                               : DebugPaneMode::CallStack;
-  CloseGroupsRestoredEmpty(state);
   if (persisted_session.right_pane_collapsed_sections.has_value()) {
     SetDebugPaneCollapsedSectionBits(state.debug_pane, *persisted_session.right_pane_collapsed_sections);
   }

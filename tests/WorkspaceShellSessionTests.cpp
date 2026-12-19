@@ -3195,6 +3195,137 @@ void TestWorkspaceShellADiffsUnsavedTextWithNoProjectOutlivesAProjectOpenedOverI
   loose.ExpectTheUnsavedTextIsBack(shell, "once the project is closed again");
 }
 
+struct LaunchWithSessionRestoreOff {
+  TemporaryDirectory temp_dir;
+  std::filesystem::path edited_root = temp_dir.path() / "edited";
+  std::filesystem::path edited_file = edited_root / "draft.txt";
+  std::filesystem::path clean_root = temp_dir.path() / "clean";
+  std::filesystem::path clean_file = clean_root / "kept.txt";
+  std::filesystem::path launch_root = temp_dir.path() / "launch";
+  std::filesystem::path launch_file = launch_root / "other.txt";
+  std::filesystem::path xdg_state_home = temp_dir.path() / "xdg-state-home";
+  std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
+  std::filesystem::path home = (WriteFile(edited_file, "draft\n"), WriteFile(clean_file, "kept\n"),
+                                WriteFile(launch_file, "other\n"), std::filesystem::create_directories(xdg_state_home),
+                                std::filesystem::create_directories(xdg_config_home),
+                                std::filesystem::create_directories(temp_dir.path() / "home"), temp_dir.path() / "home");
+  ScopedEnvVar scoped_home{"HOME", home.string()};
+  ScopedAppHomes scoped_app_homes{xdg_state_home, xdg_config_home};
+
+  static void TurnRestoreOff(WorkspaceShell& shell) {
+    Expect(WorkspaceShellTestAccess::SetSettingValue(shell, "session.restore_on_launch", "false"),
+           "Restore Session on Launch turns off");
+    WorkspaceShellTestAccess::SaveUserConfig(shell);
+  }
+
+  void OpenWithOneFile(WorkspaceShell& shell, const std::filesystem::path& root,
+                       const std::filesystem::path& file) const {
+    Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), root.filename().string() + " opens");
+    WorkspaceShellTestAccess::OpenFile(shell, file);
+  }
+
+  void TypeInTheEditedProject(WorkspaceShell& shell) const {
+    OpenWithOneFile(shell, edited_root, edited_file);
+    Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "unsaved "), "an edit that is not saved");
+  }
+
+  static void CrashWithTheSessionStaged(WorkspaceShell& shell) {
+    WorkspaceShellTestAccess::SaveWorkspaceSession(shell);
+    WorkspaceShellTestAccess::FlushSessionStateForCrashSafety(shell);
+  }
+
+  void ExpectTheUnsavedTextIsBack(WorkspaceShell& shell, const std::string& when) const {
+    Expect(WorkspaceShellTestAccess::ProjectCount(shell) == 1 &&
+               WorkspaceShellTestAccess::ProjectRoot(shell) == edited_root.lexically_normal(),
+           when + ": the project holding unsaved text is the one open (" +
+               WorkspaceShellTestAccess::ProjectRoot(shell).string() + ", " +
+               std::to_string(WorkspaceShellTestAccess::ProjectCount(shell)) + " open)");
+    const editor::TextViewport& editor = WorkspaceShellTestAccess::ActiveEditor(shell);
+    Expect(editor.path() == edited_file.lexically_normal() && editor.dirty() &&
+               editor.lines().LineView(0) == "unsaved draft",
+           when + ": its buffer holds the unsaved text");
+  }
+};
+
+void TestWorkspaceShellUnsavedTextComesBackAtALaunchThatDoesNotRestoreTheSession() {
+  const LaunchWithSessionRestoreOff launch;
+  {
+    WorkspaceShell shell;
+    launch.OpenWithOneFile(shell, launch.clean_root, launch.clean_file);
+    launch.TypeInTheEditedProject(shell);
+    launch.TurnRestoreOff(shell);
+    launch.CrashWithTheSessionStaged(shell);
+  }
+  WorkspaceShell relaunched;
+  WorkspaceShellTestAccess::SetWindowSize(relaunched, 1280, 720);
+  Expect(relaunched.Initialize(launch.launch_root), "the launch from another folder");
+  launch.ExpectTheUnsavedTextIsBack(relaunched, "started in another folder");
+}
+
+void TestWorkspaceShellUnsavedTextComesBackInANamedProjectThatDoesNotRestoreItsSession() {
+  const LaunchWithSessionRestoreOff launch;
+  {
+    WorkspaceShell shell;
+    launch.TypeInTheEditedProject(shell);
+    launch.TurnRestoreOff(shell);
+    launch.CrashWithTheSessionStaged(shell);
+  }
+  WorkspaceShell relaunched;
+  WorkspaceShellTestAccess::SetWindowSize(relaunched, 1280, 720);
+  microide::workspace::WorkspaceStartupOptions options;
+  options.project_path = launch.edited_root;
+  relaunched.SetStartupOptions(std::move(options));
+  Expect(relaunched.Initialize(launch.edited_root), "the launch that names the project");
+  launch.ExpectTheUnsavedTextIsBack(relaunched, "named on the command line");
+}
+
+void TestWorkspaceShellALaunchThatDoesNotRestoreTheSessionStartsCleanAndKeepsProjectSettings() {
+  const LaunchWithSessionRestoreOff launch;
+  {
+    WorkspaceShell shell;
+    launch.OpenWithOneFile(shell, launch.clean_root, launch.clean_file);
+    launch.OpenWithOneFile(shell, launch.launch_root, launch.launch_file);
+    WorkspaceShellTestAccess::SetSettingsWriteScope(shell, microide::workspace::SettingScope::Project);
+    Expect(WorkspaceShellTestAccess::SetSettingValue(shell, "editor.tab_size", "3"), "a project setting");
+    WorkspaceShellTestAccess::SetSettingsWriteScope(shell, microide::workspace::SettingScope::User);
+    launch.TurnRestoreOff(shell);
+    WorkspaceShellTestAccess::SaveConfigState(shell);
+    WorkspaceShellTestAccess::SaveSessionState(shell);
+    WorkspaceShellTestAccess::SaveWorkspaceSession(shell);
+  }
+  {
+    WorkspaceShell relaunched;
+    WorkspaceShellTestAccess::SetWindowSize(relaunched, 1280, 720);
+    Expect(relaunched.Initialize(launch.launch_root), "the launch in the project's folder");
+    Expect(WorkspaceShellTestAccess::ProjectCount(relaunched) == 1 &&
+               WorkspaceShellTestAccess::ProjectRoot(relaunched) == launch.launch_root.lexically_normal(),
+           "only the launch folder is open: no project of the last run comes back");
+    Expect(WorkspaceShellTestAccess::FocusedGroupOpenTabCount(relaunched) == 0, "with none of its tabs");
+    Expect(WorkspaceShellTestAccess::GetSettingValue(relaunched, "editor.tab_size") == std::optional<std::string>("3"),
+           "and its own settings still apply");
+    WorkspaceShellTestAccess::SaveConfigState(relaunched);
+    WorkspaceShellTestAccess::SaveSessionState(relaunched);
+  }
+  WorkspaceShell later;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(later, launch.launch_root, true, false), "the project opens again");
+  Expect(WorkspaceShellTestAccess::GetSettingValue(later, "editor.tab_size") == std::optional<std::string>("3"),
+         "the clean launch did not write the project's settings away");
+}
+
+void TestWorkspaceShellUnsavedTextWithNoProjectComesBackAtALaunchThatDoesNotRestoreTheSession() {
+  const LooseDiffWithNoProject loose;
+  {
+    WorkspaceShell shell;
+    loose.EditTheRightSide(shell);
+    LaunchWithSessionRestoreOff::TurnRestoreOff(shell);
+    LaunchWithSessionRestoreOff::CrashWithTheSessionStaged(shell);
+  }
+  WorkspaceShell relaunched;
+  WorkspaceShellTestAccess::SetWindowSize(relaunched, 1280, 720);
+  Expect(relaunched.Initialize(loose.root), "the launch from a folder");
+  loose.ExpectTheUnsavedTextIsBack(relaunched, "with session restore off");
+}
+
 void TestWorkspaceShellRestoreSessionKeepsADiffsUnsavedTextWhenTheDiffIsGone() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -4900,6 +5031,48 @@ void TestWorkspaceShellRestoreSessionSharesADirtyBufferAcrossPanes() {
          "an edit in one restored pane shows in the other");
 }
 
+void TestWorkspaceShellAPaneWhoseOnlyFileIsGoneDoesNotComeBackEmpty() {
+  using microide::workspace::EditorSplitOrientation;
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path kept = root / "kept.txt";
+  const std::filesystem::path removed = root / "removed.txt";
+  WriteFile(kept, "kept\n");
+  WriteFile(removed, "removed\n");
+  const std::filesystem::path home = temp_dir.path() / "home";
+  const std::filesystem::path xdg_state_home = temp_dir.path() / "xdg-state-home";
+  const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
+  std::filesystem::create_directories(home);
+  std::filesystem::create_directories(xdg_state_home);
+  std::filesystem::create_directories(xdg_config_home);
+  ScopedEnvVar scoped_home("HOME", home.string());
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::OpenFile(shell, kept);
+  WorkspaceShellTestAccess::OpenFile(shell, removed);
+  Expect(WorkspaceShellTestAccess::SplitEditorGroup(shell, EditorSplitOrientation::Vertical),
+         "the second pane holds removed.txt alone");
+  Expect(WorkspaceShellTestAccess::EditorGroupCount(shell) == 2 && WorkspaceShellTestAccess::GroupTabCount(shell, 0) == 2 &&
+             WorkspaceShellTestAccess::GroupTabCount(shell, 1) == 1,
+         "two tabs on the left, one on the right");
+  WorkspaceShellTestAccess::SaveSessionState(shell);
+  std::filesystem::remove(removed);
+
+  WorkspaceShell restored;
+  WorkspaceShellTestAccess::SetProjectRoot(restored, root);
+  Expect(WorkspaceShellTestAccess::RestoreSessionState(restored), "the session restores");
+  WorkspaceShellTestAccess::ActivateCurrentTabAfterStateLoad(restored);
+  Expect(WorkspaceShellTestAccess::EditorGroupCount(restored) == 1,
+         "the pane whose only file is gone is closed, not restored empty beside the other (" +
+             std::to_string(WorkspaceShellTestAccess::EditorGroupCount(restored)) + " panes)");
+  Expect(WorkspaceShellTestAccess::EditorSplit(restored).leaf_count() == 1, "and the split has one leaf");
+  Expect(WorkspaceShellTestAccess::GroupTabCount(restored, 0) == 1 &&
+             WorkspaceShellTestAccess::FocusedGroupIndex(restored) == 0,
+         "the file that is still there is the one tab, in the focused pane");
+}
+
 void TestWorkspaceShellRestoreSessionPreservesNestedEditorSplitShape() {
   using microide::workspace::EditorSplitOrientation;
   TemporaryDirectory temp_dir;
@@ -5031,48 +5204,6 @@ void TestWorkspaceShellClosePromotesDeferredTabWithRestoredViewState() {
   const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
   std::filesystem::create_directories(home);
   std::filesystem::create_directories(xdg_state_home);
-void TestWorkspaceShellAPaneWhoseOnlyFileIsGoneDoesNotComeBackEmpty() {
-  using microide::workspace::EditorSplitOrientation;
-  TemporaryDirectory temp_dir;
-  const std::filesystem::path root = temp_dir.path() / "project";
-  const std::filesystem::path kept = root / "kept.txt";
-  const std::filesystem::path removed = root / "removed.txt";
-  WriteFile(kept, "kept\n");
-  WriteFile(removed, "removed\n");
-  const std::filesystem::path home = temp_dir.path() / "home";
-  const std::filesystem::path xdg_state_home = temp_dir.path() / "xdg-state-home";
-  const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
-  std::filesystem::create_directories(home);
-  std::filesystem::create_directories(xdg_state_home);
-  std::filesystem::create_directories(xdg_config_home);
-  ScopedEnvVar scoped_home("HOME", home.string());
-  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
-
-  WorkspaceShell shell;
-  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
-  WorkspaceShellTestAccess::OpenFile(shell, kept);
-  WorkspaceShellTestAccess::OpenFile(shell, removed);
-  Expect(WorkspaceShellTestAccess::SplitEditorGroup(shell, EditorSplitOrientation::Vertical),
-         "the second pane holds removed.txt alone");
-  Expect(WorkspaceShellTestAccess::EditorGroupCount(shell) == 2 && WorkspaceShellTestAccess::GroupTabCount(shell, 0) == 2 &&
-             WorkspaceShellTestAccess::GroupTabCount(shell, 1) == 1,
-         "two tabs on the left, one on the right");
-  WorkspaceShellTestAccess::SaveSessionState(shell);
-  std::filesystem::remove(removed);
-
-  WorkspaceShell restored;
-  WorkspaceShellTestAccess::SetProjectRoot(restored, root);
-  Expect(WorkspaceShellTestAccess::RestoreSessionState(restored), "the session restores");
-  WorkspaceShellTestAccess::ActivateCurrentTabAfterStateLoad(restored);
-  Expect(WorkspaceShellTestAccess::EditorGroupCount(restored) == 1,
-         "the pane whose only file is gone is closed, not restored empty beside the other (" +
-             std::to_string(WorkspaceShellTestAccess::EditorGroupCount(restored)) + " panes)");
-  Expect(WorkspaceShellTestAccess::EditorSplit(restored).leaf_count() == 1, "and the split has one leaf");
-  Expect(WorkspaceShellTestAccess::GroupTabCount(restored, 0) == 1 &&
-             WorkspaceShellTestAccess::FocusedGroupIndex(restored) == 0,
-         "the file that is still there is the one tab, in the focused pane");
-}
-
   std::filesystem::create_directories(xdg_config_home);
   ScopedEnvVar scoped_home("HOME", home.string());
   ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
@@ -5169,6 +5300,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellRestoreSessionPreservesEditorGroupSplit);
   AddTest(tests, "WorkspaceShell/RestoreSessionSharesADirtyBufferAcrossPanes",
           TestWorkspaceShellRestoreSessionSharesADirtyBufferAcrossPanes);
+  AddTest(tests, "WorkspaceShell/APaneWhoseOnlyFileIsGoneDoesNotComeBackEmpty",
+          TestWorkspaceShellAPaneWhoseOnlyFileIsGoneDoesNotComeBackEmpty);
   AddTest(tests, "WorkspaceShell/RestoreSessionPreservesNestedEditorSplitShape",
           TestWorkspaceShellRestoreSessionPreservesNestedEditorSplitShape);
   AddTest(tests, "WorkspaceShell/TheLiveDockKeepsItsFoldPerProjectAcrossARestart",
@@ -5234,6 +5367,14 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellADiffsUnsavedTextWithNoProjectComesBackAtAFirstLaunch);
   AddTest(tests, "WorkspaceShell/ADiffsUnsavedTextWithNoProjectOutlivesAProjectOpenedOverIt",
           TestWorkspaceShellADiffsUnsavedTextWithNoProjectOutlivesAProjectOpenedOverIt);
+  AddTest(tests, "WorkspaceShell/UnsavedTextComesBackAtALaunchThatDoesNotRestoreTheSession",
+          TestWorkspaceShellUnsavedTextComesBackAtALaunchThatDoesNotRestoreTheSession);
+  AddTest(tests, "WorkspaceShell/UnsavedTextComesBackInANamedProjectThatDoesNotRestoreItsSession",
+          TestWorkspaceShellUnsavedTextComesBackInANamedProjectThatDoesNotRestoreItsSession);
+  AddTest(tests, "WorkspaceShell/ALaunchThatDoesNotRestoreTheSessionStartsCleanAndKeepsProjectSettings",
+          TestWorkspaceShellALaunchThatDoesNotRestoreTheSessionStartsCleanAndKeepsProjectSettings);
+  AddTest(tests, "WorkspaceShell/UnsavedTextWithNoProjectComesBackAtALaunchThatDoesNotRestoreTheSession",
+          TestWorkspaceShellUnsavedTextWithNoProjectComesBackAtALaunchThatDoesNotRestoreTheSession);
   AddTest(tests, "WorkspaceShell/ACrashRestoredBufferDoesNotOverwriteAChangeMadeWhileDown",
           TestWorkspaceShellACrashRestoredBufferDoesNotOverwriteAChangeMadeWhileDown);
   AddTest(tests, "WorkspaceShell/CrashSafetyFlushTimerArmsOnEdit",
@@ -5300,8 +5441,6 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellMergeResultDragSelectionTracksPointer);
   AddTest(tests, "WorkspaceShell/MergeResultDragSelectionSurvivesLeavingThePane",
           TestWorkspaceShellMergeResultDragSelectionSurvivesLeavingThePane);
-  AddTest(tests, "WorkspaceShell/APaneWhoseOnlyFileIsGoneDoesNotComeBackEmpty",
-          TestWorkspaceShellAPaneWhoseOnlyFileIsGoneDoesNotComeBackEmpty);
   AddTest(tests, "WorkspaceShell/MergeDividerDragUpdatesPaneFractions",
           TestWorkspaceShellMergeDividerDragUpdatesPaneFractions);
   AddTest(tests, "WorkspaceShell/MergeWheelScrollsRows",
