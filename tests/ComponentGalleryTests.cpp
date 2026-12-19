@@ -1561,6 +1561,91 @@ void TestABadgesCountFitsItsFillAndSitsInItsMiddle() {
   }
 }
 
+void TestAToolbarGlyphIsDrawnWholeOrNotAtAll() {
+  EnsureDummySdlVideoInitialized();
+  const Theme theme = render::MakeDefaultTheme();
+  const TextRenderer text;
+  SoftwareCanvas canvas(96, 96);
+  const SDL_FPoint origin{32.0f, 32.0f};
+  constexpr int kLargest = 30;
+  const bool recording = render::PaintOverrunRecordingEnabled();
+  render::SetPaintOverrunRecording(true);
+  for (int index = 1; index <= static_cast<int>(workspace::ToolbarGlyph::Sync); ++index) {
+    const workspace::ToolbarGlyph glyph = static_cast<workspace::ToolbarGlyph>(index);
+    const std::string name = "glyph " + std::to_string(index);
+    const auto paint = [&](float w, float h) {
+      SDL_SetRenderDrawColor(canvas.renderer(), 0, 0, 0, 255);
+      SDL_RenderClear(canvas.renderer());
+      (void)render::TakePaintOverruns();
+      workspace::PaintToolbarButton(
+          canvas.renderer(),
+          workspace::ToolbarButtonPaint{.rect = SDL_FRect{origin.x, origin.y, w, h}, .glyph = glyph}, theme, text);
+      return render::TakePaintOverruns().empty();
+    };
+    const auto inked = [&](float w, float h) {
+      for (int y = 0; y < static_cast<int>(h); ++y) {
+        for (int x = 0; x < static_cast<int>(w); ++x) {
+          const SDL_Color pixel =
+              canvas.PixelAt(static_cast<int>(origin.x) + x, static_cast<int>(origin.y) + y);
+          if (pixel.r != 0 || pixel.g != 0 || pixel.b != 0) {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+    for (int w = 1; w <= kLargest; ++w) {
+      for (int h = 1; h <= kLargest; ++h) {
+        Expect(paint(static_cast<float>(w), static_cast<float>(h)),
+               name + " draws inside a " + std::to_string(w) + "x" + std::to_string(h) +
+                   " button or not at all (soak 599992b401d6)");
+      }
+    }
+    const SDL_FPoint smallest = workspace::SmallestButtonHolding(glyph);
+    if (smallest.x <= 0.0f) {
+      continue;
+    }
+    Expect(paint(smallest.x, smallest.y) && inked(smallest.x, smallest.y),
+           name + " is drawn in the smallest button said to hold it");
+    Expect(paint(smallest.x - 1.0f, static_cast<float>(kLargest)) && !inked(smallest.x - 1.0f, kLargest),
+           name + " is left out of a button one pixel too narrow");
+    Expect(paint(static_cast<float>(kLargest), smallest.y - 1.0f) && !inked(kLargest, smallest.y - 1.0f),
+           name + " is left out of a button one pixel too short");
+  }
+  render::SetPaintOverrunRecording(recording);
+}
+
+void TestAnEditorBannerInANarrowPaneDrawsInsideItsStrip() {
+  EnsureDummySdlVideoInitialized();
+  const Theme theme = render::MakeDefaultTheme();
+  const TextRenderer text;
+  SoftwareCanvas canvas(400, 96);
+  using Kind = workspace::EditorBannerState::Kind;
+  const bool recording = render::PaintOverrunRecordingEnabled();
+  render::SetPaintOverrunRecording(true);
+  for (const Kind kind : {Kind::ExternalChange, Kind::OpenFailed}) {
+    for (int width = 1; width <= 320; ++width) {
+      workspace::PreparedFrameState::EditorAreaChromePaint::Banner banner;
+      banner.shown = true;
+      banner.strip = SDL_FRect{40.0f, 32.0f, static_cast<float>(width), ui::kHeaderHeight};
+      banner.message = "main.cpp changed on disk.";
+      banner.tone = workspace::EditorBannerTone(kind);
+      banner.buttons = workspace::ComputeEditorBannerButtonRects(banner.strip, workspace::EditorBannerButtonsFor(kind));
+      banner.dismiss_hovered = true;
+      (void)render::TakePaintOverruns();
+      workspace::PaintEditorBanner(canvas.renderer(), banner, theme, text);
+      std::string outside;
+      for (const render::PaintOverrun& overrun : render::TakePaintOverruns()) {
+        outside += " [" + overrun.element + " drew x=" + std::to_string(overrun.draw_logical.x) + " w=" +
+                   std::to_string(overrun.draw_logical.w) + "]";
+      }
+      Expect(outside.empty(), "a banner " + std::to_string(width) +
+                                  " wide draws nothing outside its strip (soak 5a99491ab1b0):" + outside);
+    }
+  }
+  render::SetPaintOverrunRecording(recording);
+}
+
 void TestAGlyphToggleDrawsOffMutedAndOnPrimary() {
   EnsureDummySdlVideoInitialized();
   const Theme theme = render::MakeDefaultTheme();
@@ -1627,6 +1712,9 @@ void RegisterComponentGalleryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ComponentGallery/RendersEveryComponentInsideItsElement",
           TestGalleryRendersEveryComponentInsideItsElement);
   AddTest(tests, "ComponentGallery/HoldsEveryGlyphPrimitive", TestGalleryHoldsEveryGlyphPrimitive);
+  AddTest(tests, "ComponentGallery/AToolbarGlyphIsDrawnWholeOrNotAtAll", TestAToolbarGlyphIsDrawnWholeOrNotAtAll);
+  AddTest(tests, "ComponentGallery/AnEditorBannerInANarrowPaneDrawsInsideItsStrip",
+          TestAnEditorBannerInANarrowPaneDrawsInsideItsStrip);
   AddTest(tests, "ComponentGallery/AGlyphToggleDrawsOffMutedAndOnPrimary", TestAGlyphToggleDrawsOffMutedAndOnPrimary);
   AddTest(tests, "ComponentGallery/EveryRailGlyphDeclaresItsFirstInkedRow", TestEveryRailGlyphDeclaresItsFirstInkedRow);
   AddTest(tests, "ComponentGallery/ARailBadgeNeverCoversItsGlyph", TestARailBadgeNeverCoversItsGlyph);

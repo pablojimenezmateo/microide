@@ -40,6 +40,8 @@ void PrepareToolbarPaint(util::InlineVector<ToolbarButtonPaint, kMaxToolbarButto
                          const std::optional<SDL_FPoint>& pointer,
                          bool overflow_menu_open);
 
+SDL_FPoint SmallestButtonHolding(ToolbarGlyph glyph);
+
 std::uint64_t ToolbarButtonFingerprint(const ToolbarButtonPaint& button, std::uint64_t style);
 
 void PaintToolbarButton(SDL_Renderer* renderer,

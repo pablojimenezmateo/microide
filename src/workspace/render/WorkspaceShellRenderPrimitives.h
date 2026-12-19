@@ -878,9 +878,9 @@ inline void DrawCommentGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_
   }
   render::GlyphPen pen(renderer, color);
   const GlyphCenter c = CenterOfGlyph(rect);
-  pen.Outline(SDL_FRect{c.x - 5.0f, c.y - 4.0f, 11.0f, 7.0f});
-  pen.Line(c.x - 2.0f, c.y + 3.0f, c.x - 4.0f, c.y + 5.0f);
-  pen.Line(c.x - 2.0f, c.y - 1.0f, c.x + 2.0f, c.y - 1.0f);
+  pen.Outline(SDL_FRect{c.x - 5.0f, c.y - 5.0f, 11.0f, 7.0f});
+  pen.Line(c.x - 2.0f, c.y + 2.0f, c.x - 4.0f, c.y + 4.0f);
+  pen.Line(c.x - 2.0f, c.y - 2.0f, c.x + 2.0f, c.y - 2.0f);
 }
 
 inline void DrawSyncGlyph(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {

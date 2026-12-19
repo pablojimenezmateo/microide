@@ -36,7 +36,8 @@ void PaintEditorBanner(SDL_Renderer* renderer, const PreparedFrameState::EditorA
     DrawTextAction(text_renderer, renderer, theme, buttons.rects[i], buttons.buttons[i].label,
                    TextActionState{.hovered = banner.hovered[i]});
   }
-  DrawHoverableCloseGlyph(renderer, buttons.dismiss, banner.dismiss_hovered, theme.text_secondary, theme.text_primary);
+  DrawStripTabCloseGlyph(renderer, strip, buttons.dismiss, banner.dismiss_hovered, theme.text_secondary,
+                         theme.text_primary);
 }
 
 }

@@ -59,6 +59,11 @@ void DrawToolbarGlyph(SDL_Renderer* renderer, ToolbarGlyph glyph, const SDL_FRec
   }
 }
 
+bool HoldsItsGlyph(const ToolbarButtonPaint& button) {
+  const SDL_FPoint smallest = SmallestButtonHolding(button.glyph);
+  return button.rect.w >= smallest.x && button.rect.h >= smallest.y;
+}
+
 bool PaintsAsGlyph(const ToolbarButtonPaint& button) {
   return button.glyph != ToolbarGlyph::None && button.kind != ToolbarItemKind::Primary;
 }
@@ -91,6 +96,37 @@ void PrepareToolbarPaint(util::InlineVector<ToolbarButtonPaint, kMaxToolbarButto
         .active = overflow_menu_open,
     });
   }
+}
+
+SDL_FPoint SmallestButtonHolding(ToolbarGlyph glyph) {
+  switch (glyph) {
+    case ToolbarGlyph::Back:
+    case ToolbarGlyph::ChevronRight:
+      return SDL_FPoint{5.0f, 9.0f};
+    case ToolbarGlyph::ChevronUp:
+    case ToolbarGlyph::ChevronDown:
+      return SDL_FPoint{7.0f, 5.0f};
+    case ToolbarGlyph::Close:
+      return SDL_FPoint{7.0f, 7.0f};
+    case ToolbarGlyph::Collapse:
+    case ToolbarGlyph::Plus:
+    case ToolbarGlyph::Sync:
+      return SDL_FPoint{9.0f, 9.0f};
+    case ToolbarGlyph::Comment:
+      return SDL_FPoint{11.0f, 10.0f};
+    case ToolbarGlyph::Discard:
+      return SDL_FPoint{11.0f, 9.0f};
+    case ToolbarGlyph::Ellipsis:
+      return SDL_FPoint{10.0f, 2.0f};
+    case ToolbarGlyph::Replace:
+      return SDL_FPoint{11.0f, 11.0f};
+    case ToolbarGlyph::ReplaceAll:
+      return SDL_FPoint{10.0f, 13.0f};
+    case ToolbarGlyph::Check:
+    case ToolbarGlyph::None:
+      return SDL_FPoint{};
+  }
+  return SDL_FPoint{};
 }
 
 std::uint64_t ToolbarButtonFingerprint(const ToolbarButtonPaint& button, std::uint64_t style) {
@@ -138,7 +174,9 @@ void PaintToolbarButton(SDL_Renderer* renderer,
                         : button.active || (toggle && button.hovered) ? theme.text_primary
                         : toggle                                      ? theme.text_muted
                                                                       : theme.text_secondary;
-  DrawToolbarGlyph(renderer, button.glyph, button.rect, ink);
+  if (HoldsItsGlyph(button)) {
+    DrawToolbarGlyph(renderer, button.glyph, button.rect, ink);
+  }
 }
 
 void PrepareToolbarPaint(util::InlineVector<ToolbarButtonPaint, kMaxToolbarButtons>& paint,
