@@ -5608,6 +5608,156 @@ void TestTextViewportUndoThenRedoIsTheIdentityOverRandomHistories() {
   }
 }
 
+void TestTextViewportUndoThenRedoIsTheIdentityOverEveryEditKind() {
+  constexpr std::uint32_t kRounds = 1500;
+  for (std::uint32_t round = 0; round < kRounds; ++round) {
+    std::uint32_t state = (round + 1) * 2654435761u;
+    const auto next = [&](std::uint32_t bound) {
+      state = state * 1664525u + 1013904223u;
+      return bound == 0 ? 0u : (state >> 8) % bound;
+    };
+    static constexpr const char* kPieces[] = {"x", "ab", "\n", "  ", "foo(bar);\n", "}", "\n\n", "é", "",
+                                              "\t", "你好你好", " ", "(", "\"", "a\nb\nc", "{\n"};
+    TextViewport viewport;
+    viewport.LoadContent("int main() {\n  a;\n\tb;  \n  你好 c;\n}\n\nvoid f(int x) { return; }\n", "/tmp/undo-kinds.cpp");
+    const auto random_position = [&]() {
+      const std::size_t line = next(static_cast<std::uint32_t>(viewport.lines().size()));
+      const std::size_t length = viewport.lines()[line].size();
+      std::size_t column = next(static_cast<std::uint32_t>(length + 1));
+      while (column > 0 && column < length &&
+             (static_cast<unsigned char>(viewport.lines()[line][column]) & 0xC0) == 0x80) {
+        --column;
+      }
+      return TextPosition{line, column};
+    };
+    const auto place = [&](const char* name, std::string& log) {
+      const TextPosition at = random_position();
+      viewport.MoveCursorTo(at.line, at.column);
+      log += std::string(name) + "@" + std::to_string(at.line) + ":" + std::to_string(at.column);
+      if (next(3) == 0) {
+        const TextPosition to = random_position();
+        viewport.MoveCursorTo(to.line, to.column, true);
+        log += " sel->" + std::to_string(to.line) + ":" + std::to_string(to.column);
+      }
+      for (std::uint32_t extra = next(4) == 0 ? 1 + next(3) : 0; extra > 0; --extra) {
+        const TextPosition more = random_position();
+        viewport.AddSecondaryCaret(more.line, more.column);
+        log += " +" + std::to_string(more.line) + ":" + std::to_string(more.column);
+      }
+    };
+    std::string log;
+    const auto fail = [&](const std::string& what, const std::string& before) {
+      Expect(false, "round " + std::to_string(round) + ": " + what + "\n" + log + "--- before\n" + before +
+                        "--- after\n" + viewport.SerializeText());
+    };
+    for (int step = 0; step < 40; ++step) {
+      const std::uint32_t op = next(12);
+      const std::string before_step = viewport.SerializeDocumentText();
+      if (op == 0) {
+        place("type", log);
+        const char* piece = kPieces[next(16)];
+        viewport.InsertText(piece);
+        log += std::string(" '") + piece + "'\n";
+      } else if (op == 1) {
+        place("bs", log);
+        viewport.Backspace();
+        log += "\n";
+      } else if (op == 2) {
+        place("del", log);
+        viewport.DeleteForward();
+        log += "\n";
+      } else if (op == 3) {
+        place("enter", log);
+        viewport.InsertNewline();
+        log += "\n";
+      } else if (op == 4) {
+        place("tab", log);
+        viewport.InsertTab();
+        log += "\n";
+      } else if (op == 5) {
+        place("word", log);
+        const int direction = next(2) == 0 ? -1 : 1;
+        viewport.DeleteWord(direction);
+        log += direction < 0 ? " back\n" : " forward\n";
+      } else if (op == 6) {
+        place("paste", log);
+        const char* piece = kPieces[next(16)];
+        (void)viewport.PasteText(piece);
+        log += std::string(" '") + piece + "'\n";
+      } else if (op == 7) {
+        const std::size_t count = viewport.lines().size();
+        const std::size_t first = next(static_cast<std::uint32_t>(count));
+        const std::size_t last = first + next(static_cast<std::uint32_t>(std::min<std::size_t>(3, count - first) + 1));
+        std::vector<std::string> lines;
+        for (std::uint32_t i = next(3); i > 0; --i) {
+          lines.emplace_back(kPieces[next(2)]);
+        }
+        log += "lines " + std::to_string(first) + "-" + std::to_string(last) + " <- " + std::to_string(lines.size()) + "\n";
+        (void)viewport.ReplaceLines(first, last, std::move(lines), true);
+      } else if (op == 8) {
+        const bool to_crlf = viewport.line_ending() == microide::util::LineEnding::LF;
+        (void)viewport.SetLineEnding(to_crlf ? microide::util::LineEnding::CRLF : microide::util::LineEnding::LF);
+        log += to_crlf ? "eol crlf\n" : "eol lf\n";
+      } else if (op == 9) {
+        const std::uint32_t undos = 1 + next(3);
+        std::uint32_t undone = 0;
+        for (std::uint32_t i = 0; i < undos; ++i) {
+          undone += viewport.Undo() ? 1 : 0;
+        }
+        log += "undo " + std::to_string(undone) + "\n";
+      } else {
+        std::vector<TextPosition> points;
+        const std::uint32_t count = 1 + next(4);
+        for (std::uint32_t i = 0; i < count * 2; ++i) {
+          points.push_back(random_position());
+        }
+        std::sort(points.begin(), points.end(), [](TextPosition a, TextPosition b) {
+          return a.line != b.line ? a.line < b.line : a.column < b.column;
+        });
+        viewport.BeginUndoGroup();
+        for (std::size_t i = points.size(); i >= 2; i -= 2) {
+          const SelectionRange range{points[i - 2], points[i - 1]};
+          if (i < points.size() && !(points[i - 1].line < points[i].line ||
+                                      (points[i - 1].line == points[i].line && points[i - 1].column < points[i].column))) {
+            continue;
+          }
+          const char* piece = kPieces[next(16)];
+          log += "  rr " + std::to_string(range.start.line) + ":" + std::to_string(range.start.column) + "-" +
+                 std::to_string(range.end.line) + ":" + std::to_string(range.end.column) + " '" + piece + "'\n";
+          (void)viewport.ReplaceRange(range, piece, true);
+        }
+        viewport.EndUndoGroup();
+        log += "batch\n";
+      }
+      viewport.ClearSecondaryCarets();
+      if (op != 9 && viewport.SerializeDocumentText() != before_step && viewport.Redo()) {
+        fail("an edit left an older undone edit to redo", before_step);
+        return;
+      }
+      if (next(3) != 0) {
+        continue;
+      }
+      const std::string before = viewport.SerializeDocumentText();
+      const std::uint32_t asked = 1 + next(4);
+      std::uint32_t undone = 0;
+      for (std::uint32_t i = 0; i < asked; ++i) {
+        undone += viewport.Undo() ? 1 : 0;
+      }
+      for (std::uint32_t i = 0; i < undone; ++i) {
+        if (!viewport.Redo()) {
+          fail("redo " + std::to_string(i + 1) + " of " + std::to_string(undone) + " had nothing to redo", before);
+          return;
+        }
+      }
+      log += "check " + std::to_string(undone) + "\n";
+      if (viewport.SerializeDocumentText() != before) {
+        fail(std::to_string(undone) + " undos/redos changed the text", before);
+        return;
+      }
+    }
+  }
+}
+
 }
 
 void TestUndoHistoryEnforcesByteBudget() {
@@ -6368,6 +6518,8 @@ AddTest(tests, "TextViewport/ClangdFormattingEditsUndoAndRedoExactly",
         TestTextViewportClangdFormattingEditsUndoAndRedoExactly);
 AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverRandomHistories",
         TestTextViewportUndoThenRedoIsTheIdentityOverRandomHistories);
+AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
+        TestTextViewportUndoThenRedoIsTheIdentityOverEveryEditKind);
   AddTest(tests, "TextViewport/AppliedEditRecordAnswersForOneStepOnly", TestAppliedEditRecordAnswersForOneStepOnly);
   AddTest(tests, "TextViewport/FormattedTextIsOneUndoStepAndKeepsHistory",
           TestFormattedTextIsOneUndoStepAndKeepsHistory);
