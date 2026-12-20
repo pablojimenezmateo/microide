@@ -178,6 +178,13 @@ void Settle(MiTerminal* terminal, Model& model) {
   FrameInto(terminal, model);
 }
 
+constexpr std::string_view kProgramReady = "ready:";
+
+void AwaitTheProgram(MiTerminal* terminal, Model& model) {
+  Expect(PumpUntil(terminal, model, [](const Model& m) { return m.RowText(0) == kProgramReady; }),
+         [&] { return "the program has set its terminal up and says so: [" + model.RowText(0) + "]"; });
+}
+
 std::vector<unsigned int> Palette() {
   std::vector<unsigned int> palette(frame::kPaletteSlots, 0);
   palette[frame::kPaletteForeground] = kForeground;
@@ -312,14 +319,15 @@ void TestKeysAndPasteReachTheHost() {
 void TestStickyModifiersAndRepeatReachTheHostAsTheEncoderBytes() {
   TemporaryDirectory dir;
   constexpr int kWide = 120;
-  const Terminal terminal = OpenRecording(dir, "", kRows, kWide, "stty raw -echo; exec cat -v");
+  const Terminal terminal =
+      OpenRecording(dir, "", kRows, kWide, "stty raw -echo; printf ready:; exec cat -v");
   if (terminal == nullptr) {
     Expect(false, "the recording opens");
     return;
   }
   Model model;
-  Settle(terminal.get(), model);
-  std::string expected;
+  AwaitTheProgram(terminal.get(), model);
+  std::string expected(kProgramReady);
   const auto expect_sent = [&](std::string_view bytes, std::string_view what) {
     expected += bytes;
     Expect(PumpUntil(terminal.get(), model, [&](const Model& m) { return m.RowText(0) == expected; }),
@@ -381,32 +389,33 @@ void TestStickyModifiersAndRepeatReachTheHostAsTheEncoderBytes() {
 void TestASoftKeyboardNewlineIsEnter() {
   TemporaryDirectory dir;
   const Terminal terminal =
-      OpenRecording(dir, "", kRows, kColumns, "stty -icrnl -icanon -echo; exec cat");
+      OpenRecording(dir, "", kRows, kColumns, "stty -icrnl -icanon -echo; echo ready:; exec cat");
   if (terminal == nullptr) {
     Expect(false, "the recording opens");
     return;
   }
   Model model;
-  Settle(terminal.get(), model);
+  AwaitTheProgram(terminal.get(), model);
   mi_terminal_commit_text(terminal.get(), "one\ntwo\n");
   Expect(PumpUntil(terminal.get(), model,
-                   [](const Model& m) { return m.RowText(0) == "two" && m.RowsEqualTo("one") == 0; }),
+                   [](const Model& m) { return m.RowText(1) == "two" && m.RowsEqualTo("one") == 0; }),
          [&] { return "each newline reaches the host as Enter's carriage return, so on a raw tty \"two\" overwrites "
-                      "\"one\": [" + model.RowText(0) + "] [" + model.RowText(1) + "]"; });
+                      "\"one\": [" + model.RowText(1) + "] [" + model.RowText(2) + "]"; });
 }
 
 void TestAPasteIsBracketedWholeWhenTheProgramAsks() {
   TemporaryDirectory dir;
   const Terminal terminal = OpenRecording(dir, "", kRows, 120,
-                                          "printf '\\033[?2004h'; stty raw -echo; exec cat -v");
+                                          "stty raw -echo; printf '\\033[?2004hready:'; exec cat -v");
   if (terminal == nullptr) {
     Expect(false, "the recording opens");
     return;
   }
   Model model;
-  Settle(terminal.get(), model);
+  AwaitTheProgram(terminal.get(), model);
   mi_terminal_paste(terminal.get(), "one\ntwo\n");
-  Expect(PumpUntil(terminal.get(), model, [](const Model& m) { return m.RowText(0) == "^[[200~one^Mtwo^M^[[201~"; }),
+  Expect(PumpUntil(terminal.get(), model,
+                   [](const Model& m) { return m.RowText(0) == "ready:^[[200~one^Mtwo^M^[[201~"; }),
          [&] { return "the whole paste arrives in one bracket, its newlines as carriage returns inside it: [" +
                       model.RowText(0) + "]"; });
 }
