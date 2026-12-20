@@ -24,7 +24,6 @@ const std::size_t g_big_alloc_threshold = [] {
 }();
 
 constexpr std::size_t kTraceFrames = 24;
-constexpr std::size_t kTraceSkipFrames = 1;
 constexpr std::size_t kTraceBuckets = 65536;
 
 struct TraceBucket {
@@ -77,6 +76,9 @@ std::atomic<std::uint64_t> g_trace_dropped{0};
 std::mutex g_trace_mutex;
 
 thread_local bool t_in_trace = false;
+
+#if MICROIDE_PERF_HARNESS_BUILD
+constexpr std::size_t kTraceSkipFrames = 1;
 
 void RecordAllocationSite(std::size_t size) {
   if (t_in_trace) {
@@ -140,6 +142,7 @@ inline void RecordFree(std::size_t size) {
   ++t_frees;
   t_bytes_freed += static_cast<std::uint64_t>(size);
 }
+#endif
 
 }
 
