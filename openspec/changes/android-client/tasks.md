@@ -53,10 +53,16 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
   - Narrow path done: a flat list (directory, command, ended), attach with a size claim, leave by detaching. Open: grouping by root and who holds it
 - [ ] 4.2 The terminal view: snapshot and damage through the bridge, the desktop's font, scrollback paging
 - [ ] 4.3 Input: soft keyboard, the key row with sticky modifiers, hardware keyboard, paste, selection, link taps, font size
+- [ ] 4.3a A bell on the visible terminal is one short haptic, no sound; one per bell burst (from ConnectBot's bell routing)
 - [ ] 4.4 Open with a size claim; rotate and resize; background and foreground the app
 - [ ] 4.5 New terminal (root or home, login shell or saved command) and close with a question
 - [ ] 4.6 Drop, network change and reattach without losing output
+- [ ] 4.6a The pinned host key records its type with its fingerprint, and the link offers that type first (SSH_OPTIONS_HOSTKEYS), so a host that adds a key type is not reported as changed; the first-connection text names the offered type's file. Phone only: the desktop uses OpenSSH's known_hosts, which is keyed by type (from ConnectBot's per-algorithm known hosts)
 - [ ] 4.7 Attention: the setting, the foreground service, one notification per terminal, the same marks in the list; battery measured over a working day and recorded
+  - The UI counts as visible by ProcessLifecycleOwner start/stop, not by service binding; a bell or attention mark on the visible terminal is 4.3a's haptic, elsewhere a notification
+  - One notification per terminal, tagged by terminal, alerting once, private with a public version, grouped under a summary, with Mark seen and Mute; rebuilt from the posted notifications after a process restart
+  - The trigger is the host's attention marks (OSC 7501) as well as BEL
+  - The foreground service runs only while at least one terminal is watched and stops as soon as none is (no idle grace). Its type is the user's decision at publish time: remoteMessaging is what ConnectBot ships with; dataSync is capped at 6 hours a day from Android 15
 - [ ] 4.8 QA flows on the emulator against a private sshd, with a desktop client attached to the same terminal
 - [ ] 4.9 Signed APK (D10), after the android-client series lands:
   - [x] 4.9a `tools/android/sign-apk.py <keystore>`: assembleRelease, zipalign,
