@@ -1503,6 +1503,37 @@ void TestWorkspaceShellAnAutosaveWritesTheBufferAsItIs() {
 }
 
 
+void TestWorkspaceShellAnAutosaveConvertsNoLineEndings() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file = root / "notes.txt";
+  WriteFile(file, "abc\ndef\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::RegisterLifecycleWakeEvents(shell);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  Expect(WorkspaceShellTestAccess::SetSettingValue(shell, "editor.line_endings", "crlf"),
+         "crlf line endings are settable");
+  WorkspaceShellTestAccess::OpenFile(shell, file);
+  DrainProjectChanges(shell);
+  Expect(WorkspaceShellTestAccess::SetSettingValue(shell, "editor.autosave", "on_focus_change"),
+         "on_focus_change autosave is settable");
+  auto& viewport = WorkspaceShellTestAccess::ActiveEditor(shell);
+  viewport.InsertText("1");
+  viewport.InsertText("\n");
+  const std::string with_both = viewport.SerializeText();
+  viewport.Undo();
+  const std::string with_one = viewport.SerializeText();
+
+  WorkspaceShellTestAccess::MaybeAutosaveDirtyTabs(shell, true);
+
+  Expect(ReadFile(file) == "1abc\ndef\n", "the autosave wrote the buffer's own endings: '" + ReadFile(file) + "'");
+  Expect(viewport.SerializeText() == with_one, "the autosave left the buffer's text alone");
+  Expect(!viewport.dirty(), "the autosaved buffer is clean");
+  viewport.Redo();
+  Expect(viewport.SerializeText() == with_both, "the redo history survived the autosave");
+}
+
 void TestWorkspaceShellADismissedBannerStaysDownForTheChangeItReported() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -1632,6 +1663,7 @@ void TestWorkspaceShellAChangeReachesADiffOpenThroughALink() {
 
 void RegisterExternalRepoChangeTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ExternalRepoChange/AnAutosaveWritesTheBufferAsItIs", TestWorkspaceShellAnAutosaveWritesTheBufferAsItIs);
+  AddTest(tests, "ExternalRepoChange/AnAutosaveConvertsNoLineEndings", TestWorkspaceShellAnAutosaveConvertsNoLineEndings);
   AddTest(tests, "ExternalRepoChange/AutosaveFlushesNonFocusedGroupDirtyTab",
           TestWorkspaceShellAutosaveFlushesNonFocusedGroupDirtyTab);
   AddTest(tests, "ExternalRepoChange/ADismissedBannerStaysDownForTheChangeItReported",

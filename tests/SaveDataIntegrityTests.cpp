@@ -222,6 +222,30 @@ void TestSaveLineEndingOverrideRewritesEndings() {
          "an explicit CRLF save override must rewrite LF endings to CRLF on disk");
 }
 
+void TestASaveWithoutTransformsKeepsTheBuffersEndingsAndItsRedoHistory() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path path = temp_dir.path() / "lf.txt";
+  WriteFile(path, "a\nb\n");
+
+  TextViewport viewport;
+  Expect(viewport.OpenFile(path), "opening the LF file should succeed");
+  viewport.SetSaveLineEnding(microide::util::LineEnding::CRLF);
+  viewport.InsertText("1");
+  viewport.InsertText("\n");
+  const std::string with_both = viewport.SerializeDocumentText();
+  Expect(viewport.Undo(), "undo the line break");
+  Expect(viewport.Save(microide::project::LocalFileWriteGate(), nullptr, TextViewport::SaveTransforms::Skip),
+         "a save without transforms should succeed");
+
+  Expect(ReadFile(path) == "1a\nb\n", "a save without transforms writes the buffer's own endings: '" + ReadFile(path) + "'");
+  Expect(viewport.line_ending() == microide::util::LineEnding::LF, "the buffer keeps its endings");
+  Expect(!viewport.dirty(), "the saved buffer is clean");
+  Expect(viewport.Redo(), "the redo history survived the save");
+  Expect(viewport.SerializeDocumentText() == with_both, "the redo restored the line break");
+  Expect(viewport.Save(microide::project::LocalFileWriteGate()), "an explicit save should succeed");
+  Expect(ReadFile(path) == "1\r\na\r\nb\r\n", "the explicit save converts the endings: '" + ReadFile(path) + "'");
+}
+
 void TestAnUndoNeverCallsABufferCleanInEndingsTheSaveDidNotWrite() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path path = temp_dir.path() / "lf.txt";
@@ -556,6 +580,8 @@ void RegisterSaveDataIntegrityTests(std::vector<TestCase>& tests) {
           TestSavePreservesCrOnlyLineEnding);
   AddTest(tests, "SaveDataIntegrity/SaveLineEndingOverrideRewritesEndings",
           TestSaveLineEndingOverrideRewritesEndings);
+  AddTest(tests, "SaveDataIntegrity/ASaveWithoutTransformsKeepsTheBuffersEndingsAndItsRedoHistory",
+          TestASaveWithoutTransformsKeepsTheBuffersEndingsAndItsRedoHistory);
   AddTest(tests, "SaveDataIntegrity/SavePreservesTrailingNewlinePresence",
           TestSavePreservesTrailingNewlinePresence);
   AddTest(tests, "SaveDataIntegrity/CleanSaveStreamsMultiLineBufferByteExact",

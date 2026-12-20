@@ -24,6 +24,7 @@
 #include <array>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <optional>
 #include <limits>
@@ -31,6 +32,8 @@
 #include <string_view>
 #include <vector>
 #include "WorkspaceShellEventHelpers.h"
+#include <sys/inotify.h>
+#include <unistd.h>
 
 namespace microide::tests {
 namespace {
@@ -5122,6 +5125,38 @@ void TestWorkspaceShellRestoreSessionPreservesNestedEditorSplitShape() {
          "the restored panes should land exactly where they were");
 }
 
+class DirectoryWriteWatch {
+ public:
+  explicit DirectoryWriteWatch(const std::filesystem::path& directory)
+      : descriptor_(::inotify_init1(IN_CLOEXEC | IN_NONBLOCK)) {
+    Expect(descriptor_ >= 0 && ::inotify_add_watch(descriptor_, directory.c_str(), IN_MOVED_TO | IN_CLOSE_WRITE) >= 0,
+           "the directory should be watchable");
+  }
+  DirectoryWriteWatch(const DirectoryWriteWatch&) = delete;
+  DirectoryWriteWatch& operator=(const DirectoryWriteWatch&) = delete;
+  ~DirectoryWriteWatch() { ::close(descriptor_); }
+
+  int WritesOf(std::string_view name) {
+    int writes = 0;
+    alignas(inotify_event) std::array<char, 4096> events{};
+    for (ssize_t size = ::read(descriptor_, events.data(), events.size()); size > 0;
+         size = ::read(descriptor_, events.data(), events.size())) {
+      for (ssize_t offset = 0; offset < size;) {
+        inotify_event event{};
+        std::memcpy(&event, events.data() + offset, sizeof(event));
+        if (event.len > 0 && name == events.data() + offset + sizeof(event)) {
+          ++writes;
+        }
+        offset += static_cast<ssize_t>(sizeof(event) + event.len);
+      }
+    }
+    return writes;
+  }
+
+ private:
+  int descriptor_;
+};
+
 void TestWorkspaceShellAnAutosaveOfAFileInTwoPanesWritesItOnceAndLeavesItSaved() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -5131,8 +5166,6 @@ void TestWorkspaceShellAnAutosaveOfAFileInTwoPanesWritesItOnceAndLeavesItSaved()
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
   WorkspaceShellTestAccess::OpenFile(shell, file);
-  Expect(WorkspaceShellTestAccess::SetSettingValue(shell, "editor.line_endings", "crlf"),
-         "the crlf line ending setting should be settable");
   Expect(WorkspaceShellTestAccess::SetSettingValue(shell, "editor.autosave", "after_delay"),
          "after_delay autosave should be settable");
   auto& editor = WorkspaceShellTestAccess::ActiveEditor(shell);
@@ -5144,10 +5177,13 @@ void TestWorkspaceShellAnAutosaveOfAFileInTwoPanesWritesItOnceAndLeavesItSaved()
   Expect(WorkspaceShellTestAccess::EditorGroupCount(shell) == 2,
          "two groups should each hold a view of the one dirty document");
 
+  DirectoryWriteWatch watch(root);
   WorkspaceShellTestAccess::MaybeAutosaveDirtyTabs(shell, false);
   WorkspaceShellTestAccess::SettleFileWrites(shell);
 
-  Expect(ReadFile(file) == "xone\r\ntwo\r\nthree\r\n", "the autosave should write the buffer with crlf endings");
+  const int writes = watch.WritesOf("CMakeLists.txt");
+  Expect(writes == 1, "the autosave should write the document once, not once per pane: " + std::to_string(writes));
+  Expect(ReadFile(file) == "xone\ntwo\nthree\n", "the autosave should write the buffer as it is");
   Expect(!WorkspaceShellTestAccess::ActiveEditor(shell).dirty(),
          "the buffer the file now holds should read saved, not dirty");
 }

@@ -190,7 +190,7 @@ std::span<const SettingSpec> BuiltinSettingSpecs() {
       SettingSpec{
           .id = "editor.line_endings",
           .label = "Line Endings",
-          .description = "Line ending style used when saving files.",
+          .description = "Line ending style a file gets when you save it (not on autosave).",
           .type = SettingType::Enum,
           .scope = SettingScope::Project,
           .default_bool = false,
@@ -216,7 +216,7 @@ std::span<const SettingSpec> BuiltinSettingSpecs() {
       SettingSpec{
           .id = "editor.autosave",
           .label = "Autosave",
-          .description = "When to save dirty buffers automatically. An autosave writes the buffer as it is: formatting and the save-time whitespace and newline fixes apply to explicit saves only.",
+          .description = "When to save dirty buffers automatically. An autosave writes the buffer as it is: formatting and the save-time whitespace, newline and line-ending fixes apply to explicit saves only.",
           .type = SettingType::Enum,
           .scope = SettingScope::Project,
           .default_bool = false,

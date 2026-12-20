@@ -22,6 +22,13 @@ project (see [README](README.md)); versions track meaningful shipped work.
   the remote project showed; the status bar offered the sign-in but no
   terminal was there. A remote project's state is now acted on only once its
   project is the one shown.
+- **An autosave no longer converts line endings or drops what you could
+  redo.** With `editor.line_endings` or an `.editorconfig` `end_of_line` that
+  differs from the file's own endings, the first autosave converted the
+  buffer, and that conversion counted as a new edit: after an undo, Redo had
+  nothing left. An autosave now writes the buffer exactly as it is; the
+  endings are converted when you save, like the whitespace and final-newline
+  fixes. A note, which is always written as typed, keeps its endings too.
 - **A machine that was busy for a moment no longer reads a remote link as
   faster than it is.** The receiving side acknowledged a transfer part-way
   through reading what had piled up while it was busy, so those bytes looked
