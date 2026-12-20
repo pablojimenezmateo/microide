@@ -353,6 +353,9 @@ void TestBulkBandwidthIgnoresAReaderThatFellBehind() {
   for (int i = 0; i < kChunks; ++i) {
     Expect(sender.Send(FrameType::ProcStdout, Lane::Bulk, 1, chunk), "queue bulk");
   }
+  Expect(WaitUntil([&] { return received.load() >= kChunksBetweenStalls / 2; }, std::chrono::seconds(30),
+                   std::chrono::milliseconds(1)),
+         "the transfer is under way");
   double peak = 0.0;
   Expect(WaitUntil(
              [&] {
