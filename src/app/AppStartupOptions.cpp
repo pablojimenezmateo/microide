@@ -45,7 +45,11 @@ AppStartupParseResult ParseAppStartupOptions(int argc, char** argv) {
       continue;
     }
     if (arg == "--control") {
-      result.options.control_stdout = true;
+      result.options.control = workspace::ControlChannelStart::ForcedWithStdoutMirror;
+      continue;
+    }
+    if (arg == "--control=socket") {
+      result.options.control = workspace::ControlChannelStart::Forced;
       continue;
     }
     if (arg == "--dap-log") {
@@ -77,7 +81,7 @@ AppStartupParseResult ParseAppStartupOptions(int argc, char** argv) {
       return result;
     }
     if (arg == "--help" || arg == "-h") {
-      std::cerr << "usage: microide [--disable-plugins] [--safe-mode] [--control] "
+      std::cerr << "usage: microide [--disable-plugins] [--safe-mode] [--control[=socket]] "
                    "[--set <id> <value>]...\n"
                    "                [--control-spec <file>] [--dap-log[=path]] [--version] "
                    "[project-path]\n"
@@ -87,8 +91,10 @@ AppStartupParseResult ParseAppStartupOptions(int argc, char** argv) {
                    "       microide control-list         running instances + sockets\n"
                    "\n"
                    "--control force-starts the control channel and mirrors responses/events to\n"
-                   "stdout as JSONL (the headless entry point). Otherwise the live channel is\n"
-                   "gated on the `control.enabled` setting (off by default). --set applies a\n"
+                   "stdout as JSONL (the headless entry point); --control=socket force-starts it\n"
+                   "without the mirror, for a driver that uses the socket alone. Otherwise the\n"
+                   "live channel is gated on the `control.enabled` setting (off by default) and\n"
+                   "stops when that setting is switched off. --set applies a\n"
                    "transient (never-persisted) setting override and may be repeated.\n"
                    "\n"
                    "Driving microide from an agent (open files, set breakpoints, run a debug\n"

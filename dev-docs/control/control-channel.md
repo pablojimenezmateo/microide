@@ -17,7 +17,13 @@ vocabulary, not a parallel control path.
   stays running and fully interactive. Because `--control` owns the channel
   lifecycle for the whole run, a live settings change (e.g. a spec's `set-setting
   debug.enabled true`) never tears the socket down — `MaybeStartControlChannel`
-  early-returns when `control_stdout` is set, so the advertised socket persists.
+  early-returns when the channel is forced, so the advertised socket persists.
+- **Forced, socket only: `--control=socket`** — force-starts the channel the same
+  way without the stdout mirror, for a driver that talks to the socket alone and
+  reads the app's log from stdout. The QA driver launches the app this way: its
+  channel is then not `control.enabled`'s to stop, whatever a run does in the
+  Settings view (soak e02c374fd3ee, where a run switched the setting off and cut
+  its own line).
 - **Live channel** — a per-instance AF_UNIX socket. Gated on the
   `control.enabled` setting (off by default); toggling it on starts the listener
   immediately (no restart), because the SDL wake event is always registered and

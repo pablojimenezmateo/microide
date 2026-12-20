@@ -54,7 +54,21 @@ void TestParseControlFlag() {
   auto argv = ArgvFromStrings(args);
   const auto parsed = ParseAppStartupOptions(static_cast<int>(argv.size()), argv.data());
   Expect(parsed.exit_code == 0, "--control should parse cleanly");
-  Expect(parsed.options.control_stdout, "--control should set control_stdout");
+  Expect(parsed.options.control == microide::workspace::ControlChannelStart::ForcedWithStdoutMirror,
+         "--control forces the channel and mirrors it to stdout");
+}
+
+void TestParseControlSocketFlag() {
+  std::vector<std::string> args = {"microide", "--control=socket"};
+  auto argv = ArgvFromStrings(args);
+  const auto parsed = ParseAppStartupOptions(static_cast<int>(argv.size()), argv.data());
+  Expect(parsed.exit_code == 0, "--control=socket should parse cleanly");
+  Expect(parsed.options.control == microide::workspace::ControlChannelStart::Forced,
+         "--control=socket forces the channel without the stdout mirror");
+  std::vector<std::string> other = {"microide", "--control=stdout"};
+  auto other_argv = ArgvFromStrings(other);
+  Expect(ParseAppStartupOptions(static_cast<int>(other_argv.size()), other_argv.data()).exit_code != 0,
+         "any other value of --control is refused, not taken for a project path");
 }
 
 void TestParseSetOverridesAreRepeatable() {
@@ -295,6 +309,7 @@ void RegisterAppStartupOptionsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "AppStartupOptions/ParseDisablePlugins", TestParseDisablePluginsFlag);
   AddTest(tests, "AppStartupOptions/ParseSafeMode", TestParseSafeModeImpliesDisablePlugins);
   AddTest(tests, "AppStartupOptions/ParseControlFlag", TestParseControlFlag);
+  AddTest(tests, "AppStartupOptions/ParseControlSocketFlag", TestParseControlSocketFlag);
   AddTest(tests, "AppStartupOptions/ParseSetOverridesAreRepeatable",
           TestParseSetOverridesAreRepeatable);
   AddTest(tests, "AppStartupOptions/ParseSetMissingTokensFails", TestParseSetMissingTokensFails);

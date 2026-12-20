@@ -27,7 +27,6 @@ from flows_common import close_tool_tab, dismiss, open_file, settings_tab_active
 # Settings the sweep leaves alone, and why: a value here changes what the harness
 # itself stands on, or spawns something.
 SKIP: dict[str, str] = {
-    "control.enabled": "turning the control channel off cuts the driver's own line",
     "terminal.shell": "a different shell for every terminal the suite opens",
     "remote.ssh_command": "no remote host in the local suite",
     "remote.server_command": "no remote host in the local suite",

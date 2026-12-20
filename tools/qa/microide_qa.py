@@ -807,9 +807,8 @@ class App:
     # typed newline chose it, and the app quit cleanly: an "exit (0)" filed as a
     # crash (soak 7ab9a5476905, 43 sightings).
     # Asked before a key that would choose the highlighted row of an open menu or
-    # setting (True: send Escape first). Its argument is True for a key that only
-    # STEPS a selected setting (Left/Right), which no menu row reacts to.
-    activation_guard: Callable[[bool], bool] | None = None
+    # pick (True: send Escape first).
+    activation_guard: Callable[[], bool] | None = None
     # A replay's own verdicts (run.py replay_record): whether it ran to the end
     # of its actions, and where it left the run's path (monkey_model.Divergence).
     replay_completed: bool = False
@@ -1086,7 +1085,10 @@ class App:
         args = [*self._recorder_args(), str(Path(self.binary).absolute())]
         if project is not None:
             args.append(str(Path(project).absolute()))
-        args += ["--set", "control.enabled", "true", *extra_args]
+        # Forced, not `--set control.enabled true`: a channel started from the
+        # setting stops when the setting is switched off, and the monkey found five
+        # ways past the guards to switch it off (soak e02c374fd3ee).
+        args += ["--control=socket", *extra_args]
         with open(self.log_path, "wb") as log:
             # Started in its private work tree, not the driver's directory (the
             # checkout, for the soak): a relative path the app resolves -- a file
@@ -2280,8 +2282,8 @@ class App:
         for key in reversed(modifiers):
             self._x_modifier(key, False)
 
-    def _guard_activation(self, stepping: bool = False) -> None:
-        if self.activation_guard is not None and self.activation_guard(stepping):
+    def _guard_activation(self) -> None:
+        if self.activation_guard is not None and self.activation_guard():
             self.key("Escape")
 
     def key(self, chord: str) -> None:
@@ -2291,8 +2293,6 @@ class App:
         keys = [step.rsplit("+", 1)[-1] or "plus" for step in steps]
         if any(key in _ACTIVATING_KEYS for key in keys):
             self._guard_activation()
-        elif any(key in _STEPPING_KEYS for key in keys):
-            self._guard_activation(stepping=True)
         self._record({"key": chord})
         if self.wayland:
             for step in steps:
@@ -2547,20 +2547,17 @@ class App:
         types '\n' as the Linefeed keysym, which no keyboard sends and SDL drops,
         so a typed command line never ran.
 
-        Under an activation guard each key that activates or steps is checked on
-        its own, just before it: one check for a whole `\n\n\n` let the first Return
-        move the selection onto `control.enabled` and the third switch it off
-        (soak e02c374fd3ee)."""
+        Under an activation guard each key that activates is checked on its own,
+        just before it: after one check for a whole `\n\n\n` the first Return can
+        move the selection onto a row the third then chooses."""
         if self.activation_guard is not None:
             pieces = _guarded_pieces(text)
             if len(pieces) > 1:
                 for piece in pieces:
                     self.type(piece)
                 return
-        if "\n" in text or " " in text:
+        if not _GUARDED_CHARS.isdisjoint(text):
             self._guard_activation()
-        elif not _STEPPING_CHARS.isdisjoint(text):
-            self._guard_activation(stepping=True)
         self._record({"type": text})
         if self.wayland:
             # Key by key, as typed: `key <char>` is a key press with its text, so
@@ -3467,21 +3464,12 @@ _OVERLAP_KINDS = {"button", "sidebar-view", "debug-section", "panel-tab"}
 _FLOATING_PREFIX = "button:notification/"
 # The keys that choose an open menu's highlighted row (App.activation_guard).
 _ACTIVATING_KEYS = {"Return", "KP_Enter", "Enter", "space"}
-# The keys that step or reset the Settings view's selected setting, with or
-# without modifiers -- the value pane reads the key alone (settings_step_selected,
-# settings_reset_selected): they turned `control.enabled` off and cut the driver's
-# own channel -- "no control socket to connect to", soak e02c374fd3ee. Bare
-# Left/Right were guarded and ctrl+Right, shift+Right and the typed `=` of a shell
-# line were not.
-_STEPPING_KEYS = {"Left", "Right", "KP_Left", "KP_Right", "equal", "plus", "minus", "KP_Add", "KP_Subtract",
-                  "Delete", "KP_Delete"}
-_STEPPING_CHARS = frozenset("=+-")
-_GUARDED_CHARS = _STEPPING_CHARS | {"\n", " "}
+_GUARDED_CHARS = frozenset("\n ")
 
 
 def _guarded_pieces(text: str) -> list[str]:
     """`text` cut after each character the activation guard checks, so each piece
-    holds at most one, at its end: "ls -l\n" is "ls ", "-", "l\n"."""
+    holds at most one, at its end: "ls -l\n" is "ls ", "-l\n"."""
     pieces: list[str] = []
     start = 0
     for index, char in enumerate(text):

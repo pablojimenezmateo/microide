@@ -6,6 +6,8 @@
 #include <utility>
 #include <vector>
 
+#include "workspace/WorkspaceStartupOptions.h"
+
 namespace microide::app {
 
 struct AppStartupOptions {
@@ -13,7 +15,7 @@ struct AppStartupOptions {
   bool safe_mode = false;
   std::optional<std::filesystem::path> project_path;
   std::optional<std::filesystem::path> control_spec_path;
-  bool control_stdout = false;
+  workspace::ControlChannelStart control = workspace::ControlChannelStart::FromSetting;
   std::vector<std::pair<std::string, std::string>> setting_overrides;
   std::optional<std::filesystem::path> dap_log_path;
   bool quick_exit_on_shutdown = true;

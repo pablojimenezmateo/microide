@@ -179,40 +179,19 @@ FORBIDDEN_LABELS = ("Quit", "Exit", "Open File…", "Open Folder", "Save As", "C
 # keys). The row of the project itself is. qa scenario git-worktree-switch opens one.
 WORKTREE_PREFIX = "qa-worktree"
 FORBIDDEN_BINDINGS = ("quit", "open-file", "open-folder", "project-open", "save-as")
-# Settings whose rows (and their checkboxes) the pointer must not press: turning
-# `control.enabled` off in the Settings overlay stops the very channel the monkey
-# drives the app through, and every later query fails (seed 1, 2026-10-25).
-FORBIDDEN_SETTINGS = ("control.enabled",)
-# The keys that walk the Settings selection off a row: along its category, then
-# Shift+Tab to the categories (from the rows; from the filter it takes two) and
-# along them, which selects another category's first row.
-SETTING_STEP_OFF_KEYS = ("Down", "Up", "shift+Tab", "Down", "Up", "shift+Tab", "Down", "Up")
-
-
-def _forbidden_setting_selected(ui: dict[str, Any]) -> bool:
-    """Whether the Settings view's selected row -- what a key steps, toggles or
-    resets -- is a forbidden setting. `settings.selected` names it even scrolled
-    out of view, where it has no element: the elements alone missed
-    `control.enabled` selected below the pane's last row, and a key switched the
-    driver's channel off (soak e02c374fd3ee)."""
-    if (ui.get("settings") or {}).get("selected") in FORBIDDEN_SETTINGS:
-        return True
-    return any(element.get("kind") == "setting" and element.get("selected")
-               and element.get("name", "").removeprefix("setting:") in FORBIDDEN_SETTINGS
-               for element in ui.get("elements", []))
 # Commands the default profile's command source never sends: they end the run,
 # re-root the session away from the scratch copy, open a native dialog, or start
 # an external debugger/test process the fixture has no adapter for.
 FORBIDDEN_COMMANDS = {"quit", "project-open", "project-close", "open-file", "open-folder", "save-as",
                       "set-setting", "key", "pointer", "restart"}
 FORBIDDEN_COMMAND_PREFIXES = ("debug-", "tests-", "remote-", "breakpoint-")
-# `set-setting` never touches these: the control channel, the session restore the
+# `set-setting` never touches these: the session restore the
 # kill -9 oracle relies on, and the remote settings that say how a host is
 # reached -- a command or a socket directory of the monkey's choosing would
 # point the app at whatever is there (this user's own server, once: the session
 # runs inside one). The remote tunables (credits, budgets, prediction) are set
 # like any other setting: nothing reached them while every `remote.` was barred.
-FORBIDDEN_SETTING_PREFIXES = ("control.", "session.restore_on_launch", "remote.ssh_command",
+FORBIDDEN_SETTING_PREFIXES = ("session.restore_on_launch", "remote.ssh_command",
                               "remote.server_command", "remote.server_install", "remote.server_socket_dir")
 # Settings drawn more often: the ones whose changes reshape layout and painting.
 INTERESTING_SETTINGS = ("ui.scale", "editor.wrap", "editor.font_size", "editor.colorscheme",
@@ -1099,8 +1078,7 @@ class Monkey:
     def _forbidden(element: dict[str, Any]) -> bool:
         name = element.get("name", "")
         label = element.get("label", "") or name.rsplit("/", 1)[-1]
-        return (name in FORBIDDEN_ELEMENTS or any(label.startswith(bad) for bad in FORBIDDEN_LABELS)
-                or any(setting in name for setting in FORBIDDEN_SETTINGS))
+        return name in FORBIDDEN_ELEMENTS or any(label.startswith(bad) for bad in FORBIDDEN_LABELS)
 
     @classmethod
     def _forbidden_rects(cls, ui: dict[str, Any]) -> list[list[float]]:
@@ -1129,22 +1107,18 @@ class Monkey:
             return False
         return self._inside(self._forbidden_rects(ui), x, y)
 
-    def _activation_chooses_forbidden(self, stepping: bool = False) -> bool:
+    def _activation_chooses_forbidden(self) -> bool:
         """App.activation_guard while the monkey runs: an open menu (the menu bar's,
         a context menu, the overflow popup) whose keyboard selection is a row the
-        run must not choose, a Settings overlay whose selected row is a setting
-        the run must not change (Enter/Space toggle it, Left/Right -- `stepping` --
-        step it: `control.enabled` stepped off cut the driver's own channel, soak
-        e02c374fd3ee, ~1100 sightings), or a pick -- the command palette, the
-        worktree pick -- whose selected row is one (FORBIDDEN_LABELS: Quit, another
-        working tree, which would leave the scratch project)."""
+        run must not choose, or a pick -- the command palette, the worktree pick --
+        whose selected row is one (FORBIDDEN_LABELS: Quit, another working tree,
+        which would leave the scratch project). No setting is barred: the driver's
+        channel is forced (`--control=socket`), so `control.enabled` is the run's to
+        switch like any other (soak e02c374fd3ee, five guards each of which the
+        monkey found a way past)."""
         try:
             ui = self.app.ui()
         except q.QaFailure:
-            return False
-        if _forbidden_setting_selected(ui):
-            return self._leave_a_forbidden_setting(ui)
-        if stepping:
             return False
         # A pick's selected row (the command palette's, the worktree pick's): `q`
         # typed into the palette left Quit selected, and the newlines typed next
@@ -1258,32 +1232,6 @@ class Monkey:
                               clicks=2 if how == "double-drag" else 1)
         return f"text:{how}"
 
-    def _step_off_a_forbidden_setting(self) -> None:
-        """Before a key or typed text: with a forbidden setting's row selected in the
-        Settings view, Enter or Space would toggle it -- seed 1 switched
-        `control.enabled` off that way, after a click that selected the row from
-        empty space beside it."""
-        ui = self._ui()
-        if _forbidden_setting_selected(ui):
-            self._leave_a_forbidden_setting(ui)
-
-    def _leave_a_forbidden_setting(self, ui: dict[str, Any]) -> bool:
-        """Moves the Settings selection off a forbidden row, reading the view after
-        each key; returns whether one is still selected. Up/Down stay inside the
-        category and Escape clears only a filter, so `control.enabled`, the only
-        row of Control, is left by choosing another category: Down, then Escape,
-        left it selected and the space typed next switched it off (soak
-        e02c374fd3ee)."""
-        for key in SETTING_STEP_OFF_KEYS:
-            if not _forbidden_setting_selected(ui):
-                return False
-            self.app.key(key)
-            try:
-                ui = self.app.ui()
-            except q.QaFailure:
-                return True
-        return _forbidden_setting_selected(ui)
-
     def _chord_list(self) -> list[tuple[str, list[str], str, str, bool]]:
         """What the chord source presses: (action key, strokes, binding id,
         binding context, whether a focused terminal takes the chord instead) --
@@ -1308,7 +1256,6 @@ class Monkey:
         return self._chords
 
     def chord_action(self) -> str:
-        self._step_off_a_forbidden_setting()
         key, (_, strokes, binding, context, skips_terminal) = self._pick(
             [(entry[0], entry) for entry in self._chord_list()])
         if binding and binding_applies(context, self.app.last_ui, skips_terminal):
@@ -1347,7 +1294,6 @@ class Monkey:
         return f"cmd:{command.split(' ', 1)[0]}"
 
     def type_action(self) -> str:
-        self._step_off_a_forbidden_setting()
         if self.rng.random() < 0.12:
             self.app.send_line("type " + q.quote_arg(self.rng.choice(PASTE_TEXTS)))
             return "type:paste"

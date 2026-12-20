@@ -110,7 +110,6 @@ open-folder = "opens a native folder dialog; qa scenario native-dialogs"
 save-as = "opens a native save dialog nobody answers under Xvfb, as File/Save As…; qa scenario native-dialogs"
 
 [exclude.settings]
-"control.enabled" = "turning it off ends the channel the monkey drives the app through; qa scenario settings-control"
 "session.restore_on_launch" = "the kill -9 oracle relies on the restore; qa scenario session-restore-off"
 "remote.ssh_command" = "says how a host is reached: a value of the monkey's choosing points the app elsewhere; tools/qa/remote.py"
 "remote.server_command" = "as remote.ssh_command; tools/qa/remote.py"

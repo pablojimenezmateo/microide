@@ -463,7 +463,7 @@ up again. The app installs the `microide-server` beside its binary
 the next one to start.
 
 **What the run never chooses.** Quit, the native dialogs, the window's own
-buttons, `control.enabled` -- and a row of the worktree pick that is another
+buttons -- and a row of the worktree pick that is another
 working tree (`WORKTREE_PREFIX`): choosing it opens that tree as the project
 and the run leaves its scratch copy, as `project-open` would. The pointer is
 kept off those rows (`FORBIDDEN_LABELS`) and a key that would choose one closes

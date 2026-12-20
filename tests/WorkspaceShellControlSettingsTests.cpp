@@ -198,24 +198,32 @@ void TestExplicitProjectWinsOverRestore() {
 }
 
 void TestForceStartedControlChannelSurvivesSettingChange() {
-  TemporaryDirectory temp;
-  ScopedAppHomes homes(temp.path() / "state", temp.path() / "config");
-  std::filesystem::create_directories(temp.path() / "run");
-  ScopedEnvVar xdg_runtime("XDG_RUNTIME_DIR", (temp.path() / "run").string());
+  using microide::workspace::ControlChannelStart;
+  for (const ControlChannelStart start : {ControlChannelStart::ForcedWithStdoutMirror, ControlChannelStart::Forced}) {
+    TemporaryDirectory temp;
+    ScopedAppHomes homes(temp.path() / "state", temp.path() / "config");
+    std::filesystem::create_directories(temp.path() / "run");
+    ScopedEnvVar xdg_runtime("XDG_RUNTIME_DIR", (temp.path() / "run").string());
 
-  WorkspaceShell shell;
-  microide::workspace::WorkspaceStartupOptions options;
-  options.control_stdout = true;
-  shell.SetStartupOptions(std::move(options));
-  shell.Initialize({});
-  shell.ForceStartControlChannel();
-  Expect(WorkspaceShellTestAccess::IsControlChannelRunning(shell),
-         "--control force-starts the control channel socket");
+    WorkspaceShell shell;
+    microide::workspace::WorkspaceStartupOptions options;
+    options.control = start;
+    shell.SetStartupOptions(std::move(options));
+    shell.Initialize({});
+    shell.ForceStartControlChannel();
+    Expect(WorkspaceShellTestAccess::IsControlChannelRunning(shell),
+           "--control force-starts the control channel socket");
 
-  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "set-setting debug.enabled true"),
-         "the live setting change applies");
-  Expect(WorkspaceShellTestAccess::IsControlChannelRunning(shell),
-         "the force-started control channel survives a live settings change");
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "set-setting debug.enabled true"),
+           "the live setting change applies");
+    Expect(WorkspaceShellTestAccess::IsControlChannelRunning(shell),
+           "the force-started control channel survives a live settings change");
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "set-setting control.enabled true") &&
+               WorkspaceShellTestAccess::ExecuteCommandLine(shell, "set-setting control.enabled false"),
+           "the control setting itself can be switched on and off");
+    Expect(WorkspaceShellTestAccess::IsControlChannelRunning(shell),
+           "a forced control channel is not the setting's to stop: switching control.enabled off leaves it running");
+  }
 }
 
 int ConnectControlSocket(const std::filesystem::path& path) {

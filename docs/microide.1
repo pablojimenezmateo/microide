@@ -3,7 +3,7 @@
 microide \- compact native desktop IDE shell
 .SH SYNOPSIS
 .B microide
-[\fB--disable-plugins\fR] [\fB--safe-mode\fR] [\fB--control\fR] [\fB--set\fR \fIid value\fR]... [\fB--control-spec\fR \fIfile\fR] [\fB--version\fR] [\fIproject-path\fR]
+[\fB--disable-plugins\fR] [\fB--safe-mode\fR] [\fB--control\fR[\fB=socket\fR]] [\fB--set\fR \fIid value\fR]... [\fB--control-spec\fR \fIfile\fR] [\fB--version\fR] [\fIproject-path\fR]
 .br
 .B microide control-send
 [\fB--pid\fR \fIn\fR | \fB--socket\fR \fIpath\fR] (\fIcommand\fR... | \fB--query\fR \fIverb\fR | \fB--json\fR \fIobject\fR) [\fB--wait\fR \fIevent\fR] [\fB--timeout\fR \fIsecs\fR]
@@ -37,6 +37,10 @@ Force-start the control channel and mirror every response/event to stdout as
 JSONL (the headless entry point), independent of the
 .B control.enabled
 setting.
+.TP
+.B --control=socket
+Force-start the control channel without the stdout mirror, for a driver that
+uses the socket alone.
 .TP
 .B --set \fIid value\fR
 Apply a transient (never-persisted) setting override. May be repeated.
@@ -82,11 +86,14 @@ the window open to hand control to a human.
 
 Enabling
 --------
-The channel is OFF by default. Three ways to turn it on:
+The channel is OFF by default. Four ways to turn it on:
   microide --control                 force-start + mirror JSONL to stdout (headless)
+  microide --control=socket          force-start, the socket alone (a test driver)
   microide --set control.enabled true start the socket (transient, not persisted)
   Settings overlay (Ctrl+,)          flip `control.enabled` (persisted)
-It starts immediately on the running instance -- no restart needed.
+It starts immediately on the running instance -- no restart needed. A channel
+started from the setting stops when the setting is switched off; a force-started
+one runs until the app exits.
 
 Headless agent stream (microide --control [--control-spec <file>])
 -----------------------------------------------------------------

@@ -505,7 +505,7 @@ bool Application::Initialize() {
     shell_startup.disable_plugins = startup_options_.disable_plugins;
     shell_startup.safe_mode = startup_options_.safe_mode;
     shell_startup.project_path = explicit_project;
-    shell_startup.control_stdout = startup_options_.control_stdout;
+    shell_startup.control = startup_options_.control;
     shell_startup.setting_overrides = startup_options_.setting_overrides;
     workspace_shell_.SetStartupOptions(std::move(shell_startup));
 

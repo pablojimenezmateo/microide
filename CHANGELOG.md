@@ -8,6 +8,12 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ## [Unreleased]
 
+### Added
+
+- **`--control=socket` starts the control channel for a driver that uses the
+  socket alone.** Like `--control` it does not depend on the `control.enabled`
+  setting and runs until the app exits, but it mirrors nothing to stdout.
+
 ### Fixed
 
 - **Alt+Esc in a terminal sends ESC ESC, as xterm does.** Programs that read

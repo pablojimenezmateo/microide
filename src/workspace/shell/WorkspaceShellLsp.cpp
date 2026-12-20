@@ -319,15 +319,15 @@ bool WorkspaceShell::EnsureDebuggerEnabledTransiently() {
 }
 
 void WorkspaceShell::ForceStartControlChannel() {
-  if (!startup_options_.control_stdout) {
+  if (!startup_options_.control_forced()) {
     return;
   }
-  control_channel_service_.SetStdoutMirror(true);
+  control_channel_service_.SetStdoutMirror(startup_options_.control == ControlChannelStart::ForcedWithStdoutMirror);
   (void)control_channel_service_.Start(context_.current_project_state.root);
 }
 
 void WorkspaceShell::MaybeStartControlChannel() {
-  if (startup_options_.control_stdout) {
+  if (startup_options_.control_forced()) {
     return;
   }
   if (SettingFlagEnabled(GetSettingValue("control.enabled"))) {

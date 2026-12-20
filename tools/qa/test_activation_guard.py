@@ -31,7 +31,7 @@ def _app(guard_answers: list[bool]) -> q.App:
     app._x_type_ascii = Mock()
     answers = iter(guard_answers)
     app.asked = []
-    app.activation_guard = lambda stepping=False: (app.asked.append(stepping), next(answers, False))[1]
+    app.activation_guard = lambda: (app.asked.append(True), next(answers, False))[1]
     return app
 
 
@@ -47,20 +47,18 @@ class ActivationGuardTests(unittest.TestCase):
         self.assertEqual(app.recorded[0], {"key": "Escape"})
 
     def test_every_typed_newline_is_guarded_on_its_own(self) -> None:
-        # The first Return toggled a harmless setting back to its default; with
-        # Modified only on its category left the list and the selection fell on
-        # Control's `control.enabled`, which the third Return switched off. The
-        # guard had asked once, before all three (soak e02c374fd3ee).
+        # Each Return can move the selection: the row the third one chooses is
+        # not the row that was selected before the first.
         app = _app([False, False, True])
         app.type("\n\n\n")
-        self.assertEqual(app.asked, [False, False, False])
+        self.assertEqual(len(app.asked), 3)
         self.assertEqual(app.recorded, [{"type": "\n"}, {"type": "\n"}, {"key": "Escape"}, {"type": "\n"}])
 
-    def test_each_guarded_key_of_a_typed_line_is_asked_about_as_its_kind(self) -> None:
+    def test_each_activating_key_of_a_typed_line_is_asked_about(self) -> None:
         app = _app([])
         app.type("ls -l\n")
-        self.assertEqual(app.asked, [False, True, False])
-        self.assertEqual(app.recorded, [{"type": "ls "}, {"type": "-"}, {"type": "l\n"}])
+        self.assertEqual(len(app.asked), 2)
+        self.assertEqual(app.recorded, [{"type": "ls "}, {"type": "-l\n"}])
 
     def test_unguarded_typing_stays_one_action(self) -> None:
         app = _app([])
@@ -73,39 +71,22 @@ class ActivationGuardTests(unittest.TestCase):
         app.key("alt+Up")
         self.assertEqual(app.recorded, [{"key": "alt+Up"}])
 
-    def test_left_and_right_ask_as_a_step(self) -> None:
-        # Left/Right step a selected setting: `control.enabled` stepped off cut the
-        # driver's own channel (soak e02c374fd3ee).
-        app = _app([True])
-        app.key("Right")
-        self.assertEqual(app.recorded, [{"key": "Escape"}, {"key": "Right"}])
-        self.assertEqual(app.asked, [True])
-
-    def test_a_modified_arrow_asks_as_a_step(self) -> None:
-        # The Settings value pane reads the key alone: ctrl+Right and shift+Right
-        # stepped `control.enabled` off (soak e02c374fd3ee).
-        for chord in ("ctrl+Right", "shift+Right", "ctrl+Left"):
-            app = _app([True])
-            app.key(chord)
-            self.assertEqual(app.recorded, [{"key": "Escape"}, {"key": chord}])
-            self.assertEqual(app.asked, [True])
-
-    def test_every_key_that_steps_or_resets_a_setting_asks(self) -> None:
-        for chord in ("equal", "plus", "minus", "KP_Add", "KP_Subtract", "Delete", "ctrl+plus"):
-            app = _app([True])
-            app.key(chord)
-            self.assertEqual(app.asked, [True], chord)
-
-    def test_typed_text_that_steps_a_setting_asks_as_a_step(self) -> None:
-        app = _app([True])
-        app.type("a=b")
-        self.assertEqual(app.recorded[0], {"key": "Escape"})
-        self.assertEqual(app.asked, [True])
-
     def test_typed_letters_are_not_asked_about(self) -> None:
         app = _app([True])
         app.type("abc")
         self.assertEqual(app.asked, [])
+
+    def test_keys_that_step_a_setting_are_not_asked_about(self) -> None:
+        # No setting is barred since the driver's channel is forced
+        # (`--control=socket`): `control.enabled` stepped off used to cut it
+        # (soak e02c374fd3ee).
+        for chord in ("Right", "ctrl+Right", "shift+Left", "equal", "minus", "Delete"):
+            app = _app([True])
+            app.key(chord)
+            self.assertEqual((app.asked, app.recorded), ([], [{"key": chord}]), chord)
+        app = _app([True])
+        app.type("a=b")
+        self.assertEqual((app.asked, app.recorded), ([], [{"type": "a=b"}]))
 
     def test_a_harmless_selection_is_left_alone(self) -> None:
         app = _app([False])
@@ -120,26 +101,13 @@ class MonkeyGuardTests(unittest.TestCase):
         monkey.app.ui.return_value = ui
         return monkey
 
-    def test_control_enabled_selected_in_settings_is_forbidden_to_step_and_toggle(self) -> None:
-        ui = {"menu": {"open": False}, "elements": [
-            {"kind": "setting", "name": "setting:editor.wrap", "selected": False},
-            {"kind": "setting", "name": "setting:control.enabled", "selected": True}]}
-        monkey = self._monkey(ui)
-        self.assertTrue(monkey._activation_chooses_forbidden(stepping=True))
-        self.assertTrue(monkey._activation_chooses_forbidden())
-
-    def test_control_enabled_selected_out_of_view_is_forbidden(self) -> None:
-        # Scrolled below the pane's last row, the selected row has no element;
-        # `settings.selected` still names it (soak e02c374fd3ee).
+    def test_no_selected_setting_is_forbidden(self) -> None:
         ui = {"menu": {"open": False}, "settings": {"selected": "control.enabled"}, "elements": [
-            {"kind": "setting", "name": "setting:editor.wrap", "selected": False}]}
-        self.assertTrue(self._monkey(ui)._activation_chooses_forbidden(stepping=True))
-
-    def test_another_setting_selected_may_be_stepped(self) -> None:
-        ui = {"menu": {"open": False}, "elements": [
-            {"kind": "setting", "name": "setting:editor.wrap", "selected": True},
-            {"kind": "setting", "name": "setting:control.enabled", "selected": False}]}
-        self.assertFalse(self._monkey(ui)._activation_chooses_forbidden(stepping=True))
+            {"kind": "setting", "name": "setting:control.enabled", "selected": True, "rect": [0, 0, 10, 10]}]}
+        monkey = self._monkey(ui)
+        self.assertFalse(monkey._activation_chooses_forbidden())
+        self.assertEqual(mk.Monkey._forbidden_rects(ui), [])
+        monkey.app.key.assert_not_called()
 
     def test_quit_selected_in_an_open_menu_is_forbidden(self) -> None:
         ui = {"menu": {"open": True}, "elements": [
@@ -171,90 +139,6 @@ class MonkeyGuardTests(unittest.TestCase):
         ui = {"menu": {"open": False}, "elements": [
             {"kind": "menu-item", "name": "menu/File/Quit", "label": "Quit", "active": True}]}
         self.assertFalse(self._monkey(ui)._activation_chooses_forbidden())
-
-
-class _SettingsView:
-    """The Settings tab as its keys drive it (KeyInputCoordinator::
-    HandleSettingsOverlayKeyDown): a filter, the categories, the selected
-    category's rows. Escape clears only a filter, and Up/Down stay inside the
-    category, so `control.enabled`, the only row of Control, is left only by
-    choosing another category."""
-
-    FILTER, CATEGORIES, VALUES = 0, 1, 2
-
-    def __init__(self, categories: list[list[str]], category: int, pane: int) -> None:
-        self.categories = categories
-        self.category = category
-        self.row = 0
-        self.pane = pane
-        self.pressed: list[str] = []
-
-    def key(self, chord: str) -> None:
-        self.pressed.append(chord)
-        if chord == "Tab" or chord == "shift+Tab":
-            self.pane = (self.pane + (-1 if chord == "shift+Tab" else 1)) % 3
-            return
-        if chord not in ("Down", "Up"):
-            return
-        delta = 1 if chord == "Down" else -1
-        if self.pane == self.FILTER:
-            self.pane = self.VALUES
-        if self.pane == self.CATEGORIES:
-            self.category = max(0, min(len(self.categories) - 1, self.category + delta))
-            self.row = 0
-        else:
-            self.row = max(0, min(len(self.categories[self.category]) - 1, self.row + delta))
-
-    def selected(self) -> str:
-        return self.categories[self.category][self.row]
-
-    def ui(self) -> dict:
-        return {"menu": {"open": False}, "elements": [
-            {"kind": "setting", "name": f"setting:{setting}",
-             "selected": index == self.row}
-            for index, setting in enumerate(self.categories[self.category])]}
-
-
-class ForbiddenSettingStepOffTests(unittest.TestCase):
-    """Soak e02c374fd3ee (coverage cell, 2026-12-13): with `control.enabled`
-    selected the guard pressed Down -- nowhere to go in a one-row category --
-    then Escape, which clears only a filter; the space of the "foo bar" typed
-    next switched the setting off and cut the driver's own channel."""
-
-    CATEGORIES = [["editor.wrap", "editor.font_size"], ["control.enabled"], ["terminal.shell"]]
-
-    def _monkey(self, view: _SettingsView) -> mk.Monkey:
-        monkey = mk.Monkey.__new__(mk.Monkey)
-        monkey.app = Mock()
-        monkey.app.ui.side_effect = view.ui
-        monkey.app.key.side_effect = view.key
-        monkey.app.last_ui = None
-        monkey.app.actions = []
-        return monkey
-
-    def test_the_guard_leaves_a_one_row_category_from_every_pane(self) -> None:
-        for pane in (_SettingsView.FILTER, _SettingsView.CATEGORIES, _SettingsView.VALUES):
-            with self.subTest(pane=pane):
-                view = _SettingsView(self.CATEGORIES, 1, pane)
-                self.assertFalse(self._monkey(view)._activation_chooses_forbidden(stepping=False))
-                self.assertNotEqual(view.selected(), "control.enabled", view.pressed)
-
-    def test_the_last_category_is_left_upwards(self) -> None:
-        view = _SettingsView([["editor.wrap"], ["control.enabled"]], 1, _SettingsView.VALUES)
-        self.assertFalse(self._monkey(view)._activation_chooses_forbidden(stepping=True))
-        self.assertEqual(view.selected(), "editor.wrap")
-
-    def test_typed_text_steps_off_first(self) -> None:
-        view = _SettingsView(self.CATEGORIES, 1, _SettingsView.VALUES)
-        self._monkey(view)._step_off_a_forbidden_setting()
-        self.assertNotEqual(view.selected(), "control.enabled", view.pressed)
-
-    def test_a_harmless_selection_presses_nothing(self) -> None:
-        view = _SettingsView(self.CATEGORIES, 0, _SettingsView.VALUES)
-        monkey = self._monkey(view)
-        monkey._step_off_a_forbidden_setting()
-        self.assertFalse(monkey._activation_chooses_forbidden(stepping=True))
-        self.assertEqual(view.pressed, [])
 
 
 class PressGuardTests(unittest.TestCase):

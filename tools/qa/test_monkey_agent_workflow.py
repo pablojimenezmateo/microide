@@ -116,9 +116,6 @@ class WorktreeGuardTests(unittest.TestCase):
     def test_a_key_may_choose_the_project_itself(self) -> None:
         self.assertFalse(_monkey(RecordingApp(self.pick("taskflow")))._activation_chooses_forbidden())
 
-    def test_left_and_right_move_the_caret_in_the_pick(self) -> None:
-        self.assertFalse(_monkey(RecordingApp(self.pick("qa-worktree-1")))._activation_chooses_forbidden(stepping=True))
-
     def test_the_pointer_does_not_press_another_tree(self) -> None:
         rects = mk.Monkey._forbidden_rects(self.pick("taskflow"))
         self.assertEqual(rects, [[10, 30, 200, 20], [10, 50, 200, 20]])
