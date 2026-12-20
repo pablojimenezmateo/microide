@@ -226,10 +226,9 @@ class Kill9OracleTests(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         self.assertIn("the unsaved merge result for scheduler.cpp did not come back", found[0])
 
-    def test_a_merge_result_its_autosave_wrote_last_is_on_its_file(self) -> None:
-        # Soak 3caa19fc36c2: the autosave wrote the file's own buffer, then the
-        # merge result, before the kill. The file holds the result: it was saved,
-        # not lost, and the relaunch reopened the path clean.
+    def _merge_result_its_autosave_wrote_last(self, also_unsaved: tuple = ()) -> list:
+        """The autosave wrote the file's own buffer, then the merge result,
+        before the kill; `also_unsaved` are buffers the relaunch loses."""
         import hashlib
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "scheduler.cpp"
@@ -242,7 +241,8 @@ class Kill9OracleTests(unittest.TestCase):
             app.docs[1] = [{"path": str(path), "dirty": True, "sha256": sha(buffer), "bytes": len(buffer),
                             "project": "/p/b", "title": "scheduler.cpp", "surface": "editor"},
                            {"path": str(path), "dirty": True, "sha256": sha(result), "bytes": len(result),
-                            "project": "/p/b", "title": "merge: scheduler.cpp", "surface": "merge"}]
+                            "project": "/p/b", "title": "merge: scheduler.cpp", "surface": "merge"},
+                           *also_unsaved]
             log = [b""]
             app._log_size = lambda: len(log[0])
             app.log_since = lambda offset, max_bytes=0: log[0][offset:].decode()
@@ -261,8 +261,19 @@ class Kill9OracleTests(unittest.TestCase):
             with mock.patch.object(monkey_oracles, "CRASH_SAFETY_QUIET_S", 0.0), \
                     mock.patch.object(monkey_oracles.time, "sleep", lambda _s: None), \
                     mock.patch.object(monkey_oracles.time, "monotonic", side_effect=range(0, 10**6, 100)):
-                found = oracle.kill9_and_check(random.Random(1), waited=True)
-        self.assertEqual(found, [])
+                return [message for _, message in oracle.kill9_and_check(random.Random(1), waited=True)]
+
+    def test_a_merge_result_its_autosave_wrote_last_is_on_its_file(self) -> None:
+        # Soak 3caa19fc36c2: the file holds the result: it was saved, not lost,
+        # and the relaunch reopened the path clean.
+        self.assertEqual(self._merge_result_its_autosave_wrote_last(), [])
+
+    def test_a_buffer_lost_beside_a_saved_merge_result_is_still_reported(self) -> None:
+        lost = {"path": "", "dirty": True, "sha256": "typed", "bytes": 5, "project": "/p/b",
+                "title": "Untitled-3", "surface": "editor"}
+        found = self._merge_result_its_autosave_wrote_last(also_unsaved=(lost,))
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("the unsaved buffer Untitled-3 did not come back", found[0])
 
     def test_a_restored_project_that_has_not_loaded_is_loaded_before_the_compare(self) -> None:
         app = _RelaunchingApp()
@@ -1857,6 +1868,7 @@ class ResourceOracleProcessTests(unittest.TestCase):
         threads = held["threads.txt"].decode()
         self.assertTrue(threads.startswith("threads by name: now (at the baseline, change)"))
         self.assertIn("+0)", threads)
+        self.assertEqual(json.loads(held["memory-views.json"]), [])
         memory = held["memory.txt"].decode()
         self.assertIn("Rss:", memory)
         self.assertIn("largest resident mappings (kB):", memory)
@@ -1895,7 +1907,7 @@ class ResourceBudgetTests(unittest.TestCase):
         self.assertEqual(self.check({"fds": 1000}, reported={"fds"}), [], "once per run")
 
     def test_memory_the_open_views_account_for_is_not_a_leak(self):
-        totals = {"documents": 3, "textBytes": 50 << 20, "diff": 400 << 20, "layoutCache": 62 << 20}
+        totals = {"documents": 4096, "textBytes": 50 << 20, "diff": 400 << 20, "layoutCache": (62 << 20) + 1023}
         held_kb = (512 << 20) // 1024
         with mock.patch.object(monkey_oracles.ResourceOracle, "open_views_kb", return_value=held_kb):
             self.assertEqual(self.check({"rss_kb": 100_000 + 1_500_000 + held_kb}), [])
@@ -1908,7 +1920,8 @@ class ResourceBudgetTests(unittest.TestCase):
                              "what the views hold is memory, not descriptors")
         app = mock.Mock()
         app.query.return_value = {"views": [], "totals": totals}
-        self.assertEqual(monkey_oracles.ResourceOracle(app).open_views_kb(), held_kb, "the totals, less the count")
+        accounted = monkey_oracles.ResourceOracle(app).open_views_kb()
+        self.assertEqual((accounted, type(accounted)), (held_kb, int), "the totals, less the count, in whole kB")
         app.query.assert_called_once_with("memory")
         app.query.return_value = {}
         self.assertEqual(monkey_oracles.ResourceOracle(app).open_views_kb(), 0, "a binary without the query")
@@ -5039,6 +5052,257 @@ class LastGapTests(unittest.TestCase):
             "".join(f"microide buffer-io: read path=/a n{i}\n" for i in range(3)))
         history = monkey_oracles.DataOracle(mock.Mock(work=directory))._buffer_io_history("/a", keep=1)
         self.assertEqual(history, ["microide-1.log: microide buffer-io: read path=/a n2"])
+
+
+class ResourceEvidenceDetailTests(unittest.TestCase):
+    def test_the_memory_views_are_the_memory_query_sorted_and_indented(self):
+        app = mock.Mock()
+        app.query.return_value = {"totals": {"textBytes": 2, "diff": 1}, "views": []}
+        self.assertEqual(monkey_oracles.ResourceOracle(app)._memory_views(),
+                         '{\n "totals": {\n  "diff": 1,\n  "textBytes": 2\n },\n "views": []\n}')
+        app.query.assert_called_once_with("memory")
+        app.query.side_effect = RuntimeError("busy")
+        self.assertEqual(monkey_oracles.ResourceOracle(app)._memory_views(), '{"error": "busy"}')
+
+    def test_only_a_mapping_no_file_backs_is_an_anonymous_region(self):
+        regions = monkey_oracles.ResourceOracle.anonymous_regions
+        self.assertEqual(regions("Rss:                  5 kB\n"), [], "a figure before any mapping is no region's")
+        self.assertEqual(regions("7f00-7f10 rwxp 00000000 00:00 0\nRss: 7 kB\n"), [(7, 0x7f00, 0x7f10, "")],
+                         "a mapping is known by its address range, whatever its permissions")
+        self.assertEqual(regions("7f00-7f10 r--p 00000000 08:01 9 /usr/lib/libc.so\nRss: 7 kB\n"
+                                 "a-b rw-p\nRss: 9 kB\nSome-Field: 1 2 3 4\nRss: 3 kB\n"), [],
+                         "a short line or a field with a dash in its name starts no mapping")
+        self.assertEqual(regions("10-20 rw-p 00000000 00:00 0 [heap]\nRss: 4 kB\n30-40 rw-p 0 00:00 0\nRss: 6 kB\n"
+                                 "50-60 rw-p 0 00:00 0 [stack]\nRss: 8 kB\n", most=2),
+                         [(6, 0x30, 0x40, ""), (4, 0x10, 0x20, "[heap]")])
+
+
+class SettleCountTests(unittest.TestCase):
+    def test_nothing_begun_is_nothing_dropped(self):
+        settle = monkey_oracles.lsp_settle(mock.Mock())
+        self.assertEqual(settle._unsettled({"lspPendingByServer": {"c": 0, "qachaos": 0}}), (0, 0))
+        self.assertEqual(settle._unsettled({settle.begun_field: 0, "lspPendingByServer": {"c": 0}}), (0, 0))
+        self.assertEqual(settle._unsettled({settle.begun_field: 3, "lspPendingByServer": {"c": 1, "qachaos": 1}}),
+                         (1, 1))
+
+
+class StagingWaitEdgeTests(unittest.TestCase):
+    def oracle(self, sched=None):
+        app = mock.Mock(spec=["query"])
+        app.query.return_value = {"staged": False, "armed": True}
+        if sched is not None:
+            app._main_thread_sched = sched
+        return monkey_oracles.DataOracle(app)
+
+    def waited(self, oracle, limit_s=1.0):
+        clock = _FakeClock()
+        with clock.patch(), mock.patch.object(monkey_oracles.q, "COMPUTE_FACTOR", 5.0):
+            self.assertFalse(oracle.wait_staged(limit_s))
+        return clock
+
+    def test_a_new_oracle_has_no_staging_answer_and_keeps_the_last_one(self):
+        oracle = self.oracle()
+        self.assertEqual(oracle.last_staging, {})
+        self.waited(oracle)
+        self.assertEqual(oracle.last_staging, {"staged": False, "armed": True})
+
+    def test_a_wait_with_no_cpu_reading_counts_whole(self):
+        self.assertAlmostEqual(sum(self.waited(self.oracle()).slept), 1.0, delta=0.15)
+        readings = iter([None] + [(float(n), 0.0) for n in range(1, 100)])
+        self.assertAlmostEqual(sum(self.waited(self.oracle(lambda: next(readings))).slept), 1.0, delta=0.15,
+                               msg="no reading before the wait: nothing of it is known to be computing")
+
+    def test_only_the_part_spent_computing_is_judged_at_release_speed(self):
+        clock = _FakeClock()
+        oracle = self.oracle(lambda: (100.0 + (clock.now - 1000.0) / 2, 0.0))
+        with clock.patch(), mock.patch.object(monkey_oracles.q, "COMPUTE_FACTOR", 5.0):
+            self.assertFalse(oracle.wait_staged(1.0))
+        self.assertAlmostEqual(sum(clock.slept), 1.0 / 0.6, delta=0.15,
+                               msg="half the wait computing: each second counts 0.5 + 0.5 / 5")
+
+    def test_the_limit_itself_ends_the_wait(self):
+        self.assertEqual(self.waited(self.oracle(), limit_s=0.0).slept, [])
+
+
+class CleanBufferStillReadingTests(CleanBufferTests):
+    def test_a_disagreement_while_a_read_outlasts_the_wait_is_not_judged(self):
+        path, _ = self.file("a.txt", b"disk text\n")
+        oracle, app = self.oracle([{"path": path, "sha256": "f" * 64, "dirty": False}])
+        answer = app.query.side_effect
+        app.query.side_effect = lambda verb, args=None: (
+            {"fileReadsInFlight": 1} if verb == "persistence" else answer(verb, args))
+        with mock.patch.object(monkey_oracles, "FILE_READ_WAIT_S", 0.0):
+            self.assertEqual(self.check(oracle), [])
+        self.assertEqual(oracle.evidence, {})
+
+
+class LivenessFlushTests(LivenessTests):
+    FLUSH = "#3 FileWriteService::Flush\n#4 ExecuteControlCommand\n"
+
+    def test_an_answer_blocked_in_the_channels_flush_is_counted_each_time(self):
+        app = self.app(seconds=4.0, sched=(0.5, 0.5), stall=self.FLUSH)
+        oracle = self.oracle(app)
+        self.assertEqual(oracle.check(), [])
+        app.slowest_answer, app.slowest_sched, app.slowest_stall = ("query 'ui'", 4.0), (0.5, 0.5), self.FLUSH
+        self.assertEqual(oracle.check(), [])
+        self.assertEqual(oracle.starved, 2)
+
+    def test_as_long_blocked_as_run_is_not_the_channels_flush(self):
+        oracle = self.oracle(self.app(seconds=3.0, sched=(1.0, 1.0), stall=self.FLUSH))
+        self.assertEqual(len(oracle.check()), 1)
+        self.assertEqual(oracle.starved, 0)
+
+    def test_the_account_keeps_the_schedule_beside_the_release_speed(self):
+        oracle = self.oracle(self.app(seconds=20.0, sched=(10.0, 1.0)))
+        with mock.patch.object(monkey_oracles.q, "COMPUTE_FACTOR", 5.0):
+            self.assertEqual(len(oracle.check()), 1)
+        account = oracle.evidence["latency.txt"].decode()
+        self.assertIn("main thread over 20.00s", account)
+        self.assertIn("10.00s of it computing, counted as 2.00s", account)
+
+
+class FrameLatencyScheduleTests(unittest.TestCase):
+    """FrameLatency._sched_since_last_check: what each thread waited for a CPU
+    between two checks, from readings that may be missing on either side."""
+
+    def windows(self, main, helpers):
+        app = FrameLatencyTest.FakeApp()
+        main, helpers = iter(main), iter(helpers)
+        app._main_thread_sched = lambda: next(main)
+        app._helper_threads_queued = lambda: next(helpers)
+        oracle = monkey_oracles.FrameLatency(app, budget=0.5)
+        clock = _FakeClock()
+        out = []
+        with clock.patch():
+            for _ in range(2):
+                out.append(oracle._sched_since_last_check())
+                clock.sleep(4.0)
+        self.assertEqual(out[0], (None, None), "the first check has no window before it")
+        return out[1]
+
+    def test_the_window_is_what_was_queued_since_the_last_check(self):
+        self.assertEqual(self.windows([(1.0, 2.0), (1.5, 2.75)], [3.0, 4.5]), (0.75, (1.5, 4.0)))
+        self.assertEqual(self.windows([(1.0, 2.0), (1.5, 2.75)], [3.0, 2.0]), (0.75, (0.0, 4.0)),
+                         "helper threads that ended take their queued time with them")
+
+    def test_a_reading_missing_on_either_side_is_no_window(self):
+        self.assertEqual(self.windows([None, (1.5, 2.75)], [3.0, 4.5]), (None, (1.5, 4.0)))
+        self.assertEqual(self.windows([(1.0, 2.0), None], [3.0, 4.5]), (None, (1.5, 4.0)))
+        self.assertEqual(self.windows([None, None], [3.0, 4.5]), (None, (1.5, 4.0)))
+        self.assertEqual(self.windows([(1.0, 2.0), (1.5, 2.75)], [None, 4.5]), (0.75, None))
+        self.assertEqual(self.windows([(1.0, 2.0), (1.5, 2.75)], [3.0, None]), (0.75, None))
+        self.assertEqual(self.windows([(1.0, 2.0), (1.5, 2.75)], [None, None]), (0.75, None))
+
+
+class FrameLatencyStarvedTests(unittest.TestCase):
+    def check(self, frames, main_queued=0.0, compute_factor=1.0):
+        """The findings and the starved count for `frames`, each (took ms, cpu
+        ms or None), on a machine whose main thread queued `main_queued` s."""
+        app = FrameLatencyTest.StarvedApp(main_queued, 0.0)
+        oracle = monkey_oracles.FrameLatency(app, budget=0.5)
+        oracle.budget_ms = 500.0
+        oracle.check()
+        for index, (took, cpu) in enumerate(frames):
+            app.log += FrameLatencyTest.frame(index, took).rstrip("\n") + " mono=1.000 prepare=10.00" + (
+                f" cpu={cpu:.2f}\n" if cpu is not None else "\n")
+        with mock.patch.object(monkey_oracles.q, "COMPUTE_FACTOR", compute_factor):
+            found = [message for _, message in oracle.check()]
+        return found, oracle.starved, oracle.evidence
+
+    def test_a_frame_with_no_cpu_reading_computed_nothing(self):
+        found, _, evidence = self.check([(500.5, None)], compute_factor=5.0)
+        self.assertEqual(len(found), 1, "none of it is judged at release speed")
+        self.assertNotIn(b"computing", evidence["frame-latency.txt"])
+
+    def test_a_frame_that_mostly_computed_did_not_wait_on_the_machine(self):
+        found, starved, _ = self.check([(820.0, 500.0)], main_queued=0.7)
+        self.assertEqual((len(found), starved), (1, 0), "320 ms waiting is less than 500 computing")
+        found, starved, _ = self.check([(800.0, 400.0)], main_queued=0.3)
+        self.assertEqual((len(found), starved), (1, 0), "as long waiting as computing is not mostly waiting")
+
+    def test_the_wait_is_starved_from_half_of_it_queued(self):
+        self.assertEqual(self.check([(820.0, 20.0)], main_queued=0.4)[1], 1, "0.4 s queued of 0.8 s waiting")
+        found, starved, _ = self.check([(820.0, 20.0)], main_queued=0.3998)
+        self.assertEqual((len(found), starved), (1, 0), "just under half")
+
+    def test_starved_frames_are_each_counted_and_the_next_frame_is_still_judged(self):
+        found, starved, _ = self.check([(820.0, 17.0), (830.0, 17.0), (3000.0, 17.0)], main_queued=0.5)
+        self.assertEqual(starved, 2)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("took 3000 ms", found[0])
+
+
+class IdleWindowTests(IdleOracleCheckTests):
+    BUSY = (0, 40)
+
+    def busy_check(self, app, on_sample=lambda: None, wakes=BUSY, **patched):
+        """One check of `app` with a main thread that woke `wakes`; `on_sample`
+        runs inside the window."""
+        oracle = monkey_oracles.IdleOracle(app)
+        counts = iter(wakes)
+
+        def sample():
+            on_sample()
+            return "do_poll poll"
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", patched.pop("slow", 0.04)))
+            stack.enter_context(mock.patch.object(oracle, "_main_thread_wakes", side_effect=lambda: next(counts)))
+            stack.enter_context(mock.patch.object(oracle, "_sample_main_thread", side_effect=sample))
+            for name, value in patched.items():
+                stack.enter_context(mock.patch.object(monkey_oracles, name, value))
+            return oracle, oracle.check()
+
+    def app(self, actions, log_text=None):
+        directory = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(directory, ignore_errors=True))
+        app = mock.Mock()
+        app.log_path = directory / "app.log"
+        if log_text is not None:
+            app.log_path.write_text(log_text)
+        app.actions = actions
+        app.ui.return_value = {"elements": []}
+        return app
+
+    def test_what_happened_before_the_window_is_not_the_windows(self):
+        app = self.app([{"churn": "CLAUDE.md"}, {"external": "git commit"}])
+        _, found = self.busy_check(app, lambda: app.actions.append({"action": "type", "text": "x"}))
+        self.assertEqual(len(found), 1, "a churn before the window, and typed steps in it")
+
+    def test_an_external_step_in_the_window_is_not_idle(self):
+        app = self.app([])
+        oracle, found = self.busy_check(app, lambda: app.actions.append({"external": "git commit"}))
+        self.assertEqual(found, [])
+        self.assertFalse(oracle.reported)
+
+    def test_an_app_that_lists_no_actions_is_still_measured(self):
+        app = mock.Mock(spec=["settle_quiet", "query"])
+        app.query.return_value = []
+        self.assertEqual(len(self.busy_check(app)[1]), 1)
+
+    def test_terminals_that_wrote_nothing_leave_the_window_measured(self):
+        screens = [{"tab": 0, "panes": [{"pane": 0, "screenGeneration": 7}]}]
+        with mock.patch.object(monkey_oracles.IdleOracle, "_query_terminals", return_value=screens):
+            _, found = self.run_window(self.BUSY)
+        self.assertEqual(len(found), 1)
+
+    def test_the_screens_are_each_panes_generation_by_tab_and_pane(self):
+        app = mock.Mock()
+        app.query.return_value = [{"tab": 0, "panes": [{"pane": 0, "screenGeneration": 7},
+                                                       {"pane": 1, "screenGeneration": 3}, "not a pane"]},
+                                  {"tab": 1, "panes": [{"pane": 0, "screenGeneration": 5}]},
+                                  {"tab": 2}, "not a tab"]
+        self.assertEqual(monkey_oracles.IdleOracle(app)._terminal_screens(), {(0, 0): 7, (0, 1): 3, (1, 0): 5})
+        app.query.assert_called_once_with("terminals")
+
+    def test_a_slow_build_is_allowed_more_frames_not_fewer(self):
+        def painted(frames):
+            app = self.app([], log_text="")
+            text = "".join(self.FRAME + "\n" for _ in range(frames))
+            return self.busy_check(app, lambda: app.log_path.write_text(text), wakes=(0, 2), slow=2.0,
+                                   _past=mock.Mock(side_effect=[False, True]))[1]
+        self.assertEqual(painted(30), [], "15 frames a second against 20 x the slow factor")
+        self.assertEqual(painted(90), [("idle", "the app painted 45 frames a second while it was idle (budget 20)")])
+
 
 if __name__ == "__main__":
     unittest.main()

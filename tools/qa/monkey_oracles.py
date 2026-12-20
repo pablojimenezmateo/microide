@@ -373,11 +373,12 @@ class DataOracle:
             answer = {}
         if answer.get("installed"):
             for site in answer.get("sites", []):
-                if (site.get("site") or "").startswith("read."):
-                    continue  # a read's start, there for a delay rule: no write to split
+                boundary = site.get("site")
+                if not boundary or boundary.startswith("read."):
+                    continue  # unnamed, or a read's start, there for a delay rule: no write to split
                 for name in (site.get("files") or {}):
-                    if site.get("site") and name:
-                        self.known_points.add((site["site"], name))
+                    if name:
+                        self.known_points.add((boundary, name))
         return sorted(self.known_points)
 
     def choose_point(self, rng: random.Random, tried: Any = None) -> str | None:
@@ -1166,7 +1167,7 @@ class ResourceOracle:
             head = line.split()
             if head and "-" in head[0] and ":" not in head[0] and len(head) >= 5:
                 name = head[5] if len(head) >= 6 else ""
-                low, _, high = head[0].partition("-")
+                low, _, high = head[0].partition("-")  # pragma: no mutate
                 span = (int(low, 16), int(high, 16), name) if name in ("", "[heap]") else None
             elif line.startswith("Rss:") and span is not None:
                 regions.append((int(line.split()[1]), *span))
@@ -1410,13 +1411,14 @@ class ResourceOracle:
         for name, budget in budgets.items():
             grown = sample[name] - self.baseline[name]
             held = self.PER_PANE[name] * opened
-            if grown - held <= budget or name in self.reported:
+            over = grown - held - budget
+            if over <= 0 or name in self.reported:
                 continue
             # Asked only once the budget is passed: the answer walks every view.
             views = self.open_views_kb() if name == "rss_kb" else 0
             freed = self.freed_heap_kb() if name == "rss_kb" else 0
-            if grown - held - views - freed <= budget:
-                continue
+            if over <= views + freed:
+                continue  # pragma: no mutate
             self.reported.add(name)
             if not self.evidence and self.pid is not None:
                 self.evidence = self._what_it_holds(self.pid)
@@ -1436,8 +1438,8 @@ class ResourceOracle:
         back to an allocator that keeps it (soak 141660795954). A binary
         without the figure, or one that does not answer, has freed nothing."""
         try:
-            return int((self.app.query("status").get("heap") or {}).get("free", 0)) // 1024
-        except Exception:  # noqa: BLE001 - no answer, or not this query's: nothing freed
+            return int(self.app.query("status")["heap"]["free"]) // 1024
+        except Exception:  # noqa: BLE001 - no answer, or no such figure in it: nothing freed
             return 0
 
     def open_views_kb(self) -> int:
@@ -1997,8 +1999,8 @@ class IdleOracle:
         log_path = getattr(self.app, "log_path", None)
         log_start = log_path.stat().st_size if log_path is not None and log_path.exists() else None
         screens = self._terminal_screens()
-        actions = self.app.actions if isinstance(getattr(self.app, "actions", None), list) else None
-        actions_before = len(actions) if actions is not None else 0
+        actions = self.app.actions if isinstance(getattr(self.app, "actions", None), list) else []
+        actions_before = len(actions)
         before = self._main_thread_wakes()
         window = 1.0 * q.SLOW_FACTOR
         # What the wakes were: the main thread's wait channel and syscall sampled
@@ -2021,7 +2023,7 @@ class IdleOracle:
         # Likewise a file the external churn rewrote in the window: the tree and
         # the git status repaint what changed on disk, four times a second at the
         # churn's pace (soak 25e55e70072f on 9c39ef987, 23 frames in the window).
-        if actions is not None and any("churn" in row or "external" in row for row in actions[actions_before:]):
+        if any("churn" in row or "external" in row for row in actions[actions_before:]):
             return []
         rate = (after - before) / window
         logged: list[str] = []
