@@ -1584,6 +1584,7 @@ void TestAPanelTabSlidingPastTheHeaderStaysInsideThePanel() {
                    .theme = &theme,
                    .new_terminal_rect = SDL_FRect{540.0f, tab_y, 16.0f, 26.0f},
                    .maximize_rect = SDL_FRect{560.0f, tab_y, 16.0f, 26.0f},
+                   .text = &text_renderer,
                    .pointer_over = [](const SDL_FRect&) { return false; },
                    .damage = [&damaged](const SDL_FRect& rect) { damaged.push_back(rect); },
                });

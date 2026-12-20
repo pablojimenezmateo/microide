@@ -79,13 +79,6 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
   }
 
   if (const PreparedFrameState::TabStripPaint& strip = frame_state_.project_strip; strip.shown) {
-    constexpr StripTabStyle kProjectTabStyle{
-        .text_left_padding = 10.0f,
-        .badge_size = 16.0f,
-        .badge_gap = 8.0f,
-        .close_right_reserve = 46.0f,
-        .accent_edge = StripAccentEdge::Top,
-    };
     DrawTabStripTabs(text_renderer_, renderer, theme_, strip, layout.project_tab_strip, kProjectTabStyle,
                      chrome_tab_palette, "project-tab");
     if (strip.dragging) {
@@ -132,11 +125,6 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
                               group_tab_strip.w, kWorkspaceDividerThickness),
                      theme_.border);
     }
-    constexpr StripTabStyle kEditorTabStyle{
-        .text_left_padding = 10.0f,
-        .close_right_reserve = 46.0f,
-        .accent_edge = StripAccentEdge::Top,
-    };
     const PreparedFrameState::TabStripPaint& strip = frame_state_.editor_strips[gi];
     if (!strip.shown) {
       continue;
@@ -211,12 +199,8 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
       continue;
     }
     const render::PaintElement element(renderer, band, "breadcrumb");
-    const float breadcrumb_text_x = chrome.groups[gi].breadcrumb_text_x;
-    const float breadcrumb_text_width = std::max(0.0f, chrome.groups[gi].breadcrumb_text_right - breadcrumb_text_x);
-    DrawVCenteredTextOn(text_renderer_, renderer,
-                        MakeRect(breadcrumb_text_x, band.y, breadcrumb_text_width, band.h), 0.0f,
-                        theme_.chrome_text, theme_.chrome_background,
-                        TruncateLabelView(chrome.groups[gi].breadcrumb_label, breadcrumb_text_width));
+    DrawVCenteredTextOn(text_renderer_, renderer, band, chrome.groups[gi].breadcrumb_text_x - band.x,
+                        theme_.chrome_text, theme_.chrome_background, chrome.groups[gi].breadcrumb_label);
   }
 
   if (chrome.path_drop.has_value()) {

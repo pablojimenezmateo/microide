@@ -22,6 +22,7 @@ struct BottomPanelHeaderInputs {
   SDL_FRect new_terminal_rect{};
   SDL_FRect maximize_rect{};
   bool divider_dragged = false;
+  const render::TextRenderer* text = nullptr;
   std::function<bool(const SDL_FRect&)> pointer_over;
   std::function<void(const SDL_FRect&)> damage;
 };

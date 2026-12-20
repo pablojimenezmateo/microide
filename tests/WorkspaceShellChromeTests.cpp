@@ -4,6 +4,7 @@
 #include "workspace/registries/WorkspaceMenuRegistry.h"
 
 #include "TestSupportSdl.h"
+#include "support/FlowFixture.h"
 #include "support/RetainedRedraw.h"
 #include "support/SoftwareCanvas.h"
 
@@ -864,6 +865,76 @@ void TestWorkspaceShellEditorCaretDirtyRectFollowsActiveCaret() {
   const WorkspaceShell::EventResult wake = WorkspaceShellTestAccess::HandleScheduledWake(shell);
   Expect(wake.handled && wake.redraw.frame && !wake.redraw.full && wake.redraw.rects.empty(),
          "a focused editor's blink wake asks for a frame and names no rect");
+}
+
+bool PixelsDifferIn(SDL_Surface* before, SDL_Surface* after, const SDL_FRect& rect) {
+  for (int y = static_cast<int>(rect.y); y < static_cast<int>(rect.y + rect.h); ++y) {
+    for (int x = static_cast<int>(rect.x); x < static_cast<int>(rect.x + rect.w); ++x) {
+      SDL_Color a{};
+      SDL_Color b{};
+      Expect(SDL_ReadSurfacePixel(before, x, y, &a.r, &a.g, &a.b, &a.a) &&
+                 SDL_ReadSurfacePixel(after, x, y, &b.r, &b.g, &b.b, &b.a),
+             "a damaged pixel is on the canvas");
+      if (a.r != b.r || a.g != b.g || a.b != b.b) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+void TestATabSwitchInANarrowPaneDamagesNothingThatLooksTheSame() {
+  constexpr int kFiles = 30;
+  FlowFixture fixture("qa-scale/tabs/f0.txt", "file 0\n", [](const std::filesystem::path& root) {
+    for (int i = 1; i < kFiles; ++i) {
+      WriteFile(root / "qa-scale" / "tabs" / ("f" + std::to_string(i) + ".txt"), "file " + std::to_string(i) + "\n");
+    }
+  });
+  WorkspaceShell& shell = fixture.shell;
+  fixture.WhileTheWindowIsRoomy([&shell] {
+    for (std::size_t group = 1; group < microide::workspace::kMaxEditorGroups; ++group) {
+      Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "split-right"), "split-right runs");
+    }
+  });
+  const auto settled_canvas = [&fixture, &shell] {
+    fixture.PinCaret();
+    shell.Render(fixture.canvas.renderer(), fixture.width, fixture.height);
+    (void)shell.ConsumePendingRenderInvalidation();
+    SDL_FlushRenderer(fixture.canvas.renderer());
+    return fixture.canvas.surface();
+  };
+  std::string unchanged;
+  std::size_t damaged = 0;
+  const auto step = [&](const std::string& what, const std::function<void()>& act) {
+    const std::unique_ptr<SDL_Surface, void (*)(SDL_Surface*)> before(SDL_DuplicateSurface(settled_canvas()),
+                                                                      SDL_DestroySurface);
+    act();
+    const microide::workspace::RenderInvalidation damage =
+        FrameDamage(shell, fixture.canvas, fixture.width, fixture.height, shell.ConsumePendingRenderInvalidation());
+    Expect(!damage.full, what + " repaints no whole window");
+    SDL_Surface* after = settled_canvas();
+    for (const SDL_FRect& rect : damage.rects) {
+      ++damaged;
+      if (!PixelsDifferIn(before.get(), after, rect)) {
+        unchanged += "\n  " + what + ": " + std::to_string(static_cast<int>(rect.x)) + "," +
+                     std::to_string(static_cast<int>(rect.y)) + " " + std::to_string(static_cast<int>(rect.w)) + "x" +
+                     std::to_string(static_cast<int>(rect.h));
+      }
+    }
+  };
+  const std::filesystem::path folder = fixture.root / "qa-scale" / "tabs";
+  for (int i = 1; i < kFiles; ++i) {
+    step("opening f" + std::to_string(i), [&] {
+      WorkspaceShellTestAccess::OpenFile(shell, folder / ("f" + std::to_string(i) + ".txt"));
+    });
+  }
+  for (std::size_t tab = 10; tab < 20; ++tab) {
+    step("switching to tab " + std::to_string(tab), [&] { WorkspaceShellTestAccess::ActivateTab(shell, tab); });
+  }
+  Expect(damaged > 0, "the opens and the switches damaged something");
+  Expect(unchanged.empty(),
+         "a pane too narrow for its file names shows each tab and breadcrumb cut to the same text, so opening or "
+         "switching a tab there repaints only what looks different; repainted for nothing:" + unchanged);
 }
 
 void TestWorkspaceShellEditorTypingReturnsPartialEditorInvalidation() {
@@ -6570,6 +6641,8 @@ void RegisterWorkspaceShellChromeTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellEditorCaretDirtyRectFollowsActiveCaret);
   AddTest(tests, "WorkspaceShell/AnEditThatChangesTheLanguageRepaintsThePane",
           TestWorkspaceShellAnEditThatChangesTheLanguageRepaintsThePane);
+  AddTest(tests, "WorkspaceShell/ATabSwitchInANarrowPaneDamagesNothingThatLooksTheSame",
+          TestATabSwitchInANarrowPaneDamagesNothingThatLooksTheSame);
   AddTest(tests, "WorkspaceShell/EditorTypingReturnsPartialEditorInvalidation",
           TestWorkspaceShellEditorTypingReturnsPartialEditorInvalidation);
   AddTest(tests, "WorkspaceShell/ActionWithNoTreeMenuOpenLeavesTheChromeAlone",

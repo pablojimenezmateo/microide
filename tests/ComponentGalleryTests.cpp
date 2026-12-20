@@ -1075,6 +1075,7 @@ GalleryCell StripTabCell() {
                         .theme = &context.theme,
                         .new_terminal_rect = new_terminal,
                         .maximize_rect = maximize,
+                        .text = &context.text,
                         .pointer_over =
                             [pointer_tab](const SDL_FRect& rect) {
                               return rect.x == pointer_tab.x && rect.w == pointer_tab.w;

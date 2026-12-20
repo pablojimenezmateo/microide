@@ -453,7 +453,6 @@ struct PreparedFrameState {
       SDL_FRect breadcrumb{};
       std::string breadcrumb_label;
       float breadcrumb_text_x = 0.0f;
-      float breadcrumb_text_right = 0.0f;
     };
     struct StatusItem {
       SDL_FRect rect{};

@@ -118,7 +118,11 @@ void PrepareBottomPanelHeaderFrame(PreparedFrameState& frame, const BottomPanelH
     const std::span<const float> slide = panel.tab_drag.sliding ? panel.tab_drag.offsets : std::span<const float>{};
     SettleTabStripTabs(strip, tabs, slide,
                        panel.tab_drag.active ? std::optional<std::size_t>(panel.tab_drag.source_index) : std::nullopt,
-                       !panel.tab_drag.active && !panel.tab_drag.sliding, inputs.pointer_over);
+                       !panel.tab_drag.active && !panel.tab_drag.sliding,
+                       [&inputs](const VisibleStripTab& tab, const SDL_FRect& rect) {
+                         return FittedStripTabTitle(*inputs.text, tab, rect, kPanelTabStyle);
+                       },
+                       inputs.pointer_over);
     for (const PreparedFrameState::PanelTabPaint& painted : strip.tabs) {
       SDL_FRect shown{};
       if (SDL_GetRectIntersectionFloat(&painted.rect, &header.header, &shown)) {

@@ -37,16 +37,19 @@ constexpr TabCloseSlot StripTabCloseSlot(bool dirty, bool closes_at_rest, bool h
   return closes_at_rest ? TabCloseSlot::Close : TabCloseSlot::Empty;
 }
 
-template <typename PointerOver, typename CloseSlotOf = CloseSlotAlwaysCloses>
+inline constexpr std::size_t kEllipsisBytes = 3;
+
+template <typename FitTitle, typename PointerOver, typename CloseSlotOf = CloseSlotAlwaysCloses>
 void SettleTabStripTabs(PreparedFrameState::TabStripPaint& strip, const std::vector<VisibleStripTab>& visible,
                         std::span<const float> slide, std::optional<std::size_t> lifted, bool at_rest,
-                        PointerOver&& pointer_over, CloseSlotOf&& close_slot_of = CloseSlotOf{}) {
+                        FitTitle&& fit_title, PointerOver&& pointer_over,
+                        CloseSlotOf&& close_slot_of = CloseSlotOf{}) {
   strip.tabs.clear();
   strip.text.clear();
   strip.group_divider = {};
   std::size_t text_size = 0;
   for (const VisibleStripTab& tab : visible) {
-    text_size += tab.display_title.size() + tab.badge_text.size() + tab.secondary_title.size();
+    text_size += tab.display_title.size() + kEllipsisBytes + tab.badge_text.size() + tab.secondary_title.size();
   }
   strip.text.reserve(text_size);
   const auto own = [&strip](std::string_view text) {
@@ -70,7 +73,7 @@ void SettleTabStripTabs(PreparedFrameState::TabStripPaint& strip, const std::vec
     strip.tabs.push_back(PreparedFrameState::PanelTabPaint{
         .rect = rect,
         .close_rect = close_rect,
-        .title = own(tab.display_title),
+        .title = own(fit_title(tab, rect)),
         .badge_text = own(tab.badge_text),
         .badge_color = tab.badge_color,
         .secondary_title = own(tab.secondary_title),

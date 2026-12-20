@@ -65,6 +65,20 @@ struct StripTabStyle {
   StripAccentEdge accent_edge = StripAccentEdge::Top;
 };
 
+inline constexpr StripTabStyle kProjectTabStyle{
+    .text_left_padding = 10.0f,
+    .badge_size = 16.0f,
+    .badge_gap = 8.0f,
+    .close_right_reserve = 46.0f,
+    .accent_edge = StripAccentEdge::Top,
+};
+
+inline constexpr StripTabStyle kEditorTabStyle{
+    .text_left_padding = 10.0f,
+    .close_right_reserve = 46.0f,
+    .accent_edge = StripAccentEdge::Top,
+};
+
 inline void FillRect(SDL_Renderer* renderer, const SDL_FRect& rect, SDL_Color color) {
   render::FillRect(renderer, rect, color);
 }
@@ -1292,6 +1306,35 @@ inline void DrawSectionHeaderText(const render::TextRenderer& text_renderer,
   }
 }
 
+struct StripTabTextLayout {
+  bool badge = false;
+  bool leading_glyph = false;
+  float glyph_padding = 0.0f;
+  float label_padding = 0.0f;
+  float label_width = 0.0f;
+};
+
+inline StripTabTextLayout LayOutStripTabText(const render::TextRenderer& text_renderer, const SDL_FRect& rect,
+                                             const StripTabStyle& style, bool has_badge, StripTabGlyph leading_glyph,
+                                             float marks_width) {
+  StripTabTextLayout layout{.label_padding = style.text_left_padding};
+  if (rect.h < text_renderer.LineHeight()) {
+    return layout;
+  }
+  const auto fits_from_left = [&rect, &layout](float width) { return layout.label_padding + width <= rect.w; };
+  if (has_badge && style.badge_size > 0.0f && style.badge_size <= rect.h && fits_from_left(style.badge_size)) {
+    layout.badge = true;
+    layout.label_padding += style.badge_size + style.badge_gap;
+  }
+  if (leading_glyph != StripTabGlyph::None && fits_from_left(kStripTabGlyphCell)) {
+    layout.leading_glyph = true;
+    layout.glyph_padding = layout.label_padding;
+    layout.label_padding += kStripTabLeadingGlyphAdvance;
+  }
+  layout.label_width = std::max(0.0f, rect.w - layout.label_padding - style.close_right_reserve - marks_width);
+  return layout;
+}
+
 inline void DrawStripTab(const render::TextRenderer& text_renderer,
                          SDL_Renderer* renderer,
                          const render::Theme& theme,
@@ -1319,13 +1362,9 @@ inline void DrawStripTab(const render::TextRenderer& text_renderer,
     FillRect(renderer, accent,
              palette.active_accent.a != 0 ? palette.active_accent : theme.accent);
   }
-  float text_left_padding = style.text_left_padding;
-  const bool text_fits = rect.h >= text_renderer.LineHeight();
-  const auto fits_from_left = [&rect, &text_left_padding](float width) {
-    return text_left_padding + width <= rect.w;
-  };
-  if (text_fits && show_badge && style.badge_size > 0.0f && style.badge_size <= rect.h && !badge_text.empty() &&
-      fits_from_left(style.badge_size)) {
+  const StripTabTextLayout text =
+      LayOutStripTabText(text_renderer, rect, style, show_badge && !badge_text.empty(), leading_glyph, marks_width);
+  if (text.badge) {
     const float badge_y =
         rect.y + std::floor(std::max(0.0f, rect.h - style.badge_size) * 0.5f);
     const SDL_FRect badge_rect{rect.x + style.text_left_padding, badge_y, style.badge_size,
@@ -1342,10 +1381,9 @@ inline void DrawStripTab(const render::TextRenderer& text_renderer,
         badge_rect.y + std::floor(std::max(0.0f, badge_rect.h - text_renderer.LineHeight()) * 0.5f);
     text_renderer.DrawStringOn(renderer, badge_text_x, badge_text_y, badge_text_color,
                                badge_color, badge_text);
-    text_left_padding += style.badge_size + style.badge_gap;
   }
-  if (text_fits && leading_glyph != StripTabGlyph::None && fits_from_left(kStripTabGlyphCell)) {
-    const SDL_FRect glyph = MakeRect(rect.x + text_left_padding, rect.y, kStripTabGlyphCell, rect.h);
+  if (text.leading_glyph) {
+    const SDL_FRect glyph = MakeRect(rect.x + text.glyph_padding, rect.y, kStripTabGlyphCell, rect.h);
     const SDL_Color color = active ? palette.active_glyph : palette.inactive_glyph;
     if (leading_glyph == StripTabGlyph::List) {
       DrawListGlyph(renderer, glyph, color);
@@ -1358,20 +1396,17 @@ inline void DrawStripTab(const render::TextRenderer& text_renderer,
     } else {
       DrawReadingViewGlyph(renderer, glyph, color);
     }
-    text_left_padding += kStripTabLeadingGlyphAdvance;
   }
-  const float label_width =
-      text_fits ? std::max(0.0f, rect.w - text_left_padding - style.close_right_reserve - marks_width) : 0.0f;
-  const std::string_view title = text_renderer.TruncateToWidthEphemeralView(label, label_width);
-  DrawVCenteredTextOn(text_renderer, renderer, rect, text_left_padding,
+  const std::string_view title = text_renderer.TruncateToWidthEphemeralView(label, text.label_width);
+  DrawVCenteredTextOn(text_renderer, renderer, rect, text.label_padding,
                       remote.dimmed ? theme.chrome_text_secondary
                       : active      ? palette.active_text
                                     : palette.inactive_text,
                       background, title);
   if (!remote.secondary_label.empty()) {
     const float title_width = text_renderer.MeasureWidth(title);
-    if (const float room = label_width - title_width; room > 24.0f) {
-      DrawVCenteredTextOn(text_renderer, renderer, rect, text_left_padding + title_width,
+    if (const float room = text.label_width - title_width; room > 24.0f) {
+      DrawVCenteredTextOn(text_renderer, renderer, rect, text.label_padding + title_width,
                           theme.chrome_text_secondary, background,
                           text_renderer.TruncateToWidthEphemeralView(remote.secondary_label, room));
     }
@@ -1455,6 +1490,14 @@ inline void DrawStripGroupDivider(SDL_Renderer* renderer, const render::Theme& t
            MakeRect(std::floor(cell.x + cell.w * 0.5f), cell.y + std::floor((cell.h - rule_h) * 0.5f),
                     kWorkspaceDividerThickness, rule_h),
            theme.border);
+}
+
+inline std::string_view FittedStripTabTitle(const render::TextRenderer& text_renderer, const VisibleStripTab& tab,
+                                            const SDL_FRect& rect, const StripTabStyle& style) {
+  const StripTabTextLayout text =
+      LayOutStripTabText(text_renderer, rect, style, tab.show_badge && !tab.badge_text.empty(), tab.leading_glyph,
+                         StripTabMarksWidthOf(text_renderer, tab.attention, tab.failed_exit_code));
+  return text_renderer.TruncateToWidthEphemeralView(tab.display_title, text.label_width);
 }
 
 inline void DrawTabStripTabs(const render::TextRenderer& text_renderer,

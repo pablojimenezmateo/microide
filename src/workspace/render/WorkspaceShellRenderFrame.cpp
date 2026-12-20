@@ -1895,7 +1895,11 @@ void WorkspaceShell::PrepareWindowChromeUnits(FramePrepPass& pass) {
       const std::vector<VisibleStripTab>& visible = tab_strip_chrome_.ComputeVisibleProjectTabs(layout.project_tab_strip);
       strip.shown = true;
       SettleTabStripTabs(strip, visible, slide, project_drag ? std::optional<std::size_t>(drag.source_index) : std::nullopt,
-                         slide.empty() && !drag.dragging, pointer_over, [](const VisibleStripTab& tab, bool hovered) {
+                         slide.empty() && !drag.dragging,
+                         [this](const VisibleStripTab& tab, const SDL_FRect& rect) {
+                           return FittedStripTabTitle(text_renderer_, tab, rect, kProjectTabStyle);
+                         },
+                         pointer_over, [](const VisibleStripTab& tab, bool hovered) {
                            return StripTabCloseSlot(tab.dirty, true, hovered);
                          });
       SettleTabStripOverflow(strip, tab_strip_chrome_.ComputeProjectTabOverflowControls(layout.project_tab_strip, visible),
@@ -1950,10 +1954,11 @@ void WorkspaceShell::PrepareTabStripUnits(FramePrepPass& pass) {
   for (std::size_t gi = 0; gi < group_rects.groups.size(); ++gi) {
     chrome.groups[gi].tab_strip = group_rects.groups[gi].tab_strip;
     chrome.groups[gi].breadcrumb = group_rects.groups[gi].breadcrumb;
-    chrome.groups[gi].breadcrumb_label = Breadcrumb(gi).label;
-    std::tie(chrome.groups[gi].breadcrumb_text_x, chrome.groups[gi].breadcrumb_text_right) = BreadcrumbTextSpan(
+    const auto [text_x, text_right] = BreadcrumbTextSpan(
         chrome.groups[gi].breadcrumb, chrome.status_items,
         [](const PreparedFrameState::WindowChromePaint::StatusItem& item) { return item.left_aligned; });
+    chrome.groups[gi].breadcrumb_text_x = text_x;
+    chrome.groups[gi].breadcrumb_label.assign(TruncateLabelView(Breadcrumb(gi).label, text_right - text_x));
   }
   for (std::size_t gi = 0; gi < kMaxEditorGroups; ++gi) {
     const bool present = gi < group_rects.groups.size() && gi < project_state.editor_groups.size();
@@ -1978,7 +1983,11 @@ void WorkspaceShell::PrepareTabStripUnits(FramePrepPass& pass) {
         SettleTabStripTabs(
             strip_paint, visible, slide,
             editor_drag && drag.source_group_index == gi ? std::optional<std::size_t>(drag.source_index) : std::nullopt,
-            still, pointer_over, [&open_tabs](const VisibleStripTab& tab, bool hovered) {
+            still,
+            [this](const VisibleStripTab& tab, const SDL_FRect& rect) {
+              return FittedStripTabTitle(text_renderer_, tab, rect, kEditorTabStyle);
+            },
+            pointer_over, [&open_tabs](const VisibleStripTab& tab, bool hovered) {
               const bool dirty = tab.index < open_tabs.size() && TabCountsAsUnsaved(open_tabs[tab.index]);
               return StripTabCloseSlot(dirty, tab.active, hovered);
             });
@@ -1998,7 +2007,7 @@ void WorkspaceShell::PrepareTabStripUnits(FramePrepPass& pass) {
       }
       strip.Add(FingerprintOfStripChrome(strip_paint, 0));
       band.Add(gi == focused).Add(std::string_view(chrome.groups[gi].breadcrumb_label));
-      band.Add(chrome.groups[gi].breadcrumb_text_x).Add(chrome.groups[gi].breadcrumb_text_right);
+      band.Add(chrome.groups[gi].breadcrumb_text_x);
     }
     chrome_unit(present ? std::optional<SDL_FRect>(group_rects.groups[gi].tab_strip) : std::nullopt, strip.value(), ChromePainter::WindowChrome);
     if (present) {
@@ -2196,6 +2205,7 @@ void WorkspaceShell::PrepareBottomPanelHeaderSurface(FramePrepPass& pass) {
                         .maximize_rect = tab_strip_service_.BottomPanelMaximizeButtonRect(
                             layout_mode_service_.CurrentMode(), panel_header),
                         .divider_dragged = context_.interaction_state.drag_target == DragTarget::BottomPanelDivider,
+                        .text = &text_renderer_,
                         .pointer_over = [this](const SDL_FRect& rect) { return PointerOver(rect); },
                         .damage = [this](const SDL_FRect& rect) { RequestRedrawRect(rect); },
                     });
