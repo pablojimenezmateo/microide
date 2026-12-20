@@ -68,7 +68,7 @@ fun HostScreen(
         }
         scope.launch {
             opening = true
-            openFailure = runCatching {
+            openFailure = attempt({ it }) {
                 val key = withContext(Dispatchers.IO) { keys.keystoreKey(KeyKind.Terminal) }
                 if (KeystoreKeys.needsUnlock(key) && !unlock()) {
                     "The terminal key stays locked until you unlock it."
@@ -76,7 +76,7 @@ fun HostScreen(
                     links.adopt(id, withContext(Dispatchers.IO) { bridge.openLink(id, key) })
                     null
                 }
-            }.getOrElse { it.shown() }
+            }
             opening = false
         }
     }
@@ -84,14 +84,14 @@ fun HostScreen(
     fun check(kind: KeyKind) {
         scope.launch {
             state = CheckState.Running(kind)
-            state = runCatching {
+            state = attempt({ CheckState.Failed(it) }) {
                 val key = withContext(Dispatchers.IO) { keys.keystoreKey(kind) }
                 if (KeystoreKeys.needsUnlock(key) && !unlock()) {
                     CheckState.Failed("The terminal key stays locked until you unlock it.")
                 } else {
                     CheckState.Done(kind, withContext(Dispatchers.IO) { bridge.checkKey(id, kind, key) })
                 }
-            }.getOrElse { CheckState.Failed(it.shown()) }
+            }
         }
     }
 
@@ -111,12 +111,11 @@ fun HostScreen(
             TextAction("Background key", enabled = state !is CheckState.Running) { check(KeyKind.Background) }
         }
         CheckResult(state, onTrust = { refusal, kind ->
-            runCatching { bridge.pin(id, refusal.hop, refusal.offered) }
-                .onSuccess {
-                    generation++
-                    check(kind)
-                }
-                .onFailure { state = CheckState.Failed(it.shown()) }
+            attempt({ state = CheckState.Failed(it) }) {
+                bridge.pin(id, refusal.hop, refusal.offered)
+                generation++
+                check(kind)
+            }
         })
         SetUp(bridge, keys, host, device, onKeys)
     }

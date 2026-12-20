@@ -68,13 +68,12 @@ fun EditHostScreen(bridge: Bridge, host: Host?, onDone: () -> Unit, onRemoved: (
     val stored = remember(generation) { host?.let { edited -> runCatching { bridge.hosts().firstOrNull { it.id == edited.id } }.getOrNull() } }
 
     fun forget(hop: Hop, done: String) {
-        runCatching { bridge.forgetKey(stored?.id.orEmpty(), hop) }
-            .onSuccess {
-                notice = done
-                problem = ""
-                generation++
-            }
-            .onFailure { problem = it.shown() }
+        attempt({ problem = it }) {
+            bridge.forgetKey(stored?.id.orEmpty(), hop)
+            notice = done
+            problem = ""
+            generation++
+        }
     }
 
     Page {
@@ -114,11 +113,17 @@ fun EditHostScreen(bridge: Bridge, host: Host?, onDone: () -> Unit, onRemoved: (
                 jump = if (throughJump) jump.endpoint() else null,
                 notesHub = notesHub,
             )
-            runCatching { bridge.putHost(edited) }.onSuccess { onDone() }.onFailure { problem = it.shown() }
+            attempt({ problem = it }) {
+                bridge.putHost(edited)
+                onDone()
+            }
         }
         if (host != null) {
             AskFirst("Remove", "Remove ${host.title()} and the keys trusted for it?", "Remove") {
-                runCatching { bridge.removeHost(host.id) }.onSuccess { onRemoved() }.onFailure { problem = it.shown() }
+                attempt({ problem = it }) {
+                    bridge.removeHost(host.id)
+                    onRemoved()
+                }
             }
         }
     }

@@ -27,7 +27,7 @@ fun KeysScreen(keys: KeyRing, unlock: suspend () -> Boolean) {
     var generation by remember { mutableIntStateOf(0) }
     var problem by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    val saved = remember(generation) { runCatching { keys.saved() }.getOrElse { problem = it.shown(); emptyMap() } }
+    val saved = remember(generation) { attempt({ problem = it; emptyMap() }) { keys.saved() } }
     val context = LocalContext.current
     val locked = remember(generation) { context.getSystemService(KeyguardManager::class.java).isDeviceSecure }
 
@@ -39,26 +39,26 @@ fun KeysScreen(keys: KeyRing, unlock: suspend () -> Boolean) {
             }
             PrimaryAction("Make keys", enabled = locked) {
                 scope.launch {
-                    problem = runCatching {
+                    problem = attempt({ it }) {
                         for (kind in withContext(Dispatchers.IO) { keys.missing() }) {
                             val keystore = withContext(Dispatchers.IO) { keys.prepare(kind) }
                             if (KeystoreKeys.needsUnlock(keystore) && !unlock()) {
-                                return@runCatching "The terminal key is made once you unlock the phone."
+                                return@attempt "The terminal key is made once you unlock the phone."
                             }
                             withContext(Dispatchers.IO) { keys.create(kind, keystore) }
                         }
                         ""
-                    }.getOrElse { it.shown() }
+                    }
                     generation++
                 }
             }
         } else {
             Line("Both keys are made. Each host's page shows the lines to add on it.", Tone.Muted)
             SectionTitle("Terminal key unlock window")
-            val window = remember(generation) { runCatching { keys.terminalWindowSeconds() }.getOrElse { problem = it.shown(); null } }
+            val window = remember(generation) { attempt({ problem = it; null }) { keys.terminalWindowSeconds() } }
             PickOne(KeystoreKeys.WINDOWS_SECONDS.map { it to "${it / 60} min" }, window) { seconds ->
                 scope.launch {
-                    problem = runCatching {
+                    problem = attempt({ it }) {
                         val current = withContext(Dispatchers.IO) { keys.keystoreKey(KeyKind.Terminal) }
                         val next = withContext(Dispatchers.IO) { keys.prepare(KeyKind.Terminal, seconds) }
                         val locked = KeystoreKeys.needsUnlock(current) || KeystoreKeys.needsUnlock(next)
@@ -69,7 +69,7 @@ fun KeysScreen(keys: KeyRing, unlock: suspend () -> Boolean) {
                             withContext(Dispatchers.IO) { keys.setTerminalWindow(current, next) }
                             ""
                         }
-                    }.getOrElse { it.shown() }
+                    }
                     generation++
                 }
             }

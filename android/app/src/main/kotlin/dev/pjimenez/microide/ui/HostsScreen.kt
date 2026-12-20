@@ -7,7 +7,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import dev.pjimenez.microide.bridge.Bridge
-import dev.pjimenez.microide.bridge.BridgeError
 import dev.pjimenez.microide.bridge.Endpoint
 import dev.pjimenez.microide.bridge.Host
 import dev.pjimenez.microide.ui.theme.Line
@@ -54,5 +53,3 @@ fun HostsScreen(bridge: Bridge, links: HostLinks, onOpen: (String) -> Unit, onAd
         }
     }
 }
-
-fun Throwable.shown(): String = if (this is BridgeError) message.orEmpty() else (message ?: javaClass.simpleName)
