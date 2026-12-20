@@ -243,6 +243,16 @@ std::optional<SshFailure> Dial(ssh_session session, const HostEndpoint& endpoint
   return Handshake(session, deadline);
 }
 
+bool OpenSocketPair(util::UniqueFd& near, util::UniqueFd& far) {
+  int pair[2] = {-1, -1};
+  if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) != 0) {
+    return false;
+  }
+  near = util::UniqueFd(pair[0]);
+  far = util::UniqueFd(pair[1]);
+  return true;
+}
+
 struct OpenedHop {
   std::unique_ptr<JumpHop> hop;
   util::UniqueFd forwarded;
@@ -275,12 +285,10 @@ std::variant<OpenedHop, SshFailure> OpenJumpHop(const HostEndpoint& jump, const 
       ssh_channel_open_forward(channel, target.address.c_str(), target.port, "127.0.0.1", 0) != SSH_OK) {
     return Unreached(session, deadline);
   }
-  int pair[2] = {-1, -1};
-  if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) != 0) {
+  util::UniqueFd forwarded;
+  if (!OpenSocketPair(hop->local, forwarded)) {
     return Failure(SshStage::Connect, "No socket pair for the jump host");
   }
-  hop->local = util::UniqueFd(pair[0]);
-  util::UniqueFd forwarded(pair[1]);
   if (!PreparePump(hop->pump, session, channel, hop->local.Get())) {
     return Failure(SshStage::Connect, "No wake descriptor for the jump host");
   }
@@ -320,6 +328,64 @@ project::remote::StreamExit SshStream::WaitForExit(std::chrono::milliseconds wai
   return parts_->exit_future.get();
 }
 
+namespace {
+
+std::optional<SshFailure> ConnectTarget(SshStream::Parts& parts, const Host& host,
+                                        const std::shared_ptr<project::remote::StreamCancel>& cancel,
+                                        const Deadline& deadline) {
+  if (!host.jump.has_value()) {
+    parts.session.reset(ssh_new());
+    if (!parts.session) {
+      return Failure(SshStage::Connect, "Out of memory");
+    }
+    return Dial(parts.session.get(), host.target, cancel, deadline, parts.on_cancel);
+  }
+  auto opened = OpenJumpHop(*host.jump, host.target, parts.key.get(), cancel, deadline);
+  if (SshFailure* failure = std::get_if<SshFailure>(&opened)) {
+    return std::move(*failure);
+  }
+  OpenedHop& hop = std::get<OpenedHop>(opened);
+  parts.jump = std::move(hop.hop);
+  parts.session.reset(ssh_new());
+  const socket_t forwarded = hop.forwarded.Get();
+  if (!parts.session || ssh_options_set(parts.session.get(), SSH_OPTIONS_FD, &forwarded) != SSH_OK) {
+    return Failure(SshStage::Connect, "Out of memory");
+  }
+  (void)hop.forwarded.Release();
+  SetEndpoint(parts.session.get(), host.target);
+  return Handshake(parts.session.get(), deadline);
+}
+
+std::optional<SshFailure> StartExec(SshStream::Parts& parts, std::string_view command, const Deadline& deadline) {
+  ssh_session session = parts.session.get();
+  ssh_channel channel = ssh_channel_new(session);
+  if (channel == nullptr) {
+    return Failure(SshStage::Exec, "Out of memory");
+  }
+  parts.pump.channel = channel;
+  const std::string command_text(command);
+  if (!deadline.Arm(session) || ssh_channel_open_session(channel) != SSH_OK ||
+      ssh_channel_request_exec(channel, command_text.c_str()) != SSH_OK) {
+    return Failure(SshStage::Exec, deadline.Arm(session) ? std::string(ssh_get_error(session)) : std::string(kTimedOut));
+  }
+  if (!OpenSocketPair(parts.local, parts.kernel)) {
+    return Failure(SshStage::Exec, "No socket pair for the stream");
+  }
+  if (!PreparePump(parts.pump, session, channel, parts.local.Get())) {
+    return Failure(SshStage::Exec, "No wake descriptor for the stream");
+  }
+  SshStream::Parts* running = &parts;
+  parts.pump.thread = std::thread([running] {
+    RunChannelPump(running->pump);
+    project::remote::StreamExit exit = running->pump.exit;
+    exit.stderr_tail = std::move(running->pump.stderr_tail);
+    running->finished.set_value(std::move(exit));
+  });
+  return std::nullopt;
+}
+
+}
+
 std::variant<std::unique_ptr<SshStream>, SshFailure> OpenExecStream(
     const Host& host, const SecretBytes& private_key, std::string_view command, std::chrono::milliseconds budget,
     const std::shared_ptr<project::remote::StreamCancel>& cancel) {
@@ -330,31 +396,8 @@ std::variant<std::unique_ptr<SshStream>, SshFailure> OpenExecStream(
   }
   auto parts = std::make_unique<SshStream::Parts>();
   parts->key.reset(raw_key);
-  if (host.jump.has_value()) {
-    auto opened = OpenJumpHop(*host.jump, host.target, parts->key.get(), cancel, deadline);
-    if (SshFailure* failure = std::get_if<SshFailure>(&opened)) {
-      return std::move(*failure);
-    }
-    OpenedHop& hop = std::get<OpenedHop>(opened);
-    parts->jump = std::move(hop.hop);
-    parts->session.reset(ssh_new());
-    const socket_t forwarded = hop.forwarded.Get();
-    if (!parts->session || ssh_options_set(parts->session.get(), SSH_OPTIONS_FD, &forwarded) != SSH_OK) {
-      return Failure(SshStage::Connect, "Out of memory");
-    }
-    (void)hop.forwarded.Release();
-    SetEndpoint(parts->session.get(), host.target);
-    if (std::optional<SshFailure> failed = Handshake(parts->session.get(), deadline)) {
-      return std::move(*failed);
-    }
-  } else {
-    parts->session.reset(ssh_new());
-    if (!parts->session) {
-      return Failure(SshStage::Connect, "Out of memory");
-    }
-    if (std::optional<SshFailure> failed = Dial(parts->session.get(), host.target, cancel, deadline, parts->on_cancel)) {
-      return std::move(*failed);
-    }
+  if (std::optional<SshFailure> failed = ConnectTarget(*parts, host, cancel, deadline)) {
+    return std::move(*failed);
   }
   ssh_session session = parts->session.get();
   if (std::optional<HostKeyRefusal> refusal = RefuseUnlessPinned(session, Hop::Target, host.target.pinned_key)) {
@@ -363,32 +406,9 @@ std::variant<std::unique_ptr<SshStream>, SshFailure> OpenExecStream(
   if (std::optional<SshFailure> failed = Authenticate(session, parts->key.get(), deadline, "The host refused the key")) {
     return std::move(*failed);
   }
-  ssh_channel channel = ssh_channel_new(session);
-  if (channel == nullptr) {
-    return Failure(SshStage::Exec, "Out of memory");
+  if (std::optional<SshFailure> failed = StartExec(*parts, command, deadline)) {
+    return std::move(*failed);
   }
-  parts->pump.channel = channel;
-  const std::string command_text(command);
-  if (!deadline.Arm(session) || ssh_channel_open_session(channel) != SSH_OK ||
-      ssh_channel_request_exec(channel, command_text.c_str()) != SSH_OK) {
-    return Failure(SshStage::Exec, deadline.Arm(session) ? std::string(ssh_get_error(session)) : std::string(kTimedOut));
-  }
-  int pair[2] = {-1, -1};
-  if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) != 0) {
-    return Failure(SshStage::Exec, "No socket pair for the stream");
-  }
-  parts->local = util::UniqueFd(pair[0]);
-  parts->kernel = util::UniqueFd(pair[1]);
-  if (!PreparePump(parts->pump, session, channel, parts->local.Get())) {
-    return Failure(SshStage::Exec, "No wake descriptor for the stream");
-  }
-  SshStream::Parts* running = parts.get();
-  parts->pump.thread = std::thread([running] {
-    RunChannelPump(running->pump);
-    project::remote::StreamExit exit = running->pump.exit;
-    exit.stderr_tail = std::move(running->pump.stderr_tail);
-    running->finished.set_value(std::move(exit));
-  });
   return std::make_unique<SshStream>(std::move(parts));
 }
 
