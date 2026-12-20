@@ -176,9 +176,7 @@ RemoteHostService::Project* RemoteHostService::OpenProject(const remote::RemoteH
       util::InvokeIfSet(operations_.git_status_pushed, tree);
     });
   };
-  auto project = std::make_unique<remote::RemoteProject>(std::move(config), [this, tree]() {
-    mailbox_.PostLatest("remote-project:" + tree.string(), [this, tree]() { ApplyProject(tree); });
-  });
+  auto project = std::make_unique<remote::RemoteProject>(std::move(config), [this, tree]() { PostApplyProject(tree); });
   Project entry;
   remote::RemoteProject* raw = project.get();
   entry.project = std::move(project);
@@ -220,7 +218,7 @@ std::optional<project::ProjectLocality> RemoteHostService::LocalityFor(const pro
     existing->second.closed = false;
     ++open_generation_;
     existing->second.project->session().Connect();
-    ApplyProject(root);
+    PostApplyProject(root);
     return existing->second.project->locality();
   }
   std::string error;
@@ -276,6 +274,10 @@ std::string RemoveMirrorFromDisk(const std::filesystem::path& root, bool discard
   return remote::MirrorStore::Remove(root.parent_path(), &error) ? std::string() : error;
 }
 
+}
+
+void RemoteHostService::PostApplyProject(const std::filesystem::path& tree) {
+  mailbox_.PostLatest("remote-project:" + tree.string(), [this, tree]() { ApplyProject(tree); });
 }
 
 void RemoteHostService::ApplyProject(const std::filesystem::path& tree) {

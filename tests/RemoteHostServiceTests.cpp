@@ -857,6 +857,58 @@ void RemoveFakeMaster(const std::string& target) {
   }
 }
 
+void TestASignInNeededBeforeTheProjectIsShownStillGetsItsTerminal() {
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "early-signin";
+  WriteFile(host_root / "a.txt", "a\n");
+  const std::filesystem::path hold = host.dir.scratch() / "hold-sign-in";
+  const std::filesystem::path refused = host.dir.scratch() / "key-refused";
+  WriteFile(hold, "");
+  std::string fake_ssh;
+  for (const std::string& word : host.SshArgv(true)) {
+    fake_ssh += (fake_ssh.empty() ? "" : " ") + word;
+  }
+  const std::filesystem::path held = host.dir.scratch() / "held-ssh";
+  WriteFile(held, "#!/bin/sh\ncase \" $* \" in\n*BatchMode=yes*) " + fake_ssh + " \"$@\"; status=$?; : > '" +
+                      refused.string() + "'; exit $status ;;\n*) while [ -e '" + hold.string() +
+                      "' ]; do sleep 0.02; done ;;\nesac\nexec " + fake_ssh + " \"$@\"\n");
+  std::filesystem::permissions(held, std::filesystem::perms::owner_all);
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host, true);
+  Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "remote.ssh_command", held.string()),
+         "the sign-in waits for the test");
+  const std::string target = "dev@fake-early-signin-" + std::to_string(::getpid());
+  const std::string folder = target + ":" + host_root.string();
+  std::string error;
+  Expect(WorkspaceShellTestAccess::RemoteHosts(shell).PrepareRemoteFolder(folder, &error).has_value(),
+         "the host's session starts before its project is shown: " + error);
+  Expect(WaitUntil([&] { return std::filesystem::exists(refused); }, std::chrono::seconds(30),
+                   std::chrono::milliseconds(5)),
+         "the host refuses the key while the shell is still busy elsewhere");
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + folder), "the remote project opens");
+  const auto segment = [&]() -> const workspace::StatusBarSegmentValue& {
+    return WorkspaceShellTestAccess::StatusBarSegment(shell, StatusBarSegmentId::Remote);
+  };
+  Expect(WaitUntil(
+             [&] {
+               Pump(shell);
+               return segment().command == "remote-sign-in";
+             },
+             std::chrono::seconds(30), std::chrono::milliseconds(5)),
+         [&] { return "the segment offers the sign-in: '" + segment().text + "'"; });
+  const std::size_t tabs = WorkspaceShellTestAccess::TerminalTabCount(shell);
+  Expect(tabs >= 2 && WorkspaceShellTestAccess::ActiveTerminalTabIndex(shell) == tabs - 1 &&
+             WorkspaceShellTestAccess::TerminalTabLabelPrefix(shell, tabs - 1).starts_with("ssh"),
+         [&] {
+           return "the sign-in terminal is in the project that needs it, not in the one that was being left: " +
+                  std::to_string(tabs) + " tabs; " + WhatTheShellSaid(shell);
+         });
+  std::filesystem::remove(hold);
+  RemoveFakeMaster(target);
+}
+
 void TestHostTerminalSettingsReachTheProjectLauncher() {
   FakeSshHost host;
   const std::filesystem::path host_root = host.home / "src" / "settings";
@@ -2835,6 +2887,8 @@ void RegisterRemoteHostServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteHostService/AHostNamedInstallIsNotAnInstallFailure",
           TestAHostNamedInstallIsNotAnInstallFailure);
   AddTest(tests, "RemoteHostService/ASignInIsReachedFromTheHostSegment", TestASignInIsReachedFromTheHostSegment);
+  AddTest(tests, "RemoteHostService/ASignInNeededBeforeTheProjectIsShownStillGetsItsTerminal",
+          TestASignInNeededBeforeTheProjectIsShownStillGetsItsTerminal);
   AddTest(tests, "RemoteHostService/AFailedInstallOffersTheInstallCommand",
           TestAFailedInstallOffersTheInstallCommand);
   AddTest(tests, "RemoteHostService/HostTerminalSettingsReachTheProjectLauncher",

@@ -16,6 +16,12 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **A remote host that asks for a sign-in at once still gets its sign-in
+  terminal.** When the host refused the key before the project was on screen,
+  the sign-in terminal was opened in the project being left and was gone once
+  the remote project showed; the status bar offered the sign-in but no
+  terminal was there. A remote project's state is now acted on only once its
+  project is the one shown.
 - **Clicking the tab of the project already shown no longer cancels what is
   loading.** It ran the clean-up for leaving a project, which cancelled every
   file read in flight: a file still opening, and the check that follows a

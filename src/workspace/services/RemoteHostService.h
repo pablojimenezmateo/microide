@@ -309,6 +309,7 @@ class RemoteHostService {
   Project* OpenProject(const project::remote::RemoteHostTarget& target, const std::string& host_root,
                        std::string* error);
   void ApplyProject(const std::filesystem::path& tree);
+  void PostApplyProject(const std::filesystem::path& tree);
   void PublishConflictRows(const std::filesystem::path& tree, Project& entry);
   void PublishBlockedRows(const std::filesystem::path& tree, Project& entry);
   void ListHostTerminals(const std::filesystem::path& tree, Project& entry);
