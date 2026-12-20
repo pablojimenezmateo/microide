@@ -1764,6 +1764,7 @@ add_executable(microide_kernel_tests
   tests/RemotePeerTests.cpp
   tests/RemotePortBaselineTests.cpp
   tests/RemoteServerTests.cpp
+  tests/MobileProfileTests.cpp
   tests/RemoteProcessTests.cpp
   tests/RemoteHostActivityTests.cpp
   tests/RemoteHostSessionTests.cpp

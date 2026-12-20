@@ -146,11 +146,44 @@ keeps its own minimum for servers. The rule: a protocol bump that does not chang
 a method the mobile profile uses does not raise the mobile minimum, and a change
 to such a method is additive for at least three minor releases.
 
-The mobile profile's methods are a named list in the kernel. A test replays
-recorded hello-and-session frames of every supported mobile protocol version
-against the current server, and the current mobile client against recorded
-replies of every supported server; adding a method to the list or raising a
-minimum fails it until the recordings are updated on purpose.
+The window opens at the first released app. Until then no phone and no server
+that met one exists, so both mobile minimums equal the protocol version and rise
+with it.
+
+The mobile profile's methods are a named list in the kernel,
+`kMobileProfileMethods` (`server/hello` and `link/ping` today); the bridge has no
+list of its own. `tests/MobileProfileTests.cpp` records one hello-and-session of
+the current phone client with the current server, frame by frame, into
+`tests/fixtures/remote/mobile/<protocol>/client.jsonl` and `server.jsonl`. Ids are
+renumbered in the list's order: the heartbeat's first ping leaves at once and
+races the hello, so the raw ids and order are not stable. The server serves
+`link/ping` without a hello by design (pinned in
+`RemoteServer/APhoneOutsideTheWindowIsAnsweredAndGivenNothing`). The fields that
+differ between runs or hosts (`kVolatileKeys`) are blanked by type (a number to
+0, a string to "recorded", a boolean to false), so the decoders still read them:
+
+| field | where | why it varies |
+| --- | --- | --- |
+| `release` | hello, both ways | the build's version string |
+| `daemon_epoch` | hello reply | a fresh token per server start |
+| `clock` | `link/ping` and its reply | the client's milliseconds since its link started |
+| `ephemeral_ports` | hello reply | the host's `ip_local_port_range` |
+| `session_survival` | hello reply | the host's logind `KillUserProcesses` and the user's linger |
+
+- `APhoneInTheWindowIsServed` replays each client recording in the window to the
+  current server, and every request is served.
+- `ThePhoneTalksToAServerInTheWindow` answers the current client from each server
+  recording; its hello and its heartbeat succeed.
+- `TheRecordingsAreCurrent` records twice and requires the two to be equal, so a
+  new volatile field is caught when it is added. It then requires the recording
+  to equal the kept one for the current protocol, and the kept directories to be
+  exactly the window. Each kept recording must ask for exactly the listed
+  methods.
+
+So a wire change to the phone's session, a new method in the list, or a
+minimum's move fails it until the recordings are updated on purpose. The failure
+names the command: `MICROIDE_RECORD_MOBILE_FRAMES=<the fixture directory>
+microide_kernel_tests MobileProfile/TheRecordingsAreCurrent`.
 
 Outside the window either side says which is too old and what to update. The
 desktop profile is unchanged: lockstep.

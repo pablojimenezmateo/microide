@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -98,8 +99,9 @@ std::int64_t EffectiveMaxManifestFiles(std::int64_t requested);
 std::int64_t EffectiveBackfillInflightBytes(std::int64_t requested);
 
 enum class ClientProfile { Desktop, Mobile };
-inline constexpr std::int64_t kMinMobileClientProtocol = 7;
-inline constexpr std::int64_t kMinServerProtocolForMobile = 7;
+inline constexpr std::int64_t kMinMobileClientProtocol = kProtocolVersion;
+inline constexpr std::int64_t kMinServerProtocolForMobile = kProtocolVersion;
+inline constexpr std::array<std::string_view, 2> kMobileProfileMethods{method::kServerHello, method::kLinkPing};
 std::int64_t MinClientProtocol(ClientProfile profile);
 
 struct HelloRequest {

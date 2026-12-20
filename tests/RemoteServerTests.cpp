@@ -1106,6 +1106,9 @@ void TestAPhoneOutsideTheWindowIsAnsweredAndGivenNothing() {
   Expect(unhelloed.has_value() && unhelloed->code == remote::kErrorInvalidParams &&
              unhelloed->message == "no workspace: send server/hello with a root",
          "a connection without a workspace is refused the manifest");
+  const util::JsonValue clock(util::JsonObject{{"clock", util::JsonValue(std::int64_t{1})}});
+  Expect(never_said_hello.Ask(remote::method::kLinkPing, clock) == clock,
+         "link/ping is served before any hello: the heartbeat starts with the link, and may beat the hello");
 
   const struct {
     std::string_view why;
