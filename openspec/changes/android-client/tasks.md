@@ -68,6 +68,11 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
     (keytool, the user's own step), signing, sideloading, checking the digest.
   - [ ] 4.9d The first version to the user: the user signs it with their own
     keystore.
+  - [ ] 4.9e Later: shrink the release APK with R8 (`isMinifyEnabled` and
+    keep rules for the classes the JNI bridge names). Measured on 2026-12-20,
+    the signed release APK is 38.7 MB: classes.dex 14.1 MB and classes2.dex
+    11.0 MB unminified, libssh.so 4.3 MB (x86_64) and 3.9 MB (arm64-v8a),
+    libmicroide_mobile.so 1.4 MB (x86_64).
 - [ ] 4.10 Later: IME composing text (CJK), right-to-left text, TalkBack beyond tapping the row's keys, arm64 builds and a real phone
 
 ## 5. Notes (after desktop notes sync has landed)
