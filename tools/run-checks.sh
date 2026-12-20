@@ -377,6 +377,31 @@ check_android_build() {
   return $rc
 }
 
+# Android on an emulator (tools/android/qa.py): boots the AVD headless with its data
+# wiped, runs the instrumentation tests, then the hosts and keys flows (add, trust,
+# changed key, forget, re-trust; make keys, a window change behind the prompt, a
+# check after the window) against a private sshd it starts on a free loopback port
+# with this tree's microide-server installed in its HOME. The emulator and the sshd
+# are stopped whatever happens. Refuses to start while another emulator runs.
+check_android_qa() {
+  local build_dir="build/microide-mobile"
+  local log="${LOG_DIR}/microide-android-qa.log"
+  local out="${MICROIDE_QA_OUT:-${LOG_DIR}/microide-android-qa-out}"
+  local android_home="${ANDROID_HOME:-$HOME/Android/sdk}"
+  local java_home="${JAVA_HOME:-$HOME/Android/jdk-21}"
+  run_logged "$log" bash -c '
+    set -e
+    sshd="${MICROIDE_TEST_SSHD:-$(tools/qa/local-sshd.sh unpack | tail -n1)}"
+    cmake -S . -B '"$build_dir"' -DMICROIDE_MOBILE_BRIDGE=ON -DMICROIDE_MOBILE_SSH_JOBS='"$JOBS"' >/dev/null
+    cmake --build '"$build_dir"' -j'"$JOBS"' --target microide-server
+    ANDROID_HOME='"$android_home"' JAVA_HOME='"$java_home"' python3 tools/android/qa.py \
+      --server '"$build_dir"'/microide/microide-server --sshd "$sshd" --out '"$out"'
+  '
+  local rc=$?
+  echo "run-checks: android-qa finished (exit $rc); log at $log, failure screenshots under $out"
+  return $rc
+}
+
 # Allocation-discipline gate. A large body of assertions -- all of
 # PluginPresentationAllocationTests and EditorRenderViewModelAllocationTests, plus
 # parts of TextViewportTests -- is wrapped in `#if MICROIDE_PERF_HARNESS_BUILD`,
@@ -950,7 +975,7 @@ check_wake_race() {
 }
 
 usage() {
-  echo "usage: tools/run-checks.sh {tests|asan|ubsan|tsan|release|fuzz|perf-tests|perf-canary|perf-gate|clang-build|coverage|hardened|tidy|ci-driver|qa|qa-driver|mutation|qa-asan|qa-remote|qa-wayland|qa-scale|wake-race|android-build|all}" >&2
+  echo "usage: tools/run-checks.sh {tests|asan|ubsan|tsan|release|fuzz|perf-tests|perf-canary|perf-gate|clang-build|coverage|hardened|tidy|ci-driver|qa|qa-driver|mutation|qa-asan|qa-remote|qa-wayland|qa-scale|wake-race|android-build|android-qa|all}" >&2
   echo "       tools/run-checks.sh qa            # GUI QA: scenario suite + 300-step monkey on Xvfb" >&2
   echo "       tools/run-checks.sh qa-asan       # the GUI QA suite + the monkey over seeds on the ASan build" >&2
   echo "       tools/run-checks.sh qa-remote     # remote-project scenarios against a loopback sshd, fast and slow link" >&2
@@ -967,6 +992,7 @@ usage() {
   echo "       tools/run-checks.sh perf-tests    # tests with allocation counting armed" >&2
   echo "       tools/run-checks.sh fuzz --list   # configure+build fuzz targets, list them, no runs" >&2
   echo "       tools/run-checks.sh android-build # the bridge's ssh tests on Linux, then the app assembled and linted" >&2
+  echo "       tools/run-checks.sh android-qa    # the app on an emulator: instrumentation tests, then the hosts and keys flows" >&2
   exit 2
 }
 
@@ -1017,6 +1043,7 @@ main() {
     release) check_release ;;
     fuzz)  check_fuzz "${2:-run}" ;;
     android-build) check_android_build ;;
+    android-qa) check_android_qa ;;
     perf-tests) check_perf_tests ;;
     perf-canary) check_perf_canary ;;
     perf-gate) shift; check_perf_gate "$@" ;;

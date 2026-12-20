@@ -82,6 +82,28 @@ C++ modules): CMake would otherwise pair the NDK's clang with the system's
 needs `PKG_CONFIG_LIBDIR=<its prefix>/lib/pkgconfig`, or the host's pkg-config
 hands it Ubuntu's OpenSSL link flags (`cmake/MobileBridge.cmake` does).
 
+## The emulator lane
+
+```bash
+tools/run-checks.sh android-qa             # boot, instrumentation tests, then the flows
+python3 tools/android/qa.py --server build/microide-mobile/microide/microide-server \
+  --sshd ~/.cache/microide-qa/sshd/root/usr/sbin/sshd --serial emulator-5594   # a running emulator
+```
+
+`tools/android/qa.py` refuses to start while any emulator runs, boots `mspike33`
+with its data wiped (unit `android-qa-emu`), sets the PIN `1111`, runs the
+instrumentation tests, then installs the app fresh and drives it through `adb` and
+`uiautomator`: hosts (add, trust, changed key, forget, re-trust), keys (make, a
+shorter window that needs its own unlock, a window change behind the prompt, a check
+after the window). Its host is a private
+sshd on a free loopback port, with its HOME under `~/.cache/microide-android-qa` and
+this tree's `microide-server` installed there; it never uses the shared loopback
+sshd or a running microide server. The sshd, the server it started and the emulator
+are stopped whatever happens; a failure saves a screenshot to the out directory.
+`--serial` drives an emulator that is already up (no boot, no instrumentation
+tests, left running): the quick loop while writing a flow. The keys flows wait out
+the 1 min unlock window twice, so a run takes about 6 minutes after the boot.
+
 ## The bridge's tests on Linux
 
 `cmake -DMICROIDE_MOBILE_BRIDGE=ON` builds `microide_mobile_tests`, which runs the

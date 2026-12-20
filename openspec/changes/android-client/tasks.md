@@ -25,20 +25,20 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 
 ## 3. The app's base
 
-- [ ] 3.1 `android/` Gradle project, `src/mobile/` bridge with its C ABI and JNI wrapper, lanes `android-build` and `android-qa`
+- [x] 3.1 `android/` Gradle project, `src/mobile/` bridge with its C ABI and JNI wrapper, lanes `android-build` and `android-qa`
   - [x] 3.1a `MICROIDE_MOBILE_BRIDGE`, pinned OpenSSL and libssh with the bionic patch, `microide_mobile_core` in `microide_kernel_tests`, `microide_mobile_tests`
   - [x] 3.1b The C ABI (`src/mobile/MobileBridge.h`) and the JNI glue that wraps and unwraps through the Keystore
   - [x] 3.1c The Gradle project builds, the first instrumentation tests pass on the emulator (hard links, `renameat2`, the seccomp filter in the app's domain; the bridge with a Keystore key)
   - [x] 3.1d Lane `android-build`
-  - [ ] 3.1e Lane `android-qa`
+  - [x] 3.1e Lane `android-qa`
   - [x] 3.1f The look: the desktop's theme roles (generated from `assets/themes`), its font with its licence, its action styles, following the system's dark or light setting; no colour in a screen (unit test)
 - [x] 3.2 The link that is given its stream (kernel), tested on Linux against a real server
-- [ ] 3.3 Hosts: add, edit, remove; address, port, user, optional jump host; host-key pinning and the changed-key refusal
+- [x] 3.3 Hosts: add, edit, remove; address, port, user, optional jump host; host-key pinning and the changed-key refusal
   - [x] 3.3a In the bridge: the hosts record, its rules and the pin checks, tested on Linux
-  - [ ] 3.3b The screens, driven on the emulator by `android-qa` (run by hand once: add, trust, changed key, forget, re-trust)
+  - [x] 3.3b The screens, driven on the emulator by `android-qa`: add, trust, changed key, forget, re-trust
 - [ ] 3.4 Keys: make both keys, Keystore wrapping, the unlock window, the `authorized_keys` block, a check that connects with each key and reports its scope
   - [x] 3.4a In the bridge: both keys, Keystore wrapping, the unlock window, the `authorized_keys` block, a check that connects with each key and completes `server/hello` (its opener calls `ConnectFds` directly: replaced by 3.2)
-  - [ ] 3.4b The keys screen and the unlock prompt, driven on the emulator by `android-qa` (run by hand once: make keys, window change behind the prompt, a check after the window)
+  - [x] 3.4b The keys screen and the unlock prompt, driven on the emulator by `android-qa`: make keys, a shorter window behind its own unlock, a window change behind the prompt, a check after the window
   - [ ] 3.4c The check reports the key's scope (waits for 2.3)
   - [x] 3.4d A jump host's own `authorized_keys` block: both keys may only forward to the host, run nothing, open no shell; tested on Linux through a jump set up with exactly that block
 - [ ] 3.5 Connection state per host: connecting, ready, reconnecting, too old/too new, no server, with what to do
