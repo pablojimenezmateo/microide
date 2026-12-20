@@ -54,7 +54,7 @@ fun HostScreen(
     onKeys: () -> Unit,
 ) {
     var generation by remember { mutableIntStateOf(0) }
-    val host = remember(generation) { runCatching { bridge.hosts().firstOrNull { it.id == id } }.getOrNull() }
+    val loaded = remember(generation) { load { bridge.hosts().firstOrNull { it.id == id } } }
     var state by remember { mutableStateOf<CheckState>(CheckState.Idle) }
     val scope = rememberCoroutineScope()
     var opening by remember { mutableStateOf(false) }
@@ -96,6 +96,13 @@ fun HostScreen(
     }
 
     Page {
+        val host = when (loaded) {
+            is Loaded.Failed -> {
+                Line(loaded.message, Tone.Error)
+                return@Page
+            }
+            is Loaded.Ready -> loaded.value
+        }
         if (host == null) {
             Line("This host is gone.", Tone.Muted)
             return@Page
@@ -152,28 +159,38 @@ private fun CheckResult(state: CheckState, onTrust: (HostKeyRefusal, KeyKind) ->
 
 @Composable
 private fun SetUp(bridge: Bridge, keys: KeyRing, host: Host, device: String, onKeys: () -> Unit) {
-    val made = remember { runCatching { keys.missing().isEmpty() }.getOrDefault(false) }
+    val made = when (val loaded = remember { load { keys.missing().isEmpty() } }) {
+        is Loaded.Failed -> {
+            SectionTitle("Set up")
+            Line(loaded.message, Tone.Error)
+            return
+        }
+        is Loaded.Ready -> loaded.value
+    }
     if (!made) {
         SectionTitle("Set up")
         Line("Make the phone's keys first; this page then shows the lines to add on the host.", Tone.Muted)
         TextAction("Keys", onClick = onKeys)
         return
     }
-    val hostBlock = remember { runCatching { bridge.authorizedKeys(device) } }
+    val hostBlock = remember { load { bridge.authorizedKeys(device) } }
     SectionTitle("On ${host.target.label()}")
     AuthorizedKeysBlock(hostBlock)
     val jump = host.jump ?: return
-    val jumpBlock = remember(host.id) { runCatching { bridge.jumpAuthorizedKeys(host.id, device) } }
+    val jumpBlock = remember(host.id) { load { bridge.jumpAuthorizedKeys(host.id, device) } }
     SectionTitle("On ${jump.label()}")
     Line("These lines let the phone pass through to ${host.target.address} and nothing else: no shell, no command.", Tone.Muted, small = true)
     AuthorizedKeysBlock(jumpBlock)
 }
 
 @Composable
-private fun AuthorizedKeysBlock(block: Result<String>) {
-    block.onFailure { Line(it.shown(), Tone.Error) }.onSuccess {
-        Line("Add these lines to ~/.ssh/authorized_keys:", small = true)
-        CodeBlock(it.trimEnd())
-        CopyAction("authorized_keys", it)
+private fun AuthorizedKeysBlock(block: Loaded<String>) {
+    when (block) {
+        is Loaded.Failed -> Line(block.message, Tone.Error)
+        is Loaded.Ready -> {
+            Line("Add these lines to ~/.ssh/authorized_keys:", small = true)
+            CodeBlock(block.value.trimEnd())
+            CopyAction("authorized_keys", block.value)
+        }
     }
 }

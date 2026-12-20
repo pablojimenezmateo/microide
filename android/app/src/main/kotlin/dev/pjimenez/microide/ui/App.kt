@@ -11,7 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import dev.pjimenez.microide.bridge.Bridge
-import dev.pjimenez.microide.bridge.Host
 import dev.pjimenez.microide.bridge.KeyRing
 import dev.pjimenez.microide.ui.terminal.RecordingTerminal
 import dev.pjimenez.microide.ui.terminal.TerminalHeaderActions
@@ -25,7 +24,7 @@ sealed interface Screen {
 
     data object Keys : Screen
 
-    data class EditHost(val host: Host?) : Screen
+    data class EditHost(val id: String?) : Screen
 
     data class HostDetail(val id: String) : Screen
 
@@ -36,7 +35,7 @@ private fun Screen.title(): String =
     when (this) {
         Screen.Hosts -> "Hosts"
         Screen.Keys -> "Keys"
-        is Screen.EditHost -> if (host == null) "Add host" else "Edit host"
+        is Screen.EditHost -> if (id == null) "Add host" else "Edit host"
         is Screen.HostDetail -> "Host"
         Screen.Recording -> "Recording"
     }
@@ -58,9 +57,7 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                     TextAction("Add") { state.open(Screen.EditHost(null)) }
                 }
                 Screen.Recording -> TerminalHeaderActions()
-                is Screen.HostDetail -> TextAction("Edit") {
-                    runCatching { bridge.hosts().firstOrNull { it.id == current.id } }.getOrNull()?.let { state.open(Screen.EditHost(it)) }
-                }
+                is Screen.HostDetail -> TextAction("Edit") { state.open(Screen.EditHost(current.id)) }
                 else -> Unit
             }
         }
@@ -68,8 +65,8 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
             when (val current = screen) {
                 Screen.Hosts -> HostsScreen(bridge, state.links, onOpen = { state.open(Screen.HostDetail(it)) }, onAdd = { state.open(Screen.EditHost(null)) })
                 Screen.Keys -> KeysScreen(keys, unlock)
-                is Screen.EditHost -> EditHostScreen(bridge, current.host, onDone = { state.back() }, onRemoved = {
-                    current.host?.let { state.links.close(it.id) }
+                is Screen.EditHost -> EditHostScreen(bridge, current.id, onDone = { state.back() }, onRemoved = {
+                    current.id?.let { state.links.close(it) }
                     state.home()
                 })
                 is Screen.HostDetail -> HostScreen(

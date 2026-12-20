@@ -59,8 +59,7 @@ class EditHostOnTheDeviceTest {
     fun forgettingAPinnedKeyTakesItOffThePage() {
         val id = bridge.putHost(Host(name = "build", target = Endpoint("10.0.2.2", 22301, "dev")))
         bridge.pin(id, Hop.Target, PINNED)
-        val host = bridge.hosts().single()
-        compose.setContent { MicroideTheme { EditHostScreen(bridge, host, onDone = {}, onRemoved = {}) } }
+        compose.setContent { MicroideTheme { EditHostScreen(bridge, id, onDone = {}, onRemoved = {}) } }
         compose.onNodeWithText("host key $PINNED").assertExists()
 
         compose.onNodeWithText("Forget the host key", substring = true).performClick()

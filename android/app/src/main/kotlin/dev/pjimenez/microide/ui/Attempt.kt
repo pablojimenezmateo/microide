@@ -13,3 +13,11 @@ inline fun <T> attempt(failed: (String) -> T, block: () -> T): T =
     } catch (error: Exception) {
         failed(error.shown())
     }
+
+sealed interface Loaded<out T> {
+    data class Ready<T>(val value: T) : Loaded<T>
+
+    data class Failed(val message: String) : Loaded<Nothing>
+}
+
+inline fun <T> load(block: () -> T): Loaded<T> = attempt({ Loaded.Failed(it) }) { Loaded.Ready(block()) }

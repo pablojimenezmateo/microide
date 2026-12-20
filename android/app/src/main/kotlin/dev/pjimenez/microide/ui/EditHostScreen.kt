@@ -55,8 +55,39 @@ private fun PinnedKey(label: String, fingerprint: String, onForget: () -> Unit) 
     )
 }
 
+sealed interface EditTarget {
+    data object New : EditTarget
+
+    data class Existing(val host: Host) : EditTarget
+
+    data object Gone : EditTarget
+
+    data class Failed(val message: String) : EditTarget
+}
+
+fun editTarget(id: String?, hosts: () -> List<Host>): EditTarget {
+    if (id == null) {
+        return EditTarget.New
+    }
+    return when (val loaded = load { hosts().firstOrNull { it.id == id } }) {
+        is Loaded.Failed -> EditTarget.Failed(loaded.message)
+        is Loaded.Ready -> loaded.value?.let { EditTarget.Existing(it) } ?: EditTarget.Gone
+    }
+}
+
 @Composable
-fun EditHostScreen(bridge: Bridge, host: Host?, onDone: () -> Unit, onRemoved: () -> Unit) {
+fun EditHostScreen(bridge: Bridge, id: String?, onDone: () -> Unit, onRemoved: () -> Unit) {
+    var generation by rememberSaveable { mutableIntStateOf(0) }
+    when (val target = remember(generation) { editTarget(id) { bridge.hosts() } }) {
+        is EditTarget.Failed -> Page { Line(target.message, Tone.Error) }
+        EditTarget.Gone -> Page { Line("This host is gone.", Tone.Muted) }
+        EditTarget.New -> HostEditor(bridge, null, onChanged = { generation++ }, onDone, onRemoved)
+        is EditTarget.Existing -> HostEditor(bridge, target.host, onChanged = { generation++ }, onDone, onRemoved)
+    }
+}
+
+@Composable
+private fun HostEditor(bridge: Bridge, host: Host?, onChanged: () -> Unit, onDone: () -> Unit, onRemoved: () -> Unit) {
     val name = rememberTextFieldState(host?.name.orEmpty())
     val target = rememberEndpointFields(host?.target)
     var throughJump by rememberSaveable { mutableStateOf(host?.jump != null) }
@@ -64,15 +95,13 @@ fun EditHostScreen(bridge: Bridge, host: Host?, onDone: () -> Unit, onRemoved: (
     var notesHub by rememberSaveable { mutableStateOf(host?.notesHub ?: false) }
     var problem by rememberSaveable { mutableStateOf("") }
     var notice by rememberSaveable { mutableStateOf("") }
-    var generation by rememberSaveable { mutableIntStateOf(0) }
-    val stored = remember(generation) { host?.let { edited -> runCatching { bridge.hosts().firstOrNull { it.id == edited.id } }.getOrNull() } }
 
-    fun forget(hop: Hop, done: String) {
+    fun forget(stored: Host, hop: Hop, done: String) {
         attempt({ problem = it }) {
-            bridge.forgetKey(stored?.id.orEmpty(), hop)
+            bridge.forgetKey(stored.id, hop)
             notice = done
             problem = ""
-            generation++
+            onChanged()
         }
     }
 
@@ -87,15 +116,15 @@ fun EditHostScreen(bridge: Bridge, host: Host?, onDone: () -> Unit, onRemoved: (
             SectionTitle("Jump host")
             EndpointEditor(jump)
         }
-        if (stored != null) {
-            if (stored.target.pinnedKey.isNotEmpty()) {
-                PinnedKey("host key", stored.target.pinnedKey) {
-                    forget(Hop.Target, "The host key is forgotten; the next connection shows the key the host offers.")
+        if (host != null) {
+            if (host.target.pinnedKey.isNotEmpty()) {
+                PinnedKey("host key", host.target.pinnedKey) {
+                    forget(host, Hop.Target, "The host key is forgotten; the next connection shows the key the host offers.")
                 }
             }
-            if (stored.jump?.pinnedKey?.isNotEmpty() == true) {
-                PinnedKey("jump host key", stored.jump.pinnedKey) {
-                    forget(Hop.Jump, "The jump host key is forgotten.")
+            if (host.jump?.pinnedKey?.isNotEmpty() == true) {
+                PinnedKey("jump host key", host.jump.pinnedKey) {
+                    forget(host, Hop.Jump, "The jump host key is forgotten.")
                 }
             }
         }

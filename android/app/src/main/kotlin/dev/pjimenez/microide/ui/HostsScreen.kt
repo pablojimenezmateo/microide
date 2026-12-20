@@ -24,15 +24,17 @@ fun Host.route(): String = target.label() + (jump?.let { " through ${it.label()}
 
 @Composable
 fun HostsScreen(bridge: Bridge, links: HostLinks, onOpen: (String) -> Unit, onAdd: () -> Unit) {
-    val loaded = remember { runCatching { bridge.hosts() } }
-    val hosts = loaded.getOrDefault(emptyList())
-    if (loaded.isFailure || hosts.isEmpty()) {
+    val hosts = when (val loaded = remember { load { bridge.hosts() } }) {
+        is Loaded.Failed -> {
+            Page { Line(loaded.message, Tone.Error) }
+            return
+        }
+        is Loaded.Ready -> loaded.value
+    }
+    if (hosts.isEmpty()) {
         Page {
-            loaded.exceptionOrNull()?.let { Line(it.message ?: "The hosts list could not be read", Tone.Error) }
-            if (loaded.isSuccess) {
-                Line("No hosts yet. Add the machines that run microide.", Tone.Muted)
-                TextAction("Add host", onClick = onAdd)
-            }
+            Line("No hosts yet. Add the machines that run microide.", Tone.Muted)
+            TextAction("Add host", onClick = onAdd)
         }
         return
     }
