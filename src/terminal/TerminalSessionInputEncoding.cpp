@@ -166,7 +166,7 @@ std::string FormatTerminalKeyPress(bool application_cursor_keys_mode,
       if (kitty) {
         return CsiU(27, mod);
       }
-      return "\x1b";
+      return press.alt ? std::string("\x1b\x1b") : std::string("\x1b");
     case Key::Char: {
       const char32_t cp = press.codepoint;
       if (cp == 0) {

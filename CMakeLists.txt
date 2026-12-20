@@ -1714,6 +1714,7 @@ add_executable(microide_kernel_tests
   tests/KernelTestMain.cpp
   tests/TerminalWordSelectionTests.cpp
   tests/TerminalRowPlanTests.cpp
+  tests/TerminalKeyEncodingTests.cpp
   tests/RemoteFrameTests.cpp
   tests/RemoteManifestTests.cpp
   tests/WorkspaceTreeTests.cpp

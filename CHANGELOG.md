@@ -10,6 +10,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Alt+Esc in a terminal sends ESC ESC, as xterm does.** Programs that read
+  Meta-Esc, such as emacs or readline's completion, now see it; before, the
+  terminal sent a lone ESC and dropped the Alt.
 - **Scrolling an editor one way no longer repaints the other scrollbar.** A
   pane's scrollbars were keyed on everything about the pane, so each vertical
   scroll repainted an unchanged horizontal scrollbar, and the reverse.

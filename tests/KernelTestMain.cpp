@@ -78,6 +78,7 @@ void RegisterRemoteManifestTests(std::vector<TestCase>& tests);
 void RegisterWorkspaceTreeTests(std::vector<TestCase>& tests);
 void RegisterTerminalWordSelectionTests(std::vector<TestCase>& tests);
 void RegisterTerminalRowPlanTests(std::vector<TestCase>& tests);
+void RegisterTerminalKeyEncodingTests(std::vector<TestCase>& tests);
 void RegisterTreeFilesTests(std::vector<TestCase>& tests);
 void RegisterFileVersionHistoryTests(std::vector<TestCase>& tests);
 void RegisterMirrorStoreTests(std::vector<TestCase>& tests);
@@ -108,6 +109,7 @@ void RegisterKernelTests(std::vector<TestCase>& tests) {
   RegisterWorkspaceTreeTests(tests);
   RegisterTerminalWordSelectionTests(tests);
   RegisterTerminalRowPlanTests(tests);
+  RegisterTerminalKeyEncodingTests(tests);
   RegisterTreeFilesTests(tests);
   RegisterFileVersionHistoryTests(tests);
   RegisterMirrorStoreTests(tests);
