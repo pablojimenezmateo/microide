@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -86,45 +87,79 @@ fun EditHostScreen(bridge: Bridge, id: String?, onDone: () -> Unit, onRemoved: (
     }
 }
 
+private class HostFields(
+    val name: TextFieldState,
+    val target: EndpointFields,
+    throughJump: MutableState<Boolean>,
+    val jump: EndpointFields,
+    notesHub: MutableState<Boolean>,
+) {
+    var throughJump by throughJump
+    var notesHub by notesHub
+
+    fun host(id: String): Host =
+        Host(
+            id = id,
+            name = name.text.trim().toString(),
+            target = target.endpoint(),
+            jump = if (throughJump) jump.endpoint() else null,
+            notesHub = notesHub,
+        )
+}
+
+@Composable
+private fun rememberHostFields(host: Host?): HostFields =
+    HostFields(
+        rememberTextFieldState(host?.name.orEmpty()),
+        rememberEndpointFields(host?.target),
+        rememberSaveable { mutableStateOf(host?.jump != null) },
+        rememberEndpointFields(host?.jump),
+        rememberSaveable { mutableStateOf(host?.notesHub ?: false) },
+    )
+
+@Composable
+private fun HostFieldsEditor(fields: HostFields) {
+    Field("Name", fields.name)
+    EndpointEditor(fields.target)
+    Row {
+        TextToggle("Through a jump host", fields.throughJump) { fields.throughJump = it }
+        TextToggle("Notes hub", fields.notesHub) { fields.notesHub = it }
+    }
+    if (fields.throughJump) {
+        SectionTitle("Jump host")
+        EndpointEditor(fields.jump)
+    }
+}
+
+@Composable
+private fun PinnedKeys(host: Host, forget: (Hop, String) -> Unit) {
+    if (host.target.pinnedKey.isNotEmpty()) {
+        PinnedKey("host key", host.target.pinnedKey) {
+            forget(Hop.Target, "The host key is forgotten; the next connection shows the key the host offers.")
+        }
+    }
+    if (host.jump?.pinnedKey?.isNotEmpty() == true) {
+        PinnedKey("jump host key", host.jump.pinnedKey) {
+            forget(Hop.Jump, "The jump host key is forgotten.")
+        }
+    }
+}
+
 @Composable
 private fun HostEditor(bridge: Bridge, host: Host?, onChanged: () -> Unit, onDone: () -> Unit, onRemoved: () -> Unit) {
-    val name = rememberTextFieldState(host?.name.orEmpty())
-    val target = rememberEndpointFields(host?.target)
-    var throughJump by rememberSaveable { mutableStateOf(host?.jump != null) }
-    val jump = rememberEndpointFields(host?.jump)
-    var notesHub by rememberSaveable { mutableStateOf(host?.notesHub ?: false) }
+    val fields = rememberHostFields(host)
     var problem by rememberSaveable { mutableStateOf("") }
     var notice by rememberSaveable { mutableStateOf("") }
 
-    fun forget(stored: Host, hop: Hop, done: String) {
-        attempt({ problem = it }) {
-            bridge.forgetKey(stored.id, hop)
-            notice = done
-            problem = ""
-            onChanged()
-        }
-    }
-
     Page {
-        Field("Name", name)
-        EndpointEditor(target)
-        Row {
-            TextToggle("Through a jump host", throughJump) { throughJump = it }
-            TextToggle("Notes hub", notesHub) { notesHub = it }
-        }
-        if (throughJump) {
-            SectionTitle("Jump host")
-            EndpointEditor(jump)
-        }
+        HostFieldsEditor(fields)
         if (host != null) {
-            if (host.target.pinnedKey.isNotEmpty()) {
-                PinnedKey("host key", host.target.pinnedKey) {
-                    forget(host, Hop.Target, "The host key is forgotten; the next connection shows the key the host offers.")
-                }
-            }
-            if (host.jump?.pinnedKey?.isNotEmpty() == true) {
-                PinnedKey("jump host key", host.jump.pinnedKey) {
-                    forget(host, Hop.Jump, "The jump host key is forgotten.")
+            PinnedKeys(host) { hop, done ->
+                attempt({ problem = it }) {
+                    bridge.forgetKey(host.id, hop)
+                    notice = done
+                    problem = ""
+                    onChanged()
                 }
             }
         }
@@ -135,15 +170,8 @@ private fun HostEditor(bridge: Bridge, host: Host?, onChanged: () -> Unit, onDon
             Line(problem, Tone.Error)
         }
         PrimaryAction("Save") {
-            val edited = Host(
-                id = host?.id.orEmpty(),
-                name = name.text.trim().toString(),
-                target = target.endpoint(),
-                jump = if (throughJump) jump.endpoint() else null,
-                notesHub = notesHub,
-            )
             attempt({ problem = it }) {
-                bridge.putHost(edited)
+                bridge.putHost(fields.host(host?.id.orEmpty()))
                 onDone()
             }
         }
