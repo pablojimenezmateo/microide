@@ -197,6 +197,10 @@ void RemoteServer::InstallHandlers(Connection& connection) {
   remote::RemotePeer& peer = connection.peer;
   peer.OnRequest(remote::method::kServerHello,
                  [this, &connection](std::uint64_t id, const util::JsonValue& params) {
+                   if (const auto refusal = remote::PreProfileRefusal(params, config_.release)) {
+                     connection.peer.ReplyError(id, remote::kErrorIncompatible, *refusal);
+                     return;
+                   }
                    std::string error;
                    const auto hello = remote::HelloRequestFromJson(params, &error);
                    if (!hello.has_value()) {

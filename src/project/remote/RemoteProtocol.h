@@ -99,6 +99,7 @@ std::int64_t EffectiveMaxManifestFiles(std::int64_t requested);
 std::int64_t EffectiveBackfillInflightBytes(std::int64_t requested);
 
 enum class ClientProfile { Desktop, Mobile };
+inline constexpr std::int64_t kFirstProfileProtocol = 7;
 inline constexpr std::int64_t kMinMobileClientProtocol = kProtocolVersion;
 inline constexpr std::int64_t kMinServerProtocolForMobile = kProtocolVersion;
 inline constexpr std::array<std::string_view, 2> kMobileProfileMethods{method::kServerHello, method::kLinkPing};
@@ -136,6 +137,7 @@ struct HelloReply {
 util::JsonValue ToJson(const HelloRequest& hello);
 util::JsonValue ToJson(const HelloReply& hello);
 std::optional<HelloRequest> HelloRequestFromJson(const util::JsonValue& json, std::string* error);
+std::optional<std::string> PreProfileRefusal(const util::JsonValue& json, std::string_view server_release);
 std::optional<HelloReply> HelloReplyFromJson(const util::JsonValue& json, std::string* error);
 
 struct ActivityFigures {

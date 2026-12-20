@@ -170,16 +170,51 @@ util::JsonValue ToJson(const HelloReply& hello) {
   return util::JsonValue(std::move(object));
 }
 
-std::optional<HelloRequest> HelloRequestFromJson(const util::JsonValue& json, std::string* error) {
+namespace {
+
+struct HelloVersion {
+  std::int64_t protocol = 0;
+  std::int64_t min_protocol = 0;
+  std::string release;
+};
+
+std::optional<HelloVersion> HelloVersionFromJson(const util::JsonValue& json, std::string* error) {
   if (!json.IsObject()) {
     *error = "hello must be an object";
     return std::nullopt;
   }
-  HelloRequest hello;
-  if (!ReadVersion(json, "protocol", &hello.protocol, error) ||
-      !ReadVersion(json, "min_protocol", &hello.min_protocol, error) ||
-      !ReadString(json, "release", kMaxReleaseBytes, true, &hello.release, error) ||
-      !ReadString(json, "root", kMaxRootBytes, false, &hello.root, error) ||
+  HelloVersion version;
+  if (!ReadVersion(json, "protocol", &version.protocol, error) ||
+      !ReadVersion(json, "min_protocol", &version.min_protocol, error) ||
+      !ReadString(json, "release", kMaxReleaseBytes, true, &version.release, error)) {
+    return std::nullopt;
+  }
+  return version;
+}
+
+}
+
+static_assert(kMinProtocolVersion >= kFirstProfileProtocol);
+
+std::optional<std::string> PreProfileRefusal(const util::JsonValue& json, std::string_view server_release) {
+  std::string unread;
+  const std::optional<HelloVersion> version = HelloVersionFromJson(json, &unread);
+  if (!version.has_value() || version->protocol >= kFirstProfileProtocol || !json["profile"].IsNull()) {
+    return std::nullopt;
+  }
+  return CheckProtocolCompatibility(kProtocolVersion, kMinProtocolVersion, server_release, version->protocol,
+                                    version->min_protocol, version->release, ClientProfile::Desktop);
+}
+
+std::optional<HelloRequest> HelloRequestFromJson(const util::JsonValue& json, std::string* error) {
+  std::optional<HelloVersion> version = HelloVersionFromJson(json, error);
+  if (!version.has_value()) {
+    return std::nullopt;
+  }
+  HelloRequest hello{.protocol = version->protocol,
+                     .min_protocol = version->min_protocol,
+                     .release = std::move(version->release)};
+  if (!ReadString(json, "root", kMaxRootBytes, false, &hello.root, error) ||
       !ReadSettings(json, &hello.settings, error) || !ReadProfile(json, &hello.profile, error)) {
     return std::nullopt;
   }

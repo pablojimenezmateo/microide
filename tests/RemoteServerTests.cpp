@@ -1096,6 +1096,31 @@ util::JsonValue MobileHelloTo(std::string_view root, std::int64_t protocol, std:
   return remote::ToJson(hello);
 }
 
+void TestADesktopFromBeforeTheProfileIsToldItIsTooOld() {
+  ShortServerDir dir;
+  StartServer(dir);
+  const util::JsonValue current = remote::ToJson(remote::HelloRequest{
+      .protocol = remote::kFirstProfileProtocol - 1,
+      .min_protocol = remote::kFirstProfileProtocol - 1,
+      .release = "3.0.0",
+      .root = "/srv/old"});
+  util::JsonObject as_released;
+  for (const std::string_view key : {"protocol", "min_protocol", "release", "root", "settings"}) {
+    as_released[std::string(key)] = current[key];
+  }
+  Client old;
+  Expect(old.Connect(dir.path()), "a desktop of the last release connects");
+  std::optional<remote::RemotePeer::RpcError> error;
+  (void)old.Ask(remote::method::kServerHello, util::JsonValue(std::move(as_released)), &error);
+  Expect(error.has_value() && error->code == remote::kErrorIncompatible &&
+             error->message.find("3.0.0 (protocol " + std::to_string(remote::kFirstProfileProtocol - 1) +
+                                 ") is too old") != std::string::npos,
+         [&] {
+           return "a hello from before the profile field is refused for its protocol, not for the field it "
+                  "could not send: " + (error ? error->message : std::string("no error"));
+         });
+}
+
 void TestAPhoneOutsideTheWindowIsAnsweredAndGivenNothing() {
   ShortServerDir dir;
   StartServer(dir);
@@ -1222,6 +1247,8 @@ void TestAPhoneRefusedWithoutAReplySaysOnlyWhatIsKnown() {
 }
 
 void RegisterRemoteServerTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "RemoteServer/ADesktopFromBeforeTheProfileIsToldItIsTooOld",
+          TestADesktopFromBeforeTheProfileIsToldItIsTooOld);
   AddTest(tests, "RemoteServer/AServerThatRefusesTheHelloMarksTheClientIncompatible",
           TestAServerThatRefusesTheHelloMarksTheClientIncompatible);
   AddTest(tests, "RemoteServer/APhoneOutsideTheWindowIsAnsweredAndGivenNothing",
