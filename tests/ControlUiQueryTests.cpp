@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "WorkspaceShellEventHelpers.h"
+#include "support/ProjectSearchWait.h"
 #include "support/RetainedRedraw.h"
 #include "support/SoftwareCanvas.h"
 #include "util/JsonValue.h"
@@ -78,6 +79,7 @@ struct UiFixture {
     WriteFile(root / "beta.cpp", "int beta = 2;\n");
     WriteFile(root / "src" / "gamma.cpp", "int gamma = 3;\n");
     Expect(TestAccess::OpenProjectTab(shell, root, false, false), "the ui fixture should open its project");
+    Expect(WaitForFileIndexSize(shell, 3, std::chrono::seconds(10)), "the ui fixture's project should be indexed");
     TestAccess::SetWindowSize(shell, kWidth, kHeight);
     TestAccess::OpenSingleEditorTab(shell, root / "alpha.cpp");
     TestAccess::OpenFileInNewTab(shell, root / "beta.cpp");
