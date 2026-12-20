@@ -1068,6 +1068,34 @@ void TestMultiCaretManyPairInsertRemapsEveryCaret() {
          "each caret should insert exactly one '()' pair");
 }
 
+void ExpectAnEditOfOneRangeLeavesOneCaret(const SelectionRange& replaced, std::string_view replacement,
+                                          TextPosition caret_after) {
+  TextViewport viewport;
+  viewport.LoadContent("alpha beta gamma delta\nsecond\nthird\n", "/tmp/mc-one-range-edit.txt");
+  viewport.MoveCursorTo(2, 0);
+  viewport.AddSecondaryCaret(0, 18);
+  viewport.AddSecondaryCaret(1, 6);
+  const std::vector<TextPosition> before = viewport.secondary_carets();
+
+  Expect(viewport.ReplaceRange(replaced, replacement, true), "the range is replaced");
+  Expect(!viewport.has_multiple_carets(),
+         "an edit of one range leaves one caret, not carets where the replaced text was");
+  Expect(viewport.cursor_line() == caret_after.line && viewport.cursor_column() == caret_after.column,
+         "the caret is at the end of the replacement");
+
+  Expect(viewport.Undo(), "the edit is undone");
+  Expect(viewport.secondary_carets() == before, "undo brings back the carets the edit collapsed");
+  Expect(viewport.Redo(), "the edit is redone");
+  Expect(!viewport.has_multiple_carets(), "redo leaves one caret again");
+}
+
+void TestAnEditOfOneRangeLeavesOneCaret() {
+  ExpectAnEditOfOneRangeLeavesOneCaret(SelectionRange{TextPosition{0, 6}, TextPosition{0, 22}}, "b",
+                                       TextPosition{0, 7});
+  ExpectAnEditOfOneRangeLeavesOneCaret(SelectionRange{TextPosition{0, 5}, TextPosition{2, 0}}, "",
+                                       TextPosition{0, 5});
+}
+
 void TestAddSecondaryCaretKeepsSortedOrderAndDedupes() {
   TextViewport viewport;
   viewport.LoadContent("alpha line\nbeta line\ngamma line\ndelta line\n",
@@ -1349,6 +1377,7 @@ void RegisterEditorMultiCaretTests(std::vector<TestCase>& tests) {
           TestTypingAtManyCaretsCopiesTheCaretSetLinearly);
   AddTest(tests, "EditorMultiCaret/AddCaretsAtLineEndsIgnoresTheTrailingLineStart",
           TestAddCaretsAtLineEndsIgnoresTheTrailingLineStart);
+  AddTest(tests, "EditorMultiCaret/AnEditOfOneRangeLeavesOneCaret", TestAnEditOfOneRangeLeavesOneCaret);
   AddTest(tests, "EditorMultiCaret/AddSecondaryCaretKeepsSortedOrderAndDedupes",
           TestAddSecondaryCaretKeepsSortedOrderAndDedupes);
   AddTest(tests, "EditorMultiCaret/ManySameLineInsertRemapsEveryCaret",

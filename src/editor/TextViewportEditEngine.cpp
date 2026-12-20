@@ -821,7 +821,7 @@ std::optional<TextViewport::HistoryEntry> TextViewport::BuildRangeHistoryEntry(
     return std::nullopt;
   }
 
-  ViewState after_state = CaptureViewStateForGroupedEntry();
+  ViewState after_state = CaptureViewStateImpl(false);
   after_state.cursor_line = start.line + after_lines.size() - 1;
   after_state.cursor_column =
       after_lines.size() == 1 ? prefix_size + replacement_lines.front().size()
@@ -855,7 +855,7 @@ std::optional<TextViewport::HistoryEntry> TextViewport::BuildInlineHistoryEntry(
     return std::nullopt;
   }
 
-  ViewState after_state = CaptureViewStateForGroupedEntry();
+  ViewState after_state = CaptureViewStateImpl(false);
   after_state.cursor_line = line;
   after_state.cursor_column = start_column + replacement.size();
   after_state.preferred_column =

@@ -22,6 +22,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
   the remote project showed; the status bar offered the sign-in but no
   terminal was there. A remote project's state is now acted on only once its
   project is the one shown.
+- **Replace with several carets leaves one caret.** Replacing a match from
+  find and replace (or dropping dragged text) while the editor had several
+  carets changed the text under the other carets and left them where they
+  were, sometimes past the end of their line or of the file. An edit of one
+  range now leaves the one caret at its end; undo brings the others back.
 - **Clicking the tab of the project already shown no longer cancels what is
   loading.** It ran the clean-up for leaving a project, which cancelled every
   file read in flight: a file still opening, and the check that follows a
