@@ -123,10 +123,10 @@ struct SshStream::Parts {
   std::atomic<bool> stop{false};
   bool local_open = true;
   bool channel_closed = false;
-  ExitState exit;
+  project::remote::StreamExit exit;
   std::string stderr_tail;
-  std::promise<ExitState> finished;
-  std::shared_future<ExitState> exit_future = finished.get_future().share();
+  std::promise<project::remote::StreamExit> finished;
+  std::shared_future<project::remote::StreamExit> exit_future = finished.get_future().share();
   ssh_channel_callbacks_struct callbacks{};
   std::thread pump;
 
@@ -217,7 +217,8 @@ void RunPump(SshStream::Parts* parts) {
   }
   ssh_event_remove_session(event, parts->session.get());
   ssh_event_free(event);
-  ExitState exit = parts->exit;
+  ::shutdown(parts->pump_fd, SHUT_RDWR);
+  project::remote::StreamExit exit = parts->exit;
   exit.stderr_tail = std::move(parts->stderr_tail);
   parts->finished.set_value(std::move(exit));
 }
@@ -240,9 +241,9 @@ SshStream::~SshStream() {
 
 int SshStream::TakeFd() { return std::exchange(parts_->kernel_fd, -1); }
 
-ExitState SshStream::WaitForExit(std::chrono::milliseconds wait) {
+project::remote::StreamExit SshStream::WaitForExit(std::chrono::milliseconds wait) {
   if (parts_->exit_future.wait_for(wait) != std::future_status::ready) {
-    return ExitState{};
+    return project::remote::StreamExit{};
   }
   return parts_->exit_future.get();
 }
@@ -310,6 +311,17 @@ std::variant<std::unique_ptr<SshStream>, SshFailure> OpenExecStream(const Host& 
   SshStream::Parts* running = parts.get();
   parts->pump = std::thread(RunPump, running);
   return std::make_unique<SshStream>(std::move(parts));
+}
+
+project::remote::StreamOpened OpenLinkStream(const Host& host, const SecretBytes& private_key,
+                                             std::string_view command) {
+  auto opened = OpenExecStream(host, private_key, command);
+  if (SshFailure* failure = std::get_if<SshFailure>(&opened)) {
+    return project::remote::StreamRefusal{
+        .lasting = failure->stage == SshStage::HostKey || failure->stage == SshStage::Authenticate,
+        .message = std::move(failure->message)};
+  }
+  return std::unique_ptr<project::remote::RemoteStream>(std::move(std::get<std::unique_ptr<SshStream>>(opened)));
 }
 
 }

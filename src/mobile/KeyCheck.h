@@ -19,7 +19,7 @@ struct KeyCheckResult {
   std::optional<HostKeyRefusal> host_key;
   std::int64_t protocol = 0;
   std::string release;
-  ExitState exit;
+  project::remote::StreamExit exit;
 };
 
 std::string_view KeyCheckOutcomeName(KeyCheckOutcome outcome);

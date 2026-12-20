@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "RemoteStreamLinkTestSupport.h"
 
 #include <arpa/inet.h>
 #include <cerrno>
@@ -10,9 +11,11 @@
 #include <unistd.h>
 
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <string>
@@ -25,6 +28,7 @@
 #include "mobile/MobileBridge.h"
 #include "mobile/SecretBytes.h"
 #include "mobile/SshLink.h"
+#include "project/remote/RemoteStreamLink.h"
 #include "platform/Subprocess.h"
 #include "util/JsonValue.h"
 #include "util/TextFileIO.h"
@@ -135,6 +139,45 @@ class Sshd {
   const fs::path& home() const { return home_; }
   void Authorize(const std::string& block) const { WriteFile(dir_ / "authorized_keys", block); }
   fs::path InstalledServer() const { return home_ / ".local/share/microide/server/microide-server"; }
+  std::size_t AcceptedLogins() const {
+    const std::string log = util::ReadTextFile(dir_ / "sshd.log").value_or("");
+    std::size_t count = 0;
+    for (std::size_t at = log.find("Accepted publickey"); at != std::string::npos;
+         at = log.find("Accepted publickey", at + 1)) {
+      ++count;
+    }
+    return count;
+  }
+  void DropConnections() const {
+    std::vector<std::pair<pid_t, pid_t>> parents;
+    for (const fs::directory_entry& entry : fs::directory_iterator("/proc")) {
+      const std::string name = entry.path().filename().string();
+      if (name.find_first_not_of("0123456789") != std::string::npos) {
+        continue;
+      }
+      std::ifstream stat(entry.path() / "stat");
+      std::string line;
+      std::getline(stat, line);
+      const std::size_t after_name = line.rfind(')');
+      int parent = 0;
+      if (after_name != std::string::npos && std::sscanf(line.c_str() + after_name + 1, " %*c %d", &parent) == 1 &&
+          line.find("(sshd") != std::string::npos) {
+        parents.emplace_back(static_cast<pid_t>(std::atoi(name.c_str())), static_cast<pid_t>(parent));
+      }
+    }
+    std::vector<pid_t> under = {pid_};
+    for (std::size_t at = 0; at < under.size(); ++at) {
+      for (const auto& [child, parent] : parents) {
+        if (parent == under[at]) {
+          under.push_back(child);
+        }
+      }
+    }
+    for (std::size_t at = 1; at < under.size(); ++at) {
+      ::kill(under[at], SIGKILL);
+    }
+  }
+
 
  private:
   fs::path dir_;
@@ -157,10 +200,8 @@ class Fixture {
     const JsonValue block = Call(mi_authorized_keys(keys().c_str(), "test phone"));
     Expect(block["ok"].AsBool(), "the authorized_keys block is made");
     target_.Authorize(block["block"].AsString());
-    fs::create_directories(target_.InstalledServer().parent_path());
-    for (fs::path dir = target_.InstalledServer().parent_path(); dir != target_.home(); dir = dir.parent_path()) {
-      fs::permissions(dir, fs::perms::owner_all, fs::perm_options::replace);
-    }
+    MakeOwnerOnlyDirectories(target_.home(),
+                             target_.InstalledServer().parent_path().lexically_relative(target_.home()));
     fs::create_symlink(MICROIDE_SERVER_BINARY, target_.InstalledServer());
   }
   ~Fixture() {
@@ -441,6 +482,71 @@ void TestAServerThatCannotStartSaysWhy() {
          "the check shows the last thing the server said: " + check["message"].AsString());
 }
 
+mobile::Host SavedHost(const Fixture& fixture, const std::string& id) {
+  std::string error;
+  const std::optional<mobile::HostsList> list = mobile::LoadHosts(fixture.hosts(), &error);
+  const mobile::Host* host = list.has_value() ? mobile::FindHost(*list, id) : nullptr;
+  Expect(host != nullptr, "the host is saved: " + error);
+  return host != nullptr ? *host : mobile::Host{};
+}
+
+project::remote::RemoteStreamLink::Config LinkTo(const Fixture& fixture, const std::string& id,
+                                                 const mobile::SecretBytes& key) {
+  return project::remote::RemoteStreamLink::Config{
+      .opener = [&fixture, id, &key](std::string_view command) {
+        return mobile::OpenLinkStream(SavedHost(fixture, id), key, command);
+      },
+      .hello = project::remote::HelloRequest{.release = MICROIDE_VERSION, .root = {}, .settings = {}},
+      .min_backoff = std::chrono::milliseconds(50),
+      .max_backoff = std::chrono::milliseconds(200)};
+}
+
+void TestTheLinkReattachesItsTerminalsAfterTheConnectionDrops() {
+  Fixture fixture;
+  const std::string id = fixture.AddHost(false);
+  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  const mobile::SecretBytes key = fixture.UnwrappedKey("terminal");
+  LinkStateLog log;
+  project::remote::RemoteStreamLink link(LinkTo(fixture, id, key), log.Listener());
+  const auto terminals = std::make_shared<ReattachLog>();
+  link.connection()->Track(terminals);
+  link.Connect();
+  Expect(WaitForLinkState(log, LinkState::Ready), [&] { return "the link reaches the server:\n" + log.Describe(); });
+  Expect(terminals->clients().size() == 1 && Answers(terminals->clients().front()), "and its client answers");
+  fixture.target().DropConnections();
+  Expect(WaitUntil([&] { return terminals->clients().size() == 2; }, std::chrono::seconds(30)),
+         [&] { return "the link opens again after the connection drops:\n" + log.Describe(); });
+  const auto clients = terminals->clients();
+  Expect(clients[1] != nullptr && clients[1] != clients[0] && Answers(clients[1]),
+         "and its terminals are given the new client, which answers");
+  Expect(log.Count(LinkState::Reconnecting) == 1 && fixture.target().AcceptedLogins() == 2,
+         [&] { return "through a second login, saying it was reconnecting:\n" + log.Describe(); });
+  Expect(log.Message(log.States().size() - 2) == "the peer closed the connection",
+         [&] { return "as soon as the connection closed, not once the heartbeat gave up:\n" + log.Describe(); });
+}
+
+void TestTheLinkStopsAtAChangedHostKeyUntilAskedAgain() {
+  Fixture fixture;
+  const std::string id = fixture.AddHost(false);
+  const std::string old_key = "SHA256:aOfqPT+mHMrfDcG/ifwVW4NY3L6hOeUICZ8Y7LRpxms";
+  Expect(fixture.Pin(id, "target", old_key)["ok"].AsBool(), "a key is pinned");
+  const mobile::SecretBytes key = fixture.UnwrappedKey("terminal");
+  LinkStateLog log;
+  project::remote::RemoteStreamLink link(LinkTo(fixture, id, key), log.Listener());
+  link.Connect();
+  Expect(WaitForLinkState(log, LinkState::Refused),
+         [&] { return "a changed host key stops the link:\n" + log.Describe(); });
+  Expect(link.status().message == "The host's key is not the pinned one", "saying why: " + link.status().message);
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  Expect(log.Count(LinkState::Connecting) == 1 && fixture.target().AcceptedLogins() == 0,
+         "without trying again and without logging in");
+  Expect(Call(mi_hosts_forget_key(fixture.hosts().c_str(), id.c_str(), "target"))["ok"].AsBool() &&
+             fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(),
+         "the user forgets the old key and trusts the new one");
+  link.Connect();
+  Expect(WaitForLinkState(log, LinkState::Ready), [&] { return "asked again, the link is ready:\n" + log.Describe(); });
+}
+
 void TestTheSavedKeyIsOnlyEverTheWrappedOne() {
   Fixture fixture;
   for (const char* kind : {"terminal", "background"}) {
@@ -477,6 +583,10 @@ void RegisterMobileSshTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileSsh/AHostWithNoServerIsReportedAsSuch", TestAHostWithNoServerIsReportedAsSuch);
   AddTest(tests, "MobileSsh/AServerThatCannotStartSaysWhy", TestAServerThatCannotStartSaysWhy);
   AddTest(tests, "MobileSsh/TheSavedKeyIsOnlyEverTheWrappedOne", TestTheSavedKeyIsOnlyEverTheWrappedOne);
+  AddTest(tests, "MobileSsh/TheLinkReattachesItsTerminalsAfterTheConnectionDrops",
+          TestTheLinkReattachesItsTerminalsAfterTheConnectionDrops);
+  AddTest(tests, "MobileSsh/TheLinkStopsAtAChangedHostKeyUntilAskedAgain",
+          TestTheLinkStopsAtAChangedHostKeyUntilAskedAgain);
 }
 
 }

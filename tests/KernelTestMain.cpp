@@ -95,6 +95,7 @@ void RegisterTerminalHostTests(std::vector<TestCase>& tests);
 void RegisterProgramStatusTests(std::vector<TestCase>& tests);
 void RegisterRemoteTerminalTests(std::vector<TestCase>& tests);
 void RegisterRemoteHostSessionTests(std::vector<TestCase>& tests);
+void RegisterRemoteStreamLinkTests(std::vector<TestCase>& tests);
 void RegisterRemoteFrameTransportTests(std::vector<TestCase>& tests);
 void RegisterRemotePeerTests(std::vector<TestCase>& tests);
 void RegisterRemotePortBaselineTests(std::vector<TestCase>& tests);
@@ -127,6 +128,7 @@ void RegisterKernelTests(std::vector<TestCase>& tests) {
   RegisterProgramStatusTests(tests);
   RegisterRemoteTerminalTests(tests);
   RegisterRemoteHostSessionTests(tests);
+  RegisterRemoteStreamLinkTests(tests);
   RegisterRemoteFrameTransportTests(tests);
   RegisterRemotePeerTests(tests);
   RegisterRemotePortBaselineTests(tests);

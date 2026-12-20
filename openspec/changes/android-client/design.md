@@ -450,17 +450,45 @@ and the app offers to trust the offered key. A pin is replaced only after it is
 forgotten, and editing a host keeps a hop's pin only while its address and port
 stay the same.
 
-### Until 3.2 and 2.3
+### Until 2.3
 
-- The server's attach command (`kServerChain`) is copied into
-  `src/mobile/AuthorizedKeys.cpp` from `RemoteHostSession.cpp`. 3.2 moves it to
-  one kernel place shared by both.
-- `CheckKey` opens the link and calls `RemoteServerClient::ConnectFds` directly;
-  3.2's link that is given its stream replaces it.
 - The background key's forced command is `attach --scope background`, which the
   server refuses until 2.3. Until then a background key check reaches the host
   and authenticates, and then reports the server's refusal (its usage line: a
   failed check shows the last line the attach wrote to stderr).
+
+## The link that is given its stream (3.2)
+
+- **The attach command** is built in one kernel place,
+  `project/remote/RemoteServerCommand` (`ServerChainCommand`): `RemoteHostSession`,
+  the link, the key check and the background key's forced command all use it.
+- **The seam.** `RemoteStream` is a connected fd plus the remote exit status;
+  `StreamOpener` turns the attach command into one or a `StreamRefusal`, which is
+  *lasting* (a host key that is not the pinned one, a refused key) or not (no
+  route, a timeout). The phone's opener is `mobile::OpenLinkStream` (libssh); the
+  kernel tests' opener runs the command under `sh` on a socket pair.
+- **One hello, two users.** `AttachOverStream` runs the hello through `ConnectFds`
+  and sorts the outcome: ready, no server (exit 127 before a hello), incompatible,
+  or failed with the last line the attach wrote to stderr. The key check runs it
+  once; `RemoteStreamLink` keeps it.
+- **The link** (`RemoteStreamLink`) has one thread that sleeps on a condition
+  variable: no timer, nothing per frame. Its states are connecting, ready,
+  reconnecting (with why the link was lost), offline (with why, retried with
+  backoff from 1 s to 30 s), refused, no server, incompatible and stopped. Refused,
+  no server and incompatible are not retried: nothing changes them until the user
+  acts, and `Connect()` tries again. Its `RemoteConnection` hands every new client
+  to the terminals that track it, as `RemoteHostSession` does on the desktop.
+  `Stop()` detaches the terminals and releases the stream even while a terminal
+  still holds the old client.
+- **A dropped connection is noticed at once.** When the ssh session ends, the
+  pump shuts its end of the socket pair, so the client reads end of stream instead
+  of waiting for three unanswered pings (about 6 s).
+- **Incompatible** says which side is too old only when the client judged; a server
+  refusal does not say (both sides run the same check and the server runs it
+  first). 2.1 adds the side to the refusal.
+- **Left to 3.5:** whether the opener keeps the unwrapped terminal key for the
+  link's life or unwraps it on each attempt (a reconnect after the unlock window
+  would then ask for the fingerprint), and the screen that shows the states.
 
 ## The look
 

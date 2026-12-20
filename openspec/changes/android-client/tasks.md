@@ -32,7 +32,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
   - [x] 3.1d Lane `android-build`
   - [ ] 3.1e Lane `android-qa`
   - [x] 3.1f The look: the desktop's theme roles (generated from `assets/themes`), its font with its licence, its action styles, following the system's dark or light setting; no colour in a screen (unit test)
-- [ ] 3.2 The link that is given its stream (kernel), tested on Linux against a real server
+- [x] 3.2 The link that is given its stream (kernel), tested on Linux against a real server
 - [ ] 3.3 Hosts: add, edit, remove; address, port, user, optional jump host; host-key pinning and the changed-key refusal
   - [x] 3.3a In the bridge: the hosts record, its rules and the pin checks, tested on Linux
   - [ ] 3.3b The screens, driven on the emulator by `android-qa` (run by hand once: add, trust, changed key, forget, re-trust)

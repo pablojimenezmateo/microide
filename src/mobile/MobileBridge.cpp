@@ -185,7 +185,7 @@ std::optional<mobile::SecretBytes> Transform(MiTransform transform, void* contex
   return result;
 }
 
-JsonValue ExitJson(const mobile::ExitState& exit) {
+JsonValue ExitJson(const microide::project::remote::StreamExit& exit) {
   return JsonObject{{"known", exit.known},
                     {"code", exit.code.has_value() ? JsonValue(static_cast<std::int64_t>(*exit.code)) : JsonValue(nullptr)},
                     {"signal", exit.signal},
