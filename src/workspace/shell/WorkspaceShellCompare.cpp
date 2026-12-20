@@ -128,11 +128,12 @@ std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildCompareTabEntry(
       compare_tab.right_view_active || !rebuilt->compare->right_editable;
   rebuilt->compare->persistable = compare_tab.persistable;
   if (compare_tab.right_editable) {
-    rebuilt->compare->right_viewport.MoveCursorTo(compare_tab.right_viewport.cursor_line(),
-                                                  compare_tab.right_viewport.cursor_column());
-    rebuilt->compare->right_viewport.SetScrollLine(compare_tab.right_viewport.scroll_line());
-    rebuilt->compare->right_viewport.SetHorizontalScroll(compare_tab.right_viewport.horizontal_scroll());
-    rebuilt->compare->right_viewport.SetDirty(compare_tab.right_viewport.dirty());
+    if (!KeepBufferOnRebuiltCompareRightSide(compare_tab.right_viewport, *rebuilt->compare)) {
+      rebuilt->compare->right_viewport.MoveCursorTo(compare_tab.right_viewport.cursor_line(),
+                                                    compare_tab.right_viewport.cursor_column());
+      rebuilt->compare->right_viewport.SetScrollLine(compare_tab.right_viewport.scroll_line());
+      rebuilt->compare->right_viewport.SetHorizontalScroll(compare_tab.right_viewport.horizontal_scroll());
+    }
     rebuilt->compare->selected_row =
         rebuilt->compare->model.rows.empty()
             ? 0

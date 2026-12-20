@@ -16,6 +16,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Undo survives a refresh of a diff against git.** When a diff with an
+  editable working-tree side was refreshed (after its own save, a commit, a
+  stage, a branch switch), its buffer was rebuilt from text and what you had
+  typed could no longer be undone. The diff now keeps its buffer whenever it
+  already holds what the refresh read.
 - **A short debug pane draws no row below its own edge.** A section left with
   no room for a whole row still drew one, over the next section's header or
   under the pane, and a click there reached a row that was not shown. A

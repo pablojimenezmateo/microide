@@ -796,6 +796,73 @@ void TestWorkspaceShellExternalChangeReadsNoRefOnTheShellThread() {
   WorkspaceShellTestAccess::CurrentProjectState(shell).locality.launcher = real_launcher;
 }
 
+void TestWorkspaceShellARefreshOfAnEditedDiffKeepsItsUndoHistory() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path source = root / "a.txt";
+  const std::filesystem::path other = root / "b.txt";
+  WriteFile(source, "one\ntwo\n");
+  WriteFile(other, "b\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "base", "base");
+  WriteFile(source, "one\nTWO\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::OpenWorkingTreeComparison(shell, source, "HEAD", "HEAD"),
+         "the working-tree comparison against HEAD opens");
+  WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport.MoveCursorTo(0, 0);
+  WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport.InsertText("//");
+  WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport.InsertText("##");
+  Expect(WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport.lines().LineView(0) == "//##one" &&
+             WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport.dirty() &&
+             !WorkspaceShellTestAccess::ActiveCompare(shell).load_pending,
+         "the loaded diff takes two edits");
+
+  WriteFile(other, "B\n");
+  const microide::project::GitRepository repo(root, microide::platform::LocalProcessLauncher());
+  Expect(repo.Execute({"commit", "-q", "-m", "another file", "--", "b.txt"}).exit_code == 0, "commit the other file");
+  WorkspaceShellTestAccess::MarkCompareTabsStaleForPath(shell, source);
+  WorkspaceShellTestAccess::FlushPendingFileReads(shell);
+
+  auto& side = WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport;
+  Expect(side.lines().LineView(0) == "//##one" && side.dirty(),
+         "the unsaved edits are still in the diff: '" + std::string(side.lines().LineView(0)) + "'");
+  Expect(side.Undo() && side.lines().LineView(0) == "//one",
+         "an edit made before the diff was refreshed still undoes: '" + std::string(side.lines().LineView(0)) + "'");
+  Expect(side.Undo() && side.lines().LineView(0) == "one", "and the one before it");
+  Expect(side.Redo() && side.lines().LineView(0) == "//one", "and redoes");
+}
+
+void TestWorkspaceShellASavedDiffKeepsItsUndoHistoryThroughARefresh() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path source = root / "a.txt";
+  WriteFile(source, "one\ntwo\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "base", "base");
+  WriteFile(source, "one\nTWO\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::OpenWorkingTreeComparison(shell, source, "HEAD", "HEAD"),
+         "the working-tree comparison against HEAD opens");
+  WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport.MoveCursorTo(0, 0);
+  WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport.InsertText("//");
+  Expect(WorkspaceShellTestAccess::SaveTabDeferred(shell, WorkspaceShellTestAccess::ActiveTabIndex(shell)),
+         "the diff's side saves");
+  Expect(ReadFile(source) == "//one\nTWO\n", "the save wrote the edit");
+  WorkspaceShellTestAccess::MarkCompareTabsStaleForPath(shell, source);
+  WorkspaceShellTestAccess::FlushPendingFileReads(shell);
+
+  auto& side = WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport;
+  Expect(side.lines().LineView(0) == "//one" && !side.dirty(), "the saved diff is clean and shows the edit");
+  Expect(side.Undo() && side.lines().LineView(0) == "one",
+         "the edit made before the save still undoes: '" + std::string(side.lines().LineView(0)) + "'");
+}
+
 void TestWorkspaceShellExternalChangeReadsNoCommittedSideAgain() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -3913,6 +3980,10 @@ void RegisterWorkspaceShellCompareTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellCompareLeftSideIsRecognizedByIdentity);
   AddTest(tests, "WorkspaceShell/ExternalChangeRefreshesACompareInAnUnfocusedPane",
           TestWorkspaceShellExternalChangeRefreshesACompareInAnUnfocusedPane);
+  AddTest(tests, "WorkspaceShell/ASavedDiffKeepsItsUndoHistoryThroughARefresh",
+          TestWorkspaceShellASavedDiffKeepsItsUndoHistoryThroughARefresh);
+  AddTest(tests, "WorkspaceShell/ARefreshOfAnEditedDiffKeepsItsUndoHistory",
+          TestWorkspaceShellARefreshOfAnEditedDiffKeepsItsUndoHistory);
   AddTest(tests, "WorkspaceShell/ExternalChangeReadsNoCommittedSideAgain",
           TestWorkspaceShellExternalChangeReadsNoCommittedSideAgain);
   AddTest(tests, "WorkspaceShell/ExternalChangeReadsNoRefOnTheShellThread",

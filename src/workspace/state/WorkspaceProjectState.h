@@ -747,6 +747,20 @@ inline void RenameTabsOnDocument(std::vector<EditorGroup>& groups,
       static_cast<const std::vector<EditorGroup>&>(groups), normalized_path));
 }
 
+inline void PutBufferOnCompareRightSide(CompareTabState& compare_tab, editor::TextViewport buffer,
+                                        bool holds_the_sides_content, std::string_view trace) {
+  editor::TextViewport& right = compare_tab.right_viewport;
+  const bool model_describes_buffer = holds_the_sides_content && compare_tab.derived_fingerprint_valid &&
+                                      compare_tab.derived_right_content_revision == right.content_revision();
+  right = std::move(buffer);
+  right.TraceBufferIo(trace);
+  if (model_describes_buffer) {
+    compare_tab.derived_right_content_revision = right.content_revision();
+  } else {
+    compare_tab.derived_fingerprint_valid = false;
+  }
+}
+
 inline bool AdoptLiveBufferForCompareRightSide(const std::vector<EditorGroup>& groups,
                                                CompareTabState& compare_tab,
                                                const editor::TextViewport* exclude = nullptr) {
@@ -759,20 +773,20 @@ inline bool AdoptLiveBufferForCompareRightSide(const std::vector<EditorGroup>& g
   if (live == nullptr || live == &right || live->SharesDocumentWith(right)) {
     return false;
   }
-  const bool model_describes_live = compare_tab.derived_fingerprint_valid &&
-                                    compare_tab.derived_right_content_revision == right.content_revision() &&
-                                    !live->dirty() && live->HoldsSameFileContentAs(right);
   editor::TextViewport adopted = *live;
   adopted.SetViewportSize(right.visible_lines(), right.visible_columns());
   adopted.ApplyRestoredViewState(right.cursor_line(), right.cursor_column(), right.scroll_line(),
                                  right.horizontal_scroll());
-  right = std::move(adopted);
-  right.TraceBufferIo("compare-adopt");
-  if (model_describes_live) {
-    compare_tab.derived_right_content_revision = right.content_revision();
-  } else {
-    compare_tab.derived_fingerprint_valid = false;
+  PutBufferOnCompareRightSide(compare_tab, std::move(adopted), !live->dirty() && live->HoldsSameFileContentAs(right),
+                              "compare-adopt");
+  return true;
+}
+
+inline bool KeepBufferOnRebuiltCompareRightSide(const editor::TextViewport& buffer, CompareTabState& rebuilt) {
+  if (!buffer.dirty() && !buffer.HoldsSameFileContentAs(rebuilt.right_viewport)) {
+    return false;
   }
+  PutBufferOnCompareRightSide(rebuilt, buffer, true, "compare-keep");
   return true;
 }
 

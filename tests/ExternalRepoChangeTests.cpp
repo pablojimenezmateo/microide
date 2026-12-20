@@ -1618,6 +1618,69 @@ void TestWorkspaceShellUndoInADiffAfterADiskChangeDoesNotReadClean() {
 }
 
 
+void TestWorkspaceShellASaveFromADiffKeepsItsUndoHistory() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path left = root / "v1.left.py";
+  const std::filesystem::path right = root / "v1.right.py";
+  WriteFile(left, "left\n");
+  WriteFile(right, "original\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::RegisterLifecycleWakeEvents(shell);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "open the project");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "compare-files " + left.string() + " " + right.string()),
+         "compare-files opens the diff");
+  Expect(WorkspaceShellTestAccess::ActiveTabIsCompare(shell) &&
+             WorkspaceShellTestAccess::ActiveCompare(shell).right_editable &&
+             WorkspaceShellTestAccess::EditorViewportForPath(shell, right) == nullptr,
+         "the file is open only as the diff's editable side");
+  WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport.InsertText("//");
+  DrainProjectChangesBeforeTheWrite(shell);
+
+  Expect(WorkspaceShellTestAccess::SaveTabDeferred(shell, WorkspaceShellTestAccess::ActiveTabIndex(shell)),
+         "the diff's side saves");
+  (void)WaitUntil([&]() { return false; }, std::chrono::milliseconds(600), std::chrono::milliseconds(10),
+                  [&]() { (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell); });
+  Expect(ReadFile(right) == "//original\n", "the save wrote the edit: '" + ReadFile(right) + "'");
+  auto& side = WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport;
+  Expect(!side.dirty(), "the saved side is clean");
+  Expect(side.Undo(), "the edit made before the save can still be undone");
+  Expect(!side.lines().empty() && side.lines()[0] == "original", "the undo restores the text before the edit");
+}
+
+void TestWorkspaceShellAnEditDuringADiffsSaveKeepsItsUndoHistory() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path left = root / "v1.left.py";
+  const std::filesystem::path right = root / "v1.right.py";
+  WriteFile(left, "left\n");
+  WriteFile(right, "original\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::RegisterLifecycleWakeEvents(shell);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "open the project");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "compare-files " + left.string() + " " + right.string()),
+         "compare-files opens the diff");
+  WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport.InsertText("//");
+  DrainProjectChangesBeforeTheWrite(shell);
+
+  Expect(WorkspaceShellTestAccess::BeginSaveTab(shell, WorkspaceShellTestAccess::ActiveTabIndex(shell)),
+         "the diff's side starts its save");
+  WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport.InsertText("##");
+  WorkspaceShellTestAccess::SettleFileWrites(shell);
+  (void)WaitUntil([&]() { return false; }, std::chrono::milliseconds(600), std::chrono::milliseconds(10),
+                  [&]() { (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell); });
+  Expect(ReadFile(right) == "//original\n", "the save wrote what it was given: '" + ReadFile(right) + "'");
+  auto& side = WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport;
+  Expect(!side.lines().empty() && side.lines()[0] == "//##original",
+         "the edit made during the save is kept: '" + (side.lines().empty() ? std::string() : side.lines()[0]) + "'");
+  Expect(side.dirty(), "and the side is unsaved");
+  Expect(side.Undo(), "the edit made during the save undoes");
+  Expect(side.Undo(), "and so does the one before it");
+  Expect(!side.lines().empty() && side.lines()[0] == "original", "back to the text as read");
+}
+
 void TestWorkspaceShellAChangeReachesADiffOpenThroughALink() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -1663,6 +1726,9 @@ void TestWorkspaceShellAChangeReachesADiffOpenThroughALink() {
 
 void RegisterExternalRepoChangeTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ExternalRepoChange/AnAutosaveWritesTheBufferAsItIs", TestWorkspaceShellAnAutosaveWritesTheBufferAsItIs);
+  AddTest(tests, "ExternalRepoChange/ASaveFromADiffKeepsItsUndoHistory", TestWorkspaceShellASaveFromADiffKeepsItsUndoHistory);
+  AddTest(tests, "ExternalRepoChange/AnEditDuringADiffsSaveKeepsItsUndoHistory",
+          TestWorkspaceShellAnEditDuringADiffsSaveKeepsItsUndoHistory);
   AddTest(tests, "ExternalRepoChange/AnAutosaveConvertsNoLineEndings", TestWorkspaceShellAnAutosaveConvertsNoLineEndings);
   AddTest(tests, "ExternalRepoChange/AutosaveFlushesNonFocusedGroupDirtyTab",
           TestWorkspaceShellAutosaveFlushesNonFocusedGroupDirtyTab);

@@ -49,7 +49,6 @@ PathMutationCoordinator::RetargetSpecialTabForRename(TabEntry& tab,
       return keep_unsaved ? SpecialTabRetargetOutcome::Retargeted : SpecialTabRetargetOutcome::MustClose;
     }
     if (keep_unsaved) {
-      rebuilt->compare->right_viewport = compare.right_viewport;
       rebuilt->compare->right_editable = compare.right_editable;
       rebuilt->compare->right_view_active = compare.right_view_active;
       rebuilt->compare->persistable = compare.persistable;
