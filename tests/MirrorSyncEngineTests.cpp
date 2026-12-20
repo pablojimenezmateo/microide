@@ -251,6 +251,42 @@ void TestMirrorPullsLargeFilesLast() {
          "a file over the ceiling stays absent, and says so");
 }
 
+void TestMirrorLargePullsAtTheSameTimeEachLandTheirOwnBytes() {
+  MirrorSession session;
+  WriteFile(session.host / "a.bin", "a\n");
+  WriteFile(session.host / "b.bin", "b\n");
+  remote::MirrorSyncEngine::Options options;
+  options.large_file_bytes = 64 * 1024;
+  session.Connect(options);
+  session.Sync();
+  const std::string a_bytes(6 * 1024 * 1024, 'A');
+  const std::string b_bytes(6 * 1024 * 1024, 'B');
+  WriteFile(session.host / "a.bin", a_bytes);
+  WriteFile(session.host / "b.bin", b_bytes);
+  const auto changed = [&](std::string path, const std::string& content) {
+    session.engine->WatchSink()(remote::RemoteWorkspace::WatchDelta{
+        .manifest_id = 1U << 20,
+        .deleted = {},
+        .rows = {remote::ManifestRow{.path = std::move(path),
+                                     .kind = remote::ManifestEntryKind::File,
+                                     .size = content.size(),
+                                     .mode = 0644,
+                                     .mtime_ns = 0,
+                                     .hash = util::HashContent(content),
+                                     .link_target = {}}},
+        .repository_moved = false});
+  };
+  changed("a.bin", a_bytes);
+  changed("b.bin", b_bytes);
+  session.engine->Flush();
+  Expect(ReadFile(session.Tree("a.bin")) == a_bytes, "the first large file holds its own bytes");
+  Expect(ReadFile(session.Tree("b.bin")) == b_bytes, "and the second holds its own");
+  Expect(session.engine->StateOf("a.bin") == ContentState::Current &&
+             session.engine->StateOf("b.bin") == ContentState::Current,
+         "both are current");
+  Expect(std::filesystem::is_empty(session.store->meta() / "incoming"), "no staged copy is left behind");
+}
+
 void TestMirrorPullsAnEditAsADelta() {
   MirrorSession session;
   std::string source;
@@ -1957,6 +1993,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/PullsLargeFilesLast", TestMirrorPullsLargeFilesLast);
   AddTest(tests, "MirrorSyncEngine/FlushesAPullOncePerSaveNotPerFile",
           TestMirrorFlushesAPullOncePerSaveNotPerFile);
+  AddTest(tests, "MirrorSyncEngine/LargePullsAtTheSameTimeEachLandTheirOwnBytes",
+          TestMirrorLargePullsAtTheSameTimeEachLandTheirOwnBytes);
   AddTest(tests, "MirrorSyncEngine/PrioritizedLargeFileStreamsAtOnce",
           TestMirrorPrioritizedLargeFileStreamsAtOnce);
   AddTest(tests, "MirrorSyncEngine/PullsAnEditAsADelta", TestMirrorPullsAnEditAsADelta);

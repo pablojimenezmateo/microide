@@ -132,6 +132,7 @@ MirrorSyncEngine::MirrorSyncEngine(RemoteWorkspace& workspace, MirrorStore& stor
   queue_.Post([this]() {
     std::error_code ignored;
     std::filesystem::remove_all(SetAsideDirectory(), ignored);
+    std::filesystem::remove_all(IncomingDirectory(), ignored);
     if (const std::optional<std::string> saved = util::ReadTextFile(store_.meta() / "history")) {
       FileVersionHistory loaded = FileVersionHistory::Decode(*saved);
       std::lock_guard lock(mutex_);
@@ -271,14 +272,16 @@ void MirrorSyncEngine::Prioritize(std::vector<std::string> paths, std::function<
   });
 }
 
-void MirrorSyncEngine::StreamPriorityPull(std::string path, std::function<void()> done) {
+std::filesystem::path MirrorSyncEngine::NextIncomingFile() {
   std::error_code ignored;
-  const std::filesystem::path incoming = store_.meta() / "incoming";
-  std::filesystem::create_directories(incoming, ignored);
-  const std::filesystem::path staging = incoming / ("priority-" + util::HashContent(path).Hex() + ".part");
+  std::filesystem::create_directories(IncomingDirectory(), ignored);
+  return util::UniqueTemporaryPath(IncomingDirectory() / "pull");
+}
+
+void MirrorSyncEngine::StreamPriorityPull(std::string path, std::function<void()> done) {
   BeginExternalWork();
   workspace_.FetchObjectToFile(
-      path, staging, Lane::Bulk,
+      path, NextIncomingFile(), Lane::Bulk,
       [alive = alive_, done = std::move(done), epoch = full_sync_epoch_](RemoteWorkspace::FetchedObject object,
                                                                             std::string error) {
         std::lock_guard lock(alive->mutex);
@@ -1536,11 +1539,8 @@ void MirrorSyncEngine::LaunchPulls(const std::shared_ptr<PullPipeline>& pipeline
     pipeline->large_in_flight = large;
     BeginExternalWork();
     if (large) {
-      std::error_code ignored;
-      const std::filesystem::path incoming = store_.meta() / "incoming";
-      std::filesystem::create_directories(incoming, ignored);
       workspace_.FetchObjectToFile(
-          paths.front(), incoming / "pull.part", Lane::Bulk,
+          paths.front(), NextIncomingFile(), Lane::Bulk,
           [alive = alive_, pipeline, epoch = full_sync_epoch_](RemoteWorkspace::FetchedObject object,
                                                               std::string error) {
             std::lock_guard lock(alive->mutex);

@@ -239,10 +239,16 @@ std::uint64_t RemoteWorkspace::FetchObjectToFile(
     std::uint64_t streamed = 0;
     int fd = -1;
     bool failed = false;
+    bool handed_over = false;
     std::string write_error;
     ~State() {
-      if (fd >= 0) {
-        ::close(fd);
+      if (fd < 0) {
+        return;
+      }
+      ::close(fd);
+      if (!handed_over) {
+        std::error_code ignored;
+        std::filesystem::remove(staging, ignored);
       }
     }
   };
@@ -254,7 +260,7 @@ std::uint64_t RemoteWorkspace::FetchObjectToFile(
     done(std::move(state->object), kNotConnected);
     return 0;
   }
-  state->fd = ::open(staging.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+  state->fd = ::open(staging.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
   if (state->fd < 0) {
     done(std::move(state->object), "cannot create " + staging.string());
     return 0;
@@ -325,6 +331,7 @@ std::uint64_t RemoteWorkspace::FetchObjectToFile(
               ::fsync(state->fd) == 0) {
             object.hash = claimed;
             object.staged_file = state->staging;
+            state->handed_over = true;
           } else {
             object.error = "the host's bytes for " + object.path + " do not match their hash";
           }

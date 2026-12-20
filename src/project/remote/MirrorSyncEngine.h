@@ -220,6 +220,8 @@ class MirrorSyncEngine {
   void RestoreNow(std::vector<SetAside> restores);
   void ExpireSetAside(bool all);
   std::filesystem::path SetAsideDirectory() const { return store_.meta() / "recently-deleted"; }
+  std::filesystem::path IncomingDirectory() const { return store_.meta() / "incoming"; }
+  std::filesystem::path NextIncomingFile();
   void ReconcileMissingPulls(const std::vector<std::string>& paths);
   bool TreeOpNow(const LocalTreeOp& op);
   void DrainTreeOps();

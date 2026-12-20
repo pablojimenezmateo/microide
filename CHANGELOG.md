@@ -16,6 +16,13 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Two large files changed on the host at once each keep their own content.**
+  In a remote project, every large download streamed into the same temporary
+  file, so when a sync and a live update each fetched one at the same time
+  the local copy of one could hold the other's bytes, or a mix, and still
+  count as up to date. Each large download now has a temporary file of its
+  own, a second download into a file in use is refused, and a failed one
+  leaves nothing behind.
 - **Undo survives a refresh of a diff against git.** When a diff with an
   editable working-tree side was refreshed (after its own save, a commit, a
   stage, a branch switch), its buffer was rebuilt from text and what you had

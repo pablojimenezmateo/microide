@@ -250,7 +250,9 @@ void RunRemoteEchoUnderBulk(ScenarioContext& context) {
     std::atomic_bool fetched{false};
     const auto fetch_started = Clock::now();
     workspace.FetchObjectToFile("bulk.bin", staging, remote::Lane::Bulk,
-                                [&](remote::RemoteWorkspace::FetchedObject, std::string) {
+                                [&](remote::RemoteWorkspace::FetchedObject object, std::string) {
+                                  std::error_code ignored;
+                                  std::filesystem::remove(object.staged_file, ignored);
                                   fetched = true;
                                 });
     std::this_thread::sleep_for(kRtt * 2);

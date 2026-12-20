@@ -324,6 +324,36 @@ void TestAFileLargerThanTheSendQueueStreamsAtTheLinksPace() {
          "could have read all of it");
   std::error_code ignored;
   Expect(std::filesystem::file_size(dir.scratch() / "pull.part", ignored) > 0, "and its bytes are arriving");
+  std::atomic_bool refused{false};
+  std::string refusal;
+  (void)workspace.FetchObjectToFile(
+      "huge.bin", dir.scratch() / "pull.part", remote::Lane::Bulk,
+      [&](remote::RemoteWorkspace::FetchedObject, std::string said) {
+        refusal = std::move(said);
+        refused = true;
+      });
+  Expect(refused.load() && refusal.starts_with("cannot create "),
+         "a second fetch into a file one is streaming into is refused, not mixed into it: " + refusal);
+  Expect(std::filesystem::exists(dir.scratch() / "pull.part"), "and the first fetch keeps its file");
+}
+
+void TestAStreamedFetchThatFailsLeavesNoFile() {
+  TemporaryDirectory temp;
+  const std::filesystem::path root = temp.path() / "host";
+  WriteFile(root / "there.txt", "t\n");
+  WorkspaceSession session(root);
+  remote::RemoteWorkspace& workspace = *session.workspace;
+  const std::filesystem::path staging = temp.path() / "gone.part";
+  std::atomic_bool answered{false};
+  remote::RemoteWorkspace::FetchedObject fetched;
+  (void)workspace.FetchObjectToFile("gone.txt", staging, remote::Lane::Bulk,
+                                    [&](remote::RemoteWorkspace::FetchedObject object, std::string) {
+                                      fetched = std::move(object);
+                                      answered = true;
+                                    });
+  Expect(WaitUntil([&] { return answered.load(); }), "the fetch of a file the host does not have is answered");
+  Expect(fetched.staged_file.empty(), "with no staged copy");
+  Expect(WaitUntil([&] { return !std::filesystem::exists(staging); }), "and none left on disk");
 }
 
 }
@@ -338,6 +368,7 @@ void RegisterRemoteWorkspaceTests(std::vector<TestCase>& tests) {
           TestAnObjectStreamedPastItsLimitFailsTheConnection);
   AddTest(tests, "RemoteWorkspace/AFileLargerThanTheSendQueueStreamsAtTheLinksPace",
           TestAFileLargerThanTheSendQueueStreamsAtTheLinksPace);
+  AddTest(tests, "RemoteWorkspace/AStreamedFetchThatFailsLeavesNoFile", TestAStreamedFetchThatFailsLeavesNoFile);
   AddTest(tests, "RemoteWorkspace/AChangedFileIsADeltaWithoutKeepingTheFirstSync",
           TestAChangedFileIsADeltaWithoutKeepingTheFirstSync);
   AddTest(tests, "RemoteWorkspace/WriteAndTreeOpsAreCompareAndSwap",
