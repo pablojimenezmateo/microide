@@ -27,6 +27,19 @@ class _FakeApp:
         self.binary = Path(sys.executable)
 
 
+def _recording_began(data: Path, seconds: float = 60.0) -> bool:
+    """perf writes its data file once it has opened the thread's events. On a
+    loaded machine that took longer than the 1.5 s this test then profiles for,
+    and the report of a perf stopped before it attached is empty (lane turn 13:
+    the unit tests ran in 142 s where they take 24)."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if data.exists() and data.stat().st_size > 0:
+            return True
+        time.sleep(0.05)
+    return False
+
+
 class MainThreadProfilerTests(unittest.TestCase):
     @unittest.skipUnless(_perf_usable(), "perf cannot profile our own processes here")
     def test_a_busy_main_thread_reports_where_its_cpu_went(self) -> None:
@@ -35,6 +48,8 @@ class MainThreadProfilerTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as work:
                 profiler = q.MainThreadProfiler.start(_FakeApp(busy, Path(work)))
                 self.assertIsNotNone(profiler)
+                self.assertTrue(_recording_began(Path(work) / "latency.perf.data"),
+                                "perf opened its data file, so it is attached to the thread")
                 time.sleep(1.5)
                 report = profiler.finish()
                 self.assertIn("Samples", report)
