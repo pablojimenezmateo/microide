@@ -1820,11 +1820,37 @@ class StructuralDiffOracle:
     # operator `.-`: a real change of token, rightly marked (soak 96055d2c8eec,
     # 2026-11-21). Comments and strings, whose lexing differs by language, are
     # skipped below anyway.
-    _TOKEN = re.compile(r"\w+|[!#%&*+\-./:<=>?@\\^|~]+|[^\w\s]")
+    #
+    # A word and a space are the diff's too, not Python's `\w` and `\s`
+    # (WordTokenEnd, util::Utf8IsIdentifierCodepoint, IsSpaceByte): a word is
+    # ASCII letters, digits, `_` and `$` and every non-ASCII character outside
+    # the blocks below, so a combining mark belongs to the word it follows and a
+    # line break between a letter and its marks makes two words of one (soak
+    # 96055d2c8eec, 2026-12-19: "a" + U+0308 U+0304); only the ASCII blanks are
+    # space, so a no-break space is a token of its own. A byte that is not UTF-8
+    # (`_side_text` keeps it as a lone surrogate) is one too.
+    _NOT_IN_A_WORD = ("\u00a0\u2000-\u206f\u2190-\u2bff\u3000-\u303f\udc80-\udcff\ufeff\ufffd"
+                      "\U0001f000-\U0001fbff")
+    _WORD = rf"(?:[A-Za-z0-9_$]|(?![{_NOT_IN_A_WORD}])[^\x00-\x7f])+"
+    _OPERATORS = r"[!#%&*+\-./:<=>?@\\^|~\x00-\x08\x0e-\x1f\x7f]+"
+    _TOKEN = re.compile(rf"{_WORD}|{_OPERATORS}|[^ \t\r\f\v\n]")
 
     @classmethod
     def _tokens(cls, text: str) -> list[str]:
         return cls._TOKEN.findall(text)
+
+    @staticmethod
+    def _side_bytes(row: dict, side: str) -> bytes:
+        return bytes.fromhex(row[f"{side}Hex"]) if row.get(f"{side}Hex") \
+            else str(row.get(f"{side}Text", "")).encode()
+
+    @classmethod
+    def _side_text(cls, row: dict, side: str) -> str:
+        """The side's text with each byte that is not UTF-8 kept as itself (a lone
+        surrogate), not as the U+FFFD the query's JSON shows for it: a line of
+        Latin-1 bytes and the same line with real U+FFFD characters are different
+        text, and the diff rightly marks them (soak 96055d2c8eec, 2026-12-19)."""
+        return cls._side_bytes(row, side).decode("utf-8", "surrogateescape")  # pragma: no mutate
 
     def __init__(self, app: q.App):
         self.app = app
@@ -1858,8 +1884,7 @@ class StructuralDiffOracle:
                 # The spans are offsets into the line's real bytes: the JSON text of
                 # a line that is not valid UTF-8 has U+FFFD in place of each bad
                 # run, so such a side comes with its exact bytes as hex.
-                raw = bytes.fromhex(row[f"{side}Hex"]) if row.get(f"{side}Hex") \
-                    else str(row.get(f"{side}Text", "")).encode()
+                raw = self._side_bytes(row, side)
                 last = 0
                 boundaries = _utf8_boundaries(raw)
                 for start, end in spans:
@@ -1882,8 +1907,8 @@ class StructuralDiffOracle:
             members = hunks[hunk]
             if any(r.get("textTruncated") for r in members):
                 continue
-            left = "\n".join(r.get("leftText", "") for r in members if r.get("leftLine", 0) > 0)
-            right = "\n".join(r.get("rightText", "") for r in members if r.get("rightLine", 0) > 0)
+            left = "\n".join(self._side_text(r, "left") for r in members if r.get("leftLine", 0) > 0)
+            right = "\n".join(self._side_text(r, "right") for r in members if r.get("rightLine", 0) > 0)
             marked = any(r.get("leftSpans") or r.get("rightSpans") for r in members)
             # A hunk that starts inside a string or comment on one side (a quote
             # left open above it) is lexed as that literal's text there, so

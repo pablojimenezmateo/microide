@@ -1457,6 +1457,10 @@ class StructuralDiffOracleTests(unittest.TestCase):
         rows[0]["hunkEntersLiteral"] = True
         _, found = self.check(rows)
         self.assertEqual(found, [], "inside a string left open above it, re-indenting changes the string's text")
+        rows.append(_diff_row(left=2, right=2, left_text="f(a,  b)", right_text="f(a, b)", left_spans=[[4, 5]], hunk=1))
+        _, found = self.check(rows)
+        self.assertEqual(found, ["hunk 2 changes only whitespace and line breaks, and marks tokens novel"],
+                         "the hunks after a skipped one are still judged")
 
     def test_a_cut_row_is_skipped(self):
         _, found = self.check([_diff_row(kind="unchanged", left_spans=[[0, 1]], textTruncated=True, hunk=-1)])
@@ -1502,6 +1506,42 @@ class StructuralDiffOracleTests(unittest.TestCase):
         self.assertEqual(tokens("a->b += c.-d"), ["a", "->", "b", "+=", "c", ".-", "d"])
         self.assertEqual(tokens("f(x, 'y');"), ["f", "(", "x", ",", "'", "y", "'", ")", ";"])
         self.assertNotEqual(tokens("-S . -B"), tokens("-S .-B"))
+
+    def test_a_word_and_a_space_are_the_diffs_not_pythons(self):
+        tokens = monkey_oracles.StructuralDiffOracle._tokens
+        marked = "a\u0308\u0304"
+        self.assertEqual(tokens(marked), [marked], "a combining mark belongs to the word it follows")
+        self.assertEqual(tokens("a\n\u0308\u0304"), ["a", "\u0308\u0304"])
+        self.assertEqual(tokens("a $b"), ["a", "$b"])
+        self.assertEqual(tokens("a$b"), ["a$b"])
+        self.assertEqual(tokens("\u00abmot\u00bb"), ["\u00abmot\u00bb"], "a non-ASCII character outside the blocks")
+        self.assertEqual(tokens("a\u00a0b \u2192\u2192 c\ufffdd"),
+                         ["a", "\u00a0", "b", "\u2192", "\u2192", "c", "\ufffd", "d"])
+        self.assertEqual(tokens("\U0001f600x \u3001 \u4e2d\u6587"), ["\U0001f600", "x", "\u3001", "\u4e2d\u6587"])
+        self.assertEqual(tokens("a\x01\x02b"), ["a", "\x01\x02", "b"])
+
+    def test_a_line_break_between_a_letter_and_its_combining_marks_is_a_change(self):
+        rows = [_diff_row(left_text="a\u0308\u0304", right_text="a", left_spans=[[0, 5]], right_spans=[[0, 1]]),
+                _diff_row(kind="added", left=0, left_text="", right=2, right_text=""),
+                _diff_row(kind="added", left=0, left_text="", right=3, right_text="\u0308\u0304",
+                          right_spans=[[0, 4]])]
+        _, found = self.check(rows)
+        self.assertEqual(found, [])
+
+    def test_bytes_that_are_not_utf8_are_not_the_replacement_character(self):
+        shown = "caf\ufffd na\ufffdve"
+        _, found = self.check([_diff_row(left_text=shown, right_text=shown, leftHex="636166e9206e61ef7665",
+                                         left_spans=[[3, 4], [7, 8]], right_spans=[[3, 6], [9, 12]])])
+        self.assertEqual(found, [], "Latin-1 bytes on one side, real U+FFFD characters on the other")
+        _, found = self.check([_diff_row(left_text=shown, right_text="  " + shown, leftHex="636166e9206e61ef7665",
+                                         rightHex="2020636166e9206e61ef7665", left_spans=[[3, 4]])])
+        self.assertEqual(found, ["hunk 1 changes only whitespace and line breaks, and marks tokens novel"],
+                         "the same bytes re-indented are still layout only")
+
+    def test_a_space_taken_from_before_a_dollar_is_a_change(self):
+        _, found = self.check([_diff_row(left_text="a $b", right_text="a$b", left_spans=[[2, 4]],
+                                         right_spans=[[0, 3]])])
+        self.assertEqual(found, [])
 
 
 class RemoteConvergenceTests(unittest.TestCase):
