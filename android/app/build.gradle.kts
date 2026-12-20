@@ -84,6 +84,13 @@ abstract class GeneratePalette : DefaultTask() {
 
 val sshJobs = providers.gradleProperty("microide.sshJobs").orElse(Runtime.getRuntime().availableProcessors().toString())
 
+val desktopVersion = providers.fileContents(rootProject.layout.projectDirectory.file("../CMakeLists.txt")).asText.map { text ->
+    val parts = Regex("""project\(microide VERSION (\d+)\.(\d+)\.(\d+)""").find(text)?.destructured?.toList()?.map(String::toInt)
+    checkNotNull(parts) { "CMakeLists.txt names no microide version" }
+    check(parts[1] < 100 && parts[2] < 100) { "the version code has two digits for the minor and the patch" }
+    parts
+}
+
 android {
     namespace = "dev.pjimenez.microide"
     compileSdk {
@@ -97,8 +104,9 @@ android {
         applicationId = "dev.pjimenez.microide"
         minSdk = 33
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        val (major, minor, patch) = desktopVersion.get()
+        versionCode = major * 10_000 + minor * 100 + patch
+        versionName = "$major.$minor.$patch"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -120,6 +128,7 @@ android {
     }
 
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 

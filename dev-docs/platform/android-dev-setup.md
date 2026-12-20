@@ -76,6 +76,12 @@ CMake, staging under `build/android-cxx`; OpenSSL and libssh are built there onc
 per ABI and variant (about a minute each). `-Pmicroide.sshJobs=N` bounds their
 `make`/ninja jobs, which run outside Gradle's worker limit.
 
+The APK's version is microide's: `versionName` is the `project(microide VERSION
+X.Y.Z)` of the root `CMakeLists.txt` and `versionCode` is `X*10000 + Y*100 + Z`, so
+a desktop version bump is the app's too and Android sees every release as an
+upgrade. The build stops if a minor or a patch reaches 100.
+`TheVersionFollowsMicroideTest` holds both.
+
 The root `CMakeLists.txt` sets `CMAKE_CXX_SCAN_FOR_MODULES OFF` (the tree has no
 C++ modules): CMake would otherwise pair the NDK's clang with the system's
 `clang-scan-deps`, which fails. A cross build of a third-party CMake project also

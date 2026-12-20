@@ -24,7 +24,7 @@ these steps in order. None is optional — every published release must carry th
 checksum so users have a packaged install path.
 
 1. **Bump the version.** Update `project(microide VERSION ...)` in `CMakeLists.txt` and refresh the
-   `vX.Y.Z` references in `README.md`.
+   `vX.Y.Z` references in `README.md`. The Android app's version follows from it.
 2. **Update `CHANGELOG.md`.** Add a new dated section for the version with grouped changes derived
    from `git log <previous-tag>..HEAD`.
 3. **Build.** `cmake -S . -B build && cmake --build build -j8`; confirm the new version is baked

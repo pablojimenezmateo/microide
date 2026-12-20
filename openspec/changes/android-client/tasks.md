@@ -81,4 +81,5 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 
 - [x] Application id: `dev.pjimenez.microide` (decided by the user)
 - [ ] `product-vision` amended in the same change as phase 2
-- [ ] The APK version follows the microide version; the CHANGELOG gets an Android section
+- [x] The APK version follows the microide version
+- [ ] The CHANGELOG gets an Android section (with 4.9)
