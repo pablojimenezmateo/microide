@@ -1796,11 +1796,22 @@ class App:
     _CHROME_KINDS = ("menu", "menu-item", "status", "button", "setting", "settings-category",
                      "debug-section", "panel-tab", "sidebar-view")
 
+    # Menus whose items are names copied from disk -- the tabs that do not fit
+    # the strip, by title -- and so as byte-transparent as the tab itself.
+    _NAME_MENUS = ("Hidden Tabs",)
+
+    @classmethod
+    def _is_composed_chrome(cls, element: dict[str, Any]) -> bool:
+        if element.get("kind") not in cls._CHROME_KINDS:
+            return False
+        name = element.get("name", "")
+        return not any(name.startswith(f"menu-item:{menu}/") for menu in cls._NAME_MENUS)
+
     def _check_chrome_utf8(self, ui: dict[str, Any]) -> None:
         if self._reported_bad_utf8:
             return
         for element in ui.get("elements", []):
-            if element.get("kind") in self._CHROME_KINDS and "\ufffd" in element.get("label", ""):
+            if self._is_composed_chrome(element) and "\ufffd" in element.get("label", ""):
                 self._reported_bad_utf8 = True
                 self.expect(False, f"{element['name']} draws a label cut through a character: "
                                    f"{element.get('label')!r}")
