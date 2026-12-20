@@ -6,7 +6,9 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
 import dev.pjimenez.microide.bridge.Bridge
@@ -22,14 +24,18 @@ import dev.pjimenez.microide.ui.theme.SectionTitle
 import dev.pjimenez.microide.ui.theme.TextToggle
 import dev.pjimenez.microide.ui.theme.Tone
 
-private class EndpointFields(endpoint: Endpoint?) {
-    val address = TextFieldState(endpoint?.address.orEmpty())
-    val port = TextFieldState((endpoint?.port ?: 22).toString())
-    val user = TextFieldState(endpoint?.user.orEmpty())
-
+private class EndpointFields(val address: TextFieldState, val port: TextFieldState, val user: TextFieldState) {
     fun endpoint(): Endpoint =
         Endpoint(address.text.trim().toString(), port.text.trim().toString().toIntOrNull() ?: 0, user.text.trim().toString())
 }
+
+@Composable
+private fun rememberEndpointFields(endpoint: Endpoint?): EndpointFields =
+    EndpointFields(
+        rememberTextFieldState(endpoint?.address.orEmpty()),
+        rememberTextFieldState((endpoint?.port ?: 22).toString()),
+        rememberTextFieldState(endpoint?.user.orEmpty()),
+    )
 
 @Composable
 private fun EndpointEditor(fields: EndpointFields) {
@@ -52,11 +58,24 @@ private fun PinnedKey(label: String, fingerprint: String, onForget: () -> Unit) 
 @Composable
 fun EditHostScreen(bridge: Bridge, host: Host?, onDone: () -> Unit, onRemoved: () -> Unit) {
     val name = rememberTextFieldState(host?.name.orEmpty())
-    val target = remember { EndpointFields(host?.target) }
-    var throughJump by remember { mutableStateOf(host?.jump != null) }
-    val jump = remember { EndpointFields(host?.jump) }
-    var notesHub by remember { mutableStateOf(host?.notesHub ?: false) }
-    var problem by remember { mutableStateOf("") }
+    val target = rememberEndpointFields(host?.target)
+    var throughJump by rememberSaveable { mutableStateOf(host?.jump != null) }
+    val jump = rememberEndpointFields(host?.jump)
+    var notesHub by rememberSaveable { mutableStateOf(host?.notesHub ?: false) }
+    var problem by rememberSaveable { mutableStateOf("") }
+    var notice by rememberSaveable { mutableStateOf("") }
+    var generation by rememberSaveable { mutableIntStateOf(0) }
+    val stored = remember(generation) { host?.let { edited -> runCatching { bridge.hosts().firstOrNull { it.id == edited.id } }.getOrNull() } }
+
+    fun forget(hop: Hop, done: String) {
+        runCatching { bridge.forgetKey(stored?.id.orEmpty(), hop) }
+            .onSuccess {
+                notice = done
+                problem = ""
+                generation++
+            }
+            .onFailure { problem = it.shown() }
+    }
 
     Page {
         Field("Name", name)
@@ -69,19 +88,20 @@ fun EditHostScreen(bridge: Bridge, host: Host?, onDone: () -> Unit, onRemoved: (
             SectionTitle("Jump host")
             EndpointEditor(jump)
         }
-        if (host != null) {
-            if (host.target.pinnedKey.isNotEmpty()) {
-                PinnedKey("host key", host.target.pinnedKey) {
-                    problem = runCatching { bridge.forgetKey(host.id, Hop.Target) }
-                        .fold({ "The host key is forgotten; the next connection shows the key the host offers." }, { it.shown() })
+        if (stored != null) {
+            if (stored.target.pinnedKey.isNotEmpty()) {
+                PinnedKey("host key", stored.target.pinnedKey) {
+                    forget(Hop.Target, "The host key is forgotten; the next connection shows the key the host offers.")
                 }
             }
-            if (host.jump?.pinnedKey?.isNotEmpty() == true) {
-                PinnedKey("jump host key", host.jump.pinnedKey) {
-                    problem = runCatching { bridge.forgetKey(host.id, Hop.Jump) }
-                        .fold({ "The jump host key is forgotten." }, { it.shown() })
+            if (stored.jump?.pinnedKey?.isNotEmpty() == true) {
+                PinnedKey("jump host key", stored.jump.pinnedKey) {
+                    forget(Hop.Jump, "The jump host key is forgotten.")
                 }
             }
+        }
+        if (notice.isNotEmpty()) {
+            Line(notice, Tone.Muted)
         }
         if (problem.isNotEmpty()) {
             Line(problem, Tone.Error)

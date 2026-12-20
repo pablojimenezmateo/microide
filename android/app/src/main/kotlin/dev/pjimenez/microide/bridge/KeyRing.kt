@@ -11,7 +11,8 @@ class KeyRing(private val bridge: Bridge) {
 
     fun missing(): List<KeyKind> = saved().filterValues { it == null }.keys.toList()
 
-    fun prepare(kind: KeyKind): NamedKey = KeystoreKeys.nameFor(kind).let { KeystoreKeys.existing(it) ?: KeystoreKeys.create(it) }
+    fun prepare(kind: KeyKind, windowSeconds: Int = KeystoreKeys.DEFAULT_WINDOW_SECONDS): NamedKey =
+        KeystoreKeys.nameFor(kind, windowSeconds).let { KeystoreKeys.existing(it) ?: KeystoreKeys.create(it) }
 
     fun create(kind: KeyKind, keystore: NamedKey) {
         try {
@@ -24,20 +25,18 @@ class KeyRing(private val bridge: Bridge) {
     fun terminalWindowSeconds(): Int =
         saved()[KeyKind.Terminal]?.let { KeystoreKeys.windowSecondsOf(it.keystoreKey) } ?: KeystoreKeys.DEFAULT_WINDOW_SECONDS
 
-    fun setTerminalWindow(seconds: Int) {
-        val old = keystoreKey(KeyKind.Terminal)
-        val name = KeystoreKeys.nameFor(KeyKind.Terminal, seconds)
-        if (old.name == name) {
+    fun setTerminalWindow(old: NamedKey, new: NamedKey) {
+        if (old.name == new.name) {
             return
         }
         try {
-            bridge.rewrapKey(KeyKind.Terminal, old, KeystoreKeys.existing(name) ?: KeystoreKeys.create(name))
+            bridge.rewrapKey(KeyKind.Terminal, old, new)
         } finally {
             forgetUnused()
         }
     }
 
-    private fun forgetUnused() {
+    fun forgetUnused() {
         val kept = saved().values.mapNotNull { it?.keystoreKey }.toSet() + missing().map { KeystoreKeys.nameFor(it) }
         KeystoreKeys.forgetAllBut(kept)
     }

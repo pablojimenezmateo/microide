@@ -43,6 +43,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.text.style.TextIndent
 import android.content.ClipData
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.rememberScrollState
@@ -211,6 +213,8 @@ fun SectionTitle(text: String) {
     )
 }
 
+private val HangingIndent = 1.2.em
+
 @Composable
 fun CodeBlock(text: String) {
     val palette = LocalPalette.current
@@ -218,7 +222,7 @@ fun CodeBlock(text: String) {
         Text(
             text,
             color = palette.textPrimary,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.copy(textIndent = TextIndent(restLine = HangingIndent)),
             modifier = Modifier.fillMaxWidth().background(palette.surfaceBackground).padding(GapM),
         )
     }

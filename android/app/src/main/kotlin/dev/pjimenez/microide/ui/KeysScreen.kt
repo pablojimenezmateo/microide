@@ -60,10 +60,13 @@ fun KeysScreen(keys: KeyRing, unlock: suspend () -> Boolean) {
                 scope.launch {
                     problem = runCatching {
                         val current = withContext(Dispatchers.IO) { keys.keystoreKey(KeyKind.Terminal) }
-                        if (KeystoreKeys.needsUnlock(current) && !unlock()) {
+                        val next = withContext(Dispatchers.IO) { keys.prepare(KeyKind.Terminal, seconds) }
+                        val locked = KeystoreKeys.needsUnlock(current) || KeystoreKeys.needsUnlock(next)
+                        if (locked && !unlock()) {
+                            withContext(Dispatchers.IO) { keys.forgetUnused() }
                             "The window changes once you unlock the terminal key."
                         } else {
-                            withContext(Dispatchers.IO) { keys.setTerminalWindow(seconds) }
+                            withContext(Dispatchers.IO) { keys.setTerminalWindow(current, next) }
                             ""
                         }
                     }.getOrElse { it.shown() }
