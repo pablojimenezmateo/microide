@@ -22,6 +22,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 - [ ] 2.7 The activity subscription: bell and quiet-after-output events, no output, no attach, no size change; idle cost measured with `remote.py W/X`
 - [ ] 2.8 Specs `remote-server-protocol`, `remote-terminal`; fuzz the new decoders
 - [ ] 2.9 Lane turn; land in a desktop release
+- [ ] 2.10 After desktop notes sync lands: the kernel's `server/hello` request and reply decoders refuse a missing field instead of reading it as empty or absent; client and server ship in lockstep, so no peer needs that tolerance
 
 ## 3. The app's base
 
