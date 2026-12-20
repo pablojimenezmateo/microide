@@ -71,6 +71,13 @@ std::optional<mobile::Hop> HopNamed(std::string_view name) {
 
 std::string_view HopName(mobile::Hop hop) { return hop == mobile::Hop::Jump ? "jump" : "target"; }
 
+JsonValue HostKeyJson(const std::optional<mobile::HostKeyRefusal>& refusal) {
+  if (!refusal.has_value()) {
+    return nullptr;
+  }
+  return JsonObject{{"hop", std::string(HopName(refusal->hop))}, {"pinned", refusal->pinned}, {"offered", refusal->offered}};
+}
+
 bool IsKeyKind(std::string_view kind) { return kind == "terminal" || kind == "background"; }
 
 std::filesystem::path KeyFile(std::string_view keys_dir, std::string_view kind, std::string_view extension) {
@@ -449,12 +456,8 @@ char* mi_key_check(const char* hosts_path, const char* keys_dir, const char* hos
                     {"message", result.message},
                     {"protocol", result.protocol},
                     {"release", result.release},
-                    {"exit", ExitJson(result.exit)}};
-  if (result.host_key.has_value()) {
-    fields["host_key"] = JsonObject{{"hop", std::string(HopName(result.host_key->hop))},
-                                    {"pinned", result.host_key->pinned},
-                                    {"offered", result.host_key->offered}};
-  }
+                    {"exit", ExitJson(result.exit)},
+                    {"host_key", HostKeyJson(result.host_key)}};
   return Done(std::move(fields));
 }
 

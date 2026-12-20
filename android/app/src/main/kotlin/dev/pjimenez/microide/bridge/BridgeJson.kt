@@ -1,0 +1,42 @@
+package dev.pjimenez.microide.bridge
+
+import org.json.JSONObject
+
+internal fun answer(text: String): JSONObject {
+    val json = JSONObject(text)
+    if (!json.getBoolean("ok")) {
+        throw BridgeError(json.getString("error"))
+    }
+    return json
+}
+
+internal fun JSONObject.objectOrNull(name: String): JSONObject? = get(name).let { if (it == JSONObject.NULL) null else it as JSONObject }
+
+internal fun endpointFrom(json: JSONObject): Endpoint =
+    Endpoint(json.getString("address"), json.getInt("port"), json.getString("user"), json.getString("pinned_key"))
+
+internal fun hostFrom(json: JSONObject): Host =
+    Host(
+        id = json.getString("id"),
+        name = json.getString("name"),
+        target = endpointFrom(json),
+        jump = json.objectOrNull("jump")?.let { endpointFrom(it) },
+        notesHub = json.getBoolean("notes_hub"),
+    )
+
+internal fun savedKeysFrom(json: JSONObject): Map<KeyKind, SavedKey?> =
+    KeyKind.entries.associateWith { kind ->
+        json.objectOrNull(kind.wire)?.let { SavedKey(it.getString("public_key"), it.getString("keystore_key")) }
+    }
+
+internal fun keyCheckFrom(json: JSONObject): KeyCheck =
+    KeyCheck(
+        outcome = json.getString("outcome"),
+        ready = json.getBoolean("ready"),
+        message = json.getString("message"),
+        protocol = json.getInt("protocol"),
+        release = json.getString("release"),
+        hostKey = json.objectOrNull("host_key")?.let {
+            HostKeyRefusal(Hop.entries.first { hop -> hop.wire == it.getString("hop") }, it.getString("pinned"), it.getString("offered"))
+        },
+    )

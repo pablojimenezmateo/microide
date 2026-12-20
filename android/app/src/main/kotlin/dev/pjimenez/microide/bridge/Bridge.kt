@@ -55,12 +55,7 @@ class Bridge(filesDir: File, noBackupDir: File) {
         answer(NativeBridge.hostsForgetKey(hostsPath, id, hop.wire))
     }
 
-    fun savedKeys(): Map<KeyKind, SavedKey?> {
-        val keys = answer(NativeBridge.keysList(keysDir))
-        return KeyKind.entries.associateWith { kind ->
-            keys.optJSONObject(kind.wire)?.let { SavedKey(it.getString("public_key"), it.getString("keystore_key")) }
-        }
-    }
+    fun savedKeys(): Map<KeyKind, SavedKey?> = savedKeysFrom(answer(NativeBridge.keysList(keysDir)))
 
     fun createKey(kind: KeyKind, keystore: NamedKey) {
         answer(NativeBridge.keysCreate(keysDir, kind.wire, keystore.name, keystore.key))
@@ -82,20 +77,8 @@ class Bridge(filesDir: File, noBackupDir: File) {
         return HostLink(handle[0])
     }
 
-    fun checkKey(id: String, kind: KeyKind, keystore: NamedKey): KeyCheck {
-        val check = answer(NativeBridge.keyCheck(hostsPath, keysDir, id, kind.wire, keystore.key))
-        val refusal = check.optJSONObject("host_key")?.let {
-            HostKeyRefusal(Hop.entries.first { hop -> hop.wire == it.getString("hop") }, it.getString("pinned"), it.getString("offered"))
-        }
-        return KeyCheck(
-            outcome = check.getString("outcome"),
-            ready = check.getBoolean("ready"),
-            message = check.getString("message"),
-            protocol = check.optInt("protocol"),
-            release = check.optString("release"),
-            hostKey = refusal,
-        )
-    }
+    fun checkKey(id: String, kind: KeyKind, keystore: NamedKey): KeyCheck =
+        keyCheckFrom(answer(NativeBridge.keyCheck(hostsPath, keysDir, id, kind.wire, keystore.key)))
 
     private fun endpointJson(endpoint: Endpoint, into: JSONObject = JSONObject()): JSONObject =
         into.put("address", endpoint.address).put("port", endpoint.port).put("user", endpoint.user)
@@ -106,24 +89,4 @@ class Bridge(filesDir: File, noBackupDir: File) {
             .put("name", host.name)
             .put("notes_hub", host.notesHub)
             .put("jump", host.jump?.let { endpointJson(it) } ?: JSONObject.NULL)
-
-    private fun endpointFrom(json: JSONObject): Endpoint =
-        Endpoint(json.getString("address"), json.getInt("port"), json.getString("user"), json.optString("pinned_key"))
-
-    private fun hostFrom(json: JSONObject): Host =
-        Host(
-            id = json.getString("id"),
-            name = json.getString("name"),
-            target = endpointFrom(json),
-            jump = json.optJSONObject("jump")?.let { endpointFrom(it) },
-            notesHub = json.getBoolean("notes_hub"),
-        )
-}
-
-internal fun answer(text: String): JSONObject {
-    val json = JSONObject(text)
-    if (!json.optBoolean("ok")) {
-        throw BridgeError(json.optString("error", "The bridge gave no answer"))
-    }
-    return json
 }

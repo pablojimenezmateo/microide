@@ -1,0 +1,54 @@
+package dev.pjimenez.microide
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.pjimenez.microide.bridge.answer
+import dev.pjimenez.microide.bridge.hostFrom
+import dev.pjimenez.microide.bridge.keyCheckFrom
+import dev.pjimenez.microide.bridge.savedKeysFrom
+import org.json.JSONException
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class BridgeJsonOnTheDeviceTest {
+    private val keyCheck = """{"outcome":"ready","ready":true,"message":"","protocol":7,"release":"3.1.0","host_key":null}"""
+    private val host = """{"id":"h","name":"n","address":"a","port":22,"user":"u","pinned_key":"","notes_hub":false,"jump":null}"""
+
+    private fun without(json: String, key: String) = JSONObject(json).apply { remove(key) }
+
+    private fun assertEveryFieldIsRequired(json: String, decode: (JSONObject) -> Any?) {
+        decode(JSONObject(json))
+        for (key in JSONObject(json).keys()) {
+            assertThrows("without $key", JSONException::class.java) { decode(without(json, key)) }
+        }
+    }
+
+    @Test
+    fun aKeyCheckWithoutAnyOfItsFieldsIsAnError() {
+        assertEveryFieldIsRequired(keyCheck) { keyCheckFrom(it) }
+        val check = keyCheckFrom(JSONObject(keyCheck))
+        assertEquals(7, check.protocol)
+        assertNull(check.hostKey)
+    }
+
+    @Test
+    fun aHostWithoutAnyOfItsFieldsIsAnError() {
+        assertEveryFieldIsRequired(host) { hostFrom(it) }
+        assertNull(hostFrom(JSONObject(host)).jump)
+    }
+
+    @Test
+    fun theKeyListNamesBothKindsEvenWhenNoneIsSaved() {
+        assertEveryFieldIsRequired("""{"terminal":null,"background":null}""") { savedKeysFrom(it) }
+    }
+
+    @Test
+    fun anAnswerSaysWhetherItIsOkAndARefusalSaysWhy() {
+        assertThrows(JSONException::class.java) { answer("{}") }
+        assertThrows(JSONException::class.java) { answer("""{"ok":false}""") }
+    }
+}

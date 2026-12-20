@@ -316,6 +316,7 @@ void TestAPinnedHostAnswersHelloWithTheTerminalKey() {
                                       check["exit"]["stderr"].AsString());
   Expect(check["protocol"].AsInt() > 0 && check["release"].AsString() == MICROIDE_VERSION,
          "and the hello names the protocol and the release");
+  Expect(check.HasKey("host_key") && check["host_key"].IsNull(), "and says outright that no host key was refused");
   Expect(check["exit"]["known"].AsBool() && check["exit"]["code"].AsInt(-1) == 0,
          "and the attach exits cleanly once the check closes it");
 }
