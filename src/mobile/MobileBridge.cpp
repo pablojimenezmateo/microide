@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,10 +19,23 @@
 #include "mobile/KeyCheck.h"
 #include "mobile/SecretBytes.h"
 #include "mobile/SshKeys.h"
+#include "mobile/SshLink.h"
 #include "project/remote/RemoteServerCommand.h"
+#include "project/remote/RemoteStreamLink.h"
 #include "util/JsonValue.h"
 #include "util/Sha256.h"
 #include "util/TextFileIO.h"
+#include "util/WakePipe.h"
+
+struct MiLink {
+  MiLink(std::string hosts_path, std::string host_id, microide::mobile::SecretBytes key);
+
+  const std::string hosts_path;
+  const std::string host_id;
+  const microide::mobile::SecretBytes key;
+  microide::util::WakePipe wake;
+  std::unique_ptr<microide::project::remote::RemoteStreamLink> link;
+};
 
 namespace {
 
@@ -179,6 +193,42 @@ std::optional<mobile::SecretBytes> Transform(MiTransform transform, void* contex
   return result;
 }
 
+std::optional<mobile::Host> SavedHost(std::string_view hosts_path, std::string_view host_id, std::string* error) {
+  const std::optional<mobile::HostsList> list = mobile::LoadHosts(hosts_path, error);
+  if (!list.has_value()) {
+    return std::nullopt;
+  }
+  const mobile::Host* host = mobile::FindHost(*list, host_id);
+  if (host == nullptr) {
+    *error = "No such host";
+    return std::nullopt;
+  }
+  return *host;
+}
+
+std::optional<mobile::SecretBytes> UnlockedKey(std::string_view keys_dir, std::string_view kind, MiTransform unwrap,
+                                               void* unwrap_context, std::string* error) {
+  const std::optional<WrappedKey> saved = ReadKeyFile(keys_dir, kind);
+  if (!saved.has_value()) {
+    *error = "The key has not been made";
+    return std::nullopt;
+  }
+  std::optional<mobile::SecretBytes> key = Transform(unwrap, unwrap_context, saved->wrapped);
+  if (!key.has_value()) {
+    *error = "The key is locked";
+  }
+  return key;
+}
+
+microide::project::remote::StreamOpened OpenSavedHostStream(const MiLink& link, std::string_view command) {
+  std::string error;
+  const std::optional<mobile::Host> host = SavedHost(link.hosts_path, link.host_id, &error);
+  if (!host.has_value()) {
+    return microide::project::remote::StreamRefusal{.lasting = true, .message = std::move(error)};
+  }
+  return mobile::OpenLinkStream(*host, link.key, command);
+}
+
 JsonValue ExitJson(const microide::project::remote::StreamExit& exit) {
   return JsonObject{{"known", exit.known},
                     {"code", exit.code.has_value() ? JsonValue(static_cast<std::int64_t>(*exit.code)) : JsonValue(nullptr)},
@@ -186,6 +236,16 @@ JsonValue ExitJson(const microide::project::remote::StreamExit& exit) {
                     {"stderr", exit.stderr_tail}};
 }
 
+}
+
+MiLink::MiLink(std::string hosts_path, std::string host_id, microide::mobile::SecretBytes key)
+    : hosts_path(std::move(hosts_path)), host_id(std::move(host_id)), key(std::move(key)) {
+  wake.Open();
+  link = std::make_unique<microide::project::remote::RemoteStreamLink>(
+      microide::project::remote::RemoteStreamLink::Config{
+          .opener = [this](std::string_view command) { return OpenSavedHostStream(*this, command); },
+          .hello = microide::project::remote::HelloRequest{.release = MICROIDE_VERSION, .root = {}, .settings = {}}},
+      [this](const microide::project::remote::RemoteStreamLink::Status&) { wake.Wake(); });
 }
 
 extern "C" {
@@ -293,13 +353,11 @@ char* mi_keys_rewrap(const char* keys_dir, const char* kind, MiTransform unwrap,
   if (!IsKeyKind(Text(kind)) || !IsKeystoreKeyName(Text(new_keystore_key))) {
     return Refuse("The key kind is terminal or background, under a named keystore key");
   }
-  const std::optional<WrappedKey> saved = ReadKeyFile(Text(keys_dir), Text(kind));
-  if (!saved.has_value()) {
-    return Refuse("The key has not been made");
-  }
-  const std::optional<mobile::SecretBytes> key = Transform(unwrap, unwrap_context, saved->wrapped);
+  std::string error;
+  const std::optional<mobile::SecretBytes> key =
+      UnlockedKey(Text(keys_dir), Text(kind), unwrap, unwrap_context, &error);
   if (!key.has_value()) {
-    return Refuse("The key is locked");
+    return Refuse(error);
   }
   const std::optional<mobile::SecretBytes> rewrapped = Transform(wrap, wrap_context, key->view());
   if (!rewrapped.has_value()) {
@@ -368,21 +426,14 @@ char* mi_key_check(const char* hosts_path, const char* keys_dir, const char* hos
     return Refuse("The key kind is terminal or background");
   }
   std::string error;
-  const std::optional<mobile::HostsList> list = mobile::LoadHosts(Text(hosts_path), &error);
-  if (!list.has_value()) {
+  const std::optional<mobile::Host> host = SavedHost(Text(hosts_path), Text(host_id), &error);
+  if (!host.has_value()) {
     return Refuse(error);
   }
-  const mobile::Host* host = mobile::FindHost(*list, Text(host_id));
-  if (host == nullptr) {
-    return Refuse("No such host");
-  }
-  const std::optional<WrappedKey> saved = ReadKeyFile(Text(keys_dir), Text(kind));
-  if (!saved.has_value()) {
-    return Refuse("The key has not been made");
-  }
-  const std::optional<mobile::SecretBytes> key = Transform(unwrap, unwrap_context, saved->wrapped);
+  const std::optional<mobile::SecretBytes> key =
+      UnlockedKey(Text(keys_dir), Text(kind), unwrap, unwrap_context, &error);
   if (!key.has_value()) {
-    return Refuse("The key is locked");
+    return Refuse(error);
   }
   const std::string command =
       microide::project::remote::ServerChainCommand(Text(kind) == "background" ? mobile::kBackgroundAttach : "attach");
@@ -399,6 +450,43 @@ char* mi_key_check(const char* hosts_path, const char* keys_dir, const char* hos
                                     {"offered", result.host_key->offered}};
   }
   return Done(std::move(fields));
+}
+
+char* mi_link_open(const char* hosts_path, const char* keys_dir, const char* host_id, MiTransform unwrap,
+                   void* unwrap_context, MiLink** link) {
+  *link = nullptr;
+  std::string error;
+  if (!SavedHost(Text(hosts_path), Text(host_id), &error).has_value()) {
+    return Refuse(error);
+  }
+  std::optional<mobile::SecretBytes> key = UnlockedKey(Text(keys_dir), "terminal", unwrap, unwrap_context, &error);
+  if (!key.has_value()) {
+    return Refuse(error);
+  }
+  auto opened = std::make_unique<MiLink>(std::string(Text(hosts_path)), std::string(Text(host_id)), std::move(*key));
+  if (opened->wake.read_fd() < 0) {
+    return Refuse("The link could not make its wake pipe");
+  }
+  opened->link->Connect();
+  *link = opened.release();
+  return Done();
+}
+
+void mi_link_connect(MiLink* link) { link->link->Connect(); }
+
+void mi_link_stop(MiLink* link) { link->link->Stop(); }
+
+void mi_link_close(MiLink* link) { delete link; }
+
+int mi_link_wake_fd(MiLink* link) { return link->wake.read_fd(); }
+
+char* mi_link_status(MiLink* link) {
+  link->wake.Drain();
+  const microide::project::remote::RemoteStreamLink::Status status = link->link->status();
+  return Done(JsonObject{
+      {"state", std::string(microide::project::remote::RemoteStreamLink::StateName(status.state))},
+      {"message", status.message},
+      {"retry_in_ms", static_cast<std::int64_t>(status.retry_in.count())}});
 }
 
 void mi_free(char* text) { std::free(text); }

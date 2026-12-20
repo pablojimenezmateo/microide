@@ -4,6 +4,7 @@
 #include <arpa/inet.h>
 #include <cerrno>
 #include <netinet/in.h>
+#include <poll.h>
 #include <pwd.h>
 #include <signal.h>
 #include <sys/socket.h>
@@ -547,6 +548,100 @@ void TestTheLinkStopsAtAChangedHostKeyUntilAskedAgain() {
   Expect(WaitForLinkState(log, LinkState::Ready), [&] { return "asked again, the link is ready:\n" + log.Describe(); });
 }
 
+class BridgeLink {
+ public:
+  explicit BridgeLink(Fixture& fixture, const std::string& id) {
+    opened_ = Call(mi_link_open(fixture.hosts().c_str(), fixture.keys().c_str(), id.c_str(), XorTransform,
+                                &fixture.wrapper(), &link_));
+  }
+  ~BridgeLink() { mi_link_close(link_); }
+  BridgeLink(const BridgeLink&) = delete;
+  BridgeLink& operator=(const BridgeLink&) = delete;
+
+  const JsonValue& opened() const { return opened_; }
+  MiLink* get() const { return link_; }
+  const std::vector<std::string>& seen() const { return seen_; }
+
+  JsonValue WaitFor(std::string_view state) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    JsonValue status;
+    while (std::chrono::steady_clock::now() < deadline) {
+      if (Woken(std::chrono::milliseconds(200))) {
+        status = Call(mi_link_status(link_));
+        seen_.push_back(status["state"].AsString() + ": " + status["message"].AsString());
+        if (status["state"].AsString() == state) {
+          return status;
+        }
+      }
+    }
+    return status;
+  }
+
+  bool Woken(std::chrono::milliseconds within) const {
+    pollfd wake{.fd = mi_link_wake_fd(link_), .events = POLLIN, .revents = 0};
+    return ::poll(&wake, 1, static_cast<int>(within.count())) == 1;
+  }
+
+  std::string Describe() const {
+    std::string text;
+    for (const std::string& line : seen_) {
+      text += "  " + line + "\n";
+    }
+    return text;
+  }
+
+ private:
+  MiLink* link_ = nullptr;
+  JsonValue opened_;
+  std::vector<std::string> seen_;
+};
+
+void TestTheBridgeLinkWakesTheAppWithEachState() {
+  Fixture fixture;
+  const std::string id = fixture.AddHost(false);
+  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  fixture.wrapper().locked = true;
+  {
+    BridgeLink locked(fixture, id);
+    Expect(!locked.opened()["ok"].AsBool() && locked.opened()["error"].AsString() == "The key is locked" &&
+               locked.get() == nullptr,
+           "a locked terminal key opens no link");
+  }
+  fixture.wrapper().locked = false;
+  BridgeLink link(fixture, id);
+  Expect(link.opened()["ok"].AsBool(), "an unlocked terminal key opens the link: " + link.opened()["error"].AsString());
+  Expect(link.WaitFor("ready")["state"].AsString() == "ready",
+         [&] { return "it wakes the app until it is ready:\n" + link.Describe(); });
+  Expect(!link.Woken(std::chrono::milliseconds(500)), "and then it stays quiet: nothing to poll");
+  fixture.wrapper().locked = true;
+  fixture.target().DropConnections();
+  const JsonValue lost = link.WaitFor("reconnecting");
+  Expect(lost["message"].AsString() == "the peer closed the connection",
+         [&] { return "a drop is reported with why:\n" + link.Describe(); });
+  Expect(link.WaitFor("ready")["state"].AsString() == "ready",
+         [&] { return "and it reconnects with the key it unlocked once, the window long gone:\n" + link.Describe(); });
+  mi_link_stop(link.get());
+  Expect(link.WaitFor("stopped")["state"].AsString() == "stopped", [&] { return "stopped:\n" + link.Describe(); });
+  fs::remove(fixture.target().InstalledServer());
+  mi_link_connect(link.get());
+  const JsonValue missing = link.WaitFor("no-server");
+  Expect(missing["message"].AsString().find("from microide on a PC") != std::string::npos,
+         [&] { return "a host without the server says what to do:\n" + link.Describe(); });
+  Expect(Call(mi_hosts_remove(fixture.hosts().c_str(), id.c_str()))["ok"].AsBool(), "the host is removed");
+  mi_link_connect(link.get());
+  Expect(link.WaitFor("refused")["message"].AsString() == "No such host",
+         [&] { return "the next attempt reads the saved host again:\n" + link.Describe(); });
+}
+
+void TestABridgeLinkToAnUnreachableHostSaysWhenItTriesAgain() {
+  Fixture fixture;
+  const std::string id = fixture.AddHost(false, FreeLoopbackPort());
+  BridgeLink link(fixture, id);
+  const JsonValue offline = link.WaitFor("offline");
+  Expect(!offline["message"].AsString().empty() && offline["retry_in_ms"].AsInt() == 1000,
+         [&] { return "an unreachable host is offline, with why and when it tries again:\n" + link.Describe(); });
+}
+
 void TestTheSavedKeyIsOnlyEverTheWrappedOne() {
   Fixture fixture;
   for (const char* kind : {"terminal", "background"}) {
@@ -587,6 +682,9 @@ void RegisterMobileSshTests(std::vector<TestCase>& tests) {
           TestTheLinkReattachesItsTerminalsAfterTheConnectionDrops);
   AddTest(tests, "MobileSsh/TheLinkStopsAtAChangedHostKeyUntilAskedAgain",
           TestTheLinkStopsAtAChangedHostKeyUntilAskedAgain);
+  AddTest(tests, "MobileSsh/TheBridgeLinkWakesTheAppWithEachState", TestTheBridgeLinkWakesTheAppWithEachState);
+  AddTest(tests, "MobileSsh/ABridgeLinkToAnUnreachableHostSaysWhenItTriesAgain",
+          TestABridgeLinkToAnUnreachableHostSaysWhenItTriesAgain);
 }
 
 }

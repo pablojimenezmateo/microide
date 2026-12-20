@@ -378,9 +378,10 @@ check_android_build() {
 }
 
 # Android on an emulator (tools/android/qa.py): boots the AVD headless with its data
-# wiped, runs the instrumentation tests, then the hosts and keys flows (add, trust,
-# changed key, forget, re-trust; make keys, a window change behind the prompt, a
-# check after the window) against a private sshd it starts on a free loopback port
+# wiped, runs the instrumentation tests, then the hosts, keys and connection flows
+# (add, trust, changed key, forget, re-trust; make keys, a window change behind the
+# prompt, a check after the window; connect, a drop, a host that is down, no server,
+# a changed host key) against a private sshd it starts on a free loopback port
 # with this tree's microide-server installed in its HOME. The emulator and the sshd
 # are stopped whatever happens. Refuses to start while another emulator runs.
 check_android_qa() {

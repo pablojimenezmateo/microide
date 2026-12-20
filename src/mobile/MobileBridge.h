@@ -29,6 +29,16 @@ MI_EXPORT char* mi_jump_authorized_keys(const char* hosts_path, const char* keys
 MI_EXPORT char* mi_key_check(const char* hosts_path, const char* keys_dir, const char* host_id, const char* kind,
                    MiTransform unwrap, void* unwrap_context);
 
+typedef struct MiLink MiLink;
+
+MI_EXPORT char* mi_link_open(const char* hosts_path, const char* keys_dir, const char* host_id, MiTransform unwrap,
+                             void* unwrap_context, MiLink** link);
+MI_EXPORT void mi_link_connect(MiLink* link);
+MI_EXPORT void mi_link_stop(MiLink* link);
+MI_EXPORT void mi_link_close(MiLink* link);
+MI_EXPORT int mi_link_wake_fd(MiLink* link);
+MI_EXPORT char* mi_link_status(MiLink* link);
+
 MI_EXPORT void mi_free(char* text);
 
 typedef struct MiTerminal MiTerminal;

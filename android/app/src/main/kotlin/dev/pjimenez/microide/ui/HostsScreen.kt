@@ -24,7 +24,7 @@ fun Host.title(): String = name.ifEmpty { target.address }
 fun Host.route(): String = target.label() + (jump?.let { " through ${it.label()}" } ?: "")
 
 @Composable
-fun HostsScreen(bridge: Bridge, onOpen: (String) -> Unit, onAdd: () -> Unit) {
+fun HostsScreen(bridge: Bridge, links: HostLinks, onOpen: (String) -> Unit, onAdd: () -> Unit) {
     val loaded = remember { runCatching { bridge.hosts() } }
     val hosts = loaded.getOrDefault(emptyList())
     if (loaded.isFailure || hosts.isEmpty()) {
@@ -43,6 +43,10 @@ fun HostsScreen(bridge: Bridge, onOpen: (String) -> Unit, onAdd: () -> Unit) {
             ListRow(onClick = { onOpen(host.id) }) {
                 Text(host.title(), color = palette.textPrimary, style = MaterialTheme.typography.titleMedium)
                 Line(host.route(), Tone.Muted)
+                links.status(host.id)?.let { status ->
+                    val (text, tone) = status.headline()
+                    Line(text, tone, small = true)
+                }
                 if (host.notesHub) {
                     Line("Notes hub", Tone.Accent, small = true)
                 }

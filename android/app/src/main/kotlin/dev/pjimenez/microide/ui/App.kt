@@ -66,12 +66,16 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
         }
         Column(Modifier.weight(1f).navigationBarsPadding().imePadding()) {
             when (val current = screen) {
-                Screen.Hosts -> HostsScreen(bridge, onOpen = { state.open(Screen.HostDetail(it)) }, onAdd = { state.open(Screen.EditHost(null)) })
+                Screen.Hosts -> HostsScreen(bridge, state.links, onOpen = { state.open(Screen.HostDetail(it)) }, onAdd = { state.open(Screen.EditHost(null)) })
                 Screen.Keys -> KeysScreen(keys, unlock)
-                is Screen.EditHost -> EditHostScreen(bridge, current.host, onDone = { state.back() }, onRemoved = { state.home() })
+                is Screen.EditHost -> EditHostScreen(bridge, current.host, onDone = { state.back() }, onRemoved = {
+                    current.host?.let { state.links.close(it.id) }
+                    state.home()
+                })
                 is Screen.HostDetail -> HostScreen(
                     bridge,
                     keys,
+                    state.links,
                     current.id,
                     device,
                     unlock,

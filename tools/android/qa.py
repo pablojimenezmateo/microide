@@ -189,7 +189,7 @@ class Sshd:
     def prepare(self):
         self.stop_leftover()
         shutil.rmtree(self.dir, ignore_errors=True)
-        installed = self.home / ".local/share/microide/server/microide-server"
+        installed = self.installed_server()
         installed.parent.mkdir(parents=True)
         for path in [self.dir, *installed.parents]:
             if self.dir in path.parents or path == self.dir:
@@ -232,10 +232,41 @@ class Sshd:
                 raise Failure(f"the private sshd did not start: {self.log()}")
             time.sleep(0.1)
 
+    def sessions(self):
+        children = {}
+        for stat in Path("/proc").glob("[0-9]*/stat"):
+            try:
+                fields = stat.read_text().rsplit(")", 1)[1].split()
+            except OSError:
+                continue
+            children.setdefault(int(fields[1]), []).append(int(stat.parent.name))
+        found, pending = [], [self.process.pid]
+        while pending:
+            for child in children.get(pending.pop(), []):
+                found.append(child)
+                pending.append(child)
+        return found
+
+    def drop_connections(self):
+        for pid in self.sessions():
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+    def pause(self):
+        os.kill(self.process.pid, signal.SIGSTOP)
+        self.drop_connections()
+
+    def installed_server(self):
+        return self.home / ".local/share/microide/server/microide-server"
+
     def stop(self):
         if self.process is None:
             return
+        self.drop_connections()
         try:
+            os.kill(self.process.pid, signal.SIGCONT)
             os.killpg(self.process.pid, signal.SIGTERM)
         except ProcessLookupError:
             pass
@@ -398,6 +429,58 @@ def host_flows(device, sshd):
     device.tap("Back")
 
 
+def connection_flows(device, sshd):
+    log("connection: connect")
+    device.wait("Not connected.")
+    device.tap("Connect")
+    device.unlock_if_asked()
+    device.wait("Connected.", timeout=60)
+    device.back()
+    device.wait("Connected.")
+    device.tap("qa")
+
+    log("connection: a drop while the host does not answer")
+    sshd.pause()
+    device.wait("Reconnecting: the peer closed the connection.")
+    device.wait("Nothing to do: it reconnects by itself.")
+
+    log("connection: the host is down")
+    sshd.stop()
+    device.wait_start("Offline: ", timeout=60)
+    device.wait("Check the phone's network and that the host is up; it keeps trying.")
+    device.back()
+    device.wait_start("Offline: ")
+    device.tap("qa")
+
+    log("connection: the host is up again; try now")
+    sshd.start()
+    device.tap("Try now")
+    device.wait("Connected.", timeout=60)
+
+    log("connection: disconnect")
+    device.tap("Disconnect")
+    device.wait("Disconnected.")
+
+    log("connection: no server")
+    sshd.installed_server().unlink()
+    device.tap("Connect")
+    device.wait("The host has no microide server: open it once from microide on a PC.", timeout=60)
+    sshd.installed_server().symlink_to(sshd.server)
+
+    log("connection: a changed host key is refused")
+    sshd.stop()
+    sshd.new_host_key()
+    sshd.start()
+    logins = sshd.logins()
+    device.tap("Connect")
+    device.wait("Refused: The host's key is not the pinned one.", timeout=60)
+    device.wait_start("Check the terminal key below")
+    if sshd.logins() != logins:
+        raise Failure("the link logged in to a host whose key changed")
+    device.back()
+    device.wait("Refused: The host's key is not the pinned one.")
+
+
 def ready(device):
     device.find(lambda text: text.startswith("Ready: microide ") and text.endswith(", with the terminal key."),
                 "a ready check with the terminal key", timeout=60)
@@ -483,6 +566,7 @@ def main():
         make_keys(device)
         host_flows(device, sshd)
         window_flows(device)
+        connection_flows(device, sshd)
         log("all flows passed")
     except (Failure, subprocess.CalledProcessError) as error:
         log(f"FAILED: {error}")

@@ -95,7 +95,8 @@ with its data wiped (unit `android-qa-emu`), sets the PIN `1111`, runs the
 instrumentation tests, then installs the app fresh and drives it through `adb` and
 `uiautomator`: hosts (add, trust, changed key, forget, re-trust), keys (make, a
 shorter window that needs its own unlock, a window change behind the prompt, a check
-after the window). Its host is a private
+after the window) and the connection states (connect, a drop then a host that does
+not answer, back, disconnect, no server, a changed host key). Its host is a private
 sshd on a free loopback port, with its HOME under `~/.cache/microide-android-qa` and
 this tree's `microide-server` installed there; it never uses the shared loopback
 sshd or a running microide server. The sshd, the server it started and the emulator

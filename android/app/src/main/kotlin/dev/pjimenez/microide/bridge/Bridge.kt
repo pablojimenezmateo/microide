@@ -76,6 +76,12 @@ class Bridge(filesDir: File, noBackupDir: File) {
     fun jumpAuthorizedKeys(id: String, deviceName: String): String =
         answer(NativeBridge.jumpAuthorizedKeys(hostsPath, keysDir, id, deviceName)).getString("block")
 
+    fun openLink(id: String, keystore: NamedKey): HostLink {
+        val handle = LongArray(1)
+        answer(NativeBridge.linkOpen(hostsPath, keysDir, id, keystore.key, handle))
+        return HostLink(handle[0])
+    }
+
     fun checkKey(id: String, kind: KeyKind, keystore: NamedKey): KeyCheck {
         val check = answer(NativeBridge.keyCheck(hostsPath, keysDir, id, kind.wire, keystore.key))
         val refusal = check.optJSONObject("host_key")?.let {
@@ -89,14 +95,6 @@ class Bridge(filesDir: File, noBackupDir: File) {
             release = check.optString("release"),
             hostKey = refusal,
         )
-    }
-
-    private fun answer(text: String): JSONObject {
-        val json = JSONObject(text)
-        if (!json.optBoolean("ok")) {
-            throw BridgeError(json.optString("error", "The bridge gave no answer"))
-        }
-        return json
     }
 
     private fun endpointJson(endpoint: Endpoint, into: JSONObject = JSONObject()): JSONObject =
@@ -120,4 +118,12 @@ class Bridge(filesDir: File, noBackupDir: File) {
             jump = json.optJSONObject("jump")?.let { endpointFrom(it) },
             notesHub = json.getBoolean("notes_hub"),
         )
+}
+
+internal fun answer(text: String): JSONObject {
+    val json = JSONObject(text)
+    if (!json.optBoolean("ok")) {
+        throw BridgeError(json.optString("error", "The bridge gave no answer"))
+    }
+    return json
 }

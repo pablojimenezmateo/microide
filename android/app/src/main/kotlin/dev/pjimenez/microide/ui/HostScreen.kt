@@ -47,6 +47,7 @@ private fun hopName(hop: Hop): String = if (hop == Hop.Jump) "the jump host" els
 fun HostScreen(
     bridge: Bridge,
     keys: KeyRing,
+    links: HostLinks,
     id: String,
     device: String,
     unlock: suspend () -> Boolean,
@@ -56,6 +57,29 @@ fun HostScreen(
     val host = remember(generation) { runCatching { bridge.hosts().firstOrNull { it.id == id } }.getOrNull() }
     var state by remember { mutableStateOf<CheckState>(CheckState.Idle) }
     val scope = rememberCoroutineScope()
+    var opening by remember { mutableStateOf(false) }
+    var openFailure by remember { mutableStateOf<String?>(null) }
+
+    fun connect() {
+        openFailure = null
+        if (links.isOpen(id)) {
+            links.connect(id)
+            return
+        }
+        scope.launch {
+            opening = true
+            openFailure = runCatching {
+                val key = withContext(Dispatchers.IO) { keys.keystoreKey(KeyKind.Terminal) }
+                if (KeystoreKeys.needsUnlock(key) && !unlock()) {
+                    "The terminal key stays locked until you unlock it."
+                } else {
+                    links.adopt(id, withContext(Dispatchers.IO) { bridge.openLink(id, key) })
+                    null
+                }
+            }.getOrElse { it.shown() }
+            opening = false
+        }
+    }
 
     fun check(kind: KeyKind) {
         scope.launch {
@@ -78,6 +102,9 @@ fun HostScreen(
         }
         Text(host.title(), color = LocalPalette.current.textPrimary, style = MaterialTheme.typography.titleLarge)
         Line(host.route(), Tone.Muted)
+        SectionTitle("Connection")
+        ConnectionState(links.status(id), opening, onConnect = ::connect, onDisconnect = { links.stop(id) })
+        openFailure?.let { Line(it, Tone.Error) }
         SectionTitle("Check")
         Row {
             TextAction("Terminal key", enabled = state !is CheckState.Running) { check(KeyKind.Terminal) }

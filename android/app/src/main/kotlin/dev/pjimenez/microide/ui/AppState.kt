@@ -10,6 +10,7 @@ import dev.pjimenez.microide.ui.terminal.RetainedTerminal
 class AppState : ViewModel() {
     private var stack: List<Screen> by mutableStateOf(listOf(Screen.Hosts))
     private val terminals = HashMap<Screen, RetainedTerminal>()
+    val links = HostLinks()
 
     val screen: Screen get() = stack.last()
     val canGoBack: Boolean get() = stack.size > 1
@@ -33,6 +34,7 @@ class AppState : ViewModel() {
         terminals[owner] ?: open().takeIf { it != 0L }?.let { handle -> RetainedTerminal(handle).also { terminals[owner] = it } }
 
     override fun onCleared() {
+        links.closeAll()
         terminals.values.forEach { TerminalNative.close(it.handle) }
         terminals.clear()
     }

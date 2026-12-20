@@ -1,5 +1,6 @@
 #include <jni.h>
 
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -31,6 +32,8 @@ class Utf {
   jstring text_;
   const char* chars_;
 };
+
+MiLink* LinkHandle(jlong handle) { return reinterpret_cast<MiLink*>(static_cast<std::intptr_t>(handle)); }
 
 jstring Answer(JNIEnv* env, char* json) {
   jstring result = env->NewStringUTF(json != nullptr ? json : "{\"ok\":false,\"error\":\"out of memory\"}");
@@ -221,6 +224,40 @@ JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_jumpAut
     JNIEnv* env, jclass, jstring hosts_path, jstring keys_dir, jstring id, jstring device_name) {
   return Answer(env, mi_jump_authorized_keys(Utf(env, hosts_path).get(), Utf(env, keys_dir).get(), Utf(env, id).get(),
                                              Utf(env, device_name).get()));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_linkOpen(JNIEnv* env, jclass,
+                                                                                   jstring hosts_path, jstring keys_dir,
+                                                                                   jstring id, jobject keystore_key,
+                                                                                   jlongArray handle) {
+  CipherContext context{.env = env, .key = keystore_key};
+  MiLink* link = nullptr;
+  jstring answer = Answer(env, mi_link_open(Utf(env, hosts_path).get(), Utf(env, keys_dir).get(), Utf(env, id).get(),
+                                            Unwrap, &context, &link));
+  const jlong opened = static_cast<jlong>(reinterpret_cast<std::intptr_t>(link));
+  env->SetLongArrayRegion(handle, 0, 1, &opened);
+  return answer;
+}
+
+JNIEXPORT void JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_linkConnect(JNIEnv*, jclass, jlong handle) {
+  mi_link_connect(LinkHandle(handle));
+}
+
+JNIEXPORT void JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_linkStop(JNIEnv*, jclass, jlong handle) {
+  mi_link_stop(LinkHandle(handle));
+}
+
+JNIEXPORT void JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_linkClose(JNIEnv*, jclass, jlong handle) {
+  mi_link_close(LinkHandle(handle));
+}
+
+JNIEXPORT jint JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_linkWakeFd(JNIEnv*, jclass, jlong handle) {
+  return mi_link_wake_fd(LinkHandle(handle));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_linkStatus(JNIEnv* env, jclass,
+                                                                                     jlong handle) {
+  return Answer(env, mi_link_status(LinkHandle(handle)));
 }
 
 JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_keyCheck(JNIEnv* env, jclass,

@@ -33,5 +33,17 @@ object NativeBridge {
 
     @JvmStatic external fun jumpAuthorizedKeys(hostsPath: String, keysDir: String, id: String, deviceName: String): String
 
+    @JvmStatic external fun linkOpen(hostsPath: String, keysDir: String, id: String, key: SecretKey, handle: LongArray): String
+
+    @JvmStatic external fun linkConnect(handle: Long)
+
+    @JvmStatic external fun linkStop(handle: Long)
+
+    @JvmStatic external fun linkClose(handle: Long)
+
+    @JvmStatic external fun linkWakeFd(handle: Long): Int
+
+    @JvmStatic external fun linkStatus(handle: Long): String
+
     @JvmStatic external fun keyCheck(hostsPath: String, keysDir: String, id: String, kind: String, key: SecretKey): String
 }

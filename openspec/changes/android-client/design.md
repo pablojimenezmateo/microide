@@ -497,9 +497,31 @@ stay the same.
 - **Incompatible** says which side is too old only when the client judged; a server
   refusal does not say (both sides run the same check and the server runs it
   first). 2.1 adds the side to the refusal.
-- **Left to 3.5:** whether the opener keeps the unwrapped terminal key for the
-  link's life or unwraps it on each attempt (a reconnect after the unlock window
-  would then ask for the fingerprint), and the screen that shows the states.
+
+## Connection state per host (3.5)
+
+- **One link per host, opened by the user.** Connect on the host's page unlocks the
+  terminal key (the prompt only when the window has passed) and opens the bridge's
+  link (`mi_link_open`). The app keeps it in its `ViewModel` (`HostLinks`), so it
+  outlives the page and a rotation; Disconnect stops it (state stopped, Connect
+  starts it again), removing the host closes it.
+- **The key is unwrapped once, for the link's life.** The link holds the private key
+  it unwrapped at Connect (wiped when the link is closed) and reconnects with it
+  after the unlock window has passed: a drop on a train would otherwise wait for
+  the fingerprint each time. The window still guards every new link and every key
+  check.
+- **Each attempt reads the saved host again**, so a key trusted after a refusal, an
+  edited address or a removed host take effect at the next Connect.
+- **No polling.** The link's listener writes one byte to a pipe; the app watches its
+  read end on the main looper and reads the status (`mi_link_status`, which drains
+  the pipe) when it wakes. A ready or stopped link wakes nothing.
+- **What the screens say.** The host's page shows the state with what to do; the
+  hosts list shows the same first line under each host that has a link. Offline
+  says why and the clock time of the next attempt (computed once when the state
+  arrives, so nothing ticks); Try now asks at once. Refused points at the key check
+  on the same page, which shows the host key to trust or the lines the host lacks.
+  No server carries the kernel's text (open the host once from microide on a PC);
+  incompatible asks for the same release on both sides.
 
 ## The look
 
