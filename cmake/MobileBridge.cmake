@@ -127,6 +127,7 @@ set(MICROIDE_MOBILE_SOURCES
   src/mobile/MobileBridge.cpp
   src/mobile/RecordedTerminalHost.cpp
   src/mobile/SshKeys.cpp
+  src/mobile/SshChannelPump.cpp
   src/mobile/SshLink.cpp
   src/mobile/TerminalBridge.cpp
   src/mobile/TerminalKeys.cpp
