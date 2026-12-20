@@ -12525,6 +12525,58 @@ void TestAPromptThatRefusesItsInputSaysWhyUnderTheField() {
   Expect(ReadFile(fixture.root / "b.txt") == "two\n", "and the existing file is untouched");
 }
 
+void TestScrollingOneWayLeavesTheOtherScrollbarAlone() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file = root / "wide-and-long.txt";
+  std::string content;
+  for (int line = 0; line < 400; ++line) {
+    content += std::string(600, static_cast<char>('a' + line % 26));
+    content += '\n';
+  }
+  WriteFile(file, content);
+
+  WorkspaceShell shell;
+  TestAccess::SetProjectRoot(shell, root);
+  TestAccess::SetWindowSize(shell, 1280, 720);
+  TestAccess::OpenFile(shell, file);
+  editor::TextViewport* viewport = TestAccess::ActiveEditorOrNull(shell);
+  Expect(viewport != nullptr, "the fixture opens an editor tab");
+
+  using microide::workspace::DerivedSurface;
+  using microide::workspace::EditorBarsPaint;
+  SoftwareCanvas canvas{1280, 720};
+  const auto bar_keys = [&]() {
+    shell.Render(canvas.renderer(), 1280, 720);
+    (void)shell.ConsumePendingRenderInvalidation();
+    const EditorBarsPaint bars = TestAccess::PreparedEditorBars(shell, 0);
+    Expect(bars.vertical && bars.horizontal, "a file both long and wide shows both scrollbars");
+    const float left = std::min(bars.vertical_track.x, bars.lane.x);
+    const float right = std::max(bars.vertical_track.x + bars.vertical_track.w, bars.lane.x + bars.lane.w);
+    const std::optional<std::uint64_t> vertical = TestAccess::DerivedUnitFingerprint(
+        shell, DerivedSurface::EditorPane0,
+        SDL_FRect{left, bars.vertical_track.y, right - left, bars.vertical_track.h});
+    const std::optional<std::uint64_t> horizontal =
+        TestAccess::DerivedUnitFingerprint(shell, DerivedSurface::EditorPane0, bars.horizontal_track);
+    Expect(vertical.has_value() && horizontal.has_value(), "each scrollbar is a damage unit of its pane");
+    return std::pair(*vertical, *horizontal);
+  };
+
+  const auto at_rest = bar_keys();
+  viewport->SetScrollLine(viewport->scroll_line() + 3);
+  const auto scrolled_down = bar_keys();
+  Expect(scrolled_down.first != at_rest.first, "a vertical scroll moves the vertical thumb, so that bar repaints");
+  Expect(scrolled_down.second == at_rest.second,
+         "a vertical scroll changes nothing the horizontal scrollbar draws, so it is not damaged");
+
+  viewport->SetHorizontalScroll(viewport->horizontal_scroll() + 3);
+  const auto scrolled_right = bar_keys();
+  Expect(scrolled_right.second != scrolled_down.second,
+         "a horizontal scroll moves the horizontal thumb, so that bar repaints");
+  Expect(scrolled_right.first == scrolled_down.first,
+         "a horizontal scroll changes nothing the vertical scrollbar draws, so it is not damaged");
+}
+
 void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/AFloatingSidebarPanelKeepsThePointerFromTheTerminalUnderIt",
           TestAFloatingSidebarPanelKeepsThePointerFromTheTerminalUnderIt);
@@ -13037,6 +13089,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/TheGitViewReportsTheSelectedEntrysRow", TestTheGitViewReportsTheSelectedEntrysRow);
   AddTest(tests, "QaFlowRegression/ReloadFromDiskRefusesADirtyBufferWithWhy", TestReloadFromDiskRefusesADirtyBufferWithWhy);
   AddTest(tests, "QaFlowRegression/NothingBeneathAnOpenMenuHovers", TestNothingBeneathAnOpenMenuHovers);
+  AddTest(tests, "QaFlowRegression/ScrollingOneWayLeavesTheOtherScrollbarAlone",
+          TestScrollingOneWayLeavesTheOtherScrollbarAlone);
   AddTest(tests, "QaFlowRegression/ADiffHeaderKeepsALargeEditorFontsTextInsideItsRow",
           TestADiffHeaderKeepsALargeEditorFontsTextInsideItsRow);
   AddTest(tests, "QaFlowRegression/ADiffPaintsInsideItsPane", TestADiffPaintsInsideItsPane);

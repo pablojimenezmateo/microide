@@ -551,6 +551,15 @@
   static std::size_t DerivedUnitCount(const WorkspaceShell& shell, DerivedSurface surface) {
     return shell.frame_state_.derived_damage.LaidOutUnitCount(surface);
   }
+  static std::optional<std::uint64_t> DerivedUnitFingerprint(const WorkspaceShell& shell, DerivedSurface surface,
+                                                             const SDL_FRect& rect) {
+    for (const DerivedDamage::Unit& unit : shell.frame_state_.derived_damage.LaidOutUnits(surface)) {
+      if (unit.rect.x == rect.x && unit.rect.y == rect.y && unit.rect.w == rect.w && unit.rect.h == rect.h) {
+        return unit.fingerprint;
+      }
+    }
+    return std::nullopt;
+  }
   static std::vector<SDL_FRect> DerivedUnitRects(const WorkspaceShell& shell, DerivedSurface surface) {
     return shell.frame_state_.derived_damage.LaidOutUnitRects(surface);
   }

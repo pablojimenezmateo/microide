@@ -1784,7 +1784,7 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
       const float left = std::min(bars.vertical_track.x, bars.lane.x);
       const float right = std::max(bars.vertical_track.x + bars.vertical_track.w, bars.lane.x + bars.lane.w);
       PaintFingerprint bar;
-      bar.Add(pane_key.value())
+      bar.Add(render::ThemeToken(theme_))
           .Add(bars.vertical_track)
           .Add(bars.vertical_thumb)
           .Add(bars.vertical_dragged)
@@ -1804,7 +1804,10 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
       bars.horizontal_track = scroll.horizontal_scrollbar->track;
       bars.horizontal_thumb = scroll.horizontal_scrollbar->thumb;
       PaintFingerprint bar;
-      bar.Add(pane_key.value()).Add(bars.horizontal_track).Add(bars.horizontal_thumb).Add(bars.horizontal_dragged);
+      bar.Add(render::ThemeToken(theme_))
+          .Add(bars.horizontal_track)
+          .Add(bars.horizontal_thumb)
+          .Add(bars.horizontal_dragged);
       units.push_back({bars.horizontal_track, bar.value()});
     }
   }

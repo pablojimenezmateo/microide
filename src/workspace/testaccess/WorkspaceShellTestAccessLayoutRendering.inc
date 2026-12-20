@@ -401,6 +401,9 @@
                                                             std::size_t end_line) {
     return shell.CurrentEditorLineRangeRect(start_line, end_line);
   }
+  static EditorBarsPaint PreparedEditorBars(WorkspaceShell& shell, std::size_t group) {
+    return shell.frame_state_.editor_pane_paint[group].bars;
+  }
   static std::optional<ScrollSurfaceLayout> ActiveEditorScrollLayout(WorkspaceShell& shell,
                                                                      const SDL_FRect& rect) {
     editor::TextViewport* viewport = shell.ActiveEditorViewport();

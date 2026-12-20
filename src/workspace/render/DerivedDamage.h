@@ -120,6 +120,10 @@ class DerivedDamage {
         std::count_if(painted.begin(), painted.end(), [](const Unit& unit) { return unit.rect.w > 0.0f && unit.rect.h > 0.0f; }));
   }
 
+  const std::vector<Unit>& LaidOutUnits(DerivedSurface surface) const {
+    return surfaces_[static_cast<std::size_t>(surface)].painted;
+  }
+
   std::vector<SDL_FRect> LaidOutUnitRects(DerivedSurface surface) const {
     std::vector<SDL_FRect> rects;
     for (const Unit& unit : surfaces_[static_cast<std::size_t>(surface)].painted) {

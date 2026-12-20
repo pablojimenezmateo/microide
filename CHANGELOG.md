@@ -10,6 +10,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Scrolling an editor one way no longer repaints the other scrollbar.** A
+  pane's scrollbars were keyed on everything about the pane, so each vertical
+  scroll repainted an unchanged horizontal scrollbar, and the reverse.
 - **A pane whose only file is gone no longer comes back empty.** Restoring a
   session closed the tabs of files deleted since, but kept their pane, empty,
   beside the others.
