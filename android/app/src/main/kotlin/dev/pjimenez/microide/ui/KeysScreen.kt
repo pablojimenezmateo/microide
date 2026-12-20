@@ -55,7 +55,7 @@ fun KeysScreen(keys: KeyRing, unlock: suspend () -> Boolean) {
         } else {
             Line("Both keys are made. Each host's page shows the lines to add on it.", Tone.Muted)
             SectionTitle("Terminal key unlock window")
-            val window = remember(generation) { keys.terminalWindowSeconds() }
+            val window = remember(generation) { runCatching { keys.terminalWindowSeconds() }.getOrElse { problem = it.shown(); null } }
             PickOne(KeystoreKeys.WINDOWS_SECONDS.map { it to "${it / 60} min" }, window) { seconds ->
                 scope.launch {
                     problem = runCatching {

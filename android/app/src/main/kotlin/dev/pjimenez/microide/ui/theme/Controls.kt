@@ -147,7 +147,7 @@ fun TextToggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
 }
 
 @Composable
-fun <T> PickOne(options: List<Pair<T, String>>, chosen: T, onPick: (T) -> Unit) {
+fun <T : Any> PickOne(options: List<Pair<T, String>>, chosen: T?, onPick: (T) -> Unit) {
     val palette = LocalPalette.current
     Row(Modifier.selectableGroup()) {
         for ((value, label) in options) {

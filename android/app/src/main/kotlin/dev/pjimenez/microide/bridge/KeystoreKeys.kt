@@ -24,7 +24,9 @@ object KeystoreKeys {
             KeyKind.Terminal -> TERMINAL_PREFIX + windowSeconds
         }
 
-    fun windowSecondsOf(name: String): Int = name.removePrefix(TERMINAL_PREFIX).toIntOrNull() ?: DEFAULT_WINDOW_SECONDS
+    fun windowSecondsOf(name: String): Int =
+        name.takeIf { it.startsWith(TERMINAL_PREFIX) }?.removePrefix(TERMINAL_PREFIX)?.toIntOrNull()?.takeIf { it in WINDOWS_SECONDS }
+            ?: throw BridgeError("The terminal key's keystore entry $name names no unlock window: pick one to set it again")
 
     fun existing(name: String): NamedKey? = (store().getKey(name, null) as? SecretKey)?.let { NamedKey(name, it) }
 

@@ -3,11 +3,11 @@ package dev.pjimenez.microide.bridge
 class KeyRing(private val bridge: Bridge) {
     fun saved(): Map<KeyKind, SavedKey?> = bridge.savedKeys()
 
-    fun keystoreKey(kind: KeyKind): NamedKey {
-        val saved = saved()[kind] ?: throw BridgeError("The ${kind.wire} key has not been made")
-        return KeystoreKeys.existing(saved.keystoreKey)
+    fun keystoreKey(kind: KeyKind): NamedKey =
+        KeystoreKeys.existing(savedKey(kind).keystoreKey)
             ?: throw BridgeError("The phone's keystore lost the ${kind.wire} key; make the keys again")
-    }
+
+    private fun savedKey(kind: KeyKind): SavedKey = saved()[kind] ?: throw BridgeError("The ${kind.wire} key has not been made")
 
     fun missing(): List<KeyKind> = saved().filterValues { it == null }.keys.toList()
 
@@ -22,8 +22,7 @@ class KeyRing(private val bridge: Bridge) {
         }
     }
 
-    fun terminalWindowSeconds(): Int =
-        saved()[KeyKind.Terminal]?.let { KeystoreKeys.windowSecondsOf(it.keystoreKey) } ?: KeystoreKeys.DEFAULT_WINDOW_SECONDS
+    fun terminalWindowSeconds(): Int = KeystoreKeys.windowSecondsOf(savedKey(KeyKind.Terminal).keystoreKey)
 
     fun setTerminalWindow(old: NamedKey, new: NamedKey) {
         if (old.name == new.name) {
