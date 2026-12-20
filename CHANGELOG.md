@@ -16,6 +16,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Clicking the tab of the project already shown no longer cancels what is
+  loading.** It ran the clean-up for leaving a project, which cancelled every
+  file read in flight: a file still opening, and the check that follows a
+  change on disk, so an unedited tab could keep showing the old content of a
+  file that had changed underneath it.
 - **Alt+Esc in a terminal sends ESC ESC, as xterm does.** Programs that read
   Meta-Esc, such as emacs or readline's completion, now see it; before, the
   terminal sent a lone ESC and dropped the Alt.

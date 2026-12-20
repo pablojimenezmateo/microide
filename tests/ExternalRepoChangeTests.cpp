@@ -18,6 +18,8 @@
 
 #include <chrono>
 #include <fstream>
+#include <functional>
+#include <future>
 #include <optional>
 #include <string>
 #include <thread>
@@ -506,6 +508,45 @@ void TestWorkspaceShellUndoAfterADiskChangeInTheBackgroundDoesNotReadClean() {
   Expect(editor.lines()[0] == "original", "the undo should restore the content as read");
   Expect(editor.dirty(),
          "a buffer undone to content the file no longer holds must not read clean");
+}
+
+void TestWorkspaceShellSelectingTheProjectAlreadyShownCancelsNoRead() {
+  TemporaryDirectory temp_dir;
+  ScopedAppHomes homes(temp_dir.path() / "state", temp_dir.path() / "config");
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file_path = root / "notes.txt";
+  WriteFile(file_path, "original\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::RegisterLifecycleWakeEvents(shell);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, true, false), "the project should open");
+  WorkspaceShellTestAccess::FlushPendingFileReads(shell);
+
+  const auto read_held_over = [&](const char* what, const std::function<void()>& selection) {
+    std::promise<void> selected;
+    std::optional<project::FileReadService::Status> status;
+    (void)WorkspaceShellTestAccess::BeginFileRead(
+        shell, {.path = file_path,
+                .on_worker = [held = selected.get_future().share()](std::string&) { held.wait(); },
+                .on_complete = [&status](project::FileReadService::Completion completion) {
+                  status = completion.status;
+                }});
+    selection();
+    selected.set_value();
+    WorkspaceShellTestAccess::FlushPendingFileReads(shell);
+    Expect(status == project::FileReadService::Status::Ok, what);
+  };
+
+  const std::size_t shown = WorkspaceShellTestAccess::ActiveProjectIndex(shell);
+  read_held_over("selecting the project already shown leaves nothing, so a read in flight completes", [&] {
+    Expect(WorkspaceShellTestAccess::SwitchProject(shell, shown), "selecting the project already shown succeeds");
+  });
+  read_held_over("selecting a project that does not exist leaves nothing either", [&] {
+    Expect(!WorkspaceShellTestAccess::SwitchProject(shell, shown + 7), "there is no such project");
+  });
+  read_held_over("opening the folder of the project already shown leaves nothing either", [&] {
+    Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, true, false), "the project is already open");
+  });
 }
 
 void TestWorkspaceShellABackgroundChangeReachesAFileOpenOnlyInDiffs() {
@@ -1634,6 +1675,8 @@ AddTest(tests, "ExternalRepoChange/ABackgroundChangeReachesAFileOpenOnlyInDiffs"
           TestWorkspaceShellAutosaveFlushRespectsDiskConflict);
   AddTest(tests, "ExternalRepoChange/IdenticalRewriteRaisesNoReloadNotice",
           TestWorkspaceShellIdenticalRewriteRaisesNoReloadNotice);
+  AddTest(tests, "ExternalRepoChange/SelectingTheProjectAlreadyShownCancelsNoRead",
+          TestWorkspaceShellSelectingTheProjectAlreadyShownCancelsNoRead);
   AddTest(tests, "ExternalRepoChange/StaleEchoDigestDoesNotSwallowALaterChange",
           TestWorkspaceShellStaleEchoDigestDoesNotSwallowALaterChange);
   AddTest(tests, "ExternalRepoChange/IdenticalRewriteWithSplitViewsReadsOnce",

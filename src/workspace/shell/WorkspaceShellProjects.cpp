@@ -192,8 +192,6 @@ bool WorkspaceShell::OpenProjectTab(const std::filesystem::path& project_root,
 
 bool WorkspaceShell::SwitchProject(std::size_t index, bool log_feedback) {
   (void) log_feedback;
-  MakeEditorTabService().WriteModifiedNotes();
-  SettleTabIoBeforeLeavingAProject(save_formatter_service_, file_io_, context_.current_project_state.root);
   if (index >= context_.project_catalog.entries.size()) {
     return false;
   }
@@ -202,6 +200,8 @@ bool WorkspaceShell::SwitchProject(std::size_t index, bool log_feedback) {
     tab_strip_chrome_.EnsureActiveProjectVisible();
     return true;
   }
+  MakeEditorTabService().WriteModifiedNotes();
+  SettleTabIoBeforeLeavingAProject(save_formatter_service_, file_io_, context_.current_project_state.root);
   if (ModalOverlayOpen(context_.current_project_state)) {
     DismissOverlay();
   }
