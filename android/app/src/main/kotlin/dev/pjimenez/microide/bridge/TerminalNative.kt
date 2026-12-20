@@ -13,6 +13,8 @@ object TerminalNative {
 
     @JvmStatic external fun openRecording(recording: String, shell: String, after: String, rows: Int, columns: Int, prefetchLines: Int): Long
 
+    @JvmStatic external fun attach(link: Long, terminal: Long, rows: Int, columns: Int): Long
+
     @JvmStatic external fun close(handle: Long)
 
     @JvmStatic external fun wakeFd(handle: Long): Int

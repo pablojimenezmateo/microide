@@ -178,16 +178,4 @@ std::shared_ptr<terminal::TerminalHostChannel> RecordedTerminalHost::OpenTermina
   return channel;
 }
 
-std::vector<std::string> RecordedTerminalHost::ResolveArgv(std::vector<std::string> argv) const { return argv; }
-
-std::filesystem::path RecordedTerminalHost::ResolveWorkingDirectory(std::filesystem::path cwd) const { return cwd; }
-
-std::filesystem::path RecordedTerminalHost::LocalPathFromHost(std::filesystem::path host_path) const {
-  return host_path;
-}
-
-platform::SubprocessResult RecordedTerminalHost::Run(std::vector<std::string>, platform::SubprocessOptions) const {
-  return {};
-}
-
 }

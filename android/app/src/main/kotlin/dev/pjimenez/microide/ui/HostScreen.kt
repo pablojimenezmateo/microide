@@ -60,6 +60,7 @@ fun HostScreen(
     device: String,
     unlock: suspend () -> Boolean,
     onKeys: () -> Unit,
+    onTerminal: (Long) -> Unit,
 ) {
     var generation by remember { mutableIntStateOf(0) }
     val loaded = remember(generation) { load { bridge.hosts().firstOrNull { it.id == id } } }
@@ -78,6 +79,7 @@ fun HostScreen(
         Text(host.title(), color = LocalPalette.current.textPrimary, style = MaterialTheme.typography.titleLarge)
         Line(host.route(), Tone.Muted)
         HostConnection(bridge, keys, links, id, unlock)
+        HostTerminalList(links, id, onTerminal)
         HostCheck(bridge, keys, id, unlock, onPinned = { generation++ })
         SetUp(bridge, keys, host, device, onKeys)
     }

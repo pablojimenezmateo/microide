@@ -18,6 +18,8 @@ class HostLinks {
 
     fun isOpen(id: String): Boolean = id in links
 
+    fun link(id: String): HostLink? = links[id]?.link
+
     fun connect(id: String) {
         links[id]?.link?.connect()
     }

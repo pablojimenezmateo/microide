@@ -26,6 +26,8 @@
 #include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteServerPaths.h"
+#include "project/remote/RemoteTerminalChannel.h"
+#include "terminal/TerminalSession.h"
 #include "support/SocketPair.h"
 #include "util/JsonValue.h"
 #include "util/PosixFd.h"
@@ -120,8 +122,25 @@ struct PhoneSession {
   bool connected = false;
   bool ponged = false;
   std::optional<remote::ServerTerminals> terminals;
+  bool attached = false;
   std::string error;
 };
+
+bool AttachClaimAndLeave(const std::shared_ptr<remote::RemoteServerClient>& client, std::uint64_t handle,
+                         std::string* error) {
+  terminal::TerminalSession session;
+  const auto channel = remote::RemoteTerminalChannel::Attach(client, handle, session,
+                                                             [](const std::filesystem::path& path) { return path; });
+  if (channel == nullptr) {
+    *error = "the attach was not sent";
+    return false;
+  }
+  channel->Resize(24, 80);
+  channel->ClaimSize();
+  const bool answered_after_the_attach = client->Terminals(error).has_value();
+  session.DetachFromHost();
+  return answered_after_the_attach;
+}
 
 PhoneSession RunThePhone(util::UniqueFd end) {
   PhoneSession session;
@@ -132,6 +151,9 @@ PhoneSession RunThePhone(util::UniqueFd end) {
       session.connected && WaitUntil([&] { return client->peer().rtt_ms().has_value(); }, kWait);
   if (session.connected) {
     session.terminals = client->Terminals(&session.error);
+  }
+  if (session.terminals.has_value() && !session.terminals->rows.empty()) {
+    session.attached = AttachClaimAndLeave(client, session.terminals->rows.front().handle, &session.error);
   }
   return session;
 }
@@ -206,15 +228,27 @@ struct MethodRequest {
   std::string method;
 };
 
+bool CarriesJson(remote::FrameType type) {
+  return type == remote::FrameType::Request || type == remote::FrameType::Response ||
+         type == remote::FrameType::Notification;
+}
+
 Recording Canonical(const std::vector<remote::Frame>& from_client, const std::vector<remote::Frame>& from_server) {
   std::vector<MethodRequest> requests;
   std::vector<const remote::Frame*> others;
   std::set<std::string> methods;
   for (const remote::Frame& frame : from_client) {
-    if (frame.type != remote::FrameType::Request) {
-      others.push_back(&frame);
-    } else if (std::string method = Payload(frame)["method"].AsString(); methods.insert(method).second) {
+    if (!CarriesJson(frame.type)) {
+      continue;
+    }
+    std::string method = Payload(frame)["method"].AsString();
+    if (!methods.insert(method).second) {
+      continue;
+    }
+    if (frame.type == remote::FrameType::Request) {
       requests.push_back(MethodRequest{.frame = &frame, .method = std::move(method)});
+    } else {
+      others.push_back(&frame);
     }
   }
   std::stable_sort(requests.begin(), requests.end(), [](const MethodRequest& a, const MethodRequest& b) {
@@ -232,9 +266,15 @@ Recording Canonical(const std::vector<remote::Frame>& from_client, const std::ve
   }
   std::map<std::uint64_t, std::string> replies;
   std::vector<std::string> notices;
+  std::set<std::string> noticed;
   for (const remote::Frame& frame : from_server) {
+    if (!CarriesJson(frame.type)) {
+      continue;
+    }
     if (frame.type != remote::FrameType::Response) {
-      notices.push_back(Line(frame, frame.id));
+      if (noticed.insert(Payload(frame)["method"].AsString()).second) {
+        notices.push_back(Line(frame, frame.id));
+      }
     } else if (const auto it = renumbered.find(frame.id); it != renumbered.end()) {
       replies.emplace(it->second, Line(frame, it->second));
     }
@@ -291,6 +331,7 @@ Recording RecordASession() {
   Expect(phone.ponged, "and its heartbeat ping is answered");
   Expect(phone.terminals.has_value() && phone.terminals->complete,
          "and it lists the host's terminals: " + phone.error);
+  Expect(phone.attached, "and it attaches to the quiet terminal, claims its size and leaves it: " + phone.error);
   std::lock_guard lock(mutex);
   return Canonical(from_client, from_server);
 }
@@ -327,13 +368,10 @@ std::string RecordCommand() {
          std::filesystem::read_symlink("/proc/self/exe").string() + " MobileProfile/TheRecordingsAreCurrent";
 }
 
-std::set<std::string> RequestedMethods(const std::vector<std::string>& lines) {
+std::set<std::string> SentMethods(const std::vector<std::string>& lines) {
   std::set<std::string> methods;
   for (const std::string& line : lines) {
-    const remote::Frame frame = FromLine(line);
-    if (frame.type == remote::FrameType::Request) {
-      methods.insert(Payload(frame)["method"].AsString());
-    }
+    methods.insert(Payload(FromLine(line))["method"].AsString());
   }
   return methods;
 }
@@ -379,7 +417,7 @@ void TestTheRecordingsAreCurrent() {
   });
   const std::set<std::string> listed(remote::kMobileProfileMethods.begin(), remote::kMobileProfileMethods.end());
   for (const std::string& protocol : present) {
-    Expect(RequestedMethods(ReadLines(Recordings() / protocol / "client.jsonl")) == listed,
+    Expect(SentMethods(ReadLines(Recordings() / protocol / "client.jsonl")) == listed,
            "the recording of protocol " + protocol + " uses exactly kMobileProfileMethods" + rerecord);
   }
 }
@@ -389,6 +427,7 @@ void TestAPhoneInTheWindowIsServed() {
     const Recording recorded = ReadRecording(protocol);
     ShortServerDir dir;
     StartServer(dir);
+    const auto desktop = OpenAQuietTerminal(dir);
     util::UniqueFd socket(platform::ConnectUnixSocket(remote::ServerSocketPath(dir.path())));
     Expect(socket.Get() >= 0, "the recorded phone reaches the server");
     FrameWire wire(socket.Get());
@@ -467,6 +506,7 @@ void TestThePhoneTalksToAServerInTheWindow() {
     const std::string server_name = "a recorded server of protocol " + std::to_string(protocol);
     Expect(phone.connected, "the phone says hello to " + server_name + ": " + phone.error);
     Expect(phone.ponged, "and its heartbeat is answered by " + server_name);
+    Expect(phone.attached, "and it attaches to the terminal " + server_name + " lists: " + phone.error);
     Expect(unanswered.empty(), [&] {
       return "the phone asked " + server_name + " for what it never recorded: " +
              (unanswered.empty() ? std::string() : unanswered.front());

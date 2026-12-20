@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import dev.pjimenez.microide.bridge.Bridge
 import dev.pjimenez.microide.bridge.KeyRing
+import dev.pjimenez.microide.ui.terminal.HostTerminal
 import dev.pjimenez.microide.ui.terminal.RecordingTerminal
 import dev.pjimenez.microide.ui.terminal.TerminalHeaderActions
 import dev.pjimenez.microide.ui.terminal.recordingAvailable
@@ -29,6 +30,8 @@ sealed interface Screen {
     data class HostDetail(val id: String) : Screen
 
     data object Recording : Screen
+
+    data class HostTerminal(val id: String, val terminal: Long) : Screen
 }
 
 private fun Screen.title(): String =
@@ -38,6 +41,7 @@ private fun Screen.title(): String =
         is Screen.EditHost -> if (id == null) "Add host" else "Edit host"
         is Screen.HostDetail -> "Host"
         Screen.Recording -> "Recording"
+        is Screen.HostTerminal -> "Terminal"
     }
 
 @Composable
@@ -56,7 +60,7 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                     TextAction("Keys") { state.open(Screen.Keys) }
                     TextAction("Add") { state.open(Screen.EditHost(null)) }
                 }
-                Screen.Recording -> TerminalHeaderActions()
+                Screen.Recording, is Screen.HostTerminal -> TerminalHeaderActions()
                 is Screen.HostDetail -> TextAction("Edit") { state.open(Screen.EditHost(current.id)) }
                 else -> Unit
             }
@@ -77,8 +81,10 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                     device,
                     unlock,
                     onKeys = { state.open(Screen.Keys) },
+                    onTerminal = { state.open(Screen.HostTerminal(current.id, it)) },
                 )
                 Screen.Recording -> RecordingTerminal(state)
+                is Screen.HostTerminal -> HostTerminal(state, current)
             }
         }
     }

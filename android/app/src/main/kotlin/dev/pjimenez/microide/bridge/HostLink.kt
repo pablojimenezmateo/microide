@@ -13,6 +13,17 @@ enum class LinkState(val wire: String) {
 
 data class LinkStatus(val state: LinkState, val message: String = "", val retryAtMillis: Long = 0)
 
+data class HostTerminal(
+    val handle: Long,
+    val root: String,
+    val cwd: String,
+    val command: String,
+    val clients: Int,
+    val exited: Boolean,
+)
+
+data class HostTerminals(val rows: List<HostTerminal>, val complete: Boolean)
+
 class HostLink internal constructor(private val handle: Long) {
     val wakeFd: Int get() = NativeBridge.linkWakeFd(handle)
 
@@ -21,6 +32,10 @@ class HostLink internal constructor(private val handle: Long) {
     fun stop() = NativeBridge.linkStop(handle)
 
     fun close() = NativeBridge.linkClose(handle)
+
+    fun attach(terminal: Long, rows: Int, columns: Int): Long = TerminalNative.attach(handle, terminal, rows, columns)
+
+    fun terminals(): HostTerminals = hostTerminalsFrom(answer(NativeBridge.linkTerminals(handle)))
 
     fun status(now: Long = System.currentTimeMillis()): LinkStatus {
         val json = answer(NativeBridge.linkStatus(handle))

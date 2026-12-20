@@ -35,6 +35,12 @@
 #include "mobile/SshLink.h"
 #include "project/remote/RemoteStreamLink.h"
 #include "platform/Subprocess.h"
+#include "platform/UnixSocket.h"
+#include "project/remote/RemotePathMap.h"
+#include "project/remote/RemoteProcessLauncher.h"
+#include "project/remote/RemoteServerClient.h"
+#include "project/remote/RemoteServerPaths.h"
+#include "terminal/TerminalSession.h"
 #include "util/JsonValue.h"
 #include "util/PosixFd.h"
 #include "util/TextFileIO.h"
@@ -749,6 +755,76 @@ void TestTheBridgeLinkWakesTheAppWithEachState() {
          [&] { return "the next attempt reads the saved host again:\n" + link.Describe(); });
 }
 
+std::string DesktopScreen(const terminal::TerminalSession& session) {
+  std::string text;
+  for (const auto& line : session.SnapshotLines()) {
+    for (const auto& cell : line.cells) {
+      text += cell.DisplayText().empty() ? std::string(" ") : std::string(cell.DisplayText());
+    }
+    text += '\n';
+  }
+  return text;
+}
+
+std::string PhoneScreen(MiTerminal* terminal) {
+  (void)mi_terminal_frame(terminal);
+  std::size_t count = 0;
+  const unsigned short* text = mi_terminal_text(terminal, &count);
+  std::string ascii;
+  for (std::size_t index = 0; index < count; ++index) {
+    ascii.push_back(text[index] < 0x80 ? static_cast<char>(text[index]) : '?');
+  }
+  return ascii;
+}
+
+void TestThePhoneAttachesToAHostTerminalTakesItsSizeAndTypesIntoIt() {
+  Fixture fixture;
+  const std::string id = fixture.AddHost(false);
+  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  BridgeLink link(fixture, id);
+  Expect(link.WaitFor("ready")["state"].AsString() == "ready", [&] { return "the link is ready:\n" + link.Describe(); });
+
+  auto desktop_client = project::remote::RemoteServerClient::Create();
+  const int fd = platform::ConnectUnixSocket(project::remote::ServerSocketPath(
+      project::remote::DefaultServerSocketDir(fixture.target().home())));
+  std::string error;
+  Expect(fd >= 0 && desktop_client->ConnectFds(fd, fd, project::remote::HelloRequest{.release = "test", .root = "/"},
+                                               &error),
+         "a desktop reaches the server the phone started: " + error);
+  const project::remote::RemoteProcessLauncher desktop_host(desktop_client, project::remote::RemotePathMap("/", "/"),
+                                                            {});
+  terminal::TerminalSession desktop;
+  desktop.Resize(10, 40);
+  Expect(desktop.StartArgv(desktop_host, "/", {}, {"sh"}), "the desktop opens a shell on the host");
+  Expect(WaitUntil([&] { return desktop.host_identity().handle != 0; }, std::chrono::seconds(10)),
+         "the host answers the open");
+
+  const JsonValue listed = Call(mi_link_terminals(link.get()));
+  Expect(listed["ok"].AsBool() && listed["terminals"].AsArray().size() == 1,
+         "the phone lists the desktop's terminal: " + util::SerializeJson(listed));
+  const std::int64_t handle = listed["terminals"][0]["handle"].AsInt();
+  Expect(handle == static_cast<std::int64_t>(desktop.host_identity().handle), "under the desktop's handle");
+  Expect(mi_terminal_attach(link.get(), 0, 30, 100) == nullptr, "no handle, no terminal");
+
+  MiTerminal* phone = mi_terminal_attach(link.get(), handle, 30, 100);
+  Expect(phone != nullptr, "the phone attaches to it");
+  Expect(WaitUntil([&] { return desktop.rows() == 30 && desktop.columns() == 100; }, std::chrono::seconds(10)),
+         "attaching claims the size: the desktop mirrors the phone's larger pane before anyone types");
+  mi_terminal_commit_text(phone, "echo phone-$((6*7)); stty size\n");
+  Expect(WaitUntil([&] { return DesktopScreen(desktop).find("phone-42") != std::string::npos; },
+                   std::chrono::seconds(15)),
+         [&] { return "what the phone types runs in the desktop's shell:\n" + DesktopScreen(desktop); });
+  Expect(WaitUntil([&] { return PhoneScreen(phone).find("30 100") != std::string::npos; }, std::chrono::seconds(15)),
+         [&] { return "and the phone sees the output, at its own size:\n" + PhoneScreen(phone); });
+  desktop.DetachFromHost();
+  mi_terminal_close(phone);
+  const JsonValue after = Call(mi_link_terminals(link.get()));
+  Expect(after["ok"].AsBool() && after["terminals"].AsArray().size() == 1 &&
+             after["terminals"][0]["handle"].AsInt() == handle && !after["terminals"][0]["exited"].AsBool(),
+         "the phone leaves a terminal it attached to: closing its view, the last one, detaches and the shell "
+         "keeps running: " + util::SerializeJson(after));
+}
+
 void TestABridgeLinkToAnUnreachableHostSaysWhenItTriesAgain() {
   Fixture fixture;
   const std::string id = fixture.AddHost(false, FreeLoopbackPort());
@@ -1008,6 +1084,8 @@ void RegisterMobileSshTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileSsh/TheLinkStopsAtAChangedHostKeyUntilAskedAgain",
           TestTheLinkStopsAtAChangedHostKeyUntilAskedAgain);
   AddTest(tests, "MobileSsh/TheBridgeLinkWakesTheAppWithEachState", TestTheBridgeLinkWakesTheAppWithEachState);
+  AddTest(tests, "MobileSsh/ThePhoneAttachesToAHostTerminalTakesItsSizeAndTypesIntoIt",
+          TestThePhoneAttachesToAHostTerminalTakesItsSizeAndTypesIntoIt);
   AddTest(tests, "MobileSsh/ALinkEndsAnAttemptAHostNeverAnswers", TestALinkEndsAnAttemptAHostNeverAnswers);
   AddTest(tests, "MobileSsh/ALinkEndsAnAttemptAHostBehindAJumpNeverAnswers",
           TestALinkEndsAnAttemptAHostBehindAJumpNeverAnswers);

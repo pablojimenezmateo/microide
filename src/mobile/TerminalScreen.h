@@ -36,7 +36,8 @@ class TerminalScreen {
   TerminalScreen(const TerminalScreen&) = delete;
   TerminalScreen& operator=(const TerminalScreen&) = delete;
 
-  bool Open(const platform::ProcessLauncher& host);
+  bool Open(const platform::ProcessLauncher& host, terminal::HostIdentity attach);
+  void Detach();
   int wake_fd() const { return wake_read_fd_; }
 
   void SetPalette(const TerminalScreenPalette& palette);

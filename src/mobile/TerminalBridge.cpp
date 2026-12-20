@@ -2,20 +2,32 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 
 #include "mobile/BridgeText.h"
-#include "mobile/MobileBridge.h"
+#include "mobile/LinkTerminalHost.h"
+#include "mobile/MobileLink.h"
+#include "project/remote/RemoteConnection.h"
+#include "project/remote/RemoteServerClient.h"
 #include "mobile/RecordedTerminalHost.h"
 #include "mobile/TerminalFrameLayout.h"
 #include "mobile/TerminalScreen.h"
 
 struct MiTerminal {
-  MiTerminal(const char* recording, const char* shell, const char* after, std::size_t rows, std::size_t columns,
-             std::size_t prefetch_lines)
-      : host(recording, shell, after, prefetch_lines), screen(rows, columns) {}
+  MiTerminal(std::unique_ptr<microide::mobile::TerminalOnlyLauncher> host, std::size_t rows, std::size_t columns,
+             bool attached)
+      : host(std::move(host)), screen(rows, columns), attached(attached) {}
+  MiTerminal(const MiTerminal&) = delete;
+  MiTerminal& operator=(const MiTerminal&) = delete;
+  ~MiTerminal() {
+    if (attached) {
+      screen.Detach();
+    }
+  }
 
-  microide::mobile::RecordedTerminalHost host;
+  std::unique_ptr<microide::mobile::TerminalOnlyLauncher> host;
   microide::mobile::TerminalScreen screen;
+  const bool attached;
 };
 
 namespace {
@@ -24,6 +36,16 @@ namespace mobile = microide::mobile;
 namespace frame = microide::mobile::frame;
 
 std::size_t Count(int value) { return value > 0 ? static_cast<std::size_t>(value) : 0; }
+
+MiTerminal* Opened(std::unique_ptr<microide::mobile::TerminalOnlyLauncher> host, int rows, int columns,
+                   microide::terminal::HostIdentity attach) {
+  const bool attached = !attach.empty();
+  auto terminal = std::make_unique<MiTerminal>(std::move(host), Count(rows), Count(columns), attached);
+  if (!terminal->screen.Open(*terminal->host, std::move(attach))) {
+    return nullptr;
+  }
+  return terminal.release();
+}
 
 microide::util::Rgba8 FromArgb(unsigned int argb) {
   return microide::util::Rgba8{.r = static_cast<std::uint8_t>(argb >> 16),
@@ -39,12 +61,20 @@ MiTerminal* mi_terminal_open_recording(const char* recording_path, const char* s
   if (recording_path == nullptr || shell_path == nullptr || after == nullptr) {
     return nullptr;
   }
-  auto terminal = std::make_unique<MiTerminal>(recording_path, shell_path, after, Count(rows), Count(columns),
-                                               Count(prefetch_lines));
-  if (!terminal->screen.Open(terminal->host)) {
+  return Opened(std::make_unique<mobile::RecordedTerminalHost>(recording_path, shell_path, after, Count(prefetch_lines)),
+                rows, columns, {});
+}
+
+MiTerminal* mi_terminal_attach(MiLink* link, long long handle, int rows, int columns) {
+  if (link == nullptr || handle <= 0) {
     return nullptr;
   }
-  return terminal.release();
+  auto client = link->link->connection()->client();
+  if (client == nullptr || !client->connected()) {
+    return nullptr;
+  }
+  return Opened(std::make_unique<mobile::LinkTerminalHost>(std::move(client)), rows, columns,
+                {.handle = static_cast<std::uint64_t>(handle)});
 }
 
 void mi_terminal_close(MiTerminal* terminal) { delete terminal; }

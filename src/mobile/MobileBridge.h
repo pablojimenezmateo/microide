@@ -47,6 +47,7 @@ typedef struct MiTerminal MiTerminal;
 MI_EXPORT MiTerminal* mi_terminal_open_recording(const char* recording_path, const char* shell_path,
                                                  const char* after, int rows, int columns,
                                                  int prefetch_lines);
+MI_EXPORT MiTerminal* mi_terminal_attach(MiLink* link, long long handle, int rows, int columns);
 MI_EXPORT void mi_terminal_close(MiTerminal* terminal);
 MI_EXPORT int mi_terminal_wake_fd(MiTerminal* terminal);
 MI_EXPORT void mi_terminal_set_palette(MiTerminal* terminal, const unsigned int* argb, size_t count);

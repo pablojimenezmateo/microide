@@ -45,5 +45,7 @@ object NativeBridge {
 
     @JvmStatic external fun linkStatus(handle: Long): String
 
+    @JvmStatic external fun linkTerminals(handle: Long): String
+
     @JvmStatic external fun keyCheck(hostsPath: String, keysDir: String, id: String, kind: String, key: SecretKey): String
 }

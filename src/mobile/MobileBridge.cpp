@@ -18,6 +18,7 @@
 #include "mobile/HostsStore.h"
 #include "mobile/KeyFiles.h"
 #include "mobile/KeyCheck.h"
+#include "mobile/MobileLink.h"
 #include "mobile/SecretBytes.h"
 #include "mobile/SshKeys.h"
 #include "mobile/SshLink.h"
@@ -30,16 +31,6 @@
 #include "util/Sha256.h"
 #include "util/TextFileIO.h"
 #include "util/WakePipe.h"
-
-struct MiLink {
-  MiLink(std::string hosts_path, std::string host_id, microide::mobile::SecretBytes key);
-
-  const std::string hosts_path;
-  const std::string host_id;
-  const microide::mobile::SecretBytes key;
-  microide::util::WakePipe wake;
-  std::unique_ptr<microide::project::remote::RemoteStreamLink> link;
-};
 
 namespace {
 

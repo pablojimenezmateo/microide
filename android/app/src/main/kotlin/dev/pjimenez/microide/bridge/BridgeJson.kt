@@ -29,6 +29,21 @@ internal fun savedKeysFrom(json: JSONObject): Map<KeyKind, SavedKey?> =
         json.objectOrNull(kind.wire)?.let { SavedKey(it.getString("public_key"), it.getString("keystore_key")) }
     }
 
+internal fun hostTerminalFrom(json: JSONObject): HostTerminal =
+    HostTerminal(
+        handle = json.getLong("handle"),
+        root = json.getString("root"),
+        cwd = json.getString("cwd"),
+        command = if (json.has("command")) json.getString("command") else "",
+        clients = json.getInt("clients"),
+        exited = json.getBoolean("exited"),
+    )
+
+internal fun hostTerminalsFrom(json: JSONObject): HostTerminals {
+    val rows = json.getJSONArray("terminals")
+    return HostTerminals((0 until rows.length()).map { hostTerminalFrom(rows.getJSONObject(it)) }, json.getBoolean("complete"))
+}
+
 internal fun keyCheckFrom(json: JSONObject): KeyCheck =
     KeyCheck(
         outcome = json.getString("outcome"),

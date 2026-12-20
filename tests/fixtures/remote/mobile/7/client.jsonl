@@ -1,3 +1,8 @@
 {"id":1,"lane":0,"type":1,"payload":{"method":"server/hello","params":{"root":"","profile":"mobile","release":"recorded","protocol":7,"settings":{"max_manifest_files":0,"backfill_inflight_bytes":0},"min_protocol":7}}}
 {"id":2,"lane":0,"type":1,"payload":{"method":"link/ping","params":{"clock":0}}}
 {"id":3,"lane":0,"type":1,"payload":{"method":"term/list","params":{}}}
+{"id":4,"lane":0,"type":1,"payload":{"method":"term/attach","params":{"handle":1,"drops_past_scrollback":true}}}
+{"id":0,"lane":0,"type":3,"payload":{"method":"term/resize","params":{"rows":24,"handle":1,"columns":80}}}
+{"id":0,"lane":0,"type":3,"payload":{"method":"term/claim-size","params":{"handle":1}}}
+{"id":0,"lane":0,"type":3,"payload":{"method":"term/colors","params":{"colors":"F5F7FA1F242C1F242CD95F6C8AB166D8B25D5A8CE6B072D156A8C9B8C0CC6F7A8AF07178A4C76DE7C54772A7FFCB8FF874C7ECF5F7FA","handle":1}}}
+{"id":0,"lane":0,"type":3,"payload":{"method":"term/detach","params":{"handle":1}}}

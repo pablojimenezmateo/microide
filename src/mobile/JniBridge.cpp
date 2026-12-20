@@ -260,6 +260,11 @@ JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_linkSta
   return Answer(env, mi_link_status(LinkHandle(handle)));
 }
 
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_linkTerminals(JNIEnv* env, jclass,
+                                                                                        jlong handle) {
+  return Answer(env, mi_link_terminals(LinkHandle(handle)));
+}
+
 JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_keyCheck(JNIEnv* env, jclass,
                                                                                    jstring hosts_path, jstring keys_dir,
                                                                                    jstring id, jstring kind,

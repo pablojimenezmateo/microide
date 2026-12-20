@@ -50,6 +50,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 ## 4. Terminals (first usable version)
 
 - [ ] 4.1 The terminal list grouped by root, with command, directory, state and who holds it
+  - Narrow path done: a flat list (directory, command, ended), attach with a size claim, leave by detaching. Open: grouping by root and who holds it
 - [ ] 4.2 The terminal view: snapshot and damage through the bridge, the desktop's font, scrollback paging
 - [ ] 4.3 Input: soft keyboard, the key row with sticky modifiers, hardware keyboard, paste, selection, link taps, font size
 - [ ] 4.4 Open with a size claim; rotate and resize; background and foreground the app

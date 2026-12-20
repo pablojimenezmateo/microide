@@ -125,6 +125,7 @@ add_dependencies(microide_ssh microide_libssh)
 
 set(MICROIDE_MOBILE_SOURCES
   src/mobile/KeyCheck.cpp
+  src/mobile/LinkTerminalHost.cpp
   src/mobile/MobileBridge.cpp
   src/mobile/RecordedTerminalHost.cpp
   src/mobile/SshKeys.cpp

@@ -109,7 +109,7 @@ TerminalScreen::~TerminalScreen() {
   }
 }
 
-bool TerminalScreen::Open(const platform::ProcessLauncher& host) {
+bool TerminalScreen::Open(const platform::ProcessLauncher& host, terminal::HostIdentity attach) {
   int fds[2] = {-1, -1};
   if (::pipe2(fds, O_CLOEXEC | O_NONBLOCK) != 0) {
     return false;
@@ -118,8 +118,10 @@ bool TerminalScreen::Open(const platform::ProcessLauncher& host) {
   wake_write_fd_ = fds[1];
   wake_channel_ = RegisterWake(wake_write_fd_);
   session_.SetWakeChannel(wake_channel_);
-  return session_.StartArgv(host, {}, {}, {});
+  return session_.StartArgv(host, {}, {}, {}, std::move(attach));
 }
+
+void TerminalScreen::Detach() { session_.DetachFromHost(); }
 
 void TerminalScreen::SetPalette(const TerminalScreenPalette& palette) {
   palette_ = palette;

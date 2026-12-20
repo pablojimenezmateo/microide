@@ -104,8 +104,9 @@ enum class ClientProfile { Desktop, Mobile };
 inline constexpr std::int64_t kFirstProfileProtocol = 7;
 inline constexpr std::int64_t kMinMobileClientProtocol = kProtocolVersion;
 inline constexpr std::int64_t kMinServerProtocolForMobile = kProtocolVersion;
-inline constexpr std::array<std::string_view, 3> kMobileProfileMethods{method::kServerHello, method::kLinkPing,
-                                                                       method::kTermList};
+inline constexpr std::array<std::string_view, 8> kMobileProfileMethods{
+    method::kServerHello, method::kLinkPing,     method::kTermList,   method::kTermAttach,
+    method::kTermResize,  method::kTermClaimSize, method::kTermColors, method::kTermDetach};
 std::int64_t MinClientProtocol(ClientProfile profile);
 
 struct HelloRequest {

@@ -55,6 +55,13 @@ JNIEXPORT jlong JNICALL Java_dev_pjimenez_microide_bridge_TerminalNative_openRec
       recording_path.c_str(), shell_path.c_str(), after_command.c_str(), rows, columns, prefetch_lines)));
 }
 
+JNIEXPORT jlong JNICALL Java_dev_pjimenez_microide_bridge_TerminalNative_attach(JNIEnv*, jclass, jlong link,
+                                                                              jlong terminal, jint rows,
+                                                                              jint columns) {
+  return static_cast<jlong>(reinterpret_cast<std::intptr_t>(
+      mi_terminal_attach(reinterpret_cast<MiLink*>(static_cast<std::intptr_t>(link)), terminal, rows, columns)));
+}
+
 JNIEXPORT void JNICALL Java_dev_pjimenez_microide_bridge_TerminalNative_close(JNIEnv*, jclass, jlong handle) {
   mi_terminal_close(Handle(handle));
 }
