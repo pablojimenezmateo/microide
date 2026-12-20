@@ -22,6 +22,12 @@ project (see [README](README.md)); versions track meaningful shipped work.
   the remote project showed; the status bar offered the sign-in but no
   terminal was there. A remote project's state is now acted on only once its
   project is the one shown.
+- **A machine that was busy for a moment no longer reads a remote link as
+  faster than it is.** The receiving side acknowledged a transfer part-way
+  through reading what had piled up while it was busy, so those bytes looked
+  as if they had just arrived: a 12.5 MB/s link read as 30 MB/s, and more of
+  the transfer was let onto the link ahead of a keystroke's echo. It now
+  acknowledges once it has read everything that reached it.
 - **Replace with several carets leaves one caret.** Replacing a match from
   find and replace (or dropping dragged text) while the editor had several
   carets changed the text under the other carets and left them where they

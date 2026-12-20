@@ -325,6 +325,47 @@ void TestBulkBandwidthIgnoresCompressedAcks() {
          "nor pin the window at its cap: " + std::to_string(sender.bulk_window()));
 }
 
+void TestBulkBandwidthIgnoresAReaderThatFellBehind() {
+  SocketPair pair;
+  constexpr auto kRtt = std::chrono::milliseconds(40);
+  constexpr double kBytesPerSecond = 12'500'000.0;
+  DelayRelay relay(pair.b, kRtt, static_cast<std::uint64_t>(kBytesPerSecond));
+  Inbox sender_inbox;
+  RemoteFrameTransport sender;
+  RemoteFrameTransport receiver;
+  Expect(sender.Start(pair.a, pair.a, sender_inbox.Callbacks(), {}), "start the sender");
+  const int far = relay.TakeClientFd();
+  constexpr int kChunks = ChunksFor(12.5 * 1024 * 1024);
+  constexpr int kChunksBetweenStalls = kChunks / 8;
+  std::atomic<int> received{0};
+  Expect(receiver.Start(far, far,
+                        RemoteFrameTransport::Callbacks{
+                            .on_frame =
+                                [&received](const Frame&) {
+                                  if (received.fetch_add(1) % kChunksBetweenStalls == kChunksBetweenStalls - 1) {
+                                    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+                                  }
+                                },
+                            .on_closed = [](std::string_view) {}},
+                        {}),
+         "start the receiver");
+  const std::string chunk(RemoteFrameTransport::kMaxBulkChunkBytes, 'b');
+  for (int i = 0; i < kChunks; ++i) {
+    Expect(sender.Send(FrameType::ProcStdout, Lane::Bulk, 1, chunk), "queue bulk");
+  }
+  double peak = 0.0;
+  Expect(WaitUntil(
+             [&] {
+               peak = std::max(peak, sender.bulk_bandwidth());
+               return received.load() == kChunks;
+             },
+             std::chrono::seconds(30), std::chrono::milliseconds(1)),
+         "everything arrives");
+  Expect(peak < kBytesPerSecond * 2,
+         "what a late reader finds waiting does not read as a faster link: peak " + std::to_string(peak / 1e6) +
+             " MB/s");
+}
+
 void TestBulkWindowFillsALongLink() {
   SocketPair pair;
   constexpr auto kRtt = std::chrono::milliseconds(150);
@@ -519,6 +560,8 @@ void RegisterRemoteFrameTransportTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteFrameTransport/BulkWindowFillsALongLink", TestBulkWindowFillsALongLink);
   AddTest(tests, "RemoteFrameTransport/BulkWindowClimbsBackFromItsFloor", TestBulkWindowClimbsBackFromItsFloor);
   AddTest(tests, "RemoteFrameTransport/BulkBandwidthIgnoresCompressedAcks", TestBulkBandwidthIgnoresCompressedAcks);
+  AddTest(tests, "RemoteFrameTransport/BulkBandwidthIgnoresAReaderThatFellBehind",
+          TestBulkBandwidthIgnoresAReaderThatFellBehind);
   AddTest(tests, "RemoteFrameTransport/AnAckWithoutTheReceiveClockCloses", TestAnAckWithoutTheReceiveClockCloses);
   AddTest(tests, "RemoteFrameTransport/GarbageFromThePeerClosesOnce",
           TestGarbageFromThePeerClosesOnce);

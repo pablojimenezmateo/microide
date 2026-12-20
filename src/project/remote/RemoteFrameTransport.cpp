@@ -312,9 +312,6 @@ bool RemoteFrameTransport::ReadAvailable() {
         if (frame->lane == Lane::Bulk) {
           bulk_bytes_received_ += frame->payload.size();
           bulk_received_at_ = last_bulk_read_;
-          if (bulk_bytes_received_ - bulk_bytes_received_acked_ >= options_.ack_every_bytes) {
-            QueueAck();
-          }
         }
         if (callbacks_.on_frame) {
           callbacks_.on_frame(std::move(*frame));

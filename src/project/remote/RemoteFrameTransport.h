@@ -36,7 +36,6 @@ class RemoteFrameTransport {
     std::size_t bulk_window_floor = 64 * 1024;
     std::size_t bulk_window_cap = 1024 * 1024;
     std::size_t bulk_window_initial = 256 * 1024;
-    std::size_t ack_every_bytes = 32 * 1024;
     bool owns_fds = true;
     std::chrono::milliseconds tick_interval{0};
   };

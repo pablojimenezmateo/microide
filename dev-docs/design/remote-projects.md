@@ -1106,7 +1106,16 @@ host notices when the link drops.
   carries the bytes received and the receiver's steady-clock time of the read
   that completed them (protocol 6), so acks bunched on the way back -- a
   congested return path, a peer that woke late -- do not read as a faster link
-  (they did, at up to 1160x, before 2026-11-25). The one-chunk queue floor keeps
+  (they did, at up to 1160x, before 2026-11-25). The receiver acks once per
+  read pass, when it has read all that had reached it, so both ends of a
+  sample are moments at which nothing was waiting unread: until 2026-12-20 it
+  also acked every 32 KiB part-way through a pass, and a reader that came
+  late to a backlog stamped the waiting bytes with the times it got round to
+  them -- one slow sample across the stall, then the backlog as a burst (a
+  12.5 MB/s link read at 25-31 MB/s after 60 ms stalls,
+  `RemoteFrameTransport/BulkBandwidthIgnoresAReaderThatFellBehind`). The acks
+  of a pass were written together after it in any case (one thread reads and
+  writes), so the window is released no later. The one-chunk queue floor keeps
   a window-limited sample (window / RTT) from shrinking the window: without it
   a slow stretch drove the window to its floor and kept it there. (It aimed at
   ~100 ms of bandwidth whatever the round trip until 2026-10-13, which the
