@@ -127,6 +127,12 @@ TerminalPanelService& WorkspaceShell::MakeTerminalPanelService() {
                 return start_pane(pane, context_.current_project_state.launcher(),
                                   pane.launch_working_directory, pane.launch_command, {});
               },
+          .list_host_terminals =
+              [this](const std::filesystem::path& root) {
+                if (glue_->remote_host_service != nullptr) {
+                  glue_->remote_host_service->ListTerminalsOfAConnectedProject(root);
+                }
+              },
           .note_layout_inputs_changed = [this]() { NoteLayoutInputsChanged(); },
           .request_frame = [this]() { RequestPreparedFrame(); },
           .revive_terminals =

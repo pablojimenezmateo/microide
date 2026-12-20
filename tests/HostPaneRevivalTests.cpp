@@ -70,6 +70,7 @@ struct Calls {
   int clear_selection = 0;
   int layout = 0;
   int frame = 0;
+  std::vector<std::filesystem::path> listings;
 };
 
 struct Fixture {
@@ -89,9 +90,14 @@ struct Fixture {
   TerminalPanelService::Operations Operations() {
     return TerminalPanelService::Operations{
         .clear_terminal_selection = [this] { ++calls.clear_selection; },
+        .make_started_pane = [this](std::string, std::shared_ptr<const platform::ProcessLauncher>, std::string,
+                                    std::filesystem::path, terminal::HostIdentity attach) {
+          return workspace::StartedTerminalPane{.pane = Pane(std::move(attach)), .failure = {}};
+        },
         .make_host_pane = [this](const ProjectWorkspaceState&, terminal::HostIdentity attach) {
           return Pane(std::move(attach));
         },
+        .list_host_terminals = [this](const std::filesystem::path& root) { calls.listings.push_back(root); },
         .note_layout_inputs_changed = [this] { ++calls.layout; },
         .request_frame = [this] { ++calls.frame; },
     };
@@ -188,6 +194,54 @@ void TestHostPaneRevivalFollowsTheServersListing() {
   Expect(PlanHostPaneRevival(four, "e2", HostRootListing{.handles = {100, 7}}, mine).fates ==
              fates(4, HostPaneFate::Rebuilt),
          "one terminal of someone else's beside it is");
+}
+
+void TestARecordedPaneWaitsForTheListingOnAConnectedHost() {
+  Fixture fixture;
+  fixture.host->ready = true;
+  fixture.Tab(fixture.current, {Now(1), Now(2)});
+  fixture.Tab(fixture.current, {Old(3)});
+  Expect(fixture.host->attached.empty() && fixture.host->fresh.empty(),
+         "connected or not, a recorded pane asks the host for nothing before the listing: attached " +
+             List(fixture.host->attached) + " fresh " + List(fixture.host->fresh));
+  Expect(TerminalPanelService::StartPendingHostPanes(fixture.current) == 0, "and the connection alone starts none");
+
+  const HostTerminalClaims claims =
+      fixture.service.ReviveRecordedHostPanes(fixture.current, "e2", HostRootListing{.handles = {2, 9}});
+  Expect(claims.reattached == 1 && claims.closed_elsewhere == 1 && claims.rebuilt == 1 && claims.started_fresh == 0,
+         "the listing decides each: one reattached, one closed elsewhere, one from before the restart");
+  Expect(fixture.host->attached == std::vector<std::uint64_t>{2} && fixture.host->fresh.empty(),
+         "only the listed terminal is attached and no shell is started: attached " + List(fixture.host->attached) +
+             " fresh " + List(fixture.host->fresh));
+  Expect(Fixture::Handles(fixture.current) == std::vector<std::uint64_t>{2}, "the panes of the others are gone");
+}
+
+void TestARevivedLayoutWithRecordedPanesAsksForTheListing() {
+  Fixture recorded;
+  recorded.host->ready = true;
+  recorded.current.terminal_layout_to_revive.tabs = {
+      workspace::TerminalTabRecord{.panes = {workspace::TerminalPaneRecord{.host = Old(1)}}},
+      workspace::TerminalTabRecord{.panes = {workspace::TerminalPaneRecord{.host = Now(2)}}}};
+  recorded.service.OpenTerminalsForProjectInit();
+  Expect(recorded.calls.listings == std::vector<std::filesystem::path>{"/r"},
+         "a revived layout that names host terminals asks once for the host's listing");
+  Expect(recorded.host->attached.empty() && recorded.host->fresh.empty(), "and starts nothing until it comes");
+
+  Fixture plain;
+  plain.host->ready = true;
+  plain.current.terminal_layout_to_revive.tabs = {
+      workspace::TerminalTabRecord{.panes = {workspace::TerminalPaneRecord{}}}};
+  plain.service.OpenTerminalsForProjectInit();
+  Expect(plain.calls.listings.empty() && plain.host->fresh.size() == 1,
+         "a revived layout that names none starts its shell and asks for no listing");
+}
+
+void TestAnAdoptedTerminalIsAttachedAtOnce() {
+  Fixture fixture;
+  fixture.host->ready = true;
+  Expect(fixture.service.AdoptHostTerminal(fixture.background, Now(5)), "a terminal the listing named is adopted");
+  Expect(fixture.host->attached == std::vector<std::uint64_t>{5} && fixture.host->fresh.empty(),
+         "and attached without waiting for another listing: attached " + List(fixture.host->attached));
 }
 
 void TestRecordedPanesHoldBackTheUnrecordedUntilTheReply() {
@@ -377,6 +431,11 @@ void TestABackgroundProjectsReplyTouchesOnlyItsOwnState() {
 
 void RegisterHostPaneRevivalTests(std::vector<TestCase>& tests) {
   AddTest(tests, "HostPaneRevival/PlanFollowsTheServersListing", TestHostPaneRevivalFollowsTheServersListing);
+  AddTest(tests, "HostPaneRevival/ARecordedPaneWaitsForTheListingOnAConnectedHost",
+          TestARecordedPaneWaitsForTheListingOnAConnectedHost);
+  AddTest(tests, "HostPaneRevival/ARevivedLayoutWithRecordedPanesAsksForTheListing",
+          TestARevivedLayoutWithRecordedPanesAsksForTheListing);
+  AddTest(tests, "HostPaneRevival/AnAdoptedTerminalIsAttachedAtOnce", TestAnAdoptedTerminalIsAttachedAtOnce);
   AddTest(tests, "HostPaneRevival/RecordedPanesHoldBackTheUnrecordedUntilTheReply",
           TestRecordedPanesHoldBackTheUnrecordedUntilTheReply);
   AddTest(tests, "HostPaneRevival/TheProjectsOwnTerminalIsNotANewerOne", TestTheProjectsOwnTerminalIsNotANewerOne);

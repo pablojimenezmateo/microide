@@ -213,6 +213,7 @@ class RemoteHostService {
   std::optional<RowCommand> HostRowEndCommand(std::string_view id) const;
   bool EndHostProcess(std::string_view host, std::uint64_t handle);
   std::string PendingTerminalLine(const std::filesystem::path& root) const;
+  void ListTerminalsOfAConnectedProject(const std::filesystem::path& root);
   bool AttachHostTerminals(const std::filesystem::path& active_root, std::string_view host,
                            const std::vector<std::uint64_t>& handles, std::string* error);
   std::filesystem::path HostTerminalProject(std::string_view host, std::uint64_t handle,

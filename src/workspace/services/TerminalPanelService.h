@@ -53,6 +53,7 @@ class TerminalPanelService {
                                                      terminal::HostIdentity attach)>
         make_host_pane;
     std::function<bool(TerminalPaneState&)> relaunch_pane;
+    std::function<void(const std::filesystem::path& root)> list_host_terminals;
     std::function<void()> note_layout_inputs_changed;
     std::function<void()> request_frame;
     std::function<bool()> revive_terminals;

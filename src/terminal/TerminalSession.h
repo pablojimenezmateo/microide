@@ -338,7 +338,7 @@ class TerminalSession {
   std::string pending_reply_;
 
   bool StartOnHost(const HostTerminalSource& source, const std::filesystem::path& working_directory,
-                   std::string_view command, std::vector<std::string> shell_argv, HostIdentity attach);
+                   std::string_view command, std::vector<std::string> argv, HostIdentity attach, HostListing listing);
   void StopHost(const std::shared_ptr<TerminalHostChannel>& channel);
   bool SendToHost(TerminalInputEvent event);
   bool SendMouseEvent(TerminalInputEvent::Kind kind, MouseButton button, bool pressed,

@@ -142,12 +142,13 @@ std::shared_ptr<TerminalHostChannel> TerminalSession::HostChannel() const {
 bool TerminalSession::StartOnHost(const HostTerminalSource& source,
                                   const std::filesystem::path& working_directory,
                                   std::string_view command, std::vector<std::string> shell_argv,
-                                  HostIdentity attach) {
+                                  HostIdentity attach, HostListing listing) {
   HostTerminalSource::OpenRequest request{.working_directory = working_directory,
                                           .command = std::string(command),
                                           .shell = std::move(shell_argv),
                                           .attach = std::move(attach)};
-  const bool ready = source.Ready();
+  const bool recorded_identity_unjudged = !request.attach.empty() && listing == HostListing::NotConsulted;
+  const bool ready = source.Ready() && !recorded_identity_unjudged;
   {
     std::scoped_lock lock(mutex_);
     ReseedForStartLocked(working_directory, std::string(command));
@@ -242,11 +243,13 @@ bool TerminalSession::StartPendingOnHost(const platform::ProcessLauncher& launch
     std::scoped_lock lock(mutex_);
     pending.swap(host_.pending);
   }
-  if (!pending.has_value()) {
+  const HostTerminalSource* host = HostTerminalsFor(launcher);
+  if (!pending.has_value() || host == nullptr) {
     return false;
   }
-  return StartArgv(launcher, pending->working_directory, pending->command,
-                   std::move(pending->shell_argv), std::move(pending->attach));
+  Stop();
+  return StartOnHost(*host, pending->working_directory, pending->command, std::move(pending->shell_argv),
+                     std::move(pending->attach), HostListing::Consulted);
 }
 
 HostIdentity TerminalSession::host_identity() const {

@@ -19,6 +19,21 @@ namespace microide::workspace {
 
 namespace {
 
+template <typename Visit>
+void ForEachProjectHostPane(ProjectWorkspaceState& state, Visit&& visit) {
+  for (const std::unique_ptr<TerminalTabState>& tab : state.terminal_tabs) {
+    for (const std::unique_ptr<TerminalPaneState>& pane : tab->panes) {
+      if (pane != nullptr && pane->launcher == nullptr) {
+        visit(*pane);
+      }
+    }
+  }
+}
+
+bool RecordedPaneWaits(const TerminalPaneState& pane) {
+  return pane.session.host_pending() && !pane.session.host_identity().empty();
+}
+
 template <typename Current, typename Catalog, typename Visit>
 void ForEachOpenProjectPane(Current& current, Catalog& catalog, Visit&& visit) {
   const auto panes_of = [&](auto& state) {
@@ -152,8 +167,11 @@ bool TerminalPanelService::OpenTerminalAttached(terminal::HostIdentity identity)
     return false;
   }
   const bool was_visible = PanelVisible();
-  return PushTerminalTab(StartPane({}, {}, {}, {}, std::move(identity)),
-                         true, true, was_visible);
+  std::unique_ptr<TerminalPaneState> pane = StartPane({}, {}, {}, {}, std::move(identity));
+  if (pane != nullptr) {
+    (void)pane->session.StartPendingOnHost(state_.launcher());
+  }
+  return PushTerminalTab(std::move(pane), true, true, was_visible);
 }
 
 bool TerminalPanelService::AdoptHostTerminal(ProjectWorkspaceState& state, terminal::HostIdentity identity) {
@@ -164,6 +182,7 @@ bool TerminalPanelService::AdoptHostTerminal(ProjectWorkspaceState& state, termi
   if (pane == nullptr) {
     return false;
   }
+  (void)pane->session.StartPendingOnHost(state.launcher());
   const bool first = state.terminal_tabs.empty();
   state.terminal_tabs.push_back(MakeTerminalTab(std::move(pane)));
   if (first) {
@@ -258,6 +277,13 @@ void TerminalPanelService::OpenTerminalsForProjectInit() {
       state_.terminal_tabs.push_back(std::move(tab));
     }
     if (!state_.terminal_tabs.empty()) {
+      bool recorded_waits = false;
+      ForEachProjectHostPane(state_, [&](const TerminalPaneState& pane) {
+        recorded_waits = recorded_waits || RecordedPaneWaits(pane);
+      });
+      if (recorded_waits) {
+        util::InvokeIfSet(operations_.list_host_terminals, state_.root);
+      }
       state_.active_terminal_tab_index = std::min(layout.active_tab, state_.terminal_tabs.size() - 1);
       ShowTerminalContent(focus_panel);
       operations_.note_layout_inputs_changed();
@@ -326,17 +352,6 @@ void EraseTerminalTab(ProjectWorkspaceState& state, std::size_t index) {
   }
   const std::size_t active = state.active_terminal_tab_index;
   state.active_terminal_tab_index = std::min(active > index ? active - 1 : active, state.terminal_tabs.size() - 1);
-}
-
-template <typename Visit>
-void ForEachProjectHostPane(ProjectWorkspaceState& state, Visit&& visit) {
-  for (const std::unique_ptr<TerminalTabState>& tab : state.terminal_tabs) {
-    for (const std::unique_ptr<TerminalPaneState>& pane : tab->panes) {
-      if (pane != nullptr && pane->launcher == nullptr) {
-        visit(*pane);
-      }
-    }
-  }
 }
 
 }
@@ -433,7 +448,7 @@ void TerminalPanelService::ReleaseHostTerminals(ProjectWorkspaceState& state) co
 std::size_t TerminalPanelService::StartPendingHostPanes(ProjectWorkspaceState& state) {
   bool recorded_waits = false;
   ForEachProjectHostPane(state, [&](const TerminalPaneState& pane) {
-    recorded_waits = recorded_waits || (pane.session.host_pending() && !pane.session.host_identity().empty());
+    recorded_waits = recorded_waits || RecordedPaneWaits(pane);
   });
   if (recorded_waits) {
     return 0;

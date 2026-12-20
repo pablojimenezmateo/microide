@@ -93,7 +93,8 @@ bool TerminalSession::StartArgv(const platform::ProcessLauncher& launcher,
                                 std::vector<std::string> environment) {
   Stop();
   if (const HostTerminalSource* host = HostTerminalsFor(launcher)) {
-    return StartOnHost(*host, working_directory, command, std::move(shell_argv), std::move(attach));
+    return StartOnHost(*host, working_directory, command, std::move(shell_argv), std::move(attach),
+                       HostListing::NotConsulted);
   }
   {
     std::scoped_lock lock(mutex_);

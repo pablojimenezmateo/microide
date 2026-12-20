@@ -55,6 +55,8 @@ struct TerminalHostReplay {
   std::uint64_t after = 0;
 };
 
+enum class HostListing { NotConsulted, Consulted };
+
 struct TerminalHostMode {
   std::shared_ptr<TerminalHostChannel> channel;
   std::uint64_t next_input_seq = 1;

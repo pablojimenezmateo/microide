@@ -188,6 +188,10 @@ The per-host row (below) SHALL say how many terminals were reattached, how many 
 - **WHEN** the host server restarted after this machine's last session, and another machine has since opened terminals in the project, running or exited
 - **THEN** this machine starts no shell for its recorded terminals, adopts the newer ones, and the host's row says its terminals were not reopened because the host server restarted and the project has newer terminals
 
+#### Scenario: The connection is up before the recorded terminals are restored
+- **WHEN** a project's recorded host terminals are restored and its connection is already established, because the connection finished first or the project's terminals are restored after it connected
+- **THEN** each recorded pane is still pending and asks the host for nothing until the `server/status` reply is applied; a pane whose terminal is not listed starts no shell
+
 #### Scenario: The host server restarted and nobody else did anything
 - **WHEN** this machine's last session recorded three host terminals and one tab whose shell had exited, and the host server restarted before the reopen
 - **THEN** all four tabs start fresh shells, and the host's row says three started fresh because the host server restarted

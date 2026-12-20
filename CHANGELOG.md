@@ -16,6 +16,14 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Terminals closed from another machine no longer come back as new shells.**
+  Reopening a remote project restores its terminals by asking the host which
+  of them still exist. When the connection was established before the
+  terminals were restored, each one attached at once without asking, and a
+  terminal that had been closed elsewhere, or that belonged to a host server
+  since restarted, was replaced by a freshly started shell: extra tabs nobody
+  opened. A recorded terminal now always waits for the host's list.
+
 - **Two large files changed on the host at once each keep their own content.**
   In a remote project, every large download streamed into the same temporary
   file, so when a sync and a live update each fetched one at the same time

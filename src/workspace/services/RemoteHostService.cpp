@@ -2224,6 +2224,13 @@ std::string RemoteHostService::PendingTerminalLine(const std::filesystem::path& 
          " \xc2\xb7 Remote: Reconnect starts the shell]";
 }
 
+void RemoteHostService::ListTerminalsOfAConnectedProject(const std::filesystem::path& root) {
+  const auto it = projects_.find(root);
+  if (it != projects_.end() && !it->second.closed && it->second.status.state == State::Ready) {
+    ListHostTerminals(root, it->second);
+  }
+}
+
 void RemoteHostService::ListHostTerminals(const std::filesystem::path& tree, Project& entry) {
   std::shared_ptr<remote::RemoteServerClient> client = entry.project->session().connection()->client();
   if (client == nullptr) {
