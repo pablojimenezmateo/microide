@@ -11,7 +11,7 @@ object TerminalNative {
     const val MODIFIER_ALT = 2
     const val MODIFIER_SHIFT = 4
 
-    @JvmStatic external fun openRecording(recording: String, shell: String, after: String, rows: Int, columns: Int): Long
+    @JvmStatic external fun openRecording(recording: String, shell: String, after: String, rows: Int, columns: Int, prefetchLines: Int): Long
 
     @JvmStatic external fun close(handle: Long)
 

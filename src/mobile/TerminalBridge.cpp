@@ -10,8 +10,9 @@
 #include "mobile/TerminalScreen.h"
 
 struct MiTerminal {
-  MiTerminal(const char* recording, const char* shell, const char* after, std::size_t rows, std::size_t columns)
-      : host(recording, shell, after), screen(rows, columns) {}
+  MiTerminal(const char* recording, const char* shell, const char* after, std::size_t rows, std::size_t columns,
+             std::size_t prefetch_lines)
+      : host(recording, shell, after, prefetch_lines), screen(rows, columns) {}
 
   microide::mobile::RecordedTerminalHost host;
   microide::mobile::TerminalScreen screen;
@@ -34,11 +35,12 @@ microide::util::Rgba8 FromArgb(unsigned int argb) {
 }
 
 MiTerminal* mi_terminal_open_recording(const char* recording_path, const char* shell_path, const char* after,
-                                       int rows, int columns) {
+                                       int rows, int columns, int prefetch_lines) {
   if (recording_path == nullptr || shell_path == nullptr || after == nullptr) {
     return nullptr;
   }
-  auto terminal = std::make_unique<MiTerminal>(recording_path, shell_path, after, Count(rows), Count(columns));
+  auto terminal = std::make_unique<MiTerminal>(recording_path, shell_path, after, Count(rows), Count(columns),
+                                               Count(prefetch_lines));
   if (!terminal->screen.Open(terminal->host)) {
     return nullptr;
   }

@@ -34,6 +34,7 @@ namespace frame = mobile::frame;
 
 constexpr int kRows = 8;
 constexpr int kColumns = 40;
+constexpr int kPrefetchLines = 500;
 constexpr unsigned int kForeground = 0xffddddddu;
 constexpr unsigned int kBackground = 0xff10141cu;
 constexpr unsigned int kCursor = 0xff4f9cffu;
@@ -207,10 +208,11 @@ struct Closer {
 using Terminal = std::unique_ptr<MiTerminal, Closer>;
 
 Terminal OpenRecording(const TemporaryDirectory& dir, const std::string& recording, int rows = kRows,
-                       int columns = kColumns, const std::string& after = "exec cat") {
+                       int columns = kColumns, const std::string& after = "exec cat",
+                       int prefetch_lines = kPrefetchLines) {
   const std::filesystem::path path = dir.path() / "session.rec";
   WriteFile(path, recording);
-  Terminal terminal(mi_terminal_open_recording(path.c_str(), "/bin/sh", after.c_str(), rows, columns));
+  Terminal terminal(mi_terminal_open_recording(path.c_str(), "/bin/sh", after.c_str(), rows, columns, prefetch_lines));
   if (terminal != nullptr) {
     const std::vector<unsigned int> palette = Palette();
     mi_terminal_set_palette(terminal.get(), palette.data(), palette.size());

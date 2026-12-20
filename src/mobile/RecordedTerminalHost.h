@@ -13,7 +13,8 @@ namespace microide::mobile {
 
 class RecordedTerminalHost final : public platform::ProcessLauncher, public terminal::HostTerminalSource {
  public:
-  RecordedTerminalHost(std::filesystem::path recording, std::filesystem::path shell, std::string after);
+  RecordedTerminalHost(std::filesystem::path recording, std::filesystem::path shell, std::string after,
+                       std::size_t prefetch_lines);
 
   bool Ready() const override { return true; }
   std::shared_ptr<terminal::TerminalHostChannel> OpenTerminal(const OpenRequest& request,
@@ -31,6 +32,7 @@ class RecordedTerminalHost final : public platform::ProcessLauncher, public term
   std::filesystem::path recording_;
   std::filesystem::path shell_;
   std::string after_;
+  std::size_t prefetch_lines_;
 };
 
 }

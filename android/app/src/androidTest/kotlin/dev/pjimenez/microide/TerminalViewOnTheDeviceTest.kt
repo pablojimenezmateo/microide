@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.pjimenez.microide.bridge.TerminalFrame
 import dev.pjimenez.microide.bridge.TerminalNative
+import dev.pjimenez.microide.ui.terminal.RECORDING_PREFETCH_LINES
 import dev.pjimenez.microide.ui.terminal.RetainedTerminal
 import dev.pjimenez.microide.ui.terminal.TerminalView
 import dev.pjimenez.microide.ui.theme.darkTerminalColors
@@ -54,7 +55,7 @@ class TerminalViewOnTheDeviceTest {
     }
 
     private fun openAndWaitForLines(lines: Int): Long {
-        val handle = TerminalNative.openRecording(recording.path, "/system/bin/sh", "exec cat", 24, 80)
+        val handle = TerminalNative.openRecording(recording.path, "/system/bin/sh", "exec cat", 24, 80, RECORDING_PREFETCH_LINES)
         assertTrue(handle != 0L)
         val ops = TerminalNative.ops(handle).order(ByteOrder.nativeOrder()).asIntBuffer()
         val deadline = SystemClock.uptimeMillis() + 10_000

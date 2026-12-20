@@ -15,7 +15,6 @@ namespace microide::mobile {
 
 namespace {
 
-constexpr std::size_t kDefaultPrefetchLines = 500;
 
 std::string ShellQuoted(const std::string& text) {
   std::string quoted = "'";
@@ -162,14 +161,17 @@ class RecordedChannel final : public terminal::TerminalHostChannel {
 }
 
 RecordedTerminalHost::RecordedTerminalHost(std::filesystem::path recording, std::filesystem::path shell,
-                                           std::string after)
-    : recording_(std::move(recording)), shell_(std::move(shell)), after_(std::move(after)) {}
+                                           std::string after, std::size_t prefetch_lines)
+    : recording_(std::move(recording)),
+      shell_(std::move(shell)),
+      after_(std::move(after)),
+      prefetch_lines_(prefetch_lines) {}
 
 std::shared_ptr<terminal::TerminalHostChannel> RecordedTerminalHost::OpenTerminal(const OpenRequest& request,
                                                                                   terminal::TerminalSession& session,
                                                                                   std::string* error) const {
   auto channel = std::make_shared<RecordedChannel>(
-      session, request.prefetch_lines != 0 ? request.prefetch_lines : kDefaultPrefetchLines);
+      session, request.prefetch_lines != 0 ? request.prefetch_lines : prefetch_lines_);
   if (!channel->Start(request, recording_, shell_, after_, error)) {
     return nullptr;
   }

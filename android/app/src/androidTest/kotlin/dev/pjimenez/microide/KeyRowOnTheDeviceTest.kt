@@ -14,15 +14,16 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.pjimenez.microide.bridge.TerminalNative
+import dev.pjimenez.microide.ui.terminal.RECORDING_PREFETCH_LINES
 import dev.pjimenez.microide.ui.terminal.RetainedTerminal
 import dev.pjimenez.microide.ui.terminal.TerminalScreen
 import dev.pjimenez.microide.ui.terminal.TerminalSettings
 import dev.pjimenez.microide.ui.terminal.TerminalView
 import dev.pjimenez.microide.ui.theme.MicroideTheme
 import java.io.File
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -53,7 +54,7 @@ class KeyRowOnTheDeviceTest {
         received = File(dir, "received")
         val ready = File(dir, "ready")
         val after = "stty raw -echo; : > '${ready.path}'; exec cat > '${received.path}'"
-        terminal = RetainedTerminal(TerminalNative.openRecording(recording.path, "/system/bin/sh", after, 24, 80))
+        terminal = RetainedTerminal(TerminalNative.openRecording(recording.path, "/system/bin/sh", after, 24, 80, RECORDING_PREFETCH_LINES))
         compose.setContent {
             MicroideTheme {
                 if (shown) {
