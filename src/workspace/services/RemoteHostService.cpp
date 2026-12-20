@@ -2183,8 +2183,8 @@ std::optional<HostRootListing> RootListing(const std::optional<remote::ServerSta
   if (!status.has_value() || !status->terminals.has_value()) {
     return std::nullopt;
   }
-  HostRootListing listing{.handles = {}, .complete = status->terminals_complete};
-  for (const remote::ServerTerminal& terminal : *status->terminals) {
+  HostRootListing listing{.handles = {}, .complete = status->terminals->complete};
+  for (const remote::ServerTerminal& terminal : status->terminals->rows) {
     if (terminal.root == host_root) {
       listing.handles.push_back(terminal.handle);
     }
@@ -2260,7 +2260,7 @@ void RemoteHostService::OnHostTerminals(const std::filesystem::path& tree, const
     }
   }
   if (status.has_value() && status->terminals.has_value()) {
-    for (const remote::ServerTerminal& terminal : *status->terminals) {
+    for (const remote::ServerTerminal& terminal : status->terminals->rows) {
       if (terminal.root == record.host_root && terminal.clients == 0 &&
           std::find(claims.handles.begin(), claims.handles.end(), terminal.handle) == claims.handles.end()) {
         entry.unclaimed_terminals.push_back(terminal);
@@ -2441,7 +2441,7 @@ std::string RemoteHostService::StatusText() const {
     if (SessionFor(host) == nullptr) {
       continue;
     }
-    const std::size_t terminals = status.terminals.has_value() ? status.terminals->size() : 0;
+    const std::size_t terminals = status.terminals.has_value() ? status.terminals->rows.size() : 0;
     std::size_t processes = 0;
     std::size_t kept = 0;
     remote::ActivityFigures total = status.server;
@@ -2454,7 +2454,7 @@ std::string RemoteHostService::StatusText() const {
       }
     };
     if (status.terminals.has_value()) {
-      for (const remote::ServerTerminal& terminal : *status.terminals) {
+      for (const remote::ServerTerminal& terminal : status.terminals->rows) {
         add(terminal.figures);
       }
     }

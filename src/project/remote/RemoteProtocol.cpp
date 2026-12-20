@@ -346,6 +346,78 @@ std::string ReadCommandName(const util::JsonValue& value) {
 
 }
 
+void WriteFigures(const ActivityFigures& figures, util::JsonObject& into) {
+  if (figures.rss_bytes.has_value()) {
+    into["rss_bytes"] = util::JsonValue(*figures.rss_bytes);
+  }
+  if (figures.cpu_permille.has_value()) {
+    into["cpu_permille"] = util::JsonValue(static_cast<std::int64_t>(*figures.cpu_permille));
+  }
+}
+
+util::JsonValue ToJson(const ServerTerminal& terminal) {
+  util::JsonObject row;
+  row["handle"] = util::JsonValue(static_cast<std::int64_t>(terminal.handle));
+  row["root"] = util::JsonValue(terminal.root);
+  row["cwd"] = util::JsonValue(terminal.cwd);
+  if (!terminal.command.empty()) {
+    row["command"] = util::JsonValue(terminal.command);
+  }
+  row["clients"] = util::JsonValue(static_cast<std::int64_t>(terminal.clients));
+  row["exited"] = util::JsonValue(terminal.exited);
+  if (terminal.pid.has_value()) {
+    row["pid"] = util::JsonValue(static_cast<std::int64_t>(*terminal.pid));
+  }
+  if (terminal.scrollback_lines.has_value()) {
+    row["scrollback_lines"] = util::JsonValue(static_cast<std::int64_t>(*terminal.scrollback_lines));
+  }
+  WriteFigures(terminal.figures, row);
+  return util::JsonValue(std::move(row));
+}
+
+util::JsonValue ToJson(const std::vector<ServerTerminal>& terminals) {
+  util::JsonArray rows;
+  rows.reserve(terminals.size());
+  for (const ServerTerminal& terminal : terminals) {
+    rows.push_back(ToJson(terminal));
+  }
+  return util::JsonValue(std::move(rows));
+}
+
+std::optional<ServerTerminals> ServerTerminalsFromJson(const util::JsonValue& rows) {
+  if (!rows.IsArray()) {
+    return std::nullopt;
+  }
+  ServerTerminals terminals;
+  for (const util::JsonValue& row : rows.AsArray()) {
+    if (terminals.rows.size() >= kMaxListedTerminals) {
+      terminals.complete = false;
+      break;
+    }
+    const std::optional<std::uint64_t> handle = ReadHandle(row["handle"]);
+    const util::JsonValue& root = row["root"];
+    const std::optional<std::int64_t> clients = ReadCount(row["clients"], kMaxClients);
+    if (!row.IsObject() || !handle.has_value() || !root.IsString() || root.AsString().size() > kMaxRootBytes ||
+        !clients.has_value()) {
+      terminals.complete = false;
+      continue;
+    }
+    ServerTerminal terminal{.handle = *handle,
+                            .root = root.AsString(),
+                            .cwd = ReadPath(row["cwd"]),
+                            .command = ReadCommandName(row["command"]),
+                            .clients = static_cast<std::size_t>(*clients),
+                            .exited = row["exited"].AsBool(false),
+                            .pid = ReadPid(row["pid"]),
+                            .figures = ReadFigures(row)};
+    if (const std::optional<std::int64_t> lines = ReadCount(row["scrollback_lines"])) {
+      terminal.scrollback_lines = static_cast<std::size_t>(*lines);
+    }
+    terminals.rows.push_back(std::move(terminal));
+  }
+  return terminals;
+}
+
 ServerStatus ServerStatusFromJson(const util::JsonValue& json) {
   ServerStatus status;
   if (!json.IsObject()) {
@@ -416,35 +488,7 @@ ServerStatus ServerStatusFromJson(const util::JsonValue& json) {
       status.workspaces.push_back(std::move(workspace));
     }
   }
-  if (const util::JsonValue& terminals = json["terminals"]; terminals.IsArray()) {
-    std::vector<ServerTerminal>& rows = status.terminals.emplace();
-    for (const util::JsonValue& row : terminals.AsArray()) {
-      if (rows.size() >= kMaxListedTerminals) {
-        status.terminals_complete = false;
-        break;
-      }
-      const std::optional<std::uint64_t> handle = ReadHandle(row["handle"]);
-      const util::JsonValue& root = row["root"];
-      const std::optional<std::int64_t> clients = ReadCount(row["clients"], kMaxClients);
-      if (!row.IsObject() || !handle.has_value() || !root.IsString() ||
-          root.AsString().size() > kMaxRootBytes || !clients.has_value()) {
-        status.terminals_complete = false;
-        continue;
-      }
-      ServerTerminal terminal{.handle = *handle,
-                              .root = root.AsString(),
-                              .cwd = ReadPath(row["cwd"]),
-                              .command = ReadCommandName(row["command"]),
-                              .clients = static_cast<std::size_t>(*clients),
-                              .exited = row["exited"].AsBool(false),
-                              .pid = ReadPid(row["pid"]),
-                              .figures = ReadFigures(row)};
-      if (const std::optional<std::int64_t> lines = ReadCount(row["scrollback_lines"])) {
-        terminal.scrollback_lines = static_cast<std::size_t>(*lines);
-      }
-      rows.push_back(std::move(terminal));
-    }
-  }
+  status.terminals = ServerTerminalsFromJson(json["terminals"]);
   if (const util::JsonValue& processes = json["processes"]; processes.IsArray()) {
     std::vector<ServerProcess>& rows = status.processes.emplace();
     for (const util::JsonValue& row : processes.AsArray()) {

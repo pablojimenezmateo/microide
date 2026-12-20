@@ -1,2 +1,3 @@
 {"id":1,"lane":0,"type":1,"payload":{"method":"server/hello","params":{"root":"","profile":"mobile","release":"recorded","protocol":7,"settings":{"max_manifest_files":0,"backfill_inflight_bytes":0},"min_protocol":7}}}
 {"id":2,"lane":0,"type":1,"payload":{"method":"link/ping","params":{"clock":0}}}
+{"id":3,"lane":0,"type":1,"payload":{"method":"term/list","params":{}}}

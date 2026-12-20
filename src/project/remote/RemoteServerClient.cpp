@@ -730,6 +730,18 @@ std::optional<ServerStatus> RemoteServerClient::Status(std::string* error, bool 
   return ServerStatusFromJson(*reply);
 }
 
+std::optional<ServerTerminals> RemoteServerClient::Terminals(std::string* error) {
+  const std::optional<util::JsonValue> reply = Call(method::kTermList, util::JsonValue(util::JsonObject{}), error);
+  if (!reply.has_value()) {
+    return std::nullopt;
+  }
+  std::optional<ServerTerminals> terminals = ServerTerminalsFromJson((*reply)["terminals"]);
+  if (!terminals.has_value()) {
+    *error = "the terminal list is not a list";
+  }
+  return terminals;
+}
+
 std::optional<ServerStatus> RemoteServerClient::SubscribeActivity(ActivityHandler changed, std::string* error) {
   {
     std::lock_guard lock(mutex_);

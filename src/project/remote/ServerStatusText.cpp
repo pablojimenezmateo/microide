@@ -270,7 +270,7 @@ std::vector<std::string> StatusRoots(const ServerStatus& status) {
     add(workspace.root);
   }
   if (status.terminals.has_value()) {
-    for (const ServerTerminal& terminal : *status.terminals) {
+    for (const ServerTerminal& terminal : status.terminals->rows) {
       add(terminal.root);
     }
   }
@@ -329,7 +329,7 @@ std::string FormatServerStatusTable(const ServerStatus& status) {
       out += line + "\n";
     };
     if (status.terminals.has_value()) {
-      for (const ServerTerminal& terminal : *status.terminals) {
+      for (const ServerTerminal& terminal : status.terminals->rows) {
         if (terminal.root != root) {
           continue;
         }

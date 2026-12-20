@@ -725,6 +725,10 @@ void TestTheBridgeLinkWakesTheAppWithEachState() {
   Expect(link.WaitFor("ready")["state"].AsString() == "ready",
          [&] { return "it wakes the app until it is ready:\n" + link.Describe(); });
   Expect(!link.Woken(std::chrono::milliseconds(500)), "and then it stays quiet: nothing to poll");
+  const JsonValue listed = Call(mi_link_terminals(link.get()));
+  Expect(listed["ok"].AsBool() && listed["terminals"].IsArray() && listed["terminals"].AsArray().empty() &&
+             listed["complete"].AsBool(),
+         "the ready link lists the host's terminals, none yet: " + util::SerializeJson(listed));
   fixture.wrapper().locked = true;
   fixture.target().DropConnections();
   const JsonValue lost = link.WaitFor("reconnecting");

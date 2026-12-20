@@ -33,6 +33,7 @@ inline constexpr std::string_view kTermResize = "term/resize";
 inline constexpr std::string_view kTermColors = "term/colors";
 inline constexpr std::string_view kTermClose = "term/close";
 inline constexpr std::string_view kTermDetach = "term/detach";
+inline constexpr std::string_view kTermList = "term/list";
 inline constexpr std::string_view kTermAck = "term/ack";
 inline constexpr std::string_view kTermOpenUrl = "term/open-url";
 inline constexpr std::string_view kTermEdit = "term/edit";
@@ -102,7 +103,8 @@ enum class ClientProfile { Desktop, Mobile };
 inline constexpr std::int64_t kFirstProfileProtocol = 7;
 inline constexpr std::int64_t kMinMobileClientProtocol = kProtocolVersion;
 inline constexpr std::int64_t kMinServerProtocolForMobile = kProtocolVersion;
-inline constexpr std::array<std::string_view, 2> kMobileProfileMethods{method::kServerHello, method::kLinkPing};
+inline constexpr std::array<std::string_view, 3> kMobileProfileMethods{method::kServerHello, method::kLinkPing,
+                                                                       method::kTermList};
 std::int64_t MinClientProtocol(ClientProfile profile);
 
 struct HelloRequest {
@@ -145,6 +147,7 @@ struct ActivityFigures {
   std::optional<std::int32_t> cpu_permille;
   bool operator==(const ActivityFigures&) const = default;
 };
+void WriteFigures(const ActivityFigures& figures, util::JsonObject& into);
 struct ServerTerminal {
   std::uint64_t handle = 0;
   std::string root;
@@ -157,6 +160,14 @@ struct ServerTerminal {
   ActivityFigures figures;
   bool operator==(const ServerTerminal&) const = default;
 };
+struct ServerTerminals {
+  std::vector<ServerTerminal> rows;
+  bool complete = true;
+  bool operator==(const ServerTerminals&) const = default;
+};
+util::JsonValue ToJson(const ServerTerminal& terminal);
+util::JsonValue ToJson(const std::vector<ServerTerminal>& terminals);
+std::optional<ServerTerminals> ServerTerminalsFromJson(const util::JsonValue& rows);
 struct ServerProcess {
   std::uint64_t handle = 0;
   std::string root;
@@ -200,8 +211,7 @@ struct ServerStatus {
   ActivityFigures server;
   ServerHost host;
   std::vector<ServerWorkspace> workspaces;
-  std::optional<std::vector<ServerTerminal>> terminals;
-  bool terminals_complete = true;
+  std::optional<ServerTerminals> terminals;
   std::optional<std::vector<ServerProcess>> processes;
 };
 inline constexpr std::size_t kMaxListedTerminals = 256;

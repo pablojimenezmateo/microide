@@ -18,9 +18,9 @@ const remote::ServerTerminal* FindTerminal(const remote::ServerStatus& status, s
   if (!status.terminals.has_value()) {
     return nullptr;
   }
-  const auto it = std::find_if(status.terminals->begin(), status.terminals->end(),
+  const auto it = std::find_if(status.terminals->rows.begin(), status.terminals->rows.end(),
                                [&](const remote::ServerTerminal& t) { return t.handle == handle; });
-  return it != status.terminals->end() ? &*it : nullptr;
+  return it != status.terminals->rows.end() ? &*it : nullptr;
 }
 
 const remote::ServerProcess* FindProcess(const remote::ServerStatus& status, std::uint64_t handle) {
@@ -40,7 +40,7 @@ std::optional<ServerEnds> EndsOf(const remote::ServerStatus& status) {
     return static_cast<std::size_t>(
         std::count_if(entries.begin(), entries.end(), [](const auto& entry) { return !entry.exited; }));
   };
-  return ServerEnds{.terminals = running(*status.terminals), .processes = running(*status.processes)};
+  return ServerEnds{.terminals = running(status.terminals->rows), .processes = running(*status.processes)};
 }
 
 }

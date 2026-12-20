@@ -21,6 +21,9 @@
 #include "mobile/SecretBytes.h"
 #include "mobile/SshKeys.h"
 #include "mobile/SshLink.h"
+#include "project/remote/RemoteConnection.h"
+#include "project/remote/RemoteProtocol.h"
+#include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteServerCommand.h"
 #include "project/remote/RemoteStreamLink.h"
 #include "util/JsonValue.h"
@@ -453,6 +456,20 @@ char* mi_link_status(MiLink* link) {
       {"state", std::string(microide::project::remote::RemoteStreamLink::StateName(status.state))},
       {"message", status.message},
       {"retry_in_ms", static_cast<std::int64_t>(status.retry_in.count())}});
+}
+
+char* mi_link_terminals(MiLink* link) {
+  const std::shared_ptr<microide::project::remote::RemoteServerClient> client = link->link->connection()->client();
+  if (client == nullptr) {
+    return Refuse("The host is not connected");
+  }
+  std::string error;
+  const std::optional<microide::project::remote::ServerTerminals> terminals = client->Terminals(&error);
+  if (!terminals.has_value()) {
+    return Refuse(error);
+  }
+  return Done(JsonObject{{"terminals", microide::project::remote::ToJson(terminals->rows)},
+                         {"complete", terminals->complete}});
 }
 
 void mi_free(char* text) { std::free(text); }

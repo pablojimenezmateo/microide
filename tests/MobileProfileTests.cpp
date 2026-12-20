@@ -38,7 +38,7 @@ namespace remote = project::remote;
 
 constexpr const char* kRecordVariable = "MICROIDE_RECORD_MOBILE_FRAMES";
 constexpr std::string_view kVolatileKeys[] = {"release", "daemon_epoch", "clock", "ephemeral_ports",
-                                               "session_survival"};
+                                               "session_survival", "pid"};
 constexpr auto kWait = std::chrono::seconds(10);
 
 class FrameWire {
@@ -119,6 +119,7 @@ void PumpFrames(const std::atomic<bool>& stop, std::array<FrameWire*, N> wires, 
 struct PhoneSession {
   bool connected = false;
   bool ponged = false;
+  std::optional<remote::ServerTerminals> terminals;
   std::string error;
 };
 
@@ -129,6 +130,9 @@ PhoneSession RunThePhone(util::UniqueFd end) {
   session.connected = client->ConnectFds(fd, fd, remote::MobileHello("0.0.0"), &session.error);
   session.ponged =
       session.connected && WaitUntil([&] { return client->peer().rtt_ms().has_value(); }, kWait);
+  if (session.connected) {
+    session.terminals = client->Terminals(&session.error);
+  }
   return session;
 }
 
@@ -242,9 +246,26 @@ Recording Canonical(const std::vector<remote::Frame>& from_client, const std::ve
   return recording;
 }
 
+std::shared_ptr<remote::RemoteServerClient> OpenAQuietTerminal(const ShortServerDir& dir) {
+  auto desktop = remote::RemoteServerClient::Create();
+  const int fd = platform::ConnectUnixSocket(remote::ServerSocketPath(dir.path()));
+  std::string error;
+  Expect(fd >= 0 && desktop->ConnectFds(fd, fd, remote::HelloRequest{.release = "test", .root = "/"}, &error),
+         "a desktop connects to open the terminal the phone will list: " + error);
+  const util::JsonValue opened = desktop->Call(
+      remote::method::kTermOpen,
+      util::JsonValue(util::JsonObject{{"cwd", util::JsonValue("/")},
+                                       {"shell", util::JsonValue(util::JsonArray{util::JsonValue("sleep"),
+                                                                                 util::JsonValue("600")})}}),
+      &error).value_or(util::JsonValue());
+  Expect(opened["handle"].IsInt(), "the desktop opens a terminal that prints nothing: " + error);
+  return desktop;
+}
+
 Recording RecordASession() {
   ShortServerDir dir;
   StartServer(dir);
+  const auto desktop = OpenAQuietTerminal(dir);
   util::UniqueFd upstream(platform::ConnectUnixSocket(remote::ServerSocketPath(dir.path())));
   Expect(upstream.Get() >= 0, "the recorder reaches the server");
   SocketPair pair = MakeSocketPair();
@@ -268,6 +289,8 @@ Recording RecordASession() {
   relay.join();
   Expect(phone.connected, "the phone's client says hello through the recorder: " + phone.error);
   Expect(phone.ponged, "and its heartbeat ping is answered");
+  Expect(phone.terminals.has_value() && phone.terminals->complete,
+         "and it lists the host's terminals: " + phone.error);
   std::lock_guard lock(mutex);
   return Canonical(from_client, from_server);
 }

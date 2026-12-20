@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <csignal>
 #include <map>
+#include <span>
 #include <cerrno>
 #include <utility>
 
@@ -22,6 +23,37 @@
 #include <unistd.h>
 
 namespace microide::server {
+
+namespace {
+
+remote::ActivityFigures Reported(const ProcessActivity::Figures* figures) {
+  if (figures == nullptr || figures->rss_bytes < 0) {
+    return {};
+  }
+  return remote::ActivityFigures{.rss_bytes = figures->rss_bytes, .cpu_permille = figures->cpu_permille};
+}
+
+std::vector<remote::ServerTerminal> TerminalRows(const std::vector<TerminalTable::Listing>& terminals,
+                                                 std::span<const ProcessActivity::Figures> figures) {
+  std::vector<remote::ServerTerminal> rows;
+  rows.reserve(terminals.size());
+  for (std::size_t i = 0; i < terminals.size(); ++i) {
+    const TerminalTable::Listing& terminal = terminals[i];
+    rows.push_back(remote::ServerTerminal{
+        .handle = terminal.handle,
+        .root = terminal.root,
+        .cwd = terminal.cwd,
+        .command = terminal.exited ? std::string() : ProcessActivity::ForegroundCommand(terminal.pid),
+        .clients = terminal.clients,
+        .exited = terminal.exited,
+        .pid = terminal.pid > 0 ? std::optional(terminal.pid) : std::nullopt,
+        .scrollback_lines = terminal.scrollback_lines,
+        .figures = Reported(i < figures.size() ? &figures[i] : nullptr)});
+  }
+  return rows;
+}
+
+}
 
 RemoteServer::RemoteServer(Config config)
     : config_(std::move(config)), epoch_(remote::MakeDaemonEpoch()) {
@@ -181,6 +213,7 @@ RemoteServer::Connection& RemoteServer::Accept(int read_fd, int write_fd) {
   ref.peer.OnDispatch([this, &ref](std::string_view method) {
     served_any_.store(true, std::memory_order_relaxed);
     if (method != remote::method::kServerHello && method != remote::method::kServerStatus &&
+        method != remote::method::kTermList &&
         method != remote::method::kServerLog && method != remote::method::kTermOpenUrl &&
         method != remote::method::kTermEdit) {
       ref.active.store(true, std::memory_order_relaxed);
@@ -418,6 +451,11 @@ void RemoteServer::InstallProcessHandlers(Connection& connection) {
 
 void RemoteServer::InstallTerminalHandlers(Connection& connection) {
   remote::RemotePeer& peer = connection.peer;
+  peer.OnRequest(remote::method::kTermList, [this, &connection](std::uint64_t id, const util::JsonValue&) {
+    util::JsonObject reply;
+    reply["terminals"] = remote::ToJson(TerminalRows(terminals_->List(), {}));
+    connection.peer.Reply(id, util::JsonValue(std::move(reply)));
+  });
   peer.OnRequest(remote::method::kTermOpen,
                  [this, &connection](std::uint64_t id, const util::JsonValue& params) {
                    std::string error;
@@ -601,11 +639,7 @@ void RemoteServer::InstallTerminalHandlers(Connection& connection) {
 namespace {
 
 void AddFigures(const ProcessActivity::Figures& figures, util::JsonObject& into) {
-  if (figures.rss_bytes < 0) {
-    return;
-  }
-  into["rss_bytes"] = util::JsonValue(figures.rss_bytes);
-  into["cpu_permille"] = util::JsonValue(static_cast<std::int64_t>(figures.cpu_permille));
+  remote::WriteFigures(Reported(&figures), into);
 }
 
 std::int64_t Milliseconds(std::chrono::steady_clock::duration duration) {
@@ -690,28 +724,9 @@ util::JsonValue RemoteServer::StatusJson(bool activity) {
     status["host"] = util::JsonValue(std::move(host));
   }
 
-  util::JsonArray terminal_rows;
-  terminal_rows.reserve(terminals.size());
-  for (std::size_t i = 0; i < terminals.size(); ++i) {
-    const TerminalTable::Listing& terminal = terminals[i];
-    util::JsonObject row;
-    row["handle"] = util::JsonValue(static_cast<std::int64_t>(terminal.handle));
-    row["root"] = util::JsonValue(terminal.root);
-    row["cwd"] = util::JsonValue(terminal.cwd);
-    row["clients"] = util::JsonValue(static_cast<std::int64_t>(terminal.clients));
-    row["exited"] = util::JsonValue(terminal.exited);
-    row["pid"] = util::JsonValue(static_cast<std::int64_t>(terminal.pid));
-    row["scrollback_lines"] = util::JsonValue(static_cast<std::int64_t>(terminal.scrollback_lines));
-    if (!terminal.exited) {
-      if (std::string command = ProcessActivity::ForegroundCommand(terminal.pid); !command.empty()) {
-        row["command"] = util::JsonValue(std::move(command));
-      }
-    }
-    if (const ProcessActivity::Figures* own = figures_at(1 + i)) {
-      AddFigures(*own, row);
-    }
-    terminal_rows.push_back(util::JsonValue(std::move(row)));
-  }
+  const std::vector<remote::ServerTerminal> terminal_rows = TerminalRows(
+      terminals, figures.empty() ? std::span<const ProcessActivity::Figures>()
+                                 : std::span<const ProcessActivity::Figures>(figures).subspan(1, terminals.size()));
   util::JsonArray process_rows;
   process_rows.reserve(processes.size());
   std::int64_t live_processes = 0;
@@ -777,7 +792,7 @@ util::JsonValue RemoteServer::StatusJson(bool activity) {
   status["workspaces"] = util::JsonValue(std::move(workspaces));
   status["live_processes"] = util::JsonValue(live_processes);
   status["processes"] = util::JsonValue(std::move(process_rows));
-  status["terminals"] = util::JsonValue(std::move(terminal_rows));
+  status["terminals"] = remote::ToJson(terminal_rows);
   util::JsonObject survival;
   survival["kill_user_processes"] = util::JsonValue(config_.session_survival.kill_user_processes);
   survival["linger"] = util::JsonValue(config_.session_survival.linger);

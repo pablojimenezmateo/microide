@@ -83,7 +83,7 @@ std::optional<std::vector<remote::ServerTerminal>> HostTerminalsIfAnswered(const
   if (!status.has_value()) {
     return std::nullopt;
   }
-  return status->terminals.value_or(std::vector<remote::ServerTerminal>{});
+  return status->terminals.has_value() ? status->terminals->rows : std::vector<remote::ServerTerminal>{};
 }
 
 std::vector<remote::ServerTerminal> HostTerminals(const FakeSshHost& host) {

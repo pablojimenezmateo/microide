@@ -60,7 +60,7 @@ std::vector<remote::ServerTerminal> ListedTerminals(const ShortServerDir& dir) {
   std::string error;
   const std::optional<remote::ServerStatus> status = client->Status(&error);
   Expect(status.has_value() && status->terminals.has_value(), "server/status lists terminals: " + error);
-  return status.has_value() && status->terminals.has_value() ? *status->terminals
+  return status.has_value() && status->terminals.has_value() ? status->terminals->rows
                                                              : std::vector<remote::ServerTerminal>{};
 }
 
@@ -726,8 +726,31 @@ void TestServerStatusListsTerminalsAcrossRoots() {
   }
   Expect(root_a_count == 2, "the workspace's terminal count comes from the listing: " +
                                 std::to_string(root_a_count));
+
+  const std::optional<remote::ServerTerminals> listed = a->Terminals(&error);
+  Expect(listed.has_value() && listed->complete && listed->rows == ListedTerminals(dir),
+         "term/list gives the rows server/status gives, by the same encoding: " + error);
   attached.Stop();
   exited.Stop();
+}
+
+void TestATerminalRowRoundTripsThroughItsOneEncoding() {
+  const remote::ServerTerminal full{.handle = 7,
+                                    .root = "/srv/p",
+                                    .cwd = "/srv/p/sub",
+                                    .command = "vim",
+                                    .clients = 2,
+                                    .exited = false,
+                                    .pid = 4242,
+                                    .scrollback_lines = 1800,
+                                    .figures = {.rss_bytes = 1 << 20, .cpu_permille = 15}};
+  const remote::ServerTerminal bare{.handle = 8, .root = "/srv/q", .exited = true};
+  const std::optional<remote::ServerTerminals> decoded = remote::ServerTerminalsFromJson(
+      *util::ParseJson(util::SerializeJson(remote::ToJson(std::vector<remote::ServerTerminal>{full, bare}))));
+  Expect(decoded.has_value() && decoded->complete && decoded->rows == std::vector<remote::ServerTerminal>{full, bare},
+         "every field a row carries, and every field it leaves out, comes back as it went");
+  Expect(!remote::ServerTerminalsFromJson(util::JsonValue(util::JsonObject{})).has_value(),
+         "a reply whose terminals are not a list is not a listing");
 }
 
 void TestServerStatusDecoderTrustsNothing() {
@@ -758,18 +781,18 @@ void TestServerStatusDecoderTrustsNothing() {
   Expect(status.daemon_epoch == "e1", "the epoch");
   Expect(status.session_survival.has_value() && status.session_survival->kill_user_processes,
          "the survival report");
-  Expect(!status.terminals_complete, "and the listing says rows were dropped, so a missing handle proves nothing");
-  Expect(parse(R"({"terminals":[{"handle":7,"root":"/srv/p","clients":0}]})").terminals_complete,
+  Expect(status.terminals.has_value() && !status.terminals->complete, "and the listing says rows were dropped, so a missing handle proves nothing");
+  Expect(parse(R"({"terminals":[{"handle":7,"root":"/srv/p","clients":0}]})").terminals->complete,
          "a listing whose every row decodes is complete");
-  Expect(status.terminals.has_value() && status.terminals->size() == 2,
+  Expect(status.terminals.has_value() && status.terminals->rows.size() == 2,
          "only the two usable rows survive: " +
-             std::to_string(status.terminals.has_value() ? status.terminals->size() : 0));
-  if (status.terminals.has_value() && status.terminals->size() == 2) {
-    Expect((*status.terminals)[0] == remote::ServerTerminal{.handle = 7, .root = "/srv/p",
+             std::to_string(status.terminals.has_value() ? status.terminals->rows.size() : 0));
+  if (status.terminals.has_value() && status.terminals->rows.size() == 2) {
+    Expect((status.terminals->rows)[0] == remote::ServerTerminal{.handle = 7, .root = "/srv/p",
                                                             .cwd = "/srv/p/sub", .clients = 0,
                                                             .exited = false},
            "a whole row decodes as sent");
-    Expect((*status.terminals)[1] == remote::ServerTerminal{.handle = 12, .root = "", .cwd = "",
+    Expect((status.terminals->rows)[1] == remote::ServerTerminal{.handle = 12, .root = "", .cwd = "",
                                                             .clients = 2, .exited = false},
            "a mistyped cwd or exited flag reads as not reported");
   }
@@ -779,7 +802,7 @@ void TestServerStatusDecoderTrustsNothing() {
             R"(,"root":"/r","clients":0})";
   }
   many += "]}";
-  Expect(parse(many).terminals->size() == remote::kMaxListedTerminals && !parse(many).terminals_complete,
+  Expect(parse(many).terminals->rows.size() == remote::kMaxListedTerminals && !parse(many).terminals->complete,
          "a flood is capped, and the capped listing is not complete");
 }
 
@@ -1247,6 +1270,8 @@ void RegisterRemoteTerminalTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteTerminal/ServerStatusListsTerminalsAcrossRoots",
           TestServerStatusListsTerminalsAcrossRoots);
   AddTest(tests, "RemoteTerminal/ServerStatusDecoderTrustsNothing", TestServerStatusDecoderTrustsNothing);
+  AddTest(tests, "RemoteTerminal/ATerminalRowRoundTripsThroughItsOneEncoding",
+          TestATerminalRowRoundTripsThroughItsOneEncoding);
   AddTest(tests, "RemoteTerminal/ADetachedTerminalHoldsAnOnDemandServer",
           TestADetachedTerminalHoldsAnOnDemandServer);
   AddTest(tests, "RemoteTerminal/ADetachThatKeepsTheConnectionReleasesTheTerminal",

@@ -153,7 +153,7 @@ std::vector<Item> BuildDockHostRows(std::string_view host, std::string_view conn
   });
   std::string summary = "server";
   if (status->terminals.has_value()) {
-    summary.append(remote::kFieldSeparator).append(remote::FormatCount(status->terminals->size(), "terminal", "terminals"));
+    summary.append(remote::kFieldSeparator).append(remote::FormatCount(status->terminals->rows.size(), "terminal", "terminals"));
   }
   if (status->processes.has_value()) {
     summary.append(remote::kFieldSeparator)
@@ -225,12 +225,12 @@ std::vector<Item> BuildHostActivityRows(const HostActivityInput& input) {
     (void)group(prefix + "group:terminals", group_depth, "Terminals", "not reported");
   } else {
     Totals totals;
-    for (const remote::ServerTerminal& terminal : *status->terminals) {
+    for (const remote::ServerTerminal& terminal : status->terminals->rows) {
       totals.Add(terminal.figures);
     }
-    if (group(prefix + "group:terminals", group_depth, listed("Terminals", status->terminals->size()),
+    if (group(prefix + "group:terminals", group_depth, listed("Terminals", status->terminals->rows.size()),
               remote::FormatFigureColumns(totals.sum))) {
-      for (const remote::ServerTerminal& terminal : *status->terminals) {
+      for (const remote::ServerTerminal& terminal : status->terminals->rows) {
         Item& item = row("terminal:" + std::to_string(terminal.handle), group_depth + 1, TerminalLabel(terminal),
                          terminal.exited ? std::string() : remote::FormatFigureColumns(terminal.figures));
         item.dimmed = terminal.exited;

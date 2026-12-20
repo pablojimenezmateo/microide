@@ -329,7 +329,7 @@ void TestStatusListsTerminalsAndProcessesAcrossRoots() {
              [&] {
                status = observer->Status(&error);
                if (!status.has_value() || !status->processes.has_value() || !status->terminals.has_value() ||
-                   status->terminals->empty() || !status->terminals->front().pid.has_value()) {
+                   status->terminals->rows.empty() || !status->terminals->rows.front().pid.has_value()) {
                  return false;
                }
                for (const remote::ServerProcess& process : *status->processes) {
@@ -353,9 +353,9 @@ void TestStatusListsTerminalsAndProcessesAcrossRoots() {
   Expect(kept != nullptr && kept->argv.size() == 2 && kept->argv[0] == "sleep",
          "with the argv it was spawned with");
   Expect(kept != nullptr && !kept->figures.rss_bytes.has_value(), "no figures without `activity`");
-  Expect(status->terminals.has_value() && status->terminals->size() == 1 &&
-             status->terminals->front().root == root_a.string() && status->terminals->front().pid.has_value() &&
-             status->terminals->front().scrollback_lines.has_value(),
+  Expect(status->terminals.has_value() && status->terminals->rows.size() == 1 &&
+             status->terminals->rows.front().root == root_a.string() && status->terminals->rows.front().pid.has_value() &&
+             status->terminals->rows.front().scrollback_lines.has_value(),
          "the terminal, with its shell's pid and its line count");
   bool counted = false;
   for (const remote::ServerWorkspace& workspace : status->workspaces) {
@@ -390,12 +390,12 @@ void TestStatusListsTerminalsAndProcessesAcrossRoots() {
              "the kept process's memory and share");
     }
   }
-  Expect(status->terminals.has_value() && !status->terminals->empty() &&
-             status->terminals->front().figures.rss_bytes.value_or(0) > 0,
+  Expect(status->terminals.has_value() && !status->terminals->rows.empty() &&
+             status->terminals->rows.front().figures.rss_bytes.value_or(0) > 0,
          "the terminal's shell tree's memory");
 
-  Expect(status->terminals.has_value() && !status->terminals->empty() &&
-             status->terminals->front().command.empty(),
+  Expect(status->terminals.has_value() && !status->terminals->rows.empty() &&
+             status->terminals->rows.front().command.empty(),
          "an idle shell has nothing in its foreground but itself: no command");
 
   for (const char c : std::string_view("sleep 30")) {
@@ -410,13 +410,13 @@ void TestStatusListsTerminalsAndProcessesAcrossRoots() {
   Expect(WaitUntil(
              [&] {
                status = observer->Status(&error, true);
-               return status.has_value() && status->terminals.has_value() && !status->terminals->empty() &&
-                      status->terminals->front().command == "sleep";
+               return status.has_value() && status->terminals.has_value() && !status->terminals->rows.empty() &&
+                      status->terminals->rows.front().command == "sleep";
              },
              std::chrono::seconds(10)),
          [&] { return "a terminal running `sleep 30` says so: '" +
-             (status.has_value() && status->terminals.has_value() && !status->terminals->empty()
-                  ? status->terminals->front().command
+             (status.has_value() && status->terminals.has_value() && !status->terminals->rows.empty()
+                  ? status->terminals->rows.front().command
                   : std::string("?")) +
              "'"; });
 
@@ -506,8 +506,8 @@ void TestDecoderTrustsNoActivityField() {
              !status.workspaces.front().hashed.has_value() && status.workspaces.front().processes == 0 &&
              status.workspaces.front().watch.empty(),
          "out-of-range counts and an unknown watch mode read as not reported");
-  Expect(status.terminals.has_value() && status.terminals->size() == 1 && !status.terminals->front().pid.has_value() &&
-             status.terminals->front().figures.cpu_permille == 250,
+  Expect(status.terminals.has_value() && status.terminals->rows.size() == 1 && !status.terminals->rows.front().pid.has_value() &&
+             status.terminals->rows.front().figures.cpu_permille == 250,
          "a negative pid is not a pid; the figures are kept");
   Expect(status.processes.has_value() && status.processes->size() == 2, "rows with bad argv or handle are dropped");
   const remote::ServerProcess& clangd = status.processes->front();

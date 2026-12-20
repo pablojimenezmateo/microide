@@ -73,6 +73,7 @@ class RemoteServerClient {
 
   std::optional<GitMetadata> QueryGitMetadata(const std::filesystem::path& host_root);
   std::optional<ServerStatus> Status(std::string* error, bool activity = false);
+  std::optional<ServerTerminals> Terminals(std::string* error);
   using ActivityHandler = std::function<void(const ServerStatus& status)>;
   std::optional<ServerStatus> SubscribeActivity(ActivityHandler changed, std::string* error);
   void UnsubscribeActivity();

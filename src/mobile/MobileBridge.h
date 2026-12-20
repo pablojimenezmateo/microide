@@ -38,6 +38,7 @@ MI_EXPORT void mi_link_stop(MiLink* link);
 MI_EXPORT void mi_link_close(MiLink* link);
 MI_EXPORT int mi_link_wake_fd(MiLink* link);
 MI_EXPORT char* mi_link_status(MiLink* link);
+MI_EXPORT char* mi_link_terminals(MiLink* link);
 
 MI_EXPORT void mi_free(char* text);
 
