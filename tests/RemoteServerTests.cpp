@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 #include "RemoteServerTestSupport.h"
+#include "support/SocketPair.h"
 
 #include "platform/AsyncSubprocess.h"
 #include "platform/Subprocess.h"
@@ -1198,16 +1199,17 @@ void TestAPhoneSaysWhichSideIsTooOld() {
 }
 
 void TestAPhoneRefusedWithoutAReplySaysOnlyWhatIsKnown() {
-  int pair[2] = {-1, -1};
-  Expect(::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0, "a socket pair");
+  SocketPair pair = MakeSocketPair();
   remote::RemotePeer old_server;
   old_server.OnRequest(remote::method::kServerHello, [&](std::uint64_t id, const util::JsonValue&) {
     old_server.ReplyError(id, remote::kErrorIncompatible, "this microide 1.0 (protocol 1) is too old");
   });
-  Expect(old_server.Start(pair[1], pair[1], {}), "the old server starts");
+  const int server_end = pair.far.Release();
+  Expect(old_server.Start(server_end, server_end, {}), "the old server starts");
   auto client = remote::RemoteServerClient::Create();
   std::string error;
-  Expect(!client->ConnectFds(pair[0], pair[0], remote::MobileHello("3.1.0"), &error) && client->incompatible(),
+  const int client_end = pair.near.Release();
+  Expect(!client->ConnectFds(client_end, client_end, remote::MobileHello("3.1.0"), &error) && client->incompatible(),
          "a server from before the window refuses the phone's hello");
   Expect(error == "the host's microide-server refused this app 3.1.0 (protocol " +
                       std::to_string(remote::kProtocolVersion) +

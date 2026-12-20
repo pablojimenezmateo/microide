@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 #include "RemoteServerTestSupport.h"
 #include "RemoteStreamLinkTestSupport.h"
+#include "support/SocketPair.h"
 
 #include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteServerClient.h"
@@ -37,8 +38,7 @@ using State = RemoteStreamLink::State;
 class LocalStream final : public remote::RemoteStream {
  public:
   LocalStream(const std::string& command, const fs::path& home) {
-    int pair[2] = {-1, -1};
-    Expect(::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0, "a socket pair for the stream");
+    SocketPair pair = MakeSocketPair();
     const std::string home_entry = "HOME=" + home.string();
     const std::string path_entry = "PATH=" + (home / "bin").string();
     char* const environment[] = {const_cast<char*>(home_entry.c_str()), const_cast<char*>(path_entry.c_str()),
@@ -46,13 +46,12 @@ class LocalStream final : public remote::RemoteStream {
     pid_ = ::fork();
     if (pid_ == 0) {
       ::setpgid(0, 0);
-      ::dup2(pair[1], STDIN_FILENO);
-      ::dup2(pair[1], STDOUT_FILENO);
+      ::dup2(pair.far.Get(), STDIN_FILENO);
+      ::dup2(pair.far.Get(), STDOUT_FILENO);
       ::execle("/bin/sh", "sh", "-c", command.c_str(), static_cast<char*>(nullptr), environment);
       ::_exit(126);
     }
-    ::close(pair[1]);
-    fd_ = pair[0];
+    fd_ = pair.near.Release();
   }
   ~LocalStream() override {
     if (fd_ >= 0) {
@@ -122,17 +121,6 @@ struct Host {
 };
 
 util::UniqueFd Duplicate(int fd) { return util::UniqueFd(::fcntl(fd, F_DUPFD_CLOEXEC, 0)); }
-
-struct SocketPair {
-  util::UniqueFd near;
-  util::UniqueFd far;
-};
-
-SocketPair MakeSocketPair() {
-  int pair[2] = {-1, -1};
-  Expect(::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0, "a socket pair");
-  return SocketPair{.near = util::UniqueFd(pair[0]), .far = util::UniqueFd(pair[1])};
-}
 
 bool IsShutDown(int fd) {
   pollfd watched{.fd = fd, .events = POLLIN | POLLRDHUP, .revents = 0};
