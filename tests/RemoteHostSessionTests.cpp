@@ -8,6 +8,7 @@
 #include "project/remote/RemoteHostSession.h"
 #include "project/remote/RemoteProcessLauncher.h"
 #include "project/remote/RemoteServerClient.h"
+#include "project/remote/RemoteServerCommand.h"
 #include "project/remote/RemoteServerPaths.h"
 #include "terminal/TerminalSession.h"
 #include "util/Parse.h"
@@ -32,6 +33,20 @@ namespace {
 namespace remote = project::remote;
 using remote::RemoteHostSession;
 using State = RemoteHostSession::State;
+
+void TestTheServerChainIsOneShellCommand() {
+  const std::string chain =
+      "c=\"$HOME/.local/share/microide/server/microide-server\"; "
+      "[ -x \"$c\" ] || c=$(command -v microide-server) || exit 127; exec \"$c\"";
+  Expect(remote::ServerChainCommand("attach") == "sh -c '" + chain + " attach'",
+         "the attach runs the installed server, else the one on PATH, else exits 127");
+  Expect(remote::ServerChainCommand("stop", "/run/user/7/s") ==
+             "sh -c '" + chain + " stop --socket-dir \"$0\"' /run/user/7/s",
+         "a socket directory travels as the script's $0, never inside the quoted script");
+  Expect(remote::LastLine("starting\r\nmicroide-server: cannot start here\r\n\n") ==
+             "microide-server: cannot start here",
+         "the last line drops trailing line ends");
+}
 
 void TestHostTargetsAreValidatedBeforeAnythingRuns() {
   std::string error;
@@ -627,6 +642,7 @@ void TestConcurrentInstallsOnOneHostAllSucceed() {
 }
 
 void RegisterRemoteHostSessionTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "RemoteServerCommand/TheServerChainIsOneShellCommand", TestTheServerChainIsOneShellCommand);
   AddTest(tests, "RemoteHostSession/ConcurrentInstallsOnOneHostAllSucceed",
           TestConcurrentInstallsOnOneHostAllSucceed);
   AddTest(tests, "RemoteHostSession/HostTargetsAreValidatedBeforeAnythingRuns",

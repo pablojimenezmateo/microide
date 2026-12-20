@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <string>
 
+#include "project/remote/RemoteServerCommand.h"
+
 namespace microide::mobile {
 
 namespace {
@@ -54,18 +56,6 @@ std::string KeyLine(std::string_view options, std::string_view public_key, std::
 
 }
 
-std::string ServerAttachCommand(std::string_view arguments) {
-  std::string command = "sh -c '";
-  command.append(kServerChain);
-  command.append(" attach");
-  if (!arguments.empty()) {
-    command.push_back(' ');
-    command.append(arguments);
-  }
-  command.push_back('\'');
-  return command;
-}
-
 bool IsEd25519PublicKey(std::string_view line) {
   if (!line.starts_with(kEd25519Prefix)) {
     return false;
@@ -79,7 +69,7 @@ std::string AuthorizedKeysBlock(std::string_view terminal_public_key, std::strin
   if (!IsEd25519PublicKey(terminal_public_key) || !IsEd25519PublicKey(background_public_key)) {
     return {};
   }
-  const std::string background_options = "restrict,command=" + QuotedOption(ServerAttachCommand("--scope background"));
+  const std::string background_options = "restrict,command=" + QuotedOption(project::remote::ServerChainCommand(kBackgroundAttach));
   return KeyLine({}, terminal_public_key, "terminal", device_name) +
          KeyLine(background_options, background_public_key, "background", device_name);
 }

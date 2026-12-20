@@ -17,6 +17,7 @@
 #include "mobile/KeyCheck.h"
 #include "mobile/SecretBytes.h"
 #include "mobile/SshKeys.h"
+#include "project/remote/RemoteServerCommand.h"
 #include "util/JsonValue.h"
 #include "util/Sha256.h"
 #include "util/TextFileIO.h"
@@ -389,7 +390,8 @@ char* mi_key_check(const char* hosts_path, const char* keys_dir, const char* hos
   if (!key.has_value()) {
     return Refuse("The key is locked");
   }
-  const std::string command = mobile::ServerAttachCommand(Text(kind) == "background" ? "--scope background" : "");
+  const std::string command =
+      microide::project::remote::ServerChainCommand(Text(kind) == "background" ? mobile::kBackgroundAttach : "attach");
   const mobile::KeyCheckResult result = mobile::CheckKey(*host, *key, command, MICROIDE_VERSION);
   JsonObject fields{{"outcome", std::string(mobile::KeyCheckOutcomeName(result.outcome))},
                     {"ready", result.outcome == mobile::KeyCheckOutcome::Ready},

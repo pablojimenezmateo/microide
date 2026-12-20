@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "mobile/AuthorizedKeys.h"
+#include "project/remote/RemoteServerCommand.h"
 #include "mobile/HostsRecord.h"
 #include "mobile/HostsStore.h"
 #include "persistence/PersistedRecord.h"
@@ -284,7 +285,7 @@ void TestTheJumpHostBlockOnlyForwardsToTheHost() {
 void TestTheAttachCommandExits127WithNoServer() {
   TemporaryDirectory home;
   const platform::SubprocessResult result = platform::RunSubprocess(
-      {"/bin/sh", "-c", mobile::ServerAttachCommand("")},
+      {"/bin/sh", "-c", project::remote::ServerChainCommand("attach")},
       platform::SubprocessOptions{.environment_overrides = {{"HOME", home.path().string()}, {"PATH", "/usr/bin:/bin"}}});
   Expect(result.exit_code == 127, "a host with no server answers the attach command with 127, got " +
                                       std::to_string(result.exit_code));

@@ -6,11 +6,7 @@
 
 namespace microide::mobile {
 
-inline constexpr std::string_view kServerChain =
-    "c=\"$HOME/.local/share/microide/server/microide-server\"; "
-    "[ -x \"$c\" ] || c=$(command -v microide-server) || exit 127; exec \"$c\"";
-
-std::string ServerAttachCommand(std::string_view arguments);
+inline constexpr std::string_view kBackgroundAttach = "attach --scope background";
 
 bool IsEd25519PublicKey(std::string_view line);
 

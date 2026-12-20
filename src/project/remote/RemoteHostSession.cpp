@@ -11,6 +11,7 @@
 #include "platform/Subprocess.h"
 #include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteServerClient.h"
+#include "project/remote/RemoteServerCommand.h"
 #include "project/remote/RemoteServerPaths.h"
 #include "util/Parse.h"
 #include "util/Sha256.h"
@@ -26,10 +27,6 @@
 
 namespace microide::project::remote {
 namespace {
-
-constexpr std::string_view kServerChain =
-    "c=\"$HOME/.local/share/microide/server/microide-server\"; "
-    "[ -x \"$c\" ] || c=$(command -v microide-server) || exit 127; exec \"$c\"";
 
 bool ValidName(std::string_view text) {
   return !text.empty() && text.size() <= 255 && text.front() != '-' &&
@@ -48,17 +45,6 @@ bool ValidSocketDir(std::string_view dir) {
          });
 }
 
-std::string ShellCommand(std::string_view script, std::string_view arg = {}) {
-  std::string command = "sh -c '";
-  command.append(script);
-  command.append("'");
-  if (!arg.empty()) {
-    command.append(" ");
-    command.append(arg);
-  }
-  return command;
-}
-
 bool NeedsInteractiveAuth(std::string_view log) {
   for (const std::string_view marker :
        {"Permission denied", "Host key verification failed", "passphrase", "password",
@@ -69,14 +55,6 @@ bool NeedsInteractiveAuth(std::string_view log) {
     }
   }
   return false;
-}
-
-std::string LastLine(std::string_view text) {
-  while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) {
-    text.remove_suffix(1);
-  }
-  const std::size_t newline = text.rfind('\n');
-  return std::string(newline == std::string_view::npos ? text : text.substr(newline + 1));
 }
 
 std::string JoinForDisplay(const std::vector<std::string>& argv) {
@@ -477,11 +455,7 @@ std::string RemoteHostSession::ServerCommand(std::string_view verb) const {
     return config_.server_command + " " + std::string(verb) +
            (dir.empty() ? std::string() : " --socket-dir " + dir);
   }
-  if (dir.empty()) {
-    return ShellCommand(std::string(kServerChain) + " " + std::string(verb));
-  }
-  return ShellCommand(std::string(kServerChain) + " " + std::string(verb) + " --socket-dir \"$0\"",
-                      dir);
+  return ServerChainCommand(verb, dir);
 }
 
 std::string RemoteHostSession::AttachCommand() const { return ServerCommand("attach"); }
@@ -504,7 +478,7 @@ std::string RemoteHostSession::InstallCommandText() const {
   if (config_.server_binary && !arch.empty()) {
     binary = config_.server_binary(arch);
   }
-  return JoinForDisplay(RemoteArgv(ShellCommand(ServerInstallScript(), ServerInstallDirectory()))) + " < " +
+  return JoinForDisplay(RemoteArgv(ShellScriptCommand(ServerInstallScript(), ServerInstallDirectory()))) + " < " +
          (binary.empty() ? std::string("microide-server") : binary.string());
 }
 
@@ -688,7 +662,7 @@ bool RemoteHostSession::Install(std::string* error) {
     return false;
   }
   const platform::SubprocessResult result = platform::LocalProcessLauncher().Run(
-      RemoteArgv(ShellCommand(ServerInstallScript(), ServerInstallDirectory())),
+      RemoteArgv(ShellScriptCommand(ServerInstallScript(), ServerInstallDirectory())),
       platform::SubprocessOptions{.stdin_text = *binary, .timeout_ms = 120000});
   if (!result.success()) {
     *error = "installing the server failed: " +
