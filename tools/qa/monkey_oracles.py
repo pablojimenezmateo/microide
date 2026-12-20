@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 import microide_qa as q
+import thread_cost
 
 STAGING_MARKER = ".microide-staging."  # util::kTemporaryStagingMarker
 FILE_WRITE_WAIT_S = 5.0
@@ -2000,6 +2001,13 @@ class IdleOracle:
                 return int(line.split()[1])
         return None
 
+    def _thread_sample(self) -> str:
+        """Every thread's CPU and switches so far (thread_cost), "" for no app."""
+        proc = self.app.proc
+        if proc is None or proc.poll() is not None:
+            return ""
+        return thread_cost.local_sample(self.app.pid)
+
     def _sample_main_thread(self) -> str:
         """Where the main thread is right now: its kernel wait channel and syscall."""
         proc = self.app.proc
@@ -2032,12 +2040,18 @@ class IdleOracle:
         # through the window. The count alone said "too many" and nothing about
         # whom to blame -- a terminal streaming output, a timer, a lock (soak
         # a64655101a5a, every build since the oracle landed).
+        # And who was busy: the main thread is woken BY something, and the wait
+        # channel only says it was asleep in poll. Every thread's CPU and switches
+        # over the window name the worker that kept waking it (a64655101a5a again:
+        # 686 wakes a second during a remote pull, and no thread named).
         samples: list[str] = []
-        deadline = time.monotonic() + window
+        threads_before, started = self._thread_sample(), time.monotonic()
+        deadline = started + window
         while not _past(deadline):
             samples.append(self._sample_main_thread())
             time.sleep(window / 40)
         after = self._main_thread_wakes()
+        threads = thread_cost.IdleCost(threads_before, self._thread_sample(), time.monotonic() - started)
         if before is None or after is None:
             return []
         # A terminal whose program wrote during the window painted what it wrote:
@@ -2074,6 +2088,7 @@ class IdleOracle:
                 f"frames in the window: {len(frames)} {dict(reasons)}",
                 *self._repainted_regions(frames),
                 f"log lines in the window: {len(logged)}",
+                f"threads in the window: {threads}",
                 "main thread wchan + syscall, sampled:",
                 *(f"  {count:3d}  {sample}" for sample, count in collections.Counter(samples).most_common()),
                 "last log lines:",

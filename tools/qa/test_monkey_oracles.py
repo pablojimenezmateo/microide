@@ -1243,6 +1243,7 @@ class IdleOracleCheckTests(unittest.TestCase):
             return next(sampled)
         with mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 0.04), \
                 mock.patch.object(oracle, "_main_thread_wakes", side_effect=lambda: next(counts)), \
+                mock.patch.object(oracle, "_thread_sample", side_effect=THREAD_SAMPLES), \
                 mock.patch.object(oracle, "_sample_main_thread", side_effect=sample):
             found = oracle.check()
         app.settle_quiet.assert_called_once_with(most=1.0)
@@ -2903,6 +2904,17 @@ class FrameLatencyEdgeTests(unittest.TestCase):
         self.assertEqual(len(oracle.check()), 1)
 
 
+def THREAD_SAMPLES() -> str:
+    """The idle window's two thread samples: the second is the first plus one
+    busy second of a worker."""
+    THREAD_SAMPLES.calls += 1
+    return ("10 0 0 microide\n11 0 0 mirror-sync\nrss 100\n" if THREAD_SAMPLES.calls % 2
+            else "10 0 0 microide\n11 20000000 700 mirror-sync\nrss 100\n")
+
+
+THREAD_SAMPLES.calls = 0
+
+
 class ProcReaderTests(unittest.TestCase):
     """The oracles' /proc readers, against this test process and a child of it."""
 
@@ -2924,6 +2936,19 @@ class ProcReaderTests(unittest.TestCase):
         app.proc.poll.return_value = None
         app.pid = 2 ** 22 + 12345
         self.assertIsNone(oracle._main_thread_wakes(), "a pid that is gone")
+
+    def test_the_thread_sample_is_this_process_and_nothing_for_an_app_that_is_gone(self):
+        app = mock.Mock()
+        app.proc.poll.return_value = None
+        app.pid = os.getpid()
+        oracle = monkey_oracles.IdleOracle(app)
+        threads, rss = monkey_oracles.thread_cost.parse_sample(oracle._thread_sample())
+        self.assertIn(str(os.getpid()), threads)
+        self.assertGreater(rss, 0)
+        app.proc.poll.return_value = 0
+        self.assertEqual(oracle._thread_sample(), "", "an exited app has none")
+        app.proc = None
+        self.assertEqual(oracle._thread_sample(), "")
 
     def test_a_sample_is_the_wait_channel_and_the_syscall(self):
         app = mock.Mock()
@@ -4214,11 +4239,13 @@ class IdleEvidenceDetailTests(IdleOracleCheckTests):
                                         "repainted bounds (x,y,w,h), most common first:",
                                         "    2  1,2,3,4  under: -"])
         self.assertEqual(evidence[4], "log lines in the window: 45")
-        self.assertEqual(evidence[5], "main thread wchan + syscall, sampled:")
-        self.assertRegex(evidence[6], r"^\s+\d+  ep_poll epoll_wait$")
-        self.assertEqual(evidence[7], "last log lines:")
-        self.assertEqual(evidence[8], "  line 3")
-        self.assertEqual(len(evidence), 8 + 40)
+        self.assertRegex(evidence[5], r"^threads in the window: cpu=\d+\.\d+% wakeups=\d+\.\d/s .*"
+                                      r"\[mirror-sync \d+\.\d/s \d+\.\d+%\]$")
+        self.assertEqual(evidence[6], "main thread wchan + syscall, sampled:")
+        self.assertRegex(evidence[7], r"^\s+\d+  ep_poll epoll_wait$")
+        self.assertEqual(evidence[8], "last log lines:")
+        self.assertEqual(evidence[9], "  line 3")
+        self.assertEqual(len(evidence), 9 + 40)
         self.assertTrue(oracle.evidence.endswith("\n") and not oracle.evidence.endswith("\n\n"))
 
     def test_a_log_that_is_not_utf8_is_read(self):
@@ -4238,6 +4265,7 @@ class IdleEvidenceDetailTests(IdleOracleCheckTests):
             return "x y"
         with mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 0.04), \
                 mock.patch.object(oracle, "_main_thread_wakes", side_effect=lambda: next(counts)), \
+                mock.patch.object(oracle, "_thread_sample", side_effect=THREAD_SAMPLES), \
                 mock.patch.object(oracle, "_sample_main_thread", side_effect=sample), \
                 mock.patch.object(monkey_oracles.time, "sleep", lambda _s: None):
             oracle.check()
@@ -4250,6 +4278,7 @@ class IdleEvidenceDetailTests(IdleOracleCheckTests):
             counts = iter([0, 40])
             with mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 0.04), \
                     mock.patch.object(oracle, "_main_thread_wakes", side_effect=lambda: next(counts)), \
+                    mock.patch.object(oracle, "_thread_sample", side_effect=THREAD_SAMPLES), \
                     mock.patch.object(oracle, "_sample_main_thread", return_value="x y"):
                 self.assertEqual(len(oracle.check()), 1)
             self.assertIn("log lines in the window: 0", oracle.evidence)
@@ -4260,6 +4289,7 @@ class IdleEvidenceDetailTests(IdleOracleCheckTests):
         counts = iter([0, 600])
         with mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 2.0), \
                 mock.patch.object(oracle, "_main_thread_wakes", side_effect=lambda: next(counts)), \
+                mock.patch.object(oracle, "_thread_sample", side_effect=THREAD_SAMPLES), \
                 mock.patch.object(oracle, "_sample_main_thread", return_value="x y"), \
                 mock.patch.object(monkey_oracles, "_past", side_effect=[False] * 3 + [True]), \
                 mock.patch.object(monkey_oracles.time, "sleep", slept.append):
@@ -5309,6 +5339,7 @@ class IdleWindowTests(IdleOracleCheckTests):
             stack.enter_context(mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", patched.pop("slow", 0.04)))
             stack.enter_context(mock.patch.object(oracle, "_main_thread_wakes", side_effect=lambda: next(counts)))
             stack.enter_context(mock.patch.object(oracle, "_sample_main_thread", side_effect=sample))
+            stack.enter_context(mock.patch.object(oracle, "_thread_sample", side_effect=THREAD_SAMPLES))
             for name, value in patched.items():
                 stack.enter_context(mock.patch.object(monkey_oracles, name, value))
             return oracle, oracle.check()
