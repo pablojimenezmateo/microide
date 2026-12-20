@@ -43,6 +43,7 @@ class RemoteTerminalChannel final : public terminal::TerminalHostChannel,
 
   void Send(const terminal::TerminalInputEvent& event) override;
   void Resize(std::size_t rows, std::size_t columns) override;
+  void ClaimSize();
   void SetColors(const terminal::TerminalColors& colors) override;
   void Close() override;
   void Detach() override;
@@ -81,6 +82,7 @@ class RemoteTerminalChannel final : public terminal::TerminalHostChannel,
   terminal::TerminalSession* session_ = nullptr;
   std::uint64_t handle_ = 0;
   bool attached_ = false;
+  bool claim_pending_ = false;
   std::string pending_input_;
   std::size_t sent_rows_ = 0;
   std::size_t sent_columns_ = 0;

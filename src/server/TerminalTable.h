@@ -73,6 +73,7 @@ class TerminalTable {
   void Input(std::uint64_t connection, std::uint64_t handle,
              const std::vector<terminal::TerminalInputEvent>& events);
   void Resize(std::uint64_t connection, std::uint64_t handle, std::size_t rows, std::size_t columns);
+  void ClaimSize(std::uint64_t connection, std::uint64_t handle);
   void SetColors(std::uint64_t connection, std::uint64_t handle, const terminal::TerminalColors& colors);
   void Ack(std::uint64_t connection, std::uint64_t handle, std::uint64_t received_bytes);
   bool History(std::uint64_t handle, std::uint64_t before, std::size_t count,
@@ -110,6 +111,7 @@ class TerminalTable {
     std::uint64_t written_seq = 0;
     std::uint64_t echo_ack = 0;
     std::chrono::steady_clock::time_point written_at{};
+    std::chrono::steady_clock::time_point sized_at{};
     std::uint64_t seen_generation = 0;
     std::uint64_t written_generation = 0;
     std::uint64_t written_output = 0;

@@ -590,6 +590,10 @@ void RemoteServer::InstallTerminalHandlers(Connection& connection) {
                                              static_cast<std::size_t>(columns));
                         }
                       });
+  peer.OnNotification(remote::method::kTermClaimSize,
+                      [this, &connection, handle_of](std::uint64_t, const util::JsonValue& params) {
+                        terminals_->ClaimSize(connection.id, handle_of(params));
+                      });
   peer.OnNotification(remote::method::kTermColors,
                       [this, &connection, handle_of](std::uint64_t, const util::JsonValue& params) {
                         if (const std::optional<terminal::TerminalColors> colors =

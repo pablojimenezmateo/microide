@@ -18,7 +18,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 - [ ] 2.3 `attach --scope background`: the scope comes from the attach process, the server refuses every method outside it; tests for each refused family
 - [x] 2.4 Server-wide terminal listing: `term/list` returns the rows `server/status` sends, through one encoder and one decoder (`ToJson(ServerTerminal)`, `ServerTerminalsFromJson`); the phone lists through `mi_link_terminals`
 - [ ] 2.4b Needs protocol 8 (after notes): a device name required in every hello, desktop included (its machine name); the attached clients' device names in each row
-- [ ] 2.5 The size claim; the pty takes the claimant's size as it does for input
+- [x] 2.5 The size claim; the pty takes the claimant's size as it does for input (`term/claim-size`, `RemoteTerminalChannel::ClaimSize`)
 - [ ] 2.6 Desktop: a host terminal at another client's size says `In use on <device>` and claims the size back on a click or a key; `remote.py` scenario with two clients
 - [ ] 2.7 The activity subscription: bell and quiet-after-output events, no output, no attach, no size change; idle cost measured with `remote.py W/X`
 - [ ] 2.8 Specs `remote-server-protocol`, `remote-terminal`; fuzz the new decoders

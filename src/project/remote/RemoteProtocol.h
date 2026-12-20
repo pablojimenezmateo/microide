@@ -34,6 +34,7 @@ inline constexpr std::string_view kTermColors = "term/colors";
 inline constexpr std::string_view kTermClose = "term/close";
 inline constexpr std::string_view kTermDetach = "term/detach";
 inline constexpr std::string_view kTermList = "term/list";
+inline constexpr std::string_view kTermClaimSize = "term/claim-size";
 inline constexpr std::string_view kTermAck = "term/ack";
 inline constexpr std::string_view kTermOpenUrl = "term/open-url";
 inline constexpr std::string_view kTermEdit = "term/edit";

@@ -513,6 +513,51 @@ void TestWarmReattachKeepsTheMirrorAndDuplicatesNothing() {
   channel.reset();
 }
 
+void TestTwoClientsTakeTheSizeByClaimingItWithoutTyping() {
+  ShortServerDir dir;
+  StartServer(dir);
+  const std::filesystem::path root = dir.scratch() / "project";
+  std::filesystem::create_directories(root);
+  const auto identity = [](const std::filesystem::path& path) { return path; };
+
+  auto first = Connect(dir);
+  TerminalSession small;
+  TerminalSessionTestAccess::Reset(small, 10, 40);
+  auto channel_small = remote::RemoteTerminalChannel::Open(
+      first, terminal::HostTerminalSource::OpenRequest{.working_directory = root, .shell = {"sh"}}, small,
+      identity);
+  Expect(channel_small != nullptr, "the terminal opens");
+  TerminalSessionTestAccess::EnterHostMode(small, channel_small);
+  small.Resize(10, 40);
+  Expect(WaitUntil([&] { return channel_small->handle() != 0; }, std::chrono::seconds(10)), "the open is answered");
+
+  auto second = Connect(dir);
+  TerminalSession large;
+  TerminalSessionTestAccess::Reset(large, 20, 80);
+  auto channel_large = remote::RemoteTerminalChannel::Attach(second, channel_small->handle(), large, identity);
+  Expect(channel_large != nullptr, "the second client attaches");
+  TerminalSessionTestAccess::EnterHostMode(large, channel_large);
+  large.Resize(20, 80);
+  channel_large->ClaimSize();
+  const auto at = [](const TerminalSession& session, std::size_t rows, std::size_t columns) {
+    return session.rows() == rows && session.columns() == columns;
+  };
+  Expect(WaitUntil([&] { return at(small, 20, 80) && at(large, 20, 80); }, std::chrono::seconds(10)),
+         "a claim made as it attaches takes the pty to the claimant's size, not the smaller pane's");
+  channel_small->ClaimSize();
+  Expect(WaitUntil([&] { return at(small, 10, 40) && at(large, 10, 40); }, std::chrono::seconds(10)),
+         "the other client claims it back without a keystroke");
+  channel_large->ClaimSize();
+  Expect(WaitUntil([&] { return at(small, 20, 80) && at(large, 20, 80); }, std::chrono::seconds(10)),
+         "and so on: the size follows the latest claim");
+  TypeLine(small, "stty size");
+  Expect(WaitForText(small, "10 40"), [&] {
+    return std::string("typing still takes the size, as before claims existed:\n") + ScreenText(small);
+  });
+  small.Stop();
+  large.Stop();
+}
+
 void TestTwoClientsShareAHostTerminalAtTheSizeOfTheOneTyping() {
   ShortServerDir dir;
   StartServer(dir);
@@ -1270,6 +1315,8 @@ void RegisterRemoteTerminalTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteTerminal/ServerStatusListsTerminalsAcrossRoots",
           TestServerStatusListsTerminalsAcrossRoots);
   AddTest(tests, "RemoteTerminal/ServerStatusDecoderTrustsNothing", TestServerStatusDecoderTrustsNothing);
+  AddTest(tests, "RemoteTerminal/TwoClientsTakeTheSizeByClaimingItWithoutTyping",
+          TestTwoClientsTakeTheSizeByClaimingItWithoutTyping);
   AddTest(tests, "RemoteTerminal/ATerminalRowRoundTripsThroughItsOneEncoding",
           TestATerminalRowRoundTripsThroughItsOneEncoding);
   AddTest(tests, "RemoteTerminal/ADetachedTerminalHoldsAnOnDemandServer",

@@ -293,6 +293,7 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& 
   std::size_t rows = 0;
   std::size_t columns = 0;
   terminal::TerminalColors colors;
+  bool claim = false;
   {
     std::lock_guard lock(mutex_);
     if (session_ == nullptr || client_ != client) {
@@ -320,6 +321,7 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& 
     columns = pending_columns_;
     sent_rows_ = rows;
     sent_columns_ = columns;
+    claim = std::exchange(claim_pending_, false);
     if (reattach) {
       session_->ReattachHost(shared_from_this());
     } else if (reattached) {
@@ -346,6 +348,9 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& 
   client->RegisterTerminal(handle, std::move(events));
   if (rows > 0) {
     SendResize(client, handle, rows, columns);
+  }
+  if (claim) {
+    client->peer().Notify(method::kTermClaimSize, HandleParams(handle));
   }
   SendColors(client, handle, colors);
 }
@@ -446,6 +451,24 @@ void RemoteTerminalChannel::SetColors(const terminal::TerminalColors& colors) {
     handle = handle_;
   }
   SendColors(client, handle, colors);
+}
+
+void RemoteTerminalChannel::ClaimSize() {
+  std::shared_ptr<RemoteServerClient> client;
+  std::uint64_t handle = 0;
+  {
+    std::lock_guard lock(mutex_);
+    if (session_ == nullptr) {
+      return;
+    }
+    if (!attached_) {
+      claim_pending_ = true;
+      return;
+    }
+    client = client_;
+    handle = handle_;
+  }
+  client->peer().Notify(method::kTermClaimSize, HandleParams(handle));
 }
 
 void RemoteTerminalChannel::Resize(std::size_t rows, std::size_t columns) {

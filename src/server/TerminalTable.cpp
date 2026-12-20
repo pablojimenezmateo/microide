@@ -118,21 +118,21 @@ TerminalTable::Client* TerminalTable::Terminal::FindClient(std::uint64_t connect
 void TerminalTable::ApplySharedSizeLocked(Terminal& terminal) {
   std::size_t rows = 0;
   std::size_t columns = 0;
-  const Client* typist = nullptr;
+  const Client* sizer = nullptr;
   for (const Client& client : terminal.clients) {
     if (client.rows == 0 || client.columns == 0) {
       continue;
     }
-    if (client.written_at != std::chrono::steady_clock::time_point{} &&
-        (typist == nullptr || client.written_at > typist->written_at)) {
-      typist = &client;
+    if (client.sized_at != std::chrono::steady_clock::time_point{} &&
+        (sizer == nullptr || client.sized_at > sizer->sized_at)) {
+      sizer = &client;
     }
     rows = rows == 0 ? client.rows : std::min(rows, client.rows);
     columns = columns == 0 ? client.columns : std::min(columns, client.columns);
   }
-  if (typist != nullptr) {
-    rows = typist->rows;
-    columns = typist->columns;
+  if (sizer != nullptr) {
+    rows = sizer->rows;
+    columns = sizer->columns;
   }
   if (rows == 0 || (rows == terminal.session.rows() && columns == terminal.session.columns())) {
     return;
@@ -280,6 +280,7 @@ void TerminalTable::Input(std::uint64_t connection, std::uint64_t handle,
     if (Client* client = terminal->FindClient(connection)) {
       client->written_seq = std::max(client->written_seq, events.back().seq);
       client->written_at = std::chrono::steady_clock::now();
+      client->sized_at = client->written_at;
       if (terminal->clients.size() > 1) {
         ApplySharedSizeLocked(*terminal);
       }
@@ -307,6 +308,23 @@ void TerminalTable::Resize(std::uint64_t connection, std::uint64_t handle, std::
     }
     client->rows = std::clamp<std::size_t>(rows, 1, terminal::kMaxHostTerminalDimension);
     client->columns = std::clamp<std::size_t>(columns, 1, terminal::kMaxHostTerminalDimension);
+    ApplySharedSizeLocked(*it->second);
+  }
+  Notify();
+}
+
+void TerminalTable::ClaimSize(std::uint64_t connection, std::uint64_t handle) {
+  {
+    std::lock_guard lock(mutex_);
+    const auto it = terminals_.find(handle);
+    if (it == terminals_.end()) {
+      return;
+    }
+    Client* client = it->second->FindClient(connection);
+    if (client == nullptr) {
+      return;
+    }
+    client->sized_at = std::chrono::steady_clock::now();
     ApplySharedSizeLocked(*it->second);
   }
   Notify();
