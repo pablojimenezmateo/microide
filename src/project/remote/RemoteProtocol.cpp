@@ -99,7 +99,13 @@ bool ReadSettings(const util::JsonValue& json, HelloSettings* out, std::string* 
 }
 
 std::int64_t MinClientProtocol(ClientProfile profile) {
-  return profile == ClientProfile::Mobile ? kMinMobileClientProtocol : kMinProtocolVersion;
+  switch (profile) {
+    case ClientProfile::Mobile:
+      return kMinMobileClientProtocol;
+    case ClientProfile::Desktop:
+      break;
+  }
+  return kMinProtocolVersion;
 }
 
 HelloRequest MobileHello(std::string release) {
