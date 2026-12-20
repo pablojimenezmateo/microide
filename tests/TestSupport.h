@@ -73,6 +73,7 @@ std::string ReadFile(const std::filesystem::path& path);
 void WriteFile(const std::filesystem::path& path, const std::string& content);
 void CopyTree(const std::filesystem::path& source, const std::filesystem::path& destination);
 std::string ShellEscape(std::string_view text);
+bool SendAll(int fd, std::string_view data);
 std::string EscapedRepoPath(const std::filesystem::path& repo_path);
 int RunCommand(const std::string& command);
 void RequireCommandSuccess(const std::string& command, std::string_view context);

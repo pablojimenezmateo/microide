@@ -110,7 +110,10 @@ the 1 min unlock window twice, so a run takes about 6 minutes after the boot.
 `cmake -DMICROIDE_MOBILE_BRIDGE=ON` builds `microide_mobile_tests`, which runs the
 bridge against private sshds and the real `microide-server`. It needs an sshd
 binary: `MICROIDE_TEST_SSHD`, else the one `tools/qa/local-sshd.sh unpack` puts
-under `~/.cache/microide-qa/sshd` (unpacking only; it starts nothing).
+under `~/.cache/microide-qa/sshd` (unpacking only; it starts nothing). The
+`android-build` lane runs them as they are; the `asan` and `tsan` lanes configure
+their trees with the bridge too, so the ssh client's threads (the jump host's pump,
+the stream's pump) run under both sanitizers with every other test.
 
 ## A private sshd for the emulator
 

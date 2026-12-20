@@ -86,17 +86,6 @@ int ConnectUnix(const std::filesystem::path& path) {
   return fd;
 }
 
-bool WriteAll(int fd, std::string_view data) {
-  while (!data.empty()) {
-    const ssize_t written = ::send(fd, data.data(), data.size(), MSG_NOSIGNAL);
-    if (written <= 0) {
-      return false;
-    }
-    data.remove_prefix(static_cast<std::size_t>(written));
-  }
-  return true;
-}
-
 std::optional<std::string> ReadLine(int fd, std::chrono::milliseconds timeout) {
   std::string buf;
   const auto deadline = std::chrono::steady_clock::now() + timeout;
@@ -171,7 +160,7 @@ void TestHalfClosedClientStillReceivesReply() {
 
   const int client = ConnectUnix(socket_path);
   Expect(client >= 0, "client should connect");
-  Expect(WriteAll(client, "{\"id\":1,\"query\":\"status\"}\n"), "client should send a request");
+  Expect(SendAll(client, "{\"id\":1,\"query\":\"status\"}\n"), "client should send a request");
   ::shutdown(client, SHUT_WR);
 
   const std::optional<ControlInboundMessage> message = DrainOne(server, 2s);
@@ -198,7 +187,7 @@ void TestPartialLineAtEofReapsCleanly() {
 
   const int client = ConnectUnix(socket_path);
   Expect(client >= 0, "client should connect");
-  Expect(WriteAll(client, "{\"id\":1,\"quer"), "client should send a partial line");
+  Expect(SendAll(client, "{\"id\":1,\"quer"), "client should send a partial line");
   ::close(client);
 
   Expect(WaitForConnectionCount(server, 0, 2s),
@@ -214,7 +203,7 @@ void TestUnansweredRequestReapsAfterGrace() {
 
   const int client = ConnectUnix(socket_path);
   Expect(client >= 0, "client should connect");
-  Expect(WriteAll(client, "{\"id\":1,\"query\":\"status\"}\n"), "client should send a request");
+  Expect(SendAll(client, "{\"id\":1,\"query\":\"status\"}\n"), "client should send a request");
   ::shutdown(client, SHUT_WR);
 
   Expect(WaitForConnectionCount(server, 0, 5s),
@@ -235,7 +224,7 @@ void TestOpenConnectionHandlesMultipleRequests() {
 
   for (int i = 0; i < 3; ++i) {
     const std::string request = "{\"id\":" + std::to_string(i) + "}\n";
-    Expect(WriteAll(client, request), "client should send a request");
+    Expect(SendAll(client, request), "client should send a request");
     const std::optional<ControlInboundMessage> message = DrainOne(server, 2s);
     Expect(message.has_value(), "server should surface each request");
     const std::string reply = "{\"id\":" + std::to_string(i) + ",\"ok\":true}";
@@ -261,7 +250,7 @@ void TestOversizedUnterminatedLineIsShed() {
   Expect(WaitForConnectionCount(server, 1, 2s), "server should accept the connection");
 
   const std::string flood(4u * 1024 * 1024, 'x');
-  (void)WriteAll(client, flood);
+  (void)SendAll(client, flood);
 
   Expect(WaitForConnectionCount(server, 0, 3s),
          "an oversized unterminated line should shed the connection, not OOM");
@@ -285,7 +274,7 @@ void TestInboundQueueFloodIsShed() {
   for (int i = 0; i < 20000; ++i) {
     flood += "{}\n";
   }
-  (void)WriteAll(client, flood);
+  (void)SendAll(client, flood);
 
   Expect(WaitForConnectionCount(server, 0, 3s),
          "an undrained request flood should shed the connection, not grow the queue");
@@ -306,7 +295,7 @@ void TestOversizedCompleteLineIsShed() {
 
   std::string oversize(2u * 1024 * 1024, 'x');
   oversize.push_back('\n');
-  (void)WriteAll(client, oversize);
+  (void)SendAll(client, oversize);
 
   Expect(WaitForConnectionCount(server, 0, 3s),
          "an oversized complete line must shed the connection, not queue it");
@@ -418,7 +407,7 @@ void TestAClientNotReadingEventsKeepsItsConnectionAndItsReplies() {
   ControlSocketServer server;
   Expect(server.Start(socket_path), "server should start");
   const int client = ConnectUnix(socket_path);
-  Expect(client >= 0 && WriteAll(client, "ping\n"), "the client sends a request");
+  Expect(client >= 0 && SendAll(client, "ping\n"), "the client sends a request");
   const std::optional<ControlInboundMessage> request = DrainOne(server, 2s);
   Expect(request.has_value(), "the request arrives");
   if (!request.has_value()) {
@@ -484,7 +473,7 @@ void TestShedClientIsLoggedWithItsReason() {
   ControlSocketServer server;
   Expect(server.Start(temp_dir.path() / "control.sock"), "server should start");
   const int client = ConnectUnix(temp_dir.path() / "control.sock");
-  Expect(client >= 0 && WriteAll(client, "ping\n"), "client should connect and send a request");
+  Expect(client >= 0 && SendAll(client, "ping\n"), "client should connect and send a request");
   const std::optional<ControlInboundMessage> request = DrainOne(server, 2s);
   Expect(request.has_value(), "the request arrives");
 

@@ -41,6 +41,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
   - [x] 3.4b The keys screen and the unlock prompt, driven on the emulator by `android-qa`: make keys, a shorter window behind its own unlock, a window change behind the prompt, a check after the window
   - [ ] 3.4c The check reports the key's scope (waits for 2.3)
   - [x] 3.4d A jump host's own `authorized_keys` block: both keys may only forward to the host, run nothing, open no shell; tested on Linux through a jump set up with exactly that block
+  - [x] 3.4e The jump hop runs on the app's threads, not libssh's detached one (a use-after-free when the host's session gave up first): one owner per session, pumps the stream joins, one budget for the whole open; `microide_mobile_tests` run in the `asan` and `tsan` lanes
 - [x] 3.5 Connection state per host: connecting, ready, reconnecting, offline, refused, incompatible, no server, stopped, with what to do; driven by `android-qa`
 
 ## 4. Terminals (first usable version)

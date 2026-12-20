@@ -20,6 +20,7 @@
 #include <utility>
 
 #include <signal.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 namespace microide::tests {
@@ -226,6 +227,17 @@ void CopyTree(const std::filesystem::path& source, const std::filesystem::path& 
     std::filesystem::create_directories(target.parent_path());
     WriteFile(target, ReadFile(entry.path()));
   }
+}
+
+bool SendAll(int fd, std::string_view data) {
+  while (!data.empty()) {
+    const ssize_t sent = ::send(fd, data.data(), data.size(), MSG_NOSIGNAL);
+    if (sent <= 0) {
+      return false;
+    }
+    data.remove_prefix(static_cast<std::size_t>(sent));
+  }
+  return true;
 }
 
 std::string ShellEscape(std::string_view text) {

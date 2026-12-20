@@ -71,9 +71,9 @@ file under `/tmp` so results can be read back without rerunning:
 
 ```bash
 tools/run-checks.sh tests   # -> /tmp/microide-tests.log
-tools/run-checks.sh asan    # -> /tmp/microide-asan.log
+tools/run-checks.sh asan    # -> /tmp/microide-asan.log  (with the phone's bridge: microide_mobile_tests too)
 tools/run-checks.sh ubsan   # -> /tmp/microide-ubsan.log
-tools/run-checks.sh tsan    # -> /tmp/microide-tsan.log  (no sudo needed; see below)
+tools/run-checks.sh tsan    # -> /tmp/microide-tsan.log  (no sudo needed; see below; bridge as asan)
 tools/run-checks.sh perf-tests  # -> /tmp/microide-perf-tests.log (allocation counting armed)
 tools/run-checks.sh perf-canary # -> /tmp/microide-perf-canary.log (proves the perf gate can fail)
 tools/run-checks.sh clang-build # -> /tmp/microide-clang-build.log (2nd compiler, warnings-as-errors)

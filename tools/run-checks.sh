@@ -241,9 +241,18 @@ check_sanitizer() {
     fi
   fi
 
+  # asan and tsan also build the phone's bridge (libssh, its pump threads) and so run
+  # microide_mobile_tests under ctest; they need the sshd those tests run.
+  local bridge=""
+  if [[ "$san" == "asan" || "$san" == "tsan" ]]; then
+    bridge="-DMICROIDE_MOBILE_BRIDGE=ON -DMICROIDE_MOBILE_SSH_JOBS=${JOBS}"
+    MICROIDE_TEST_SSHD="${MICROIDE_TEST_SSHD:-$(tools/qa/local-sshd.sh unpack | tail -n1)}"
+    export MICROIDE_TEST_SSHD
+  fi
+
   run_logged "$log" bash -c '
     set -e
-    locked_build '"$build_dir"' bash -c "cmake --preset '"$preset"' && cmake --build '"$build_dir"' -j'"$JOBS"'"
+    locked_build '"$build_dir"' bash -c "cmake --preset '"$preset"' '"$bridge"' && cmake --build '"$build_dir"' -j'"$JOBS"'"
     '"$test_prefix"'ctest --test-dir '"$build_dir"' --output-on-failure -j'"$CTEST_SAN_JOBS"'
   '
   local rc=$?

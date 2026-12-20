@@ -5,15 +5,21 @@
 
 #include <atomic>
 #include <cerrno>
+#include <chrono>
+#include <cstdint>
+#include <functional>
 #include <poll.h>
+#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <unistd.h>
+
+#include "util/PosixFd.h"
 
 namespace microide::mobile {
 
 namespace {
 
-constexpr long kConnectTimeoutSeconds = 15;
+constexpr long kStalledWriteSeconds = 15;
 constexpr std::size_t kStderrTailBytes = 4096;
 
 struct KeyFree {
@@ -53,39 +59,35 @@ std::optional<HostKeyRefusal> RefuseUnlessPinned(ssh_session session, Hop hop, c
 void SetEndpoint(ssh_session session, const HostEndpoint& endpoint) {
   bool process_config = false;
   const unsigned int port = endpoint.port;
-  const long timeout = kConnectTimeoutSeconds;
   ssh_options_set(session, SSH_OPTIONS_PROCESS_CONFIG, &process_config);
   ssh_options_set(session, SSH_OPTIONS_HOST, endpoint.address.c_str());
   ssh_options_set(session, SSH_OPTIONS_PORT, &port);
   ssh_options_set(session, SSH_OPTIONS_USER, endpoint.user.c_str());
-  ssh_options_set(session, SSH_OPTIONS_TIMEOUT, &timeout);
 }
 
-struct JumpContext {
-  HostEndpoint jump;
-  ssh_key key = nullptr;
-  std::optional<HostKeyRefusal> refusal;
-  bool authenticated = false;
-  bool auth_refused = false;
+void SetTimeout(ssh_session session, long seconds, long microseconds) {
+  ssh_options_set(session, SSH_OPTIONS_TIMEOUT, &seconds);
+  ssh_options_set(session, SSH_OPTIONS_TIMEOUT_USEC, &microseconds);
+}
+
+class Deadline {
+ public:
+  explicit Deadline(std::chrono::milliseconds budget) : at_(std::chrono::steady_clock::now() + budget) {}
+
+  [[nodiscard]] bool Arm(ssh_session session) const {
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(at_ - std::chrono::steady_clock::now());
+    if (left < std::chrono::milliseconds(1)) {
+      return false;
+    }
+    SetTimeout(session, 0, static_cast<long>(left.count()) * 1000);
+    return true;
+  }
+
+ private:
+  std::chrono::steady_clock::time_point at_;
 };
 
-int JumpBeforeConnection(ssh_session jump, void* userdata) {
-  SetEndpoint(jump, static_cast<JumpContext*>(userdata)->jump);
-  return 0;
-}
-
-int JumpVerify(ssh_session jump, void* userdata) {
-  auto* context = static_cast<JumpContext*>(userdata);
-  context->refusal = RefuseUnlessPinned(jump, Hop::Jump, context->jump.pinned_key);
-  return context->refusal.has_value() ? -1 : 0;
-}
-
-int JumpAuthenticate(ssh_session jump, void* userdata) {
-  auto* context = static_cast<JumpContext*>(userdata);
-  context->authenticated = ssh_userauth_publickey(jump, nullptr, context->key) == SSH_AUTH_SUCCESS;
-  context->auth_refused = !context->authenticated;
-  return context->authenticated ? 0 : -1;
-}
+constexpr std::string_view kTimedOut = "Timed out";
 
 struct SessionFree {
   void operator()(ssh_session session) const {
@@ -95,9 +97,9 @@ struct SessionFree {
 };
 using SessionHandle = std::unique_ptr<std::remove_pointer_t<ssh_session>, SessionFree>;
 
-bool WriteAll(int fd, const char* data, std::size_t size) {
+bool SendAll(int fd, const char* data, std::size_t size) {
   while (size > 0) {
-    const ssize_t n = ::write(fd, data, size);
+    const ssize_t n = ::send(fd, data, size, MSG_NOSIGNAL);
     if (n < 0 && errno == EINTR) {
       continue;
     }
@@ -110,136 +112,247 @@ bool WriteAll(int fd, const char* data, std::size_t size) {
   return true;
 }
 
-}
-
-struct SshStream::Parts {
-  KeyHandle key;
-  JumpContext jump_context;
-  ssh_jump_callbacks_struct jump_callbacks{};
-  SessionHandle session;
+struct ChannelPump {
+  ssh_session session = nullptr;
   ssh_channel channel = nullptr;
-  int pump_fd = -1;
-  int kernel_fd = -1;
+  int local_fd = -1;
+  util::UniqueFd wake;
   std::atomic<bool> stop{false};
   bool local_open = true;
   bool channel_closed = false;
   project::remote::StreamExit exit;
   std::string stderr_tail;
-  std::promise<project::remote::StreamExit> finished;
-  std::shared_future<project::remote::StreamExit> exit_future = finished.get_future().share();
   ssh_channel_callbacks_struct callbacks{};
-  std::thread pump;
-
-  ~Parts() {
-    if (channel != nullptr) {
-      ssh_channel_free(channel);
-    }
-    for (const int fd : {pump_fd, kernel_fd}) {
-      if (fd >= 0) {
-        ::close(fd);
-      }
-    }
-  }
+  std::thread thread;
 };
 
-namespace {
-
 int OnChannelData(ssh_session, ssh_channel, void* data, std::uint32_t length, int is_stderr, void* userdata) {
-  auto* parts = static_cast<SshStream::Parts*>(userdata);
+  auto* pump = static_cast<ChannelPump*>(userdata);
   const auto* bytes = static_cast<const char*>(data);
   if (is_stderr != 0) {
-    parts->stderr_tail.append(bytes, length);
-    if (parts->stderr_tail.size() > kStderrTailBytes) {
-      parts->stderr_tail.erase(0, parts->stderr_tail.size() - kStderrTailBytes);
+    pump->stderr_tail.append(bytes, length);
+    if (pump->stderr_tail.size() > kStderrTailBytes) {
+      pump->stderr_tail.erase(0, pump->stderr_tail.size() - kStderrTailBytes);
     }
     return static_cast<int>(length);
   }
-  if (!WriteAll(parts->pump_fd, bytes, length)) {
-    parts->stop = true;
+  if (!SendAll(pump->local_fd, bytes, length)) {
+    pump->stop = true;
   }
   return static_cast<int>(length);
 }
 
 void OnChannelEof(ssh_session, ssh_channel, void* userdata) {
-  ::shutdown(static_cast<SshStream::Parts*>(userdata)->pump_fd, SHUT_WR);
+  ::shutdown(static_cast<ChannelPump*>(userdata)->local_fd, SHUT_WR);
 }
 
 void OnChannelClose(ssh_session, ssh_channel, void* userdata) {
-  static_cast<SshStream::Parts*>(userdata)->channel_closed = true;
+  static_cast<ChannelPump*>(userdata)->channel_closed = true;
 }
 
 void OnExitStatus(ssh_session, ssh_channel, int status, void* userdata) {
-  auto* parts = static_cast<SshStream::Parts*>(userdata);
-  parts->exit.known = true;
-  parts->exit.code = static_cast<std::uint32_t>(status);
+  auto* pump = static_cast<ChannelPump*>(userdata);
+  pump->exit.known = true;
+  pump->exit.code = static_cast<std::uint32_t>(status);
 }
 
 void OnExitSignal(ssh_session, ssh_channel, const char* signal, int, const char*, const char*, void* userdata) {
-  auto* parts = static_cast<SshStream::Parts*>(userdata);
-  parts->exit.known = true;
-  parts->exit.signal = signal != nullptr ? signal : "";
+  auto* pump = static_cast<ChannelPump*>(userdata);
+  pump->exit.known = true;
+  pump->exit.signal = signal != nullptr ? signal : "";
 }
 
 int OnLocalReadable(socket_t fd, int, void* userdata) {
-  auto* parts = static_cast<SshStream::Parts*>(userdata);
+  auto* pump = static_cast<ChannelPump*>(userdata);
   char buffer[32768];
   const ssize_t n = ::read(fd, buffer, sizeof buffer);
   if (n > 0) {
-    if (ssh_channel_write(parts->channel, buffer, static_cast<std::uint32_t>(n)) != n) {
-      parts->stop = true;
+    if (ssh_channel_write(pump->channel, buffer, static_cast<std::uint32_t>(n)) != n) {
+      pump->stop = true;
     }
     return 0;
   }
   if (n < 0 && errno == EINTR) {
     return 0;
   }
-  parts->local_open = false;
-  ssh_channel_send_eof(parts->channel);
+  pump->local_open = false;
+  ssh_channel_send_eof(pump->channel);
   return 0;
 }
 
-void RunPump(SshStream::Parts* parts) {
+int OnWake(socket_t fd, int, void*) {
+  std::uint64_t count = 0;
+  (void)::read(fd, &count, sizeof count);
+  return 0;
+}
+
+bool SessionEnded(ssh_session session) { return (ssh_get_status(session) & (SSH_CLOSED | SSH_CLOSED_ERROR)) != 0; }
+
+void RunChannelPump(ChannelPump& pump) {
   ssh_event event = ssh_event_new();
-  ssh_event_add_session(event, parts->session.get());
-  ssh_event_add_fd(event, parts->pump_fd, POLLIN, OnLocalReadable, parts);
+  ssh_event_add_session(event, pump.session);
+  ssh_event_add_fd(event, pump.local_fd, POLLIN, OnLocalReadable, &pump);
+  ssh_event_add_fd(event, pump.wake.Get(), POLLIN, OnWake, &pump);
   bool watching_local = true;
-  while (!parts->stop && !parts->channel_closed) {
-    if (watching_local && !parts->local_open) {
-      ssh_event_remove_fd(event, parts->pump_fd);
+  while (!pump.stop && !pump.channel_closed && !SessionEnded(pump.session)) {
+    if (watching_local && !pump.local_open) {
+      ssh_event_remove_fd(event, pump.local_fd);
       watching_local = false;
     }
-    if (ssh_event_dopoll(event, 1000) == SSH_ERROR) {
+    if (ssh_event_dopoll(event, -1) == SSH_ERROR) {
       break;
     }
   }
   if (watching_local) {
-    ssh_event_remove_fd(event, parts->pump_fd);
+    ssh_event_remove_fd(event, pump.local_fd);
   }
-  ssh_event_remove_session(event, parts->session.get());
+  ssh_event_remove_fd(event, pump.wake.Get());
+  ssh_event_remove_session(event, pump.session);
   ssh_event_free(event);
-  ::shutdown(parts->pump_fd, SHUT_RDWR);
-  project::remote::StreamExit exit = parts->exit;
-  exit.stderr_tail = std::move(parts->stderr_tail);
-  parts->finished.set_value(std::move(exit));
+  ::shutdown(pump.local_fd, SHUT_RDWR);
 }
+
+[[nodiscard]] bool PreparePump(ChannelPump& pump, ssh_session session, ssh_channel channel, int local_fd) {
+  pump.session = session;
+  pump.channel = channel;
+  pump.local_fd = local_fd;
+  pump.wake = util::UniqueFd(::eventfd(0, EFD_CLOEXEC));
+  if (!pump.wake.IsValid()) {
+    return false;
+  }
+  pump.callbacks.userdata = &pump;
+  pump.callbacks.channel_data_function = OnChannelData;
+  pump.callbacks.channel_eof_function = OnChannelEof;
+  pump.callbacks.channel_close_function = OnChannelClose;
+  pump.callbacks.channel_exit_status_function = OnExitStatus;
+  pump.callbacks.channel_exit_signal_function = OnExitSignal;
+  ssh_callbacks_init(&pump.callbacks);
+  ssh_set_channel_callbacks(channel, &pump.callbacks);
+  SetTimeout(session, kStalledWriteSeconds, 0);
+  return true;
+}
+
+void StopPump(ChannelPump& pump) {
+  pump.stop = true;
+  if (pump.wake.IsValid()) {
+    const std::uint64_t one = 1;
+    (void)::write(pump.wake.Get(), &one, sizeof one);
+  }
+  if (pump.local_fd >= 0) {
+    ::shutdown(pump.local_fd, SHUT_RDWR);
+  }
+  if (pump.thread.joinable()) {
+    pump.thread.join();
+  }
+  if (pump.channel != nullptr) {
+    ssh_channel_free(pump.channel);
+    pump.channel = nullptr;
+  }
+}
+
+struct JumpHop {
+  SessionHandle session;
+  util::UniqueFd local;
+  ChannelPump pump;
+
+  JumpHop() = default;
+  JumpHop(const JumpHop&) = delete;
+  JumpHop& operator=(const JumpHop&) = delete;
+  ~JumpHop() { StopPump(pump); }
+};
 
 SshFailure Failure(SshStage stage, std::string message, std::optional<HostKeyRefusal> refusal = std::nullopt) {
   return SshFailure{.stage = stage, .message = std::move(message), .host_key = std::move(refusal)};
 }
 
+SshFailure Unreached(ssh_session session, const Deadline& deadline) {
+  return Failure(SshStage::Connect, deadline.Arm(session) ? std::string(ssh_get_error(session)) : std::string(kTimedOut));
 }
 
-SshStream::SshStream(std::unique_ptr<Parts> parts) : parts_(std::move(parts)) {}
-
-SshStream::~SshStream() {
-  parts_->stop = true;
-  ::shutdown(parts_->pump_fd, SHUT_RDWR);
-  if (parts_->pump.joinable()) {
-    parts_->pump.join();
+std::optional<SshFailure> Authenticate(ssh_session session, ssh_key key, const Deadline& deadline,
+                                       std::string_view refused) {
+  if (!deadline.Arm(session)) {
+    return Failure(SshStage::Connect, std::string(kTimedOut));
+  }
+  switch (ssh_userauth_publickey(session, nullptr, key)) {
+    case SSH_AUTH_SUCCESS:
+      return std::nullopt;
+    case SSH_AUTH_DENIED:
+    case SSH_AUTH_PARTIAL:
+      return Failure(SshStage::Authenticate, std::string(refused));
+    default:
+      return Unreached(session, deadline);
   }
 }
 
-int SshStream::TakeFd() { return std::exchange(parts_->kernel_fd, -1); }
+struct OpenedHop {
+  std::unique_ptr<JumpHop> hop;
+  util::UniqueFd forwarded;
+};
+
+std::variant<OpenedHop, SshFailure> OpenJumpHop(const HostEndpoint& jump, const HostEndpoint& target, ssh_key key,
+                                                const Deadline& deadline) {
+  auto hop = std::make_unique<JumpHop>();
+  hop->session.reset(ssh_new());
+  if (!hop->session) {
+    return Failure(SshStage::Connect, "Out of memory");
+  }
+  ssh_session session = hop->session.get();
+  SetEndpoint(session, jump);
+  if (!deadline.Arm(session) || ssh_connect(session) != SSH_OK) {
+    return Unreached(session, deadline);
+  }
+  if (std::optional<HostKeyRefusal> refusal = RefuseUnlessPinned(session, Hop::Jump, jump.pinned_key)) {
+    return Failure(SshStage::HostKey, "The jump host's key is not the pinned one", std::move(refusal));
+  }
+  if (std::optional<SshFailure> failed = Authenticate(session, key, deadline, "The jump host refused the key")) {
+    return std::move(*failed);
+  }
+  ssh_channel channel = ssh_channel_new(session);
+  if (channel == nullptr) {
+    return Failure(SshStage::Connect, "Out of memory");
+  }
+  hop->pump.channel = channel;
+  if (!deadline.Arm(session) ||
+      ssh_channel_open_forward(channel, target.address.c_str(), target.port, "127.0.0.1", 0) != SSH_OK) {
+    return Unreached(session, deadline);
+  }
+  int pair[2] = {-1, -1};
+  if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) != 0) {
+    return Failure(SshStage::Connect, "No socket pair for the jump host");
+  }
+  hop->local = util::UniqueFd(pair[0]);
+  util::UniqueFd forwarded(pair[1]);
+  if (!PreparePump(hop->pump, session, channel, hop->local.Get())) {
+    return Failure(SshStage::Connect, "No wake descriptor for the jump host");
+  }
+  hop->pump.thread = std::thread(RunChannelPump, std::ref(hop->pump));
+  return OpenedHop{.hop = std::move(hop), .forwarded = std::move(forwarded)};
+}
+
+}
+
+struct SshStream::Parts {
+  KeyHandle key;
+  std::unique_ptr<JumpHop> jump;
+  SessionHandle session;
+  util::UniqueFd local;
+  util::UniqueFd kernel;
+  ChannelPump pump;
+  std::promise<project::remote::StreamExit> finished;
+  std::shared_future<project::remote::StreamExit> exit_future = finished.get_future().share();
+
+  Parts() = default;
+  Parts(const Parts&) = delete;
+  Parts& operator=(const Parts&) = delete;
+  ~Parts() { StopPump(pump); }
+};
+
+SshStream::SshStream(std::unique_ptr<Parts> parts) : parts_(std::move(parts)) {}
+
+SshStream::~SshStream() = default;
+
+int SshStream::TakeFd() { return parts_->kernel.Release(); }
 
 project::remote::StreamExit SshStream::WaitForExit(std::chrono::milliseconds wait) {
   if (parts_->exit_future.wait_for(wait) != std::future_status::ready) {
@@ -249,73 +362,77 @@ project::remote::StreamExit SshStream::WaitForExit(std::chrono::milliseconds wai
 }
 
 std::variant<std::unique_ptr<SshStream>, SshFailure> OpenExecStream(const Host& host, const SecretBytes& private_key,
-                                                                    std::string_view command) {
+                                                                    std::string_view command,
+                                                                    std::chrono::milliseconds budget) {
+  const Deadline deadline(budget);
   ssh_key raw_key = nullptr;
   if (ssh_pki_import_privkey_base64(private_key.c_str(), nullptr, nullptr, nullptr, &raw_key) != SSH_OK) {
     return Failure(SshStage::Authenticate, "The key could not be read");
   }
   auto parts = std::make_unique<SshStream::Parts>();
   parts->key.reset(raw_key);
-  parts->session.reset(ssh_new());
-  if (!parts->session) {
-    return Failure(SshStage::Connect, "Out of memory");
+  if (host.jump.has_value()) {
+    auto opened = OpenJumpHop(*host.jump, host.target, parts->key.get(), deadline);
+    if (SshFailure* failure = std::get_if<SshFailure>(&opened)) {
+      return std::move(*failure);
+    }
+    OpenedHop& hop = std::get<OpenedHop>(opened);
+    parts->jump = std::move(hop.hop);
+    parts->session.reset(ssh_new());
+    const socket_t forwarded = hop.forwarded.Get();
+    if (!parts->session || ssh_options_set(parts->session.get(), SSH_OPTIONS_FD, &forwarded) != SSH_OK) {
+      return Failure(SshStage::Connect, "Out of memory");
+    }
+    (void)hop.forwarded.Release();
+  } else {
+    parts->session.reset(ssh_new());
+    if (!parts->session) {
+      return Failure(SshStage::Connect, "Out of memory");
+    }
   }
   ssh_session session = parts->session.get();
   SetEndpoint(session, host.target);
-  JumpContext& jump_context = parts->jump_context;
-  if (host.jump.has_value()) {
-    jump_context = JumpContext{.jump = *host.jump, .key = parts->key.get()};
-    const std::string jump = host.jump->user + "@" + host.jump->address + ":" + std::to_string(host.jump->port);
-    ssh_options_set(session, SSH_OPTIONS_PROXYJUMP, jump.c_str());
-    parts->jump_callbacks.userdata = &jump_context;
-    parts->jump_callbacks.before_connection = JumpBeforeConnection;
-    parts->jump_callbacks.verify_knownhost = JumpVerify;
-    parts->jump_callbacks.authenticate = JumpAuthenticate;
-    ssh_options_set(session, SSH_OPTIONS_PROXYJUMP_CB_LIST_APPEND, &parts->jump_callbacks);
-  }
-  if (ssh_connect(session) != SSH_OK) {
-    if (jump_context.refusal.has_value()) {
-      return Failure(SshStage::HostKey, "The jump host's key is not the pinned one", jump_context.refusal);
-    }
-    if (jump_context.auth_refused) {
-      return Failure(SshStage::Authenticate, "The jump host refused the key");
-    }
-    return Failure(SshStage::Connect, ssh_get_error(session));
+  if (!deadline.Arm(session) || ssh_connect(session) != SSH_OK) {
+    return Unreached(session, deadline);
   }
   if (std::optional<HostKeyRefusal> refusal = RefuseUnlessPinned(session, Hop::Target, host.target.pinned_key)) {
     return Failure(SshStage::HostKey, "The host's key is not the pinned one", std::move(refusal));
   }
-  if (ssh_userauth_publickey(session, nullptr, parts->key.get()) != SSH_AUTH_SUCCESS) {
-    return Failure(SshStage::Authenticate, "The host refused the key");
+  if (std::optional<SshFailure> failed = Authenticate(session, parts->key.get(), deadline, "The host refused the key")) {
+    return std::move(*failed);
   }
-  parts->channel = ssh_channel_new(session);
+  ssh_channel channel = ssh_channel_new(session);
+  if (channel == nullptr) {
+    return Failure(SshStage::Exec, "Out of memory");
+  }
+  parts->pump.channel = channel;
   const std::string command_text(command);
-  if (parts->channel == nullptr || ssh_channel_open_session(parts->channel) != SSH_OK ||
-      ssh_channel_request_exec(parts->channel, command_text.c_str()) != SSH_OK) {
-    return Failure(SshStage::Exec, ssh_get_error(session));
+  if (!deadline.Arm(session) || ssh_channel_open_session(channel) != SSH_OK ||
+      ssh_channel_request_exec(channel, command_text.c_str()) != SSH_OK) {
+    return Failure(SshStage::Exec, deadline.Arm(session) ? std::string(ssh_get_error(session)) : std::string(kTimedOut));
   }
   int pair[2] = {-1, -1};
   if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) != 0) {
     return Failure(SshStage::Exec, "No socket pair for the stream");
   }
-  parts->pump_fd = pair[0];
-  parts->kernel_fd = pair[1];
-  parts->callbacks.userdata = parts.get();
-  parts->callbacks.channel_data_function = OnChannelData;
-  parts->callbacks.channel_eof_function = OnChannelEof;
-  parts->callbacks.channel_close_function = OnChannelClose;
-  parts->callbacks.channel_exit_status_function = OnExitStatus;
-  parts->callbacks.channel_exit_signal_function = OnExitSignal;
-  ssh_callbacks_init(&parts->callbacks);
-  ssh_set_channel_callbacks(parts->channel, &parts->callbacks);
+  parts->local = util::UniqueFd(pair[0]);
+  parts->kernel = util::UniqueFd(pair[1]);
+  if (!PreparePump(parts->pump, session, channel, parts->local.Get())) {
+    return Failure(SshStage::Exec, "No wake descriptor for the stream");
+  }
   SshStream::Parts* running = parts.get();
-  parts->pump = std::thread(RunPump, running);
+  parts->pump.thread = std::thread([running] {
+    RunChannelPump(running->pump);
+    project::remote::StreamExit exit = running->pump.exit;
+    exit.stderr_tail = std::move(running->pump.stderr_tail);
+    running->finished.set_value(std::move(exit));
+  });
   return std::make_unique<SshStream>(std::move(parts));
 }
 
 project::remote::StreamOpened OpenLinkStream(const Host& host, const SecretBytes& private_key,
                                              std::string_view command) {
-  auto opened = OpenExecStream(host, private_key, command);
+  auto opened = OpenExecStream(host, private_key, command, kOpenBudget);
   if (SshFailure* failure = std::get_if<SshFailure>(&opened)) {
     return project::remote::StreamRefusal{
         .lasting = failure->stage == SshStage::HostKey || failure->stage == SshStage::Authenticate,

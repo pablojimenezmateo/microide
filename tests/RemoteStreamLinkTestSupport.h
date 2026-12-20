@@ -28,6 +28,10 @@ inline std::filesystem::path MakeOwnerOnlyDirectories(const std::filesystem::pat
   return path;
 }
 
+inline std::string Millis(std::chrono::steady_clock::duration took) {
+  return std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(took).count()) + " ms";
+}
+
 using LinkState = project::remote::RemoteStreamLink::State;
 using LinkStatus = project::remote::RemoteStreamLink::Status;
 

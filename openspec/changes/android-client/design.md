@@ -324,7 +324,8 @@ library:
 
 libssh is the choice: a security dependency must have releases to pin, and libssh
 ships security releases on two maintained branches while libssh2 has not released
-in 26 months. It also does the jump and key generation itself. Its missing
+in 26 months. It also does key generation itself, and could do the jump (the app
+runs the jump hop itself instead: see "The jump hop"). Its missing
 answered keepalive costs nothing: the link's own heartbeat (`RemotePeer` pings)
 already finds a dead link end to end, through any jump.
 
@@ -497,6 +498,40 @@ stay the same.
 - **Incompatible** says which side is too old only when the client judged; a server
   refusal does not say (both sides run the same check and the server runs it
   first). 2.1 adds the side to the refusal.
+
+## The jump hop
+
+libssh's own jump (`SSH_OPTIONS_PROXYJUMP`) runs the jump on a detached thread that
+calls the app's verify and authenticate callbacks; when the host's session gave up
+first, the open returned and freed what those callbacks still wrote to (a
+use-after-free the jump's timing decides). The app runs the hop itself instead:
+
+- **One owner per session at a time.** The opener's thread connects to the jump
+  host, checks its pinned key, authenticates and opens the `direct-tcpip` channel
+  to the host, all as plain calls with plain results. It then starts a pump thread
+  for that channel and never touches the jump's session again; the host's session
+  reads the other end of the pump's socket pair (`SSH_OPTIONS_FD`). The opener's
+  thread owns the host's session until the stream's own pump starts.
+- **Nothing outlives the open but what the stream joins.** Both pumps belong to the
+  stream; it stops the stream's pump, frees the host's session (whose goodbye still
+  crosses the jump), then stops the jump's pump and frees the jump's session.
+- **The pumps** block in one poll on their session and their end of the pair, with
+  an event descriptor to stop them: no wakeup while idle (before, the stream's pump
+  woke once a second). A write that cannot finish blocks the pump (backpressure
+  both ways, no busy loop); while the host's session is quiet the pump keeps
+  answering the jump's own traffic. The end of either side reaches the other: a
+  jump that ends shuts the pair, and the host's session ends with an error. A
+  pump writes to its pair with `send(MSG_NOSIGNAL)`: a pair whose other end is
+  gone is a routine end, never a signal, whatever the process does with SIGPIPE.
+  Stopping a pump shuts its pair down before joining it, so a pump blocked on a
+  pair nobody reads fails that write and ends; one inside `ssh_channel_write`
+  waiting for the host's window waits at most the 15 s a stalled write is given.
+- **One budget for the whole open** (`kOpenBudget`, 30 s): the jump's connect,
+  key exchange, login and channel, then the host's, each wait only what is left
+  of it. Before, each step had 15 s of its own.
+- Measured on Linux through a loopback jump: a keystroke's echo is unchanged
+  (median 75–121 µs against 80–115 µs before); the pumps make no wakeups while
+  idle.
 
 ## Connection state per host (3.5)
 

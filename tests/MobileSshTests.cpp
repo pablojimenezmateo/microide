@@ -3,10 +3,12 @@
 
 #include <arpa/inet.h>
 #include <cerrno>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <pwd.h>
 #include <signal.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -17,10 +19,12 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <memory>
 #include <optional>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <variant>
 #include <vector>
 
@@ -32,6 +36,7 @@
 #include "project/remote/RemoteStreamLink.h"
 #include "platform/Subprocess.h"
 #include "util/JsonValue.h"
+#include "util/PosixFd.h"
 #include "util/TextFileIO.h"
 
 namespace microide::tests {
@@ -98,7 +103,7 @@ std::uint16_t FreeLoopbackPort() {
 
 class Sshd {
  public:
-  Sshd(const fs::path& dir, const std::string& extra_config) : dir_(dir), home_(dir / "home"), port_(FreeLoopbackPort()) {
+  Sshd(const fs::path& dir, const std::string& extra_config) : dir_(dir), home_(dir / "home") {
     fs::create_directories(home_);
     fs::permissions(dir_.parent_path(), fs::perms::owner_all, fs::perm_options::replace);
     fs::permissions(dir_, fs::perms::owner_all, fs::perm_options::replace);
@@ -107,25 +112,10 @@ class Sshd {
     const std::string listed = Run({"ssh-keygen", "-lf", (dir_ / "host_ed25519.pub").string()});
     fingerprint_ = listed.substr(listed.find(' ') + 1, listed.find(' ', listed.find(' ') + 1) - listed.find(' ') - 1);
     WriteFile(dir_ / "authorized_keys", "");
-    const passwd* user = ::getpwuid(::getuid());
-    WriteFile(dir_ / "sshd_config", "ListenAddress 127.0.0.1\nPort " + std::to_string(port_) + "\nHostKey " +
-                                       (dir_ / "host_ed25519").string() + "\nAuthorizedKeysFile " +
-                                       (dir_ / "authorized_keys").string() + "\nAllowUsers " + user->pw_name +
-                                       "\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n"
-                                       "PubkeyAuthentication yes\nStrictModes no\nUsePAM no\nPidFile " +
-                                       (dir_ / "sshd.pid").string() + "\nSetEnv HOME=" + home_.string() + "\n" +
-                                       extra_config);
-    const std::string sshd = SshdBinary().string();
-    const std::string config = (dir_ / "sshd_config").string();
-    const std::string log = (dir_ / "sshd.log").string();
-    pid_ = ::fork();
-    if (pid_ == 0) {
-      ::setpgid(0, 0);
-      ::execl(sshd.c_str(), sshd.c_str(), "-D", "-f", config.c_str(), "-E", log.c_str(), static_cast<char*>(nullptr));
-      ::_exit(127);
+    for (int attempt = 0; attempt < kStartAttempts && pid_ < 0; ++attempt) {
+      Start(extra_config);
     }
-    Expect(WaitUntil([this] { return fs::exists(dir_ / "sshd.pid"); }, std::chrono::seconds(10)),
-           [&] { return "the private sshd listens: " + util::ReadTextFile(log).value_or(""); });
+    Expect(pid_ > 0, [&] { return "the private sshd listens: " + util::ReadTextFile(dir_ / "sshd.log").value_or(""); });
   }
   ~Sshd() {
     ::kill(-pid_, SIGTERM);
@@ -181,9 +171,47 @@ class Sshd {
 
 
  private:
+  static constexpr int kStartAttempts = 3;
+
+  void Start(const std::string& extra_config) {
+    port_ = FreeLoopbackPort();
+    const passwd* user = ::getpwuid(::getuid());
+    WriteFile(dir_ / "sshd_config", "ListenAddress 127.0.0.1\nPort " + std::to_string(port_) + "\nHostKey " +
+                                       (dir_ / "host_ed25519").string() + "\nAuthorizedKeysFile " +
+                                       (dir_ / "authorized_keys").string() + "\nAllowUsers " + user->pw_name +
+                                       "\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n"
+                                       "PubkeyAuthentication yes\nStrictModes no\nUsePAM no\nPidFile " +
+                                       (dir_ / "sshd.pid").string() + "\nSetEnv HOME=" + home_.string() + "\n" +
+                                       extra_config);
+    const std::string sshd = SshdBinary().string();
+    const std::string config = (dir_ / "sshd_config").string();
+    const std::string log = (dir_ / "sshd.log").string();
+    const pid_t child = ::fork();
+    if (child == 0) {
+      ::setpgid(0, 0);
+      ::execl(sshd.c_str(), sshd.c_str(), "-D", "-f", config.c_str(), "-E", log.c_str(), static_cast<char*>(nullptr));
+      ::_exit(127);
+    }
+    bool exited = false;
+    const bool started = WaitUntil(
+        [&] {
+          exited = ::waitpid(child, nullptr, WNOHANG) == child;
+          return exited || fs::exists(dir_ / "sshd.pid");
+        },
+        std::chrono::seconds(10));
+    if (started && !exited) {
+      pid_ = child;
+      return;
+    }
+    if (!exited) {
+      ::kill(-child, SIGTERM);
+      ::waitpid(child, nullptr, 0);
+    }
+  }
+
   fs::path dir_;
   fs::path home_;
-  std::uint16_t port_;
+  std::uint16_t port_ = 0;
   std::string fingerprint_;
   pid_t pid_ = -1;
 };
@@ -219,7 +247,7 @@ class Fixture {
   const Sshd& target() const { return target_; }
   const Sshd& jump() const { return jump_; }
 
-  std::string AddHost(bool through_jump, std::uint16_t port = 0) {
+  std::string AddHost(bool through_jump, std::uint16_t port = 0, std::uint16_t jump_port = 0) {
     const passwd* user = ::getpwuid(::getuid());
     util::JsonObject host{{"name", "test host"},
                           {"address", "127.0.0.1"},
@@ -227,7 +255,9 @@ class Fixture {
                           {"user", user->pw_name}};
     if (through_jump) {
       host["jump"] = util::JsonObject{
-          {"address", "127.0.0.1"}, {"port", static_cast<std::int64_t>(jump_.port())}, {"user", user->pw_name}};
+          {"address", "127.0.0.1"},
+          {"port", static_cast<std::int64_t>(jump_port != 0 ? jump_port : jump_.port())},
+          {"user", user->pw_name}};
     }
     const JsonValue added = Call(mi_hosts_put(hosts().c_str(), util::SerializeJson(host).c_str()));
     Expect(added["ok"].AsBool(), "the host is added: " + added["error"].AsString());
@@ -322,7 +352,7 @@ void TestAHostBehindAJumpHostAnswersHello() {
 }
 
 std::string OutputOf(const mobile::Host& host, const mobile::SecretBytes& key, std::string_view command) {
-  auto opened = mobile::OpenExecStream(host, key, command);
+  auto opened = mobile::OpenExecStream(host, key, command, mobile::kOpenBudget);
   Expect(std::holds_alternative<std::unique_ptr<mobile::SshStream>>(opened), "the key logs in");
   if (!std::holds_alternative<std::unique_ptr<mobile::SshStream>>(opened)) {
     return {};
@@ -339,6 +369,85 @@ std::string OutputOf(const mobile::Host& host, const mobile::SecretBytes& key, s
   (void)stream->WaitForExit(std::chrono::seconds(10));
   return output;
 }
+
+class LatencyProxy {
+ public:
+  LatencyProxy(std::uint16_t target, std::chrono::milliseconds delay)
+      : listener_(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)), delay_(delay) {
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t length = sizeof address;
+    int wake[2] = {-1, -1};
+    Expect(::bind(listener_.Get(), reinterpret_cast<sockaddr*>(&address), sizeof address) == 0 &&
+               ::listen(listener_.Get(), 1) == 0 &&
+               ::getsockname(listener_.Get(), reinterpret_cast<sockaddr*>(&address), &length) == 0 &&
+               ::pipe2(wake, O_CLOEXEC) == 0,
+           "a loopback proxy");
+    port_ = ntohs(address.sin_port);
+    wake_read_ = util::UniqueFd(wake[0]);
+    wake_write_ = util::UniqueFd(wake[1]);
+    thread_ = std::thread([this, target] { Run(target); });
+  }
+  ~LatencyProxy() {
+    (void)::write(wake_write_.Get(), "x", 1);
+    thread_.join();
+  }
+  LatencyProxy(const LatencyProxy&) = delete;
+  LatencyProxy& operator=(const LatencyProxy&) = delete;
+
+  std::uint16_t port() const { return port_; }
+
+ private:
+  bool Waits(int fd, std::chrono::milliseconds within) const {
+    pollfd watched[2] = {{.fd = fd, .events = POLLIN, .revents = 0},
+                         {.fd = wake_read_.Get(), .events = POLLIN, .revents = 0}};
+    return ::poll(watched, 2, static_cast<int>(within.count())) > 0 && watched[1].revents == 0;
+  }
+
+  void Run(std::uint16_t target) {
+    if (!Waits(listener_.Get(), std::chrono::milliseconds(-1))) {
+      return;
+    }
+    const util::UniqueFd client(::accept4(listener_.Get(), nullptr, nullptr, SOCK_CLOEXEC));
+    const util::UniqueFd server(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0));
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = htons(target);
+    if (!client.IsValid() ||
+        ::connect(server.Get(), reinterpret_cast<sockaddr*>(&address), sizeof address) != 0) {
+      return;
+    }
+    char buffer[65536];
+    for (;;) {
+      pollfd watched[3] = {{.fd = client.Get(), .events = POLLIN, .revents = 0},
+                           {.fd = server.Get(), .events = POLLIN, .revents = 0},
+                           {.fd = wake_read_.Get(), .events = POLLIN, .revents = 0}};
+      if (::poll(watched, 3, -1) <= 0 || watched[2].revents != 0) {
+        return;
+      }
+      for (const auto& [from, to, slow] : {std::tuple{&watched[0], server.Get(), false},
+                                           std::tuple{&watched[1], client.Get(), true}}) {
+        if (from->revents == 0) {
+          continue;
+        }
+        const ssize_t n = ::read(from->fd, buffer, sizeof buffer);
+        if (n <= 0 || (slow && Waits(wake_read_.Get(), delay_)) ||
+            !SendAll(to, std::string_view(buffer, static_cast<std::size_t>(n)))) {
+          return;
+        }
+      }
+    }
+  }
+
+  util::UniqueFd listener_;
+  util::UniqueFd wake_read_;
+  util::UniqueFd wake_write_;
+  std::chrono::milliseconds delay_;
+  std::uint16_t port_ = 0;
+  std::thread thread_;
+};
 
 platform::SubprocessResult SshToJump(const Fixture& fixture, const fs::path& key_file,
                                      const std::vector<std::string>& arguments, std::string input = {}) {
@@ -642,6 +751,129 @@ void TestABridgeLinkToAnUnreachableHostSaysWhenItTriesAgain() {
          [&] { return "an unreachable host is offline, with why and when it tries again:\n" + link.Describe(); });
 }
 
+void TestAnOpenThatRunsOutOfTimeLeavesNothingRunning() {
+  Fixture fixture;
+  const LatencyProxy slow_jump(fixture.jump().port(), std::chrono::milliseconds(80));
+  const std::string id = fixture.AddHost(true, 0, slow_jump.port());
+  Expect(fixture.Pin(id, "jump", fixture.jump().fingerprint())["ok"].AsBool() &&
+             fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(),
+         "both keys are pinned");
+  const mobile::SecretBytes key = fixture.UnwrappedKey("terminal");
+  const auto started = std::chrono::steady_clock::now();
+  auto opened = mobile::OpenExecStream(SavedHost(fixture, id), key, "true", std::chrono::milliseconds(200));
+  const auto took = std::chrono::steady_clock::now() - started;
+  Expect(std::holds_alternative<mobile::SshFailure>(opened), "a jump slower than the whole budget fails the open");
+  Expect(took < std::chrono::seconds(1), "within the budget: " + Millis(took));
+  opened = mobile::SshFailure{};
+  std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+}
+
+std::unique_ptr<mobile::SshStream> OpenPinnedStream(Fixture& fixture, const std::string& id, bool through_jump,
+                                                    std::string_view command) {
+  Expect((!through_jump || fixture.Pin(id, "jump", fixture.jump().fingerprint())["ok"].AsBool()) &&
+             fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(),
+         "the keys are pinned");
+  const mobile::SecretBytes key = fixture.UnwrappedKey("terminal");
+  auto opened = mobile::OpenExecStream(SavedHost(fixture, id), key, command, mobile::kOpenBudget);
+  Expect(std::holds_alternative<std::unique_ptr<mobile::SshStream>>(opened), "the stream opens");
+  if (!std::holds_alternative<std::unique_ptr<mobile::SshStream>>(opened)) {
+    return nullptr;
+  }
+  return std::move(std::get<std::unique_ptr<mobile::SshStream>>(opened));
+}
+
+std::string Route(bool through_jump) { return through_jump ? "through a jump host: " : "directly: "; }
+
+void TestAStreamEndsWhenItsJumpHostDies() {
+  Fixture fixture;
+  auto jump = std::make_unique<LatencyProxy>(fixture.jump().port(), std::chrono::milliseconds(0));
+  const std::string id = fixture.AddHost(true, 0, jump->port());
+  const std::unique_ptr<mobile::SshStream> stream = OpenPinnedStream(fixture, id, true, "cat");
+  if (stream == nullptr) {
+    return;
+  }
+  const util::UniqueFd fd(stream->TakeFd());
+  char echoed = 0;
+  Expect(SendAll(fd.Get(), "x") && ::read(fd.Get(), &echoed, 1) == 1 && echoed == 'x', "the stream echoes");
+  const auto cut = std::chrono::steady_clock::now();
+  jump.reset();
+  pollfd watched{.fd = fd.Get(), .events = POLLIN, .revents = 0};
+  const bool ended = ::poll(&watched, 1, 5000) == 1 && ::read(fd.Get(), &echoed, 1) == 0;
+  const project::remote::StreamExit exit = stream->WaitForExit(std::chrono::seconds(5));
+  const auto took = std::chrono::steady_clock::now() - cut;
+  Expect(ended && took < std::chrono::seconds(2), "the stream ends when its jump host dies: " + Millis(took));
+  Expect(!exit.known, "with no exit status: the host's session ended in error");
+}
+
+class DefaultBrokenPipeSignal {
+ public:
+  DefaultBrokenPipeSignal() {
+    struct sigaction fatal {};
+    fatal.sa_handler = SIG_DFL;
+    ::sigaction(SIGPIPE, &fatal, &saved_);
+  }
+  ~DefaultBrokenPipeSignal() { ::sigaction(SIGPIPE, &saved_, nullptr); }
+  DefaultBrokenPipeSignal(const DefaultBrokenPipeSignal&) = delete;
+  DefaultBrokenPipeSignal& operator=(const DefaultBrokenPipeSignal&) = delete;
+
+ private:
+  struct sigaction saved_ {};
+};
+
+void TestAStreamWhoseReaderLeavesEndsWithoutASignal() {
+  const DefaultBrokenPipeSignal fatal;
+  for (const bool through_jump : {false, true}) {
+    Fixture fixture;
+    const std::string id = fixture.AddHost(through_jump);
+    std::unique_ptr<mobile::SshStream> stream = OpenPinnedStream(fixture, id, through_jump, "yes");
+    if (stream == nullptr) {
+      return;
+    }
+    {
+      const util::UniqueFd reader(stream->TakeFd());
+      char flowing[4096];
+      Expect(::read(reader.Get(), flowing, sizeof flowing) > 0, Route(through_jump) + "the output flows");
+    }
+    const auto left = std::chrono::steady_clock::now();
+    (void)stream->WaitForExit(std::chrono::seconds(5));
+    const auto took = std::chrono::steady_clock::now() - left;
+    Expect(took < std::chrono::seconds(2), Route(through_jump) + "the stream ends when its reader leaves: " + Millis(took));
+    stream.reset();
+  }
+}
+
+void TestDestroyingAStreamNobodyReadsReturns() {
+  for (const bool through_jump : {false, true}) {
+    Fixture fixture;
+    const std::string id = fixture.AddHost(through_jump);
+    std::unique_ptr<mobile::SshStream> stream = OpenPinnedStream(fixture, id, through_jump, "yes");
+    if (stream == nullptr) {
+      return;
+    }
+    std::optional<util::UniqueFd> reader(std::in_place, stream->TakeFd());
+    int queued = -1;
+    Expect(WaitUntil(
+               [&] {
+                 int now = 0;
+                 const bool stable = ::ioctl(reader->Get(), FIONREAD, &now) == 0 && now > 0 && now == queued;
+                 queued = now;
+                 return stable;
+               },
+               std::chrono::seconds(5), std::chrono::milliseconds(200)),
+           [&] { return Route(through_jump) + "the output fills the pair nobody reads"; });
+    std::promise<void> destroyed;
+    std::future<void> done = destroyed.get_future();
+    std::thread destroyer([&] {
+      stream.reset();
+      destroyed.set_value();
+    });
+    const bool returned = done.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+    reader.reset();
+    destroyer.join();
+    Expect(returned, Route(through_jump) + "destroying a stream nobody reads returns within 2 s");
+  }
+}
+
 void TestTheSavedKeyIsOnlyEverTheWrappedOne() {
   Fixture fixture;
   for (const char* kind : {"terminal", "background"}) {
@@ -672,6 +904,10 @@ void RegisterMobileSshTests(std::vector<TestCase>& tests) {
           TestAChangedHostKeyIsRefusedWithBothFingerprints);
   AddTest(tests, "MobileSsh/AHostBehindAJumpHostAnswersHello", TestAHostBehindAJumpHostAnswersHello);
   AddTest(tests, "MobileSsh/TheJumpHostOnlyForwardsToItsHost", TestTheJumpHostOnlyForwardsToItsHost);
+  AddTest(tests, "MobileSsh/AnOpenThatRunsOutOfTimeLeavesNothingRunning", TestAnOpenThatRunsOutOfTimeLeavesNothingRunning);
+  AddTest(tests, "MobileSsh/AStreamEndsWhenItsJumpHostDies", TestAStreamEndsWhenItsJumpHostDies);
+  AddTest(tests, "MobileSsh/AStreamWhoseReaderLeavesEndsWithoutASignal", TestAStreamWhoseReaderLeavesEndsWithoutASignal);
+  AddTest(tests, "MobileSsh/DestroyingAStreamNobodyReadsReturns", TestDestroyingAStreamNobodyReadsReturns);
   AddTest(tests, "MobileSsh/TheBackgroundKeyRunsOnlyTheForcedCommand", TestTheBackgroundKeyRunsOnlyTheForcedCommand);
   AddTest(tests, "MobileSsh/ANewUnlockWindowRewrapsTheSameKey", TestANewUnlockWindowRewrapsTheSameKey);
   AddTest(tests, "MobileSsh/AKeyTheHostDoesNotKnowIsRefused", TestAKeyTheHostDoesNotKnowIsRefused);
