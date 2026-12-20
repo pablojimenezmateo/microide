@@ -3040,6 +3040,14 @@ class App:
                                  f"{label_of(active)!r}"))
         return out
 
+    @staticmethod
+    def _one_mark_per_bad_run(text: str) -> str:
+        """`text` with each run of U+FFFD as one. The title is the app's own
+        replacement of a name's raw bytes, one mark a byte; the tab's title
+        crosses the channel raw and is decoded here, one mark per ill-formed
+        sequence. The same name reads with different counts of the mark."""
+        return re.sub("\ufffd+", "\ufffd", text)
+
     def _window_title_findings(self, ui: dict[str, Any]) -> list[tuple[str, str]]:
         """The window title (`● file — project — microide`) starts with the focused
         group's active tab, dirty-marked exactly when that tab is; on X11 the
@@ -3056,7 +3064,7 @@ class App:
         active = next((t for t in (group or {}).get("tabs", []) if t.get("active")), None)
         if active is not None:
             want = ("\u25cf " if active.get("dirty") else "") + active.get("title", "") + " \u2014 "
-            if not title.startswith(want):
+            if not self._one_mark_per_bad_run(title).startswith(self._one_mark_per_bad_run(want)):
                 out.append(("state", f"the window is titled {title!r}; the active tab is {want[:-3]!r}"))
         if not self.wayland and self.window:
             result = subprocess.run(["xdotool", "getwindowname", self.window], env=self.tool_env,
