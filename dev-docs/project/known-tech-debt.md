@@ -317,6 +317,25 @@ did not read (`SaveConfigState`, `SaveSessionState`, the crash-safety flush), or
 to set them aside on its first write. It needs a product decision on what safe
 mode should say about unsaved text it is not showing.
 
+### TD-2026-12-20-478 — a hung name lookup holds a phone's connection attempt past its budget and its cancel.
+
+The phone's ssh opener (`src/mobile/SshLink.cpp`, `ConnectSocket`) resolves the
+host with a blocking `getaddrinfo` before it creates the socket that the open's
+budget and its cancel act on. A resolver that does not answer therefore holds the
+attempt for its own timeouts. In AOSP's DnsResolver (`res_send.cpp`) those are 5 s
+per name server per try, with 2 tries. Measured on the API 33 emulator, whose one
+name server forwarded to an address that never answers: `getaddrinfo` as
+`ConnectSocket` calls it gave up after 10.0 s (four lookups, 10012-10035 ms). A
+network with more silent name servers was not measured. Nothing blocks a tap: `Stop()`
+returns at once, and the app closes a link on its own `link-close` thread. But the
+host reads Connecting… until the lookup gives up, then Disconnected, and closing
+the link waits for it on that thread. A detached resolver thread is rejected.
+The fix without one is Android's own asynchronous lookup (`android_res_nquery`,
+API 29, below the app's minimum of 33): it returns a descriptor the opener can poll
+together with the budget and a socket registered with the cancel, and
+`android_res_cancel` drops the query. Its cost is a second, Android-only resolver
+path that the desktop tests cannot reach.
+
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and

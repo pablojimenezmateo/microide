@@ -220,13 +220,15 @@ std::optional<mobile::SecretBytes> UnlockedKey(std::string_view keys_dir, std::s
   return key;
 }
 
-microide::project::remote::StreamOpened OpenSavedHostStream(const MiLink& link, std::string_view command) {
+microide::project::remote::StreamOpened OpenSavedHostStream(
+    const MiLink& link, std::string_view command,
+    const std::shared_ptr<microide::project::remote::StreamCancel>& cancel) {
   std::string error;
   const std::optional<mobile::Host> host = SavedHost(link.hosts_path, link.host_id, &error);
   if (!host.has_value()) {
     return microide::project::remote::StreamRefusal{.lasting = true, .message = std::move(error)};
   }
-  return mobile::OpenLinkStream(*host, link.key, command);
+  return mobile::OpenLinkStream(*host, link.key, command, cancel);
 }
 
 JsonValue ExitJson(const microide::project::remote::StreamExit& exit) {
@@ -243,7 +245,11 @@ MiLink::MiLink(std::string hosts_path, std::string host_id, microide::mobile::Se
   wake.Open();
   link = std::make_unique<microide::project::remote::RemoteStreamLink>(
       microide::project::remote::RemoteStreamLink::Config{
-          .opener = [this](std::string_view command) { return OpenSavedHostStream(*this, command); },
+          .opener =
+              [this](std::string_view command,
+                     const std::shared_ptr<microide::project::remote::StreamCancel>& cancel) {
+                return OpenSavedHostStream(*this, command, cancel);
+              },
           .hello = microide::project::remote::HelloRequest{.release = MICROIDE_VERSION, .root = {}, .settings = {}}},
       [this](const microide::project::remote::RemoteStreamLink::Status&) { wake.Wake(); });
 }

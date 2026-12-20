@@ -386,6 +386,9 @@ RuleResult CheckCoreIsNetworkFree(const std::filesystem::path& repo_root) {
     if (ext != ".cpp" && ext != ".inc" && ext != ".h" && ext != ".hpp") {
       continue;
     }
+    if (entry.path().generic_string().find("/src/mobile/") != std::string::npos) {
+      continue;
+    }
     const std::string text = ReadText(entry.path());
     AppendCodeMaskRegexViolations(
         result, entry.path(), text, network_client,

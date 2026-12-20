@@ -477,7 +477,8 @@ stay the same.
 - **The seam.** `RemoteStream` is a connected fd plus the remote exit status;
   `StreamOpener` turns the attach command into one or a `StreamRefusal`, which is
   *lasting* (a host key that is not the pinned one, a refused key) or not (no
-  route, a timeout). The phone's opener is `mobile::OpenLinkStream` (libssh); the
+  route, a timeout). It is given the attempt's `StreamCancel` (below). The phone's
+  opener is `mobile::OpenLinkStream` (libssh); the
   kernel tests' opener runs the command under `sh` on a socket pair.
 - **One hello, two users.** `AttachOverStream` runs the hello through `ConnectFds`
   and sorts the outcome: ready, no server (exit 127 before a hello), incompatible,
@@ -492,6 +493,35 @@ stay the same.
   to the terminals that track it, as `RemoteHostSession` does on the desktop.
   `Stop()` detaches the terminals and releases the stream even while a terminal
   still holds the old client.
+- **Stop and close end an attempt in flight at once.** The link gives each attempt
+  a `StreamCancel` with the attach command; `Stop()` and the destructor cancel the
+  attempt under way, and an attempt that was cancelled reports nothing (the link
+  says stopped next). An opener gives the cancel a duplicate of the socket it waits
+  on (`ShutDownOnCancel`), and a cancel does nothing but `shutdown` that duplicate,
+  under the cancel's lock: nothing that can block runs there, so `Stop()` never
+  waits on an opener. The registration owns the duplicate, and releasing it takes
+  the same lock, so a duplicate is never shut down once it is closed, and the
+  original, which libssh owns and closes, is never touched (a number libssh closed
+  and the system reused is never hit). The phone's opener connects the socket
+  itself (non-blocking, within the open's one budget) and hands it to libssh
+  (`SSH_OPTIONS_FD`); through a jump host it does the same for the jump's session
+  (see "The jump hop"). The shutdown wakes whatever waits on that socket:
+  the connect, the key exchange, the login, the channel, the hello and the wait for
+  the exit status. Measured on Linux against a listener whose accept queue is full
+  (connects are dropped), one that never answers, both directly and behind a jump
+  host, and a server that never answers hello: Stop reaches stopped and closing
+  the link returns in under 10 ms (the tests bound it at 1 s); before, both waited
+  for the attempt to time out (up to 75 s directly and 120 s through a jump,
+  measured before the open had one budget). Name resolution (`getaddrinfo`) is the
+  one step neither the cancel nor the budget cuts: a hung resolver holds the attempt
+  for the resolver's own timeouts (TD-2026-12-20-478): measured on the API 33
+  emulator with its one name server forwarding to an address that never answers,
+  10.0 s (four lookups, 10012-10035 ms). `Stop()` still returns at
+  once, and the app closes a link on a thread of its own (`HostLinks.close`), never
+  the main one, so no tap waits on it; the host shows Connecting… until the
+  resolver gives up, then Disconnected. `src/mobile` is the phone's ssh client, built only into
+  `libmicroide_mobile`, so the desktop's network-free rule
+  (`CheckCoreIsNetworkFree`) does not scan it.
 - **A dropped connection is noticed at once.** When the ssh session ends, the
   pump shuts its end of the socket pair, so the client reads end of stream instead
   of waiting for three unanswered pings (about 6 s).

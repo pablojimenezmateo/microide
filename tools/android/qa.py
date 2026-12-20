@@ -5,7 +5,8 @@ Boots the AVD headless with its data wiped, runs the instrumentation tests, then
 drives the flows that were run by hand for tasks 3.3b and 3.4b through adb and
 uiautomator, against an sshd this script starts on a free loopback port (the
 emulator reaches it as 10.0.2.2) with the real microide-server installed in its
-HOME. Whatever happens, the emulator and the sshd it started are stopped.
+HOME, and a second sshd as a jump host to it. Whatever happens, the emulator and
+the sshds it started are stopped.
 
     tools/android/qa.py --server PATH --sshd PATH [--out DIR] [--serial SERIAL]
 
@@ -34,6 +35,8 @@ EMULATOR_UNIT = "android-qa-emu"
 UNLOCK_PROMPT = "Unlock the terminal key"
 UNLOCK_WINDOW_SECONDS = 60
 DEFAULT_WINDOW_SECONDS = 300
+HANG_SECONDS = 3
+STOP_BOUND_SECONDS = 5
 ROOT = Path(__file__).resolve().parents[2]
 SDK = Path(os.environ.get("ANDROID_HOME", Path.home() / "Android/sdk"))
 ADB = SDK / "platform-tools/adb"
@@ -134,11 +137,45 @@ class Device:
         fields = [node for node in self.nodes() if node["field"]]
         if len(fields) <= index:
             raise Failure(f"no field {index}; on screen: {self.shown()}")
-        self.tap_node(fields[index])
+        self.type_into(fields[index], value)
+
+    def type_into(self, node, value):
+        self.tap_node(node)
         self.shell("input keyevent KEYCODE_MOVE_END")
         self.shell("input keyevent " + " ".join(["KEYCODE_DEL"] * 24))
         self.shell(f"input text {value}")
         time.sleep(0.3)
+
+    def hide_keyboard(self):
+        if "mInputShown=true" in self.shell("dumpsys input_method", check=False):
+            self.back()
+
+    def scroll(self, down=True):
+        width, height = (int(n) for n in re.findall(r"\d+", self.shell("wm size").splitlines()[-1]))
+        start, end = (height * 3 // 4, height // 3) if down else (height // 3, height * 3 // 4)
+        self.shell(f"input swipe {width // 2} {start} {width // 2} {end} 400")
+        time.sleep(0.6)
+
+    def reveal(self, predicate, what):
+        self.hide_keyboard()
+        for _ in range(4):
+            for node in self.nodes():
+                if predicate(node["text"]):
+                    return node
+            self.scroll()
+        return self.find(predicate, what, timeout=0)
+
+    def fill_below(self, heading, index, value):
+        self.hide_keyboard()
+        for _ in range(4):
+            nodes = self.nodes()
+            tops = [node["bounds"][3] for node in nodes if node["text"] == heading]
+            fields = [node for node in nodes if node["field"] and tops and node["bounds"][1] >= tops[0]]
+            if len(fields) > index:
+                self.type_into(fields[index], value)
+                return
+            self.scroll()
+        raise Failure(f"no field {index} under {heading!r}; on screen: {self.shown()}")
 
     def back(self):
         self.shell("input keyevent KEYCODE_BACK")
@@ -178,10 +215,11 @@ def free_port():
 
 
 class Sshd:
-    def __init__(self, sshd, server):
+    def __init__(self, sshd, server, directory=STATE, forwarding=False):
         self.sshd = sshd
         self.server = server
-        self.dir = STATE
+        self.dir = directory
+        self.forwarding = forwarding
         self.home = self.dir / "home"
         self.port = free_port()
         self.process = None
@@ -202,7 +240,7 @@ class Sshd:
             f"AuthorizedKeysFile {self.dir / 'authorized_keys'}\nAllowUsers {getpass.getuser()}\n"
             "PasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\n"
             f"StrictModes no\nUsePAM no\nPidFile {self.dir / 'sshd.pid'}\nLogLevel VERBOSE\n"
-            f"SetEnv HOME={self.home}\nAllowTcpForwarding no\n")
+            f"SetEnv HOME={self.home}\nAllowTcpForwarding {'yes' if self.forwarding else 'no'}\n")
 
     def stop_leftover(self):
         pid_file = self.dir / "sshd.pid"
@@ -429,6 +467,22 @@ def host_flows(device, sshd):
     device.tap("Back")
 
 
+def disconnect_hung_attempt(device, hung, flow):
+    hung.pause()
+    device.tap("Connect")
+    device.unlock_if_asked()
+    device.wait("Connecting…")
+    time.sleep(HANG_SECONDS)
+    device.wait("Connecting…")
+    disconnect = device.wait("Disconnect")
+    asked = time.monotonic()
+    device.tap_node(disconnect)
+    device.wait("Disconnected.", timeout=STOP_BOUND_SECONDS)
+    log(f"{flow}: disconnected {time.monotonic() - asked:.1f} s after the tap, the screen read included")
+    hung.stop()
+    hung.start()
+
+
 def connection_flows(device, sshd):
     log("connection: connect")
     device.wait("Not connected.")
@@ -461,6 +515,9 @@ def connection_flows(device, sshd):
     device.tap("Disconnect")
     device.wait("Disconnected.")
 
+    log("connection: Disconnect ends an attempt the host never answers")
+    disconnect_hung_attempt(device, sshd, "connection")
+
     log("connection: no server")
     sshd.installed_server().unlink()
     device.tap("Connect")
@@ -479,6 +536,44 @@ def connection_flows(device, sshd):
         raise Failure("the link logged in to a host whose key changed")
     device.back()
     device.wait("Refused: The host's key is not the pinned one.")
+
+
+def jump_flows(device, sshd, jump):
+    log("jump: add a host behind a jump host")
+    device.tap("Add")
+    for index, value in enumerate(["qaj", "127.0.0.1", str(sshd.port), getpass.getuser()]):
+        device.fill(index, value)
+    device.hide_keyboard()
+    device.tap("Through a jump host")
+    for index, value in enumerate(["10.0.2.2", str(jump.port), getpass.getuser()]):
+        device.fill_below("Jump host", index, value)
+    device.tap_node(device.reveal(lambda text: text == "Save", "'Save'"))
+    device.wait("Hosts")
+    device.tap("qaj")
+    block = device.reveal(lambda text: text.startswith("restrict,port-forwarding,permitopen="), "the jump host's lines")
+    jump.authorize(block["text"] if block["text"].endswith("\n") else block["text"] + "\n")
+    for _ in range(4):
+        device.scroll(down=False)
+
+    log("jump: trust both hops")
+    check_terminal_key(device)
+    device.wait("First connection to the jump host. It offers this key:", timeout=60)
+    device.wait(jump.fingerprint)
+    device.tap("Trust this key")
+    trust(device, sshd)
+
+    log("jump: connect")
+    logins = jump.logins()
+    device.tap("Connect")
+    device.unlock_if_asked()
+    device.wait("Connected.", timeout=60)
+    if jump.logins() == logins:
+        raise Failure("the link did not go through the jump host")
+    device.tap("Disconnect")
+    device.wait("Disconnected.")
+
+    log("jump: Disconnect ends an attempt the jump host never answers")
+    disconnect_hung_attempt(device, jump, "jump")
 
 
 def ready(device):
@@ -549,6 +644,7 @@ def main():
 
     emulator = Emulator()
     sshd = Sshd(args.sshd.resolve(), args.server.resolve())
+    jump = Sshd(args.sshd.resolve(), args.server.resolve(), STATE.with_name(STATE.name + "-jump"), forwarding=True)
     status = 0
     try:
         if args.serial:
@@ -561,17 +657,21 @@ def main():
             instrumentation_tests(device.serial)
         sshd.prepare()
         sshd.start()
+        jump.prepare()
+        jump.start()
         install_fresh(device)
         set_pin(device)
         make_keys(device)
         host_flows(device, sshd)
         window_flows(device)
         connection_flows(device, sshd)
+        jump_flows(device, sshd, jump)
         log("all flows passed")
     except (Failure, subprocess.CalledProcessError) as error:
         log(f"FAILED: {error}")
         status = 1
     finally:
+        jump.stop()
         sshd.stop()
         sshd.stop_server()
         if args.serial:

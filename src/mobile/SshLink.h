@@ -47,10 +47,11 @@ class SshStream final : public project::remote::RemoteStream {
 
 inline constexpr std::chrono::seconds kOpenBudget{30};
 
-std::variant<std::unique_ptr<SshStream>, SshFailure> OpenExecStream(const Host& host, const SecretBytes& private_key,
-                                                                    std::string_view command,
-                                                                    std::chrono::milliseconds budget);
+std::variant<std::unique_ptr<SshStream>, SshFailure> OpenExecStream(
+    const Host& host, const SecretBytes& private_key, std::string_view command, std::chrono::milliseconds budget,
+    const std::shared_ptr<project::remote::StreamCancel>& cancel);
 
-project::remote::StreamOpened OpenLinkStream(const Host& host, const SecretBytes& private_key, std::string_view command);
+project::remote::StreamOpened OpenLinkStream(const Host& host, const SecretBytes& private_key, std::string_view command,
+                                             const std::shared_ptr<project::remote::StreamCancel>& cancel);
 
 }

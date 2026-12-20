@@ -69,7 +69,8 @@ std::string_view KeyCheckOutcomeName(KeyCheckOutcome outcome) {
 
 KeyCheckResult CheckKey(const Host& host, const SecretBytes& private_key, std::string_view command,
                         std::string_view release) {
-  auto opened = OpenExecStream(host, private_key, command, kOpenBudget);
+  auto opened =
+      OpenExecStream(host, private_key, command, kOpenBudget, std::make_shared<project::remote::StreamCancel>());
   if (SshFailure* failure = std::get_if<SshFailure>(&opened)) {
     return FromFailure(std::move(*failure));
   }

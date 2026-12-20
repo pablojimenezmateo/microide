@@ -9,15 +9,19 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
 #include <csignal>
+#include <fcntl.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -97,7 +101,7 @@ struct Host {
   }
 
   remote::StreamOpener Opener() {
-    return [this](std::string_view command) -> remote::StreamOpened {
+    return [this](std::string_view command, const std::shared_ptr<remote::StreamCancel>&) -> remote::StreamOpened {
       ++opens;
       if (refusals_left > 0) {
         --refusals_left;
@@ -116,6 +120,108 @@ struct Host {
                                     .max_backoff = max_backoff};
   }
 };
+
+util::UniqueFd Duplicate(int fd) { return util::UniqueFd(::fcntl(fd, F_DUPFD_CLOEXEC, 0)); }
+
+struct SocketPair {
+  util::UniqueFd near;
+  util::UniqueFd far;
+};
+
+SocketPair MakeSocketPair() {
+  int pair[2] = {-1, -1};
+  Expect(::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0, "a socket pair");
+  return SocketPair{.near = util::UniqueFd(pair[0]), .far = util::UniqueFd(pair[1])};
+}
+
+bool IsShutDown(int fd) {
+  pollfd watched{.fd = fd, .events = POLLIN | POLLRDHUP, .revents = 0};
+  return ::poll(&watched, 1, 0) == 1 && (watched.revents & (POLLHUP | POLLRDHUP)) != 0;
+}
+
+struct HostThatNeverAnswers {
+  std::mutex mutex;
+  std::condition_variable changed;
+  bool entered = false;
+
+  RemoteStreamLink::Config Config() {
+    return RemoteStreamLink::Config{
+        .opener = [this](std::string_view,
+                         const std::shared_ptr<remote::StreamCancel>& cancel) -> remote::StreamOpened {
+          const SocketPair silent = MakeSocketPair();
+          const remote::StreamCancel::Registration registration =
+              cancel->ShutDownOnCancel(Duplicate(silent.near.Get()));
+          {
+            std::lock_guard lock(mutex);
+            entered = true;
+            changed.notify_all();
+          }
+          pollfd watched{.fd = silent.near.Get(), .events = POLLIN, .revents = 0};
+          (void)::poll(&watched, 1, 60000);
+          return remote::StreamRefusal{.lasting = false, .message = "no answer"};
+        },
+        .hello = remote::HelloRequest{.release = "test", .root = {}, .settings = {}},
+        .min_backoff = std::chrono::milliseconds(20),
+        .max_backoff = std::chrono::milliseconds(40)};
+  }
+
+  bool WaitUntilTrying() {
+    std::unique_lock lock(mutex);
+    return changed.wait_for(lock, std::chrono::seconds(10), [this] { return entered; });
+  }
+};
+
+void TestStoppingEndsAnAttemptInFlight() {
+  HostThatNeverAnswers host;
+  LinkStateLog log;
+  RemoteStreamLink link(host.Config(), log.Listener());
+  link.Connect();
+  Expect(host.WaitUntilTrying(), "the attempt is under way");
+  const auto stopped_at = std::chrono::steady_clock::now();
+  link.Stop();
+  Expect(WaitForLinkState(log, State::Stopped), [&] { return "the link stops:\n" + log.Describe(); });
+  const auto took = std::chrono::steady_clock::now() - stopped_at;
+  Expect(took < kCancelBound, "without waiting for the host: " + Millis(took));
+  Expect(log.States() == std::vector<State>{State::Connecting, State::Stopped},
+         [&] { return "and the ended attempt is not reported as a failure:\n" + log.Describe(); });
+}
+
+void TestClosingEndsAnAttemptInFlight() {
+  HostThatNeverAnswers host;
+  LinkStateLog log;
+  std::optional<RemoteStreamLink> link(std::in_place, host.Config(), log.Listener());
+  link->Connect();
+  Expect(host.WaitUntilTrying(), "the attempt is under way");
+  const auto closed_at = std::chrono::steady_clock::now();
+  link.reset();
+  const auto took = std::chrono::steady_clock::now() - closed_at;
+  Expect(took < kCancelBound, "closing the link does not wait for the host: " + Millis(took));
+}
+
+void TestACancelShutsDownOnlyTheSocketStillRegistered() {
+  const SocketPair released = MakeSocketPair();
+  const auto first = std::make_shared<remote::StreamCancel>();
+  {
+    const remote::StreamCancel::Registration registration = first->ShutDownOnCancel(Duplicate(released.near.Get()));
+  }
+  first->Cancel();
+  Expect(!IsShutDown(released.near.Get()), "a released socket is never shut down");
+
+  const SocketPair older = MakeSocketPair();
+  const SocketPair newer = MakeSocketPair();
+  const auto second = std::make_shared<remote::StreamCancel>();
+  std::optional<remote::StreamCancel::Registration> old_registration(
+      second->ShutDownOnCancel(Duplicate(older.near.Get())));
+  const remote::StreamCancel::Registration new_registration = second->ShutDownOnCancel(Duplicate(newer.near.Get()));
+  old_registration.reset();
+  second->Cancel();
+  Expect(!IsShutDown(older.near.Get()) && IsShutDown(newer.near.Get()),
+         "releasing an older registration keeps the newer socket");
+
+  const SocketPair late = MakeSocketPair();
+  const remote::StreamCancel::Registration after = second->ShutDownOnCancel(Duplicate(late.near.Get()));
+  Expect(IsShutDown(late.near.Get()), "a socket registered after the cancel is shut down at once");
+}
 
 void TestAnUnreachableHostIsRetriedUntilItAnswers() {
   Host host;
@@ -249,6 +355,10 @@ void TestStoppingDetachesAndClosingDoesNotWaitOutTheBackoff() {
 }
 
 void RegisterRemoteStreamLinkTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "RemoteStreamLink/StoppingEndsAnAttemptInFlight", TestStoppingEndsAnAttemptInFlight);
+  AddTest(tests, "RemoteStreamLink/ClosingEndsAnAttemptInFlight", TestClosingEndsAnAttemptInFlight);
+  AddTest(tests, "RemoteStreamLink/ACancelShutsDownOnlyTheSocketStillRegistered",
+          TestACancelShutsDownOnlyTheSocketStillRegistered);
   AddTest(tests, "RemoteStreamLink/AnUnreachableHostIsRetriedUntilItAnswers",
           TestAnUnreachableHostIsRetriedUntilItAnswers);
   AddTest(tests, "RemoteStreamLink/ADroppedLinkReattachesItsTerminals", TestADroppedLinkReattachesItsTerminals);

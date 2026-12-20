@@ -96,10 +96,15 @@ instrumentation tests, then installs the app fresh and drives it through `adb` a
 `uiautomator`: hosts (add, trust, changed key, forget, re-trust), keys (make, a
 shorter window that needs its own unlock, a window change behind the prompt, a check
 after the window) and the connection states (connect, a drop then a host that does
-not answer, back, disconnect, no server, a changed host key). Its host is a private
-sshd on a free loopback port, with its HOME under `~/.cache/microide-android-qa` and
-this tree's `microide-server` installed there; it never uses the shared loopback
-sshd or a running microide server. The sshd, the server it started and the emulator
+not answer, back, disconnect, Disconnect during an attempt the host never answers
+(within 5 s, the screen reads included), no server, a changed host key) and a host
+behind a jump host (its own `authorized_keys` lines, both keys trusted in turn,
+connect, Disconnect during an attempt the jump host never answers). Its host is a
+private sshd on a free loopback port, with its HOME under
+`~/.cache/microide-android-qa` and this tree's `microide-server` installed there;
+the jump host is a second one beside it (`~/.cache/microide-android-qa-jump`), the
+only one that forwards. It never uses the shared loopback sshd or a running
+microide server. The sshds, the server it started and the emulator
 are stopped whatever happens; a failure saves a screenshot to the out directory.
 `--serial` drives an emulator that is already up (no boot, no instrumentation
 tests, left running): the quick loop while writing a flow. The keys flows wait out

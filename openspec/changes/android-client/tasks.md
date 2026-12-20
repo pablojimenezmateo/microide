@@ -43,6 +43,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
   - [x] 3.4d A jump host's own `authorized_keys` block: both keys may only forward to the host, run nothing, open no shell; tested on Linux through a jump set up with exactly that block
   - [x] 3.4e The jump hop runs on the app's threads, not libssh's detached one (a use-after-free when the host's session gave up first): one owner per session, pumps the stream joins, one budget for the whole open; `microide_mobile_tests` run in the `asan` and `tsan` lanes
 - [x] 3.5 Connection state per host: connecting, ready, reconnecting, offline, refused, incompatible, no server, stopped, with what to do; driven by `android-qa`
+  - [ ] 3.5b Stop and close end an attempt in flight at once: the link cancels the attempt (`StreamCancel`), the phone's opener owns its socket and shuts it down; kernel tests for Stop and close during an opener that blocks, phone tests against black-holing endpoints directly and behind a jump host
 
 ## 4. Terminals (first usable version)
 

@@ -14,6 +14,7 @@
 
 #include "project/remote/RemoteConnection.h"
 #include "project/remote/RemoteProtocol.h"
+#include "util/PosixFd.h"
 
 namespace microide::project::remote {
 
@@ -38,8 +39,39 @@ struct StreamRefusal {
   std::string message;
 };
 
+class StreamCancel : public std::enable_shared_from_this<StreamCancel> {
+ public:
+  class Registration {
+   public:
+    Registration() = default;
+    Registration(std::shared_ptr<StreamCancel> cancel, std::uint64_t id) : cancel_(std::move(cancel)), id_(id) {}
+    Registration(Registration&&) noexcept = default;
+    Registration& operator=(Registration&& other) noexcept;
+    Registration(const Registration&) = delete;
+    Registration& operator=(const Registration&) = delete;
+    ~Registration() { Release(); }
+
+   private:
+    void Release();
+
+    std::shared_ptr<StreamCancel> cancel_;
+    std::uint64_t id_ = 0;
+  };
+
+  [[nodiscard]] Registration ShutDownOnCancel(util::UniqueFd duplicate);
+  void Cancel();
+  [[nodiscard]] bool cancelled() const;
+
+ private:
+  mutable std::mutex mutex_;
+  bool cancelled_ = false;
+  std::uint64_t registration_id_ = 0;
+  util::UniqueFd shut_down_;
+};
+
 using StreamOpened = std::variant<std::unique_ptr<RemoteStream>, StreamRefusal>;
-using StreamOpener = std::function<StreamOpened(std::string_view command)>;
+using StreamOpener =
+    std::function<StreamOpened(std::string_view command, const std::shared_ptr<StreamCancel>& cancel)>;
 
 enum class AttachOutcome : std::uint8_t { Ready, NoServer, Incompatible, Failed };
 
@@ -107,7 +139,9 @@ class RemoteStreamLink {
 
   void Run();
   void ConnectUntilSettled(std::optional<std::string> lost);
-  std::optional<Status> Attempt();
+  std::shared_ptr<StreamCancel> BeginAttempt();
+  void EndAttempt();
+  std::optional<Status> Attempt(const std::shared_ptr<StreamCancel>& cancel);
   [[nodiscard]] bool Alive() const;
   void Report(State state, std::string message = {}, std::chrono::milliseconds retry_in = {});
   Wake Take(std::string* reason);
@@ -124,6 +158,7 @@ class RemoteStreamLink {
   std::condition_variable wake_;
   Wake pending_ = Wake::None;
   std::string lost_reason_;
+  std::shared_ptr<StreamCancel> attempt_cancel_;
   Status status_;
   std::thread thread_;
 };

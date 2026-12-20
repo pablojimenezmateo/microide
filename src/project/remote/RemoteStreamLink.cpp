@@ -1,5 +1,7 @@
 #include "project/remote/RemoteStreamLink.h"
 
+#include <sys/socket.h>
+
 #include <algorithm>
 #include <utility>
 
@@ -16,6 +18,52 @@ constexpr std::uint32_t kNoServerExitCode = 127;
 constexpr std::string_view kNoServer = "The host has no microide server: open it once from microide on a PC";
 constexpr std::string_view kStopped = "disconnected";
 
+}
+
+StreamCancel::Registration& StreamCancel::Registration::operator=(Registration&& other) noexcept {
+  if (this != &other) {
+    Release();
+    cancel_ = std::move(other.cancel_);
+    id_ = other.id_;
+  }
+  return *this;
+}
+
+void StreamCancel::Registration::Release() {
+  if (cancel_ == nullptr) {
+    return;
+  }
+  util::UniqueFd released;
+  {
+    std::lock_guard lock(cancel_->mutex_);
+    if (cancel_->registration_id_ == id_) {
+      released = std::move(cancel_->shut_down_);
+    }
+  }
+  cancel_.reset();
+}
+
+StreamCancel::Registration StreamCancel::ShutDownOnCancel(util::UniqueFd duplicate) {
+  std::lock_guard lock(mutex_);
+  if (cancelled_) {
+    ::shutdown(duplicate.Get(), SHUT_RDWR);
+    return {};
+  }
+  shut_down_ = std::move(duplicate);
+  return Registration(shared_from_this(), ++registration_id_);
+}
+
+void StreamCancel::Cancel() {
+  std::lock_guard lock(mutex_);
+  cancelled_ = true;
+  if (shut_down_.IsValid()) {
+    ::shutdown(shut_down_.Get(), SHUT_RDWR);
+  }
+}
+
+bool StreamCancel::cancelled() const {
+  std::lock_guard lock(mutex_);
+  return cancelled_;
 }
 
 StreamAttach AttachOverStream(RemoteStream& stream, const HelloRequest& hello,
@@ -98,6 +146,7 @@ RemoteStreamLink::Status RemoteStreamLink::status() const {
 }
 
 void RemoteStreamLink::Post(Wake wake, std::string_view reason) {
+  std::shared_ptr<StreamCancel> attempt;
   {
     std::lock_guard lock(mutex_);
     if (pending_ == Wake::Quit || (wake == Wake::LinkDied && pending_ != Wake::None)) {
@@ -105,8 +154,33 @@ void RemoteStreamLink::Post(Wake wake, std::string_view reason) {
     }
     pending_ = wake;
     lost_reason_ = reason;
+    if (wake == Wake::Stop || wake == Wake::Quit) {
+      attempt = attempt_cancel_;
+    }
   }
   wake_.notify_all();
+  if (attempt != nullptr) {
+    attempt->Cancel();
+  }
+}
+
+std::shared_ptr<StreamCancel> RemoteStreamLink::BeginAttempt() {
+  auto cancel = std::make_shared<StreamCancel>();
+  bool stopping = false;
+  {
+    std::lock_guard lock(mutex_);
+    attempt_cancel_ = cancel;
+    stopping = pending_ == Wake::Stop || pending_ == Wake::Quit;
+  }
+  if (stopping) {
+    cancel->Cancel();
+  }
+  return cancel;
+}
+
+void RemoteStreamLink::EndAttempt() {
+  std::lock_guard lock(mutex_);
+  attempt_cancel_.reset();
 }
 
 RemoteStreamLink::Wake RemoteStreamLink::Take(std::string* reason) {
@@ -178,9 +252,14 @@ void RemoteStreamLink::ConnectUntilSettled(std::optional<std::string> lost) {
   std::chrono::milliseconds delay = config_.min_backoff;
   for (;;) {
     Report(lost.has_value() ? State::Reconnecting : State::Connecting, lost.value_or(std::string()));
-    const std::optional<Status> failed = Attempt();
+    const std::shared_ptr<StreamCancel> cancel = BeginAttempt();
+    const std::optional<Status> failed = Attempt(cancel);
+    EndAttempt();
     if (!failed.has_value()) {
       Report(State::Ready);
+      return;
+    }
+    if (cancel->cancelled()) {
       return;
     }
     Report(failed->state, failed->message, failed->state == State::Offline ? delay : std::chrono::milliseconds{});
@@ -191,8 +270,8 @@ void RemoteStreamLink::ConnectUntilSettled(std::optional<std::string> lost) {
   }
 }
 
-std::optional<RemoteStreamLink::Status> RemoteStreamLink::Attempt() {
-  StreamOpened opened = config_.opener(ServerChainCommand("attach"));
+std::optional<RemoteStreamLink::Status> RemoteStreamLink::Attempt(const std::shared_ptr<StreamCancel>& cancel) {
+  StreamOpened opened = config_.opener(ServerChainCommand("attach"), cancel);
   if (auto* refusal = std::get_if<StreamRefusal>(&opened)) {
     return Status{.state = refusal->lasting ? State::Refused : State::Offline,
                   .message = std::move(refusal->message)};

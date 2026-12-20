@@ -352,7 +352,8 @@ void TestAHostBehindAJumpHostAnswersHello() {
 }
 
 std::string OutputOf(const mobile::Host& host, const mobile::SecretBytes& key, std::string_view command) {
-  auto opened = mobile::OpenExecStream(host, key, command, mobile::kOpenBudget);
+  auto opened = mobile::OpenExecStream(host, key, command, mobile::kOpenBudget,
+                                       std::make_shared<project::remote::StreamCancel>());
   Expect(std::holds_alternative<std::unique_ptr<mobile::SshStream>>(opened), "the key logs in");
   if (!std::holds_alternative<std::unique_ptr<mobile::SshStream>>(opened)) {
     return {};
@@ -603,8 +604,9 @@ mobile::Host SavedHost(const Fixture& fixture, const std::string& id) {
 project::remote::RemoteStreamLink::Config LinkTo(const Fixture& fixture, const std::string& id,
                                                  const mobile::SecretBytes& key) {
   return project::remote::RemoteStreamLink::Config{
-      .opener = [&fixture, id, &key](std::string_view command) {
-        return mobile::OpenLinkStream(SavedHost(fixture, id), key, command);
+      .opener = [&fixture, id, &key](std::string_view command,
+                                     const std::shared_ptr<project::remote::StreamCancel>& cancel) {
+        return mobile::OpenLinkStream(SavedHost(fixture, id), key, command, cancel);
       },
       .hello = project::remote::HelloRequest{.release = MICROIDE_VERSION, .root = {}, .settings = {}},
       .min_backoff = std::chrono::milliseconds(50),
@@ -760,7 +762,8 @@ void TestAnOpenThatRunsOutOfTimeLeavesNothingRunning() {
          "both keys are pinned");
   const mobile::SecretBytes key = fixture.UnwrappedKey("terminal");
   const auto started = std::chrono::steady_clock::now();
-  auto opened = mobile::OpenExecStream(SavedHost(fixture, id), key, "true", std::chrono::milliseconds(200));
+  auto opened = mobile::OpenExecStream(SavedHost(fixture, id), key, "true", std::chrono::milliseconds(200),
+                                       std::make_shared<project::remote::StreamCancel>());
   const auto took = std::chrono::steady_clock::now() - started;
   Expect(std::holds_alternative<mobile::SshFailure>(opened), "a jump slower than the whole budget fails the open");
   Expect(took < std::chrono::seconds(1), "within the budget: " + Millis(took));
@@ -774,7 +777,8 @@ std::unique_ptr<mobile::SshStream> OpenPinnedStream(Fixture& fixture, const std:
              fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(),
          "the keys are pinned");
   const mobile::SecretBytes key = fixture.UnwrappedKey("terminal");
-  auto opened = mobile::OpenExecStream(SavedHost(fixture, id), key, command, mobile::kOpenBudget);
+  auto opened = mobile::OpenExecStream(SavedHost(fixture, id), key, command, mobile::kOpenBudget,
+                                       std::make_shared<project::remote::StreamCancel>());
   Expect(std::holds_alternative<std::unique_ptr<mobile::SshStream>>(opened), "the stream opens");
   if (!std::holds_alternative<std::unique_ptr<mobile::SshStream>>(opened)) {
     return nullptr;
@@ -874,6 +878,86 @@ void TestDestroyingAStreamNobodyReadsReturns() {
   }
 }
 
+class BlackHole {
+ public:
+  enum class Kind : std::uint8_t { DropsConnects, NeverSpeaks };
+
+  explicit BlackHole(Kind kind) : listener_(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) {
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t length = sizeof address;
+    Expect(::bind(listener_.Get(), reinterpret_cast<sockaddr*>(&address), sizeof address) == 0 &&
+               ::listen(listener_.Get(), kind == Kind::DropsConnects ? 0 : 8) == 0 &&
+               ::getsockname(listener_.Get(), reinterpret_cast<sockaddr*>(&address), &length) == 0,
+           "a loopback listener that never accepts");
+    port_ = ntohs(address.sin_port);
+    if (kind == Kind::DropsConnects) {
+      filler_ = util::UniqueFd(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0));
+      Expect(::connect(filler_.Get(), reinterpret_cast<sockaddr*>(&address), sizeof address) == 0,
+             "its accept queue is full, so every later connect is dropped");
+    }
+  }
+
+  std::uint16_t port() const { return port_; }
+
+ private:
+  util::UniqueFd listener_;
+  util::UniqueFd filler_;
+  std::uint16_t port_ = 0;
+};
+
+constexpr std::chrono::milliseconds kIntoTheHang{500};
+
+void ExpectALinkEndsAnAttemptTheHostNeverAnswers(Fixture& fixture, const std::string& id, const std::string& hole) {
+  {
+    BridgeLink link(fixture, id);
+    Expect(link.WaitFor("connecting")["state"].AsString() == "connecting", hole + ": the link starts to connect");
+    Expect(!link.Woken(kIntoTheHang), [&] { return hole + ": and hangs:\n" + link.Describe(); });
+    const auto stopped_at = std::chrono::steady_clock::now();
+    mi_link_stop(link.get());
+    const JsonValue stopped = link.WaitFor("stopped");
+    const auto took = std::chrono::steady_clock::now() - stopped_at;
+    Expect(stopped["state"].AsString() == "stopped" && took < kCancelBound,
+           [&] { return hole + ": Stop ends the attempt at once, not after a timeout: " + Millis(took) + "\n" +
+                        link.Describe(); });
+    Expect(link.seen().size() == 2, [&] { return hole + ": with no failure reported:\n" + link.Describe(); });
+  }
+  std::optional<BridgeLink> link(std::in_place, fixture, id);
+  Expect(link->WaitFor("connecting")["state"].AsString() == "connecting", hole + ": a second link starts");
+  Expect(!link->Woken(kIntoTheHang), hole + ": and hangs");
+  const auto closed_at = std::chrono::steady_clock::now();
+  link.reset();
+  const auto took = std::chrono::steady_clock::now() - closed_at;
+  Expect(took < kCancelBound, hole + ": closing the link returns at once: " + Millis(took));
+}
+
+void TestALinkEndsAnAttemptAHostNeverAnswers() {
+  Fixture fixture;
+  const BlackHole drops(BlackHole::Kind::DropsConnects);
+  ExpectALinkEndsAnAttemptTheHostNeverAnswers(fixture, fixture.AddHost(false, drops.port()), "dropped connects");
+  const BlackHole silent(BlackHole::Kind::NeverSpeaks);
+  ExpectALinkEndsAnAttemptTheHostNeverAnswers(fixture, fixture.AddHost(false, silent.port()), "a silent host");
+  const std::string id = fixture.AddHost(false);
+  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  fs::remove(fixture.target().InstalledServer());
+  WriteFile(fixture.target().InstalledServer(), "#!/bin/sh\nexec cat >/dev/null\n");
+  fs::permissions(fixture.target().InstalledServer(), fs::perms::owner_all, fs::perm_options::replace);
+  ExpectALinkEndsAnAttemptTheHostNeverAnswers(fixture, id, "a server that never answers hello");
+}
+
+void TestALinkEndsAnAttemptAHostBehindAJumpNeverAnswers() {
+  Fixture fixture;
+  for (const BlackHole::Kind kind : {BlackHole::Kind::DropsConnects, BlackHole::Kind::NeverSpeaks}) {
+    const BlackHole hole(kind);
+    const std::string id = fixture.AddHost(true, hole.port());
+    Expect(fixture.Pin(id, "jump", fixture.jump().fingerprint())["ok"].AsBool(), "the jump host's key is pinned");
+    const char* what =
+        kind == BlackHole::Kind::DropsConnects ? "dropped connects behind a jump" : "a silent host behind a jump";
+    ExpectALinkEndsAnAttemptTheHostNeverAnswers(fixture, id, what);
+  }
+}
+
 void TestTheSavedKeyIsOnlyEverTheWrappedOne() {
   Fixture fixture;
   for (const char* kind : {"terminal", "background"}) {
@@ -919,6 +1003,9 @@ void RegisterMobileSshTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileSsh/TheLinkStopsAtAChangedHostKeyUntilAskedAgain",
           TestTheLinkStopsAtAChangedHostKeyUntilAskedAgain);
   AddTest(tests, "MobileSsh/TheBridgeLinkWakesTheAppWithEachState", TestTheBridgeLinkWakesTheAppWithEachState);
+  AddTest(tests, "MobileSsh/ALinkEndsAnAttemptAHostNeverAnswers", TestALinkEndsAnAttemptAHostNeverAnswers);
+  AddTest(tests, "MobileSsh/ALinkEndsAnAttemptAHostBehindAJumpNeverAnswers",
+          TestALinkEndsAnAttemptAHostBehindAJumpNeverAnswers);
   AddTest(tests, "MobileSsh/ABridgeLinkToAnUnreachableHostSaysWhenItTriesAgain",
           TestABridgeLinkToAnUnreachableHostSaysWhenItTriesAgain);
 }
