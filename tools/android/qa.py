@@ -382,13 +382,15 @@ def set_pin(device):
     device.shell("wm dismiss-keyguard", check=False)
 
 
-def instrumentation_tests(serial):
+def instrumentation_tests(device):
     log("instrumentation tests")
-    environment = dict(os.environ, ANDROID_SERIAL=serial)
+    environment = dict(os.environ, ANDROID_SERIAL=device.serial)
     result = subprocess.run(["./gradlew", "--no-daemon", "--console=plain", "connectedDebugAndroidTest"],
                             cwd=ROOT / "android", env=environment)
     if result.returncode != 0:
-        raise Failure("the instrumentation tests failed")
+        dump = device.out / "main-thread-on-failure.txt"
+        dump.write_text(device.adb("logcat", "-d", "-s", "MainThreadOnFailure:E", check=False))
+        raise Failure(f"the instrumentation tests failed; the main thread at each failure is in {dump}")
 
 
 def install_fresh(device):
@@ -654,7 +656,7 @@ def main():
             device = Device(emulator.serial, args.out)
         prepare_device(device)
         if not args.serial:
-            instrumentation_tests(device.serial)
+            instrumentation_tests(device)
         sshd.prepare()
         sshd.start()
         jump.prepare()

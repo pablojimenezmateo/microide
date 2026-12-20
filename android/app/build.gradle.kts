@@ -108,6 +108,8 @@ android {
         versionCode = major * 10_000 + minor * 100 + patch
         versionName = "$major.$minor.$patch"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunnerArguments["timeout_msec"] = "120000"
+        testInstrumentationRunnerArguments["listener"] = "dev.pjimenez.microide.MainThreadOnFailure"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
