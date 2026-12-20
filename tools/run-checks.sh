@@ -359,7 +359,8 @@ check_fuzz() {
 }
 
 # Android: the bridge's ssh tests on Linux in their own tree (MICROIDE_MOBILE_BRIDGE=ON,
-# against private sshds and the real server), then Gradle assembles the app and its
+# against private sshds and the real server), the signing script's tests
+# (tools/android/test_sign_apk.py, a throwaway keystore), then Gradle assembles the app and its
 # instrumentation APK, lints it and runs its JVM tests; Gradle builds libmicroide_mobile
 # for both ABIs from this CMakeLists.txt. Needs the toolchain of
 # dev-docs/platform/android-dev-setup.md (ANDROID_HOME and JAVA_HOME default to it)
@@ -375,6 +376,7 @@ check_android_build() {
     sshd="${MICROIDE_TEST_SSHD:-$(tools/qa/local-sshd.sh unpack | tail -n1)}"
     cmake -S . -B '"$build_dir"' -DMICROIDE_MOBILE_BRIDGE=ON -DMICROIDE_MOBILE_SSH_JOBS='"$JOBS"'
     cmake --build '"$build_dir"' -j'"$JOBS"' --target microide_mobile_tests
+    ANDROID_HOME='"$android_home"' JAVA_HOME='"$java_home"' python3 -m unittest discover -s tools/android -p "test_*.py"
     env -u MICROIDE_SERVER_SOCKET_DIR -u MICROIDE_TERMINAL_HANDLE MICROIDE_TEST_SSHD="$sshd" \
       '"$build_dir"'/microide/microide_mobile_tests
     cd android

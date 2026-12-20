@@ -295,8 +295,10 @@ typed at signing time. Nothing wraps it in GPG, and nothing stores the password.
   repository and nothing under `~/.gnupg` is ever read, listed or assumed.
 - It builds the unsigned release APK (`assembleRelease`; the app declares no
   signing config), aligns it with `zipalign`, and signs it with `apksigner sign
-  --ks <keystore> --ks-pass stdin`. The key's password is the keystore's: PKCS12
-  has one.
+  --ks <keystore> --ks-pass stdin --v4-signing-enabled false`. The key's password
+  is the keystore's: PKCS12 has one. No v4 `.idsig` is written: a sideloaded
+  install does not read it. apksigner runs on `$JAVA_HOME/bin/java`, the JDK
+  gradle uses.
 - The password is read from the terminal without echo (`getpass`) and written to
   apksigner's standard input through a pipe. It is never on a command line, in
   the environment of a child, or in a file. The script holds it only in its own
@@ -309,10 +311,12 @@ typed at signing time. Nothing wraps it in GPG, and nothing stores the password.
   the user compares when installing an update.
 
 The script's test never touches real key material:
-- it makes a throwaway keystore with `keytool -genkeypair` in a temporary
-  directory, with a known password fed on stdin;
-- it runs the script with that password on stdin, which is not a terminal there;
-- it checks that `apksigner verify` accepts the result;
+- it links a minimal APK with `aapt2` and makes a throwaway keystore with
+  `keytool -genkeypair`, both in a temporary directory;
+- it signs with the throwaway password; the APK verifies, and the printed
+  digest is the keystore certificate's;
+- a wrong password fails with apksigner's reason and leaves no APK;
+- a password piped in is read as one line;
 - with a stand-in apksigner that records what it was given, it checks that the
   password reached it on stdin and appears in neither its arguments nor its
   environment.
