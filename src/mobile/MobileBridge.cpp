@@ -283,7 +283,7 @@ char* mi_hosts_put(const char* hosts_path, const char* host_json) {
   }
   const std::optional<mobile::HostEndpoint> target = EndpointFrom(*json);
   std::optional<mobile::HostEndpoint> jump;
-  if (!(*json)["jump"].IsNull() && (*json).HasKey("jump")) {
+  if (!(*json)["jump"].IsNull()) {
     jump = EndpointFrom((*json)["jump"]);
     if (!jump.has_value()) {
       return Refuse("The jump host's port must be between 1 and 65535");
