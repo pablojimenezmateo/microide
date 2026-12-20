@@ -210,12 +210,13 @@ inline constexpr std::size_t kMaxListedWorkspaces = 256;
 inline constexpr std::chrono::milliseconds kActivityInterval{2000};
 ServerStatus ServerStatusFromJson(const util::JsonValue& json);
 
-std::optional<std::string> CheckProtocolCompatibility(std::int64_t local_protocol,
-                                                      std::int64_t local_min_protocol,
-                                                      std::string_view local_release,
-                                                      std::int64_t remote_protocol,
-                                                      std::int64_t remote_min_protocol,
-                                                      std::string_view remote_release,
+struct ProtocolSide {
+  std::int64_t protocol = 0;
+  std::int64_t min_protocol = 0;
+  std::string_view release;
+};
+std::optional<std::string> CheckProtocolCompatibility(const ProtocolSide& client,
+                                                      const ProtocolSide& server,
                                                       ClientProfile profile);
 
 bool ReleaseIsOlder(std::string_view a, std::string_view b);

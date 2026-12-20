@@ -166,14 +166,17 @@ void TestReleaseOrderingIsNumericAndRefusesTheUnparseable() {
 }
 
 void TestCompatibilityNamesBothReleases() {
-  Expect(!remote::CheckProtocolCompatibility(3, 2, "2.14", 2, 1, "2.12", remote::ClientProfile::Desktop).has_value(),
+  Expect(!remote::CheckProtocolCompatibility({.protocol = 3, .min_protocol = 2, .release = "2.14"},
+                                         {.protocol = 2, .min_protocol = 1, .release = "2.12"}, remote::ClientProfile::Desktop).has_value(),
          "a newer client and an older server whose wire still fits are compatible");
-  const auto too_old = remote::CheckProtocolCompatibility(3, 3, "2.14", 2, 1, "2.12", remote::ClientProfile::Desktop);
+  const auto too_old = remote::CheckProtocolCompatibility({.protocol = 3, .min_protocol = 3, .release = "2.14"},
+                                         {.protocol = 2, .min_protocol = 1, .release = "2.12"}, remote::ClientProfile::Desktop);
   Expect(too_old.has_value() && too_old->find("2.12") != std::string::npos &&
              too_old->find("2.14") != std::string::npos &&
              too_old->find("too old for this microide") != std::string::npos,
          "a server below the client's floor is reported, naming both releases");
-  const auto client_old = remote::CheckProtocolCompatibility(1, 1, "2.10", 4, 3, "2.20", remote::ClientProfile::Desktop);
+  const auto client_old = remote::CheckProtocolCompatibility({.protocol = 1, .min_protocol = 1, .release = "2.10"},
+                                         {.protocol = 4, .min_protocol = 3, .release = "2.20"}, remote::ClientProfile::Desktop);
   Expect(client_old.has_value() && client_old->find("this microide 2.10") != std::string::npos,
          "and so is a client below the server's floor");
 }
@@ -206,11 +209,13 @@ void TestAHelloNamesItsProfile() {
 }
 
 void TestAPhoneSaysWhichSideIsTooOldAndWhatToUpdate() {
-  Expect(remote::CheckProtocolCompatibility(6, 6, "3.0.0", 8, 7, "3.2.0", remote::ClientProfile::Mobile) ==
+  Expect(remote::CheckProtocolCompatibility({.protocol = 6, .min_protocol = 6, .release = "3.0.0"},
+                                         {.protocol = 8, .min_protocol = 7, .release = "3.2.0"}, remote::ClientProfile::Mobile) ==
              "this app 3.0.0 (protocol 6) is too old for the host's microide-server 3.2.0 (protocol 8): "
              "update the app",
          "an app below the server's mobile minimum is told to update the app");
-  Expect(remote::CheckProtocolCompatibility(8, 7, "3.2.0", 6, 6, "3.0.0", remote::ClientProfile::Mobile) ==
+  Expect(remote::CheckProtocolCompatibility({.protocol = 8, .min_protocol = 7, .release = "3.2.0"},
+                                         {.protocol = 6, .min_protocol = 6, .release = "3.0.0"}, remote::ClientProfile::Mobile) ==
              "the host's microide-server 3.0.0 (protocol 6) is too old for this app 3.2.0 (protocol 8): "
              "open the host once from microide on a PC to update it",
          "a server below the app's minimum is updated from a PC, which installs its own");

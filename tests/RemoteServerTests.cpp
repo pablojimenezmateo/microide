@@ -1108,17 +1108,23 @@ void TestADesktopFromBeforeTheProfileIsToldItIsTooOld() {
   for (const std::string_view key : {"protocol", "min_protocol", "release", "root", "settings"}) {
     as_released[std::string(key)] = current[key];
   }
+  Client current_desktop;
+  Expect(current_desktop.Connect(dir.path()), "a current desktop connects");
+  std::string why;
+  const auto reply = current_desktop.Ask(remote::method::kServerHello, Hello(""));
+  const auto server = reply.has_value() ? remote::HelloReplyFromJson(*reply, &why) : std::nullopt;
+  Expect(server.has_value(), "the server answers a current desktop: " + why);
   Client old;
   Expect(old.Connect(dir.path()), "a desktop of the last release connects");
   std::optional<remote::RemotePeer::RpcError> error;
   (void)old.Ask(remote::method::kServerHello, util::JsonValue(std::move(as_released)), &error);
-  Expect(error.has_value() && error->code == remote::kErrorIncompatible &&
-             error->message.find("3.0.0 (protocol " + std::to_string(remote::kFirstProfileProtocol - 1) +
-                                 ") is too old") != std::string::npos,
-         [&] {
-           return "a hello from before the profile field is refused for its protocol, not for the field it "
-                  "could not send: " + (error ? error->message : std::string("no error"));
-         });
+  const std::string reads = "this microide 3.0.0 (protocol " + std::to_string(remote::kFirstProfileProtocol - 1) +
+                            ") is too old for the host's microide-server " + server->release + " (protocol " +
+                            std::to_string(remote::kProtocolVersion) + ")";
+  Expect(error.has_value() && error->code == remote::kErrorIncompatible && error->message == reads, [&] {
+    return "a hello from before the profile field is refused for its protocol, in the sentence its desktop "
+           "reads (\"" + reads + "\"): " + (error ? error->message : std::string("no error"));
+  });
 }
 
 void TestAPhoneOutsideTheWindowIsAnsweredAndGivenNothing() {

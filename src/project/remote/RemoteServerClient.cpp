@@ -323,8 +323,10 @@ bool RemoteServerClient::Handshake(const HelloRequest& hello, std::string* error
     return false;
   }
   if (const auto incompatible =
-          CheckProtocolCompatibility(hello.protocol, hello.min_protocol, hello.release,
-                                     parsed->protocol, parsed->min_protocol, parsed->release, hello.profile)) {
+          CheckProtocolCompatibility(
+              ProtocolSide{.protocol = hello.protocol, .min_protocol = hello.min_protocol, .release = hello.release},
+              ProtocolSide{.protocol = parsed->protocol, .min_protocol = parsed->min_protocol, .release = parsed->release},
+              hello.profile)) {
     *error = *incompatible;
     incompatible_ = true;
     return false;

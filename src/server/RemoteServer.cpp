@@ -209,9 +209,13 @@ void RemoteServer::InstallHandlers(Connection& connection) {
                    }
                    const std::int64_t min_protocol = remote::MinClientProtocol(hello->profile);
                    if (const auto incompatible = remote::CheckProtocolCompatibility(
-                           remote::kProtocolVersion, min_protocol,
-                           config_.release, hello->protocol, hello->min_protocol,
-                           hello->release, hello->profile)) {
+                           remote::ProtocolSide{.protocol = hello->protocol,
+                                                .min_protocol = hello->min_protocol,
+                                                .release = hello->release},
+                           remote::ProtocolSide{.protocol = remote::kProtocolVersion,
+                                                .min_protocol = min_protocol,
+                                                .release = config_.release},
+                           hello->profile)) {
                      if (hello->profile == remote::ClientProfile::Mobile) {
                        connection.peer.Reply(id, remote::ToJson(remote::HelloReply{
                                                      .min_protocol = min_protocol,

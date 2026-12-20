@@ -202,8 +202,10 @@ std::optional<std::string> PreProfileRefusal(const util::JsonValue& json, std::s
   if (!version.has_value() || version->protocol >= kFirstProfileProtocol || !json["profile"].IsNull()) {
     return std::nullopt;
   }
-  return CheckProtocolCompatibility(kProtocolVersion, kMinProtocolVersion, server_release, version->protocol,
-                                    version->min_protocol, version->release, ClientProfile::Desktop);
+  return CheckProtocolCompatibility(
+      ProtocolSide{.protocol = version->protocol, .min_protocol = version->min_protocol, .release = version->release},
+      ProtocolSide{.protocol = kProtocolVersion, .min_protocol = kMinProtocolVersion, .release = server_release},
+      ClientProfile::Desktop);
 }
 
 std::optional<HelloRequest> HelloRequestFromJson(const util::JsonValue& json, std::string* error) {
@@ -489,23 +491,19 @@ bool method::IsWorkspaceStateKey(std::string_view key) {
   });
 }
 
-std::optional<std::string> CheckProtocolCompatibility(std::int64_t local_protocol,
-                                                      std::int64_t local_min_protocol,
-                                                      std::string_view local_release,
-                                                      std::int64_t remote_protocol,
-                                                      std::int64_t remote_min_protocol,
-                                                      std::string_view remote_release,
+std::optional<std::string> CheckProtocolCompatibility(const ProtocolSide& client,
+                                                      const ProtocolSide& server,
                                                       ClientProfile profile) {
   const bool mobile = profile == ClientProfile::Mobile;
-  const std::string client =
-      "this " + std::string(ClientName(profile)) + " " + Described(local_release, local_protocol);
-  const std::string server = "the host's microide-server " + Described(remote_release, remote_protocol);
-  if (remote_protocol < local_min_protocol) {
-    return server + " is too old for " + client +
+  const std::string this_client =
+      "this " + std::string(ClientName(profile)) + " " + Described(client.release, client.protocol);
+  const std::string host_server = "the host's microide-server " + Described(server.release, server.protocol);
+  if (server.protocol < client.min_protocol) {
+    return host_server + " is too old for " + this_client +
            (mobile ? ": open the host once from microide on a PC to update it" : "");
   }
-  if (local_protocol < remote_min_protocol) {
-    return client + " is too old for " + server + (mobile ? ": update the app" : "");
+  if (client.protocol < server.min_protocol) {
+    return this_client + " is too old for " + host_server + (mobile ? ": update the app" : "");
   }
   return std::nullopt;
 }
