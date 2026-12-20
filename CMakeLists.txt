@@ -506,6 +506,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/terminal/TerminalSelection.cpp
   src/terminal/TerminalRowPlan.cpp
   src/terminal/TerminalLinks.cpp
+  src/terminal/TerminalRowSpace.cpp
   src/util/ColorMath.cpp
   src/terminal/TerminalPredictionOverlay.cpp
   src/terminal/TerminalSessionCsi.cpp
@@ -1395,6 +1396,7 @@ add_executable(microide_tests
   tests/ToolbarLayoutTests.cpp
   tests/NotesServiceTests.cpp
   tests/NotesScopeAllocationTests.cpp
+  tests/TerminalRowSpaceAllocationTests.cpp
   tests/SidebarRailTests.cpp
   tests/NotesSaveTests.cpp
   tests/NotesFilterFieldTests.cpp
@@ -1715,6 +1717,7 @@ add_executable(microide_kernel_tests
   tests/TerminalWordSelectionTests.cpp
   tests/TerminalRowPlanTests.cpp
   tests/TerminalKeyEncodingTests.cpp
+  tests/TerminalRowSpaceTests.cpp
   tests/RemoteFrameTests.cpp
   tests/RemoteManifestTests.cpp
   tests/WorkspaceTreeTests.cpp

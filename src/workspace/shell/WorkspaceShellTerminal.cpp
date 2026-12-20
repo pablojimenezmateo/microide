@@ -518,71 +518,19 @@ void WorkspaceShell::RebaseActiveTerminalRowSpace() {
   if (terminal_tab == nullptr) {
     return;
   }
-  if (const bool alternate = terminal_tab->session.using_alternate_screen();
-      alternate != terminal_tab->observed_alternate_screen) {
-    terminal_tab->observed_alternate_screen = alternate;
+  const terminal::TerminalRowSpaceChange change = terminal_tab->row_space.Observe(terminal_tab->session);
+  if (change.screen_switched) {
     ClearTerminalSelection();
   }
-  if (const std::uint64_t sequence = terminal_tab->session.RowShiftSequence();
-      sequence != terminal_tab->observed_row_shift_sequence) {
-    std::vector<terminal::TerminalHostHistory::RowShift> shifts;
-    if (terminal_tab->session.RowShiftsSince(terminal_tab->observed_row_shift_sequence, shifts)) {
-      const std::uint64_t base = terminal_tab->observed_scrollback_trim_total;
-      for (const terminal::TerminalHostHistory::RowShift& shift : shifts) {
-        const auto moved = [&](std::uint64_t row) { return base + row > shift.after_row; };
-        if (terminal_tab->scroll_row > 0 &&
-            moved(static_cast<std::uint64_t>(terminal_tab->scroll_row))) {
-          terminal_tab->scroll_row += static_cast<int>(shift.added);
-        }
-        for (terminal::TerminalSelectionPoint* point : SelectionPointsOf(*terminal_tab)) {
-          if (point != nullptr && moved(point->row)) {
-            point->row += static_cast<std::size_t>(shift.added);
-          }
-        }
-        if (terminal_tab->has_last_command && moved(terminal_tab->last_command_start_row)) {
-          terminal_tab->last_command_start_row += static_cast<std::size_t>(shift.added);
-        }
-      }
-    }
-    terminal_tab->observed_row_shift_sequence = sequence;
-  }
-  const std::uint64_t total = terminal_tab->session.ScrollbackTrimTotal();
-  if (total == terminal_tab->observed_scrollback_trim_total) {
-    return;
-  }
-  if (total < terminal_tab->observed_scrollback_trim_total) {
-    const std::uint64_t added = terminal_tab->observed_scrollback_trim_total - total;
-    terminal_tab->observed_scrollback_trim_total = total;
-    terminal_tab->scroll_row += static_cast<int>(added);
-    for (terminal::TerminalSelectionPoint* point : SelectionPointsOf(*terminal_tab)) {
-      if (point != nullptr) {
-        point->row += static_cast<std::size_t>(added);
-      }
-    }
-    if (terminal_tab->has_last_command) {
-      terminal_tab->last_command_start_row += static_cast<std::size_t>(added);
-    }
-    return;
-  }
-  const std::uint64_t delta = total - terminal_tab->observed_scrollback_trim_total;
-  terminal_tab->observed_scrollback_trim_total = total;
-
-  const auto drop_rows = [delta](std::size_t row) -> std::size_t {
-    return static_cast<std::uint64_t>(row) > delta ? row - static_cast<std::size_t>(delta) : 0;
-  };
-  if (terminal_tab->scroll_row > 0) {
-    terminal_tab->scroll_row =
-        static_cast<std::uint64_t>(terminal_tab->scroll_row) > delta
-            ? terminal_tab->scroll_row - static_cast<int>(delta)
-            : 0;
-  }
+  terminal_tab->scroll_row =
+      static_cast<int>(change.MapTopRow(static_cast<std::size_t>(std::max(terminal_tab->scroll_row, 0))));
   for (terminal::TerminalSelectionPoint* point : SelectionPointsOf(*terminal_tab)) {
     if (point != nullptr) {
-      point->row = drop_rows(point->row);
+      point->row = change.MapRow(point->row);
     }
   }
   if (terminal_tab->has_last_command) {
-    terminal_tab->last_command_start_row = drop_rows(terminal_tab->last_command_start_row);
+    terminal_tab->last_command_start_row = change.MapRow(terminal_tab->last_command_start_row);
   }
 }
 

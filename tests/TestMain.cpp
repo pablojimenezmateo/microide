@@ -54,6 +54,7 @@ void RegisterProblemsGroupingTests(std::vector<TestCase>& tests);
 void RegisterToolbarLayoutTests(std::vector<TestCase>& tests);
 void RegisterNotesServiceTests(std::vector<TestCase>& tests);
 void RegisterNotesScopeAllocationTests(std::vector<TestCase>& tests);
+void RegisterTerminalRowSpaceAllocationTests(std::vector<TestCase>& tests);
 void RegisterSidebarRailTests(std::vector<TestCase>& tests);
 void RegisterNotesSaveTests(std::vector<TestCase>& tests);
 void RegisterNotesFilterFieldTests(std::vector<TestCase>& tests);
@@ -265,6 +266,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterToolbarLayoutTests(tests);
   RegisterNotesServiceTests(tests);
   RegisterNotesScopeAllocationTests(tests);
+  RegisterTerminalRowSpaceAllocationTests(tests);
   RegisterSidebarRailTests(tests);
   RegisterNotesSaveTests(tests);
   RegisterNotesFilterFieldTests(tests);

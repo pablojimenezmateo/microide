@@ -12,6 +12,7 @@
 
 #include "compare/BranchReviewStateTypes.h"
 #include "terminal/TerminalLinks.h"
+#include "terminal/TerminalRowSpace.h"
 #include "util/Fnv1a.h"
 #include "platform/ProcessLauncher.h"
 #include "project/GitCompareService.h"
@@ -598,9 +599,7 @@ struct TerminalPaneState {
   std::string last_command_prompt_prefix;
   std::size_t last_command_start_row = 0;
   bool has_last_command = false;
-  std::uint64_t observed_scrollback_trim_total = 0;
-  std::uint64_t observed_row_shift_sequence = 0;
-  bool observed_alternate_screen = false;
+  terminal::TerminalRowSpace row_space;
   std::filesystem::path launch_working_directory;
   std::string launch_command;
   std::shared_ptr<const platform::ProcessLauncher> launcher;

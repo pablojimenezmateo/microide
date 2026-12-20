@@ -1532,6 +1532,111 @@ void TestWorkspaceShellTerminalGapOnScreenFillsAndTheSelectionFollows() {
          "a view anchored above the gap stays where it was");
 }
 
+std::optional<std::size_t> TerminalRowOf(const terminal::TerminalSession& session, std::string_view needle) {
+  const std::vector<terminal::TerminalLine> lines = session.SnapshotLines();
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    if (LineText(lines[i]).find(needle) != std::string::npos) {
+      return i;
+    }
+  }
+  return std::nullopt;
+}
+
+std::string TerminalRowText(const terminal::TerminalSession& session, int row) {
+  const std::vector<terminal::TerminalLine> lines = session.SnapshotLines();
+  return row >= 0 && static_cast<std::size_t>(row) < lines.size() ? LineText(lines[static_cast<std::size_t>(row)])
+                                                                   : std::string();
+}
+
+void TestWorkspaceShellTerminalTrimWhileScrolledBackKeepsTheViewAndSelection() {
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::EnsureTerminalTab(shell);
+  WorkspaceShellTestAccess::SetPanelContentTerminal(shell);
+  auto& session = WorkspaceShellTestAccess::ActiveTerminalSession(shell);
+  TerminalSessionTestAccess::Reset(session, 10, 80);
+  WorkspaceShellTestAccess::SetSettingValue(shell, "terminal.scrollback_lines", "200");
+  SoftwareCanvas canvas(1280, 720);
+  shell.Render(canvas.renderer(), 1280, 720);
+  for (int i = 0; i < 300; ++i) {
+    TerminalSessionTestAccess::AppendOutput(session, "line " + std::to_string(i) + "\r\n");
+  }
+  shell.Render(canvas.renderer(), 1280, 720);
+  (void)shell.ConsumePendingRenderInvalidation();
+  const std::optional<std::size_t> top = TerminalRowOf(session, "line 280");
+  Expect(top.has_value(), "line 280 is in the scrollback");
+  if (!top.has_value()) {
+    return;
+  }
+  WorkspaceShellTestAccess::SetActiveTerminalFollowTail(shell, false);
+  WorkspaceShellTestAccess::SetActiveTerminalScrollRow(shell, static_cast<int>(*top));
+  WorkspaceShellTestAccess::SetActiveTerminalSelectionForTest(
+      shell, terminal::TerminalSelectionPoint{.row = *top + 1, .column = 0},
+      terminal::TerminalSelectionPoint{.row = *top + 2, .column = 8});
+  shell.Render(canvas.renderer(), 1280, 720);
+  (void)shell.ConsumePendingRenderInvalidation();
+
+  const std::uint64_t trimmed_before = session.ScrollbackTrimTotal();
+  for (int i = 300; i < 450; ++i) {
+    TerminalSessionTestAccess::AppendOutput(session, "line " + std::to_string(i) + "\r\n");
+  }
+  for (int frame = 0; frame < 2; ++frame) {
+    shell.Render(canvas.renderer(), 1280, 720);
+    (void)shell.ConsumePendingRenderInvalidation();
+  }
+  Expect(session.ScrollbackTrimTotal() > trimmed_before, "the scrollback cap trimmed lines while scrolled back");
+  Expect(TerminalRowText(session, WorkspaceShellTestAccess::ActiveTerminalScrollRow(shell)).rfind("line 280", 0) == 0,
+         "the view still starts at line 280, not at [" +
+             TerminalRowText(session, WorkspaceShellTestAccess::ActiveTerminalScrollRow(shell)) + "]");
+  const std::string selected = WorkspaceShellTestAccess::ActiveTerminalSelectedText(shell);
+  Expect(selected == "line 281\nline 282", "the selection kept its lines: [" + selected + "]");
+}
+
+void TestWorkspaceShellTerminalOlderHistoryArrivingKeepsTheViewAndSelection() {
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::EnsureTerminalTab(shell);
+  WorkspaceShellTestAccess::SetPanelContentTerminal(shell);
+  auto& session = WorkspaceShellTestAccess::ActiveTerminalSession(shell);
+  Mirror mirror(session, 5, 40);
+  mirror.host.SetMaxScrollbackLines(5000);
+  session.SetMaxScrollbackLines(5000);
+  mirror.channel->history_source = &mirror.host;
+  for (int i = 0; i < 1500; ++i) {
+    mirror.Write("old " + std::to_string(i) + "\r\n");
+  }
+  Expect(mirror.Sync(), "the newest history arrives");
+  Expect(!TerminalRowOf(session, "old 0").has_value(), "the oldest lines are still on the host");
+  SoftwareCanvas canvas(1280, 720);
+  shell.Render(canvas.renderer(), 1280, 720);
+  (void)shell.ConsumePendingRenderInvalidation();
+  const std::optional<std::size_t> top = TerminalRowOf(session, "old 1400");
+  Expect(top.has_value(), "old 1400 arrived");
+  if (!top.has_value()) {
+    return;
+  }
+  WorkspaceShellTestAccess::SetActiveTerminalFollowTail(shell, false);
+  WorkspaceShellTestAccess::SetActiveTerminalScrollRow(shell, static_cast<int>(*top));
+  WorkspaceShellTestAccess::SetActiveTerminalSelectionForTest(
+      shell, terminal::TerminalSelectionPoint{.row = *top + 1, .column = 0},
+      terminal::TerminalSelectionPoint{.row = *top + 1, .column = 8});
+  shell.Render(canvas.renderer(), 1280, 720);
+  (void)shell.ConsumePendingRenderInvalidation();
+
+  const std::size_t held = session.SnapshotLines().size();
+  session.RequestOlderHostHistory();
+  for (int frame = 0; frame < 2; ++frame) {
+    shell.Render(canvas.renderer(), 1280, 720);
+    (void)shell.ConsumePendingRenderInvalidation();
+  }
+  Expect(session.SnapshotLines().size() > held, "older lines were prepended");
+  Expect(TerminalRowText(session, WorkspaceShellTestAccess::ActiveTerminalScrollRow(shell)).rfind("old 1400", 0) == 0,
+         "the view still starts at old 1400, not at [" +
+             TerminalRowText(session, WorkspaceShellTestAccess::ActiveTerminalScrollRow(shell)) + "]");
+  const std::string selected = WorkspaceShellTestAccess::ActiveTerminalSelectedText(shell);
+  Expect(selected == "old 1401", "the selection kept its line: [" + selected + "]");
+}
+
 void TestWorkspaceShellUiTerminalGeometryResolvesCells() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::EnsureTerminalTab(shell);
@@ -3899,6 +4004,10 @@ void RegisterWorkspaceShellTerminalTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellTerminalReverseVideoPaintsThePane);
   AddTest(tests, "WorkspaceShell/TerminalSelectionWashesCellsAndLineBreaks",
           TestWorkspaceShellTerminalSelectionWashesCellsAndLineBreaks);
+  AddTest(tests, "WorkspaceShell/TerminalTrimWhileScrolledBackKeepsTheViewAndSelection",
+          TestWorkspaceShellTerminalTrimWhileScrolledBackKeepsTheViewAndSelection);
+  AddTest(tests, "WorkspaceShell/TerminalOlderHistoryArrivingKeepsTheViewAndSelection",
+          TestWorkspaceShellTerminalOlderHistoryArrivingKeepsTheViewAndSelection);
   AddTest(tests, "WorkspaceShell/TerminalAlternateScreenDropsTheSelection",
           TestWorkspaceShellTerminalAlternateScreenDropsTheSelection);
   AddTest(tests, "WorkspaceShell/TerminalCursorTakesTheProgramsShape",
