@@ -30,6 +30,21 @@ def read(app: q.App, relative: str) -> str:
     return (app.project / relative).read_text()
 
 
+def read_if_there(app: q.App, relative: str) -> str | None:
+    """`relative`'s text, or None while it does not exist -- or cannot be read
+    yet. A wait on a file something else is replacing reads it through this:
+    git rewrites a file by unlinking it and creating it again (apply, checkout,
+    stash, pull), so it is briefly gone; std::filesystem::copy_file makes the
+    copy write-only and gives it the source's mode once its bytes are in, so a
+    copy in progress is unreadable."""
+    assert app.project is not None
+    path = app.project / relative
+    try:
+        return path.read_text() if path.is_file() else None
+    except PermissionError:
+        return None
+
+
 def open_file(app: q.App, relative: str, content: str | None = None) -> None:
     """Opens `relative` (writing `content` first when given) and waits until it
     is the active tab with its text loaded, then focuses the editor."""

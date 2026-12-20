@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Callable
 
 import microide_qa as q
-from flows_common import git, open_conflict, open_file, read, step, terminal_tabs, write
+from flows_common import (git, open_conflict, open_file, read, read_if_there, step, terminal_tabs,
+                          write)
 
 
 def _active_pane(app: q.App) -> dict:
@@ -368,7 +369,8 @@ def flow_selected_ranges(app: q.App) -> None:
                if not e["name"].endswith("/Cancel")]
     if confirm:
         app.click(*app.center(confirm[0]))
-        if not app.wait_until(lambda: "line thirty-five" not in read(app, "notes/ranges.txt"), 8.0,
+        if not app.wait_until(lambda: (now := read_if_there(app, "notes/ranges.txt")) is not None
+                              and "line thirty-five" not in now, 8.0,
                               "the revert in the working tree"):
             # What the app said about it, for a run that cannot be reproduced here
             # (CI's runner reverted nothing where every local run reverts).

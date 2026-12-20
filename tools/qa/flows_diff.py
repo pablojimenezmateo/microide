@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Callable
 
 import microide_qa as q
-from flows_common import dismiss, git, git_run, open_conflict, open_file, read, step, write
+from flows_common import dismiss, git, git_run, open_conflict, open_file, read, read_if_there, step, write
 from flows_coverage import palette
 
 BASE = "".join(f"line {i}\n" for i in range(1, 31))
@@ -417,7 +417,8 @@ def flow_diff_hunk_keys(app: q.App) -> None:
                         if e.get("label", "").startswith("Discard")), None)
         if app.expect(confirm is not None, "the discard prompt has Discard"):
             app.click(*app.center(confirm))
-            app.wait_until(lambda: "line THIRTY" not in read(app, "notes/hunks.txt"), 5.0, "the hunk to be discarded")
+            app.wait_until(lambda: (now := read_if_there(app, "notes/hunks.txt")) is not None
+                           and "line THIRTY" not in now, 5.0, "the hunk to be discarded")
             step(app, "discard the second change", 0.4)
             disk = read(app, "notes/hunks.txt")
             app.expect("line 30\n" in disk and "line FIVE\n" in disk,

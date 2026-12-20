@@ -15,7 +15,8 @@ import subprocess
 from typing import Callable
 
 import microide_qa as q
-from flows_common import close_tool_tab, dismiss, expect_cursors, expect_text, open_file, read, step
+from flows_common import (close_tool_tab, dismiss, expect_cursors, expect_text, open_file, read, read_if_there,
+                          step)
 from flows_lsp_debug import _lsp_ready, _require, _state
 
 
@@ -333,11 +334,11 @@ def flow_git_branches(app: q.App) -> None:
     if palette(app, "git: stash changes"):
         if (app.ui().get("prompt") or {}).get("kind") == "input":
             app.key("Return")
-        app.wait_until(lambda: read(app, "src/main.cpp") == original, 8.0, "the stash to revert the file")
+        app.wait_until(lambda: read_if_there(app, "src/main.cpp") == original, 8.0, "the stash to revert the file")
         app.wait_until(lambda: "// stashed" not in app.text(), 5.0, "the open buffer to reload the reverted file")
         app.expect(git(app, "stash", "list") != "", "the stash holds the change")
     if palette(app, "git: pop stash"):
-        app.wait_until(lambda: "// stashed" in read(app, "src/main.cpp"), 8.0, "the pop to restore the change")
+        app.wait_until(lambda: "// stashed" in (read_if_there(app, "src/main.cpp") or ""), 8.0, "the pop to restore the change")
         app.wait_until(lambda: "// stashed" in app.text(), 5.0, "the buffer to show it again")
         app.expect(git(app, "stash", "list") == "", "and the stash is empty")
 

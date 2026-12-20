@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import Callable
 
 import microide_qa as q
-from flows_common import active_title, dismiss, git, messages, open_file, read, step, write
+from flows_common import active_title, dismiss, git, messages, open_file, read, read_if_there, step, write
 
 
 def _rows(app: q.App) -> list[str]:
@@ -283,18 +283,6 @@ def flow_tree_cancel_transactions(app: q.App) -> None:
                    3.0, "the same buffer saves normally after canceled operations")
 
 
-def _maybe_read(app: q.App, relative: str) -> str | None:
-    """`relative`'s text, or None while it does not exist -- or cannot be read
-    yet: std::filesystem::copy_file makes the copy write-only and gives it the
-    source's mode once its bytes are in, so a copy in progress is unreadable."""
-    assert app.project is not None
-    path = app.project / relative
-    try:
-        return path.read_text() if path.is_file() else None
-    except PermissionError:
-        return None
-
-
 def flow_tree_clipboard(app: q.App) -> None:
     """The tree's Cut / Copy / Paste (TD-2026-10-18-359), by Ctrl+C/X/V and by the
     row's menu: a copy pasted beside its source is "name copy.ext", then "name
@@ -312,15 +300,15 @@ def flow_tree_clipboard(app: q.App) -> None:
         return
     app.key("ctrl+c")
     app.key("ctrl+v")
-    app.wait_until(lambda: _maybe_read(app, "clip/a copy.txt") == "alpha\n", 3.0, "Ctrl+C, Ctrl+V to copy a.txt beside itself")
-    app.expect(_maybe_read(app, "clip/a copy.txt") == "alpha\n", "a copy beside its source is 'a copy.txt'")
+    app.wait_until(lambda: read_if_there(app, "clip/a copy.txt") == "alpha\n", 3.0, "Ctrl+C, Ctrl+V to copy a.txt beside itself")
+    app.expect(read_if_there(app, "clip/a copy.txt") == "alpha\n", "a copy beside its source is 'a copy.txt'")
     _context(app, "a.txt", "Copy")
     _context(app, "a.txt", "Paste")
-    app.wait_until(lambda: _maybe_read(app, "clip/a copy 2.txt") == "alpha\n", 3.0, "the menu's Copy, Paste to copy again")
-    app.expect(_maybe_read(app, "clip/a copy 2.txt") == "alpha\n", "the next copy is 'a copy 2.txt'")
+    app.wait_until(lambda: read_if_there(app, "clip/a copy 2.txt") == "alpha\n", 3.0, "the menu's Copy, Paste to copy again")
+    app.expect(read_if_there(app, "clip/a copy 2.txt") == "alpha\n", "the next copy is 'a copy 2.txt'")
     _context(app, "dest", "Paste")
-    app.wait_until(lambda: _maybe_read(app, "clip/dest/a.txt") == "alpha\n", 3.0, "Paste on a folder")
-    app.expect(_maybe_read(app, "clip/dest/a.txt") == "alpha\n", "pasted into a folder, a copy keeps its name")
+    app.wait_until(lambda: read_if_there(app, "clip/dest/a.txt") == "alpha\n", 3.0, "Paste on a folder")
+    app.expect(read_if_there(app, "clip/dest/a.txt") == "alpha\n", "pasted into a folder, a copy keeps its name")
 
     # Cut a file with unsaved edits open, paste it into dest.
     open_file(app, "clip/a copy.txt")
@@ -331,12 +319,12 @@ def flow_tree_clipboard(app: q.App) -> None:
         return
     app.key("ctrl+x")
     app.settle(0.2)
-    app.expect(_maybe_read(app, "clip/a copy.txt") == "alpha\n", "cutting moves nothing yet")
+    app.expect(read_if_there(app, "clip/a copy.txt") == "alpha\n", "cutting moves nothing yet")
     _select(app, "dest")
     app.key("ctrl+v")
-    app.wait_until(lambda: _maybe_read(app, "clip/dest/a copy.txt") == "alpha\n", 3.0, "Ctrl+X, Ctrl+V to move the file")
+    app.wait_until(lambda: read_if_there(app, "clip/dest/a copy.txt") == "alpha\n", 3.0, "Ctrl+X, Ctrl+V to move the file")
     step(app, "move", 0.3)
-    app.expect(_maybe_read(app, "clip/dest/a copy.txt") == "alpha\n" and _maybe_read(app, "clip/a copy.txt") is None,
+    app.expect(read_if_there(app, "clip/dest/a copy.txt") == "alpha\n" and read_if_there(app, "clip/a copy.txt") is None,
                "the cut file moved, its saved bytes with it")
     tab = app.active_tab() or {}
     app.expect(tab.get("title") == "a copy.txt" and tab.get("dirty"), f"its open tab follows it, still dirty ({tab})")
@@ -352,7 +340,7 @@ def flow_tree_clipboard(app: q.App) -> None:
     app.key("ctrl+v")
     app.wait_until(lambda: any("into itself" in m for m in messages(app)), 3.0, "the refusal toast")
     app.expect(any("into itself" in m for m in messages(app)), f"moving a folder into itself says why ({messages(app)})")
-    app.expect(_maybe_read(app, "clip/dest/keep.txt") == "keep\n", "and moves nothing")
+    app.expect(read_if_there(app, "clip/dest/keep.txt") == "keep\n", "and moves nothing")
     dismiss(app)
 
 
@@ -401,14 +389,14 @@ def flow_tree_drag(app: q.App) -> None:
     x0, y0 = center("b c.txt")
     dx, dy = center("dest")
     app.drag(x0, y0, dx, dy, steps=10, modifiers=("ctrl",))
-    app.wait_until(lambda: _maybe_read(app, "drag/dest/b c.txt") == "beta\n", 3.0, "a Ctrl drop to copy into dest")
-    app.expect(_maybe_read(app, "drag/dest/b c.txt") == "beta\n" and _maybe_read(app, "drag/b c.txt") == "beta\n",
+    app.wait_until(lambda: read_if_there(app, "drag/dest/b c.txt") == "beta\n", 3.0, "a Ctrl drop to copy into dest")
+    app.expect(read_if_there(app, "drag/dest/b c.txt") == "beta\n" and read_if_there(app, "drag/b c.txt") == "beta\n",
                "a Ctrl drop on a folder copies the file there")
     x0, y0 = center("a.txt")
     dx, dy = center("dest")
     app.drag(x0, y0, dx, dy, steps=10)
-    app.wait_until(lambda: _maybe_read(app, "drag/dest/a.txt") == "alpha\n", 3.0, "a drop to move into dest")
-    app.expect(_maybe_read(app, "drag/dest/a.txt") == "alpha\n" and _maybe_read(app, "drag/a.txt") is None,
+    app.wait_until(lambda: read_if_there(app, "drag/dest/a.txt") == "alpha\n", 3.0, "a drop to move into dest")
+    app.expect(read_if_there(app, "drag/dest/a.txt") == "alpha\n" and read_if_there(app, "drag/a.txt") is None,
                "a drop on a folder moves the file there")
     app.expect(any(t["title"] == "a.txt" for t in app.editor_state()["groups"][1]["tabs"]),
                "and its open tab follows it")
@@ -483,8 +471,8 @@ def flow_tree_dotdot_folder(app: q.App) -> None:
     app.key("ctrl+c")
     _select(app, "..cache")
     app.key("ctrl+v")
-    app.wait_until(lambda: _maybe_read(app, "dd/..cache/x.txt") == "ex\n", 3.0, "a file pasted into ..cache")
-    app.expect(_maybe_read(app, "dd/..cache/x.txt") == "ex\n", "a file pasted into a ..cache folder lands there")
+    app.wait_until(lambda: read_if_there(app, "dd/..cache/x.txt") == "ex\n", 3.0, "a file pasted into ..cache")
+    app.expect(read_if_there(app, "dd/..cache/x.txt") == "ex\n", "a file pasted into a ..cache folder lands there")
     dismiss(app)
 
 

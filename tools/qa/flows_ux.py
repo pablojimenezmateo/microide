@@ -11,7 +11,7 @@ from typing import Callable
 
 import microide_qa as q
 from flows_common import (close_tool_tab, dismiss, expect_cursors, expect_text, git, messages, open_file,
-                          read, search_hit_names, step, terminal_tabs, tree_rows, write)
+                          read, read_if_there, search_hit_names, step, terminal_tabs, tree_rows, write)
 
 
 def _numbered(count: int, prefix: str = "line") -> str:
@@ -1146,7 +1146,7 @@ def flow_git_discard_all(app: q.App) -> None:
         confirm = prompt_button("Discard")
         if app.expect(confirm is not None, "the prompt has a Discard All button"):
             app.click(*app.center(confirm))
-            app.wait_until(lambda: read(app, "src/main.cpp") == original, 5.0, "the tracked file restored")
+            app.wait_until(lambda: read_if_there(app, "src/main.cpp") == original, 5.0, "the tracked file restored")
             app.wait_until(lambda: git(app, "status", "--porcelain") == "", 5.0, "git to be clean")
             step(app, "Discard All", 0.5)
             app.expect(git(app, "status", "--porcelain") == "", f"nothing is left changed ({git(app, 'status', '--porcelain')!r})")
@@ -1199,7 +1199,7 @@ def flow_git_discard(app: q.App) -> None:
         if confirm:
             app.click(*app.center(confirm))
             step(app, "confirm the discard", 0.5)
-            app.wait_until(lambda: read(app, "src/main.cpp") == original, 5.0, "the file restored on disk")
+            app.wait_until(lambda: read_if_there(app, "src/main.cpp") == original, 5.0, "the file restored on disk")
             app.wait_until(lambda: not any(e["name"] == "row:git/main.cpp" for e in app.elements("row")),
                            5.0, "main.cpp to leave the git view")
             app.send("open", "src/main.cpp")
@@ -1261,7 +1261,7 @@ def flow_git_remote(app: q.App) -> None:
         app.wait_until(lambda: "1\u2193" in _branch_label(app), 10.0,
                        f"Fetch to count the commit behind ({_branch_label(app)!r})")
     if _palette_contains(app, "git: pull"):
-        app.wait_until(lambda: "upstream line" in read(app, "README.md"), 10.0, "Pull to bring the commit in")
+        app.wait_until(lambda: "upstream line" in (read_if_there(app, "README.md") or ""), 10.0, "Pull to bring the commit in")
         app.send("open", "README.md")
         app.wait_until(lambda: "upstream line" in app.text(), 5.0, "the clean editor to reload the pulled file")
 
