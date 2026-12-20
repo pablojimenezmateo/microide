@@ -21,6 +21,7 @@ add_library(microide_mobile_core OBJECT
   src/mobile/AuthorizedKeys.cpp
   src/mobile/HostsRecord.cpp
   src/mobile/HostsStore.cpp
+  src/mobile/KeyFiles.cpp
 )
 target_include_directories(microide_mobile_core PRIVATE src)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")

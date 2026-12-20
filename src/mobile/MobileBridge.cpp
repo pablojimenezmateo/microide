@@ -16,6 +16,7 @@
 #include "mobile/BridgeText.h"
 #include "mobile/HostsRecord.h"
 #include "mobile/HostsStore.h"
+#include "mobile/KeyFiles.h"
 #include "mobile/KeyCheck.h"
 #include "mobile/SecretBytes.h"
 #include "mobile/SshKeys.h"
@@ -43,6 +44,14 @@ using microide::util::JsonArray;
 using microide::util::JsonObject;
 using microide::util::JsonValue;
 namespace mobile = microide::mobile;
+using mobile::IsKeyKind;
+using mobile::IsKeystoreKeyName;
+using mobile::KeyFile;
+using mobile::PublicKeys;
+using mobile::ReadKeyFile;
+using mobile::ReadPublicKeys;
+using mobile::WrappedKey;
+using mobile::WriteKeyFile;
 
 constexpr std::size_t kHostIdBytes = 16;
 
@@ -76,58 +85,6 @@ JsonValue HostKeyJson(const std::optional<mobile::HostKeyRefusal>& refusal) {
     return nullptr;
   }
   return JsonObject{{"hop", std::string(HopName(refusal->hop))}, {"pinned", refusal->pinned}, {"offered", refusal->offered}};
-}
-
-bool IsKeyKind(std::string_view kind) { return kind == "terminal" || kind == "background"; }
-
-std::filesystem::path KeyFile(std::string_view keys_dir, std::string_view kind, std::string_view extension) {
-  return std::filesystem::path(std::string(keys_dir)) / (std::string(kind) + std::string(extension));
-}
-
-constexpr std::size_t kMaxKeystoreKeyName = 64;
-
-bool IsKeystoreKeyName(std::string_view name) {
-  return !name.empty() && name.size() <= kMaxKeystoreKeyName &&
-         std::all_of(name.begin(), name.end(), [](char c) {
-           return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '.' || c == '_' || c == '-';
-         });
-}
-
-struct WrappedKey {
-  std::string keystore_key;
-  std::string wrapped;
-};
-
-std::optional<WrappedKey> ReadKeyFile(std::string_view keys_dir, std::string_view kind) {
-  std::optional<std::string> text = microide::util::ReadTextFile(KeyFile(keys_dir, kind, ".key"));
-  const std::size_t newline = text.has_value() ? text->find('\n') : std::string::npos;
-  if (newline == std::string::npos || !IsKeystoreKeyName(std::string_view(*text).substr(0, newline))) {
-    return std::nullopt;
-  }
-  return WrappedKey{.keystore_key = text->substr(0, newline), .wrapped = text->substr(newline + 1)};
-}
-
-bool WriteKeyFile(std::string_view keys_dir, std::string_view kind, std::string_view keystore_key,
-                  const mobile::SecretBytes& wrapped, std::error_code* error) {
-  std::string text;
-  text.reserve(keystore_key.size() + 1 + wrapped.view().size());
-  text.append(keystore_key).push_back('\n');
-  text.append(wrapped.view());
-  return microide::util::WriteTextFileAtomically(KeyFile(keys_dir, kind, ".key"), text, error);
-}
-
-struct PublicKeys {
-  std::string terminal;
-  std::string background;
-};
-
-std::optional<PublicKeys> ReadPublicKeys(std::string_view keys_dir) {
-  std::optional<std::string> terminal = microide::util::ReadTextFile(KeyFile(keys_dir, "terminal", ".pub"));
-  std::optional<std::string> background = microide::util::ReadTextFile(KeyFile(keys_dir, "background", ".pub"));
-  if (!terminal.has_value() || !background.has_value()) {
-    return std::nullopt;
-  }
-  return PublicKeys{.terminal = std::move(*terminal), .background = std::move(*background)};
 }
 
 std::optional<std::string> NewHostId() {

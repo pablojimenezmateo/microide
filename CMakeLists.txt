@@ -1844,6 +1844,7 @@ add_executable(microide_kernel_tests
   tests/WindowPresentationTests.cpp
   tests/AppDirectoriesTests.cpp
   tests/MobileHostsTests.cpp
+  tests/MobileKeyFilesTests.cpp
   $<TARGET_OBJECTS:microide_mobile_core>
 )
 target_include_directories(microide_kernel_tests PRIVATE src tests)
