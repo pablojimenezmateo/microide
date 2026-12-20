@@ -10,6 +10,7 @@
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
 #include "workspace/debug/DapProtocol.h"
+#include "workspace/debug/DebugPaneRegistry.h"
 #include "workspace/debug/DebugPaneSections.h"
 #include "workspace/debug/DebugVariablesModel.h"
 #include "workspace/debug/DebugViewModel.h"
@@ -474,6 +475,58 @@ void TestDebugPaneSectionHeadersInAShortPaneAreWholeOrAbsent() {
   render::SetPaintOverrunRecording(recording);
 }
 
+void TestDebugPaneRowsOfAShortPaneStayInsideTheirSection() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path source = MakeProject(root);
+  WorkspaceShell shell;
+  OpenDebugShell(shell, root, source);
+  SeedCallStack(shell, source, 6);
+  SeedVariables(shell, 8);
+  for (const std::size_t line : {3u, 9u, 27u}) {
+    WorkspaceShellTestAccess::ToggleBreakpointForTest(shell, source, line);
+  }
+  for (const DebugPaneMode mode : {DebugPaneMode::CallStack, DebugPaneMode::Variables, DebugPaneMode::Watch,
+                                   DebugPaneMode::Breakpoints}) {
+    WorkspaceShellTestAccess::SetDebugPaneSectionCollapsed(shell, mode, false);
+  }
+  const bool recording = render::PaintOverrunRecordingEnabled();
+  render::SetPaintOverrunRecording(true);
+  std::size_t rows_checked = 0;
+  for (int height = 150; height <= 520; height += 5) {
+    const std::string at = "in a window " + std::to_string(height) + " high ";
+    SoftwareCanvas canvas(kWindowWidth, height);
+    WorkspaceShellTestAccess::SetWindowSize(shell, kWindowWidth, height);
+    (void)render::TakePaintOverruns();
+    shell.Render(canvas.renderer(), kWindowWidth, height);
+    (void)shell.ConsumePendingRenderInvalidation();
+    const std::vector<render::PaintOverrun> overruns = render::TakePaintOverruns();
+    Expect(overruns.empty(), at + "the frame draws nothing outside its element (" +
+                                 (overruns.empty() ? std::string() : std::string(overruns.front().element)) + ")");
+    const workspace::DebugPaneSectionsLayout sections = WorkspaceShellTestAccess::DebugPaneSections(shell);
+    const util::JsonValue ui = WorkspaceShellTestAccess::ControlUi(shell);
+    for (const util::JsonValue& entry : ui["elements"].AsArray()) {
+      const std::string& name = entry["name"].AsString();
+      for (std::size_t i = 0; i < workspace::kDebugPaneSectionCount; ++i) {
+        const workspace::DebugPaneSurfaceSpec* spec = workspace::FindDebugPaneSurface(workspace::DebugPaneSectionAt(i));
+        if (spec == nullptr || !name.starts_with("debug-row:" + std::string(spec->id) + "/")) {
+          continue;
+        }
+        const auto& rect = entry["rect"].AsArray();
+        const SDL_FRect& body = sections.sections[i].body;
+        const double top = rect[1].AsDouble();
+        const double bottom = top + rect[3].AsDouble();
+        Expect(top >= body.y - 0.5 && bottom <= body.y + body.h + 0.5,
+               at + name + " (" + std::to_string(top) + " to " + std::to_string(bottom) + ") lies in its section's body (" +
+                   std::to_string(body.y) + " to " + std::to_string(body.y + body.h) + ") (soak d395dc632fad)");
+        ++rows_checked;
+      }
+    }
+  }
+  render::SetPaintOverrunRecording(recording);
+  Expect(rows_checked > 100, "the sweep saw rows to check (" + std::to_string(rows_checked) + ")");
+}
+
 using GlyphPaint = void (*)(SDL_Renderer*, const SDL_FRect&, SDL_Color);
 
 std::size_t GlyphSlotDifferences(DebugPaneMode mode, GlyphPaint expected) {
@@ -527,6 +580,8 @@ void RegisterDebugPaneRenderTests(std::vector<TestCase>& tests) {
           TestAPausedSessionShowsTheStackAndTheVariablesTogether);
   AddTest(tests, "DebugPaneRender/CollapsingAndExpandingSectionsRepaintsWithNoDamageRequest",
           TestCollapsingAndExpandingDebugSectionsRepaintsWithNoDamageRequest);
+  AddTest(tests, "DebugPaneRender/RowsOfAShortPaneStayInsideTheirSection",
+          TestDebugPaneRowsOfAShortPaneStayInsideTheirSection);
   AddTest(tests, "DebugPaneRender/SectionHeadersInAShortPaneAreWholeOrAbsent",
           TestDebugPaneSectionHeadersInAShortPaneAreWholeOrAbsent);
   AddTest(tests, "DebugPaneRender/AChangeInACollapsedSectionRepaintsOnlyItsCount",

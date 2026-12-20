@@ -16,6 +16,10 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **A short debug pane draws no row below its own edge.** A section left with
+  no room for a whole row still drew one, over the next section's header or
+  under the pane, and a click there reached a row that was not shown. A
+  section now shows only the rows it has room for.
 - **A remote host that asks for a sign-in at once still gets its sign-in
   terminal.** When the host refused the key before the project was on screen,
   the sign-in terminal was opened in the project being left and was gone once

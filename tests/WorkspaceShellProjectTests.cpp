@@ -5345,6 +5345,8 @@ void TestWorkspaceShellSettingsClickOnTheHeaderMissesTheRowScrolledBeneathIt() {
 void TestWorkspaceShellDebugPaneKeyboardRevealsAndPages() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "debug.enabled", "true"),
+         "the debug pane has room only when debug.enabled is on");
   WorkspaceShellTestAccess::FocusDebugPaneWatch(shell);
   for (int i = 0; i < 60; ++i) {
     WorkspaceShellTestAccess::AddDebugWatchExpressionForTest(shell, "expr_" + std::to_string(i));
@@ -5352,7 +5354,8 @@ void TestWorkspaceShellDebugPaneKeyboardRevealsAndPages() {
   const std::size_t rows = WorkspaceShellTestAccess::DebugWatchRowCount(shell);
   const int visible = WorkspaceShellTestAccess::DebugPaneVisibleRows(shell);
   Expect(visible > 0 && rows > static_cast<std::size_t>(visible) + 1,
-         "the watch fixture should overflow the pane");
+         "the watch fixture should overflow the pane (" + std::to_string(visible) + " of " + std::to_string(rows) +
+             " rows shown)");
   Expect(WorkspaceShellTestAccess::DebugPaneWatchScrollRow(shell) == 0,
          "the pane should start unscrolled");
 
@@ -5401,6 +5404,8 @@ void TestWorkspaceShellDebugCallStackKeyboardNavigates() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetProjectRoot(shell, root);
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "debug.enabled", "true"),
+         "the debug pane has room only when debug.enabled is on");
   WorkspaceShellTestAccess::FocusDebugPaneCallStack(shell);
 
   auto& exec = WorkspaceShellTestAccess::DebugExecution(shell);

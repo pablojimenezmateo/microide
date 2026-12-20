@@ -65,10 +65,10 @@ void WorkspaceShell::RevealDebugPaneSelection() {
   ProjectWorkspaceState& ps = context_.current_project_state;
   const DebugPaneMode section = ps.debug_pane.mode;
   const LogSurfaceLayout panel_layout = ComputeDebugPaneListLayout(*layout_state, section);
+  const int page = std::max(1, panel_layout.scroll.visible_rows);
   ps.debug_pane.scroll_rows[DebugPaneSectionIndex(section)] = ClampScrollRowToContent(
-      RevealedScrollRow(panel_layout.scroll.vertical_scroll, panel_layout.scroll.visible_rows,
-                        DebugPaneSelectedRow(ps, section)),
-      DebugPaneSectionRowCount(ps, section), panel_layout.scroll.visible_rows);
+      RevealedScrollRow(panel_layout.scroll.vertical_scroll, page, DebugPaneSelectedRow(ps, section)),
+      DebugPaneSectionRowCount(ps, section), page);
 }
 
 void WorkspaceShell::FocusDebugCallStackRow(std::size_t row) {
@@ -161,14 +161,14 @@ WorkspaceShell::LogSurfaceLayout WorkspaceShell::ComputeDebugPaneListLayout(cons
   panel_layout.text_y = panel_layout.content_rect.y + kDebugPaneRowBandLift;
   panel_layout.line_height = text_renderer_.LineHeight();
 
-  int visible_rows = 1;
-  if (panel_layout.line_height > 0.0f) {
-    visible_rows = std::max(1, static_cast<int>((panel_layout.content_rect.h + render::kSnapEdgeNoise) /
-                                                panel_layout.line_height));
-  }
+  const int whole_rows = panel_layout.line_height > 0.0f
+                             ? static_cast<int>((panel_layout.content_rect.h + render::kSnapEdgeNoise) /
+                                                panel_layout.line_height)
+                             : 0;
   const std::size_t line_count = DebugPaneSectionRowCount(ps, section);
-  panel_layout.scroll = ComputeScrollSurfaceLayout(panel_layout.content_rect, line_count, visible_rows,
+  panel_layout.scroll = ComputeScrollSurfaceLayout(panel_layout.content_rect, line_count, whole_rows,
                                                    ps.debug_pane.ScrollRow(section));
+  panel_layout.scroll.visible_rows = whole_rows;
   panel_layout.text_width =
       std::max(0.0f, panel_layout.content_rect.w - kDebugPaneTextInset * 2.0f -
                          (panel_layout.scroll.show_vertical ? kDebugPaneScrollbarTextReserve : 0.0f));
