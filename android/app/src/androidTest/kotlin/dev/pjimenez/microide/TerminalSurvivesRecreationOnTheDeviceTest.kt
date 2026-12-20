@@ -1,8 +1,10 @@
 package dev.pjimenez.microide
 
+import android.app.Activity
 import android.app.UiModeManager
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.geometry.Offset
@@ -15,6 +17,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import dev.pjimenez.microide.bridge.TerminalFrame
 import dev.pjimenez.microide.bridge.TerminalNative
 import dev.pjimenez.microide.ui.terminal.TerminalSettings
@@ -35,6 +40,7 @@ class TerminalSurvivesRecreationOnTheDeviceTest {
     val compose = createAndroidComposeRule<MainActivity>()
 
     private var rowWithHardwareKeyboard = false
+    private var nightSwitched = false
 
     @Before
     fun showTheKeyRow() {
@@ -44,9 +50,12 @@ class TerminalSurvivesRecreationOnTheDeviceTest {
 
     @After
     fun restore() {
-        TerminalSettings.setKeyRowWithHardwareKeyboard(compose.activity, rowWithHardwareKeyboard)
-        compose.activity.getSystemService(UiModeManager::class.java).setApplicationNightMode(UiModeManager.MODE_NIGHT_AUTO)
-        compose.runOnUiThread { compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        val last = compose.activity
+        TerminalSettings.setKeyRowWithHardwareKeyboard(last, rowWithHardwareKeyboard)
+        last.getSystemService(UiModeManager::class.java).setApplicationNightMode(UiModeManager.MODE_NIGHT_AUTO)
+        if (nightSwitched) {
+            awaitRecreated(last)
+        }
     }
 
     @Test
@@ -66,13 +75,19 @@ class TerminalSurvivesRecreationOnTheDeviceTest {
         tapRowKey("Ctrl")
         compose.onNodeWithContentDescription("Ctrl armed").assertExists()
 
-        compose.runOnUiThread { compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        val portrait = compose.activity
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            portrait.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
+        val landscape = awaitRecreated(portrait)
         val rotated = awaitTerminal(first)
         expectTheSameTerminal(handle, rotated, selected)
 
-        val night = compose.activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        compose.activity.getSystemService(UiModeManager::class.java)
+        val night = landscape.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        landscape.getSystemService(UiModeManager::class.java)
             .setApplicationNightMode(if (night) UiModeManager.MODE_NIGHT_NO else UiModeManager.MODE_NIGHT_YES)
+        nightSwitched = true
+        awaitRecreated(landscape)
         val rethemed = awaitTerminal(rotated)
         expectTheSameTerminal(handle, rethemed, selected)
         assertEquals("the top row is still the same line", selected, selectTopWord(handle))
@@ -110,6 +125,24 @@ class TerminalSurvivesRecreationOnTheDeviceTest {
         return value
     }
 
+    private fun awaitRecreated(previous: Activity): Activity {
+        val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+        val deadline = SystemClock.uptimeMillis() + RECREATION_TIMEOUT_MS
+        var stages = ""
+        while (true) {
+            var next: Activity? = null
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val previousStage = monitor.getLifecycleStageOf(previous)
+                val resumed = monitor.getActivitiesInStage(Stage.RESUMED).filter { it !== previous }
+                stages = "the previous $previous is $previousStage, the resumed others are $resumed"
+                next = resumed.singleOrNull()?.takeIf { previousStage == Stage.DESTROYED }
+            }
+            next?.let { return it }
+            check(SystemClock.uptimeMillis() < deadline) { "the activity was not recreated in $RECREATION_TIMEOUT_MS ms: $stages" }
+            SystemClock.sleep(RECREATION_POLL_MS)
+        }
+    }
+
     private fun awaitTerminal(previous: TerminalView?): TerminalView {
         var found: TerminalView? = null
         compose.waitUntil(10_000) {
@@ -127,5 +160,10 @@ class TerminalSurvivesRecreationOnTheDeviceTest {
         is TerminalView -> view
         is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { findTerminal(view.getChildAt(it)) }
         else -> null
+    }
+
+    private companion object {
+        const val RECREATION_TIMEOUT_MS = 20_000L
+        const val RECREATION_POLL_MS = 20L
     }
 }
