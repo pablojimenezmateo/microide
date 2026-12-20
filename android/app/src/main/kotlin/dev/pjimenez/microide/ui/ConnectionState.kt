@@ -34,7 +34,6 @@ fun LinkStatus?.advice(): String? =
         LinkState.Reconnecting -> "Nothing to do: it reconnects by itself."
         LinkState.Offline -> "Check the phone's network and that the host is up; it keeps trying."
         LinkState.Refused -> "Check the terminal key below: it shows the host's key to trust, or the lines the host needs."
-        LinkState.Incompatible -> "Install the same microide release on the phone and on the host, then connect again."
         else -> null
     }
 

@@ -310,9 +310,7 @@ bool RemoteServerClient::Handshake(const HelloRequest& hello, std::string* error
       Call(method::kServerHello, ToJson(hello), &why, std::chrono::seconds(30), &code);
   if (!reply.has_value()) {
     if (code == kErrorIncompatible) {
-      *error = "the host's microide-server refused this microide " +
-               (hello.release.empty() ? std::string("(unknown release)") : hello.release) +
-               " (protocol " + std::to_string(hello.protocol) + ")";
+      *error = DescribeRefusal(hello);
       incompatible_ = true;
       return false;
     }
@@ -326,7 +324,7 @@ bool RemoteServerClient::Handshake(const HelloRequest& hello, std::string* error
   }
   if (const auto incompatible =
           CheckProtocolCompatibility(hello.protocol, hello.min_protocol, hello.release,
-                                     parsed->protocol, parsed->min_protocol, parsed->release)) {
+                                     parsed->protocol, parsed->min_protocol, parsed->release, hello.profile)) {
     *error = *incompatible;
     incompatible_ = true;
     return false;

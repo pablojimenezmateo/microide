@@ -44,7 +44,12 @@ class ConnectionStateOnTheDeviceTest {
         root.deleteRecursively()
     }
 
-    private data class Shown(val status: LinkStatus?, val texts: List<String>, val actions: List<String>)
+    private data class Shown(
+        val status: LinkStatus?,
+        val texts: List<String>,
+        val actions: List<String>,
+        val absent: List<String> = emptyList(),
+    )
 
     @Test
     fun eachStateSaysWhatToDo() {
@@ -73,9 +78,10 @@ class ConnectionStateOnTheDeviceTest {
                 listOf("Connect"),
             ),
             Shown(
-                LinkStatus(LinkState.Incompatible, "the host's microide refused this microide 1.0 (protocol 3)"),
-                listOf("the host's microide refused this microide 1.0 (protocol 3).", "Install the same microide release on the phone and on the host"),
+                LinkStatus(LinkState.Incompatible, "this app 1.0 (protocol 3) is too old for the host's microide-server 1.2 (protocol 5): update the app"),
+                listOf("this app 1.0 (protocol 3) is too old for the host's microide-server 1.2 (protocol 5): update the app."),
                 listOf("Connect"),
+                absent = listOf("Install the same microide release"),
             ),
             Shown(LinkStatus(LinkState.Stopped), listOf("Disconnected."), listOf("Connect")),
         )
@@ -87,6 +93,9 @@ class ConnectionStateOnTheDeviceTest {
             compose.waitForIdle()
             for (text in expected.texts) {
                 compose.onNodeWithText(text, substring = true).assertExists("${expected.status?.state}: $text")
+            }
+            for (text in expected.absent) {
+                compose.onNodeWithText(text, substring = true).assertDoesNotExist()
             }
             for (action in everyAction) {
                 val count = compose.onAllNodesWithText(action).fetchSemanticsNodes().size

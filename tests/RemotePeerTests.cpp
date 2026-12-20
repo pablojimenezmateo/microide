@@ -113,7 +113,7 @@ void TestHelloRoundTripsAndValidates() {
   Expect(with_cap.has_value() && with_cap->settings.max_manifest_files == 250'000,
          "the content-set cap round-trips: " + error);
   const auto older = remote::HelloRequestFromJson(
-      *util::ParseJson(R"({"protocol":1,"min_protocol":1,"release":"x","settings":{"backfill_inflight_bytes":0}})"),
+      *util::ParseJson(R"({"protocol":1,"min_protocol":1,"release":"x","settings":{"backfill_inflight_bytes":0},"profile":"desktop"})"),
       &error);
   Expect(older.has_value() && older->settings.max_manifest_files == 0, "an older client names no cap");
   Expect(remote::EffectiveMaxManifestFiles(0) == remote::kDefaultMaxManifestFiles &&
@@ -134,7 +134,7 @@ void TestHelloRoundTripsAndValidates() {
   };
   Expect(bad(R"({"protocol":1,"min_protocol":1})"), "a missing release is refused");
   Expect(bad(R"({"protocol":"1","min_protocol":1,"release":"x"})"), "a string version is refused");
-  Expect(bad(R"({"protocol":1,"min_protocol":2,"release":"x"})"), "min above protocol is refused");
+  Expect(bad(R"({"protocol":1,"min_protocol":2,"release":"x","profile":"desktop"})"), "min above protocol is refused");
   Expect(bad(R"({"protocol":0,"min_protocol":0,"release":"x"})"), "version 0 is refused");
   Expect(bad(std::string(R"({"protocol":1,"min_protocol":1,"release":")") + std::string(100, 'x') +
              "\"}"),
@@ -166,16 +166,62 @@ void TestReleaseOrderingIsNumericAndRefusesTheUnparseable() {
 }
 
 void TestCompatibilityNamesBothReleases() {
-  Expect(!remote::CheckProtocolCompatibility(3, 2, "2.14", 2, 1, "2.12").has_value(),
+  Expect(!remote::CheckProtocolCompatibility(3, 2, "2.14", 2, 1, "2.12", remote::ClientProfile::Desktop).has_value(),
          "a newer client and an older server whose wire still fits are compatible");
-  const auto too_old = remote::CheckProtocolCompatibility(3, 3, "2.14", 2, 1, "2.12");
+  const auto too_old = remote::CheckProtocolCompatibility(3, 3, "2.14", 2, 1, "2.12", remote::ClientProfile::Desktop);
   Expect(too_old.has_value() && too_old->find("2.12") != std::string::npos &&
              too_old->find("2.14") != std::string::npos &&
              too_old->find("too old for this microide") != std::string::npos,
          "a server below the client's floor is reported, naming both releases");
-  const auto client_old = remote::CheckProtocolCompatibility(1, 1, "2.10", 4, 3, "2.20");
+  const auto client_old = remote::CheckProtocolCompatibility(1, 1, "2.10", 4, 3, "2.20", remote::ClientProfile::Desktop);
   Expect(client_old.has_value() && client_old->find("this microide 2.10") != std::string::npos,
          "and so is a client below the server's floor");
+}
+
+void TestAHelloNamesItsProfile() {
+  std::string error;
+  const auto round_trip = [&](const remote::HelloRequest& hello) {
+    return remote::HelloRequestFromJson(*util::ParseJson(util::SerializeJson(remote::ToJson(hello))), &error);
+  };
+  const auto phone = round_trip(remote::MobileHello("3.1.0"));
+  Expect(phone.has_value() && phone->profile == remote::ClientProfile::Mobile && phone->release == "3.1.0" &&
+             phone->protocol == remote::kProtocolVersion &&
+             phone->min_protocol == remote::kMinServerProtocolForMobile,
+         "a phone's hello says mobile and carries the phone's own minimum for servers: " + error);
+  const auto desktop = round_trip(remote::HelloRequest{.release = "3.1.0"});
+  Expect(desktop.has_value() && desktop->profile == remote::ClientProfile::Desktop, "a desktop's says desktop");
+  error.clear();
+  const auto unnamed = remote::HelloRequestFromJson(
+      *util::ParseJson(R"({"protocol":1,"min_protocol":1,"release":"x"})"), &error);
+  Expect(!unnamed.has_value() && error == "profile must be desktop or mobile",
+         "a hello that names no profile is refused: " + error);
+  for (const std::string_view profile : {R"("tablet")", R"("Mobile")", "1"}) {
+    error.clear();
+    const auto refused = remote::HelloRequestFromJson(
+        *util::ParseJson(R"({"protocol":1,"min_protocol":1,"release":"x","profile":)" + std::string(profile) + "}"),
+        &error);
+    Expect(!refused.has_value() && error == "profile must be desktop or mobile",
+           [&] { return "an unknown profile is refused: " + std::string(profile) + " -> " + error; });
+  }
+}
+
+void TestAPhoneSaysWhichSideIsTooOldAndWhatToUpdate() {
+  Expect(remote::CheckProtocolCompatibility(6, 6, "3.0.0", 8, 7, "3.2.0", remote::ClientProfile::Mobile) ==
+             "this app 3.0.0 (protocol 6) is too old for the host's microide-server 3.2.0 (protocol 8): "
+             "update the app",
+         "an app below the server's mobile minimum is told to update the app");
+  Expect(remote::CheckProtocolCompatibility(8, 7, "3.2.0", 6, 6, "3.0.0", remote::ClientProfile::Mobile) ==
+             "the host's microide-server 3.0.0 (protocol 6) is too old for this app 3.2.0 (protocol 8): "
+             "open the host once from microide on a PC to update it",
+         "a server below the app's minimum is updated from a PC, which installs its own");
+  Expect(remote::DescribeRefusal(remote::MobileHello("3.1.0")) ==
+             "the host's microide-server refused this app 3.1.0 (protocol " +
+                 std::to_string(remote::kProtocolVersion) +
+                 "): update the app and microide on the PC to the same release",
+         "a refusal without a reply to judge says only what is known");
+  Expect(remote::DescribeRefusal(remote::HelloRequest{.protocol = 3, .release = ""}) ==
+             "the host's microide-server refused this microide unknown (protocol 3)",
+         "a desktop's refusal keeps its words");
 }
 
 struct Pair {
@@ -383,6 +429,9 @@ void RegisterRemotePeerTests(std::vector<TestCase>& tests) {
           TestHeartbeatAnswerResetsMissesAndMeasuresRtt);
   AddTest(tests, "RemotePeer/HelloRoundTripsAndValidates", TestHelloRoundTripsAndValidates);
   AddTest(tests, "RemotePeer/CompatibilityNamesBothReleases", TestCompatibilityNamesBothReleases);
+  AddTest(tests, "RemotePeer/AHelloNamesItsProfile", TestAHelloNamesItsProfile);
+  AddTest(tests, "RemotePeer/APhoneSaysWhichSideIsTooOldAndWhatToUpdate",
+          TestAPhoneSaysWhichSideIsTooOldAndWhatToUpdate);
   AddTest(tests, "RemotePeer/MinimumProtocolVersionIsADeliberateChoice",
           TestMinimumProtocolVersionIsADeliberateChoice);
   AddTest(tests, "RemotePeer/ReleaseOrderingIsNumericAndRefusesTheUnparseable",

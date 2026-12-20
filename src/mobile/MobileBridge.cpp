@@ -250,7 +250,7 @@ MiLink::MiLink(std::string hosts_path, std::string host_id, microide::mobile::Se
                      const std::shared_ptr<microide::project::remote::StreamCancel>& cancel) {
                 return OpenSavedHostStream(*this, command, cancel);
               },
-          .hello = microide::project::remote::HelloRequest{.release = MICROIDE_VERSION, .root = {}, .settings = {}}},
+          .hello = microide::project::remote::MobileHello(MICROIDE_VERSION)},
       [this](const microide::project::remote::RemoteStreamLink::Status&) { wake.Wake(); });
 }
 

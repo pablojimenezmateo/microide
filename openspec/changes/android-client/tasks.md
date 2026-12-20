@@ -13,7 +13,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 
 ## 2. Server and protocol groundwork (desktop repo, no Android code)
 
-- [ ] 2.1 `profile` in `server/hello`; the mobile minimum on the server and the server minimum on the mobile client; messages that say which side is too old
+- [x] 2.1 `profile` in `server/hello`; the mobile minimum on the server and the server minimum on the mobile client; messages that say which side is too old
 - [ ] 2.2 The mobile profile's method list in the kernel and the recorded-frames compatibility test, both directions
 - [ ] 2.3 `attach --scope background`: the scope comes from the attach process, the server refuses every method outside it; tests for each refused family
 - [ ] 2.4 Server-wide terminal listing with attached clients and their device names

@@ -50,6 +50,32 @@ util::JsonValue SettingsJson(const HelloSettings& settings) {
   return util::JsonValue(std::move(object));
 }
 
+constexpr std::string_view kDesktopProfile = "desktop";
+constexpr std::string_view kMobileProfile = "mobile";
+
+bool ReadProfile(const util::JsonValue& json, ClientProfile* out, std::string* error) {
+  const util::JsonValue& value = json["profile"];
+  if (value.IsString() && value.AsString() == kDesktopProfile) {
+    *out = ClientProfile::Desktop;
+    return true;
+  }
+  if (value.IsString() && value.AsString() == kMobileProfile) {
+    *out = ClientProfile::Mobile;
+    return true;
+  }
+  *error = "profile must be desktop or mobile";
+  return false;
+}
+
+std::string_view ClientName(ClientProfile profile) {
+  return profile == ClientProfile::Mobile ? "app" : "microide";
+}
+
+std::string Described(std::string_view release, std::int64_t protocol) {
+  return std::string(release.empty() ? std::string_view("unknown") : release) + " (protocol " +
+         std::to_string(protocol) + ")";
+}
+
 bool ReadSettings(const util::JsonValue& json, HelloSettings* out, std::string* error) {
   const util::JsonValue& settings = json["settings"];
   if (settings.IsNull()) {
@@ -72,6 +98,25 @@ bool ReadSettings(const util::JsonValue& json, HelloSettings* out, std::string* 
 
 }
 
+std::int64_t MinClientProtocol(ClientProfile profile) {
+  return profile == ClientProfile::Mobile ? kMinMobileClientProtocol : kMinProtocolVersion;
+}
+
+HelloRequest MobileHello(std::string release) {
+  return HelloRequest{.min_protocol = kMinServerProtocolForMobile,
+                      .release = std::move(release),
+                      .profile = ClientProfile::Mobile};
+}
+
+std::string DescribeRefusal(const HelloRequest& hello) {
+  std::string message = "the host's microide-server refused this " + std::string(ClientName(hello.profile)) +
+                        " " + Described(hello.release, hello.protocol);
+  if (hello.profile == ClientProfile::Mobile) {
+    message += ": update the app and microide on the PC to the same release";
+  }
+  return message;
+}
+
 std::int64_t EffectiveMaxManifestFiles(std::int64_t requested) {
   return requested <= 0 ? kDefaultMaxManifestFiles : std::min(requested, kMaxManifestFilesCeiling);
 }
@@ -89,6 +134,8 @@ util::JsonValue ToJson(const HelloRequest& hello) {
   object["release"] = util::JsonValue(hello.release);
   object["root"] = util::JsonValue(hello.root);
   object["settings"] = SettingsJson(hello.settings);
+  object["profile"] =
+      util::JsonValue(std::string(hello.profile == ClientProfile::Mobile ? kMobileProfile : kDesktopProfile));
   return util::JsonValue(std::move(object));
 }
 
@@ -127,7 +174,7 @@ std::optional<HelloRequest> HelloRequestFromJson(const util::JsonValue& json, st
       !ReadVersion(json, "min_protocol", &hello.min_protocol, error) ||
       !ReadString(json, "release", kMaxReleaseBytes, true, &hello.release, error) ||
       !ReadString(json, "root", kMaxRootBytes, false, &hello.root, error) ||
-      !ReadSettings(json, &hello.settings, error)) {
+      !ReadSettings(json, &hello.settings, error) || !ReadProfile(json, &hello.profile, error)) {
     return std::nullopt;
   }
   if (hello.min_protocol > hello.protocol) {
@@ -406,19 +453,18 @@ std::optional<std::string> CheckProtocolCompatibility(std::int64_t local_protoco
                                                       std::string_view local_release,
                                                       std::int64_t remote_protocol,
                                                       std::int64_t remote_min_protocol,
-                                                      std::string_view remote_release) {
-  const auto describe = [](std::string_view release, std::int64_t protocol) {
-    return std::string(release.empty() ? std::string_view("unknown") : release) +
-           " (protocol " + std::to_string(protocol) + ")";
-  };
+                                                      std::string_view remote_release,
+                                                      ClientProfile profile) {
+  const bool mobile = profile == ClientProfile::Mobile;
+  const std::string client =
+      "this " + std::string(ClientName(profile)) + " " + Described(local_release, local_protocol);
+  const std::string server = "the host's microide-server " + Described(remote_release, remote_protocol);
   if (remote_protocol < local_min_protocol) {
-    return "the host's microide-server " + describe(remote_release, remote_protocol) +
-           " is too old for this microide " + describe(local_release, local_protocol);
+    return server + " is too old for " + client +
+           (mobile ? ": open the host once from microide on a PC to update it" : "");
   }
   if (local_protocol < remote_min_protocol) {
-    return "this microide " + describe(local_release, local_protocol) +
-           " is too old for the host's microide-server " +
-           describe(remote_release, remote_protocol);
+    return client + " is too old for " + server + (mobile ? ": update the app" : "");
   }
   return std::nullopt;
 }

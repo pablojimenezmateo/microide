@@ -76,7 +76,7 @@ KeyCheckResult CheckKey(const Host& host, const SecretBytes& private_key, std::s
   }
   std::unique_ptr<SshStream> stream = std::move(std::get<std::unique_ptr<SshStream>>(opened));
   project::remote::StreamAttach attach = project::remote::AttachOverStream(
-      *stream, project::remote::HelloRequest{.release = std::string(release), .root = {}, .settings = {}});
+      *stream, project::remote::MobileHello(std::string(release)));
   KeyCheckResult result{.outcome = FromAttach(attach.outcome), .message = std::move(attach.message)};
   if (attach.client == nullptr) {
     result.exit = std::move(attach.exit);

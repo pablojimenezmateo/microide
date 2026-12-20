@@ -1087,9 +1087,143 @@ void TestAServerThatRefusesTheHelloMarksTheClientIncompatible() {
          "and the message speaks from the client's side: " + error);
 }
 
+util::JsonValue MobileHelloTo(std::string_view root, std::int64_t protocol, std::int64_t min_protocol) {
+  remote::HelloRequest hello = remote::MobileHello("0.9.0");
+  hello.protocol = protocol;
+  hello.min_protocol = min_protocol;
+  hello.root = std::string(root);
+  return remote::ToJson(hello);
+}
+
+void TestAPhoneOutsideTheWindowIsAnsweredAndGivenNothing() {
+  ShortServerDir dir;
+  StartServer(dir);
+  Client never_said_hello;
+  Expect(never_said_hello.Connect(dir.path()), "a client that never says hello connects");
+  std::optional<remote::RemotePeer::RpcError> unhelloed;
+  (void)never_said_hello.Ask(remote::method::kTreeManifest, util::JsonValue(util::JsonObject{}), &unhelloed);
+  Expect(unhelloed.has_value() && unhelloed->code == remote::kErrorInvalidParams &&
+             unhelloed->message == "no workspace: send server/hello with a root",
+         "a connection without a workspace is refused the manifest");
+
+  const struct {
+    std::string_view why;
+    std::int64_t protocol;
+    std::int64_t min_protocol;
+  } outside[] = {
+      {"an app below the server's mobile minimum", remote::kMinMobileClientProtocol - 1, 1},
+      {"an app whose minimum is above the server", remote::kProtocolVersion + 1, remote::kProtocolVersion + 1},
+  };
+  for (const auto& phone : outside) {
+    Client client;
+    Expect(client.Connect(dir.path()), "the phone connects");
+    std::optional<remote::RemotePeer::RpcError> error;
+    const auto reply = client.Ask(remote::method::kServerHello,
+                                  MobileHelloTo("/srv/outside", phone.protocol, phone.min_protocol), &error);
+    std::string why;
+    const auto hello = reply.has_value() ? remote::HelloReplyFromJson(*reply, &why) : std::nullopt;
+    Expect(!error.has_value() && hello.has_value() && hello->protocol == remote::kProtocolVersion &&
+               hello->min_protocol == remote::kMinMobileClientProtocol && !hello->release.empty() &&
+               hello->capabilities.empty(),
+           [&] {
+             return std::string(phone.why) + " is answered with the server's release, protocol and mobile " +
+                    "minimum, so the phone judges: " + (error ? error->message : why);
+           });
+    std::optional<remote::RemotePeer::RpcError> manifest;
+    (void)client.Ask(remote::method::kTreeManifest, util::JsonValue(util::JsonObject{}), &manifest);
+    Expect(manifest.has_value() && manifest->code == unhelloed->code && manifest->message == unhelloed->message,
+           [&] {
+             return std::string(phone.why) + " gets no root: the manifest is refused as without a hello: " +
+                    (manifest ? manifest->message : std::string("served"));
+           });
+  }
+
+  Client inside;
+  Expect(inside.Connect(dir.path()), "a phone inside the window connects");
+  const auto reply = inside.Ask(remote::method::kServerHello,
+                                MobileHelloTo("/srv/inside", remote::kProtocolVersion,
+                                              remote::kMinServerProtocolForMobile));
+  std::string why;
+  const auto hello = reply.has_value() ? remote::HelloReplyFromJson(*reply, &why) : std::nullopt;
+  Expect(hello.has_value() && hello->min_protocol == remote::kMinMobileClientProtocol &&
+             !hello->capabilities.empty(),
+         "a phone inside the window is served, told the mobile minimum: " + why);
+  const auto status = inside.Ask(remote::method::kServerStatus, util::JsonValue(util::JsonObject{}));
+  const std::string listed = status.has_value() ? util::SerializeJson(*status) : std::string();
+  Expect(listed.find("/srv/inside") != std::string::npos && listed.find("/srv/outside") == std::string::npos,
+         "and only its root is registered: " + listed);
+
+  Client unknown;
+  Expect(unknown.Connect(dir.path()), "a client of an unknown profile connects");
+  std::optional<remote::RemotePeer::RpcError> refused;
+  (void)unknown.Ask(remote::method::kServerHello,
+                    *util::ParseJson(R"({"protocol":7,"min_protocol":7,"release":"x","profile":"tablet"})"),
+                    &refused);
+  Expect(refused.has_value() && refused->code == remote::kErrorInvalidParams &&
+             refused->message == "profile must be desktop or mobile",
+         "an unknown profile is refused as invalid");
+}
+
+void TestAPhoneSaysWhichSideIsTooOld() {
+  ShortServerDir dir;
+  StartServer(dir);
+  const auto attach = [&](std::int64_t protocol, std::int64_t min_protocol, std::string* error) {
+    auto client = remote::RemoteServerClient::Create();
+    const int fd = platform::ConnectUnixSocket(remote::ServerSocketPath(dir.path()));
+    Expect(fd >= 0, "connects to the server");
+    remote::HelloRequest hello = remote::MobileHello("0.9.0");
+    hello.protocol = protocol;
+    hello.min_protocol = min_protocol;
+    return !client->ConnectFds(fd, fd, hello, error) && client->incompatible();
+  };
+  Client probe;
+  Expect(probe.Connect(dir.path()), "a desktop client connects");
+  const auto reply = probe.Ask(remote::method::kServerHello, Hello(""));
+  std::string error;
+  const auto served = reply.has_value() ? remote::HelloReplyFromJson(*reply, &error) : std::nullopt;
+  Expect(served.has_value() && !served->release.empty(), "the server names its release: " + error);
+  const std::string server = "the host's microide-server " + served->release + " (protocol " +
+                             std::to_string(remote::kProtocolVersion) + ")";
+  error.clear();
+  Expect(attach(remote::kMinMobileClientProtocol - 1, 1, &error) &&
+             error == "this app 0.9.0 (protocol " + std::to_string(remote::kMinMobileClientProtocol - 1) +
+                          ") is too old for " + server + ": update the app",
+         "an app below the server's window says it is the one to update: " + error);
+  error.clear();
+  Expect(attach(remote::kProtocolVersion + 1, remote::kProtocolVersion + 1, &error) &&
+             error == server + " is too old for this app 0.9.0 (protocol " +
+                          std::to_string(remote::kProtocolVersion + 1) +
+                          "): open the host once from microide on a PC to update it",
+         "a server below the app's window says the PC updates it: " + error);
+}
+
+void TestAPhoneRefusedWithoutAReplySaysOnlyWhatIsKnown() {
+  int pair[2] = {-1, -1};
+  Expect(::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0, "a socket pair");
+  remote::RemotePeer old_server;
+  old_server.OnRequest(remote::method::kServerHello, [&](std::uint64_t id, const util::JsonValue&) {
+    old_server.ReplyError(id, remote::kErrorIncompatible, "this microide 1.0 (protocol 1) is too old");
+  });
+  Expect(old_server.Start(pair[1], pair[1], {}), "the old server starts");
+  auto client = remote::RemoteServerClient::Create();
+  std::string error;
+  Expect(!client->ConnectFds(pair[0], pair[0], remote::MobileHello("3.1.0"), &error) && client->incompatible(),
+         "a server from before the window refuses the phone's hello");
+  Expect(error == "the host's microide-server refused this app 3.1.0 (protocol " +
+                      std::to_string(remote::kProtocolVersion) +
+                      "): update the app and microide on the PC to the same release",
+         "and the phone says what it knows, in its own words: " + error);
+  old_server.Stop();
+}
+
 void RegisterRemoteServerTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteServer/AServerThatRefusesTheHelloMarksTheClientIncompatible",
           TestAServerThatRefusesTheHelloMarksTheClientIncompatible);
+  AddTest(tests, "RemoteServer/APhoneOutsideTheWindowIsAnsweredAndGivenNothing",
+          TestAPhoneOutsideTheWindowIsAnsweredAndGivenNothing);
+  AddTest(tests, "RemoteServer/APhoneSaysWhichSideIsTooOld", TestAPhoneSaysWhichSideIsTooOld);
+  AddTest(tests, "RemoteServer/APhoneRefusedWithoutAReplySaysOnlyWhatIsKnown",
+          TestAPhoneRefusedWithoutAReplySaysOnlyWhatIsKnown);
   AddTest(tests, "RemoteServer/AConnectionThatDiesEarlyReportsWhatTheHostSaid",
           TestAConnectionThatDiesEarlyReportsWhatTheHostSaid);
   AddTest(tests, "RemoteServer/SocketDirIsCreatedPrivateAndBadModesAreRefused",

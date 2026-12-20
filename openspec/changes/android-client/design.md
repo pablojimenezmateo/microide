@@ -525,9 +525,22 @@ stay the same.
 - **A dropped connection is noticed at once.** When the ssh session ends, the
   pump shuts its end of the socket pair, so the client reads end of stream instead
   of waiting for three unanswered pings (about 6 s).
-- **Incompatible** says which side is too old only when the client judged; a server
-  refusal does not say (both sides run the same check and the server runs it
-  first). 2.1 adds the side to the refusal.
+- **Incompatible** says which side is too old and what to update. The phone's
+  hello says `"profile": "mobile"` (the desktop's says `desktop`; a hello without
+  one, or with any other value, is invalid params) and carries the phone's own minimum for servers
+  (`kMinServerProtocolForMobile`) as its `min_protocol`. The server answers a mobile
+  hello with its `min_protocol` for that profile (`kMinMobileClientProtocol`) and
+  does not refuse one outside that window. It replies with only its release,
+  protocol and that minimum, and registers no root and no settings, so a later
+  root-bound request is refused as on a connection that never said hello ("no
+  workspace"). The phone then judges both directions with both releases in hand:
+  "this app … is too old for the host's microide-server …: update the app", or
+  "the host's microide-server … is too old for this app …: open the host once from
+  microide on a PC to update it". A server from before this refuses the hello with
+  no reply to judge. The phone then says only what it knows: "the host's
+  microide-server refused this app …: update the app and microide on the PC to the
+  same release". The desktop profile keeps its refusal and its words: lockstep.
+  The profile adds no protocol version of its own.
 
 ## The jump hop
 
@@ -586,7 +599,7 @@ use-after-free the jump's timing decides). The app runs the hop itself instead:
   arrives, so nothing ticks); Try now asks at once. Refused points at the key check
   on the same page, which shows the host key to trust or the lines the host lacks.
   No server carries the kernel's text (open the host once from microide on a PC);
-  incompatible asks for the same release on both sides.
+  incompatible carries the kernel's text, which names the side to update.
 
 ## The look
 

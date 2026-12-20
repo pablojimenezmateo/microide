@@ -97,13 +97,21 @@ inline constexpr std::int64_t kMaxManifestFilesCeiling = 2'000'000;
 std::int64_t EffectiveMaxManifestFiles(std::int64_t requested);
 std::int64_t EffectiveBackfillInflightBytes(std::int64_t requested);
 
+enum class ClientProfile { Desktop, Mobile };
+inline constexpr std::int64_t kMinMobileClientProtocol = 7;
+inline constexpr std::int64_t kMinServerProtocolForMobile = 7;
+std::int64_t MinClientProtocol(ClientProfile profile);
+
 struct HelloRequest {
   std::int64_t protocol = kProtocolVersion;
   std::int64_t min_protocol = kMinProtocolVersion;
   std::string release;
   std::string root;
   HelloSettings settings;
+  ClientProfile profile = ClientProfile::Desktop;
 };
+HelloRequest MobileHello(std::string release);
+std::string DescribeRefusal(const HelloRequest& hello);
 
 struct PortRange {
   std::uint16_t low = 32768;
@@ -203,7 +211,8 @@ std::optional<std::string> CheckProtocolCompatibility(std::int64_t local_protoco
                                                       std::string_view local_release,
                                                       std::int64_t remote_protocol,
                                                       std::int64_t remote_min_protocol,
-                                                      std::string_view remote_release);
+                                                      std::string_view remote_release,
+                                                      ClientProfile profile);
 
 bool ReleaseIsOlder(std::string_view a, std::string_view b);
 

@@ -608,7 +608,7 @@ project::remote::RemoteStreamLink::Config LinkTo(const Fixture& fixture, const s
                                      const std::shared_ptr<project::remote::StreamCancel>& cancel) {
         return mobile::OpenLinkStream(SavedHost(fixture, id), key, command, cancel);
       },
-      .hello = project::remote::HelloRequest{.release = MICROIDE_VERSION, .root = {}, .settings = {}},
+      .hello = project::remote::MobileHello(MICROIDE_VERSION),
       .min_backoff = std::chrono::milliseconds(50),
       .max_backoff = std::chrono::milliseconds(200)};
 }

@@ -203,10 +203,18 @@ void RemoteServer::InstallHandlers(Connection& connection) {
                      connection.peer.ReplyError(id, remote::kErrorInvalidParams, error);
                      return;
                    }
+                   const std::int64_t min_protocol = remote::MinClientProtocol(hello->profile);
                    if (const auto incompatible = remote::CheckProtocolCompatibility(
-                           remote::kProtocolVersion, remote::kMinProtocolVersion,
+                           remote::kProtocolVersion, min_protocol,
                            config_.release, hello->protocol, hello->min_protocol,
-                           hello->release)) {
+                           hello->release, hello->profile)) {
+                     if (hello->profile == remote::ClientProfile::Mobile) {
+                       connection.peer.Reply(id, remote::ToJson(remote::HelloReply{
+                                                     .min_protocol = min_protocol,
+                                                     .release = config_.release,
+                                                     .daemon_epoch = epoch_}));
+                       return;
+                     }
                      connection.peer.ReplyError(id, remote::kErrorIncompatible, *incompatible);
                      return;
                    }
@@ -235,6 +243,7 @@ void RemoteServer::InstallHandlers(Connection& connection) {
                    connection.peer.SetFixedBulkWindow(static_cast<std::size_t>(backfill));
                    connection.peer.Reply(
                        id, remote::ToJson(remote::HelloReply{
+                               .min_protocol = min_protocol,
                                .release = config_.release,
                                .daemon_epoch = epoch_,
                                .capabilities = {"proc", "term", "tree", "watch", std::string(remote::method::kUploadCapability),
