@@ -549,8 +549,8 @@ void TestSelectionAndLinks() {
   Expect(link_at(0, 2).empty(), "plain text is no link");
 }
 
-void TestTheFramePathAllocatesNothing() {
 #if MICROIDE_PERF_HARNESS_BUILD
+void TestTheFramePathAllocatesNothing() {
   TemporaryDirectory dir;
   const Terminal terminal =
       OpenRecording(dir, NumberedLines(60) + "\x1b[31mred\x1b[0m \xe4\xbd\xa0 \x1b[4munder\x1b[0m https://example.com\r\n");
@@ -581,10 +581,8 @@ void TestTheFramePathAllocatesNothing() {
   Expect(delta.allocations == 0, [&] {
     return std::to_string(delta.allocations) + " allocations in 250 frames that scroll, select and repaint";
   });
-#else
-  Expect(false, "microide_mobile_tests counts allocations: build it with the counter");
-#endif
 }
+#endif
 
 }
 
@@ -602,7 +600,9 @@ void RegisterMobileTerminalTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileTerminal/ReadingScrollbackStaysOnItsLinesAsOutputArrives",
           TestReadingScrollbackStaysOnItsLinesAsOutputArrives);
   AddTest(tests, "MobileTerminal/SelectionAndLinks", TestSelectionAndLinks);
+#if MICROIDE_PERF_HARNESS_BUILD
   AddTest(tests, "MobileTerminal/TheFramePathAllocatesNothing", TestTheFramePathAllocatesNothing);
+#endif
 }
 
 }

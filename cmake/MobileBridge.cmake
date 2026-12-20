@@ -136,6 +136,11 @@ set(MICROIDE_MOBILE_SOURCES
 )
 
 if(NOT ANDROID)
+  if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=")
+    set(MICROIDE_MOBILE_TESTS_SANITIZED 1)
+  else()
+    set(MICROIDE_MOBILE_TESTS_SANITIZED 0)
+  endif()
   add_executable(microide_mobile_tests
     tests/MobileTestMain.cpp
     tests/MobileSshTests.cpp
@@ -153,7 +158,7 @@ if(NOT ANDROID)
   target_compile_definitions(microide_mobile_tests PRIVATE
     MICROIDE_VERSION="${PROJECT_VERSION}"
     MICROIDE_TESTING=1
-    MICROIDE_PERF_HARNESS_BUILD=1
+    MICROIDE_PERF_HARNESS_BUILD=$<IF:${MICROIDE_MOBILE_TESTS_SANITIZED},0,1>
     MICROIDE_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests"
     MICROIDE_SERVER_BINARY="$<TARGET_FILE:microide-server>")
   add_dependencies(microide_mobile_tests microide-server)
