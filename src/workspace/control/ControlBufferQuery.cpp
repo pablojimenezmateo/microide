@@ -56,6 +56,8 @@ util::JsonValue BuildControlBufferJson(const ControlActiveBuffer& active,
   object["tabSize"] = Int(viewport->tab_size());
   object["softTabs"] = util::JsonValue(viewport->soft_tabs());
   object["revision"] = util::JsonValue(static_cast<std::int64_t>(viewport->content_revision()));
+  object["undoDepth"] = Int(viewport->undo_depth());
+  object["redoDepth"] = Int(viewport->redo_depth());
   object["lineCount"] = Int(viewport->line_count());
   object["scrollLine"] = OneBased(viewport->scroll_line());
   object["visibleCount"] = Int(viewport->visible_lines());

@@ -90,6 +90,8 @@ class TextViewportUndoHistory {
   const Entry* TopUndoEntry() const { return undo_stack_.empty() ? nullptr : &undo_stack_.back(); }
   bool CanUndo() const { return !undo_stack_.empty(); }
   bool CanRedo() const { return !redo_stack_.empty(); }
+  std::size_t UndoDepth() const { return undo_stack_.size(); }
+  std::size_t RedoDepth() const { return redo_stack_.size(); }
   Entry PopUndo();
   Entry PopRedo();
   void PushUndo(Entry entry);

@@ -428,8 +428,15 @@ void TestBufferQuerySaysASaveIsPendingUntilItLands() {
   TestAccess::OpenFileInNewTab(fixture.shell, fixture.root / "pending.txt");
   TestAccess::SetFocusEditor(fixture.shell);
   Expect(TestAccess::HandleTextInput(fixture.shell, "x"), "the edit should be accepted");
-  Expect(!TestAccess::ControlQuery(fixture.shell, "buffer")["savePending"].AsBool(),
-         "an edited buffer nobody saved has no save pending");
+  util::JsonValue edited = TestAccess::ControlQuery(fixture.shell, "buffer");
+  Expect(!edited["savePending"].AsBool(), "an edited buffer nobody saved has no save pending");
+  Expect(edited["undoDepth"].AsInt() == 1 && edited["redoDepth"].AsInt() == 0,
+         "one edit is one entry to undo and none to redo");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "undo"), "undo should run");
+  edited = TestAccess::ControlQuery(fixture.shell, "buffer");
+  Expect(edited["undoDepth"].AsInt() == 0 && edited["redoDepth"].AsInt() == 1,
+         "the undone edit moved to the redo side");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "redo"), "redo should run");
 
   Expect(TestAccess::BeginSaveTab(fixture.shell, TestAccess::ActiveTabIndex(fixture.shell)), "the save should begin");
   util::JsonValue buffer = TestAccess::ControlQuery(fixture.shell, "buffer");

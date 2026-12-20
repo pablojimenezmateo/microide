@@ -137,6 +137,8 @@ class TextViewport {
     }
   }
   bool save_in_flight() const { return document_ != nullptr && document_->saves_in_flight > 0; }
+  std::size_t undo_depth() const { return document_ != nullptr ? document_->undo_history.UndoDepth() : 0; }
+  std::size_t redo_depth() const { return document_ != nullptr ? document_->undo_history.RedoDepth() : 0; }
   bool last_write_failed() const { return document_ != nullptr && document_->last_write_failed; }
   void NoteWriteRefused() {
     EnsureDocument();

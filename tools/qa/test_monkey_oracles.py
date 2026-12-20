@@ -808,7 +808,8 @@ class _UndoEditor:
             return {"lspRequestsInFlight": in_flight}
         assert verb == "buffer", verb
         answer = {"kind": self.kind, "path": "/w/CHANGELOG.md", "text": self.text,
-                  "revision": self.revision, "savePending": self.save_pending_answers > 0}
+                  "revision": self.revision, "savePending": self.save_pending_answers > 0,
+                  "undoDepth": self.at, "redoDepth": len(self.history) - 1 - self.at}
         if self.save_pending_answers > 0:
             self.save_pending_answers -= 1
             if self.save_pending_answers == 0:
@@ -2326,7 +2327,28 @@ class UndoAlgebraGuardTests(unittest.TestCase):
         app = _UndoEditor(["a", "ab", "abc"], at=2, redo_drops=True)
         oracle, found = self.check(app)
         self.assertEqual(found, [("undo", "2 undo(s) then 2 redo(s) changed the text of CHANGELOG.md (3 -> 2 chars)")])
-        self.assertEqual(oracle.evidence, {"undo-before.txt": b"abc", "undo-after.txt": b"ab"})
+        self.assertEqual(oracle.evidence, {
+            "undo-before.txt": b"abc", "undo-after.txt": b"ab",
+            "undo-steps.txt": b"before: revision 1 undo 2 redo 0\n"
+                              b"undo: revision 2 undo 1 redo 1\n"
+                              b"undo: revision 3 undo 0 redo 2\n"
+                              b"2 redo(s): revision 5 undo 2 redo 0\n"})
+
+    def test_a_binary_without_the_depths_leaves_them_out_of_the_steps(self):
+        app = _UndoEditor(["a", "ab"], at=1, redo_drops=True)
+        answer = app.query
+
+        def query(verb, args=None):
+            out = answer(verb, args)
+            for field in ("revision", "undoDepth", "redoDepth"):
+                out.pop(field, None)
+            return out
+        app.query = query
+        oracle, found = self.check(app, asked=1)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(oracle.evidence["undo-steps.txt"],
+                         b"before: revision - undo - redo -\nundo: revision - undo - redo -\n"
+                         b"1 redo(s): revision - undo - redo -\n")
 
     def test_only_the_undos_that_applied_are_redone(self):
         app = _UndoEditor(["a", "ab"], at=1)

@@ -364,13 +364,15 @@ charWidth`, `firstLineY + (r - firstRow + 0.5) * lineHeight`.
 
 **What the caret is in (`buffer`).** The focused group's active buffer (an editor, a
 compare tab's editable side, a merge result): `{available, kind, path, language,
-dirty, note, writeFailed, savePending, readOnly, softWrap, tabSize, softTabs, revision, lineCount, scrollLine,
+dirty, note, writeFailed, savePending, readOnly, softWrap, tabSize, softTabs, revision, undoDepth,
+redoDepth, lineCount, scrollLine,
 visibleCount, text, cursors, selectedText, folded, foldable}`. `dirty` says the buffer
 differs from its file; `note` that the file is a note, which saves itself and so is
 unsaved work (its tab's `dirty`) only once `writeFailed` says its last write failed. `savePending`
 says a save of the buffer has begun and not landed -- its formatter is still running or its
 write is in flight -- so the save's own edits (the formatting, the whitespace, newline and
-line-ending fixes) may still reach the text. `text` joins the lines
+line-ending fixes) may still reach the text. `undoDepth` and `redoDepth` count the history's
+entries on each side (the undo side keeps the newest 128). `text` joins the lines
 with `\n` (omitted with `textTruncated` past 1 MiB). `cursors` is every caret, the
 primary first, each `{line, column, anchorLine, anchorColumn, empty}` (1-based byte
 columns). `folded` lists the collapsed folds and `foldable` the fold ranges resolved

@@ -987,6 +987,7 @@ class UndoAlgebra:
         started = time.monotonic()
         k = 0
         revision = before.get("revision")
+        steps = [self._history_step("before", before)]
         for _ in range(asked):
             try:
                 app.send_line("undo")
@@ -995,6 +996,7 @@ class UndoAlgebra:
                 return []
             if now.get("path") != before.get("path") or now.get("kind") != before.get("kind"):
                 return []
+            steps.append(self._history_step("undo", now))
             if revision is None or now.get("revision") != revision:
                 k += 1
                 revision = now.get("revision")
@@ -1016,12 +1018,26 @@ class UndoAlgebra:
                 # text moved for a reason that is not undo or redo (soak
                 # d6710c671734, "churn 13\n" prepended between two undos).
                 return []
+            steps.append(self._history_step(f"{k} redo(s)", after))
             self.evidence = {"undo-before.txt": str(before["text"]).encode(),
-                             "undo-after.txt": str(after.get("text") or "").encode()}
+                             "undo-after.txt": str(after.get("text") or "").encode(),
+                             "undo-steps.txt": ("\n".join(steps) + "\n").encode()}
             return [("undo", f"{k} undo(s) then {k} redo(s) changed the text of "
                              f"{Path(before.get('path') or 'untitled').name} "
                              f"({len(before['text'])} -> {len(after.get('text') or '')} chars)")]
         return []
+
+    @staticmethod
+    def _history_step(label: str, reading: dict[str, Any]) -> str:
+        """One line of the finding's undo-steps.txt: the buffer's revision and
+        how many entries its history holds on each side after `label`. An undo
+        that applied moves one entry from the undo side to the redo side; a
+        revision that moved while the sides did not is an edit from somewhere
+        else, and a redo side that ends deeper than it began is a redo that
+        had been owed and did not run (soak d54631ea30df had neither a replay
+        nor a recording to say which)."""
+        return (f"{label}: revision {reading.get('revision', '-')}"
+                f" undo {reading.get('undoDepth', '-')} redo {reading.get('redoDepth', '-')}")
 
     def _lsp_answers_landed(self) -> bool:
         """Whether the app has no language-server request outstanding, waiting
