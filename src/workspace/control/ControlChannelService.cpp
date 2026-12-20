@@ -447,7 +447,7 @@ util::JsonValue ControlChannelService::HandleQuery(const std::string& verb,
   if (verb == "buffer") {
     const ControlActiveBuffer active =
         operations_.active_buffer ? operations_.active_buffer() : ControlActiveBuffer{};
-    return BuildControlBufferJson(active.viewport, active.kind);
+    return BuildControlBufferJson(active);
   }
   if (verb == "hit-test") {
     if (!operations_.window_hit_region || !args.IsObject() || !args.HasKey("x") ||

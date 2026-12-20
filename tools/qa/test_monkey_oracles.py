@@ -781,6 +781,16 @@ class _UndoEditor:
         # answered: it lands on the buffer as one new history entry when the
         # app next processes its answer.
         self.pending_edit: str | None = None
+        # How many more `buffer` answers say a save is on its way; when the
+        # last of them has been given the save lands, and its final-newline
+        # fix is one new history entry.
+        self.save_pending_answers = 0
+
+    def land_save(self) -> None:
+        self.history = self.history[:self.at + 1] + [self.text + "\n"]
+        self.at += 1
+        self.text += "\n"
+        self.revision += 1
 
     def land_pending_edit(self) -> None:
         if self.pending_edit is not None:
@@ -797,8 +807,13 @@ class _UndoEditor:
             self.land_pending_edit()
             return {"lspRequestsInFlight": in_flight}
         assert verb == "buffer", verb
-        return {"kind": self.kind, "path": "/w/CHANGELOG.md", "text": self.text,
-                "revision": self.revision}
+        answer = {"kind": self.kind, "path": "/w/CHANGELOG.md", "text": self.text,
+                  "revision": self.revision, "savePending": self.save_pending_answers > 0}
+        if self.save_pending_answers > 0:
+            self.save_pending_answers -= 1
+            if self.save_pending_answers == 0:
+                self.land_save()
+        return answer
 
     def churn(self, counter: int) -> None:
         """The file rewritten on disk and the clean buffer reloaded; the row
@@ -878,6 +893,30 @@ class UndoAlgebraTests(unittest.TestCase):
         oracle = monkey_oracles.UndoAlgebra(app, random.Random(0))
         self.assertEqual(oracle.check(asked=3), [])
         self.assertEqual(app.text, "v12 formatted")
+
+    def test_a_save_on_its_way_is_waited_for_and_its_fix_is_not_an_undo_bug(self) -> None:
+        # Soak 245c087519cd: Save All went out, the check read the buffer, and
+        # the save landed with its final newline before the undo. The undo took
+        # the newline back, the redo put it back, and the text was the saved
+        # text, compared with one read before the save landed.
+        app = _UndoEditor(["v0", "v1"], at=1)
+        app.save_pending_answers = 3
+        lines: list[str] = []
+        app.on_line = lines.append
+        oracle = monkey_oracles.UndoAlgebra(app, random.Random(0))
+        self.assertEqual(oracle.check(asked=1), [])
+        self.assertEqual(app.text, "v1\n")
+        self.assertEqual(lines, ["undo", "redo"], "the landed save is where the undos start")
+
+    def test_a_save_that_has_not_landed_in_time_ends_the_check(self) -> None:
+        app = _UndoEditor(["v0", "v1"], at=1)
+        app.save_pending_answers = 1 << 30
+        lines: list[str] = []
+        app.on_line = lines.append
+        oracle = monkey_oracles.UndoAlgebra(app, random.Random(0))
+        with mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 0.001):
+            self.assertEqual(oracle.check(asked=1), [])
+        self.assertEqual(lines, [], "nothing is undone under a save that may still edit the buffer")
 
     def test_a_redo_that_loses_text_is_still_reported(self) -> None:
         app = _UndoEditor(["v0", "v1", "v12"], at=2, redo_drops=True)
@@ -2349,7 +2388,7 @@ class UndoAlgebraGuardTests(unittest.TestCase):
                 out = answer(verb, args)
                 if verb == "buffer":
                     calls["n"] += 1
-                    if calls["n"] > 1:
+                    if calls["n"] > 2:  # after the save wait's and the check's first reading
                         out[field] = "elsewhere"
                 return out
             app.query = query
@@ -4305,7 +4344,7 @@ class UndoAlgebraEdgeTests(UndoAlgebraGuardTests):
             out = answer(verb, args)
             if verb == "buffer":
                 calls["n"] += 1
-                if calls["n"] == 4:
+                if calls["n"] == 5:  # the reading after the redos
                     out["path"] = "/w/elsewhere.md"
             return out
         app.query = query
@@ -4321,7 +4360,7 @@ class UndoAlgebraEdgeTests(UndoAlgebraGuardTests):
             if verb == "buffer":
                 out["path"] = ""
                 calls["n"] += 1
-                if calls["n"] == 4:
+                if calls["n"] == 5:  # the reading after the redos
                     del out["text"]
             return out
         app.query = query

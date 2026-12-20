@@ -864,7 +864,7 @@ def _task_children(task: Path) -> list[str]:
 def in_flight_after(app: Any, field: str, wait_s: float, query: str = "status") -> int | None:
     """What the app still counts in flight under `field` of the `query` query
     (`status`: `lspRequestsInFlight`, `dapRequestsInFlight`; `persistence`:
-    `fileWritesInFlight`) once it reaches none or `wait_s` (stretched by the
+    `fileWritesInFlight`; `buffer`: `savePending`) once it reaches none or `wait_s` (stretched by the
     slow factor) has passed; None when the app does not answer. A binary
     without the field -- an old finding's replay -- reads as none."""
     deadline = time.monotonic() + wait_s * q.SLOW_FACTOR
@@ -970,7 +970,7 @@ class UndoAlgebra:
         if ui.get("focus") != "editor" or (ui.get("overlay") or {}).get("visible") or ui.get("modal") \
                 or (ui.get("menu") or {}).get("open"):
             return []
-        if not self._lsp_answers_landed():
+        if not self._lsp_answers_landed() or not self._save_landed():
             return []  # an edit may still be on its way: not this rule's case
         try:
             before = app.query("buffer")
@@ -1029,6 +1029,15 @@ class UndoAlgebra:
         applied or dropped, so a format-document's edits are in the buffer once
         this is true."""
         return in_flight_after(self.app, "lspRequestsInFlight", LSP_ANSWER_WAIT_S) == 0
+
+    def _save_landed(self) -> bool:
+        """Whether no save of the buffer is on its way (`buffer.savePending`),
+        waiting up to FILE_WRITE_WAIT_S. A save edits the buffer when it lands
+        -- its formatter's result, the whitespace, newline and line-ending
+        fixes -- so a text read before that is not the text the undos start
+        from (soak 245c087519cd: Save All, then one undo and one redo of the
+        final newline the save had just added, 3 -> 4 chars)."""
+        return in_flight_after(self.app, "savePending", FILE_WRITE_WAIT_S, query="buffer") == 0
 
     def _churned_during_check(self, path: str | None, started: float) -> bool:
         """A write to `path` from outside the app, from the reload grace before

@@ -18,10 +18,10 @@ struct ControlBufferQueryOptions {
 struct ControlActiveBuffer {
   const editor::TextViewport* viewport = nullptr;
   const char* kind = "editor";
+  bool save_pending = false;
 };
 
-util::JsonValue BuildControlBufferJson(const editor::TextViewport* viewport,
-                                       const char* kind,
+util::JsonValue BuildControlBufferJson(const ControlActiveBuffer& active,
                                        const ControlBufferQueryOptions& options = {});
 
 }

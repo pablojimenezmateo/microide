@@ -422,6 +422,26 @@ void TestBufferQueryReportsTextCaretsAndFolds() {
          "fold-all should leave the query reporting the fold at line 1");
 }
 
+void TestBufferQuerySaysASaveIsPendingUntilItLands() {
+  UiFixture fixture;
+  WriteFile(fixture.root / "pending.txt", "one");
+  TestAccess::OpenFileInNewTab(fixture.shell, fixture.root / "pending.txt");
+  TestAccess::SetFocusEditor(fixture.shell);
+  Expect(TestAccess::HandleTextInput(fixture.shell, "x"), "the edit should be accepted");
+  Expect(!TestAccess::ControlQuery(fixture.shell, "buffer")["savePending"].AsBool(),
+         "an edited buffer nobody saved has no save pending");
+
+  Expect(TestAccess::BeginSaveTab(fixture.shell, TestAccess::ActiveTabIndex(fixture.shell)), "the save should begin");
+  util::JsonValue buffer = TestAccess::ControlQuery(fixture.shell, "buffer");
+  Expect(buffer["savePending"].AsBool(), "a save that has not landed is pending");
+  Expect(buffer["text"].AsString() == "xone", "the pending save's newline fix is not in the text yet");
+
+  TestAccess::SettleFileWrites(fixture.shell);
+  buffer = TestAccess::ControlQuery(fixture.shell, "buffer");
+  Expect(!buffer["savePending"].AsBool(), "a landed save is not pending");
+  Expect(buffer["text"].AsString() == "xone\n", "the landed save brought its newline fix: " + buffer["text"].AsString());
+}
+
 void TestUiQueryNamesWhereTypedTextGoes() {
   UiFixture fixture;
   Expect(TestAccess::ExecuteControlCommand(fixture.shell, "open alpha.cpp").ok, "a file opens");
@@ -1298,6 +1318,7 @@ void RegisterControlUiQueryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ControlUiQuery/ReportsTheModal", TestUiQueryReportsTheModal);
   AddTest(tests, "ControlUiQuery/TypingInTheTreeNavigates", TestTypingInTheTreeNavigates);
   AddTest(tests, "ControlUiQuery/NamesAreMadeUnique", TestUiNamesAreMadeUnique);
+  AddTest(tests, "ControlUiQuery/BufferSaysASaveIsPendingUntilItLands", TestBufferQuerySaysASaveIsPendingUntilItLands);
   AddTest(tests, "ControlUiQuery/BufferReportsTextCaretsAndFolds",
           TestBufferQueryReportsTextCaretsAndFolds);
   AddTest(tests, "ControlUiQuery/NamesWhereTypedTextGoes", TestUiQueryNamesWhereTypedTextGoes);

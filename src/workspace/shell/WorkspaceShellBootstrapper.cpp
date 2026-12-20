@@ -838,11 +838,13 @@ void WorkspaceShell::Bootstrapper::WireControlChannel() const {
             if (viewport == nullptr || viewport->is_placeholder()) {
               return {};
             }
+            const EditorGroup& group = shell->context_.current_project_state.focused_group();
             return ControlActiveBuffer{
                 .viewport = viewport,
                 .kind = shell->ActiveMergeTab() != nullptr     ? "merge"
                         : shell->ActiveCompareTab() != nullptr ? "compare"
                                                         : "editor",
+                .save_pending = group.has_active_tab() && TabSavePending(group.active_tab()),
             };
           },
           .output_channels = &shell->output_channels_,

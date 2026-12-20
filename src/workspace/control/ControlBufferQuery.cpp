@@ -36,19 +36,21 @@ util::JsonValue FoldJson(const editor::FoldRange& range) {
 
 }
 
-util::JsonValue BuildControlBufferJson(const editor::TextViewport* viewport, const char* kind,
+util::JsonValue BuildControlBufferJson(const ControlActiveBuffer& active,
                                        const ControlBufferQueryOptions& options) {
+  const editor::TextViewport* viewport = active.viewport;
   util::JsonObject object;
   object["available"] = util::JsonValue(viewport != nullptr);
   if (viewport == nullptr) {
     return util::JsonValue(std::move(object));
   }
-  object["kind"] = util::JsonValue(std::string(kind));
+  object["kind"] = util::JsonValue(std::string(active.kind));
   object["path"] = util::JsonValue(viewport->path().generic_string());
   object["language"] = util::JsonValue(viewport->language_id());
   object["dirty"] = util::JsonValue(viewport->dirty());
   object["note"] = util::JsonValue(project::notes::IsNote(viewport->path()));
   object["writeFailed"] = util::JsonValue(viewport->last_write_failed());
+  object["savePending"] = util::JsonValue(active.save_pending);
   object["readOnly"] = util::JsonValue(viewport->read_only());
   object["softWrap"] = util::JsonValue(viewport->soft_wrap());
   object["tabSize"] = Int(viewport->tab_size());
