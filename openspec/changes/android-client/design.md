@@ -284,6 +284,40 @@ go under the user's home on the dev machine. The emulator runs headless on KVM.
 Neither lane joins the soak at first. The APK is built and signed by a script the
 user runs; nothing publishes it.
 
+### D10. Signing the APK
+
+The release key is a plain Android keystore file (PKCS12, as `keytool` makes by
+default) that the user creates and keeps outside the repository. Its password is
+typed at signing time. Nothing wraps it in GPG, and nothing stores the password.
+
+`tools/android/sign-apk.py <keystore>` signs the release APK:
+- The keystore path is its one argument. It has no default, so no path inside the
+  repository and nothing under `~/.gnupg` is ever read, listed or assumed.
+- It builds the unsigned release APK (`assembleRelease`; the app declares no
+  signing config), aligns it with `zipalign`, and signs it with `apksigner sign
+  --ks <keystore> --ks-pass stdin`. The key's password is the keystore's: PKCS12
+  has one.
+- The password is read from the terminal without echo (`getpass`) and written to
+  apksigner's standard input through a pipe. It is never on a command line, in
+  the environment of a child, or in a file. The script holds it only in its own
+  process and waits for apksigner to exit before it returns.
+- A missing or unreadable keystore, or a wrong password, ends the script with
+  apksigner's own message and no signed APK. Signing is the script's only job,
+  so it fails rather than skipping.
+- It prints the signed APK's path and the signing certificate's SHA-256 digest
+  (`apksigner verify --print-certs`). The digest is public, and it is the value
+  the user compares when installing an update.
+
+The script's test never touches real key material:
+- it makes a throwaway keystore with `keytool -genkeypair` in a temporary
+  directory, with a known password fed on stdin;
+- it runs the script with that password on stdin, which is not a terminal there;
+- it checks that `apksigner verify` accepts the result;
+- with a stand-in apksigner that records what it was given, it checks that the
+  password reached it on stdin and appears in neither its arguments nor its
+  environment.
+The user makes the real keystore; no agent creates, reads or moves it.
+
 ## Spike outcome (task group 1, 2026-12-19)
 
 Evidence, scripts and logs stay under `build/wt-android/build/` (spike code, thrown

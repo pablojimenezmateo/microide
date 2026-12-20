@@ -56,7 +56,18 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 - [ ] 4.6 Drop, network change and reattach without losing output
 - [ ] 4.7 Attention: the setting, the foreground service, one notification per terminal, the same marks in the list; battery measured over a working day and recorded
 - [ ] 4.8 QA flows on the emulator against a private sshd, with a desktop client attached to the same terminal
-- [ ] 4.9 Signed APK script, install notes, first version to the user
+- [ ] 4.9 Signed APK (D10), after the android-client series lands:
+  - [ ] 4.9a `tools/android/sign-apk.py <keystore>`: assembleRelease, zipalign,
+    apksigner with `--ks-pass stdin`. The password is typed without echo and goes
+    to apksigner through a pipe only. The script prints the APK path and the
+    certificate's SHA-256.
+  - [ ] 4.9b Its test: a throwaway keystore in a temp dir; the signed APK
+    verifies; the password reaches a stand-in apksigner on stdin only, never in
+    its argv or environment.
+  - [ ] 4.9c Install notes in `dev-docs/platform/`: making the keystore
+    (keytool, the user's own step), signing, sideloading, checking the digest.
+  - [ ] 4.9d The first version to the user: the user signs it with their own
+    keystore.
 - [ ] 4.10 Later: IME composing text (CJK), right-to-left text, TalkBack beyond tapping the row's keys, arm64 builds and a real phone
 
 ## 5. Notes (after desktop notes sync has landed)
