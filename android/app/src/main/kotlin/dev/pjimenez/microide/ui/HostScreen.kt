@@ -18,6 +18,7 @@ import dev.pjimenez.microide.bridge.KeyCheck
 import dev.pjimenez.microide.bridge.KeyKind
 import dev.pjimenez.microide.bridge.KeyRing
 import dev.pjimenez.microide.bridge.KeystoreKeys
+import dev.pjimenez.microide.bridge.NamedKey
 import dev.pjimenez.microide.ui.theme.CodeBlock
 import dev.pjimenez.microide.ui.theme.CopyAction
 import dev.pjimenez.microide.ui.theme.Line
@@ -43,6 +44,13 @@ private sealed interface CheckState {
 
 private fun hopName(hop: Hop): String = if (hop == Hop.Jump) "the jump host" else "the host"
 
+private const val STAYS_LOCKED = "The terminal key stays locked until you unlock it."
+
+private suspend fun unlockedKey(keys: KeyRing, kind: KeyKind, unlock: suspend () -> Boolean): NamedKey? {
+    val key = withContext(Dispatchers.IO) { keys.keystoreKey(kind) }
+    return if (KeystoreKeys.needsUnlock(key) && !unlock()) null else key
+}
+
 @Composable
 fun HostScreen(
     bridge: Bridge,
@@ -55,46 +63,6 @@ fun HostScreen(
 ) {
     var generation by remember { mutableIntStateOf(0) }
     val loaded = remember(generation) { load { bridge.hosts().firstOrNull { it.id == id } } }
-    var state by remember { mutableStateOf<CheckState>(CheckState.Idle) }
-    val scope = rememberCoroutineScope()
-    var opening by remember { mutableStateOf(false) }
-    var openFailure by remember { mutableStateOf<String?>(null) }
-
-    fun connect() {
-        openFailure = null
-        if (links.isOpen(id)) {
-            links.connect(id)
-            return
-        }
-        scope.launch {
-            opening = true
-            openFailure = attempt({ it }) {
-                val key = withContext(Dispatchers.IO) { keys.keystoreKey(KeyKind.Terminal) }
-                if (KeystoreKeys.needsUnlock(key) && !unlock()) {
-                    "The terminal key stays locked until you unlock it."
-                } else {
-                    links.adopt(id, withContext(Dispatchers.IO) { bridge.openLink(id, key) })
-                    null
-                }
-            }
-            opening = false
-        }
-    }
-
-    fun check(kind: KeyKind) {
-        scope.launch {
-            state = CheckState.Running(kind)
-            state = attempt({ CheckState.Failed(it) }) {
-                val key = withContext(Dispatchers.IO) { keys.keystoreKey(kind) }
-                if (KeystoreKeys.needsUnlock(key) && !unlock()) {
-                    CheckState.Failed("The terminal key stays locked until you unlock it.")
-                } else {
-                    CheckState.Done(kind, withContext(Dispatchers.IO) { bridge.checkKey(id, kind, key) })
-                }
-            }
-        }
-    }
-
     Page {
         val host = when (loaded) {
             is Loaded.Failed -> {
@@ -109,23 +77,67 @@ fun HostScreen(
         }
         Text(host.title(), color = LocalPalette.current.textPrimary, style = MaterialTheme.typography.titleLarge)
         Line(host.route(), Tone.Muted)
-        SectionTitle("Connection")
-        ConnectionState(links.status(id), opening, onConnect = ::connect, onDisconnect = { links.stop(id) })
-        openFailure?.let { Line(it, Tone.Error) }
-        SectionTitle("Check")
-        Row {
-            TextAction("Terminal key", enabled = state !is CheckState.Running) { check(KeyKind.Terminal) }
-            TextAction("Background key", enabled = state !is CheckState.Running) { check(KeyKind.Background) }
-        }
-        CheckResult(state, onTrust = { refusal, kind ->
-            attempt({ state = CheckState.Failed(it) }) {
-                bridge.pin(id, refusal.hop, refusal.offered)
-                generation++
-                check(kind)
-            }
-        })
+        HostConnection(bridge, keys, links, id, unlock)
+        HostCheck(bridge, keys, id, unlock, onPinned = { generation++ })
         SetUp(bridge, keys, host, device, onKeys)
     }
+}
+
+@Composable
+private fun HostConnection(bridge: Bridge, keys: KeyRing, links: HostLinks, id: String, unlock: suspend () -> Boolean) {
+    val scope = rememberCoroutineScope()
+    var opening by remember { mutableStateOf(false) }
+    var openFailure by remember { mutableStateOf<String?>(null) }
+
+    fun connect() {
+        openFailure = null
+        if (links.isOpen(id)) {
+            links.connect(id)
+            return
+        }
+        scope.launch {
+            opening = true
+            openFailure = attempt({ it }) {
+                val key = unlockedKey(keys, KeyKind.Terminal, unlock) ?: return@attempt STAYS_LOCKED
+                links.adopt(id, withContext(Dispatchers.IO) { bridge.openLink(id, key) })
+                null
+            }
+            opening = false
+        }
+    }
+
+    SectionTitle("Connection")
+    ConnectionState(links.status(id), opening, onConnect = ::connect, onDisconnect = { links.stop(id) })
+    openFailure?.let { Line(it, Tone.Error) }
+}
+
+@Composable
+private fun HostCheck(bridge: Bridge, keys: KeyRing, id: String, unlock: suspend () -> Boolean, onPinned: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var state by remember { mutableStateOf<CheckState>(CheckState.Idle) }
+
+    fun check(kind: KeyKind) {
+        scope.launch {
+            state = CheckState.Running(kind)
+            state = attempt({ CheckState.Failed(it) }) {
+                val key = unlockedKey(keys, kind, unlock) ?: return@attempt CheckState.Failed(STAYS_LOCKED)
+                CheckState.Done(kind, withContext(Dispatchers.IO) { bridge.checkKey(id, kind, key) })
+            }
+        }
+    }
+
+    SectionTitle("Check")
+    Row {
+        TextAction("Terminal key", enabled = state !is CheckState.Running) { check(KeyKind.Terminal) }
+        TextAction("Background key", enabled = state !is CheckState.Running) { check(KeyKind.Background) }
+    }
+    CheckResult(state, onTrust = { refusal, kind ->
+        attempt({ state = CheckState.Failed(it) }) {
+            bridge.pin(id, refusal.hop, refusal.offered)
+            onPinned()
+            check(kind)
+        }
+    })
 }
 
 @Composable
