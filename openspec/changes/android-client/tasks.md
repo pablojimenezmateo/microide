@@ -54,6 +54,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 - [ ] 4.7 Attention: the setting, the foreground service, one notification per terminal, the same marks in the list; battery measured over a working day and recorded
 - [ ] 4.8 QA flows on the emulator against a private sshd, with a desktop client attached to the same terminal
 - [ ] 4.9 Signed APK script, install notes, first version to the user
+- [ ] 4.10 Later: IME composing text (CJK), right-to-left text, TalkBack beyond tapping the row's keys, arm64 builds and a real phone
 
 ## 5. Notes (after desktop notes sync has landed)
 

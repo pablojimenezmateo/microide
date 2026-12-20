@@ -26,13 +26,18 @@ abstract class GeneratePalette : DefaultTask() {
         "diagnostic_error", "diagnostic_warning", "diagnostic_info", "diagnostic_hint",
     )
 
+    private val terminalRoles = listOf(
+        "terminal.foreground", "terminal.background", "terminal.selection",
+        "search_match", "search_match_active", "terminal.cursor",
+    ) + (0..15).map { "terminal.ansi$it" }
+
     private fun read(theme: File): Map<String, String> {
         val colours = theme.readLines()
             .map { it.trim() }
             .filter { it.isNotEmpty() && !it.startsWith("#") }
             .mapNotNull { line -> line.split(Regex("\\s+")).takeIf { it.size == 2 && it[1].startsWith("#") } }
             .associate { (role, hex) -> role to hex.removePrefix("#").lowercase() }
-        val missing = roles.filterNot { it in colours }
+        val missing = (roles + terminalRoles).filterNot { it in colours }
         check(missing.isEmpty()) { "${theme.name} has no ${missing.joinToString()}" }
         return colours
     }
@@ -42,6 +47,11 @@ abstract class GeneratePalette : DefaultTask() {
         val alpha = if (hex.length == 8) hex.substring(6) else "ff"
         return "0x" + (alpha + hex.substring(0, 6)).uppercase()
     }
+
+    private fun terminalColors(name: String, colours: Map<String, String>): String =
+        terminalRoles.joinToString(",\n", "internal val $name = intArrayOf(\n", ",\n)\n") { role ->
+            "    ${argb(colours.getValue(role))}.toInt()"
+        }
 
     private fun camel(role: String): String =
         role.split('_').mapIndexed { at, part -> if (at == 0) part else part.replaceFirstChar(Char::uppercase) }.joinToString("")
@@ -58,7 +68,8 @@ abstract class GeneratePalette : DefaultTask() {
         val kotlin = kotlinDir.get().asFile.resolve("dev/pjimenez/microide/ui/theme").apply { deleteRecursively(); mkdirs() }
         kotlin.resolve("ThemePalettes.kt").writeText(
             "package dev.pjimenez.microide.ui.theme\n\nimport androidx.compose.ui.graphics.Color\n\n" +
-                palette("darkPalette", dark) + "\n" + palette("lightPalette", light),
+                palette("darkPalette", dark) + "\n" + palette("lightPalette", light) + "\n" +
+                terminalColors("darkTerminalColors", dark) + "\n" + terminalColors("lightTerminalColors", light),
         )
         val res = resDir.get().asFile.apply { deleteRecursively() }
         for ((folder, colours) in listOf("values" to light, "values-night" to dark)) {
@@ -139,9 +150,12 @@ dependencies {
     implementation(libs.androidx.core.ktx)
 
     testImplementation(libs.junit)
+    debugImplementation(libs.compose.ui.test.manifest)
 
     androidTestImplementation(project(":probe"))
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
 }

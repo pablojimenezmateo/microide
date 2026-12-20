@@ -125,14 +125,20 @@ add_dependencies(microide_ssh microide_libssh)
 set(MICROIDE_MOBILE_SOURCES
   src/mobile/KeyCheck.cpp
   src/mobile/MobileBridge.cpp
+  src/mobile/RecordedTerminalHost.cpp
   src/mobile/SshKeys.cpp
   src/mobile/SshLink.cpp
+  src/mobile/TerminalBridge.cpp
+  src/mobile/TerminalKeys.cpp
+  src/mobile/TerminalScreen.cpp
 )
 
 if(NOT ANDROID)
   add_executable(microide_mobile_tests
     tests/MobileTestMain.cpp
     tests/MobileSshTests.cpp
+    tests/MobileTerminalTests.cpp
+    tests/perf/AllocationCounter.cpp
     tests/TestRunner.cpp
     tests/TestRunnerCli.cpp
     tests/TestSupport.cpp
@@ -145,6 +151,7 @@ if(NOT ANDROID)
   target_compile_definitions(microide_mobile_tests PRIVATE
     MICROIDE_VERSION="${PROJECT_VERSION}"
     MICROIDE_TESTING=1
+    MICROIDE_PERF_HARNESS_BUILD=1
     MICROIDE_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests"
     MICROIDE_SERVER_BINARY="$<TARGET_FILE:microide-server>")
   add_dependencies(microide_mobile_tests microide-server)
@@ -165,6 +172,7 @@ set_target_properties(microide_kernel microide_mobile_core PROPERTIES
 add_library(microide_mobile SHARED
   ${MICROIDE_MOBILE_SOURCES}
   src/mobile/JniBridge.cpp
+  src/mobile/JniTerminal.cpp
   $<TARGET_OBJECTS:microide_mobile_core>
   $<TARGET_OBJECTS:microide_kernel>
 )

@@ -50,7 +50,7 @@ private fun PinnedKey(label: String, fingerprint: String, onForget: () -> Unit) 
 }
 
 @Composable
-fun EditHostScreen(bridge: Bridge, host: Host?, onDone: () -> Unit) {
+fun EditHostScreen(bridge: Bridge, host: Host?, onDone: () -> Unit, onRemoved: () -> Unit) {
     val name = rememberTextFieldState(host?.name.orEmpty())
     val target = remember { EndpointFields(host?.target) }
     var throughJump by remember { mutableStateOf(host?.jump != null) }
@@ -98,7 +98,7 @@ fun EditHostScreen(bridge: Bridge, host: Host?, onDone: () -> Unit) {
         }
         if (host != null) {
             AskFirst("Remove", "Remove ${host.title()} and the keys trusted for it?", "Remove") {
-                runCatching { bridge.removeHost(host.id) }.onSuccess { onDone() }.onFailure { problem = it.shown() }
+                runCatching { bridge.removeHost(host.id) }.onSuccess { onRemoved() }.onFailure { problem = it.shown() }
             }
         }
     }

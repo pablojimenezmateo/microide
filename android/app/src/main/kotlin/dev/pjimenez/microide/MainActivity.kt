@@ -11,9 +11,11 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.ViewModelProvider
 import dev.pjimenez.microide.bridge.Bridge
 import dev.pjimenez.microide.bridge.KeyRing
 import dev.pjimenez.microide.ui.App
+import dev.pjimenez.microide.ui.AppState
 import dev.pjimenez.microide.ui.theme.MicroideTheme
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -26,9 +28,10 @@ class MainActivity : FragmentActivity() {
         val bridge = Bridge(filesDir, noBackupFilesDir)
         val keys = KeyRing(bridge)
         val device = Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
+        val state = ViewModelProvider(this)[AppState::class.java]
         setContent {
             MicroideTheme {
-                App(bridge, keys, device, ::unlock)
+                App(state, bridge, keys, device, ::unlock)
             }
         }
     }

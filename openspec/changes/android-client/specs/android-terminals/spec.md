@@ -15,11 +15,29 @@ Opening a terminal SHALL attach to it and claim its size, so the program is resi
 - **THEN** the phone shows the terminal at the phone's width with its scrollback, and the PC's tab says it is in use on the phone
 
 ### Requirement: The terminal is driven with a phone keyboard
-The terminal view SHALL take input from the soft keyboard and a hardware keyboard, and SHALL offer a key row with Esc, Tab, Ctrl, Alt, the arrows, Home, End, PgUp and PgDn, with Ctrl and Alt staying armed for the next key. It SHALL support paste, text selection with copy, opening a tapped link, and changing the font size.
+The terminal view SHALL take input from the soft and a hardware keyboard, and SHALL offer one scrollable key row with the keys a soft keyboard lacks: Esc, Tab, Ctrl, Alt, Shift, the arrows, Home, End, PgUp, PgDn, Ins, Del, F1 to F12, `|` `/` `-` `~`, and a key that shows or hides the soft keyboard. The bytes SHALL be the desktop's for the same key. It SHALL support paste, selection with copy, link taps and font size.
 
 #### Scenario: Interrupting a program
 - **WHEN** the user taps Ctrl in the key row and then types `c`
 - **THEN** the program receives Ctrl+C
+
+### Requirement: Modifiers in the key row are sticky
+One tap on Ctrl, Alt or Shift SHALL arm it for the next key, from the row or the soft keyboard; a second tap SHALL lock it until a third tap. Armed and locked SHALL look different. Modifiers SHALL combine with each other and with row keys. Arrows, PgUp, PgDn and Del SHALL repeat while held. With a hardware keyboard the row SHALL hide unless the user chose to show it.
+
+#### Scenario: A locked modifier stays
+- **WHEN** the user taps Ctrl twice, then types `a` and taps Left
+- **THEN** the program receives Ctrl+A and Ctrl+Left, and Ctrl is still locked
+
+#### Scenario: Shift with a row key
+- **WHEN** the user taps Shift and then Tab
+- **THEN** the program receives back-tab (`CSI Z`)
+
+### Requirement: Reading scrollback is not moved by output
+While the user reads the scrollback, new output, older history arriving and the scrollback cap trimming SHALL keep the same lines on screen. Typing or pasting SHALL return to the end. A paste SHALL be bracketed when the program asked for it, and a newline inside a paste SHALL NOT act as Enter per line.
+
+#### Scenario: Output while scrolled back
+- **WHEN** the user has scrolled back and the program prints more lines
+- **THEN** the lines on screen stay the same until the user types
 
 ### Requirement: A new terminal starts in a known folder
 Starting a terminal SHALL ask for one of the folders the host's server knows, or the home directory, and then for the login shell or one of the commands the user saved for that host.

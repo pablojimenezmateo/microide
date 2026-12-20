@@ -47,6 +47,7 @@ private val square = RoundedCornerShape(0.dp)
 @Composable
 fun MicroideTheme(content: @Composable () -> Unit) {
     val palette = if (isSystemInDarkTheme()) darkPalette else lightPalette
+    val terminalColors = if (isSystemInDarkTheme()) darkTerminalColors else lightTerminalColors
     val assets = LocalContext.current.assets
     val typography = remember(assets) { uiTypography(FontFamily(Font(UI_FONT_ASSET, assets))) }
     val base = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
@@ -70,7 +71,7 @@ fun MicroideTheme(content: @Composable () -> Unit) {
         error = palette.diagnosticError,
         onError = palette.chromeBackground,
     )
-    CompositionLocalProvider(LocalPalette provides palette) {
+    CompositionLocalProvider(LocalPalette provides palette, LocalTerminalColors provides terminalColors) {
         MaterialTheme(
             colorScheme = scheme,
             typography = typography,

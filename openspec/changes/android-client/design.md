@@ -170,10 +170,21 @@ desktop profile is unchanged: lockstep.
   holds is unchanged.
 - **The view.** The kernel's terminal model keeps the screen and scrollback; the
   bridge hands Kotlin a snapshot plus damaged rows, drawn on a canvas with the
-  desktop's font. Input: the soft keyboard, a key row (Esc, Tab, Ctrl, Alt, arrows,
-  Home, End, PgUp, PgDn, `|`, `/`, `-`, `~`) with sticky modifiers, a hardware
-  keyboard, paste, selection, link taps, pinch to resize the font. Scrollback
-  pages from the server as on the desktop.
+  desktop's font. Input: the soft keyboard, a hardware keyboard, paste, selection,
+  link taps, pinch to resize the font. Scrollback pages from the server as on the
+  desktop; while the user reads it, the view stays on the same lines as output
+  arrives, older history fills in or the cap trims (the kernel's row space, the one
+  the desktop uses), and typing or pasting returns to the end.
+- **The key row.** One scrollable row above the soft keyboard holds what a soft
+  keyboard lacks, most used first: a key that shows or hides the soft keyboard
+  (the row stays), Esc, Tab, Ctrl, Alt, Shift, the arrows, Home, End, PgUp, PgDn,
+  Paste, `|` `/` `-` `~`, Ins, Del, then F1 to F12. Ctrl, Alt and Shift are
+  sticky: one tap arms the modifier for the next key, from the row or the soft
+  keyboard; a second tap locks it until a third. Armed is a light neutral fill,
+  locked a strong one. Arrows, PgUp, PgDn and Del repeat while held. Kotlin sends
+  only key ids and modifier bits; every byte comes from the kernel's key encoder,
+  so the phone sends what the desktop sends in both cursor modes. With a hardware
+  keyboard the row hides unless the header's "Key row" toggle shows it.
 - **Starting and closing.** New: pick a root the server knows, or home, then the
   login shell or a command saved per host. Close asks, then ends the process.
 - **Links.** The app heartbeat and resume already handle drops; a network change

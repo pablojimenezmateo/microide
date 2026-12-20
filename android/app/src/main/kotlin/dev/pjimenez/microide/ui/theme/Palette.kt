@@ -46,3 +46,5 @@ private fun blend(base: Color, tint: Color, amount: Float): Color {
 }
 
 val LocalPalette = staticCompositionLocalOf { darkPalette }
+
+val LocalTerminalColors = staticCompositionLocalOf { darkTerminalColors }

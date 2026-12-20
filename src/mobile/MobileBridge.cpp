@@ -12,6 +12,7 @@
 #include <string_view>
 
 #include "mobile/AuthorizedKeys.h"
+#include "mobile/BridgeText.h"
 #include "mobile/HostsRecord.h"
 #include "mobile/HostsStore.h"
 #include "mobile/KeyCheck.h"
@@ -31,14 +32,7 @@ namespace mobile = microide::mobile;
 
 constexpr std::size_t kHostIdBytes = 16;
 
-char* Emit(const JsonValue& value) {
-  const std::string text = microide::util::SerializeJson(value);
-  char* out = static_cast<char*>(std::malloc(text.size() + 1));
-  if (out != nullptr) {
-    std::memcpy(out, text.c_str(), text.size() + 1);
-  }
-  return out;
-}
+char* Emit(const JsonValue& value) { return mobile::BridgeText(microide::util::SerializeJson(value)); }
 
 char* Refuse(std::string_view message) {
   return Emit(JsonObject{{"ok", false}, {"error", std::string(message)}});

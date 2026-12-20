@@ -31,6 +31,30 @@ MI_EXPORT char* mi_key_check(const char* hosts_path, const char* keys_dir, const
 
 MI_EXPORT void mi_free(char* text);
 
+typedef struct MiTerminal MiTerminal;
+
+MI_EXPORT MiTerminal* mi_terminal_open_recording(const char* recording_path, const char* shell_path,
+                                                 const char* after, int rows, int columns);
+MI_EXPORT void mi_terminal_close(MiTerminal* terminal);
+MI_EXPORT int mi_terminal_wake_fd(MiTerminal* terminal);
+MI_EXPORT void mi_terminal_set_palette(MiTerminal* terminal, const unsigned int* argb, size_t count);
+MI_EXPORT void mi_terminal_resize(MiTerminal* terminal, int rows, int columns);
+MI_EXPORT void mi_terminal_repaint(MiTerminal* terminal);
+MI_EXPORT void mi_terminal_scroll(MiTerminal* terminal, int rows_toward_older);
+MI_EXPORT int mi_terminal_frame(MiTerminal* terminal);
+MI_EXPORT int* mi_terminal_ops(MiTerminal* terminal, size_t* count);
+MI_EXPORT unsigned short* mi_terminal_text(MiTerminal* terminal, size_t* count);
+MI_EXPORT int mi_terminal_key(MiTerminal* terminal, int keycode, int meta_state, int unicode, int base);
+MI_EXPORT void mi_terminal_commit_text(MiTerminal* terminal, const char* utf8);
+MI_EXPORT void mi_terminal_paste(MiTerminal* terminal, const char* utf8);
+MI_EXPORT void mi_terminal_tap_modifier(MiTerminal* terminal, int modifier);
+MI_EXPORT void mi_terminal_repeat_key(MiTerminal* terminal);
+MI_EXPORT int mi_terminal_select_word(MiTerminal* terminal, int row, int column);
+MI_EXPORT void mi_terminal_extend_selection(MiTerminal* terminal, int row, int column);
+MI_EXPORT void mi_terminal_clear_selection(MiTerminal* terminal);
+MI_EXPORT char* mi_terminal_selection_text(MiTerminal* terminal);
+MI_EXPORT char* mi_terminal_link_at(MiTerminal* terminal, int row, int column);
+
 #ifdef __cplusplus
 }
 #endif

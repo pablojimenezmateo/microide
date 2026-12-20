@@ -6,10 +6,14 @@
 namespace microide::tests {
 
 void RegisterMobileSshTests(std::vector<TestCase>& tests);
+void RegisterMobileTerminalTests(std::vector<TestCase>& tests);
 
 namespace {
 
-void RegisterMobileTests(std::vector<TestCase>& tests) { RegisterMobileSshTests(tests); }
+void RegisterMobileTests(std::vector<TestCase>& tests) {
+  RegisterMobileSshTests(tests);
+  RegisterMobileTerminalTests(tests);
+}
 
 }
 

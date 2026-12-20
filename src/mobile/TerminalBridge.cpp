@@ -1,0 +1,134 @@
+#include <algorithm>
+#include <cstdint>
+#include <memory>
+#include <string>
+
+#include "mobile/BridgeText.h"
+#include "mobile/MobileBridge.h"
+#include "mobile/RecordedTerminalHost.h"
+#include "mobile/TerminalFrameLayout.h"
+#include "mobile/TerminalScreen.h"
+
+struct MiTerminal {
+  MiTerminal(const char* recording, const char* shell, const char* after, std::size_t rows, std::size_t columns)
+      : host(recording, shell, after), screen(rows, columns) {}
+
+  microide::mobile::RecordedTerminalHost host;
+  microide::mobile::TerminalScreen screen;
+};
+
+namespace {
+
+namespace mobile = microide::mobile;
+namespace frame = microide::mobile::frame;
+
+std::size_t Count(int value) { return value > 0 ? static_cast<std::size_t>(value) : 0; }
+
+microide::util::Rgba8 FromArgb(unsigned int argb) {
+  return microide::util::Rgba8{.r = static_cast<std::uint8_t>(argb >> 16),
+                               .g = static_cast<std::uint8_t>(argb >> 8),
+                               .b = static_cast<std::uint8_t>(argb),
+                               .a = static_cast<std::uint8_t>(argb >> 24)};
+}
+
+}
+
+MiTerminal* mi_terminal_open_recording(const char* recording_path, const char* shell_path, const char* after,
+                                       int rows, int columns) {
+  if (recording_path == nullptr || shell_path == nullptr || after == nullptr) {
+    return nullptr;
+  }
+  auto terminal = std::make_unique<MiTerminal>(recording_path, shell_path, after, Count(rows), Count(columns));
+  if (!terminal->screen.Open(terminal->host)) {
+    return nullptr;
+  }
+  return terminal.release();
+}
+
+void mi_terminal_close(MiTerminal* terminal) { delete terminal; }
+
+int mi_terminal_wake_fd(MiTerminal* terminal) { return terminal->screen.wake_fd(); }
+
+void mi_terminal_set_palette(MiTerminal* terminal, const unsigned int* argb, size_t count) {
+  if (argb == nullptr || count < frame::kPaletteSlots) {
+    return;
+  }
+  mobile::TerminalScreenPalette palette;
+  palette.paint.foreground = FromArgb(argb[frame::kPaletteForeground]);
+  palette.paint.background = FromArgb(argb[frame::kPaletteBackground]);
+  palette.paint.selection = FromArgb(argb[frame::kPaletteSelection]);
+  palette.paint.find_match = FromArgb(argb[frame::kPaletteFindMatch]);
+  palette.paint.find_current = FromArgb(argb[frame::kPaletteFindCurrent]);
+  palette.cursor = FromArgb(argb[frame::kPaletteCursor]);
+  for (std::size_t index = 0; index < palette.paint.ansi.size(); ++index) {
+    palette.paint.ansi[index] = FromArgb(argb[frame::kPaletteAnsi + index]);
+  }
+  terminal->screen.SetPalette(palette);
+}
+
+void mi_terminal_resize(MiTerminal* terminal, int rows, int columns) {
+  terminal->screen.Resize(Count(rows), Count(columns));
+}
+
+void mi_terminal_repaint(MiTerminal* terminal) { terminal->screen.Repaint(); }
+
+void mi_terminal_scroll(MiTerminal* terminal, int rows_toward_older) { terminal->screen.Scroll(rows_toward_older); }
+
+int mi_terminal_frame(MiTerminal* terminal) { return terminal->screen.Frame() ? 1 : 0; }
+
+int* mi_terminal_ops(MiTerminal* terminal, size_t* count) {
+  const std::span<std::int32_t> ops = terminal->screen.ops();
+  *count = ops.size();
+  return ops.data();
+}
+
+unsigned short* mi_terminal_text(MiTerminal* terminal, size_t* count) {
+  const std::span<char16_t> text = terminal->screen.text();
+  *count = text.size();
+  return reinterpret_cast<unsigned short*>(text.data());
+}
+
+int mi_terminal_key(MiTerminal* terminal, int keycode, int meta_state, int unicode, int base) {
+  return terminal->screen.Key(mobile::AndroidKeyEvent{.keycode = keycode,
+                                                       .meta_state = meta_state,
+                                                       .unicode = static_cast<char32_t>(std::max(unicode, 0)),
+                                                       .base = static_cast<char32_t>(std::max(base, 0))})
+             ? 1
+             : 0;
+}
+
+void mi_terminal_commit_text(MiTerminal* terminal, const char* utf8) {
+  if (utf8 != nullptr) {
+    terminal->screen.CommitText(utf8);
+  }
+}
+
+void mi_terminal_paste(MiTerminal* terminal, const char* utf8) {
+  if (utf8 != nullptr) {
+    terminal->screen.Paste(utf8);
+  }
+}
+
+void mi_terminal_repeat_key(MiTerminal* terminal) { terminal->screen.RepeatKey(); }
+
+void mi_terminal_tap_modifier(MiTerminal* terminal, int modifier) {
+  terminal->screen.TapModifier(static_cast<unsigned>(std::max(modifier, 0)));
+}
+
+int mi_terminal_select_word(MiTerminal* terminal, int row, int column) {
+  return terminal->screen.SelectWord(Count(row), Count(column)) ? 1 : 0;
+}
+
+void mi_terminal_extend_selection(MiTerminal* terminal, int row, int column) {
+  terminal->screen.ExtendSelection(Count(row), Count(column));
+}
+
+void mi_terminal_clear_selection(MiTerminal* terminal) { terminal->screen.ClearSelection(); }
+
+char* mi_terminal_selection_text(MiTerminal* terminal) {
+  return mobile::BridgeText(terminal->screen.SelectionText());
+}
+
+char* mi_terminal_link_at(MiTerminal* terminal, int row, int column) {
+  return mobile::BridgeText(terminal->screen.LinkAt(Count(row), Count(column)));
+}
