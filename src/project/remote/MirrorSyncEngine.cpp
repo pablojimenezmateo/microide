@@ -54,6 +54,30 @@ void TraceMirror(std::string_view event, std::string_view path, const MirrorStor
       entry->blocked.empty() ? "-" : "\"" + entry->blocked + "\"", entry->pushed_manifest, detail));
 }
 
+struct ListingTrace {
+  std::string_view event;
+  std::uint64_t manifest = 0;
+  std::uint64_t stored_manifest = 0;
+  std::size_t rows = 0;
+  std::size_t gone = 0;
+  std::size_t pulls = 0;
+  std::size_t deletes = 0;
+  std::size_t restores = 0;
+  std::size_t held = 0;
+  bool branch_event = false;
+};
+
+void TraceListing(const ListingTrace& trace) {
+  if (!MirrorTraceEnabled()) {
+    return;
+  }
+  util::Log(std::format(
+      "microide mirror-sync: {} manifest={} stored_manifest={} rows={} gone={} pulls={} deletes={} restores={} "
+      "held={} branch_event={}",
+      trace.event, trace.manifest, trace.stored_manifest, trace.rows, trace.gone, trace.pulls, trace.deletes,
+      trace.restores, trace.held, trace.branch_event ? 1 : 0));
+}
+
 bool UsersState(const MirrorStore::Entry& entry) {
   return entry.push_pending || entry.conflict || entry.local_only || !entry.blocked.empty();
 }
@@ -1307,6 +1331,16 @@ void MirrorSyncEngine::SyncNow() {
                     pushed_before_this_manifest.contains(path) ? HostHeld::ThePushToo : HostHeld::AsListed);
   }
   HoldMassDelete(plan, previously_remote);
+  TraceListing({.event = "listing",
+                .manifest = manifest->id,
+                .stored_manifest = store_.manifest_id(),
+                .rows = manifest->rows.size(),
+                .gone = unlisted.size(),
+                .pulls = plan.pulls.size(),
+                .deletes = plan.deletes.size(),
+                .restores = plan.restores.size(),
+                .held = held_deletes_.size(),
+                .branch_event = InBranchEvent()});
   store_.set_manifest_id(manifest->id);
   SetError({});
   ListPending();
@@ -1412,6 +1446,12 @@ void MirrorSyncEngine::ApplyWatchDelta(RemoteWorkspace::WatchDelta delta) {
     Plan plan;
     if (delta.repository_moved) {
       OnRepositoryMoved(plan);
+      TraceListing({.event = "repository-moved",
+                    .manifest = delta.manifest_id,
+                    .stored_manifest = store_.manifest_id(),
+                    .deletes = plan.deletes.size(),
+                    .held = held_deletes_.size(),
+                    .branch_event = true});
       if (!plan.deletes.empty()) {
         Execute(std::move(plan), [this]() {
           ListPending();
@@ -1422,6 +1462,13 @@ void MirrorSyncEngine::ApplyWatchDelta(RemoteWorkspace::WatchDelta delta) {
       return;
     }
     if (delta.manifest_id < store_.manifest_id()) {
+      TraceListing({.event = "delta-older-than-the-listing",
+                    .manifest = delta.manifest_id,
+                    .stored_manifest = store_.manifest_id(),
+                    .rows = delta.rows.size(),
+                    .gone = delta.deleted.size(),
+                    .held = held_deletes_.size(),
+                    .branch_event = InBranchEvent()});
       return;
     }
     const std::size_t previously_remote = store_.tally().remote;
@@ -1438,6 +1485,16 @@ void MirrorSyncEngine::ApplyWatchDelta(RemoteWorkspace::WatchDelta delta) {
       }
     }
     HoldMassDelete(plan, previously_remote);
+    TraceListing({.event = "delta",
+                  .manifest = delta.manifest_id,
+                  .stored_manifest = store_.manifest_id(),
+                  .rows = delta.rows.size(),
+                  .gone = delta.deleted.size(),
+                  .pulls = plan.pulls.size(),
+                  .deletes = plan.deletes.size(),
+                  .restores = plan.restores.size(),
+                  .held = held_deletes_.size(),
+                  .branch_event = InBranchEvent()});
     store_.set_manifest_id(delta.manifest_id);
     ListPending();
     Save();

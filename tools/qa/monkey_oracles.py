@@ -117,7 +117,12 @@ def _doc_key(doc: dict[str, Any]) -> tuple[str, str]:
 def _logged_history(app: Any, prefix: str, path: str, keep: int = 200) -> list[str]:
     """The app log's `prefix` lines about `path` (a ` path=<path> ` field), across
     the run's launches, newest last: what a trace flag recorded for one file."""
-    marker = f" path={path} "
+    return _logged_lines(app, prefix, f" path={path} ", keep)
+
+
+def _logged_lines(app: Any, prefix: str, marker: str, keep: int) -> list[str]:
+    """The app log's lines that hold both `prefix` and `marker`, across the run's
+    launches, newest last."""
     work = getattr(app, "work", None)
     logs = sorted(Path(work).glob("microide*.log"), key=lambda p: p.stat().st_mtime) if work else []
     found: list[str] = []
@@ -2330,6 +2335,14 @@ class RemoteConvergence:
         # differ, not which side moved last -- the side the sync failed to carry.
         for path in diff[:3]:
             self.evidence.update(self._side_evidence(path))
+        # And what the engine was told about the host's tree as a whole: each
+        # listing, watch delta and repository move with what it planned and held.
+        # A file's own lines say what was done to it, never that a delta naming
+        # it was dropped or that no listing came after the host changed (soak
+        # 461981061920: 13400 files gone on the host, kept in the mirror, 0 held).
+        listings = _logged_lines(self.app, "microide mirror-sync:", " manifest=", 60)
+        if listings:
+            self.evidence["listings.txt"] = ("\n".join(listings) + "\n").encode()
         first = diff[0]
         where = "only on the host" if first not in mirror else "only in the mirror" if first not in host \
             else "with different content"

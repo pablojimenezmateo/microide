@@ -176,6 +176,28 @@ class RemoteSideEvidenceTests(unittest.TestCase):
             ])
 
 
+    def test_the_lines_of_a_kind_are_the_newest_across_the_runs_launches(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "microide.log").write_text(
+                "microide mirror-sync: listing manifest=3 rows=9 gone=0\n"
+                "microide mirror-sync: pull path=a.txt base=-\n"
+                "microide remote: manifest=4 unrelated\n"
+                "microide mirror-sync: delta manifest=4 rows=0 gone=2\n"
+                "microide mirror-sync: delta-older-than-the-listing manifest=2 stored_manifest=4\n")
+
+            class _App:
+                pass
+            app = _App()
+            app.work = str(work)
+            self.assertEqual(monkey_oracles._logged_lines(app, "microide mirror-sync:", " manifest=", 2), [
+                "microide.log: microide mirror-sync: delta manifest=4 rows=0 gone=2",
+                "microide.log: microide mirror-sync: delta-older-than-the-listing manifest=2 stored_manifest=4",
+            ])
+            app.work = None
+            self.assertEqual(monkey_oracles._logged_lines(app, "microide mirror-sync:", " manifest=", 2), [])
+
+
 class Kill9OracleTests(unittest.TestCase):
     def test_the_first_wait_is_for_the_active_projects_buffers_alone(self) -> None:
         # A background project's buffer can only come back through the lap; the
@@ -3853,6 +3875,23 @@ class RemoteConvergenceEvidenceTests(RemoteConvergenceTests):
                          "e.txt: host absent mirror 5")
         sides = {name for name in oracle.evidence if name.startswith("diff-") and name.endswith(".host")}
         self.assertEqual(sides, {"diff-a.txt.host", "diff-b.txt.host", "diff-c.txt.host"}, "the first three paths")
+
+    def test_the_listings_the_engine_was_given_are_evidence_when_it_logged_any(self):
+        # Soak 461981061920: 13400 files gone on the host and kept in the mirror,
+        # and no line said whether a listing or a delta ever told the engine.
+        (self.host / "a.txt").write_text("a")
+        oracle, _, _ = self.check([self.SETTLED], trees=(({"a.txt": "1"}, {}),))
+        self.assertNotIn("listings.txt", oracle.evidence)
+        asked = []
+
+        def logged(app, prefix, marker, keep):
+            asked.append((app, prefix, marker, keep))
+            return ["microide.log: listing manifest=3", "microide.log: delta manifest=4"]
+        with mock.patch.object(monkey_oracles, "_logged_lines", logged):
+            oracle, _, _ = self.check([self.SETTLED], trees=(({"a.txt": "1"}, {}),))
+        self.assertEqual(oracle.evidence["listings.txt"],
+                         b"microide.log: listing manifest=3\nmicroide.log: delta manifest=4\n")
+        self.assertEqual(asked[-1], (oracle.app, "microide mirror-sync:", " manifest=", 60))
 
 
 class MemoryReportTests(unittest.TestCase):
