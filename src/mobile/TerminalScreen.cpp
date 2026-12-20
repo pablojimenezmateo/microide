@@ -279,14 +279,23 @@ bool TerminalScreen::WriteHeader(const terminal::TerminalCursorSnapshot& cursor,
 
 void TerminalScreen::WriteRow(std::size_t row, const terminal::TerminalLine& line) {
   const std::size_t start = ops_used_;
-  if (start + frame::kRowHeaderInts > ops_.size()) {
+  if (!Room(frame::kRowHeaderInts)) {
     return;
   }
   ops_used_ += frame::kRowHeaderInts;
-  const auto room = [&](std::size_t ints) { return ops_used_ + ints <= ops_.size(); };
+  const std::int32_t fills = WriteFills();
+  const std::int32_t glyphs = WriteGlyphs(line);
+  const std::int32_t decorations = WriteDecorations();
+  ops_[start] = Int(row);
+  ops_[start + 1] = fills;
+  ops_[start + 2] = glyphs;
+  ops_[start + 3] = decorations;
+}
+
+std::int32_t TerminalScreen::WriteFills() {
   std::int32_t fills = 0;
   for (const terminal::TerminalRowPaintPlan::Fill& fill : plan_.fills) {
-    if (!room(frame::kFillInts)) {
+    if (!Room(frame::kFillInts)) {
       break;
     }
     ops_[ops_used_++] = Int(fill.begin);
@@ -294,37 +303,46 @@ void TerminalScreen::WriteRow(std::size_t row, const terminal::TerminalLine& lin
     ops_[ops_used_++] = Argb(fill.color);
     ++fills;
   }
+  return fills;
+}
+
+std::int32_t TerminalScreen::WriteGlyphs(const terminal::TerminalLine& line) {
   std::int32_t glyphs = 0;
-  const auto put_glyph = [&](std::size_t column, util::Rgba8 color, util::FontStyle face, std::string_view text) {
-    std::int32_t offset = 0;
-    std::int32_t length = 0;
-    if (!room(frame::kGlyphInts) || !PutText(text, offset, length)) {
-      return;
-    }
-    ops_[ops_used_++] = Int(column);
-    ops_[ops_used_++] = Argb(color);
-    ops_[ops_used_++] = static_cast<std::int32_t>(face);
-    ops_[ops_used_++] = offset;
-    ops_[ops_used_++] = length;
-    ++glyphs;
-  };
   for (const terminal::TerminalRowPaintPlan::TextRun& run : plan_.text_runs) {
     const std::string_view text = plan_.RunText(run);
     if (IsAscii(text)) {
-      put_glyph(run.column, run.color, run.face, text);
+      glyphs += PutGlyph(run.column, run.color, run.face, text) ? 1 : 0;
       continue;
     }
     for (std::size_t column = run.column; column < run.end && column < line.cells.size(); ++column) {
       const terminal::TerminalCell& cell = line.cells[column];
       const std::string_view glyph = cell.DisplayText();
       if (!cell.style.wide_trailing() && !glyph.empty() && glyph != " ") {
-        put_glyph(column, run.color, run.face, glyph);
+        glyphs += PutGlyph(column, run.color, run.face, glyph) ? 1 : 0;
       }
     }
   }
+  return glyphs;
+}
+
+bool TerminalScreen::PutGlyph(std::size_t column, util::Rgba8 color, util::FontStyle face, std::string_view text) {
+  std::int32_t offset = 0;
+  std::int32_t length = 0;
+  if (!Room(frame::kGlyphInts) || !PutText(text, offset, length)) {
+    return false;
+  }
+  ops_[ops_used_++] = Int(column);
+  ops_[ops_used_++] = Argb(color);
+  ops_[ops_used_++] = static_cast<std::int32_t>(face);
+  ops_[ops_used_++] = offset;
+  ops_[ops_used_++] = length;
+  return true;
+}
+
+std::int32_t TerminalScreen::WriteDecorations() {
   std::int32_t decorations = 0;
   for (const terminal::TerminalRowPaintPlan::Decoration& stroke : plan_.decorations) {
-    if (!room(frame::kDecorationInts)) {
+    if (!Room(frame::kDecorationInts)) {
       break;
     }
     ops_[ops_used_++] = Int(stroke.begin);
@@ -335,10 +353,7 @@ void TerminalScreen::WriteRow(std::size_t row, const terminal::TerminalLine& lin
     ops_[ops_used_++] = Argb(stroke.underline_color);
     ++decorations;
   }
-  ops_[start] = Int(row);
-  ops_[start + 1] = fills;
-  ops_[start + 2] = glyphs;
-  ops_[start + 3] = decorations;
+  return decorations;
 }
 
 bool TerminalScreen::PutText(std::string_view utf8, std::int32_t& offset, std::int32_t& length) {

@@ -14,6 +14,7 @@
 #include "terminal/TerminalRowSpace.h"
 #include "terminal/TerminalSelection.h"
 #include "terminal/TerminalSession.h"
+#include "util/FontStyle.h"
 #include "util/Rgba8.h"
 
 namespace microide::platform {
@@ -70,6 +71,11 @@ class TerminalScreen {
   std::optional<terminal::TerminalSelectionPoint> PointAt(std::size_t row, std::size_t column) const;
   bool WriteHeader(const terminal::TerminalCursorSnapshot& cursor, std::size_t first_row, std::size_t line_count);
   void WriteRow(std::size_t row, const terminal::TerminalLine& line);
+  bool Room(std::size_t ints) const { return ops_used_ + ints <= ops_.size(); }
+  std::int32_t WriteFills();
+  std::int32_t WriteGlyphs(const terminal::TerminalLine& line);
+  bool PutGlyph(std::size_t column, util::Rgba8 color, util::FontStyle face, std::string_view text);
+  std::int32_t WriteDecorations();
   bool PutText(std::string_view utf8, std::int32_t& offset, std::int32_t& length);
 
   terminal::TerminalSession session_;
