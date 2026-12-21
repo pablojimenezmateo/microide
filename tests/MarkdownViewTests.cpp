@@ -6,6 +6,7 @@
 #include "support/TinyPng.h"
 #include "render/PaintElement.h"
 #include "util/JsonValue.h"
+#include "workspace/control/ControlInvariantsQuery.h"
 #include "workspace/markdown/MarkdownImages.h"
 #include "workspace/markdown/MarkdownLinks.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
@@ -447,6 +448,25 @@ bool RenderUntil(WorkspaceShell& shell, SoftwareCanvas& canvas, Done&& done) {
 template <typename Done>
 bool RenderUntil(ViewFixture& f, SoftwareCanvas& canvas, Done&& done) {
   return RenderUntil(f.shell, canvas, std::forward<Done>(done));
+}
+
+void TestTheViewFollowsItsSourceThroughSaveAs() {
+  ViewFixture f;
+  WorkspaceShellTestAccess::OpenFile(f.shell, f.readme);
+  Expect(f.Toggle(), "the reading view opens");
+  std::string error;
+  const std::filesystem::path guide = f.root / "guide.md";
+  Expect(WorkspaceShellTestAccess::SaveTabAs(f.shell, 0, guide, &error), "the source is saved under another name: " + error);
+  const auto view = microide::workspace::FindMarkdownView(f.State(), guide.lexically_normal());
+  Expect(f.ViewCount() == 1 && view.has_value() &&
+             f.State().editor_groups[view->group].open_tabs[view->tab].title == "guide.md",
+         "the reading view reads the document its source now is, under its new name");
+  Expect(microide::workspace::CheckWorkspaceInvariants(f.State()).violations.empty(),
+         "and the workspace's invariants hold: no reading view is left without a source");
+
+  Expect(WorkspaceShellTestAccess::SaveTabAs(f.shell, 0, f.root / "guide.txt", &error),
+         "the source is saved as a file that is not Markdown: " + error);
+  Expect(f.ViewCount() == 0, "a document that stopped being Markdown has no reading view");
 }
 
 void TestTheViewFollowsItsSourceThroughARename() {
@@ -1477,6 +1497,7 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/CtrlClickInTheSourceFollowsTheLinkLikeTheReadingView",
           TestCtrlClickInTheSourceFollowsTheLinkLikeTheReadingView);
   AddTest(tests, "MarkdownView/ClosingTheLastSourceClosesTheView", TestClosingTheLastSourceClosesTheView);
+  AddTest(tests, "MarkdownView/TheViewFollowsItsSourceThroughSaveAs", TestTheViewFollowsItsSourceThroughSaveAs);
   AddTest(tests, "MarkdownView/TheViewFollowsItsSourceThroughARename", TestTheViewFollowsItsSourceThroughARename);
   AddTest(tests, "MarkdownView/ARestoredViewShowsASourceStillInTheBackground",
           TestARestoredViewShowsASourceStillInTheBackground);

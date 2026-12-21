@@ -10,6 +10,7 @@
 #include "editor/SyntaxHighlighter.h"
 #include "util/PathMatch.h"
 #include "workspace/WorkspacePathUtils.h"
+#include "workspace/state/ToolTab.h"
 
 namespace microide::workspace {
 
@@ -58,8 +59,7 @@ PathMutationCoordinator::RetargetSpecialTabForRename(TabEntry& tab,
   }
 
   if (tab.kind == TabEntry::Kind::MarkdownView && util::PathEqualsOrWithinNormalized(tab.path, old_path)) {
-    tab.path = util::ReplacePathPrefix(tab.path, old_path, new_path).lexically_normal();
-    tab.title = tab.path.filename().string();
+    RetargetMarkdownViewTab(tab, util::ReplacePathPrefix(tab.path, old_path, new_path).lexically_normal());
     return SpecialTabRetargetOutcome::Retargeted;
   }
   if (tab.kind != TabEntry::Kind::Merge || !tab.merge.has_value()) {

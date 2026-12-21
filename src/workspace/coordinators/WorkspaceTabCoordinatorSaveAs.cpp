@@ -69,6 +69,7 @@ bool TabCoordinator::SaveGroupTabAs(std::size_t group_index, std::size_t index,
   if (state_.directory_tree.SelectPath(normalized) && operations_.reveal_selected_tree_sidebar_line) {
     operations_.reveal_selected_tree_sidebar_line();
   }
+  ReadingViewFollowsItsSourceTo(previous, viewport);
   operations_.request_frame();
   return true;
 }

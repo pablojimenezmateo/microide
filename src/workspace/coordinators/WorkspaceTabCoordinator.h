@@ -214,6 +214,7 @@ class TabCoordinator {
                            bool before);
   void RefreshFocusedGroupActiveTab();
   void CloseOrphanedMarkdownViews();
+  void ReadingViewFollowsItsSourceTo(const std::filesystem::path& previous, const editor::TextViewport& saved);
   void LoadMarkdownViewSource(const std::filesystem::path& document);
   void CloseInFocusedGroup(std::size_t index);
   void EnsureEveryGroupActiveTabVisible();

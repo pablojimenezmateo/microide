@@ -105,11 +105,15 @@ inline bool ReadingViewShownForFocusedDocument(const ProjectWorkspaceState& stat
           FindMarkdownView(state, tab.path.lexically_normal()).has_value());
 }
 
+inline void RetargetMarkdownViewTab(TabEntry& tab, const std::filesystem::path& document) {
+  tab.path = document;
+  tab.title = document.filename().string();
+}
+
 inline TabEntry MakeMarkdownViewTab(const std::filesystem::path& document) {
   TabEntry tab;
   tab.kind = TabEntry::Kind::MarkdownView;
-  tab.path = document;
-  tab.title = document.filename().string();
+  RetargetMarkdownViewTab(tab, document);
   EnsureTabStableId(tab);
   return tab;
 }

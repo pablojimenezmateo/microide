@@ -93,6 +93,15 @@ void TabCoordinator::LoadMarkdownViewSource(const std::filesystem::path& documen
   }
 }
 
+void TabCoordinator::ReadingViewFollowsItsSourceTo(const std::filesystem::path& previous,
+                                                   const editor::TextViewport& saved) {
+  if (const std::optional<TabLocation> view = FindMarkdownView(state_, previous.lexically_normal());
+      view.has_value() && saved.language_id() == kMarkdownLanguage) {
+    RetargetMarkdownViewTab(state_.editor_groups[view->group].open_tabs[view->tab], saved.path().lexically_normal());
+  }
+  CloseOrphanedMarkdownViews();
+}
+
 void TabCoordinator::CloseOrphanedMarkdownViews() {
   while (const std::optional<TabLocation> orphan = FindOrphanedMarkdownView(state_)) {
     CloseGroupTab(orphan->group, orphan->tab);

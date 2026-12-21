@@ -16,6 +16,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **A reading view follows its Markdown file through Save As.** Saving the
+  source under another name left the reading view on the old path, reading a
+  document no tab held any more. It now shows the file under its new name, as
+  it does after a rename, and closes when the new file is not Markdown.
+
 - **Terminals closed from another machine no longer come back as new shells.**
   Reopening a remote project restores its terminals by asking the host which
   of them still exist. When the connection was established before the
