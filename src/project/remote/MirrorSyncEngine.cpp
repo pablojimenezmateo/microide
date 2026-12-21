@@ -576,6 +576,7 @@ bool MirrorSyncEngine::TreeOpNow(const LocalTreeOp& op) {
     affected.push_back(it->first);
   }
   if (result.status == Status::Ok) {
+    NoteRemovedOnHost(op.path, result.manifest_id);
     for (const std::string& path : affected) {
       MirrorStore::Entry moved = EntryAt(path);
       EraseEntry(path);
@@ -859,6 +860,7 @@ void MirrorSyncEngine::ResolveNow(const std::string& path, Resolution resolution
       return;
     }
     if (!local_exists) {
+      NoteRemovedOnHost(path, result.manifest_id);
       EraseEntry(path);
       return;
     }
@@ -1233,6 +1235,11 @@ void MirrorSyncEngine::Journal() {
 }
 
 void MirrorSyncEngine::ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t manifest_id) {
+  if (RemovedOnHostAsOf(row.path, manifest_id)) {
+    TraceMirror("host-row", row.path, store_.Find(row.path),
+                std::format("skipped: removed here as of manifest {}", manifest_id));
+    return;
+  }
   if (row.kind == ManifestEntryKind::Unreadable) {
     NoteHostUnreadable(row.path);
     HoldAnEditHereWhileTheHostCannotRead(row.path);
@@ -1280,6 +1287,30 @@ void MirrorSyncEngine::ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t m
       break;
   }
   PutEntry(path, std::move(entry));
+}
+
+void MirrorSyncEngine::NoteRemovedOnHost(const std::string& path, std::uint64_t manifest_id) {
+  std::uint64_t& newest = removed_on_host_[path];
+  newest = std::max(newest, manifest_id);
+}
+
+bool MirrorSyncEngine::RemovedOnHostAsOf(std::string_view path, std::uint64_t manifest_id) const {
+  for (std::string_view prefix = path; !removed_on_host_.empty();) {
+    if (const auto found = removed_on_host_.find(prefix);
+        found != removed_on_host_.end() && manifest_id <= found->second) {
+      return true;
+    }
+    const std::size_t slash = prefix.rfind('/');
+    if (slash == std::string_view::npos) {
+      return false;
+    }
+    prefix = prefix.substr(0, slash);
+  }
+  return false;
+}
+
+void MirrorSyncEngine::ForgetRemovalsListedBefore(std::uint64_t manifest_id) {
+  std::erase_if(removed_on_host_, [manifest_id](const auto& removal) { return removal.second < manifest_id; });
 }
 
 void MirrorSyncEngine::ReconcileListedFile(const std::string& path, MirrorStore::Entry& entry,
@@ -1539,6 +1570,7 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
                 .held = held_deletes_.size(),
                 .branch_event = InBranchEvent()});
   store_.set_manifest_id(manifest->id);
+  ForgetRemovalsListedBefore(manifest->id);
   SetError({});
   ListPending();
   Save();
@@ -1703,6 +1735,7 @@ void MirrorSyncEngine::ApplyWatchDelta(RemoteWorkspace::WatchDelta delta) {
                   .held = held_deletes_.size(),
                   .branch_event = InBranchEvent()});
     store_.set_manifest_id(delta.manifest_id);
+    ForgetRemovalsListedBefore(delta.manifest_id);
     ListPending();
     Save();
     Changed();
@@ -2256,6 +2289,8 @@ bool MirrorSyncEngine::DeleteTreeNow(const std::string& path) {
   }
   bool unreachable = false;
   bool kept = false;
+  std::vector<std::string> removed;
+  std::uint64_t removed_as_of = 0;
   std::set<std::string> directories;
   const bool directory = batch->items.empty() || batch->items.size() > 1 || batch->items.front().path != path;
   {
@@ -2278,6 +2313,8 @@ bool MirrorSyncEngine::DeleteTreeNow(const std::string& path) {
       if (item.result.status == Status::Ok ||
           (item.result.status == Status::Conflict && !item.result.hash.has_value())) {
         EraseEntry(item.path);
+        removed.push_back(item.path);
+        removed_as_of = std::max(removed_as_of, item.result.manifest_id);
       } else if (item.result.status == Status::Conflict) {
         MirrorStore::Entry entry = *held;
         entry.conflict = true;
@@ -2289,24 +2326,34 @@ bool MirrorSyncEngine::DeleteTreeNow(const std::string& path) {
       }
     }
   }
-  if (unreachable) {
-    return false;
+  const auto note_removed_files = [&]() {
+    for (const std::string& file : removed) {
+      NoteRemovedOnHost(file, removed_as_of);
+    }
+  };
+  if (unreachable || !directory) {
+    note_removed_files();
+    return !unreachable;
   }
-  if (directory) {
-    directories.insert(path);
-    std::vector<std::string> ordered(directories.begin(), directories.end());
-    std::sort(ordered.begin(), ordered.end(),
-              [](const std::string& a, const std::string& b) { return a.size() > b.size(); });
-    for (const std::string& dir : ordered) {
-      const auto result = workspace_.ApplyTreeOpSync(TreeOp::Delete, dir, {}, Precondition::Anything());
-      if (result.unreachable) {
-        return false;
-      }
-      if (result.status == Status::Error && !kept) {
-        SetError(result.error);
-      }
+  directories.insert(path);
+  std::vector<std::string> ordered(directories.begin(), directories.end());
+  std::sort(ordered.begin(), ordered.end(),
+            [](const std::string& a, const std::string& b) { return a.size() > b.size(); });
+  for (const std::string& dir : ordered) {
+    const auto result = workspace_.ApplyTreeOpSync(TreeOp::Delete, dir, {}, Precondition::Anything());
+    if (result.unreachable) {
+      note_removed_files();
+      return false;
+    }
+    if (result.status == Status::Error && !kept) {
+      SetError(result.error);
+    }
+    if (dir == path && result.status == Status::Ok) {
+      NoteRemovedOnHost(path, std::max(removed_as_of, result.manifest_id));
+      return true;
     }
   }
+  note_removed_files();
   return true;
 }
 
@@ -2716,6 +2763,7 @@ bool MirrorSyncEngine::RenameOnHostFirst(const std::string& path, const MirrorSt
   if (renamed.status != RemoteWorkspace::WriteResult::Status::Ok) {
     return false;
   }
+  NoteRemovedOnHost(entry.renamed_from, renamed.manifest_id);
   MirrorStore::Entry moved = entry;
   moved.renamed_from.clear();
   PutEntry(path, std::move(moved));

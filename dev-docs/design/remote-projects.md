@@ -1025,6 +1025,18 @@ host notices when the link drops.
   `current` and nothing happens. It is worth stating rather than leaving to be
   rediscovered: the echo is expected traffic, it is not filtered, and the reason it
   needs no filter is the same reason `object/fetch` is hash-keyed.
+- **A removal's echo has no entry to land on, so it is filtered by manifest id.**
+  A delete or rename erases the path's mirror entry, and a `watch/changed` batch
+  built before the host took the removal can still arrive afterwards with a row for
+  the old path: with no entry, that row reads as a file new on the host and is
+  pulled back. Every `file/write` and `fs/op` answer names the newest manifest the
+  host had built when it answered (`manifest`, required); the server builds and
+  numbers manifests under one lock, so every row in a manifest with a higher id was
+  read from disk after the removal. The engine keeps, in memory, the paths it
+  removed or moved away on the host (a folder is one prefix) with that id, skips a
+  row at or below it, and forgets the record once a listing or batch passes it.
+  A write keeps the same id on its entry (`pushed_manifest`, persisted) because
+  there the entry survives.
 - **The engine's own writes into `tree/` are not external changes locally
   either.** A pull is a temp+rename into the mirror, and the local
   `FileIndexWatcher` and the editor's external-change sweep see it like any other
@@ -1212,8 +1224,8 @@ host notices when the link drops.
 | `object/fetch` | → | batch of content hashes → object bytes, or a zstd delta against a base hash the client says it holds (§ 6.2). Carries a lane: the file the user opened is interactive; backfill is bulk and bounded by outstanding bytes. |
 | `file/read` | → | one **path** → `{hash, content}`, read-only, for a file the manifest does not carry: a header under an ignored `build/`, a dependency's source, a system include a stack frame names. Not root-confined, and § 6.9 says why that is not the boundary it looks like. Never writes, and what it returns lands outside `tree/`. § 6.5. |
 | `op/cancel` | → (notification) | cancels an in-flight `search/run`, `object/fetch` or `proc/spawn` by id. A far link plus a big tree makes an uncancellable request a stall the user can see and cannot stop. |
-| `file/write` | → | `path, content, mode, expect` → the new `content_hash`, or `conflict {current_hash}`. `expect` is a hash, `absent` (create, `O_EXCL`) or `any` (the user's explicit Overwrite); there is no unconditional default. § 6.3. |
-| `fs/op` | → | `mkdir`, `rename` (with `expect` on the source and `expect: absent` on the destination, `RENAME_NOREPLACE`), `trash`, `delete`. Carries the same three-valued `expect` as `file/write`. `trash` on a headless host usually has no XDG trash directory to move into, so the server reports the capability in `server/hello` and the sidebar's Move to Trash becomes Delete, named as such, rather than silently deleting under a label that promises recovery. |
+| `file/write` | → | `path, content, mode, expect` → the new `content_hash`, or `conflict {current_hash}`, and always the newest `manifest` id the host had built. `expect` is a hash, `absent` (create, `O_EXCL`) or `any` (the user's explicit Overwrite); there is no unconditional default. § 6.3. |
+| `fs/op` | → | `mkdir`, `rename` (with `expect` on the source and `expect: absent` on the destination, `RENAME_NOREPLACE`), `trash`, `delete`. Carries the same three-valued `expect` as `file/write`, and its answer the same `manifest` id. `trash` on a headless host usually has no XDG trash directory to move into, so the server reports the capability in `server/hello` and the sidebar's Move to Trash becomes Delete, named as such, rather than silently deleting under a label that promises recovery. |
 | `watch/subscribe` | → then ← `watch/changed` (notification) | coalesced batches of manifest rows plus deletes. |
 | `git/metadata` | ← (notification, on change) | branch, HEAD id, detached flag, pending merge/rebase state, upstream ahead/behind. Replaces every local `.git` read. |
 | `git/status` | ← (notification, on change) | the porcelain working-tree status, run by the server on its own inotify batches (debounced 500 ms, coalesced with `git/metadata`), so the git sidebar renders from local state with zero round trips and never asks. A client may request it explicitly after its own push acks. § 6.5. |

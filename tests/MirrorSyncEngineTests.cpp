@@ -892,6 +892,90 @@ void TestMirrorADeleteRacingASyncIsNotUndone() {
          "nothing is left unsent: dirty=" + std::to_string(status.dirty) + " " + status.error);
 }
 
+remote::ManifestRow HostFileRow(std::string path, std::string_view content) {
+  return remote::ManifestRow{.path = std::move(path),
+                             .kind = remote::ManifestEntryKind::File,
+                             .size = content.size(),
+                             .mode = 0644,
+                             .mtime_ns = 0,
+                             .hash = util::HashContent(content),
+                             .link_target = {}};
+}
+
+void DeliverRows(MirrorSession& session, std::uint64_t manifest_id, std::vector<remote::ManifestRow> rows) {
+  session.engine->WatchSink()(remote::RemoteWorkspace::WatchDelta{
+      .manifest_id = manifest_id, .deleted = {}, .rows = std::move(rows), .repository_moved = false});
+  session.engine->Flush();
+}
+
+void ApplyHere(MirrorSession& session, std::vector<project::FileWriteGate::TreeOp> ops) {
+  remote::MirrorWriteGate gate(*session.store, *session.engine);
+  const auto applied = gate.ApplyTreeOps(ops);
+  session.engine->Flush();
+  Expect(applied.ok, "the tree op applies here: " + applied.error_message);
+}
+
+void TestMirrorIgnoresAWatchRowOlderThanItsDelete() {
+  MirrorSession session;
+  WriteFile(session.host / "a.txt", "a\n");
+  session.Connect();
+  session.Sync();
+  const std::uint64_t listed = session.store->manifest_id();
+  using TreeOp = project::FileWriteGate::TreeOp;
+  ApplyHere(session, {TreeOp{.kind = TreeOp::Kind::Delete, .path = session.Tree("a.txt")}});
+  Expect(!std::filesystem::exists(session.host / "a.txt") && session.store->Find("a.txt") == nullptr,
+         "the delete reaches the host and the mirror forgets the file");
+
+  DeliverRows(session, listed, {HostFileRow("a.txt", "a\n")});
+  Expect(!std::filesystem::exists(session.Tree("a.txt")) && session.store->Find("a.txt") == nullptr,
+         "a row the host listed before it took the delete does not bring the file back");
+
+  WriteFile(session.host / "a.txt", "made again\n");
+  DeliverRows(session, listed + 1, {HostFileRow("a.txt", "made again\n")});
+  Expect(ReadFile(session.Tree("a.txt")) == "made again\n",
+         "the same name made again on the host after the delete is pulled");
+}
+
+void TestMirrorIgnoresAWatchRowOlderThanItsRename() {
+  MirrorSession session;
+  WriteFile(session.host / "a.txt", "a\n");
+  session.Connect();
+  session.Sync();
+  const std::uint64_t listed = session.store->manifest_id();
+  using TreeOp = project::FileWriteGate::TreeOp;
+  ApplyHere(session,
+            {TreeOp{.kind = TreeOp::Kind::Rename, .path = session.Tree("a.txt"), .new_path = session.Tree("b.txt")}});
+  Expect(ReadFile(session.host / "b.txt") == "a\n" && !std::filesystem::exists(session.host / "a.txt"),
+         "the rename reaches the host");
+
+  DeliverRows(session, listed, {HostFileRow("a.txt", "a\n")});
+  Expect(!std::filesystem::exists(session.Tree("a.txt")) && session.store->Find("a.txt") == nullptr,
+         "a row for the old name, listed before the rename, does not bring it back");
+  Expect(ReadFile(session.Tree("b.txt")) == "a\n", "the new name stays");
+}
+
+void TestMirrorIgnoresAWatchRowOlderThanItsFolderDelete() {
+  MirrorSession session;
+  WriteFile(session.host / "dir/x.txt", "x\n");
+  WriteFile(session.host / "dir/sub/y.txt", "y\n");
+  WriteFile(session.host / "kept.txt", "kept\n");
+  session.Connect();
+  session.Sync();
+  const std::uint64_t listed = session.store->manifest_id();
+  using TreeOp = project::FileWriteGate::TreeOp;
+  ApplyHere(session, {TreeOp{.kind = TreeOp::Kind::Delete, .path = session.Tree("dir"), .recursive = true}});
+  Expect(!std::filesystem::exists(session.host / "dir"), "the folder delete reaches the host");
+
+  WriteFile(session.host / "kept.txt", "changed on the host\n");
+  DeliverRows(session, listed,
+              {HostFileRow("dir/x.txt", "x\n"), HostFileRow("dir/sub/y.txt", "y\n"),
+               HostFileRow("kept.txt", "changed on the host\n")});
+  Expect(!std::filesystem::exists(session.Tree("dir/x.txt")) && !std::filesystem::exists(session.Tree("dir/sub/y.txt")),
+         "rows under the folder, listed before it was deleted, bring nothing back");
+  Expect(ReadFile(session.Tree("kept.txt")) == "changed on the host\n",
+         "a row outside the folder in the same delta is still taken");
+}
+
 void TestMirrorARenameRacingASyncIsNotUndone() {
   MirrorSession session;
   WriteFile(session.host / "a.txt", "a\n");
@@ -2647,6 +2731,10 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorPushesLocalWritesUnderCompareAndSwap);
   AddTest(tests, "MirrorSyncEngine/IgnoresAWatchRowOlderThanItsPush",
           TestMirrorIgnoresAWatchRowOlderThanItsPush);
+  AddTest(tests, "MirrorSyncEngine/IgnoresAWatchRowOlderThanItsDelete", TestMirrorIgnoresAWatchRowOlderThanItsDelete);
+  AddTest(tests, "MirrorSyncEngine/IgnoresAWatchRowOlderThanItsRename", TestMirrorIgnoresAWatchRowOlderThanItsRename);
+  AddTest(tests, "MirrorSyncEngine/IgnoresAWatchRowOlderThanItsFolderDelete",
+          TestMirrorIgnoresAWatchRowOlderThanItsFolderDelete);
   AddTest(tests, "MirrorSyncEngine/IgnoresAWatchRowOlderThanItsKeepLocal",
           TestMirrorIgnoresAWatchRowOlderThanItsKeepLocal);
   AddTest(tests, "MirrorSyncEngine/ReconnectToANewServerFlushesTheJournal",

@@ -60,11 +60,9 @@ std::optional<std::string> IndexBlobWithHash(const std::filesystem::path& root, 
   return std::move(blob->content);
 }
 
-util::JsonValue OpResultJson(const remote::FileOpResult& result, std::uint64_t manifest = 0) {
+util::JsonValue OpResultJson(const remote::FileOpResult& result, std::uint64_t manifest) {
   util::JsonObject json;
-  if (manifest != 0) {
-    json["manifest"] = util::JsonValue(static_cast<std::int64_t>(manifest));
-  }
+  json["manifest"] = util::JsonValue(static_cast<std::int64_t>(manifest));
   if (result.status == remote::FileOpResult::Status::Conflict) {
     json["conflict"] = util::JsonValue(true);
     json["current"] = result.current.has_value() ? util::JsonValue(result.current->Hex())
@@ -748,6 +746,7 @@ void RemoteServer::InstallFileHandlers(Connection& connection) {
       const remote::FileOpResult result = op == "mkdir"    ? remote::MakeTreeDirectory(root, path)
                                   : op == "rename" ? remote::RenameTreeEntry(root, path, to, expect)
                                                    : remote::DeleteTreeEntry(root, path, expect);
+      const std::uint64_t manifest = tree->tree.NewestManifestId();
       if (op == "rename" && result.status == remote::FileOpResult::Status::Ok) {
         NoteWrittenPath(*tree, connection_id, to);
       }
@@ -755,7 +754,7 @@ void RemoteServer::InstallFileHandlers(Connection& connection) {
         if (result.status == remote::FileOpResult::Status::Error) {
           peer.ReplyError(id, remote::kErrorInvalidParams, result.error);
         } else {
-          peer.Reply(id, OpResultJson(result));
+          peer.Reply(id, OpResultJson(result, manifest));
         }
       });
     });

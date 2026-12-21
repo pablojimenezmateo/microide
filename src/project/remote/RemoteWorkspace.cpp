@@ -58,9 +58,13 @@ RemoteWorkspace::WriteResult WriteResultFrom(std::optional<util::JsonValue> resu
   }
   const util::JsonValue& hash = (*result)["hash"];
   const util::JsonValue& current = (*result)["current"];
-  if (const std::int64_t manifest = (*result)["manifest"].AsInt(0); manifest > 0) {
-    out.manifest_id = static_cast<std::uint64_t>(manifest);
+  const util::JsonValue& manifest = (*result)["manifest"];
+  if (!manifest.IsInt() || manifest.AsInt(-1) < 0) {
+    out.error = "the host's answer named no manifest";
+    out.may_have_applied = true;
+    return out;
   }
+  out.manifest_id = static_cast<std::uint64_t>(manifest.AsInt(0));
   if ((*result)["conflict"].AsBool(false)) {
     out.status = RemoteWorkspace::WriteResult::Status::Conflict;
     if (current.IsString()) {

@@ -94,6 +94,13 @@ project (see [README](README.md)); versions track meaningful shipped work.
   since restarted, was replaced by a freshly started shell: extra tabs nobody
   opened. A recorded terminal now always waits for the host's list.
 
+- **A file deleted or renamed in a remote project no longer comes back.** A
+  live update from the host that was read before it took the delete could
+  arrive just after it, and the old name was downloaded again (and, with
+  Move to Trash, trashed a second time when the host's own delete arrived).
+  An update the host read before it took a delete or rename now leaves that
+  path alone, for one file or a whole folder; the same name made again on
+  the host afterwards still comes down.
 - **Two large files changed on the host at once each keep their own content.**
   In a remote project, every large download streamed into the same temporary
   file, so when a sync and a live update each fetched one at the same time

@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 #include "RemoteServerTestSupport.h"
 #include "support/DelayRelay.h"
+#include "support/SocketPair.h"
 
 #include "platform/UnixSocket.h"
 #include "project/remote/RemoteServerPaths.h"
@@ -258,6 +259,37 @@ void TestWriteAndTreeOpsAreCompareAndSwap() {
          "a delete on its base removes the file");
 }
 
+void TestAWriteOrTreeOpAnswerWithoutAManifestIsAnError() {
+  SocketPair pair = MakeSocketPair();
+  remote::RemotePeer server;
+  server.OnRequest(remote::method::kServerHello, [&server](std::uint64_t id, const util::JsonValue&) {
+    server.Reply(id, remote::ToJson(remote::HelloReply{.release = "test"}));
+  });
+  const auto answer_without_manifest = [&server](std::uint64_t id, const util::JsonValue&) {
+    util::JsonObject result;
+    result["hash"] = util::JsonValue(util::HashContent("x").Hex());
+    server.Reply(id, util::JsonValue(std::move(result)));
+  };
+  server.OnRequest(remote::method::kFileWrite, answer_without_manifest);
+  server.OnRequest(remote::method::kFsOp, answer_without_manifest);
+  const int far = pair.far.Release();
+  Expect(server.Start(far, far, {}), "the fake server starts");
+  auto client = remote::RemoteServerClient::Create();
+  std::string error;
+  const int near = pair.near.Release();
+  Expect(client->ConnectFds(near, near, remote::HelloRequest{.release = "test", .root = "/"}, &error),
+         "connects to the fake server: " + error);
+  remote::RemoteWorkspace workspace(std::make_shared<remote::RemoteConnection>(client));
+  using Status = remote::RemoteWorkspace::WriteResult::Status;
+  const auto written = workspace.WriteFileSync("a.txt", "x", remote::Precondition::Anything());
+  Expect(written.status == Status::Error && written.may_have_applied,
+         "a write answered without the manifest it was taken at fails, and may have applied: " + written.error);
+  const auto deleted = workspace.ApplyTreeOpSync(remote::RemoteWorkspace::TreeOp::Delete, "a.txt", "",
+                                                 remote::Precondition::Anything());
+  Expect(deleted.status == Status::Error && deleted.may_have_applied,
+         "so does a delete: " + deleted.error);
+}
+
 void TestAnObjectStreamedPastItsLimitFailsTheConnection() {
   int fds[2];
   Expect(::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds) == 0, "socketpair");
@@ -363,6 +395,8 @@ void RegisterRemoteWorkspaceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteWorkspace/ManifestFailureIsAnErrorNotAnEmptyTree",
           TestManifestFailureIsAnErrorNotAnEmptyTree);
   AddTest(tests, "RemoteWorkspace/ManifestNeedsAWorkspace", TestManifestNeedsAWorkspace);
+  AddTest(tests, "RemoteWorkspace/AWriteOrTreeOpAnswerWithoutAManifestIsAnError",
+          TestAWriteOrTreeOpAnswerWithoutAManifestIsAnError);
   AddTest(tests, "RemoteWorkspace/ObjectFetchServesVerifiedBytes", TestObjectFetchServesVerifiedBytes);
   AddTest(tests, "RemoteWorkspace/AnObjectStreamedPastItsLimitFailsTheConnection",
           TestAnObjectStreamedPastItsLimitFailsTheConnection);

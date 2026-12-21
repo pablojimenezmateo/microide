@@ -239,6 +239,9 @@ class MirrorSyncEngine {
   bool ForgetHostUnreadable(std::string_view path);
   void SaveIfUnsaved();
   void ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t manifest_id);
+  void NoteRemovedOnHost(const std::string& path, std::uint64_t manifest_id);
+  [[nodiscard]] bool RemovedOnHostAsOf(std::string_view path, std::uint64_t manifest_id) const;
+  void ForgetRemovalsListedBefore(std::uint64_t manifest_id);
   void ReconcileListedFile(const std::string& path, MirrorStore::Entry& entry, bool listed_before,
                            const MirrorStore::RemoteContent& listed_as, Plan& plan);
   enum class HostHeld { AsListed, ThePushToo };
@@ -343,6 +346,7 @@ class MirrorSyncEngine {
   bool state_save_queued_ = false;
   std::size_t pull_pipelines_ = 0;
   std::map<std::string, PullClaim, std::less<>> pulls_underway_;
+  std::map<std::string, std::uint64_t, std::less<>> removed_on_host_;
   HostUnreadablePaths host_unreadable_;
   bool rescan_owed_ = false;
   std::atomic<std::size_t> watch_deltas_queued_{0};
