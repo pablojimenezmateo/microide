@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -71,6 +72,15 @@ std::filesystem::path TestRoot();
 std::filesystem::path FixturePath(std::string_view relative_path);
 std::string ReadFile(const std::filesystem::path& path);
 bool Holds(const std::filesystem::path& path, std::string_view text);
+
+struct FileStamp {
+  std::string bytes;
+  std::filesystem::file_time_type written;
+  bool operator==(const FileStamp&) const = default;
+};
+
+std::map<std::string, FileStamp> StampsOf(const std::filesystem::path& root, const std::vector<std::string>& files);
+std::map<std::string, FileStamp> StampsUnder(const std::filesystem::path& root);
 void WriteFile(const std::filesystem::path& path, const std::string& content);
 void CopyTree(const std::filesystem::path& source, const std::filesystem::path& destination);
 std::string ShellEscape(std::string_view text);

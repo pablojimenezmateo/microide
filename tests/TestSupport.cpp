@@ -209,6 +209,25 @@ bool Holds(const std::filesystem::path& path, std::string_view text) {
   return std::filesystem::is_regular_file(path, error) && ReadFile(path) == text;
 }
 
+std::map<std::string, FileStamp> StampsOf(const std::filesystem::path& root, const std::vector<std::string>& files) {
+  std::map<std::string, FileStamp> stamps;
+  for (const std::string& file : files) {
+    std::error_code error;
+    const std::filesystem::file_time_type written = std::filesystem::last_write_time(root / file, error);
+    const bool regular = std::filesystem::is_regular_file(root / file, error);
+    stamps[file] = FileStamp{.bytes = regular ? ReadFile(root / file) : std::string(), .written = written};
+  }
+  return stamps;
+}
+
+std::map<std::string, FileStamp> StampsUnder(const std::filesystem::path& root) {
+  std::vector<std::string> files;
+  for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
+    files.push_back(entry.path().lexically_relative(root).generic_string());
+  }
+  return StampsOf(root, files);
+}
+
 void WriteFile(const std::filesystem::path& path, const std::string& content) {
   std::filesystem::create_directories(path.parent_path());
   std::ofstream stream(path, std::ios::binary);

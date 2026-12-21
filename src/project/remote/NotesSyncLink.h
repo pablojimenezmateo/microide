@@ -18,11 +18,16 @@
 #include <vector>
 
 #include "project/FileWriteGate.h"
+#include "project/remote/MirrorLock.h"
 #include "project/remote/MirrorStore.h"
 #include "project/remote/MirrorSyncEngine.h"
 #include "project/remote/MirrorWriteGate.h"
 #include "project/remote/RemoteHostSession.h"
 #include "project/remote/RemoteWorkspace.h"
+
+namespace microide::platform {
+class OpenFileWatcher;
+}
 
 namespace microide::project::remote {
 
@@ -61,6 +66,7 @@ class NotesSyncLink {
   struct Status {
     State state = State::Syncing;
     std::string reason;
+    bool held = false;
     std::size_t waiting = 0;
     std::size_t held_deletes = 0;
     std::size_t refused_hub_paths = 0;
@@ -87,6 +93,7 @@ class NotesSyncLink {
   };
 
   static constexpr std::string_view kForgedListing = "The hub sent a path outside the notes folder.";
+  static constexpr std::string_view kSyncedElsewhere = "Another microide window syncs these notes.";
 
   NotesSyncLink(Config config, Callbacks callbacks);
   ~NotesSyncLink();
@@ -144,6 +151,10 @@ class NotesSyncLink {
   [[nodiscard]] bool Closing() const;
   std::shared_ptr<Engine> OpenEngine(std::string* error);
   void Refuse(std::string reason);
+  void HoldOffline(std::string reason);
+  [[nodiscard]] bool HoldSyncLock();
+  void WatchSyncLock();
+  void RetrySyncLock();
   void Queue(std::string relative);
   void Post(std::function<void()> job);
   void RunWorker(const std::stop_token& stop);
@@ -155,6 +166,8 @@ class NotesSyncLink {
   Config config_;
   Callbacks callbacks_;
   std::string host_;
+  std::optional<MirrorLock> sync_lock_;
+  std::unique_ptr<platform::OpenFileWatcher> sync_lock_watch_;
   Gate gate_{*this};
   std::unique_ptr<RemoteHostSession> session_;
   std::unique_ptr<RemoteWorkspace> workspace_;
@@ -162,7 +175,7 @@ class NotesSyncLink {
   mutable std::mutex mutex_;
   std::shared_ptr<Engine> engine_;
   std::string refusal_;
-  std::string server_stopped_;
+  std::string held_offline_;
   bool closing_ = false;
   enum class Connecting : std::uint8_t { NotYet, Allowed, Retired };
   Connecting connecting_ = Connecting::NotYet;

@@ -336,6 +336,30 @@ together with the budget and a socket registered with the cancel, and
 `android_res_cancel` drops the query. Its cost is a second, Android-only resolver
 path that the desktop tests cannot reach.
 
+### TD-2026-12-20-479 — two windows on one remote project share its mirror store.
+
+The notes link locks its store (`MirrorLock`, `<notes>/.sync/lock`), but a remote
+project's mirror (`MirrorStore::DefaultDirectory(host, root)`) takes no lock. Two
+microide windows that open the same remote project each run a `MirrorSyncEngine` over
+the same `meta/`. Both write the table (`SaveBase`, `AppendDelta`) without
+coordination: the last table written wins, a delta one appends can be compacted
+away by the other, and a base one recorded can be replaced by the other's. One
+engine's start clears `incoming/` and can remove a fetch the other has in flight
+(the fetch fails and is retried). The host's compare-and-swap keeps the host safe:
+the losing engine gets a conflict and keeps a conflict copy. The fix decided with
+the user: the remote-project opener takes the same `MirrorLock`, and a second window
+is refused with a banner saying the project is open in another microide window.
+
+### TD-2026-12-20-480 — two windows on one notes folder both ring its reminders.
+
+Each window runs a `NoteReminderService` over the same `<notes>/.reminders/`, so
+an overdue reminder shows a toast in both, and both write the reminder file on seen
+or snooze. Every write replaces the whole file and carries its change time, so the
+later change wins: nothing is lost or corrupted, but the user sees two toasts. The
+sync lock (TD-479's sibling for notes) does not gate ringing. A fix would let only
+the window that holds the notes lock ring, or take a sibling lock on
+`.reminders/`; left until a second window on one notes folder is a real use.
+
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and

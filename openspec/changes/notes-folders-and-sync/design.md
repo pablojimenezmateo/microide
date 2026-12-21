@@ -248,6 +248,23 @@ and never pushed. A backup of the notes folder therefore carries its own sync st
 and stays consistent with itself. Losing `.sync/` is safe: the machine is treated as
 linking for the first time (union).
 
+*One window at a time.* The link takes `flock(LOCK_EX | LOCK_NB)` on
+`<notes>/.sync/lock` (`MirrorLock`) before it starts an engine, writes the hub record or
+sets a state aside, and holds it for its life; the kernel drops it on exit or crash, so it
+is never stale. Two engines over one table would corrupt the store, and with sync on every
+second window would run one. A link refused the lock connects nowhere, starts no engine,
+writes nothing under `.sync/` (the engine's start, which clears `incoming/`, runs only
+under the lock, so it cannot remove another window's fetch), and reads
+`Offline · Another microide window syncs these notes.`. It keeps its descriptor on the lock
+file open and watches the file through `OpenFileWatcher`: the holder opened it writable, so
+its close raises `IN_CLOSE_WRITE`, and the link tries the lock once per such event (a third
+window may win; then it keeps waiting). Once it holds the lock it opens the store as its
+start would have, then connects, so a takeover with the hub unreachable still tracks
+what waits. Keeping its own descriptor is what keeps the
+link from waking itself: a retry that opened and closed the file would raise the event it
+waits for. The watch exists only while the link is refused. A remote project's mirror is
+not locked yet (TD-479).
+
 *Spike result (task 1.2).* Not as the code stands; three changes are needed, all
 small and outside the reconcile logic:
 
@@ -455,6 +472,11 @@ loss and on quit (bounded to 2 s).
   the background executor's backlog plus at most `quit_budget`. Before, a retired link kept retrying, and could sync, with its
   old settings until the executor reached it, and its engine's last flush could land
   after the new engine loaded the same `.sync` store.
+  The old link releases the notes lock (D4) before it marks its `Departure`, so the new
+  link takes it at once and is never refused by its own predecessor. The departure is
+  kept across sync turned off (`NotesSyncService::previous_gone_`), so turning sync off
+  and on again waits for the old link too; before, only a direct remake did, and the new
+  link could load the store while the old engine flushed.
 
 *Protocol 8 hello, as settled.* The request is `{protocol, min_protocol, release, root,
 named_root?, settings}`: `named_root` (at most `kMaxRootNameBytes`) names a served root

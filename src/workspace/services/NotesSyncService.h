@@ -83,8 +83,7 @@ class NotesSyncService {
 
   [[nodiscard]] std::optional<Line> StatusLine() const;
   [[nodiscard]] static std::string_view StateName(Link::State state);
-  [[nodiscard]] static std::string LineText(Link::State state, std::string_view reason, std::size_t waiting,
-                                            std::string_view host);
+  [[nodiscard]] static std::string LineText(const Link::Status& status, std::string_view host);
   [[nodiscard]] bool WantsAttention(const std::filesystem::path& note) const;
   void Seen(const std::filesystem::path& note);
 
@@ -101,7 +100,7 @@ class NotesSyncService {
     std::string other_hub_set_aside;
   };
 
-  std::shared_ptr<Link::Departure> Stop();
+  void Stop();
   [[nodiscard]] Link::Callbacks LinkCallbacks();
   void Refresh();
   void PostRefresh();
@@ -117,6 +116,7 @@ class NotesSyncService {
   std::string hub_;
   std::filesystem::path notes_;
   std::shared_ptr<Link> link_;
+  std::shared_ptr<Link::Departure> previous_gone_;
   Link::Status status_;
   std::set<std::filesystem::path> unseen_copies_;
   Shown shown_;

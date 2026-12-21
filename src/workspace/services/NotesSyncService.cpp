@@ -46,7 +46,7 @@ void NotesSyncService::Apply(std::string_view setting, std::string session_setti
   if (wanted == setting_ && (setting_.empty() || session_settings == session_settings_)) {
     return;
   }
-  std::shared_ptr<Link::Departure> previous_gone = Stop();
+  Stop();
   setting_ = std::move(wanted);
   session_settings_ = std::move(session_settings);
   if (setting_.empty()) {
@@ -70,7 +70,7 @@ void NotesSyncService::Apply(std::string_view setting, std::string session_setti
   host_ = hub->host;
   hub_ = hub->Display();
   notes_ = config->notes;
-  config->after_previous = std::move(previous_gone);
+  config->after_previous = std::exchange(previous_gone_, nullptr);
   link_ = std::make_shared<Link>(std::move(*config), LinkCallbacks());
   util::InvokeIfSet(operations_.route_writes, notes_, link_->gate());
   link_->Start();
@@ -84,13 +84,12 @@ bool NotesSyncService::FirstOutcomePending(std::string_view setting) const {
   return link_ != nullptr && status_.state == Link::State::Syncing;
 }
 
-std::shared_ptr<NotesSyncService::Link::Departure> NotesSyncService::Stop() {
-  std::shared_ptr<Link::Departure> gone;
+void NotesSyncService::Stop() {
   if (link_ != nullptr) {
     util::InvokeIfSet(operations_.stop_routing, notes_);
     std::shared_ptr<Link> retired = std::exchange(link_, nullptr);
     retired->Retire();
-    gone = retired->Gone();
+    previous_gone_ = retired->Gone();
     if (operations_.retire) {
       operations_.retire(std::move(retired));
     }
@@ -107,7 +106,6 @@ std::shared_ptr<NotesSyncService::Link::Departure> NotesSyncService::Stop() {
   status_ = Link::Status{};
   invalid_.clear();
   host_.clear();
-  return gone;
 }
 
 Link::Callbacks NotesSyncService::LinkCallbacks() {
@@ -328,18 +326,24 @@ void NotesSyncService::ApproveHeldDeletes() {
   }
 }
 
-std::string NotesSyncService::LineText(Link::State state, std::string_view reason, std::size_t waiting,
-                                       std::string_view host) {
-  switch (state) {
+std::string NotesSyncService::LineText(const Link::Status& status, std::string_view host) {
+  switch (status.state) {
     case Link::State::Synced:
       return "Synced with " + std::string(host);
     case Link::State::Syncing:
       return "Syncing\xE2\x80\xA6";
-    case Link::State::Offline:
-      return waiting == 0 ? std::string("Offline")
-                          : "Offline" + std::string(kFactSeparator) + Count(waiting, "change", "changes") + " waiting";
+    case Link::State::Offline: {
+      std::string text = "Offline";
+      if (status.held) {
+        text += std::string(kFactSeparator) + status.reason;
+      }
+      if (status.waiting != 0) {
+        text += std::string(kFactSeparator) + Count(status.waiting, "change", "changes") + " waiting";
+      }
+      return text;
+    }
     case Link::State::Stopped:
-      return std::string(reason);
+      return status.reason;
   }
   return {};
 }
@@ -366,7 +370,7 @@ std::optional<NotesSyncService::Line> NotesSyncService::StatusLine() const {
     return Line{.state = Link::State::Stopped, .text = invalid_, .waiting = 0};
   }
   return Line{.state = status_.state,
-              .text = LineText(status_.state, status_.reason, status_.waiting, host_),
+              .text = LineText(status_, host_),
               .waiting = status_.waiting,
               .reason = status_.reason};
 }

@@ -493,6 +493,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/remote/ServerStatusText.cpp
   src/project/remote/RemoteSearchWire.cpp
   src/project/remote/LinkHeartbeat.cpp
+  src/project/remote/MirrorLock.cpp
   src/project/remote/MirrorStore.cpp
   src/project/remote/FileVersionHistory.cpp
   src/project/remote/MirrorObjects.cpp

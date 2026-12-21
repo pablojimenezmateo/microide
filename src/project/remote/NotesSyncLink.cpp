@@ -6,11 +6,13 @@
 
 #include "persistence/PersistedRecordReader.h"
 #include "persistence/PersistedRecordWriter.h"
+#include "platform/OpenFileWatcher.h"
 #include "project/NotesLibrary.h"
 #include "project/NotesSyncPolicy.h"
 #include "project/remote/NotesHubRecord.h"
 #include "project/remote/RemoteManifest.h"
 #include "project/remote/RemoteProtocol.h"
+#include "util/PerformanceCounters.h"
 
 namespace microide::project::remote {
 
@@ -101,6 +103,7 @@ NotesSyncLink::NotesSyncLink(Config config, Callbacks callbacks)
   config_.session.workspace_root.clear();
   config_.session.retry_failed_connect = true;
   config_.session.max_backoff = kMostTimeBetweenTries;
+  sync_lock_.emplace(config_.notes / notes::kSyncFolderName);
 }
 
 void NotesSyncLink::Departure::Mark() {
@@ -128,6 +131,7 @@ NotesSyncLink::~NotesSyncLink() {
     engine->engine->Flush();
   }
   engine.reset();
+  sync_lock_.reset();
   departure_->Mark();
   session_.reset();
   workspace_.reset();
@@ -150,7 +154,7 @@ void NotesSyncLink::ConnectUnlessHeld() {
     if (connecting_ == Connecting::NotYet) {
       connecting_ = Connecting::Allowed;
     }
-    held = connecting_ == Connecting::Retired || !server_stopped_.empty();
+    held = connecting_ == Connecting::Retired || !held_offline_.empty();
   }
   if (!held) {
     session_->Connect();
@@ -169,6 +173,7 @@ void NotesSyncLink::Quit() {
   if (worker_.joinable()) {
     worker_.join();
   }
+  sync_lock_watch_.reset();
   std::vector<std::function<void()>> leftover;
   {
     std::lock_guard lock(mutex_);
@@ -245,6 +250,10 @@ void NotesSyncLink::OpenIfLinked() {
   if (!std::filesystem::is_directory(config_.notes / notes::kSyncFolderName, linked_error)) {
     return;
   }
+  if (!HoldSyncLock()) {
+    Changed();
+    return;
+  }
   std::string error;
   if (OpenEngine(&error) == nullptr) {
     Refuse(std::move(error));
@@ -296,6 +305,7 @@ void NotesSyncLink::Post(std::function<void()> job) {
     jobs_.push_back(std::move(job));
     ++wakes_;
   }
+  util::AddPerformanceCounter(util::PerfCounterId::NotesSyncLinkJobs);
   woken_.notify_all();
 }
 
@@ -315,6 +325,10 @@ void NotesSyncLink::OnSessionStatus(const RemoteHostSession::Status& status) {
             : std::optional<std::string>("The hub did not serve its notes folder.");
     if (refusal.has_value()) {
       Refuse(*refusal);
+      Changed();
+      return;
+    }
+    if (!HoldSyncLock()) {
       Changed();
       return;
     }
@@ -462,12 +476,51 @@ void NotesSyncLink::PushWaiting() {
 }
 
 void NotesSyncLink::ServerStopped(std::string reason) {
+  HoldOffline(std::move(reason));
+  Changed();
+}
+
+void NotesSyncLink::HoldOffline(std::string reason) {
   {
     std::lock_guard lock(mutex_);
-    server_stopped_ = reason;
+    held_offline_ = reason;
   }
   session_->Disconnect(std::move(reason));
-  Changed();
+}
+
+bool NotesSyncLink::HoldSyncLock() {
+  std::string error;
+  switch (sync_lock_->Take(&error)) {
+    case MirrorLock::Result::Held:
+      return true;
+    case MirrorLock::Result::HeldElsewhere:
+      HoldOffline(std::string(kSyncedElsewhere));
+      Post([this]() { WatchSyncLock(); });
+      return false;
+    case MirrorLock::Result::Failed:
+      break;
+  }
+  Refuse(std::move(error));
+  return false;
+}
+
+void NotesSyncLink::WatchSyncLock() {
+  if (sync_lock_watch_ == nullptr) {
+    sync_lock_watch_ = std::make_unique<platform::OpenFileWatcher>(
+        [this](const std::vector<std::filesystem::path>&) { Post([this]() { RetrySyncLock(); }); });
+    sync_lock_watch_->SetFiles(1, {sync_lock_->path()});
+  }
+  RetrySyncLock();
+}
+
+void NotesSyncLink::RetrySyncLock() {
+  std::string error;
+  if (sync_lock_watch_ == nullptr || Closing() || sync_lock_->Take(&error) != MirrorLock::Result::Held) {
+    return;
+  }
+  sync_lock_watch_.reset();
+  OpenIfLinked();
+  SyncNow();
 }
 
 void NotesSyncLink::SyncNow() {
@@ -475,7 +528,7 @@ void NotesSyncLink::SyncNow() {
   {
     std::lock_guard lock(mutex_);
     refusal_.clear();
-    server_stopped_.clear();
+    held_offline_.clear();
     connect = connecting_ == Connecting::Allowed;
   }
   Post([this]() {
@@ -525,14 +578,14 @@ NotesSyncLink::Status NotesSyncLink::status() const {
   RemoteHostSession::State session = RemoteHostSession::State::Disconnected;
   std::string session_error;
   std::string refusal;
-  std::string server_stopped;
+  std::string held_offline;
   {
     std::lock_guard lock(mutex_);
     engine = engine_;
     session = session_state_;
     session_error = session_error_;
     refusal = refusal_;
-    server_stopped = server_stopped_;
+    held_offline = held_offline_;
     out.other_hub_set_aside = other_hub_set_aside_;
     out.waiting = debounce_.size();
   }
@@ -550,9 +603,10 @@ NotesSyncLink::Status NotesSyncLink::status() const {
   if (!refusal.empty()) {
     out.state = State::Stopped;
     out.reason = std::move(refusal);
-  } else if (!server_stopped.empty()) {
+  } else if (!held_offline.empty()) {
     out.state = State::Offline;
-    out.reason = std::move(server_stopped);
+    out.reason = std::move(held_offline);
+    out.held = true;
   } else if (session == SessionState::Ready) {
     if (synced.syncing || !synced.synced_once) {
       out.state = State::Syncing;

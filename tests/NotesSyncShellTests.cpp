@@ -12,8 +12,10 @@
 #include "util/JsonValue.h"
 #include "util/PerformanceCounters.h"
 #include "project/NotesLibrary.h"
+#include "project/remote/MirrorLock.h"
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteServerPaths.h"
+#include "platform/HostPlatform.h"
 #include "platform/UnixSocket.h"
 #include "workspace/WorkspaceCommandParsing.h"
 #include "workspace/services/NoteReminderService.h"
@@ -28,6 +30,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -163,6 +166,94 @@ struct SyncFixture {
     Settle();
   }
 };
+
+void TestASecondWindowSaysWhyItDoesNotSyncAndKeepsItsNotesUsable() {
+  SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
+  project::remote::MirrorLock other_window(fixture.Notes() / notes::kSyncFolderName);
+  std::string error;
+  Expect(other_window.Take(&error) == project::remote::MirrorLock::Result::Held, "another window holds: " + error);
+  fixture.Link();
+  Expect(fixture.Eventually([&] {
+    return fixture.LineText() == "Offline \xC2\xB7 Another microide window syncs these notes.";
+  }),
+         [&] { return "the line names the other window: " + fixture.LineText(); });
+  fixture.EditAndSave(fixture.Notes() / "plan.md", "edited ");
+  Expect(ReadFile(fixture.Notes() / "plan.md") == "edited plan\n", "the note saves on disk");
+  Expect(fixture.LineText() == "Offline \xC2\xB7 Another microide window syncs these notes.",
+         [&] { return "the save waits for no push here: " + fixture.LineText(); });
+  Expect(!std::filesystem::exists(fixture.hub / "plan.md"), "nothing reaches the hub from this window");
+}
+
+class ShellThreadQueue {
+ public:
+  void Post(std::function<void()> job) {
+    const std::lock_guard lock(mutex_);
+    jobs_.push_back(std::move(job));
+  }
+  void Drain() {
+    std::vector<std::function<void()>> now;
+    {
+      const std::lock_guard lock(mutex_);
+      now.swap(jobs_);
+    }
+    for (std::function<void()>& job : now) {
+      job();
+    }
+  }
+
+ private:
+  std::mutex mutex_;
+  std::vector<std::function<void()>> jobs_;
+};
+
+void TestSyncTurnedOffAndOnWaitsForTheOldLinkInsteadOfBeingRefusedByIt() {
+  FakeSshHost host;
+  TemporaryDirectory local;
+  const std::filesystem::path notes_folder = local.path() / "notes";
+  std::filesystem::create_directories(notes_folder);
+  (void)host.MakeNotesHub();
+  ShellThreadQueue shell_thread;
+  std::vector<std::shared_ptr<NotesSyncService::Link>> retiring;
+  NotesSyncService sync(NotesSyncService::Operations{
+      .link_config = [&](const project::remote::RemoteHostTarget&) -> std::optional<NotesSyncService::Link::Config> {
+        NotesSyncService::Link::Config config;
+        config.session.target = *project::remote::ParseRemoteHostTarget("dev@fake-host", nullptr);
+        config.session.ssh = host.SshArgv();
+        config.session.control_dir = host.dir.scratch() / "c";
+        config.session.server_binary = [](std::string_view) { return std::filesystem::path(MICROIDE_SERVER_BINARY); };
+        config.session.release = "test";
+        config.session.min_backoff = std::chrono::milliseconds(50);
+        config.notes = notes_folder;
+        config.machine_name = "laptop";
+        config.machine_id = [] { return platform::MachineId(); };
+        return config;
+      },
+      .post = [&shell_thread](std::function<void()> job) { shell_thread.Post(std::move(job)); },
+      .retire = [&retiring](std::shared_ptr<NotesSyncService::Link> link) { retiring.push_back(std::move(link)); },
+  });
+  const auto line = [&]() -> std::optional<NotesSyncService::Line> {
+    shell_thread.Drain();
+    return sync.StatusLine();
+  };
+  const auto reaches = [&](State state) {
+    return WaitUntil([&] { return line().has_value() && line()->state == state; }, 30s);
+  };
+  sync.Apply("dev@fake-host", "");
+  Expect(reaches(State::Synced), "the first link syncs");
+  sync.Apply("", "");
+  sync.Apply("dev@fake-host", "");
+  bool refused = false;
+  (void)WaitUntil(
+      [&] {
+        const std::optional<NotesSyncService::Line> now = line();
+        refused = refused || (now.has_value() && now->reason == NotesSyncService::Link::kSyncedElsewhere);
+        return false;
+      },
+      1500ms);
+  Expect(!refused, "the new link waits for the old one it replaces, not refused by its lock");
+  retiring.clear();
+  Expect(reaches(State::Synced), "and syncs once the old one is gone");
+}
 
 void TestWithTheSettingEmptyNothingSyncs() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
@@ -993,22 +1084,6 @@ void TestNamingThisMachineAsTheHubIsRefused() {
          "nothing is written");
 }
 
-struct FileStamp {
-  std::string bytes;
-  std::filesystem::file_time_type written;
-  bool operator==(const FileStamp&) const = default;
-};
-
-std::map<std::string, FileStamp> StampsUnder(const std::filesystem::path& root, const std::vector<std::string>& files) {
-  std::map<std::string, FileStamp> stamps;
-  for (const std::string& file : files) {
-    std::error_code error;
-    const std::filesystem::file_time_type written = std::filesystem::last_write_time(root / file, error);
-    stamps[file] = FileStamp{.bytes = error ? std::string() : ReadFile(root / file), .written = written};
-  }
-  return stamps;
-}
-
 void TestFoldersOfTheOldLayoutAreOrdinaryFoldersLeftAsTheyAre() {
   const std::vector<std::string> here_files = {"general/ideas.md", "projects/x-abc123/plan.md"};
   const std::vector<std::string> hub_files = {"general/hub.md", "projects/y-def456/todo.md"};
@@ -1016,13 +1091,13 @@ void TestFoldersOfTheOldLayoutAreOrdinaryFoldersLeftAsTheyAre() {
   SyncFixture fixture([&](const std::filesystem::path& notes) {
     WriteFile(notes / here_files[0], "idea\n");
     WriteFile(notes / here_files[1], "plan\n");
-    here_before = StampsUnder(notes, here_files);
+    here_before = StampsOf(notes, here_files);
   });
   WriteFile(fixture.hub / hub_files[0], "from the hub\n");
   WriteFile(fixture.hub / hub_files[1], "todo\n");
-  const std::map<std::string, FileStamp> hub_before = StampsUnder(fixture.hub, hub_files);
+  const std::map<std::string, FileStamp> hub_before = StampsOf(fixture.hub, hub_files);
   fixture.ShowPlace();
-  Expect(StampsUnder(fixture.Notes(), here_files) == here_before,
+  Expect(StampsOf(fixture.Notes(), here_files) == here_before,
          "the launch and the shown place leave general/ and projects/ byte for byte as they were");
   Expect(fixture.Row(NotesService::FolderRowId("general")) != nullptr &&
              fixture.Row(NotesService::FolderRowId("projects")) != nullptr,
@@ -1036,7 +1111,7 @@ void TestFoldersOfTheOldLayoutAreOrdinaryFoldersLeftAsTheyAre() {
          }),
          "their notes sync both ways under the same paths, as any folder's do");
   fixture.Settle();
-  Expect(StampsUnder(fixture.Notes(), here_files) == here_before && StampsUnder(fixture.hub, hub_files) == hub_before,
+  Expect(StampsOf(fixture.Notes(), here_files) == here_before && StampsOf(fixture.hub, hub_files) == hub_before,
          "and the sync leaves every one of them where it was, byte for byte and unwritten");
 }
 
@@ -1128,6 +1203,10 @@ void TestQuittingPushesWhatWaits() {
 }
 
 void RegisterNotesSyncShellTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "NotesSyncShell/ASecondWindowSaysWhyItDoesNotSyncAndKeepsItsNotesUsable",
+          TestASecondWindowSaysWhyItDoesNotSyncAndKeepsItsNotesUsable);
+  AddTest(tests, "NotesSyncShell/SyncTurnedOffAndOnWaitsForTheOldLinkInsteadOfBeingRefusedByIt",
+          TestSyncTurnedOffAndOnWaitsForTheOldLinkInsteadOfBeingRefusedByIt);
   AddTest(tests, "NotesSyncShell/WithTheSettingEmptyNothingSyncs", TestWithTheSettingEmptyNothingSyncs);
   AddTest(tests, "NotesSyncShell/SettingTheHubLinksAndSaysSo", TestSettingTheHubLinksAndSaysSo);
   AddTest(tests, "NotesSyncShell/TheFirstLinkFetchesEachHubNoteOnceWhileTheNotesPlaceWatches",

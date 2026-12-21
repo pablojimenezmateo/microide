@@ -175,6 +175,17 @@ The record of what was last agreed with the hub SHALL be kept inside the notes f
 - **WHEN** a machine's notes folder, sync state included, is replaced by last week's backup and the machine connects
 - **THEN** it receives this week's changes and the hub's notes are unchanged
 
+### Requirement: One microide window syncs a notes folder at a time
+Only one microide window SHALL sync a notes folder at a time. A second window on the same notes folder SHALL NOT connect to the hub, start a sync or write anything in the sync state. Its status line SHALL read `Offline · Another microide window syncs these notes.`, and its notes SHALL stay fully usable on disk. When the syncing window closes, for any reason, the second window SHALL take over the sync without the user's asking.
+
+#### Scenario: Two windows on one notes folder
+- **WHEN** a second microide window starts while the first syncs the same notes folder, and the user edits a note in the second
+- **THEN** the second window's line reads `Offline · Another microide window syncs these notes.`, the edit is saved on disk, and the first window pushes it
+
+#### Scenario: The syncing window closes
+- **WHEN** the first window quits or crashes
+- **THEN** the second window starts syncing, with no `Retry`
+
 ### Requirement: Sync never blocks the window
 No sync work SHALL run on the thread that paints and handles input. A hub that is slow, unreachable or refusing SHALL NOT delay typing, saving, opening a note or quitting; quitting SHALL wait at most 2 seconds for pushes in flight and leave the rest recorded.
 
@@ -190,7 +201,7 @@ A note the hub's own folder holds but the hub cannot read (its permissions, a re
 - **THEN** the linked machine keeps `plans.md` and its reminder, and a later sync after the permissions return pulls the hub's version
 
 ### Requirement: The Notes place says how sync is
-While `notes.sync_host` is set, the Notes place SHALL show one status line: `Synced with <host>`, `Syncing…`, `Offline · <n> changes waiting`, or the reason sync cannot run, with `Retry`. `notes-sync` SHALL start a sync now. The control channel's `ui` query SHALL report the same state and the number of waiting changes. With the setting empty the line SHALL NOT be shown.
+While `notes.sync_host` is set, the Notes place SHALL show one status line: `Synced with <host>`, `Syncing…`, `Offline · <n> changes waiting` (with the reason first when the line stays offline until a retry or another window: `Offline · <reason>`), or the reason sync cannot run, with `Retry`. `notes-sync` SHALL start a sync now. The control channel's `ui` query SHALL report the same state and the number of waiting changes. With the setting empty the line SHALL NOT be shown.
 
 #### Scenario: Working offline
 - **WHEN** the hub is unreachable and the user edits two notes

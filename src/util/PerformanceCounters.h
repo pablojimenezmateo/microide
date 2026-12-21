@@ -404,6 +404,7 @@ namespace microide::util {
   X(SidebarListWraps, "sidebar.list_wraps")                                                     \
   X(OutlineCaretFollows, "sidebar.outline_caret_follows")                                       \
   X(NotesFolderListings, "notes.folder_listings")                                               \
+  X(NotesSyncLinkJobs, "notes.sync_link_jobs")                                                  \
   X(GitCommandsRun, "git.commands_run")                                                         \
   X(GitCommandOutputBytes, "git.command_output_bytes")                                          \
   X(GitCommandFailures, "git.command_failures")                                                 \

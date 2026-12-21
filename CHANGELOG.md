@@ -38,6 +38,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
   when the window loses focus; quitting waits at most 2 seconds and sends the
   rest next time. The Notes place shows `Synced with <host>`, `Syncing…` or
   `Offline · N changes waiting`; click it or run `notes-sync` to sync now.
+  One window syncs a notes folder at a time: a second window on the same
+  notes reads `Offline · Another microide window syncs these notes.`, keeps
+  its notes usable, and takes over when the first one closes.
   Edits to different lines on two machines merge; an edit to the same line
   keeps your text as a conflict copy beside the hub's and tells you. A note
   deleted on one machine goes to the other machines' trash, and a removal of

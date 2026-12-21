@@ -1,10 +1,12 @@
 #include "TestSupport.h"
+#include "support/CounterDelta.h"
 #include "support/JoinArgv.h"
 #include "RemoteServerTestSupport.h"
 
 #include "project/NotesLibrary.h"
 #include "platform/HostPlatform.h"
 #include "platform/UnixSocket.h"
+#include "project/remote/MirrorLock.h"
 #include "project/remote/NotesSyncLink.h"
 #include "project/remote/RemoteManifest.h"
 #include "project/remote/RemoteServerClient.h"
@@ -14,6 +16,7 @@
 #include <csignal>
 #include <chrono>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <string>
 #include <thread>
@@ -63,7 +66,16 @@ struct LinkedMachine : FakeSshHost {
   }
 
   bool Linked() const { return std::filesystem::is_directory(notes / project::notes::kSyncFolderName); }
+
+  std::filesystem::path SyncFolder() const { return notes / project::notes::kSyncFolderName; }
+
+  bool Refused() const {
+    const NotesSyncLink::Status status = link->status();
+    return status.state == NotesSyncLink::State::Offline && status.held &&
+           status.reason == NotesSyncLink::kSyncedElsewhere;
+  }
 };
+
 
 void TestADebouncedPathIsDueOnlyAfterItsLastWrite() {
   PushDebounce debounce(5000ms);
@@ -336,9 +348,83 @@ void TestAPathOutsideTheRootIsNamed() {
          "a cut listing is malformed, not a path outside the root");
 }
 
+void TestASecondWindowOnTheSameNotesStartsNoEngineAndWritesNothing() {
+  LinkedMachine machine;
+  project::remote::MirrorLock first_window(machine.SyncFolder());
+  std::string error;
+  Expect(first_window.Take(&error) == project::remote::MirrorLock::Result::Held, "the first window holds: " + error);
+  WriteFile(machine.SyncFolder() / "incoming" / "pull-in-flight", "half a fetch");
+  WriteFile(machine.notes / "plan.md", "plan\n");
+  const std::map<std::string, FileStamp> before = StampsUnder(machine.SyncFolder());
+  machine.Start(machine.Config());
+  Expect(WaitUntil([&]() { return machine.Refused(); }, 10s),
+         [&] { return "the second window is Offline because another syncs: " + machine.link->status().reason; });
+  std::this_thread::sleep_for(500ms);
+  Expect(machine.Refused(), "and stays so");
+  Expect(!machine.link->HubLists("plan.md").has_value(), "it started no engine");
+  Expect(StampsUnder(machine.SyncFolder()) == before, "it wrote nothing under .sync, the other's fetch included");
+  Expect(!std::filesystem::exists(machine.hub / "plan.md"), "it pushed nothing to the hub");
+  Expect(machine.link->gate().WriteText(machine.notes / "draft.md", "draft\n").ok &&
+             ReadFile(machine.notes / "draft.md") == "draft\n",
+         "its notes stay usable on disk");
+}
+
+void TestARefusedLinkTakesOverWhenTheHolderCloses() {
+  LinkedMachine machine;
+  auto first_window = std::make_unique<project::remote::MirrorLock>(machine.SyncFolder());
+  std::string error;
+  Expect(first_window->Take(&error) == project::remote::MirrorLock::Result::Held, "the first window holds: " + error);
+  WriteFile(machine.notes / "plan.md", "plan\n");
+  machine.Start(machine.Config());
+  Expect(WaitUntil([&]() { return machine.Refused(); }, 10s), "the second window is refused");
+  first_window.reset();
+  Expect(machine.Reaches(NotesSyncLink::State::Synced), "it syncs once the first window closes, with no Sync now");
+  Expect(WaitUntil([&]() { return std::filesystem::exists(machine.hub / "plan.md"); }, 10s),
+         "and its note reaches the hub");
+}
+
+void TestATakeOverWithTheHubUnreachableStillCountsWhatWaits() {
+  LinkedMachine machine;
+  auto first_window = std::make_unique<project::remote::MirrorLock>(machine.SyncFolder());
+  std::string error;
+  Expect(first_window->Take(&error) == project::remote::MirrorLock::Result::Held, "the first window holds: " + error);
+  NotesSyncLink::Config config = machine.Config();
+  config.session.ssh = {"false"};
+  machine.Start(std::move(config));
+  Expect(WaitUntil([&]() { return machine.Refused(); }, 10s), "the second window is refused");
+  first_window.reset();
+  Expect(WaitUntil([&]() { return !machine.link->status().held; }, 10s), "it takes the lock once the first closes");
+  Expect(machine.Reaches(NotesSyncLink::State::Offline), "and is offline, the hub being unreachable");
+  Expect(machine.link->gate().WriteText(machine.notes / "draft.md", "draft\n").ok, "a save lands");
+  Expect(WaitUntil([&]() { return machine.link->status().waiting == 1; }, 10s),
+         [&] { return "its engine counts the save as waiting: " + std::to_string(machine.link->status().waiting); });
+}
+
+void TestARefusedLinkPostsNothingWhileItWaits() {
+  LinkedMachine machine;
+  project::remote::MirrorLock first_window(machine.SyncFolder());
+  std::string error;
+  Expect(first_window.Take(&error) == project::remote::MirrorLock::Result::Held, "the first window holds: " + error);
+  machine.Start(machine.Config());
+  Expect(WaitUntil([&]() { return machine.Refused(); }, 10s), "the second window is refused");
+  std::this_thread::sleep_for(300ms);
+  const CounterDelta jobs(util::PerfCounterId::NotesSyncLinkJobs);
+  const int changes = machine.changes.load();
+  std::this_thread::sleep_for(1500ms);
+  Expect(jobs() == 0,
+         "a refused link posts nothing to its worker while it waits");
+  Expect(machine.changes.load() == changes, "and reports no change");
+}
+
 }
 
 void RegisterNotesSyncLinkTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "NotesSyncLink/ASecondWindowOnTheSameNotesStartsNoEngineAndWritesNothing",
+          TestASecondWindowOnTheSameNotesStartsNoEngineAndWritesNothing);
+  AddTest(tests, "NotesSyncLink/ARefusedLinkTakesOverWhenTheHolderCloses", TestARefusedLinkTakesOverWhenTheHolderCloses);
+  AddTest(tests, "NotesSyncLink/ARefusedLinkPostsNothingWhileItWaits", TestARefusedLinkPostsNothingWhileItWaits);
+  AddTest(tests, "NotesSyncLink/ATakeOverWithTheHubUnreachableStillCountsWhatWaits",
+          TestATakeOverWithTheHubUnreachableStillCountsWhatWaits);
   AddTest(tests, "NotesSyncLink/ADebouncedPathIsDueOnlyAfterItsLastWrite",
           TestADebouncedPathIsDueOnlyAfterItsLastWrite);
   AddTest(tests, "NotesSyncLink/LinkingPushesTheMachinesNotes", TestLinkingPushesTheMachinesNotes);

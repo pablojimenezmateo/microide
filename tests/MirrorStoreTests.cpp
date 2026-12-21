@@ -1,11 +1,13 @@
 #include "TestSupport.h"
 
+#include "project/remote/MirrorLock.h"
 #include "project/remote/MirrorStore.h"
 #include "util/ByteCodec.h"
 
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 #include <thread>
 
@@ -15,6 +17,7 @@ namespace microide::tests {
 namespace {
 
 using project::remote::ManifestEntryKind;
+using project::remote::MirrorLock;
 using project::remote::MirrorStore;
 
 template <typename Change>
@@ -468,7 +471,24 @@ void TestMirrorStoreATornLogTailLosesOnlyTheLastSave() {
          "and holds everything since");
 }
 
+void TestMirrorLockIsHeldByOneOpenerUntilItCloses() {
+  TemporaryDirectory temp;
+  const std::filesystem::path meta = temp.path() / "meta";
+  std::string error;
+  auto first = std::make_unique<MirrorLock>(meta);
+  Expect(first->Take(&error) == MirrorLock::Result::Held, "the first opener holds the lock: " + error);
+  Expect(first->Take(&error) == MirrorLock::Result::Held, "taking it again keeps it");
+  MirrorLock second(meta);
+  Expect(second.Take(&error) == MirrorLock::Result::HeldElsewhere, "a second opener of the folder is refused");
+  Expect(second.Take(&error) == MirrorLock::Result::HeldElsewhere, "and stays refused while the first holds it");
+  first.reset();
+  Expect(second.Take(&error) == MirrorLock::Result::Held, "once the first closes, the second takes the lock");
+  MirrorLock third(meta);
+  Expect(third.Take(&error) == MirrorLock::Result::HeldElsewhere, "a third is refused while the second holds it");
+}
+
 void RegisterMirrorStoreTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "MirrorStore/MirrorLockIsHeldByOneOpenerUntilItCloses", TestMirrorLockIsHeldByOneOpenerUntilItCloses);
   AddTest(tests, "MirrorStore/AChangeIsAppendedNotRewritten", TestMirrorStoreAChangeIsAppendedNotRewritten);
   AddTest(tests, "MirrorStore/ASaveWithNothingChangedWritesNothing", TestMirrorStoreASaveWithNothingChangedWritesNothing);
   AddTest(tests, "MirrorStore/TheLogIsFoldedIntoTheStateOnceItGrows",
