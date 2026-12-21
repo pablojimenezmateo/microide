@@ -298,12 +298,12 @@ void TestWorkspaceTreeCachePersists() {
          "a cache saved for another root is not used");
 }
 
-void TestWorkspaceTreeDropsOnlyWhatItCannotHash() {
+void TestWorkspaceTreeListsAFileItCannotReadAsUnreadable() {
   TemporaryDirectory temp;
   const std::filesystem::path root = temp.path() / "plain";
   WriteFile(root / "a.txt", "a");
   WriteFile(root / "b.txt", "b");
-  WriteFile(root / "c.txt", "c");
+  WriteFile(root / "c.txt", "ccc");
   std::filesystem::permissions(root / "c.txt", std::filesystem::perms::none);
   if (::access((root / "c.txt").c_str(), R_OK) == 0) {
     return;
@@ -311,9 +311,28 @@ void TestWorkspaceTreeDropsOnlyWhatItCannotHash() {
   WorkspaceTree tree(root);
   std::string error;
   const auto manifest = tree.BuildManifest(&error);
-  Expect(manifest.has_value() && Paths(*manifest) == std::vector<std::string>{"a.txt", "b.txt"},
-         "the unreadable file is out, the others intact");
+  Expect(manifest.has_value() && Paths(*manifest) == std::vector<std::string>{"a.txt", "b.txt", "c.txt"},
+         "the unreadable file is listed with the others");
+  const ManifestRow* listed = Find(*manifest, "c.txt");
+  Expect(listed != nullptr && listed->kind == ManifestEntryKind::Unreadable && listed->size == 3 &&
+             listed->mode == 0 && listed->hash == util::ContentHash{},
+         "as unreadable, with its size and mode and no hash");
+  Expect(Find(*manifest, "a.txt")->kind == ManifestEntryKind::File, "a readable file is a file");
   std::filesystem::permissions(root / "c.txt", std::filesystem::perms::owner_all);
+  const auto updated = tree.UpdateManifest(WorkspaceTree::Changes{.touched = {"c.txt"}}, &error);
+  Expect(updated.has_value() && Find(*updated, "c.txt") != nullptr &&
+             Find(*updated, "c.txt")->kind == ManifestEntryKind::File &&
+             Find(*updated, "c.txt")->hash == util::HashContent("ccc"),
+         "readable again, a watch update lists it with its hash");
+  std::filesystem::permissions(root / "c.txt", std::filesystem::perms::none);
+  const auto again = tree.UpdateManifest(WorkspaceTree::Changes{.touched = {"c.txt"}}, &error);
+  Expect(again.has_value() && Find(*again, "c.txt") != nullptr &&
+             Find(*again, "c.txt")->kind == ManifestEntryKind::Unreadable,
+         "and unreadable again, a watch update lists it as unreadable, not the cached hash");
+  std::filesystem::remove(root / "c.txt");
+  const auto gone = tree.UpdateManifest(WorkspaceTree::Changes{.touched = {"c.txt"}}, &error);
+  Expect(gone.has_value() && Paths(*gone) == std::vector<std::string>{"a.txt", "b.txt"},
+         "a file that is gone is not listed");
 }
 
 void TestWorkspaceTreeFailsLoudly() {
@@ -633,7 +652,8 @@ void RegisterWorkspaceTreeTests(std::vector<TestCase>& tests) {
           TestWorkspaceTreeAnAbsoluteLinkFollowsTheChainItNames);
   AddTest(tests, "WorkspaceTree/WriteTemporariesAreNotContent", TestWorkspaceTreeWriteTemporariesAreNotContent);
   AddTest(tests, "WorkspaceTree/FailsLoudly", TestWorkspaceTreeFailsLoudly);
-  AddTest(tests, "WorkspaceTree/DropsOnlyWhatItCannotHash", TestWorkspaceTreeDropsOnlyWhatItCannotHash);
+  AddTest(tests, "WorkspaceTree/ListsAFileItCannotReadAsUnreadable",
+          TestWorkspaceTreeListsAFileItCannotReadAsUnreadable);
   AddTest(tests, "WorkspaceTree/CachePersists", TestWorkspaceTreeCachePersists);
   AddTest(tests, "WorkspaceTree/IncrementalUpdateMatchesAFullBuild",
           TestWorkspaceTreeIncrementalUpdateMatchesAFullBuild);

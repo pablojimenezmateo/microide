@@ -88,23 +88,29 @@ struct HashedFile {
   struct stat after {};
 };
 
-std::optional<HashedFile> HashAt(int root_fd, const std::string& path, bool follow, bool* stable) {
+bool GoneOrNotAFile(int err) { return err == ENOENT || err == ENOTDIR || err == ELOOP; }
+
+std::optional<HashedFile> HashAt(int root_fd, const std::string& path, bool follow, bool* stable, bool* unreadable) {
+  *unreadable = false;
   for (int attempt = 0; attempt < 3; ++attempt) {
     const UniqueFd fd(::openat(root_fd, path.c_str(),
                          O_RDONLY | O_CLOEXEC | O_NOCTTY | O_NONBLOCK | (follow ? 0 : O_NOFOLLOW)));
     if (fd.Get() < 0) {
+      *unreadable = !GoneOrNotAFile(errno);
       return std::nullopt;
     }
     HashedFile out;
     struct stat before {};
-    if (::fstat(fd.Get(), &before) != 0 || !S_ISREG(before.st_mode)) {
+    if (::fstat(fd.Get(), &before) != 0) {
+      *unreadable = true;
+      return std::nullopt;
+    }
+    if (!S_ISREG(before.st_mode)) {
       return std::nullopt;
     }
     const std::optional<util::ContentHash> hash = util::HashFileDescriptor(fd.Get(), &out.size);
-    if (!hash.has_value()) {
-      return std::nullopt;
-    }
-    if (::fstat(fd.Get(), &out.after) != 0) {
+    if (!hash.has_value() || ::fstat(fd.Get(), &out.after) != 0) {
+      *unreadable = true;
       return std::nullopt;
     }
     out.hash = *hash;
@@ -461,6 +467,7 @@ std::optional<std::vector<ManifestRow>> WorkspaceTree::RowsFor(
 
   std::vector<std::optional<HashedFile>> hashed(pending.size());
   std::vector<char> stable(pending.size(), 0);
+  std::vector<char> unreadable(pending.size(), 0);
   std::atomic<std::size_t> next{0};
   std::atomic<bool> stop{false};
   const auto work = [&]() {
@@ -471,9 +478,10 @@ std::optional<std::vector<ManifestRow>> WorkspaceTree::RowsFor(
         return;
       }
       bool is_stable = false;
-      hashed[i] = HashAt(root_fd, rows[pending[i].row].path, pending[i].follow,
-                         &is_stable);
+      bool is_unreadable = false;
+      hashed[i] = HashAt(root_fd, rows[pending[i].row].path, pending[i].follow, &is_stable, &is_unreadable);
       stable[i] = is_stable ? 1 : 0;
+      unreadable[i] = is_unreadable ? 1 : 0;
     }
   };
   const unsigned hardware = std::max(1u, std::thread::hardware_concurrency());
@@ -501,7 +509,12 @@ std::optional<std::vector<ManifestRow>> WorkspaceTree::RowsFor(
   for (std::size_t i = 0; i < pending.size(); ++i) {
     ManifestRow& row = rows[pending[i].row];
     if (!hashed[i].has_value()) {
-      drop[pending[i].row] = 1;
+      if (unreadable[i] != 0) {
+        row.kind = ManifestEntryKind::Unreadable;
+        row.hash = {};
+      } else {
+        drop[pending[i].row] = 1;
+      }
       continue;
     }
     row.hash = hashed[i]->hash;

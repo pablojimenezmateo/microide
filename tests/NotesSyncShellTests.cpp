@@ -686,6 +686,39 @@ void TestAHubNoteWhoseFetchFailsKeepsItsReminder() {
              " hub=" + std::to_string(std::filesystem::exists(kept_on_hub)));
 }
 
+void TestAHubNoteTheHubCannotReadKeepsItsReminder() {
+  LaunchedSync sync;
+  const std::filesystem::path& hub = sync.hub;
+  WriteFile(hub / "plain.md", "readable\n");
+  WriteFile(hub / "zz.md", "never readable\n");
+  Expect(sync.RemindLater(notes::NotesRoot(), "zz.md") && sync.RemindLater(hub, "zz.md") &&
+             sync.RemindLater(notes::NotesRoot(), "gone.md"),
+         "a reminder of a hub note is here and on the hub, and one of a note that is nowhere is here");
+  std::filesystem::permissions(hub / "zz.md", std::filesystem::perms::none);
+  if (::access((hub / "zz.md").c_str(), R_OK) == 0) {
+    return;
+  }
+  const std::filesystem::path kept_here = LaunchedSync::ReminderOf(notes::NotesRoot(), "zz.md");
+  const std::filesystem::path kept_on_hub = LaunchedSync::ReminderOf(hub, "zz.md");
+  const std::filesystem::path gone_here = LaunchedSync::ReminderOf(notes::NotesRoot(), "gone.md");
+  FlowFixture flow("main.c", "int main;\n", sync.WithSync());
+  const bool swept = FlowEventually(
+      flow,
+      [&] {
+        return std::filesystem::exists(notes::NotesRoot() / "plain.md") && Access::NotesSync(flow.shell).Synced() &&
+               !std::filesystem::exists(gone_here);
+      },
+      60s);
+  SettleFlow(flow);
+  const bool here = std::filesystem::exists(kept_here);
+  const bool on_hub = std::filesystem::exists(kept_on_hub);
+  std::filesystem::permissions(hub / "zz.md", std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+  Expect(swept, "the first sync settles and the sweep removes the reminder of a note that is nowhere");
+  Expect(!std::filesystem::exists(notes::NotesRoot() / "zz.md"), "the note the hub cannot read is not here");
+  Expect(here && on_hub, "the reminder of a note the hub lists but cannot read stays here and on the hub: here=" +
+                             std::to_string(here) + " hub=" + std::to_string(on_hub));
+}
+
 void TestAnOrphanSweepWhoseLinkClosesDeletesNothingAndWaitsForTheNextSync() {
   constexpr std::size_t kNotes = 600;
   LaunchedSync sync;
@@ -1132,6 +1165,7 @@ void RegisterNotesSyncShellTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncShell/AHubLostDuringTheFirstPullDeletesNoReminderOfANoteStillToLand",
           TestAHubLostDuringTheFirstPullDeletesNoReminderOfANoteStillToLand);
   AddTest(tests, "NotesSyncShell/AHubNoteWhoseFetchFailsKeepsItsReminder", TestAHubNoteWhoseFetchFailsKeepsItsReminder);
+  AddTest(tests, "NotesSyncShell/AHubNoteTheHubCannotReadKeepsItsReminder", TestAHubNoteTheHubCannotReadKeepsItsReminder);
   AddTest(tests, "NotesSyncShell/AnOrphanSweepWhoseLinkClosesDeletesNothingAndWaitsForTheNextSync",
           TestAnOrphanSweepWhoseLinkClosesDeletesNothingAndWaitsForTheNextSync);
   AddTest(tests, "NotesSyncShell/TheFirstOutcomeIsPendingFromTheSettingBeforeTheLinkStarts",

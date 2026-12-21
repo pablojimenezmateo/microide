@@ -709,6 +709,9 @@ std::vector<plugin::PluginHost::SidebarItem> RemoteHostService::HostChangeRows(
       case ContentState::Conflict:
         row.detail += " · conflict";
         break;
+      case ContentState::HostUnreadable:
+        row.detail += " · unreadable on the host";
+        break;
       case ContentState::Current:
       case ContentState::Unknown:
       case ContentState::LocalOnly:

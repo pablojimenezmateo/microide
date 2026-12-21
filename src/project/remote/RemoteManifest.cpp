@@ -115,7 +115,7 @@ bool DecodeManifestRows(std::string_view bytes, std::vector<ManifestRow>& rows, 
     row.size = in.Varint();
     const std::uint64_t mode = in.Varint();
     row.mtime_ns = UnZigZag(in.Varint());
-    if (in.failed() || kind > static_cast<std::uint64_t>(ManifestEntryKind::Submodule) || mode > 07777) {
+    if (in.failed() || kind > static_cast<std::uint64_t>(ManifestEntryKind::Unreadable) || mode > 07777) {
       return fail();
     }
     if (!IsSafeRelativePath(row.path)) {

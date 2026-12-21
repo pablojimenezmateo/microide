@@ -408,6 +408,97 @@ void TestMirrorSkipsAnUnreadableHostFile() {
          "made readable, the next sync pulls it");
 }
 
+
+bool MadeUnreadable(const std::filesystem::path& path) {
+  std::filesystem::permissions(path, std::filesystem::perms::none);
+  return ::access(path.c_str(), R_OK) != 0;
+}
+
+void TestMirrorAHostFileTurningUnreadableKeepsItsMirrorCopy() {
+  MirrorSession session;
+  WriteFile(session.host / "ok.txt", "ok\n");
+  WriteFile(session.host / "secret.txt", "first\n");
+  session.Connect();
+  session.Sync();
+  Expect(ReadFile(session.Tree("secret.txt")) == "first\n", "the file is pulled while readable");
+  if (!MadeUnreadable(session.host / "secret.txt")) {
+    return;
+  }
+  const CounterDelta reads_counted(util::PerfCounterId::RemoteFileReads);
+  session.Sync();
+  const auto status = session.engine->status();
+  const remote::MirrorStore::Entry* entry = session.store->Find("secret.txt");
+  Expect(status.error.empty() && status.unreadable == 1 && status.first_unreadable.starts_with("secret.txt"),
+         "the sync succeeds and counts the file the host cannot read: error=\"" + status.error +
+             "\" unreadable=" + std::to_string(status.unreadable) + " first=" + status.first_unreadable);
+  Expect(ReadFile(session.Tree("secret.txt")) == "first\n" && entry != nullptr && entry->has_remote &&
+             entry->remote.hash == util::HashContent("first\n"),
+         "the mirror keeps its copy and the entry as last listed");
+  Expect(reads_counted() == 0 && session.engine->StateOf("secret.txt") == ContentState::Current,
+         "nothing is fetched and the copy stays current");
+  std::filesystem::permissions(session.host / "secret.txt", std::filesystem::perms::owner_all);
+  WriteFile(session.host / "secret.txt", "second\n");
+  session.Sync();
+  Expect(session.engine->status().unreadable == 0 && ReadFile(session.Tree("secret.txt")) == "second\n",
+         "readable again with new content, the next sync pulls it and counts nothing unreadable");
+}
+
+void TestMirrorAHostFileUnreadableFromTheStartIsListedButNotPulled() {
+  MirrorSession session;
+  WriteFile(session.host / "ok.txt", "ok\n");
+  WriteFile(session.host / "secret.txt", "no\n");
+  if (!MadeUnreadable(session.host / "secret.txt")) {
+    return;
+  }
+  session.Connect();
+  session.Sync();
+  Expect(session.store->Find("secret.txt") == nullptr && !std::filesystem::exists(session.Tree("secret.txt")),
+         "a file never readable gets no entry and no copy");
+  Expect(session.engine->StateOf("secret.txt") == ContentState::HostUnreadable &&
+             session.engine->StateOf("never.txt") == ContentState::Unknown,
+         "but the engine knows the host lists it");
+  session.Connect();
+  Expect(session.engine->StateOf("secret.txt") == ContentState::Unknown,
+         "a relinked engine knows nothing the host has not listed to it");
+  session.Sync();
+  Expect(session.engine->StateOf("secret.txt") == ContentState::HostUnreadable, "until its first listing");
+  std::filesystem::remove(session.host / "secret.txt");
+  session.Sync();
+  Expect(session.engine->StateOf("secret.txt") == ContentState::Unknown && session.engine->status().unreadable == 0,
+         "a later listing without the row forgets it");
+}
+
+void TestMirrorAnEditToAFileTheHostCannotReadWaitsUntilItCan() {
+  MirrorSession session;
+  WriteFile(session.host / "secret.txt", "first\n");
+  session.Connect();
+  session.Sync();
+  if (!MadeUnreadable(session.host / "secret.txt")) {
+    return;
+  }
+  WriteFile(session.Tree("secret.txt"), "edited here\n");
+  const CounterDelta writes_counted(util::PerfCounterId::RemoteFileWrites);
+  for (int sync = 0; sync < 3; ++sync) {
+    session.engine->RescanLocalAndSync();
+    session.engine->Flush();
+  }
+  std::this_thread::sleep_for(std::chrono::seconds(1));
+  session.engine->Flush();
+  const std::uint64_t writes = writes_counted();
+  std::filesystem::permissions(session.host / "secret.txt", std::filesystem::perms::owner_all);
+  const remote::MirrorStore::Entry* entry = session.store->Find("secret.txt");
+  Expect(writes == 0, "a sync does not try a write the host cannot check: " + std::to_string(writes) +
+                          " writes for 3 syncs");
+  Expect(ReadFile(session.host / "secret.txt") == "first\n" &&
+             ReadFile(session.Tree("secret.txt")) == "edited here\n" && entry != nullptr && entry->push_pending &&
+             session.engine->status().unreadable == 1,
+         "the host's file is untouched, the edit waits here, and the status counts the file the host cannot read");
+  session.engine->RescanLocalAndSync();
+  session.engine->Flush();
+  Expect(WaitFor([&]() { return ReadFile(session.host / "secret.txt") == "edited here\n"; }, std::chrono::seconds(10)),
+         "readable again, the next sync pushes the edit");
+}
+
 void TestMirrorCarriesNonUtf8Names() {
   MirrorSession session;
   const std::string name("caf\xe9.txt");
@@ -2579,6 +2670,12 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/ListsWhatItHasNotFetched", TestMirrorListsWhatItHasNotFetched);
   AddTest(tests, "MirrorSyncEngine/CarriesNonUtf8Names", TestMirrorCarriesNonUtf8Names);
   AddTest(tests, "MirrorSyncEngine/SkipsAnUnreadableHostFile", TestMirrorSkipsAnUnreadableHostFile);
+  AddTest(tests, "MirrorSyncEngine/AHostFileTurningUnreadableKeepsItsMirrorCopy",
+          TestMirrorAHostFileTurningUnreadableKeepsItsMirrorCopy);
+  AddTest(tests, "MirrorSyncEngine/AHostFileUnreadableFromTheStartIsListedButNotPulled",
+          TestMirrorAHostFileUnreadableFromTheStartIsListedButNotPulled);
+  AddTest(tests, "MirrorSyncEngine/AnEditToAFileTheHostCannotReadWaitsUntilItCan",
+          TestMirrorAnEditToAFileTheHostCannotReadWaitsUntilItCan);
   AddTest(tests, "MirrorSyncEngine/PullsLargeFilesLast", TestMirrorPullsLargeFilesLast);
   AddTest(tests, "MirrorSyncEngine/FlushesAPullOncePerSaveNotPerFile",
           TestMirrorFlushesAPullOncePerSaveNotPerFile);

@@ -14,6 +14,7 @@ enum class ManifestEntryKind : std::uint8_t {
   File = 0,
   Symlink = 1,
   Submodule = 2,
+  Unreadable = 3,
 };
 
 struct ManifestRow {

@@ -43,6 +43,13 @@ void TestRemoteManifestRoundTrip() {
   module.kind = ManifestEntryKind::Submodule;
   module.mtime_ns = -5;
   rows.push_back(module);
+  ManifestRow unreadable;
+  unreadable.path = "z/secret";
+  unreadable.kind = ManifestEntryKind::Unreadable;
+  unreadable.size = 7;
+  unreadable.mode = 0600;
+  unreadable.mtime_ns = 42;
+  rows.push_back(unreadable);
 
   std::string bytes;
   EncodeManifestRows(rows, bytes);
@@ -103,6 +110,15 @@ void TestRemoteManifestRejectsMalformedBytes() {
   std::string huge_count;
   util::PutVarint(huge_count, 1ull << 40);
   Expect(!DecodeManifestRows(huge_count, decoded), "a count the payload cannot hold is refused");
+  ManifestRow unreadable;
+  unreadable.path = "a";
+  unreadable.kind = ManifestEntryKind::Unreadable;
+  std::string unknown_kind;
+  EncodeManifestRows(&unreadable, 1, unknown_kind);
+  const std::size_t kind_at = unknown_kind.find('\x03');
+  Expect(kind_at != std::string::npos, "the kind byte is found");
+  unknown_kind[kind_at] = '\x04';
+  Expect(!DecodeManifestRows(unknown_kind, decoded) && decoded.empty(), "a kind past the last one is refused");
 }
 
 void TestRemoteManifestForgedCountReservesNoMoreThanAChunk() {

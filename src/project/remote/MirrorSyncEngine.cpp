@@ -1111,7 +1111,7 @@ MirrorSyncEngine::ContentState MirrorSyncEngine::StateOf(std::string_view path) 
   std::lock_guard lock(mutex_);
   const auto it = store_.entries().find(path);
   if (it == store_.entries().end()) {
-    return ContentState::Unknown;
+    return host_unreadable_.Contains(path) ? ContentState::HostUnreadable : ContentState::Unknown;
   }
   const MirrorStore::Entry& entry = it->second;
   if (entry.conflict) {
@@ -1233,6 +1233,12 @@ void MirrorSyncEngine::Journal() {
 }
 
 void MirrorSyncEngine::ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t manifest_id) {
+  if (row.kind == ManifestEntryKind::Unreadable) {
+    NoteHostUnreadable(row.path);
+    HoldAnEditHereWhileTheHostCannotRead(row.path);
+    return;
+  }
+  const bool readable_again = ForgetHostUnreadable(row.path);
   const MirrorStore::Entry* held = store_.Find(row.path);
   const bool listed_before = held != nullptr && held->has_remote;
   MirrorStore::Entry entry = held != nullptr ? *held : MirrorStore::Entry{};
@@ -1268,7 +1274,9 @@ void MirrorSyncEngine::ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t m
       plan.directories.push_back(path);
       break;
     case ManifestEntryKind::File:
-      ReconcileListedFile(path, entry, listed_before, listed_as, plan);
+      ReconcileListedFile(path, entry, listed_before && !readable_again, listed_as, plan);
+      break;
+    case ManifestEntryKind::Unreadable:
       break;
   }
   PutEntry(path, std::move(entry));
@@ -1329,6 +1337,7 @@ void MirrorSyncEngine::ReconcileListedFile(const std::string& path, MirrorStore:
 }
 
 void MirrorSyncEngine::ReconcileDelete(const std::string& path, Plan& plan, HostHeld host_held) {
+  ForgetHostUnreadable(path);
   const MirrorStore::Entry* held = store_.Find(path);
   if (held == nullptr) {
     return;
@@ -1482,6 +1491,7 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
     std::lock_guard lock(mutex_);
     status_.unreadable = 0;
     status_.first_unreadable.clear();
+    host_unreadable_.StartListing();
   }
   std::vector<std::string> acknowledged;
   std::set<std::string, std::less<>> pushed_before_this_manifest;
@@ -1508,6 +1518,10 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
   }
   for (ManifestRow& row : manifest->rows) {
     ReconcileRow(std::move(row), plan, manifest->id);
+  }
+  {
+    std::lock_guard lock(mutex_);
+    host_unreadable_.EndListing();
   }
   for (const std::string& path : unlisted) {
     ReconcileDelete(path, plan,
@@ -1939,6 +1953,36 @@ void MirrorSyncEngine::PullNow(std::vector<PullItem> items, Lane lane) {
   std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects =
       workspace_.FetchObjectsSync(paths, lane, &error);
   ApplyFetched(std::move(objects), error, full_sync_epoch_);
+}
+
+void MirrorSyncEngine::NoteHostUnreadable(const std::string& path) {
+  bool added = false;
+  {
+    std::lock_guard lock(mutex_);
+    added = host_unreadable_.Note(path);
+  }
+  if (added) {
+    NoteUnreadable(path, "the host cannot read it");
+  }
+}
+
+void MirrorSyncEngine::HoldAnEditHereWhileTheHostCannotRead(const std::string& path) {
+  const MirrorStore::Entry* held = store_.Find(path);
+  if (held == nullptr || held->conflict || !held->has_remote || held->remote.kind != ManifestEntryKind::File) {
+    return;
+  }
+  MirrorStore::Entry entry = *held;
+  if (!entry.push_pending && store_.CheckLocal(path, entry) == LocalState::Differs) {
+    entry.push_pending = true;
+  }
+  if (entry != *held) {
+    PutEntry(path, std::move(entry));
+  }
+}
+
+bool MirrorSyncEngine::ForgetHostUnreadable(std::string_view path) {
+  std::lock_guard lock(mutex_);
+  return host_unreadable_.Forget(path);
 }
 
 void MirrorSyncEngine::NoteUnreadable(const std::string& path, std::string_view reason) {

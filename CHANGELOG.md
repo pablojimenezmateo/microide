@@ -60,9 +60,10 @@ project (see [README](README.md)); versions track meaningful shipped work.
   are never moved or rewritten. The `Other projects` filter section is gone,
   since every folder is searched, and the quick note `notes` lives at the root.
 - **Remote protocol 8.** A host's server can now also serve that host's own
-  notes folder, by name. Client and server ship together: the first
-  connection after upgrading restarts the host's server, which ends the
-  terminals running on it.
+  notes folder, by name, and lists a file it cannot read as unreadable
+  instead of leaving it out, so a mirror keeps its copy. Client and server
+  ship together: the first connection after upgrading restarts the host's
+  server, which ends the terminals running on it.
 
 ### Fixed
 

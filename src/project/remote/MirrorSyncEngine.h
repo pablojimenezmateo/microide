@@ -21,6 +21,7 @@
 
 #include "project/PendingPaths.h"
 #include "project/remote/FileVersionHistory.h"
+#include "project/remote/HostUnreadablePaths.h"
 #include "project/remote/MirrorObjects.h"
 #include "project/remote/MirrorStore.h"
 #include "project/remote/RemoteWorkspace.h"
@@ -71,6 +72,7 @@ class MirrorSyncEngine {
     Dirty,
     Conflict,
     LocalOnly,
+    HostUnreadable,
   };
 
   struct Status {
@@ -232,6 +234,9 @@ class MirrorSyncEngine {
   void SetError(std::string error);
   void SetSyncing(bool syncing);
   void NoteUnreadable(const std::string& path, std::string_view reason);
+  void NoteHostUnreadable(const std::string& path);
+  void HoldAnEditHereWhileTheHostCannotRead(const std::string& path);
+  bool ForgetHostUnreadable(std::string_view path);
   void SaveIfUnsaved();
   void ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t manifest_id);
   void ReconcileListedFile(const std::string& path, MirrorStore::Entry& entry, bool listed_before,
@@ -338,6 +343,7 @@ class MirrorSyncEngine {
   bool state_save_queued_ = false;
   std::size_t pull_pipelines_ = 0;
   std::map<std::string, PullClaim, std::less<>> pulls_underway_;
+  HostUnreadablePaths host_unreadable_;
   bool rescan_owed_ = false;
   std::atomic<std::size_t> watch_deltas_queued_{0};
   std::atomic<bool> sync_requested_{false};

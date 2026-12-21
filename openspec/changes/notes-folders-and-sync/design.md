@@ -205,13 +205,19 @@ change), so such a write reaches every linked machine within the remote mirror's
 existing bound while it is connected, and at its next connection otherwise. A
 removal there is a pulled delete: trash on the machines, and the mass-delete hold.
 
+A file there that the server cannot read (an outside writer's permissions, a read
+error) is listed as `ManifestEntryKind::Unreadable`, with its size, mode and time and
+no hash (protocol 8, which this change introduces). Dropping it would read as a
 removal: the machines would trash their copy and the reminder sweep would delete its
 reminder. The engine keeps such a path's entry and copy as last listed, plans no pull,
 delete or move for it, counts it in `unreadable`, and remembers the paths it has no
 entry for in memory only (cleared by each full listing and by a new engine), so
+`StateOf` answers `HostUnreadable` and `HubLists` says listed. A push to it is refused
+by the server's precondition read and is blocked as any refused write, so it is tried
+once per sync asked.
+
 *History.* The first version of this decision served a separate
 `<data dir>/microide/notes-hub` and treated a desktop on the hub machine as an
-ordinary client, so that every writer went through compare-and-swap and the hub
 ordinary client, so that every writer went through compare-and-swap. It was reversed when the user asked for an agent on
 the server to write notes there (a daily briefing) and see them on every PC: outside
 writers on the hub are now required, so "every writer pushes under compare-and-swap"
