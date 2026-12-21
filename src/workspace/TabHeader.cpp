@@ -75,6 +75,12 @@ CompareHeader LayOutCompareHeader(const SDL_FRect& surface,
                  state.file_reviewed ? ActionId::UnmarkBranchFileReviewed : ActionId::MarkBranchFileReviewed,
                  "Reviewed", ToolbarItemKind::Toggle, 1, state.file_reviewed);
   }
+  if (state.note_version) {
+    header.slots[header.item_count++] =
+        TextItem(text_renderer, ActionId::ReplaceNoteWithVersion, "Replace With This Version", ToolbarItemKind::Text, 1, false);
+    header.slots[header.item_count++] =
+        TextItem(text_renderer, ActionId::RestoreNoteVersion, "Restore as a Copy", ToolbarItemKind::Text, 2, false);
+  }
   LayOutTabHeader(header, surface);
   return header;
 }

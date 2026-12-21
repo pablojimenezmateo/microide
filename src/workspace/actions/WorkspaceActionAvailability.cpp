@@ -61,6 +61,7 @@ constexpr std::string_view kSelectAFile = "select a file first";
 constexpr std::string_view kSelectAFolder = "select a folder first";
 constexpr std::string_view kSelectAFileOrFolder = "select a file or folder first";
 constexpr std::string_view kSelectANote = "select a note first";
+constexpr std::string_view kOpenANoteVersion = "open a version from Note History first";
 constexpr std::string_view kSelectANoteOrFolder = "select a note or folder first";
 constexpr std::string_view kNoReminder = "this note has no reminder";
 constexpr std::string_view kNotesSyncOff = "notes sync is off: set notes.sync_host";
@@ -481,6 +482,11 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::PanelToggleMaximized:
     case ActionId::PanelTabSelect:
       return project();
+    case ActionId::RestoreNoteVersion:
+    case ActionId::ReplaceNoteWithVersion: {
+      const CompareTabState* tab = compare_tab();
+      return Unless(tab != nullptr && tab->note_version, reason::kOpenANoteVersion);
+    }
     case ActionId::RemindAboutNote:
     case ActionId::NoteHistory:
     case ActionId::RemoveNoteReminder: {

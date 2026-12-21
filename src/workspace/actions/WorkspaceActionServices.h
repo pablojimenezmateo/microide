@@ -340,6 +340,7 @@ class WorkspaceActionContext {
   void OpenNoteHistoryPicker(const std::filesystem::path& note);
   void OpenWaitingNotesPicker();
   [[nodiscard]] std::string OpenNoteVersion(const std::filesystem::path& version);
+  [[nodiscard]] std::optional<std::filesystem::path> ActiveNoteVersion() const;
   [[nodiscard]] std::optional<std::filesystem::path> NoteReminderTarget() const;
   void OpenNoteNamePrompt(PromptSurfaceState::Action action, const std::filesystem::path& path, std::string name);
   bool SetTreeClipboard(const std::filesystem::path& path, bool cut);

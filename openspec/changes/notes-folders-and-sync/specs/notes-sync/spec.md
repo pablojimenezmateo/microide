@@ -162,7 +162,7 @@ A note created, edited or renamed by another program in this machine's notes fol
 - **THEN** after the first sync the hub holds both
 
 ### Requirement: A replaced version can be read again
-When a pull or a merge replaces a note's text on this machine, the replaced text SHALL be kept here, the newest 16 versions per note, and SHALL be listed for the active note by a `Note History…` command, each opening read-only against the note as it is now. A note renamed or moved in the Notes place, or inside a folder renamed or moved there, SHALL keep its versions under its new name.
+When a pull or a merge replaces a note's text on this machine, the replaced text SHALL be kept here, the newest 16 versions per note, and SHALL be listed for the active note by a `Note History…` command, each opening read-only against the note as it is now. A note renamed or moved in the Notes place, or inside a folder renamed or moved there, SHALL keep its versions under its new name. An open version SHALL offer `Restore as a Copy`, which writes its text to a new note beside the note, and `Replace With This Version`, which SHALL keep the note's current text as a version before replacing it and SHALL write nothing when it cannot.
 
 #### Scenario: A merge the user dislikes
 - **WHEN** a merge changed `plan` and the user runs `Note History…` on it
@@ -171,6 +171,10 @@ When a pull or a merge replaces a note's text on this machine, the replaced text
 #### Scenario: History follows a rename
 - **WHEN** `plan` has a version from before a merge and the user renames it to `roadmap`, then moves it to `Archive`
 - **THEN** `Note History…` on `Archive/roadmap` lists that version
+
+#### Scenario: Taking a version back
+- **WHEN** the user opens the version of `plan` from before a merge and chooses `Replace With This Version`
+- **THEN** `plan` holds that version's text, and `Note History…` lists the text it had a moment ago as the newest version
 
 ### Requirement: Sync state lives with the notes and is not synced
 The record of what was last agreed with the hub SHALL be kept inside the notes folder, in a hidden folder that is never listed, searched or pushed. A notes folder restored from a backup together with that record SHALL pull the changes it missed and SHALL NOT push its older text over newer text on the hub.

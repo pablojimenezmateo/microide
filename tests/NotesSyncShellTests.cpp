@@ -1104,6 +1104,28 @@ void TestAConflictCopyIsAnnouncedAndMarked() {
 }
 
 
+void TestReplacingANoteOpenWithUnsavedEditsKeepsTheEdits() {
+  SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "on disk\n"); });
+  const std::filesystem::path plan = fixture.Notes() / "plan.md";
+  Expect(notes::KeepVersion(fixture.Notes(), "plan.md", "kept\n", std::chrono::system_clock::now()), "a version is kept");
+  const std::vector<notes::NoteVersion> kept = notes::ListVersions(fixture.Notes(), "plan.md");
+  Expect(kept.size() == 1, "one version is kept");
+  Expect(Access::OpenFileInNewTab(fixture.flow.shell, plan), "plan opens");
+  fixture.Settle();
+  Access::ActiveEditor(fixture.flow.shell).MoveCursorTo(0, 0);
+  Access::ActiveEditor(fixture.flow.shell).InsertText("unsaved ");
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell,
+                                    "notes-history-replace " + workspace::QuoteCommandArg(kept.front().file.string())),
+         "notes-history-replace runs");
+  Expect(fixture.Eventually([&] { return ReadFile(plan) == "kept\n"; }), "the note's file holds the version");
+  Expect(fixture.Eventually([&] { return Access::HasExternalChangeBanner(fixture.flow.shell, plan); }),
+         "the tab with unsaved edits says its file changed on disk");
+  Expect(fixture.EditorText() == "unsaved on disk\n", "the unsaved edit is still in the tab: " + fixture.EditorText());
+  const std::vector<notes::NoteVersion> after = notes::ListVersions(fixture.Notes(), "plan.md");
+  Expect(after.size() == 2 && ReadFile(after.front().file) == "on disk\n",
+         "the text the replace overwrote is kept as a version");
+}
+
 void TestAMergedAwayVersionOpensBesideTheNote() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "a\nb\nc\n"); });
   fixture.Link();
@@ -1140,7 +1162,8 @@ void TestAMergedAwayVersionOpensBesideTheNote() {
          "the left side is the text from before the merge");
   Expect(compare.right_path == fixture.Notes() / "plan.md" && compare.right_editable,
          "the right side is the note as it is now");
-  Expect(compare.left_path.empty(), "the kept version is read-only");
+  Expect(compare.left_path == kept.front().file && compare.note_version,
+         "the left side is the kept version, which a comparison does not edit");
   Expect(!Access::ExecuteCommandLine(fixture.flow.shell, "notes-history " + workspace::QuoteCommandArg((fixture.Notes() / "plan.md").string())),
          "a path that is no kept version is refused");
 }
@@ -1394,6 +1417,8 @@ void RegisterNotesSyncShellTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncShell/OfflineSaysHowManyChangesWait", TestOfflineSaysHowManyChangesWait);
   AddTest(tests, "NotesSyncShell/AMassDeleteOnTheHubAsks", TestAMassDeleteOnTheHubAsks);
   AddTest(tests, "NotesSyncShell/AConflictCopyIsAnnouncedAndMarked", TestAConflictCopyIsAnnouncedAndMarked);
+  AddTest(tests, "NotesSyncShell/ReplacingANoteOpenWithUnsavedEditsKeepsTheEdits",
+          TestReplacingANoteOpenWithUnsavedEditsKeepsTheEdits);
   AddTest(tests, "NotesSyncShell/AMergedAwayVersionOpensBesideTheNote", TestAMergedAwayVersionOpensBesideTheNote);
   AddTest(tests, "NotesSyncShell/WithThePlaceShownAHubChangeIsPulledWithoutAListing",
           TestWithThePlaceShownAHubChangeIsPulledWithoutAListing);

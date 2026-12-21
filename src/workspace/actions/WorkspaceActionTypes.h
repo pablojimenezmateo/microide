@@ -175,6 +175,8 @@ enum class ActionId {
   SyncNotes,
   ShowWaitingNotes,
   NoteHistory,
+  RestoreNoteVersion,
+  ReplaceNoteWithVersion,
   ApproveHeldNotes,
   KeepHeldNotes,
   SidebarWidth,

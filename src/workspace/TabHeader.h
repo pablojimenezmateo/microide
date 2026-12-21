@@ -41,9 +41,10 @@ struct CompareHeaderState {
   bool has_changes = false;
   bool takes_review_marks = false;
   bool file_reviewed = false;
+  bool note_version = false;
 };
 
-using CompareHeader = TabHeader<3>;
+using CompareHeader = TabHeader<4>;
 
 CompareHeader LayOutCompareHeader(const SDL_FRect& surface,
                                   const CompareHeaderState& state,

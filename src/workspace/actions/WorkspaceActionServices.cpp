@@ -379,16 +379,16 @@ void WorkspaceActionContext::OpenNoteFolderPicker(const std::filesystem::path& m
 }
 
 void WorkspaceActionContext::OpenNoteHistoryPicker(const std::filesystem::path& note) {
-  services_.notes.ListHistory(
+  services_.notes.Versions().List(
       note, [picker = &services_.quick_pick, notify = operations_.notify,
-             name = note.stem().string()](std::vector<NotesService::VersionPick> picks) {
+             name = note.stem().string()](std::vector<NoteVersions::Pick> picks) {
         if (picks.empty()) {
           util::InvokeIfSet(notify, NotificationService::Tone::Info,
                             "No earlier version of " + name + ": a version is kept when sync replaces the note");
           return;
         }
         std::vector<QuickPickItem> items;
-        for (NotesService::VersionPick& pick : picks) {
+        for (NoteVersions::Pick& pick : picks) {
           items.push_back(QuickPickItem{.index = items.size(),
                                         .value = "notes-history " + QuoteCommandArg(pick.version.string()),
                                         .primary_label = std::move(pick.label)});
@@ -443,16 +443,24 @@ void WorkspaceActionContext::OpenWaitingNotesPicker() {
 }
 
 std::string WorkspaceActionContext::OpenNoteVersion(const std::filesystem::path& version) {
-  if (!NotesService::VersionNote(version).has_value()) {
+  if (!NoteVersions::NoteOf(version).has_value()) {
     return "There is no kept version " + version.string();
   }
-  services_.notes.ReadVersion(version, [diff_tabs = &services_.compare_merge.diff_tabs(), notify = operations_.notify](
-                                           std::optional<NotesService::VersionTexts> texts) {
+  services_.notes.Versions().Read(version, [diff_tabs = &services_.compare_merge.diff_tabs(), notify = operations_.notify](
+                                           std::optional<NoteVersions::Texts> texts) {
     if (!texts.has_value() || !diff_tabs->OpenPlainComparison(std::move(texts->replaced), std::move(texts->current))) {
       util::InvokeIfSet(notify, NotificationService::Tone::Warning, std::string("Cannot open that version of the note"));
     }
   });
   return {};
+}
+
+std::optional<std::filesystem::path> WorkspaceActionContext::ActiveNoteVersion() const {
+  const CompareTabState* compare = state_.focused_group().active_compare();
+  if (compare == nullptr || !compare->note_version) {
+    return std::nullopt;
+  }
+  return compare->left_path;
 }
 
 std::optional<std::filesystem::path> WorkspaceActionContext::NoteReminderTarget() const {

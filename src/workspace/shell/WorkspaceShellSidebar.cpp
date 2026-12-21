@@ -501,6 +501,13 @@ NotesService& WorkspaceShell::MakeNotesService() {
                                                              glue_->note_reminders->Now())
                              : std::string()};
           },
+          .reload_note =
+              [this](const std::filesystem::path& note) {
+                project::ProjectChangeBatch batch;
+                batch.file_changes.push_back(project::ProjectFileChange{
+                    .kind = project::ProjectFileChangeKind::Modified, .absolute_path = note});
+                ApplyProjectChangeBatch(batch);
+              },
           .sync_wrote = [this](const std::filesystem::path& path) { glue_->notes_sync->Wrote(path); },
           .sync_tree_ops = [this](std::vector<project::FileWriteGate::TreeOp> ops) { glue_->notes_sync->Applied(ops); },
           .sync_line = [this]() -> std::optional<NotesSyncLine> {

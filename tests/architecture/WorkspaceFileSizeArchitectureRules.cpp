@@ -101,7 +101,7 @@ RuleResult CheckSplitPendingFilesRatchetDown(const std::filesystem::path& repo_r
     std::size_t cap;
   };
   constexpr std::array kCapped{
-      Capped{.path = "src/workspace/services/NotesService.cpp", .cap = 949},
+      Capped{.path = "src/workspace/services/NotesService.cpp", .cap = 937},
       Capped{.path = "src/project/remote/MirrorSyncEngine.cpp", .cap = 2633},
   };
   RuleResult result;

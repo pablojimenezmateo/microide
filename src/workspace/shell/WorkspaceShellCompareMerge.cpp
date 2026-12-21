@@ -10,6 +10,7 @@
 #include "editor/RuntimeSyntaxRegistry.h"
 #include "workspace/git/BranchReviewStateBridge.h"
 #include "workspace/services/CompareMergeService.h"
+#include "workspace/notes/NoteVersions.h"
 #include "workspace/git/CompareTabLoad.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/WorkspaceLayout.h"
@@ -61,6 +62,7 @@ DiffTabCoordinator WorkspaceShell::MakeDiffTabCoordinator() {
                 compare_tab.right_path = right_path;
                 compare_tab.title = "compare: " + left.label + "  ↔  " + right.label;
                 compare_tab.plain_compare = true;
+                compare_tab.note_version = NoteVersions::NoteOf(left_path).has_value();
                 compare_tab.review_mode = compare::CompareReviewMode::Plain;
                 compare_tab.commit_hash = left.label;
                 compare_tab.right_ref = "PLAIN";

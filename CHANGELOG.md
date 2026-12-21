@@ -68,7 +68,10 @@ Quick Open; and a rail badge that no longer covers its icon.
 - **Note History.** `Note History…` (`notes-history`) lists the last 16
   versions sync replaced in the active note and opens one, read-only, beside
   the note as it is now. A note's versions follow it when it, or its folder,
-  is renamed or moved in the Notes place.
+  is renamed or moved in the Notes place. The comparison offers
+  `Restore as a Copy` (`plan (restored).md` beside the note) and
+  `Replace With This Version`, which first keeps the note's current text as a
+  version, so a replace can itself be undone.
 
 - **Notes.** A Notes place on the rail keeps Markdown notes for each project
   and General ones for none, outside every repository, under

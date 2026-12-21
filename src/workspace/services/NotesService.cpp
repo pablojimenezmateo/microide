@@ -95,7 +95,32 @@ NotesService::NotesService(project::FileWriteService& writes, project::FileReadS
                                   .open_note_texts = operations_.open_note_texts,
                                   .list_note_tree = io_.list_note_tree,
                                   .read_note = io_.read_note,
-                                                                    .changed = [this] { Changed(); }}) {}
+                                                                    .changed = [this] { Changed(); }}),
+      versions_(writes_, NoteVersions::Inputs{
+                             .notify = [this](NotificationService::Tone tone,
+                                              std::string message) { Notify(tone, std::move(message)); },
+                             .restored_copy = [this](const std::filesystem::path& note,
+                                                     const std::filesystem::path& copy) {
+                               ShowCreatedNote(copy, notes::NoteFolderOf(note).value_or(std::string()));
+                             },
+                             .replaced =
+                                 [this](const std::filesystem::path& note) {
+                                   SyncWrote(note);
+                                   util::InvokeIfSet(operations_.reload_note, note);
+                                   Changed(note.string());
+                                 },
+                         }) {}
+
+void NotesService::ShowCreatedNote(const std::filesystem::path& note, const std::string& folder) {
+  SyncWrote(note);
+  listings_.RecordCreatedNote(folder, note.stem().string());
+  Expand(folder);
+  listings_.WatchAgainIfPolling();
+  if (HasProject() && operations_.open_note) {
+    operations_.open_note(note, KeyboardAfterOpen::MovesToTheEditor);
+  }
+  Changed(note.string());
+}
 
 const std::filesystem::path& NotesService::Root() { return notes::NotesRoot(); }
 
@@ -234,14 +259,7 @@ NotesService::NameRefusal NotesService::CreateNote(std::string_view folder, std:
                                                      util::DescribeWriteError(error));
         return;
       }
-      SyncWrote(note);
-      listings_.RecordCreatedNote(folder, name);
-      Expand(folder);
-      listings_.WatchAgainIfPolling();
-      if (HasProject() && operations_.open_note) {
-        operations_.open_note(note, KeyboardAfterOpen::MovesToTheEditor);
-      }
-      Changed(note.string());
+      ShowCreatedNote(note, folder);
     };
   });
   return NameRefusal::None;
@@ -818,52 +836,6 @@ void NotesService::ListMoveDestinations(const std::filesystem::path& moving,
       }
       deliver(std::move(picks));
     };
-  });
-}
-
-void NotesService::ListHistory(const std::filesystem::path& note,
-                               std::function<void(std::vector<VersionPick>)> deliver) {
-  const std::filesystem::path root = Root();
-  const std::string relative = note.lexically_normal().lexically_relative(root.lexically_normal()).generic_string();
-  Dispatch([root, relative, deliver = std::move(deliver)]() mutable {
-    std::vector<VersionPick> picks;
-    for (const notes::NoteVersion& version : notes::ListVersions(root, relative)) {
-      picks.push_back(VersionPick{.version = version.file, .label = notes::VersionLabel(version.replaced_ns)});
-    }
-    return [picks = std::move(picks), deliver = std::move(deliver)]() mutable { deliver(std::move(picks)); };
-  });
-}
-
-std::optional<std::filesystem::path> NotesService::VersionNote(const std::filesystem::path& version) {
-  const std::optional<std::string> owner = notes::VersionOwner(Root(), version);
-  if (!owner.has_value()) {
-    return std::nullopt;
-  }
-  return Root() / std::filesystem::path(*owner);
-}
-
-void NotesService::ReadVersion(const std::filesystem::path& version,
-                               std::function<void(std::optional<VersionTexts>)> deliver) {
-  const std::optional<std::filesystem::path> note = VersionNote(version);
-  if (!note.has_value()) {
-    deliver(std::nullopt);
-    return;
-  }
-  Dispatch([version, note = *note, deliver = std::move(deliver)]() mutable {
-    std::optional<VersionTexts> texts;
-    std::optional<CompareInput> current = ReadFileCompareInput(note, true);
-    std::optional<std::string> replaced = util::ReadTextFile(version);
-    if (current.has_value() && replaced.has_value()) {
-      const std::optional<std::int64_t> ns = util::ParseInt64(version.stem().string());
-      texts = VersionTexts{
-          .replaced = CompareInput{.content = std::move(*replaced),
-                                   .label = note.filename().string() + std::string(kFactSeparator) +
-                                            notes::VersionLabel(ns.value_or(0)),
-                                   .path = {},
-                                   .editable = false},
-          .current = std::move(*current)};
-    }
-    return [texts = std::move(texts), deliver = std::move(deliver)]() mutable { deliver(std::move(texts)); };
   });
 }
 

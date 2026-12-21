@@ -452,7 +452,12 @@ loss and on quit (bounded to 2 s).
   move in the Notes place carries a note's history (`MoveHistory`, in the same worker
   job, after the rename succeeded; onto a name with history of its own it merges, and
   the next kept version trims to 16). A rename made on the hub and followed here does
-  not.
+  not. The jobs live in `workspace/notes/NoteVersions`; the comparison's left side names
+  the kept file, and its header offers `Restore as a Copy` (a create-new write of
+  `<name> (restored[ N]).md` beside the note) and `Replace With This Version`, which keeps
+  the note's current text with `KeepVersion` before writing and reloads its tabs as a pull
+  does; both report the write to sync. A replace that cannot keep the current text
+  writes nothing.
 - The `ui` query reports `notesSync {state, text, waiting, reason}`; `reason` is what
   the `Offline` line leaves out (the session's last error, or the user's Stop Server).
 - Environment: the notes root, the machine name and the machine id reach the link as

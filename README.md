@@ -117,7 +117,8 @@ for what is actually measured, and what is not.
   copy (`plan (conflict, laptop, 19 Dec).md`) beside the hub's version and says so. A note
   deleted on one machine goes to the others' trash; when the hub removes 20 or more notes, and
   more than a quarter of them, at once you are asked first. `Note History…` (`notes-history`)
-  opens any of the 16 versions sync last replaced, read-only, beside the note. The hub is no
+  opens any of the 16 versions sync last replaced, read-only, beside the note, with `Restore as a
+  Copy` and `Replace With This Version` (which keeps the note's current text as a version first). The hub is no
   backup: back up its notes folder
 
 ### Markdown reading view
@@ -1013,6 +1014,8 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `notes-sync`
 - `notes-sync-waiting`
 - `notes-history [version]`
+- `notes-history-restore [version]`
+- `notes-history-replace [version]`
 - `reopen`
 - `revert-file`
 - `reopen-closed-editor`

@@ -19,12 +19,12 @@
 #include "project/FileWriteGate.h"
 #include "project/FileWriteService.h"
 #include "project/NotesLibrary.h"
-#include "workspace/CompareInput.h"
 #include "workspace/notes/NotesFolderListings.h"
 #include "workspace/notes/NotesPlaceRows.h"
 #include "workspace/notes/NotesPlaceTargets.h"
 #include "workspace/notes/NotesPlaceText.h"
 #include "workspace/notes/NotesSearch.h"
+#include "workspace/notes/NoteVersions.h"
 #include "workspace/services/NotificationService.h"
 #include "workspace/state/WorkspaceMenuState.h"
 #include "workspace/state/WorkspacePromptState.h"
@@ -99,6 +99,7 @@ class NotesService {
     std::function<void(NotificationService::Request request)> notify;
     std::function<void(std::string_view select_row)> listing_changed;
     NoteReminderMarkOf reminder_mark;
+    std::function<void(const std::filesystem::path& note)> reload_note;
     std::function<void(const std::filesystem::path& path)> sync_wrote;
     std::function<void(std::vector<project::FileWriteGate::TreeOp> ops)> sync_tree_ops;
     std::function<std::optional<NotesSyncLine>()> sync_line;
@@ -127,6 +128,7 @@ class NotesService {
   [[nodiscard]] const NotesFolderListings& Listings() const { return listings_; }
   [[nodiscard]] NotesSearch& Search() { return search_; }
   [[nodiscard]] const NotesSearch& Search() const { return search_; }
+  [[nodiscard]] NoteVersions& Versions() { return versions_; }
   [[nodiscard]] bool Expanded(std::string_view folder) const;
   void Expand(std::string_view folder);
   bool RevealNote(const std::filesystem::path& note);
@@ -152,17 +154,6 @@ class NotesService {
   void ListMoveDestinations(const std::filesystem::path& moving,
                             std::function<void(std::vector<FolderPick>)> deliver);
 
-  struct VersionPick {
-    std::filesystem::path version;
-    std::string label;
-  };
-  struct VersionTexts {
-    CompareInput replaced;
-    CompareInput current;
-  };
-  void ListHistory(const std::filesystem::path& note, std::function<void(std::vector<VersionPick>)> deliver);
-  [[nodiscard]] static std::optional<std::filesystem::path> VersionNote(const std::filesystem::path& version);
-  void ReadVersion(const std::filesystem::path& version, std::function<void(std::optional<VersionTexts>)> deliver);
 
   [[nodiscard]] std::vector<plugin::PluginHost::SidebarItem> Rows();
   bool ActivateRow(const plugin::PluginHost::SidebarItem& row, KeyboardAfterOpen keyboard);
@@ -177,6 +168,7 @@ class NotesService {
   void Changed(std::string_view select_row = {});
   void Notify(NotificationService::Tone tone, std::string message);
   void SyncWrote(const std::filesystem::path& path) const;
+  void ShowCreatedNote(const std::filesystem::path& note, const std::string& folder);
   void SyncTreeOps(std::vector<project::FileWriteGate::TreeOp> ops) const;
   void SyncMovedNote(const project::notes::NoteMove& moved) const;
   void ExpectSync(std::vector<std::filesystem::path> paths) const;
@@ -222,6 +214,7 @@ class NotesService {
   std::vector<std::filesystem::path> in_flight_;
   NotesFolderListings listings_;
   NotesSearch search_;
+  NoteVersions versions_;
 };
 
 }

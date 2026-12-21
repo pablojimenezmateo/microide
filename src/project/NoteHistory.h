@@ -25,5 +25,6 @@ std::filesystem::path HistoryRoot(const std::filesystem::path& notes_root);
 std::vector<NoteVersion> ListVersions(const std::filesystem::path& notes_root, std::string_view relative);
 std::optional<std::string> VersionOwner(const std::filesystem::path& notes_root, const std::filesystem::path& version);
 std::string VersionLabel(std::int64_t replaced_ns);
+std::string RestoredCopyName(std::string_view note_name, int attempt);
 
 }

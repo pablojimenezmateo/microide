@@ -868,6 +868,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/notes/NotesPlaceTargets.cpp
   src/workspace/notes/NotesPlaceText.cpp
   src/workspace/notes/NotesSearch.cpp
+  src/workspace/notes/NoteVersions.cpp
   src/workspace/services/NoteReminderService.cpp
   src/workspace/services/NoteReminderSyncService.cpp
   src/workspace/services/NotesSyncService.cpp

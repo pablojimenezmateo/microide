@@ -124,6 +124,16 @@ std::optional<std::string> VersionOwner(const std::filesystem::path& notes_root,
   return relative;
 }
 
+std::string RestoredCopyName(std::string_view note_name, int attempt) {
+  std::string name(note_name);
+  name += " (restored";
+  if (attempt > 1) {
+    name += " " + std::to_string(attempt);
+  }
+  name += ")";
+  return name;
+}
+
 std::string VersionLabel(std::int64_t replaced_ns) {
   const std::time_t seconds = static_cast<std::time_t>(replaced_ns / 1'000'000'000);
   std::tm local{};

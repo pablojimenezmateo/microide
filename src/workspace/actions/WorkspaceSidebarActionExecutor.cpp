@@ -187,6 +187,17 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
       context_.OpenNoteHistoryPicker(*note);
       return DispatchResult::Handled;
     }
+    case ActionId::RestoreNoteVersion:
+    case ActionId::ReplaceNoteWithVersion: {
+      const std::optional<std::filesystem::path> version =
+          args.empty() ? context_.ActiveNoteVersion() : std::optional<std::filesystem::path>(args.front());
+      if (!version.has_value() || !NoteVersions::NoteOf(*version).has_value()) {
+        return reject("Open a version from Note History first");
+      }
+      context_.notes().Versions().RestoreFrom(
+          *version, id == ActionId::RestoreNoteVersion ? NoteVersions::Restore::AsCopy : NoteVersions::Restore::Replace);
+      return DispatchResult::Handled;
+    }
     case ActionId::RemoveNoteReminder: {
       const std::optional<std::filesystem::path> note = context_.NoteReminderTarget();
       if (!note.has_value()) {

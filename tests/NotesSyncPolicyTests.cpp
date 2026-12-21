@@ -238,6 +238,11 @@ void TestAVersionOutsideTheHistoryNamesNoNote() {
 }
 
 
+void TestARestoredCopyIsNamedAfterItsNote() {
+  Expect(notes::RestoredCopyName("plan", 1) == "plan (restored)" && notes::RestoredCopyName("plan", 3) == "plan (restored 3)",
+         "a restored copy is named after its note, numbered from the second");
+}
+
 void TestHistoryFollowsANoteOrFolderMove() {
   TemporaryDirectory root;
   const auto at = [](int second) { return std::chrono::system_clock::time_point{std::chrono::seconds{1'700'000'000 + second}}; };
@@ -279,6 +284,7 @@ void RegisterNotesSyncPolicyTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncPolicy/AMergeLosesNoLineOfEitherSide", TestAMergeLosesNoLineOfEitherSide);
   AddTest(tests, "NotesSyncPolicy/TheNewestSixteenVersionsAreKept", TestTheNewestSixteenVersionsAreKept);
   AddTest(tests, "NotesSyncPolicy/HistoryFollowsANoteOrFolderMove", TestHistoryFollowsANoteOrFolderMove);
+  AddTest(tests, "NotesSyncPolicy/ARestoredCopyIsNamedAfterItsNote", TestARestoredCopyIsNamedAfterItsNote);
   AddTest(tests, "NotesSyncPolicy/AVersionOutsideTheHistoryNamesNoNote", TestAVersionOutsideTheHistoryNamesNoNote);
 }
 

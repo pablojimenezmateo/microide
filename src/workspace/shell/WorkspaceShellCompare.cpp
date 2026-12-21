@@ -204,7 +204,8 @@ CompareHeader WorkspaceShell::ComputeCompareHeader(const SDL_FRect& rect, const 
   return LayOutCompareHeader(rect,
                              CompareHeaderState{.has_changes = !compare_tab.model.hunks.empty(),
                                                 .takes_review_marks = CompareTabTakesReviewMarks(compare_tab),
-                                                .file_reviewed = CompareFileFullyReviewed(compare_tab)},
+                                                .file_reviewed = CompareFileFullyReviewed(compare_tab),
+                                                .note_version = compare_tab.note_version},
                              text_renderer_);
 }
 

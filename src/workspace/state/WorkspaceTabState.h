@@ -212,6 +212,7 @@ struct CompareTabState {
   bool right_view_active = false;
   bool persistable = true;
   bool plain_compare = false;
+  bool note_version = false;
 };
 
 inline bool CompareRowRightTokensAliasLeft(const CompareTabState& tab, std::size_t row) {

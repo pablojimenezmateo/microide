@@ -61,6 +61,7 @@ struct Recorder {
   std::vector<std::filesystem::path> trashed;
   std::vector<std::string> file_steps;
   std::vector<std::filesystem::path> landed;
+  std::vector<std::filesystem::path> reloaded;
   std::vector<std::string> inserted;
   std::vector<std::string> notifications;
   int listing_changes = 0;
@@ -177,6 +178,7 @@ struct ServiceFixture {
               record.selected_rows.emplace_back(select_row);
             },
         .reminder_mark = {},
+        .reload_note = [this](const std::filesystem::path& note) { record.reloaded.push_back(note); },
         .sync_line = [this]() { return sync_line; },
         .sync_rescan = [this]() { ++watch_reports; },
     };
@@ -740,6 +742,42 @@ void TestARenamedOrMovedNoteKeepsItsHistory() {
          "the folder is renamed");
   fixture.Settle();
   Expect(notes::ListVersions(root, "General/Old/roadmap.md").size() == 1, "and a rename of that folder");
+}
+
+void TestAKeptVersionRestoresAsACopyOrReplacesTheNoteKeepingItsText() {
+  ServiceFixture fixture;
+  const std::filesystem::path root = notes::NotesRoot();
+  const std::filesystem::path plan = NotesFolder("General") / "plan.md";
+  WriteFile(plan, "now\n");
+  const auto at = [](int second) { return std::chrono::system_clock::time_point{std::chrono::seconds{1'700'000'000 + second}}; };
+  Expect(notes::KeepVersion(root, "General/plan.md", "before\n", at(1)), "the note has a kept version");
+  const std::filesystem::path version = notes::ListVersions(root, "General/plan.md").front().file;
+  Expect(workspace::NoteVersions::NoteOf(version) == plan, "the version names its note");
+  (void)fixture.SettledRows();
+
+  fixture.Service().Versions().RestoreFrom(version, workspace::NoteVersions::Restore::AsCopy);
+  fixture.Settle();
+  fixture.Service().Versions().RestoreFrom(version, workspace::NoteVersions::Restore::AsCopy);
+  fixture.Settle();
+  const std::filesystem::path copy = NotesFolder("General") / "plan (restored).md";
+  const std::filesystem::path second = NotesFolder("General") / "plan (restored 2).md";
+  Expect(ReadFile(copy) == "before\n" && ReadFile(second) == "before\n" && ReadFile(plan) == "now\n",
+         "each restore is a new note beside it with the kept text, and the note is untouched");
+  Expect(fixture.record.opened == std::vector<std::filesystem::path>{copy, second}, "and each copy opens");
+
+  fixture.Service().Versions().RestoreFrom(version, workspace::NoteVersions::Restore::Replace);
+  fixture.Settle();
+  Expect(ReadFile(plan) == "before\n", "the note now holds the kept text");
+  const std::vector<notes::NoteVersion> kept = notes::ListVersions(root, "General/plan.md");
+  Expect(kept.size() == 2 && ReadFile(kept.front().file) == "now\n",
+         "the text it replaced is kept first, newest: " + std::to_string(kept.size()));
+  Expect(fixture.record.reloaded == std::vector<std::filesystem::path>{plan}, "and its open tab reloads");
+
+  fixture.Service().Versions().RestoreFrom(plan, workspace::NoteVersions::Restore::Replace);
+  fixture.Settle();
+  Expect(ReadFile(plan) == "before\n" && !fixture.record.notifications.empty() &&
+             fixture.record.notifications.back().starts_with("There is no kept version"),
+         "a path that is no kept version restores nothing and says so");
 }
 
 void TestAMoveOntoATakenNameIsRefused() {
@@ -2063,6 +2101,8 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
        TestAListingOwedWhileTheSyncWorksIsPaidWhenItStopsOrGoesOffline},
       {"NotesService/MarksDuringAListingListOnceMoreNotOncePerMark", TestMarksDuringAListingListOnceMoreNotOncePerMark},
       {"NotesService/ARenamedOrMovedNoteKeepsItsHistory", TestARenamedOrMovedNoteKeepsItsHistory},
+      {"NotesService/AKeptVersionRestoresAsACopyOrReplacesTheNoteKeepingItsText",
+       TestAKeptVersionRestoresAsACopyOrReplacesTheNoteKeepingItsText},
       {"NotesService/TheFinderFindsWhatTheFilterFindsInItsOrder", TestTheFinderFindsWhatTheFilterFindsInItsOrder},
       {"NotesService/AnEmptyFinderQueryListsTheMostRecentNotes", TestAnEmptyFinderQueryListsTheMostRecentNotes},
       {"NotesService/TheFinderAndTheFilterNeverMoveEachOther", TestTheFinderAndTheFilterNeverMoveEachOther},
