@@ -162,11 +162,15 @@ A note created, edited or renamed by another program in this machine's notes fol
 - **THEN** after the first sync the hub holds both
 
 ### Requirement: A replaced version can be read again
-When a pull or a merge replaces a note's text on this machine, the replaced text SHALL be kept here, the newest 16 versions per note, and SHALL be listed for the active note by a `Note History…` command, each opening read-only against the note as it is now.
+When a pull or a merge replaces a note's text on this machine, the replaced text SHALL be kept here, the newest 16 versions per note, and SHALL be listed for the active note by a `Note History…` command, each opening read-only against the note as it is now. A note renamed or moved in the Notes place, or inside a folder renamed or moved there, SHALL keep its versions under its new name.
 
 #### Scenario: A merge the user dislikes
 - **WHEN** a merge changed `plan` and the user runs `Note History…` on it
 - **THEN** the version from before the merge is listed and opens beside the current text
+
+#### Scenario: History follows a rename
+- **WHEN** `plan` has a version from before a merge and the user renames it to `roadmap`, then moves it to `Archive`
+- **THEN** `Note History…` on `Archive/roadmap` lists that version
 
 ### Requirement: Sync state lives with the notes and is not synced
 The record of what was last agreed with the hub SHALL be kept inside the notes folder, in a hidden folder that is never listed, searched or pushed. A notes folder restored from a backup together with that record SHALL pull the changes it missed and SHALL NOT push its older text over newer text on the hub.

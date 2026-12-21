@@ -448,8 +448,11 @@ loss and on quit (bounded to 2 s).
 - History (6.5): the notes policy's `before_replace` keeps a note's text before a pull,
   a take-remote or a merge replaces it, as `.sync/history/<path>/<ns>.md`, the newest
   16 per note (`project/NoteHistory`). `notes-history` lists them in a picker and opens
-  one read-only on the left of a comparison with the note as it is now. A rename does
-  not carry a note's history.
+  one read-only on the left of a comparison with the note as it is now. A rename or a
+  move in the Notes place carries a note's history (`MoveHistory`, in the same worker
+  job, after the rename succeeded; onto a name with history of its own it merges, and
+  the next kept version trims to 16). A rename made on the hub and followed here does
+  not.
 - The `ui` query reports `notesSync {state, text, waiting, reason}`; `reason` is what
   the `Offline` line leaves out (the session's last error, or the user's Stop Server).
 - Environment: the notes root, the machine name and the machine id reach the link as

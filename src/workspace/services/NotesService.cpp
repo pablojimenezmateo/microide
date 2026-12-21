@@ -27,6 +27,12 @@ namespace {
 
 constexpr std::string_view kNoDataDirectory = "Notes need a data directory: set XDG_DATA_HOME or HOME";
 
+void CarryHistory(const std::filesystem::path& root, const std::filesystem::path& from,
+                  const std::filesystem::path& to) {
+  (void)notes::MoveHistory(root, from.lexically_relative(root).generic_string(),
+                           to.lexically_relative(root).generic_string());
+}
+
 std::string NoteNameOf(const std::filesystem::path& note) { return note.stem().string(); }
 
 bool NewerFirst(const NotesService::NoteEntry& a, const NotesService::NoteEntry& b) {
@@ -401,10 +407,13 @@ NotesService::NameRefusal NotesService::Rename(const std::filesystem::path& path
     ExpectSync({path, target});
     in_flight_.push_back(path);
     in_flight_.push_back(target);
-    Dispatch([this, rename = io_.rename_entry, path, target, folder = *folder, old_name,
+    Dispatch([this, rename = io_.rename_entry, root, path, target, folder = *folder, old_name,
               name = std::string(new_name)]() {
       std::error_code error;
       const bool renamed = rename(path, target, &error);
+      if (renamed) {
+        CarryHistory(root, path, target);
+      }
       return [this, renamed, error, path, target, folder, old_name, name]() {
         const SyncSettle settle(*this, {path, target});
         std::erase(in_flight_, path);
@@ -449,10 +458,13 @@ NotesService::NameRefusal NotesService::Rename(const std::filesystem::path& path
   ExpectSync({from, to});
   in_flight_.push_back(from);
   in_flight_.push_back(to);
-  Dispatch([this, rename = io_.rename_entry, from, to, parent, folder = *folder,
+  Dispatch([this, rename = io_.rename_entry, root, from, to, parent, folder = *folder,
             renamed_folder = std::move(renamed_folder), old_name, name = std::string(new_name)]() {
     std::error_code error;
     const bool renamed = rename(from, to, &error);
+    if (renamed) {
+      CarryHistory(root, from, to);
+    }
     return [this, renamed, error, from, to, parent, folder, renamed_folder, old_name, name]() {
       const SyncSettle settle(*this, {from, to});
       std::erase(in_flight_, from);
@@ -674,7 +686,7 @@ void NotesService::MoveNote(const std::filesystem::path& note, std::string desti
                                              notes::AttachmentsFolder(destination_path)};
   ExpectSync(touched);
   in_flight_.push_back(note);
-  Dispatch([this, move = io_.move_note, note, destination_path, touched = std::move(touched),
+  Dispatch([this, move = io_.move_note, root, note, destination_path, touched = std::move(touched),
             open_notes = OpenNotesUnder(note.parent_path()), source, destination, name]() {
     std::vector<notes::OpenNoteText> texts;
     texts.reserve(open_notes.size());
@@ -683,6 +695,9 @@ void NotesService::MoveNote(const std::filesystem::path& note, std::string desti
     }
     notes::NoteMoveResult result =
         move ? move(note, destination_path, texts) : notes::NoteMoveResult{.error = std::make_error_code(std::errc::io_error)};
+    if (result.moved.has_value()) {
+      CarryHistory(root, result.moved->from, result.moved->to);
+    }
     return [this, result = std::move(result), note, source, destination, name, touched]() {
       const SyncSettle settle(*this, touched);
       std::erase(in_flight_, note);
@@ -752,10 +767,13 @@ void NotesService::MoveFolder(const std::filesystem::path& folder_path, std::str
   const std::filesystem::path to = notes::FolderPath(root, moved_folder);
   ExpectSync({folder_path, to});
   in_flight_.push_back(folder_path);
-  Dispatch([this, rename = io_.rename_entry, from = folder_path, to, folder = *folder, parent, destination,
+  Dispatch([this, rename = io_.rename_entry, root, from = folder_path, to, folder = *folder, parent, destination,
             moved_folder = std::move(moved_folder), name]() {
     std::error_code error;
     const bool moved = rename(from, to, &error);
+    if (moved) {
+      CarryHistory(root, from, to);
+    }
     return [this, moved, error, from, to, folder, parent, destination, moved_folder, name]() {
       const SyncSettle settle(*this, {from, to});
       std::erase(in_flight_, from);

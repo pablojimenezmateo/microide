@@ -237,6 +237,32 @@ void TestAVersionOutsideTheHistoryNamesNoNote() {
          "a path outside the notes keeps nothing");
 }
 
+
+void TestHistoryFollowsANoteOrFolderMove() {
+  TemporaryDirectory root;
+  const auto at = [](int second) { return std::chrono::system_clock::time_point{std::chrono::seconds{1'700'000'000 + second}}; };
+  Expect(notes::KeepVersion(root.path(), "Work/plan.md", "v1", at(1)) &&
+             notes::KeepVersion(root.path(), "Work/plan.md", "v2", at(2)),
+         "two versions are kept");
+  Expect(notes::MoveHistory(root.path(), "Work/plan.md", "Work/roadmap.md"), "a renamed note's history moves");
+  Expect(notes::ListVersions(root.path(), "Work/plan.md").empty() &&
+             notes::ListVersions(root.path(), "Work/roadmap.md").size() == 2,
+         "the versions are under the new name only");
+  Expect(notes::MoveHistory(root.path(), "Work", "Archive/Work"), "a moved folder's history moves");
+  const std::vector<notes::NoteVersion> moved = notes::ListVersions(root.path(), "Archive/Work/roadmap.md");
+  Expect(moved.size() == 2 && ReadFile(moved.front().file) == "v2", "with the folder, newest first");
+  Expect(notes::KeepVersion(root.path(), "Archive/old.md", "older note", at(3)) &&
+             notes::MoveHistory(root.path(), "Archive/Work/roadmap.md", "Archive/old.md"),
+         "a move onto a name that has history of its own merges");
+  Expect(notes::ListVersions(root.path(), "Archive/old.md").size() == 3 &&
+             notes::ListVersions(root.path(), "Archive/Work/roadmap.md").empty(),
+         "both histories are kept under the new name");
+  Expect(notes::MoveHistory(root.path(), "never.md", "else.md"), "a note without history moves nothing");
+  Expect(!notes::MoveHistory(root.path(), "Archive/old.md", "../escape.md") &&
+             notes::ListVersions(root.path(), "Archive/old.md").size() == 3,
+         "a target outside the notes is refused and nothing moves");
+}
+
 }
 
 void RegisterNotesSyncPolicyTests(std::vector<TestCase>& tests) {
@@ -252,6 +278,7 @@ void RegisterNotesSyncPolicyTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncPolicy/TheNotesOptionsHoldAtTwentyRows", TestTheNotesOptionsHoldAtTwentyRows);
   AddTest(tests, "NotesSyncPolicy/AMergeLosesNoLineOfEitherSide", TestAMergeLosesNoLineOfEitherSide);
   AddTest(tests, "NotesSyncPolicy/TheNewestSixteenVersionsAreKept", TestTheNewestSixteenVersionsAreKept);
+  AddTest(tests, "NotesSyncPolicy/HistoryFollowsANoteOrFolderMove", TestHistoryFollowsANoteOrFolderMove);
   AddTest(tests, "NotesSyncPolicy/AVersionOutsideTheHistoryNamesNoNote", TestAVersionOutsideTheHistoryNamesNoNote);
 }
 

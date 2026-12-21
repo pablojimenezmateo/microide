@@ -6,6 +6,7 @@
 #include "support/CounterDelta.h"
 #include "support/ProjectSearchWait.h"
 #include "project/FileWriteService.h"
+#include "project/NoteHistory.h"
 #include "project/NotesLibrary.h"
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/WorkspaceUiText.h"
@@ -711,6 +712,34 @@ void TestMovingANoteKeepsItsTextAndItsAttachment() {
   Expect(fixture.tree.expanded.contains("Work") && fixture.tree.expanded.contains("Work/Clients") &&
              fixture.record.selected_rows.back() == moved.string(),
          "and the moved note shows, selected");
+}
+
+void TestARenamedOrMovedNoteKeepsItsHistory() {
+  ServiceFixture fixture;
+  const std::filesystem::path root = notes::NotesRoot();
+  WriteFile(NotesFolder("General") / "plan.md", "now");
+  std::filesystem::create_directories(NotesFolder("Archive"));
+  Expect(notes::KeepVersion(root, "General/plan.md", "before the pull", std::chrono::system_clock::now()),
+         "the note has a version a sync replaced");
+  (void)fixture.SettledRows();
+  Expect(fixture.Service().Rename(NotesFolder("General") / "plan.md", "roadmap") == notes::NameRefusal::None,
+         "the note is renamed");
+  fixture.Settle();
+  Expect(notes::ListVersions(root, "General/roadmap.md").size() == 1 &&
+             notes::ListVersions(root, "General/plan.md").empty(),
+         "its version follows the new name");
+  fixture.Service().Move(NotesFolder("General") / "roadmap.md", "Archive");
+  fixture.Settle();
+  Expect(notes::ListVersions(root, "Archive/roadmap.md").size() == 1, "and a move to another folder");
+  fixture.Service().Move(NotesFolder("Archive"), "General");
+  fixture.Settle();
+  Expect(std::filesystem::exists(NotesFolder("General/Archive") / "roadmap.md") &&
+             notes::ListVersions(root, "General/Archive/roadmap.md").size() == 1,
+         "and a move of the folder it is in");
+  Expect(fixture.Service().Rename(NotesFolder("General/Archive"), "Old") == notes::NameRefusal::None,
+         "the folder is renamed");
+  fixture.Settle();
+  Expect(notes::ListVersions(root, "General/Old/roadmap.md").size() == 1, "and a rename of that folder");
 }
 
 void TestAMoveOntoATakenNameIsRefused() {
@@ -2033,6 +2062,7 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
       {"NotesService/AListingOwedWhileTheSyncWorksIsPaidWhenItStopsOrGoesOffline",
        TestAListingOwedWhileTheSyncWorksIsPaidWhenItStopsOrGoesOffline},
       {"NotesService/MarksDuringAListingListOnceMoreNotOncePerMark", TestMarksDuringAListingListOnceMoreNotOncePerMark},
+      {"NotesService/ARenamedOrMovedNoteKeepsItsHistory", TestARenamedOrMovedNoteKeepsItsHistory},
       {"NotesService/TheFinderFindsWhatTheFilterFindsInItsOrder", TestTheFinderFindsWhatTheFilterFindsInItsOrder},
       {"NotesService/AnEmptyFinderQueryListsTheMostRecentNotes", TestAnEmptyFinderQueryListsTheMostRecentNotes},
       {"NotesService/TheFinderAndTheFilterNeverMoveEachOther", TestTheFinderAndTheFilterNeverMoveEachOther},

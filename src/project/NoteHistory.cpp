@@ -53,6 +53,45 @@ bool KeepVersion(const std::filesystem::path& notes_root, std::string_view relat
   return true;
 }
 
+bool MoveHistory(const std::filesystem::path& notes_root, std::string_view from, std::string_view to) {
+  if (!remote::IsSafeRelativePath(from) || !remote::IsSafeRelativePath(to)) {
+    return false;
+  }
+  const std::filesystem::path source = HistoryRoot(notes_root) / std::filesystem::path(std::string(from));
+  const std::filesystem::path target = HistoryRoot(notes_root) / std::filesystem::path(std::string(to));
+  std::error_code error;
+  if (!std::filesystem::is_directory(source, error)) {
+    return true;
+  }
+  std::filesystem::create_directories(target.parent_path(), error);
+  if (error) {
+    return false;
+  }
+  std::filesystem::rename(source, target, error);
+  if (!error) {
+    return true;
+  }
+  error.clear();
+  std::vector<std::filesystem::path> versions;
+  for (std::filesystem::recursive_directory_iterator it(source, error), end; !error && it != end; it.increment(error)) {
+    if (it->is_regular_file(error)) {
+      versions.push_back(it->path());
+    }
+  }
+  bool all = !error;
+  for (const std::filesystem::path& version : versions) {
+    const std::filesystem::path moved = target / version.lexically_relative(source);
+    std::error_code step;
+    std::filesystem::create_directories(moved.parent_path(), step);
+    if (!step && !std::filesystem::exists(moved, step)) {
+      std::filesystem::rename(version, moved, step);
+    }
+    all = all && !step;
+  }
+  std::filesystem::remove_all(source, error);
+  return all && !error;
+}
+
 std::vector<NoteVersion> ListVersions(const std::filesystem::path& notes_root, std::string_view relative) {
   std::vector<NoteVersion> versions;
   if (!remote::IsSafeRelativePath(relative)) {
