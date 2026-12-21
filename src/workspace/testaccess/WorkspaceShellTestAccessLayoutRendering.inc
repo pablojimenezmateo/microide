@@ -70,6 +70,9 @@
     return group_index < group_rects.groups.size() ? group_rects.groups[group_index].editor_surface
                                                    : SDL_FRect{};
   }
+  static SDL_FRect MergeHeaderOverflowButton(WorkspaceShell& shell) {
+    return shell.ComputeMergeHeader(ActiveTabSurface(shell), *shell.ActiveMergeTab()).toolbar.overflow_button;
+  }
   static SDL_FRect ActiveTabSurface(WorkspaceShell& shell) {
     return shell.ActiveTabSurface(CurrentLayout(shell));
   }

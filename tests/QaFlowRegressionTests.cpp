@@ -2728,6 +2728,43 @@ void TestAMergeToolbarButtonLosesItsHoverWhenThePointerLeaves() {
                       "the pointer leaving Toggle Base for the line and column's tooltip");
 }
 
+void TestAMergesMoreActionsButtonIsRepaintedAsItsMenuOpensAndCloses() {
+  FlowFixture fixture("notes.txt", "notes\n", 700, 500);
+  WriteFile(fixture.root / "base.txt", "zero\none\ntwo\n");
+  WriteFile(fixture.root / "incoming.txt", "zero\none incoming\ntwo\n");
+  WriteFile(fixture.root / "current.txt", "zero\none current\ntwo\n");
+  WriteFile(fixture.root / "result.txt", "zero\n<<<<<<< HEAD\none current\n=======\none incoming\n>>>>>>> in\ntwo\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the merge editor");
+  const SDL_FRect more = TestAccess::MergeHeaderOverflowButton(fixture.shell);
+  Expect(more.w > 0.0f, "a narrow merge header folds actions into More Actions");
+  fixture.ExpectFresh(fixture.Click(more), "a click that opens More Actions");
+  const SDL_FRect pane = TestAccess::ActiveTabSurface(fixture.shell);
+  const SDL_FRect elsewhere{pane.x + 4.0f, pane.y + pane.h - 30.0f, 4.0f, 4.0f};
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(elsewhere.x, elsewhere.y)}),
+                      "the pointer leaving More Actions, its menu open");
+  fixture.ExpectFresh(fixture.Click(elsewhere), "a click elsewhere, which closes the menu");
+}
+
+void TestAnExtraCaretMovingToTheOtherSideOfAWrapIsRepainted() {
+  FlowFixture fixture("notes.txt", std::string(600, 'a') + "\nsecond\n");
+  editor::TextViewport& editor = TestAccess::ActiveEditor(fixture.shell);
+  editor.SetSoftWrap(true);
+  editor.MoveCursorTo(1, 0);
+  editor.AddSecondaryCaret(0, 5);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "two carets, one on a wrapped line");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_END)}), "End, to the wrapped row's end");
+  const editor::TextPosition at_the_wrap = editor.secondary_carets().front();
+  Expect(at_the_wrap.line == 0 && at_the_wrap.column > 5 && at_the_wrap.column < 600,
+         "the caret is at the wrap, column " + std::to_string(at_the_wrap.column));
+  Expect(editor.RemoveSecondaryCaretAt(at_the_wrap), "the caret is taken away");
+  editor.AddSecondaryCaret(at_the_wrap.line, at_the_wrap.column);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.frame = true},
+                      "a caret at the same column, on the next row's side of the wrap");
+}
+
 void TestACaretMoveThatScrollsTheMergePanesRepaintsThemAll() {
   FlowFixture fixture("notes.txt", "notes\n");
   std::string side;
@@ -12954,6 +12991,10 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestTheStepToolbarFloatsOnlyWhileThePaneIsClosed);
   AddTest(tests, "QaFlowRegression/ACodeLensStaysInsideItsPane", TestACodeLensStaysInsideItsPane);
   AddTest(tests, "QaFlowRegression/TheMergeEditorsColumnsPaintInsideThemselves", TestTheMergeEditorsColumnsPaintInsideThemselves);
+  AddTest(tests, "QaFlowRegression/AMergesMoreActionsButtonIsRepaintedAsItsMenuOpensAndCloses",
+          TestAMergesMoreActionsButtonIsRepaintedAsItsMenuOpensAndCloses);
+  AddTest(tests, "QaFlowRegression/AnExtraCaretMovingToTheOtherSideOfAWrapIsRepainted",
+          TestAnExtraCaretMovingToTheOtherSideOfAWrapIsRepainted);
   AddTest(tests, "QaFlowRegression/AMergeToolbarButtonLosesItsHoverWhenThePointerLeaves",
           TestAMergeToolbarButtonLosesItsHoverWhenThePointerLeaves);
   AddTest(tests, "QaFlowRegression/AMenuBarItemIsAsWideAsItsLabel", TestAMenuBarItemIsAsWideAsItsLabel);

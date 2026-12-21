@@ -351,6 +351,11 @@ Quick Open; and a rail badge that no longer covers its icon.
 
 ### Fixed
 
+- **Two leftovers no longer stay on screen.** With several cursors, one that
+  moved from the end of a wrapped row to the start of the next left its old
+  mark behind; and the merge view's More Actions button stayed highlighted
+  after a click elsewhere closed its menu.
+
 - **A large file's diff stays responsive while the file changes.** When a file
   changed on disk, for example because an agent was writing it, its open diff
   was read and compared again on the main thread. That now happens in the

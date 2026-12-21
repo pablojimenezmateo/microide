@@ -1324,12 +1324,8 @@ void WorkspaceShell::PrepareCompareFrontPaneUnits(FramePrepPass& pass, EditorPan
                                                     .Add(header_text.primary_length)
                                                     .Add(header_text.stable_rect.w)
                                                     .value()});
-    util::InlineVector<ToolbarButtonPaint, kMaxToolbarButtons> header_buttons;
-    PrepareToolbarPaint(header_buttons, compare_header.toolbar, compare_header.Items(), diff_paint.pointer,
-                        diff_paint.header_menu_open);
-    for (const ToolbarButtonPaint& button : header_buttons) {
-      units.push_back({button.rect, ToolbarButtonFingerprint(button, surface_key.value())});
-    }
+    AppendToolbarUnits(units, compare_header.toolbar, compare_header.Items(), diff_paint.pointer,
+                       diff_paint.header_menu_open, surface_key.value());
   }
   if (compare.right_editable && !compare.right_viewport.path().empty() && !compare.right_viewport.dirty()) {
     if (const auto* published = project_state.diagnostics_store.FindByPathKey(compare.right_viewport.path_key())) {
@@ -1463,9 +1459,6 @@ void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanes
         .Add(static_cast<int>(ComputeMergeResultState(merge, merge.file_conflict)))
         .Add(merge.selected_hunk)
         .Add(CountRemainingMergeConflicts(merge.conflicts));
-    if (diff_paint.pointer.has_value() && diff_paint.pointer->y < merge_surface.rows_y) {
-      header.Add(diff_paint.pointer->x).Add(diff_paint.pointer->y);
-    }
     if (merge.base_pane_visible) {
       for (std::size_t row = 0; row < merge.model.base_lines.size() && row < 4; ++row) {
         header.Add(std::string_view(merge.model.base_lines[row]));
@@ -1473,6 +1466,9 @@ void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanes
     }
     units.push_back(
         {SDL_FRect{area.x, area.y, area.w, std::max(0.0f, merge_surface.rows_y - 1.0f - area.y)}, header.value()});
+    const MergeHeader merge_header = ComputeMergeHeader(area, merge);
+    AppendToolbarUnits(units, merge_header.toolbar, merge_header.Items(), diff_paint.pointer,
+                       diff_paint.header_menu_open, surface_key.value());
   }
   AppendMergeSideRowUnits(merge,
                           CompareRowGeometry{.surface = area,

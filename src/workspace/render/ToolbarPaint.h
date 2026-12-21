@@ -8,11 +8,13 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
 #include "util/InlineVector.h"
 #include "workspace/ToolbarLayout.h"
+#include "workspace/render/DerivedDamage.h"
 
 namespace microide::workspace {
 
@@ -43,6 +45,13 @@ void PrepareToolbarPaint(util::InlineVector<ToolbarButtonPaint, kMaxToolbarButto
 SDL_FPoint SmallestButtonHolding(ToolbarGlyph glyph);
 
 std::uint64_t ToolbarButtonFingerprint(const ToolbarButtonPaint& button, std::uint64_t style);
+
+void AppendToolbarUnits(std::vector<DerivedDamage::Unit>& units,
+                        const ToolbarLayout& layout,
+                        std::span<const ToolbarItem> items,
+                        const std::optional<SDL_FPoint>& pointer,
+                        bool overflow_menu_open,
+                        std::uint64_t style);
 
 void PaintToolbarButton(SDL_Renderer* renderer,
                         const ToolbarButtonPaint& button,

@@ -180,7 +180,8 @@ void AppendEditorRowUnits(const EditorRowKeyInputs& inputs, std::vector<std::uin
   }
   for (const auto& caret : viewport.secondary_caret_range_view()) {
     ForRowsOfLine(by_line, caret.position.line, [&](std::size_t row) {
-      fold_into(row, 0xCB, caret.position.column, inputs.caret_drawn ? 1 : 0);
+      fold_into(row, 0xCB, caret.position.column,
+                static_cast<std::uint64_t>(caret.wrap_affinity) << 1 | (inputs.caret_drawn ? 1u : 0u));
     });
     if (caret.selection_anchor.has_value()) {
       ForRangeLines(by_line, editor::SelectionRange{.start = *caret.selection_anchor, .end = caret.position},

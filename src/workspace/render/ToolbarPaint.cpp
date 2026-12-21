@@ -1,7 +1,6 @@
 #include "workspace/render/ToolbarPaint.h"
 
 #include "render/PaintElement.h"
-#include "workspace/render/DerivedDamage.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
 namespace microide::workspace {
@@ -188,6 +187,19 @@ void PrepareToolbarPaint(util::InlineVector<ToolbarButtonPaint, kMaxToolbarButto
       paint, layout, items,
       [&pointer](const SDL_FRect& button) { return pointer.has_value() && Contains(button, pointer->x, pointer->y); },
       overflow_menu_open);
+}
+
+void AppendToolbarUnits(std::vector<DerivedDamage::Unit>& units,
+                        const ToolbarLayout& layout,
+                        std::span<const ToolbarItem> items,
+                        const std::optional<SDL_FPoint>& pointer,
+                        bool overflow_menu_open,
+                        std::uint64_t style) {
+  util::InlineVector<ToolbarButtonPaint, kMaxToolbarButtons> buttons;
+  PrepareToolbarPaint(buttons, layout, items, pointer, overflow_menu_open);
+  for (const ToolbarButtonPaint& button : buttons) {
+    units.push_back({button.rect, ToolbarButtonFingerprint(button, style)});
+  }
 }
 
 void PaintToolbar(SDL_Renderer* renderer,
