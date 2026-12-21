@@ -640,6 +640,13 @@ std::span<const MenuItemSpec> WorkspaceTreeContextMenuItems(TreeContextTargetKin
   });
 
   static const auto kNoteRowItems = std::to_array<MenuItemSpec>({
+      MenuItem(ActionId::RemindAboutNote, "Remind in 15 Minutes", {}, std::array<std::string_view, 2>{"15m", {}}, 1),
+      MenuItem(ActionId::RemindAboutNote, "Remind in 1 Hour", {}, std::array<std::string_view, 2>{"1h", {}}, 1),
+      MenuItem(ActionId::RemindAboutNote, "Remind Tomorrow at 9:00", {},
+               std::array<std::string_view, 2>{"tomorrow 9:00", {}}, 1),
+      MenuItem(ActionId::RemindAboutNote, "Remind Me…"),
+      MenuItem(ActionId::RemoveNoteReminder, "Remove Reminder"),
+      MenuSeparator(),
       MenuItem(ActionId::RenameNote, "Rename…", "F2"),
       MenuItem(ActionId::DeleteNote, "Delete", "Delete"),
       MenuSeparator(),

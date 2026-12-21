@@ -676,11 +676,18 @@ void NotesService::AppendSection(std::vector<plugin::PluginHost::SidebarItem>& r
   ForEachMatch(listing, filter_, [&](const NoteEntry& entry, const std::string* line) {
     std::filesystem::path note = notes::NotePath(folder, entry.name);
     std::string row_id = note.string();
-    rows.push_back(plugin::PluginHost::SidebarItem{.label = entry.name,
-                                                   .detail = line != nullptr ? *line : std::string(),
-                                                   .path = std::move(note),
-                                                   .id = std::move(row_id),
-                                                   .depth = 1});
+    std::optional<ReminderMark> reminder =
+        operations_.reminder_mark ? operations_.reminder_mark(note) : std::optional<ReminderMark>{};
+    const bool shows_reminder = reminder.has_value() && line == nullptr && !reminder->label.empty();
+    rows.push_back(plugin::PluginHost::SidebarItem{
+        .label = entry.name,
+        .detail = line != nullptr ? *line : shows_reminder ? std::move(reminder->label) : std::string(),
+        .path = std::move(note),
+        .id = std::move(row_id),
+        .depth = 1,
+        .detail_trailing = shows_reminder,
+        .label_first = true,
+        .mark = reminder.has_value() ? reminder->mark : plugin::PluginHost::SidebarItem::Mark::None});
   });
 }
 

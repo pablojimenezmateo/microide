@@ -77,7 +77,11 @@ SidebarListRow PluginSidebarListRow(const plugin::PluginHost::SidebarItem& item)
                         .dimmed = item.dimmed,
                         .remote_state = item.remote_state,
                         .trailing = item.detail_trailing,
+                        .label_first = item.label_first,
                         .meter = item.meter,
+                        .glyph = item.mark == plugin::PluginHost::SidebarItem::Mark::Attention ? SidebarRowGlyph::Attention
+                                 : item.mark == plugin::PluginHost::SidebarItem::Mark::Reminder ? SidebarRowGlyph::Clock
+                                                                                                 : SidebarRowGlyph::None,
                         .kind_letter = SymbolKindLetter(item.kind),
                         .empty_state = item.empty_state};
 }
@@ -90,13 +94,29 @@ bool HasMarkSlot(const SidebarListRow& row) {
          row.glyph != SidebarRowGlyph::None || !row.kind_letter.empty();
 }
 
-float TrailingReserve(std::string_view secondary, bool trailing, const render::TextRenderer& text_renderer) {
-  return trailing && !secondary.empty() ? text_renderer.MeasureWidth(secondary) + ui::kGapM : 0.0f;
+struct TrailingFit {
+  float room = 0.0f;
+  float reserve = 0.0f;
+};
+
+TrailingFit FitWrappedTrailing(std::string_view primary, std::string_view secondary, bool trailing, bool label_first,
+                               float width, const render::TextRenderer& text_renderer) {
+  if (!trailing || secondary.empty()) {
+    return {};
+  }
+  if (!label_first) {
+    return {.room = width, .reserve = text_renderer.MeasureWidth(secondary) + ui::kGapM};
+  }
+  const float room = TrailingRowTextRoom(text_renderer, 0.0f, width, primary, secondary, true, ui::kGapM);
+  const float shown = text_renderer.MeasureWidth(text_renderer.TruncateToWidthEphemeralView(secondary, room));
+  return shown > 0.0f ? TrailingFit{.room = room, .reserve = shown + ui::kGapM} : TrailingFit{};
 }
 
 float WrapWidth(const SidebarListRow& row, float row_width, const render::TextRenderer& text_renderer) {
-  return std::max(1.0f, row_width - SidebarListRowLabelOffset(row) - kRowTextRightPadding -
-                            TrailingReserve(row.secondary, row.trailing, text_renderer));
+  const float width = row_width - SidebarListRowLabelOffset(row) - kRowTextRightPadding;
+  return std::max(1.0f, width - FitWrappedTrailing(row.primary, row.secondary, row.trailing, row.label_first,
+                                                    std::max(0.0f, width), text_renderer)
+                                    .reserve);
 }
 
 void DrawSidebarRowGlyph(SDL_Renderer* renderer, const render::Theme& theme, const SDL_FRect& row, float slot_x,
@@ -113,6 +133,12 @@ void DrawSidebarRowGlyph(SDL_Renderer* renderer, const render::Theme& theme, con
       return;
     case SidebarRowGlyph::Info:
       DrawSidebarRowStatusMark(renderer, row, slot_x, theme.text_muted, true);
+      return;
+    case SidebarRowGlyph::Clock:
+      DrawClockGlyph(renderer, slot, theme.text_muted);
+      return;
+    case SidebarRowGlyph::Attention:
+      DrawDirtyDotGlyph(renderer, slot, theme.accent);
       return;
     case SidebarRowGlyph::None:
       return;
@@ -341,6 +367,7 @@ void PrepareSidebarListPaint(PreparedFrameState::SidebarListPaint& list, std::ve
       painted.dimmed = item.dimmed;
       painted.remote_state = item.remote_state;
       painted.trailing = item.trailing;
+      painted.label_first = item.label_first;
       painted.meter = item.meter;
       painted.glyph = item.glyph;
       key = MixRowKey(key, static_cast<std::uint64_t>(painted.glyph));
@@ -351,6 +378,7 @@ void PrepareSidebarListPaint(PreparedFrameState::SidebarListPaint& list, std::ve
       key = MixRowKey(key, (painted.selected ? 1u : 0u) | (painted.emphasized ? 2u : 0u) |
                                (painted.chevron ? 4u : 0u) | (painted.collapsed ? 8u : 0u) |
                                (painted.dimmed ? 16u : 0u) | (painted.trailing ? 32u : 0u) |
+                               (painted.label_first ? 64u : 0u) |
                                (static_cast<std::uint64_t>(painted.status) << 8) |
                                (painted.remote_state.has_value()
                                     ? (1u + static_cast<std::uint64_t>(*painted.remote_state)) << 16
@@ -453,16 +481,17 @@ void PaintSidebarListRows(SDL_Renderer* renderer, const PreparedFrameState::Side
     const SDL_Color secondary_color = row.dimmed || !row.emphasized ? theme.text_muted : theme.text_secondary;
     if (row.line_count > 0) {
       const std::string_view trailing = text.substr(row.secondary_at, row.secondary_length);
-      const float text_width =
-          std::max(0.0f, right_edge - row.label_x - TrailingReserve(trailing, row.trailing, text_renderer));
+      const float full_width = std::max(0.0f, right_edge - row.label_x);
+      const TrailingFit fit = FitWrappedTrailing(text.substr(row.primary_at, row.primary_length), trailing,
+                                                 row.trailing, row.label_first, full_width, text_renderer);
+      const float text_width = std::max(0.0f, full_width - fit.reserve);
       for (std::size_t i = row.first_line; i < row.first_line + row.line_count; ++i) {
         const PreparedFrameState::SidebarListLinePaint& line = list.lines[i];
         const float y = line.slot.y + std::floor(std::max(0.0f, line.slot.h - text_renderer.LineHeight()) * 0.5f);
         if (line.leads) {
           draw_marks(line.slot);
           if (row.trailing && !trailing.empty()) {
-            const std::string_view fitted =
-                text_renderer.TruncateToWidthEphemeralView(trailing, std::max(0.0f, right_edge - row.label_x));
+            const std::string_view fitted = text_renderer.TruncateToWidthEphemeralView(trailing, fit.room);
             text_renderer.DrawStringOn(renderer, right_edge - text_renderer.MeasureWidth(fitted), y, secondary_color,
                                        background, fitted);
           }
@@ -483,7 +512,8 @@ void PaintSidebarListRows(SDL_Renderer* renderer, const PreparedFrameState::Side
       continue;
     }
     const RowTextGap gap = DrawTrailingRowText(text_renderer, renderer, row.rect, row.label_x, right_edge,
-                                               primary_color, secondary_color, background, primary, secondary);
+                                               primary_color, secondary_color, background, primary, secondary,
+                                               row.label_first);
     constexpr float kMeterMargin = ui::kGapM;
     constexpr float kMeterMinWidth = 24.0f;
     constexpr float kMeterHeight = 6.0f;
@@ -520,19 +550,26 @@ std::optional<CutRowLabel> CutSidebarListRowLabel(const PreparedFrameState::Side
   const float right_edge = row->rect.x + row->rect.w - kRowTextRightPadding;
   bool cut = false;
   if (row->line_count > 0) {
-    const float text_width =
-        std::max(0.0f, right_edge - row->label_x - TrailingReserve(secondary, row->trailing, text_renderer));
+    const float full_width = std::max(0.0f, right_edge - row->label_x);
+    const TrailingFit fit =
+        FitWrappedTrailing(primary, secondary, row->trailing, row->label_first, full_width, text_renderer);
+    const float text_width = std::max(0.0f, full_width - fit.reserve);
+    cut = row->trailing && text_renderer.MeasureWidth(secondary) > fit.room;
     for (std::size_t i = row->first_line; i < row->first_line + row->line_count && !cut; ++i) {
       const PreparedFrameState::SidebarListLinePaint& line = list.lines[i];
       cut = !line.secondary && text_renderer.MeasureWidth(text.substr(line.at, line.length)) > text_width;
     }
+  } else if (row->trailing) {
+    const float room =
+        TrailingRowTextRoom(text_renderer, row->label_x, right_edge, primary, secondary, row->label_first);
+    cut = text_renderer.MeasureWidth(primary) >
+              TrailingRowTextPrimaryWidth(text_renderer, row->label_x, right_edge, secondary, room) ||
+          text_renderer.MeasureWidth(secondary) > room;
   } else {
-    const float width = row->trailing
-                            ? TrailingRowTextPrimaryWidth(text_renderer, row->label_x, right_edge, secondary)
-                            : PrimaryRowTextWidth(row->label_x, right_edge, !secondary.empty(), kPrimaryShareBesideSecondary);
+    const float width = PrimaryRowTextWidth(row->label_x, right_edge, !secondary.empty(), kPrimaryShareBesideSecondary);
     const float primary_width = text_renderer.MeasureWidth(primary);
     cut = primary_width > width || SecondaryRowTextCut(text_renderer, row->label_x, right_edge,
-                                                       std::min(primary_width, width), secondary, row->trailing);
+                                                       std::min(primary_width, width), secondary, false);
   }
   return cut ? std::optional<CutRowLabel>(CutRowLabel{.label = primary, .detail = secondary, .row = row->rect})
              : std::nullopt;

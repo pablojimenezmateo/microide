@@ -21,6 +21,8 @@
 #include "workspace/services/CompareMergeService.h"
 #include "workspace/services/CompareReviewService.h"
 #include "workspace/services/EditorTabService.h"
+#include "platform/WallClockAlarm.h"
+#include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/services/ProjectCatalogService.h"
 #include "workspace/services/PromptSurfaceService.h"

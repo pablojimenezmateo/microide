@@ -60,6 +60,11 @@ class NotesService {
     std::function<std::string()> serialize;
   };
 
+  struct ReminderMark {
+    plugin::PluginHost::SidebarItem::Mark mark = plugin::PluginHost::SidebarItem::Mark::None;
+    std::string label;
+  };
+
   struct Operations {
     std::function<std::filesystem::path()> project_root;
     std::function<std::string()> project_label;
@@ -76,6 +81,7 @@ class NotesService {
     std::function<void(const std::filesystem::path& note)> close_deleted_note;
     std::function<void(NotificationService::Request request)> notify;
     std::function<void(std::string_view select_row)> listing_changed;
+    std::function<std::optional<ReminderMark>(const std::filesystem::path& note)> reminder_mark;
   };
 
   static constexpr std::string_view kProjectSectionId = "notes:project";

@@ -89,6 +89,7 @@ struct PromptSurfaceState {
     About,
     NewNote,
     RenameNote,
+    NoteReminder,
     ConfirmStopServer,
   };
 

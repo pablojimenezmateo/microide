@@ -216,6 +216,7 @@ std::vector<GlyphSpec> GlyphSpecs(const Theme& theme) {
       {"Bolt", "Bolt, code action", plain(render::DrawBoltGlyph)},
       {"Error", "Error", plain(DrawErrorGlyph)},
       {"DirtyDot", "Dirty dot", plain(DrawDirtyDotGlyph)},
+      {"Clock", "Clock, note reminder", plain(DrawClockGlyph)},
       {"Host", "Host", plain(DrawHostGlyph)},
       {"InSelection", "In selection", plain(DrawInSelectionGlyph)},
       {"Replace", "Replace", plain(DrawReplaceGlyph)},

@@ -104,7 +104,7 @@ struct DebugSectionHeaderPaint {
 
 using SidebarRowStatus = plugin::PluginHost::SidebarItem::Status;
 using SidebarRowMeter = plugin::PluginHost::SidebarItem::Meter;
-enum class SidebarRowGlyph : std::uint8_t { None, Error, Warning, Info };
+enum class SidebarRowGlyph : std::uint8_t { None, Error, Warning, Info, Clock, Attention };
 
 enum class GitPanelInk : std::uint8_t { Muted, Secondary, Primary, Error };
 struct GitPanelButtonPaint {
@@ -830,6 +830,7 @@ struct PreparedFrameState {
     bool dimmed = false;
     std::optional<editor::WelcomeStageState> remote_state;
     bool trailing = false;
+    bool label_first = false;
     std::optional<SidebarRowMeter> meter;
     SidebarRowGlyph glyph = SidebarRowGlyph::None;
     std::size_t primary_at = 0;

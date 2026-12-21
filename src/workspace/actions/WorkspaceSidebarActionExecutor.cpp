@@ -15,6 +15,7 @@
 #include "workspace/WorkspaceCommandParsing.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
+#include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/services/TerminalPanelService.h"
 
@@ -108,6 +109,47 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
         context_.notes().DeleteNote(note);
       } else {
         context_.OpenNoteNamePrompt(PromptSurfaceState::Action::RenameNote, note, note.stem().string());
+      }
+      return DispatchResult::Handled;
+    }
+    case ActionId::RemindAboutNote: {
+      const std::optional<std::filesystem::path> note = context_.NoteReminderTarget();
+      if (!note.has_value()) {
+        return reject("Select a note first");
+      }
+      if (args.empty()) {
+        context_.OpenNoteNamePrompt(PromptSurfaceState::Action::NoteReminder, *note, {});
+        return DispatchResult::Handled;
+      }
+      std::string refusal = context_.note_reminders().Remind(*note, JoinCommandArguments(args, 0));
+      if (!refusal.empty()) {
+        return reject(std::move(refusal));
+      }
+      return DispatchResult::Handled;
+    }
+    case ActionId::RemoveNoteReminder: {
+      const std::optional<std::filesystem::path> note = context_.NoteReminderTarget();
+      if (!note.has_value()) {
+        return reject("Select a note first");
+      }
+      if (!context_.note_reminders().Remove(*note)) {
+        return reject("This note has no reminder");
+      }
+      return DispatchResult::Handled;
+    }
+    case ActionId::OpenNote:
+    case ActionId::SnoozeNoteReminder:
+    case ActionId::AcknowledgeNoteReminder: {
+      if (args.size() != 1) {
+        return reject("A note reminder action needs the note's path");
+      }
+      const std::filesystem::path note(args.front());
+      if (id == ActionId::OpenNote) {
+        context_.notes().OpenNote(note, KeyboardAfterOpen::MovesToTheEditor);
+      } else if (id == ActionId::SnoozeNoteReminder) {
+        (void)context_.note_reminders().Snooze(note);
+      } else {
+        (void)context_.note_reminders().MarkSeen(note);
       }
       return DispatchResult::Handled;
     }

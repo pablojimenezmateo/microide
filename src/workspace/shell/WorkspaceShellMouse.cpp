@@ -64,10 +64,9 @@ bool WorkspaceShell::HandleMouseButtonDown(const SDL_Event& event) {
             NotificationHitAt(toasts, static_cast<float>(event.button.x),
                               static_cast<float>(event.button.y));
         hit.has_value()) {
-      if (!hit->action.has_value()) {
-        notification_service_.Dismiss(hit->index);
-      } else if (const std::optional<NotificationService::Action> action =
-                     notification_service_.TakeAction(hit->index, *hit->action)) {
+      if (const std::optional<NotificationService::Action> action =
+              hit->action.has_value() ? notification_service_.TakeAction(hit->index, *hit->action)
+                                      : notification_service_.DismissByUser(hit->index)) {
         ActionCoordinator(MakeActionContext()).Execute(action->id, action->args,
                                                        ActionSource::Command);
       }

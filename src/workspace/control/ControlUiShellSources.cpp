@@ -4,6 +4,8 @@
 #include "workspace/render/SidebarDockPaint.h"
 #include "workspace/render/CompareReviewControls.h"
 #include "workspace/shell/WorkspaceShell.h"
+#include "workspace/services/NoteReminderService.h"
+#include "workspace/shell/ShellGlueCache.h"
 
 #include <algorithm>
 #include <cmath>
@@ -510,6 +512,9 @@ void WorkspaceShell::ControlUiSidebar(const WorkspaceLayout& layout, ControlUiEl
     } else {
       AddControlUiElement(out, kSidebarView, item.view_id, item.rect, std::string(item.label));
       out.back().active = item.view_id == state.sidebar.view_id;
+      if (const std::size_t due = glue_->note_reminders->UnseenCount(); item.mode == SidebarMode::Notes && due > 0) {
+        out.back().detail = "badge " + std::to_string(due);
+      }
     }
   }
   if (UiRectHasArea(layout.sidebar_dock)) {
@@ -545,6 +550,7 @@ void WorkspaceShell::ControlUiSidebar(const WorkspaceLayout& layout, ControlUiEl
   std::function<std::string(std::size_t)> label;
   std::function<std::string(std::size_t)> shown;
   std::function<bool(std::size_t)> clickable;
+  std::function<std::string_view(std::size_t)> mark;
   if (mode == SidebarMode::Search) {
     const std::vector<int> line_map = BuildProjectSearchLineMap();
     const auto& search = state.overlay.workflow.project_search;
@@ -638,6 +644,17 @@ void WorkspaceShell::ControlUiSidebar(const WorkspaceLayout& layout, ControlUiEl
     shown = [&items](std::size_t index) {
       return items[index].detail.empty() ? items[index].label : items[index].label + "  " + items[index].detail;
     };
+    mark = [&items](std::size_t index) -> std::string_view {
+      switch (items[index].mark) {
+        case plugin::PluginHost::SidebarItem::Mark::Reminder:
+          return "mark reminder";
+        case plugin::PluginHost::SidebarItem::Mark::Attention:
+          return "mark attention";
+        case plugin::PluginHost::SidebarItem::Mark::None:
+          break;
+      }
+      return {};
+    };
   } else {
     const auto& entries = state.directory_tree.entries();
     count = entries.size();
@@ -654,6 +671,9 @@ void WorkspaceShell::ControlUiSidebar(const WorkspaceLayout& layout, ControlUiEl
     out.back().selected = index == selected;
     if (clickable) {
       out.back().enabled = clickable(index);
+    }
+    if (mark) {
+      out.back().detail = mark(index);
     }
   }
   if (const auto bar = MakeVerticalScrollbarGeometry(list.list_rect, static_cast<float>(ScrollableListUnitCount(list, count)), list.visible_units,

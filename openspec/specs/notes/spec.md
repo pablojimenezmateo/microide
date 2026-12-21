@@ -176,7 +176,7 @@ A note SHALL NOT appear in the Files tree, in Quick Open's file list or in proje
 - **THEN** its tab shows no git mark and the Changes place does not list it
 
 ### Requirement: Notes cost nothing until they are used
-Until the Notes place is first shown or a note is first opened in a session, microide SHALL NOT read, watch or stat the notes folder and SHALL NOT allocate for notes. With notes in use and nothing changing, a frame SHALL derive no damage from any notes surface, and no timer or wake SHALL exist on behalf of notes.
+Until the Notes place is first shown or a note is first opened in a session, microide SHALL NOT read, watch or stat the notes folder and SHALL NOT allocate for notes. The one exception is the reminders record (see `note-reminders`): it SHALL be read once at startup, from the state directory and not the notes folder, and a note's file SHALL be read only to word a reminder that rings. With notes in use and nothing changing, a frame SHALL derive no damage from any notes surface, and no timer or wake SHALL exist on behalf of notes, except the one wall-clock alarm that exists only while a reminder is pending.
 
 #### Scenario: A project with many notes that are never opened
 - **WHEN** a project whose scope holds 500 notes is opened and the Notes place is never shown
@@ -185,3 +185,7 @@ Until the Notes place is first shown or a note is first opened in a session, mic
 #### Scenario: Idle with the Notes place showing
 - **WHEN** the Notes place is showing, every note is written and no file changes
 - **THEN** a settled frame derives no damage and the process is not woken for notes
+
+#### Scenario: Notes with no reminder
+- **WHEN** microide starts with notes but an empty reminders record
+- **THEN** the record is read once, and no alarm thread or timer exists

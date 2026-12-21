@@ -40,3 +40,14 @@ A failed operation SHALL produce one notification: a sentence saying what did no
 #### Scenario: Info notifications expire
 - **WHEN** an info notification without actions is posted
 - **THEN** it dismisses itself after 4 s
+
+### Requirement: A dismiss action runs only when the user closes the row
+A row MAY carry one dismiss action, an `ActionId` with arguments like a button's. It SHALL run when, and only when, the user closes that row by hand: its close button, or the close key while the row has the focus. It SHALL NOT run when the row expires, is dismissed by its key, is trimmed because too many sticky rows are up, is cleared, or is replaced by a keyed update; a keyed update SHALL replace the row's dismiss action with the new request's. Pressing one of the row's buttons SHALL run that button's action and not the dismiss action.
+
+#### Scenario: A note reminder closed by hand
+- **WHEN** the user closes the toast of a rung note reminder with its close button
+- **THEN** the reminder counts as seen, and its attention dot and rail count go away
+
+#### Scenario: The same toast dismissed by its key
+- **WHEN** the reminder is snoozed, which dismisses its toast by key
+- **THEN** the dismiss action does not run

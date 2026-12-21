@@ -439,6 +439,11 @@ Not current work unless deliberately promoted into its own phase.
   state directory's name, so a moved or renamed project folder starts with no
   notes and its old notes folder is moved by hand. Notes with no project open
   are out too: an editor tab needs a project (`project-notes`).
+- **Note reminder follow-ups.** A reminder rings only while microide runs or at
+  its next start: there is no background agent. Two running processes each ring
+  from the table they read at startup, and the last to write the record wins.
+  More than three reminders ringing at once show their dots and the rail count,
+  but only three toasts (the sticky cap) (`note-reminders`).
 - **Markdown reading view follow-ups.** The view is read-only and reads one way:
   no selection or copy in it, no find, no keyboard link navigation, no scroll
   from the view back to the source, no proportional prose font, no export, and

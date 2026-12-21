@@ -10,6 +10,7 @@ desktop trash -- not only against the buffer.
 from __future__ import annotations
 
 import struct
+import time
 import zlib
 from pathlib import Path
 from typing import Callable
@@ -198,9 +199,91 @@ def flow_notes_delete(app: q.App) -> None:
     app.expect(_note_row(app, "scratch") is None, "its row is removed")
 
 
+def _notified(app: q.App) -> list[str]:
+    """What `tools/qa/desktopbin/notify-send` recorded, one argument per line."""
+    path = app.work / "run" / "notify-send-args"
+    return path.read_text().splitlines() if path.exists() else []
+
+
+def _reminder_toasts(app: q.App, name: str) -> list[str]:
+    return [m for m in (n.get("message", "") for n in app.query("notifications"))
+            if m.startswith(f"Reminder: {name}")]
+
+
+def _rail_detail(app: q.App) -> str:
+    return next((e.get("detail", "") for e in app.elements("sidebar-view") if e["name"] == "sidebar-view:notes"), "")
+
+
+def _row_detail(app: q.App, name: str) -> str | None:
+    row = _note_row(app, name)
+    return app.element(row).get("detail", "") if row is not None else None
+
+
+def flow_notes_reminder(app: q.App) -> None:
+    """`notes-remind 3s` on a note: before it is due the row shows a clock and
+    its time; when it is due the desktop gets one notification (the summary
+    names the note, the body is its first line), a sticky toast offers Snooze
+    and Open Note, the row turns to an attention dot and the Notes rail item
+    counts it; Open Note opens the note and clears all of it. Then a reminder
+    set for 2 s, the app quit before it is due and started after: it fires once
+    at launch, worded as overdue, and never while the app was closed."""
+    _show_place(app)
+    note = _new_note(app, "plan")
+    if note is None:
+        return
+    app.type("# Ship the release\nbody\n")
+    if not _expect_disk(app, note, "# Ship the release\nbody\n", "a pause writes the note", timeout=8.0):
+        return
+    app.send("notes-remind", "3s")
+    app.wait_until(lambda: _row_detail(app, "plan") == "mark reminder", 2.0, "the clock on plan's row")
+    row = _note_row(app, "plan")
+    app.expect(_row_detail(app, "plan") == "mark reminder", f"a pending reminder draws a clock ({row})")
+    label = app.element(row).get("label", "") if row is not None else ""
+    app.expect(label.startswith("plan  ") and ":" in label, f"and its time ({label!r})")
+    app.expect(not _notified(app) and not _reminder_toasts(app, "plan"), "nothing fires before it is due")
+    step(app, "a pending reminder", 0.2)
+
+    if not app.wait_until(lambda: bool(_reminder_toasts(app, "plan")), 8.0, "the reminder to fire"):
+        return
+    app.wait_until(lambda: "Reminder: plan" in _notified(app), 5.0, "the desktop notification")
+    posted = _notified(app)
+    app.expect(posted.count("Reminder: plan") == 1, f"one desktop notification names the note ({posted})")
+    app.expect("Ship the release" in posted, f"its body is the note's first line ({posted})")
+    app.expect(_reminder_toasts(app, "plan") == ["Reminder: plan"], f"one toast ({_reminder_toasts(app, 'plan')})")
+    for button in ("button:notification/Open Note", "button:notification/Snooze 15 min"):
+        app.expect(app.wait_for(button, 2.0) is not None, f"the toast offers {button.split('/')[-1]}")
+    app.wait_until(lambda: _row_detail(app, "plan") == "mark attention", 2.0, "the attention dot")
+    app.expect(_row_detail(app, "plan") == "mark attention", "the row wants attention")
+    app.expect(_rail_detail(app) == "badge 1", f"the Notes rail item counts it ({_rail_detail(app)!r})")
+    step(app, "the reminder fired", 0.2)
+
+    app.click_named("button:notification/Open Note")
+    app.wait_until(lambda: not _reminder_toasts(app, "plan"), 3.0, "Open Note to close the toast")
+    step(app, "Open Note", 0.3)
+    app.expect(_active_note(app, "plan"), "Open Note opens the note")
+    app.expect(not _reminder_toasts(app, "plan"), "the toast is gone")
+    app.expect(_rail_detail(app) == "", f"the rail badge is gone ({_rail_detail(app)!r})")
+    app.expect(_row_detail(app, "plan") == "", f"the row has no mark left ({_row_detail(app, 'plan')!r})")
+
+    app.send("notes-remind", "2s")
+    app.restart(between=lambda: time.sleep(3.5))
+    app.wait_until(lambda: bool(_reminder_toasts(app, "plan")), 8.0, "the overdue reminder at launch")
+    toasts = _reminder_toasts(app, "plan")
+    app.expect(len(toasts) == 1 and toasts[0].startswith("Reminder: plan, was due "),
+               f"it fires once at launch, worded as overdue ({toasts})")
+    app.wait_until(lambda: any(line.startswith("Reminder: plan, was due ") for line in _notified(app)), 5.0,
+                   "the overdue desktop notification")
+    posted = _notified(app)
+    app.expect(posted.count("Reminder: plan") == 1, f"nothing fired while the app was closing ({posted})")
+    app.expect(sum(line.startswith("Reminder: plan, was due ") for line in posted) == 1,
+               f"one overdue desktop notification ({posted})")
+    step(app, "overdue at launch", 0.3)
+
+
 FLOWS: dict[str, Callable[[q.App], None]] = {
     "notes-lifecycle": flow_notes_lifecycle,
     "notes-quick-terminal": flow_notes_quick_from_terminal,
     "notes-drop-image": flow_notes_drop_image,
     "notes-delete": flow_notes_delete,
+    "notes-reminder": flow_notes_reminder,
 }

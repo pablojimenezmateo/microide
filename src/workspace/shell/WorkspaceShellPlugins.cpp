@@ -124,6 +124,7 @@ WorkspaceShell::WorkspaceShell() {
   wiring.WireWorkspaceEdits();
   wiring.WireAssist();
   wiring.WirePluginRuntime();
+  wiring.WireNoteReminders();
 }
 
 void WorkspaceShell::RebuildPhase3Registries(bool reconcile_language_servers) {

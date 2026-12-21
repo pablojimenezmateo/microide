@@ -23,6 +23,7 @@
 #include "workspace/coordinators/WorkspaceDirtyPromptCoordinator.h"
 #include "workspace/coordinators/WorkspaceMenuCoordinator.h"
 #include "workspace/coordinators/WorkspacePathMutationCoordinator.h"
+#include "workspace/services/NoteReminderService.h"
 #include "workspace/services/PromptSurfaceService.h"
 #include "workspace/services/CompareReviewService.h"
 #include "workspace/persistence/WorkspacePersistenceCoordinator.h"
@@ -339,6 +340,7 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
           .plugins = plugin_runtime_,
           .tab_strips = tab_strip_chrome_,
           .notes = MakeNotesService(),
+          .note_reminders = *glue_->note_reminders,
           .prompt_surfaces = MakePromptSurfaceService(),
       },
       WorkspaceActionContext::Operations{

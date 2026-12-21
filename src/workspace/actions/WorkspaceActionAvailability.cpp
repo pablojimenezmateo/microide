@@ -18,6 +18,7 @@
 #include "workspace/lsp/LspFeatureFlags.h"
 #include "workspace/SettingFlags.h"
 #include "workspace/git/CompareTabReview.h"
+#include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/services/RemoteHostService.h"
 
@@ -58,6 +59,7 @@ constexpr std::string_view kSelectAFile = "select a file first";
 constexpr std::string_view kSelectAFolder = "select a folder first";
 constexpr std::string_view kSelectAFileOrFolder = "select a file or folder first";
 constexpr std::string_view kSelectANote = "select a note first";
+constexpr std::string_view kNoReminder = "this note has no reminder";
 constexpr std::string_view kNothingCutOrCopied = "nothing cut or copied";
 constexpr std::string_view kNothingSelectedForCompare = "select something for compare first";
 constexpr std::string_view kNoDock = "no session to dock";
@@ -474,6 +476,28 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::PanelToggleMaximized:
     case ActionId::PanelTabSelect:
       return project();
+    case ActionId::RemindAboutNote:
+    case ActionId::RemoveNoteReminder: {
+      const NotesService::Target target =
+          NotesService::TargetOf(state.sidebar, context_.menu_state.tree_context_menu);
+      const std::optional<std::filesystem::path> note = NoteReminderService::TargetNote(
+          target.kind == TreeContextTargetKind::NoteRow ? target.path : std::filesystem::path{},
+          operations_.active_tab_path ? operations_.active_tab_path() : std::filesystem::path{});
+      if (!note.has_value()) {
+        return reason::kSelectANote;
+      }
+      if (id == ActionId::RemindAboutNote) {
+        return reason::kRuns;
+      }
+      const NoteReminderService* reminders = operations_.note_reminders ? operations_.note_reminders() : nullptr;
+      const NoteReminderService::Reminder* reminder = reminders != nullptr ? reminders->Find(*note) : nullptr;
+      return Unless(reminder != nullptr && reminder->due != 0, reason::kNoReminder);
+    }
+    case ActionId::OpenNote:
+      return project();
+    case ActionId::SnoozeNoteReminder:
+    case ActionId::AcknowledgeNoteReminder:
+      return reason::kRuns;
     case ActionId::RenameNote:
     case ActionId::DeleteNote:
       return first({project(), Unless(NotesService::TargetOf(state.sidebar, context_.menu_state.tree_context_menu).kind ==

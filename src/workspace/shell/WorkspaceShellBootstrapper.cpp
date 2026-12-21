@@ -1,5 +1,14 @@
 #include <memory>
 
+#include "platform/AppDirectories.h"
+#include "platform/HostIntegration.h"
+#include "platform/WallClockAlarm.h"
+#include "project/NoteReminders.h"
+#include "project/NotesLibrary.h"
+#include "util/Log.h"
+#include "util/TextFileIO.h"
+#include "workspace/NativeDialogTestMode.h"
+#include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/services/CompareReviewService.h"
 #include "workspace/ProjectRootPresence.h"
@@ -25,6 +34,7 @@
 #include "workspace/WorkspaceCommandParsing.h"
 #include "workspace/shell/ShellGlueCache.h"
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <iostream>
 #include <limits>
@@ -274,6 +284,7 @@ ActionAvailability WorkspaceShell::Bootstrapper::BuildActionAvailability() const
                 return shell->MakeCompareReviewService().CommentCount(scope);
               },
           .git_availability = [shell] { return shell->status_bar_model_service_.GitAvailability(); },
+          .note_reminders = [shell]() -> const NoteReminderService* { return shell->glue_->note_reminders.get(); },
       });
 }
 
@@ -634,6 +645,80 @@ void WorkspaceShell::Bootstrapper::WireQuickPick() const {
                 shell->MakeNotesService().OpenNote(note, KeyboardAfterOpen::MovesToTheEditor);
               },
       });
+}
+
+void WorkspaceShell::Bootstrapper::WireNoteReminders() const {
+  WorkspaceShell* const shell = &shell_;
+  const std::filesystem::path state_root =
+      platform::ResolveAppDirectory(platform::UserDirectoryKind::State, "microide");
+  const std::filesystem::path storage = state_root.empty() ? std::filesystem::path{} : state_root / "reminders";
+  const auto fire_on_the_shell_thread = [shell, writes = &shell->file_io_.writes]() {
+    writes->Begin([shell]() -> project::FileWriteService::Continuation {
+      return [shell]() {
+        if (shell->glue_->note_reminders != nullptr) {
+          shell->glue_->note_reminders->FireDue();
+        }
+      };
+    });
+  };
+  shell->glue_->note_reminders = std::make_unique<NoteReminderService>(
+      project::notes::NotesRoot(),
+      NoteReminderService::Operations{
+          .now =
+              []() {
+                return static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::seconds>(
+                                                     std::chrono::system_clock::now().time_since_epoch())
+                                                     .count());
+              },
+          .arm =
+              [shell, fire_on_the_shell_thread](std::optional<std::int64_t> due) {
+                std::unique_ptr<platform::WallClockAlarm>& alarm = shell->glue_->note_reminder_alarm;
+                if (alarm == nullptr && !due.has_value()) {
+                  return;
+                }
+                if (alarm == nullptr) {
+                  alarm = std::make_unique<platform::WallClockAlarm>(fire_on_the_shell_thread);
+                }
+                if (!alarm->Arm(due)) {
+                  util::Log("note reminders: the wall-clock alarm could not be armed");
+                  shell->Notify(NotificationService::Request{
+                      .tone = NotificationService::Tone::Error,
+                      .key = std::string(kNoteReminderAlarmFailedKey),
+                      .message = "Note reminders cannot ring: the system timer could not be set."});
+                }
+              },
+          .notify = [shell](NotificationService::Request request) { shell->Notify(std::move(request)); },
+          .dismiss = [shell](std::string_view key) { shell->DismissNotification(key); },
+          .notify_desktop =
+              [shell](NoteReminderService::DesktopNotice notice) {
+                if (NativeDialogsDisabledForTesting()) {
+                  return;
+                }
+                shell->project_background_executor_.Post([notice = std::move(notice)]() {
+                  const std::optional<std::string> text = util::ReadTextFile(notice.note);
+                  (void)platform::ShowDesktopNotification(
+                      notice.summary, text.has_value() ? project::notes::FirstNoteLine(*text) : std::string_view{});
+                });
+              },
+          .save =
+              [shell, storage](const PersistedNoteRemindersState& state) {
+                if (!storage.empty()) {
+                  (void)shell->persistence_service_.SaveNoteReminders(storage, state);
+                }
+              },
+          .changed =
+              [shell]() {
+                if (shell->ActiveSidebarMode() == SidebarMode::Notes) {
+                  shell->MakeSidebarService().RefreshHostView({});
+                }
+                shell->RequestPreparedFrame();
+              },
+      });
+  PersistedNoteRemindersState state;
+  if (!storage.empty()) {
+    (void)shell->persistence_service_.LoadNoteReminders(storage, &state);
+  }
+  shell->glue_->note_reminders->Restore(std::move(state));
 }
 
 void WorkspaceShell::Bootstrapper::WireTabStrip() const {

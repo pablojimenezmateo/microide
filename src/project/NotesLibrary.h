@@ -37,6 +37,7 @@ std::optional<Scope> ScopeOf(const std::filesystem::path& path, const std::files
 std::optional<Scope> ScopeOf(const std::filesystem::path& path);
 bool IsInNotes(const std::filesystem::path& path);
 bool IsNoteFileName(std::string_view file_name);
+bool IsNote(const std::filesystem::path& path, const std::filesystem::path& notes_root);
 bool IsNote(const std::filesystem::path& path);
 
 struct NoteEntry {

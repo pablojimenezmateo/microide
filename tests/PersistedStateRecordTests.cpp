@@ -23,12 +23,14 @@ namespace {
 
 using microide::workspace::DecodeDebugStateRecord;
 using microide::workspace::DecodeMruRecord;
+using microide::workspace::DecodeNoteRemindersRecord;
 using microide::workspace::DecodeProjectConfigRecord;
 using microide::workspace::DecodeProjectSessionRecord;
 using microide::workspace::DecodeUserConfigRecord;
 using microide::workspace::DecodeWorkspaceSessionRecord;
 using microide::workspace::EncodeDebugStateRecord;
 using microide::workspace::EncodeMruRecord;
+using microide::workspace::EncodeNoteRemindersRecord;
 using microide::workspace::EncodeProjectConfigRecord;
 using microide::workspace::EncodeProjectSessionRecord;
 using microide::workspace::EncodeUserConfigRecord;
@@ -41,6 +43,8 @@ using microide::workspace::PersistedFileBreakpoints;
 using microide::workspace::PersistedFunctionBreakpoint;
 using microide::workspace::PersistedLaunchConfig;
 using microide::workspace::PersistedMruState;
+using microide::workspace::PersistedNoteReminder;
+using microide::workspace::PersistedNoteRemindersState;
 using microide::workspace::PersistedProjectConfigState;
 using microide::workspace::PersistedRecentFile;
 using microide::workspace::PersistedProjectSessionState;
@@ -1770,6 +1774,84 @@ void TestPersistenceServiceSkipsRewritingIdenticalState() {
          "a save of exactly what was loaded must not rewrite the record");
 }
 
+void TestPersistedStateNoteRemindersRoundTrip() {
+  using microide::project::notes::ReminderRepeat;
+  const PersistedNoteRemindersState state{.reminders = {
+                                              PersistedNoteReminder{.note = "general/plan.md", .due = 1'800'000'000},
+                                              PersistedNoteReminder{.note = "projects/app-1a2b/todo.md",
+                                                                    .due = 1'800'000'500,
+                                                                    .repeat = ReminderRepeat{.weekdays = 0x3E,
+                                                                                             .minute_of_day = 540},
+                                                                    .unseen = true},
+                                              PersistedNoteReminder{.note = "general/fired.md", .unseen = true},
+                                          }};
+  std::vector<std::byte> encoded;
+  Expect(EncodeNoteRemindersRecord(state, &encoded), "note reminders encode");
+  PersistedNoteRemindersState decoded;
+  Expect(DecodeNoteRemindersRecord(encoded, &decoded), "note reminders decode");
+  Expect(decoded.reminders == state.reminders, "every field of every reminder round-trips in order");
+
+  PersistedNoteRemindersState no_schema;
+  Expect(!DecodeNoteRemindersRecord(std::span<const std::byte>(encoded).subspan(encoded.size()), &no_schema),
+         "a record without its schema does not decode");
+}
+
+void TestPersistedStateNoteRemindersDropsUnusableEntries() {
+  using microide::project::notes::ReminderRepeat;
+  PersistedNoteRemindersState state{.reminders = {
+                                        PersistedNoteReminder{.note = "general/kept.md", .due = 100},
+                                        PersistedNoteReminder{.note = "general/kept.md", .due = 200},
+                                        PersistedNoteReminder{.note = "general/no-days.md",
+                                                              .due = 100,
+                                                              .repeat = ReminderRepeat{.weekdays = 0}},
+                                        PersistedNoteReminder{.note = "general/late.md",
+                                                              .due = 100,
+                                                              .repeat = ReminderRepeat{.minute_of_day = 1440}},
+                                        PersistedNoteReminder{.note = "/etc/passwd.md", .due = 100},
+                                        PersistedNoteReminder{.note = "../outside.md", .due = 100},
+                                        PersistedNoteReminder{.note = "general/../../outside.md", .due = 100},
+                                        PersistedNoteReminder{.note = "", .due = 100},
+                                        PersistedNoteReminder{.note = "general/nothing.md"},
+                                        PersistedNoteReminder{.note = "general/negative.md", .due = -5},
+                                    }};
+  std::vector<std::byte> encoded;
+  Expect(EncodeNoteRemindersRecord(state, &encoded), "encode");
+  PersistedNoteRemindersState decoded;
+  Expect(DecodeNoteRemindersRecord(encoded, &decoded), "unusable entries do not fail the file");
+  Expect(decoded.reminders.size() == 1 && decoded.reminders[0].note == "general/kept.md" &&
+             decoded.reminders[0].due == 100,
+         [&] { return "only the first usable entry survives, got " + std::to_string(decoded.reminders.size()); });
+
+  PersistedNoteRemindersState many;
+  for (std::size_t i = 0; i < microide::workspace::kMaxPersistedNoteReminders + 10; ++i) {
+    many.reminders.push_back(
+        PersistedNoteReminder{.note = "general/n" + std::to_string(i) + ".md", .due = 1000 + static_cast<std::int64_t>(i)});
+  }
+  Expect(EncodeNoteRemindersRecord(many, &encoded), "encode many");
+  Expect(DecodeNoteRemindersRecord(encoded, &decoded) &&
+             decoded.reminders.size() == microide::workspace::kMaxPersistedNoteReminders,
+         "the reminder count is capped on decode");
+}
+
+void TestPersistedStateNoteRemindersThroughThePersistenceService() {
+  TemporaryDirectory temp;
+  const std::filesystem::path path = temp.path() / "reminders";
+  const PersistedNoteRemindersState state{
+      .reminders = {PersistedNoteReminder{.note = "general/plan.md", .due = 1'800'000'000}}};
+  {
+    microide::workspace::PersistenceService persistence;
+    Expect(persistence.SaveNoteReminders(path, state), "save queues the record");
+    persistence.FlushPendingWrites();
+  }
+  microide::workspace::PersistenceService persistence;
+  PersistedNoteRemindersState loaded;
+  Expect(persistence.LoadNoteReminders(path, &loaded) && loaded.reminders == state.reminders,
+         "the saved reminders load back");
+  PersistedNoteRemindersState missing;
+  Expect(!persistence.LoadNoteReminders(temp.path() / "absent", &missing) && missing.reminders.empty(),
+         "no file loads nothing");
+}
+
 void RegisterPersistedStateRecordTests(std::vector<TestCase>& tests) {
   AddTest(tests, "PersistedStateRecord/PersistenceServiceSkipsRewritingIdenticalState",
           TestPersistenceServiceSkipsRewritingIdenticalState);
@@ -1779,6 +1861,11 @@ void RegisterPersistedStateRecordTests(std::vector<TestCase>& tests) {
           TestPersistedStateProjectConfigMigratesLegacyEditorPrefTags);
   AddTest(tests, "PersistedStateRecord/MruRoundTrip", TestPersistedStateMruRecordRoundTrip);
   AddTest(tests, "PersistedStateRecord/MruProjectIds", TestPersistedStateMruProjectIds);
+  AddTest(tests, "PersistedStateRecord/NoteRemindersRoundTrip", TestPersistedStateNoteRemindersRoundTrip);
+  AddTest(tests, "PersistedStateRecord/NoteRemindersDropsUnusableEntries",
+          TestPersistedStateNoteRemindersDropsUnusableEntries);
+  AddTest(tests, "PersistedStateRecord/NoteRemindersThroughThePersistenceService",
+          TestPersistedStateNoteRemindersThroughThePersistenceService);
   AddTest(tests, "PersistedStateRecord/WorkspaceSessionProjectIds", TestPersistedStateWorkspaceSessionProjectIds);
   AddTest(tests, "PersistedStateRecord/MruEnforcesCaps",
           TestPersistedStateMruRecordEnforcesCaps);

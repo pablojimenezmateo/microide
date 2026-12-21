@@ -33,6 +33,7 @@ struct RailBadgeCounts {
   std::size_t errors = 0;
   std::size_t failed_tests = 0;
   std::size_t needs_you = 0;
+  std::size_t notes_due = 0;
 };
 
 struct SidebarRailInputs {

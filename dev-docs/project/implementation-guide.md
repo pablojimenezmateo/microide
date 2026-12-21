@@ -83,6 +83,21 @@ The current SDL shell already includes:
   under a generation counter, and nothing outside the shown scopes is read while the filter is
   empty. A watcher covers the shown scopes only while the place is showing. Notes need an open
   project because a tab needs one
+- note reminders: the kernel `project/NoteReminders` reads a typed time (`ParseReminderWhen`, local
+  time through `mktime`, a time a DST change skips refused by round trip), computes a weekly
+  repeat's next occurrence and words every label; `platform/WallClockAlarm` is one thread blocked
+  on a `CLOCK_REALTIME` timerfd armed `TFD_TIMER_ABSTIME` (so a suspend is caught up on resume)
+  plus an eventfd to stop, created on the first arm with a due time. `NoteReminderService`
+  (`ShellGlueCache::note_reminders`, wired by `Bootstrapper::WireNoteReminders`) owns the table,
+  keyed by the note's path under the notes root, and rewrites the user-level `reminders` record
+  on every change; the alarm's wake hops to the shell thread through the write queue's
+  continuation, and `~WorkspaceShell` joins the alarm first. A wake that fires nothing re-arms the
+  earliest due, since the timer that woke it is spent. A rung reminder is a sticky toast keyed
+  `note.reminder:<key>` whose `on_dismiss` acknowledges it (`NotificationService::DismissByUser`,
+  the only path that runs it), a desktop notification posted from the background executor (the
+  note's first line read there), `SidebarItem::Mark::Attention` on the row and the rail's
+  `notes_due` badge. The open, rename and delete hooks of `NotesService` call `MarkSeen`,
+  `FollowRename` and `Forget`
 - the Markdown reading view (`src/workspace/markdown/`): a `TabEntry::Kind::MarkdownView` tab
   bound to its source document's path (`ToolTab.h`'s `MarkdownSourceGroup`), toggled by
   `markdown-view-toggle` (`Ctrl+K V`) and persisted as the `markdown-view` tab kind.

@@ -71,10 +71,13 @@ class PluginHost {
       bool operator==(const Meter&) const = default;
     };
     bool detail_trailing = false;
+    bool label_first = false;
     std::optional<Meter> meter;
     std::string kind;
     std::size_t end_line = 0;
     bool empty_state = false;
+    enum class Mark : std::uint8_t { None, Reminder, Attention };
+    Mark mark = Mark::None;
   };
 
   struct HoverResult {

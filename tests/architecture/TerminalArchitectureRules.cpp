@@ -320,7 +320,7 @@ RuleResult CheckDescriptorCreationIsCloseOnExec(const std::filesystem::path& rep
     std::string_view flag;
     std::string_view advice;
   };
-  const std::array<Form, 10> forms = {
+  const std::array<Form, 12> forms = {
       Form{"posix_openpt", "O_CLOEXEC", "pass O_CLOEXEC in posix_openpt()'s flags"},
       Form{"openpty", "O_CLOEXEC",
            "use posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC) and open(slave, O_CLOEXEC); "
@@ -336,9 +336,11 @@ RuleResult CheckDescriptorCreationIsCloseOnExec(const std::filesystem::path& rep
       Form{"open", "O_CLOEXEC", "pass O_CLOEXEC in open()'s flags"},
       Form{"pipe2", "O_CLOEXEC", "pass O_CLOEXEC to pipe2()"},
       Form{"inotify_init1", "IN_CLOEXEC", "pass IN_CLOEXEC to inotify_init1()"},
+      Form{"timerfd_create", "TFD_CLOEXEC", "pass TFD_CLOEXEC to timerfd_create()"},
+      Form{"eventfd", "EFD_CLOEXEC", "pass EFD_CLOEXEC to eventfd()"},
   };
   const std::regex creation_pattern(
-      R"((^|[^\w:])(::)?(posix_openpt|openpty|forkpty|socket|accept4|accept|openat|open|pipe2|inotify_init1)\s*\()");
+      R"((^|[^\w:])(::)?(posix_openpt|openpty|forkpty|socket|accept4|accept|openat|open|pipe2|inotify_init1|timerfd_create|eventfd)\s*\()");
 
   std::size_t scanned_creation_sites = 0;
   for (const std::filesystem::path& dir : {repo_root / "src"}) {

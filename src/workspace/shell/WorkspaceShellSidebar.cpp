@@ -1,6 +1,7 @@
 #include "workspace/services/RemoteHostActivityRows.h"
 #include "workspace/services/RemoteHostService.h"
 #include "workspace/WorkspaceProjectPresentation.h"
+#include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/coordinators/WorkspacePathMutationCoordinator.h"
 #include "workspace/coordinators/WorkspaceSidebarMouseCoordinator.h"
@@ -393,6 +394,7 @@ NotesService& WorkspaceShell::MakeNotesService() {
               },
           .open_note =
               [this](const std::filesystem::path& note, KeyboardAfterOpen keyboard) {
+                (void)glue_->note_reminders->MarkSeen(note);
                 OpenFile(note);
                 if (keyboard == KeyboardAfterOpen::StaysInPlace) {
                   const std::optional<WorkspaceLayout> layout = CurrentWorkspaceLayout();
@@ -412,12 +414,14 @@ NotesService& WorkspaceShell::MakeNotesService() {
               },
           .follow_rename =
               [this](const std::filesystem::path& from, const std::filesystem::path& to) {
+                glue_->note_reminders->FollowRename(from, to);
                 EditorTabService& editor_tabs = MakeEditorTabService();
                 PromptSurfaceService& prompt_surfaces = MakePromptSurfaceService();
                 MakePathMutationCoordinator(editor_tabs, prompt_surfaces).ReconcileAfterExternalRename(from, to);
               },
           .close_deleted_note =
               [this](const std::filesystem::path& note) {
+                glue_->note_reminders->Forget(note);
                 EditorTabService& editor_tabs = MakeEditorTabService();
                 PromptSurfaceService& prompt_surfaces = MakePromptSurfaceService();
                 MakePathMutationCoordinator(editor_tabs, prompt_surfaces).ReconcileAfterExternalDelete(note);
@@ -430,6 +434,19 @@ NotesService& WorkspaceShell::MakeNotesService() {
                 }
                 RequestPreparedFrame();
               },
+          .reminder_mark = [this](const std::filesystem::path& note) -> std::optional<NotesService::ReminderMark> {
+            const NoteReminderService::Reminder* reminder = glue_->note_reminders->Find(note);
+            if (reminder == nullptr) {
+              return std::nullopt;
+            }
+            using Mark = plugin::PluginHost::SidebarItem::Mark;
+            return NotesService::ReminderMark{
+                .mark = reminder->unseen ? Mark::Attention : Mark::Reminder,
+                .label = reminder->due != 0
+                             ? project::notes::ReminderLabel({.due = reminder->due, .repeat = reminder->repeat},
+                                                             glue_->note_reminders->Now())
+                             : std::string()};
+          },
       });
   return *glue_->notes_service;
 }

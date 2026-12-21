@@ -16,6 +16,7 @@ namespace microide::workspace {
 
 class DebugService;
 class RemoteHostService;
+class NoteReminderService;
 
 class ActionAvailability {
  public:
@@ -43,6 +44,7 @@ class ActionAvailability {
     std::function<bool()> has_remote_recent;
     std::function<std::size_t(const std::filesystem::path&)> review_comment_count;
     std::function<project::GitAvailability()> git_availability;
+    std::function<const NoteReminderService*()> note_reminders;
   };
 
   ActionAvailability(const WorkspaceContext& context, const DebugService& debug,

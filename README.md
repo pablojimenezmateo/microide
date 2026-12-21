@@ -93,6 +93,13 @@ for what is actually measured, and what is not.
 - Paste an image or drop a file onto a note: it is copied into the scope's `attachments/` and a
   relative link goes in at the caret. Deleting a note moves it, and the attachments only it
   linked to, to the trash
+- Right-click a note for a reminder: `Remind in 15 Minutes`, `Remind in 1 Hour`,
+  `Remind Tomorrow at 9:00`, or `Remind Me…` to type a time (`14:30`, `tomorrow 9am`, `2h`,
+  `2026-12-24 9:00`, `every weekday 9:00`) with a live preview; also `notes-remind [when]`. A
+  pending reminder shows a clock and its time on the row. When it is due you get a desktop
+  notification with the note's first line and a toast with `Open Note` and `Snooze 15 min`; the row
+  and the Notes rail item stay marked until you open the note. A reminder due while microide was
+  closed rings once at the next start
 - Notes need an open project; no language server or blame runs on a note
 
 ### Markdown reading view
@@ -981,6 +988,8 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `notes-rename`
 - `notes-delete`
 - `notes-go [query]`
+- `notes-remind [when]`
+- `notes-remind-clear`
 - `reopen`
 - `revert-file`
 - `reopen-closed-editor`

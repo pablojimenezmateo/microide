@@ -13,6 +13,15 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **`--control=socket` starts the control channel for a driver that uses the
   socket alone.** Like `--control` it does not depend on the `control.enabled`
   setting and runs until the app exits, but it mirrors nothing to stdout.
+- **Note reminders.** Right-click a note to be reminded about it in 15
+  minutes, in an hour, tomorrow at 9:00, or at a time you type (`14:30`,
+  `tomorrow 9am`, `2h`, `2026-12-24 9:00`, `every weekday 9:00`) with a live
+  preview; `notes-remind [when]` and `notes-remind-clear` do the same from the
+  command line. A pending reminder shows a clock and its time on the note's
+  row. When it is due you get a desktop notification with the note's first
+  line and a toast with `Open Note` and `Snooze 15 min`, and the row and the
+  Notes rail item stay marked until you open the note. A reminder due while
+  microide was closed rings once at the next start, saying when it was due.
 
 ### Fixed
 

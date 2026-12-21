@@ -34,8 +34,10 @@ void RunDescriptorCloseOnExecRuleFixtures() {
             "int G(){ return inotify_init1(0); }\n"
             "int H(){ return posix_openpt(O_RDWR | O_NOCTTY); }\n"
             "int I(int* m, int* s){ return openpty(m, s, nullptr, nullptr, nullptr); }\n"
-            "int J(int* m){ return forkpty(m, nullptr, nullptr, nullptr); }\n");
-  Expect(CheckDescriptorCreationIsCloseOnExec(root).violations.size() == 10,
+            "int J(int* m){ return forkpty(m, nullptr, nullptr, nullptr); }\n"
+            "int K(){ return ::timerfd_create(CLOCK_REALTIME, TFD_NONBLOCK); }\n"
+            "int L(){ return eventfd(0, EFD_NONBLOCK); }\n");
+  Expect(CheckDescriptorCreationIsCloseOnExec(root).violations.size() == 12,
          "close-on-exec rule must flag every unflagged descriptor-creating form, "
          "including plain open(), plain accept(), openpty() and forkpty()");
 
@@ -46,7 +48,9 @@ void RunDescriptorCloseOnExecRuleFixtures() {
             "int D(){ return accept4(fd, nullptr, nullptr, SOCK_CLOEXEC); }\n"
             "int F(int* p){ return pipe2(p, O_CLOEXEC); }\n"
             "int G(){ return inotify_init1(IN_CLOEXEC); }\n"
-            "int H(){ return posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC); }\n");
+            "int H(){ return posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC); }\n"
+            "int K(){ return ::timerfd_create(CLOCK_REALTIME, TFD_CLOEXEC | TFD_NONBLOCK); }\n"
+            "int L(){ return eventfd(0, EFD_CLOEXEC); }\n");
   Expect(CheckDescriptorCreationIsCloseOnExec(root).violations.empty(),
          "close-on-exec rule should accept every atomically-flagged creation form");
 

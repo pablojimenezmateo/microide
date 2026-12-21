@@ -24,6 +24,7 @@
 #include "workspace/services/CompareMergeService.h"
 #include "workspace/services/CompareReviewService.h"
 #include "workspace/services/EditorTabService.h"
+#include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/services/NotificationService.h"
 #include "workspace/services/PromptSurfaceService.h"
@@ -82,6 +83,7 @@ struct ActionContextTestServices {
             .plugins = plugin_runtime,
             .tab_strips = tab_strips,
             .notes = notes,
+            .note_reminders = note_reminders,
             .prompt_surfaces = prompt_surfaces};
   }
 
@@ -106,6 +108,7 @@ struct ActionContextTestServices {
   project::FileWriteService file_writes;
   project::FileReadService file_reads;
   workspace::NotesService notes{file_writes, file_reads, {}};
+  workspace::NoteReminderService note_reminders{{}, {}};
   workspace::EditorTabService editor_tabs;
   workspace::TextInputCoordinator text_input;
   workspace::QuickPickService quick_pick;

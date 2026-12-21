@@ -20,6 +20,7 @@ class WorkspaceShell::Bootstrapper {
   void WireWorkspaceEdits() const;
   void WireAssist() const;
   void WirePluginRuntime() const;
+  void WireNoteReminders() const;
 
  private:
   WorkspaceShell& shell_;

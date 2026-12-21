@@ -47,6 +47,7 @@ class WorkspacePluginRuntime;
 class WorkspaceTabStripChrome;
 class RemoteHostService;
 class NotesService;
+class NoteReminderService;
 class PromptSurfaceService;
 
 enum class GitSidebarActionId;
@@ -213,6 +214,7 @@ class WorkspaceActionContext {
     WorkspacePluginRuntime& plugins;
     WorkspaceTabStripChrome& tab_strips;
     NotesService& notes;
+    NoteReminderService& note_reminders;
     PromptSurfaceService& prompt_surfaces;
   };
 
@@ -227,6 +229,7 @@ class WorkspaceActionContext {
   TerminalPanelService& terminal_panel() { return services_.terminal_panel; }
   WorkspaceTabStripChrome& tab_strips() { return services_.tab_strips; }
   NotesService& notes() { return services_.notes; }
+  NoteReminderService& note_reminders() { return services_.note_reminders; }
   EditorTabService& editor_tabs() { return services_.editor_tabs; }
 
   void PrepareForAction(ActionSource source);
@@ -331,6 +334,7 @@ class WorkspaceActionContext {
   void OpenRenamePathPrompt(const std::filesystem::path& path);
   [[nodiscard]] TreeContextTargetKind NotesTargetKind() const;
   [[nodiscard]] std::filesystem::path NotesTargetPath() const;
+  [[nodiscard]] std::optional<std::filesystem::path> NoteReminderTarget() const;
   void OpenNoteNamePrompt(PromptSurfaceState::Action action, const std::filesystem::path& path, std::string name);
   bool SetTreeClipboard(const std::filesystem::path& path, bool cut);
   std::string PasteTreeClipboard(const std::filesystem::path& directory);

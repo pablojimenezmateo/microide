@@ -32,6 +32,7 @@ struct SidebarListRow {
   bool dimmed = false;
   std::optional<editor::WelcomeStageState> remote_state;
   bool trailing = false;
+  bool label_first = false;
   std::optional<SidebarRowMeter> meter;
   SidebarRowGlyph glyph = SidebarRowGlyph::None;
   std::size_t max_lines = 0;

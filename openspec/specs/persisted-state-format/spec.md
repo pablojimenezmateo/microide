@@ -311,3 +311,14 @@ A compare tab's session record SHALL carry, under a tag of its own, the kind of 
 #### Scenario: A record from a build without the tag
 - **WHEN** a session saved by a build that does not write the review kind is restored
 - **THEN** its compare tabs SHALL restore as diffs no review opened, and every other field SHALL restore as before
+
+### Requirement: Note reminders persist in one user-level record
+Note reminders SHALL be stored in one record of the structured format, `<state>/microide/reminders` (`$XDG_STATE_HOME`), not in any project's state and not in the notes folder. Each entry SHALL name its note by its path relative to the notes root, and SHALL carry its due time in seconds since the epoch (0 once a one-shot has rung), its weekly repeat (a weekday mask and a minute of the day) when it has one, and whether it rang unseen. The reader SHALL drop, one by one, an entry whose note path is absolute or has a `.` or `..` component, whose due time is negative, whose repeat is invalid or has no due time, that has neither a due time nor an unseen ring, or that repeats a note already read; it SHALL keep at most 256 entries. The whole table SHALL be rewritten on every change. Two microide processes SHALL each work from the table they read at startup, and the last one to write SHALL win.
+
+#### Scenario: A hand-edited record with a bad entry
+- **WHEN** the record holds a valid reminder for `general/ideas.md` and one for `../escape.md`
+- **THEN** `general/ideas.md`'s reminder is restored and the other is dropped
+
+#### Scenario: A rung reminder across a restart
+- **WHEN** a one-shot reminder rang and the app quits before it is seen
+- **THEN** the record holds it with due time 0 and unseen, and the next start shows its dot without ringing again

@@ -51,6 +51,7 @@ class NotificationService {
     bool sticky = false;
     std::optional<float> progress;
     Actions actions;
+    std::optional<Action> on_dismiss;
     bool hovered = false;
     std::optional<std::size_t> hovered_action;
     bool focused = false;
@@ -78,6 +79,7 @@ class NotificationService {
     bool sticky = false;
     std::optional<float> progress;
     std::vector<Action> actions;
+    std::optional<Action> on_dismiss;
   };
 
   static Tone ToneFromLevel(std::string_view level);
@@ -104,6 +106,15 @@ class NotificationService {
   bool HasFocus() const;
   void ClearFocus();
   FocusKeyResult HandleFocusKey(FocusKey key);
+
+  [[nodiscard]] std::optional<Action> DismissByUser(std::size_t index) {
+    if (index >= notifications_.size()) {
+      return std::nullopt;
+    }
+    std::optional<Action> on_dismiss = std::move(notifications_[index].on_dismiss);
+    Dismiss(index);
+    return on_dismiss;
+  }
 
   void Dismiss(std::size_t index) {
     if (index < notifications_.size()) {

@@ -10,7 +10,9 @@
 #include "workspace/services/EditorTabService.h"
 #include "workspace/actions/WorkspaceActionCoordinator.h"
 #include "workspace/WorkspaceUiText.h"
+#include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesService.h"
+#include "workspace/shell/ShellGlueCache.h"
 #include "workspace/services/PromptSurfaceService.h"
 #include "workspace/services/CompareReviewService.h"
 #include "workspace/coordinators/WorkspaceDirtyPromptCoordinator.h"
@@ -260,6 +262,8 @@ std::string_view WorkspaceShell::PromptSurfaceTitle() const {
       return "New Note";
     case PromptSurfaceState::Action::RenameNote:
       return "Rename Note";
+    case PromptSurfaceState::Action::NoteReminder:
+      return "Remind Me";
   }
   return "Prompt";
 }
@@ -338,6 +342,9 @@ std::string WorkspaceShell::PromptSurfaceMessage() const {
              ".";
     case PromptSurfaceState::Action::RenameNote:
       return "Enter a new name for " + context_.prompts.surface.path.stem().string() + ".";
+    case PromptSurfaceState::Action::NoteReminder:
+      return NoteReminderService::PromptPreview(context_.prompts.surface.path, context_.prompts.surface.input.text(),
+                                                glue_->note_reminders->Now());
   }
   return {};
 }
@@ -446,6 +453,8 @@ std::array<std::string_view, 2> WorkspaceShell::PromptSurfaceActionLabels() cons
       return {"Create Note", "Cancel"};
     case PromptSurfaceState::Action::RenameNote:
       return {"Rename", "Cancel"};
+    case PromptSurfaceState::Action::NoteReminder:
+      return {"Remind", "Cancel"};
     case PromptSurfaceState::Action::ConfirmCommand: {
       const std::string_view title = PromptCommandTitle(context_.prompts.surface.command_name);
       return {title.substr(0, title.find(' ')), "Cancel"};
@@ -516,6 +525,7 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
       case Action::About:
       case Action::NewNote:
       case Action::RenameNote:
+      case Action::NoteReminder:
         MakePromptSurfaceService().DismissPromptSurface(true);
         return;
       case Action::ConfirmRenameSave:
@@ -697,6 +707,17 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
       return;
     }
     MakePromptSurfaceService().RefuseInput(NotesService::DescribeRefusal(refusal, name));
+    return;
+  }
+  if (context_.prompts.surface_visible &&
+      context_.prompts.surface.action == PromptSurfaceState::Action::NoteReminder) {
+    const std::string when = context_.prompts.surface.input.text();
+    std::string refusal = glue_->note_reminders->Remind(context_.prompts.surface.path, when);
+    if (refusal.empty()) {
+      MakePromptSurfaceService().DismissPromptSurface(true);
+      return;
+    }
+    MakePromptSurfaceService().RefuseInput(std::move(refusal));
     return;
   }
   if (context_.prompts.surface_visible &&

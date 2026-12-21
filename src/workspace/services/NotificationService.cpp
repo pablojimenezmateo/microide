@@ -82,6 +82,7 @@ bool NotificationService::Show(Request request, std::uint64_t now_ms) {
         existing.sticky = sticky;
         existing.progress = request.progress;
         existing.actions = std::move(actions);
+        existing.on_dismiss = std::move(request.on_dismiss);
         if (existing.hovered_action.has_value() &&
             *existing.hovered_action >= existing.actions.size()) {
           existing.hovered_action.reset();
@@ -125,6 +126,7 @@ bool NotificationService::Show(Request request, std::uint64_t now_ms) {
       .sticky = sticky,
       .progress = request.progress,
       .actions = std::move(actions),
+      .on_dismiss = std::move(request.on_dismiss),
   });
   Remember(notifications_.back());
   TrimTransientOverflow();
@@ -304,14 +306,15 @@ NotificationService::FocusKeyResult NotificationService::HandleFocusKey(FocusKey
       std::optional<Action> action = TakeAction(index, *row.focused_action);
       return {.changed = true, .action = std::move(action)};
     }
-    case FocusKey::Close:
-      Dismiss(index);
+    case FocusKey::Close: {
+      std::optional<Action> on_dismiss = DismissByUser(index);
       if (!notifications_.empty()) {
         Notification& next = notifications_[std::min(index, notifications_.size() - 1)];
         next.focused = true;
         next.focused_action = PrimaryAction(next);
       }
-      return {.changed = true};
+      return {.changed = true, .action = std::move(on_dismiss)};
+    }
     case FocusKey::Leave:
       ClearFocus();
       return {.changed = true};

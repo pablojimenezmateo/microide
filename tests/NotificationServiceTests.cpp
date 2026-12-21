@@ -14,6 +14,7 @@
 #include "workspace/services/NotificationService.h"
 
 #include <memory>
+#include <optional>
 
 #include <limits>
 #include <string>
@@ -393,6 +394,46 @@ void TestNotificationServiceTakeActionDismissRules() {
          "a sticky row survives its action");
 }
 
+void TestNotificationServiceOnlyTheUserDismissalRunsOnDismiss() {
+  using microide::workspace::ActionId;
+  using microide::workspace::NotificationAction;
+  const NotificationAction seen{.label = "Dismiss", .id = ActionId::Goto, .args = {"seen"}};
+  const auto post = [&seen](NotificationService& service, std::string key, bool sticky) {
+    service.Show(NotificationService::Request{.key = std::move(key), .message = "Reminder", .sticky = sticky,
+                                              .on_dismiss = seen},
+                 0);
+  };
+
+  NotificationService service;
+  post(service, "a", true);
+  const std::optional<NotificationService::Action> clicked = service.DismissByUser(0);
+  Expect(clicked.has_value() && clicked->args == std::vector<std::string>{"seen"} && service.Empty(),
+         "closing a row by hand removes it and hands back its dismiss action");
+  Expect(!service.DismissByUser(0).has_value(), "a stale index dismisses nothing");
+
+  post(service, "b", true);
+  Expect(service.Focus(), "focus the row");
+  const NotificationService::FocusKeyResult closed = service.HandleFocusKey(NotificationService::FocusKey::Close);
+  Expect(closed.changed && closed.action.has_value() && closed.action->args == std::vector<std::string>{"seen"} &&
+             service.Empty(),
+         "the close key returns the dismiss action to run");
+
+  post(service, "c", true);
+  Expect(service.DismissKey("c") && service.Empty(), "dismissing by key removes the row");
+  post(service, "d", false);
+  Expect(service.ExpireDue(NotificationService::DurationMs() * 10) && service.Empty(),
+         "an unsticky row with a dismiss action still expires");
+  post(service, "e", true);
+  const std::optional<NotificationService::Action> no_dismiss = service.TakeAction(0, 0);
+  Expect(!no_dismiss.has_value() && service.Active().size() == 1, "a row without buttons has no action to take");
+  service.Clear();
+  Expect(service.Empty(), "clearing drops rows without running anything: the service holds no callback");
+
+  post(service, "f", true);
+  service.Show(NotificationService::Request{.key = "f", .message = "Reminder", .sticky = true}, 0);
+  Expect(!service.DismissByUser(0).has_value(), "replacing a keyed row replaces its dismiss action too");
+}
+
 void TestNotificationServiceHoveredRowDoesNotExpire() {
   NotificationService service;
   service.Show(NotificationService::Tone::Info, "hold me", 0);
@@ -552,6 +593,8 @@ void RegisterNotificationServiceTests(std::vector<TestCase>& tests) {
           TestNotificationServiceKeyedRowReplacesActionsInPlace);
   AddTest(tests, "NotificationService/TakeActionDismissRules",
           TestNotificationServiceTakeActionDismissRules);
+  AddTest(tests, "NotificationService/OnlyTheUserDismissalRunsOnDismiss",
+          TestNotificationServiceOnlyTheUserDismissalRunsOnDismiss);
   AddTest(tests, "NotificationService/HoveredRowDoesNotExpire",
           TestNotificationServiceHoveredRowDoesNotExpire);
   AddTest(tests, "NotificationService/KeyboardFocus", TestNotificationServiceKeyboardFocus);

@@ -759,6 +759,9 @@
   }  static const PreparedFrameState::SidebarListPaint& PreparedSidebarDockRoster(const WorkspaceShell& shell) {
     return shell.frame_state_.sidebar_dock.roster;
   }
+  static std::optional<CutRowLabel> CutSidebarListRowLabelAt(const WorkspaceShell& shell, SDL_FPoint point) {
+    return CutSidebarListRowLabel(shell.frame_state_.sidebar_list, point, shell.text_renderer_);
+  }
   static void SetSidebarWidth(WorkspaceShell& shell, float width) {
     shell.context_.current_project_state.sidebar.width = width;
   }

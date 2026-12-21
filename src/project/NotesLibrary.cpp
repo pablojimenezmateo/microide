@@ -448,12 +448,13 @@ bool IsNoteFileName(std::string_view file_name) {
          file_name.find('/') == std::string_view::npos && file_name.ends_with(kNoteExtension);
 }
 
-bool IsNote(const std::filesystem::path& path) {
-  const std::filesystem::path& root = NotesRoot();
-  return !root.empty() && WithNormalAbsolutePath(path.native(), [&root](std::string_view normal) {
-           return IsNoteInNormalPath(normal, root.native());
+bool IsNote(const std::filesystem::path& path, const std::filesystem::path& notes_root) {
+  return !notes_root.empty() && WithNormalAbsolutePath(path.native(), [&notes_root](std::string_view normal) {
+           return IsNoteInNormalPath(normal, notes_root.native());
          });
 }
+
+bool IsNote(const std::filesystem::path& path) { return IsNote(path, NotesRoot()); }
 
 NameRefusal ValidateNoteName(std::string_view name, std::span<const NoteEntry> scope_listing) {
   if (name.empty()) {

@@ -7,6 +7,8 @@
 #include "workspace/render/TextInputVisual.h"
 #include "workspace/services/LiveDockService.h"
 #include "workspace/services/AgentStatusService.h"
+#include "workspace/services/NoteReminderService.h"
+#include "workspace/shell/ShellGlueCache.h"
 #include "workspace/services/CompareReviewService.h"
 #include "workspace/services/SidebarService.h"
 
@@ -2419,6 +2421,7 @@ void WorkspaceShell::PrepareSidebarSurfaces(FramePrepPass& pass) {
                   .errors = sidebar_vm.project_state->diagnostics_store.ErrorCount(),
                   .failed_tests = test_controller_.FailedCount(),
                   .needs_you = context_.agent_status.needs_you,
+                  .notes_due = glue_->note_reminders != nullptr ? glue_->note_reminders->UnseenCount() : 0,
               },
           .overflow_menu_open = context_.menu_state.menu_bar_open &&
                                 context_.menu_state.active_menu_id == MenuId::SidebarMode &&

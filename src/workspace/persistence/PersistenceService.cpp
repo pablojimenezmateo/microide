@@ -247,6 +247,26 @@ bool PersistenceService::SaveMruState(const std::filesystem::path& target_path,
          WriteGuardedRecord(target_path, body, 6u, backup_recovery_baseline_, write_queue_);
 }
 
+bool PersistenceService::LoadNoteReminders(const std::filesystem::path& target_path,
+                                           PersistedNoteRemindersState* state) const {
+  if (target_path.empty() || state == nullptr) {
+    return false;
+  }
+  return LoadStructuredRecord<PersistedNoteRemindersState>(target_path, DecodeNoteRemindersRecord,
+                                                            EncodeNoteRemindersRecord, state,
+                                                            backup_recovery_baseline_, write_queue_);
+}
+
+bool PersistenceService::SaveNoteReminders(const std::filesystem::path& target_path,
+                                           const PersistedNoteRemindersState& state) const {
+  if (target_path.empty()) {
+    return false;
+  }
+  std::vector<std::byte> body;
+  return EncodeNoteRemindersRecord(state, &body) &&
+         WriteGuardedRecord(target_path, body, 7u, backup_recovery_baseline_, write_queue_);
+}
+
 void PersistenceService::DeleteState(const std::filesystem::path& target_path) const {
   if (target_path.empty()) {
     return;

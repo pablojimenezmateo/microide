@@ -143,6 +143,8 @@ Badge BadgeFor(const RailItem& item, const RailBadgeCounts& counts) {
       return Badge{.value = Clamped(counts.errors), .tone = StatusTone::Error};
     case SidebarMode::Tests:
       return Badge{.value = Clamped(counts.failed_tests), .tone = StatusTone::Error};
+    case SidebarMode::Notes:
+      return Badge{.value = Clamped(counts.notes_due), .tone = StatusTone::Accent};
     default:
       return {};
   }

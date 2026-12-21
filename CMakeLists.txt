@@ -437,6 +437,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/platform/TerminalBackend.cpp
   src/platform/Trash.cpp
   src/platform/UnixSocket.cpp
+  src/platform/WallClockAlarm.cpp
   src/project/CommitWorkflowChecks.cpp
   src/project/CompileCommandsLocator.cpp
   src/project/DirectoryTree.cpp
@@ -447,6 +448,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/ProjectId.cpp
   src/project/LocalTreeOps.cpp
   src/project/NotesLibrary.cpp
+  src/project/NoteReminders.cpp
   src/project/BackgroundGatherService.cpp
   src/project/FileReadService.cpp
   src/project/FileWriteService.cpp
@@ -854,6 +856,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/services/RemoteHostService.cpp
   src/workspace/services/HostPaneRevival.cpp
   src/workspace/services/NotesService.cpp
+  src/workspace/services/NoteReminderService.cpp
   src/workspace/services/RemoteHostServiceActivity.cpp
   src/workspace/services/RemoteHostServiceTerminalEdit.cpp
   src/workspace/services/RemoteHostActivityRows.cpp
@@ -867,6 +870,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/persistence/WorkspacePersistenceBinaryFormatSessions.cpp
   src/workspace/persistence/WorkspacePersistenceBinaryFormatDebug.cpp
   src/workspace/persistence/WorkspacePersistenceBinaryFormatMru.cpp
+  src/workspace/persistence/WorkspacePersistenceBinaryFormatNoteReminders.cpp
   src/workspace/git/AutomaticGitRefreshPacer.cpp
   src/workspace/git/GitRepositoryService.cpp
   src/workspace/git/PatchApplyService.cpp
@@ -1416,12 +1420,14 @@ add_executable(microide_tests
   tests/ProblemsGroupingTests.cpp
   tests/ToolbarLayoutTests.cpp
   tests/NotesServiceTests.cpp
+  tests/NoteReminderServiceTests.cpp
   tests/NotesScopeAllocationTests.cpp
   tests/TerminalRowSpaceAllocationTests.cpp
   tests/SidebarRailTests.cpp
   tests/NotesSaveTests.cpp
   tests/NotesFilterFieldTests.cpp
   tests/NotesPlaceActionsTests.cpp
+  tests/NoteRemindersShellTests.cpp
   tests/SidebarDoubleClickTests.cpp
   tests/SidebarRailPlacesTests.cpp
   tests/SidebarCutLabelTooltipTests.cpp
@@ -1786,6 +1792,8 @@ add_executable(microide_kernel_tests
   tests/EditorConfigTests.cpp
   tests/FileFinderTests.cpp
   tests/NotesLibraryTests.cpp
+  tests/NoteRemindersTests.cpp
+  tests/WallClockAlarmTests.cpp
   tests/FileIndexTests.cpp
   tests/FileIndexWatcherContractTests.cpp
   tests/FileIndexWatcherTests.cpp
@@ -2129,6 +2137,17 @@ if(MICROIDE_FUZZ)
     tests/fuzz/NotesAttachmentLinksFuzz.cpp
   )
   microide_configure_fuzz_target(NotesAttachmentLinksFuzz)
+
+  add_executable(NoteRemindersFuzz
+    src/persistence/PersistedRecord.cpp
+    src/project/NoteReminders.cpp
+    src/util/Log.cpp
+    src/util/Parse.cpp
+    src/util/StringUtil.cpp
+    src/workspace/persistence/WorkspacePersistenceBinaryFormatNoteReminders.cpp
+    tests/fuzz/NoteRemindersFuzz.cpp
+  )
+  microide_configure_fuzz_target(NoteRemindersFuzz)
 
   add_executable(GitBlameParserFuzz
     src/util/Parse.cpp

@@ -6,6 +6,7 @@
 #include "workspace/services/PromptSurfaceService.h"
 
 #include "workspace/services/AssistService.h"
+#include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesService.h"
 #include "project/NotesLibrary.h"
 
@@ -360,6 +361,12 @@ TreeContextTargetKind WorkspaceActionContext::NotesTargetKind() const {
 
 std::filesystem::path WorkspaceActionContext::NotesTargetPath() const {
   return NotesService::TargetOf(state_.sidebar, services_.menus.tree_context_menu()).path;
+}
+
+std::optional<std::filesystem::path> WorkspaceActionContext::NoteReminderTarget() const {
+  const NotesService::Target target = NotesService::TargetOf(state_.sidebar, services_.menus.tree_context_menu());
+  return NoteReminderService::TargetNote(
+      target.kind == TreeContextTargetKind::NoteRow ? target.path : std::filesystem::path{}, ActiveTabPath());
 }
 
 void WorkspaceActionContext::OpenNoteNamePrompt(PromptSurfaceState::Action action, const std::filesystem::path& path,
