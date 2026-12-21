@@ -219,7 +219,7 @@ std::optional<project::ProjectLocality> RemoteHostService::LocalityFor(const pro
     ++open_generation_;
     existing->second.project->session().Connect();
     PostApplyProject(root);
-    return existing->second.project->locality();
+    return RoutedLocality(*existing->second.project);
   }
   std::string error;
   const std::optional<remote::RemoteHostTarget> target =
@@ -234,7 +234,13 @@ std::optional<project::ProjectLocality> RemoteHostService::LocalityFor(const pro
     }
     return std::nullopt;
   }
-  return project->project->locality();
+  return RoutedLocality(*project->project);
+}
+
+project::ProjectLocality RemoteHostService::RoutedLocality(const remote::RemoteProject& project) {
+  project::ProjectLocality locality = project.locality();
+  locality.write_gate = &local_project_write_gate_;
+  return locality;
 }
 
 namespace {

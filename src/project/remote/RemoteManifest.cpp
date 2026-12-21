@@ -84,7 +84,7 @@ void EncodeManifestRows(const ManifestRow* rows, std::size_t count, std::string&
   EncodeRows(count, [rows](std::size_t i) -> const ManifestRow& { return rows[i]; }, out);
 }
 
-bool DecodeManifestRows(std::string_view bytes, std::vector<ManifestRow>& rows) {
+bool DecodeManifestRows(std::string_view bytes, std::vector<ManifestRow>& rows, bool* path_outside_root) {
   const std::size_t original = rows.size();
   ByteReader in(bytes);
   const std::uint64_t count = in.Varint();
@@ -115,8 +115,13 @@ bool DecodeManifestRows(std::string_view bytes, std::vector<ManifestRow>& rows) 
     row.size = in.Varint();
     const std::uint64_t mode = in.Varint();
     row.mtime_ns = UnZigZag(in.Varint());
-    if (in.failed() || kind > static_cast<std::uint64_t>(ManifestEntryKind::Submodule) ||
-        mode > 07777 || !IsSafeRelativePath(row.path)) {
+    if (in.failed() || kind > static_cast<std::uint64_t>(ManifestEntryKind::Submodule) || mode > 07777) {
+      return fail();
+    }
+    if (!IsSafeRelativePath(row.path)) {
+      if (path_outside_root != nullptr) {
+        *path_outside_root = true;
+      }
       return fail();
     }
     row.kind = static_cast<ManifestEntryKind>(kind);
@@ -170,7 +175,7 @@ void EncodeWatchDelta(const std::string* const* deleted, std::size_t deleted_cou
   EncodeRows(row_count, [rows](std::size_t i) -> const ManifestRow& { return *rows[i]; }, out);
 }
 
-bool DecodeWatchDelta(std::string_view bytes, std::vector<std::string>& deleted,
+bool DecodeWatchDelta(std::string_view bytes, std::vector<std::string>& deleted, bool* path_outside_root,
                       std::vector<ManifestRow>& rows) {
   ByteReader in(bytes);
   const std::uint64_t count = in.Varint();
@@ -181,13 +186,19 @@ bool DecodeWatchDelta(std::string_view bytes, std::vector<std::string>& deleted,
   paths.reserve(static_cast<std::size_t>(std::min<std::uint64_t>(count, kMaxReservedRows)));
   for (std::uint64_t i = 0; i < count; ++i) {
     std::string path(in.Bytes(kMaxManifestPathBytes));
-    if (in.failed() || !IsSafeRelativePath(path)) {
+    if (in.failed()) {
+      return false;
+    }
+    if (!IsSafeRelativePath(path)) {
+      if (path_outside_root != nullptr) {
+        *path_outside_root = true;
+      }
       return false;
     }
     paths.push_back(std::move(path));
   }
   const std::size_t consumed = bytes.size() - in.remaining();
-  if (!DecodeManifestRows(bytes.substr(consumed), rows)) {
+  if (!DecodeManifestRows(bytes.substr(consumed), rows, path_outside_root)) {
     return false;
   }
   deleted.insert(deleted.end(), std::make_move_iterator(paths.begin()),

@@ -23,6 +23,8 @@
 #include "workspace/services/RemoteHostService.h"
 #include "workspace/shell/ProjectInFront.h"
 #include "workspace/shell/WorkspaceShell.h"
+#include "workspace/services/NotesSyncService.h"
+#include "workspace/shell/ShellGlueCache.h"
 #include "workspace/services/EditorTabService.h"
 #include "util/InvokeIfSet.h"
 #include "workspace/WorkspacePluginRuntime.h"
@@ -393,6 +395,9 @@ void WorkspaceShell::Shutdown() {
   file_io_.reads.CancelAllAndFlush();
   file_io_.compare_builds.CancelAllAndFlush();
   file_io_.writes.Flush();
+  if (glue_->notes_sync != nullptr) {
+    glue_->notes_sync->Quit();
+  }
   MakeLifecycleCoordinator().Shutdown();
 }
 

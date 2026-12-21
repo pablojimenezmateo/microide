@@ -100,10 +100,11 @@ std::uint64_t RemoteWorkspace::FetchManifest(ManifestDone done) {
         if (state->malformed) {
           return;
         }
-        if (!DecodeManifestRows(bytes, state->manifest.rows) ||
+        bool outside_root = false;
+        if (!DecodeManifestRows(bytes, state->manifest.rows, &outside_root) ||
             state->manifest.rows.size() > kMaxManifestRows) {
           state->malformed = true;
-          raw->peer().Fail("the server sent malformed manifest rows");
+          raw->peer().Fail(outside_root ? kPathOutsideRootError : "the server sent malformed manifest rows");
         }
       },
       [state, done](std::optional<util::JsonValue> result,
@@ -178,8 +179,9 @@ bool RemoteWorkspace::SubscribeWatch(std::function<void(WatchDelta delta)> on_de
                                                                 std::string bytes) {
     WatchDelta delta;
     delta.manifest_id = manifest_id;
-    if (!DecodeWatchDelta(bytes, delta.deleted, delta.rows)) {
-      raw->peer().Fail("the server sent a malformed watch delta");
+    bool outside_root = false;
+    if (!DecodeWatchDelta(bytes, delta.deleted, &outside_root, delta.rows)) {
+      raw->peer().Fail(outside_root ? kPathOutsideRootError : "the server sent a malformed watch delta");
       return;
     }
     on_delta(std::move(delta));

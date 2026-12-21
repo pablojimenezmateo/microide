@@ -66,12 +66,19 @@ class MirrorStore {
 
   explicit MirrorStore(std::filesystem::path directory, std::string_view tree_name = "tree");
 
+  struct UserTree {
+    std::filesystem::path tree;
+    std::filesystem::path meta;
+  };
+  explicit MirrorStore(UserTree layout);
+
   static std::filesystem::path DefaultDirectory(std::string_view host, std::string_view host_root);
 
   static bool Remove(const std::filesystem::path& directory, std::string* error);
   const std::filesystem::path& directory() const { return directory_; }
   const std::filesystem::path& tree() const { return tree_; }
   const std::filesystem::path& meta() const { return meta_; }
+  const std::string& meta_in_tree() const { return meta_in_tree_; }
   std::filesystem::path state_path() const { return meta_ / "state"; }
   std::filesystem::path state_log_path() const { return meta_ / "state.log"; }
   std::filesystem::path staging() const { return meta_ / "staging"; }
@@ -122,6 +129,8 @@ class MirrorStore {
   bool Open(std::string* error);
   bool EnsureDirectories(std::string* error) const;
   std::optional<Contents> Load(std::string* error) const;
+  enum class AsideReason : std::uint8_t { Damaged, OtherHub };
+  std::optional<std::filesystem::path> SetStateAside(AsideReason reason, std::string* error) const;
   void Adopt(Contents contents);
   bool Save(std::string* error);
   bool SaveJournal(std::string* error) const;
@@ -167,6 +176,8 @@ class MirrorStore {
   std::filesystem::path directory_;
   std::filesystem::path tree_;
   std::filesystem::path meta_;
+  bool user_tree_ = false;
+  std::string meta_in_tree_;
   std::map<std::string, Entry, std::less<>> entries_;
   Index index_;
   std::deque<PendingTreeOp> pending_tree_ops_;

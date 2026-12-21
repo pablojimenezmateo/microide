@@ -822,6 +822,7 @@
   static RemoteHostService& RemoteHosts(WorkspaceShell& shell) { return shell.MakeRemoteHostService(); }
   static NotesService& Notes(WorkspaceShell& shell) { return shell.MakeNotesService(); }
   static NoteReminderService& NoteReminders(WorkspaceShell& shell) { return *shell.glue_->note_reminders; }
+  static NotesSyncService& NotesSync(WorkspaceShell& shell) { return *shell.glue_->notes_sync; }
   static bool NoteReminderAlarmExists(const WorkspaceShell& shell) { return shell.glue_->note_reminder_alarm != nullptr; }
   static void OpenTerminalViaService(WorkspaceShell& shell, std::string command = {}) {
     shell.MakeTerminalPanelService().OpenTerminal(std::move(command));

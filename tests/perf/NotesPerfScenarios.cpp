@@ -218,6 +218,65 @@ void RunNotesFilterTyping(ScenarioContext& context) {
   (void)context.ExecuteCommand("sidebar-show tree");
 }
 
+constexpr std::size_t kSyncedNoteLines = 400;
+constexpr std::string_view kSyncedTyping = "a line typed in a synced note";
+
+void RunNotesSyncedTyping(ScenarioContext& context) {
+  if (!RequireFixture(context, kQuietProject, "notes_synced_typing")) {
+    return;
+  }
+  const std::filesystem::path note = NotesFolder("") / "synced.md";
+  if (!PathExistsNoThrow(note)) {
+    std::filesystem::create_directories(note.parent_path());
+    std::ofstream out(note);
+    for (std::size_t line = 0; line < kSyncedNoteLines; ++line) {
+      out << "Line " << line << " of a note kept in step with the hub.\n";
+    }
+  }
+  (void)context.Open(kQuietProject);
+  context.SetSetting("remote.ssh_command", "false");
+  context.OpenTab(note);
+  context.PumpFrames(2);
+  const auto type_line = [&context] {
+    for (const char key : kSyncedTyping) {
+      (void)context.PumpPartialFrame(context.Type(std::string(1, key)));
+    }
+  };
+  const auto allocations_to_type = [&](bool synced) {
+    context.SetSetting("notes.sync_host", synced ? "perf@notes-hub" : "");
+    context.PumpFrames(2);
+    const AllocationSnapshot before = Allocations::Snapshot();
+    type_line();
+    return Allocations::DeltaSince(before).allocations;
+  };
+  std::int64_t fewest_unsynced = std::numeric_limits<std::int64_t>::max();
+  std::int64_t fewest_synced = std::numeric_limits<std::int64_t>::max();
+  for (int round = 0; round < kComparisonRounds; ++round) {
+    fewest_unsynced = std::min(fewest_unsynced, allocations_to_type(false));
+    fewest_synced = std::min(fewest_synced, allocations_to_type(true));
+  }
+  if (!TA::NotesSync(context.Shell()).Linked()) {
+    throw std::runtime_error("notes_synced_typing: notes.sync_host is set but no link was made");
+  }
+  context.Measure("notes_synced_typing.keystrokes", type_line);
+  context.RequireNoAllocationsDuringDraw("notes_synced_typing");
+  if (fewest_synced > fewest_unsynced) {
+    throw std::runtime_error("notes_synced_typing: typing a line took at least " + std::to_string(fewest_synced) +
+                             " allocations with sync on and " + std::to_string(fewest_unsynced) + " with it off");
+  }
+  context.SetSetting("notes.sync_host", "");
+  context.PumpFrames(2);
+}
+
+const ScenarioRegistration g_notes_synced_typing({Scenario{
+    .name = "notes_synced_typing",
+    .smoke = true,
+    .warmup_iterations = 1,
+    .tolerance_p95_percent = tolerance::kJitterWallP95,
+    .tolerance_max_percent = tolerance::kJitterWallMax,
+    .run = RunNotesSyncedTyping,
+}});
+
 const ScenarioRegistration g_notes_unused_costs_nothing({Scenario{
     .name = "notes_unused_costs_nothing",
     .smoke = true,

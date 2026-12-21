@@ -15,6 +15,36 @@ How to measure: [`perf-harness.md`](perf-harness.md),
 
 Add a new pass's findings here, newest first, as its own dated section.
 
+## 2026-12-19 notes sync: what the link costs
+
+`tools/qa/remote.py WN` on the loopback host (`MQA_REMOTE_MEASURE=1`, redraw verifier
+off), with a remote project open and settled, measures `notes.sync_host` off and then on
+over the same 15 s window, one note write, and a first link of 2 000 notes:
+
+| measure | sync off | sync on | budget |
+| --- | --- | --- | --- |
+| client idle CPU | 0.071 % | 0.074 % (+0.003) | +0.25 % |
+| client idle wakeups | 13.6/s | 14.5/s (+1.0) | +6/s |
+| host server idle CPU | 0.027 % | 0.035 % | 0.2 % |
+| host server idle wakeups | 2.0/s | 2.3/s (+0.3) | 10/s |
+| host server RSS | 15.9 MB | 16.8 MB (+0.9) | 32 MB |
+
+The client's extra wakeup is the notes session's heartbeat on its `remote-io` thread
+(one ping every 2 s and its pong); the server's is the same ping answered. Nothing else
+wakes: the link's worker sleeps on its condition variable until a save, a report or a
+push deadline, and the Notes place's watch exists only while the place shows.
+
+One note write (typed, saved, `notes-sync`) lands on the hub in 0.21 s. Over that window
+the host server read 593 B in 26 calls and wrote 3 310 B in 12, heartbeats and the note's
+own file write included (`/proc/<pid>/io`): one push and its acknowledgement, no listing.
+
+A first link of 2 000 notes (20 folders of 100) takes 4.1 s wall; CPU client 2.82 s, of it
+1.28 s on the shell thread, server 2.04 s; peak RSS client 230 MB, server 18 MB; the host
+server read 1.28 MB and wrote 0.67 MB. The shell thread's 1.28 s is not profiled yet: the
+link's own work runs on its worker and the engine's queue, and its status reaches the
+shell coalesced, one refresh at a time, so the likely cost is the frames that refresh
+asks for while the count of waiting notes falls.
+
 ## 2026-12-13 reading view: what a document snapshot costs
 
 The Markdown reading view (`markdown-reading-view`) parses a `TextViewport::SnapshotText()`

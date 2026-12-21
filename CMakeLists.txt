@@ -449,6 +449,10 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/LocalTreeOps.cpp
   src/project/NotesLibrary.cpp
   src/project/NotesMigration.cpp
+  src/project/NoteHistory.cpp
+  src/project/NotesSyncPolicy.cpp
+  src/project/remote/NotesHubRecord.cpp
+  src/project/remote/NotesSyncLink.cpp
   src/project/NoteReminders.cpp
   src/project/BackgroundGatherService.cpp
   src/project/FileReadService.cpp
@@ -858,6 +862,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/services/HostPaneRevival.cpp
   src/workspace/services/NotesService.cpp
   src/workspace/services/NoteReminderService.cpp
+  src/workspace/services/NotesSyncService.cpp
   src/workspace/services/RemoteHostServiceActivity.cpp
   src/workspace/services/RemoteHostServiceTerminalEdit.cpp
   src/workspace/services/RemoteHostActivityRows.cpp
@@ -1431,6 +1436,7 @@ add_executable(microide_tests
   tests/NotesFilterFieldTests.cpp
   tests/NotesPlaceActionsTests.cpp
   tests/NoteRemindersShellTests.cpp
+  tests/NotesSyncShellTests.cpp
   tests/SidebarDoubleClickTests.cpp
   tests/SidebarRailPlacesTests.cpp
   tests/SidebarCutLabelTooltipTests.cpp
@@ -1757,6 +1763,10 @@ add_executable(microide_kernel_tests
   tests/FileVersionHistoryTests.cpp
   tests/MirrorStoreTests.cpp
   tests/MirrorSyncEngineTests.cpp
+  tests/NotesHubTests.cpp
+  tests/NotesSyncLinkTests.cpp
+  tests/NotesSyncPolicyTests.cpp
+  tests/NotesSyncTests.cpp
   tests/MirrorSyncMatrixTests.cpp
   tests/MirrorFaultMatrixTests.cpp
   tests/LocalWriteFaultMatrixTests.cpp
@@ -2086,6 +2096,26 @@ if(MICROIDE_FUZZ)
   )
   target_link_libraries(RemoteManifestDecodeFuzz PRIVATE microide_blake3)
   microide_configure_fuzz_target(RemoteManifestDecodeFuzz)
+
+  # The hello decoders: a request comes from any client of the server, a reply
+  # (the notes root's path, machine id and layout) from the host.
+  add_executable(RemoteHelloDecodeFuzz
+    src/project/remote/RemoteProtocol.cpp
+    src/util/JsonValue.cpp
+    src/util/Parse.cpp
+    src/util/ContentHash.cpp
+    src/util/StringUtil.cpp
+    tests/fuzz/RemoteHelloDecodeFuzz.cpp
+  )
+  target_link_libraries(RemoteHelloDecodeFuzz PRIVATE microide_blake3)
+  microide_configure_fuzz_target(RemoteHelloDecodeFuzz)
+
+  # The notes link's record of its hub, read from the notes folder at every link.
+  add_executable(NotesHubRecordFuzz
+    src/project/remote/NotesHubRecord.cpp
+    tests/fuzz/NotesHubRecordFuzz.cpp
+  )
+  microide_configure_fuzz_target(NotesHubRecordFuzz)
 
   # The host terminal's frame, scrollback-page and input decoders: a frame comes
   # from the host's server and an input batch from the client.

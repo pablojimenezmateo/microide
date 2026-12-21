@@ -666,6 +666,8 @@ const std::vector<NamedRule>& KernelArchitectureRuleList() {
       {"CheckProjectWritesGoThroughTheWriteGate", CheckProjectWritesGoThroughTheWriteGate},
       {"CheckMirrorEngineHoldsItsMutexOverNoBlockingWork", CheckMirrorEngineHoldsItsMutexOverNoBlockingWork},
       {"CheckRemoteProjectLoadsItsMirrorOnTheEngine", CheckRemoteProjectLoadsItsMirrorOnTheEngine},
+      {"CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork", CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork},
+      {"CheckNotesSyncServiceReachesSyncOnlyThroughItsLink", CheckNotesSyncServiceReachesSyncOnlyThroughItsLink},
       {"CheckRangeForDoesNotSubscriptATemporary", CheckRangeForDoesNotSubscriptATemporary},
       {"CheckRelativeClimbOutTestsTheFirstComponent", CheckRelativeClimbOutTestsTheFirstComponent},
       {"CheckWaitFailureMessagesAreLazy", CheckWaitFailureMessagesAreLazy},

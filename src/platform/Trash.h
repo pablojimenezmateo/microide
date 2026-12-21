@@ -12,5 +12,7 @@ struct TrashOperationResult {
 };
 
 TrashOperationResult MovePathToTrash(const std::filesystem::path& path);
+TrashOperationResult MovePathToTrashAs(const std::filesystem::path& path, const std::filesystem::path& deleted_from);
+void ForgetTrashInfo(const std::filesystem::path& trashed_path);
 
 }

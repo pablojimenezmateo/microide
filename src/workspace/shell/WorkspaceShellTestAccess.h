@@ -9,6 +9,7 @@
 #include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/services/TerminalPanelService.h"
 #include "workspace/services/NoteReminderService.h"
+#include "workspace/services/NotesSyncService.h"
 #include "workspace/render/SidebarListPaint.h"
 #include "workspace/shell/ShellGlueCache.h"
 #include "workspace/git/CompareTabReview.h"

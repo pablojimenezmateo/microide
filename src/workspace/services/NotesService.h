@@ -19,8 +19,10 @@
 #include "platform/Trash.h"
 #include "plugin/PluginHost.h"
 #include "project/FileReadService.h"
+#include "project/FileWriteGate.h"
 #include "project/FileWriteService.h"
 #include "project/NotesLibrary.h"
+#include "workspace/CompareInput.h"
 #include "workspace/persistence/NotesLayoutMigration.h"
 #include "workspace/services/NotificationService.h"
 #include "workspace/state/WorkspaceMenuState.h"
@@ -81,6 +83,11 @@ class NotesService {
     std::function<void()> land;
   };
 
+  struct SyncLine {
+    std::string text;
+    plugin::PluginHost::SidebarItem::Status status = plugin::PluginHost::SidebarItem::Status::None;
+  };
+
   struct ReminderMark {
     plugin::PluginHost::SidebarItem::Mark mark = plugin::PluginHost::SidebarItem::Mark::None;
     std::string label;
@@ -108,9 +115,17 @@ class NotesService {
     std::function<void(std::string_view select_row)> listing_changed;
     std::function<std::optional<ReminderMark>(const std::filesystem::path& note)> reminder_mark;
     std::function<void(const std::vector<project::notes::LegacyFolderMove>& moves)> legacy_layout_moved;
+    std::function<void(const std::filesystem::path& path)> sync_wrote;
+    std::function<void(std::vector<project::FileWriteGate::TreeOp> ops)> sync_tree_ops;
+    std::function<std::optional<SyncLine>()> sync_line;
+    std::function<void()> sync_now;
+    std::function<void()> sync_rescan;
+    std::function<void(std::vector<std::filesystem::path> paths)> sync_expect;
+    std::function<void(std::vector<std::filesystem::path> paths)> sync_settle;
   };
 
   static constexpr std::string_view kRootEmptyRowId = "notes:empty";
+  static constexpr std::string_view kSyncRowId = "notes:sync";
   static constexpr std::string_view kFolderRowIdPrefix = "notes-folder:";
   static constexpr std::string_view kRootFolderArgument = "/";
 
@@ -185,6 +200,18 @@ class NotesService {
   void ListMoveDestinations(const std::filesystem::path& moving,
                             std::function<void(std::vector<FolderPick>)> deliver);
 
+  struct VersionPick {
+    std::filesystem::path version;
+    std::string label;
+  };
+  struct VersionTexts {
+    CompareInput replaced;
+    CompareInput current;
+  };
+  void ListHistory(const std::filesystem::path& note, std::function<void(std::vector<VersionPick>)> deliver);
+  [[nodiscard]] static std::optional<std::filesystem::path> VersionNote(const std::filesystem::path& version);
+  void ReadVersion(const std::filesystem::path& version, std::function<void(std::optional<VersionTexts>)> deliver);
+
   void SetFilter(std::string query);
   [[nodiscard]] const std::string& Filter() const { return filter_.query; }
   struct NoteMatch {
@@ -240,6 +267,22 @@ class NotesService {
   bool RefuseWithoutAProject();
   void Changed(std::string_view select_row = {});
   void Notify(NotificationService::Tone tone, std::string message);
+  void SyncWrote(const std::filesystem::path& path) const;
+  void SyncTreeOps(std::vector<project::FileWriteGate::TreeOp> ops) const;
+  void SyncMovedNote(const project::notes::NoteMove& moved) const;
+  void ExpectSync(std::vector<std::filesystem::path> paths) const;
+
+  class SyncSettle {
+   public:
+    SyncSettle(const NotesService& service, std::vector<std::filesystem::path> paths);
+    SyncSettle(const SyncSettle&) = delete;
+    SyncSettle& operator=(const SyncSettle&) = delete;
+    ~SyncSettle();
+
+   private:
+    const NotesService& service_;
+    std::vector<std::filesystem::path> paths_;
+  };
   void RecordCreatedNote(const std::string& folder, std::string name);
   void RecordCreatedFolder(const std::string& parent, std::string name);
   void ForgetFolderListings(std::string_view folder);

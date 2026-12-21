@@ -2,6 +2,7 @@
 #include "workspace/services/RemoteHostService.h"
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/services/NoteReminderService.h"
+#include "workspace/services/NotesSyncService.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/services/PromptSurfaceService.h"
 #include "workspace/coordinators/WorkspacePathMutationCoordinator.h"
@@ -431,6 +432,7 @@ NotesService& WorkspaceShell::MakeNotesService() {
           .open_note =
               [this](const std::filesystem::path& note, KeyboardAfterOpen keyboard) {
                 (void)glue_->note_reminders->MarkSeen(note);
+                glue_->notes_sync->Seen(note);
                 OpenFile(note);
                 if (keyboard == KeyboardAfterOpen::StaysInPlace) {
                   const std::optional<WorkspaceLayout> layout = CurrentWorkspaceLayout();
@@ -492,11 +494,13 @@ NotesService& WorkspaceShell::MakeNotesService() {
                 RequestPreparedFrame();
               },
           .reminder_mark = [this](const std::filesystem::path& note) -> std::optional<NotesService::ReminderMark> {
+            using Mark = plugin::PluginHost::SidebarItem::Mark;
             const NoteReminderService::Reminder* reminder = glue_->note_reminders->Find(note);
             if (reminder == nullptr) {
-              return std::nullopt;
+              return glue_->notes_sync->WantsAttention(note)
+                         ? std::optional(NotesService::ReminderMark{.mark = Mark::Attention})
+                         : std::nullopt;
             }
-            using Mark = plugin::PluginHost::SidebarItem::Mark;
             return NotesService::ReminderMark{
                 .mark = reminder->unseen ? Mark::Attention : Mark::Reminder,
                 .label = reminder->due != 0
@@ -511,6 +515,29 @@ NotesService& WorkspaceShell::MakeNotesService() {
                     NotesLayoutMigration::RecordPath(),
                     PersistedNotesLayoutState{.moves = glue_->notes_layout_moves, .complete = true});
               },
+          .sync_wrote = [this](const std::filesystem::path& path) { glue_->notes_sync->Wrote(path); },
+          .sync_tree_ops = [this](std::vector<project::FileWriteGate::TreeOp> ops) { glue_->notes_sync->Applied(ops); },
+          .sync_line = [this]() -> std::optional<NotesService::SyncLine> {
+            const std::optional<NotesSyncService::Line> line = glue_->notes_sync->StatusLine();
+            if (!line.has_value()) {
+              return std::nullopt;
+            }
+            using Status = plugin::PluginHost::SidebarItem::Status;
+            using State = NotesSyncService::Link::State;
+            const Status status = line->state == State::Synced    ? Status::Done
+                                  : line->state == State::Syncing ? Status::Working
+                                  : line->state == State::Offline ? Status::Idle
+                                                                  : Status::Error;
+            return NotesService::SyncLine{.text = line->text, .status = status};
+          },
+          .sync_now = [this]() { glue_->notes_sync->SyncNow(); },
+          .sync_rescan = [this]() { glue_->notes_sync->Rescan(); },
+          .sync_expect = [this](std::vector<std::filesystem::path> paths) {
+            glue_->notes_sync->ExpectChanges(std::move(paths));
+          },
+          .sync_settle = [this](std::vector<std::filesystem::path> paths) {
+            glue_->notes_sync->SettleChanges(std::move(paths));
+          },
       },
       std::move(notes_io));
   return *glue_->notes_service;

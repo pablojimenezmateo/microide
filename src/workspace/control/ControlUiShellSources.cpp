@@ -1,5 +1,6 @@
 #include "workspace/services/LiveDockService.h"
 #include "project/NotesLibrary.h"
+#include "workspace/services/NotesSyncService.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/SidebarMetrics.h"
 #include "workspace/render/SidebarDockPaint.h"
@@ -1342,6 +1343,13 @@ void WorkspaceShell::ControlUiDetails(const WorkspaceLayout& layout, util::JsonO
       util::JsonValue(!state.sidebar.git.refreshing && !automatic_git_refresh_pacer_.pending() &&
                       !git_repository_service_.IsRefreshing() && !git_repository_service_.CurrentSummary().stale);
   root["git"] = util::JsonValue(std::move(git));
+  if (const std::optional<NotesSyncService::Line> line = glue_->notes_sync->StatusLine()) {
+    util::JsonObject sync;
+    sync["state"] = util::JsonValue(std::string(NotesSyncService::StateName(line->state)));
+    sync["text"] = util::JsonValue(line->text);
+    sync["waiting"] = util::JsonValue(static_cast<std::int64_t>(line->waiting));
+    root["notesSync"] = util::JsonValue(std::move(sync));
+  }
   if (RenderViewModelBuilder(context_).ToolTabSurface(layout, TabEntry::Kind::Settings).has_value()) {
     const SettingsOverlayRow* selected = settings_view_service_.SelectedSettingRow();
     util::JsonObject settings;

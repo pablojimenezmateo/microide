@@ -1,5 +1,6 @@
 #include <memory>
 
+#include "platform/HostPlatform.h"
 #include "platform/AppDirectories.h"
 #include "platform/HostIntegration.h"
 #include "platform/WallClockAlarm.h"
@@ -10,6 +11,7 @@
 #include "util/TextFileIO.h"
 #include "workspace/NativeDialogTestMode.h"
 #include "workspace/services/NoteReminderService.h"
+#include "workspace/services/NotesSyncService.h"
 #include "workspace/persistence/NotesLayoutMigration.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/services/CompareReviewService.h"
@@ -402,6 +404,7 @@ WorkspaceEventDispatcher WorkspaceShell::Bootstrapper::BuildEventDispatcher() co
           .autosave_on_focus_lost =
               [shell]() {
                 shell->MaybeAutosaveDirtyTabs(true);
+                shell->glue_->notes_sync->PushWaiting();
                 if (shell->context_.current_project_state.id.IsRemote()) {
                   shell->MakePersistenceCoordinator().SaveSessionState();
                 }
@@ -735,6 +738,87 @@ void WorkspaceShell::Bootstrapper::WireNoteReminders() const {
     (void)shell->persistence_service_.LoadNoteReminders(storage, &state);
   }
   shell->glue_->note_reminders->Restore(std::move(state));
+}
+
+void WorkspaceShell::Bootstrapper::WireNotesSync() const {
+  WorkspaceShell* const shell = &shell_;
+  using Link = NotesSyncService::Link;
+  shell->glue_->notes_sync = std::make_unique<NotesSyncService>(NotesSyncService::Operations{
+      .link_config = [shell](const project::remote::RemoteHostTarget& hub) -> std::optional<Link::Config> {
+        std::filesystem::path notes = project::notes::NotesRoot();
+        if (notes.empty()) {
+          return std::nullopt;
+        }
+        RemoteHostService& hosts = shell->MakeRemoteHostService();
+        return Link::Config{
+            .session = hosts.SessionConfig(hub),
+            .notes = std::move(notes),
+            .machine_name = hosts.MachineName(),
+            .machine_id = [] { return platform::MachineId(); }};
+      },
+      .route_writes = [shell](const std::filesystem::path& notes,
+                              project::FileWriteGate& gate) { shell->MakeRemoteHostService().RouteWrites(notes, gate); },
+      .stop_routing =
+          [shell](const std::filesystem::path& notes) {
+            if (shell->glue_->remote_host_service != nullptr) {
+              shell->glue_->remote_host_service->StopRouting(notes);
+            }
+          },
+      .post =
+          [writes = &shell->file_io_.writes](std::function<void()> on_shell_thread) {
+            writes->Begin([on_shell_thread = std::move(on_shell_thread)]() -> project::FileWriteService::Continuation {
+              return on_shell_thread;
+            });
+          },
+      .retire = [shell](std::shared_ptr<Link> link) {
+        shell->project_background_executor_.Post([link = std::move(link)]() mutable { link.reset(); });
+      },
+      .after_pending_writes =
+          [writes = &shell->file_io_.writes](std::function<void()> job) {
+            writes->Begin([job = std::move(job)]() -> project::FileWriteService::Continuation {
+              job();
+              return {};
+            });
+          },
+      .notify = [shell](NotificationService::Request request) { shell->Notify(std::move(request)); },
+      .dismiss = [shell](std::string_view key) { shell->DismissNotification(key); },
+      .pulled =
+          [shell](std::vector<std::filesystem::path> changed, std::vector<std::filesystem::path> removed) {
+            project::ProjectChangeBatch batch;
+            for (std::filesystem::path& path : changed) {
+              batch.file_changes.push_back(project::ProjectFileChange{
+                  .kind = project::ProjectFileChangeKind::Modified, .absolute_path = std::move(path)});
+            }
+            if (!batch.file_changes.empty()) {
+              shell->ApplyProjectChangeBatch(batch);
+            }
+            for (const std::filesystem::path& path : removed) {
+              const editor::TextViewport* open =
+                  OpenEditorViewOfPath(shell->context_.current_project_state.editor_groups, path.lexically_normal());
+              if (open != nullptr && open->dirty()) {
+                continue;
+              }
+              shell->glue_->note_reminders->Forget(path);
+              EditorTabService& editor_tabs = shell->MakeEditorTabService();
+              PromptSurfaceService& prompt_surfaces = shell->MakePromptSurfaceService();
+              shell->MakePathMutationCoordinator(editor_tabs, prompt_surfaces).ReconcileAfterExternalDelete(path);
+            }
+            if (shell->glue_->notes_service != nullptr) {
+              shell->glue_->notes_service->MarkListingStale();
+            }
+            if (shell->ActiveSidebarMode() == SidebarMode::Notes) {
+              shell->MakeSidebarService().RefreshHostView({});
+            }
+            shell->RequestPreparedFrame();
+          },
+      .changed =
+          [shell]() {
+            if (shell->ActiveSidebarMode() == SidebarMode::Notes) {
+              shell->MakeSidebarService().RefreshHostView({});
+            }
+            shell->RequestPreparedFrame();
+          },
+  });
 }
 
 void WorkspaceShell::Bootstrapper::WireTabStrip() const {

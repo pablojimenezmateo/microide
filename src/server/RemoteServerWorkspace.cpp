@@ -227,7 +227,9 @@ void RemoteServer::InstallWatchHandlers(Connection& connection) {
               tree->queue.PostLatest("watch", [this, tree]() { PublishWatchBatch(*tree); });
             });
         tree->watch->FollowMembersOf(tree->tree);
-        tree->published_head.SetProjectRoot(tree->tree.root());
+        if (tree->tree.membership() == WorkspaceTree::Membership::Project) {
+          tree->published_head.SetProjectRoot(tree->tree.root());
+        }
         tree->watch_mode.store(tree->watch->native() ? WatchMode::Native : WatchMode::Polling);
       }
       util::JsonObject result;

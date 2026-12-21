@@ -4,6 +4,8 @@
 #include "workspace/services/TerminalPanelService.h"
 #include "workspace/actions/WorkspaceActionAvailability.h"
 
+#include "util/StringUtil.h"
+
 #include <algorithm>
 #include <filesystem>
 #include <initializer_list>
@@ -61,6 +63,7 @@ constexpr std::string_view kSelectAFileOrFolder = "select a file or folder first
 constexpr std::string_view kSelectANote = "select a note first";
 constexpr std::string_view kSelectANoteOrFolder = "select a note or folder first";
 constexpr std::string_view kNoReminder = "this note has no reminder";
+constexpr std::string_view kNotesSyncOff = "notes sync is off: set notes.sync_host";
 constexpr std::string_view kNothingCutOrCopied = "nothing cut or copied";
 constexpr std::string_view kNothingSelectedForCompare = "select something for compare first";
 constexpr std::string_view kNoDock = "no session to dock";
@@ -479,6 +482,7 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::PanelTabSelect:
       return project();
     case ActionId::RemindAboutNote:
+    case ActionId::NoteHistory:
     case ActionId::RemoveNoteReminder: {
       const NotesService::Target target =
           NotesService::TargetOf(state.sidebar, context_.menu_state.tree_context_menu);
@@ -488,7 +492,7 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
       if (!note.has_value()) {
         return reason::kSelectANote;
       }
-      if (id == ActionId::RemindAboutNote) {
+      if (id == ActionId::RemindAboutNote || id == ActionId::NoteHistory) {
         return reason::kRuns;
       }
       const NoteReminderService* reminders = operations_.note_reminders ? operations_.note_reminders() : nullptr;
@@ -499,7 +503,14 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
       return project();
     case ActionId::SnoozeNoteReminder:
     case ActionId::AcknowledgeNoteReminder:
+    case ActionId::ApproveHeldNotes:
+    case ActionId::KeepHeldNotes:
       return reason::kRuns;
+    case ActionId::SyncNotes: {
+      const std::optional<std::string> hub =
+          operations_.get_setting_value ? operations_.get_setting_value("notes.sync_host") : std::nullopt;
+      return Unless(hub.has_value() && !util::TrimAsciiWhitespaceView(*hub).empty(), reason::kNotesSyncOff);
+    }
     case ActionId::RenameNote:
     case ActionId::DeleteNote:
       return first({project(), Unless(NotesService::MovableTarget(NotesService::TargetOf(

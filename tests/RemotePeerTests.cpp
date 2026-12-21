@@ -1,5 +1,7 @@
 #include "TestSupport.h"
 
+#include "platform/HostPlatform.h"
+
 #include "project/remote/LinkHeartbeat.h"
 #include "project/remote/RemoteFrame.h"
 #include "project/remote/RemotePeer.h"
@@ -70,6 +72,48 @@ void TestHeartbeatAnswerResetsMissesAndMeasuresRtt() {
   heartbeat.OnPong(123456, 123500);
   heartbeat.OnPong(-5, 0);
   Expect(heartbeat.rtt_ms() == 90, "stamps it never sent are ignored");
+}
+
+void TestANamedRootRoundTripsAndIsChecked() {
+  std::string error;
+  const auto request = remote::HelloRequestFromJson(
+      *util::ParseJson(util::SerializeJson(remote::ToJson(remote::HelloRequest{.release = "x", .named_root = "notes"}))),
+      &error);
+  Expect(request.has_value() && request->named_root == "notes" && request->root.empty(),
+         "a hello naming a root round-trips: " + error);
+  Expect(!remote::HelloRequestFromJson(
+              *util::ParseJson(R"({"protocol":8,"min_protocol":8,"release":"x","root":"/p","named_root":"notes"})"),
+              &error)
+              .has_value(),
+         "a hello naming a root by path and by name is refused");
+  Expect(!remote::HelloRequestFromJson(*util::ParseJson(R"({"protocol":8,"min_protocol":8,"release":"x","named_root":")" +
+                                                         std::string(65, 'n') + R"("})"),
+                                       &error)
+              .has_value(),
+         "an oversized root name is refused");
+  const remote::NamedRoot notes{
+      .name = "notes", .path = "/home/dev/.local/share/microide/notes", .machine_id = std::string(32, 'a'), .old_layout = true};
+  const auto reply = remote::HelloReplyFromJson(
+      *util::ParseJson(util::SerializeJson(
+          remote::ToJson(remote::HelloReply{.release = "x", .daemon_epoch = "e", .named_root = notes}))),
+      &error);
+  Expect(reply.has_value() && reply->named_root == std::optional(notes), "the served root round-trips: " + error);
+  for (const char* named : {R"("notes")", R"({"path":"/n"})", R"({"name":"notes","path":"/n","old_layout":"yes"})",
+                            R"({"name":"notes","path":"/n","machine_id":7})"}) {
+    const std::string json = R"({"protocol":8,"min_protocol":8,"release":"x","daemon_epoch":"e","named_root":)" +
+                             std::string(named) + "}";
+    Expect(!remote::HelloReplyFromJson(*util::ParseJson(json), &error).has_value(),
+           std::string("a malformed served root is refused: ") + named);
+  }
+}
+
+void TestTheMachineIdIsThirtyTwoHexDigits() {
+  Expect(platform::MachineIdFromText("0123456789abcdef0123456789abcdef\n") == "0123456789abcdef0123456789abcdef",
+         "the id is read without its newline");
+  Expect(platform::MachineIdFromText("").empty() && platform::MachineIdFromText("uninitialized\n").empty() &&
+             platform::MachineIdFromText("0123456789ABCDEF0123456789abcdef").empty() &&
+             platform::MachineIdFromText("0123456789abcdef0123456789abcde").empty(),
+         "an empty, uninitialized, upper-case or short id is no id");
 }
 
 void TestHelloRoundTripsAndValidates() {
@@ -147,7 +191,7 @@ void TestHelloRoundTripsAndValidates() {
 }
 
 void TestMinimumProtocolVersionIsADeliberateChoice() {
-  Expect(remote::kMinProtocolVersion == 7,
+  Expect(remote::kMinProtocolVersion == 8,
          "kMinProtocolVersion changed: an upgrade now restarts host servers (and ends their "
          "terminals) -- say so in CHANGELOG.md, then update this pin");
 }
@@ -432,6 +476,8 @@ void RegisterRemotePeerTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemotePeer/HeartbeatSleepsUntilItsNextDeadline", TestHeartbeatSleepsUntilItsNextDeadline);
   AddTest(tests, "RemotePeer/HeartbeatAnswerResetsMissesAndMeasuresRtt",
           TestHeartbeatAnswerResetsMissesAndMeasuresRtt);
+  AddTest(tests, "RemotePeer/ANamedRootRoundTripsAndIsChecked", TestANamedRootRoundTripsAndIsChecked);
+  AddTest(tests, "RemotePeer/TheMachineIdIsThirtyTwoHexDigits", TestTheMachineIdIsThirtyTwoHexDigits);
   AddTest(tests, "RemotePeer/HelloRoundTripsAndValidates", TestHelloRoundTripsAndValidates);
   AddTest(tests, "RemotePeer/CompatibilityNamesBothReleases", TestCompatibilityNamesBothReleases);
   AddTest(tests, "RemotePeer/AHelloNamesItsProfile", TestAHelloNamesItsProfile);

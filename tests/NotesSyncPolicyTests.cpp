@@ -1,0 +1,210 @@
+#include "TestSupport.h"
+
+#include "project/NoteHistory.h"
+#include "project/NotesSyncPolicy.h"
+
+#include <chrono>
+#include <filesystem>
+#include <random>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace microide::tests {
+namespace {
+
+namespace remote = project::remote;
+namespace notes = project::notes;
+
+using Settlement = remote::MirrorSyncEngine::Settlement;
+using Sides = remote::MirrorSyncEngine::ConflictSides;
+
+std::chrono::year_month_day December(unsigned day) {
+  return std::chrono::year_month_day{std::chrono::year{2026}, std::chrono::December, std::chrono::day{day}};
+}
+
+void TestChangesToDifferentLinesAreBothKept() {
+  const auto merged = notes::MergeNoteTexts("one\ntwo\nthree\nfour\n", "ONE\ntwo\nthree\nfour\n",
+                                            "one\ntwo\nthree\nFOUR\n");
+  Expect(merged == std::optional<std::string>("ONE\ntwo\nthree\nFOUR\n"),
+         "a first line changed here and a last line changed on the hub are both kept: " + merged.value_or("overlap"));
+}
+
+void TestLinesAppendedOnBothSidesAreKeptHubFirst() {
+  const auto merged = notes::MergeNoteTexts("a\nb\n", "a\nb\nfrom laptop\n", "a\nb\nfrom desk\n");
+  Expect(merged == std::optional<std::string>("a\nb\nfrom desk\nfrom laptop\n"),
+         "two appends at the same place keep both, the hub's first: " + merged.value_or("overlap"));
+}
+
+void TestTheSameLineChangedTwiceIsAnOverlap() {
+  Expect(!notes::MergeNoteTexts("plan\nrest\n", "laptop plan\nrest\n", "desk plan\nrest\n").has_value(),
+         "the same line changed differently on both sides is an overlap");
+  Expect(!notes::MergeNoteTexts("a\nb\nc\n", "a\nc\n", "a\nB\nc\n").has_value(),
+         "a line removed here and changed on the hub is an overlap");
+  Expect(!notes::MergeNoteTexts("a\nb\nc\n", "a\nb\nx\nc\n", "a\nB\nc\n").has_value(),
+         "an insertion next to a line the other side changed is an overlap");
+}
+
+void TestTheSameChangeOnBothSidesIsNoOverlap() {
+  const auto merged = notes::MergeNoteTexts("a\nb\n", "a\nB\n", "a\nB\n");
+  Expect(merged == std::optional<std::string>("a\nB\n"), "the same change made twice merges to itself");
+}
+
+void TestTextThatIsNotUtf8IsAnOverlap() {
+  const std::string png("\x89PNG\r\n\x1a\n\xff\xfe", 10);
+  Expect(!notes::MergeNoteTexts(png, png + "a", png + "b").has_value(), "bytes that are not text are an overlap");
+}
+
+void TestTheSettlementFollowsTheSides() {
+  const auto kind = [](Sides sides) { return notes::SettleNoteConflict(sides).kind; };
+  Expect(kind(Sides{.path = "plan.md", .base = "a\n", .local = std::nullopt, .host = "b\n"}) == Settlement::Kind::TakeHost,
+         "deleted here, edited on the hub: the edit wins");
+  Expect(kind(Sides{.path = "plan.md", .base = "a\n", .local = "b\n", .host = std::nullopt}) ==
+             Settlement::Kind::KeepLocal,
+         "edited here, deleted on the hub: the edit wins");
+  Expect(kind(Sides{.path = "plan.md", .base = std::nullopt, .local = "a\n", .host = "b\n"}) ==
+             Settlement::Kind::KeepBoth,
+         "no common version: kept twice");
+  Expect(kind(Sides{.path = "plan.md", .base = "a\n", .local = "x\n", .host = "y\n"}) == Settlement::Kind::KeepBoth,
+         "an overlap: kept twice");
+  const Settlement merged = notes::SettleNoteConflict(
+      Sides{.path = "plan.md", .base = "a\nb\nc\n", .local = "A\nb\nc\n", .host = "a\nb\nC\n"});
+  Expect(merged.kind == Settlement::Kind::Merged && merged.merged == "A\nb\nC\n", "a clean merge is written");
+}
+
+void TestTheConflictCopyIsNamedForTheMachineAndTheDay() {
+  Expect(notes::ConflictCopyName("Work/plan.md", "laptop", December(17), 1) == "Work/plan (conflict, laptop, 17 Dec).md",
+         "a note's copy keeps its folder and extension");
+  Expect(notes::ConflictCopyName("plan.md", "laptop", December(17), 2) == "plan (conflict, laptop, 17 Dec)-2.md",
+         "a taken name gets a number");
+  Expect(notes::ConflictCopyName("attachments/diagram.png", "lap/top", December(3), 1) ==
+             "attachments/diagram (conflict, lap-top, 3 Dec).png",
+         "a machine name cannot add a folder");
+  Expect(notes::ConflictCopyName("README", "desk", December(1), 1) == "README (conflict, desk, 1 Dec)",
+         "a name with no extension");
+}
+
+void TestTheNotesOptionsHoldAtTwentyRows() {
+  const remote::MirrorSyncEngine::Options options = notes::NotesSyncOptions("laptop", {});
+  Expect(options.mass_delete_min_rows == 20 && options.mass_delete_fraction == 0.25 &&
+             options.policy.trash_pulled_deletes && options.policy.unreadable_state_relinks &&
+             options.policy.follow_host_renames &&
+             options.policy.settle_conflict && options.policy.name_conflict_copy,
+         "the notes policy: 20 rows and a quarter, trash, relink, settle, copies");
+}
+
+std::string Join(const std::vector<std::string>& lines) {
+  std::string text;
+  for (const std::string& line : lines) {
+    text += line;
+    text += '\n';
+  }
+  return text;
+}
+
+std::vector<std::string> Edited(const std::vector<std::string>& base, std::mt19937& random, char side, int& serial) {
+  std::vector<std::string> lines = base;
+  const int edits = std::uniform_int_distribution<int>(0, 3)(random);
+  for (int i = 0; i < edits; ++i) {
+    const int kind = std::uniform_int_distribution<int>(0, 2)(random);
+    const std::size_t at = std::uniform_int_distribution<std::size_t>(0, lines.size())(random);
+    const std::string added = std::string(1, side) + std::to_string(serial++);
+    if (kind == 0 || lines.empty() || at == lines.size()) {
+      lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at), added);
+    } else if (kind == 1) {
+      lines[at] = added;
+    } else {
+      lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(at));
+    }
+  }
+  return lines;
+}
+
+void TestAMergeLosesNoLineOfEitherSide() {
+  std::mt19937 random(20261219);
+  int merges = 0;
+  for (int round = 0; round < 2000; ++round) {
+    std::vector<std::string> base;
+    const int count = std::uniform_int_distribution<int>(0, 8)(random);
+    for (int i = 0; i < count; ++i) {
+      base.push_back("b" + std::to_string(i));
+    }
+    int serial = 0;
+    const std::vector<std::string> local = Edited(base, random, 'L', serial);
+    const std::vector<std::string> hub = Edited(base, random, 'H', serial);
+    const std::optional<std::string> merged = notes::MergeNoteTexts(Join(base), Join(local), Join(hub));
+    if (!merged.has_value()) {
+      continue;
+    }
+    ++merges;
+    std::set<std::string> kept;
+    for (std::size_t start = 0; start < merged->size();) {
+      const std::size_t end = merged->find('\n', start);
+      kept.insert(merged->substr(start, end - start));
+      start = end == std::string::npos ? merged->size() : end + 1;
+    }
+    for (const std::vector<std::string>* side : {&local, &hub}) {
+      for (const std::string& line : *side) {
+        if (line.front() != 'b' && !kept.contains(line)) {
+          Expect(false, "round " + std::to_string(round) + " lost " + line + " from base\n" + Join(base) +
+                            "local\n" + Join(local) + "hub\n" + Join(hub) + "merged\n" + *merged);
+          return;
+        }
+      }
+    }
+    if (!merged->empty() && merged->back() != '\n') {
+      Expect(false, "round " + std::to_string(round) + " dropped the final newline: " + *merged);
+      return;
+    }
+  }
+  Expect(merges > 500, "the property ran on enough clean merges: " + std::to_string(merges));
+}
+
+void TestTheNewestSixteenVersionsAreKept() {
+  TemporaryDirectory root;
+  const auto at = [](int second) { return std::chrono::system_clock::time_point{std::chrono::seconds{1'700'000'000 + second}}; };
+  for (int version = 0; version < 20; ++version) {
+    Expect(notes::KeepVersion(root.path(), "Work/plan.md", "v" + std::to_string(version), at(version)),
+           "version " + std::to_string(version) + " is kept");
+  }
+  const std::vector<notes::NoteVersion> kept = notes::ListVersions(root.path(), "Work/plan.md");
+  Expect(kept.size() == notes::kKeptVersions, "16 versions stay: " + std::to_string(kept.size()));
+  Expect(ReadFile(kept.front().file) == "v19" && ReadFile(kept.back().file) == "v4", "newest first, the oldest gone");
+  Expect(notes::KeepVersion(root.path(), "Work/plan.md", "same second", at(19)) &&
+             ReadFile(notes::ListVersions(root.path(), "Work/plan.md").front().file) == "same second",
+         "a version replaced in the same instant is still the newest");
+  Expect(notes::VersionOwner(root.path(), kept.front().file) == std::optional<std::string>("Work/plan.md"),
+         "a kept version names its note");
+}
+
+void TestAVersionOutsideTheHistoryNamesNoNote() {
+  TemporaryDirectory root;
+  const std::filesystem::path history = notes::HistoryRoot(root.path());
+  Expect(!notes::VersionOwner(root.path(), root.path() / "plan.md").has_value(), "a note is no version");
+  Expect(!notes::VersionOwner(root.path(), history / ".." / ".." / "plan.md" / "1.md").has_value(),
+         "a path climbing out of the history is refused");
+  Expect(!notes::VersionOwner(root.path(), history / "plan.md" / "latest.md").has_value(), "a name that is no time is refused");
+  Expect(!notes::VersionOwner(root.path(), history / "plan.png" / "5.md").has_value(), "an attachment has no history");
+  Expect(!notes::KeepVersion(root.path(), "../escape.md", "x", std::chrono::system_clock::now()) &&
+             !std::filesystem::exists(root.path() / ".sync" / "escape.md"),
+         "a path outside the notes keeps nothing");
+}
+
+}
+
+void RegisterNotesSyncPolicyTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "NotesSyncPolicy/ChangesToDifferentLinesAreBothKept", TestChangesToDifferentLinesAreBothKept);
+  AddTest(tests, "NotesSyncPolicy/LinesAppendedOnBothSidesAreKeptHubFirst", TestLinesAppendedOnBothSidesAreKeptHubFirst);
+  AddTest(tests, "NotesSyncPolicy/TheSameLineChangedTwiceIsAnOverlap", TestTheSameLineChangedTwiceIsAnOverlap);
+  AddTest(tests, "NotesSyncPolicy/TheSameChangeOnBothSidesIsNoOverlap", TestTheSameChangeOnBothSidesIsNoOverlap);
+  AddTest(tests, "NotesSyncPolicy/TextThatIsNotUtf8IsAnOverlap", TestTextThatIsNotUtf8IsAnOverlap);
+  AddTest(tests, "NotesSyncPolicy/TheSettlementFollowsTheSides", TestTheSettlementFollowsTheSides);
+  AddTest(tests, "NotesSyncPolicy/TheConflictCopyIsNamedForTheMachineAndTheDay",
+          TestTheConflictCopyIsNamedForTheMachineAndTheDay);
+  AddTest(tests, "NotesSyncPolicy/TheNotesOptionsHoldAtTwentyRows", TestTheNotesOptionsHoldAtTwentyRows);
+  AddTest(tests, "NotesSyncPolicy/AMergeLosesNoLineOfEitherSide", TestAMergeLosesNoLineOfEitherSide);
+  AddTest(tests, "NotesSyncPolicy/TheNewestSixteenVersionsAreKept", TestTheNewestSixteenVersionsAreKept);
+  AddTest(tests, "NotesSyncPolicy/AVersionOutsideTheHistoryNamesNoNote", TestAVersionOutsideTheHistoryNamesNoNote);
+}
+
+}

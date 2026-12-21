@@ -65,6 +65,27 @@ bool KillProcessWithArgument(int pid, std::string_view argument) {
   return false;
 }
 
+std::string MachineIdFromText(std::string_view text) {
+  constexpr std::size_t kMachineIdDigits = 32;
+  while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' ')) {
+    text.remove_suffix(1);
+  }
+  const bool hex = std::ranges::all_of(text, [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+  return text.size() == kMachineIdDigits && hex ? std::string(text) : std::string();
+}
+
+std::string MachineId() {
+  for (const char* path : {"/etc/machine-id", "/var/lib/dbus/machine-id"}) {
+    std::ifstream file(path);
+    std::string text;
+    std::getline(file, text);
+    if (std::string id = MachineIdFromText(text); !id.empty()) {
+      return id;
+    }
+  }
+  return {};
+}
+
 std::filesystem::path ProcessWorkingDirectory(int pid) {
   if (pid > 0) {
     std::error_code error;

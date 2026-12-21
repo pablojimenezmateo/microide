@@ -337,6 +337,9 @@ void TestMovingANoteTakesTheAttachmentOnlyItUses() {
   Expect(!std::filesystem::exists(fixture.general / "attachments" / "diagram.png"),
          "and is gone from the folder it left");
   Expect(result.moved->renamed_attachments.empty(), "no link needed a rewrite");
+  Expect(result.moved->copied_attachments == std::vector<std::string>{"diagram.png"} &&
+             result.moved->removed_from_source == std::vector<std::string>{"diagram.png"},
+         "the move reports the copy it made and the source it removed, for sync to replay");
 }
 
 void TestMovingANoteCopiesASharedAttachment() {
@@ -349,6 +352,9 @@ void TestMovingANoteCopiesASharedAttachment() {
   Expect(ReadFile(fixture.work / "attachments" / "diagram.png") == "png" &&
              ReadFile(fixture.general / "attachments" / "diagram.png") == "png",
          "both folders hold the attachment");
+  Expect(result.moved->copied_attachments == std::vector<std::string>{"diagram.png"} &&
+             result.moved->removed_from_source.empty(),
+         "a shared attachment is reported copied and not removed");
 }
 
 void TestMovingANoteRenamesAnAttachmentWhoseNameIsTaken() {
@@ -365,6 +371,8 @@ void TestMovingANoteRenamesAnAttachmentWhoseNameIsTaken() {
          "the moved file takes the next free name and the other is unchanged");
   Expect(!std::filesystem::exists(fixture.work / "attachments" / "spec-2.pdf"),
          "an identical file already there is used as it is");
+  Expect(result.moved->copied_attachments == std::vector<std::string>{"diagram-2.png"},
+         "only the file written under its new name is reported copied");
   Expect(ReadFile(fixture.work / "acme.md") ==
              "![diagram](attachments/diagram-2.png) and [spec](attachments/spec.pdf)\n",
          "the note links to the renamed file");

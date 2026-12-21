@@ -32,6 +32,22 @@ project (see [README](README.md)); versions track meaningful shipped work.
   folder first writes any unsaved edits of the notes being deleted, so the
   copy in the trash holds what their tabs showed.
 
+- **Notes sync.** Set `notes.sync_host` to `[user@]host[:port]` and your
+  notes stay in step with that host's own notes folder, over the ssh
+  connection remote projects use. A save is pushed 5 seconds later, or at once
+  when the window loses focus; quitting waits at most 2 seconds and sends the
+  rest next time. The Notes place shows `Synced with <host>`, `Syncing…` or
+  `Offline · N changes waiting`; click it or run `notes-sync` to sync now.
+  Edits to different lines on two machines merge; an edit to the same line
+  keeps your text as a conflict copy beside the hub's and tells you. A note
+  deleted on one machine goes to the other machines' trash, and a removal of
+  20 or more notes at once (over a quarter of them) asks before it applies.
+  The hub's notes are its own Notes place, and a program on the hub that
+  writes a note reaches every machine.
+- **Note History.** `Note History…` (`notes-history`) lists the last 16
+  versions sync replaced in the active note and opens one, read-only, beside
+  the note as it is now.
+
 ### Changed
 - **Notes layout.** The first start moves the old notes layout once:
   `general/` becomes `General` and each project's notes folder becomes a
@@ -39,6 +55,10 @@ project (see [README](README.md)); versions track meaningful shipped work.
   an old project folder restored later is moved the next time the notes are
   listed. The `Other projects` filter section is gone, since every folder is
   searched, and the quick note `notes` lives at the root.
+- **Remote protocol 8.** A host's server can now also serve that host's own
+  notes folder, by name. Client and server ship together: the first
+  connection after upgrading restarts the host's server, which ends the
+  terminals running on it.
 
 ### Fixed
 
@@ -140,6 +160,14 @@ project (see [README](README.md)); versions track meaningful shipped work.
   through a remote project's mirror, swaps the new file in in one step where
   hard links are refused (as on Android). Before, a crash at the wrong moment
   could leave no file under that name, only a hidden copy of the old one.
+- **Merging a remote file after Keep Local.** Keeping the local side of a
+  remote file did not keep that text as the version both sides start from, so
+  the next change on both sides could not be merged: Merge said the version
+  was not kept, and in a synced notes folder the change became a conflict
+  copy.
+- **A file deleted or renamed in a remote project no longer comes back.** A
+  sync that ran at the moment of the delete or rename could take the file
+  for one removed outside microide and fetch it again from the host.
 
 ## [3.1.0] - 2026-12-16
 

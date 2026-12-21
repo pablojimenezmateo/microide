@@ -10,6 +10,9 @@
 #include <utility>
 
 #include "platform/FileWatcher.h"
+#include "project/NoteHistory.h"
+#include "util/InvokeIfSet.h"
+#include "util/Parse.h"
 #include "util/PathMatch.h"
 #include "util/StringUtil.h"
 #include "util/TextFileIO.h"
@@ -20,6 +23,7 @@
 namespace microide::workspace {
 
 namespace notes = project::notes;
+using TreeOp = project::FileWriteGate::TreeOp;
 
 namespace {
 
@@ -103,6 +107,7 @@ NotesService::NotesService(project::FileWriteService& writes, project::FileReadS
       return [this, alive]() {
         if (alive.lock() != nullptr && showing_) {
           Rescan();
+          util::InvokeIfSet(operations_.sync_rescan);
         }
       };
     });
@@ -627,6 +632,7 @@ NotesService::NameRefusal NotesService::CreateNote(std::string_view folder, std:
                                                      util::DescribeWriteError(error));
         return;
       }
+      SyncWrote(note);
       RecordCreatedNote(folder, name);
       Expand(folder);
       if (showing_ && !watches_natively_) {
@@ -660,7 +666,7 @@ NotesService::NameRefusal NotesService::CreateFolder(std::string_view parent, st
             name = std::string(name)]() {
     std::error_code error;
     const bool created = create(folder_path, &error);
-    return [this, created, error, parent, folder, name]() {
+    return [this, created, error, folder_path, parent, folder, name]() {
       if (!created) {
         Notify(error == std::errc::file_exists ? NotificationService::Tone::Warning : NotificationService::Tone::Error,
                error == std::errc::file_exists ? "A note or folder named " + Quoted(name) + " already exists"
@@ -668,6 +674,7 @@ NotesService::NameRefusal NotesService::CreateFolder(std::string_view parent, st
                                                      util::DescribeWriteError(error));
         return;
       }
+      SyncTreeOps({TreeOp{.kind = TreeOp::Kind::CreateDirectory, .path = folder_path}});
       RecordCreatedFolder(parent, name);
       Expand(parent);
       Changed(FolderRowId(folder));
@@ -737,6 +744,7 @@ void NotesService::OpenQuickNote() {
         return;
       }
       if (created) {
+        SyncWrote(note);
         RecordCreatedNote({}, std::string(notes::kQuickNoteName));
         Changed();
       }
@@ -753,7 +761,43 @@ void NotesService::OpenQuickNote() {
   });
 }
 
+void NotesService::SyncWrote(const std::filesystem::path& path) const {
+  util::InvokeIfSet(operations_.sync_wrote, path);
+}
+
+void NotesService::SyncTreeOps(std::vector<TreeOp> ops) const {
+  if (!ops.empty()) {
+    util::InvokeIfSet(operations_.sync_tree_ops, std::move(ops));
+  }
+}
+
+void NotesService::ExpectSync(std::vector<std::filesystem::path> paths) const {
+  util::InvokeIfSet(operations_.sync_expect, std::move(paths));
+}
+
+NotesService::SyncSettle::SyncSettle(const NotesService& service, std::vector<std::filesystem::path> paths)
+    : service_(service), paths_(std::move(paths)) {}
+
+NotesService::SyncSettle::~SyncSettle() { util::InvokeIfSet(service_.operations_.sync_settle, std::move(paths_)); }
+
+void NotesService::SyncMovedNote(const notes::NoteMove& moved) const {
+  std::vector<TreeOp> ops{TreeOp{.kind = TreeOp::Kind::Rename, .path = moved.from, .new_path = moved.to}};
+  const std::filesystem::path source = notes::AttachmentsFolder(moved.from.parent_path());
+  for (const std::string& removed : moved.removed_from_source) {
+    ops.push_back(TreeOp{.kind = TreeOp::Kind::Delete, .path = source / removed});
+  }
+  SyncTreeOps(std::move(ops));
+  const std::filesystem::path target = notes::AttachmentsFolder(moved.to.parent_path());
+  for (const std::string& copied : moved.copied_attachments) {
+    SyncWrote(target / copied);
+  }
+  if (moved.rewrote_note) {
+    SyncWrote(moved.to);
+  }
+}
+
 void NotesService::FinishRename(const std::filesystem::path& from, const std::filesystem::path& to, bool folder) {
+  SyncTreeOps({TreeOp{.kind = TreeOp::Kind::Rename, .path = from, .new_path = to}});
   if (operations_.follow_rename) {
     operations_.follow_rename(from, to);
   }
@@ -772,6 +816,7 @@ NotesService::NameRefusal NotesService::Rename(const std::filesystem::path& path
       return refusal;
     }
     const std::filesystem::path target = notes::NotePath(path.parent_path(), new_name);
+    ExpectSync({path, target});
     in_flight_.push_back(path);
     in_flight_.push_back(target);
     Dispatch([this, rename = io_.rename_entry, path, target, folder = *folder, old_name,
@@ -779,6 +824,7 @@ NotesService::NameRefusal NotesService::Rename(const std::filesystem::path& path
       std::error_code error;
       const bool renamed = rename(path, target, &error);
       return [this, renamed, error, path, target, folder, old_name, name]() {
+        const SyncSettle settle(*this, {path, target});
         std::erase(in_flight_, path);
         std::erase(in_flight_, target);
         if (!renamed) {
@@ -818,6 +864,7 @@ NotesService::NameRefusal NotesService::Rename(const std::filesystem::path& path
   std::string renamed_folder = notes::ChildFolder(parent, new_name);
   const std::filesystem::path from = notes::FolderPath(root, *folder);
   const std::filesystem::path to = notes::FolderPath(root, renamed_folder);
+  ExpectSync({from, to});
   in_flight_.push_back(from);
   in_flight_.push_back(to);
   Dispatch([this, rename = io_.rename_entry, from, to, parent, folder = *folder,
@@ -825,6 +872,7 @@ NotesService::NameRefusal NotesService::Rename(const std::filesystem::path& path
     std::error_code error;
     const bool renamed = rename(from, to, &error);
     return [this, renamed, error, from, to, parent, folder, renamed_folder, old_name, name]() {
+      const SyncSettle settle(*this, {from, to});
       std::erase(in_flight_, from);
       std::erase(in_flight_, to);
       if (!renamed) {
@@ -890,8 +938,9 @@ void NotesService::DeleteNote(const std::filesystem::path& note) {
   if (!listed_in.has_value()) {
     return;
   }
-  in_flight_.push_back(note);
   const std::filesystem::path folder_path = note.parent_path();
+  ExpectSync({note, notes::AttachmentsFolder(folder_path)});
+  in_flight_.push_back(note);
   Dispatch([this, trash = io_.move_to_trash, orphans_of = io_.orphaned_attachments, note, folder_path,
             folder = *listed_in, open_notes = OpenNotesUnder(folder_path),
             unsaved = UnsavedWritesWithin(note)]() mutable {
@@ -906,16 +955,21 @@ void NotesService::DeleteNote(const std::filesystem::path& note) {
     platform::TrashOperationResult result =
         unwritten.has_value() ? platform::TrashOperationResult{.ok = false, .error_message = *unwritten} : trash(note);
     std::vector<std::string> kept;
+    std::vector<TreeOp> trashed;
     if (result.ok) {
+      trashed.push_back(TreeOp{.kind = TreeOp::Kind::Trash, .path = note});
       const std::filesystem::path attachments = notes::AttachmentsFolder(folder_path);
       for (const std::string& orphan : orphans) {
-        if (!trash(attachments / orphan).ok) {
+        if (trash(attachments / orphan).ok) {
+          trashed.push_back(TreeOp{.kind = TreeOp::Kind::Trash, .path = attachments / orphan});
+        } else {
           kept.push_back(orphan);
         }
       }
     }
-    return [this, result = std::move(result), note, folder, kept = std::move(kept),
-            unsaved = std::move(unsaved)]() mutable {
+    return [this, result = std::move(result), note, folder, kept = std::move(kept), trashed = std::move(trashed),
+            unsaved = std::move(unsaved), folder_path]() mutable {
+      const SyncSettle settle(*this, {note, notes::AttachmentsFolder(folder_path)});
       std::erase(in_flight_, note);
       const std::string name = NoteNameOf(note);
       if (!result.ok) {
@@ -924,6 +978,7 @@ void NotesService::DeleteNote(const std::filesystem::path& note) {
                "Could not move the note " + Quoted(name) + " to the trash: " + result.error_message);
         return;
       }
+      SyncTreeOps(std::move(trashed));
       if (kept.empty()) {
         Notify(NotificationService::Tone::Info, "Moved " + Quoted(name) + " to the trash");
       } else {
@@ -973,6 +1028,7 @@ void NotesService::TrashFolder(const std::filesystem::path& folder_path) {
   if (!folder.has_value() || folder->empty()) {
     return;
   }
+  ExpectSync({folder_path});
   in_flight_.push_back(folder_path);
   Dispatch([this, trash = io_.move_to_trash, folder_path, folder = *folder,
             unsaved = UnsavedWritesWithin(folder_path)]() mutable {
@@ -981,6 +1037,7 @@ void NotesService::TrashFolder(const std::filesystem::path& folder_path) {
         unwritten.has_value() ? platform::TrashOperationResult{.ok = false, .error_message = *unwritten}
                               : trash(folder_path);
     return [this, result = std::move(result), folder_path, folder, unsaved = std::move(unsaved)]() mutable {
+      const SyncSettle settle(*this, {folder_path});
       std::erase(in_flight_, folder_path);
       const std::string name(notes::FolderName(folder));
       if (!result.ok) {
@@ -989,6 +1046,7 @@ void NotesService::TrashFolder(const std::filesystem::path& folder_path) {
                "Could not move the folder " + Quoted(name) + " to the trash: " + result.error_message);
         return;
       }
+      SyncTreeOps({TreeOp{.kind = TreeOp::Kind::Trash, .path = folder_path}});
       Notify(NotificationService::Tone::Info, "Moved the folder " + Quoted(name) + " to the trash");
       if (const auto state = folders_.find(notes::ParentFolder(folder)); state != folders_.end()) {
         std::erase_if(state->second.listing.folders,
@@ -1028,8 +1086,13 @@ void NotesService::MoveNote(const std::filesystem::path& note, std::string desti
            Quoted(name) + " is already in " + FolderDisplay(destination) + ".");
     return;
   }
+  const std::filesystem::path destination_path = notes::FolderPath(root, destination);
+  std::vector<std::filesystem::path> touched{note, notes::AttachmentsFolder(note.parent_path()),
+                                             destination_path / note.filename(),
+                                             notes::AttachmentsFolder(destination_path)};
+  ExpectSync(touched);
   in_flight_.push_back(note);
-  Dispatch([this, move = io_.move_note, note, destination_path = notes::FolderPath(root, destination),
+  Dispatch([this, move = io_.move_note, note, destination_path, touched = std::move(touched),
             open_notes = OpenNotesUnder(note.parent_path()), source, destination, name]() {
     std::vector<notes::OpenNoteText> texts;
     texts.reserve(open_notes.size());
@@ -1038,7 +1101,8 @@ void NotesService::MoveNote(const std::filesystem::path& note, std::string desti
     }
     notes::NoteMoveResult result =
         move ? move(note, destination_path, texts) : notes::NoteMoveResult{.error = std::make_error_code(std::errc::io_error)};
-    return [this, result = std::move(result), note, source, destination, name]() {
+    return [this, result = std::move(result), note, source, destination, name, touched]() {
+      const SyncSettle settle(*this, touched);
       std::erase(in_flight_, note);
       if (!result.moved.has_value()) {
         if (result.error == std::errc::file_exists) {
@@ -1073,6 +1137,7 @@ void NotesService::MoveNote(const std::filesystem::path& note, std::string desti
                "Could not remove the attachment " + Quoted(result.moved->left_in_source.front()) +
                    " from the note's old folder");
       }
+      SyncMovedNote(*result.moved);
       if (operations_.follow_rename) {
         operations_.follow_rename(result.moved->from, result.moved->to);
       }
@@ -1103,12 +1168,14 @@ void NotesService::MoveFolder(const std::filesystem::path& folder_path, std::str
   }
   std::string moved_folder = notes::ChildFolder(destination, name);
   const std::filesystem::path to = notes::FolderPath(root, moved_folder);
+  ExpectSync({folder_path, to});
   in_flight_.push_back(folder_path);
   Dispatch([this, rename = io_.rename_entry, from = folder_path, to, folder = *folder, parent, destination,
             moved_folder = std::move(moved_folder), name]() {
     std::error_code error;
     const bool moved = rename(from, to, &error);
     return [this, moved, error, from, to, folder, parent, destination, moved_folder, name]() {
+      const SyncSettle settle(*this, {from, to});
       std::erase(in_flight_, from);
       if (!moved) {
         Notify(error == std::errc::file_exists ? NotificationService::Tone::Warning : NotificationService::Tone::Error,
@@ -1151,6 +1218,52 @@ void NotesService::ListMoveDestinations(const std::filesystem::path& moving,
       }
       deliver(std::move(picks));
     };
+  });
+}
+
+void NotesService::ListHistory(const std::filesystem::path& note,
+                               std::function<void(std::vector<VersionPick>)> deliver) {
+  const std::filesystem::path root = Root();
+  const std::string relative = note.lexically_normal().lexically_relative(root.lexically_normal()).generic_string();
+  Dispatch([root, relative, deliver = std::move(deliver)]() mutable {
+    std::vector<VersionPick> picks;
+    for (const notes::NoteVersion& version : notes::ListVersions(root, relative)) {
+      picks.push_back(VersionPick{.version = version.file, .label = notes::VersionLabel(version.replaced_ns)});
+    }
+    return [picks = std::move(picks), deliver = std::move(deliver)]() mutable { deliver(std::move(picks)); };
+  });
+}
+
+std::optional<std::filesystem::path> NotesService::VersionNote(const std::filesystem::path& version) {
+  const std::optional<std::string> owner = notes::VersionOwner(Root(), version);
+  if (!owner.has_value()) {
+    return std::nullopt;
+  }
+  return Root() / std::filesystem::path(*owner);
+}
+
+void NotesService::ReadVersion(const std::filesystem::path& version,
+                               std::function<void(std::optional<VersionTexts>)> deliver) {
+  const std::optional<std::filesystem::path> note = VersionNote(version);
+  if (!note.has_value()) {
+    deliver(std::nullopt);
+    return;
+  }
+  Dispatch([version, note = *note, deliver = std::move(deliver)]() mutable {
+    std::optional<VersionTexts> texts;
+    std::optional<CompareInput> current = ReadFileCompareInput(note, true);
+    std::optional<std::string> replaced = util::ReadTextFile(version);
+    if (current.has_value() && replaced.has_value()) {
+      const std::optional<std::int64_t> ns = util::ParseInt64(version.stem().string());
+      texts = VersionTexts{
+          .replaced = CompareInput{.content = std::move(*replaced),
+                                   .label = note.filename().string() + std::string(kFactSeparator) +
+                                            notes::VersionLabel(ns.value_or(0)),
+                                   .path = {},
+                                   .editable = false},
+          .current = std::move(*current)};
+    }
+    return [texts = std::move(texts), deliver = std::move(deliver)]() mutable { deliver(std::move(texts)); };
   });
 }
 
@@ -1215,6 +1328,9 @@ bool NotesService::DispatchAttach(const std::filesystem::path& note, StoreJob st
       if (stored.empty()) {
         return;
       }
+      for (const StoredAttachment& attachment : stored) {
+        SyncWrote(notes::AttachmentsFolder(folder) / attachment.name);
+      }
       std::string links;
       for (const StoredAttachment& attachment : stored) {
         if (!links.empty()) {
@@ -1229,11 +1345,19 @@ bool NotesService::DispatchAttach(const std::filesystem::path& note, StoreJob st
       for (const StoredAttachment& attachment : stored) {
         orphans.push_back(notes::AttachmentsFolder(folder) / attachment.name);
       }
-      Dispatch([discard, orphans = std::move(orphans)]() {
+      ExpectSync(orphans);
+      Dispatch([this, discard, orphans = std::move(orphans)]() {
         for (const std::filesystem::path& orphan : orphans) {
           discard(orphan);
         }
-        return std::function<void()>{};
+        return [this, orphans]() {
+          const SyncSettle settle(*this, orphans);
+          std::vector<TreeOp> deleted;
+          for (const std::filesystem::path& orphan : orphans) {
+            deleted.push_back(TreeOp{.kind = TreeOp::Kind::Delete, .path = orphan});
+          }
+          SyncTreeOps(std::move(deleted));
+        };
       });
     };
   });
@@ -1589,6 +1713,10 @@ std::vector<plugin::PluginHost::SidebarItem> NotesService::Rows() {
   if (!HasProject()) {
     return rows;
   }
+  if (std::optional<SyncLine> sync = operations_.sync_line ? operations_.sync_line() : std::nullopt) {
+    rows.push_back(plugin::PluginHost::SidebarItem{
+        .label = std::move(sync->text), .id = std::string(kSyncRowId), .depth = 0, .status = sync->status});
+  }
   if (!filter_.query.empty()) {
     AppendFilteredRows(rows);
     return rows;
@@ -1610,6 +1738,10 @@ std::vector<plugin::PluginHost::SidebarItem> NotesService::Rows() {
 }
 
 bool NotesService::ActivateRow(const plugin::PluginHost::SidebarItem& row, KeyboardAfterOpen keyboard) {
+  if (row.id == kSyncRowId) {
+    util::InvokeIfSet(operations_.sync_now);
+    return true;
+  }
   if (row.collapsible) {
     if (!ToggleRow(row)) {
       return false;

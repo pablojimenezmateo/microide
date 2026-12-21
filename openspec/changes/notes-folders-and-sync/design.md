@@ -124,6 +124,74 @@ with a local tree that already held files, and no saved table:
 - A local delete whose hub copy changed comes back from `DeleteTreeNow` as a parked
   conflict, the same seam as a two-sided edit.
 
+*As built (group 5).* The policy is `MirrorSyncEngine::Options::policy`; with it
+empty a remote project behaves as before. `ReconcileRow`, `ReconcileListedFile` and
+`ReconcileDelete` are unchanged. The seams:
+
+- *Settle.* Any entry put in conflict (`PutEntry`) schedules one coalesced
+  `SettleConflicts` on the engine's queue. It reads the base from the object store,
+  the local file and the hub's current copy, and asks `settle_conflict` for a
+  `Settlement`: `TakeHost`, `KeepLocal`, `Merged` (written locally against the bytes
+  it read, then pushed against the hub's hash) or `KeepBoth` (the local bytes as a new
+  conflict copy, then the hub's text written against the bytes it read). A push that
+  loses the race repeats the merge, three times at most, then waits for the next sync.
+  Edit beats delete is the policy's answer when one side is missing.
+- *Trash.* A pulled delete is set aside as before (precondition checked on the
+  open file), then moved to the desktop trash with its original path in the
+  `.trashinfo`. The set-aside record keeps the trash path, so the mass-delete window
+  still counts it and a hold that trips takes it back out of the trash. A trash
+  failure puts the file back, keeps its row (retried at the next sync) and is
+  reported once in `Status::trash_error`.
+- *Renames.* `follow_host_renames`: before a manifest or a watch delta is reconciled,
+  a path the hub dropped and a path it added with the same content hash, each the
+  only one with that hash, are a rename: the local file moves, with any unpushed edit,
+  and its agreed version follows it. A local rename refused because the hub's copy
+  changed is now kept with its agreed version (`TreeOpNow` no longer drops it), and
+  settling it renames on the hub first, against the hub's hash, then merges. A push
+  refused because the note is gone from the hub checks the hub's listing for a rename
+  before keeping the note.
+- *Mass-delete line.* Held when the removals are at least the row minimum and more
+  than the fraction (it was "more than the minimum"). A remote project passes 101,
+  so its line stays where it was (more than 100 rows and more than the fraction);
+  notes pass 20.
+- *Damaged table.* `unreadable_state_relinks`: the state, its backup, the state log
+  and the journal move to `.sync/damaged-<date>-<time>/`, reported once in
+  `Status::state_set_aside`, and the machine links again.
+- *Hub paths.* A row or delete naming the store's metadata folder inside the tree
+  (`.sync`) is dropped and counted in `Status::refused_host_paths`. Absolute and
+  escaping paths were already refused by the manifest decoder, which refuses the
+  whole manifest: nothing syncs while the hub sends one, and the error stays in the
+  status until it stops.
+
+*A second client (Android, decided).* The phone reuses the C++ kernel through a
+native bridge: `MirrorSyncEngine` with `NotesSyncOptions`, `NotesSyncPolicy`,
+`MirrorStore`, `RemoteWorkspace`, `RemoteConnection`, `RemoteServerClient` and the
+protocol. It reaches the host with an embedded ssh library, not the `ssh` binary,
+keeps a full local copy and syncs in the background. The wire carries nothing
+desktop-specific: the hello names the root (`named_root: "notes"`), the reply carries
+`{name, path, machine_id, old_layout}`, paths are relative, hashes are BLAKE3, and the
+hub's traversal is the server's. `.sync` is one client's private state, never on the
+wire. Nothing from the store down spawns a process.
+
+Where the kernel assumes a spawned `ssh` (to be replaced by a caller-provided byte
+stream when the phone client starts, not before):
+
+- `RemoteHostSession` is the only owner of ssh. Through `platform::LocalProcessLauncher`
+  it starts the ssh master (`ControlPath`), probes the host (`uname -m`), uploads the
+  server binary on ssh's stdin, starts and queries the daemon with remote commands
+  (`RemoteArgv`), and connects with `RemoteServerClient::ConnectCommand` over an
+  `ssh … attach` argv. A phone needs a `RemoteHostSession` whose connect step takes a
+  stream it is given instead of this sequence; whether the phone also uploads the
+  server binary, or finds one a desktop installed, is open.
+- `RemoteServerClient` already has the seam: `ConnectFds(read_fd, write_fd, hello)`
+  runs the same framed protocol over any pair of descriptors (a socketpair fed by the
+  ssh library would do). `ConnectCommand` is the only spawning entry.
+- Desktop facts the policy uses that a phone answers differently: the desktop trash
+  (`platform::MovePathToTrashAs`, the XDG trash; the phone sets
+  `trash_pulled_deletes` false or gets its own disposer) and the machine id
+  (`/etc/machine-id`; unreadable on a phone, so "this machine is the hub" never
+  matches, which is right).
+
 ### D3. The hub is the host's own notes folder, served as a named root
 
 The client asks the server for the root `notes` by name; the server resolves it to
@@ -275,6 +343,68 @@ The link is made at startup (needed for reminders, D9), reuses the ssh control
 master of a remote project on the same host, and reconnects with the existing
 backoff. Pushes are debounced 5 s after a note's write and flushed on window focus
 loss and on quit (bounded to 2 s).
+
+*As built (group 6).*
+
+- The bundle is `project/remote/NotesSyncLink`, a kernel type: one `RemoteHostSession`
+  (`named_root = "notes"`, no `workspace_root`), `RemoteWorkspace`, `MirrorStore`
+  (`UserTree{notes, notes/.sync}`), `MirrorSyncEngine` and `MirrorWriteGate`, plus a
+  worker thread of its own that connects, opens the engine only once `.sync` exists or
+  a link succeeds, runs the jobs the shell thread queues and pushes the debounced
+  saves (`PushDebounce`, 5 s trailing). The shell thread takes the link's mutex only
+  to queue and to read the status.
+- `NotesSyncService` is always constructed and dormant; what exists only while
+  `notes.sync_host` is set is the link (session, workspace, store, engine, gate,
+  thread). The shell test `NotesSyncShell/WithTheSettingEmptyNothingSyncs` checks that
+  no link, no sync state and no status line exist while the setting is empty.
+  Changing or clearing the setting retires the old link on the background executor,
+  so its bounded flush never runs on the shell thread.
+- Writes: the notes root's write gate is routed to the link's gate
+  (`RemoteHostService::RouteWrites`; every project's gate is the routing gate,
+  remote projects' included). `NotesService` reports tree operations (create folder,
+  rename, move, trash, attach, discard) as `TreeOp`s, which the link replays to the
+  engine off the shell thread. The status line's `waiting` counts debounced saves,
+  dirty entries and tree operations not yet on the hub.
+- Pulls reach the editor through `ApplyProjectChangeBatch` (clean tabs reload, dirty
+  ones get the banner); a pulled delete closes a clean tab and leaves a dirty one
+  open; the Notes place is marked stale.
+- The status line is a row of the Notes place (`notes:sync`), not a header;
+  activating it is `notes-sync` (push what waits, clear a refusal, sync, reconnect).
+  The Notes place's own watch report asks the link to sync (`Rescan`: no refusal
+  cleared, no reconnect); sync keeps no watch of its own.
+- Refusals and set-asides: "this machine is the hub" compares the hub's machine id and
+  canonical path with this machine's (the id is a value the caller passes, read on the
+  link's worker); the hub a machine linked with is recorded in `.sync/hub` (version,
+  machine id, path), and a link to a different hub sets the old state aside
+  (`other-hub-<time>`) and says so; a listing with a path outside the folder stops
+  the link ("The hub sent a path outside the notes folder.") until `notes-sync`. A hub
+  that forges paths only in watch deltas makes the session fail and reconnect in a
+  loop, writing nothing.
+- Conflict copies are announced once (sticky, `Open Copy`), and the copy's row wants
+  attention until opened. A held mass removal is one sticky notice with `Delete Them`
+  and `Keep Them`.
+- History (6.5): the notes policy's `before_replace` keeps a note's text before a pull,
+  a take-remote or a merge replaces it, as `.sync/history/<path>/<ns>.md`, the newest
+  16 per note (`project/NoteHistory`). `notes-history` lists them in a picker and opens
+  one read-only on the left of a comparison with the note as it is now. A rename does
+  not carry a note's history.
+- The `ui` query reports `notesSync {state, text, waiting}`.
+- Environment: the notes root, the machine name and the machine id reach the link as
+  values from its caller. The engine's trash (`MovePathToTrashAs`, `ForgetTrashInfo`)
+  still finds the desktop trash from the environment itself.
+- A delete, rename or move made in the Notes place is announced to the engine before it
+  touches the disk (`ExpectChanges`) and settled after its report (`SettleChanges`), so
+  a sync running in between does not restore it as removed outside microide. The fault
+  matrix and the two-client flow found the race; `MirrorWriteGate::ApplyTreeOps` had the
+  same window for remote projects and now uses the same pair.
+
+*Protocol 8 hello, as settled.* The request is `{protocol, min_protocol, release, root,
+named_root?, settings}`: `named_root` (at most `kMaxRootNameBytes`) names a served root
+instead of `root`, never both. The reply adds `named_root: {name, path, machine_id,
+old_layout}` when one was asked for: `path` is the folder's canonical path on the host,
+`machine_id` at most 64 bytes and empty when the host has none, `old_layout` true for
+a folder still in the layout before folders. The rest of both messages is unchanged
+from protocol 7.
 
 ### D8. Folders: paths replace `Scope`
 

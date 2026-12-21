@@ -111,6 +111,23 @@ The current SDL shell already includes:
   note's first line read there), `SidebarItem::Mark::Attention` on the row and the rail's
   `notes_due` badge. The open, rename and delete hooks of `NotesService` call `MarkSeen`,
   `FollowRename` and `Forget`
+- notes sync: a host's server serves its own notes folder as the named root `notes` (protocol 8's
+  `named_root` in the hello, `WorkspaceTree`'s notes hub). The kernel `project/remote/NotesSyncLink`
+  owns one `RemoteHostSession`, `RemoteWorkspace`, `MirrorStore` (a `UserTree`: the notes folder,
+  with its state in `.sync/`) and `MirrorSyncEngine` with the notes policy (`project/NotesSyncPolicy`:
+  line merge, conflict copies, trash, host renames followed, a mass removal of 20 held) on a worker
+  thread of its own; the shell thread only queues saves (a 5 s trailing debounce) and reads its
+  status. It refuses a hub that is this machine (machine id and path) or in the old layout, records
+  the hub it linked with in `.sync/hub` and sets the old state aside for another, and stops on a
+  listing with a path outside the folder. `NotesSyncService` (`ShellGlueCache::notes_sync`, wired by
+  `Bootstrapper::WireNotesSync`) is dormant until `notes.sync_host` is set; then the notes root's
+  writes route through the link's gate (`RemoteHostService::RouteWrites`), `NotesService` reports
+  tree operations, pulls reach tabs through `ApplyProjectChangeBatch`, and the status line is a row
+  of the Notes place (`notes:sync`). Quit pushes what waits within 2 s. A pull or merge that
+  replaces a note keeps the old text (`project/NoteHistory`, `.sync/history`, 16 per note), which
+  `notes-history` opens read-only in a comparison. The service reaches the hub only through its
+  link (`CheckNotesSyncServiceReachesSyncOnlyThroughItsLink`), and the link holds its mutex over no
+  blocking call (`CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork`)
 - the Markdown reading view (`src/workspace/markdown/`): a `TabEntry::Kind::MarkdownView` tab
   bound to its source document's path (`ToolTab.h`'s `MarkdownSourceGroup`), toggled by
   `markdown-view-toggle` (`Ctrl+K V`) and persisted as the `markdown-view` tab kind.

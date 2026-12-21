@@ -15,6 +15,7 @@ constexpr std::size_t kMaxRootBytes = 4096;
 constexpr std::size_t kMaxCapabilities = 64;
 constexpr std::size_t kMaxCapabilityBytes = 64;
 constexpr std::size_t kMaxEpochBytes = 64;
+constexpr std::size_t kMaxRootNameBytes = 64;
 
 bool ReadVersion(const util::JsonValue& json, std::string_view key, std::int64_t* out,
                  std::string* error) {
@@ -139,6 +140,9 @@ util::JsonValue ToJson(const HelloRequest& hello) {
   object["min_protocol"] = util::JsonValue(hello.min_protocol);
   object["release"] = util::JsonValue(hello.release);
   object["root"] = util::JsonValue(hello.root);
+  if (!hello.named_root.empty()) {
+    object["named_root"] = util::JsonValue(hello.named_root);
+  }
   object["settings"] = SettingsJson(hello.settings);
   object["profile"] =
       util::JsonValue(std::string(hello.profile == ClientProfile::Mobile ? kMobileProfile : kDesktopProfile));
@@ -166,6 +170,14 @@ util::JsonValue ToJson(const HelloReply& hello) {
     range.push_back(util::JsonValue(static_cast<std::int64_t>(hello.ephemeral_ports->low)));
     range.push_back(util::JsonValue(static_cast<std::int64_t>(hello.ephemeral_ports->high)));
     object["ephemeral_ports"] = util::JsonValue(std::move(range));
+  }
+  if (hello.named_root.has_value()) {
+    util::JsonObject named;
+    named["name"] = util::JsonValue(hello.named_root->name);
+    named["path"] = util::JsonValue(hello.named_root->path);
+    named["machine_id"] = util::JsonValue(hello.named_root->machine_id);
+    named["old_layout"] = util::JsonValue(hello.named_root->old_layout);
+    object["named_root"] = util::JsonValue(std::move(named));
   }
   return util::JsonValue(std::move(object));
 }
@@ -217,7 +229,12 @@ std::optional<HelloRequest> HelloRequestFromJson(const util::JsonValue& json, st
                      .min_protocol = version->min_protocol,
                      .release = std::move(version->release)};
   if (!ReadString(json, "root", kMaxRootBytes, false, &hello.root, error) ||
+      !ReadString(json, "named_root", kMaxRootNameBytes, false, &hello.named_root, error) ||
       !ReadSettings(json, &hello.settings, error) || !ReadProfile(json, &hello.profile, error)) {
+    return std::nullopt;
+  }
+  if (!hello.root.empty() && !hello.named_root.empty()) {
+    *error = "a hello names a root by path or by name, not both";
     return std::nullopt;
   }
   if (hello.min_protocol > hello.protocol) {
@@ -275,6 +292,26 @@ std::optional<HelloReply> HelloReplyFromJson(const util::JsonValue& json, std::s
     if (low >= 1 && low <= high && high <= 65535) {
       hello.ephemeral_ports = PortRange{.low = static_cast<std::uint16_t>(low), .high = static_cast<std::uint16_t>(high)};
     }
+  }
+  const util::JsonValue& named = json["named_root"];
+  if (!named.IsNull()) {
+    if (!named.IsObject()) {
+      *error = "named_root must be an object";
+      return std::nullopt;
+    }
+    NamedRoot root;
+    if (!ReadString(named, "name", kMaxRootNameBytes, true, &root.name, error) ||
+        !ReadString(named, "path", kMaxRootBytes, true, &root.path, error) ||
+        !ReadString(named, "machine_id", kMaxMachineIdBytes, false, &root.machine_id, error)) {
+      return std::nullopt;
+    }
+    const util::JsonValue& old_layout = named["old_layout"];
+    if (!old_layout.IsNull() && !old_layout.IsBool()) {
+      *error = "named_root.old_layout must be a boolean";
+      return std::nullopt;
+    }
+    root.old_layout = old_layout.AsBool(false);
+    hello.named_root = std::move(root);
   }
   return hello;
 }

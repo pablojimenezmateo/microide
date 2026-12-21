@@ -14,8 +14,8 @@
 
 namespace microide::project::remote {
 
-inline constexpr std::int64_t kProtocolVersion = 7;
-inline constexpr std::int64_t kMinProtocolVersion = 7;
+inline constexpr std::int64_t kProtocolVersion = 8;
+inline constexpr std::int64_t kMinProtocolVersion = 8;
 
 namespace method {
 inline constexpr std::string_view kServerHello = "server/hello";
@@ -108,17 +108,28 @@ inline constexpr std::array<std::string_view, 8> kMobileProfileMethods{
     method::kServerHello, method::kLinkPing,     method::kTermList,   method::kTermAttach,
     method::kTermResize,  method::kTermClaimSize, method::kTermColors, method::kTermDetach};
 std::int64_t MinClientProtocol(ClientProfile profile);
+inline constexpr std::string_view kNotesRootName = "notes";
+inline constexpr std::size_t kMaxMachineIdBytes = 64;
 
 struct HelloRequest {
   std::int64_t protocol = kProtocolVersion;
   std::int64_t min_protocol = kMinProtocolVersion;
   std::string release;
   std::string root;
+  std::string named_root;
   HelloSettings settings;
   ClientProfile profile = ClientProfile::Desktop;
 };
 HelloRequest MobileHello(std::string release);
 std::string DescribeRefusal(const HelloRequest& hello);
+
+struct NamedRoot {
+  std::string name;
+  std::string path;
+  std::string machine_id;
+  bool old_layout = false;
+  bool operator==(const NamedRoot&) const = default;
+};
 
 struct PortRange {
   std::uint16_t low = 32768;
@@ -136,6 +147,7 @@ struct HelloReply {
   SessionSurvival session_survival;
   HelloSettings settings;
   std::optional<PortRange> ephemeral_ports;
+  std::optional<NamedRoot> named_root;
 };
 
 util::JsonValue ToJson(const HelloRequest& hello);

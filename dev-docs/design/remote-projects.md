@@ -978,6 +978,17 @@ host notices when the link drops.
   link); from two on, one counted row with Retry All and Replace All on Host
   (`remote-blocked <path|root> <retry|replace>`). A full disk or an I/O error is
   not this: it stays an error and the save stays unsent.
+- **A local tree operation is announced before it touches the disk.** The
+  sweep restores a tracked file that is missing here and unchanged on the host:
+  that is how a file removed outside microide comes back. A delete or rename
+  made here is journaled only after it lands on disk, so a sweep running in
+  between took the file for one removed outside and fetched it again (seen in
+  the notes fault matrix, 2026-12-19). `MirrorWriteGate::ExpectChanges` names
+  the paths first, under the engine's mutex; the sweep leaves an expected path,
+  or anything under it, alone; `SettleChanges` clears the names on the engine's
+  queue, behind the journaled operation. `MirrorWriteGate::ApplyTreeOps` does
+  both around its own local operation; the notes service, which makes its
+  changes itself, calls them through the notes link around each one.
 - **Ordering with LSP.** `textDocument/didSave` is sent after the push is acked,
   not after the local write, or a language server that re-reads from disk on save sees the
   previous content.

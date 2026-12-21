@@ -18,6 +18,12 @@ namespace microide::project::notes {
 inline constexpr std::string_view kNoteExtension = ".md";
 inline constexpr std::string_view kAttachmentsFolder = "attachments";
 inline constexpr std::string_view kQuickNoteName = "notes";
+inline constexpr std::string_view kSyncFolderName = ".sync";
+
+[[nodiscard]] constexpr bool IsInSyncFolder(std::string_view relative) {
+  return relative.starts_with(kSyncFolderName) &&
+         (relative.size() == kSyncFolderName.size() || relative[kSyncFolderName.size()] == '/');
+}
 
 const std::filesystem::path& NotesRoot();
 std::filesystem::path FolderPath(const std::filesystem::path& notes_root, std::string_view folder);
@@ -148,6 +154,8 @@ struct NoteMove {
   std::filesystem::path from;
   std::filesystem::path to;
   std::vector<std::pair<std::string, std::string>> renamed_attachments;
+  std::vector<std::string> copied_attachments;
+  std::vector<std::string> removed_from_source;
   std::vector<std::string> left_in_source;
   bool rewrote_note = false;
 };

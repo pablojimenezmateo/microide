@@ -26,6 +26,7 @@
 #include "workspace/services/EditorTabService.h"
 #include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesService.h"
+#include "workspace/services/NotesSyncService.h"
 #include "workspace/services/NotificationService.h"
 #include "workspace/services/PromptSurfaceService.h"
 #include "workspace/services/QuickPickService.h"
@@ -84,6 +85,7 @@ struct ActionContextTestServices {
             .tab_strips = tab_strips,
             .notes = notes,
             .note_reminders = note_reminders,
+            .notes_sync = notes_sync,
             .prompt_surfaces = prompt_surfaces};
   }
 
@@ -109,6 +111,7 @@ struct ActionContextTestServices {
   project::FileReadService file_reads;
   workspace::NotesService notes{file_writes, file_reads, {.prompt_surfaces = prompt_surfaces}, {}};
   workspace::NoteReminderService note_reminders{{}, {}};
+  workspace::NotesSyncService notes_sync{{}};
   workspace::EditorTabService editor_tabs;
   workspace::TextInputCoordinator text_input;
   workspace::QuickPickService quick_pick;

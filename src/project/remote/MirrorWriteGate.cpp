@@ -88,7 +88,11 @@ FileWriteGate::Result MirrorWriteGate::WriteText(const std::filesystem::path& pa
     result = WriteTextLocally(path, text, signature, target, store_.staging());
   }
   if (result.ok && written.has_value()) {
-    engine_.NotifyLocalWrite(*written);
+    if (wrote_) {
+      wrote_(*written);
+    } else {
+      engine_.NotifyLocalWrite(*written);
+    }
   }
   return result;
 }
@@ -139,22 +143,69 @@ FileWriteGate::TreeResult MirrorWriteGate::ApplyTreeOps(std::span<const TreeOp> 
       return refused;
     }
   }
-  std::vector<std::optional<std::string>> host_from(ops.size());
-  std::vector<std::optional<std::string>> host_to(ops.size());
-  for (std::size_t index = 0; index < ops.size(); ++index) {
-    host_from[index] = HostRelative(ops[index].path);
-    if (ops[index].kind == TreeOp::Kind::Rename) {
-      host_to[index] = HostRelative(ops[index].new_path);
+  const HostPaths host = ResolveHostPaths(ops);
+  const std::vector<std::filesystem::path> touched = TouchedPaths(ops);
+  ExpectChanges(touched);
+  TreeResult result = LocalFileWriteGate().ApplyTreeOps(ops);
+  if (result.ok) {
+    Replay(ops, host);
+  }
+  SettleChanges(touched);
+  return result;
+}
+
+void MirrorWriteGate::NotifyApplied(std::span<const TreeOp> ops) { Replay(ops, ResolveHostPaths(ops)); }
+
+void MirrorWriteGate::ExpectChanges(std::span<const std::filesystem::path> paths) {
+  if (std::vector<std::string> host = HostPathsOf(paths); !host.empty()) {
+    engine_.ExpectLocalChanges(std::move(host));
+  }
+}
+
+void MirrorWriteGate::SettleChanges(std::span<const std::filesystem::path> paths) {
+  if (std::vector<std::string> host = HostPathsOf(paths); !host.empty()) {
+    engine_.SettleLocalChanges(std::move(host));
+  }
+}
+
+std::vector<std::string> MirrorWriteGate::HostPathsOf(std::span<const std::filesystem::path> paths) const {
+  std::vector<std::string> host;
+  for (const std::filesystem::path& path : paths) {
+    if (std::optional<std::string> relative = HostRelative(path); relative.has_value() && !relative->empty()) {
+      host.push_back(std::move(*relative));
     }
   }
-  TreeResult result = LocalFileWriteGate().ApplyTreeOps(ops);
-  if (!result.ok) {
-    return result;
+  return host;
+}
+
+std::vector<std::filesystem::path> MirrorWriteGate::TouchedPaths(std::span<const TreeOp> ops) {
+  std::vector<std::filesystem::path> touched;
+  for (const TreeOp& op : ops) {
+    touched.push_back(op.path);
+    if (op.kind == TreeOp::Kind::Rename || op.kind == TreeOp::Kind::Copy) {
+      touched.push_back(op.new_path);
+    }
   }
+  return touched;
+}
+
+MirrorWriteGate::HostPaths MirrorWriteGate::ResolveHostPaths(std::span<const TreeOp> ops) const {
+  HostPaths host{.from = std::vector<std::optional<std::string>>(ops.size()),
+                 .to = std::vector<std::optional<std::string>>(ops.size())};
+  for (std::size_t index = 0; index < ops.size(); ++index) {
+    host.from[index] = HostRelative(ops[index].path);
+    if (ops[index].kind == TreeOp::Kind::Rename) {
+      host.to[index] = HostRelative(ops[index].new_path);
+    }
+  }
+  return host;
+}
+
+void MirrorWriteGate::Replay(std::span<const TreeOp> ops, const HostPaths& host) {
   std::vector<MirrorSyncEngine::LocalTreeOp> replay;
   for (std::size_t index = 0; index < ops.size(); ++index) {
     const TreeOp& op = ops[index];
-    const std::optional<std::string>& from = host_from[index];
+    const std::optional<std::string>& from = host.from[index];
     if (!from.has_value()) {
       continue;
     }
@@ -167,7 +218,7 @@ FileWriteGate::TreeResult MirrorWriteGate::ApplyTreeOps(std::span<const TreeOp> 
         replay.push_back({Kind::CreateDirectory, *from, {}});
         break;
       case TreeOp::Kind::Rename:
-        if (const std::optional<std::string>& to = host_to[index]) {
+        if (const std::optional<std::string>& to = host.to[index]) {
           replay.push_back({Kind::Rename, *from, *to});
         } else {
           replay.push_back({Kind::Delete, *from, {}});
@@ -185,7 +236,6 @@ FileWriteGate::TreeResult MirrorWriteGate::ApplyTreeOps(std::span<const TreeOp> 
   if (!replay.empty()) {
     engine_.NotifyLocalTreeOps(std::move(replay));
   }
-  return result;
 }
 
 void MirrorWriteGate::DisposeStaged(std::span<const std::filesystem::path> staged) {

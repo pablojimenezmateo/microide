@@ -394,6 +394,9 @@ void RemoteHostSession::Report(State state, std::string message, std::string err
                 .install_failed = install_failed};
   {
     std::lock_guard lock(mutex_);
+    if (state == State::Ready) {
+      status.named_root = named_root_;
+    }
     status_ = status;
   }
   if (listener_) {
@@ -632,6 +635,7 @@ std::shared_ptr<RemoteServerClient> RemoteHostSession::StartServer(bool* not_ins
   if (client->ConnectCommand(RemoteArgv(AttachCommand()),
                              HelloRequest{.release = config_.release,
                                           .root = config_.workspace_root,
+                                          .named_root = config_.named_root,
                                           .settings = {.backfill_inflight_bytes =
                                                            config_.backfill_inflight_bytes,
                                                        .max_manifest_files = config_.max_manifest_files}},
@@ -724,6 +728,10 @@ bool RemoteHostSession::Attempt(bool reconnecting) {
              config_.server_binary) {
     std::string install_error;
     update_installed_ = Install(&install_error);
+  }
+  {
+    std::lock_guard lock(mutex_);
+    named_root_ = client->hello().named_root;
   }
   connection_->Replace(std::move(client));
   ReapplyForwards();

@@ -1,0 +1,116 @@
+#pragma once
+
+#include <atomic>
+#include <cstddef>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "project/FileWriteGate.h"
+#include "project/remote/NotesSyncLink.h"
+#include "workspace/services/NotificationService.h"
+
+namespace microide::workspace {
+
+inline constexpr std::string_view kNotesSyncHostSetting = "notes.sync_host";
+inline constexpr std::string_view kNotesSyncHeldKey = "notes-sync:held";
+inline constexpr std::string_view kNotesSyncTrashKey = "notes-sync:trash";
+inline constexpr std::string_view kNotesSyncSetAsideKey = "notes-sync:set-aside";
+inline constexpr std::string_view kNotesSyncRefusedKey = "notes-sync:refused";
+inline constexpr std::string_view kNotesSyncOtherHubKey = "notes-sync:other-hub";
+inline constexpr std::string_view kNotesSyncCopyKeyPrefix = "notes-sync:copy:";
+inline constexpr std::string_view kNotesSyncRowId = "notes-sync:status";
+
+class NotesSyncService {
+ public:
+  using Link = project::remote::NotesSyncLink;
+
+  struct Operations {
+    std::function<std::optional<Link::Config>(const project::remote::RemoteHostTarget& hub)> link_config;
+    std::function<void(const std::filesystem::path& notes, project::FileWriteGate& gate)> route_writes;
+    std::function<void(const std::filesystem::path& notes)> stop_routing;
+    std::function<void(std::function<void()> on_shell_thread)> post;
+    std::function<void(std::shared_ptr<Link> link)> retire;
+    std::function<void(std::function<void()> job)> after_pending_writes;
+    std::function<void(NotificationService::Request request)> notify;
+    std::function<void(std::string_view key)> dismiss;
+    std::function<void(std::vector<std::filesystem::path> changed, std::vector<std::filesystem::path> removed)> pulled;
+    std::function<void()> changed;
+  };
+
+  struct Line {
+    Link::State state = Link::State::Syncing;
+    std::string text;
+    std::size_t waiting = 0;
+  };
+
+  explicit NotesSyncService(Operations operations);
+  ~NotesSyncService();
+  NotesSyncService(const NotesSyncService&) = delete;
+  NotesSyncService& operator=(const NotesSyncService&) = delete;
+
+  void Apply(std::string_view setting);
+  void Quit();
+  [[nodiscard]] bool On() const { return !setting_.empty(); }
+  [[nodiscard]] bool Linked() const { return link_ != nullptr; }
+
+  void Wrote(const std::filesystem::path& path);
+  void Applied(std::span<const project::FileWriteGate::TreeOp> ops);
+  void ExpectChanges(std::vector<std::filesystem::path> paths) const;
+  void SettleChanges(std::vector<std::filesystem::path> paths);
+  void PushWaiting();
+  void SyncNow();
+  void Rescan();
+  void KeepHeldDeletes();
+  void ApproveHeldDeletes();
+
+  [[nodiscard]] std::optional<Line> StatusLine() const;
+  [[nodiscard]] static std::string_view StateName(Link::State state);
+  [[nodiscard]] static std::string LineText(Link::State state, std::string_view reason, std::size_t waiting,
+                                            std::string_view host);
+  [[nodiscard]] bool WantsAttention(const std::filesystem::path& note) const;
+  void Seen(const std::filesystem::path& note);
+
+ private:
+  struct Relay {
+    std::mutex mutex;
+    std::function<void(std::function<void()> on_shell_thread)> post;
+  };
+  struct Shown {
+    std::size_t held = 0;
+    std::string trash_error;
+    std::string state_set_aside;
+    std::size_t refused = 0;
+    std::string other_hub_set_aside;
+  };
+
+  void Stop();
+  [[nodiscard]] Link::Callbacks LinkCallbacks();
+  void Refresh();
+  void PostRefresh();
+  void Announce(const Link::Status& status);
+  void Show(std::string_view key, NotificationService::Tone tone, std::string message);
+  void KeptTwice(const std::filesystem::path& note, const std::filesystem::path& copy);
+
+  Operations operations_;
+  std::string setting_;
+  std::string invalid_;
+  std::string host_;
+  std::filesystem::path notes_;
+  std::shared_ptr<Link> link_;
+  Link::Status status_;
+  std::set<std::filesystem::path> unseen_copies_;
+  Shown shown_;
+  std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+  std::shared_ptr<Relay> relay_ = std::make_shared<Relay>();
+  std::shared_ptr<std::atomic<bool>> refresh_posted_ = std::make_shared<std::atomic<bool>>(false);
+};
+
+}

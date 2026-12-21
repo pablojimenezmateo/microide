@@ -1,0 +1,160 @@
+#pragma once
+
+#include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <span>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#include "project/FileWriteGate.h"
+#include "project/remote/MirrorStore.h"
+#include "project/remote/MirrorSyncEngine.h"
+#include "project/remote/MirrorWriteGate.h"
+#include "project/remote/RemoteHostSession.h"
+#include "project/remote/RemoteWorkspace.h"
+
+namespace microide::project::remote {
+
+class PushDebounce {
+ public:
+  using Clock = std::chrono::steady_clock;
+
+  explicit PushDebounce(std::chrono::milliseconds delay) : delay_(delay) {}
+
+  void Note(std::string path, Clock::time_point now);
+  [[nodiscard]] std::vector<std::string> Due(Clock::time_point now);
+  [[nodiscard]] std::vector<std::string> TakeAll();
+  [[nodiscard]] std::optional<Clock::time_point> Next() const;
+  [[nodiscard]] std::size_t size() const { return due_.size(); }
+
+ private:
+  std::chrono::milliseconds delay_;
+  std::map<std::string, Clock::time_point, std::less<>> due_;
+};
+
+class NotesSyncLink {
+ public:
+  enum class State : std::uint8_t { Syncing, Synced, Offline, Stopped };
+
+  struct Status {
+    State state = State::Syncing;
+    std::string reason;
+    std::size_t waiting = 0;
+    std::size_t held_deletes = 0;
+    std::size_t refused_hub_paths = 0;
+    std::string first_refused_hub_path;
+    std::string trash_error;
+    std::string state_set_aside;
+    std::string other_hub_set_aside;
+  };
+
+  struct Callbacks {
+    std::function<void()> changed;
+    std::function<void(const std::vector<std::string>& paths)> materialized;
+    std::function<void(const std::string& path, const std::string& copy)> kept_twice;
+  };
+
+  struct Config {
+    RemoteHostSession::Config session;
+    std::filesystem::path notes;
+    std::string machine_name;
+    std::function<std::string()> machine_id;
+    std::chrono::milliseconds push_delay{5000};
+    std::chrono::milliseconds quit_budget{2000};
+  };
+
+  static constexpr std::string_view kForgedListing = "The hub sent a path outside the notes folder.";
+
+  NotesSyncLink(Config config, Callbacks callbacks);
+  ~NotesSyncLink();
+  NotesSyncLink(const NotesSyncLink&) = delete;
+  NotesSyncLink& operator=(const NotesSyncLink&) = delete;
+
+  void Start();
+  void Quit();
+  [[nodiscard]] FileWriteGate& gate() { return gate_; }
+  void Wrote(const std::filesystem::path& path);
+  void Applied(std::span<const FileWriteGate::TreeOp> ops);
+  void ExpectChanges(std::vector<std::filesystem::path> paths) const;
+  void SettleChanges(std::vector<std::filesystem::path> paths);
+  void PushWaiting();
+  void SyncNow();
+  void Rescan();
+  void KeepHeldDeletes();
+  void ApproveHeldDeletes();
+
+  [[nodiscard]] Status status() const;
+  [[nodiscard]] const std::string& host() const { return host_; }
+  [[nodiscard]] const std::filesystem::path& notes() const { return config_.notes; }
+
+ private:
+  struct Engine {
+    explicit Engine(MirrorStore::UserTree layout) : store(std::move(layout)) {}
+    MirrorStore store;
+    std::unique_ptr<MirrorSyncEngine> engine;
+    std::unique_ptr<MirrorWriteGate> gate;
+  };
+
+  class Gate final : public FileWriteGate {
+   public:
+    explicit Gate(NotesSyncLink& link) : link_(link) {}
+    [[nodiscard]] Result WriteText(const std::filesystem::path& path, std::string_view text,
+                                   Signature signature = Signature::Skip,
+                                   util::WriteTarget target = util::WriteTarget::Replace) override;
+    [[nodiscard]] TreeResult ApplyTreeOps(std::span<const TreeOp> ops) override;
+    void DisposeStaged(std::span<const std::filesystem::path> staged) override;
+
+   private:
+    NotesSyncLink& link_;
+  };
+
+  void OnSessionStatus(const RemoteHostSession::Status& status);
+  std::shared_ptr<Engine> EngineFor(const NamedRoot& hub, std::string* error);
+  void OnEngineChanged();
+  [[nodiscard]] std::shared_ptr<Engine> CurrentEngine() const;
+  void RequestSyncIfReady() const;
+  [[nodiscard]] bool Closing() const;
+  std::shared_ptr<Engine> OpenEngine(std::string* error);
+  void Refuse(std::string reason);
+  void Queue(std::string relative);
+  void Post(std::function<void()> job);
+  void RunWorker(const std::stop_token& stop);
+  void OpenIfLinked();
+  void Push(const std::vector<std::string>& paths) const;
+  void Changed() const;
+
+  std::string own_machine_id_;
+  Config config_;
+  Callbacks callbacks_;
+  std::string host_;
+  Gate gate_{*this};
+  std::unique_ptr<RemoteHostSession> session_;
+  std::unique_ptr<RemoteWorkspace> workspace_;
+
+  mutable std::mutex mutex_;
+  std::shared_ptr<Engine> engine_;
+  std::string refusal_;
+  bool closing_ = false;
+  RemoteHostSession::State session_state_ = RemoteHostSession::State::Disconnected;
+  std::string session_error_;
+  std::uint64_t listing_failures_seen_ = 0;
+  std::string other_hub_set_aside_;
+  PushDebounce debounce_;
+  std::vector<std::function<void()>> jobs_;
+  std::uint64_t wakes_ = 0;
+  std::condition_variable_any woken_;
+  std::jthread worker_;
+};
+
+}

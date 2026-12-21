@@ -105,6 +105,18 @@ for what is actually measured, and what is not.
   and the Notes rail item stay marked until you open the note. A reminder due while microide was
   closed rings once at the next start
 - Notes need an open project; no language server or blame runs on a note
+- Sync your notes between machines through one of them: set `notes.sync_host` to
+  `[user@]host[:port]` and microide keeps its notes folder in step with that host's own notes
+  folder over the same ssh connection remote projects use (microide installs its server there). A
+  save is pushed 5 seconds after it, at once when the window loses focus; a quit waits at most 2
+  seconds and pushes the rest next time. The Notes place shows `Synced with <host>`, `Syncing…` or
+  `Offline · N changes waiting`; click it or run `notes-sync` to sync now. Edits to different
+  lines of a note on two machines merge; an edit to the same line keeps your text as a conflict
+  copy (`plan (conflict, laptop, 19 Dec).md`) beside the hub's version and says so. A note
+  deleted on one machine goes to the others' trash; when the hub removes 20 or more notes, and
+  more than a quarter of them, at once you are asked first. `Note History…` (`notes-history`)
+  opens any of the 16 versions sync last replaced, read-only, beside the note. The hub is no
+  backup: back up its notes folder
 
 ### Markdown reading view
 - `Ctrl+K V` opens a read-only rendered view of a Markdown file (a note, a project file, a remote
@@ -996,6 +1008,8 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `notes-go [query]`
 - `notes-remind [when]`
 - `notes-remind-clear`
+- `notes-sync`
+- `notes-history [version]`
 - `reopen`
 - `revert-file`
 - `reopen-closed-editor`

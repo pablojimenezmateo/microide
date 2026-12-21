@@ -23,6 +23,7 @@
 #include "workspace/services/EditorTabService.h"
 #include "platform/WallClockAlarm.h"
 #include "workspace/services/NoteReminderService.h"
+#include "workspace/services/NotesSyncService.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/services/ProjectCatalogService.h"
 #include "workspace/services/PromptSurfaceService.h"

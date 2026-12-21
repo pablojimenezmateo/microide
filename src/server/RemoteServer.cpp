@@ -7,7 +7,10 @@
 #include <cerrno>
 #include <utility>
 
+#include "platform/HostPlatform.h"
 #include "project/GitMetadataSource.h"
+#include "project/NotesLibrary.h"
+#include "project/NotesMigration.h"
 #include "project/remote/RemoteServerPaths.h"
 #include "server/ListeningPorts.h"
 #include "server/ProcessActivity.h"
@@ -51,6 +54,29 @@ std::vector<remote::ServerTerminal> TerminalRows(const std::vector<TerminalTable
         .figures = Reported(i < figures.size() ? &figures[i] : nullptr)});
   }
   return rows;
+}
+
+std::optional<remote::NamedRoot> ResolveNamedRoot(std::string_view name, std::string* error) {
+  if (name != remote::kNotesRootName) {
+    *error = "this host serves no root named " + std::string(name);
+    return std::nullopt;
+  }
+  const std::filesystem::path& notes = project::notes::NotesRoot();
+  if (notes.empty()) {
+    *error = "this host has no data directory for notes";
+    return std::nullopt;
+  }
+  std::error_code ec;
+  std::filesystem::create_directories(notes, ec);
+  const std::filesystem::path canonical = std::filesystem::canonical(notes, ec);
+  if (ec) {
+    *error = "cannot open the notes folder " + notes.string() + ": " + ec.message();
+    return std::nullopt;
+  }
+  return remote::NamedRoot{.name = std::string(name),
+                           .path = canonical.string(),
+                           .machine_id = platform::MachineId(),
+                           .old_layout = project::notes::HasLegacyLayout(canonical)};
 }
 
 }
@@ -259,25 +285,46 @@ void RemoteServer::InstallHandlers(Connection& connection) {
                      connection.peer.ReplyError(id, remote::kErrorIncompatible, *incompatible);
                      return;
                    }
+                   std::optional<remote::NamedRoot> named;
+                   std::string root = hello->root;
+                   WorkspaceTree::Membership membership = WorkspaceTree::Membership::Project;
+                   if (!hello->named_root.empty()) {
+                     named = ResolveNamedRoot(hello->named_root, &error);
+                     if (!named.has_value()) {
+                       connection.peer.ReplyError(id, remote::kErrorInvalidParams, error);
+                       return;
+                     }
+                     root = named->path;
+                     membership = WorkspaceTree::Membership::NotesHub;
+                   }
+                   bool served_otherwise = false;
                    {
                      std::lock_guard lock(mutex_);
-                     if (connection.root.empty() && !hello->root.empty()) {
-                       connection.root = hello->root;
-                       Workspace& workspace = workspaces_[hello->root];
+                     const auto existing = workspaces_.find(root);
+                     served_otherwise = existing != workspaces_.end() && existing->second.tree &&
+                                        existing->second.tree->tree.membership() != membership;
+                     if (connection.root.empty() && !root.empty() && !served_otherwise) {
+                       connection.root = root;
+                       Workspace& workspace = workspaces_[root];
                        ++workspace.clients;
                        if (!workspace.tree) {
                          WorkspaceTree::Options tree_options;
+                         tree_options.membership = membership;
                          tree_options.max_files = static_cast<std::size_t>(
                              remote::EffectiveMaxManifestFiles(hello->settings.max_manifest_files));
                          if (!config_.socket_path.empty()) {
                            tree_options.cache_path =
                                config_.socket_path.parent_path() / "cache" /
-                               util::HashContent(hello->root).Hex().substr(0, 32);
+                               util::HashContent(root).Hex().substr(0, 32);
                          }
-                         workspace.tree =
-                             std::make_shared<ServedTree>(hello->root, std::move(tree_options));
+                         workspace.tree = std::make_shared<ServedTree>(root, std::move(tree_options));
                        }
                      }
+                   }
+                   if (served_otherwise) {
+                     connection.peer.ReplyError(id, remote::kErrorPathRefused,
+                                                root + " is open on this host as a project and as the notes folder");
+                     return;
                    }
                    const std::int64_t backfill = remote::EffectiveBackfillInflightBytes(
                        hello->settings.backfill_inflight_bytes);
@@ -294,6 +341,7 @@ void RemoteServer::InstallHandlers(Connection& connection) {
                                             .max_manifest_files = remote::EffectiveMaxManifestFiles(
                                                 hello->settings.max_manifest_files)},
                                .ephemeral_ports = EphemeralPortRange(),
+                               .named_root = std::move(named),
                            }));
                  });
   peer.OnRequest(remote::method::kServerStatus, [this, &connection](std::uint64_t id, const util::JsonValue& params) {

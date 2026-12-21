@@ -376,6 +376,38 @@ void WorkspaceActionContext::OpenNoteFolderPicker(const std::filesystem::path& m
       });
 }
 
+void WorkspaceActionContext::OpenNoteHistoryPicker(const std::filesystem::path& note) {
+  services_.notes.ListHistory(
+      note, [picker = &services_.quick_pick, notify = operations_.notify,
+             name = note.stem().string()](std::vector<NotesService::VersionPick> picks) {
+        if (picks.empty()) {
+          util::InvokeIfSet(notify, NotificationService::Tone::Info,
+                            "No earlier version of " + name + ": a version is kept when sync replaces the note");
+          return;
+        }
+        std::vector<QuickPickItem> items;
+        for (NotesService::VersionPick& pick : picks) {
+          items.push_back(QuickPickItem{.index = items.size(),
+                                        .value = "notes-history " + QuoteCommandArg(pick.version.string()),
+                                        .primary_label = std::move(pick.label)});
+        }
+        picker->Open(QuickPickService::CommandChoices("Note History", "versions", std::move(items)));
+      });
+}
+
+std::string WorkspaceActionContext::OpenNoteVersion(const std::filesystem::path& version) {
+  if (!NotesService::VersionNote(version).has_value()) {
+    return "There is no kept version " + version.string();
+  }
+  services_.notes.ReadVersion(version, [diff_tabs = &services_.compare_merge.diff_tabs(), notify = operations_.notify](
+                                           std::optional<NotesService::VersionTexts> texts) {
+    if (!texts.has_value() || !diff_tabs->OpenPlainComparison(std::move(texts->replaced), std::move(texts->current))) {
+      util::InvokeIfSet(notify, NotificationService::Tone::Warning, std::string("Cannot open that version of the note"));
+    }
+  });
+  return {};
+}
+
 std::optional<std::filesystem::path> WorkspaceActionContext::NoteReminderTarget() const {
   const NotesService::Target target = NotesService::TargetOf(state_.sidebar, services_.menus.tree_context_menu());
   return NoteReminderService::TargetNote(

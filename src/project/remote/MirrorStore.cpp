@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
+#include <ctime>
 #include <cstring>
 #include <functional>
 #include <limits>
@@ -214,6 +216,17 @@ MirrorStore::MirrorStore(std::filesystem::path directory, std::string_view tree_
       tree_(directory_ / Component(tree_name == "meta" ? "meta_" : tree_name)),
       meta_(directory_ / "meta") {}
 
+MirrorStore::MirrorStore(UserTree layout)
+    : directory_(layout.tree.lexically_normal()),
+      tree_(directory_),
+      meta_(layout.meta.lexically_normal()),
+      user_tree_(true) {
+  const std::filesystem::path relative = meta_.lexically_relative(tree_);
+  if (!relative.empty() && IsSafeRelativePath(relative.generic_string())) {
+    meta_in_tree_ = relative.generic_string();
+  }
+}
+
 bool MirrorStore::Remove(const std::filesystem::path& directory, std::string* error) {
   std::error_code ec;
   if (!std::filesystem::is_regular_file(directory / "meta" / "remote", ec)) {
@@ -260,7 +273,7 @@ void MirrorStore::SweepTree(Contents* contents) const {
     const std::size_t prefix = root_text.size() + (root_text.ends_with('/') ? 0 : 1);
     (void)platform::WalkDirectoryTree(root, platform::WalkOptions{}, [&](const platform::WalkEntry& entry) {
       if (entry.type == platform::PathType::Directory && !entry.is_symlink) {
-        return platform::WalkAction::Continue;
+        return entry.path == meta_.native() ? platform::WalkAction::Prune : platform::WalkAction::Continue;
       }
       if (IsWriteTemporary(entry.name)) {
         if (entry.type == platform::PathType::RegularFile && !entry.is_symlink &&
@@ -287,7 +300,18 @@ void MirrorStore::SweepTree(Contents* contents) const {
 }
 
 bool MirrorStore::EnsureDirectories(std::string* error) const {
-  for (const std::filesystem::path& dir : {directory_, tree_, meta_, staging()}) {
+  if (user_tree_) {
+    std::error_code ec;
+    std::filesystem::create_directories(tree_, ec);
+    if (ec || !std::filesystem::is_directory(tree_, ec)) {
+      *error = "cannot create the folder " + tree_.string();
+      return false;
+    }
+  }
+  const std::vector<std::filesystem::path> private_directories =
+      user_tree_ ? std::vector<std::filesystem::path>{meta_, staging()}
+                 : std::vector<std::filesystem::path>{directory_, tree_, meta_, staging()};
+  for (const std::filesystem::path& dir : private_directories) {
     if (!platform::EnsureSecurePrivateDirectory(dir)) {
       *error = "cannot create the mirror directory " + dir.string();
       return false;
@@ -438,6 +462,32 @@ std::optional<MirrorStore::Contents> MirrorStore::Load(std::string* error) const
   std::optional<Contents> contents = LoadRecorded(error);
   SweepTree(contents.has_value() ? &*contents : nullptr);
   return contents;
+}
+
+std::optional<std::filesystem::path> MirrorStore::SetStateAside(AsideReason reason, std::string* error) const {
+  const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+  std::tm local{};
+  localtime_r(&now, &local);
+  char stamp[32] = {};
+  (void)std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &local);
+  const std::string_view label = reason == AsideReason::Damaged ? "damaged-" : "other-hub-";
+  const std::filesystem::path aside = meta_ / (std::string(label) + stamp);
+  std::error_code ec;
+  std::filesystem::create_directories(aside, ec);
+  if (ec) {
+    *error = "cannot set the sync state aside in " + aside.string() + ": " + ec.message();
+    return std::nullopt;
+  }
+  for (const std::filesystem::path& file :
+       {state_path(), persistence::PersistedRecordWriter::BackupPathFor(state_path()), state_log_path(),
+        journal_path(), persistence::PersistedRecordWriter::BackupPathFor(journal_path()), pulled_hint_path()}) {
+    std::filesystem::rename(file, aside / file.filename(), ec);
+    if (ec && ec != std::errc::no_such_file_or_directory) {
+      *error = "cannot set " + file.string() + " aside: " + ec.message();
+      return std::nullopt;
+    }
+  }
+  return aside;
 }
 
 std::optional<MirrorStore::Contents> MirrorStore::LoadRecorded(std::string* error) const {

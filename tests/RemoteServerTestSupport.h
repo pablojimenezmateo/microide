@@ -176,6 +176,19 @@ struct FakeSshHost {
 
   std::filesystem::path server_dir() const { return home / ".local/state/microide/server"; }
 
+  std::filesystem::path MakeInHome(const std::filesystem::path& relative) const {
+    std::filesystem::path path = home;
+    for (const std::filesystem::path& part : relative) {
+      path /= part;
+      if (std::filesystem::create_directory(path)) {
+        std::filesystem::permissions(path, std::filesystem::perms::owner_all);
+      }
+    }
+    return path;
+  }
+
+  std::filesystem::path MakeNotesHub() const { return MakeInHome(".local/share/microide/notes"); }
+
   std::vector<std::string> SshArgv(bool needs_auth = false) const {
     std::vector<std::string> argv = {"env", "FAKE_SSH_HOME=" + home.string()};
     if (!login_dir.empty()) {

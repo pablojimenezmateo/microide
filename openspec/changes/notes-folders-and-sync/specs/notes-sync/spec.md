@@ -186,8 +186,12 @@ While `notes.sync_host` is set, the Notes place SHALL show one status line: `Syn
 - **THEN** the line reads `Offline · 2 changes waiting`, and reads `Synced with build-box` once the hub is back and both are pushed
 
 ### Requirement: What the hub sends is untrusted
-Every path, name and content received from the hub SHALL be treated as untrusted: a path that is absolute, leaves the notes folder, or names the hidden sync folder SHALL be refused and reported, and SHALL NOT be written. A damaged sync state SHALL be read up to the damage and the rest treated as never agreed.
+Every path, name and content received from the hub SHALL be treated as untrusted. A listing that holds a path that is absolute or leaves the notes folder SHALL be refused whole: nothing of it SHALL be written, sync SHALL stop until the hub sends a listing without one, and the status line SHALL say why. A path that names the hidden sync folder SHALL be refused alone, reported once, and SHALL NOT be written. A damaged sync state SHALL be read up to the damage and the rest treated as never agreed.
 
 #### Scenario: A forged path
 - **WHEN** the hub lists a file `../../.ssh/authorized_keys`
-- **THEN** nothing is written outside the notes folder and the refusal is reported once
+- **THEN** the whole listing is refused, nothing is written on this machine, and the status line says the hub sent a path outside the notes folder
+
+#### Scenario: A hub that lists its own sync state
+- **WHEN** the hub lists `.sync/state` beside its notes
+- **THEN** the notes sync, nothing under `.sync` is written here, and the refusal is reported once

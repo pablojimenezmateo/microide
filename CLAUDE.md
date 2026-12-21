@@ -177,6 +177,7 @@ Persistence, files and processes
 - `FileWriteGate::WriteText` captures a post-write signature only on `Signature::Capture` (the editor's save). Reviewer.
 - Git availability is three states (`GitAvailability{Unknown, Repository, NotARepository}`), never a bool. Reviewer.
 - A remote project's mirror never runs on the shell thread: the engine's queue loads the table (`LoadStore`), is its one writer (`PutEntry` / `EraseEntry`, a copy of the entry in between), and holds `mutex_` over no file, host, queue or callback call. `CheckRemoteProjectLoadsItsMirrorOnTheEngine`, `CheckMirrorEngineHoldsItsMutexOverNoBlockingWork`
+- Notes sync reaches the hub only through `NotesSyncLink`'s worker: `NotesSyncService` is built from operations and names no shell, engine, store, workspace or session, and the link holds its `mutex_` over no session, engine, file or callback call. `CheckNotesSyncServiceReachesSyncOnlyThroughItsLink`, `CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork`
 - Numeric tokens parse through `util/Parse.h`; no `try`/`catch` around `std::sto*`. `CheckThrowingStoParsers`
 - LSP `didOpen`/`didChange` are never sent synchronously on the tab-activation path. `CheckLspDidOpenIsNonBlocking`
 

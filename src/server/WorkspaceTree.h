@@ -20,7 +20,10 @@ namespace microide::server {
 
 class WorkspaceTree {
  public:
+  enum class Membership { Project, NotesHub };
+
   struct Options {
+    Membership membership = Membership::Project;
     std::size_t max_files = static_cast<std::size_t>(project::remote::kDefaultMaxManifestFiles);
     unsigned hash_threads = 0;
     std::int64_t racy_window_ns = project::remote::kRacySignatureWindowNs;
@@ -63,6 +66,7 @@ class WorkspaceTree {
   }
 
   const std::filesystem::path& root() const { return root_; }
+  Membership membership() const { return options_.membership; }
   std::size_t manifest_files() const { return manifest_files_.load(std::memory_order_relaxed); }
   std::size_t hashed_files() const { return hashed_files_.load(std::memory_order_relaxed); }
   std::size_t last_hashed_files() const { return last_hashed_files_; }
@@ -86,6 +90,8 @@ class WorkspaceTree {
   };
 
   std::optional<std::vector<std::string>> ContentSet(bool* git, std::string* error);
+  std::optional<std::vector<std::string>> NotesHubContentSet(std::string* error) const;
+  std::vector<std::string> AdmitNotesHubCandidates(const std::vector<std::string>& candidates) const;
   std::optional<Manifest> BuildManifestLocked(std::string* error,
                                               const std::function<bool()>& cancelled);
   std::optional<std::vector<project::remote::ManifestRow>> RowsFor(

@@ -13,6 +13,7 @@
 #include "persistence/PersistedRecordWriter.h"
 #include "platform/ProcessLauncher.h"
 #include "project/GitMetadataSource.h"
+#include "project/NotesLibrary.h"
 #include "project/ProjectTraversalFilter.h"
 #include "project/remote/TreeFiles.h"
 #include "util/ByteCodec.h"
@@ -260,7 +261,55 @@ bool WorkspaceTree::ListGitRepository(const std::filesystem::path& dir,
   return true;
 }
 
+std::optional<std::vector<std::string>> WorkspaceTree::NotesHubContentSet(std::string* error) const {
+  std::vector<std::string> paths;
+  std::error_code ec;
+  if (!std::filesystem::is_directory(root_, ec)) {
+    *error = root_.string() + " is not a readable directory";
+    return std::nullopt;
+  }
+  const std::string& root_text = root_.native();
+  const std::size_t prefix = root_text.size() + (root_text.ends_with('/') ? 0 : 1);
+  const platform::WalkStatus status =
+      platform::WalkDirectoryTree(root_, platform::WalkOptions{}, [&](const platform::WalkEntry& entry) {
+        if (entry.is_symlink || entry.path.size() <= prefix) {
+          return platform::WalkAction::Prune;
+        }
+        const std::string_view relative = std::string_view(entry.path).substr(prefix);
+        if (entry.type == platform::PathType::Directory) {
+          return project::notes::IsInSyncFolder(relative) ? platform::WalkAction::Prune
+                                                          : platform::WalkAction::Continue;
+        }
+        if (entry.type != platform::PathType::RegularFile) {
+          return platform::WalkAction::Continue;
+        }
+        paths.emplace_back(relative);
+        return paths.size() > options_.max_files ? platform::WalkAction::Stop : platform::WalkAction::Continue;
+      });
+  if (status.root_unreadable || status.incomplete) {
+    *error = "cannot read " + root_.string() + ": " + status.error.message();
+    return std::nullopt;
+  }
+  return paths;
+}
+
+std::vector<std::string> WorkspaceTree::AdmitNotesHubCandidates(const std::vector<std::string>& candidates) const {
+  std::vector<std::string> admitted;
+  for (const std::string& path : candidates) {
+    struct stat info {};
+    if (!project::notes::IsInSyncFolder(path) && ::lstat((root_ / path).c_str(), &info) == 0 &&
+        S_ISREG(info.st_mode)) {
+      admitted.push_back(path);
+    }
+  }
+  return admitted;
+}
+
 std::optional<std::vector<std::string>> WorkspaceTree::ContentSet(bool* git, std::string* error) {
+  if (options_.membership == Membership::NotesHub) {
+    *git = false;
+    return NotesHubContentSet(error);
+  }
   std::vector<std::string> paths;
   *git = project::LocalGitMetadataSource().Availability(root_) ==
          project::GitAvailability::Repository;
@@ -530,6 +579,10 @@ std::optional<WorkspaceTree::Manifest> WorkspaceTree::BuildManifestLocked(
 
 void WorkspaceTree::CollectUnwatchedMembersLocked() {
   unwatched_members_.clear();
+  if (options_.membership == Membership::NotesHub) {
+    ignored_members_.clear();
+    return;
+  }
   project::ProjectTraversalFilter filter(root_);
   std::unordered_map<std::string, bool> pruned;
   const std::function<bool(const std::string&)> is_pruned = [&](const std::string& directory) -> bool {
@@ -593,13 +646,14 @@ std::optional<WorkspaceTree::Manifest> WorkspaceTree::UpdateManifest(
     const std::string_view name = std::string_view(path).substr(path.rfind('/') + 1);
     return name == project::kIgnoreFileName || path == ".git/info/exclude" || path.rfind(".git/", 0) == 0;
   };
+  const bool project = options_.membership == Membership::Project;
   if (!built_ || changes.full ||
-      std::any_of(changes.touched.begin(), changes.touched.end(), changes_membership_rules)) {
+      (project && std::any_of(changes.touched.begin(), changes.touched.end(), changes_membership_rules))) {
     last_update_relisted_ = true;
     return BuildManifestLocked(error, cancelled);
   }
   std::optional<std::vector<std::string>> members;
-  if (changes.repository_changed) {
+  if (project && changes.repository_changed) {
     bool git = false;
     if (last_git_) {
       members = ContentSet(&git, error);
@@ -765,6 +819,9 @@ bool WorkspaceTree::ListSubmodulesCheckedOutSince(const std::vector<std::string>
 
 std::optional<std::vector<std::string>> WorkspaceTree::AdmitCandidates(
     const std::vector<std::string>& candidates, std::string* error) {
+  if (options_.membership == Membership::NotesHub) {
+    return AdmitNotesHubCandidates(candidates);
+  }
   std::vector<std::string> admitted;
   if (!last_git_) {
     project::ProjectTraversalFilter filter(root_);

@@ -22,6 +22,7 @@ class WorkspaceShell::Bootstrapper {
   void WirePluginRuntime() const;
   void MigrateNotesLayout() const;
   void WireNoteReminders() const;
+  void WireNotesSync() const;
 
  private:
   WorkspaceShell& shell_;

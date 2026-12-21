@@ -1,4 +1,0 @@
-{"id":1,"lane":0,"type":2,"payload":{"result":{"release":"recorded","protocol":7,"settings":{"max_manifest_files":500000,"backfill_inflight_bytes":0},"capabilities":["proc","term","tree","watch","upload","state"],"daemon_epoch":"recorded","min_protocol":7,"ephemeral_ports":[0,0],"session_survival":{"linger":false,"kill_user_processes":false}}}}
-{"id":2,"lane":0,"type":2,"payload":{"result":{"clock":0}}}
-{"id":3,"lane":0,"type":2,"payload":{"result":{"terminals":[{"cwd":"","pid":0,"root":"/","exited":false,"handle":1,"clients":1,"scrollback_lines":1}]}}}
-{"id":4,"lane":0,"type":2,"payload":{"result":true}}

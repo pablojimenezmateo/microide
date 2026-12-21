@@ -16,6 +16,7 @@
 #include <string_view>
 #include <utility>
 
+#include "platform/Trash.h"
 #include "project/remote/TreeFiles.h"
 #include "util/InvokeIfSet.h"
 
@@ -108,6 +109,8 @@ constexpr std::size_t kMaxPullsInFlight = 4;
 constexpr std::size_t kMaxUnacknowledgedPushes = 8;
 
 constexpr std::uint64_t kMaxPushBytes = 256u * 1024 * 1024;
+constexpr int kMaxSettleAttempts = 3;
+constexpr int kMaxConflictCopyNames = 100;
 
 constexpr auto kSameCheckout = std::chrono::seconds(10);
 
@@ -155,6 +158,11 @@ MirrorSyncEngine::MirrorSyncEngine(RemoteWorkspace& workspace, MirrorStore& stor
   }
   queue_.Post([this]() {
     std::error_code ignored;
+    if (options_.policy.trash_pulled_deletes) {
+      for (const auto& left : std::filesystem::directory_iterator(SetAsideDirectory(), ignored)) {
+        (void)platform::MovePathToTrash(left.path());
+      }
+    }
     std::filesystem::remove_all(SetAsideDirectory(), ignored);
     std::filesystem::remove_all(IncomingDirectory(), ignored);
     if (const std::optional<std::string> saved = util::ReadTextFile(store_.meta() / "history")) {
@@ -171,12 +179,29 @@ void MirrorSyncEngine::LoadStore() {
     util::PerformanceTrace::Scope perf_scope("MirrorSyncEngine::LoadStore");
     std::string error;
     std::optional<MirrorStore::Contents> contents = store_.Load(&error);
+    std::string state_set_aside;
+    if (!contents.has_value() && options_.policy.unreadable_state_relinks) {
+      std::string aside_error;
+      if (const std::optional<std::filesystem::path> aside = store_.SetStateAside(MirrorStore::AsideReason::Damaged, &aside_error)) {
+        state_set_aside = aside->string();
+        error.clear();
+        contents = store_.Load(&error);
+      } else {
+        error = std::move(aside_error);
+      }
+    }
     store_failed_ = !contents.has_value();
+    bool conflicts = false;
     {
       std::lock_guard lock(mutex_);
       store_.Adopt(contents.has_value() ? std::move(*contents) : MirrorStore::Contents{});
       PublishTallyLocked();
       status_.error = std::move(error);
+      status_.state_set_aside = std::move(state_set_aside);
+      conflicts = !store_.conflicts().empty();
+    }
+    if (conflicts && options_.policy.settle_conflict) {
+      queue_.PostLatest("settle", [this]() { SettleConflicts(); });
     }
     loading_.store(false, std::memory_order_release);
     ListPending();
@@ -185,9 +210,15 @@ void MirrorSyncEngine::LoadStore() {
 }
 
 void MirrorSyncEngine::PutEntry(std::string_view path, MirrorStore::Entry entry) {
-  std::lock_guard lock(mutex_);
-  store_.Put(path, std::move(entry));
-  PublishTallyLocked();
+  const bool settle = entry.conflict && options_.policy.settle_conflict;
+  {
+    std::lock_guard lock(mutex_);
+    store_.Put(path, std::move(entry));
+    PublishTallyLocked();
+  }
+  if (settle) {
+    queue_.PostLatest("settle", [this]() { SettleConflicts(); });
+  }
 }
 
 void MirrorSyncEngine::EraseEntry(std::string_view path) {
@@ -215,6 +246,11 @@ void MirrorSyncEngine::SetError(std::string error) {
 void MirrorSyncEngine::Flush() {
   std::unique_lock lock(idle_mutex_);
   idle_cv_.wait(lock, [this] { return outstanding_ == 0; });
+}
+
+bool MirrorSyncEngine::FlushFor(std::chrono::milliseconds limit) {
+  std::unique_lock lock(idle_mutex_);
+  return idle_cv_.wait_for(lock, limit, [this] { return outstanding_ == 0; });
 }
 
 void MirrorSyncEngine::SaveIfUnsaved() {
@@ -383,6 +419,30 @@ void MirrorSyncEngine::NotifyLocalTreeOps(std::vector<LocalTreeOp> ops) {
   });
 }
 
+void MirrorSyncEngine::ExpectLocalChanges(std::vector<std::string> paths) {
+  std::lock_guard lock(mutex_);
+  expected_local_changes_.insert(expected_local_changes_.end(), std::make_move_iterator(paths.begin()),
+                                 std::make_move_iterator(paths.end()));
+}
+
+void MirrorSyncEngine::SettleLocalChanges(std::vector<std::string> paths) {
+  queue_.Post([this, paths = std::move(paths)]() {
+    std::lock_guard lock(mutex_);
+    for (const std::string& path : paths) {
+      if (const auto found = std::ranges::find(expected_local_changes_, path); found != expected_local_changes_.end()) {
+        expected_local_changes_.erase(found);
+      }
+    }
+  });
+}
+
+bool MirrorSyncEngine::ExpectsLocalChange(std::string_view path) const {
+  std::lock_guard lock(mutex_);
+  return std::ranges::any_of(expected_local_changes_, [path](const std::string& expected) {
+    return path.starts_with(expected) && (path.size() == expected.size() || path[expected.size()] == '/');
+  });
+}
+
 void MirrorSyncEngine::DrainTreeOps() {
   for (;;) {
     auto& pending = store_.pending_tree_ops();
@@ -465,7 +525,6 @@ bool MirrorSyncEngine::TreeOpNow(const LocalTreeOp& op) {
     for (const std::string& path : affected) {
       MirrorStore::Entry moved = EntryAt(path);
       moved.has_remote = false;
-      moved.base.reset();
       moved.push_pending = false;
       moved.conflict = true;
       moved.renamed_from = path;
@@ -674,8 +733,15 @@ std::vector<MirrorSyncEngine::Conflict> MirrorSyncEngine::ConflictDetails() cons
   return conflicts;
 }
 
+void MirrorSyncEngine::KeepReplaced(std::string_view path, const Precondition& expect) const {
+  if (options_.policy.before_replace && expect.kind == Precondition::Kind::Hash) {
+    options_.policy.before_replace(path, store_.tree() / std::filesystem::path(std::string(path)));
+  }
+}
+
 void MirrorSyncEngine::ResolveNow(const std::string& path, Resolution resolution,
-                                  const std::optional<util::ContentHash>& expect_host) {
+                                  const std::optional<util::ContentHash>& expect_host,
+                                  const Precondition& expect_local) {
   using Status = RemoteWorkspace::WriteResult::Status;
   std::lock_guard path_lock(store_.PathLock(path));
   const MirrorStore::Entry* held = store_.Find(path);
@@ -732,6 +798,7 @@ void MirrorSyncEngine::ResolveNow(const std::string& path, Resolution resolution
       SetError("the host's answer to the overwrite of " + path + " carried no content hash");
       return;
     }
+    objects_.Put(*result.hash, content);
     entry.blocked.clear();
     entry.conflict = false;
     entry.renamed_from.clear();
@@ -762,9 +829,12 @@ void MirrorSyncEngine::ResolveNow(const std::string& path, Resolution resolution
     return;
   }
   const std::uint32_t mode = entry.has_remote && entry.remote.mode != 0 ? entry.remote.mode : 0644;
+  if (!object.missing) {
+    KeepReplaced(path, expect_local);
+  }
   const FileOpResult written =
-      object.missing ? DeleteTreeEntry(store_.tree(), path, Precondition::Anything())
-                     : WriteTreeFile(store_.tree(), path, object.content, Precondition::Anything(), mode,
+      object.missing ? DeleteTreeEntry(store_.tree(), path, expect_local)
+                     : WriteTreeFile(store_.tree(), path, object.content, expect_local, mode,
                                      std::nullopt, Durability::Synced, store_.staging());
   if (written.ok() && !object.missing) {
     objects_.Put(*object.hash, object.content);
@@ -791,6 +861,31 @@ void MirrorSyncEngine::ResolveNow(const std::string& path, Resolution resolution
     PutEntry(path, std::move(entry));
   }
   util::InvokeIfSet(callbacks_.materialized, std::vector<std::string>{path});
+}
+
+void MirrorSyncEngine::KeepHeldDeletes() {
+  queue_.Post([this]() {
+    const std::vector<std::string> kept(held_deletes_.begin(), held_deletes_.end());
+    held_deletes_.clear();
+    PublishHeldDeletes();
+    for (const std::string& path : kept) {
+      const MirrorStore::Entry* held = store_.Find(path);
+      if (held == nullptr) {
+        continue;
+      }
+      MirrorStore::Entry entry = *held;
+      entry.has_remote = false;
+      entry.base.reset();
+      entry.push_pending = true;
+      PutEntry(path, std::move(entry));
+    }
+    Save();
+    ListPending();
+    Changed();
+    for (const std::string& path : kept) {
+      PushNow(path);
+    }
+  });
 }
 
 void MirrorSyncEngine::ApproveHeldDeletes() {
@@ -1006,6 +1101,10 @@ project::SharedPendingPaths MirrorSyncEngine::PendingPaths() const {
 }
 
 void MirrorSyncEngine::Save() {
+  {
+    std::lock_guard lock(mutex_);
+    status_.tree_ops_waiting = store_.pending_tree_ops().size();
+  }
   Journal();
   if (state_save_queued_) {
     return;
@@ -1137,6 +1236,9 @@ void MirrorSyncEngine::ReconcileListedFile(const std::string& path, MirrorStore:
   const LocalState local = store_.CheckLocal(path, entry);
   const bool host_moved = !entry.base.has_value() || *entry.base != entry.remote.hash;
   if (local == LocalState::Missing) {
+    if (ExpectsLocalChange(path)) {
+      return;
+    }
     entry.base.reset();
     entry.local_known = false;
     if (entry.remote.size <= options_.max_file_bytes) {
@@ -1221,11 +1323,10 @@ void MirrorSyncEngine::HoldMassDelete(Plan& plan, std::size_t previously_remote)
   ExpireSetAside(false);
   if (!InBranchEvent()) {
     const std::size_t window = set_aside_.size();
-    const std::size_t threshold = std::max<std::size_t>(
-        options_.mass_delete_min_rows,
-        static_cast<std::size_t>(options_.mass_delete_fraction *
-                                 static_cast<double>(previously_remote + window)));
-    if (!plan.deletes.empty() && plan.deletes.size() + window > threshold) {
+    const std::size_t removing = plan.deletes.size() + window;
+    const double share = options_.mass_delete_fraction * static_cast<double>(previously_remote + window);
+    if (!plan.deletes.empty() && removing >= options_.mass_delete_min_rows &&
+        static_cast<double>(removing) > share) {
       held_deletes_.insert(plan.deletes.begin(), plan.deletes.end());
       held_at_ = std::chrono::steady_clock::now();
       plan.deletes.clear();
@@ -1245,7 +1346,9 @@ void MirrorSyncEngine::ExpireSetAside(bool all) {
   const auto cutoff = std::chrono::steady_clock::now() - kSameCheckout;
   while (!set_aside_.empty() && (all || set_aside_.front().at < cutoff)) {
     std::error_code ignored;
-    std::filesystem::remove_all(set_aside_.front().aside, ignored);
+    if (!set_aside_.front().trashed) {
+      std::filesystem::remove_all(set_aside_.front().aside, ignored);
+    }
     set_aside_.pop_front();
   }
 }
@@ -1287,10 +1390,18 @@ void MirrorSyncEngine::SyncNow() {
   std::string error;
   std::optional<RemoteWorkspace::Manifest> manifest = workspace_.FetchManifestSync(&error);
   if (!manifest.has_value()) {
-    SetError(error.empty() ? "the host did not send its manifest" : error);
+    {
+      std::lock_guard lock(mutex_);
+      status_.error = error.empty() ? "the host did not send its manifest" : std::move(error);
+      ++status_.listing_failures;
+    }
     SetSyncing(false);
     Changed();
     return;
+  }
+  DropRefusedHostPaths(manifest->rows, nullptr);
+  if (options_.policy.follow_host_renames) {
+    FollowHostRenames(manifest->rows, RemovedFromHost(manifest->rows, nullptr));
   }
   Plan plan;
   const std::size_t previously_remote = store_.tally().remote;
@@ -1391,7 +1502,8 @@ void MirrorSyncEngine::AdoptUntrackedLocalFiles() {
   std::map<util::ContentHash, std::vector<std::string>> gone_by_base;
   std::vector<std::pair<std::string, MirrorStore::Entry>> remembered;
   for (const auto& [path, entry] : entries) {
-    if (!entry.base.has_value() || entry.push_pending || entry.conflict || covered(path, true)) {
+    if (!entry.base.has_value() || entry.push_pending || entry.conflict || covered(path, true) ||
+        ExpectsLocalChange(path)) {
       continue;
     }
     MirrorStore::Entry checked = entry;
@@ -1470,6 +1582,10 @@ void MirrorSyncEngine::ApplyWatchDelta(RemoteWorkspace::WatchDelta delta) {
                     .held = held_deletes_.size(),
                     .branch_event = InBranchEvent()});
       return;
+    }
+    DropRefusedHostPaths(delta.rows, &delta.deleted);
+    if (options_.policy.follow_host_renames) {
+      FollowHostRenames(delta.rows, RemovedFromHost(delta.rows, &delta.deleted));
     }
     const std::size_t previously_remote = store_.tally().remote;
     for (ManifestRow& row : delta.rows) {
@@ -1800,6 +1916,7 @@ void MirrorSyncEngine::ApplyFetched(std::optional<std::vector<RemoteWorkspace::F
       ++status_.pulled_as_delta;
     }
     std::uint64_t size = object.content.size();
+    KeepReplaced(object.path, expect);
     FileOpResult result;
     if (!object.staged_file.empty()) {
       std::error_code ignored;
@@ -2042,6 +2159,7 @@ void MirrorSyncEngine::DeleteNow(const std::vector<std::string>& paths, bool und
   }
   std::vector<std::string> removed;
   bool aside_directory_made = false;
+  const bool trash = options_.policy.trash_pulled_deletes;
   for (const std::string& path : paths) {
     std::lock_guard path_lock(store_.PathLock(path));
     const MirrorStore::Entry* held = store_.Find(path);
@@ -2051,7 +2169,7 @@ void MirrorSyncEngine::DeleteNow(const std::vector<std::string>& paths, bool und
     const Precondition expect = held->base.has_value() ? Precondition::Of(*held->base)
                                                        : Precondition::Anything();
     FileOpResult result;
-    if (undoable) {
+    if (undoable || trash) {
       if (!aside_directory_made) {
         std::error_code ignored;
         std::filesystem::create_directories(SetAsideDirectory(), ignored);
@@ -2061,12 +2179,27 @@ void MirrorSyncEngine::DeleteNow(const std::vector<std::string>& paths, bool und
       bool moved = false;
       result = SetAsideTreeEntry(store_.tree(), path, expect, aside, &moved);
       if (result.status == FileOpResult::Status::Error) {
+        if (trash) {
+          NoteTrashFailure("cannot move " + path + " to the trash: " + result.error);
+          continue;
+        }
         result = DeleteTreeEntry(store_.tree(), path, expect);
-      } else if (result.ok() && moved) {
+      } else if (result.ok() && moved && trash) {
+        const platform::TrashOperationResult trashed = platform::MovePathToTrashAs(aside, store_.tree() / path);
+        if (!trashed.ok) {
+          const bool back = RestoreTreeEntry(store_.tree(), path, aside).ok();
+          NoteTrashFailure("cannot move " + path + " to the trash: " + trashed.error_message +
+                           (back ? std::string() : "; it is kept at " + aside.string()));
+          continue;
+        }
+        aside = trashed.resulting_path;
+      }
+      if (result.ok() && moved && undoable) {
         set_aside_.push_back(SetAside{.path = path,
                                       .aside = std::move(aside),
                                       .entry = *held,
-                                      .at = std::chrono::steady_clock::now()});
+                                      .at = std::chrono::steady_clock::now(),
+                                      .trashed = trash});
       }
     } else {
       result = DeleteTreeEntry(store_.tree(), path, expect);
@@ -2095,13 +2228,18 @@ void MirrorSyncEngine::RestoreNow(std::vector<SetAside> restores) {
     std::lock_guard path_lock(store_.PathLock(item.path));
     const bool relisted = store_.Find(item.path) != nullptr;
     if (!relisted && RestoreTreeEntry(store_.tree(), item.path, item.aside).ok()) {
+      if (item.trashed) {
+        platform::ForgetTrashInfo(item.aside);
+      }
       PutEntry(item.path, std::move(item.entry));
       held_deletes_.insert(item.path);
       restored.push_back(item.path);
       continue;
     }
-    std::error_code ignored;
-    std::filesystem::remove_all(item.aside, ignored);
+    if (!item.trashed) {
+      std::error_code ignored;
+      std::filesystem::remove_all(item.aside, ignored);
+    }
   }
   PublishHeldDeletes();
   ListPending();
@@ -2126,6 +2264,305 @@ void MirrorSyncEngine::ReconcileMissingPulls(const std::vector<std::string>& pat
   Save();
   DeleteNow(plan.deletes, true);
   RestoreNow(std::move(plan.restores));
+}
+
+bool MirrorSyncEngine::RefusesHostPath(std::string_view path) const {
+  const std::string& meta = store_.meta_in_tree();
+  return !meta.empty() && path.starts_with(meta) && (path.size() == meta.size() || path[meta.size()] == '/');
+}
+
+void MirrorSyncEngine::DropRefusedHostPaths(std::vector<ManifestRow>& rows, std::vector<std::string>* deleted) {
+  std::size_t refused = 0;
+  std::string first;
+  const auto refuse = [&](const std::string& path) {
+    if (!RefusesHostPath(path)) {
+      return false;
+    }
+    if (refused++ == 0) {
+      first = path;
+    }
+    return true;
+  };
+  std::erase_if(rows, [&](const ManifestRow& row) { return refuse(row.path); });
+  if (deleted != nullptr) {
+    std::erase_if(*deleted, refuse);
+  }
+  if (refused == 0) {
+    return;
+  }
+  std::lock_guard lock(mutex_);
+  status_.refused_host_paths += refused;
+  if (status_.first_refused_host_path.empty()) {
+    status_.first_refused_host_path = std::move(first);
+  }
+}
+
+void MirrorSyncEngine::NoteTrashFailure(std::string error) {
+  std::lock_guard lock(mutex_);
+  if (status_.trash_error.empty()) {
+    status_.trash_error = std::move(error);
+  }
+}
+
+void MirrorSyncEngine::SettleConflicts() {
+  std::vector<std::string> paths;
+  {
+    std::lock_guard lock(mutex_);
+    paths.assign(store_.conflicts().begin(), store_.conflicts().end());
+  }
+  if (paths.empty()) {
+    return;
+  }
+  for (const std::string& path : paths) {
+    SettleConflict(path);
+  }
+  ListPending();
+  Save();
+  Changed();
+}
+
+void MirrorSyncEngine::SettleConflict(const std::string& path) {
+  using Kind = Settlement::Kind;
+  for (int attempt = 0; attempt < kMaxSettleAttempts; ++attempt) {
+    const MirrorStore::Entry* held = store_.Find(path);
+    if (held == nullptr || !held->conflict) {
+      return;
+    }
+    ConflictSides sides{.path = path, .base = {}, .local = {}, .host = {}};
+    if (held->base.has_value()) {
+      sides.base = objects_.Get(*held->base);
+    }
+    std::string local;
+    const FileOpResult read = ReadTreeFile(store_.tree(), path, kMaxPushBytes,
+                                           [&](std::string_view chunk) { local.append(chunk); });
+    if (read.status == FileOpResult::Status::Error) {
+      SetError(read.error);
+      return;
+    }
+    if (read.ok()) {
+      sides.local = std::move(local);
+    }
+    std::string error;
+    std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects =
+        workspace_.FetchObjectsSync({path}, Lane::Interactive, &error);
+    if (!objects.has_value() || objects->size() != 1) {
+      SetError(error.empty() ? "the host did not send " + path : error);
+      return;
+    }
+    RemoteWorkspace::FetchedObject& object = objects->front();
+    if (!object.missing && !object.hash.has_value()) {
+      SetError(object.error);
+      return;
+    }
+    if (!object.missing) {
+      sides.host = std::move(object.content);
+    } else if (!held->renamed_from.empty() ? RenameOnHostFirst(path, *held) : FollowedAHostRename(path)) {
+      continue;
+    }
+    if (!sides.local.has_value() && !sides.host.has_value()) {
+      EraseEntry(path);
+      return;
+    }
+    const Precondition local_as_read =
+        sides.local.has_value() ? Precondition::Of(util::HashContent(*sides.local)) : Precondition::NotThere();
+    const Settlement settlement = options_.policy.settle_conflict(sides);
+    switch (settlement.kind) {
+      case Kind::Park:
+        return;
+      case Kind::TakeHost:
+        ResolveNow(path, Resolution::TakeRemote, std::nullopt, local_as_read);
+        break;
+      case Kind::KeepLocal:
+        ResolveNow(path, Resolution::KeepLocal, object.hash);
+        break;
+      case Kind::Merged:
+        if (!sides.local.has_value() || !WriteMerged(path, util::HashContent(*sides.local), settlement.merged)) {
+          return;
+        }
+        ResolveNow(path, Resolution::KeepLocal, object.hash);
+        break;
+      case Kind::KeepBoth: {
+        if (!sides.local.has_value()) {
+          return;
+        }
+        const std::optional<std::string> copy = KeepLocalCopy(path, *sides.local);
+        if (!copy.has_value()) {
+          return;
+        }
+        ResolveNow(path, Resolution::TakeRemote, std::nullopt, local_as_read);
+        if (callbacks_.kept_twice) {
+          callbacks_.kept_twice(path, *copy);
+        }
+        break;
+      }
+    }
+  }
+}
+
+bool MirrorSyncEngine::WriteMerged(const std::string& path, const util::ContentHash& local,
+                                   const std::string& merged) {
+  FileOpResult written;
+  {
+    std::lock_guard path_lock(store_.PathLock(path));
+    const MirrorStore::Entry* held = store_.Find(path);
+    const std::uint32_t mode =
+        held != nullptr && held->has_remote && held->remote.mode != 0 ? held->remote.mode : 0644;
+    KeepReplaced(path, Precondition::Of(local));
+    written = WriteTreeFile(store_.tree(), path, merged, Precondition::Of(local), mode, std::nullopt,
+                            Durability::Synced, store_.staging());
+  }
+  if (!written.ok()) {
+    if (written.status == FileOpResult::Status::Error) {
+      SetError(written.error);
+    }
+    return false;
+  }
+  util::InvokeIfSet(callbacks_.materialized, std::vector<std::string>{path});
+  return true;
+}
+
+std::optional<std::string> MirrorSyncEngine::KeepLocalCopy(const std::string& path, const std::string& bytes) {
+  if (!options_.policy.name_conflict_copy) {
+    return std::nullopt;
+  }
+  for (int attempt = 1; attempt <= kMaxConflictCopyNames; ++attempt) {
+    std::string copy = options_.policy.name_conflict_copy(path, attempt);
+    if (!IsSafeRelativePath(copy) || RefusesHostPath(copy)) {
+      return std::nullopt;
+    }
+    if (store_.Find(copy) != nullptr) {
+      continue;
+    }
+    const FileOpResult written = WriteTreeFile(store_.tree(), copy, bytes, Precondition::NotThere(), 0644,
+                                               std::nullopt, Durability::Synced, store_.staging());
+    if (written.status == FileOpResult::Status::Conflict) {
+      continue;
+    }
+    if (!written.ok()) {
+      SetError(written.error);
+      return std::nullopt;
+    }
+    MirrorStore::Entry entry;
+    entry.push_pending = true;
+    PutEntry(copy, std::move(entry));
+    Save();
+    util::InvokeIfSet(callbacks_.materialized, std::vector<std::string>{copy});
+    queue_.Post([this, copy]() { PushNow(copy); });
+    return copy;
+  }
+  SetError("no free name for a conflict copy of " + path);
+  return std::nullopt;
+}
+
+
+MirrorSyncEngine::RemovedByBase MirrorSyncEngine::RemovedFromHost(const std::vector<ManifestRow>& rows,
+                                                                 const std::vector<std::string>* deleted) const {
+  RemovedByBase gone;
+  const auto consider = [&](const std::string& path) {
+    const MirrorStore::Entry* entry = store_.Find(path);
+    if (entry != nullptr && entry->base.has_value() &&
+        ((entry->has_remote && entry->remote.kind == ManifestEntryKind::File) || entry->local_only)) {
+      gone[*entry->base].push_back(path);
+    }
+  };
+  if (deleted != nullptr) {
+    for (const std::string& path : *deleted) {
+      consider(path);
+    }
+    return gone;
+  }
+  auto listed = rows.cbegin();
+  for (const auto& [path, entry] : store_.entries()) {
+    (void)entry;
+    while (listed != rows.cend() && listed->path < path) {
+      ++listed;
+    }
+    if (listed == rows.cend() || listed->path != path) {
+      consider(path);
+    }
+  }
+  return gone;
+}
+
+void MirrorSyncEngine::FollowHostRenames(const std::vector<ManifestRow>& rows, const RemovedByBase& gone) {
+  if (gone.empty()) {
+    return;
+  }
+  RemovedByBase added;
+  for (const ManifestRow& row : rows) {
+    if (row.kind == ManifestEntryKind::File && gone.contains(row.hash) && store_.Find(row.path) == nullptr) {
+      added[row.hash].push_back(row.path);
+    }
+  }
+  for (const auto& [hash, from] : gone) {
+    const auto to = added.find(hash);
+    if (to != added.end() && from.size() == 1 && to->second.size() == 1) {
+      CarryToHostRename(from.front(), to->second.front());
+    }
+  }
+}
+
+void MirrorSyncEngine::CarryToHostRename(const std::string& from, const std::string& to) {
+  {
+    std::lock_guard path_lock(store_.PathLock(from));
+    std::error_code missing;
+    if (!std::filesystem::exists(std::filesystem::symlink_status(store_.tree() / from, missing))) {
+      EraseEntry(from);
+      return;
+    }
+    const FileOpResult moved = RenameTreeEntry(store_.tree(), from, to, Precondition::Anything());
+    TraceMirror("host-rename", from, store_.Find(from), moved.ok() ? std::string_view{} : std::string_view{moved.error});
+    if (!moved.ok()) {
+      return;
+    }
+    MirrorStore::Entry entry = EntryAt(from);
+    EraseEntry(from);
+    entry.local_known = false;
+    if (!entry.conflict && store_.CheckLocal(to, entry) == LocalState::Differs) {
+      entry.push_pending = true;
+    }
+    PutEntry(to, std::move(entry));
+  }
+  std::filesystem::path parent = (store_.tree() / from).parent_path();
+  std::error_code ignored;
+  while (parent != store_.tree() && std::filesystem::is_empty(parent, ignored) &&
+         std::filesystem::remove(parent, ignored)) {
+    parent = parent.parent_path();
+  }
+  util::InvokeIfSet(callbacks_.materialized, std::vector<std::string>{from, to});
+}
+
+bool MirrorSyncEngine::FollowedAHostRename(const std::string& path) {
+  const MirrorStore::Entry* held = store_.Find(path);
+  if (!options_.policy.follow_host_renames || held == nullptr || !held->base.has_value()) {
+    return false;
+  }
+  std::string error;
+  std::optional<RemoteWorkspace::Manifest> manifest = workspace_.FetchManifestSync(&error);
+  if (!manifest.has_value()) {
+    return false;
+  }
+  DropRefusedHostPaths(manifest->rows, nullptr);
+  FollowHostRenames(manifest->rows, RemovedByBase{{*held->base, {path}}});
+  return store_.Find(path) == nullptr;
+}
+
+bool MirrorSyncEngine::RenameOnHostFirst(const std::string& path, const MirrorStore::Entry& entry) {
+  std::string error;
+  const std::optional<RemoteWorkspace::FetchedObject> source = FetchCurrent(entry.renamed_from, &error);
+  if (!source.has_value() || !source->hash.has_value()) {
+    return false;
+  }
+  const RemoteWorkspace::WriteResult renamed = workspace_.ApplyTreeOpSync(
+      RemoteWorkspace::TreeOp::Rename, entry.renamed_from, path, Precondition::Of(*source->hash));
+  TraceMirror("rename-on-host", path, &entry, WriteOutcome(renamed));
+  if (renamed.status != RemoteWorkspace::WriteResult::Status::Ok) {
+    return false;
+  }
+  MirrorStore::Entry moved = entry;
+  moved.renamed_from.clear();
+  PutEntry(path, std::move(moved));
+  return true;
 }
 
 }

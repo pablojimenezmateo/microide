@@ -116,6 +116,7 @@ export HOME
 # which a client running inside one carries -- the host's `attach` would obey the
 # socket-dir override and use the CLIENT's server.
 unset MICROIDE_SERVER_SOCKET_DIR MICROIDE_TERMINAL_HANDLE BROWSER
+unset XDG_DATA_HOME XDG_STATE_HOME XDG_CONFIG_HOME XDG_CACHE_HOME
 # sshd starts a session in the account's passwd home, which need not be $HOME
 # (sshd's SetEnv, a login script, a container): FAKE_SSH_CWD stands for it.
 cd "${FAKE_SSH_CWD:-$HOME}" || exit 255

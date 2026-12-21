@@ -49,6 +49,27 @@ What it checks, each as the user would see it, with the measured latencies:
                                 on both sides, and the two trees equal -- no stray
                                 temporary either side (tests/MirrorFaultMatrixTests.cpp is
                                 the same at every wire frame, in-process)
+  ZN notes sync under faults   with notes.sync_host on the host: a push, a pull, a merge,
+                                a move to another folder and a first link of a machine with
+                                its own notes, each with the app SIGKILLed (and relaunched),
+                                the host's server SIGKILLed, or the ssh master killed, 0 and
+                                150 ms after it; then: synced with nothing waiting, the
+                                action's lines on both sides, no conflict copy, and the two
+                                notes folders equal (the sync state aside)
+  NC notes on two clients       a second app and this one linked to the host's notes:
+                                a machine links with notes of its own, an edit on one
+                                reaches the other, both append to a note while unlinked
+                                and get both lines, the same line changed on both while
+                                unlinked leaves one conflict copy, a delete lands in the
+                                other's desktop trash, a move carries an edit made on the
+                                other while unlinked, and a note a program writes on the
+                                host reaches both
+  WN notes sync cost           with a remote project open and settled: the idle cost of
+                                notes.sync_host on with nothing changing, over the same
+                                window with it off (client and host server, against W's
+                                budgets); the host server's socket bytes and read/write
+                                calls for one note write; and the CPU, wall time and peak
+                                RSS of a first link of 2000 notes (INFO)
   G  terminals                  Terminal > New prints the host's `hostname`; a program
                                 status report (OSC 7501) there lists a remote agent;
                                 Remote: Open Local Terminal runs a shell on this machine
@@ -1231,6 +1252,342 @@ class Suite:
                         app.send("revert-file")  # a crash-restored buffer the next cell must not type over
         app.check("Z")
 
+    # ---- group ZN: notes sync under fault injection -----------------------------
+    HUB_NOTES = "$HOME/.local/share/microide/notes"
+
+    def notes_dir(self) -> Path:
+        return Path(self.app.env["XDG_DATA_HOME"]) / "microide" / "notes"
+
+    def notes_sync(self) -> dict:
+        try:
+            return self.app.query("ui").get("notesSync") or {}
+        except q.QaFailure as failure:
+            print(f"[INFO] ui query failed: {failure}", flush=True)
+            return {}
+
+    def hub_lines(self, rel: str) -> list[str]:
+        return self.host.ssh(f"cat {self.HUB_NOTES}/{shlex.quote(rel)} 2>/dev/null").splitlines()
+
+    def note_lines(self, rel: str) -> list[str]:
+        path = self.notes_dir() / rel
+        return path.read_text(errors="replace").splitlines() if path.exists() else []
+
+    def notes_trees(self) -> tuple[dict[str, str], dict[str, str]]:
+        out = self.host.ssh(f"cd {self.HUB_NOTES} 2>/dev/null && find . -path ./.sync -prune -o -type f -print0 "
+                            "| sort -z | xargs -0 -r sha256sum")
+        hub = {l.split("  ", 1)[1][2:]: l.split("  ", 1)[0] for l in out.splitlines() if "  " in l}
+        root = self.notes_dir()
+        local = {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                 for p in root.rglob("*") if p.is_file() and not p.relative_to(root).as_posix().startswith(".sync/")}
+        return hub, local
+
+    def link_notes(self, on: bool) -> None:
+        self.app.send("set-setting", "notes.sync_host", self.host.name if on else "")
+        self.app.settle(0.5)
+
+    def notes_synced(self, timeout: float):
+        return wait_for(lambda: (lambda s: s if s.get("state") == "synced" and s.get("waiting", 1) == 0 else None)(
+            self.notes_sync()), timeout, 0.5)
+
+    def run_notes_fault_matrix(self) -> None:
+        """ZN: the notes root's own matrix -- an action on the notes, a fault a moment
+        later, the recovery, and the checks for loss or doubling on both sides."""
+        app, host, tok = self.app, self.host, self.token
+        folder = f"qa-zn-{tok}"
+        note = f"{folder}/plan.md"
+        local_note = self.notes_dir() / note
+        for sub in ("A", "B"):
+            (local_note.parent / sub).mkdir(parents=True, exist_ok=True)
+        local_note.write_text(f"plan {tok}\n")
+        self.link_notes(True)
+        got, dt = self.notes_synced(120)
+        self.record("ZN.links", bool(got) and self.hub_lines(note) == [f"plan {tok}"],
+                    f"{dt:.1f}s sync={self.notes_sync()} hub={self.hub_lines(note)}")
+        if not got:
+            return
+        moved_to = "A"
+        n = 0
+        for action in ("push", "pull", "merge", "move", "first-link"):
+            for fault in ("client", "server", "link"):
+                for delay in (0.0, 0.15):
+                    n += 1
+                    cell = f"ZN.{action}.{fault}.{int(delay * 1000)}ms"
+                    mark = f"QA-ZN{n}-{tok}"
+                    synced, _ = self.notes_synced(120)
+                    if not synced:
+                        self.record(cell + ".starts-synced", False, f"sync={self.notes_sync()}")
+                        continue
+                    want: list[tuple[str, str]] = []
+                    gone: list[str] = []
+                    if action in ("push", "merge"):
+                        if action == "merge":
+                            self.link_notes(False)
+                            host.ssh(f"echo HUB-{mark} >> {self.HUB_NOTES}/{shlex.quote(note)}")
+                            want.append((note, f"HUB-{mark}"))
+                        app.send("open", str(self.notes_dir() / note)); app.send("focus", "editor"); app.settle(0.3)
+                        self.type_line(mark); app.send("save")
+                        want.append((note, mark))
+                        if action == "merge":
+                            app.settle(0.3)
+                            self.link_notes(True)
+                    elif action == "pull":
+                        host.ssh(f"sed -i '1i HUB-{mark}' {self.HUB_NOTES}/{shlex.quote(note)}")
+                        want.append((note, f"HUB-{mark}"))
+                    elif action == "move":
+                        source = note if moved_to == "A" else f"{folder}/B/plan.md"
+                        target_folder = f"{folder}/{'B' if moved_to == 'A' else 'A'}"
+                        moved_to = "B" if moved_to == "A" else "A"
+                        app.send("notes-move", target_folder, source)
+                        note_after = f"{target_folder}/plan.md"
+                        gone.append(source)
+                        note = note_after
+                        want.append((note, f"plan {tok}"))
+                    else:
+                        self.link_notes(False)
+                        app.settle(2.0)
+                        shutil.rmtree(self.notes_dir() / ".sync", ignore_errors=True)
+                        own = f"{folder}/first-{n}.md"
+                        (self.notes_dir() / own).write_text(f"{mark}\n")
+                        want.append((own, mark))
+                        self.link_notes(True)
+                    time.sleep(delay)
+                    self.inject(fault)
+                    seen: dict = {}
+
+                    def outcome():
+                        state = self.notes_sync()
+                        seen["sync"] = state
+                        if state.get("state") != "synced" or state.get("waiting", 1):
+                            return None
+                        for rel, line in want:
+                            if line not in self.hub_lines(rel) or line not in self.note_lines(rel):
+                                seen["missing"] = (rel, line)
+                                return None
+                        hub, local = self.notes_trees()
+                        seen["gone"] = [g for g in gone if g in hub or g in local]
+                        mine = {k for k in set(hub) | set(local) if k.startswith(folder + "/")}
+                        seen["copies"] = sorted(k for k in mine if "(conflict," in k)
+                        seen["diff"] = sorted(k for k in mine if hub.get(k) != local.get(k))[:6]
+                        return True if not (seen["gone"] or seen["copies"] or seen["diff"]) else None
+                    ok, dt = wait_for(outcome, 120, 0.5)
+                    self.record(cell, bool(ok),
+                                f"{dt:.1f}s want={want} gone={gone} sync={seen.get('sync')} "
+                                f"missing={seen.get('missing')} still there={seen.get('gone')} "
+                                f"conflict copies={seen.get('copies')} differing={seen.get('diff')}")
+                    if seen.get("copies"):
+                        for copy in seen["copies"]:
+                            host.ssh(f"rm -f {self.HUB_NOTES}/{shlex.quote(copy)}")
+                        wait_for(lambda: not any((self.notes_dir() / c).exists() for c in seen["copies"]) or None,
+                                 30, 0.3)
+        app.check("ZN")
+
+    def run_notes_two_clients(self) -> None:
+        import flows_notes
+        app, host, tok = self.app, self.host, self.token
+        if self.second_app is None:
+            self.record("NC.second-app", False, "no second app configured")
+            return
+        folder = f"qa-nc-{tok}"
+        mine = self.notes_dir() / folder
+        mine.mkdir(parents=True, exist_ok=True)
+        for name, text in (("plan.md", "plan\n"), ("quick.md", "quick\n"), ("overlap.md", "same\n"),
+                           ("gone.md", "gone\n"), ("move.md", "move\n")):
+            (mine / name).write_text(text)
+        (mine / "Later").mkdir(exist_ok=True)
+        self.link_notes(True)
+        got, _ = self.notes_synced(120)
+        if not got:
+            self.record("NC.links", False, f"sync={self.notes_sync()}")
+            return
+        with q.App.launch(**self.second_app) as other_app:
+            other = Suite(other_app, host, set())
+            theirs = other.notes_dir() / folder
+            theirs.mkdir(parents=True, exist_ok=True)
+            (theirs / "own.md").write_text(f"own {tok}\n")
+            other.link_notes(True)
+            both = (self, other)
+
+            def everywhere(rel: str, line: str, timeout: float = 60.0) -> tuple[object, float]:
+                return wait_for(lambda: all(line in side.note_lines(f"{folder}/{rel}") for side in both) and
+                                line in self.hub_lines(f"{folder}/{rel}") or None, timeout, 0.3)
+
+            def settled(timeout: float = 60.0) -> bool:
+                return all(side.notes_synced(timeout)[0] for side in both)
+
+            ok, dt = everywhere("own.md", f"own {tok}", 120)
+            self.record("NC.links-with-its-own-notes", bool(ok) and (theirs / "plan.md").is_file(),
+                        f"{dt:.1f}s; the other has plan.md={(theirs / 'plan.md').is_file()} sync={other.notes_sync()}")
+
+            app.send("open", str(mine / "plan.md")); app.send("focus", "editor"); app.settle(0.3)
+            self.type_line(f"QA-NC-EDIT-{tok}"); app.send("save"); app.send("notes-sync")
+            ok, dt = everywhere("plan.md", f"QA-NC-EDIT-{tok}")
+            self.record("NC.edit-reaches-the-other", bool(ok), f"{dt:.1f}s other={other.note_lines(f'{folder}/plan.md')}")
+
+            settled()
+            for side in both:
+                side.link_notes(False)
+            (mine / "quick.md").write_text("quick\nfrom this one\n")
+            (theirs / "quick.md").write_text("quick\nfrom the other\n")
+            (mine / "overlap.md").write_text("this one's line\n")
+            (theirs / "overlap.md").write_text("the other's line\n")
+            self.link_notes(True)
+            self.notes_synced(60)
+            other.link_notes(True)
+            settled()
+            ok, dt = wait_for(lambda: all(side.note_lines(f"{folder}/quick.md") == self.hub_lines(f"{folder}/quick.md")
+                                          and {"from this one", "from the other"} <= set(side.note_lines(f"{folder}/quick.md"))
+                                          for side in both) or None, 60, 0.3)
+            self.record("NC.offline-appends-keep-both", bool(ok),
+                        f"{dt:.1f}s this={self.note_lines(f'{folder}/quick.md')} "
+                        f"other={other.note_lines(f'{folder}/quick.md')}")
+
+            def copies(side: "Suite") -> list[Path]:
+                return sorted((side.notes_dir() / folder).glob("overlap (conflict,*"))
+            ok, dt = wait_for(lambda: all(len(copies(side)) == 1 for side in both) or None, 60, 0.3)
+            texts = [(side.note_lines(f"{folder}/overlap.md"), [c.read_text() for c in copies(side)]) for side in both]
+            self.record("NC.overlap-leaves-one-copy",
+                        bool(ok) and all(t[0] == ["this one's line"] and t[1] == ["the other's line\n"] for t in texts),
+                        f"{dt:.1f}s {texts}")
+
+            flows_notes._show_place(app)
+            row = None
+            for _ in range(20):
+                row = flows_notes._note_row(app, "gone")
+                if row is not None:
+                    break
+                app.settle(0.25)
+            if row is None:
+                self.record("NC.delete-reaches-the-others-trash", False, "no row for gone in the Notes place")
+            else:
+                app.click(*app.center(app.element(row)), button=3); app.settle(0.2)
+                app.click_named("menu-item:context/Delete")
+                trashed = other_app.work / "data" / "Trash" / "files" / "gone.md"
+                ok, dt = wait_for(lambda: not (theirs / "gone.md").exists() and trashed.is_file() or None, 60, 0.3)
+                self.record("NC.delete-reaches-the-others-trash",
+                            bool(ok) and not self.hub_lines(f"{folder}/gone.md"),
+                            f"{dt:.1f}s other has it={(theirs / 'gone.md').exists()} in its trash={trashed.is_file()}")
+
+            settled()
+            other.link_notes(False)
+            (theirs / "move.md").write_text(f"move\nQA-NC-MOVED-EDIT-{tok}\n")
+            app.send("notes-move", f"{folder}/Later", f"{folder}/move.md"); app.send("notes-sync")
+            wait_for(lambda: f"{folder}/Later/move.md" in self.notes_trees()[0] or None, 30, 0.3)
+            other.link_notes(True)
+            ok, dt = everywhere("Later/move.md", f"QA-NC-MOVED-EDIT-{tok}")
+            stale = [side.notes_dir() / folder / "move.md" for side in both if (side.notes_dir() / folder / "move.md").exists()]
+            self.record("NC.move-carries-an-edit", bool(ok) and not stale and not self.hub_lines(f"{folder}/move.md"),
+                        f"{dt:.1f}s left at the old path={stale} this={self.note_lines(f'{folder}/Later/move.md')}")
+
+            host.ssh(f"printf 'from the host {tok}\\n' > {self.HUB_NOTES}/{folder}/host.md.tmp && "
+                     f"mv {self.HUB_NOTES}/{folder}/host.md.tmp {self.HUB_NOTES}/{folder}/host.md")
+            ok, dt = everywhere("host.md", f"from the host {tok}")
+            self.record("NC.host-program-reaches-both", bool(ok), f"{dt:.1f}s")
+
+            settled()
+            hub, local = self.notes_trees()
+            _, theirs_tree = other.notes_trees()
+            differing = sorted(k for k in set(hub) | set(local) | set(theirs_tree)
+                               if k.startswith(folder) and not (hub.get(k) == local.get(k) == theirs_tree.get(k)))
+            self.record("NC.trees-agree", not differing, f"differing={differing[:6]}")
+            host.ssh(f"rm -rf {self.HUB_NOTES}/{folder}")
+            wait_for(lambda: not any((side.notes_dir() / folder).exists() for side in both) or None, 30, 0.3)
+            other.link_notes(False)
+            other_app.check("NC")
+        app.check("NC")
+
+    # ---- group WN: what notes sync costs -----------------------------------------
+    def server_io(self, pid: int | None) -> dict[str, int]:
+        out = self.host.ssh(f"cat /proc/{pid}/io") if pid else ""
+        return {k: int(v) for k, v in (l.split(": ", 1) for l in out.splitlines() if ": " in l) if v.strip().isdigit()}
+
+    def idle_both(self, server_pid: int) -> tuple[IdleCost, IdleCost | None]:
+        window = int(self.IDLE_WINDOW_S)
+        client_before, t0 = local_sample(self.app.proc.pid), time.monotonic()
+        out = self.host.ssh(f"P={server_pid}; {SAMPLE_SCRIPT}; echo ====; sleep {window}; {SAMPLE_SCRIPT}",
+                            timeout=window + 60)
+        client = IdleCost(client_before, local_sample(self.app.proc.pid), time.monotonic() - t0)
+        if "====" not in out:
+            return client, None
+        before, after = out.split("====", 1)
+        return client, IdleCost(before, after, self.IDLE_WINDOW_S)
+
+    def run_notes_cost(self) -> None:
+        app, host, tok = self.app, self.host, self.token
+        folder = f"qa-wn-{tok}"
+        note = self.notes_dir() / folder / "plan.md"
+        note.parent.mkdir(parents=True, exist_ok=True)
+        note.write_text("plan\n")
+        pid = self.server_pid()
+        if pid is None:
+            self.record("WN.server-pid", False, "no pid from the host's status")
+            return
+        self.link_notes(False)
+        self.settle_quiet()
+        base_client, base_server = self.idle_both(pid)
+        self.link_notes(True)
+        got, dt = self.notes_synced(120)
+        self.record("WN.links", bool(got), f"{dt:.1f}s sync={self.notes_sync()}")
+        if not got:
+            return
+        self.settle_quiet()
+        client, server = self.idle_both(pid)
+        self.info("WN.client-idle-sync-off", str(base_client))
+        self.info("WN.client-idle-sync-on", str(client))
+        self.record("WN.client-idle-cpu", client.cpu - base_client.cpu <= self.IDLE_CLIENT_CPU_PCT,
+                    f"+{client.cpu - base_client.cpu:.3f}% with sync on (budget {self.IDLE_CLIENT_CPU_PCT}%)")
+        self.record("WN.client-idle-wakeups", client.wakeups - base_client.wakeups <= self.IDLE_CLIENT_WAKEUPS,
+                    f"+{client.wakeups - base_client.wakeups:.1f}/s with sync on (budget {self.IDLE_CLIENT_WAKEUPS}/s)")
+        if server is None or base_server is None:
+            self.record("WN.server-sample", False, "a host sample was unreadable")
+        else:
+            self.info("WN.server-idle-sync-off", str(base_server))
+            self.info("WN.server-idle-sync-on", str(server))
+            self.record("WN.server-idle-cpu", server.cpu <= self.IDLE_SERVER_CPU_PCT,
+                        f"{server.cpu:.3f}% serving a project and the notes (budget {self.IDLE_SERVER_CPU_PCT}%)")
+            self.record("WN.server-idle-wakeups", server.wakeups <= self.IDLE_SERVER_WAKEUPS,
+                        f"{server.wakeups:.1f}/s serving a project and the notes, "
+                        f"+{server.wakeups - base_server.wakeups:.1f}/s for the notes (budget {self.IDLE_SERVER_WAKEUPS}/s)")
+            self.record("WN.server-idle-rss", server.rss / 1024 <= self.IDLE_SERVER_RSS_MB,
+                        f"{server.rss / 1024:.1f} MB (+{(server.rss - base_server.rss) / 1024:.1f} MB for the notes; "
+                        f"budget {self.IDLE_SERVER_RSS_MB} MB)")
+
+        mark = f"QA-WN-{tok}"
+        app.send("open", str(note)); app.send("focus", "editor"); app.settle(0.5)
+        self.settle_quiet()
+        io0, t0 = self.server_io(pid), time.monotonic()
+        self.type_line(mark); app.send("save"); app.send("notes-sync")
+        landed, _ = wait_for(lambda: mark in self.hub_lines(f"{folder}/plan.md") or None, 30, 0.1)
+        synced, _ = self.notes_synced(30)
+        io1, wall = self.server_io(pid), time.monotonic() - t0
+        self.record("WN.one-write-lands", bool(landed) and bool(synced), f"{wall:.2f}s")
+        self.info("WN.one-write-wire",
+                  f"host server over {wall:.2f}s (heartbeats included): read {io1.get('rchar', 0) - io0.get('rchar', 0)} B "
+                  f"in {io1.get('syscr', 0) - io0.get('syscr', 0)} calls, wrote {io1.get('wchar', 0) - io0.get('wchar', 0)} B "
+                  f"in {io1.get('syscw', 0) - io0.get('syscw', 0)} calls (the note's own file write included)")
+
+        self.link_notes(False)
+        app.settle(2.0)
+        shutil.rmtree(self.notes_dir() / ".sync", ignore_errors=True)
+        bulk = self.notes_dir() / f"qa-wn-bulk-{tok}"
+        for index in range(2000):
+            sub = bulk / f"f{index // 100}"
+            sub.mkdir(parents=True, exist_ok=True)
+            (sub / f"note-{index}.md").write_text(f"# Note {index}\n\nA line of text about week {index % 52}.\n")
+        io0 = self.server_io(pid)
+
+        def first_link():
+            self.link_notes(True)
+            got, _ = self.notes_synced(600)
+            listed = self.host.ssh(f"find {self.HUB_NOTES}/qa-wn-bulk-{tok} -name '*.md' | wc -l").strip()
+            return f"(synced={bool(got)} on the hub={listed})"
+        self.measure_live("notes-first-link-2000", first_link, quiet_first=True)
+        io1 = self.server_io(pid)
+        self.info("WN.first-link-wire", f"host server read {io1.get('rchar', 0) - io0.get('rchar', 0)} B, "
+                                        f"wrote {io1.get('wchar', 0) - io0.get('wchar', 0)} B")
+        listed = self.host.ssh(f"find {self.HUB_NOTES}/qa-wn-bulk-{tok} -name '*.md' | wc -l").strip()
+        self.record("WN.first-link-lands", listed == "2000", f"{listed} of 2000 on the hub")
+        app.check("WN")
+
     def conflict_notices(self, key: str, timeout: float) -> tuple[list[dict], float]:
         """The conflict row posted under `key`, waited for: the row is what the
         user acts on. The count in `status` comes from the engine a refresh before
@@ -1718,6 +2075,15 @@ class Suite:
 
         if self.runs("Z"):
             self.run_fault_matrix()
+
+        if self.runs("ZN"):
+            self.run_notes_fault_matrix()
+
+        if self.runs("NC"):
+            self.run_notes_two_clients()
+
+        if self.runs("WN"):
+            self.run_notes_cost()
 
         if self.runs("G"):
             # Terminal > New in the remote project runs on its host. The host's own

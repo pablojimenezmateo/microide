@@ -462,6 +462,17 @@ std::span<const SettingSpec> BuiltinSettingSpecs() {
           .group = "Remote",
       },
       SettingSpec{
+          .id = "notes.sync_host",
+          .label = "Sync Notes With",
+          .description = "The machine whose notes every other machine syncs with, as [user@]host[:port] "
+                         "over ssh. Empty: notes stay on this machine only.",
+          .type = SettingType::String,
+          .scope = SettingScope::User,
+          .default_string = {},
+          .enum_values = {},
+          .group = "Notes",
+      },
+      SettingSpec{
           .id = "remote.ssh_command",
           .label = "ssh Command",
           .description = "The ssh client used to reach hosts, as a command line (default: ssh). "

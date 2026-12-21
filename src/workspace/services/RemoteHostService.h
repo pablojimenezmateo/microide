@@ -113,6 +113,13 @@ class RemoteHostService {
                                                            std::string* error);
   std::optional<project::ProjectLocality> LocalityFor(const project::ProjectId& id);
   project::FileWriteGate& LocalProjectWriteGate() { return local_project_write_gate_; }
+  void RouteWrites(const std::filesystem::path& tree, project::FileWriteGate& gate) {
+    local_project_write_gate_.Register(tree, gate);
+  }
+  void StopRouting(const std::filesystem::path& tree) { local_project_write_gate_.Unregister(tree); }
+  [[nodiscard]] project::remote::RemoteHostSession::Config SessionConfig(
+      const project::remote::RemoteHostTarget& target);
+  [[nodiscard]] const std::string& MachineName() const { return machine_name_; }
   void ProjectClosed(const std::filesystem::path& root);
   bool ResolveConflict(const std::filesystem::path& path, bool keep_local);
   bool ResolveAllConflicts(const std::filesystem::path& root, bool keep_local);
@@ -305,12 +312,11 @@ class RemoteHostService {
   void PublishHostChanges(const std::filesystem::path& tree, Project& entry,
                           const project::remote::MirrorSyncEngine::Status& sync);
 
-  project::remote::RemoteHostSession::Config SessionConfig(
-      const project::remote::RemoteHostTarget& target);
   Project* OpenProject(const project::remote::RemoteHostTarget& target, const std::string& host_root,
                        std::string* error);
   void ApplyProject(const std::filesystem::path& tree);
   void PostApplyProject(const std::filesystem::path& tree);
+  [[nodiscard]] project::ProjectLocality RoutedLocality(const project::remote::RemoteProject& project);
   void PublishConflictRows(const std::filesystem::path& tree, Project& entry);
   void PublishBlockedRows(const std::filesystem::path& tree, Project& entry);
   void ListHostTerminals(const std::filesystem::path& tree, Project& entry);

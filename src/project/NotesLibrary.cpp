@@ -1055,13 +1055,21 @@ NoteMoveResult MoveNote(const std::filesystem::path& note, const std::filesystem
     if (entry.stored != entry.name) {
       moved.renamed_attachments.emplace_back(entry.name, entry.stored);
     }
+    if (entry.copied) {
+      moved.copied_attachments.push_back(entry.stored);
+    }
   }
   if (!moved.renamed_attachments.empty() && text.has_value() && !IsOpen(from, open_notes)) {
     moved.rewrote_note = WriteNoteTextReplacing(to, RewriteAttachmentLinks(*text, moved.renamed_attachments));
   }
   for (const CarriedAttachment& entry : carried) {
     std::error_code removal;
-    if (entry.remove_source && !std::filesystem::remove(source_attachments / entry.name, removal)) {
+    if (!entry.remove_source) {
+      continue;
+    }
+    if (std::filesystem::remove(source_attachments / entry.name, removal)) {
+      moved.removed_from_source.push_back(entry.name);
+    } else {
       moved.left_in_source.push_back(entry.name);
     }
   }

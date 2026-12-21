@@ -318,6 +318,33 @@ void TestStartedServerServesWorkspacesAndDoesNotHoldStdio() {
          "stop removes the socket");
 }
 
+void TestTheNotesRootAndAProjectAtItsPathAreNotOneTree() {
+  ShortTempDir temp;
+  const ScopedEnvVar data_home("XDG_DATA_HOME", (temp.path() / "data").string());
+  const std::filesystem::path notes = temp.path() / "data" / "microide" / "notes";
+  std::filesystem::create_directories(notes);
+  const std::filesystem::path dir = temp.path() / "s";
+  const auto started = RunServer({"start", "--socket-dir", dir.string(), "--idle-timeout-ms", "50"});
+  Expect(started.success(), "the server starts: " + started.stdout_text + started.stderr_text);
+  Client project;
+  Client hub;
+  Expect(project.Connect(dir) && hub.Connect(dir), "two clients connect");
+  Expect(project.Ask(remote::method::kServerHello, Hello(std::filesystem::canonical(notes).string())).has_value(),
+         "the notes folder opens as a project");
+  std::optional<remote::RemotePeer::RpcError> error;
+  const auto refused = hub.Ask(remote::method::kServerHello,
+                               remote::ToJson(remote::HelloRequest{.release = "test", .named_root = "notes"}), &error);
+  Expect(!refused.has_value() && error.has_value() && error->code == remote::kErrorPathRefused &&
+             error->message.find("as a project and as the notes folder") != std::string::npos,
+         "then the same folder is not served as the notes root through the project's tree, which would list "
+         "it with the project's rules: " +
+             (error.has_value() ? error->message : std::string("accepted")));
+  project.peer.Stop();
+  hub.peer.Stop();
+  const auto stopped = RunServer({"stop", "--socket-dir", dir.string()});
+  Expect(stopped.success(), "stop: " + stopped.stdout_text + stopped.stderr_text);
+}
+
 void TestAttachStartsOnDemandAndTheServerIdlesOut() {
   ShortTempDir temp;
   const std::filesystem::path dir = temp.path() / "s";
@@ -1255,6 +1282,8 @@ void TestAPhoneRefusedWithoutAReplySaysOnlyWhatIsKnown() {
 void RegisterRemoteServerTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteServer/ADesktopFromBeforeTheProfileIsToldItIsTooOld",
           TestADesktopFromBeforeTheProfileIsToldItIsTooOld);
+  AddTest(tests, "RemoteServer/TheNotesRootAndAProjectAtItsPathAreNotOneTree",
+          TestTheNotesRootAndAProjectAtItsPathAreNotOneTree);
   AddTest(tests, "RemoteServer/AServerThatRefusesTheHelloMarksTheClientIncompatible",
           TestAServerThatRefusesTheHelloMarksTheClientIncompatible);
   AddTest(tests, "RemoteServer/APhoneOutsideTheWindowIsAnsweredAndGivenNothing",

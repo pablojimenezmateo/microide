@@ -1,4 +1,6 @@
 #include "workspace/shell/WorkspaceShell.h"
+#include "workspace/services/NotesSyncService.h"
+#include "workspace/shell/ShellGlueCache.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
 
 #include "workspace/coordinators/WorkspaceMenuCoordinator.h"
@@ -283,6 +285,7 @@ void WorkspaceShell::ApplyLiveSettings() {
     return;
   }
   last_applied_settings_revision_ = settings_revision;
+  glue_->notes_sync->Apply(GetSettingValue(kNotesSyncHostSetting).value_or(std::string()));
 
   if (const auto family = GetSettingValue("editor.font_family"); family.has_value()) {
     if (text_renderer_.SetFontFamily(*family)) {

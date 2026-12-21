@@ -3,6 +3,7 @@
 
 #include "perf/AllocationCounter.h"
 #include "project/NotesLibrary.h"
+#include "workspace/services/NotesSyncService.h"
 
 #include <array>
 #include <filesystem>
@@ -63,12 +64,33 @@ void TestNoteFolderOfRejectsAProjectFileWithoutAllocating() {
   Expect(!any, "a project file is never a note");
 }
 
+void TestAskingAboutSyncCopiesAllocatesNothingWithoutAny() {
+  workspace::NotesSyncService sync({});
+  const std::filesystem::path source = "/home/someone/projects/an-ordinary-project/src/main.cpp";
+  bool any = false;
+#if MICROIDE_PERF_HARNESS_BUILD
+  const perf::AllocationSnapshot before = perf::Allocations::Snapshot();
+#endif
+  for (int round = 0; round < 64; ++round) {
+    any = any || sync.WantsAttention(source);
+    sync.Seen(source);
+  }
+#if MICROIDE_PERF_HARNESS_BUILD
+  const perf::AllocationDelta delta = perf::Allocations::DeltaSince(before);
+  Expect(delta.allocations == 0,
+         "a file opened or listed with no copy kept costs sync nothing, got " + std::to_string(delta.allocations));
+#endif
+  Expect(!any, "without a kept copy no file wants attention");
+}
+
 }
 
 void RegisterNotesScopeAllocationTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesScope/IsInNotesAllocatesNothingOnNormalPaths", TestIsInNotesAllocatesNothingOnNormalPaths);
   AddTest(tests, "NotesScope/NoteFolderOfRejectsAProjectFileWithoutAllocating",
           TestNoteFolderOfRejectsAProjectFileWithoutAllocating);
+  AddTest(tests, "NotesScope/AskingAboutSyncCopiesAllocatesNothingWithoutAny",
+          TestAskingAboutSyncCopiesAllocatesNothingWithoutAny);
 }
 
 }

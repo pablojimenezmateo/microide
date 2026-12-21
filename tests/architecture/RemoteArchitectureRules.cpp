@@ -9,16 +9,9 @@
 
 namespace microide::tests::architecture {
 
-RuleResult CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(const std::filesystem::path& repo_root) {
-  RuleResult result;
-  result.label = "the mirror engine writes its table under its mutex and holds it over no file, host or queue work";
-  result.hard_fail = true;
-  const std::filesystem::path engine = repo_root / "src/project/remote/MirrorSyncEngine.cpp";
-  if (!RequireRuleTarget(result, engine)) {
-    return result;
-  }
-  const std::string text = ReadRuleTarget(result, engine);
-  const std::vector<bool> is_code = BuildCodeMask(text);
+namespace {
+
+std::vector<std::pair<std::size_t, std::size_t>> MutexScopes(const std::string& text, const std::vector<bool>& is_code) {
   std::vector<std::pair<std::size_t, std::size_t>> held;
   for (const std::size_t at : FindCodeLiteralOccurrences(text, "lock(mutex_)")) {
     std::size_t end = text.size();
@@ -39,10 +32,27 @@ RuleResult CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(const std::filesyste
     }
     held.emplace_back(at, end);
   }
-  const auto under_the_mutex = [&](std::size_t at) {
-    return std::any_of(held.begin(), held.end(),
-                       [at](const auto& scope) { return at > scope.first && at < scope.second; });
-  };
+  return held;
+}
+
+bool Inside(const std::vector<std::pair<std::size_t, std::size_t>>& scopes, std::size_t at) {
+  return std::any_of(scopes.begin(), scopes.end(),
+                     [at](const auto& scope) { return at > scope.first && at < scope.second; });
+}
+
+}
+
+RuleResult CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "the mirror engine writes its table under its mutex and holds it over no file, host or queue work";
+  result.hard_fail = true;
+  const std::filesystem::path engine = repo_root / "src/project/remote/MirrorSyncEngine.cpp";
+  if (!RequireRuleTarget(result, engine)) {
+    return result;
+  }
+  const std::string text = ReadRuleTarget(result, engine);
+  const std::vector<std::pair<std::size_t, std::size_t>> held = MutexScopes(text, BuildCodeMask(text));
+  const auto under_the_mutex = [&](std::size_t at) { return Inside(held, at); };
   static constexpr std::array<std::string_view, 24> kBlocking = {
       "store_.CheckLocal(",     "store_.RecordLocal(",  "store_.Save",        "store_.WritePulledHint(",
       "store_.Load(",           "HashFileContent(",     "ReadTreeFile(",      "WriteTreeFile(",
@@ -118,4 +128,74 @@ RuleResult CheckRemoteProjectLoadsItsMirrorOnTheEngine(const std::filesystem::pa
   return result;
 }
 
+
+RuleResult CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "the notes sync link holds its mutex over no session, engine, file or callback call";
+  result.hard_fail = true;
+  const std::filesystem::path link = repo_root / "src/project/remote/NotesSyncLink.cpp";
+  if (!RequireRuleTarget(result, link)) {
+    return result;
+  }
+  const std::string text = ReadRuleTarget(result, link);
+  const std::vector<std::pair<std::size_t, std::size_t>> held = MutexScopes(text, BuildCodeMask(text));
+  static constexpr std::array<std::string_view, 11> kBlocking = {
+      "session_->",   "engine->engine->", "workspace_->",   "std::filesystem::", "MirrorStore",   "HubRecord(",
+      "callbacks_.",  "Changed()",        "worker_.",       "job()",             "PushWaiting(",
+  };
+  for (const std::string_view blocking : kBlocking) {
+    for (const std::size_t at : FindCodeLiteralOccurrences(text, blocking)) {
+      if (Inside(held, at)) {
+        result.violations.push_back(Violation{
+            .path = link,
+            .line = LineNumberAt(text, at),
+            .message = std::string(blocking) +
+                       " runs while mutex_ is held: the shell thread takes that mutex to queue a save and to "
+                       "read the status line, so the window waits for this. Copy what is needed under the lock "
+                       "and call after it."});
+      }
+    }
+  }
+  if (held.empty()) {
+    result.missing_targets.push_back(Violation{
+        .path = link, .line = 0, .message = "NotesSyncLink.cpp no longer locks mutex_; the rule scans nothing"});
+  }
+  return result;
+}
+
+RuleResult CheckNotesSyncServiceReachesSyncOnlyThroughItsLink(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "the notes sync service takes operations, not the shell, and reaches the hub only through its link";
+  result.hard_fail = true;
+  bool calls_the_link = false;
+  for (const std::string_view name : {std::string_view("NotesSyncService.h"), std::string_view("NotesSyncService.cpp")}) {
+    const std::filesystem::path service = repo_root / "src/workspace/services" / name;
+    if (!RequireRuleTarget(result, service)) {
+      return result;
+    }
+    const std::string text = ReadRuleTarget(result, service);
+    calls_the_link = calls_the_link || !FindCodeLiteralOccurrences(text, "link_->").empty();
+    static constexpr std::array<std::string_view, 6> kReaches = {
+        "WorkspaceShell", "MirrorSyncEngine", "MirrorStore", "RemoteWorkspace", "RemoteHostSession", "Flush",
+    };
+    for (const std::string_view reach : kReaches) {
+      for (const std::size_t at : FindCodeLiteralOccurrences(text, reach)) {
+        result.violations.push_back(Violation{
+            .path = service,
+            .line = LineNumberAt(text, at),
+            .message = std::string(reach) +
+                       " in the notes sync service: it runs on the shell thread, so the session, engine and "
+                       "store stay behind NotesSyncLink, whose worker does their blocking work, and the shell "
+                       "reaches the service through Operations."});
+      }
+    }
+  }
+  if (!calls_the_link) {
+    result.missing_targets.push_back(Violation{
+        .path = repo_root / "src/workspace/services/NotesSyncService.cpp",
+        .line = 0,
+        .message = "NotesSyncService no longer calls link_->; the rule guards nothing"});
+  }
+  return result;
+}
 }

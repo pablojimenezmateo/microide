@@ -42,8 +42,7 @@ void RunProcessLauncherRuleFixtures();
 void RunGitLayerLocalityRuleFixtures();
 
 void RunWriteGateRuleFixtures();
-void RunMirrorEngineMutexRuleFixtures();
-void RunRemoteProjectLoadRuleFixtures();
+void RunRemoteRuleFixtures();
 
 void RunHintSeparatorRuleFixtures();
 void RunSideNameRuleFixtures();

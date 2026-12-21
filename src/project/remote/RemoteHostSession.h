@@ -14,6 +14,7 @@
 #include <thread>
 #include <vector>
 
+#include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteConnection.h"
 
 namespace microide::project::remote {
@@ -80,6 +81,7 @@ class RemoteHostSession {
     std::function<std::filesystem::path(std::string_view arch)> server_binary;
     std::string release;
     std::string workspace_root;
+    std::string named_root;
     std::chrono::milliseconds min_backoff{1000};
     std::chrono::milliseconds max_backoff{30000};
     std::chrono::milliseconds auth_poll{500};
@@ -94,6 +96,7 @@ class RemoteHostSession {
     std::string message;
     std::string error;
     bool install_failed = false;
+    std::optional<NamedRoot> named_root;
   };
   using Listener = std::function<void(const Status&)>;
 
@@ -169,6 +172,7 @@ class RemoteHostSession {
   Wake pending_ = Wake::None;
   std::string disconnect_reason_;
   Status status_;
+  std::optional<NamedRoot> named_root_;
   std::thread thread_;
 };
 

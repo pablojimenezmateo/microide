@@ -8,6 +8,8 @@
 
 namespace microide::tests::architecture {
 
+namespace {
+
 void RunMirrorEngineMutexRuleFixtures() {
   TemporaryDirectory dir;
   const std::filesystem::path& root = dir.path();
@@ -88,4 +90,67 @@ void RunRemoteProjectLoadRuleFixtures() {
          "a project that no longer asks the engine to load must report a missing target");
 }
 
+
+void RunNotesSyncRuleFixtures() {
+  TemporaryDirectory dir;
+  const std::filesystem::path& root = dir.path();
+  const auto link = root / "src/project/remote/NotesSyncLink.cpp";
+  Expect(!CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork(root).missing_targets.empty(),
+         "a tree without the link must report a missing target");
+  WriteFile(link,
+            "void L::Refuse(std::string reason) {\n"
+            "  {\n"
+            "    std::lock_guard lock(mutex_);\n"
+            "    refusal_ = reason;\n"
+            "  }\n"
+            "  session_->Disconnect(std::move(reason));\n"
+            "}\n");
+  Expect(CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork(root).violations.empty() &&
+             CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork(root).missing_targets.empty(),
+         "a session call after the locked block must pass");
+  WriteFile(link,
+            "void L::Refuse(std::string reason) {\n"
+            "  std::lock_guard lock(mutex_);\n"
+            "  refusal_ = reason;\n"
+            "  if (const std::shared_ptr<Engine> engine = engine_) {\n"
+            "    engine->engine->Flush();\n"
+            "  }\n"
+            "  session_->Disconnect(std::move(reason));\n"
+            "}\n");
+  Expect(CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork(root).violations.size() == 2,
+         "an engine flush and a session call under the mutex must both be flagged");
+  WriteFile(link, "void L::Refuse() { session_->Disconnect(); }\n");
+  Expect(!CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork(root).missing_targets.empty(),
+         "a link that no longer locks must report a missing target");
+
+  const auto header = root / "src/workspace/services/NotesSyncService.h";
+  const auto service = root / "src/workspace/services/NotesSyncService.cpp";
+  Expect(!CheckNotesSyncServiceReachesSyncOnlyThroughItsLink(root).missing_targets.empty(),
+         "a tree without the service must report a missing target");
+  WriteFile(header, "class NotesSyncService { explicit NotesSyncService(Operations operations); };\n");
+  WriteFile(service, "void NotesSyncService::SyncNow() { if (link_ != nullptr) { link_->SyncNow(); } }\n");
+  Expect(CheckNotesSyncServiceReachesSyncOnlyThroughItsLink(root).violations.empty() &&
+             CheckNotesSyncServiceReachesSyncOnlyThroughItsLink(root).missing_targets.empty(),
+         "a service built from operations that calls its link must pass");
+  WriteFile(header, "class NotesSyncService { explicit NotesSyncService(WorkspaceShell& shell); };\n");
+  WriteFile(service,
+            "void NotesSyncService::SyncNow() {\n"
+            "  link_->SyncNow();\n"
+            "  engine_->Flush();\n"
+            "}\n");
+  Expect(CheckNotesSyncServiceReachesSyncOnlyThroughItsLink(root).violations.size() == 2,
+         "a service taking the shell and a flush on the shell thread must both be flagged");
+  WriteFile(header, "class NotesSyncService {};\n");
+  WriteFile(service, "void NotesSyncService::SyncNow() {}\n");
+  Expect(!CheckNotesSyncServiceReachesSyncOnlyThroughItsLink(root).missing_targets.empty(),
+         "a service that no longer calls its link must report a missing target");
+}
+
+}
+
+void RunRemoteRuleFixtures() {
+  RunMirrorEngineMutexRuleFixtures();
+  RunRemoteProjectLoadRuleFixtures();
+  RunNotesSyncRuleFixtures();
+}
 }

@@ -1,0 +1,507 @@
+#include "project/remote/NotesSyncLink.h"
+
+#include <algorithm>
+#include <system_error>
+#include <utility>
+
+#include "persistence/PersistedRecordReader.h"
+#include "persistence/PersistedRecordWriter.h"
+#include "project/NotesLibrary.h"
+#include "project/NotesSyncPolicy.h"
+#include "project/remote/NotesHubRecord.h"
+#include "project/remote/RemoteManifest.h"
+#include "project/remote/RemoteProtocol.h"
+
+namespace microide::project::remote {
+
+namespace {
+
+std::filesystem::path HubRecordPath(const std::filesystem::path& notes) {
+  return notes / notes::kSyncFolderName / "hub";
+}
+
+std::optional<HubIdentity> ReadHubRecord(const std::filesystem::path& notes) {
+  const auto read = persistence::PersistedRecordReader::ReadFile(HubRecordPath(notes));
+  if (!read.has_value()) {
+    return std::nullopt;
+  }
+  return DecodeHubRecord(std::string_view(reinterpret_cast<const char*>(read->body.data()), read->body.size()));
+}
+
+bool WriteHubRecord(const std::filesystem::path& notes, const HubIdentity& hub) {
+  const std::string body = EncodeHubRecord(hub);
+  return persistence::PersistedRecordWriter::WriteFile(
+      HubRecordPath(notes), std::span<const std::byte>(reinterpret_cast<const std::byte*>(body.data()), body.size()),
+      0);
+}
+
+}
+
+void PushDebounce::Note(std::string path, Clock::time_point now) { due_[std::move(path)] = now + delay_; }
+
+std::vector<std::string> PushDebounce::Due(Clock::time_point now) {
+  std::vector<std::string> due;
+  for (auto it = due_.begin(); it != due_.end();) {
+    if (it->second <= now) {
+      due.push_back(it->first);
+      it = due_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  return due;
+}
+
+std::vector<std::string> PushDebounce::TakeAll() {
+  std::vector<std::string> all;
+  all.reserve(due_.size());
+  for (auto& [path, when] : due_) {
+    all.push_back(path);
+  }
+  due_.clear();
+  return all;
+}
+
+std::optional<PushDebounce::Clock::time_point> PushDebounce::Next() const {
+  std::optional<Clock::time_point> next;
+  for (const auto& [path, when] : due_) {
+    if (!next.has_value() || when < *next) {
+      next = when;
+    }
+  }
+  return next;
+}
+
+FileWriteGate::Result NotesSyncLink::Gate::WriteText(const std::filesystem::path& path, std::string_view text,
+                                                     Signature signature, util::WriteTarget target) {
+  if (const std::shared_ptr<Engine> engine = link_.CurrentEngine()) {
+    return engine->gate->WriteText(path, text, signature, target);
+  }
+  return LocalFileWriteGate().WriteText(path, text, signature, target);
+}
+
+FileWriteGate::TreeResult NotesSyncLink::Gate::ApplyTreeOps(std::span<const TreeOp> ops) {
+  if (const std::shared_ptr<Engine> engine = link_.CurrentEngine()) {
+    return engine->gate->ApplyTreeOps(ops);
+  }
+  return LocalFileWriteGate().ApplyTreeOps(ops);
+}
+
+void NotesSyncLink::Gate::DisposeStaged(std::span<const std::filesystem::path> staged) {
+  LocalFileWriteGate().DisposeStaged(staged);
+}
+
+NotesSyncLink::NotesSyncLink(Config config, Callbacks callbacks)
+    : config_(std::move(config)),
+      callbacks_(std::move(callbacks)),
+      host_(config_.session.target.Display()),
+      debounce_(config_.push_delay) {
+  config_.session.named_root = std::string(kNotesRootName);
+  config_.session.workspace_root.clear();
+}
+
+NotesSyncLink::~NotesSyncLink() {
+  Quit();
+  session_.reset();
+  std::shared_ptr<Engine> engine;
+  {
+    std::lock_guard lock(mutex_);
+    engine = std::exchange(engine_, nullptr);
+  }
+  if (engine != nullptr) {
+    engine->engine->Flush();
+  }
+  engine.reset();
+  workspace_.reset();
+}
+
+void NotesSyncLink::Quit() {
+  {
+    std::lock_guard lock(mutex_);
+    if (closing_) {
+      return;
+    }
+    closing_ = true;
+  }
+  worker_.request_stop();
+  if (worker_.joinable()) {
+    worker_.join();
+  }
+  std::vector<std::function<void()>> leftover;
+  {
+    std::lock_guard lock(mutex_);
+    leftover.swap(jobs_);
+  }
+  for (std::function<void()>& job : leftover) {
+    job();
+  }
+  PushWaiting();
+  if (const std::shared_ptr<Engine> engine = CurrentEngine()) {
+    (void)engine->engine->FlushFor(config_.quit_budget);
+  }
+}
+
+void NotesSyncLink::Start() {
+  session_ = std::make_unique<RemoteHostSession>(
+      config_.session, [this](const RemoteHostSession::Status& status) { OnSessionStatus(status); });
+  workspace_ = std::make_unique<RemoteWorkspace>(session_->connection());
+  worker_ = std::jthread([this](const std::stop_token& stop) { RunWorker(stop); });
+}
+
+bool NotesSyncLink::Closing() const {
+  std::lock_guard lock(mutex_);
+  return closing_;
+}
+
+std::shared_ptr<NotesSyncLink::Engine> NotesSyncLink::CurrentEngine() const {
+  std::lock_guard lock(mutex_);
+  return engine_;
+}
+
+std::shared_ptr<NotesSyncLink::Engine> NotesSyncLink::OpenEngine(std::string* error) {
+  auto engine = std::make_shared<Engine>(
+      MirrorStore::UserTree{.tree = config_.notes, .meta = config_.notes / notes::kSyncFolderName});
+  if (!engine->store.EnsureDirectories(error)) {
+    return nullptr;
+  }
+  engine->engine = std::make_unique<MirrorSyncEngine>(
+      *workspace_, engine->store, notes::NotesSyncOptions(config_.machine_name, config_.notes),
+      MirrorSyncEngine::Callbacks{
+          .changed = [this]() { OnEngineChanged(); },
+          .materialized =
+              [this](const std::vector<std::string>& paths) {
+                if (!Closing() && callbacks_.materialized) {
+                  callbacks_.materialized(paths);
+                }
+              },
+          .kept_twice =
+              [this](const std::string& path, const std::string& copy) {
+                if (!Closing() && callbacks_.kept_twice) {
+                  callbacks_.kept_twice(path, copy);
+                }
+              },
+      });
+  engine->engine->LoadStore();
+  engine->gate = std::make_unique<MirrorWriteGate>(engine->store, *engine->engine,
+                                                   [this](std::string relative) { Queue(std::move(relative)); });
+  std::lock_guard lock(mutex_);
+  engine_ = engine;
+  return engine;
+}
+
+void NotesSyncLink::OpenIfLinked() {
+  std::error_code linked_error;
+  if (!std::filesystem::is_directory(config_.notes / notes::kSyncFolderName, linked_error)) {
+    return;
+  }
+  std::string error;
+  if (OpenEngine(&error) == nullptr) {
+    Refuse(std::move(error));
+    Changed();
+  }
+}
+
+void NotesSyncLink::RunWorker(const std::stop_token& stop) {
+  if (stop.stop_requested()) {
+    return;
+  }
+  own_machine_id_ = config_.machine_id ? config_.machine_id() : std::string();
+  OpenIfLinked();
+  session_->Connect();
+  for (;;) {
+    std::vector<std::function<void()>> jobs;
+    std::vector<std::string> due;
+    {
+      std::unique_lock lock(mutex_);
+      const std::uint64_t seen = wakes_;
+      const auto woken = [this, seen] { return wakes_ != seen || !jobs_.empty(); };
+      if (const std::optional<PushDebounce::Clock::time_point> next = debounce_.Next()) {
+        (void)woken_.wait_until(lock, stop, *next, woken);
+      } else {
+        (void)woken_.wait(lock, stop, woken);
+      }
+      if (stop.stop_requested()) {
+        return;
+      }
+      jobs.swap(jobs_);
+      due = debounce_.Due(PushDebounce::Clock::now());
+    }
+    for (std::function<void()>& job : jobs) {
+      job();
+    }
+    Push(due);
+    if (!jobs.empty() || !due.empty()) {
+      Changed();
+    }
+  }
+}
+
+void NotesSyncLink::Post(std::function<void()> job) {
+  {
+    std::lock_guard lock(mutex_);
+    jobs_.push_back(std::move(job));
+    ++wakes_;
+  }
+  woken_.notify_all();
+}
+
+void NotesSyncLink::OnSessionStatus(const RemoteHostSession::Status& status) {
+  {
+    std::lock_guard lock(mutex_);
+    if (closing_) {
+      return;
+    }
+    session_state_ = status.state;
+    session_error_ = status.error;
+  }
+  if (status.state == RemoteHostSession::State::Ready) {
+    const std::optional<std::string> refusal =
+        status.named_root.has_value()
+            ? notes::HubRefusal(*status.named_root, host_, own_machine_id_, config_.notes)
+            : std::optional<std::string>("The hub did not serve its notes folder.");
+    if (refusal.has_value()) {
+      Refuse(*refusal);
+      Changed();
+      return;
+    }
+    {
+      std::lock_guard lock(mutex_);
+      refusal_.clear();
+    }
+    std::string error;
+    const std::shared_ptr<Engine> engine = EngineFor(*status.named_root, &error);
+    if (engine == nullptr) {
+      Refuse(std::move(error));
+      Changed();
+      return;
+    }
+    bool native = false;
+    (void)workspace_->SubscribeWatch(engine->engine->WatchSink(), &native, &error);
+    engine->engine->RequestSync();
+  }
+  Changed();
+}
+
+std::shared_ptr<NotesSyncLink::Engine> NotesSyncLink::EngineFor(const NamedRoot& named, std::string* error) {
+  const HubIdentity hub{.machine_id = named.machine_id, .path = named.path};
+  const std::optional<HubIdentity> recorded = ReadHubRecord(config_.notes);
+  std::shared_ptr<Engine> engine = CurrentEngine();
+  if (engine != nullptr && recorded.has_value() && *recorded != hub) {
+    {
+      std::lock_guard lock(mutex_);
+      engine_.reset();
+    }
+    engine->engine->Flush();
+    engine.reset();
+    MirrorStore previous(MirrorStore::UserTree{.tree = config_.notes, .meta = config_.notes / notes::kSyncFolderName});
+    const std::optional<std::filesystem::path> aside = previous.SetStateAside(MirrorStore::AsideReason::OtherHub, error);
+    if (!aside.has_value()) {
+      return nullptr;
+    }
+    std::lock_guard lock(mutex_);
+    other_hub_set_aside_ = aside->string();
+  }
+  if (engine == nullptr) {
+    engine = OpenEngine(error);
+  }
+  if (engine != nullptr && recorded != std::optional(hub) && !WriteHubRecord(config_.notes, hub)) {
+    *error = "cannot write " + HubRecordPath(config_.notes).string();
+    return nullptr;
+  }
+  return engine;
+}
+
+void NotesSyncLink::OnEngineChanged() {
+  const std::shared_ptr<Engine> engine = CurrentEngine();
+  if (engine == nullptr || Closing()) {
+    Changed();
+    return;
+  }
+  const MirrorSyncEngine::Status status = engine->engine->status();
+  bool forged = false;
+  {
+    std::lock_guard lock(mutex_);
+    if (status.listing_failures != listing_failures_seen_) {
+      listing_failures_seen_ = status.listing_failures;
+      forged = status.error.find(kPathOutsideRootError) != std::string::npos;
+    }
+  }
+  if (forged) {
+    Refuse(std::string(kForgedListing));
+  }
+  Changed();
+}
+
+void NotesSyncLink::Refuse(std::string reason) {
+  {
+    std::lock_guard lock(mutex_);
+    refusal_ = reason;
+  }
+  session_->Disconnect(std::move(reason));
+}
+
+void NotesSyncLink::Queue(std::string relative) {
+  {
+    std::lock_guard lock(mutex_);
+    if (session_state_ == RemoteHostSession::State::Ready && refusal_.empty()) {
+      debounce_.Note(std::move(relative), PushDebounce::Clock::now());
+      ++wakes_;
+      woken_.notify_all();
+      return;
+    }
+  }
+  if (const std::shared_ptr<Engine> engine = CurrentEngine()) {
+    engine->engine->NotifyLocalWrite(std::move(relative));
+  }
+}
+
+void NotesSyncLink::Wrote(const std::filesystem::path& path) {
+  Post([this, path]() {
+    if (const std::shared_ptr<Engine> engine = CurrentEngine()) {
+      if (std::optional<std::string> relative = engine->gate->HostRelative(path)) {
+        Queue(std::move(*relative));
+      }
+    }
+  });
+}
+
+void NotesSyncLink::Applied(std::span<const FileWriteGate::TreeOp> ops) {
+  Post([this, ops = std::vector<FileWriteGate::TreeOp>(ops.begin(), ops.end())]() {
+    if (const std::shared_ptr<Engine> engine = CurrentEngine()) {
+      engine->gate->NotifyApplied(ops);
+    }
+  });
+}
+
+void NotesSyncLink::ExpectChanges(std::vector<std::filesystem::path> paths) const {
+  if (const std::shared_ptr<Engine> engine = CurrentEngine()) {
+    engine->gate->ExpectChanges(paths);
+  }
+}
+
+void NotesSyncLink::SettleChanges(std::vector<std::filesystem::path> paths) {
+  Post([this, paths = std::move(paths)]() {
+    if (const std::shared_ptr<Engine> engine = CurrentEngine()) {
+      engine->gate->SettleChanges(paths);
+    }
+  });
+}
+
+void NotesSyncLink::Push(const std::vector<std::string>& paths) const {
+  if (paths.empty()) {
+    return;
+  }
+  if (const std::shared_ptr<Engine> engine = CurrentEngine()) {
+    for (const std::string& path : paths) {
+      engine->engine->NotifyLocalWrite(path);
+    }
+  }
+}
+
+void NotesSyncLink::PushWaiting() {
+  std::vector<std::string> waiting;
+  {
+    std::lock_guard lock(mutex_);
+    waiting = debounce_.TakeAll();
+  }
+  Push(waiting);
+}
+
+void NotesSyncLink::SyncNow() {
+  {
+    std::lock_guard lock(mutex_);
+    refusal_.clear();
+  }
+  Post([this]() {
+    PushWaiting();
+    RequestSyncIfReady();
+  });
+  session_->Connect();
+  Changed();
+}
+
+void NotesSyncLink::Rescan() {
+  Post([this]() { RequestSyncIfReady(); });
+}
+
+void NotesSyncLink::RequestSyncIfReady() const {
+  bool ready = false;
+  {
+    std::lock_guard lock(mutex_);
+    ready = refusal_.empty() && session_state_ == RemoteHostSession::State::Ready;
+  }
+  if (const std::shared_ptr<Engine> engine = CurrentEngine(); ready && engine != nullptr) {
+    engine->engine->RequestSync();
+  }
+}
+
+void NotesSyncLink::KeepHeldDeletes() {
+  if (const std::shared_ptr<Engine> engine = CurrentEngine()) {
+    engine->engine->KeepHeldDeletes();
+  }
+}
+
+void NotesSyncLink::ApproveHeldDeletes() {
+  if (const std::shared_ptr<Engine> engine = CurrentEngine()) {
+    engine->engine->ApproveHeldDeletes();
+  }
+}
+
+NotesSyncLink::Status NotesSyncLink::status() const {
+  std::shared_ptr<Engine> engine;
+  Status out;
+  RemoteHostSession::State session = RemoteHostSession::State::Disconnected;
+  std::string session_error;
+  std::string refusal;
+  {
+    std::lock_guard lock(mutex_);
+    engine = engine_;
+    session = session_state_;
+    session_error = session_error_;
+    refusal = refusal_;
+    out.other_hub_set_aside = other_hub_set_aside_;
+    out.waiting = debounce_.size();
+  }
+  MirrorSyncEngine::Status synced;
+  if (engine != nullptr) {
+    synced = engine->engine->status();
+    out.waiting += synced.dirty + synced.tree_ops_waiting;
+    out.held_deletes = synced.held_deletes;
+    out.refused_hub_paths = synced.refused_host_paths;
+    out.first_refused_hub_path = synced.first_refused_host_path;
+    out.trash_error = synced.trash_error;
+    out.state_set_aside = synced.state_set_aside;
+  }
+  using SessionState = RemoteHostSession::State;
+  if (!refusal.empty()) {
+    out.state = State::Stopped;
+    out.reason = std::move(refusal);
+  } else if (session == SessionState::Ready) {
+    if (synced.syncing || !synced.synced_once) {
+      out.state = State::Syncing;
+    } else if (!synced.error.empty()) {
+      out.state = State::Stopped;
+      out.reason = synced.error;
+    } else {
+      out.state = out.waiting == 0 ? State::Synced : State::Syncing;
+    }
+  } else if (session == SessionState::NeedsAuth) {
+    out.state = State::Stopped;
+    out.reason = "Sign in to " + host_ + " to sync notes.";
+  } else if (session == SessionState::Connecting || session == SessionState::StartingServer ||
+             session == SessionState::Installing || (session == SessionState::Disconnected && session_error.empty())) {
+    out.state = State::Syncing;
+  } else {
+    out.state = State::Offline;
+    out.reason = std::move(session_error);
+  }
+  return out;
+}
+
+void NotesSyncLink::Changed() const {
+  if (!Closing() && callbacks_.changed) {
+    callbacks_.changed();
+  }
+}
+
+}

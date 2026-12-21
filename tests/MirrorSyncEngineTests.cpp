@@ -1155,6 +1155,18 @@ void TestMirrorAParkedRenameRemembersWhereItCameFrom() {
   const auto details = [&] { return session.engine->ConflictDetails(); };
   Expect(details().size() == 1 && details()[0].path == "dir/r.txt" && details()[0].renamed_from == "dir/a.txt",
          "the parked copy says it was renamed from dir/a.txt");
+  Expect(session.store->Find("dir/r.txt") != nullptr &&
+             session.store->Find("dir/r.txt")->base == std::optional(util::HashContent("base\n")),
+         "it keeps the version both sides agreed on before the rename");
+  Expect(!details()[0].on_host, "and is not on the remote under its new name, so there is no remote side to merge");
+  std::promise<std::string> merge_answer;
+  session.engine->FetchMergeSides("dir/r.txt", [&](std::optional<remote::MirrorSyncEngine::MergeSides> sides,
+                                                   std::string error) {
+    merge_answer.set_value(sides.has_value() ? std::string("three-way") : error);
+  });
+  const std::string answer = merge_answer.get_future().get();
+  Expect(answer.find("no longer exists") != std::string::npos,
+         "a merge asked of the engine finds no remote copy, as before: " + answer);
   session.Connect();
   Expect(details().size() == 1 && details()[0].renamed_from == "dir/a.txt", "and still does after a restart");
   session.engine->ResolveConflict("dir/r.txt", remote::MirrorSyncEngine::Resolution::KeepLocal);
@@ -1163,6 +1175,22 @@ void TestMirrorAParkedRenameRemembersWhereItCameFrom() {
          "Keep Local puts the renamed copy on the host");
   Expect(session.store->Find("dir/r.txt") != nullptr && session.store->Find("dir/r.txt")->renamed_from.empty(),
          "and the settled entry forgets the rename");
+}
+
+void TestMirrorAProjectHoldsMoreThanOneHundredRemovals(std::size_t removed, bool held) {
+  MirrorSession session;
+  for (int i = 0; i < 200; ++i) {
+    WriteFile(session.host / ("f" + std::to_string(i)), "x\n");
+  }
+  session.Connect();
+  session.Sync();
+  for (std::size_t i = 0; i < removed; ++i) {
+    std::filesystem::remove(session.host / ("f" + std::to_string(i)));
+  }
+  session.Sync();
+  Expect((session.engine->status().held_deletes != 0) == held,
+         std::to_string(removed) + " of 200 removed on the remote: " +
+             std::to_string(session.engine->status().held_deletes) + " held");
 }
 
 void TestMirrorEveryResolutionOfEveryConflictShape() {
@@ -2041,6 +2069,10 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorTakeRemoteFollowsAFileTheHostMovedAway);
   AddTest(tests, "MirrorSyncEngine/ASaveIntoADirectoryTheHostMovedAwayIsAConflict",
           TestMirrorASaveIntoADirectoryTheHostMovedAwayIsAConflict);
+  AddTest(tests, "MirrorSyncEngine/AProjectDoesNotHoldOneHundredRemovals",
+          [] { TestMirrorAProjectHoldsMoreThanOneHundredRemovals(100, false); });
+  AddTest(tests, "MirrorSyncEngine/AProjectHoldsOneHundredAndOneRemovals",
+          [] { TestMirrorAProjectHoldsMoreThanOneHundredRemovals(101, true); });
   AddTest(tests, "MirrorSyncEngine/AParkedRenameRemembersWhereItCameFrom",
           TestMirrorAParkedRenameRemembersWhereItCameFrom);
   AddTest(tests, "MirrorSyncEngine/EveryResolutionOfEveryConflictShape",

@@ -1,4 +1,6 @@
 #include "workspace/shell/WorkspaceShell.h"
+#include "workspace/services/NotesSyncService.h"
+#include "workspace/shell/ShellGlueCache.h"
 
 #include "platform/WallClockAlarm.h"
 
@@ -71,6 +73,7 @@ void WorkspaceShell::SetStartupOptions(WorkspaceStartupOptions options) {
 WorkspaceShell::~WorkspaceShell() {
   glue_->note_reminder_alarm.reset();
   glue_->notes_service.reset();
+  glue_->notes_sync.reset();
   project_background_executor_.Shutdown();
   interactive_background_executor_.Shutdown();
   media_background_executor_.Shutdown();

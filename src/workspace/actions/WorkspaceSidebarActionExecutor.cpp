@@ -17,6 +17,7 @@
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
 #include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesService.h"
+#include "workspace/services/NotesSyncService.h"
 #include "workspace/services/TerminalPanelService.h"
 
 namespace microide::workspace {
@@ -171,6 +172,21 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
       }
       return DispatchResult::Handled;
     }
+    case ActionId::NoteHistory: {
+      if (!args.empty()) {
+        std::string refusal = context_.OpenNoteVersion(std::filesystem::path(args.front()));
+        if (!refusal.empty()) {
+          return reject(std::move(refusal));
+        }
+        return DispatchResult::Handled;
+      }
+      const std::optional<std::filesystem::path> note = context_.NoteReminderTarget();
+      if (!note.has_value()) {
+        return reject("Select a note first");
+      }
+      context_.OpenNoteHistoryPicker(*note);
+      return DispatchResult::Handled;
+    }
     case ActionId::RemoveNoteReminder: {
       const std::optional<std::filesystem::path> note = context_.NoteReminderTarget();
       if (!note.has_value()) {
@@ -197,6 +213,18 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
       }
       return DispatchResult::Handled;
     }
+    case ActionId::SyncNotes:
+      if (!context_.notes_sync().On()) {
+        return reject("Notes sync is off: set notes.sync_host to the hub");
+      }
+      context_.notes_sync().SyncNow();
+      return DispatchResult::Handled;
+    case ActionId::ApproveHeldNotes:
+      context_.notes_sync().ApproveHeldDeletes();
+      return DispatchResult::Handled;
+    case ActionId::KeepHeldNotes:
+      context_.notes_sync().KeepHeldDeletes();
+      return DispatchResult::Handled;
     case ActionId::SidebarShow: {
       const SidebarViewRequest request = context_.ParseSidebarViewRequest(args);
       if (request.view.has_value()) {

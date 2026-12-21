@@ -30,8 +30,31 @@ namespace microide::project::remote {
 
 class MirrorSyncEngine {
  public:
+  struct ConflictSides {
+    std::string path;
+    std::optional<std::string> base;
+    std::optional<std::string> local;
+    std::optional<std::string> host;
+  };
+
+  struct Settlement {
+    enum class Kind { Park, Merged, KeepBoth, KeepLocal, TakeHost };
+    Kind kind = Kind::Park;
+    std::string merged;
+  };
+
+  struct Policy {
+    std::function<Settlement(const ConflictSides& sides)> settle_conflict;
+    std::function<std::string(std::string_view path, int attempt)> name_conflict_copy;
+    bool trash_pulled_deletes = false;
+    bool follow_host_renames = false;
+    bool unreadable_state_relinks = false;
+    std::function<void(std::string_view path, const std::filesystem::path& file)> before_replace;
+  };
+
   struct Options {
-    std::size_t mass_delete_min_rows = 100;
+    Policy policy;
+    std::size_t mass_delete_min_rows = 101;
     double mass_delete_fraction = 0.25;
     std::size_t pull_batch_files = 64;
     std::uint64_t pull_batch_bytes = 1024 * 1024;
@@ -61,8 +84,14 @@ class MirrorSyncEngine {
     std::size_t conflicts = 0;
     std::size_t blocked = 0;
     std::size_t held_deletes = 0;
+    std::size_t tree_ops_waiting = 0;
+    std::uint64_t listing_failures = 0;
     std::size_t unreadable = 0;
     std::string first_unreadable;
+    std::string state_set_aside;
+    std::string trash_error;
+    std::size_t refused_host_paths = 0;
+    std::string first_refused_host_path;
     std::size_t pulled_as_delta = 0;
     std::size_t pulled_from_store = 0;
     std::size_t host_changes = 0;
@@ -87,6 +116,7 @@ class MirrorSyncEngine {
   struct Callbacks {
     std::function<void()> changed;
     std::function<void(const std::vector<std::string>& paths)> materialized;
+    std::function<void(const std::string& path, const std::string& copy)> kept_twice;
   };
 
   MirrorSyncEngine(RemoteWorkspace& workspace, MirrorStore& store, Options options,
@@ -111,6 +141,8 @@ class MirrorSyncEngine {
     std::string new_path;
   };
   void NotifyLocalTreeOps(std::vector<LocalTreeOp> ops);
+  void ExpectLocalChanges(std::vector<std::string> paths);
+  void SettleLocalChanges(std::vector<std::string> paths);
   enum class Resolution { KeepLocal, TakeRemote };
   void ResolveConflict(std::string path, Resolution resolution,
                        std::optional<util::ContentHash> expect_host = std::nullopt);
@@ -142,6 +174,7 @@ class MirrorSyncEngine {
   };
   std::vector<Conflict> ConflictDetails() const;
   void ApproveHeldDeletes();
+  void KeepHeldDeletes();
   std::vector<HostChange> HostChanges() const;
   HostChangeTally HostChangesSince(std::uint64_t sequence) const;
   void ClearHostChanges();
@@ -154,6 +187,7 @@ class MirrorSyncEngine {
   project::SharedPendingPaths PendingPaths() const;
   static constexpr std::chrono::milliseconds kPendingInterval{500};
   void Flush();
+  bool FlushFor(std::chrono::milliseconds limit);
   void PersistNow();
 
  private:
@@ -169,6 +203,7 @@ class MirrorSyncEngine {
     std::filesystem::path aside;
     MirrorStore::Entry entry;
     std::chrono::steady_clock::time_point at;
+    bool trashed = false;
   };
 
   struct Plan {
@@ -223,11 +258,26 @@ class MirrorSyncEngine {
   std::filesystem::path IncomingDirectory() const { return store_.meta() / "incoming"; }
   std::filesystem::path NextIncomingFile();
   void ReconcileMissingPulls(const std::vector<std::string>& paths);
+  bool RefusesHostPath(std::string_view path) const;
+  void DropRefusedHostPaths(std::vector<ManifestRow>& rows, std::vector<std::string>* deleted);
+  using RemovedByBase = std::map<util::ContentHash, std::vector<std::string>>;
+  RemovedByBase RemovedFromHost(const std::vector<ManifestRow>& rows, const std::vector<std::string>* deleted) const;
+  void FollowHostRenames(const std::vector<ManifestRow>& rows, const RemovedByBase& gone);
+  void CarryToHostRename(const std::string& from, const std::string& to);
+  bool RenameOnHostFirst(const std::string& path, const MirrorStore::Entry& entry);
+  bool FollowedAHostRename(const std::string& path);
+  void NoteTrashFailure(std::string error);
+  void SettleConflicts();
+  void SettleConflict(const std::string& path);
+  bool WriteMerged(const std::string& path, const util::ContentHash& local, const std::string& merged);
+  std::optional<std::string> KeepLocalCopy(const std::string& path, const std::string& bytes);
   bool TreeOpNow(const LocalTreeOp& op);
   void DrainTreeOps();
   void AdoptUntrackedLocalFiles();
+  void KeepReplaced(std::string_view path, const Precondition& expect) const;
   void ResolveNow(const std::string& path, Resolution resolution,
-                  const std::optional<util::ContentHash>& expect_host);
+                  const std::optional<util::ContentHash>& expect_host,
+                  const Precondition& expect_local = Precondition::Anything());
   std::optional<RemoteWorkspace::FetchedObject> FetchCurrent(const std::string& path, std::string* error);
   std::optional<std::filesystem::path> WriteCopy(std::string_view subdir, const std::string& path,
                                                  std::string_view bytes, std::string* error);
@@ -247,8 +297,11 @@ class MirrorSyncEngine {
   Options options_;
   Callbacks callbacks_;
 
+  [[nodiscard]] bool ExpectsLocalChange(std::string_view path) const;
+
   mutable std::mutex mutex_;
   Status status_;
+  std::vector<std::string> expected_local_changes_;
   std::set<std::string, std::less<>> held_deletes_;
   std::chrono::steady_clock::time_point held_at_{};
   std::optional<std::chrono::steady_clock::time_point> repository_moved_at_;
