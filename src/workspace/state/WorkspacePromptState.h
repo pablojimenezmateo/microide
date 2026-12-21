@@ -88,6 +88,7 @@ struct PromptSurfaceState {
     ReviewComment,
     About,
     NewNote,
+    NewNoteFolder,
     RenameNote,
     NoteReminder,
     ConfirmStopServer,

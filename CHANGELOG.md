@@ -22,6 +22,23 @@ project (see [README](README.md)); versions track meaningful shipped work.
   line and a toast with `Open Note` and `Snooze 15 min`, and the row and the
   Notes rail item stay marked until you open the note. A reminder due while
   microide was closed rings once at the next start, saying when it was due.
+- **Notes folders.** The Notes place is one tree of folders you own, the same
+  in every project: nest folders to any depth, keep notes at the root, and
+  create, rename, move (`Move to Folder…`, `notes-move`) and delete notes and
+  folders; deleting a folder that holds notes asks first. A collapsed folder
+  is never read, and which folders are expanded is kept per project. The
+  filter and Go to Note search every folder. Moving a note takes the
+  attachments only it uses and copies shared ones. Deleting a note or a
+  folder first writes any unsaved edits of the notes being deleted, so the
+  copy in the trash holds what their tabs showed.
+
+### Changed
+- **Notes layout.** The first start moves the old notes layout once:
+  `general/` becomes `General` and each project's notes folder becomes a
+  folder named after the project. Open tabs and reminders follow their notes;
+  an old project folder restored later is moved the next time the notes are
+  listed. The `Other projects` filter section is gone, since every folder is
+  searched, and the quick note `notes` lives at the root.
 
 ### Fixed
 

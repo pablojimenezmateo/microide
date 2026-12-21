@@ -126,8 +126,9 @@ enum class ProjectSessionTag : std::uint16_t {
   ClosedEditor = 24,
   DockExpanded = 25,
   RightPaneCollapsedSections = 26,
-  NotesCollapsedSections = 27,
+  RetiredNotesCollapsedSections = 27,
   DockShare = 28,
+  NotesExpandedFolder = 29,
 };
 
 enum class TerminalTabTag : std::uint16_t {
@@ -246,6 +247,17 @@ enum class RecentFileEntryTag : std::uint16_t {
 enum class NoteRemindersStateTag : std::uint16_t {
   Schema = 1,
   Reminder = 2,
+};
+
+enum class NotesLayoutStateTag : std::uint16_t {
+  Schema = 1,
+  Move = 2,
+  Complete = 3,
+};
+
+enum class NotesLayoutMoveTag : std::uint16_t {
+  From = 1,
+  To = 2,
 };
 
 enum class NoteReminderEntryTag : std::uint16_t {

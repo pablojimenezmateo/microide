@@ -308,7 +308,7 @@ SidebarCoordinator WorkspaceShell::MakeSidebarCoordinator() {
   return SidebarCoordinator(
       context_.current_project_state, context_.prompts, context_.menu_state,
       context_.current_project_state.root, plugin_runtime_,
-      SidebarCoordinator::Services{.compare_merge = MakeCompareMergeService()},
+      SidebarCoordinator::Services{.compare_merge = MakeCompareMergeService(), .notes = MakeNotesService()},
       SidebarCoordinator::Operations{
           .close_tree_context_menu = [this]() { MakeMenuCoordinator().CloseTreeContextMenu(); },
           .open_project_tab =

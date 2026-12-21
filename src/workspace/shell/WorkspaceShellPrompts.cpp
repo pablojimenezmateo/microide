@@ -260,8 +260,10 @@ std::string_view WorkspaceShell::PromptSurfaceTitle() const {
       return "About microide";
     case PromptSurfaceState::Action::NewNote:
       return "New Note";
+    case PromptSurfaceState::Action::NewNoteFolder:
+      return "New Folder";
     case PromptSurfaceState::Action::RenameNote:
-      return "Rename Note";
+      return project::notes::IsNote(context_.prompts.surface.path) ? "Rename Note" : "Rename Folder";
     case PromptSurfaceState::Action::NoteReminder:
       return "Remind Me";
   }
@@ -336,12 +338,9 @@ std::string WorkspaceShell::PromptSurfaceMessage() const {
       return "Enter " + std::string(usage);
     }
     case PromptSurfaceState::Action::NewNote:
-      return "Create in " +
-             (context_.prompts.surface.path == NotesService::FolderOf(NotesService::Scope{}) ? std::string("General")
-                                                                                            : ProjectLabel()) +
-             ".";
+    case PromptSurfaceState::Action::NewNoteFolder:
     case PromptSurfaceState::Action::RenameNote:
-      return "Enter a new name for " + context_.prompts.surface.path.stem().string() + ".";
+      return NotesService::NamePromptDetail(context_.prompts.surface.action, context_.prompts.surface.path);
     case PromptSurfaceState::Action::NoteReminder:
       return NoteReminderService::PromptPreview(context_.prompts.surface.path, context_.prompts.surface.input.text(),
                                                 glue_->note_reminders->Now());
@@ -355,6 +354,7 @@ std::string_view WorkspaceShell::PromptSurfaceDetail() const {
     case PromptSurfaceState::Action::OpenExternalUrl:
     case PromptSurfaceState::Action::RenameSymbol:
     case PromptSurfaceState::Action::NewNote:
+    case PromptSurfaceState::Action::NewNoteFolder:
     case PromptSurfaceState::Action::RenameNote:
       return context_.prompts.surface.detail;
     default:
@@ -451,6 +451,8 @@ std::array<std::string_view, 2> WorkspaceShell::PromptSurfaceActionLabels() cons
       return {"Copy version info", "Close"};
     case PromptSurfaceState::Action::NewNote:
       return {"Create Note", "Cancel"};
+    case PromptSurfaceState::Action::NewNoteFolder:
+      return {"Create Folder", "Cancel"};
     case PromptSurfaceState::Action::RenameNote:
       return {"Rename", "Cancel"};
     case PromptSurfaceState::Action::NoteReminder:
@@ -524,6 +526,7 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
       case Action::ReviewComment:
       case Action::About:
       case Action::NewNote:
+      case Action::NewNoteFolder:
       case Action::RenameNote:
       case Action::NoteReminder:
         MakePromptSurfaceService().DismissPromptSurface(true);
@@ -695,18 +698,15 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
     return;
   }
   if (context_.prompts.surface_visible && (context_.prompts.surface.action == PromptSurfaceState::Action::NewNote ||
+                                           context_.prompts.surface.action == PromptSurfaceState::Action::NewNoteFolder ||
                                            context_.prompts.surface.action == PromptSurfaceState::Action::RenameNote)) {
-    PromptSurfaceState& surface = context_.prompts.surface;
-    NotesService& notes = MakeNotesService();
-    const std::string name = surface.input.text();
-    const NotesService::NameRefusal refusal = surface.action == PromptSurfaceState::Action::NewNote
-                                                  ? notes.CreateNote(notes.ScopeFor(surface.path), name)
-                                                  : notes.RenameNote(surface.path, name);
-    if (refusal == NotesService::NameRefusal::None) {
+    const PromptSurfaceState& surface = context_.prompts.surface;
+    std::string refusal = MakeNotesService().CommitNamePrompt(surface.action, surface.path, surface.input.text());
+    if (refusal.empty()) {
       MakePromptSurfaceService().DismissPromptSurface(true);
       return;
     }
-    MakePromptSurfaceService().RefuseInput(NotesService::DescribeRefusal(refusal, name));
+    MakePromptSurfaceService().RefuseInput(std::move(refusal));
     return;
   }
   if (context_.prompts.surface_visible &&

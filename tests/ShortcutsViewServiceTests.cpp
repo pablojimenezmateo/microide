@@ -40,8 +40,8 @@ void TestViewSingleKeyBindingsBecomeRows() {
   }
   Expect(HasRow(rows, "Rename…", "F2", "Files view focused"), "F2 renames in the Files view");
   Expect(HasRow(rows, "Run Test", "R", "Tests view focused"), "R runs the selected test in the Tests view");
-  for (const auto& [label, chord] : {std::pair{"Open Note", "Enter"}, std::pair{"Rename Note\u2026", "F2"},
-                                     std::pair{"Delete Note", "Delete"},
+  for (const auto& [label, chord] : {std::pair{"Open Note", "Enter"}, std::pair{"Rename Note or Folder\u2026", "F2"},
+                                     std::pair{"Delete Note or Folder", "Delete"},
                                      std::pair{"Go to the Filter from the First Row", "Up"}}) {
     Expect(HasRow(rows, label, chord, "Notes view focused"), std::string("the Notes view lists ") + chord);
   }

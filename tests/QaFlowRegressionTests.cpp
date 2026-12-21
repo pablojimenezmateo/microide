@@ -3625,7 +3625,7 @@ void TestANoteTabsCloseSlotFollowsEveryWriteTransition() {
   TemporaryDirectory data;
   const ScopedEnvVar data_home("XDG_DATA_HOME", data.path().string());
   const std::filesystem::path note =
-      project::notes::NotePath(project::notes::ScopeFolder(project::notes::NotesRoot(), project::notes::Scope{}), "plan");
+      project::notes::NotePath(project::notes::FolderPath(project::notes::NotesRoot(), "General"), "plan");
   WriteFile(note, "first\n");
   NoteWriteGate gate;
   FlowFixture fixture("main.cpp", "int main;\n");

@@ -7,7 +7,6 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
-#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -17,7 +16,6 @@
 #include "project/NotesLibrary.h"
 #include "util/PerformanceCounters.h"
 #include "workspace/SidebarMetrics.h"
-#include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
@@ -36,17 +34,12 @@ constexpr int kComparisonRounds = 3;
 constexpr int kSettlingFrames = 2;
 constexpr std::chrono::milliseconds kSettlingTime{1000};
 
-std::filesystem::path ProjectNotesFolder(const std::filesystem::path& project) {
-  const std::filesystem::path root = std::filesystem::absolute(project).lexically_normal();
-  return notes::ScopeFolder(notes::NotesRoot(),
-                            notes::Scope{.kind = notes::ScopeKind::Project,
-                                         .project_key = workspace::ProjectStateDirectoryName(root)});
-}
+std::filesystem::path NotesFolder(std::string_view folder) { return notes::FolderPath(notes::NotesRoot(), folder); }
 
-constexpr std::size_t kFilterProjectNotes = 800;
+constexpr std::size_t kFilterWorkNotes = 800;
 constexpr std::size_t kFilterGeneralNotes = 400;
-constexpr std::size_t kFilterOtherProjects = 8;
-constexpr std::size_t kFilterNotesPerOtherProject = 100;
+constexpr std::size_t kFilterOtherFolders = 8;
+constexpr std::size_t kFilterNotesPerOtherFolder = 100;
 constexpr std::size_t kFilterMatchEvery = 50;
 constexpr std::string_view kFilterWord = "deploy";
 
@@ -76,8 +69,8 @@ void RunNotesUnusedCostsNothing(ScenarioContext& context) {
       !RequireFixture(context, kNotesProject, "notes_unused_costs_nothing")) {
     return;
   }
-  const std::filesystem::path folder = ProjectNotesFolder(kNotesProject);
-  const std::filesystem::path aside = folder.parent_path() / (folder.filename().string() + ".aside");
+  const std::filesystem::path folder = NotesFolder("Work");
+  const std::filesystem::path aside = NotesFolder(".Work.aside");
   WriteNotes(folder, kUnusedNotes);
   const auto open_and_settle = [&context] {
     (void)context.Open(kNotesProject);
@@ -108,9 +101,8 @@ void RunNotesUnusedCostsNothing(ScenarioContext& context) {
                              std::to_string(FolderListings() - listings_before) +
                              " times with the Notes place never shown");
   }
-  const std::optional<notes::Scope> scope = TA::Notes(context.Shell()).CurrentProjectScope();
-  if (!scope.has_value() || workspace::NotesService::FolderOf(*scope) != folder) {
-    throw std::runtime_error("notes_unused_costs_nothing: the 500 notes are not in the open project's notes folder");
+  if (!PathExistsNoThrow(folder / "note_0.md")) {
+    throw std::runtime_error("notes_unused_costs_nothing: the 500 notes are not in the notes folder");
   }
   if (fewest_with > fewest_without) {
     throw std::runtime_error("notes_unused_costs_nothing: opening the project took at least " +
@@ -123,7 +115,7 @@ void RunNotesPlaceIdle(ScenarioContext& context) {
   if (!RequireFixture(context, kQuietProject, "notes_place_idle")) {
     return;
   }
-  WriteNotes(ProjectNotesFolder(kQuietProject), kPlaceNotes);
+  WriteNotes(NotesFolder(""), kPlaceNotes);
   (void)context.Open(kQuietProject);
   if (!context.ExecuteCommand("sidebar-show notes")) {
     throw std::runtime_error("notes_place_idle: the Notes place did not show");
@@ -170,12 +162,10 @@ void RunNotesFilterTyping(ScenarioContext& context) {
   if (!RequireFixture(context, kQuietProject, "notes_filter_typing")) {
     return;
   }
-  const std::filesystem::path project_folder = ProjectNotesFolder(kQuietProject);
-  WriteNotes(project_folder, kFilterProjectNotes, kFilterMatchEvery);
-  WriteNotes(workspace::NotesService::FolderOf(notes::Scope{}), kFilterGeneralNotes, kFilterMatchEvery);
-  for (std::size_t project = 0; project < kFilterOtherProjects; ++project) {
-    WriteNotes(project_folder.parent_path() / ("other" + std::to_string(project) + "-0000cafe"),
-               kFilterNotesPerOtherProject, kFilterMatchEvery);
+  WriteNotes(NotesFolder("Work"), kFilterWorkNotes, kFilterMatchEvery);
+  WriteNotes(NotesFolder("General"), kFilterGeneralNotes, kFilterMatchEvery);
+  for (std::size_t folder = 0; folder < kFilterOtherFolders; ++folder) {
+    WriteNotes(NotesFolder("Archive/other" + std::to_string(folder)), kFilterNotesPerOtherFolder, kFilterMatchEvery);
   }
   (void)context.Open(kQuietProject);
   if (!context.ExecuteCommand("sidebar-show notes")) {
@@ -208,18 +198,16 @@ void RunNotesFilterTyping(ScenarioContext& context) {
     context.PumpFrames(1);
   });
 
-  const std::size_t expected = FilterMatches(kFilterProjectNotes) + FilterMatches(kFilterGeneralNotes) +
-                               kFilterOtherProjects * FilterMatches(kFilterNotesPerOtherProject);
+  const std::size_t expected = FilterMatches(kFilterWorkNotes) + FilterMatches(kFilterGeneralNotes) +
+                               kFilterOtherFolders * FilterMatches(kFilterNotesPerOtherFolder);
   std::size_t listed = 0;
-  bool other_projects = false;
   for (const plugin::PluginHost::SidebarItem& item : TA::PluginSidebarItems(shell)) {
-    listed += item.depth > 0 && !item.detail.empty() ? 1 : 0;
-    other_projects = other_projects || item.id == workspace::NotesService::kOtherProjectsSectionId;
+    listed += !item.collapsible && !item.empty_state && !item.detail.empty() ? 1 : 0;
   }
   if (TA::Notes(shell).Filter() != kFilterWord) {
     throw std::runtime_error("notes_filter_typing: the typed text did not reach the filter");
   }
-  if (listed != expected || !other_projects) {
+  if (listed != expected) {
     throw std::runtime_error("notes_filter_typing: the search listed " + std::to_string(listed) +
                              " content matches for " + std::to_string(expected) + " notes holding the word");
   }

@@ -17,7 +17,7 @@ namespace microide::workspace {
 bool KeyInputCoordinator::OpenFirstListedNote() {
   PluginSidebarState& list = state_.sidebar.plugin;
   const auto note = std::ranges::find_if(list.items, [](const plugin::PluginHost::SidebarItem& row) {
-    return row.depth > 0 && !row.empty_state && !row.path.empty();
+    return !row.collapsible && !row.empty_state && !row.path.empty();
   });
   if (note == list.items.end()) {
     return true;

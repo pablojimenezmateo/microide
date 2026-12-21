@@ -19,8 +19,8 @@ using workspace::PersistedNoteRemindersState;
 namespace notes = project::notes;
 
 const std::filesystem::path kRoot = "/home/u/.local/share/microide/notes";
-const std::filesystem::path kPlan = kRoot / "general" / "plan.md";
-const std::filesystem::path kTodo = kRoot / "projects" / "app-1a2b" / "todo.md";
+const std::filesystem::path kPlan = kRoot / "General" / "plan.md";
+const std::filesystem::path kTodo = kRoot / "app" / "todo.md";
 
 struct Harness {
   std::int64_t now = 1'800'000'000;
@@ -51,7 +51,7 @@ void TestSetReplaceAndRemove() {
   Expect(h.service.Empty() && h.armed.empty(), "a new service arms nothing");
   (void)h.service.Set(kPlan, {.due = h.now + 600});
   const PersistedNoteReminder* plan = h.service.Find(kPlan);
-  Expect(plan != nullptr && plan->note == "general/plan.md" && plan->due == h.now + 600 && !plan->repeat,
+  Expect(plan != nullptr && plan->note == "General/plan.md" && plan->due == h.now + 600 && !plan->repeat,
          "set stores the note relative to the notes root");
   Expect(h.armed.size() == 1 && h.armed.back() == h.now + 600, "the alarm is armed to the due time");
   Expect(h.saved.size() == 1 && h.saved.back().reminders.size() == 1, "set saves");
@@ -67,7 +67,7 @@ void TestSetReplaceAndRemove() {
   Expect(h.armed.back() == std::nullopt, "and disarms the alarm");
   Expect(!h.service.Remove(kPlan), "removing what is not there reports nothing removed");
   Expect(!h.service.Set(kRoot.parent_path() / "elsewhere.md", {.due = h.now + 60}) &&
-             !h.service.Set(kRoot / "general" / "image.png", {.due = h.now + 60}) &&
+             !h.service.Set(kRoot / "General" / "image.png", {.due = h.now + 60}) &&
              !h.service.Set(kPlan, {.due = 0}) &&
              !h.service.Set(kPlan, {.due = h.now + 60, .repeat = notes::ReminderRepeat{.weekdays = 0}}),
          "a path outside the notes, a non-note, no time or an invalid repeat is refused");
@@ -91,11 +91,11 @@ void TestASpentWakeBeforeTheDueSecondRearms() {
 void TestTheCapIsReported() {
   Harness h;
   for (std::size_t i = 0; i < workspace::kMaxPersistedNoteReminders; ++i) {
-    Expect(h.service.Set(kRoot / "general" / ("n" + std::to_string(i) + ".md"), {.due = h.now + 60}),
+    Expect(h.service.Set(kRoot / "General" / ("n" + std::to_string(i) + ".md"), {.due = h.now + 60}),
            "a reminder below the cap is set");
   }
   Expect(h.service.Remind(kPlan, "1h") == workspace::kTooManyNoteReminders, "a reminder past the cap is refused");
-  Expect(h.service.Remind(kRoot / "general" / "n0.md", "2h").empty(), "replacing an existing one is not");
+  Expect(h.service.Remind(kRoot / "General" / "n0.md", "2h").empty(), "replacing an existing one is not");
   Expect(h.service.Remind(kPlan, "whenever") == notes::DescribeWhenRefusal(notes::WhenRefusal::Unreadable),
          "an unreadable time says so");
 }
@@ -115,7 +115,7 @@ void TestFireOneShot() {
   Expect(h.armed.back() == std::nullopt, "nothing is left to arm");
   Expect(h.toasts.size() == 1, "one toast");
   const NotificationService::Request& toast = h.toasts.back();
-  Expect(toast.sticky && toast.key == "note.reminder:general/plan.md" && toast.message == "Reminder: plan",
+  Expect(toast.sticky && toast.key == "note.reminder:General/plan.md" && toast.message == "Reminder: plan",
          [&] { return "a sticky toast keyed by the note names it on time, got '" + toast.message + "'"; });
   Expect(toast.actions.size() == 2 && toast.actions[0].label == "Snooze 15 min" &&
              toast.actions[0].id == workspace::ActionId::SnoozeNoteReminder && toast.actions[1].label == "Open Note" &&
@@ -129,7 +129,7 @@ void TestFireOneShot() {
   Expect(h.toasts.size() == 1, "a fired reminder does not fire again");
   Expect(h.service.MarkSeen(kPlan) && h.service.Empty() && h.service.UnseenCount() == 0,
          "seeing a fired one-shot forgets it");
-  Expect(h.dismissed.back() == "note.reminder:general/plan.md", "and closes its toast");
+  Expect(h.dismissed.back() == "note.reminder:General/plan.md", "and closes its toast");
   Expect(!h.service.MarkSeen(kPlan), "seeing it twice changes nothing");
 }
 
@@ -155,9 +155,9 @@ void TestOverdueOnRestoreFiresOnce() {
   Harness h;
   const std::int64_t missed = notes::NextReminderOccurrence(Daily(), h.now - 4 * 24 * 3600);
   h.service.Restore(PersistedNoteRemindersState{
-      .reminders = {PersistedNoteReminder{.note = "general/plan.md", .due = missed, .repeat = Daily()},
-                    PersistedNoteReminder{.note = "projects/app-1a2b/todo.md", .due = h.now - 2},
-                    PersistedNoteReminder{.note = "general/later.md", .due = h.now + 3600},
+      .reminders = {PersistedNoteReminder{.note = "General/plan.md", .due = missed, .repeat = Daily()},
+                    PersistedNoteReminder{.note = "app/todo.md", .due = h.now - 2},
+                    PersistedNoteReminder{.note = "General/later.md", .due = h.now + 3600},
                     PersistedNoteReminder{.note = "../escape.md", .due = h.now - 10}}});
   Expect(h.toasts.size() == 2 && h.desktop.size() == 2, "each overdue reminder fires once at restore");
   Expect(h.toasts[0].message.starts_with("Reminder: plan, was due ") &&
@@ -167,7 +167,7 @@ void TestOverdueOnRestoreFiresOnce() {
   const PersistedNoteReminder* plan = h.service.Find(kPlan);
   Expect(plan != nullptr && plan->due == notes::NextReminderOccurrence(Daily(), h.now),
          "a recurring reminder that missed several occurrences re-arms to the coming one");
-  Expect(h.service.Find(kRoot / "general" / "later.md")->due == h.now + 3600 && h.armed.back() == h.now + 3600,
+  Expect(h.service.Find(kRoot / "General" / "later.md")->due == h.now + 3600 && h.armed.back() == h.now + 3600,
          "a reminder still ahead stays armed; the alarm takes the earliest");
   Expect(h.service.Reminders().size() == 3, "an entry outside the notes root is dropped");
   Expect(h.service.UnseenCount() == 2, "both fired reminders are unseen");
@@ -178,7 +178,7 @@ void TestRestoreWithNothingDueArmsOnlyWhatIsPending() {
   h.service.Restore(PersistedNoteRemindersState{});
   Expect(h.armed.empty() && h.saved.empty() && h.toasts.empty(), "an empty table arms and saves nothing");
   h.service.Restore(PersistedNoteRemindersState{
-      .reminders = {PersistedNoteReminder{.note = "general/plan.md", .unseen = true}}});
+      .reminders = {PersistedNoteReminder{.note = "General/plan.md", .unseen = true}}});
   Expect(h.armed.empty() && h.toasts.empty() && h.service.UnseenCount() == 1,
          "an unseen mark restores without a toast or an alarm");
 }
@@ -197,7 +197,7 @@ void TestSnoozeDelaysOnlyTheCurrentOccurrence() {
   const PersistedNoteReminder* plan = h.service.Find(kPlan);
   Expect(plan->due == h.now + notes::kReminderSnoozeSeconds && plan->repeat == Daily() && !plan->unseen,
          "snooze delays the occurrence by 15 minutes and keeps the schedule");
-  Expect(h.dismissed.back() == "note.reminder:general/plan.md", "snoozing closes the toast");
+  Expect(h.dismissed.back() == "note.reminder:General/plan.md", "snoozing closes the toast");
   h.now = plan->due;
   h.service.FireDue();
   Expect(h.service.Find(kPlan)->due == first + 24 * 3600, "after the snooze fires the schedule continues");
@@ -213,7 +213,7 @@ void TestSnoozeDelaysOnlyTheCurrentOccurrence() {
 void TestRenameAndDeleteFollowTheNote() {
   Harness h;
   (void)h.service.Set(kPlan, {.due = h.now + 60});
-  const std::filesystem::path renamed = kRoot / "general" / "roadmap.md";
+  const std::filesystem::path renamed = kRoot / "General" / "roadmap.md";
   h.service.FollowRename(kPlan, renamed);
   Expect(h.service.Find(kPlan) == nullptr && h.service.Find(renamed) != nullptr &&
              h.service.Find(renamed)->due == h.now + 60,
@@ -230,9 +230,29 @@ void TestRenameAndDeleteFollowTheNote() {
   Expect(h.saved.size() == saves, "following a note without a reminder saves nothing");
 }
 
+void TestRenameAndDeleteOfAFolderFollowItsNotes() {
+  Harness h;
+  const std::filesystem::path nested = kRoot / "Work" / "Clients" / "acme.md";
+  const std::filesystem::path other = kRoot / "Workshop" / "plan.md";
+  (void)h.service.Set(nested, {.due = h.now + 60});
+  (void)h.service.Set(other, {.due = h.now + 90});
+  h.service.FollowRename(kRoot / "Work", kRoot / "Job");
+  Expect(h.service.Find(nested) == nullptr && h.service.Find(kRoot / "Job" / "Clients" / "acme.md") != nullptr &&
+             h.service.Find(kRoot / "Job" / "Clients" / "acme.md")->due == h.now + 60,
+         "renaming a folder carries the reminders of the notes inside it at any depth");
+  Expect(h.service.Find(other) != nullptr, "a folder whose name only starts the same is not touched");
+  h.service.FollowRename(kRoot / "Job" / "Clients", kRoot / "Archive" / "Clients");
+  Expect(h.service.Find(kRoot / "Archive" / "Clients" / "acme.md") != nullptr, "a moved folder carries them too");
+  h.service.Forget(kRoot / "Archive");
+  Expect(h.service.Reminders().size() == 1 && h.service.Find(other) != nullptr,
+         "deleting a folder forgets the reminders of the notes inside it, and only those");
+}
+
 }
 
 void RegisterNoteReminderServiceTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "NoteReminderService/RenameAndDeleteOfAFolderFollowItsNotes",
+          TestRenameAndDeleteOfAFolderFollowItsNotes);
   AddTest(tests, "NoteReminderService/SetReplaceAndRemove", TestSetReplaceAndRemove);
   AddTest(tests, "NoteReminderService/FireOneShot", TestFireOneShot);
   AddTest(tests, "NoteReminderService/ASpentWakeBeforeTheDueSecondRearms", TestASpentWakeBeforeTheDueSecondRearms);

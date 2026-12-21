@@ -1,4 +1,4 @@
-"""Write the notes scene's quick note and the diagram it links to.
+"""Write the notes scene's quick note, the diagram it links to and a few folders of notes.
 
 Usage: notes-scene.py <path of notes.md>. The diagram is a PNG drawn here with
 zlib alone, so the scene needs nothing beyond Python's standard library.
@@ -69,11 +69,23 @@ def diagram(width: int = 560, height: int = 150) -> bytes:
             + chunk(b"IEND", b""))
 
 
+FOLDER_NOTES = {
+    "taskflow/benchmarks.md": "# Benchmarks\n\n- tick: 1.8 µs → 0.9 µs\n",
+    "taskflow/design/timers.md": "# Timers\n\nA min-heap keyed by deadline.\n",
+    "General/reading.md": "# Reading\n\n- *Is Parallel Programming Hard*\n",
+    "General/ideas.md": "# Ideas\n\n- a flame graph per task\n",
+}
+
+
 def main() -> None:
     note = Path(sys.argv[1])
     note.parent.joinpath("attachments").mkdir(parents=True, exist_ok=True)
     note.parent.joinpath("attachments", "run-queue.png").write_bytes(diagram())
     note.write_text(NOTE)
+    for relative, text in FOLDER_NOTES.items():
+        path = note.parent.joinpath(relative)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
 
 
 if __name__ == "__main__":

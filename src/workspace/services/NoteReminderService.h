@@ -49,7 +49,7 @@ class NoteReminderService {
   bool Snooze(const std::filesystem::path& note);
   bool MarkSeen(const std::filesystem::path& note);
   void FollowRename(const std::filesystem::path& from, const std::filesystem::path& to);
-  void Forget(const std::filesystem::path& note);
+  void Forget(const std::filesystem::path& path);
   void FireDue();
 
   [[nodiscard]] const Reminder* Find(const std::filesystem::path& note) const;
@@ -70,6 +70,8 @@ class NoteReminderService {
   [[nodiscard]] std::filesystem::path PathOf(std::string_view key) const;
   Reminder* FindKey(std::string_view key);
   void EraseKey(std::string_view key);
+  void FollowFolderRename(const std::filesystem::path& from, const std::filesystem::path& to);
+  [[nodiscard]] std::vector<Reminder*> RemindersUnder(std::string_view folder);
   enum class Firing : std::uint8_t { WhileRunning, AtLaunch };
   void Fire(Firing firing);
   void Announce(const Reminder& reminder, std::int64_t was_due, std::int64_t now, Firing firing);

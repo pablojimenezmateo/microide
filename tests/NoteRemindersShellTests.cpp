@@ -31,10 +31,7 @@ using ActionId = microide::workspace::WorkspaceShell::ActionId;
 using Access = microide::workspace::WorkspaceShell::TestAccess;
 using Mark = plugin::PluginHost::SidebarItem::Mark;
 
-std::filesystem::path ProjectFolderOf(const std::filesystem::path& root) {
-  return NotesService::FolderOf(notes::Scope{.kind = notes::ScopeKind::Project,
-                                             .project_key = workspace::ProjectStateDirectoryName(root)});
-}
+std::filesystem::path ProjectFolderOf(const std::filesystem::path&) { return notes::NotesRoot(); }
 
 struct Homes {
   TemporaryDirectory dir;
@@ -56,8 +53,7 @@ struct ReminderFixture {
 
   std::filesystem::path Plan() { return ProjectFolderOf(flow.root) / "plan.md"; }
   std::string ToastKey() {
-    return NoteReminderService::NotificationKey("projects/" + workspace::ProjectStateDirectoryName(flow.root) +
-                                                "/plan.md");
+    return NoteReminderService::NotificationKey("plan.md");
   }
   NoteReminderService& Reminders() { return Access::NoteReminders(flow.shell); }
   std::int64_t Now() { return Reminders().Now(); }
@@ -128,9 +124,9 @@ void TestTheRowMenuOffersRemindersAboveRename() {
   fixture.SelectPlan();
   Access::OpenTreeContextMenuForPath(fixture.flow.shell, TreeContextTargetKind::NoteRow, fixture.Plan());
   const std::vector<std::string> labels = Access::OpenContextMenuLabels(fixture.flow.shell);
-  const std::vector<std::string> head(labels.begin(), labels.begin() + std::min<std::size_t>(labels.size(), 7));
+  const std::vector<std::string> head(labels.begin(), labels.begin() + std::min<std::size_t>(labels.size(), 8));
   Expect(head == std::vector<std::string>{"Remind in 15 Minutes", "Remind in 1 Hour", "Remind Tomorrow at 9:00",
-                                          "Remind Me…", "Remove Reminder", "Rename…", "Delete"},
+                                          "Remind Me…", "Remove Reminder", "Rename…", "Move to Folder…", "Delete"},
          [&] { return "the reminder items lead the note's menu, got " + (labels.empty() ? "" : labels.front()); });
   Expect(Access::IsActionEnabled(fixture.flow.shell, ActionId::RemindAboutNote), "Remind is available on a note");
   Expect(!Access::IsActionEnabled(fixture.flow.shell, ActionId::RemoveNoteReminder) &&
@@ -248,18 +244,18 @@ void TestSnoozeFromTheToastKeepsItPending() {
 
 void TestAnOverdueReminderFiresAtStartup() {
   Homes homes;
-  const std::filesystem::path idea = notes::NotesRoot() / "general" / "ideas.md";
+  const std::filesystem::path idea = notes::NotesRoot() / "General" / "ideas.md";
   WriteFile(idea, "Call the printer people\n");
   workspace::PersistenceService persistence;
   const std::filesystem::path storage = homes.dir.path() / "state" / "microide" / "reminders";
   Expect(persistence.SaveNoteReminders(
-             storage, PersistedNoteRemindersState{.reminders = {PersistedNoteReminder{.note = "general/ideas.md",
+             storage, PersistedNoteRemindersState{.reminders = {PersistedNoteReminder{.note = "General/ideas.md",
                                                                                       .due = 1'700'000'000}}}),
          "an overdue reminder is on disk before the app starts");
   persistence.FlushPendingWrites();
   FlowFixture flow{"main.c", "int main;\n"};
   flow.shell.Render(flow.canvas.renderer(), flow.width, flow.height);
-  const std::string key = NoteReminderService::NotificationKey("general/ideas.md");
+  const std::string key = NoteReminderService::NotificationKey("General/ideas.md");
   const auto& rows = Access::ActiveNotifications(flow.shell);
   const auto toast = std::find_if(rows.begin(), rows.end(), [&key](const auto& row) { return row.key == key; });
   const std::string expected =

@@ -3,6 +3,7 @@
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesService.h"
+#include "workspace/services/PromptSurfaceService.h"
 #include "workspace/coordinators/WorkspacePathMutationCoordinator.h"
 #include "workspace/coordinators/WorkspaceSidebarMouseCoordinator.h"
 #include "workspace/actions/WorkspaceActionCoordinator.h"
@@ -326,23 +327,28 @@ NotesService& WorkspaceShell::MakeNotesService() {
   if (glue_->notes_service != nullptr) {
     return *glue_->notes_service;
   }
+  NotesService::Io notes_io = NotesService::LocalIo();
+  notes_io.migrate_legacy_layout = [labels = NotesLayoutMigration::ProjectLabels(recents_service_.RecentProjects())](
+                                       const std::filesystem::path& notes_root) {
+    const PersistenceService record_store;
+    return NotesLayoutMigration::RunAgain(notes_root, NotesLayoutMigration::RecordIo(record_store, labels));
+  };
   glue_->notes_service = std::make_unique<NotesService>(
-      file_io_.writes, file_io_.reads,
+      file_io_.writes, file_io_.reads, NotesService::Services{.prompt_surfaces = MakePromptSurfaceService()},
       NotesService::Operations{
-          .project_root = [this]() { return context_.current_project_state.root; },
-          .project_label = [this]() { return context_.current_project_state.id.Label(); },
-          .sections = [this]() -> NotesSectionsState& { return context_.current_project_state.sidebar.notes; },
+          .project_root = [this]() -> const std::filesystem::path& { return context_.current_project_state.root; },
+          .tree = [this]() -> NotesTreeState& { return context_.current_project_state.sidebar.notes; },
           .open_note_document = [this](const std::filesystem::path& note) -> const void* {
             const editor::TextViewport* viewport =
                 OpenEditorViewOfPath(context_.current_project_state.editor_groups, note.lexically_normal());
             return viewport != nullptr ? viewport->document_identity() : nullptr;
           },
           .insert_into_note =
-              [this](const void* document, const std::filesystem::path& scope_folder, std::string_view text) {
+              [this](const void* document, const std::filesystem::path& folder_path, std::string_view text) {
                 editor::TextViewport* target = ActiveEditorViewport();
-                const auto is_the_note = [document, &scope_folder](const editor::TextViewport* viewport) {
+                const auto is_the_note = [document, &folder_path](const editor::TextViewport* viewport) {
                   return viewport != nullptr && viewport->document_identity() == document &&
-                         viewport->path().parent_path().lexically_normal() == scope_folder.lexically_normal();
+                         viewport->path().parent_path().lexically_normal() == folder_path.lexically_normal();
                 };
                 if (!is_the_note(target)) {
                   target = nullptr;
@@ -383,14 +389,44 @@ NotesService& WorkspaceShell::MakeNotesService() {
                 }
                 return texts;
               },
-          .recent_project_label =
-              [this](std::string_view project_key) {
-                for (const project::ProjectId& id : recents_service_.RecentProjects()) {
-                  if (ProjectStateDirectoryName(id.IoRoot()) == project_key) {
-                    return id.Label();
+          .unsaved_note_writes =
+              [this](const std::function<bool(const std::filesystem::path&)>& wanted) {
+                std::vector<NotesService::UnsavedNoteWrite> writes;
+                std::vector<const void*> documents;
+                for (EditorGroup& group : context_.current_project_state.editor_groups) {
+                  for (TabEntry& tab : group.open_tabs) {
+                    if (!tab.editor_state.has_value() || tab.editor_state->content_pending()) {
+                      continue;
+                    }
+                    editor::TextViewport& viewport = tab.editor_state->viewport;
+                    if (!viewport.dirty() || !wanted(viewport.path()) ||
+                        std::ranges::find(documents, viewport.document_identity()) != documents.end()) {
+                      continue;
+                    }
+                    std::optional<editor::TextViewport::PreparedSave> prepared =
+                        viewport.PrepareSave(editor::TextViewport::SaveTransforms::Skip);
+                    if (!prepared.has_value()) {
+                      continue;
+                    }
+                    documents.push_back(viewport.document_identity());
+                    viewport.NoteSaveInFlight();
+                    auto written = std::make_shared<editor::TextViewport::WrittenSave>();
+                    writes.push_back(NotesService::UnsavedNoteWrite{
+                        .path = viewport.path(),
+                        .write =
+                            [prepared = *prepared, written, &gate = context_.current_project_state.write_gate()](
+                                std::error_code* error) {
+                              *written = editor::TextViewport::WritePreparedSave(prepared, gate);
+                              if (!written->result.ok && error != nullptr) {
+                                *error = written->result.error;
+                              }
+                              return written->result.ok;
+                            },
+                        .land = [this, tab_id = EnsureTabStableId(tab), prepared = *prepared,
+                                 written]() { MakeTabCoordinator().FinishAsyncSave(tab_id, prepared, std::move(*written)); }});
                   }
                 }
-                return std::string();
+                return writes;
               },
           .open_note =
               [this](const std::filesystem::path& note, KeyboardAfterOpen keyboard) {
@@ -419,12 +455,33 @@ NotesService& WorkspaceShell::MakeNotesService() {
                 PromptSurfaceService& prompt_surfaces = MakePromptSurfaceService();
                 MakePathMutationCoordinator(editor_tabs, prompt_surfaces).ReconcileAfterExternalRename(from, to);
               },
-          .close_deleted_note =
-              [this](const std::filesystem::path& note) {
-                glue_->note_reminders->Forget(note);
+          .close_deleted =
+              [this](const std::filesystem::path& path) {
+                glue_->note_reminders->Forget(path);
                 EditorTabService& editor_tabs = MakeEditorTabService();
                 PromptSurfaceService& prompt_surfaces = MakePromptSurfaceService();
-                MakePathMutationCoordinator(editor_tabs, prompt_surfaces).ReconcileAfterExternalDelete(note);
+                MakePathMutationCoordinator(editor_tabs, prompt_surfaces).ReconcileAfterExternalDelete(path);
+              },
+          .rewrite_links =
+              [this](const std::filesystem::path& note,
+                     std::span<const std::pair<std::string, std::string>> renamed_attachments) {
+                editor::TextViewport* viewport =
+                    OpenEditorViewOfPath(context_.current_project_state.editor_groups, note.lexically_normal());
+                if (viewport == nullptr) {
+                  return;
+                }
+                viewport->BeginUndoGroup();
+                for (std::size_t line = 0; line < viewport->line_count(); ++line) {
+                  const std::string_view text = viewport->lines().LineView(line);
+                  std::string rewritten = project::notes::RewriteAttachmentLinks(text, renamed_attachments);
+                  if (rewritten != text) {
+                    std::vector<std::string> replacement;
+                    replacement.push_back(std::move(rewritten));
+                    (void)viewport->ReplaceLines(line, line + 1, std::move(replacement));
+                  }
+                }
+                viewport->EndUndoGroup();
+                RequestPreparedFrame();
               },
           .notify = [this](NotificationService::Request request) { Notify(std::move(request)); },
           .listing_changed =
@@ -447,7 +504,15 @@ NotesService& WorkspaceShell::MakeNotesService() {
                                                              glue_->note_reminders->Now())
                              : std::string()};
           },
-      });
+          .legacy_layout_moved =
+              [this](const std::vector<project::notes::LegacyFolderMove>& moves) {
+                glue_->notes_layout_moves = NotesLayoutMigration::Merged(std::move(glue_->notes_layout_moves), moves);
+                (void)persistence_service_.SaveNotesLayout(
+                    NotesLayoutMigration::RecordPath(),
+                    PersistedNotesLayoutState{.moves = glue_->notes_layout_moves, .complete = true});
+              },
+      },
+      std::move(notes_io));
   return *glue_->notes_service;
 }
 

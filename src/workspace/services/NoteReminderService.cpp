@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <utility>
+#include <vector>
 
 #include "project/NotesLibrary.h"
 
@@ -182,13 +183,28 @@ bool NoteReminderService::MarkSeen(const std::filesystem::path& note) {
   return true;
 }
 
+std::vector<NoteReminderService::Reminder*> NoteReminderService::RemindersUnder(std::string_view folder) {
+  std::vector<Reminder*> inside;
+  for (Reminder& reminder : reminders_) {
+    if (reminder.note.size() > folder.size() + 1 && reminder.note.starts_with(folder) &&
+        reminder.note[folder.size()] == '/') {
+      inside.push_back(&reminder);
+    }
+  }
+  return inside;
+}
+
 void NoteReminderService::FollowRename(const std::filesystem::path& from, const std::filesystem::path& to) {
   if (reminders_.empty()) {
     return;
   }
   const std::optional<std::string> from_key = KeyOf(from);
+  if (!from_key.has_value()) {
+    FollowFolderRename(from, to);
+    return;
+  }
   const std::optional<std::string> to_key = KeyOf(to);
-  Reminder* reminder = from_key.has_value() ? FindKey(*from_key) : nullptr;
+  Reminder* reminder = FindKey(*from_key);
   if (reminder == nullptr || from_key == to_key) {
     return;
   }
@@ -204,12 +220,53 @@ void NoteReminderService::FollowRename(const std::filesystem::path& from, const 
   Committed();
 }
 
-void NoteReminderService::Forget(const std::filesystem::path& note) {
+void NoteReminderService::FollowFolderRename(const std::filesystem::path& from, const std::filesystem::path& to) {
+  const std::optional<std::string> from_folder = notes::NotesFolderOf(from, notes_root_);
+  const std::optional<std::string> to_folder = notes::NotesFolderOf(to, notes_root_);
+  if (!from_folder.has_value() || from_folder->empty() || !to_folder.has_value() || to_folder->empty() ||
+      from_folder == to_folder) {
+    return;
+  }
+  const std::vector<Reminder*> inside = RemindersUnder(*from_folder);
+  if (inside.empty()) {
+    return;
+  }
+  for (Reminder* reminder : inside) {
+    if (operations_.dismiss) {
+      operations_.dismiss(NotificationKey(reminder->note));
+    }
+    reminder->note = *to_folder + reminder->note.substr(from_folder->size());
+  }
+  Committed();
+}
+
+void NoteReminderService::Forget(const std::filesystem::path& path) {
   if (reminders_.empty()) {
     return;
   }
-  const std::optional<std::string> key = KeyOf(note);
-  Reminder* reminder = key.has_value() ? FindKey(*key) : nullptr;
+  const std::optional<std::string> key = KeyOf(path);
+  if (!key.has_value()) {
+    const std::optional<std::string> folder = notes::NotesFolderOf(path, notes_root_);
+    if (!folder.has_value() || folder->empty()) {
+      return;
+    }
+    std::vector<std::string> forgotten;
+    for (const Reminder* reminder : RemindersUnder(*folder)) {
+      forgotten.push_back(reminder->note);
+    }
+    if (forgotten.empty()) {
+      return;
+    }
+    for (const std::string& note : forgotten) {
+      EraseKey(note);
+      if (operations_.dismiss) {
+        operations_.dismiss(NotificationKey(note));
+      }
+    }
+    Committed();
+    return;
+  }
+  Reminder* reminder = FindKey(*key);
   if (reminder == nullptr) {
     return;
   }

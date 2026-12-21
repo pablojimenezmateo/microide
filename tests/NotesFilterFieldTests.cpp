@@ -22,19 +22,20 @@ using microide::workspace::NotesService;
 using microide::workspace::TextInputSurface;
 using Access = microide::workspace::WorkspaceShell::TestAccess;
 
+std::filesystem::path NotesFolder(std::string_view folder) { return notes::FolderPath(notes::NotesRoot(), folder); }
+
 struct NotesFilterFixture {
   TemporaryDirectory data;
   ScopedEnvVar data_home{"XDG_DATA_HOME", data.path().string()};
-  FlowFixture flow{"main.c", "int main;\n", [](const std::filesystem::path& root) {
-                     const std::filesystem::path folder = NotesService::FolderOf(
-                         notes::Scope{.kind = notes::ScopeKind::Project,
-                                      .project_key = workspace::ProjectStateDirectoryName(root)});
-                     WriteFile(folder / "roadmap.md", "x");
-                     WriteFile(folder / "plan.md", "x");
-                     WriteFile(NotesService::FolderOf(notes::Scope{}) / "ideas.md", "y");
+  FlowFixture flow{"main.c", "int main;\n", [](const std::filesystem::path&) {
+                     WriteFile(NotesFolder("Work") / "roadmap.md", "x");
+                     WriteFile(NotesFolder("Work") / "plan.md", "x");
+                     WriteFile(NotesFolder("General") / "ideas.md", "y");
                    }};
 
   NotesFilterFixture() {
+    Access::Notes(flow.shell).Expand("Work");
+    Access::Notes(flow.shell).Expand("General");
     Expect(Access::ExecuteCommandLine(flow.shell, "sidebar-show notes"), "the Notes place shows");
     Access::SettleFileWrites(flow.shell);
     flow.shell.Render(flow.canvas.renderer(), flow.width, flow.height);
@@ -78,8 +79,8 @@ void TestBangInQuickOpenFindsNotesAndEnterOpensOne() {
   Expect(picker.kind == workspace::QuickPickKind::Note && PickedNotes(fixture.flow.shell) ==
                                                               std::vector<std::string>{"roadmap"},
          "! turns Quick Open into Go to Note, and the text after it finds the note");
-  Expect(!picker.matches.empty() && picker.matches.front().secondary_label == "project",
-         "the row names the place the note is in");
+  Expect(!picker.matches.empty() && picker.matches.front().secondary_label == "Work",
+         "the row names the folder the note is in");
   (void)fixture.Key(SDLK_RETURN);
   Expect(Access::ActiveEditor(fixture.flow.shell).path().filename() == "roadmap.md", "Enter opens the note");
 }
@@ -89,12 +90,12 @@ void TestTheNotePickerAndTheSidebarFilterNeverMoveEachOther() {
   (void)fixture.flow.Click(fixture.Field());
   (void)fixture.Type("plan");
   const std::vector<std::string> filtered = fixture.Rows();
-  Expect(filtered == std::vector<std::string>{"project", "plan"}, "the sidebar filter lists its match");
+  Expect(filtered == std::vector<std::string>{"Work", "plan"}, "the sidebar filter lists its match");
   (void)fixture.Settled(DispatchEvents(fixture.flow.shell, {KeyDownEvent(SDLK_P, SDL_KMOD_CTRL)}));
   (void)fixture.Type("!");
   Expect(Access::QuickPick(fixture.flow.shell).query.text() == "!" &&
              PickedNotes(fixture.flow.shell) == std::vector<std::string>{"ideas", "plan", "roadmap"},
-         "Go to Note starts from its own empty query, not the sidebar's, and lists this project's notes: query '" +
+         "Go to Note starts from its own empty query, not the sidebar's, and lists the recent notes: query '" +
              Access::QuickPick(fixture.flow.shell).query.text() + "', " +
              std::to_string(PickedNotes(fixture.flow.shell).size()) + " notes, " +
              std::to_string(static_cast<int>(Access::QuickPick(fixture.flow.shell).kind)) + " kind");
@@ -113,13 +114,14 @@ void TestTheNotePickerAndTheSidebarFilterNeverMoveEachOther() {
 
 void TestClickingTheFieldFiltersAsYouType() {
   NotesFilterFixture fixture;
-  Expect(fixture.Rows().size() == 5, "both sections list every note");
+  Expect(fixture.Rows() == std::vector<std::string>{"General", "ideas", "Work", "plan", "roadmap"},
+         "the expanded folders list every note");
   fixture.flow.ExpectFresh(fixture.flow.Click(fixture.Field()), "focusing the field");
   Expect(fixture.Surface() == TextInputSurface::NotesFilter, "a click on the field gives it the keyboard");
   fixture.flow.ExpectFresh(fixture.Type("road"), "typing in the field");
   Expect(Access::Notes(fixture.flow.shell).Filter() == "road", "the typed text filters the place");
-  Expect(fixture.Rows() == std::vector<std::string>{"project", "roadmap"},
-         "only the matching note shows, under the one section that has a match");
+  Expect(fixture.Rows() == std::vector<std::string>{"Work", "roadmap"},
+         "only the matching note shows, under the one folder that has a match");
 }
 
 void TestEscapeClearsTheFieldThenLeavesIt() {
@@ -160,34 +162,6 @@ void TestClickingARowLeavesTheField() {
   Expect(Access::Notes(fixture.flow.shell).Filter() == "road", "so typing no longer edits the filter");
 }
 
-void TestANoteFromAnotherProjectOpensHereAndWritesToItsOwnFolder() {
-  NotesFilterFixture fixture;
-  const std::filesystem::path other =
-      NotesService::FolderOf(notes::Scope{.kind = notes::ScopeKind::Project, .project_key = "server-1a2b"}) /
-      "deploy.md";
-  WriteFile(other, "steps to ship\n");
-  const std::filesystem::path root = Access::CurrentProjectState(fixture.flow.shell).root;
-  (void)fixture.flow.Click(fixture.Field());
-  fixture.flow.ExpectFresh(fixture.Type("ship"), "typing a filter that matches another project's note");
-  Expect(fixture.Rows() == std::vector<std::string>{"Other projects", "deploy"},
-         "the other project's note is listed under its own section");
-  const plugin::PluginHost::SidebarItem& row = Access::PluginSidebarItems(fixture.flow.shell)[1];
-  Expect(row.detail == "server \xC2\xB7 steps to ship", "labelled with its project and the line: " + row.detail);
-  Access::SetPluginSidebarSelectedIndex(fixture.flow.shell, 1);
-  Expect(Access::OpenSelectedPluginSidebarItem(fixture.flow.shell), "the row opens");
-  Access::SettleFileWrites(fixture.flow.shell);
-  Expect(Access::CurrentProjectState(fixture.flow.shell).root == root, "the current project stays open");
-  Expect(Access::ActiveEditor(fixture.flow.shell).path() == other, "the note is a tab of the current project");
-  Access::ActiveEditor(fixture.flow.shell).MoveCursorTo(0, 0);
-  Expect(Access::HandleTextInput(fixture.flow.shell, "first, "), "typing in the note");
-  Access::MaybeAutosaveDirtyTabs(fixture.flow.shell, false);
-  Access::SettleFileWrites(fixture.flow.shell);
-  Expect(ReadFile(other) == "first, steps to ship\n", "the note writes to its own project's folder");
-  Expect(!std::filesystem::exists(NotesService::FolderOf(*Access::Notes(fixture.flow.shell).CurrentProjectScope()) /
-                                  "deploy.md"),
-         "and never to the current project's");
-}
-
 void TestTheUiQueryNamesTheFilterField() {
   NotesFilterFixture fixture;
   const auto field = [&fixture]() -> std::optional<util::JsonValue> {
@@ -220,10 +194,10 @@ void TestACutNoteNameShowsWholeInATooltip() {
   TemporaryDirectory data;
   ScopedEnvVar data_home{"XDG_DATA_HOME", data.path().string()};
   FlowFixture flow{"main.c", "int main;\n", [kLong](const std::filesystem::path&) {
-                     const std::filesystem::path general = NotesService::FolderOf(notes::Scope{});
-                     WriteFile(general / (std::string(kLong) + ".md"), "steps to ship\n");
-                     WriteFile(general / "ideas.md", "y");
+                     WriteFile(NotesFolder("General") / (std::string(kLong) + ".md"), "steps to ship\n");
+                     WriteFile(NotesFolder("General") / "ideas.md", "y");
                    }};
+  Access::Notes(flow.shell).Expand("General");
   Expect(Access::ExecuteCommandLine(flow.shell, "sidebar-show notes"), "the Notes place shows");
   const auto settle = [&flow] {
     Access::SettleFileWrites(flow.shell);
@@ -294,16 +268,12 @@ void TestEnterInTheFieldOpensTheFirstMatch() {
   (void)fixture.Key(SDLK_ESCAPE);
   Expect(fixture.Surface() == TextInputSurface::NotesFilter, "Escape clears the field and stays in it");
   (void)fixture.Type("a");
-  Expect(fixture.Rows() == std::vector<std::string>{"project", "plan", "roadmap", "General", "ideas"},
-         "the filter lists the project's notes first");
+  Expect(fixture.Rows() == std::vector<std::string>{"General", "ideas", "Work", "plan", "roadmap"},
+         "the filter lists the matches in the tree's order");
   fixture.flow.ExpectFresh(fixture.Key(SDLK_RETURN), "Enter in the field");
   Access::SettleFileWrites(fixture.flow.shell);
-  const std::filesystem::path root = Access::CurrentProjectState(fixture.flow.shell).root;
-  const std::filesystem::path plan =
-      NotesService::FolderOf(notes::Scope{.kind = notes::ScopeKind::Project,
-                                          .project_key = workspace::ProjectStateDirectoryName(root)}) /
-      "plan.md";
-  Expect(Access::ActiveEditor(fixture.flow.shell).path() == plan, "Enter opens the first note listed");
+  Expect(Access::ActiveEditor(fixture.flow.shell).path() == NotesFolder("General") / "ideas.md",
+         "Enter opens the first note listed");
   Expect(Access::CurrentProjectState(fixture.flow.shell).surface.focus == workspace::FocusTarget::Editor,
          "and gives the editor the keyboard");
 }
@@ -316,13 +286,9 @@ void TestEnterInAnEmptyFieldMovesIntoTheList() {
   Expect(Access::ActiveEditor(fixture.flow.shell).path().filename() == "main.c", "and opens nothing");
 }
 
-void TestClearingTheFilterReselectsTheOpenNoteAndEverySection() {
+void TestClearingTheFilterReselectsTheOpenNoteAndTheTree() {
   NotesFilterFixture fixture;
-  const std::filesystem::path root = Access::CurrentProjectState(fixture.flow.shell).root;
-  const std::filesystem::path roadmap =
-      NotesService::FolderOf(notes::Scope{.kind = notes::ScopeKind::Project,
-                                          .project_key = workspace::ProjectStateDirectoryName(root)}) /
-      "roadmap.md";
+  const std::filesystem::path roadmap = NotesFolder("Work") / "roadmap.md";
   const auto present = [&fixture] {
     (void)fixture.Settled({});
     fixture.flow.shell.Render(fixture.flow.canvas.renderer(), fixture.flow.width, fixture.flow.height);
@@ -341,16 +307,16 @@ void TestClearingTheFilterReselectsTheOpenNoteAndEverySection() {
   (void)fixture.Type("ide");
   present();
   Expect(fixture.Rows() == std::vector<std::string>{"General", "ideas"},
-         "a section with no match is not listed under a filter");
+         "a folder with no match is not listed under a filter");
   (void)fixture.Key(SDLK_ESCAPE);
   present();
-  Expect(fixture.Rows().size() == 5, "clearing the filter lists every section again");
+  Expect(fixture.Rows().size() == 5, "clearing the filter lists the tree again");
   Expect(selected() == "roadmap", "and selects the open note's row again: " + selected());
 }
 
 void TestAContentMatchShowsItsLineUnderTheName() {
   NotesFilterFixture fixture;
-  const std::filesystem::path general = NotesService::FolderOf(notes::Scope{});
+  const std::filesystem::path general = NotesFolder("General");
   WriteFile(general / "todo.md",
             "a long line of a runbook that goes on and on before the content match has the word zebra and then "
             "keeps going for quite a while longer so that it would fill four lines of a narrow sidebar\n");
@@ -404,10 +370,8 @@ void RegisterNotesFilterFieldTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesFilterField/EnterInTheFieldOpensTheFirstMatch", TestEnterInTheFieldOpensTheFirstMatch);
   AddTest(tests, "NotesFilterField/EnterInAnEmptyFieldMovesIntoTheList", TestEnterInAnEmptyFieldMovesIntoTheList);
   AddTest(tests, "NotesFilterField/AContentMatchShowsItsLineUnderTheName", TestAContentMatchShowsItsLineUnderTheName);
-  AddTest(tests, "NotesFilterField/ClearingTheFilterReselectsTheOpenNoteAndEverySection",
-          TestClearingTheFilterReselectsTheOpenNoteAndEverySection);
-  AddTest(tests, "NotesOtherProjects/ANoteFromAnotherProjectOpensHereAndWritesToItsOwnFolder",
-          TestANoteFromAnotherProjectOpensHereAndWritesToItsOwnFolder);
+  AddTest(tests, "NotesFilterField/ClearingTheFilterReselectsTheOpenNoteAndTheTree",
+          TestClearingTheFilterReselectsTheOpenNoteAndTheTree);
 }
 
 }

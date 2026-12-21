@@ -2,11 +2,13 @@
 
 #include <ctime>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "platform/Trash.h"
@@ -16,29 +18,53 @@ namespace microide::project::notes {
 inline constexpr std::string_view kNoteExtension = ".md";
 inline constexpr std::string_view kAttachmentsFolder = "attachments";
 inline constexpr std::string_view kQuickNoteName = "notes";
-inline constexpr std::string_view kGeneralFolder = "general";
-inline constexpr std::string_view kProjectsFolder = "projects";
-
-enum class ScopeKind { General, Project };
-
-struct Scope {
-  ScopeKind kind = ScopeKind::General;
-  std::string project_key;
-
-  friend bool operator==(const Scope&, const Scope&) = default;
-};
 
 const std::filesystem::path& NotesRoot();
-std::filesystem::path ScopeFolder(const std::filesystem::path& notes_root, const Scope& scope);
-std::filesystem::path AttachmentsFolder(const std::filesystem::path& scope_folder);
-std::filesystem::path NotePath(const std::filesystem::path& scope_folder, std::string_view name);
+std::filesystem::path FolderPath(const std::filesystem::path& notes_root, std::string_view folder);
+std::filesystem::path AttachmentsFolder(const std::filesystem::path& folder_path);
+std::filesystem::path NotePath(const std::filesystem::path& folder_path, std::string_view name);
+std::filesystem::path NotePath(const std::filesystem::path& notes_root, std::string_view folder, std::string_view name);
 
-std::optional<Scope> ScopeOf(const std::filesystem::path& path, const std::filesystem::path& notes_root);
-std::optional<Scope> ScopeOf(const std::filesystem::path& path);
 bool IsInNotes(const std::filesystem::path& path);
 bool IsNoteFileName(std::string_view file_name);
+[[nodiscard]] constexpr bool IsNotesFolderName(std::string_view name) {
+  if (name.empty() || name.front() == '.' || name == kAttachmentsFolder) {
+    return false;
+  }
+  for (const char c : name) {
+    const auto byte = static_cast<unsigned char>(c);
+    if (c == '/' || byte < 0x20 || byte == 0x7f) {
+      return false;
+    }
+  }
+  return true;
+}
+
+[[nodiscard]] constexpr bool IsNotesFolderPath(std::string_view folder) {
+  if (folder.empty()) {
+    return false;
+  }
+  std::size_t start = 0;
+  while (start <= folder.size()) {
+    const std::size_t slash = folder.find('/', start);
+    const std::size_t end = slash == std::string_view::npos ? folder.size() : slash;
+    if (!IsNotesFolderName(folder.substr(start, end - start))) {
+      return false;
+    }
+    start = end + 1;
+  }
+  return true;
+}
 bool IsNote(const std::filesystem::path& path, const std::filesystem::path& notes_root);
 bool IsNote(const std::filesystem::path& path);
+std::optional<std::string> NoteFolderOf(const std::filesystem::path& note, const std::filesystem::path& notes_root);
+std::optional<std::string> NoteFolderOf(const std::filesystem::path& note);
+std::optional<std::string> NotesFolderOf(const std::filesystem::path& folder, const std::filesystem::path& notes_root);
+std::optional<std::string> NotesFolderOf(const std::filesystem::path& folder);
+std::string ParentFolder(std::string_view folder);
+std::string_view FolderName(std::string_view folder);
+std::string ChildFolder(std::string_view parent, std::string_view name);
+bool IsSameOrInsideFolder(std::string_view folder, std::string_view candidate);
 
 struct NoteEntry {
   std::string name;
@@ -47,16 +73,37 @@ struct NoteEntry {
   bool operator==(const NoteEntry&) const = default;
 };
 
-enum class NameRefusal { None, Empty, LeadingDot, Slash, ControlCharacter, Duplicate };
+struct FolderEntry {
+  std::string name;
 
-NameRefusal ValidateNoteName(std::string_view name, std::span<const NoteEntry> scope_listing);
+  bool operator==(const FolderEntry&) const = default;
+};
+
+struct FolderListing {
+  std::vector<FolderEntry> folders;
+  std::vector<NoteEntry> notes;
+
+  bool operator==(const FolderListing&) const = default;
+};
+
+enum class NameRefusal { None, Empty, LeadingDot, Slash, ControlCharacter, Reserved, DuplicateNote, DuplicateFolder };
+
+NameRefusal ValidateNoteName(std::string_view name, const FolderListing& folder_listing);
+NameRefusal ValidateFolderName(std::string_view name, const FolderListing& folder_listing);
 
 void SortNewestFirst(std::vector<NoteEntry>& notes);
+void SortFoldersByName(std::vector<FolderEntry>& folders);
 
-std::vector<NoteEntry> ListScope(const std::filesystem::path& scope_folder, std::error_code* error = nullptr);
+FolderListing ListFolder(const std::filesystem::path& folder_path, std::error_code* error = nullptr);
 
-std::vector<std::string> ListProjectKeys(const std::filesystem::path& projects_folder);
-std::string ProjectKeyName(std::string_view project_key);
+struct TreeNote {
+  std::string folder;
+  std::string name;
+  std::filesystem::file_time_type modified;
+};
+std::vector<TreeNote> ListNoteTree(const std::filesystem::path& notes_root, const std::function<bool()>& stop = {});
+std::vector<std::string> ListFolderTree(const std::filesystem::path& notes_root);
+std::size_t CountNotesUnder(const std::filesystem::path& folder_path);
 
 inline constexpr std::size_t kMatchLineWidth = 36;
 std::optional<std::string> FirstMatchingLine(std::string_view text, std::string_view query,
@@ -76,7 +123,7 @@ struct OpenNoteText {
   std::string text;
 };
 
-[[nodiscard]] std::vector<std::string> OrphanedAttachments(const std::filesystem::path& scope_folder,
+[[nodiscard]] std::vector<std::string> OrphanedAttachments(const std::filesystem::path& folder_path,
                                                            const std::filesystem::path& deleted_note,
                                                            std::span<const OpenNoteText> open_notes);
 
@@ -84,6 +131,32 @@ struct OpenNoteText {
 [[nodiscard]] bool DiscardAttachment(const std::filesystem::path& stored);
 
 [[nodiscard]] bool CreateNoteExclusive(const std::filesystem::path& note_path, std::error_code* error = nullptr);
+[[nodiscard]] bool CreateFolderExclusive(const std::filesystem::path& folder_path, std::error_code* error = nullptr);
+[[nodiscard]] bool RenameEntryExclusive(const std::filesystem::path& from, const std::filesystem::path& to,
+                                        std::error_code* error = nullptr);
+
+struct AttachmentLink {
+  std::size_t offset = 0;
+  std::size_t length = 0;
+  std::string name;
+};
+std::vector<AttachmentLink> FindAttachmentLinks(std::string_view note_text);
+std::string RewriteAttachmentLinks(std::string_view note_text,
+                                   std::span<const std::pair<std::string, std::string>> renamed);
+
+struct NoteMove {
+  std::filesystem::path from;
+  std::filesystem::path to;
+  std::vector<std::pair<std::string, std::string>> renamed_attachments;
+  std::vector<std::string> left_in_source;
+  bool rewrote_note = false;
+};
+struct NoteMoveResult {
+  std::optional<NoteMove> moved;
+  std::error_code error;
+};
+[[nodiscard]] NoteMoveResult MoveNote(const std::filesystem::path& note, const std::filesystem::path& destination_folder,
+                                      std::span<const OpenNoteText> open_notes);
 
 [[nodiscard]] std::optional<std::string> StoreAttachment(const std::filesystem::path& attachments_folder,
                                                          const std::filesystem::path& source,

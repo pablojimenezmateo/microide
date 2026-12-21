@@ -20,14 +20,19 @@ using microide::workspace::NotesService;
 using ActionId = microide::workspace::WorkspaceShell::ActionId;
 using Access = microide::workspace::WorkspaceShell::TestAccess;
 
+std::filesystem::path NotesFolder(std::string_view folder) { return notes::FolderPath(notes::NotesRoot(), folder); }
+
 struct NotesEmptyFixture {
   TemporaryDirectory data;
   ScopedEnvVar data_home{"XDG_DATA_HOME", data.path().string()};
   FlowFixture flow{"main.c", "int main;\n", [](const std::filesystem::path&) {
-                     WriteFile(NotesService::FolderOf(notes::Scope{}) / "ideas.md", "y");
+                     WriteFile(NotesFolder("General") / "ideas.md", "y");
+                     std::filesystem::create_directories(NotesFolder("Empty"));
                    }};
 
   NotesEmptyFixture() {
+    Access::Notes(flow.shell).Expand("Empty");
+    Access::Notes(flow.shell).Expand("General");
     Expect(Access::ExecuteCommandLine(flow.shell, "sidebar-show notes"), "the Notes place shows");
     Settle();
   }
@@ -36,10 +41,6 @@ struct NotesEmptyFixture {
     Access::SettleFileWrites(flow.shell);
     flow.shell.Render(flow.canvas.renderer(), flow.width, flow.height);
     (void)flow.shell.ConsumePendingRenderInvalidation();
-  }
-  std::filesystem::path ProjectFolder() {
-    return NotesService::FolderOf(notes::Scope{.kind = notes::ScopeKind::Project,
-                                               .project_key = workspace::ProjectStateDirectoryName(flow.root)});
   }
   std::vector<std::string> Rows() {
     std::vector<std::string> rows;
@@ -64,10 +65,10 @@ struct NotesEmptyFixture {
   }
 };
 
-void TestAnEmptySectionSaysSoInOneLineWithNewNote() {
+void TestAnEmptyFolderSaysSoInOneLineWithNewNote() {
   NotesEmptyFixture fixture;
-  Expect(fixture.Rows() == std::vector<std::string>{"project", "  No notes yet.", "General", "  ideas"},
-         "the project's empty section shows one line under its header");
+  Expect(fixture.Rows() == std::vector<std::string>{"Empty", "  No notes yet.", "General", "  ideas"},
+         "an expanded empty folder shows one line under it");
   const auto painted = Access::PaintedEmptyRows(fixture.flow.shell);
   Expect(painted.size() == 1 && painted[0].sentence == "No notes yet." && painted[0].action == "New Note",
          "painted as the shared empty-state row with the New Note action");
@@ -83,20 +84,20 @@ void TestAnEmptySectionSaysSoInOneLineWithNewNote() {
                            "leaving New Note");
 }
 
-void TestClickingTheEmptyRowCreatesInItsSection() {
+void TestClickingTheEmptyRowCreatesInItsFolder() {
   NotesEmptyFixture fixture;
   Access::SetPluginSidebarSelectedIndex(fixture.flow.shell, 3);
   const auto painted = Access::PaintedEmptyRows(fixture.flow.shell);
   Expect(painted.size() == 1, "one empty row is painted");
   fixture.flow.ExpectFresh(fixture.flow.Click(painted[0].action_rect), "clicking New Note in the empty row");
   Expect(Access::PromptSurfaceVisible(fixture.flow.shell) &&
-             Access::PromptSurfaceMessage(fixture.flow.shell) == "Create in project.",
-         "the empty row's New Note creates in its own section, not the selected row's");
+             Access::PromptSurfaceMessage(fixture.flow.shell) == "Create in Empty.",
+         "the empty row's New Note creates in its own folder, not the selected row's");
   (void)fixture.Type("first");
   (void)fixture.Key(SDLK_RETURN);
   fixture.Settle();
-  Expect(std::filesystem::exists(fixture.ProjectFolder() / "first.md"), "the note lands in the project's folder");
-  Expect(fixture.Rows() == std::vector<std::string>{"project", "  first", "General", "  ideas"},
+  Expect(std::filesystem::exists(NotesFolder("Empty") / "first.md"), "the note lands in that folder");
+  Expect(fixture.Rows() == std::vector<std::string>{"Empty", "  first", "General", "  ideas"},
          "and replaces the empty line");
 }
 
@@ -109,8 +110,8 @@ void TestEnterOnTheEmptyRowCreatesAndItIsNoNote() {
   Access::CurrentProjectState(fixture.flow.shell).surface.focus = workspace::FocusTarget::Sidebar;
   (void)fixture.Key(SDLK_RETURN);
   Expect(Access::PromptSurfaceVisible(fixture.flow.shell) &&
-             Access::PromptSurfaceMessage(fixture.flow.shell) == "Create in project.",
-         "Enter on the empty line asks for a new note in its section");
+             Access::PromptSurfaceMessage(fixture.flow.shell) == "Create in Empty.",
+         "Enter on the empty line asks for a new note in its folder");
   Expect(Access::CurrentProjectState(fixture.flow.shell).focused_group().open_tabs.size() == 1,
          "and opens nothing");
 }
@@ -119,35 +120,51 @@ void TestAFilterMatchingNothingShowsOneLineWithoutAction() {
   NotesEmptyFixture fixture;
   (void)fixture.flow.Click(workspace::NotesFilterRect(Access::CurrentLayout(fixture.flow.shell).sidebar));
   fixture.flow.ExpectFresh(fixture.Type("zzz"), "typing a filter that matches nothing");
-  Expect(fixture.Rows().empty(), "no section is listed");
+  Expect(fixture.Rows().empty(), "no folder is listed");
   const auto painted = Access::PaintedEmptyRows(fixture.flow.shell);
   Expect(painted.size() == 1 && painted[0].sentence == "No notes match \xE2\x80\x9Czzz\xE2\x80\x9D." &&
              painted[0].action.empty(),
          "one line says no notes match, with no action");
   fixture.flow.ExpectFresh(fixture.Key(SDLK_ESCAPE), "clearing the filter");
-  Expect(fixture.Rows() == std::vector<std::string>{"project", "  No notes yet.", "General", "  ideas"},
-         "clearing the filter restores the sections");
+  Expect(fixture.Rows() == std::vector<std::string>{"Empty", "  No notes yet.", "General", "  ideas"},
+         "clearing the filter restores the tree");
 }
 
-void TestAFilterMatchingOneSectionListsOnlyThatSection() {
+void TestAFilterMatchingOneFolderListsOnlyThatFolder() {
   NotesEmptyFixture fixture;
   (void)fixture.flow.Click(workspace::NotesFilterRect(Access::CurrentLayout(fixture.flow.shell).sidebar));
   (void)fixture.Type("ide");
   Expect(fixture.Rows() == std::vector<std::string>{"General", "  ideas"},
-         "a filter lists the matching section only, without the empty one or its line");
+         "a filter lists the matching folder only, without the empty one or its line");
+}
+
+void TestNoNotesAtAllSaysSoAndCreatesAtTheRoot() {
+  TemporaryDirectory data;
+  ScopedEnvVar data_home{"XDG_DATA_HOME", data.path().string()};
+  FlowFixture flow{"main.c", "int main;\n"};
+  Expect(Access::ExecuteCommandLine(flow.shell, "sidebar-show notes"), "the Notes place shows");
+  Access::SettleFileWrites(flow.shell);
+  flow.shell.Render(flow.canvas.renderer(), flow.width, flow.height);
+  const auto painted = Access::PaintedEmptyRows(flow.shell);
+  Expect(painted.size() == 1 && painted[0].sentence == "No notes yet." && painted[0].action == "New Note",
+         "an empty notes folder shows one line saying so, with New Note");
+  (void)flow.Click(painted[0].action_rect);
+  Expect(Access::PromptSurfaceVisible(flow.shell) && Access::PromptSurfaceMessage(flow.shell) == "Create in Notes.",
+         "which creates at the root: " + Access::PromptSurfaceMessage(flow.shell));
 }
 
 }
 
 void RegisterNotesPlaceEmptyTests(std::vector<TestCase>& tests) {
-  AddTest(tests, "NotesPlaceEmpty/AnEmptySectionSaysSoInOneLineWithNewNote",
-          TestAnEmptySectionSaysSoInOneLineWithNewNote);
-  AddTest(tests, "NotesPlaceEmpty/ClickingTheEmptyRowCreatesInItsSection", TestClickingTheEmptyRowCreatesInItsSection);
+  AddTest(tests, "NotesPlaceEmpty/AnEmptyFolderSaysSoInOneLineWithNewNote",
+          TestAnEmptyFolderSaysSoInOneLineWithNewNote);
+  AddTest(tests, "NotesPlaceEmpty/ClickingTheEmptyRowCreatesInItsFolder", TestClickingTheEmptyRowCreatesInItsFolder);
+  AddTest(tests, "NotesPlaceEmpty/NoNotesAtAllSaysSoAndCreatesAtTheRoot", TestNoNotesAtAllSaysSoAndCreatesAtTheRoot);
   AddTest(tests, "NotesPlaceEmpty/EnterOnTheEmptyRowCreatesAndItIsNoNote", TestEnterOnTheEmptyRowCreatesAndItIsNoNote);
   AddTest(tests, "NotesPlaceEmpty/AFilterMatchingNothingShowsOneLineWithoutAction",
           TestAFilterMatchingNothingShowsOneLineWithoutAction);
-  AddTest(tests, "NotesPlaceEmpty/AFilterMatchingOneSectionListsOnlyThatSection",
-          TestAFilterMatchingOneSectionListsOnlyThatSection);
+  AddTest(tests, "NotesPlaceEmpty/AFilterMatchingOneFolderListsOnlyThatFolder",
+          TestAFilterMatchingOneFolderListsOnlyThatFolder);
 }
 
 }

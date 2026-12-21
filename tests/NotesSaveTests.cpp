@@ -51,7 +51,7 @@ struct NotesFixture {
   std::filesystem::path root = temp_dir.path() / "project";
   std::filesystem::path source = root / "main.cpp";
   std::filesystem::path note = project::notes::NotePath(
-      project::notes::ScopeFolder(project::notes::NotesRoot(), project::notes::Scope{}), "plan");
+      project::notes::FolderPath(project::notes::NotesRoot(), "General"), "plan");
   WorkspaceShell shell;
 
   NotesFixture() {
@@ -156,7 +156,7 @@ void TestANoteSavesItselfWithAutosaveOff() {
 }
 
 void TestAFileInTheNotesThatIsNotANoteIsAnOrdinaryFile() {
-  for (const std::string_view relative : {"attachments/clip.txt", "notes.md.txt", "old/x.md"}) {
+  for (const std::string_view relative : {"attachments/clip.txt", "notes.md.txt", ".hidden/x.md", "attachments/x.md"}) {
     NotesFixture fixture;
     const std::string name(relative);
     const std::filesystem::path file = fixture.note.parent_path() / relative;

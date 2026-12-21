@@ -1,0 +1,400 @@
+# Design
+
+## Context
+
+See `proposal.md` for the motivation. What shapes the approach:
+
+- Notes are plain `<name>.md` files; the file's bytes are exactly the note's text
+  (`notes` spec). This must stay true on every machine and on the hub.
+- A project's notes folder is `projects/<ProjectStateDirectoryName(root)>`, a name
+  plus a hash of the local path. It is different on every machine.
+- The remote-project stack already exists and is hardened by a fault matrix
+  (`tools/qa/remote.py`). Read from the code, `MirrorSyncEngine` already has:
+  pushes under compare-and-swap against a per-file base, a durable journal for
+  offline saves, journaled local creates/renames/deletes (`NotifyLocalTreeOps`),
+  local-only entries, conflict records that carry `renamed_from`, base and host
+  copies for a merge (`FetchMergeSides`), held mass deletes, and kept versions
+  (`FileVersionHistory`). `RemoteProject` is a kernel type built from a `Config`
+  with no shell dependency. The server's `WorkspaceTree::ContentSet` walks a folder
+  that is not a git repository.
+- `src/compare/MergeModel` is a kernel three-way merge.
+- One server per user serves many roots (`remote-server-daemon`), and client and
+  server ship together (wire changes are allowed).
+- Repo rules that bind this work: nothing on the shell thread, thin shell (the
+  members file is at its cap), services behind narrow boundaries, zero idle cost,
+  persisted records through the structured format, every decoder treated as
+  untrusted input.
+
+Settled by the spike in task group 1 (results under D2, D4 and D9): what the engine
+does on its first sync over a local tree that already holds files; whether its
+store's metadata folder can live inside the mirrored tree; whether the server's
+traversal filter lists a hidden folder (`.reminders` must sync, `.sync` must not).
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- No path through sync unlinks or overwrites user text without a copy the user can
+  reach (trash, version history or a conflict copy).
+- One sync engine in the tree, not two.
+- A machine that is offline for a week needs no special handling when it returns.
+- Sync off costs nothing; sync on costs one link and one push per written note.
+
+**Non-Goals:**
+
+- Stable identities for notes (Joplin-style IDs). Paths are the identity.
+- Merging at finer grain than lines, or any CRDT.
+- A hub that is anything but an ssh host running the microide server.
+- A copy of deleted notes on the hub. Copies live on the machines (trash, history).
+- Real-time co-editing of one note from two machines.
+
+## Decisions
+
+### D1. Local-first through one hub, plain files everywhere
+
+Every machine and the hub hold the same tree of plain files. Sync is driven by the
+clients; the hub applies conditional writes and reports changes.
+
+*Alternatives.* **Joplin's format** (ID-named items with a metadata footer, a local
+database): Joplin needs IDs and lock files because its targets cannot do atomic
+conditional writes. Ours can, and IDs would end "the file is the note".
+**git over ssh**: history and merging for free and no server needed, but no change
+notifications, attachments bloat history, an interrupted merge leaves the folder in
+a state the app must repair, and every sync is several subprocesses. **A
+`notes.folder` setting** pointed at a third-party synced folder: conflicts and
+history become that tool's, and reminders cannot travel.
+
+### D2. One engine: `MirrorSyncEngine` with a notes policy
+
+The notes root is a second mirrored root driven by the existing engine. The
+differences from a remote project become an explicit policy object passed in
+`Options`, not forks of the code:
+
+| Behaviour | Remote project | Notes |
+|---|---|---|
+| First sync over existing local files | host is the content set | union: push local-only, pull hub-only, keep both on a difference |
+| Both sides changed | park, ask (Keep Mine / Take Host's / Merge) | merge with `MergeModel`; on overlap write a conflict copy, take the hub's |
+| Hub deleted a file | unlink in the mirror | move to the desktop trash |
+| Local delete of a file the hub changed | conflict | drop the delete, pull |
+| Mass delete threshold | 100 rows and 25 % | 20 rows and 25 %, both directions |
+| Damaged or missing table | damaged: report, sync nothing | first link; a damaged table is set aside under a dated name and reported once |
+
+*Why not a second engine.* The risk in sync is in the failure cases (kill mid-push,
+reconnect mid-pull, crash between journal and write). The engine already passes a
+fault matrix for those; a new engine would have to earn that again.
+
+*Why a spike first.* The engine's contract today is "the mirror equals the host".
+If union-on-first-link or trash-on-pull cannot be expressed as policy without
+touching the core state machine, the fallback is a `NotesSyncEngine` that reuses the
+transport (`RemoteWorkspace`: manifest, watch, conditional write, tree ops) and the
+store types but owns its own reconciliation. The specs do not change either way.
+
+*Decision (after the spike).* Policy on `MirrorSyncEngine`, at these seams only:
+
+- The conflict seam (a two-sided change, a "different" file on first link, a local
+  delete the hub refused because its copy changed) is resolved at once on the
+  engine's queue with `FetchMergeSides` + `MergeModel`, then `ResolveConflict` or a
+  conflict copy plus take-the-hub's, instead of being parked.
+- A disposer for pulled deletes (the set-aside branch of `DeleteNow`) moves the file
+  to the desktop trash.
+- Thresholds through `Options`.
+- The store layout and the sweep (D4) and the hub traversal (D3).
+
+`ReconcileRow`, `ReconcileListedFile` and `ReconcileDelete` stay untouched. If phase 2
+needs a change inside them, that is a design change to raise before making it.
+
+*Spike result (task 1.1).* Run against the real server over a non-git host folder
+with a local tree that already held files, and no saved table:
+
+- The first sync is already a union. `SweepTree` records every unrecorded local file,
+  `AdoptUntrackedLocalFiles` (run once, before the first sync) marks each one
+  push-pending, and the manifest's rows are pulled where the local file is missing.
+  Local-only files were pushed, hub-only files pulled, equal files agreed, and
+  nothing was deleted on either side, at the root and in subfolders. 30 local files
+  against an empty hub: all pushed, no hold. A tree whose `meta` was removed relinked
+  over an equal hub with no transfer and no conflict.
+- The one difference from the notes contract: a path present on both sides with
+  different bytes is parked as a conflict (local bytes kept, hub unchanged), where
+  notes want "kept twice".
+- A hub delete is applied as a set-aside into `meta/recently-deleted`, kept 10 s
+  (`kSameCheckout`) and then removed: an unlink, as expected.
+- A damaged table is not a first link today: the engine reports it and syncs nothing
+  (`MirrorSyncEngine/WithAnUnreadableStateSyncsNothingAndKeepsIt`). Task 5.2's
+  "damaged `.sync` means first link" is a notes-policy change, not current behaviour.
+- A local delete whose hub copy changed comes back from `DeleteTreeNow` as a parked
+  conflict, the same seam as a two-sided edit.
+
+### D3. The hub is the host's own notes folder, served as a named root
+
+The client asks the server for the root `notes` by name; the server resolves it to
+`<its data dir>/microide/notes`, the hub machine's own notes folder, creates it if
+missing, and serves it as a workspace. A client never sends a host path for it.
+
+Any program on the host is a first-class writer there: an agent writing a daily
+briefing, an editor, or a microide running on that machine. The engine already
+treats host-side edits as its normal case (watch delta, pull, merge on a two-sided
+change), so such a write reaches every linked machine within the remote mirror's
+existing bound while it is connected, and at its next connection otherwise. A
+removal there is a pulled delete: trash on the machines, and the mass-delete hold.
+
+*History.* The first version of this decision served a separate
+`<data dir>/microide/notes-hub` and treated a desktop on the hub machine as an
+ordinary client, so that every writer went through compare-and-swap and the hub
+never held an unmigrated layout. It was reversed when the user asked for an agent on
+the server to write notes there (a daily briefing) and see them on every PC: outside
+writers on the hub are now required, so "every writer pushes under compare-and-swap"
+no longer holds anyway, and the hub's folder must be the obvious one.
+
+*A microide on the hub machine* uses the folder directly as local notes: no link, no
+sync state, no sync status. `notes.sync_host` naming the machine itself is refused.
+"Itself" is recognised without guessing from host names: when serving `notes`, the
+server reports an identity of the folder, the host's machine id
+(`/etc/machine-id`, else `/var/lib/dbus/machine-id`) and the folder's canonical
+path; the client compares that pair with its own machine id and the canonical path
+of its own notes folder. Equal means the same folder on the same machine, and the
+link is refused with "this machine is the hub". A host that cannot report a machine
+id is never taken for this machine (accepted: every systemd host has one).
+
+*The hub never migrates.* The one-time layout migration stays an app-side step
+(D10). A hub notes folder still in the old layout (`general/`, or `projects/` holding
+project-key folders) is refused as a hub: the server reports it, the client does not
+link, changes nothing on either side, and its status line says to start microide on
+the host once.
+
+*Traversal (from the spike, D4).* The `notes` root has its own traversal on the
+server: every regular file under the root except the `.sync` folder; no default
+ignore rules, no `.gitignore`, never git mode whatever appears in the folder, and
+symlinks not followed. A project root keeps `ProjectTraversalFilter`. Since the hub's
+folder is also the host's own notes, a microide on the hub machine must tolerate a
+`.sync` it never writes there (it never lists, searches or pushes dot names anyway).
+
+### D4. Sync state lives in `<notes>/.sync/`
+
+The engine's table, journal, object store and version index go in `<notes>/.sync/`.
+Names starting with a dot are already refused for notes and folders, never listed
+and never pushed. A backup of the notes folder therefore carries its own sync state
+and stays consistent with itself. Losing `.sync/` is safe: the machine is treated as
+linking for the first time (union).
+
+*Spike result (task 1.2).* Not as the code stands; three changes are needed, all
+small and outside the reconcile logic:
+
+- `MirrorStore(directory, tree_name)` always makes the tree and `meta` siblings under
+  `directory`. Putting `meta` at `<notes>/.sync` needs a constructor that takes the
+  tree and the metadata folder as two paths.
+- The client's `SweepTree` walks the whole tree with no filter, so files under a
+  `.sync/` inside it are recorded as unrecorded and pushed: a local `.sync/local-state`
+  reached the hub on the first sync. The sweep must skip the metadata folder.
+- The server's non-git walk (`WorkspaceTree::ContentSet`) applies
+  `ProjectTraversalFilter`: the default rules plus any `.gitignore`. It has no
+  dot-name rule, so it lists `.sync` (a hub `.sync/hub-state` was pulled) as well as
+  `.reminders`. The hub root needs a traversal of its own that leaves out `.sync`.
+
+The same walk drops the default build folders (`build/`, `builds/`, `bin/`, `obj/`,
+`out/`, `dist/`, `target/`, `cmake-build-*/`, `node_modules/`, `.cache/`, `.venv/`,
+`.vs/`, `__pycache__/`), honours a `.gitignore` in the hub and switches to
+`git ls-files` if the hub folder becomes a repository. For notes this loses text: a
+note created in a local folder named `bin` or `dist` was pushed, the hub's next
+manifest did not list it, and the client removed it from the local tree as a hub
+delete (set aside 10 s, then gone); hub notes under `build/` or `out/` were never
+pulled. The `notes` root (D3) therefore lists every regular file except `.sync`,
+with no default rules, no `.gitignore` and no git mode. (The same shape affects a
+remote project over a non-git root: a file saved under a host-ignored folder is
+pushed and then removed from the mirror; the host keeps it. Recorded under "Found
+outside this change".)
+
+*Decision.* `MirrorStore` takes the tree and the metadata folder as two paths; the
+client's sweep skips the metadata folder; the hub traversal is D3's. A missing or
+damaged `.sync` is a first link (a notes policy, D2): a damaged table is set aside
+under a dated name, never deleted, and reported once.
+
+*Local removals outside the app (fact for the local mass-delete rule).* Today a
+recorded file that vanishes from the local tree outside the app is never pushed as a
+delete: the next sync finds it `Missing` in `ReconcileListedFile` and pulls it again
+from the hub, both with the engine running and after a restart (spike test:
+`a.md` and a whole `dir/` removed by hand came back `Current`; the hub kept both).
+The engine has no local watch; it learns of local changes only through
+`NotifyLocalWrite` / `NotifyLocalTreeOps` and the sweep at load. One exception at
+load: before the first sync after a start, a recorded file that is missing while an
+unrecorded file with the same bytes exists is journaled as a rename
+(`AdoptUntrackedLocalFiles`, the `gone_by_base` match). So a notes folder emptied by
+another program is restored from the hub, not deleted there; the notes rule for
+local removals is to be decided on this basis. Deletes the user makes in the app
+are journaled tree ops, pushed and never held.
+
+*Decision (local removals).* Keep the engine's behaviour: a synced note removed
+outside microide is restored from the hub at the next sync, and a delete reaches the
+hub only when it is made in microide (a journaled tree op). There is no mass-delete
+hold in the local direction and no new engine behaviour for it; the hold applies to
+pulled removals only (`notes-sync`: "A mass delete is held", "A note removed outside
+microide comes back").
+
+*Edits made outside the app (checked for "Changes made outside microide are picked
+up").* The sweep at load finds only files the table does not record; it does not
+look at recorded ones. A recorded file edited outside the app is found by the next
+full sync instead: `ReconcileListedFile` calls `MirrorStore::CheckLocal` for every
+listed row, which stats the file and hashes it when its size, mtime or ctime differ
+from the recorded signature, and pushes it when the hub did not move. Checked with
+the spike: an outside edit with the engine running reached the hub at the next
+`RequestSync`, and an edit made while the engine was stopped reached it at the first
+sync after the restart. So "picked up" means "a full sync runs": at start, on the
+Notes place's watch report and on `notes-sync`; no watch for sync alone.
+
+### D5. Merge rule
+
+`MergeModel` from (base, local, hub). A region changed on one side only takes that
+side. A region where both sides only inserted at the same anchor keeps both, hub's
+first. Any other two-sided region is an overlap: the whole note takes the hub's
+text and the local text is written as the conflict copy. A file that is not valid
+UTF-8 text, or whose base is no longer in the object store, is an overlap. The
+merged result is written locally and pushed with the hub's hash as precondition, so
+a third machine's push in between simply repeats the merge.
+
+Conflict copy name: `<name> (conflict, <machine>, <D Mon>)`, `<machine>` being the
+client name the roaming session already uses; `-2`, `-3`… when taken.
+
+### D6. Renames are operations, not delete plus create
+
+A rename or move made in the app is journaled as one tree operation and replayed on
+the hub as a conditional rename. A rename that arrives from the hub is recognised in
+the delta as a removed path and an added path with the same content hash, and a
+local unpushed edit of the old path is carried to the new one before the old one is
+removed. A rename made outside the app degrades to the hash match.
+
+### D7. One sync service owns the link
+
+A `NotesSyncService` (in `src/workspace/services`, owned in `ShellGlueCache`, wired
+from the bootstrapper like `NoteReminderService`) owns a `RemoteProject`-shaped
+bundle for the notes root: session, workspace, store, engine, write gate; no
+terminals or process launcher. It is constructed only when `notes.sync_host` is
+set. `NotesService` and `NoteReminderService` reach it through one narrow interface:
+`NotifyWrite(path)`, `NotifyTreeOps(ops)`, and a status snapshot. The engine's
+callbacks come back through the shell's write-continuation queue, as the alarm's do.
+
+The link is made at startup (needed for reminders, D9), reuses the ssh control
+master of a remote project on the same host, and reconnects with the existing
+backoff. Pushes are debounced 5 s after a note's write and flushed on window focus
+loss and on quit (bounded to 2 s).
+
+### D8. Folders: paths replace `Scope`
+
+`notes::Scope {General, Project(key)}` is replaced by a folder path relative to the
+notes root (empty for the root). `ListScope` becomes a one-level listing of a folder
+returning folders and notes; a collapsed folder is never read. The Notes place
+builds tree rows from the listings of the expanded folders only. The filter's
+content search walks the whole tree off the shell thread, as it does today for the
+other projects' folders.
+
+No folder is special: `General` is only what the migration names the old `general`.
+The Quick Note is `notes.md` at the root. Per-project state keeps the set of
+expanded folder paths (replacing the two collapsed-section flags).
+
+### D9. Reminders: one file per reminder under `.reminders/`
+
+*Spike result (task 1.2).* `.reminders` syncs both ways today: the server lists it
+and the client adopts and pushes it. The only rule to keep it so is that the hub
+root's traversal (D4) must not grow a blanket dot-name exclusion.
+
+`.reminders/<note path>` holds one structured record: due, repeat, unseen, and the
+wall-clock time of the last change. `NoteReminderService` keeps its in-memory table
+and its one alarm; only its store changes (`save` writes or removes one file,
+`Restore` lists the folder once at startup). Because `.reminders/` is inside the
+synced tree, a set, snooze, ring or acknowledgement is a file write or delete that
+sync carries. A pull that changes a reminder file calls back into the service,
+which re-arms the alarm and closes or opens the toast.
+
+Two machines that both ring write the same bytes (due 0 or the next occurrence), so
+there is nothing to merge. Where two machines changed one reminder differently, the
+record with the later change time wins; this is the one file kind with its own merge
+rule, registered with the engine's policy by path prefix.
+
+*Alternative.* One synced table file: every change on two machines would conflict.
+
+### D10. Migration
+
+Run once, before any session is restored, when `general/` exists or `projects/`
+holds only key-shaped children (`<name>-<16 hex digits>`):
+
+1. `general` → `General`; each `projects/<key>` → `<label>`, numbered on a clash;
+   remove the empty `projects`.
+2. Write the map (old folder → new folder) to a small user-level record. Session
+   restore consults it for a note tab whose path is under an old folder.
+3. Convert the reminders record to `.reminders/` files under the new paths and
+   remove the record.
+
+Each step is a rename or a create-then-remove, so a crash between steps leaves a
+state the next start completes.
+
+The record is one file, `notes-layout` in the state folder: a `complete` flag and
+the map of step 2. The plan is written to it before the first rename, so an
+interrupted start finishes the same plan; once `complete`, a start reads only the
+record and never lists the notes folder.
+
+The record is not the only trigger. An old layout can come back after the record
+says done: a restored backup, or notes copied in from another machine. The first
+listing of the notes root in a session, made for its own reasons (the Notes place,
+a note opened, Go to Note), costs no extra read to inspect; when it shows `projects/`
+with key-shaped children, the same migration runs then, off the window's thread,
+once per session, and a `general/` beside it moves in the same run. A `general/`
+alone does not trigger it: its notes, tabs and reminders are valid paths as they
+are, so renaming it would be cosmetic, and a folder the user created and named
+`general` must not move. Its moves are added to the record, an earlier entry for the same old
+folder winning, since a session saved before the first migration points at where
+that one put the note. In that one session, tabs restored and reminders loaded
+before the listing may point at the old paths; they follow each moved folder the
+way they follow a folder renamed in the Notes place.
+
+## Risks / Trade-offs
+
+- [Two unsynchronised writers on the hub] → a program's plain write on the host can
+  land between a machine's push and that machine's next pull and replace the pushed
+  text on the hub. Accepted: the machine still holds its text in its version
+  history, and the next pull shows the hub's text. Programs on the hub do not take
+  part in compare-and-swap.
+- [The engine cannot express union or trash-on-pull as policy] → spike first (task
+  group 1); fall back to a notes reconciliation over the same transport and store.
+- [A sync bug deletes notes] → pulled deletes go to the trash; a mass delete is
+  held; the first link never deletes; the fault matrix and a two-client QA flow run
+  on every change to the engine.
+- [A restored notes folder *without* its `.sync/`] → treated as a first link, so
+  deleted notes come back, but nothing is lost.
+- [A restored old backup *with* a newer `.sync/`, or a clock-free rollback of single
+  files] → old text looks like a local edit and is pushed. Mitigated by version
+  history on every machine that then pulls it; called out in the docs.
+- [The Quick Note is appended on every machine] → the both-inserted rule makes
+  appends merge; property-tested.
+- [Reminder merge uses wall-clock change times] → a machine with a wrong clock can
+  win wrongly. Accepted: the loser is a reminder time, not note text.
+- [Per-project quick notes become ordinary notes] → a behaviour loss the user
+  accepted with "no link between a project and a folder"; the old notes are kept
+  under each project's folder.
+- [Two same-named projects migrate to `name` and `name 2` in an order that differs
+  per machine] → on first link the two machines' folders are merged by name; a
+  mismatch leaves notes in the other folder, never lost.
+- [One more link per window while sync is on] → shares the ssh master with a remote
+  project on the same host; measured with `tools/qa/remote.py` W/X before landing.
+- [Large attachments] → the engine streams files up to its existing limit; a
+  conflict on one keeps both files.
+
+## Migration Plan
+
+Phase 1 ships the folder layout and its one-time migration; there is no way back to
+scopes except restoring a backup, so the release notes say to back up the notes
+folder first, and the migration is tested against a copy of real notes before it
+lands. Phase 2 is off until `notes.sync_host` is set; turning it off again leaves
+every machine with its full local copy and an ignorable `.sync/`. Phase 3 converts
+the reminders record once and keeps working with sync off.
+
+## Open Questions
+
+- Whether the hub link can share a remote project's existing connection, not only
+  its ssh master. It changes the measured cost, not the behaviour.
+- The wording of the docs' backup advice.
+
+## Found outside this change
+
+- Remote project over a non-git host root: a file saved in the mirror under a folder
+  the host's default rules ignore (e.g. `dist/a.txt`) is pushed, then the next manifest
+  does not list it and the engine removes it from the mirror as a host delete (set
+  aside 10 s, then gone); the host keeps it. Repro: the spike's dot-folder case
+  (`MirrorSession`, local `dist/x` + `bin/x`, sync twice). Not fixed here.

@@ -22,6 +22,7 @@ void RegisterProjectTraversalFilterTests(std::vector<TestCase>& tests);
 void RegisterCompileCommandsLocatorTests(std::vector<TestCase>& tests);
 void RegisterFileFinderTests(std::vector<TestCase>& tests);
 void RegisterNotesLibraryTests(std::vector<TestCase>& tests);
+void RegisterNotesMigrationTests(std::vector<TestCase>& tests);
 void RegisterNoteRemindersTests(std::vector<TestCase>& tests);
 void RegisterWallClockAlarmTests(std::vector<TestCase>& tests);
 void RegisterFileIndexTests(std::vector<TestCase>& tests);
@@ -157,6 +158,7 @@ void RegisterKernelTests(std::vector<TestCase>& tests) {
   RegisterCompileCommandsLocatorTests(tests);
   RegisterFileFinderTests(tests);
   RegisterNotesLibraryTests(tests);
+  RegisterNotesMigrationTests(tests);
   RegisterNoteRemindersTests(tests);
   RegisterWallClockAlarmTests(tests);
   RegisterFileIndexTests(tests);

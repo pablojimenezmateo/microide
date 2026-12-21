@@ -59,6 +59,7 @@ constexpr std::string_view kSelectAFile = "select a file first";
 constexpr std::string_view kSelectAFolder = "select a folder first";
 constexpr std::string_view kSelectAFileOrFolder = "select a file or folder first";
 constexpr std::string_view kSelectANote = "select a note first";
+constexpr std::string_view kSelectANoteOrFolder = "select a note or folder first";
 constexpr std::string_view kNoReminder = "this note has no reminder";
 constexpr std::string_view kNothingCutOrCopied = "nothing cut or copied";
 constexpr std::string_view kNothingSelectedForCompare = "select something for compare first";
@@ -464,6 +465,7 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::Tab:
     case ActionId::QuickNote:
     case ActionId::NewNote:
+    case ActionId::NewNoteFolder:
     case ActionId::GoToNote:
     case ActionId::Term:
     case ActionId::TerminalFind:
@@ -500,9 +502,16 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
       return reason::kRuns;
     case ActionId::RenameNote:
     case ActionId::DeleteNote:
-      return first({project(), Unless(NotesService::TargetOf(state.sidebar, context_.menu_state.tree_context_menu).kind ==
-                                          TreeContextTargetKind::NoteRow,
-                                      reason::kSelectANote)});
+      return first({project(), Unless(NotesService::MovableTarget(NotesService::TargetOf(
+                                          state.sidebar, context_.menu_state.tree_context_menu)),
+                                      reason::kSelectANoteOrFolder)});
+    case ActionId::MoveNote:
+      return first(
+          {project(),
+           Unless(NotesService::MovableTarget(NotesService::TargetOf(state.sidebar, context_.menu_state.tree_context_menu)) ||
+                      project::notes::IsNote(operations_.active_tab_path ? operations_.active_tab_path()
+                                                                         : std::filesystem::path{}),
+                  reason::kSelectANoteOrFolder)});
     case ActionId::DockToggle:
       return Unless(LiveDockService::Present(context_), reason::kNoDock);
     case ActionId::SidebarBack:

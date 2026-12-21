@@ -78,21 +78,25 @@ for what is actually measured, and what is not.
 - Session restore across restarts
 
 ### Notes
-- A Notes place on the rail lists the project's notes, then the General notes that belong to
-  no project; each section collapses, and one filter matches names and contents of both, and
-  while it has text an `Other projects` section lists the matches in every other project's notes.
-  The place follows changes other programs make to the notes folders while it is shown
+- A Notes place on the rail shows one tree of folders you own: the same in every project, nested
+  to any depth, with notes at the root too. A collapsed folder is never read; which folders are
+  expanded is kept per project. `New Folder…`, rename, delete (asking first when the folder holds
+  notes) and `Move to Folder…` work on notes and folders (`notes-new-folder`, `notes-move`). The
+  filter matches names and contents in every folder. The place follows changes other programs
+  make to the notes folders while it is shown
 - A note is a Markdown file stored outside every repository, under
-  `~/.local/share/microide/notes/` (`$XDG_DATA_HOME`): `general/<name>.md` and
-  `projects/<project-name>-<hash>/<name>.md`. A moved or renamed project folder gets a new key, so
-  move its notes folder by hand
+  `~/.local/share/microide/notes/` (`$XDG_DATA_HOME`), at `<folder>/…/<name>.md`. Its tab is
+  titled by its name, with its folder added when two open notes share it; the breadcrumb reads
+  `Notes › Work › Clients › acme`. The first start of this version moves the old layout once:
+  `general/` becomes `General` and each `projects/<key>/` a folder named after its project; open
+  tabs and reminders follow
 - A note saves itself shortly after you stop typing, whatever `editor.autosave` says, exactly as
   typed (no formatter, no trim); it is never unsaved work, and only a failed write shows its dot
-- `Ctrl+Shift+B` opens the project's quick note `notes` with the caret at its end, also from a
+- `Ctrl+Shift+B` opens the quick note `notes` at the root, with the caret at its end, also from a
   focused terminal
-- Paste an image or drop a file onto a note: it is copied into the scope's `attachments/` and a
-  relative link goes in at the caret. Deleting a note moves it, and the attachments only it
-  linked to, to the trash
+- Paste an image or drop a file onto a note: it is copied into its folder's `attachments/` and a
+  relative link goes in at the caret. Moving a note takes the attachments only it links to and
+  copies shared ones. Deleting a note moves it, and the attachments only it linked to, to the trash
 - Right-click a note for a reminder: `Remind in 15 Minutes`, `Remind in 1 Hour`,
   `Remind Tomorrow at 9:00`, or `Remind Me…` to type a time (`14:30`, `tomorrow 9am`, `2h`,
   `2026-12-24 9:00`, `every weekday 9:00`) with a live preview; also `notes-remind [when]`. A
@@ -114,8 +118,8 @@ for what is actually measured, and what is not.
   file changes; web images, and the images of a remote project, are shown as links: the view never
   fetches
 - Links are live: a web URL opens in the browser, `#heading` scrolls the view, a Markdown or source
-  file opens as a tab (`path:line[:col]` or `#L42` at that line; from a project note, a path that
-  is not beside the note resolves in the project), any other file opens in the desktop's default
+  file opens as a tab (`path:line[:col]` or `#L42` at that line; from a note, a path that is not
+  beside the note resolves in the open local project), any other file opens in the desktop's default
   program. A link leaving the project, the notes or the document's folder is refused with a
   message. Hovering a link shows its destination in the status bar
 - Not supported: selecting or copying text in the view, find in the view, keyboard link
@@ -985,8 +989,10 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `quit`
 - `quick-note`
 - `notes-new`
+- `notes-new-folder`
 - `notes-rename`
-- `notes-delete`
+- `notes-delete [folder]`
+- `notes-move [folder] [path]`
 - `notes-go [query]`
 - `notes-remind [when]`
 - `notes-remind-clear`

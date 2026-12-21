@@ -124,6 +124,7 @@ WorkspaceShell::WorkspaceShell() {
   wiring.WireWorkspaceEdits();
   wiring.WireAssist();
   wiring.WirePluginRuntime();
+  wiring.MigrateNotesLayout();
   wiring.WireNoteReminders();
 }
 

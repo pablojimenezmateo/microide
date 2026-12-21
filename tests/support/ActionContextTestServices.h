@@ -51,7 +51,7 @@ struct ActionContextTestServices {
                    {}),
         persistence(workspace_context, themes, ui_scale, settings, {}),
         sidebar(workspace::SidebarCoordinator(state, prompts, menus, project_root, plugin_runtime,
-                                              {.compare_merge = compare_merge}, {})),
+                                              {.compare_merge = compare_merge, .notes = notes}, {})),
         compare_merge(workspace::DiffTabCoordinator(state, {}),
                       workspace::CompareInteractionCoordinator(state, {})),
         compare_review(state, prompts,
@@ -107,7 +107,7 @@ struct ActionContextTestServices {
   workspace::TerminalPanelService terminal_panel;
   project::FileWriteService file_writes;
   project::FileReadService file_reads;
-  workspace::NotesService notes{file_writes, file_reads, {}};
+  workspace::NotesService notes{file_writes, file_reads, {.prompt_surfaces = prompt_surfaces}, {}};
   workspace::NoteReminderService note_reminders{{}, {}};
   workspace::EditorTabService editor_tabs;
   workspace::TextInputCoordinator text_input;

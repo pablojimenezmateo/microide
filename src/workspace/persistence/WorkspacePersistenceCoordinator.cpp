@@ -2,6 +2,8 @@
 
 #include "workspace/persistence/WorkspacePersistenceCoordinator.h"
 
+#include "project/NotesLibrary.h"
+#include "project/NotesMigration.h"
 #include "workspace/services/RemoteHostService.h"
 
 #include <utility>
@@ -103,6 +105,11 @@ PersistenceCoordinator& WorkspaceShell::MakePersistenceCoordinator() {
                 if (!ids.empty() || glue_->remote_host_service != nullptr) {
                   MakeRemoteHostService().RestoreCollapsedHostGroups(ids);
                 }
+              },
+          .moved_note_path =
+              [this](const std::filesystem::path& path) {
+                return project::notes::MapLegacyNotePath(path, project::notes::NotesRoot(),
+                                                         glue_->notes_layout_moves);
               },
       });
   return *glue_->persistence_coordinator;

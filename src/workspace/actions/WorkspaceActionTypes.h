@@ -164,6 +164,8 @@ enum class ActionId {
   NewNote,
   RenameNote,
   DeleteNote,
+  NewNoteFolder,
+  MoveNote,
   GoToNote,
   OpenNote,
   RemindAboutNote,

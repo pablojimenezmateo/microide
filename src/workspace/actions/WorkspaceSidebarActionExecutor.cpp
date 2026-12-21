@@ -82,16 +82,18 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
       if (!context_.HasProjectRoot()) {
         return reject(std::string(kNotesNeedAProject));
       }
-      NotesService& notes = context_.notes();
-      notes.OpenQuickNote(notes.DefaultScope());
+      context_.notes().OpenQuickNote();
       return DispatchResult::Handled;
     }
-    case ActionId::NewNote: {
+    case ActionId::NewNote:
+    case ActionId::NewNoteFolder: {
       if (!context_.HasProjectRoot()) {
         return reject(std::string(kNotesNeedAProject));
       }
-      const NotesService::Scope scope = context_.notes().ScopeFor(context_.NotesTargetPath());
-      context_.OpenNoteNamePrompt(PromptSurfaceState::Action::NewNote, NotesService::FolderOf(scope), {});
+      const std::string folder = NotesService::FolderForNew(context_.NotesTarget());
+      context_.OpenNoteNamePrompt(id == ActionId::NewNote ? PromptSurfaceState::Action::NewNote
+                                                          : PromptSurfaceState::Action::NewNoteFolder,
+                                  project::notes::FolderPath(NotesService::Root(), folder), {});
       return DispatchResult::Handled;
     }
     case ActionId::GoToNote:
@@ -99,17 +101,59 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
         return reject(std::string(kNotesNeedAProject));
       }
       return DispatchResult::Handled;
-    case ActionId::RenameNote:
+    case ActionId::RenameNote: {
+      const NotesService::Target target = context_.NotesTarget();
+      if (!NotesService::MovableTarget(target)) {
+        return reject("Select a note or folder first");
+      }
+      const std::string name = target.kind == TreeContextTargetKind::NoteRow ? target.path.stem().string()
+                                                                              : target.path.filename().string();
+      context_.OpenNoteNamePrompt(PromptSurfaceState::Action::RenameNote, target.path, name);
+      return DispatchResult::Handled;
+    }
     case ActionId::DeleteNote: {
-      if (context_.NotesTargetKind() != TreeContextTargetKind::NoteRow) {
-        return reject("Select a note first");
+      if (!args.empty()) {
+        const std::string folder = JoinCommandArguments(args, 0);
+        if (!project::notes::IsNotesFolderPath(folder)) {
+          return reject("There is no notes folder " + folder);
+        }
+        context_.notes().DeleteFolder(project::notes::FolderPath(NotesService::Root(), folder), true);
+        return DispatchResult::Handled;
       }
-      const std::filesystem::path note = context_.NotesTargetPath();
-      if (id == ActionId::DeleteNote) {
-        context_.notes().DeleteNote(note);
+      const NotesService::Target target = context_.NotesTarget();
+      if (!NotesService::MovableTarget(target)) {
+        return reject("Select a note or folder first");
+      }
+      if (target.kind == TreeContextTargetKind::NoteRow) {
+        context_.notes().DeleteNote(target.path);
       } else {
-        context_.OpenNoteNamePrompt(PromptSurfaceState::Action::RenameNote, note, note.stem().string());
+        context_.notes().DeleteFolder(target.path, false);
       }
+      return DispatchResult::Handled;
+    }
+    case ActionId::MoveNote: {
+      if (!context_.HasProjectRoot()) {
+        return reject(std::string(kNotesNeedAProject));
+      }
+      std::filesystem::path moving;
+      if (args.size() >= 2) {
+        moving = NotesService::Root() / args[1];
+        if (!project::notes::IsNote(moving) &&
+            project::notes::NotesFolderOf(moving).value_or(std::string()).empty()) {
+          return reject("There is no note or notes folder " + args[1]);
+        }
+      } else if (const NotesService::Target target = context_.NotesTarget(); NotesService::MovableTarget(target)) {
+        moving = target.path;
+      } else if (project::notes::IsNote(context_.ActiveTabPath())) {
+        moving = context_.ActiveTabPath();
+      } else {
+        return reject("Select a note or folder first");
+      }
+      if (args.empty()) {
+        context_.OpenNoteFolderPicker(moving);
+        return DispatchResult::Handled;
+      }
+      context_.notes().Move(moving, args[0] == NotesService::kRootFolderArgument ? std::string() : args[0]);
       return DispatchResult::Handled;
     }
     case ActionId::RemindAboutNote: {

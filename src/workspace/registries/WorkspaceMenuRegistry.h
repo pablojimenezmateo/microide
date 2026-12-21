@@ -33,7 +33,7 @@ enum class TreeContextTargetKind {
   DebugValueRow,
   GitReviewScope,
   NoteRow,
-  NotesSection,
+  NotesFolder,
 };
 
 struct MenuItemSpec {

@@ -37,6 +37,7 @@ constexpr ToolbarItem kChangesItems[] = {
 
 constexpr ToolbarItem kNotesItems[] = {
     ToolbarItem{.action = ActionId::NewNote, .glyph = ToolbarGlyph::Plus, .label = "New Note", .rank = 2},
+    MenuOnly(ActionId::NewNoteFolder, "New Folder"),
 };
 
 constexpr ToolbarItem kChangesOutsideARepositoryItems[] = {

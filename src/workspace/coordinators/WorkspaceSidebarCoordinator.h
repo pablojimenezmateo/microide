@@ -22,6 +22,7 @@
 namespace microide::workspace {
 
 class CompareMergeService;
+class NotesService;
 
 std::optional<std::size_t> OutlineItemContainingLine(const std::vector<plugin::PluginHost::SidebarItem>& items,
                                                      std::size_t line);
@@ -30,6 +31,7 @@ class SidebarCoordinator {
  public:
   struct Services {
     CompareMergeService& compare_merge;
+    NotesService& notes;
   };
 
   struct Operations {

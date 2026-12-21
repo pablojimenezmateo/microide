@@ -725,9 +725,17 @@ void SidebarCoordinator::FollowActiveNote() {
   if (!list.followed_note.empty() && active == list.followed_note && filter == list.followed_filter) {
     return;
   }
-  const auto row = std::ranges::find_if(list.items, [&active](const plugin::PluginHost::SidebarItem& item) {
-    return item.depth > 0 && !item.empty_state && item.path == active;
-  });
+  const auto find_row = [&list, &active] {
+    return std::ranges::find_if(list.items, [&active](const plugin::PluginHost::SidebarItem& item) {
+      return !item.collapsible && !item.empty_state && item.path == active;
+    });
+  };
+  auto row = find_row();
+  if (row == list.items.end() && filter.empty() && services_.notes.RevealNote(active)) {
+    RefreshHostView(active.string());
+    operations_.request_frame();
+    row = find_row();
+  }
   if (row == list.items.end()) {
     list.followed_note.clear();
     return;

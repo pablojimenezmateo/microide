@@ -100,7 +100,7 @@ void ForEachMenuItem(const std::function<void(std::string_view, const MenuItemSp
        {TreeContextTargetKind::File, TreeContextTargetKind::Directory,
         TreeContextTargetKind::Root, TreeContextTargetKind::Background,
         TreeContextTargetKind::BreakpointLine, TreeContextTargetKind::GitEntry,
-        TreeContextTargetKind::NoteRow, TreeContextTargetKind::NotesSection}) {
+        TreeContextTargetKind::NoteRow, TreeContextTargetKind::NotesFolder}) {
     for (const MenuItemSpec& item : WorkspaceTreeContextMenuItems(target)) {
       if (!item.separator) {
         visit("tree context", item);

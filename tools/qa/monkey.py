@@ -505,11 +505,12 @@ EXTERNAL_OPS = ("rewrite", "append", "truncate", "crlf", "create-tree", "delete-
                 "binary", "git-commit", "git-switch", "git-switch-back", "git-stash", "git-stash-pop",
                 "git-merge-conflict", "git-merge-abort", "git-checkout-file", "delete-file", "restore-file",
                 "git-worktree", "huge-file", "empty-folder", "submodule", "long-history", "wide-tree",
-                "note-write", "note-append", "note-rename", "note-delete", "note-other-project")
+                "note-write", "note-append", "note-rename", "note-delete", "note-folder")
 # The outside world's changes to the notes folder under the app's data home
 # (XDG_DATA_HOME/microide/notes), not to the project: another program writing,
 # appending to, renaming and deleting notes the place lists and a tab may hold,
-# and a note in a project that is not open for the filter's Other projects.
+# at the root, in a folder and in a nested one, and making, renaming and
+# removing whole folders of notes.
 NOTE_EXTERNAL_OPS = frozenset(op for op in EXTERNAL_OPS if op.startswith("note-"))
 NOTE_SLOTS = 4
 # The project shapes the taskflow fixture lacks, made by the ops of the same
@@ -558,22 +559,43 @@ def chaos_file(counter: int) -> str:
     return f"c{counter % CHAOS_FILES}.qachaos"
 
 
-def notes_scope_folder(notes_root: Path, project_name: str | None, counter: int) -> Path:
-    """General on even counters; on odd ones the open project's folder,
-    `projects/<name>-<hash>`, once the app has made it, and General until then
-    (the hash is the app's, so the monkey never makes that folder itself)."""
-    projects = notes_root / "projects"
-    if counter % 2 and project_name and projects.is_dir():
-        found = sorted(d for d in projects.iterdir() if d.is_dir() and d.name.startswith(project_name + "-"))
-        if found:
-            return found[0]
-    return notes_root / "general"
+NOTE_FOLDERS = ("", "General", "Work/Clients")
+NOTE_FOLDER_SLOTS = 2
 
 
-def apply_note_external(notes_root: Path, project_name: str | None, op: str, counter: int) -> None:
+def notes_folder(notes_root: Path, counter: int) -> Path:
+    """The notes folder a note op acts in: the root, a folder or a nested one, by counter."""
+    folder = NOTE_FOLDERS[counter % len(NOTE_FOLDERS)]
+    return notes_root / folder if folder else notes_root
+
+
+def apply_note_folder_external(notes_root: Path, counter: int) -> None:
+    """Another program makes a folder of notes, renames it, then removes the
+    renamed one, in that order as the counter climbs."""
+    slot = (counter // 3) % NOTE_FOLDER_SLOTS
+    made = notes_root / f"Outside{slot}"
+    moved = notes_root / f"Moved{slot}"
+    step = counter % 3
+    if step == 0:
+        (made / "inner").mkdir(parents=True, exist_ok=True)
+        (made / f"note{slot}.md").write_text(f"qa-needle-{counter % 3} in a folder {counter}\n")
+        (made / "inner" / "deep.md").write_text(f"deep {counter}\n")
+    elif step == 1 and made.is_dir() and not moved.exists():
+        made.rename(moved)
+    elif step == 2 and moved.is_dir():
+        shutil.rmtree(moved)
+
+
+def apply_note_external(notes_root: Path, op: str, counter: int) -> None:
     """One outside change to the notes folder, deterministic in (op, counter)
     and the folder as the run left it, so a replay redoes it."""
-    folder = notes_scope_folder(notes_root, project_name, counter)
+    if op == "note-folder":
+        try:
+            apply_note_folder_external(notes_root, counter)
+        except OSError:
+            pass
+        return
+    folder = notes_folder(notes_root, counter)
     notes = sorted(folder.glob("*.md")) if folder.is_dir() else []
     slot = folder / f"outside{counter % NOTE_SLOTS}.md"
     try:
@@ -590,10 +612,6 @@ def apply_note_external(notes_root: Path, project_name: str | None, op: str, cou
                 source.rename(renamed)
         elif op == "note-delete" and notes:
             notes[counter % len(notes)].unlink()
-        elif op == "note-other-project":
-            other = notes_root / "projects" / f"elsewhere-{counter % 2:016x}"
-            other.mkdir(parents=True, exist_ok=True)
-            (other / f"far{counter % NOTE_SLOTS}.md").write_text(f"qa-needle-{counter % 3} far away {counter}\n")
     except OSError:
         pass
 
@@ -1909,8 +1927,7 @@ class Monkey:
         project's host (rh.HostJournal). A note step changes this machine's
         notes folder, which a remote project's notes live in too."""
         if op in NOTE_EXTERNAL_OPS:
-            apply_note_external(self.app.work / "data" / "microide" / "notes",
-                                self.project.name if self.project is not None else None, op, counter)
+            apply_note_external(self.app.work / "data" / "microide" / "notes", op, counter)
             return
 
         def apply() -> None:

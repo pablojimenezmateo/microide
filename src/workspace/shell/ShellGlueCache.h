@@ -3,6 +3,7 @@
 #include <memory>
 #include <optional>
 
+#include "project/NotesMigration.h"
 #include "workspace/actions/WorkspaceActionAvailability.h"
 
 namespace microide::platform {
@@ -61,6 +62,7 @@ struct ShellGlueCache {
   std::unique_ptr<RemoteHostService> remote_host_service;
   std::unique_ptr<NotesService> notes_service;
   std::unique_ptr<NoteReminderService> note_reminders;
+  std::vector<project::notes::LegacyFolderMove> notes_layout_moves;
   std::unique_ptr<platform::WallClockAlarm> note_reminder_alarm;
   std::unique_ptr<MarkdownViewService> markdown_view_service;
   std::unique_ptr<ProjectCatalogService> project_catalog_service;

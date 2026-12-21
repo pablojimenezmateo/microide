@@ -355,6 +355,21 @@ bool PersistenceCoordinator::RestoreSessionOfNoProject(StoredSession restore) {
   return true;
 }
 
+void PersistenceCoordinator::FollowMovedNotes(PersistedProjectSessionState& persisted_session) const {
+  if (!operations_.moved_note_path) {
+    return;
+  }
+  const auto follow = [this](PersistedEditorTabState& tab) {
+    if (std::optional<std::filesystem::path> moved = operations_.moved_note_path(tab.path)) {
+      tab.path = std::move(*moved);
+    }
+  };
+  for (PersistedEditorGroupState& group : persisted_session.groups) {
+    std::ranges::for_each(group.tabs, follow);
+  }
+  std::ranges::for_each(persisted_session.closed_editors, follow);
+}
+
 bool PersistenceCoordinator::RestoreSessionState(StoredSession restore) {
   util::StartupTrace::Scope trace_scope("WorkspaceShell::RestoreSessionState");
   util::PerformanceTrace::Scope perf_scope("WorkspaceShell::RestoreSessionState");
@@ -375,7 +390,6 @@ bool PersistenceCoordinator::RestoreSessionState(StoredSession restore) {
       static_cast<std::uint8_t>(CurrentProjectState().debug_pane.mode);
   persisted_session.right_pane_collapsed_sections =
       DebugPaneCollapsedSectionBits(CurrentProjectState().debug_pane);
-  persisted_session.notes_collapsed_sections = NotesCollapsedSectionBits(CurrentProjectState().sidebar.notes);
   {
     util::PerformanceTrace::Scope scope("WorkspaceShell::RestoreSessionState::ParseSessionFile");
     if (!operations_.persistence_service->LoadProjectSession(session_path, &persisted_session)) {
@@ -386,6 +400,7 @@ bool PersistenceCoordinator::RestoreSessionState(StoredSession restore) {
     return false;
   }
 
+  FollowMovedNotes(persisted_session);
   auto& state = CurrentProjectState();
   {
     util::PerformanceTrace::Scope scope("WorkspaceShell::RestoreSessionState::ResetState");
@@ -627,7 +642,8 @@ void PersistenceCoordinator::RestoreSessionLayout(
   if (persisted_session.right_pane_collapsed_sections.has_value()) {
     SetDebugPaneCollapsedSectionBits(state.debug_pane, *persisted_session.right_pane_collapsed_sections);
   }
-  state.sidebar.notes = NotesSectionsFromBits(persisted_session.notes_collapsed_sections.value_or(0));
+  state.sidebar.notes.expanded = std::set<std::string, std::less<>>(persisted_session.notes_expanded_folders.begin(),
+                                                                   persisted_session.notes_expanded_folders.end());
   state.debug_pane.mode = DebugPaneFocusableSection(state.debug_pane, state.debug_pane.mode);
   const bool debugger_enabled =
       operations_.debugger_enabled && operations_.debugger_enabled();
@@ -682,7 +698,7 @@ void PersistenceCoordinator::SaveSessionState() {
   persisted_session.right_pane_width = state.debug_pane.width;
   persisted_session.right_pane_mode = static_cast<std::uint8_t>(state.debug_pane.mode);
   persisted_session.right_pane_collapsed_sections = DebugPaneCollapsedSectionBits(state.debug_pane);
-  persisted_session.notes_collapsed_sections = NotesCollapsedSectionBits(state.sidebar.notes);
+  persisted_session.notes_expanded_folders.assign(state.sidebar.notes.expanded.begin(), state.sidebar.notes.expanded.end());
 
   persisted_session.expanded_tree_paths = state.directory_tree.ExpandedRelativePaths();
   persisted_session.collapsed_tree_paths = state.directory_tree.ManuallyCollapsedRelativePaths();

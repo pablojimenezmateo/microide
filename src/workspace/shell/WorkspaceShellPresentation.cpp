@@ -102,13 +102,13 @@ const BreadcrumbText& WorkspaceShell::Breadcrumb(std::size_t group_index) const 
       cache.text.label = left;
       break;
     case 4:
-      if (const auto note = const_cast<WorkspaceShell*>(this)->MakeNotesService().LabelOf(*path)) {
+      if (const std::optional<NotesService::NoteLabel> note = NotesService::LabelOf(*path)) {
         cache.text = BreadcrumbText{.level_separator = kHierarchySeparator};
-        cache.text.label.append(kNotesPlaceName)
-            .append(kHierarchySeparator)
-            .append(note->section)
-            .append(kHierarchySeparator)
-            .append(note->name);
+        cache.text.label.append(kNotesPlaceName);
+        for (const std::string& folder : note->folders) {
+          cache.text.label.append(kHierarchySeparator).append(folder);
+        }
+        cache.text.label.append(kHierarchySeparator).append(note->name);
         break;
       }
       [[fallthrough]];

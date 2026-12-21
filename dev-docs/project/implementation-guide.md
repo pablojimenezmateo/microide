@@ -68,21 +68,34 @@ The current SDL shell already includes:
   actions, and bundled runtime asset discovery
 - tree mutations preserve affected editor, compare, and merge state across rename/delete workflows
 - a file finder overlay and an async project-search sidebar
-- notes: Markdown files under `$XDG_DATA_HOME/microide/notes/{general,projects/<key>}`, the key
-  being `ProjectStateDirectoryName(root)`, so a moved project's notes are moved by hand. The kernel
-  `project/NotesLibrary` owns paths, scopes (`ScopeOf`, the allocation-free `IsInNotes`), names
-  and attachments; `NotesService` lists, creates, opens, renames, deletes and attaches on the
+- notes: Markdown files in one user-owned folder tree under `$XDG_DATA_HOME/microide/notes/`,
+  the same in every project. A folder is a string relative to the root (`""` is the root); every
+  visible folder but `attachments` is a notes folder. The kernel `project/NotesLibrary` owns paths
+  (`FolderPath`, `NotePath`, the allocation-free `NoteFolderOf`), names (`ValidateNoteName`,
+  `ValidateFolderName`), one-level listings (`ListFolder`), exclusive create and rename, and a
+  note's move with the attachments only it uses (shared ones copied, a clash renamed, the link
+  rewrite reported to the caller); `NotesService` lists, creates, opens, renames, deletes and attaches on the
   serial write queue, so a note's rename or delete is ordered with its autosaves, and no file
   call outside it is allowed (`CheckNotesFileOperationsGoThroughNotesService`). A tab is a note by
   its path (`TabIsNote`): it autosaves whatever `editor.autosave` says, is written as typed, and
   counts as unsaved (`TabCountsAsUnsaved`) only after a failed write; the raw
   `TabEntryIsDirty` still drives autosave and reload-if-clean. The language server and blame skip
-  notes. The Notes place is a host-owned item view with a filter field
-  (`TextInputSurface::NotesFilter`): names match on the shell thread, contents (open notes from
-  their buffers) and the other projects' folders are scanned by one job on the file-read queue
-  under a generation counter, and nothing outside the shown scopes is read while the filter is
-  empty. A watcher covers the shown scopes only while the place is showing. Notes need an open
-  project because a tab needs one
+  notes. The Notes place is a host-owned item view built from the
+  root and the expanded folders only (`NotesTreeState::expanded`, kept in each project's session);
+  a collapsed folder is never read. A stale folder keeps its rows while it reloads. Its filter
+  field (`TextInputSurface::NotesFilter`) matches names on the shell thread; contents (open notes
+  from their buffers) and the folders not listed are scanned by one job under a generation
+  counter. A watcher covers the listed folders only while the place is showing. Notes need an
+  open project because a tab needs one
+- notes layout migration: `project/NotesMigration` plans and applies the one-time move of the old
+  layout (`general/` → `General`, `projects/<key>/` → a folder named after the project), each step
+  a rename so an interrupted run resumes. `persistence/NotesLayoutMigration` runs it from
+  `Bootstrapper::MigrateNotesLayout` before any session restores, keeping one user-level record,
+  `notes-layout` (persisted kind 8): the plan, saved before the first rename, then `complete`. A
+  complete record means a start reads nothing else. The record's old-to-new map re-points restored
+  note tabs (`PersistenceCoordinator::FollowMovedNotes`). An old project folder that comes back
+  later (a restored backup) is moved when the root is first listed in a session, through the
+  same code (`NotesLayoutMigration::RunAgain`), its moves added to the record
 - note reminders: the kernel `project/NoteReminders` reads a typed time (`ParseReminderWhen`, local
   time through `mktime`, a time a DST change skips refused by round trip), computes a weekly
   repeat's next occurrence and words every label; `platform/WallClockAlarm` is one thread blocked

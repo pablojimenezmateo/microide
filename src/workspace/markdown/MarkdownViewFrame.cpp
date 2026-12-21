@@ -108,13 +108,12 @@ void ClearUnshown(PreparedFrameState& frame, std::size_t from) {
 
 MarkdownScope MarkdownScopeOf(const ProjectWorkspaceState& state, const std::filesystem::path& document) {
   const std::filesystem::path root = state.root.lexically_normal();
-  if (const std::optional<project::notes::Scope> note = project::notes::ScopeOf(document)) {
-    const bool own_project = note->kind == project::notes::ScopeKind::Project && !root.empty() &&
-                             state.id.remote() == nullptr && note->project_key == ProjectStateDirectoryName(root);
+  if (project::notes::NoteFolderOf(document).has_value()) {
+    const bool local_project = !root.empty() && state.id.remote() == nullptr;
     return MarkdownScope{.local = true,
                          .kind = MarkdownTreeKind::Notes,
-                         .tree = project::notes::ScopeFolder(project::notes::NotesRoot(), *note),
-                         .project_root = own_project ? root : std::filesystem::path{}};
+                         .tree = project::notes::NotesRoot(),
+                         .project_root = local_project ? root : std::filesystem::path{}};
   }
   if (!root.empty() && InsideTree(document, root)) {
     return MarkdownScope{.local = state.id.remote() == nullptr, .kind = MarkdownTreeKind::Project, .tree = root};

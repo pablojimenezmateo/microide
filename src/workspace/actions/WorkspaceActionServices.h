@@ -12,6 +12,7 @@
 
 #include "project/remote/FileVersionHistory.h"
 #include "util/TaskExecutor.h"
+#include "workspace/services/NotesService.h"
 #include "workspace/services/NotificationService.h"
 #include "workspace/actions/WorkspaceActionRequests.h"
 #include "workspace/CompareInput.h"
@@ -46,7 +47,6 @@ class SystemClipboard;
 class WorkspacePluginRuntime;
 class WorkspaceTabStripChrome;
 class RemoteHostService;
-class NotesService;
 class NoteReminderService;
 class PromptSurfaceService;
 
@@ -332,8 +332,8 @@ class WorkspaceActionContext {
   std::filesystem::path ActiveTabPath() const;
   void OpenCreatePathPrompt(bool directory, const std::filesystem::path& base_path);
   void OpenRenamePathPrompt(const std::filesystem::path& path);
-  [[nodiscard]] TreeContextTargetKind NotesTargetKind() const;
-  [[nodiscard]] std::filesystem::path NotesTargetPath() const;
+  [[nodiscard]] NotesService::Target NotesTarget() const;
+  void OpenNoteFolderPicker(const std::filesystem::path& moving);
   [[nodiscard]] std::optional<std::filesystem::path> NoteReminderTarget() const;
   void OpenNoteNamePrompt(PromptSurfaceState::Action action, const std::filesystem::path& path, std::string name);
   bool SetTreeClipboard(const std::filesystem::path& path, bool cut);

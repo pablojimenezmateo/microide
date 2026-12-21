@@ -1,3 +1,4 @@
+#include "project/NotesLibrary.h"
 #include "workspace/TerminalPaneLayout.h"
 #include "workspace/persistence/WorkspacePersistenceFormat.h"
 
@@ -47,6 +48,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
           std::span<const std::byte>(bytes.data(), bytes.size()), &state)) {
     if (state.terminal_layout.tabs.size() > microide::workspace::kMaxRevivedTerminalTabs) {
       __builtin_trap();
+    }
+    if (state.notes_expanded_folders.size() > microide::workspace::kMaxPersistedNotesExpandedFolders) {
+      __builtin_trap();
+    }
+    for (const auto& folder : state.notes_expanded_folders) {
+      if (!microide::project::notes::IsNotesFolderPath(folder)) {
+        __builtin_trap();
+      }
     }
     if (state.closed_editors.size() > microide::workspace::kMaxPersistedClosedEditors) {
       __builtin_trap();

@@ -15,6 +15,7 @@
 
 #include "editor/TextViewport.h"
 #include "project/NoteReminders.h"
+#include "project/NotesMigration.h"
 #include "project/ProjectId.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/git/BranchReviewPersistence.h"
@@ -119,7 +120,7 @@ struct PersistedProjectSessionState {
   float right_pane_width = 288.0f;
   std::uint8_t right_pane_mode = 0;
   std::optional<std::uint8_t> right_pane_collapsed_sections;
-  std::optional<std::uint8_t> notes_collapsed_sections;
+  std::vector<std::string> notes_expanded_folders;
   std::vector<std::string> expanded_tree_paths;
   std::vector<std::string> collapsed_tree_paths;
   std::string selected_tree_path;
@@ -151,6 +152,13 @@ struct PersistedMruState {
 };
 
 inline constexpr std::size_t kMaxPersistedNoteReminders = 256;
+inline constexpr std::size_t kMaxPersistedNotesExpandedFolders = 512;
+inline constexpr std::size_t kMaxPersistedNotesLayoutMoves = 4096;
+
+struct PersistedNotesLayoutState {
+  std::vector<project::notes::LegacyFolderMove> moves;
+  bool complete = false;
+};
 
 struct PersistedNoteReminder {
   std::string note;
@@ -226,5 +234,7 @@ bool DecodeMruRecord(std::span<const std::byte> input, PersistedMruState* state)
 [[nodiscard]] bool UsableNoteReminder(const PersistedNoteReminder& reminder);
 bool EncodeNoteRemindersRecord(const PersistedNoteRemindersState& state, std::vector<std::byte>* out);
 bool DecodeNoteRemindersRecord(std::span<const std::byte> input, PersistedNoteRemindersState* state);
+bool EncodeNotesLayoutRecord(const PersistedNotesLayoutState& state, std::vector<std::byte>* out);
+bool DecodeNotesLayoutRecord(std::span<const std::byte> input, PersistedNotesLayoutState* state);
 
 }

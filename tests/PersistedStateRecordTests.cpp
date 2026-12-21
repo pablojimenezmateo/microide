@@ -9,6 +9,7 @@
 #include "workspace/TerminalPaneLayout.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
+#include <array>
 #include <cmath>
 #include <limits>
 #include <cstddef>
@@ -16,6 +17,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace microide::tests {
@@ -24,6 +26,7 @@ namespace {
 using microide::workspace::DecodeDebugStateRecord;
 using microide::workspace::DecodeMruRecord;
 using microide::workspace::DecodeNoteRemindersRecord;
+using microide::workspace::DecodeNotesLayoutRecord;
 using microide::workspace::DecodeProjectConfigRecord;
 using microide::workspace::DecodeProjectSessionRecord;
 using microide::workspace::DecodeUserConfigRecord;
@@ -31,6 +34,8 @@ using microide::workspace::DecodeWorkspaceSessionRecord;
 using microide::workspace::EncodeDebugStateRecord;
 using microide::workspace::EncodeMruRecord;
 using microide::workspace::EncodeNoteRemindersRecord;
+using microide::workspace::EncodeNotesLayoutRecord;
+using microide::workspace::PersistedNotesLayoutState;
 using microide::workspace::EncodeProjectConfigRecord;
 using microide::workspace::EncodeProjectSessionRecord;
 using microide::workspace::EncodeUserConfigRecord;
@@ -464,7 +469,7 @@ PersistedProjectSessionState BuildProjectSessionFixture() {
   session.right_pane_width = 312.0f;
   session.right_pane_mode = static_cast<std::uint8_t>(microide::workspace::DebugPaneMode::Watch);
   session.right_pane_collapsed_sections = std::uint8_t{0b0101};
-  session.notes_collapsed_sections = std::uint8_t{0b10};
+  session.notes_expanded_folders = {"Work", "Work/Clients", "General"};
   session.expanded_tree_paths = {"dir_a", "dir_a/sub"};
   session.collapsed_tree_paths = {"dir_b"};
   session.selected_tree_path = "dir_a/sub/leaf.txt";
@@ -687,15 +692,15 @@ void TestPersistedStateProjectSessionRoundTripOmitsChatRegistry() {
                  static_cast<std::uint8_t>(microide::workspace::DebugPaneMode::Watch) &&
              decoded_session.right_pane_collapsed_sections == std::uint8_t{0b0101},
          "project session right-pane fields should round-trip");
-  Expect(decoded_session.notes_collapsed_sections == std::uint8_t{0b10},
-         "the Notes place's collapsed sections round-trip");
+  Expect(decoded_session.notes_expanded_folders == std::vector<std::string>{"Work", "Work/Clients", "General"},
+         "the Notes place's expanded folders round-trip in order");
 
   PersistedProjectSessionState legacy = BuildProjectSessionFixture();
   legacy.right_pane_visible = false;
   legacy.right_pane_width = 288.0f;
   legacy.right_pane_mode = 0;
   legacy.right_pane_collapsed_sections.reset();
-  legacy.notes_collapsed_sections.reset();
+  legacy.notes_expanded_folders.clear();
   std::vector<std::byte> legacy_record;
   Expect(EncodeProjectSessionRecord(legacy, &legacy_record),
          "legacy project session encode should succeed");
@@ -707,12 +712,8 @@ void TestPersistedStateProjectSessionRoundTripOmitsChatRegistry() {
          "absent right-pane tags decode to defaults");
   Expect(!decoded_legacy.right_pane_collapsed_sections.has_value(),
          "a session written before the sections existed says nothing about which are collapsed");
-  Expect(!decoded_legacy.notes_collapsed_sections.has_value(),
-         "a session written before notes existed carries no Notes sections");
-  const microide::workspace::NotesSectionsState legacy_notes =
-      microide::workspace::NotesSectionsFromBits(decoded_legacy.notes_collapsed_sections.value_or(0));
-  Expect(!legacy_notes.project_collapsed && !legacy_notes.general_collapsed,
-         "so both Notes sections read as open");
+  Expect(decoded_legacy.notes_expanded_folders.empty(),
+         "a session written before notes folders existed expands no folder");
   std::size_t offset = 0;
   bool saw_chat_registry = false;
   while (offset < session_record.size()) {
@@ -1066,8 +1067,9 @@ void TestPersistedStateProjectSessionRoundTripsRandomContent() {
     if (next(2) == 0) {
       session.right_pane_collapsed_sections = static_cast<std::uint8_t>(next(256));
     }
-    if (next(2) == 0) {
-      session.notes_collapsed_sections = static_cast<std::uint8_t>(next(256));
+    session.notes_expanded_folders.clear();
+    for (std::uint32_t f = next(4); f > 0; --f) {
+      session.notes_expanded_folders.push_back("F" + std::to_string(next(1000)) + (next(2) == 0 ? "/sub" : ""));
     }
     session.expanded_tree_paths = random_lines(4);
     session.collapsed_tree_paths = random_lines(4);
@@ -1094,8 +1096,8 @@ void TestPersistedStateProjectSessionRoundTripsRandomContent() {
     else if (decoded.right_pane_mode != session.right_pane_mode) mismatch = "right_pane_mode";
     else if (decoded.right_pane_collapsed_sections != session.right_pane_collapsed_sections)
       mismatch = "right_pane_collapsed_sections";
-    else if (decoded.notes_collapsed_sections != session.notes_collapsed_sections)
-      mismatch = "notes_collapsed_sections";
+    else if (decoded.notes_expanded_folders != session.notes_expanded_folders)
+      mismatch = "notes_expanded_folders";
     else if (decoded.expanded_tree_paths != session.expanded_tree_paths) mismatch = "expanded_tree_paths";
     else if (decoded.collapsed_tree_paths != session.collapsed_tree_paths) mismatch = "collapsed_tree_paths";
     else if (decoded.selected_tree_path != session.selected_tree_path)
@@ -1852,7 +1854,125 @@ void TestPersistedStateNoteRemindersThroughThePersistenceService() {
          "no file loads nothing");
 }
 
+void TestPersistedStateNotesExpandedFoldersAreUntrusted() {
+  PersistedProjectSessionState session;
+  session.notes_expanded_folders = {"Work",     "../outside", "/etc",  ".sync",      "Work/.hidden", "a//b",
+                                    "attachments", "Work/attachments", "",  "Work/Clients", "Work"};
+  std::vector<std::byte> encoded;
+  Expect(EncodeProjectSessionRecord(session, &encoded), "encode");
+  PersistedProjectSessionState decoded;
+  Expect(DecodeProjectSessionRecord(encoded, &decoded), "an unusable folder does not fail the session");
+  Expect(decoded.notes_expanded_folders == std::vector<std::string>{"Work", "Work/Clients"},
+         [&] {
+           std::string got;
+           for (const std::string& folder : decoded.notes_expanded_folders) {
+             got += "[" + folder + "]";
+           }
+           return "only notes folders survive, once each; got " + got;
+         });
+
+  PersistedProjectSessionState many;
+  for (std::size_t i = 0; i < microide::workspace::kMaxPersistedNotesExpandedFolders + 10; ++i) {
+    many.notes_expanded_folders.push_back("F" + std::to_string(i));
+  }
+  Expect(EncodeProjectSessionRecord(many, &encoded), "encode many");
+  Expect(DecodeProjectSessionRecord(encoded, &decoded) &&
+             decoded.notes_expanded_folders.size() == microide::workspace::kMaxPersistedNotesExpandedFolders,
+         "the expanded folder count is capped on decode");
+}
+
+void TestPersistedStateRetiredNotesSectionsTagIsIgnored() {
+  constexpr std::uint16_t kRetiredNotesCollapsedSectionsTag = 27;
+  std::vector<std::byte> encoded;
+  Expect(EncodeProjectSessionRecord(PersistedProjectSessionState{}, &encoded), "encode");
+  const std::array<std::byte, 1> bits{std::byte{0b10}};
+  Expect(microide::persistence::AppendTaggedRecord(kRetiredNotesCollapsedSectionsTag, bits, &encoded),
+         "append the retired tag");
+  PersistedProjectSessionState decoded;
+  Expect(DecodeProjectSessionRecord(encoded, &decoded) && decoded.notes_expanded_folders.empty(),
+         "a session holding the old collapsed-section bits decodes and expands nothing");
+}
+
+void TestPersistedStateNotesLayoutRoundTrip() {
+  using microide::project::notes::LegacyFolderMove;
+  const PersistedNotesLayoutState state{
+      .moves = {LegacyFolderMove{.from = "general", .to = "General"},
+                LegacyFolderMove{.from = "projects/taskflow-16cda35a3934521a", .to = "taskflow"},
+                LegacyFolderMove{.from = "projects/server-0f3a5b7c9d1e2f40", .to = "server 2"}},
+      .complete = true};
+  std::vector<std::byte> encoded;
+  Expect(EncodeNotesLayoutRecord(state, &encoded), "notes layout encodes");
+  PersistedNotesLayoutState decoded;
+  Expect(DecodeNotesLayoutRecord(encoded, &decoded), "notes layout decodes");
+  Expect(decoded.moves == state.moves && decoded.complete, "every move round-trips in order, and complete");
+
+  const PersistedNotesLayoutState planned{.moves = state.moves, .complete = false};
+  Expect(EncodeNotesLayoutRecord(planned, &encoded) && DecodeNotesLayoutRecord(encoded, &decoded) &&
+             decoded.moves == state.moves && !decoded.complete,
+         "a planned, unfinished migration round-trips as unfinished");
+
+  PersistedNotesLayoutState no_schema;
+  Expect(!DecodeNotesLayoutRecord(std::span<const std::byte>(encoded).subspan(encoded.size()), &no_schema),
+         "a record without its schema does not decode");
+}
+
+void TestPersistedStateNotesLayoutDropsUnsafeMoves() {
+  using microide::project::notes::LegacyFolderMove;
+  const PersistedNotesLayoutState state{
+      .moves = {LegacyFolderMove{.from = "projects/app-1a2b3c4d5e6f7a8b", .to = "app"},
+                LegacyFolderMove{.from = "projects/../../etc", .to = "etc"},
+                LegacyFolderMove{.from = "general", .to = "../outside"},
+                LegacyFolderMove{.from = "general", .to = ".sync"},
+                LegacyFolderMove{.from = "projects/x-1a2b3c4d5e6f7a8b", .to = "a/b"},
+                LegacyFolderMove{.from = "/home", .to = "home"}},
+      .complete = true};
+  std::vector<std::byte> encoded;
+  Expect(EncodeNotesLayoutRecord(state, &encoded), "encode");
+  PersistedNotesLayoutState decoded;
+  Expect(DecodeNotesLayoutRecord(encoded, &decoded), "an unsafe move does not fail the record");
+  Expect(decoded.moves.size() == 1 && decoded.moves[0].to == "app",
+         [&] { return "only the safe move survives, got " + std::to_string(decoded.moves.size()); });
+
+  PersistedNotesLayoutState many;
+  for (std::size_t i = 0; i < microide::workspace::kMaxPersistedNotesLayoutMoves + 10; ++i) {
+    many.moves.push_back(LegacyFolderMove{.from = "projects/p" + std::to_string(i) + "-1a2b3c4d5e6f7a8b",
+                                          .to = "p" + std::to_string(i)});
+  }
+  Expect(EncodeNotesLayoutRecord(many, &encoded) && DecodeNotesLayoutRecord(encoded, &decoded) &&
+             decoded.moves.size() == microide::workspace::kMaxPersistedNotesLayoutMoves,
+         "the move count is capped on decode");
+}
+
+void TestPersistedStateNotesLayoutThroughThePersistenceService() {
+  using microide::project::notes::LegacyFolderMove;
+  TemporaryDirectory temp;
+  const std::filesystem::path path = temp.path() / "notes-layout";
+  const PersistedNotesLayoutState state{.moves = {LegacyFolderMove{.from = "general", .to = "General"}},
+                                        .complete = true};
+  {
+    microide::workspace::PersistenceService persistence;
+    Expect(persistence.SaveNotesLayout(path, state), "save queues the record");
+    persistence.FlushPendingWrites();
+  }
+  microide::workspace::PersistenceService persistence;
+  PersistedNotesLayoutState loaded;
+  Expect(persistence.LoadNotesLayout(path, &loaded) && loaded.moves == state.moves && loaded.complete,
+         "the saved layout loads back");
+  PersistedNotesLayoutState missing;
+  Expect(!persistence.LoadNotesLayout(temp.path() / "absent", &missing) && missing.moves.empty() &&
+             !missing.complete,
+         "no file loads nothing");
+}
+
 void RegisterPersistedStateRecordTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "PersistedStateRecord/NotesExpandedFoldersAreUntrusted",
+          TestPersistedStateNotesExpandedFoldersAreUntrusted);
+  AddTest(tests, "PersistedStateRecord/RetiredNotesSectionsTagIsIgnored",
+          TestPersistedStateRetiredNotesSectionsTagIsIgnored);
+  AddTest(tests, "PersistedStateRecord/NotesLayoutRoundTrip", TestPersistedStateNotesLayoutRoundTrip);
+  AddTest(tests, "PersistedStateRecord/NotesLayoutDropsUnsafeMoves", TestPersistedStateNotesLayoutDropsUnsafeMoves);
+  AddTest(tests, "PersistedStateRecord/NotesLayoutThroughThePersistenceService",
+          TestPersistedStateNotesLayoutThroughThePersistenceService);
   AddTest(tests, "PersistedStateRecord/PersistenceServiceSkipsRewritingIdenticalState",
           TestPersistenceServiceSkipsRewritingIdenticalState);
   AddTest(tests, "PersistedStateRecord/PersistenceServiceGuardsCorruptPrimaryFromBackupOverwrite",

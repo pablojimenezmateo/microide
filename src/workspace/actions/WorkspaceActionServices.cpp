@@ -355,12 +355,25 @@ void WorkspaceActionContext::OpenCreatePathPrompt(bool directory,
                                   PromptSurfaceState::Kind::TextInput, base_path, {});
 }
 
-TreeContextTargetKind WorkspaceActionContext::NotesTargetKind() const {
-  return NotesService::TargetOf(state_.sidebar, services_.menus.tree_context_menu()).kind;
+NotesService::Target WorkspaceActionContext::NotesTarget() const {
+  return NotesService::TargetOf(state_.sidebar, services_.menus.tree_context_menu());
 }
 
-std::filesystem::path WorkspaceActionContext::NotesTargetPath() const {
-  return NotesService::TargetOf(state_.sidebar, services_.menus.tree_context_menu()).path;
+void WorkspaceActionContext::OpenNoteFolderPicker(const std::filesystem::path& moving) {
+  const std::filesystem::path relative = moving.lexically_normal().lexically_relative(NotesService::Root());
+  services_.notes.ListMoveDestinations(
+      moving, [picker = &services_.quick_pick, source = relative.generic_string()](
+                  std::vector<NotesService::FolderPick> picks) {
+        std::vector<QuickPickItem> items;
+        for (NotesService::FolderPick& pick : picks) {
+          const std::string folder =
+              pick.folder.empty() ? std::string(NotesService::kRootFolderArgument) : pick.folder;
+          items.push_back(QuickPickItem{.index = items.size(),
+                                        .value = "notes-move " + QuoteCommandArg(folder) + " " + QuoteCommandArg(source),
+                                        .primary_label = std::move(pick.label)});
+        }
+        picker->Open(QuickPickService::CommandChoices("Move to Folder", "folders", std::move(items)));
+      });
 }
 
 std::optional<std::filesystem::path> WorkspaceActionContext::NoteReminderTarget() const {

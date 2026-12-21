@@ -1,4 +1,5 @@
 #include "workspace/services/LiveDockService.h"
+#include "project/NotesLibrary.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/SidebarMetrics.h"
 #include "workspace/render/SidebarDockPaint.h"
@@ -632,14 +633,20 @@ void WorkspaceShell::ControlUiSidebar(const WorkspaceLayout& layout, ControlUiEl
     list = ComputePluginSidebarListLayout(layout.sidebar, count);
     selected = state.sidebar.plugin.selected_index;
     label = [&items, mode](std::size_t index) {
-      if (mode != SidebarMode::Notes || items[index].depth == 0) {
-        return items[index].label;
+      const plugin::PluginHost::SidebarItem& item = items[index];
+      if (mode != SidebarMode::Notes) {
+        return item.label;
       }
-      std::size_t header = index;
-      while (header > 0 && items[header].depth > 0) {
-        --header;
+      const bool names_a_folder = item.collapsible || item.empty_state;
+      const std::optional<std::string> folder =
+          names_a_folder ? project::notes::NotesFolderOf(item.path) : project::notes::NoteFolderOf(item.path);
+      if (!folder.has_value()) {
+        return item.label;
       }
-      return items[header].label + "/" + items[index].label;
+      if (item.collapsible) {
+        return *folder;
+      }
+      return folder->empty() ? item.label : *folder + "/" + item.label;
     };
     shown = [&items](std::size_t index) {
       return items[index].detail.empty() ? items[index].label : items[index].label + "  " + items[index].detail;

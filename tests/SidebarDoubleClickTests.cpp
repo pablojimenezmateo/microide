@@ -89,9 +89,11 @@ void TestADoubleClickOnANoteGivesTheEditorTheKeyboard() {
   TemporaryDirectory data;
   ScopedEnvVar data_home{"XDG_DATA_HOME", data.path().string()};
   FlowFixture flow{"main.c", "int main;\n", [](const std::filesystem::path&) {
-                     WriteFile(workspace::NotesService::FolderOf(project::notes::Scope{}) / "ideas.md", "x");
+                     WriteFile(project::notes::FolderPath(project::notes::NotesRoot(), "General") / "ideas.md", "x");
                    }};
   Expect(Access::ExecuteCommandLine(flow.shell, "sidebar-show notes"), "the Notes place shows");
+  Settle(flow);
+  (void)flow.Click(Row(flow, "row:notes/General"));
   Settle(flow);
   (void)flow.Click(Row(flow, "row:notes/General/ideas"));
   Settle(flow);
@@ -104,7 +106,7 @@ void TestADoubleClickOnANoteGivesTheEditorTheKeyboard() {
   Access::CurrentProjectState(flow.shell).surface.focus = FocusTarget::Sidebar;
   (void)flow.DoubleClick(Row(flow, "row:notes/General"));
   Settle(flow);
-  Expect(Focus(flow) == FocusTarget::Sidebar, "a double click on a section header opens nothing");
+  Expect(Focus(flow) == FocusTarget::Sidebar, "a double click on a folder opens nothing");
 }
 
 void TestADoubleClickOnAnOutlineSymbolGivesTheEditorTheKeyboard() {

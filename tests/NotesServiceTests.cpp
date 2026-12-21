@@ -9,6 +9,7 @@
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/WorkspaceUiText.h"
 #include "workspace/services/NotesService.h"
+#include "workspace/services/PromptSurfaceService.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "util/CrashPoint.h"
 #include "util/PerformanceCounters.h"
@@ -40,6 +41,8 @@ using microide::workspace::NotificationService;
 using microide::workspace::WorkspaceShell;
 using Access = microide::workspace::WorkspaceShell::TestAccess;
 
+std::filesystem::path NotesFolder(std::string_view folder) { return notes::FolderPath(notes::NotesRoot(), folder); }
+
 struct Recorder {
   std::mutex mutex;
   std::vector<std::thread::id> io_threads;
@@ -49,6 +52,8 @@ struct Recorder {
   std::vector<std::pair<std::filesystem::path, std::filesystem::path>> renamed;
   std::vector<std::filesystem::path> closed;
   std::vector<std::filesystem::path> trashed;
+  std::vector<std::string> file_steps;
+  std::vector<std::filesystem::path> landed;
   std::vector<std::string> inserted;
   std::vector<std::string> notifications;
   int listing_changes = 0;
@@ -73,30 +78,42 @@ struct ServiceFixture {
   Recorder record;
   bool trash_succeeds = true;
   std::vector<std::pair<std::filesystem::path, std::string>> open_texts;
-  std::map<std::string, std::string, std::less<>> recent_labels;
+  std::vector<std::pair<std::filesystem::path, std::string>> unsaved_texts;
+  bool unsaved_writes_succeed = true;
   std::function<void(const std::filesystem::path&)> before_read;
-  workspace::NotesSectionsState sections;
+  workspace::NotesTreeState tree;
+  std::optional<workspace::PersistedNotesLayoutState> layout_record;
+  std::vector<std::vector<notes::LegacyFolderMove>> layouts_moved;
   std::optional<std::filesystem::path> open_note;
   bool note_still_open = true;
   const int document = 0;
   project::FileWriteService writes;
   project::FileReadService reads;
+  workspace::ProjectWorkspaceState state;
+  workspace::PromptState prompts;
+  workspace::PromptSurfaceService prompt_surfaces{state, prompts, {.request_frame = [] {}}};
   std::optional<NotesService> service;
 
-  ServiceFixture() { service.emplace(writes, reads, Operations(), Io()); }
+  ServiceFixture() { service.emplace(writes, reads, NotesService::Services{.prompt_surfaces = prompt_surfaces}, Operations(), Io()); }
+
+  [[nodiscard]] std::optional<std::pair<std::string, std::string>> ShownConfirm() const {
+    if (!prompts.surface_visible || prompts.surface.action != workspace::PromptSurfaceState::Action::ConfirmCommand) {
+      return std::nullopt;
+    }
+    return std::pair{prompts.surface.detail, prompts.surface.command_name};
+  }
 
   NotesService::Operations Operations() {
     return NotesService::Operations{
-        .project_root = [this]() { return root; },
-        .project_label = []() { return std::string("project"); },
-        .sections = [this]() -> workspace::NotesSectionsState& { return sections; },
+        .project_root = [this]() -> const std::filesystem::path& { return root; },
+        .tree = [this]() -> workspace::NotesTreeState& { return tree; },
         .open_note_document = [this](const std::filesystem::path& note) -> const void* {
           return open_note == note ? &document : nullptr;
         },
         .insert_into_note =
-            [this](const void* target, const std::filesystem::path& scope_folder, std::string_view text) {
+            [this](const void* target, const std::filesystem::path& folder_path, std::string_view text) {
               if (target != &document || !note_still_open || !open_note.has_value() ||
-                  open_note->parent_path() != scope_folder) {
+                  open_note->parent_path() != folder_path) {
                 return false;
               }
               record.inserted.emplace_back(text);
@@ -113,29 +130,55 @@ struct ServiceFixture {
               }
               return snapshots;
             },
-        .recent_project_label =
-            [this](std::string_view key) {
-              const auto it = recent_labels.find(key);
-              return it == recent_labels.end() ? std::string() : it->second;
+        .unsaved_note_writes =
+            [this](const std::function<bool(const std::filesystem::path&)>& wanted) {
+              std::vector<NotesService::UnsavedNoteWrite> writes;
+              for (const auto& [path, text] : unsaved_texts) {
+                if (!wanted(path)) {
+                  continue;
+                }
+                writes.push_back(NotesService::UnsavedNoteWrite{
+                    .path = path,
+                    .write =
+                        [this, path, text](std::error_code* error) {
+                          {
+                            const std::lock_guard<std::mutex> lock(record.mutex);
+                            record.file_steps.push_back("write " + path.filename().string());
+                          }
+                          if (!unsaved_writes_succeed) {
+                            *error = std::make_error_code(std::errc::no_space_on_device);
+                            return false;
+                          }
+                          WriteFile(path, text);
+                          return true;
+                        },
+                    .land = [this, path]() { record.landed.push_back(path); }});
+              }
+              return writes;
             },
         .open_note = [this](const std::filesystem::path& note,
                             workspace::KeyboardAfterOpen) { record.opened.push_back(note); },
         .place_caret_at_end = {},
         .follow_rename = [this](const std::filesystem::path& from,
                                 const std::filesystem::path& to) { record.renamed.emplace_back(from, to); },
-        .close_deleted_note = [this](const std::filesystem::path& note) { record.closed.push_back(note); },
+        .close_deleted = [this](const std::filesystem::path& path) { record.closed.push_back(path); },
+        .rewrite_links = {},
         .notify = [this](NotificationService::Request request) { record.notifications.push_back(request.message); },
         .listing_changed =
             [this](std::string_view select_row) {
               ++record.listing_changes;
               record.selected_rows.emplace_back(select_row);
             },
+        .reminder_mark = {},
+        .legacy_layout_moved = [this](const std::vector<notes::LegacyFolderMove>& moves) {
+          layouts_moved.push_back(moves);
+        },
     };
   }
 
   NotesService::Io Io() {
     NotesService::Io io = NotesService::LocalIo();
-    io.list_scope = [this, list = io.list_scope](const std::filesystem::path& folder) {
+    io.list_folder = [this, list = io.list_folder](const std::filesystem::path& folder) {
       record.NoteIo();
       {
         const std::lock_guard<std::mutex> lock(record.mutex);
@@ -147,8 +190,8 @@ struct ServiceFixture {
       record.NoteIo();
       return create(note, error);
     };
-    io.rename_note = [this, rename = io.rename_note](const std::filesystem::path& from,
-                                                     const std::filesystem::path& to, std::error_code* error) {
+    io.rename_entry = [this, rename = io.rename_entry](const std::filesystem::path& from,
+                                                       const std::filesystem::path& to, std::error_code* error) {
       record.NoteIo();
       return rename(from, to, error);
     };
@@ -157,12 +200,13 @@ struct ServiceFixture {
       {
         const std::lock_guard<std::mutex> lock(record.mutex);
         record.trashed.push_back(path);
+        record.file_steps.push_back("trash " + path.filename().string());
       }
       if (!trash_succeeds) {
         return platform::TrashOperationResult{.ok = false, .error_message = "the trash is full"};
       }
       std::error_code error;
-      std::filesystem::remove(path, error);
+      std::filesystem::remove_all(path, error);
       return platform::TrashOperationResult{.ok = !error};
     };
     io.store_file = [this, store = io.store_file](const std::filesystem::path& folder,
@@ -192,219 +236,83 @@ struct ServiceFixture {
       }
       return read(note, text);
     };
+    io.migrate_legacy_layout = [this](const std::filesystem::path& notes_root) {
+      return workspace::NotesLayoutMigration::RunAgain(
+          notes_root,
+          workspace::NotesLayoutMigration::Io{
+              .load_layout =
+                  [this](workspace::PersistedNotesLayoutState* state) {
+                    if (layout_record.has_value()) {
+                      *state = *layout_record;
+                    }
+                    return layout_record.has_value();
+                  },
+              .save_layout =
+                  [this](const workspace::PersistedNotesLayoutState& state) {
+                    layout_record = state;
+                    return true;
+                  },
+              .label_of_key = [](std::string_view) { return std::string(); },
+          });
+    };
     return io;
   }
 
   NotesService& Service() { return *service; }
-  notes::Scope ProjectScope() const {
-    return notes::Scope{.kind = notes::ScopeKind::Project,
-                        .project_key = workspace::ProjectStateDirectoryName(root)};
-  }
-  std::filesystem::path FolderOf(const notes::Scope& scope) const { return NotesService::FolderOf(scope); }
   void Settle() {
-    for (int round = 0; round < 3; ++round) {
+    for (int round = 0; round < 4; ++round) {
       writes.Flush();
       reads.FlushPendingReads();
     }
   }
+  std::vector<plugin::PluginHost::SidebarItem> SettledRows() {
+    (void)Service().Rows();
+    Settle();
+    return Service().Rows();
+  }
 };
 
-std::vector<std::string> NamesOf(const std::vector<notes::NoteEntry>* listing) {
+std::vector<std::string> NamesOf(const notes::FolderListing* listing) {
   std::vector<std::string> names;
   if (listing != nullptr) {
-    for (const notes::NoteEntry& entry : *listing) {
+    for (const notes::NoteEntry& entry : listing->notes) {
       names.push_back(entry.name);
     }
   }
   return names;
 }
 
-void TestListingRunsOnTheWriteQueueNotTheCallingThread() {
-  ServiceFixture fixture;
-  WriteFile(fixture.FolderOf(notes::Scope{}) / "ideas.md", "x");
-  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "plan.md", "y");
-  fixture.Service().EnsureListing();
-  Expect(fixture.Service().Listing(notes::Scope{}) == nullptr, "nothing is listed before the job lands");
-  fixture.Settle();
-  Expect(fixture.record.AllIoOffThisThread(), "every directory read runs off the calling thread");
-  Expect(NamesOf(fixture.Service().Listing(notes::Scope{})) == std::vector<std::string>{"ideas"},
-         "General is listed");
-  Expect(NamesOf(fixture.Service().Listing(fixture.ProjectScope())) == std::vector<std::string>{"plan"},
-         "the project's notes are listed");
-  Expect(fixture.record.listing_changes == 2, "each landed listing asks for a refresh");
-  fixture.Service().EnsureListing();
-  fixture.Settle();
-  Expect(fixture.record.listed.size() == 2, "a loaded listing is not read again");
+std::vector<std::string> FolderNamesOf(const notes::FolderListing* listing) {
+  std::vector<std::string> names;
+  if (listing != nullptr) {
+    for (const notes::FolderEntry& entry : listing->folders) {
+      names.push_back(entry.name);
+    }
+  }
+  return names;
 }
 
-void TestNothingIsReadBeforeTheListingIsWanted() {
-  ServiceFixture fixture;
-  (void)fixture.Service().CurrentProjectScope();
-  fixture.Settle();
-  Expect(fixture.record.listed.empty(), "constructing the service and asking its scope reads nothing");
-  Expect(!std::filesystem::exists(fixture.temp.path() / "data" / "microide" / "notes"),
-         "and creates no folder");
+std::vector<std::string> RowLabels(const std::vector<plugin::PluginHost::SidebarItem>& rows) {
+  std::vector<std::string> labels;
+  for (const plugin::PluginHost::SidebarItem& row : rows) {
+    labels.push_back(std::string(static_cast<std::size_t>(row.depth) * 2, ' ') + row.label +
+                     (row.collapsible && row.collapsed ? " (collapsed)" : ""));
+  }
+  return labels;
 }
 
-void TestACompletionForASwitchedAwayProjectIsDropped() {
-  ServiceFixture fixture;
-  const notes::Scope first = fixture.ProjectScope();
-  WriteFile(fixture.FolderOf(first) / "first-note.md", "x");
-  fixture.Service().EnsureListing();
-  fixture.root = fixture.temp.path() / "other-project";
-  const notes::Scope second = fixture.ProjectScope();
-  WriteFile(fixture.FolderOf(second) / "second-note.md", "y");
-  fixture.Service().EnsureListing();
-  fixture.Settle();
-  Expect(fixture.Service().Listing(first) == nullptr, "the first project's listing is dropped");
-  Expect(NamesOf(fixture.Service().Listing(second)) == std::vector<std::string>{"second-note"},
-         "the current project's listing applies");
-
-  fixture.root = fixture.temp.path() / "project";
-  (void)fixture.Service().CreateNote(fixture.ProjectScope(), "late");
-  fixture.root = fixture.temp.path() / "other-project";
-  fixture.Settle();
-  Expect(std::filesystem::exists(fixture.FolderOf(first) / "late.md"), "the note is still created");
-  Expect(fixture.record.opened.empty(), "but it does not open in a project it was not asked in");
+std::string Joined(const std::vector<std::string>& labels) {
+  std::string all;
+  for (const std::string& label : labels) {
+    all += label + "|";
+  }
+  return all;
 }
 
-void TestCreateRefusesBadNamesAndOpensANewNote() {
-  ServiceFixture fixture;
-  fixture.Service().EnsureListing();
-  fixture.Settle();
-  const notes::Scope general{};
-  Expect(fixture.Service().CreateNote(general, "../outside") != notes::NameRefusal::None, "a path is refused");
-  Expect(fixture.Service().CreateNote(general, "") == notes::NameRefusal::Empty, "an empty name is refused");
-  fixture.Settle();
-  Expect(fixture.record.opened.empty() && !std::filesystem::exists(fixture.temp.path() / "data" / "outside.md"),
-         "a refused name writes nothing");
-
-  Expect(fixture.Service().CreateNote(general, "ideas") == notes::NameRefusal::None, "a fresh name is accepted");
-  fixture.Settle();
-  const std::filesystem::path note = fixture.FolderOf(general) / "ideas.md";
-  Expect(std::filesystem::is_regular_file(note), "the note is created in its scope folder");
-  Expect(fixture.record.opened == std::vector<std::filesystem::path>{note}, "and opened");
-  Expect(NamesOf(fixture.Service().Listing(general)) == std::vector<std::string>{"ideas"},
-         "and listed without waiting for a directory read");
-  Expect(fixture.Service().CreateNote(general, "ideas") == notes::NameRefusal::Duplicate,
-         "a listed name is refused as a duplicate");
-}
-
-void TestCreatingANoteThatAppearedMeanwhileSaysSo() {
-  ServiceFixture fixture;
-  const notes::Scope general{};
-  WriteFile(fixture.FolderOf(general) / "plan.md", "theirs");
-  (void)fixture.Service().CreateNote(general, "plan");
-  fixture.Settle();
-  Expect(ReadFile(fixture.FolderOf(general) / "plan.md") == "theirs", "an existing note is never replaced");
-  Expect(fixture.record.notifications.size() == 1 &&
-             fixture.record.notifications.front().find("already exists") != std::string::npos,
-         "one notification says it exists");
-  Expect(fixture.record.opened.empty(), "nothing opens");
-}
-
-void TestQuickNoteCreatesOnceAndOpensEveryTime() {
-  ServiceFixture fixture;
-  const notes::Scope scope = fixture.ProjectScope();
-  fixture.Service().OpenQuickNote(scope);
-  fixture.Settle();
-  const std::filesystem::path note = fixture.FolderOf(scope) / "notes.md";
-  Expect(std::filesystem::is_regular_file(note), "the quick note is created on first use");
-  WriteFile(note, "kept");
-  fixture.Service().OpenQuickNote(scope);
-  fixture.Settle();
-  Expect(ReadFile(note) == "kept", "a second use keeps its text");
-  Expect(fixture.record.opened == std::vector<std::filesystem::path>{note, note}, "it opens both times");
-  Expect(fixture.record.notifications.empty(), "an existing quick note is not an error");
-}
-
-void TestRenameHoldsTheNoteUntilTheFileMoved() {
-  ServiceFixture fixture;
-  const notes::Scope general{};
-  const std::filesystem::path plan = fixture.FolderOf(general) / "plan.md";
-  const std::filesystem::path roadmap = fixture.FolderOf(general) / "roadmap.md";
-  WriteFile(plan, "text");
-  WriteFile(fixture.FolderOf(general) / "taken.md", "other");
-  fixture.Service().EnsureListing();
-  fixture.Settle();
-  Expect(fixture.Service().RenameNote(plan, "taken") == notes::NameRefusal::Duplicate,
-         "renaming onto another note is refused");
-  Expect(fixture.Service().RenameNote(plan, "plan") == notes::NameRefusal::None, "the same name is a no-op");
-  Expect(!fixture.Service().MutationInFlight(plan), "and holds nothing");
-
-  Expect(fixture.Service().RenameNote(plan, "roadmap") == notes::NameRefusal::None, "a free name is accepted");
-  Expect(fixture.Service().MutationInFlight(plan) && fixture.Service().MutationInFlight(roadmap),
-         "both paths are held while the rename is queued");
-  fixture.Settle();
-  Expect(!fixture.Service().MutationInFlight(plan) && !fixture.Service().MutationInFlight(roadmap),
-         "and released when it lands");
-  Expect(!std::filesystem::exists(plan) && ReadFile(roadmap) == "text", "the file moved with its bytes");
-  Expect(fixture.record.renamed.size() == 1 && fixture.record.renamed.front().first == plan &&
-             fixture.record.renamed.front().second == roadmap,
-         "open tabs follow the rename");
-  const std::vector<std::string> names = NamesOf(fixture.Service().Listing(general));
-  Expect(std::ranges::find(names, "roadmap") != names.end() && std::ranges::find(names, "plan") == names.end(),
-         "the listing shows the new name");
-}
-
-void TestDeleteClosesTheTabsOnlyAfterTheTrashSucceeds() {
-  ServiceFixture fixture;
-  const notes::Scope general{};
-  const std::filesystem::path plan = fixture.FolderOf(general) / "plan.md";
-  WriteFile(plan, "text");
-  fixture.Service().EnsureListing();
-  fixture.Settle();
-  fixture.Service().DeleteNote(plan);
-  Expect(fixture.Service().MutationInFlight(plan), "the note is held while its delete is queued");
-  Expect(fixture.record.closed.empty(), "no tab closes before the trash answers");
-  fixture.Settle();
-  Expect(!std::filesystem::exists(plan), "the note is gone");
-  Expect(fixture.record.closed == std::vector<std::filesystem::path>{plan}, "its tabs close");
-  Expect(NamesOf(fixture.Service().Listing(general)).empty(), "and it leaves the listing");
-  Expect(!fixture.Service().MutationInFlight(plan), "nothing is held afterwards");
-}
-
-void TestAFailedTrashKeepsTheNoteAndSaysWhy() {
-  ServiceFixture fixture;
-  fixture.trash_succeeds = false;
-  const notes::Scope general{};
-  const std::filesystem::path plan = fixture.FolderOf(general) / "plan.md";
-  WriteFile(plan, "text");
-  fixture.Service().EnsureListing();
-  fixture.Settle();
-  fixture.Service().DeleteNote(plan);
-  fixture.Settle();
-  Expect(ReadFile(plan) == "text", "the note stays on disk");
-  Expect(fixture.record.closed.empty(), "its tabs stay open");
-  Expect(NamesOf(fixture.Service().Listing(general)) == std::vector<std::string>{"plan"}, "and it stays listed");
-  Expect(fixture.record.notifications.size() == 1 &&
-             fixture.record.notifications.front().find("the trash is full") != std::string::npos,
-         "one notification gives the reason");
-}
-
-void TestRowsListTheProjectThenGeneral() {
-  ServiceFixture fixture;
-  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "plan.md", "x");
-  WriteFile(fixture.FolderOf(notes::Scope{}) / "ideas.md", "y");
-  (void)fixture.Service().Rows();
-  fixture.Settle();
-  std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
-  Expect(rows.size() == 4, "two headers and two notes");
-  Expect(rows[0].id == NotesService::kProjectSectionId && rows[0].label == "project" && rows[0].depth == 0 &&
-             rows[0].collapsible,
-         "the project's section comes first, headed by its name");
-  Expect(rows[1].depth == 1 && rows[1].label == "plan" &&
-             rows[1].path == fixture.FolderOf(fixture.ProjectScope()) / "plan.md",
-         "its note follows at depth 1");
-  Expect(rows[2].id == NotesService::kGeneralSectionId && rows[2].label == "General", "then General");
-  Expect(fixture.Service().ToggleRow(rows[2]), "a header toggles");
-  rows = fixture.Service().Rows();
-  Expect(rows.size() == 3 && rows[2].collapsed, "a collapsed section hides its notes");
-  Expect(fixture.Service().ActivateRow(rows[1], workspace::KeyboardAfterOpen::MovesToTheEditor) && fixture.record.opened.back() == rows[1].path,
-         "activating a note's row opens it");
-
-  fixture.root.clear();
-  Expect(fixture.Service().Rows().empty(), "with no project the place lists no section");
+const plugin::PluginHost::SidebarItem* RowNamed(const std::vector<plugin::PluginHost::SidebarItem>& rows,
+                                                std::string_view label) {
+  const auto it = std::ranges::find_if(rows, [label](const auto& row) { return row.label == label; });
+  return it == rows.end() ? nullptr : &*it;
 }
 
 std::vector<std::string> FilesIn(const std::filesystem::path& folder) {
@@ -417,42 +325,627 @@ std::vector<std::string> FilesIn(const std::filesystem::path& folder) {
   return names;
 }
 
-std::vector<std::string> RowLabels(const std::vector<plugin::PluginHost::SidebarItem>& rows) {
-  std::vector<std::string> labels;
-  for (const plugin::PluginHost::SidebarItem& row : rows) {
-    labels.push_back(std::string(static_cast<std::size_t>(row.depth) * 2, ' ') + row.label);
-  }
-  return labels;
+void WriteAged(const std::filesystem::path& note, std::string_view text, std::chrono::minutes age) {
+  WriteFile(note, std::string(text));
+  std::filesystem::last_write_time(note, std::filesystem::file_time_type::clock::now() - age);
 }
 
-const plugin::PluginHost::SidebarItem* RowNamed(const std::vector<plugin::PluginHost::SidebarItem>& rows,
-                                                std::string_view label) {
-  const auto it = std::ranges::find_if(rows, [label](const auto& row) { return row.label == label; });
-  return it == rows.end() ? nullptr : &*it;
+void TestListingRunsOnTheWriteQueueNotTheCallingThread() {
+  ServiceFixture fixture;
+  WriteFile(NotesFolder("General") / "ideas.md", "x");
+  WriteFile(NotesFolder("") / "notes.md", "y");
+  fixture.Service().EnsureListing();
+  Expect(fixture.Service().Listing("") == nullptr, "nothing is listed before the job lands");
+  fixture.Settle();
+  Expect(fixture.record.AllIoOffThisThread(), "every directory read runs off the calling thread");
+  Expect(NamesOf(fixture.Service().Listing("")) == std::vector<std::string>{"notes"} &&
+             FolderNamesOf(fixture.Service().Listing("")) == std::vector<std::string>{"General"},
+         "the root is listed with its folders and its notes");
+  Expect(fixture.Service().Listing("General") == nullptr, "a collapsed folder is not read");
+  Expect(fixture.record.listing_changes == 1, "the landed listing asks for a refresh");
+  fixture.Service().EnsureListing();
+  fixture.Settle();
+  Expect(fixture.record.listed.size() == 1, "a loaded listing is not read again");
+}
+
+void TestNothingIsReadBeforeTheListingIsWanted() {
+  ServiceFixture fixture;
+  (void)fixture.Service().Filter();
+  fixture.Settle();
+  Expect(fixture.record.listed.empty(), "constructing the service reads nothing");
+  Expect(!std::filesystem::exists(fixture.temp.path() / "data" / "microide" / "notes"), "and creates no folder");
+}
+
+void TestFoldersAndRootNotes() {
+  ServiceFixture fixture;
+  std::filesystem::create_directories(NotesFolder("General"));
+  WriteFile(NotesFolder("Work") / "plan.md", "x");
+  WriteFile(NotesFolder("") / "notes.md", "y");
+  std::vector<plugin::PluginHost::SidebarItem> rows = fixture.SettledRows();
+  Expect(RowLabels(rows) == std::vector<std::string>{"General (collapsed)", "Work (collapsed)", "notes"},
+         "the root lists its folders, collapsed, then its notes: " + Joined(RowLabels(rows)));
+  Expect(rows[1].id == NotesService::FolderRowId("Work") && rows[1].path == NotesFolder("Work") &&
+             rows[2].path == NotesFolder("") / "notes.md" && !rows[2].collapsible,
+         "a folder row names its folder, a note row its file");
+  Expect(fixture.Service().ToggleRow(rows[1]), "a folder toggles");
+  rows = fixture.SettledRows();
+  Expect(RowLabels(rows) == std::vector<std::string>{"General (collapsed)", "Work", "  plan", "notes"},
+         "expanding Work shows plan under it: " + Joined(RowLabels(rows)));
+  Expect(fixture.tree.expanded.contains("Work"), "the expanded folder is kept in the project's tree state");
+  Expect(fixture.Service().ActivateRow(rows[2], workspace::KeyboardAfterOpen::MovesToTheEditor) &&
+             fixture.record.opened.back() == NotesFolder("Work") / "plan.md",
+         "activating a note's row opens it");
+  Expect(fixture.Service().ActivateRow(rows[1], workspace::KeyboardAfterOpen::StaysInPlace) &&
+             !fixture.tree.expanded.contains("Work"),
+         "activating a folder's row collapses it");
+  fixture.root.clear();
+  Expect(fixture.Service().Rows().empty(), "with no project the place lists no row");
+}
+
+void TestACollapsedFolderIsNeverRead() {
+  ServiceFixture fixture;
+  WriteFile(NotesFolder("Work") / "plan.md", "x");
+  WriteFile(NotesFolder("Work/deep") / "x.md", "y");
+  WriteFile(NotesFolder("Other") / "z.md", "z");
+  (void)fixture.SettledRows();
+  Expect(fixture.record.listed == std::vector<std::filesystem::path>{NotesFolder("")},
+         "only the root is read while every folder is collapsed");
+  fixture.Service().Expand("Work");
+  (void)fixture.SettledRows();
+  Expect(fixture.record.listed == std::vector<std::filesystem::path>{NotesFolder(""), NotesFolder("Work")},
+         "expanding a folder reads that folder alone, not the folders inside it");
+  const std::uint64_t before = util::ReadPerformanceCounter(util::PerfCounterId::NotesFolderListings);
+  (void)fixture.SettledRows();
+  Expect(util::ReadPerformanceCounter(util::PerfCounterId::NotesFolderListings) == before,
+         "a settled place lists nothing again");
+}
+
+void TestWhatAFolderHides() {
+  ServiceFixture fixture;
+  WriteFile(NotesFolder("") / "plan.md", "x");
+  WriteFile(NotesFolder("") / "attachments" / "a.png", "png");
+  WriteFile(NotesFolder("") / ".hidden" / "y.md", "y");
+  WriteFile(NotesFolder("") / "readme.txt", "t");
+  WriteFile(NotesFolder("old") / "x.md", "x");
+  std::vector<plugin::PluginHost::SidebarItem> rows = fixture.SettledRows();
+  Expect(RowLabels(rows) == std::vector<std::string>{"old (collapsed)", "plan"},
+         "the folder old and the note plan, nothing else: " + Joined(RowLabels(rows)));
+  (void)fixture.Service().ToggleRow(rows[0]);
+  rows = fixture.SettledRows();
+  Expect(RowLabels(rows) == std::vector<std::string>{"old", "  x", "plan"}, "old expanded lists x");
+}
+
+void TestEditingANoteMovesItUp() {
+  ServiceFixture fixture;
+  WriteAged(NotesFolder("") / "a.md", "a", std::chrono::minutes(1));
+  WriteAged(NotesFolder("") / "b.md", "b", std::chrono::minutes(2));
+  WriteAged(NotesFolder("") / "c.md", "c", std::chrono::minutes(3));
+  Expect(RowLabels(fixture.SettledRows()) == std::vector<std::string>{"a", "b", "c"}, "newest first");
+  WriteFile(NotesFolder("") / "c.md", "c edited");
+  fixture.Service().MarkListingStale();
+  Expect(RowLabels(fixture.SettledRows()) == std::vector<std::string>{"c", "a", "b"},
+         "the note just written moves to the top");
+}
+
+void TestNoNotesAtAllSaysSo() {
+  ServiceFixture fixture;
+  std::vector<plugin::PluginHost::SidebarItem> rows = fixture.SettledRows();
+  Expect(rows.size() == 1 && rows[0].empty_state && rows[0].label == "No notes yet." &&
+             rows[0].id == NotesService::kRootEmptyRowId && rows[0].path == NotesFolder(""),
+         "an empty notes folder shows one line saying so, at the root");
+  std::filesystem::create_directories(NotesFolder("Empty"));
+  fixture.Service().Expand("Empty");
+  fixture.Service().MarkListingStale();
+  rows = fixture.SettledRows();
+  Expect(RowLabels(rows) == std::vector<std::string>{"Empty", "  No notes yet."} && rows[1].empty_state &&
+             rows[1].path == NotesFolder("Empty"),
+         "an expanded empty folder shows the line under it, aimed at that folder: " + Joined(RowLabels(rows)));
+}
+
+void TestCreateRefusesBadNamesAndOpensANewNote() {
+  ServiceFixture fixture;
+  WriteFile(NotesFolder("General") / "ideas.md", "x");
+  (void)fixture.SettledRows();
+  Expect(fixture.Service().CreateNote("", "../outside") != notes::NameRefusal::None, "a path is refused");
+  Expect(fixture.Service().CreateNote("", "") == notes::NameRefusal::Empty, "an empty name is refused");
+  Expect(fixture.Service().CreateNote("", "General") == notes::NameRefusal::DuplicateFolder,
+         "a note named like a folder beside it is refused");
+  fixture.Settle();
+  Expect(fixture.record.opened.empty() && !std::filesystem::exists(fixture.temp.path() / "data" / "outside.md"),
+         "a refused name writes nothing");
+
+  Expect(fixture.Service().CreateNote("", "plan") == notes::NameRefusal::None, "a fresh name is accepted");
+  fixture.Settle();
+  const std::filesystem::path note = NotesFolder("") / "plan.md";
+  Expect(std::filesystem::is_regular_file(note), "the note is created at the root");
+  Expect(fixture.record.opened == std::vector<std::filesystem::path>{note}, "and opened");
+  Expect(NamesOf(fixture.Service().Listing("")) == std::vector<std::string>{"plan"},
+         "and listed without waiting for a directory read");
+  Expect(fixture.record.selected_rows.back() == note.string(), "its row is selected");
+  Expect(fixture.Service().CreateNote("", "plan") == notes::NameRefusal::DuplicateNote,
+         "a listed name is refused as a duplicate");
+
+  Expect(fixture.Service().CreateNote("General", "ideas2") == notes::NameRefusal::None, "a note in a folder");
+  fixture.Settle();
+  Expect(std::filesystem::is_regular_file(NotesFolder("General") / "ideas2.md"), "is created in that folder");
+  Expect(fixture.tree.expanded.contains("General"), "and its folder is expanded so it shows");
+}
+
+void TestCreatingANoteThatAppearedMeanwhileSaysSo() {
+  ServiceFixture fixture;
+  WriteFile(NotesFolder("General") / "plan.md", "theirs");
+  (void)fixture.Service().CreateNote("General", "plan");
+  fixture.Settle();
+  Expect(ReadFile(NotesFolder("General") / "plan.md") == "theirs", "an existing note is never replaced");
+  Expect(fixture.record.notifications.size() == 1 &&
+             fixture.record.notifications.front().find("already exists") != std::string::npos,
+         "one notification says it exists");
+  Expect(fixture.record.opened.empty(), "nothing opens");
+}
+
+void TestAFolderInsideAFolder() {
+  ServiceFixture fixture;
+  WriteFile(NotesFolder("Work") / "plan.md", "x");
+  (void)fixture.SettledRows();
+  Expect(fixture.Service().CreateFolder("Work", "Clients") == notes::NameRefusal::None, "the name is accepted");
+  fixture.Settle();
+  Expect(std::filesystem::is_directory(NotesFolder("Work/Clients")), "Work/Clients exists");
+  Expect(fixture.tree.expanded.contains("Work"), "Work is expanded");
+  Expect(fixture.record.selected_rows.back() == NotesService::FolderRowId("Work/Clients"), "and Clients is selected");
+  const std::vector<std::string> rows = RowLabels(fixture.SettledRows());
+  Expect(rows == std::vector<std::string>{"Work", "  Clients (collapsed)", "  plan"},
+         "the new folder is listed before the notes: " + Joined(rows));
+  Expect(fixture.Service().CreateFolder("Work", "Clients") == notes::NameRefusal::DuplicateFolder,
+         "a taken folder name is refused");
+  Expect(fixture.Service().CreateFolder("Work", "plan") == notes::NameRefusal::DuplicateNote,
+         "a folder named like a note beside it is refused");
+  Expect(fixture.Service().CreateFolder("", "attachments") == notes::NameRefusal::Reserved,
+         "a folder cannot be named attachments");
+  Expect(fixture.Service().CreateFolder("", ".sync") == notes::NameRefusal::LeadingDot, "nor start with a dot");
+}
+
+void TestQuickNoteCreatesOnceAndOpensEveryTime() {
+  ServiceFixture fixture;
+  fixture.Service().OpenQuickNote();
+  fixture.Settle();
+  const std::filesystem::path note = NotesFolder("") / "notes.md";
+  Expect(std::filesystem::is_regular_file(note), "the quick note is created at the root on first use");
+  WriteFile(note, "kept");
+  fixture.Service().OpenQuickNote();
+  fixture.Settle();
+  Expect(ReadFile(note) == "kept", "a second use keeps its text");
+  Expect(fixture.record.opened == std::vector<std::filesystem::path>{note, note}, "it opens both times");
+  Expect(fixture.record.notifications.empty(), "an existing quick note is not an error");
+}
+
+void TestRenameHoldsTheNoteUntilTheFileMoved() {
+  ServiceFixture fixture;
+  const std::filesystem::path plan = NotesFolder("") / "plan.md";
+  const std::filesystem::path roadmap = NotesFolder("") / "roadmap.md";
+  WriteFile(plan, "text");
+  WriteFile(NotesFolder("") / "taken.md", "other");
+  (void)fixture.SettledRows();
+  Expect(fixture.Service().Rename(plan, "taken") == notes::NameRefusal::DuplicateNote,
+         "renaming onto another note is refused");
+  Expect(fixture.Service().Rename(plan, "plan") == notes::NameRefusal::None, "the same name is a no-op");
+  Expect(!fixture.Service().MutationInFlight(plan), "and holds nothing");
+
+  Expect(fixture.Service().Rename(plan, "roadmap") == notes::NameRefusal::None, "a free name is accepted");
+  Expect(fixture.Service().MutationInFlight(plan) && fixture.Service().MutationInFlight(roadmap),
+         "both paths are held while the rename is queued");
+  fixture.Settle();
+  Expect(!fixture.Service().MutationInFlight(plan) && !fixture.Service().MutationInFlight(roadmap),
+         "and released when it lands");
+  Expect(!std::filesystem::exists(plan) && ReadFile(roadmap) == "text", "the file moved with its bytes");
+  Expect(fixture.record.renamed == std::vector<std::pair<std::filesystem::path, std::filesystem::path>>{{plan, roadmap}},
+         "open tabs follow the rename");
+  const std::vector<std::string> names = NamesOf(fixture.Service().Listing(""));
+  Expect(std::ranges::find(names, "roadmap") != names.end() && std::ranges::find(names, "plan") == names.end(),
+         "the listing shows the new name");
+}
+
+void TestRenamingAFolderCarriesItsNotesAndItsExpansion() {
+  ServiceFixture fixture;
+  WriteFile(NotesFolder("Work") / "plan.md", "x");
+  WriteFile(NotesFolder("Work/sub") / "deep.md", "y");
+  WriteFile(NotesFolder("") / "Job.md", "a note");
+  fixture.Service().Expand("Work/sub");
+  (void)fixture.SettledRows();
+  Expect(fixture.Service().Rename(NotesFolder("Work"), "Job") == notes::NameRefusal::DuplicateNote,
+         "a folder named like a note beside it is refused");
+  Expect(fixture.Service().Rename(NotesFolder("Work"), "attachments") == notes::NameRefusal::Reserved,
+         "and the reserved name");
+  Expect(fixture.Service().Rename(NotesFolder("Work"), "Office") == notes::NameRefusal::None, "a free name");
+  Expect(fixture.Service().MutationInFlight(NotesFolder("Work") / "plan.md"),
+         "every note under the folder is held while it moves");
+  fixture.Settle();
+  Expect(ReadFile(NotesFolder("Office") / "plan.md") == "x" && ReadFile(NotesFolder("Office/sub") / "deep.md") == "y" &&
+             !std::filesystem::exists(NotesFolder("Work")),
+         "the folder moved with everything in it");
+  Expect(fixture.record.renamed ==
+             std::vector<std::pair<std::filesystem::path, std::filesystem::path>>{
+                 {NotesFolder("Work"), NotesFolder("Office")}},
+         "open tabs under it follow");
+  Expect(fixture.tree.expanded == std::set<std::string, std::less<>>{"Office", "Office/sub"},
+         "what was expanded stays expanded under the new name");
+  Expect(fixture.record.selected_rows.back() == NotesService::FolderRowId("Office"), "the folder stays selected");
+  const std::vector<std::string> rows = RowLabels(fixture.SettledRows());
+  Expect(rows == std::vector<std::string>{"Office", "  sub", "    deep", "  plan", "Job"}, Joined(rows));
+}
+
+void TestDeleteClosesTheTabsOnlyAfterTheTrashSucceeds() {
+  ServiceFixture fixture;
+  const std::filesystem::path plan = NotesFolder("") / "plan.md";
+  WriteFile(plan, "text");
+  (void)fixture.SettledRows();
+  fixture.Service().DeleteNote(plan);
+  Expect(fixture.Service().MutationInFlight(plan), "the note is held while its delete is queued");
+  Expect(fixture.record.closed.empty(), "no tab closes before the trash answers");
+  fixture.Settle();
+  Expect(!std::filesystem::exists(plan), "the note is gone");
+  Expect(fixture.record.closed == std::vector<std::filesystem::path>{plan}, "its tabs close");
+  Expect(NamesOf(fixture.Service().Listing("")).empty(), "and it leaves the listing");
+  Expect(!fixture.Service().MutationInFlight(plan), "nothing is held afterwards");
+}
+
+void TestAFailedTrashKeepsTheNoteAndSaysWhy() {
+  ServiceFixture fixture;
+  fixture.trash_succeeds = false;
+  const std::filesystem::path plan = NotesFolder("") / "plan.md";
+  WriteFile(plan, "text");
+  (void)fixture.SettledRows();
+  fixture.Service().DeleteNote(plan);
+  fixture.Settle();
+  Expect(ReadFile(plan) == "text", "the note stays on disk");
+  Expect(fixture.record.closed.empty(), "its tabs stay open");
+  Expect(NamesOf(fixture.Service().Listing("")) == std::vector<std::string>{"plan"}, "and it stays listed");
+  Expect(fixture.record.notifications.size() == 1 &&
+             fixture.record.notifications.front().find("the trash is full") != std::string::npos,
+         "one notification gives the reason");
+}
+
+void TestDeleteWritesTheOpenTabsTextBeforeTheTrash() {
+  ServiceFixture fixture;
+  const std::filesystem::path plan = NotesFolder("") / "plan.md";
+  const std::filesystem::path other = NotesFolder("") / "other.md";
+  WriteFile(plan, "saved");
+  WriteFile(other, "other saved");
+  fixture.unsaved_texts = {{plan, "typed"}, {other, "other typed"}};
+  (void)fixture.SettledRows();
+  fixture.Service().DeleteNote(plan);
+  fixture.Settle();
+  Expect(fixture.record.file_steps == std::vector<std::string>{"write plan.md", "trash plan.md"},
+         "only the deleted note's unsaved text is written, and before the trash");
+  Expect(fixture.record.landed == std::vector<std::filesystem::path>{plan}, "and the write lands in its tab");
+  Expect(ReadFile(other) == "other saved", "another open note is left to its own save");
+}
+
+void TestANoteWhoseTextCannotBeWrittenIsNotTrashed() {
+  ServiceFixture fixture;
+  fixture.unsaved_writes_succeed = false;
+  const std::filesystem::path plan = NotesFolder("") / "plan.md";
+  WriteFile(plan, "saved");
+  fixture.unsaved_texts = {{plan, "typed"}};
+  (void)fixture.SettledRows();
+  fixture.Service().DeleteNote(plan);
+  fixture.Settle();
+  Expect(fixture.record.trashed.empty() && ReadFile(plan) == "saved", "nothing goes to the trash");
+  Expect(fixture.record.closed.empty(), "the tab stays open");
+  Expect(fixture.record.landed == std::vector<std::filesystem::path>{plan}, "with the failed write landed in it");
+  Expect(NamesOf(fixture.Service().Listing("")) == std::vector<std::string>{"plan"}, "the note stays listed");
+  Expect(fixture.record.notifications.size() == 1 &&
+             fixture.record.notifications.front().find("unsaved text of \u201cplan\u201d could not be written") !=
+                 std::string::npos,
+         "and one notification says why: " +
+             (fixture.record.notifications.empty() ? std::string() : fixture.record.notifications.front()));
+  Expect(!fixture.Service().MutationInFlight(plan), "nothing is held afterwards");
+}
+
+void TestAFolderWithAnUnwritableOpenNoteIsNotTrashed() {
+  ServiceFixture fixture;
+  const std::filesystem::path deep = NotesFolder("Work/sub") / "deep.md";
+  const std::filesystem::path outside = NotesFolder("") / "kept.md";
+  WriteFile(deep, "saved");
+  WriteFile(outside, "kept saved");
+  fixture.unsaved_texts = {{deep, "typed"}, {outside, "kept typed"}};
+  (void)fixture.SettledRows();
+  fixture.Service().DeleteFolder(NotesFolder("Work"), true);
+  fixture.Settle();
+  Expect(fixture.record.file_steps == std::vector<std::string>{"write deep.md", "trash Work"},
+         "a note anywhere under the folder is written first, and one outside it is not");
+  fixture.record.file_steps.clear();
+  fixture.record.landed.clear();
+  WriteFile(deep, "saved");
+  fixture.unsaved_writes_succeed = false;
+  fixture.trash_succeeds = true;
+  fixture.Service().DeleteFolder(NotesFolder("Work"), true);
+  fixture.Settle();
+  Expect(fixture.record.file_steps == std::vector<std::string>{"write deep.md"} && ReadFile(deep) == "saved",
+         "a write that fails trashes nothing");
+  Expect(fixture.record.landed == std::vector<std::filesystem::path>{deep}, "the failed write lands in its tab");
+  Expect(!fixture.record.notifications.empty() &&
+             fixture.record.notifications.back().find("Could not move the folder \u201cWork\u201d to the trash: "
+                                                      "the unsaved text of \u201cdeep\u201d") != std::string::npos,
+         "and the folder's notification says why");
+}
+
+void TestDeletingAFolderWithNotesAsksOnce() {
+  ServiceFixture fixture;
+  WriteFile(NotesFolder("Work") / "a.md", "a");
+  WriteFile(NotesFolder("Work/sub") / "b.md", "b");
+  fixture.Service().Expand("Work");
+  (void)fixture.SettledRows();
+  fixture.Service().DeleteFolder(NotesFolder("Work"), false);
+  fixture.Settle();
+  Expect(fixture.ShownConfirm() ==
+             std::optional<std::pair<std::string, std::string>>{
+                 {"Move the folder \u201cWork\u201d and its 2 notes to the trash?", "notes-delete Work"}},
+         "a folder holding notes asks once, naming how many");
+  Expect(fixture.record.trashed.empty() && std::filesystem::exists(NotesFolder("Work") / "a.md"),
+         "and nothing moves before the answer");
+  fixture.Service().DeleteFolder(NotesFolder("Work"), true);
+  fixture.Settle();
+  Expect(fixture.record.trashed == std::vector<std::filesystem::path>{NotesFolder("Work")},
+         "the confirmed delete moves the folder to the trash in one piece");
+  Expect(fixture.record.closed == std::vector<std::filesystem::path>{NotesFolder("Work")},
+         "and closes the tabs under it");
+  Expect(RowLabels(fixture.SettledRows()) == std::vector<std::string>{"No notes yet."} &&
+             !fixture.tree.expanded.contains("Work"),
+         "its rows and its expansion go");
+}
+
+void TestDeletingAnEmptyFolderActsAtOnce() {
+  ServiceFixture fixture;
+  std::filesystem::create_directories(NotesFolder("Empty") / "attachments");
+  (void)fixture.SettledRows();
+  fixture.Service().DeleteFolder(NotesFolder("Empty"), false);
+  fixture.Settle();
+  Expect(!fixture.ShownConfirm().has_value(), "a folder with no note is not asked about");
+  Expect(fixture.record.trashed == std::vector<std::filesystem::path>{NotesFolder("Empty")}, "and is trashed at once");
+}
+
+void TestMovingANoteKeepsItsTextAndItsAttachment() {
+  ServiceFixture fixture;
+  const std::filesystem::path acme = NotesFolder("General") / "acme.md";
+  WriteFile(acme, "![](attachments/logo.png)\n");
+  WriteFile(NotesFolder("General") / "attachments" / "logo.png", "png");
+  std::filesystem::create_directories(NotesFolder("Work/Clients"));
+  (void)fixture.SettledRows();
+  fixture.Service().Move(acme, "Work/Clients");
+  Expect(fixture.Service().MutationInFlight(acme), "the note is held while it moves");
+  fixture.Settle();
+  const std::filesystem::path moved = NotesFolder("Work/Clients") / "acme.md";
+  Expect(ReadFile(moved) == "![](attachments/logo.png)\n" && !std::filesystem::exists(acme),
+         "Work/Clients/acme.md exists with the same text, and General/acme.md does not");
+  Expect(ReadFile(NotesFolder("Work/Clients") / "attachments" / "logo.png") == "png" &&
+             !std::filesystem::exists(NotesFolder("General") / "attachments" / "logo.png"),
+         "the attachment only it used moved with it");
+  Expect(fixture.record.renamed == std::vector<std::pair<std::filesystem::path, std::filesystem::path>>{{acme, moved}},
+         "open tabs are re-pointed");
+  Expect(fixture.tree.expanded.contains("Work") && fixture.tree.expanded.contains("Work/Clients") &&
+             fixture.record.selected_rows.back() == moved.string(),
+         "and the moved note shows, selected");
+}
+
+void TestAMoveOntoATakenNameIsRefused() {
+  ServiceFixture fixture;
+  const std::filesystem::path acme = NotesFolder("General") / "acme.md";
+  WriteFile(acme, "mine");
+  WriteFile(NotesFolder("Work") / "acme.md", "theirs");
+  fixture.Service().Move(acme, "Work");
+  fixture.Settle();
+  Expect(ReadFile(acme) == "mine" && ReadFile(NotesFolder("Work") / "acme.md") == "theirs", "nothing moves");
+  Expect(fixture.record.notifications ==
+             std::vector<std::string>{"Work already has a note named \u201c" + std::string("acme") + "\u201d."},
+         "and the reason names the existing note");
+  Expect(fixture.record.renamed.empty(), "no tab is re-pointed");
+}
+
+void TestAFolderMovesButNeverIntoItself() {
+  ServiceFixture fixture;
+  WriteFile(NotesFolder("Work/Clients") / "acme.md", "x");
+  WriteFile(NotesFolder("Archive") / "old.md", "y");
+  fixture.Service().Move(NotesFolder("Work"), "Work/Clients");
+  fixture.Service().Move(NotesFolder("Work"), "Work");
+  fixture.Settle();
+  Expect(fixture.record.notifications == std::vector<std::string>(2, "A folder cannot be moved into itself."),
+         "a folder moved into itself or a folder inside it is refused with the reason");
+  fixture.Service().Move(NotesFolder("Work"), "Archive");
+  fixture.Settle();
+  Expect(ReadFile(NotesFolder("Archive/Work/Clients") / "acme.md") == "x" && !std::filesystem::exists(NotesFolder("Work")),
+         "into another folder it moves with everything in it");
+  Expect(fixture.record.renamed == std::vector<std::pair<std::filesystem::path, std::filesystem::path>>{
+                                       {NotesFolder("Work"), NotesFolder("Archive/Work")}},
+         "and the tabs under it follow");
+}
+
+void TestTheMovePickOffersEveryOtherFolder() {
+  ServiceFixture fixture;
+  WriteFile(NotesFolder("General") / "acme.md", "x");
+  std::filesystem::create_directories(NotesFolder("Work/Clients"));
+  std::optional<std::vector<NotesService::FolderPick>> picks;
+  const auto keep = [&picks](std::vector<NotesService::FolderPick> delivered) { picks = std::move(delivered); };
+  const auto folders = [&picks] {
+    std::vector<std::string> listed;
+    for (const NotesService::FolderPick& pick : picks.value_or(std::vector<NotesService::FolderPick>{})) {
+      listed.push_back(pick.folder + "=" + pick.label);
+    }
+    std::ranges::sort(listed);
+    return listed;
+  };
+  fixture.Service().ListMoveDestinations(NotesFolder("General") / "acme.md", keep);
+  Expect(!picks.has_value(), "the folders are read off the calling thread");
+  fixture.Settle();
+  Expect(folders() == std::vector<std::string>{"=Notes", "Work/Clients=Work \u203a Clients", "Work=Work"},
+         "a note can go to the root or any folder but its own: " + Joined(folders()));
+  fixture.Service().ListMoveDestinations(NotesFolder("Work"), keep);
+  fixture.Settle();
+  Expect(folders() == std::vector<std::string>{"General=General"},
+         "a folder can go anywhere but where it is or inside itself: " + Joined(folders()));
+}
+
+void TestWithNoProjectNothingTouchesAFile() {
+  ServiceFixture fixture;
+  fixture.root.clear();
+  WriteFile(NotesFolder("General") / "ideas.md", "y");
+  (void)fixture.Service().Rows();
+  fixture.Service().OpenQuickNote();
+  Expect(fixture.Service().CreateNote("General", "plan") == notes::NameRefusal::None,
+         "creating is refused by a notice, not a name refusal");
+  fixture.Service().OpenNote(NotesFolder("General") / "ideas.md", workspace::KeyboardAfterOpen::MovesToTheEditor);
+  fixture.Settle();
+  Expect(FilesIn(NotesFolder("General")) == std::vector<std::string>{"ideas.md"} &&
+             !std::filesystem::exists(NotesFolder("") / "notes.md"),
+         "no note is created");
+  Expect(fixture.record.opened.empty(), "no note opens");
+  Expect(fixture.record.listing_changes == 0 && fixture.record.listed.empty(), "no folder is listed");
+  Expect(fixture.record.notifications == std::vector<std::string>(3, std::string(kNotesNeedAProject)),
+         "each one says a project is needed");
+}
+
+void TestAnOldLayoutPutBackIsMigratedWhenFirstListed() {
+  ServiceFixture fixture;
+  const std::string key = "taskflow-16cda35a3934521a";
+  WriteFile(NotesFolder("general") / "ideas.md", "ideas\n");
+  WriteFile(NotesFolder("projects/" + key) / "plan.md", "plan\n");
+  fixture.layout_record = workspace::PersistedNotesLayoutState{
+      .moves = {notes::LegacyFolderMove{.from = "general", .to = "General"}}, .complete = true};
+  const std::vector<std::string> rows = RowLabels(fixture.SettledRows());
+  Expect(ReadFile(NotesFolder("General") / "ideas.md") == "ideas\n" &&
+             ReadFile(NotesFolder("taskflow") / "plan.md") == "plan\n" && !std::filesystem::exists(NotesFolder("general")) &&
+             !std::filesystem::exists(NotesFolder("projects")),
+         "a notes folder in the old layout after the record said done is migrated when the root is first listed");
+  Expect(rows == std::vector<std::string>{"General (collapsed)", "taskflow (collapsed)"},
+         "and the place lists the new folders: " + Joined(rows));
+  Expect(!fixture.record.notifications.empty() &&
+             fixture.record.notifications.back() ==
+                 "Moved notes from the old layout: \u201cgeneral\u201d \u2192 \u201cGeneral\u201d, "
+                 "\u201cprojects/taskflow-16cda35a3934521a\u201d \u2192 \u201ctaskflow\u201d",
+         "a toast names each folder it moved: " + (fixture.record.notifications.empty() ? std::string() : fixture.record.notifications.back()));
+  Expect(fixture.record.renamed ==
+             std::vector<std::pair<std::filesystem::path, std::filesystem::path>>{
+                 {NotesFolder("general"), NotesFolder("General")},
+                 {NotesFolder("projects/" + key), NotesFolder("taskflow")}},
+         "open tabs and reminders follow each moved folder");
+  Expect(fixture.layouts_moved.size() == 1 && fixture.layouts_moved.front().size() == 2,
+         "the moves are handed on to complete the record and re-point tabs restored later");
+  Expect(fixture.layout_record.has_value() && !fixture.layout_record->complete &&
+             fixture.layout_record->moves.size() == 2,
+         "the record held the merged plan before the first rename");
+  WriteFile(NotesFolder("projects/" + key) / "late.md", "x");
+  fixture.Service().MarkListingStale();
+  (void)fixture.SettledRows();
+  Expect(std::filesystem::exists(NotesFolder("projects/" + key) / "late.md") && fixture.layouts_moved.size() == 1,
+         "it is tried once a session");
+}
+
+void TestAGeneralFolderPutBackAloneIsLeftAsItIs() {
+  ServiceFixture fixture;
+  WriteFile(NotesFolder("General") / "kept.md", "kept\n");
+  WriteFile(NotesFolder("general") / "restored.md", "restored\n");
+  fixture.layout_record = workspace::PersistedNotesLayoutState{
+      .moves = {notes::LegacyFolderMove{.from = "general", .to = "General"}}, .complete = true};
+  const std::vector<std::string> rows = RowLabels(fixture.SettledRows());
+  Expect(ReadFile(NotesFolder("general") / "restored.md") == "restored\n" &&
+             ReadFile(NotesFolder("General") / "kept.md") == "kept\n" && fixture.layouts_moved.empty() &&
+             fixture.record.renamed.empty(),
+         "once the record says done, a general folder alone is left where it is");
+  Expect(rows == std::vector<std::string>{"General (collapsed)", "general (collapsed)"},
+         "and is listed as a folder named general: " + Joined(rows));
+}
+
+void TestAGeneralFolderBesideOldProjectsMovesWithThem() {
+  ServiceFixture fixture;
+  const std::string key = "taskflow-16cda35a3934521a";
+  WriteFile(NotesFolder("General") / "kept.md", "kept\n");
+  WriteFile(NotesFolder("general") / "restored.md", "restored\n");
+  WriteFile(NotesFolder("projects/" + key) / "plan.md", "plan\n");
+  fixture.layout_record = workspace::PersistedNotesLayoutState{
+      .moves = {notes::LegacyFolderMove{.from = "general", .to = "General"}}, .complete = true};
+  const std::vector<std::string> rows = RowLabels(fixture.SettledRows());
+  Expect(ReadFile(NotesFolder("General 2") / "restored.md") == "restored\n" &&
+             ReadFile(NotesFolder("taskflow") / "plan.md") == "plan\n" &&
+             ReadFile(NotesFolder("General") / "kept.md") == "kept\n" &&
+             !std::filesystem::exists(NotesFolder("general")) && !std::filesystem::exists(NotesFolder("projects")),
+         "a general folder restored beside old project folders moves with them: " + Joined(rows));
+  Expect(fixture.layout_record.has_value() && fixture.layout_record->moves.size() == 2 &&
+             fixture.layout_record->moves.front().to == "General",
+         "and the record keeps general's first move, where tabs saved before it find their notes");
+}
+
+void TestAFolderNamedProjectsIsNotTheOldLayout() {
+  ServiceFixture fixture;
+  WriteFile(NotesFolder("projects") / "q3.md", "mine\n");
+  (void)fixture.SettledRows();
+  Expect(ReadFile(NotesFolder("projects") / "q3.md") == "mine\n" && fixture.record.renamed.empty() &&
+             fixture.layouts_moved.empty() && !fixture.layout_record.has_value(),
+         "a user's folder named projects with no project-key folders is left alone, and nothing is recorded");
+}
+
+void TestTheFilterMatchesNamesInEveryFolderIgnoringCase() {
+  ServiceFixture fixture;
+  WriteAged(NotesFolder("Work") / "Roadmap.md", "x", std::chrono::minutes(1));
+  WriteAged(NotesFolder("Work") / "plan.md", "x", std::chrono::minutes(2));
+  WriteAged(NotesFolder("General") / "road trip.md", "y", std::chrono::minutes(1));
+  WriteAged(NotesFolder("General") / "ideas.md", "y", std::chrono::minutes(2));
+  WriteAged(NotesFolder("") / "roads.md", "z", std::chrono::minutes(3));
+  fixture.Service().Expand("General");
+  (void)fixture.SettledRows();
+  const int changes_before = fixture.record.listing_changes;
+  fixture.Service().SetFilter("ROAD");
+  Expect(fixture.record.listing_changes == changes_before + 1, "setting the filter asks for new rows");
+  Expect(fixture.Service().Filter() == "ROAD", "the filter keeps the text as typed");
+  fixture.Settle();
+  const std::vector<std::string> rows = RowLabels(fixture.Service().Rows());
+  Expect(rows == std::vector<std::string>{"General", "  road trip", "Work", "  Roadmap", "roads"},
+         "every folder lists the notes whose name contains the text, ignoring case, each under its folder: " +
+             Joined(rows));
+  fixture.Service().SetFilter("ROAD");
+  Expect(fixture.record.listing_changes == changes_before + 2, "the same text asks for nothing");
+  fixture.Service().SetFilter("");
+  Expect(RowLabels(fixture.Service().Rows()) ==
+             std::vector<std::string>{"General", "  road trip", "  ideas", "Work (collapsed)", "roads"},
+         "clearing the filter lists the tree as it was");
+}
+
+void TestANameMatchInACollapsedFolder() {
+  ServiceFixture fixture;
+  WriteFile(NotesFolder("Work") / "roadmap.md", "x");
+  WriteFile(NotesFolder("Work") / "plan.md", "x");
+  WriteFile(NotesFolder("General") / "ideas.md", "y");
+  (void)fixture.SettledRows();
+  fixture.Service().SetFilter("road");
+  fixture.Settle();
+  std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
+  Expect(RowLabels(rows) == std::vector<std::string>{"Work", "  roadmap"},
+         "Work is listed expanded with roadmap under it, and no other folder: " + Joined(RowLabels(rows)));
+  Expect(!fixture.Service().ToggleRow(rows[0]) && fixture.tree.expanded.empty(),
+         "a folder does not fold while the filter shows every match, and nothing is expanded for it");
+  fixture.Service().SetFilter("");
+  Expect(RowLabels(fixture.Service().Rows()) == std::vector<std::string>{"General (collapsed)", "Work (collapsed)"},
+         "clearing the filter collapses it again");
 }
 
 void TestAContentMatchListsTheNoteWithItsLine() {
   ServiceFixture fixture;
-  WriteFile(fixture.FolderOf(notes::Scope{}) / "todo.md", "# Todo\n\npay the Invoice for May\n");
-  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "plan.md", "ship it\n");
-  (void)fixture.Service().Rows();
-  fixture.Settle();
+  WriteFile(NotesFolder("General") / "todo.md", "# Todo\n\npay the Invoice for May\n");
+  WriteFile(NotesFolder("Work") / "plan.md", "ship it\n");
+  (void)fixture.SettledRows();
   fixture.Service().SetFilter("invoice");
-  Expect(RowLabels(fixture.Service().Rows()) == std::vector<std::string>{"project", "General"},
-         "content matches do not hold up the keystroke");
+  Expect(RowLabels(fixture.Service().Rows()) == std::vector<std::string>{"General", "Work"},
+         "while the search runs the folders that were listed stay");
   fixture.Settle();
   const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
   Expect(RowLabels(rows) == std::vector<std::string>{"General", "  todo"},
-         "a note whose text contains the filter is listed once the scan lands, and a section with no match goes");
+         "General lists todo once the search lands, and a folder with no match goes: " + Joined(RowLabels(rows)));
   Expect(RowNamed(rows, "todo")->detail == "pay the Invoice for May", "with the line that matched under its name");
 }
 
 void TestANameMatchShowsItsLineWhenTheTextMatchesToo() {
   ServiceFixture fixture;
-  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "roadmap.md", "the road ahead\n");
-  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "road.md", "nothing here\n");
-  (void)fixture.Service().Rows();
-  fixture.Settle();
+  WriteFile(NotesFolder("") / "roadmap.md", "the road ahead\n");
+  WriteFile(NotesFolder("") / "road.md", "nothing here\n");
+  (void)fixture.SettledRows();
   fixture.Service().SetFilter("road");
   fixture.Settle();
   const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
@@ -464,11 +957,10 @@ void TestANameMatchShowsItsLineWhenTheTextMatchesToo() {
 
 void TestUnwrittenTextIsSearched() {
   ServiceFixture fixture;
-  const std::filesystem::path draft = fixture.FolderOf(fixture.ProjectScope()) / "draft.md";
+  const std::filesystem::path draft = NotesFolder("Work") / "draft.md";
   WriteFile(draft, "what is on disk\n");
   fixture.open_texts.emplace_back(draft, "what is on disk\nand a typed zeppelin\n");
-  (void)fixture.Service().Rows();
-  fixture.Settle();
+  (void)fixture.SettledRows();
   fixture.Service().SetFilter("zeppelin");
   fixture.Settle();
   const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
@@ -508,11 +1000,10 @@ struct ReadGate {
 
 void TestAStaleSearchNeverReplacesANewerOne() {
   ServiceFixture fixture;
-  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "first.md", "alpha\n");
-  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "second.md", "beta\n");
-  WriteFile(fixture.FolderOf(fixture.ProjectScope()).parent_path() / "server-1a2b" / "elsewhere.md", "alpha\n");
-  (void)fixture.Service().Rows();
-  fixture.Settle();
+  WriteAged(NotesFolder("") / "first.md", "alpha\n", std::chrono::minutes(1));
+  WriteAged(NotesFolder("") / "second.md", "beta\n", std::chrono::minutes(2));
+  WriteAged(NotesFolder("Deep") / "elsewhere.md", "alpha\n", std::chrono::minutes(3));
+  (void)fixture.SettledRows();
   ReadGate gate;
   fixture.before_read = [&gate](const std::filesystem::path&) { gate.Hold(); };
   fixture.Service().SetFilter("alpha");
@@ -525,9 +1016,9 @@ void TestAStaleSearchNeverReplacesANewerOne() {
   gate.Open();
   fixture.Settle();
   Expect(fixture.record.read.size() == 4, "the stale search stops at its first note, the newer one reads all three");
-  Expect(RowNamed(while_held, "first") == nullptr && RowNamed(while_held, "Other projects") == nullptr,
-         "the search for text that has since changed lists nothing, here or in another project");
-  Expect(!while_held.empty(), "nor ends the newer search, so no section is dropped as unmatched");
+  Expect(RowNamed(while_held, "first") == nullptr && RowNamed(while_held, "elsewhere") == nullptr,
+         "the search for text that has since changed lists nothing");
+  Expect(RowNamed(while_held, "Deep") != nullptr, "and the folders that were listed stay while the newer one runs");
   const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
   Expect(RowNamed(rows, "second") != nullptr && RowNamed(rows, "first") == nullptr &&
              RowNamed(rows, "elsewhere") == nullptr,
@@ -536,12 +1027,11 @@ void TestAStaleSearchNeverReplacesANewerOne() {
 
 void TestANewListingIsSearchedAgain() {
   ServiceFixture fixture;
-  WriteFile(fixture.FolderOf(notes::Scope{}) / "todo.md", "milk\n");
-  (void)fixture.Service().Rows();
-  fixture.Settle();
+  WriteFile(NotesFolder("General") / "todo.md", "milk\n");
+  (void)fixture.SettledRows();
   fixture.Service().SetFilter("zebra");
   fixture.Settle();
-  WriteFile(fixture.FolderOf(notes::Scope{}) / "zoo.md", "a zebra\n");
+  WriteFile(NotesFolder("General") / "zoo.md", "a zebra\n");
   fixture.Service().SetShowing(true);
   fixture.Settle();
   const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
@@ -553,23 +1043,12 @@ void TestANewListingIsSearchedAgain() {
 
 void TestNoMatchWaitsForTheScan() {
   ServiceFixture fixture;
-  WriteFile(fixture.FolderOf(notes::Scope{}) / "todo.md", "milk\n");
-  (void)fixture.Service().Rows();
-  fixture.Settle();
+  WriteFile(NotesFolder("General") / "todo.md", "milk\n");
+  (void)fixture.SettledRows();
   fixture.Service().SetFilter("zzz");
-  Expect(!fixture.Service().Rows().empty(), "while the scan runs the sections stay");
+  Expect(!fixture.Service().Rows().empty(), "while the scan runs the listed folders stay");
   fixture.Settle();
-  Expect(fixture.Service().Rows().empty(), "once nothing matched by name or text, no section is listed");
-}
-
-std::vector<std::string> NoteRowNames(const std::vector<plugin::PluginHost::SidebarItem>& rows) {
-  std::vector<std::string> names;
-  for (const plugin::PluginHost::SidebarItem& row : rows) {
-    if (row.depth == 1) {
-      names.push_back(row.label);
-    }
-  }
-  return names;
+  Expect(fixture.Service().Rows().empty(), "once nothing matched by name or text, no folder is listed");
 }
 
 std::vector<std::string> FoundNames(const std::vector<NotesService::NoteMatch>& found) {
@@ -580,17 +1059,25 @@ std::vector<std::string> FoundNames(const std::vector<NotesService::NoteMatch>& 
   return names;
 }
 
+std::vector<std::string> NoteRowNames(const std::vector<plugin::PluginHost::SidebarItem>& rows) {
+  std::vector<std::string> names;
+  for (const plugin::PluginHost::SidebarItem& row : rows) {
+    if (!row.collapsible) {
+      names.push_back(row.label);
+    }
+  }
+  return names;
+}
+
 void TestTheFinderFindsWhatTheFilterFindsInItsOrder() {
   ServiceFixture fixture;
-  const std::filesystem::path own = fixture.FolderOf(fixture.ProjectScope());
-  WriteFile(own / "invoices.md", "nothing\n");
-  WriteFile(own / "plan.md", "pay the invoice\n");
-  WriteFile(own / "milk.md", "milk\n");
-  WriteFile(fixture.FolderOf(notes::Scope{}) / "todo.md", "Invoice for May\n");
-  WriteFile(own.parent_path() / "server-1a2b" / "elsewhere.md", "an invoice\n");
-  fixture.recent_labels.emplace("server-1a2b", "Server");
-  (void)fixture.Service().Rows();
-  fixture.Settle();
+  WriteAged(NotesFolder("Work") / "invoices.md", "nothing\n", std::chrono::minutes(1));
+  WriteAged(NotesFolder("Work") / "plan.md", "pay the invoice\n", std::chrono::minutes(2));
+  WriteAged(NotesFolder("Work") / "milk.md", "milk\n", std::chrono::minutes(3));
+  WriteAged(NotesFolder("General") / "todo.md", "Invoice for May\n", std::chrono::minutes(1));
+  WriteAged(NotesFolder("Work/Clients") / "acme.md", "an invoice\n", std::chrono::minutes(1));
+  WriteAged(NotesFolder("") / "invoice log.md", "x\n", std::chrono::minutes(1));
+  (void)fixture.SettledRows();
   fixture.Service().SetFilter("invoice");
   fixture.Settle();
   const std::vector<std::string> filtered = NoteRowNames(fixture.Service().Rows());
@@ -600,52 +1087,43 @@ void TestTheFinderFindsWhatTheFilterFindsInItsOrder() {
   });
   Expect(!found.has_value(), "the finder's search reads notes off the calling thread, so nothing is found yet");
   fixture.Settle();
-  Expect(found.has_value() && FoundNames(*found) == filtered && filtered.size() == 4,
-         "the finder finds the notes the filter lists, in the same order, this project's first");
-  if (found.has_value() && found->size() == 4) {
+  Expect(found.has_value() && FoundNames(*found) == filtered && filtered.size() == 5,
+         "the finder finds the notes the filter lists, in the same order: " + Joined(filtered));
+  if (found.has_value() && found->size() == 5) {
     const auto plan = std::ranges::find_if(*found, [](const NotesService::NoteMatch& match) {
       return match.name == "plan";
     });
-    Expect(plan != found->end() && plan->place == "project" && plan->line == "pay the invoice" &&
-               plan->path == own / "plan.md",
-           "a content match carries its place and its line");
-    Expect((*found)[0].place == "project" && (*found)[1].place == "project" && (*found)[2].place == "General" &&
-               (*found)[3].place == "Server",
-           "this project's notes come first, then General's, then the other projects', each named");
+    Expect(plan != found->end() && plan->place == "Work" && plan->line == "pay the invoice" &&
+               plan->path == NotesFolder("Work") / "plan.md",
+           "a content match carries its folder and its line");
+    const auto acme = std::ranges::find_if(*found, [](const NotesService::NoteMatch& match) {
+      return match.name == "acme";
+    });
+    Expect(acme != found->end() && acme->place == "Work \u203a Clients", "a nested folder reads as its path");
+    Expect(found->back().place == "Notes", "a root note's place is Notes");
   }
 }
 
-void TestAnEmptyFinderQueryListsThisProjectsAndGeneralsNotesOnly() {
+void TestAnEmptyFinderQueryListsTheMostRecentNotes() {
   ServiceFixture fixture;
-  const std::filesystem::path own = fixture.FolderOf(fixture.ProjectScope());
-  WriteFile(own / "plan.md", "one\n");
-  WriteFile(fixture.FolderOf(notes::Scope{}) / "todo.md", "two\n");
-  WriteFile(own.parent_path() / "server-1a2b" / "elsewhere.md", "three\n");
-  fixture.recent_labels.emplace("server-1a2b", "Server");
-  (void)fixture.Service().Rows();
-  fixture.Settle();
+  WriteAged(NotesFolder("Work") / "plan.md", "one\n", std::chrono::minutes(2));
+  WriteAged(NotesFolder("General") / "todo.md", "two\n", std::chrono::minutes(1));
+  WriteAged(NotesFolder("Archive/2025") / "old.md", "three\n", std::chrono::minutes(30));
+  (void)fixture.SettledRows();
   std::optional<std::vector<NotesService::NoteMatch>> found;
   fixture.Service().FindNotes("", [&found](std::vector<NotesService::NoteMatch> matches) {
     found = std::move(matches);
   });
   fixture.Settle();
-  Expect(found.has_value() && FoundNames(*found) == std::vector<std::string>{"plan", "todo"},
-         "an empty query lists this project's notes and General's, and no other project's");
-  fixture.Service().FindNotes("three", [&found](std::vector<NotesService::NoteMatch> matches) {
-    found = std::move(matches);
-  });
-  fixture.Settle();
-  Expect(found.has_value() && FoundNames(*found) == std::vector<std::string>{"elsewhere"},
-         "while a query finds the other project's note");
+  Expect(found.has_value() && FoundNames(*found) == std::vector<std::string>{"todo", "plan", "old"},
+         "an empty query lists the notes of every folder, most recently modified first");
 }
 
 void TestTheFinderAndTheFilterNeverMoveEachOther() {
   ServiceFixture fixture;
-  const std::filesystem::path own = fixture.FolderOf(fixture.ProjectScope());
-  WriteFile(own / "alpha.md", "first\n");
-  WriteFile(own / "beta.md", "second\n");
-  (void)fixture.Service().Rows();
-  fixture.Settle();
+  WriteFile(NotesFolder("") / "alpha.md", "first\n");
+  WriteFile(NotesFolder("") / "beta.md", "second\n");
+  (void)fixture.SettledRows();
   fixture.Service().SetFilter("alpha");
   fixture.Settle();
   int deliveries = 0;
@@ -667,174 +1145,29 @@ void TestTheFinderAndTheFilterNeverMoveEachOther() {
   Expect(deliveries == 1 && found == std::vector<std::string>{"beta"},
          "a new filter neither reruns nor changes what the finder found");
   fixture.Service().FindNotes("", keep);
-  Expect(deliveries == 1, "even a query that needs no reading is delivered after the call, never inside it");
+  Expect(deliveries == 1, "a query is delivered after the call, never inside it");
   fixture.Settle();
   std::ranges::sort(found);
   Expect(deliveries == 2 && found == std::vector<std::string>{"alpha", "beta"} && fixture.Service().Filter() == "bet",
-         "an empty query finds both of this project's notes, and the filter keeps its text");
-}
-
-void TestTheFinderWaitsForTheListing() {
-  ServiceFixture fixture;
-  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "plan.md", "x\n");
-  WriteFile(fixture.FolderOf(notes::Scope{}) / "ideas.md", "y\n");
-  std::optional<std::vector<std::string>> found;
-  fixture.Service().FindNotes("", [&found](std::vector<NotesService::NoteMatch> matches) {
-    found = FoundNames(matches);
-  });
-  Expect(!found.has_value(), "before the notes are listed the finder delivers nothing");
-  fixture.Settle();
-  Expect(found == std::vector<std::string>{"plan", "ideas"}, "it delivers once they are");
-}
-
-void TestAnotherProjectsMatchesAreListedWithTheirProject() {
-  ServiceFixture fixture;
-  const std::filesystem::path projects = fixture.FolderOf(fixture.ProjectScope()).parent_path();
-  WriteFile(projects / "server-1a2b" / "deploy.md", "ship it\n");
-  WriteFile(projects / "server-1a2b" / "steps.md", "first deploy the api\n");
-  WriteFile(projects / "server-1a2b" / "other.md", "nothing\n");
-  std::filesystem::last_write_time(projects / "server-1a2b" / "steps.md",
-                                   std::filesystem::file_time_type::clock::now() - std::chrono::minutes(1));
-  WriteFile(projects / "web-9f9f" / "deploy notes.md", "x\n");
-  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "deploy.md", "here\n");
-  fixture.recent_labels.emplace("server-1a2b", "Server");
-  (void)fixture.Service().Rows();
-  fixture.Settle();
-  fixture.Service().SetFilter("deploy");
-  fixture.Settle();
-  const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
-  Expect(RowLabels(rows) == std::vector<std::string>{"project", "  deploy", "Other projects", "  deploy", "  steps",
-                                                     "  deploy notes"},
-         "the other projects' matches are listed after the open project's, which lists its own only in its section: " +
-             [&] {
-           std::string all;
-           for (const std::string& label : RowLabels(rows)) {
-             all += label + "|";
-           }
-           return all;
-         }());
-  Expect(rows[2].collapsible == rows[0].collapsible && rows[2].collapsed == rows[0].collapsed,
-         "the Other projects header is drawn like the section header above it, so its label lines up");
-  Expect(!fixture.Service().ActivateRow(rows[2], workspace::KeyboardAfterOpen::StaysInPlace),
-         "and, like the others under a filter, it does not fold");
-  Expect(rows[3].detail == "Server" && rows[3].path == projects / "server-1a2b" / "deploy.md",
-         "a name match is labelled with its recent project's name");
-  Expect(rows[4].detail == "Server \xC2\xB7 first deploy the api", "a content match adds its line: " + rows[4].detail);
-  Expect(rows[5].detail == "web", "a project not among the recent ones is labelled with its key's name part");
-  fixture.Service().SetFilter("");
-  Expect(RowNamed(fixture.Service().Rows(), "Other projects") == nullptr, "clearing the filter hides the section");
-}
-
-void TestNoOtherProjectIsReadWithoutAFilter() {
-  ServiceFixture fixture;
-  const std::filesystem::path projects = fixture.FolderOf(fixture.ProjectScope()).parent_path();
-  WriteFile(projects / "server-1a2b" / "deploy.md", "ship it\n");
-  (void)fixture.Service().Rows();
-  fixture.Settle();
-  const auto read_other = [&] {
-    const std::lock_guard<std::mutex> lock(fixture.record.mutex);
-    return std::ranges::any_of(fixture.record.listed, [&](const std::filesystem::path& folder) {
-      return folder.parent_path() == projects && folder.filename() != fixture.ProjectScope().project_key;
-    });
-  };
-  Expect(!read_other(), "with an empty filter no other project's folder is listed");
-  Expect(RowNamed(fixture.Service().Rows(), "Other projects") == nullptr, "and the section is not shown");
-  fixture.Service().SetFilter("deploy");
-  fixture.Settle();
-  Expect(read_other(), "a filter reads them");
-  {
-    const std::lock_guard<std::mutex> lock(fixture.record.mutex);
-    fixture.record.listed.clear();
-  }
-  fixture.Service().SetFilter("");
-  fixture.Settle();
-  Expect(!read_other(), "clearing the filter reads them no more");
-}
-
-void TestTheFilterMatchesNamesInEachSectionIgnoringCase() {
-  ServiceFixture fixture;
-  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "Roadmap.md", "x");
-  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "plan.md", "x");
-  WriteFile(fixture.FolderOf(notes::Scope{}) / "road trip.md", "y");
-  WriteFile(fixture.FolderOf(notes::Scope{}) / "ideas.md", "y");
-  (void)fixture.Service().Rows();
-  fixture.Settle();
-  const int changes_before = fixture.record.listing_changes;
-  fixture.Service().SetFilter("ROAD");
-  Expect(fixture.record.listing_changes == changes_before + 1, "setting the filter asks for new rows");
-  Expect(fixture.Service().Filter() == "ROAD", "the filter keeps the text as typed");
-  Expect(RowLabels(fixture.Service().Rows()) ==
-             std::vector<std::string>{"project", "  Roadmap", "General", "  road trip"},
-         "each section lists the notes whose name contains the text, ignoring case");
-  fixture.Service().SetFilter("plan");
-  Expect(RowLabels(fixture.Service().Rows()) == std::vector<std::string>{"project", "  plan", "General"},
-         "a section with no match keeps its header alone");
-  fixture.Service().SetFilter("plan");
-  Expect(fixture.record.listing_changes == changes_before + 2, "the same text asks for nothing");
-  fixture.Service().SetFilter("");
-  Expect(fixture.Service().Rows().size() == 6, "clearing the filter restores the full lists");
-}
-
-void TestTheFilterListsTheMatchesOfACollapsedSection() {
-  ServiceFixture fixture;
-  WriteFile(fixture.FolderOf(notes::Scope{}) / "road trip.md", "y");
-  WriteFile(fixture.FolderOf(notes::Scope{}) / "ideas.md", "y");
-  (void)fixture.Service().Rows();
-  fixture.Settle();
-  fixture.sections.general_collapsed = true;
-  fixture.Service().SetFilter("road");
-  std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
-  Expect(RowLabels(rows) == std::vector<std::string>{"project", "General", "  road trip"},
-         "a collapsed section lists its matches while the filter holds text");
-  Expect(!rows[1].collapsed, "and its header reads expanded");
-  Expect(fixture.sections.general_collapsed, "the collapsed bit is kept");
-  Expect(!fixture.Service().ToggleRow(rows[1]) && fixture.sections.general_collapsed,
-         "a header does not toggle while the filter shows every match");
-  fixture.Service().SetFilter("");
-  Expect(RowLabels(fixture.Service().Rows()) == std::vector<std::string>{"project", "  No notes yet.", "General"},
-         "clearing the filter collapses it again");
+         "an empty query finds both notes, and the filter keeps its text");
 }
 
 void TestOnlyThePlaceListsTheNotesFolders() {
   ServiceFixture fixture;
-  WriteFile(fixture.FolderOf(fixture.ProjectScope()) / "plan.md", "x");
+  WriteFile(NotesFolder("Work") / "plan.md", "x");
   const std::uint64_t before = util::ReadPerformanceCounter(util::PerfCounterId::NotesFolderListings);
-  (void)fixture.Service().CurrentProjectScope();
+  (void)fixture.Service().Filter();
   fixture.Settle();
   Expect(util::ReadPerformanceCounter(util::PerfCounterId::NotesFolderListings) == before,
          "a service nobody asked for rows lists nothing");
-  (void)fixture.Service().Rows();
-  fixture.Settle();
-  Expect(util::ReadPerformanceCounter(util::PerfCounterId::NotesFolderListings) == before + 2,
-         "the place's first rows list the project's folder and General's, once each");
-  (void)fixture.Service().Rows();
-  fixture.Settle();
-  Expect(util::ReadPerformanceCounter(util::PerfCounterId::NotesFolderListings) == before + 2,
-         "a settled place lists nothing again");
-}
-
-void TestWithNoProjectNothingTouchesAFile() {
-  ServiceFixture fixture;
-  fixture.root.clear();
-  const std::filesystem::path general = fixture.FolderOf(notes::Scope{});
-  WriteFile(general / "ideas.md", "y");
-  (void)fixture.Service().Rows();
-  fixture.Service().OpenQuickNote(fixture.Service().DefaultScope());
-  Expect(fixture.Service().CreateNote(notes::Scope{}, "plan") == NotesService::NameRefusal::None,
-         "creating is refused by a notice, not a name refusal");
-  fixture.Service().OpenNote(general / "ideas.md", workspace::KeyboardAfterOpen::MovesToTheEditor);
-  fixture.Settle();
-  Expect(FilesIn(general) == std::vector<std::string>{"ideas.md"}, "no note is created");
-  Expect(fixture.record.opened.empty(), "no note opens");
-  Expect(fixture.record.listing_changes == 0, "no folder is listed");
-  Expect(fixture.record.notifications ==
-             std::vector<std::string>(3, std::string(kNotesNeedAProject)),
-         "each one says a project is needed");
+  (void)fixture.SettledRows();
+  Expect(util::ReadPerformanceCounter(util::PerfCounterId::NotesFolderListings) == before + 1,
+         "the place's first rows list the root alone, once");
 }
 
 struct AttachFixture : ServiceFixture {
-  std::filesystem::path note = FolderOf(notes::Scope{}) / "plan.md";
-  std::filesystem::path attachments = FolderOf(notes::Scope{}) / "attachments";
+  std::filesystem::path note = NotesFolder("General") / "plan.md";
+  std::filesystem::path attachments = NotesFolder("General") / "attachments";
   std::filesystem::path source = temp.path() / "desktop" / "diagram.png";
 
   AttachFixture() {
@@ -850,7 +1183,8 @@ void TestAttachStoresTheFileThenLinksIt() {
   Expect(fixture.record.inserted.empty(), "nothing is linked before the file is stored");
   fixture.Settle();
   Expect(fixture.record.AllIoOffThisThread(), "the copy runs off the calling thread");
-  Expect(ReadFile(fixture.attachments / "diagram.png") == "png bytes", "the file is stored under its own name");
+  Expect(ReadFile(fixture.attachments / "diagram.png") == "png bytes",
+         "the file is stored under its own name, beside the notes of its folder");
   Expect(ReadFile(fixture.source) == "png bytes", "and the original is untouched");
   Expect(fixture.record.inserted == std::vector<std::string>{"![diagram](attachments/diagram.png)"},
          "an image is linked by its stem once it has landed");
@@ -877,7 +1211,6 @@ void TestAttachingToANoteClosedMeanwhileStoresNothing() {
   AttachFixture fixture;
   (void)fixture.Service().Attach(fixture.note, {fixture.source});
   fixture.note_still_open = false;
-  fixture.Settle();
   fixture.Settle();
   Expect(fixture.record.inserted.empty(), "nothing is linked");
   Expect(FilesIn(fixture.attachments).empty(), "and the stored file is removed");
@@ -928,36 +1261,31 @@ void TestAPastedImageIsNamedForTheMoment() {
 
 void TestDeleteTrashesTheAttachmentsOnlyItLinks() {
   ServiceFixture fixture;
-  const std::filesystem::path scope = fixture.FolderOf(notes::Scope{});
-  WriteFile(scope / "plan.md", "![](attachments/diagram.png) ![](attachments/shared.png)");
-  WriteFile(scope / "review.md", "![](attachments/shared.png)");
-  WriteFile(scope / "attachments" / "diagram.png", "a");
-  WriteFile(scope / "attachments" / "shared.png", "b");
-  WriteFile(scope / "attachments" / "unlinked.png", "c");
-  fixture.Service().DeleteNote(scope / "plan.md");
+  const std::filesystem::path folder = NotesFolder("General");
+  WriteFile(folder / "plan.md", "![](attachments/diagram.png) ![](attachments/shared.png)");
+  WriteFile(folder / "review.md", "![](attachments/shared.png)");
+  WriteFile(folder / "attachments" / "diagram.png", "a");
+  WriteFile(folder / "attachments" / "shared.png", "b");
+  WriteFile(folder / "attachments" / "unlinked.png", "c");
+  fixture.Service().DeleteNote(folder / "plan.md");
   fixture.Settle();
-  Expect(fixture.record.trashed == std::vector<std::filesystem::path>{scope / "plan.md",
-                                                                      scope / "attachments" / "diagram.png"},
+  Expect(fixture.record.trashed == std::vector<std::filesystem::path>{folder / "plan.md",
+                                                                      folder / "attachments" / "diagram.png"},
          "the note goes to the trash first, then the attachment no other note links");
-  Expect(FilesIn(scope / "attachments") == std::vector<std::string>{"shared.png", "unlinked.png"},
+  Expect(FilesIn(folder / "attachments") == std::vector<std::string>{"shared.png", "unlinked.png"},
          "a shared attachment and one no note links stay");
 }
 
 void TestAFailedNoteTrashTakesNoAttachment() {
   ServiceFixture fixture;
   fixture.trash_succeeds = false;
-  const std::filesystem::path scope = fixture.FolderOf(notes::Scope{});
-  WriteFile(scope / "plan.md", "![](attachments/diagram.png)");
-  WriteFile(scope / "attachments" / "diagram.png", "a");
-  fixture.Service().DeleteNote(scope / "plan.md");
+  const std::filesystem::path folder = NotesFolder("General");
+  WriteFile(folder / "plan.md", "![](attachments/diagram.png)");
+  WriteFile(folder / "attachments" / "diagram.png", "a");
+  fixture.Service().DeleteNote(folder / "plan.md");
   fixture.Settle();
-  Expect(fixture.record.trashed == std::vector<std::filesystem::path>{scope / "plan.md"},
+  Expect(fixture.record.trashed == std::vector<std::filesystem::path>{folder / "plan.md"},
          "after the note's trash fails no attachment is tried");
-}
-
-std::filesystem::path NotePathIn(WorkspaceShell& shell, const notes::Scope& scope, std::string_view name) {
-  (void)shell;
-  return notes::NotePath(NotesService::FolderOf(scope), name);
 }
 
 struct ShellFixture {
@@ -975,41 +1303,43 @@ struct ShellFixture {
   }
 
   NotesService& Notes() { return Access::Notes(*shell); }
-  notes::Scope ProjectScope() { return *Notes().CurrentProjectScope(); }
   void Settle() { Access::SettleFileWrites(*shell); }
   const workspace::TabEntry& ActiveTab() {
     const auto& group = Access::CurrentProjectState(*shell).focused_group();
     return group.open_tabs[group.active_tab_index];
   }
+  bool HasTab(const std::filesystem::path& path) {
+    const auto& tabs = Access::CurrentProjectState(*shell).focused_group().open_tabs;
+    return std::ranges::any_of(tabs, [&path](const workspace::TabEntry& tab) { return tab.path == path; });
+  }
 };
 
-void TestAProjectNoteOpensInTheFocusedGroup() {
+void TestANoteOpensInTheFocusedGroup() {
   ShellFixture fixture;
-  const notes::Scope scope = fixture.ProjectScope();
-  Expect(scope.project_key == workspace::ProjectStateDirectoryName(fixture.root),
-         "the project's key is its state directory's name");
-  Expect(fixture.Notes().CreateNote(scope, "plan") == notes::NameRefusal::None, "the name is accepted");
+  Expect(fixture.Notes().CreateNote("Work", "plan") == notes::NameRefusal::None, "the name is accepted");
   fixture.Settle();
-  const std::filesystem::path note = NotePathIn(*fixture.shell, scope, "plan");
-  Expect(note.parent_path() == fixture.temp.path() / "data" / "microide" / "notes" / "projects" / scope.project_key,
-         "a project's notes live under projects/<key>");
+  const std::filesystem::path note = NotesFolder("Work") / "plan.md";
+  Expect(note == fixture.temp.path() / "data" / "microide" / "notes" / "Work" / "plan.md",
+         "a note lives in its folder under the one notes folder");
   Expect(std::filesystem::is_regular_file(note), "the note is created");
   Expect(fixture.ActiveTab().kind == workspace::TabEntry::Kind::Editor && fixture.ActiveTab().path == note,
          "and open as the focused group's active editor tab");
   Expect(Access::CurrentProjectState(*fixture.shell).surface.focus == workspace::FocusTarget::Editor,
          "with the editor focused");
+  Expect(Access::CurrentProjectState(*fixture.shell).root == fixture.root, "the project stays current");
   Expect(!std::filesystem::exists(fixture.root / "plan.md"), "nothing is written into the project");
 }
 
-void TestAGeneralNoteOpensAsATabOfTheCurrentProject() {
+void TestTheSameNotesInEveryProject() {
   ShellFixture fixture;
-  (void)fixture.Notes().CreateNote(notes::Scope{}, "ideas");
+  WriteFile(NotesFolder("Work") / "plan.md", "x");
+  const std::filesystem::path other = fixture.temp.path() / "other";
+  WriteFile(other / "main.c", "int main;\n");
+  Expect(Access::OpenProjectTab(*fixture.shell, other, false, false), "another project opens");
+  fixture.Notes().OpenNote(NotesFolder("Work") / "plan.md", workspace::KeyboardAfterOpen::MovesToTheEditor);
   fixture.Settle();
-  const std::filesystem::path note = NotePathIn(*fixture.shell, notes::Scope{}, "ideas");
-  Expect(note.parent_path() == fixture.temp.path() / "data" / "microide" / "notes" / "general",
-         "a General note lives under general/");
-  Expect(fixture.ActiveTab().path == note, "it opens as a tab of the current project");
-  Expect(Access::CurrentProjectState(*fixture.shell).root == fixture.root, "the project stays current");
+  Expect(fixture.ActiveTab().path == NotesFolder("Work") / "plan.md",
+         "the same note opens in any project, from the same file");
 }
 
 void TestANoteTabComesBackWithTheSession() {
@@ -1020,14 +1350,12 @@ void TestANoteTabComesBackWithTheSession() {
   const std::filesystem::path root = temp.path() / "project";
   WriteFile(root / "main.c", "int main;\n");
   EnsureDummySdlVideoInitialized();
-  std::filesystem::path note;
+  const std::filesystem::path note = NotesFolder("Work") / "plan.md";
   {
     WorkspaceShell shell;
     Expect(Access::OpenProjectTab(shell, root, true, false), "the project opens");
-    NotesService& service = Access::Notes(shell);
-    (void)service.CreateNote(*service.CurrentProjectScope(), "plan");
+    (void)Access::Notes(shell).CreateNote("Work", "plan");
     Access::SettleFileWrites(shell);
-    note = notes::NotePath(NotesService::FolderOf(*service.CurrentProjectScope()), "plan");
     Access::SaveSessionState(shell);
   }
   WorkspaceShell restored;
@@ -1037,15 +1365,44 @@ void TestANoteTabComesBackWithTheSession() {
          "the note's tab comes back with the session");
 }
 
+void TestATabRestoredAfterTheMigration() {
+  TemporaryDirectory temp;
+  ScopedEnvVar data_home("XDG_DATA_HOME", (temp.path() / "data").string());
+  ScopedEnvVar state_home("XDG_STATE_HOME", (temp.path() / "state").string());
+  ScopedEnvVar config_home("XDG_CONFIG_HOME", (temp.path() / "config").string());
+  const std::filesystem::path root = temp.path() / "taskflow";
+  WriteFile(root / "main.c", "int main;\n");
+  EnsureDummySdlVideoInitialized();
+  const std::string key = workspace::ProjectStateDirectoryName(root);
+  const std::filesystem::path old_note = NotesFolder("") / "projects" / key / "plan.md";
+  {
+    WorkspaceShell shell;
+    Expect(Access::OpenProjectTab(shell, root, true, false), "the project opens");
+    WriteFile(old_note, "the plan\n");
+    Access::OpenFile(shell, old_note);
+    Expect(Access::ActiveEditor(shell).path() == old_note, "a project note of the old layout is open");
+    Access::SaveSessionState(shell);
+  }
+  std::filesystem::remove(temp.path() / "state" / "microide" / "notes-layout");
+  WorkspaceShell restored;
+  Expect(Access::OpenProjectTab(restored, root, true, false), "the project reopens after the upgrade");
+  const std::filesystem::path moved = NotesFolder("taskflow") / "plan.md";
+  Expect(ReadFile(moved) == "the plan\n" && !std::filesystem::exists(old_note),
+         "the old project folder was moved to a folder named after the project");
+  const auto& tabs = Access::CurrentProjectState(restored).focused_group().open_tabs;
+  Expect(std::ranges::any_of(tabs, [&moved](const workspace::TabEntry& tab) { return tab.path == moved; }) &&
+             std::ranges::none_of(tabs, [&old_note](const workspace::TabEntry& tab) { return tab.path == old_note; }),
+         "and the restored tab shows the note at its new path");
+}
+
 void TestRenameStraightAfterTypingKeepsTheText() {
   ShellFixture fixture;
-  const notes::Scope scope = fixture.ProjectScope();
-  (void)fixture.Notes().CreateNote(scope, "plan");
+  (void)fixture.Notes().CreateNote("", "plan");
   fixture.Settle();
-  const std::filesystem::path plan = NotePathIn(*fixture.shell, scope, "plan");
-  const std::filesystem::path roadmap = NotePathIn(*fixture.shell, scope, "roadmap");
+  const std::filesystem::path plan = NotesFolder("") / "plan.md";
+  const std::filesystem::path roadmap = NotesFolder("") / "roadmap.md";
   Access::ActiveEditor(*fixture.shell).InsertText("typed just now");
-  Expect(fixture.Notes().RenameNote(plan, "roadmap") == notes::NameRefusal::None, "the rename is accepted");
+  Expect(fixture.Notes().Rename(plan, "roadmap") == notes::NameRefusal::None, "the rename is accepted");
   fixture.Settle();
   Expect(!std::filesystem::exists(plan) && std::filesystem::exists(roadmap), "the file is renamed");
   Expect(fixture.ActiveTab().path == roadmap, "the tab follows the rename");
@@ -1058,15 +1415,75 @@ void TestRenameStraightAfterTypingKeepsTheText() {
   Expect(!std::filesystem::exists(plan), "and the old name stays gone");
 }
 
+void TestRenamingAFolderWithAnOpenNote() {
+  ShellFixture fixture;
+  WriteFile(NotesFolder("Work") / "plan.md", "draft\n");
+  fixture.Notes().OpenNote(NotesFolder("Work") / "plan.md", workspace::KeyboardAfterOpen::MovesToTheEditor);
+  fixture.Settle();
+  Access::ActiveEditor(*fixture.shell).InsertText("edited ");
+  Expect(fixture.Notes().Rename(NotesFolder("Work"), "Job") == notes::NameRefusal::None, "the rename is accepted");
+  fixture.Settle();
+  const std::filesystem::path moved = NotesFolder("Job") / "plan.md";
+  Expect(fixture.ActiveTab().path == moved, "the open note's tab follows its folder");
+  Expect(Access::ActiveEditor(*fixture.shell).dirty(), "and keeps its unwritten edits");
+  Expect(Access::BreadcrumbLabel(*fixture.shell) == "Notes \u203a Job \u203a plan",
+         "the breadcrumb reads the new folder: " + Access::BreadcrumbLabel(*fixture.shell));
+  const auto& group = Access::CurrentProjectState(*fixture.shell).focused_group();
+  Expect(Access::SaveTab(*fixture.shell, group.active_tab_index), "the note writes");
+  fixture.Settle();
+  Expect(ReadFile(moved) == "edited draft\n" && !std::filesystem::exists(NotesFolder("Work")),
+         "Job/plan.md holds the edits and Work is gone");
+}
+
+void TestDeletingAFolderWithNotes() {
+  ShellFixture fixture;
+  for (int index = 0; index < 12; ++index) {
+    WriteFile(NotesFolder("Work") / ("note " + std::to_string(index) + ".md"), "x");
+  }
+  fixture.Notes().OpenNote(NotesFolder("Work") / "note 3.md", workspace::KeyboardAfterOpen::MovesToTheEditor);
+  fixture.Settle();
+  Expect(fixture.HasTab(NotesFolder("Work") / "note 3.md"), "a note of the folder is open");
+  fixture.Notes().DeleteFolder(NotesFolder("Work"), false);
+  fixture.Settle();
+  Expect(Access::PromptSurfaceVisible(*fixture.shell) &&
+             Access::PromptSurfaceMessage(*fixture.shell).find("12 notes") != std::string::npos,
+         "the delete asks once, naming how many notes: " + Access::PromptSurfaceMessage(*fixture.shell));
+  Expect(std::filesystem::exists(NotesFolder("Work") / "note 3.md"), "nothing moves before the answer");
+  Access::ConfirmPromptSurface(*fixture.shell);
+  fixture.Settle();
+  Expect(!std::filesystem::exists(NotesFolder("Work")), "the folder leaves the notes");
+  Expect(FilesIn(fixture.temp.path() / "data" / "Trash" / "files" / "Work").size() == 12,
+         "into the desktop trash with its 12 notes");
+  Expect(!fixture.HasTab(NotesFolder("Work") / "note 3.md"), "and the tabs of its notes close");
+}
+
+void TestMovingANoteKeepsItsTab() {
+  ShellFixture fixture;
+  const std::filesystem::path acme = NotesFolder("General") / "acme.md";
+  WriteFile(acme, "client notes\n");
+  std::filesystem::create_directories(NotesFolder("Work/Clients"));
+  fixture.Notes().OpenNote(acme, workspace::KeyboardAfterOpen::MovesToTheEditor);
+  fixture.Settle();
+  Access::ActiveEditor(*fixture.shell).InsertText("more ");
+  Expect(Access::ExecuteCommandLine(*fixture.shell, "notes-move Work/Clients General/acme.md"),
+         "notes-move runs on the named note");
+  fixture.Settle();
+  const std::filesystem::path moved = NotesFolder("Work/Clients") / "acme.md";
+  Expect(std::filesystem::exists(moved) && !std::filesystem::exists(acme),
+         "Work/Clients/acme.md exists and General/acme.md does not");
+  Expect(fixture.ActiveTab().path == moved, "the open tab follows the note");
+  Expect(Access::ActiveEditor(*fixture.shell).lines().front() == "more client notes",
+         "and shows the same text, unwritten edits included");
+}
+
 void TestANoteIsNotWrittenWhileItsRenameIsInFlight() {
   ShellFixture fixture;
-  const notes::Scope scope = fixture.ProjectScope();
-  (void)fixture.Notes().CreateNote(scope, "plan");
+  (void)fixture.Notes().CreateNote("", "plan");
   fixture.Settle();
-  const std::filesystem::path plan = NotePathIn(*fixture.shell, scope, "plan");
-  const std::filesystem::path roadmap = NotePathIn(*fixture.shell, scope, "roadmap");
+  const std::filesystem::path plan = NotesFolder("") / "plan.md";
+  const std::filesystem::path roadmap = NotesFolder("") / "roadmap.md";
   Access::ActiveEditor(*fixture.shell).InsertText("typed just now");
-  Expect(fixture.Notes().RenameNote(plan, "roadmap") == notes::NameRefusal::None, "the rename is accepted");
+  Expect(fixture.Notes().Rename(plan, "roadmap") == notes::NameRefusal::None, "the rename is accepted");
   Expect(fixture.Notes().MutationInFlight(plan), "the rename is in flight");
   const auto& group = Access::CurrentProjectState(*fixture.shell).focused_group();
   Expect(!Access::SaveTab(*fixture.shell, group.active_tab_index), "an explicit save waits for the rename");
@@ -1093,12 +1510,11 @@ void ExpectCaretAtTheEnd(WorkspaceShell& shell, const std::string& what) {
          what + ": the caret is after the last character");
 }
 
-void TestTheQuickNoteChordCreatesTheProjectsQuickNote() {
+void TestTheQuickNoteChordCreatesTheRootQuickNote() {
   ShellFixture fixture;
-  const notes::Scope scope = fixture.ProjectScope();
-  const std::filesystem::path quick = NotePathIn(*fixture.shell, scope, notes::kQuickNoteName);
+  const std::filesystem::path quick = NotesFolder("") / "notes.md";
   Expect(PressQuickNoteChord(*fixture.shell), "Ctrl+Shift+B is handled");
-  Expect(std::filesystem::is_regular_file(quick) && ReadFile(quick).empty(), "the project's quick note is created empty");
+  Expect(std::filesystem::is_regular_file(quick) && ReadFile(quick).empty(), "the root quick note is created empty");
   Expect(fixture.ActiveTab().path == quick, "and open");
   ExpectCaretAtTheEnd(*fixture.shell, "first use");
   Access::ActiveEditor(*fixture.shell).InsertText("todo");
@@ -1109,8 +1525,7 @@ void TestTheQuickNoteChordCreatesTheProjectsQuickNote() {
 
 void TestTheQuickNoteChordFocusesAnOpenQuickNote() {
   ShellFixture fixture;
-  const notes::Scope scope = fixture.ProjectScope();
-  const std::filesystem::path quick = NotePathIn(*fixture.shell, scope, notes::kQuickNoteName);
+  const std::filesystem::path quick = NotesFolder("") / "notes.md";
   WriteFile(quick, "first\nsecond");
   Expect(PressQuickNoteChord(*fixture.shell), "the chord opens the existing quick note");
   Expect(ReadFile(quick) == "first\nsecond", "without touching its text");
@@ -1140,21 +1555,19 @@ SDL_FPoint CenterOf(const SDL_FRect& rect) { return SDL_FPoint{rect.x + rect.w /
 
 void TestAFileDroppedOnANoteIsAttachedAndLinked() {
   ShellFixture fixture;
-  const notes::Scope scope = fixture.ProjectScope();
-  (void)fixture.Notes().CreateNote(scope, "plan");
+  (void)fixture.Notes().CreateNote("Work", "plan");
   fixture.Settle();
   const std::filesystem::path diagram = fixture.temp.path() / "elsewhere" / "diagram.png";
   WriteFile(diagram, "png bytes");
   const std::size_t tabs = Access::CurrentProjectState(*fixture.shell).focused_group().open_tabs.size();
   Expect(DropFileAt(*fixture.shell, diagram, CenterOf(Access::ActiveEditorPaneRect(*fixture.shell))),
          "the drop on the note's pane is handled");
-  const std::filesystem::path stored =
-      NotesService::FolderOf(scope) / notes::kAttachmentsFolder / "diagram.png";
-  Expect(ReadFile(stored) == "png bytes", "the file is copied into the scope's attachments");
+  Expect(ReadFile(NotesFolder("Work") / notes::kAttachmentsFolder / "diagram.png") == "png bytes",
+         "the file is copied into the attachments of the note's folder");
   Expect(Access::ActiveEditor(*fixture.shell).lines().front().find("attachments/diagram.png") != std::string::npos,
          "and a link to it is inserted into the note");
   Expect(Access::CurrentProjectState(*fixture.shell).focused_group().open_tabs.size() == tabs &&
-             fixture.ActiveTab().path == NotePathIn(*fixture.shell, scope, "plan"),
+             fixture.ActiveTab().path == NotesFolder("Work") / "plan.md",
          "no tab opens for the dropped file");
 }
 
@@ -1166,8 +1579,7 @@ void TestAFileDroppedOnASourceFileOpensIt() {
   Expect(DropFileAt(*fixture.shell, diagram, CenterOf(Access::ActiveEditorPaneRect(*fixture.shell))),
          "the drop is handled");
   Expect(fixture.ActiveTab().path == diagram, "the dropped file opens as before");
-  Expect(!std::filesystem::exists(NotesService::FolderOf(fixture.ProjectScope()) / notes::kAttachmentsFolder),
-         "and nothing is attached");
+  Expect(!std::filesystem::exists(NotesFolder("")), "and nothing is attached");
 }
 
 void TestQuickNoteNeedsAProject() {
@@ -1183,7 +1595,7 @@ void TestQuickNoteNeedsAProject() {
 
 void TestTheQuickNoteChordReachesPastATerminal() {
   ShellFixture fixture;
-  const std::filesystem::path quick = NotePathIn(*fixture.shell, fixture.ProjectScope(), notes::kQuickNoteName);
+  const std::filesystem::path quick = NotesFolder("") / "notes.md";
   WriteFile(quick, "kept");
   Access::EnsureTerminalTab(*fixture.shell);
   auto& session = Access::ActiveTerminalSession(*fixture.shell);
@@ -1198,27 +1610,73 @@ void TestTheQuickNoteChordReachesPastATerminal() {
 
 void TestDeleteMovesTheNoteToTheTrashAndClosesItsTab() {
   ShellFixture fixture;
-  const notes::Scope scope = fixture.ProjectScope();
-  (void)fixture.Notes().CreateNote(scope, "plan");
+  (void)fixture.Notes().CreateNote("", "plan");
   fixture.Settle();
-  const std::filesystem::path plan = NotePathIn(*fixture.shell, scope, "plan");
+  const std::filesystem::path plan = NotesFolder("") / "plan.md";
   Expect(fixture.ActiveTab().path == plan, "the note is open");
   fixture.Notes().DeleteNote(plan);
   fixture.Settle();
-  Expect(!std::filesystem::exists(plan), "the note leaves its scope");
+  Expect(!std::filesystem::exists(plan), "the note leaves its folder");
   Expect(std::filesystem::exists(fixture.temp.path() / "data" / "Trash" / "files" / "plan.md"),
          "into the desktop trash");
-  const auto& tabs = Access::CurrentProjectState(*fixture.shell).focused_group().open_tabs;
-  Expect(std::ranges::none_of(tabs, [&plan](const workspace::TabEntry& tab) { return tab.path == plan; }),
-         "and its tab closes without a prompt");
+  Expect(!fixture.HasTab(plan), "and its tab closes without a prompt");
+}
+
+void TypeInto(editor::TextViewport& editor, std::string_view text) {
+  for (const char c : text) {
+    editor.InsertText(std::string_view(&c, 1));
+  }
+}
+
+void TestDeleteTrashesTheTextItsOpenTabShows() {
+  ShellFixture fixture;
+  (void)fixture.Notes().CreateNote("", "draft");
+  fixture.Settle();
+  const std::filesystem::path draft = NotesFolder("") / "draft.md";
+  TypeInto(Access::ActiveEditor(*fixture.shell), "typed before the delete");
+  Expect(ReadFile(draft).empty(), "the typed text is not saved yet");
+  fixture.Notes().DeleteNote(draft);
+  fixture.Settle();
+  const std::filesystem::path trashed = fixture.temp.path() / "data" / "Trash" / "files" / "draft.md";
+  Expect(!std::filesystem::exists(draft) && std::filesystem::exists(trashed), "the note goes to the trash");
+  Expect(ReadFile(trashed) == "typed before the delete", "holding the text its tab showed: " + ReadFile(trashed));
+  Expect(!fixture.HasTab(draft), "and its tab closes without a prompt");
+}
+
+void TestDeletingAFolderTrashesTheTextOfEveryOpenNoteUnderIt() {
+  ShellFixture fixture;
+  (void)fixture.Notes().CreateFolder("", "Alpha");
+  fixture.Settle();
+  (void)fixture.Notes().CreateFolder("Alpha", "sub");
+  fixture.Settle();
+  (void)fixture.Notes().CreateNote("Alpha", "draft");
+  fixture.Settle();
+  TypeInto(Access::ActiveEditor(*fixture.shell), "outer text");
+  (void)fixture.Notes().CreateNote("Alpha/sub", "deep");
+  fixture.Settle();
+  TypeInto(Access::ActiveEditor(*fixture.shell), "inner text");
+  (void)fixture.Notes().CreateNote("", "kept");
+  fixture.Settle();
+  TypeInto(Access::ActiveEditor(*fixture.shell), "outside");
+  Expect(ReadFile(NotesFolder("Alpha") / "draft.md").empty() && ReadFile(NotesFolder("Alpha/sub") / "deep.md").empty(),
+         "nothing typed is saved yet");
+  fixture.Notes().DeleteFolder(NotesFolder("Alpha"), true);
+  fixture.Settle();
+  const std::filesystem::path trashed = fixture.temp.path() / "data" / "Trash" / "files" / "Alpha";
+  Expect(!std::filesystem::exists(NotesFolder("Alpha")) && std::filesystem::is_directory(trashed),
+         "the folder goes to the trash");
+  Expect(ReadFile(trashed / "draft.md") == "outer text", "a note in it holds what its tab showed");
+  Expect(ReadFile(trashed / "sub" / "deep.md") == "inner text", "and so does a note nested deeper");
+  Expect(ReadFile(NotesFolder("") / "kept.md").empty(), "a note outside the folder is left to its own save");
+  Expect(!fixture.HasTab(NotesFolder("Alpha") / "draft.md") && !fixture.HasTab(NotesFolder("Alpha/sub") / "deep.md"),
+         "and the tabs under it close");
 }
 
 void TestAnAttachmentLinkUndoesInOneStep() {
   ShellFixture fixture;
-  const notes::Scope scope = fixture.ProjectScope();
-  (void)fixture.Notes().CreateNote(scope, "plan");
+  (void)fixture.Notes().CreateNote("", "plan");
   fixture.Settle();
-  const std::filesystem::path plan = NotePathIn(*fixture.shell, scope, "plan");
+  const std::filesystem::path plan = NotesFolder("") / "plan.md";
   const std::filesystem::path source = fixture.temp.path() / "desktop" / "diagram.png";
   WriteFile(source, "png bytes");
   editor::TextViewport& editor = Access::ActiveEditor(*fixture.shell);
@@ -1232,30 +1690,27 @@ void TestAnAttachmentLinkUndoesInOneStep() {
   Expect(Access::ActiveEditor(*fixture.shell).Undo(), "undo applies");
   Expect(Access::ActiveEditor(*fixture.shell).lines().front() == "see ",
          "one undo removes the link and nothing typed before it");
-  Expect(std::filesystem::exists(NotesService::FolderOf(scope) / "attachments" / "diagram.png"),
-         "and the stored file stays");
+  Expect(std::filesystem::exists(NotesFolder("") / "attachments" / "diagram.png"), "and the stored file stays");
 }
 
 void TestClosingTheNoteBeforeTheFileLandsRemovesIt() {
   ShellFixture fixture;
-  const notes::Scope scope = fixture.ProjectScope();
-  (void)fixture.Notes().CreateNote(scope, "plan");
+  (void)fixture.Notes().CreateNote("", "plan");
   fixture.Settle();
-  const std::filesystem::path plan = NotePathIn(*fixture.shell, scope, "plan");
+  const std::filesystem::path plan = NotesFolder("") / "plan.md";
   const std::filesystem::path source = fixture.temp.path() / "desktop" / "diagram.png";
   WriteFile(source, "png bytes");
   Expect(fixture.Notes().Attach(plan, {source}), "the open note takes the file");
   Access::CloseTab(*fixture.shell, Access::CurrentProjectState(*fixture.shell).focused_group().active_tab_index);
   fixture.Settle();
   fixture.Settle();
-  Expect(!std::filesystem::exists(NotesService::FolderOf(scope) / "attachments" / "diagram.png"),
+  Expect(!std::filesystem::exists(NotesFolder("") / "attachments" / "diagram.png"),
          "the file stored for a closed note is removed");
 }
 
 void TestDeleteKeepsAnAttachmentLinkedOnlyInUnwrittenText() {
   ShellFixture fixture;
-  const notes::Scope scope = fixture.ProjectScope();
-  const std::filesystem::path folder = NotesService::FolderOf(scope);
+  const std::filesystem::path folder = NotesFolder("General");
   WriteFile(folder / "plan.md", "![](attachments/diagram.png) ![](attachments/orphan.png)\n");
   WriteFile(folder / "review.md", "\n");
   WriteFile(folder / "attachments" / "diagram.png", "a");
@@ -1295,16 +1750,15 @@ bool AnyAttachmentUnder(const std::filesystem::path& root) {
 void TestPastingOnlyAnImageIntoANoteAttachesIt() {
   for (const std::optional<std::string>& no_text : {std::optional<std::string>{}, std::optional<std::string>{""}}) {
     ShellFixture fixture;
-    const notes::Scope scope = fixture.ProjectScope();
-    (void)fixture.Notes().CreateNote(scope, "plan");
+    (void)fixture.Notes().CreateNote("Work", "plan");
     fixture.Settle();
     SetClipboard(*fixture.shell, no_text, std::string(kPng));
     Expect(Access::ExecutePasteClipboard(*fixture.shell), "paste runs in a note");
     fixture.Settle();
-    const std::filesystem::path attachments = NotesService::FolderOf(scope) / "attachments";
+    const std::filesystem::path attachments = NotesFolder("Work") / "attachments";
     const std::vector<std::string> stored = FilesIn(attachments);
     Expect(stored.size() == 1 && stored.front().starts_with("pasted-") && ReadFile(attachments / stored.front()) == kPng,
-           "the clipboard's image is stored in the scope's attachments");
+           "the clipboard's image is stored in the attachments of the note's folder");
     Expect(!stored.empty() &&
                Access::ActiveEditor(*fixture.shell).lines().front() == "![](attachments/" + stored.front() + ")",
            "and an image link is inserted at the caret");
@@ -1313,14 +1767,13 @@ void TestPastingOnlyAnImageIntoANoteAttachesIt() {
 
 void TestPastingTextAndAnImageIntoANoteInsertsTheText() {
   ShellFixture fixture;
-  const notes::Scope scope = fixture.ProjectScope();
-  (void)fixture.Notes().CreateNote(scope, "plan");
+  (void)fixture.Notes().CreateNote("", "plan");
   fixture.Settle();
   SetClipboard(*fixture.shell, std::string("hello"), std::string(kPng));
   Expect(Access::ExecutePasteClipboard(*fixture.shell), "paste runs in a note");
   fixture.Settle();
   Expect(Access::ActiveEditor(*fixture.shell).lines().front() == "hello", "the text is inserted");
-  Expect(!std::filesystem::exists(NotesService::FolderOf(scope) / "attachments"), "and nothing is attached");
+  Expect(!std::filesystem::exists(NotesFolder("") / "attachments"), "and nothing is attached");
 }
 
 void TestPastingAnImageIntoAProjectFileDoesNothing() {
@@ -1337,11 +1790,11 @@ void TestPastingAnImageIntoAProjectFileDoesNothing() {
 void TestANoteStaysOutOfTheProjectsFiles() {
   ShellFixture fixture;
   Expect(WaitForFileIndexSize(*fixture.shell, 1, std::chrono::seconds(10)), "the project is indexed");
-  (void)fixture.Notes().CreateNote(fixture.ProjectScope(), "plan");
-  (void)fixture.Notes().CreateNote(notes::Scope{}, "ideas");
+  (void)fixture.Notes().CreateNote("", "plan");
+  (void)fixture.Notes().CreateNote("General", "ideas");
   fixture.Settle();
   Expect(!WaitForFileIndexSize(*fixture.shell, 2, std::chrono::milliseconds(300)),
-         "neither note joins the project's file index, so Files, Quick Open and search never list it");
+         "no note joins the project's file index, so Files, Quick Open and search never list it");
 }
 
 void TestANoteIsNeverBlamed() {
@@ -1350,8 +1803,7 @@ void TestANoteIsNeverBlamed() {
   ScopedEnvVar data_home("XDG_DATA_HOME", (root / "data").string());
   EnsureDummySdlVideoInitialized();
   const std::filesystem::path source = root / "src" / "main.cpp";
-  const std::filesystem::path note =
-      notes::NotePath(notes::ScopeFolder(notes::NotesRoot(), notes::Scope{}), "tracked");
+  const std::filesystem::path note = NotesFolder("General") / "tracked.md";
   WriteFile(source, "int alpha() {\n  return 1;\n}\n");
   WriteFile(note, "a note\ninside the repository\n");
   InitializeGitRepo(root);
@@ -1376,7 +1828,6 @@ void TestANoteIsNeverBlamed() {
   Expect(!Access::ActiveEditorBlameOverlay(shell).has_value(),
          "a note committed in the project's repository still gets no blame, so no git call");
 }
-
 void TestANoteGetsNoLanguageServer() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -1440,8 +1891,7 @@ return ide.plugin({
   WorkspaceShell shell;
   Expect(Access::OpenProjectTab(shell, root, false, false), "the project opens");
   Access::SetWindowSize(shell, 1280, 720);
-  NotesService& service = Access::Notes(shell);
-  (void)service.CreateNote(*service.CurrentProjectScope(), "plan");
+  (void)Access::Notes(shell).CreateNote("Work", "plan");
   Access::SettleFileWrites(shell);
   shell.OnFramePresented();
   Access::ActiveEditor(shell).InsertText("edited");
@@ -1456,14 +1906,7 @@ return ide.plugin({
          "and never a message about the note opened and edited before it");
 }
 
-std::vector<std::string> PlaceRows(WorkspaceShell& shell) {
-  std::vector<std::string> rows;
-  for (const plugin::PluginHost::SidebarItem& item : Access::PluginSidebarItems(shell)) {
-    rows.push_back(std::string(static_cast<std::size_t>(item.depth) * 2, ' ') + item.label +
-                   (item.collapsed ? " (collapsed)" : ""));
-  }
-  return rows;
-}
+std::vector<std::string> PlaceRows(WorkspaceShell& shell) { return RowLabels(Access::PluginSidebarItems(shell)); }
 
 void ShowNotesPlace(WorkspaceShell& shell) {
   Expect(Access::ExecuteCommandLine(shell, "sidebar-show notes"), "the Notes place shows");
@@ -1477,50 +1920,52 @@ std::size_t RowIndex(WorkspaceShell& shell, std::string_view id) {
   return static_cast<std::size_t>(found - items.begin());
 }
 
-void CollapseWithEnter(WorkspaceShell& shell, std::string_view section_id) {
-  Access::SetPluginSidebarSelectedIndex(shell, RowIndex(shell, section_id));
-  Expect(Access::OpenSelectedPluginSidebarItem(shell), "Enter on a section header is handled");
+void ToggleWithEnter(WorkspaceShell& shell, std::string_view folder) {
+  Access::SetPluginSidebarSelectedIndex(shell, RowIndex(shell, NotesService::FolderRowId(folder)));
+  Expect(Access::OpenSelectedPluginSidebarItem(shell), "Enter on a folder is handled");
+  Access::SettleFileWrites(shell);
 }
 
-void TestThePlaceShowsTheProjectThenGeneral() {
+void TestThePlaceShowsFoldersAndRootNotes() {
   ShellFixture fixture;
-  WriteFile(NotesService::FolderOf(fixture.ProjectScope()) / "plan.md", "x");
-  WriteFile(NotesService::FolderOf(notes::Scope{}) / "ideas.md", "y");
+  WriteFile(NotesFolder("General") / "ideas.md", "y");
+  WriteFile(NotesFolder("Work") / "plan.md", "x");
+  WriteFile(NotesFolder("") / "notes.md", "z");
   ShowNotesPlace(*fixture.shell);
-  Expect(PlaceRows(*fixture.shell) == std::vector<std::string>{"project", "  plan", "General", "  ideas"},
-         "the project's section, headed by its name, then General, each note one level in");
+  Expect(PlaceRows(*fixture.shell) == std::vector<std::string>{"General (collapsed)", "Work (collapsed)", "notes"},
+         "the folders, then the root's notes: " + Joined(PlaceRows(*fixture.shell)));
 }
 
 void TestWithNoProjectThePlaceAsksForOne() {
   TemporaryDirectory temp;
   ScopedEnvVar data_home("XDG_DATA_HOME", (temp.path() / "data").string());
   EnsureDummySdlVideoInitialized();
-  WriteFile(NotesService::FolderOf(notes::Scope{}) / "ideas.md", "y");
+  WriteFile(NotesFolder("General") / "ideas.md", "y");
   WorkspaceShell shell;
   Access::SetWindowSize(shell, 1280, 720);
   ShowNotesPlace(shell);
-  Expect(PlaceRows(shell).empty(), "no section shows");
+  Expect(PlaceRows(shell).empty(), "no row shows");
   Expect(Access::PluginSidebarPlaceholder(shell) == std::string(kNotesNeedAProject) + ".",
          "the place says to open a project");
 }
 
-void TestEnterOnASectionHeaderCollapsesIt() {
+void TestEnterOnAFolderTogglesIt() {
   ShellFixture fixture;
-  WriteFile(NotesService::FolderOf(fixture.ProjectScope()) / "plan.md", "x");
-  WriteFile(NotesService::FolderOf(notes::Scope{}) / "ideas.md", "y");
+  WriteFile(NotesFolder("General") / "ideas.md", "y");
+  WriteFile(NotesFolder("Work") / "plan.md", "x");
   ShowNotesPlace(*fixture.shell);
-  CollapseWithEnter(*fixture.shell, NotesService::kGeneralSectionId);
-  Expect(PlaceRows(*fixture.shell) == std::vector<std::string>{"project", "  plan", "General (collapsed)"},
-         "the collapsed section shows its header alone, at once");
-  CollapseWithEnter(*fixture.shell, NotesService::kProjectSectionId);
-  Expect(PlaceRows(*fixture.shell) == std::vector<std::string>{"project (collapsed)", "General (collapsed)"},
-         "both sections collapse independently");
-  CollapseWithEnter(*fixture.shell, NotesService::kGeneralSectionId);
-  Expect(PlaceRows(*fixture.shell) == std::vector<std::string>{"project (collapsed)", "General", "  ideas"},
-         "Enter again expands it");
+  ToggleWithEnter(*fixture.shell, "Work");
+  Expect(PlaceRows(*fixture.shell) == std::vector<std::string>{"General (collapsed)", "Work", "  plan"},
+         "Enter expands the folder: " + Joined(PlaceRows(*fixture.shell)));
+  ToggleWithEnter(*fixture.shell, "General");
+  Expect(PlaceRows(*fixture.shell) == std::vector<std::string>{"General", "  ideas", "Work", "  plan"},
+         "folders expand independently");
+  ToggleWithEnter(*fixture.shell, "Work");
+  Expect(PlaceRows(*fixture.shell) == std::vector<std::string>{"General", "  ideas", "Work (collapsed)"},
+         "Enter again collapses it");
 }
 
-void TestCollapsedSectionsArePerProjectAndComeBackWithTheSession() {
+void TestExpandedFoldersArePerProjectAndComeBackWithTheSession() {
   TemporaryDirectory temp;
   ScopedEnvVar data_home("XDG_DATA_HOME", (temp.path() / "data").string());
   ScopedEnvVar state_home("XDG_STATE_HOME", (temp.path() / "state").string());
@@ -1529,18 +1974,18 @@ void TestCollapsedSectionsArePerProjectAndComeBackWithTheSession() {
   const std::filesystem::path second = temp.path() / "second";
   WriteFile(first / "main.c", "int main;\n");
   WriteFile(second / "main.c", "int main;\n");
-  WriteFile(NotesService::FolderOf(notes::Scope{}) / "ideas.md", "y");
+  WriteFile(NotesFolder("Work") / "plan.md", "y");
   EnsureDummySdlVideoInitialized();
   {
     WorkspaceShell shell;
     Access::SetWindowSize(shell, 1280, 720);
     Expect(Access::OpenProjectTab(shell, first, true, false), "the first project opens");
     ShowNotesPlace(shell);
-    CollapseWithEnter(shell, NotesService::kGeneralSectionId);
+    ToggleWithEnter(shell, "Work");
     Expect(Access::OpenProjectTab(shell, second, true, false), "the second project opens");
     ShowNotesPlace(shell);
-    Expect(PlaceRows(shell) == std::vector<std::string>{"second", "  No notes yet.", "General", "  ideas"},
-           "another project keeps its own sections open");
+    Expect(PlaceRows(shell) == std::vector<std::string>{"Work (collapsed)"},
+           "a folder never expanded in another project starts collapsed there");
     Access::SaveSessionState(shell);
     Expect(Access::OpenProjectTab(shell, first, true, false), "the first project reopens");
     Access::SaveSessionState(shell);
@@ -1549,94 +1994,106 @@ void TestCollapsedSectionsArePerProjectAndComeBackWithTheSession() {
   Access::SetWindowSize(restored, 1280, 720);
   Expect(Access::OpenProjectTab(restored, first, true, false), "the first project opens in a new session");
   ShowNotesPlace(restored);
-  Expect(PlaceRows(restored) == std::vector<std::string>{"first", "  No notes yet.", "General (collapsed)"},
-         "General is still collapsed in the project it was collapsed in");
+  Expect(PlaceRows(restored) == std::vector<std::string>{"Work", "  plan"},
+         "Work is still expanded in the project it was expanded in: " + Joined(PlaceRows(restored)));
   Expect(Access::OpenProjectTab(restored, second, true, false), "the second project opens in a new session");
   ShowNotesPlace(restored);
-  Expect(PlaceRows(restored) == std::vector<std::string>{"second", "  No notes yet.", "General", "  ideas"},
-         "and still open in the other");
+  Expect(PlaceRows(restored) == std::vector<std::string>{"Work (collapsed)"}, "and still collapsed in the other");
 }
 
 }
 
 void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
-  AddTest(tests, "NotesService/TheFinderFindsWhatTheFilterFindsInItsOrder",
-          TestTheFinderFindsWhatTheFilterFindsInItsOrder);
-  AddTest(tests, "NotesService/AnEmptyFinderQueryListsThisProjectsAndGeneralsNotesOnly",
-          TestAnEmptyFinderQueryListsThisProjectsAndGeneralsNotesOnly);
-  AddTest(tests, "NotesService/TheFinderAndTheFilterNeverMoveEachOther", TestTheFinderAndTheFilterNeverMoveEachOther);
-  AddTest(tests, "NotesService/TheFinderWaitsForTheListing", TestTheFinderWaitsForTheListing);
-  AddTest(tests, "NotesService/ListingRunsOnTheWriteQueueNotTheCallingThread",
-          TestListingRunsOnTheWriteQueueNotTheCallingThread);
-  AddTest(tests, "NotesService/NothingIsReadBeforeTheListingIsWanted", TestNothingIsReadBeforeTheListingIsWanted);
-  AddTest(tests, "NotesService/ACompletionForASwitchedAwayProjectIsDropped",
-          TestACompletionForASwitchedAwayProjectIsDropped);
-  AddTest(tests, "NotesService/CreateRefusesBadNamesAndOpensANewNote", TestCreateRefusesBadNamesAndOpensANewNote);
-  AddTest(tests, "NotesService/CreatingANoteThatAppearedMeanwhileSaysSo",
-          TestCreatingANoteThatAppearedMeanwhileSaysSo);
-  AddTest(tests, "NotesService/QuickNoteCreatesOnceAndOpensEveryTime", TestQuickNoteCreatesOnceAndOpensEveryTime);
-  AddTest(tests, "NotesService/RenameHoldsTheNoteUntilTheFileMoved", TestRenameHoldsTheNoteUntilTheFileMoved);
-  AddTest(tests, "NotesService/DeleteClosesTheTabsOnlyAfterTheTrashSucceeds",
-          TestDeleteClosesTheTabsOnlyAfterTheTrashSucceeds);
-  AddTest(tests, "NotesService/AFailedTrashKeepsTheNoteAndSaysWhy", TestAFailedTrashKeepsTheNoteAndSaysWhy);
-  AddTest(tests, "NotesService/RowsListTheProjectThenGeneral", TestRowsListTheProjectThenGeneral);
-  AddTest(tests, "NotesService/WithNoProjectNothingTouchesAFile", TestWithNoProjectNothingTouchesAFile);
-  AddTest(tests, "NotesService/OnlyThePlaceListsTheNotesFolders", TestOnlyThePlaceListsTheNotesFolders);
-  AddTest(tests, "NotesFilter/TheFilterMatchesNamesInEachSectionIgnoringCase",
-          TestTheFilterMatchesNamesInEachSectionIgnoringCase);
-  AddTest(tests, "NotesFilter/AContentMatchListsTheNoteWithItsLine", TestAContentMatchListsTheNoteWithItsLine);
-  AddTest(tests, "NotesFilter/ANameMatchShowsItsLineWhenTheTextMatchesToo",
-          TestANameMatchShowsItsLineWhenTheTextMatchesToo);
-  AddTest(tests, "NotesFilter/UnwrittenTextIsSearched", TestUnwrittenTextIsSearched);
-  AddTest(tests, "NotesFilter/AStaleSearchNeverReplacesANewerOne", TestAStaleSearchNeverReplacesANewerOne);
-  AddTest(tests, "NotesFilter/NoMatchWaitsForTheScan", TestNoMatchWaitsForTheScan);
-  AddTest(tests, "NotesFilter/ANewListingIsSearchedAgain", TestANewListingIsSearchedAgain);
-  AddTest(tests, "NotesOtherProjects/AnotherProjectsMatchesAreListedWithTheirProject",
-          TestAnotherProjectsMatchesAreListedWithTheirProject);
-  AddTest(tests, "NotesOtherProjects/NoOtherProjectIsReadWithoutAFilter", TestNoOtherProjectIsReadWithoutAFilter);
-  AddTest(tests, "NotesFilter/TheFilterListsTheMatchesOfACollapsedSection",
-          TestTheFilterListsTheMatchesOfACollapsedSection);
-  AddTest(tests, "NotesAttach/AttachStoresTheFileThenLinksIt", TestAttachStoresTheFileThenLinksIt);
-  AddTest(tests, "NotesAttach/AttachingAClashingNameKeepsBoth", TestAttachingAClashingNameKeepsBoth);
-  AddTest(tests, "NotesAttach/AttachingToANoteClosedMeanwhileStoresNothing",
-          TestAttachingToANoteClosedMeanwhileStoresNothing);
-  AddTest(tests, "NotesAttach/AttachingToANoteThatIsNotOpenIsRefused", TestAttachingToANoteThatIsNotOpenIsRefused);
-  AddTest(tests, "NotesAttach/AFailedCopyLinksNothingAndSaysWhy", TestAFailedCopyLinksNothingAndSaysWhy);
-  AddTest(tests, "NotesAttach/APastedImageIsNamedForTheMoment", TestAPastedImageIsNamedForTheMoment);
-  AddTest(tests, "NotesDelete/DeleteTrashesTheAttachmentsOnlyItLinks", TestDeleteTrashesTheAttachmentsOnlyItLinks);
-  AddTest(tests, "NotesDelete/AFailedNoteTrashTakesNoAttachment", TestAFailedNoteTrashTakesNoAttachment);
-  AddTest(tests, "NotesShell/AProjectNoteOpensInTheFocusedGroup", TestAProjectNoteOpensInTheFocusedGroup);
-  AddTest(tests, "NotesShell/AGeneralNoteOpensAsATabOfTheCurrentProject",
-          TestAGeneralNoteOpensAsATabOfTheCurrentProject);
-  AddTest(tests, "NotesShell/ANoteTabComesBackWithTheSession", TestANoteTabComesBackWithTheSession);
-  AddTest(tests, "NotesShell/RenameStraightAfterTypingKeepsTheText", TestRenameStraightAfterTypingKeepsTheText);
-  AddTest(tests, "NotesShell/ANoteIsNotWrittenWhileItsRenameIsInFlight", TestANoteIsNotWrittenWhileItsRenameIsInFlight);
-  AddTest(tests, "NotesShell/TheQuickNoteChordCreatesTheProjectsQuickNote",
-          TestTheQuickNoteChordCreatesTheProjectsQuickNote);
-  AddTest(tests, "NotesShell/TheQuickNoteChordFocusesAnOpenQuickNote", TestTheQuickNoteChordFocusesAnOpenQuickNote);
-  AddTest(tests, "NotesShell/TheQuickNoteChordReachesPastATerminal", TestTheQuickNoteChordReachesPastATerminal);
-  AddTest(tests, "NotesShell/QuickNoteNeedsAProject", TestQuickNoteNeedsAProject);
-  AddTest(tests, "NotesShell/AFileDroppedOnANoteIsAttachedAndLinked", TestAFileDroppedOnANoteIsAttachedAndLinked);
-  AddTest(tests, "NotesShell/AFileDroppedOnASourceFileOpensIt", TestAFileDroppedOnASourceFileOpensIt);
-  AddTest(tests, "NotesShell/DeleteMovesTheNoteToTheTrashAndClosesItsTab",
-          TestDeleteMovesTheNoteToTheTrashAndClosesItsTab);
-  AddTest(tests, "NotesShell/ANoteStaysOutOfTheProjectsFiles", TestANoteStaysOutOfTheProjectsFiles);
-  AddTest(tests, "NotesShell/PastingOnlyAnImageIntoANoteAttachesIt", TestPastingOnlyAnImageIntoANoteAttachesIt);
-  AddTest(tests, "NotesShell/PastingTextAndAnImageIntoANoteInsertsTheText",
-          TestPastingTextAndAnImageIntoANoteInsertsTheText);
-  AddTest(tests, "NotesShell/PastingAnImageIntoAProjectFileDoesNothing", TestPastingAnImageIntoAProjectFileDoesNothing);
-  AddTest(tests, "NotesShell/AnAttachmentLinkUndoesInOneStep", TestAnAttachmentLinkUndoesInOneStep);
-  AddTest(tests, "NotesShell/ClosingTheNoteBeforeTheFileLandsRemovesIt",
-          TestClosingTheNoteBeforeTheFileLandsRemovesIt);
-  AddTest(tests, "NotesShell/DeleteKeepsAnAttachmentLinkedOnlyInUnwrittenText",
-          TestDeleteKeepsAnAttachmentLinkedOnlyInUnwrittenText);
-  AddTest(tests, "NotesShell/ANoteIsNeverBlamed", TestANoteIsNeverBlamed);
-  AddTest(tests, "NotesShell/ANoteGetsNoLanguageServer", TestANoteGetsNoLanguageServer);
-  AddTest(tests, "NotesPlace/ThePlaceShowsTheProjectThenGeneral", TestThePlaceShowsTheProjectThenGeneral);
-  AddTest(tests, "NotesPlace/WithNoProjectThePlaceAsksForOne", TestWithNoProjectThePlaceAsksForOne);
-  AddTest(tests, "NotesPlace/EnterOnASectionHeaderCollapsesIt", TestEnterOnASectionHeaderCollapsesIt);
-  AddTest(tests, "NotesPlace/CollapsedSectionsArePerProjectAndComeBackWithTheSession",
-          TestCollapsedSectionsArePerProjectAndComeBackWithTheSession);
+  const std::pair<const char*, void (*)()> cases[] = {
+      {"NotesService/ListingRunsOnTheWriteQueueNotTheCallingThread", TestListingRunsOnTheWriteQueueNotTheCallingThread},
+      {"NotesService/NothingIsReadBeforeTheListingIsWanted", TestNothingIsReadBeforeTheListingIsWanted},
+      {"NotesService/FoldersAndRootNotes", TestFoldersAndRootNotes},
+      {"NotesService/ACollapsedFolderIsNeverRead", TestACollapsedFolderIsNeverRead},
+      {"NotesService/WhatAFolderHides", TestWhatAFolderHides},
+      {"NotesService/EditingANoteMovesItUp", TestEditingANoteMovesItUp},
+      {"NotesService/NoNotesAtAllSaysSo", TestNoNotesAtAllSaysSo},
+      {"NotesService/CreateRefusesBadNamesAndOpensANewNote", TestCreateRefusesBadNamesAndOpensANewNote},
+      {"NotesService/CreatingANoteThatAppearedMeanwhileSaysSo", TestCreatingANoteThatAppearedMeanwhileSaysSo},
+      {"NotesService/AFolderInsideAFolder", TestAFolderInsideAFolder},
+      {"NotesService/QuickNoteCreatesOnceAndOpensEveryTime", TestQuickNoteCreatesOnceAndOpensEveryTime},
+      {"NotesService/RenameHoldsTheNoteUntilTheFileMoved", TestRenameHoldsTheNoteUntilTheFileMoved},
+      {"NotesService/RenamingAFolderCarriesItsNotesAndItsExpansion",
+       TestRenamingAFolderCarriesItsNotesAndItsExpansion},
+      {"NotesService/DeleteClosesTheTabsOnlyAfterTheTrashSucceeds", TestDeleteClosesTheTabsOnlyAfterTheTrashSucceeds},
+      {"NotesService/AFailedTrashKeepsTheNoteAndSaysWhy", TestAFailedTrashKeepsTheNoteAndSaysWhy},
+      {"NotesService/DeletingAFolderWithNotesAsksOnce", TestDeletingAFolderWithNotesAsksOnce},
+      {"NotesService/DeleteWritesTheOpenTabsTextBeforeTheTrash", TestDeleteWritesTheOpenTabsTextBeforeTheTrash},
+      {"NotesService/ANoteWhoseTextCannotBeWrittenIsNotTrashed", TestANoteWhoseTextCannotBeWrittenIsNotTrashed},
+      {"NotesService/AFolderWithAnUnwritableOpenNoteIsNotTrashed", TestAFolderWithAnUnwritableOpenNoteIsNotTrashed},
+      {"NotesService/DeletingAnEmptyFolderActsAtOnce", TestDeletingAnEmptyFolderActsAtOnce},
+      {"NotesService/MovingANoteKeepsItsTextAndItsAttachment", TestMovingANoteKeepsItsTextAndItsAttachment},
+      {"NotesService/AMoveOntoATakenNameIsRefused", TestAMoveOntoATakenNameIsRefused},
+      {"NotesService/AFolderMovesButNeverIntoItself", TestAFolderMovesButNeverIntoItself},
+      {"NotesService/TheMovePickOffersEveryOtherFolder", TestTheMovePickOffersEveryOtherFolder},
+      {"NotesService/WithNoProjectNothingTouchesAFile", TestWithNoProjectNothingTouchesAFile},
+      {"NotesService/OnlyThePlaceListsTheNotesFolders", TestOnlyThePlaceListsTheNotesFolders},
+      {"NotesService/TheFinderFindsWhatTheFilterFindsInItsOrder", TestTheFinderFindsWhatTheFilterFindsInItsOrder},
+      {"NotesService/AnEmptyFinderQueryListsTheMostRecentNotes", TestAnEmptyFinderQueryListsTheMostRecentNotes},
+      {"NotesService/TheFinderAndTheFilterNeverMoveEachOther", TestTheFinderAndTheFilterNeverMoveEachOther},
+      {"NotesService/AnOldLayoutPutBackIsMigratedWhenFirstListed", TestAnOldLayoutPutBackIsMigratedWhenFirstListed},
+      {"NotesService/AFolderNamedProjectsIsNotTheOldLayout", TestAFolderNamedProjectsIsNotTheOldLayout},
+      {"NotesService/AGeneralFolderPutBackAloneIsLeftAsItIs", TestAGeneralFolderPutBackAloneIsLeftAsItIs},
+      {"NotesService/AGeneralFolderBesideOldProjectsMovesWithThem", TestAGeneralFolderBesideOldProjectsMovesWithThem},
+      {"NotesFilter/TheFilterMatchesNamesInEveryFolderIgnoringCase",
+       TestTheFilterMatchesNamesInEveryFolderIgnoringCase},
+      {"NotesFilter/ANameMatchInACollapsedFolder", TestANameMatchInACollapsedFolder},
+      {"NotesFilter/AContentMatchListsTheNoteWithItsLine", TestAContentMatchListsTheNoteWithItsLine},
+      {"NotesFilter/ANameMatchShowsItsLineWhenTheTextMatchesToo", TestANameMatchShowsItsLineWhenTheTextMatchesToo},
+      {"NotesFilter/UnwrittenTextIsSearched", TestUnwrittenTextIsSearched},
+      {"NotesFilter/AStaleSearchNeverReplacesANewerOne", TestAStaleSearchNeverReplacesANewerOne},
+      {"NotesFilter/NoMatchWaitsForTheScan", TestNoMatchWaitsForTheScan},
+      {"NotesFilter/ANewListingIsSearchedAgain", TestANewListingIsSearchedAgain},
+      {"NotesAttach/AttachStoresTheFileThenLinksIt", TestAttachStoresTheFileThenLinksIt},
+      {"NotesAttach/AttachingAClashingNameKeepsBoth", TestAttachingAClashingNameKeepsBoth},
+      {"NotesAttach/AttachingToANoteClosedMeanwhileStoresNothing", TestAttachingToANoteClosedMeanwhileStoresNothing},
+      {"NotesAttach/AttachingToANoteThatIsNotOpenIsRefused", TestAttachingToANoteThatIsNotOpenIsRefused},
+      {"NotesAttach/AFailedCopyLinksNothingAndSaysWhy", TestAFailedCopyLinksNothingAndSaysWhy},
+      {"NotesAttach/APastedImageIsNamedForTheMoment", TestAPastedImageIsNamedForTheMoment},
+      {"NotesDelete/DeleteTrashesTheAttachmentsOnlyItLinks", TestDeleteTrashesTheAttachmentsOnlyItLinks},
+      {"NotesDelete/AFailedNoteTrashTakesNoAttachment", TestAFailedNoteTrashTakesNoAttachment},
+      {"NotesShell/ANoteOpensInTheFocusedGroup", TestANoteOpensInTheFocusedGroup},
+      {"NotesShell/TheSameNotesInEveryProject", TestTheSameNotesInEveryProject},
+      {"NotesShell/ANoteTabComesBackWithTheSession", TestANoteTabComesBackWithTheSession},
+      {"NotesShell/ATabRestoredAfterTheMigration", TestATabRestoredAfterTheMigration},
+      {"NotesShell/RenameStraightAfterTypingKeepsTheText", TestRenameStraightAfterTypingKeepsTheText},
+      {"NotesShell/RenamingAFolderWithAnOpenNote", TestRenamingAFolderWithAnOpenNote},
+      {"NotesShell/DeletingAFolderWithNotes", TestDeletingAFolderWithNotes},
+      {"NotesShell/MovingANoteKeepsItsTab", TestMovingANoteKeepsItsTab},
+      {"NotesShell/ANoteIsNotWrittenWhileItsRenameIsInFlight", TestANoteIsNotWrittenWhileItsRenameIsInFlight},
+      {"NotesShell/TheQuickNoteChordCreatesTheRootQuickNote", TestTheQuickNoteChordCreatesTheRootQuickNote},
+      {"NotesShell/TheQuickNoteChordFocusesAnOpenQuickNote", TestTheQuickNoteChordFocusesAnOpenQuickNote},
+      {"NotesShell/TheQuickNoteChordReachesPastATerminal", TestTheQuickNoteChordReachesPastATerminal},
+      {"NotesShell/QuickNoteNeedsAProject", TestQuickNoteNeedsAProject},
+      {"NotesShell/AFileDroppedOnANoteIsAttachedAndLinked", TestAFileDroppedOnANoteIsAttachedAndLinked},
+      {"NotesShell/AFileDroppedOnASourceFileOpensIt", TestAFileDroppedOnASourceFileOpensIt},
+      {"NotesShell/DeleteMovesTheNoteToTheTrashAndClosesItsTab", TestDeleteMovesTheNoteToTheTrashAndClosesItsTab},
+      {"NotesShell/DeleteTrashesTheTextItsOpenTabShows", TestDeleteTrashesTheTextItsOpenTabShows},
+      {"NotesShell/DeletingAFolderTrashesTheTextOfEveryOpenNoteUnderIt",
+       TestDeletingAFolderTrashesTheTextOfEveryOpenNoteUnderIt},
+      {"NotesShell/ANoteStaysOutOfTheProjectsFiles", TestANoteStaysOutOfTheProjectsFiles},
+      {"NotesShell/PastingOnlyAnImageIntoANoteAttachesIt", TestPastingOnlyAnImageIntoANoteAttachesIt},
+      {"NotesShell/PastingTextAndAnImageIntoANoteInsertsTheText", TestPastingTextAndAnImageIntoANoteInsertsTheText},
+      {"NotesShell/PastingAnImageIntoAProjectFileDoesNothing", TestPastingAnImageIntoAProjectFileDoesNothing},
+      {"NotesShell/AnAttachmentLinkUndoesInOneStep", TestAnAttachmentLinkUndoesInOneStep},
+      {"NotesShell/ClosingTheNoteBeforeTheFileLandsRemovesIt", TestClosingTheNoteBeforeTheFileLandsRemovesIt},
+      {"NotesShell/DeleteKeepsAnAttachmentLinkedOnlyInUnwrittenText",
+       TestDeleteKeepsAnAttachmentLinkedOnlyInUnwrittenText},
+      {"NotesShell/ANoteIsNeverBlamed", TestANoteIsNeverBlamed},
+      {"NotesShell/ANoteGetsNoLanguageServer", TestANoteGetsNoLanguageServer},
+      {"NotesPlace/ThePlaceShowsFoldersAndRootNotes", TestThePlaceShowsFoldersAndRootNotes},
+      {"NotesPlace/WithNoProjectThePlaceAsksForOne", TestWithNoProjectThePlaceAsksForOne},
+      {"NotesPlace/EnterOnAFolderTogglesIt", TestEnterOnAFolderTogglesIt},
+      {"NotesPlace/ExpandedFoldersArePerProjectAndComeBackWithTheSession",
+       TestExpandedFoldersArePerProjectAndComeBackWithTheSession},
+  };
+  for (const auto& [name, run] : cases) {
+    AddTest(tests, name, run);
+  }
 }
 
 }

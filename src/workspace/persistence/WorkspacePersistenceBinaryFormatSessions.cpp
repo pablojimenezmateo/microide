@@ -1,6 +1,9 @@
 #include "workspace/persistence/WorkspacePersistenceBinaryInternal.h"
 
+#include "project/NotesLibrary.h"
 #include "util/PathMatch.h"
+
+#include <algorithm>
 #include "workspace/TerminalPaneLayout.h"
 
 namespace microide::workspace {
@@ -232,9 +235,6 @@ bool EncodeProjectSessionRecord(const PersistedProjectSessionState& state,
       (state.right_pane_collapsed_sections.has_value() &&
        !AppendRecord(ProjectSessionTag::RightPaneCollapsedSections,
                      [&](PrimitiveWriter& w) { return w.WriteU8(*state.right_pane_collapsed_sections); }, out)) ||
-      (state.notes_collapsed_sections.has_value() &&
-       !AppendRecord(ProjectSessionTag::NotesCollapsedSections,
-                     [&](PrimitiveWriter& w) { return w.WriteU8(*state.notes_collapsed_sections); }, out)) ||
       !AppendRecord(ProjectSessionTag::SelectedTreePath,
                     [&](PrimitiveWriter& w) { return w.WriteString(state.selected_tree_path); },
                     out) ||
@@ -267,6 +267,12 @@ bool EncodeProjectSessionRecord(const PersistedProjectSessionState& state,
   for (const auto& path : state.expanded_tree_paths) {
     if (!AppendRecord(ProjectSessionTag::ExpandedTreePath,
                       [&](PrimitiveWriter& w) { return w.WriteString(path); }, out)) {
+      return false;
+    }
+  }
+  for (const std::string& folder : state.notes_expanded_folders) {
+    if (!AppendRecord(ProjectSessionTag::NotesExpandedFolder,
+                      [&](PrimitiveWriter& w) { return w.WriteString(folder); }, out)) {
       return false;
     }
   }
@@ -344,8 +350,20 @@ bool DecodeProjectSessionRecord(std::span<const std::byte> input,
                  case ProjectSessionTag::RightPaneCollapsedSections:
                    return reader.ReadU8(&state->right_pane_collapsed_sections.emplace()) &&
                           reader.remaining() == 0;
-                 case ProjectSessionTag::NotesCollapsedSections:
-                   return reader.ReadU8(&state->notes_collapsed_sections.emplace()) && reader.remaining() == 0;
+                 case ProjectSessionTag::RetiredNotesCollapsedSections:
+                   return true;
+                 case ProjectSessionTag::NotesExpandedFolder: {
+                   std::string value;
+                   if (!reader.ReadString(&value) || reader.remaining() != 0) {
+                     return false;
+                   }
+                   std::vector<std::string>& folders = state->notes_expanded_folders;
+                   if (project::notes::IsNotesFolderPath(value) && folders.size() < kMaxPersistedNotesExpandedFolders &&
+                       std::ranges::find(folders, value) == folders.end()) {
+                     folders.push_back(std::move(value));
+                   }
+                   return true;
+                 }
                  case ProjectSessionTag::ExpandedTreePath: {
                    std::string value;
                    if (!reader.ReadString(&value) || reader.remaining() != 0) {

@@ -163,7 +163,7 @@ shot_dap() {
 }
 
 # ---- 6. a note beside its reading view -----------------------------------
-# The quick note is opened once to learn the project's notes folder, closed,
+# The quick note is opened once to learn the notes folder, closed,
 # written on disk with an attachment, and reopened beside its reading view.
 shot_notes() {
   cm_log "scene: notes"

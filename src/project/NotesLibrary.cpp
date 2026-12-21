@@ -1,6 +1,8 @@
 #include "project/NotesLibrary.h"
 
 #include "platform/AppDirectories.h"
+#include "platform/Filesystem.h"
+#include "util/ContentHash.h"
 #include "util/CrashPoint.h"
 #include "util/DurableFile.h"
 #include "util/PerformanceCounters.h"
@@ -144,7 +146,7 @@ std::size_t SkipDestinationLeadingSpace(std::string_view text, std::size_t at) {
   return at;
 }
 
-std::optional<std::string> ReadAngleDestination(std::string_view text, std::size_t at) {
+std::optional<std::string> ReadAngleDestination(std::string_view text, std::size_t at, std::size_t* end) {
   std::string raw;
   for (std::size_t i = at + 1; i < text.size(); ++i) {
     const char c = text[i];
@@ -152,6 +154,7 @@ std::optional<std::string> ReadAngleDestination(std::string_view text, std::size
       return std::nullopt;
     }
     if (c == '>') {
+      *end = i + 1;
       return raw;
     }
     if (c == '\\' && i + 1 < text.size() && IsAsciiPunctuation(text[i + 1])) {
@@ -163,10 +166,11 @@ std::optional<std::string> ReadAngleDestination(std::string_view text, std::size
   return std::nullopt;
 }
 
-std::string ReadBareDestination(std::string_view text, std::size_t at) {
+std::string ReadBareDestination(std::string_view text, std::size_t at, std::size_t* end) {
   std::string raw;
   int depth = 0;
-  for (std::size_t i = at; i < text.size(); ++i) {
+  std::size_t i = at;
+  for (; i < text.size(); ++i) {
     const char c = text[i];
     if (c == ' ' || IsControlByte(static_cast<unsigned char>(c))) {
       break;
@@ -185,6 +189,7 @@ std::string ReadBareDestination(std::string_view text, std::size_t at) {
     }
     raw.push_back(c);
   }
+  *end = i;
   return raw;
 }
 
@@ -214,25 +219,22 @@ bool IsBackslashEscaped(std::string_view text, std::size_t at) {
   return backslashes % 2 == 1;
 }
 
-void CollectDestinationAt(std::string_view text, std::size_t at, std::vector<std::string>& names) {
+void CollectDestinationAt(std::string_view text, std::size_t at, std::vector<AttachmentLink>& links) {
   at = SkipDestinationLeadingSpace(text, at);
   if (at >= text.size()) {
     return;
   }
-  const std::optional<std::string> raw =
-      text[at] == '<' ? ReadAngleDestination(text, at) : std::optional<std::string>(ReadBareDestination(text, at));
+  std::size_t end = at;
+  const std::optional<std::string> raw = text[at] == '<'
+                                             ? ReadAngleDestination(text, at, &end)
+                                             : std::optional<std::string>(ReadBareDestination(text, at, &end));
   if (!raw.has_value()) {
     return;
   }
   if (std::optional<std::string> name = StoredNameOfDestination(*raw)) {
-    names.push_back(std::move(*name));
+    links.push_back(AttachmentLink{.offset = at, .length = end - at, .name = std::move(*name)});
   }
 }
-
-struct ScopeView {
-  ScopeKind kind = ScopeKind::General;
-  std::string_view project_key;
-};
 
 std::string NormalRootText(const std::filesystem::path& root) {
   std::string text = root.lexically_normal().native();
@@ -250,49 +252,6 @@ bool IsLexicallyNormalAbsolute(std::string_view path) {
          path.find("/../") == std::string_view::npos && !path.ends_with("/.") && !path.ends_with("/..");
 }
 
-std::optional<ScopeView> LocateScopeInNormalPath(std::string_view path, std::string_view normal_root) {
-  if (!path.starts_with(normal_root) || path.size() <= normal_root.size() + 1 || path[normal_root.size()] != '/') {
-    return std::nullopt;
-  }
-  std::string_view rest = path.substr(normal_root.size() + 1);
-  const std::string_view folder = rest.substr(0, rest.find('/'));
-  if (folder == kGeneralFolder) {
-    return ScopeView{};
-  }
-  if (folder != kProjectsFolder || rest.size() <= folder.size() + 1) {
-    return std::nullopt;
-  }
-  rest.remove_prefix(folder.size() + 1);
-  const std::string_view key = rest.substr(0, rest.find('/'));
-  if (key.empty()) {
-    return std::nullopt;
-  }
-  return ScopeView{.kind = ScopeKind::Project, .project_key = key};
-}
-
-std::size_t ScopeFolderEnd(std::string_view path, std::string_view normal_root, const ScopeView& scope) {
-  if (scope.kind == ScopeKind::Project) {
-    return static_cast<std::size_t>(scope.project_key.data() - path.data()) + scope.project_key.size();
-  }
-  return normal_root.size() + 1 + kGeneralFolder.size();
-}
-
-bool IsNoteInNormalPath(std::string_view path, std::string_view normal_root) {
-  const std::optional<ScopeView> scope = LocateScopeInNormalPath(path, normal_root);
-  if (!scope.has_value()) {
-    return false;
-  }
-  const std::string_view rest = path.substr(ScopeFolderEnd(path, normal_root, *scope));
-  return rest.size() > 1 && rest.front() == '/' && IsNoteFileName(rest.substr(1));
-}
-
-std::optional<Scope> ToScope(std::optional<ScopeView> view) {
-  if (!view.has_value()) {
-    return std::nullopt;
-  }
-  return Scope{.kind = view->kind, .project_key = std::string(view->project_key)};
-}
-
 template <typename Use>
 auto WithNormalAbsolutePath(std::string_view path, Use use) -> decltype(use(path)) {
   if (path.empty() || path.front() != '/') {
@@ -305,10 +264,128 @@ auto WithNormalAbsolutePath(std::string_view path, Use use) -> decltype(use(path
   return use(std::string_view(normal));
 }
 
-std::optional<Scope> LocateScope(std::string_view path, std::string_view normal_root) {
-  return WithNormalAbsolutePath(path, [normal_root](std::string_view normal) {
-    return ToScope(LocateScopeInNormalPath(normal, normal_root));
-  });
+template <typename Use>
+auto WithNormalRoot(const std::filesystem::path& root, Use use) -> decltype(use(std::string_view{})) {
+  const std::string_view text = root.native();
+  if (IsLexicallyNormalAbsolute(text) && !text.ends_with('/')) {
+    return use(text);
+  }
+  const std::string normal = NormalRootText(root);
+  return use(std::string_view(normal));
+}
+
+std::optional<std::string_view> RelativeInRoot(std::string_view normal, std::string_view normal_root) {
+  if (normal_root.empty()) {
+    return std::nullopt;
+  }
+  if (normal == normal_root) {
+    return std::string_view{};
+  }
+  if (normal.size() <= normal_root.size() + 1 || !normal.starts_with(normal_root) || normal[normal_root.size()] != '/') {
+    return std::nullopt;
+  }
+  return normal.substr(normal_root.size() + 1);
+}
+
+std::optional<std::string_view> NoteFolderInRoot(std::string_view normal, std::string_view normal_root) {
+  const std::optional<std::string_view> relative = RelativeInRoot(normal, normal_root);
+  if (!relative.has_value() || relative->empty()) {
+    return std::nullopt;
+  }
+  const std::size_t slash = relative->rfind('/');
+  const std::string_view file = slash == std::string_view::npos ? *relative : relative->substr(slash + 1);
+  const std::string_view folder = slash == std::string_view::npos ? std::string_view{} : relative->substr(0, slash);
+  if (!IsNoteFileName(file) || (!folder.empty() && !IsNotesFolderPath(folder))) {
+    return std::nullopt;
+  }
+  return folder;
+}
+
+bool HasControlByte(std::string_view name) {
+  return std::ranges::any_of(name, [](char c) { return IsControlByte(static_cast<unsigned char>(c)); });
+}
+
+NameRefusal ValidateNameShape(std::string_view name) {
+  if (name.empty()) {
+    return NameRefusal::Empty;
+  }
+  if (name.front() == '.') {
+    return NameRefusal::LeadingDot;
+  }
+  if (name.find('/') != std::string_view::npos) {
+    return NameRefusal::Slash;
+  }
+  if (HasControlByte(name)) {
+    return NameRefusal::ControlCharacter;
+  }
+  return NameRefusal::None;
+}
+
+NameRefusal ClashIn(std::string_view name, const FolderListing& listing) {
+  if (std::ranges::any_of(listing.folders, [name](const FolderEntry& entry) { return entry.name == name; })) {
+    return NameRefusal::DuplicateFolder;
+  }
+  if (std::ranges::any_of(listing.notes, [name](const NoteEntry& entry) { return entry.name == name; })) {
+    return NameRefusal::DuplicateNote;
+  }
+  return NameRefusal::None;
+}
+
+char LowerAscii(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
+
+bool FolderNameLess(const FolderEntry& a, const FolderEntry& b) {
+  const auto lowered_less = std::ranges::lexicographical_compare(
+      a.name, b.name, [](char x, char y) { return LowerAscii(x) < LowerAscii(y); });
+  const auto lowered_greater = std::ranges::lexicographical_compare(
+      b.name, a.name, [](char x, char y) { return LowerAscii(x) < LowerAscii(y); });
+  return lowered_less || (!lowered_greater && a.name < b.name);
+}
+
+bool IsRealDirectory(const std::filesystem::directory_entry& entry) {
+  std::error_code error;
+  return entry.symlink_status(error).type() == std::filesystem::file_type::directory;
+}
+
+void WalkNoteTree(const std::filesystem::path& folder_path, const std::string& folder, int depth,
+                  const std::function<bool()>& stop, std::vector<TreeNote>* notes, std::vector<std::string>* folders,
+                  bool* stopped) {
+  if (*stopped || depth > platform::kMaxTreeWalkDepth) {
+    return;
+  }
+  if (stop && stop()) {
+    *stopped = true;
+    return;
+  }
+  FolderListing listing = ListFolder(folder_path);
+  if (notes != nullptr) {
+    for (NoteEntry& note : listing.notes) {
+      notes->push_back(TreeNote{.folder = folder, .name = std::move(note.name), .modified = note.modified});
+    }
+  }
+  for (const FolderEntry& child : listing.folders) {
+    std::string child_folder = ChildFolder(folder, child.name);
+    if (folders != nullptr) {
+      folders->push_back(child_folder);
+    }
+    WalkNoteTree(folder_path / child.name, child_folder, depth + 1, stop, notes, folders, stopped);
+  }
+}
+
+bool SameBytes(const std::filesystem::path& a, const std::filesystem::path& b) {
+  const std::optional<util::ContentHash> first = util::HashFileContent(a);
+  return first.has_value() && first == util::HashFileContent(b);
+}
+
+bool WriteNoteTextReplacing(const std::filesystem::path& note, std::string_view text) {
+  const std::filesystem::path staging = util::UniqueTemporaryPath(note);
+  if (!util::WriteFileBytesDurable(staging, std::as_bytes(std::span<const char>(text.data(), text.size()))) ||
+      !util::RenameReplacing(staging, note)) {
+    std::error_code ignored;
+    std::filesystem::remove(staging, ignored);
+    return false;
+  }
+  (void)util::FsyncDirectory(note.parent_path());
+  return true;
 }
 
 using StagingWriter = std::function<bool(const std::filesystem::path& staging, std::error_code* error)>;
@@ -398,48 +475,60 @@ const std::filesystem::path& NotesRoot() {
   return memo.root;
 }
 
-std::filesystem::path ScopeFolder(const std::filesystem::path& notes_root, const Scope& scope) {
+namespace {
+
+void AppendWithSeparator(std::string& text, std::string_view part) {
+  text.append(part);
+  if (!part.ends_with('/')) {
+    text.push_back('/');
+  }
+}
+
+}
+
+std::filesystem::path FolderPath(const std::filesystem::path& notes_root, std::string_view folder) {
   if (notes_root.empty()) {
     return {};
   }
-  if (scope.kind == ScopeKind::General) {
-    return notes_root / kGeneralFolder;
+  if (folder.empty()) {
+    return notes_root;
   }
-  if (scope.project_key.empty()) {
+  std::string text;
+  text.reserve(notes_root.native().size() + 1 + folder.size());
+  AppendWithSeparator(text, notes_root.native());
+  text.append(folder);
+  return std::filesystem::path(std::move(text));
+}
+
+std::filesystem::path NotePath(const std::filesystem::path& notes_root, std::string_view folder,
+                               std::string_view name) {
+  if (notes_root.empty()) {
     return {};
   }
-  return notes_root / kProjectsFolder / scope.project_key;
+  std::string text;
+  text.reserve(notes_root.native().size() + folder.size() + name.size() + kNoteExtension.size() + 2);
+  AppendWithSeparator(text, notes_root.native());
+  if (!folder.empty()) {
+    AppendWithSeparator(text, folder);
+  }
+  text.append(name).append(kNoteExtension);
+  return std::filesystem::path(std::move(text));
 }
 
-std::filesystem::path AttachmentsFolder(const std::filesystem::path& scope_folder) {
-  return scope_folder / kAttachmentsFolder;
+std::filesystem::path AttachmentsFolder(const std::filesystem::path& folder_path) {
+  return folder_path / kAttachmentsFolder;
 }
 
-std::filesystem::path NotePath(const std::filesystem::path& scope_folder, std::string_view name) {
+std::filesystem::path NotePath(const std::filesystem::path& folder_path, std::string_view name) {
   std::string file_name(name);
   file_name.append(kNoteExtension);
-  return scope_folder / file_name;
-}
-
-std::optional<Scope> ScopeOf(const std::filesystem::path& path, const std::filesystem::path& notes_root) {
-  if (notes_root.empty()) {
-    return std::nullopt;
-  }
-  return LocateScope(path.native(), NormalRootText(notes_root));
-}
-
-std::optional<Scope> ScopeOf(const std::filesystem::path& path) {
-  const std::filesystem::path& root = NotesRoot();
-  if (root.empty()) {
-    return std::nullopt;
-  }
-  return LocateScope(path.native(), root.native());
+  return folder_path / file_name;
 }
 
 bool IsInNotes(const std::filesystem::path& path) {
   const std::filesystem::path& root = NotesRoot();
   return !root.empty() && WithNormalAbsolutePath(path.native(), [&root](std::string_view normal) {
-           return LocateScopeInNormalPath(normal, root.native()).has_value();
+           return RelativeInRoot(normal, root.native()).has_value();
          });
 }
 
@@ -449,51 +538,151 @@ bool IsNoteFileName(std::string_view file_name) {
 }
 
 bool IsNote(const std::filesystem::path& path, const std::filesystem::path& notes_root) {
-  return !notes_root.empty() && WithNormalAbsolutePath(path.native(), [&notes_root](std::string_view normal) {
-           return IsNoteInNormalPath(normal, notes_root.native());
-         });
+  if (notes_root.empty()) {
+    return false;
+  }
+  return WithNormalRoot(notes_root, [&path](std::string_view root) {
+    return WithNormalAbsolutePath(path.native(), [root](std::string_view normal) {
+      return NoteFolderInRoot(normal, root).has_value();
+    });
+  });
 }
 
 bool IsNote(const std::filesystem::path& path) { return IsNote(path, NotesRoot()); }
 
-NameRefusal ValidateNoteName(std::string_view name, std::span<const NoteEntry> scope_listing) {
-  if (name.empty()) {
-    return NameRefusal::Empty;
+std::optional<std::string> NoteFolderOf(const std::filesystem::path& note, const std::filesystem::path& notes_root) {
+  if (notes_root.empty()) {
+    return std::nullopt;
   }
-  if (name.front() == '.') {
-    return NameRefusal::LeadingDot;
-  }
-  if (name.find('/') != std::string_view::npos) {
-    return NameRefusal::Slash;
-  }
-  if (std::ranges::any_of(name, [](char c) { return IsControlByte(static_cast<unsigned char>(c)); })) {
-    return NameRefusal::ControlCharacter;
-  }
-  if (std::ranges::any_of(scope_listing, [name](const NoteEntry& entry) { return entry.name == name; })) {
-    return NameRefusal::Duplicate;
-  }
-  return NameRefusal::None;
+  return WithNormalRoot(notes_root, [&note](std::string_view root) {
+    return WithNormalAbsolutePath(note.native(), [root](std::string_view normal) -> std::optional<std::string> {
+      const std::optional<std::string_view> folder = NoteFolderInRoot(normal, root);
+      return folder.has_value() ? std::optional<std::string>(std::string(*folder)) : std::nullopt;
+    });
+  });
 }
 
-std::vector<std::string> ListProjectKeys(const std::filesystem::path& projects_folder) {
-  std::vector<std::string> keys;
+std::optional<std::string> NoteFolderOf(const std::filesystem::path& note) { return NoteFolderOf(note, NotesRoot()); }
+
+std::optional<std::string> NotesFolderOf(const std::filesystem::path& folder, const std::filesystem::path& notes_root) {
+  if (notes_root.empty()) {
+    return std::nullopt;
+  }
+  return WithNormalRoot(notes_root, [&folder](std::string_view root) {
+    return WithNormalAbsolutePath(folder.native(), [root](std::string_view normal) -> std::optional<std::string> {
+      const std::optional<std::string_view> relative = RelativeInRoot(normal, root);
+      if (!relative.has_value() || (!relative->empty() && !IsNotesFolderPath(*relative))) {
+        return std::nullopt;
+      }
+      return std::string(*relative);
+    });
+  });
+}
+
+std::optional<std::string> NotesFolderOf(const std::filesystem::path& folder) {
+  return NotesFolderOf(folder, NotesRoot());
+}
+
+std::string ParentFolder(std::string_view folder) {
+  const std::size_t slash = folder.rfind('/');
+  return slash == std::string_view::npos ? std::string() : std::string(folder.substr(0, slash));
+}
+
+std::string_view FolderName(std::string_view folder) {
+  const std::size_t slash = folder.rfind('/');
+  return slash == std::string_view::npos ? folder : folder.substr(slash + 1);
+}
+
+std::string ChildFolder(std::string_view parent, std::string_view name) {
+  if (parent.empty()) {
+    return std::string(name);
+  }
+  std::string child(parent);
+  child.push_back('/');
+  child.append(name);
+  return child;
+}
+
+bool IsSameOrInsideFolder(std::string_view folder, std::string_view candidate) {
+  return folder.empty() || candidate == folder ||
+         (candidate.size() > folder.size() && candidate.starts_with(folder) && candidate[folder.size()] == '/');
+}
+
+NameRefusal ValidateNoteName(std::string_view name, const FolderListing& folder_listing) {
+  const NameRefusal shape = ValidateNameShape(name);
+  return shape != NameRefusal::None ? shape : ClashIn(name, folder_listing);
+}
+
+NameRefusal ValidateFolderName(std::string_view name, const FolderListing& folder_listing) {
+  const NameRefusal shape = ValidateNameShape(name);
+  if (shape != NameRefusal::None) {
+    return shape;
+  }
+  if (name == kAttachmentsFolder) {
+    return NameRefusal::Reserved;
+  }
+  return ClashIn(name, folder_listing);
+}
+
+void SortFoldersByName(std::vector<FolderEntry>& folders) { std::ranges::sort(folders, FolderNameLess); }
+
+FolderListing ListFolder(const std::filesystem::path& folder_path, std::error_code* error) {
+  util::AddPerformanceCounter(util::PerfCounterId::NotesFolderListings);
+  FolderListing listing;
   std::error_code why;
-  std::filesystem::directory_iterator it(projects_folder, why);
-  for (const std::filesystem::directory_iterator end; !why && it != end; it.increment(why)) {
-    std::string name = it->path().filename().string();
-    std::error_code type_error;
-    if (!name.starts_with('.') && it->is_directory(type_error)) {
-      keys.push_back(std::move(name));
+  std::filesystem::directory_iterator it(folder_path, why);
+  if (why) {
+    if (why != std::errc::no_such_file_or_directory) {
+      Fail(error, why);
     }
+    return listing;
   }
-  std::ranges::sort(keys);
-  return keys;
+  for (const std::filesystem::directory_iterator end; it != end; it.increment(why)) {
+    if (why) {
+      Fail(error, why);
+      break;
+    }
+    const std::filesystem::path& path = it->path();
+    std::string file_name = path.filename().string();
+    if (IsRealDirectory(*it)) {
+      if (IsNotesFolderName(file_name)) {
+        listing.folders.push_back(FolderEntry{.name = std::move(file_name)});
+      }
+      continue;
+    }
+    if (!IsNoteFileName(file_name)) {
+      continue;
+    }
+    std::error_code entry_error;
+    if (!it->is_regular_file(entry_error)) {
+      continue;
+    }
+    const std::filesystem::file_time_type modified = it->last_write_time(entry_error);
+    if (entry_error) {
+      continue;
+    }
+    listing.notes.push_back(NoteEntry{.name = path.stem().string(), .modified = modified});
+  }
+  SortFoldersByName(listing.folders);
+  SortNewestFirst(listing.notes);
+  return listing;
 }
 
-std::string ProjectKeyName(std::string_view project_key) {
-  const std::size_t dash = project_key.rfind('-');
-  return std::string(dash == std::string_view::npos || dash == 0 ? project_key : project_key.substr(0, dash));
+std::vector<TreeNote> ListNoteTree(const std::filesystem::path& notes_root, const std::function<bool()>& stop) {
+  std::vector<TreeNote> notes;
+  bool stopped = false;
+  WalkNoteTree(notes_root, {}, 0, stop, &notes, nullptr, &stopped);
+  return stopped ? std::vector<TreeNote>{} : notes;
 }
+
+std::vector<std::string> ListFolderTree(const std::filesystem::path& notes_root) {
+  std::vector<std::string> folders;
+  bool stopped = false;
+  WalkNoteTree(notes_root, {}, 0, {}, nullptr, &folders, &stopped);
+  return folders;
+}
+
+std::size_t CountNotesUnder(const std::filesystem::path& folder_path) { return ListNoteTree(folder_path).size(); }
 
 namespace {
 
@@ -549,41 +738,6 @@ std::optional<std::string> FirstMatchingLine(std::string_view text, std::string_
   return trimmed;
 }
 
-std::vector<NoteEntry> ListScope(const std::filesystem::path& scope_folder, std::error_code* error) {
-  util::AddPerformanceCounter(util::PerfCounterId::NotesFolderListings);
-  std::vector<NoteEntry> notes;
-  std::error_code why;
-  std::filesystem::directory_iterator it(scope_folder, why);
-  if (why) {
-    if (why != std::errc::no_such_file_or_directory) {
-      Fail(error, why);
-    }
-    return notes;
-  }
-  for (const std::filesystem::directory_iterator end; it != end; it.increment(why)) {
-    if (why) {
-      Fail(error, why);
-      break;
-    }
-    const std::filesystem::path& path = it->path();
-    const std::string file_name = path.filename().string();
-    if (!IsNoteFileName(file_name)) {
-      continue;
-    }
-    std::error_code entry_error;
-    if (!it->is_regular_file(entry_error)) {
-      continue;
-    }
-    const std::filesystem::file_time_type modified = it->last_write_time(entry_error);
-    if (entry_error) {
-      continue;
-    }
-    notes.push_back(NoteEntry{.name = path.stem().string(), .modified = modified});
-  }
-  SortNewestFirst(notes);
-  return notes;
-}
-
 void SortNewestFirst(std::vector<NoteEntry>& notes) {
   std::ranges::sort(notes, [](const NoteEntry& a, const NoteEntry& b) {
     return a.modified != b.modified ? a.modified > b.modified : a.name < b.name;
@@ -611,7 +765,7 @@ std::vector<std::string> OrphanedAttachments(const std::filesystem::path& scope_
     return candidates;
   }
   std::error_code listing_error;
-  const std::vector<NoteEntry> others = ListScope(scope_folder, &listing_error);
+  const std::vector<NoteEntry> others = ListFolder(scope_folder, &listing_error).notes;
   if (listing_error) {
     return {};
   }
@@ -688,15 +842,45 @@ std::string FormatAttachmentLink(std::string_view stored_name, AttachmentOrigin 
   return link;
 }
 
-std::vector<std::string> CollectAttachmentLinks(std::string_view note_text) {
-  std::vector<std::string> names;
+std::vector<AttachmentLink> FindAttachmentLinks(std::string_view note_text) {
+  std::vector<AttachmentLink> links;
   for (std::size_t i = 1; i < note_text.size(); ++i) {
     if (note_text[i - 1] != ']' || IsBackslashEscaped(note_text, i - 1)) {
       continue;
     }
     if (note_text[i] == '(' || note_text[i] == ':') {
-      CollectDestinationAt(note_text, i + 1, names);
+      CollectDestinationAt(note_text, i + 1, links);
     }
+  }
+  return links;
+}
+
+std::string RewriteAttachmentLinks(std::string_view note_text,
+                                   std::span<const std::pair<std::string, std::string>> renamed) {
+  if (renamed.empty()) {
+    return std::string(note_text);
+  }
+  std::string out;
+  out.reserve(note_text.size());
+  std::size_t copied = 0;
+  for (const AttachmentLink& link : FindAttachmentLinks(note_text)) {
+    const auto rename = std::ranges::find_if(
+        renamed, [&link](const std::pair<std::string, std::string>& entry) { return entry.first == link.name; });
+    if (rename == renamed.end()) {
+      continue;
+    }
+    out.append(note_text.substr(copied, link.offset - copied));
+    AppendDestination(out, rename->second);
+    copied = link.offset + link.length;
+  }
+  out.append(note_text.substr(copied));
+  return out;
+}
+
+std::vector<std::string> CollectAttachmentLinks(std::string_view note_text) {
+  std::vector<std::string> names;
+  for (AttachmentLink& link : FindAttachmentLinks(note_text)) {
+    names.push_back(std::move(link.name));
   }
   std::ranges::sort(names);
   const auto [first, last] = std::ranges::unique(names);
@@ -730,6 +914,159 @@ bool CreateNoteExclusive(const std::filesystem::path& note_path, std::error_code
   }
   (void)util::FsyncDirectory(note_path.parent_path());
   return true;
+}
+
+bool CreateFolderExclusive(const std::filesystem::path& folder_path, std::error_code* error) {
+  std::error_code why;
+  std::filesystem::create_directories(folder_path.parent_path(), why);
+  if (why) {
+    return Fail(error, why);
+  }
+  if (::mkdir(folder_path.c_str(), 0755) != 0) {
+    return Fail(error, ErrnoCode(errno));
+  }
+  (void)util::FsyncDirectory(folder_path.parent_path());
+  return true;
+}
+
+bool RenameEntryExclusive(const std::filesystem::path& from, const std::filesystem::path& to, std::error_code* error) {
+  if (!util::RenameNoReplace(from, to, error)) {
+    return false;
+  }
+  (void)util::FsyncDirectory(to.parent_path());
+  if (from.parent_path() != to.parent_path()) {
+    (void)util::FsyncDirectory(from.parent_path());
+  }
+  return true;
+}
+
+namespace {
+
+struct CarriedAttachment {
+  std::string name;
+  std::string stored;
+  bool copied = false;
+  bool remove_source = false;
+};
+
+std::optional<std::string> TextOf(const std::filesystem::path& note, std::span<const OpenNoteText> open_notes) {
+  const auto open = std::ranges::find_if(
+      open_notes, [&note](const OpenNoteText& entry) { return entry.path.lexically_normal() == note; });
+  return open != open_notes.end() ? std::optional<std::string>(open->text) : util::ReadTextFile(note);
+}
+
+bool IsOpen(const std::filesystem::path& note, std::span<const OpenNoteText> open_notes) {
+  return std::ranges::any_of(open_notes,
+                             [&note](const OpenNoteText& entry) { return entry.path.lexically_normal() == note; });
+}
+
+std::optional<std::vector<std::string>> LinkedByOtherNotes(const std::filesystem::path& folder,
+                                                           const std::filesystem::path& note,
+                                                           std::span<const OpenNoteText> open_notes) {
+  std::error_code listing_error;
+  const FolderListing listing = ListFolder(folder, &listing_error);
+  if (listing_error) {
+    return std::nullopt;
+  }
+  std::vector<std::string> linked;
+  for (const NoteEntry& other : listing.notes) {
+    const std::filesystem::path other_path = NotePath(folder, other.name).lexically_normal();
+    if (other_path == note) {
+      continue;
+    }
+    const std::optional<std::string> text = TextOf(other_path, open_notes);
+    if (!text.has_value()) {
+      return std::nullopt;
+    }
+    for (std::string& name : CollectAttachmentLinks(*text)) {
+      linked.push_back(std::move(name));
+    }
+  }
+  return linked;
+}
+
+bool IsRegularFile(const std::filesystem::path& path) {
+  std::error_code error;
+  return std::filesystem::is_regular_file(std::filesystem::symlink_status(path, error));
+}
+
+bool EntryExists(const std::filesystem::path& path) {
+  std::error_code error;
+  return std::filesystem::symlink_status(path, error).type() != std::filesystem::file_type::not_found && !error;
+}
+
+void DiscardCopies(const std::filesystem::path& attachments, const std::vector<CarriedAttachment>& carried) {
+  for (const CarriedAttachment& attachment : carried) {
+    if (attachment.copied) {
+      std::error_code ignored;
+      std::filesystem::remove(attachments / attachment.stored, ignored);
+    }
+  }
+}
+
+}
+
+NoteMoveResult MoveNote(const std::filesystem::path& note, const std::filesystem::path& destination_folder,
+                        std::span<const OpenNoteText> open_notes) {
+  const std::filesystem::path from = note.lexically_normal();
+  const std::filesystem::path source_folder = from.parent_path();
+  const std::filesystem::path target_folder = destination_folder.lexically_normal();
+  const std::string name = from.stem().string();
+  const std::filesystem::path to = NotePath(target_folder, name);
+  if (source_folder == target_folder || EntryExists(to) || EntryExists(target_folder / name)) {
+    return NoteMoveResult{.moved = std::nullopt, .error = ErrnoCode(EEXIST)};
+  }
+  std::error_code why;
+  std::filesystem::create_directories(target_folder, why);
+  if (why) {
+    return NoteMoveResult{.moved = std::nullopt, .error = why};
+  }
+  const std::optional<std::string> text = TextOf(from, open_notes);
+  const std::filesystem::path source_attachments = AttachmentsFolder(source_folder);
+  const std::filesystem::path target_attachments = AttachmentsFolder(target_folder);
+  std::vector<std::string> linked = text.has_value() ? CollectAttachmentLinks(*text) : std::vector<std::string>{};
+  std::erase_if(linked, [&](const std::string& attachment) { return !IsRegularFile(source_attachments / attachment); });
+  const std::optional<std::vector<std::string>> shared =
+      linked.empty() ? std::optional<std::vector<std::string>>(std::vector<std::string>{})
+                     : LinkedByOtherNotes(source_folder, from, open_notes);
+  std::vector<CarriedAttachment> carried;
+  for (const std::string& attachment : linked) {
+    CarriedAttachment entry{.name = attachment, .stored = attachment};
+    entry.remove_source = shared.has_value() && std::ranges::find(*shared, attachment) == shared->end();
+    const std::filesystem::path existing = target_attachments / attachment;
+    if (!(IsRegularFile(existing) && SameBytes(existing, source_attachments / attachment))) {
+      std::optional<std::string> stored = StoreAttachment(target_attachments, source_attachments / attachment,
+                                                          attachment, &why);
+      if (!stored.has_value()) {
+        DiscardCopies(target_attachments, carried);
+        return NoteMoveResult{.moved = std::nullopt, .error = why};
+      }
+      entry.stored = std::move(*stored);
+      entry.copied = true;
+    }
+    carried.push_back(std::move(entry));
+  }
+  if (!RenameEntryExclusive(from, to, &why)) {
+    DiscardCopies(target_attachments, carried);
+    return NoteMoveResult{.moved = std::nullopt, .error = why};
+  }
+  NoteMove moved{.from = from, .to = to};
+  for (const CarriedAttachment& entry : carried) {
+    if (entry.stored != entry.name) {
+      moved.renamed_attachments.emplace_back(entry.name, entry.stored);
+    }
+  }
+  if (!moved.renamed_attachments.empty() && text.has_value() && !IsOpen(from, open_notes)) {
+    moved.rewrote_note = WriteNoteTextReplacing(to, RewriteAttachmentLinks(*text, moved.renamed_attachments));
+  }
+  for (const CarriedAttachment& entry : carried) {
+    std::error_code removal;
+    if (entry.remove_source && !std::filesystem::remove(source_attachments / entry.name, removal)) {
+      moved.left_in_source.push_back(entry.name);
+    }
+  }
+  (void)util::FsyncDirectory(source_attachments);
+  return NoteMoveResult{.moved = std::move(moved), .error = {}};
 }
 
 std::optional<std::string> StoreAttachment(const std::filesystem::path& attachments_folder,

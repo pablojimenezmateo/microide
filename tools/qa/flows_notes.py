@@ -1,5 +1,5 @@
 """Notes: Markdown files the app keeps for the user outside every project, under
-XDG_DATA_HOME/microide/notes, one folder for General and one per project.
+XDG_DATA_HOME/microide/notes, in one tree of folders the user owns.
 
 A note saves itself: closing its tab or pausing in it writes the file, without
 a prompt. So every step here is checked against the bytes on disk -- after a
@@ -23,14 +23,9 @@ def _notes_root(app: q.App) -> Path:
     return app.work / "data" / "microide" / "notes"
 
 
-def _project_folder(app: q.App) -> Path | None:
-    """The open project's notes folder: `projects/<name>-<hash>`, the only one a
-    fresh instance has once a project note exists."""
-    assert app.project is not None
-    projects = _notes_root(app) / "projects"
-    found = [d for d in projects.iterdir() if d.is_dir() and d.name.startswith(app.project.name + "-")] \
-        if projects.is_dir() else []
-    return found[0] if len(found) == 1 else None
+def _folder(app: q.App, folder: str = "") -> Path:
+    """A notes folder by its path relative to the notes root; "" is the root."""
+    return _notes_root(app) / folder if folder else _notes_root(app)
 
 
 def _disk(path: Path | None) -> str | None:
@@ -44,16 +39,31 @@ def _show_place(app: q.App) -> None:
 
 
 def _note_row(app: q.App, name: str) -> str | None:
-    """The element name of `name`'s row (`row:notes/<section>/<name>`)."""
+    """The element name of `name`'s row (`row:notes/<folder>/<name>`, `row:notes/<name>` at the root)."""
     return next((e["name"] for e in app.elements("row", prefix="row:notes/") if e["name"].endswith(f"/{name}")), None)
+
+
+def _row(app: q.App, path: str) -> dict | None:
+    """The row named by its path relative to the notes root (`Work/Clients`, `Work/Clients/acme`)."""
+    return next((e for e in app.elements("row", prefix="row:notes/") if e["name"] == f"row:notes/{path}"), None)
+
+
+def _rows(app: q.App) -> list[str]:
+    return [e["name"].removeprefix("row:notes/") for e in app.elements("row", prefix="row:notes/")]
 
 
 def _active_note(app: q.App, name: str) -> bool:
     return app.buffer().get("path", "").endswith(f"/{name}.md") and bool(app.buffer().get("available"))
 
 
-def _new_note(app: q.App, name: str) -> Path | None:
-    """New Note from the place's header, the name typed into its prompt."""
+def _prompt_open(app: q.App) -> bool:
+    return app.wait_until(lambda: app.ui().get("modal") == "prompt"
+                          and (app.ui().get("prompt") or {}).get("kind") == "input", 3.0, "a name prompt")
+
+
+def _new_note(app: q.App, name: str, folder: str = "") -> Path | None:
+    """New Note from the place's header, the name typed into its prompt; it lands
+    in the selected row's folder, at the root with nothing selected."""
     app.click_named("button:toolbar/notes-new")
     if not app.wait_until(lambda: app.ui().get("modal") == "prompt"
                           and (app.ui().get("prompt") or {}).get("kind") == "input", 3.0, "the New Note prompt"):
@@ -63,10 +73,9 @@ def _new_note(app: q.App, name: str) -> Path | None:
     if not app.wait_until(lambda: _active_note(app, name), 5.0, f"the new note {name} to open"):
         return None
     step(app, f"create {name}", 0.2)
-    folder = _project_folder(app)
-    app.expect(folder is not None and (folder / f"{name}.md").is_file(),
-               f"{name}.md is created in the project's notes folder ({folder})")
-    return folder / f"{name}.md" if folder is not None else None
+    note = _folder(app, folder) / f"{name}.md"
+    app.expect(note.is_file(), f"{name}.md is created in {folder or 'the notes root'} ({note})")
+    return note
 
 
 def _expect_disk(app: q.App, path: Path | None, expected: str, label: str, timeout: float = 5.0) -> bool:
@@ -107,8 +116,8 @@ def flow_notes_lifecycle(app: q.App) -> None:
 
 
 def flow_notes_quick_from_terminal(app: q.App) -> None:
-    """Ctrl+Shift+B while the terminal has the keyboard opens the project's quick
-    note `notes` with the editor focused and the caret at its end; a second time,
+    """Ctrl+Shift+B while the terminal has the keyboard opens the quick note
+    `notes` at the notes root with the editor focused and the caret at its end; a second time,
     with text in it, the caret lands after that text."""
     if not app.ui()["panel"]["visible"]:
         app.key("ctrl+grave")
@@ -119,9 +128,8 @@ def flow_notes_quick_from_terminal(app: q.App) -> None:
     if not app.wait_until(lambda: _active_note(app, "notes"), 5.0, "the quick note to open from the terminal"):
         return
     step(app, "quick note from the terminal", 0.2)
-    folder = _project_folder(app)
-    note = folder / "notes.md" if folder is not None else None
-    app.expect(_disk(note) == "", f"the quick note is created empty ({note})")
+    note = _folder(app) / "notes.md"
+    app.expect(_disk(note) == "", f"the quick note is created empty at the root ({note})")
     app.type("buy milk\n")
     app.key("ctrl+w")
     _expect_disk(app, note, "buy milk\n", "the quick note writes on close")
@@ -145,7 +153,7 @@ def _png(width: int = 4, height: int = 3) -> bytes:
 
 
 def flow_notes_drop_image(app: q.App) -> None:
-    """An image dropped on a note is copied into the scope's attachments/ and
+    """An image dropped on a note is copied into its folder's attachments/ and
     linked at the caret as `![stem](attachments/<name>)`; the dropped file stays
     where it was, and the link reaches the note's file."""
     _show_place(app)
@@ -197,6 +205,24 @@ def flow_notes_delete(app: q.App) -> None:
                f"the trash holds the note with its last text ({_disk(trashed)!r})")
     app.expect(not any("scratch" in t for t in titles(app)), f"its tab is closed ({titles(app)})")
     app.expect(_note_row(app, "scratch") is None, "its row is removed")
+
+    app.send("set-setting", "editor.autosave.delay_ms", "60000")
+    draft = _new_note(app, "draft")
+    if draft is None:
+        return
+    app.type("typed before the delete")
+    app.settle(0.3)
+    app.expect(_disk(draft) == "", f"the typed text is not written yet ({_disk(draft)!r})")
+    app.wait_until(lambda: _note_row(app, "draft") is not None, 5.0, "draft's row")
+    app.click(*app.center(app.element(_note_row(app, "draft"))), button=3)
+    app.settle(0.2)
+    app.click_named("menu-item:context/Delete")
+    trashed_draft = app.work / "data" / "Trash" / "files" / "draft.md"
+    app.wait_until(lambda: not draft.exists() and trashed_draft.is_file(), 5.0, "draft to move to the trash")
+    app.expect(_disk(trashed_draft) == "typed before the delete",
+               f"a note deleted straight after typing goes to the trash with what its tab showed ({_disk(trashed_draft)!r})")
+    app.send("set-setting", "editor.autosave.delay_ms", "1000")
+    step(app, "delete a note before its edits are saved", 0.3)
 
 
 def _notified(app: q.App) -> list[str]:
@@ -280,10 +306,167 @@ def flow_notes_reminder(app: q.App) -> None:
     step(app, "overdue at launch", 0.3)
 
 
+def _name_in_prompt(app: q.App, name: str) -> None:
+    app.type(name)
+    app.key("Return")
+
+
+def _select(app: q.App, path: str) -> bool:
+    row = _row(app, path)
+    if not app.expect(row is not None, f"{path} is listed ({_rows(app)})"):
+        return False
+    app.click_named(row["name"])
+    app.settle(0.2)
+    return True
+
+
+def _menu(app: q.App, path: str, item: str) -> bool:
+    row = _row(app, path)
+    if not app.expect(row is not None, f"{path} is listed ({_rows(app)})"):
+        return False
+    app.click(*app.center(row), button=3)
+    app.settle(0.2)
+    return app.click_named(f"menu-item:context/{item}") is not None
+
+
+def _seed_old_layout(app: q.App) -> Path:
+    """The pre-folders layout as the previous release left it: `general/` and a
+    project's `projects/<name>-<16 hex>/`, a note with an attachment in it."""
+    root = _notes_root(app)
+    old = root / "projects" / "taskflow-16cda35a3934521a"
+    (old / "attachments").mkdir(parents=True, exist_ok=True)
+    (old / "plan.md").write_text("old plan ![d](attachments/d.png)\n")
+    (old / "attachments" / "d.png").write_bytes(_png())
+    (root / "general").mkdir(parents=True, exist_ok=True)
+    (root / "general" / "ideas.md").write_text("old idea\n")
+    return old
+
+
+def flow_notes_folders(app: q.App) -> None:
+    """The folder tree end to end, checked on disk at every step: a folder made
+    at the root and one nested in it, a note created in the nested folder, the
+    outer folder renamed with the note's tab open (the tab follows), the note
+    moved with its attachment to another folder, a folder holding notes deleted
+    after one question. Then the old layout, restored into the notes folder
+    after this version already migrated, is moved the first time the place is
+    shown, and an old layout found at a start is moved before the place exists."""
+    _show_place(app)
+    app.send("notes-new-folder")
+    if not _prompt_open(app):
+        return
+    _name_in_prompt(app, "Work")
+    app.wait_until(lambda: _row(app, "Work") is not None, 5.0, "the Work folder's row")
+    app.expect(_folder(app, "Work").is_dir(), "New Folder with nothing selected makes a root folder")
+    if not _select(app, "Work"):
+        return
+    app.send("notes-new-folder")
+    if not _prompt_open(app):
+        return
+    _name_in_prompt(app, "Clients")
+    app.wait_until(lambda: _row(app, "Work/Clients") is not None, 5.0, "Clients inside Work")
+    app.expect(_folder(app, "Work/Clients").is_dir(), "New Folder on a folder row nests the folder")
+    step(app, "two folders, one nested", 0.2)
+    if not _select(app, "Work/Clients"):
+        return
+    note = _new_note(app, "acme", "Work/Clients")
+    if note is None:
+        return
+    app.type("Acme call\n")
+    _expect_disk(app, note, "Acme call\n", "a pause writes the nested note", timeout=8.0)
+    shot = app.work / "shot.png"
+    shot.write_bytes(_png())
+    x, y, w, h = app.ui()["surfaces"]["editorSurface"]
+    app.drop(x + w / 2, y + h / 2, shot)
+    app.wait_until(lambda: "attachments/shot.png" in app.text(), 5.0, "the attachment link")
+    step(app, "a note with an attachment in Work/Clients", 0.2)
+
+    app.send("sidebar-show", "notes")
+    if not _menu(app, "Work", "Rename…"):
+        return
+    if not _prompt_open(app):
+        return
+    app.key("ctrl+a")
+    _name_in_prompt(app, "Job")
+    moved = _folder(app, "Job/Clients") / "acme.md"
+    app.wait_until(lambda: moved.is_file() and not _folder(app, "Work").exists(), 5.0, "Work renamed to Job")
+    app.expect(app.wait_until(lambda: app.buffer().get("path", "") == str(moved), 5.0, "the tab to follow"),
+               f"the open note's tab follows the folder ({app.buffer().get('path')})")
+    app.expect(_row(app, "Job/Clients/acme") is not None, f"the tree reads the new name ({_rows(app)})")
+    step(app, "rename the outer folder", 0.2)
+
+    target = _folder(app, "General") / "acme.md"
+    _folder(app, "General").mkdir(exist_ok=True)
+    app.send("notes-move", "General", str(moved))
+    app.wait_until(lambda: target.is_file() and not moved.exists(), 5.0, "the note to move to General")
+    app.expect((_folder(app, "General") / "attachments" / "shot.png").is_file()
+               and not (_folder(app, "Job/Clients") / "attachments" / "shot.png").exists(),
+               "the attachment only it used moves with it")
+    _expect_disk(app, target, "Acme call\n![shot](attachments/shot.png)", "the moved note keeps its text")
+    step(app, "move the note with its attachment", 0.2)
+
+    (_folder(app, "Job") / "a.md").write_text("a\n")
+    (_folder(app, "Job") / "b.md").write_text("b\n")
+    app.send("set-setting", "editor.autosave.delay_ms", "60000")
+    app.send("open", str(_folder(app, "Job") / "a.md"))
+    app.wait_until(lambda: _active_note(app, "a"), 5.0, "Job/a to open")
+    app.send("focus", "editor")
+    app.key("ctrl+End")
+    app.type("typed in Job")
+    app.settle(0.3)
+    app.expect(_disk(_folder(app, "Job") / "a.md") == "a\n", "the typed text is not written yet")
+    app.send("sidebar-show", "notes")
+    app.wait_until(lambda: _row(app, "Job") is not None, 5.0, "Job's row")
+    if not _menu(app, "Job", "Delete"):
+        return
+    if not app.wait_until(lambda: app.ui().get("modal") == "prompt", 3.0, "the delete question"):
+        return
+    prompt = app.ui().get("prompt") or {}
+    app.expect("2 notes" in str(prompt), f"it asks once, naming how many notes ({prompt})")
+    app.expect(_folder(app, "Job").is_dir(), "nothing moves before the answer")
+    app.key("Return")
+    trashed = app.work / "data" / "Trash" / "files" / "Job"
+    app.wait_until(lambda: not _folder(app, "Job").exists() and trashed.is_dir(), 5.0, "Job to move to the trash")
+    app.expect((trashed / "a.md").is_file() and (trashed / "Clients").is_dir(),
+               "the folder goes to the trash in one piece")
+    app.expect(_disk(trashed / "a.md") == "a\ntyped in Job",
+               f"with what the open note's tab showed ({_disk(trashed / 'a.md')!r})")
+    app.send("set-setting", "editor.autosave.delay_ms", "1000")
+    step(app, "delete a folder with notes", 0.3)
+
+    old = _seed_old_layout(app)
+    app.send("sidebar-show", "tree")
+    app.restart()
+    _show_place(app)
+    migrated = _folder(app, "taskflow") / "plan.md"
+    app.wait_until(lambda: migrated.is_file() and not old.exists(), 5.0, "the restored old layout to move")
+    app.expect(_disk(migrated) == "old plan ![d](attachments/d.png)\n"
+               and (_folder(app, "taskflow") / "attachments" / "d.png").is_file(),
+               "a project folder restored after the migration moves the first time the place lists the root")
+    app.expect((_folder(app, "General 2") / "ideas.md").is_file() and not _folder(app, "general").exists(),
+               "and the general folder beside it moves with it, numbered beside the General already there")
+    app.wait_until(lambda: _row(app, "taskflow") is not None, 5.0, "taskflow's row")
+    app.expect(_row(app, "taskflow") is not None, f"the place lists the moved folder ({_rows(app)})")
+    step(app, "an old layout restored later", 0.3)
+
+    def fresh_start() -> None:
+        for record in ("notes-layout", "notes-layout.bak"):
+            (app.work / "state" / "microide" / record).unlink(missing_ok=True)
+        _seed_old_layout(app)
+        (_folder(app, "taskflow")).rename(_folder(app, "kept"))
+    app.send("sidebar-show", "tree")
+    app.restart(between=fresh_start)
+    app.wait_until(lambda: (_folder(app, "taskflow") / "plan.md").is_file(), 5.0, "the start to migrate")
+    app.expect((_folder(app, "taskflow") / "plan.md").is_file() and not old.exists()
+               and not (_notes_root(app) / "projects").exists(),
+               "a start that finds the old layout and no record moves it before the place is shown")
+    step(app, "the first start of this version", 0.3)
+
+
 FLOWS: dict[str, Callable[[q.App], None]] = {
     "notes-lifecycle": flow_notes_lifecycle,
     "notes-quick-terminal": flow_notes_quick_from_terminal,
     "notes-drop-image": flow_notes_drop_image,
     "notes-delete": flow_notes_delete,
     "notes-reminder": flow_notes_reminder,
+    "notes-folders": flow_notes_folders,
 }

@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -251,18 +252,9 @@ struct PluginSidebarState {
   std::shared_ptr<const ScrollableListWrap> wrap;
 };
 
-struct NotesSectionsState {
-  bool project_collapsed = false;
-  bool general_collapsed = false;
+struct NotesTreeState {
+  std::set<std::string, std::less<>> expanded;
 };
-
-constexpr std::uint8_t NotesCollapsedSectionBits(const NotesSectionsState& sections) {
-  return static_cast<std::uint8_t>((sections.project_collapsed ? 1u : 0u) | (sections.general_collapsed ? 2u : 0u));
-}
-
-constexpr NotesSectionsState NotesSectionsFromBits(std::uint8_t bits) {
-  return NotesSectionsState{.project_collapsed = (bits & 1u) != 0, .general_collapsed = (bits & 2u) != 0};
-}
 
 struct NotesFilterState {
   editor::SingleLineEditor query;
@@ -290,7 +282,7 @@ struct SidebarState {
   ProblemsSidebarState problems;
   TestsSidebarState tests;
   PluginSidebarState plugin;
-  NotesSectionsState notes;
+  NotesTreeState notes;
   NotesFilterState notes_filter;
   TypeNavigationState tree_type_navigation;
   struct TreeClipboard {

@@ -25,8 +25,9 @@ struct NotesControlFixture {
   TemporaryDirectory data;
   ScopedEnvVar data_home{"XDG_DATA_HOME", data.path().string()};
   FlowFixture flow{"main.c", "int main;\n", [](const std::filesystem::path&) {
-                     const std::filesystem::path general = NotesService::FolderOf(notes::Scope{});
-                     WriteFile(general / "plan.md", "y");
+                     WriteFile(notes::FolderPath(notes::NotesRoot(), "General") / "plan.md", "y");
+                     WriteFile(notes::FolderPath(notes::NotesRoot(), "Work/Clients") / "acme.md", "z");
+                     WriteFile(notes::NotesRoot() / "notes.md", "q");
                    }};
 
   NotesControlFixture() {
@@ -57,13 +58,19 @@ struct NotesControlFixture {
   }
 };
 
-void TestTheUiQueryNamesEachRowUnderItsSection() {
+void TestTheUiQueryNamesEachRowByItsPath() {
   NotesControlFixture fixture;
   const util::JsonValue ui = Access::ControlUi(fixture.flow.shell);
   Expect(ui["sidebar"]["view"].AsString() == "notes", "the sidebar reports the Notes place");
-  Expect(fixture.Rows() == std::vector<std::string>{"notes/project", "notes/project/No notes yet.", "notes/General",
-                                                    "notes/General/plan"},
-         "each row is named under its section: " + [&] {
+  Access::Notes(fixture.flow.shell).Expand("General");
+  Access::Notes(fixture.flow.shell).Expand("Work/Clients");
+  Access::Notes(fixture.flow.shell).MarkListingStale();
+  (void)Access::ExecuteControlCommand(fixture.flow.shell, "sidebar-show notes");
+  Access::SettleFileWrites(fixture.flow.shell);
+  fixture.flow.shell.Render(fixture.flow.canvas.renderer(), fixture.flow.width, fixture.flow.height);
+  Expect(fixture.Rows() == std::vector<std::string>{"notes/General", "notes/General/plan", "notes/Work",
+                                                    "notes/Work/Clients", "notes/Work/Clients/acme", "notes/notes"},
+         "each row is named by its path in the notes folder: " + [&] {
            std::string all;
            for (const std::string& row : fixture.Rows()) {
              all += row + " | ";
@@ -72,6 +79,24 @@ void TestTheUiQueryNamesEachRowUnderItsSection() {
          }());
   const std::optional<util::JsonValue> note = fixture.Element("row", "notes/General/plan");
   Expect(note.has_value() && (*note)["rect"].IsArray(), "a note row carries the rect a driver clicks");
+}
+
+void TestEachEmptyFolderLineIsNamedUnderItsFolder() {
+  NotesControlFixture fixture;
+  std::filesystem::create_directories(notes::FolderPath(notes::NotesRoot(), "Empty"));
+  std::filesystem::create_directories(notes::FolderPath(notes::NotesRoot(), "Work/Empty"));
+  Access::Notes(fixture.flow.shell).Expand("Empty");
+  Access::Notes(fixture.flow.shell).Expand("Work/Empty");
+  Access::Notes(fixture.flow.shell).MarkListingStale();
+  (void)Access::ExecuteControlCommand(fixture.flow.shell, "sidebar-show notes");
+  for (int round = 0; round < 3; ++round) {
+    fixture.flow.shell.Render(fixture.flow.canvas.renderer(), fixture.flow.width, fixture.flow.height);
+    Access::SettleFileWrites(fixture.flow.shell);
+  }
+  fixture.flow.shell.Render(fixture.flow.canvas.renderer(), fixture.flow.width, fixture.flow.height);
+  Expect(fixture.Element("row", "notes/Empty/No notes yet.").has_value() &&
+             fixture.Element("row", "notes/Work/Empty/No notes yet.").has_value(),
+         "two empty folders' lines are two elements, each under its folder");
 }
 
 void TestTheHeaderButtonIsNamedByItsCommand() {
@@ -93,14 +118,18 @@ void TestAToolbarActionWithoutACommandIsNamedByItsLabel() {
              (out.empty() ? std::string() : out[0].name));
 }
 
-void TestTheSameNameInBothSectionsGivesTwoNames() {
+void TestTheSameNameInTwoFoldersGivesTwoNames() {
   NotesControlFixture fixture;
-  Expect(Access::Notes(fixture.flow.shell).CreateNote(*Access::Notes(fixture.flow.shell).CurrentProjectScope(),
-                                                      "plan") == notes::NameRefusal::None,
-         "a project note named like a General one is created");
-  Access::SettleFileWrites(fixture.flow.shell);
+  Expect(Access::Notes(fixture.flow.shell).CreateNote("", "plan") == notes::NameRefusal::None,
+         "a root note named like a General one is created");
+  Access::Notes(fixture.flow.shell).Expand("General");
+  (void)Access::ExecuteControlCommand(fixture.flow.shell, "sidebar-show notes");
+  for (int round = 0; round < 3; ++round) {
+    fixture.flow.shell.Render(fixture.flow.canvas.renderer(), fixture.flow.width, fixture.flow.height);
+    Access::SettleFileWrites(fixture.flow.shell);
+  }
   fixture.flow.shell.Render(fixture.flow.canvas.renderer(), fixture.flow.width, fixture.flow.height);
-  Expect(fixture.Element("row", "notes/project/plan").has_value() &&
+  Expect(fixture.Element("row", "notes/plan").has_value() &&
              fixture.Element("row", "notes/General/plan").has_value(),
          "two notes of one name are two elements");
 }
@@ -108,11 +137,12 @@ void TestTheSameNameInBothSectionsGivesTwoNames() {
 }
 
 void RegisterNotesControlTests(std::vector<TestCase>& tests) {
-  AddTest(tests, "NotesControl/TheUiQueryNamesEachRowUnderItsSection", TestTheUiQueryNamesEachRowUnderItsSection);
+  AddTest(tests, "NotesControl/TheUiQueryNamesEachRowByItsPath", TestTheUiQueryNamesEachRowByItsPath);
   AddTest(tests, "NotesControl/TheHeaderButtonIsNamedByItsCommand", TestTheHeaderButtonIsNamedByItsCommand);
+  AddTest(tests, "NotesControl/EachEmptyFolderLineIsNamedUnderItsFolder", TestEachEmptyFolderLineIsNamedUnderItsFolder);
   AddTest(tests, "NotesControl/AToolbarActionWithoutACommandIsNamedByItsLabel",
           TestAToolbarActionWithoutACommandIsNamedByItsLabel);
-  AddTest(tests, "NotesControl/TheSameNameInBothSectionsGivesTwoNames", TestTheSameNameInBothSectionsGivesTwoNames);
+  AddTest(tests, "NotesControl/TheSameNameInTwoFoldersGivesTwoNames", TestTheSameNameInTwoFoldersGivesTwoNames);
 }
 
 }
