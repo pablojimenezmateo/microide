@@ -21,25 +21,25 @@ using namespace detail;
 namespace {
 
 std::uint64_t FieldKey(const SearchSidebarFieldPaint& field, std::uint64_t caret_key, std::uint64_t style) {
-  return MixRowKey(MixRowKey(MixRowKeyText(MixRowKeyRect(MixRowKeyRect(style, field.rect), field.bounds), field.text),
+  return util::MixHash(util::MixHash(MixRowKeyText(MixRowKeyRect(MixRowKeyRect(style, field.rect), field.bounds), field.text),
                              (field.focused ? 1u : 0u) | (field.editing ? 2u : 0u)),
                    caret_key);
 }
 
 std::uint64_t ButtonKey(const SearchSidebarButtonPaint& button, std::uint64_t style) {
-  return MixRowKey(MixRowKeyText(MixRowKeyRect(style, button.rect), button.label),
+  return util::MixHash(MixRowKeyText(MixRowKeyRect(style, button.rect), button.label),
                    (button.enabled ? 1u : 0u) | (button.hovered ? 2u : 0u) | (button.active ? 4u : 0u) |
                        (button.toggle ? 8u : 0u));
 }
 
 std::uint64_t RowKey(const SearchSidebarRowPaint& row, std::uint64_t style) {
   std::uint64_t key = MixRowKeyText(MixRowKeyRect(style, row.rect), row.text);
-  key = MixRowKey(key, (row.file ? 1u : 0u) | (row.selected ? 2u : 0u) | (row.hovered ? 4u : 0u));
-  return MixRowKey(key, static_cast<std::uint64_t>(row.match_start) << 32 ^ row.match_length);
+  key = util::MixHash(key, (row.file ? 1u : 0u) | (row.selected ? 2u : 0u) | (row.hovered ? 4u : 0u));
+  return util::MixHash(key, static_cast<std::uint64_t>(row.match_start) << 32 ^ row.match_length);
 }
 
 std::uint64_t ScrollbarKey(const PanelScrollbarPaint& bar, std::uint64_t style) {
-  return MixRowKey(MixRowKeyRect(MixRowKeyRect(style, bar.track), bar.thumb), bar.active ? 1u : 2u);
+  return util::MixHash(MixRowKeyRect(MixRowKeyRect(style, bar.track), bar.thumb), bar.active ? 1u : 2u);
 }
 
 constexpr float kFieldTextTop = 3.0f;

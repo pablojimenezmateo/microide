@@ -161,16 +161,16 @@ void PrepareTerminalGridFrame(PreparedFrameState& frame, const TerminalGridInput
   if (inputs.visible) {
     grid.visible = true;
     const render::Theme& theme = *inputs.theme;
-    std::uint64_t style = MixRowKey(kGridKeySeed, RowKeyColorBits(theme.terminal_foreground));
-    style = MixRowKey(style, RowKeyColorBits(theme.terminal_background));
-    style = MixRowKey(style, RowKeyColorBits(theme.terminal_selection));
-    style = MixRowKey(style, RowKeyColorBits(theme.search_match));
-    style = MixRowKey(style, RowKeyColorBits(theme.search_match_active));
+    std::uint64_t style = util::MixHash(kGridKeySeed, RowKeyColorBits(theme.terminal_foreground));
+    style = util::MixHash(style, RowKeyColorBits(theme.terminal_background));
+    style = util::MixHash(style, RowKeyColorBits(theme.terminal_selection));
+    style = util::MixHash(style, RowKeyColorBits(theme.search_match));
+    style = util::MixHash(style, RowKeyColorBits(theme.search_match_active));
     for (const util::Rgba8 entry : theme.terminal_ansi) {
-      style = MixRowKey(style, RowKeyColorBits(render::ToSdlColor(entry)));
+      style = util::MixHash(style, RowKeyColorBits(render::ToSdlColor(entry)));
     }
-    style = MixRowKey(style, inputs.text_metrics);
-    style = MixRowKey(style, RowKeyFloatBits(inputs.char_width));
+    style = util::MixHash(style, inputs.text_metrics);
+    style = util::MixHash(style, RowKeyFloatBits(inputs.char_width));
     for (const TerminalGridPaneInputs& pane : inputs.panes) {
       TerminalGridPanePaint& painted = grid.panes.emplace_back();
       painted = TerminalGridPanePaint{
@@ -185,7 +185,7 @@ void PrepareTerminalGridFrame(PreparedFrameState& frame, const TerminalGridInput
       };
       units.push_back(DerivedDamage::Unit{
           .rect = render::SnapToDevicePixelsF(inputs.renderer, pane.body),
-          .fingerprint = MixRowKey(style, pane.reverse_video ? 1u : 2u),
+          .fingerprint = util::MixHash(style, pane.reverse_video ? 1u : 2u),
       });
       TerminalCaretPaint& caret = painted.caret;
       if (pane.caret_cell.has_value() &&
@@ -211,24 +211,24 @@ void PrepareTerminalGridFrame(PreparedFrameState& frame, const TerminalGridInput
           }
         }
         caret.bounds = bounds;
-        caret_key = MixRowKey(style, static_cast<std::uint64_t>(caret.style) << 8 |
+        caret_key = util::MixHash(style, static_cast<std::uint64_t>(caret.style) << 8 |
                                          static_cast<std::uint64_t>(caret.shape));
-        caret_key = MixRowKey(caret_key, RowKeyColorBits(theme.terminal_cursor));
-        caret_key = MixRowKey(caret_key, RowKeyFloatBits(caret.cell.x) | RowKeyFloatBits(caret.cell.w) << 32);
+        caret_key = util::MixHash(caret_key, RowKeyColorBits(theme.terminal_cursor));
+        caret_key = util::MixHash(caret_key, RowKeyFloatBits(caret.cell.x) | RowKeyFloatBits(caret.cell.w) << 32);
         if (caret.glyph != nullptr) {
           caret_key = MixRowKeyBytes(caret_key, reinterpret_cast<const char*>(caret.glyph),
                                      sizeof(terminal::TerminalCell));
-          caret_key = MixRowKey(caret_key, pane.reverse_video ? 1u : 2u);
+          caret_key = util::MixHash(caret_key, pane.reverse_video ? 1u : 2u);
         }
       }
       units.push_back(
           DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, InBody(caret.bounds, pane.body)),
                               .fingerprint = caret_key});
-      std::uint64_t pane_style = MixRowKey(style, pane.reverse_video ? 1u : 2u);
-      pane_style = MixRowKey(pane_style, RowKeyFloatBits(pane.text_x) | RowKeyFloatBits(pane.text_width) << 32);
+      std::uint64_t pane_style = util::MixHash(style, pane.reverse_video ? 1u : 2u);
+      pane_style = util::MixHash(pane_style, RowKeyFloatBits(pane.text_x) | RowKeyFloatBits(pane.text_width) << 32);
       for (const terminal::TerminalUnderlineColor& underline : pane.underline_colors) {
         const util::Rgba8 color = underline.color.wire();
-        pane_style = MixRowKey(pane_style, static_cast<std::uint64_t>(underline.extra) << 32 |
+        pane_style = util::MixHash(pane_style, static_cast<std::uint64_t>(underline.extra) << 32 |
                                                static_cast<std::uint64_t>(color.r) << 24 |
                                                static_cast<std::uint64_t>(color.g) << 16 |
                                                static_cast<std::uint64_t>(color.b) << 8 | color.a);
@@ -275,25 +275,25 @@ void PrepareTerminalGridFrame(PreparedFrameState& frame, const TerminalGridInput
           row.link_end = absolute == link.end_row ? link.end_column : line.cells.size();
         }
 
-        std::uint64_t key = MixRowKey(pane_style, slot < pane.row_keys.size() ? pane.row_keys[slot] : LineKey(line));
+        std::uint64_t key = util::MixHash(pane_style, slot < pane.row_keys.size() ? pane.row_keys[slot] : LineKey(line));
         if (row.emphasis.selection_begin != row.emphasis.selection_end || row.emphasis.selection_runs_past_row) {
-          key = MixRowKey(key, kSelectionTag);
-          key = MixRowKey(key, row.emphasis.selection_begin);
-          key = MixRowKey(key, row.emphasis.selection_end);
-          key = MixRowKey(key, (row.emphasis.selection_runs_past_row ? 1u : 0u) | (pane.selection_live ? 2u : 0u));
+          key = util::MixHash(key, kSelectionTag);
+          key = util::MixHash(key, row.emphasis.selection_begin);
+          key = util::MixHash(key, row.emphasis.selection_end);
+          key = util::MixHash(key, (row.emphasis.selection_runs_past_row ? 1u : 0u) | (pane.selection_live ? 2u : 0u));
         }
         if (row.emphasis.match_count > 0) {
-          key = MixRowKey(key, kMatchTag);
+          key = util::MixHash(key, kMatchTag);
           for (std::size_t match = 0; match < row.emphasis.match_count; ++match) {
-            key = MixRowKey(key, static_cast<std::uint64_t>(row.emphasis.matches[match].column) << 32 ^
+            key = util::MixHash(key, static_cast<std::uint64_t>(row.emphasis.matches[match].column) << 32 ^
                                      row.emphasis.matches[match].length);
           }
-          key = MixRowKey(key, row.emphasis.current_match);
+          key = util::MixHash(key, row.emphasis.current_match);
         }
         if (row.link_begin < row.link_end) {
-          key = MixRowKey(key, kLinkTag);
-          key = MixRowKey(key, row.link_begin);
-          key = MixRowKey(key, row.link_end);
+          key = util::MixHash(key, kLinkTag);
+          key = util::MixHash(key, row.link_begin);
+          key = util::MixHash(key, row.link_end);
         }
         units.push_back(DerivedDamage::Unit{
             .rect = render::SnapToDevicePixelsF(inputs.renderer, InBody(row.rect, pane.body)), .fingerprint = key});

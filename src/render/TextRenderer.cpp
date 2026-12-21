@@ -17,6 +17,8 @@ namespace microide::render {
 
 namespace {
 
+constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
+
 constexpr std::size_t kWidthCacheCapacity = 4096;
 
 }
@@ -180,7 +182,6 @@ std::string_view TextRenderer::TruncateToWidthEphemeralView(std::string_view tex
     return text;
   }
 
-  static constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
   const float ellipsis_width = MeasureWidth(kEllipsis);
   if (ellipsis_width >= max_width) {
     return {};
@@ -201,7 +202,6 @@ std::string_view TextRenderer::TruncateMiddleEphemeralView(std::string_view text
   if (MeasureWidth(text) <= max_width) {
     return text;
   }
-  static constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
   const float room = max_width - MeasureWidth(kEllipsis);
   if (room < 0.0f) {
     return {};

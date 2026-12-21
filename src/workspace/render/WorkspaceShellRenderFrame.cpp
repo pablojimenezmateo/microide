@@ -152,7 +152,7 @@ std::uint64_t OverviewRowMappingKey(const editor::TextViewport& viewport) {
   if (rows_are_lines) {
     return 0;
   }
-  return MixRowKey(MixRowKey(1, viewport.content_revision()), viewport.folding_revision());
+  return util::MixHash(util::MixHash(1, viewport.content_revision()), viewport.folding_revision());
 }
 
 void LayOutEditorOverviewMarkers(const render::Theme& theme, const editor::TextViewport& viewport,
@@ -665,13 +665,13 @@ void WorkspaceShell::PrepareChromeFrame(FramePrepPass& pass) {
     static_assert(std::has_unique_object_representations_v<render::Theme>,
                   "the theme is hashed by its bytes: no padding, no pointers");
     std::uint64_t style = MixRowKeyBytes(0x57u, reinterpret_cast<const char*>(&theme_), sizeof theme_);
-    style = MixRowKey(style, text_renderer_.MetricsGeneration());
-    style = MixRowKey(style, editor_text_renderer_.MetricsGeneration());
-    style = MixRowKey(style, terminal_text_renderer_.MetricsGeneration());
+    style = util::MixHash(style, text_renderer_.MetricsGeneration());
+    style = util::MixHash(style, editor_text_renderer_.MetricsGeneration());
+    style = util::MixHash(style, terminal_text_renderer_.MetricsGeneration());
     std::uint32_t scale_bits = 0;
     const float scale = UiScale();
     std::memcpy(&scale_bits, &scale, sizeof scale_bits);
-    style = MixRowKey(style, scale_bits);
+    style = util::MixHash(style, scale_bits);
     chrome_unit(MakeRect(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)), style, ChromePainter::Always);
   }
   for (const SDL_FRect& region : {layout.sidebar_rail, layout.bottom_panel, layout.editor_surface, layout.right_pane,
@@ -703,16 +703,16 @@ void WorkspaceShell::PrepareChromeFrame(FramePrepPass& pass) {
       const TerminalTabState* tab = project_state.active_terminal_tab_index < project_state.terminal_tabs.size()
                                         ? project_state.terminal_tabs[project_state.active_terminal_tab_index].get()
                                         : nullptr;
-      shows = MixRowKey(MixRowKey(shows, reinterpret_cast<std::uintptr_t>(tab)),
+      shows = util::MixHash(util::MixHash(shows, reinterpret_cast<std::uintptr_t>(tab)),
                         tab != nullptr ? tab->layout_revision : 0);
     } else if (panel.content == PanelContentKind::PluginSurface) {
       shows = MixRowKeyBytes(MixRowKeyBytes(shows, panel.surface_owner.data(), panel.surface_owner.size()),
                              panel.surface_id.data(), panel.surface_id.size());
       const auto* presentation = project_state.plugin_presentation_if_present();
-      shows = MixRowKey(shows, presentation != nullptr ? presentation->surfaces.revision() : 0);
-      shows = MixRowKey(shows, static_cast<std::uint64_t>(static_cast<std::int64_t>(panel.surface_scroll_y)));
-      shows = MixRowKey(shows, context_.interaction_state.drag_target == DragTarget::BottomPanelScrollbar ? 1u : 0u);
-      shows = MixRowKey(shows, surface_texture_cache_.residency_generation());
+      shows = util::MixHash(shows, presentation != nullptr ? presentation->surfaces.revision() : 0);
+      shows = util::MixHash(shows, static_cast<std::uint64_t>(static_cast<std::int64_t>(panel.surface_scroll_y)));
+      shows = util::MixHash(shows, context_.interaction_state.drag_target == DragTarget::BottomPanelScrollbar ? 1u : 0u);
+      shows = util::MixHash(shows, surface_texture_cache_.residency_generation());
     }
     chrome_unit(panel.content != PanelContentKind::None && layout.bottom_panel.h > 0.0f
                     ? std::optional<SDL_FRect>(BottomPanelContentRect(layout))
@@ -989,9 +989,9 @@ void WorkspaceShell::PrepareEditorPaneMetrics(FramePrepPass& pass) {
           lines.emplace_back(range.line_index, util::kFnv1aOffsetBasis);
         }
         std::uint64_t& hash = lines.back().second;
-        hash = MixRowKey(hash, range.start_column);
-        hash = MixRowKey(hash, range.end_column);
-        hash = MixRowKey(hash, static_cast<std::uint64_t>(range.kind) << 1 | (range.is_primary_seed ? 1u : 0u));
+        hash = util::MixHash(hash, range.start_column);
+        hash = util::MixHash(hash, range.end_column);
+        hash = util::MixHash(hash, static_cast<std::uint64_t>(range.kind) << 1 | (range.is_primary_seed ? 1u : 0u));
       }
     }
     frame_state_.occurrence_viewport = viewport;

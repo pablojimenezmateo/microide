@@ -16,6 +16,7 @@
 #include "editor/EditorViewRenderer.h"
 #include "editor/FoldingModel.h"
 #include "editor/TextViewport.h"
+#include "util/HashMix.h"
 #include "workspace/render/DerivedDamage.h"
 
 namespace microide::editor {
@@ -47,25 +48,19 @@ struct EditorRowKeyInputs {
 
 inline constexpr std::size_t kEditorRowKeyMaxHashedBytes = 16 * 1024;
 
-inline std::uint64_t MixRowKey(std::uint64_t hash, std::uint64_t value) {
-  constexpr std::uint64_t kMultiplier = 0x9E3779B97F4A7C15ull;
-  hash = (hash ^ value) * kMultiplier;
-  return hash ^ (hash >> 32);
-}
-
 inline std::uint64_t MixRowKeyBytes(std::uint64_t hash, const char* data, std::size_t size) {
-  hash = MixRowKey(hash, size);
+  hash = util::MixHash(hash, size);
   while (size >= 8) {
     std::uint64_t word = 0;
     std::memcpy(&word, data, 8);
-    hash = MixRowKey(hash, word);
+    hash = util::MixHash(hash, word);
     data += 8;
     size -= 8;
   }
   if (size > 0) {
     std::uint64_t word = 0;
     std::memcpy(&word, data, size);
-    hash = MixRowKey(hash, word);
+    hash = util::MixHash(hash, word);
   }
   return hash;
 }
@@ -80,8 +75,8 @@ inline std::uint64_t RowKeyColorBits(SDL_Color color) {
          static_cast<std::uint64_t>(color.b) << 16 | static_cast<std::uint64_t>(color.a) << 24;
 }
 inline std::uint64_t MixRowKeyRect(std::uint64_t key, const SDL_FRect& rect) {
-  key = MixRowKey(key, RowKeyFloatBits(rect.x) | RowKeyFloatBits(rect.y) << 32);
-  return MixRowKey(key, RowKeyFloatBits(rect.w) | RowKeyFloatBits(rect.h) << 32);
+  key = util::MixHash(key, RowKeyFloatBits(rect.x) | RowKeyFloatBits(rect.y) << 32);
+  return util::MixHash(key, RowKeyFloatBits(rect.w) | RowKeyFloatBits(rect.h) << 32);
 }
 inline std::uint64_t MixRowKeyText(std::uint64_t key, std::string_view text) {
   return MixRowKeyBytes(key, text.data(), text.size());

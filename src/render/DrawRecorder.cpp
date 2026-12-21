@@ -3,6 +3,8 @@
 #include <cstring>
 #include <string>
 
+#include "util/HashMix.h"
+
 namespace microide::render {
 
 namespace detail {
@@ -12,12 +14,6 @@ DrawRecorder* active_draw_recorder = nullptr;
 namespace {
 
 constexpr std::uint64_t kSeed = 0x452821E638D01377ull;
-constexpr std::uint64_t kMultiplier = 0x9E3779B97F4A7C15ull;
-
-std::uint64_t Mix(std::uint64_t hash, std::uint64_t word) {
-  hash = (hash ^ word) * kMultiplier;
-  return hash ^ (hash >> 32);
-}
 
 std::uint64_t FloatPair(float first, float second) {
   std::uint32_t low = 0;
@@ -33,25 +29,25 @@ std::uint64_t ColorWord(SDL_Color color) {
 }
 
 std::uint64_t MixRect(std::uint64_t hash, const SDL_FRect& rect) {
-  return Mix(Mix(hash, FloatPair(rect.x, rect.y)), FloatPair(rect.w, rect.h));
+  return util::MixHash(util::MixHash(hash, FloatPair(rect.x, rect.y)), FloatPair(rect.w, rect.h));
 }
 
 }
 
 std::uint64_t DrawContentHash(const void* bytes, std::size_t size) {
   const auto* cursor = static_cast<const unsigned char*>(bytes);
-  std::uint64_t hash = Mix(kSeed, size);
+  std::uint64_t hash = util::MixHash(kSeed, size);
   while (size >= sizeof(std::uint64_t)) {
     std::uint64_t word = 0;
     std::memcpy(&word, cursor, sizeof(word));
-    hash = Mix(hash, word);
+    hash = util::MixHash(hash, word);
     cursor += sizeof(word);
     size -= sizeof(word);
   }
   if (size > 0) {
     std::uint64_t word = 0;
     std::memcpy(&word, cursor, size);
-    hash = Mix(hash, word);
+    hash = util::MixHash(hash, word);
   }
   return hash;
 }
@@ -87,20 +83,20 @@ void DrawRecorder::Keep(SDL_Renderer* renderer, const SDL_FRect& extent, std::ui
 }
 
 void DrawRecorder::Rect(SDL_Renderer* renderer, Op op, const SDL_FRect& rect, SDL_Color color) {
-  Keep(renderer, rect, Mix(MixRect(Mix(kSeed, static_cast<std::uint64_t>(op)), rect), ColorWord(color)),
+  Keep(renderer, rect, util::MixHash(MixRect(util::MixHash(kSeed, static_cast<std::uint64_t>(op)), rect), ColorWord(color)),
        op == Op::Fill ? "fill" : "outline", color);
 }
 
 void DrawRecorder::Shape(SDL_Renderer* renderer, Op op, const SDL_FRect& bounds, std::uint64_t content) {
   Keep(renderer, bounds,
-       Mix(Mix(MixRect(Mix(kSeed, static_cast<std::uint64_t>(op)), bounds), ColorWord(color_)), content), "shape",
+       util::MixHash(util::MixHash(MixRect(util::MixHash(kSeed, static_cast<std::uint64_t>(op)), bounds), ColorWord(color_)), content), "shape",
        color_);
 }
 
 void DrawRecorder::Text(SDL_Renderer* renderer, Op op, const TextDraw& draw) {
-  std::uint64_t hash = Mix(Mix(kSeed, static_cast<std::uint64_t>(op)), FloatPair(draw.x, draw.y));
-  hash = Mix(Mix(hash, ColorWord(draw.color)), ColorWord(draw.background));
-  hash = Mix(hash, DrawContentHash(draw.text.data(), draw.text.size()));
+  std::uint64_t hash = util::MixHash(util::MixHash(kSeed, static_cast<std::uint64_t>(op)), FloatPair(draw.x, draw.y));
+  hash = util::MixHash(util::MixHash(hash, ColorWord(draw.color)), ColorWord(draw.background));
+  hash = util::MixHash(hash, DrawContentHash(draw.text.data(), draw.text.size()));
   Keep(renderer, draw.extent.value_or(SDL_FRect{draw.x, draw.y, draw.width < 1.0f ? 1.0f : draw.width, 1.0f}), hash,
        draw.text, draw.color);
 }

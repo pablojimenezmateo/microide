@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "util/Fnv1a.h"
+#include "util/HashMix.h"
 #include "util/PerformanceCounters.h"
 #include "workspace/RectsEqual.h"
 
@@ -89,9 +90,7 @@ class PaintFingerprint {
     return bits;
   }
   PaintFingerprint& Mix(std::uint64_t word) {
-    constexpr std::uint64_t kMultiplier = 0x9E3779B97F4A7C15ull;
-    hash_ = (hash_ ^ word) * kMultiplier;
-    hash_ ^= hash_ >> 32;
+    hash_ = util::MixHash(hash_, word);
     return *this;
   }
   std::uint64_t hash_ = util::kFnv1aOffsetBasis;

@@ -12,7 +12,7 @@
 namespace microide::workspace {
 namespace {
 
-std::uint64_t Mix(std::uint64_t hash, std::uint64_t value) { return MixRowKey(hash, value); }
+std::uint64_t Mix(std::uint64_t hash, std::uint64_t value) { return util::MixHash(hash, value); }
 
 std::uint64_t MixText(std::uint64_t hash, std::string_view text, std::uint64_t long_line_stand_in) {
   return text.size() <= kEditorRowKeyMaxHashedBytes ? MixRowKeyBytes(hash, text.data(), text.size())

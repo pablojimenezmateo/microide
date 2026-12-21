@@ -19,7 +19,7 @@ class Key {
  public:
   explicit Key(std::uint64_t seed) : hash_(seed) {}
   Key& Add(std::uint64_t value) {
-    hash_ = MixRowKey(hash_, value);
+    hash_ = util::MixHash(hash_, value);
     return *this;
   }
   Key& Add(bool value) { return Add(std::uint64_t{value ? 1u : 2u}); }

@@ -17,7 +17,7 @@ struct RowRef {
   std::size_t row = 0;
 };
 
-std::uint64_t Mix(std::uint64_t hash, std::uint64_t value) { return MixRowKey(hash, value); }
+std::uint64_t Mix(std::uint64_t hash, std::uint64_t value) { return util::MixHash(hash, value); }
 std::uint64_t MixBytes(std::uint64_t hash, const char* data, std::size_t size) {
   return MixRowKeyBytes(hash, data, size);
 }

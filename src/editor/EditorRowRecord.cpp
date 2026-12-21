@@ -8,6 +8,7 @@
 #include "editor/ExecutionLineRender.h"
 #include "editor/GutterIconRegistry.h"
 #include "render/SurfacePrimitives.h"
+#include "util/HashMix.h"
 #include "util/PerformanceTrace.h"
 
 namespace microide::editor {
@@ -19,9 +20,7 @@ const DecoratedTextGridRenderer kDecoratedRowRenderer;
 class RecordHash {
  public:
   RecordHash& Add(std::uint64_t word) {
-    constexpr std::uint64_t kMultiplier = 0x9E3779B97F4A7C15ull;
-    hash_ = (hash_ ^ word) * kMultiplier;
-    hash_ ^= hash_ >> 32;
+    hash_ = util::MixHash(hash_, word);
     return *this;
   }
   RecordHash& Add(float value) {

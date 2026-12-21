@@ -168,13 +168,13 @@ float SidebarListRowLabelOffset(const SidebarListRow& row) {
 
 std::uint64_t SidebarListWrapKey(std::size_t count, const std::function<SidebarListRow(std::size_t)>& row_at,
                                  float row_width, const render::TextRenderer& text_renderer) {
-  std::uint64_t key = MixRowKey(0x57a9u, text_renderer.MetricsGeneration());
+  std::uint64_t key = util::MixHash(0x57a9u, text_renderer.MetricsGeneration());
   for (std::size_t i = 0; i < count; ++i) {
     const SidebarListRow row = row_at(i);
     key = MixRowKeyText(MixRowKeyText(key, row.primary), row.secondary);
-    key = MixRowKey(MixRowKey(key, RowKeyFloatBits(WrapWidth(row, row_width, text_renderer))), row.max_lines);
+    key = util::MixHash(util::MixHash(key, RowKeyFloatBits(WrapWidth(row, row_width, text_renderer))), row.max_lines);
   }
-  return MixRowKey(key, count);
+  return util::MixHash(key, count);
 }
 
 std::shared_ptr<const ScrollableListWrap> WrapSidebarListRows(std::uint64_t key, std::size_t count,
@@ -262,12 +262,12 @@ void PrepareSidebarListPaint(PreparedFrameState::SidebarListPaint& list, std::ve
   if (inputs.visible) {
     list.visible = true;
     const render::Theme& theme = *inputs.theme;
-    std::uint64_t style = MixRowKey(0x5157u, inputs.text_renderer->MetricsGeneration());
+    std::uint64_t style = util::MixHash(0x5157u, inputs.text_renderer->MetricsGeneration());
     for (const SDL_Color color : {theme.row_highlight, theme.surface_background, theme.text_primary,
                                   theme.text_secondary, theme.text_muted, theme.diff_deleted, theme.accent,
                                   theme.diff_added, theme.diagnostic_warning, theme.diagnostic_error,
                                   theme.text_disabled, theme.border}) {
-      style = MixRowKey(style, RowKeyColorBits(color));
+      style = util::MixHash(style, RowKeyColorBits(color));
     }
     const ScrollableListLayout& layout = inputs.list;
     const int scroll_row = layout.scroll_row;
@@ -287,7 +287,7 @@ void PrepareSidebarListPaint(PreparedFrameState::SidebarListPaint& list, std::ve
                                                              .placeholder = field.placeholder,
                                                              .focused = field.focused};
       list.text.append(field.text);
-      field_key = MixRowKey(MixRowKey(MixRowKeyText(MixRowKeyRect(style, field.rect), field.text),
+      field_key = util::MixHash(util::MixHash(MixRowKeyText(MixRowKeyRect(style, field.rect), field.text),
                                       (field.placeholder ? 1u : 0u) | (field.focused ? 2u : 0u)),
                             field.caret_key);
     }
@@ -309,7 +309,7 @@ void PrepareSidebarListPaint(PreparedFrameState::SidebarListPaint& list, std::ve
     units.push_back(DerivedDamage::Unit{
         .rect = list.scrollbar.has_value() ? render::SnapToDevicePixelsF(inputs.renderer, list.scrollbar->track)
                                            : SDL_FRect{},
-        .fingerprint = list.scrollbar.has_value() ? MixRowKey(MixRowKeyRect(MixRowKeyRect(style, list.scrollbar->track),
+        .fingerprint = list.scrollbar.has_value() ? util::MixHash(MixRowKeyRect(MixRowKeyRect(style, list.scrollbar->track),
                                                                             list.scrollbar->thumb),
                                                               list.scrollbar->active ? 3u : 2u)
                                                   : 1u});
@@ -354,12 +354,12 @@ void PrepareSidebarListPaint(PreparedFrameState::SidebarListPaint& list, std::ve
                   .secondary = wrapped.secondary,
                   .leads = line == starts[index]});
           list.text.append(text);
-          key = MixRowKey(MixRowKeyText(MixRowKeyRect(key, painted_line.slot), text),
+          key = util::MixHash(MixRowKeyText(MixRowKeyRect(key, painted_line.slot), text),
                           (painted_line.secondary ? 1u : 0u) | (painted_line.leads ? 2u : 0u));
         }
         painted.line_count = list.lines.size() - painted.first_line;
       }
-      key = MixRowKey(key, RowKeyFloatBits(painted.label_x) << 32 | RowKeyFloatBits(painted.tree_x));
+      key = util::MixHash(key, RowKeyFloatBits(painted.label_x) << 32 | RowKeyFloatBits(painted.tree_x));
       if (item.empty_state) {
         key = PrepareEmptyStateRow(painted, item, *inputs.text_renderer, inputs.pointer_over, key);
       }
@@ -370,12 +370,12 @@ void PrepareSidebarListPaint(PreparedFrameState::SidebarListPaint& list, std::ve
       painted.label_first = item.label_first;
       painted.meter = item.meter;
       painted.glyph = item.glyph;
-      key = MixRowKey(key, static_cast<std::uint64_t>(painted.glyph));
+      key = util::MixHash(key, static_cast<std::uint64_t>(painted.glyph));
       painted.kind_at = list.text.size();
       list.text.append(item.kind_letter);
       painted.kind_length = item.kind_letter.size();
       key = MixRowKeyText(key, item.kind_letter);
-      key = MixRowKey(key, (painted.selected ? 1u : 0u) | (painted.emphasized ? 2u : 0u) |
+      key = util::MixHash(key, (painted.selected ? 1u : 0u) | (painted.emphasized ? 2u : 0u) |
                                (painted.chevron ? 4u : 0u) | (painted.collapsed ? 8u : 0u) |
                                (painted.dimmed ? 16u : 0u) | (painted.trailing ? 32u : 0u) |
                                (painted.label_first ? 64u : 0u) |

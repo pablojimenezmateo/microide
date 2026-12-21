@@ -10,6 +10,7 @@
 
 #include "render/ColorMath.h"
 #include "util/AnsiPalette.h"
+#include "util/HashMix.h"
 
 namespace microide::render {
 
@@ -80,8 +81,7 @@ inline std::uint64_t ThemeToken(const Theme& theme) {
   for (std::size_t at = 0; at < sizeof(Theme); at += sizeof(SDL_Color)) {
     std::uint32_t color = 0;
     std::memcpy(&color, bytes + at, sizeof(color));
-    token = (token ^ color) * 0x9E3779B97F4A7C15ull;
-    token ^= token >> 32;
+    token = util::MixHash(token, color);
   }
   return token;
 }

@@ -16,7 +16,7 @@ namespace {
 
 std::uint64_t RowKey(const MenuPopupPaint& popup, const MenuRowPaint& row, std::uint64_t style) {
   std::uint64_t key = MixRowKeyRect(style, row.rect);
-  key = MixRowKey(key, (row.enabled ? 1u : 0u) | (row.checked ? 2u : 0u) | (row.hovered ? 4u : 0u) |
+  key = util::MixHash(key, (row.enabled ? 1u : 0u) | (row.checked ? 2u : 0u) | (row.hovered ? 4u : 0u) |
                            (row.separator ? 8u : 0u));
   return MixRowKeyText(MixRowKeyText(key, popup.Label(row)), popup.Accelerator(row));
 }

@@ -20,19 +20,19 @@ namespace {
 
 std::uint64_t RowKey(const TreeSidebarRowPaint& row, std::string_view label, std::uint64_t style) {
   std::uint64_t key = MixRowKeyText(MixRowKeyRect(style, row.rect), label);
-  key = MixRowKey(key, RowKeyFloatBits(row.indent));
-  key = MixRowKey(key, (row.is_directory ? 1u : 0u) | (row.expanded ? 2u : 0u) | (row.selected ? 4u : 0u) |
+  key = util::MixHash(key, RowKeyFloatBits(row.indent));
+  key = util::MixHash(key, (row.is_directory ? 1u : 0u) | (row.expanded ? 2u : 0u) | (row.selected ? 4u : 0u) |
                            (row.hovered ? 8u : 0u) | (row.muted ? 16u : 0u) | (row.has_icon ? 32u : 0u) |
                            static_cast<std::uint64_t>(row.git_status) << 8);
-  key = MixRowKey(key, RowKeyColorBits(row.git_color));
+  key = util::MixHash(key, RowKeyColorBits(row.git_color));
   if (row.has_icon) {
-    key = MixRowKey(key, static_cast<std::uint64_t>(row.icon_shape) << 32 | RowKeyColorBits(row.icon_color));
+    key = util::MixHash(key, static_cast<std::uint64_t>(row.icon_shape) << 32 | RowKeyColorBits(row.icon_color));
   }
   return key;
 }
 
 std::uint64_t ScrollbarKey(const PanelScrollbarPaint& bar, std::uint64_t style) {
-  return MixRowKey(MixRowKeyRect(MixRowKeyRect(style, bar.track), bar.thumb), bar.active ? 1u : 2u);
+  return util::MixHash(MixRowKeyRect(MixRowKeyRect(style, bar.track), bar.thumb), bar.active ? 1u : 2u);
 }
 
 struct TreeRowText {
