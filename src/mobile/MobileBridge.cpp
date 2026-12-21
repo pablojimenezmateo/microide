@@ -78,7 +78,8 @@ JsonValue HostKeyJson(const std::optional<mobile::HostKeyRefusal>& refusal) {
   if (!refusal.has_value()) {
     return nullptr;
   }
-  return JsonObject{{"hop", std::string(HopName(refusal->hop))}, {"pinned", refusal->pinned}, {"offered", refusal->offered}};
+  return JsonObject{{"hop", std::string(HopName(refusal->hop))}, {"pinned", refusal->pinned}, {"offered", refusal->offered},
+                    {"offered_file", refusal->offered_file}};
 }
 
 std::optional<std::string> NewHostId() {

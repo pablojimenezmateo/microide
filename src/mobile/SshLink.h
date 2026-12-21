@@ -22,6 +22,7 @@ struct HostKeyRefusal {
   Hop hop = Hop::Target;
   std::string pinned;
   std::string offered;
+  std::string offered_file;
 };
 
 struct SshFailure {

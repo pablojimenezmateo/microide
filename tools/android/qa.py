@@ -86,7 +86,9 @@ class Sshd:
         for name in ("host_ed25519", "host_ed25519.pub"):
             (self.dir / name).unlink(missing_ok=True)
         run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "android-qa", "-f", str(self.dir / "host_ed25519")])
-        self.fingerprint = run(["ssh-keygen", "-lf", str(self.dir / "host_ed25519.pub")]).split()[1]
+        key_type = (self.dir / "host_ed25519.pub").read_text().split()[0]
+        fingerprint = run(["ssh-keygen", "-lf", str(self.dir / "host_ed25519.pub")]).split()[1]
+        self.pin = f"{key_type} {fingerprint}"
 
     def start(self):
         self.process = subprocess.Popen(
@@ -219,7 +221,7 @@ def check_terminal_key(device):
 
 def trust(device, sshd):
     device.wait("First connection to the host. It offers this key:")
-    device.wait(sshd.fingerprint)
+    device.wait(sshd.pin)
     device.tap("Trust this key")
     ready(device)
 
@@ -231,15 +233,15 @@ def host_flows(device, sshd):
     trust(device, sshd)
 
     log("hosts: changed key")
-    old = sshd.fingerprint
+    old = sshd.pin
     sshd.stop()
     sshd.new_host_key()
     logins = sshd.logins()
     sshd.start()
     check_terminal_key(device)
     device.wait("The key of the host changed. Nothing was sent to it.", timeout=60)
-    device.find(lambda text: f"Trusted: {old}" in text and f"Offered: {sshd.fingerprint}" in text,
-                "the trusted and the offered fingerprints")
+    device.find(lambda text: f"Trusted: {old}" in text and f"Offered: {sshd.pin}" in text,
+                "the trusted and the offered keys")
     if sshd.logins() != logins:
         raise Failure("the phone logged in to a host whose key changed")
 
@@ -248,7 +250,7 @@ def host_flows(device, sshd):
     device.tap("Forget the host key…")
     device.tap("Forget")
     device.wait("The host key is forgotten; the next connection shows the key the host offers.")
-    device.absent(lambda text: text.startswith("host key SHA256:"), "the forgotten host key")
+    device.absent(lambda text: text.startswith("host key ssh-"), "the forgotten host key")
     device.tap("Back")
     device.wait("Edit")
 
@@ -349,7 +351,7 @@ def jump_flows(device, sshd, jump):
     log("jump: trust both hops")
     check_terminal_key(device)
     device.wait("First connection to the jump host. It offers this key:", timeout=60)
-    device.wait(jump.fingerprint)
+    device.wait(jump.pin)
     device.tap("Trust this key")
     trust(device, sshd)
 

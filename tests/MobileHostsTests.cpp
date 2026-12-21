@@ -24,8 +24,8 @@ using mobile::HostEndpoint;
 using mobile::HostsList;
 using mobile::Hop;
 
-constexpr std::string_view kPinA = "SHA256:aOfqPT+mHMrfDcG/ifwVW4NY3L6hOeUICZ8Y7LRpxms";
-constexpr std::string_view kPinB = "SHA256:PCXWlX5P9eRIoIqz6iZ/iIrN3ZJb8xidY9YVt+lcMy0";
+constexpr std::string_view kPinA = "ssh-ed25519 SHA256:aOfqPT+mHMrfDcG/ifwVW4NY3L6hOeUICZ8Y7LRpxms";
+constexpr std::string_view kPinB = "ssh-ed25519 SHA256:PCXWlX5P9eRIoIqz6iZ/iIrN3ZJb8xidY9YVt+lcMy0";
 constexpr std::string_view kTerminalKey =
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBCMvLfvNoLXZT6E2mLceopBSsL14yy3GRPymOHVlkTw";
 constexpr std::string_view kBackgroundKey =
@@ -208,8 +208,15 @@ void TestAPinnedKeyIsReplacedOnlyAfterItIsForgotten() {
   Expect(!mobile::PinHostKey(list, IdOf('1'), Hop::Jump, kPinB).empty(), "a host with no jump host has no jump pin");
   Expect(!mobile::PinHostKey(list, IdOf('7'), Hop::Target, kPinB).empty(), "an unknown host cannot be pinned");
   Expect(mobile::ForgetHostKey(list, IdOf('2'), Hop::Jump).empty() &&
-             mobile::PinHostKey(list, IdOf('2'), Hop::Jump, "SHA256:short").size() > 0,
+             mobile::PinHostKey(list, IdOf('2'), Hop::Jump, "ssh-ed25519 SHA256:short").size() > 0,
          "a pin must be a SHA256 fingerprint");
+  Expect(!mobile::PinHostKey(list, IdOf('2'), Hop::Jump, kPinA.substr(kPinA.find(' ') + 1)).empty(),
+         "with the key's type in front of it: a bare fingerprint cannot say which key to ask for");
+  Expect(!mobile::PinHostKey(list, IdOf('2'), Hop::Jump, "ssh-dss" + std::string(kPinA.substr(kPinA.find(' ')))).empty(),
+         "and a type a host key can have");
+  Expect(mobile::PinHostKey(list, IdOf('2'), Hop::Jump, "ecdsa-sha2-nistp256" + std::string(kPinA.substr(kPinA.find(' '))))
+             .empty(),
+         "an ECDSA host key is pinned with its curve");
 }
 
 void TestAHostIsCheckedBeforeItIsSaved() {

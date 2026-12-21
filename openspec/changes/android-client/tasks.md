@@ -57,7 +57,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 - [ ] 4.4 Open with a size claim; rotate and resize; background and foreground the app
 - [ ] 4.5 New terminal (root or home, login shell or saved command) and close with a question
 - [ ] 4.6 Drop, network change and reattach without losing output
-- [ ] 4.6a The pinned host key records its type with its fingerprint, and the link offers that type first (SSH_OPTIONS_HOSTKEYS), so a host that adds a key type is not reported as changed; the first-connection text names the offered type's file. Phone only: the desktop uses OpenSSH's known_hosts, which is keyed by type (from ConnectBot's per-algorithm known hosts)
+- [x] 4.6a The pinned host key records its type with its fingerprint, and the link offers that type first (SSH_OPTIONS_HOSTKEYS), so a host that adds a key type is not reported as changed; the first-connection text names the offered type's file. Phone only: the desktop uses OpenSSH's known_hosts, which is keyed by type (from ConnectBot's per-algorithm known hosts)
 - [ ] 4.7 Attention: the setting, the foreground service, one notification per terminal, the same marks in the list; battery measured over a working day and recorded
   - The UI counts as visible by ProcessLifecycleOwner start/stop, not by service binding; a bell or attention mark on the visible terminal is 4.3a's haptic, elsewhere a notification
   - One notification per terminal, tagged by terminal, alerting once, private with a public version, grouped under a summary, with Mark seen and Mute; rebuilt from the posted notifications after a process restart

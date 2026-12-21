@@ -156,8 +156,10 @@ private fun CheckResult(state: CheckState, onTrust: (HostKeyRefusal, KeyKind) ->
                 refusal != null && refusal.pinned.isEmpty() -> {
                     Line("First connection to ${hopName(refusal.hop)}. It offers this key:")
                     CodeBlock(refusal.offered)
-                    Line("Compare it with what this shows when run on that machine:", Tone.Muted, small = true)
-                    CodeBlock("ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub")
+                    if (refusal.offeredFile.isNotEmpty()) {
+                        Line("Compare it with what this shows when run on that machine:", Tone.Muted, small = true)
+                        CodeBlock("ssh-keygen -lf ${refusal.offeredFile}")
+                    }
                     PrimaryAction("Trust this key") { onTrust(refusal, state.kind) }
                 }
                 refusal != null -> {

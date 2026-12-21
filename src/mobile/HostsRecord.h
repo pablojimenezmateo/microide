@@ -40,12 +40,19 @@ enum class Hop : std::uint8_t { Target, Jump };
 inline constexpr std::size_t kMaxHosts = 256;
 
 std::string HostProblem(const Host& host);
-bool IsHostKeyFingerprint(std::string_view text);
+struct HostKeyType {
+  std::string_view name;
+  std::string_view algorithms;
+  std::string_view public_file;
+};
+
+const HostKeyType* FindHostKeyType(std::string_view name);
+const HostKeyType* PinnedKeyType(std::string_view pin);
 
 const Host* FindHost(const HostsList& list, std::string_view id);
 std::string PutHost(HostsList& list, Host host);
 bool RemoveHost(HostsList& list, std::string_view id);
-std::string PinHostKey(HostsList& list, std::string_view id, Hop hop, std::string_view fingerprint);
+std::string PinHostKey(HostsList& list, std::string_view id, Hop hop, std::string_view pin);
 std::string ForgetHostKey(HostsList& list, std::string_view id, Hop hop);
 
 bool EncodeHostsRecord(const HostsList& list, std::vector<std::byte>* out);

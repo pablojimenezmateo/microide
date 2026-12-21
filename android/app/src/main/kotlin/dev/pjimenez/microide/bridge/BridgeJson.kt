@@ -52,6 +52,11 @@ internal fun keyCheckFrom(json: JSONObject): KeyCheck =
         protocol = json.getInt("protocol"),
         release = json.getString("release"),
         hostKey = json.objectOrNull("host_key")?.let {
-            HostKeyRefusal(Hop.entries.first { hop -> hop.wire == it.getString("hop") }, it.getString("pinned"), it.getString("offered"))
+            HostKeyRefusal(
+                Hop.entries.first { hop -> hop.wire == it.getString("hop") },
+                it.getString("pinned"),
+                it.getString("offered"),
+                it.getString("offered_file"),
+            )
         },
     )

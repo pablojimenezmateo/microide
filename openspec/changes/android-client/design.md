@@ -525,11 +525,14 @@ and changing its window each ask for an unlock first.
 
 ### Host keys
 
-A pin is the host key's SHA-256 fingerprint as `ssh-keygen -l` prints it. It is
-checked at each hop (the jump host, then the host) before any authentication; a
-refusal names the hop, the pinned and the offered fingerprint, and nothing is
-sent. An unpinned hop is refused the same way, with an empty pinned fingerprint,
-and the app offers to trust the offered key. A pin is replaced only after it is
+A pin is the host key's type and its SHA-256 fingerprint as `ssh-keygen -l`
+prints it (`ssh-ed25519 SHA256:…`). The link asks a pinned hop for the pinned
+type first, so a host that also has a key of another type is not reported as
+changed. It is checked at each hop (the jump host, then the host) before any
+authentication; a refusal names the hop, the pinned and the offered key, and
+the file that holds the offered type of key on the host, and nothing is sent.
+An unpinned hop is refused the same way, with an empty pinned key, and the app
+offers to trust the offered key. A pin is replaced only after it is
 forgotten, and editing a host keeps a hop's pin only while its address and port
 stay the same.
 

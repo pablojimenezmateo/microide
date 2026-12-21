@@ -19,7 +19,7 @@ data class Host(
 
 data class SavedKey(val publicKey: String, val keystoreKey: String)
 
-data class HostKeyRefusal(val hop: Hop, val pinned: String, val offered: String)
+data class HostKeyRefusal(val hop: Hop, val pinned: String, val offered: String, val offeredFile: String)
 
 data class KeyCheck(
     val outcome: String,

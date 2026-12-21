@@ -1,6 +1,7 @@
 #include "mobile/HostsRecord.h"
 
 #include <algorithm>
+#include <array>
 #include <utility>
 
 #include "persistence/PersistedRecord.h"
@@ -25,6 +26,30 @@ constexpr std::size_t kMaxNameBytes = 100;
 constexpr std::size_t kHostIdHexDigits = 32;
 constexpr std::string_view kFingerprintPrefix = "SHA256:";
 constexpr std::size_t kFingerprintDigits = 43;
+
+constexpr std::array kHostKeyTypes{
+    HostKeyType{.name = "ssh-ed25519", .algorithms = "ssh-ed25519", .public_file = "/etc/ssh/ssh_host_ed25519_key.pub"},
+    HostKeyType{.name = "ecdsa-sha2-nistp256",
+                .algorithms = "ecdsa-sha2-nistp256",
+                .public_file = "/etc/ssh/ssh_host_ecdsa_key.pub"},
+    HostKeyType{.name = "ecdsa-sha2-nistp384",
+                .algorithms = "ecdsa-sha2-nistp384",
+                .public_file = "/etc/ssh/ssh_host_ecdsa_key.pub"},
+    HostKeyType{.name = "ecdsa-sha2-nistp521",
+                .algorithms = "ecdsa-sha2-nistp521",
+                .public_file = "/etc/ssh/ssh_host_ecdsa_key.pub"},
+    HostKeyType{.name = "ssh-rsa", .algorithms = "rsa-sha2-512,rsa-sha2-256", .public_file = "/etc/ssh/ssh_host_rsa_key.pub"},
+};
+
+bool IsSha256Fingerprint(std::string_view text) {
+  if (!text.starts_with(kFingerprintPrefix)) {
+    return false;
+  }
+  const std::string_view digits = text.substr(kFingerprintPrefix.size());
+  return digits.size() == kFingerprintDigits && std::all_of(digits.begin(), digits.end(), [](char c) {
+           return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '+' || c == '/';
+         });
+}
 
 bool IsControl(char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7f; }
 
@@ -55,8 +80,8 @@ std::string EndpointProblem(const HostEndpoint& endpoint, std::string_view what)
   if (!IsPlainToken(endpoint.user, kMaxUserBytes)) {
     return std::string(what) + " user name is empty or holds a space or a control character";
   }
-  if (!endpoint.pinned_key.empty() && !IsHostKeyFingerprint(endpoint.pinned_key)) {
-    return std::string(what) + " pinned key is not a SHA256 fingerprint";
+  if (!endpoint.pinned_key.empty() && PinnedKeyType(endpoint.pinned_key) == nullptr) {
+    return std::string(what) + " pinned key is not a key type and its SHA256 fingerprint";
   }
   return {};
 }
@@ -124,14 +149,18 @@ bool IsConsistent(const HostsList& list) {
 
 }
 
-bool IsHostKeyFingerprint(std::string_view text) {
-  if (!text.starts_with(kFingerprintPrefix)) {
-    return false;
+const HostKeyType* FindHostKeyType(std::string_view name) {
+  const auto found =
+      std::find_if(kHostKeyTypes.begin(), kHostKeyTypes.end(), [name](const HostKeyType& type) { return type.name == name; });
+  return found != kHostKeyTypes.end() ? &*found : nullptr;
+}
+
+const HostKeyType* PinnedKeyType(std::string_view pin) {
+  const std::size_t space = pin.find(' ');
+  if (space == std::string_view::npos || !IsSha256Fingerprint(pin.substr(space + 1))) {
+    return nullptr;
   }
-  const std::string_view digits = text.substr(kFingerprintPrefix.size());
-  return digits.size() == kFingerprintDigits && std::all_of(digits.begin(), digits.end(), [](char c) {
-           return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '+' || c == '/';
-         });
+  return FindHostKeyType(pin.substr(0, space));
 }
 
 std::string HostProblem(const Host& host) {
@@ -186,19 +215,19 @@ bool RemoveHost(HostsList& list, std::string_view id) {
   return std::erase_if(list.hosts, [id](const Host& host) { return host.id == id; }) != 0;
 }
 
-std::string PinHostKey(HostsList& list, std::string_view id, Hop hop, std::string_view fingerprint) {
+std::string PinHostKey(HostsList& list, std::string_view id, Hop hop, std::string_view pin) {
   Host* host = FindMutableHost(list, id);
   HostEndpoint* endpoint = host != nullptr ? EndpointAt(*host, hop) : nullptr;
   if (endpoint == nullptr) {
     return hop == Hop::Jump && host != nullptr ? "The host has no jump host" : "No such host";
   }
-  if (!IsHostKeyFingerprint(fingerprint)) {
-    return "Not a SHA256 host key fingerprint";
+  if (PinnedKeyType(pin) == nullptr) {
+    return "Not a host key type and its SHA256 fingerprint";
   }
   if (!endpoint->pinned_key.empty()) {
     return "A key is already pinned; forget it in the host's settings first";
   }
-  endpoint->pinned_key = std::string(fingerprint);
+  endpoint->pinned_key = std::string(pin);
   return {};
 }
 

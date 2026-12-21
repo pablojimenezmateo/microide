@@ -12,6 +12,8 @@
 #include <functional>
 #include <netdb.h>
 #include <poll.h>
+#include <string>
+#include <string_view>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -28,12 +30,7 @@ struct KeyFree {
 };
 using KeyHandle = std::unique_ptr<std::remove_pointer_t<ssh_key>, KeyFree>;
 
-std::string OfferedFingerprint(ssh_session session) {
-  ssh_key raw = nullptr;
-  if (ssh_get_server_publickey(session, &raw) != SSH_OK) {
-    return {};
-  }
-  const KeyHandle key(raw);
+std::string Fingerprint(const KeyHandle& key) {
   unsigned char* hash = nullptr;
   std::size_t hash_length = 0;
   if (ssh_get_publickey_hash(key.get(), SSH_PUBLICKEY_HASH_SHA256, &hash, &hash_length) != SSH_OK) {
@@ -50,11 +47,23 @@ std::string OfferedFingerprint(ssh_session session) {
 }
 
 std::optional<HostKeyRefusal> RefuseUnlessPinned(ssh_session session, Hop hop, const std::string& pinned) {
-  std::string offered = OfferedFingerprint(session);
-  if (!pinned.empty() && offered == pinned) {
+  HostKeyRefusal refusal{.hop = hop, .pinned = pinned};
+  ssh_key raw = nullptr;
+  if (ssh_get_server_publickey(session, &raw) == SSH_OK) {
+    const KeyHandle key(raw);
+    const char* named = ssh_key_type_to_char(ssh_key_type(key.get()));
+    const std::string_view type = named != nullptr ? named : "";
+    if (const std::string fingerprint = Fingerprint(key); !fingerprint.empty()) {
+      refusal.offered = std::string(type) + " " + fingerprint;
+    }
+    if (const HostKeyType* known = FindHostKeyType(type)) {
+      refusal.offered_file = std::string(known->public_file);
+    }
+  }
+  if (!pinned.empty() && refusal.offered == pinned) {
     return std::nullopt;
   }
-  return HostKeyRefusal{.hop = hop, .pinned = pinned, .offered = std::move(offered)};
+  return refusal;
 }
 
 void SetEndpoint(ssh_session session, const HostEndpoint& endpoint) {
@@ -64,6 +73,10 @@ void SetEndpoint(ssh_session session, const HostEndpoint& endpoint) {
   ssh_options_set(session, SSH_OPTIONS_HOST, endpoint.address.c_str());
   ssh_options_set(session, SSH_OPTIONS_PORT, &port);
   ssh_options_set(session, SSH_OPTIONS_USER, endpoint.user.c_str());
+  if (const HostKeyType* pinned = PinnedKeyType(endpoint.pinned_key)) {
+    const std::string first = "^" + std::string(pinned->algorithms);
+    ssh_options_set(session, SSH_OPTIONS_HOSTKEYS, first.c_str());
+  }
 }
 
 class Deadline {

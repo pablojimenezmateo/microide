@@ -26,6 +26,7 @@
 #include <thread>
 #include <tuple>
 #include <variant>
+#include <utility>
 #include <vector>
 
 #include "mobile/HostsRecord.h"
@@ -109,14 +110,20 @@ std::uint16_t FreeLoopbackPort() {
 
 class Sshd {
  public:
-  Sshd(const fs::path& dir, const std::string& extra_config) : dir_(dir), home_(dir / "home") {
+  Sshd(const fs::path& dir, const std::string& extra_config, std::vector<std::string> key_types = {"ed25519"})
+      : dir_(dir), home_(dir / "home"), key_types_(std::move(key_types)) {
     fs::create_directories(home_);
     fs::permissions(dir_.parent_path(), fs::perms::owner_all, fs::perm_options::replace);
     fs::permissions(dir_, fs::perms::owner_all, fs::perm_options::replace);
     fs::permissions(home_, fs::perms::owner_all, fs::perm_options::replace);
-    Run({"ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", (dir_ / "host_ed25519").string()});
-    const std::string listed = Run({"ssh-keygen", "-lf", (dir_ / "host_ed25519.pub").string()});
-    fingerprint_ = listed.substr(listed.find(' ') + 1, listed.find(' ', listed.find(' ') + 1) - listed.find(' ') - 1);
+    for (const std::string& type : key_types_) {
+      const fs::path key = dir_ / ("host_" + type);
+      Run({"ssh-keygen", "-q", "-t", type, "-N", "", "-f", key.string()});
+      const std::string listed = Run({"ssh-keygen", "-lf", key.string() + ".pub"});
+      const std::string public_key = util::ReadTextFile(key.string() + ".pub").value_or("");
+      pins_.push_back(public_key.substr(0, public_key.find(' ')) + " " +
+                      listed.substr(listed.find(' ') + 1, listed.find(' ', listed.find(' ') + 1) - listed.find(' ') - 1));
+    }
     WriteFile(dir_ / "authorized_keys", "");
     for (int attempt = 0; attempt < kStartAttempts && pid_ < 0; ++attempt) {
       Start(extra_config);
@@ -132,7 +139,7 @@ class Sshd {
   Sshd& operator=(const Sshd&) = delete;
 
   std::uint16_t port() const { return port_; }
-  const std::string& fingerprint() const { return fingerprint_; }
+  const std::string& pin(std::size_t key = 0) const { return pins_.at(key); }
   const fs::path& home() const { return home_; }
   void Authorize(const std::string& block) const { WriteFile(dir_ / "authorized_keys", block); }
   fs::path InstalledServer() const { return home_ / ".local/share/microide/server/microide-server"; }
@@ -182,8 +189,12 @@ class Sshd {
   void Start(const std::string& extra_config) {
     port_ = FreeLoopbackPort();
     const passwd* user = ::getpwuid(::getuid());
-    WriteFile(dir_ / "sshd_config", "ListenAddress 127.0.0.1\nPort " + std::to_string(port_) + "\nHostKey " +
-                                       (dir_ / "host_ed25519").string() + "\nAuthorizedKeysFile " +
+    std::string host_keys;
+    for (const std::string& type : key_types_) {
+      host_keys += "HostKey " + (dir_ / ("host_" + type)).string() + "\n";
+    }
+    WriteFile(dir_ / "sshd_config", "ListenAddress 127.0.0.1\nPort " + std::to_string(port_) + "\n" + host_keys +
+                                       "AuthorizedKeysFile " +
                                        (dir_ / "authorized_keys").string() + "\nAllowUsers " + user->pw_name +
                                        "\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n"
                                        "PubkeyAuthentication yes\nStrictModes no\nUsePAM no\nPidFile " +
@@ -218,14 +229,15 @@ class Sshd {
   fs::path dir_;
   fs::path home_;
   std::uint16_t port_ = 0;
-  std::string fingerprint_;
+  std::vector<std::string> key_types_;
+  std::vector<std::string> pins_;
   pid_t pid_ = -1;
 };
 
 class Fixture {
  public:
-  Fixture()
-      : target_(temp_.path() / "t", "AllowTcpForwarding no\n"),
+  explicit Fixture(std::vector<std::string> target_key_types = {"ed25519"})
+      : target_(temp_.path() / "t", "AllowTcpForwarding no\n", std::move(target_key_types)),
         jump_(temp_.path() / "j", "") {
     for (const char* kind : {"terminal", "background"}) {
       const JsonValue made =
@@ -309,14 +321,29 @@ void TestANewHostIsRefusedWithItsFingerprintShown() {
   const JsonValue check = fixture.Check(id);
   Expect(check["outcome"].AsString() == "host-key-refused", "an unpinned host is refused: " + check["message"].AsString());
   Expect(check["host_key"]["hop"].AsString() == "target" && check["host_key"]["pinned"].AsString().empty() &&
-             check["host_key"]["offered"].AsString() == fixture.target().fingerprint(),
-         "with the fingerprint ssh-keygen shows for the host's key: " + check["host_key"]["offered"].AsString());
+             check["host_key"]["offered"].AsString() == fixture.target().pin(),
+         "with the key's type and the fingerprint ssh-keygen shows for it: " + check["host_key"]["offered"].AsString());
+  Expect(check["host_key"]["offered_file"].AsString() == "/etc/ssh/ssh_host_ed25519_key.pub",
+         "and the file that holds that type of key on the host: " + check["host_key"]["offered_file"].AsString());
+}
+
+void TestAHostPinnedOnItsSecondKeyTypeIsOfferedThatTypeFirst() {
+  Fixture fixture({"ed25519", "ecdsa"});
+  const std::string id = fixture.AddHost(false);
+  const JsonValue first = fixture.Check(id);
+  Expect(first["host_key"]["offered"].AsString() == fixture.target().pin(0),
+         "unpinned, the host's default key type is offered: " + first["host_key"]["offered"].AsString());
+  Expect(fixture.Pin(id, "target", fixture.target().pin(1))["ok"].AsBool(), "the user pins the host's other key");
+  const JsonValue check = fixture.Check(id);
+  Expect(check["ready"].AsBool(),
+         "the link asks for the pinned type first, so a host with more than one key type is not reported as "
+         "changed: " + check["message"].AsString() + " " + util::SerializeJson(check["host_key"]));
 }
 
 void TestAPinnedHostAnswersHelloWithTheTerminalKey() {
   Fixture fixture;
   const std::string id = fixture.AddHost(false);
-  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the user accepts the key");
+  Expect(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(), "the user accepts the key");
   const JsonValue check = fixture.Check(id);
   Expect(check["ready"].AsBool(), "the terminal key reaches the server: " + check["message"].AsString() + " " +
                                       check["exit"]["stderr"].AsString());
@@ -330,13 +357,13 @@ void TestAPinnedHostAnswersHelloWithTheTerminalKey() {
 void TestAChangedHostKeyIsRefusedWithBothFingerprints() {
   Fixture fixture;
   const std::string id = fixture.AddHost(false);
-  const std::string old_key = "SHA256:aOfqPT+mHMrfDcG/ifwVW4NY3L6hOeUICZ8Y7LRpxms";
+  const std::string old_key = "ssh-ed25519 SHA256:aOfqPT+mHMrfDcG/ifwVW4NY3L6hOeUICZ8Y7LRpxms";
   Expect(fixture.Pin(id, "target", old_key)["ok"].AsBool(), "a key is pinned");
   const JsonValue check = fixture.Check(id);
   Expect(check["outcome"].AsString() == "host-key-refused" && check["host_key"]["pinned"].AsString() == old_key &&
-             check["host_key"]["offered"].AsString() == fixture.target().fingerprint(),
+             check["host_key"]["offered"].AsString() == fixture.target().pin(),
          "a host whose key changed is refused, naming the pinned key and the offered one");
-  Expect(!fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(),
+  Expect(!fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(),
          "and the new key cannot be pinned over the old one");
   const std::string log = util::ReadTextFile(fixture.target().home().parent_path() / "sshd.log").value_or("");
   Expect(log.find("Accepted publickey") == std::string::npos, "nothing was authenticated to the changed host:\n" + log);
@@ -345,13 +372,13 @@ void TestAChangedHostKeyIsRefusedWithBothFingerprints() {
 void TestAHostBehindAJumpHostAnswersHello() {
   Fixture fixture;
   const std::string id = fixture.AddHost(true);
-  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  Expect(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(), "the host's key is pinned");
   const JsonValue unpinned_jump = fixture.Check(id);
   Expect(unpinned_jump["outcome"].AsString() == "host-key-refused" &&
              unpinned_jump["host_key"]["hop"].AsString() == "jump" &&
-             unpinned_jump["host_key"]["offered"].AsString() == fixture.jump().fingerprint(),
+             unpinned_jump["host_key"]["offered"].AsString() == fixture.jump().pin(),
          "an unpinned jump host is refused first, with its own fingerprint");
-  Expect(fixture.Pin(id, "jump", fixture.jump().fingerprint())["ok"].AsBool(), "the jump host's key is pinned");
+  Expect(fixture.Pin(id, "jump", fixture.jump().pin())["ok"].AsBool(), "the jump host's key is pinned");
   const JsonValue check = fixture.Check(id);
   Expect(check["ready"].AsBool(), "the host behind the jump host answers hello: " + check["message"].AsString());
   const std::string jump_log = util::ReadTextFile(fixture.jump().home().parent_path() / "sshd.log").value_or("");
@@ -476,8 +503,8 @@ platform::SubprocessResult SshToJump(const Fixture& fixture, const fs::path& key
 void TestTheJumpHostOnlyForwardsToItsHost() {
   Fixture fixture;
   const std::string id = fixture.AddHost(true);
-  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool() &&
-             fixture.Pin(id, "jump", fixture.jump().fingerprint())["ok"].AsBool(),
+  Expect(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool() &&
+             fixture.Pin(id, "jump", fixture.jump().pin())["ok"].AsBool(),
          "both hops are pinned");
   const JsonValue terminal = fixture.Check(id, "terminal");
   Expect(terminal["ready"].AsBool(), "the terminal key reaches the host through the jump: " + terminal["message"].AsString());
@@ -520,7 +547,7 @@ void TestTheJumpHostOnlyForwardsToItsHost() {
 void TestTheBackgroundKeyRunsOnlyTheForcedCommand() {
   Fixture fixture;
   const std::string id = fixture.AddHost(false);
-  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  Expect(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(), "the host's key is pinned");
   std::string error;
   const std::optional<mobile::HostsList> list = mobile::LoadHosts(fixture.hosts(), &error);
   const mobile::Host& host = list->hosts.front();
@@ -539,7 +566,7 @@ void TestTheBackgroundKeyRunsOnlyTheForcedCommand() {
 void TestANewUnlockWindowRewrapsTheSameKey() {
   Fixture fixture;
   const std::string id = fixture.AddHost(false);
-  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  Expect(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(), "the host's key is pinned");
   const std::string private_key(fixture.UnwrappedKey("terminal").view());
   Wrapper next{.locked = true, .mask = 0x33};
   const std::string keys = fixture.keys();
@@ -567,7 +594,7 @@ void TestANewUnlockWindowRewrapsTheSameKey() {
 void TestAKeyTheHostDoesNotKnowIsRefused() {
   Fixture fixture;
   const std::string id = fixture.AddHost(false);
-  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  Expect(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(), "the host's key is pinned");
   fixture.target().Authorize("");
   const JsonValue check = fixture.Check(id);
   Expect(check["outcome"].AsString() == "key-refused", "a key the host does not list is refused: " +
@@ -579,7 +606,7 @@ void TestAKeyTheHostDoesNotKnowIsRefused() {
 void TestAHostWithNoServerIsReportedAsSuch() {
   Fixture fixture;
   const std::string id = fixture.AddHost(false);
-  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  Expect(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(), "the host's key is pinned");
   fs::remove(fixture.target().InstalledServer());
   const JsonValue check = fixture.Check(id);
   Expect(check["outcome"].AsString() == "no-server" && check["exit"]["code"].AsInt() == 127,
@@ -591,7 +618,7 @@ void TestAHostWithNoServerIsReportedAsSuch() {
 void TestAServerThatCannotStartSaysWhy() {
   Fixture fixture;
   const std::string id = fixture.AddHost(false);
-  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  Expect(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(), "the host's key is pinned");
   fs::remove(fixture.target().InstalledServer());
   WriteFile(fixture.target().InstalledServer(), "#!/bin/sh\necho 'starting' >&2\necho 'microide-server: cannot start here' >&2\nexit 1\n");
   fs::permissions(fixture.target().InstalledServer(), fs::perms::owner_all, fs::perm_options::replace);
@@ -623,7 +650,7 @@ project::remote::RemoteStreamLink::Config LinkTo(const Fixture& fixture, const s
 void TestTheLinkReattachesItsTerminalsAfterTheConnectionDrops() {
   Fixture fixture;
   const std::string id = fixture.AddHost(false);
-  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  Expect(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(), "the host's key is pinned");
   const mobile::SecretBytes key = fixture.UnwrappedKey("terminal");
   LinkStateLog log;
   project::remote::RemoteStreamLink link(LinkTo(fixture, id, key), log.Listener());
@@ -647,7 +674,7 @@ void TestTheLinkReattachesItsTerminalsAfterTheConnectionDrops() {
 void TestTheLinkStopsAtAChangedHostKeyUntilAskedAgain() {
   Fixture fixture;
   const std::string id = fixture.AddHost(false);
-  const std::string old_key = "SHA256:aOfqPT+mHMrfDcG/ifwVW4NY3L6hOeUICZ8Y7LRpxms";
+  const std::string old_key = "ssh-ed25519 SHA256:aOfqPT+mHMrfDcG/ifwVW4NY3L6hOeUICZ8Y7LRpxms";
   Expect(fixture.Pin(id, "target", old_key)["ok"].AsBool(), "a key is pinned");
   const mobile::SecretBytes key = fixture.UnwrappedKey("terminal");
   LinkStateLog log;
@@ -660,7 +687,7 @@ void TestTheLinkStopsAtAChangedHostKeyUntilAskedAgain() {
   Expect(log.Count(LinkState::Connecting) == 1 && fixture.target().AcceptedLogins() == 0,
          "without trying again and without logging in");
   Expect(Call(mi_hosts_forget_key(fixture.hosts().c_str(), id.c_str(), "target"))["ok"].AsBool() &&
-             fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(),
+             fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(),
          "the user forgets the old key and trusts the new one");
   link.Connect();
   Expect(WaitForLinkState(log, LinkState::Ready), [&] { return "asked again, the link is ready:\n" + log.Describe(); });
@@ -717,7 +744,7 @@ class BridgeLink {
 void TestTheBridgeLinkWakesTheAppWithEachState() {
   Fixture fixture;
   const std::string id = fixture.AddHost(false);
-  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  Expect(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(), "the host's key is pinned");
   fixture.wrapper().locked = true;
   {
     BridgeLink locked(fixture, id);
@@ -780,7 +807,7 @@ std::string PhoneScreen(MiTerminal* terminal) {
 void TestThePhoneAttachesToAHostTerminalTakesItsSizeAndTypesIntoIt() {
   Fixture fixture;
   const std::string id = fixture.AddHost(false);
-  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  Expect(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(), "the host's key is pinned");
   BridgeLink link(fixture, id);
   Expect(link.WaitFor("ready")["state"].AsString() == "ready", [&] { return "the link is ready:\n" + link.Describe(); });
 
@@ -838,8 +865,8 @@ void TestAnOpenThatRunsOutOfTimeLeavesNothingRunning() {
   Fixture fixture;
   const LatencyProxy slow_jump(fixture.jump().port(), std::chrono::milliseconds(80));
   const std::string id = fixture.AddHost(true, 0, slow_jump.port());
-  Expect(fixture.Pin(id, "jump", fixture.jump().fingerprint())["ok"].AsBool() &&
-             fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(),
+  Expect(fixture.Pin(id, "jump", fixture.jump().pin())["ok"].AsBool() &&
+             fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(),
          "both keys are pinned");
   const mobile::SecretBytes key = fixture.UnwrappedKey("terminal");
   const auto started = std::chrono::steady_clock::now();
@@ -854,8 +881,8 @@ void TestAnOpenThatRunsOutOfTimeLeavesNothingRunning() {
 
 std::unique_ptr<mobile::SshStream> OpenPinnedStream(Fixture& fixture, const std::string& id, bool through_jump,
                                                     std::string_view command) {
-  Expect((!through_jump || fixture.Pin(id, "jump", fixture.jump().fingerprint())["ok"].AsBool()) &&
-             fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(),
+  Expect((!through_jump || fixture.Pin(id, "jump", fixture.jump().pin())["ok"].AsBool()) &&
+             fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(),
          "the keys are pinned");
   const mobile::SecretBytes key = fixture.UnwrappedKey("terminal");
   auto opened = mobile::OpenExecStream(SavedHost(fixture, id), key, command, mobile::kOpenBudget,
@@ -1020,7 +1047,7 @@ void TestALinkEndsAnAttemptAHostNeverAnswers() {
   const BlackHole silent(BlackHole::Kind::NeverSpeaks);
   ExpectALinkEndsAnAttemptTheHostNeverAnswers(fixture, fixture.AddHost(false, silent.port()), "a silent host");
   const std::string id = fixture.AddHost(false);
-  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  Expect(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(), "the host's key is pinned");
   fs::remove(fixture.target().InstalledServer());
   WriteFile(fixture.target().InstalledServer(), "#!/bin/sh\nexec cat >/dev/null\n");
   fs::permissions(fixture.target().InstalledServer(), fs::perms::owner_all, fs::perm_options::replace);
@@ -1032,7 +1059,7 @@ void TestALinkEndsAnAttemptAHostBehindAJumpNeverAnswers() {
   for (const BlackHole::Kind kind : {BlackHole::Kind::DropsConnects, BlackHole::Kind::NeverSpeaks}) {
     const BlackHole hole(kind);
     const std::string id = fixture.AddHost(true, hole.port());
-    Expect(fixture.Pin(id, "jump", fixture.jump().fingerprint())["ok"].AsBool(), "the jump host's key is pinned");
+    Expect(fixture.Pin(id, "jump", fixture.jump().pin())["ok"].AsBool(), "the jump host's key is pinned");
     const char* what =
         kind == BlackHole::Kind::DropsConnects ? "dropped connects behind a jump" : "a silent host behind a jump";
     ExpectALinkEndsAnAttemptTheHostNeverAnswers(fixture, id, what);
@@ -1049,7 +1076,7 @@ void TestTheSavedKeyIsOnlyEverTheWrappedOne() {
            "which unwraps to the private key");
   }
   const std::string id = fixture.AddHost(false);
-  Expect(fixture.Pin(id, "target", fixture.target().fingerprint())["ok"].AsBool(), "the host's key is pinned");
+  Expect(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(), "the host's key is pinned");
   fixture.wrapper().locked = true;
   const JsonValue locked = fixture.Check(id);
   Expect(!locked["ok"].AsBool() && locked["error"].AsString() == "The key is locked",
@@ -1064,6 +1091,8 @@ void TestTheSavedKeyIsOnlyEverTheWrappedOne() {
 
 void RegisterMobileSshTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileSsh/ANewHostIsRefusedWithItsFingerprintShown", TestANewHostIsRefusedWithItsFingerprintShown);
+  AddTest(tests, "MobileSsh/AHostPinnedOnItsSecondKeyTypeIsOfferedThatTypeFirst",
+          TestAHostPinnedOnItsSecondKeyTypeIsOfferedThatTypeFirst);
   AddTest(tests, "MobileSsh/APinnedHostAnswersHelloWithTheTerminalKey", TestAPinnedHostAnswersHelloWithTheTerminalKey);
   AddTest(tests, "MobileSsh/AChangedHostKeyIsRefusedWithBothFingerprints",
           TestAChangedHostKeyIsRefusedWithBothFingerprints);

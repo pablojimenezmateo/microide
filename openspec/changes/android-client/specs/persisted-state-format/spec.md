@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: The phone's hosts list is a persisted record
-The companion app's hosts list SHALL be one file written by `PersistedRecordWriter` and read by `PersistedRecordReader`, with the shared header, CRC, backup and atomic replace. Its body SHALL be a schema record (tag 1, first) and one record per host (tag 2): id, name, address, port, user and pinned host-key fingerprint, an optional jump host with its own address, port, user and pin, and whether it is the notes hub.
+The companion app's hosts list SHALL be one file written by `PersistedRecordWriter` and read by `PersistedRecordReader`, with the shared header, CRC, backup and atomic replace. Its body SHALL be a schema record (tag 1, first) and one record per host (tag 2): id, name, address, port, user and pinned host key (its type and SHA-256 fingerprint), an optional jump host with its own address, port, user and pin, and whether it is the notes hub.
 
 #### Scenario: A list round-trips
 - **WHEN** the app saves a hosts list and reads it back

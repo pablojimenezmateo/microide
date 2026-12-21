@@ -18,6 +18,8 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class BridgeJsonOnTheDeviceTest {
     private val keyCheck = """{"outcome":"ready","ready":true,"message":"","protocol":7,"release":"3.1.0","host_key":null}"""
+    private val refusal =
+        """{"hop":"target","pinned":"","offered":"ssh-ed25519 SHA256:x","offered_file":"/etc/ssh/ssh_host_ed25519_key.pub"}"""
     private val terminal = """{"handle":1,"root":"/","cwd":"/srv","clients":1,"exited":false}"""
     private val host = """{"id":"h","name":"n","address":"a","port":22,"user":"u","pinned_key":"","notes_hub":false,"jump":null}"""
 
@@ -36,6 +38,13 @@ class BridgeJsonOnTheDeviceTest {
         val check = keyCheckFrom(JSONObject(keyCheck))
         assertEquals(7, check.protocol)
         assertNull(check.hostKey)
+    }
+
+    @Test
+    fun aHostKeyRefusalWithoutAnyOfItsFieldsIsAnError() {
+        val checked = { hostKey: JSONObject -> keyCheckFrom(JSONObject(keyCheck).put("host_key", hostKey)) }
+        assertEveryFieldIsRequired(refusal) { checked(it) }
+        assertEquals("/etc/ssh/ssh_host_ed25519_key.pub", checked(JSONObject(refusal)).hostKey?.offeredFile)
     }
 
     @Test
