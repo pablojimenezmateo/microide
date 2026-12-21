@@ -1142,6 +1142,24 @@ void TestAListingOwedWhileTheSyncWorksIsPaidWhenItStopsOrGoesOffline() {
   SettlesTheOwedListingWhenTheLineLeavesSyncing(SyncStatus::Idle, "Offline");
 }
 
+void TestMarksDuringAListingListOnceMoreNotOncePerMark() {
+  ServiceFixture fixture;
+  WriteFile(NotesFolder("") / "plan.md", "plan");
+  Expect(RowNamed(fixture.SettledRows(), "plan") != nullptr && fixture.Service().Listings().WatchedFolders().empty(),
+         "the place lists the root, unwatched so only the marks ask for listings");
+  const CounterDelta listings(util::PerfCounterId::NotesFolderListings);
+  for (int batch = 0; batch < 5; ++batch) {
+    WriteFile(NotesFolder("") / ("pulled" + std::to_string(batch) + ".md"), "from the hub");
+    fixture.Service().Listings().MarkStale();
+    (void)fixture.Service().Rows();
+  }
+  const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.SettledRows();
+  Expect(RowNamed(rows, "pulled0") != nullptr && RowNamed(rows, "pulled4") != nullptr,
+         "the place shows every note written before the last mark");
+  Expect(listings() == 2, "a burst of marks during one listing lists once more, not once per mark: " +
+                              std::to_string(listings()));
+}
+
 struct AttachFixture : ServiceFixture {
   std::filesystem::path note = NotesFolder("General") / "plan.md";
   std::filesystem::path attachments = NotesFolder("General") / "attachments";
@@ -2008,6 +2026,7 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
       {"NotesService/AListingOwedWhileTheSyncWorksIsPaidWhenItEnds", TestAListingOwedWhileTheSyncWorksIsPaidWhenItEnds},
       {"NotesService/AListingOwedWhileTheSyncWorksIsPaidWhenItStopsOrGoesOffline",
        TestAListingOwedWhileTheSyncWorksIsPaidWhenItStopsOrGoesOffline},
+      {"NotesService/MarksDuringAListingListOnceMoreNotOncePerMark", TestMarksDuringAListingListOnceMoreNotOncePerMark},
       {"NotesService/TheFinderFindsWhatTheFilterFindsInItsOrder", TestTheFinderFindsWhatTheFilterFindsInItsOrder},
       {"NotesService/AnEmptyFinderQueryListsTheMostRecentNotes", TestAnEmptyFinderQueryListsTheMostRecentNotes},
       {"NotesService/TheFinderAndTheFilterNeverMoveEachOther", TestTheFinderAndTheFilterNeverMoveEachOther},

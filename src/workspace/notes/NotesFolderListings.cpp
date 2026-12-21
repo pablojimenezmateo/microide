@@ -145,7 +145,11 @@ void NotesFolderListings::Rescan() {
     return std::ranges::find(reachable, entry.first) == reachable.end();
   });
   for (const std::string& folder : reachable) {
-    Load(folder);
+    FolderState& state = folders_[folder];
+    state.stale = true;
+    if (!state.loading) {
+      Load(folder);
+    }
   }
   util::InvokeIfSet(inputs_.rescanned);
 }
@@ -184,9 +188,7 @@ void NotesFolderListings::MarkStale() {
     return;
   }
   for (auto& [folder, state] : folders_) {
-    state.generation = ++generation_;
     state.stale = true;
-    state.loading = false;
   }
 }
 
@@ -212,6 +214,7 @@ void NotesFolderListings::ForEachLoaded(
 void NotesFolderListings::Load(const std::string& folder) {
   FolderState& state = folders_[folder];
   state.loading = true;
+  state.stale = false;
   const std::uint64_t generation = state.generation = ++generation_;
   BeginGuardedNotesWork(writes_, alive_,
                         [this, list = inputs_.list_folder, folder_path = notes::FolderPath(notes::NotesRoot(), folder),
@@ -226,7 +229,6 @@ void NotesFolderListings::Load(const std::string& folder) {
                             const bool changed = !state->second.loaded || state->second.listing != found;
                             state->second.listing = std::move(found);
                             state->second.loaded = true;
-                            state->second.stale = false;
                             state->second.loading = false;
                             if (changed) {
                               util::InvokeIfSet(inputs_.changed);
