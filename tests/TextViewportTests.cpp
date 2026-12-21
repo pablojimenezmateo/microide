@@ -5148,6 +5148,24 @@ void TestASaveWrittenWhileTheBufferMovedOnLeavesItDirtyAndUndoFindsTheSavedText(
          "and the buffer is back at the saved text, clean");
 }
 
+void TestTwoSavesOfOneSnapshotThatConvertEndingsLeaveNoCleanPointBeforeTheConversion() {
+  const std::filesystem::path path = WriteScratchFile("async-endings.txt", "one\r\ntwo\r\n");
+  TextViewport view;
+  Expect(view.OpenFile(path), "the file opens");
+  view.SetSaveLineEnding(microide::util::LineEnding::LF);
+  view.InsertText("x");
+  std::optional<TextViewport::PreparedSave> first = view.PrepareSave();
+  std::optional<TextViewport::PreparedSave> second = view.PrepareSave();
+  Expect(view.ApplyWrittenSave(*first, TextViewport::WritePreparedSave(*first, microide::project::LocalFileWriteGate())),
+         "the first write lands");
+  Expect(view.ApplyWrittenSave(*second, TextViewport::WritePreparedSave(*second, microide::project::LocalFileWriteGate())),
+         "the second write lands");
+  Expect(microide::util::ReadTextFile(path).value_or("") == "xone\ntwo\n", "the file holds LF endings");
+  Expect(!view.dirty() && view.SerializeDocumentText() == "xone\ntwo\n", "the buffer is what the file holds");
+  Expect(view.Undo(), "undo the conversion");
+  Expect(view.dirty(), "the CRLF text the buffer goes back to is not what the file holds");
+}
+
 void TestASaveNormalizedWhileTheBufferMovedOnHasNoCleanPoint() {
   const std::filesystem::path path = WriteScratchFile("async-normalize.txt", "one\n");
   TextViewport view;
@@ -6499,6 +6517,8 @@ void RegisterTextViewportTests(std::vector<TestCase>& tests) {
           TestASaveWrittenWhileTheBufferMovedOnLeavesItDirtyAndUndoFindsTheSavedText);
   AddTest(tests, "TextViewportSave/ASaveNormalizedWhileTheBufferMovedOnHasNoCleanPoint",
           TestASaveNormalizedWhileTheBufferMovedOnHasNoCleanPoint);
+  AddTest(tests, "TextViewportSave/TwoSavesOfOneSnapshotThatConvertEndingsLeaveNoCleanPointBeforeTheConversion",
+          TestTwoSavesOfOneSnapshotThatConvertEndingsLeaveNoCleanPointBeforeTheConversion);
   AddTest(tests, "TextViewportSave/ASaveForADocumentThatWasReplacedDoesNotApply",
           TestASaveForADocumentThatWasReplacedDoesNotApply);
   AddTest(tests, "TextViewportUndo/ASavePointKeepsLaterTypingOutOfTheSavedEntry",

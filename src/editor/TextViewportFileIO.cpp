@@ -297,6 +297,7 @@ std::optional<TextViewport::PreparedSave> TextViewport::PrepareSave(SaveTransfor
       .snapshot = document_->lines.SnapshotDocument(),
       .line_ending = wants_transform ? save_line_ending_override_.value_or(document_->line_ending)
                                      : document_->line_ending,
+      .buffer_line_ending = document_->line_ending,
       .utf8_bom = document_->utf8_bom,
       .trim_trailing_whitespace = wants_transform && save_trim_trailing_whitespace_,
       .ensure_final_newline = wants_transform && save_ensure_final_newline_,
@@ -349,7 +350,7 @@ bool TextViewport::ApplyWrittenSave(const PreparedSave& prepared, WrittenSave wr
     return false;
   }
   const bool unchanged = content_revision() == prepared.content_revision;
-  const bool converts_endings = document_->line_ending != prepared.line_ending;
+  const bool converts_endings = prepared.buffer_line_ending != prepared.line_ending;
   const bool history_holds_endings = !converts_endings || (unchanged && SetLineEnding(prepared.line_ending));
   document_->line_ending = prepared.line_ending;
   if (unchanged && written.normalized.has_value()) {

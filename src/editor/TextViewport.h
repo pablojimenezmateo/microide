@@ -109,6 +109,7 @@ class TextViewport {
     std::filesystem::path path;
     DocumentSnapshot snapshot;
     LineEnding line_ending = LineEnding::LF;
+    LineEnding buffer_line_ending = LineEnding::LF;
     bool utf8_bom = false;
     bool trim_trailing_whitespace = false;
     bool ensure_final_newline = false;
