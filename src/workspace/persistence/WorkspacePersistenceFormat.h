@@ -14,7 +14,6 @@
 #include "editor/DocumentSnapshot.h"
 
 #include "editor/TextViewport.h"
-#include "project/NoteReminders.h"
 #include "project/ProjectId.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/git/BranchReviewPersistence.h"
@@ -150,20 +149,7 @@ struct PersistedMruState {
   std::vector<PersistedRecentFile> recent_files;
 };
 
-inline constexpr std::size_t kMaxPersistedNoteReminders = 256;
 inline constexpr std::size_t kMaxPersistedNotesExpandedFolders = 512;
-struct PersistedNoteReminder {
-  std::string note;
-  std::int64_t due = 0;
-  std::optional<project::notes::ReminderRepeat> repeat;
-  bool unseen = false;
-
-  bool operator==(const PersistedNoteReminder&) const = default;
-};
-
-struct PersistedNoteRemindersState {
-  std::vector<PersistedNoteReminder> reminders;
-};
 
 struct PersistedBreakpoint {
   std::size_t line = 0;
@@ -223,8 +209,5 @@ bool EncodeDebugStateRecord(const PersistedDebugState& state, std::vector<std::b
 bool DecodeDebugStateRecord(std::span<const std::byte> input, PersistedDebugState* state);
 bool EncodeMruRecord(const PersistedMruState& state, std::vector<std::byte>* out);
 bool DecodeMruRecord(std::span<const std::byte> input, PersistedMruState* state);
-[[nodiscard]] bool UsableNoteReminder(const PersistedNoteReminder& reminder);
-bool EncodeNoteRemindersRecord(const PersistedNoteRemindersState& state, std::vector<std::byte>* out);
-bool DecodeNoteRemindersRecord(std::span<const std::byte> input, PersistedNoteRemindersState* state);
 
 }

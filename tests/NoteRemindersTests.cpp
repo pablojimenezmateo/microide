@@ -1,9 +1,14 @@
 #include "TestRunner.h"
 #include "TestSupport.h"
 
+#include "persistence/PersistedRecord.h"
+#include "project/FileWriteGate.h"
+#include "project/NoteReminderFiles.h"
 #include "project/NoteReminders.h"
 
 #include <cstdint>
+#include <filesystem>
+#include <optional>
 #include <ctime>
 #include <string>
 #include <string_view>
@@ -263,6 +268,129 @@ void TestFirstNoteLine() {
 
 }
 
+notes::ReminderRecord Pending(std::int64_t changed) {
+  return notes::ReminderRecord{.due = 1'900'000'000, .repeat = ReminderRepeat{}, .unseen = false, .changed = changed};
+}
+
+struct ReminderField {
+  std::uint16_t tag = 0;
+  std::int64_t value = 0;
+};
+
+std::string ReminderFileOf(const std::vector<ReminderField>& fields) {
+  std::vector<std::byte> body;
+  for (const ReminderField& field : fields) {
+    Expect(persistence::AppendTaggedRecordWith(field.tag, &body,
+                                               [&] {
+                                                 persistence::PrimitiveWriter writer(&body);
+                                                 return field.tag == 1 ? writer.WriteU32(1) : writer.WriteI64(field.value);
+                                               }),
+           "the field is written");
+  }
+  std::vector<std::byte> file;
+  Expect(persistence::BuildPersistedRecordFile(body, 0, &file), "the file is framed");
+  return std::string(reinterpret_cast<const char*>(file.data()), file.size());
+}
+
+void TestAReminderFileNeedsItsDueAndChangeTimes() {
+  constexpr ReminderField kSchema{.tag = 1};
+  constexpr ReminderField kDue{.tag = 2, .value = 1'900'000'000};
+  constexpr ReminderField kChanged{.tag = 5, .value = 1'800'000'000};
+  const std::optional<notes::ReminderRecord> whole = notes::DecodeReminderFile(ReminderFileOf({kSchema, kDue, kChanged}));
+  Expect(whole.has_value() && whole->due == kDue.value && whole->changed == kChanged.value,
+         "a file with its schema, due time and change time is a reminder");
+  Expect(!notes::DecodeReminderFile(ReminderFileOf({kSchema, kChanged})).has_value(),
+         "a file without its due time is no reminder");
+  Expect(!notes::DecodeReminderFile(ReminderFileOf({kSchema, kDue})).has_value(),
+         "a file without its change time is no reminder, so no later change can lose to it by default");
+  Expect(notes::DecodeReminderFile(ReminderFileOf({kSchema, kDue, ReminderField{.tag = 40, .value = 7}, kChanged})) == whole,
+         "a field a later version adds is skipped");
+}
+
+void TestAReminderFileRoundTripsAndRefusesDamage() {
+  const notes::ReminderRecord rung{.due = 0, .repeat = std::nullopt, .unseen = true, .changed = 1'800'000'000};
+  for (const notes::ReminderRecord& record : {Pending(1'800'000'100), rung}) {
+    const std::string bytes = notes::EncodeReminderFile(record);
+    Expect(!bytes.empty() && notes::DecodeReminderFile(bytes) == record, "a reminder file reads back as written");
+    for (std::size_t cut = 0; cut < bytes.size(); ++cut) {
+      Expect(!notes::DecodeReminderFile(std::string_view(bytes).substr(0, cut)).has_value(),
+             "a truncated file is no reminder: " + std::to_string(cut));
+    }
+    std::string flipped = bytes;
+    flipped.back() = static_cast<char>(flipped.back() ^ 0x40);
+    Expect(!notes::DecodeReminderFile(flipped).has_value(), "a changed byte fails the checksum");
+  }
+  Expect(notes::EncodeReminderFile(rung) == notes::EncodeReminderFile(rung),
+         "two machines that ring one reminder write the same bytes");
+  const auto refused = [](notes::ReminderRecord record) {
+    return !notes::DecodeReminderFile(notes::EncodeReminderFile(record)).has_value();
+  };
+  Expect(refused({.due = -5, .unseen = true}) && refused({.due = 0, .unseen = false}) &&
+             refused({.due = 1'900'000'000, .repeat = ReminderRepeat{.weekdays = 0}}) &&
+             refused({.due = 0, .repeat = ReminderRepeat{}, .unseen = true}) &&
+             refused({.due = 1'900'000'000, .changed = -1}),
+         "a negative due time, a spent one-shot that is not unseen, an invalid repeat and a negative change time are "
+         "no reminder");
+  Expect(!notes::DecodeReminderFile(std::string(notes::kMaxReminderFileBytes + 1, 'x')).has_value(),
+         "an oversized file is no reminder");
+}
+
+void TestReminderPathsNameANoteInsideTheNotes() {
+  Expect(notes::ReminderFilePath("General/ideas.md") == ".reminders/General/ideas.md" &&
+             notes::ReminderNoteOf(".reminders/General/ideas.md") == "General/ideas.md" &&
+             notes::ReminderNoteOf(".reminders/plan.md") == "plan.md",
+         "a reminder file sits under .reminders at its note's path");
+  for (const std::string_view refused :
+       {".reminders/../plan.md", ".reminders/General/../../x.md", ".reminders/.sync/x.md", ".reminders/General/a.txt",
+        ".reminders/", ".reminders", "General/ideas.md", ".remindersX/plan.md", ".reminders//plan.md",
+        ".reminders/General/.hidden.md"}) {
+    Expect(!notes::ReminderNoteOf(refused).has_value(), "not a reminder file: " + std::string(refused));
+  }
+}
+
+void TestReminderFilesAreReadOneByOne() {
+  TemporaryDirectory root;
+  const std::filesystem::path notes_root = root.path();
+  project::FileWriteGate& gate = project::LocalFileWriteGate();
+  WriteFile(notes_root / "General" / "ideas.md", "ideas\n");
+  WriteFile(notes_root / "General" / "todo.md", "todo\n");
+  Expect(notes::StoreReminderFile(gate, notes_root, "General/ideas.md", Pending(1)) &&
+             notes::StoreReminderFile(gate, notes_root, "General/todo.md", Pending(2)) &&
+             notes::StoreReminderFile(gate, notes_root, "General/gone.md", Pending(3)),
+         "three reminder files are written");
+  const std::filesystem::path todo = notes_root / notes::ReminderFilePath("General/todo.md");
+  const std::string whole = ReadFile(todo);
+  WriteFile(todo, whole.substr(0, whole.size() - 3));
+  WriteFile(notes_root / ".reminders" / ".sync" / "x.md", notes::EncodeReminderFile(Pending(4)));
+  WriteFile(notes_root / ".reminders" / "General" / "notes.txt", notes::EncodeReminderFile(Pending(5)));
+  std::filesystem::create_symlink(notes_root / notes::ReminderFilePath("General/ideas.md"),
+                                  notes_root / ".reminders" / "General" / "link.md");
+  WriteFile(notes_root / "General" / "link.md", "link\n");
+  const notes::ReminderFolder folder = notes::ReadReminderFolder(notes_root);
+  Expect(folder.reminders.size() == 1 && folder.reminders[0].note == "General/ideas.md" &&
+             folder.reminders[0].record == Pending(1),
+         "ideas is restored; the truncated todo, a hidden folder, a file that is not a note's and a link are not");
+  Expect(folder.orphans == std::vector<std::string>{"General/gone.md"}, "the reminder of a deleted note is named");
+  Expect(notes::StoreReminderFile(gate, notes_root, "General/gone.md", std::nullopt) &&
+             !std::filesystem::exists(notes_root / notes::ReminderFilePath("General/gone.md")) &&
+             notes::StoreReminderFile(gate, notes_root, "General/gone.md", std::nullopt),
+         "removing a reminder file deletes it, and removing it again is no failure");
+  Expect(!notes::StoreReminderFile(gate, notes_root, "../escape.md", Pending(6)) &&
+             !std::filesystem::exists(notes_root.parent_path() / "escape.md"),
+         "a reminder is never written outside the notes folder");
+}
+
+void TestAtMost256ReminderFilesAreRead() {
+  TemporaryDirectory root;
+  for (int i = 0; i < 300; ++i) {
+    const std::string note = "n" + std::to_string(i) + ".md";
+    WriteFile(root.path() / note, "x\n");
+    WriteFile(root.path() / notes::ReminderFilePath(note), notes::EncodeReminderFile(Pending(i)));
+  }
+  const notes::ReminderFolder folder = notes::ReadReminderFolder(root.path());
+  Expect(folder.reminders.size() == notes::kMaxReminderFiles, "at most 256 reminder files are read");
+}
+
 void RegisterNoteRemindersTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NoteReminders/ClockTimesAndDays", TestClockTimesAndDays);
   AddTest(tests, "NoteReminders/Durations", TestDurations);
@@ -273,6 +401,11 @@ void RegisterNoteRemindersTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NoteReminders/ValidRepeat", TestValidRepeat);
   AddTest(tests, "NoteReminders/Labels", TestLabels);
   AddTest(tests, "NoteReminders/FirstNoteLine", TestFirstNoteLine);
+  AddTest(tests, "NoteReminders/ReminderPathsNameANoteInsideTheNotes", TestReminderPathsNameANoteInsideTheNotes);
+  AddTest(tests, "PersistedState/AReminderFileRoundTripsAndRefusesDamage", TestAReminderFileRoundTripsAndRefusesDamage);
+  AddTest(tests, "PersistedState/AReminderFileNeedsItsDueAndChangeTimes", TestAReminderFileNeedsItsDueAndChangeTimes);
+  AddTest(tests, "PersistedState/ReminderFilesAreReadOneByOne", TestReminderFilesAreReadOneByOne);
+  AddTest(tests, "PersistedState/AtMost256ReminderFilesAreRead", TestAtMost256ReminderFilesAreRead);
 }
 
 }

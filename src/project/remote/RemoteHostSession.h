@@ -89,6 +89,7 @@ class RemoteHostSession {
     std::chrono::milliseconds auth_timeout{5 * 60 * 1000};
     std::chrono::milliseconds master_probe_timeout{15000};
     std::chrono::milliseconds master_check_timeout{10000};
+    std::chrono::milliseconds master_start_timeout{30000};
     std::shared_ptr<HostPortForwards> forwards;
   };
 

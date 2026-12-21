@@ -195,6 +195,15 @@ bool NotesSyncLink::Closing() const {
   return closing_;
 }
 
+std::optional<bool> NotesSyncLink::HubLists(std::string_view path) const {
+  const std::shared_ptr<Engine> engine = CurrentEngine();
+  if (engine == nullptr || !engine->engine->status().synced_once) {
+    return std::nullopt;
+  }
+  const MirrorSyncEngine::ContentState state = engine->engine->StateOf(path);
+  return state != MirrorSyncEngine::ContentState::Unknown && state != MirrorSyncEngine::ContentState::LocalOnly;
+}
+
 std::shared_ptr<NotesSyncLink::Engine> NotesSyncLink::CurrentEngine() const {
   std::lock_guard lock(mutex_);
   return engine_;

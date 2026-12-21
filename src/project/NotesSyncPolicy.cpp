@@ -2,6 +2,7 @@
 #include "util/TextFileIO.h"
 #include "project/NotesLibrary.h"
 #include "project/NoteHistory.h"
+#include "project/NoteReminderFiles.h"
 
 #include <array>
 #include <ctime>
@@ -62,7 +63,32 @@ std::optional<std::string> MergeNoteTexts(const std::string& base, const std::st
   return compare::MergeResultText(model);
 }
 
+Settlement SettleReminderConflict(const remote::MirrorSyncEngine::ConflictSides& sides) {
+  const auto keep = [](bool local) {
+    return Settlement{.kind = local ? Settlement::Kind::KeepLocal : Settlement::Kind::TakeHost, .merged = {}};
+  };
+  const std::optional<ReminderRecord> local = sides.local.has_value() ? DecodeReminderFile(*sides.local) : std::nullopt;
+  const std::optional<ReminderRecord> host = sides.host.has_value() ? DecodeReminderFile(*sides.host) : std::nullopt;
+  if (sides.local.has_value() && !local.has_value()) {
+    return keep(false);
+  }
+  if (sides.host.has_value() && !host.has_value()) {
+    return keep(true);
+  }
+  if (local.has_value() && host.has_value()) {
+    if (local->unseen != host->unseen) {
+      return keep(!local->unseen);
+    }
+    return keep(local->changed > host->changed);
+  }
+  const bool kept_over_a_removal = !(local.has_value() ? *local : *host).unseen;
+  return keep(local.has_value() == kept_over_a_removal);
+}
+
 Settlement SettleNoteConflict(const remote::MirrorSyncEngine::ConflictSides& sides) {
+  if (ReminderNoteOf(sides.path).has_value()) {
+    return SettleReminderConflict(sides);
+  }
   if (!sides.local.has_value()) {
     return Settlement{.kind = Settlement::Kind::TakeHost, .merged = {}};
   }
@@ -120,12 +146,12 @@ remote::MirrorSyncEngine::Options NotesSyncOptions(std::string machine, std::fil
   options.policy.name_conflict_copy = [machine = std::move(machine)](std::string_view path, int attempt) {
     return ConflictCopyName(path, machine, LocalToday(), attempt);
   };
-  options.policy.trash_pulled_deletes = true;
+  options.policy.trash_pulled_delete = [](std::string_view path) { return !IsInDotFolder(path); };
   options.policy.follow_host_renames = true;
   options.policy.unreadable_state_relinks = true;
   options.policy.before_replace = [root = std::move(notes_root)](std::string_view path,
                                                                   const std::filesystem::path& file) {
-    if (!IsNoteFileName(file.filename().string())) {
+    if (!IsNoteFileName(file.filename().string()) || IsInDotFolder(path)) {
       return;
     }
     if (const std::optional<std::string> text = util::ReadTextFile(file)) {

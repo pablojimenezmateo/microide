@@ -3,10 +3,11 @@
 #include "WorkspaceShellEventHelpers.h"
 #include "render/DrawRecorder.h"
 #include "support/FlowFixture.h"
+#include "project/FileWriteGate.h"
+#include "project/NoteReminderFiles.h"
 #include "project/NoteReminders.h"
 #include "project/NotesLibrary.h"
 #include "workspace/WorkspaceProjectPresentation.h"
-#include "workspace/persistence/PersistenceService.h"
 #include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesService.h"
 
@@ -24,8 +25,6 @@ namespace notes = microide::project::notes;
 using microide::workspace::NoteReminderService;
 using microide::workspace::NotesService;
 using microide::workspace::NotificationService;
-using microide::workspace::PersistedNoteReminder;
-using microide::workspace::PersistedNoteRemindersState;
 using microide::workspace::TreeContextTargetKind;
 using ActionId = microide::workspace::WorkspaceShell::ActionId;
 using Access = microide::workspace::WorkspaceShell::TestAccess;
@@ -136,7 +135,7 @@ void TestTheRowMenuOffersRemindersAboveRename() {
   Expect(Access::ExecuteAction(fixture.flow.shell, ActionId::RemindAboutNote, {"15m"},
                                workspace::WorkspaceShell::ActionSource::ContextMenu),
          "the 15-minute preset runs");
-  const PersistedNoteReminder* reminder = fixture.Reminders().Find(fixture.Plan());
+  const NoteReminderService::Reminder* reminder = fixture.Reminders().Find(fixture.Plan());
   Expect(reminder != nullptr && reminder->due >= fixture.Now() + 15 * 60 - 2 && reminder->due <= fixture.Now() + 15 * 60,
          "the preset is the same action with a time");
   Expect(Access::IsActionEnabled(fixture.flow.shell, ActionId::RemoveNoteReminder),
@@ -234,6 +233,60 @@ void TestOpeningTheNoteFromAnywhereSeesIt() {
   }
 }
 
+void TestARestoredNoteTabLeavesItsReminderRinging() {
+  Homes homes;
+  const std::filesystem::path plan = notes::NotesRoot() / "plan.md";
+  WriteFile(plan, "\n# Ship the release\nbody\n");
+  const std::filesystem::path project = homes.dir.path() / "project";
+  WriteFile(project / "main.c", "int main;\n");
+  {
+    workspace::WorkspaceShell shell;
+    Expect(Access::OpenProjectTab(shell, project, false, false), "a project opens");
+    Access::OpenFile(shell, plan);
+    Access::SettleFileWrites(shell);
+    Access::SaveSessionState(shell);
+    Access::SaveWorkspaceSession(shell);
+  }
+  Expect(notes::StoreReminderFile(project::LocalFileWriteGate(), notes::NotesRoot(), "plan.md",
+                                  notes::ReminderRecord{.due = 1'700'000'000, .changed = 1'699'999'000}),
+         "a reminder comes due while the app is closed");
+  workspace::WorkspaceShell restored;
+  Access::SettleFileWrites(restored);
+  Expect(Access::NoteReminders(restored).UnseenCount() == 1, "the reminder rings at the launch");
+  Expect(Access::RestoreWorkspaceSession(restored), "the session with the note's tab comes back");
+  Access::SettleFileWrites(restored);
+  Expect(Access::ActiveEditor(restored).path() == plan.lexically_normal(), [&] {
+    std::string seen = "projects=" + std::to_string(Access::ProjectCount(restored)) + " root=" + Access::ProjectRoot(restored).string() + " tabs:";
+    for (const auto& tab : Access::OpenTabs(restored)) { seen += " " + tab.path.string(); }
+    return "the note's tab is restored and active: " + seen;
+  });
+  Expect(Access::NoteReminders(restored).UnseenCount() == 1,
+         "restoring the note's tab is not the user opening it: the reminder still rings");
+  Access::OpenFile(restored, plan);
+  Access::SettleFileWrites(restored);
+  Expect(Access::NoteReminders(restored).UnseenCount() == 0, "opening the note sees it");
+}
+
+void TestANoteWithAReminderIsListedOnce() {
+  ReminderFixture fixture;
+  Expect(fixture.Reminders().Set(fixture.Plan(), {.due = fixture.Now() + 3600}), "a reminder is set");
+  fixture.Settle();
+  Expect(std::filesystem::is_regular_file(notes::NotesRoot() / notes::ReminderFilePath("plan.md")),
+         "its file sits beside the notes, under the same name in a dot folder");
+  fixture.ShowPlace();
+  const auto rows_named = [&fixture](std::string_view label) {
+    return std::ranges::count_if(Access::PluginSidebarItems(fixture.flow.shell),
+                                 [label](const plugin::PluginHost::SidebarItem& item) { return item.label == label; });
+  };
+  Expect(rows_named("plan") == 1 && rows_named(notes::kRemindersFolder) == 0,
+         "the pane lists the note once and not the reminders folder");
+  Access::Notes(fixture.flow.shell).SetFilter("plan");
+  Access::FlushPendingFileReads(fixture.flow.shell);
+  fixture.Settle();
+  Expect(rows_named("plan") == 1, "searching for it finds it once");
+  Expect(notes::CountNotesUnder(notes::NotesRoot()) == 1, "the notes count counts it once");
+}
+
 void TestClosingTheToastAcknowledgesIt() {
   ReminderFixture fixture;
   fixture.ShowPlace();
@@ -252,7 +305,7 @@ void TestSnoozeFromTheToastKeepsItPending() {
   Expect(Access::ExecuteAction(fixture.flow.shell, ActionId::NotificationAction, {fixture.ToastKey(), "Snooze 15 min"}),
          "Snooze is pressed by name");
   fixture.Settle();
-  const PersistedNoteReminder* reminder = fixture.Reminders().Find(fixture.Plan());
+  const NoteReminderService::Reminder* reminder = fixture.Reminders().Find(fixture.Plan());
   Expect(fixture.Toast() == nullptr && reminder != nullptr && !reminder->unseen &&
              reminder->due >= fixture.Now() + notes::kReminderSnoozeSeconds - 2,
          "snoozing closes the toast and sets the reminder 15 minutes out");
@@ -263,13 +316,9 @@ void TestAnOverdueReminderFiresAtStartup() {
   Homes homes;
   const std::filesystem::path idea = notes::NotesRoot() / "General" / "ideas.md";
   WriteFile(idea, "Call the printer people\n");
-  workspace::PersistenceService persistence;
-  const std::filesystem::path storage = homes.dir.path() / "state" / "microide" / "reminders";
-  Expect(persistence.SaveNoteReminders(
-             storage, PersistedNoteRemindersState{.reminders = {PersistedNoteReminder{.note = "General/ideas.md",
-                                                                                      .due = 1'700'000'000}}}),
+  Expect(notes::StoreReminderFile(project::LocalFileWriteGate(), notes::NotesRoot(), "General/ideas.md",
+                                  notes::ReminderRecord{.due = 1'700'000'000, .changed = 1'699'999'000}),
          "an overdue reminder is on disk before the app starts");
-  persistence.FlushPendingWrites();
   FlowFixture flow{"main.c", "int main;\n"};
   flow.shell.Render(flow.canvas.renderer(), flow.width, flow.height);
   const std::string key = NoteReminderService::NotificationKey("General/ideas.md");
@@ -284,12 +333,12 @@ void TestAnOverdueReminderFiresAtStartup() {
          "it fires once");
   Expect(Access::NoteReminders(flow.shell).UnseenCount() == 1, "it waits to be seen");
   Expect(!Access::NoteReminderAlarmExists(flow.shell), "nothing else is pending, so no alarm runs");
-  PersistedNoteRemindersState saved;
-  workspace::PersistenceService reader;
   Access::SettleFileWrites(flow.shell);
-  Expect(reader.LoadNoteReminders(storage, &saved) && saved.reminders.size() == 1 && saved.reminders[0].unseen &&
-             saved.reminders[0].due == 0,
-         "the fired one-shot is kept only as unseen, so a relaunch shows the mark without a second toast");
+  const std::optional<notes::ReminderRecord> saved =
+      notes::ReadReminderFile(notes::NotesRoot() / notes::ReminderFilePath("General/ideas.md"));
+  Expect(saved.has_value() && saved->unseen && saved->due == 0 && saved->changed == 1'700'000'000,
+         "the fired one-shot is kept only as unseen, so a relaunch shows the mark without a second toast, and its "
+         "change time is when it was due, so another machine that rang it writes the same bytes");
 }
 
 struct RowDraws {
@@ -386,6 +435,9 @@ void RegisterNoteRemindersShellTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NoteRemindersShell/ThePromptPreviewsAndRefuses", TestThePromptPreviewsAndRefuses);
   AddTest(tests, "NoteRemindersShell/FiringMarksTheNoteAndOpeningClearsIt", TestFiringMarksTheNoteAndOpeningClearsIt);
   AddTest(tests, "NoteRemindersShell/OpeningTheNoteFromAnywhereSeesIt", TestOpeningTheNoteFromAnywhereSeesIt);
+  AddTest(tests, "NoteRemindersShell/ARestoredNoteTabLeavesItsReminderRinging",
+          TestARestoredNoteTabLeavesItsReminderRinging);
+  AddTest(tests, "NoteRemindersShell/ANoteWithAReminderIsListedOnce", TestANoteWithAReminderIsListedOnce);
   AddTest(tests, "NoteRemindersShell/ClosingTheToastAcknowledgesIt", TestClosingTheToastAcknowledgesIt);
   AddTest(tests, "NoteRemindersShell/SnoozeFromTheToastKeepsItPending", TestSnoozeFromTheToastKeepsItPending);
   AddTest(tests, "NoteRemindersShell/AnOverdueReminderFiresAtStartup", TestAnOverdueReminderFiresAtStartup);

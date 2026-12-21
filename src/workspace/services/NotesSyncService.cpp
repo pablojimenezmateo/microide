@@ -77,6 +77,13 @@ void NotesSyncService::Apply(std::string_view setting, std::string session_setti
   Refresh();
 }
 
+bool NotesSyncService::FirstOutcomePending(std::string_view setting) const {
+  if (util::TrimAsciiWhitespace(setting) != setting_) {
+    return Wanted(setting);
+  }
+  return link_ != nullptr && status_.state == Link::State::Syncing;
+}
+
 std::shared_ptr<NotesSyncService::Link::Departure> NotesSyncService::Stop() {
   std::shared_ptr<Link::Departure> gone;
   if (link_ != nullptr) {

@@ -596,7 +596,7 @@ bool RemoteHostSession::BringUpMaster(bool reconnecting) {
       platform::SubprocessOptions{.capture_stdout = false,
                                   .capture_stderr = false,
                                   .silence_stderr = true,
-                                  .timeout_ms = 30000});
+                                  .timeout_ms = static_cast<int>(config_.master_start_timeout.count())});
   if (master.success() && MasterAlive()) {
     return true;
   }

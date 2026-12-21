@@ -241,6 +241,24 @@ void TestQuittingWithAPushStuckOnASilentHubKeepsToTheBudget() {
                             " ms");
 }
 
+void TestAHubThatNeverAnswersEndsTheFirstOutcomeAtTheMasterTimeout() {
+  LinkedMachine machine;
+  const std::filesystem::path ssh = machine.local.path() / "ssh";
+  WriteFile(ssh, "#!/bin/sh\nfor word in \"$@\"; do [ \"$word\" = -O ] && exit 255; done\nexec sleep 600\n");
+  std::filesystem::permissions(ssh, std::filesystem::perms::owner_all);
+  NotesSyncLink::Config config = machine.Config();
+  config.session.ssh = {ssh.string()};
+  config.session.master_start_timeout = 1s;
+  const auto started = std::chrono::steady_clock::now();
+  machine.Start(std::move(config));
+  Expect(machine.link->status().state == NotesSyncLink::State::Syncing, "the link starts out syncing");
+  Expect(machine.Reaches(NotesSyncLink::State::Offline, 10s),
+         "a hub whose ssh never answers leaves Syncing once the master's start times out");
+  const auto took = std::chrono::steady_clock::now() - started;
+  Expect(took < 5s, "the first outcome comes at the master timeout, not later: " +
+                        std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(took).count()) + " ms");
+}
+
 void TestANoteCreatedWhileTheHubWasUnreachableTravelsAtTheConnect() {
   LinkedMachine machine;
   machine.Start(machine.Config());
@@ -330,6 +348,8 @@ void RegisterNotesSyncLinkTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncLink/ARescanRightAfterADeleteDoesNotBringTheNoteBack",
           TestARescanRightAfterADeleteDoesNotBringTheNoteBack);
   AddTest(tests, "NotesSyncLink/QuittingOnADeadLinkKeepsWhatWaits", TestQuittingOnADeadLinkKeepsWhatWaits);
+  AddTest(tests, "NotesSyncLink/AHubThatNeverAnswersEndsTheFirstOutcomeAtTheMasterTimeout",
+          TestAHubThatNeverAnswersEndsTheFirstOutcomeAtTheMasterTimeout);
   AddTest(tests, "NotesSyncLink/QuittingWithAPushStuckOnASilentHubKeepsToTheBudget",
           TestQuittingWithAPushStuckOnASilentHubKeepsToTheBudget);
   AddTest(tests, "NotesSyncLink/ANoteCreatedWhileTheHubWasUnreachableTravelsAtTheConnect",

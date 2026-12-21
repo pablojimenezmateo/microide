@@ -110,6 +110,7 @@ class NotesSyncLink {
   void ApproveHeldDeletes();
 
   [[nodiscard]] Status status() const;
+  [[nodiscard]] std::optional<bool> HubLists(std::string_view path) const;
   [[nodiscard]] const std::string& host() const { return host_; }
   [[nodiscard]] const std::filesystem::path& notes() const { return config_.notes; }
 

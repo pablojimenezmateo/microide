@@ -205,6 +205,10 @@ change), so such a write reaches every linked machine within the remote mirror's
 existing bound while it is connected, and at its next connection otherwise. A
 removal there is a pulled delete: trash on the machines, and the mass-delete hold.
 
+removal: the machines would trash their copy and the reminder sweep would delete its
+reminder. The engine keeps such a path's entry and copy as last listed, plans no pull,
+delete or move for it, counts it in `unreadable`, and remembers the paths it has no
+entry for in memory only (cleared by each full listing and by a new engine), so
 *History.* The first version of this decision served a separate
 `<data dir>/microide/notes-hub` and treated a desktop on the hub machine as an
 ordinary client, so that every writer went through compare-and-swap and the hub
@@ -485,6 +489,50 @@ there is nothing to merge. Where two machines changed one reminder differently, 
 record with the later change time wins; this is the one file kind with its own merge
 rule, registered with the engine's policy by path prefix.
 
+*As built (group 9).* The record and its reader are the kernel's
+`project/NoteReminderFiles` (the sync policy runs on the engine's queue and decodes
+change times there). Four points the decision above left open:
+
+- A ring's change time is the time it was due, not the time it rang: that is what
+  makes two machines that ring write the same bytes.
+- A ring never beats a user's change, whatever the times: `unseen` is exactly "the
+  last transition was a ring" (setting, snoozing, seeing and removing all clear it),
+  so where exactly one side is unseen the other side wins, and only ring against
+  ring or change against change goes by the later change time, a tie to the hub.
+  Otherwise a laptop that wakes after a reminder's old time rings the stale
+  schedule, later by the clock than the move the desk made before it, and the move
+  is lost on every machine.
+- A removal has no change time. Where one side removed a reminder and the other
+  changed it, the change wins (as for a note) unless the change is a ring: a ring
+  is the machine's clock, not the user, so a reminder seen or removed on one
+  machine stays gone though another rang it before it synced. Without this, the
+  common case (seen at work, the home machine off at the due time) brought the
+  reminder back, unseen, on every machine at the next start at home.
+- Removing a folder's last reminder, or deleting or renaming the folder, can leave
+  an empty `.reminders/<folder>/`. It is left: the engine syncs files only (the
+  manifest has no directory kind), the notes listing skips dot folders, and the
+  start-up read only walks it.
+- The start-up conversion writes through the local gate, before the link exists,
+  and then reports each converted file to sync from its continuation on the shell
+  thread: the engine adopts untracked files only from the walk before its first
+  sync, so a conversion that landed after that walk would otherwise reach the hub
+  only at the next launch.
+- A pulled delete of a reminder file is not moved to the desktop trash, and a
+  replaced reminder file is not kept in Note History: the engine's
+  `trash_pulled_deletes` flag became a predicate by path for this.
+- A reminder file whose note is gone is removed at start only with sync off. With
+  sync on it is removed at the first sync of the session, checked again then:
+  `.reminders/` sorts before the notes, so a first link interrupted after the
+  reminders and before their notes would otherwise remove every such reminder on
+  every machine.
+- With sync on, the reminders overdue at start wait for the link's first outcome
+  of the session, its first status past Syncing: Synced reads the folder again and
+  rings what is still overdue and unseen; Offline or Stopped rings as without
+  sync. No timer: the hold ends on the status change the link already reports.
+  Without it, a reminder seen at work rang again at home on every launch until
+  the first sync closed it. Whether sync is on is read from the setting, not the
+  service: the first frame drains the start-up read before it applies settings.
+
 *Alternative.* One synced table file: every change on two machines would conflict.
 
 ### D10. No migration
@@ -531,10 +579,11 @@ start-up step and a second trigger on the first listing.
 
 ## Migration Plan
 
-every machine with its full local copy and an ignorable `.sync/`. Phase 3 converts
-the reminders record once and keeps working with sync off.
 Phase 1 ships the folder layout; it reads any folder already in the notes folder
 as is, so it needs no conversion and no backup step. Phase 2 is off until `notes.sync_host` is set; turning it off again leaves
+every machine with its full local copy and an ignorable `.sync/`. Phase 3 has no
+conversion: the per-machine reminders record was never released, so reminder files
+start empty; it keeps working with sync off.
 
 ## Open Questions
 

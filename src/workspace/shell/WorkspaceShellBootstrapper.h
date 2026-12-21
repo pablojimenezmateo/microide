@@ -24,6 +24,10 @@ class WorkspaceShell::Bootstrapper {
   void WireNotesSync() const;
 
  private:
+  static void ApplyPulledNotes(WorkspaceShell* shell, std::vector<std::filesystem::path> changed,
+                               std::vector<std::filesystem::path> removed);
+  static void RefreshNotesPlace(WorkspaceShell* shell);
+
   WorkspaceShell& shell_;
 };
 

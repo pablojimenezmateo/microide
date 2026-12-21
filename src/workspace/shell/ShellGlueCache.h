@@ -27,6 +27,7 @@ class MenuCoordinator;
 class MarkdownViewService;
 class MergeMouseCoordinator;
 class NotesService;
+class NoteReminderSyncService;
 class NoteReminderService;
 class NotesSyncService;
 class PanelMouseCoordinator;
@@ -62,6 +63,7 @@ struct ShellGlueCache {
   std::unique_ptr<RemoteHostService> remote_host_service;
   std::unique_ptr<NotesService> notes_service;
   std::unique_ptr<NoteReminderService> note_reminders;
+  std::unique_ptr<NoteReminderSyncService> note_reminder_sync;
   std::unique_ptr<NotesSyncService> notes_sync;
   std::unique_ptr<platform::WallClockAlarm> note_reminder_alarm;
   std::unique_ptr<MarkdownViewService> markdown_view_service;

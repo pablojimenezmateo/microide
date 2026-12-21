@@ -160,7 +160,7 @@ MirrorSyncEngine::MirrorSyncEngine(RemoteWorkspace& workspace, MirrorStore& stor
   }
   queue_.Post([this]() {
     std::error_code ignored;
-    if (options_.policy.trash_pulled_deletes) {
+    if (options_.policy.trash_pulled_delete) {
       for (const auto& left : std::filesystem::directory_iterator(SetAsideDirectory(), ignored)) {
         (void)platform::MovePathToTrash(left.path());
       }
@@ -2272,8 +2272,8 @@ void MirrorSyncEngine::DeleteNow(const std::vector<std::string>& paths, bool und
   }
   std::vector<std::string> removed;
   bool aside_directory_made = false;
-  const bool trash = options_.policy.trash_pulled_deletes;
   for (const std::string& path : paths) {
+    const bool trash = options_.policy.trash_pulled_delete && options_.policy.trash_pulled_delete(path);
     std::lock_guard path_lock(store_.PathLock(path));
     const MirrorStore::Entry* held = store_.Find(path);
     if (held == nullptr || held->push_pending || held->conflict) {

@@ -102,7 +102,9 @@ for what is actually measured, and what is not.
   pending reminder shows a clock and its time on the row. When it is due you get a desktop
   notification with the note's first line and a toast with `Open Note` and `Snooze 15 min`; the row
   and the Notes rail item stay marked until you open the note. A reminder due while microide was
-  closed rings once at the next start
+  closed rings once at the next start. With notes synced, a reminder travels with its note: set on
+  one machine, it rings on each running machine at its time; seen, snoozed or removed on one, it is
+  on the others after their next sync
 - Notes need an open project; no language server or blame runs on a note
 - Sync your notes between machines through one of them: set `notes.sync_host` to
   `[user@]host[:port]` and microide keeps its notes folder in step with that host's own notes

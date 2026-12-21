@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 
 #include "project/NoteHistory.h"
+#include "project/NoteReminderFiles.h"
 #include "project/NotesSyncPolicy.h"
 
 #include <chrono>
@@ -84,10 +85,56 @@ void TestTheConflictCopyIsNamedForTheMachineAndTheDay() {
          "a name with no extension");
 }
 
+std::string ReminderBytes(std::int64_t changed, bool unseen) {
+  return notes::EncodeReminderFile(
+      notes::ReminderRecord{.due = unseen ? 0 : 1'900'000'000, .unseen = unseen, .changed = changed});
+}
+
+void TestTheReminderRuleKeepsTheUsersChangeThenTheLater() {
+  using Kind = remote::MirrorSyncEngine::Settlement::Kind;
+  const auto settle = [](std::optional<std::string> local, std::optional<std::string> host) {
+    return notes::SettleNoteConflict(remote::MirrorSyncEngine::ConflictSides{
+                                         .path = ".reminders/General/plan.md",
+                                         .base = ReminderBytes(1, false),
+                                         .local = std::move(local),
+                                         .host = std::move(host)})
+        .kind;
+  };
+  Expect(settle(ReminderBytes(300, false), ReminderBytes(200, false)) == Kind::KeepLocal &&
+             settle(ReminderBytes(200, false), ReminderBytes(300, false)) == Kind::TakeHost &&
+             settle(ReminderBytes(300, false), ReminderBytes(300, false)) == Kind::TakeHost,
+         "two user changes: the later change wins, a tie goes to the hub");
+  Expect(settle(ReminderBytes(300, true), ReminderBytes(200, true)) == Kind::KeepLocal &&
+             settle(ReminderBytes(200, true), ReminderBytes(300, true)) == Kind::TakeHost &&
+             settle(ReminderBytes(300, true), ReminderBytes(300, true)) == Kind::TakeHost,
+         "two rings: the later ring wins, a tie goes to the hub");
+  Expect(settle(ReminderBytes(200, false), ReminderBytes(300, true)) == Kind::KeepLocal &&
+             settle(ReminderBytes(300, true), ReminderBytes(200, false)) == Kind::TakeHost,
+         "a ring after the user's change does not beat it, on either side");
+  Expect(settle(ReminderBytes(400, false), ReminderBytes(300, true)) == Kind::KeepLocal &&
+             settle(ReminderBytes(300, true), ReminderBytes(400, false)) == Kind::TakeHost,
+         "a user's change after a ring beats it, on either side");
+  Expect(settle(std::nullopt, ReminderBytes(900, true)) == Kind::KeepLocal &&
+             settle(ReminderBytes(900, true), std::nullopt) == Kind::TakeHost,
+         "a removal wins over a ring, which is the machine's clock and not the user");
+  Expect(settle(std::nullopt, ReminderBytes(900, false)) == Kind::TakeHost &&
+             settle(ReminderBytes(900, false), std::nullopt) == Kind::KeepLocal,
+         "a reminder set or snoozed wins over a removal, as a changed note does");
+  Expect(settle(std::string("damaged"), ReminderBytes(1, false)) == Kind::TakeHost &&
+             settle(ReminderBytes(1, false), std::string("damaged")) == Kind::KeepLocal &&
+             settle(std::string("damaged"), std::nullopt) == Kind::TakeHost,
+         "a damaged side loses");
+  Expect(notes::SettleNoteConflict(remote::MirrorSyncEngine::ConflictSides{
+                                       .path = "General/plan.md", .base = {}, .local = "a\n", .host = "b\n"})
+                 .kind == Kind::KeepBoth,
+         "a note is still settled as a note");
+}
+
 void TestTheNotesOptionsHoldAtTwentyRows() {
   const remote::MirrorSyncEngine::Options options = notes::NotesSyncOptions("laptop", {});
   Expect(options.mass_delete_min_rows == 20 && options.mass_delete_fraction == 0.25 &&
-             options.policy.trash_pulled_deletes && options.policy.unreadable_state_relinks &&
+             options.policy.trash_pulled_delete && options.policy.trash_pulled_delete("General/plan.md") &&
+             !options.policy.trash_pulled_delete(".reminders/General/plan.md") && options.policy.unreadable_state_relinks &&
              options.policy.follow_host_renames &&
              options.policy.settle_conflict && options.policy.name_conflict_copy,
          "the notes policy: 20 rows and a quarter, trash, relink, settle, copies");
@@ -193,6 +240,7 @@ void TestAVersionOutsideTheHistoryNamesNoNote() {
 }
 
 void RegisterNotesSyncPolicyTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "NotesSyncPolicy/TheReminderRuleKeepsTheUsersChangeThenTheLater", TestTheReminderRuleKeepsTheUsersChangeThenTheLater);
   AddTest(tests, "NotesSyncPolicy/ChangesToDifferentLinesAreBothKept", TestChangesToDifferentLinesAreBothKept);
   AddTest(tests, "NotesSyncPolicy/LinesAppendedOnBothSidesAreKeptHubFirst", TestLinesAppendedOnBothSidesAreKeptHubFirst);
   AddTest(tests, "NotesSyncPolicy/TheSameLineChangedTwiceIsAnOverlap", TestTheSameLineChangedTwiceIsAnOverlap);

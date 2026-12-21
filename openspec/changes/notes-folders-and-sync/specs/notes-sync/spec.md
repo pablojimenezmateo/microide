@@ -182,6 +182,13 @@ No sync work SHALL run on the thread that paints and handles input. A hub that i
 - **WHEN** the link to the hub is dead with three changes waiting and the user quits
 - **THEN** microide exits within 2 seconds and the three changes are pushed after the next start
 
+### Requirement: A note the hub cannot read is kept
+A note the hub's own folder holds but the hub cannot read (its permissions, a read error) SHALL be listed as present and unreadable. A linked machine SHALL keep its copy and its reminders, SHALL NOT fetch, delete or move it, and SHALL count it in the status line's reason. An edit to it made on a linked machine SHALL be tried once per sync and kept here while the hub refuses it. When the hub can read it again it SHALL sync as any note.
+
+#### Scenario: A note made unreadable on the hub
+- **WHEN** a program on the hub removes every permission from `plans.md`, which a linked machine holds
+- **THEN** the linked machine keeps `plans.md` and its reminder, and a later sync after the permissions return pulls the hub's version
+
 ### Requirement: The Notes place says how sync is
 While `notes.sync_host` is set, the Notes place SHALL show one status line: `Synced with <host>`, `Syncing…`, `Offline · <n> changes waiting`, or the reason sync cannot run, with `Retry`. `notes-sync` SHALL start a sync now. The control channel's `ui` query SHALL report the same state and the number of waiting changes. With the setting empty the line SHALL NOT be shown.
 

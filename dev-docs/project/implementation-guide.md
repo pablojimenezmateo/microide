@@ -95,8 +95,20 @@ The current SDL shell already includes:
   on a `CLOCK_REALTIME` timerfd armed `TFD_TIMER_ABSTIME` (so a suspend is caught up on resume)
   plus an eventfd to stop, created on the first arm with a due time. `NoteReminderService`
   (`ShellGlueCache::note_reminders`, wired by `Bootstrapper::WireNoteReminders`) owns the table,
-  keyed by the note's path under the notes root, and rewrites the user-level `reminders` record
-  on every change; the alarm's wake hops to the shell thread through the write queue's
+  keyed by the note's path under the notes root, and stores each changed reminder as one file,
+  `.reminders/<note path>` in the notes folder (kernel `project/NoteReminderFiles`: a structured
+  record of due, repeat, unseen and the wall-clock change time; a ring's change time is the time it
+  was due, so two machines that ring write the same bytes), written or deleted on the write queue
+  through the routed notes gate so sync carries it. Start-up reads the folder on the write queue
+  (at most 256 files, each untrusted on its own) and converts the old user-level `reminders` record
+  once. A pulled reminder file reaches `NoteReminderService::Pulled` from the sync's `pulled` hook,
+  which re-arms, rings a ring that came first from elsewhere, or closes the toast. A reminder file
+  whose note is gone is removed at start, or at the first sync when sync is on. With
+  `notes.sync_host` set, what is overdue at start waits for the link's first outcome
+  (`NotesSyncService::FirstOutcomePending`, read from the setting until the link applies it):
+  once it has synced, the folder is read again and what is still overdue and unseen rings;
+  once it is offline or stopped, it rings as without sync. A reminder due after the start
+  rings on time meanwhile. The alarm's wake hops to the shell thread through the write queue's
   continuation, and `~WorkspaceShell` joins the alarm first. A wake that fires nothing re-arms the
   earliest due, since the timer that woke it is spent. A rung reminder is a sticky toast keyed
   `note.reminder:<key>` whose `on_dismiss` acknowledges it (`NotificationService::DismissByUser`,

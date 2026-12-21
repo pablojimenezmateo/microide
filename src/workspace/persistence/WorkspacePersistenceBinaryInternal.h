@@ -244,18 +244,6 @@ enum class RecentFileEntryTag : std::uint16_t {
   ProjectRoot = 2,
 };
 
-enum class NoteRemindersStateTag : std::uint16_t {
-  Schema = 1,
-  Reminder = 2,
-};
-
-enum class NoteReminderEntryTag : std::uint16_t {
-  Note = 1,
-  Due = 2,
-  Repeat = 3,
-  Unseen = 4,
-};
-
 enum class ExceptionFilterConditionTag : std::uint16_t {
   FilterId = 1,
   Condition = 2,

@@ -6,11 +6,17 @@
 #include "support/FlowFixture.h"
 #include "support/JoinArgv.h"
 
+#include "project/FileWriteGate.h"
 #include "project/NoteHistory.h"
+#include "project/NoteReminderFiles.h"
 #include "util/JsonValue.h"
 #include "util/PerformanceCounters.h"
 #include "project/NotesLibrary.h"
+#include "project/remote/RemoteServerClient.h"
+#include "project/remote/RemoteServerPaths.h"
+#include "platform/UnixSocket.h"
 #include "workspace/WorkspaceCommandParsing.h"
+#include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/services/NotesSyncService.h"
 
@@ -18,6 +24,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <csignal>
 #include <cstdio>
 #include <filesystem>
 #include <map>
@@ -51,6 +58,34 @@ struct Homes {
 
 enum class HubPlace { Elsewhere, Here };
 
+void SettleFlow(FlowFixture& flow) {
+  Access::SettleFileWrites(flow.shell);
+  flow.shell.Render(flow.canvas.renderer(), flow.width, flow.height);
+  (void)flow.shell.ConsumePendingRenderInvalidation();
+  Access::OnFramePresented(flow.shell);
+  Access::SettleFileWrites(flow.shell);
+}
+
+bool FlowEventually(FlowFixture& flow, const std::function<bool()>& predicate,
+                    std::chrono::milliseconds timeout = 20s) {
+  return WaitUntil(
+      [&] {
+        SettleFlow(flow);
+        return predicate();
+      },
+      timeout);
+}
+
+bool FlowReaches(FlowFixture& flow, State state, std::chrono::milliseconds timeout = 30s) {
+  return FlowEventually(
+      flow,
+      [&] {
+        const std::optional<NotesSyncService::Line> line = Access::NotesSync(flow.shell).StatusLine();
+        return line.has_value() && line->state == state;
+      },
+      timeout);
+}
+
 struct SyncFixture {
   explicit SyncFixture(const std::function<void(const std::filesystem::path& notes)>& before_open = {},
                        HubPlace place = HubPlace::Elsewhere)
@@ -73,11 +108,7 @@ struct SyncFixture {
   NotesSyncService& Sync() { return Access::NotesSync(flow.shell); }
 
   void PointSshAt(const std::vector<std::string>& argv) {
-    std::string ssh;
-    for (const std::string& word : argv) {
-      ssh += (ssh.empty() ? "" : " ") + word;
-    }
-    Expect(Access::SetSettingValueTransient(flow.shell, "remote.ssh_command", ssh), "the ssh seam is set");
+    Expect(Access::SetSettingValueTransient(flow.shell, "remote.ssh_command", JoinArgv(argv)), "the ssh seam is set");
   }
 
   void SetHub(std::string_view value) {
@@ -87,31 +118,10 @@ struct SyncFixture {
   }
   void Link() { SetHub("dev@" + hub_name); }
 
-  void Settle() {
-    Access::SettleFileWrites(flow.shell);
-    flow.shell.Render(flow.canvas.renderer(), flow.width, flow.height);
-    (void)flow.shell.ConsumePendingRenderInvalidation();
-    Access::OnFramePresented(flow.shell);
-    Access::SettleFileWrites(flow.shell);
-  }
-
-  bool Reaches(State state, std::chrono::milliseconds timeout = 30s) {
-    return WaitUntil(
-        [&] {
-          Settle();
-          const std::optional<NotesSyncService::Line> line = Sync().StatusLine();
-          return line.has_value() && line->state == state;
-        },
-        timeout);
-  }
-
+  void Settle() { SettleFlow(flow); }
+  bool Reaches(State state, std::chrono::milliseconds timeout = 30s) { return FlowReaches(flow, state, timeout); }
   bool Eventually(const std::function<bool()>& predicate, std::chrono::milliseconds timeout = 20s) {
-    return WaitUntil(
-        [&] {
-          Settle();
-          return predicate();
-        },
-        timeout);
+    return FlowEventually(flow, predicate, timeout);
   }
 
   std::string LineText() {
@@ -288,20 +298,6 @@ void TestSettingTheHubLinksAndSaysSo() {
   Expect(!fixture.Sync().Linked() && !fixture.Sync().StatusLine().has_value(), "emptying the setting unlinks");
 }
 
-void TestANoteCreatedByAnotherProgramTravelsAtNotesSync() {
-  SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
-  fixture.Link();
-  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
-  WriteFile(fixture.Notes() / "Work" / "imported.md", "imported\n");
-  WriteFile(fixture.Notes() / "plan.md", "plan\nedited outside\n");
-  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
-  Expect(fixture.Eventually([&] {
-           return Holds(fixture.hub / "Work" / "imported.md", "imported\n") &&
-                  Holds(fixture.hub / "plan.md", "plan\nedited outside\n");
-         }),
-         "a note another program created while the link ran reaches the hub at notes-sync, as an edit does");
-}
-
 void TestTheLinkFollowsAChangedSshCommand() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
   fixture.PointSshAt({"false"});
@@ -423,6 +419,390 @@ void TestAPulledChangeReachesOpenTabs() {
   };
   Expect(fixture.Eventually([&] { return !open_on_gone(); }), "a pulled delete closes the clean tab");
   Expect(!std::filesystem::exists(fixture.Notes() / "gone.md"), "the note left this machine's notes");
+}
+
+void TestANoteCreatedByAnotherProgramTravelsAtNotesSync() {
+  SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
+  fixture.Link();
+  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
+  WriteFile(fixture.Notes() / "Work" / "imported.md", "imported\n");
+  WriteFile(fixture.Notes() / "plan.md", "plan\nedited outside\n");
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
+  Expect(fixture.Eventually([&] {
+           return Holds(fixture.hub / "Work" / "imported.md", "imported\n") &&
+                  Holds(fixture.hub / "plan.md", "plan\nedited outside\n");
+         }),
+         "a note another program created while the link ran reaches the hub at notes-sync, as an edit does");
+}
+
+void TestAReminderTravelsBothWays() {
+  SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
+  fixture.Link();
+  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
+  workspace::NoteReminderService& reminders = Access::NoteReminders(fixture.flow.shell);
+  const std::filesystem::path plan = fixture.Notes() / "plan.md";
+  const std::filesystem::path on_hub = fixture.hub / notes::ReminderFilePath("plan.md");
+  const std::int64_t later = reminders.Now() + 3600;
+
+  std::filesystem::create_directories(on_hub.parent_path());
+  WriteFile(on_hub, notes::EncodeReminderFile({.due = later, .changed = reminders.Now()}));
+  Expect(fixture.Eventually([&] { return reminders.Find(plan) != nullptr && reminders.Find(plan)->due == later; }),
+         "a reminder set on another machine is pending here after the pull");
+
+  WriteFile(on_hub, notes::EncodeReminderFile({.due = 0, .unseen = true, .changed = reminders.Now()}));
+  Expect(fixture.Eventually([&] { return fixture.Toast("note.reminder:plan.md") != nullptr; }),
+         "a reminder that rang on another machine first rings here");
+  Expect(reminders.UnseenCount() == 1, "and waits to be seen");
+
+  std::filesystem::remove(on_hub);
+  Expect(fixture.Eventually([&] { return reminders.Find(plan) == nullptr && fixture.Toast("note.reminder:") == nullptr; }),
+         "seen on the other machine, its toast closes and its mark goes here");
+  Expect(!std::filesystem::exists(fixture.Notes() / notes::ReminderFilePath("plan.md")), "its file left this machine");
+
+  Expect(reminders.Remind(plan, "2h").empty(), "a reminder is set here");
+  const std::int64_t due = reminders.Find(plan)->due;
+  Expect(fixture.Eventually([&] {
+           const std::optional<notes::ReminderRecord> record = notes::ReadReminderFile(on_hub);
+           return record.has_value() && record->due == due;
+         }),
+         "a reminder set here reaches the hub");
+}
+
+bool EverRang(const FlowFixture& flow, std::string_view key) {
+  return std::ranges::any_of(Access::RecentNotifications(flow.shell),
+                             [key](const NotificationService::Posted& posted) { return posted.row.key == key; });
+}
+
+std::int64_t WallClockSeconds() {
+  return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+struct LaunchedSync {
+  FakeSshHost host;
+  Homes homes;
+  std::filesystem::path hub = host.MakeNotesHub();
+  std::string hub_host = "dev@fake-notes-" + std::to_string(::getpid());
+  std::int64_t now = WallClockSeconds();
+  notes::ReminderRecord later{.due = now + 3600, .changed = now - 300};
+
+  [[nodiscard]] std::function<void(workspace::WorkspaceShell&, const std::filesystem::path&)> WithSync() {
+    return [this](workspace::WorkspaceShell& shell, const std::filesystem::path&) {
+      Expect(Access::SetSettingValueTransient(shell, "remote.ssh_command", JoinArgv(host.SshArgv())) &&
+                 Access::SetSettingValueTransient(shell, "notes.sync_host", hub_host),
+             "this machine syncs its notes from its start");
+    };
+  }
+
+  [[nodiscard]] bool RemindLater(const std::filesystem::path& root, const std::string& note) const {
+    return notes::StoreReminderFile(project::LocalFileWriteGate(), root, note, later);
+  }
+
+  [[nodiscard]] static std::filesystem::path ReminderOf(const std::filesystem::path& root, const std::string& note) {
+    return root / notes::ReminderFilePath(note);
+  }
+};
+
+void TestAReminderSeenElsewhereWhileThisMachineWasOffDoesNotRingAtLaunch() {
+  LaunchedSync sync;
+  const std::filesystem::path& hub = sync.hub;
+  const std::filesystem::path plan = notes::NotesRoot() / "plan.md";
+  WriteFile(plan, "plan\n");
+  const std::string key = workspace::NoteReminderService::NotificationKey("plan.md");
+  const std::filesystem::path on_hub = hub / notes::ReminderFilePath("plan.md");
+  std::int64_t due = 0;
+  {
+    FlowFixture first("main.c", "int main;\n", sync.WithSync());
+    Expect(FlowReaches(first, State::Synced), "the first run links");
+    workspace::NoteReminderService& reminders = Access::NoteReminders(first.shell);
+    due = reminders.Now() + 8;
+    Expect(reminders.Set(plan, {.due = due}), "a reminder is set a few seconds ahead");
+    Expect(Access::ExecuteCommandLine(first.shell, "notes-sync"), "notes-sync runs");
+    Expect(FlowEventually(first,
+                          [&] {
+                            const std::optional<notes::ReminderRecord> record = notes::ReadReminderFile(on_hub);
+                            return record.has_value() && record->due == due;
+                          }),
+           "the reminder reaches the hub");
+    Expect(!EverRang(first, key) && WallClockSeconds() < due, "the first run quits before the reminder is due");
+    first.shell.Shutdown();
+  }
+  std::filesystem::remove(on_hub);
+  std::this_thread::sleep_until(std::chrono::system_clock::time_point(std::chrono::seconds(due + 1)));
+
+  FlowFixture second("main.c", "int main;\n", sync.WithSync());
+  Expect(FlowReaches(second, State::Synced), "the next run links");
+  workspace::NoteReminderService& reminders = Access::NoteReminders(second.shell);
+  Expect(FlowEventually(second,
+                        [&] {
+                          return reminders.Find(plan) == nullptr &&
+                                 !std::filesystem::exists(notes::NotesRoot() / notes::ReminderFilePath("plan.md"));
+                        }),
+         "the reminder seen on another machine while this one was off is gone here once it synced");
+  SettleFlow(second);
+  Expect(!EverRang(second, key) && reminders.UnseenCount() == 0 && !reminders.HoldsLaunchRings(),
+         "and it never rang at launch, though it was overdue when this machine started");
+}
+
+void TestTheLaunchHoldLastsUntilTheFirstPullHasLanded() {
+  constexpr std::size_t kNotes = 600;
+  LaunchedSync sync;
+  const std::filesystem::path& hub = sync.hub;
+  WriteSizableHubNotes(hub, kNotes);
+  WriteFile(notes::NotesRoot() / "plan.md", "plan\n");
+  Expect(notes::StoreReminderFile(project::LocalFileWriteGate(), notes::NotesRoot(), "plan.md",
+                                  notes::ReminderRecord{.due = sync.now - 60, .changed = sync.now - 120}),
+         "an overdue reminder is on disk before the start");
+  const std::string late_note = "n" + std::to_string(kNotes - 1) + ".md";
+  Expect(sync.RemindLater(notes::NotesRoot(), late_note) && sync.RemindLater(hub, late_note),
+         "a reminder of a hub note not pulled yet is here and on the hub, so the launch holds an orphan sweep");
+  const std::filesystem::path late_here = LaunchedSync::ReminderOf(notes::NotesRoot(), late_note);
+  const std::filesystem::path late_on_hub = LaunchedSync::ReminderOf(hub, late_note);
+  FlowFixture flow("main.c", "int main;\n", sync.WithSync());
+  const std::string key = workspace::NoteReminderService::NotificationKey("plan.md");
+  std::size_t reminder_gone = 0;
+  bool asked_mid_pull = false;
+  std::size_t released_mid_pull = 0;
+  std::size_t first_release = 0;
+  Expect(FlowEventually(
+             flow,
+             [&] {
+               const std::size_t pulled = CountPulledNotes(notes::NotesRoot());
+               if (pulled > 0 && pulled < kNotes) {
+                 if (!asked_mid_pull) {
+                   asked_mid_pull = true;
+                   Expect(Access::ExecuteCommandLine(flow.shell, "notes-sync"), "notes-sync runs mid-pull");
+                 }
+                 if (!Access::NotesSync(flow.shell).FirstOutcomePending(sync.hub_host) || EverRang(flow, key)) {
+                   if (released_mid_pull++ == 0) {
+                     first_release = pulled;
+                   }
+                 }
+               }
+               if (!std::filesystem::exists(late_here) || !std::filesystem::exists(late_on_hub)) {
+                 ++reminder_gone;
+               }
+               return pulled == kNotes && EverRang(flow, key);
+             },
+             120s),
+         "the first pull lands every note, then the held reminder rings");
+  Expect(asked_mid_pull, "the pull was seen half done, with a sync asked then");
+  SettleFlow(flow);
+  Expect(reminder_gone == 0 && std::filesystem::exists(late_here) && std::filesystem::exists(late_on_hub),
+         "the orphan sweep deletes no reminder of a note still to land, here or on the hub: gone in " +
+             std::to_string(reminder_gone) + " polls; at the end here=" +
+             std::to_string(std::filesystem::exists(late_here)) +
+             " hub=" + std::to_string(std::filesystem::exists(late_on_hub)));
+  Expect(released_mid_pull == 0, [&] {
+    return "the launch hold lasts until the first pull has landed: released at " + std::to_string(first_release) +
+           " of " + std::to_string(kNotes) + " notes";
+  });
+}
+
+pid_t HubServerPid(const FakeSshHost& host) {
+  const int fd = platform::ConnectUnixSocket(project::remote::ServerSocketPath(host.server_dir()));
+  if (fd < 0) {
+    return 0;
+  }
+  auto client = project::remote::RemoteServerClient::Create();
+  std::string error;
+  if (!client->ConnectFds(fd, fd, project::remote::HelloRequest{.release = "test"}, &error)) {
+    return 0;
+  }
+  const std::optional<project::remote::ServerStatus> status = client->Status(&error);
+  return static_cast<pid_t>(status.has_value() ? status->pid.value_or(0) : 0);
+}
+
+void TestAHubLostDuringTheFirstPullDeletesNoReminderOfANoteStillToLand() {
+  constexpr std::size_t kNotes = 600;
+  LaunchedSync sync;
+  const std::filesystem::path& hub = sync.hub;
+  WriteSizableHubNotes(hub, kNotes);
+  const std::string late_note = "n" + std::to_string(kNotes - 1) + ".md";
+  Expect(sync.RemindLater(notes::NotesRoot(), late_note) && sync.RemindLater(hub, late_note),
+         "a reminder of a hub note not pulled yet is here and on the hub, so the launch holds an orphan sweep");
+  const std::filesystem::path late_here = LaunchedSync::ReminderOf(notes::NotesRoot(), late_note);
+  const std::filesystem::path late_on_hub = LaunchedSync::ReminderOf(hub, late_note);
+  FlowFixture flow("main.c", "int main;\n", sync.WithSync());
+  bool cut = false;
+  std::size_t reminder_gone = 0;
+  Expect(FlowEventually(
+             flow,
+             [&] {
+               const std::size_t pulled = CountPulledNotes(notes::NotesRoot());
+               if (!cut && pulled >= 60 && pulled < kNotes) {
+                 if (const pid_t server = HubServerPid(sync.host); server > 0) {
+                   ::kill(server, SIGKILL);
+                   cut = true;
+                 }
+               }
+               if (!std::filesystem::exists(late_here) || !std::filesystem::exists(late_on_hub)) {
+                 ++reminder_gone;
+               }
+               return pulled == kNotes && Access::NotesSync(flow.shell).Synced();
+             },
+             180s),
+         [&] { return "the link comes back and lands every note: " + std::to_string(CountPulledNotes(notes::NotesRoot())); });
+  Expect(cut, "the hub's server was killed mid-pull");
+  SettleFlow(flow);
+  Expect(reminder_gone == 0 && std::filesystem::exists(late_here) && std::filesystem::exists(late_on_hub),
+         "a lost link deletes no reminder of a note still to land: gone in " + std::to_string(reminder_gone) +
+             " polls; at the end here=" + std::to_string(std::filesystem::exists(late_here)) +
+             " hub=" + std::to_string(std::filesystem::exists(late_on_hub)));
+}
+
+void TestAHubNoteWhoseFetchFailsKeepsItsReminder() {
+  constexpr std::size_t kNotes = 600;
+  LaunchedSync sync;
+  const std::filesystem::path& hub = sync.hub;
+  WriteSizableHubNotes(hub, kNotes);
+  WriteFile(hub / "zz.md", "listed, then unreadable\n");
+  Expect(sync.RemindLater(notes::NotesRoot(), "zz.md") && sync.RemindLater(hub, "zz.md") &&
+             sync.RemindLater(notes::NotesRoot(), "gone.md"),
+         "a reminder of a hub note is here and on the hub, and one of a note that is nowhere is here");
+  const std::filesystem::path kept_here = LaunchedSync::ReminderOf(notes::NotesRoot(), "zz.md");
+  const std::filesystem::path kept_on_hub = LaunchedSync::ReminderOf(hub, "zz.md");
+  const std::filesystem::path gone_here = LaunchedSync::ReminderOf(notes::NotesRoot(), "gone.md");
+  FlowFixture flow("main.c", "int main;\n", sync.WithSync());
+  bool locked_mid_pull = false;
+  const bool swept = FlowEventually(
+      flow,
+      [&] {
+        const std::size_t pulled = CountPulledNotes(notes::NotesRoot());
+        if (!locked_mid_pull && pulled > 0 && pulled < kNotes) {
+          std::filesystem::permissions(hub / "zz.md", std::filesystem::perms::none);
+          locked_mid_pull = true;
+        }
+        return pulled == kNotes && Access::NotesSync(flow.shell).Synced() && !std::filesystem::exists(gone_here);
+      },
+      120s);
+  std::filesystem::permissions(hub / "zz.md", std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+  Expect(locked_mid_pull, "the hub note was listed, then made unreadable while the pull ran");
+  Expect(swept, "the first sync settles and the sweep removes the reminder of a note that is nowhere");
+  Expect(!std::filesystem::exists(notes::NotesRoot() / "zz.md"), "the note the hub could not serve is not here");
+  SettleFlow(flow);
+  Expect(std::filesystem::exists(kept_here) && std::filesystem::exists(kept_on_hub),
+         "the reminder of a listed note that failed to fetch stays here and on the hub: here=" +
+             std::to_string(std::filesystem::exists(kept_here)) +
+             " hub=" + std::to_string(std::filesystem::exists(kept_on_hub)));
+}
+
+void TestAnOrphanSweepWhoseLinkClosesDeletesNothingAndWaitsForTheNextSync() {
+  constexpr std::size_t kNotes = 600;
+  LaunchedSync sync;
+  const std::filesystem::path& hub = sync.hub;
+  WriteSizableHubNotes(hub, kNotes);
+  WriteFile(hub / "zz.md", "listed, then unreadable\n");
+  Expect(sync.RemindLater(notes::NotesRoot(), "zz.md") && sync.RemindLater(hub, "zz.md"),
+         "a reminder of a hub note is here and on the hub");
+  const std::filesystem::path kept_here = LaunchedSync::ReminderOf(notes::NotesRoot(), "zz.md");
+  const std::filesystem::path kept_on_hub = LaunchedSync::ReminderOf(hub, "zz.md");
+  const std::filesystem::path gone_here = LaunchedSync::ReminderOf(notes::NotesRoot(), "gone.md");
+  FlowFixture flow("main.c", "int main;\n", sync.WithSync());
+  bool locked = false;
+  Expect(FlowEventually(
+             flow,
+             [&] {
+               const std::size_t pulled = CountPulledNotes(notes::NotesRoot());
+               if (!locked && pulled > 0 && pulled < kNotes) {
+                 std::filesystem::permissions(hub / "zz.md", std::filesystem::perms::none);
+                 locked = true;
+               }
+               return locked && pulled == kNotes && Access::NotesSync(flow.shell).Synced() &&
+                      !Access::NoteReminderSync(flow.shell).HoldsOrphanSweep();
+             },
+             120s),
+         "the first link settles with zz.md listed but not landed, and the launch's sweep has run");
+  SettleFlow(flow);
+  Expect(std::filesystem::exists(kept_here), "the launch's sweep keeps the reminder of the listed note");
+
+  Expect(sync.RemindLater(notes::NotesRoot(), "gone.md"),
+         "a reminder of a note that is nowhere appears here");
+  Expect(Access::NotesSync(flow.shell).Synced(), "the link is Synced when the sweep starts");
+  Access::NoteReminderSync(flow.shell).SweepOrphans();
+  Expect(Access::SetSettingValueTransient(flow.shell, "notes.sync_host", "") && !Access::NotesSync(flow.shell).Linked(),
+         "sync is turned off, closing the link, before the sweep's read is answered");
+  Expect(FlowEventually(flow, [&] { return Access::NoteReminderSync(flow.shell).HoldsOrphanSweep(); }, 30s),
+         "the sweep answered after the link closed knows nothing of the hub and is held again");
+  SettleFlow(flow);
+  Expect(std::filesystem::exists(kept_here) && std::filesystem::exists(kept_on_hub) && std::filesystem::exists(gone_here),
+         "a sweep that cannot ask the hub deletes nothing: zz here=" + std::to_string(std::filesystem::exists(kept_here)) +
+             " hub=" + std::to_string(std::filesystem::exists(kept_on_hub)) +
+             " gone here=" + std::to_string(std::filesystem::exists(gone_here)));
+
+  std::filesystem::permissions(hub / "zz.md", std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+  const CounterDelta relisted(util::PerfCounterId::RemoteManifestFetches);
+  Expect(Access::SetSettingValueTransient(flow.shell, "notes.sync_host", sync.hub_host), "sync is turned on again");
+  std::size_t synced_before_a_listing = 0;
+  const bool swept = FlowEventually(
+      flow,
+      [&] {
+        const bool synced = Access::NotesSync(flow.shell).Synced();
+        if (synced && relisted() == 0) {
+          ++synced_before_a_listing;
+        }
+        return synced && !std::filesystem::exists(gone_here);
+      },
+      120s);
+  Expect(synced_before_a_listing == 0, "the new link is not Synced before its engine has listed the hub: " +
+                                           std::to_string(synced_before_a_listing) + " polls");
+  Expect(swept, "after the next Synced the held sweep runs and removes the reminder of a note that is nowhere");
+  SettleFlow(flow);
+  Expect(std::filesystem::exists(kept_here) && std::filesystem::exists(kept_on_hub),
+         "the reminder of the hub's note stays here and on the hub");
+}
+
+void TestWithTheHubUnreachableAnOverdueReminderRingsAtLaunch() {
+  Homes homes;
+  const std::int64_t now = WallClockSeconds();
+  WriteFile(notes::NotesRoot() / "plan.md", "plan\n");
+  Expect(notes::StoreReminderFile(project::LocalFileWriteGate(), notes::NotesRoot(), "plan.md",
+                                  notes::ReminderRecord{.due = now - 60, .changed = now - 120}),
+         "an overdue reminder is on disk before the start");
+  FlowFixture flow("main.c", "int main;\n", [](workspace::WorkspaceShell& shell, const std::filesystem::path&) {
+    Expect(Access::SetSettingValueTransient(shell, "remote.ssh_command", "false") &&
+               Access::SetSettingValueTransient(shell, "notes.sync_host",
+                                                "dev@unreachable-" + std::to_string(::getpid())),
+           "sync is on and its hub cannot be reached");
+  });
+  const std::string key = workspace::NoteReminderService::NotificationKey("plan.md");
+  Expect(FlowEventually(flow, [&] { return EverRang(flow, key); }),
+         "with the hub out of reach the overdue reminder rings once the link has failed");
+  const std::optional<NotesSyncService::Line> line = Access::NotesSync(flow.shell).StatusLine();
+  Expect(line.has_value() && line->state != State::Syncing, "the link has reached an outcome");
+  Expect(std::ranges::count_if(Access::RecentNotifications(flow.shell),
+                               [&key](const NotificationService::Posted& posted) { return posted.row.key == key; }) == 1,
+         "it rings once");
+}
+
+void TestTheFirstOutcomeIsPendingFromTheSettingBeforeTheLinkStarts() {
+  NotesSyncService sync(NotesSyncService::Operations{});
+  Expect(sync.FirstOutcomePending(" dev@hub ") && !sync.FirstOutcomePending("  ") && !sync.FirstOutcomePending(""),
+         "a setting the service has not applied yet already says the first sync is ahead, and only a set one");
+  Expect(NotesSyncService::Wanted(" dev@hub ") && !NotesSyncService::Wanted(" "), "sync is wanted when the setting names a hub");
+}
+
+void TestWithSyncOnAnOrphanedReminderWaitsForTheFirstSync() {
+  Homes homes;
+  const std::int64_t now = WallClockSeconds();
+  const std::filesystem::path orphan = notes::NotesRoot() / notes::ReminderFilePath("later.md");
+  Expect(notes::StoreReminderFile(project::LocalFileWriteGate(), notes::NotesRoot(), "later.md",
+                                  notes::ReminderRecord{.due = now + 3600, .changed = now}) &&
+             std::filesystem::exists(orphan),
+         "a reminder file whose note has not arrived is on disk");
+  FlowFixture flow("main.c", "int main;\n", [](workspace::WorkspaceShell& shell, const std::filesystem::path&) {
+    Expect(Access::SetSettingValueTransient(shell, "remote.ssh_command", "false") &&
+               Access::SetSettingValueTransient(shell, "notes.sync_host",
+                                                "dev@unreachable-" + std::to_string(::getpid())),
+           "sync is on and its hub cannot be reached");
+  });
+  Expect(FlowEventually(flow,
+                        [&] {
+                          const std::optional<NotesSyncService::Line> line = Access::NotesSync(flow.shell).StatusLine();
+                          return line.has_value() && line->state == State::Offline;
+                        }),
+         "the link fails");
+  SettleFlow(flow);
+  Expect(std::filesystem::exists(orphan), "the orphan is kept until a sync has said whether its note exists");
 }
 
 void TestOfflineSaysHowManyChangesWait() {
@@ -725,8 +1105,6 @@ void RegisterNotesSyncShellTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncShell/AFailedFirstConnectIsRetried", TestAFailedFirstConnectIsRetried);
   AddTest(tests, "NotesSyncShell/ASshCommandChangedTwiceDuringAnAttemptLeavesOneLink",
           TestASshCommandChangedTwiceDuringAnAttemptLeavesOneLink);
-  AddTest(tests, "NotesSyncShell/ANoteCreatedByAnotherProgramTravelsAtNotesSync",
-          TestANoteCreatedByAnotherProgramTravelsAtNotesSync);
   AddTest(tests, "NotesSyncShell/NamingThisMachineAsTheHubIsRefused", TestNamingThisMachineAsTheHubIsRefused);
   AddTest(tests, "NotesSyncShell/FoldersOfTheOldLayoutAreOrdinaryFoldersLeftAsTheyAre",
           TestFoldersOfTheOldLayoutAreOrdinaryFoldersLeftAsTheyAre);
@@ -742,6 +1120,24 @@ void RegisterNotesSyncShellTests(std::vector<TestCase>& tests) {
           TestWithThePlaceShownANoteMadeOrEditedOutsideReachesTheHub);
   AddTest(tests, "NotesSyncShell/SyncKeepsNoWatchOfItsOwn", TestSyncKeepsNoWatchOfItsOwn);
   AddTest(tests, "NotesSyncShell/QuittingPushesWhatWaits", TestQuittingPushesWhatWaits);
+  AddTest(tests, "NotesSyncShell/ANoteCreatedByAnotherProgramTravelsAtNotesSync",
+          TestANoteCreatedByAnotherProgramTravelsAtNotesSync);
+  AddTest(tests, "NotesSyncShell/AReminderTravelsBothWays", TestAReminderTravelsBothWays);
+  AddTest(tests, "NotesSyncShell/AReminderSeenElsewhereWhileThisMachineWasOffDoesNotRingAtLaunch",
+          TestAReminderSeenElsewhereWhileThisMachineWasOffDoesNotRingAtLaunch);
+  AddTest(tests, "NotesSyncShell/WithTheHubUnreachableAnOverdueReminderRingsAtLaunch",
+          TestWithTheHubUnreachableAnOverdueReminderRingsAtLaunch);
+  AddTest(tests, "NotesSyncShell/TheLaunchHoldLastsUntilTheFirstPullHasLanded",
+          TestTheLaunchHoldLastsUntilTheFirstPullHasLanded);
+  AddTest(tests, "NotesSyncShell/AHubLostDuringTheFirstPullDeletesNoReminderOfANoteStillToLand",
+          TestAHubLostDuringTheFirstPullDeletesNoReminderOfANoteStillToLand);
+  AddTest(tests, "NotesSyncShell/AHubNoteWhoseFetchFailsKeepsItsReminder", TestAHubNoteWhoseFetchFailsKeepsItsReminder);
+  AddTest(tests, "NotesSyncShell/AnOrphanSweepWhoseLinkClosesDeletesNothingAndWaitsForTheNextSync",
+          TestAnOrphanSweepWhoseLinkClosesDeletesNothingAndWaitsForTheNextSync);
+  AddTest(tests, "NotesSyncShell/TheFirstOutcomeIsPendingFromTheSettingBeforeTheLinkStarts",
+          TestTheFirstOutcomeIsPendingFromTheSettingBeforeTheLinkStarts);
+  AddTest(tests, "NotesSyncShell/WithSyncOnAnOrphanedReminderWaitsForTheFirstSync",
+          TestWithSyncOnAnOrphanedReminderWaitsForTheFirstSync);
 }
 
 }

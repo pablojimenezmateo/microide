@@ -46,7 +46,7 @@ class MirrorSyncEngine {
   struct Policy {
     std::function<Settlement(const ConflictSides& sides)> settle_conflict;
     std::function<std::string(std::string_view path, int attempt)> name_conflict_copy;
-    bool trash_pulled_deletes = false;
+    std::function<bool(std::string_view path)> trash_pulled_delete;
     bool follow_host_renames = false;
     bool unreadable_state_relinks = false;
     std::function<void(std::string_view path, const std::filesystem::path& file)> before_replace;

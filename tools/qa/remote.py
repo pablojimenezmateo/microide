@@ -62,8 +62,11 @@ What it checks, each as the user would see it, with the measured latencies:
                                 and get both lines, the same line changed on both while
                                 unlinked leaves one conflict copy, a delete lands in the
                                 other's desktop trash, a move carries an edit made on the
-                                other while unlinked, and a note a program writes on the
-                                host reaches both
+                                other while unlinked, a note a program writes on the
+                                host reaches both, a reminder set on either reaches the
+                                other, rings on both and, opened on one, closes on the
+                                other, and one set on the other still rings here after
+                                the other quit
   WN notes sync cost           with a remote project open and settled: the idle cost of
                                 notes.sync_host on with nothing changing, over the same
                                 window with it off (client and host server, against W's
@@ -1545,10 +1548,43 @@ class Suite:
             differing = sorted(k for k in set(hub) | set(local) | set(theirs_tree)
                                if k.startswith(folder) and not (hub.get(k) == local.get(k) == theirs_tree.get(k)))
             self.record("NC.trees-agree", not differing, f"differing={differing[:6]}")
-            host.ssh(f"rm -rf {self.HUB_NOTES}/{folder}")
-            wait_for(lambda: not any((side.notes_dir() / folder).exists() for side in both) or None, 30, 0.3)
+
+            def reminder_file(side: "Suite", rel: str) -> Path:
+                return side.notes_dir() / ".reminders" / folder / rel
+
+            def ringing(side_app: q.App, rel: str) -> bool:
+                key = f"note.reminder:{folder}/{rel}"
+                return any(n.get("key") == key for n in side_app.query("notifications"))
+
+            app.send("open", str(mine / "plan.md")); app.send("notes-remind", "in 60 sec")
+            app.send("open", str(mine / "quick.md"))
+            other_app.send("open", str(theirs / "quick.md")); other_app.send("notes-remind", "in 150 sec")
+            ok, dt = wait_for(lambda: reminder_file(other, "plan.md").is_file() and
+                              reminder_file(self, "quick.md").is_file() or None, 60, 0.3)
+            self.record("NC.reminder-set-reaches-the-other", bool(ok),
+                        f"{dt:.1f}s other has plan's={reminder_file(other, 'plan.md').is_file()} "
+                        f"this has quick's={reminder_file(self, 'quick.md').is_file()}")
+            ok, dt = wait_for(lambda: ringing(app, "plan.md") and ringing(other_app, "plan.md") or None, 120, 0.5)
+            self.record("NC.reminder-rings-on-both", bool(ok),
+                        f"{dt:.1f}s this={ringing(app, 'plan.md')} other={ringing(other_app, 'plan.md')}")
+            app.send("open", str(mine / "plan.md")); app.send("notes-sync")
+            ok, dt = wait_for(lambda: not ringing(other_app, "plan.md") and not reminder_file(other, "plan.md").exists()
+                              and not ringing(app, "plan.md") or None, 60, 0.5)
+            self.record("NC.reminder-seen-clears-the-other", bool(ok),
+                        f"{dt:.1f}s other still rings={ringing(other_app, 'plan.md')} "
+                        f"other's file={reminder_file(other, 'plan.md').exists()}")
+
             other.link_notes(False)
             other_app.check("NC")
+            other_app.send("quit")
+            wait_for(lambda: not other_app.alive() or None, 15, 0.2)
+            ok, dt = wait_for(lambda: ringing(app, "quick.md") or None, 180, 0.5)
+            self.record("NC.reminder-rings-with-the-setter-stopped", bool(ok) and not other_app.alive(),
+                        f"{dt:.1f}s the other is running={other_app.alive()}")
+
+            host.ssh(f"rm -rf {self.HUB_NOTES}/{folder} {self.HUB_NOTES}/.reminders/{folder}")
+            wait_for(lambda: not (self.notes_dir() / folder).exists() and
+                     not (self.notes_dir() / ".reminders" / folder).exists() or None, 30, 0.3)
         app.check("NC")
 
     # ---- group WN: what notes sync costs -----------------------------------------

@@ -294,7 +294,8 @@ void TestThePersistenceQueryCountsAnEditorSaveUntilItsWriteLands() {
   Expect(TA::OpenFileInNewTab(shell, file), "open the file");
   Expect(TA::HandleTextInput(shell, "x"), "edit it");
   const auto in_flight = [&shell] { return TA::ControlQuery(shell, "persistence")["fileWritesInFlight"].AsInt(); };
-  Expect(in_flight() == 0, "nothing is being written before the save");
+  TA::SettleFileWrites(shell);
+  Expect(in_flight() == 0, "nothing is being written before the save, once the start's own file work has landed");
   Expect(TA::BeginSaveTab(shell, TA::GroupActiveTabIndex(shell, 0)), "the save starts");
   gate.entered.get_future().wait();
   Expect(in_flight() == 1, "the save counts while the write thread is still inside it");

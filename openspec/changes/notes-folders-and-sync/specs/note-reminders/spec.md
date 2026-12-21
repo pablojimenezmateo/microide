@@ -18,19 +18,25 @@ A reminder SHALL be stored in the notes folder, in a hidden folder that is never
 - **THEN** it is stored and rings on this machine as before, and no connection is made
 
 ### Requirement: Seeing a reminder on one machine sees it on the others
-When a reminder that rang is seen, snoozed or removed on one machine, the other machines SHALL, after their next sync, close its toast, clear its attention dot and rail count, and follow the snooze, without ringing it again for the same occurrence. A reminder changed differently on two machines before they synced SHALL end as the one changed last by the wall clock.
+When a reminder that rang is seen, snoozed or removed on one machine, the other machines SHALL, after their next sync, close its toast, clear its attention dot and rail count, and follow the snooze, without ringing it again for the same occurrence. A reminder changed differently on two machines before they synced SHALL end as the user's change where the other machine only rang it, and otherwise as the one changed last by the wall clock.
 
 #### Scenario: Seen at one desk
 - **WHEN** a reminder rang on A and B, and the user opens its note on A
 - **THEN** after B's next sync B's toast is closed and its dot and count are gone
 
+#### Scenario: Moved on one machine while another slept
+- **WHEN** the user moves a reminder past its old time on A, and B wakes after the old time and rings it before it has synced
+- **THEN** after both have synced the reminder is pending at the new time on both, with no toast and no attention mark
+
+#### Scenario: Seen elsewhere while this machine was off
+- **WHEN** a reminder came due while B was off, it rang on A and was seen there, and B starts with sync on
+- **THEN** B does not ring it at launch: what is overdue at start waits for B's first sync, which removes it
+
+#### Scenario: The hub cannot be reached at launch
+- **WHEN** B starts with sync on, a reminder is overdue, and the hub cannot be reached
+- **THEN** B rings it once the link reports that it is offline
+
 #### Scenario: Snoozed elsewhere
 - **WHEN** a reminder rang on A and B, and the user presses `Snooze 15 min` on A
 - **THEN** after B's next sync B's toast is closed, and both ring once 15 minutes after the snooze
 
-### Requirement: The old reminders record is moved once
-On the first start that finds the per-machine reminders record, each of its entries SHALL be written as a reminder file for its note, under the note's migrated path, and the record SHALL then be removed. An entry whose note no longer exists SHALL be dropped. No reminder SHALL ring twice or be lost by the move.
-
-#### Scenario: A pending reminder across the upgrade
-- **WHEN** the record holds a reminder for `general/ideas.md` due tomorrow and microide is upgraded
-- **THEN** after the start `General/ideas` shows the clock mark with the same due time and the record is gone

@@ -43,7 +43,12 @@ project (see [README](README.md)); versions track meaningful shipped work.
   deleted on one machine goes to the other machines' trash, and a removal of
   20 or more notes at once (over a quarter of them) asks before it applies.
   The hub's notes are its own Notes place, and a program on the hub that
-  writes a note reaches every machine.
+  writes a note reaches every machine. Reminders travel with their notes: one
+  set at work rings at home, and one seen or snoozed on one machine is closed
+  on the others after their next sync; a machine that was off when it rang
+  rings it at start only if the first sync finds it still unseen. Where two
+  machines changed a reminder before they synced, the user's change beats a
+  ring, and otherwise the later change wins.
 - **Note History.** `Note History…` (`notes-history`) lists the last 16
   versions sync replaced in the active note and opens one, read-only, beside
   the note as it is now.

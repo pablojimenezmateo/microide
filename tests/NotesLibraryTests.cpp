@@ -681,10 +681,25 @@ void TestALongLineIsCutAroundTheMatch() {
   Expect(utf8.has_value() && util::IsValidUtf8(*utf8), "a cut never splits a character");
 }
 
+void TestFolderPathsAreJudgedSegmentBySegment() {
+  Expect(notes::IsNotesFolderPath("Work") && notes::IsNotesFolderPath("Work/2026 plans"),
+         "every segment a folder name makes a folder path");
+  Expect(!notes::IsNotesFolderPath("") && !notes::IsNotesFolderPath("Work/") && !notes::IsNotesFolderPath("/Work") &&
+             !notes::IsNotesFolderPath("Work//2026") && !notes::IsNotesFolderPath("Work/.sync") &&
+             !notes::IsNotesFolderPath("Work/" + std::string(notes::kAttachmentsFolder)),
+         "an empty, dot or attachments segment anywhere is no folder path");
+  Expect(notes::IsInDotFolder(".sync/base") && notes::IsInDotFolder("Work/.reminders/plan.md") &&
+             notes::IsInDotFolder("a/b/.c/d"),
+         "a file under a dot folder at any depth is in a dot folder");
+  Expect(!notes::IsInDotFolder(".hidden.md") && !notes::IsInDotFolder("Work/.hidden.md") &&
+             !notes::IsInDotFolder("Work/plan.md") && !notes::IsInDotFolder("") && !notes::IsInDotFolder("//x"),
+         "a dot file name alone does not put a file in a dot folder");
+}
 
 }
 
 void RegisterNotesLibraryTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "NotesLibrary/FolderPathsAreJudgedSegmentBySegment", TestFolderPathsAreJudgedSegmentBySegment);
   AddTest(tests, "NotesLibrary/FirstMatchingLineIsTheTrimmedLineOfTheFirstMatch",
           TestFirstMatchingLineIsTheTrimmedLineOfTheFirstMatch);
   AddTest(tests, "NotesLibrary/ALongLineIsCutAroundTheMatch", TestALongLineIsCutAroundTheMatch);

@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -14,8 +15,7 @@ namespace {
 
 using workspace::NoteReminderService;
 using workspace::NotificationService;
-using workspace::PersistedNoteReminder;
-using workspace::PersistedNoteRemindersState;
+using Reminder = workspace::NoteReminderService::Reminder;
 namespace notes = project::notes;
 
 const std::filesystem::path kRoot = "/home/u/.local/share/microide/notes";
@@ -28,7 +28,8 @@ struct Harness {
   std::vector<NotificationService::Request> toasts;
   std::vector<std::string> dismissed;
   std::vector<NoteReminderService::DesktopNotice> desktop;
-  std::vector<PersistedNoteRemindersState> saved;
+  std::map<std::string, notes::ReminderRecord> files;
+  std::size_t stores = 0;
   int changed = 0;
   NoteReminderService service{kRoot, NoteReminderService::Operations{
                                          .now = [this] { return now; },
@@ -39,22 +40,38 @@ struct Harness {
                                              [this](NoteReminderService::DesktopNotice notice) {
                                                desktop.push_back(std::move(notice));
                                              },
-                                         .save = [this](const PersistedNoteRemindersState& s) { saved.push_back(s); },
+                                         .store =
+                                             [this](std::string note, std::optional<notes::ReminderRecord> record) {
+                                               ++stores;
+                                               if (record.has_value()) {
+                                                 files[note] = *record;
+                                               } else {
+                                                 files.erase(note);
+                                               }
+                                             },
                                          .changed = [this] { ++changed; },
                                      }};
 };
 
 notes::ReminderRepeat Daily() { return notes::ReminderRepeat{}; }
 
+std::vector<notes::ReminderFile> Files(const std::vector<Reminder>& reminders) {
+  std::vector<notes::ReminderFile> files;
+  for (const Reminder& reminder : reminders) {
+    files.push_back(notes::ReminderFile{.note = reminder.note, .record = NoteReminderService::RecordOf(reminder)});
+  }
+  return files;
+}
+
 void TestSetReplaceAndRemove() {
   Harness h;
   Expect(h.service.Empty() && h.armed.empty(), "a new service arms nothing");
   (void)h.service.Set(kPlan, {.due = h.now + 600});
-  const PersistedNoteReminder* plan = h.service.Find(kPlan);
+  const Reminder* plan = h.service.Find(kPlan);
   Expect(plan != nullptr && plan->note == "General/plan.md" && plan->due == h.now + 600 && !plan->repeat,
          "set stores the note relative to the notes root");
   Expect(h.armed.size() == 1 && h.armed.back() == h.now + 600, "the alarm is armed to the due time");
-  Expect(h.saved.size() == 1 && h.saved.back().reminders.size() == 1, "set saves");
+  Expect(h.stores == 1 && h.files.size() == 1 && h.files.contains("General/plan.md"), "set saves");
   (void)h.service.Set(kPlan, {.due = h.now + 60, .repeat = Daily()});
   Expect(h.service.Reminders().size() == 1 && h.service.Find(kPlan)->due == h.now + 60 &&
              h.service.Find(kPlan)->repeat == Daily(),
@@ -90,7 +107,7 @@ void TestASpentWakeBeforeTheDueSecondRearms() {
 
 void TestTheCapIsReported() {
   Harness h;
-  for (std::size_t i = 0; i < workspace::kMaxPersistedNoteReminders; ++i) {
+  for (std::size_t i = 0; i < notes::kMaxReminderFiles; ++i) {
     Expect(h.service.Set(kRoot / "General" / ("n" + std::to_string(i) + ".md"), {.due = h.now + 60}),
            "a reminder below the cap is set");
   }
@@ -109,7 +126,7 @@ void TestFireOneShot() {
   h.now += 1;
   const int changes = h.changed;
   h.service.FireDue();
-  const PersistedNoteReminder* plan = h.service.Find(kPlan);
+  const Reminder* plan = h.service.Find(kPlan);
   Expect(plan != nullptr && plan->unseen && plan->due == 0, "a fired one-shot stays as an unseen mark only");
   Expect(h.service.UnseenCount() == 1 && h.changed > changes, "the unseen count rises and the rows change");
   Expect(h.armed.back() == std::nullopt, "nothing is left to arm");
@@ -141,7 +158,7 @@ void TestFireRecurringKeepsTheSchedule() {
   (void)h.service.Set(kPlan, {.due = first, .repeat = Daily()});
   h.now = first;
   h.service.FireDue();
-  const PersistedNoteReminder* plan = h.service.Find(kPlan);
+  const Reminder* plan = h.service.Find(kPlan);
   Expect(plan != nullptr && plan->unseen && plan->repeat == Daily() && plan->due == first + 24 * 3600,
          "a recurring reminder re-arms to its next occurrence when it fires");
   Expect(h.armed.back() == first + 24 * 3600, "the alarm follows it");
@@ -154,17 +171,16 @@ void TestOverdueOnRestoreFiresOnce() {
   tzset();
   Harness h;
   const std::int64_t missed = notes::NextReminderOccurrence(Daily(), h.now - 4 * 24 * 3600);
-  h.service.Restore(PersistedNoteRemindersState{
-      .reminders = {PersistedNoteReminder{.note = "General/plan.md", .due = missed, .repeat = Daily()},
-                    PersistedNoteReminder{.note = "app/todo.md", .due = h.now - 2},
-                    PersistedNoteReminder{.note = "General/later.md", .due = h.now + 3600},
-                    PersistedNoteReminder{.note = "../escape.md", .due = h.now - 10}}});
+  h.service.Restore(Files({Reminder{.note = "General/plan.md", .due = missed, .repeat = Daily()},
+                           Reminder{.note = "app/todo.md", .due = h.now - 2},
+                           Reminder{.note = "General/later.md", .due = h.now + 3600},
+                           Reminder{.note = "../escape.md", .due = h.now - 10}}));
   Expect(h.toasts.size() == 2 && h.desktop.size() == 2, "each overdue reminder fires once at restore");
   Expect(h.toasts[0].message.starts_with("Reminder: plan, was due ") &&
              h.toasts[1].message.starts_with("Reminder: todo, was due "),
          [&] { return "a reminder due while the app was closed says when, however late, got '" +
                       h.toasts[1].message + "'"; });
-  const PersistedNoteReminder* plan = h.service.Find(kPlan);
+  const Reminder* plan = h.service.Find(kPlan);
   Expect(plan != nullptr && plan->due == notes::NextReminderOccurrence(Daily(), h.now),
          "a recurring reminder that missed several occurrences re-arms to the coming one");
   Expect(h.service.Find(kRoot / "General" / "later.md")->due == h.now + 3600 && h.armed.back() == h.now + 3600,
@@ -175,10 +191,9 @@ void TestOverdueOnRestoreFiresOnce() {
 
 void TestRestoreWithNothingDueArmsOnlyWhatIsPending() {
   Harness h;
-  h.service.Restore(PersistedNoteRemindersState{});
-  Expect(h.armed.empty() && h.saved.empty() && h.toasts.empty(), "an empty table arms and saves nothing");
-  h.service.Restore(PersistedNoteRemindersState{
-      .reminders = {PersistedNoteReminder{.note = "General/plan.md", .unseen = true}}});
+  h.service.Restore({});
+  Expect(h.armed.empty() && h.stores == 0 && h.toasts.empty(), "an empty table arms and saves nothing");
+  h.service.Restore(Files({Reminder{.note = "General/plan.md", .unseen = true}}));
   Expect(h.armed.empty() && h.toasts.empty() && h.service.UnseenCount() == 1,
          "an unseen mark restores without a toast or an alarm");
 }
@@ -194,7 +209,7 @@ void TestSnoozeDelaysOnlyTheCurrentOccurrence() {
   h.service.FireDue();
   h.now += 5;
   Expect(h.service.Snooze(kPlan), "a fired reminder snoozes");
-  const PersistedNoteReminder* plan = h.service.Find(kPlan);
+  const Reminder* plan = h.service.Find(kPlan);
   Expect(plan->due == h.now + notes::kReminderSnoozeSeconds && plan->repeat == Daily() && !plan->unseen,
          "snooze delays the occurrence by 15 minutes and keeps the schedule");
   Expect(h.dismissed.back() == "note.reminder:General/plan.md", "snoozing closes the toast");
@@ -224,10 +239,10 @@ void TestRenameAndDeleteFollowTheNote() {
          "renaming onto a note with a reminder keeps the renamed note's");
   h.service.Forget(kTodo);
   Expect(h.service.Empty() && h.armed.back() == std::nullopt, "deleting the note forgets its reminder");
-  const std::size_t saves = h.saved.size();
+  const std::size_t saves = h.stores;
   h.service.Forget(kPlan);
   h.service.FollowRename(kPlan, renamed);
-  Expect(h.saved.size() == saves, "following a note without a reminder saves nothing");
+  Expect(h.stores == saves, "following a note without a reminder saves nothing");
 }
 
 void TestRenameAndDeleteOfAFolderFollowItsNotes() {
@@ -250,7 +265,141 @@ void TestRenameAndDeleteOfAFolderFollowItsNotes() {
 
 }
 
+void TestAReminderSetElsewhereIsArmedHereWithoutWritingBack() {
+  Harness h;
+  h.service.Pulled("General/plan.md", notes::ReminderRecord{.due = h.now + 600, .changed = h.now});
+  const Reminder* plan = h.service.Find(kPlan);
+  Expect(plan != nullptr && plan->due == h.now + 600 && h.armed.back() == h.now + 600 && h.changed == 1,
+         "a reminder pulled from another machine is pending here and arms the alarm");
+  Expect(h.stores == 0, "a pulled reminder is not written back");
+  const int changes = h.changed;
+  h.service.Pulled("General/plan.md", notes::ReminderRecord{.due = h.now + 600, .changed = h.now});
+  Expect(h.changed == changes, "the same reminder pulled again changes nothing");
+  h.now += 600;
+  h.service.FireDue();
+  Expect(h.toasts.size() == 1, "it rings here from this machine's clock");
+}
+
+void TestAReminderSeenElsewhereIsSeenHere() {
+  Harness h;
+  (void)h.service.Set(kPlan, {.due = h.now - 1});
+  h.service.FireDue();
+  Expect(h.toasts.size() == 1 && h.service.UnseenCount() == 1, "the reminder rang here");
+  const std::size_t stores = h.stores;
+  h.service.Pulled("General/plan.md", std::nullopt);
+  Expect(h.service.Find(kPlan) == nullptr && h.service.UnseenCount() == 0 &&
+             h.dismissed.back() == NoteReminderService::NotificationKey("General/plan.md"),
+         "opened on the other machine, its toast closes here and its dot and count go");
+  Expect(h.stores == stores, "and nothing is written back");
+
+  (void)h.service.Set(kTodo, {.due = h.now - 1, .repeat = Daily()});
+  h.service.FireDue();
+  const Reminder rung = *h.service.Find(kTodo);
+  h.service.Pulled("app/todo.md",
+                   notes::ReminderRecord{.due = rung.due, .repeat = rung.repeat, .unseen = false, .changed = h.now + 5});
+  Expect(h.service.UnseenCount() == 0 && h.service.Find(kTodo)->due == rung.due &&
+             h.dismissed.back() == NoteReminderService::NotificationKey("app/todo.md"),
+         "a recurring reminder seen elsewhere is seen here and keeps its next occurrence");
+}
+
+void TestAReminderSnoozedElsewhereFollowsTheSnooze() {
+  Harness h;
+  (void)h.service.Set(kPlan, {.due = h.now - 1});
+  h.service.FireDue();
+  const std::int64_t snoozed = h.now + notes::kReminderSnoozeSeconds;
+  h.service.Pulled("General/plan.md", notes::ReminderRecord{.due = snoozed, .changed = h.now});
+  Expect(h.service.UnseenCount() == 0 && h.armed.back() == snoozed &&
+             h.dismissed.back() == NoteReminderService::NotificationKey("General/plan.md"),
+         "snoozed on the other machine, the toast closes here and the alarm moves to the snooze");
+  h.now = snoozed;
+  h.service.FireDue();
+  Expect(h.toasts.size() == 2, "and it rings once more here when the snooze ends");
+}
+
+void TestAMoveMadeElsewhereBeforeThisRingReplacesIt() {
+  Harness h;
+  (void)h.service.Set(kPlan, {.due = h.now - 1});
+  h.service.FireDue();
+  const std::size_t stores = h.stores;
+  const std::int64_t moved_to = h.now + 900;
+  h.service.Pulled("General/plan.md", notes::ReminderRecord{.due = moved_to, .changed = h.now - 500});
+  Expect(h.service.UnseenCount() == 0 && h.armed.back() == moved_to &&
+             h.dismissed.back() == NoteReminderService::NotificationKey("General/plan.md") && h.stores == stores,
+         "a move made elsewhere before this machine rang the old time closes the toast, re-arms for the new time "
+         "and is not written back, though its change time is older than the ring");
+  h.now = moved_to;
+  h.service.FireDue();
+  Expect(h.toasts.size() == 2 && h.service.UnseenCount() == 1, "and it rings at the new time");
+}
+
+void TestARingPulledBeforeThisMachineRangRingsOnce() {
+  Harness h;
+  (void)h.service.Set(kPlan, {.due = h.now + 5});
+  h.service.Pulled("General/plan.md", notes::ReminderRecord{.due = 0, .unseen = true, .changed = h.now + 5});
+  Expect(h.toasts.size() == 1 && h.desktop.size() == 1 && h.service.UnseenCount() == 1,
+         "a ring that arrives from a machine whose clock got there first rings here");
+  h.now += 5;
+  h.service.FireDue();
+  Expect(h.toasts.size() == 1, "this machine's own alarm does not ring it a second time");
+}
+
+void TestWithSyncOnAnOverdueReminderWaitsForTheFirstSync() {
+  Harness h;
+  h.service.Restore(Files({Reminder{.note = "General/plan.md", .due = h.now - 600},
+                           Reminder{.note = "app/todo.md", .due = h.now + 60}}),
+                    NoteReminderService::LaunchRings::AfterFirstSync);
+  Expect(h.service.HoldsLaunchRings() && h.toasts.empty() && h.armed.back() == h.now + 60,
+         "an overdue reminder does not ring before the first sync, and the alarm waits for the next one ahead");
+  h.now += 60;
+  h.service.FireDue();
+  Expect(h.toasts.size() == 1 && h.toasts.back().key == NoteReminderService::NotificationKey("app/todo.md"),
+         "a reminder due after the start rings on time while the overdue one waits");
+  h.service.RingHeldLaunch(Files({Reminder{.note = "General/plan.md", .due = h.now - 660}}));
+  Expect(!h.service.HoldsLaunchRings() && h.toasts.size() == 2 &&
+             h.toasts.back().message.starts_with("Reminder: plan, was due "),
+         "after the first sync the overdue reminder still on disk rings, saying when it was due");
+}
+
+void TestAReminderSeenElsewhereWhileOffDoesNotRingAfterTheFirstSync() {
+  Harness h;
+  h.service.Restore(Files({Reminder{.note = "General/plan.md", .due = h.now - 600}}),
+                    NoteReminderService::LaunchRings::AfterFirstSync);
+  h.service.RingHeldLaunch({});
+  Expect(h.toasts.empty() && h.desktop.empty() && h.service.Empty() && h.stores == 0,
+         "a reminder the first sync removed does not ring and is not written back");
+}
+
+void TestRestoringNothingAsksForNoFrame() {
+  Harness h;
+  h.service.Restore({});
+  Expect(h.changed == 0, "a start with no reminder files changes nothing on screen, so it asks for no frame");
+  h.service.Restore(Files({Reminder{.note = "General/plan.md", .due = h.now + 600}}));
+  Expect(h.changed == 1, "a restored reminder shows its dot");
+}
+
+void TestWithNothingOverdueNothingIsHeld() {
+  Harness h;
+  h.service.Restore(Files({Reminder{.note = "General/plan.md", .due = h.now + 600}}),
+                    NoteReminderService::LaunchRings::AfterFirstSync);
+  Expect(!h.service.HoldsLaunchRings() && h.armed.back() == h.now + 600, "only an overdue reminder waits");
+}
+
 void RegisterNoteReminderServiceTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "NoteReminderService/WithSyncOnAnOverdueReminderWaitsForTheFirstSync",
+          TestWithSyncOnAnOverdueReminderWaitsForTheFirstSync);
+  AddTest(tests, "NoteReminderService/AReminderSeenElsewhereWhileOffDoesNotRingAfterTheFirstSync",
+          TestAReminderSeenElsewhereWhileOffDoesNotRingAfterTheFirstSync);
+  AddTest(tests, "NoteReminderService/WithNothingOverdueNothingIsHeld", TestWithNothingOverdueNothingIsHeld);
+  AddTest(tests, "NoteReminderService/RestoringNothingAsksForNoFrame", TestRestoringNothingAsksForNoFrame);
+  AddTest(tests, "NoteReminderService/AMoveMadeElsewhereBeforeThisRingReplacesIt",
+          TestAMoveMadeElsewhereBeforeThisRingReplacesIt);
+  AddTest(tests, "NoteReminderService/AReminderSetElsewhereIsArmedHereWithoutWritingBack",
+          TestAReminderSetElsewhereIsArmedHereWithoutWritingBack);
+  AddTest(tests, "NoteReminderService/AReminderSeenElsewhereIsSeenHere", TestAReminderSeenElsewhereIsSeenHere);
+  AddTest(tests, "NoteReminderService/AReminderSnoozedElsewhereFollowsTheSnooze",
+          TestAReminderSnoozedElsewhereFollowsTheSnooze);
+  AddTest(tests, "NoteReminderService/ARingPulledBeforeThisMachineRangRingsOnce",
+          TestARingPulledBeforeThisMachineRangRingsOnce);
   AddTest(tests, "NoteReminderService/RenameAndDeleteOfAFolderFollowItsNotes",
           TestRenameAndDeleteOfAFolderFollowItsNotes);
   AddTest(tests, "NoteReminderService/SetReplaceAndRemove", TestSetReplaceAndRemove);

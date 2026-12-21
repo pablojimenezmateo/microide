@@ -44,8 +44,6 @@ class PersistenceService {
   bool SaveMruState(const std::filesystem::path& target_path,
                     const PersistedMruState& state) const;
 
-  bool LoadNoteReminders(const std::filesystem::path& target_path, PersistedNoteRemindersState* state) const;
-  bool SaveNoteReminders(const std::filesystem::path& target_path, const PersistedNoteRemindersState& state) const;
   void DeleteState(const std::filesystem::path& target_path) const;
 
   void FlushPendingWrites() const { write_queue_.Flush(); }

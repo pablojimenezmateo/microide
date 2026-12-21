@@ -15,6 +15,7 @@
 
 #include "project/FileWriteGate.h"
 #include "project/remote/NotesSyncLink.h"
+#include "util/StringUtil.h"
 #include "workspace/services/NotificationService.h"
 
 namespace microide::workspace {
@@ -61,6 +62,12 @@ class NotesSyncService {
   void Quit();
   [[nodiscard]] bool On() const { return !setting_.empty(); }
   [[nodiscard]] bool Linked() const { return link_ != nullptr; }
+  [[nodiscard]] bool Synced() const { return link_ != nullptr && status_.state == Link::State::Synced; }
+  [[nodiscard]] std::optional<bool> HubLists(std::string_view note) const {
+    return link_ != nullptr ? link_->HubLists(note) : std::nullopt;
+  }
+  [[nodiscard]] bool FirstOutcomePending(std::string_view setting) const;
+  [[nodiscard]] static bool Wanted(std::string_view setting) { return !util::TrimAsciiWhitespace(setting).empty(); }
 
   void Wrote(const std::filesystem::path& path);
   void Applied(std::span<const project::FileWriteGate::TreeOp> ops);

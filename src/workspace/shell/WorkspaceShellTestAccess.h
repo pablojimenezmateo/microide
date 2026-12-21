@@ -9,6 +9,7 @@
 #include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/services/TerminalPanelService.h"
 #include "workspace/services/NoteReminderService.h"
+#include "workspace/services/NoteReminderSyncService.h"
 #include "workspace/services/NotesSyncService.h"
 #include "workspace/render/SidebarListPaint.h"
 #include "workspace/shell/ShellGlueCache.h"
@@ -31,6 +32,7 @@
 #include "workspace/SettingFlags.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 #include "workspace/shell/WorkspaceShell.h"
+#include "workspace/shell/WorkspaceShellBootstrapper.h"
 #include "workspace/coordinators/WorkspaceTextInputCoordinator.h"
 
 #include "editor/SnippetEngine.h"

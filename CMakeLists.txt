@@ -453,6 +453,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/remote/NotesHubRecord.cpp
   src/project/remote/NotesSyncLink.cpp
   src/project/NoteReminders.cpp
+  src/project/NoteReminderFiles.cpp
   src/project/BackgroundGatherService.cpp
   src/project/FileReadService.cpp
   src/project/FileWriteService.cpp
@@ -861,6 +862,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/services/HostPaneRevival.cpp
   src/workspace/services/NotesService.cpp
   src/workspace/services/NoteReminderService.cpp
+  src/workspace/services/NoteReminderSyncService.cpp
   src/workspace/services/NotesSyncService.cpp
   src/workspace/services/RemoteHostServiceActivity.cpp
   src/workspace/services/RemoteHostServiceTerminalEdit.cpp
@@ -875,7 +877,6 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/persistence/WorkspacePersistenceBinaryFormatSessions.cpp
   src/workspace/persistence/WorkspacePersistenceBinaryFormatDebug.cpp
   src/workspace/persistence/WorkspacePersistenceBinaryFormatMru.cpp
-  src/workspace/persistence/WorkspacePersistenceBinaryFormatNoteReminders.cpp
   src/workspace/git/AutomaticGitRefreshPacer.cpp
   src/workspace/git/GitRepositoryService.cpp
   src/workspace/git/PatchApplyService.cpp
@@ -2162,22 +2163,32 @@ if(MICROIDE_FUZZ)
     src/platform/FsOps.cpp
     src/platform/Trash.cpp
     src/project/NotesLibrary.cpp
+    src/util/ContentHash.cpp
     src/util/DurableFile.cpp
     src/util/TextFileIO.cpp
     tests/fuzz/NotesAttachmentLinksFuzz.cpp
   )
   microide_configure_fuzz_target(NotesAttachmentLinksFuzz)
+  target_link_libraries(NotesAttachmentLinksFuzz PRIVATE microide_blake3)
 
   add_executable(NoteRemindersFuzz
     src/persistence/PersistedRecord.cpp
+    src/platform/AppDirectories.cpp
+    src/platform/FsOps.cpp
+    src/platform/Trash.cpp
     src/project/NoteReminders.cpp
+    src/project/NoteReminderFiles.cpp
+    src/project/NotesLibrary.cpp
+    src/util/ContentHash.cpp
+    src/util/DurableFile.cpp
+    src/util/TextFileIO.cpp
     src/util/Log.cpp
     src/util/Parse.cpp
     src/util/StringUtil.cpp
-    src/workspace/persistence/WorkspacePersistenceBinaryFormatNoteReminders.cpp
     tests/fuzz/NoteRemindersFuzz.cpp
   )
   microide_configure_fuzz_target(NoteRemindersFuzz)
+  target_link_libraries(NoteRemindersFuzz PRIVATE microide_blake3)
 
   add_executable(GitBlameParserFuzz
     src/util/Parse.cpp

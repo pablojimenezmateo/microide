@@ -1,18 +1,17 @@
+#include "project/NoteReminderFiles.h"
 #include "project/NoteReminders.h"
-#include "workspace/persistence/WorkspacePersistenceFormat.h"
+#include "util/PathMatch.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <span>
+#include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace {
 
 namespace notes = microide::project::notes;
-namespace workspace = microide::workspace;
 
 constexpr std::int64_t kNow = 1'800'000'000;
 
@@ -36,19 +35,22 @@ void ParseWhen(std::string_view text) {
   Require(!notes::ReminderLabel(parsed.schedule, kNow).empty());
 }
 
-void DecodeRecord(std::span<const std::byte> bytes) {
-  workspace::PersistedNoteRemindersState state;
-  if (!workspace::DecodeNoteRemindersRecord(bytes, &state)) {
+void DecodeFile(std::string_view bytes) {
+  const std::optional<notes::ReminderRecord> record = notes::DecodeReminderFile(bytes);
+  if (!record.has_value()) {
     return;
   }
-  Require(state.reminders.size() <= workspace::kMaxPersistedNoteReminders);
-  for (const workspace::PersistedNoteReminder& reminder : state.reminders) {
-    Require(workspace::UsableNoteReminder(reminder));
+  Require(notes::UsableReminderRecord(*record));
+  Require(notes::DecodeReminderFile(notes::EncodeReminderFile(*record)) == record);
+}
+
+void NameNote(std::string_view relative) {
+  const std::optional<std::string> note = notes::ReminderNoteOf(relative);
+  if (!note.has_value()) {
+    return;
   }
-  std::vector<std::byte> encoded;
-  Require(workspace::EncodeNoteRemindersRecord(state, &encoded));
-  workspace::PersistedNoteRemindersState again;
-  Require(workspace::DecodeNoteRemindersRecord(encoded, &again) && again.reminders == state.reminders);
+  Require(microide::util::IsPortableRelativePath(*note, notes::kMaxReminderFileBytes));
+  Require(!note->starts_with('/') && notes::ReminderNoteOf(notes::ReminderFilePath(*note)) == note);
 }
 
 }
@@ -57,11 +59,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   if (data == nullptr) {
     return 0;
   }
-  ParseWhen(std::string_view(reinterpret_cast<const char*>(data), size));
-  std::vector<std::byte> bytes(size);
-  for (std::size_t i = 0; i < size; ++i) {
-    bytes[i] = static_cast<std::byte>(data[i]);
-  }
-  DecodeRecord(bytes);
+  const std::string_view text(reinterpret_cast<const char*>(data), size);
+  ParseWhen(text);
+  DecodeFile(text);
+  NameNote(text);
   return 0;
 }

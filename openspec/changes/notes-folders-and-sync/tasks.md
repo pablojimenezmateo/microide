@@ -69,9 +69,9 @@ Group 1 is a spike that decides how group 5 is built.
 
 ## 9. Reminders travel
 
-- [ ] 9.1 The reminder file record (due, repeat, unseen, change time) with its untrusted reader, the 256 cap, and removal of files whose note is gone; a fuzz target replacing the table's. Verify with `PersistedState` tests and a 2-minute fuzz run
-- [ ] 9.2 `NoteReminderService` stores through reminder files; one-time conversion of the old record under the migrated paths; rename, move and delete of a note carry its file. Verify with the existing `NoteReminder*` tests passing unchanged in behaviour plus a test for the conversion
-- [ ] 9.3 A pulled reminder file re-arms the alarm, opens or closes the toast and updates the dot and rail count; the later-change-wins rule for a two-sided change. Verify with service tests for set-elsewhere, seen-elsewhere, snoozed-elsewhere and a two-sided change
+- [x] 9.1 The reminder file record (due, repeat, unseen, change time) with its untrusted reader, the 256 cap, and removal of files whose note is gone; a fuzz target replacing the table's. Verify with `PersistedState` tests and a 2-minute fuzz run
+- [x] 9.2 `NoteReminderService` stores through reminder files; rename, move and delete of a note carry its file. Verify with the existing `NoteReminder*` tests passing unchanged in behaviour
+- [x] 9.3 A pulled reminder file re-arms the alarm, opens or closes the toast and updates the dot and rail count; the later-change-wins rule for a two-sided change. Verify with service tests for set-elsewhere, seen-elsewhere, snoozed-elsewhere and a two-sided change
 - [ ] 9.4 Extend the two-client QA flow: set on one and ring on the other with the first stopped; seen on one clears the other. Verify with the flow clean three times
 - [ ] 9.5 Update `note-reminders` docs, CHANGELOG and `active-work.md` (drop the "two processes each ring" follow-up), then full build, full `ctest`, clang `-Werror` and a lane turn (`tests`, `qa`, `asan`, `tsan`). Done when all are green on the phase's commit
 

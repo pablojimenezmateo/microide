@@ -4,6 +4,7 @@
 #include "platform/AppDirectories.h"
 #include "platform/HostIntegration.h"
 #include "platform/WallClockAlarm.h"
+#include "project/NoteReminderFiles.h"
 #include "project/NoteReminders.h"
 #include "project/NotesLibrary.h"
 #include "util/Log.h"
@@ -11,6 +12,7 @@
 #include "util/TextFileIO.h"
 #include "workspace/NativeDialogTestMode.h"
 #include "workspace/services/NoteReminderService.h"
+#include "workspace/services/NoteReminderSyncService.h"
 #include "workspace/services/NotesSyncService.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/services/CompareReviewService.h"
@@ -653,9 +655,7 @@ void WorkspaceShell::Bootstrapper::WireQuickPick() const {
 
 void WorkspaceShell::Bootstrapper::WireNoteReminders() const {
   WorkspaceShell* const shell = &shell_;
-  const std::filesystem::path state_root =
-      platform::ResolveAppDirectory(platform::UserDirectoryKind::State, "microide");
-  const std::filesystem::path storage = state_root.empty() ? std::filesystem::path{} : state_root / "reminders";
+  const std::filesystem::path notes_root = project::notes::NotesRoot();
   const auto fire_on_the_shell_thread = [shell, writes = &shell->file_io_.writes]() {
     writes->Begin([shell]() -> project::FileWriteService::Continuation {
       return [shell]() {
@@ -704,25 +704,40 @@ void WorkspaceShell::Bootstrapper::WireNoteReminders() const {
                       notice.summary, text.has_value() ? project::notes::FirstNoteLine(*text) : std::string_view{});
                 });
               },
-          .save =
-              [shell, storage](const PersistedNoteRemindersState& state) {
-                if (!storage.empty()) {
-                  (void)shell->persistence_service_.SaveNoteReminders(storage, state);
-                }
+          .store =
+              [shell, notes_root](std::string note, std::optional<project::notes::ReminderRecord> record) {
+                project::FileWriteGate* gate = &shell->MakeRemoteHostService().LocalProjectWriteGate();
+                shell->file_io_.writes.Begin([gate, notes_root, note = std::move(note), record = std::move(record)]()
+                                                 -> project::FileWriteService::Continuation {
+                  if (!project::notes::StoreReminderFile(*gate, notes_root, note, record)) {
+                    util::Log("note reminders: the reminder of " + note + " could not be stored");
+                  }
+                  return {};
+                });
               },
-          .changed =
-              [shell]() {
-                if (shell->ActiveSidebarMode() == SidebarMode::Notes) {
-                  shell->MakeSidebarService().RefreshHostView({});
-                }
-                shell->RequestPreparedFrame();
-              },
+          .changed = [shell]() { RefreshNotesPlace(shell); },
       });
-  PersistedNoteRemindersState state;
-  if (!storage.empty()) {
-    (void)shell->persistence_service_.LoadNoteReminders(storage, &state);
-  }
-  shell->glue_->note_reminders->Restore(std::move(state));
+  shell->glue_->note_reminder_sync = std::make_unique<NoteReminderSyncService>(
+      notes_root, *shell->glue_->note_reminders,
+      NoteReminderSyncService::Operations{
+          .begin_write = [writes = &shell->file_io_.writes](
+                             project::FileWriteService::Write write) { writes->Begin(std::move(write)); },
+          .write_gate = [shell]() -> project::FileWriteGate& {
+            return shell->MakeRemoteHostService().LocalProjectWriteGate();
+          },
+          .hub_lists = [shell](std::string_view note) { return shell->glue_->notes_sync->HubLists(note); },
+          .sync_wanted =
+              [shell]() {
+                return NotesSyncService::Wanted(shell->GetSettingValue(kNotesSyncHostSetting).value_or(std::string()));
+              },
+          .first_outcome_pending =
+              [shell]() {
+                return shell->glue_->notes_sync->FirstOutcomePending(
+                    shell->GetSettingValue(kNotesSyncHostSetting).value_or(std::string()));
+              },
+          .synced = [shell]() { return shell->glue_->notes_sync->Synced(); },
+      });
+  shell->glue_->note_reminder_sync->RestoreAtLaunch();
 }
 
 void WorkspaceShell::Bootstrapper::WireNotesSync() const {
@@ -769,41 +784,49 @@ void WorkspaceShell::Bootstrapper::WireNotesSync() const {
       .dismiss = [shell](std::string_view key) { shell->DismissNotification(key); },
       .pulled =
           [shell](std::vector<std::filesystem::path> changed, std::vector<std::filesystem::path> removed) {
-            project::ProjectChangeBatch batch;
-            for (std::filesystem::path& path : changed) {
-              batch.file_changes.push_back(project::ProjectFileChange{
-                  .kind = project::ProjectFileChangeKind::Modified, .absolute_path = std::move(path)});
-            }
-            if (!batch.file_changes.empty()) {
-              shell->ApplyProjectChangeBatch(batch);
-            }
-            for (const std::filesystem::path& path : removed) {
-              const editor::TextViewport* open =
-                  OpenEditorViewOfPath(shell->context_.current_project_state.editor_groups, path.lexically_normal());
-              if (open != nullptr && open->dirty()) {
-                continue;
-              }
-              shell->glue_->note_reminders->Forget(path);
-              EditorTabService& editor_tabs = shell->MakeEditorTabService();
-              PromptSurfaceService& prompt_surfaces = shell->MakePromptSurfaceService();
-              shell->MakePathMutationCoordinator(editor_tabs, prompt_surfaces).ReconcileAfterExternalDelete(path);
-            }
-            if (shell->glue_->notes_service != nullptr) {
-              shell->glue_->notes_service->MarkListingStale();
-            }
-            if (shell->ActiveSidebarMode() == SidebarMode::Notes) {
-              shell->MakeSidebarService().RefreshHostView({});
-            }
-            shell->RequestPreparedFrame();
+            ApplyPulledNotes(shell, std::move(changed), std::move(removed));
           },
       .changed =
           [shell]() {
-            if (shell->ActiveSidebarMode() == SidebarMode::Notes) {
-              shell->MakeSidebarService().RefreshHostView({});
-            }
-            shell->RequestPreparedFrame();
+            shell->glue_->note_reminder_sync->SyncChanged();
+            RefreshNotesPlace(shell);
           },
   });
+}
+
+void WorkspaceShell::Bootstrapper::ApplyPulledNotes(WorkspaceShell* shell, std::vector<std::filesystem::path> changed,
+                                                    std::vector<std::filesystem::path> removed) {
+  shell->glue_->note_reminder_sync->TakePulled(&changed, &removed);
+  project::ProjectChangeBatch batch;
+  for (std::filesystem::path& path : changed) {
+    batch.file_changes.push_back(
+        project::ProjectFileChange{.kind = project::ProjectFileChangeKind::Modified, .absolute_path = std::move(path)});
+  }
+  if (!batch.file_changes.empty()) {
+    shell->ApplyProjectChangeBatch(batch);
+  }
+  for (const std::filesystem::path& path : removed) {
+    const editor::TextViewport* open =
+        OpenEditorViewOfPath(shell->context_.current_project_state.editor_groups, path.lexically_normal());
+    if (open != nullptr && open->dirty()) {
+      continue;
+    }
+    shell->glue_->note_reminders->Forget(path);
+    EditorTabService& editor_tabs = shell->MakeEditorTabService();
+    PromptSurfaceService& prompt_surfaces = shell->MakePromptSurfaceService();
+    shell->MakePathMutationCoordinator(editor_tabs, prompt_surfaces).ReconcileAfterExternalDelete(path);
+  }
+  if (shell->glue_->notes_service != nullptr) {
+    shell->glue_->notes_service->MarkListingStale();
+  }
+  RefreshNotesPlace(shell);
+}
+
+void WorkspaceShell::Bootstrapper::RefreshNotesPlace(WorkspaceShell* shell) {
+  if (shell->ActiveSidebarMode() == SidebarMode::Notes) {
+    shell->MakeSidebarService().RefreshHostView({});
+  }
+  shell->RequestPreparedFrame();
 }
 
 void WorkspaceShell::Bootstrapper::WireTabStrip() const {

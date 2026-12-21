@@ -30,6 +30,11 @@ struct FlowFixture {
               const std::function<void(const std::filesystem::path&)>& before_open)
       : FlowFixture(file_name, content, kWidth, kHeight, before_open) {}
 
+  FlowFixture(std::string_view file_name, std::string_view content,
+              const std::function<void(workspace::WorkspaceShell&, const std::filesystem::path&)>& before_open)
+      : FlowFixture(file_name, content, kWidth, kHeight,
+                    [this, &before_open](const std::filesystem::path& root) { before_open(shell, root); }) {}
+
   FlowFixture(std::string_view file_name, std::string_view content, int window_width, int window_height,
               const std::function<void(const std::filesystem::path&)>& before_open = {})
       : width(window_width), height(window_height), canvas{window_width, window_height} {

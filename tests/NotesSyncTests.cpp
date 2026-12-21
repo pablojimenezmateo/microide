@@ -3,6 +3,7 @@
 
 #include "persistence/PersistedRecordWriter.h"
 #include "project/NoteHistory.h"
+#include "project/NoteReminderFiles.h"
 #include "project/NotesSyncPolicy.h"
 
 #include <algorithm>
@@ -76,6 +77,86 @@ struct DesktopTrash {
   std::filesystem::path info = data.path() / "Trash" / "info";
 };
 
+constexpr std::string_view kPlanReminder = ".reminders/plan.md";
+
+std::string Reminder(notes::ReminderRecord record) { return notes::EncodeReminderFile(record); }
+
+bool HoldsReminder(const std::filesystem::path& file, std::int64_t changed) {
+  const std::optional<notes::ReminderRecord> record = notes::ReadReminderFile(file);
+  return record.has_value() && record->changed == changed;
+}
+
+struct RemindedPlan {
+  RemindedPlan() {
+    laptop.Write("plan.md", "plan\n");
+    laptop.Write(kPlanReminder, Reminder({.due = 5'000'000'000, .changed = 100}));
+    laptop.Link();
+    desk.Link();
+  }
+  DesktopTrash trash;
+  Machine laptop{"laptop"};
+  Machine desk{"desk", laptop};
+
+  bool TrashIsEmpty() const {
+    std::error_code error;
+    return !std::filesystem::exists(trash.files, error) || std::filesystem::is_empty(trash.files, error);
+  }
+};
+
+void TestAReminderChangedOnBothMachinesEndsAsTheLaterChange() {
+  for (const bool desk_is_later : {false, true}) {
+    RemindedPlan both;
+    Expect(both.desk.Exists(kPlanReminder), "the reminder file travels with the note");
+    const std::int64_t laptop_change = desk_is_later ? 200 : 300;
+    const std::int64_t desk_change = desk_is_later ? 300 : 200;
+    both.laptop.Write(kPlanReminder, Reminder({.due = 5'000'000'600, .changed = laptop_change}));
+    both.desk.Saved(kPlanReminder, Reminder({.due = 5'000'000'900, .changed = desk_change}));
+    both.laptop.Sync();
+    both.desk.Sync();
+    Expect(HoldsReminder(both.laptop.session.Note(kPlanReminder), 300) &&
+               HoldsReminder(both.desk.session.Note(kPlanReminder), 300) &&
+               HoldsReminder(both.laptop.session.HubNote(kPlanReminder), 300),
+           std::string("the reminder changed last wins on both machines and the hub, whichever pushed first; the ") +
+               (desk_is_later ? "desk" : "laptop") + " changed it last");
+    Expect(ConflictCopies(both.laptop.session.notes / ".reminders", "laptop").empty() &&
+               ConflictCopies(both.desk.session.notes / ".reminders", "desk").empty() && both.laptop.kept_twice.empty() &&
+               both.desk.kept_twice.empty(),
+           "a reminder is never kept twice");
+    Expect(notes::ListVersions(both.laptop.session.notes, kPlanReminder).empty() &&
+               notes::ListVersions(both.desk.session.notes, kPlanReminder).empty(),
+           "a reminder file is not kept in Note History");
+  }
+}
+
+void TestARingOfAStaleScheduleDoesNotBeatTheUsersMove() {
+  constexpr std::int64_t kMovedAt = 4'999'000'000;
+  constexpr std::int64_t kOldDue = 5'000'000'000;
+  constexpr std::int64_t kNewDue = 5'000'000'900;
+  const notes::ReminderRecord moved{.due = kNewDue, .changed = kMovedAt};
+  for (const bool ring_reaches_the_hub_first : {false, true}) {
+    RemindedPlan both;
+    both.desk.Saved(kPlanReminder, Reminder(moved));
+    both.laptop.Write(kPlanReminder, Reminder({.due = 0, .unseen = true, .changed = kOldDue}));
+    if (ring_reaches_the_hub_first) {
+      both.laptop.Sync();
+      both.desk.Sync();
+    } else {
+      both.desk.Sync();
+      both.laptop.Sync();
+    }
+    both.laptop.Sync();
+    const auto holds_the_move = [&moved](const std::filesystem::path& file) {
+      return notes::ReadReminderFile(file) == std::optional(moved);
+    };
+    Expect(holds_the_move(both.laptop.session.Note(kPlanReminder)) &&
+               holds_the_move(both.desk.session.Note(kPlanReminder)) &&
+               holds_the_move(both.laptop.session.HubNote(kPlanReminder)),
+           std::string("a reminder the desk moved past its old time stays moved, pending and unseen nowhere, though a "
+                       "laptop waking after the old time rang it later by the clock; the ") +
+               (ring_reaches_the_hub_first ? "ring" : "move") + " reached the hub first");
+  }
+}
+
 bool SomewhereHolds(const Machine& machine, std::string_view line) {
   std::error_code error;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(machine.session.notes, error)) {
@@ -124,6 +205,61 @@ void TestARescanAdoptsWhatAnotherProgramCreatedOrMoved() {
   Expect(Holds(laptop.session.HubNote("Later/plan.md"), "plan\n") &&
              !std::filesystem::exists(laptop.session.HubNote("plan.md")) && !laptop.Exists("plan.md"),
          "and moves a note another program moved, instead of restoring the old path beside the new one");
+}
+
+void TestAReminderWrittenAfterTheWalkTravelsOnlyOnceAnnounced() {
+  RemindedPlan both;
+  constexpr std::string_view kLater = ".reminders/later.md";
+  both.laptop.Write("later.md", "later\n");
+  both.laptop.Saved("later.md", "later\n");
+  both.laptop.Write(kLater, Reminder({.due = 5'000'000'000, .changed = 100}));
+  both.laptop.Sync();
+  Expect(!std::filesystem::exists(both.laptop.session.HubNote(kLater)),
+         "a reminder file written behind the engine's back after its first sync stays on this machine");
+  both.laptop.Saved(kLater, Reminder({.due = 5'000'000'000, .changed = 100}));
+  both.laptop.Sync();
+  Expect(HoldsReminder(both.laptop.session.HubNote(kLater), 100),
+         "announced as a local write, it reaches the hub: what the start-up conversion now does");
+}
+
+void TestARemovalBeatsARingOnTheOtherMachine() {
+  RemindedPlan both;
+  both.laptop.Deleted(kPlanReminder);
+  both.desk.Write(kPlanReminder, Reminder({.due = 0, .unseen = true, .changed = 5'000'000'000}));
+  both.desk.Sync();
+  both.laptop.Sync();
+  Expect(!both.desk.Exists(kPlanReminder) && !both.laptop.Exists(kPlanReminder) &&
+             !std::filesystem::exists(both.laptop.session.HubNote(kPlanReminder)),
+         "a reminder seen or removed on the laptop stays gone though the desk rang it before it synced");
+  Expect(both.TrashIsEmpty(), "a reminder file removed by sync does not go to the desktop trash");
+}
+
+void TestAChangeBeatsARemovalThatCameFirst() {
+  RemindedPlan both;
+  both.laptop.Deleted(kPlanReminder);
+  both.desk.Write(kPlanReminder, Reminder({.due = 5'000'000'900, .changed = 400}));
+  both.desk.Sync();
+  both.laptop.Sync();
+  Expect(HoldsReminder(both.desk.session.Note(kPlanReminder), 400) &&
+             HoldsReminder(both.laptop.session.Note(kPlanReminder), 400),
+         "a reminder set again on the desk is kept, as a note changed on one side and deleted on the other is");
+}
+
+void TestTwoMachinesThatRingWriteTheSameBytes() {
+  RemindedPlan both;
+  const std::string rung = Reminder({.due = 0, .unseen = true, .changed = 5'000'000'000});
+  both.laptop.Saved(kPlanReminder, rung);
+  both.desk.Saved(kPlanReminder, rung);
+  both.laptop.Sync();
+  both.desk.Sync();
+  const auto status = both.desk.Status();
+  Expect(both.desk.Has(kPlanReminder, rung) && both.laptop.Has(kPlanReminder, rung) && status.conflicts == 0 &&
+             both.desk.kept_twice.empty(),
+         "a ring on both machines is the same file, so there is nothing to settle");
+  both.laptop.Deleted(kPlanReminder);
+  both.desk.Sync();
+  Expect(!both.desk.Exists(kPlanReminder) && both.TrashIsEmpty(),
+         "seen on the laptop, the desk's reminder goes, and not to the desktop trash");
 }
 
 void TestTheFirstLinkOnlyAdds() {
@@ -556,8 +692,16 @@ void TestChangesMadeOutsideArePickedUp() {
 
 void RegisterNotesSyncTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSync/TheFirstLinkOnlyAdds", TestTheFirstLinkOnlyAdds);
+  AddTest(tests, "NotesSync/AReminderChangedOnBothMachinesEndsAsTheLaterChange",
+          TestAReminderChangedOnBothMachinesEndsAsTheLaterChange);
+  AddTest(tests, "NotesSync/ARingOfAStaleScheduleDoesNotBeatTheUsersMove", TestARingOfAStaleScheduleDoesNotBeatTheUsersMove);
   AddTest(tests, "NotesSync/TwoNewFilesAtOnePathAreBothKeptAtARelink", TestTwoNewFilesAtOnePathAreBothKeptAtARelink);
   AddTest(tests, "NotesSync/ARescanAdoptsWhatAnotherProgramCreatedOrMoved", TestARescanAdoptsWhatAnotherProgramCreatedOrMoved);
+  AddTest(tests, "NotesSync/AReminderWrittenAfterTheWalkTravelsOnlyOnceAnnounced",
+          TestAReminderWrittenAfterTheWalkTravelsOnlyOnceAnnounced);
+  AddTest(tests, "NotesSync/ARemovalBeatsARingOnTheOtherMachine", TestARemovalBeatsARingOnTheOtherMachine);
+  AddTest(tests, "NotesSync/AChangeBeatsARemovalThatCameFirst", TestAChangeBeatsARemovalThatCameFirst);
+  AddTest(tests, "NotesSync/TwoMachinesThatRingWriteTheSameBytes", TestTwoMachinesThatRingWriteTheSameBytes);
   AddTest(tests, "NotesSync/ADamagedTableIsSetAsideAndRelinks", TestADamagedTableIsSetAsideAndRelinks);
   AddTest(tests, "NotesSync/ChangesToDifferentParagraphsMerge", TestChangesToDifferentParagraphsMerge);
   AddTest(tests, "NotesSync/AMergeAfterAMergeStartsFromTheMergedText", TestAMergeAfterAMergeStartsFromTheMergedText);

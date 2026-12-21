@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -11,6 +12,7 @@ inline constexpr std::uint16_t kReminderMorningMinute = 9 * 60;
 inline constexpr std::uint8_t kReminderEveryDay = 0x7F;
 inline constexpr std::uint8_t kReminderWeekdays = 0x3E;
 inline constexpr std::int64_t kReminderSnoozeSeconds = 15 * 60;
+inline constexpr std::size_t kMaxReminderFiles = 256;
 inline constexpr std::string_view kReminderWhenExamples = "14:30, tomorrow 9:00, 2h, 2026-12-24 9:00, every mon 9:00";
 
 struct ReminderRepeat {

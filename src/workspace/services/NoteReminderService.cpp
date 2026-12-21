@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "project/NotesLibrary.h"
+#include "util/InvokeIfSet.h"
 
 namespace microide::workspace {
 namespace {
@@ -66,11 +67,108 @@ std::size_t NoteReminderService::UnseenCount() const {
   return static_cast<std::size_t>(std::ranges::count(reminders_, true, &Reminder::unseen));
 }
 
-void NoteReminderService::Restore(PersistedNoteRemindersState state) {
-  reminders_ = std::move(state.reminders);
-  std::erase_if(reminders_, [](const Reminder& reminder) { return !UsableNoteReminder(reminder); });
+project::notes::ReminderRecord NoteReminderService::RecordOf(const Reminder& reminder) {
+  return notes::ReminderRecord{
+      .due = reminder.due, .repeat = reminder.repeat, .unseen = reminder.unseen, .changed = reminder.changed};
+}
+
+bool NoteReminderService::Usable(const Reminder& reminder) {
+  return notes::NamesANote(reminder.note) && notes::UsableReminderRecord(RecordOf(reminder));
+}
+
+namespace {
+
+NoteReminderService::Reminder ReminderOf(std::string note, const notes::ReminderRecord& record) {
+  return NoteReminderService::Reminder{
+      .note = std::move(note), .due = record.due, .repeat = record.repeat, .unseen = record.unseen,
+      .changed = record.changed};
+}
+
+}
+
+void NoteReminderService::Restore(std::vector<project::notes::ReminderFile> files, LaunchRings rings) {
+  const std::size_t held_before = reminders_.size();
+  for (notes::ReminderFile& file : files) {
+    Reminder reminder = ReminderOf(std::move(file.note), file.record);
+    if (Usable(reminder) && FindKey(reminder.note) == nullptr &&
+        reminders_.size() < notes::kMaxReminderFiles) {
+      reminders_.push_back(std::move(reminder));
+    }
+  }
+  const std::int64_t now = Now();
+  if (rings == LaunchRings::AfterFirstSync &&
+      std::ranges::any_of(reminders_, [now](const Reminder& reminder) { return reminder.due != 0 && reminder.due <= now; })) {
+    launch_hold_ = LaunchHold{.at = now};
+  } else {
+    Fire(Firing::AtLaunch);
+  }
+  Rearm();
+  if (reminders_.size() != held_before) {
+    util::InvokeIfSet(operations_.changed);
+  }
+}
+
+bool NoteReminderService::HeldAtLaunch(const Reminder& reminder) const {
+  return launch_hold_.has_value() && reminder.due != 0 && reminder.due <= launch_hold_->at;
+}
+
+bool NoteReminderService::TakeLaunchRelease() {
+  if (!launch_hold_.has_value() || launch_hold_->release_taken) {
+    return false;
+  }
+  launch_hold_->release_taken = true;
+  return true;
+}
+
+void NoteReminderService::RingHeldLaunch(const std::vector<project::notes::ReminderFile>& on_disk) {
+  if (!launch_hold_.has_value()) {
+    return;
+  }
+  std::vector<std::string> held;
+  for (const Reminder& reminder : reminders_) {
+    if (HeldAtLaunch(reminder)) {
+      held.push_back(reminder.note);
+    }
+  }
+  for (const std::string& note : held) {
+    const auto file = std::ranges::find(on_disk, note, &notes::ReminderFile::note);
+    Pulled(note, file != on_disk.end() ? std::optional(file->record) : std::nullopt);
+  }
+  launch_hold_.reset();
   Fire(Firing::AtLaunch);
   Rearm();
+}
+
+void NoteReminderService::Pulled(const std::string& note, std::optional<project::notes::ReminderRecord> record) {
+  Reminder* held = FindKey(note);
+  if (!record.has_value()) {
+    if (held == nullptr) {
+      return;
+    }
+    EraseKey(note);
+    util::InvokeIfSet(operations_.dismiss, NotificationKey(note));
+  } else {
+    Reminder pulled = ReminderOf(note, *record);
+    if (!Usable(pulled) || (held != nullptr && *held == pulled)) {
+      return;
+    }
+    const bool rang_elsewhere = pulled.unseen && (held == nullptr || !held->unseen);
+    if (held == nullptr) {
+      if (reminders_.size() >= notes::kMaxReminderFiles) {
+        return;
+      }
+      held = &reminders_.emplace_back(std::move(pulled));
+    } else {
+      *held = std::move(pulled);
+    }
+    if (rang_elsewhere) {
+      Announce(*held, held->changed, Now(), Firing::WhileRunning);
+    } else if (!held->unseen) {
+      util::InvokeIfSet(operations_.dismiss, NotificationKey(note));
+    }
+  }
+  Rearm();
+  util::InvokeIfSet(operations_.changed);
 }
 
 bool NoteReminderService::Set(const std::filesystem::path& note, const Schedule& schedule) {
@@ -81,7 +179,7 @@ bool NoteReminderService::Set(const std::filesystem::path& note, const Schedule&
   }
   Reminder* reminder = FindKey(*key);
   if (reminder == nullptr) {
-    if (reminders_.size() >= kMaxPersistedNoteReminders) {
+    if (reminders_.size() >= notes::kMaxReminderFiles) {
       return false;
     }
     reminder = &reminders_.emplace_back(Reminder{.note = *key});
@@ -89,10 +187,11 @@ bool NoteReminderService::Set(const std::filesystem::path& note, const Schedule&
   reminder->due = schedule.due;
   reminder->repeat = schedule.repeat;
   reminder->unseen = false;
+  reminder->changed = Now();
   if (operations_.dismiss) {
     operations_.dismiss(NotificationKey(*key));
   }
-  Committed();
+  Committed({*key});
   return true;
 }
 
@@ -141,10 +240,11 @@ bool NoteReminderService::Remove(const std::filesystem::path& note) {
   }
   reminder->due = 0;
   reminder->repeat.reset();
+  reminder->changed = Now();
   if (!reminder->unseen) {
     EraseKey(*key);
   }
-  Committed();
+  Committed({*key});
   return true;
 }
 
@@ -156,10 +256,11 @@ bool NoteReminderService::Snooze(const std::filesystem::path& note) {
   }
   reminder->due = Now() + notes::kReminderSnoozeSeconds;
   reminder->unseen = false;
+  reminder->changed = Now();
   if (operations_.dismiss) {
     operations_.dismiss(NotificationKey(*key));
   }
-  Committed();
+  Committed({*key});
   return true;
 }
 
@@ -173,13 +274,14 @@ bool NoteReminderService::MarkSeen(const std::filesystem::path& note) {
     return false;
   }
   reminder->unseen = false;
+  reminder->changed = Now();
   if (operations_.dismiss) {
     operations_.dismiss(NotificationKey(*key));
   }
   if (reminder->due == 0) {
     EraseKey(*key);
   }
-  Committed();
+  Committed({*key});
   return true;
 }
 
@@ -213,11 +315,12 @@ void NoteReminderService::FollowRename(const std::filesystem::path& from, const 
   }
   if (!to_key.has_value()) {
     EraseKey(*from_key);
-  } else {
-    std::erase_if(reminders_, [&](const Reminder& other) { return other.note == *to_key; });
-    FindKey(*from_key)->note = *to_key;
+    Committed({*from_key});
+    return;
   }
-  Committed();
+  std::erase_if(reminders_, [&](const Reminder& other) { return other.note == *to_key; });
+  FindKey(*from_key)->note = *to_key;
+  Committed({*from_key, *to_key});
 }
 
 void NoteReminderService::FollowFolderRename(const std::filesystem::path& from, const std::filesystem::path& to) {
@@ -231,13 +334,16 @@ void NoteReminderService::FollowFolderRename(const std::filesystem::path& from, 
   if (inside.empty()) {
     return;
   }
+  std::vector<std::string> touched;
   for (Reminder* reminder : inside) {
     if (operations_.dismiss) {
       operations_.dismiss(NotificationKey(reminder->note));
     }
+    touched.push_back(reminder->note);
     reminder->note = *to_folder + reminder->note.substr(from_folder->size());
+    touched.push_back(reminder->note);
   }
-  Committed();
+  Committed(touched);
 }
 
 void NoteReminderService::Forget(const std::filesystem::path& path) {
@@ -263,7 +369,7 @@ void NoteReminderService::Forget(const std::filesystem::path& path) {
         operations_.dismiss(NotificationKey(note));
       }
     }
-    Committed();
+    Committed(forgotten);
     return;
   }
   Reminder* reminder = FindKey(*key);
@@ -274,7 +380,7 @@ void NoteReminderService::Forget(const std::filesystem::path& path) {
   if (operations_.dismiss) {
     operations_.dismiss(NotificationKey(*key));
   }
-  Committed();
+  Committed({*key});
 }
 
 void NoteReminderService::FireDue() { Fire(Firing::WhileRunning); }
@@ -284,22 +390,23 @@ void NoteReminderService::Fire(Firing firing) {
     return;
   }
   const std::int64_t now = Now();
-  bool fired = false;
+  std::vector<std::string> fired;
   for (Reminder& reminder : reminders_) {
-    if (reminder.due == 0 || reminder.due > now) {
+    if (reminder.due == 0 || reminder.due > now || HeldAtLaunch(reminder)) {
       continue;
     }
     const std::int64_t was_due = reminder.due;
     reminder.unseen = true;
+    reminder.changed = was_due;
     reminder.due = reminder.repeat.has_value() ? notes::NextReminderOccurrence(*reminder.repeat, now) : 0;
     if (reminder.due == 0) {
       reminder.repeat.reset();
     }
     Announce(reminder, was_due, now, firing);
-    fired = true;
+    fired.push_back(reminder.note);
   }
-  if (fired) {
-    Committed();
+  if (!fired.empty()) {
+    Committed(fired);
   } else if (const std::optional<std::int64_t> earliest = Earliest(); earliest.has_value()) {
     Arm(earliest);
   }
@@ -330,8 +437,8 @@ void NoteReminderService::Announce(const Reminder& reminder, std::int64_t was_du
   }
 }
 
-void NoteReminderService::Committed() {
-  Save();
+void NoteReminderService::Committed(const std::vector<std::string>& touched) {
+  Store(touched);
   Rearm();
   if (operations_.changed) {
     operations_.changed();
@@ -341,7 +448,7 @@ void NoteReminderService::Committed() {
 std::optional<std::int64_t> NoteReminderService::Earliest() const {
   std::optional<std::int64_t> earliest;
   for (const Reminder& reminder : reminders_) {
-    if (reminder.due != 0 && (!earliest.has_value() || reminder.due < *earliest)) {
+    if (reminder.due != 0 && !HeldAtLaunch(reminder) && (!earliest.has_value() || reminder.due < *earliest)) {
       earliest = reminder.due;
     }
   }
@@ -361,9 +468,13 @@ void NoteReminderService::Arm(std::optional<std::int64_t> due) {
   }
 }
 
-void NoteReminderService::Save() const {
-  if (operations_.save) {
-    operations_.save(PersistedNoteRemindersState{.reminders = reminders_});
+void NoteReminderService::Store(const std::vector<std::string>& touched) const {
+  if (!operations_.store) {
+    return;
+  }
+  for (const std::string& note : touched) {
+    const auto it = std::ranges::find(reminders_, note, &Reminder::note);
+    operations_.store(note, it != reminders_.end() ? std::optional(RecordOf(*it)) : std::nullopt);
   }
 }
 

@@ -25,6 +25,27 @@ inline constexpr std::string_view kSyncFolderName = ".sync";
          (relative.size() == kSyncFolderName.size() || relative[kSyncFolderName.size()] == '/');
 }
 
+template <typename Predicate>
+[[nodiscard]] constexpr bool AnyPathSegment(std::string_view path, Predicate predicate) {
+  for (std::size_t start = 0;;) {
+    const std::size_t slash = path.find('/', start);
+    const std::size_t end = slash == std::string_view::npos ? path.size() : slash;
+    if (predicate(path.substr(start, end - start))) {
+      return true;
+    }
+    if (slash == std::string_view::npos) {
+      return false;
+    }
+    start = slash + 1;
+  }
+}
+
+[[nodiscard]] constexpr bool IsInDotFolder(std::string_view relative) {
+  const std::size_t last_slash = relative.rfind('/');
+  return last_slash != std::string_view::npos &&
+         AnyPathSegment(relative.substr(0, last_slash), [](std::string_view folder) { return folder.starts_with('.'); });
+}
+
 const std::filesystem::path& NotesRoot();
 std::filesystem::path FolderPath(const std::filesystem::path& notes_root, std::string_view folder);
 std::filesystem::path AttachmentsFolder(const std::filesystem::path& folder_path);
@@ -47,19 +68,8 @@ bool IsNoteFileName(std::string_view file_name);
 }
 
 [[nodiscard]] constexpr bool IsNotesFolderPath(std::string_view folder) {
-  if (folder.empty()) {
-    return false;
-  }
-  std::size_t start = 0;
-  while (start <= folder.size()) {
-    const std::size_t slash = folder.find('/', start);
-    const std::size_t end = slash == std::string_view::npos ? folder.size() : slash;
-    if (!IsNotesFolderName(folder.substr(start, end - start))) {
-      return false;
-    }
-    start = end + 1;
-  }
-  return true;
+  return !folder.empty() &&
+         !AnyPathSegment(folder, [](std::string_view name) { return !IsNotesFolderName(name); });
 }
 bool IsNote(const std::filesystem::path& path, const std::filesystem::path& notes_root);
 bool IsNote(const std::filesystem::path& path);

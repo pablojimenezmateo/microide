@@ -718,6 +718,9 @@
       const WorkspaceShell& shell) {
     return shell.notification_service_.Active();
   }
+  static const std::deque<NotificationService::Posted>& RecentNotifications(const WorkspaceShell& shell) {
+    return shell.notification_service_.Recent();
+  }
   static bool ExpireNotificationsAt(WorkspaceShell& shell, std::uint64_t now_ms) {
     return shell.notification_service_.ExpireDue(now_ms);
   }
@@ -822,6 +825,7 @@
   static RemoteHostService& RemoteHosts(WorkspaceShell& shell) { return shell.MakeRemoteHostService(); }
   static NotesService& Notes(WorkspaceShell& shell) { return shell.MakeNotesService(); }
   static NoteReminderService& NoteReminders(WorkspaceShell& shell) { return *shell.glue_->note_reminders; }
+  static NoteReminderSyncService& NoteReminderSync(WorkspaceShell& shell) { return *shell.glue_->note_reminder_sync; }
   static NotesSyncService& NotesSync(WorkspaceShell& shell) { return *shell.glue_->notes_sync; }
   static bool NoteReminderAlarmExists(const WorkspaceShell& shell) { return shell.glue_->note_reminder_alarm != nullptr; }
   static void OpenTerminalViaService(WorkspaceShell& shell, std::string command = {}) {
