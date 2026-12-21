@@ -506,7 +506,8 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::ApproveHeldNotes:
     case ActionId::KeepHeldNotes:
       return reason::kRuns;
-    case ActionId::SyncNotes: {
+    case ActionId::SyncNotes:
+    case ActionId::ShowWaitingNotes: {
       const std::optional<std::string> hub =
           operations_.get_setting_value ? operations_.get_setting_value("notes.sync_host") : std::nullopt;
       return Unless(hub.has_value() && !util::TrimAsciiWhitespaceView(*hub).empty(), reason::kNotesSyncOff);

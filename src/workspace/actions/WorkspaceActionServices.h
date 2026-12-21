@@ -338,6 +338,7 @@ class WorkspaceActionContext {
   [[nodiscard]] NotesRowTarget NotesTarget() const;
   void OpenNoteFolderPicker(const std::filesystem::path& moving);
   void OpenNoteHistoryPicker(const std::filesystem::path& note);
+  void OpenWaitingNotesPicker();
   [[nodiscard]] std::string OpenNoteVersion(const std::filesystem::path& version);
   [[nodiscard]] std::optional<std::filesystem::path> NoteReminderTarget() const;
   void OpenNoteNamePrompt(PromptSurfaceState::Action action, const std::filesystem::path& path, std::string name);

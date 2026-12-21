@@ -216,7 +216,7 @@ bool RunCell(LocalOp local, RemoteOp host, Ordering ordering, Resolution resolut
     case Verdict::Either:
       break;
   }
-  for (const remote::MirrorSyncEngine::Conflict& conflict : session.engine->ConflictDetails()) {
+  for (const remote::MirrorStore::Conflict& conflict : session.engine->ConflictDetails()) {
     Expect(conflict.in_mirror == std::filesystem::exists(session.Tree(conflict.path)),
            label + ": " + conflict.path + " says in_mirror=" + (conflict.in_mirror ? "yes" : "no"));
     Expect(conflict.on_host || !std::filesystem::exists(session.host / conflict.path),

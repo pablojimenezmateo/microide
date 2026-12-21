@@ -201,11 +201,11 @@ A note the hub's own folder holds but the hub cannot read (its permissions, a re
 - **THEN** the linked machine keeps `plans.md` and its reminder, a notice names `plans.md` as a file the hub cannot read, and a later sync after the permissions return pulls the hub's version and closes the notice
 
 ### Requirement: The Notes place says how sync is
-While `notes.sync_host` is set, the Notes place SHALL show one status line: `Synced with <host> · <time>` (the local time the last sync in this window settled, with its date when not today; no time before the first), `Syncing…`, `Offline · <n> changes waiting` (with the reason first when the line stays offline until a retry or another window: `Offline · <reason>`), or the reason sync cannot run, with `Retry`. `notes-sync` SHALL start a sync now. The control channel's `ui` query SHALL report the same state and the number of waiting changes. With the setting empty the line SHALL NOT be shown.
+While `notes.sync_host` is set, the Notes place SHALL show one status line: `Synced with <host> · <time>` (the local time the last sync in this window settled, with its date when not today; no time before the first), `Syncing…`, `Offline · <n> changes waiting` (with the reason first when the line stays offline until a retry or another window: `Offline · <reason>`), or the reason sync cannot run, with `Retry`. `notes-sync` SHALL start a sync now. `notes-sync-waiting` SHALL list the changes the line counts as waiting, one per change, and open the note of a waiting save. The control channel's `ui` query SHALL report the same state and the number of waiting changes. With the setting empty the line SHALL NOT be shown.
 
 #### Scenario: Working offline
 - **WHEN** the hub is unreachable and the user edits two notes
-- **THEN** the line reads `Offline · 2 changes waiting`, and reads `Synced with build-box · 14:02` once the hub is back and both are pushed at 14:02
+- **THEN** the line reads `Offline · 2 changes waiting`, `notes-sync-waiting` lists the two notes, and the line reads `Synced with build-box · 14:02` once the hub is back and both are pushed at 14:02
 
 #### Scenario: The hub refuses a save
 - **WHEN** the hub cannot write `plans.md` (its folder there is read-only) and the user saves it

@@ -87,7 +87,7 @@ void TestADebouncedPathIsDueOnlyAfterItsLastWrite() {
   Expect(debounce.Next() == start + 7s, "the next deadline is b's");
   Expect(debounce.Due(start + 7s) == std::vector<std::string>{"b.md"}, "b is due five seconds after its write");
   Expect(debounce.Due(start + 8s).empty(), "a written again waits five seconds from that write");
-  Expect(debounce.TakeAll() == std::vector<std::string>{"a.md"} && debounce.size() == 0,
+  Expect(debounce.TakeAll() == std::vector<std::string>{"a.md"} && debounce.Paths().empty(),
          "taking all empties the debounce");
   Expect(!debounce.Next().has_value(), "an empty debounce has no deadline");
 }

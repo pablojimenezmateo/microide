@@ -41,7 +41,7 @@ class PushDebounce {
   [[nodiscard]] std::vector<std::string> Due(Clock::time_point now);
   [[nodiscard]] std::vector<std::string> TakeAll();
   [[nodiscard]] std::optional<Clock::time_point> Next() const;
-  [[nodiscard]] std::size_t size() const { return due_.size(); }
+  [[nodiscard]] std::vector<std::string> Paths() const;
 
  private:
   std::chrono::milliseconds delay_;
@@ -63,7 +63,8 @@ class NotesSyncLink {
     bool gone_ = false;
   };
 
-  using Blocked = MirrorSyncEngine::Blocked;
+  using Blocked = MirrorStore::Blocked;
+  using Unpushed = MirrorStore::Unpushed;
 
   struct Status {
     State state = State::Syncing;
@@ -121,6 +122,7 @@ class NotesSyncLink {
   void KeepHeldDeletes();
   void ApproveHeldDeletes();
   bool SettleBlockedSaves(std::string_view relative, bool replace);
+  [[nodiscard]] std::vector<Unpushed> WaitingChanges() const;
 
   [[nodiscard]] Status status() const;
   [[nodiscard]] std::optional<bool> HubLists(std::string_view path) const;
@@ -134,6 +136,7 @@ class NotesSyncLink {
     std::unique_ptr<MirrorSyncEngine> engine;
     std::unique_ptr<MirrorWriteGate> gate;
   };
+  [[nodiscard]] static std::vector<std::string> DebouncedOnly(std::vector<std::string> debounced, const Engine* engine);
 
   class Gate final : public FileWriteGate {
    public:

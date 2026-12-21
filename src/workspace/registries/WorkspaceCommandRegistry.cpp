@@ -367,6 +367,7 @@ std::span<const ActionSpec> WorkspaceCommandSpecs() {
       ActionSpec{ActionId::SnoozeNoteReminder, "", "", "Snooze Note Reminder", ""},
       ActionSpec{ActionId::AcknowledgeNoteReminder, "", "", "Dismiss Note Reminder", ""},
       ActionSpec{ActionId::SyncNotes, "notes-sync", "notes-sync", "Sync Notes", ""},
+      ActionSpec{ActionId::ShowWaitingNotes, "notes-sync-waiting", "notes-sync-waiting", "Notes Waiting to Sync…", ""},
       ActionSpec{ActionId::NoteHistory, "notes-history", "notes-history [version]", "Note History…", ""},
       ActionSpec{ActionId::ApproveHeldNotes, "", "", "Remove Notes the Hub Removed", ""},
       ActionSpec{ActionId::KeepHeldNotes, "", "", "Keep Notes the Hub Removed", ""},

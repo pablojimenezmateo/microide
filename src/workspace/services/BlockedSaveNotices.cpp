@@ -5,7 +5,7 @@
 namespace microide::workspace {
 
 void BlockedSaveNotices::Publish(const Place& place,
-                                 const std::vector<project::remote::MirrorSyncEngine::Blocked>& blocked,
+                                 const std::vector<project::remote::MirrorStore::Blocked>& blocked,
                                  const Operations& operations) {
   const std::string summary_key = "remote.blocked." + place.root.string();
   const auto row_key = [&](const std::string& path) { return "remote.blocked-save." + (place.root / path).string(); };
@@ -17,7 +17,7 @@ void BlockedSaveNotices::Publish(const Place& place,
   }
   shown_.clear();
   if (own_row) {
-    const project::remote::MirrorSyncEngine::Blocked& save = blocked.front();
+    const project::remote::MirrorStore::Blocked& save = blocked.front();
     shown_.push_back(save.path);
     const std::string absolute = (place.root / save.path).string();
     util::InvokeIfSet(operations.notify,

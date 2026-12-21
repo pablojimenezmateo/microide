@@ -111,7 +111,8 @@ for what is actually measured, and what is not.
   folder over the same ssh connection remote projects use (microide installs its server there). A
   save is pushed 5 seconds after it, at once when the window loses focus; a quit waits at most 2
   seconds and pushes the rest next time. The Notes place shows `Synced with <host> · 14:02` (when the last
-  sync settled), `Syncing…` or `Offline · N changes waiting`; click it or run `notes-sync` to sync now. Edits to different
+  sync settled), `Syncing…` or `Offline · N changes waiting`; click it or run `notes-sync` to sync now, and
+  `notes-sync-waiting` to see which changes wait. Edits to different
   lines of a note on two machines merge; an edit to the same line keeps your text as a conflict
   copy (`plan (conflict, laptop, 19 Dec).md`) beside the hub's version and says so. A note
   deleted on one machine goes to the others' trash; when the hub removes 20 or more notes, and
@@ -1010,6 +1011,7 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `notes-remind [when]`
 - `notes-remind-clear`
 - `notes-sync`
+- `notes-sync-waiting`
 - `notes-history [version]`
 - `reopen`
 - `revert-file`

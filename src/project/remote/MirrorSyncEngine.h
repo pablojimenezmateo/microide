@@ -163,21 +163,12 @@ class MirrorSyncEngine {
   using MergeSidesDone = std::function<void(std::optional<MergeSides> sides, std::string error)>;
   void FetchMergeSides(std::string path, MergeSidesDone done);
   void FetchHostFile(std::string host_path, std::filesystem::path local_path, HostCopyDone done);
-  struct Blocked {
-    std::string path;
-    std::string reason;
-    bool operator==(const Blocked&) const = default;
-  };
-  std::vector<Blocked> BlockedSaves() const;
+  [[nodiscard]] std::vector<MirrorStore::Blocked> BlockedSaves() const;
+  [[nodiscard]] std::vector<MirrorStore::Unpushed> UnpushedPaths() const;
+  [[nodiscard]] bool WaitsToPush(std::string_view path) const;
   void RetryBlocked(std::string path);
   std::vector<std::string> Conflicts() const;
-  struct Conflict {
-    std::string path;
-    bool on_host = true;
-    bool in_mirror = true;
-    std::string renamed_from;
-  };
-  std::vector<Conflict> ConflictDetails() const;
+  [[nodiscard]] std::vector<MirrorStore::Conflict> ConflictDetails() const;
   void ApproveHeldDeletes();
   void KeepHeldDeletes();
   std::vector<HostChange> HostChanges() const;
@@ -362,6 +353,7 @@ class MirrorSyncEngine {
   bool tree_unsynced_ = false;
   std::uint64_t full_sync_epoch_ = 0;
   project::SharedPendingPaths pending_;
+  std::vector<MirrorStore::PendingTreeOp> published_tree_ops_;
   std::chrono::steady_clock::time_point pending_listed_{};
 
   struct Alive {

@@ -24,7 +24,7 @@ class BlockedSaveNotices {
     std::function<void(std::string_view key)> dismiss;
   };
 
-  void Publish(const Place& place, const std::vector<project::remote::MirrorSyncEngine::Blocked>& blocked,
+  void Publish(const Place& place, const std::vector<project::remote::MirrorStore::Blocked>& blocked,
                const Operations& operations);
 
  private:

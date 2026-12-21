@@ -524,6 +524,35 @@ void TestASaveWaitsUntilTheWindowLosesFocus() {
          "losing focus pushes the save at once");
 }
 
+void TestTheWaitingNotesAreNamedAsTheLineCountsThem() {
+  SyncFixture fixture([](const std::filesystem::path& notes) {
+    WriteFile(notes / "plan.md", "plan\n");
+    WriteFile(notes / "Work" / "todo.md", "todo\n");
+  });
+  fixture.Link();
+  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
+  Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "Work" / "todo.md"); }), "todo is on the hub");
+  fixture.EditAndSave(fixture.Notes() / "Work" / "todo.md", "edited ");
+  fixture.Settle();
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync-waiting"), "notes-sync-waiting runs");
+  Expect(fixture.Eventually([&] { return Access::QuickPick(fixture.flow.shell).title == "Waiting to Sync"; }),
+         "the waiting changes are listed");
+  const std::vector<QuickPickItem>& items = Access::QuickPick(fixture.flow.shell).items;
+  const std::optional<NotesSyncService::Line> line = Access::NotesSync(fixture.flow.shell).StatusLine();
+  Expect(line.has_value() && line->waiting == items.size(),
+         "the picker lists what the line counts: " + std::to_string(items.size()) + " listed, " +
+             (line.has_value() ? std::to_string(line->waiting) : std::string("no line")) + " counted");
+  Expect(items.size() == 1 && items.front().primary_label == "todo.md" &&
+             items.front().secondary_label == "Work \xC2\xB7 saved" &&
+             items.front().value == "open " + workspace::QuoteCommandArg((fixture.Notes() / "Work" / "todo.md").string()),
+         "the save waiting for the push delay is named with its folder and opens the note: " +
+             (items.empty() ? std::string("none") : items.front().secondary_label));
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
+  Expect(fixture.Eventually([&] { return ReadFile(fixture.hub / "Work" / "todo.md") == "edited todo\n"; }), "the save is pushed");
+  Expect(fixture.Eventually([&] { return Access::NotesSync(fixture.flow.shell).WaitingChanges().empty(); }),
+         "and nothing waits any more");
+}
+
 void TestAPulledChangeReachesOpenTabs() {
   SyncFixture fixture([](const std::filesystem::path& notes) {
     WriteFile(notes / "plan.md", "plan\n");
@@ -1359,6 +1388,8 @@ void RegisterNotesSyncShellTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncShell/FoldersOfTheOldLayoutAreOrdinaryFoldersLeftAsTheyAre",
           TestFoldersOfTheOldLayoutAreOrdinaryFoldersLeftAsTheyAre);
   AddTest(tests, "NotesSyncShell/ASaveWaitsUntilTheWindowLosesFocus", TestASaveWaitsUntilTheWindowLosesFocus);
+  AddTest(tests, "NotesSyncShell/TheWaitingNotesAreNamedAsTheLineCountsThem",
+          TestTheWaitingNotesAreNamedAsTheLineCountsThem);
   AddTest(tests, "NotesSyncShell/APulledChangeReachesOpenTabs", TestAPulledChangeReachesOpenTabs);
   AddTest(tests, "NotesSyncShell/OfflineSaysHowManyChangesWait", TestOfflineSaysHowManyChangesWait);
   AddTest(tests, "NotesSyncShell/AMassDeleteOnTheHubAsks", TestAMassDeleteOnTheHubAsks);

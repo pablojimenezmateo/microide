@@ -148,6 +148,31 @@ class MirrorStore {
   const Entry* Find(std::string_view path) const;
   void Put(std::string_view path, Entry entry);
   bool Erase(std::string_view path);
+  [[nodiscard]] static bool WaitsToPush(const Entry& entry) {
+    return entry.push_pending && !entry.conflict && entry.blocked.empty();
+  }
+  [[nodiscard]] bool WaitsToPush(std::string_view path) const;
+  struct Unpushed {
+    enum class Kind : std::uint8_t { Save, CreateFolder, Rename, Delete };
+    Kind kind = Kind::Save;
+    std::string path;
+    std::string new_path;
+    bool operator==(const Unpushed&) const = default;
+  };
+  [[nodiscard]] std::vector<Unpushed> UnpushedPaths(const std::vector<PendingTreeOp>& tree_ops) const;
+  struct Blocked {
+    std::string path;
+    std::string reason;
+    bool operator==(const Blocked&) const = default;
+  };
+  [[nodiscard]] std::vector<Blocked> BlockedSaves() const;
+  struct Conflict {
+    std::string path;
+    bool on_host = true;
+    bool in_mirror = true;
+    std::string renamed_from;
+  };
+  [[nodiscard]] std::vector<Conflict> ConflictDetails() const;
   const Tally& tally() const { return index_.tally; }
   const PathSet& conflicts() const { return index_.conflicts; }
   const PathSet& blocked() const { return index_.blocked; }

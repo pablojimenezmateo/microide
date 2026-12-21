@@ -8,6 +8,8 @@
 #include "workspace/services/AssistService.h"
 #include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesService.h"
+#include "workspace/services/NotesSyncService.h"
+#include "workspace/WorkspaceUiText.h"
 #include "project/NotesLibrary.h"
 
 #include <chrono>
@@ -393,6 +395,51 @@ void WorkspaceActionContext::OpenNoteHistoryPicker(const std::filesystem::path& 
         }
         picker->Open(QuickPickService::CommandChoices("Note History", "versions", std::move(items)));
       });
+}
+
+void WorkspaceActionContext::OpenWaitingNotesPicker() {
+  using Change = NotesSyncService::Link::Unpushed;
+  const std::vector<Change> changes = services_.notes_sync.WaitingChanges();
+  if (changes.empty()) {
+    util::InvokeIfSet(operations_.notify, NotificationService::Tone::Info, std::string("Nothing is waiting to sync"));
+    return;
+  }
+  const std::filesystem::path& notes = services_.notes_sync.notes();
+  const auto place = [](const std::filesystem::path& relative) {
+    const std::filesystem::path folder = relative.parent_path();
+    return folder.empty() ? std::string("Notes") : folder.generic_string();
+  };
+  std::vector<QuickPickItem> items;
+  items.reserve(changes.size());
+  for (const Change& change : changes) {
+    const std::filesystem::path relative(change.kind == Change::Kind::Rename ? change.new_path : change.path);
+    std::string detail = place(relative);
+    std::string open = "open " + QuoteCommandArg((notes / relative).string());
+    switch (change.kind) {
+      case Change::Kind::Save:
+        detail.append(kFactSeparator).append("saved");
+        break;
+      case Change::Kind::CreateFolder:
+        detail.append(kFactSeparator).append("new folder");
+        open.clear();
+        break;
+      case Change::Kind::Rename:
+        detail.append(kFactSeparator).append("was ").append(std::filesystem::path(change.path).filename().string());
+        if (relative.extension() != project::notes::kNoteExtension) {
+          open.clear();
+        }
+        break;
+      case Change::Kind::Delete:
+        detail.append(kFactSeparator).append("deleted");
+        open.clear();
+        break;
+    }
+    items.push_back(QuickPickItem{.index = items.size(),
+                                  .value = std::move(open),
+                                  .primary_label = relative.filename().string(),
+                                  .secondary_label = std::move(detail)});
+  }
+  services_.quick_pick.Open(QuickPickService::CommandChoices("Waiting to Sync", "changes", std::move(items)));
 }
 
 std::string WorkspaceActionContext::OpenNoteVersion(const std::filesystem::path& version) {

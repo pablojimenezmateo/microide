@@ -219,6 +219,12 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
       }
       context_.notes_sync().SyncNow();
       return DispatchResult::Handled;
+    case ActionId::ShowWaitingNotes:
+      if (!context_.notes_sync().Linked()) {
+        return reject("Notes sync is off: set notes.sync_host to the hub");
+      }
+      context_.OpenWaitingNotesPicker();
+      return DispatchResult::Handled;
     case ActionId::ApproveHeldNotes:
       context_.notes_sync().ApproveHeldDeletes();
       return DispatchResult::Handled;

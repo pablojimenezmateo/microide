@@ -751,14 +751,19 @@ void MirrorSyncEngine::FetchHostFile(std::string host_path, std::filesystem::pat
   });
 }
 
-std::vector<MirrorSyncEngine::Blocked> MirrorSyncEngine::BlockedSaves() const {
+std::vector<MirrorStore::Blocked> MirrorSyncEngine::BlockedSaves() const {
   std::lock_guard lock(mutex_);
-  std::vector<Blocked> blocked;
-  blocked.reserve(store_.blocked().size());
-  for (const std::string& path : store_.blocked()) {
-    blocked.push_back(Blocked{.path = path, .reason = store_.Find(path)->blocked});
-  }
-  return blocked;
+  return store_.BlockedSaves();
+}
+
+std::vector<MirrorStore::Unpushed> MirrorSyncEngine::UnpushedPaths() const {
+  std::lock_guard lock(mutex_);
+  return store_.UnpushedPaths(published_tree_ops_);
+}
+
+bool MirrorSyncEngine::WaitsToPush(std::string_view path) const {
+  std::lock_guard lock(mutex_);
+  return store_.WaitsToPush(path);
 }
 
 void MirrorSyncEngine::RetryBlocked(std::string path) {
@@ -785,17 +790,13 @@ std::vector<std::string> MirrorSyncEngine::Conflicts() const {
   return std::vector<std::string>(store_.conflicts().begin(), store_.conflicts().end());
 }
 
-std::vector<MirrorSyncEngine::Conflict> MirrorSyncEngine::ConflictDetails() const {
-  std::vector<Conflict> conflicts;
+std::vector<MirrorStore::Conflict> MirrorSyncEngine::ConflictDetails() const {
+  std::vector<MirrorStore::Conflict> conflicts;
   {
     std::lock_guard lock(mutex_);
-    conflicts.reserve(store_.conflicts().size());
-    for (const std::string& path : store_.conflicts()) {
-      const MirrorStore::Entry& entry = *store_.Find(path);
-      conflicts.push_back(Conflict{.path = path, .on_host = entry.has_remote, .renamed_from = entry.renamed_from});
-    }
+    conflicts = store_.ConflictDetails();
   }
-  for (Conflict& conflict : conflicts) {
+  for (MirrorStore::Conflict& conflict : conflicts) {
     std::error_code ignored;
     conflict.in_mirror = std::filesystem::exists(store_.tree() / conflict.path, ignored);
   }
@@ -1173,7 +1174,8 @@ project::SharedPendingPaths MirrorSyncEngine::PendingPaths() const {
 void MirrorSyncEngine::Save() {
   {
     std::lock_guard lock(mutex_);
-    status_.tree_ops_waiting = store_.pending_tree_ops().size();
+    published_tree_ops_.assign(store_.pending_tree_ops().begin(), store_.pending_tree_ops().end());
+    status_.tree_ops_waiting = published_tree_ops_.size();
   }
   Journal();
   if (state_save_queued_) {

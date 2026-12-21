@@ -65,6 +65,15 @@ std::vector<std::string> PushDebounce::TakeAll() {
   return all;
 }
 
+std::vector<std::string> PushDebounce::Paths() const {
+  std::vector<std::string> paths;
+  paths.reserve(due_.size());
+  for (const auto& [path, due] : due_) {
+    paths.push_back(path);
+  }
+  return paths;
+}
+
 std::optional<PushDebounce::Clock::time_point> PushDebounce::Next() const {
   std::optional<Clock::time_point> next;
   for (const auto& [path, when] : due_) {
@@ -409,16 +418,19 @@ void NotesSyncLink::Refuse(std::string reason) {
 }
 
 void NotesSyncLink::Queue(std::string relative) {
+  bool debounced = false;
   {
     std::lock_guard lock(mutex_);
     if (session_state_ == RemoteHostSession::State::Ready && refusal_.empty()) {
       debounce_.Note(std::move(relative), PushDebounce::Clock::now());
       ++wakes_;
       woken_.notify_all();
-      return;
+      debounced = true;
     }
   }
-  if (const std::shared_ptr<Engine> engine = CurrentEngine()) {
+  if (debounced) {
+    Changed();
+  } else if (const std::shared_ptr<Engine> engine = CurrentEngine()) {
     engine->engine->NotifyLocalWrite(std::move(relative));
   }
 }
@@ -592,6 +604,28 @@ bool NotesSyncLink::SettleBlockedSaves(std::string_view relative, bool replace) 
   return any;
 }
 
+std::vector<std::string> NotesSyncLink::DebouncedOnly(std::vector<std::string> debounced, const Engine* engine) {
+  if (engine != nullptr) {
+    std::erase_if(debounced, [engine](const std::string& path) { return engine->engine->WaitsToPush(path); });
+  }
+  return debounced;
+}
+
+std::vector<NotesSyncLink::Unpushed> NotesSyncLink::WaitingChanges() const {
+  std::shared_ptr<Engine> engine;
+  std::vector<std::string> debounced;
+  {
+    std::lock_guard lock(mutex_);
+    engine = engine_;
+    debounced = debounce_.Paths();
+  }
+  std::vector<Unpushed> waiting = engine != nullptr ? engine->engine->UnpushedPaths() : std::vector<Unpushed>{};
+  for (std::string& path : DebouncedOnly(std::move(debounced), engine.get())) {
+    waiting.push_back(Unpushed{.kind = Unpushed::Kind::Save, .path = std::move(path), .new_path = {}});
+  }
+  return waiting;
+}
+
 NotesSyncLink::Status NotesSyncLink::status() const {
   std::shared_ptr<Engine> engine;
   Status out;
@@ -599,6 +633,7 @@ NotesSyncLink::Status NotesSyncLink::status() const {
   std::string session_error;
   std::string refusal;
   std::string held_offline;
+  std::vector<std::string> debounced;
   {
     std::lock_guard lock(mutex_);
     engine = engine_;
@@ -607,12 +642,11 @@ NotesSyncLink::Status NotesSyncLink::status() const {
     refusal = refusal_;
     held_offline = held_offline_;
     out.other_hub_set_aside = other_hub_set_aside_;
-    out.waiting = debounce_.size();
+    debounced = debounce_.Paths();
   }
   MirrorSyncEngine::Status synced;
   if (engine != nullptr) {
     synced = engine->engine->status();
-    out.waiting += synced.dirty + synced.tree_ops_waiting;
     out.held_deletes = synced.held_deletes;
     out.refused_hub_paths = synced.refused_host_paths;
     out.first_refused_hub_path = synced.first_refused_host_path;
@@ -624,6 +658,8 @@ NotesSyncLink::Status NotesSyncLink::status() const {
     out.trash_error = synced.trash_error;
     out.state_set_aside = synced.state_set_aside;
   }
+  out.waiting = synced.dirty + synced.tree_ops_waiting +
+                DebouncedOnly(std::move(debounced), engine.get()).size();
   using SessionState = RemoteHostSession::State;
   if (!refusal.empty()) {
     out.state = State::Stopped;

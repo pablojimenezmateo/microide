@@ -85,6 +85,10 @@ class NotesSyncService {
   bool SettleBlockedSaves(const std::filesystem::path& target, bool replace);
   void ApproveHeldDeletes();
 
+  [[nodiscard]] std::vector<Link::Unpushed> WaitingChanges() const {
+    return link_ != nullptr ? link_->WaitingChanges() : std::vector<Link::Unpushed>{};
+  }
+  [[nodiscard]] const std::filesystem::path& notes() const { return notes_; }
   [[nodiscard]] std::optional<Line> StatusLine() const;
   [[nodiscard]] static std::string_view StateName(Link::State state);
   [[nodiscard]] static std::string LineText(const Link::Status& status, std::string_view host,

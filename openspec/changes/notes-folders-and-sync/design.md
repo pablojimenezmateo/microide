@@ -406,8 +406,15 @@ loss and on quit (bounded to 2 s).
   (`RemoteHostService::RouteWrites`; every project's gate is the routing gate,
   remote projects' included). `NotesService` reports tree operations (create folder,
   rename, move, trash, attach, discard) as `TreeOp`s, which the link replays to the
-  engine off the shell thread. The status line's `waiting` counts debounced saves,
-  dirty entries and tree operations not yet on the hub.
+  engine off the shell thread. What waits is one walk inside the engine, over each entry
+  `MirrorStore::WaitsToPush` (the predicate its `dirty` tally counts), then the tree
+  operations not yet on the hub, read through two plain calls: `UnpushedCount()` and
+  `UnpushedPaths()`. The link adds the debounced saves for which `WaitsToPush(path)` is
+  false (the debounce set is small). The status line's `waiting` is the count, with no
+  path copied, so a first link of thousands of notes refreshes the line cheaply;
+  `notes-sync-waiting` reads the list on demand (`WaitingChanges()`) into the command
+  picker: a save opens its note; a new folder, a delete or a rename to a non-note opens
+  nothing.
 - Pulls reach the editor through `ApplyProjectChangeBatch` (clean tabs reload, dirty
   ones get the banner); a pulled delete closes a clean tab and leaves a dirty one
   open; the Notes place is marked stale.

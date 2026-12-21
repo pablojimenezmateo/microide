@@ -1070,10 +1070,10 @@ bool RemoteHostService::ApplyHeldDeletes(const std::filesystem::path& root) {
 }
 
 void RemoteHostService::PublishConflictRows(const std::filesystem::path& tree, Project& entry) {
-  std::vector<remote::MirrorSyncEngine::Conflict> details = entry.project->engine().ConflictDetails();
+  std::vector<remote::MirrorStore::Conflict> details = entry.project->engine().ConflictDetails();
   std::vector<std::string> conflicts;
   conflicts.reserve(details.size());
-  for (const remote::MirrorSyncEngine::Conflict& conflict : details) {
+  for (const remote::MirrorStore::Conflict& conflict : details) {
     conflicts.push_back(conflict.path);
   }
   const std::string summary_key = "remote.conflicts." + tree.string();
@@ -1103,7 +1103,7 @@ void RemoteHostService::PublishConflictRows(const std::filesystem::path& tree, P
     const std::string absolute = (tree / path).string();
     entry.conflict_rows.push_back(path);
     if (operations_.notify) {
-      const remote::MirrorSyncEngine::Conflict& detail = details.front();
+      const remote::MirrorStore::Conflict& detail = details.front();
       std::vector<NotificationAction> actions;
       if (detail.on_host && detail.in_mirror) {
         actions.push_back(NotificationAction{.label = "Merge",
@@ -1170,7 +1170,7 @@ bool RemoteHostService::SettleBlockedSaves(const std::filesystem::path& target, 
     const bool whole_project = relative == ".";
     remote::MirrorSyncEngine& engine = entry.project->engine();
     bool any = false;
-    for (const remote::MirrorSyncEngine::Blocked& save : engine.BlockedSaves()) {
+    for (const remote::MirrorStore::Blocked& save : engine.BlockedSaves()) {
       if (!whole_project && save.path != relative) {
         continue;
       }
@@ -1216,12 +1216,12 @@ std::vector<plugin::PluginHost::SidebarItem> RemoteHostService::ConflictRows(
     return rows;
   }
   const Project& entry = it->second;
-  const std::vector<remote::MirrorSyncEngine::Conflict> conflicts = entry.project->engine().ConflictDetails();
+  const std::vector<remote::MirrorStore::Conflict> conflicts = entry.project->engine().ConflictDetails();
   if (conflicts.empty()) {
     return rows;
   }
   std::size_t selected = 0;
-  for (const remote::MirrorSyncEngine::Conflict& conflict : conflicts) {
+  for (const remote::MirrorStore::Conflict& conflict : conflicts) {
     selected += entry.selected_conflicts.contains(conflict.path) ? 1 : 0;
   }
   const std::string total = std::to_string(conflicts.size());
@@ -1244,7 +1244,7 @@ std::vector<plugin::PluginHost::SidebarItem> RemoteHostService::ConflictRows(
                                 : selected > kMaxMergeTabs ? "the first " + std::to_string(kMaxMergeTabs) + " of " + files
                                                            : "a merge tab per file (" + chosen + ")",
                       .id = std::string(kConflictMerge)});
-  for (const remote::MirrorSyncEngine::Conflict& conflict : conflicts) {
+  for (const remote::MirrorStore::Conflict& conflict : conflicts) {
     const bool ticked = entry.selected_conflicts.contains(conflict.path);
     rows.push_back(Item{.label = (ticked ? "[x] " : "[ ] ") + conflict.path,
                         .detail = !conflict.renamed_from.empty() ? "renamed locally, original changed on remote"
@@ -1464,7 +1464,7 @@ bool RemoteHostService::MergeConflict(const std::filesystem::path& path) {
     return false;
   }
   const std::filesystem::path mirror_file = path.lexically_normal();
-  for (const remote::MirrorSyncEngine::Conflict& conflict : entry->project->engine().ConflictDetails()) {
+  for (const remote::MirrorStore::Conflict& conflict : entry->project->engine().ConflictDetails()) {
     if (conflict.path == relative && (!conflict.on_host || !conflict.in_mirror)) {
       if (operations_.notify) {
         operations_.notify(NotificationService::Request{

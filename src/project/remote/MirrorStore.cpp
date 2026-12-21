@@ -357,7 +357,7 @@ void MirrorStore::Index::Count(const std::string& path, const Entry& entry, bool
   count(tally.files, file);
   count(tally.absent, pullable && !entry.base.has_value());
   count(tally.stale, pullable && entry.base.has_value() && *entry.base != entry.remote.hash);
-  count(tally.dirty, entry.push_pending && !entry.conflict && entry.blocked.empty());
+  count(tally.dirty, WaitsToPush(entry));
   count(tally.conflicts, entry.conflict);
   count(tally.blocked, refused);
   list(conflicts, entry.conflict);
@@ -848,6 +848,47 @@ bool MirrorStore::TakeLocalIfItIsTheHosts(std::string_view path, Entry& entry) c
   entry.base = entry.remote.hash;
   RecordLocal(path, entry);
   return true;
+}
+
+bool MirrorStore::WaitsToPush(std::string_view path) const {
+  const Entry* entry = Find(path);
+  return entry != nullptr && WaitsToPush(*entry);
+}
+
+std::vector<MirrorStore::Unpushed> MirrorStore::UnpushedPaths(const std::vector<PendingTreeOp>& tree_ops) const {
+  std::vector<Unpushed> unpushed;
+  for (const std::string& path : unsent()) {
+    if (WaitsToPush(path)) {
+      unpushed.push_back(Unpushed{.kind = Unpushed::Kind::Save, .path = path, .new_path = {}});
+    }
+  }
+  for (const PendingTreeOp& op : tree_ops) {
+    unpushed.push_back(Unpushed{.kind = op.kind == PendingTreeOp::Kind::CreateDirectory ? Unpushed::Kind::CreateFolder
+                                        : op.kind == PendingTreeOp::Kind::Rename        ? Unpushed::Kind::Rename
+                                                                                        : Unpushed::Kind::Delete,
+                                .path = op.path,
+                                .new_path = op.new_path});
+  }
+  return unpushed;
+}
+
+std::vector<MirrorStore::Blocked> MirrorStore::BlockedSaves() const {
+  std::vector<Blocked> saves;
+  saves.reserve(blocked().size());
+  for (const std::string& path : blocked()) {
+    saves.push_back(Blocked{.path = path, .reason = Find(path)->blocked});
+  }
+  return saves;
+}
+
+std::vector<MirrorStore::Conflict> MirrorStore::ConflictDetails() const {
+  std::vector<Conflict> details;
+  details.reserve(conflicts().size());
+  for (const std::string& path : conflicts()) {
+    const Entry& entry = *Find(path);
+    details.push_back(Conflict{.path = path, .on_host = entry.has_remote, .renamed_from = entry.renamed_from});
+  }
+  return details;
 }
 
 std::mutex& MirrorStore::PathLock(std::string_view path) {

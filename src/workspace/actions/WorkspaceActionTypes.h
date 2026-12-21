@@ -173,6 +173,7 @@ enum class ActionId {
   SnoozeNoteReminder,
   AcknowledgeNoteReminder,
   SyncNotes,
+  ShowWaitingNotes,
   NoteHistory,
   ApproveHeldNotes,
   KeepHeldNotes,

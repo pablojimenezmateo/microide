@@ -1578,7 +1578,7 @@ void TestMirrorASaveTheHostRefusesIsBlockedNotUnsent() {
   Expect(status.blocked == refused && status.dirty == 3 - refused && status.error.empty(),
          "refused saves are blocked, not unsent, and not a sync error: blocked=" +
              std::to_string(status.blocked) + " dirty=" + std::to_string(status.dirty) + " " + status.error);
-  const std::vector<remote::MirrorSyncEngine::Blocked> blocked = session.engine->BlockedSaves();
+  const std::vector<remote::MirrorStore::Blocked> blocked = session.engine->BlockedSaves();
   Expect(blocked.size() == refused && blocked[0].path == "link1" &&
              blocked[0].reason.find("not a regular file") != std::string::npos,
          "each says why, as the host did: " + (blocked.empty() ? std::string("none") : blocked[0].reason));
@@ -1609,6 +1609,57 @@ void TestMirrorASaveTheHostRefusesIsBlockedNotUnsent() {
   status = session.engine->status();
   Expect(status.blocked == 0 && status.dirty == 0 && session.engine->BlockedSaves().empty(),
          "nothing is left blocked or unsent");
+}
+
+void TestMirrorWhatWaitsToPushIsListedAsItIsCounted() {
+  using Unpushed = remote::MirrorStore::Unpushed;
+  using TreeOp = remote::MirrorSyncEngine::LocalTreeOp;
+  MirrorSession session;
+  WriteFile(session.host / "a.txt", "one\n");
+  WriteFile(session.host / "b.txt", "bee\n");
+  WriteFile(session.host / "locked" / "c.txt", "sea\n");
+  session.Connect();
+  session.Sync();
+  Expect(session.engine->UnpushedPaths().empty(), "a settled mirror waits for nothing");
+  const bool root = ::geteuid() == 0;
+  std::filesystem::permissions(session.host / "locked", std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
+  WriteFile(session.Tree("locked/c.txt"), "mine\n");
+  session.engine->NotifyLocalWrite("locked/c.txt");
+  session.engine->Flush();
+
+  session.client->peer().Fail("the link dropped");
+  WriteFile(session.Tree("a.txt"), "two\n");
+  session.engine->NotifyLocalWrite("a.txt");
+  std::filesystem::create_directories(session.Tree("Archive"));
+  std::filesystem::rename(session.Tree("b.txt"), session.Tree("Archive/b.txt"));
+  session.engine->NotifyLocalTreeOps({TreeOp{.kind = TreeOp::Kind::CreateDirectory, .path = "Archive", .new_path = {}},
+                                      TreeOp{.kind = TreeOp::Kind::Rename, .path = "b.txt", .new_path = "Archive/b.txt"}});
+  session.engine->Flush();
+
+  const std::vector<Unpushed> waiting = session.engine->UnpushedPaths();
+  const auto status = session.engine->status();
+  Expect(waiting.size() == status.dirty + status.tree_ops_waiting,
+         "the list and the status agree: " + std::to_string(waiting.size()) + " listed, " +
+             std::to_string(status.dirty) + " saves and " + std::to_string(status.tree_ops_waiting) + " tree changes counted");
+  const std::vector<Unpushed> expected = {
+      Unpushed{.kind = Unpushed::Kind::Save, .path = "a.txt", .new_path = {}},
+      Unpushed{.kind = Unpushed::Kind::CreateFolder, .path = "Archive", .new_path = {}},
+      Unpushed{.kind = Unpushed::Kind::Rename, .path = "b.txt", .new_path = "Archive/b.txt"},
+  };
+  if (!root) {
+    Expect(status.blocked == 1 && waiting == expected,
+           "the save the host refused is not waiting, the rest is, saves first: " + std::to_string(waiting.size()));
+    Expect(session.engine->WaitsToPush("a.txt") && !session.engine->WaitsToPush("locked/c.txt") &&
+               !session.engine->WaitsToPush("never.txt"),
+           "one path is asked by the same rule");
+  }
+
+  std::filesystem::permissions(session.host / "locked", std::filesystem::perms::owner_all);
+  session.client = session.StartServer();
+  session.connection->Replace(session.client);
+  session.Sync();
+  Expect(session.engine->UnpushedPaths().empty() && ReadFile(session.host / "Archive" / "b.txt") == "bee\n",
+         "once the host is back nothing waits");
 }
 
 void TestMirrorARefusedSaveWhoseHostFileIsRenamedAwayIsNotLeftBehind() {
@@ -1773,7 +1824,7 @@ void TestMirrorConflictClearsWhenTheHostAdoptsTheMirrorsBytes() {
   WriteFile(session.Tree("gone.txt"), "kept here\n");
   session.Sync();
   Expect(session.engine->Conflicts() == std::vector<std::string>{"a.txt", "gone.txt"}, "both are conflicts");
-  const std::vector<remote::MirrorSyncEngine::Conflict> details = session.engine->ConflictDetails();
+  const std::vector<remote::MirrorStore::Conflict> details = session.engine->ConflictDetails();
   Expect(details.size() == 2 && details[0].path == "a.txt" && details[0].on_host && details[0].in_mirror &&
              details[1].path == "gone.txt" && !details[1].on_host && details[1].in_mirror,
          "the details say which side still holds each");
@@ -2820,6 +2871,7 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorASaveThroughALinkPushesTheFileItNames);
   AddTest(tests, "MirrorSyncEngine/ASaveTheHostRefusesIsBlockedNotUnsent",
           TestMirrorASaveTheHostRefusesIsBlockedNotUnsent);
+  AddTest(tests, "MirrorSyncEngine/WhatWaitsToPushIsListedAsItIsCounted", TestMirrorWhatWaitsToPushIsListedAsItIsCounted);
   AddTest(tests, "MirrorSyncEngine/ARefusedSaveWhoseHostFileIsRenamedAwayIsNotLeftBehind",
           TestMirrorARefusedSaveWhoseHostFileIsRenamedAwayIsNotLeftBehind);
   AddTest(tests, "MirrorSyncEngine/ReplaceOnHostOfAnUnreadableFileLeavesItReadable",

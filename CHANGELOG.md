@@ -45,6 +45,7 @@ Quick Open; and a rail badge that no longer covers its icon.
   when the window loses focus; quitting waits at most 2 seconds and sends the
   rest next time. The Notes place shows `Synced with <host> · 14:02` (when the
   last sync settled), `Syncing…` or `Offline · N changes waiting`; click it or run `notes-sync` to sync now.
+  `Notes Waiting to Sync…` (`notes-sync-waiting`) names each waiting change and opens its note.
   One window syncs a notes folder at a time: a second window on the same
   notes reads `Offline · Another microide window syncs these notes.`, keeps
   its notes usable, and takes over when the first one closes.

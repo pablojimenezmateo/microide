@@ -128,7 +128,8 @@ The current SDL shell already includes:
   `Bootstrapper::WireNotesSync`) is dormant until `notes.sync_host` is set; then the notes root's
   writes route through the link's gate (`RemoteHostService::RouteWrites`), `NotesService` reports
   tree operations, pulls reach tabs through `ApplyProjectChangeBatch`, and the status line is a row
-  of the Notes place (`notes:sync`). Quit pushes what waits within 2 s. A pull or merge that
+  of the Notes place (`notes:sync`), whose waiting count is the size of the list
+  `notes-sync-waiting` shows (`NotesSyncLink::WaitingChanges`). Quit pushes what waits within 2 s. A pull or merge that
   replaces a note keeps the old text (`project/NoteHistory`, `.sync/history`, 16 per note), which
   `notes-history` opens read-only in a comparison. The service reaches the hub only through its
   link (`CheckNotesSyncServiceReachesSyncOnlyThroughItsLink`), and the link holds its mutex over no
