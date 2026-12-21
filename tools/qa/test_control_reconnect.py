@@ -181,7 +181,14 @@ class SlowChannel:
 
 class ComputingAppTests(unittest.TestCase):
     """An answer that is late because the build computes slowly is waited for
-    (and then measured); one that is late with the main thread asleep is not."""
+    (and then measured); one that is late with the main thread asleep is not.
+    At slow factor 1: the factor stretches the timeout itself (SlowBuildTests), and
+    a lane that sets one for its build runs these tests too."""
+
+    def setUp(self):
+        patched = mock.patch.object(q, "SLOW_FACTOR", 1.0)
+        patched.start()
+        self.addCleanup(patched.stop)
 
     def app(self, path: Path, computing: bool) -> "q.App":
         import time
