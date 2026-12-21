@@ -1486,7 +1486,11 @@ class App:
 
     def _socket_request(self, payload: dict[str, Any], timeout: float, what: str) -> dict[str, Any]:
         """One request (`command` or `query`) over the persistent control socket,
-        after the app has taken the input sent before it; returns the reply."""
+        after the app has taken the input sent before it; returns the reply.
+        MQA_SLOW_FACTOR stretches the timeout as it does _control's: under rr the
+        recorder holds the main thread stopped for most of a fixed ten seconds
+        (soak c3ce303b7eb0: 8.3 s of 10.2 in a tracing stop, 0.01 s on a CPU)."""
+        timeout *= SLOW_FACTOR
         self._await_typed_input()
         if self._socket is None:
             listing = _last_json(self._control(["control-list"]).stdout) or {}

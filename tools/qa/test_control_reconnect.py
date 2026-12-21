@@ -55,6 +55,49 @@ class ReconnectTests(unittest.TestCase):
         self.assertEqual(channel.connections, 2)
 
 
+class SlowChannel:
+    """Answers each request after `delay` seconds: an app under a recorder."""
+
+    def __init__(self, path: Path, delay: float):
+        self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.server.bind(str(path))
+        self.server.listen(4)
+        self.delay = delay
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        import time
+        conn, _ = self.server.accept()
+        with conn:
+            for line in conn.makefile("rb"):
+                time.sleep(self.delay)
+                conn.sendall(json.dumps({"id": json.loads(line)["id"], "ok": True}).encode() + b"\n")
+
+
+class SlowBuildTests(unittest.TestCase):
+    def app(self, path: Path) -> "q.App":
+        app = q.App.__new__(q.App)
+        app._socket, app._socket_buffer, app._next_id = None, b"", 1
+        app._stall_captured, app.shots, app.proc = True, None, None
+        app._await_typed_input = lambda *a, **k: None
+        app._control = lambda args, timeout=10.0: type("R", (), {"stdout": json.dumps({"socket": str(path)})})()
+        app.note_latency = lambda *a: None
+        app.dying = lambda: False
+        return app
+
+    def test_the_slow_factor_stretches_a_requests_timeout(self):
+        path = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))) / "control.sock"
+        SlowChannel(path, 0.6)
+        with mock.patch.object(q, "SLOW_FACTOR", 5.0):
+            self.assertTrue(self.app(path)._socket_request({"query": "ui"}, 0.3, "ui")["ok"])
+
+    def test_at_full_speed_the_same_answer_is_late(self):
+        path = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))) / "control.sock"
+        SlowChannel(path, 0.6)
+        with mock.patch.object(q, "SLOW_FACTOR", 1.0), self.assertRaises(q.QaFailure):
+            self.app(path)._socket_request({"query": "ui"}, 0.3, "ui")
+
+
 class DeafChannel:
     """Listens and never accepts, its backlog already full: a hung or stopped app."""
 
