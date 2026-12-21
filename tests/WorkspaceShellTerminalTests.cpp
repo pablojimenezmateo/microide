@@ -3759,7 +3759,7 @@ void TestEveryTerminalTheUserAsksForSaysWhyItCouldNotStart() {
       TerminalPanelService::Operations{
           .clear_terminal_selection = [] {},
           .make_started_pane = [&](std::string, std::shared_ptr<const platform::ProcessLauncher>, std::string,
-                                   std::filesystem::path, terminal::HostIdentity) -> workspace::StartedTerminalPane {
+                                   std::filesystem::path, terminal::HostAttach) -> workspace::StartedTerminalPane {
             if (!failure.empty()) {
               return {.pane = nullptr, .failure = failure};
             }

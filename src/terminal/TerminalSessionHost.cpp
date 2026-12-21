@@ -125,6 +125,21 @@ void EndHostOutage(std::deque<TerminalLine>& lines, TerminalHostMode& host, std:
 
 }
 
+bool WaitsForTheHostsList(const HostAttach& attach) {
+  const auto* recorded = std::get_if<RecordedTerminal>(&attach);
+  return recorded != nullptr && !recorded->identity.empty();
+}
+
+HostIdentity IdentityOf(HostAttach attach) {
+  if (auto* recorded = std::get_if<RecordedTerminal>(&attach)) {
+    return std::move(recorded->identity);
+  }
+  if (auto* listed = std::get_if<ListedTerminal>(&attach)) {
+    return std::move(listed->identity);
+  }
+  return {};
+}
+
 const HostTerminalSource* HostTerminalsFor(const platform::ProcessLauncher& launcher) {
   return dynamic_cast<const HostTerminalSource*>(&launcher);
 }
@@ -142,13 +157,12 @@ std::shared_ptr<TerminalHostChannel> TerminalSession::HostChannel() const {
 bool TerminalSession::StartOnHost(const HostTerminalSource& source,
                                   const std::filesystem::path& working_directory,
                                   std::string_view command, std::vector<std::string> shell_argv,
-                                  HostIdentity attach, HostListing listing) {
+                                  HostAttach attach) {
+  const bool ready = source.Ready() && !WaitsForTheHostsList(attach);
   HostTerminalSource::OpenRequest request{.working_directory = working_directory,
                                           .command = std::string(command),
                                           .shell = std::move(shell_argv),
-                                          .attach = std::move(attach)};
-  const bool recorded_identity_unjudged = !request.attach.empty() && listing == HostListing::NotConsulted;
-  const bool ready = source.Ready() && !recorded_identity_unjudged;
+                                          .attach = IdentityOf(std::move(attach))};
   {
     std::scoped_lock lock(mutex_);
     ReseedForStartLocked(working_directory, std::string(command));
@@ -249,7 +263,7 @@ bool TerminalSession::StartPendingOnHost(const platform::ProcessLauncher& launch
   }
   Stop();
   return StartOnHost(*host, pending->working_directory, pending->command, std::move(pending->shell_argv),
-                     std::move(pending->attach), HostListing::Consulted);
+                     ListedTerminal{std::move(pending->attach)});
 }
 
 HostIdentity TerminalSession::host_identity() const {

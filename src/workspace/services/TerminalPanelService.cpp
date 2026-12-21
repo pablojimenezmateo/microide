@@ -167,22 +167,18 @@ bool TerminalPanelService::OpenTerminalAttached(terminal::HostIdentity identity)
     return false;
   }
   const bool was_visible = PanelVisible();
-  std::unique_ptr<TerminalPaneState> pane = StartPane({}, {}, {}, {}, std::move(identity));
-  if (pane != nullptr) {
-    (void)pane->session.StartPendingOnHost(state_.launcher());
-  }
-  return PushTerminalTab(std::move(pane), true, true, was_visible);
+  return PushTerminalTab(StartPane({}, {}, {}, {}, terminal::ListedTerminal{std::move(identity)}), true, true,
+                         was_visible);
 }
 
 bool TerminalPanelService::AdoptHostTerminal(ProjectWorkspaceState& state, terminal::HostIdentity identity) {
   if (state.root.empty() || identity.empty() || !operations_.make_host_pane) {
     return false;
   }
-  std::unique_ptr<TerminalPaneState> pane = operations_.make_host_pane(state, std::move(identity));
+  std::unique_ptr<TerminalPaneState> pane = operations_.make_host_pane(state, terminal::ListedTerminal{std::move(identity)});
   if (pane == nullptr) {
     return false;
   }
-  (void)pane->session.StartPendingOnHost(state.launcher());
   const bool first = state.terminal_tabs.empty();
   state.terminal_tabs.push_back(MakeTerminalTab(std::move(pane)));
   if (first) {
@@ -213,7 +209,7 @@ bool TerminalPanelService::PushTerminalTab(std::unique_ptr<TerminalPaneState> pa
 
 std::unique_ptr<TerminalPaneState> TerminalPanelService::StartPane(
     std::string command, std::shared_ptr<const platform::ProcessLauncher> launcher, std::string label_prefix,
-    std::filesystem::path cwd, terminal::HostIdentity attach) {
+    std::filesystem::path cwd, terminal::HostAttach attach) {
   StartedTerminalPane started = operations_.make_started_pane(std::move(command), std::move(launcher),
                                                               std::move(label_prefix), std::move(cwd),
                                                               std::move(attach));
@@ -250,7 +246,8 @@ void TerminalPanelService::OpenTerminalsForProjectInit() {
         }
         std::unique_ptr<TerminalPaneState> pane =
             StartPane(std::move(pane_record.command), {}, {},
-                                          std::move(pane_record.cwd), std::move(pane_record.host));
+                                          std::move(pane_record.cwd),
+                                          terminal::RecordedTerminal{std::move(pane_record.host)});
         if (pane == nullptr) {
           continue;
         }

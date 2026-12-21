@@ -80,7 +80,7 @@ bool TerminalSession::Start(const platform::ProcessLauncher& launcher,
                             const std::filesystem::path& working_directory,
                             std::string_view command,
                             std::string_view shell,
-                            HostIdentity attach) {
+                            HostAttach attach) {
   return StartArgv(launcher, working_directory, command,
                    launcher.ResolveArgv(util::SplitCommandLine(shell)), std::move(attach));
 }
@@ -89,12 +89,11 @@ bool TerminalSession::StartArgv(const platform::ProcessLauncher& launcher,
                                 const std::filesystem::path& working_directory,
                                 std::string_view command,
                                 std::vector<std::string> shell_argv,
-                                HostIdentity attach,
+                                HostAttach attach,
                                 std::vector<std::string> environment) {
   Stop();
   if (const HostTerminalSource* host = HostTerminalsFor(launcher)) {
-    return StartOnHost(*host, working_directory, command, std::move(shell_argv), std::move(attach),
-                       HostListing::NotConsulted);
+    return StartOnHost(*host, working_directory, command, std::move(shell_argv), std::move(attach));
   }
   {
     std::scoped_lock lock(mutex_);

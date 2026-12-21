@@ -57,10 +57,10 @@ class TerminalSession {
 
   void SetWakeChannel(util::WakeChannel channel);
   bool Start(const platform::ProcessLauncher& launcher, const std::filesystem::path& working_directory,
-             std::string_view command = {}, std::string_view shell = {}, HostIdentity attach = {});
+             std::string_view command = {}, std::string_view shell = {}, HostAttach attach = {});
   bool StartArgv(const platform::ProcessLauncher& launcher,
                  const std::filesystem::path& working_directory, std::string_view command,
-                 std::vector<std::string> shell_argv, HostIdentity attach = {},
+                 std::vector<std::string> shell_argv, HostAttach attach = {},
                  std::vector<std::string> environment = {});
   void Stop();
   bool StartPlaceholderForTesting(const std::filesystem::path& working_directory,
@@ -338,7 +338,7 @@ class TerminalSession {
   std::string pending_reply_;
 
   bool StartOnHost(const HostTerminalSource& source, const std::filesystem::path& working_directory,
-                   std::string_view command, std::vector<std::string> argv, HostIdentity attach, HostListing listing);
+                   std::string_view command, std::vector<std::string> argv, HostAttach attach);
   void StopHost(const std::shared_ptr<TerminalHostChannel>& channel);
   bool SendToHost(TerminalInputEvent event);
   bool SendMouseEvent(TerminalInputEvent::Kind kind, MouseButton button, bool pressed,

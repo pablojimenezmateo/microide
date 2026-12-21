@@ -91,10 +91,10 @@ struct Fixture {
     return TerminalPanelService::Operations{
         .clear_terminal_selection = [this] { ++calls.clear_selection; },
         .make_started_pane = [this](std::string, std::shared_ptr<const platform::ProcessLauncher>, std::string,
-                                    std::filesystem::path, terminal::HostIdentity attach) {
+                                    std::filesystem::path, terminal::HostAttach attach) {
           return workspace::StartedTerminalPane{.pane = Pane(std::move(attach)), .failure = {}};
         },
-        .make_host_pane = [this](const ProjectWorkspaceState&, terminal::HostIdentity attach) {
+        .make_host_pane = [this](const ProjectWorkspaceState&, terminal::HostAttach attach) {
           return Pane(std::move(attach));
         },
         .list_host_terminals = [this](const std::filesystem::path& root) { calls.listings.push_back(root); },
@@ -103,7 +103,7 @@ struct Fixture {
     };
   }
 
-  std::unique_ptr<TerminalPaneState> Pane(terminal::HostIdentity attach) {
+  std::unique_ptr<TerminalPaneState> Pane(terminal::HostAttach attach) {
     auto pane = std::make_unique<TerminalPaneState>();
     Expect(pane->session.Start(*host, "/r", {}, {}, std::move(attach)), "a host pane starts or waits");
     return pane;
@@ -113,9 +113,9 @@ struct Fixture {
     std::unique_ptr<workspace::TerminalTabState> tab;
     for (terminal::HostIdentity& identity : panes) {
       if (tab == nullptr) {
-        tab = workspace::MakeTerminalTab(Pane(std::move(identity)));
+        tab = workspace::MakeTerminalTab(Pane(terminal::RecordedTerminal{std::move(identity)}));
       } else {
-        (void)tab->InsertPane(tab->pane_count(), Pane(std::move(identity)));
+        (void)tab->InsertPane(tab->pane_count(), Pane(terminal::RecordedTerminal{std::move(identity)}));
       }
     }
     state.terminal_tabs.push_back(std::move(tab));

@@ -57,7 +57,7 @@ TerminalPanelService& WorkspaceShell::MakeTerminalPanelService() {
   }
   const auto start_pane = [this](TerminalPaneState& pane, const platform::ProcessLauncher& project_launcher,
                                  const std::filesystem::path& cwd, const std::string& command,
-                                 terminal::HostIdentity attach) {
+                                 terminal::HostAttach attach) {
     if (terminal_event_type_ != 0) {
       pane.session.SetWakeChannel(terminal_event_type_);
     }
@@ -95,7 +95,7 @@ TerminalPanelService& WorkspaceShell::MakeTerminalPanelService() {
               [this, start_pane](std::string command,
                                  std::shared_ptr<const platform::ProcessLauncher> launcher,
                                  std::string label_prefix, std::filesystem::path cwd,
-                                 terminal::HostIdentity attach) -> StartedTerminalPane {
+                                 terminal::HostAttach attach) -> StartedTerminalPane {
                 if (context_.current_project_state.root.empty() && launcher == nullptr) {
                   return {};
                 }
@@ -115,7 +115,7 @@ TerminalPanelService& WorkspaceShell::MakeTerminalPanelService() {
               },
           .make_host_pane =
               [start_pane](const ProjectWorkspaceState& state,
-                           terminal::HostIdentity attach) -> std::unique_ptr<TerminalPaneState> {
+                           terminal::HostAttach attach) -> std::unique_ptr<TerminalPaneState> {
                 auto pane = std::make_unique<TerminalPaneState>();
                 if (!start_pane(*pane, state.launcher(), state.root, {}, std::move(attach))) {
                   return nullptr;

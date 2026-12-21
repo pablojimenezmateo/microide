@@ -1083,7 +1083,7 @@ void TestADetachedHostTerminalIsReattachedByIdentity() {
   auto second = Connect(dir);
   const remote::RemoteProcessLauncher launcher(second, map, {.host_paths_readable_locally = true});
   TerminalSession reopened;
-  Expect(reopened.Start(launcher, mirror, {}, "sh", recorded) && reopened.host_pending(),
+  Expect(reopened.Start(launcher, mirror, {}, "sh", terminal::RecordedTerminal{recorded}) && reopened.host_pending(),
          "a recorded terminal waits for the host's listing, connected or not");
   Expect(reopened.StartPendingOnHost(launcher), "the reattach starts once the listing has it");
   Expect(WaitForText(reopened, "after-quit-49"), [&] { return std::string("the reattached screen has what the shell printed after the quit:\n" + ScreenText(reopened)); });
@@ -1098,8 +1098,8 @@ void TestADetachedHostTerminalIsReattachedByIdentity() {
   Expect(WaitForText(reopened, "again-64"), "and it takes input");
 
   TerminalSession restarted;
-  Expect(restarted.Start(launcher, mirror, {}, "sh", terminal::HostIdentity{.epoch = "gone", .handle = recorded.handle}) &&
-             restarted.StartPendingOnHost(launcher),
+  Expect(restarted.Start(launcher, mirror, {}, "sh",
+                         terminal::ListedTerminal{{.epoch = "gone", .handle = recorded.handle}}),
          "a stale-epoch start");
   Expect(restarted.host_reattach() == terminal::HostReattach::ServerRestarted,
          "reported as a restarted server");
@@ -1109,8 +1109,7 @@ void TestADetachedHostTerminalIsReattachedByIdentity() {
 
   TerminalSession gone;
   Expect(gone.Start(launcher, mirror, {}, "sh",
-                    terminal::HostIdentity{.epoch = recorded.epoch, .handle = 999'999}) &&
-             gone.StartPendingOnHost(launcher),
+                    terminal::ListedTerminal{{.epoch = recorded.epoch, .handle = 999'999}}),
          "a gone-handle start");
   TypeLine(gone, "echo gone-fresh-$((5*5))");
   Expect(WaitForText(gone, "gone-fresh-25"), [&] { return std::string("typed input reaches the fresh shell:\n" + ScreenText(gone)); });
@@ -1188,7 +1187,7 @@ void TestAPendingHostTerminalStartsOnceConnected() {
   Expect(!launcher.Ready(), "no client yet");
   TerminalSession session;
   const terminal::HostIdentity wanted{.epoch = "e", .handle = 4};
-  Expect(session.Start(launcher, mirror, {}, "sh", wanted), "the start is accepted");
+  Expect(session.Start(launcher, mirror, {}, "sh", terminal::RecordedTerminal{wanted}), "the start is accepted");
   Expect(session.host_pending() && !session.running() && !session.is_host_terminal(),
          "pending: no shell, nothing bound");
   Expect(session.host_identity() == wanted, "it names the terminal it will reattach to");

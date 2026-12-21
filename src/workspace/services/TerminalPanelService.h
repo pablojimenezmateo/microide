@@ -47,10 +47,10 @@ class TerminalPanelService {
     std::function<void()> sync_primary_selection_with_terminal_selection;
     std::function<StartedTerminalPane(
         std::string command, std::shared_ptr<const platform::ProcessLauncher> launcher,
-        std::string label_prefix, std::filesystem::path cwd, terminal::HostIdentity attach)>
+        std::string label_prefix, std::filesystem::path cwd, terminal::HostAttach attach)>
         make_started_pane;
     std::function<std::unique_ptr<TerminalPaneState>(const ProjectWorkspaceState& state,
-                                                     terminal::HostIdentity attach)>
+                                                     terminal::HostAttach attach)>
         make_host_pane;
     std::function<bool(TerminalPaneState&)> relaunch_pane;
     std::function<void(const std::filesystem::path& root)> list_host_terminals;
@@ -147,7 +147,7 @@ class TerminalPanelService {
   std::unique_ptr<TerminalPaneState> StartPane(std::string command,
                                                std::shared_ptr<const platform::ProcessLauncher> launcher,
                                                std::string label_prefix, std::filesystem::path cwd,
-                                               terminal::HostIdentity attach);
+                                               terminal::HostAttach attach);
   void ReportStart(bool started, const std::string& failure);
   void ShowTerminalContent(bool focus);
   void HidePanel();

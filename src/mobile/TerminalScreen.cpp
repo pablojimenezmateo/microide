@@ -118,11 +118,7 @@ bool TerminalScreen::Open(const platform::ProcessLauncher& host, terminal::HostI
   wake_write_fd_ = fds[1];
   wake_channel_ = RegisterWake(wake_write_fd_);
   session_.SetWakeChannel(wake_channel_);
-  const bool attaching = !attach.empty();
-  if (!session_.StartArgv(host, {}, {}, {}, std::move(attach))) {
-    return false;
-  }
-  return !attaching || session_.StartPendingOnHost(host);
+  return session_.StartArgv(host, {}, {}, {}, terminal::ListedTerminal{std::move(attach)});
 }
 
 void TerminalScreen::Detach() { session_.DetachFromHost(); }

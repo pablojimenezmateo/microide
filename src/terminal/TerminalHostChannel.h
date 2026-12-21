@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "terminal/TerminalCell.h"
@@ -27,6 +28,19 @@ struct HostIdentity {
   bool empty() const { return handle == 0; }
   bool operator==(const HostIdentity&) const = default;
 };
+
+struct RecordedTerminal {
+  HostIdentity identity;
+};
+
+struct ListedTerminal {
+  HostIdentity identity;
+};
+
+using HostAttach = std::variant<std::monostate, RecordedTerminal, ListedTerminal>;
+
+bool WaitsForTheHostsList(const HostAttach& attach);
+HostIdentity IdentityOf(HostAttach attach);
 
 enum class HostReattach : std::uint8_t {
   None,
