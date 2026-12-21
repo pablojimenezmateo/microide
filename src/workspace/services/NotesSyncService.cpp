@@ -1,8 +1,10 @@
 #include "workspace/services/NotesSyncService.h"
 
+#include <chrono>
 #include <system_error>
 #include <utility>
 
+#include "project/NoteReminders.h"
 #include "util/InvokeIfSet.h"
 #include "util/PathMatch.h"
 #include "util/StringUtil.h"
@@ -106,6 +108,7 @@ void NotesSyncService::Stop() {
   unseen_copies_.clear();
   shown_ = Shown{};
   status_ = Link::Status{};
+  synced_at_.reset();
   invalid_.clear();
   host_.clear();
 }
@@ -161,7 +164,13 @@ void NotesSyncService::Refresh() {
   if (link_ == nullptr) {
     return;
   }
+  const bool was_synced = status_.state == Link::State::Synced;
   status_ = link_->status();
+  if (status_.state == Link::State::Synced && !was_synced) {
+    synced_at_ = std::chrono::duration_cast<std::chrono::seconds>(
+                     std::chrono::system_clock::now().time_since_epoch())
+                     .count();
+  }
   Announce(status_);
   util::InvokeIfSet(operations_.changed);
 }
@@ -358,10 +367,14 @@ void NotesSyncService::ApproveHeldDeletes() {
   }
 }
 
-std::string NotesSyncService::LineText(const Link::Status& status, std::string_view host) {
+std::string NotesSyncService::LineText(const Link::Status& status, std::string_view host,
+                                       std::string_view synced_at) {
   switch (status.state) {
     case Link::State::Synced: {
       std::string text = "Synced with " + std::string(host);
+      if (!synced_at.empty()) {
+        text += std::string(kFactSeparator) + std::string(synced_at);
+      }
       if (!status.blocked.empty()) {
         text += std::string(kFactSeparator) + Count(status.blocked.size(), "save", "saves") + " refused";
       }
@@ -399,6 +412,15 @@ std::string_view NotesSyncService::StateName(Link::State state) {
   return {};
 }
 
+std::string NotesSyncService::SyncedAtLabel() const {
+  if (!synced_at_.has_value()) {
+    return {};
+  }
+  const std::int64_t now =
+      std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+  return project::notes::LocalTimeLabel(*synced_at_, now);
+}
+
 std::optional<NotesSyncService::Line> NotesSyncService::StatusLine() const {
   if (!On()) {
     return std::nullopt;
@@ -407,7 +429,7 @@ std::optional<NotesSyncService::Line> NotesSyncService::StatusLine() const {
     return Line{.state = Link::State::Stopped, .text = invalid_, .waiting = 0};
   }
   return Line{.state = status_.state,
-              .text = LineText(status_, host_),
+              .text = LineText(status_, host_, SyncedAtLabel()),
               .waiting = status_.waiting,
               .reason = status_.reason};
 }

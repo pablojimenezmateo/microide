@@ -234,12 +234,12 @@ void ExpectLabel(const std::string& got, std::string_view wanted) {
 
 void TestLabels() {
   ScopedTimeZone zone(kBerlin);
-  ExpectLabel(notes::ReminderTimeLabel(Local(2026, 12, 17, 14, 30), Now()), "14:30");
-  ExpectLabel(notes::ReminderTimeLabel(Local(2026, 12, 18, 9, 0), Now()), "Fri 09:00");
-  ExpectLabel(notes::ReminderTimeLabel(Local(2026, 12, 23, 9, 0), Now()), "Wed 09:00");
-  ExpectLabel(notes::ReminderTimeLabel(Local(2026, 12, 24, 9, 0), Now()), "24 Dec 09:00");
-  ExpectLabel(notes::ReminderTimeLabel(Local(2027, 1, 5, 9, 0), Now()), "5 Jan 2027 09:00");
-  ExpectLabel(notes::ReminderTimeLabel(Local(2026, 12, 16, 9, 0), Now()), "16 Dec 09:00");
+  ExpectLabel(notes::LocalTimeLabel(Local(2026, 12, 17, 14, 30), Now()), "14:30");
+  ExpectLabel(notes::LocalTimeLabel(Local(2026, 12, 18, 9, 0), Now()), "Fri 09:00");
+  ExpectLabel(notes::LocalTimeLabel(Local(2026, 12, 23, 9, 0), Now()), "Wed 09:00");
+  ExpectLabel(notes::LocalTimeLabel(Local(2026, 12, 24, 9, 0), Now()), "24 Dec 09:00");
+  ExpectLabel(notes::LocalTimeLabel(Local(2027, 1, 5, 9, 0), Now()), "5 Jan 2027 09:00");
+  ExpectLabel(notes::LocalTimeLabel(Local(2026, 12, 16, 9, 0), Now()), "16 Dec 09:00");
   ExpectLabel(notes::ReminderDateLabel(Local(2026, 12, 24, 9, 0), Now()), "Thu 24 Dec, 09:00");
   ExpectLabel(notes::ReminderDateLabel(Local(2027, 1, 5, 9, 0), Now()), "Tue 5 Jan 2027, 09:00");
   ExpectLabel(notes::ReminderRepeatLabel(Days(notes::kReminderEveryDay)), "every day 09:00");

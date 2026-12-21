@@ -520,7 +520,7 @@ std::string ReminderRepeatLabel(const ReminderRepeat& repeat) {
   return label + " " + clock;
 }
 
-std::string ReminderTimeLabel(std::int64_t due, std::int64_t now) {
+std::string LocalTimeLabel(std::int64_t due, std::int64_t now) {
   const std::tm due_tm = LocalTm(due);
   const std::tm now_tm = LocalTm(now);
   const int days = DaysBetween(DateOf(now_tm), DateOf(due_tm));
@@ -542,7 +542,7 @@ std::string ReminderDateLabel(std::int64_t due, std::int64_t now) {
 std::string ReminderLabel(const ReminderSchedule& schedule, std::int64_t now) {
   const bool on_an_occurrence =
       schedule.repeat.has_value() && NextReminderOccurrence(*schedule.repeat, schedule.due - 1) == schedule.due;
-  return on_an_occurrence ? ReminderRepeatLabel(*schedule.repeat) : ReminderTimeLabel(schedule.due, now);
+  return on_an_occurrence ? ReminderRepeatLabel(*schedule.repeat) : LocalTimeLabel(schedule.due, now);
 }
 
 std::string_view FirstNoteLine(std::string_view note_text) {

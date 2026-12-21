@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -86,7 +87,8 @@ class NotesSyncService {
 
   [[nodiscard]] std::optional<Line> StatusLine() const;
   [[nodiscard]] static std::string_view StateName(Link::State state);
-  [[nodiscard]] static std::string LineText(const Link::Status& status, std::string_view host);
+  [[nodiscard]] static std::string LineText(const Link::Status& status, std::string_view host,
+                                           std::string_view synced_at);
   [[nodiscard]] bool WantsAttention(const std::filesystem::path& note) const;
   void Seen(const std::filesystem::path& note);
 
@@ -107,6 +109,7 @@ class NotesSyncService {
 
   void Stop();
   void PublishBlocked(const std::vector<Link::Blocked>& blocked);
+  [[nodiscard]] std::string SyncedAtLabel() const;
   [[nodiscard]] Link::Callbacks LinkCallbacks();
   void Refresh();
   void PostRefresh();
@@ -124,6 +127,7 @@ class NotesSyncService {
   std::shared_ptr<Link> link_;
   std::shared_ptr<Link::Departure> previous_gone_;
   Link::Status status_;
+  std::optional<std::int64_t> synced_at_;
   std::set<std::filesystem::path> unseen_copies_;
   Shown shown_;
   BlockedSaveNotices blocked_notices_;

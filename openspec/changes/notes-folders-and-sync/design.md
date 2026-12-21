@@ -411,6 +411,10 @@ loss and on quit (bounded to 2 s).
 - Pulls reach the editor through `ApplyProjectChangeBatch` (clean tabs reload, dirty
   ones get the banner); a pulled delete closes a clean tab and leaves a dirty one
   open; the Notes place is marked stale.
+- `Synced with <host> · <time>`: the time is when the service last saw the line turn
+  Synced (`NotesSyncService::Refresh`), formatted when the row is built
+  (`LocalTimeLabel`: `14:02` today, `20 Dec 14:02` otherwise). It is a time, not an
+  age, so nothing ticks to refresh it.
 - The status line is a row of the Notes place (`notes:sync`), not a header;
   activating it is `notes-sync` (push what waits, clear a refusal, sync, reconnect).
   The Notes place's own watch report asks the link to sync (`Rescan`: no refusal

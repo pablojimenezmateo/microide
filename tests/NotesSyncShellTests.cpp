@@ -25,6 +25,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -89,6 +90,31 @@ bool FlowReaches(FlowFixture& flow, State state, std::chrono::milliseconds timeo
         return line.has_value() && line->state == state;
       },
       timeout);
+}
+
+bool IsSyncedLine(std::string_view line, std::string_view hub) {
+  const std::string prefix = "Synced with " + std::string(hub) + " \xC2\xB7 ";
+  if (!line.starts_with(prefix) || line.size() < prefix.size() + 5) {
+    return false;
+  }
+  const std::string_view clock = line.substr(line.size() - 5);
+  return std::isdigit(static_cast<unsigned char>(clock[0])) != 0 &&
+         std::isdigit(static_cast<unsigned char>(clock[1])) != 0 && clock[2] == ':' &&
+         std::isdigit(static_cast<unsigned char>(clock[3])) != 0 &&
+         std::isdigit(static_cast<unsigned char>(clock[4])) != 0;
+}
+
+void TestTheSyncedLineSaysWhenItLastSettledAndWhatWasRefused() {
+  NotesSyncService::Link::Status status;
+  status.state = State::Synced;
+  Expect(NotesSyncService::LineText(status, "hub", "14:02") == "Synced with hub \xC2\xB7 14:02",
+         "the Synced line names the time of the last settled sync");
+  Expect(NotesSyncService::LineText(status, "hub", "") == "Synced with hub",
+         "before a sync has settled in this window the line names no time");
+  status.blocked = {NotesSyncService::Link::Blocked{.path = "a.md", .reason = "read-only"},
+                    NotesSyncService::Link::Blocked{.path = "b.md", .reason = "read-only"}};
+  Expect(NotesSyncService::LineText(status, "hub", "14:02") == "Synced with hub \xC2\xB7 14:02 \xC2\xB7 2 saves refused",
+         "and how many saves the hub refused");
 }
 
 struct SyncFixture {
@@ -399,7 +425,7 @@ void TestSettingTheHubLinksAndSaysSo() {
   fixture.ShowPlace();
   fixture.Link();
   Expect(fixture.Reaches(State::Synced), [&] { return "the link reaches Synced: " + fixture.LineText(); });
-  Expect(fixture.LineText() == "Synced with " + fixture.hub_name, [&] { return "the line: " + fixture.LineText(); });
+  Expect(IsSyncedLine(fixture.LineText(), fixture.hub_name), [&] { return "the line: " + fixture.LineText(); });
   Expect(fixture.Eventually([&] {
            return std::filesystem::exists(fixture.hub / "Work" / "plan.md") &&
                   std::filesystem::exists(fixture.Notes() / "todo.md");
@@ -462,7 +488,7 @@ void TestASshCommandChangedTwiceDuringAnAttemptLeavesOneLink() {
                   std::to_string(calls("slow")) + ", failing " + std::to_string(failing_calls) + " -> " +
                   std::to_string(calls("failing"));
          });
-  Expect(fixture.Sync().Linked() && fixture.LineText() == "Synced with " + fixture.hub_name,
+  Expect(fixture.Sync().Linked() && IsSyncedLine(fixture.LineText(), fixture.hub_name),
          [&] { return "one link, synced: " + fixture.LineText(); });
 }
 
@@ -1358,6 +1384,8 @@ void RegisterNotesSyncShellTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncShell/AHubNoteWhoseFetchFailsKeepsItsReminder", TestAHubNoteWhoseFetchFailsKeepsItsReminder);
   AddTest(tests, "NotesSyncShell/AHubNoteTheHubCannotReadKeepsItsReminder", TestAHubNoteTheHubCannotReadKeepsItsReminder);
   AddTest(tests, "NotesSyncShell/ANoteTheHubRefusesIsReportedAndRetried", TestANoteTheHubRefusesIsReportedAndRetried);
+  AddTest(tests, "NotesSyncShell/TheSyncedLineSaysWhenItLastSettledAndWhatWasRefused",
+          TestTheSyncedLineSaysWhenItLastSettledAndWhatWasRefused);
   AddTest(tests, "NotesSyncShell/ANoteTheHubCannotReadIsReportedUntilItCanBeRead",
           TestANoteTheHubCannotReadIsReportedUntilItCanBeRead);
   AddTest(tests, "NotesSyncShell/AnOrphanSweepWhoseLinkClosesDeletesNothingAndWaitsForTheNextSync",

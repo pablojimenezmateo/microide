@@ -43,8 +43,8 @@ Quick Open; and a rail badge that no longer covers its icon.
   notes stay in step with that host's own notes folder, over the ssh
   connection remote projects use. A save is pushed 5 seconds later, or at once
   when the window loses focus; quitting waits at most 2 seconds and sends the
-  rest next time. The Notes place shows `Synced with <host>`, `Syncing…` or
-  `Offline · N changes waiting`; click it or run `notes-sync` to sync now.
+  rest next time. The Notes place shows `Synced with <host> · 14:02` (when the
+  last sync settled), `Syncing…` or `Offline · N changes waiting`; click it or run `notes-sync` to sync now.
   One window syncs a notes folder at a time: a second window on the same
   notes reads `Offline · Another microide window syncs these notes.`, keeps
   its notes usable, and takes over when the first one closes.

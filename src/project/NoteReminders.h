@@ -43,7 +43,7 @@ struct ParsedWhen {
 [[nodiscard]] std::int64_t NextReminderOccurrence(const ReminderRepeat& repeat, std::int64_t after);
 
 [[nodiscard]] std::string ReminderRepeatLabel(const ReminderRepeat& repeat);
-[[nodiscard]] std::string ReminderTimeLabel(std::int64_t due, std::int64_t now);
+[[nodiscard]] std::string LocalTimeLabel(std::int64_t due, std::int64_t now);
 [[nodiscard]] std::string ReminderDateLabel(std::int64_t due, std::int64_t now);
 [[nodiscard]] std::string ReminderLabel(const ReminderSchedule& schedule, std::int64_t now);
 
