@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -26,6 +27,16 @@ namespace microide::mobile {
 struct TerminalScreenPalette {
   terminal::TerminalPaintPalette paint;
   util::Rgba8 cursor{};
+};
+
+class BellBurst {
+ public:
+  static constexpr std::chrono::milliseconds kQuiet{250};
+
+  bool Starts(std::chrono::steady_clock::time_point now);
+
+ private:
+  std::optional<std::chrono::steady_clock::time_point> last_;
 };
 
 class TerminalScreen {
@@ -70,7 +81,8 @@ class TerminalScreen {
   void DrainWake();
   std::size_t FirstRow() const;
   std::optional<terminal::TerminalSelectionPoint> PointAt(std::size_t row, std::size_t column) const;
-  bool WriteHeader(const terminal::TerminalCursorSnapshot& cursor, std::size_t first_row, std::size_t line_count);
+  bool WriteHeader(const terminal::TerminalCursorSnapshot& cursor, std::size_t first_row, std::size_t line_count,
+                   bool bell);
   void WriteRow(std::size_t row, const terminal::TerminalLine& line);
   bool Room(std::size_t ints) const { return ops_used_ + ints <= ops_.size(); }
   std::int32_t WriteFills();
@@ -94,6 +106,7 @@ class TerminalScreen {
   terminal::TerminalSelectionBounds selection_origin_;
   terminal::TerminalSelectionUnit selection_unit_ = terminal::TerminalSelectionUnit::Word;
   bool selection_changed_ = false;
+  BellBurst bell_burst_;
   terminal::TerminalLineRangeSnapshot snapshot_;
   std::size_t snapshot_first_row_ = 0;
   terminal::TerminalLine blank_line_;

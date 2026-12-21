@@ -16,10 +16,12 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include "mobile/MobileBridge.h"
 #include "mobile/TerminalFrameLayout.h"
+#include "mobile/TerminalScreen.h"
 #include "mobile/Utf16.h"
 #include "perf/AllocationCounter.h"
 #include "util/AnsiPalette.h"
@@ -84,6 +86,8 @@ struct Model {
   std::array<std::int32_t, frame::kHeaderInts> header{};
   std::map<std::int32_t, Row> rows;
   std::size_t frames = 0;
+  std::size_t bells = 0;
+  std::chrono::steady_clock::time_point bell_frame_started{};
   std::size_t last_damaged = 0;
   std::string cursor_glyph;
 
@@ -144,13 +148,18 @@ void Apply(MiTerminal* terminal, Model& model) {
     model.rows[index] = std::move(row);
   }
   ++model.frames;
+  model.bells += ops[frame::kBell] != 0 ? 1 : 0;
 }
 
 bool FrameInto(MiTerminal* terminal, Model& model) {
+  const auto started = std::chrono::steady_clock::now();
   if (mi_terminal_frame(terminal) == 0) {
     return false;
   }
   Apply(terminal, model);
+  if (model.header[frame::kBell] != 0) {
+    model.bell_frame_started = started;
+  }
   return true;
 }
 
@@ -280,6 +289,46 @@ void TestAnIdleTerminalNeitherWakesNorRedraws() {
   Settle(terminal.get(), model);
   Expect(!WokenWithin(terminal.get(), std::chrono::milliseconds(500)), "nothing wakes an idle terminal");
   Expect(mi_terminal_frame(terminal.get()) == 0, "and a frame asked for anyway reports no change");
+}
+
+void TestABellBurstIsOneBellUntilItGoesQuiet() {
+  using std::chrono::milliseconds;
+  const auto start = std::chrono::steady_clock::time_point{} + std::chrono::hours(1);
+  mobile::BellBurst burst;
+  Expect(burst.Starts(start), "the first bell starts a burst");
+  Expect(!burst.Starts(start + milliseconds(100)), "a bell soon after it is the same burst");
+  Expect(!burst.Starts(start + milliseconds(300)),
+         "and so is one less than the quiet time after the last bell, though more after the first");
+  Expect(burst.Starts(start + milliseconds(300) + mobile::BellBurst::kQuiet), "a bell after the quiet time starts another");
+}
+
+void TestABellMarksOneFrameAndOnlyThatOne() {
+  TemporaryDirectory dir;
+  const Terminal terminal = OpenRecording(dir, "ding\x07\x07\x07\r\n");
+  if (terminal == nullptr) {
+    Expect(false, "the recording opens");
+    return;
+  }
+  Model model;
+  PumpUntil(terminal.get(), model, [](const Model& m) { return m.AnyRowContains("ding"); });
+  Settle(terminal.get(), model);
+  Expect(model.bells == 1, [&] { return "three bells in one burst mark one frame, not " + std::to_string(model.bells); });
+  Expect(mi_terminal_frame(terminal.get()) == 0, "and the frame after it reports no change");
+
+  const auto typed_bell = [&] {
+    const std::int32_t row = model.header[frame::kCursorRow];
+    mi_terminal_commit_text(terminal.get(), "\x07\n");
+    Expect(PumpUntil(terminal.get(), model, [row](const Model& m) { return m.header[frame::kCursorRow] == row + 2; }),
+           "cat prints the typed bell back");
+  };
+  std::this_thread::sleep_for(mobile::BellBurst::kQuiet * 2);
+  typed_bell();
+  Expect(model.bells == 2, "a bell after a quiet spell marks a frame again");
+  const auto burst_marked = model.bell_frame_started;
+  typed_bell();
+  if (std::chrono::steady_clock::now() - burst_marked < mobile::BellBurst::kQuiet) {
+    Expect(model.bells == 2, "a bell in a later frame, inside the quiet time, is the same burst");
+  }
 }
 
 void TestTypingDamagesOnlyTheRowItChanges() {
@@ -591,6 +640,8 @@ void RegisterMobileTerminalTests(std::vector<TestCase>& tests) {
           TestARecordingRendersWithItsColoursWideGlyphsAndCursor);
   AddTest(tests, "MobileTerminal/AnIdleTerminalNeitherWakesNorRedraws", TestAnIdleTerminalNeitherWakesNorRedraws);
   AddTest(tests, "MobileTerminal/TypingDamagesOnlyTheRowItChanges", TestTypingDamagesOnlyTheRowItChanges);
+  AddTest(tests, "MobileTerminal/ABellBurstIsOneBellUntilItGoesQuiet", TestABellBurstIsOneBellUntilItGoesQuiet);
+  AddTest(tests, "MobileTerminal/ABellMarksOneFrameAndOnlyThatOne", TestABellMarksOneFrameAndOnlyThatOne);
   AddTest(tests, "MobileTerminal/KeysAndPasteReachTheHost", TestKeysAndPasteReachTheHost);
   AddTest(tests, "MobileTerminal/ASoftKeyboardNewlineIsEnter", TestASoftKeyboardNewlineIsEnter);
   AddTest(tests, "MobileTerminal/StickyModifiersAndRepeatReachTheHostAsTheEncoderBytes",

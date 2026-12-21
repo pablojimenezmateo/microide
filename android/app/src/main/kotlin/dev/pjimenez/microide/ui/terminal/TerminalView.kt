@@ -31,6 +31,7 @@ class TerminalView(
     typeface: Typeface,
     private val onLink: (String) -> Unit,
     private val onState: (TerminalKeyState) -> Unit,
+    private val onBell: () -> Unit,
 ) : View(context) {
     private val painter = TerminalPainter(typeface)
     private val minTextSize = sp(8f)
@@ -170,6 +171,9 @@ class TerminalView(
         val armed = header[TerminalFrame.ARMED]
         val locked = header[TerminalFrame.LOCKED]
         val selecting = header[TerminalFrame.SELECTING] != 0
+        if (header[TerminalFrame.BELL] != 0) {
+            onBell()
+        }
         if (armed != keyState.armed || locked != keyState.locked || selecting != keyState.selecting) {
             keyState = TerminalKeyState(armed, locked, selecting)
             onState(keyState)

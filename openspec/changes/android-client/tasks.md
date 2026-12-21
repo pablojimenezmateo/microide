@@ -53,7 +53,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
   - Narrow path done: a flat list (directory, command, ended), attach with a size claim, leave by detaching. Open: grouping by root and who holds it
 - [ ] 4.2 The terminal view: snapshot and damage through the bridge, the desktop's font, scrollback paging
 - [ ] 4.3 Input: soft keyboard, the key row with sticky modifiers, hardware keyboard, paste, selection, link taps, font size
-- [ ] 4.3a A bell on the visible terminal is one short haptic, no sound; one per bell burst (from ConnectBot's bell routing)
+- [x] 4.3a A bell on the visible terminal is one short haptic, no sound; one per bell burst (from ConnectBot's bell routing)
 - [ ] 4.4 Open with a size claim; rotate and resize; background and foreground the app
 - [ ] 4.5 New terminal (root or home, login shell or saved command) and close with a question
 - [ ] 4.6 Drop, network change and reattach without losing output

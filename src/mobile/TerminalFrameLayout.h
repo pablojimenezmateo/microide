@@ -29,6 +29,7 @@ enum Header : std::size_t {
   kArmed,
   kLocked,
   kSelecting,
+  kBell,
   kHeaderInts,
 };
 

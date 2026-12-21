@@ -191,6 +191,12 @@ void TerminalScreen::DrainWake() {
 
 std::size_t TerminalScreen::FirstRow() const { return snapshot_first_row_; }
 
+bool BellBurst::Starts(std::chrono::steady_clock::time_point now) {
+  const bool starts = !last_.has_value() || now - *last_ >= kQuiet;
+  last_ = now;
+  return starts;
+}
+
 bool TerminalScreen::Frame() {
   DrainWake();
   (void)session_.ConsumeWakeEvent();
@@ -214,7 +220,8 @@ bool TerminalScreen::Frame() {
   const bool rows_may_change = every_row_ || lines_changed || selection_changed_;
   selection_changed_ = false;
   text_used_ = 0;
-  const bool header_changed = WriteHeader(cursor, first_row, line_count);
+  const bool bell = session_.ConsumeBell() && bell_burst_.Starts(std::chrono::steady_clock::now());
+  const bool header_changed = WriteHeader(cursor, first_row, line_count, bell);
   ops_used_ = frame::kHeaderInts;
   std::size_t damaged = 0;
   for (std::size_t row = 0; rows_may_change && row < rows_; ++row) {
@@ -237,7 +244,7 @@ bool TerminalScreen::Frame() {
 }
 
 bool TerminalScreen::WriteHeader(const terminal::TerminalCursorSnapshot& cursor, std::size_t first_row,
-                                 std::size_t line_count) {
+                                 std::size_t line_count, bool bell) {
   std::span<std::int32_t> header(ops_.data(), frame::kHeaderInts);
   std::fill(header.begin(), header.end(), 0);
   header[frame::kRows] = Int(rows_);
@@ -249,6 +256,7 @@ bool TerminalScreen::WriteHeader(const terminal::TerminalCursorSnapshot& cursor,
   header[frame::kArmed] = static_cast<std::int32_t>(modifiers_.armed());
   header[frame::kLocked] = static_cast<std::int32_t>(modifiers_.locked());
   header[frame::kSelecting] = selection_.has_value() ? 1 : 0;
+  header[frame::kBell] = bell ? 1 : 0;
   const bool shown = cursor.visible && cursor.row >= first_row && cursor.row - first_row < rows_ &&
                      cursor.column < columns_;
   if (shown) {
@@ -275,8 +283,8 @@ bool TerminalScreen::WriteHeader(const terminal::TerminalCursorSnapshot& cursor,
       }
     }
   }
-  bool changed = false;
-  for (std::size_t index = frame::kRows; index < frame::kHeaderInts; ++index) {
+  bool changed = bell;
+  for (std::size_t index = frame::kRows; index < frame::kBell; ++index) {
     changed = changed || header_[index] != header[index];
     header_[index] = header[index];
   }

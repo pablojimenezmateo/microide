@@ -75,7 +75,8 @@ object TerminalFrame {
     const val ARMED = 17
     const val LOCKED = 18
     const val SELECTING = 19
-    const val HEADER_INTS = 20
+    const val BELL = 20
+    const val HEADER_INTS = 21
 
     const val EVERY_ROW = 2
     const val ROW_HEADER_INTS = 4

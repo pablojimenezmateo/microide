@@ -69,6 +69,42 @@ class TerminalViewOnTheDeviceTest {
         throw AssertionError("the recording did not reach $lines lines")
     }
 
+    @Test
+    fun aBellBurstOnTheTerminalIsOneBell() {
+        val bells = File(context.cacheDir, "terminal-bell-test.term").apply { writeText("ding\u0007\u0007\u0007\r\nafter\r\n") }
+        val handle = TerminalNative.openRecording(bells.path, "/system/bin/sh", "exec cat", 24, 80, RECORDING_PREFETCH_LINES)
+        assertTrue(handle != 0L)
+        var rung = 0
+        var lines = 0
+        instrumentation.runOnMainSync {
+            view = TerminalView(context, RetainedTerminal(handle), Typeface.MONOSPACE, onLink = {}, onState = {}, onBell = { rung++ })
+                .apply {
+                    measure(
+                        View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY),
+                    )
+                    layout(0, 0, 1080, 1600)
+                }
+        }
+        val ops = TerminalNative.ops(handle).order(ByteOrder.nativeOrder()).asIntBuffer()
+        var step = 0
+        val pull = {
+            instrumentation.runOnMainSync {
+                view?.setColors(if (step++ % 2 == 0) darkTerminalColors else lightTerminalColors)
+                lines = ops.get(TerminalFrame.LINE_COUNT)
+            }
+        }
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        while (lines < 2 && SystemClock.uptimeMillis() < deadline) {
+            pull()
+            SystemClock.sleep(20)
+        }
+        repeat(3) { pull() }
+        bells.delete()
+        assertTrue("the recording reached its second line", lines >= 2)
+        assertEquals("bells rung for one burst of three", 1, rung)
+    }
+
     @Suppress("DEPRECATION")
     @Test
     fun drawingFramesAllocatesNothingOnTheJavaHeap() {
@@ -76,7 +112,7 @@ class TerminalViewOnTheDeviceTest {
         var counted = -1
         var guard = 0
         instrumentation.runOnMainSync {
-            val terminal = TerminalView(context, RetainedTerminal(handle), Typeface.MONOSPACE, onLink = {}, onState = {})
+            val terminal = TerminalView(context, RetainedTerminal(handle), Typeface.MONOSPACE, onLink = {}, onState = {}, onBell = {})
             view = terminal
             terminal.measure(
                 View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
