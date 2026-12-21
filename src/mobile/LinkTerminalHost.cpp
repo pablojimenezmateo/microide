@@ -23,7 +23,6 @@ std::shared_ptr<terminal::TerminalHostChannel> LinkTerminalHost::OpenTerminal(co
     util::SetError(error, "the host is not connected");
     return nullptr;
   }
-  channel->Resize(request.rows, request.columns);
   channel->ClaimSize();
   return channel;
 }

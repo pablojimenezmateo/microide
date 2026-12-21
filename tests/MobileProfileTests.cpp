@@ -126,7 +126,7 @@ struct PhoneSession {
   std::string error;
 };
 
-bool AttachClaimAndLeave(const std::shared_ptr<remote::RemoteServerClient>& client, std::uint64_t handle,
+bool AttachClaimRotateAndLeave(const std::shared_ptr<remote::RemoteServerClient>& client, std::uint64_t handle,
                          std::string* error) {
   terminal::TerminalSession session;
   const auto channel = remote::RemoteTerminalChannel::Attach(client, handle, session,
@@ -135,8 +135,8 @@ bool AttachClaimAndLeave(const std::shared_ptr<remote::RemoteServerClient>& clie
     *error = "the attach was not sent";
     return false;
   }
-  channel->Resize(24, 80);
   channel->ClaimSize();
+  channel->Resize(80, 24);
   const bool answered_after_the_attach = client->Terminals(error).has_value();
   session.DetachFromHost();
   return answered_after_the_attach;
@@ -153,7 +153,7 @@ PhoneSession RunThePhone(util::UniqueFd end) {
     session.terminals = client->Terminals(&session.error);
   }
   if (session.terminals.has_value() && !session.terminals->rows.empty()) {
-    session.attached = AttachClaimAndLeave(client, session.terminals->rows.front().handle, &session.error);
+    session.attached = AttachClaimRotateAndLeave(client, session.terminals->rows.front().handle, &session.error);
   }
   return session;
 }
@@ -295,6 +295,8 @@ std::shared_ptr<remote::RemoteServerClient> OpenAQuietTerminal(const ShortServer
   const util::JsonValue opened = desktop->Call(
       remote::method::kTermOpen,
       util::JsonValue(util::JsonObject{{"cwd", util::JsonValue("/")},
+                                       {"rows", util::JsonValue(std::int64_t{24})},
+                                       {"columns", util::JsonValue(std::int64_t{80})},
                                        {"shell", util::JsonValue(util::JsonArray{util::JsonValue("sleep"),
                                                                                  util::JsonValue("600")})}}),
       &error).value_or(util::JsonValue());

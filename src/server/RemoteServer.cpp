@@ -566,8 +566,14 @@ void RemoteServer::InstallTerminalHandlers(Connection& connection) {
                          .screen_top = static_cast<std::uint64_t>(std::max<std::int64_t>(top.AsInt(0), 0)),
                          .alternate = params["alternate"].AsBool(false)};
                    }
+                   const std::optional<TerminalTable::Size> size = TerminalTable::ParseSize(params);
+                   if (!size.has_value()) {
+                     connection.peer.ReplyError(id, remote::kErrorInvalidParams,
+                                                "an attach carries its rows and columns");
+                     return;
+                   }
                    if (handle <= 0 ||
-                       !terminals_->Attach(connection.id, static_cast<std::uint64_t>(handle),
+                       !terminals_->Attach(connection.id, static_cast<std::uint64_t>(handle), *size,
                                            params[remote::kTermDropsPastScrollback].AsBool(false),
                                            resume)) {
                      connection.peer.ReplyError(id, remote::kErrorInvalidParams,

@@ -46,6 +46,19 @@ TerminalTable::~TerminalTable() {
   }
 }
 
+std::optional<TerminalTable::Size> TerminalTable::ParseSize(const util::JsonValue& params) {
+  const util::JsonValue& rows = params["rows"];
+  const util::JsonValue& columns = params["columns"];
+  const auto in_range = [](const util::JsonValue& value) {
+    return value.IsInt() && value.AsInt(0) >= 1 && value.AsInt(0) <= terminal::kMaxHostTerminalDimension;
+  };
+  if (!in_range(rows) || !in_range(columns)) {
+    return std::nullopt;
+  }
+  return Size{.rows = static_cast<std::size_t>(rows.AsInt(0)),
+              .columns = static_cast<std::size_t>(columns.AsInt(0))};
+}
+
 std::optional<TerminalTable::OpenRequest> TerminalTable::ParseOpen(const util::JsonValue& params,
                                                                    std::string* error) {
   const auto fail = [&](std::string message) -> std::optional<OpenRequest> {
@@ -87,12 +100,9 @@ std::optional<TerminalTable::OpenRequest> TerminalTable::ParseOpen(const util::J
       return fail("shell argv too large");
     }
   }
-  const std::int64_t rows = params["rows"].AsInt(24);
-  const std::int64_t columns = params["columns"].AsInt(80);
+  const std::optional<Size> size = ParseSize(params);
   const std::int64_t scrollback = params["scrollback_lines"].AsInt(2000);
-  const auto in_range = [](std::int64_t value, std::int64_t max) { return value >= 1 && value <= max; };
-  if (!in_range(rows, terminal::kMaxHostTerminalDimension) ||
-      !in_range(columns, terminal::kMaxHostTerminalDimension) || !in_range(scrollback, 1000000)) {
+  if (!size.has_value() || scrollback < 1 || scrollback > 1000000) {
     return fail("rows, columns and scrollback_lines must be positive and bounded");
   }
   request.credit_bytes = static_cast<std::size_t>(
@@ -100,8 +110,8 @@ std::optional<TerminalTable::OpenRequest> TerminalTable::ParseOpen(const util::J
   request.prefetch_lines = static_cast<std::size_t>(
       std::clamp<std::int64_t>(params["prefetch_lines"].AsInt(0), 0, 100000));
   request.drops_past_scrollback = params[project::remote::kTermDropsPastScrollback].AsBool(false);
-  request.rows = static_cast<std::size_t>(rows);
-  request.columns = static_cast<std::size_t>(columns);
+  request.rows = size->rows;
+  request.columns = size->columns;
   request.scrollback_lines = static_cast<std::size_t>(scrollback);
   return request;
 }
@@ -235,8 +245,8 @@ std::uint64_t TerminalTable::RequestEdit(std::uint64_t handle, terminal::Termina
   return connection;
 }
 
-bool TerminalTable::Attach(std::uint64_t connection, std::uint64_t handle, bool drops_past_scrollback,
-                           std::optional<Resume> resume) {
+bool TerminalTable::Attach(std::uint64_t connection, std::uint64_t handle, Size size,
+                           bool drops_past_scrollback, std::optional<Resume> resume) {
   {
     std::lock_guard lock(mutex_);
     const auto it = terminals_.find(handle);
@@ -247,10 +257,8 @@ bool TerminalTable::Attach(std::uint64_t connection, std::uint64_t handle, bool 
     Client* client = terminal.FindClient(connection);
     if (client == nullptr) {
       client = &terminal.clients.emplace_back();
-      client->connection = connection;
-    } else {
-      *client = Client{.connection = connection, .rows = client->rows, .columns = client->columns};
     }
+    *client = Client{.connection = connection, .rows = size.rows, .columns = size.columns};
     if (resume.has_value()) {
       client->builder.Resume(resume->screen_top, resume->alternate);
     } else {
@@ -258,6 +266,7 @@ bool TerminalTable::Attach(std::uint64_t connection, std::uint64_t handle, bool 
     }
     client->builder.set_drops_past_scrollback(drops_past_scrollback);
     client->seen_generation = 0;
+    ApplySharedSizeLocked(terminal);
   }
   Notify();
   return true;

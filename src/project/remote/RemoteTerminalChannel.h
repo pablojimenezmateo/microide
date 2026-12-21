@@ -57,6 +57,11 @@ class RemoteTerminalChannel final : public terminal::TerminalHostChannel,
   std::uint64_t received_bytes() const;
 
  private:
+  struct GridSize {
+    std::size_t rows = 0;
+    std::size_t columns = 0;
+  };
+  GridSize SizeToSend();
   void Attached(const std::shared_ptr<RemoteServerClient>& client, std::uint64_t handle,
                 std::size_t credit_bytes, bool reattach);
   bool SendAttach(const std::shared_ptr<RemoteServerClient>& client, std::uint64_t handle,

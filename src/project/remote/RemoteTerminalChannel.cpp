@@ -26,10 +26,16 @@ util::JsonValue HandleParams(std::uint64_t handle,
   return util::JsonValue(std::move(params));
 }
 
-util::JsonValue AttachParams(std::uint64_t handle,
+void PutSize(util::JsonObject& params, std::size_t rows, std::size_t columns) {
+  params["rows"] = util::JsonValue(static_cast<std::int64_t>(rows));
+  params["columns"] = util::JsonValue(static_cast<std::int64_t>(columns));
+}
+
+util::JsonValue AttachParams(std::uint64_t handle, std::size_t rows, std::size_t columns,
                              const std::optional<terminal::TerminalSession::HostResumePoint>& resume) {
   util::JsonObject params;
   params["handle"] = util::JsonValue(static_cast<std::int64_t>(handle));
+  PutSize(params, rows, columns);
   params[kTermDropsPastScrollback] = util::JsonValue(true);
   if (resume.has_value()) {
     params["screen_top"] = util::JsonValue(static_cast<std::int64_t>(resume->screen_top));
@@ -95,8 +101,8 @@ bool RemoteTerminalChannel::SendOpen(const std::shared_ptr<RemoteServerClient>& 
     }
     params["shell"] = util::JsonValue(std::move(shell));
   }
-  params["rows"] = util::JsonValue(static_cast<std::int64_t>(request.rows));
-  params["columns"] = util::JsonValue(static_cast<std::int64_t>(request.columns));
+  const GridSize size = SizeToSend();
+  PutSize(params, size.rows, size.columns);
   params["scrollback_lines"] = util::JsonValue(static_cast<std::int64_t>(request.scrollback_lines));
   params[kTermDropsPastScrollback] = util::JsonValue(true);
   if (request.credit_bytes != 0) {
@@ -210,10 +216,11 @@ void RemoteTerminalChannel::Ended(terminal::HostReattach outcome, const std::str
 bool RemoteTerminalChannel::SendAttach(
     const std::shared_ptr<RemoteServerClient>& client, std::uint64_t handle,
     const std::optional<terminal::TerminalSession::HostResumePoint>& resume, bool reattach) {
+  const GridSize size = SizeToSend();
   const std::weak_ptr<RemoteTerminalChannel> weak = weak_from_this();
   const std::weak_ptr<RemoteServerClient> weak_client = client;
   return client->peer().Request(
-             method::kTermAttach, AttachParams(handle, resume), Lane::Interactive,
+             method::kTermAttach, AttachParams(handle, size.rows, size.columns, resume), Lane::Interactive,
              [weak, weak_client, handle, reattach](std::optional<util::JsonValue> result,
                                                    std::optional<RemotePeer::RpcError> error) {
                const std::shared_ptr<RemoteTerminalChannel> channel = weak.lock();
@@ -237,6 +244,13 @@ bool RemoteTerminalChannel::SendAttach(
                }
                channel->Attached(client, handle, kDefaultCreditBytes, reattach);
              }) != 0;
+}
+
+RemoteTerminalChannel::GridSize RemoteTerminalChannel::SizeToSend() {
+  std::lock_guard lock(mutex_);
+  sent_rows_ = pending_rows_;
+  sent_columns_ = pending_columns_;
+  return GridSize{.rows = sent_rows_, .columns = sent_columns_};
 }
 
 std::optional<std::chrono::milliseconds> RemoteTerminalChannel::RoundTrip() const {
@@ -282,7 +296,9 @@ RemoteTerminalChannel::RemoteTerminalChannel(std::shared_ptr<RemoteServerClient>
     : host_to_local_(std::move(host_to_local)),
       host_label_(std::move(host_label)),
       client_(std::move(client)),
-      session_(&session) {}
+      session_(&session),
+      pending_rows_(session.rows()),
+      pending_columns_(session.columns()) {}
 
 RemoteTerminalChannel::~RemoteTerminalChannel() { Close(); }
 
@@ -292,6 +308,7 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& 
   std::string input;
   std::size_t rows = 0;
   std::size_t columns = 0;
+  bool resize = false;
   terminal::TerminalColors colors;
   bool claim = false;
   {
@@ -319,6 +336,7 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& 
     }
     rows = pending_rows_;
     columns = pending_columns_;
+    resize = rows != sent_rows_ || columns != sent_columns_;
     sent_rows_ = rows;
     sent_columns_ = columns;
     claim = std::exchange(claim_pending_, false);
@@ -346,7 +364,7 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& 
     }
   };
   client->RegisterTerminal(handle, std::move(events));
-  if (rows > 0) {
+  if (resize) {
     SendResize(client, handle, rows, columns);
   }
   if (claim) {
@@ -399,7 +417,9 @@ void RemoteTerminalChannel::ApplyFrame(std::string_view bytes) {
     reattaching_ = true;
     received_bytes_ = 0;
     acked_bytes_ = 0;
-    client_->peer().Request(method::kTermAttach, AttachParams(handle_, std::nullopt), Lane::Interactive,
+    client_->peer().Request(method::kTermAttach,
+                            AttachParams(handle_, sent_rows_, sent_columns_, std::nullopt),
+                            Lane::Interactive,
                             [](std::optional<util::JsonValue>, std::optional<RemotePeer::RpcError>) {});
   }
 }

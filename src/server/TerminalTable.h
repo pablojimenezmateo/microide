@@ -61,6 +61,11 @@ class TerminalTable {
   TerminalTable(const TerminalTable&) = delete;
   TerminalTable& operator=(const TerminalTable&) = delete;
 
+  struct Size {
+    std::size_t rows = 0;
+    std::size_t columns = 0;
+  };
+  static std::optional<Size> ParseSize(const util::JsonValue& params);
   static std::optional<OpenRequest> ParseOpen(const util::JsonValue& params, std::string* error);
 
   OpenResult Open(std::uint64_t connection, OpenRequest request);
@@ -68,7 +73,7 @@ class TerminalTable {
     std::uint64_t screen_top = 0;
     bool alternate = false;
   };
-  bool Attach(std::uint64_t connection, std::uint64_t handle, bool drops_past_scrollback,
+  bool Attach(std::uint64_t connection, std::uint64_t handle, Size size, bool drops_past_scrollback,
               std::optional<Resume> resume = {});
   void Input(std::uint64_t connection, std::uint64_t handle,
              const std::vector<terminal::TerminalInputEvent>& events);

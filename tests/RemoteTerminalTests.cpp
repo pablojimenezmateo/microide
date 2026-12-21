@@ -537,7 +537,6 @@ void TestTwoClientsTakeTheSizeByClaimingItWithoutTyping() {
   auto channel_large = remote::RemoteTerminalChannel::Attach(second, channel_small->handle(), large, identity);
   Expect(channel_large != nullptr, "the second client attaches");
   TerminalSessionTestAccess::EnterHostMode(large, channel_large);
-  large.Resize(20, 80);
   channel_large->ClaimSize();
   const auto at = [](const TerminalSession& session, std::size_t rows, std::size_t columns) {
     return session.rows() == rows && session.columns() == columns;
@@ -556,6 +555,38 @@ void TestTwoClientsTakeTheSizeByClaimingItWithoutTyping() {
   });
   small.Stop();
   large.Stop();
+}
+
+void TestAClientThatAttachesAndNeverResizesCountsTowardTheSharedSize() {
+  ShortServerDir dir;
+  StartServer(dir);
+  const std::filesystem::path root = dir.scratch() / "project";
+  std::filesystem::create_directories(root);
+  const auto identity = [](const std::filesystem::path& path) { return path; };
+
+  auto first = Connect(dir);
+  TerminalSession large;
+  TerminalSessionTestAccess::Reset(large, 20, 80);
+  auto channel_large = remote::RemoteTerminalChannel::Open(
+      first, terminal::HostTerminalSource::OpenRequest{.working_directory = root, .shell = {"sh"}}, large,
+      identity);
+  Expect(channel_large != nullptr, "the terminal opens");
+  TerminalSessionTestAccess::EnterHostMode(large, channel_large);
+  Expect(WaitUntil([&] { return channel_large->handle() != 0; }, std::chrono::seconds(10)), "the open is answered");
+
+  auto second = Connect(dir);
+  TerminalSession small;
+  TerminalSessionTestAccess::Reset(small, 10, 40);
+  auto channel_small = remote::RemoteTerminalChannel::Attach(second, channel_large->handle(), small, identity);
+  Expect(channel_small != nullptr, "the second client attaches");
+  TerminalSessionTestAccess::EnterHostMode(small, channel_small);
+  Expect(WaitUntil([&] { return large.rows() == 10 && large.columns() == 40; }, std::chrono::seconds(10)),
+         [&] {
+           return "the attach alone counts the smaller pane, without a resize: the first client is at " +
+                  std::to_string(large.rows()) + "x" + std::to_string(large.columns());
+         });
+  large.Stop();
+  small.Stop();
 }
 
 void TestTwoClientsShareAHostTerminalAtTheSizeOfTheOneTyping() {
@@ -1315,6 +1346,8 @@ void RegisterRemoteTerminalTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteTerminal/ServerStatusListsTerminalsAcrossRoots",
           TestServerStatusListsTerminalsAcrossRoots);
   AddTest(tests, "RemoteTerminal/ServerStatusDecoderTrustsNothing", TestServerStatusDecoderTrustsNothing);
+  AddTest(tests, "RemoteTerminal/AClientThatAttachesAndNeverResizesCountsTowardTheSharedSize",
+          TestAClientThatAttachesAndNeverResizesCountsTowardTheSharedSize);
   AddTest(tests, "RemoteTerminal/TwoClientsTakeTheSizeByClaimingItWithoutTyping",
           TestTwoClientsTakeTheSizeByClaimingItWithoutTyping);
   AddTest(tests, "RemoteTerminal/ATerminalRowRoundTripsThroughItsOneEncoding",
