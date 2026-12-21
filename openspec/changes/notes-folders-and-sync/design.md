@@ -404,7 +404,8 @@ loss and on quit (bounded to 2 s).
   16 per note (`project/NoteHistory`). `notes-history` lists them in a picker and opens
   one read-only on the left of a comparison with the note as it is now. A rename does
   not carry a note's history.
-- The `ui` query reports `notesSync {state, text, waiting}`.
+- The `ui` query reports `notesSync {state, text, waiting, reason}`; `reason` is what
+  the `Offline` line leaves out (the session's last error, or the user's Stop Server).
 - Environment: the notes root, the machine name and the machine id reach the link as
   values from its caller. The engine's trash (`MovePathToTrashAs`, `ForgetTrashInfo`)
   still finds the desktop trash from the environment itself.
@@ -413,12 +414,37 @@ loss and on quit (bounded to 2 s).
   a sync running in between does not restore it as removed outside microide. The fault
   matrix and the two-client flow found the race; `MirrorWriteGate::ApplyTreeOps` had the
   same window for remote projects and now uses the same pair.
+- The link's session follows the settings it was made from: `NotesSyncService::Apply`
+  takes the remote session settings' key (`RemoteHostService::SessionSettingsKey`, the
+  settings `SessionConfig` reads) and remakes the link when it changes. Before, a
+  `remote.ssh_command` set after the link was made never reached it; at a start with
+  `--set` the first override (any setting) made the link with the default `ssh`.
+- A failed first connect is retried with the backoff (`retry_failed_connect`, the link's
+  session only): the session's `Connect` made one attempt, so a host unreachable at
+  start, or a fault during the attempt that follows a relink, left the link Offline
+  until `notes-sync`. A remote project keeps its one attempt and the user's Reconnect.
+  The link's session waits at most a minute between tries (`max_backoff`, 30 s for a
+  remote project), and each try is one batch-mode `ssh -fN`. A failure no try can fix
+  (a refused key, a changed host key, a name that does not resolve) keeps trying once a
+  minute with its reason in the status line; a host that wants interactive sign-in shows
+  "Sign in to …" and each try waits `auth_timeout` (5 min) for the user's own ssh.
 - Stop Server holds for the notes link too: the host service tells the sync service
   (`notes_server_stopped`), the link disconnects with the same reason and shows
   `Offline` until Reconnect on that host or `notes-sync`. Before, its session saw the
   link die and started a new server on the host. A relaunch with `notes.sync_host` set
   starts the server again through the link: that is what "sync is on" means, and the
   hold is not persisted.
+- One link at a time: a remade link (another host, or the session settings) starts
+  only after the one it replaces is gone. `NotesSyncService::Stop` retires the old one
+  at once (`Retire`: its session disconnects, it handles no session status), and its
+  destructor, on the background executor, flushes what waits within `quit_budget`,
+  disconnects, flushes the engine (local work only by then) and drops it, then marks its
+  `Departure` before the session's teardown (which can wait on an ssh attempt). The new
+  link's worker waits on that mark (`Config::after_previous`, woken by the mark or its
+  stop) before it opens the store and connects, showing `Syncing` meanwhile; the wait is
+  the background executor's backlog plus at most `quit_budget`. Before, a retired link kept retrying, and could sync, with its
+  old settings until the executor reached it, and its engine's last flush could land
+  after the new engine loaded the same `.sync` store.
 
 *Protocol 8 hello, as settled.* The request is `{protocol, min_protocol, release, root,
 named_root?, settings}`: `named_root` (at most `kMaxRootNameBytes`) names a served root

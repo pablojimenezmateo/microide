@@ -15,6 +15,7 @@
 namespace microide::project::remote {
 
 namespace {
+constexpr std::chrono::milliseconds kMostTimeBetweenTries{60000};
 
 std::filesystem::path HubRecordPath(const std::filesystem::path& notes) {
   return notes / notes::kSyncFolderName / "hub";
@@ -98,11 +99,26 @@ NotesSyncLink::NotesSyncLink(Config config, Callbacks callbacks)
       debounce_(config_.push_delay) {
   config_.session.named_root = std::string(kNotesRootName);
   config_.session.workspace_root.clear();
+  config_.session.retry_failed_connect = true;
+  config_.session.max_backoff = kMostTimeBetweenTries;
+}
+
+void NotesSyncLink::Departure::Mark() {
+  {
+    std::lock_guard lock(mutex_);
+    gone_ = true;
+  }
+  departed_.notify_all();
+}
+
+bool NotesSyncLink::Departure::AwaitUnless(const std::stop_token& stop) {
+  std::unique_lock lock(mutex_);
+  return departed_.wait(lock, stop, [this] { return gone_; });
 }
 
 NotesSyncLink::~NotesSyncLink() {
   Quit();
-  session_.reset();
+  Retire();
   std::shared_ptr<Engine> engine;
   {
     std::lock_guard lock(mutex_);
@@ -112,7 +128,33 @@ NotesSyncLink::~NotesSyncLink() {
     engine->engine->Flush();
   }
   engine.reset();
+  departure_->Mark();
+  session_.reset();
   workspace_.reset();
+}
+
+void NotesSyncLink::Retire() {
+  {
+    std::lock_guard lock(mutex_);
+    connecting_ = Connecting::Retired;
+  }
+  if (session_ != nullptr) {
+    session_->Disconnect({});
+  }
+}
+
+void NotesSyncLink::ConnectUnlessHeld() {
+  bool held = false;
+  {
+    std::lock_guard lock(mutex_);
+    if (connecting_ == Connecting::NotYet) {
+      connecting_ = Connecting::Allowed;
+    }
+    held = connecting_ == Connecting::Retired || !server_stopped_.empty();
+  }
+  if (!held) {
+    session_->Connect();
+  }
 }
 
 void NotesSyncLink::Quit() {
@@ -206,8 +248,11 @@ void NotesSyncLink::RunWorker(const std::stop_token& stop) {
     return;
   }
   own_machine_id_ = config_.machine_id ? config_.machine_id() : std::string();
+  if (config_.after_previous != nullptr && !config_.after_previous->AwaitUnless(stop)) {
+    return;
+  }
   OpenIfLinked();
-  session_->Connect();
+  ConnectUnlessHeld();
   for (;;) {
     std::vector<std::function<void()>> jobs;
     std::vector<std::string> due;
@@ -248,7 +293,7 @@ void NotesSyncLink::Post(std::function<void()> job) {
 void NotesSyncLink::OnSessionStatus(const RemoteHostSession::Status& status) {
   {
     std::lock_guard lock(mutex_);
-    if (closing_) {
+    if (closing_ || connecting_ == Connecting::Retired) {
       return;
     }
     session_state_ = status.state;
@@ -417,10 +462,12 @@ void NotesSyncLink::ServerStopped(std::string reason) {
 }
 
 void NotesSyncLink::SyncNow() {
+  bool connect = false;
   {
     std::lock_guard lock(mutex_);
     refusal_.clear();
     server_stopped_.clear();
+    connect = connecting_ == Connecting::Allowed;
   }
   Post([this]() {
     PushWaiting();
@@ -428,7 +475,9 @@ void NotesSyncLink::SyncNow() {
       engine->engine->RescanLocalAndSync();
     }
   });
-  session_->Connect();
+  if (connect) {
+    session_->Connect();
+  }
   Changed();
 }
 

@@ -4,6 +4,7 @@
 #include "WorkspaceShellEventHelpers.h"
 #include "support/CounterDelta.h"
 #include "support/FlowFixture.h"
+#include "support/JoinArgv.h"
 
 #include "project/NoteHistory.h"
 #include "util/JsonValue.h"
@@ -299,6 +300,76 @@ void TestANoteCreatedByAnotherProgramTravelsAtNotesSync() {
                   Holds(fixture.hub / "plan.md", "plan\nedited outside\n");
          }),
          "a note another program created while the link ran reaches the hub at notes-sync, as an edit does");
+}
+
+void TestTheLinkFollowsAChangedSshCommand() {
+  SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
+  fixture.PointSshAt({"false"});
+  fixture.Link();
+  Expect(fixture.Reaches(State::Offline), [&] { return "with ssh failing the link is offline: " + fixture.LineText(); });
+  fixture.PointSshAt(fixture.host.SshArgv());
+  Expect(fixture.Reaches(State::Synced),
+         [&] { return "the link connects with the ssh command set after it was made: " + fixture.LineText(); });
+  Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); }), "the note reaches the hub");
+}
+
+void TestASshCommandChangedTwiceDuringAnAttemptLeavesOneLink() {
+  SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
+  TemporaryDirectory scratch;
+  const auto wrapper = [&](std::string_view name, std::string_view then) {
+    const std::filesystem::path path = scratch.path() / name;
+    WriteFile(path, "#!/bin/sh\necho x >> " + (scratch.path() / (std::string(name) + ".log")).string() + "\n" +
+                        std::string(then) + "\n");
+    std::filesystem::permissions(path, std::filesystem::perms::owner_all);
+    return path.string();
+  };
+  const auto calls = [&](std::string_view name) {
+    const std::filesystem::path log = scratch.path() / (std::string(name) + ".log");
+    return std::filesystem::exists(log) ? ReadFile(log).size() / 2 : std::size_t{0};
+  };
+  const std::string slow = wrapper("slow", "sleep 2; exit 255");
+  const std::string failing = wrapper("failing", "exit 255");
+  const std::string working = wrapper("working", "exec " + JoinArgv(fixture.host.SshArgv()) + " \"$@\"");
+  fixture.PointSshAt({slow});
+  fixture.Link();
+  Expect(fixture.Eventually([&] { return calls("slow") > 0; }), "the first link's attempt is under way");
+  fixture.PointSshAt({failing});
+  fixture.PointSshAt({working});
+  Expect(fixture.Reaches(State::Synced), [&] { return "the link made last connects: " + fixture.LineText(); });
+  Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); }), "the note reaches the hub");
+  const std::size_t slow_calls = calls("slow");
+  const std::size_t failing_calls = calls("failing");
+  const auto until = std::chrono::steady_clock::now() + 5s;
+  while (std::chrono::steady_clock::now() < until) {
+    fixture.Settle();
+    std::this_thread::sleep_for(50ms);
+  }
+  Expect(calls("slow") == slow_calls && calls("failing") == failing_calls,
+         [&] {
+           return "no link made with an earlier ssh command is still trying: slow " + std::to_string(slow_calls) + " -> " +
+                  std::to_string(calls("slow")) + ", failing " + std::to_string(failing_calls) + " -> " +
+                  std::to_string(calls("failing"));
+         });
+  Expect(fixture.Sync().Linked() && fixture.LineText() == "Synced with " + fixture.hub_name,
+         [&] { return "one link, synced: " + fixture.LineText(); });
+}
+
+void TestAFailedFirstConnectIsRetried() {
+  SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
+  TemporaryDirectory scratch;
+  const std::filesystem::path unreachable = scratch.path() / "unreachable";
+  const std::filesystem::path ssh = scratch.path() / "ssh";
+  WriteFile(unreachable, "");
+  WriteFile(ssh, "#!/bin/sh\nif [ -e " + unreachable.string() + " ]; then exit 255; fi\nexec " +
+                     JoinArgv(fixture.host.SshArgv()) + " \"$@\"\n");
+  std::filesystem::permissions(ssh, std::filesystem::perms::owner_all);
+  fixture.PointSshAt({ssh.string()});
+  fixture.Link();
+  Expect(fixture.Reaches(State::Offline), [&] { return "with the hub unreachable the link is offline: " + fixture.LineText(); });
+  std::filesystem::remove(unreachable);
+  Expect(fixture.Reaches(State::Synced),
+         [&] { return "once the hub is reachable the link connects by itself: " + fixture.LineText(); });
+  Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); }), "the note reaches the hub");
 }
 
 void TestASaveWaitsUntilTheWindowLosesFocus() {
@@ -650,6 +721,10 @@ void RegisterNotesSyncShellTests(std::vector<TestCase>& tests) {
           TestTheFirstLinkFetchesEachHubNoteOnceWhileTheNotesPlaceWatches);
   AddTest(tests, "NotesSyncShell/TheLineSaysSyncingUntilTheFirstPullHasLanded",
           TestTheLineSaysSyncingUntilTheFirstPullHasLanded);
+  AddTest(tests, "NotesSyncShell/TheLinkFollowsAChangedSshCommand", TestTheLinkFollowsAChangedSshCommand);
+  AddTest(tests, "NotesSyncShell/AFailedFirstConnectIsRetried", TestAFailedFirstConnectIsRetried);
+  AddTest(tests, "NotesSyncShell/ASshCommandChangedTwiceDuringAnAttemptLeavesOneLink",
+          TestASshCommandChangedTwiceDuringAnAttemptLeavesOneLink);
   AddTest(tests, "NotesSyncShell/ANoteCreatedByAnotherProgramTravelsAtNotesSync",
           TestANoteCreatedByAnotherProgramTravelsAtNotesSync);
   AddTest(tests, "NotesSyncShell/NamingThisMachineAsTheHubIsRefused", TestNamingThisMachineAsTheHubIsRefused);

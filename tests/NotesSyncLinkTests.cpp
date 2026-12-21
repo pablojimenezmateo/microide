@@ -1,12 +1,17 @@
 #include "TestSupport.h"
+#include "support/JoinArgv.h"
 #include "RemoteServerTestSupport.h"
 
 #include "project/NotesLibrary.h"
 #include "platform/HostPlatform.h"
+#include "platform/UnixSocket.h"
 #include "project/remote/NotesSyncLink.h"
 #include "project/remote/RemoteManifest.h"
+#include "project/remote/RemoteServerClient.h"
+#include "project/remote/RemoteServerPaths.h"
 
 #include <atomic>
+#include <csignal>
 #include <chrono>
 #include <filesystem>
 #include <memory>
@@ -204,6 +209,59 @@ void TestQuittingOnADeadLinkKeepsWhatWaits() {
          "the waiting changes reach the hub after the next start");
 }
 
+void TestQuittingWithAPushStuckOnASilentHubKeepsToTheBudget() {
+  LinkedMachine machine;
+  NotesSyncLink::Config config = machine.Config();
+  config.quit_budget = 500ms;
+  machine.Start(config);
+  Expect(machine.Reaches(NotesSyncLink::State::Synced), "the first link succeeds");
+  const int fd = platform::ConnectUnixSocket(remote::ServerSocketPath(machine.server_dir()));
+  auto client = remote::RemoteServerClient::Create();
+  std::string error;
+  Expect(fd >= 0 && client->ConnectFds(fd, fd, remote::HelloRequest{.release = "test"}, &error), error);
+  const std::optional<remote::ServerStatus> status = client->Status(&error);
+  const pid_t server = static_cast<pid_t>(status.has_value() ? status->pid.value_or(0) : 0);
+  client.reset();
+  Expect(server > 0, "the hub's server pid is known: " + error);
+  ::kill(server, SIGSTOP);
+  std::thread resume([server] {
+    std::this_thread::sleep_for(10s);
+    ::kill(server, SIGCONT);
+  });
+  Expect(machine.link->gate().WriteText(machine.notes / "late.md", "text\n").ok, "a save lands here");
+  machine.link->PushWaiting();
+  std::this_thread::sleep_for(200ms);
+  const auto quitting = std::chrono::steady_clock::now();
+  machine.link.reset();
+  const auto took = std::chrono::steady_clock::now() - quitting;
+  resume.join();
+  Expect(took < config.quit_budget + 1500ms,
+         "a push the silent hub never answers holds the quit only for its budget and the transport's stop: took " +
+                            std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(took).count()) +
+                            " ms");
+}
+
+void TestANoteCreatedWhileTheHubWasUnreachableTravelsAtTheConnect() {
+  LinkedMachine machine;
+  machine.Start(machine.Config());
+  Expect(machine.Reaches(NotesSyncLink::State::Synced), "the first link succeeds");
+  machine.link.reset();
+  const std::filesystem::path unreachable = machine.local.path() / "unreachable";
+  const std::filesystem::path ssh = machine.local.path() / "ssh";
+  WriteFile(unreachable, "");
+  WriteFile(ssh, "#!/bin/sh\nif [ -e " + unreachable.string() + " ]; then exit 255; fi\nexec " +
+                     JoinArgv(machine.SshArgv()) + " \"$@\"\n");
+  std::filesystem::permissions(ssh, std::filesystem::perms::owner_all);
+  NotesSyncLink::Config config = machine.Config();
+  config.session.ssh = {ssh.string()};
+  machine.Start(std::move(config));
+  Expect(machine.Reaches(NotesSyncLink::State::Offline), "the hub cannot be reached at the start");
+  WriteFile(machine.notes / "imported.md", "written by another program\n");
+  std::filesystem::remove(unreachable);
+  Expect(WaitUntil([&]() { return std::filesystem::exists(machine.hub / "imported.md"); }, 20s),
+         "a note another program created while the hub was unreachable reaches it when the link connects");
+}
+
 void TestLinkingWithAnotherHubSetsTheOldStateAside() {
   LinkedMachine machine;
   WriteFile(machine.notes / "plan.md", "plan\n");
@@ -272,6 +330,10 @@ void RegisterNotesSyncLinkTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncLink/ARescanRightAfterADeleteDoesNotBringTheNoteBack",
           TestARescanRightAfterADeleteDoesNotBringTheNoteBack);
   AddTest(tests, "NotesSyncLink/QuittingOnADeadLinkKeepsWhatWaits", TestQuittingOnADeadLinkKeepsWhatWaits);
+  AddTest(tests, "NotesSyncLink/QuittingWithAPushStuckOnASilentHubKeepsToTheBudget",
+          TestQuittingWithAPushStuckOnASilentHubKeepsToTheBudget);
+  AddTest(tests, "NotesSyncLink/ANoteCreatedWhileTheHubWasUnreachableTravelsAtTheConnect",
+          TestANoteCreatedWhileTheHubWasUnreachableTravelsAtTheConnect);
   AddTest(tests, "NotesSyncLink/APathOutsideTheRootIsNamed", TestAPathOutsideTheRootIsNamed);
   AddTest(tests, "NotesSyncLink/LinkingWithAnotherHubSetsTheOldStateAside",
           TestLinkingWithAnotherHubSetsTheOldStateAside);

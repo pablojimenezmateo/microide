@@ -845,18 +845,24 @@ bool RemoteHostSession::LinkAlive() const {
 }
 
 void RemoteHostSession::ReconnectUntilReady() {
-  std::chrono::milliseconds delay = config_.min_backoff;
-  for (bool first = true;; first = false) {
-    Report(first ? State::Reconnecting : State::Offline, "reconnecting to " + config_.target.Display());
-    if (Attempt(true)) {
-      return;
-    }
+  Report(State::Reconnecting, "reconnecting to " + config_.target.Display());
+  if (!Attempt(true)) {
+    RetryUntilReady(config_.min_backoff);
+  }
+}
+
+void RemoteHostSession::RetryUntilReady(std::chrono::milliseconds delay) {
+  for (;;) {
     const Status failed = status();
     Report(State::Offline, "offline: retrying in " + std::to_string(delay.count() / 1000) + " s", failed.error);
     if (!WaitFor(delay)) {
       return;
     }
     delay = std::min(delay * 2, config_.max_backoff);
+    Report(State::Offline, "reconnecting to " + config_.target.Display());
+    if (Attempt(true)) {
+      return;
+    }
   }
 }
 
@@ -884,7 +890,9 @@ void RemoteHostSession::Run() {
           }
           break;
         }
-        (void)Attempt(state == State::Offline);
+        if (!Attempt(state == State::Offline) && config_.retry_failed_connect) {
+          RetryUntilReady(config_.min_backoff);
+        }
         break;
       }
       case Wake::Disconnect: {

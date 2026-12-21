@@ -6,6 +6,7 @@
 
 #include "project/remote/RemoteProcessLauncher.h"
 #include "project/remote/RemoteServerClient.h"
+#include "support/JoinArgv.h"
 #include "util/TextFileIO.h"
 
 namespace microide::tests::parity {
@@ -70,19 +71,6 @@ std::vector<std::string> LoopbackProcessLauncher::spawns() const {
 std::size_t LoopbackProcessLauncher::spawn_count() const {
   std::lock_guard lock(mutex_);
   return spawns_.size();
-}
-
-namespace {
-std::string JoinArgv(const std::vector<std::string>& argv) {
-  std::string line;
-  for (const std::string& word : argv) {
-    if (!line.empty()) {
-      line += ' ';
-    }
-    line += word;
-  }
-  return line;
-}
 }
 
 std::vector<std::string> RecordingLocalLauncher::ResolveArgv(std::vector<std::string> argv) const {

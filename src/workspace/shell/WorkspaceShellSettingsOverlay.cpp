@@ -1,5 +1,6 @@
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/services/NotesSyncService.h"
+#include "workspace/services/RemoteHostService.h"
 #include "workspace/shell/ShellGlueCache.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
 
@@ -285,7 +286,8 @@ void WorkspaceShell::ApplyLiveSettings() {
     return;
   }
   last_applied_settings_revision_ = settings_revision;
-  glue_->notes_sync->Apply(GetSettingValue(kNotesSyncHostSetting).value_or(std::string()));
+  const std::string notes_hub = GetSettingValue(kNotesSyncHostSetting).value_or(std::string());
+  glue_->notes_sync->Apply(notes_hub, notes_hub.empty() ? std::string() : MakeRemoteHostService().SessionSettingsKey());
 
   if (const auto family = GetSettingValue("editor.font_family"); family.has_value()) {
     if (text_renderer_.SetFontFamily(*family)) {

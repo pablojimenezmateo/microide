@@ -78,6 +78,7 @@ class RemoteHostSession {
     std::int64_t backfill_inflight_bytes = 0;
     std::int64_t max_manifest_files = 0;
     bool install = true;
+    bool retry_failed_connect = false;
     std::function<std::filesystem::path(std::string_view arch)> server_binary;
     std::string release;
     std::string workspace_root;
@@ -159,6 +160,7 @@ class RemoteHostSession {
   void LinkDied();
   bool LinkAlive() const;
   void ReconnectUntilReady();
+  void RetryUntilReady(std::chrono::milliseconds delay);
 
   Config config_;
   Listener listener_;

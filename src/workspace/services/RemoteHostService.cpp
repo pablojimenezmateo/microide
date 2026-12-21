@@ -1,6 +1,7 @@
 #include "workspace/services/RemoteHostService.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <thread>
 #include <utility>
@@ -31,6 +32,15 @@ namespace microide::workspace {
 namespace {
 
 constexpr std::string_view kServerStoppedByUser = "You stopped the server; Reconnect starts it";
+
+constexpr std::string_view kSshCommandSetting = "remote.ssh_command";
+constexpr std::string_view kServerCommandSetting = "remote.server_command";
+constexpr std::string_view kServerSocketDirSetting = "remote.server_socket_dir";
+constexpr std::string_view kBackfillInflightSetting = "remote.backfill_inflight_bytes";
+constexpr std::string_view kMaxManifestFilesSetting = "remote.max_manifest_files";
+constexpr std::string_view kServerInstallSetting = "remote.server_install";
+constexpr std::array kSessionSettings{kSshCommandSetting,       kServerCommandSetting,    kServerSocketDirSetting,
+                                      kBackfillInflightSetting, kMaxManifestFilesSetting, kServerInstallSetting};
 
 namespace remote = project::remote;
 using State = remote::RemoteHostSession::State;
@@ -88,24 +98,34 @@ remote::RemoteHostSession::Config RemoteHostService::SessionConfig(
     forwards = std::make_shared<remote::HostPortForwards>();
   }
   config.forwards = forwards;
-  if (const auto ssh = setting("remote.ssh_command"); ssh.has_value() && !ssh->empty()) {
+  if (const auto ssh = setting(kSshCommandSetting); ssh.has_value() && !ssh->empty()) {
     config.ssh = util::SplitCommandLine(*ssh);
   }
   if (config.ssh.empty()) {
     config.ssh = {"ssh"};
   }
   config.control_dir = ControlDirectory();
-  config.server_command = setting("remote.server_command").value_or(std::string());
-  config.server_socket_dir = setting("remote.server_socket_dir").value_or(std::string());
+  config.server_command = setting(kServerCommandSetting).value_or(std::string());
+  config.server_socket_dir = setting(kServerSocketDirSetting).value_or(std::string());
   config.backfill_inflight_bytes =
-      util::ParseInt64(setting("remote.backfill_inflight_bytes").value_or(std::string()))
-          .value_or(0);
-  config.max_manifest_files =
-      util::ParseInt64(setting("remote.max_manifest_files").value_or(std::string())).value_or(0);
-  config.install = SettingFlagEnabled(setting("remote.server_install"), true);
+      util::ParseInt64(setting(kBackfillInflightSetting).value_or(std::string())).value_or(0);
+  config.max_manifest_files = util::ParseInt64(setting(kMaxManifestFilesSetting).value_or(std::string())).value_or(0);
+  config.install = SettingFlagEnabled(setting(kServerInstallSetting), true);
   config.server_binary = [](std::string_view arch) { return platform::ResolveBundledServerBinary(arch); };
   config.release = MICROIDE_VERSION;
   return config;
+}
+
+std::string RemoteHostService::SessionSettingsKey() const {
+  std::string key;
+  for (const std::string_view name : kSessionSettings) {
+    key.append(name).push_back('=');
+    if (operations_.setting) {
+      key += operations_.setting(name).value_or(std::string());
+    }
+    key.push_back('\n');
+  }
+  return key;
 }
 
 std::optional<std::pair<remote::RemoteHostTarget, std::string>> RemoteHostService::ParseRemoteFolder(

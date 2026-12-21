@@ -1348,6 +1348,7 @@ void WorkspaceShell::ControlUiDetails(const WorkspaceLayout& layout, util::JsonO
     sync["state"] = util::JsonValue(std::string(NotesSyncService::StateName(line->state)));
     sync["text"] = util::JsonValue(line->text);
     sync["waiting"] = util::JsonValue(static_cast<std::int64_t>(line->waiting));
+    sync["reason"] = util::JsonValue(line->reason);
     root["notesSync"] = util::JsonValue(std::move(sync));
   }
   if (RenderViewModelBuilder(context_).ToolTabSurface(layout, TabEntry::Kind::Settings).has_value()) {

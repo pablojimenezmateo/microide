@@ -49,6 +49,7 @@ class NotesSyncService {
     Link::State state = Link::State::Syncing;
     std::string text;
     std::size_t waiting = 0;
+    std::string reason;
   };
 
   explicit NotesSyncService(Operations operations);
@@ -56,7 +57,7 @@ class NotesSyncService {
   NotesSyncService(const NotesSyncService&) = delete;
   NotesSyncService& operator=(const NotesSyncService&) = delete;
 
-  void Apply(std::string_view setting);
+  void Apply(std::string_view setting, std::string session_settings);
   void Quit();
   [[nodiscard]] bool On() const { return !setting_.empty(); }
   [[nodiscard]] bool Linked() const { return link_ != nullptr; }
@@ -93,7 +94,7 @@ class NotesSyncService {
     std::string other_hub_set_aside;
   };
 
-  void Stop();
+  std::shared_ptr<Link::Departure> Stop();
   [[nodiscard]] Link::Callbacks LinkCallbacks();
   void Refresh();
   void PostRefresh();
@@ -103,6 +104,7 @@ class NotesSyncService {
 
   Operations operations_;
   std::string setting_;
+  std::string session_settings_;
   std::string invalid_;
   std::string host_;
   std::string hub_;

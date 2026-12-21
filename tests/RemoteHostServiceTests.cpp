@@ -23,6 +23,7 @@
 #include "workspace/persistence/PersistenceService.h"
 #include "project/remote/RemoteProject.h"
 #include "support/RetainedRedraw.h"
+#include "support/JoinArgv.h"
 #include "support/ScopedOpenFileLimit.h"
 #include "support/SoftwareCanvas.h"
 
@@ -100,11 +101,7 @@ void DisconnectAndWait(WorkspaceShell& shell, const std::string& target) {
 }
 
 void PointAtFakeHost(WorkspaceShell& shell, const FakeSshHost& host, bool needs_auth = false) {
-  std::string ssh;
-  for (const std::string& word : host.SshArgv(needs_auth)) {
-    ssh += (ssh.empty() ? "" : " ") + word;
-  }
-  Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "remote.ssh_command", ssh),
+  Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "remote.ssh_command", JoinArgv(host.SshArgv(needs_auth))),
          "the ssh seam is set");
   Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "remote.auto_forward_ports", "false"),
          "no automatic forwards");
@@ -673,10 +670,7 @@ void TestARefusedConnectionIsOneBannerAndRecoveryClearsIt() {
   const std::filesystem::path host_root = host.home / "src" / "refused";
   WriteFile(host_root / "a.txt", "a\n");
   const std::filesystem::path reachable = host.dir.scratch() / "reachable";
-  std::string fake_ssh;
-  for (const std::string& word : host.SshArgv()) {
-    fake_ssh += (fake_ssh.empty() ? "" : " ") + word;
-  }
+  const std::string fake_ssh = JoinArgv(host.SshArgv());
   const std::filesystem::path refuse = host.dir.scratch() / "refuse-ssh";
   WriteFile(refuse, "#!/bin/sh\nif [ -e '" + reachable.string() + "' ]; then exec " + fake_ssh +
                         " \"$@\"; fi\necho 'ssh: connect to host box port 22: Connection refused' >&2\nexit 255\n");

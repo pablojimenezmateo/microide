@@ -2,6 +2,7 @@
 #include "RemoteServerTestSupport.h"
 #include "TestSupportSdl.h"
 #include "support/SoftwareCanvas.h"
+#include "support/JoinArgv.h"
 
 #include "platform/UnixSocket.h"
 #include "project/remote/RemoteProtocol.h"
@@ -54,11 +55,7 @@ bool PumpUntil(WorkspaceShell& shell, const std::function<bool()>& done,
 }
 
 void PointAtFakeHost(WorkspaceShell& shell, const FakeSshHost& host) {
-  std::string ssh;
-  for (const std::string& word : host.SshArgv()) {
-    ssh += (ssh.empty() ? "" : " ") + word;
-  }
-  Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "remote.ssh_command", ssh),
+  Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "remote.ssh_command", JoinArgv(host.SshArgv())),
          "the ssh seam is set");
   Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "remote.auto_forward_ports", "false"),
          "no automatic forwards");

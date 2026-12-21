@@ -47,6 +47,17 @@ class NotesSyncLink {
  public:
   enum class State : std::uint8_t { Syncing, Synced, Offline, Stopped };
 
+  class Departure {
+   public:
+    void Mark();
+    [[nodiscard]] bool AwaitUnless(const std::stop_token& stop);
+
+   private:
+    std::mutex mutex_;
+    std::condition_variable_any departed_;
+    bool gone_ = false;
+  };
+
   struct Status {
     State state = State::Syncing;
     std::string reason;
@@ -72,6 +83,7 @@ class NotesSyncLink {
     std::function<std::string()> machine_id;
     std::chrono::milliseconds push_delay{5000};
     std::chrono::milliseconds quit_budget{2000};
+    std::shared_ptr<Departure> after_previous;
   };
 
   static constexpr std::string_view kForgedListing = "The hub sent a path outside the notes folder.";
@@ -82,7 +94,9 @@ class NotesSyncLink {
   NotesSyncLink& operator=(const NotesSyncLink&) = delete;
 
   void Start();
+  void Retire();
   void Quit();
+  [[nodiscard]] std::shared_ptr<Departure> Gone() const { return departure_; }
   [[nodiscard]] FileWriteGate& gate() { return gate_; }
   void Wrote(const std::filesystem::path& path);
   void Applied(std::span<const FileWriteGate::TreeOp> ops);
@@ -121,6 +135,7 @@ class NotesSyncLink {
   };
 
   void OnSessionStatus(const RemoteHostSession::Status& status);
+  void ConnectUnlessHeld();
   std::shared_ptr<Engine> EngineFor(const NamedRoot& hub, std::string* error);
   void OnEngineChanged();
   [[nodiscard]] std::shared_ptr<Engine> CurrentEngine() const;
@@ -148,6 +163,9 @@ class NotesSyncLink {
   std::string refusal_;
   std::string server_stopped_;
   bool closing_ = false;
+  enum class Connecting : std::uint8_t { NotYet, Allowed, Retired };
+  Connecting connecting_ = Connecting::NotYet;
+  std::shared_ptr<Departure> departure_ = std::make_shared<Departure>();
   RemoteHostSession::State session_state_ = RemoteHostSession::State::Disconnected;
   std::string session_error_;
   std::uint64_t listing_failures_seen_ = 0;

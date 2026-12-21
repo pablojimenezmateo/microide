@@ -41,13 +41,14 @@ void NotesSyncService::Quit() {
   }
 }
 
-void NotesSyncService::Apply(std::string_view setting) {
+void NotesSyncService::Apply(std::string_view setting, std::string session_settings) {
   std::string wanted = util::TrimAsciiWhitespace(setting);
-  if (wanted == setting_) {
+  if (wanted == setting_ && (setting_.empty() || session_settings == session_settings_)) {
     return;
   }
-  Stop();
+  std::shared_ptr<Link::Departure> previous_gone = Stop();
   setting_ = std::move(wanted);
+  session_settings_ = std::move(session_settings);
   if (setting_.empty()) {
     util::InvokeIfSet(operations_.changed);
     return;
@@ -69,16 +70,20 @@ void NotesSyncService::Apply(std::string_view setting) {
   host_ = hub->host;
   hub_ = hub->Display();
   notes_ = config->notes;
+  config->after_previous = std::move(previous_gone);
   link_ = std::make_shared<Link>(std::move(*config), LinkCallbacks());
   util::InvokeIfSet(operations_.route_writes, notes_, link_->gate());
   link_->Start();
   Refresh();
 }
 
-void NotesSyncService::Stop() {
+std::shared_ptr<NotesSyncService::Link::Departure> NotesSyncService::Stop() {
+  std::shared_ptr<Link::Departure> gone;
   if (link_ != nullptr) {
     util::InvokeIfSet(operations_.stop_routing, notes_);
     std::shared_ptr<Link> retired = std::exchange(link_, nullptr);
+    retired->Retire();
+    gone = retired->Gone();
     if (operations_.retire) {
       operations_.retire(std::move(retired));
     }
@@ -95,6 +100,7 @@ void NotesSyncService::Stop() {
   status_ = Link::Status{};
   invalid_.clear();
   host_.clear();
+  return gone;
 }
 
 Link::Callbacks NotesSyncService::LinkCallbacks() {
@@ -354,7 +360,8 @@ std::optional<NotesSyncService::Line> NotesSyncService::StatusLine() const {
   }
   return Line{.state = status_.state,
               .text = LineText(status_.state, status_.reason, status_.waiting, host_),
-              .waiting = status_.waiting};
+              .waiting = status_.waiting,
+              .reason = status_.reason};
 }
 
 }

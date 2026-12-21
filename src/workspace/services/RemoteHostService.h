@@ -121,6 +121,7 @@ class RemoteHostService {
   void StopRouting(const std::filesystem::path& tree) { local_project_write_gate_.Unregister(tree); }
   [[nodiscard]] project::remote::RemoteHostSession::Config SessionConfig(
       const project::remote::RemoteHostTarget& target);
+  [[nodiscard]] std::string SessionSettingsKey() const;
   [[nodiscard]] const std::string& MachineName() const { return machine_name_; }
   void ProjectClosed(const std::filesystem::path& root);
   bool ResolveConflict(const std::filesystem::path& path, bool keep_local);
