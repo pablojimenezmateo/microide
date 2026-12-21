@@ -716,6 +716,7 @@ class Suite:
         pending = [p for p in self.panes() if p["pending"]]
         self.info("T9.plus-while-connecting", f"pending panes at once: {len(pending)} of {len(self.panes())}")
         msg, dt, ok = self.wait_ready(180)
+        self.info("T9.ready-after-restart", f"{dt:.1f}s {msg}")
         row, dt = wait_for(lambda: next((n for n in self.notifs() if "started fresh" in n["message"]), None), 30, 0.3)
         self.record("T4.server-restart-starts-fresh-and-says-so",
                     row is not None and "host server restarted" in row["message"],
@@ -1159,19 +1160,34 @@ class Suite:
             self.info("F.held-down", "skipped: the link can be held down only on the loopback host")
             app.check("F")
             return
+        # The session keeps retrying while the link is held down, at delays that
+        # double, and says "retrying in N s" as each wait begins. The press comes
+        # right after a wait of 4 s or more has begun, so the session's own next
+        # try cannot reconnect before it.
         marker.touch()
         try:
             self.inject("link")
             shown, dt = wait_for(banner, 30, 0.3)
             self.record("F.lost-link-shows-the-host-banner", shown is not None, f"{dt:.1f}s remote={self.remote()}")
             app.screenshot("F-host-banner")
-            self.type_line(f"QA-WHILE-DOWN-{tok}"); app.send("save"); app.settle(0.5)
+            line = f"QA-WHILE-DOWN-{tok}"
+            self.type_line(line); app.send("save"); app.settle(0.5)
             state = self.remote()
             self.record("F.save-while-down-is-queued", state.get("unsentPushes", 0) >= 1, f"remote={state}")
+            message = lambda: self.remote().get("message", "")
+            long_wait, wait_dt = None, 0.0
+            for _ in range(6):
+                wait_for(lambda: message().startswith("reconnecting"), 40, 0.05)
+                begun, wait_dt = wait_for(lambda: re.search(r"retrying in (\d+) s", message()), 40, 0.05)
+                if begun is not None and int(begun.group(1)) >= 4:
+                    long_wait = begun
+                    break
+            self.record("F.held-down-until-a-long-wait", long_wait is not None,
+                        f"{wait_dt:.1f}s message={self.remote().get('message')!r}")
         finally:
             marker.unlink(missing_ok=True)
         reply = app.send("banner-action", "Reconnect")
-        ok, dt = self.host_has(f"QA-WHILE-DOWN-{tok}", 60)
+        ok, dt = self.host_has(line, 60)
         msg, _, ready = self.wait_ready(60)
         self.record("F.banner-reconnect-lands-the-save", bool(reply.get("ok")) and bool(ok) and ready
                     and banner() is None, f"reply={reply} {dt:.2f}s {msg} banner={banner()}")
@@ -1254,6 +1270,10 @@ class Suite:
 
     # ---- group ZN: notes sync under fault injection -----------------------------
     HUB_NOTES = "$HOME/.local/share/microide/notes"
+    # A relink is a union over the whole hub, about one round trip per file on a far
+    # link: ZN's first-link cells and NC link against what is there, so they start only
+    # on a hub this small. WN fills it with 2000 notes and takes them away again.
+    HUB_FILES_AT_MOST = 200
 
     def notes_dir(self) -> Path:
         return Path(self.app.env["XDG_DATA_HOME"]) / "microide" / "notes"
@@ -1264,6 +1284,23 @@ class Suite:
         except q.QaFailure as failure:
             print(f"[INFO] ui query failed: {failure}", flush=True)
             return {}
+
+    def hub_files(self) -> list[str]:
+        out = self.host.ssh(f"cd {self.HUB_NOTES} 2>/dev/null && find . -path ./.sync -prune -o -type f -print")
+        return [line[2:] for line in out.splitlines() if line.startswith("./")]
+
+    def hub_starts_small(self, scenario: str) -> bool:
+        files = self.hub_files()
+        folders: dict[str, int] = {}
+        for rel in files:
+            top = rel.split("/", 1)[0]
+            folders[top] = folders.get(top, 0) + 1
+        largest = sorted(folders.items(), key=lambda item: -item[1])[:4]
+        small = len(files) <= self.HUB_FILES_AT_MOST
+        self.record(f"{scenario}.hub-starts-small", small,
+                    f"the hub holds {len(files)} files (at most {self.HUB_FILES_AT_MOST}); largest folders {largest}"
+                    + ("" if small else ": an earlier scenario or run left them, and every relink here would walk them"))
+        return small
 
     def hub_lines(self, rel: str) -> list[str]:
         return self.host.ssh(f"cat {self.HUB_NOTES}/{shlex.quote(rel)} 2>/dev/null").splitlines()
@@ -1293,6 +1330,8 @@ class Suite:
         """ZN: the notes root's own matrix -- an action on the notes, a fault a moment
         later, the recovery, and the checks for loss or doubling on both sides."""
         app, host, tok = self.app, self.host, self.token
+        if not self.hub_starts_small("ZN"):
+            return
         folder = f"qa-zn-{tok}"
         note = f"{folder}/plan.md"
         local_note = self.notes_dir() / note
@@ -1386,6 +1425,8 @@ class Suite:
         app, host, tok = self.app, self.host, self.token
         if self.second_app is None:
             self.record("NC.second-app", False, "no second app configured")
+            return
+        if not self.hub_starts_small("NC"):
             return
         folder = f"qa-nc-{tok}"
         mine = self.notes_dir() / folder
@@ -1583,6 +1624,7 @@ class Suite:
         self.link_notes(False)
         app.settle(2.0)
         shutil.rmtree(self.notes_dir() / ".sync", ignore_errors=True)
+        hub_before = len(self.hub_files())
         bulk = self.notes_dir() / f"qa-wn-bulk-{tok}"
         for index in range(2000):
             sub = bulk / f"f{index // 100}"
@@ -1601,6 +1643,16 @@ class Suite:
                                         f"wrote {io1.get('wchar', 0) - io0.get('wchar', 0)} B")
         listed = self.host.ssh(f"find {self.HUB_NOTES}/qa-wn-bulk-{tok} -name '*.md' | wc -l").strip()
         self.record("WN.first-link-lands", listed == "2000", f"{listed} of 2000 on the hub")
+        self.link_notes(False)
+        app.settle(2.0)
+        shutil.rmtree(bulk, ignore_errors=True)
+        host.ssh(f"rm -rf {self.HUB_NOTES}/qa-wn-bulk-{tok}")
+        shutil.rmtree(self.notes_dir() / ".sync", ignore_errors=True)
+        self.link_notes(True)
+        synced, dt = self.notes_synced(120)
+        hub_after = len(self.hub_files())
+        self.record("WN.bulk-taken-away", bool(synced) and hub_after == hub_before and not bulk.exists(),
+                    f"{dt:.1f}s the hub holds {hub_after} files, {hub_before} before the bulk; sync={self.notes_sync()}")
         app.check("WN")
 
     def conflict_notices(self, key: str, timeout: float) -> tuple[list[dict], float]:

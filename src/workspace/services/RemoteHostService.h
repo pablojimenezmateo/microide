@@ -149,6 +149,7 @@ class RemoteHostService {
     std::string host;
     std::string host_root;
     project::remote::RemoteHostSession::State state{};
+    std::string message;
     std::string error;
     project::remote::MirrorSyncEngine::Status sync;
     bool review_read = false;
