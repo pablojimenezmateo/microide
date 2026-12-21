@@ -1502,13 +1502,14 @@ void MirrorSyncEngine::AdoptUntrackedLocalFiles() {
   std::map<util::ContentHash, std::vector<std::string>> gone_by_base;
   std::vector<std::pair<std::string, MirrorStore::Entry>> remembered;
   for (const auto& [path, entry] : entries) {
-    if (!entry.base.has_value() || entry.push_pending || entry.conflict || covered(path, true) ||
-        ExpectsLocalChange(path)) {
+    if (!entry.base.has_value() || entry.push_pending || entry.conflict || covered(path, true)) {
       continue;
     }
     MirrorStore::Entry checked = entry;
     if (store_.CheckLocal(path, checked) == LocalState::Missing) {
-      gone_by_base[*entry.base].push_back(path);
+      if (!ExpectsLocalChange(path)) {
+        gone_by_base[*entry.base].push_back(path);
+      }
     } else if (checked != entry) {
       remembered.emplace_back(path, std::move(checked));
     }

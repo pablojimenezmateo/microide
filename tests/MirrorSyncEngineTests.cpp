@@ -763,6 +763,63 @@ void TestMirrorACopiedFolderDoesNotSendAWritersLeftoverToTheHost() {
              " blocked=" + std::to_string(status.blocked) + " " + status.error);
 }
 
+remote::MirrorWriteGate::TreeResult ApplyWithASweepQueuedFirst(MirrorSession& session, remote::MirrorWriteGate& gate,
+                                                                const std::vector<project::FileWriteGate::TreeOp>& ops) {
+  auto parked = std::make_shared<std::promise<void>>();
+  auto release = std::make_shared<std::promise<void>>();
+  session.engine->Prioritize({}, [parked, held = release->get_future().share()]() {
+    parked->set_value();
+    held.wait();
+  });
+  parked->get_future().wait();
+  session.engine->RequestSync();
+  const remote::MirrorWriteGate::TreeResult applied = gate.ApplyTreeOps(ops);
+  release->set_value();
+  session.engine->Flush();
+  return applied;
+}
+
+void TestMirrorADeleteRacingASyncIsNotUndone() {
+  MirrorSession session;
+  WriteFile(session.host / "a.txt", "a\n");
+  session.Connect();
+  session.Sync();
+  remote::MirrorWriteGate gate(*session.store, *session.engine);
+  using TreeOp = project::FileWriteGate::TreeOp;
+  const auto applied = ApplyWithASweepQueuedFirst(
+      session, gate, {TreeOp{.kind = TreeOp::Kind::Delete, .path = session.Tree("a.txt")}});
+  Expect(applied.ok, "the delete applies here: " + applied.error_message);
+  Expect(!std::filesystem::exists(session.Tree("a.txt")),
+         "the sync that ran between the delete and its record did not fetch the file back");
+  Expect(!std::filesystem::exists(session.host / "a.txt") && session.store->Find("a.txt") == nullptr,
+         "the delete reaches the host and the mirror forgets the file");
+  const auto status = session.engine->status();
+  Expect(status.dirty == 0 && status.error.empty(),
+         "nothing is left unsent: dirty=" + std::to_string(status.dirty) + " " + status.error);
+}
+
+void TestMirrorARenameRacingASyncIsNotUndone() {
+  MirrorSession session;
+  WriteFile(session.host / "a.txt", "a\n");
+  session.Connect();
+  session.Sync();
+  remote::MirrorWriteGate gate(*session.store, *session.engine);
+  using TreeOp = project::FileWriteGate::TreeOp;
+  const auto applied = ApplyWithASweepQueuedFirst(
+      session, gate,
+      {TreeOp{.kind = TreeOp::Kind::Rename, .path = session.Tree("a.txt"), .new_path = session.Tree("b.txt")}});
+  Expect(applied.ok, "the rename applies here: " + applied.error_message);
+  Expect(!std::filesystem::exists(session.Tree("a.txt")) && !std::filesystem::exists(session.host / "a.txt"),
+         "the sync that ran between the rename and its record left no a.txt on either side");
+  Expect(ReadFile(session.Tree("b.txt")) == "a\n" && ReadFile(session.host / "b.txt") == "a\n",
+         "b.txt holds the text on both sides");
+  Expect(session.store->Find("a.txt") == nullptr && session.store->Find("b.txt") != nullptr,
+         "the mirror tracks b.txt and not a.txt");
+  const auto status = session.engine->status();
+  Expect(status.dirty == 0 && status.error.empty(),
+         "nothing is left unsent: dirty=" + std::to_string(status.dirty) + " " + status.error);
+}
+
 void TestMirrorAFileCreatedHereThenDeletedOnTheHostGoesFromTheMirror() {
   MirrorSession session;
   WriteFile(session.host / "d/a.txt", "a\n");
@@ -2041,6 +2098,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorTreeOpsThroughAFolderLinkReachTheHost);
   AddTest(tests, "MirrorSyncEngine/ACopiedFolderDoesNotSendAWritersLeftoverToTheHost",
           TestMirrorACopiedFolderDoesNotSendAWritersLeftoverToTheHost);
+  AddTest(tests, "MirrorSyncEngine/ADeleteRacingASyncIsNotUndone", TestMirrorADeleteRacingASyncIsNotUndone);
+  AddTest(tests, "MirrorSyncEngine/ARenameRacingASyncIsNotUndone", TestMirrorARenameRacingASyncIsNotUndone);
   AddTest(tests, "MirrorSyncEngine/AReplacedFileTheHostRenamesAtOnceLeavesTheMirror",
           TestMirrorAReplacedFileTheHostRenamesAtOnceLeavesTheMirror);
   AddTest(tests, "MirrorSyncEngine/AFileCreatedHereThenDeletedOnTheHostGoesFromTheMirror",
