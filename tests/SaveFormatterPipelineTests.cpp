@@ -38,6 +38,29 @@ std::filesystem::path OpenOneFileProject(WorkspaceShell& shell,
   return file;
 }
 
+void TestAFlushDeliversEveryRunThatWasBegun() {
+  microide::workspace::SaveFormatterService service;
+  const microide::platform::ProcessLauncher& launcher = microide::platform::LocalProcessLauncher();
+  int delivered = 0;
+  int missed = 0;
+  for (int run = 0; run < 4000; ++run) {
+    microide::workspace::SaveFormatterService::Request request;
+    request.participants = [] {
+      microide::plugin::PluginHost::SaveParticipantOutcome outcome;
+      outcome.ok = true;
+      return outcome;
+    };
+    (void)service.Begin("run " + std::to_string(run), std::move(request), launcher,
+                        [&delivered](microide::workspace::SaveFormatterService::Completion) { ++delivered; });
+    for (int spin = 0; spin < run % 64; ++spin) {
+      std::this_thread::yield();
+    }
+    service.FlushPendingRuns();
+    missed += delivered == run + 1 ? 0 : 1;
+  }
+  Expect(missed == 0, "a flush returned before " + std::to_string(missed) + " of 4000 runs were delivered");
+}
+
 void TestDeferredSaveAppliesTheFormatterWhenItReturns() {
   TemporaryDirectory temp_dir;
   WorkspaceShell shell;
@@ -595,6 +618,8 @@ void RegisterSaveFormatterPipelineTests(std::vector<TestCase>& tests) {
           TestDeferredSaveDropsTheFormatterWhenTheBufferChanged);
   AddTest(tests, "SaveFormatterPipeline/DeferredSaveStillWritesWhenTheFormatterFails",
           TestDeferredSaveStillWritesWhenTheFormatterFails);
+  AddTest(tests, "SaveFormatterPipeline/AFlushDeliversEveryRunThatWasBegun",
+          TestAFlushDeliversEveryRunThatWasBegun);
   AddTest(tests, "SaveFormatterPipeline/AFailingFormatterReportsWhatItSaid",
           TestAFailingFormatterReportsWhatItSaid);
   AddTest(tests, "SaveFormatterPipeline/ClosingATabFlushesItsDeferredSave",

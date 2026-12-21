@@ -73,13 +73,13 @@ std::uint64_t SaveFormatterService::Begin(std::string coalesce_key,
                      if (!token.IsCancellationRequested()) {
                        RunSaveStages(request, launcher, completion);
                      }
-                     pending_.fetch_sub(1, std::memory_order_acq_rel);
                      mailbox_.Post([completion = std::move(completion),
                                     on_complete = std::move(on_complete)]() mutable {
                        if (on_complete) {
                          on_complete(std::move(completion));
                        }
                      });
+                     pending_.fetch_sub(1, std::memory_order_acq_rel);
                    });
   return id;
 }

@@ -16,6 +16,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **A save waiting on a formatter or plugin is no longer missed when its tab
+  closes.** Closing the tab finishes the pending save first, but in a narrow
+  window the save had just finished and was not yet handed over, so it was
+  skipped and the file kept its old text.
+
 - **Undo after a save that converts line endings no longer shows the file as
   saved.** With one file open in two tabs, saving all wrote it twice, and the
   second write moved the saved mark to before the conversion: one undo then
