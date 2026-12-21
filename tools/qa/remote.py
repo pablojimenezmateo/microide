@@ -214,6 +214,32 @@ class Host:
                        input=Path(__file__).with_name("agents.py").read_text(), text=True)
 
 
+HUB_RUN_FOLDER = re.compile(r"qa-(zn|nc|wn|wn-bulk)-(\d{6})")
+
+
+def hub_folders_to_clear(names: list[str], scenario: str, token: str) -> list[str]:
+    """The suite's own folders a notes scenario removes from the hub before it starts:
+    every one another run left, so a failed or interrupted run does not fail every
+    later one, and its own under this run's token. Another scenario's folder from this
+    run stays, and nothing the suite did not name is touched.
+
+    >>> hub_folders_to_clear(["qa-wn-bulk-010629", "qa-zn-120000", "qa-nc-120000", "Work", "qa-ro-010629"],
+    ...                      "nc", "120000")
+    ['qa-nc-120000', 'qa-wn-bulk-010629']
+    >>> hub_folders_to_clear(["qa-wn-120000", "qa-wn-bulk-120000", "qa-zn-120000"], "wn", "120000")
+    ['qa-wn-120000', 'qa-wn-bulk-120000']
+    """
+    doomed = []
+    for name in names:
+        match = HUB_RUN_FOLDER.fullmatch(name)
+        if match is None:
+            continue
+        kind, run = match.groups()
+        if run != token or kind == scenario or kind.startswith(scenario + "-"):
+            doomed.append(name)
+    return sorted(doomed)
+
+
 def mirror_hashes(mirror: Path) -> dict[str, str]:
     return {p.relative_to(mirror).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
             for p in mirror.rglob("*") if p.is_file() and ".git/" not in p.as_posix()}
@@ -1274,8 +1300,9 @@ class Suite:
     # ---- group ZN: notes sync under fault injection -----------------------------
     HUB_NOTES = "$HOME/.local/share/microide/notes"
     # A relink is a union over the whole hub, about one round trip per file on a far
-    # link: ZN's first-link cells and NC link against what is there, so they start only
-    # on a hub this small. WN fills it with 2000 notes and takes them away again.
+    # link: ZN's first-link cells, NC and WN link against what is there, so each first
+    # removes the folders earlier runs left (hub_folders_to_clear) and starts only on a
+    # hub this small. WN fills it with 2000 notes and takes them away again.
     HUB_FILES_AT_MOST = 200
 
     def notes_dir(self) -> Path:
@@ -1293,6 +1320,11 @@ class Suite:
         return [line[2:] for line in out.splitlines() if line.startswith("./")]
 
     def hub_starts_small(self, scenario: str) -> bool:
+        names = self.host.ssh(f"ls -1A {self.HUB_NOTES} 2>/dev/null").splitlines()
+        doomed = hub_folders_to_clear(names, scenario.lower(), self.token)
+        if doomed:
+            self.host.ssh(f"cd {self.HUB_NOTES} && rm -rf -- " + " ".join(shlex.quote(name) for name in doomed))
+            self.info(f"{scenario}.hub-cleared", f"removed what earlier runs left: {doomed}")
         files = self.hub_files()
         folders: dict[str, int] = {}
         for rel in files:
@@ -1605,6 +1637,8 @@ class Suite:
 
     def run_notes_cost(self) -> None:
         app, host, tok = self.app, self.host, self.token
+        if not self.hub_starts_small("WN"):
+            return
         folder = f"qa-wn-{tok}"
         note = self.notes_dir() / folder / "plan.md"
         note.parent.mkdir(parents=True, exist_ok=True)
