@@ -1914,7 +1914,9 @@ class Suite:
     # seconds more: a frame wakes every render thread (16 llvmpipe threads on the
     # reference machine), so one frame per window passed a wakeup threshold alone and
     # its tail landed in the measurement. A UI that never stops drawing never
-    # settles, and its frames are then measured -- and fail the budget.
+    # settles: that is a failure, said with what kept it awake. (Silent until
+    # 2026-12-21, it hid that the stall watchdog's ten ticks a second had kept every
+    # window over the threshold since 2026-11-16: each wait ran out its 60 s.)
     QUIET_WAKEUPS = 10.0
 
     def settle_quiet(self, timeout: float = 60.0) -> None:
@@ -1922,10 +1924,14 @@ class Suite:
         # after everything else went quiet: a one-off frame, not idle cost.
         wait_for(lambda: not any(not n.get("sticky", True) for n in self.notifs()), timeout, 0.5)
 
+        seen: list[IdleCost] = []
+
         def quiet() -> bool:
-            cost = idle_cost_over(self.app.proc.pid, 2.0)
-            return cost.wakeups < self.QUIET_WAKEUPS and cost.render_wakeups == 0
-        wait_for(quiet, timeout, 0)
+            seen.append(idle_cost_over(self.app.proc.pid, 2.0))
+            return seen[-1].app_wakeups < self.QUIET_WAKEUPS and seen[-1].render_wakeups == 0
+        settled, took = wait_for(quiet, timeout, 0)
+        if not settled:
+            self.record("W.settles", False, f"still awake after {took:.0f}s: {seen[-1]}")
 
     def measure_local_idle(self) -> IdleCost:
         """The editor's own idle cost on the local fixture, before any remote

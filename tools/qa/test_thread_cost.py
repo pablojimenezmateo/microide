@@ -36,6 +36,13 @@ class IdleCostTests(unittest.TestCase):
         cost = thread_cost.IdleCost("", "", 1.0)
         self.assertEqual((cost.top, cost.wakeups), ([], 0.0))
 
+    def test_the_drivers_stall_watchdog_is_not_the_apps_wakeups(self):
+        cost = thread_cost.IdleCost("10 0 0 microide\n11 0 0 stall-watchdog\nrss 1\n",
+                                    "10 0 3 microide\n11 0 20 stall-watchdog\nrss 1\n", 2.0)
+        self.assertEqual((cost.wakeups, cost.app_wakeups), (11.5, 1.5))
+        without = thread_cost.IdleCost("10 0 0 microide\nrss 1\n", "10 0 3 microide\nrss 1\n", 2.0)
+        self.assertEqual(without.app_wakeups, 1.5)
+
 
 if __name__ == "__main__":
     unittest.main()

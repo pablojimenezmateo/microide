@@ -54,6 +54,9 @@ class IdleCost:
         self.wakeups = sum(v[1] for v in by_name.values())
         # Mesa's software rasterizer threads: they wake only to draw a frame.
         self.render_wakeups = sum(v[1] for name, v in by_name.items() if name.startswith("llvmpipe"))
+        # Without the driver's own instrument in the app: its stall watchdog ticks
+        # ten times a second (MICROIDE_TRACE_STALL_MS) however idle the app is.
+        self.app_wakeups = self.wakeups - by_name.get("stall-watchdog", [0.0, 0.0])[1]
         # The busiest threads, the render threads folded into one entry.
         folded: dict[str, list[float]] = {}
         for name, (cpu, wakeups) in by_name.items():
