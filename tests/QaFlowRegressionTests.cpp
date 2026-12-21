@@ -7597,7 +7597,7 @@ void TestAPromptCaretBlinkAtScaleThreeLeavesNoColumn() {
       (void)shell.ConsumePendingRenderInvalidation();
       phase(to_lit);
       const workspace::RenderInvalidation wake = TestAccess::HandleScheduledWake(shell).redraw;
-      Expect(!wake.full && !wake.rects.empty(), "the prompt's blink names its caret's rect");
+      Expect(wake.frame && !wake.full && wake.rects.empty(), "the prompt's blink asks for a frame and names no rect");
       const workspace::WorkspaceShell::FrameToken token = shell.PrepareFrameOnce(canvas.renderer(), kWidth, kHeight);
       const workspace::RenderInvalidation prepared = shell.ConsumePendingRenderInvalidation();
       Expect(!prepared.full, "a blink does not repaint the window");

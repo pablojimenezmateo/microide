@@ -247,40 +247,79 @@ void TestWorkspaceShellCaretBlinkFreezesAfterIdleStop() {
   WorkspaceShellTestAccess::EnsureTerminalTab(shell);
 
   WorkspaceShellTestAccess::ResetCaretBlink(shell);
-  Expect(WorkspaceShellTestAccess::CaretBlinkAnimating(shell),
-         "blink should be animating right after a reset");
   Expect(WorkspaceShellTestAccess::NextCaretBlinkDelayMs(shell).has_value(),
          "blink wakes should be scheduled right after a reset");
 
   WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks() - 8000);
-  Expect(!WorkspaceShellTestAccess::CaretBlinkAnimating(shell),
-         "blink should freeze after the idle-stop threshold");
   Expect(WorkspaceShellTestAccess::CaretVisibleNow(shell),
          "caret should freeze in its visible phase after idle-stop");
   Expect(!WorkspaceShellTestAccess::NextCaretBlinkDelayMs(shell).has_value(),
          "no blink wakes should be scheduled while frozen");
 
   WorkspaceShellTestAccess::ResetCaretBlink(shell);
-  Expect(WorkspaceShellTestAccess::CaretBlinkAnimating(shell),
-         "blink should resume after reset");
   Expect(WorkspaceShellTestAccess::NextCaretBlinkDelayMs(shell).has_value(),
          "blink wakes should resume after reset");
 }
 
-void TestWorkspaceShellScheduledWakeSkipsCaretAfterIdleStop() {
-  WorkspaceShell shell;
-  WorkspaceShellTestAccess::EnsureTerminalTab(shell);
-  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+class CaretWakeFixture {
+ public:
+  CaretWakeFixture() {
+    EnsureDummySdlVideoInitialized();
+    WorkspaceShellTestAccess::EnsureTerminalTab(shell_);
+    Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell_, "editor.caret_blink.interval_ms",
+                                                              std::to_string(kIntervalMs)),
+           "a slow blink leaves room for a slow machine");
+    PaintAt(0);
+    PaintAt(0);
+  }
 
-  WorkspaceShellTestAccess::ResetCaretBlink(shell);
-  const auto active = WorkspaceShellTestAccess::HandleScheduledWake(shell);
-  Expect(active.handled && !active.redraw.full && active.redraw.SingleRectIfOnlyOne().has_value(),
-         "scheduled wake during active blink should emit a caret-rect partial redraw");
+  void PaintAt(Uint64 since_reset_ms) {
+    PutCaretAt(since_reset_ms);
+    shell_.Render(canvas_.renderer(), kWidth, kHeight);
+    (void)shell_.ConsumePendingRenderInvalidation();
+  }
 
-  WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks() - 8000);
-  const auto frozen = WorkspaceShellTestAccess::HandleScheduledWake(shell);
-  Expect(!frozen.handled,
-         "scheduled wake after blink freeze should not request any redraw");
+  workspace::RenderInvalidation WakeAt(Uint64 since_reset_ms) {
+    PutCaretAt(since_reset_ms);
+    return WorkspaceShellTestAccess::HandleScheduledWake(shell_).redraw;
+  }
+
+  static constexpr Uint64 kIntervalMs = 2000;
+  static constexpr Uint64 kIdleStopMs = 8000;
+
+ private:
+  void PutCaretAt(Uint64 since_reset_ms) {
+    WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell_, SDL_GetTicks() - since_reset_ms);
+  }
+
+  static constexpr int kWidth = 1280;
+  static constexpr int kHeight = 720;
+  SoftwareCanvas canvas_{kWidth, kHeight};
+  WorkspaceShell shell_;
+};
+
+void TestAWakeThatLeavesTheCaretAsPaintedAsksForNoFrame() {
+  CaretWakeFixture fixture;
+  Expect(!fixture.WakeAt(0).HasAnyRedraw(), "a wake while the caret shows, as painted, repaints nothing");
+  fixture.PaintAt(CaretWakeFixture::kIntervalMs);
+  Expect(!fixture.WakeAt(CaretWakeFixture::kIntervalMs).HasAnyRedraw(), "nor one while it is hidden, as painted");
+}
+
+void TestAWakeThatTurnsTheCaretAsksForAFrameAndNamesNoRect() {
+  CaretWakeFixture fixture;
+  const workspace::RenderInvalidation hides = fixture.WakeAt(CaretWakeFixture::kIntervalMs);
+  Expect(hides.frame && !hides.full && hides.rects.empty(), "the frame derives what the caret damages");
+  fixture.PaintAt(CaretWakeFixture::kIntervalMs);
+  Expect(fixture.WakeAt(0).frame, "and it shows again");
+}
+
+void TestTheCaretShowsAgainWhenItStopsBlinking() {
+  CaretWakeFixture fixture;
+  fixture.PaintAt(CaretWakeFixture::kIntervalMs);
+  Expect(fixture.WakeAt(CaretWakeFixture::kIdleStopMs).frame,
+         "the wake that ends the blink repaints a caret last painted hidden");
+  fixture.PaintAt(CaretWakeFixture::kIdleStopMs);
+  Expect(!fixture.WakeAt(CaretWakeFixture::kIdleStopMs).HasAnyRedraw(), "and then the caret rests");
 }
 
 void TestWorkspaceShellTerminalCaretCoversAWideGlyphWhole() {
@@ -3895,8 +3934,12 @@ void RegisterWorkspaceShellTerminalTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellFocusedTerminalParticipatesInCaretBlinking);
   AddTest(tests, "WorkspaceShell/CaretBlinkFreezesAfterIdleStop",
           TestWorkspaceShellCaretBlinkFreezesAfterIdleStop);
-  AddTest(tests, "WorkspaceShell/ScheduledWakeSkipsCaretAfterIdleStop",
-          TestWorkspaceShellScheduledWakeSkipsCaretAfterIdleStop);
+  AddTest(tests, "WorkspaceShell/AWakeThatLeavesTheCaretAsPaintedAsksForNoFrame",
+          TestAWakeThatLeavesTheCaretAsPaintedAsksForNoFrame);
+  AddTest(tests, "WorkspaceShell/AWakeThatTurnsTheCaretAsksForAFrameAndNamesNoRect",
+          TestAWakeThatTurnsTheCaretAsksForAFrameAndNamesNoRect);
+  AddTest(tests, "WorkspaceShell/TheCaretShowsAgainWhenItStopsBlinking",
+          TestTheCaretShowsAgainWhenItStopsBlinking);
   AddTest(tests, "WorkspaceShell/TerminalCaretDirtyRectTracksVisibleCursor",
           TestWorkspaceShellTerminalCaretDirtyRectTracksVisibleCursor);
   AddTest(tests, "WorkspaceShell/TerminalCaretCoversAWideGlyphWhole",

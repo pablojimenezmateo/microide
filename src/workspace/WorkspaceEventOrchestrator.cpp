@@ -240,26 +240,13 @@ EventResult WorkspaceWakeController::HandleScheduledWake() const {
     };
   }
 
-  if (!operations_.caret_blink_animating()) {
+  if (!operations_.caret_phase_due()) {
     util::AddPerformanceCounter(util::PerfCounterId::WorkspaceWakeReasonNone);
     return {};
   }
 
-  if (const auto caret_rect = operations_.current_caret_dirty_rect(); caret_rect.has_value()) {
-    util::AddPerformanceCounter(util::PerfCounterId::WorkspaceWakeReasonCaretBlink);
-    return EventResult{
-        .handled = true,
-        .redraw = RenderInvalidation{
-            .full = false,
-            .rects = {*caret_rect},
-        },
-    };
-  }
-
   util::AddPerformanceCounter(util::PerfCounterId::WorkspaceWakeReasonCaretBlink);
-  EventResult blink{.handled = true};
-  blink.redraw.frame = true;
-  return blink;
+  return EventResult{.handled = true, .redraw = RenderInvalidation{.frame = true}};
 }
 
 }

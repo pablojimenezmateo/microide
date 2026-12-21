@@ -85,8 +85,7 @@ class WorkspaceWakeController {
  public:
   struct Operations {
     std::function<bool(bool)> reload_plugins_if_assets_changed;
-    std::function<bool()> caret_blink_animating;
-    std::function<std::optional<SDL_FRect>()> current_caret_dirty_rect;
+    std::function<bool()> caret_phase_due;
   };
 
   explicit WorkspaceWakeController(Operations operations);

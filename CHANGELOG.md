@@ -351,6 +351,12 @@ Quick Open; and a rail badge that no longer covers its icon.
 
 ### Fixed
 
+- **The text cursor no longer vanishes when the editor sits idle.** After eight
+  seconds without input the cursor stops blinking and is meant to stay
+  visible, but if its last blink had hidden it, nothing drew it again until
+  the next key or click. Waiting in the background also no longer repaints a
+  cursor that has not changed.
+
 - **Linking again over files the host already holds sends none of them back.**
   When a mirror's sync state was gone (notes linked again after their `.sync`
   folder was removed, a remote project's state set aside) every local file was

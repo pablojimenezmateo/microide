@@ -498,8 +498,7 @@ WorkspaceWakeController WorkspaceShell::Bootstrapper::BuildWakeController() cons
               [shell](bool force_check) {
                 return shell->ReloadPluginsIfPluginAssetsChanged(force_check);
               },
-          .caret_blink_animating = [shell]() { return shell->CaretBlinkAnimating(); },
-          .current_caret_dirty_rect = [shell]() { return shell->CurrentCaretDirtyRect(); },
+          .caret_phase_due = [shell]() { return shell->CaretPhaseDue(); },
       });
 }
 

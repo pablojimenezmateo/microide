@@ -29,7 +29,8 @@ struct BetweenFrameRead {
   std::string_view owner;
 };
 
-constexpr std::array<BetweenFrameRead, 19> kBetweenFrameReads = {{
+constexpr std::array<BetweenFrameRead, 20> kBetweenFrameReads = {{
+    {"caret_visible", TextHold::Owns, ""},
     {"context_menu_rect", TextHold::Owns, ""},
     {"debug_toolbar", TextHold::Owns, ""},
     {"focus_autosave_armed", TextHold::Owns, ""},

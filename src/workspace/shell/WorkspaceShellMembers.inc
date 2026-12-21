@@ -1130,7 +1130,7 @@
   bool ShouldBlinkCaret() const;
   bool CaretBlinkEnabled() const;
   Uint64 CaretBlinkIntervalMs() const;
-  bool CaretBlinkAnimating() const;
+  bool CaretPhaseDue() const;
   bool CaretVisibleNow() const;
   std::optional<SDL_FRect> ActiveEditorCaretRect(const WorkspaceLayout& layout) const;
   std::optional<SDL_FRect> ActiveTerminalCaretRect(const WorkspaceLayout& layout) const;

@@ -64,11 +64,8 @@ void WorkspaceShell::ResetCaretBlink() {
   caret_blink_epoch_ms_ = SDL_GetTicks();
 }
 
-bool WorkspaceShell::CaretBlinkAnimating() const {
-  if (!ShouldBlinkCaret() || !CaretBlinkEnabled()) {
-    return false;
-  }
-  return (SDL_GetTicks() - caret_blink_epoch_ms_) < kCaretBlinkIdleStopMs;
+bool WorkspaceShell::CaretPhaseDue() const {
+  return CaretVisibleNow() != frame_state_.caret_visible;
 }
 
 bool WorkspaceShell::ShouldBlinkCaret() const {
