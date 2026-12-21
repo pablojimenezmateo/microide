@@ -8,6 +8,13 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-16
+
+Four built-in themes, with Soft Dark the new default, and themes you write
+yourself as files; a branch review you can step through file by file and mark,
+with comments on lines; notes, with a reading view for Markdown, findable from
+Quick Open; and a rail badge that no longer covers its icon.
+
 ### Added
 
 - **`--control=socket` starts the control channel for a driver that uses the
@@ -56,143 +63,6 @@ project (see [README](README.md)); versions track meaningful shipped work.
   versions sync replaced in the active note and opens one, read-only, beside
   the note as it is now.
 
-### Changed
-- **Notes layout.** The notes folder is one tree of folders the user owns.
-  Nothing is converted: `general/` and `projects/<project-name>-<hash>/` from
-  an earlier build are listed as folders named `general` and `projects`, and
-  are never moved or rewritten. The `Other projects` filter section is gone,
-  since every folder is searched, and the quick note `notes` lives at the root.
-- **Remote protocol 8.** A host's server can now also serve that host's own
-  notes folder, by name, and lists a file it cannot read as unreadable
-  instead of leaving it out, so a mirror keeps its copy. Client and server
-  ship together: the first connection after upgrading restarts the host's
-  server, which ends the terminals running on it.
-
-### Fixed
-
-- **A save waiting on a formatter or plugin is no longer missed when its tab
-  closes.** Closing the tab finishes the pending save first, but in a narrow
-  window the save had just finished and was not yet handed over, so it was
-  skipped and the file kept its old text.
-
-- **Undo after a save that converts line endings no longer shows the file as
-  saved.** With one file open in two tabs, saving all wrote it twice, and the
-  second write moved the saved mark to before the conversion: one undo then
-  showed a clean tab whose line endings were not the ones on disk. The tab now
-  shows as unsaved there.
-
-- **A reading view follows its Markdown file through Save As.** Saving the
-  source under another name left the reading view on the old path, reading a
-  document no tab held any more. It now shows the file under its new name, as
-  it does after a rename, and closes when the new file is not Markdown.
-
-- **Terminals closed from another machine no longer come back as new shells.**
-  Reopening a remote project restores its terminals by asking the host which
-  of them still exist. When the connection was established before the
-  terminals were restored, each one attached at once without asking, and a
-  terminal that had been closed elsewhere, or that belonged to a host server
-  since restarted, was replaced by a freshly started shell: extra tabs nobody
-  opened. A recorded terminal now always waits for the host's list.
-
-- **A file deleted or renamed in a remote project no longer comes back.** A
-  live update from the host that was read before it took the delete could
-  arrive just after it, and the old name was downloaded again (and, with
-  Move to Trash, trashed a second time when the host's own delete arrived).
-  An update the host read before it took a delete or rename now leaves that
-  path alone, for one file or a whole folder; the same name made again on
-  the host afterwards still comes down.
-- **Two large files changed on the host at once each keep their own content.**
-  In a remote project, every large download streamed into the same temporary
-  file, so when a sync and a live update each fetched one at the same time
-  the local copy of one could hold the other's bytes, or a mix, and still
-  count as up to date. Each large download now has a temporary file of its
-  own, a second download into a file in use is refused, and a failed one
-  leaves nothing behind.
-- **Undo survives a refresh of a diff against git.** When a diff with an
-  editable working-tree side was refreshed (after its own save, a commit, a
-  stage, a branch switch), its buffer was rebuilt from text and what you had
-  typed could no longer be undone. The diff now keeps its buffer whenever it
-  already holds what the refresh read.
-- **A short debug pane draws no row below its own edge.** A section left with
-  no room for a whole row still drew one, over the next section's header or
-  under the pane, and a click there reached a row that was not shown. A
-  section now shows only the rows it has room for.
-- **A remote host that asks for a sign-in at once still gets its sign-in
-  terminal.** When the host refused the key before the project was on screen,
-  the sign-in terminal was opened in the project being left and was gone once
-  the remote project showed; the status bar offered the sign-in but no
-  terminal was there. A remote project's state is now acted on only once its
-  project is the one shown.
-- **An autosave no longer converts line endings or drops what you could
-  redo.** With `editor.line_endings` or an `.editorconfig` `end_of_line` that
-  differs from the file's own endings, the first autosave converted the
-  buffer, and that conversion counted as a new edit: after an undo, Redo had
-  nothing left. An autosave now writes the buffer exactly as it is; the
-  endings are converted when you save, like the whitespace and final-newline
-  fixes. A note, which is always written as typed, keeps its endings too.
-- **A machine that was busy for a moment no longer reads a remote link as
-  faster than it is.** The receiving side acknowledged a transfer part-way
-  through reading what had piled up while it was busy, so those bytes looked
-  as if they had just arrived: a 12.5 MB/s link read as 30 MB/s, and more of
-  the transfer was let onto the link ahead of a keystroke's echo. It now
-  acknowledges once it has read everything that reached it.
-- **Replace with several carets leaves one caret.** Replacing a match from
-  find and replace (or dropping dragged text) while the editor had several
-  carets changed the text under the other carets and left them where they
-  were, sometimes past the end of their line or of the file. An edit of one
-  range now leaves the one caret at its end; undo brings the others back.
-- **Clicking the tab of the project already shown no longer cancels what is
-  loading.** It ran the clean-up for leaving a project, which cancelled every
-  file read in flight: a file still opening, and the check that follows a
-  change on disk, so an unedited tab could keep showing the old content of a
-  file that had changed underneath it.
-- **Alt+Esc in a terminal sends ESC ESC, as xterm does.** Programs that read
-  Meta-Esc, such as emacs or readline's completion, now see it; before, the
-  terminal sent a lone ESC and dropped the Alt.
-- **Scrolling an editor one way no longer repaints the other scrollbar.** A
-  pane's scrollbars were keyed on everything about the pane, so each vertical
-  scroll repainted an unchanged horizontal scrollbar, and the reverse.
-- **A pane whose only file is gone no longer comes back empty.** Restoring a
-  session closed the tabs of files deleted since, but kept their pane, empty,
-  beside the others.
-- **Turning off Restore Session on Launch no longer loses unsaved text or
-  project settings.** Quitting keeps unsaved text for the next start without
-  asking, but with the setting off the next start dropped it, after a crash
-  as well, and opened its folder without the project's own settings, review
-  marks and commit draft, which the next save then wrote away. Now the setting
-  decides only whether the last projects, tabs and layout come back: a project
-  holding unsaved text reopens with it, and a project's settings always apply.
-- **Reopening a remote project on another machine no longer brings back
-  terminals that were closed.** A host terminal recorded by this machine's
-  last session is reopened only when the host still lists it. One closed from
-  another machine is not reopened, and neither is one whose host server
-  restarted after the project got newer terminals: those newer terminals come
-  back instead. Only when the project has no terminal on the host does a
-  recorded one start a fresh shell. The host's row says how many were not
-  reopened and why. A link that drops and comes back loses no terminal.
-- **Replacing a file is crash-safe on filesystems that refuse hard links.**
-  Renaming or creating a file over an existing one through the file tree, or
-  through a remote project's mirror, swaps the new file in in one step where
-  hard links are refused (as on Android). Before, a crash at the wrong moment
-  could leave no file under that name, only a hidden copy of the old one.
-- **Merging a remote file after Keep Local.** Keeping the local side of a
-  remote file did not keep that text as the version both sides start from, so
-  the next change on both sides could not be merged: Merge said the version
-  was not kept, and in a synced notes folder the change became a conflict
-  copy.
-- **A file deleted or renamed in a remote project no longer comes back.** A
-  sync that ran at the moment of the delete or rename could take the file
-  for one removed outside microide and fetch it again from the host.
-
-## [3.1.0] - 2026-12-16
-
-Four built-in themes, with Soft Dark the new default, and themes you write
-yourself as files; a branch review you can step through file by file and mark,
-with comments on lines; notes, with a reading view for Markdown, findable from
-Quick Open; and a rail badge that no longer covers its icon.
-
-### Added
-
 - **Notes.** A Notes place on the rail keeps Markdown notes for each project
   and General ones for none, outside every repository, under
   `~/.local/share/microide/notes/` (`general/` and
@@ -226,42 +96,18 @@ Quick Open; and a rail badge that no longer covers its icon.
   Not in it: selecting or copying text, find, keyboard link navigation,
   scrolling the source from the view, a proportional font, export.
 
-### Fixed
-
-- **A rail badge no longer covers its icon.** A two-digit count, and on
-  Changes even a one-digit one, painted over the top of the icon; the badge
-  now sits above the icon's first drawn row.
-- **A Settings or Keyboard Shortcuts tab's path row reads its title.** It
-  read "Welcome".
-- **A host named after a word in an error is not an install failure.** The
-  welcome page and the banner decided "install failed" by finding "install"
-  in the error text; the connection now reports it.
-- **A terminal alert in an unfocused window posts its own notification.**
-  A bell, an OSC 9 / 777 notification or an agent waiting for you posts a
-  desktop notification titled with the project and the terminal, with the
-  program's text ("Rang the bell" for a bare bell). The window no longer
-  flashes, so GNOME's "“Untitled — microide — microide” is ready" notice is
-  gone.
-
-- **A host terminal from an older server no longer freezes the window.** 3.0.0
-  changed what a host terminal sends without changing the protocol version, so
-  it kept using a host server from before that change, read every terminal
-  update from it as malformed, and hung the whole window while dropping the
-  connection.
-- **A host server too old to talk to installs a new one.** When the host's
-  server refused the connection as incompatible, microide showed its refusal,
-  worded from the server's side ("this microide 2.12.0 is too old"), instead
-  of installing a matching server. It installs one now, and names its own
-  release to the host.
-
-- **Remote: a project with a file larger than 256 MB no longer drops its
-  connection in a loop.** The host server read such a file into its send queue
-  as fast as the disk gave it, with nothing holding it to the link's pace, so
-  the queue hit its 256 MB bound, the server closed the connection as "the
-  peer stopped reading", and the reconnect started the same file again. The
-  server now waits for the link to drain before it reads on.
-
 ### Changed
+
+- **Notes layout.** The notes folder is one tree of folders the user owns.
+  Nothing is converted: `general/` and `projects/<project-name>-<hash>/` from
+  an earlier build are listed as folders named `general` and `projects`, and
+  are never moved or rewritten. The `Other projects` filter section is gone,
+  since every folder is searched, and the quick note `notes` lives at the root.
+- **Remote protocol 8.** A host's server can now also serve that host's own
+  notes folder, by name, and lists a file it cannot read as unreadable
+  instead of leaving it out, so a mirror keeps its copy. Client and server
+  ship together: the first connection after upgrading restarts the host's
+  server, which ends the terminals running on it.
 
 - **A review is something you step through.** A branch review, a review since
   a checkpoint and a commit review each name themselves in their diff header,
@@ -492,6 +338,156 @@ Quick Open; and a rail badge that no longer covers its icon.
   its path, branch and host, and recent files only when there are any.
 - **Sharp at 2x.** Glyph strokes are `max(1, round(scale))` device pixels
   and hairlines stay one device pixel.
+
+### Fixed
+
+- **A save waiting on a formatter or plugin is no longer missed when its tab
+  closes.** Closing the tab finishes the pending save first, but in a narrow
+  window the save had just finished and was not yet handed over, so it was
+  skipped and the file kept its old text.
+
+- **Undo after a save that converts line endings no longer shows the file as
+  saved.** With one file open in two tabs, saving all wrote it twice, and the
+  second write moved the saved mark to before the conversion: one undo then
+  showed a clean tab whose line endings were not the ones on disk. The tab now
+  shows as unsaved there.
+
+- **A reading view follows its Markdown file through Save As.** Saving the
+  source under another name left the reading view on the old path, reading a
+  document no tab held any more. It now shows the file under its new name, as
+  it does after a rename, and closes when the new file is not Markdown.
+
+- **Terminals closed from another machine no longer come back as new shells.**
+  Reopening a remote project restores its terminals by asking the host which
+  of them still exist. When the connection was established before the
+  terminals were restored, each one attached at once without asking, and a
+  terminal that had been closed elsewhere, or that belonged to a host server
+  since restarted, was replaced by a freshly started shell: extra tabs nobody
+  opened. A recorded terminal now always waits for the host's list.
+
+- **A file deleted or renamed in a remote project no longer comes back.** A
+  live update from the host that was read before it took the delete could
+  arrive just after it, and the old name was downloaded again (and, with
+  Move to Trash, trashed a second time when the host's own delete arrived).
+  An update the host read before it took a delete or rename now leaves that
+  path alone, for one file or a whole folder; the same name made again on
+  the host afterwards still comes down.
+- **Two large files changed on the host at once each keep their own content.**
+  In a remote project, every large download streamed into the same temporary
+  file, so when a sync and a live update each fetched one at the same time
+  the local copy of one could hold the other's bytes, or a mix, and still
+  count as up to date. Each large download now has a temporary file of its
+  own, a second download into a file in use is refused, and a failed one
+  leaves nothing behind.
+- **Undo survives a refresh of a diff against git.** When a diff with an
+  editable working-tree side was refreshed (after its own save, a commit, a
+  stage, a branch switch), its buffer was rebuilt from text and what you had
+  typed could no longer be undone. The diff now keeps its buffer whenever it
+  already holds what the refresh read.
+- **A short debug pane draws no row below its own edge.** A section left with
+  no room for a whole row still drew one, over the next section's header or
+  under the pane, and a click there reached a row that was not shown. A
+  section now shows only the rows it has room for.
+- **A remote host that asks for a sign-in at once still gets its sign-in
+  terminal.** When the host refused the key before the project was on screen,
+  the sign-in terminal was opened in the project being left and was gone once
+  the remote project showed; the status bar offered the sign-in but no
+  terminal was there. A remote project's state is now acted on only once its
+  project is the one shown.
+- **An autosave no longer converts line endings or drops what you could
+  redo.** With `editor.line_endings` or an `.editorconfig` `end_of_line` that
+  differs from the file's own endings, the first autosave converted the
+  buffer, and that conversion counted as a new edit: after an undo, Redo had
+  nothing left. An autosave now writes the buffer exactly as it is; the
+  endings are converted when you save, like the whitespace and final-newline
+  fixes. A note, which is always written as typed, keeps its endings too.
+- **A machine that was busy for a moment no longer reads a remote link as
+  faster than it is.** The receiving side acknowledged a transfer part-way
+  through reading what had piled up while it was busy, so those bytes looked
+  as if they had just arrived: a 12.5 MB/s link read as 30 MB/s, and more of
+  the transfer was let onto the link ahead of a keystroke's echo. It now
+  acknowledges once it has read everything that reached it.
+- **Replace with several carets leaves one caret.** Replacing a match from
+  find and replace (or dropping dragged text) while the editor had several
+  carets changed the text under the other carets and left them where they
+  were, sometimes past the end of their line or of the file. An edit of one
+  range now leaves the one caret at its end; undo brings the others back.
+- **Clicking the tab of the project already shown no longer cancels what is
+  loading.** It ran the clean-up for leaving a project, which cancelled every
+  file read in flight: a file still opening, and the check that follows a
+  change on disk, so an unedited tab could keep showing the old content of a
+  file that had changed underneath it.
+- **Alt+Esc in a terminal sends ESC ESC, as xterm does.** Programs that read
+  Meta-Esc, such as emacs or readline's completion, now see it; before, the
+  terminal sent a lone ESC and dropped the Alt.
+- **Scrolling an editor one way no longer repaints the other scrollbar.** A
+  pane's scrollbars were keyed on everything about the pane, so each vertical
+  scroll repainted an unchanged horizontal scrollbar, and the reverse.
+- **A pane whose only file is gone no longer comes back empty.** Restoring a
+  session closed the tabs of files deleted since, but kept their pane, empty,
+  beside the others.
+- **Turning off Restore Session on Launch no longer loses unsaved text or
+  project settings.** Quitting keeps unsaved text for the next start without
+  asking, but with the setting off the next start dropped it, after a crash
+  as well, and opened its folder without the project's own settings, review
+  marks and commit draft, which the next save then wrote away. Now the setting
+  decides only whether the last projects, tabs and layout come back: a project
+  holding unsaved text reopens with it, and a project's settings always apply.
+- **Reopening a remote project on another machine no longer brings back
+  terminals that were closed.** A host terminal recorded by this machine's
+  last session is reopened only when the host still lists it. One closed from
+  another machine is not reopened, and neither is one whose host server
+  restarted after the project got newer terminals: those newer terminals come
+  back instead. Only when the project has no terminal on the host does a
+  recorded one start a fresh shell. The host's row says how many were not
+  reopened and why. A link that drops and comes back loses no terminal.
+- **Replacing a file is crash-safe on filesystems that refuse hard links.**
+  Renaming or creating a file over an existing one through the file tree, or
+  through a remote project's mirror, swaps the new file in in one step where
+  hard links are refused (as on Android). Before, a crash at the wrong moment
+  could leave no file under that name, only a hidden copy of the old one.
+- **Merging a remote file after Keep Local.** Keeping the local side of a
+  remote file did not keep that text as the version both sides start from, so
+  the next change on both sides could not be merged: Merge said the version
+  was not kept, and in a synced notes folder the change became a conflict
+  copy.
+- **A file deleted or renamed in a remote project no longer comes back.** A
+  sync that ran at the moment of the delete or rename could take the file
+  for one removed outside microide and fetch it again from the host.
+
+- **A rail badge no longer covers its icon.** A two-digit count, and on
+  Changes even a one-digit one, painted over the top of the icon; the badge
+  now sits above the icon's first drawn row.
+- **A Settings or Keyboard Shortcuts tab's path row reads its title.** It
+  read "Welcome".
+- **A host named after a word in an error is not an install failure.** The
+  welcome page and the banner decided "install failed" by finding "install"
+  in the error text; the connection now reports it.
+- **A terminal alert in an unfocused window posts its own notification.**
+  A bell, an OSC 9 / 777 notification or an agent waiting for you posts a
+  desktop notification titled with the project and the terminal, with the
+  program's text ("Rang the bell" for a bare bell). The window no longer
+  flashes, so GNOME's "“Untitled — microide — microide” is ready" notice is
+  gone.
+
+- **A host terminal from an older server no longer freezes the window.** 3.0.0
+  changed what a host terminal sends without changing the protocol version, so
+  it kept using a host server from before that change, read every terminal
+  update from it as malformed, and hung the whole window while dropping the
+  connection.
+- **A host server too old to talk to installs a new one.** When the host's
+  server refused the connection as incompatible, microide showed its refusal,
+  worded from the server's side ("this microide 2.12.0 is too old"), instead
+  of installing a matching server. It installs one now, and names its own
+  release to the host.
+
+- **Remote: a project with a file larger than 256 MB no longer drops its
+  connection in a loop.** The host server read such a file into its send queue
+  as fast as the disk gave it, with nothing holding it to the link's pace, so
+  the queue hit its 256 MB bound, the server closed the connection as "the
+  peer stopped reading", and the reconnect started the same file again. The
+  server now waits for the link to drain before it reads on.
+
 ## [3.0.1] - 2026-12-09
 
 A day of fixes from the continuous soak on v3.0.0: stale and needless paint in
