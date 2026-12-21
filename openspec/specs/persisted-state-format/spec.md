@@ -46,7 +46,7 @@ A project session SHALL carry the unsaved text of every loaded file buffer, whic
 
 ### Requirement: Unsaved text comes back whether or not the session is restored
 
-`session.restore_on_launch` SHALL decide only whether a launch reopens the last run's projects, tabs and layout. With it off, a launch SHALL still restore the session of every project of the last run that holds unsaved text, and of the window with no project when that holds unsaved text; a project opened without restoring its session SHALL still restore it when it holds unsaved text, and SHALL apply its stored project settings. Safe mode restores nothing.
+`session.restore_on_launch` SHALL decide only whether a launch reopens the last run's projects, tabs and layout. With it off, a launch SHALL still restore the session of every project of the last run that holds unsaved text, and of the window with no project when that holds unsaved text; a project opened without restoring its session SHALL still restore it when it holds unsaved text, and SHALL apply its stored project settings. Safe mode restores nothing, and SHALL NOT write a record it did not read: the workspace session, the session of the window with no project, and the settings, session and debug state of a project it opened without restoring. A project whose session the user restores during a safe-mode run is saved as in any other run. A quit that would lose unsaved text because its project's session is not written SHALL ask first.
 
 #### Scenario: A crash with session restore off
 - **WHEN** `session.restore_on_launch` is off, a buffer of a project is unsaved, and the editor is killed after the crash-safety flush and started again in another folder
@@ -72,6 +72,11 @@ A project session SHALL carry the unsaved text of every loaded file buffer, whic
 - **WHEN** no project is open and a tab the window holds (a compare of two files) has unsaved text
 - **THEN** that text SHALL be staged as in a project, in a session record of the window's own (`no-project-session`, beside `workspace-session`)
 - **AND** the record SHALL be written before a project opens over the window, and restored whenever the window is left with no project: at a launch that opens none, and when the last project closes
+
+#### Scenario: Safe mode leaves the stored work alone
+- **GIVEN** a stored project with unsaved text
+- **WHEN** it is opened with `--safe-mode`, edited, and the window quits
+- **THEN** the next normal launch brings back the stored projects and that unsaved text
 
 ### Requirement: A merge's typed result is staged with its conflicts
 

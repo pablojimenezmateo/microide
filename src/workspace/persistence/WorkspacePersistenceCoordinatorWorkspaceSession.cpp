@@ -102,7 +102,8 @@ bool PersistenceCoordinator::RestoreWorkspaceSession(StoredWorkspace restore) {
 
 void PersistenceCoordinator::SaveWorkspaceSession() const {
   const std::filesystem::path session_path = WorkspaceSessionStatePath();
-  if (session_path.empty() || operations_.persistence_service == nullptr) {
+  const bool unread = operations_.workspace_session_unread && operations_.workspace_session_unread();
+  if (session_path.empty() || unread || operations_.persistence_service == nullptr) {
     return;
   }
 

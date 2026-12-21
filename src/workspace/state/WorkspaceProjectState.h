@@ -848,6 +848,7 @@ struct ProjectWorkspaceState {
   bool initialized = false;
   bool restore_persistence_on_activate = false;
   bool root_missing = false;
+  bool stored_records_unread = false;
   project::DirectoryTree directory_tree;
   mutable FileIconRenderCache file_icon_cache;
   project::FileIndex file_index;

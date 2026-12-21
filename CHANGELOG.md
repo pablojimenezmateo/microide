@@ -351,6 +351,12 @@ Quick Open; and a rail badge that no longer covers its icon.
 
 ### Fixed
 
+- **Safe mode no longer overwrites your saved work.** Opening a project with
+  `--safe-mode` starts it empty, and that empty state then replaced the
+  project's stored settings, tabs and unsaved text, the list of open projects,
+  and unsaved text that belonged to no project. Safe mode now leaves alone
+  everything it did not read, and asks before quitting with unsaved text.
+
 - **The text cursor no longer vanishes when the editor sits idle.** After eight
   seconds without input the cursor stops blinking and is meant to stay
   visible, but if its last blink had hidden it, nothing drew it again until

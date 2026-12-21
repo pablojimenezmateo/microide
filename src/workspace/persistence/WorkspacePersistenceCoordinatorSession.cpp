@@ -664,12 +664,11 @@ void PersistenceCoordinator::RestoreSessionLayout(
 void PersistenceCoordinator::SaveSessionState() {
   operations_.sync_active_editor_tab();
 
+  auto& state = CurrentProjectState();
   const std::filesystem::path session_path = SessionStatePath();
-  if (session_path.empty()) {
+  if (session_path.empty() || state.stored_records_unread) {
     return;
   }
-
-  auto& state = CurrentProjectState();
 
   PersistedProjectSessionState persisted_session;
   persisted_session.sidebar_visible = state.sidebar.visible;

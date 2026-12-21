@@ -221,6 +221,7 @@ void WorkspaceShell::ResetTransientInteractionState() {
 
 void WorkspaceShell::ResetCurrentProjectStateStorage() {
   context_.ResetCurrentProjectStateStorage();
+  context_.current_project_state.stored_records_unread = startup_options_.safe_mode;
   settings_store_.BindActiveProject(&context_.current_project_state.settings);
   ResetTransientInteractionState();
 }
@@ -325,6 +326,7 @@ bool WorkspaceShell::InitializeCurrentProject(const project::ProjectId& id,
     ApplyEditorPreferences(context_.current_project_state.focused_group().welcome_surface.viewport);
   }
   const bool stored_state_applies = restore_persistence || !startup_options_.safe_mode;
+  context_.current_project_state.stored_records_unread = !stored_state_applies;
   if (stored_state_applies) {
     util::PerformanceTrace::Scope scope(
         "WorkspaceShell::InitializeCurrentProject::RestoreConfigState");

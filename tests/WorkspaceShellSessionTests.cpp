@@ -3250,6 +3250,103 @@ struct LaunchWithSessionRestoreOff {
   }
 };
 
+void LaunchInSafeMode(WorkspaceShell& shell, const std::filesystem::path& root) {
+  workspace::WorkspaceStartupOptions options;
+  options.safe_mode = true;
+  shell.SetStartupOptions(std::move(options));
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(shell.Initialize(root), "a safe-mode launch");
+}
+
+void TestSafeModeLeavesWhatWasStoredForTheNextLaunch() {
+  const LaunchWithSessionRestoreOff launch;
+  {
+    WorkspaceShell shell;
+    launch.TypeInTheEditedProject(shell);
+    launch.CrashWithTheSessionStaged(shell);
+  }
+  {
+    WorkspaceShell safe;
+    LaunchInSafeMode(safe, launch.edited_root);
+    WorkspaceShellTestAccess::OpenFile(safe, launch.edited_file);
+    Expect(!WorkspaceShellTestAccess::ActiveEditor(safe).dirty(), "safe mode shows the file, not the stored text");
+    Expect(WorkspaceShellTestAccess::HandleTextInput(safe, "typed in safe mode "), "an edit in safe mode");
+    WorkspaceShellTestAccess::SaveConfigState(safe);
+    launch.CrashWithTheSessionStaged(safe);
+    safe.Shutdown();
+  }
+  WorkspaceShell relaunched;
+  WorkspaceShellTestAccess::SetWindowSize(relaunched, 1280, 720);
+  Expect(relaunched.Initialize({}), "the next normal launch");
+  launch.ExpectTheUnsavedTextIsBack(relaunched, "after a safe-mode run");
+}
+
+void TestSafeModeLeavesTheUnsavedTextOfNoProject() {
+  const LooseDiffWithNoProject loose;
+  {
+    WorkspaceShell shell;
+    loose.EditTheRightSide(shell);
+    WorkspaceShellTestAccess::FlushSessionStateForCrashSafety(shell);
+  }
+  {
+    WorkspaceShell safe;
+    LaunchInSafeMode(safe, {});
+    WorkspaceShellTestAccess::FlushSessionStateForCrashSafety(safe);
+    safe.Shutdown();
+  }
+  WorkspaceShell relaunched;
+  WorkspaceShellTestAccess::SetWindowSize(relaunched, 1280, 720);
+  Expect(relaunched.Initialize({}), "the next normal launch");
+  loose.ExpectTheUnsavedTextIsBack(relaunched, "after a safe-mode run");
+}
+
+void TestQuittingSafeModeAsksAboutTextNoSessionKeeps() {
+  const LaunchWithSessionRestoreOff launch;
+  WorkspaceShell safe;
+  LaunchInSafeMode(safe, launch.edited_root);
+  WorkspaceShellTestAccess::OpenFile(safe, launch.edited_file);
+  Expect(WorkspaceShellTestAccess::HandleTextInput(safe, "unsaved "), "an edit in safe mode");
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(safe, launch.clean_root, false, false), "a second project in front");
+  safe.RequestQuit();
+  Expect(WorkspaceShellTestAccess::DirtyPromptVisible(safe) && !safe.ConsumeQuitRequested(),
+         "the quit waits for an answer about the project behind");
+  safe.RequestQuit(true);
+  Expect(!WorkspaceShellTestAccess::DirtyPromptVisible(safe) && safe.ConsumeQuitRequested(),
+         "a termination signal does not wait");
+}
+
+void TestAQuitWhoseSessionKeepsTheTextDoesNotAsk() {
+  const LaunchWithSessionRestoreOff launch;
+  WorkspaceShell shell;
+  launch.TypeInTheEditedProject(shell);
+  shell.RequestQuit();
+  Expect(!WorkspaceShellTestAccess::DirtyPromptVisible(shell) && shell.ConsumeQuitRequested(),
+         "the session keeps the text");
+}
+
+void TestAProjectRestoredDuringASafeModeRunIsSaved() {
+  const LaunchWithSessionRestoreOff launch;
+  {
+    WorkspaceShell shell;
+    launch.OpenWithOneFile(shell, launch.edited_root, launch.edited_file);
+    launch.CrashWithTheSessionStaged(shell);
+  }
+  {
+    WorkspaceShell safe;
+    LaunchInSafeMode(safe, {});
+    Expect(WorkspaceShellTestAccess::OpenProjectTab(safe, launch.edited_root, true, false), "opened with its session");
+    WorkspaceShellTestAccess::OpenFile(safe, launch.edited_file);
+    Expect(WorkspaceShellTestAccess::HandleTextInput(safe, "unsaved "), "an edit");
+    safe.RequestQuit();
+    Expect(!WorkspaceShellTestAccess::DirtyPromptVisible(safe), "its session keeps the text, so nothing asks");
+    safe.Shutdown();
+  }
+  WorkspaceShell relaunched;
+  WorkspaceShellTestAccess::SetWindowSize(relaunched, 1280, 720);
+  Expect(relaunched.Initialize({}), "the next normal launch");
+  launch.ExpectTheUnsavedTextIsBack(relaunched, "after the project was restored in safe mode");
+}
+
 void TestWorkspaceShellUnsavedTextComesBackAtALaunchThatDoesNotRestoreTheSession() {
   const LaunchWithSessionRestoreOff launch;
   {
@@ -5403,6 +5500,16 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellADiffsUnsavedTextWithNoProjectComesBackAtAFirstLaunch);
   AddTest(tests, "WorkspaceShell/ADiffsUnsavedTextWithNoProjectOutlivesAProjectOpenedOverIt",
           TestWorkspaceShellADiffsUnsavedTextWithNoProjectOutlivesAProjectOpenedOverIt);
+  AddTest(tests, "WorkspaceShell/SafeModeLeavesWhatWasStoredForTheNextLaunch",
+          TestSafeModeLeavesWhatWasStoredForTheNextLaunch);
+  AddTest(tests, "WorkspaceShell/SafeModeLeavesTheUnsavedTextOfNoProject",
+          TestSafeModeLeavesTheUnsavedTextOfNoProject);
+  AddTest(tests, "WorkspaceShell/QuittingSafeModeAsksAboutTextNoSessionKeeps",
+          TestQuittingSafeModeAsksAboutTextNoSessionKeeps);
+  AddTest(tests, "WorkspaceShell/AQuitWhoseSessionKeepsTheTextDoesNotAsk",
+          TestAQuitWhoseSessionKeepsTheTextDoesNotAsk);
+  AddTest(tests, "WorkspaceShell/AProjectRestoredDuringASafeModeRunIsSaved",
+          TestAProjectRestoredDuringASafeModeRunIsSaved);
   AddTest(tests, "WorkspaceShell/UnsavedTextComesBackAtALaunchThatDoesNotRestoreTheSession",
           TestWorkspaceShellUnsavedTextComesBackAtALaunchThatDoesNotRestoreTheSession);
   AddTest(tests, "WorkspaceShell/UnsavedTextComesBackInANamedProjectThatDoesNotRestoreItsSession",

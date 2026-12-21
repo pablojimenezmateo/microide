@@ -31,6 +31,10 @@ Start without loading the Lua plugin runtime.
 .TP
 .B --safe-mode
 Start without plugins and without restoring the previous session.
+What it did not restore it does not overwrite: the stored projects, their
+settings and their unsaved text are there at the next normal start, and the
+settings, tabs and unsaved text of a safe-mode run are not kept. Quitting with
+unsaved text asks first.
 .TP
 .B --control
 Force-start the control channel and mirror every response/event to stdout as

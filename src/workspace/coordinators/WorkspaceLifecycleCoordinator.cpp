@@ -362,7 +362,7 @@ LifecycleCoordinator& WorkspaceShell::MakeLifecycleCoordinator() {
                 for (std::size_t i = 0; i < context_.project_catalog.entries.size(); ++i) {
                   ProjectWorkspaceState* state = context_.project_catalog.entries[i].get();
                   if (i == context_.project_catalog.active_index || state == nullptr ||
-                      !state->host_terminals_unrecorded) {
+                      !state->host_terminals_unrecorded || state->stored_records_unread) {
                     continue;
                   }
                   if (MakePersistenceCoordinator().SaveTerminalLayout(
@@ -406,6 +406,18 @@ void WorkspaceShell::RequestQuit(bool forced) {
   SettleTabIoBeforeTeardown(save_formatter_service_, file_io_, context_.current_project_state.root);
   if (forced && context_.prompts.dirty_visible) {
     DismissDirtyPrompt(false);
+  }
+  const auto loses_text = [this](std::size_t index) {
+    const ProjectWorkspaceState* state = ProjectCatalogEntry(index);
+    return state != nullptr && state->stored_records_unread && !DirtyEditorGroupTabsForProject(index).empty();
+  };
+  bool quit_loses_text = context_.current_project_state.stored_records_unread && !DirtyEditorGroupTabs().empty();
+  for (std::size_t i = 0; i < context_.project_catalog.entries.size(); ++i) {
+    quit_loses_text = quit_loses_text || (i != context_.project_catalog.active_index && loses_text(i));
+  }
+  if (quit_loses_text && !forced && !context_.prompts.dirty_visible) {
+    ShowDirtyPromptForQuit();
+    return;
   }
   MakeLifecycleCoordinator().RequestQuit();
 }

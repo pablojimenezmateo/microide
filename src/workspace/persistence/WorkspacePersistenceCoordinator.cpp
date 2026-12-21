@@ -93,6 +93,7 @@ PersistenceCoordinator& WorkspaceShell::MakePersistenceCoordinator() {
                   glue_->remote_host_service->SessionSaved(context_.current_project_state.root, session);
                 }
               },
+          .workspace_session_unread = [this]() { return startup_options_.safe_mode; },
           .host_view_collapsed =
               [this]() {
                 return glue_->remote_host_service != nullptr

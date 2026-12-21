@@ -210,7 +210,8 @@ void WorkspaceShell::RefreshStatusBar() {
   if (startup_options_.safe_mode) {
     startup_mode_text = "Safe mode";
     startup_mode_tooltip =
-        "Plugins disabled; workspace/session restore skipped at startup";
+        "Plugins are off and nothing was restored. What was stored for the projects opened here, unsaved text "
+        "included, is left as it was: their settings, tabs and unsaved text of this run are not kept";
   } else if (startup_options_.disable_plugins) {
     startup_mode_text = "Plugins off";
     startup_mode_tooltip = "User-scope plugins and plugin syntax are disabled";

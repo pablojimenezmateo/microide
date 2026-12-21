@@ -227,7 +227,7 @@ bool PersistenceCoordinator::RestoreConfigState() {
 
 void PersistenceCoordinator::SaveConfigState() const {
   const auto& state = CurrentProjectState();
-  if (state.root.empty()) {
+  if (state.root.empty() || state.stored_records_unread) {
     return;
   }
 

@@ -43,6 +43,7 @@ class PersistenceCoordinator {
     std::function<bool()> debugger_enabled;
     std::function<TerminalLayoutRecord()> capture_terminal_layout;
     std::function<void(const PersistedProjectSessionState&)> session_saved;
+    std::function<bool()> workspace_session_unread;
     std::function<std::vector<std::string>()> host_view_collapsed;
     std::function<void(const std::vector<std::string>&)> restore_host_view_collapsed;
   };
