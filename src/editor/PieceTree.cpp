@@ -353,6 +353,14 @@ void PieceTree::CopyRange(std::uint32_t pos, std::uint32_t length, std::string& 
 }
 
 std::string_view PieceTree::PieceFrom(std::uint32_t pos) const {
+  if (walk_valid_) {
+    const Node& node = nodes_[walk_node_];
+    if (pos >= walk_base_ && pos < walk_base_ + node.length) {
+      const std::uint32_t within = pos - walk_base_;
+      return std::string_view(BufferOf(node.buffer).data() + node.start + within,
+                              node.length - within);
+    }
+  }
   NodeId id = root_;
   while (id != kNull) {
     const Node& node = nodes_[id];
@@ -396,14 +404,6 @@ std::string_view PieceTree::LineView(std::size_t index) const {
       (index + 1 < line_count_) ? LineStartByteMemoized(index + 1) - 1 : ByteSize();
   const std::uint32_t length = end - start;
 
-  if (walk_valid_ && length != 0) {
-    const Node& node = nodes_[walk_node_];
-    if (start >= walk_base_ && start + length <= walk_base_ + node.length) {
-      return std::string_view(BufferOf(node.buffer).data() + node.start + (start - walk_base_),
-                              length);
-    }
-  }
-
   bool ok = false;
   const std::string_view view = TryViewRange(start, length, ok);
   if (ok) return view;
@@ -429,13 +429,6 @@ std::string_view PieceTree::LineWindow(std::size_t index, std::size_t byte_start
       static_cast<std::uint32_t>(std::min<std::size_t>(byte_len, line_length - byte_start));
   if (length == 0) return {};
 
-  if (walk_valid_) {
-    const Node& node = nodes_[walk_node_];
-    if (start >= walk_base_ && start + length <= walk_base_ + node.length) {
-      return std::string_view(BufferOf(node.buffer).data() + node.start + (start - walk_base_),
-                              length);
-    }
-  }
   bool ok = false;
   const std::string_view view = TryViewRange(start, length, ok);
   if (ok) return view;
