@@ -85,6 +85,8 @@ tools/run-checks.sh qa-remote   # -> /tmp/microide-qa-remote.log (remote-project
 tools/run-checks.sh qa-wayland  # -> /tmp/microide-qa-wayland.log (the GUI QA suite on headless weston at scale 2; input over the control channel's pointer/key)
 tools/run-checks.sh qa-scale    # -> /tmp/microide-qa-scale.log (scale-sensitive scenarios + a layout monkey at ui.scale 1.25 and 1.75)
 tools/run-checks.sh wake-race   # -> /tmp/microide-wake-race.log (SDL's lost wake under contention, with and without LostWakeRelay)
+tools/run-checks.sh mobile-tests   # -> /tmp/microide-mobile-tests.log (the phone bridge's tests on Linux; the default build's ctest does not run them)
+tools/run-checks.sh local          # tests + mobile-tests + perf-tests: every test binary a lane turn runs, unsanitized; run it before handing over a sha
 tools/run-checks.sh android-build  # -> /tmp/microide-android-build.log (the phone bridge's ssh tests on Linux, then the Android app assembled and linted; not in `all`; dev-docs/platform/android-dev-setup.md)
 tools/run-checks.sh mutation    # -> /tmp/microide-mutation.log (every mutant of the soak's oracles killed; tools/qa/mutation-test.sh --only <Class.method> for one function)
 tools/check-invariants-bite.sh  # every recorded negative control (tools/negative-controls/) must make its check fail

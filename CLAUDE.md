@@ -91,8 +91,11 @@ ctest --test-dir build -R _tests_shard --output-on-failure -j$(nproc)
   target ctest invokes. ccache and ld.lld are used automatically when installed.
 - `tools/run-checks.sh <lane>` tees to `/tmp/microide-<lane>.log` (or
   `$MICROIDE_LOG_DIR`); read the log instead of rerunning. Lanes: `tests`, `asan`,
-  `ubsan`, `tsan`, `perf-tests` (arms the allocation counters -- run after touching a
-  render, view-model or presentation hot path), `perf-canary` (proves the perf gate
+  `ubsan`, `tsan`, `perf-tests` (arms the allocation counters and runs the perf
+  harness's own ctests -- run after touching a render, view-model or presentation hot
+  path), `mobile-tests` (the phone bridge's tests on Linux -- run after touching the
+  terminal or remote kernel), `local` (`tests` + `mobile-tests` + `perf-tests`: run it
+  before handing over a sha), `perf-canary` (proves the perf gate
   can fail), `clang-build` (second compiler, warnings as errors -- run after adding a
   source to a curated target list), `hardened` (`_GLIBCXX_ASSERTIONS`), `tidy`, `qa`
   (GUI QA on Xvfb with the redraw verifier -- run after touching damage, redraw,

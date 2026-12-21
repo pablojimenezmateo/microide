@@ -366,19 +366,38 @@ check_fuzz() {
 # dev-docs/platform/android-dev-setup.md (ANDROID_HOME and JAVA_HOME default to it)
 # and an sshd: MICROIDE_TEST_SSHD, else the one `tools/qa/local-sshd.sh unpack`
 # unpacks. Not part of `all` yet; the emulator flows are `android-qa`.
-check_android_build() {
+# The phone bridge's own tests on Linux: libmicroide_mobile with its pinned libssh
+# and OpenSSL against a private sshd. The default build leaves the bridge out
+# (MICROIDE_MOBILE_BRIDGE is OFF), so its ctest never runs them: a change to the
+# terminal or remote kernel the phone shares can break them with `tests` green.
+# One script for the `mobile-tests` lane and for `android-build`, which goes on to
+# assemble the app.
+mobile_tests_script() {
   local build_dir="build/microide-mobile"
+  printf '%s\n' \
+    'sshd="${MICROIDE_TEST_SSHD:-$(tools/qa/local-sshd.sh unpack | tail -n1)}"' \
+    "cmake -S . -B $build_dir -DMICROIDE_MOBILE_BRIDGE=ON -DMICROIDE_MOBILE_SSH_JOBS=$JOBS" \
+    "cmake --build $build_dir -j$JOBS --target microide_mobile_tests" \
+    "env -u MICROIDE_SERVER_SOCKET_DIR -u MICROIDE_TERMINAL_HANDLE MICROIDE_TEST_SSHD=\"\$sshd\" $build_dir/microide/microide_mobile_tests"
+}
+
+check_mobile_tests() {
+  local log="${LOG_DIR}/microide-mobile-tests.log"
+  run_logged "$log" bash -c "set -e
+$(mobile_tests_script)"
+  local rc=$?
+  echo "run-checks: mobile-tests finished (exit $rc); log at $log"
+  return $rc
+}
+
+check_android_build() {
   local log="${LOG_DIR}/microide-android-build.log"
   local android_home="${ANDROID_HOME:-$HOME/Android/sdk}"
   local java_home="${JAVA_HOME:-$HOME/Android/jdk-21}"
   run_logged "$log" bash -c '
     set -e
-    sshd="${MICROIDE_TEST_SSHD:-$(tools/qa/local-sshd.sh unpack | tail -n1)}"
-    cmake -S . -B '"$build_dir"' -DMICROIDE_MOBILE_BRIDGE=ON -DMICROIDE_MOBILE_SSH_JOBS='"$JOBS"'
-    cmake --build '"$build_dir"' -j'"$JOBS"' --target microide_mobile_tests
+    '"$(mobile_tests_script)"'
     ANDROID_HOME='"$android_home"' JAVA_HOME='"$java_home"' python3 -m unittest discover -s tools/android -p "test_*.py"
-    env -u MICROIDE_SERVER_SOCKET_DIR -u MICROIDE_TERMINAL_HANDLE MICROIDE_TEST_SSHD="$sshd" \
-      '"$build_dir"'/microide/microide_mobile_tests
     cd android
     ANDROID_HOME='"$android_home"' JAVA_HOME='"$java_home"' ./gradlew --no-daemon --max-workers='"$JOBS"' \
       -Pmicroide.sshJobs='"$JOBS"' assembleDebug assembleDebugAndroidTest lintDebug testDebugUnitTest
@@ -441,6 +460,12 @@ check_perf_tests() {
     # CheckIPOSupported "No such file or directory").
     locked_build '"$build_dir"' bash -c "cmake --preset microide-perf && cmake --build '"$build_dir"' --target microide_tests microide_perf -j'"$JOBS"'"
     ctest --test-dir '"$build_dir"' -R microide_tests_shard --output-on-failure -j'"$CTEST_JOBS"'
+    # The harness has ctest entries of its own (its fixtures, the remote scenarios
+    # teardown, and a smoke run of every scenario against its committed baseline)
+    # and they exist only in this configuration. Until 2026-12-21 no lane ran them:
+    # a gated scenario with no baseline failed them on a branch and nothing was red.
+    # After the shards and one at a time, since the smoke run is a timing gate.
+    ctest --test-dir '"$build_dir"' -R "^microide_perf" --output-on-failure
   '
   local rc=$?
   echo "run-checks: perf-tests finished (exit $rc); log at $log"
@@ -987,7 +1012,7 @@ check_wake_race() {
 }
 
 usage() {
-  echo "usage: tools/run-checks.sh {tests|asan|ubsan|tsan|release|fuzz|perf-tests|perf-canary|perf-gate|clang-build|coverage|hardened|tidy|ci-driver|qa|qa-driver|mutation|qa-asan|qa-remote|qa-wayland|qa-scale|wake-race|android-build|android-qa|all}" >&2
+  echo "usage: tools/run-checks.sh {tests|local|mobile-tests|asan|ubsan|tsan|release|fuzz|perf-tests|perf-canary|perf-gate|clang-build|coverage|hardened|tidy|ci-driver|qa|qa-driver|mutation|qa-asan|qa-remote|qa-wayland|qa-scale|wake-race|android-build|android-qa|all}" >&2
   echo "       tools/run-checks.sh qa            # GUI QA: scenario suite + 300-step monkey on Xvfb" >&2
   echo "       tools/run-checks.sh qa-asan       # the GUI QA suite + the monkey over seeds on the ASan build" >&2
   echo "       tools/run-checks.sh qa-remote     # remote-project scenarios against a loopback sshd, fast and slow link" >&2
@@ -1003,6 +1028,8 @@ usage() {
   echo "       tools/run-checks.sh coverage --update-floors  # re-record the floors" >&2
   echo "       tools/run-checks.sh perf-tests    # tests with allocation counting armed" >&2
   echo "       tools/run-checks.sh fuzz --list   # configure+build fuzz targets, list them, no runs" >&2
+  echo "       tools/run-checks.sh local         # tests, mobile-tests and perf-tests: every test binary a lane turn runs, unsanitized" >&2
+  echo "       tools/run-checks.sh mobile-tests  # the phone bridge's tests on Linux against a private sshd" >&2
   echo "       tools/run-checks.sh android-build # the bridge's ssh tests on Linux, then the app assembled and linted" >&2
   echo "       tools/run-checks.sh android-qa    # the app on an emulator: instrumentation tests, then the hosts and keys flows" >&2
   exit 2
@@ -1054,7 +1081,16 @@ main() {
     tsan)  check_sanitizer tsan ;;
     release) check_release ;;
     fuzz)  check_fuzz "${2:-run}" ;;
+    mobile-tests) check_mobile_tests ;;
     android-build) check_android_build ;;
+    local)
+      local overall=0
+      check_tests        || overall=1
+      check_mobile_tests || overall=1
+      check_perf_tests   || overall=1
+      echo "run-checks: local finished (overall exit $overall)"
+      return $overall
+      ;;
     android-qa) check_android_qa ;;
     perf-tests) check_perf_tests ;;
     perf-canary) check_perf_canary ;;
