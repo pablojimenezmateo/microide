@@ -97,6 +97,8 @@ class RemoteHostService {
         project_status_changed;
     std::function<void(const std::filesystem::path& root, project::SharedPendingPaths pending)>
         pending_paths_changed;
+    std::function<bool(std::string_view host, std::string reason)> notes_server_stopped;
+    std::function<bool(std::string_view host)> reconnect_notes;
   };
 
   explicit RemoteHostService(Operations operations);

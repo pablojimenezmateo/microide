@@ -90,6 +90,7 @@ class NotesSyncLink {
   void SettleChanges(std::vector<std::filesystem::path> paths);
   void PushWaiting();
   void SyncNow();
+  void ServerStopped(std::string reason);
   void Rescan();
   void KeepHeldDeletes();
   void ApproveHeldDeletes();
@@ -145,6 +146,7 @@ class NotesSyncLink {
   mutable std::mutex mutex_;
   std::shared_ptr<Engine> engine_;
   std::string refusal_;
+  std::string server_stopped_;
   bool closing_ = false;
   RemoteHostSession::State session_state_ = RemoteHostSession::State::Disconnected;
   std::string session_error_;

@@ -67,6 +67,7 @@ void NotesSyncService::Apply(std::string_view setting) {
     return;
   }
   host_ = hub->host;
+  hub_ = hub->Display();
   notes_ = config->notes;
   link_ = std::make_shared<Link>(std::move(*config), LinkCallbacks());
   util::InvokeIfSet(operations_.route_writes, notes_, link_->gate());
@@ -278,6 +279,22 @@ void NotesSyncService::SyncNow() {
   if (link_ != nullptr) {
     link_->SyncNow();
   }
+}
+
+bool NotesSyncService::ServerStopped(std::string_view hub, std::string reason) {
+  if (link_ == nullptr || hub != hub_) {
+    return false;
+  }
+  link_->ServerStopped(std::move(reason));
+  return true;
+}
+
+bool NotesSyncService::Reconnect(std::string_view hub) {
+  if (link_ == nullptr || hub != hub_) {
+    return false;
+  }
+  link_->SyncNow();
+  return true;
 }
 
 void NotesSyncService::Rescan() {

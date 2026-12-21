@@ -1603,7 +1603,7 @@ bool RemoteHostService::AwaitsSignIn(std::string_view host) const {
 }
 
 bool RemoteHostService::Reconnect(std::string_view host) {
-  bool found = false;
+  bool found = operations_.reconnect_notes && operations_.reconnect_notes(host);
   for (auto& [tree, project] : projects_) {
     (void)tree;
     if (!project.closed && project.host == host) {
@@ -1742,6 +1742,9 @@ bool RemoteHostService::StopServer(std::string_view host, bool restart) {
   }
   if (!restart) {
     Disconnect(host, kServerStoppedByUser);
+    if (operations_.notes_server_stopped) {
+      (void)operations_.notes_server_stopped(host, std::string(kServerStoppedByUser));
+    }
   }
   const std::string key(host);
   work_.Post([this, session, key]() {

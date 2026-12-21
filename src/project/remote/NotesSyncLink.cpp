@@ -407,10 +407,20 @@ void NotesSyncLink::PushWaiting() {
   Push(waiting);
 }
 
+void NotesSyncLink::ServerStopped(std::string reason) {
+  {
+    std::lock_guard lock(mutex_);
+    server_stopped_ = reason;
+  }
+  session_->Disconnect(std::move(reason));
+  Changed();
+}
+
 void NotesSyncLink::SyncNow() {
   {
     std::lock_guard lock(mutex_);
     refusal_.clear();
+    server_stopped_.clear();
   }
   Post([this]() {
     PushWaiting();
@@ -457,12 +467,14 @@ NotesSyncLink::Status NotesSyncLink::status() const {
   RemoteHostSession::State session = RemoteHostSession::State::Disconnected;
   std::string session_error;
   std::string refusal;
+  std::string server_stopped;
   {
     std::lock_guard lock(mutex_);
     engine = engine_;
     session = session_state_;
     session_error = session_error_;
     refusal = refusal_;
+    server_stopped = server_stopped_;
     out.other_hub_set_aside = other_hub_set_aside_;
     out.waiting = debounce_.size();
   }
@@ -480,6 +492,9 @@ NotesSyncLink::Status NotesSyncLink::status() const {
   if (!refusal.empty()) {
     out.state = State::Stopped;
     out.reason = std::move(refusal);
+  } else if (!server_stopped.empty()) {
+    out.state = State::Offline;
+    out.reason = std::move(server_stopped);
   } else if (session == SessionState::Ready) {
     if (synced.syncing || !synced.synced_once) {
       out.state = State::Syncing;

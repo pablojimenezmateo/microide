@@ -67,6 +67,8 @@ class NotesSyncService {
   void SettleChanges(std::vector<std::filesystem::path> paths);
   void PushWaiting();
   void SyncNow();
+  bool ServerStopped(std::string_view hub, std::string reason);
+  bool Reconnect(std::string_view hub);
   void Rescan();
   void KeepHeldDeletes();
   void ApproveHeldDeletes();
@@ -103,6 +105,7 @@ class NotesSyncService {
   std::string setting_;
   std::string invalid_;
   std::string host_;
+  std::string hub_;
   std::filesystem::path notes_;
   std::shared_ptr<Link> link_;
   Link::Status status_;

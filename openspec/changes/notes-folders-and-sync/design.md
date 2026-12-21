@@ -413,6 +413,12 @@ loss and on quit (bounded to 2 s).
   a sync running in between does not restore it as removed outside microide. The fault
   matrix and the two-client flow found the race; `MirrorWriteGate::ApplyTreeOps` had the
   same window for remote projects and now uses the same pair.
+- Stop Server holds for the notes link too: the host service tells the sync service
+  (`notes_server_stopped`), the link disconnects with the same reason and shows
+  `Offline` until Reconnect on that host or `notes-sync`. Before, its session saw the
+  link die and started a new server on the host. A relaunch with `notes.sync_host` set
+  starts the server again through the link: that is what "sync is on" means, and the
+  hold is not persisted.
 
 *Protocol 8 hello, as settled.* The request is `{protocol, min_protocol, release, root,
 named_root?, settings}`: `named_root` (at most `kMaxRootNameBytes`) names a served root

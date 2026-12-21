@@ -2,6 +2,7 @@
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/services/CompareMergeService.h"
 #include "workspace/CompareInput.h"
+#include "workspace/services/NotesSyncService.h"
 #include "workspace/services/PromptSurfaceService.h"
 #include "workspace/services/RemoteHostService.h"
 #include "workspace/git/BranchReviewStateBridge.h"
@@ -426,6 +427,12 @@ RemoteHostService& WorkspaceShell::MakeRemoteHostService() {
               }
             }
           },
+      .notes_server_stopped =
+          [this](std::string_view host, std::string reason) {
+            return glue_->notes_sync->ServerStopped(host, std::move(reason));
+          },
+      .reconnect_notes =
+          [this](std::string_view host) { return glue_->notes_sync->Reconnect(host); },
   });
   return *glue_->remote_host_service;
 }

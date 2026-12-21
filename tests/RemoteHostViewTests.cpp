@@ -9,6 +9,7 @@
 #include "project/remote/RemoteServerPaths.h"
 #include "terminal/TerminalSession.h"
 #include "util/JsonValue.h"
+#include "workspace/services/NotesSyncService.h"
 #include "workspace/services/RemoteHostActivityRows.h"
 #include "workspace/services/RemoteHostService.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
@@ -465,6 +466,63 @@ void TestAStoppedServerStaysStoppedUntilReconnect() {
          [&] { return "Reconnect starts a new server and connects to it, saying '" + said() + "'"; });
 }
 
+void TestAStoppedServerStaysStoppedForTheNotesLinkToo() {
+  FakeSshHost host;
+  TemporaryDirectory data;
+  const ScopedEnvVar data_home("XDG_DATA_HOME", data.path().string());
+  WriteFile(data.path() / "microide" / "notes" / "plan.md", "plan\n");
+  (void)host.MakeNotesHub();
+  const std::filesystem::path host_root = host.home / "src" / "stopped-notes";
+  WriteFile(host_root / "a.txt", "a\n");
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  const std::string target = "dev@fake-stopped-notes-" + std::to_string(::getpid());
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
+         "the remote project opens");
+  workspace::RemoteHostService& hosts = WorkspaceShellTestAccess::RemoteHosts(shell);
+  const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
+  using State = project::remote::RemoteHostSession::State;
+  const auto state = [&] {
+    const auto snapshot = hosts.SnapshotOf(mirror);
+    return snapshot.has_value() ? snapshot->state : State::Connecting;
+  };
+  Expect(PumpUntil(shell, [&] { return state() == State::Ready; }), "the project is connected");
+  Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "notes.sync_host", target),
+         "notes sync to the same host");
+  workspace::NotesSyncService& notes_sync = WorkspaceShellTestAccess::NotesSync(shell);
+  using LinkState = workspace::NotesSyncService::Link::State;
+  const auto notes_state = [&] {
+    const std::optional<workspace::NotesSyncService::Line> line = notes_sync.StatusLine();
+    return line.has_value() ? line->state : LinkState::Stopped;
+  };
+  const auto notes_text = [&] {
+    const std::optional<workspace::NotesSyncService::Line> line = notes_sync.StatusLine();
+    return line.has_value() ? line->text : std::string();
+  };
+  Expect(PumpUntil(shell, [&] { return notes_state() == LinkState::Synced; }, std::chrono::seconds(60)),
+         [&] { return "the notes link syncs: '" + notes_text() + "'"; });
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-stop-server " + target), "Stop Host Server");
+  WorkspaceShellTestAccess::ConfirmPromptSurface(shell, 0);
+  Expect(PumpUntil(shell, [&] { return ServerEpoch(host, host_root).empty() && state() == State::Disconnected; },
+                   std::chrono::seconds(30)),
+         "the server stops and the project is disconnected");
+  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(6);
+  while (std::chrono::steady_clock::now() < until) {
+    Pump(shell);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  Expect(ServerEpoch(host, host_root).empty(), "the notes link does not start the stopped server again by itself");
+  Expect(notes_state() == LinkState::Offline,
+         [&] { return "the notes link is offline, not reconnecting: '" + notes_text() + "'"; });
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-reconnect " + target), "Reconnect");
+  Expect(PumpUntil(
+             shell, [&] { return state() == State::Ready && notes_state() == LinkState::Synced; },
+             std::chrono::seconds(60)),
+         [&] { return "Reconnect brings back the project and the notes link: '" + notes_text() + "'"; });
+}
+
 void TestStoppingAHostServerThatRunsNothingDoesNotAsk() {
   FakeSshHost host;
   const std::filesystem::path host_root = host.home / "src" / "idle";
@@ -770,6 +828,8 @@ void TestTheHostServiceWakesTheLoopWhenEverItWasMade() {
 void RegisterRemoteHostViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteHostView/StoppingTheHostServerAsksWithWhatItEnds", TestStoppingTheHostServerAsksWithWhatItEnds);
   AddTest(tests, "RemoteHostView/AStoppedServerStaysStoppedUntilReconnect", TestAStoppedServerStaysStoppedUntilReconnect);
+  AddTest(tests, "RemoteHostView/AStoppedServerStaysStoppedForTheNotesLinkToo",
+          TestAStoppedServerStaysStoppedForTheNotesLinkToo);
   AddTest(tests, "RemoteHostView/StoppingAHostServerThatRunsNothingDoesNotAsk",
           TestStoppingAHostServerThatRunsNothingDoesNotAsk);
   AddTest(tests, "RemoteHostView/TheServerRowSaysARestartIsWaiting", TestTheServerRowSaysARestartIsWaiting);
