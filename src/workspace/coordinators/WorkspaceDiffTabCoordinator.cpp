@@ -476,13 +476,17 @@ void DiffTabCoordinator::RefreshCompareTabsForPath(const std::filesystem::path& 
       if (ComparesTwoFixedRevisions(compare)) {
         continue;
       }
-      if (CompareRefreshReadsGit(compare) && operations_.begin_compare_tab_refresh) {
+      const bool shown = index == group.active_tab_index;
+      const bool waits_until_shown = !shown && !CompareTabTakesReviewMarks(compare);
+      if ((waits_until_shown || CompareRefreshReadsGit(compare)) && operations_.begin_compare_tab_refresh) {
         if (compare.pending_refresh.armed()) {
           operations_.cancel_file_read(compare.pending_refresh.id());
           compare.pending_refresh.Disarm();
         }
         compare.refresh_owed = true;
-        (void)StartCompareTabRefresh(compare);
+        if (!waits_until_shown) {
+          (void)StartCompareTabRefresh(compare);
+        }
         continue;
       }
       auto rebuilt = operations_.rebuild_compare_tab_entry(normalized_path, compare, nullptr);
@@ -490,7 +494,7 @@ void DiffTabCoordinator::RefreshCompareTabsForPath(const std::filesystem::path& 
         continue;
       }
       group.open_tabs[index] = std::move(*rebuilt);
-      if (index == group.active_tab_index) {
+      if (shown) {
         if (group_index == state_.focused_group_index) {
           operations_.reveal_active_compare_selection();
         }

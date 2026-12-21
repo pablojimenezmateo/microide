@@ -351,6 +351,12 @@ Quick Open; and a rail badge that no longer covers its icon.
 
 ### Fixed
 
+- **Diffs behind other tabs no longer slow the editor while a file changes.**
+  Each change on disk rebuilt every open diff of that file, shown or not. A
+  diff that is not in front now refreshes when you go to it; one that carries
+  review marks still follows its file, so a reviewed file that changes loses
+  its mark at once.
+
 - **Safe mode no longer overwrites your saved work.** Opening a project with
   `--safe-mode` starts it empty, and that empty state then replaced the
   project's stored settings, tabs and unsaved text, the list of open projects,
