@@ -1121,14 +1121,20 @@ void SettlesTheOwedListingWhenTheLineLeavesSyncing(SyncStatus settled, std::stri
   Expect(RowNamed(renamed, "roadmap") != nullptr && RowNamed(renamed, "plan") == nullptr,
          "and the new name shows at once");
   Expect(listings() == 0, "neither user action lists a folder");
+  const int reports_while_syncing = fixture.watch_reports;
   fixture.sync_line = NotesSyncLine{.text = std::string(line), .status = settled};
   const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.SettledRows();
   Expect(RowNamed(rows, "pulled") != nullptr && RowNamed(rows, "typed") != nullptr &&
              RowNamed(rows, "roadmap") != nullptr,
          "once the line reads " + std::string(line) + ", the place lists once and shows the pulled note");
-  Expect(listings() == 2, "one listing of each shown folder: " + std::to_string(listings()));
+  const int reports_in_flight = fixture.watch_reports - reports_while_syncing;
+  Expect(reports_in_flight <= 1 && listings() == 2 * (1 + static_cast<std::uint64_t>(reports_in_flight)),
+         "one listing of each shown folder, and one more only for the watch report of the user's own rename that "
+         "the settle's re-arm let through: " +
+             std::to_string(listings()) + " listings, " + std::to_string(reports_in_flight) + " late reports");
+  const std::uint64_t listed_once_settled = listings();
   (void)fixture.SettledRows();
-  Expect(listings() == 2, "and nothing more is owed");
+  Expect(listings() == listed_once_settled, "and nothing more is owed");
   fixture.Service().Listings().SetShowing(false);
   fixture.Settle();
 }
