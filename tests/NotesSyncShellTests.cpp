@@ -184,6 +184,29 @@ void TestASecondWindowSaysWhyItDoesNotSyncAndKeepsItsNotesUsable() {
   Expect(!std::filesystem::exists(fixture.hub / "plan.md"), "nothing reaches the hub from this window");
 }
 
+void TestAFirstLinkListsTheShownPlaceWhenItSettlesNotPerBatch() {
+  constexpr std::size_t kNotes = 1500;
+  SyncFixture fixture;
+  for (std::size_t index = 0; index < kNotes; ++index) {
+    WriteFile(fixture.hub / ("hub" + std::to_string(index) + ".md"), "from the hub\n");
+  }
+  fixture.ShowPlace();
+  const CounterDelta listings(util::PerfCounterId::NotesFolderListings);
+  fixture.Link();
+  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
+  const auto all_shown = [&] {
+    for (std::size_t index = 0; index < kNotes; ++index) {
+      if (fixture.Row((fixture.Notes() / ("hub" + std::to_string(index) + ".md")).string()) == nullptr) {
+        return false;
+      }
+    }
+    return true;
+  };
+  Expect(fixture.Eventually(all_shown), "every pulled note shows once the sync settles");
+  Expect(listings() <= 5,
+         [&] { return "the place listed when it settled, not per batch: " + std::to_string(listings()); });
+}
+
 class ShellThreadQueue {
  public:
   void Post(std::function<void()> job) {
@@ -1205,6 +1228,8 @@ void TestQuittingPushesWhatWaits() {
 void RegisterNotesSyncShellTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncShell/ASecondWindowSaysWhyItDoesNotSyncAndKeepsItsNotesUsable",
           TestASecondWindowSaysWhyItDoesNotSyncAndKeepsItsNotesUsable);
+  AddTest(tests, "NotesSyncShell/AFirstLinkListsTheShownPlaceWhenItSettlesNotPerBatch",
+          TestAFirstLinkListsTheShownPlaceWhenItSettlesNotPerBatch);
   AddTest(tests, "NotesSyncShell/SyncTurnedOffAndOnWaitsForTheOldLinkInsteadOfBeingRefusedByIt",
           TestSyncTurnedOffAndOnWaitsForTheOldLinkInsteadOfBeingRefusedByIt);
   AddTest(tests, "NotesSyncShell/WithTheSettingEmptyNothingSyncs", TestWithTheSettingEmptyNothingSyncs);

@@ -106,7 +106,11 @@ NotesService::NotesService(project::FileWriteService& writes, project::FileReadS
     writes->Begin([this, alive]() -> project::FileWriteService::Continuation {
       return [this, alive]() {
         if (alive.lock() != nullptr && showing_) {
-          Rescan();
+          if (SyncWorks()) {
+            listing_owed_ = true;
+          } else {
+            Rescan();
+          }
           util::InvokeIfSet(operations_.sync_rescan);
         }
       };
@@ -366,7 +370,13 @@ void NotesService::ArmWatch() {
   });
 }
 
+bool NotesService::SyncWorks() const {
+  const std::optional<SyncLine> line = operations_.sync_line ? operations_.sync_line() : std::nullopt;
+  return line.has_value() && line->status == plugin::PluginHost::SidebarItem::Status::Working;
+}
+
 void NotesService::Rescan() {
+  listing_owed_ = false;
   if (!HasProject()) {
     return;
   }
@@ -390,6 +400,9 @@ void NotesService::EnsureListing() {
   if (!HasProject()) {
     return;
   }
+  if (listing_owed_ && !SyncWorks()) {
+    Rescan();
+  }
   std::vector<std::string> pending{std::string()};
   while (!pending.empty()) {
     const std::string folder = std::move(pending.back());
@@ -412,6 +425,10 @@ void NotesService::EnsureListing() {
 }
 
 void NotesService::MarkListingStale() {
+  if (SyncWorks()) {
+    listing_owed_ = true;
+    return;
+  }
   for (auto& [folder, state] : folders_) {
     state.generation = ++listing_generation_;
     state.stale = true;

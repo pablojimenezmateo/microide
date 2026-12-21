@@ -256,6 +256,7 @@ class NotesService {
   void ArmWatchIfChanged();
   [[nodiscard]] std::vector<std::filesystem::path> FoldersToWatch() const;
   void Rescan();
+  [[nodiscard]] bool SyncWorks() const;
   void Dispatch(std::function<std::function<void()>()> job);
   bool RefuseWithoutAProject();
   void Changed(std::string_view select_row = {});
@@ -334,6 +335,7 @@ class NotesService {
   std::function<void(std::vector<NoteMatch>)> finder_deliver_;
   std::vector<std::filesystem::path> armed_folders_;
   bool showing_ = false;
+  bool listing_owed_ = false;
   bool watches_natively_ = false;
   std::shared_ptr<Watch> watch_;
 };

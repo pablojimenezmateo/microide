@@ -3,6 +3,7 @@
 #include "TestSupportSdl.h"
 #include "TerminalSessionTestAccess.h"
 
+#include "support/CounterDelta.h"
 #include "support/ProjectSearchWait.h"
 #include "project/FileWriteService.h"
 #include "project/NotesLibrary.h"
@@ -91,6 +92,8 @@ struct ServiceFixture {
   workspace::PromptState prompts;
   workspace::PromptSurfaceService prompt_surfaces{state, prompts, {.request_frame = [] {}}};
   std::optional<NotesService> service;
+  std::optional<NotesService::SyncLine> sync_line;
+  int watch_reports = 0;
 
   ServiceFixture() { service.emplace(writes, reads, NotesService::Services{.prompt_surfaces = prompt_surfaces}, Operations(), Io()); }
 
@@ -168,6 +171,8 @@ struct ServiceFixture {
               record.selected_rows.emplace_back(select_row);
             },
         .reminder_mark = {},
+        .sync_line = [this]() { return sync_line; },
+        .sync_rescan = [this]() { ++watch_reports; },
     };
   }
 
@@ -1076,6 +1081,62 @@ void TestOnlyThePlaceListsTheNotesFolders() {
          "the place's first rows list the root alone, once");
 }
 
+using SyncStatus = plugin::PluginHost::SidebarItem::Status;
+
+bool WaitForTheWatch(ServiceFixture& fixture, const std::function<bool()>& reported) {
+  return WaitUntil(
+      [&] {
+        fixture.Settle();
+        return reported();
+      },
+      std::chrono::seconds(5), std::chrono::milliseconds(10));
+}
+
+void SettlesTheOwedListingWhenTheLineLeavesSyncing(SyncStatus settled, std::string_view line) {
+  ServiceFixture fixture;
+  WriteFile(NotesFolder("General") / "plan.md", "plan");
+  fixture.sync_line = NotesService::SyncLine{.text = "Syncing", .status = SyncStatus::Working};
+  fixture.Service().SetShowing(true);
+  Expect(RowNamed(fixture.SettledRows(), "General") != nullptr, "the place lists the root");
+  fixture.Service().Expand("General");
+  Expect(RowNamed(fixture.SettledRows(), "plan") != nullptr, "and an expanded folder at once, sync or not");
+  const CounterDelta listings(util::PerfCounterId::NotesFolderListings);
+  WriteFile(NotesFolder("General") / "pulled.md", "from the hub");
+  fixture.Service().MarkListingStale();
+  Expect(WaitForTheWatch(fixture, [&] { return fixture.watch_reports > 0; }), "the watch reports the pulled note");
+  Expect(listings() == 0 && RowNamed(fixture.SettledRows(), "pulled") == nullptr,
+         "while the sync works, a watch report and a pulled batch list nothing");
+  Expect(fixture.Service().CreateNote("General", "typed") == notes::NameRefusal::None, "the user makes a note");
+  fixture.Settle();
+  Expect(RowNamed(fixture.Service().Rows(), "typed") != nullptr, "and it shows at once");
+  Expect(fixture.Service().Rename(NotesFolder("General") / "plan.md", "roadmap") == notes::NameRefusal::None,
+         "the user renames a note");
+  fixture.Settle();
+  const std::vector<plugin::PluginHost::SidebarItem> renamed = fixture.Service().Rows();
+  Expect(RowNamed(renamed, "roadmap") != nullptr && RowNamed(renamed, "plan") == nullptr,
+         "and the new name shows at once");
+  Expect(listings() == 0, "neither user action lists a folder");
+  fixture.sync_line = NotesService::SyncLine{.text = std::string(line), .status = settled};
+  const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.SettledRows();
+  Expect(RowNamed(rows, "pulled") != nullptr && RowNamed(rows, "typed") != nullptr &&
+             RowNamed(rows, "roadmap") != nullptr,
+         "once the line reads " + std::string(line) + ", the place lists once and shows the pulled note");
+  Expect(listings() == 2, "one listing of each shown folder: " + std::to_string(listings()));
+  (void)fixture.SettledRows();
+  Expect(listings() == 2, "and nothing more is owed");
+  fixture.Service().SetShowing(false);
+  fixture.Settle();
+}
+
+void TestAListingOwedWhileTheSyncWorksIsPaidWhenItEnds() {
+  SettlesTheOwedListingWhenTheLineLeavesSyncing(SyncStatus::Done, "Synced");
+}
+
+void TestAListingOwedWhileTheSyncWorksIsPaidWhenItStopsOrGoesOffline() {
+  SettlesTheOwedListingWhenTheLineLeavesSyncing(SyncStatus::Error, "Stopped");
+  SettlesTheOwedListingWhenTheLineLeavesSyncing(SyncStatus::Idle, "Offline");
+}
+
 struct AttachFixture : ServiceFixture {
   std::filesystem::path note = NotesFolder("General") / "plan.md";
   std::filesystem::path attachments = NotesFolder("General") / "attachments";
@@ -1939,6 +2000,9 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
       {"NotesService/TheMovePickOffersEveryOtherFolder", TestTheMovePickOffersEveryOtherFolder},
       {"NotesService/WithNoProjectNothingTouchesAFile", TestWithNoProjectNothingTouchesAFile},
       {"NotesService/OnlyThePlaceListsTheNotesFolders", TestOnlyThePlaceListsTheNotesFolders},
+      {"NotesService/AListingOwedWhileTheSyncWorksIsPaidWhenItEnds", TestAListingOwedWhileTheSyncWorksIsPaidWhenItEnds},
+      {"NotesService/AListingOwedWhileTheSyncWorksIsPaidWhenItStopsOrGoesOffline",
+       TestAListingOwedWhileTheSyncWorksIsPaidWhenItStopsOrGoesOffline},
       {"NotesService/TheFinderFindsWhatTheFilterFindsInItsOrder", TestTheFinderFindsWhatTheFilterFindsInItsOrder},
       {"NotesService/AnEmptyFinderQueryListsTheMostRecentNotes", TestAnEmptyFinderQueryListsTheMostRecentNotes},
       {"NotesService/TheFinderAndTheFilterNeverMoveEachOther", TestTheFinderAndTheFilterNeverMoveEachOther},

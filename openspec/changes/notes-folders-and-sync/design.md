@@ -477,6 +477,16 @@ loss and on quit (bounded to 2 s).
   kept across sync turned off (`NotesSyncService::previous_gone_`), so turning sync off
   and on again waits for the old link too; before, only a direct remake did, and the new
   link could load the store while the old engine flushed.
+- The Notes place lists its folders once when a sync settles, not per pulled batch.
+  While the status line reads `Syncing…`, a watch report and a pulled batch
+  (`MarkListingStale`) only set `listing_owed_`; the rows already shown stay. The sync
+  service's existing `changed` hook refreshes the place, and the first `Rows()` after
+  the line leaves `Syncing…` (Synced, Offline or Stopped alike) pays what is owed with one
+  `Rescan`. A note the user makes or renames in the place shows at once: those paths
+  edit the listing themselves and list nothing. Measured on a first link of 5,000 notes
+  with the place shown (three runs each): folder listings 92-100 before, 1 after;
+  task-pool CPU 1.17-1.26 s before, 0.03-0.08 s after. The cost is that a long pull
+  shows its notes when it ends; the status line says `Syncing…` the whole time.
 
 *Protocol 8 hello, as settled.* The request is `{protocol, min_protocol, release, root,
 named_root?, settings}`: `named_root` (at most `kMaxRootNameBytes`) names a served root
