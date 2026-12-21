@@ -204,6 +204,11 @@ std::string ReadFile(const std::filesystem::path& path) {
   return buffer.str();
 }
 
+bool Holds(const std::filesystem::path& path, std::string_view text) {
+  std::error_code error;
+  return std::filesystem::is_regular_file(path, error) && ReadFile(path) == text;
+}
+
 void WriteFile(const std::filesystem::path& path, const std::string& content) {
   std::filesystem::create_directories(path.parent_path());
   std::ofstream stream(path, std::ios::binary);

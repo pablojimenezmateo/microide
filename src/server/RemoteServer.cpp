@@ -10,7 +10,6 @@
 #include "platform/HostPlatform.h"
 #include "project/GitMetadataSource.h"
 #include "project/NotesLibrary.h"
-#include "project/NotesMigration.h"
 #include "project/remote/RemoteServerPaths.h"
 #include "server/ListeningPorts.h"
 #include "server/ProcessActivity.h"
@@ -75,8 +74,7 @@ std::optional<remote::NamedRoot> ResolveNamedRoot(std::string_view name, std::st
   }
   return remote::NamedRoot{.name = std::string(name),
                            .path = canonical.string(),
-                           .machine_id = platform::MachineId(),
-                           .old_layout = project::notes::HasLegacyLayout(canonical)};
+                           .machine_id = platform::MachineId()};
 }
 
 }

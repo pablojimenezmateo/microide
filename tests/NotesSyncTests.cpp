@@ -17,11 +17,6 @@ namespace {
 namespace notes = project::notes;
 using LocalTreeOp = remote::MirrorSyncEngine::LocalTreeOp;
 
-bool Holds(const std::filesystem::path& path, std::string_view text) {
-  std::error_code error;
-  return std::filesystem::is_regular_file(path, error) && ReadFile(path) == text;
-}
-
 std::vector<std::filesystem::path> ConflictCopies(const std::filesystem::path& folder, std::string_view machine) {
   std::vector<std::filesystem::path> copies;
   std::error_code error;

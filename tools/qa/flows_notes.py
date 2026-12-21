@@ -330,8 +330,8 @@ def _menu(app: q.App, path: str, item: str) -> bool:
 
 
 def _seed_old_layout(app: q.App) -> Path:
-    """The pre-folders layout as the previous release left it: `general/` and a
-    project's `projects/<name>-<16 hex>/`, a note with an attachment in it."""
+    """The pre-folders layout of a 3.1.0 build: `general/` and a project's
+    `projects/<name>-<16 hex>/`, a note with an attachment in it."""
     root = _notes_root(app)
     old = root / "projects" / "taskflow-16cda35a3934521a"
     (old / "attachments").mkdir(parents=True, exist_ok=True)
@@ -347,9 +347,8 @@ def flow_notes_folders(app: q.App) -> None:
     at the root and one nested in it, a note created in the nested folder, the
     outer folder renamed with the note's tab open (the tab follows), the note
     moved with its attachment to another folder, a folder holding notes deleted
-    after one question. Then the old layout, restored into the notes folder
-    after this version already migrated, is moved the first time the place is
-    shown, and an old layout found at a start is moved before the place exists."""
+    after one question. Then folders of the old layout found at a start are
+    left byte for byte as they are and listed as the folders they are."""
     _show_place(app)
     app.send("notes-new-folder")
     if not _prompt_open(app):
@@ -434,33 +433,19 @@ def flow_notes_folders(app: q.App) -> None:
     step(app, "delete a folder with notes", 0.3)
 
     old = _seed_old_layout(app)
+    before = {path: path.read_bytes() for path in _notes_root(app).rglob("*")
+              if path.is_file() and path.relative_to(_notes_root(app)).parts[0] in ("general", "projects")}
     app.send("sidebar-show", "tree")
     app.restart()
     _show_place(app)
-    migrated = _folder(app, "taskflow") / "plan.md"
-    app.wait_until(lambda: migrated.is_file() and not old.exists(), 5.0, "the restored old layout to move")
-    app.expect(_disk(migrated) == "old plan ![d](attachments/d.png)\n"
-               and (_folder(app, "taskflow") / "attachments" / "d.png").is_file(),
-               "a project folder restored after the migration moves the first time the place lists the root")
-    app.expect((_folder(app, "General 2") / "ideas.md").is_file() and not _folder(app, "general").exists(),
-               "and the general folder beside it moves with it, numbered beside the General already there")
-    app.wait_until(lambda: _row(app, "taskflow") is not None, 5.0, "taskflow's row")
-    app.expect(_row(app, "taskflow") is not None, f"the place lists the moved folder ({_rows(app)})")
-    step(app, "an old layout restored later", 0.3)
-
-    def fresh_start() -> None:
-        for record in ("notes-layout", "notes-layout.bak"):
-            (app.work / "state" / "microide" / record).unlink(missing_ok=True)
-        _seed_old_layout(app)
-        (_folder(app, "taskflow")).rename(_folder(app, "kept"))
-    app.send("sidebar-show", "tree")
-    app.restart(between=fresh_start)
-    app.wait_until(lambda: (_folder(app, "taskflow") / "plan.md").is_file(), 5.0, "the start to migrate")
-    app.expect((_folder(app, "taskflow") / "plan.md").is_file() and not old.exists()
-               and not (_notes_root(app) / "projects").exists(),
-               "a start that finds the old layout and no record moves it before the place is shown")
-    step(app, "the first start of this version", 0.3)
-
+    app.wait_until(lambda: _row(app, "general") is not None and _row(app, "projects") is not None, 5.0,
+                   "the general and projects rows")
+    app.expect(_row(app, "general") is not None and _row(app, "projects") is not None,
+               f"the old folders are listed as folders named general and projects ({_rows(app)})")
+    after = {path: path.read_bytes() for path in before if path.is_file()}
+    app.expect(after == before and old.is_dir() and not _folder(app, "taskflow").exists(),
+               "a start and the shown place move, rename and rewrite none of their files")
+    step(app, "folders of the old layout are left as they are", 0.3)
 
 FLOWS: dict[str, Callable[[q.App], None]] = {
     "notes-lifecycle": flow_notes_lifecycle,

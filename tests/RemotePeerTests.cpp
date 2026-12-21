@@ -92,14 +92,13 @@ void TestANamedRootRoundTripsAndIsChecked() {
               .has_value(),
          "an oversized root name is refused");
   const remote::NamedRoot notes{
-      .name = "notes", .path = "/home/dev/.local/share/microide/notes", .machine_id = std::string(32, 'a'), .old_layout = true};
+      .name = "notes", .path = "/home/dev/.local/share/microide/notes", .machine_id = std::string(32, 'a')};
   const auto reply = remote::HelloReplyFromJson(
       *util::ParseJson(util::SerializeJson(
           remote::ToJson(remote::HelloReply{.release = "x", .daemon_epoch = "e", .named_root = notes}))),
       &error);
   Expect(reply.has_value() && reply->named_root == std::optional(notes), "the served root round-trips: " + error);
-  for (const char* named : {R"("notes")", R"({"path":"/n"})", R"({"name":"notes","path":"/n","old_layout":"yes"})",
-                            R"({"name":"notes","path":"/n","machine_id":7})"}) {
+  for (const char* named : {R"("notes")", R"({"path":"/n"})", R"({"name":"notes","path":"/n","machine_id":7})"}) {
     const std::string json = R"({"protocol":8,"min_protocol":8,"release":"x","daemon_epoch":"e","named_root":)" +
                              std::string(named) + "}";
     Expect(!remote::HelloReplyFromJson(*util::ParseJson(json), &error).has_value(),

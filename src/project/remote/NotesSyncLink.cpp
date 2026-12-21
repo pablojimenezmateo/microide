@@ -257,7 +257,7 @@ void NotesSyncLink::OnSessionStatus(const RemoteHostSession::Status& status) {
   if (status.state == RemoteHostSession::State::Ready) {
     const std::optional<std::string> refusal =
         status.named_root.has_value()
-            ? notes::HubRefusal(*status.named_root, host_, own_machine_id_, config_.notes)
+            ? notes::HubRefusal(*status.named_root, own_machine_id_, config_.notes)
             : std::optional<std::string>("The hub did not serve its notes folder.");
     if (refusal.has_value()) {
       Refuse(*refusal);

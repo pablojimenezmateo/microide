@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: The notes folder is one tree the user owns
-Under the notes folder, every folder whose name does not start with a dot and is not `attachments` SHALL be a notes folder, to any depth, and SHALL hold notes and notes folders. Notes MAY sit at the root. microide SHALL give no folder a meaning of its own: no folder belongs to a project, and none is created except by the user, by the migration, or by a sync.
+Under the notes folder, every folder whose name does not start with a dot and is not `attachments` SHALL be a notes folder, to any depth, and SHALL hold notes and notes folders. Notes MAY sit at the root. microide SHALL give no folder a meaning of its own: no folder belongs to a project, and none is created except by the user or by a sync. Folders an earlier build left, such as `general` and `projects`, are notes folders like any other and SHALL be neither moved, renamed nor rewritten.
 
 #### Scenario: A nested folder
 - **WHEN** the user creates the folder `Work`, the folder `Clients` inside it and the note `acme` inside that
@@ -13,38 +13,9 @@ Under the notes folder, every folder whose name does not start with a dot and is
 - **WHEN** the user creates `Work/plan` while project A is current and then switches to project B
 - **THEN** `Work/plan` is listed and opens in B as it did in A
 
-### Requirement: The old layout is migrated once
-On the first start that finds `general/` or a `projects/` folder whose children are named as project keys, microide SHALL rename `general` to `General` and each `projects/<key>` to a top-level folder named after that project: the recent project's name, else the name part of the key. A name already taken SHALL get the smallest free number appended. No note's text SHALL change.
-
-#### Scenario: Two projects and General
-- **WHEN** the notes folder holds `general/ideas.md`, `projects/taskflow-16cda35a3934521a/plan.md` and `projects/server-0f3a…/deploy.md`
-- **THEN** after the start it holds `General/ideas.md`, `taskflow/plan.md` and `server/deploy.md`, and no `projects` folder
-
-#### Scenario: Two checkouts of one project
-- **WHEN** two project keys both carry the name `microide`
-- **THEN** their notes are in `microide` and `microide 2`
-
-#### Scenario: A second start reads only the record
-- **WHEN** the migration record says the migration is done and microide starts again
-- **THEN** the record is read and no notes folder is listed, read or changed
-
-### Requirement: An old layout put back later is migrated when the notes are next listed
-When the notes root is first listed in a session for its own reasons (the Notes place shown, a note opened, Go to Note) and the listing shows a `projects/` folder whose children are named as project keys, microide SHALL run the same migration then, moving a `general/` beside it in the same run, at no extra read of the root, and SHALL add its moves to the one migration record. A `general/` alone SHALL stay as it is. Open tabs and pending reminders SHALL follow each moved folder.
-
-#### Scenario: A backup restored after the migration
-- **WHEN** the record says the migration is done, the user restores `projects/taskflow-16cda35a3934521a/plan.md` from a backup and then shows the Notes place
-- **THEN** the note moves to `taskflow/plan.md`, the place lists `taskflow`, and a tab of the old path shows the new one
-
-#### Scenario: A general folder put back alone
-- **WHEN** the record says the migration is done and the notes folder holds `General/` and a restored `general/`, and no `projects/`
-- **THEN** `general` is left as it is and listed as a folder named `general`
-
-### Requirement: What pointed at a migrated note still does
-After the migration of the old layout, a note tab restored from any project's session SHALL open the note at its new path, whenever that project is next opened, and a pending reminder SHALL be on the same note with the same due time.
-
-#### Scenario: A tab restored after the migration
-- **WHEN** a project's session held a tab of `projects/taskflow-16cda35a3934521a/plan.md` and the project is opened a month after the migration
-- **THEN** the tab is restored showing `taskflow/plan`
+#### Scenario: Folders an earlier build left
+- **WHEN** the notes folder holds `general/ideas.md` and `projects/taskflow-16cda35a3934521a/plan.md` from a build before folders
+- **THEN** the Notes place lists the top-level folders `general` and `projects`, both notes keep their bytes and paths through a start and a sync, and a linked machine receives them under the same paths
 
 ## MODIFIED Requirements
 
@@ -192,4 +163,4 @@ Until the Notes place is first shown or a note is first opened in a session, mic
 
 ### Requirement: A project's notes are found by the project's state key
 **Reason**: The key is derived from the project's local path, so it differs on every machine and breaks when a project moves; notes cannot be synced under it. Folders the user owns replace it, and no project owns notes any more.
-**Migration**: Each `projects/<key>` folder is renamed once to a top-level folder named after its project (see "The old layout is migrated once"). Find a project's old notes in the folder with the project's name.
+**Migration**: None. The scoped layout was never released; a `projects/<key>` folder a development build left is an ordinary folder under `projects` (see "Folders an earlier build left").

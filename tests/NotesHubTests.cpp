@@ -20,11 +20,6 @@ constexpr std::string_view kIgnoredFolderNames[] = {"build", "builds", "bin",   
                                                      "dist",  "target", "cmake-build-x", "node_modules",
                                                      ".cache", ".venv", ".vs",           "__pycache__"};
 
-bool Holds(const std::filesystem::path& path, std::string_view text) {
-  std::error_code error;
-  return std::filesystem::is_regular_file(path, error) && ReadFile(path) == text;
-}
-
 bool Lists(const std::vector<std::string>& paths, std::string_view path) {
   return std::ranges::find(paths, path) != paths.end();
 }
@@ -44,7 +39,6 @@ void TestTheNamedRootIsTheHostsOwnNotesFolder() {
          "the reply names the folder it resolved: " + (named.has_value() ? named->path : std::string("none")));
   Expect(named.has_value() && named->machine_id == platform::MachineId() && !named->machine_id.empty(),
          "and the host's machine id");
-  Expect(named.has_value() && !named->old_layout, "a new folder is not in the old layout");
 }
 
 void TestAnUnknownNamedRootIsRefused() {
@@ -53,20 +47,6 @@ void TestAnUnknownNamedRootIsRefused() {
   Expect(session.StartServer("projects", &error) == nullptr && error.find("projects") != std::string::npos,
          "a root name the server does not know is refused: " + error);
   Expect(!std::filesystem::exists(session.hub), "and nothing is created on the host");
-}
-
-void TestAHubInTheOldLayoutSaysSo() {
-  NotesHubSession session;
-  WriteFile(session.hub / "general" / "ideas.md", "idea\n");
-  std::string error;
-  const auto client = session.StartServer(remote::kNotesRootName, &error);
-  Expect(client != nullptr && client->hello().named_root.has_value() && client->hello().named_root->old_layout,
-         "a hub folder holding general/ is reported in the old layout: " + error);
-  NotesHubSession projects;
-  WriteFile(projects.hub / "projects" / "taskflow-16cda35a3934521a" / "plan.md", "plan\n");
-  const auto other = projects.StartServer(remote::kNotesRootName, &error);
-  Expect(other != nullptr && other->hello().named_root.has_value() && other->hello().named_root->old_layout,
-         "and so is one holding projects/ of project keys: " + error);
 }
 
 void TestNamingThisMachineAsTheHubIsRefused() {
@@ -80,38 +60,19 @@ void TestNamingThisMachineAsTheHubIsRefused() {
   }
   const remote::NamedRoot& hub = *client->hello().named_root;
   const std::optional<std::string> refusal =
-      project::notes::HubRefusal(hub, "localhost", platform::MachineId(), session.hub);
+      project::notes::HubRefusal(hub, platform::MachineId(), session.hub);
   Expect(refusal.has_value() && refusal->find("This machine is the hub") != std::string::npos,
          "the same folder on the same machine is refused: " + refusal.value_or("accepted"));
-  Expect(!project::notes::HubRefusal(hub, "localhost", platform::MachineId(), session.notes).has_value(),
+  Expect(!project::notes::HubRefusal(hub, platform::MachineId(), session.notes).has_value(),
          "another notes folder on this machine may link");
-  Expect(!project::notes::HubRefusal(hub, "localhost", "0123456789abcdef0123456789abcdef", session.hub).has_value(),
+  Expect(!project::notes::HubRefusal(hub, "0123456789abcdef0123456789abcdef", session.hub).has_value(),
          "the same path on another machine may link");
   remote::NamedRoot unknown = hub;
   unknown.machine_id.clear();
-  Expect(!project::notes::HubRefusal(unknown, "localhost", "", session.hub).has_value(),
+  Expect(!project::notes::HubRefusal(unknown, "", session.hub).has_value(),
          "a host that reports no machine id is never taken for this one");
   Expect(!std::filesystem::exists(session.HubNote(".sync")) && ReadFile(session.HubNote("plan.md")) == "plan\n",
          "and asking wrote nothing in the folder");
-}
-
-void TestAHubInTheOldLayoutIsRefused() {
-  NotesHubSession session;
-  WriteFile(session.HubNote("general/ideas.md"), "idea\n");
-  std::string error;
-  const auto client = session.StartServer(remote::kNotesRootName, &error);
-  Expect(client != nullptr && client->hello().named_root.has_value(), "the hub answers: " + error);
-  if (client == nullptr || !client->hello().named_root.has_value()) {
-    return;
-  }
-  const std::optional<std::string> refusal =
-      project::notes::HubRefusal(*client->hello().named_root, "build-box", platform::MachineId(), session.notes);
-  Expect(refusal == std::optional<std::string>(
-                        "The notes on build-box are in the old layout. Start microide on build-box once, then sync again."),
-         "the status says to start microide on the host once: " + refusal.value_or("accepted"));
-  Expect(!std::filesystem::exists(session.notes) && !std::filesystem::exists(session.HubNote(".sync")) &&
-             ReadFile(session.HubNote("general/ideas.md")) == "idea\n",
-         "and nothing was written on either side");
 }
 
 void TestTheHubListsEveryRegularFileButItsSyncState() {
@@ -212,9 +173,7 @@ void TestProgramsOnTheHubReachALinkedMachine() {
 void RegisterNotesHubTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesHub/TheNamedRootIsTheHostsOwnNotesFolder", TestTheNamedRootIsTheHostsOwnNotesFolder);
   AddTest(tests, "NotesHub/AnUnknownNamedRootIsRefused", TestAnUnknownNamedRootIsRefused);
-  AddTest(tests, "NotesHub/AHubInTheOldLayoutSaysSo", TestAHubInTheOldLayoutSaysSo);
   AddTest(tests, "NotesHub/NamingThisMachineAsTheHubIsRefused", TestNamingThisMachineAsTheHubIsRefused);
-  AddTest(tests, "NotesHub/AHubInTheOldLayoutIsRefused", TestAHubInTheOldLayoutIsRefused);
   AddTest(tests, "NotesHub/TheHubListsEveryRegularFileButItsSyncState",
           TestTheHubListsEveryRegularFileButItsSyncState);
   AddTest(tests, "NotesHub/NothingUnderTheSyncFolderIsRecordedOrPushed",

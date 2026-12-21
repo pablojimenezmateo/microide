@@ -26,7 +26,6 @@ namespace {
 using microide::workspace::DecodeDebugStateRecord;
 using microide::workspace::DecodeMruRecord;
 using microide::workspace::DecodeNoteRemindersRecord;
-using microide::workspace::DecodeNotesLayoutRecord;
 using microide::workspace::DecodeProjectConfigRecord;
 using microide::workspace::DecodeProjectSessionRecord;
 using microide::workspace::DecodeUserConfigRecord;
@@ -34,8 +33,6 @@ using microide::workspace::DecodeWorkspaceSessionRecord;
 using microide::workspace::EncodeDebugStateRecord;
 using microide::workspace::EncodeMruRecord;
 using microide::workspace::EncodeNoteRemindersRecord;
-using microide::workspace::EncodeNotesLayoutRecord;
-using microide::workspace::PersistedNotesLayoutState;
 using microide::workspace::EncodeProjectConfigRecord;
 using microide::workspace::EncodeProjectSessionRecord;
 using microide::workspace::EncodeUserConfigRecord;
@@ -1893,86 +1890,11 @@ void TestPersistedStateRetiredNotesSectionsTagIsIgnored() {
          "a session holding the old collapsed-section bits decodes and expands nothing");
 }
 
-void TestPersistedStateNotesLayoutRoundTrip() {
-  using microide::project::notes::LegacyFolderMove;
-  const PersistedNotesLayoutState state{
-      .moves = {LegacyFolderMove{.from = "general", .to = "General"},
-                LegacyFolderMove{.from = "projects/taskflow-16cda35a3934521a", .to = "taskflow"},
-                LegacyFolderMove{.from = "projects/server-0f3a5b7c9d1e2f40", .to = "server 2"}},
-      .complete = true};
-  std::vector<std::byte> encoded;
-  Expect(EncodeNotesLayoutRecord(state, &encoded), "notes layout encodes");
-  PersistedNotesLayoutState decoded;
-  Expect(DecodeNotesLayoutRecord(encoded, &decoded), "notes layout decodes");
-  Expect(decoded.moves == state.moves && decoded.complete, "every move round-trips in order, and complete");
-
-  const PersistedNotesLayoutState planned{.moves = state.moves, .complete = false};
-  Expect(EncodeNotesLayoutRecord(planned, &encoded) && DecodeNotesLayoutRecord(encoded, &decoded) &&
-             decoded.moves == state.moves && !decoded.complete,
-         "a planned, unfinished migration round-trips as unfinished");
-
-  PersistedNotesLayoutState no_schema;
-  Expect(!DecodeNotesLayoutRecord(std::span<const std::byte>(encoded).subspan(encoded.size()), &no_schema),
-         "a record without its schema does not decode");
-}
-
-void TestPersistedStateNotesLayoutDropsUnsafeMoves() {
-  using microide::project::notes::LegacyFolderMove;
-  const PersistedNotesLayoutState state{
-      .moves = {LegacyFolderMove{.from = "projects/app-1a2b3c4d5e6f7a8b", .to = "app"},
-                LegacyFolderMove{.from = "projects/../../etc", .to = "etc"},
-                LegacyFolderMove{.from = "general", .to = "../outside"},
-                LegacyFolderMove{.from = "general", .to = ".sync"},
-                LegacyFolderMove{.from = "projects/x-1a2b3c4d5e6f7a8b", .to = "a/b"},
-                LegacyFolderMove{.from = "/home", .to = "home"}},
-      .complete = true};
-  std::vector<std::byte> encoded;
-  Expect(EncodeNotesLayoutRecord(state, &encoded), "encode");
-  PersistedNotesLayoutState decoded;
-  Expect(DecodeNotesLayoutRecord(encoded, &decoded), "an unsafe move does not fail the record");
-  Expect(decoded.moves.size() == 1 && decoded.moves[0].to == "app",
-         [&] { return "only the safe move survives, got " + std::to_string(decoded.moves.size()); });
-
-  PersistedNotesLayoutState many;
-  for (std::size_t i = 0; i < microide::workspace::kMaxPersistedNotesLayoutMoves + 10; ++i) {
-    many.moves.push_back(LegacyFolderMove{.from = "projects/p" + std::to_string(i) + "-1a2b3c4d5e6f7a8b",
-                                          .to = "p" + std::to_string(i)});
-  }
-  Expect(EncodeNotesLayoutRecord(many, &encoded) && DecodeNotesLayoutRecord(encoded, &decoded) &&
-             decoded.moves.size() == microide::workspace::kMaxPersistedNotesLayoutMoves,
-         "the move count is capped on decode");
-}
-
-void TestPersistedStateNotesLayoutThroughThePersistenceService() {
-  using microide::project::notes::LegacyFolderMove;
-  TemporaryDirectory temp;
-  const std::filesystem::path path = temp.path() / "notes-layout";
-  const PersistedNotesLayoutState state{.moves = {LegacyFolderMove{.from = "general", .to = "General"}},
-                                        .complete = true};
-  {
-    microide::workspace::PersistenceService persistence;
-    Expect(persistence.SaveNotesLayout(path, state), "save queues the record");
-    persistence.FlushPendingWrites();
-  }
-  microide::workspace::PersistenceService persistence;
-  PersistedNotesLayoutState loaded;
-  Expect(persistence.LoadNotesLayout(path, &loaded) && loaded.moves == state.moves && loaded.complete,
-         "the saved layout loads back");
-  PersistedNotesLayoutState missing;
-  Expect(!persistence.LoadNotesLayout(temp.path() / "absent", &missing) && missing.moves.empty() &&
-             !missing.complete,
-         "no file loads nothing");
-}
-
 void RegisterPersistedStateRecordTests(std::vector<TestCase>& tests) {
   AddTest(tests, "PersistedStateRecord/NotesExpandedFoldersAreUntrusted",
           TestPersistedStateNotesExpandedFoldersAreUntrusted);
   AddTest(tests, "PersistedStateRecord/RetiredNotesSectionsTagIsIgnored",
           TestPersistedStateRetiredNotesSectionsTagIsIgnored);
-  AddTest(tests, "PersistedStateRecord/NotesLayoutRoundTrip", TestPersistedStateNotesLayoutRoundTrip);
-  AddTest(tests, "PersistedStateRecord/NotesLayoutDropsUnsafeMoves", TestPersistedStateNotesLayoutDropsUnsafeMoves);
-  AddTest(tests, "PersistedStateRecord/NotesLayoutThroughThePersistenceService",
-          TestPersistedStateNotesLayoutThroughThePersistenceService);
   AddTest(tests, "PersistedStateRecord/PersistenceServiceSkipsRewritingIdenticalState",
           TestPersistenceServiceSkipsRewritingIdenticalState);
   AddTest(tests, "PersistedStateRecord/PersistenceServiceGuardsCorruptPrimaryFromBackupOverwrite",

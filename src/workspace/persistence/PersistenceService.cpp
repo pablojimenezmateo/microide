@@ -267,25 +267,6 @@ bool PersistenceService::SaveNoteReminders(const std::filesystem::path& target_p
          WriteGuardedRecord(target_path, body, 7u, backup_recovery_baseline_, write_queue_);
 }
 
-bool PersistenceService::LoadNotesLayout(const std::filesystem::path& target_path,
-                                         PersistedNotesLayoutState* state) const {
-  if (target_path.empty() || state == nullptr) {
-    return false;
-  }
-  return LoadStructuredRecord<PersistedNotesLayoutState>(target_path, DecodeNotesLayoutRecord, EncodeNotesLayoutRecord,
-                                                          state, backup_recovery_baseline_, write_queue_);
-}
-
-bool PersistenceService::SaveNotesLayout(const std::filesystem::path& target_path,
-                                         const PersistedNotesLayoutState& state) const {
-  if (target_path.empty()) {
-    return false;
-  }
-  std::vector<std::byte> body;
-  return EncodeNotesLayoutRecord(state, &body) &&
-         WriteGuardedRecord(target_path, body, 8u, backup_recovery_baseline_, write_queue_);
-}
-
 void PersistenceService::DeleteState(const std::filesystem::path& target_path) const {
   if (target_path.empty()) {
     return;

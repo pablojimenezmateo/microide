@@ -49,12 +49,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
   the note as it is now.
 
 ### Changed
-- **Notes layout.** The first start moves the old notes layout once:
-  `general/` becomes `General` and each project's notes folder becomes a
-  folder named after the project. Open tabs and reminders follow their notes;
-  an old project folder restored later is moved the next time the notes are
-  listed. The `Other projects` filter section is gone, since every folder is
-  searched, and the quick note `notes` lives at the root.
+- **Notes layout.** The notes folder is one tree of folders the user owns.
+  Nothing is converted: `general/` and `projects/<project-name>-<hash>/` from
+  an earlier build are listed as folders named `general` and `projects`, and
+  are never moved or rewritten. The `Other projects` filter section is gone,
+  since every folder is searched, and the quick note `notes` lives at the root.
 - **Remote protocol 8.** A host's server can now also serve that host's own
   notes folder, by name. Client and server ship together: the first
   connection after upgrading restarts the host's server, which ends the

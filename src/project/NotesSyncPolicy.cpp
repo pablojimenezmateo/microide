@@ -102,16 +102,12 @@ std::string ConflictCopyName(std::string_view path, std::string_view machine, st
   return copy;
 }
 
-std::optional<std::string> HubRefusal(const remote::NamedRoot& hub, std::string_view host,
-                                      std::string_view own_machine_id, const std::filesystem::path& own_notes) {
+std::optional<std::string> HubRefusal(const remote::NamedRoot& hub, std::string_view own_machine_id,
+                                      const std::filesystem::path& own_notes) {
   std::error_code ec;
   const std::filesystem::path own = std::filesystem::weakly_canonical(own_notes, ec);
   if (!hub.machine_id.empty() && hub.machine_id == own_machine_id && !ec && own.string() == hub.path) {
     return std::string("This machine is the hub: its notes are the hub's notes.");
-  }
-  if (hub.old_layout) {
-    return std::format("The notes on {} are in the old layout. Start microide on {} once, then sync again.", host,
-                       host);
   }
   return std::nullopt;
 }

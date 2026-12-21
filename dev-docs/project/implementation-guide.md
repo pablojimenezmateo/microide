@@ -87,15 +87,8 @@ The current SDL shell already includes:
   from their buffers) and the folders not listed are scanned by one job under a generation
   counter. A watcher covers the listed folders only while the place is showing. Notes need an
   open project because a tab needs one
-- notes layout migration: `project/NotesMigration` plans and applies the one-time move of the old
-  layout (`general/` → `General`, `projects/<key>/` → a folder named after the project), each step
-  a rename so an interrupted run resumes. `persistence/NotesLayoutMigration` runs it from
-  `Bootstrapper::MigrateNotesLayout` before any session restores, keeping one user-level record,
-  `notes-layout` (persisted kind 8): the plan, saved before the first rename, then `complete`. A
-  complete record means a start reads nothing else. The record's old-to-new map re-points restored
-  note tabs (`PersistenceCoordinator::FollowMovedNotes`). An old project folder that comes back
-  later (a restored backup) is moved when the root is first listed in a session, through the
-  same code (`NotesLayoutMigration::RunAgain`), its moves added to the record
+- no notes layout migration: `general/` and `projects/<key>/` from a development build are
+  ordinary folders; nothing moves or rewrites them (the migration was removed on 2026-12-20)
 - note reminders: the kernel `project/NoteReminders` reads a typed time (`ParseReminderWhen`, local
   time through `mktime`, a time a DST change skips refused by round trip), computes a weekly
   repeat's next occurrence and words every label; `platform/WallClockAlarm` is one thread blocked
@@ -117,7 +110,7 @@ The current SDL shell already includes:
   with its state in `.sync/`) and `MirrorSyncEngine` with the notes policy (`project/NotesSyncPolicy`:
   line merge, conflict copies, trash, host renames followed, a mass removal of 20 held) on a worker
   thread of its own; the shell thread only queues saves (a 5 s trailing debounce) and reads its
-  status. It refuses a hub that is this machine (machine id and path) or in the old layout, records
+  status. It refuses a hub that is this machine (machine id and path), records
   the hub it linked with in `.sync/hub` and sets the old state aside for another, and stops on a
   listing with a path outside the folder. `NotesSyncService` (`ShellGlueCache::notes_sync`, wired by
   `Bootstrapper::WireNotesSync`) is dormant until `notes.sync_host` is set; then the notes root's

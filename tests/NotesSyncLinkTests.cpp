@@ -99,19 +99,6 @@ void TestNamingThisMachineAsTheHubWritesNothing() {
   Expect(ReadFile(machine.hub / "todo.md") == "todo\n", "the note is untouched");
 }
 
-void TestAHubInTheOldLayoutWritesNothing() {
-  LinkedMachine machine;
-  WriteFile(machine.hub / "general" / "ideas.md", "idea\n");
-  WriteFile(machine.notes / "plan.md", "plan\n");
-  machine.Start(machine.Config());
-  Expect(machine.Reaches(NotesSyncLink::State::Stopped), "the link stops");
-  Expect(machine.link->status().reason.find("old layout") != std::string::npos,
-         "the reason names the old layout: " + machine.link->status().reason);
-  Expect(!machine.Linked(), "no sync state is made here");
-  Expect(!std::filesystem::exists(machine.hub / "plan.md") && !std::filesystem::exists(machine.notes / "general"),
-         "nothing moved either way");
-}
-
 void TestASaveWaitsForThePushDelay() {
   LinkedMachine machine;
   machine.Start(machine.Config());
@@ -280,7 +267,6 @@ void RegisterNotesSyncLinkTests(std::vector<TestCase>& tests) {
           TestADebouncedPathIsDueOnlyAfterItsLastWrite);
   AddTest(tests, "NotesSyncLink/LinkingPushesTheMachinesNotes", TestLinkingPushesTheMachinesNotes);
   AddTest(tests, "NotesSyncLink/NamingThisMachineAsTheHubWritesNothing", TestNamingThisMachineAsTheHubWritesNothing);
-  AddTest(tests, "NotesSyncLink/AHubInTheOldLayoutWritesNothing", TestAHubInTheOldLayoutWritesNothing);
   AddTest(tests, "NotesSyncLink/ASaveWaitsForThePushDelay", TestASaveWaitsForThePushDelay);
   AddTest(tests, "NotesSyncLink/PushingWaitingSavesSkipsTheDelay", TestPushingWaitingSavesSkipsTheDelay);
   AddTest(tests, "NotesSyncLink/ARescanRightAfterADeleteDoesNotBringTheNoteBack",

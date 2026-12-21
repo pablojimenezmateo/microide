@@ -176,7 +176,6 @@ util::JsonValue ToJson(const HelloReply& hello) {
     named["name"] = util::JsonValue(hello.named_root->name);
     named["path"] = util::JsonValue(hello.named_root->path);
     named["machine_id"] = util::JsonValue(hello.named_root->machine_id);
-    named["old_layout"] = util::JsonValue(hello.named_root->old_layout);
     object["named_root"] = util::JsonValue(std::move(named));
   }
   return util::JsonValue(std::move(object));
@@ -305,12 +304,6 @@ std::optional<HelloReply> HelloReplyFromJson(const util::JsonValue& json, std::s
         !ReadString(named, "machine_id", kMaxMachineIdBytes, false, &root.machine_id, error)) {
       return std::nullopt;
     }
-    const util::JsonValue& old_layout = named["old_layout"];
-    if (!old_layout.IsNull() && !old_layout.IsBool()) {
-      *error = "named_root.old_layout must be a boolean";
-      return std::nullopt;
-    }
-    root.old_layout = old_layout.AsBool(false);
     hello.named_root = std::move(root);
   }
   return hello;

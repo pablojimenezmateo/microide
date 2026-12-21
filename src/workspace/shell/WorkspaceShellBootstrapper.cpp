@@ -12,7 +12,6 @@
 #include "workspace/NativeDialogTestMode.h"
 #include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesSyncService.h"
-#include "workspace/persistence/NotesLayoutMigration.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/services/CompareReviewService.h"
 #include "workspace/ProjectRootPresence.h"
@@ -650,20 +649,6 @@ void WorkspaceShell::Bootstrapper::WireQuickPick() const {
                 shell->MakeNotesService().OpenNote(note, KeyboardAfterOpen::MovesToTheEditor);
               },
       });
-}
-
-void WorkspaceShell::Bootstrapper::MigrateNotesLayout() const {
-  WorkspaceShell* const shell = &shell_;
-  if (NotesLayoutMigration::RecordPath().empty()) {
-    return;
-  }
-  NotesLayoutMigration::Result result = NotesLayoutMigration::Run(
-      project::notes::NotesRoot(),
-      NotesLayoutMigration::RecordIo(shell->persistence_service_, NotesLayoutMigration::ProjectLabels(shell->recents_service_.RecentProjects())));
-  if (std::optional<NotificationService::Request> notice = NotesService::LegacyLayoutNotice(result)) {
-    shell->Notify(std::move(*notice));
-  }
-  shell->glue_->notes_layout_moves = std::move(result.moves);
 }
 
 void WorkspaceShell::Bootstrapper::WireNoteReminders() const {

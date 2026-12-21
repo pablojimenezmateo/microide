@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -392,16 +393,51 @@ void TestNamingThisMachineAsTheHubIsRefused() {
          "nothing is written");
 }
 
-void TestAHubInTheOldLayoutIsRefused() {
-  SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
-  WriteFile(fixture.hub / "general" / "ideas.md", "idea\n");
+struct FileStamp {
+  std::string bytes;
+  std::filesystem::file_time_type written;
+  bool operator==(const FileStamp&) const = default;
+};
+
+std::map<std::string, FileStamp> StampsUnder(const std::filesystem::path& root, const std::vector<std::string>& files) {
+  std::map<std::string, FileStamp> stamps;
+  for (const std::string& file : files) {
+    std::error_code error;
+    const std::filesystem::file_time_type written = std::filesystem::last_write_time(root / file, error);
+    stamps[file] = FileStamp{.bytes = error ? std::string() : ReadFile(root / file), .written = written};
+  }
+  return stamps;
+}
+
+void TestFoldersOfTheOldLayoutAreOrdinaryFoldersLeftAsTheyAre() {
+  const std::vector<std::string> here_files = {"general/ideas.md", "projects/x-abc123/plan.md"};
+  const std::vector<std::string> hub_files = {"general/hub.md", "projects/y-def456/todo.md"};
+  std::map<std::string, FileStamp> here_before;
+  SyncFixture fixture([&](const std::filesystem::path& notes) {
+    WriteFile(notes / here_files[0], "idea\n");
+    WriteFile(notes / here_files[1], "plan\n");
+    here_before = StampsUnder(notes, here_files);
+  });
+  WriteFile(fixture.hub / hub_files[0], "from the hub\n");
+  WriteFile(fixture.hub / hub_files[1], "todo\n");
+  const std::map<std::string, FileStamp> hub_before = StampsUnder(fixture.hub, hub_files);
+  fixture.ShowPlace();
+  Expect(StampsUnder(fixture.Notes(), here_files) == here_before,
+         "the launch and the shown place leave general/ and projects/ byte for byte as they were");
+  Expect(fixture.Row(NotesService::FolderRowId("general")) != nullptr &&
+             fixture.Row(NotesService::FolderRowId("projects")) != nullptr,
+         "they are ordinary top-level folders of the tree");
   fixture.Link();
-  Expect(fixture.Reaches(State::Stopped), [&] { return "the link stops: " + fixture.LineText(); });
-  Expect(fixture.LineText().find("old layout") != std::string::npos,
-         [&] { return "the line names the old layout: " + fixture.LineText(); });
-  Expect(!std::filesystem::exists(fixture.Notes() / notes::kSyncFolderName) &&
-             !std::filesystem::exists(fixture.hub / "plan.md") && !std::filesystem::exists(fixture.Notes() / "general"),
-         "nothing is written on either side");
+  Expect(fixture.Reaches(State::Synced), [&] { return "the link syncs: " + fixture.LineText(); });
+  Expect(fixture.Eventually([&] {
+           return Holds(fixture.Notes() / hub_files[0], "from the hub\n") &&
+                  Holds(fixture.Notes() / hub_files[1], "todo\n") && Holds(fixture.hub / here_files[0], "idea\n") &&
+                  Holds(fixture.hub / here_files[1], "plan\n");
+         }),
+         "their notes sync both ways under the same paths, as any folder's do");
+  fixture.Settle();
+  Expect(StampsUnder(fixture.Notes(), here_files) == here_before && StampsUnder(fixture.hub, hub_files) == hub_before,
+         "and the sync leaves every one of them where it was, byte for byte and unwritten");
 }
 
 void TestSyncKeepsNoWatchOfItsOwn() {
@@ -446,7 +482,8 @@ void RegisterNotesSyncShellTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncShell/WithTheSettingEmptyNothingSyncs", TestWithTheSettingEmptyNothingSyncs);
   AddTest(tests, "NotesSyncShell/SettingTheHubLinksAndSaysSo", TestSettingTheHubLinksAndSaysSo);
   AddTest(tests, "NotesSyncShell/NamingThisMachineAsTheHubIsRefused", TestNamingThisMachineAsTheHubIsRefused);
-  AddTest(tests, "NotesSyncShell/AHubInTheOldLayoutIsRefused", TestAHubInTheOldLayoutIsRefused);
+  AddTest(tests, "NotesSyncShell/FoldersOfTheOldLayoutAreOrdinaryFoldersLeftAsTheyAre",
+          TestFoldersOfTheOldLayoutAreOrdinaryFoldersLeftAsTheyAre);
   AddTest(tests, "NotesSyncShell/ASaveWaitsUntilTheWindowLosesFocus", TestASaveWaitsUntilTheWindowLosesFocus);
   AddTest(tests, "NotesSyncShell/APulledChangeReachesOpenTabs", TestAPulledChangeReachesOpenTabs);
   AddTest(tests, "NotesSyncShell/OfflineSaysHowManyChangesWait", TestOfflineSaysHowManyChangesWait);

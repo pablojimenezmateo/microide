@@ -23,7 +23,6 @@
 #include "project/FileWriteService.h"
 #include "project/NotesLibrary.h"
 #include "workspace/CompareInput.h"
-#include "workspace/persistence/NotesLayoutMigration.h"
 #include "workspace/services/NotificationService.h"
 #include "workspace/state/WorkspaceMenuState.h"
 #include "workspace/state/WorkspacePromptState.h"
@@ -68,7 +67,6 @@ class NotesService {
         list_note_tree;
     std::function<std::vector<std::string>(const std::filesystem::path& notes_root)> list_folder_tree;
     std::function<bool(const std::filesystem::path& note, std::string& text)> read_note;
-    std::function<NotesLayoutMigration::Result(const std::filesystem::path& notes_root)> migrate_legacy_layout;
   };
   [[nodiscard]] static Io LocalIo();
 
@@ -114,7 +112,6 @@ class NotesService {
     std::function<void(NotificationService::Request request)> notify;
     std::function<void(std::string_view select_row)> listing_changed;
     std::function<std::optional<ReminderMark>(const std::filesystem::path& note)> reminder_mark;
-    std::function<void(const std::vector<project::notes::LegacyFolderMove>& moves)> legacy_layout_moved;
     std::function<void(const std::filesystem::path& path)> sync_wrote;
     std::function<void(std::vector<project::FileWriteGate::TreeOp> ops)> sync_tree_ops;
     std::function<std::optional<SyncLine>()> sync_line;
@@ -150,8 +147,6 @@ class NotesService {
   [[nodiscard]] static Target TargetOf(const SidebarState& sidebar, const TreeContextMenuState& menu);
   [[nodiscard]] static std::string DescribeRefusal(NameRefusal refusal, std::string_view name, bool folder);
   [[nodiscard]] static std::string FolderRowId(std::string_view folder);
-  [[nodiscard]] static std::optional<NotificationService::Request> LegacyLayoutNotice(
-      const NotesLayoutMigration::Result& result);
 
   struct NoteLabel {
     std::vector<std::string> folders;
@@ -257,8 +252,6 @@ class NotesService {
   [[nodiscard]] bool HasProject() const;
   [[nodiscard]] NotesTreeState* TreeState() const;
   void Load(const std::string& folder);
-  void MigrateLegacyLayoutIfListed(const FolderListing& root_listing);
-  void FinishLegacyLayout(const NotesLayoutMigration::Result& result);
   void ArmWatch();
   void ArmWatchIfChanged();
   [[nodiscard]] std::vector<std::filesystem::path> FoldersToWatch() const;
@@ -341,7 +334,6 @@ class NotesService {
   std::function<void(std::vector<NoteMatch>)> finder_deliver_;
   std::vector<std::filesystem::path> armed_folders_;
   bool showing_ = false;
-  bool legacy_layout_checked_ = false;
   bool watches_natively_ = false;
   std::shared_ptr<Watch> watch_;
 };

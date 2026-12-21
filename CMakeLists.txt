@@ -448,7 +448,6 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/ProjectId.cpp
   src/project/LocalTreeOps.cpp
   src/project/NotesLibrary.cpp
-  src/project/NotesMigration.cpp
   src/project/NoteHistory.cpp
   src/project/NotesSyncPolicy.cpp
   src/project/remote/NotesHubRecord.cpp
@@ -877,8 +876,6 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/persistence/WorkspacePersistenceBinaryFormatDebug.cpp
   src/workspace/persistence/WorkspacePersistenceBinaryFormatMru.cpp
   src/workspace/persistence/WorkspacePersistenceBinaryFormatNoteReminders.cpp
-  src/workspace/persistence/WorkspacePersistenceBinaryFormatNotesLayout.cpp
-  src/workspace/persistence/NotesLayoutMigration.cpp
   src/workspace/git/AutomaticGitRefreshPacer.cpp
   src/workspace/git/GitRepositoryService.cpp
   src/workspace/git/PatchApplyService.cpp
@@ -1532,7 +1529,6 @@ add_executable(microide_tests
   tests/WorkspaceToolDownloaderTests.cpp
   tests/PersistedRecordDumpTests.cpp
   tests/PersistedStateRecordTests.cpp
-  tests/NotesLayoutMigrationTests.cpp
   tests/DebugPaneTests.cpp
   tests/DebugPaneRenderTests.cpp
   tests/WorkspaceShellRenderMenusTests.cpp
@@ -1806,7 +1802,6 @@ add_executable(microide_kernel_tests
   tests/EditorConfigTests.cpp
   tests/FileFinderTests.cpp
   tests/NotesLibraryTests.cpp
-  tests/NotesMigrationTests.cpp
   tests/NoteRemindersTests.cpp
   tests/WallClockAlarmTests.cpp
   tests/FileIndexTests.cpp
@@ -2183,23 +2178,6 @@ if(MICROIDE_FUZZ)
     tests/fuzz/NoteRemindersFuzz.cpp
   )
   microide_configure_fuzz_target(NoteRemindersFuzz)
-
-  add_executable(NotesLayoutRecordFuzz
-    src/persistence/PersistedRecord.cpp
-    src/platform/AppDirectories.cpp
-    src/platform/FsOps.cpp
-    src/platform/Trash.cpp
-    src/project/NotesLibrary.cpp
-    src/project/NotesMigration.cpp
-    src/util/ContentHash.cpp
-    src/util/DurableFile.cpp
-    src/util/Log.cpp
-    src/util/TextFileIO.cpp
-    src/workspace/persistence/WorkspacePersistenceBinaryFormatNotesLayout.cpp
-    tests/fuzz/NotesLayoutRecordFuzz.cpp
-  )
-  target_link_libraries(NotesLayoutRecordFuzz PRIVATE microide_blake3)
-  microide_configure_fuzz_target(NotesLayoutRecordFuzz)
 
   add_executable(GitBlameParserFuzz
     src/util/Parse.cpp

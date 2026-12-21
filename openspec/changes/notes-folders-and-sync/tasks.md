@@ -14,8 +14,7 @@ Group 1 is a spike that decides how group 5 is built.
 - [x] 2.1 Replace `notes::Scope` with a folder path relative to the notes root; one-level folder listing (folders by name, notes newest first; `attachments`, hidden and non-Markdown entries left out). Verify with `microide_kernel_tests Notes`
 - [x] 2.2 Folder operations: create, rename, move, trash; note move; name validation extended to folders (`attachments`, leading dot, clash with a note or folder). Verify with kernel tests for each refusal and each operation
 - [x] 2.3 Moving a note carries the attachments only it uses, copies shared ones, renames on a clash and reports the link rewrite. Verify with kernel tests for the three `note-attachments` scenarios
-- [x] 2.4 The one-time migration of `general/` and `projects/<key>/`, with the old-to-new map record and crash-safe steps. Verify with kernel tests: the three migration scenarios, a run interrupted after each step, and a user folder named `projects` that is left alone
-- [x] 2.5 Run the migration on a synthetic legacy tree built with the base commit's own code (real project keys from the recents, two keys with the same name part, a project-scope note named `notes`, attachments with spaces and parentheses, a shared attachment, non-UTF-8 bytes, a hidden file, a symlink, a nested folder), with a reminders record pointing at notes in both scopes and a session holding a tab of a project note; diff every file's bytes before and after. Done when the diff is empty apart from paths, the reminders and the tab follow their notes
+- [x] 2.4 No migration: `general/` and `projects/<key>/` left by a development build are ordinary folders, never moved or rewritten (the one-time migration built first was removed on 2026-12-20). Verify with a service test listing them and a shell test that a start and a sync leave them byte for byte
 
 ## 3. Folders in the Notes place
 
@@ -23,20 +22,20 @@ Group 1 is a spike that decides how group 5 is built.
 - [x] 3.2 New Folder, folder rename, folder delete (confirm when it holds notes), and their menu, command and availability entries. Verify with shell tests for the three `notes-place` folder scenarios
 - [x] 3.3 `Move to Folder…` and `notes-move [folder]` with the folder pick. Verify with shell tests for a move, a refused clash and a folder moved into itself
 - [x] 3.4 Filter and Go to Note search the whole tree; remove the `Other projects` section and its code. Verify with the filter tests rewritten for folders and `rg "Other projects" src` returning nothing
-- [x] 3.5 The Quick Note is the root note `notes`; tab disambiguation and the breadcrumb use the folder path; restored note tabs go through the migration map. Verify with shell tests for the `notes` spec's quick-note, tab and breadcrumb scenarios
+- [x] 3.5 The Quick Note is the root note `notes`; tab disambiguation and the breadcrumb use the folder path. Verify with shell tests for the `notes` spec's quick-note, tab and breadcrumb scenarios
 - [x] 3.6 Row damage and draw-recorder coverage for tree rows (indent, expander, reminder mark). Verify with the `*RowDamageFollowsEveryStateTransition` property test extended to folder rows and `ASettledFrameDerivesNoDamage`
 
 ## 4. Folders: QA, docs, landing
 
-- [x] 4.1 Rewrite the notes QA flows in `tools/qa/flows_notes.py` for folders and add a `notes-folders` flow (create, nest, rename, move with an attachment, delete, migration from a seeded old layout). Verify with `tools/qa/run.py suite 'notes-*'` clean under the redraw verifier
+- [x] 4.1 Rewrite the notes QA flows in `tools/qa/flows_notes.py` for folders and add a `notes-folders` flow (create, nest, rename, move with an attachment, delete, a seeded old layout left as it is). Verify with `tools/qa/run.py suite 'notes-*'` clean under the redraw verifier
 - [ ] 4.2 Update README, CHANGELOG, `active-work.md`, `implementation-guide.md`, `control-channel.md`, the man page and the showcase media. Verify with `ControlProtocol/ManPageMatchesGenerator` and `openspec validate --specs`
 - [ ] 4.3 Full build, full `ctest`, clang `-Werror` build, then a lane turn (`tests`, `qa`, `asan`, `ubsan`, `perf-tests`). Done when all are green on the phase's commit
 
 ## 5. Sync engine policy
 
-- [x] 5.1 Serve the host's notes folder as the named root `notes`: resolved under the server's data directory and created on first use; a client request to open it by name; its own traversal (every regular file except `.sync`, no default rules, no `.gitignore`, never git mode, symlinks not followed); the folder's identity (machine id and canonical path) and whether it is still in the old layout reported with it. Verify with a server test and the protocol's version bump test
+- [x] 5.1 Serve the host's notes folder as the named root `notes`: resolved under the server's data directory and created on first use; a client request to open it by name; its own traversal (every regular file except `.sync`, no default rules, no `.gitignore`, never git mode, symlinks not followed); the folder's identity (machine id and canonical path) reported with it. Verify with a server test and the protocol's version bump test
 - [x] 5.1c Programs on the hub write notes: a plain file write, rename and removal on the host side of the loopback server reach a linked engine (pulled, and a removal as a pulled delete). Verify with engine tests through the loopback server
-- [x] 5.1d `notes.sync_host` naming this machine is refused with "this machine is the hub" (identity match), and a hub folder in the old layout is refused with the start-microide-on-the-host status. Verify with service tests for both refusals, nothing written on either side
+- [x] 5.1d `notes.sync_host` naming this machine is refused with "this machine is the hub" (identity match). Verify with service tests for the refusal, nothing written on either side
 - [x] 5.1a A note in each default-ignored folder name (`build`, `builds`, `bin`, `obj`, `out`, `dist`, `target`, `cmake-build-x`, `node_modules`, `.cache`, `.venv`, `.vs`, `__pycache__`) and a hub holding a `.gitignore` and a `.git` folder all sync both ways as plain files. Verify with an engine test over the `notes` root
 - [x] 5.1b `MirrorStore` takes the tree and the metadata folder as two paths; the sweep skips the metadata folder. Verify with a test that nothing under `<notes>/.sync` is recorded or pushed
 - [x] 5.2 First-link union: local-only pushed, hub-only pulled, equal agreed (already the engine's behaviour), different kept twice through the conflict seam; a missing or damaged `.sync` means first link, a damaged table set aside under a dated name and reported once. Verify with engine tests for the `notes-sync` first-link scenario and a truncated table
@@ -79,6 +78,4 @@ Group 1 is a spike that decides how group 5 is built.
 ## Workflow follow-up
 
 - No version bump: 3.1.0 is unreleased and ships this work. When phase 1 lands, the orchestrating session moves this change's CHANGELOG entries from § Unreleased into the 3.1.0 section.
-- Before the first run on a machine with real notes, the user backs up the notes folder; the orchestrating session asks for a copy to verify the migration on.
 - Archive the change after phase 3 lands and `openspec validate --specs` passes.
-- Remove the migration map record in a later release, once sessions older than the migration no longer matter.

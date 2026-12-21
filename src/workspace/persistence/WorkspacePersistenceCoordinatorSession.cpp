@@ -355,21 +355,6 @@ bool PersistenceCoordinator::RestoreSessionOfNoProject(StoredSession restore) {
   return true;
 }
 
-void PersistenceCoordinator::FollowMovedNotes(PersistedProjectSessionState& persisted_session) const {
-  if (!operations_.moved_note_path) {
-    return;
-  }
-  const auto follow = [this](PersistedEditorTabState& tab) {
-    if (std::optional<std::filesystem::path> moved = operations_.moved_note_path(tab.path)) {
-      tab.path = std::move(*moved);
-    }
-  };
-  for (PersistedEditorGroupState& group : persisted_session.groups) {
-    std::ranges::for_each(group.tabs, follow);
-  }
-  std::ranges::for_each(persisted_session.closed_editors, follow);
-}
-
 bool PersistenceCoordinator::RestoreSessionState(StoredSession restore) {
   util::StartupTrace::Scope trace_scope("WorkspaceShell::RestoreSessionState");
   util::PerformanceTrace::Scope perf_scope("WorkspaceShell::RestoreSessionState");
@@ -400,7 +385,6 @@ bool PersistenceCoordinator::RestoreSessionState(StoredSession restore) {
     return false;
   }
 
-  FollowMovedNotes(persisted_session);
   auto& state = CurrentProjectState();
   {
     util::PerformanceTrace::Scope scope("WorkspaceShell::RestoreSessionState::ResetState");

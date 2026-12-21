@@ -249,17 +249,6 @@ enum class NoteRemindersStateTag : std::uint16_t {
   Reminder = 2,
 };
 
-enum class NotesLayoutStateTag : std::uint16_t {
-  Schema = 1,
-  Move = 2,
-  Complete = 3,
-};
-
-enum class NotesLayoutMoveTag : std::uint16_t {
-  From = 1,
-  To = 2,
-};
-
 enum class NoteReminderEntryTag : std::uint16_t {
   Note = 1,
   Due = 2,

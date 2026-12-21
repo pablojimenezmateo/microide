@@ -45,7 +45,6 @@ class PersistenceCoordinator {
     std::function<void(const PersistedProjectSessionState&)> session_saved;
     std::function<std::vector<std::string>()> host_view_collapsed;
     std::function<void(const std::vector<std::string>&)> restore_host_view_collapsed;
-    std::function<std::optional<std::filesystem::path>(const std::filesystem::path&)> moved_note_path;
   };
 
   PersistenceCoordinator(WorkspaceContext& context,
@@ -89,7 +88,6 @@ class PersistenceCoordinator {
 
   using RestoredDirtyViews = std::unordered_map<std::string, editor::TextViewport>;
   void RestoreEditorGroups(const PersistedProjectSessionState& persisted_session);
-  void FollowMovedNotes(PersistedProjectSessionState& persisted_session) const;
   std::optional<TabEntry> RebuildTab(const PersistedEditorTabState& persisted_tab,
                                      bool should_eager_hydrate, RestoredDirtyViews& dirty_views);
   editor::TextViewport RestoreDirtyView(const PersistedEditorTabState& persisted_tab,

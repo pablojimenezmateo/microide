@@ -82,8 +82,6 @@ struct ServiceFixture {
   bool unsaved_writes_succeed = true;
   std::function<void(const std::filesystem::path&)> before_read;
   workspace::NotesTreeState tree;
-  std::optional<workspace::PersistedNotesLayoutState> layout_record;
-  std::vector<std::vector<notes::LegacyFolderMove>> layouts_moved;
   std::optional<std::filesystem::path> open_note;
   bool note_still_open = true;
   const int document = 0;
@@ -170,9 +168,6 @@ struct ServiceFixture {
               record.selected_rows.emplace_back(select_row);
             },
         .reminder_mark = {},
-        .legacy_layout_moved = [this](const std::vector<notes::LegacyFolderMove>& moves) {
-          layouts_moved.push_back(moves);
-        },
     };
   }
 
@@ -235,25 +230,6 @@ struct ServiceFixture {
         before_read(note);
       }
       return read(note, text);
-    };
-    io.migrate_legacy_layout = [this](const std::filesystem::path& notes_root) {
-      return workspace::NotesLayoutMigration::RunAgain(
-          notes_root,
-          workspace::NotesLayoutMigration::Io{
-              .load_layout =
-                  [this](workspace::PersistedNotesLayoutState* state) {
-                    if (layout_record.has_value()) {
-                      *state = *layout_record;
-                    }
-                    return layout_record.has_value();
-                  },
-              .save_layout =
-                  [this](const workspace::PersistedNotesLayoutState& state) {
-                    layout_record = state;
-                    return true;
-                  },
-              .label_of_key = [](std::string_view) { return std::string(); },
-          });
     };
     return io;
   }
@@ -803,83 +779,18 @@ void TestWithNoProjectNothingTouchesAFile() {
          "each one says a project is needed");
 }
 
-void TestAnOldLayoutPutBackIsMigratedWhenFirstListed() {
+void TestFoldersOfTheOldLayoutAreListedAsTheyAre() {
   ServiceFixture fixture;
   const std::string key = "taskflow-16cda35a3934521a";
   WriteFile(NotesFolder("general") / "ideas.md", "ideas\n");
   WriteFile(NotesFolder("projects/" + key) / "plan.md", "plan\n");
-  fixture.layout_record = workspace::PersistedNotesLayoutState{
-      .moves = {notes::LegacyFolderMove{.from = "general", .to = "General"}}, .complete = true};
   const std::vector<std::string> rows = RowLabels(fixture.SettledRows());
-  Expect(ReadFile(NotesFolder("General") / "ideas.md") == "ideas\n" &&
-             ReadFile(NotesFolder("taskflow") / "plan.md") == "plan\n" && !std::filesystem::exists(NotesFolder("general")) &&
-             !std::filesystem::exists(NotesFolder("projects")),
-         "a notes folder in the old layout after the record said done is migrated when the root is first listed");
-  Expect(rows == std::vector<std::string>{"General (collapsed)", "taskflow (collapsed)"},
-         "and the place lists the new folders: " + Joined(rows));
-  Expect(!fixture.record.notifications.empty() &&
-             fixture.record.notifications.back() ==
-                 "Moved notes from the old layout: \u201cgeneral\u201d \u2192 \u201cGeneral\u201d, "
-                 "\u201cprojects/taskflow-16cda35a3934521a\u201d \u2192 \u201ctaskflow\u201d",
-         "a toast names each folder it moved: " + (fixture.record.notifications.empty() ? std::string() : fixture.record.notifications.back()));
-  Expect(fixture.record.renamed ==
-             std::vector<std::pair<std::filesystem::path, std::filesystem::path>>{
-                 {NotesFolder("general"), NotesFolder("General")},
-                 {NotesFolder("projects/" + key), NotesFolder("taskflow")}},
-         "open tabs and reminders follow each moved folder");
-  Expect(fixture.layouts_moved.size() == 1 && fixture.layouts_moved.front().size() == 2,
-         "the moves are handed on to complete the record and re-point tabs restored later");
-  Expect(fixture.layout_record.has_value() && !fixture.layout_record->complete &&
-             fixture.layout_record->moves.size() == 2,
-         "the record held the merged plan before the first rename");
-  WriteFile(NotesFolder("projects/" + key) / "late.md", "x");
-  fixture.Service().MarkListingStale();
-  (void)fixture.SettledRows();
-  Expect(std::filesystem::exists(NotesFolder("projects/" + key) / "late.md") && fixture.layouts_moved.size() == 1,
-         "it is tried once a session");
-}
-
-void TestAGeneralFolderPutBackAloneIsLeftAsItIs() {
-  ServiceFixture fixture;
-  WriteFile(NotesFolder("General") / "kept.md", "kept\n");
-  WriteFile(NotesFolder("general") / "restored.md", "restored\n");
-  fixture.layout_record = workspace::PersistedNotesLayoutState{
-      .moves = {notes::LegacyFolderMove{.from = "general", .to = "General"}}, .complete = true};
-  const std::vector<std::string> rows = RowLabels(fixture.SettledRows());
-  Expect(ReadFile(NotesFolder("general") / "restored.md") == "restored\n" &&
-             ReadFile(NotesFolder("General") / "kept.md") == "kept\n" && fixture.layouts_moved.empty() &&
-             fixture.record.renamed.empty(),
-         "once the record says done, a general folder alone is left where it is");
-  Expect(rows == std::vector<std::string>{"General (collapsed)", "general (collapsed)"},
-         "and is listed as a folder named general: " + Joined(rows));
-}
-
-void TestAGeneralFolderBesideOldProjectsMovesWithThem() {
-  ServiceFixture fixture;
-  const std::string key = "taskflow-16cda35a3934521a";
-  WriteFile(NotesFolder("General") / "kept.md", "kept\n");
-  WriteFile(NotesFolder("general") / "restored.md", "restored\n");
-  WriteFile(NotesFolder("projects/" + key) / "plan.md", "plan\n");
-  fixture.layout_record = workspace::PersistedNotesLayoutState{
-      .moves = {notes::LegacyFolderMove{.from = "general", .to = "General"}}, .complete = true};
-  const std::vector<std::string> rows = RowLabels(fixture.SettledRows());
-  Expect(ReadFile(NotesFolder("General 2") / "restored.md") == "restored\n" &&
-             ReadFile(NotesFolder("taskflow") / "plan.md") == "plan\n" &&
-             ReadFile(NotesFolder("General") / "kept.md") == "kept\n" &&
-             !std::filesystem::exists(NotesFolder("general")) && !std::filesystem::exists(NotesFolder("projects")),
-         "a general folder restored beside old project folders moves with them: " + Joined(rows));
-  Expect(fixture.layout_record.has_value() && fixture.layout_record->moves.size() == 2 &&
-             fixture.layout_record->moves.front().to == "General",
-         "and the record keeps general's first move, where tabs saved before it find their notes");
-}
-
-void TestAFolderNamedProjectsIsNotTheOldLayout() {
-  ServiceFixture fixture;
-  WriteFile(NotesFolder("projects") / "q3.md", "mine\n");
-  (void)fixture.SettledRows();
-  Expect(ReadFile(NotesFolder("projects") / "q3.md") == "mine\n" && fixture.record.renamed.empty() &&
-             fixture.layouts_moved.empty() && !fixture.layout_record.has_value(),
-         "a user's folder named projects with no project-key folders is left alone, and nothing is recorded");
+  Expect(rows == std::vector<std::string>{"general (collapsed)", "projects (collapsed)"},
+         "general and projects are listed as the folders they are: " + Joined(rows));
+  Expect(ReadFile(NotesFolder("general") / "ideas.md") == "ideas\n" &&
+             ReadFile(NotesFolder("projects/" + key) / "plan.md") == "plan\n" && fixture.record.renamed.empty() &&
+             fixture.record.notifications.empty(),
+         "nothing is moved, renamed or announced");
 }
 
 void TestTheFilterMatchesNamesInEveryFolderIgnoringCase() {
@@ -1365,7 +1276,7 @@ void TestANoteTabComesBackWithTheSession() {
          "the note's tab comes back with the session");
 }
 
-void TestATabRestoredAfterTheMigration() {
+void TestATabOfAnOldLayoutNoteRestoresWhereItWas() {
   TemporaryDirectory temp;
   ScopedEnvVar data_home("XDG_DATA_HOME", (temp.path() / "data").string());
   ScopedEnvVar state_home("XDG_STATE_HOME", (temp.path() / "state").string());
@@ -1383,16 +1294,12 @@ void TestATabRestoredAfterTheMigration() {
     Expect(Access::ActiveEditor(shell).path() == old_note, "a project note of the old layout is open");
     Access::SaveSessionState(shell);
   }
-  std::filesystem::remove(temp.path() / "state" / "microide" / "notes-layout");
   WorkspaceShell restored;
   Expect(Access::OpenProjectTab(restored, root, true, false), "the project reopens after the upgrade");
-  const std::filesystem::path moved = NotesFolder("taskflow") / "plan.md";
-  Expect(ReadFile(moved) == "the plan\n" && !std::filesystem::exists(old_note),
-         "the old project folder was moved to a folder named after the project");
+  Expect(ReadFile(old_note) == "the plan\n", "the note stays where it was");
   const auto& tabs = Access::CurrentProjectState(restored).focused_group().open_tabs;
-  Expect(std::ranges::any_of(tabs, [&moved](const workspace::TabEntry& tab) { return tab.path == moved; }) &&
-             std::ranges::none_of(tabs, [&old_note](const workspace::TabEntry& tab) { return tab.path == old_note; }),
-         "and the restored tab shows the note at its new path");
+  Expect(std::ranges::any_of(tabs, [&old_note](const workspace::TabEntry& tab) { return tab.path == old_note; }),
+         "and the restored tab shows it there");
 }
 
 void TestRenameStraightAfterTypingKeepsTheText() {
@@ -2035,10 +1942,7 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
       {"NotesService/TheFinderFindsWhatTheFilterFindsInItsOrder", TestTheFinderFindsWhatTheFilterFindsInItsOrder},
       {"NotesService/AnEmptyFinderQueryListsTheMostRecentNotes", TestAnEmptyFinderQueryListsTheMostRecentNotes},
       {"NotesService/TheFinderAndTheFilterNeverMoveEachOther", TestTheFinderAndTheFilterNeverMoveEachOther},
-      {"NotesService/AnOldLayoutPutBackIsMigratedWhenFirstListed", TestAnOldLayoutPutBackIsMigratedWhenFirstListed},
-      {"NotesService/AFolderNamedProjectsIsNotTheOldLayout", TestAFolderNamedProjectsIsNotTheOldLayout},
-      {"NotesService/AGeneralFolderPutBackAloneIsLeftAsItIs", TestAGeneralFolderPutBackAloneIsLeftAsItIs},
-      {"NotesService/AGeneralFolderBesideOldProjectsMovesWithThem", TestAGeneralFolderBesideOldProjectsMovesWithThem},
+      {"NotesService/FoldersOfTheOldLayoutAreListedAsTheyAre", TestFoldersOfTheOldLayoutAreListedAsTheyAre},
       {"NotesFilter/TheFilterMatchesNamesInEveryFolderIgnoringCase",
        TestTheFilterMatchesNamesInEveryFolderIgnoringCase},
       {"NotesFilter/ANameMatchInACollapsedFolder", TestANameMatchInACollapsedFolder},
@@ -2059,7 +1963,7 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
       {"NotesShell/ANoteOpensInTheFocusedGroup", TestANoteOpensInTheFocusedGroup},
       {"NotesShell/TheSameNotesInEveryProject", TestTheSameNotesInEveryProject},
       {"NotesShell/ANoteTabComesBackWithTheSession", TestANoteTabComesBackWithTheSession},
-      {"NotesShell/ATabRestoredAfterTheMigration", TestATabRestoredAfterTheMigration},
+      {"NotesShell/ATabOfAnOldLayoutNoteRestoresWhereItWas", TestATabOfAnOldLayoutNoteRestoresWhereItWas},
       {"NotesShell/RenameStraightAfterTypingKeepsTheText", TestRenameStraightAfterTypingKeepsTheText},
       {"NotesShell/RenamingAFolderWithAnOpenNote", TestRenamingAFolderWithAnOpenNote},
       {"NotesShell/DeletingAFolderWithNotes", TestDeletingAFolderWithNotes},

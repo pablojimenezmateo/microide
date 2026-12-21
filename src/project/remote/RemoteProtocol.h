@@ -127,7 +127,6 @@ struct NamedRoot {
   std::string name;
   std::string path;
   std::string machine_id;
-  bool old_layout = false;
   bool operator==(const NamedRoot&) const = default;
 };
 

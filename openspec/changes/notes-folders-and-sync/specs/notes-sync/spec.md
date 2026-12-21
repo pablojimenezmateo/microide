@@ -21,11 +21,11 @@ The setting `notes.sync_host` SHALL name the hub as `[user@]host[:port]`; empty 
 - **THEN** microide connects to that host and build-box's notes folder holds those notes as `.md` files in the same folders
 
 ### Requirement: The hub keeps the notes in its own notes folder
-The hub SHALL hold the notes tree as plain files in its own notes folder, the same folder a microide running on that machine uses, created on first use. A machine SHALL ask the hub's server for that folder by the name `notes`, never by a path, and the server SHALL resolve it. A hub folder still in the old layout SHALL NOT be linked to.
+The hub SHALL hold the notes tree as plain files in its own notes folder, the same folder a microide running on that machine uses, created on first use. A machine SHALL ask the hub's server for that folder by the name `notes`, never by a path, and the server SHALL resolve it.
 
-#### Scenario: A hub still in the old layout
-- **WHEN** the hub's notes folder still holds `general/` or a `projects/` folder of project keys, because microide never ran on that host since the folder layout changed
-- **THEN** the machine does not link, changes nothing on either side, and the Notes place's status line says to start microide on that host once
+#### Scenario: The first link to a new hub
+- **WHEN** a machine links to `dev@build-box`, where microide has never run
+- **THEN** build-box's server creates its notes folder under its data directory, and the machine's notes are pushed into it as plain files
 
 ### Requirement: Programs on the hub can write notes
 A note, attachment or folder created, changed, renamed or removed in the hub's notes folder by any program on the host SHALL reach every linked machine: while it is connected, within one round trip, the coalescing window and the transfer; otherwise at its next connection. A removal there SHALL be a pulled delete. A change that meets an unsynced edit SHALL be merged or kept twice as any two-sided change.

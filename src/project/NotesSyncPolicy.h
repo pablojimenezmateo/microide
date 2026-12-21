@@ -20,7 +20,7 @@ remote::MirrorSyncEngine::Settlement SettleNoteConflict(const remote::MirrorSync
 std::string ConflictCopyName(std::string_view path, std::string_view machine, std::chrono::year_month_day day,
                              int attempt);
 remote::MirrorSyncEngine::Options NotesSyncOptions(std::string machine, std::filesystem::path notes_root);
-std::optional<std::string> HubRefusal(const remote::NamedRoot& hub, std::string_view host,
-                                      std::string_view own_machine_id, const std::filesystem::path& own_notes);
+std::optional<std::string> HubRefusal(const remote::NamedRoot& hub, std::string_view own_machine_id,
+                                      const std::filesystem::path& own_notes);
 
 }

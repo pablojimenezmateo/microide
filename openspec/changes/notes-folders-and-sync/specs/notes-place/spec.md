@@ -171,7 +171,7 @@ While the filter field holds text, Enter SHALL open the first note listed at tha
 
 ### Requirement: The Notes place lists two sections
 **Reason**: Notes no longer belong to a project or to General; the place lists one tree of folders.
-**Migration**: See "The Notes place lists the notes folder as a tree". The old project section's notes are in the folder named after the project, and General's in `General`.
+**Migration**: See "The Notes place lists the notes folder as a tree". The sections were never released; notes a development build left under `general/` and `projects/<key>/` are listed under those folders.
 
 ### Requirement: Notes are listed flat, newest first
 **Reason**: A folder now lists its folders as well as its notes.

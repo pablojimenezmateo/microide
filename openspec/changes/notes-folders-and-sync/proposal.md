@@ -18,8 +18,8 @@ Three phases, each shippable alone, in this order.
 - The notes folder becomes one tree the user owns: folders can be created, renamed,
   nested, moved and deleted, and a note can be moved between them. Notes may also
   sit at the root.
-- **BREAKING** `general/` and `projects/<key>/` are migrated once to ordinary
-  top-level folders: `General` and one folder per project, named after the project.
+- `general/` and `projects/<key>/`, the unreleased scoped layout, are not converted:
+  a notes folder that holds them lists them as ordinary folders, unchanged.
 - **BREAKING** A project no longer has notes of its own. There is no link of any
   kind between a project and a folder; the Notes place shows the same tree in every
   project.
@@ -89,7 +89,7 @@ and a folder.
 ## Impact
 
 - **Kernel** (`src/project`): `NotesLibrary` (scopes become folder paths, folder
-  operations, the migration), `NoteReminders` storage, and the remote mirror engine
+  operations), `NoteReminders` storage, and the remote mirror engine
   (`src/project/remote`), which gains a notes policy: union on first link, merge
   instead of parking, conflict copies, trash on pulled deletes.
 - **Server** (`src/server`): the host's own notes folder served as the named root `notes`, resolved under its data
@@ -99,10 +99,10 @@ and a folder.
   Open's note mode, the settings registry, command, menu and action registries, the
   control `ui` query.
 - **Persistence**: the reminders record is retired; per-project state keeps which
-  folders are expanded; a one-time migration map re-points restored note tabs.
+  folders are expanded.
 - **Specs and docs**: the five specs above plus `notes-sync`; README, CHANGELOG,
   `active-work.md`, `implementation-guide.md`, `control-channel.md`, the man page.
-- **Tests and QA**: kernel tests for the tree, the migration and the merge; the
+- **Tests and QA**: kernel tests for the tree and the merge; the
   remote fault matrix extended to the notes root; new QA flows for folders and for
   two clients syncing through a loopback hub; a fuzz target for the reminder file.
 - **Cost**: with sync off, nothing new runs. With sync on, one hub link exists from

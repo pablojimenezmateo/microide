@@ -70,6 +70,7 @@ bool WaitUntil(const std::function<bool()>& predicate,
 std::filesystem::path TestRoot();
 std::filesystem::path FixturePath(std::string_view relative_path);
 std::string ReadFile(const std::filesystem::path& path);
+bool Holds(const std::filesystem::path& path, std::string_view text);
 void WriteFile(const std::filesystem::path& path, const std::string& content);
 void CopyTree(const std::filesystem::path& source, const std::filesystem::path& destination);
 std::string ShellEscape(std::string_view text);

@@ -87,9 +87,8 @@ for what is actually measured, and what is not.
 - A note is a Markdown file stored outside every repository, under
   `~/.local/share/microide/notes/` (`$XDG_DATA_HOME`), at `<folder>/…/<name>.md`. Its tab is
   titled by its name, with its folder added when two open notes share it; the breadcrumb reads
-  `Notes › Work › Clients › acme`. The first start of this version moves the old layout once:
-  `general/` becomes `General` and each `projects/<key>/` a folder named after its project; open
-  tabs and reminders follow
+  `Notes › Work › Clients › acme`. Folders an earlier build made, `general/` and
+  `projects/<key>/`, are listed as they are and never moved
 - A note saves itself shortly after you stop typing, whatever `editor.autosave` says, exactly as
   typed (no formatter, no trim); it is never unsaved work, and only a failed write shows its dot
 - `Ctrl+Shift+B` opens the quick note `notes` at the root, with the caret at its end, also from a

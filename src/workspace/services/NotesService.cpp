@@ -436,9 +436,6 @@ void NotesService::Load(const std::string& folder) {
         return;
       }
       const bool changed = !state->second.loaded || state->second.listing != found;
-      if (folder.empty()) {
-        MigrateLegacyLayoutIfListed(found);
-      }
       state->second.listing = std::move(found);
       state->second.loaded = true;
       state->second.stale = false;
@@ -449,62 +446,6 @@ void NotesService::Load(const std::string& folder) {
       EnsureListing();
     };
   });
-}
-
-void NotesService::MigrateLegacyLayoutIfListed(const FolderListing& root_listing) {
-  if (legacy_layout_checked_ || !io_.migrate_legacy_layout || !NotesLayoutMigration::ListsOldFolders(root_listing)) {
-    return;
-  }
-  legacy_layout_checked_ = true;
-  Dispatch([this, migrate = io_.migrate_legacy_layout, root = Root()]() {
-    NotesLayoutMigration::Result result = migrate(root);
-    return [this, result = std::move(result)]() { FinishLegacyLayout(result); };
-  });
-}
-
-void NotesService::FinishLegacyLayout(const NotesLayoutMigration::Result& result) {
-  const std::filesystem::path root = Root();
-  for (const notes::LegacyFolderMove& move : result.moves) {
-    if (operations_.follow_rename) {
-      operations_.follow_rename(notes::FolderPath(root, move.from), notes::FolderPath(root, move.to));
-    }
-  }
-  if (!result.moves.empty() && !result.error && operations_.legacy_layout_moved) {
-    operations_.legacy_layout_moved(result.moves);
-  }
-  if (std::optional<NotificationService::Request> notice = LegacyLayoutNotice(result)) {
-    Notify(notice->tone, std::move(notice->message));
-  } else if (!result.moves.empty()) {
-    std::string moved = "Moved notes from the old layout: ";
-    for (std::size_t index = 0; index < result.moves.size(); ++index) {
-      moved.append(index == 0 ? "" : ", ")
-          .append(Quoted(result.moves[index].from))
-          .append(kDirectionArrow)
-          .append(Quoted(result.moves[index].to));
-    }
-    Notify(NotificationService::Tone::Info, std::move(moved));
-  }
-  if (!result.moves.empty()) {
-    MarkListingStale();
-    EnsureListing();
-    Changed();
-  }
-}
-
-std::optional<NotificationService::Request> NotesService::LegacyLayoutNotice(const NotesLayoutMigration::Result& result) {
-  if (result.error) {
-    return NotificationService::Request{
-        .tone = NotificationService::Tone::Error,
-        .message = "Notes could not be moved to the new folder layout: " + util::DescribeWriteError(result.error) +
-                   ". microide tries again at the next start."};
-  }
-  if (!result.left_behind.empty()) {
-    return NotificationService::Request{
-        .tone = NotificationService::Tone::Warning,
-        .message = "An old notes folder stayed where it was, because a folder of its new name exists: " +
-                   result.left_behind.front()};
-  }
-  return std::nullopt;
 }
 
 void NotesService::Dispatch(std::function<std::function<void()>()> job) {

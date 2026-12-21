@@ -329,11 +329,6 @@ NotesService& WorkspaceShell::MakeNotesService() {
     return *glue_->notes_service;
   }
   NotesService::Io notes_io = NotesService::LocalIo();
-  notes_io.migrate_legacy_layout = [labels = NotesLayoutMigration::ProjectLabels(recents_service_.RecentProjects())](
-                                       const std::filesystem::path& notes_root) {
-    const PersistenceService record_store;
-    return NotesLayoutMigration::RunAgain(notes_root, NotesLayoutMigration::RecordIo(record_store, labels));
-  };
   glue_->notes_service = std::make_unique<NotesService>(
       file_io_.writes, file_io_.reads, NotesService::Services{.prompt_surfaces = MakePromptSurfaceService()},
       NotesService::Operations{
@@ -508,13 +503,6 @@ NotesService& WorkspaceShell::MakeNotesService() {
                                                              glue_->note_reminders->Now())
                              : std::string()};
           },
-          .legacy_layout_moved =
-              [this](const std::vector<project::notes::LegacyFolderMove>& moves) {
-                glue_->notes_layout_moves = NotesLayoutMigration::Merged(std::move(glue_->notes_layout_moves), moves);
-                (void)persistence_service_.SaveNotesLayout(
-                    NotesLayoutMigration::RecordPath(),
-                    PersistedNotesLayoutState{.moves = glue_->notes_layout_moves, .complete = true});
-              },
           .sync_wrote = [this](const std::filesystem::path& path) { glue_->notes_sync->Wrote(path); },
           .sync_tree_ops = [this](std::vector<project::FileWriteGate::TreeOp> ops) { glue_->notes_sync->Applied(ops); },
           .sync_line = [this]() -> std::optional<NotesService::SyncLine> {

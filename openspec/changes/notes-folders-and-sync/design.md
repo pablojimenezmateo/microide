@@ -169,7 +169,7 @@ native bridge: `MirrorSyncEngine` with `NotesSyncOptions`, `NotesSyncPolicy`,
 protocol. It reaches the host with an embedded ssh library, not the `ssh` binary,
 keeps a full local copy and syncs in the background. The wire carries nothing
 desktop-specific: the hello names the root (`named_root: "notes"`), the reply carries
-`{name, path, machine_id, old_layout}`, paths are relative, hashes are BLAKE3, and the
+`{name, path, machine_id}`, paths are relative, hashes are BLAKE3, and the
 hub's traversal is the server's. `.sync` is one client's private state, never on the
 wire. Nothing from the store down spawns a process.
 
@@ -208,7 +208,7 @@ removal there is a pulled delete: trash on the machines, and the mass-delete hol
 *History.* The first version of this decision served a separate
 `<data dir>/microide/notes-hub` and treated a desktop on the hub machine as an
 ordinary client, so that every writer went through compare-and-swap and the hub
-never held an unmigrated layout. It was reversed when the user asked for an agent on
+ordinary client, so that every writer went through compare-and-swap. It was reversed when the user asked for an agent on
 the server to write notes there (a daily briefing) and see them on every PC: outside
 writers on the hub are now required, so "every writer pushes under compare-and-swap"
 no longer holds anyway, and the hub's folder must be the obvious one.
@@ -222,12 +222,6 @@ path; the client compares that pair with its own machine id and the canonical pa
 of its own notes folder. Equal means the same folder on the same machine, and the
 link is refused with "this machine is the hub". A host that cannot report a machine
 id is never taken for this machine (accepted: every systemd host has one).
-
-*The hub never migrates.* The one-time layout migration stays an app-side step
-(D10). A hub notes folder still in the old layout (`general/`, or `projects/` holding
-project-key folders) is refused as a hub: the server reports it, the client does not
-link, changes nothing on either side, and its status line says to start microide on
-the host once.
 
 *Traversal (from the spike, D4).* The `notes` root has its own traversal on the
 server: every regular file under the root except the `.sync` folder; no default
@@ -400,10 +394,9 @@ loss and on quit (bounded to 2 s).
 
 *Protocol 8 hello, as settled.* The request is `{protocol, min_protocol, release, root,
 named_root?, settings}`: `named_root` (at most `kMaxRootNameBytes`) names a served root
-instead of `root`, never both. The reply adds `named_root: {name, path, machine_id,
-old_layout}` when one was asked for: `path` is the folder's canonical path on the host,
-`machine_id` at most 64 bytes and empty when the host has none, `old_layout` true for
-a folder still in the layout before folders. The rest of both messages is unchanged
+instead of `root`, never both. The reply adds `named_root: {name, path, machine_id}`
+when one was asked for: `path` is the folder's canonical path on the host, and
+`machine_id` at most 64 bytes and empty when the host has none. The rest of both messages is unchanged
 from protocol 7.
 
 ### D8. Folders: paths replace `Scope`
@@ -415,7 +408,7 @@ builds tree rows from the listings of the expanded folders only. The filter's
 content search walks the whole tree off the shell thread, as it does today for the
 other projects' folders.
 
-No folder is special: `General` is only what the migration names the old `general`.
+No folder is special, `General` included.
 The Quick Note is `notes.md` at the root. Per-project state keeps the set of
 expanded folder paths (replacing the two collapsed-section flags).
 
@@ -440,39 +433,18 @@ rule, registered with the engine's policy by path prefix.
 
 *Alternative.* One synced table file: every change on two machines would conflict.
 
-### D10. Migration
+### D10. No migration
 
-Run once, before any session is restored, when `general/` exists or `projects/`
-holds only key-shaped children (`<name>-<16 hex digits>`):
-
-1. `general` → `General`; each `projects/<key>` → `<label>`, numbered on a clash;
-   remove the empty `projects`.
-2. Write the map (old folder → new folder) to a small user-level record. Session
-   restore consults it for a note tab whose path is under an old folder.
-3. Convert the reminders record to `.reminders/` files under the new paths and
-   remove the record.
-
-Each step is a rename or a create-then-remove, so a crash between steps leaves a
-state the next start completes.
-
-The record is one file, `notes-layout` in the state folder: a `complete` flag and
-the map of step 2. The plan is written to it before the first rename, so an
-interrupted start finishes the same plan; once `complete`, a start reads only the
-record and never lists the notes folder.
-
-The record is not the only trigger. An old layout can come back after the record
-says done: a restored backup, or notes copied in from another machine. The first
-listing of the notes root in a session, made for its own reasons (the Notes place,
-a note opened, Go to Note), costs no extra read to inspect; when it shows `projects/`
-with key-shaped children, the same migration runs then, off the window's thread,
-once per session, and a `general/` beside it moves in the same run. A `general/`
-alone does not trigger it: its notes, tabs and reminders are valid paths as they
-are, so renaming it would be cosmetic, and a folder the user created and named
-`general` must not move. Its moves are added to the record, an earlier entry for the same old
-folder winning, since a session saved before the first migration points at where
-that one put the note. In that one session, tabs restored and reminders loaded
-before the listing may point at the old paths; they follow each moved folder the
-way they follow a folder renamed in the Notes place.
+The scoped layout (`general/`, `projects/<name>-<16 hex digits>/`) was never in a
+release, so nothing converts it. A notes folder a development build left in that
+layout is read as what it is: top-level folders named `general` and `projects`,
+the latter holding one folder per old key. Nothing moves, renames or rewrites them,
+at a start, a listing or a sync, and a hub that holds them is linked like any other.
+A note tab a development build saved under an old path restores at that path,
+which still exists. An earlier version of this design moved the old layout once
+and kept a map record to re-point tabs; it was removed with the user's decision of
+2026-12-20, because it protected only unreleased data and cost a record format, a
+start-up step and a second trigger on the first listing.
 
 ## Risks / Trade-offs
 
@@ -496,11 +468,8 @@ way they follow a folder renamed in the Notes place.
 - [Reminder merge uses wall-clock change times] → a machine with a wrong clock can
   win wrongly. Accepted: the loser is a reminder time, not note text.
 - [Per-project quick notes become ordinary notes] → a behaviour loss the user
-  accepted with "no link between a project and a folder"; the old notes are kept
-  under each project's folder.
-- [Two same-named projects migrate to `name` and `name 2` in an order that differs
-  per machine] → on first link the two machines' folders are merged by name; a
-  mismatch leaves notes in the other folder, never lost.
+  accepted with "no link between a project and a folder"; notes a development
+  build kept per project stay under `projects/<key>/`.
 - [One more link per window while sync is on] → shares the ssh master with a remote
   project on the same host; measured with `tools/qa/remote.py` W/X before landing.
 - [Large attachments] → the engine streams files up to its existing limit; a
@@ -508,12 +477,10 @@ way they follow a folder renamed in the Notes place.
 
 ## Migration Plan
 
-Phase 1 ships the folder layout and its one-time migration; there is no way back to
-scopes except restoring a backup, so the release notes say to back up the notes
-folder first, and the migration is tested against a copy of real notes before it
-lands. Phase 2 is off until `notes.sync_host` is set; turning it off again leaves
 every machine with its full local copy and an ignorable `.sync/`. Phase 3 converts
 the reminders record once and keeps working with sync off.
+Phase 1 ships the folder layout; it reads any folder already in the notes folder
+as is, so it needs no conversion and no backup step. Phase 2 is off until `notes.sync_host` is set; turning it off again leaves
 
 ## Open Questions
 

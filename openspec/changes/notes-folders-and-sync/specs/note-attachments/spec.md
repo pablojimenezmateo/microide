@@ -79,4 +79,4 @@ When a note is deleted, each attachment that the note links to and that no other
 
 ### Requirement: Attachments are files beside the notes of their scope
 **Reason**: Scopes became folders.
-**Migration**: See "Attachments are files beside the notes of their folder". The migration of the old layout renames each scope's folder with its `attachments/` inside, so every link keeps resolving.
+**Migration**: See "Attachments are files beside the notes of their folder". A scope's folder left by a development build keeps its `attachments/` beside its notes, so every link keeps resolving.
