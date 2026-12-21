@@ -99,10 +99,7 @@ struct CompareVisibleLayoutCache {
   std::vector<std::uint32_t> table;
 };
 
-struct CompareRevisionSides {
-  std::optional<project::GitFileContentAtCommit> left;
-  std::optional<project::GitFileContentAtCommit> right;
-};
+struct CompareTabLoadResult;
 
 struct StartedSave {
   std::uint64_t content_revision = 0;

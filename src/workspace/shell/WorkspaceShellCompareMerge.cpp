@@ -32,8 +32,8 @@ DiffTabCoordinator WorkspaceShell::MakeDiffTabCoordinator() {
           .request_frame = [this]() { RequestPreparedFrame(); },
           .rebuild_compare_tab_entry =
               [this](const std::filesystem::path& path, const CompareTabState& compare_state,
-                     const CompareRevisionSides* sides) {
-                return BuildCompareTabEntry(path, compare_state, sides);
+                     CompareTabLoadResult* loaded) {
+                return BuildCompareTabEntry(path, compare_state, loaded);
               },
           .build_compare_tab_from_buffers =
               [this](const std::filesystem::path& path,
@@ -175,17 +175,17 @@ DiffTabCoordinator WorkspaceShell::MakeDiffTabCoordinator() {
                 Notify(NotificationService::Tone::Error, std::move(message));
               },
           .begin_compare_tab_refresh =
-              [this](CompareTabRefreshRequest request) -> std::uint64_t {
-                auto shared_request = std::make_shared<const CompareTabRefreshRequest>(std::move(request));
-                auto sides = std::make_shared<CompareRevisionSides>();
+              [this](CompareTabLoadRequest request) -> std::uint64_t {
+                auto shared_request = std::make_shared<const CompareTabLoadRequest>(std::move(request));
+                auto loaded = std::make_shared<CompareTabLoadResult>();
                 return file_io_.reads.Begin({
                     .path = shared_request->path,
-                    .on_worker = [shared_request, sides](std::string&) { *sides = ReadCompareRevisionSides(*shared_request); },
+                    .on_worker = [shared_request, loaded](std::string&) { RunCompareTabLoad(*shared_request, *loaded); },
                     .on_complete =
-                        [this, sides](project::FileReadService::Completion completion) {
+                        [this, loaded](project::FileReadService::Completion completion) {
                           if (MakeDiffTabCoordinator().ApplyCompareTabRefresh(
                                   completion.id,
-                                  completion.status == project::FileReadService::Status::Cancelled, *sides)) {
+                                  completion.status == project::FileReadService::Status::Cancelled, *loaded)) {
                             return;
                           }
                           for (const auto& project : context_.project_catalog.entries) {

@@ -351,6 +351,11 @@ Quick Open; and a rail badge that no longer covers its icon.
 
 ### Fixed
 
+- **A large file's diff stays responsive while the file changes.** When a file
+  changed on disk, for example because an agent was writing it, its open diff
+  was read and compared again on the main thread. That now happens in the
+  background, with the diff you had on screen until the new one is ready.
+
 - **Diffs behind other tabs no longer slow the editor while a file changes.**
   Each change on disk rebuilt every open diff of that file, shown or not. A
   diff that is not in front now refreshes when you go to it; one that carries

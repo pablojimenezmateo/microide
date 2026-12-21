@@ -104,14 +104,18 @@ void RunCompareTabLoad(const CompareTabLoadRequest& request, CompareTabLoadResul
 
   const std::filesystem::path& left_path = request.left_path.empty() ? request.path : request.left_path;
   const std::filesystem::path& right_path = request.right_path.empty() ? request.path : request.right_path;
-  std::optional<project::GitFileContentAtCommit> left =
-      project::ReadGitFileAtCommit(request.root, *request.launcher, left_path, request.left_ref);
-  if (!left.has_value() || left->truncated) {
-    return;
+  if (request.left_held != nullptr) {
+    result.left = request.left_held;
+  } else {
+    std::optional<project::GitFileContentAtCommit> left =
+        project::ReadGitFileAtCommit(request.root, *request.launcher, left_path, request.left_ref);
+    if (!left.has_value() || left->truncated) {
+      return;
+    }
+    result.built_options.left_exists = left->exists;
+    result.left = compare::MakeCompareText(left->exists ? std::move(left->content) : std::string());
   }
   result.left_ok = true;
-  result.built_options.left_exists = left->exists;
-  result.left = compare::MakeCompareText(left->exists ? std::move(left->content) : std::string());
   result.left_line_count = CountCompareTextLines(*result.left);
   if (request.right_held) {
     result.right_read = true;
@@ -148,18 +152,6 @@ void RunCompareTabLoad(const CompareTabLoadRequest& request, CompareTabLoadResul
       result.model, result.left,
       compare::MakeCompareText(result.right.SerializeDocumentText(result.right.line_ending())),
       result.built_options);
-}
-
-CompareRevisionSides ReadCompareRevisionSides(const CompareTabRefreshRequest& request) {
-  CompareRevisionSides sides;
-  if (!request.left_held) {
-    sides.left = project::ReadGitFileAtCommit(request.root, *request.launcher, request.left_path, request.left_ref);
-  }
-  if (!request.right_ref.empty() && request.right_ref != "WORKTREE") {
-    sides.right =
-        project::ReadGitFileAtCommit(request.root, *request.launcher, request.right_path, request.right_ref);
-  }
-  return sides;
 }
 
 void MarkCompareModelBuilt(CompareTabState& compare_tab, const compare::CompareBuildOptions& built,

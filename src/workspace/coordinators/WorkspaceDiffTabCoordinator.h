@@ -25,7 +25,7 @@ class DiffTabCoordinator {
     std::function<void(bool)> dismiss_overlay;
     std::function<void()> request_frame;
     std::function<std::optional<TabEntry>(const std::filesystem::path&, const CompareTabState&,
-                                          const CompareRevisionSides*)>
+                                          CompareTabLoadResult*)>
         rebuild_compare_tab_entry;
     std::function<std::optional<TabEntry>(const std::filesystem::path&,
                                           const std::string&,
@@ -59,7 +59,7 @@ class DiffTabCoordinator {
     std::function<void(const std::filesystem::path& path, bool discard_edits)> begin_git_conflict_prefetch;
     std::function<void(editor::TextViewport&)> apply_editor_preferences;
     std::function<void(std::string)> report_compare_load_failure;
-    std::function<std::uint64_t(CompareTabRefreshRequest)> begin_compare_tab_refresh;
+    std::function<std::uint64_t(CompareTabLoadRequest)> begin_compare_tab_refresh;
     std::function<std::uint64_t(std::shared_ptr<CompareModelBuild>)> begin_compare_model_build;
     std::function<void(std::uint64_t)> cancel_file_read;
   };
@@ -109,7 +109,7 @@ class DiffTabCoordinator {
   bool StartPendingCompareLoad(CompareTabState& compare_tab);
   void RefreshCompareTabsForPath(const std::filesystem::path& normalized_path);
   bool StartCompareTabRefresh(CompareTabState& compare_tab);
-  bool ApplyCompareTabRefresh(std::uint64_t id, bool cancelled, const CompareRevisionSides& sides);
+  bool ApplyCompareTabRefresh(std::uint64_t id, bool cancelled, CompareTabLoadResult& loaded);
   [[nodiscard]] static bool RebuildsOffTheMainThread(const CompareTabState& compare_tab);
   bool StartCompareModelBuild(CompareTabState& compare_tab);
   void ApplyCompareModelBuild(std::uint64_t id, CompareModelBuild& build);

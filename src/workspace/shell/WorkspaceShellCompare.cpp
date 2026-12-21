@@ -43,12 +43,88 @@ std::size_t CompareMaxVisualColumns(const compare::CompareModel& model) {
   return max_columns;
 }
 
+struct CompareSideTexts {
+  std::string left;
+  std::string right;
+  bool left_exists = true;
+  bool right_exists = true;
+};
+
+std::optional<CompareSideTexts> ReadCompareSides(const std::filesystem::path& root,
+                                                 const platform::ProcessLauncher& launcher,
+                                                 const CompareTabState& compare_tab,
+                                                 const std::filesystem::path& left_path,
+                                                 const std::filesystem::path& right_path,
+                                                 const CompareTabLoadResult* loaded) {
+  CompareSideTexts sides;
+  const auto read_commit = [&](const std::filesystem::path& path, const std::string& ref, std::string& text,
+                               bool& exists) {
+    std::optional<project::GitFileContentAtCommit> read = project::ReadGitFileAtCommit(root, launcher, path, ref);
+    if (!read.has_value() || read->truncated) {
+      return false;
+    }
+    exists = read->exists;
+    text = exists ? std::move(read->content) : std::string();
+    return true;
+  };
+  const bool left_loaded = loaded != nullptr && loaded->left_ok;
+  if (left_loaded || CompareLeftSideIsHeld(compare_tab)) {
+    const std::optional<bool> exists =
+        left_loaded ? loaded->built_options.left_exists : compare_tab.build_options.left_exists;
+    sides.left_exists = exists.value_or(false);
+    sides.left = sides.left_exists ? *(left_loaded ? loaded->left : compare_tab.left_content) : std::string();
+  } else if (!read_commit(left_path, compare_tab.commit_hash, sides.left, sides.left_exists)) {
+    return std::nullopt;
+  }
+  if (compare_tab.right_ref != "WORKTREE") {
+    return read_commit(right_path, compare_tab.right_ref, sides.right, sides.right_exists)
+               ? std::optional<CompareSideTexts>(std::move(sides))
+               : std::nullopt;
+  }
+  if (compare_tab.right_viewport.dirty()) {
+    sides.right = compare_tab.right_viewport.SerializeDocumentText();
+    return sides;
+  }
+  util::TextFileReadResult working = util::ReadTextFileClassified(right_path);
+  if (working.is_error()) {
+    return std::nullopt;
+  }
+  sides.right = std::move(working.content);
+  sides.right_exists = working.status != util::TextFileReadStatus::Missing;
+  return sides;
+}
+
+TabEntry CompareTabFromLoad(const std::filesystem::path& path, const CompareTabState& previous,
+                            CompareTabLoadResult& loaded) {
+  CompareTabState compare_tab;
+  compare_tab.path = path;
+  compare_tab.title = "compare: " + path.filename().string();
+  compare_tab.left_label = previous.left_label;
+  compare_tab.right_label = previous.right_label;
+  compare_tab.build_options = loaded.built_options;
+  compare_tab.left_content = std::move(loaded.left);
+  compare_tab.right_viewport = std::move(loaded.right);
+  compare_tab.model = std::move(loaded.model);
+  MarkCompareModelBuilt(compare_tab, loaded.built_options, loaded.left_line_count);
+  compare_tab.selected_row =
+      compare_tab.model.rows.empty() ? 0 : std::min(previous.selected_row, compare_tab.model.rows.size() - 1);
+  return TabEntry{
+      .kind = TabEntry::Kind::Compare,
+      .path = path,
+      .title = compare_tab.title,
+      .editor_state = std::nullopt,
+      .deferred_handle = std::nullopt,
+      .compare = std::move(compare_tab),
+      .merge = std::nullopt,
+  };
+}
+
 }
 
 std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildCompareTabEntry(
     const std::filesystem::path& path,
     const CompareTabState& compare_tab,
-    const CompareRevisionSides* sides) {
+    CompareTabLoadResult* loaded) {
   if (compare_tab.load_pending) {
     return std::nullopt;
   }
@@ -57,55 +133,18 @@ std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildCompareTabEntry(
       (compare_tab.left_path.empty() ? normalized_path : compare_tab.left_path).lexically_normal();
   const std::filesystem::path right_source_path =
       (compare_tab.right_path.empty() ? normalized_path : compare_tab.right_path).lexically_normal();
-  std::optional<project::GitFileContentAtCommit> left_content;
-  if (sides != nullptr && sides->left.has_value()) {
-    left_content = sides->left;
-  } else if (CompareLeftSideIsHeld(compare_tab)) {
-    const bool exists = compare_tab.build_options.left_exists.value_or(false);
-    left_content = project::GitFileContentAtCommit{
-        .exists = exists, .content = exists ? *compare_tab.left_content : std::string{}};
+  std::optional<TabEntry> rebuilt;
+  if (loaded != nullptr && loaded->has_model() && !compare_tab.right_viewport.dirty()) {
+    rebuilt = CompareTabFromLoad(normalized_path, compare_tab, *loaded);
+    ApplyEditorPreferences(rebuilt->compare->right_viewport);
+  } else if (std::optional<CompareSideTexts> sides =
+                 ReadCompareSides(context_.current_project_state.root, context_.current_project_state.launcher(),
+                                  compare_tab, left_source_path, right_source_path, loaded);
+             sides.has_value()) {
+    rebuilt = BuildCompareTabFromBuffers(normalized_path, std::move(sides->left), std::move(sides->right),
+                                         compare_tab.left_label, compare_tab.right_label, compare_tab.selected_row,
+                                         compare_tab.persistable, sides->left_exists, sides->right_exists);
   }
-  if (!left_content.has_value()) {
-    left_content = project::ReadGitFileAtCommit(context_.current_project_state.root,
-                                                context_.current_project_state.launcher(), left_source_path,
-                                                compare_tab.commit_hash);
-  }
-  if (!left_content.has_value() || left_content->truncated) {
-    return std::nullopt;
-  }
-
-  std::string right_content;
-  bool right_exists = true;
-  if (compare_tab.right_ref == "WORKTREE") {
-    if (compare_tab.right_viewport.dirty()) {
-      right_content = compare_tab.right_viewport.SerializeDocumentText();
-    } else {
-      const util::TextFileReadResult working = util::ReadTextFileClassified(right_source_path);
-      if (working.is_error()) {
-        return std::nullopt;
-      }
-      right_content = working.content;
-      right_exists = working.status != util::TextFileReadStatus::Missing;
-    }
-  } else {
-    const auto right_commit_content =
-        sides != nullptr && sides->right.has_value()
-            ? sides->right
-            : project::ReadGitFileAtCommit(context_.current_project_state.root,
-                                           context_.current_project_state.launcher(), right_source_path,
-                                           compare_tab.right_ref);
-    if (!right_commit_content.has_value() || right_commit_content->truncated) {
-      return std::nullopt;
-    }
-    right_content =
-        right_commit_content->exists ? right_commit_content->content : std::string{};
-    right_exists = right_commit_content->exists;
-  }
-
-  auto rebuilt = BuildCompareTabFromBuffers(
-      normalized_path, left_content->exists ? left_content->content : "",
-      std::move(right_content), compare_tab.left_label, compare_tab.right_label,
-      compare_tab.selected_row, compare_tab.persistable, left_content->exists, right_exists);
   if (!rebuilt.has_value() || !rebuilt->compare.has_value()) {
     return std::nullopt;
   }

@@ -470,8 +470,8 @@
                                                         false, empty);
   }
   static void DeliverCancelledCompareRefresh(WorkspaceShell& shell, std::uint64_t id) {
-    (void)shell.MakeDiffTabCoordinator().ApplyCompareTabRefresh(id, true,
-                                                                 microide::workspace::CompareRevisionSides{});
+    microide::workspace::CompareTabLoadResult empty;
+    (void)shell.MakeDiffTabCoordinator().ApplyCompareTabRefresh(id, true, empty);
   }
   static bool OpenGitConflictMerge(WorkspaceShell& shell, const std::filesystem::path& path) {
     return shell.OpenGitConflictMerge(path);

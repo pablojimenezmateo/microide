@@ -525,7 +525,7 @@
   bool ComparePickerRequestCurrent(std::uint64_t generation) const;
   SidebarMode ActiveSidebarMode() const;
   std::optional<TabEntry> BuildCompareTabEntry(const std::filesystem::path& path, const CompareTabState& compare_tab,
-                                               const CompareRevisionSides* sides = nullptr);
+                                               CompareTabLoadResult* loaded = nullptr);
   void RefreshCompareTabDerivedState(CompareTabState& compare_tab);
   void SyncCompareViewportScroll(CompareTabState& compare_tab) const;
   void SyncCompareSelectionFromViewport(CompareTabState& compare_tab,

@@ -886,6 +886,7 @@ void TestWorkspaceShellExternalChangeReadsNoCommittedSideAgain() {
   WriteFile(source, "one\nTHREE\n");
   const std::uint64_t reads_before = util::ReadPerformanceCounter(util::PerfCounterId::GitDiffLoads);
   WorkspaceShellTestAccess::MarkCompareTabsStaleForPath(shell, source);
+  WorkspaceShellTestAccess::FlushPendingFileReads(shell);
   Expect(util::ReadPerformanceCounter(util::PerfCounterId::GitDiffLoads) == reads_before,
          "the committed side is not read from git again");
   const auto* compare = WorkspaceShellTestAccess::GroupActiveCompareOrNull(

@@ -22,6 +22,7 @@ struct CompareTabLoadRequest {
   const platform::ProcessLauncher* launcher = &platform::LocalProcessLauncher();
   std::filesystem::path left_path;
   std::string left_ref;
+  compare::CompareTextBuffer left_held;
   std::filesystem::path right_path;
   std::string right_ref = "WORKTREE";
   bool right_held = false;
@@ -44,6 +45,8 @@ struct CompareTabLoadResult {
   compare::CompareBuildOptions built_options;
   std::size_t left_line_count = 0;
   std::optional<ReviewFileList> review_files;
+
+  [[nodiscard]] bool has_model() const { return left_ok && right_ok && model.right_source != nullptr; }
 };
 
 TabEntry MakeCompareStandIn(CompareTabState state);
@@ -59,19 +62,6 @@ ReviewFilesCollection CollectReviewFiles(const std::filesystem::path& root,
                                          std::string_view ref);
 
 void RunCompareTabLoad(const CompareTabLoadRequest& request, CompareTabLoadResult& result);
-
-struct CompareTabRefreshRequest {
-  std::filesystem::path path;
-  std::filesystem::path root;
-  const platform::ProcessLauncher* launcher = &platform::LocalProcessLauncher();
-  std::filesystem::path left_path;
-  std::string left_ref;
-  bool left_held = false;
-  std::filesystem::path right_path;
-  std::string right_ref;
-};
-
-CompareRevisionSides ReadCompareRevisionSides(const CompareTabRefreshRequest& request);
 
 std::size_t CountCompareTextLines(std::string_view text);
 
