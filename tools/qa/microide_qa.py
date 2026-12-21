@@ -1076,7 +1076,7 @@ class App:
         # first. Per launch: a restart keeps the display, whose bound keycodes a fresh
         # listing then sees as taken.
         self._latin1_keycodes: dict[str, int] = {}
-        self._free_keycodes: list[int] | None = None
+        self._free_keycodes: list[int] = []
         self._keys_sent: list[str] = []  # what the presses were, for a timeout's note
         self._typed_log_offset = 0
         # Absolute: the app starts in its work tree, not the caller's directory.
@@ -2615,34 +2615,38 @@ class App:
                 self._x_keys("Return" if char == "\n" else "Tab")
             elif ord(char) < 0x80:
                 chunk += char
-            elif ord(char) <= 0xFF:
-                flush()
-                self._map_latin1(char)
-                self._expect_typed_input(char, 1)
-                self._x_keys("0x%x" % ord(char))
             else:
                 flush()
-                self._record({"type-via-control": char})
-                self._input("type", char)
+                if ord(char) <= 0xFF and self._map_latin1(char):
+                    self._expect_typed_input(char, 1)
+                    self._x_keys("0x%x" % ord(char))
+                else:
+                    self._record({"type-via-control": char})
+                    self._input("type", char)
         flush()
 
-    def _map_latin1(self, char: str) -> None:
+    def _map_latin1(self, char: str) -> bool:
         """Binds Latin-1 `char`'s keysym to one of the display's free keycodes with
         xmodmap and leaves it bound, so xdotool presses it as an ordinary key and
         never remaps anything around the press. The free keycodes are a small
         cache: one is reused for a new character only once the app has taken every
         key sent before (_await_typed_input), so no pending key can be read under
         the new mapping. The X server delivers the MappingNotify ahead of any later
-        key event, so SDL reads the next key under the mapping set here."""
+        key event, so SDL reads the next key under the mapping set here. False when
+        the display gives no keycode to bind: an xmodmap that failed listed none,
+        and that answer, kept, ended the run at its next such character (soak
+        0eb483aae74c)."""
         if char in self._latin1_keycodes:
             self._latin1_keycodes[char] = self._latin1_keycodes.pop(char)  # most recent last
-            return
-        if self._free_keycodes is None:
+            return True
+        if not self._free_keycodes and not self._latin1_keycodes:
             listing = subprocess.run(["xmodmap", "-pke"], env=self.tool_env, capture_output=True, text=True)
             self._free_keycodes = [int(line.split()[1]) for line in listing.stdout.splitlines()
                                    if line.startswith("keycode") and len(line.split()) <= 3]
         if self._free_keycodes:
             keycode = self._free_keycodes.pop()
+        elif not self._latin1_keycodes:
+            return False
         else:
             self._await_typed_input()
             oldest = next(iter(self._latin1_keycodes))
@@ -2653,6 +2657,7 @@ class App:
         if xt := self._xt_or_none():
             xt.refresh_keymap()
         self._latin1_keycodes[char] = keycode
+        return True
 
     def center(self, element: dict[str, Any]) -> tuple[float, float]:
         x, y, w, h = element["rect"]

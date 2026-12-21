@@ -648,3 +648,34 @@ class WindowOriginTests(unittest.TestCase):
         app.origin = (0, 0)
         app._xt = self._MovedWindow()
         self.assertEqual(app._root(725, 12), ("655", "12"))
+
+
+class Latin1KeycodeTests(unittest.TestCase):
+    """_map_latin1: each Latin-1 character gets one of the display's free keycodes."""
+
+    FREE = "keycode  97 = \nkeycode  38 = a A a A\nkeycode 103 = \n"
+
+    def app(self, *listings: str) -> q.App:
+        app = q.App.__new__(q.App)
+        app._latin1_keycodes, app._free_keycodes = {}, []
+        app._xt_or_none = lambda: None
+        app._await_typed_input = Mock()
+        app.listings = list(listings)
+        return app
+
+    def typed(self, app: q.App, characters: str) -> list[bool]:
+        def xmodmap(command, **_):
+            return SimpleNamespace(stdout=app.listings.pop(0) if "-pke" in command else "")
+        with patch.object(q.App, "tool_env", {}), patch.object(q.subprocess, "run", side_effect=xmodmap):
+            return [app._map_latin1(char) for char in characters]
+
+    def test_a_listing_that_came_back_empty_is_asked_for_again(self):
+        app = self.app("", self.FREE)
+        self.assertEqual(self.typed(app, "éé"), [False, True], "soak 0eb483aae74c: the empty answer was kept")
+        self.assertEqual(app._latin1_keycodes, {"é": 103})
+
+    def test_the_oldest_character_gives_up_its_keycode_once_they_are_all_taken(self):
+        app = self.app(self.FREE)
+        self.assertEqual(self.typed(app, "éàéü"), [True] * 4)
+        self.assertEqual(app._latin1_keycodes, {"é": 103, "ü": 97})
+        app._await_typed_input.assert_called_once_with()
