@@ -33,6 +33,7 @@ class PieceTree {
 
   std::string_view LineWindow(std::size_t index, std::size_t byte_start, std::size_t byte_len,
                               std::string& scratch) const;
+  std::string_view LineRun(std::size_t index, std::size_t byte_start, std::size_t max_len) const;
 
   const std::string* LineOwnedIfMaterialized(std::size_t index) const {
     const auto it = line_view_cache_.find(index);
@@ -200,6 +201,7 @@ class PieceTree {
   template <typename Lines>
   void ReplaceLineRangeFrom(std::size_t start, std::size_t removed, const Lines& inserted);
   std::string_view TryViewRange(std::uint32_t pos, std::uint32_t length, bool& ok) const;
+  std::string_view PieceFrom(std::uint32_t pos) const;
 
   std::uint32_t LineStartByteMemoized(std::size_t line) const;
 

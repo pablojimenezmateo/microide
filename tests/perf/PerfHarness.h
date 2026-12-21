@@ -229,7 +229,7 @@ class ScenarioContext {
   bool WaitForFileIndexPath(const std::filesystem::path& relative_path,
                             std::chrono::milliseconds timeout);
   bool WaitForProjectSearchFinished(std::chrono::milliseconds timeout);
-  bool AssertNoAllocationsDuringDraw(std::string* error = nullptr);
+  void RequireNoAllocationsDuringDraw(std::string_view scenario);
   double Measure(std::string_view phase_name, const std::function<void()>& action);
   std::vector<Iteration::PhaseMetrics> TakePhaseMetrics();
   std::vector<std::pair<std::string, std::uint64_t>> TakeHarnessCounters();

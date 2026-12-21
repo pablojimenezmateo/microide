@@ -464,9 +464,8 @@ void RegisterBuiltInScenarios() {
             (void)context.Open("tests/perf/fixtures/small_project");
             context.OpenTab("tests/perf/fixtures/small_project/dir0/file_1.cpp");
             context.Type(" // perf typing small");
-            std::string error;
-            (void)context.AssertNoAllocationsDuringDraw(&error);
             context.PumpFrames(2);
+            context.RequireNoAllocationsDuringDraw("typing_small_file");
           },
   });
   PerfHarness::RegisterScenario(Scenario{
@@ -480,9 +479,8 @@ void RegisterBuiltInScenarios() {
             (void)context.Open("tests/perf/fixtures/large_project");
             context.OpenTab("tests/perf/fixtures/large_project/pkg0/file_1.txt");
             context.Type(" // perf typing large");
-            std::string error;
-            (void)context.AssertNoAllocationsDuringDraw(&error);
             context.PumpFrames(2);
+            context.RequireNoAllocationsDuringDraw("typing_large_file");
           },
   });
   PerfHarness::RegisterScenario(Scenario{
@@ -1291,9 +1289,8 @@ void RegisterBuiltInScenarios() {
             }
             EnforceP95Microseconds("editor_fold_recompute.insert_and_fold_frame", samples_us,
                                    60'000.0);
-            std::string error;
-            (void)context.AssertNoAllocationsDuringDraw(&error);
             context.PumpFrames(2);
+            context.RequireNoAllocationsDuringDraw("editor_fold_recompute");
           },
   });
   PerfHarness::RegisterScenario(Scenario{

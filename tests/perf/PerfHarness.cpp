@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iostream>
 #include <numeric>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -498,15 +499,15 @@ bool ScenarioContext::WaitForProjectSearchFinished(std::chrono::milliseconds tim
   return !workspace::WorkspaceShell::TestAccess::ProjectSearchRunning(shell_);
 }
 
-bool ScenarioContext::AssertNoAllocationsDuringDraw(std::string* error) {
+void ScenarioContext::RequireNoAllocationsDuringDraw(std::string_view scenario) {
   const AllocationSnapshot before = Allocations::Snapshot();
   shell_.Render(renderer_, 1920, 1080);
   const AllocationDelta delta = Allocations::DeltaSince(before);
-  const bool ok = delta.allocations == 0 && delta.bytes_allocated == 0;
-  if (!ok && error != nullptr) {
-    *error = "draw path allocated memory";
+  if (delta.allocations != 0 || delta.bytes_allocated != 0) {
+    throw std::runtime_error(std::string(scenario) + ": a settled frame allocated " +
+                             std::to_string(delta.allocations) + " times, " +
+                             std::to_string(delta.bytes_allocated) + " bytes");
   }
-  return ok;
 }
 
 double ScenarioContext::Measure(std::string_view phase_name, const std::function<void()>& action) {

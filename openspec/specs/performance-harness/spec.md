@@ -52,7 +52,7 @@ Every scenario SHALL capture a documented metric set per iteration and SHALL run
 
 #### Scenario: Allocation counter is exact
 - **WHEN** the harness build flag `MICROIDE_PERF_HARNESS_BUILD` is enabled
-- **THEN** the harness SHALL instrument global `operator new` and `operator delete` to expose `Allocations::Snapshot()`, and render-path scenarios SHALL be able to assert `AssertNoAllocationsDuringDraw()` to guard against silent regressions
+- **THEN** the harness SHALL instrument global `operator new` and `operator delete` to expose `Allocations::Snapshot()`, and render-path scenarios SHALL call `RequireNoAllocationsDuringDraw()`, which fails the scenario when a settled frame allocates, to guard against silent regressions
 
 #### Scenario: Median over N iterations is the comparison value
 - **WHEN** a scenario produces metrics across N iterations

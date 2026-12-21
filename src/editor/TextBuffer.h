@@ -39,6 +39,9 @@ class TextBuffer {
                               std::string& scratch) const {
     return tree_.LineWindow(index, byte_start, byte_len, scratch);
   }
+  std::string_view LineRun(std::size_t index, std::size_t byte_start, std::size_t max_len) const {
+    return tree_.LineRun(index, byte_start, max_len);
+  }
 
   const std::string& operator[](std::size_t index) const { return LineRef(index); }
   const std::string& front() const { return LineRef(0); }

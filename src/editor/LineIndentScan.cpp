@@ -32,10 +32,8 @@ std::size_t MeasureLeadingIndent(LineSpan lines, std::size_t index, std::size_t 
                                  bool* found_content) {
   std::size_t visual = 0;
   std::size_t offset = 0;
-  std::string scratch;
   while (true) {
-    const std::string_view chunk =
-        lines.LineWindow(index, offset, kIndentScanChunkBytes, scratch);
+    const std::string_view chunk = lines.LineRun(index, offset, kIndentScanChunkBytes);
     if (chunk.empty()) {
       if (found_content != nullptr) {
         *found_content = false;

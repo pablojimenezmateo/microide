@@ -352,10 +352,7 @@ void PieceTree::CopyRange(std::uint32_t pos, std::uint32_t length, std::string& 
   }
 }
 
-std::string_view PieceTree::TryViewRange(std::uint32_t pos, std::uint32_t length,
-                                         bool& ok) const {
-  ok = true;
-  if (length == 0) return {};
+std::string_view PieceTree::PieceFrom(std::uint32_t pos) const {
   NodeId id = root_;
   while (id != kNull) {
     const Node& node = nodes_[id];
@@ -364,18 +361,33 @@ std::string_view PieceTree::TryViewRange(std::uint32_t pos, std::uint32_t length
       id = node.left;
     } else if (pos < left_len + node.length) {
       const std::uint32_t within = pos - left_len;
-      if (within + length <= node.length) {
-        return std::string_view(BufferOf(node.buffer).data() + node.start + within, length);
-      }
-      ok = false;
-      return {};
+      return std::string_view(BufferOf(node.buffer).data() + node.start + within,
+                              node.length - within);
     } else {
       pos -= left_len + node.length;
       id = node.right;
     }
   }
-  ok = false;
   return {};
+}
+
+std::string_view PieceTree::TryViewRange(std::uint32_t pos, std::uint32_t length,
+                                         bool& ok) const {
+  ok = true;
+  if (length == 0) return {};
+  const std::string_view piece = PieceFrom(pos);
+  ok = piece.size() >= length;
+  return ok ? piece.substr(0, length) : std::string_view();
+}
+
+std::string_view PieceTree::LineRun(std::size_t index, std::size_t byte_start,
+                                    std::size_t max_len) const {
+  const std::uint32_t line_start = LineStartByteMemoized(index);
+  const std::uint32_t line_end =
+      (index + 1 < line_count_) ? LineStartByteMemoized(index + 1) - 1 : ByteSize();
+  if (byte_start >= line_end - line_start) return {};
+  const std::uint32_t start = line_start + static_cast<std::uint32_t>(byte_start);
+  return PieceFrom(start).substr(0, std::min<std::size_t>(max_len, line_end - start));
 }
 
 std::string_view PieceTree::LineView(std::size_t index) const {

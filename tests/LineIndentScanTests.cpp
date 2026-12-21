@@ -1,12 +1,17 @@
 #include "TestSupport.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "editor/LineIndentScan.h"
 #include "editor/LineSpan.h"
+#include "editor/TextBuffer.h"
+#if MICROIDE_PERF_HARNESS_BUILD
+#include "perf/AllocationCounter.h"
+#endif
 
 namespace microide::tests {
 namespace {
@@ -105,11 +110,46 @@ void TestChunkedIndentScanMatchesASinglePass() {
          "the sweep barely crossed a chunk boundary: " + std::to_string(multi_chunk_lines));
 }
 
+void TestALineTypedIntoIsScannedInPlace() {
+  std::size_t spanning = 0;
+  for (const std::string& line : IndentLines()) {
+    if (line.size() < 2) {
+      continue;
+    }
+    const std::size_t middle = line.size() / 2;
+    microide::editor::TextBuffer buffer({line.substr(0, middle) + line.substr(middle + 1)});
+    buffer.ReplaceTextRange(0, middle, 0, middle, line.substr(middle, 1));
+    Expect(buffer.LineView(0) == line, "the edit rebuilt the line");
+    spanning += buffer.LineRun(0, 0, line.size()).size() < line.size() ? 1 : 0;
+    for (const std::size_t tab_size : {1u, 4u, 8u}) {
+      bool oracle_found = false;
+      const std::size_t oracle = IndentWidthOracle(line, tab_size, &oracle_found);
+      bool found = false;
+#if MICROIDE_PERF_HARNESS_BUILD
+      const perf::AllocationSnapshot before = perf::Allocations::Snapshot();
+#endif
+      const std::size_t measured = MeasureLeadingIndent(LineSpan(buffer), 0, tab_size, &found);
+#if MICROIDE_PERF_HARNESS_BUILD
+      const std::int64_t allocations = perf::Allocations::DeltaSince(before).allocations;
+      Expect(allocations == 0,
+             "scanning a line split across pieces allocated " + std::to_string(allocations) +
+                 " times (line length " + std::to_string(line.size()) + ")");
+#endif
+      Expect(measured == oracle && found == oracle_found,
+             "a line split across pieces measures " + std::to_string(measured) + ", one pass " +
+                 std::to_string(oracle));
+    }
+  }
+  Expect(spanning > 10, "the edits left lines in one piece: " + std::to_string(spanning));
+}
+
 }
 
 void RegisterLineIndentScanTests(std::vector<TestCase>& tests) {
   AddTest(tests, "LineIndentScan/ChunkedScanMatchesASinglePass",
           TestChunkedIndentScanMatchesASinglePass);
+  AddTest(tests, "LineIndentScan/ALineTypedIntoIsScannedInPlace",
+          TestALineTypedIntoIsScannedInPlace);
 }
 
 }
