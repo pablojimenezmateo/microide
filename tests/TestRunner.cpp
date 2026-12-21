@@ -1,6 +1,7 @@
 #include "TestRunner.h"
 
 #include "TestRunnerCli.h"
+#include "platform/AppDirectories.h"
 #include "platform/HostPlatform.h"
 #include "terminal/TerminalSession.h"
 #include "util/Parse.h"
@@ -23,9 +24,11 @@
 #include <utility>
 #include <vector>
 
+#include <pwd.h>
+#include <unistd.h>
+
 #if defined(__GLIBC__)
 #include <execinfo.h>
-#include <unistd.h>
 #endif
 
 namespace {
@@ -197,6 +200,46 @@ void ListSelectedTestsGtest(const std::vector<microide::tests::TestCase>& tests,
 
 namespace microide::tests {
 
+namespace {
+
+bool IsWithin(const std::filesystem::path& path, const std::filesystem::path& root) {
+  const std::filesystem::path normal_path = path.lexically_normal();
+  const std::filesystem::path normal_root = root.lexically_normal();
+  auto root_part = normal_root.begin();
+  auto path_part = normal_path.begin();
+  for (; root_part != normal_root.end() && !root_part->empty(); ++root_part, ++path_part) {
+    if (path_part == normal_path.end() || *path_part != *root_part) {
+      return false;
+    }
+  }
+  return true;
+}
+
+std::filesystem::path PasswdHome() {
+  const passwd* entry = ::getpwuid(::getuid());
+  return entry != nullptr && entry->pw_dir != nullptr ? std::filesystem::path(entry->pw_dir) : std::filesystem::path{};
+}
+
+void ExpectAppDirectoriesUnder(const std::filesystem::path& isolated_root) {
+  const std::filesystem::path home = PasswdHome();
+  const std::vector<std::filesystem::path> real_homes =
+      home.empty() ? std::vector<std::filesystem::path>{}
+                   : std::vector<std::filesystem::path>{home / ".config", home / ".local" / "state",
+                                                        home / ".local" / "share", home / ".cache"};
+  for (const platform::UserDirectoryKind kind :
+       {platform::UserDirectoryKind::State, platform::UserDirectoryKind::Data, platform::UserDirectoryKind::Config,
+        platform::UserDirectoryKind::Cache}) {
+    const std::filesystem::path resolved = platform::ResolveAppDirectory(kind, "microide");
+    Expect(!resolved.empty() && IsWithin(resolved, isolated_root),
+           "the test process resolves " + resolved.string() + " under its own root " + isolated_root.string());
+    for (const std::filesystem::path& real : real_homes) {
+      Expect(!IsWithin(resolved, real), "the test process never resolves into the real " + real.string());
+    }
+  }
+}
+
+}
+
 int RunTestSuite(int argc, char** argv, const TestSuiteConfig& config) {
   const std::string_view name = config.binary_name;
   const auto tear_down = [&config]() {
@@ -211,10 +254,6 @@ int RunTestSuite(int argc, char** argv, const TestSuiteConfig& config) {
   std::set_terminate(&TerminateWithBacktrace);
 
   microide::terminal::SetUsePlaceholderTerminalsForTesting(true);
-
-  if (config.install_process_hooks) {
-    config.install_process_hooks();
-  }
 
   const microide::tests::TemporaryDirectory isolated_user_root;
   const std::filesystem::path user_root = isolated_user_root.path();
@@ -231,6 +270,10 @@ int RunTestSuite(int argc, char** argv, const TestSuiteConfig& config) {
                                                         (user_root / "data").string());
   const microide::tests::ScopedEnvVar isolated_xdg_cache("XDG_CACHE_HOME",
                                                          (user_root / "cache").string());
+
+  if (config.install_process_hooks) {
+    config.install_process_hooks();
+  }
 
   std::vector<std::string_view> args;
   args.reserve(argc > 1 ? static_cast<std::size_t>(argc - 1) : 0);
@@ -265,6 +308,7 @@ int RunTestSuite(int argc, char** argv, const TestSuiteConfig& config) {
 
   std::vector<microide::tests::TestCase> tests;
   config.register_tests(tests);
+  AddTest(tests, "TestRunner/AppDirectoriesAreIsolated", [&user_root] { ExpectAppDirectoriesUnder(user_root); });
 
   std::size_t selected_count = 0;
   for (const auto& test : tests) {

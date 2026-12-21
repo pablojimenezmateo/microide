@@ -968,6 +968,11 @@ isolated root being created.
   comment-masking and missing-anchor controls, plus a process-level isolation floor
   in `PerfMain` so a future mis-ordering degrades to a shared `/tmp` root instead
   of the operator's home directory. See TD-2026-08-07-165.
+- The unit-test binaries isolate the same way, in `RunTestSuite`, before any process
+  hook or test runs, so a hand run with a filter is as safe as ctest; every suite
+  carries `TestRunner/AppDirectoriesAreIsolated`, which fails if an app directory
+  resolves outside the run's own root or into the real `~/.config`, `~/.local` or
+  `~/.cache`.
 
 ### A measured phase whose body is a wall-clock wait gates the runner, not the code
 
