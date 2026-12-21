@@ -572,6 +572,26 @@ void NotesSyncLink::ApproveHeldDeletes() {
   }
 }
 
+bool NotesSyncLink::SettleBlockedSaves(std::string_view relative, bool replace) {
+  const std::shared_ptr<Engine> engine = CurrentEngine();
+  if (engine == nullptr) {
+    return false;
+  }
+  bool any = false;
+  for (const Blocked& save : engine->engine->BlockedSaves()) {
+    if (!relative.empty() && save.path != relative) {
+      continue;
+    }
+    any = true;
+    if (replace) {
+      engine->engine->ResolveConflict(save.path, MirrorSyncEngine::Resolution::KeepLocal);
+    } else {
+      engine->engine->RetryBlocked(save.path);
+    }
+  }
+  return any;
+}
+
 NotesSyncLink::Status NotesSyncLink::status() const {
   std::shared_ptr<Engine> engine;
   Status out;
@@ -596,6 +616,11 @@ NotesSyncLink::Status NotesSyncLink::status() const {
     out.held_deletes = synced.held_deletes;
     out.refused_hub_paths = synced.refused_host_paths;
     out.first_refused_hub_path = synced.first_refused_host_path;
+    if (synced.blocked != 0) {
+      out.blocked = engine->engine->BlockedSaves();
+    }
+    out.unreadable = synced.unreadable;
+    out.first_unreadable = synced.first_unreadable;
     out.trash_error = synced.trash_error;
     out.state_set_aside = synced.state_set_aside;
   }

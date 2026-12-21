@@ -25,6 +25,7 @@
 #include "project/remote/RemoteHostSession.h"
 #include "project/remote/RemoteProtocol.h"
 #include "workspace/TerminalReuse.h"
+#include "workspace/services/BlockedSaveNotices.h"
 #include "workspace/services/HostPaneRevival.h"
 #include "workspace/persistence/RoamingSession.h"
 #include "terminal/TerminalHostChannel.h"
@@ -262,7 +263,7 @@ class RemoteHostService {
     std::vector<std::string> conflict_rows;
     std::vector<std::string> conflicts;
     std::set<std::string, std::less<>> selected_conflicts;
-    std::vector<std::string> blocked_rows;
+    BlockedSaveNotices blocked_notices;
     std::size_t seen_host_changes = 0;
     std::optional<std::chrono::steady_clock::time_point> host_changes_announced;
     std::uint64_t announced_host_change_sequence = 0;

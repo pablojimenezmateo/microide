@@ -63,6 +63,8 @@ class NotesSyncLink {
     bool gone_ = false;
   };
 
+  using Blocked = MirrorSyncEngine::Blocked;
+
   struct Status {
     State state = State::Syncing;
     std::string reason;
@@ -71,6 +73,9 @@ class NotesSyncLink {
     std::size_t held_deletes = 0;
     std::size_t refused_hub_paths = 0;
     std::string first_refused_hub_path;
+    std::vector<Blocked> blocked;
+    std::size_t unreadable = 0;
+    std::string first_unreadable;
     std::string trash_error;
     std::string state_set_aside;
     std::string other_hub_set_aside;
@@ -115,6 +120,7 @@ class NotesSyncLink {
   void Rescan();
   void KeepHeldDeletes();
   void ApproveHeldDeletes();
+  bool SettleBlockedSaves(std::string_view relative, bool replace);
 
   [[nodiscard]] Status status() const;
   [[nodiscard]] std::optional<bool> HubLists(std::string_view path) const;

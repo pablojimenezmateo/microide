@@ -860,6 +860,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/WorkspaceLayoutMergeAndChrome.cpp
   src/workspace/WorkspaceOutputChannels.cpp
   src/workspace/services/RemoteHostService.cpp
+  src/workspace/services/BlockedSaveNotices.cpp
   src/workspace/services/HostPaneRevival.cpp
   src/workspace/services/NotesService.cpp
   src/workspace/notes/NotesFolderListings.cpp

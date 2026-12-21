@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "util/InvokeIfSet.h"
+#include "util/PathMatch.h"
 #include "util/StringUtil.h"
 #include "workspace/WorkspaceUiText.h"
 
@@ -85,6 +86,7 @@ bool NotesSyncService::FirstOutcomePending(std::string_view setting) const {
 }
 
 void NotesSyncService::Stop() {
+  PublishBlocked({});
   if (link_ != nullptr) {
     util::InvokeIfSet(operations_.stop_routing, notes_);
     std::shared_ptr<Link> retired = std::exchange(link_, nullptr);
@@ -98,7 +100,7 @@ void NotesSyncService::Stop() {
     util::InvokeIfSet(operations_.dismiss, std::string(kNotesSyncCopyKeyPrefix) + copy.string());
   }
   for (const std::string_view key : {kNotesSyncHeldKey, kNotesSyncTrashKey, kNotesSyncSetAsideKey,
-                                     kNotesSyncRefusedKey, kNotesSyncOtherHubKey}) {
+                                     kNotesSyncRefusedKey, kNotesSyncOtherHubKey, kNotesSyncUnreadableKey}) {
     util::InvokeIfSet(operations_.dismiss, key);
   }
   unseen_copies_.clear();
@@ -169,7 +171,37 @@ void NotesSyncService::Show(std::string_view key, NotificationService::Tone tone
                     NotificationService::Request{.tone = tone, .key = std::string(key), .message = std::move(message)});
 }
 
+void NotesSyncService::PublishBlocked(const std::vector<Link::Blocked>& blocked) {
+  if (blocked == shown_.blocked) {
+    return;
+  }
+  shown_.blocked = blocked;
+  blocked_notices_.Publish(BlockedSaveNotices::Place{.root = notes_, .host = host_, .where = {}}, blocked,
+                           BlockedSaveNotices::Operations{.notify = operations_.notify, .dismiss = operations_.dismiss});
+}
+
+bool NotesSyncService::SettleBlockedSaves(const std::filesystem::path& target, bool replace) {
+  if (link_ == nullptr || notes_.empty()) {
+    return false;
+  }
+  const std::string relative = target.lexically_normal().lexically_relative(notes_.lexically_normal()).generic_string();
+  if (relative.empty() || util::RelativeTextClimbsOut(relative)) {
+    return false;
+  }
+  return link_->SettleBlockedSaves(relative == "." ? std::string_view() : std::string_view(relative), replace);
+}
+
 void NotesSyncService::Announce(const Link::Status& status) {
+  PublishBlocked(status.blocked);
+  if (status.unreadable != shown_.unreadable) {
+    shown_.unreadable = status.unreadable;
+    if (status.unreadable == 0) {
+      util::InvokeIfSet(operations_.dismiss, kNotesSyncUnreadableKey);
+    } else {
+      Show(kNotesSyncUnreadableKey, NotificationService::Tone::Warning,
+           UnreadableOnHostSentence(status.unreadable, host_, status.first_unreadable, "your notes"));
+    }
+  }
   if (status.held_deletes != shown_.held) {
     shown_.held = status.held_deletes;
     if (status.held_deletes == 0) {
@@ -328,8 +360,13 @@ void NotesSyncService::ApproveHeldDeletes() {
 
 std::string NotesSyncService::LineText(const Link::Status& status, std::string_view host) {
   switch (status.state) {
-    case Link::State::Synced:
-      return "Synced with " + std::string(host);
+    case Link::State::Synced: {
+      std::string text = "Synced with " + std::string(host);
+      if (!status.blocked.empty()) {
+        text += std::string(kFactSeparator) + Count(status.blocked.size(), "save", "saves") + " refused";
+      }
+      return text;
+    }
     case Link::State::Syncing:
       return "Syncing\xE2\x80\xA6";
     case Link::State::Offline: {

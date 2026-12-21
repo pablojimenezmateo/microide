@@ -48,6 +48,11 @@ Quick Open; and a rail badge that no longer covers its icon.
   One window syncs a notes folder at a time: a second window on the same
   notes reads `Offline · Another microide window syncs these notes.`, keeps
   its notes usable, and takes over when the first one closes.
+  A note the hub refuses to save (its folder there is read-only, the disk is
+  full) is not left waiting: the line adds `1 save refused`, and a notice
+  names the note and why, with `Retry` and `Replace on Host`, as for a remote
+  project's file. A note the hub cannot read is named in a notice until a sync
+  can read it.
   Edits to different lines on two machines merge; an edit to the same line
   keeps your text as a conflict copy beside the hub's and tells you. A note
   deleted on one machine goes to the other machines' trash, and a removal of

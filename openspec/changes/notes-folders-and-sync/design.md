@@ -426,6 +426,14 @@ loss and on quit (bounded to 2 s).
 - Conflict copies are announced once (sticky, `Open Copy`), and the copy's row wants
   attention until opened. A held mass removal is one sticky notice with `Delete Them`
   and `Keep Them`.
+- A save the hub refused (`MirrorStore` `blocked`, not counted as waiting) is reported
+  by the same publisher as a remote project's (`BlockedSaveNotices`, keys
+  `remote.blocked-save.<path>` and `remote.blocked.<notes>`; `Retry` / `Replace on
+  Host` are `remote-blocked`, which tries the remote projects and then the notes link),
+  and the Synced line adds `N saves refused`. A hub note the hub cannot read
+  (`Status::unreadable`) is one notice (`notes-sync:unreadable`, the sentence the
+  remote project's status uses) until a full listing reads it. Both notices go when
+  their count reaches zero and when sync stops.
 - History (6.5): the notes policy's `before_replace` keeps a note's text before a pull,
   a take-remote or a merge replaces it, as `.sync/history/<path>/<ns>.md`, the newest
   16 per note (`project/NoteHistory`). `notes-history` lists them in a picker and opens

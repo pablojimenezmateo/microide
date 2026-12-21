@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "util/Parse.h"
+#include "workspace/services/NotesSyncService.h"
 #include "workspace/services/RemoteHostService.h"
 
 namespace microide::workspace {
@@ -110,7 +111,8 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteRemote(ActionId id, 
           if (args.size() != 2 || (args[1] != "retry" && args[1] != "replace")) {
             return reject("usage: remote-blocked <path|root> <retry|replace>");
           }
-          if (!hosts->SettleBlockedSaves(args[0], args[1] == "replace")) {
+          if (!hosts->SettleBlockedSaves(args[0], args[1] == "replace") &&
+              !context_.notes_sync().SettleBlockedSaves(args[0], args[1] == "replace")) {
             return reject("No save refused by the host at \"" + args[0] + "\"");
           }
           return DispatchResult::Handled;

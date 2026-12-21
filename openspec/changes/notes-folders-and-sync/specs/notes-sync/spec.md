@@ -198,7 +198,7 @@ A note the hub's own folder holds but the hub cannot read (its permissions, a re
 
 #### Scenario: A note made unreadable on the hub
 - **WHEN** a program on the hub removes every permission from `plans.md`, which a linked machine holds
-- **THEN** the linked machine keeps `plans.md` and its reminder, and a later sync after the permissions return pulls the hub's version
+- **THEN** the linked machine keeps `plans.md` and its reminder, a notice names `plans.md` as a file the hub cannot read, and a later sync after the permissions return pulls the hub's version and closes the notice
 
 ### Requirement: The Notes place says how sync is
 While `notes.sync_host` is set, the Notes place SHALL show one status line: `Synced with <host>`, `Syncing…`, `Offline · <n> changes waiting` (with the reason first when the line stays offline until a retry or another window: `Offline · <reason>`), or the reason sync cannot run, with `Retry`. `notes-sync` SHALL start a sync now. The control channel's `ui` query SHALL report the same state and the number of waiting changes. With the setting empty the line SHALL NOT be shown.
@@ -206,6 +206,10 @@ While `notes.sync_host` is set, the Notes place SHALL show one status line: `Syn
 #### Scenario: Working offline
 - **WHEN** the hub is unreachable and the user edits two notes
 - **THEN** the line reads `Offline · 2 changes waiting`, and reads `Synced with build-box` once the hub is back and both are pushed
+
+#### Scenario: The hub refuses a save
+- **WHEN** the hub cannot write `plans.md` (its folder there is read-only) and the user saves it
+- **THEN** the save is not counted as waiting: the line adds `1 save refused`, a notice names `plans.md` and the hub's reason with `Retry` and `Replace on Host`, and a `Retry` after the folder is writable pushes it and closes the notice
 
 ### Requirement: What the hub sends is untrusted
 Every path, name and content received from the hub SHALL be treated as untrusted. A listing that holds a path that is absolute or leaves the notes folder SHALL be refused whole: nothing of it SHALL be written, sync SHALL stop until the hub sends a listing without one, and the status line SHALL say why. A path that names the hidden sync folder SHALL be refused alone, reported once, and SHALL NOT be written. A damaged sync state SHALL be read up to the damage and the rest treated as never agreed.

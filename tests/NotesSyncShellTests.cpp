@@ -1227,6 +1227,91 @@ void TestQuittingPushesWhatWaits() {
 
 }
 
+class RestorePermissions {
+ public:
+  RestorePermissions(std::filesystem::path path, std::filesystem::perms perms)
+      : path_(std::move(path)), perms_(perms) {}
+  RestorePermissions(const RestorePermissions&) = delete;
+  RestorePermissions& operator=(const RestorePermissions&) = delete;
+  ~RestorePermissions() {
+    std::error_code error;
+    std::filesystem::permissions(path_, perms_, error);
+  }
+
+ private:
+  std::filesystem::path path_;
+  std::filesystem::perms perms_;
+};
+
+bool HasAction(const NotificationService::Notification& toast, std::string_view label) {
+  return std::ranges::any_of(toast.actions, [label](const workspace::NotificationAction& action) { return action.label == label; });
+}
+
+void TestANoteTheHubRefusesIsReportedAndRetried() {
+  SyncFixture fixture;
+  WriteFile(fixture.hub / "locked" / "plan.md", "plan\n");
+  fixture.Link();
+  const std::filesystem::path note = fixture.Notes() / "locked" / "plan.md";
+  Expect(fixture.Reaches(State::Synced) && fixture.Eventually([&] { return std::filesystem::exists(note); }),
+         [&] { return "the hub note is here: " + fixture.LineText(); });
+  const std::filesystem::path locked = fixture.hub / "locked";
+  const RestorePermissions restore(locked, std::filesystem::perms::owner_all);
+  std::filesystem::permissions(locked, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
+  if (::access(locked.c_str(), W_OK) == 0) {
+    return;
+  }
+  fixture.EditAndSave(note, "edited ");
+  const std::string key = "remote.blocked-save." + note.string();
+  Expect(fixture.Eventually([&] { return fixture.Toast(key) != nullptr; }, 30s),
+         [&] { return "the save the hub refused is reported, not left waiting: " + fixture.LineText(); });
+  const NotificationService::Notification* toast = fixture.Toast(key);
+  Expect(toast != nullptr && toast->message.find("locked/plan.md") != std::string::npos &&
+             HasAction(*toast, "Retry") && HasAction(*toast, "Replace on Host"),
+         [&] { return "the notice names the note, why, and offers Retry: " + (toast ? toast->message : std::string()); });
+  Expect(fixture.LineText().find("1 save refused") != std::string::npos,
+         [&] { return "the line says a save was refused: " + fixture.LineText(); });
+  std::filesystem::permissions(locked, std::filesystem::perms::owner_all);
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "remote-blocked " + note.string() + " retry"),
+         "Retry is taken for a note");
+  Expect(fixture.Eventually(
+             [&] {
+               return ReadFile(locked / "plan.md") == "edited plan\n" && fixture.Toast(key) == nullptr &&
+                      fixture.LineText().find("refused") == std::string::npos;
+             },
+             30s),
+         [&] { return "the retried save reaches the hub and the notice goes: " + fixture.LineText(); });
+}
+
+void TestANoteTheHubCannotReadIsReportedUntilItCanBeRead() {
+  SyncFixture fixture;
+  WriteFile(fixture.hub / "plain.md", "readable\n");
+  WriteFile(fixture.hub / "zz.md", "unreadable for now\n");
+  const RestorePermissions restore(fixture.hub / "zz.md",
+                                   std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+  std::filesystem::permissions(fixture.hub / "zz.md", std::filesystem::perms::none);
+  if (::access((fixture.hub / "zz.md").c_str(), R_OK) == 0) {
+    return;
+  }
+  fixture.Link();
+  Expect(fixture.Reaches(State::Synced) &&
+             fixture.Eventually([&] { return std::filesystem::exists(fixture.Notes() / "plain.md"); }),
+         [&] { return "the readable note arrives: " + fixture.LineText(); });
+  Expect(fixture.Eventually([&] { return fixture.Toast(workspace::kNotesSyncUnreadableKey) != nullptr; }),
+         "a hub note the hub cannot read is reported");
+  const NotificationService::Notification* toast = fixture.Toast(workspace::kNotesSyncUnreadableKey);
+  Expect(toast != nullptr && toast->message.find("zz.md") != std::string::npos &&
+             toast->message.find("1 file") != std::string::npos,
+         [&] { return "the notice names the note: " + (toast ? toast->message : std::string()); });
+  std::filesystem::permissions(fixture.hub / "zz.md",
+                               std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
+  Expect(fixture.Eventually([&] {
+    return std::filesystem::exists(fixture.Notes() / "zz.md") &&
+           fixture.Toast(workspace::kNotesSyncUnreadableKey) == nullptr;
+  }),
+         "once the hub can read it the note arrives and the notice goes");
+}
+
 void RegisterNotesSyncShellTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncShell/ASecondWindowSaysWhyItDoesNotSyncAndKeepsItsNotesUsable",
           TestASecondWindowSaysWhyItDoesNotSyncAndKeepsItsNotesUsable);
@@ -1272,6 +1357,9 @@ void RegisterNotesSyncShellTests(std::vector<TestCase>& tests) {
           TestAHubLostDuringTheFirstPullDeletesNoReminderOfANoteStillToLand);
   AddTest(tests, "NotesSyncShell/AHubNoteWhoseFetchFailsKeepsItsReminder", TestAHubNoteWhoseFetchFailsKeepsItsReminder);
   AddTest(tests, "NotesSyncShell/AHubNoteTheHubCannotReadKeepsItsReminder", TestAHubNoteTheHubCannotReadKeepsItsReminder);
+  AddTest(tests, "NotesSyncShell/ANoteTheHubRefusesIsReportedAndRetried", TestANoteTheHubRefusesIsReportedAndRetried);
+  AddTest(tests, "NotesSyncShell/ANoteTheHubCannotReadIsReportedUntilItCanBeRead",
+          TestANoteTheHubCannotReadIsReportedUntilItCanBeRead);
   AddTest(tests, "NotesSyncShell/AnOrphanSweepWhoseLinkClosesDeletesNothingAndWaitsForTheNextSync",
           TestAnOrphanSweepWhoseLinkClosesDeletesNothingAndWaitsForTheNextSync);
   AddTest(tests, "NotesSyncShell/TheFirstOutcomeIsPendingFromTheSettingBeforeTheLinkStarts",

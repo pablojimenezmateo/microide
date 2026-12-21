@@ -407,9 +407,7 @@ void RemoteHostService::ApplyProject(const std::filesystem::path& tree) {
              NotificationAction{.label = "Disconnect", .id = ActionId::RemoteDisconnect,
                                 .args = {record.host}}});
       } else if (sync.unreadable > 0 && !sync.syncing) {
-        row(Tone::Warning, std::to_string(sync.unreadable) + (sync.unreadable == 1 ? " file" : " files") +
-                               " on " + record.host + " could not be read and are not in the mirror (" +
-                               sync.first_unreadable + ")");
+        row(Tone::Warning, UnreadableOnHostSentence(sync.unreadable, record.host, sync.first_unreadable, "the mirror"));
       } else if (sync.syncing && !sync.synced_once) {
         row(Tone::Info, "Syncing " + label + "… (" + std::to_string(sync.absent) + " files to fetch)");
       } else {
@@ -1156,51 +1154,10 @@ void RemoteHostService::PublishConflictRows(const std::filesystem::path& tree, P
 }
 
 void RemoteHostService::PublishBlockedRows(const std::filesystem::path& tree, Project& entry) {
-  const std::vector<remote::MirrorSyncEngine::Blocked> blocked = entry.project->engine().BlockedSaves();
-  const std::string summary_key = "remote.blocked." + tree.string();
-  const auto row_key = [&](const std::string& path) { return "remote.blocked-save." + (tree / path).string(); };
-  const bool own_row = blocked.size() == 1;
-  for (const std::string& shown : entry.blocked_rows) {
-    if ((!own_row || shown != blocked.front().path) && operations_.dismiss_notification) {
-      operations_.dismiss_notification(row_key(shown));
-    }
-  }
-  entry.blocked_rows.clear();
-  const std::string in_project = InProject(entry.host, entry.host_root);
-  if (own_row) {
-    const remote::MirrorSyncEngine::Blocked& save = blocked.front();
-    entry.blocked_rows.push_back(save.path);
-    const std::string absolute = (tree / save.path).string();
-    if (operations_.notify) {
-      operations_.notify(NotificationService::Request{
-          .tone = NotificationService::Tone::Error,
-          .key = row_key(save.path),
-          .message = "Cannot save " + save.path + " on " + entry.host + ": " + save.reason + in_project,
-          .sticky = true,
-          .actions = {
-              NotificationAction{.label = "Retry", .id = ActionId::RemoteBlockedSave,
-                                 .args = {absolute, "retry"}},
-              NotificationAction{.label = "Replace on Host", .id = ActionId::RemoteBlockedSave,
-                                 .args = {absolute, "replace"}},
-          },
-      });
-    }
-  }
-  if (blocked.size() >= 2 && operations_.notify) {
-    operations_.notify(NotificationService::Request{
-        .tone = NotificationService::Tone::Error,
-        .key = summary_key,
-        .message = std::to_string(blocked.size()) + " saves refused by " + entry.host + " (" +
-                   blocked.front().path + ": " + blocked.front().reason + ")" + in_project,
-        .sticky = true,
-        .actions = {
-            NotificationAction{.label = "Retry All", .id = ActionId::RemoteBlockedSave,
-                               .args = {tree.string(), "retry"}},
-            NotificationAction{.label = "Replace All on Host", .id = ActionId::RemoteBlockedSave,
-                               .args = {tree.string(), "replace"}},
-        },
-    });
-  } else util::InvokeIfSet(operations_.dismiss_notification, summary_key);
+  entry.blocked_notices.Publish(
+      BlockedSaveNotices::Place{.root = tree, .host = entry.host, .where = InProject(entry.host, entry.host_root)},
+      entry.project->engine().BlockedSaves(),
+      BlockedSaveNotices::Operations{.notify = operations_.notify, .dismiss = operations_.dismiss_notification});
 }
 
 bool RemoteHostService::SettleBlockedSaves(const std::filesystem::path& target, bool replace) {

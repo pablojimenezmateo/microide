@@ -16,6 +16,7 @@
 #include "project/FileWriteGate.h"
 #include "project/remote/NotesSyncLink.h"
 #include "util/StringUtil.h"
+#include "workspace/services/BlockedSaveNotices.h"
 #include "workspace/services/NotificationService.h"
 
 namespace microide::workspace {
@@ -26,6 +27,7 @@ inline constexpr std::string_view kNotesSyncTrashKey = "notes-sync:trash";
 inline constexpr std::string_view kNotesSyncSetAsideKey = "notes-sync:set-aside";
 inline constexpr std::string_view kNotesSyncRefusedKey = "notes-sync:refused";
 inline constexpr std::string_view kNotesSyncOtherHubKey = "notes-sync:other-hub";
+inline constexpr std::string_view kNotesSyncUnreadableKey = "notes-sync:unreadable";
 inline constexpr std::string_view kNotesSyncCopyKeyPrefix = "notes-sync:copy:";
 inline constexpr std::string_view kNotesSyncRowId = "notes-sync:status";
 
@@ -79,6 +81,7 @@ class NotesSyncService {
   bool Reconnect(std::string_view hub);
   void Rescan();
   void KeepHeldDeletes();
+  bool SettleBlockedSaves(const std::filesystem::path& target, bool replace);
   void ApproveHeldDeletes();
 
   [[nodiscard]] std::optional<Line> StatusLine() const;
@@ -98,9 +101,12 @@ class NotesSyncService {
     std::string state_set_aside;
     std::size_t refused = 0;
     std::string other_hub_set_aside;
+    std::vector<Link::Blocked> blocked;
+    std::size_t unreadable = 0;
   };
 
   void Stop();
+  void PublishBlocked(const std::vector<Link::Blocked>& blocked);
   [[nodiscard]] Link::Callbacks LinkCallbacks();
   void Refresh();
   void PostRefresh();
@@ -120,6 +126,7 @@ class NotesSyncService {
   Link::Status status_;
   std::set<std::filesystem::path> unseen_copies_;
   Shown shown_;
+  BlockedSaveNotices blocked_notices_;
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
   std::shared_ptr<Relay> relay_ = std::make_shared<Relay>();
   std::shared_ptr<std::atomic<bool>> refresh_posted_ = std::make_shared<std::atomic<bool>>(false);

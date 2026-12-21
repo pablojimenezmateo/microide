@@ -166,6 +166,7 @@ class MirrorSyncEngine {
   struct Blocked {
     std::string path;
     std::string reason;
+    bool operator==(const Blocked&) const = default;
   };
   std::vector<Blocked> BlockedSaves() const;
   void RetryBlocked(std::string path);
