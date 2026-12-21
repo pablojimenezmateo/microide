@@ -5,6 +5,7 @@
 #include "util/ContentHash.h"
 #include "util/Log.h"
 #include "util/PerformanceTrace.h"
+#include "util/PerformanceCounters.h"
 #include "util/DurableFile.h"
 #include "util/TextFileIO.h"
 #include "util/Zstd.h"
@@ -291,6 +292,67 @@ void MirrorSyncEngine::RequestSync() {
 void MirrorSyncEngine::RescanLocalAndSync() {
   local_rescan_requested_.store(true, std::memory_order_release);
   RequestSync();
+}
+
+void MirrorSyncEngine::RescanLocal() {
+  queue_.PostLatest("rescan", [this]() { RescanLocalNow(); });
+}
+
+void MirrorSyncEngine::RescanLocalNow() {
+  if (store_failed_ || ASweepingSyncIsComing()) {
+    return;
+  }
+  if (WorkInFlight()) {
+    rescan_owed_ = true;
+    TraceMirror("local-rescan", {}, nullptr, "owed: a sync is in flight");
+    return;
+  }
+  util::AddPerformanceCounter(util::PerfCounterId::RemoteLocalRescans);
+  store_.FindUnrecordedFiles();
+  UntrackedFiles untracked = TakeUntrackedLocalFiles();
+  if (untracked.empty() && store_.pending_tree_ops().empty() && !TrackedFilesChangedHere()) {
+    TraceMirror("local-rescan", {}, nullptr, "nothing changed here");
+    return;
+  }
+  TraceMirror("local-rescan", {}, nullptr, std::format("syncs: {} untracked", untracked.size()));
+  SyncNow(std::move(untracked));
+}
+
+bool MirrorSyncEngine::WorkInFlight() const {
+  if (!pulls_underway_.empty()) {
+    return true;
+  }
+  std::lock_guard lock(mutex_);
+  return status_.syncing;
+}
+
+void MirrorSyncEngine::RunOwedRescan() {
+  if (rescan_owed_ && !WorkInFlight()) {
+    rescan_owed_ = false;
+    RescanLocal();
+  }
+}
+
+bool MirrorSyncEngine::ASweepingSyncIsComing() const {
+  return full_sync_epoch_ == 0 || local_rescan_requested_.load(std::memory_order_acquire);
+}
+
+bool MirrorSyncEngine::TrackedFilesChangedHere() {
+  bool changed = false;
+  std::vector<MirrorStore::LocalChange> refreshed = store_.LocalChanges(
+      [](std::string_view, const MirrorStore::Entry& entry) {
+        return !entry.push_pending && !entry.conflict && entry.blocked.empty() &&
+               (!entry.has_remote || entry.remote.kind == ManifestEntryKind::File);
+      },
+      [&changed](std::string_view, const MirrorStore::Entry& entry, LocalState local) {
+        util::AddPerformanceCounter(util::PerfCounterId::RemoteLocalRescanStats);
+        changed = local == LocalState::Differs || (local == LocalState::Missing && entry.base.has_value());
+        return !changed;
+      });
+  for (MirrorStore::LocalChange& change : refreshed) {
+    PutEntry(change.path, std::move(change.checked));
+  }
+  return changed;
 }
 
 MirrorStore::Entry MirrorSyncEngine::EntryAt(std::string_view path) const {
@@ -1380,7 +1442,7 @@ void MirrorSyncEngine::SetSyncing(bool syncing) {
   status_.synced_once = synced_once_;
 }
 
-void MirrorSyncEngine::SyncNow() {
+void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
   SetSyncing(true);
   sync_requested_.store(false, std::memory_order_release);
   if (store_failed_) {
@@ -1389,12 +1451,12 @@ void MirrorSyncEngine::SyncNow() {
     return;
   }
   ++full_sync_epoch_;
-  const bool rescan_local = local_rescan_requested_.exchange(false, std::memory_order_acq_rel);
-  if (rescan_local) {
+  const bool rescan_requested = local_rescan_requested_.exchange(false, std::memory_order_acq_rel);
+  if (rescan_requested && !swept.has_value()) {
     store_.FindUnrecordedFiles();
   }
-  if (!synced_once_ || rescan_local) {
-    AdoptUntrackedLocalFiles();
+  if (!synced_once_ || rescan_requested || swept.has_value()) {
+    AdoptUntrackedLocalFiles(swept.has_value() ? std::move(*swept) : TakeUntrackedLocalFiles());
   }
   DrainTreeOps();
   std::string error;
@@ -1475,28 +1537,29 @@ void MirrorSyncEngine::SyncNow() {
     Changed();
     SweepObjects();
     util::ReleaseFreedHeap();
+    RunOwedRescan();
   });
 }
 
-void MirrorSyncEngine::AdoptUntrackedLocalFiles() {
-  util::PerformanceTrace::Scope perf_scope("MirrorSyncEngine::AdoptUntrackedLocalFiles");
-  const auto& entries = store_.entries();
+bool MirrorSyncEngine::CoveredByPendingTreeOp(std::string_view path, bool as_source) const {
   using Pending = MirrorStore::PendingTreeOp;
-  const auto covered = [&](std::string_view path, bool as_source) {
-    for (const Pending& op : store_.pending_tree_ops()) {
-      const std::string_view root = as_source ? std::string_view(op.path) : std::string_view(op.new_path);
-      if (root.empty() || (!as_source && op.kind != Pending::Kind::Rename)) {
-        continue;
-      }
-      if (path == root || (path.size() > root.size() && path.starts_with(root) && path[root.size()] == '/')) {
-        return true;
-      }
+  for (const Pending& op : store_.pending_tree_ops()) {
+    const std::string_view root = as_source ? std::string_view(op.path) : std::string_view(op.new_path);
+    if (root.empty() || (!as_source && op.kind != Pending::Kind::Rename)) {
+      continue;
     }
-    return false;
-  };
-  std::vector<std::pair<std::string, std::filesystem::path>> untracked;
+    if (path == root || (path.size() > root.size() && path.starts_with(root) && path[root.size()] == '/')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+MirrorSyncEngine::UntrackedFiles MirrorSyncEngine::TakeUntrackedLocalFiles() {
+  UntrackedFiles untracked;
   for (std::string& relative : store_.TakeUnrecordedFiles()) {
-    if (!IsSafeRelativePath(relative) || entries.contains(relative) || covered(relative, false)) {
+    if (!IsSafeRelativePath(relative) || store_.entries().contains(relative) ||
+        CoveredByPendingTreeOp(relative, false)) {
       continue;
     }
     std::filesystem::path absolute = store_.tree() / relative;
@@ -1506,26 +1569,29 @@ void MirrorSyncEngine::AdoptUntrackedLocalFiles() {
     }
     untracked.emplace_back(std::move(relative), std::move(absolute));
   }
+  return untracked;
+}
+
+void MirrorSyncEngine::AdoptUntrackedLocalFiles(UntrackedFiles untracked) {
+  util::PerformanceTrace::Scope perf_scope("MirrorSyncEngine::AdoptUntrackedLocalFiles");
+  using Pending = MirrorStore::PendingTreeOp;
   if (untracked.empty()) {
     return;
   }
   std::map<util::ContentHash, std::vector<std::string>> gone_by_base;
-  std::vector<std::pair<std::string, MirrorStore::Entry>> remembered;
-  for (const auto& [path, entry] : entries) {
-    if (!entry.base.has_value() || entry.push_pending || entry.conflict || covered(path, true)) {
-      continue;
-    }
-    MirrorStore::Entry checked = entry;
-    if (store_.CheckLocal(path, checked) == LocalState::Missing) {
-      if (!ExpectsLocalChange(path)) {
-        gone_by_base[*entry.base].push_back(path);
-      }
-    } else if (checked != entry) {
-      remembered.emplace_back(path, std::move(checked));
-    }
-  }
-  for (auto& [path, entry] : remembered) {
-    PutEntry(path, std::move(entry));
+  std::vector<MirrorStore::LocalChange> remembered = store_.LocalChanges(
+      [this](std::string_view path, const MirrorStore::Entry& entry) {
+        return entry.base.has_value() && !entry.push_pending && !entry.conflict && !CoveredByPendingTreeOp(path, true);
+      },
+      [this, &gone_by_base](std::string_view path, const MirrorStore::Entry& entry, LocalState local) {
+        if (local == LocalState::Missing && !ExpectsLocalChange(path)) {
+          gone_by_base[*entry.base].emplace_back(path);
+        }
+        return true;
+      });
+  std::erase_if(remembered, [](const MirrorStore::LocalChange& change) { return change.state == LocalState::Missing; });
+  for (MirrorStore::LocalChange& change : remembered) {
+    PutEntry(change.path, std::move(change.checked));
   }
   for (const auto& [relative, absolute] : untracked) {
     const std::optional<util::ContentHash> hash = util::HashFileContent(absolute);
@@ -1795,6 +1861,7 @@ void MirrorSyncEngine::ReleasePulls(const PullClaims& claims) {
     --pipeline->deferred;
     LaunchPulls(pipeline);
   }
+  RunOwedRescan();
 }
 
 void MirrorSyncEngine::BeginExternalWork() {

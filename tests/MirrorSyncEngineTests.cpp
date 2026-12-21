@@ -1174,6 +1174,156 @@ void TestMirrorAHostListingContentItDoesNotServeCostsOnePullPerSyncAsked() {
          "the store records what was served as both base and remote");
 }
 
+
+void SettleEngine(MirrorSession& session) {
+  session.engine->Flush();
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  session.engine->Flush();
+}
+
+void TestMirrorAWakeFromAPulledWriteListsNothingMore() {
+  MirrorSession session;
+  WriteFile(session.host / "x.md", "on the host\n");
+  std::atomic<std::size_t> landings{0};
+  session.on_materialized = [&](std::size_t) {
+    ++landings;
+    session.engine->RescanLocal();
+  };
+  session.Connect();
+  const CounterDelta manifests_counted(util::PerfCounterId::RemoteManifestFetches);
+  session.engine->RescanLocalAndSync();
+  Expect(WaitFor([&]() { return landings.load() > 0; }, std::chrono::seconds(30)), "the host's file lands");
+  SettleEngine(session);
+  session.on_materialized = {};
+  const std::uint64_t manifests = manifests_counted();
+  Expect(manifests == 1, "the wake the pulled write causes finds nothing changed here and lists nothing: " +
+                             std::to_string(manifests) + " listings");
+}
+
+void TestMirrorAWakeAfterAPullOfMisreportedContentListsNoMore() {
+  MirrorSession session;
+  WriteFile(session.host / "x.md", "served\n");
+  const util::ContentHash served = util::HashContent("served\n");
+  const std::filesystem::path control = RelayedThroughAHold(session, "");
+  WriteFile(control / "misreport", served.Hex() + " " + util::HashContent("listed\n").Hex());
+  std::atomic<bool> wake_on_landing{true};
+  std::atomic<std::size_t> landings{0};
+  session.on_materialized = [&](std::size_t) {
+    ++landings;
+    if (wake_on_landing) {
+      session.engine->RescanLocal();
+    }
+  };
+  session.Connect(remote::MirrorSyncEngine::Options{.pull_batch_files = 1});
+  const CounterDelta manifests_counted(util::PerfCounterId::RemoteManifestFetches);
+  session.engine->RescanLocalAndSync();
+  Expect(WaitFor([&]() { return landings.load() > 0; }, std::chrono::seconds(30)), "the served content lands");
+  std::this_thread::sleep_for(std::chrono::seconds(2));
+  wake_on_landing = false;
+  const std::uint64_t manifests = manifests_counted();
+  const std::size_t landed = landings.load();
+  session.engine->Flush();
+  session.on_materialized = {};
+  Expect(manifests == 1 && landed == 1,
+         "with a host that lists a hash it does not serve, the listings stop once the pull has landed: " +
+             std::to_string(manifests) + " listings and " + std::to_string(landed) + " landings in 2 s");
+}
+
+void TestMirrorAWakeSyncsWorkDoneHereAndOnlyThat() {
+  MirrorSession session;
+  WriteFile(session.host / "kept.md", "kept\n");
+  WriteFile(session.host / "edited.md", "edited\n");
+  WriteFile(session.host / "removed.md", "removed\n");
+  session.Connect();
+  session.Sync();
+  session.engine->Flush();
+  const auto wake = [&]() {
+    const CounterDelta fetched(util::PerfCounterId::RemoteManifestFetches);
+    session.engine->RescanLocal();
+    SettleEngine(session);
+    return fetched();
+  };
+  Expect(wake() == 0, "a wake with nothing changed here lists nothing");
+  const std::filesystem::path kept = session.Tree("kept.md");
+  std::filesystem::last_write_time(kept, std::filesystem::last_write_time(kept) + std::chrono::seconds(5));
+  Expect(wake() == 0, "a wake after a file was touched but not changed lists nothing");
+  struct stat touched {};
+  const remote::MirrorStore::Entry* recorded = session.store->Find("kept.md");
+  Expect(::stat(kept.c_str(), &touched) == 0 && recorded != nullptr &&
+             recorded->local_mtime_ns == static_cast<std::int64_t>(touched.st_mtim.tv_sec) * 1'000'000'000 +
+                                             touched.st_mtim.tv_nsec,
+         "the wake records the touched file's new signature, so later wakes do not hash it again");
+  WriteFile(session.Tree("edited.md"), "edited here\n");
+  Expect(wake() == 1 && ReadFile(session.host / "edited.md") == "edited here\n",
+         "a wake after a file was edited here lists once and pushes the edit");
+  WriteFile(session.Tree("made.md"), "made here\n");
+  Expect(wake() == 1 && std::filesystem::exists(session.host / "made.md") &&
+             ReadFile(session.host / "made.md") == "made here\n",
+         "a wake after a file was made here lists once and pushes it");
+  std::filesystem::remove(session.Tree("removed.md"));
+  Expect(wake() == 1 && std::filesystem::exists(session.Tree("removed.md")) &&
+             std::filesystem::exists(session.host / "removed.md"),
+         "a wake after a file was deleted outside the app lists once and the sync restores it, as any sync does");
+  Expect(wake() == 0, "and the wake after all that lists nothing");
+}
+
+
+void TestMirrorWakesDuringASyncCostOneRescanAfterItAndKeepAnEditMadeMeanwhile() {
+  MirrorSession session;
+  WriteFile(session.host / "edited.md", "from the host\n");
+  session.Connect(remote::MirrorSyncEngine::Options{.pull_batch_files = 8});
+  session.Sync();
+  for (int i = 0; i < 400; ++i) {
+    WriteFile(session.host / ("n" + std::to_string(1000 + i) + ".md"), "note " + std::to_string(i) + "\n");
+  }
+  std::atomic<bool> waking{true};
+  std::atomic<std::size_t> landings{0};
+  session.on_materialized = [&](std::size_t) {
+    if (landings.fetch_add(1) == 0) {
+      WriteFile(session.Tree("edited.md"), "edited here while the pulls land\n");
+    }
+    if (waking) {
+      session.engine->RescanLocal();
+    }
+  };
+  const CounterDelta rescans_counted(util::PerfCounterId::RemoteLocalRescans);
+  session.engine->RescanLocalAndSync();
+  Expect(WaitFor([&]() {
+           const auto status = session.engine->status();
+           return status.synced_once && !status.syncing;
+         }, std::chrono::seconds(60)),
+         "the sync finishes");
+  waking = false;
+  Expect(WaitFor([&]() { return ReadFile(session.host / "edited.md") == "edited here while the pulls land\n"; },
+                 std::chrono::seconds(10)),
+         "the edit made here while the pulls landed reaches the host with no wake after the sync");
+  SettleEngine(session);
+  session.on_materialized = {};
+  const std::uint64_t rescans = rescans_counted();
+  Expect(landings.load() > 10 && rescans >= 1 && rescans <= 2,
+         "a wake on every one of " + std::to_string(landings.load()) +
+             " landings costs at most two rescans, none while the sync is in flight: " + std::to_string(rescans));
+}
+
+void TestMirrorAWakeBeforeASweepingSyncLeavesTheSweepToIt() {
+  MirrorSession session;
+  WriteFile(session.host / "x.md", "on the host\n");
+  session.Connect();
+  WriteFile(session.Tree("here.md"), "made here before the first sync\n");
+  const CounterDelta manifests_counted(util::PerfCounterId::RemoteManifestFetches);
+  session.engine->RescanLocal();
+  SettleEngine(session);
+  Expect(manifests_counted() == 0, "a wake before the first sync lists nothing: the first sync sweeps");
+  session.engine->RescanLocalAndSync();
+  session.engine->RescanLocal();
+  SettleEngine(session);
+  const std::uint64_t manifests = manifests_counted();
+  Expect(manifests == 1 && ReadFile(session.host / "here.md") == "made here before the first sync\n" &&
+             std::filesystem::exists(session.Tree("x.md")),
+         "a wake while a sweeping sync waits adds no listing, and that sync takes the file made here: " +
+             std::to_string(manifests) + " listings");
+}
+
 void TestMirrorAFileCreatedHereThenDeletedOnTheHostGoesFromTheMirror() {
   MirrorSession session;
   WriteFile(session.host / "d/a.txt", "a\n");
@@ -2463,6 +2613,14 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorAFileRewrittenBetweenTheListingAndItsFetchLandsWithoutAnotherListing);
   AddTest(tests, "MirrorSyncEngine/AHostListingContentItDoesNotServeCostsOnePullPerSyncAsked",
           TestMirrorAHostListingContentItDoesNotServeCostsOnePullPerSyncAsked);
+  AddTest(tests, "MirrorSyncEngine/AWakeFromAPulledWriteListsNothingMore", TestMirrorAWakeFromAPulledWriteListsNothingMore);
+  AddTest(tests, "MirrorSyncEngine/AWakeAfterAPullOfMisreportedContentListsNoMore",
+          TestMirrorAWakeAfterAPullOfMisreportedContentListsNoMore);
+  AddTest(tests, "MirrorSyncEngine/AWakeSyncsWorkDoneHereAndOnlyThat", TestMirrorAWakeSyncsWorkDoneHereAndOnlyThat);
+  AddTest(tests, "MirrorSyncEngine/AWakeBeforeASweepingSyncLeavesTheSweepToIt",
+          TestMirrorAWakeBeforeASweepingSyncLeavesTheSweepToIt);
+  AddTest(tests, "MirrorSyncEngine/WakesDuringASyncCostOneRescanAfterItAndKeepAnEditMadeMeanwhile",
+          TestMirrorWakesDuringASyncCostOneRescanAfterItAndKeepAnEditMadeMeanwhile);
   AddTest(tests, "MirrorSyncEngine/ASyncAskedMidPullStaysSyncingUntilTheLastLanding",
           TestMirrorASyncAskedMidPullStaysSyncingUntilTheLastLanding);
   AddTest(tests, "MirrorSyncEngine/APullCutByALostLinkIsPulledAfterTheReconnect",

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <set>
 #include <mutex>
@@ -155,6 +156,14 @@ class MirrorStore {
   void set_manifest_id(std::uint64_t id) { manifest_id_ = id; }
 
   LocalState CheckLocal(std::string_view path, Entry& entry) const;
+  using LocalCheckWanted = std::function<bool(std::string_view path, const Entry& entry)>;
+  using LocalCheckSeen = std::function<bool(std::string_view path, const Entry& entry, LocalState state)>;
+  struct LocalChange {
+    std::string path;
+    Entry checked;
+    LocalState state = LocalState::MatchesBase;
+  };
+  [[nodiscard]] std::vector<LocalChange> LocalChanges(const LocalCheckWanted& wanted, const LocalCheckSeen& seen) const;
   struct LocalWork {
     std::size_t unsent = 0;
     std::size_t only_here = 0;

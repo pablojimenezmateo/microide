@@ -456,6 +456,8 @@ namespace microide::util {
   X(RemoteTreeFileFsyncs, "remote.tree_file_fsyncs")                                             \
   X(RemoteTreeFlushes, "remote.tree_flushes")                                                   \
   X(RemoteMirrorTreeWalks, "remote.mirror_tree_walks")                                         \
+  X(RemoteLocalRescans, "remote.local_rescans")                                                 \
+  X(RemoteLocalRescanStats, "remote.local_rescan_stats")                                        \
   X(RemoteFileWrites, "remote.file_writes")                                                     \
   X(RemoteFileReads, "remote.file_reads")                                                       \
   X(RemoteManifestFetches, "remote.manifest_fetches")                                           \

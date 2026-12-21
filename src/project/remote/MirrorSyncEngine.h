@@ -131,6 +131,7 @@ class MirrorSyncEngine {
   bool loading() const { return loading_.load(std::memory_order_acquire); }
   void RequestSync();
   void RescanLocalAndSync();
+  void RescanLocal();
   void ApplyWatchDelta(RemoteWorkspace::WatchDelta delta);
   std::function<void(RemoteWorkspace::WatchDelta)> WatchSink();
   void Prioritize(std::vector<std::string> paths, std::function<void()> done = {});
@@ -216,7 +217,13 @@ class MirrorSyncEngine {
     std::vector<std::string> directories;
   };
 
-  void SyncNow();
+  using UntrackedFiles = std::vector<std::pair<std::string, std::filesystem::path>>;
+  void SyncNow(std::optional<UntrackedFiles> swept = std::nullopt);
+  void RescanLocalNow();
+  [[nodiscard]] bool ASweepingSyncIsComing() const;
+  [[nodiscard]] bool WorkInFlight() const;
+  void RunOwedRescan();
+  [[nodiscard]] bool TrackedFilesChangedHere();
   MirrorStore::Entry EntryAt(std::string_view path) const;
   void PutEntry(std::string_view path, MirrorStore::Entry entry);
   void EraseEntry(std::string_view path);
@@ -287,7 +294,9 @@ class MirrorSyncEngine {
   std::optional<std::string> KeepLocalCopy(const std::string& path, const std::string& bytes);
   bool TreeOpNow(const LocalTreeOp& op);
   void DrainTreeOps();
-  void AdoptUntrackedLocalFiles();
+  [[nodiscard]] bool CoveredByPendingTreeOp(std::string_view path, bool as_source) const;
+  [[nodiscard]] UntrackedFiles TakeUntrackedLocalFiles();
+  void AdoptUntrackedLocalFiles(UntrackedFiles untracked);
   void KeepReplaced(std::string_view path, const Precondition& expect) const;
   void ResolveNow(const std::string& path, Resolution resolution,
                   const std::optional<util::ContentHash>& expect_host,
@@ -329,6 +338,7 @@ class MirrorSyncEngine {
   bool state_save_queued_ = false;
   std::size_t pull_pipelines_ = 0;
   std::map<std::string, PullClaim, std::less<>> pulls_underway_;
+  bool rescan_owed_ = false;
   std::atomic<std::size_t> watch_deltas_queued_{0};
   std::atomic<bool> sync_requested_{false};
   std::atomic<bool> local_rescan_requested_{false};

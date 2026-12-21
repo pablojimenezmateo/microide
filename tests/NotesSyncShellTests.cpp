@@ -2,6 +2,7 @@
 #include "TestSupport.h"
 #include "RemoteServerTestSupport.h"
 #include "WorkspaceShellEventHelpers.h"
+#include "support/CounterDelta.h"
 #include "support/FlowFixture.h"
 
 #include "project/NoteHistory.h"
@@ -175,9 +176,12 @@ void TestTheFirstLinkFetchesEachHubNoteOnceWhileTheNotesPlaceWatches() {
   fixture.ShowPlace();
   Expect(fixture.Eventually([&] { return Access::Notes(fixture.flow.shell).WatchesNatively(); }),
          "the shown place watches the notes folder natively before the link starts, so pulled files wake it");
-  const std::uint64_t reads_before = util::ReadPerformanceCounter(util::PerfCounterId::RemoteFileReads);
-  const std::uint64_t bytes_before = util::ReadPerformanceCounter(util::PerfCounterId::RemoteBytesReceived);
-  const std::uint64_t walks_before = util::ReadPerformanceCounter(util::PerfCounterId::RemoteMirrorTreeWalks);
+  const CounterDelta reads_counted(util::PerfCounterId::RemoteFileReads);
+  const CounterDelta bytes_counted(util::PerfCounterId::RemoteBytesReceived);
+  const CounterDelta walks_counted(util::PerfCounterId::RemoteMirrorTreeWalks);
+  const CounterDelta manifests_counted(util::PerfCounterId::RemoteManifestFetches);
+  const CounterDelta rescans_counted(util::PerfCounterId::RemoteLocalRescans);
+  const CounterDelta stats_counted(util::PerfCounterId::RemoteLocalRescanStats);
   fixture.Link();
   Expect(fixture.Eventually(
              [&] {
@@ -186,14 +190,28 @@ void TestTheFirstLinkFetchesEachHubNoteOnceWhileTheNotesPlaceWatches() {
              },
              120s),
          [&] { return "the first link pulls every hub note: " + fixture.LineText(); });
-  const std::uint64_t reads = util::ReadPerformanceCounter(util::PerfCounterId::RemoteFileReads) - reads_before;
-  const std::uint64_t bytes = util::ReadPerformanceCounter(util::PerfCounterId::RemoteBytesReceived) - bytes_before;
-  const std::uint64_t walks = util::ReadPerformanceCounter(util::PerfCounterId::RemoteMirrorTreeWalks) - walks_before;
-  std::fprintf(stderr, "first link of %zu notes with the Notes place shown: %llu fetches, %llu bytes received, %llu sweeps\n",
+  const std::uint64_t reads = reads_counted();
+  const std::uint64_t bytes = bytes_counted();
+  const std::uint64_t walks = walks_counted();
+  fixture.Settle();
+  const std::uint64_t manifests = manifests_counted();
+  const std::uint64_t rescans = rescans_counted();
+  const std::uint64_t stats = stats_counted();
+  std::fprintf(stderr,
+               "first link of %zu notes with the Notes place shown: %llu fetches, %llu bytes received, %llu sweeps, "
+               "%llu listings, %llu rescans, %llu rescan stats\n",
                kNotes, static_cast<unsigned long long>(reads), static_cast<unsigned long long>(bytes),
-               static_cast<unsigned long long>(walks));
+               static_cast<unsigned long long>(walks), static_cast<unsigned long long>(manifests),
+               static_cast<unsigned long long>(rescans), static_cast<unsigned long long>(stats));
   Expect(reads == kNotes, "each hub note is fetched once while the Notes place's watch reports the pulled files: " +
                               std::to_string(reads) + " fetches for " + std::to_string(kNotes) + " notes");
+  Expect(manifests == 1, "the first link lists once; the place's wakes on pulled files list nothing: " +
+                             std::to_string(manifests) + " listings");
+  Expect(rescans <= 3 && stats <= 3 * (kNotes + 1),
+         "a wake while the notes land only owes a rescan; after the last landing the owed one runs, and each "
+         "watch report already fired by then runs one more (at most two: the latch lets the next report fire "
+         "while the last one still travels to the engine): " +
+             std::to_string(rescans) + " rescans, " + std::to_string(stats) + " stats");
 }
 
 void WriteSizableHubNotes(const std::filesystem::path& hub, std::size_t count) {
@@ -538,6 +556,55 @@ void TestFoldersOfTheOldLayoutAreOrdinaryFoldersLeftAsTheyAre() {
          "and the sync leaves every one of them where it was, byte for byte and unwritten");
 }
 
+void TestWithThePlaceShownAHubChangeIsPulledWithoutAListing() {
+  SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
+  fixture.ShowPlace();
+  Expect(fixture.Eventually([&] { return Access::Notes(fixture.flow.shell).WatchesNatively(); }),
+         "the shown place watches the notes folder natively");
+  fixture.Link();
+  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
+  fixture.Settle();
+  const CounterDelta manifests_counted(util::PerfCounterId::RemoteManifestFetches);
+  WriteFile(fixture.hub / "plan.md", "plan, changed on the hub\n");
+  WriteFile(fixture.hub / "fresh.md", "made on the hub\n");
+  Expect(fixture.Eventually([&] {
+           return Holds(fixture.Notes() / "plan.md", "plan, changed on the hub\n") &&
+                  Holds(fixture.Notes() / "fresh.md", "made on the hub\n");
+         }),
+         "the hub's changes are pulled while the place is shown");
+  fixture.Settle();
+  std::this_thread::sleep_for(500ms);
+  fixture.Settle();
+  const std::uint64_t manifests = manifests_counted();
+  Expect(manifests == 0, "the hub's watch brought the changes and the place's wake on the pulled files lists nothing: " +
+                             std::to_string(manifests) + " listings");
+  const CounterDelta listed(util::PerfCounterId::RemoteManifestFetches);
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
+  Expect(fixture.Eventually([&] {
+           return listed() > 0;
+         }),
+         "notes-sync lists the hub even with nothing changed here");
+  fixture.Settle();
+  Expect(listed() == 1,
+         "notes-sync lists once");
+}
+
+void TestWithThePlaceShownANoteMadeOrEditedOutsideReachesTheHub() {
+  SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
+  fixture.ShowPlace();
+  Expect(fixture.Eventually([&] { return Access::Notes(fixture.flow.shell).WatchesNatively(); }),
+         "the shown place watches the notes folder natively");
+  fixture.Link();
+  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
+  fixture.Settle();
+  WriteFile(fixture.Notes() / "Work" / "outside.md", "made by another program\n");
+  Expect(fixture.Eventually([&] { return Holds(fixture.hub / "Work" / "outside.md", "made by another program\n"); }),
+         "a note another program makes while the place is shown reaches the hub");
+  WriteFile(fixture.Notes() / "plan.md", "plan, edited by another program\n");
+  Expect(fixture.Eventually([&] { return Holds(fixture.hub / "plan.md", "plan, edited by another program\n"); }),
+         "an edit another program makes while the place is shown reaches the hub");
+}
+
 void TestSyncKeepsNoWatchOfItsOwn() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
   fixture.Link();
@@ -594,6 +661,10 @@ void RegisterNotesSyncShellTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncShell/AMassDeleteOnTheHubAsks", TestAMassDeleteOnTheHubAsks);
   AddTest(tests, "NotesSyncShell/AConflictCopyIsAnnouncedAndMarked", TestAConflictCopyIsAnnouncedAndMarked);
   AddTest(tests, "NotesSyncShell/AMergedAwayVersionOpensBesideTheNote", TestAMergedAwayVersionOpensBesideTheNote);
+  AddTest(tests, "NotesSyncShell/WithThePlaceShownAHubChangeIsPulledWithoutAListing",
+          TestWithThePlaceShownAHubChangeIsPulledWithoutAListing);
+  AddTest(tests, "NotesSyncShell/WithThePlaceShownANoteMadeOrEditedOutsideReachesTheHub",
+          TestWithThePlaceShownANoteMadeOrEditedOutsideReachesTheHub);
   AddTest(tests, "NotesSyncShell/SyncKeepsNoWatchOfItsOwn", TestSyncKeepsNoWatchOfItsOwn);
   AddTest(tests, "NotesSyncShell/QuittingPushesWhatWaits", TestQuittingPushesWhatWaits);
 }

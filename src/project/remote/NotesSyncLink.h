@@ -123,7 +123,7 @@ class NotesSyncLink {
   std::shared_ptr<Engine> EngineFor(const NamedRoot& hub, std::string* error);
   void OnEngineChanged();
   [[nodiscard]] std::shared_ptr<Engine> CurrentEngine() const;
-  void RescanIfReady() const;
+  [[nodiscard]] std::shared_ptr<Engine> ReadyEngine() const;
   [[nodiscard]] bool Closing() const;
   std::shared_ptr<Engine> OpenEngine(std::string* error);
   void Refuse(std::string reason);

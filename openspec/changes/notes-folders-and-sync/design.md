@@ -299,20 +299,30 @@ listed row, which stats the file and hashes it when its size, mtime or ctime dif
 from the recorded signature, and pushes it when the hub did not move. Checked with
 the spike: an outside edit with the engine running reached the hub at the next
 `RequestSync`, and an edit made while the engine was stopped reached it at the first
-sync after the restart. So "picked up" means "a full sync runs": at start, on the
-Notes place's watch report and on `notes-sync`; no watch for sync alone.
+sync after the restart. So "picked up" means "a full sync runs": at start, on `notes-sync`,
+and on the Notes place's watch report when its sweep finds a change; no watch for sync alone.
 
 *New files and renames made outside the app while the engine runs.* A full sync alone
 does not find them: the sweep that collects unrecorded files ran at load, and the
 adoption (`AdoptUntrackedLocalFiles`) ran only before the first sync. A note written
 by another program after the start therefore never reached the hub (the qa-remote
-lane's NC: a populated folder linked to a running engine). The notes link's rescan
-(`notes-sync`, the Notes place's watch report, and every time its session becomes
-ready, so a note written while the hub was unreachable travels at the connect) now
-asks the engine for `RescanLocalAndSync`: on its queue the store sweeps the tree again for unrecorded
+lane's NC: a populated folder linked to a running engine). `notes-sync` and every
+connect (so a note written while the hub was unreachable travels at the connect) ask
+the engine for `RescanLocalAndSync`: on its queue the store sweeps the tree again for unrecorded
 files (`FindUnrecordedFiles`) and the engine adopts them, journaling a rename by the
 same `gone_by_base` match, before the full sync. A plain `RequestSync` (a pull, a
 reconnect) does not sweep; the remote project's mirror never asks for the rescan.
+
+The Notes place's watch report asks for `RescanLocal` instead: the same sweep, plus each
+recorded file's signature checked against the store (the stat the plan would make),
+and a full sync only when that finds work here: an unrecorded file, a recorded file
+that differs or is gone, or a pending tree operation. A touched but unchanged file has
+its new signature recorded. The watch also reports the files a pull writes; when each
+report listed the hub, a hub whose listing names content it does not serve was listed
+and pulled again on every pulled write, about 500 times a second, for as long as the
+place showed, and a truthful hub was listed once more per batch of pulled files. Now a pulled write lists nothing, and the hub's own watch
+brings the hub's changes. A report that arrives while a sweeping sync is still to run
+(the first sync, or one `notes-sync` or a connect asked) leaves the sweep to that sync.
 
 ### D5. Merge rule
 

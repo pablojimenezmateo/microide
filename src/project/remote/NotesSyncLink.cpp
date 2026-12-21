@@ -414,25 +414,29 @@ void NotesSyncLink::SyncNow() {
   }
   Post([this]() {
     PushWaiting();
-    RescanIfReady();
+    if (const std::shared_ptr<Engine> engine = ReadyEngine()) {
+      engine->engine->RescanLocalAndSync();
+    }
   });
   session_->Connect();
   Changed();
 }
 
 void NotesSyncLink::Rescan() {
-  Post([this]() { RescanIfReady(); });
+  Post([this]() {
+    if (const std::shared_ptr<Engine> engine = ReadyEngine()) {
+      engine->engine->RescanLocal();
+    }
+  });
 }
 
-void NotesSyncLink::RescanIfReady() const {
+std::shared_ptr<NotesSyncLink::Engine> NotesSyncLink::ReadyEngine() const {
   bool ready = false;
   {
     std::lock_guard lock(mutex_);
     ready = refusal_.empty() && session_state_ == RemoteHostSession::State::Ready;
   }
-  if (const std::shared_ptr<Engine> engine = CurrentEngine(); ready && engine != nullptr) {
-    engine->engine->RescanLocalAndSync();
-  }
+  return ready ? CurrentEngine() : nullptr;
 }
 
 void NotesSyncLink::KeepHeldDeletes() {

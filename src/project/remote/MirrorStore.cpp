@@ -754,6 +754,25 @@ const MirrorStore::Entry* MirrorStore::Find(std::string_view path) const {
   return it == entries_.end() ? nullptr : &it->second;
 }
 
+std::vector<MirrorStore::LocalChange> MirrorStore::LocalChanges(const LocalCheckWanted& wanted,
+                                                               const LocalCheckSeen& seen) const {
+  std::vector<LocalChange> refreshed;
+  for (const auto& [path, entry] : entries_) {
+    if (!wanted(path, entry)) {
+      continue;
+    }
+    Entry checked = entry;
+    const LocalState state = CheckLocal(path, checked);
+    if (!seen(path, entry, state)) {
+      break;
+    }
+    if (checked != entry) {
+      refreshed.push_back(LocalChange{.path = path, .checked = std::move(checked), .state = state});
+    }
+  }
+  return refreshed;
+}
+
 MirrorStore::LocalState MirrorStore::CheckLocal(std::string_view path, Entry& entry) const {
   const std::filesystem::path local = tree_ / std::string(path);
   const LocalStat now = StatNoFollow(local);
