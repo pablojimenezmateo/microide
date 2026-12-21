@@ -2006,6 +2006,11 @@ class IdleOracle:
                 return int(line.split()[1])
         return None
 
+    def _log_size(self) -> int:
+        """How much the app has logged, 0 for an app that logs to no file."""
+        log_path = getattr(self.app, "log_path", None)
+        return log_path.stat().st_size if log_path is not None and log_path.exists() else 0
+
     def _thread_sample(self) -> str:
         """Every thread's CPU and switches so far (thread_cost), "" for no app."""
         proc = self.app.proc
@@ -2034,12 +2039,9 @@ class IdleOracle:
         # `idle` query), not a fixed second -- half of this oracle's two seconds,
         # every time it ran (profiled 2026-11-13). The window below is the measure.
         self.app.settle_quiet(most=1.0)
-        log_path = getattr(self.app, "log_path", None)
-        log_start = log_path.stat().st_size if log_path is not None and log_path.exists() else None
         screens = self._terminal_screens()
         actions = self.app.actions if isinstance(getattr(self.app, "actions", None), list) else []
         actions_before = len(actions)
-        before = self._main_thread_wakes()
         window = 1.0 * q.SLOW_FACTOR
         # What the wakes were: the main thread's wait channel and syscall sampled
         # through the window. The count alone said "too many" and nothing about
@@ -2050,12 +2052,17 @@ class IdleOracle:
         # over the window name the worker that kept waking it (a64655101a5a again:
         # 686 wakes a second during a remote pull, and no thread named).
         samples: list[str] = []
-        threads_before, started = self._thread_sample(), time.monotonic()
+        threads_before = self._thread_sample()
+        log_start, before, started = self._log_size(), self._main_thread_wakes(), time.monotonic()
         deadline = started + window
         while not _past(deadline):
             samples.append(self._sample_main_thread())
             time.sleep(window / 40)
-        after = self._main_thread_wakes()
+        # The rates are over the time the window took, which a starved machine
+        # stretches: 24 frames of a caret blinking at 530 ms, painted in 7.5 s, were
+        # filed as 24 a second (soak 25e55e70072f; so were its other two kept sightings).
+        log_end, after, seconds = self._log_size(), self._main_thread_wakes(), time.monotonic() - started
+        seconds = max(window, seconds)
         threads = thread_cost.IdleCost(threads_before, self._thread_sample(), time.monotonic() - started)
         if before is None or after is None:
             return []
@@ -2069,17 +2076,17 @@ class IdleOracle:
         # churn's pace (soak 25e55e70072f on 9c39ef987, 23 frames in the window).
         if any("churn" in row or "external" in row for row in actions[actions_before:]):
             return []
-        rate = (after - before) / window
+        rate = (after - before) / seconds
         logged: list[str] = []
-        if log_start is not None:
+        if log_end > log_start:
             try:
-                with open(log_path, "rb") as log:
+                with open(self.app.log_path, "rb") as log:
                     log.seek(log_start)
-                    logged = log.read().decode(errors="replace").splitlines()
+                    logged = log.read(log_end - log_start).decode(errors="replace").splitlines()
             except OSError:
                 pass
         frames = [line for line in logged if "redraw frame" in line]
-        frame_rate = len(frames) / window
+        frame_rate = len(frames) / seconds
         stretch = max(1.0, q.SLOW_FACTOR)
         for_frames = frame_rate * self.WAKES_PER_FRAME
         woke = rate > self.BUDGET_PER_SECOND * stretch + for_frames
@@ -2092,7 +2099,7 @@ class IdleOracle:
                 f"allowed for {frame_rate:.0f} frames/s at {self.WAKES_PER_FRAME:.0f} a frame)",
                 f"frames in the window: {len(frames)} {dict(reasons)}",
                 *self._repainted_regions(frames),
-                f"log lines in the window: {len(logged)}",
+                f"log lines in the window: {len(logged)}, over {seconds:.2f} s ({window:.2f} s asked for)",
                 f"threads in the window: {threads}",
                 "main thread wchan + syscall, sampled:",
                 *(f"  {count:3d}  {sample}" for sample, count in collections.Counter(samples).most_common()),

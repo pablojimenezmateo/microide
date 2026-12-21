@@ -1240,10 +1240,24 @@ class LivenessTests(unittest.TestCase):
         self.assertEqual(len(computing.check()), 1, "a main thread that computed is the app's own time")
 
 
+class FakeClock:
+    """A clock that only `sleep` moves, `stretch` times as far as it was asked to:
+    a machine too busy to run the sleeper on time."""
+
+    def __init__(self, stretch=1.0):
+        self.now, self.stretch = 100.0, stretch
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now = round(self.now + seconds * self.stretch, 9)
+
+
 class IdleOracleCheckTests(unittest.TestCase):
     """IdleOracle.check: the wake rate over a settled window, and what it saw."""
 
-    def run_window(self, wakes, logged=(), samples=("do_poll poll",), churn=False):
+    def run_window(self, wakes, logged=(), samples=("do_poll poll",), churn=False, stretch=1.0, after_window=()):
         directory = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__("shutil").rmtree(directory, ignore_errors=True))
         log = directory / "app.log"
@@ -1263,9 +1277,17 @@ class IdleOracleCheckTests(unittest.TestCase):
                 with open(log, "a") as out:
                     out.write("".join(line + "\n" for line in logged))
             return next(sampled)
+
+        def thread_sample():
+            taken = THREAD_SAMPLES()
+            if after_window and app.log_path.read_text() != "before the window\n":
+                with open(log, "a") as out:
+                    out.write("".join(line + "\n" for line in after_window))
+            return taken
         with mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 0.04), \
+                mock.patch.object(monkey_oracles, "time", FakeClock(stretch)), \
                 mock.patch.object(oracle, "_main_thread_wakes", side_effect=lambda: next(counts)), \
-                mock.patch.object(oracle, "_thread_sample", side_effect=THREAD_SAMPLES), \
+                mock.patch.object(oracle, "_thread_sample", side_effect=thread_sample), \
                 mock.patch.object(oracle, "_sample_main_thread", side_effect=sample):
             found = oracle.check()
         app.settle_quiet.assert_called_once_with(most=1.0)
@@ -1308,6 +1330,21 @@ class IdleOracleCheckTests(unittest.TestCase):
                                               "(budget 250)")], "over what one frame allows: 250 + 2500")
             _, found = self.run_window([0, 110], logged=[self.FRAME])
             self.assertEqual(found, [], "2750 is exactly it")
+
+    def test_a_window_the_machine_stretched_is_measured_by_the_time_it_took(self):
+        oracle, found = self.run_window([0, 2], logged=[self.FRAME] * 5, stretch=2000.0)
+        self.assertEqual(found, [], "soak 25e55e70072f: frames painted over a stretched window are not 125 a second")
+        self.assertFalse(oracle.reported)
+        _, found = self.run_window([0, 1000], stretch=2000.0)
+        self.assertEqual(found, [("idle", "the main thread woke 500 times a second while the app was idle "
+                                          "(budget 250)")], "1000 wakes in the 2 s one stretched sample took")
+
+    def test_frames_painted_after_the_window_are_not_in_it(self):
+        oracle, found = self.run_window([0, 20], logged=["one line"], after_window=[self.FRAME] * 30)
+        self.assertEqual(found, [("idle", "the main thread woke 500 times a second while the app was idle "
+                                          "(budget 250)")], "the frames came with the second thread sample")
+        self.assertIn("frames in the window: 0 {}", oracle.evidence)
+        self.assertIn("log lines in the window: 1, over 0.04 s", oracle.evidence)
 
     def test_frames_a_terminal_s_output_paints_are_not_idle(self):
         screens = iter([[{"tab": 0, "panes": [{"pane": 0, "screenGeneration": 7}]}],
@@ -4277,7 +4314,7 @@ class IdleEvidenceDetailTests(IdleOracleCheckTests):
                                         "frames in the window: 2 {'scheduled-partial': 2}",
                                         "repainted bounds (x,y,w,h), most common first:",
                                         "    2  1,2,3,4  under: -"])
-        self.assertEqual(evidence[4], "log lines in the window: 45")
+        self.assertEqual(evidence[4], "log lines in the window: 45, over 0.04 s (0.04 s asked for)")
         self.assertRegex(evidence[5], r"^threads in the window: cpu=\d+\.\d+% wakeups=\d+\.\d/s .*"
                                       r"\[mirror-sync \d+\.\d/s \d+\.\d+%\]$")
         self.assertEqual(evidence[6], "main thread wchan + syscall, sampled:")
@@ -5376,6 +5413,7 @@ class IdleWindowTests(IdleOracleCheckTests):
             return "do_poll poll"
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", patched.pop("slow", 0.04)))
+            stack.enter_context(mock.patch.object(monkey_oracles, "time", FakeClock()))
             stack.enter_context(mock.patch.object(oracle, "_main_thread_wakes", side_effect=lambda: next(counts)))
             stack.enter_context(mock.patch.object(oracle, "_sample_main_thread", side_effect=sample))
             stack.enter_context(mock.patch.object(oracle, "_thread_sample", side_effect=THREAD_SAMPLES))
