@@ -1395,7 +1395,9 @@ class Suite:
             (mine / name).write_text(text)
         (mine / "Later").mkdir(exist_ok=True)
         self.link_notes(True)
-        got, _ = self.notes_synced(120)
+        app.send("notes-sync")
+        got, _ = wait_for(lambda: self.hub_lines(f"{folder}/plan.md") == ["plan"] or None, 120, 0.3)
+        got = got and self.notes_synced(120)[0]
         if not got:
             self.record("NC.links", False, f"sync={self.notes_sync()}")
             return
@@ -1424,6 +1426,9 @@ class Suite:
             self.record("NC.edit-reaches-the-other", bool(ok), f"{dt:.1f}s other={other.note_lines(f'{folder}/plan.md')}")
 
             settled()
+            shared_base = all(side.note_lines(f"{folder}/quick.md") == ["quick"] for side in both)
+            self.record("NC.offline-appends-share-a-base", shared_base,
+                        f"this={self.note_lines(f'{folder}/quick.md')} other={other.note_lines(f'{folder}/quick.md')}")
             for side in both:
                 side.link_notes(False)
             (mine / "quick.md").write_text("quick\nfrom this one\n")
@@ -1434,12 +1439,22 @@ class Suite:
             self.notes_synced(60)
             other.link_notes(True)
             settled()
-            ok, dt = wait_for(lambda: all(side.note_lines(f"{folder}/quick.md") == self.hub_lines(f"{folder}/quick.md")
-                                          and {"from this one", "from the other"} <= set(side.note_lines(f"{folder}/quick.md"))
-                                          for side in both) or None, 60, 0.3)
+            def quick_copies(side: "Suite") -> list[Path]:
+                return sorted((side.notes_dir() / folder).glob("quick (conflict,*"))
+
+            def appends_kept() -> bool:
+                if shared_base:
+                    return all(side.note_lines(f"{folder}/quick.md") == self.hub_lines(f"{folder}/quick.md")
+                               and {"from this one", "from the other"} <= set(side.note_lines(f"{folder}/quick.md"))
+                               for side in both)
+                return all(side.note_lines(f"{folder}/quick.md") == ["quick", "from this one"]
+                           and [c.read_text() for c in quick_copies(side)] == ["quick\nfrom the other\n"]
+                           for side in both)
+            ok, dt = wait_for(lambda: appends_kept() or None, 60, 0.3)
             self.record("NC.offline-appends-keep-both", bool(ok),
-                        f"{dt:.1f}s this={self.note_lines(f'{folder}/quick.md')} "
-                        f"other={other.note_lines(f'{folder}/quick.md')}")
+                        f"{dt:.1f}s {'merged over the shared base' if shared_base else 'no shared base: a conflict copy'} "
+                        f"this={self.note_lines(f'{folder}/quick.md')} other={other.note_lines(f'{folder}/quick.md')} "
+                        f"copies this={[c.name for c in quick_copies(self)]} other={[c.name for c in quick_copies(other)]}")
 
             def copies(side: "Suite") -> list[Path]:
                 return sorted((side.notes_dir() / folder).glob("overlap (conflict,*"))

@@ -130,6 +130,7 @@ class MirrorSyncEngine {
   void LoadStore();
   bool loading() const { return loading_.load(std::memory_order_acquire); }
   void RequestSync();
+  void RescanLocalAndSync();
   void ApplyWatchDelta(RemoteWorkspace::WatchDelta delta);
   std::function<void(RemoteWorkspace::WatchDelta)> WatchSink();
   void Prioritize(std::vector<std::string> paths, std::function<void()> done = {});
@@ -241,9 +242,16 @@ class MirrorSyncEngine {
     std::size_t in_flight = 0;
     bool large_in_flight = false;
     bool drained = false;
+    std::size_t deferred = 0;
     std::function<void()> on_drained;
   };
+  struct PullClaim {
+    std::optional<util::ContentHash> want;
+    std::vector<std::shared_ptr<PullPipeline>> deferring;
+  };
+  using PullClaims = std::vector<std::pair<std::string, std::optional<util::ContentHash>>>;
   void LaunchPulls(const std::shared_ptr<PullPipeline>& pipeline);
+  void ReleasePulls(const PullClaims& claims);
   void ApplyFetched(std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects,
                     const std::string& error, std::uint64_t issued_epoch);
   void BeginExternalWork();
@@ -314,8 +322,10 @@ class MirrorSyncEngine {
   bool history_unsaved_ = false;
   bool state_save_queued_ = false;
   std::size_t pull_pipelines_ = 0;
+  std::map<std::string, PullClaim, std::less<>> pulls_underway_;
   std::atomic<std::size_t> watch_deltas_queued_{0};
   std::atomic<bool> sync_requested_{false};
+  std::atomic<bool> local_rescan_requested_{false};
   std::atomic<bool> loading_{false};
   bool store_failed_ = false;
   bool synced_once_ = false;

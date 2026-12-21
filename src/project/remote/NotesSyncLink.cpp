@@ -277,7 +277,7 @@ void NotesSyncLink::OnSessionStatus(const RemoteHostSession::Status& status) {
     }
     bool native = false;
     (void)workspace_->SubscribeWatch(engine->engine->WatchSink(), &native, &error);
-    engine->engine->RequestSync();
+    engine->engine->RescanLocalAndSync();
   }
   Changed();
 }
@@ -414,24 +414,24 @@ void NotesSyncLink::SyncNow() {
   }
   Post([this]() {
     PushWaiting();
-    RequestSyncIfReady();
+    RescanIfReady();
   });
   session_->Connect();
   Changed();
 }
 
 void NotesSyncLink::Rescan() {
-  Post([this]() { RequestSyncIfReady(); });
+  Post([this]() { RescanIfReady(); });
 }
 
-void NotesSyncLink::RequestSyncIfReady() const {
+void NotesSyncLink::RescanIfReady() const {
   bool ready = false;
   {
     std::lock_guard lock(mutex_);
     ready = refusal_.empty() && session_state_ == RemoteHostSession::State::Ready;
   }
   if (const std::shared_ptr<Engine> engine = CurrentEngine(); ready && engine != nullptr) {
-    engine->engine->RequestSync();
+    engine->engine->RescanLocalAndSync();
   }
 }
 

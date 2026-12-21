@@ -302,6 +302,18 @@ the spike: an outside edit with the engine running reached the hub at the next
 sync after the restart. So "picked up" means "a full sync runs": at start, on the
 Notes place's watch report and on `notes-sync`; no watch for sync alone.
 
+*New files and renames made outside the app while the engine runs.* A full sync alone
+does not find them: the sweep that collects unrecorded files ran at load, and the
+adoption (`AdoptUntrackedLocalFiles`) ran only before the first sync. A note written
+by another program after the start therefore never reached the hub (the qa-remote
+lane's NC: a populated folder linked to a running engine). The notes link's rescan
+(`notes-sync`, the Notes place's watch report, and every time its session becomes
+ready, so a note written while the hub was unreachable travels at the connect) now
+asks the engine for `RescanLocalAndSync`: on its queue the store sweeps the tree again for unrecorded
+files (`FindUnrecordedFiles`) and the engine adopts them, journaling a rename by the
+same `gone_by_base` match, before the full sync. A plain `RequestSync` (a pull, a
+reconnect) does not sweep; the remote project's mirror never asks for the rescan.
+
 ### D5. Merge rule
 
 `MergeModel` from (base, local, hub). A region changed on one side only takes that

@@ -147,11 +147,15 @@ A note renamed or moved in a linked machine's notes folder by another program wh
 - **THEN** the hub holds `Work/roadmap.md` and no `Work/plan.md`, and no machine pulled `plan` again
 
 ### Requirement: Changes made outside microide are picked up
-A note created or edited by another program SHALL be synced at the next start, when the Notes place's own watch reports the change, and when `notes-sync` runs. microide SHALL NOT keep a watch on the notes folder for sync alone.
+A note created, edited or renamed by another program in this machine's notes folder SHALL be synced at the next start, each time the link connects to the hub, when the Notes place's own watch reports the change, and when `notes-sync` runs; an edit to a note already synced SHALL also travel at any other sync. microide SHALL NOT keep a watch on the notes folder for sync alone.
 
 #### Scenario: A note edited by another program
 - **WHEN** another program writes new text into `General/todo.md` while microide is running with the Notes place hidden, and the user runs `notes-sync`
 - **THEN** the hub holds the new text
+
+#### Scenario: A note created by another program while the Notes place is closed
+- **WHEN** another program creates `Work/import.md` while microide is running, linked and connected, with the Notes place hidden
+- **THEN** the hub does not get it from a pull or a push of another note, and gets it at the next `notes-sync`, the next connection to the hub, or the next start
 
 #### Scenario: Notes written while microide was closed
 - **WHEN** another program creates `Work/import.md` and edits `General/todo.md` while microide is not running, and microide starts

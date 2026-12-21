@@ -76,6 +76,56 @@ struct DesktopTrash {
   std::filesystem::path info = data.path() / "Trash" / "info";
 };
 
+bool SomewhereHolds(const Machine& machine, std::string_view line) {
+  std::error_code error;
+  for (const auto& entry : std::filesystem::recursive_directory_iterator(machine.session.notes, error)) {
+    if (entry.is_regular_file(error) && entry.path().string().find("/.sync/") == std::string::npos &&
+        ReadFile(entry.path()).find(line) != std::string::npos) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void TestTwoNewFilesAtOnePathAreBothKeptAtARelink() {
+  Machine laptop{"laptop"};
+  laptop.Write("plan.md", "plan\n");
+  laptop.Link();
+  Machine desk{"desk", laptop};
+  desk.Link();
+  laptop.Write("quick.md", "quick\nfrom the laptop\n");
+  laptop.Link();
+  Expect(Holds(laptop.session.HubNote("quick.md"), "quick\nfrom the laptop\n"), "the laptop's new file is on the hub");
+  desk.Write("quick.md", "quick\nfrom the desk\n");
+  desk.Link();
+  laptop.Sync();
+  desk.Sync();
+  for (const Machine* machine : {&laptop, &desk}) {
+    Expect(SomewhereHolds(*machine, "from the laptop") && SomewhereHolds(*machine, "from the desk"),
+           machine->name + " keeps both machines' text of a file each created at the same path, one of them as a "
+                           "conflict copy");
+  }
+}
+
+void TestARescanAdoptsWhatAnotherProgramCreatedOrMoved() {
+  Machine laptop{"laptop"};
+  laptop.Write("plan.md", "plan\n");
+  laptop.Link();
+  laptop.Write("Work/imported.md", "imported\n");
+  laptop.Sync();
+  Expect(!std::filesystem::exists(laptop.session.HubNote("Work/imported.md")),
+         "a plain sync after the first does not walk the notes folder");
+  std::filesystem::create_directories(laptop.session.Note("Later"));
+  std::filesystem::rename(laptop.session.Note("plan.md"), laptop.session.Note("Later/plan.md"));
+  laptop.session.engine->RescanLocalAndSync();
+  laptop.session.engine->Flush();
+  Expect(Holds(laptop.session.HubNote("Work/imported.md"), "imported\n"),
+         "a rescan pushes a note another program created while the link ran");
+  Expect(Holds(laptop.session.HubNote("Later/plan.md"), "plan\n") &&
+             !std::filesystem::exists(laptop.session.HubNote("plan.md")) && !laptop.Exists("plan.md"),
+         "and moves a note another program moved, instead of restoring the old path beside the new one");
+}
+
 void TestTheFirstLinkOnlyAdds() {
   Machine laptop("laptop");
   laptop.Write("General/ideas.md", "ideas\n");
@@ -506,6 +556,8 @@ void TestChangesMadeOutsideArePickedUp() {
 
 void RegisterNotesSyncTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSync/TheFirstLinkOnlyAdds", TestTheFirstLinkOnlyAdds);
+  AddTest(tests, "NotesSync/TwoNewFilesAtOnePathAreBothKeptAtARelink", TestTwoNewFilesAtOnePathAreBothKeptAtARelink);
+  AddTest(tests, "NotesSync/ARescanAdoptsWhatAnotherProgramCreatedOrMoved", TestARescanAdoptsWhatAnotherProgramCreatedOrMoved);
   AddTest(tests, "NotesSync/ADamagedTableIsSetAsideAndRelinks", TestADamagedTableIsSetAsideAndRelinks);
   AddTest(tests, "NotesSync/ChangesToDifferentParagraphsMerge", TestChangesToDifferentParagraphsMerge);
   AddTest(tests, "NotesSync/AMergeAfterAMergeStartsFromTheMergedText", TestAMergeAfterAMergeStartsFromTheMergedText);

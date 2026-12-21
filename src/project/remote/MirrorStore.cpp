@@ -265,10 +265,11 @@ std::filesystem::path MirrorStore::DefaultDirectory(std::string_view host,
          Component(host) / slug;
 }
 
-void MirrorStore::SweepTree(Contents* contents) const {
+void MirrorStore::SweepTree(const std::map<std::string, Entry, std::less<>>* recorded,
+                            std::vector<std::string>* unrecorded) const {
   util::AddPerformanceCounter(util::PerfCounterId::RemoteMirrorTreeWalks);
   std::vector<std::filesystem::path> abandoned;
-  const auto sweep = [&](const std::filesystem::path& root, Contents* recording) {
+  const auto sweep = [&](const std::filesystem::path& root, bool recording) {
     const std::string& root_text = root.native();
     const std::size_t prefix = root_text.size() + (root_text.ends_with('/') ? 0 : 1);
     (void)platform::WalkDirectoryTree(root, platform::WalkOptions{}, [&](const platform::WalkEntry& entry) {
@@ -282,17 +283,17 @@ void MirrorStore::SweepTree(Contents* contents) const {
         }
         return platform::WalkAction::Continue;
       }
-      if (recording != nullptr && entry.path.size() > prefix) {
+      if (recording && entry.path.size() > prefix) {
         const std::string_view relative = entry.path.substr(prefix);
-        if (!recording->entries.contains(relative)) {
-          recording->unrecorded.emplace_back(relative);
+        if (!recorded->contains(relative)) {
+          unrecorded->emplace_back(relative);
         }
       }
       return platform::WalkAction::Continue;
     });
   };
-  sweep(staging(), nullptr);
-  sweep(tree_, contents);
+  sweep(staging(), false);
+  sweep(tree_, recorded != nullptr && unrecorded != nullptr);
   for (const std::filesystem::path& path : abandoned) {
     std::error_code ignored;
     std::filesystem::remove(path, ignored);
@@ -460,8 +461,13 @@ void MirrorStore::ReplayStateLog(Contents& contents) const {
 
 std::optional<MirrorStore::Contents> MirrorStore::Load(std::string* error) const {
   std::optional<Contents> contents = LoadRecorded(error);
-  SweepTree(contents.has_value() ? &*contents : nullptr);
+  SweepTree(contents.has_value() ? &contents->entries : nullptr, contents.has_value() ? &contents->unrecorded : nullptr);
   return contents;
+}
+
+void MirrorStore::FindUnrecordedFiles() {
+  unrecorded_.clear();
+  SweepTree(&entries_, &unrecorded_);
 }
 
 std::optional<std::filesystem::path> MirrorStore::SetStateAside(AsideReason reason, std::string* error) const {

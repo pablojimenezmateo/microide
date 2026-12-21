@@ -16,6 +16,7 @@
 #include "project/remote/RemoteServerClient.h"
 #include "util/ByteCodec.h"
 #include "util/ErrorOut.h"
+#include "util/PerformanceCounters.h"
 
 namespace microide::project::remote {
 namespace {
@@ -201,6 +202,7 @@ bool RemoteWorkspace::SubscribeWatch(std::function<void(WatchDelta delta)> on_de
 std::uint64_t RemoteWorkspace::FetchObjects(std::vector<std::string> paths, Lane lane,
                                             FetchDone done, std::uint64_t max_bytes,
                                             std::vector<std::optional<util::ContentHash>> bases) {
+  util::AddPerformanceCounter(util::PerfCounterId::RemoteFileReads, paths.size());
   util::JsonArray requested;
   for (std::size_t i = 0; i < paths.size(); ++i) {
     util::JsonObject object;
@@ -234,6 +236,7 @@ std::uint64_t RemoteWorkspace::ReadHostFile(std::string host_path, FetchDone don
 std::uint64_t RemoteWorkspace::FetchObjectToFile(
     std::string path, std::filesystem::path staging, Lane lane,
     std::function<void(FetchedObject object, std::string error)> done) {
+  util::AddPerformanceCounter(util::PerfCounterId::RemoteFileReads);
   struct State {
     std::filesystem::path staging;
     FetchedObject object;
@@ -620,6 +623,7 @@ RemoteWorkspace::WriteResult RemoteWorkspace::WriteFileSync(std::string path,
                                                             const Precondition& expect,
                                                             std::optional<std::uint32_t> mode,
                                                             std::chrono::milliseconds timeout) {
+  util::AddPerformanceCounter(util::PerfCounterId::RemoteFileWrites);
   return Await<WriteResult>(
       [&](WriteDone finish) {
         return WriteFile(std::move(path), content, expect, mode, Lane::Interactive,

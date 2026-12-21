@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "support/CounterDelta.h"
 #include "support/MirrorSession.h"
 
 #include "project/FileWriteGate.h"
@@ -27,6 +28,7 @@
 #include <string>
 #include <vector>
 
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace microide::tests {
@@ -818,6 +820,240 @@ void TestMirrorARenameRacingASyncIsNotUndone() {
   const auto status = session.engine->status();
   Expect(status.dirty == 0 && status.error.empty(),
          "nothing is left unsent: dirty=" + std::to_string(status.dirty) + " " + status.error);
+}
+
+void TestMirrorARescanDuringAPullAdoptsNoneOfThePulledFiles() {
+  constexpr std::size_t kFiles = 200;
+  MirrorSession session;
+  session.Connect(remote::MirrorSyncEngine::Options{.pull_batch_files = 1});
+  session.Sync();
+  for (std::size_t i = 0; i < kFiles; ++i) {
+    WriteFile(session.host / ("n" + std::to_string(i) + ".md"), "note " + std::to_string(i) + "\n");
+  }
+  const auto host_inode = [&](std::size_t i) {
+    struct stat info {};
+    return ::stat((session.host / ("n" + std::to_string(i) + ".md")).c_str(), &info) == 0 ? info.st_ino : ino_t{0};
+  };
+  std::vector<ino_t> inodes_before;
+  for (std::size_t i = 0; i < kFiles; ++i) {
+    inodes_before.push_back(host_inode(i));
+  }
+  const CounterDelta writes_counted(util::PerfCounterId::RemoteFileWrites);
+  const CounterDelta reads_counted(util::PerfCounterId::RemoteFileReads);
+  const CounterDelta walks_counted(util::PerfCounterId::RemoteMirrorTreeWalks);
+  std::atomic<std::uint64_t> sweeps_before_half{0};
+  session.on_materialized = [&](std::size_t landed) {
+    if (landed == kFiles / 2) {
+      sweeps_before_half = walks_counted();
+    }
+    if (landed % 10 == 0 && landed < kFiles) {
+      session.engine->RescanLocalAndSync();
+    }
+  };
+  session.engine->RequestSync();
+  Expect(WaitFor([&]() { return session.engine->status().files == kFiles && session.engine->status().stale == 0 &&
+                                !session.engine->status().syncing; },
+                 std::chrono::seconds(60)),
+         "the pull lands every file");
+  session.engine->Flush();
+  session.on_materialized = {};
+  Expect(sweeps_before_half.load() >= 1,
+         "the tree was swept again while half the pull was still to land: " +
+             std::to_string(sweeps_before_half.load()) + " sweeps");
+  std::size_t here = 0;
+  for (const auto& entry : std::filesystem::recursive_directory_iterator(session.mirror_dir / "tree")) {
+    here += entry.is_regular_file() ? 1 : 0;
+    Expect(entry.path().filename().string().find("conflict") == std::string::npos,
+           "no conflict copy here: " + entry.path().string());
+  }
+  std::size_t there = 0;
+  for (const auto& entry : std::filesystem::recursive_directory_iterator(session.host)) {
+    there += entry.is_regular_file() ? 1 : 0;
+    Expect(entry.path().filename().string().find("conflict") == std::string::npos,
+           "no conflict copy on the host: " + entry.path().string());
+  }
+  Expect(here == kFiles && there == kFiles,
+         "both sides hold exactly the pulled files: here=" + std::to_string(here) + " there=" + std::to_string(there));
+  for (std::size_t i = 0; i < kFiles; ++i) {
+    const std::string path = "n" + std::to_string(i) + ".md";
+    const remote::MirrorStore::Entry* entry = session.store->Find(path);
+    Expect(entry != nullptr && entry->base.has_value() && entry->has_remote && *entry->base == entry->remote.hash &&
+               !entry->push_pending && !entry->conflict && !entry->local_only,
+           "the store records " + path + " as pulled, not as a new file here");
+    Expect(host_inode(i) == inodes_before[i], "nothing was written back to the host's " + path);
+  }
+  const std::uint64_t writes = writes_counted();
+  Expect(writes == 0, "no pulled file was pushed back: " + std::to_string(writes) + " writes to the host");
+  const std::uint64_t reads = reads_counted();
+  Expect(reads == kFiles, "each file was fetched once: " + std::to_string(reads) + " fetches for " +
+                              std::to_string(kFiles) + " files");
+  const auto status = session.engine->status();
+  Expect(status.dirty == 0 && status.conflicts == 0 && status.error.empty(),
+         "nothing was pushed back: dirty=" + std::to_string(status.dirty) + " conflicts=" +
+             std::to_string(status.conflicts) + " " + status.error);
+}
+
+void TestMirrorASyncDuringAPullFetchesEachFileOnce() {
+  constexpr std::size_t kFiles = 200;
+  MirrorSession session;
+  session.Connect(remote::MirrorSyncEngine::Options{.pull_batch_files = 1});
+  session.Sync();
+  for (std::size_t i = 0; i < kFiles; ++i) {
+    WriteFile(session.host / ("n" + std::to_string(i) + ".md"), "note " + std::to_string(i) + "\n");
+  }
+  const CounterDelta reads_counted(util::PerfCounterId::RemoteFileReads);
+  std::atomic<std::size_t> syncs_asked{0};
+  session.on_materialized = [&](std::size_t landed) {
+    if (landed % 10 == 0 && landed < kFiles) {
+      ++syncs_asked;
+      session.engine->RequestSync();
+    }
+  };
+  session.engine->RequestSync();
+  Expect(WaitFor([&]() { return session.engine->status().files == kFiles && session.engine->status().stale == 0 &&
+                                !session.engine->status().syncing; },
+                 std::chrono::seconds(60)),
+         "the pull lands every file");
+  session.engine->Flush();
+  session.on_materialized = {};
+  const std::uint64_t reads = reads_counted();
+  Expect(syncs_asked.load() >= 10, "syncs were asked throughout the pull: " + std::to_string(syncs_asked.load()));
+  Expect(reads == kFiles, "a sync planned while a pull is underway fetches none of its files again: " +
+                              std::to_string(reads) + " fetches for " + std::to_string(kFiles) + " files");
+  for (std::size_t i = 0; i < kFiles; ++i) {
+    Expect(ReadFile(session.mirror_dir / "tree" / ("n" + std::to_string(i) + ".md")) ==
+               "note " + std::to_string(i) + "\n",
+           "every file landed");
+  }
+}
+
+void TestMirrorAFileChangedOnTheHostWhileItsPullIsUnderwayIsFetchedAgain() {
+  MirrorSession session;
+  session.Connect(remote::MirrorSyncEngine::Options{.pull_batch_files = 1});
+  session.Sync();
+  for (std::size_t i = 0; i < 20; ++i) {
+    WriteFile(session.host / ("n" + std::to_string(i) + ".md"), "note " + std::to_string(i) + "\n");
+  }
+  std::atomic<bool> changed{false};
+  session.on_materialized = [&](std::size_t landed) {
+    if (landed == 1 && !changed.exchange(true)) {
+      WriteFile(session.host / "n19.md", "note 19, changed on the host\n");
+      session.engine->RequestSync();
+    }
+  };
+  session.engine->RequestSync();
+  const std::filesystem::path pulled = session.mirror_dir / "tree" / "n19.md";
+  const bool landed = WaitFor(
+      [&]() {
+        return std::filesystem::exists(pulled) && ReadFile(pulled) == "note 19, changed on the host\n" &&
+               !session.engine->status().syncing;
+      },
+      std::chrono::seconds(30));
+  Expect(landed, [&] {
+    return "a host change made while its first pull was underway still lands: " +
+           (std::filesystem::exists(pulled) ? ReadFile(pulled) : std::string("(missing)"));
+  });
+  session.on_materialized = {};
+}
+
+void TestMirrorAPullCutByALostLinkIsPulledAfterTheReconnect() {
+  constexpr std::size_t kFiles = 60;
+  MirrorSession session;
+  session.Connect(remote::MirrorSyncEngine::Options{.pull_batch_files = 1});
+  session.Sync();
+  for (std::size_t i = 0; i < kFiles; ++i) {
+    WriteFile(session.host / ("n" + std::to_string(i) + ".md"), "note " + std::to_string(i) + "\n");
+  }
+  std::atomic<bool> cut{false};
+  session.on_materialized = [&](std::size_t landed) {
+    if (landed == 3) {
+      session.connection->Replace(nullptr);
+      cut = true;
+    }
+  };
+  session.engine->RequestSync();
+  Expect(WaitFor([&]() { return cut.load(); }, std::chrono::seconds(30)), "the link is lost mid-pull");
+  session.engine->Flush();
+  session.on_materialized = {};
+  const auto landed_here = [&]() {
+    std::size_t here = 0;
+    for (std::size_t i = 0; i < kFiles; ++i) {
+      here += std::filesystem::exists(session.Tree("n" + std::to_string(i) + ".md")) ? 1 : 0;
+    }
+    return here;
+  };
+  const std::size_t before_reconnect = landed_here();
+  Expect(before_reconnect < kFiles, "the lost link cut the pull: " + std::to_string(before_reconnect) + " landed");
+  session.client = session.StartServer();
+  session.connection->Replace(session.client);
+  session.Sync();
+  Expect(WaitFor([&]() { return landed_here() == kFiles && !session.engine->status().syncing; },
+                 std::chrono::seconds(30)),
+         [&] {
+           return "the reconnect's sync pulls what the lost link cut: " + std::to_string(landed_here()) + " of " +
+                  std::to_string(kFiles);
+         });
+}
+
+void TestMirrorASyncAskedMidPullStaysSyncingUntilTheLastLanding() {
+  constexpr std::size_t kFiles = 200;
+  MirrorSession session;
+  for (std::size_t i = 0; i < kFiles; ++i) {
+    WriteFile(session.host / ("n" + std::to_string(i) + ".md"), "note " + std::to_string(i) + "\n");
+  }
+  session.Connect(remote::MirrorSyncEngine::Options{.pull_batch_files = 1});
+  std::atomic<std::size_t> finished_early{0};
+  std::atomic<std::size_t> first_early_landing{0};
+  std::atomic<std::size_t> landings{0};
+  std::atomic<bool> finish_seen{false};
+  std::atomic<std::size_t> on_disk_at_finish{0};
+  session.on_changed = [&]() {
+    const auto status = session.engine->status();
+    if (status.syncing || !status.synced_once || finish_seen.exchange(true)) {
+      return;
+    }
+    std::size_t landed_with_base = 0;
+    for (std::size_t i = 0; i < kFiles; ++i) {
+      const std::string path = "n" + std::to_string(i) + ".md";
+      const remote::MirrorStore::Entry* entry = session.store->Find(path);
+      landed_with_base +=
+          std::filesystem::exists(session.Tree(path)) && entry != nullptr && entry->base.has_value() ? 1 : 0;
+    }
+    on_disk_at_finish = landed_with_base;
+  };
+  session.on_materialized = [&](std::size_t landed) {
+    landings = landed;
+    if (landed == 10) {
+      session.engine->RequestSync();
+    }
+    if (landed == 20) {
+      session.engine->RescanLocalAndSync();
+    }
+    const auto status = session.engine->status();
+    if (landed < kFiles && (!status.syncing || status.synced_once)) {
+      if (finished_early++ == 0) {
+        first_early_landing = landed;
+      }
+    }
+  };
+  session.engine->RequestSync();
+  Expect(WaitFor([&]() { return landings.load() >= kFiles && !session.engine->status().syncing; },
+                 std::chrono::seconds(60)),
+         "the pull lands every file and the sync ends");
+  session.engine->Flush();
+  session.on_materialized = {};
+  session.on_changed = {};
+  Expect(finish_seen.load() && on_disk_at_finish.load() == kFiles, [&] {
+    return "when the first sync first reports itself finished every pulled file is on disk with its base: " +
+           std::to_string(on_disk_at_finish.load()) + " of " + std::to_string(kFiles);
+  });
+  Expect(finished_early.load() == 0, [&] {
+    return "the first sync is not finished while its files land: reported finished at " +
+           std::to_string(finished_early.load()) + " landings, first at landing " +
+           std::to_string(first_early_landing.load()) + " of " + std::to_string(kFiles);
+  });
+  Expect(session.engine->status().synced_once && session.engine->status().stale == 0,
+         "after the last landing the first sync is done");
 }
 
 void TestMirrorAFileCreatedHereThenDeletedOnTheHostGoesFromTheMirror() {
@@ -2100,6 +2336,15 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorACopiedFolderDoesNotSendAWritersLeftoverToTheHost);
   AddTest(tests, "MirrorSyncEngine/ADeleteRacingASyncIsNotUndone", TestMirrorADeleteRacingASyncIsNotUndone);
   AddTest(tests, "MirrorSyncEngine/ARenameRacingASyncIsNotUndone", TestMirrorARenameRacingASyncIsNotUndone);
+  AddTest(tests, "MirrorSyncEngine/ARescanDuringAPullAdoptsNoneOfThePulledFiles",
+          TestMirrorARescanDuringAPullAdoptsNoneOfThePulledFiles);
+  AddTest(tests, "MirrorSyncEngine/ASyncDuringAPullFetchesEachFileOnce", TestMirrorASyncDuringAPullFetchesEachFileOnce);
+  AddTest(tests, "MirrorSyncEngine/ASyncAskedMidPullStaysSyncingUntilTheLastLanding",
+          TestMirrorASyncAskedMidPullStaysSyncingUntilTheLastLanding);
+  AddTest(tests, "MirrorSyncEngine/APullCutByALostLinkIsPulledAfterTheReconnect",
+          TestMirrorAPullCutByALostLinkIsPulledAfterTheReconnect);
+  AddTest(tests, "MirrorSyncEngine/AFileChangedOnTheHostWhileItsPullIsUnderwayIsFetchedAgain",
+          TestMirrorAFileChangedOnTheHostWhileItsPullIsUnderwayIsFetchedAgain);
   AddTest(tests, "MirrorSyncEngine/AReplacedFileTheHostRenamesAtOnceLeavesTheMirror",
           TestMirrorAReplacedFileTheHostRenamesAtOnceLeavesTheMirror);
   AddTest(tests, "MirrorSyncEngine/AFileCreatedHereThenDeletedOnTheHostGoesFromTheMirror",

@@ -163,13 +163,14 @@ class MirrorStore {
   };
   LocalWork LocalWorkNotOnHost() const;
   std::vector<std::string> TakeUnrecordedFiles() { return std::exchange(unrecorded_, {}); }
+  void FindUnrecordedFiles();
   void RecordLocal(std::string_view path, Entry& entry) const;
 
   std::mutex& PathLock(std::string_view path);
 
  private:
   std::optional<Contents> LoadRecorded(std::string* error) const;
-  void SweepTree(Contents* contents) const;
+  void SweepTree(const std::map<std::string, Entry, std::less<>>* recorded, std::vector<std::string>* unrecorded) const;
   void ReplayStateLog(Contents& contents) const;
   bool SaveBase(std::string* error);
   bool AppendDelta(const std::string& tree_ops);

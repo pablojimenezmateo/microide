@@ -6,6 +6,7 @@
 
 #include "project/NoteHistory.h"
 #include "util/JsonValue.h"
+#include "util/PerformanceCounters.h"
 #include "project/NotesLibrary.h"
 #include "workspace/WorkspaceCommandParsing.h"
 #include "workspace/services/NotesService.h"
@@ -15,6 +16,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -164,6 +166,88 @@ void TestWithTheSettingEmptyNothingSyncs() {
   Expect(!Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync is refused while sync is off");
 }
 
+void TestTheFirstLinkFetchesEachHubNoteOnceWhileTheNotesPlaceWatches() {
+  constexpr std::size_t kNotes = 500;
+  SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "local.md", "local\n"); });
+  for (std::size_t i = 0; i < kNotes; ++i) {
+    WriteFile(fixture.hub / ("n" + std::to_string(i) + ".md"), "note " + std::to_string(i) + "\n");
+  }
+  fixture.ShowPlace();
+  Expect(fixture.Eventually([&] { return Access::Notes(fixture.flow.shell).WatchesNatively(); }),
+         "the shown place watches the notes folder natively before the link starts, so pulled files wake it");
+  const std::uint64_t reads_before = util::ReadPerformanceCounter(util::PerfCounterId::RemoteFileReads);
+  const std::uint64_t bytes_before = util::ReadPerformanceCounter(util::PerfCounterId::RemoteBytesReceived);
+  const std::uint64_t walks_before = util::ReadPerformanceCounter(util::PerfCounterId::RemoteMirrorTreeWalks);
+  fixture.Link();
+  Expect(fixture.Eventually(
+             [&] {
+               return fixture.Sync().StatusLine().has_value() && fixture.Sync().StatusLine()->state == State::Synced &&
+                      std::filesystem::exists(fixture.Notes() / ("n" + std::to_string(kNotes - 1) + ".md"));
+             },
+             120s),
+         [&] { return "the first link pulls every hub note: " + fixture.LineText(); });
+  const std::uint64_t reads = util::ReadPerformanceCounter(util::PerfCounterId::RemoteFileReads) - reads_before;
+  const std::uint64_t bytes = util::ReadPerformanceCounter(util::PerfCounterId::RemoteBytesReceived) - bytes_before;
+  const std::uint64_t walks = util::ReadPerformanceCounter(util::PerfCounterId::RemoteMirrorTreeWalks) - walks_before;
+  std::fprintf(stderr, "first link of %zu notes with the Notes place shown: %llu fetches, %llu bytes received, %llu sweeps\n",
+               kNotes, static_cast<unsigned long long>(reads), static_cast<unsigned long long>(bytes),
+               static_cast<unsigned long long>(walks));
+  Expect(reads == kNotes, "each hub note is fetched once while the Notes place's watch reports the pulled files: " +
+                              std::to_string(reads) + " fetches for " + std::to_string(kNotes) + " notes");
+}
+
+void WriteSizableHubNotes(const std::filesystem::path& hub, std::size_t count) {
+  const std::string body(48 * 1024, 'x');
+  for (std::size_t i = 0; i < count; ++i) {
+    WriteFile(hub / ("n" + std::to_string(i) + ".md"), "note " + std::to_string(i) + "\n" + body + "\n");
+  }
+}
+
+std::size_t CountPulledNotes(const std::filesystem::path& notes_root) {
+  std::size_t pulled = 0;
+  std::error_code ec;
+  for (const auto& entry : std::filesystem::directory_iterator(notes_root, ec)) {
+    const std::string name = entry.path().filename().string();
+    pulled += name.starts_with("n") && name.ends_with(".md") ? 1 : 0;
+  }
+  return pulled;
+}
+
+void TestTheLineSaysSyncingUntilTheFirstPullHasLanded() {
+  constexpr std::size_t kNotes = 600;
+  SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "local.md", "local\n"); });
+  WriteSizableHubNotes(fixture.hub, kNotes);
+  fixture.Link();
+  bool asked_mid_pull = false;
+  std::size_t not_syncing_mid_pull = 0;
+  std::string first_wrong_line;
+  Expect(fixture.Eventually(
+             [&] {
+               const std::size_t pulled = CountPulledNotes(fixture.Notes());
+               const std::optional<NotesSyncService::Line> line = fixture.Sync().StatusLine();
+               if (pulled > 0 && pulled < kNotes) {
+                 if (!asked_mid_pull) {
+                   asked_mid_pull = true;
+                   Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs mid-pull");
+                 }
+                 if (!line.has_value() || line->state != State::Syncing) {
+                   if (not_syncing_mid_pull++ == 0) {
+                     first_wrong_line = std::to_string(pulled) + " of " + std::to_string(kNotes) + ": " +
+                                        fixture.LineText();
+                   }
+                 }
+               }
+               return pulled == kNotes && line.has_value() && line->state == State::Synced;
+             },
+             120s),
+         [&] { return "the first link lands every note and says Synced: " + fixture.LineText(); });
+  Expect(asked_mid_pull, "the pull was seen half done, with a sync asked then");
+  Expect(not_syncing_mid_pull == 0, [&] {
+    return "the line says Syncing while the first pull lands: " + std::to_string(not_syncing_mid_pull) +
+           " polls said otherwise, first at " + first_wrong_line;
+  });
+}
+
 void TestSettingTheHubLinksAndSaysSo() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "Work" / "plan.md", "plan\n"); });
   WriteFile(fixture.hub / "todo.md", "todo\n");
@@ -183,6 +267,20 @@ void TestSettingTheHubLinksAndSaysSo() {
          "the Notes place shows the line");
   fixture.SetHub("");
   Expect(!fixture.Sync().Linked() && !fixture.Sync().StatusLine().has_value(), "emptying the setting unlinks");
+}
+
+void TestANoteCreatedByAnotherProgramTravelsAtNotesSync() {
+  SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
+  fixture.Link();
+  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
+  WriteFile(fixture.Notes() / "Work" / "imported.md", "imported\n");
+  WriteFile(fixture.Notes() / "plan.md", "plan\nedited outside\n");
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
+  Expect(fixture.Eventually([&] {
+           return Holds(fixture.hub / "Work" / "imported.md", "imported\n") &&
+                  Holds(fixture.hub / "plan.md", "plan\nedited outside\n");
+         }),
+         "a note another program created while the link ran reaches the hub at notes-sync, as an edit does");
 }
 
 void TestASaveWaitsUntilTheWindowLosesFocus() {
@@ -481,6 +579,12 @@ void TestQuittingPushesWhatWaits() {
 void RegisterNotesSyncShellTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncShell/WithTheSettingEmptyNothingSyncs", TestWithTheSettingEmptyNothingSyncs);
   AddTest(tests, "NotesSyncShell/SettingTheHubLinksAndSaysSo", TestSettingTheHubLinksAndSaysSo);
+  AddTest(tests, "NotesSyncShell/TheFirstLinkFetchesEachHubNoteOnceWhileTheNotesPlaceWatches",
+          TestTheFirstLinkFetchesEachHubNoteOnceWhileTheNotesPlaceWatches);
+  AddTest(tests, "NotesSyncShell/TheLineSaysSyncingUntilTheFirstPullHasLanded",
+          TestTheLineSaysSyncingUntilTheFirstPullHasLanded);
+  AddTest(tests, "NotesSyncShell/ANoteCreatedByAnotherProgramTravelsAtNotesSync",
+          TestANoteCreatedByAnotherProgramTravelsAtNotesSync);
   AddTest(tests, "NotesSyncShell/NamingThisMachineAsTheHubIsRefused", TestNamingThisMachineAsTheHubIsRefused);
   AddTest(tests, "NotesSyncShell/FoldersOfTheOldLayoutAreOrdinaryFoldersLeftAsTheyAre",
           TestFoldersOfTheOldLayoutAreOrdinaryFoldersLeftAsTheyAre);

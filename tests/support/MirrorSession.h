@@ -31,6 +31,8 @@ struct MirrorSession {
   std::unique_ptr<remote::MirrorStore> store;
   std::unique_ptr<remote::MirrorSyncEngine> engine;
   std::vector<std::string> materialized;
+  std::function<void()> on_changed;
+  std::function<void(std::size_t landed)> on_materialized;
 
   MirrorSession() { std::filesystem::create_directories(host); }
 
@@ -60,10 +62,18 @@ struct MirrorSession {
     engine = std::make_unique<remote::MirrorSyncEngine>(
         *workspace, *store, options,
         remote::MirrorSyncEngine::Callbacks{
-            .changed = {},
+            .changed =
+                [this]() {
+                  if (on_changed) {
+                    on_changed();
+                  }
+                },
             .materialized =
                 [this](const std::vector<std::string>& paths) {
                   materialized.insert(materialized.end(), paths.begin(), paths.end());
+                  if (on_materialized) {
+                    on_materialized(materialized.size());
+                  }
                 },
         });
   }
