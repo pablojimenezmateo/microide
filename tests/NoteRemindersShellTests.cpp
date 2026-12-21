@@ -280,7 +280,7 @@ void TestANoteWithAReminderIsListedOnce() {
   };
   Expect(rows_named("plan") == 1 && rows_named(notes::kRemindersFolder) == 0,
          "the pane lists the note once and not the reminders folder");
-  Access::Notes(fixture.flow.shell).SetFilter("plan");
+  Access::Notes(fixture.flow.shell).Search().SetFilter("plan");
   Access::FlushPendingFileReads(fixture.flow.shell);
   fixture.Settle();
   Expect(rows_named("plan") == 1, "searching for it finds it once");

@@ -742,7 +742,7 @@ std::string WorkspaceShell::TabDisplayTitle(std::size_t group_index, std::size_t
     if (!other_path.empty() && other_path != path && TabBaseTitle(tabs[other]) == title) {
       std::string qualifier = path.parent_path().filename().string();
       if (TabShowsANote(*tab)) {
-        if (const std::optional<NotesService::NoteLabel> label = NotesService::LabelOf(path)) {
+        if (const std::optional<NoteLabel> label = NoteLabelOf(path)) {
           qualifier = std::string(label->Place());
         }
       }

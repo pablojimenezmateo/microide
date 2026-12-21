@@ -76,8 +76,8 @@ struct NotesWatchFixture {
 void TestANoteWrittenByAnotherProgramAppears() {
   NotesWatchFixture fixture(true);
   fixture.Show("notes");
-  Expect(fixture.Notes().WatchesNatively(), "the listed folders are watched natively");
-  Expect(fixture.Notes().WatchedFolders() == std::vector<std::filesystem::path>{NotesFolder(""), NotesFolder("Work")},
+  Expect(fixture.Notes().Listings().WatchesNatively(), "the listed folders are watched natively");
+  Expect(fixture.Notes().Listings().WatchedFolders() == std::vector<std::filesystem::path>{NotesFolder(""), NotesFolder("Work")},
          "the root and the expanded folder are watched, and the collapsed one is not");
   WriteFile(NotesFolder("Work") / "imported.md", "from elsewhere");
   Expect(fixture.ListedWithin("imported", true), "a note another program writes appears without a user action");
@@ -94,9 +94,9 @@ void TestANoteWrittenByAnotherProgramAppears() {
 void TestHidingThePlaceClearsTheWatcher() {
   NotesWatchFixture fixture(true);
   fixture.Show("notes");
-  Expect(!fixture.Notes().WatchedFolders().empty(), "the place watches while it shows");
+  Expect(!fixture.Notes().Listings().WatchedFolders().empty(), "the place watches while it shows");
   fixture.Show("tree");
-  Expect(fixture.Notes().WatchedFolders().empty(), "hiding the place leaves no watch on the notes folders");
+  Expect(fixture.Notes().Listings().WatchedFolders().empty(), "hiding the place leaves no watch on the notes folders");
   const std::uint64_t listings = util::ReadPerformanceCounter(util::PerfCounterId::NotesFolderListings);
   WriteFile(NotesFolder("Work") / "unseen.md", "x");
   std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -112,7 +112,7 @@ void TestWithoutANativeWatchFocusGainRefreshesAndNothingPolls() {
   fixture.Show("tree");
   const bool idle_timer_hidden = fixture.flow.shell.NextAnimationDelayMs().has_value();
   fixture.Show("notes");
-  Expect(!fixture.Notes().WatchesNatively(), "a notes folder that does not exist cannot be watched natively");
+  Expect(!fixture.Notes().Listings().WatchesNatively(), "a notes folder that does not exist cannot be watched natively");
   Expect(fixture.flow.shell.NextAnimationDelayMs().has_value() == idle_timer_hidden,
          "the place asks for no timer on its own behalf");
   WriteFile(NotesFolder("") / "imported.md", "x");
@@ -121,16 +121,16 @@ void TestWithoutANativeWatchFocusGainRefreshesAndNothingPolls() {
   Expect(!fixture.Listed("imported"), "nothing polls the folder");
   fixture.FocusGained();
   Expect(fixture.Listed("imported"), "regaining the window's focus reads the listed folders");
-  Expect(fixture.Notes().WatchesNatively(), "and watches the folder now that it exists");
+  Expect(fixture.Notes().Listings().WatchesNatively(), "and watches the folder now that it exists");
 }
 
 void TestCreatingTheFirstNoteStartsTheNativeWatch() {
   NotesWatchFixture fixture(false);
   fixture.Show("notes");
-  Expect(!fixture.Notes().WatchesNatively(), "the notes folder does not exist yet");
+  Expect(!fixture.Notes().Listings().WatchesNatively(), "the notes folder does not exist yet");
   Expect(fixture.Notes().CreateNote("", "first") == notes::NameRefusal::None, "the first note is created");
   fixture.Present();
-  Expect(fixture.Notes().WatchesNatively(), "creating the folder starts the native watch");
+  Expect(fixture.Notes().Listings().WatchesNatively(), "creating the folder starts the native watch");
   WriteFile(NotesFolder("") / "imported.md", "x");
   Expect(fixture.ListedWithin("imported", true), "so another program's note appears");
 }

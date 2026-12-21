@@ -484,8 +484,8 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::RemindAboutNote:
     case ActionId::NoteHistory:
     case ActionId::RemoveNoteReminder: {
-      const NotesService::Target target =
-          NotesService::TargetOf(state.sidebar, context_.menu_state.tree_context_menu);
+      const NotesRowTarget target =
+          NotesTargetOf(state.sidebar, context_.menu_state.tree_context_menu);
       const std::optional<std::filesystem::path> note = NoteReminderService::TargetNote(
           target.kind == TreeContextTargetKind::NoteRow ? target.path : std::filesystem::path{},
           operations_.active_tab_path ? operations_.active_tab_path() : std::filesystem::path{});
@@ -513,13 +513,13 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     }
     case ActionId::RenameNote:
     case ActionId::DeleteNote:
-      return first({project(), Unless(NotesService::MovableTarget(NotesService::TargetOf(
+      return first({project(), Unless(IsMovableNotesTarget(NotesTargetOf(
                                           state.sidebar, context_.menu_state.tree_context_menu)),
                                       reason::kSelectANoteOrFolder)});
     case ActionId::MoveNote:
       return first(
           {project(),
-           Unless(NotesService::MovableTarget(NotesService::TargetOf(state.sidebar, context_.menu_state.tree_context_menu)) ||
+           Unless(IsMovableNotesTarget(NotesTargetOf(state.sidebar, context_.menu_state.tree_context_menu)) ||
                       project::notes::IsNote(operations_.active_tab_path ? operations_.active_tab_path()
                                                                          : std::filesystem::path{}),
                   reason::kSelectANoteOrFolder)});

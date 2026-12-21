@@ -1,14 +1,11 @@
 #pragma once
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
-#include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -23,6 +20,11 @@
 #include "project/FileWriteService.h"
 #include "project/NotesLibrary.h"
 #include "workspace/CompareInput.h"
+#include "workspace/notes/NotesFolderListings.h"
+#include "workspace/notes/NotesPlaceRows.h"
+#include "workspace/notes/NotesPlaceTargets.h"
+#include "workspace/notes/NotesPlaceText.h"
+#include "workspace/notes/NotesSearch.h"
 #include "workspace/services/NotificationService.h"
 #include "workspace/state/WorkspaceMenuState.h"
 #include "workspace/state/WorkspacePromptState.h"
@@ -70,25 +72,10 @@ class NotesService {
   };
   [[nodiscard]] static Io LocalIo();
 
-  struct OpenNoteSnapshot {
-    std::filesystem::path path;
-    std::function<std::string()> serialize;
-  };
-
   struct UnsavedNoteWrite {
     std::filesystem::path path;
     std::function<bool(std::error_code* error)> write;
     std::function<void()> land;
-  };
-
-  struct SyncLine {
-    std::string text;
-    plugin::PluginHost::SidebarItem::Status status = plugin::PluginHost::SidebarItem::Status::None;
-  };
-
-  struct ReminderMark {
-    plugin::PluginHost::SidebarItem::Mark mark = plugin::PluginHost::SidebarItem::Mark::None;
-    std::string label;
   };
 
   struct Operations {
@@ -111,19 +98,16 @@ class NotesService {
         rewrite_links;
     std::function<void(NotificationService::Request request)> notify;
     std::function<void(std::string_view select_row)> listing_changed;
-    std::function<std::optional<ReminderMark>(const std::filesystem::path& note)> reminder_mark;
+    NoteReminderMarkOf reminder_mark;
     std::function<void(const std::filesystem::path& path)> sync_wrote;
     std::function<void(std::vector<project::FileWriteGate::TreeOp> ops)> sync_tree_ops;
-    std::function<std::optional<SyncLine>()> sync_line;
+    std::function<std::optional<NotesSyncLine>()> sync_line;
     std::function<void()> sync_now;
     std::function<void()> sync_rescan;
     std::function<void(std::vector<std::filesystem::path> paths)> sync_expect;
     std::function<void(std::vector<std::filesystem::path> paths)> sync_settle;
   };
 
-  static constexpr std::string_view kRootEmptyRowId = "notes:empty";
-  static constexpr std::string_view kSyncRowId = "notes:sync";
-  static constexpr std::string_view kFolderRowIdPrefix = "notes-folder:";
   static constexpr std::string_view kRootFolderArgument = "/";
 
   struct Services {
@@ -133,49 +117,22 @@ class NotesService {
   NotesService(project::FileWriteService& writes, project::FileReadService& reads, Services services,
                Operations operations, Io io = LocalIo());
 
-  ~NotesService();
   NotesService(const NotesService&) = delete;
   NotesService& operator=(const NotesService&) = delete;
 
-  struct Target {
-    TreeContextTargetKind kind = TreeContextTargetKind::None;
-    std::filesystem::path path;
-    bool empty_row = false;
-  };
-  [[nodiscard]] static std::optional<TreeContextTargetKind> TargetKindOf(const plugin::PluginHost::SidebarItem& row);
-  [[nodiscard]] static std::string NoMatchSentence(std::string_view filter);
-  [[nodiscard]] static Target TargetOf(const SidebarState& sidebar, const TreeContextMenuState& menu);
-  [[nodiscard]] static std::string DescribeRefusal(NameRefusal refusal, std::string_view name, bool folder);
-  [[nodiscard]] static std::string FolderRowId(std::string_view folder);
-
-  struct NoteLabel {
-    std::vector<std::string> folders;
-    std::string name;
-    [[nodiscard]] std::string_view Place() const;
-  };
-  [[nodiscard]] static std::optional<NoteLabel> LabelOf(const std::filesystem::path& note);
-  [[nodiscard]] static std::string FolderDisplay(std::string_view folder);
-
   [[nodiscard]] static const std::filesystem::path& Root();
-  [[nodiscard]] static std::string FolderForNew(const Target& target);
-  [[nodiscard]] static bool MovableTarget(const Target& target);
   [[nodiscard]] static std::optional<std::string> FolderOfPath(const std::filesystem::path& folder_path);
 
-  void EnsureListing();
-  void MarkListingStale();
-  void SetShowing(bool showing);
-  void WindowFocusGained();
-  [[nodiscard]] bool WatchesNatively() const { return watches_natively_; }
-  [[nodiscard]] std::vector<std::filesystem::path> WatchedFolders() const;
-  [[nodiscard]] const FolderListing* Listing(std::string_view folder) const;
+  [[nodiscard]] NotesFolderListings& Listings() { return listings_; }
+  [[nodiscard]] const NotesFolderListings& Listings() const { return listings_; }
+  [[nodiscard]] NotesSearch& Search() { return search_; }
+  [[nodiscard]] const NotesSearch& Search() const { return search_; }
   [[nodiscard]] bool Expanded(std::string_view folder) const;
   void Expand(std::string_view folder);
   bool RevealNote(const std::filesystem::path& note);
 
   NameRefusal CreateNote(std::string_view folder, std::string_view name);
   NameRefusal CreateFolder(std::string_view parent, std::string_view name);
-  [[nodiscard]] static std::string NamePromptDetail(PromptSurfaceState::Action action,
-                                                   const std::filesystem::path& path);
   [[nodiscard]] std::string CommitNamePrompt(PromptSurfaceState::Action action, const std::filesystem::path& path,
                                              std::string_view name);
   void OpenNote(const std::filesystem::path& note, KeyboardAfterOpen keyboard);
@@ -207,55 +164,13 @@ class NotesService {
   [[nodiscard]] static std::optional<std::filesystem::path> VersionNote(const std::filesystem::path& version);
   void ReadVersion(const std::filesystem::path& version, std::function<void(std::optional<VersionTexts>)> deliver);
 
-  void SetFilter(std::string query);
-  [[nodiscard]] const std::string& Filter() const { return filter_.query; }
-  struct NoteMatch {
-    std::filesystem::path path;
-    std::string name;
-    std::string place;
-    std::string line;
-  };
-  void FindNotes(std::string query, std::function<void(std::vector<NoteMatch>)> deliver);
   [[nodiscard]] std::vector<plugin::PluginHost::SidebarItem> Rows();
   bool ActivateRow(const plugin::PluginHost::SidebarItem& row, KeyboardAfterOpen keyboard);
   bool ToggleRow(const plugin::PluginHost::SidebarItem& row);
 
  private:
-  struct FolderState {
-    FolderListing listing;
-    std::uint64_t generation = 0;
-    bool loaded = false;
-    bool stale = false;
-    bool loading = false;
-  };
-  struct Match {
-    std::string folder;
-    std::string name;
-    std::filesystem::file_time_type modified;
-    std::optional<std::string> line;
-  };
-  struct NoteSearch {
-    std::string query;
-    std::shared_ptr<std::atomic<std::uint64_t>> current = std::make_shared<std::atomic<std::uint64_t>>(0);
-    bool complete = true;
-    bool recent = false;
-    std::vector<Match> results;
-  };
-  struct TreeEntry {
-    bool folder = false;
-    std::string path;
-    const Match* match = nullptr;
-    int depth = 0;
-  };
-  struct SearchInputs;
-
   [[nodiscard]] bool HasProject() const;
   [[nodiscard]] NotesTreeState* TreeState() const;
-  void Load(const std::string& folder);
-  void ArmWatch();
-  void ArmWatchIfChanged();
-  [[nodiscard]] std::vector<std::filesystem::path> FoldersToWatch() const;
-  void Rescan();
   [[nodiscard]] bool SyncWorks() const;
   void Dispatch(std::function<std::function<void()>()> job);
   bool RefuseWithoutAProject();
@@ -277,8 +192,6 @@ class NotesService {
     const NotesService& service_;
     std::vector<std::filesystem::path> paths_;
   };
-  void RecordCreatedNote(const std::string& folder, std::string name);
-  void RecordCreatedFolder(const std::string& parent, std::string name);
   void ForgetFolderListings(std::string_view folder);
   void ReplaceFolderPrefix(std::string_view from, std::string_view to);
   [[nodiscard]] NameRefusal ValidateIn(std::string_view folder, std::string_view name, bool for_folder,
@@ -292,24 +205,6 @@ class NotesService {
   [[nodiscard]] static std::optional<std::string> WriteUnsaved(std::vector<UnsavedNoteWrite>& writes);
   static void Land(std::vector<UnsavedNoteWrite>& writes);
 
-  void StartSearch(NoteSearch& search);
-  [[nodiscard]] static std::vector<Match> RunSearch(const SearchInputs& inputs);
-  void ApplySearch(NoteSearch& search, std::vector<Match> results);
-  void RestartSearches();
-  [[nodiscard]] std::vector<Match> ProvisionalMatches() const;
-  [[nodiscard]] std::set<std::string, std::less<>> ListedFolders() const;
-  [[nodiscard]] static std::vector<TreeEntry> OrderAsTree(const std::vector<Match>& matches,
-                                                          const std::set<std::string, std::less<>>& kept_folders);
-  [[nodiscard]] std::vector<NoteMatch> FoundNotes() const;
-  void DeliverFoundNotes();
-  void AppendFolderRows(std::vector<plugin::PluginHost::SidebarItem>& rows, const std::string& folder,
-                        int depth) const;
-  [[nodiscard]] plugin::PluginHost::SidebarItem FolderRow(const std::string& folder, int depth,
-                                                          bool collapsed) const;
-  [[nodiscard]] plugin::PluginHost::SidebarItem NoteRow(const std::string& folder, const std::string& name,
-                                                        const std::string* line, int depth) const;
-  void AppendFilteredRows(std::vector<plugin::PluginHost::SidebarItem>& rows);
-
   struct StoredAttachment {
     std::string name;
     project::notes::AttachmentOrigin origin;
@@ -318,26 +213,15 @@ class NotesService {
                                                                std::vector<std::string>& failures)>;
   bool DispatchAttach(const std::filesystem::path& note, StoreJob store);
 
-  struct Watch;
-
   project::FileWriteService& writes_;
   project::FileReadService& reads_;
   Services services_;
   Operations operations_;
   Io io_;
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
-  std::map<std::string, FolderState, std::less<>> folders_;
-  std::uint64_t listing_generation_ = 0;
   std::vector<std::filesystem::path> in_flight_;
-  NoteSearch filter_;
-  NoteSearch finder_;
-  std::set<std::string, std::less<>> filter_listed_folders_;
-  std::function<void(std::vector<NoteMatch>)> finder_deliver_;
-  std::vector<std::filesystem::path> armed_folders_;
-  bool showing_ = false;
-  bool listing_owed_ = false;
-  bool watches_natively_ = false;
-  std::shared_ptr<Watch> watch_;
+  NotesFolderListings listings_;
+  NotesSearch search_;
 };
 
 }

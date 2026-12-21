@@ -340,7 +340,7 @@ std::string WorkspaceShell::PromptSurfaceMessage() const {
     case PromptSurfaceState::Action::NewNote:
     case PromptSurfaceState::Action::NewNoteFolder:
     case PromptSurfaceState::Action::RenameNote:
-      return NotesService::NamePromptDetail(context_.prompts.surface.action, context_.prompts.surface.path);
+      return NotesNamePromptDetail(context_.prompts.surface.action, context_.prompts.surface.path);
     case PromptSurfaceState::Action::NoteReminder:
       return NoteReminderService::PromptPreview(context_.prompts.surface.path, context_.prompts.surface.input.text(),
                                                 glue_->note_reminders->Now());

@@ -360,6 +360,30 @@ sync lock (TD-479's sibling for notes) does not gate ringing. A fix would let on
 the window that holds the notes lock ring, or take a sibling lock on
 `.reminders/`; left until a second window on one notes folder is a real use.
 
+### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 2640 code lines and does three jobs.
+
+Notes sync grew the engine from 2131 to 2773 lines. It decides what to do with each
+listed row, executes the pulls, pushes, deletes and tree ops on the host, and owns
+conflicts, held deletes and the host-change history. `CheckSplitPendingFilesRatchetDown`
+caps it at 2640 code lines, so it cannot grow further. Lower the cap whenever the
+file shrinks.
+
+The cut: the reconcile/plan step becomes a unit that reads a snapshot of the
+table and returns a `Plan`. That step is `ReconcileRow`, `ReconcileListedFile`,
+`ReconcileDelete`, `HoldMassDelete`, `ApplyWatchDelta`, `ReconcileMissingPulls`,
+the removal record (`NoteRemovedOnHost` … `ForgetRemovalsListedBefore`) and the
+rename following (`FollowHostRenames` … `RenameOnHostFirst`). It does no host call,
+so it can be tested without a fake peer. The engine keeps execution (`Execute`,
+`PullNow`, `ApplyFetched`, `PushNow`, `DeleteTreeNow`, `DeleteNow`, `TreeOpNow`,
+`RestoreNow`), the queue and the table's one writer (the mutex invariant
+`CheckMirrorEngineHoldsItsMutexOverNoBlockingWork` stays on the engine).
+
+The split is not move-only. The reconcile step reads the table and the removal
+record, and writes the table itself through `PutEntry`. Splitting it out means a
+snapshot going in and the entries to write coming back in the `Plan`. It
+was left out of notes-folders-and-sync (2026-12-20) so the remote flows that series
+passed stay valid.
+
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and

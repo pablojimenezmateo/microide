@@ -368,7 +368,7 @@ NotesService& WorkspaceShell::MakeNotesService() {
               },
           .open_note_texts =
               [this](const std::function<bool(const std::filesystem::path&)>& wanted) {
-                std::vector<NotesService::OpenNoteSnapshot> texts;
+                std::vector<OpenNoteSnapshot> texts;
                 for (const EditorGroup& group : context_.current_project_state.editor_groups) {
                   for (const TabEntry& tab : group.open_tabs) {
                     if (!tab.editor_state.has_value() || tab.editor_state->content_pending()) {
@@ -378,7 +378,7 @@ NotesService& WorkspaceShell::MakeNotesService() {
                     if (!wanted(viewport.path())) {
                       continue;
                     }
-                    texts.push_back(NotesService::OpenNoteSnapshot{
+                    texts.push_back(OpenNoteSnapshot{
                         .path = viewport.path(),
                         .serialize = [snapshot = viewport.SnapshotText()]() { return snapshot.Serialize(); }});
                   }
@@ -486,15 +486,15 @@ NotesService& WorkspaceShell::MakeNotesService() {
                 }
                 RequestPreparedFrame();
               },
-          .reminder_mark = [this](const std::filesystem::path& note) -> std::optional<NotesService::ReminderMark> {
+          .reminder_mark = [this](const std::filesystem::path& note) -> std::optional<NoteReminderMark> {
             using Mark = plugin::PluginHost::SidebarItem::Mark;
             const NoteReminderService::Reminder* reminder = glue_->note_reminders->Find(note);
             if (reminder == nullptr) {
               return glue_->notes_sync->WantsAttention(note)
-                         ? std::optional(NotesService::ReminderMark{.mark = Mark::Attention})
+                         ? std::optional(NoteReminderMark{.mark = Mark::Attention})
                          : std::nullopt;
             }
-            return NotesService::ReminderMark{
+            return NoteReminderMark{
                 .mark = reminder->unseen ? Mark::Attention : Mark::Reminder,
                 .label = reminder->due != 0
                              ? project::notes::ReminderLabel({.due = reminder->due, .repeat = reminder->repeat},
@@ -503,7 +503,7 @@ NotesService& WorkspaceShell::MakeNotesService() {
           },
           .sync_wrote = [this](const std::filesystem::path& path) { glue_->notes_sync->Wrote(path); },
           .sync_tree_ops = [this](std::vector<project::FileWriteGate::TreeOp> ops) { glue_->notes_sync->Applied(ops); },
-          .sync_line = [this]() -> std::optional<NotesService::SyncLine> {
+          .sync_line = [this]() -> std::optional<NotesSyncLine> {
             const std::optional<NotesSyncService::Line> line = glue_->notes_sync->StatusLine();
             if (!line.has_value()) {
               return std::nullopt;
@@ -514,7 +514,7 @@ NotesService& WorkspaceShell::MakeNotesService() {
                                   : line->state == State::Syncing ? Status::Working
                                   : line->state == State::Offline ? Status::Idle
                                                                   : Status::Error;
-            return NotesService::SyncLine{.text = line->text, .status = status};
+            return NotesSyncLine{.text = line->text, .status = status};
           },
           .sync_now = [this]() { glue_->notes_sync->SyncNow(); },
           .sync_rescan = [this]() { glue_->notes_sync->Rescan(); },

@@ -2,10 +2,13 @@
 
 #include "architecture/ArchitectureFileScanner.h"
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <regex>
+#include <string_view>
 
 namespace microide::tests::architecture {
 
@@ -92,5 +95,27 @@ RuleResult CheckDebugTuSize(const std::filesystem::path& repo_root) {
   return result;
 }
 
+RuleResult CheckSplitPendingFilesRatchetDown(const std::filesystem::path& repo_root) {
+  struct Capped {
+    std::string_view path;
+    std::size_t cap;
+  };
+  constexpr std::array kCapped{
+      Capped{.path = "src/workspace/services/NotesService.cpp", .cap = 949},
+      Capped{.path = "src/project/remote/MirrorSyncEngine.cpp", .cap = 2640},
+  };
+  RuleResult result;
+  result.label = "files waiting on a split stay at or under their ratcheting cap";
+  result.hard_fail = true;
+  for (const Capped& capped : kCapped) {
+    RuleResult one = CheckShellFileSize(repo_root, capped.path, capped.cap);
+    for (Violation& violation : one.violations) {
+      violation.message += "; move a job into its own unit instead of raising the cap (MirrorSyncEngine: TD-481), and lower the cap when the file shrinks";
+      result.violations.push_back(std::move(violation));
+    }
+    std::ranges::move(one.missing_targets, std::back_inserter(result.missing_targets));
+  }
+  return result;
+}
 
 }

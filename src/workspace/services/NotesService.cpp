@@ -3,21 +3,19 @@
 #include "workspace/services/PromptSurfaceService.h"
 
 #include <algorithm>
-#include <atomic>
 #include <ctime>
+#include <set>
 #include <span>
-#include <unordered_map>
 #include <utility>
 
-#include "platform/FileWatcher.h"
 #include "project/NoteHistory.h"
 #include "util/InvokeIfSet.h"
 #include "util/Parse.h"
-#include "util/PathMatch.h"
 #include "util/StringUtil.h"
 #include "util/TextFileIO.h"
 #include "workspace/WorkspaceCommandParsing.h"
 #include "workspace/WorkspaceUiText.h"
+#include "workspace/notes/NotesWork.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
 
 namespace microide::workspace {
@@ -27,28 +25,12 @@ using TreeOp = project::FileWriteGate::TreeOp;
 
 namespace {
 
-constexpr std::string_view kNoNotesYet = "No notes yet.";
-constexpr std::string_view kEmptyRowSuffix = ":empty";
-constexpr std::size_t kRecentNotesListed = 100;
 constexpr std::string_view kNoDataDirectory = "Notes need a data directory: set XDG_DATA_HOME or HOME";
-
-std::string Quoted(std::string_view name) {
-  std::string text = "“";
-  text.append(name);
-  text.append("”");
-  return text;
-}
 
 std::string NoteNameOf(const std::filesystem::path& note) { return note.stem().string(); }
 
 bool NewerFirst(const NotesService::NoteEntry& a, const NotesService::NoteEntry& b) {
   return a.modified != b.modified ? a.modified > b.modified : a.name < b.name;
-}
-
-std::string ReplaceFolderPrefixIn(std::string_view value, std::string_view from, std::string_view to) {
-  std::string replaced(to);
-  replaced.append(value.substr(from.size()));
-  return replaced;
 }
 
 }
@@ -87,11 +69,6 @@ NotesService::Io NotesService::LocalIo() {
   };
 }
 
-struct NotesService::Watch : std::enable_shared_from_this<Watch> {
-  platform::FileTreeWatcher watcher;
-  std::atomic<std::uint64_t> epoch{0};
-};
-
 NotesService::NotesService(project::FileWriteService& writes, project::FileReadService& reads, Services services,
                            Operations operations, Io io)
     : writes_(writes),
@@ -99,156 +76,25 @@ NotesService::NotesService(project::FileWriteService& writes, project::FileReadS
       services_(services),
       operations_(std::move(operations)),
       io_(std::move(io)),
-      watch_(std::make_shared<Watch>()) {
-  watch_->watcher.SetEntryFilter(
-      [](const std::filesystem::path&, platform::PathType type) { return type != platform::PathType::Directory; });
-  watch_->watcher.SetWakeCallback([this, writes = &writes_, alive = std::weak_ptr<int>(alive_)]() {
-    writes->Begin([this, alive]() -> project::FileWriteService::Continuation {
-      return [this, alive]() {
-        if (alive.lock() != nullptr && showing_) {
-          if (SyncWorks()) {
-            listing_owed_ = true;
-          } else {
-            Rescan();
-          }
-          util::InvokeIfSet(operations_.sync_rescan);
-        }
-      };
-    });
-  });
-}
-
-NotesService::~NotesService() {
-  ++*filter_.current;
-  ++*finder_.current;
-  ++watch_->epoch;
-  watch_->watcher.SetWakeCallback({});
-  watch_->watcher.Clear();
-}
+      listings_(writes_, NotesFolderListings::Inputs{.list_folder = io_.list_folder,
+                                                     .has_project = [this] { return HasProject(); },
+                                                     .expanded = [this](std::string_view folder) { return Expanded(folder); },
+                                                     .sync_works = [this] { return SyncWorks(); },
+                                                     .sync_rescan = operations_.sync_rescan,
+                                                     .changed = [this] { Changed(); },
+                                                     .rescanned = [this] { search_.Restart(); }}),
+      search_(reads_, writes_, listings_,
+              NotesSearch::Inputs{.has_project = [this] { return HasProject(); },
+                                  .expanded = [this](std::string_view folder) { return Expanded(folder); },
+                                  .open_note_texts = operations_.open_note_texts,
+                                  .list_note_tree = io_.list_note_tree,
+                                  .read_note = io_.read_note,
+                                                                    .changed = [this] { Changed(); }}) {}
 
 const std::filesystem::path& NotesService::Root() { return notes::NotesRoot(); }
 
 std::optional<std::string> NotesService::FolderOfPath(const std::filesystem::path& folder_path) {
   return notes::NotesFolderOf(folder_path);
-}
-
-std::string NotesService::FolderRowId(std::string_view folder) {
-  std::string id(kFolderRowIdPrefix);
-  id.append(folder);
-  return id;
-}
-
-std::string NotesService::FolderDisplay(std::string_view folder) {
-  if (folder.empty()) {
-    return std::string(kNotesPlaceName);
-  }
-  std::string display;
-  std::size_t start = 0;
-  while (start <= folder.size()) {
-    const std::size_t slash = folder.find('/', start);
-    const std::size_t end = slash == std::string_view::npos ? folder.size() : slash;
-    if (!display.empty()) {
-      display.append(kHierarchySeparator);
-    }
-    display.append(folder.substr(start, end - start));
-    start = end + 1;
-  }
-  return display;
-}
-
-std::string_view NotesService::NoteLabel::Place() const {
-  return folders.empty() ? kNotesPlaceName : std::string_view(folders.back());
-}
-
-std::optional<NotesService::NoteLabel> NotesService::LabelOf(const std::filesystem::path& note) {
-  const std::optional<std::string> folder = notes::NoteFolderOf(note);
-  if (!folder.has_value()) {
-    return std::nullopt;
-  }
-  NoteLabel label{.name = NoteNameOf(note)};
-  std::size_t start = 0;
-  while (!folder->empty() && start <= folder->size()) {
-    const std::size_t slash = folder->find('/', start);
-    const std::size_t end = slash == std::string::npos ? folder->size() : slash;
-    label.folders.push_back(folder->substr(start, end - start));
-    start = end + 1;
-  }
-  return label;
-}
-
-std::string NotesService::FolderForNew(const Target& target) {
-  if (target.kind == TreeContextTargetKind::NoteRow) {
-    return notes::NoteFolderOf(target.path).value_or(std::string());
-  }
-  if (target.kind == TreeContextTargetKind::NotesFolder) {
-    return notes::NotesFolderOf(target.path).value_or(std::string());
-  }
-  return {};
-}
-
-bool NotesService::MovableTarget(const Target& target) {
-  if (target.empty_row) {
-    return false;
-  }
-  if (target.kind == TreeContextTargetKind::NoteRow) {
-    return true;
-  }
-  if (target.kind != TreeContextTargetKind::NotesFolder) {
-    return false;
-  }
-  const std::optional<std::string> folder = notes::NotesFolderOf(target.path);
-  return folder.has_value() && !folder->empty();
-}
-
-NotesService::Target NotesService::TargetOf(const SidebarState& sidebar, const TreeContextMenuState& menu) {
-  if (menu.open) {
-    const bool on_notes =
-        menu.target == TreeContextTargetKind::NoteRow || menu.target == TreeContextTargetKind::NotesFolder;
-    return on_notes ? Target{.kind = menu.target, .path = menu.path} : Target{};
-  }
-  const SidebarViewSpec* view = FindBuiltinSidebarView(sidebar.view_id);
-  const PluginSidebarState& place = sidebar.plugin;
-  if (!sidebar.visible || view == nullptr || view->mode != SidebarMode::Notes ||
-      place.selected_index >= place.items.size()) {
-    return {};
-  }
-  const plugin::PluginHost::SidebarItem& row = place.items[place.selected_index];
-  const std::optional<TreeContextTargetKind> kind = TargetKindOf(row);
-  return kind.has_value() ? Target{.kind = *kind, .path = row.path, .empty_row = row.empty_state} : Target{};
-}
-
-std::optional<TreeContextTargetKind> NotesService::TargetKindOf(const plugin::PluginHost::SidebarItem& row) {
-  if (row.path.empty()) {
-    return std::nullopt;
-  }
-  return row.collapsible || row.empty_state ? TreeContextTargetKind::NotesFolder : TreeContextTargetKind::NoteRow;
-}
-
-std::string NotesService::NoMatchSentence(std::string_view filter) {
-  return "No notes match " + Quoted(filter) + ".";
-}
-
-std::string NotesService::DescribeRefusal(NameRefusal refusal, std::string_view name, bool folder) {
-  const std::string_view noun = folder ? "folder" : "note";
-  switch (refusal) {
-    case NameRefusal::None:
-      return {};
-    case NameRefusal::Empty:
-      return "Type a name for the " + std::string(noun) + ".";
-    case NameRefusal::LeadingDot:
-      return "A " + std::string(noun) + "'s name cannot start with a dot.";
-    case NameRefusal::Slash:
-      return "A " + std::string(noun) + "'s name cannot contain a slash.";
-    case NameRefusal::ControlCharacter:
-      return "A " + std::string(noun) + "'s name cannot contain a control character.";
-    case NameRefusal::Reserved:
-      return "A folder cannot be named " + Quoted(name) + ": that name holds a folder's attachments.";
-    case NameRefusal::DuplicateNote:
-      return "A note named " + Quoted(name) + " already exists here.";
-    case NameRefusal::DuplicateFolder:
-      return "A folder named " + Quoted(name) + " already exists here.";
-  }
-  return {};
 }
 
 bool NotesService::HasProject() const {
@@ -293,187 +139,13 @@ bool NotesService::RevealNote(const std::filesystem::path& note) {
   return true;
 }
 
-void NotesService::SetShowing(bool showing) {
-  if (showing == showing_) {
-    return;
-  }
-  showing_ = showing;
-  if (showing_) {
-    Rescan();
-    return;
-  }
-  watches_natively_ = false;
-  armed_folders_.clear();
-  const std::uint64_t epoch = ++watch_->epoch;
-  writes_.Begin([watch = watch_, epoch]() -> project::FileWriteService::Continuation {
-    if (watch->epoch.load() == epoch) {
-      watch->watcher.Clear();
-    }
-    return {};
-  });
-}
-
-void NotesService::WindowFocusGained() {
-  if (showing_ && !watches_natively_) {
-    Rescan();
-  }
-}
-
-std::vector<std::filesystem::path> NotesService::WatchedFolders() const { return watch_->watcher.roots(); }
-
-std::vector<std::filesystem::path> NotesService::FoldersToWatch() const {
-  const std::filesystem::path root = Root();
-  std::vector<std::filesystem::path> watched;
-  if (root.empty()) {
-    return watched;
-  }
-  std::vector<std::string> pending{std::string()};
-  while (!pending.empty()) {
-    const std::string folder = std::move(pending.back());
-    pending.pop_back();
-    watched.push_back(notes::FolderPath(root, folder));
-    const auto state = folders_.find(folder);
-    if (state == folders_.end() || !state->second.loaded) {
-      continue;
-    }
-    for (const notes::FolderEntry& child : state->second.listing.folders) {
-      std::string child_folder = notes::ChildFolder(folder, child.name);
-      if (Expanded(child_folder)) {
-        pending.push_back(std::move(child_folder));
-      }
-    }
-  }
-  std::ranges::sort(watched);
-  return watched;
-}
-
-void NotesService::ArmWatchIfChanged() {
-  if (showing_ && FoldersToWatch() != armed_folders_) {
-    ArmWatch();
-  }
-}
-
-void NotesService::ArmWatch() {
-  armed_folders_ = FoldersToWatch();
-  const std::uint64_t epoch = ++watch_->epoch;
-  Dispatch([this, watch = watch_, epoch, folders = armed_folders_]() mutable -> std::function<void()> {
-    if (watch->epoch.load() != epoch) {
-      return {};
-    }
-    watch->watcher.SetRoots(std::move(folders));
-    const bool native = watch->watcher.WatchesNatively();
-    return [this, watch, epoch, native]() {
-      if (watch->epoch.load() == epoch) {
-        watches_natively_ = native;
-      }
-    };
-  });
-}
-
 bool NotesService::SyncWorks() const {
-  const std::optional<SyncLine> line = operations_.sync_line ? operations_.sync_line() : std::nullopt;
+  const std::optional<NotesSyncLine> line = operations_.sync_line ? operations_.sync_line() : std::nullopt;
   return line.has_value() && line->status == plugin::PluginHost::SidebarItem::Status::Working;
 }
 
-void NotesService::Rescan() {
-  listing_owed_ = false;
-  if (!HasProject()) {
-    return;
-  }
-  ArmWatch();
-  std::vector<std::string> reachable;
-  for (const std::filesystem::path& folder_path : armed_folders_) {
-    if (std::optional<std::string> folder = notes::NotesFolderOf(folder_path, Root())) {
-      reachable.push_back(std::move(*folder));
-    }
-  }
-  std::erase_if(folders_, [&reachable](const auto& entry) {
-    return std::ranges::find(reachable, entry.first) == reachable.end();
-  });
-  for (const std::string& folder : reachable) {
-    Load(folder);
-  }
-  RestartSearches();
-}
-
-void NotesService::EnsureListing() {
-  if (!HasProject()) {
-    return;
-  }
-  if (listing_owed_ && !SyncWorks()) {
-    Rescan();
-  }
-  std::vector<std::string> pending{std::string()};
-  while (!pending.empty()) {
-    const std::string folder = std::move(pending.back());
-    pending.pop_back();
-    FolderState& state = folders_[folder];
-    if ((!state.loaded || state.stale) && !state.loading) {
-      Load(folder);
-    }
-    if (!state.loaded) {
-      continue;
-    }
-    for (const notes::FolderEntry& child : state.listing.folders) {
-      std::string child_folder = notes::ChildFolder(folder, child.name);
-      if (Expanded(child_folder)) {
-        pending.push_back(std::move(child_folder));
-      }
-    }
-  }
-  ArmWatchIfChanged();
-}
-
-void NotesService::MarkListingStale() {
-  if (SyncWorks()) {
-    listing_owed_ = true;
-    return;
-  }
-  for (auto& [folder, state] : folders_) {
-    state.generation = ++listing_generation_;
-    state.stale = true;
-    state.loading = false;
-  }
-}
-
-const NotesService::FolderListing* NotesService::Listing(std::string_view folder) const {
-  const auto state = folders_.find(folder);
-  return state != folders_.end() && state->second.loaded ? &state->second.listing : nullptr;
-}
-
-void NotesService::Load(const std::string& folder) {
-  FolderState& state = folders_[folder];
-  state.loading = true;
-  const std::uint64_t generation = state.generation = ++listing_generation_;
-  Dispatch([this, list = io_.list_folder, folder_path = notes::FolderPath(Root(), folder), folder, generation]() {
-    FolderListing found = folder_path.empty() || !list ? FolderListing{} : list(folder_path);
-    return [this, folder, generation, found = std::move(found)]() mutable {
-      const auto state = folders_.find(folder);
-      if (state == folders_.end() || state->second.generation != generation) {
-        return;
-      }
-      const bool changed = !state->second.loaded || state->second.listing != found;
-      state->second.listing = std::move(found);
-      state->second.loaded = true;
-      state->second.stale = false;
-      state->second.loading = false;
-      if (changed) {
-        Changed();
-      }
-      EnsureListing();
-    };
-  });
-}
-
 void NotesService::Dispatch(std::function<std::function<void()>()> job) {
-  writes_.Begin([job = std::move(job), alive = std::weak_ptr<int>(alive_)]() -> project::FileWriteService::Continuation {
-    std::function<void()> apply = job();
-    return [alive, apply = std::move(apply)]() {
-      if (alive.lock() != nullptr && apply) {
-        apply();
-      }
-    };
-  });
+  BeginGuardedNotesWork(writes_, alive_, std::move(job));
 }
 
 bool NotesService::RefuseWithoutAProject() {
@@ -496,31 +168,8 @@ void NotesService::Notify(NotificationService::Tone tone, std::string message) {
   }
 }
 
-void NotesService::RecordCreatedNote(const std::string& folder, std::string name) {
-  const auto state = folders_.find(folder);
-  if (state == folders_.end() || !state->second.loaded) {
-    return;
-  }
-  std::vector<NoteEntry>& listed = state->second.listing.notes;
-  std::erase_if(listed, [&name](const NoteEntry& entry) { return entry.name == name; });
-  listed.insert(listed.begin(),
-                NoteEntry{.name = std::move(name), .modified = std::filesystem::file_time_type::clock::now()});
-}
-
-void NotesService::RecordCreatedFolder(const std::string& parent, std::string name) {
-  const auto state = folders_.find(parent);
-  if (state == folders_.end() || !state->second.loaded) {
-    return;
-  }
-  std::vector<notes::FolderEntry>& listed = state->second.listing.folders;
-  if (std::ranges::none_of(listed, [&name](const notes::FolderEntry& entry) { return entry.name == name; })) {
-    listed.push_back(notes::FolderEntry{.name = std::move(name)});
-    notes::SortFoldersByName(listed);
-  }
-}
-
 void NotesService::ForgetFolderListings(std::string_view folder) {
-  std::erase_if(folders_, [folder](const auto& entry) { return notes::IsSameOrInsideFolder(folder, entry.first); });
+  listings_.Forget(folder);
   if (NotesTreeState* tree = TreeState()) {
     std::erase_if(tree->expanded,
                   [folder](const std::string& entry) { return notes::IsSameOrInsideFolder(folder, entry); });
@@ -528,22 +177,11 @@ void NotesService::ForgetFolderListings(std::string_view folder) {
 }
 
 void NotesService::ReplaceFolderPrefix(std::string_view from, std::string_view to) {
-  std::map<std::string, FolderState, std::less<>> moved;
-  for (auto it = folders_.begin(); it != folders_.end();) {
-    if (notes::IsSameOrInsideFolder(from, it->first)) {
-      moved.emplace(ReplaceFolderPrefixIn(it->first, from, to), std::move(it->second));
-      it = folders_.erase(it);
-    } else {
-      ++it;
-    }
-  }
-  for (auto& [folder, state] : moved) {
-    folders_[folder] = std::move(state);
-  }
+  listings_.ReplaceFolderPrefix(from, to);
   if (NotesTreeState* tree = TreeState()) {
     std::set<std::string, std::less<>> expanded;
     for (const std::string& folder : tree->expanded) {
-      expanded.insert(notes::IsSameOrInsideFolder(from, folder) ? ReplaceFolderPrefixIn(folder, from, to) : folder);
+      expanded.insert(notes::IsSameOrInsideFolder(from, folder) ? notes::MovedFolder(folder, from, to) : folder);
     }
     tree->expanded = std::move(expanded);
   }
@@ -552,7 +190,7 @@ void NotesService::ReplaceFolderPrefix(std::string_view from, std::string_view t
 NotesService::NameRefusal NotesService::ValidateIn(std::string_view folder, std::string_view name, bool for_folder,
                                                    std::string_view except) const {
   FolderListing listing;
-  if (const FolderListing* listed = Listing(folder)) {
+  if (const FolderListing* listed = listings_.Listing(folder)) {
     listing = *listed;
   }
   if (!except.empty()) {
@@ -585,17 +223,15 @@ NotesService::NameRefusal NotesService::CreateNote(std::string_view folder, std:
     return [this, created, error, note, folder, name]() {
       if (!created) {
         Notify(error == std::errc::file_exists ? NotificationService::Tone::Warning : NotificationService::Tone::Error,
-               error == std::errc::file_exists ? "A note named " + Quoted(name) + " already exists"
-                                               : "Could not create the note " + Quoted(name) + ": " +
+               error == std::errc::file_exists ? "A note named " + QuotedNoteName(name) + " already exists"
+                                               : "Could not create the note " + QuotedNoteName(name) + ": " +
                                                      util::DescribeWriteError(error));
         return;
       }
       SyncWrote(note);
-      RecordCreatedNote(folder, name);
+      listings_.RecordCreatedNote(folder, name);
       Expand(folder);
-      if (showing_ && !watches_natively_) {
-        ArmWatch();
-      }
+      listings_.WatchAgainIfPolling();
       if (HasProject() && operations_.open_note) {
         operations_.open_note(note, KeyboardAfterOpen::MovesToTheEditor);
       }
@@ -627,30 +263,18 @@ NotesService::NameRefusal NotesService::CreateFolder(std::string_view parent, st
     return [this, created, error, folder_path, parent, folder, name]() {
       if (!created) {
         Notify(error == std::errc::file_exists ? NotificationService::Tone::Warning : NotificationService::Tone::Error,
-               error == std::errc::file_exists ? "A note or folder named " + Quoted(name) + " already exists"
-                                               : "Could not create the folder " + Quoted(name) + ": " +
+               error == std::errc::file_exists ? "A note or folder named " + QuotedNoteName(name) + " already exists"
+                                               : "Could not create the folder " + QuotedNoteName(name) + ": " +
                                                      util::DescribeWriteError(error));
         return;
       }
       SyncTreeOps({TreeOp{.kind = TreeOp::Kind::CreateDirectory, .path = folder_path}});
-      RecordCreatedFolder(parent, name);
+      listings_.RecordCreatedFolder(parent, name);
       Expand(parent);
-      Changed(FolderRowId(folder));
+      Changed(NotesFolderRowId(folder));
     };
   });
   return NameRefusal::None;
-}
-
-std::string NotesService::NamePromptDetail(PromptSurfaceState::Action action, const std::filesystem::path& path) {
-  switch (action) {
-    case PromptSurfaceState::Action::NewNote:
-    case PromptSurfaceState::Action::NewNoteFolder:
-      return "Create in " + FolderDisplay(notes::NotesFolderOf(path).value_or(std::string())) + ".";
-    case PromptSurfaceState::Action::RenameNote:
-      return "Enter a new name for " + (notes::IsNote(path) ? path.stem().string() : path.filename().string()) + ".";
-    default:
-      return {};
-  }
 }
 
 std::string NotesService::CommitNamePrompt(PromptSurfaceState::Action action, const std::filesystem::path& path,
@@ -673,7 +297,7 @@ std::string NotesService::CommitNamePrompt(PromptSurfaceState::Action action, co
     default:
       break;
   }
-  return DescribeRefusal(refusal, name, names_a_folder);
+  return DescribeNoteNameRefusal(refusal, name, names_a_folder);
 }
 
 void NotesService::OpenNote(const std::filesystem::path& note, KeyboardAfterOpen keyboard) {
@@ -698,12 +322,12 @@ void NotesService::OpenQuickNote() {
     return [this, created, error, note]() {
       if (!created && error != std::errc::file_exists) {
         Notify(NotificationService::Tone::Error,
-               "Could not create the note " + Quoted(notes::kQuickNoteName) + ": " + util::DescribeWriteError(error));
+               "Could not create the note " + QuotedNoteName(notes::kQuickNoteName) + ": " + util::DescribeWriteError(error));
         return;
       }
       if (created) {
         SyncWrote(note);
-        RecordCreatedNote({}, std::string(notes::kQuickNoteName));
+        listings_.RecordCreatedNote({}, std::string(notes::kQuickNoteName));
         Changed();
       }
       if (!HasProject()) {
@@ -759,7 +383,7 @@ void NotesService::FinishRename(const std::filesystem::path& from, const std::fi
   if (operations_.follow_rename) {
     operations_.follow_rename(from, to);
   }
-  Changed(folder ? FolderRowId(notes::NotesFolderOf(to, Root()).value_or(std::string())) : to.string());
+  Changed(folder ? NotesFolderRowId(notes::NotesFolderOf(to, Root()).value_or(std::string())) : to.string());
 }
 
 NotesService::NameRefusal NotesService::Rename(const std::filesystem::path& path, std::string_view new_name) {
@@ -788,18 +412,18 @@ NotesService::NameRefusal NotesService::Rename(const std::filesystem::path& path
         if (!renamed) {
           Notify(error == std::errc::file_exists ? NotificationService::Tone::Warning
                                                  : NotificationService::Tone::Error,
-                 error == std::errc::file_exists ? "A note named " + Quoted(name) + " already exists"
-                                                 : "Could not rename the note " + Quoted(old_name) + ": " +
+                 error == std::errc::file_exists ? "A note named " + QuotedNoteName(name) + " already exists"
+                                                 : "Could not rename the note " + QuotedNoteName(old_name) + ": " +
                                                        util::DescribeWriteError(error));
           return;
         }
-        if (const auto state = folders_.find(folder); state != folders_.end()) {
-          for (NoteEntry& entry : state->second.listing.notes) {
+        if (FolderListing* const listed_here = listings_.Edit(folder)) {
+          for (NoteEntry& entry : listed_here->notes) {
             if (entry.name == old_name) {
               entry.name = name;
             }
           }
-          notes::SortNewestFirst(state->second.listing.notes);
+          notes::SortNewestFirst(listed_here->notes);
         }
         FinishRename(path, target, false);
       };
@@ -835,18 +459,18 @@ NotesService::NameRefusal NotesService::Rename(const std::filesystem::path& path
       std::erase(in_flight_, to);
       if (!renamed) {
         Notify(error == std::errc::file_exists ? NotificationService::Tone::Warning : NotificationService::Tone::Error,
-               error == std::errc::file_exists ? "A note or folder named " + Quoted(name) + " already exists"
-                                               : "Could not rename the folder " + Quoted(old_name) + ": " +
+               error == std::errc::file_exists ? "A note or folder named " + QuotedNoteName(name) + " already exists"
+                                               : "Could not rename the folder " + QuotedNoteName(old_name) + ": " +
                                                      util::DescribeWriteError(error));
         return;
       }
-      if (const auto state = folders_.find(parent); state != folders_.end()) {
-        for (notes::FolderEntry& entry : state->second.listing.folders) {
+      if (FolderListing* const listed_here = listings_.Edit(parent)) {
+        for (notes::FolderEntry& entry : listed_here->folders) {
           if (entry.name == old_name) {
             entry.name = name;
           }
         }
-        notes::SortFoldersByName(state->second.listing.folders);
+        notes::SortFoldersByName(listed_here->folders);
       }
       ReplaceFolderPrefix(folder, renamed_folder);
       FinishRename(from, to, true);
@@ -855,7 +479,7 @@ NotesService::NameRefusal NotesService::Rename(const std::filesystem::path& path
   return NameRefusal::None;
 }
 
-std::vector<NotesService::OpenNoteSnapshot> NotesService::OpenNotesUnder(const std::filesystem::path& folder_path) const {
+std::vector<OpenNoteSnapshot> NotesService::OpenNotesUnder(const std::filesystem::path& folder_path) const {
   if (!operations_.open_note_texts) {
     return {};
   }
@@ -878,7 +502,7 @@ std::optional<std::string> NotesService::WriteUnsaved(std::vector<UnsavedNoteWri
   for (UnsavedNoteWrite& unsaved : writes) {
     std::error_code error;
     if (!unsaved.write(&error) && !failure.has_value()) {
-      failure = "the unsaved text of " + Quoted(NoteNameOf(unsaved.path)) +
+      failure = "the unsaved text of " + QuotedNoteName(NoteNameOf(unsaved.path)) +
                 " could not be written: " + util::DescribeWriteError(error);
     }
   }
@@ -933,19 +557,19 @@ void NotesService::DeleteNote(const std::filesystem::path& note) {
       if (!result.ok) {
         Land(unsaved);
         Notify(NotificationService::Tone::Error,
-               "Could not move the note " + Quoted(name) + " to the trash: " + result.error_message);
+               "Could not move the note " + QuotedNoteName(name) + " to the trash: " + result.error_message);
         return;
       }
       SyncTreeOps(std::move(trashed));
       if (kept.empty()) {
-        Notify(NotificationService::Tone::Info, "Moved " + Quoted(name) + " to the trash");
+        Notify(NotificationService::Tone::Info, "Moved " + QuotedNoteName(name) + " to the trash");
       } else {
         Notify(NotificationService::Tone::Warning,
-               "Could not move the attachment " + Quoted(kept.front()) + " of the note " + Quoted(name) +
+               "Could not move the attachment " + QuotedNoteName(kept.front()) + " of the note " + QuotedNoteName(name) +
                    " to the trash");
       }
-      if (const auto state = folders_.find(folder); state != folders_.end()) {
-        std::erase_if(state->second.listing.notes, [&name](const NoteEntry& entry) { return entry.name == name; });
+      if (FolderListing* const listed_here = listings_.Edit(folder)) {
+        std::erase_if(listed_here->notes, [&name](const NoteEntry& entry) { return entry.name == name; });
       }
       if (operations_.close_deleted) {
         operations_.close_deleted(note);
@@ -974,7 +598,7 @@ void NotesService::DeleteFolder(const std::filesystem::path& folder_path, bool c
       }
       const std::string noun = count == 1 ? "note" : "notes";
       services_.prompt_surfaces.OpenConfirmCommandPrompt(
-          "notes-delete " + QuoteCommandArg(folder), "Move the folder " + Quoted(notes::FolderName(folder)) +
+          "notes-delete " + QuoteCommandArg(folder), "Move the folder " + QuotedNoteName(notes::FolderName(folder)) +
                                                          " and its " + std::to_string(count) + " " + noun +
                                                          " to the trash?");
     };
@@ -1001,13 +625,13 @@ void NotesService::TrashFolder(const std::filesystem::path& folder_path) {
       if (!result.ok) {
         Land(unsaved);
         Notify(NotificationService::Tone::Error,
-               "Could not move the folder " + Quoted(name) + " to the trash: " + result.error_message);
+               "Could not move the folder " + QuotedNoteName(name) + " to the trash: " + result.error_message);
         return;
       }
       SyncTreeOps({TreeOp{.kind = TreeOp::Kind::Trash, .path = folder_path}});
-      Notify(NotificationService::Tone::Info, "Moved the folder " + Quoted(name) + " to the trash");
-      if (const auto state = folders_.find(notes::ParentFolder(folder)); state != folders_.end()) {
-        std::erase_if(state->second.listing.folders,
+      Notify(NotificationService::Tone::Info, "Moved the folder " + QuotedNoteName(name) + " to the trash");
+      if (FolderListing* const listed_here = listings_.Edit(notes::ParentFolder(folder))) {
+        std::erase_if(listed_here->folders,
                       [&name](const notes::FolderEntry& entry) { return entry.name == name; });
       }
       ForgetFolderListings(folder);
@@ -1025,7 +649,7 @@ void NotesService::Move(const std::filesystem::path& path, std::string_view dest
     return;
   }
   if (!destination_folder.empty() && !notes::IsNotesFolderPath(destination_folder)) {
-    Notify(NotificationService::Tone::Warning, "There is no notes folder " + Quoted(destination_folder) + ".");
+    Notify(NotificationService::Tone::Warning, "There is no notes folder " + QuotedNoteName(destination_folder) + ".");
     return;
   }
   if (notes::IsNote(path)) {
@@ -1041,7 +665,7 @@ void NotesService::MoveNote(const std::filesystem::path& note, std::string desti
   const std::string name = NoteNameOf(note);
   if (source == destination) {
     Notify(NotificationService::Tone::Warning,
-           Quoted(name) + " is already in " + FolderDisplay(destination) + ".");
+           QuotedNoteName(name) + " is already in " + NotesFolderDisplay(destination) + ".");
     return;
   }
   const std::filesystem::path destination_path = notes::FolderPath(root, destination);
@@ -1064,35 +688,35 @@ void NotesService::MoveNote(const std::filesystem::path& note, std::string desti
       std::erase(in_flight_, note);
       if (!result.moved.has_value()) {
         if (result.error == std::errc::file_exists) {
-          const FolderListing* listing = Listing(destination);
+          const FolderListing* listing = listings_.Listing(destination);
           const bool folder = listing != nullptr &&
                               std::ranges::any_of(listing->folders, [&name](const notes::FolderEntry& entry) {
                                 return entry.name == name;
                               });
-          Notify(NotificationService::Tone::Warning, FolderDisplay(destination) + " already has a " +
-                                                         (folder ? "folder" : "note") + " named " + Quoted(name) +
+          Notify(NotificationService::Tone::Warning, NotesFolderDisplay(destination) + " already has a " +
+                                                         (folder ? "folder" : "note") + " named " + QuotedNoteName(name) +
                                                          ".");
         } else {
           Notify(NotificationService::Tone::Error,
-                 "Could not move the note " + Quoted(name) + ": " + util::DescribeWriteError(result.error));
+                 "Could not move the note " + QuotedNoteName(name) + ": " + util::DescribeWriteError(result.error));
         }
         return;
       }
       std::optional<NoteEntry> entry;
-      if (const auto state = folders_.find(source); state != folders_.end()) {
-        std::vector<NoteEntry>& listed = state->second.listing.notes;
+      if (FolderListing* const listed_here = listings_.Edit(source)) {
+        std::vector<NoteEntry>& listed = listed_here->notes;
         if (const auto found = std::ranges::find(listed, name, &NoteEntry::name); found != listed.end()) {
           entry = *found;
           listed.erase(found);
         }
       }
-      if (const auto state = folders_.find(destination); state != folders_.end() && entry.has_value()) {
-        state->second.listing.notes.push_back(*entry);
-        std::ranges::sort(state->second.listing.notes, NewerFirst);
+      if (FolderListing* const listed_here = listings_.Edit(destination); listed_here != nullptr && entry.has_value()) {
+        listed_here->notes.push_back(*entry);
+        std::ranges::sort(listed_here->notes, NewerFirst);
       }
       if (!result.moved->left_in_source.empty()) {
         Notify(NotificationService::Tone::Warning,
-               "Could not remove the attachment " + Quoted(result.moved->left_in_source.front()) +
+               "Could not remove the attachment " + QuotedNoteName(result.moved->left_in_source.front()) +
                    " from the note's old folder");
       }
       SyncMovedNote(*result.moved);
@@ -1121,7 +745,7 @@ void NotesService::MoveFolder(const std::filesystem::path& folder_path, std::str
   const std::string parent = notes::ParentFolder(*folder);
   const std::string name(notes::FolderName(*folder));
   if (parent == destination) {
-    Notify(NotificationService::Tone::Warning, Quoted(name) + " is already in " + FolderDisplay(destination) + ".");
+    Notify(NotificationService::Tone::Warning, QuotedNoteName(name) + " is already in " + NotesFolderDisplay(destination) + ".");
     return;
   }
   std::string moved_folder = notes::ChildFolder(destination, name);
@@ -1138,15 +762,15 @@ void NotesService::MoveFolder(const std::filesystem::path& folder_path, std::str
       if (!moved) {
         Notify(error == std::errc::file_exists ? NotificationService::Tone::Warning : NotificationService::Tone::Error,
                error == std::errc::file_exists
-                   ? FolderDisplay(destination) + " already has a note or folder named " + Quoted(name) + "."
-                   : "Could not move the folder " + Quoted(name) + ": " + util::DescribeWriteError(error));
+                   ? NotesFolderDisplay(destination) + " already has a note or folder named " + QuotedNoteName(name) + "."
+                   : "Could not move the folder " + QuotedNoteName(name) + ": " + util::DescribeWriteError(error));
         return;
       }
-      if (const auto state = folders_.find(parent); state != folders_.end()) {
-        std::erase_if(state->second.listing.folders,
+      if (FolderListing* const listed_here = listings_.Edit(parent)) {
+        std::erase_if(listed_here->folders,
                       [&name](const notes::FolderEntry& entry) { return entry.name == name; });
       }
-      RecordCreatedFolder(destination, name);
+      listings_.RecordCreatedFolder(destination, name);
       ReplaceFolderPrefix(folder, moved_folder);
       Expand(destination);
       FinishRename(from, to, true);
@@ -1171,7 +795,7 @@ void NotesService::ListMoveDestinations(const std::filesystem::path& moving,
                                          candidate == notes::ParentFolder(*folder)
                                    : false;
         if (!own_place) {
-          picks.push_back(FolderPick{.folder = candidate, .label = FolderDisplay(candidate)});
+          picks.push_back(FolderPick{.folder = candidate, .label = NotesFolderDisplay(candidate)});
         }
       }
       deliver(std::move(picks));
@@ -1239,7 +863,7 @@ bool NotesService::Attach(const std::filesystem::path& note, std::vector<std::fi
       if (name.has_value()) {
         stored.push_back(StoredAttachment{.name = std::move(*name), .origin = notes::AttachmentOrigin::Dropped});
       } else {
-        failures.push_back("Could not attach " + Quoted(desired) + ": " + util::DescribeWriteError(error));
+        failures.push_back("Could not attach " + QuotedNoteName(desired) + ": " + util::DescribeWriteError(error));
       }
     }
     return stored;
@@ -1328,375 +952,27 @@ bool NotesService::MutationInFlight(const std::filesystem::path& note) const {
   });
 }
 
-plugin::PluginHost::SidebarItem NotesService::FolderRow(const std::string& folder, int depth,
-                                                       bool collapsed) const {
-  return plugin::PluginHost::SidebarItem{.label = std::string(notes::FolderName(folder)),
-                                         .path = notes::FolderPath(Root(), folder),
-                                         .id = FolderRowId(folder),
-                                         .depth = depth,
-                                         .collapsible = true,
-                                         .collapsed = collapsed};
-}
-
-plugin::PluginHost::SidebarItem NotesService::NoteRow(const std::string& folder, const std::string& name,
-                                                     const std::string* line, int depth) const {
-  std::filesystem::path note = notes::NotePath(Root(), folder, name);
-  std::string row_id = note.string();
-  std::optional<ReminderMark> reminder =
-      operations_.reminder_mark ? operations_.reminder_mark(note) : std::optional<ReminderMark>{};
-  const bool shows_reminder = reminder.has_value() && line == nullptr && !reminder->label.empty();
-  return plugin::PluginHost::SidebarItem{
-      .label = name,
-      .detail = line != nullptr ? *line : shows_reminder ? std::move(reminder->label) : std::string(),
-      .path = std::move(note),
-      .id = std::move(row_id),
-      .depth = depth,
-      .detail_trailing = shows_reminder,
-      .label_first = true,
-      .mark = reminder.has_value() ? reminder->mark : plugin::PluginHost::SidebarItem::Mark::None};
-}
-
-void NotesService::AppendFolderRows(std::vector<plugin::PluginHost::SidebarItem>& rows, const std::string& folder,
-                                    int depth) const {
-  const FolderListing* listing = Listing(folder);
-  if (listing == nullptr) {
-    return;
-  }
-  for (const notes::FolderEntry& child : listing->folders) {
-    const std::string child_folder = notes::ChildFolder(folder, child.name);
-    const bool expanded = Expanded(child_folder);
-    rows.push_back(FolderRow(child_folder, depth, !expanded));
-    if (!expanded) {
-      continue;
-    }
-    const FolderListing* child_listing = Listing(child_folder);
-    if (child_listing != nullptr && child_listing->folders.empty() && child_listing->notes.empty()) {
-      rows.push_back(plugin::PluginHost::SidebarItem{.label = std::string(kNoNotesYet),
-                                                     .path = notes::FolderPath(Root(), child_folder),
-                                                     .id = FolderRowId(child_folder) + std::string(kEmptyRowSuffix),
-                                                     .depth = depth + 1,
-                                                     .empty_state = true});
-      continue;
-    }
-    AppendFolderRows(rows, child_folder, depth + 1);
-  }
-  for (const NoteEntry& note : listing->notes) {
-    rows.push_back(NoteRow(folder, note.name, nullptr, depth));
-  }
-}
-
-std::set<std::string, std::less<>> NotesService::ListedFolders() const {
-  std::set<std::string, std::less<>> listed;
-  std::vector<std::string> pending{std::string()};
-  while (!pending.empty()) {
-    const std::string folder = std::move(pending.back());
-    pending.pop_back();
-    const FolderListing* listing = Listing(folder);
-    if (listing == nullptr || !Expanded(folder)) {
-      continue;
-    }
-    for (const notes::FolderEntry& child : listing->folders) {
-      std::string child_folder = notes::ChildFolder(folder, child.name);
-      listed.insert(child_folder);
-      pending.push_back(std::move(child_folder));
-    }
-  }
-  return listed;
-}
-
-std::vector<NotesService::Match> NotesService::ProvisionalMatches() const {
-  std::vector<Match> matches;
-  const auto contains = [this](std::string_view text) {
-    return util::FindCaseInsensitiveAscii(text, filter_.query) != std::string_view::npos;
-  };
-  const auto listed = [&matches](std::string_view folder, std::string_view name) {
-    return std::ranges::any_of(matches,
-                               [&](const Match& match) { return match.folder == folder && match.name == name; });
-  };
-  for (const Match& previous : filter_.results) {
-    if (contains(previous.name)) {
-      matches.push_back(Match{.folder = previous.folder, .name = previous.name, .modified = previous.modified});
-    } else if (previous.line.has_value() && contains(*previous.line)) {
-      matches.push_back(previous);
-    }
-  }
-  for (const auto& [folder, state] : folders_) {
-    if (!state.loaded) {
-      continue;
-    }
-    for (const NoteEntry& note : state.listing.notes) {
-      if (contains(note.name) && !listed(folder, note.name)) {
-        matches.push_back(Match{.folder = folder, .name = note.name, .modified = note.modified});
-      }
-    }
-  }
-  return matches;
-}
-
-std::vector<NotesService::TreeEntry> NotesService::OrderAsTree(const std::vector<Match>& matches,
-                                                               const std::set<std::string, std::less<>>& kept_folders) {
-  std::set<std::string, std::less<>> folders;
-  const auto add_with_ancestors = [&folders](std::string folder) {
-    while (!folder.empty() && folders.insert(folder).second) {
-      folder = notes::ParentFolder(folder);
-    }
-  };
-  for (const std::string& folder : kept_folders) {
-    add_with_ancestors(folder);
-  }
-  std::map<std::string, std::vector<const Match*>, std::less<>> notes_in;
-  for (const Match& match : matches) {
-    add_with_ancestors(match.folder);
-    notes_in[match.folder].push_back(&match);
-  }
-  std::map<std::string, std::vector<notes::FolderEntry>, std::less<>> children;
-  for (const std::string& folder : folders) {
-    children[notes::ParentFolder(folder)].push_back(notes::FolderEntry{.name = std::string(notes::FolderName(folder))});
-  }
-  std::vector<TreeEntry> ordered;
-  const std::function<void(const std::string&, int)> emit = [&](const std::string& folder, int depth) {
-    if (auto child_list = children.find(folder); child_list != children.end()) {
-      notes::SortFoldersByName(child_list->second);
-      for (const notes::FolderEntry& child : child_list->second) {
-        std::string child_folder = notes::ChildFolder(folder, child.name);
-        ordered.push_back(TreeEntry{.folder = true, .path = child_folder, .depth = depth});
-        emit(child_folder, depth + 1);
-      }
-    }
-    if (auto listed = notes_in.find(folder); listed != notes_in.end()) {
-      std::ranges::sort(listed->second, [](const Match* a, const Match* b) {
-        return a->modified != b->modified ? a->modified > b->modified : a->name < b->name;
-      });
-      for (const Match* match : listed->second) {
-        ordered.push_back(TreeEntry{.folder = false, .path = folder, .match = match, .depth = depth});
-      }
-    }
-  };
-  emit({}, 0);
-  return ordered;
-}
-
-void NotesService::AppendFilteredRows(std::vector<plugin::PluginHost::SidebarItem>& rows) {
-  const std::vector<Match> provisional = filter_.complete ? std::vector<Match>{} : ProvisionalMatches();
-  const std::vector<Match>& matches = filter_.complete ? filter_.results : provisional;
-  const std::set<std::string, std::less<>> kept =
-      filter_.complete ? std::set<std::string, std::less<>>{} : filter_listed_folders_;
-  std::set<std::string, std::less<>> listed_folders;
-  for (const TreeEntry& entry : OrderAsTree(matches, kept)) {
-    if (entry.folder) {
-      listed_folders.insert(entry.path);
-      rows.push_back(FolderRow(entry.path, entry.depth, false));
-    } else {
-      rows.push_back(NoteRow(entry.path, entry.match->name,
-                             entry.match->line.has_value() ? &*entry.match->line : nullptr, entry.depth));
-    }
-  }
-  filter_listed_folders_ = std::move(listed_folders);
-}
-
-void NotesService::SetFilter(std::string query) {
-  if (query == filter_.query) {
-    return;
-  }
-  if (filter_.query.empty()) {
-    filter_listed_folders_ = ListedFolders();
-  }
-  filter_.query = std::move(query);
-  if (filter_.query.empty()) {
-    filter_.results.clear();
-    filter_listed_folders_.clear();
-  }
-  StartSearch(filter_);
-  Changed();
-}
-
-void NotesService::FindNotes(std::string query, std::function<void(std::vector<NoteMatch>)> deliver) {
-  finder_.query = std::move(query);
-  finder_.recent = finder_.query.empty();
-  finder_deliver_ = std::move(deliver);
-  StartSearch(finder_);
-  Dispatch([this] { return std::function<void()>([this] { DeliverFoundNotes(); }); });
-}
-
-std::vector<NotesService::NoteMatch> NotesService::FoundNotes() const {
-  const std::filesystem::path root = Root();
-  std::vector<NoteMatch> found;
-  const auto add = [&](const Match& match) {
-    found.push_back(NoteMatch{.path = notes::NotePath(notes::FolderPath(root, match.folder), match.name),
-                              .name = match.name,
-                              .place = FolderDisplay(match.folder),
-                              .line = match.line.value_or(std::string())});
-  };
-  if (finder_.recent) {
-    for (const Match& match : finder_.results) {
-      add(match);
-    }
-    return found;
-  }
-  for (const TreeEntry& entry : OrderAsTree(finder_.results, {})) {
-    if (!entry.folder) {
-      add(*entry.match);
-    }
-  }
-  return found;
-}
-
-void NotesService::DeliverFoundNotes() {
-  if (!finder_deliver_ || !finder_.complete) {
-    return;
-  }
-  const std::function<void(std::vector<NoteMatch>)> deliver = std::exchange(finder_deliver_, {});
-  deliver(FoundNotes());
-}
-
-void NotesService::RestartSearches() {
-  if (!filter_.query.empty()) {
-    StartSearch(filter_);
-  }
-  if (finder_deliver_) {
-    StartSearch(finder_);
-  }
-}
-
-struct NotesService::SearchInputs {
-  std::string query;
-  bool recent = false;
-  std::uint64_t generation = 0;
-  std::shared_ptr<const std::atomic<std::uint64_t>> current;
-  std::filesystem::path root;
-  std::vector<NotesService::OpenNoteSnapshot> open_notes;
-  std::function<std::vector<notes::TreeNote>(const std::filesystem::path&, const std::function<bool()>&)> list_tree;
-  std::function<bool(const std::filesystem::path&, std::string&)> read_note;
-};
-
-void NotesService::StartSearch(NoteSearch& search) {
-  const std::uint64_t generation = ++*search.current;
-  search.complete = true;
-  if (!HasProject() || (search.query.empty() && !search.recent)) {
-    search.results.clear();
-    return;
-  }
-  search.complete = false;
-  auto inputs = std::make_shared<SearchInputs>(SearchInputs{
-      .query = search.query,
-      .recent = search.recent && search.query.empty(),
-      .generation = generation,
-      .current = search.current,
-      .root = Root(),
-      .open_notes = operations_.open_note_texts && !search.query.empty()
-                        ? operations_.open_note_texts([](const std::filesystem::path& note) {
-                            return notes::IsNote(note);
-                          })
-                        : std::vector<OpenNoteSnapshot>{},
-      .list_tree = io_.list_note_tree,
-      .read_note = io_.read_note,
-  });
-  auto results = std::make_shared<std::vector<Match>>();
-  (void)reads_.Begin({
-      .on_worker = [inputs, results](std::string&) { *results = RunSearch(*inputs); },
-      .on_complete =
-          [this, &search, alive = std::weak_ptr<int>(alive_), generation,
-           results](project::FileReadService::Completion done) {
-            if (alive.lock() == nullptr || done.status == project::FileReadService::Status::Cancelled ||
-                search.current->load() != generation) {
-              return;
-            }
-            ApplySearch(search, std::move(*results));
-          },
-      .read_path = false,
-  });
-}
-
-std::vector<NotesService::Match> NotesService::RunSearch(const SearchInputs& inputs) {
-  const auto stale = [&inputs] { return inputs.current->load() != inputs.generation; };
-  std::vector<notes::TreeNote> tree =
-      inputs.list_tree && !inputs.root.empty() ? inputs.list_tree(inputs.root, stale) : std::vector<notes::TreeNote>{};
-  std::vector<Match> results;
-  if (stale()) {
-    return results;
-  }
-  if (inputs.recent) {
-    std::ranges::sort(tree, [](const notes::TreeNote& a, const notes::TreeNote& b) {
-      return a.modified != b.modified ? a.modified > b.modified : a.name < b.name;
-    });
-    if (tree.size() > kRecentNotesListed) {
-      tree.resize(kRecentNotesListed);
-    }
-    for (notes::TreeNote& note : tree) {
-      results.push_back(Match{.folder = std::move(note.folder), .name = std::move(note.name), .modified = note.modified});
-    }
-    return results;
-  }
-  std::unordered_map<std::string, const OpenNoteSnapshot*> open;
-  for (const OpenNoteSnapshot& note : inputs.open_notes) {
-    open.emplace(note.path.lexically_normal().string(), &note);
-  }
-  std::string text;
-  const auto line_of = [&](const std::filesystem::path& note) -> std::optional<std::string> {
-    if (const auto it = open.find(note.lexically_normal().string()); it != open.end()) {
-      text = it->second->serialize();
-    } else if (!inputs.read_note || !inputs.read_note(note, text)) {
-      return std::nullopt;
-    }
-    return notes::FirstMatchingLine(text, inputs.query);
-  };
-  for (notes::TreeNote& note : tree) {
-    if (stale()) {
-      return {};
-    }
-    std::optional<std::string> line = line_of(notes::NotePath(notes::FolderPath(inputs.root, note.folder), note.name));
-    if (line.has_value() || util::FindCaseInsensitiveAscii(note.name, inputs.query) != std::string_view::npos) {
-      results.push_back(Match{.folder = std::move(note.folder),
-                              .name = std::move(note.name),
-                              .modified = note.modified,
-                              .line = std::move(line)});
-    }
-  }
-  return results;
-}
-
-void NotesService::ApplySearch(NoteSearch& search, std::vector<Match> results) {
-  search.results = std::move(results);
-  search.complete = true;
-  if (&search == &finder_) {
-    DeliverFoundNotes();
-  } else {
-    Changed();
-  }
-}
-
 std::vector<plugin::PluginHost::SidebarItem> NotesService::Rows() {
-  EnsureListing();
+  listings_.Ensure();
   std::vector<plugin::PluginHost::SidebarItem> rows;
   if (!HasProject()) {
     return rows;
   }
-  if (std::optional<SyncLine> sync = operations_.sync_line ? operations_.sync_line() : std::nullopt) {
+  if (std::optional<NotesSyncLine> sync = operations_.sync_line ? operations_.sync_line() : std::nullopt) {
     rows.push_back(plugin::PluginHost::SidebarItem{
-        .label = std::move(sync->text), .id = std::string(kSyncRowId), .depth = 0, .status = sync->status});
+        .label = std::move(sync->text), .id = std::string(kNotesSyncLineRowId), .depth = 0, .status = sync->status});
   }
-  if (!filter_.query.empty()) {
-    AppendFilteredRows(rows);
+  if (!search_.Filter().empty()) {
+    AppendNotesFilterRows(rows, search_.TakeFilterTree(), operations_.reminder_mark);
     return rows;
   }
-  const FolderListing* root = Listing({});
-  if (root == nullptr) {
-    return rows;
-  }
-  if (root->folders.empty() && root->notes.empty()) {
-    rows.push_back(plugin::PluginHost::SidebarItem{.label = std::string(kNoNotesYet),
-                                                   .path = Root(),
-                                                   .id = std::string(kRootEmptyRowId),
-                                                   .depth = 0,
-                                                   .empty_state = true});
-    return rows;
-  }
-  AppendFolderRows(rows, {}, 0);
+  AppendNotesTreeRows(
+      rows, listings_, [this](std::string_view folder) { return Expanded(folder); }, operations_.reminder_mark);
   return rows;
 }
 
 bool NotesService::ActivateRow(const plugin::PluginHost::SidebarItem& row, KeyboardAfterOpen keyboard) {
-  if (row.id == kSyncRowId) {
+  if (row.id == kNotesSyncLineRowId) {
     util::InvokeIfSet(operations_.sync_now);
     return true;
   }
@@ -1716,7 +992,7 @@ bool NotesService::ActivateRow(const plugin::PluginHost::SidebarItem& row, Keybo
 
 bool NotesService::ToggleRow(const plugin::PluginHost::SidebarItem& row) {
   NotesTreeState* tree = TreeState();
-  if (tree == nullptr || !row.collapsible || !filter_.query.empty()) {
+  if (tree == nullptr || !row.collapsible || !search_.Filter().empty()) {
     return false;
   }
   const std::optional<std::string> folder = notes::NotesFolderOf(row.path);

@@ -91,7 +91,7 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
       if (!context_.HasProjectRoot()) {
         return reject(std::string(kNotesNeedAProject));
       }
-      const std::string folder = NotesService::FolderForNew(context_.NotesTarget());
+      const std::string folder = NotesFolderForNew(context_.NotesTarget());
       context_.OpenNoteNamePrompt(id == ActionId::NewNote ? PromptSurfaceState::Action::NewNote
                                                           : PromptSurfaceState::Action::NewNoteFolder,
                                   project::notes::FolderPath(NotesService::Root(), folder), {});
@@ -103,8 +103,8 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
       }
       return DispatchResult::Handled;
     case ActionId::RenameNote: {
-      const NotesService::Target target = context_.NotesTarget();
-      if (!NotesService::MovableTarget(target)) {
+      const NotesRowTarget target = context_.NotesTarget();
+      if (!IsMovableNotesTarget(target)) {
         return reject("Select a note or folder first");
       }
       const std::string name = target.kind == TreeContextTargetKind::NoteRow ? target.path.stem().string()
@@ -121,8 +121,8 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
         context_.notes().DeleteFolder(project::notes::FolderPath(NotesService::Root(), folder), true);
         return DispatchResult::Handled;
       }
-      const NotesService::Target target = context_.NotesTarget();
-      if (!NotesService::MovableTarget(target)) {
+      const NotesRowTarget target = context_.NotesTarget();
+      if (!IsMovableNotesTarget(target)) {
         return reject("Select a note or folder first");
       }
       if (target.kind == TreeContextTargetKind::NoteRow) {
@@ -143,7 +143,7 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
             project::notes::NotesFolderOf(moving).value_or(std::string()).empty()) {
           return reject("There is no note or notes folder " + args[1]);
         }
-      } else if (const NotesService::Target target = context_.NotesTarget(); NotesService::MovableTarget(target)) {
+      } else if (const NotesRowTarget target = context_.NotesTarget(); IsMovableNotesTarget(target)) {
         moving = target.path;
       } else if (project::notes::IsNote(context_.ActiveTabPath())) {
         moving = context_.ActiveTabPath();

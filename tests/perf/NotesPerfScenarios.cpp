@@ -204,7 +204,7 @@ void RunNotesFilterTyping(ScenarioContext& context) {
   for (const plugin::PluginHost::SidebarItem& item : TA::PluginSidebarItems(shell)) {
     listed += !item.collapsible && !item.empty_state && !item.detail.empty() ? 1 : 0;
   }
-  if (TA::Notes(shell).Filter() != kFilterWord) {
+  if (TA::Notes(shell).Search().Filter() != kFilterWord) {
     throw std::runtime_error("notes_filter_typing: the typed text did not reach the filter");
   }
   if (listed != expected) {

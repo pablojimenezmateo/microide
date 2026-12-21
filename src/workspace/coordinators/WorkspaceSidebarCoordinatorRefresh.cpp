@@ -755,7 +755,7 @@ namespace {
 
 std::string NotesPlaceholder(const ProjectWorkspaceState& state) {
   return state.root.empty() ? std::string(kNotesNeedAProject) + "."
-                            : NotesService::NoMatchSentence(state.sidebar.notes_filter.query.text());
+                            : NotesNoMatchSentence(state.sidebar.notes_filter.query.text());
 }
 
 }

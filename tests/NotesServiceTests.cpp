@@ -38,6 +38,11 @@ namespace {
 namespace notes = microide::project::notes;
 using microide::workspace::kNotesNeedAProject;
 using microide::workspace::NotesService;
+using microide::workspace::NoteMatch;
+using microide::workspace::NotesFolderRowId;
+using microide::workspace::NotesSyncLine;
+using microide::workspace::OpenNoteSnapshot;
+using microide::workspace::kNotesRootEmptyRowId;
 using microide::workspace::NotificationService;
 using microide::workspace::WorkspaceShell;
 using Access = microide::workspace::WorkspaceShell::TestAccess;
@@ -92,7 +97,7 @@ struct ServiceFixture {
   workspace::PromptState prompts;
   workspace::PromptSurfaceService prompt_surfaces{state, prompts, {.request_frame = [] {}}};
   std::optional<NotesService> service;
-  std::optional<NotesService::SyncLine> sync_line;
+  std::optional<NotesSyncLine> sync_line;
   int watch_reports = 0;
 
   ServiceFixture() { service.emplace(writes, reads, NotesService::Services{.prompt_surfaces = prompt_surfaces}, Operations(), Io()); }
@@ -122,11 +127,11 @@ struct ServiceFixture {
             },
         .open_note_texts =
             [this](const std::function<bool(const std::filesystem::path&)>& wanted) {
-              std::vector<NotesService::OpenNoteSnapshot> snapshots;
+              std::vector<OpenNoteSnapshot> snapshots;
               for (const auto& [path, text] : open_texts) {
                 if (wanted(path)) {
                   snapshots.push_back(
-                      NotesService::OpenNoteSnapshot{.path = path, .serialize = [text]() { return text; }});
+                      OpenNoteSnapshot{.path = path, .serialize = [text]() { return text; }});
                 }
               }
               return snapshots;
@@ -315,23 +320,23 @@ void TestListingRunsOnTheWriteQueueNotTheCallingThread() {
   ServiceFixture fixture;
   WriteFile(NotesFolder("General") / "ideas.md", "x");
   WriteFile(NotesFolder("") / "notes.md", "y");
-  fixture.Service().EnsureListing();
-  Expect(fixture.Service().Listing("") == nullptr, "nothing is listed before the job lands");
+  fixture.Service().Listings().Ensure();
+  Expect(fixture.Service().Listings().Listing("") == nullptr, "nothing is listed before the job lands");
   fixture.Settle();
   Expect(fixture.record.AllIoOffThisThread(), "every directory read runs off the calling thread");
-  Expect(NamesOf(fixture.Service().Listing("")) == std::vector<std::string>{"notes"} &&
-             FolderNamesOf(fixture.Service().Listing("")) == std::vector<std::string>{"General"},
+  Expect(NamesOf(fixture.Service().Listings().Listing("")) == std::vector<std::string>{"notes"} &&
+             FolderNamesOf(fixture.Service().Listings().Listing("")) == std::vector<std::string>{"General"},
          "the root is listed with its folders and its notes");
-  Expect(fixture.Service().Listing("General") == nullptr, "a collapsed folder is not read");
+  Expect(fixture.Service().Listings().Listing("General") == nullptr, "a collapsed folder is not read");
   Expect(fixture.record.listing_changes == 1, "the landed listing asks for a refresh");
-  fixture.Service().EnsureListing();
+  fixture.Service().Listings().Ensure();
   fixture.Settle();
   Expect(fixture.record.listed.size() == 1, "a loaded listing is not read again");
 }
 
 void TestNothingIsReadBeforeTheListingIsWanted() {
   ServiceFixture fixture;
-  (void)fixture.Service().Filter();
+  (void)fixture.Service().Search().Filter();
   fixture.Settle();
   Expect(fixture.record.listed.empty(), "constructing the service reads nothing");
   Expect(!std::filesystem::exists(fixture.temp.path() / "data" / "microide" / "notes"), "and creates no folder");
@@ -345,7 +350,7 @@ void TestFoldersAndRootNotes() {
   std::vector<plugin::PluginHost::SidebarItem> rows = fixture.SettledRows();
   Expect(RowLabels(rows) == std::vector<std::string>{"General (collapsed)", "Work (collapsed)", "notes"},
          "the root lists its folders, collapsed, then its notes: " + Joined(RowLabels(rows)));
-  Expect(rows[1].id == NotesService::FolderRowId("Work") && rows[1].path == NotesFolder("Work") &&
+  Expect(rows[1].id == NotesFolderRowId("Work") && rows[1].path == NotesFolder("Work") &&
              rows[2].path == NotesFolder("") / "notes.md" && !rows[2].collapsible,
          "a folder row names its folder, a note row its file");
   Expect(fixture.Service().ToggleRow(rows[1]), "a folder toggles");
@@ -403,7 +408,7 @@ void TestEditingANoteMovesItUp() {
   WriteAged(NotesFolder("") / "c.md", "c", std::chrono::minutes(3));
   Expect(RowLabels(fixture.SettledRows()) == std::vector<std::string>{"a", "b", "c"}, "newest first");
   WriteFile(NotesFolder("") / "c.md", "c edited");
-  fixture.Service().MarkListingStale();
+  fixture.Service().Listings().MarkStale();
   Expect(RowLabels(fixture.SettledRows()) == std::vector<std::string>{"c", "a", "b"},
          "the note just written moves to the top");
 }
@@ -412,11 +417,11 @@ void TestNoNotesAtAllSaysSo() {
   ServiceFixture fixture;
   std::vector<plugin::PluginHost::SidebarItem> rows = fixture.SettledRows();
   Expect(rows.size() == 1 && rows[0].empty_state && rows[0].label == "No notes yet." &&
-             rows[0].id == NotesService::kRootEmptyRowId && rows[0].path == NotesFolder(""),
+             rows[0].id == kNotesRootEmptyRowId && rows[0].path == NotesFolder(""),
          "an empty notes folder shows one line saying so, at the root");
   std::filesystem::create_directories(NotesFolder("Empty"));
   fixture.Service().Expand("Empty");
-  fixture.Service().MarkListingStale();
+  fixture.Service().Listings().MarkStale();
   rows = fixture.SettledRows();
   Expect(RowLabels(rows) == std::vector<std::string>{"Empty", "  No notes yet."} && rows[1].empty_state &&
              rows[1].path == NotesFolder("Empty"),
@@ -440,7 +445,7 @@ void TestCreateRefusesBadNamesAndOpensANewNote() {
   const std::filesystem::path note = NotesFolder("") / "plan.md";
   Expect(std::filesystem::is_regular_file(note), "the note is created at the root");
   Expect(fixture.record.opened == std::vector<std::filesystem::path>{note}, "and opened");
-  Expect(NamesOf(fixture.Service().Listing("")) == std::vector<std::string>{"plan"},
+  Expect(NamesOf(fixture.Service().Listings().Listing("")) == std::vector<std::string>{"plan"},
          "and listed without waiting for a directory read");
   Expect(fixture.record.selected_rows.back() == note.string(), "its row is selected");
   Expect(fixture.Service().CreateNote("", "plan") == notes::NameRefusal::DuplicateNote,
@@ -472,7 +477,7 @@ void TestAFolderInsideAFolder() {
   fixture.Settle();
   Expect(std::filesystem::is_directory(NotesFolder("Work/Clients")), "Work/Clients exists");
   Expect(fixture.tree.expanded.contains("Work"), "Work is expanded");
-  Expect(fixture.record.selected_rows.back() == NotesService::FolderRowId("Work/Clients"), "and Clients is selected");
+  Expect(fixture.record.selected_rows.back() == NotesFolderRowId("Work/Clients"), "and Clients is selected");
   const std::vector<std::string> rows = RowLabels(fixture.SettledRows());
   Expect(rows == std::vector<std::string>{"Work", "  Clients (collapsed)", "  plan"},
          "the new folder is listed before the notes: " + Joined(rows));
@@ -520,7 +525,7 @@ void TestRenameHoldsTheNoteUntilTheFileMoved() {
   Expect(!std::filesystem::exists(plan) && ReadFile(roadmap) == "text", "the file moved with its bytes");
   Expect(fixture.record.renamed == std::vector<std::pair<std::filesystem::path, std::filesystem::path>>{{plan, roadmap}},
          "open tabs follow the rename");
-  const std::vector<std::string> names = NamesOf(fixture.Service().Listing(""));
+  const std::vector<std::string> names = NamesOf(fixture.Service().Listings().Listing(""));
   Expect(std::ranges::find(names, "roadmap") != names.end() && std::ranges::find(names, "plan") == names.end(),
          "the listing shows the new name");
 }
@@ -549,7 +554,7 @@ void TestRenamingAFolderCarriesItsNotesAndItsExpansion() {
          "open tabs under it follow");
   Expect(fixture.tree.expanded == std::set<std::string, std::less<>>{"Office", "Office/sub"},
          "what was expanded stays expanded under the new name");
-  Expect(fixture.record.selected_rows.back() == NotesService::FolderRowId("Office"), "the folder stays selected");
+  Expect(fixture.record.selected_rows.back() == NotesFolderRowId("Office"), "the folder stays selected");
   const std::vector<std::string> rows = RowLabels(fixture.SettledRows());
   Expect(rows == std::vector<std::string>{"Office", "  sub", "    deep", "  plan", "Job"}, Joined(rows));
 }
@@ -565,7 +570,7 @@ void TestDeleteClosesTheTabsOnlyAfterTheTrashSucceeds() {
   fixture.Settle();
   Expect(!std::filesystem::exists(plan), "the note is gone");
   Expect(fixture.record.closed == std::vector<std::filesystem::path>{plan}, "its tabs close");
-  Expect(NamesOf(fixture.Service().Listing("")).empty(), "and it leaves the listing");
+  Expect(NamesOf(fixture.Service().Listings().Listing("")).empty(), "and it leaves the listing");
   Expect(!fixture.Service().MutationInFlight(plan), "nothing is held afterwards");
 }
 
@@ -579,7 +584,7 @@ void TestAFailedTrashKeepsTheNoteAndSaysWhy() {
   fixture.Settle();
   Expect(ReadFile(plan) == "text", "the note stays on disk");
   Expect(fixture.record.closed.empty(), "its tabs stay open");
-  Expect(NamesOf(fixture.Service().Listing("")) == std::vector<std::string>{"plan"}, "and it stays listed");
+  Expect(NamesOf(fixture.Service().Listings().Listing("")) == std::vector<std::string>{"plan"}, "and it stays listed");
   Expect(fixture.record.notifications.size() == 1 &&
              fixture.record.notifications.front().find("the trash is full") != std::string::npos,
          "one notification gives the reason");
@@ -613,7 +618,7 @@ void TestANoteWhoseTextCannotBeWrittenIsNotTrashed() {
   Expect(fixture.record.trashed.empty() && ReadFile(plan) == "saved", "nothing goes to the trash");
   Expect(fixture.record.closed.empty(), "the tab stays open");
   Expect(fixture.record.landed == std::vector<std::filesystem::path>{plan}, "with the failed write landed in it");
-  Expect(NamesOf(fixture.Service().Listing("")) == std::vector<std::string>{"plan"}, "the note stays listed");
+  Expect(NamesOf(fixture.Service().Listings().Listing("")) == std::vector<std::string>{"plan"}, "the note stays listed");
   Expect(fixture.record.notifications.size() == 1 &&
              fixture.record.notifications.front().find("unsaved text of \u201cplan\u201d could not be written") !=
                  std::string::npos,
@@ -808,17 +813,17 @@ void TestTheFilterMatchesNamesInEveryFolderIgnoringCase() {
   fixture.Service().Expand("General");
   (void)fixture.SettledRows();
   const int changes_before = fixture.record.listing_changes;
-  fixture.Service().SetFilter("ROAD");
+  fixture.Service().Search().SetFilter("ROAD");
   Expect(fixture.record.listing_changes == changes_before + 1, "setting the filter asks for new rows");
-  Expect(fixture.Service().Filter() == "ROAD", "the filter keeps the text as typed");
+  Expect(fixture.Service().Search().Filter() == "ROAD", "the filter keeps the text as typed");
   fixture.Settle();
   const std::vector<std::string> rows = RowLabels(fixture.Service().Rows());
   Expect(rows == std::vector<std::string>{"General", "  road trip", "Work", "  Roadmap", "roads"},
          "every folder lists the notes whose name contains the text, ignoring case, each under its folder: " +
              Joined(rows));
-  fixture.Service().SetFilter("ROAD");
+  fixture.Service().Search().SetFilter("ROAD");
   Expect(fixture.record.listing_changes == changes_before + 2, "the same text asks for nothing");
-  fixture.Service().SetFilter("");
+  fixture.Service().Search().SetFilter("");
   Expect(RowLabels(fixture.Service().Rows()) ==
              std::vector<std::string>{"General", "  road trip", "  ideas", "Work (collapsed)", "roads"},
          "clearing the filter lists the tree as it was");
@@ -830,14 +835,14 @@ void TestANameMatchInACollapsedFolder() {
   WriteFile(NotesFolder("Work") / "plan.md", "x");
   WriteFile(NotesFolder("General") / "ideas.md", "y");
   (void)fixture.SettledRows();
-  fixture.Service().SetFilter("road");
+  fixture.Service().Search().SetFilter("road");
   fixture.Settle();
   std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
   Expect(RowLabels(rows) == std::vector<std::string>{"Work", "  roadmap"},
          "Work is listed expanded with roadmap under it, and no other folder: " + Joined(RowLabels(rows)));
   Expect(!fixture.Service().ToggleRow(rows[0]) && fixture.tree.expanded.empty(),
          "a folder does not fold while the filter shows every match, and nothing is expanded for it");
-  fixture.Service().SetFilter("");
+  fixture.Service().Search().SetFilter("");
   Expect(RowLabels(fixture.Service().Rows()) == std::vector<std::string>{"General (collapsed)", "Work (collapsed)"},
          "clearing the filter collapses it again");
 }
@@ -847,7 +852,7 @@ void TestAContentMatchListsTheNoteWithItsLine() {
   WriteFile(NotesFolder("General") / "todo.md", "# Todo\n\npay the Invoice for May\n");
   WriteFile(NotesFolder("Work") / "plan.md", "ship it\n");
   (void)fixture.SettledRows();
-  fixture.Service().SetFilter("invoice");
+  fixture.Service().Search().SetFilter("invoice");
   Expect(RowLabels(fixture.Service().Rows()) == std::vector<std::string>{"General", "Work"},
          "while the search runs the folders that were listed stay");
   fixture.Settle();
@@ -862,7 +867,7 @@ void TestANameMatchShowsItsLineWhenTheTextMatchesToo() {
   WriteFile(NotesFolder("") / "roadmap.md", "the road ahead\n");
   WriteFile(NotesFolder("") / "road.md", "nothing here\n");
   (void)fixture.SettledRows();
-  fixture.Service().SetFilter("road");
+  fixture.Service().Search().SetFilter("road");
   fixture.Settle();
   const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
   Expect(RowNamed(rows, "roadmap") != nullptr && RowNamed(rows, "roadmap")->detail == "the road ahead",
@@ -877,7 +882,7 @@ void TestUnwrittenTextIsSearched() {
   WriteFile(draft, "what is on disk\n");
   fixture.open_texts.emplace_back(draft, "what is on disk\nand a typed zeppelin\n");
   (void)fixture.SettledRows();
-  fixture.Service().SetFilter("zeppelin");
+  fixture.Service().Search().SetFilter("zeppelin");
   fixture.Settle();
   const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
   Expect(RowNamed(rows, "draft") != nullptr && RowNamed(rows, "draft")->detail == "and a typed zeppelin",
@@ -922,9 +927,9 @@ void TestAStaleSearchNeverReplacesANewerOne() {
   (void)fixture.SettledRows();
   ReadGate gate;
   fixture.before_read = [&gate](const std::filesystem::path&) { gate.Hold(); };
-  fixture.Service().SetFilter("alpha");
+  fixture.Service().Search().SetFilter("alpha");
   gate.WaitForHeld(1);
-  fixture.Service().SetFilter("beta");
+  fixture.Service().Search().SetFilter("beta");
   gate.Release();
   gate.WaitForHeld(2);
   (void)fixture.reads.DrainCompletions();
@@ -945,15 +950,15 @@ void TestANewListingIsSearchedAgain() {
   ServiceFixture fixture;
   WriteFile(NotesFolder("General") / "todo.md", "milk\n");
   (void)fixture.SettledRows();
-  fixture.Service().SetFilter("zebra");
+  fixture.Service().Search().SetFilter("zebra");
   fixture.Settle();
   WriteFile(NotesFolder("General") / "zoo.md", "a zebra\n");
-  fixture.Service().SetShowing(true);
+  fixture.Service().Listings().SetShowing(true);
   fixture.Settle();
   const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.Service().Rows();
   Expect(RowNamed(rows, "zoo") != nullptr && RowNamed(rows, "zoo")->detail == "a zebra",
          "a note that appears while filtering is searched too");
-  fixture.Service().SetShowing(false);
+  fixture.Service().Listings().SetShowing(false);
   fixture.Settle();
 }
 
@@ -961,15 +966,15 @@ void TestNoMatchWaitsForTheScan() {
   ServiceFixture fixture;
   WriteFile(NotesFolder("General") / "todo.md", "milk\n");
   (void)fixture.SettledRows();
-  fixture.Service().SetFilter("zzz");
+  fixture.Service().Search().SetFilter("zzz");
   Expect(!fixture.Service().Rows().empty(), "while the scan runs the listed folders stay");
   fixture.Settle();
   Expect(fixture.Service().Rows().empty(), "once nothing matched by name or text, no folder is listed");
 }
 
-std::vector<std::string> FoundNames(const std::vector<NotesService::NoteMatch>& found) {
+std::vector<std::string> FoundNames(const std::vector<NoteMatch>& found) {
   std::vector<std::string> names;
-  for (const NotesService::NoteMatch& match : found) {
+  for (const NoteMatch& match : found) {
     names.push_back(match.name);
   }
   return names;
@@ -994,11 +999,11 @@ void TestTheFinderFindsWhatTheFilterFindsInItsOrder() {
   WriteAged(NotesFolder("Work/Clients") / "acme.md", "an invoice\n", std::chrono::minutes(1));
   WriteAged(NotesFolder("") / "invoice log.md", "x\n", std::chrono::minutes(1));
   (void)fixture.SettledRows();
-  fixture.Service().SetFilter("invoice");
+  fixture.Service().Search().SetFilter("invoice");
   fixture.Settle();
   const std::vector<std::string> filtered = NoteRowNames(fixture.Service().Rows());
-  std::optional<std::vector<NotesService::NoteMatch>> found;
-  fixture.Service().FindNotes("invoice", [&found](std::vector<NotesService::NoteMatch> matches) {
+  std::optional<std::vector<NoteMatch>> found;
+  fixture.Service().Search().Find("invoice", [&found](std::vector<NoteMatch> matches) {
     found = std::move(matches);
   });
   Expect(!found.has_value(), "the finder's search reads notes off the calling thread, so nothing is found yet");
@@ -1006,13 +1011,13 @@ void TestTheFinderFindsWhatTheFilterFindsInItsOrder() {
   Expect(found.has_value() && FoundNames(*found) == filtered && filtered.size() == 5,
          "the finder finds the notes the filter lists, in the same order: " + Joined(filtered));
   if (found.has_value() && found->size() == 5) {
-    const auto plan = std::ranges::find_if(*found, [](const NotesService::NoteMatch& match) {
+    const auto plan = std::ranges::find_if(*found, [](const NoteMatch& match) {
       return match.name == "plan";
     });
     Expect(plan != found->end() && plan->place == "Work" && plan->line == "pay the invoice" &&
                plan->path == NotesFolder("Work") / "plan.md",
            "a content match carries its folder and its line");
-    const auto acme = std::ranges::find_if(*found, [](const NotesService::NoteMatch& match) {
+    const auto acme = std::ranges::find_if(*found, [](const NoteMatch& match) {
       return match.name == "acme";
     });
     Expect(acme != found->end() && acme->place == "Work \u203a Clients", "a nested folder reads as its path");
@@ -1026,8 +1031,8 @@ void TestAnEmptyFinderQueryListsTheMostRecentNotes() {
   WriteAged(NotesFolder("General") / "todo.md", "two\n", std::chrono::minutes(1));
   WriteAged(NotesFolder("Archive/2025") / "old.md", "three\n", std::chrono::minutes(30));
   (void)fixture.SettledRows();
-  std::optional<std::vector<NotesService::NoteMatch>> found;
-  fixture.Service().FindNotes("", [&found](std::vector<NotesService::NoteMatch> matches) {
+  std::optional<std::vector<NoteMatch>> found;
+  fixture.Service().Search().Find("", [&found](std::vector<NoteMatch> matches) {
     found = std::move(matches);
   });
   fixture.Settle();
@@ -1040,31 +1045,31 @@ void TestTheFinderAndTheFilterNeverMoveEachOther() {
   WriteFile(NotesFolder("") / "alpha.md", "first\n");
   WriteFile(NotesFolder("") / "beta.md", "second\n");
   (void)fixture.SettledRows();
-  fixture.Service().SetFilter("alpha");
+  fixture.Service().Search().SetFilter("alpha");
   fixture.Settle();
   int deliveries = 0;
   std::vector<std::string> found;
-  const auto keep = [&](std::vector<NotesService::NoteMatch> matches) {
+  const auto keep = [&](std::vector<NoteMatch> matches) {
     ++deliveries;
     found = FoundNames(matches);
   };
   const int listing_changes = fixture.record.listing_changes;
-  fixture.Service().FindNotes("beta", keep);
+  fixture.Service().Search().Find("beta", keep);
   fixture.Settle();
   Expect(found == std::vector<std::string>{"beta"}, "the finder finds by its own query");
-  Expect(fixture.Service().Filter() == "alpha" &&
+  Expect(fixture.Service().Search().Filter() == "alpha" &&
              NoteRowNames(fixture.Service().Rows()) == std::vector<std::string>{"alpha"} &&
              fixture.record.listing_changes == listing_changes,
          "and leaves the filter, its rows and the sidebar alone");
-  fixture.Service().SetFilter("bet");
+  fixture.Service().Search().SetFilter("bet");
   fixture.Settle();
   Expect(deliveries == 1 && found == std::vector<std::string>{"beta"},
          "a new filter neither reruns nor changes what the finder found");
-  fixture.Service().FindNotes("", keep);
+  fixture.Service().Search().Find("", keep);
   Expect(deliveries == 1, "a query is delivered after the call, never inside it");
   fixture.Settle();
   std::ranges::sort(found);
-  Expect(deliveries == 2 && found == std::vector<std::string>{"alpha", "beta"} && fixture.Service().Filter() == "bet",
+  Expect(deliveries == 2 && found == std::vector<std::string>{"alpha", "beta"} && fixture.Service().Search().Filter() == "bet",
          "an empty query finds both notes, and the filter keeps its text");
 }
 
@@ -1072,7 +1077,7 @@ void TestOnlyThePlaceListsTheNotesFolders() {
   ServiceFixture fixture;
   WriteFile(NotesFolder("Work") / "plan.md", "x");
   const std::uint64_t before = util::ReadPerformanceCounter(util::PerfCounterId::NotesFolderListings);
-  (void)fixture.Service().Filter();
+  (void)fixture.Service().Search().Filter();
   fixture.Settle();
   Expect(util::ReadPerformanceCounter(util::PerfCounterId::NotesFolderListings) == before,
          "a service nobody asked for rows lists nothing");
@@ -1095,14 +1100,14 @@ bool WaitForTheWatch(ServiceFixture& fixture, const std::function<bool()>& repor
 void SettlesTheOwedListingWhenTheLineLeavesSyncing(SyncStatus settled, std::string_view line) {
   ServiceFixture fixture;
   WriteFile(NotesFolder("General") / "plan.md", "plan");
-  fixture.sync_line = NotesService::SyncLine{.text = "Syncing", .status = SyncStatus::Working};
-  fixture.Service().SetShowing(true);
+  fixture.sync_line = NotesSyncLine{.text = "Syncing", .status = SyncStatus::Working};
+  fixture.Service().Listings().SetShowing(true);
   Expect(RowNamed(fixture.SettledRows(), "General") != nullptr, "the place lists the root");
   fixture.Service().Expand("General");
   Expect(RowNamed(fixture.SettledRows(), "plan") != nullptr, "and an expanded folder at once, sync or not");
   const CounterDelta listings(util::PerfCounterId::NotesFolderListings);
   WriteFile(NotesFolder("General") / "pulled.md", "from the hub");
-  fixture.Service().MarkListingStale();
+  fixture.Service().Listings().MarkStale();
   Expect(WaitForTheWatch(fixture, [&] { return fixture.watch_reports > 0; }), "the watch reports the pulled note");
   Expect(listings() == 0 && RowNamed(fixture.SettledRows(), "pulled") == nullptr,
          "while the sync works, a watch report and a pulled batch list nothing");
@@ -1116,7 +1121,7 @@ void SettlesTheOwedListingWhenTheLineLeavesSyncing(SyncStatus settled, std::stri
   Expect(RowNamed(renamed, "roadmap") != nullptr && RowNamed(renamed, "plan") == nullptr,
          "and the new name shows at once");
   Expect(listings() == 0, "neither user action lists a folder");
-  fixture.sync_line = NotesService::SyncLine{.text = std::string(line), .status = settled};
+  fixture.sync_line = NotesSyncLine{.text = std::string(line), .status = settled};
   const std::vector<plugin::PluginHost::SidebarItem> rows = fixture.SettledRows();
   Expect(RowNamed(rows, "pulled") != nullptr && RowNamed(rows, "typed") != nullptr &&
              RowNamed(rows, "roadmap") != nullptr,
@@ -1124,7 +1129,7 @@ void SettlesTheOwedListingWhenTheLineLeavesSyncing(SyncStatus settled, std::stri
   Expect(listings() == 2, "one listing of each shown folder: " + std::to_string(listings()));
   (void)fixture.SettledRows();
   Expect(listings() == 2, "and nothing more is owed");
-  fixture.Service().SetShowing(false);
+  fixture.Service().Listings().SetShowing(false);
   fixture.Settle();
 }
 
@@ -1889,7 +1894,7 @@ std::size_t RowIndex(WorkspaceShell& shell, std::string_view id) {
 }
 
 void ToggleWithEnter(WorkspaceShell& shell, std::string_view folder) {
-  Access::SetPluginSidebarSelectedIndex(shell, RowIndex(shell, NotesService::FolderRowId(folder)));
+  Access::SetPluginSidebarSelectedIndex(shell, RowIndex(shell, NotesFolderRowId(folder)));
   Expect(Access::OpenSelectedPluginSidebarItem(shell), "Enter on a folder is handled");
   Access::SettleFileWrites(shell);
 }

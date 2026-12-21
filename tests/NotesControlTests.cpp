@@ -64,7 +64,7 @@ void TestTheUiQueryNamesEachRowByItsPath() {
   Expect(ui["sidebar"]["view"].AsString() == "notes", "the sidebar reports the Notes place");
   Access::Notes(fixture.flow.shell).Expand("General");
   Access::Notes(fixture.flow.shell).Expand("Work/Clients");
-  Access::Notes(fixture.flow.shell).MarkListingStale();
+  Access::Notes(fixture.flow.shell).Listings().MarkStale();
   (void)Access::ExecuteControlCommand(fixture.flow.shell, "sidebar-show notes");
   Access::SettleFileWrites(fixture.flow.shell);
   fixture.flow.shell.Render(fixture.flow.canvas.renderer(), fixture.flow.width, fixture.flow.height);
@@ -87,7 +87,7 @@ void TestEachEmptyFolderLineIsNamedUnderItsFolder() {
   std::filesystem::create_directories(notes::FolderPath(notes::NotesRoot(), "Work/Empty"));
   Access::Notes(fixture.flow.shell).Expand("Empty");
   Access::Notes(fixture.flow.shell).Expand("Work/Empty");
-  Access::Notes(fixture.flow.shell).MarkListingStale();
+  Access::Notes(fixture.flow.shell).Listings().MarkStale();
   (void)Access::ExecuteControlCommand(fixture.flow.shell, "sidebar-show notes");
   for (int round = 0; round < 3; ++round) {
     fixture.flow.shell.Render(fixture.flow.canvas.renderer(), fixture.flow.width, fixture.flow.height);

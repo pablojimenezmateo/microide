@@ -384,7 +384,7 @@ WorkspaceEventDispatcher WorkspaceShell::Bootstrapper::BuildEventDispatcher() co
           .window_focus_gained =
               [shell]() {
                 if (shell->glue_->notes_service != nullptr) {
-                  shell->glue_->notes_service->WindowFocusGained();
+                  shell->glue_->notes_service->Listings().WindowFocusGained();
                 }
                 NotificationService& notes = shell->notification_service_;
                 if (!notes.FindRow(kProjectRootMissingNotificationKey).has_value() ||
@@ -565,10 +565,10 @@ void WorkspaceShell::Bootstrapper::WireQuickPick() const {
           .requery =
               [shell](QuickPickKind kind, const std::string& query) {
                 if (kind == QuickPickKind::Note) {
-                  shell->MakeNotesService().FindNotes(query, [shell](std::vector<NotesService::NoteMatch> found) {
+                  shell->MakeNotesService().Search().Find(query, [shell](std::vector<NoteMatch> found) {
                     std::vector<QuickPickItem> items;
                     items.reserve(found.size());
-                    for (NotesService::NoteMatch& match : found) {
+                    for (NoteMatch& match : found) {
                       std::string detail = std::move(match.place);
                       if (!match.line.empty()) {
                         detail.append(kFactSeparator).append(match.line);
@@ -817,7 +817,7 @@ void WorkspaceShell::Bootstrapper::ApplyPulledNotes(WorkspaceShell* shell, std::
     shell->MakePathMutationCoordinator(editor_tabs, prompt_surfaces).ReconcileAfterExternalDelete(path);
   }
   if (shell->glue_->notes_service != nullptr) {
-    shell->glue_->notes_service->MarkListingStale();
+    shell->glue_->notes_service->Listings().MarkStale();
   }
   RefreshNotesPlace(shell);
 }

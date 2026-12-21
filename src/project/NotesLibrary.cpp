@@ -608,6 +608,12 @@ bool IsSameOrInsideFolder(std::string_view folder, std::string_view candidate) {
          (candidate.size() > folder.size() && candidate.starts_with(folder) && candidate[folder.size()] == '/');
 }
 
+std::string MovedFolder(std::string_view folder, std::string_view from, std::string_view to) {
+  std::string moved(to);
+  moved.append(folder.substr(from.size()));
+  return moved;
+}
+
 NameRefusal ValidateNoteName(std::string_view name, const FolderListing& folder_listing) {
   const NameRefusal shape = ValidateNameShape(name);
   return shape != NameRefusal::None ? shape : ClashIn(name, folder_listing);

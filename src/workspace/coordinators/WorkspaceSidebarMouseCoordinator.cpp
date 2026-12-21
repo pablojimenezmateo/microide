@@ -24,7 +24,7 @@ SDL_FRect PointerAnchor(const SDL_Event& event) {
 }
 
 std::optional<TreeContextTargetKind> NotesMenuTarget(SidebarMode mode, const plugin::PluginHost::SidebarItem& item) {
-  return mode == SidebarMode::Notes ? NotesService::TargetKindOf(item) : std::nullopt;
+  return mode == SidebarMode::Notes ? NotesTargetKindOf(item) : std::nullopt;
 }
 
 KeyboardAfterOpen KeyboardAfterAClick(const SDL_Event& event, bool on_the_selected_row) {

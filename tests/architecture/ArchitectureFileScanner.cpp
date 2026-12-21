@@ -43,6 +43,14 @@ bool IsIdentChar(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
 }
 
+bool IsDigitSeparator(std::string_view text, std::size_t quote) {
+  std::size_t start = quote;
+  while (start > 0 && (IsIdentChar(text[start - 1]) || text[start - 1] == '\'' || text[start - 1] == '.')) {
+    --start;
+  }
+  return start < quote && std::isdigit(static_cast<unsigned char>(text[start])) != 0;
+}
+
 std::vector<bool> BuildCodeMask(std::string_view text) {
   std::vector<bool> is_code(text.size(), true);
   LexState state = LexState::Code;
@@ -74,7 +82,7 @@ std::vector<bool> BuildCodeMask(std::string_view text) {
           state = LexState::StringLiteral;
           continue;
         }
-        if (c == '\'') {
+        if (c == '\'' && !IsDigitSeparator(text, i)) {
           is_code[i] = false;
           state = LexState::CharLiteral;
           continue;

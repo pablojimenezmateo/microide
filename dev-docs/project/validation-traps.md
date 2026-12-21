@@ -478,7 +478,7 @@ When you do rewrite a rule's scan, the evidence that it still works is its
 positive **and** negative fixtures (`ArchitectureInvariants/TargetedScannerFixtures`),
 not a green run of the rule itself: a rule that now matches nothing also passes.
 
-### Four vacuity vectors
+### Five vacuity vectors
 
 1. **Stale fixtures.** A rule's meta-fixture writes files into a temp root. When
    the rule's target path moves, `ReadText` returns `""`, the rule emits a "could
@@ -507,6 +507,15 @@ not a green run of the rule itself: a rule that now matches nothing also passes.
    to `src/workspace/testaccess/` before anything moved. Converting all twelve to
    `recursive_directory_iterator` is what let the 312-file subsystem split land
    safely (`bc30036e`) — do that **first**, before moving anything.
+5. **A lexer that misreads a token hides the rest of the file.** Until
+   2026-12-20, `BuildCodeMask` took the `'` of a digit separator
+   (`1'000'000'000`) for the start of a character literal. Everything up to the
+   next stray quote, about 1,700 lines of `MirrorSyncEngine.cpp`, was masked as
+   not-code, so every mask-based rule was blind there and its code-line count
+   read 926 instead of 2640. A quote now opens a character literal only when the
+   token it sits in does not start with a digit, so `u8'x'` is still a literal.
+   When a count or a match looks low, check where the mask turns off before you
+   trust it.
 
 ### Probing a rule
 

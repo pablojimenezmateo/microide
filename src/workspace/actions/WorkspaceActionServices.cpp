@@ -355,8 +355,8 @@ void WorkspaceActionContext::OpenCreatePathPrompt(bool directory,
                                   PromptSurfaceState::Kind::TextInput, base_path, {});
 }
 
-NotesService::Target WorkspaceActionContext::NotesTarget() const {
-  return NotesService::TargetOf(state_.sidebar, services_.menus.tree_context_menu());
+NotesRowTarget WorkspaceActionContext::NotesTarget() const {
+  return NotesTargetOf(state_.sidebar, services_.menus.tree_context_menu());
 }
 
 void WorkspaceActionContext::OpenNoteFolderPicker(const std::filesystem::path& moving) {
@@ -409,7 +409,7 @@ std::string WorkspaceActionContext::OpenNoteVersion(const std::filesystem::path&
 }
 
 std::optional<std::filesystem::path> WorkspaceActionContext::NoteReminderTarget() const {
-  const NotesService::Target target = NotesService::TargetOf(state_.sidebar, services_.menus.tree_context_menu());
+  const NotesRowTarget target = NotesTargetOf(state_.sidebar, services_.menus.tree_context_menu());
   return NoteReminderService::TargetNote(
       target.kind == TreeContextTargetKind::NoteRow ? target.path : std::filesystem::path{}, ActiveTabPath());
 }

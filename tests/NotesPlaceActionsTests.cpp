@@ -22,6 +22,8 @@ namespace {
 
 namespace notes = microide::project::notes;
 using microide::workspace::NotesService;
+using microide::workspace::DescribeNoteNameRefusal;
+using microide::workspace::NotesFolderRowId;
 using microide::workspace::TreeContextTargetKind;
 using ActionId = microide::workspace::WorkspaceShell::ActionId;
 using Access = microide::workspace::WorkspaceShell::TestAccess;
@@ -172,7 +174,7 @@ void TestNewFolderInsideTheSelectedFolder() {
   fixture.Settle();
   Expect(Access::PromptSurfaceVisible(fixture.flow.shell) &&
              std::string(microide::workspace::ShownPromptRefusal(Access::CurrentPromptSurface(fixture.flow.shell))) ==
-                 NotesService::DescribeRefusal(notes::NameRefusal::Reserved, "attachments", true),
+                 DescribeNoteNameRefusal(notes::NameRefusal::Reserved, "attachments", true),
          "the reserved name is refused in the prompt");
 }
 
@@ -247,7 +249,7 @@ void TestEachRefusalIsShownInThePrompt() {
     fixture.Settle();
     Expect(Access::PromptSurfaceVisible(fixture.flow.shell), "a refused name keeps the prompt open: " + refused.name);
     const std::string shown(microide::workspace::ShownPromptRefusal(Access::CurrentPromptSurface(fixture.flow.shell)));
-    Expect(shown == NotesService::DescribeRefusal(refused.refusal, refused.name, false), "and the prompt says why: " + shown);
+    Expect(shown == DescribeNoteNameRefusal(refused.refusal, refused.name, false), "and the prompt says why: " + shown);
     (void)fixture.Key(SDLK_ESCAPE);
   }
   Expect(fixture.Rows() == std::vector<std::string>{"General", "  ideas", "Work", "  plan", "  alpha"},
@@ -578,7 +580,7 @@ void TestTheFolderTreesRowDamageFollowsEveryStateTransition() {
       }
       case 2: {
         const std::string folder = folders[rng() % folders.size()];
-        const auto row = std::ranges::find(Access::PluginSidebarItems(fixture.flow.shell), NotesService::FolderRowId(folder),
+        const auto row = std::ranges::find(Access::PluginSidebarItems(fixture.flow.shell), NotesFolderRowId(folder),
                                            &plugin::PluginHost::SidebarItem::id);
         if (row != Access::PluginSidebarItems(fixture.flow.shell).end()) {
           Access::SetPluginSidebarSelectedIndex(
@@ -603,8 +605,8 @@ void TestTheFolderTreesRowDamageFollowsEveryStateTransition() {
       }
       case 5: {
         WriteFile(NotesFolder("General") / ("outside" + std::to_string(++created) + ".md"), "x\n");
-        notes.MarkListingStale();
-        notes.EnsureListing();
+        notes.Listings().MarkStale();
+        notes.Listings().Ensure();
         op = "another program writes a note in General";
         break;
       }

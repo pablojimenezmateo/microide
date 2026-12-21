@@ -101,15 +101,15 @@ void TestTheNotePickerAndTheSidebarFilterNeverMoveEachOther() {
              std::to_string(static_cast<int>(Access::QuickPick(fixture.flow.shell).kind)) + " kind");
   (void)fixture.Type("road");
   Expect(PickedNotes(fixture.flow.shell) == std::vector<std::string>{"roadmap"}, "it finds by what is typed in it");
-  Expect(Access::Notes(fixture.flow.shell).Filter() == "plan" && fixture.Rows() == filtered,
+  Expect(Access::Notes(fixture.flow.shell).Search().Filter() == "plan" && fixture.Rows() == filtered,
          "and never moves the sidebar filter or its rows");
-  Access::Notes(fixture.flow.shell).SetFilter("ideas");
+  Access::Notes(fixture.flow.shell).Search().SetFilter("ideas");
   Access::FlushPendingFileReads(fixture.flow.shell);
   Expect(PickedNotes(fixture.flow.shell) == std::vector<std::string>{"roadmap"} &&
              Access::QuickPick(fixture.flow.shell).query.text() == "!road",
          "the sidebar filter changing never moves the picker");
   (void)fixture.Key(SDLK_ESCAPE);
-  Expect(Access::Notes(fixture.flow.shell).Filter() == "ideas", "closing the picker leaves the filter as it was");
+  Expect(Access::Notes(fixture.flow.shell).Search().Filter() == "ideas", "closing the picker leaves the filter as it was");
 }
 
 void TestClickingTheFieldFiltersAsYouType() {
@@ -119,7 +119,7 @@ void TestClickingTheFieldFiltersAsYouType() {
   fixture.flow.ExpectFresh(fixture.flow.Click(fixture.Field()), "focusing the field");
   Expect(fixture.Surface() == TextInputSurface::NotesFilter, "a click on the field gives it the keyboard");
   fixture.flow.ExpectFresh(fixture.Type("road"), "typing in the field");
-  Expect(Access::Notes(fixture.flow.shell).Filter() == "road", "the typed text filters the place");
+  Expect(Access::Notes(fixture.flow.shell).Search().Filter() == "road", "the typed text filters the place");
   Expect(fixture.Rows() == std::vector<std::string>{"Work", "roadmap"},
          "only the matching note shows, under the one folder that has a match");
 }
@@ -129,7 +129,7 @@ void TestEscapeClearsTheFieldThenLeavesIt() {
   (void)fixture.flow.Click(fixture.Field());
   (void)fixture.Type("plan");
   fixture.flow.ExpectFresh(fixture.Key(SDLK_ESCAPE), "the first Escape");
-  Expect(Access::Notes(fixture.flow.shell).Filter().empty() && fixture.Rows().size() == 5,
+  Expect(Access::Notes(fixture.flow.shell).Search().Filter().empty() && fixture.Rows().size() == 5,
          "the first Escape clears the filter and restores the lists");
   Expect(fixture.Surface() == TextInputSurface::NotesFilter, "and keeps the keyboard in the field");
   fixture.flow.ExpectFresh(fixture.Key(SDLK_ESCAPE), "the second Escape");
@@ -144,7 +144,7 @@ void TestDownLeavesTheFieldAndUpOnTheFirstRowReturns() {
   (void)fixture.Type("road");
   fixture.flow.ExpectFresh(fixture.Key(SDLK_DOWN), "Down from the field");
   Expect(fixture.Surface() != TextInputSurface::NotesFilter, "Down moves into the list");
-  Expect(Access::Notes(fixture.flow.shell).Filter() == "road", "and keeps the filter");
+  Expect(Access::Notes(fixture.flow.shell).Search().Filter() == "road", "and keeps the filter");
   Access::SetPluginSidebarSelectedIndex(fixture.flow.shell, 0);
   fixture.flow.ExpectFresh(fixture.Key(SDLK_UP), "Up on the first row");
   Expect(fixture.Surface() == TextInputSurface::NotesFilter, "Up on the first row returns to the field");
@@ -159,7 +159,7 @@ void TestClickingARowLeavesTheField() {
   fixture.flow.ExpectFresh(fixture.flow.Click(rows[1]), "clicking a row");
   Expect(fixture.Surface() != TextInputSurface::NotesFilter, "a click on a row takes the keyboard from the field");
   (void)fixture.Type("x");
-  Expect(Access::Notes(fixture.flow.shell).Filter() == "road", "so typing no longer edits the filter");
+  Expect(Access::Notes(fixture.flow.shell).Search().Filter() == "road", "so typing no longer edits the filter");
 }
 
 void TestTheUiQueryNamesTheFilterField() {
@@ -320,7 +320,7 @@ void TestAContentMatchShowsItsLineUnderTheName() {
   WriteFile(general / "todo.md",
             "a long line of a runbook that goes on and on before the content match has the word zebra and then "
             "keeps going for quite a while longer so that it would fill four lines of a narrow sidebar\n");
-  Access::Notes(fixture.flow.shell).MarkListingStale();
+  Access::Notes(fixture.flow.shell).Listings().MarkStale();
   fixture.flow.ExpectFresh(fixture.flow.Click(fixture.Field()), "a click in the field");
   fixture.flow.ExpectFresh(fixture.Type("zebra"), "a filter that matches a note's content");
   Expect(fixture.Rows() == std::vector<std::string>{"General", "todo"}, "General lists todo");

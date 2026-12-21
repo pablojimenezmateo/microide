@@ -39,6 +39,7 @@ const std::vector<NamedRule>& WorkspaceArchitectureRuleList() {
       {"CheckWorkspaceShellCompanionTuCount", CheckWorkspaceShellCompanionTuCount},
       {"CheckCoordinatorTuSize", CheckCoordinatorTuSize},
       {"CheckDebugTuSize", CheckDebugTuSize},
+      {"CheckSplitPendingFilesRatchetDown", CheckSplitPendingFilesRatchetDown},
       {"CheckViewModelBackReferences", CheckViewModelBackReferences},
       {"CheckCompareRenderStructuralGate", CheckCompareRenderStructuralGate},
       {"CheckPerClipRenderPathDoesNotRunFramePrep", CheckPerClipRenderPathDoesNotRunFramePrep},

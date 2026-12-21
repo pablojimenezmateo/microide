@@ -1133,6 +1133,7 @@ void RunSdlDrawAllowlistRuleFixtures() {
 }
 
 void RunAllRuleFixtures() {
+  RunCodeLineRuleFixtures();
   RunDrawingTusPaintInElementsRuleFixtures();
   RunDecoratedGridBatchesFillsRuleFixtures();
   RunExecutorPostThenFutureGetRuleFixtures();

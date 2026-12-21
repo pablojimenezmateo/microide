@@ -126,13 +126,17 @@ RuleResult CheckShellFileSize(const std::filesystem::path& repo_root,
   result.label = std::string(relative_path) + " size";
   result.hard_fail = true;
   const std::filesystem::path path = repo_root / relative_path;
+  if (!RequireRuleTarget(result, path)) {
+    return result;
+  }
   const std::size_t lines = CountCodeLinesInFile(path);
   if (lines > limit) {
     result.violations.push_back(Violation{
         .path = path,
         .line = 1,
-        .message = std::string(relative_path) + " should stay at or below " +
-                   std::to_string(limit) + " code lines (comments and blank lines excluded)",
+        .message = std::string(relative_path) + " has " + std::to_string(lines) +
+                   " code lines; it should stay at or below " + std::to_string(limit) +
+                   " (comments and blank lines excluded)",
     });
   }
   return result;

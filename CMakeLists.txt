@@ -862,6 +862,11 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/services/RemoteHostService.cpp
   src/workspace/services/HostPaneRevival.cpp
   src/workspace/services/NotesService.cpp
+  src/workspace/notes/NotesFolderListings.cpp
+  src/workspace/notes/NotesPlaceRows.cpp
+  src/workspace/notes/NotesPlaceTargets.cpp
+  src/workspace/notes/NotesPlaceText.cpp
+  src/workspace/notes/NotesSearch.cpp
   src/workspace/services/NoteReminderService.cpp
   src/workspace/services/NoteReminderSyncService.cpp
   src/workspace/services/NotesSyncService.cpp
@@ -1507,6 +1512,7 @@ add_executable(microide_tests
   tests/architecture/RemoteRuleFixtures.cpp
   tests/architecture/NotificationRuleFixtures.cpp
   tests/architecture/NotesRuleFixtures.cpp
+  tests/architecture/CodeLineRuleFixtures.cpp
   tests/architecture/MarkdownRuleFixtures.cpp
   tests/architecture/ArchitectureRuleHelpers.cpp
   tests/architecture/WorkspaceArchitectureRules.cpp
@@ -1668,6 +1674,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     tests/architecture/RemoteRuleFixtures.cpp
     tests/architecture/NotificationRuleFixtures.cpp
     tests/architecture/NotesRuleFixtures.cpp
+    tests/architecture/CodeLineRuleFixtures.cpp
     tests/architecture/MarkdownRuleFixtures.cpp
   tests/architecture/MarkdownRuleFixtures.cpp
     tests/architecture/ArchitectureRuleHelpers.cpp

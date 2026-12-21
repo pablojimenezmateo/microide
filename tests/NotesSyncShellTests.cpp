@@ -42,6 +42,8 @@ namespace {
 
 namespace notes = microide::project::notes;
 using microide::workspace::NotesService;
+using microide::workspace::NotesFolderRowId;
+using microide::workspace::kNotesSyncLineRowId;
 using microide::workspace::NotesSyncService;
 using microide::workspace::NotificationService;
 using Access = microide::workspace::WorkspaceShell::TestAccess;
@@ -284,7 +286,7 @@ void TestWithTheSettingEmptyNothingSyncs() {
   fixture.EditAndSave(fixture.Notes() / "plan.md", "edited ");
   fixture.ShowPlace();
   Expect(!fixture.Sync().On() && !fixture.Sync().Linked(), "no link is made");
-  Expect(!fixture.Sync().StatusLine().has_value() && fixture.Row(NotesService::kSyncRowId) == nullptr,
+  Expect(!fixture.Sync().StatusLine().has_value() && fixture.Row(kNotesSyncLineRowId) == nullptr,
          "the Notes place shows no sync line");
   Expect(Access::ControlUi(fixture.flow.shell)["notesSync"].IsNull(), "the ui query reports no sync");
   Expect(!std::filesystem::exists(fixture.Notes() / notes::kSyncFolderName), "no sync state is kept");
@@ -299,7 +301,7 @@ void TestTheFirstLinkFetchesEachHubNoteOnceWhileTheNotesPlaceWatches() {
     WriteFile(fixture.hub / ("n" + std::to_string(i) + ".md"), "note " + std::to_string(i) + "\n");
   }
   fixture.ShowPlace();
-  Expect(fixture.Eventually([&] { return Access::Notes(fixture.flow.shell).WatchesNatively(); }),
+  Expect(fixture.Eventually([&] { return Access::Notes(fixture.flow.shell).Listings().WatchesNatively(); }),
          "the shown place watches the notes folder natively before the link starts, so pulled files wake it");
   const CounterDelta reads_counted(util::PerfCounterId::RemoteFileReads);
   const CounterDelta bytes_counted(util::PerfCounterId::RemoteBytesReceived);
@@ -404,7 +406,7 @@ void TestSettingTheHubLinksAndSaysSo() {
          }),
          "each side gets the other's note");
   Expect(fixture.Eventually([&] {
-           const plugin::PluginHost::SidebarItem* row = fixture.Row(NotesService::kSyncRowId);
+           const plugin::PluginHost::SidebarItem* row = fixture.Row(kNotesSyncLineRowId);
            return row != nullptr && row->label == fixture.LineText() && row->status == Status::Done;
          }),
          "the Notes place shows the line");
@@ -1098,7 +1100,7 @@ void TestNamingThisMachineAsTheHubIsRefused() {
   Expect(fixture.LineText() == "This machine is the hub: its notes are the hub's notes.",
          [&] { return "the line says why: " + fixture.LineText(); });
   Expect(fixture.Eventually([&] {
-           const plugin::PluginHost::SidebarItem* row = fixture.Row(NotesService::kSyncRowId);
+           const plugin::PluginHost::SidebarItem* row = fixture.Row(kNotesSyncLineRowId);
            return row != nullptr && row->status == Status::Error;
          }),
          "the Notes place shows the refusal");
@@ -1122,8 +1124,8 @@ void TestFoldersOfTheOldLayoutAreOrdinaryFoldersLeftAsTheyAre() {
   fixture.ShowPlace();
   Expect(StampsOf(fixture.Notes(), here_files) == here_before,
          "the launch and the shown place leave general/ and projects/ byte for byte as they were");
-  Expect(fixture.Row(NotesService::FolderRowId("general")) != nullptr &&
-             fixture.Row(NotesService::FolderRowId("projects")) != nullptr,
+  Expect(fixture.Row(NotesFolderRowId("general")) != nullptr &&
+             fixture.Row(NotesFolderRowId("projects")) != nullptr,
          "they are ordinary top-level folders of the tree");
   fixture.Link();
   Expect(fixture.Reaches(State::Synced), [&] { return "the link syncs: " + fixture.LineText(); });
@@ -1141,7 +1143,7 @@ void TestFoldersOfTheOldLayoutAreOrdinaryFoldersLeftAsTheyAre() {
 void TestWithThePlaceShownAHubChangeIsPulledWithoutAListing() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
   fixture.ShowPlace();
-  Expect(fixture.Eventually([&] { return Access::Notes(fixture.flow.shell).WatchesNatively(); }),
+  Expect(fixture.Eventually([&] { return Access::Notes(fixture.flow.shell).Listings().WatchesNatively(); }),
          "the shown place watches the notes folder natively");
   fixture.Link();
   Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
@@ -1174,7 +1176,7 @@ void TestWithThePlaceShownAHubChangeIsPulledWithoutAListing() {
 void TestWithThePlaceShownANoteMadeOrEditedOutsideReachesTheHub() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
   fixture.ShowPlace();
-  Expect(fixture.Eventually([&] { return Access::Notes(fixture.flow.shell).WatchesNatively(); }),
+  Expect(fixture.Eventually([&] { return Access::Notes(fixture.flow.shell).Listings().WatchesNatively(); }),
          "the shown place watches the notes folder natively");
   fixture.Link();
   Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
@@ -1191,16 +1193,16 @@ void TestSyncKeepsNoWatchOfItsOwn() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
   fixture.Link();
   Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
-  Expect(Access::Notes(fixture.flow.shell).WatchedFolders().empty(), "with the Notes place hidden nothing is watched");
+  Expect(Access::Notes(fixture.flow.shell).Listings().WatchedFolders().empty(), "with the Notes place hidden nothing is watched");
   fixture.ShowPlace();
-  Expect(fixture.Eventually([&] { return !Access::Notes(fixture.flow.shell).WatchedFolders().empty(); }),
+  Expect(fixture.Eventually([&] { return !Access::Notes(fixture.flow.shell).Listings().WatchedFolders().empty(); }),
          "the shown place watches its folders");
   WriteFile(fixture.Notes() / "plan.md", "plan, written by another program\n");
   Expect(fixture.Eventually([&] { return ReadFile(fixture.hub / "plan.md") == "plan, written by another program\n"; }),
          "the place's watch report pushes an edit made outside");
   Expect(Access::ExecuteCommandLine(fixture.flow.shell, "sidebar-show tree"), "the tree shows");
   fixture.Settle();
-  Expect(Access::Notes(fixture.flow.shell).WatchedFolders().empty(), "hiding the place leaves no watch for sync");
+  Expect(Access::Notes(fixture.flow.shell).Listings().WatchedFolders().empty(), "hiding the place leaves no watch for sync");
   WriteFile(fixture.Notes() / "plan.md", "plan, edited while hidden\n");
   Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
   Expect(fixture.Eventually([&] { return ReadFile(fixture.hub / "plan.md") == "plan, edited while hidden\n"; }),

@@ -22,6 +22,7 @@ void RunPaintedScrollbarRuleFixtures();
 void RunWheelFocusRuleFixtures();
 void RunQueuedModifiersRuleFixtures();
 void RunMissingRuleTargetFixtures();
+void RunCodeLineRuleFixtures();
 void RunPerfCounterProducerRuleFixtures();
 void RunEditorGroupsSplitTreeRuleFixtures();
 void RunOutputRevealRuleFixtures();

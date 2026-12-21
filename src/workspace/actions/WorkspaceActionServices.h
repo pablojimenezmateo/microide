@@ -335,7 +335,7 @@ class WorkspaceActionContext {
   std::filesystem::path ActiveTabPath() const;
   void OpenCreatePathPrompt(bool directory, const std::filesystem::path& base_path);
   void OpenRenamePathPrompt(const std::filesystem::path& path);
-  [[nodiscard]] NotesService::Target NotesTarget() const;
+  [[nodiscard]] NotesRowTarget NotesTarget() const;
   void OpenNoteFolderPicker(const std::filesystem::path& moving);
   void OpenNoteHistoryPicker(const std::filesystem::path& note);
   [[nodiscard]] std::string OpenNoteVersion(const std::filesystem::path& version);

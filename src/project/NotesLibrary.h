@@ -81,6 +81,7 @@ std::string ParentFolder(std::string_view folder);
 std::string_view FolderName(std::string_view folder);
 std::string ChildFolder(std::string_view parent, std::string_view name);
 bool IsSameOrInsideFolder(std::string_view folder, std::string_view candidate);
+std::string MovedFolder(std::string_view folder, std::string_view from, std::string_view to);
 
 struct NoteEntry {
   std::string name;

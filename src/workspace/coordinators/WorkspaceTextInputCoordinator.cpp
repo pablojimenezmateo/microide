@@ -265,7 +265,7 @@ void TextInputCoordinator::RequestSingleLineTextRedraw(TextInputSurface surface,
       break;
     case TextInputSurface::NotesFilter:
       if (text_changed) {
-        services_.notes.SetFilter(state_.sidebar.notes_filter.query.text());
+        services_.notes.Search().SetFilter(state_.sidebar.notes_filter.query.text());
       }
       operations_.request_frame();
       break;
