@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "support/CounterDelta.h"
 #include "support/NotesHubSession.h"
 
 #include "persistence/PersistedRecordWriter.h"
@@ -284,6 +285,30 @@ void TestTheFirstLinkOnlyAdds() {
   Expect(desk.kept_twice.size() == 1 && desk.kept_twice.front().first == "General/todo.md",
          "the conflict copy is announced once");
   Expect(laptop.Status().conflicts == 0 && desk.Status().conflicts == 0, "and nothing is left parked");
+}
+
+void TestARelinkOverNotesTheHubHoldsWritesNothingToIt() {
+  constexpr int kNotes = 40;
+  Machine laptop("laptop");
+  for (int i = 0; i < kNotes; ++i) {
+    laptop.Write("Bulk/n" + std::to_string(i) + ".md", "note " + std::to_string(i) + "\n");
+  }
+  laptop.Link();
+  laptop.session.Disconnect();
+  std::filesystem::remove_all(laptop.session.Note(".sync"));
+  const CounterDelta writes_counted(util::PerfCounterId::RemoteFileWrites);
+  laptop.Link();
+  const remote::MirrorSyncEngine::Status status = laptop.Status();
+  Expect(writes_counted() == 0,
+         "notes already on the hub with the same text are recorded, not pushed again: " +
+             std::to_string(writes_counted()) + " writes for " + std::to_string(kNotes) + " notes");
+  Expect(status.dirty == 0 && status.conflicts == 0 && ConflictCopies(laptop.session.Note("Bulk"), "laptop").empty(),
+         "and nothing waits or conflicts");
+  for (int i = 0; i < kNotes; ++i) {
+    const std::string note = "Bulk/n" + std::to_string(i) + ".md";
+    Expect(laptop.session.engine->StateOf(note) == remote::MirrorSyncEngine::ContentState::Current,
+           note + " is current");
+  }
 }
 
 void TestADamagedTableIsSetAsideAndRelinks() {
@@ -702,6 +727,7 @@ void RegisterNotesSyncTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSync/ARemovalBeatsARingOnTheOtherMachine", TestARemovalBeatsARingOnTheOtherMachine);
   AddTest(tests, "NotesSync/AChangeBeatsARemovalThatCameFirst", TestAChangeBeatsARemovalThatCameFirst);
   AddTest(tests, "NotesSync/TwoMachinesThatRingWriteTheSameBytes", TestTwoMachinesThatRingWriteTheSameBytes);
+  AddTest(tests, "NotesSync/ARelinkOverNotesTheHubHoldsWritesNothingToIt", TestARelinkOverNotesTheHubHoldsWritesNothingToIt);
   AddTest(tests, "NotesSync/ADamagedTableIsSetAsideAndRelinks", TestADamagedTableIsSetAsideAndRelinks);
   AddTest(tests, "NotesSync/ChangesToDifferentParagraphsMerge", TestChangesToDifferentParagraphsMerge);
   AddTest(tests, "NotesSync/AMergeAfterAMergeStartsFromTheMergedText", TestAMergeAfterAMergeStartsFromTheMergedText);

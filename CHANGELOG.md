@@ -341,6 +341,13 @@ Quick Open; and a rail badge that no longer covers its icon.
 
 ### Fixed
 
+- **Linking again over files the host already holds sends none of them back.**
+  When a mirror's sync state was gone (notes linked again after their `.sync`
+  folder was removed, a remote project's state set aside) every local file was
+  pushed to the host one at a time and refused as already there, even when it
+  matched the host's copy; on a far link 2000 such notes took minutes. A local
+  file the host lists with the same content is now recorded as synced.
+
 - **A save waiting on a formatter or plugin is no longer missed when its tab
   closes.** Closing the tab finishes the pending save first, but in a narrow
   window the save had just finished and was not yet handed over, so it was

@@ -1316,7 +1316,11 @@ void MirrorSyncEngine::ForgetRemovalsListedBefore(std::uint64_t manifest_id) {
 void MirrorSyncEngine::ReconcileListedFile(const std::string& path, MirrorStore::Entry& entry,
                                            bool listed_before, const MirrorStore::RemoteContent& listed_as,
                                            Plan& plan) {
+  const bool host_moved = !entry.base.has_value() || *entry.base != entry.remote.hash;
   if (entry.push_pending) {
+    if (host_moved && store_.TakeLocalIfItIsTheHosts(path, entry)) {
+      return;
+    }
     if (!entry.blocked.empty()) {
       if (listed_before && listed_as == entry.remote) {
         return;
@@ -1326,22 +1330,11 @@ void MirrorSyncEngine::ReconcileListedFile(const std::string& path, MirrorStore:
     plan.pushes.push_back(path);
     return;
   }
-  const auto adopt_if_local_is_the_hosts = [&]() {
-    if (util::HashFileContent(store_.tree() / path) != std::optional(entry.remote.hash)) {
-      return false;
-    }
-    entry.conflict = false;
-    entry.renamed_from.clear();
-    entry.base = entry.remote.hash;
-    store_.RecordLocal(path, entry);
-    return true;
-  };
   if (entry.conflict) {
-    (void)adopt_if_local_is_the_hosts();
+    (void)store_.TakeLocalIfItIsTheHosts(path, entry);
     return;
   }
   const LocalState local = store_.CheckLocal(path, entry);
-  const bool host_moved = !entry.base.has_value() || *entry.base != entry.remote.hash;
   if (local == LocalState::Missing) {
     if (ExpectsLocalChange(path)) {
       return;
@@ -1357,7 +1350,7 @@ void MirrorSyncEngine::ReconcileListedFile(const std::string& path, MirrorStore:
       plan.pulls.push_back(PullItem{
           .path = path, .size = entry.remote.size, .base = entry.base, .want = entry.remote.hash});
     }
-  } else if (adopt_if_local_is_the_hosts()) {
+  } else if (store_.TakeLocalIfItIsTheHosts(path, entry)) {
     return;
   } else if (!host_moved) {
     entry.push_pending = true;

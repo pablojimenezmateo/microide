@@ -837,6 +837,19 @@ void MirrorStore::RecordLocal(std::string_view path, Entry& entry) const {
   entry.local_ctime_ns = now.ctime_ns;
 }
 
+bool MirrorStore::TakeLocalIfItIsTheHosts(std::string_view path, Entry& entry) const {
+  if (util::HashFileContent(tree_ / std::string(path)) != std::optional(entry.remote.hash)) {
+    return false;
+  }
+  entry.push_pending = false;
+  entry.blocked.clear();
+  entry.conflict = false;
+  entry.renamed_from.clear();
+  entry.base = entry.remote.hash;
+  RecordLocal(path, entry);
+  return true;
+}
+
 std::mutex& MirrorStore::PathLock(std::string_view path) {
   return path_locks_[std::hash<std::string_view>{}(path) % path_locks_.size()];
 }

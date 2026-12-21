@@ -174,6 +174,7 @@ class MirrorStore {
   std::vector<std::string> TakeUnrecordedFiles() { return std::exchange(unrecorded_, {}); }
   void FindUnrecordedFiles();
   void RecordLocal(std::string_view path, Entry& entry) const;
+  [[nodiscard]] bool TakeLocalIfItIsTheHosts(std::string_view path, Entry& entry) const;
 
   std::mutex& PathLock(std::string_view path);
 

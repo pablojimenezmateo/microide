@@ -102,7 +102,7 @@ RuleResult CheckSplitPendingFilesRatchetDown(const std::filesystem::path& repo_r
   };
   constexpr std::array kCapped{
       Capped{.path = "src/workspace/services/NotesService.cpp", .cap = 949},
-      Capped{.path = "src/project/remote/MirrorSyncEngine.cpp", .cap = 2640},
+      Capped{.path = "src/project/remote/MirrorSyncEngine.cpp", .cap = 2633},
   };
   RuleResult result;
   result.label = "files waiting on a split stay at or under their ratcheting cap";
