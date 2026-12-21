@@ -26,6 +26,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <sys/stat.h>
@@ -1054,6 +1055,123 @@ void TestMirrorASyncAskedMidPullStaysSyncingUntilTheLastLanding() {
   });
   Expect(session.engine->status().synced_once && session.engine->status().stale == 0,
          "after the last landing the first sync is done");
+}
+
+std::filesystem::path HoldRelay() {
+  return std::filesystem::path(MICROIDE_TEST_SOURCE_DIR) / "fixtures" / "remote" / "hold-relay";
+}
+
+std::filesystem::path RelayedThroughAHold(MirrorSession& session, std::string_view hold) {
+  const std::filesystem::path control = session.temp.path() / "relay";
+  std::filesystem::create_directories(control);
+  WriteFile(control / "hold", std::string(hold));
+  session.server_prefix = {"python3", HoldRelay().string(), control.string()};
+  return control;
+}
+
+void TestMirrorAnOlderFetchLandingAfterANewerOneLeavesTheNewer() {
+  MirrorSession session;
+  WriteFile(session.host / "x.md", "old\n");
+  const std::filesystem::path control = RelayedThroughAHold(session, "answer x.md");
+  session.Connect(remote::MirrorSyncEngine::Options{.pull_batch_files = 1});
+  session.engine->RequestSync();
+  Expect(WaitFor([&]() { return std::filesystem::exists(control / "served"); }, std::chrono::seconds(30)),
+         "the host has answered the first fetch with the old content, and the relay holds that answer");
+  WriteFile(session.host / "x.md", "new\n");
+  std::string error;
+  std::optional<remote::RemoteWorkspace::Manifest> manifest = session.workspace->FetchManifestSync(&error);
+  Expect(manifest.has_value(), "the host lists its files again: " + error);
+  remote::RemoteWorkspace::WatchDelta delta{.manifest_id = manifest->id};
+  for (const remote::ManifestRow& row : manifest->rows) {
+    if (row.path == "x.md") {
+      delta.rows.push_back(row);
+    }
+  }
+  const util::ContentHash newer = util::HashContent("new\n");
+  Expect(delta.rows.size() == 1 && delta.rows.front().hash == newer, "the host now lists the new content");
+  session.engine->ApplyWatchDelta(std::move(delta));
+  Expect(WaitFor(
+             [&]() {
+               const remote::MirrorStore::Entry* entry = session.store->Find("x.md");
+               return entry != nullptr && entry->base == std::optional(newer) &&
+                      std::filesystem::exists(session.Tree("x.md")) && ReadFile(session.Tree("x.md")) == "new\n";
+             },
+             std::chrono::seconds(30)),
+         "the newer fetch lands first");
+  WriteFile(control / "release", "");
+  const CounterDelta reads_counted(util::PerfCounterId::RemoteFileReads);
+  session.engine->Flush();
+  Expect(ReadFile(session.Tree("x.md")) == "new\n",
+         [&] { return "the older answer landing after it leaves the new content: " + ReadFile(session.Tree("x.md")); });
+  const remote::MirrorStore::Entry* entry = session.store->Find("x.md");
+  Expect(entry != nullptr && entry->base == std::optional(newer) && entry->remote.hash == newer,
+         "the base and the remote hash stay the new content");
+  Expect(!session.engine->status().syncing && session.engine->status().stale == 0, "and the mirror is settled");
+  Expect(reads_counted() <= 1,
+         "dropping the older answer costs at most one more fetch");
+}
+
+void TestMirrorAFileRewrittenBetweenTheListingAndItsFetchLandsWithoutAnotherListing() {
+  MirrorSession session;
+  WriteFile(session.host / "x.md", "listed\n");
+  const std::filesystem::path control = RelayedThroughAHold(session, "request x.md");
+  session.Connect(remote::MirrorSyncEngine::Options{.pull_batch_files = 1});
+  const CounterDelta manifests_counted(util::PerfCounterId::RemoteManifestFetches);
+  const CounterDelta reads_counted(util::PerfCounterId::RemoteFileReads);
+  session.engine->RequestSync();
+  Expect(WaitFor([&]() { return std::filesystem::exists(control / "seen"); }, std::chrono::seconds(30)),
+         "the fetch of the listed content waits in the relay");
+  WriteFile(session.host / "x.md", "rewritten\n");
+  WriteFile(control / "release", "");
+  Expect(WaitFor(
+             [&]() {
+               return std::filesystem::exists(session.Tree("x.md")) && ReadFile(session.Tree("x.md")) == "rewritten\n" &&
+                      !session.engine->status().syncing;
+             },
+             std::chrono::seconds(30)),
+         "the rewritten content lands");
+  session.engine->Flush();
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  session.engine->Flush();
+  const std::uint64_t manifests = manifests_counted();
+  const std::uint64_t reads = reads_counted();
+  Expect(manifests == 1 && reads == 1, "the plan's own fetch lands what the host served, with no further listing: " +
+                                           std::to_string(manifests) + " listings, " + std::to_string(reads) + " fetches");
+  const remote::MirrorStore::Entry* entry = session.store->Find("x.md");
+  const util::ContentHash rewritten = util::HashContent("rewritten\n");
+  Expect(entry != nullptr && entry->base == std::optional(rewritten) && entry->remote.hash == rewritten,
+         "the store records the rewritten content as pulled");
+}
+
+void TestMirrorAHostListingContentItDoesNotServeCostsOnePullPerSyncAsked() {
+  MirrorSession session;
+  WriteFile(session.host / "x.md", "served\n");
+  const util::ContentHash served = util::HashContent("served\n");
+  const util::ContentHash listed = util::HashContent("listed\n");
+  const std::filesystem::path control = RelayedThroughAHold(session, "");
+  WriteFile(control / "misreport", served.Hex() + " " + listed.Hex());
+  session.Connect(remote::MirrorSyncEngine::Options{.pull_batch_files = 1});
+  const CounterDelta manifests_counted(util::PerfCounterId::RemoteManifestFetches);
+  const CounterDelta reads_counted(util::PerfCounterId::RemoteFileReads);
+  constexpr int kSyncsAsked = 3;
+  for (int i = 0; i < kSyncsAsked; ++i) {
+    session.engine->RequestSync();
+    session.engine->Flush();
+    Expect(WaitFor([&]() { return !session.engine->status().syncing; }, std::chrono::seconds(30)),
+           "the sync asked settles");
+  }
+  std::this_thread::sleep_for(std::chrono::seconds(1));
+  session.engine->Flush();
+  const std::uint64_t manifests = manifests_counted();
+  const std::uint64_t reads = reads_counted();
+  Expect(manifests == kSyncsAsked && reads == kSyncsAsked,
+         "each sync asked lists once and pulls once, and nothing asks another: " + std::to_string(manifests) +
+             " listings, " + std::to_string(reads) + " fetches for " + std::to_string(kSyncsAsked) + " syncs");
+  Expect(std::filesystem::exists(session.Tree("x.md")) && ReadFile(session.Tree("x.md")) == "served\n",
+         "the mirror holds what the host served");
+  const remote::MirrorStore::Entry* entry = session.store->Find("x.md");
+  Expect(entry != nullptr && entry->base == std::optional(served) && entry->remote.hash == served,
+         "the store records what was served as both base and remote");
 }
 
 void TestMirrorAFileCreatedHereThenDeletedOnTheHostGoesFromTheMirror() {
@@ -2339,6 +2457,12 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/ARescanDuringAPullAdoptsNoneOfThePulledFiles",
           TestMirrorARescanDuringAPullAdoptsNoneOfThePulledFiles);
   AddTest(tests, "MirrorSyncEngine/ASyncDuringAPullFetchesEachFileOnce", TestMirrorASyncDuringAPullFetchesEachFileOnce);
+  AddTest(tests, "MirrorSyncEngine/AnOlderFetchLandingAfterANewerOneLeavesTheNewer",
+          TestMirrorAnOlderFetchLandingAfterANewerOneLeavesTheNewer);
+  AddTest(tests, "MirrorSyncEngine/AFileRewrittenBetweenTheListingAndItsFetchLandsWithoutAnotherListing",
+          TestMirrorAFileRewrittenBetweenTheListingAndItsFetchLandsWithoutAnotherListing);
+  AddTest(tests, "MirrorSyncEngine/AHostListingContentItDoesNotServeCostsOnePullPerSyncAsked",
+          TestMirrorAHostListingContentItDoesNotServeCostsOnePullPerSyncAsked);
   AddTest(tests, "MirrorSyncEngine/ASyncAskedMidPullStaysSyncingUntilTheLastLanding",
           TestMirrorASyncAskedMidPullStaysSyncingUntilTheLastLanding);
   AddTest(tests, "MirrorSyncEngine/APullCutByALostLinkIsPulledAfterTheReconnect",

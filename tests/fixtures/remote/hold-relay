@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Relays the remote protocol between a client on stdio and a server it starts,
+and holds one fetch on the way: the file CONTROL/hold names it as "answer PATH"
+(the server's answer to the first object/fetch naming PATH waits) or
+"request PATH" (that request waits before the server sees it). The relay
+touches CONTROL/seen when it matches the request and CONTROL/served when the
+held answer is complete, and passes what it held on once CONTROL/release exists.
+CONTROL/misreport, "SERVED-HEX LISTED-HEX", makes every manifest answer list the
+hash LISTED where the host has SERVED: a host that lists what it does not serve.
+
+usage: hold-relay CONTROL SERVER-ARGV...
+"""
+import json
+import os
+import select
+import struct
+import subprocess
+import sys
+
+HEADER = struct.Struct("<IHBQ")
+REQUEST, RESPONSE, OBJECT_DATA = 1, 2, 22
+
+
+def split_frames(buffer):
+    frames = []
+    while len(buffer) >= HEADER.size:
+        size = HEADER.unpack_from(buffer, 0)[0]
+        if len(buffer) < HEADER.size + size:
+            break
+        frames.append(bytes(buffer[:HEADER.size + size]))
+        del buffer[:HEADER.size + size]
+    return frames
+
+
+def write_all(fd, data):
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view):]
+
+
+def touch(path):
+    with open(path, "w"):
+        pass
+
+
+def wanted_hold(control):
+    try:
+        with open(os.path.join(control, "hold")) as f:
+            mode, path = f.read().strip().split(" ", 1)
+    except (OSError, ValueError):
+        return None
+    return mode, path
+
+
+def misreport(control):
+    try:
+        with open(os.path.join(control, "misreport")) as f:
+            served, listed = f.read().split()
+    except (OSError, ValueError):
+        return None
+    return bytes.fromhex(served), bytes.fromhex(listed)
+
+
+def method_of(frame):
+    try:
+        return json.loads(frame[HEADER.size:]).get("method")
+    except (ValueError, AttributeError):
+        return None
+
+
+def fetches(frame, path):
+    try:
+        body = json.loads(frame[HEADER.size:])
+    except ValueError:
+        return False
+    if body.get("method") != "object/fetch":
+        return False
+    return any(item.get("path") == path for item in body.get("params", {}).get("objects", []))
+
+
+def main():
+    control = sys.argv[1]
+    server = subprocess.Popen(sys.argv[2:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+    to_server, from_server = server.stdin.fileno(), server.stdout.fileno()
+    upstream, downstream = bytearray(), bytearray()
+    held_id, mode, held, released = None, None, [], False
+    lie = misreport(control)
+    manifests = set()
+    client_open = True
+    while True:
+        if held_id is not None and not released and os.path.exists(os.path.join(control, "release")):
+            released = True
+            for frame in held:
+                write_all(to_server if mode == "request" else 1, frame)
+            held = []
+        readable, _, _ = select.select([0, from_server] if client_open else [from_server], [], [], 0.02)
+        if 0 in readable:
+            data = os.read(0, 65536)
+            if not data:
+                client_open = False
+                server.stdin.close()
+            upstream += data
+            for frame in split_frames(upstream):
+                _, kind, _, ident = HEADER.unpack_from(frame, 0)
+                if lie is not None and kind == REQUEST and method_of(frame) == "tree/manifest":
+                    manifests.add(ident)
+                if held_id is None and kind == REQUEST:
+                    hold = wanted_hold(control)
+                    if hold is not None and fetches(frame, hold[1]):
+                        held_id, mode = ident, hold[0]
+                        touch(os.path.join(control, "seen"))
+                if mode == "request" and ident == held_id and not released:
+                    held.append(frame)
+                    continue
+                write_all(to_server, frame)
+        if from_server in readable:
+            data = os.read(from_server, 65536)
+            if not data:
+                break
+            downstream += data
+            for frame in split_frames(downstream):
+                _, kind, _, ident = HEADER.unpack_from(frame, 0)
+                if ident in manifests:
+                    frame = frame[:HEADER.size] + frame[HEADER.size:].replace(lie[0], lie[1])
+                    if kind == RESPONSE:
+                        manifests.discard(ident)
+                if mode == "answer" and ident == held_id and not released and kind in (RESPONSE, OBJECT_DATA):
+                    held.append(frame)
+                    if kind == RESPONSE:
+                        touch(os.path.join(control, "served"))
+                    continue
+                write_all(1, frame)
+    sys.exit(server.wait())
+
+
+if __name__ == "__main__":
+    main()

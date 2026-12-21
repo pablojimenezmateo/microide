@@ -458,6 +458,7 @@ namespace microide::util {
   X(RemoteMirrorTreeWalks, "remote.mirror_tree_walks")                                         \
   X(RemoteFileWrites, "remote.file_writes")                                                     \
   X(RemoteFileReads, "remote.file_reads")                                                       \
+  X(RemoteManifestFetches, "remote.manifest_fetches")                                           \
                    \
   X(FileWatcherWakes, "watch.wakes")                                                            \
   X(FileWatcherPollScans, "watch.poll_scans")                                                    \

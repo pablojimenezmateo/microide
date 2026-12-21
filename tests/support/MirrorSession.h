@@ -33,17 +33,21 @@ struct MirrorSession {
   std::vector<std::string> materialized;
   std::function<void()> on_changed;
   std::function<void(std::size_t landed)> on_materialized;
+  std::vector<std::string> server_prefix;
 
   MirrorSession() { std::filesystem::create_directories(host); }
 
   std::shared_ptr<remote::RemoteServerClient> StartServer(const std::filesystem::path& pid_file = {}) {
     auto started = remote::RemoteServerClient::Create();
     std::string error;
-    const std::vector<std::string> argv =
-        pid_file.empty() ? std::vector<std::string>{MICROIDE_SERVER_BINARY, "serve-stdio"}
-                         : std::vector<std::string>{"sh", "-c",
-                                                    "echo $$ > '" + pid_file.string() + "'; exec '" +
-                                                        std::string(MICROIDE_SERVER_BINARY) + "' serve-stdio"};
+    std::vector<std::string> argv = server_prefix;
+    if (pid_file.empty()) {
+      argv.insert(argv.end(), {MICROIDE_SERVER_BINARY, "serve-stdio"});
+    } else {
+      argv.insert(argv.end(), {"sh", "-c",
+                               "echo $$ > '" + pid_file.string() + "'; exec '" + std::string(MICROIDE_SERVER_BINARY) +
+                                   "' serve-stdio"});
+    }
     Expect(started->ConnectCommand(argv,
                                    remote::HelloRequest{.release = "test", .root = host.string()},
                                    &error),

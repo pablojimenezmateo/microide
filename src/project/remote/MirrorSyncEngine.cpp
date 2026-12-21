@@ -1725,63 +1725,60 @@ void MirrorSyncEngine::LaunchPulls(const std::shared_ptr<PullPipeline>& pipeline
         continue;
       }
     }
-    std::vector<std::string> paths;
-    std::vector<std::optional<util::ContentHash>> bases;
-    PullClaims claims;
-    for (PullItem& item : pipeline->batches.front()) {
-      claims.emplace_back(item.path, item.want);
-      paths.push_back(std::move(item.path));
-      bases.push_back(item.base);
-    }
-    pipeline->batches.pop_front();
+    PullBatch batch = TakePullBatch(*pipeline);
     ++pipeline->in_flight;
     pipeline->large_in_flight = large;
     BeginExternalWork();
     if (large) {
       workspace_.FetchObjectToFile(
-          paths.front(), NextIncomingFile(), Lane::Bulk,
-          [alive = alive_, pipeline, epoch = full_sync_epoch_, claims](RemoteWorkspace::FetchedObject object,
-                                                                      std::string error) {
-            std::lock_guard lock(alive->mutex);
-            MirrorSyncEngine* engine = alive->engine;
-            if (engine == nullptr) {
-              return;
-            }
+          batch.paths.front(), NextIncomingFile(), Lane::Bulk,
+          [alive = alive_, pipeline, epoch = full_sync_epoch_, claims = std::move(batch.claims)](
+              RemoteWorkspace::FetchedObject object, std::string error) mutable {
             std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects =
                 SingleFetchedBatch(std::move(object), error);
-            engine->queue_.Post([engine, pipeline, epoch, claims, objects = std::move(objects),
-                                 error = std::move(error)]() mutable {
-              engine->ApplyFetched(std::move(objects), error, epoch);
-              engine->ReleasePulls(claims);
-              --pipeline->in_flight;
-              pipeline->large_in_flight = false;
-              engine->LaunchPulls(pipeline);
-            });
-            engine->EndExternalWork();
+            PullsArrived(alive, pipeline, epoch, std::move(claims), std::move(objects), std::move(error));
           });
       continue;
     }
     workspace_.FetchObjects(
-        std::move(paths), Lane::Bulk,
-        [alive = alive_, pipeline, epoch = full_sync_epoch_, claims = std::move(claims)](
-            std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects, std::string error) {
-          std::lock_guard lock(alive->mutex);
-          MirrorSyncEngine* engine = alive->engine;
-          if (engine == nullptr) {
-            return;
-          }
-          engine->queue_.Post([engine, pipeline, epoch, claims, objects = std::move(objects),
-                               error = std::move(error)]() mutable {
-            engine->ApplyFetched(std::move(objects), error, epoch);
-            engine->ReleasePulls(claims);
-            --pipeline->in_flight;
-            pipeline->large_in_flight = false;
-            engine->LaunchPulls(pipeline);
-          });
-          engine->EndExternalWork();
+        std::move(batch.paths), Lane::Bulk,
+        [alive = alive_, pipeline, epoch = full_sync_epoch_, claims = std::move(batch.claims)](
+            std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects, std::string error) mutable {
+          PullsArrived(alive, pipeline, epoch, std::move(claims), std::move(objects), std::move(error));
         },
-        0, std::move(bases));
+        0, std::move(batch.bases));
   }
+}
+
+MirrorSyncEngine::PullBatch MirrorSyncEngine::TakePullBatch(PullPipeline& pipeline) {
+  PullBatch batch;
+  for (PullItem& item : pipeline.batches.front()) {
+    batch.claims.emplace_back(item.path, item.want);
+    batch.paths.push_back(std::move(item.path));
+    batch.bases.push_back(item.base);
+  }
+  pipeline.batches.pop_front();
+  return batch;
+}
+
+void MirrorSyncEngine::PullsArrived(const std::shared_ptr<Alive>& alive, std::shared_ptr<PullPipeline> pipeline,
+                                    std::uint64_t epoch, PullClaims claims,
+                                    std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects,
+                                    std::string error) {
+  std::lock_guard lock(alive->mutex);
+  MirrorSyncEngine* engine = alive->engine;
+  if (engine == nullptr) {
+    return;
+  }
+  engine->queue_.Post([engine, pipeline = std::move(pipeline), epoch, claims = std::move(claims),
+                       objects = std::move(objects), error = std::move(error)]() mutable {
+    engine->ApplyFetched(std::move(objects), error, epoch, claims);
+    engine->ReleasePulls(claims);
+    --pipeline->in_flight;
+    pipeline->large_in_flight = false;
+    engine->LaunchPulls(pipeline);
+  });
+  engine->EndExternalWork();
 }
 
 void MirrorSyncEngine::ReleasePulls(const PullClaims& claims) {
@@ -1886,7 +1883,7 @@ void MirrorSyncEngine::NoteUnreadable(const std::string& path, std::string_view 
 }
 
 void MirrorSyncEngine::ApplyFetched(std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects,
-                                    const std::string& error, std::uint64_t issued_epoch) {
+                                    const std::string& error, std::uint64_t issued_epoch, const PullClaims& planned) {
   if (!objects.has_value()) {
     if (issued_epoch != full_sync_epoch_) {
       return;
@@ -1920,6 +1917,11 @@ void MirrorSyncEngine::ApplyFetched(std::optional<std::vector<RemoteWorkspace::F
     const MirrorStore::Entry* held = store_.Find(object.path);
     if (held == nullptr || held->push_pending || held->conflict) {
       TraceMirror("pull-skipped", object.path, held, "held here");
+      continue;
+    }
+    if (const auto claim = std::ranges::find(planned, object.path, &PullClaims::value_type::first);
+        claim != planned.end() && claim->second != std::optional(held->remote.hash)) {
+      TraceMirror("pull-skipped", object.path, held, "a newer listing replanned it");
       continue;
     }
     MirrorStore::Entry entry = *held;

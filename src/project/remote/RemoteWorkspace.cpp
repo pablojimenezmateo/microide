@@ -140,6 +140,7 @@ std::uint64_t RemoteWorkspace::FetchManifest(ManifestDone done) {
 
 std::optional<RemoteWorkspace::Manifest> RemoteWorkspace::FetchManifestSync(
     std::string* error, std::chrono::milliseconds timeout) {
+  util::AddPerformanceCounter(util::PerfCounterId::RemoteManifestFetches);
   using Outcome = std::pair<std::optional<Manifest>, std::string>;
   Outcome outcome = Await<Outcome>(
       [&](std::function<void(Outcome)> finish) {

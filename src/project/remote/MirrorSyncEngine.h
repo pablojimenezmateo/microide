@@ -250,10 +250,16 @@ class MirrorSyncEngine {
     std::vector<std::shared_ptr<PullPipeline>> deferring;
   };
   using PullClaims = std::vector<std::pair<std::string, std::optional<util::ContentHash>>>;
+  struct PullBatch {
+    std::vector<std::string> paths;
+    std::vector<std::optional<util::ContentHash>> bases;
+    PullClaims claims;
+  };
+  [[nodiscard]] static PullBatch TakePullBatch(PullPipeline& pipeline);
   void LaunchPulls(const std::shared_ptr<PullPipeline>& pipeline);
   void ReleasePulls(const PullClaims& claims);
   void ApplyFetched(std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects,
-                    const std::string& error, std::uint64_t issued_epoch);
+                    const std::string& error, std::uint64_t issued_epoch, const PullClaims& planned = {});
   void BeginExternalWork();
   void EndExternalWork();
   void PullNow(std::vector<PullItem> items, Lane lane);
@@ -343,6 +349,9 @@ class MirrorSyncEngine {
     MirrorSyncEngine* engine;
   };
   std::shared_ptr<Alive> alive_;
+  static void PullsArrived(const std::shared_ptr<Alive>& alive, std::shared_ptr<PullPipeline> pipeline,
+                           std::uint64_t epoch, PullClaims claims,
+                           std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects, std::string error);
 
   std::mutex idle_mutex_;
   std::condition_variable idle_cv_;
