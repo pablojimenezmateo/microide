@@ -217,6 +217,23 @@ void TestFiringMarksTheNoteAndOpeningClearsIt() {
   Expect(fixture.Row("plan") != nullptr && fixture.Row("plan")->mark == Mark::None, "the row has no mark left");
 }
 
+void TestOpeningTheNoteFromAnywhereSeesIt() {
+  for (const bool already_open : {false, true}) {
+    ReminderFixture fixture;
+    if (already_open) {
+      Access::OpenFile(fixture.flow.shell, fixture.Plan());
+      fixture.Settle();
+    }
+    fixture.FireNow();
+    Expect(fixture.Toast() != nullptr && fixture.Reminders().UnseenCount() == 1, "the reminder rang");
+    Access::OpenFile(fixture.flow.shell, fixture.Plan());
+    fixture.Settle();
+    Expect(fixture.Toast() == nullptr && fixture.Reminders().Empty(),
+           std::string("opening the note outside the Notes place, as Quick Open or the file tree does, sees it; the note ") +
+               (already_open ? "was already open in a tab" : "opens in a new tab"));
+  }
+}
+
 void TestClosingTheToastAcknowledgesIt() {
   ReminderFixture fixture;
   fixture.ShowPlace();
@@ -368,6 +385,7 @@ void RegisterNoteRemindersShellTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NoteRemindersShell/ARowShowsItsReminder", TestARowShowsItsReminder);
   AddTest(tests, "NoteRemindersShell/ThePromptPreviewsAndRefuses", TestThePromptPreviewsAndRefuses);
   AddTest(tests, "NoteRemindersShell/FiringMarksTheNoteAndOpeningClearsIt", TestFiringMarksTheNoteAndOpeningClearsIt);
+  AddTest(tests, "NoteRemindersShell/OpeningTheNoteFromAnywhereSeesIt", TestOpeningTheNoteFromAnywhereSeesIt);
   AddTest(tests, "NoteRemindersShell/ClosingTheToastAcknowledgesIt", TestClosingTheToastAcknowledgesIt);
   AddTest(tests, "NoteRemindersShell/SnoozeFromTheToastKeepsItPending", TestSnoozeFromTheToastKeepsItPending);
   AddTest(tests, "NoteRemindersShell/AnOverdueReminderFiresAtStartup", TestAnOverdueReminderFiresAtStartup);

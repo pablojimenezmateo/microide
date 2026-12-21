@@ -426,8 +426,6 @@ NotesService& WorkspaceShell::MakeNotesService() {
               },
           .open_note =
               [this](const std::filesystem::path& note, KeyboardAfterOpen keyboard) {
-                (void)glue_->note_reminders->MarkSeen(note);
-                glue_->notes_sync->Seen(note);
                 OpenFile(note);
                 if (keyboard == KeyboardAfterOpen::StaysInPlace) {
                   const std::optional<WorkspaceLayout> layout = CurrentWorkspaceLayout();

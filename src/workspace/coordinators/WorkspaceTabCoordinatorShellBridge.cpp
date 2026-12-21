@@ -30,6 +30,8 @@
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/coordinators/WorkspaceTabCoordinator.h"
 #include "util/ErrorOut.h"
+#include "workspace/services/NoteReminderService.h"
+#include "workspace/services/NotesSyncService.h"
 #include "workspace/services/SidebarService.h"
 
 namespace microide::workspace {
@@ -206,6 +208,11 @@ TabCoordinator WorkspaceShell::MakeTabCoordinator() {
                 ApplyProjectChangeBatch(project::ProjectChangeBatch{
                     .file_changes = {project::ProjectFileChange{.kind = project::ProjectFileChangeKind::Modified,
                                                                 .absolute_path = path}}});
+              },
+          .file_opened =
+              [this](const std::filesystem::path& path) {
+                (void)glue_->note_reminders->MarkSeen(path);
+                glue_->notes_sync->Seen(path);
               },
       });
 }

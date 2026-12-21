@@ -65,6 +65,7 @@ class TabCoordinator {
     std::function<void(std::uint64_t)> cancel_async_file_read;
     std::function<void(std::uint64_t tab_id, bool saved)> settle_save;
     std::function<void(const std::filesystem::path&)> recheck_disk_after_save;
+    std::function<void(const std::filesystem::path&)> file_opened;
   };
 
   TabCoordinator(ProjectCatalogState& project_catalog,

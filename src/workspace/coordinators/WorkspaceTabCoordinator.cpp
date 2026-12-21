@@ -358,6 +358,7 @@ bool TabCoordinator::OpenFileInNewTab(const std::filesystem::path& path) {
     return false;
   }
   const std::filesystem::path normalized_path = PathOfOpenFile(path);
+  util::InvokeIfSet(operations_.file_opened, normalized_path);
 
   auto existing = std::find_if(state_.focused_group().open_tabs.begin(), state_.focused_group().open_tabs.end(),
                                [&](const TabEntry& tab) {
