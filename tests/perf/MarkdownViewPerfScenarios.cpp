@@ -28,7 +28,6 @@ constexpr int kKeystrokes = 16;
 constexpr std::int64_t kViewAllocationsPerKeystroke = 10;
 constexpr std::chrono::milliseconds kSettleStep{2};
 constexpr int kSettleSteps = 5000;
-constexpr int kQuietFrames = 8;
 constexpr std::chrono::milliseconds kSettlingTime{1000};
 
 std::filesystem::path MarkdownProject() {
@@ -107,40 +106,16 @@ void OpenView(ScenarioContext& context) {
   SettleView(context);
 }
 
-void Quiesce(ScenarioContext& context) {
-  for (int step = 0; step < kQuietFrames; ++step) {
-    (void)context.Wait(kSettleStep);
-    context.PumpFrames(1);
-  }
-}
-
-std::int64_t MedianAllocationsPerKeystroke(ScenarioContext& context, std::string_view phase, bool settle_view) {
-  std::vector<std::int64_t> allocations;
-  allocations.reserve(kKeystrokes);
-  for (int key = 0; key < kKeystrokes; ++key) {
-    context.Measure(phase, [&] {
-      const AllocationSnapshot before = Allocations::Snapshot();
-      (void)context.PumpPartialFrame(context.Type(key % 2 == 0 ? "x" : "y"));
-      allocations.push_back(Allocations::DeltaSince(before).allocations);
-    });
-    if (settle_view) {
-      SettleView(context);
-    }
-    Quiesce(context);
-  }
-  std::nth_element(allocations.begin(), allocations.begin() + kKeystrokes / 2, allocations.end());
-  return allocations[kKeystrokes / 2];
-}
-
 void RunMarkdownViewTyping(ScenarioContext& context) {
   OpenSource(context);
   if (ShownViewId(context)) {
     throw std::runtime_error("markdown_view_typing: a reading view is on screen before the typing without one");
   }
   const std::int64_t without =
-      MedianAllocationsPerKeystroke(context, "markdown_view_typing.keystroke_without_view", false);
+      context.MedianAllocationsPerKeystroke("markdown_view_typing.keystroke_without_view", kKeystrokes, {});
   OpenView(context);
-  const std::int64_t with = MedianAllocationsPerKeystroke(context, "markdown_view_typing.keystroke_with_view", true);
+  const std::int64_t with = context.MedianAllocationsPerKeystroke(
+      "markdown_view_typing.keystroke_with_view", kKeystrokes, [&context] { SettleView(context); });
   if (with - without > kViewAllocationsPerKeystroke) {
     throw std::runtime_error("markdown_view_typing: a keystroke took " + std::to_string(with) +
                              " shell-thread allocations with the view on screen and " + std::to_string(without) +

@@ -1532,6 +1532,7 @@ add_executable(microide_tests
   tests/architecture/LanguageHazardArchitectureRules.cpp
   tests/architecture/InputGeometryArchitectureRules.cpp
   tests/architecture/CommentArchitectureRules.cpp
+  tests/architecture/PerfArchitectureRules.cpp
   tests/BackgroundTaskCounterTests.cpp
   tests/FileWriteGateTests.cpp
   tests/SaveFormatterPipelineTests.cpp

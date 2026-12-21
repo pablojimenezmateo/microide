@@ -1,5 +1,6 @@
 #include "architecture/KernelArchitectureRules.h"
 #include "architecture/CommentArchitectureRules.h"
+#include "architecture/PerfArchitectureRules.h"
 #include "architecture/InputGeometryArchitectureRules.h"
 
 #include "architecture/LanguageHazardArchitectureRules.h"
@@ -674,6 +675,7 @@ const std::vector<NamedRule>& KernelArchitectureRuleList() {
       {"CheckEditorMetricsNameTheirStickyBand", CheckEditorMetricsNameTheirStickyBand},
       {"CheckTabSurfacesLayOutInTheFocusedPane", CheckTabSurfacesLayOutInTheFocusedPane},
       {"CheckNoCommentsInSources", CheckNoCommentsInSources},
+      {"CheckEveryGatedPerfScenarioHasABaseline", CheckEveryGatedPerfScenarioHasABaseline},
   };
   return rules;
 }

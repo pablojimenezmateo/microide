@@ -510,6 +510,35 @@ void ScenarioContext::RequireNoAllocationsDuringDraw(std::string_view scenario) 
   }
 }
 
+void ScenarioContext::Quiesce() {
+  constexpr int kQuietFrames = 8;
+  constexpr std::chrono::milliseconds kQuietStep{2};
+  for (int step = 0; step < kQuietFrames; ++step) {
+    (void)Wait(kQuietStep);
+    PumpFrames(1);
+  }
+}
+
+std::int64_t ScenarioContext::MedianAllocationsPerKeystroke(std::string_view phase_name, int keystrokes,
+                                                            const std::function<void()>& settle) {
+  std::vector<std::int64_t> allocations;
+  allocations.reserve(static_cast<std::size_t>(keystrokes));
+  for (int key = 0; key < keystrokes; ++key) {
+    (void)Measure(phase_name, [&] {
+      const AllocationSnapshot before = Allocations::Snapshot();
+      (void)PumpPartialFrame(Type(key % 2 == 0 ? "x" : "y"));
+      allocations.push_back(Allocations::DeltaSince(before).allocations);
+    });
+    if (settle) {
+      settle();
+    }
+    Quiesce();
+  }
+  const auto middle = allocations.begin() + keystrokes / 2;
+  std::nth_element(allocations.begin(), middle, allocations.end());
+  return *middle;
+}
+
 double ScenarioContext::Measure(std::string_view phase_name, const std::function<void()>& action) {
   const std::string_view trace_filter = Allocations::PhaseTraceFilter();
   const bool trace_this_phase =

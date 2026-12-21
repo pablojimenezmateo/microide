@@ -396,6 +396,7 @@ void TestArchitectureInvariantTargetedScannerFixtures() {
   }
 
   architecture::RunAllRuleFixtures();
+  architecture::RunPerfBaselineRuleFixtures();
 }
 
 }

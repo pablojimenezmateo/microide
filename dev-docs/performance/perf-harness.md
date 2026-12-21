@@ -631,6 +631,13 @@ the code. The committed set had drifted 3–8x that way, in part because a bare
 `--update-baseline` used to abort partway through on the first advisory-only scenario
 it reached, leaving everything after it untouched.
 
+A new gated scenario lands with its baseline. `microide_perf` refuses to run while a
+gated scenario has no file under `tests/perf/baselines/` (or a file there names no
+gated scenario). The `tests` lane does not build the harness, so it reads the
+registrations from the sources instead:
+`ArchitectureInvariants/Kernel/CheckEveryGatedPerfScenarioHasABaseline` fails on
+either mismatch, and on a registration whose name it cannot read.
+
 ### `--update-baseline=deterministic`: the half that does not need a quiet box
 
 A baseline's two halves have different requirements on the machine, and treating

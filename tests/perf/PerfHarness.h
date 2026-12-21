@@ -231,6 +231,9 @@ class ScenarioContext {
   bool WaitForProjectSearchFinished(std::chrono::milliseconds timeout);
   void RequireNoAllocationsDuringDraw(std::string_view scenario);
   double Measure(std::string_view phase_name, const std::function<void()>& action);
+  void Quiesce();
+  std::int64_t MedianAllocationsPerKeystroke(std::string_view phase_name, int keystrokes,
+                                             const std::function<void()>& settle);
   std::vector<Iteration::PhaseMetrics> TakePhaseMetrics();
   std::vector<std::pair<std::string, std::uint64_t>> TakeHarnessCounters();
   void RecordCpuCalibration(std::uint64_t nanoseconds);

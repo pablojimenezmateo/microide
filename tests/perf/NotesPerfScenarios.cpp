@@ -219,7 +219,7 @@ void RunNotesFilterTyping(ScenarioContext& context) {
 }
 
 constexpr std::size_t kSyncedNoteLines = 400;
-constexpr std::string_view kSyncedTyping = "a line typed in a synced note";
+constexpr int kSyncedKeystrokes = 16;
 
 void RunNotesSyncedTyping(ScenarioContext& context) {
   if (!RequireFixture(context, kQuietProject, "notes_synced_typing")) {
@@ -235,34 +235,26 @@ void RunNotesSyncedTyping(ScenarioContext& context) {
   }
   (void)context.Open(kQuietProject);
   context.SetSetting("remote.ssh_command", "false");
+  context.SetSetting("editor.caret_blink.enabled", "false");
   context.OpenTab(note);
   context.PumpFrames(2);
-  const auto type_line = [&context] {
-    for (const char key : kSyncedTyping) {
-      (void)context.PumpPartialFrame(context.Type(std::string(1, key)));
-    }
-  };
-  const auto allocations_to_type = [&](bool synced) {
+  const auto typing_allocations = [&context](bool synced) {
     context.SetSetting("notes.sync_host", synced ? "perf@notes-hub" : "");
     context.PumpFrames(2);
-    const AllocationSnapshot before = Allocations::Snapshot();
-    type_line();
-    return Allocations::DeltaSince(before).allocations;
+    context.Quiesce();
+    return context.MedianAllocationsPerKeystroke(
+        synced ? "notes_synced_typing.keystroke_synced" : "notes_synced_typing.keystroke_unsynced", kSyncedKeystrokes,
+        {});
   };
-  std::int64_t fewest_unsynced = std::numeric_limits<std::int64_t>::max();
-  std::int64_t fewest_synced = std::numeric_limits<std::int64_t>::max();
-  for (int round = 0; round < kComparisonRounds; ++round) {
-    fewest_unsynced = std::min(fewest_unsynced, allocations_to_type(false));
-    fewest_synced = std::min(fewest_synced, allocations_to_type(true));
-  }
+  const std::int64_t unsynced = typing_allocations(false);
+  const std::int64_t synced = typing_allocations(true);
   if (!TA::NotesSync(context.Shell()).Linked()) {
     throw std::runtime_error("notes_synced_typing: notes.sync_host is set but no link was made");
   }
-  context.Measure("notes_synced_typing.keystrokes", type_line);
   context.RequireNoAllocationsDuringDraw("notes_synced_typing");
-  if (fewest_synced > fewest_unsynced) {
-    throw std::runtime_error("notes_synced_typing: typing a line took at least " + std::to_string(fewest_synced) +
-                             " allocations with sync on and " + std::to_string(fewest_unsynced) + " with it off");
+  if (synced > unsynced) {
+    throw std::runtime_error("notes_synced_typing: a keystroke took " + std::to_string(synced) +
+                             " shell-thread allocations with sync on and " + std::to_string(unsynced) + " with it off");
   }
   context.SetSetting("notes.sync_host", "");
   context.PumpFrames(2);
