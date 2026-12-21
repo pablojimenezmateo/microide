@@ -78,7 +78,7 @@ struct Mirror {
 
   void Write(std::string_view bytes) { TerminalSessionTestAccess::AppendOutput(host, bytes); }
 
-  bool Sync(std::size_t budget = 1u << 30, std::uint64_t echo_ack = 0) {
+  std::string NextWire(std::size_t budget = 1u << 30, std::uint64_t echo_ack = 0) {
     host.CaptureForHost(builder.capture_from(), builder.capture_lines_before_screen(500),
                         builder.program_status_generation(), capture);
     builder.Build(capture, budget, frame);
@@ -86,7 +86,11 @@ struct Mirror {
     std::string wire;
     terminal::EncodeTerminalHostFrame(wire, frame);
     last_frame_bytes = wire.size();
-    std::optional<terminal::TerminalHostFrame> decoded = terminal::DecodeTerminalHostFrame(wire);
+    return wire;
+  }
+
+  bool Sync(std::size_t budget = 1u << 30, std::uint64_t echo_ack = 0) {
+    std::optional<terminal::TerminalHostFrame> decoded = terminal::DecodeTerminalHostFrame(NextWire(budget, echo_ack));
     Expect(decoded.has_value(), "a built frame decodes");
     return decoded.has_value() && client.ApplyHostFrame(std::move(*decoded));
   }

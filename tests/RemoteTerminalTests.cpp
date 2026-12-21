@@ -2,6 +2,7 @@
 #include "RemoteServerTestSupport.h"
 #include "TerminalSessionTestAccess.h"
 #include "support/DelayRelay.h"
+#include "support/SocketPair.h"
 #include "support/TerminalHostMirror.h"
 
 #include "platform/UnixSocket.h"
@@ -20,7 +21,9 @@
 #include <csignal>
 #include <filesystem>
 #include <future>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
@@ -1343,12 +1346,78 @@ void TestAMalformedTerminalFrameDropsTheLinkWithoutHangingTheSession() {
   session.Stop();
   server.Stop();
 }
+
+void TestAResizeDuringTheAttachIsTheSizeTheHostKeeps() {
+  Mirror screen(24, 80);
+  screen.Write("ready");
+  const std::string first_frame = screen.NextWire();
+
+  std::mutex mutex;
+  std::map<std::uint64_t, std::int64_t> host_rows;
+  SocketPair pair = MakeSocketPair();
+  remote::RemotePeer server;
+  server.OnRequest(remote::method::kServerHello, [&server](std::uint64_t id, const util::JsonValue&) {
+    server.Reply(id, remote::ToJson(remote::HelloReply{.release = "test"}));
+  });
+  server.OnRequest(remote::method::kTermAttach, [&](std::uint64_t id, const util::JsonValue& params) {
+    (void)server.SendContent(remote::FrameType::TermFrame, static_cast<std::uint64_t>(params["handle"].AsInt()),
+                             first_frame, remote::Lane::Interactive);
+    server.Reply(id, util::JsonValue(util::JsonObject{}));
+  });
+  server.OnNotification(remote::method::kTermResize, [&](std::uint64_t, const util::JsonValue& params) {
+    std::lock_guard lock(mutex);
+    host_rows[static_cast<std::uint64_t>(params["handle"].AsInt())] = params["rows"].AsInt();
+  });
+  server.OnRequest("test/settled", [&server](std::uint64_t id, const util::JsonValue&) {
+    server.Reply(id, util::JsonValue(util::JsonObject{}));
+  });
+  const int server_fd = pair.far.Release();
+  Expect(server.Start(server_fd, server_fd, {}), "the fake server starts");
+  auto client = remote::RemoteServerClient::Create();
+  const int client_fd = pair.near.Release();
+  std::string error;
+  Expect(client->ConnectFds(client_fd, client_fd, remote::HelloRequest{.release = "test"}, &error),
+         "connects to the fake server: " + error);
+
+  constexpr std::uint64_t kAttaches = 300;
+  std::size_t stale = 0;
+  for (std::uint64_t handle = 1; handle <= kAttaches; ++handle) {
+    TerminalSession session;
+    TerminalSessionTestAccess::Reset(session, 24, 80);
+    const auto channel = remote::RemoteTerminalChannel::Attach(
+        client, handle, session, [](const std::filesystem::path& path) { return path; });
+    Expect(channel != nullptr, "the attach is sent");
+    std::int64_t rows = 24;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    do {
+      rows = rows == 60 ? 25 : rows + 1;
+      channel->Resize(static_cast<std::size_t>(rows), 80);
+    } while (channel->received_bytes() == 0 && std::chrono::steady_clock::now() < deadline);
+    Expect(channel->received_bytes() == first_frame.size(), "the frame sent before the attach's reply is shown");
+    for (int round_trip = 0; round_trip < 2; ++round_trip) {
+      Expect(client->Call("test/settled", util::JsonValue(util::JsonObject{}), &error).has_value(),
+             "the attach and what it sent have reached the server: " + error);
+    }
+    {
+      std::lock_guard lock(mutex);
+      stale += host_rows[handle] == rows ? 0 : 1;
+    }
+    channel->Close();
+    TerminalSessionTestAccess::EnterHostMode(session, nullptr);
+  }
+  Expect(stale == 0, "the host ends at the last size the pane had, not at one the attach decided before it; stale in " +
+                         std::to_string(stale) + " of " + std::to_string(kAttaches) + " attaches");
+  client.reset();
+  server.Stop();
+}
 }
 
 void RegisterRemoteTerminalTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteTerminal/ServerStatusListsTerminalsAcrossRoots",
           TestServerStatusListsTerminalsAcrossRoots);
   AddTest(tests, "RemoteTerminal/ServerStatusDecoderTrustsNothing", TestServerStatusDecoderTrustsNothing);
+  AddTest(tests, "RemoteTerminal/AResizeDuringTheAttachIsTheSizeTheHostKeeps",
+          TestAResizeDuringTheAttachIsTheSizeTheHostKeeps);
   AddTest(tests, "RemoteTerminal/AClientThatAttachesAndNeverResizesCountsTowardTheSharedSize",
           TestAClientThatAttachesAndNeverResizesCountsTowardTheSharedSize);
   AddTest(tests, "RemoteTerminal/TwoClientsTakeTheSizeByClaimingItWithoutTyping",

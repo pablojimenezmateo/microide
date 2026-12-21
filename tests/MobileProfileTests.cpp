@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -29,6 +28,7 @@
 #include "project/remote/RemoteTerminalChannel.h"
 #include "terminal/TerminalSession.h"
 #include "support/SocketPair.h"
+#include "support/TerminalHostMirror.h"
 #include "util/JsonValue.h"
 #include "util/PosixFd.h"
 
@@ -95,13 +95,13 @@ class FrameWire {
 };
 
 template <std::size_t N, typename OnFrame>
-void PumpFrames(const std::atomic<bool>& stop, std::array<FrameWire*, N> wires, OnFrame on_frame) {
-  while (!stop) {
+void PumpFramesUntilHangUp(std::array<FrameWire*, N> wires, OnFrame on_frame) {
+  while (true) {
     std::array<pollfd, N> ready{};
     for (std::size_t side = 0; side < N; ++side) {
       ready[side] = pollfd{wires[side]->fd(), POLLIN, 0};
     }
-    if (::poll(ready.data(), N, 20) <= 0) {
+    if (::poll(ready.data(), N, -1) <= 0) {
       continue;
     }
     for (std::size_t side = 0; side < N; ++side) {
@@ -133,6 +133,10 @@ bool AttachClaimRotateAndLeave(const std::shared_ptr<remote::RemoteServerClient>
                                                              [](const std::filesystem::path& path) { return path; });
   if (channel == nullptr) {
     *error = "the attach was not sent";
+    return false;
+  }
+  if (!WaitUntil([&] { return channel->received_bytes() > 0; }, kWait)) {
+    *error = "the attach showed no screen";
     return false;
   }
   channel->ClaimSize();
@@ -314,11 +318,10 @@ Recording RecordASession() {
   std::mutex mutex;
   std::vector<remote::Frame> from_client;
   std::vector<remote::Frame> from_server;
-  std::atomic<bool> stop{false};
   std::thread relay([&] {
     FrameWire phone(pair.far.Get());
     FrameWire server(upstream.Get());
-    PumpFrames<2>(stop, {&phone, &server}, [&](std::size_t side, const remote::Frame& frame) {
+    PumpFramesUntilHangUp<2>({&phone, &server}, [&](std::size_t side, const remote::Frame& frame) {
       {
         std::lock_guard lock(mutex);
         (side == 0 ? from_client : from_server).push_back(frame);
@@ -327,7 +330,6 @@ Recording RecordASession() {
     });
   });
   const PhoneSession phone = RunThePhone(std::move(pair.near));
-  stop = true;
   relay.join();
   Expect(phone.connected, "the phone's client says hello through the recorder: " + phone.error);
   Expect(phone.ponged, "and its heartbeat ping is answered");
@@ -465,6 +467,9 @@ void TestAPhoneInTheWindowIsServed() {
 }
 
 void TestThePhoneTalksToAServerInTheWindow() {
+  Mirror screen(24, 80);
+  screen.Write("ready");
+  const std::string first_frame = screen.NextWire();
   for (std::int64_t protocol = remote::kMinServerProtocolForMobile; protocol <= remote::kProtocolVersion;
        ++protocol) {
     const Recording recorded = ReadRecording(protocol);
@@ -481,12 +486,11 @@ void TestThePhoneTalksToAServerInTheWindow() {
       }
     }
     SocketPair pair = MakeSocketPair();
-    std::atomic<bool> stop{false};
     std::mutex mutex;
     std::vector<std::string> unanswered;
     std::thread server([&] {
       FrameWire wire(pair.far.Get());
-      PumpFrames<1>(stop, {&wire}, [&](std::size_t, const remote::Frame& frame) {
+      PumpFramesUntilHangUp<1>({&wire}, [&](std::size_t, const remote::Frame& frame) {
         if (frame.type != remote::FrameType::Request) {
           return;
         }
@@ -500,10 +504,14 @@ void TestThePhoneTalksToAServerInTheWindow() {
         remote::Frame reply = answer->second;
         reply.id = frame.id;
         (void)wire.Send(reply);
+        if (method == remote::method::kTermAttach) {
+          (void)wire.Send(remote::Frame{.type = remote::FrameType::TermFrame,
+                                        .id = static_cast<std::uint64_t>(Payload(frame)["params"]["handle"].AsInt()),
+                                        .payload = first_frame});
+        }
       });
     });
     const PhoneSession phone = RunThePhone(std::move(pair.near));
-    stop = true;
     server.join();
     const std::string server_name = "a recorded server of protocol " + std::to_string(protocol);
     Expect(phone.connected, "the phone says hello to " + server_name + ": " + phone.error);
