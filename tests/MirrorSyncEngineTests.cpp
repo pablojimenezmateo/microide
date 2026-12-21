@@ -1188,14 +1188,15 @@ void TestMirrorASyncAskedMidPullStaysSyncingUntilTheLastLanding() {
     if (status.syncing || !status.synced_once || finish_seen.exchange(true)) {
       return;
     }
-    std::size_t landed_with_base = 0;
+    std::size_t landed_current = 0;
     for (std::size_t i = 0; i < kFiles; ++i) {
       const std::string path = "n" + std::to_string(i) + ".md";
-      const remote::MirrorStore::Entry* entry = session.store->Find(path);
-      landed_with_base +=
-          std::filesystem::exists(session.Tree(path)) && entry != nullptr && entry->base.has_value() ? 1 : 0;
+      if (std::filesystem::exists(session.Tree(path)) &&
+          session.engine->StateOf(path) == remote::MirrorSyncEngine::ContentState::Current) {
+        ++landed_current;
+      }
     }
-    on_disk_at_finish = landed_with_base;
+    on_disk_at_finish = landed_current;
   };
   session.on_materialized = [&](std::size_t landed) {
     landings = landed;
@@ -1267,8 +1268,7 @@ void TestMirrorAnOlderFetchLandingAfterANewerOneLeavesTheNewer() {
   session.engine->ApplyWatchDelta(std::move(delta));
   Expect(WaitFor(
              [&]() {
-               const remote::MirrorStore::Entry* entry = session.store->Find("x.md");
-               return entry != nullptr && entry->base == std::optional(newer) &&
+               return session.engine->StateOf("x.md") == remote::MirrorSyncEngine::ContentState::Current &&
                       std::filesystem::exists(session.Tree("x.md")) && ReadFile(session.Tree("x.md")) == "new\n";
              },
              std::chrono::seconds(30)),
