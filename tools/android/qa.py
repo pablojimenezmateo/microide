@@ -12,6 +12,11 @@ the sshds it started are stopped.
 
 --serial drives an emulator that is already running and leaves it running; it
 skips the boot and the instrumentation tests, for working on the flows.
+--only-tests runs the instrumentation tests and none of the flows.
+
+The instrumentation tests run under stall.py's bounds: a user not unlocked soon
+after boot, no test started, or no test event for minutes stops the run and says
+which.
 """
 
 import argparse
@@ -22,10 +27,12 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
-from device import Device, Emulator, Failure, PIN, log, run
+from device import ADB, Device, Emulator, Failure, PIN, log, run
+from stall import TestEvents, unlocked_within
 
 PACKAGE = "dev.pjimenez.microide"
 UNLOCK_WINDOW_SECONDS = 60
@@ -173,12 +180,37 @@ def set_pin(device):
     device.shell("wm dismiss-keyguard", check=False)
 
 
+def watched(argv, cwd, environment, events, follow):
+    process = subprocess.Popen(argv, cwd=cwd, env=environment, start_new_session=True)
+    reader = subprocess.Popen(follow, stdout=subprocess.PIPE, text=True, start_new_session=True)
+    lines = threading.Thread(target=lambda: [events.saw(line) for line in reader.stdout], daemon=True)
+    lines.start()
+    try:
+        while process.poll() is None:
+            reason = events.stalled()
+            if reason:
+                os.killpg(process.pid, signal.SIGTERM)
+                process.wait()
+                raise Failure(f"the instrumentation tests stalled: {reason}")
+            time.sleep(1)
+        return process.returncode
+    finally:
+        reader.terminate()
+        reader.wait()
+        lines.join(timeout=5)
+        reader.stdout.close()
+
+
 def instrumentation_tests(device):
     log("instrumentation tests")
     environment = dict(os.environ, ANDROID_SERIAL=device.serial)
-    result = subprocess.run(["./gradlew", "--no-daemon", "--console=plain", "connectedDebugAndroidTest"],
-                            cwd=ROOT / "android", env=environment)
-    if result.returncode != 0:
+    subprocess.run(["./gradlew", "--no-daemon", "--console=plain", "assembleDebug", "assembleDebugAndroidTest"],
+                   cwd=ROOT / "android", env=environment, check=True)
+    device.adb("logcat", "-c", check=False)
+    follow = [str(ADB), "-s", device.serial, "logcat", "-v", "brief", "TestRunner:I", "*:S"]
+    result = watched(["./gradlew", "--no-daemon", "--console=plain", "connectedDebugAndroidTest"],
+                     ROOT / "android", environment, TestEvents(), follow)
+    if result != 0:
         dump = device.out / "main-thread-on-failure.txt"
         dump.write_text(device.adb("logcat", "-d", "-s", "MainThreadOnFailure:E", check=False))
         raise Failure(f"the instrumentation tests failed; the main thread at each failure is in {dump}")
@@ -429,6 +461,7 @@ def main():
     parser.add_argument("--sshd", required=True, type=Path, help="the sshd binary for the private host")
     parser.add_argument("--out", type=Path, default=ROOT / "build/android-qa", help="screenshots of failures")
     parser.add_argument("--serial", help="drive this running emulator; skip the boot and the instrumentation tests")
+    parser.add_argument("--only-tests", action="store_true", help="run the instrumentation tests and none of the flows")
     args = parser.parse_args()
     for name in ("MICROIDE_SERVER_SOCKET_DIR", "MICROIDE_TERMINAL_HANDLE"):
         os.environ.pop(name, None)
@@ -445,7 +478,12 @@ def main():
         else:
             emulator.start()
             device = Device(emulator.serial, args.out)
+        unlocked_within(lambda: device.shell("dumpsys user", check=False))
         prepare_device(device)
+        if args.only_tests:
+            instrumentation_tests(device)
+            log("the instrumentation tests passed")
+            return status
         if not args.serial:
             instrumentation_tests(device)
         sshd.prepare()
