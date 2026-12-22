@@ -80,6 +80,7 @@ cmake -S . -B build && cmake --build build -j8          # configure + full build
 cmake --build build --target microide_tests microide_kernel_tests -j8
 ctest --test-dir build -R _tests_shard --output-on-failure -j$(nproc)
 ./build/microide/microide_tests "WorkspaceShell/EditorDirty"   # focused filters (substrings)
+python3 tools/check-changed.py [--filter WORD]   # after an edit: clang, scanners, rules, tests, side by side
 ```
 
 - Two test binaries: `microide_kernel_tests` (the SDL-free kernel: util, platform,
@@ -114,6 +115,12 @@ ctest --test-dir build -R _tests_shard --output-on-failure -j$(nproc)
   no replay reproduces, from its `rr` recording (`soak.py hunt SIG` makes one).
   The app's QA hooks (`invariants`, `crash-points`, the crash backtrace and
   stall watchdog) are in `dev-docs/control/control-channel.md`.
+- Configuring writes `build/compile_commands.json`, so clangd (the LSP tool) answers
+  definitions, references and callers across the tree; prefer it to a text search for
+  "who uses this". `tools/clang-check.py FILE...` says what the clang-build lane would.
+- A red lane ends with what failed and the log line (`tools/failure-summary.py LOG`).
+- Tests are deterministic: wait for a condition or inject the clock, never sleep.
+  `tools/fixed-wait-check.py`; `guidelines/testing.md` § Cross-Thread And Timing.
 - Performance work: `dev-docs/performance/perf-harness.md`, then the startup/runtime
   tracing docs.
 

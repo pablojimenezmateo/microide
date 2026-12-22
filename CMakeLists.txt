@@ -13,6 +13,8 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# clangd and tools/clang-check.py read how each source is compiled from here.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 include(GNUInstallDirs)
 
@@ -1871,6 +1873,14 @@ add_test(NAME microide_no_new_clones
 add_test(NAME microide_no_new_duplicate_constants
          COMMAND python3 tools/duplicate-constant-scan.py
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME microide_no_new_fixed_waits
+         COMMAND python3 tools/fixed-wait-check.py
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+foreach(_microide_tool clang-check failure-summary fixed-wait-check)
+  add_test(NAME microide_${_microide_tool}_selftest
+           COMMAND python3 tools/${_microide_tool}.py --selftest
+           WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+endforeach()
 add_test(NAME microide_negative_controls_apply
          COMMAND python3 tools/check-negative-controls.py
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

@@ -120,10 +120,13 @@ log_tee() {
 }
 export -f log_tee
 
+LOGS_OF_THIS_RUN=()
+
 # Run a command, log combined stdout+stderr to $1, and return the command's
 # real exit status (not the logger's).
 run_logged() {
   local log="$1"; shift
+  LOGS_OF_THIS_RUN+=("$log")
   {
     echo "=== run-checks.sh: $* ==="
     echo "=== date:   $(date -u '+%Y-%m-%dT%H:%M:%SZ') ==="
@@ -1047,7 +1050,14 @@ check_temp_space() {
 use_lane_temp_dir() {
   LANE_TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/mil.XXXXXX")" || return 1
   export TMPDIR="$LANE_TMPDIR"
-  trap remove_lane_temp_dir EXIT
+  trap 'summarize_failure $?; remove_lane_temp_dir' EXIT
+}
+
+# A red run ends with what failed in its logs, so nobody has to search them.
+summarize_failure() {
+  (( $1 != 0 && ${#LOGS_OF_THIS_RUN[@]} > 0 )) || return 0
+  echo "run-checks: what failed:"
+  python3 "$REPO_ROOT/tools/failure-summary.py" "${LOGS_OF_THIS_RUN[@]}"
 }
 
 remove_lane_temp_dir() {

@@ -115,11 +115,16 @@ red on otherwise-correct code.
   callback, a future, a `condition_variable`, or an `std::atomic` flag the background
   thread sets (e.g. the `reader_running` signal in `tests/SubprocessTests.cpp`).
 - **Absence assertions** ("must NOT fire / must NOT publish after X") still need a
-  bounded quiet window: drain continuously for that window and assert nothing valid ever
-  appears, rather than checking once.
-- A fixed `sleep_for` is only acceptable for a genuine **timing-bound** assertion
-  ("operation returns within N ms") or to defeat coarse filesystem mtime granularity
-  before a synchronous sample — never to wait for a background event to land.
+  bound, and the best one is an event, not a time: send something after it that must
+  arrive, wait for that, and assert the first never came.
+- **A test never depends on time or load.** It passes or fails the same on an idle
+  machine and on one at three times its cores. When a delay is what is tested, inject
+  the clock, or set the delay so far out that real time cannot reach it; when a file's
+  time must differ, set it (`std::filesystem::last_write_time`). A fixed `sleep_for`,
+  a retry or a longer timeout is not a fix.
+- The fixed waits left from before are recorded per file in `tools/fixed-waits.tsv` and
+  only go down (`tools/fixed-wait-check.py`, a ctest). A sleep inside a loop that polls
+  a condition is not one of them.
 - **Watcher backends share one contract suite** (`tests/FileIndexWatcherContractTests.cpp`,
   TD-2026-07-17-036): behavioral changes to `FileIndexWatcher` belong there, asserted
   through the `project::FileIndex` end state so they hold for every backend. Force the
