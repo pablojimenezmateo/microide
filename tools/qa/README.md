@@ -603,6 +603,7 @@ assumptions (a column off by one, a key a focused terminal owns).
 | `invariants.py` | the editor-invariants sweep (formerly `tools/sweep-editor-invariants.py`) |
 | `run.py` | the CLI |
 | `remote.py`, `agents.py` | the remote-project scenarios against a real ssh host (on demand) |
+| `remote-parts.sh` | the lane: `remote.py` in parts side by side, each on a loopback host of its own |
 | `local-sshd.sh`, `slow-link.py` | a loopback sshd as the current user for `remote.py`, and its `qa-slow` alias: the same host behind a 60 ms each-way link (`MQA_SLOW_LINK_DELAY_MS`) |
 | `weston.sh` | unpacks weston for the Wayland backend |
 | `theme-gallery.py`, `plugins/qa-gallery/` | every colour theme over a fixed set of scenes, as contact sheets (on demand; `dev-docs/design/themes.md` § The gallery) |

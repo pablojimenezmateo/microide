@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The remote-project scenarios against a real ssh host, on the tools/qa driver.
 
-    MQA_REMOTE_HOST=worky MQA_REMOTE_ROOT=/home/me/repo tools/qa/remote.py [scenario ...]
+    MQA_REMOTE_HOST=worky MQA_REMOTE_ROOT=/home/me/repo tools/qa/remote.py [scenario ...] [--except scenario ...]
 
 The host directory must be a git repository; it is reset to MQA_REMOTE_BASE (default:
 its HEAD at the start of the run) before and after, so every scenario starts from
@@ -71,8 +71,9 @@ What it checks, each as the user would see it, with the measured latencies:
                                 notes.sync_host on with nothing changing, over the same
                                 window with it off (client and host server, against W's
                                 budgets); the host server's socket bytes and read/write
-                                calls for one note write; and the CPU, wall time and peak
-                                RSS of a first link of 2000 notes (INFO)
+                                calls for one note write
+  WL notes first link           a notes folder of 2000 files meets an empty hub: all of
+                                them land; CPU, wall time and peak RSS (INFO)
   G  terminals                  Terminal > New prints the host's `hostname`; a program
                                 status report (OSC 7501) there lists a remote agent;
                                 Remote: Open Local Terminal runs a shell on this machine
@@ -144,7 +145,8 @@ What it checks, each as the user would see it, with the measured latencies:
 Without MQA_REMOTE_HOST the suite prints why it did not run and exits 0: it is
 on-demand against a real host. `tools/qa/local-sshd.sh` stands up a loopback-only
 sshd as the current user (no install, no system service) and prints the variables
-that point this suite at it; `tools/run-checks.sh qa-remote` does that end to end. Any FAIL or oracle finding exits 1. Findings and
+that point this suite at it; `tools/run-checks.sh qa-remote` does that end to end, in
+parts side by side, each against a host of its own (tools/qa/remote-parts.sh). Any FAIL or oracle finding exits 1. Findings and
 screenshots land in --out (default /tmp/mqa-remote-<time>).
 """
 
@@ -214,7 +216,7 @@ class Host:
                        input=Path(__file__).with_name("agents.py").read_text(), text=True)
 
 
-HUB_RUN_FOLDER = re.compile(r"qa-(zn|nc|wn|wn-bulk)-(\d{6})")
+HUB_RUN_FOLDER = re.compile(r"qa-(zn|nc|wn|wl)-(\d{6})")
 
 
 def hub_folders_to_clear(names: list[str], scenario: str, token: str) -> list[str]:
@@ -223,11 +225,11 @@ def hub_folders_to_clear(names: list[str], scenario: str, token: str) -> list[st
     later one, and its own under this run's token. Another scenario's folder from this
     run stays, and nothing the suite did not name is touched.
 
-    >>> hub_folders_to_clear(["qa-wn-bulk-010629", "qa-zn-120000", "qa-nc-120000", "Work", "qa-ro-010629"],
+    >>> hub_folders_to_clear(["qa-wl-010629", "qa-zn-120000", "qa-nc-120000", "Work", "qa-ro-010629"],
     ...                      "nc", "120000")
-    ['qa-nc-120000', 'qa-wn-bulk-010629']
-    >>> hub_folders_to_clear(["qa-wn-120000", "qa-wn-bulk-120000", "qa-zn-120000"], "wn", "120000")
-    ['qa-wn-120000', 'qa-wn-bulk-120000']
+    ['qa-nc-120000', 'qa-wl-010629']
+    >>> hub_folders_to_clear(["qa-wn-120000", "qa-wl-120000", "qa-zn-120000"], "wn", "120000")
+    ['qa-wn-120000']
     """
     doomed = []
     for name in names:
@@ -235,7 +237,7 @@ def hub_folders_to_clear(names: list[str], scenario: str, token: str) -> list[st
         if match is None:
             continue
         kind, run = match.groups()
-        if run != token or kind == scenario or kind.startswith(scenario + "-"):
+        if run != token or kind == scenario:
             doomed.append(name)
     return sorted(doomed)
 
@@ -294,9 +296,35 @@ def parse_cost(text: str) -> tuple[float, int] | None:
     return int(parts[0]) / int(parts[1]), int(parts[2])
 
 
+class Selection:
+    """Which scenario groups a run holds: the named ones (none named: all) less the
+    excluded ones. A part of the lane that is "everything but Z" holds every group
+    added later; a name no group answers to is reported, not a green run of nothing.
+
+    >>> part = Selection({"Z", "ZZ"}, set())
+    >>> part.runs("Z"), part.runs("A"), part.never_asked()
+    (True, False, ['ZZ'])
+    >>> rest = Selection(set(), {"Z"})
+    >>> rest.runs("Z"), rest.runs("A"), rest.never_asked()
+    (False, True, [])
+    """
+
+    def __init__(self, only: set[str], excluded: set[str]):
+        self.only, self.excluded = only, excluded
+        self.asked: set[str] = set()
+
+    def runs(self, name: str) -> bool:
+        self.asked.add(name)
+        return name not in self.excluded and (not self.only or name in self.only)
+
+    def never_asked(self) -> list[str]:
+        return sorted((self.only | self.excluded) - self.asked)
+
+
 class Suite:
-    def __init__(self, app: q.App, host: Host, only: set[str]):
-        self.app, self.host, self.only = app, host, only
+    def __init__(self, app: q.App, host: Host, selection: Selection):
+        self.app, self.host, self.selection = app, host, selection
+        self.started = time.monotonic()
         self.results: list[tuple[str, str, str]] = []
         self.token = time.strftime("%H%M%S")
         self.mirror: Path | None = None
@@ -306,7 +334,7 @@ class Suite:
     # ---- helpers ---------------------------------------------------------
     def record(self, name: str, ok: bool, detail: str = "") -> None:
         self.results.append((name, "PASS" if ok else "FAIL", detail))
-        print(f"[{'PASS' if ok else 'FAIL'}] {name}: {detail}", flush=True)
+        print(f"[{'PASS' if ok else 'FAIL'}] {self.elapsed()} {name}: {detail}", flush=True)
         if not ok:
             self.app.expect(False, name + ": " + detail)
 
@@ -318,10 +346,13 @@ class Suite:
 
     def info(self, name: str, detail: str) -> None:
         self.results.append((name, "INFO", detail))
-        print(f"[INFO] {name}: {detail}", flush=True)
+        print(f"[INFO] {self.elapsed()} {name}: {detail}", flush=True)
+
+    def elapsed(self) -> str:
+        return f"{time.monotonic() - self.started:.0f}s"
 
     def runs(self, name: str) -> bool:
-        return not self.only or name in self.only
+        return self.selection.runs(name)
 
     def notifs(self):
         return self.app.query("notifications")
@@ -1158,11 +1189,16 @@ class Suite:
             if pid:
                 self.host.ssh(f"kill -9 {pid}")
         else:
-            out = subprocess.run(["ps", "-eo", "pid,args"], capture_output=True, text=True).stdout
-            for line in out.splitlines()[1:]:
-                if "ssh" in line and self.host.name in line and "ControlMaster" in line:
-                    with contextlib.suppress(ProcessLookupError):
-                        os.kill(int(line.split()[0]), 9)
+            # Its own master only: a part or a session beside this one names the same host.
+            control_dir = self.app.env["XDG_RUNTIME_DIR"]
+            out = subprocess.run(["ps", "-ww", "-eo", "pid,args"], capture_output=True, text=True).stdout
+            masters = [int(line.split()[0]) for line in out.splitlines()[1:]
+                       if "ssh" in line and control_dir in line and "ControlMaster" in line]
+            if not masters:
+                self.record("link-fault-found-a-master", False, f"no ssh master under {control_dir}")
+            for pid in masters:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, 9)
 
     def link_down_marker(self) -> Path | None:
         """The file that holds the loopback link down (tools/qa/local-sshd.sh's
@@ -1306,9 +1342,9 @@ class Suite:
     # ---- group ZN: notes sync under fault injection -----------------------------
     HUB_NOTES = "$HOME/.local/share/microide/notes"
     # A relink is a union over the whole hub, about one round trip per file on a far
-    # link: ZN's first-link cells, NC and WN link against what is there, so each first
-    # removes the folders earlier runs left (hub_folders_to_clear) and starts only on a
-    # hub this small. WN fills it with 2000 notes and takes them away again.
+    # link: ZN's first-link cells, NC, WN and WL link against what is there, so each
+    # first removes the folders earlier runs left (hub_folders_to_clear) and starts only on a
+    # hub this small. WL fills it with 2000 notes and takes them away again.
     HUB_FILES_AT_MOST = 200
 
     def notes_dir(self) -> Path:
@@ -1669,9 +1705,9 @@ class Suite:
         self.info("WN.client-idle-sync-off", str(base_client))
         self.info("WN.client-idle-sync-on", str(client))
         self.record("WN.client-idle-cpu", client.cpu - base_client.cpu <= self.IDLE_CLIENT_CPU_PCT,
-                    f"+{client.cpu - base_client.cpu:.3f}% with sync on (budget {self.IDLE_CLIENT_CPU_PCT}%)")
+                    f"{client.cpu - base_client.cpu:+.3f}% with sync on (budget {self.IDLE_CLIENT_CPU_PCT}%)")
         self.record("WN.client-idle-wakeups", client.wakeups - base_client.wakeups <= self.IDLE_CLIENT_WAKEUPS,
-                    f"+{client.wakeups - base_client.wakeups:.1f}/s with sync on (budget {self.IDLE_CLIENT_WAKEUPS}/s)")
+                    f"{client.wakeups - base_client.wakeups:+.1f}/s with sync on (budget {self.IDLE_CLIENT_WAKEUPS}/s)")
         if server is None or base_server is None:
             self.record("WN.server-sample", False, "a host sample was unreadable")
         else:
@@ -1681,9 +1717,9 @@ class Suite:
                         f"{server.cpu:.3f}% serving a project and the notes (budget {self.IDLE_SERVER_CPU_PCT}%)")
             self.record("WN.server-idle-wakeups", server.wakeups <= self.IDLE_SERVER_WAKEUPS,
                         f"{server.wakeups:.1f}/s serving a project and the notes, "
-                        f"+{server.wakeups - base_server.wakeups:.1f}/s for the notes (budget {self.IDLE_SERVER_WAKEUPS}/s)")
+                        f"{server.wakeups - base_server.wakeups:+.1f}/s for the notes (budget {self.IDLE_SERVER_WAKEUPS}/s)")
             self.record("WN.server-idle-rss", server.rss / 1024 <= self.IDLE_SERVER_RSS_MB,
-                        f"{server.rss / 1024:.1f} MB (+{(server.rss - base_server.rss) / 1024:.1f} MB for the notes; "
+                        f"{server.rss / 1024:.1f} MB ({(server.rss - base_server.rss) / 1024:+.1f} MB for the notes; "
                         f"budget {self.IDLE_SERVER_RSS_MB} MB)")
 
         mark = f"QA-WN-{tok}"
@@ -1699,12 +1735,24 @@ class Suite:
                   f"host server over {wall:.2f}s (heartbeats included): read {io1.get('rchar', 0) - io0.get('rchar', 0)} B "
                   f"in {io1.get('syscr', 0) - io0.get('syscr', 0)} calls, wrote {io1.get('wchar', 0) - io0.get('wchar', 0)} B "
                   f"in {io1.get('syscw', 0) - io0.get('syscw', 0)} calls (the note's own file write included)")
+        app.check("WN")
 
+    def run_notes_first_link(self) -> None:
+        """WL: a notes folder of 2,000 files meets an empty hub. Apart from WN: it
+        holds no idle budget, so it may run beside other work, and over a far link
+        nearly all of it is waiting."""
+        app, host, tok = self.app, self.host, self.token
+        if not self.hub_starts_small("WL"):
+            return
+        pid = self.server_pid()
+        if pid is None:
+            self.record("WL.server-pid", False, "no pid from the host's status")
+            return
         self.link_notes(False)
         app.settle(2.0)
         shutil.rmtree(self.notes_dir() / ".sync", ignore_errors=True)
         hub_before = len(self.hub_files())
-        bulk = self.notes_dir() / f"qa-wn-bulk-{tok}"
+        bulk = self.notes_dir() / f"qa-wl-{tok}"
         for index in range(2000):
             sub = bulk / f"f{index // 100}"
             sub.mkdir(parents=True, exist_ok=True)
@@ -1714,25 +1762,25 @@ class Suite:
         def first_link():
             self.link_notes(True)
             got, _ = self.notes_synced(600)
-            listed = self.host.ssh(f"find {self.HUB_NOTES}/qa-wn-bulk-{tok} -name '*.md' | wc -l").strip()
+            listed = self.host.ssh(f"find {self.HUB_NOTES}/qa-wl-{tok} -name '*.md' | wc -l").strip()
             return f"(synced={bool(got)} on the hub={listed})"
         self.measure_live("notes-first-link-2000", first_link, quiet_first=True)
         io1 = self.server_io(pid)
-        self.info("WN.first-link-wire", f"host server read {io1.get('rchar', 0) - io0.get('rchar', 0)} B, "
+        self.info("WL.first-link-wire", f"host server read {io1.get('rchar', 0) - io0.get('rchar', 0)} B, "
                                         f"wrote {io1.get('wchar', 0) - io0.get('wchar', 0)} B")
-        listed = self.host.ssh(f"find {self.HUB_NOTES}/qa-wn-bulk-{tok} -name '*.md' | wc -l").strip()
-        self.record("WN.first-link-lands", listed == "2000", f"{listed} of 2000 on the hub")
+        listed = self.host.ssh(f"find {self.HUB_NOTES}/qa-wl-{tok} -name '*.md' | wc -l").strip()
+        self.record("WL.first-link-lands", listed == "2000", f"{listed} of 2000 on the hub")
         self.link_notes(False)
         app.settle(2.0)
         shutil.rmtree(bulk, ignore_errors=True)
-        host.ssh(f"rm -rf {self.HUB_NOTES}/qa-wn-bulk-{tok}")
+        host.ssh(f"rm -rf {self.HUB_NOTES}/qa-wl-{tok}")
         shutil.rmtree(self.notes_dir() / ".sync", ignore_errors=True)
         self.link_notes(True)
         synced, dt = self.notes_synced(120)
         hub_after = len(self.hub_files())
-        self.record("WN.bulk-taken-away", bool(synced) and hub_after == hub_before and not bulk.exists(),
+        self.record("WL.bulk-taken-away", bool(synced) and hub_after == hub_before and not bulk.exists(),
                     f"{dt:.1f}s the hub holds {hub_after} files, {hub_before} before the bulk; sync={self.notes_sync()}")
-        app.check("WN")
+        app.check("WL")
 
     def conflict_notices(self, key: str, timeout: float) -> tuple[list[dict], float]:
         """The conflict row posted under `key`, waited for: the row is what the
@@ -2236,6 +2284,8 @@ class Suite:
 
         if self.runs("WN"):
             self.run_notes_cost()
+        if self.runs("WL"):
+            self.run_notes_first_link()
 
         if self.runs("G"):
             # Terminal > New in the remote project runs on its host. The host's own
@@ -2523,6 +2573,7 @@ class Suite:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("scenarios", nargs="*", help="letters to run (default: all)")
+    parser.add_argument("--except", dest="excluded", nargs="+", default=[], help="letters to leave out")
     parser.add_argument("--host", default=os.environ.get("MQA_REMOTE_HOST"))
     parser.add_argument("--root", default=os.environ.get("MQA_REMOTE_ROOT"))
     parser.add_argument("--base", default=os.environ.get("MQA_REMOTE_BASE"))
@@ -2566,11 +2617,11 @@ def main() -> int:
     findings: list[q.Finding] = []
     mirror: Path | None = None
     work: Path | None = None
-    only = set(args.scenarios)
+    selection = Selection(set(args.scenarios), set(args.excluded))
     try:
         with q.App.launch(project=fixture, shots=out / "shots", keep_home=True, extra_env=env,
                           extra_args=ssh_args) as app:
-            suite = Suite(app, host, only)
+            suite = Suite(app, host, selection)
             # Its own homes (App.launch makes a work dir per instance): its own
             # mirror and connection to the same host server.
             suite.second_app = dict(project=fixture, shots=out / "shots-second", keep_home=True,
@@ -2580,12 +2631,12 @@ def main() -> int:
             findings += app.findings
             # The mirror must survive the first app's exit for L: keep its work dir.
             os.environ["MQA_KEEP_WORK"] = "1"
-        if mirror is not None and (not only or "L" in only):
+        if selection.runs("L") and mirror is not None:
             same_dirs = {k: str(work / k.split("_")[1].lower()) for k in
                          ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME")}
             with q.App.launch(project=mirror, shots=out / "shots", keep_home=True,
                               extra_env={**env, **same_dirs}, extra_args=ssh_args) as app2:
-                suite2 = Suite(app2, host, only); suite2.mirror = mirror
+                suite2 = Suite(app2, host, selection); suite2.mirror = mirror
                 app2.settle(1.0); msg, dt, ok = suite2.wait_ready(120)
                 suite2.record("L.relaunch-reconnects", ok, f"{msg} after {dt:.1f}s")
                 app2.send("open", EDIT_FILE); app2.settle(0.5)
@@ -2602,13 +2653,15 @@ def main() -> int:
     print("\n==== RESULTS")
     for name, status, detail in results:
         print(f"{status:5} {name}: {detail[:240]}")
+    for name in selection.never_asked():
+        print(f"no scenario group is called {name}")
     failed = [r for r in results if r[1] == "FAIL"]
     print(f"==== {len(failed)} failed, {len([f for f in findings if f.kind != 'expect'])} oracle findings; "
           f"output in {out}")
     for finding in findings:
         if finding.kind != "expect":
             print("  finding:", finding.kind, finding.detail[:200], finding.screenshot or "")
-    return 1 if failed or any(f.kind != "expect" for f in findings) else 0
+    return 1 if failed or selection.never_asked() or any(f.kind != "expect" for f in findings) else 0
 
 
 if __name__ == "__main__":

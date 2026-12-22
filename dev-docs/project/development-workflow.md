@@ -46,8 +46,10 @@ The build auto-uses **ccache** (compiler cache) and **ld.lld** (fast linker)
 when installed; both are no-ops if absent. For the best inner-loop speed install
 `ccache` once (`sudo apt install ccache`, then `ccache --max-size=10G`); the
 shared `microide_core` object library means core compiles once across the
-`microide`/`microide_tests`/`microide_perf` targets. `tools/run-checks.sh`
-already exports the `CCACHE_SLOPPINESS` needed for ccache to cache PCH builds.
+`microide`/`microide_tests`/`microide_perf` targets. A file compiled in one
+worktree is a cache hit in every other one with the same flags and the same build
+directory name; an absolute path in a compile definition would end that, so the two
+the tests need are given to `tests/support/TestPaths.cpp` alone.
 
 Run the full automated test suite with:
 
@@ -81,12 +83,13 @@ tools/run-checks.sh hardened    # -> /tmp/microide-hardened.log (_GLIBCXX_ASSERT
 tools/run-checks.sh tidy        # -> /tmp/microide-tidy.log (clang-tidy use-after-move + unchecked-optional-access; reviewed findings ratchet in tools/tidy-baseline.txt)
 tools/run-checks.sh qa          # -> /tmp/microide-qa.log (GUI QA on Xvfb: scenario suite + 300-step monkey, redraw verifier on; see tools/qa/README.md)
 tools/run-checks.sh qa-asan     # -> /tmp/microide-qa-asan.log (the GUI QA suite on the ASan build: a slow binary under a memory checker)
-tools/run-checks.sh qa-remote   # -> /tmp/microide-qa-remote.log (remote-project scenarios against a loopback-only sshd run as you, then over a 60 ms each-way link; tools/qa/local-sshd.sh)
+tools/run-checks.sh qa-remote   # -> /tmp/microide-qa-remote.log (remote-project scenarios against loopback-only sshds run as you, directly and over a 60 ms each-way link, in parts side by side; tools/qa/remote-parts.sh)
 tools/run-checks.sh qa-wayland  # -> /tmp/microide-qa-wayland.log (the GUI QA suite on headless weston at scale 2; input over the control channel's pointer/key)
 tools/run-checks.sh qa-scale    # -> /tmp/microide-qa-scale.log (scale-sensitive scenarios + a layout monkey at ui.scale 1.25 and 1.75)
 tools/run-checks.sh wake-race   # -> /tmp/microide-wake-race.log (SDL's lost wake under contention, with and without LostWakeRelay)
 tools/run-checks.sh mobile-tests   # -> /tmp/microide-mobile-tests.log (the phone bridge's tests on Linux; the default build's ctest does not run them)
 tools/run-checks.sh local          # tests + mobile-tests + perf-tests: every test binary a lane turn runs, unsanitized; run it before handing over a sha
+tools/run-lanes.sh COMMIT "why"      # a lane turn: every lane a landing needs, on one commit in build/wt-lanes, with the soak paused; logs in build/lanes/
 tools/run-checks.sh android-build  # -> /tmp/microide-android-build.log (the phone bridge's ssh tests on Linux, then the Android app assembled and linted; not in `all`; dev-docs/platform/android-dev-setup.md)
 tools/run-checks.sh mutation    # -> /tmp/microide-mutation.log (every mutant of the soak's oracles killed; tools/qa/mutation-test.sh --only <Class.method> for one function)
 tools/function-size-check.py      # no function passes 150 lines, no listed one grows (a ctest; --update after a split)
