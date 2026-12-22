@@ -59,6 +59,7 @@ void RegisterFileReadServiceTests(std::vector<TestCase>& tests);
 void RegisterFileWriteServiceTests(std::vector<TestCase>& tests);
 void RegisterPhase3Tests(std::vector<TestCase>& tests);
 void RegisterInlineVectorTests(std::vector<TestCase>& tests);
+void RegisterMemoTests(std::vector<TestCase>& tests);
 void RegisterSmallVectorTests(std::vector<TestCase>& tests);
 void RegisterFlatDedupSetTests(std::vector<TestCase>& tests);
 void RegisterParseTests(std::vector<TestCase>& tests);
@@ -174,6 +175,7 @@ void RegisterKernelTests(std::vector<TestCase>& tests) {
   RegisterFileWriteServiceTests(tests);
   RegisterPluginThreadTests(tests);
   RegisterInlineVectorTests(tests);
+  RegisterMemoTests(tests);
   RegisterSmallVectorTests(tests);
   RegisterFlatDedupSetTests(tests);
   RegisterParseTests(tests);

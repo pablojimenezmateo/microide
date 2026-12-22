@@ -8,11 +8,12 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
-#include <utility>
+#include <tuple>
 
 #include "editor/RuntimeSyntaxRegistry.h"
-#include "project/GitCommandUtil.h"
 #include "editor/TextViewport.h"
+#include "project/GitCommandUtil.h"
+#include "util/Memo.h"
 #include "workspace/services/LayoutModeService.h"
 #include "workspace/services/StatusBarService.h"
 #include "workspace/state/WorkspaceProjectState.h"
@@ -51,73 +52,53 @@ class StatusBarModelService {
   };
   TransientMessage message_;
 
-  struct HeadBranchCache {
-    std::filesystem::path project_root;
-    std::uint64_t marker_generation = 0;
-    std::string branch;
-    bool valid = false;
-  };
+  using ProjectAtMarker = std::tuple<std::filesystem::path, std::uint64_t>;
+  using CaretPlace = std::tuple<const editor::TextViewport*, std::size_t, std::size_t, std::uint64_t, std::size_t>;
 
-  struct BranchSegmentCache {
-    std::string branch;
-    bool dirty = false;
+  struct BranchText {
     std::string label;
     std::string tooltip;
-    bool valid = false;
   };
-
-  struct MarkerProbeCache {
-    std::filesystem::path project_root;
-    std::uint64_t marker_generation = 0;
-    project::GitAvailability availability = project::GitAvailability::Unknown;
-    bool valid = false;
-  };
-
-  HeadBranchCache head_branch_cache_;
-  MarkerProbeCache marker_probe_cache_;
-  project::GitAvailability git_availability_ = project::GitAvailability::Unknown;
-
-  struct GitSnapshotDerivedCache {
-    std::filesystem::path raw_root;
-    std::filesystem::path normalized_root;
-    std::uint64_t snapshot_generation = 0;
-    std::size_t entry_count = 0;
-    bool has_worktree_changes = false;
-    bool worktree_scan_valid = false;
-  };
-  GitSnapshotDerivedCache git_derived_cache_;
-
-  struct EditorSegmentsCache {
-    const editor::TextViewport* viewport = nullptr;
-    std::size_t cursor_line = 0;
-    std::size_t cursor_column = 0;
-    std::uint64_t content_revision = 0;
-    std::size_t line_column_tab_size = 0;
-    bool soft_tabs = false;
-    std::size_t tab_size = 0;
-    std::size_t errors = 0;
-    std::size_t warnings = 0;
-    std::string line_column_text;
-    std::string indent_text;
-    std::string problems_text;
-    std::string error_count_text;
-    std::string warning_count_text;
-    std::string language_tooltip_source;
-    std::string language_tooltip;
-    std::optional<std::pair<editor::TextViewport::TextEncoding, bool>> encoding_key;
-    std::string encoding_label;
-    std::optional<std::pair<editor::TextViewport::LineEnding, bool>> line_ending_key;
-    std::string line_ending_label;
-    std::string lsp_text;
-    std::string lsp_tooltip;
-  };
-
-  BranchSegmentCache branch_segment_cache_;
-  struct WorktreeSegmentCache {
-    std::size_t count = 0;
+  struct ProblemsText {
     std::string text;
-  } worktree_segment_cache_;
-  EditorSegmentsCache editor_segments_cache_;
+    std::string errors;
+    std::string warnings;
+  };
+
+  void RefreshGitSegments(StatusBarService& bar, const Operations& operations, const ProjectWorkspaceState& project);
+  bool ProbeRepository(const Operations& operations, const GitSidebarState& git, const std::filesystem::path& root);
+  bool HasWorktreeChanges(const ProjectWorkspaceState& project);
+  std::string_view BranchName(const Operations& operations, const GitSidebarState& git,
+                              const std::filesystem::path& root);
+  void SetBranchSegment(StatusBarService& bar, std::string_view branch, bool dirty);
+  void SetWorktreesSegment(StatusBarService& bar, std::size_t count);
+
+  void RefreshEditorSegments(StatusBarService& bar, const editor::TextViewport* viewport,
+                             const EditorPreferences& preferences);
+  void SetLineColumnSegment(StatusBarService& bar, const editor::TextViewport& viewport);
+  void SetIndentSegment(StatusBarService& bar, const editor::TextViewport& viewport,
+                        const EditorPreferences& preferences);
+  void SetLanguageSegment(StatusBarService& bar, const std::string& filetype);
+  void SetEncodingSegment(StatusBarService& bar, const editor::TextViewport& viewport);
+  void SetLineEndingSegment(StatusBarService& bar, const editor::TextViewport& viewport);
+  void SetProblemsSegment(StatusBarService& bar, std::size_t errors, std::size_t warnings);
+  void SetLspSegment(StatusBarService& bar, const Operations& operations, bool editor_shown);
+
+  project::GitAvailability git_availability_ = project::GitAvailability::Unknown;
+  util::Memo<std::filesystem::path, std::filesystem::path> normalized_root_;
+  util::Memo<ProjectAtMarker, project::GitAvailability> marker_probe_;
+  util::Memo<ProjectAtMarker, std::string> head_branch_;
+  util::Memo<std::tuple<std::uint64_t, std::size_t>, bool> worktree_changes_;
+  util::Memo<std::tuple<std::string, bool>, BranchText> branch_text_;
+  util::Memo<std::size_t, std::string> worktrees_text_;
+  util::Memo<CaretPlace, std::string> line_column_text_;
+  util::Memo<std::tuple<bool, std::size_t>, std::string> indent_text_;
+  util::Memo<std::string, std::string> language_tooltip_;
+  util::Memo<std::tuple<editor::TextViewport::TextEncoding, bool>, std::string> encoding_label_;
+  util::Memo<std::tuple<editor::TextViewport::LineEnding, bool>, std::string> line_ending_label_;
+  util::Memo<std::tuple<std::size_t, std::size_t>, ProblemsText> problems_text_;
+  std::string lsp_text_;
+  std::string lsp_tooltip_;
 };
 
 std::string ProblemsSegmentText(std::size_t errors, std::size_t warnings);

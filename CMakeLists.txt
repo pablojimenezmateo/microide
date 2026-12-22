@@ -1793,6 +1793,7 @@ add_executable(microide_kernel_tests
   tests/ContentHashTests.cpp
   tests/ZstdTests.cpp
   tests/Sha256Tests.cpp
+  tests/MemoTests.cpp
   tests/SmallVectorTests.cpp
   tests/StringUtilTests.cpp
   tests/SubprocessTests.cpp

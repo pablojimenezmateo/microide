@@ -9,6 +9,7 @@
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -243,16 +244,6 @@ bool RegexMatches(std::string_view text,
                   const CompiledRegex& pattern,
                   std::size_t match_slot = kNoMatchSlot) {
   return FindFirstRegex(text, pattern, match_slot).has_value();
-}
-
-struct FiletypeCandidateSet {
-  const std::string_view* names = nullptr;
-  std::size_t count = 0;
-};
-
-template <std::size_t N>
-constexpr FiletypeCandidateSet MakeCandidateSet(const std::array<std::string_view, N>& names) {
-  return FiletypeCandidateSet{names.data(), names.size()};
 }
 
 struct Rule {
@@ -903,265 +894,194 @@ void HighlightLineScoped(const Registry& registry,
   write_state();
 }
 
-std::uint32_t DetectDefinitionId(const Registry& registry,
-                                 const std::filesystem::path& path,
-                                 const LineSpan* lines,
-                                 std::string_view first_line,
-                                 bool* content_consulted = nullptr) {
-  const auto mark_content_consulted = [content_consulted]() {
-    if (content_consulted != nullptr) {
-      *content_consulted = true;
-    }
-  };
-  static constexpr std::array<std::string_view, 1> kCCandidates = {"c"};
-  static constexpr std::array<std::string_view, 1> kCMakeCandidates = {"cmake"};
-  static constexpr std::array<std::string_view, 1> kCPlusPlusCandidates = {"c++"};
-  static constexpr std::array<std::string_view, 1> kCSharpCandidates = {"csharp"};
-  static constexpr std::array<std::string_view, 1> kDockerfileCandidates = {"dockerfile"};
-  static constexpr std::array<std::string_view, 1> kGoCandidates = {"go"};
-  static constexpr std::array<std::string_view, 1> kGoModCandidates = {"gomod"};
-  static constexpr std::array<std::string_view, 1> kHcCandidates = {"hc"};
-  static constexpr std::array<std::string_view, 1> kJavaCandidates = {"java"};
-  static constexpr std::array<std::string_view, 1> kJavaScriptCandidates = {"javascript"};
-  static constexpr std::array<std::string_view, 1> kJsonCandidates = {"json"};
-  static constexpr std::array<std::string_view, 1> kKotlinCandidates = {"kotlin"};
-  static constexpr std::array<std::string_view, 1> kLuaCandidates = {"lua"};
-  static constexpr std::array<std::string_view, 1> kMakefileCandidates = {"makefile"};
-  static constexpr std::array<std::string_view, 1> kMarkdownCandidates = {"markdown"};
-  static constexpr std::array<std::string_view, 1> kMesonCandidates = {"meson"};
-  static constexpr std::array<std::string_view, 1> kObjectiveCCandidates = {"objective-c"};
-  static constexpr std::array<std::string_view, 1> kPython2Candidates = {"python2"};
-  static constexpr std::array<std::string_view, 1> kPythonCandidates = {"python"};
-  static constexpr std::array<std::string_view, 1> kRubyCandidates = {"ruby"};
-  static constexpr std::array<std::string_view, 1> kRustCandidates = {"rust"};
-  static constexpr std::array<std::string_view, 1> kShellCandidates = {"shell"};
-  static constexpr std::array<std::string_view, 1> kSwiftCandidates = {"swift"};
-  static constexpr std::array<std::string_view, 1> kTomlCandidates = {"toml"};
-  static constexpr std::array<std::string_view, 1> kTypeScriptCandidates = {"typescript"};
-  static constexpr std::array<std::string_view, 1> kYamlCandidates = {"yaml"};
-  static constexpr std::array<std::string_view, 2> kCPlusPlusHHCandidates = {"c++", "hc"};
-  static constexpr std::array<std::string_view, 2> kObjectiveCMCandidates = {"objective-c",
-                                                                              "octave"};
-  static constexpr std::array<std::string_view, 4> kHeaderCandidates = {"c", "c++", "hc",
-                                                                         "objective-c"};
+struct LikelyFiletypes {
+  std::string_view name;
+  std::array<std::string_view, 4> filetypes{};
+};
 
-  const auto definition_id_for_filetype = [&](std::string_view filetype) -> std::uint32_t {
-    for (std::size_t i = 0; i < registry.definitions.size(); ++i) {
-      if (registry.definitions[i].filetype == filetype) {
-        return static_cast<std::uint32_t>(i + 1);
+constexpr LikelyFiletypes kFiletypesByFilename[] = {
+    {"cmakelists.txt", {"cmake"}},   {"containerfile", {"dockerfile"}}, {"dockerfile", {"dockerfile"}},
+    {"go.mod", {"gomod"}},           {"makefile", {"makefile"}},        {"meson.build", {"meson"}},
+    {"meson.options", {"meson"}},    {"meson_options.txt", {"meson"}},
+};
+
+constexpr LikelyFiletypes kFiletypesByExtension[] = {
+    {".bash", {"shell"}},
+    {".c", {"c"}},
+    {".cc", {"c++"}},
+    {".cjs", {"javascript"}},
+    {".cpp", {"c++"}},
+    {".cs", {"csharp"}},
+    {".cxx", {"c++"}},
+    {".def", {"c", "c++", "hc", "objective-c"}},
+    {".go", {"go"}},
+    {".h", {"c", "c++", "hc", "objective-c"}},
+    {".hc", {"hc"}},
+    {".hh", {"c++", "hc"}},
+    {".hpp", {"c++"}},
+    {".hxx", {"c++"}},
+    {".ii", {"c", "c++", "hc", "objective-c"}},
+    {".java", {"java"}},
+    {".js", {"javascript"}},
+    {".json", {"json"}},
+    {".kt", {"kotlin"}},
+    {".kts", {"kotlin"}},
+    {".lua", {"lua"}},
+    {".m", {"objective-c", "octave"}},
+    {".markdown", {"markdown"}},
+    {".md", {"markdown"}},
+    {".mjs", {"javascript"}},
+    {".mkd", {"markdown"}},
+    {".mkdn", {"markdown"}},
+    {".mm", {"objective-c"}},
+    {".py", {"python"}},
+    {".py2", {"python2"}},
+    {".py3", {"python"}},
+    {".pyw", {"python"}},
+    {".rake", {"ruby"}},
+    {".rb", {"ruby"}},
+    {".rs", {"rust"}},
+    {".sh", {"shell"}},
+    {".swift", {"swift"}},
+    {".toml", {"toml"}},
+    {".ts", {"typescript"}},
+    {".tsx", {"typescript"}},
+    {".yaml", {"yaml"}},
+    {".yml", {"yaml"}},
+};
+
+std::span<const std::string_view> FiletypesNamed(std::span<const LikelyFiletypes> table, std::string_view name) {
+  const auto row = std::ranges::find(table, name, &LikelyFiletypes::name);
+  if (row == table.end()) {
+    return {};
+  }
+  const auto end = std::ranges::find(row->filetypes, std::string_view());
+  return {row->filetypes.begin(), end};
+}
+
+std::span<const std::string_view> LikelyFiletypesOf(const std::filesystem::path& path) {
+  const auto by_name = FiletypesNamed(kFiletypesByFilename, util::ToLowerAscii(path.filename().string()));
+  return !by_name.empty() ? by_name
+                          : FiletypesNamed(kFiletypesByExtension, util::ToLowerAscii(path.extension().string()));
+}
+
+class DefinitionDetector {
+ public:
+  DefinitionDetector(const Registry& registry, const std::filesystem::path& path, const LineSpan* lines,
+                     bool* content_consulted)
+      : registry_(registry), path_(path), path_text_(path.generic_string()), lines_(lines),
+        content_consulted_(content_consulted) {}
+
+  std::uint32_t Detect(std::string_view first_line) const {
+    const std::vector<std::uint32_t> likely = MatchLikelyFiletypes();
+    if (!likely.empty()) {
+      return PickBySignature(likely, "RuntimeSyntaxRegistry::DetectDefinitionId::FastSignatureScan");
+    }
+    return PickBySignature(MatchEveryDefinition(first_line),
+                           "RuntimeSyntaxRegistry::DetectDefinitionId::GenericSignatureScan");
+  }
+
+ private:
+  void NoteContentConsulted() const {
+    if (content_consulted_ != nullptr) {
+      *content_consulted_ = true;
+    }
+  }
+
+  bool FilenameMatches(std::size_t index) const {
+    const Definition& definition = registry_.definitions[index];
+    return definition.filename_regex.valid() &&
+           RegexMatches(path_text_, definition.filename_regex,
+                        DefinitionMatchSlot(registry_, index, kDefinitionSlotFilename));
+  }
+
+  std::vector<std::uint32_t> MatchLikelyFiletypes() const {
+    const std::span<const std::string_view> filetypes = LikelyFiletypesOf(path_);
+    std::vector<std::uint32_t> matches;
+    if (filetypes.empty()) {
+      return matches;
+    }
+    util::PerformanceTrace::Scope scope("RuntimeSyntaxRegistry::DetectDefinitionId::FastFilenameMatches");
+    matches.reserve(filetypes.size());
+    for (const std::string_view filetype : filetypes) {
+      const auto definition = std::ranges::find(registry_.definitions, filetype, &Definition::filetype);
+      const auto index = static_cast<std::size_t>(definition - registry_.definitions.begin());
+      if (definition != registry_.definitions.end() && FilenameMatches(index)) {
+        matches.push_back(static_cast<std::uint32_t>(index + 1));
       }
     }
-    return 0;
-  };
-  const auto resolve_from_matches = [&](const std::vector<std::uint32_t>& matches,
-                                        std::string_view signature_scope_label) {
-    if (matches.empty()) {
-      return registry.default_definition_id;
+    return matches;
+  }
+
+  std::string_view HeaderLine(std::string_view first_line, std::string& window) const {
+    if (lines_ == nullptr || lines_->empty()) {
+      return first_line;
     }
-    if (matches.size() == 1 || lines == nullptr) {
+    NoteContentConsulted();
+    return lines_->LineWindow(0, 0, kSignatureDetectLineBytes, window);
+  }
+
+  std::vector<std::uint32_t> MatchEveryDefinition(std::string_view first_line) const {
+    std::string window;
+    const std::string_view header = HeaderLine(first_line, window);
+    util::PerformanceTrace::Scope scope("RuntimeSyntaxRegistry::DetectDefinitionId::GenericFilenameHeaderMatches");
+    std::vector<std::uint32_t> by_filename;
+    std::vector<std::uint32_t> by_header;
+    for (std::size_t i = 0; i < registry_.definitions.size(); ++i) {
+      const Definition& definition = registry_.definitions[i];
+      if (FilenameMatches(i)) {
+        by_filename.push_back(static_cast<std::uint32_t>(i + 1));
+      } else if (by_filename.empty() && definition.header_regex.valid() &&
+                 RegexMatches(header, definition.header_regex,
+                              DefinitionMatchSlot(registry_, i, kDefinitionSlotHeader))) {
+        by_header.push_back(static_cast<std::uint32_t>(i + 1));
+      }
+    }
+    return by_filename.empty() ? by_header : by_filename;
+  }
+
+  bool SignatureMatches(std::uint32_t definition_id) const {
+    const Definition* definition = DefinitionById(registry_, definition_id);
+    if (definition == nullptr || !definition->signature_regex.valid()) {
+      return false;
+    }
+    const std::size_t slot = DefinitionMatchSlot(registry_, definition_id - 1, kDefinitionSlotSignature);
+    const std::size_t line_limit = std::min(lines_->size(), kSignatureDetectLineLimit);
+    std::string window;
+    for (std::size_t i = 0; i < line_limit; ++i) {
+      if (RegexMatches(lines_->LineWindow(i, 0, kSignatureDetectLineBytes, window), definition->signature_regex,
+                       slot)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  std::uint32_t PickBySignature(const std::vector<std::uint32_t>& matches, std::string_view scope_label) const {
+    if (matches.empty()) {
+      return registry_.default_definition_id;
+    }
+    if (matches.size() == 1 || lines_ == nullptr) {
       return matches.front();
     }
-
-    const std::size_t line_limit = std::min(lines->size(), kSignatureDetectLineLimit);
-    mark_content_consulted();
+    NoteContentConsulted();
     util::AddPerformanceCounter(util::PerfCounterId::EditorFiletypeSignatureScans);
-    util::PerformanceTrace::Scope signature_scope(signature_scope_label);
-    std::string window;
-    for (const std::uint32_t definition_id : matches) {
-      const Definition* definition = DefinitionById(registry, definition_id);
-      if (definition == nullptr || !definition->signature_regex.valid()) {
-        continue;
-      }
-      const std::size_t signature_slot =
-          DefinitionMatchSlot(registry, definition_id - 1, kDefinitionSlotSignature);
-      for (std::size_t i = 0; i < line_limit; ++i) {
-        const std::string_view head_line =
-            lines->LineWindow(i, 0, kSignatureDetectLineBytes, window);
-        if (RegexMatches(head_line, definition->signature_regex, signature_slot)) {
-          return definition_id;
-        }
-      }
-    }
-
-    return matches.front();
-  };
-  const auto try_fast_candidates =
-      [&](FiletypeCandidateSet candidates) -> std::optional<std::uint32_t> {
-    if (candidates.names == nullptr || candidates.count == 0) {
-      return std::nullopt;
-    }
-
-    const std::string path_text = path.generic_string();
-    util::PerformanceTrace::Scope fast_scope(
-        "RuntimeSyntaxRegistry::DetectDefinitionId::FastFilenameMatches");
-    std::vector<std::uint32_t> matches;
-    matches.reserve(candidates.count);
-    for (std::size_t i = 0; i < candidates.count; ++i) {
-      const std::uint32_t definition_id = definition_id_for_filetype(candidates.names[i]);
-      if (definition_id == 0) {
-        continue;
-      }
-      const Definition* definition = DefinitionById(registry, definition_id);
-      if (definition == nullptr || !definition->filename_regex.valid()) {
-        continue;
-      }
-      if (RegexMatches(path_text, definition->filename_regex,
-                       DefinitionMatchSlot(registry, definition_id - 1, kDefinitionSlotFilename))) {
-        matches.push_back(definition_id);
-      }
-    }
-    if (matches.empty()) {
-      return std::nullopt;
-    }
-    return resolve_from_matches(matches,
-                                "RuntimeSyntaxRegistry::DetectDefinitionId::FastSignatureScan");
-  };
-  const auto fast_candidate_set_for_path =
-      [&](const std::filesystem::path& candidate_path) -> std::optional<FiletypeCandidateSet> {
-    const std::string lower_name = util::ToLowerAscii(candidate_path.filename().string());
-    const std::string lower_extension = util::ToLowerAscii(candidate_path.extension().string());
-
-    if (lower_name == "cmakelists.txt") {
-      return MakeCandidateSet(kCMakeCandidates);
-    }
-    if (lower_name == "dockerfile" || lower_name == "containerfile") {
-      return MakeCandidateSet(kDockerfileCandidates);
-    }
-    if (lower_name == "go.mod") {
-      return MakeCandidateSet(kGoModCandidates);
-    }
-    if (lower_name == "makefile") {
-      return MakeCandidateSet(kMakefileCandidates);
-    }
-    if (lower_name == "meson.build" || lower_name == "meson_options.txt" ||
-        lower_name == "meson.options") {
-      return MakeCandidateSet(kMesonCandidates);
-    }
-
-    if (lower_extension == ".c") {
-      return MakeCandidateSet(kCCandidates);
-    }
-    if (lower_extension == ".cc" || lower_extension == ".cpp" || lower_extension == ".cxx" ||
-        lower_extension == ".hpp" || lower_extension == ".hxx") {
-      return MakeCandidateSet(kCPlusPlusCandidates);
-    }
-    if (lower_extension == ".cs") {
-      return MakeCandidateSet(kCSharpCandidates);
-    }
-    if (lower_extension == ".def" || lower_extension == ".h" || lower_extension == ".ii") {
-      return MakeCandidateSet(kHeaderCandidates);
-    }
-    if (lower_extension == ".go") {
-      return MakeCandidateSet(kGoCandidates);
-    }
-    if (lower_extension == ".hc") {
-      return MakeCandidateSet(kHcCandidates);
-    }
-    if (lower_extension == ".hh") {
-      return MakeCandidateSet(kCPlusPlusHHCandidates);
-    }
-    if (lower_extension == ".java") {
-      return MakeCandidateSet(kJavaCandidates);
-    }
-    if (lower_extension == ".js" || lower_extension == ".mjs" || lower_extension == ".cjs") {
-      return MakeCandidateSet(kJavaScriptCandidates);
-    }
-    if (lower_extension == ".json") {
-      return MakeCandidateSet(kJsonCandidates);
-    }
-    if (lower_extension == ".kt" || lower_extension == ".kts") {
-      return MakeCandidateSet(kKotlinCandidates);
-    }
-    if (lower_extension == ".lua") {
-      return MakeCandidateSet(kLuaCandidates);
-    }
-    if (lower_extension == ".m") {
-      return MakeCandidateSet(kObjectiveCMCandidates);
-    }
-    if (lower_extension == ".markdown" || lower_extension == ".md" || lower_extension == ".mkd" ||
-        lower_extension == ".mkdn") {
-      return MakeCandidateSet(kMarkdownCandidates);
-    }
-    if (lower_extension == ".mm") {
-      return MakeCandidateSet(kObjectiveCCandidates);
-    }
-    if (lower_extension == ".py" || lower_extension == ".py3" || lower_extension == ".pyw") {
-      return MakeCandidateSet(kPythonCandidates);
-    }
-    if (lower_extension == ".py2") {
-      return MakeCandidateSet(kPython2Candidates);
-    }
-    if (lower_extension == ".rb" || lower_extension == ".rake") {
-      return MakeCandidateSet(kRubyCandidates);
-    }
-    if (lower_extension == ".rs") {
-      return MakeCandidateSet(kRustCandidates);
-    }
-    if (lower_extension == ".sh" || lower_extension == ".bash") {
-      return MakeCandidateSet(kShellCandidates);
-    }
-    if (lower_extension == ".swift") {
-      return MakeCandidateSet(kSwiftCandidates);
-    }
-    if (lower_extension == ".toml") {
-      return MakeCandidateSet(kTomlCandidates);
-    }
-    if (lower_extension == ".ts" || lower_extension == ".tsx") {
-      return MakeCandidateSet(kTypeScriptCandidates);
-    }
-    if (lower_extension == ".yaml" || lower_extension == ".yml") {
-      return MakeCandidateSet(kYamlCandidates);
-    }
-
-    return std::nullopt;
-  };
-
-  if (const auto fast_candidates = fast_candidate_set_for_path(path); fast_candidates.has_value()) {
-    if (const auto fast_match = try_fast_candidates(*fast_candidates); fast_match.has_value()) {
-      return *fast_match;
-    }
+    util::PerformanceTrace::Scope scope(scope_label);
+    const auto signed_match =
+        std::ranges::find_if(matches, [this](std::uint32_t id) { return SignatureMatches(id); });
+    return signed_match != matches.end() ? *signed_match : matches.front();
   }
 
-  const std::string path_text = path.generic_string();
-  std::string header_window;
-  if (lines != nullptr && !lines->empty()) {
-    mark_content_consulted();
-  }
-  const std::string_view header_line =
-      lines != nullptr && !lines->empty()
-          ? lines->LineWindow(0, 0, kSignatureDetectLineBytes, header_window)
-          : first_line;
+  const Registry& registry_;
+  const std::filesystem::path& path_;
+  std::string path_text_;
+  const LineSpan* lines_;
+  bool* content_consulted_;
+};
 
-  std::vector<std::uint32_t> filename_matches;
-  std::vector<std::uint32_t> header_matches;
-  filename_matches.reserve(registry.definitions.size());
-  header_matches.reserve(registry.definitions.size());
-
-  {
-    util::PerformanceTrace::Scope generic_scope(
-        "RuntimeSyntaxRegistry::DetectDefinitionId::GenericFilenameHeaderMatches");
-    for (std::size_t i = 0; i < registry.definitions.size(); ++i) {
-      const Definition& definition = registry.definitions[i];
-      const std::uint32_t definition_id = static_cast<std::uint32_t>(i + 1);
-
-      if (definition.filename_regex.valid() &&
-          RegexMatches(path_text, definition.filename_regex,
-                       DefinitionMatchSlot(registry, i, kDefinitionSlotFilename))) {
-        filename_matches.push_back(definition_id);
-        continue;
-      }
-      if (filename_matches.empty() && definition.header_regex.valid() &&
-          RegexMatches(header_line, definition.header_regex,
-                       DefinitionMatchSlot(registry, i, kDefinitionSlotHeader))) {
-        header_matches.push_back(definition_id);
-      }
-    }
-  }
-
-  const std::vector<std::uint32_t>& matches =
-      filename_matches.empty() ? header_matches : filename_matches;
-  return resolve_from_matches(matches,
-                              "RuntimeSyntaxRegistry::DetectDefinitionId::GenericSignatureScan");
+std::uint32_t DetectDefinitionId(const Registry& registry, const std::filesystem::path& path, const LineSpan* lines,
+                                 std::string_view first_line, bool* content_consulted = nullptr) {
+  return DefinitionDetector(registry, path, lines, content_consulted).Detect(first_line);
 }
 
 }

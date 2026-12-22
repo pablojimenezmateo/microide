@@ -11,9 +11,7 @@ src/workspace/coordinators/WorkspaceKeyInputCoordinator.cpp	WorkspaceShell::Make
 src/editor/TextViewportMultiCaret.cpp	TextViewport::ApplyMultiCaretEdit	298
 src/workspace/render/RenderViewModelBuilder.cpp	RenderViewModelBuilder::BuildSettingsOverlay	292
 src/workspace/shell/WorkspaceShellTerminalTabs.cpp	WorkspaceShell::MakeRemoteHostService	287
-src/workspace/services/StatusBarModelService.cpp	StatusBarModelService::Refresh	264
 src/workspace/coordinators/WorkspacePanelMouseCoordinator.cpp	PanelMouseCoordinator::HandleButtonDown	246
-src/editor/RuntimeSyntaxRegistry.cpp	DetectDefinitionId	241
 src/workspace/render/WorkspaceShellRenderCompare.cpp	WorkspaceShell::PaintCompareRightSide	231
 src/workspace/shell/WorkspaceShellPrompts.cpp	WorkspaceShell::ConfirmPromptSurface	226
 src/workspace/render/WorkspaceShellRenderCompare.cpp	WorkspaceShell::RenderCompareSurface	224
