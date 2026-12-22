@@ -76,6 +76,8 @@ data class NoteBlock(
     val sourceText: String = "",
 )
 
+data class SavedNote(val text: String, val copy: String)
+
 data class NoteReading(val text: String, val blocks: List<NoteBlock>)
 
 fun childPath(folder: String, name: String): String = if (folder.isEmpty()) name else "$folder/$name"
@@ -120,6 +122,9 @@ class Notes internal constructor(internal val handle: Long) {
     }
 
     fun read(path: String): NoteReading = noteReadingFrom(answer(NativeBridge.notesRead(handle, path)))
+
+    fun save(path: String, base: String, text: String): SavedNote =
+        answer(NativeBridge.notesSave(handle, path, base, text)).let { SavedNote(it.getString("text"), it.getString("copy")) }
 
     fun toggleTask(path: String, line: Int, shown: String) {
         answer(NativeBridge.notesToggleTask(handle, path, line, shown))

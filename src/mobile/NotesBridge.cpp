@@ -72,7 +72,10 @@ JsonObject StatusJson(const std::string& hub, const PhoneNotes::Link::Status& st
 }
 
 struct MiNotes {
-  explicit MiNotes(const std::filesystem::path& files) : phone(files, [this] { wake.Wake(); }) { wake.Open(); }
+  MiNotes(const std::filesystem::path& files, std::string device_name)
+      : phone(files, std::move(device_name), [this] { wake.Wake(); }) {
+    wake.Open();
+  }
 
   microide::util::WakePipe wake;
   PhoneNotes phone;
@@ -90,9 +93,9 @@ void OnLink(const MiNotes* notes, void (PhoneNotes::Link::*act)()) {
 
 extern "C" {
 
-char* mi_notes_open(const char* files_dir, MiNotes** notes) {
+char* mi_notes_open(const char* files_dir, const char* device_name, MiNotes** notes) {
   *notes = nullptr;
-  auto opened = std::make_unique<MiNotes>(std::filesystem::path(Text(files_dir)));
+  auto opened = std::make_unique<MiNotes>(std::filesystem::path(Text(files_dir)), std::string(Text(device_name)));
   if (opened->wake.read_fd() < 0) {
     return mobile::Refuse("The notes could not make their wake pipe");
   }
@@ -103,7 +106,7 @@ char* mi_notes_open(const char* files_dir, MiNotes** notes) {
   return mobile::Done();
 }
 
-char* mi_notes_link(MiNotes* notes, const char* hosts_path, const char* keys_dir, const char* device_name,
+char* mi_notes_link(MiNotes* notes, const char* hosts_path, const char* keys_dir,
                     MiTransform unwrap, void* unwrap_context) {
   notes->phone.StopSync();
   std::string error;
@@ -124,8 +127,7 @@ char* mi_notes_link(MiNotes* notes, const char* hosts_path, const char* keys_dir
       .name = hub->name.empty() ? hub->target.address : hub->name,
       .connect = remote::NotesHubOverStream(remote::RemoteStreamLink::Config{
           .opener = mobile::OpenerForSavedHost(std::string(Text(hosts_path)), hub->id, std::move(*key)),
-          .hello = remote::MobileHello(MICROIDE_VERSION)}),
-      .machine_name = std::string(Text(device_name))});
+          .hello = remote::MobileHello(MICROIDE_VERSION)})});
   return mobile::Done();
 }
 
@@ -211,6 +213,14 @@ char* mi_notes_read(MiNotes* notes, const char* path) {
     return mobile::Refuse("The note could not be read.");
   }
   return mobile::Done(JsonObject{{"text", std::move(note->text)}, {"blocks", std::move(note->blocks)}});
+}
+
+char* mi_notes_save(MiNotes* notes, const char* path, const char* base, const char* text) {
+  PhoneNotes::Saved saved = notes->phone.Save(Text(path), std::string(Text(base)), std::string(Text(text)));
+  if (saved.problem.has_value()) {
+    return mobile::Refuse(*saved.problem);
+  }
+  return mobile::Done(JsonObject{{"text", std::move(saved.text)}, {"copy", std::move(saved.copy)}});
 }
 
 char* mi_notes_toggle_task(MiNotes* notes, const char* path, int line, const char* shown) {

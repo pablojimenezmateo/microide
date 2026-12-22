@@ -289,6 +289,9 @@ list. With the setting off no link and no service exist.
   newest first), a filter over the whole tree. A note opens rendered; task
   checkboxes can be ticked there. Edit shows the text with a small toolbar; it
   saves when typing pauses and when the editor is left.
+  A save names the text the edit began from, so a pull in between is merged; a
+  clash leaves the pulled text in the note and the phone's in a conflict copy,
+  named as sync names one.
 - **Capture.** A share target appends text, a link or an image to the quick note
   or a chosen note. Camera and gallery pictures are stored as attachments by
   `NotesLibrary`.

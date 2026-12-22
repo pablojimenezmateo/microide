@@ -268,10 +268,10 @@ JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_keyChec
 }
 
 JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesOpen(JNIEnv* env, jclass,
-                                                                                    jstring files_dir,
+                                                                                    jstring files_dir, jstring device_name,
                                                                                     jlongArray handle) {
   MiNotes* notes = nullptr;
-  jstring answer = Answer(env, mi_notes_open(Utf8(env, files_dir).c_str(), &notes));
+  jstring answer = Answer(env, mi_notes_open(Utf8(env, files_dir).c_str(), Utf8(env, device_name).c_str(), &notes));
   const jlong opened = static_cast<jlong>(reinterpret_cast<std::intptr_t>(notes));
   env->SetLongArrayRegion(handle, 0, 1, &opened);
   return answer;
@@ -279,11 +279,10 @@ JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesOp
 
 JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesLink(JNIEnv* env, jclass, jlong handle,
                                                                                     jstring hosts_path, jstring keys_dir,
-                                                                                    jstring device_name,
                                                                                     jobject keystore_key) {
   CipherContext context{.env = env, .key = keystore_key};
   return Answer(env, mi_notes_link(NotesHandle(handle), Utf8(env, hosts_path).c_str(), Utf8(env, keys_dir).c_str(),
-                                   Utf8(env, device_name).c_str(), Unwrap, &context));
+                                   Unwrap, &context));
 }
 
 JNIEXPORT jint JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesWakeFd(JNIEnv*, jclass, jlong handle) {
@@ -358,6 +357,12 @@ JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesTo
                                                                                     jstring path, jint line, jstring shown) {
   return Answer(env, mi_notes_toggle_task(NotesHandle(handle), Utf8(env, path).c_str(), line,
                                           Utf8(env, shown).c_str()));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesSave(JNIEnv* env, jclass, jlong handle,
+                                                                                    jstring path, jstring base, jstring text) {
+  return Answer(env, mi_notes_save(NotesHandle(handle), Utf8(env, path).c_str(), Utf8(env, base).c_str(),
+                                   Utf8(env, text).c_str()));
 }
 
 }

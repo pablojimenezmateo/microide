@@ -25,6 +25,7 @@ class NotesPlace {
     private var notes: Notes? = null
     private var wake: WakeWatch? = null
     private var starting = false
+    private var editing: NoteEditor? = null
     private var pulled by mutableLongStateOf(0)
     private var changed by mutableIntStateOf(0)
 
@@ -71,6 +72,15 @@ class NotesPlace {
         val opened = notes ?: return null
         return withContext(worker) { load { ask(opened) } }
     }
+
+    fun editor(path: String): NoteEditor =
+        editing?.takeIf { it.path == path } ?: NoteEditor(
+            path,
+            scope,
+            read = { read { it.read(path).text } },
+            write = { base, text -> read { it.save(path, base, text) } },
+            onSaved = { changed++ },
+        ).also { editing = it }
 
     suspend fun change(act: (Notes) -> Unit): String? {
         val done = read(act)

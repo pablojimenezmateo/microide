@@ -25,7 +25,6 @@ class PhoneNotes {
   struct Hub {
     std::string name;
     project::remote::NotesHubConnector connect;
-    std::string machine_name;
   };
   struct KeptTwice {
     std::string path;
@@ -38,7 +37,7 @@ class PhoneNotes {
     std::uint64_t revision = 0;
   };
 
-  PhoneNotes(const std::filesystem::path& files, std::function<void()> changed);
+  PhoneNotes(const std::filesystem::path& files, std::string machine_name, std::function<void()> changed);
   ~PhoneNotes();
   PhoneNotes(const PhoneNotes&) = delete;
   PhoneNotes& operator=(const PhoneNotes&) = delete;
@@ -64,6 +63,12 @@ class PhoneNotes {
     util::JsonArray blocks;
   };
   [[nodiscard]] std::optional<Reading> Read(std::string_view path) const;
+  struct Saved {
+    Problem problem;
+    std::string text;
+    std::string copy;
+  };
+  [[nodiscard]] Saved Save(std::string_view path, const std::string& base, const std::string& text);
   [[nodiscard]] Problem ToggleTask(std::string_view path, std::uint32_t line, std::string_view shown);
 
  private:
@@ -77,11 +82,13 @@ class PhoneNotes {
 
   [[nodiscard]] std::optional<Entry> EntryAt(std::string_view relative) const;
   [[nodiscard]] Problem Refusal(std::string_view folder, std::string_view name, bool for_folder) const;
+  [[nodiscard]] Saved KeepAsCopy(const std::filesystem::path& note, const std::string& text, std::string current);
   [[nodiscard]] Problem RenameEntry(const Entry& entry, const std::filesystem::path& to);
   [[nodiscard]] Problem MoveNote(const Entry& note, const std::filesystem::path& destination);
 
   const std::filesystem::path root_;
   const std::filesystem::path trash_;
+  const std::string machine_name_;
   const std::function<void()> changed_;
   mutable std::mutex mutex_;
   std::vector<KeptTwice> kept_twice_;

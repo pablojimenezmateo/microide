@@ -34,6 +34,8 @@ std::string SafeMachineName(std::string_view machine) {
   return name.empty() ? std::string("this machine") : name;
 }
 
+}
+
 std::chrono::year_month_day LocalToday() {
   const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
   std::tm local{};
@@ -41,8 +43,6 @@ std::chrono::year_month_day LocalToday() {
   return std::chrono::year_month_day{std::chrono::year{local.tm_year + 1900},
                                      std::chrono::month{static_cast<unsigned>(local.tm_mon + 1)},
                                      std::chrono::day{static_cast<unsigned>(local.tm_mday)}};
-}
-
 }
 
 std::optional<std::string> MergeNoteTexts(const std::string& base, const std::string& local,

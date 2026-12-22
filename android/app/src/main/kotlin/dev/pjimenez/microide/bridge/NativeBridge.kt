@@ -51,9 +51,9 @@ object NativeBridge {
 
     @JvmStatic external fun keyCheck(hostsPath: String, keysDir: String, id: String, kind: String, key: SecretKey): String
 
-    @JvmStatic external fun notesOpen(filesDir: String, handle: LongArray): String
+    @JvmStatic external fun notesOpen(filesDir: String, deviceName: String, handle: LongArray): String
 
-    @JvmStatic external fun notesLink(handle: Long, hostsPath: String, keysDir: String, deviceName: String, key: SecretKey): String
+    @JvmStatic external fun notesLink(handle: Long, hostsPath: String, keysDir: String, key: SecretKey): String
 
     @JvmStatic external fun notesClose(handle: Long)
 
@@ -84,6 +84,8 @@ object NativeBridge {
     @JvmStatic external fun notesDelete(handle: Long, path: String): String
 
     @JvmStatic external fun notesRead(handle: Long, path: String): String
+
+    @JvmStatic external fun notesSave(handle: Long, path: String, base: String, text: String): String
 
     @JvmStatic external fun notesToggleTask(handle: Long, path: String, line: Int, shown: String): String
 }

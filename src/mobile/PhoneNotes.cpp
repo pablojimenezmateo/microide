@@ -6,6 +6,7 @@
 
 #include "mobile/NoteView.h"
 #include "platform/Trash.h"
+#include "project/NotesSyncPolicy.h"
 #include "util/TextFileIO.h"
 
 namespace microide::mobile {
@@ -26,6 +27,7 @@ std::string CouldNot(std::string_view what, bool folder, std::string_view name, 
          util::DescribeWriteError(error);
 }
 
+constexpr int kMaxCopyNames = 100;
 constexpr std::string_view kGone = "It is not there any more.";
 
 }
@@ -61,8 +63,11 @@ class PhoneNotes::Change {
   std::vector<std::filesystem::path> touched_;
 };
 
-PhoneNotes::PhoneNotes(const std::filesystem::path& files, std::function<void()> changed)
-    : root_(files / "notes"), trash_(files / "recently-deleted"), changed_(std::move(changed)) {}
+PhoneNotes::PhoneNotes(const std::filesystem::path& files, std::string machine_name, std::function<void()> changed)
+    : root_(files / "notes"),
+      trash_(files / "recently-deleted"),
+      machine_name_(std::move(machine_name)),
+      changed_(std::move(changed)) {}
 
 PhoneNotes::~PhoneNotes() { StopSync(); }
 
@@ -79,7 +84,7 @@ void PhoneNotes::SyncWith(Hub hub) {
                    .connect_hub = std::move(hub.connect),
                    .notes = root_,
                    .trash = trash_,
-                   .machine_name = std::move(hub.machine_name)},
+                   .machine_name = machine_name_},
       Link::Callbacks{.changed = changed_,
                       .materialized =
                           [this](const std::vector<std::string>&) {
@@ -303,6 +308,55 @@ std::optional<PhoneNotes::Reading> PhoneNotes::Read(std::string_view path) const
   }
   util::JsonArray blocks = RenderNote(*text, note->path, root_);
   return Reading{.text = std::move(*text), .blocks = std::move(blocks)};
+}
+
+PhoneNotes::Saved PhoneNotes::Save(std::string_view path, const std::string& base, const std::string& text) {
+  const std::filesystem::path note = root_ / path;
+  if (!notes::NoteFolderOf(note, root_).has_value()) {
+    return {.problem = std::string(kGone), .text = {}, .copy = {}};
+  }
+  const Change change(*this, {note});
+  std::error_code error;
+  const std::filesystem::file_type on_disk = std::filesystem::symlink_status(note, error).type();
+  std::optional<std::string> current = util::ReadTextFile(note);
+  if (!current.has_value() && on_disk != std::filesystem::file_type::not_found) {
+    return {.problem = "The note on this phone could not be read.", .text = {}, .copy = {}};
+  }
+  std::optional<std::string> result = text;
+  if (current.has_value() && *current != base && *current != text) {
+    result = notes::MergeNoteTexts(base, text, *current);
+  }
+  if (!result.has_value()) {
+    return KeepAsCopy(note, text, std::move(*current));
+  }
+  if (current == result) {
+    return {.problem = {}, .text = std::move(*result), .copy = {}};
+  }
+  std::filesystem::create_directories(note.parent_path(), error);
+  if (!util::WriteTextFileAtomically(note, *result, &error)) {
+    return {.problem = CouldNot("save", false, note.stem().string(), error), .text = {}, .copy = {}};
+  }
+  change.Report({.ops = {}, .written = {note}});
+  return {.problem = {}, .text = std::move(*result), .copy = {}};
+}
+
+PhoneNotes::Saved PhoneNotes::KeepAsCopy(const std::filesystem::path& note, const std::string& text,
+                                         std::string current) {
+  const std::string path = note.lexically_relative(root_).generic_string();
+  std::error_code error;
+  for (int attempt = 1; attempt <= kMaxCopyNames; ++attempt) {
+    std::string name = notes::ConflictCopyName(path, machine_name_, notes::LocalToday(), attempt);
+    const std::filesystem::path copy = root_ / name;
+    const Change change(*this, {copy});
+    if (util::WriteTextFileAtomically(copy, text, &error, util::WriteTarget::CreateNew)) {
+      change.Report({.ops = {}, .written = {copy}});
+      return {.problem = {}, .text = std::move(current), .copy = std::move(name)};
+    }
+    if (error != std::errc::file_exists) {
+      break;
+    }
+  }
+  return {.problem = CouldNot("save", false, note.stem().string(), error), .text = {}, .copy = {}};
 }
 
 PhoneNotes::Problem PhoneNotes::ToggleTask(std::string_view path, std::uint32_t line, std::string_view shown) {

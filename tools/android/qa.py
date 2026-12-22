@@ -356,6 +356,13 @@ def notes_list_flows(device, hub):
     device.tap("list", timeout=60)
     device.tap("milk")
     wait_for_file(hub / "Work/list.md", "- [x] milk\n")
+
+    log("notes: an edit is saved while typing stops, and on leaving")
+    device.tap("Edit")
+    device.fill(0, "bread")
+    wait_for_file(hub / "Work/list.md", "bread")
+    device.tap("Back")
+    device.wait("bread")
     device.tap("Back")
     device.tap("Back")
 

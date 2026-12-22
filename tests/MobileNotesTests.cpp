@@ -42,7 +42,7 @@ class PhoneNotes {
 
   JsonValue OpenFiles() {
     Close();
-    return Call(mi_notes_open(files_.path().c_str(), &notes_));
+    return Call(mi_notes_open(files_.path().c_str(), "Test phone", &notes_));
   }
   JsonValue Open() {
     if (JsonValue opened = OpenFiles(); !opened["ok"].AsBool()) {
@@ -51,7 +51,7 @@ class PhoneNotes {
     return Link();
   }
   JsonValue Link() {
-    return Call(mi_notes_link(notes_, fixture.hosts().c_str(), fixture.keys().c_str(), "Test phone", XorTransform,
+    return Call(mi_notes_link(notes_, fixture.hosts().c_str(), fixture.keys().c_str(), XorTransform,
                               &fixture.wrapper()));
   }
 
@@ -195,7 +195,7 @@ struct Files {
   fs::path root = dir.path() / "notes";
   fs::path deleted = dir.path() / "recently-deleted" / "files";
 
-  Files() { Expect(Call(mi_notes_open(dir.path().c_str(), &notes))["ok"].AsBool(), "the notes open"); }
+  Files() { Expect(Call(mi_notes_open(dir.path().c_str(), "Test phone", &notes))["ok"].AsBool(), "the notes open"); }
   ~Files() { mi_notes_close(notes); }
   Files(const Files&) = delete;
   Files& operator=(const Files&) = delete;
@@ -340,6 +340,42 @@ void TestATaskIsTickedOnlyWhereItStillIs() {
   ExpectRefused(toggle(99, ""), "The note changed. Try again.");
 }
 
+void TestASaveMergesWhatChangedMeanwhile() {
+  Files files;
+  const fs::path note = files.root / "n.md";
+  const auto save = [&](const char* base, const char* text) {
+    return Call(mi_notes_save(files.notes, "n.md", base, text));
+  };
+  WriteFile(note, "one\ntwo\nthree\n");
+  Expect(save("one\ntwo\nthree\n", "ONE\ntwo\nthree\n")["text"].AsString() == "ONE\ntwo\nthree\n", "a plain save");
+  WriteFile(note, "ONE\ntwo\nTHREE\n");
+  const JsonValue merged = save("ONE\ntwo\nthree\n", "ONE!\ntwo\nthree\n");
+  Expect(merged["text"].AsString() == "ONE!\ntwo\nTHREE\n" && ReadFile(note) == "ONE!\ntwo\nTHREE\n",
+         "a change elsewhere is merged and told: " + util::SerializeJson(merged));
+  fs::remove(note);
+  ExpectDone(save("ONE!\ntwo\nTHREE\n", "still mine\n"), "a note removed meanwhile is written again");
+  Expect(ReadFile(note) == "still mine\n", "with the text being edited");
+  Expect(!Call(mi_notes_save(files.notes, "../x.md", "", "x"))["ok"].AsBool() && !fs::exists(files.dir.path() / "x.md"),
+         "nothing outside the notes is written");
+}
+
+void TestASaveThatClashesKeepsBothTexts() {
+  Files files;
+  fs::create_directories(files.root / "Work");
+  const fs::path note = files.root / "Work" / "n.md";
+  std::vector<std::string> copies;
+  for (const char* mine : {"mine\n", "mine too\n"}) {
+    WriteFile(note, "theirs\n");
+    const JsonValue saved = Call(mi_notes_save(files.notes, "Work/n.md", "first\n", mine));
+    Expect(saved["text"].AsString() == "theirs\n" && ReadFile(note) == "theirs\n",
+           "the note holds the other text: " + util::SerializeJson(saved));
+    copies.push_back(saved["copy"].AsString());
+    Expect(ReadFile(files.root / copies.back()) == mine, "the copy holds this phone's");
+  }
+  Expect(copies[0].starts_with("Work/n (conflict, Test phone, ") && copies[0] != copies[1],
+         "named as sync names them: " + copies[0] + ", " + copies[1]);
+}
+
 void TestChangesMadeInTheAppReachTheHub() {
   PhoneNotes phone;
   phone.ChooseHub();
@@ -377,6 +413,8 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileNotes/ADeletedNoteGoesToRecentlyDeletedWithItsOwnAttachments", TestADeletedNoteGoesToRecentlyDeletedWithItsOwnAttachments);
   AddTest(tests, "MobileNotes/ANoteIsRenderedWithItsImagesAndTasks", TestANoteIsRenderedWithItsImagesAndTasks);
   AddTest(tests, "MobileNotes/ATaskIsTickedOnlyWhereItStillIs", TestATaskIsTickedOnlyWhereItStillIs);
+  AddTest(tests, "MobileNotes/ASaveMergesWhatChangedMeanwhile", TestASaveMergesWhatChangedMeanwhile);
+  AddTest(tests, "MobileNotes/ASaveThatClashesKeepsBothTexts", TestASaveThatClashesKeepsBothTexts);
   AddTest(tests, "MobileNotes/ChangesMadeInTheAppReachTheHub", TestChangesMadeInTheAppReachTheHub);
 }
 

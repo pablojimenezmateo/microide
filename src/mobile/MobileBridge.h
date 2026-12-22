@@ -43,8 +43,8 @@ MI_EXPORT char* mi_link_folders(MiLink* link);
 
 typedef struct MiNotes MiNotes;
 
-MI_EXPORT char* mi_notes_open(const char* files_dir, MiNotes** notes);
-MI_EXPORT char* mi_notes_link(MiNotes* notes, const char* hosts_path, const char* keys_dir, const char* device_name,
+MI_EXPORT char* mi_notes_open(const char* files_dir, const char* device_name, MiNotes** notes);
+MI_EXPORT char* mi_notes_link(MiNotes* notes, const char* hosts_path, const char* keys_dir,
                               MiTransform unwrap, void* unwrap_context);
 MI_EXPORT void mi_notes_close(MiNotes* notes);
 MI_EXPORT int mi_notes_wake_fd(MiNotes* notes);
@@ -61,6 +61,7 @@ MI_EXPORT char* mi_notes_rename(MiNotes* notes, const char* path, const char* ne
 MI_EXPORT char* mi_notes_move(MiNotes* notes, const char* path, const char* destination);
 MI_EXPORT char* mi_notes_delete(MiNotes* notes, const char* path);
 MI_EXPORT char* mi_notes_read(MiNotes* notes, const char* path);
+MI_EXPORT char* mi_notes_save(MiNotes* notes, const char* path, const char* base, const char* text);
 MI_EXPORT char* mi_notes_toggle_task(MiNotes* notes, const char* path, int line, const char* shown);
 
 MI_EXPORT void mi_free(char* text);

@@ -18,6 +18,7 @@ std::optional<std::string> MergeNoteTexts(const std::string& base, const std::st
                                           const std::string& hub);
 remote::MirrorSyncEngine::Settlement SettleReminderConflict(const remote::MirrorSyncEngine::ConflictSides& sides);
 remote::MirrorSyncEngine::Settlement SettleNoteConflict(const remote::MirrorSyncEngine::ConflictSides& sides);
+std::chrono::year_month_day LocalToday();
 std::string ConflictCopyName(std::string_view path, std::string_view machine, std::chrono::year_month_day day,
                              int attempt);
 remote::MirrorSyncEngine::Options NotesSyncOptions(std::string machine, std::filesystem::path notes_root,
