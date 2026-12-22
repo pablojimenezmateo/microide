@@ -361,9 +361,13 @@ void BuildDecoratedRow(DecoratedTextRow& row, const RowDecorationInput& in) {
       if (local_cells < 0.0f) {
         continue;
       }
-      const std::size_t local_visual = static_cast<std::size_t>(local_cells + 0.5f);
-      underline.rect.x +=
-          static_cast<float>(in.inlay.CellsInsertedBefore(local_visual)) * in.char_width;
+      const std::size_t first_cell = static_cast<std::size_t>(local_cells + 0.5f);
+      const std::size_t cells =
+          std::max<std::size_t>(1, static_cast<std::size_t>(underline.rect.w / in.char_width + 0.5f));
+      const std::size_t inserted_before = in.inlay.CellsInsertedBefore(first_cell);
+      const std::size_t inserted_through = in.inlay.CellsInsertedBefore(first_cell + cells - 1);
+      underline.rect.x += static_cast<float>(inserted_before) * in.char_width;
+      underline.rect.w += static_cast<float>(inserted_through - inserted_before) * in.char_width;
     }
   }
 }

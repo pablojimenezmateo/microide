@@ -523,6 +523,53 @@ void TestInlayHintsShiftRunsAndDrawGlyph() {
          "an underline right of the hint follows the shifted glyphs");
 }
 
+void TestAnUnderlineAcrossAnInlayHintReachesItsLastCharacter() {
+  oracle::EnsureDummyVideo();
+  oracle::OracleCanvas init_canvas(kCanvasWidth, kCanvasHeight);
+  render::TextRenderer text_renderer;
+  text_renderer.EnsureInitialized(init_canvas.renderer());
+  const float char_width = text_renderer.CharWidth();
+  const std::string text = "let x = 5;";
+  const LayoutLine layout = TextLayout::BuildVisibleLine(text, 0, 40, kTabSize);
+
+  std::vector<editor::InlineTextDecoration> inline_texts(1);
+  inline_texts.front().anchor_column = 5;
+  inline_texts.front().text = " i32";
+  std::vector<editor::InlayCellSpan> spans;
+  std::size_t total_cells = 0;
+  editor::BuildInlayRowSpans(inline_texts, &layout, nullptr, 0, 40, text_renderer, char_width, spans,
+                             &total_cells);
+
+  const auto underline_of = [&](std::uint32_t start, std::uint32_t end) {
+    std::vector<editor::TextStyleDecoration> text_styles(1);
+    text_styles.front().start_column = start;
+    text_styles.front().end_column = end;
+    text_styles.front().flags = editor::kDecorationUnderline;
+    RowDecorationInput input;
+    input.char_width = char_width;
+    input.line_height = 16.0f;
+    input.row_visual_end = 40;
+    input.text = text;
+    input.layout = &layout;
+    input.text_styles = text_styles;
+    input.inlay = editor::InlayRowDisplacement(spans);
+    input.inlay_inline_texts = inline_texts;
+    input.text_renderer = &text_renderer;
+    input.theme = &OracleTheme();
+    DecoratedTextRow row;
+    editor::BuildDecoratedRow(row, input);
+    Expect(row.underlines.size() == 1, "one underline emitted");
+    return row.underlines.front().rect;
+  };
+
+  const SDL_FRect across = underline_of(4, 9);
+  Expect(across.x == 4.0f * char_width, "the underline starts at its first character");
+  Expect(across.w == 9.0f * char_width, "and reaches its last character past the hint's cells");
+  const SDL_FRect before = underline_of(4, 5);
+  Expect(before.x == 4.0f * char_width && before.w == char_width,
+         "an underline that ends where the hint starts does not run under the hint");
+}
+
 void TestDiagnosticUnderlineCacheMatchesUncachedPath() {
   oracle::EnsureDummyVideo();
   oracle::OracleCanvas init_canvas(kCanvasWidth, kCanvasHeight);
@@ -609,6 +656,8 @@ void RegisterRowDecorationBuilderTests(std::vector<TestCase>& tests) {
           TestDiagnosticUnderlineCacheMatchesUncachedPath);
   AddTest(tests, "RowDecorationBuilder whole-line decorations span the line without its bytes",
           TestWholeLineDecorationsSpanTheLineWithoutItsBytes);
+  AddTest(tests, "RowDecorationBuilder/AnUnderlineAcrossAnInlayHintReachesItsLastCharacter",
+          TestAnUnderlineAcrossAnInlayHintReachesItsLastCharacter);
   AddTest(tests, "RowDecorationBuilder inlay hints shift runs and draw the glyph",
           TestInlayHintsShiftRunsAndDrawGlyph);
   AddTest(tests, "RowDecorationBuilder text-style underlines use the grid under a layout",
