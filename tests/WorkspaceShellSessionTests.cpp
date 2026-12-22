@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "project/FileWriteGate.h"
 #include "GitMergeConflictFixtures.h"
 
 #include "editor/TextBuffer.h"
@@ -1578,6 +1579,44 @@ void TestWorkspaceShellAnUnsavedDiffSideSurvivesASecondCrashBeforeItIsShown() {
     }
   }
   Expect(back, "the unsaved edit comes back, in a diff or an editor, from a restore not yet shown:" + seen);
+}
+
+void TestWorkspaceShellARestoredDiffSavedWhileItLoadsKeepsItsText() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path source = root / "a.txt";
+  WriteFile(source, "one\ntwo\n");
+  const std::filesystem::path home = temp_dir.path() / "home";
+  std::filesystem::create_directories(home);
+  ScopedEnvVar scoped_home("HOME", home.string());
+  ScopedAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home", temp_dir.path() / "xdg-config-home");
+  InitializeGitRepo(root);
+  CommitAll(root, "base", "base");
+  WriteFile(source, "one\ntwo changed\n");
+  {
+    WorkspaceShell shell;
+    WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+    Expect(WorkspaceShellTestAccess::OpenWorkingTreeComparison(shell, source, "HEAD", "HEAD"), "the diff opens");
+    WorkspaceShellTestAccess::SettleCompareLoads(shell);
+    auto& right = WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport;
+    right.MoveCursorTo(0, 0);
+    right.InsertText("kept ");
+    WorkspaceShellTestAccess::SaveSessionState(shell);
+  }
+  WorkspaceShell restored;
+  WorkspaceShellTestAccess::SetProjectRoot(restored, root);
+  Expect(WorkspaceShellTestAccess::RestoreSessionState(restored), "the session restores");
+  WorkspaceShellTestAccess::SetWindowSize(restored, 1280, 720);
+  SoftwareCanvas canvas{1280, 720};
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(restored, canvas.renderer());
+  auto& loading = WorkspaceShellTestAccess::ActiveCompare(restored);
+  Expect(loading.pending_load.armed() && loading.right_viewport.dirty(), "it loads, holding the unsaved text");
+  Expect(loading.right_viewport.Save(project::LocalFileWriteGate()), "which is saved before the load lands");
+  WorkspaceShellTestAccess::FlushPendingFileReads(restored);
+  const auto& loaded = WorkspaceShellTestAccess::ActiveCompare(restored);
+  Expect(!loaded.load_pending && !loaded.right_viewport.read_only() && loaded.right_viewport.path() == source &&
+             loaded.right_viewport.SerializeDocumentText() == "kept one\ntwo changed\n",
+         "the load leaves the saved text in the diff: " + loaded.right_viewport.SerializeDocumentText());
 }
 
 void TestWorkspaceShellRestoreSessionPreservesRenamedWorkingTreeCompareState() {
@@ -5446,6 +5485,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/ARestoredDiffReadsNothingUntilShown", TestWorkspaceShellARestoredDiffReadsNothingUntilShown);
   AddTest(tests, "WorkspaceShell/AnUnsavedDiffSideSurvivesASecondCrashBeforeItIsShown",
           TestWorkspaceShellAnUnsavedDiffSideSurvivesASecondCrashBeforeItIsShown);
+  AddTest(tests, "WorkspaceShell/ARestoredDiffSavedWhileItLoadsKeepsItsText",
+          TestWorkspaceShellARestoredDiffSavedWhileItLoadsKeepsItsText);
   AddTest(tests, "WorkspaceShell/RestoreSessionPreservesRenamedWorkingTreeCompareState",
           TestWorkspaceShellRestoreSessionPreservesRenamedWorkingTreeCompareState);
   AddTest(tests, "WorkspaceShell/RestoreClampsOutOfRangeSelectedLaunchConfig",

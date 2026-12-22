@@ -351,6 +351,10 @@ Quick Open; and a rail badge that no longer covers its icon.
 
 ### Fixed
 
+- **A diff keeps your text when it is saved while the diff is loading.** Saving
+  just as a diff was refreshed or restored could show a placeholder text in place
+  of the file until the next refresh, and Alt+O then opened nothing.
+
 - **A folder of a remote project opens on its host.** Opening a folder inside
   a remote project as a project of its own, by dropping it on the window for
   example, opened this machine's cached copy as a local project: its terminals

@@ -684,7 +684,9 @@ void DiffTabCoordinator::ApplyCompareTabLoad(const std::uint64_t id, const bool 
       compare.left_content = std::move(result.left);
       compare.build_options.left_exists = result.built_options.left_exists;
       compare.build_options.syntax = result.built_options.syntax;
-      if (right_held) {
+      const bool keeps_buffer = right_held || !result.model_built;
+      if (keeps_buffer) {
+        compare.right_viewport.SetReadOnly(false);
         compare.derived_fingerprint_valid = false;
       } else {
         compare.build_options.right_exists = result.built_options.right_exists;
@@ -697,7 +699,7 @@ void DiffTabCoordinator::ApplyCompareTabLoad(const std::uint64_t id, const bool 
         compare.review_files = std::move(*result.review_files);
         compare.review_file_index = IndexOfReviewFile(compare.review_files, compare.path, state_.root);
       }
-      compare.right_viewport.TraceBufferIo(right_held ? "compare-load-held" : "compare-load");
+      compare.right_viewport.TraceBufferIo(keeps_buffer ? "compare-load-held" : "compare-load");
       AdoptLiveBufferForCompareRightSide(state_.editor_groups, compare,
                                          &compare.right_viewport);
       util::InvokeIfSet(operations_.refresh_compare_tab_derived_state, compare);

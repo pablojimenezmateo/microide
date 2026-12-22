@@ -134,7 +134,7 @@ std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildCompareTabEntry(
   const std::filesystem::path right_source_path =
       (compare_tab.right_path.empty() ? normalized_path : compare_tab.right_path).lexically_normal();
   std::optional<TabEntry> rebuilt;
-  if (loaded != nullptr && loaded->has_model() && !compare_tab.right_viewport.dirty()) {
+  if (loaded != nullptr && loaded->model_built && !compare_tab.right_viewport.dirty()) {
     rebuilt = CompareTabFromLoad(normalized_path, compare_tab, *loaded);
     ApplyEditorPreferences(rebuilt->compare->right_viewport);
   } else if (std::optional<CompareSideTexts> sides =
@@ -557,8 +557,7 @@ void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab)
       compare_tab.derived_left_content != compare_tab.left_content ||
       compare_tab.derived_ignore_whitespace != ignore_whitespace ||
       compare_tab.derived_syntax != compare_tab.build_options.syntax;
-  if (model_stale && compare_tab.model.right_source != nullptr &&
-      DiffTabCoordinator::RebuildsOffTheMainThread(compare_tab)) {
+  if (model_stale && DiffTabCoordinator::RebuildsOffTheMainThread(compare_tab)) {
     (void)MakeDiffTabCoordinator().StartCompareModelBuild(compare_tab);
     model_stale = false;
   }
@@ -568,7 +567,7 @@ void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab)
     std::string right_content = compare_tab.right_viewport.SerializeDocumentText(right_line_ending);
     const bool windows_describe_model =
         !compare_tab.token_windows_stale && compare_tab.derived_fingerprint_valid &&
-        compare_tab.derived_syntax == compare_tab.build_options.syntax && compare_tab.model.right_source != nullptr;
+        compare_tab.derived_syntax == compare_tab.build_options.syntax;
     left_first_changed_line =
         windows_describe_model && compare_tab.derived_left_content == compare_tab.left_content
             ? std::numeric_limits<std::size_t>::max()

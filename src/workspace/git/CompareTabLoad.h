@@ -39,14 +39,13 @@ struct CompareTabLoadResult {
   bool left_ok = false;
   bool right_read = false;
   bool right_ok = false;
+  bool model_built = false;
   compare::CompareTextBuffer left = compare::EmptyCompareText();
   editor::TextViewport right;
   compare::CompareModel model;
   compare::CompareBuildOptions built_options;
   std::size_t left_line_count = 0;
   std::optional<ReviewFileList> review_files;
-
-  [[nodiscard]] bool has_model() const { return left_ok && right_ok && model.right_source != nullptr; }
 };
 
 TabEntry MakeCompareStandIn(CompareTabState state);

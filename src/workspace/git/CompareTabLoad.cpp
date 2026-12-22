@@ -152,6 +152,7 @@ void RunCompareTabLoad(const CompareTabLoadRequest& request, CompareTabLoadResul
       result.model, result.left,
       compare::MakeCompareText(result.right.SerializeDocumentText(result.right.line_ending())),
       result.built_options);
+  result.model_built = true;
 }
 
 void MarkCompareModelBuilt(CompareTabState& compare_tab, const compare::CompareBuildOptions& built,
