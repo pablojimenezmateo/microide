@@ -661,6 +661,7 @@ class TextViewport {
     DeleteWordBackward,
     DeleteWordForward,
   };
+  bool RefusesEdit();
   bool ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view insert_text,
                            bool record_undo,
                            const std::vector<std::string>* per_caret_insert = nullptr);

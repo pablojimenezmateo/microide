@@ -101,6 +101,38 @@ void TestEveryGroupOfEditsAtSeveralCaretsUndoes() {
   }
 }
 
+void TestAReadOnlyViewRefusesEditsAtSeveralCarets() {
+  const auto refuses = [](const char* what, auto&& place, auto&& edit) {
+    TextViewport viewport;
+    viewport.LoadContent("one two\none two\n", "/tmp/mc-read-only.cpp");
+    viewport.SetLanguageContractView(MakeCStyleContractView());
+    viewport.SetReadOnly(true);
+    place(viewport);
+    const std::uint64_t refused = viewport.refused_edits();
+    edit(viewport);
+    Expect(viewport.SerializeDocumentText() == "one two\none two\n" && !viewport.dirty(),
+           std::string(what) + " leaves a read-only view as it was");
+    Expect(viewport.refused_edits() > refused, std::string(what) + " counts as refused");
+  };
+  const auto two_carets = [](TextViewport& viewport) {
+    viewport.MoveCursorTo(0, 3);
+    viewport.SetSecondaryCarets({{1, 3}});
+  };
+  const auto selection = [](TextViewport& viewport) {
+    viewport.MoveCursorTo(0, 0);
+    viewport.MoveCursorTo(0, 3, true);
+  };
+  refuses("typing", two_carets, [](TextViewport& v) { v.InsertText("x"); });
+  refuses("typing a word", two_carets, [](TextViewport& v) { v.InsertText("xy"); });
+  refuses("a new line", two_carets, [](TextViewport& v) { v.InsertNewline(); });
+  refuses("backspace", two_carets, [](TextViewport& v) { v.Backspace(); });
+  refuses("deleting lines", two_carets, [](TextViewport& v) { (void)v.DeleteCurrentLine(); });
+  refuses("surrounding a selection", selection, [](TextViewport& v) { v.InsertText("("); });
+  refuses("replacing all", selection, [](TextViewport& v) {
+    (void)v.ReplaceAllRanges({SelectionRange{{0, 0}, {0, 3}}}, "1");
+  });
+}
+
 void TestDeletingLinesAtSeveralCaretsKeepsTheCaretInPlace() {
   TextViewport viewport;
   viewport.LoadContent("0\n1\n2\n3\n4\n5\n6\n7\n", "/tmp/mc-delete-lines.txt");
@@ -1583,6 +1615,8 @@ void RegisterEditorMultiCaretTests(std::vector<TestCase>& tests) {
           TestEveryGroupOfEditsAtSeveralCaretsUndoes);
   AddTest(tests, "EditorMultiCaret/AnEditInOnePaneRereadsTheHighlightingAnotherPaneChanged",
           TestAnEditInOnePaneRereadsTheHighlightingAnotherPaneChanged);
+  AddTest(tests, "EditorMultiCaret/AReadOnlyViewRefusesEditsAtSeveralCarets",
+          TestAReadOnlyViewRefusesEditsAtSeveralCarets);
   AddTest(tests, "EditorMultiCaret/DeletingLinesAtSeveralCaretsKeepsTheCaretInPlace",
           TestDeletingLinesAtSeveralCaretsKeepsTheCaretInPlace);
   AddTest(tests, "EditorMultiCaret/AnUndoneGroupThatWasSavedHalfwayIsUnsaved",

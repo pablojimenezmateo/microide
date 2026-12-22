@@ -147,6 +147,9 @@ bool TextViewport::ApplyMultiCaretDeleteForward(bool record_undo) {
 bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view insert_text,
                                        bool record_undo,
                                        const std::vector<std::string>* per_caret_insert) {
+  if (RefusesEdit()) {
+    return false;
+  }
   ClearLastAppliedEdit();
   EnsureDocument();
   if (document_->lines.empty()) {

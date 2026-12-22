@@ -16,7 +16,17 @@
 namespace microide::editor {
 
 
+bool TextViewport::RefusesEdit() {
+  if (read_only_) {
+    ++refused_edits_;
+  }
+  return read_only_;
+}
+
 void TextViewport::InsertCharacter(char character) {
+  if (RefusesEdit()) {
+    return;
+  }
   SyncCaretsIfDocumentChangedElsewhere();
 
   if (has_multiple_carets()) {
@@ -280,8 +290,7 @@ void TextViewport::DeleteForward() {
 }
 
 bool TextViewport::ApplyHistoryStep(bool redo) {
-  if (read_only_) {
-    ++refused_edits_;
+  if (RefusesEdit()) {
     return false;
   }
   SyncCaretsIfDocumentChangedElsewhere();
@@ -411,7 +420,7 @@ void TextViewport::CommitLineRangeEdit(std::size_t first_changed_line,
 
 std::optional<std::size_t> TextViewport::ReplaceAllRanges(
     const std::vector<SelectionRange>& matches, std::string_view replacement) {
-  if (matches.empty() || document_->lines.empty()) {
+  if (matches.empty() || document_->lines.empty() || RefusesEdit()) {
     return std::size_t{0};
   }
 
@@ -892,8 +901,7 @@ bool TextViewport::ApplyRangeEdit(const SelectionRange& range,
                                   std::string_view replacement,
                                   bool record_undo,
                                   CoalesceHint hint) {
-  if (read_only_) {
-    ++refused_edits_;
+  if (RefusesEdit()) {
     return false;
   }
   EnsureDocument();
@@ -923,8 +931,7 @@ bool TextViewport::ApplyRangeEdit(const SelectionRange& range,
 }
 
 bool TextViewport::SetLineEnding(LineEnding ending) {
-  if (read_only_) {
-    ++refused_edits_;
+  if (RefusesEdit()) {
     return false;
   }
   EnsureDocument();
@@ -953,8 +960,7 @@ bool TextViewport::ApplyLineEdit(std::size_t start_line,
                                  std::size_t end_line,
                                  LineBlob replacement,
                                  bool record_undo) {
-  if (read_only_) {
-    ++refused_edits_;
+  if (RefusesEdit()) {
     return false;
   }
   EnsureDocument();

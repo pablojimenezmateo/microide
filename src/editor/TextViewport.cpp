@@ -841,6 +841,9 @@ bool TextViewport::DeleteCurrentLine() {
     return false;
   }
   if (has_multiple_carets()) {
+    if (RefusesEdit()) {
+      return false;
+    }
     std::vector<std::size_t> lines_to_delete;
     lines_to_delete.reserve(secondary_carets_.size() + 1);
     AppendCaretLineVerbLines(&lines_to_delete);
