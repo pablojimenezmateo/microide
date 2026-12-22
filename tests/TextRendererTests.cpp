@@ -23,6 +23,7 @@
 #include "render/AsciiGlyphAtlas.h"
 #include "render/ClipStableLine.h"
 #include "render/DebugTextBackend.h"
+#include "render/DrawRecorder.h"
 #include "render/GlyphClusterAtlas.h"
 #include "render/SurfaceTextureCache.h"
 #include "render/GlyphSurfaceFormat.h"
@@ -2121,6 +2122,36 @@ void TestEditorViewRendererFoldGutterColumnClearsWideLineNumbers() {
          "fold marker should remain clear of the marker strip when line numbers are hidden");
 }
 
+void TestEditorViewRendererDrawsNoLineNumbersWhenTheyAreOff() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(220, 72);
+
+  microide::render::TextRenderer text_renderer;
+  TextRendererTestAccess::SetBackend(text_renderer, std::make_unique<CountingTextBackend>());
+  const microide::render::Theme theme = microide::render::MakeDefaultTheme();
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent("alpha\nbeta\ngamma\n", "/tmp/editor-line-numbers.txt");
+  const SDL_FRect rect{0.0f, 0.0f, 220.0f, 72.0f};
+  const microide::editor::EditorViewRenderer renderer;
+
+  const auto draws_text = [&](bool show_line_numbers, std::string_view text) {
+    std::vector<microide::render::RecordedDraw> draws;
+    {
+      const microide::render::DrawRecorder recorder(draws, true);
+      renderer.Render(canvas.renderer(), text_renderer, theme, viewport, rect, false, "", std::nullopt,
+                      std::nullopt, {}, nullptr, false, false, false, nullptr, nullptr, nullptr,
+                      show_line_numbers);
+    }
+    return std::ranges::any_of(draws, [text](const microide::render::RecordedDraw& draw) {
+      return draw.what.starts_with(std::string(text) + " at ");
+    });
+  };
+
+  Expect(draws_text(true, "2"), "the second row draws its number when line numbers are on");
+  Expect(draws_text(false, "beta"), "the rows are drawn when line numbers are off");
+  Expect(!draws_text(false, "2"), "no row draws a number when line numbers are off");
+}
+
 void TestEditorViewRendererPaintsFoldGutterMarkers() {
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(220, 72);
@@ -3725,6 +3756,9 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
   AddTest(tests,
           "TextRenderer editor view fold gutter column clears wide line numbers",
           TestEditorViewRendererFoldGutterColumnClearsWideLineNumbers);
+  AddTest(tests,
+          "TextRenderer editor view draws no line numbers when they are off",
+          TestEditorViewRendererDrawsNoLineNumbersWhenTheyAreOff);
   AddTest(tests,
           "TextRenderer editor view paints fold gutter markers",
           TestEditorViewRendererPaintsFoldGutterMarkers);

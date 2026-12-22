@@ -28,6 +28,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Quitting asks before it drops an edit the session cannot keep.** Unsaved text
   comes back at the next start, but a file over 64 MB is left out of what is
   stored, and a full disk stores nothing: both were lost without a question.
+- **Turning line numbers off hides them.** The gutter got narrower, but the
+  numbers were still drawn in it.
 - **A breakpoint stays with its line when you press Enter in front of it.** It
   stayed behind on the new empty line.
 - **Restart restarts the session you are looking at.** With several sessions it

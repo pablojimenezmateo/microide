@@ -987,7 +987,7 @@ void EditorViewRenderer::RunRows(SDL_Renderer* renderer, const RowsArgs& args,
                                           .collapsed = (*fold_gutter_marks)[fold_gutter_mark_index].collapsed};
       ++fold_gutter_mark_index;
     }
-    if (IsLogicalLineHead(soft_wrap, row_meta.visual_start)) {
+    if (show_line_numbers && IsLogicalLineHead(soft_wrap, row_meta.visual_start)) {
       const auto [end, _] = std::to_chars(line_number_buf, line_number_buf + sizeof(line_number_buf),
                                           line_index + 1);
       record.number = EditorRowRecord::Number{};
