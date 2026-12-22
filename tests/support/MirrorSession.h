@@ -88,6 +88,14 @@ struct MirrorSession {
     engine->Flush();
   }
 
+  void Settle() {
+    Expect(WaitUntil([&]() {
+             engine->Flush();
+             return !engine->status().Busy();
+           }, std::chrono::seconds(30)),
+           "the engine finishes what it was asked and what followed from it");
+  }
+
   std::filesystem::path Tree(std::string_view path) const {
     return mirror_dir / "tree" / std::string(path);
   }

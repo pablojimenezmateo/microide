@@ -3,16 +3,13 @@ tests/ApplicationTests.cpp	3
 tests/ControlSocketServerTests.cpp	2
 tests/FileIndexWatcherTests.cpp	3
 tests/FileWriteGateTests.cpp	2
-tests/FilesystemTests.cpp	2
 tests/GitServiceTests.cpp	1
 tests/MirrorFaultMatrixTests.cpp	1
-tests/MirrorSyncEngineTests.cpp	7
 tests/MobileSshTests.cpp	3
 tests/MobileTerminalTests.cpp	1
 tests/NotesPlaceWatchTests.cpp	2
 tests/NotesSyncLinkTests.cpp	5
 tests/NotesSyncShellTests.cpp	3
-tests/OpenFileWatcherTests.cpp	3
 tests/PersistedRecordWriteQueueTests.cpp	1
 tests/QaFlowRegressionTests.cpp	1
 tests/RemoteFrameTransportTests.cpp	2
@@ -32,6 +29,6 @@ tests/StringUtilTests.cpp	1
 tests/SubprocessTests.cpp	1
 tests/TestSupportTests.cpp	4
 tests/WorkspaceShellCompareTests.cpp	1
-tests/WorkspaceShellPluginTests.cpp	4
+tests/WorkspaceShellPluginTests.cpp	3
 tests/WorkspaceTreeTests.cpp	1
 tests/support/FaultRelay.h	1

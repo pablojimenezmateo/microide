@@ -235,7 +235,6 @@ void TestFileWatcherWakeCallbackSignalsNestedChanges() {
     condition.notify_one();
   });
   watcher.SetRoots({root});
-  std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
   WriteFile(root / "reloadable" / "init.lua", "return 1\n");
 
@@ -266,7 +265,6 @@ void TestFileWatcherNativeWakeDoesNotForceZeroDelayPoll() {
     condition.notify_one();
   });
   watcher.SetRoots({root});
-  std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
   WriteFile(root / "reloadable" / "init.lua", "return 1\n");
 

@@ -483,8 +483,7 @@ void TestMirrorAnEditToAFileTheHostCannotReadWaitsUntilItCan() {
     session.engine->RescanLocalAndSync();
     session.engine->Flush();
   }
-  std::this_thread::sleep_for(std::chrono::seconds(1));
-  session.engine->Flush();
+  session.Settle();
   const std::uint64_t writes = writes_counted();
   std::filesystem::permissions(session.host / "secret.txt", std::filesystem::perms::owner_all);
   const remote::MirrorStore::Entry* entry = session.store->Find("secret.txt");
@@ -1306,9 +1305,7 @@ void TestMirrorAFileRewrittenBetweenTheListingAndItsFetchLandsWithoutAnotherList
              },
              std::chrono::seconds(30)),
          "the rewritten content lands");
-  session.engine->Flush();
-  std::this_thread::sleep_for(std::chrono::milliseconds(500));
-  session.engine->Flush();
+  session.Settle();
   const std::uint64_t manifests = manifests_counted();
   const std::uint64_t reads = reads_counted();
   Expect(manifests == 1 && reads == 1, "the plan's own fetch lands what the host served, with no further listing: " +
@@ -1336,8 +1333,7 @@ void TestMirrorAHostListingContentItDoesNotServeCostsOnePullPerSyncAsked() {
     Expect(WaitFor([&]() { return !session.engine->status().syncing; }, std::chrono::seconds(30)),
            "the sync asked settles");
   }
-  std::this_thread::sleep_for(std::chrono::seconds(1));
-  session.engine->Flush();
+  session.Settle();
   const std::uint64_t manifests = manifests_counted();
   const std::uint64_t reads = reads_counted();
   Expect(manifests == kSyncsAsked && reads == kSyncsAsked,
@@ -1351,12 +1347,6 @@ void TestMirrorAHostListingContentItDoesNotServeCostsOnePullPerSyncAsked() {
 }
 
 
-void SettleEngine(MirrorSession& session) {
-  session.engine->Flush();
-  std::this_thread::sleep_for(std::chrono::milliseconds(300));
-  session.engine->Flush();
-}
-
 void TestMirrorAWakeFromAPulledWriteListsNothingMore() {
   MirrorSession session;
   WriteFile(session.host / "x.md", "on the host\n");
@@ -1369,7 +1359,7 @@ void TestMirrorAWakeFromAPulledWriteListsNothingMore() {
   const CounterDelta manifests_counted(util::PerfCounterId::RemoteManifestFetches);
   session.engine->RescanLocalAndSync();
   Expect(WaitFor([&]() { return landings.load() > 0; }, std::chrono::seconds(30)), "the host's file lands");
-  SettleEngine(session);
+  session.Settle();
   session.on_materialized = {};
   const std::uint64_t manifests = manifests_counted();
   Expect(manifests == 1, "the wake the pulled write causes finds nothing changed here and lists nothing: " +
@@ -1394,7 +1384,7 @@ void TestMirrorAWakeAfterAPullOfMisreportedContentListsNoMore() {
   const CounterDelta manifests_counted(util::PerfCounterId::RemoteManifestFetches);
   session.engine->RescanLocalAndSync();
   Expect(WaitFor([&]() { return landings.load() > 0; }, std::chrono::seconds(30)), "the served content lands");
-  std::this_thread::sleep_for(std::chrono::seconds(2));
+  session.Settle();
   wake_on_landing = false;
   const std::uint64_t manifests = manifests_counted();
   const std::size_t landed = landings.load();
@@ -1402,7 +1392,7 @@ void TestMirrorAWakeAfterAPullOfMisreportedContentListsNoMore() {
   session.on_materialized = {};
   Expect(manifests == 1 && landed == 1,
          "with a host that lists a hash it does not serve, the listings stop once the pull has landed: " +
-             std::to_string(manifests) + " listings and " + std::to_string(landed) + " landings in 2 s");
+             std::to_string(manifests) + " listings and " + std::to_string(landed) + " landings");
 }
 
 void TestMirrorAWakeSyncsWorkDoneHereAndOnlyThat() {
@@ -1416,7 +1406,7 @@ void TestMirrorAWakeSyncsWorkDoneHereAndOnlyThat() {
   const auto wake = [&]() {
     const CounterDelta fetched(util::PerfCounterId::RemoteManifestFetches);
     session.engine->RescanLocal();
-    SettleEngine(session);
+    session.Settle();
     return fetched();
   };
   Expect(wake() == 0, "a wake with nothing changed here lists nothing");
@@ -1473,7 +1463,7 @@ void TestMirrorWakesDuringASyncCostOneRescanAfterItAndKeepAnEditMadeMeanwhile() 
   Expect(WaitFor([&]() { return ReadFile(session.host / "edited.md") == "edited here while the pulls land\n"; },
                  std::chrono::seconds(10)),
          "the edit made here while the pulls landed reaches the host with no wake after the sync");
-  SettleEngine(session);
+  session.Settle();
   session.on_materialized = {};
   const std::uint64_t rescans = rescans_counted();
   Expect(landings.load() > 10 && rescans >= 1 && rescans <= 2,
@@ -1488,11 +1478,11 @@ void TestMirrorAWakeBeforeASweepingSyncLeavesTheSweepToIt() {
   WriteFile(session.Tree("here.md"), "made here before the first sync\n");
   const CounterDelta manifests_counted(util::PerfCounterId::RemoteManifestFetches);
   session.engine->RescanLocal();
-  SettleEngine(session);
+  session.Settle();
   Expect(manifests_counted() == 0, "a wake before the first sync lists nothing: the first sync sweeps");
   session.engine->RescanLocalAndSync();
   session.engine->RescanLocal();
-  SettleEngine(session);
+  session.Settle();
   const std::uint64_t manifests = manifests_counted();
   Expect(manifests == 1 && ReadFile(session.host / "here.md") == "made here before the first sync\n" &&
              std::filesystem::exists(session.Tree("x.md")),
@@ -2327,9 +2317,10 @@ void TestMirrorFollowsTheHostWatch() {
 
   WriteFile(session.Tree("a.txt"), "three\n");
   session.engine->NotifyLocalWrite("a.txt");
-  session.engine->Flush();
-  std::this_thread::sleep_for(std::chrono::milliseconds(600));
-  session.engine->Flush();
+  WriteFile(session.host / "after.txt", "after\n");
+  Expect(WaitFor([&] { return std::filesystem::exists(session.Tree("after.txt")); }, std::chrono::seconds(30)),
+         "a host change made after our push reaches the mirror");
+  session.Settle();
   Expect(ReadFile(session.Tree("a.txt")) == "three\n" &&
              session.engine->StateOf("a.txt") == ContentState::Current,
          "our own push echoed by the watch is current, not a change");
@@ -2451,8 +2442,10 @@ void TestMirrorHoldsAMassDeleteTheRepositoryDidNotExplain() {
              std::chrono::seconds(10)),
          [&] { return "removed with no HEAD move, the delete is held: " +
              std::to_string(session.engine->status().held_deletes); });
-  std::this_thread::sleep_for(std::chrono::milliseconds(1500));
-  session.engine->Flush();
+  WriteFile(session.host / "after.txt", "after\n");
+  Expect(WaitFor([&] { return std::filesystem::exists(session.Tree("after.txt")); }, std::chrono::seconds(30)),
+         "a host change made after the deletes reaches the mirror");
+  session.Settle();
   Expect(session.engine->status().held_deletes == 140 && std::filesystem::exists(session.Tree("f0")),
          "and stays held");
 

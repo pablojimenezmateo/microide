@@ -134,11 +134,8 @@ void TestOpenFileWatcherFollowsADeepDirectoryBackDown() {
   OpenFileWatcher watcher(reports.Callback());
   watcher.SetFiles(5, {file});
   std::filesystem::create_directory(top);
-  std::this_thread::sleep_for(std::chrono::milliseconds(50));
   std::filesystem::create_directory(top / "b");
-  std::this_thread::sleep_for(std::chrono::milliseconds(50));
   std::filesystem::create_directory(top / "b" / "c");
-  std::this_thread::sleep_for(std::chrono::milliseconds(50));
   WriteFile(file, "here\n");
   Expect(reports.WaitFor(file), "the file is reported once its directory exists");
 }

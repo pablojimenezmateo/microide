@@ -7506,15 +7506,9 @@ return ide.plugin({
          "reactor.poke should dispatch and edit the buffer");
   WorkspaceShellTestAccess::SamplePluginEditorEvents(shell);
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(180));
-  bool dispatched = false;
-  for (int attempt = 0; attempt < 5 && !dispatched; ++attempt) {
-    dispatched = WorkspaceShellTestAccess::DispatchDuePluginEditorEvents(shell);
-    if (!dispatched) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(40));
-    }
-  }
-  Expect(dispatched, "a settled edit should dispatch a debounced on_buffer_change");
+  Expect(WaitUntil([&] { return WorkspaceShellTestAccess::DispatchDuePluginEditorEvents(shell); },
+                   std::chrono::seconds(10)),
+         "a settled edit should dispatch a debounced on_buffer_change");
   const auto& messages = WorkspaceShellTestAccess::PluginMessages(shell);
   Expect(!messages.empty() && messages.back().rfind("reactor: changed:", 0) == 0,
          "the plugin should receive on_buffer_change after the debounce window");
