@@ -28,6 +28,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Quitting asks before it drops an edit the session cannot keep.** Unsaved text
   comes back at the next start, but a file over 64 MB is left out of what is
   stored, and a full disk stores nothing: both were lost without a question.
+- **A merge result of one line can be saved.** When the file had no line
+  break, saving could be refused because its line endings "differ".
 - **Highlighting is right in both panes of a split file.** After an edit in one
   pane, an edit further down in the other kept colours from before the first.
 - **Deleting lines at several carets keeps the caret in its place.** It moved

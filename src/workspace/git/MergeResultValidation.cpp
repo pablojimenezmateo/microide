@@ -145,7 +145,8 @@ MergeValidationResult ValidateMergeResult(const MergeValidationRequest& request)
     return std::move(*stale);
   }
 
-  if (merge_tab.persisted_output_baseline.has_value()) {
+  if (merge_tab.persisted_output_baseline.has_value() &&
+      merge_tab.persisted_output_baseline->find_first_of("\r\n") != std::string::npos) {
     const auto baseline_ending = util::DetectLineEnding(*merge_tab.persisted_output_baseline);
     if (baseline_ending != merge_tab.result_line_ending) {
       return MergeValidationResult{

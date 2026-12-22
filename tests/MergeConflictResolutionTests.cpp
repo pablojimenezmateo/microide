@@ -469,6 +469,30 @@ void TestIdenticalRewriteDoesNotBlockMarkResolved() {
          "a moved tick over byte-identical content must not block Mark Resolved");
 }
 
+void TestAResultWithoutALineBreakHasNoLineEndingToDiffer() {
+  const auto validate = [](const std::string& resolved) {
+    TemporaryDirectory temp_dir;
+    const std::filesystem::path result_path = temp_dir.path() / "resolved.txt";
+    WriteFile(result_path, resolved);
+    MergeTabState merge_tab;
+    merge_tab.result_line_ending = microide::util::LineEnding::CRLF;
+    merge_tab.result_viewport.LoadContent(resolved, {}, merge_tab.result_line_ending);
+    merge_tab.result_viewport.SetDirty(false);
+    merge_tab.output_path = result_path;
+    merge_tab.persisted_output_baseline = resolved;
+    merge_tab.disk_result_tick = 1;
+    return ValidateMergeResult(MergeValidationRequest{
+        .merge_tab = merge_tab,
+        .project_root = {},
+        .result_should_exist = true,
+    });
+  };
+  Expect(validate("one line").ok, "a result of one line without a line break can be marked resolved");
+  Expect(validate("two\r\nlines\r\n").ok, "as can one with the endings the file was opened with");
+  Expect(validate("two\nlines\n").issue == MergeValidationIssue::LineEndingMismatch,
+         "a result whose line breaks changed cannot");
+}
+
 void TestRealExternalEditStillBlocksMarkResolved() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path result_path = temp_dir.path() / "resolved.txt";
@@ -714,6 +738,8 @@ void RegisterMergeConflictResolutionTests(std::vector<TestCase>& tests) {
           TestMergeStatusNamesTheConflictTheUnresolvedCountAndTheFiles);
   AddTest(tests, "MergeConflict/IdenticalRewriteDoesNotBlockMarkResolved",
           TestIdenticalRewriteDoesNotBlockMarkResolved);
+  AddTest(tests, "MergeConflict/AResultWithoutALineBreakHasNoLineEndingToDiffer",
+          TestAResultWithoutALineBreakHasNoLineEndingToDiffer);
   AddTest(tests, "MergeConflict/RealExternalEditStillBlocksMarkResolved",
           TestRealExternalEditStillBlocksMarkResolved);
   AddTest(tests, "MergeConflict/FileDirectoryConflictClassification",
