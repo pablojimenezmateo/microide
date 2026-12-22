@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -100,7 +101,7 @@ fun NoteScreen(notes: NotesPlace, path: String) {
 
 @Composable
 fun NoteBlocks(blocks: List<NoteBlock>, onToggle: (NoteBlock) -> Unit) {
-    LazyColumn(Modifier.padding(horizontal = GapL), verticalArrangement = Arrangement.spacedBy(GapM)) {
+    LazyColumn(contentPadding = PaddingValues(GapL), verticalArrangement = Arrangement.spacedBy(GapM)) {
         if (blocks.isEmpty()) {
             item { Line("This note is empty.", Tone.Muted) }
         }
