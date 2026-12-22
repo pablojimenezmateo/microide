@@ -1,3 +1,4 @@
+#include "ScriptedProcessLauncher.h"
 #include "TestSupport.h"
 #include "support/MockDapAdapter.h"
 
@@ -24,6 +25,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <signal.h>
 #include <string>
@@ -2038,6 +2040,30 @@ void TestDebugExecutionViewPanelRowDispatch() {
          "Clear drops the stop-scoped frames/threads/state");
 }
 
+void TestASessionThatEndsByItselfLeavesNoVerification() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+  microide::workspace::WorkspaceContext context;
+  context.current_project_state.root = temp_dir.path();
+  editor::BreakpointStore& store = context.current_project_state.breakpoint_store;
+  const std::filesystem::path file = temp_dir.path() / "main.py";
+  store.Set(file, 3);
+  microide::workspace::DebugService service;
+  service.Configure(context, {});
+  DapManager& manager = service.CurrentDapManager();
+  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "config_done"));
+  LaunchConfig config;
+  config.type = "mock";
+  config.request = "launch";
+  Expect(service.StartDebugging(config), "the session starts");
+  Expect(WaitUntil([&]() { return manager.SessionCount() == 0; },
+             kAdapterHangCeiling, std::chrono::milliseconds(5), [&]() { service.ConsumeDapCallbacks(); }),
+         "the program runs to its end");
+  Expect((*store.FindByPath(file))[0].adapter_id == 0 && !(*store.FindByPath(file))[0].verified,
+         "no breakpoint keeps an answer of the adapter that is gone");
+}
+
 void TestDebugManagerMultipleConcurrentSessions() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
@@ -2815,23 +2841,13 @@ void TestDebugServiceBreakpointVerificationStaysAtRequestedLine() {
   config.request = "launch";
   Expect(service.StartDebugging(config), "the session should start");
 
-  const auto both_verified = [&]() {
-    const auto* v = context.current_project_state.breakpoint_store.FindByPath(bp_path);
-    if (v == nullptr || v->size() != 2) {
-      return false;
-    }
-    return (*v)[0].verified && (*v)[1].verified;
+  const auto stopped = [&]() {
+    const DebugSession* session = service.CurrentDapManager().ActiveSession();
+    return session != nullptr && session->CurrentState() == DebugSession::State::Stopped;
   };
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(4000);
-  while (std::chrono::steady_clock::now() < deadline && !both_verified()) {
-    service.ConsumeDapCallbacks();
-    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  }
-  Expect(both_verified(), "both breakpoints should verify from the setBreakpoints response");
-  for (int i = 0; i < 25; ++i) {
-    service.ConsumeDapCallbacks();
-    std::this_thread::sleep_for(std::chrono::milliseconds(2));
-  }
+  Expect(WaitUntil(stopped, kAdapterHangCeiling, std::chrono::milliseconds(5),
+                   [&]() { service.ConsumeDapCallbacks(); }),
+         "the program stops, after the response and the event about its breakpoints");
 
   const auto* bps = context.current_project_state.breakpoint_store.FindByPath(bp_path);
   Expect(bps != nullptr && bps->size() == 2, "both breakpoints remain, none added/dropped");
@@ -3085,6 +3101,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestDebugExecutionViewPanelRowDispatch);
   AddTest(tests, "DebugService/ManagerMultipleConcurrentSessions",
           TestDebugManagerMultipleConcurrentSessions);
+  AddTest(tests, "DebugService/ASessionThatEndsByItselfLeavesNoVerification",
+          TestASessionThatEndsByItselfLeavesNoVerification);
   AddTest(tests, "DebugService/ManagerReplaceActiveSession",
           TestDebugManagerReplaceActiveSession);
 }

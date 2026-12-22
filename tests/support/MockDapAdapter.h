@@ -49,7 +49,7 @@ thread_started = False
 reverse_late = (mode == "reverse_late")
 stop_on_config = mode in ("stop", "variables", "evaluate", "restart", "threads", "exception",
                           "thread_event", "function", "reverse", "reverse_late", "stale_stack",
-                          "partial_continue", "stop_no_thread", "reject_resume")
+                          "partial_continue", "stop_no_thread", "reject_resume", "relocate")
 # `stale_stack`: hold the first stackTrace response until a resume arrives, then
 # flush it late so the host must drop the stale stopped view (session Running).
 stale_stack = (mode == "stale_stack")

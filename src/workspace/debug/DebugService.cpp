@@ -66,6 +66,10 @@ void DebugService::ConsumeDapCallbacks() {
         ended_console_ids_.push_back(pruned.id);
       }
     }
+    if (manager.SessionCount() == 0) {
+      ResetAdapterBreakpointState();
+      SyncBreakpointsPanel();
+    }
     if (manager.ActiveSessionId() != active_before) {
       ClearTransientDebugViews();
       if (DebugSession* active = manager.ActiveSession(); active != nullptr) {
