@@ -1232,7 +1232,9 @@ void TextViewport::InvalidateDerivedCaches(InvalidationReason reason, std::size_
       splice.has_value() ? splice->edit_column : TextLayoutCache::kNoEditColumn,
       document_->content_revision - 1, document_->content_revision);
 
-  if (safe_start == 0) {
+  const bool highlighting_followed_the_document =
+      highlight_state_content_revision_ + 1 == document_->content_revision;
+  if (safe_start == 0 || !highlighting_followed_the_document) {
     layout_cache_.InvalidateVisibleLineCacheFrom(0, document_->content_revision);
     DropHighlightTokenCache();
     initial_highlight_state_.reset();

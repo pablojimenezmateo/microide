@@ -111,6 +111,23 @@ void TestDeletingLinesAtSeveralCaretsKeepsTheCaretInPlace() {
          "the caret is on the line that followed its own, got " + viewport.lines()[viewport.cursor_line()]);
 }
 
+void TestAnEditInOnePaneRereadsTheHighlightingAnotherPaneChanged() {
+  TextViewport left;
+  left.LoadContent("int a;\nint b;\nint c;\nint d;\n", "/tmp/shared-highlight.cpp");
+  TextViewport right = left;
+  Expect(right.SharesDocumentWith(left), "the copy shows the same document");
+  const auto in_comment = [](const TextViewport& view) {
+    return view.HighlightedLineTokens(2).front() == microide::editor::SyntaxTokenKind::Comment;
+  };
+  Expect(!in_comment(left), "the line starts as code");
+  right.MoveCursorTo(1, 0);
+  right.InsertText("/*x");
+  left.MoveCursorTo(3, 0);
+  left.InsertText("yz");
+  Expect(in_comment(right), "a comment opened above the line covers it");
+  Expect(in_comment(left), "in the other pane too, which has edited below since");
+}
+
 void TestMultiCaretSplitBracesAtEveryCaret() {
   TextViewport viewport;
   viewport.LoadContent("foo() {}\nfoo() {}", "/tmp/mc-split-braces.cpp");
@@ -1547,6 +1564,8 @@ void RegisterEditorMultiCaretTests(std::vector<TestCase>& tests) {
           TestAnEditAtSeveralCaretsUndoesInsideAGroup);
   AddTest(tests, "EditorMultiCaret/EveryGroupOfEditsAtSeveralCaretsUndoes",
           TestEveryGroupOfEditsAtSeveralCaretsUndoes);
+  AddTest(tests, "EditorMultiCaret/AnEditInOnePaneRereadsTheHighlightingAnotherPaneChanged",
+          TestAnEditInOnePaneRereadsTheHighlightingAnotherPaneChanged);
   AddTest(tests, "EditorMultiCaret/DeletingLinesAtSeveralCaretsKeepsTheCaretInPlace",
           TestDeletingLinesAtSeveralCaretsKeepsTheCaretInPlace);
 }
