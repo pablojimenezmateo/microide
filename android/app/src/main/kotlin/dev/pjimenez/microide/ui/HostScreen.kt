@@ -144,6 +144,11 @@ private fun HostCheck(bridge: Bridge, keys: KeyRing, id: String, unlock: suspend
     })
 }
 
+private fun mayDo(kind: KeyKind): String = when (kind) {
+    KeyKind.Terminal -> "which opens terminals"
+    KeyKind.Background -> "which only syncs notes"
+}
+
 @Composable
 private fun CheckResult(state: CheckState, onTrust: (HostKeyRefusal, KeyKind) -> Unit) {
     when (state) {
@@ -154,7 +159,7 @@ private fun CheckResult(state: CheckState, onTrust: (HostKeyRefusal, KeyKind) ->
             val check = state.check
             val refusal = check.hostKey
             when {
-                check.ready -> Line("Ready: microide ${check.release}, protocol ${check.protocol}, with the ${state.kind.wire} key.", Tone.Ready)
+                check.ready -> Line("Ready: microide ${check.release}, protocol ${check.protocol}, with the ${state.kind.wire} key, ${mayDo(state.kind)}.", Tone.Ready)
                 refusal != null && refusal.pinned.isEmpty() -> {
                     Line("First connection to ${hopName(refusal.hop)}. It offers this key:")
                     CodeBlock(refusal.offered)

@@ -572,7 +572,9 @@ stay the same.
   So the server never runs git in the notes hub, and a background link may not
   write, create, rename or delete a path with a `.git` component, which would
   otherwise wait for the next git the user or the desktop runs there.
-- The hello's capabilities say what the link offers: `tree` and `watch` only.
+- The hello's capabilities say what the link offers: `tree` and `watch` only. The key
+  check reads them. It asks for a plain attach with the background key too: asking
+  for the scope itself would hide a line that lacks the forced command.
 
 ## The link that is given its stream (3.2)
 

@@ -25,7 +25,7 @@
 #include "project/remote/RemoteConnection.h"
 #include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteServerClient.h"
-#include "project/remote/RemoteServerCommand.h"
+#include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteStreamLink.h"
 #include "util/JsonValue.h"
 #include "util/Sha256.h"
@@ -417,9 +417,9 @@ char* mi_key_check(const char* hosts_path, const char* keys_dir, const char* hos
   if (!key.has_value()) {
     return Refuse(error);
   }
-  const std::string command =
-      microide::project::remote::ServerChainCommand(Text(kind) == "background" ? mobile::kBackgroundAttach : "attach");
-  const mobile::KeyCheckResult result = mobile::CheckKey(*host, *key, command, MICROIDE_VERSION);
+  const auto expected = Text(kind) == "background" ? microide::project::remote::LinkScope::Background
+                                                   : microide::project::remote::LinkScope::Full;
+  const mobile::KeyCheckResult result = mobile::CheckKey(*host, *key, expected, MICROIDE_VERSION);
   JsonObject fields{{"outcome", std::string(mobile::KeyCheckOutcomeName(result.outcome))},
                     {"ready", result.outcome == mobile::KeyCheckOutcome::Ready},
                     {"message", result.message},

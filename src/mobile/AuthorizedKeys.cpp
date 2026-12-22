@@ -12,6 +12,7 @@ namespace {
 constexpr std::string_view kEd25519Prefix = "ssh-ed25519 ";
 constexpr std::size_t kEd25519KeyBase64Digits = 68;
 constexpr std::size_t kMaxDeviceNameBytes = 40;
+constexpr std::string_view kBackgroundAttach = "attach --scope background";
 constexpr std::string_view kRefusedCommand = "exit 1";
 
 bool IsBase64Digit(char c) {

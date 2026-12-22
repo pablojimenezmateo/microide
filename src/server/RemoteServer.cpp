@@ -59,8 +59,8 @@ std::vector<std::string> OfferedCapabilities(remote::LinkScope scope) {
   if (scope == remote::LinkScope::Background) {
     return {"tree", "watch"};
   }
-  return {"proc", "term", "tree", "watch", std::string(remote::method::kUploadCapability),
-          std::string(remote::method::kStateCapability)};
+  return {"proc", std::string(remote::kTerminalCapability), "tree", "watch",
+          std::string(remote::method::kUploadCapability), std::string(remote::method::kStateCapability)};
 }
 
 std::optional<remote::NamedRoot> ResolveNamedRoot(std::string_view name, std::string* error) {

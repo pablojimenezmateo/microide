@@ -1,9 +1,11 @@
 #include "mobile/KeyCheck.h"
 
+#include <algorithm>
 #include <memory>
 #include <variant>
 
 #include "project/remote/RemoteServerClient.h"
+#include "project/remote/RemoteServerCommand.h"
 
 namespace microide::mobile {
 
@@ -46,11 +48,29 @@ KeyCheckOutcome FromAttach(project::remote::AttachOutcome outcome) {
   return KeyCheckOutcome::Failed;
 }
 
+project::remote::LinkScope ScopeOf(const project::remote::HelloReply& hello) {
+  return std::ranges::find(hello.capabilities, project::remote::kTerminalCapability) ==
+                 hello.capabilities.end()
+             ? project::remote::LinkScope::Background
+             : project::remote::LinkScope::Full;
 }
+
+std::string_view WrongScopeMessage(project::remote::LinkScope expected) {
+  return expected == project::remote::LinkScope::Background
+             ? "The host does not limit the background key: it can open terminals. Replace its line in "
+               "authorized_keys with the one shown here."
+             : "The host limits the terminal key to notes. Replace its line in authorized_keys with the one shown "
+               "here.";
+}
+
+}
+
 std::string_view KeyCheckOutcomeName(KeyCheckOutcome outcome) {
   switch (outcome) {
     case KeyCheckOutcome::Ready:
       return "ready";
+    case KeyCheckOutcome::WrongScope:
+      return "wrong-scope";
     case KeyCheckOutcome::HostKeyRefused:
       return "host-key-refused";
     case KeyCheckOutcome::KeyRefused:
@@ -67,10 +87,10 @@ std::string_view KeyCheckOutcomeName(KeyCheckOutcome outcome) {
   return "failed";
 }
 
-KeyCheckResult CheckKey(const Host& host, const SecretBytes& private_key, std::string_view command,
+KeyCheckResult CheckKey(const Host& host, const SecretBytes& private_key, project::remote::LinkScope expected,
                         std::string_view release) {
-  auto opened =
-      OpenExecStream(host, private_key, command, kOpenBudget, std::make_shared<project::remote::StreamCancel>());
+  auto opened = OpenExecStream(host, private_key, project::remote::ServerChainCommand("attach"), kOpenBudget,
+                               std::make_shared<project::remote::StreamCancel>());
   if (SshFailure* failure = std::get_if<SshFailure>(&opened)) {
     return FromFailure(std::move(*failure));
   }
@@ -84,6 +104,10 @@ KeyCheckResult CheckKey(const Host& host, const SecretBytes& private_key, std::s
   }
   result.protocol = attach.client->hello().protocol;
   result.release = attach.client->hello().release;
+  if (ScopeOf(attach.client->hello()) != expected) {
+    result.outcome = KeyCheckOutcome::WrongScope;
+    result.message = WrongScopeMessage(expected);
+  }
   attach.client.reset();
   result.exit = stream->WaitForExit(kExitWait);
   return result;

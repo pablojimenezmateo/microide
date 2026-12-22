@@ -8,10 +8,20 @@
 #include "mobile/HostsRecord.h"
 #include "mobile/SecretBytes.h"
 #include "mobile/SshLink.h"
+#include "project/remote/RemoteProtocol.h"
 
 namespace microide::mobile {
 
-enum class KeyCheckOutcome : std::uint8_t { Ready, HostKeyRefused, KeyRefused, Unreachable, NoServer, Incompatible, Failed };
+enum class KeyCheckOutcome : std::uint8_t {
+  Ready,
+  WrongScope,
+  HostKeyRefused,
+  KeyRefused,
+  Unreachable,
+  NoServer,
+  Incompatible,
+  Failed
+};
 
 struct KeyCheckResult {
   KeyCheckOutcome outcome = KeyCheckOutcome::Failed;
@@ -24,7 +34,7 @@ struct KeyCheckResult {
 
 std::string_view KeyCheckOutcomeName(KeyCheckOutcome outcome);
 
-KeyCheckResult CheckKey(const Host& host, const SecretBytes& private_key, std::string_view command,
+KeyCheckResult CheckKey(const Host& host, const SecretBytes& private_key, project::remote::LinkScope expected,
                         std::string_view release);
 
 }

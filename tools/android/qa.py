@@ -264,6 +264,10 @@ def host_flows(device, sshd):
     check_terminal_key(device)
     trust(device, sshd)
 
+    log("hosts: background key")
+    device.tap("Background key")
+    ready(device, "background key, which only syncs notes")
+
     log("hosts: changed key")
     old = sshd.pin
     sshd.stop()
@@ -401,9 +405,9 @@ def jump_flows(device, sshd, jump):
     disconnect_hung_attempt(device, jump, "jump")
 
 
-def ready(device):
-    device.find(lambda text: text.startswith("Ready: microide ") and text.endswith(", with the terminal key."),
-                "a ready check with the terminal key", timeout=60)
+def ready(device, key="terminal key, which opens terminals"):
+    device.find(lambda text: text.startswith("Ready: microide ") and text.endswith(f", with the {key}."),
+                f"a ready check with the {key}", timeout=60)
 
 
 def chosen_window(device):

@@ -127,6 +127,7 @@ inline constexpr std::array<FrameType, 1> kMobileProfileContent{FrameType::TermI
 inline constexpr Admission kMobileProfileAdmission{
     .methods = kMobileProfileMethods, .content = kMobileProfileContent, .refusal = kNotOfferedMessage};
 
+inline constexpr std::string_view kTerminalCapability = "term";
 enum class LinkScope { Full, Background };
 inline constexpr std::string_view kBackgroundScopeName = "background";
 inline constexpr std::string_view kBackgroundScopeMessage =

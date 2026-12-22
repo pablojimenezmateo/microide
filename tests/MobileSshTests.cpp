@@ -30,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "mobile/AuthorizedKeys.h"
 #include "mobile/HostsRecord.h"
 #include "mobile/HostsStore.h"
 #include "mobile/MobileBridge.h"
@@ -583,6 +584,25 @@ void TestTheBackgroundKeyRunsOnlyTheForcedCommand() {
   Expect(check["ready"].AsBool(),
          "a background key check reaches the server through the forced attach: " + check["outcome"].AsString() + " " +
              check["exit"]["stderr"].AsString());
+}
+
+void TestAKeyCheckReportsTheScopeTheHostEnforces() {
+  Fixture fixture;
+  const std::string id = fixture.AddHost(false);
+  Expect(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(), "the host's key is pinned");
+  const JsonValue keys = Call(mi_keys_list(fixture.keys().c_str()));
+  fixture.target().Authorize(mobile::AuthorizedKeysBlock(keys["background"]["public_key"].AsString(),
+                                                         keys["terminal"]["public_key"].AsString(), "swapped"));
+  const JsonValue background = fixture.Check(id, "background");
+  Expect(background["outcome"].AsString() == "wrong-scope" && !background["ready"].AsBool() &&
+             background["message"].AsString().find("does not limit the background key") != std::string::npos,
+         "a background key whose line lacks the limit is not ready: " + background["outcome"].AsString() + " " +
+             background["message"].AsString());
+  const JsonValue terminal = fixture.Check(id, "terminal");
+  Expect(terminal["outcome"].AsString() == "wrong-scope" && !terminal["ready"].AsBool() &&
+             terminal["message"].AsString().find("limits the terminal key to notes") != std::string::npos,
+         "nor is a terminal key that carries the background key's line: " + terminal["outcome"].AsString() + " " +
+             terminal["message"].AsString());
 }
 
 void TestANewUnlockWindowRewrapsTheSameKey() {
@@ -1265,6 +1285,7 @@ void RegisterMobileSshTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileSsh/AStreamWhoseReaderLeavesEndsWithoutASignal", TestAStreamWhoseReaderLeavesEndsWithoutASignal);
   AddTest(tests, "MobileSsh/DestroyingAStreamNobodyReadsReturns", TestDestroyingAStreamNobodyReadsReturns);
   AddTest(tests, "MobileSsh/TheBackgroundKeyRunsOnlyTheForcedCommand", TestTheBackgroundKeyRunsOnlyTheForcedCommand);
+  AddTest(tests, "MobileSsh/AKeyCheckReportsTheScopeTheHostEnforces", TestAKeyCheckReportsTheScopeTheHostEnforces);
   AddTest(tests, "MobileSsh/ANewUnlockWindowRewrapsTheSameKey", TestANewUnlockWindowRewrapsTheSameKey);
   AddTest(tests, "MobileSsh/AKeyTheHostDoesNotKnowIsRefused", TestAKeyTheHostDoesNotKnowIsRefused);
   AddTest(tests, "MobileSsh/AHostWithNoServerIsReportedAsSuch", TestAHostWithNoServerIsReportedAsSuch);
