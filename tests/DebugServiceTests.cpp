@@ -514,6 +514,55 @@ void TestDebugSessionPausesAThreadAnnouncedByEvent() {
   manager.ShutdownAll();
 }
 
+void TestDebugSessionForgetsAPauseTheProgramStoppedBefore() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+
+  DapManager manager;
+  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(),
+                          MockAdapterCommand(server_path, "pause_silent_threads"));
+  CapturedSession captured;
+  LaunchConfig config;
+  config.type = "mock";
+  config.request = "launch";
+  Expect(manager.StartSession(config, MakeCallbacks(captured)), "session should start");
+  Expect(PollUntil(manager,
+                   [&]() {
+                     const auto* session = manager.ActiveSession();
+                     return session != nullptr && session->CurrentState() == DebugSession::State::Running;
+                   }),
+         "session should reach Running");
+
+  DebugSession& session = *manager.ActiveSession();
+  const auto adapter_answered_everything_before = [&]() {
+    bool answered = false;
+    Expect(session.Client().SendRequestAsync("sync", JsonValue(nullptr),
+                                             [&answered](const codec::DapResponse&) { answered = true; }),
+           "a request is sent");
+    return PollUntil(manager, [&answered]() { return answered; });
+  };
+  const auto deliver = [&](const std::string& event, util::JsonObject body) {
+    session.Client().InjectTestEvent(event, JsonValue(std::move(body)));
+    manager.DrainCallbacks();
+  };
+  const auto thread_event = [&](const char* reason, std::int64_t thread_id) {
+    deliver("thread", {{"reason", JsonValue(reason)}, {"threadId", JsonValue(thread_id)}});
+  };
+  Expect(adapter_answered_everything_before(), "the adapter has announced its thread");
+  thread_event("exited", 1);
+  session.Pause();
+  deliver("stopped", {{"reason", JsonValue("breakpoint")}, {"threadId", JsonValue(std::int64_t{1})}});
+  Expect(session.CurrentState() == DebugSession::State::Stopped, "the program stops at a breakpoint first");
+  deliver("continued", {{"threadId", JsonValue(std::int64_t{1})}, {"allThreadsContinued", JsonValue(true)}});
+  Expect(session.CurrentState() == DebugSession::State::Running, "the program runs on after the breakpoint");
+  thread_event("started", 2);
+  Expect(adapter_answered_everything_before(), "the adapter has read every request");
+  Expect(captured.output.find("cmd:pause") == std::string::npos,
+         "a pause the breakpoint already answered is not sent once the program runs on");
+  manager.ShutdownAll();
+}
+
 void TestDapManagerCountsTheRequestsStillInFlight() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
@@ -3169,6 +3218,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DebugService/ValueTreePagingBoundaries", TestDebugValueTreePagingBoundaries);
   AddTest(tests, "DebugService/ValueTreeLoadsEveryHolderOfAReference",
           TestDebugValueTreeLoadsEveryHolderOfAReference);
+  AddTest(tests, "DebugService/SessionForgetsAPauseTheProgramStoppedBefore",
+          TestDebugSessionForgetsAPauseTheProgramStoppedBefore);
   AddTest(tests, "DebugService/ValueTreeDeepNestingRestoreAcrossStops",
           TestDebugValueTreeDeepNestingRestoreAcrossStops);
   AddTest(tests, "DebugService/ValueTreeSameNamedSiblingsExpandIndependently",

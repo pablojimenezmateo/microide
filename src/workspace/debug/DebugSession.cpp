@@ -205,6 +205,7 @@ void DebugSession::HandleEvent(const std::string& event, const util::JsonValue& 
     stopped_thread_id_ = stop.thread_id;
     last_stop_ = stop;
     ++stop_epoch_;
+    pause_pending_ = false;
     SetState(State::Stopped);
     util::InvokeIfSet(callbacks_.on_stop_began, stop);
     if (stop.thread_id.has_value()) {
