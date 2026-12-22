@@ -47,11 +47,12 @@ for path in sorted(root.rglob("*.cpp")):
     i = 0
     while i < total:
         stripped = lines[i].strip()
-        # A definition heuristically: a line ending in '{' with a '(' that is not
-        # a control-flow statement and not an assignment (lambdas/initializers).
+        # A definition heuristically: a line ending in '{' with a ')' that is not
+        # a control-flow statement and not an assignment (lambdas/initializers). A
+        # signature over several lines ends in ") {" with its '(' further up.
         if (
             stripped.endswith("{")
-            and "(" in stripped
+            and ")" in stripped
             and not definition_re.match(stripped)
             and "=" not in stripped.split("(")[0]
         ):
