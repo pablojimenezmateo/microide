@@ -5070,6 +5070,8 @@ void TestMovingATabKeepsEveryFrameFresh() {
     Expect(TestAccess::ExecuteCommandLine(fixture.shell, command), std::string(command) + " runs");
     fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), command);
   }
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "tabmove +2147483647"), "tabmove with a huge offset runs");
+  Expect(TestAccess::ActiveTabIndex(fixture.shell) == 4, "and puts the tab last");
 }
 
 void TestTallMenusStayInsideTheWindow() {

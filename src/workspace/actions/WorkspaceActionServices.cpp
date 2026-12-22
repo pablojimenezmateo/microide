@@ -1637,21 +1637,10 @@ bool WorkspaceActionContext::ExecuteLineNavigation(const LineNavigationRequest& 
     return false;
   }
 
-  const std::size_t line_count = std::max<std::size_t>(1, viewport->line_count());
-  std::size_t line = 0;
-  if (relative) {
-    const long long current_line = static_cast<long long>(viewport->cursor_line()) + 1;
-    const long long target_line = current_line + request.requested_line;
-    line = static_cast<std::size_t>(
-        std::clamp(target_line - 1, 0LL, static_cast<long long>(line_count - 1)));
-  } else if (request.requested_line > 0) {
-    line = static_cast<std::size_t>(request.requested_line - 1);
-  } else {
-    const std::size_t from_end = static_cast<std::size_t>(-request.requested_line);
-    line = from_end >= line_count ? 0 : line_count - from_end;
-  }
-
-  line = std::min(line, line_count - 1);
+  const auto line_count = static_cast<long long>(std::max<std::size_t>(1, viewport->line_count()));
+  const long long asked = std::clamp(request.requested_line, -line_count, line_count);
+  const long long target = relative ? static_cast<long long>(viewport->cursor_line()) + asked : asked - 1;
+  const auto line = static_cast<std::size_t>(std::clamp(target, 0LL, line_count - 1));
   std::size_t byte_column = 0;
   if (request.column > 0 && line < viewport->line_count()) {
     byte_column = util::Utf8ByteOffsetForCodepointCount(viewport->lines().LineView(line),

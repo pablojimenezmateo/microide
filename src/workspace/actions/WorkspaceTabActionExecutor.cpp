@@ -137,9 +137,10 @@ Outcome MoveTab(const ActionCall& call) {
   if (!request.has_value()) {
     return Outcome::Rejected("tabmove requires a tab slot or relative offset");
   }
+  const int count = static_cast<int>(context.OpenTabCount());
+  const int asked = std::clamp(request->slot, -count, count);
   const int current_slot = static_cast<int>(context.ActiveTabIndex()) + 1;
-  const int slot = std::clamp(request->relative ? current_slot + request->slot : request->slot, 1,
-                              static_cast<int>(context.OpenTabCount()));
+  const int slot = std::clamp(request->relative ? current_slot + asked : asked, 1, count);
   context.MoveActiveTabTo(static_cast<std::size_t>(slot - 1));
   return Outcome::Handled();
 }

@@ -106,13 +106,20 @@ void TestJumpIsARelativeDelta() {
   fixture.Jump("9999");
   Expect(fixture.Line() == fixture.viewport().line_count() - 1,
          "a delta past the end clamps to the last line");
+
+  fixture.Goto("3");
+  fixture.Jump("9223372036854775807");
+  Expect(fixture.Line() == fixture.viewport().line_count() - 1, "the largest delta there is goes to the last line");
+  fixture.Goto("3");
+  fixture.Jump("-9223372036854775808");
+  Expect(fixture.Line() == 0, "and the smallest one to the first");
 }
 
 void TestZeroLineIsRejectedForGotoAndAcceptedForJump() {
   Expect(!BuildLineNavigationRequest({"0"}, false).has_value(),
          "goto must reject line 0, which is not a 1-based line");
   Expect(BuildLineNavigationRequest({"0"}, true).has_value(),
-         "jump accepts 0, which its from-end arithmetic gives a meaning");
+         "jump accepts 0, which stays on the line");
 }
 
 void TestMalformedSpecsAreRejected() {
@@ -133,7 +140,7 @@ void TestMalformedSpecsAreRejected() {
          "line:column parses both halves");
   const auto negative = BuildLineNavigationRequest({"-3"}, false);
   Expect(negative.has_value() && negative->requested_line == -3,
-         "a negative line parses: it is from-end addressing, not an error");
+         "a negative line parses: jump reads it as lines up");
   const auto plus = BuildLineNavigationRequest({"+2:4"}, true);
   Expect(plus.has_value() && plus->requested_line == 2 && plus->column == 4,
          "a leading + parses as the plain number, column and all");
