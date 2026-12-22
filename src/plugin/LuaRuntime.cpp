@@ -103,9 +103,23 @@ void* LuaRuntime::BoundedAlloc(void* ud, void* ptr, std::size_t osize, std::size
   return new_ptr;
 }
 
+LuaRuntime::HostWait::HostWait(lua_State* state)
+    : runtime_(*static_cast<LuaRuntime**>(lua_getextraspace(state))),
+      started_(std::chrono::steady_clock::now()) {}
+
+LuaRuntime::HostWait::~HostWait() {
+  if (runtime_ != nullptr) {
+    runtime_->host_wait_ += std::chrono::steady_clock::now() - started_;
+  }
+}
+
+std::chrono::steady_clock::time_point LuaRuntime::PluginTime() const {
+  return std::chrono::steady_clock::now() - host_wait_;
+}
+
 bool LuaRuntime::CallBudgetSpent(lua_State* state) {
   const LuaRuntime* runtime = *static_cast<LuaRuntime**>(lua_getextraspace(state));
-  return runtime != nullptr && std::chrono::steady_clock::now() > runtime->deadline_;
+  return runtime != nullptr && runtime->PluginTime() > runtime->deadline_;
 }
 
 void LuaRuntime::TimeoutHook(lua_State* state, lua_Debug* ) {
@@ -142,7 +156,7 @@ bool LuaRuntime::PCall(int nargs, int nresults, std::string* error_message) cons
   util::PerformanceTrace::Scope perf_scope("plugin::LuaPCall");
   util::AddPerformanceCounter(util::PerfCounterId::PluginLuaCallbackDispatches);
 
-  deadline_ = std::chrono::steady_clock::now() + call_budget_;
+  deadline_ = PluginTime() + call_budget_;
   lua_sethook(state_, &LuaRuntime::TimeoutHook, LUA_MASKCOUNT, kHookInstructionBatch);
   const int status = lua_pcall(state_, nargs, nresults, 0);
   lua_sethook(state_, nullptr, 0, 0);
@@ -163,7 +177,7 @@ bool LuaRuntime::PCallNested(int nargs, int nresults, std::string* error_message
   const int outer_mask = lua_gethookmask(state_);
   const int outer_count = lua_gethookcount(state_);
 
-  deadline_ = std::chrono::steady_clock::now() + call_budget_;
+  deadline_ = PluginTime() + call_budget_;
   lua_sethook(state_, &LuaRuntime::TimeoutHook, LUA_MASKCOUNT, kHookInstructionBatch);
   const int status = lua_pcall(state_, nargs, nresults, 0);
   lua_sethook(state_, outer_hook, outer_mask, outer_count);

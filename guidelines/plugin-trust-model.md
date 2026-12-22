@@ -95,7 +95,8 @@ but a slow or hung plugin call can no longer freeze the UI. Read verbs such as
 snapshot captured at job-dispatch time, so plugin code never reads live shell state off-thread.
 
 Each protected call is bounded by a watchdog (`LuaRuntime::PCall`): a count hook fires every 100k
-Lua instructions and aborts the call once it exceeds a 750ms budget, turning an accidental infinite
+Lua instructions and aborts the call once the plugin itself has run for 750ms (the time a
+`ctx.process` tool takes is the tool's, bounded by its own timeout), turning an accidental infinite
 loop into a contained Lua error instead of a permanent hang. This is a generous hang guard, not a
 stutter guard. The one place a callback runs nested inside another call — the `ctx.process.run_async`
 completion callback, which fires after a deliberately-blocking subprocess — gets its own fresh

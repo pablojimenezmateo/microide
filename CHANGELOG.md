@@ -28,6 +28,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Quitting asks before it drops an edit the session cannot keep.** Unsaved text
   comes back at the next start, but a file over 64 MB is left out of what is
   stored, and a full disk stores nothing: both were lost without a question.
+- **A plugin that waits for a slow tool is not stopped for it.** A tool that ran
+  longer than 750 ms used up the time limit of the plugin's own code.
 - **An underline across an inlay hint reaches its end.** It was as short as if
   the hint were not there.
 - **A plugin's syntax is used for extensions microide knows.** The built-in

@@ -207,8 +207,9 @@ const char* CheckProcessCapability(const PluginFsContext& fs, const ProcessRunAr
 
 }
 
-static platform::SubprocessResult RunPluginSubprocess(const PluginFsContext& fs,
+static platform::SubprocessResult RunPluginSubprocess(lua_State* state, const PluginFsContext& fs,
                                                       ProcessRunArgs& parsed) {
+  const LuaRuntime::HostWait wait(state);
   const platform::ProcessLauncher& launcher = fs.LauncherFor(parsed.cwd);
   return launcher.Run(
       platform::ExpandWorkspaceFolder(parsed.argv, fs.project_root, launcher),
@@ -244,7 +245,7 @@ int LuaProcessRun(lua_State* state, const PluginFsContext& fs) {
       error = CheckProcessCapability(fs, parsed);
     }
     if (error == nullptr) {
-      const platform::SubprocessResult result = RunPluginSubprocess(fs, parsed);
+      const platform::SubprocessResult result = RunPluginSubprocess(state, fs, parsed);
       PushProcessResultTable(state, result);
       return 1;
     }
@@ -269,7 +270,7 @@ int LuaProcessRunAsync(lua_State* state, const PluginFsContext& fs) {
       error = CheckProcessCapability(fs, parsed);
     }
     if (error == nullptr) {
-      const platform::SubprocessResult result = RunPluginSubprocess(fs, parsed);
+      const platform::SubprocessResult result = RunPluginSubprocess(state, fs, parsed);
       lua_pushvalue(state, 3);
       PushProcessResultTable(state, result);
       LuaRuntime* runtime = *static_cast<LuaRuntime**>(lua_getextraspace(state));

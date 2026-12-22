@@ -2388,7 +2388,7 @@ return ide.plugin({
   Expect(host.Errors().empty(), "reload/shutdown after run_async should not surface errors");
 }
 
-void TestPluginHostRunAsyncCallbackOutlivesOuterWatchdog() {
+void ExpectWorkAfterASlowToolCompletes(const std::string& call) {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
 #endif
@@ -2410,11 +2410,13 @@ return ide.plugin({
     -- Non-login shell (-c): a login shell sources the host profile, which exits
     -- nonzero under the plugin subprocess sandbox and would break the exit_code==0
     -- assertion below; the sleep already exercises the watchdog timing this checks.
-    ctx.process.run_async({"sh", "-c", "sleep 1; printf done"}, nil, function(result)
+    local tool = {"sh", "-c", "sleep 1; printf done"}
+    local function work(result)
       local x = 0
       for i = 1, 500000 do x = x + i end
       ctx.log("slow-async-complete:" .. tostring(result.exit_code) .. ":" .. tostring(x))
-    end)
+    end
+    )" + call + R"(
   end
 })
 )");
@@ -2430,12 +2432,21 @@ return ide.plugin({
                      [](const std::string& entry) {
                        return entry == "async.slow: slow-async-complete:0:125000250000";
                      }),
-         "a run_async callback must still run to completion after a subprocess that "
-         "outlasts the outer watchdog budget");
+         "work after a subprocess that outlasts the watchdog budget must still complete: " + call);
   Expect(host.Errors().empty(),
-         "the slow-subprocess callback must not be aborted by the stale outer deadline");
+         "the wait for the subprocess must not count as the plugin's own time");
 
   host.Shutdown();
+}
+
+void TestPluginHostRunAsyncCallbackOutlivesOuterWatchdog() {
+  ExpectWorkAfterASlowToolCompletes("ctx.process.run_async(tool, nil, work)");
+}
+
+void TestPluginHostTimeSpentInAToolIsNotThePluginsOwn() {
+  ExpectWorkAfterASlowToolCompletes("work(ctx.process.run(tool))");
+  ExpectWorkAfterASlowToolCompletes(
+      "ctx.process.run_async({\"true\"}, nil, function() ctx.process.run(tool) end) work({ exit_code = 0 })");
 }
 
 void TestPluginHostProcessRunReportsArgumentErrorsWithoutCorruptingState() {
@@ -4498,6 +4509,8 @@ void RegisterPluginHostTests(std::vector<TestCase>& tests) {
           TestPluginHostRunAsyncInvokesCallbackSynchronously);
   AddTest(tests, "PluginHost/RunAsyncCallbackOutlivesOuterWatchdog",
           TestPluginHostRunAsyncCallbackOutlivesOuterWatchdog);
+  AddTest(tests, "PluginHost/TimeSpentInAToolIsNotThePluginsOwn",
+          TestPluginHostTimeSpentInAToolIsNotThePluginsOwn);
   AddTest(tests, "PluginHost/RoutesEventsThroughWorkerThread",
           TestPluginHostRoutesEventsThroughWorkerThread);
   AddTest(tests, "PluginHost/WorkspacePluginRuntimeLoadsSyntaxOffTheMainThread",
