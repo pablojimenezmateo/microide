@@ -32,6 +32,17 @@ project (see [README](README.md)); versions track meaningful shipped work.
   name, says so and leaves the open review alone. It said that nothing had
   changed and closed the review's tabs.
 
+- **Find in the terminal keeps its place.** The selected match stays on its line
+  while old lines scroll out of the history. Matches of the old lines are gone
+  after a full-screen program opens or the terminal is reset or restarted.
+
+- **A breakpoint in a `--control-spec` file is set as the file says**, also when
+  the project already has one there. A function breakpoint saved as disabled was
+  turned on by a spec that disables it.
+
+- **Terminal sequences with an unknown private prefix are ignored** instead of
+  being run as the ordinary sequence.
+
 - **A commit message kept from the last session is no longer lost** when a setting
   or a review mark is saved before the commit form is opened.
 

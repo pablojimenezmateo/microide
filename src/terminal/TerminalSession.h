@@ -80,13 +80,9 @@ class TerminalSession {
                                     const std::function<void(const TerminalLine& line)>& visit) const;
   bool SnapshotLineRangeIfChanged(std::size_t start_row, std::size_t max_lines, std::uint64_t previous_generation,
                                   TerminalLineRangeSnapshot* snapshot, TerminalCursorSnapshot* cursor = nullptr) const;
-  using SearchScan = TerminalSearchScan;
-  SearchScan FindMatches(const TerminalSearchQuery& query,
-                         std::size_t start_row,
-                         std::uint64_t expected_trim_total,
-                         std::size_t max_matches,
-                         TerminalSearchScratch& scratch,
-                         std::vector<TerminalSearchMatch>& out) const;
+  TerminalSearchScan FindMatches(const TerminalSearchQuery& query, const TerminalSearchPosition& scanned,
+                                 std::size_t max_matches, TerminalSearchScratch& scratch,
+                                 std::vector<TerminalSearchMatch>& matches) const;
   std::string Title() const;
   bool HasProgramTitle() const;
   template <typename Visit>
@@ -322,6 +318,7 @@ class TerminalSession {
   std::size_t columns_ = 80;
   std::size_t max_scrollback_lines_ = 2000;
   std::uint64_t scrollback_trim_total_ = 0;
+  std::uint64_t rows_id_ = NextTerminalRowsId();
   std::size_t cursor_row_ = 0;
   std::size_t cursor_column_ = 0;
   std::size_t saved_cursor_row_ = 0;

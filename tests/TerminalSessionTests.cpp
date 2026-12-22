@@ -2852,6 +2852,18 @@ void TestTerminalSessionKeepsTheSixteenColoursAsPaletteEntries() {
   Expect(cells[5].style.foreground == TerminalColor(microide::util::Rgba8{1, 2, 3, 0xff}), "truecolor stays as sent");
 }
 
+void TestTerminalSessionIgnoresControlSequencesWithAnUnknownPrivatePrefix() {
+  microide::terminal::TerminalSession session;
+  TerminalSessionTestAccess::Reset(session, 4, 8);
+  TerminalSessionTestAccess::AppendOutput(session, "ab\x1b[=31m\x1b[<2D\x1b[=2JC");
+
+  const auto lines = session.SnapshotLines();
+  Expect(!lines.empty() && lines[0].cells.size() >= 3 && lines[0].cells[0].DisplayText() == "a" &&
+             lines[0].cells[2].DisplayText() == "C",
+         "a sequence of an unknown private kind should neither erase nor move the cursor");
+  Expect(!lines[0].cells[2].style.foreground.has_value(), "and it should not set a colour");
+}
+
 void TestTerminalSessionBasicForegroundBrightnessTracksBold() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 4, 8);
@@ -3214,6 +3226,8 @@ void RegisterTerminalSessionTests(std::vector<TestCase>& tests) {
           TestVisitCompletedLinesVisitsEachLineOnceWhenItEnds);
   AddTest(tests, "TerminalSession/AShellThatExitsSaysEnterStartsANewOne",
           TestTerminalSessionAShellThatExitsSaysEnterStartsANewOne);
+  AddTest(tests, "TerminalSession/IgnoresControlSequencesWithAnUnknownPrivatePrefix",
+          TestTerminalSessionIgnoresControlSequencesWithAnUnknownPrivatePrefix);
   AddTest(tests, "TerminalSession/BasicForegroundBrightnessTracksBold",
           TestTerminalSessionBasicForegroundBrightnessTracksBold);
   AddTest(tests, "TerminalSession/KeepsTheSixteenColoursAsPaletteEntries",

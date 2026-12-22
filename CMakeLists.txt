@@ -547,6 +547,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/terminal/TerminalCellExtraTable.cpp
   src/terminal/TerminalSessionOutput.cpp
   src/terminal/TerminalSessionScreen.cpp
+  src/terminal/TerminalSessionSearch.cpp
   src/terminal/TerminalSessionSgr.cpp
   src/util/AnsiPalette.cpp
   src/util/BackgroundTaskCounter.cpp
@@ -2261,6 +2262,7 @@ if(MICROIDE_FUZZ)
     src/terminal/TerminalSessionInput.cpp
     src/terminal/TerminalSessionInputEncoding.cpp
     src/terminal/TerminalSessionScreen.cpp
+    src/terminal/TerminalSessionSearch.cpp
     src/terminal/TerminalBase64.cpp
     src/terminal/TerminalCsiParser.cpp
     src/terminal/TerminalMouseEncoder.cpp

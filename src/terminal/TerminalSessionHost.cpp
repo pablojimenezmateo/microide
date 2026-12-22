@@ -110,6 +110,34 @@ void InsertHostRule(std::deque<TerminalLine>& lines, TerminalHostMode& host,
   ++cursor_row;
 }
 
+void ForgetHostRows(std::deque<TerminalLine>& lines, std::uint64_t& trim_total, TerminalHostMode& host,
+                    std::uint64_t first_line) {
+  lines.clear();
+  host.screen_lines = 0;
+  host.primary_stash.reset();
+  host.primary_stash_screen_lines = 0;
+  host.alternate = false;
+  host.screen_top = first_line;
+  host.history.gaps.clear();
+  host.history.first_line = first_line;
+  host.history.exhausted = false;
+  trim_total = std::max(trim_total, TerminalHostHistory::kRowBase);
+}
+
+void SwitchHostScreen(std::deque<TerminalLine>& lines, TerminalHostMode& host) {
+  if (host.alternate) {
+    lines = host.primary_stash.has_value() ? std::move(*host.primary_stash) : std::deque<TerminalLine>{};
+    host.primary_stash.reset();
+    host.screen_lines = host.primary_stash_screen_lines;
+  } else {
+    host.primary_stash = std::move(lines);
+    host.primary_stash_screen_lines = host.screen_lines;
+    lines.clear();
+    host.screen_lines = 0;
+  }
+  host.alternate = !host.alternate;
+}
+
 void EndHostOutage(std::deque<TerminalLine>& lines, TerminalHostMode& host, std::uint64_t trim_total,
                    std::size_t& cursor_row, std::chrono::steady_clock::time_point now) {
   if (!host.outage.has_value()) {
@@ -183,6 +211,7 @@ bool TerminalSession::StartOnHost(const HostTerminalSource& source,
     stop_requested_ = false;
     if (!ready) {
       lines_ = {MakeStatusLine("[waiting for the host connection\xe2\x80\xa6]", false)};
+      rows_id_ = NextTerminalRowsId();
       host_.screen_lines = lines_.size();
       cursor_visible_ = false;
       running_ = false;
@@ -208,6 +237,7 @@ bool TerminalSession::StartOnHost(const HostTerminalSource& source,
     if (channel == nullptr) {
       start_failure_ = error;
       lines_ = {MakeStatusLine("[could not open a terminal on the host: " + error + "]", false)};
+      rows_id_ = NextTerminalRowsId();
       cursor_row_ = 0;
       cursor_column_ = 0;
       host_.screen_lines = lines_.size();
@@ -247,6 +277,7 @@ void TerminalSession::SetPendingStatus(std::string_view text) {
       return;
     }
     lines_ = {MakeStatusLine(text, false)};
+    rows_id_ = NextTerminalRowsId();
     host_.screen_lines = lines_.size();
     AdvanceSnapshotGenerationLocked();
   }
@@ -499,32 +530,13 @@ bool TerminalSession::ApplyHostFrame(TerminalHostFrame frame) {
         replaying && host_.mirrored ? ScreenFingerprint(lines_, host_, cursor_row_, cursor_column_) : 0;
     if (frame.has(TerminalHostFrame::kReset)) {
       prediction_.Clear();
-      lines_.clear();
-      host_.screen_lines = 0;
-      host_.primary_stash.reset();
-      host_.primary_stash_screen_lines = 0;
-      host_.alternate = false;
-      host_.screen_top = frame.previous_top;
-      host_.history.gaps.clear();
-      host_.history.first_line = frame.previous_top;
-      host_.history.exhausted = false;
-      scrollback_trim_total_ = std::max(scrollback_trim_total_, TerminalHostHistory::kRowBase);
+      ForgetHostRows(lines_, scrollback_trim_total_, host_, frame.previous_top);
+      rows_id_ = NextTerminalRowsId();
     }
-    if (alternate && !host_.alternate) {
-      host_.primary_stash = std::move(lines_);
-      host_.primary_stash_screen_lines = host_.screen_lines;
-      lines_.clear();
-      host_.screen_lines = 0;
-    } else if (!alternate && host_.alternate) {
-      if (host_.primary_stash.has_value()) {
-        lines_ = std::move(*host_.primary_stash);
-      } else {
-        lines_.clear();
-      }
-      host_.primary_stash.reset();
-      host_.screen_lines = host_.primary_stash_screen_lines;
+    if (alternate != host_.alternate) {
+      SwitchHostScreen(lines_, host_);
+      rows_id_ = NextTerminalRowsId();
     }
-    host_.alternate = alternate;
 
     std::vector<TerminalLine> old_screen;
     old_screen.reserve(host_.screen_lines);

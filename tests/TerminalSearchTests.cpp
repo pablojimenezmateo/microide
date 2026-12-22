@@ -17,6 +17,7 @@ using microide::terminal::MakeTerminalSearchQuery;
 using microide::terminal::TerminalCell;
 using microide::terminal::TerminalLine;
 using microide::terminal::TerminalSearchMatch;
+using microide::terminal::TerminalSearchScan;
 using microide::terminal::TerminalSearchScratch;
 using microide::terminal::TerminalSession;
 
@@ -129,14 +130,13 @@ void TestScansScrollbackAndReportsStableBoundary() {
 
   TerminalSearchScratch scratch;
   std::vector<TerminalSearchMatch> matches;
-  const TerminalSession::SearchScan scan =
-      session.FindMatches(MakeTerminalSearchQuery("needle", false, false), 0,
-                          session.ScrollbackTrimTotal(), 1000, scratch, matches);
+  const TerminalSearchScan scan =
+      session.FindMatches(MakeTerminalSearchQuery("needle", false, false), {}, 1000, scratch, matches);
   Expect(matches.size() == std::size_t{20}, "every scrollback row should be scanned");
   Expect(!scan.truncated, "a scan below the cap should not report truncation");
-  Expect(scan.stable_row_end > 0 && scan.stable_row_end < scan.line_count,
+  Expect(scan.position.settled_row_end > 0 && scan.position.settled_row_end < scan.line_count,
          "the settled-scrollback boundary should sit above row 0 and below the tail");
-  Expect(matches.back().row >= scan.stable_row_end,
+  Expect(matches.back().row >= scan.position.settled_row_end,
          "the newest match should live in the still-mutable visible grid");
 }
 
@@ -150,45 +150,58 @@ void TestIncrementalRescanExtendsSettledMatches() {
   TerminalSearchScratch scratch;
   std::vector<TerminalSearchMatch> matches;
   const auto query = MakeTerminalSearchQuery("needle", false, false);
-  TerminalSession::SearchScan scan = session.FindMatches(
-      query, 0, session.ScrollbackTrimTotal(), 1000, scratch, matches);
-  const std::size_t stable_row_end = scan.stable_row_end;
+  TerminalSearchScan scan = session.FindMatches(query, {}, 1000, scratch, matches);
+  Expect(scan.full_rescan, "a first scan should read every row");
 
   TerminalSessionTestAccess::AppendOutput(session, "needle again\r\n");
-  std::erase_if(matches, [&](const TerminalSearchMatch& match) {
-    return match.row >= stable_row_end;
-  });
-  const std::size_t settled = matches.size();
-  scan = session.FindMatches(query, stable_row_end, session.ScrollbackTrimTotal(), 1000, scratch,
-                             matches);
-  Expect(!scan.full_rescan, "an up-to-date trim counter should not force a full rescan");
+  scan = session.FindMatches(query, scan.position, 1000, scratch, matches);
+  Expect(!scan.full_rescan, "an up-to-date position should not force a full rescan");
   Expect(matches.size() == std::size_t{21}, "the new row should extend the settled matches");
-  Expect(settled < matches.size(), "the incremental pass should have appended rows");
   for (std::size_t index = 1; index < matches.size(); ++index) {
     Expect(matches[index - 1].row < matches[index].row, "matches should stay row-ordered");
   }
 }
 
-void TestStaleTrimCounterForcesFullRescan() {
+void TestTrimmedRowsLeaveTheSettledMatches() {
   TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 4, 40);
   session.SetMaxScrollbackLines(200);
+  TerminalSearchScratch scratch;
+  std::vector<TerminalSearchMatch> matches;
+  const auto query = MakeTerminalSearchQuery("needle", false, false);
+  TerminalSearchScan scan;
   for (int index = 0; index < 400; ++index) {
-    TerminalSessionTestAccess::AppendOutput(session, "needle line\r\n");
+    TerminalSessionTestAccess::AppendOutput(session, index % 3 == 0 ? "needle line\r\n" : "other\r\n");
+    scan = session.FindMatches(query, scan.position, 1000, scratch, matches);
+    Expect(scan.full_rescan == (index == 0), "trimmed rows should not force a full rescan");
   }
   Expect(session.ScrollbackTrimTotal() > 0, "the scrollback cap should have trimmed rows");
 
-  TerminalSearchScratch scratch;
-  std::vector<TerminalSearchMatch> matches{TerminalSearchMatch{.row = 999999}};
-  const TerminalSession::SearchScan scan = session.FindMatches(
-      MakeTerminalSearchQuery("needle", false, false), 500,
-      0, 1000, scratch, matches);
-  Expect(scan.full_rescan, "a stale trim counter should be detected");
-  Expect(!matches.empty(), "the restarted scan should find the retained rows");
-  Expect(matches.front().row != 999999, "the caller's stale rows should have been discarded");
-  for (const TerminalSearchMatch& match : matches) {
-    Expect(match.row < scan.line_count, "every reported row should be in range");
+  std::vector<TerminalSearchMatch> fresh;
+  (void)session.FindMatches(query, {}, 1000, scratch, fresh);
+  Expect(matches.size() == fresh.size(), "following the trims should find what a fresh scan finds");
+  for (std::size_t index = 0; index < fresh.size(); ++index) {
+    Expect(matches[index].row == fresh[index].row, "every kept match should have moved up with its row");
   }
+}
+
+void TestAnotherSessionsPositionForcesFullRescan() {
+  TerminalSession first;
+  TerminalSession second;
+  for (TerminalSession* session : {&first, &second}) {
+    TerminalSessionTestAccess::Reset(*session, 4, 40);
+  }
+  for (int index = 0; index < 20; ++index) {
+    TerminalSessionTestAccess::AppendOutput(first, "needle\r\n");
+    TerminalSessionTestAccess::AppendOutput(second, "other\r\n");
+  }
+  TerminalSearchScratch scratch;
+  std::vector<TerminalSearchMatch> matches;
+  const auto query = MakeTerminalSearchQuery("needle", false, false);
+  const TerminalSearchScan scan = first.FindMatches(query, {}, 1000, scratch, matches);
+  Expect(second.FindMatches(query, scan.position, 1000, scratch, matches).full_rescan,
+         "a position belongs to the rows it was taken from");
+  Expect(matches.empty(), "the first terminal's matches should not stay for the second");
 }
 
 void TestHonorsMatchCap() {
@@ -199,11 +212,16 @@ void TestHonorsMatchCap() {
   }
   TerminalSearchScratch scratch;
   std::vector<TerminalSearchMatch> matches;
-  const TerminalSession::SearchScan scan =
-      session.FindMatches(MakeTerminalSearchQuery("needle", false, false), 0,
-                          session.ScrollbackTrimTotal(), 10, scratch, matches);
+  const TerminalSearchScan scan =
+      session.FindMatches(MakeTerminalSearchQuery("needle", false, false), {}, 10, scratch, matches);
   Expect(matches.size() == std::size_t{10}, "the cap should bound the reported matches");
   Expect(scan.truncated, "hitting the cap should be reported so the count can say so");
+
+  (void)session.FindMatches(MakeTerminalSearchQuery("needle", false, false), scan.position, 30, scratch, matches);
+  Expect(matches.size() == std::size_t{30}, "the rows a capped scan left out should be read by the next one");
+  for (std::size_t index = 0; index < matches.size(); ++index) {
+    Expect(matches[index].row == index, "the next scan should go on where the capped one stopped");
+  }
 }
 
 }
@@ -218,7 +236,9 @@ void RegisterTerminalSearchTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TerminalSearch/FoldsNonAsciiCase", TestFoldsNonAsciiCase);
   AddTest(tests, "TerminalSearch/ScansScrollback", TestScansScrollbackAndReportsStableBoundary);
   AddTest(tests, "TerminalSearch/IncrementalRescan", TestIncrementalRescanExtendsSettledMatches);
-  AddTest(tests, "TerminalSearch/StaleTrimForcesFullRescan", TestStaleTrimCounterForcesFullRescan);
+  AddTest(tests, "TerminalSearch/TrimmedRowsLeaveTheSettledMatches", TestTrimmedRowsLeaveTheSettledMatches);
+  AddTest(tests, "TerminalSearch/AnotherSessionsPositionForcesFullRescan",
+          TestAnotherSessionsPositionForcesFullRescan);
   AddTest(tests, "TerminalSearch/HonorsMatchCap", TestHonorsMatchCap);
 }
 

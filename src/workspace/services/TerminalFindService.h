@@ -37,7 +37,7 @@ class TerminalFindService {
   void ToggleWholeWord(TerminalPaneState* tab);
 
   void Refresh(TerminalPaneState* tab);
-  void Invalidate() { scanned_session_ = nullptr; }
+  void Invalidate() { scanned_ = {}; }
 
   bool SelectRelative(TerminalPaneState* tab, int delta);
 
@@ -58,13 +58,10 @@ class TerminalFindService {
   std::string count_text_;
   std::string display_text_;
 
-  const void* scanned_session_ = nullptr;
+  terminal::TerminalSearchPosition scanned_;
   std::string scanned_query_;
   bool scanned_case_sensitive_ = false;
   bool scanned_whole_word_ = false;
-  std::uint64_t scanned_trim_total_ = 0;
-  std::uint64_t scanned_row_shift_sequence_ = 0;
-  std::size_t scanned_stable_row_end_ = 0;
 
   terminal::TerminalSearchScratch scratch_;
 };

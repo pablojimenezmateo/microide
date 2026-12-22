@@ -1,20 +1,19 @@
 #include "workspace/services/TerminalFindService.h"
 
 #include <algorithm>
+#include <optional>
 #include <utility>
-#include <cstdlib>
 
 #include "workspace/FindWidgetLayout.h"
 #include "workspace/state/WorkspaceTabState.h"
 
 namespace microide::workspace {
 
-
 void TerminalFindService::ClearMatches() {
   matches_.clear();
   selected_index_ = 0;
   truncated_ = false;
-  scanned_session_ = nullptr;
+  Invalidate();
 }
 
 void TerminalFindService::RebuildCountText() {
@@ -67,60 +66,31 @@ void TerminalFindService::Refresh(TerminalPaneState* tab) {
     return;
   }
 
-  bool same_scan = scanned_session_ == static_cast<const void*>(&tab->session) &&
-                         scanned_query_ == text && scanned_case_sensitive_ == case_sensitive_ &&
-                         scanned_whole_word_ == whole_word_;
-  const terminal::TerminalSearchQuery query =
-      terminal::MakeTerminalSearchQuery(text, case_sensitive_, whole_word_);
-
-  std::size_t start_row = 0;
-  std::uint64_t expected_trim_total = scanned_trim_total_;
+  if (scanned_query_ != text || scanned_case_sensitive_ != case_sensitive_ || scanned_whole_word_ != whole_word_) {
+    scanned_ = {};
+  }
   std::optional<terminal::TerminalSearchMatch> previous;
-  const std::uint64_t row_shift_sequence = tab->session.RowShiftSequence();
-  if (same_scan && (tab->session.ScrollbackTrimTotal() < scanned_trim_total_ ||
-                    row_shift_sequence != scanned_row_shift_sequence_)) {
-    same_scan = false;
-  }
-  if (same_scan) {
-    const std::uint64_t trim_total = tab->session.ScrollbackTrimTotal();
-    if (const std::uint64_t delta = trim_total - scanned_trim_total_; delta > 0) {
-      std::erase_if(matches_, [&](const terminal::TerminalSearchMatch& match) {
-        return match.row < delta;
-      });
-      for (terminal::TerminalSearchMatch& match : matches_) {
-        match.row -= delta;
-      }
-      scanned_stable_row_end_ =
-          scanned_stable_row_end_ > delta ? scanned_stable_row_end_ - delta : 0;
-      selected_index_ = std::min(selected_index_, matches_.empty() ? 0 : matches_.size() - 1);
-    }
-    if (selected_index_ < matches_.size()) {
-      previous = matches_[selected_index_];
-    }
-    start_row = scanned_stable_row_end_;
-    expected_trim_total = trim_total;
-    std::erase_if(matches_, [&](const terminal::TerminalSearchMatch& match) {
-      return match.row >= start_row;
-    });
-  } else {
-    matches_.clear();
+  if (selected_index_ < matches_.size()) {
+    previous = matches_[selected_index_];
   }
 
-  const terminal::TerminalSession::SearchScan scan = tab->session.FindMatches(
-      query, start_row, expected_trim_total, kMaxMatches, scratch_, matches_);
-
-  scanned_session_ = &tab->session;
+  const terminal::TerminalSearchScan scan =
+      tab->session.FindMatches(terminal::MakeTerminalSearchQuery(text, case_sensitive_, whole_word_), scanned_,
+                               kMaxMatches, scratch_, matches_);
+  scanned_ = scan.position;
   scanned_query_.assign(text);
   scanned_case_sensitive_ = case_sensitive_;
   scanned_whole_word_ = whole_word_;
-  scanned_trim_total_ = scan.trim_total;
-  scanned_row_shift_sequence_ = row_shift_sequence;
-  scanned_stable_row_end_ = scan.stable_row_end;
   truncated_ = scan.truncated;
 
   if (matches_.empty()) {
     selected_index_ = 0;
   } else if (previous.has_value() && !scan.full_rescan) {
+    if (previous->row < scan.rows_trimmed) {
+      previous = terminal::TerminalSearchMatch{};
+    } else {
+      previous->row -= scan.rows_trimmed;
+    }
     const auto it = std::lower_bound(
         matches_.begin(), matches_.end(), *previous,
         [](const terminal::TerminalSearchMatch& lhs, const terminal::TerminalSearchMatch& rhs) {

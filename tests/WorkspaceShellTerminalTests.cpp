@@ -2780,6 +2780,91 @@ void TestWorkspaceShellTerminalFindTracksStreamingOutput() {
 }
 
 
+workspace::TerminalFindService& FindNeedlesInTerminal(WorkspaceShell& shell) {
+  Expect(WorkspaceShellTestAccess::HandleKeyDown(shell, SDLK_F, SDL_KMOD_CTRL | SDL_KMOD_SHIFT),
+         "Ctrl+Shift+F should open the find bar");
+  Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "needle"), "the query should be typed into the bar");
+  return WorkspaceShellTestAccess::TerminalFind(shell);
+}
+
+void AppendNeedles(terminal::TerminalSession& session, int first, int count) {
+  for (int index = first; index < first + count; ++index) {
+    TerminalSessionTestAccess::AppendOutput(session, "needle " + std::to_string(index) + "\r\n");
+  }
+}
+
+std::string SelectedTerminalMatchLine(const terminal::TerminalSession& session, const workspace::TerminalFindService& find) {
+  const terminal::TerminalLine line = session.SnapshotLineRange(find.matches().at(find.selected_index()).row, 1).at(0);
+  return terminal::TerminalLineSliceText(line, 0, line.cells.size(), true);
+}
+
+void TestWorkspaceShellTerminalFindKeepsItsSelectionWhileOldLinesAreTrimmed() {
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::EnsureTerminalTab(shell);
+  auto& session = WorkspaceShellTestAccess::ActiveTerminalSession(shell);
+  TerminalSessionTestAccess::Reset(session, 4, 80);
+  session.SetMaxScrollbackLines(200);
+  AppendNeedles(session, 0, 190);
+  auto& find = FindNeedlesInTerminal(shell);
+  for (int step = 0; step < 40; ++step) {
+    Expect(WorkspaceShellTestAccess::HandleTerminalFindKeyDown(shell, SDLK_RETURN, SDL_KMOD_SHIFT),
+           "Shift+Enter should step up the history");
+  }
+  const std::string selected = SelectedTerminalMatchLine(session, find);
+
+  const std::uint64_t trimmed_before = session.ScrollbackTrimTotal();
+  AppendNeedles(session, 190, 100);
+  Expect(session.ScrollbackTrimTotal() > trimmed_before, "the new lines should push old ones out");
+  WorkspaceShellTestAccess::RefreshTerminalFind(shell);
+  Expect(SelectedTerminalMatchLine(session, find) == selected, "the selected match should stay on its line");
+}
+
+void TestWorkspaceShellTerminalFindFollowsTheScreenAProgramShows() {
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::EnsureTerminalTab(shell);
+  auto& session = WorkspaceShellTestAccess::ActiveTerminalSession(shell);
+  TerminalSessionTestAccess::Reset(session, 4, 80);
+  AppendNeedles(session, 0, 30);
+  auto& find = FindNeedlesInTerminal(shell);
+  Expect(find.matches().size() == 30, "the scan should see every row");
+
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049h\x1b[Hone needle here");
+  WorkspaceShellTestAccess::RefreshTerminalFind(shell);
+  Expect(find.matches().size() == 1, "a full-screen program's own screen is the one searched");
+
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049l");
+  WorkspaceShellTestAccess::RefreshTerminalFind(shell);
+  Expect(find.matches().size() == 30, "leaving the program brings the history's matches back");
+}
+
+void TestWorkspaceShellTerminalFindForgetsTheLinesOfAResetTerminal() {
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::EnsureTerminalTab(shell);
+  auto& session = WorkspaceShellTestAccess::ActiveTerminalSession(shell);
+  TerminalSessionTestAccess::Reset(session, 4, 80);
+  AppendNeedles(session, 0, 30);
+  auto& find = FindNeedlesInTerminal(shell);
+
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b" "c");
+  AppendNeedles(session, 100, 2);
+  WorkspaceShellTestAccess::RefreshTerminalFind(shell);
+  Expect(find.matches().size() == 2, "only the lines written after the reset should match");
+}
+
+void TestWorkspaceShellTerminalFindRescansTheLinesATallerScreenCanChange() {
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::EnsureTerminalTab(shell);
+  auto& session = WorkspaceShellTestAccess::ActiveTerminalSession(shell);
+  TerminalSessionTestAccess::Reset(session, 4, 80);
+  AppendNeedles(session, 0, 30);
+  auto& find = FindNeedlesInTerminal(shell);
+
+  session.Resize(20, 80);
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[2J");
+  WorkspaceShellTestAccess::RefreshTerminalFind(shell);
+  Expect(find.matches().size() == 11, "the 20 rows of the cleared screen should hold no match");
+}
+
 void TestWorkspaceShellTerminalFindClipboardShortcutsTargetTheQuery() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::EnsureTerminalTab(shell);
@@ -4087,6 +4172,14 @@ void RegisterWorkspaceShellTerminalTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellTerminalFindEscapeReturnsKeyboardToTerminal);
   AddTest(tests, "WorkspaceShell/TerminalFindTracksStreamingOutput",
           TestWorkspaceShellTerminalFindTracksStreamingOutput);
+  AddTest(tests, "WorkspaceShell/TerminalFindKeepsItsSelectionWhileOldLinesAreTrimmed",
+          TestWorkspaceShellTerminalFindKeepsItsSelectionWhileOldLinesAreTrimmed);
+  AddTest(tests, "WorkspaceShell/TerminalFindFollowsTheScreenAProgramShows",
+          TestWorkspaceShellTerminalFindFollowsTheScreenAProgramShows);
+  AddTest(tests, "WorkspaceShell/TerminalFindForgetsTheLinesOfAResetTerminal",
+          TestWorkspaceShellTerminalFindForgetsTheLinesOfAResetTerminal);
+  AddTest(tests, "WorkspaceShell/TerminalFindRescansTheLinesATallerScreenCanChange",
+          TestWorkspaceShellTerminalFindRescansTheLinesATallerScreenCanChange);
   AddTest(tests, "WorkspaceShell/TerminalFindClipboardShortcutsTargetTheQuery",
           TestWorkspaceShellTerminalFindClipboardShortcutsTargetTheQuery);
 }

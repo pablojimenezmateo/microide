@@ -10,10 +10,19 @@
 
 namespace microide::terminal {
 
-struct TerminalSearchScan {
-  std::size_t line_count = 0;
-  std::size_t stable_row_end = 0;
+std::uint64_t NextTerminalRowsId();
+
+struct TerminalSearchPosition {
+  std::uint64_t rows_id = 0;
+  std::uint64_t row_shift_sequence = 0;
   std::uint64_t trim_total = 0;
+  std::size_t settled_row_end = 0;
+};
+
+struct TerminalSearchScan {
+  TerminalSearchPosition position;
+  std::size_t line_count = 0;
+  std::size_t rows_trimmed = 0;
   bool full_rescan = false;
   bool truncated = false;
 };

@@ -211,7 +211,7 @@ RuleResult CheckTerminalSessionSplitTranslationUnits(const std::filesystem::path
   RuleResult result;
   result.label = "TerminalSession split translation units stay named";
   result.hard_fail = true;
-  const std::array<std::string_view, 10> allowed = {
+  const std::array<std::string_view, 11> allowed = {
       "TerminalSessionOutput.cpp",
       "TerminalSessionCsi.cpp",
       "TerminalSessionSgr.cpp",
@@ -219,6 +219,7 @@ RuleResult CheckTerminalSessionSplitTranslationUnits(const std::filesystem::path
       "TerminalSessionModes.cpp",
       "TerminalSessionInput.cpp",
       "TerminalSessionScreen.cpp",
+      "TerminalSessionSearch.cpp",
       "TerminalSessionInputEncoding.cpp",
       "TerminalSessionHost.cpp",
       "TerminalSessionHostHistory.cpp",

@@ -78,6 +78,7 @@ void TerminalSession::RestoreSavedScreenLocked() {
   } else {
     lines_ = std::move(screen.lines);
   }
+  rows_id_ = NextTerminalRowsId();
   pending_utf8_sequence_.clear();
   if (use_alternate_screen_) {
     lines_.resize(std::max<std::size_t>(1, rows_));
@@ -108,6 +109,7 @@ void TerminalSession::RestoreSavedScreenLocked() {
 
 void TerminalSession::ResetScreenLocked(bool fill_rows) {
   lines_.assign(fill_rows ? std::max<std::size_t>(1, rows_) : 1, TerminalLine{});
+  rows_id_ = NextTerminalRowsId();
   pointer_ = {};
   pending_utf8_sequence_.clear();
   cursor_row_ = 0;
@@ -558,6 +560,7 @@ void TerminalSession::ReseedForStartLocked(const std::filesystem::path& working_
   program_title_.clear();
   failed_exit_code_ = 0;
   lines_ = {TerminalLine{}};
+  rows_id_ = NextTerminalRowsId();
   ResetEmulationStateLocked();
   wake_event_pending_ = false;
   snapshot_generation_.Reset(1);
@@ -643,6 +646,7 @@ void TerminalSession::TrimScrollbackLocked() {
     lines_.push_back(TerminalLine{});
   }
 }
+
 std::string_view DecSpecialGraphicsGlyph(unsigned char byte) {
   static constexpr std::string_view kGlyphs[] = {
       "\u00a0", "\u25c6", "\u2592", "\u2409", "\u240c", "\u240d", "\u240a", "\u00b0",

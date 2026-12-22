@@ -79,7 +79,6 @@ void TerminalSession::HandleEscapeSequenceLocked(std::string_view sequence) {
   ParseCsiParametersInto(body, params_scratch);
   std::vector<int>& params = params_scratch;
 
-
   if (final == 'u' && (prefix == '?' || prefix == '>' || prefix == '<' || prefix == '=')) {
     HandleKittyKeyboardLocked(prefix, final, params);
     return;
@@ -96,12 +95,13 @@ void TerminalSession::HandleEscapeSequenceLocked(std::string_view sequence) {
     } else if (final == 'q' && intermediate == '\0' && (params.empty() || params.front() == 0)) {
       SendBytesLocked("\x1bP>|microide " MICROIDE_VERSION "\x1b\\");
     }
+  }
+  if (prefix != '\0') {
     return;
   }
 
   switch (final) {
     case 'c':
-    case 'm':
     case 'q':
     case 'g':
     case 'r':
@@ -128,11 +128,6 @@ void TerminalSession::HandleEscapeSequenceLocked(std::string_view sequence) {
   switch (final) {
     case 'c':
       SendBytesLocked("\x1b[?1;2c");
-      return;
-    case 'm':
-      if (detail::ApplySgrParameters(current_style_, pen_underline_color_, body)) {
-        current_extra_ = InternExtraLocked(pen_link_uri_, pen_underline_color_);
-      }
       return;
     case 'A':
       cursor_row_ = CursorRowUpLocked(count_param());
