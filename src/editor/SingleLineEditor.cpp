@@ -262,7 +262,7 @@ bool SingleLineEditor::DeleteWordRight() {
 
 bool SingleLineEditor::MoveHome(bool extend_selection) {
   Normalize();
-  if (caret_ == 0 && (!extend_selection || !HasSelection())) {
+  if (caret_ == 0 && (extend_selection || !HasSelection())) {
     return false;
   }
   BeginSelectionIfNeeded(extend_selection);
@@ -273,7 +273,7 @@ bool SingleLineEditor::MoveHome(bool extend_selection) {
 
 bool SingleLineEditor::MoveEnd(bool extend_selection) {
   Normalize();
-  if (caret_ == text_.size() && (!extend_selection || !HasSelection())) {
+  if (caret_ == text_.size() && (extend_selection || !HasSelection())) {
     return false;
   }
   BeginSelectionIfNeeded(extend_selection);

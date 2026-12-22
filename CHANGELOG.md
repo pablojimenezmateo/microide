@@ -28,6 +28,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Quitting asks before it drops an edit the session cannot keep.** Unsaved text
   comes back at the next start, but a file over 64 MB is left out of what is
   stored, and a full disk stores nothing: both were lost without a question.
+- **Home and End drop the selection in a text field.** When the caret already
+  was at that end, the text stayed selected and the next key replaced it.
+
 - **A value can be edited in the debugger's Watch section.** The box opened but
   took no typing. A click in the box, in Watch or Variables, now places the caret
   instead of starting over.

@@ -107,6 +107,16 @@ void TestSingleLineEditorSupportsSelectAllCopyCutPaste() {
   ExpectEditorState(editor, "world", 5, std::nullopt, "paste");
 }
 
+void TestSingleLineEditorHomeAndEndDropASelectionTheCaretIsAtTheEdgeOf() {
+  editor::SingleLineEditor editor("hello");
+  Expect(editor.SelectAll(), "the text is selected");
+  Expect(editor.MoveEnd(), "End drops the selection, though the caret is at the end already");
+  ExpectEditorState(editor, "hello", 5, std::nullopt, "end after select-all");
+  Expect(editor.MoveHome(true), "the text is selected back to its start");
+  Expect(editor.MoveHome(), "Home drops the selection, though the caret is at the start already");
+  ExpectEditorState(editor, "hello", 0, std::nullopt, "home after shift-home");
+}
+
 void TestSingleLineEditorStripsLineBreaksOnInsert() {
   editor::SingleLineEditor editor;
   Expect(editor.Paste("hello\n"), "pasting whole-line-copy text should insert");
@@ -328,6 +338,8 @@ void RegisterSingleLineEditorTests(std::vector<TestCase>& tests) {
   AddTest(tests, "SingleLineEditor/HoldsNoMoreThanItsLimit", TestSingleLineEditorHoldsNoMoreThanItsLimit);
   AddTest(tests, "SingleLineEditor/SupportsSelectAllCopyCutPaste",
           TestSingleLineEditorSupportsSelectAllCopyCutPaste);
+  AddTest(tests, "SingleLineEditor/HomeAndEndDropASelectionTheCaretIsAtTheEdgeOf",
+          TestSingleLineEditorHomeAndEndDropASelectionTheCaretIsAtTheEdgeOf);
   AddTest(tests, "SingleLineEditor/StripsLineBreaksOnInsert",
           TestSingleLineEditorStripsLineBreaksOnInsert);
   AddTest(tests, "SingleLineEditor/StripsLineBreaksOnSetText",
