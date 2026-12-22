@@ -10,7 +10,8 @@
 # lanes run one after another, each at full width: two sanitizers side by side
 # only took each other's cores, and perf-tests and qa-remote hold budgets on a
 # machine nothing else uses. Every lane runs, whatever failed before it.
-# android-qa is not among the default ones: it needs the emulator.
+# android-qa joins them when the commit changes the phone app or what it is built
+# from: its flows once failed on main for a day because no landing ran them.
 #
 # Logs: build/lanes/<commit>-<time>/, results.txt first. Exits 1 if a lane failed.
 set -uo pipefail
@@ -22,11 +23,14 @@ usage() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
 COMMIT="$1" REASON="$2"
 shift 2
 LANES=("$@")
-(( ${#LANES[@]} )) || LANES=(tests clang-build mobile-tests asan tsan perf-tests qa qa-remote android-build)
 
 MAIN="$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")"
 WORKTREE="$MAIN/build/wt-lanes"
 SHA="$(git -C "$MAIN" rev-parse --verify --quiet "$COMMIT^{commit}")" || { echo "run-lanes: no commit $COMMIT" >&2; exit 2; }
+if (( ! ${#LANES[@]} )); then
+  LANES=(tests clang-build mobile-tests asan tsan perf-tests qa qa-remote android-build)
+  git -C "$MAIN" diff --quiet "origin/main...$SHA" -- android tools/android src/mobile || LANES+=(android-qa)
+fi
 LOGS="$MAIN/build/lanes/${SHA:0:9}-$(date +%m%d-%H%M%S)"
 soak() { python3 "$MAIN/tools/soak/soak.py" "$@"; }
 
