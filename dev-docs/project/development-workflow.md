@@ -139,6 +139,13 @@ Run focused tests with one or more substring filters:
 ./build/microide/microide_tests "WorkspaceShell/EditorDirty"
 ```
 
+Several sessions share the computer, so a lane runs in one of its two places
+(`tools/with-place.py`): it gets half the cores, waits when both places are taken and
+says who holds them. `tools/run-lanes.sh` takes both places and gets every core; the
+phone's emulator has a lock of its own, taken before the place. `local` and `all` keep
+one place throughout. CI takes none. A heavy command that is not a lane, such as a
+sanitizer build with a test filter, runs as `python3 tools/with-place.py COMMAND`.
+
 When a change affects performance-sensitive code, run relevant `dev-docs/performance/perf-harness.md` scenarios first, then use startup/runtime tracing docs for deeper diagnosis.
 
 Sanitizer and fuzz workflows expected for risky changes:

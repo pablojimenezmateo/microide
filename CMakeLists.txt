@@ -1876,7 +1876,7 @@ add_test(NAME microide_no_new_duplicate_constants
 add_test(NAME microide_no_new_fixed_waits
          COMMAND python3 tools/fixed-wait-check.py
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-foreach(_microide_tool clang-check failure-summary fixed-wait-check)
+foreach(_microide_tool clang-check failure-summary fixed-wait-check with-place)
   add_test(NAME microide_${_microide_tool}_selftest
            COMMAND python3 tools/${_microide_tool}.py --selftest
            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

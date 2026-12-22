@@ -35,7 +35,8 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 # Default build parallelism to the full core count (was a hardcoded 8, which
-# left cores idle on a 12-thread box). Override with MICROIDE_BUILD_JOBS.
+# left cores idle on a 12-thread box). tools/with-place.py sets MICROIDE_BUILD_JOBS
+# to a lane's share of the cores; set it yourself to override.
 JOBS="${MICROIDE_BUILD_JOBS:-$(nproc 2>/dev/null || echo 8)}"
 
 # ctest parallelism. The suite is registered as MICROIDE_TEST_SHARDS ctest
@@ -1126,7 +1127,21 @@ main() {
 }
 
 
+# A lane runs in one of the computer's two places (tools/with-place.py), and one
+# place serves the whole call: `local` does not queue again between its lanes. A
+# CI runner has the machine to itself.
+run_in_a_place() {
+  [[ $# -ge 1 && -z "${MICROIDE_PLACE_HELD:-}${CI:-}" ]] || return 0
+  local first=()
+  case "$*" in
+    "perf-gate --status") return 0 ;;
+    android-qa) first=(--first emulator) ;;
+  esac
+  exec python3 "$REPO_ROOT/tools/with-place.py" "${first[@]}" "$REPO_ROOT/tools/run-checks.sh" "$@"
+}
+
 # Sourced (tools/qa/test_run_logged.py), it only defines its functions.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  run_in_a_place "$@"
   main "$@"
 fi

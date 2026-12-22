@@ -118,6 +118,9 @@ python3 tools/check-changed.py [--filter WORD]   # after an edit: clang, scanner
 - Configuring writes `build/compile_commands.json`, so clangd (the LSP tool) answers
   definitions, references and callers across the tree; prefer it to a text search for
   "who uses this". `tools/clang-check.py FILE...` says what the clang-build lane would.
+- The sessions share the computer: a lane takes one of its two places and half the
+  cores, and says whom it waits for; a landing takes both. Run any other heavy
+  command as `tools/with-place.py COMMAND`.
 - A red lane ends with what failed and the log line (`tools/failure-summary.py LOG`).
 - Tests are deterministic: wait for a condition or inject the clock, never sleep.
   `tools/fixed-wait-check.py`; `guidelines/testing.md` § Cross-Thread And Timing.
