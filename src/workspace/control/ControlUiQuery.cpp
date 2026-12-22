@@ -109,7 +109,8 @@ void AddToolbarControlUiElements(ControlUiElements& out,
     out.back().enabled = item.enabled;
   }
   if (toolbar.overflow_button.w > 0.0f) {
-    AddControlUiElement(out, control_ui_kind::kButton, std::string(prefix).append("more"), toolbar.overflow_button);
+    AddControlUiElement(out, control_ui_kind::kButton, std::string(prefix).append("more"), toolbar.overflow_button,
+                        std::string(toolbar.menu_button.tooltip));
   }
 }
 

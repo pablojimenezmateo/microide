@@ -101,7 +101,7 @@ TooltipHit ToolbarTooltip(const ToolbarLayout& toolbar,
                           float x,
                           float y) {
   if (toolbar.OverflowButtonContains(x, y)) {
-    return Hit("More Actions", toolbar.overflow_button);
+    return Hit(toolbar.menu_button.tooltip, toolbar.overflow_button);
   }
   const std::optional<std::size_t> item = toolbar.ItemAt(x, y);
   if (!item.has_value() || *item >= items.size()) {

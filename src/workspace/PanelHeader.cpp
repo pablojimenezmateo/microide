@@ -5,6 +5,7 @@
 #include "workspace/SidebarMetrics.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceLayout.h"
+#include "workspace/services/NotesService.h"
 
 namespace microide::workspace {
 
@@ -36,8 +37,8 @@ constexpr ToolbarItem kChangesItems[] = {
 };
 
 constexpr ToolbarItem kNotesItems[] = {
-    ToolbarItem{.action = ActionId::NewNote, .glyph = ToolbarGlyph::Plus, .label = "New Note", .rank = 2},
-    MenuOnly(ActionId::NewNoteFolder, "New Folder"),
+    ToolbarItem{.action = ActionId::NewNote, .label = "New Note…", .arg = NotesService::kRootFolderArgument, .menu_only = true},
+    ToolbarItem{.action = ActionId::NewNoteFolder, .label = "New Folder…", .arg = NotesService::kRootFolderArgument, .menu_only = true},
 };
 
 constexpr ToolbarItem kChangesOutsideARepositoryItems[] = {
@@ -80,6 +81,9 @@ PanelHeader LayOutPanelHeader(SidebarMode mode, const SDL_FRect& sidebar, bool c
     return header;
   }
   header.toolbar = LayoutToolbar(header.row, header.items);
+  if (mode == SidebarMode::Notes) {
+    header.toolbar.menu_button = ToolbarMenuButton{.glyph = ToolbarGlyph::Plus, .tooltip = "New Note or Folder"};
+  }
   const float left = header.toolbar.LeftEdge(header.row.x + header.row.w);
   if (left < header.row.x + header.row.w) {
     header.title.w = std::max(0.0f, left - ui::kGapM - header.title.x);

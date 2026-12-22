@@ -370,14 +370,79 @@ void TestRightClickOnANoteOffersItsActions() {
          "on the clicked folder");
 }
 
-void TestTheHeaderOffersNewNote() {
+void OpenThePlusMenu(NotesPlaceFixture& fixture) {
+  (void)fixture.flow.Click(Access::PanelHeaderOverflowRect(fixture.flow.shell));
+  Expect(Access::ActiveMenuId(fixture.flow.shell) == workspace::MenuId::PanelHeaderOverflow &&
+             Access::VisiblePopupMenuLabels(fixture.flow.shell, workspace::MenuId::PanelHeaderOverflow) ==
+                 std::vector<std::string>{"New Note\u2026", "New Folder\u2026"},
+         "+ opens a menu with New Note and New Folder");
+}
+
+void TestTheHeadersOnlyButtonIsAPlus() {
   NotesPlaceFixture fixture;
   fixture.ShowPlace();
-  const SDL_FRect item = Access::PanelHeaderItemRect(fixture.flow.shell, ActionId::NewNote);
-  Expect(item.w > 0.0f && item.h > 0.0f, "the Notes place's header shows New Note");
-  (void)fixture.flow.Click(item);
-  Expect(Access::PromptSurfaceVisible(fixture.flow.shell) && Access::PromptSurfaceTitle(fixture.flow.shell) == "New Note",
-         "and it asks for the note's name");
+  const workspace::PanelHeader header = Access::SidebarPanelHeader(fixture.flow.shell);
+  Expect(header.toolbar.placed.empty() && header.toolbar.overflow_button.w > 0.0f, "the header has one button");
+  Expect(header.toolbar.menu_button.glyph == workspace::ToolbarGlyph::Plus &&
+             header.toolbar.menu_button.tooltip == "New Note or Folder",
+         "it is a plus that says what it makes");
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "sidebar-show tree"), "Files shows");
+  Expect(Access::SidebarPanelHeader(fixture.flow.shell).toolbar.menu_button.glyph == workspace::ToolbarGlyph::Ellipsis,
+         "the other places keep their \u22ef");
+}
+
+void TestThePlusCreatesAtTheRootWhateverIsSelected() {
+  NotesPlaceFixture fixture;
+  fixture.ShowPlace();
+  fixture.Select("Work");
+  OpenThePlusMenu(fixture);
+  const std::optional<SDL_FRect> item =
+      Access::PopupMenuItemRect(fixture.flow.shell, workspace::MenuId::PanelHeaderOverflow, "New Folder\u2026");
+  Expect(item.has_value(), "New Folder is on screen");
+  (void)fixture.flow.Click(*item);
+  Expect(Access::PromptSurfaceTitle(fixture.flow.shell) == "New Folder" &&
+             Access::PromptSurfaceMessage(fixture.flow.shell) == "Create in Notes.",
+         "New Folder asks for a name at the root, with Work selected: " +
+             Access::PromptSurfaceTitle(fixture.flow.shell) + ", " + Access::PromptSurfaceMessage(fixture.flow.shell));
+  fixture.Name("Home");
+  Expect(std::filesystem::is_directory(NotesFolder("Home")), "the folder is made at the root");
+  Expect(!std::filesystem::exists(NotesFolder("Work/Home")), "and not in the selected one");
+}
+
+void TestTheEmptyAreaCreatesAtTheRoot() {
+  NotesPlaceFixture fixture;
+  fixture.ShowPlace();
+  fixture.Select("Work");
+  const SDL_FRect last = Access::PreparedSidebarListRowRects(fixture.flow.shell).back();
+  const SDL_FRect below{last.x, last.y + last.h * 2.0f, last.w, last.h};
+  (void)fixture.RightClick(below);
+  Expect(Access::TreeContextMenuTarget(fixture.flow.shell) == TreeContextTargetKind::NotesBackground,
+         "a right click below the rows opens the place's own menu");
+  Expect(Access::OpenContextMenuLabels(fixture.flow.shell) ==
+             std::vector<std::string>{"New Note\u2026", "New Folder\u2026"},
+         "with New Note and New Folder");
+  (void)fixture.flow.Click(Access::TreeContextMenuVisibleItems(fixture.flow.shell).back().rect);
+  Expect(Access::PromptSurfaceTitle(fixture.flow.shell) == "New Folder" &&
+             Access::PromptSurfaceMessage(fixture.flow.shell) == "Create in Notes.",
+         "New Folder asks for a name at the root, with Work selected: " +
+             Access::PromptSurfaceTitle(fixture.flow.shell) + ", " + Access::PromptSurfaceMessage(fixture.flow.shell));
+  fixture.Name("Home");
+  Expect(std::filesystem::is_directory(NotesFolder("Home")), "the folder is made at the root");
+}
+
+void TestTheCommandsTakeAFolder() {
+  NotesPlaceFixture fixture;
+  fixture.ShowPlace();
+  fixture.Select("Work");
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-new /"), "New Note at the root");
+  Expect(Access::PromptSurfaceMessage(fixture.flow.shell) == "Create in Notes.", "the root is named /");
+  (void)fixture.Key(SDLK_ESCAPE);
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-new-folder General"), "New Folder in General");
+  Expect(Access::PromptSurfaceMessage(fixture.flow.shell) == "Create in General.", "a folder is named by its path");
+  (void)fixture.Key(SDLK_ESCAPE);
+  Expect(!Access::ExecuteCommandLine(fixture.flow.shell, "notes-new ../outside"), "a path outside the notes is refused");
+  const std::string feedback(Access::CommandFeedbackText(fixture.flow.shell));
+  Expect(feedback.find("../outside is not a valid folder name") != std::string::npos, "and says why: " + feedback);
 }
 
 
@@ -660,7 +725,11 @@ void RegisterNotesPlaceActionsTests(std::vector<TestCase>& tests) {
           TestDeletingTheOpenNoteKeepsTheKeyboardInTheList);
   AddTest(tests, "NotesPlaceActions/RenameDeleteAndMoveTakeANoteOrAFolder", TestRenameDeleteAndMoveTakeANoteOrAFolder);
   AddTest(tests, "NotesPlaceActions/RightClickOnANoteOffersItsActions", TestRightClickOnANoteOffersItsActions);
-  AddTest(tests, "NotesPlaceActions/TheHeaderOffersNewNote", TestTheHeaderOffersNewNote);
+  AddTest(tests, "NotesPlaceActions/TheHeadersOnlyButtonIsAPlus", TestTheHeadersOnlyButtonIsAPlus);
+  AddTest(tests, "NotesPlaceActions/ThePlusCreatesAtTheRootWhateverIsSelected",
+          TestThePlusCreatesAtTheRootWhateverIsSelected);
+  AddTest(tests, "NotesPlaceActions/TheEmptyAreaCreatesAtTheRoot", TestTheEmptyAreaCreatesAtTheRoot);
+  AddTest(tests, "NotesPlaceActions/TheCommandsTakeAFolder", TestTheCommandsTakeAFolder);
   AddTest(tests, "NotesPlaceActions/ANoteTabIsTitledByItsNameAndQualifiedByItsFolder",
           TestANoteTabIsTitledByItsNameAndQualifiedByItsFolder);
   AddTest(tests, "NotesPlaceActions/ANoteWrapsItsWordsWhateverTheEditorsSetting",

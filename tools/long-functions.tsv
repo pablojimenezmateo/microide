@@ -14,7 +14,7 @@ src/workspace/render/WorkspaceShellRenderCompare.cpp	WorkspaceShell::PaintCompar
 src/workspace/shell/WorkspaceShellPrompts.cpp	WorkspaceShell::ConfirmPromptSurface	226
 src/workspace/render/WorkspaceShellRenderCompare.cpp	WorkspaceShell::RenderCompareSurface	224
 src/workspace/coordinators/WorkspaceEditorMouseCoordinator.cpp	EditorMouseCoordinator::HandleButtonDown	223
-src/workspace/shell/WorkspaceShell.cpp	WorkspaceShell::MenuItems	217
+src/workspace/shell/WorkspaceShell.cpp	WorkspaceShell::MenuItems	216
 src/workspace/shell/WorkspaceShellSidebar.cpp	WorkspaceShell::MakeNotesService	209
 src/app/Application.cpp	Application::Render	208
 src/editor/TextViewportLanguageBehavior.cpp	TextViewport::TryMultiCaretPairInsert	208

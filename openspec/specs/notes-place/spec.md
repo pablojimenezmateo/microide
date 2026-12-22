@@ -184,3 +184,14 @@ A section with no notes SHALL show one empty-state row naming what is empty with
 #### Scenario: No match
 - **WHEN** the filter text matches no name and no content
 - **THEN** one line says that no notes match, in the normal text tone
+
+### Requirement: One + button creates notes and folders at the root
+The Notes place's header SHALL have one button, a +, that opens a menu with New Note and New Folder, and SHALL have no ⋯ button. Both items SHALL create at the root of the notes, whichever row is selected, and the name prompt SHALL say so. A right click on the empty area below the rows SHALL open the same two items. A folder's own menu SHALL create inside that folder. The commands `notes-new` and `notes-new-folder` SHALL take a folder, `/` for the root, and use the selected row's folder without one.
+
+#### Scenario: A folder at the root with only folders listed
+- **WHEN** the place lists only folders, one of them is selected, and the user picks New Folder from the + menu and names it `Home`
+- **THEN** `Home` is made at the root, not in the selected folder
+
+#### Scenario: The empty area
+- **WHEN** the user right-clicks below the last row and picks New Folder
+- **THEN** the prompt says that the folder is made in Notes

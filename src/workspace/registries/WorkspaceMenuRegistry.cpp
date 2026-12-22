@@ -535,6 +535,55 @@ const MenuSpec* FindWorkspaceMenuSpec(MenuId id) {
   return it == menus.end() ? nullptr : &(*it);
 }
 
+MenuItemSpec OverflowMenuItem(const ToolbarItem& item) {
+  return MenuItem(item.action, item.label, {}, {item.arg, {}}, item.arg.empty() ? 0 : 1);
+}
+
+namespace {
+
+std::span<const MenuItemSpec> NotesContextMenuItems(TreeContextTargetKind target) {
+  static const auto kNoteRowItems = std::to_array<MenuItemSpec>({
+      MenuItem(ActionId::RemindAboutNote, "Remind in 15 Minutes", {}, std::array<std::string_view, 2>{"15m", {}}, 1),
+      MenuItem(ActionId::RemindAboutNote, "Remind in 1 Hour", {}, std::array<std::string_view, 2>{"1h", {}}, 1),
+      MenuItem(ActionId::RemindAboutNote, "Remind Tomorrow at 9:00", {},
+               std::array<std::string_view, 2>{"tomorrow 9:00", {}}, 1),
+      MenuItem(ActionId::RemindAboutNote, "Remind Me…"),
+      MenuItem(ActionId::RemoveNoteReminder, "Remove Reminder"),
+      MenuSeparator(),
+      MenuItem(ActionId::RenameNote, "Rename…", "F2"),
+      MenuItem(ActionId::MoveNote, "Move to Folder…"),
+      MenuItem(ActionId::DeleteNote, "Delete", "Delete"),
+      MenuSeparator(),
+      MenuItem(ActionId::NewNote),
+      MenuItem(ActionId::NewNoteFolder, "New Folder…"),
+  });
+
+  static const auto kNotesBackgroundItems = std::to_array<MenuItemSpec>({
+      MenuItem(ActionId::NewNote),
+      MenuItem(ActionId::NewNoteFolder, "New Folder…"),
+  });
+
+  static const auto kNotesFolderItems = std::to_array<MenuItemSpec>({
+      MenuItem(ActionId::NewNote),
+      MenuItem(ActionId::NewNoteFolder, "New Folder…"),
+      MenuSeparator(),
+      MenuItem(ActionId::RenameNote, "Rename…", "F2"),
+      MenuItem(ActionId::MoveNote, "Move to Folder…"),
+      MenuItem(ActionId::DeleteNote, "Delete", "Delete"),
+  });
+
+  switch (target) {
+    case TreeContextTargetKind::NoteRow:
+      return kNoteRowItems;
+    case TreeContextTargetKind::NotesFolder:
+      return kNotesFolderItems;
+    default:
+      return kNotesBackgroundItems;
+  }
+}
+
+}
+
 std::span<const MenuItemSpec> WorkspaceTreeContextMenuItems(TreeContextTargetKind target) {
   static const auto kFileItems = std::to_array<MenuItemSpec>({
       MenuItem(ActionId::OpenSelectedTreeItem),
@@ -639,36 +688,11 @@ std::span<const MenuItemSpec> WorkspaceTreeContextMenuItems(TreeContextTargetKin
       MenuItem(ActionId::DebugAddToWatch, "Add to Watch"),
   });
 
-  static const auto kNoteRowItems = std::to_array<MenuItemSpec>({
-      MenuItem(ActionId::RemindAboutNote, "Remind in 15 Minutes", {}, std::array<std::string_view, 2>{"15m", {}}, 1),
-      MenuItem(ActionId::RemindAboutNote, "Remind in 1 Hour", {}, std::array<std::string_view, 2>{"1h", {}}, 1),
-      MenuItem(ActionId::RemindAboutNote, "Remind Tomorrow at 9:00", {},
-               std::array<std::string_view, 2>{"tomorrow 9:00", {}}, 1),
-      MenuItem(ActionId::RemindAboutNote, "Remind Me…"),
-      MenuItem(ActionId::RemoveNoteReminder, "Remove Reminder"),
-      MenuSeparator(),
-      MenuItem(ActionId::RenameNote, "Rename…", "F2"),
-      MenuItem(ActionId::MoveNote, "Move to Folder…"),
-      MenuItem(ActionId::DeleteNote, "Delete", "Delete"),
-      MenuSeparator(),
-      MenuItem(ActionId::NewNote),
-      MenuItem(ActionId::NewNoteFolder, "New Folder…"),
-  });
-
-  static const auto kNotesFolderItems = std::to_array<MenuItemSpec>({
-      MenuItem(ActionId::NewNote),
-      MenuItem(ActionId::NewNoteFolder, "New Folder…"),
-      MenuSeparator(),
-      MenuItem(ActionId::RenameNote, "Rename…", "F2"),
-      MenuItem(ActionId::MoveNote, "Move to Folder…"),
-      MenuItem(ActionId::DeleteNote, "Delete", "Delete"),
-  });
-
   switch (target) {
     case TreeContextTargetKind::NoteRow:
-      return kNoteRowItems;
     case TreeContextTargetKind::NotesFolder:
-      return kNotesFolderItems;
+    case TreeContextTargetKind::NotesBackground:
+      return NotesContextMenuItems(target);
     case TreeContextTargetKind::File:
       return kFileItems;
     case TreeContextTargetKind::ResultRow:

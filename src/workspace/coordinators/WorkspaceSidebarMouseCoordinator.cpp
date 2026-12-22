@@ -443,6 +443,9 @@ bool SidebarMouseCoordinator::HandlePluginButtonDown(const SDL_Event& event,
   const auto item_index = ScrollableListItemAtY(list_layout, static_cast<float>(event.button.y),
                                                 state_.sidebar.plugin.items.size());
   if (!item_index.has_value()) {
+    if (event.button.button == SDL_BUTTON_RIGHT && operations_.active_sidebar_mode() == SidebarMode::Notes) {
+      services_.menus.OpenTreeContextMenu(TreeContextTargetKind::NotesBackground, {}, PointerAnchor(event));
+    }
     return true;
   }
 

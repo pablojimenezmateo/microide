@@ -8,6 +8,15 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ## [Unreleased]
 
+### Changed
+
+- **One `+` button in Notes for notes and folders.** It opens a menu with New
+  Note and New Folder and replaces the `⋯` button that held only New Folder.
+  Both create at the top level, whatever is selected: with only folders in the
+  list there was no way to make another one beside them. A right click on the
+  empty area offers the same; a folder's own menu still creates inside it.
+  `notes-new` and `notes-new-folder` take a folder, `/` for the top level.
+
 ### Fixed
 
 - **A settings file that cannot be read is no longer replaced by defaults.**

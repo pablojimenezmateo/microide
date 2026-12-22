@@ -11,6 +11,7 @@
 
 #include "project/GitCommandUtil.h"
 #include "util/InlineVector.h"
+#include "workspace/ToolbarLayout.h"
 #include "workspace/registries/MenuId.h"
 #include "workspace/actions/WorkspaceActionTypes.h"
 #include "workspace/lsp/WorkspaceLspClient.h"
@@ -34,6 +35,7 @@ enum class TreeContextTargetKind {
   GitReviewScope,
   NoteRow,
   NotesFolder,
+  NotesBackground,
 };
 
 struct MenuItemSpec {
@@ -86,6 +88,7 @@ std::span<const MenuSpec> WorkspaceMenuSpecs();
 const MenuSpec* FindWorkspaceMenuSpec(MenuId id);
 std::span<const MenuItemSpec> WorkspacePlaceMenuItems();
 std::string_view WorkspacePlaceName(std::string_view view_id);
+MenuItemSpec OverflowMenuItem(const ToolbarItem& item);
 std::span<const MenuItemSpec> WorkspaceTreeContextMenuItems(TreeContextTargetKind target);
 bool IsLspDrivenMenuAction(ActionId id);
 std::string_view LspMenuActionFeatureId(ActionId id);

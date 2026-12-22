@@ -184,8 +184,7 @@ std::span<const MenuItemSpec> WorkspaceShell::MenuItems(MenuId id) const {
     const auto fill = [&](const ToolbarLayout& toolbar, std::span<const ToolbarItem> items) {
       toolbar_overflow_menu_items_.clear();
       for (const std::uint8_t index : toolbar.overflow) {
-        toolbar_overflow_menu_items_.push_back(
-            MenuItemSpec{.action = items[index].action, .label = items[index].label});
+        toolbar_overflow_menu_items_.push_back(OverflowMenuItem(items[index]));
       }
     };
     if (merge != nullptr && layout.has_value()) {

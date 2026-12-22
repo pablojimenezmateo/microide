@@ -47,10 +47,24 @@ Outcome QuickNote(const ActionCall& call) {
   return Outcome::Handled();
 }
 
+std::optional<std::string> FolderToCreateIn(const ActionCall& call) {
+  if (call.args.empty()) {
+    return NotesFolderForNew(call.context.NotesTarget());
+  }
+  std::string named = JoinCommandArguments(call.args, 0);
+  if (named == NotesService::kRootFolderArgument) {
+    return std::string();
+  }
+  return notes::IsNotesFolderPath(named) ? std::optional(std::move(named)) : std::nullopt;
+}
+
 template <PromptSurfaceState::Action prompt>
 Outcome CreateIn(const ActionCall& call) {
-  const std::string folder = NotesFolderForNew(call.context.NotesTarget());
-  call.context.OpenNoteNamePrompt(prompt, notes::FolderPath(NotesService::Root(), folder), {});
+  const std::optional<std::string> folder = FolderToCreateIn(call);
+  if (!folder.has_value()) {
+    return Outcome::Rejected(JoinCommandArguments(call.args, 0) + " is not a valid folder name");
+  }
+  call.context.OpenNoteNamePrompt(prompt, notes::FolderPath(NotesService::Root(), *folder), {});
   return Outcome::Handled();
 }
 

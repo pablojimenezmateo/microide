@@ -80,7 +80,8 @@ for what is actually measured, and what is not.
 ### Notes
 - A Notes place on the rail shows one tree of folders you own: the same in every project, nested
   to any depth, with notes at the root too. A collapsed folder is never read; which folders are
-  expanded is kept per project. `New Folder…`, rename, delete (asking first when the folder holds
+  expanded is kept per project. The `+` button, and a right click on the empty area, create a note
+  or a folder at the top level; a folder's menu creates inside it. `New Folder…`, rename, delete (asking first when the folder holds
   notes) and `Move to Folder…` work on notes and folders (`notes-new-folder`, `notes-move`). The
   filter matches names and contents in every folder. The place follows changes other programs
   make to the notes folders while it is shown
@@ -1003,8 +1004,8 @@ Run commands from the command palette (`Ctrl+Shift+p`). Current commands:
 - `set-setting <id> <value>`
 - `quit`
 - `quick-note`
-- `notes-new`
-- `notes-new-folder`
+- `notes-new [folder]`
+- `notes-new-folder [folder]`
 - `notes-rename`
 - `notes-delete [folder]`
 - `notes-move [folder] [path]`

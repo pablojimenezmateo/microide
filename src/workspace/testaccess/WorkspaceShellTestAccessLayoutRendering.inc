@@ -252,6 +252,7 @@
     }
     return SDL_FRect{};
   }
+  static PanelHeader SidebarPanelHeader(WorkspaceShell& shell) { return shell.SidebarPanelHeader(CurrentLayout(shell)); }
   static SDL_FRect PanelHeaderBackRect(WorkspaceShell& shell) {
     return shell.SidebarPanelHeader(CurrentLayout(shell)).back;
   }

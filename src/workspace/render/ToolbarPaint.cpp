@@ -90,7 +90,7 @@ void PrepareToolbarPaint(util::InlineVector<ToolbarButtonPaint, kMaxToolbarButto
   if (layout.overflow_button.w > 0.0f) {
     paint.push_back(ToolbarButtonPaint{
         .rect = layout.overflow_button,
-        .glyph = ToolbarGlyph::Ellipsis,
+        .glyph = layout.menu_button.glyph,
         .hovered = pointer_over(layout.overflow_button),
         .active = overflow_menu_open,
     });

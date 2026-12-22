@@ -42,6 +42,7 @@ struct ToolbarItem {
   ActionId action{};
   ToolbarGlyph glyph = ToolbarGlyph::None;
   std::string_view label;
+  std::string_view arg;
   float label_width = 0.0f;
   std::uint8_t rank = 0;
   ToolbarItemKind kind = ToolbarItemKind::Glyph;
@@ -57,10 +58,16 @@ struct PlacedToolbarItem {
   SDL_FRect rect{};
 };
 
+struct ToolbarMenuButton {
+  ToolbarGlyph glyph = ToolbarGlyph::Ellipsis;
+  std::string_view tooltip = "More Actions";
+};
+
 struct ToolbarLayout {
   util::InlineVector<PlacedToolbarItem, kMaxToolbarItems> placed;
   util::InlineVector<std::uint8_t, kMaxToolbarItems> overflow;
   SDL_FRect overflow_button{};
+  ToolbarMenuButton menu_button;
 
   bool HasOverflow() const { return !overflow.empty(); }
   std::optional<std::size_t> ItemAt(float x, float y) const;

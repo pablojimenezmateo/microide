@@ -99,11 +99,11 @@ void TestEachEmptyFolderLineIsNamedUnderItsFolder() {
          "two empty folders' lines are two elements, each under its folder");
 }
 
-void TestTheHeaderButtonIsNamedByItsCommand() {
+void TestTheHeadersPlusIsLabelledByWhatItMakes() {
   NotesControlFixture fixture;
-  const std::optional<util::JsonValue> button = fixture.Element("button", "toolbar/notes-new");
-  Expect(button.has_value() && (*button)["label"].AsString() == "New Note",
-         "the header's New Note is named by the command it runs");
+  const std::optional<util::JsonValue> button = fixture.Element("button", "toolbar/more");
+  Expect(button.has_value() && (*button)["label"].AsString() == "New Note or Folder",
+         "the header's + is the header's menu button, labelled by what it makes");
 }
 
 void TestAToolbarActionWithoutACommandIsNamedByItsLabel() {
@@ -138,7 +138,7 @@ void TestTheSameNameInTwoFoldersGivesTwoNames() {
 
 void RegisterNotesControlTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesControl/TheUiQueryNamesEachRowByItsPath", TestTheUiQueryNamesEachRowByItsPath);
-  AddTest(tests, "NotesControl/TheHeaderButtonIsNamedByItsCommand", TestTheHeaderButtonIsNamedByItsCommand);
+  AddTest(tests, "NotesControl/TheHeadersPlusIsLabelledByWhatItMakes", TestTheHeadersPlusIsLabelledByWhatItMakes);
   AddTest(tests, "NotesControl/EachEmptyFolderLineIsNamedUnderItsFolder", TestEachEmptyFolderLineIsNamedUnderItsFolder);
   AddTest(tests, "NotesControl/AToolbarActionWithoutACommandIsNamedByItsLabel",
           TestAToolbarActionWithoutACommandIsNamedByItsLabel);

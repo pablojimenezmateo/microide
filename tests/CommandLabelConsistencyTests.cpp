@@ -25,7 +25,8 @@ using microide::workspace::WorkspaceTreeContextMenuItems;
 
 constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
 
-const std::array<TreeContextTargetKind, 8> kTreeTargets = {
+const std::array<TreeContextTargetKind, 9> kTreeTargets = {
+    TreeContextTargetKind::NotesBackground,
     TreeContextTargetKind::File,          TreeContextTargetKind::Directory,
     TreeContextTargetKind::Root,          TreeContextTargetKind::Background,
     TreeContextTargetKind::BreakpointLine, TreeContextTargetKind::GitEntry,

@@ -34,7 +34,7 @@ def _disk(path: Path | None) -> str | None:
 
 def _show_place(app: q.App) -> None:
     app.send("sidebar-show", "notes")
-    app.wait_for("button:toolbar/notes-new", 5.0)
+    app.wait_for("button:toolbar/more", 5.0)
     step(app, "show the Notes place", 0.2)
 
 
@@ -61,10 +61,28 @@ def _prompt_open(app: q.App) -> bool:
                           and (app.ui().get("prompt") or {}).get("kind") == "input", 3.0, "a name prompt")
 
 
+def _context_labels(app: q.App) -> list[str]:
+    return [e.get("label", "") for e in app.elements("menu-item")]
+
+
+def _pick_from_plus(app: q.App, label: str) -> bool:
+    app.click_named("button:toolbar/more")
+    item = app.wait_for(f"menu-item:More Actions/{label}", 3.0)
+    step(app, f"the + menu before {label}", 0.2)
+    if not app.expect(bool(item), f"the + menu offers {label}"):
+        return False
+    app.click_named(f"menu-item:More Actions/{label}")
+    return True
+
+
 def _new_note(app: q.App, name: str, folder: str = "") -> Path | None:
-    """New Note from the place's header, the name typed into its prompt; it lands
-    in the selected row's folder, at the root with nothing selected."""
-    app.click_named("button:toolbar/notes-new")
+    """New Note, the name typed into its prompt: at the root from the header's + menu, whatever row is
+    selected, or in `folder` by the command."""
+    if folder:
+        app.send("notes-new", folder)
+    else:
+        if not _pick_from_plus(app, "New Note…"):
+            return None
     if not app.wait_until(lambda: app.ui().get("modal") == "prompt"
                           and (app.ui().get("prompt") or {}).get("kind") == "input", 3.0, "the New Note prompt"):
         return None
@@ -365,6 +383,22 @@ def flow_notes_folders(app: q.App) -> None:
     app.wait_until(lambda: _row(app, "Work/Clients") is not None, 5.0, "Clients inside Work")
     app.expect(_folder(app, "Work/Clients").is_dir(), "New Folder on a folder row nests the folder")
     step(app, "two folders, one nested", 0.2)
+    if not _select(app, "Work/Clients"):
+        return
+    if not _pick_from_plus(app, "New Folder…") or not _prompt_open(app):
+        return
+    _name_in_prompt(app, "Home")
+    app.wait_until(lambda: _row(app, "Home") is not None, 5.0, "the Home folder's row")
+    app.expect(_folder(app, "Home").is_dir() and not _folder(app, "Work/Clients/Home").exists(),
+               "the + makes a root folder with a nested folder selected")
+    last = max(app.elements("row", prefix="row:notes/"), key=lambda e: e["rect"][1])
+    x, y, w, h = last["rect"]
+    app.click(x + w / 2, y + h * 3, button=3)
+    app.wait_until(lambda: _context_labels(app) == ["New Note…", "New Folder…"], 3.0, "the empty area's menu")
+    app.expect(_context_labels(app) == ["New Note…", "New Folder…"],
+               f"the empty area offers New Note and New Folder ({_context_labels(app)})")
+    step(app, "the empty area's menu", 0.2)
+    app.key("Escape")
     if not _select(app, "Work/Clients"):
         return
     note = _new_note(app, "acme", "Work/Clients")
