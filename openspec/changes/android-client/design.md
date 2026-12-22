@@ -576,6 +576,10 @@ stay the same.
   for one and reads its `config`. It needs `HEAD`, so a background link may not
   make a path named `HEAD`, nor change anything below a folder that holds one. The
   cost: a phone cannot change notes in a folder with a file named `HEAD`.
+- **Known limit.** A background link can change any other file in the notes, also
+  one the host runs: a script the user keeps there, or a hook folder their own git
+  config points into the notes. That is what editing notes means; a machine whose
+  notes hold such files trusts the phone's background key with them.
 - The hello's capabilities say what the link offers: `tree` and `watch` only. The key
   check reads them. It asks for a plain attach with the background key too: asking
   for the scope itself would hide a line that lacks the forced command.
