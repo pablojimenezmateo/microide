@@ -17,8 +17,6 @@ namespace microide::render {
 
 namespace {
 
-constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
-
 constexpr std::size_t kWidthCacheCapacity = 4096;
 
 }
@@ -182,7 +180,7 @@ std::string_view TextRenderer::TruncateToWidthEphemeralView(std::string_view tex
     return text;
   }
 
-  const float ellipsis_width = MeasureWidth(kEllipsis);
+  const float ellipsis_width = MeasureWidth(util::kEllipsis);
   if (ellipsis_width >= max_width) {
     return {};
   }
@@ -191,7 +189,7 @@ std::string_view TextRenderer::TruncateToWidthEphemeralView(std::string_view tex
 
   thread_local std::string truncated;
   truncated.assign(text.substr(0, fit_length));
-  truncated.append(kEllipsis);
+  truncated.append(util::kEllipsis);
   return truncated;
 }
 
@@ -202,7 +200,7 @@ std::string_view TextRenderer::TruncateMiddleEphemeralView(std::string_view text
   if (MeasureWidth(text) <= max_width) {
     return text;
   }
-  const float room = max_width - MeasureWidth(kEllipsis);
+  const float room = max_width - MeasureWidth(util::kEllipsis);
   if (room < 0.0f) {
     return {};
   }
@@ -210,7 +208,7 @@ std::string_view TextRenderer::TruncateMiddleEphemeralView(std::string_view text
   const std::string_view tail = text.substr(FittingSuffixStart(text, room - MeasureWidth(head)));
   thread_local std::string truncated;
   truncated.assign(head);
-  truncated.append(kEllipsis);
+  truncated.append(util::kEllipsis);
   truncated.append(tail);
   return truncated;
 }
@@ -360,20 +358,24 @@ void TextRenderer::DrawCountInBand(SDL_Renderer* renderer, float x, const SDL_FR
   backend_->DrawString(renderer, texture_cache_, x, y, color, text);
 }
 
-void TextRenderer::DrawRuns(SDL_Renderer* renderer, const TextRun* runs,
-                            std::size_t count) const {
+void TextRenderer::RecordRuns(DrawRecorder& recorder, SDL_Renderer* renderer, const TextRun* runs,
+                              std::size_t count) const {
+  for (std::size_t i = 0; i < count; ++i) {
+    recorder.Text(renderer, DrawRecorder::Op::Text,
+                  {.x = runs[i].x,
+                   .y = runs[i].y,
+                   .width = MeasureWidth(runs[i].text),
+                   .color = runs[i].color,
+                   .text = runs[i].text});
+  }
+}
+
+void TextRenderer::DrawRuns(SDL_Renderer* renderer, const TextRun* runs, std::size_t count) const {
   if (renderer == nullptr || runs == nullptr || count == 0) {
     return;
   }
   if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
-    for (std::size_t i = 0; i < count; ++i) {
-      recorder->Text(renderer, DrawRecorder::Op::Text,
-                     {.x = runs[i].x,
-                      .y = runs[i].y,
-                      .width = MeasureWidth(runs[i].text),
-                      .color = runs[i].color,
-                      .text = runs[i].text});
-    }
+    RecordRuns(*recorder, renderer, runs, count);
     return;
   }
   ValidateCaches();
@@ -381,20 +383,12 @@ void TextRenderer::DrawRuns(SDL_Renderer* renderer, const TextRun* runs,
   backend_->DrawRuns(renderer, texture_cache_, runs, count);
 }
 
-void TextRenderer::DrawEphemeralRuns(SDL_Renderer* renderer, const TextRun* runs,
-                                     std::size_t count) const {
+void TextRenderer::DrawEphemeralRuns(SDL_Renderer* renderer, const TextRun* runs, std::size_t count) const {
   if (renderer == nullptr || runs == nullptr || count == 0) {
     return;
   }
   if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
-    for (std::size_t i = 0; i < count; ++i) {
-      recorder->Text(renderer, DrawRecorder::Op::Text,
-                     {.x = runs[i].x,
-                      .y = runs[i].y,
-                      .width = MeasureWidth(runs[i].text),
-                      .color = runs[i].color,
-                      .text = runs[i].text});
-    }
+    RecordRuns(*recorder, renderer, runs, count);
     return;
   }
   ValidateCaches();

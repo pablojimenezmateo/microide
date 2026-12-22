@@ -137,6 +137,20 @@ void DebugPaneMouseCoordinator::ActivateBreakpointRow(std::size_t line_index, bo
   state_.surface.focus = move_focus_to_editor ? FocusTarget::Editor : FocusTarget::DebugPane;
 }
 
+DebugPaneMouseCoordinator::RowPress DebugPaneMouseCoordinator::RowUnderPointer(const SDL_Event& event,
+                                                                                const WorkspaceLayout& layout,
+                                                                                DebugPaneMode mode,
+                                                                                std::size_t row_count) const {
+  const auto list = operations_.compute_debug_pane_list_layout(layout, mode);
+  const auto x = static_cast<float>(event.button.x);
+  const auto y = static_cast<float>(event.button.y);
+  if (!Contains(list.content_rect, x, y)) {
+    return {};
+  }
+  const auto row = DebugPaneLineIndexAtPoint(list, x, y, row_count);
+  return RowPress{.on_list = true, .row = row.has_value() && *row < row_count ? row : std::nullopt};
+}
+
 bool DebugPaneMouseCoordinator::HandleRowClick(const SDL_Event& event, const WorkspaceLayout& layout,
                                                DebugPaneMode mode) {
 
@@ -147,15 +161,12 @@ bool DebugPaneMouseCoordinator::HandleRowClick(const SDL_Event& event, const Wor
       state_.surface.focus = FocusTarget::DebugPane;
       return true;
     }
-    const auto panel_layout = operations_.compute_debug_pane_list_layout(layout, mode);
-    if (!Contains(panel_layout.content_rect, static_cast<float>(event.button.x),
-                  static_cast<float>(event.button.y))) {
+    const RowPress press = RowUnderPointer(event, layout, mode, row_count);
+    if (!press.on_list) {
       return false;
     }
-    const auto line_index =
-        DebugPaneLineIndexAtPoint(panel_layout, static_cast<float>(event.button.x),
-                                  static_cast<float>(event.button.y), row_count);
-    if (!line_index.has_value() || *line_index >= row_count) {
+    const std::optional<std::size_t> line_index = press.row;
+    if (!line_index.has_value()) {
       state_.surface.focus = FocusTarget::DebugPane;
       return true;
     }
@@ -170,15 +181,12 @@ bool DebugPaneMouseCoordinator::HandleRowClick(const SDL_Event& event, const Wor
       state_.surface.focus = FocusTarget::DebugPane;
       return true;
     }
-    const auto panel_layout = operations_.compute_debug_pane_list_layout(layout, mode);
-    if (!Contains(panel_layout.content_rect, static_cast<float>(event.button.x),
-                  static_cast<float>(event.button.y))) {
+    const RowPress press = RowUnderPointer(event, layout, mode, rows.size());
+    if (!press.on_list) {
       return false;
     }
-    const auto line_index =
-        DebugPaneLineIndexAtPoint(panel_layout, static_cast<float>(event.button.x),
-                                  static_cast<float>(event.button.y), rows.size());
-    if (line_index.has_value() && *line_index < rows.size()) {
+    const std::optional<std::size_t> line_index = press.row;
+    if (line_index.has_value()) {
       model.SetSelectedRow(*line_index);
       const DebugVariableRowView& row = rows[*line_index];
       if (event.button.clicks >= 2 && row.editable && !row.has_children) {
@@ -194,15 +202,12 @@ bool DebugPaneMouseCoordinator::HandleRowClick(const SDL_Event& event, const Wor
   if (mode == DebugPaneMode::Watch) {
     DebugWatchModel& model = state_.debug_watch;
     const std::vector<DebugVariableRowView>& rows = model.Rows();
-    const auto panel_layout = operations_.compute_debug_pane_list_layout(layout, mode);
-    if (!Contains(panel_layout.content_rect, static_cast<float>(event.button.x),
-                  static_cast<float>(event.button.y))) {
+    const RowPress press = RowUnderPointer(event, layout, mode, rows.size());
+    if (!press.on_list) {
       return false;
     }
-    const auto line_index =
-        DebugPaneLineIndexAtPoint(panel_layout, static_cast<float>(event.button.x),
-                                  static_cast<float>(event.button.y), rows.size());
-    if (line_index.has_value() && *line_index < rows.size()) {
+    const std::optional<std::size_t> line_index = press.row;
+    if (line_index.has_value()) {
       model.SetSelectedRow(*line_index);
       const DebugVariableRowView& row = rows[*line_index];
       const std::optional<std::size_t> expr_index = model.ExpressionIndexForRow(*line_index);
@@ -225,15 +230,12 @@ bool DebugPaneMouseCoordinator::HandleRowClick(const SDL_Event& event, const Wor
       state_.surface.focus = FocusTarget::DebugPane;
       return true;
     }
-    const auto panel_layout = operations_.compute_debug_pane_list_layout(layout, mode);
-    if (!Contains(panel_layout.content_rect, static_cast<float>(event.button.x),
-                  static_cast<float>(event.button.y))) {
+    const RowPress press = RowUnderPointer(event, layout, mode, rows.size());
+    if (!press.on_list) {
       return false;
     }
-    const auto line_index =
-        DebugPaneLineIndexAtPoint(panel_layout, static_cast<float>(event.button.x),
-                                  static_cast<float>(event.button.y), rows.size());
-    if (line_index.has_value() && *line_index < rows.size()) {
+    const std::optional<std::size_t> line_index = press.row;
+    if (line_index.has_value()) {
       state_.debug_pane.breakpoints_selected_row = static_cast<int>(*line_index);
       ActivateBreakpointRow(*line_index, event.button.clicks >= 2,
                             true);
@@ -260,7 +262,7 @@ bool DebugPaneMouseCoordinator::HandleRowContextMenu(const SDL_Event& event, con
   const auto line_index =
       DebugPaneLineIndexAtPoint(panel_layout, static_cast<float>(event.button.x),
                                 static_cast<float>(event.button.y), row_count);
-  if (!line_index.has_value() || *line_index >= row_count) {
+  if (!line_index.has_value()) {
     return true;
   }
 

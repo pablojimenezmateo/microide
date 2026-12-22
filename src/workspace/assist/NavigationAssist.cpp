@@ -169,15 +169,11 @@ void NavigationAssist::OpenThen(const std::filesystem::path& path, std::function
 }
 
 bool NavigationAssist::GoToLspNavigation(LspNavigationKind kind, std::string* error_message) {
-  util::ClearError(error_message);
-  editor::TextViewport* viewport = host_.RequireActiveEditableViewport(error_message);
-  if (viewport == nullptr) {
+  const auto request = host_.PrepareActiveLspRequest(error_message);
+  if (!request.has_value()) {
     return false;
   }
-  LspClient* client = host_.PrepareLspRequest(*viewport, error_message);
-  if (client == nullptr) {
-    return false;
-  }
+  const auto [viewport, client] = *request;
   const std::filesystem::path request_path = viewport->path();
   const lsp_encoding::PositionEncoding encoding = LspEncodingForClient(*client);
   const LspClient::Position position = ByteColumnToLspPosition(
@@ -292,15 +288,11 @@ void NavigationAssist::PublishReferences(const std::shared_ptr<Merge>& merge,
 }
 
 bool NavigationAssist::ShowCallHierarchy(bool incoming, std::string* error_message) {
-  util::ClearError(error_message);
-  editor::TextViewport* viewport = host_.RequireActiveEditableViewport(error_message);
-  if (viewport == nullptr) {
+  const auto request = host_.PrepareActiveLspRequest(error_message);
+  if (!request.has_value()) {
     return false;
   }
-  LspClient* client = host_.PrepareLspRequest(*viewport, error_message);
-  if (client == nullptr) {
-    return false;
-  }
+  const auto [viewport, client] = *request;
 
   static constexpr const char* kChannelId = "lsp.callHierarchy";
   const char* const title = incoming ? "Incoming Calls" : "Outgoing Calls";
@@ -410,15 +402,11 @@ bool NavigationAssist::ShowCallHierarchy(bool incoming, std::string* error_messa
 
 bool NavigationAssist::QueryWorkspaceSymbols(const std::string& query, WorkspaceSymbolsReady deliver,
                                           std::string* error_message) {
-  util::ClearError(error_message);
-  editor::TextViewport* viewport = host_.RequireActiveEditableViewport(error_message);
-  if (viewport == nullptr) {
+  const auto request = host_.PrepareActiveLspRequest(error_message);
+  if (!request.has_value()) {
     return false;
   }
-  LspClient* client = host_.PrepareLspRequest(*viewport, error_message);
-  if (client == nullptr) {
-    return false;
-  }
+  const auto [viewport, client] = *request;
   const std::uint64_t request_generation = ++workspace_symbol_generation_;
   workspace_symbol_encoding_ = LspEncodingForClient(*client);
   client->RequestWorkspaceSymbolAsync(

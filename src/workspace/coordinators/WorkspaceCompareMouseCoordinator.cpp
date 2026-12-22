@@ -2,6 +2,7 @@
 
 #include "workspace/coordinators/WorkspaceCompareMouseCoordinator.h"
 
+#include "workspace/coordinators/TabHeaderPress.h"
 #include "workspace/coordinators/SelectionAutoscroll.h"
 #include "workspace/coordinators/WorkspaceMenuCoordinator.h"
 #include "workspace/actions/WorkspaceActionCoordinator.h"
@@ -61,16 +62,7 @@ bool CompareMouseCoordinator::HandleButtonDown(const SDL_Event& event,
   operations_.sync_compare_viewport_scroll(*compare_tab);
   if (const CompareHeader header = operations_.compare_header(surface, *compare_tab);
       Contains(header.row, event.button.x, event.button.y)) {
-    if (event.button.button != SDL_BUTTON_LEFT) {
-      return true;
-    }
-    if (header.toolbar.OverflowButtonContains(event.button.x, event.button.y)) {
-      services_.menus.OpenAnchoredMenu(MenuId::TabHeaderOverflow, header.toolbar.overflow_button);
-      return true;
-    }
-    if (const std::optional<ActionId> action = header.HitTest(event.button.x, event.button.y); action.has_value()) {
-      operations_.execute_action(*action, {}, ActionSource::Menu);
-    }
+    PressTabHeader(header, event.button, services_.menus, operations_.execute_action);
     return true;
   }
   const SDL_FRect divider_rect = CompareDividerHitRect(surface, surface_layout);

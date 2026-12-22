@@ -9,13 +9,13 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "editor/SingleLineEditor.h"
 #include "util/PerformanceTrace.h"
 #include "util/StringUtil.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceLayout.h"
+#include "workspace/render/SingleLineViewMetrics.h"
 
 namespace microide::workspace {
 
@@ -33,74 +33,6 @@ void PlaceCaret(editor::SingleLineEditor& state, std::size_t byte_offset, bool e
   state.SetCaret(clamped);
 }
 
-}
-
-std::size_t WorkspaceShell::HitTestSingleLineByteOffset(
-    const editor::SingleLineEditor& state,
-    std::string_view prefix,
-    float available_width,
-    float relative_x) const {
-  thread_local std::string full_scratch;
-  full_scratch.clear();
-  full_scratch.reserve(prefix.size() + state.text().size());
-  full_scratch.append(prefix);
-  full_scratch.append(state.text());
-  const std::string_view full_text = full_scratch;
-  const std::size_t prefix_size = prefix.size();
-  const std::size_t cursor_byte = std::min(prefix_size + state.caret(), full_text.size());
-
-  struct CharEntry {
-    std::size_t start;
-    float width;
-  };
-  thread_local std::vector<CharEntry> before_cursor_scratch;
-  std::vector<CharEntry>& before_cursor = before_cursor_scratch;
-  before_cursor.clear();
-  before_cursor.reserve(64);
-  for (std::size_t pos = 0; pos < cursor_byte;) {
-    const std::size_t next = util::NextUtf8Boundary(full_text, pos);
-    before_cursor.push_back(
-        {pos, text_renderer_.MeasureWidth(full_text.substr(pos, next - pos))});
-    pos = next;
-  }
-
-  float cursor_x = 0.0f;
-  std::size_t view_start_idx = before_cursor.size();
-  for (auto i = before_cursor.size(); i > 0; --i) {
-    if (cursor_x + before_cursor[i - 1].width > available_width) {
-      break;
-    }
-    cursor_x += before_cursor[i - 1].width;
-    view_start_idx = i - 1;
-  }
-  const std::size_t view_start =
-      view_start_idx < before_cursor.size() ? before_cursor[view_start_idx].start : cursor_byte;
-
-  const auto to_user_byte = [&](std::size_t full_byte) -> std::size_t {
-    return full_byte > prefix_size ? full_byte - prefix_size : 0;
-  };
-
-  if (relative_x <= 0.0f) {
-    return to_user_byte(view_start);
-  }
-
-  float prev_x = 0.0f;
-  std::size_t prev_byte = view_start;
-  for (std::size_t pos = view_start; pos < full_text.size();) {
-    const std::size_t next = util::NextUtf8Boundary(full_text, pos);
-    const float char_w = text_renderer_.MeasureWidth(full_text.substr(pos, next - pos));
-    const float mid = prev_x + char_w * 0.5f;
-    if (relative_x <= mid) {
-      return to_user_byte(prev_byte);
-    }
-    prev_x += char_w;
-    prev_byte = next;
-    if (prev_x > available_width) {
-      return to_user_byte(prev_byte);
-    }
-    pos = next;
-  }
-  return to_user_byte(prev_byte);
 }
 
 namespace {
@@ -314,7 +246,7 @@ bool WorkspaceShell::HandleSingleLineInputMouseDown(const SDL_Event& event,
   const float relative_x =
       static_cast<float>(event.button.x) - hit->text_rect.x;
   const std::size_t byte =
-      HitTestSingleLineByteOffset(*hit->state, hit->prefix, hit->available_width, relative_x);
+      SingleLineByteOffsetAt(text_renderer_, *hit->state, hit->prefix, hit->available_width, relative_x);
 
   const SDL_Keymod modifiers = context_.interaction_state.key_modifiers;
   const bool shift = (modifiers & SDL_KMOD_SHIFT) != 0;
@@ -506,7 +438,7 @@ bool WorkspaceShell::HandleSingleLineInputDrag(const SDL_Event& event,
 
   const float relative_x = static_cast<float>(event.motion.x) - hit->text_rect.x;
   const std::size_t byte =
-      HitTestSingleLineByteOffset(*hit->state, hit->prefix, hit->available_width, relative_x);
+      SingleLineByteOffsetAt(text_renderer_, *hit->state, hit->prefix, hit->available_width, relative_x);
   hit->mutable_state->ExtendSelectionTo(byte);
   ResetCaretBlink();
   return true;

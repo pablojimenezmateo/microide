@@ -1922,6 +1922,12 @@ add_test(NAME microide_perf_drift_selftest
          COMMAND python3 tools/perf-drift.py --selftest
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
+add_test(NAME microide_no_new_clones
+         COMMAND python3 tools/clone-scan.py
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME microide_no_new_duplicate_constants
+         COMMAND python3 tools/duplicate-constant-scan.py
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME microide_negative_controls_apply
          COMMAND python3 tools/check-negative-controls.py
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

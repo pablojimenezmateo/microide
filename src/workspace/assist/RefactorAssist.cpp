@@ -54,14 +54,11 @@ bool RefactorAssist::RenameSymbol(const std::string& new_name, std::string* erro
   if (new_name.empty()) {
     return false;
   }
-  editor::TextViewport* viewport = host_.RequireActiveEditableViewport(error_message);
-  if (viewport == nullptr) {
+  const auto request = host_.PrepareActiveLspRequest(error_message);
+  if (!request.has_value()) {
     return false;
   }
-  LspClient* client = host_.PrepareLspRequest(*viewport, error_message);
-  if (client == nullptr) {
-    return false;
-  }
+  const auto [viewport, client] = *request;
   const std::filesystem::path request_path = viewport->path();
   const lsp_encoding::PositionEncoding encoding = LspEncodingForClient(*client);
   const LspClient::Position position =
@@ -176,15 +173,11 @@ void RefactorAssist::RequestRenameReach(LspClient& client, const std::filesystem
 }
 
 bool RefactorAssist::FormatActiveDocument(std::string* error_message) {
-  util::ClearError(error_message);
-  editor::TextViewport* viewport = host_.RequireActiveEditableViewport(error_message);
-  if (viewport == nullptr) {
+  const auto request = host_.PrepareActiveLspRequest(error_message);
+  if (!request.has_value()) {
     return false;
   }
-  LspClient* client = host_.PrepareLspRequest(*viewport, error_message);
-  if (client == nullptr) {
-    return false;
-  }
+  const auto [viewport, client] = *request;
   const std::filesystem::path request_path = viewport->path();
   const int tab_size = static_cast<int>(viewport->indent_width() > 0 ? viewport->indent_width() : 4);
   const bool insert_spaces = viewport->soft_tabs();

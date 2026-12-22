@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <functional>
+#include <optional>
 
 #include "editor/TextViewport.h"
 #include "workspace/debug/DebugPaneRegistry.h"
@@ -51,6 +52,12 @@ class DebugPaneMouseCoordinator {
                              bool move_focus_to_editor);
 
  private:
+  struct RowPress {
+    bool on_list = false;
+    std::optional<std::size_t> row;
+  };
+  RowPress RowUnderPointer(const SDL_Event& event, const WorkspaceLayout& layout, DebugPaneMode mode,
+                           std::size_t row_count) const;
   bool HandleRowClick(const SDL_Event& event, const WorkspaceLayout& layout, DebugPaneMode section);
   bool HandleRowContextMenu(const SDL_Event& event, const WorkspaceLayout& layout, DebugPaneMode section);
   bool BeginScrollbarDrag(const SDL_Event& event, const WorkspaceLayout& layout, DebugPaneMode section);

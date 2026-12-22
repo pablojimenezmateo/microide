@@ -2441,7 +2441,7 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
     const int choose_file_index = family_count;
     constexpr int kMaxVisibleFamilies = SettingsViewService::kPickerVisibleFamilies;
     constexpr float kPickerRowH = 22.0f;
-    constexpr float kPickerPad = ui::kGapXs;
+    constexpr float kFontPickerPad = ui::kGapXs;
 
     const int start =
         std::clamp(service.PickerScroll(), 0, std::max(0, family_count - kMaxVisibleFamilies));
@@ -2450,7 +2450,7 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
     const int total_rows = visible_family_rows + 1;
 
     const float card_w = std::max(editing_value_rect.w, 220.0f);
-    const float card_h = static_cast<float>(total_rows) * kPickerRowH + kPickerPad * 2.0f;
+    const float card_h = static_cast<float>(total_rows) * kPickerRowH + kFontPickerPad * 2.0f;
     const float top = vm.rect.y + 4.0f;
     const float bottom = vm.rect.y + vm.rect.h - 4.0f;
     const float below_y = editing_value_rect.y + editing_value_rect.h + 2.0f;
@@ -2469,14 +2469,14 @@ SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(
     picker.max_scroll = std::max(0, family_count - kMaxVisibleFamilies);
     if (family_count > kMaxVisibleFamilies) {
       const SDL_FRect families_rect = MakeRect(
-          card_x, card_y + kPickerPad, card_w,
+          card_x, card_y + kFontPickerPad, card_w,
           static_cast<float>(visible_family_rows) * kPickerRowH);
       picker.scrollbar = MakeVerticalScrollbarGeometry(
           families_rect, static_cast<float>(family_count),
           static_cast<float>(kMaxVisibleFamilies), static_cast<float>(start), false);
     }
     picker.items.reserve(static_cast<std::size_t>(total_rows));
-    float item_y = card_y + kPickerPad;
+    float item_y = card_y + kFontPickerPad;
     for (int i = start; i < end; ++i) {
       picker.items.push_back(SettingsPickerItemViewModel{
           .text = filtered[static_cast<std::size_t>(i)],

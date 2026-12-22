@@ -21,6 +21,8 @@ struct TextRendererTestAccess;
 
 namespace microide::render {
 
+class DrawRecorder;
+
 struct TextRendererCacheStats {
   std::size_t width_cache_queries = 0;
   std::size_t width_cache_hits = 0;
@@ -116,6 +118,7 @@ class TextRenderer {
                        std::string_view text) const;
   void DrawRuns(SDL_Renderer* renderer, const TextRun* runs, std::size_t count) const;
   void DrawEphemeralRuns(SDL_Renderer* renderer, const TextRun* runs, std::size_t count) const;
+  void RecordRuns(DrawRecorder& recorder, SDL_Renderer* renderer, const TextRun* runs, std::size_t count) const;
   void NoteRuns(SDL_Renderer* renderer, const TextRun* runs, std::size_t count) const;
   void DrawStringOn(SDL_Renderer* renderer,
                     float x,

@@ -1032,10 +1032,6 @@
   SingleLineViewMetrics ComputeSingleLineViewMetrics(const editor::SingleLineEditor& state,
                                                      std::string_view prefix,
                                                      float available_width) const;
-  std::size_t HitTestSingleLineByteOffset(const editor::SingleLineEditor& state,
-                                          std::string_view prefix,
-                                          float available_width,
-                                          float relative_x) const;
  public:
   struct SingleLineInputHit {
     TextInputSurface surface = TextInputSurface::None;

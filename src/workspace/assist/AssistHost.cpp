@@ -74,6 +74,16 @@ LspClient* AssistHost::PrepareLspRequest(editor::TextViewport& viewport,
   return client;
 }
 
+std::optional<AssistHost::ActiveLspRequest> AssistHost::PrepareActiveLspRequest(std::string* error_message) const {
+  util::ClearError(error_message);
+  editor::TextViewport* viewport = RequireActiveEditableViewport(error_message);
+  if (viewport == nullptr) {
+    return std::nullopt;
+  }
+  LspClient* client = PrepareLspRequest(*viewport, error_message);
+  return client != nullptr ? std::optional(ActiveLspRequest{.viewport = viewport, .client = client}) : std::nullopt;
+}
+
 void AssistHost::MaybeLogLspUnavailable(const std::string& language_id,
                                         bool lsp_authoritative) const {
   if (lsp_authoritative) {

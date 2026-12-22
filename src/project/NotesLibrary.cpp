@@ -692,10 +692,6 @@ std::size_t CountNotesUnder(const std::filesystem::path& folder_path) { return L
 
 namespace {
 
-constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
-
-bool IsUtf8Continuation(char byte) { return (static_cast<unsigned char>(byte) & 0xC0u) == 0x80u; }
-
 std::string_view TrimSpaces(std::string_view line) {
   const std::size_t first = line.find_first_not_of(" \t\r");
   if (first == std::string_view::npos) {
@@ -727,19 +723,19 @@ std::optional<std::string> FirstMatchingLine(std::string_view text, std::string_
   std::size_t begin = match > room / 2 ? match - room / 2 : 0;
   std::size_t end = std::min(line.size(), begin + width);
   begin = end - begin < width && end == line.size() ? (line.size() > width ? line.size() - width : 0) : begin;
-  while (begin > 0 && begin < line.size() && IsUtf8Continuation(line[begin])) {
+  while (begin > 0 && begin < line.size() && util::IsUtf8ContinuationByte(static_cast<unsigned char>(line[begin]))) {
     --begin;
   }
-  while (end < line.size() && IsUtf8Continuation(line[end])) {
+  while (end < line.size() && util::IsUtf8ContinuationByte(static_cast<unsigned char>(line[end]))) {
     --end;
   }
   std::string trimmed;
   if (begin > 0) {
-    trimmed.append(kEllipsis);
+    trimmed.append(util::kEllipsis);
   }
   trimmed.append(line.substr(begin, end - begin));
   if (end < line.size()) {
-    trimmed.append(kEllipsis);
+    trimmed.append(util::kEllipsis);
   }
   return trimmed;
 }

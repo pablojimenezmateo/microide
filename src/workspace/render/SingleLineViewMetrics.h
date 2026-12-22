@@ -28,6 +28,12 @@ SingleLineViewMetrics ComputeSingleLineViewMetrics(const render::TextRenderer& t
                                                    std::string_view prefix,
                                                    float available_width);
 
+std::size_t SingleLineByteOffsetAt(const render::TextRenderer& text_renderer,
+                                   const editor::SingleLineEditor& state,
+                                   std::string_view prefix,
+                                   float available_width,
+                                   float relative_x);
+
 std::size_t FittingTailStart(std::string_view text, float available_width,
                              const std::function<float(std::string_view)>& measure);
 

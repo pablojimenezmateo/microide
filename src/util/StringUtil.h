@@ -136,6 +136,8 @@ int CodepointDisplayWidth(char32_t codepoint);
   return width <= 0 ? 0 : static_cast<std::size_t>(width);
 }
 std::size_t GridCellCount(std::string_view text);
+inline constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
+
 bool IsUtf8ContinuationByte(unsigned char byte);
 std::size_t PreviousUtf8Boundary(std::string_view text, std::size_t offset);
 std::size_t NextUtf8Boundary(std::string_view text, std::size_t offset);

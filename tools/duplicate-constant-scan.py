@@ -55,6 +55,8 @@ ACCEPTED_DUPLICATES = {
     "kMaxTerminalPasteBytes": "the input coordinator's guard and the session's own, deliberately equal",
     "kScrollbarInset": "both alias the one kWorkspaceScrollbarInset",
     "kScrollbarThickness": "both alias the one kWorkspaceScrollbarThickness",
+    "kMaxBytes": "a text field's length, the glyph cache's budget and a protocol number's range; unrelated limits",
+    "kNone": "no edited line vs no substring; each is its own type's sentinel",
     "kMaxRequestLineBytes": "both alias the one kMaxControlRequestLineBytes",
 }
 

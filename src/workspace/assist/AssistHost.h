@@ -69,6 +69,11 @@ class AssistHost {
 
   editor::TextViewport* RequireActiveEditableViewport(std::string* error_message) const;
   LspClient* PrepareLspRequest(editor::TextViewport& viewport, std::string* error_message) const;
+  struct ActiveLspRequest {
+    editor::TextViewport* viewport = nullptr;
+    LspClient* client = nullptr;
+  };
+  std::optional<ActiveLspRequest> PrepareActiveLspRequest(std::string* error_message) const;
   void MaybeLogLspUnavailable(const std::string& language_id, bool lsp_authoritative) const;
   void ReportEmptyAnswer(const assist_merge::TwoSourceState& sources, std::string_view language_id,
                          std::string_view request, std::string_view empty_message) const;
