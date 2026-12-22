@@ -39,10 +39,6 @@ void WorkspaceShell::InitializeCommitWorkflowService() {
               MakePersistenceCoordinator().SaveConfigState();
             }
           },
-      .load_persisted_commit_draft =
-          [this]() -> std::optional<PersistedCommitDraftState> {
-            return context_.current_project_state.sidebar.git.commit_workflow.loaded_persisted_draft;
-          },
       .open_staged_diff =
           [this](const std::filesystem::path& path, const std::string_view left_ref,
                  const std::string_view left_label) {

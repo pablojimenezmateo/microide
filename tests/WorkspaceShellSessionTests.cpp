@@ -3977,6 +3977,81 @@ void TestWorkspaceShellMarkResolvedAsksAboutUnresolvedConflicts() {
          "the second Mark Resolved keeps the result as shown, not '" + merge.status_message + "'");
 }
 
+void TestWorkspaceShellSavingASettingKeepsACommitDraftNotShownYet() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "file.txt", "text\n");
+  std::filesystem::create_directories(temp_dir.path() / "home");
+  std::filesystem::create_directories(temp_dir.path() / "state");
+  std::filesystem::create_directories(temp_dir.path() / "config");
+  ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
+  ScopedAppHomes scoped_app_homes(temp_dir.path() / "state", temp_dir.path() / "config");
+  {
+    WorkspaceShell shell;
+    WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+    WorkspaceShellTestAccess::CurrentProjectState(shell).sidebar.git.commit_workflow.subject.SetText("Half a message");
+    WorkspaceShellTestAccess::SaveConfigState(shell);
+  }
+  {
+    WorkspaceShell shell;
+    WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+    Expect(WorkspaceShellTestAccess::RestoreConfigState(shell), "the project's settings are read");
+    WorkspaceShellTestAccess::SaveConfigState(shell);
+  }
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  Expect(WorkspaceShellTestAccess::RestoreConfigState(shell), "and read again");
+  const auto& draft = WorkspaceShellTestAccess::CurrentProjectState(shell).sidebar.git.commit_workflow.loaded_persisted_draft;
+  Expect(draft.has_value() && draft->subject == "Half a message",
+         "a save made before the commit form was opened keeps the message in it");
+}
+
+void TestWorkspaceShellRestoreSessionKeepsATypedMergeResultWhoseFilesAreGone() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path base = root / "base.txt";
+  const std::filesystem::path incoming = root / "incoming.txt";
+  const std::filesystem::path current = root / "current.txt";
+  const std::filesystem::path output = root / "result.txt";
+  WriteFile(base, "zero\none\n");
+  WriteFile(incoming, "zero\none incoming\n");
+  WriteFile(current, "zero\none current\n");
+  WriteFile(output, "zero\none\n");
+  std::filesystem::create_directories(temp_dir.path() / "home");
+  std::filesystem::create_directories(temp_dir.path() / "state");
+  std::filesystem::create_directories(temp_dir.path() / "config");
+  ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
+  ScopedAppHomes scoped_app_homes(temp_dir.path() / "state", temp_dir.path() / "config");
+  std::string typed;
+  {
+    WorkspaceShell shell;
+    WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+    WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+    WorkspaceShellTestAccess::ArmSessionFlushTimer(shell);
+    Expect(WorkspaceShellTestAccess::OpenMergeEditor(shell, base, incoming, current, output), "the merge opens");
+    auto& merge = WorkspaceShellTestAccess::ActiveMerge(shell);
+    merge.result_viewport.MoveCursorTo(0, 0);
+    Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "typed\n"), "typing into the result");
+    typed = merge.result_viewport.SerializeDocumentText();
+    WorkspaceShellTestAccess::ArmSessionFlushTimer(shell);
+    WorkspaceShellTestAccess::FlushSessionStateForCrashSafety(shell);
+  }
+  std::filesystem::remove(incoming);
+
+  WorkspaceShell restored;
+  WorkspaceShellTestAccess::SetProjectRoot(restored, root);
+  WorkspaceShellTestAccess::SetWindowSize(restored, 1280, 720);
+  Expect(WorkspaceShellTestAccess::RestoreSessionState(restored), "restore after the merge's file went away");
+  WorkspaceShellTestAccess::ActivateCurrentTabAfterStateLoad(restored);
+  const auto& tabs = WorkspaceShellTestAccess::OpenTabs(restored);
+  Expect(tabs.size() == 1 && tabs[0].kind == microide::workspace::TabEntry::Kind::Editor &&
+             tabs[0].editor_state.has_value(),
+         "the typed result opens as a file: " + std::to_string(tabs.size()) + " tabs");
+  const auto& view = tabs[0].editor_state->viewport;
+  Expect(view.dirty() && view.path() == output && view.SerializeDocumentText() == typed,
+         "with what was typed, unsaved: '" + view.SerializeDocumentText() + "'");
+}
+
 void TestWorkspaceShellRestoreSessionKeepsATypedMergeResult() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -5607,6 +5682,10 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellRestoreSessionKeepsATypedGitConflictResult);
   AddTest(tests, "WorkspaceShell/RestoreSessionKeepsAConflictResultBesideTheFilesUnsavedBuffer",
           TestWorkspaceShellRestoreSessionKeepsAConflictResultBesideTheFilesUnsavedBuffer);
+  AddTest(tests, "WorkspaceShell/SavingASettingKeepsACommitDraftNotShownYet",
+          TestWorkspaceShellSavingASettingKeepsACommitDraftNotShownYet);
+  AddTest(tests, "WorkspaceShell/RestoreSessionKeepsATypedMergeResultWhoseFilesAreGone",
+          TestWorkspaceShellRestoreSessionKeepsATypedMergeResultWhoseFilesAreGone);
   AddTest(tests, "WorkspaceShell/RestoreSessionKeepsATypedMergeResult",
           TestWorkspaceShellRestoreSessionKeepsATypedMergeResult);
   AddTest(tests, "WorkspaceShell/MergeChoicePreservesManualEditsAroundConflicts",

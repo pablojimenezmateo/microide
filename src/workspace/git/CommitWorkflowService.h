@@ -31,7 +31,6 @@ class CommitWorkflowService {
     std::function<void(NotificationService::Request)> notify;
     std::function<void()> persist_commit_draft;
     std::function<void(CommitWorkflowState& state)> clear_persisted_commit_draft;
-    std::function<std::optional<PersistedCommitDraftState>()> load_persisted_commit_draft;
     std::function<void(const std::filesystem::path& path, std::string_view left_ref,
                        std::string_view left_label)>
         open_staged_diff;

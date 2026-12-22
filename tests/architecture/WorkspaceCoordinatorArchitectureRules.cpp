@@ -303,7 +303,7 @@ RuleResult CheckOverlayDismissalIsCentralized(const std::filesystem::path& repo_
   const SourcePattern pattern(R"(overlay\.visible\s*=\s*false)");
   const std::array<std::string_view, 2> allowed_files = {
       "WorkspaceShellOverlay.cpp",
-      "WorkspacePersistenceCoordinatorSession.cpp",
+      "WorkspacePersistenceCoordinatorSessionRestore.cpp",
   };
   for (const auto& entry :
        std::filesystem::recursive_directory_iterator(repo_root / "src/workspace")) {

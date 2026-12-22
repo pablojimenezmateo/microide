@@ -32,6 +32,16 @@ project (see [README](README.md)); versions track meaningful shipped work.
   name, says so and leaves the open review alone. It said that nothing had
   changed and closed the review's tabs.
 
+- **A commit message kept from the last session is no longer lost** when a setting
+  or a review mark is saved before the commit form is opened.
+
+- **Text typed into a merge result survives a restart** when one of the files the
+  merge was opened from is gone. It comes back as an unsaved file.
+
+- **Renaming a package with a language server** that renames its folder no longer
+  drops the edits to the files in it, and a rename that could not change or save
+  every file says so.
+
 - **The git view and the branch name stay after a project opens.** The refresh
   that fills the file tree's git marks right after the first frame emptied them.
 

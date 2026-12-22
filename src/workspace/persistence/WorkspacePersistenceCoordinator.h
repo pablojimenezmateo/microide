@@ -93,7 +93,8 @@ class PersistenceCoordinator {
   using RestoredDirtyViews = std::unordered_map<std::string, editor::TextViewport>;
   void RestoreEditorGroups(const PersistedProjectSessionState& persisted_session);
   std::optional<TabEntry> RebuildTab(const PersistedEditorTabState& persisted_tab,
-                                     bool should_eager_hydrate, RestoredDirtyViews& dirty_views);
+                                     bool should_eager_hydrate, bool file_has_other_unsaved_text,
+                                     RestoredDirtyViews& dirty_views);
   editor::TextViewport RestoreDirtyView(const PersistedEditorTabState& persisted_tab,
                                         const std::filesystem::path& view_path,
                                         RestoredDirtyViews& dirty_views);

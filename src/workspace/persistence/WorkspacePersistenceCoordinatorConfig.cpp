@@ -255,6 +255,8 @@ void PersistenceCoordinator::SaveConfigState(SaveReason reason) const {
   if (!state.sidebar.git.commit_workflow.subject.text().empty() ||
       !state.sidebar.git.commit_workflow.BodyText().empty()) {
     persisted.commit_draft = MakePersistedCommitDraft(state.sidebar.git.commit_workflow);
+  } else {
+    persisted.commit_draft = state.sidebar.git.commit_workflow.loaded_persisted_draft;
   }
   StripTransientSettings(persisted.settings);
   if (!operations_.persistence_service->SaveProjectConfig(config_path, persisted)) {

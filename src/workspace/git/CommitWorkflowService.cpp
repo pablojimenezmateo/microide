@@ -133,10 +133,6 @@ void CommitWorkflowService::Open(CommitWorkflowState& state) {
   if (state.loaded_persisted_draft.has_value()) {
     RestorePersistedDraft(state, *state.loaded_persisted_draft);
     state.loaded_persisted_draft.reset();
-  } else if (callbacks_.load_persisted_commit_draft != nullptr) {
-    if (const auto persisted = callbacks_.load_persisted_commit_draft()) {
-      RestorePersistedDraft(state, *persisted);
-    }
   }
 
   state.draft_context = CurrentDraftContext();
