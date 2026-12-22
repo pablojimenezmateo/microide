@@ -550,12 +550,20 @@ void TestGitBlameServiceLatestRequestSupersedesPendingWindow() {
     Expect(entered, "supersede fixture should observe the first in-flight request");
   }
 
-  service.Request(latest_request);
+  const std::uint64_t enqueued_before =
+      util::ReadPerformanceCounter(util::PerfCounterId::TaskExecutorTasksEnqueued);
+  for (int frame = 0; frame < 20; ++frame) {
+    service.Request(latest_request);
+  }
+  const std::uint64_t enqueued =
+      util::ReadPerformanceCounter(util::PerfCounterId::TaskExecutorTasksEnqueued) - enqueued_before;
   {
     std::lock_guard lock(hook_mutex);
     release_hook = true;
   }
   hook_cv.notify_all();
+  Expect(enqueued == 1, "a window asked for on 20 frames while its request waits is queued once, not " +
+                            std::to_string(enqueued) + " times");
 
   const auto latest_snapshot = WaitForSnapshot(service, latest_request);
   const auto early_snapshot = service.Snapshot(early_request);

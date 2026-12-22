@@ -443,8 +443,11 @@ struct GitBlameService::Impl {
         util::AddPerformanceCounter(util::PerfCounterId::GitBlameValidationSkips);
         return;
       }
+      if (pending_request_keys.contains(request_key)) {
+        return;
+      }
       RemovePendingRequestsForFileLocked(file_key);
-      if (request_key == active_request_key || pending_request_keys.count(request_key) > 0) {
+      if (request_key == active_request_key) {
         return;
       }
 
