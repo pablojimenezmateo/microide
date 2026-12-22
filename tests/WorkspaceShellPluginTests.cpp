@@ -3758,6 +3758,32 @@ void TestWorkspaceShellSemanticTokensAskedForBeforeAnEditAreDropped() {
       });
 }
 
+void TestWorkspaceShellAChangeTheServerQueueRefusedIsSentLater() {
+  WithMarkdownCompletionServer(
+      "value\n", 0, 0,
+      [](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback) {},
+      [](WorkspaceShell& shell, editor::TextViewport& editor) {
+        auto* client = WorkspaceShellTestAccess::LspManagerForTesting(shell).FindStartedServer("markdown");
+        Expect(client != nullptr, "the stub client should be installed");
+        if (client == nullptr) {
+          return;
+        }
+        const std::string uri = workspace::FileUriForPath(editor.path());
+        (void)WorkspaceShellTestAccess::ResolveLspHoverForTesting(shell, editor.path(), 1, 1);
+        Expect(client->TrackedDocumentVersion(uri) == std::optional<int>(1), "the server has the document");
+
+        client->SetMaxQueuedBytesForTesting(0);
+        Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "x"), "a keystroke while the queue is full");
+        WorkspaceShellTestAccess::SyncLspForActiveEditableLastChange(shell);
+        Expect(client->TrackedDocumentVersion(uri) == std::optional<int>(1), "the change was refused");
+
+        client->SetMaxQueuedBytesForTesting(1 << 20);
+        WorkspaceShellTestAccess::SyncLspForActiveEditableLastChange(shell);
+        Expect(client->TrackedDocumentVersion(uri) == std::optional<int>(2),
+               "the change is sent once the queue takes it");
+      });
+}
+
 void TestWorkspaceShellAFixMarksItsLineWithoutAsking() {
   WithMarkdownCompletionServer(
       "alpha\nbeta\nprinf(1);\ndelta\n", 0, 0,
@@ -8370,6 +8396,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/AFixMarksItsLineWithoutAsking", TestWorkspaceShellAFixMarksItsLineWithoutAsking);
   AddTest(tests, "WorkspaceShell/SemanticTokensAskedForBeforeAnEditAreDropped",
           TestWorkspaceShellSemanticTokensAskedForBeforeAnEditAreDropped);
+  AddTest(tests, "WorkspaceShell/AChangeTheServerQueueRefusedIsSentLater",
+          TestWorkspaceShellAChangeTheServerQueueRefusedIsSentLater);
   AddTest(tests, "WorkspaceShell/SignatureHelpNeverCoversTheCaretLine",
           TestWorkspaceShellSignatureHelpNeverCoversTheCaretLine);
   AddTest(tests, "WorkspaceShell/LateAnswer/CompletionLeavesAClosedListClosed",

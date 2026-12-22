@@ -487,8 +487,8 @@ void LspService::EnsureLspDocumentOpen(const editor::TextViewport& viewport, Lsp
   if (client.HasOpenDocument(uri)) {
     return;
   }
-  client.DidOpen(uri, std::string(language_id), viewport.SerializeText());
-  synced_content_revision_[uri] = viewport.content_revision();
+  const bool sent = client.DidOpen(uri, std::string(language_id), viewport.SerializeText());
+  synced_documents_[uri] = {.content_revision = viewport.content_revision(), .server_has_it = sent};
   RequestLspSemanticTokens(viewport, client);
   RequestLspInlayHints(viewport, client);
   RequestLspCodeLenses(viewport, client);
@@ -1117,9 +1117,10 @@ void LspService::SyncLspForBufferChange(const editor::TextViewport& viewport,
   }
 
   if (target->was_open) {
-    target->client->DidChange(target->uri, viewport.SerializeText());
+    synced_documents_[target->uri] = {
+        .content_revision = viewport.content_revision(),
+        .server_has_it = target->client->DidChange(target->uri, viewport.SerializeText())};
   }
-  synced_content_revision_[target->uri] = viewport.content_revision();
   if (!viewport.dirty()) {
     RequestLspSemanticTokens(viewport, *target->client);
     RequestLspInlayHints(viewport, *target->client);
@@ -1128,7 +1129,7 @@ void LspService::SyncLspForBufferChange(const editor::TextViewport& viewport,
 }
 
 void LspService::ForgetDocument(const std::string& uri) {
-  synced_content_revision_.erase(uri);
+  synced_documents_.erase(uri);
   opened_shown_document_ = {};
 }
 
@@ -1142,20 +1143,22 @@ void LspService::SyncLspForActiveEditableLastChange() {
     sync_uri_path_ = viewport->path();
     sync_uri_ = FileUriForPath(sync_uri_path_);
   }
-  std::optional<std::uint64_t> server_revision;
-  if (const auto it = synced_content_revision_.find(sync_uri_); it == synced_content_revision_.end()) {
-    synced_content_revision_.emplace(sync_uri_, viewport->content_revision());
-  } else if (it->second == viewport->content_revision()) {
+  const std::uint64_t revision = viewport->content_revision();
+  const auto [synced, first_sync] =
+      synced_documents_.try_emplace(sync_uri_, SyncedDocument{.content_revision = revision});
+  const SyncedDocument before =
+      std::exchange(synced->second, SyncedDocument{.content_revision = revision});
+  const bool edited = first_sync || before.content_revision != revision;
+  if (!edited && before.server_has_it) {
     return;
-  } else {
-    server_revision = it->second;
-    it->second = viewport->content_revision();
   }
 
-  ClearLspSemanticTokensForFile(*viewport);
-  ClearLspEditOverlaysForFile(*viewport);
-
-  ShiftLspDiagnosticsForAppliedEdit(*viewport, server_revision);
+  if (edited) {
+    ClearLspSemanticTokensForFile(*viewport);
+    ClearLspEditOverlaysForFile(*viewport);
+    ShiftLspDiagnosticsForAppliedEdit(
+        *viewport, first_sync ? std::nullopt : std::optional<std::uint64_t>(before.content_revision));
+  }
 
   std::optional<BufferSyncTarget> target;
   {
@@ -1171,13 +1174,15 @@ void LspService::SyncLspForActiveEditableLastChange() {
   const bool was_open = target->was_open;
 
   const editor::AppliedEdit* applied_edit =
-      server_revision.has_value() ? viewport->AppliedEditFromRevision(*server_revision) : nullptr;
+      !first_sync && before.server_has_it ? viewport->AppliedEditFromRevision(before.content_revision)
+                                          : nullptr;
 
   if (was_open) {
+    bool sent = false;
     if (applied_edit == nullptr || !client->SupportsIncrementalSync()) {
       util::PerformanceTrace::Scope scope(
           "LspService::SyncLspForActiveEditableLastChange::FullSync");
-      client->DidChange(uri, viewport->SerializeText());
+      sent = client->DidChange(uri, viewport->SerializeText());
     } else {
       util::PerformanceTrace::Scope scope(
           "LspService::SyncLspForActiveEditableLastChange::IncrementalSync");
@@ -1205,7 +1210,7 @@ void LspService::SyncLspForActiveEditableLastChange() {
           range.end.line == range.start.line
               ? static_cast<std::size_t>(start.character) + removed_characters
               : removed_characters;
-      client->DidChangeIncremental(
+      sent = client->DidChangeIncremental(
           uri,
           LspClient::Range{
               .start = start,
@@ -1214,6 +1219,7 @@ void LspService::SyncLspForActiveEditableLastChange() {
           },
           replacement);
     }
+    synced_documents_[uri].server_has_it = sent;
   }
 
   if (!viewport->dirty()) {

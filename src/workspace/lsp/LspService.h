@@ -83,7 +83,7 @@ class LspService {
   std::size_t NotifyWatchedFileChanges(const std::vector<project::ProjectFileChange>& changes);
 
   void ForgetDocument(const std::string& uri);
-  std::size_t synced_document_count() const { return synced_content_revision_.size(); }
+  std::size_t synced_document_count() const { return synced_documents_.size(); }
   LspClient* LspClientForViewport(const editor::TextViewport& viewport, std::string* language_id);
   void EnsureLspDocumentOpen(const editor::TextViewport& viewport, LspClient& client,
                              std::string_view language_id,
@@ -180,7 +180,11 @@ class LspService {
   };
   ShownDocument opened_shown_document_;
 
-  std::unordered_map<std::string, std::uint64_t> synced_content_revision_;
+  struct SyncedDocument {
+    std::uint64_t content_revision = 0;
+    bool server_has_it = true;
+  };
+  std::unordered_map<std::string, SyncedDocument> synced_documents_;
   std::filesystem::path sync_uri_path_;
   std::string sync_uri_;
 

@@ -28,6 +28,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Quitting asks before it drops an edit the session cannot keep.** Unsaved text
   comes back at the next start, but a file over 64 MB is left out of what is
   stored, and a full disk stores nothing: both were lost without a question.
+- **A busy language server catches up with your edits.** An edit its full queue
+  refused was never sent again, and its answers were about older text.
 - **Late semantic colours are not drawn on edited text.** An answer that arrived
   after an edit coloured the wrong characters until the next save.
 - **A rename or fix is applied once.** A language server that sends its edit in
