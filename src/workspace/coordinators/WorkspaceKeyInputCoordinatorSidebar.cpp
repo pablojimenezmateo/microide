@@ -1,11 +1,16 @@
 #include "workspace/coordinators/WorkspaceKeyInputCoordinator.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
-#include <vector>
+#include <optional>
+#include <string_view>
+#include <utility>
 
 #include "project/CommitWorkflowTypes.h"
+#include "util/InvokeIfSet.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
 #include "workspace/ListSelection.h"
 #include "workspace/services/LayoutModeService.h"
@@ -14,7 +19,131 @@
 
 namespace microide::workspace {
 
-bool KeyInputCoordinator::OpenFirstListedNote() {
+namespace {
+
+bool IsReturn(SDL_Keycode key) { return key == SDLK_RETURN || key == SDLK_KP_ENTER; }
+
+bool OpensRow(SDL_Keycode key) { return IsReturn(key) || key == SDLK_RIGHT; }
+
+template <typename Move>
+bool MoveSelectionByKey(SDL_Keycode key, std::size_t row_count, Move move) {
+  const auto delta = ListNavigationKeyDelta(key, row_count);
+  if (delta.has_value()) {
+    move(*delta);
+  }
+  return delta.has_value();
+}
+
+std::string_view WithoutLeadingSpaces(std::string_view text) {
+  return text.substr(std::min(text.find_first_not_of(' '), text.size()));
+}
+
+ProjectSearchEditField FieldBeside(const ProjectSearchState& search, bool backwards) {
+  static constexpr std::array kFields{ProjectSearchEditField::Query, ProjectSearchEditField::Replace,
+                                      ProjectSearchEditField::Include, ProjectSearchEditField::Exclude};
+  const std::size_t shown = search.scope_expanded ? kFields.size() : 2;
+  const auto shown_end = kFields.begin() + static_cast<std::ptrdiff_t>(shown);
+  const auto current = std::find(kFields.begin(), shown_end, search.edit_field);
+  const std::size_t at = current == shown_end ? 0 : static_cast<std::size_t>(current - kFields.begin());
+  return kFields[(at + (backwards ? shown - 1 : 1)) % shown];
+}
+
+class SidebarKeys {
+ public:
+  using KeyHandler = std::function<bool(const SDL_KeyboardEvent&, SDL_Keymod)>;
+
+  SidebarKeys(ProjectWorkspaceState& state, const KeyInputCoordinator::Services& services,
+              const KeyInputCoordinator::Operations& operations, KeyHandler commit_body_key)
+      : state_(state), services_(services), operations_(operations), commit_body_key_(std::move(commit_body_key)) {}
+
+  bool Handle(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
+
+ private:
+  bool LeaveSidebar();
+  std::optional<char> TypedToFind(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) const;
+  bool OpenFirstListedNote();
+  bool SetNotesFilterEditing(bool editing);
+  bool NotesFilterKey(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
+  bool ToggleProjectSearchOption(SDL_Keycode key);
+  bool ProjectSearchFieldKey(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
+  void OpenSelectedSearchResult();
+  bool ProjectSearchKey(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
+  void FocusOtherCommitField(bool backwards);
+  bool CommitWorkflowKey(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
+  bool GitListKey(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
+  bool ProblemsKey(const SDL_KeyboardEvent& event);
+  bool TestsKey(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
+  bool ItemListKey(const SDL_KeyboardEvent& event, SDL_Keymod modifiers, SidebarMode mode);
+  bool RunSidebarAction(ActionId id);
+  static std::optional<ActionId> TreeActionOfKey(SDL_Keycode key, SDL_Keymod modifiers);
+  void FindTypedTreeRow(char typed, std::uint64_t timestamp);
+  bool TreeKey(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
+
+  ProjectWorkspaceState& state_;
+  const KeyInputCoordinator::Services& services_;
+  const KeyInputCoordinator::Operations& operations_;
+  KeyHandler commit_body_key_;
+};
+
+bool SidebarKeys::Handle(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) {
+  const SidebarMode mode = operations_.active_sidebar_mode();
+  const bool editing_search = mode == SidebarMode::Search && state_.overlay.workflow.project_search.editing;
+  const bool editing_commit = mode == SidebarMode::Git && state_.sidebar.git.commit_workflow.open;
+  const bool editing_notes_filter = mode == SidebarMode::Notes && state_.sidebar.notes_filter.editing;
+  const bool field_active = editing_search || editing_commit || editing_notes_filter;
+  const bool context_menu_key = event.key == SDLK_APPLICATION || event.key == SDLK_MENU ||
+                                (event.key == SDLK_F10 && NormalizedKeyModifiers(modifiers) == SDL_KMOD_SHIFT);
+  if (context_menu_key && !field_active && operations_.open_sidebar_selection_context_menu) {
+    return operations_.open_sidebar_selection_context_menu();
+  }
+  if (editing_notes_filter) {
+    return NotesFilterKey(event, modifiers);
+  }
+  if (event.key == SDLK_ESCAPE && !field_active) {
+    return LeaveSidebar();
+  }
+  if (mode == SidebarMode::Search) {
+    return ProjectSearchKey(event, modifiers);
+  }
+  if (editing_commit) {
+    return CommitWorkflowKey(event, modifiers);
+  }
+  if (mode == SidebarMode::Git) {
+    return GitListKey(event, modifiers);
+  }
+  if (mode == SidebarMode::Problems) {
+    return ProblemsKey(event);
+  }
+  if (mode == SidebarMode::Tests) {
+    return TestsKey(event, modifiers);
+  }
+  if (UsesPluginItemSurface(mode)) {
+    return ItemListKey(event, modifiers, mode);
+  }
+  return TreeKey(event, modifiers);
+}
+
+bool SidebarKeys::LeaveSidebar() {
+  if (state_.sidebar.temporary) {
+    services_.sidebar.Close();
+    return true;
+  }
+  if (services_.layout_mode.CurrentMode() != LayoutMode::Compact) {
+    return false;
+  }
+  state_.surface.focus = FocusAfterSidePaneCloses(state_);
+  return true;
+}
+
+std::optional<char> SidebarKeys::TypedToFind(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) const {
+  if ((modifiers & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) != 0) {
+    return std::nullopt;
+  }
+  const char typed = operations_.keycode_to_ascii(event.key, modifiers);
+  return typed > ' ' && typed < 127 ? std::optional(typed) : std::nullopt;
+}
+
+bool SidebarKeys::OpenFirstListedNote() {
   PluginSidebarState& list = state_.sidebar.plugin;
   const auto note = std::ranges::find_if(list.items, [](const plugin::PluginHost::SidebarItem& row) {
     return !row.collapsible && !row.empty_state && !row.path.empty();
@@ -29,382 +158,280 @@ bool KeyInputCoordinator::OpenFirstListedNote() {
   return true;
 }
 
-bool KeyInputCoordinator::HandleSidebarKeyDown(const SDL_KeyboardEvent& event,
-                                               SDL_Keymod modifiers) {
-  const SidebarMode sidebar_mode = operations_.active_sidebar_mode();
+bool SidebarKeys::SetNotesFilterEditing(bool editing) {
+  state_.sidebar.notes_filter.editing = editing;
+  operations_.request_frame();
+  return true;
+}
 
-  const bool notes_filter_editing = sidebar_mode == SidebarMode::Notes && state_.sidebar.notes_filter.editing;
-  const bool field_active =
-      (sidebar_mode == SidebarMode::Search && state_.overlay.workflow.project_search.editing) ||
-      (sidebar_mode == SidebarMode::Git && state_.sidebar.git.commit_workflow.open) || notes_filter_editing;
-  const bool context_menu_key =
-      event.key == SDLK_APPLICATION || event.key == SDLK_MENU ||
-      (event.key == SDLK_F10 && NormalizedKeyModifiers(modifiers) == SDL_KMOD_SHIFT);
-  if (context_menu_key && !field_active && operations_.open_sidebar_selection_context_menu) {
-    return operations_.open_sidebar_selection_context_menu();
-  }
-
-  if (notes_filter_editing) {
-    switch (event.key) {
-      case SDLK_ESCAPE:
-        if (!services_.text_input.ClearActiveSingleLineText()) {
-          state_.sidebar.notes_filter.editing = false;
-          operations_.request_frame();
-        }
-        return true;
-      case SDLK_RETURN:
-      case SDLK_KP_ENTER:
-        if (!state_.sidebar.notes_filter.query.text().empty()) {
-          return OpenFirstListedNote();
-        }
-        [[fallthrough]];
-      case SDLK_DOWN:
-        state_.sidebar.notes_filter.editing = false;
-        operations_.request_frame();
-        return true;
-      default:
-        return services_.text_input.HandleSingleLineKeyDown(event, modifiers);
-    }
-  }
-
+bool SidebarKeys::NotesFilterKey(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) {
   if (event.key == SDLK_ESCAPE) {
-    const bool sub_editor_active =
-        (sidebar_mode == SidebarMode::Search &&
-         state_.overlay.workflow.project_search.editing) ||
-        (sidebar_mode == SidebarMode::Git && state_.sidebar.git.commit_workflow.open);
-    if (!sub_editor_active) {
-      if (state_.sidebar.temporary) {
-        services_.sidebar.Close();
-        return true;
-      }
-      if (services_.layout_mode.CurrentMode() != LayoutMode::Compact) {
-        return false;
-      }
-      state_.surface.focus = FocusAfterSidePaneCloses(state_);
-      return true;
-    }
+    return services_.text_input.ClearActiveSingleLineText() || SetNotesFilterEditing(false);
   }
+  if (IsReturn(event.key) && !state_.sidebar.notes_filter.query.text().empty()) {
+    return OpenFirstListedNote();
+  }
+  if (IsReturn(event.key) || event.key == SDLK_DOWN) {
+    return SetNotesFilterEditing(false);
+  }
+  return services_.text_input.HandleSingleLineKeyDown(event, modifiers);
+}
 
-  if (sidebar_mode == SidebarMode::Search) {
-    const char input_character = operations_.keycode_to_ascii(event.key, modifiers);
-    auto& search_state = state_.overlay.workflow.project_search;
-    const auto visible_fields = [&search_state]() {
-      std::vector<ProjectSearchEditField> fields{ProjectSearchEditField::Query,
-                                                 ProjectSearchEditField::Replace};
-      if (search_state.scope_expanded) {
-        fields.push_back(ProjectSearchEditField::Include);
-        fields.push_back(ProjectSearchEditField::Exclude);
-      }
-      return fields;
-    };
+bool SidebarKeys::ToggleProjectSearchOption(SDL_Keycode key) {
+  const std::function<void()>* toggle = key == SDLK_R   ? &operations_.toggle_project_search_pattern_mode
+                                        : key == SDLK_C ? &operations_.cycle_project_search_case_mode
+                                        : key == SDLK_H ? &operations_.toggle_project_search_hidden_files
+                                                        : nullptr;
+  if (toggle == nullptr || *toggle == nullptr) {
+    return false;
+  }
+  (*toggle)();
+  return true;
+}
 
-    if ((modifiers & SDL_KMOD_ALT) != 0) {
-      const std::function<void()>* toggle =
-          event.key == SDLK_R   ? &operations_.toggle_project_search_pattern_mode
-          : event.key == SDLK_C ? &operations_.cycle_project_search_case_mode
-          : event.key == SDLK_H ? &operations_.toggle_project_search_hidden_files
-                                : nullptr;
-      if (toggle != nullptr && *toggle != nullptr) {
-        (*toggle)();
-        return true;
-      }
+bool SidebarKeys::ProjectSearchFieldKey(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) {
+  const auto& search = state_.overlay.workflow.project_search;
+  if (event.key == SDLK_ESCAPE) {
+    operations_.cancel_project_search_edit();
+    return true;
+  }
+  if (IsReturn(event.key)) {
+    const bool replaces_all = search.edit_field == ProjectSearchEditField::Replace &&
+                              (modifiers & SDL_KMOD_CTRL) != 0 && (modifiers & SDL_KMOD_ALT) != 0;
+    if (replaces_all) {
+      operations_.replace_all_project_search_matches();
+    } else {
+      operations_.commit_project_search_edit();
     }
+    return true;
+  }
+  if (event.key == SDLK_TAB) {
+    const ProjectSearchEditField next = FieldBeside(search, (modifiers & SDL_KMOD_SHIFT) != 0);
+    operations_.commit_project_search_edit();
+    operations_.begin_project_search_edit(next);
+    return true;
+  }
+  return services_.text_input.HandleSingleLineKeyDown(event, modifiers);
+}
 
-    if (search_state.editing) {
-      switch (event.key) {
-        case SDLK_ESCAPE:
-          operations_.cancel_project_search_edit();
-          return true;
-        case SDLK_RETURN:
-        case SDLK_KP_ENTER:
-          if (search_state.edit_field == ProjectSearchEditField::Replace &&
-              (modifiers & SDL_KMOD_CTRL) != 0 && (modifiers & SDL_KMOD_ALT) != 0) {
-            operations_.replace_all_project_search_matches();
-            return true;
-          }
-          operations_.commit_project_search_edit();
-          return true;
-        case SDLK_TAB: {
-          const std::vector<ProjectSearchEditField> fields = visible_fields();
-          std::size_t index = 0;
-          for (std::size_t i = 0; i < fields.size(); ++i) {
-            if (fields[i] == search_state.edit_field) {
-              index = i;
-              break;
-            }
-          }
-          const std::size_t count = fields.size();
-          const std::size_t next = (modifiers & SDL_KMOD_SHIFT) != 0
-                                       ? (index + count - 1) % count
-                                       : (index + 1) % count;
-          operations_.commit_project_search_edit();
-          operations_.begin_project_search_edit(fields[next]);
-          return true;
-        }
-        default:
-          return services_.text_input.HandleSingleLineKeyDown(event, modifiers);
-      }
-    }
+void SidebarKeys::OpenSelectedSearchResult() {
+  const auto& search = state_.overlay.workflow.project_search;
+  if (search.selected_index >= search.results.size()) {
+    return;
+  }
+  const auto& result = search.results[search.selected_index];
+  operations_.open_file(state_.root / result.relative_path);
+  if (editor::TextViewport* viewport = operations_.active_editor_viewport(); viewport != nullptr) {
+    viewport->JumpCursorTo(result.line, result.column);
+  }
+  if (state_.sidebar.temporary) {
+    services_.sidebar.RestorePrevious();
+  }
+  state_.surface.focus = FocusTarget::Editor;
+  operations_.seed_buffer_search_from_project_search();
+}
 
-    if (const auto delta = ListNavigationKeyDelta(
-            event.key, state_.overlay.workflow.project_search.results.size());
-        delta.has_value()) {
-      operations_.move_project_search_selection(*delta);
-      return true;
-    }
+bool SidebarKeys::ProjectSearchKey(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) {
+  auto& search = state_.overlay.workflow.project_search;
+  if ((modifiers & SDL_KMOD_ALT) != 0 && ToggleProjectSearchOption(event.key)) {
+    return true;
+  }
+  if (search.editing) {
+    return ProjectSearchFieldKey(event, modifiers);
+  }
+  if (MoveSelectionByKey(event.key, search.results.size(), [this](int delta) { operations_.move_project_search_selection(delta); })) {
+    return true;
+  }
+  if (OpensRow(event.key)) {
+    OpenSelectedSearchResult();
+    return true;
+  }
+  const std::optional<char> typed = TypedToFind(event, modifiers);
+  if (!typed.has_value()) {
+    return false;
+  }
+  const auto index =
+      TypeNavigate(search.type_navigation, *typed, event.timestamp, search.selected_index, search.results.size(),
+                   [&search](std::size_t i) { return WithoutLeadingSpaces(search.results[i].preview); });
+  if (index.has_value()) {
+    operations_.move_project_search_selection(static_cast<int>(*index) - static_cast<int>(search.selected_index));
+  }
+  return true;
+}
 
-    switch (event.key) {
-      case SDLK_RETURN:
-      case SDLK_KP_ENTER:
-      case SDLK_RIGHT:
-        if (!state_.overlay.workflow.project_search.results.empty() &&
-            state_.overlay.workflow.project_search.selected_index <
-                state_.overlay.workflow.project_search.results.size()) {
-          const auto& result =
-              state_.overlay.workflow.project_search.results[state_.overlay.workflow.project_search.selected_index];
-          operations_.open_file(state_.root / result.relative_path);
-          if (editor::TextViewport* viewport = operations_.active_editor_viewport();
-              viewport != nullptr) {
-            viewport->JumpCursorTo(result.line, result.column);
-          }
-          if (state_.sidebar.temporary) {
-            services_.sidebar.RestorePrevious();
-          }
-          state_.surface.focus = FocusTarget::Editor;
-          operations_.seed_buffer_search_from_project_search();
-        }
-        return true;
+void SidebarKeys::FocusOtherCommitField(bool backwards) {
+  if (operations_.set_commit_workflow_focus_field == nullptr) {
+    return;
+  }
+  const bool to_body =
+      !backwards && state_.sidebar.git.commit_workflow.focus_field == CommitWorkflowFocusField::Subject;
+  operations_.set_commit_workflow_focus_field(to_body ? CommitWorkflowFocusField::Body
+                                                      : CommitWorkflowFocusField::Subject);
+}
+
+bool SidebarKeys::CommitWorkflowKey(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) {
+  if (IsReturn(event.key) && (modifiers & SDL_KMOD_CTRL) != 0 &&
+      operations_.request_commit_workflow_commit != nullptr) {
+    return operations_.request_commit_workflow_commit();
+  }
+  if (event.key == SDLK_ESCAPE) {
+    util::InvokeIfSet(operations_.close_commit_workflow);
+    return true;
+  }
+  if (event.key == SDLK_TAB) {
+    FocusOtherCommitField((modifiers & SDL_KMOD_SHIFT) != 0);
+    return true;
+  }
+  return state_.sidebar.git.commit_workflow.focus_field == CommitWorkflowFocusField::Body
+             ? commit_body_key_(event, modifiers)
+             : services_.text_input.HandleSingleLineKeyDown(event, modifiers);
+}
+
+bool SidebarKeys::GitListKey(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) {
+  if (MoveSelectionByKey(event.key, state_.sidebar.git.entries.size(),
+                         [this](int delta) { services_.sidebar.MoveGitSelection(delta); })) {
+    return true;
+  }
+  if (IsReturn(event.key)) {
+    return operations_.dispatch_git_sidebar_action(GitSidebarActionId::DefaultView,
+                                                   state_.sidebar.git.selected_index);
+  }
+  const std::optional<char> typed = TypedToFind(event, modifiers);
+  if (typed.has_value()) {
+    (void)services_.sidebar.TypeNavigateGit(*typed, event.timestamp);
+  }
+  return typed.has_value();
+}
+
+bool SidebarKeys::ProblemsKey(const SDL_KeyboardEvent& event) {
+  if (MoveSelectionByKey(event.key, state_.sidebar.problems.entries.size(),
+                         [this](int delta) { services_.sidebar.MoveProblemsSelection(delta); })) {
+    return true;
+  }
+  if (OpensRow(event.key)) {
+    return services_.sidebar.OpenProblemItem();
+  }
+  return event.key == SDLK_R && operations_.refresh_problems_sidebar();
+}
+
+bool SidebarKeys::TestsKey(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) {
+  if (MoveSelectionByKey(event.key, state_.sidebar.tests.entries.size(),
+                         [this](int delta) { services_.sidebar.MoveTestsSelection(delta); })) {
+    return true;
+  }
+  if (OpensRow(event.key)) {
+    return services_.sidebar.OpenTestItem();
+  }
+  if (event.key != SDLK_R) {
+    return false;
+  }
+  return operations_.keycode_to_ascii(event.key, modifiers) == 'r' ? services_.sidebar.RunTestItem()
+                                                                   : services_.sidebar.RefreshTests();
+}
+
+bool SidebarKeys::ItemListKey(const SDL_KeyboardEvent& event, SDL_Keymod modifiers,
+                                                SidebarMode mode) {
+  const PluginSidebarState& list = state_.sidebar.plugin;
+  if (event.key == SDLK_UP && NormalizedKeyModifiers(modifiers) == SDL_KMOD_NONE && list.selected_index == 0 &&
+      NotesFilterShown(mode, !state_.root.empty())) {
+    return SetNotesFilterEditing(true);
+  }
+  if (MoveSelectionByKey(event.key, list.items.size(),
+                         [this](int delta) { services_.sidebar.MovePluginSelection(delta); })) {
+    return true;
+  }
+  const bool collapsible = list.selected_index < list.items.size() && list.items[list.selected_index].collapsible;
+  const bool collapsed = collapsible && list.items[list.selected_index].collapsed;
+  switch (event.key) {
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER:
+      return operations_.open_selected_plugin_sidebar_item();
+    case SDLK_RIGHT:
+      return collapsed ? operations_.toggle_plugin_sidebar_item() : operations_.open_selected_plugin_sidebar_item();
+    case SDLK_LEFT:
+      return collapsible && !collapsed && operations_.toggle_plugin_sidebar_item();
+    case SDLK_SPACE:
+      return collapsible && operations_.toggle_plugin_sidebar_item();
+    case SDLK_R:
+      return services_.sidebar.RefreshPlugin();
+    case SDLK_F2:
+      return mode == SidebarMode::Notes && RunSidebarAction(ActionId::RenameNote);
+    case SDLK_DELETE:
+      return mode == SidebarMode::Notes ? RunSidebarAction(ActionId::DeleteNote) : services_.sidebar.EndPluginItem();
+    default:
+      return false;
+  }
+}
+
+bool SidebarKeys::RunSidebarAction(ActionId id) {
+  return operations_.execute_action(id, {}, ActionSource::Shortcut);
+}
+
+std::optional<ActionId> SidebarKeys::TreeActionOfKey(SDL_Keycode key, SDL_Keymod modifiers) {
+  if (NormalizedKeyModifiers(modifiers) == SDL_KMOD_CTRL) {
+    switch (key) {
+      case SDLK_X:
+        return ActionId::TreeCut;
+      case SDLK_C:
+        return ActionId::TreeCopy;
+      case SDLK_V:
+        return ActionId::TreePaste;
       default:
         break;
     }
-    if ((modifiers & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) == 0 && input_character > ' ' &&
-        input_character < 127) {
-      const auto& results = search_state.results;
-      const auto preview = [&results](std::size_t i) {
-        std::string_view text = results[i].preview;
-        while (!text.empty() && text.front() == ' ') {
-          text.remove_prefix(1);
-        }
-        return text;
-      };
-      if (const auto index = TypeNavigate(search_state.type_navigation, input_character, event.timestamp,
-                                          search_state.selected_index, results.size(), preview);
-          index.has_value()) {
-        operations_.move_project_search_selection(static_cast<int>(*index) -
-                                                  static_cast<int>(search_state.selected_index));
-      }
-      return true;
-    }
-    return false;
   }
+  return key == SDLK_F2       ? std::optional(ActionId::RenamePath)
+         : key == SDLK_DELETE ? std::optional(ActionId::DeletePath)
+                              : std::nullopt;
+}
 
-  if (sidebar_mode == SidebarMode::Git) {
-    if (state_.sidebar.git.commit_workflow.open) {
-      auto& workflow = state_.sidebar.git.commit_workflow;
-      if ((event.key == SDLK_RETURN || event.key == SDLK_KP_ENTER) &&
-          (modifiers & SDL_KMOD_CTRL) != 0 && operations_.request_commit_workflow_commit != nullptr) {
-        return operations_.request_commit_workflow_commit();
-      }
-      switch (event.key) {
-        case SDLK_ESCAPE:
-          if (operations_.close_commit_workflow != nullptr) {
-            operations_.close_commit_workflow();
-          }
-          return true;
-        case SDLK_TAB:
-          if (operations_.set_commit_workflow_focus_field != nullptr) {
-            const CommitWorkflowFocusField next =
-                (modifiers & SDL_KMOD_SHIFT) != 0
-                    ? CommitWorkflowFocusField::Subject
-                    : (workflow.focus_field == CommitWorkflowFocusField::Subject
-                           ? CommitWorkflowFocusField::Body
-                           : CommitWorkflowFocusField::Subject);
-            operations_.set_commit_workflow_focus_field(next);
-          }
-          return true;
-        default:
-          break;
-      }
-      if (workflow.focus_field == CommitWorkflowFocusField::Body) {
-        return HandleCommitBodyKeyDown(event, modifiers);
-      }
-      return services_.text_input.HandleSingleLineKeyDown(event, modifiers);
-    }
-    const std::size_t selected_index = state_.sidebar.git.selected_index;
-    if (const auto delta =
-            ListNavigationKeyDelta(event.key, state_.sidebar.git.entries.size());
-        delta.has_value()) {
-      services_.sidebar.MoveGitSelection(*delta);
-      return true;
-    }
-    switch (event.key) {
-      case SDLK_RETURN:
-      case SDLK_KP_ENTER:
-        return operations_.dispatch_git_sidebar_action(GitSidebarActionId::DefaultView,
-                                                       selected_index);
-      default:
-        break;
-    }
-    if ((modifiers & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) == 0) {
-      const char typed = operations_.keycode_to_ascii(event.key, modifiers);
-      if (typed > ' ' && typed < 127) {
-        (void)services_.sidebar.TypeNavigateGit(typed, event.timestamp);
-        return true;
-      }
-    }
-    return false;
+void SidebarKeys::FindTypedTreeRow(char typed, std::uint64_t timestamp) {
+  const auto& entries = state_.directory_tree.entries();
+  const auto index = TypeNavigate(state_.sidebar.tree_type_navigation, typed, timestamp,
+                                  state_.directory_tree.selected_index(), entries.size(),
+                                  [&entries](std::size_t i) { return std::string_view(entries[i].label); });
+  if (index.has_value()) {
+    state_.directory_tree.SetSelectedIndex(*index);
+    services_.sidebar.RevealSelectedTreeLine();
   }
+}
 
-  if (sidebar_mode == SidebarMode::Problems) {
-    if (const auto delta =
-            ListNavigationKeyDelta(event.key, state_.sidebar.problems.entries.size());
-        delta.has_value()) {
-      services_.sidebar.MoveProblemsSelection(*delta);
-      return true;
-    }
-    switch (event.key) {
-      case SDLK_RETURN:
-      case SDLK_KP_ENTER:
-      case SDLK_RIGHT:
-        return services_.sidebar.OpenProblemItem();
-      case SDLK_R:
-        return operations_.refresh_problems_sidebar();
-      default:
-        return false;
-    }
-  }
-
-  if (sidebar_mode == SidebarMode::Tests) {
-    if (const auto delta =
-            ListNavigationKeyDelta(event.key, state_.sidebar.tests.entries.size());
-        delta.has_value()) {
-      services_.sidebar.MoveTestsSelection(*delta);
-      return true;
-    }
-    switch (event.key) {
-      case SDLK_RETURN:
-      case SDLK_KP_ENTER:
-      case SDLK_RIGHT:
-        return services_.sidebar.OpenTestItem();
-      case SDLK_R: {
-        const char input_character = operations_.keycode_to_ascii(event.key, modifiers);
-        if (input_character == 'r') {
-          return services_.sidebar.RunTestItem();
-        }
-        return services_.sidebar.RefreshTests();
-      }
-      default:
-        return false;
-    }
-  }
-
-  if (UsesPluginItemSurface(sidebar_mode)) {
-    const auto* selected_plugin_item =
-        state_.sidebar.plugin.selected_index < state_.sidebar.plugin.items.size()
-            ? &state_.sidebar.plugin.items[state_.sidebar.plugin.selected_index]
-            : nullptr;
-    const bool selection_is_collapsible =
-        selected_plugin_item != nullptr && selected_plugin_item->collapsible;
-    if (event.key == SDLK_UP && NormalizedKeyModifiers(modifiers) == SDL_KMOD_NONE &&
-        NotesFilterShown(sidebar_mode, !state_.root.empty()) && state_.sidebar.plugin.selected_index == 0) {
-      state_.sidebar.notes_filter.editing = true;
-      operations_.request_frame();
-      return true;
-    }
-    if (const auto delta =
-            ListNavigationKeyDelta(event.key, state_.sidebar.plugin.items.size());
-        delta.has_value()) {
-      services_.sidebar.MovePluginSelection(*delta);
-      return true;
-    }
-    switch (event.key) {
-      case SDLK_RETURN:
-      case SDLK_KP_ENTER:
-        return operations_.open_selected_plugin_sidebar_item();
-      case SDLK_RIGHT:
-        if (selection_is_collapsible && selected_plugin_item->collapsed) {
-          return operations_.toggle_plugin_sidebar_item();
-        }
-        return operations_.open_selected_plugin_sidebar_item();
-      case SDLK_LEFT:
-        if (selection_is_collapsible && !selected_plugin_item->collapsed) {
-          return operations_.toggle_plugin_sidebar_item();
-        }
-        return false;
-      case SDLK_SPACE:
-        if (selection_is_collapsible) {
-          return operations_.toggle_plugin_sidebar_item();
-        }
-        return false;
-      case SDLK_R:
-        return services_.sidebar.RefreshPlugin();
-      case SDLK_F2:
-        return sidebar_mode == SidebarMode::Notes &&
-               operations_.execute_action(ActionId::RenameNote, {}, ActionSource::Shortcut);
-      case SDLK_DELETE:
-        if (sidebar_mode == SidebarMode::Notes) {
-          return operations_.execute_action(ActionId::DeleteNote, {}, ActionSource::Shortcut);
-        }
-        return services_.sidebar.EndPluginItem();
-      default:
-        return false;
-    }
-  }
-
-  if (const auto delta =
-          ListNavigationKeyDelta(event.key, state_.directory_tree.entries().size());
-      delta.has_value()) {
-    state_.directory_tree.MoveSelection(*delta);
+bool SidebarKeys::TreeKey(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) {
+  project::DirectoryTree& tree = state_.directory_tree;
+  if (MoveSelectionByKey(event.key, tree.entries().size(), [&tree](int delta) { tree.MoveSelection(delta); })) {
     services_.sidebar.RevealSelectedTreeLine();
     return true;
   }
-  if (NormalizedKeyModifiers(modifiers) == SDL_KMOD_CTRL &&
-      (event.key == SDLK_X || event.key == SDLK_C || event.key == SDLK_V)) {
-    (void)operations_.execute_action(event.key == SDLK_X   ? ActionId::TreeCut
-                                     : event.key == SDLK_C ? ActionId::TreeCopy
-                                                           : ActionId::TreePaste,
-                                     {}, ActionSource::Shortcut);
+  if (const std::optional<ActionId> action = TreeActionOfKey(event.key, modifiers)) {
+    (void)RunSidebarAction(*action);
     return true;
   }
-  switch (event.key) {
-    case SDLK_F2:
-      (void)operations_.execute_action(ActionId::RenamePath, {}, ActionSource::Shortcut);
-      return true;
-    case SDLK_DELETE:
-      (void)operations_.execute_action(ActionId::DeletePath, {}, ActionSource::Shortcut);
-      return true;
-    case SDLK_LEFT:
-      state_.directory_tree.CollapseSelection();
-      services_.sidebar.RevealSelectedTreeLine();
-      return true;
-    case SDLK_RIGHT:
-      state_.directory_tree.ExpandSelection();
-      services_.sidebar.RevealSelectedTreeLine();
-      return true;
-    case SDLK_RETURN:
-    case SDLK_KP_ENTER:
-      services_.sidebar.ActivateTreeSelection(KeyboardAfterOpen::MovesToTheEditor);
-      return true;
-    default:
-      break;
+  if (IsReturn(event.key)) {
+    services_.sidebar.ActivateTreeSelection(KeyboardAfterOpen::MovesToTheEditor);
+    return true;
   }
-  if ((modifiers & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) == 0) {
-    const char typed = operations_.keycode_to_ascii(event.key, modifiers);
-    if (typed > ' ' && typed < 127) {
-      const auto& entries = state_.directory_tree.entries();
-      if (const auto index = TypeNavigate(
-              state_.sidebar.tree_type_navigation, typed, event.timestamp,
-              state_.directory_tree.selected_index(), entries.size(),
-              [&entries](std::size_t i) { return std::string_view(entries[i].label); });
-          index.has_value()) {
-        state_.directory_tree.SetSelectedIndex(*index);
-        services_.sidebar.RevealSelectedTreeLine();
-      }
-      return true;
+  if (event.key == SDLK_LEFT || event.key == SDLK_RIGHT) {
+    if (event.key == SDLK_LEFT) {
+      tree.CollapseSelection();
+    } else {
+      tree.ExpandSelection();
     }
+    services_.sidebar.RevealSelectedTreeLine();
+    return true;
   }
-  return false;
+  const std::optional<char> typed = TypedToFind(event, modifiers);
+  if (typed.has_value()) {
+    FindTypedTreeRow(*typed, event.timestamp);
+  }
+  return typed.has_value();
 }
 
+}
+
+bool KeyInputCoordinator::HandleSidebarKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers) {
+  return SidebarKeys(state_, services_, operations_, [this](const SDL_KeyboardEvent& key, SDL_Keymod held) {
+           return HandleCommitBodyKeyDown(key, held);
+         }).Handle(event, modifiers);
+}
 
 }

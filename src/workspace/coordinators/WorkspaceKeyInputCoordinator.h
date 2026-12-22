@@ -200,7 +200,6 @@ class KeyInputCoordinator {
   bool HandleMarkdownViewKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
   bool HandleToolTabChord(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
   bool HandleSidebarKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
-  bool OpenFirstListedNote();
   bool HandleBottomPanelKeyDown(const SDL_KeyboardEvent& event);
   bool HandleCommitBodyKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
   bool HandleCompareKeyDown(const SDL_KeyboardEvent& event, SDL_Keymod modifiers);
