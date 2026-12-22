@@ -79,6 +79,7 @@ tools/run-checks.sh perf-tests  # -> /tmp/microide-perf-tests.log (allocation co
 tools/run-checks.sh perf-canary # -> /tmp/microide-perf-canary.log (proves the perf gate can fail)
 tools/run-checks.sh clang-build # -> /tmp/microide-clang-build.log (2nd compiler, warnings-as-errors)
 tools/run-checks.sh gcc-13     # -> /tmp/microide-gcc-13.log (what the change touches, by the gcc CI and the .deb are built with)
+tools/run-checks.sh fuzz-build # -> /tmp/microide-fuzz.log (links every fuzz target; their source lists are written by hand)
 tools/run-checks.sh hardened    # -> /tmp/microide-hardened.log (_GLIBCXX_ASSERTIONS; catches library-precondition UB the sanitizers cannot)
 tools/run-checks.sh tidy        # -> /tmp/microide-tidy.log (clang-tidy use-after-move + unchecked-optional-access; reviewed findings ratchet in tools/tidy-baseline.txt)
 tools/run-checks.sh qa          # -> /tmp/microide-qa.log (GUI QA on Xvfb: scenario suite + 300-step monkey, redraw verifier on; see tools/qa/README.md)

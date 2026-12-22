@@ -1009,7 +1009,7 @@ check_wake_race() {
 }
 
 usage() {
-  echo "usage: tools/run-checks.sh {tests|local|mobile-tests|asan|ubsan|tsan|release|fuzz|perf-tests|perf-canary|perf-gate|clang-build|gcc-13|coverage|hardened|tidy|ci-driver|qa|qa-driver|mutation|qa-asan|qa-remote|qa-wayland|qa-scale|wake-race|android-build|android-qa|all}" >&2
+  echo "usage: tools/run-checks.sh {tests|local|mobile-tests|asan|ubsan|tsan|release|fuzz|fuzz-build|perf-tests|perf-canary|perf-gate|clang-build|gcc-13|coverage|hardened|tidy|ci-driver|qa|qa-driver|mutation|qa-asan|qa-remote|qa-wayland|qa-scale|wake-race|android-build|android-qa|all}" >&2
   echo "       tools/run-checks.sh qa            # GUI QA: scenario suite + 300-step monkey on Xvfb" >&2
   echo "       tools/run-checks.sh qa-asan       # the GUI QA suite + the monkey over seeds on the ASan build" >&2
   echo "       tools/run-checks.sh qa-remote     # remote-project scenarios against a loopback sshd, fast and slow link" >&2
@@ -1086,6 +1086,7 @@ main() {
     tsan)  check_sanitizer tsan ;;
     release) check_release ;;
     fuzz)  check_fuzz "${2:-run}" ;;
+    fuzz-build) check_fuzz --list ;;
     mobile-tests) check_mobile_tests ;;
     android-build) check_android_build ;;
     local)

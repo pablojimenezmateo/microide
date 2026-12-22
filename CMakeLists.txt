@@ -2049,6 +2049,7 @@ if(MICROIDE_FUZZ)
     src/platform/ProcessLauncher.cpp
     src/platform/AsyncSubprocess.cpp
     src/platform/Subprocess.cpp
+    src/platform/AppDirectories.cpp
     src/platform/SubprocessSandbox.cpp
     tests/fuzz/GitPorcelainV2ParserFuzz.cpp
   )
@@ -2270,6 +2271,7 @@ if(MICROIDE_FUZZ)
     src/platform/ProcessLauncher.cpp
     src/platform/AsyncSubprocess.cpp
     src/platform/Subprocess.cpp
+    src/platform/AppDirectories.cpp
     src/platform/SubprocessSandbox.cpp
     src/platform/ShellProcess.cpp
     src/platform/TerminalBackend.cpp

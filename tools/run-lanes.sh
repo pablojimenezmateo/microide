@@ -28,7 +28,7 @@ MAIN="$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --g
 WORKTREE="$MAIN/build/wt-lanes"
 SHA="$(git -C "$MAIN" rev-parse --verify --quiet "$COMMIT^{commit}")" || { echo "run-lanes: no commit $COMMIT" >&2; exit 2; }
 if (( ! ${#LANES[@]} )); then
-  LANES=(tests gcc-13 clang-build mobile-tests asan tsan perf-tests qa qa-remote android-build)
+  LANES=(tests gcc-13 clang-build mobile-tests asan tsan perf-tests qa qa-remote fuzz-build android-build)
   git -C "$MAIN" diff --quiet "origin/main...$SHA" -- android tools/android src/mobile || LANES+=(android-qa)
 fi
 LOGS="$MAIN/build/lanes/${SHA:0:9}-$(date +%m%d-%H%M%S)"
