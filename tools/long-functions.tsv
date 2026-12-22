@@ -42,7 +42,6 @@ src/workspace/coordinators/WorkspacePathMutationCoordinatorTabs.cpp	PathMutation
 src/project/ProjectSearchService.cpp	RunProjectSearch	174
 src/workspace/render/WorkspaceShellRenderFrame.cpp	WorkspaceShell::PrepareHoverFrame	170
 src/workspace/control/ControlSpec.cpp	ParseControlSpec	168
-src/server/RemoteServerWorkspace.cpp	RemoteServer::InstallFileHandlers	166
 src/workspace/coordinators/WorkspaceTabCoordinatorShellBridge.cpp	WorkspaceShell::MakeTabCoordinator	166
 src/workspace/persistence/WorkspacePersistenceBinaryInternal.h	DecodeEditorTab	166
 src/workspace/shell/WorkspaceShellSidebarMouse.cpp	WorkspaceShell::MakeSidebarMouseCoordinator	166

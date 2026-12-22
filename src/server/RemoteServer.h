@@ -114,6 +114,8 @@ class RemoteServer {
   void InstallTreeHandlers(Connection& connection);
   void InstallFileHandlers(Connection& connection);
   void HandleObjectFetch(Connection& connection, std::uint64_t id, const util::JsonValue& params);
+  void HandleFileWrite(Connection& connection, std::uint64_t id, const util::JsonValue& params);
+  void HandleFsOp(Connection& connection, std::uint64_t id, const util::JsonValue& params);
   void HandleFileUpload(Connection& connection, std::uint64_t id, const util::JsonValue& params);
   std::filesystem::path UploadsDirectory() const;
   std::filesystem::path WorkspaceStateDirectory(const std::filesystem::path& root) const;
@@ -135,6 +137,7 @@ class RemoteServer {
                      const std::atomic<bool>& closing);
   void WithPeer(std::uint64_t connection_id, const std::function<void(remote::RemotePeer&)>& use);
   void InstallHandlers(Connection& connection);
+  void HandleHello(Connection& connection, std::uint64_t id, const util::JsonValue& params);
   void InstallActivityHandlers(Connection& connection);
   struct WorkspaceRow {
     std::string root;

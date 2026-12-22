@@ -619,6 +619,96 @@ std::filesystem::path RemoteServer::WorkspaceStateDirectory(const std::filesyste
   return home / util::HashContent(root.lexically_normal().string()).Hex().substr(0, 32);
 }
 
+void RemoteServer::HandleFileWrite(Connection& connection, std::uint64_t id, const util::JsonValue& params) {
+  std::string content;
+  if (const auto upload = connection.uploads.find(id); upload != connection.uploads.end()) {
+    content = std::move(upload->second);
+    connection.upload_bytes -= content.size();
+    connection.uploads.erase(upload);
+  }
+  const std::shared_ptr<ServedTree> served = TreeOf(connection);
+  const std::optional<remote::Precondition> expect = remote::PreconditionFromJson(params["expect"]);
+  const util::JsonValue& path = params["path"];
+  const util::JsonValue& mode = params["mode"];
+  if (!served || !expect.has_value() || !path.IsString() || (!mode.IsNull() && !mode.IsInt())) {
+    ReplyInvalidParams(connection.peer, id, served != nullptr,
+                       "file/write needs a path and an expect");
+    return;
+  }
+  std::optional<std::uint32_t> bits;
+  if (mode.IsInt()) {
+    bits = static_cast<std::uint32_t>(mode.AsInt(0) & 07777);
+  }
+  ServedTree* tree = served.get();
+  const std::uint64_t connection_id = connection.id;
+  tree->io_queue.Post([this, tree, connection_id, id, scope = connection.scope, path = path.AsString(),
+                       content = std::move(content), expect = *expect, bits]() {
+    if (ScopeRefusesChange(scope, tree->tree.root(), path)) {
+      WithPeer(connection_id, [id](remote::RemotePeer& peer) {
+        peer.ReplyError(id, remote::kErrorPathRefused, kGitRepositoryRefusal);
+      });
+      return;
+    }
+    const remote::FileOpResult result = remote::WriteTreeFile(tree->tree.root(), path, content, expect, bits);
+    const std::uint64_t manifest = tree->tree.NewestManifestId();
+    if (result.status == remote::FileOpResult::Status::Ok) {
+      NoteWrittenPath(*tree, connection_id, path);
+    }
+    WithPeer(connection_id, [&](remote::RemotePeer& peer) {
+      if (result.status == remote::FileOpResult::Status::Error) {
+        peer.ReplyError(id, result.blocked ? remote::kErrorPathRefused : remote::kErrorInvalidParams,
+                        result.error);
+      } else {
+        peer.Reply(id, OpResultJson(result, manifest));
+      }
+    });
+  });
+}
+
+void RemoteServer::HandleFsOp(Connection& connection, std::uint64_t id, const util::JsonValue& params) {
+  const std::shared_ptr<ServedTree> served = TreeOf(connection);
+  const std::string& op = params["op"].AsString();
+  const util::JsonValue& path = params["path"];
+  const util::JsonValue& to = params["to"];
+  std::optional<remote::Precondition> expect = remote::Precondition::Anything();
+  if (!params["expect"].IsNull()) {
+    expect = remote::PreconditionFromJson(params["expect"]);
+  }
+  const bool known = op == "mkdir" || op == "rename" || op == "delete";
+  if (!served || !known || !path.IsString() || !expect.has_value() ||
+      (op == "rename" && !to.IsString())) {
+    ReplyInvalidParams(connection.peer, id, served != nullptr,
+                       "fs/op needs a known op, a path and a valid expect");
+    return;
+  }
+  ServedTree* tree = served.get();
+  const std::uint64_t connection_id = connection.id;
+  tree->io_queue.Post([this, tree, connection_id, id, scope = connection.scope, op, path = path.AsString(),
+                       to = to.IsString() ? to.AsString() : std::string(), expect = *expect]() {
+    if (ScopeRefusesChange(scope, tree->tree.root(), path, to)) {
+      WithPeer(connection_id, [id](remote::RemotePeer& peer) {
+        peer.ReplyError(id, remote::kErrorPathRefused, kGitRepositoryRefusal);
+      });
+      return;
+    }
+    const std::filesystem::path& root = tree->tree.root();
+    const remote::FileOpResult result = op == "mkdir"    ? remote::MakeTreeDirectory(root, path)
+                                : op == "rename" ? remote::RenameTreeEntry(root, path, to, expect)
+                                                 : remote::DeleteTreeEntry(root, path, expect);
+    const std::uint64_t manifest = tree->tree.NewestManifestId();
+    if (op == "rename" && result.status == remote::FileOpResult::Status::Ok) {
+      NoteWrittenPath(*tree, connection_id, to);
+    }
+    WithPeer(connection_id, [&](remote::RemotePeer& peer) {
+      if (result.status == remote::FileOpResult::Status::Error) {
+        peer.ReplyError(id, remote::kErrorInvalidParams, result.error);
+      } else {
+        peer.Reply(id, OpResultJson(result, manifest));
+      }
+    });
+  });
+}
+
 void RemoteServer::InstallFileHandlers(Connection& connection) {
   remote::RemotePeer& peer = connection.peer;
   peer.OnRequest(remote::method::kObjectFetch,
@@ -656,52 +746,10 @@ void RemoteServer::InstallFileHandlers(Connection& connection) {
       });
     });
   });
-  peer.OnRequest(remote::method::kFileWrite, [this, &connection](std::uint64_t id,
-                                                                 const util::JsonValue& params) {
-    std::string content;
-    if (const auto upload = connection.uploads.find(id); upload != connection.uploads.end()) {
-      content = std::move(upload->second);
-      connection.upload_bytes -= content.size();
-      connection.uploads.erase(upload);
-    }
-    const std::shared_ptr<ServedTree> served = TreeOf(connection);
-    const std::optional<remote::Precondition> expect = remote::PreconditionFromJson(params["expect"]);
-    const util::JsonValue& path = params["path"];
-    const util::JsonValue& mode = params["mode"];
-    if (!served || !expect.has_value() || !path.IsString() || (!mode.IsNull() && !mode.IsInt())) {
-      ReplyInvalidParams(connection.peer, id, served != nullptr,
-                         "file/write needs a path and an expect");
-      return;
-    }
-    std::optional<std::uint32_t> bits;
-    if (mode.IsInt()) {
-      bits = static_cast<std::uint32_t>(mode.AsInt(0) & 07777);
-    }
-    ServedTree* tree = served.get();
-    const std::uint64_t connection_id = connection.id;
-    tree->io_queue.Post([this, tree, connection_id, id, scope = connection.scope, path = path.AsString(),
-                         content = std::move(content), expect = *expect, bits]() {
-      if (ScopeRefusesChange(scope, tree->tree.root(), path)) {
-        WithPeer(connection_id, [id](remote::RemotePeer& peer) {
-          peer.ReplyError(id, remote::kErrorPathRefused, kGitRepositoryRefusal);
-        });
-        return;
-      }
-      const remote::FileOpResult result = remote::WriteTreeFile(tree->tree.root(), path, content, expect, bits);
-      const std::uint64_t manifest = tree->tree.NewestManifestId();
-      if (result.status == remote::FileOpResult::Status::Ok) {
-        NoteWrittenPath(*tree, connection_id, path);
-      }
-      WithPeer(connection_id, [&](remote::RemotePeer& peer) {
-        if (result.status == remote::FileOpResult::Status::Error) {
-          peer.ReplyError(id, result.blocked ? remote::kErrorPathRefused : remote::kErrorInvalidParams,
-                          result.error);
-        } else {
-          peer.Reply(id, OpResultJson(result, manifest));
-        }
-      });
-    });
-  });
+  peer.OnRequest(remote::method::kFileWrite,
+                 [this, &connection](std::uint64_t id, const util::JsonValue& params) {
+                   HandleFileWrite(connection, id, params);
+                 });
 
   peer.OnRequest(remote::method::kFileUpload,
                  [this, &connection](std::uint64_t id, const util::JsonValue& params) {
@@ -758,50 +806,10 @@ void RemoteServer::InstallFileHandlers(Connection& connection) {
   peer.OnRequest(remote::method::kStatePut, on_state(true));
   peer.OnRequest(remote::method::kStateGet, on_state(false));
 
-  peer.OnRequest(remote::method::kFsOp, [this, &connection](std::uint64_t id,
-                                                            const util::JsonValue& params) {
-    const std::shared_ptr<ServedTree> served = TreeOf(connection);
-    const std::string& op = params["op"].AsString();
-    const util::JsonValue& path = params["path"];
-    const util::JsonValue& to = params["to"];
-    std::optional<remote::Precondition> expect = remote::Precondition::Anything();
-    if (!params["expect"].IsNull()) {
-      expect = remote::PreconditionFromJson(params["expect"]);
-    }
-    const bool known = op == "mkdir" || op == "rename" || op == "delete";
-    if (!served || !known || !path.IsString() || !expect.has_value() ||
-        (op == "rename" && !to.IsString())) {
-      ReplyInvalidParams(connection.peer, id, served != nullptr,
-                         "fs/op needs a known op, a path and a valid expect");
-      return;
-    }
-    ServedTree* tree = served.get();
-    const std::uint64_t connection_id = connection.id;
-    tree->io_queue.Post([this, tree, connection_id, id, scope = connection.scope, op, path = path.AsString(),
-                         to = to.IsString() ? to.AsString() : std::string(), expect = *expect]() {
-      if (ScopeRefusesChange(scope, tree->tree.root(), path, to)) {
-        WithPeer(connection_id, [id](remote::RemotePeer& peer) {
-          peer.ReplyError(id, remote::kErrorPathRefused, kGitRepositoryRefusal);
-        });
-        return;
-      }
-      const std::filesystem::path& root = tree->tree.root();
-      const remote::FileOpResult result = op == "mkdir"    ? remote::MakeTreeDirectory(root, path)
-                                  : op == "rename" ? remote::RenameTreeEntry(root, path, to, expect)
-                                                   : remote::DeleteTreeEntry(root, path, expect);
-      const std::uint64_t manifest = tree->tree.NewestManifestId();
-      if (op == "rename" && result.status == remote::FileOpResult::Status::Ok) {
-        NoteWrittenPath(*tree, connection_id, to);
-      }
-      WithPeer(connection_id, [&](remote::RemotePeer& peer) {
-        if (result.status == remote::FileOpResult::Status::Error) {
-          peer.ReplyError(id, remote::kErrorInvalidParams, result.error);
-        } else {
-          peer.Reply(id, OpResultJson(result, manifest));
-        }
-      });
-    });
-  });
+  peer.OnRequest(remote::method::kFsOp,
+                 [this, &connection](std::uint64_t id, const util::JsonValue& params) {
+                   HandleFsOp(connection, id, params);
+                 });
 }
 
 

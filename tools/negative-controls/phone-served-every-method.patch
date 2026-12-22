@@ -1,14 +1,14 @@
 diff --git a/src/server/RemoteServer.cpp b/src/server/RemoteServer.cpp
-index de4642c80..cf3c1739f 100644
+index de4681354..d73c2bc2e 100644
 --- a/src/server/RemoteServer.cpp
 +++ b/src/server/RemoteServer.cpp
-@@ -350,9 +350,6 @@ void RemoteServer::InstallHandlers(Connection& connection) {
-                    const std::int64_t backfill = remote::EffectiveBackfillInflightBytes(
-                        hello->settings.backfill_inflight_bytes);
-                    connection.peer.SetFixedBulkWindow(static_cast<std::size_t>(backfill));
--                   if (hello->profile == remote::ClientProfile::Mobile && !background) {
--                     connection.peer.Admit(remote::kMobileProfileAdmission);
--                   }
-                    connection.peer.Reply(
-                        id, remote::ToJson(remote::HelloReply{
-                                .min_protocol = min_protocol,
+@@ -338,9 +338,6 @@ void RemoteServer::HandleHello(Connection& connection, std::uint64_t id, const u
+   const std::int64_t backfill = remote::EffectiveBackfillInflightBytes(
+       hello->settings.backfill_inflight_bytes);
+   connection.peer.SetFixedBulkWindow(static_cast<std::size_t>(backfill));
+-  if (hello->profile == remote::ClientProfile::Mobile && !background) {
+-    connection.peer.Admit(remote::kMobileProfileAdmission);
+-  }
+   connection.peer.Reply(
+       id, remote::ToJson(remote::HelloReply{
+               .min_protocol = min_protocol,

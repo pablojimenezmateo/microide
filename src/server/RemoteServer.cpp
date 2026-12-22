@@ -259,6 +259,103 @@ RemoteServer::Connection& RemoteServer::Accept(int read_fd, int write_fd) {
   return ref;
 }
 
+void RemoteServer::HandleHello(Connection& connection, std::uint64_t id, const util::JsonValue& params) {
+  if (const auto refusal = remote::PreProfileRefusal(params, config_.release)) {
+    connection.peer.ReplyError(id, remote::kErrorIncompatible, *refusal);
+    return;
+  }
+  std::string error;
+  const auto hello = remote::HelloRequestFromJson(params, &error);
+  if (!hello.has_value()) {
+    connection.peer.ReplyError(id, remote::kErrorInvalidParams, error);
+    return;
+  }
+  const std::int64_t min_protocol = remote::MinClientProtocol(hello->profile);
+  if (const auto incompatible = remote::CheckProtocolCompatibility(
+          remote::ProtocolSide{.protocol = hello->protocol,
+                               .min_protocol = hello->min_protocol,
+                               .release = hello->release},
+          remote::ProtocolSide{.protocol = remote::kProtocolVersion,
+                               .min_protocol = min_protocol,
+                               .release = config_.release},
+          hello->profile)) {
+    if (hello->profile == remote::ClientProfile::Mobile) {
+      connection.peer.Reply(id, remote::ToJson(remote::HelloReply{
+                                    .min_protocol = min_protocol,
+                                    .release = config_.release,
+                                    .daemon_epoch = epoch_}));
+      return;
+    }
+    connection.peer.ReplyError(id, remote::kErrorIncompatible, *incompatible);
+    return;
+  }
+  const bool background = connection.scope == remote::LinkScope::Background;
+  if (background && !hello->root.empty()) {
+    connection.peer.ReplyError(id, remote::kErrorPathRefused, remote::kBackgroundScopeMessage);
+    return;
+  }
+  std::optional<remote::NamedRoot> named;
+  std::string root = hello->root;
+  WorkspaceTree::Membership membership = WorkspaceTree::Membership::Project;
+  if (!hello->named_root.empty()) {
+    named = ResolveNamedRoot(hello->named_root, &error);
+    if (!named.has_value()) {
+      connection.peer.ReplyError(id, remote::kErrorInvalidParams, error);
+      return;
+    }
+    root = named->path;
+    membership = WorkspaceTree::Membership::NotesHub;
+  }
+  bool served_otherwise = false;
+  {
+    std::lock_guard lock(mutex_);
+    const auto existing = workspaces_.find(root);
+    served_otherwise = existing != workspaces_.end() && existing->second.tree &&
+                       existing->second.tree->tree.membership() != membership;
+    if (connection.root.empty() && !root.empty() && !served_otherwise) {
+      connection.root = root;
+      Workspace& workspace = workspaces_[root];
+      ++workspace.clients;
+      if (!workspace.tree) {
+        WorkspaceTree::Options tree_options;
+        tree_options.membership = membership;
+        tree_options.max_files = static_cast<std::size_t>(
+            remote::EffectiveMaxManifestFiles(hello->settings.max_manifest_files));
+        if (!config_.socket_path.empty()) {
+          tree_options.cache_path =
+              config_.socket_path.parent_path() / "cache" /
+              util::HashContent(root).Hex().substr(0, 32);
+        }
+        workspace.tree = std::make_shared<ServedTree>(root, std::move(tree_options));
+      }
+    }
+  }
+  if (served_otherwise) {
+    connection.peer.ReplyError(id, remote::kErrorPathRefused,
+                               root + " is open on this host as a project and as the notes folder");
+    return;
+  }
+  const std::int64_t backfill = remote::EffectiveBackfillInflightBytes(
+      hello->settings.backfill_inflight_bytes);
+  connection.peer.SetFixedBulkWindow(static_cast<std::size_t>(backfill));
+  if (hello->profile == remote::ClientProfile::Mobile && !background) {
+    connection.peer.Admit(remote::kMobileProfileAdmission);
+  }
+  connection.peer.Reply(
+      id, remote::ToJson(remote::HelloReply{
+              .min_protocol = min_protocol,
+              .release = config_.release,
+              .daemon_epoch = epoch_,
+              .capabilities = OfferedCapabilities(connection.scope),
+              .session_survival = config_.session_survival,
+              .settings = {.backfill_inflight_bytes = backfill,
+                           .max_manifest_files = remote::EffectiveMaxManifestFiles(
+                               hello->settings.max_manifest_files)},
+              .ephemeral_ports = EphemeralPortRange(),
+              .named_root = std::move(named),
+          }));
+}
+
 void RemoteServer::InstallHandlers(Connection& connection) {
   remote::RemotePeer& peer = connection.peer;
   peer.OnRequest(remote::method::kLinkScope, [&connection](std::uint64_t id, const util::JsonValue& params) {
@@ -272,100 +369,7 @@ void RemoteServer::InstallHandlers(Connection& connection) {
   });
   peer.OnRequest(remote::method::kServerHello,
                  [this, &connection](std::uint64_t id, const util::JsonValue& params) {
-                   if (const auto refusal = remote::PreProfileRefusal(params, config_.release)) {
-                     connection.peer.ReplyError(id, remote::kErrorIncompatible, *refusal);
-                     return;
-                   }
-                   std::string error;
-                   const auto hello = remote::HelloRequestFromJson(params, &error);
-                   if (!hello.has_value()) {
-                     connection.peer.ReplyError(id, remote::kErrorInvalidParams, error);
-                     return;
-                   }
-                   const std::int64_t min_protocol = remote::MinClientProtocol(hello->profile);
-                   if (const auto incompatible = remote::CheckProtocolCompatibility(
-                           remote::ProtocolSide{.protocol = hello->protocol,
-                                                .min_protocol = hello->min_protocol,
-                                                .release = hello->release},
-                           remote::ProtocolSide{.protocol = remote::kProtocolVersion,
-                                                .min_protocol = min_protocol,
-                                                .release = config_.release},
-                           hello->profile)) {
-                     if (hello->profile == remote::ClientProfile::Mobile) {
-                       connection.peer.Reply(id, remote::ToJson(remote::HelloReply{
-                                                     .min_protocol = min_protocol,
-                                                     .release = config_.release,
-                                                     .daemon_epoch = epoch_}));
-                       return;
-                     }
-                     connection.peer.ReplyError(id, remote::kErrorIncompatible, *incompatible);
-                     return;
-                   }
-                   const bool background = connection.scope == remote::LinkScope::Background;
-                   if (background && !hello->root.empty()) {
-                     connection.peer.ReplyError(id, remote::kErrorPathRefused, remote::kBackgroundScopeMessage);
-                     return;
-                   }
-                   std::optional<remote::NamedRoot> named;
-                   std::string root = hello->root;
-                   WorkspaceTree::Membership membership = WorkspaceTree::Membership::Project;
-                   if (!hello->named_root.empty()) {
-                     named = ResolveNamedRoot(hello->named_root, &error);
-                     if (!named.has_value()) {
-                       connection.peer.ReplyError(id, remote::kErrorInvalidParams, error);
-                       return;
-                     }
-                     root = named->path;
-                     membership = WorkspaceTree::Membership::NotesHub;
-                   }
-                   bool served_otherwise = false;
-                   {
-                     std::lock_guard lock(mutex_);
-                     const auto existing = workspaces_.find(root);
-                     served_otherwise = existing != workspaces_.end() && existing->second.tree &&
-                                        existing->second.tree->tree.membership() != membership;
-                     if (connection.root.empty() && !root.empty() && !served_otherwise) {
-                       connection.root = root;
-                       Workspace& workspace = workspaces_[root];
-                       ++workspace.clients;
-                       if (!workspace.tree) {
-                         WorkspaceTree::Options tree_options;
-                         tree_options.membership = membership;
-                         tree_options.max_files = static_cast<std::size_t>(
-                             remote::EffectiveMaxManifestFiles(hello->settings.max_manifest_files));
-                         if (!config_.socket_path.empty()) {
-                           tree_options.cache_path =
-                               config_.socket_path.parent_path() / "cache" /
-                               util::HashContent(root).Hex().substr(0, 32);
-                         }
-                         workspace.tree = std::make_shared<ServedTree>(root, std::move(tree_options));
-                       }
-                     }
-                   }
-                   if (served_otherwise) {
-                     connection.peer.ReplyError(id, remote::kErrorPathRefused,
-                                                root + " is open on this host as a project and as the notes folder");
-                     return;
-                   }
-                   const std::int64_t backfill = remote::EffectiveBackfillInflightBytes(
-                       hello->settings.backfill_inflight_bytes);
-                   connection.peer.SetFixedBulkWindow(static_cast<std::size_t>(backfill));
-                   if (hello->profile == remote::ClientProfile::Mobile && !background) {
-                     connection.peer.Admit(remote::kMobileProfileAdmission);
-                   }
-                   connection.peer.Reply(
-                       id, remote::ToJson(remote::HelloReply{
-                               .min_protocol = min_protocol,
-                               .release = config_.release,
-                               .daemon_epoch = epoch_,
-                               .capabilities = OfferedCapabilities(connection.scope),
-                               .session_survival = config_.session_survival,
-                               .settings = {.backfill_inflight_bytes = backfill,
-                                            .max_manifest_files = remote::EffectiveMaxManifestFiles(
-                                                hello->settings.max_manifest_files)},
-                               .ephemeral_ports = EphemeralPortRange(),
-                               .named_root = std::move(named),
-                           }));
+                   HandleHello(connection, id, params);
                  });
   peer.OnRequest(remote::method::kServerStatus, [this, &connection](std::uint64_t id, const util::JsonValue& params) {
     connection.peer.Reply(id, StatusJson(params["activity"].AsBool(false)));
