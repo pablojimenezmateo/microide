@@ -2065,6 +2065,30 @@ void TestASessionThatFailsToStartLeavesTheActiveOneActive() {
   manager.ShutdownAll();
 }
 
+void TestASecondStopEndsASessionWhoseProgramIgnoresTheFirst() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+  CapturedSession captured;
+  DapManager manager;
+  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(),
+                          MockAdapterCommand(server_path, "silent_terminate"));
+  LaunchConfig config;
+  config.type = "mock";
+  config.request = "launch";
+  Expect(manager.StartSession(config, MakeCallbacks(captured)), "session should start");
+  Expect(PollUntil(manager,
+                   [&]() { return manager.ActiveSession()->CurrentState() == DebugSession::State::Running; }),
+         "session should reach Running");
+  manager.StopActiveSession();
+  Expect(manager.ActiveSession()->CurrentState() == DebugSession::State::Running,
+         "the first stop asks the program to end");
+  manager.StopActiveSession();
+  Expect(manager.ActiveSession()->CurrentState() == DebugSession::State::Terminated,
+         "the second does not ask again, it ends the session");
+  manager.ShutdownAll();
+}
+
 void TestASessionThatEndsByItselfLeavesNoVerification() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
@@ -3128,6 +3152,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestDebugManagerMultipleConcurrentSessions);
   AddTest(tests, "DebugService/ASessionThatFailsToStartLeavesTheActiveOneActive",
           TestASessionThatFailsToStartLeavesTheActiveOneActive);
+  AddTest(tests, "DebugService/ASecondStopEndsASessionWhoseProgramIgnoresTheFirst",
+          TestASecondStopEndsASessionWhoseProgramIgnoresTheFirst);
   AddTest(tests, "DebugService/ASessionThatEndsByItselfLeavesNoVerification",
           TestASessionThatEndsByItselfLeavesNoVerification);
   AddTest(tests, "DebugService/ManagerReplaceActiveSession",

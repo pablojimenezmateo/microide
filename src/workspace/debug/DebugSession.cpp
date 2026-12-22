@@ -263,14 +263,14 @@ void DebugSession::HandleEvent(const std::string& event, const util::JsonValue& 
 }
 
 void DebugSession::RequestStop() {
-  stop_requested_ = true;
+  const bool already_asked = std::exchange(stop_requested_, true);
   if (state_ == State::Inactive || IsTerminalState(state_)) {
     if (client_->IsRunning() && !client_->IsShuttingDown()) {
       client_->BeginShutdown();
     }
     return;
   }
-  if (client_->Capabilities().supports_terminate_request) {
+  if (!already_asked && client_->Capabilities().supports_terminate_request) {
     (void)InterruptGdbStillStartingProgram();
     client_->SendRequestAsync("terminate", util::JsonValue(nullptr),
                               [this](const dap_protocol::DapResponse& response) {

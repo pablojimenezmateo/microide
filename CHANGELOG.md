@@ -28,6 +28,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Quitting asks before it drops an edit the session cannot keep.** Unsaved text
   comes back at the next start, but a file over 64 MB is left out of what is
   stored, and a full disk stores nothing: both were lost without a question.
+- **A second Stop ends a program that ignores the first.** Every Stop asked it
+  politely again.
 - **A debug session that cannot start leaves the current one in view.** Another
   session became the active one.
 - **Every thread shows as running after Continue.** With a debug adapter that
