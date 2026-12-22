@@ -263,6 +263,9 @@ void TestLinkRunsCarryTheirDestination() {
   Expect(out.links.size() == 4, "inline links, autolinks and images each carry a destination");
   Expect(out.Destination(1) == "https://example.com/a_(b)" && !out.links[0].image, "the title is not the destination");
   Expect(out.Destination(2) == "https://x.io/p_q", "an autolink's destination is its text");
+  const MarkdownText mail = RenderLinked("Write to <me@example.com>");
+  Expect(mail.links.size() == 1 && mail.Destination(1) == "mailto:me@example.com",
+         "a mail address in angle brackets is a mail link, not a file's name");
   Expect(out.Destination(3) == "i.png" && out.links[2].image, "an image is a link marked as an image");
   Expect(out.Destination(4) == "a b.md", "an angle-bracket destination may hold spaces");
   for (const MarkdownRun& run : out.runs) {

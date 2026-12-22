@@ -156,6 +156,8 @@ void TestALinkNeverStartsAProgram() {
          "an executable script is text: it opens in the editor, where nothing runs it");
   Expect(ResolveMarkdownFileLink("attachments/spec.pdf", f.note, f.ProjectNote()).kind == MarkdownFileLinkKind::Other,
          "a document still opens in its program");
+  Expect(ResolveMarkdownFileLink("attachments", f.note, f.ProjectNote()).kind == MarkdownFileLinkKind::Other,
+         "a folder is no program: the desktop shows it");
 }
 
 void TestAnUnresolvableSymlinkCountsAsOutside() {

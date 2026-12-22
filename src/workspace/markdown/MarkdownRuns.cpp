@@ -52,21 +52,6 @@ bool EqualsIgnoreAsciiCase(std::string_view a, std::string_view b) {
          });
 }
 
-bool IsAutolink(std::string_view inner) {
-  if (inner.empty() || std::any_of(inner.begin(), inner.end(), [](char c) {
-        return IsSpace(c) || c == '<' || c == '>';
-      })) {
-    return false;
-  }
-  const std::size_t colon = inner.find(':');
-  if (colon != std::string_view::npos && colon >= 2 && colon <= 32) {
-    return std::all_of(inner.begin(), inner.begin() + static_cast<std::ptrdiff_t>(colon),
-                       [](char c) { return IsAlnum(c) || c == '+' || c == '.' || c == '-'; });
-  }
-  const std::size_t at = inner.find('@');
-  return at != std::string_view::npos && at > 0 && at + 1 < inner.size();
-}
-
 std::size_t AppendUtf8(std::uint32_t code_point, std::array<char, 4>& bytes) {
   if (code_point == 0 || code_point > 0x10FFFF || (code_point >= 0xD800 && code_point <= 0xDFFF)) {
     code_point = 0xFFFD;
@@ -390,6 +375,7 @@ void MarkdownInlineRenderer::RenderSpan(std::string_view text, MarkdownStyle sty
   }
   std::array<bool, 6> unclosed_emphasis{};
   std::array<bool, 2> unclosed_strike{};
+  bool closing_angle_ahead = true;
   std::size_t literal_begin = 0;
   const auto flush_literal = [&](std::size_t until) {
     Append(text.substr(literal_begin, until - literal_begin), style, strike, link);
@@ -431,13 +417,13 @@ void MarkdownInlineRenderer::RenderSpan(std::string_view text, MarkdownStyle sty
         continue;
       }
     }
-    if (c == '<') {
+    if (c == '<' && closing_angle_ahead) {
       const std::size_t close = text.find('>', i + 1);
-      const std::string_view inner =
-          close == std::string_view::npos ? std::string_view{} : text.substr(i + 1, close - i - 1);
-      if (close != std::string_view::npos && IsAutolink(inner)) {
+      closing_angle_ahead = close != std::string_view::npos;
+      const std::string_view inner = closing_angle_ahead ? text.substr(i + 1, close - i - 1) : std::string_view{};
+      if (const std::optional<std::string> destination = AutolinkDestination(inner)) {
         flush_literal(i);
-        const std::uint32_t target = link != 0 ? link : AddLink(inner, false);
+        const std::uint32_t target = link != 0 ? link : AddLink(*destination, false);
         Append(inner, style, strike, target);
         i = close + 1;
         literal_begin = i;

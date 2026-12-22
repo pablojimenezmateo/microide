@@ -1,5 +1,7 @@
 #include "workspace/markdown/MarkdownSyntax.h"
 
+#include <algorithm>
+
 #include "editor/MarkdownListItem.h"
 
 namespace microide::workspace::markdown_syntax {
@@ -148,6 +150,25 @@ bool StartsListItem(std::string_view line) {
   const std::string_view body = TrimLeft(line);
   const std::optional<editor::MarkdownListMarker> marker = editor::MatchMarkdownListMarker(body);
   return marker.has_value() && marker->width < body.size();
+}
+
+std::optional<std::string> AutolinkDestination(std::string_view inside_angles) {
+  if (inside_angles.empty() ||
+      std::any_of(inside_angles.begin(), inside_angles.end(), [](char c) { return IsSpace(c) || c == '<' || c == '>'; })) {
+    return std::nullopt;
+  }
+  const std::size_t colon = inside_angles.find(':');
+  if (colon != std::string_view::npos && colon >= 2 && colon <= 32) {
+    const bool scheme = std::all_of(inside_angles.begin(), inside_angles.begin() + static_cast<std::ptrdiff_t>(colon),
+                                    [](char c) { return IsAlnum(c) || c == '+' || c == '.' || c == '-'; });
+    return scheme ? std::optional<std::string>(inside_angles) : std::nullopt;
+  }
+  const std::size_t at = inside_angles.find('@');
+  if (at == std::string_view::npos || at == 0 || at + 1 >= inside_angles.size() ||
+      inside_angles.find('/') != std::string_view::npos) {
+    return std::nullopt;
+  }
+  return "mailto:" + std::string(inside_angles);
 }
 
 }

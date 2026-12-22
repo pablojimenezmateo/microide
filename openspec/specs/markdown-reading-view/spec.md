@@ -173,7 +173,7 @@ Clicking a link SHALL: open a web or mail URL through the desktop, as terminal l
 - **THEN** the desktop's default program for PDFs is started with that file and microide keeps running
 
 ### Requirement: A link never starts a program
-A link to a local file that is a program (it has an execute bit, or it is a launcher, an installer or a Windows or Java executable) SHALL NOT be handed to the desktop, and clicking it SHALL say so.
+A link to a local file that is a program (it has an execute bit, or it is a launcher, an installer or a Windows or Java executable) SHALL NOT be handed to the desktop, and clicking it SHALL say so. A folder is no program: the desktop opens it.
 
 #### Scenario: A link to a program
 - **WHEN** a cloned repository's README holds `[setup](tools/installer.AppImage)` and the user clicks it in the reading view

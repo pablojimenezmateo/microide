@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "util/Hex.h"
@@ -10,6 +11,7 @@
 #include "util/StringUtil.h"
 #include "util/TextFileIO.h"
 #include "workspace/markdown/MarkdownLayout.h"
+#include "workspace/markdown/MarkdownSyntax.h"
 
 namespace microide::workspace {
 
@@ -256,18 +258,12 @@ std::optional<MarkdownSourceLink> AutolinkAt(std::string_view line, std::size_t 
     if (close == std::string_view::npos || InCode(code, open) || Escaped(line, open)) {
       continue;
     }
-    const std::string_view inner = line.substr(open + 1, close - open - 1);
-    if (inner.empty() || inner.find_first_of(" \t<") != std::string_view::npos) {
-      continue;
-    }
     if (column < open || column > close) {
       continue;
     }
-    if (HasUriScheme(inner)) {
-      return MarkdownSourceLink{open, close + 1, std::string(inner)};
-    }
-    if (inner.find('@') != std::string_view::npos && inner.find('/') == std::string_view::npos) {
-      return MarkdownSourceLink{open, close + 1, "mailto:" + std::string(inner)};
+    if (std::optional<std::string> destination =
+            markdown_syntax::AutolinkDestination(line.substr(open + 1, close - open - 1))) {
+      return MarkdownSourceLink{open, close + 1, std::move(*destination)};
     }
   }
   return std::nullopt;
@@ -390,7 +386,9 @@ MarkdownFileLink ResolveMarkdownFileLink(std::string_view relative, const std::f
   if (IsTextFile(*path)) {
     return MarkdownFileLink{.kind = MarkdownFileLinkKind::Text, .path = std::move(*path)};
   }
-  const MarkdownFileLinkKind kind = StartsAProgram(*path) ? MarkdownFileLinkKind::Program : MarkdownFileLinkKind::Other;
+  std::error_code error;
+  const bool program = !std::filesystem::is_directory(*path, error) && StartsAProgram(*path);
+  const MarkdownFileLinkKind kind = program ? MarkdownFileLinkKind::Program : MarkdownFileLinkKind::Other;
   return MarkdownFileLink{.kind = kind, .path = std::move(*path)};
 }
 

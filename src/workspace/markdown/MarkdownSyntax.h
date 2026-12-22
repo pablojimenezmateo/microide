@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace microide::workspace::markdown_syntax {
@@ -45,5 +46,7 @@ struct ListMarker {
 
 std::optional<ListMarker> ParseListMarker(std::string_view line);
 bool StartsListItem(std::string_view line);
+
+std::optional<std::string> AutolinkDestination(std::string_view inside_angles);
 
 }
