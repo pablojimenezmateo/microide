@@ -28,6 +28,30 @@ std::string CouldNot(std::string_view what, bool folder, std::string_view name, 
 }
 
 constexpr int kMaxCopyNames = 100;
+std::filesystem::path FreePlace(const std::filesystem::path& wanted) {
+  std::filesystem::path place = wanted;
+  std::error_code error;
+  for (int number = 2; std::filesystem::symlink_status(place, error).type() != std::filesystem::file_type::not_found;
+       ++number) {
+    place = wanted.parent_path() /
+            (wanted.stem().string() + " " + std::to_string(number) + wanted.extension().string());
+  }
+  return place;
+}
+
+notes::SyncedChanges EverythingIn(const std::filesystem::path& folder) {
+  notes::SyncedChanges all{.ops = {TreeOp{.kind = TreeOp::Kind::CreateDirectory, .path = folder}}, .written = {}};
+  std::error_code error;
+  for (std::filesystem::recursive_directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+    if (it->is_directory(error)) {
+      all.ops.push_back(TreeOp{.kind = TreeOp::Kind::CreateDirectory, .path = it->path()});
+    } else {
+      all.written.push_back(it->path());
+    }
+  }
+  return all;
+}
+
 constexpr std::string_view kGone = "It is not there any more.";
 
 }
@@ -295,6 +319,69 @@ PhoneNotes::Problem PhoneNotes::Delete(std::string_view path) {
            " of the note " + notes::QuotedNoteName(entry->name);
   }
   return std::nullopt;
+}
+
+std::vector<PhoneNotes::Deleted> PhoneNotes::RecentlyDeleted() const {
+  std::vector<Deleted> deleted;
+  for (const platform::TrashedPath& item : platform::ListTrashFolder(trash_)) {
+    std::error_code error;
+    const bool is_folder = std::filesystem::is_directory(item.trashed, error);
+    const std::filesystem::path& from = item.deleted_from;
+    std::optional<std::string> folder = is_folder ? notes::NotesFolderOf(from, root_) : notes::NoteFolderOf(from, root_);
+    if (!folder.has_value()) {
+      continue;
+    }
+    deleted.push_back(Deleted{.id = item.trashed.filename().string(),
+                              .name = is_folder ? from.filename().string() : from.stem().string(),
+                              .folder = is_folder ? notes::ParentFolder(*folder) : std::move(*folder),
+                              .is_folder = is_folder,
+                              .at = item.deleted_at});
+  }
+  std::ranges::sort(deleted, [](const Deleted& a, const Deleted& b) { return a.at != b.at ? a.at > b.at : a.id < b.id; });
+  return deleted;
+}
+
+PhoneNotes::Problem PhoneNotes::Restore(std::string_view id) {
+  const std::vector<platform::TrashedPath> items = platform::ListTrashFolder(trash_);
+  const auto item = std::ranges::find_if(
+      items, [id](const platform::TrashedPath& trashed) { return trashed.trashed.filename().string() == id; });
+  if (item == items.end() || !notes::NotesFolderOf(item->deleted_from.parent_path(), root_).has_value()) {
+    return std::string(kGone);
+  }
+  std::error_code error;
+  const bool is_folder = std::filesystem::is_directory(item->trashed, error);
+  const std::filesystem::path place = FreePlace(item->deleted_from);
+  const Change change(*this, {place, notes::AttachmentsFolder(place.parent_path())});
+  const platform::TrashOperationResult restored = platform::RestoreFromTrash(*item, place);
+  if (!restored.ok) {
+    return "Could not restore " + notes::QuotedNoteName(place.stem().string()) + ": " + restored.error_message;
+  }
+  notes::SyncedChanges done = is_folder ? EverythingIn(place) : notes::SyncedChanges{.ops = {}, .written = {place}};
+  if (!is_folder) {
+    RestoreAttachments(place, done);
+  }
+  change.Report(done);
+  return std::nullopt;
+}
+
+void PhoneNotes::RestoreAttachments(const std::filesystem::path& note, notes::SyncedChanges& done) const {
+  const std::vector<std::string> linked = notes::CollectAttachmentLinks(util::ReadTextFile(note).value_or(std::string()));
+  const std::filesystem::path folder = notes::AttachmentsFolder(note.parent_path());
+  std::vector<platform::TrashedPath> items = platform::ListTrashFolder(trash_);
+  std::ranges::sort(items, std::ranges::greater{}, &platform::TrashedPath::deleted_at);
+  for (const platform::TrashedPath& item : items) {
+    const bool is_linked = item.deleted_from.parent_path() == folder &&
+                           std::ranges::find(linked, item.deleted_from.filename().string()) != linked.end();
+    std::error_code error;
+    if (is_linked && !std::filesystem::exists(item.deleted_from, error) &&
+        platform::RestoreFromTrash(item, item.deleted_from).ok) {
+      done.written.push_back(item.deleted_from);
+    }
+  }
+}
+
+void PhoneNotes::RemoveDeletedBefore(std::chrono::system_clock::time_point cutoff) const {
+  platform::RemoveTrashedBefore(trash_, cutoff);
 }
 
 std::optional<PhoneNotes::Reading> PhoneNotes::Read(std::string_view path) const {

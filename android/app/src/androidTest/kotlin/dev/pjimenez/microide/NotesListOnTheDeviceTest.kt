@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.pjimenez.microide.bridge.DeletedNote
+import dev.pjimenez.microide.ui.DeletedNotes
 import dev.pjimenez.microide.ui.Loaded
 import dev.pjimenez.microide.ui.NotesList
 import dev.pjimenez.microide.ui.NotesListing
@@ -68,5 +70,17 @@ class NotesListOnTheDeviceTest {
         show(listOf(NotesRow("plan", "Work/plan.md", false, "Work · 09:05", "call the plumber")), query = "plumb")
         compose.onNodeWithText("call the plumber").assertIsDisplayed()
         compose.onNodeWithText("New note").assertDoesNotExist()
+    }
+
+    @Test
+    fun aDeletedNoteSaysWhereItWasAndIsRestored() {
+        compose.setContent {
+            MicroideTheme {
+                DeletedNotes(listOf(DeletedNote("n 2.md", "plan", "Work", false, 0)), null) { done += it }
+            }
+        }
+        compose.onNodeWithText("plan").assertIsDisplayed()
+        compose.onNodeWithText("Restore").performClick()
+        compose.runOnIdle { assertEquals(listOf("n 2.md"), done) }
     }
 }

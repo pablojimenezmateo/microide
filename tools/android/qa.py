@@ -351,6 +351,15 @@ def notes_list_flows(device, hub):
     if "idea.md" not in kept:
         raise Failure(f"the deleted note is not in Recently deleted: {kept!r}")
 
+    log("notes: a deleted note is restored")
+    device.tap("Back")
+    device.tap("Deleted")
+    device.tap("Restore")
+    device.wait("Nothing was deleted in the last 30 days.")
+    wait_for_file(hub / "Work/idea.md", "")
+    device.tap("Back")
+    device.tap("Work")
+
     log("notes: a task ticked on the phone reaches the hub")
     (hub / "Work/list.md").write_text("- [ ] milk\n")
     device.tap("list", timeout=60)

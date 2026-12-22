@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -58,6 +59,17 @@ class PhoneNotes {
   [[nodiscard]] Problem Move(std::string_view path, std::string_view destination);
   [[nodiscard]] Problem Delete(std::string_view path);
 
+  struct Deleted {
+    std::string id;
+    std::string name;
+    std::string folder;
+    bool is_folder = false;
+    std::chrono::system_clock::time_point at;
+  };
+  [[nodiscard]] std::vector<Deleted> RecentlyDeleted() const;
+  [[nodiscard]] Problem Restore(std::string_view id);
+  void RemoveDeletedBefore(std::chrono::system_clock::time_point cutoff) const;
+
   struct Reading {
     std::string text;
     util::JsonArray blocks;
@@ -83,6 +95,7 @@ class PhoneNotes {
   [[nodiscard]] std::optional<Entry> EntryAt(std::string_view relative) const;
   [[nodiscard]] Problem Refusal(std::string_view folder, std::string_view name, bool for_folder) const;
   [[nodiscard]] Saved KeepAsCopy(const std::filesystem::path& note, const std::string& text, std::string current);
+  void RestoreAttachments(const std::filesystem::path& note, project::notes::SyncedChanges& done) const;
   [[nodiscard]] Problem RenameEntry(const Entry& entry, const std::filesystem::path& to);
   [[nodiscard]] Problem MoveNote(const Entry& note, const std::filesystem::path& destination);
 

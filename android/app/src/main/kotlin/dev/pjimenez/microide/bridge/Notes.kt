@@ -76,6 +76,8 @@ data class NoteBlock(
     val sourceText: String = "",
 )
 
+data class DeletedNote(val id: String, val name: String, val folder: String, val isFolder: Boolean, val deletedMillis: Long)
+
 data class SavedNote(val text: String, val copy: String)
 
 data class NoteReading(val text: String, val blocks: List<NoteBlock>)
@@ -119,6 +121,12 @@ class Notes internal constructor(internal val handle: Long) {
 
     fun delete(path: String) {
         answer(NativeBridge.notesDelete(handle, path))
+    }
+
+    fun deleted(): List<DeletedNote> = deletedNotesFrom(answer(NativeBridge.notesDeleted(handle)))
+
+    fun restore(id: String) {
+        answer(NativeBridge.notesRestore(handle, id))
     }
 
     fun read(path: String): NoteReading = noteReadingFrom(answer(NativeBridge.notesRead(handle, path)))

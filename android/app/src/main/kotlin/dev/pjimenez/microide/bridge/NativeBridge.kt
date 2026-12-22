@@ -83,6 +83,10 @@ object NativeBridge {
 
     @JvmStatic external fun notesDelete(handle: Long, path: String): String
 
+    @JvmStatic external fun notesDeleted(handle: Long): String
+
+    @JvmStatic external fun notesRestore(handle: Long, id: String): String
+
     @JvmStatic external fun notesRead(handle: Long, path: String): String
 
     @JvmStatic external fun notesSave(handle: Long, path: String, base: String, text: String): String

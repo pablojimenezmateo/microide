@@ -2,10 +2,13 @@
 
 #include "platform/AppDirectories.h"
 #include "platform/FsOps.h"
+#include "util/Hex.h"
+#include "util/TextFileIO.h"
 
 #include <chrono>
 #include <fstream>
 #include <iomanip>
+#include <optional>
 #include <sstream>
 #include <system_error>
 
@@ -60,6 +63,27 @@ std::string FormatDeletionTimestamp() {
   std::ostringstream stream;
   stream << std::put_time(&local_time, "%Y-%m-%dT%H:%M:%S");
   return stream.str();
+}
+
+std::optional<std::chrono::system_clock::time_point> ParseDeletionTimestamp(const std::string& text) {
+  std::tm local_time{};
+  std::istringstream stream(text);
+  stream >> std::get_time(&local_time, "%Y-%m-%dT%H:%M:%S");
+  if (stream.fail()) {
+    return std::nullopt;
+  }
+  local_time.tm_isdst = -1;
+  return std::chrono::system_clock::from_time_t(std::mktime(&local_time));
+}
+
+std::optional<std::string> InfoValue(const std::string& info, std::string_view key) {
+  std::istringstream lines(info);
+  for (std::string line; std::getline(lines, line);) {
+    if (line.starts_with(key)) {
+      return line.substr(key.size());
+    }
+  }
+  return std::nullopt;
 }
 
 std::filesystem::path TrashInfoPathFor(const std::filesystem::path& trashed_path) {
@@ -177,6 +201,44 @@ TrashOperationResult MovePathToTrashFolder(const std::filesystem::path& trash, c
   }
 
   return ReserveAndMove(trash, normalized_path, normalized_origin.empty() ? normalized_path : normalized_origin);
+}
+
+std::vector<TrashedPath> ListTrashFolder(const std::filesystem::path& trash) {
+  std::vector<TrashedPath> items;
+  std::error_code error;
+  for (std::filesystem::directory_iterator it(trash / "files", error), end; !error && it != end; it.increment(error)) {
+    const std::optional<std::string> info = util::ReadTextFile(TrashInfoPathFor(it->path()));
+    const std::optional<std::string> from = info.has_value() ? InfoValue(*info, "Path=") : std::nullopt;
+    const std::optional<std::string> date = info.has_value() ? InfoValue(*info, "DeletionDate=") : std::nullopt;
+    const auto deleted_at = date.has_value() ? ParseDeletionTimestamp(*date) : std::nullopt;
+    if (from.has_value() && deleted_at.has_value()) {
+      items.push_back(
+          TrashedPath{.trashed = it->path(), .deleted_from = util::PercentDecode(*from), .deleted_at = *deleted_at});
+    }
+  }
+  return items;
+}
+
+TrashOperationResult RestoreFromTrash(const TrashedPath& item, const std::filesystem::path& destination) {
+  std::error_code error;
+  std::filesystem::create_directories(destination.parent_path(), error);
+  if (error) {
+    return Failure("Its folder could not be made: " + error.message());
+  }
+  if (!MovePathNoOverwrite(item.trashed, destination)) {
+    return Failure("It could not be moved out of the trash");
+  }
+  ForgetTrashInfo(item.trashed);
+  return Success(destination);
+}
+
+void RemoveTrashedBefore(const std::filesystem::path& trash, std::chrono::system_clock::time_point cutoff) {
+  for (const TrashedPath& item : ListTrashFolder(trash)) {
+    std::error_code error;
+    if (item.deleted_at < cutoff && std::filesystem::remove_all(item.trashed, error) > 0 && !error) {
+      ForgetTrashInfo(item.trashed);
+    }
+  }
 }
 
 void ForgetTrashInfo(const std::filesystem::path& trashed_path) {

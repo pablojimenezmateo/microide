@@ -60,6 +60,8 @@ MI_EXPORT char* mi_notes_create_folder(MiNotes* notes, const char* parent, const
 MI_EXPORT char* mi_notes_rename(MiNotes* notes, const char* path, const char* new_name);
 MI_EXPORT char* mi_notes_move(MiNotes* notes, const char* path, const char* destination);
 MI_EXPORT char* mi_notes_delete(MiNotes* notes, const char* path);
+MI_EXPORT char* mi_notes_deleted(MiNotes* notes);
+MI_EXPORT char* mi_notes_restore(MiNotes* notes, const char* id);
 MI_EXPORT char* mi_notes_read(MiNotes* notes, const char* path);
 MI_EXPORT char* mi_notes_save(MiNotes* notes, const char* path, const char* base, const char* text);
 MI_EXPORT char* mi_notes_toggle_task(MiNotes* notes, const char* path, int line, const char* shown);

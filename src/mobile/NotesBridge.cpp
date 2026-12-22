@@ -25,6 +25,8 @@ using microide::util::JsonObject;
 using mobile::PhoneNotes;
 using mobile::Text;
 
+constexpr std::chrono::days kKeepDeletedFor{30};
+
 std::string_view StateName(PhoneNotes::Link::State state) {
   switch (state) {
     case PhoneNotes::Link::State::Syncing:
@@ -39,10 +41,13 @@ std::string_view StateName(PhoneNotes::Link::State state) {
   return "stopped";
 }
 
+std::int64_t UnixMillis(std::chrono::system_clock::time_point time) {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(time.time_since_epoch()).count();
+}
+
 std::int64_t UnixMillis(std::filesystem::file_time_type time) {
-  return std::chrono::duration_cast<std::chrono::milliseconds>(
-             std::chrono::file_clock::to_sys(time).time_since_epoch())
-      .count();
+  return UnixMillis(std::chrono::time_point_cast<std::chrono::system_clock::duration>(
+      std::chrono::file_clock::to_sys(time)));
 }
 
 char* Outcome(const PhoneNotes::Problem& problem) {
@@ -102,6 +107,7 @@ char* mi_notes_open(const char* files_dir, const char* device_name, MiNotes** no
   if (const PhoneNotes::Problem problem = opened->phone.Prepare()) {
     return mobile::Refuse(*problem);
   }
+  opened->phone.RemoveDeletedBefore(std::chrono::system_clock::now() - kKeepDeletedFor);
   *notes = opened.release();
   return mobile::Done();
 }
@@ -206,6 +212,21 @@ char* mi_notes_move(MiNotes* notes, const char* path, const char* destination) {
 }
 
 char* mi_notes_delete(MiNotes* notes, const char* path) { return Outcome(notes->phone.Delete(Text(path))); }
+
+char* mi_notes_deleted(MiNotes* notes) {
+  JsonArray deleted;
+  for (PhoneNotes::Deleted& item : notes->phone.RecentlyDeleted()) {
+    deleted.push_back(JsonObject{
+        {"id", std::move(item.id)},
+        {"name", std::move(item.name)},
+        {"folder", std::move(item.folder)},
+        {"is_folder", item.is_folder},
+        {"deleted_ms", UnixMillis(item.at)}});
+  }
+  return mobile::Done(JsonObject{{"deleted", std::move(deleted)}});
+}
+
+char* mi_notes_restore(MiNotes* notes, const char* id) { return Outcome(notes->phone.Restore(Text(id))); }
 
 char* mi_notes_read(MiNotes* notes, const char* path) {
   std::optional<PhoneNotes::Reading> note = notes->phone.Read(Text(path));

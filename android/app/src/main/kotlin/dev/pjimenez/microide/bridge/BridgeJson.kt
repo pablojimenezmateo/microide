@@ -135,3 +135,8 @@ internal fun noteBlockFrom(json: JSONObject): NoteBlock {
 
 internal fun noteReadingFrom(json: JSONObject): NoteReading =
     NoteReading(json.getString("text"), json.getJSONArray("blocks").objects { noteBlockFrom(it) })
+
+internal fun deletedNotesFrom(json: JSONObject): List<DeletedNote> =
+    json.getJSONArray("deleted").objects {
+        DeletedNote(it.getString("id"), it.getString("name"), it.getString("folder"), it.getBoolean("is_folder"), it.getLong("deleted_ms"))
+    }

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "mobile/MobileBridge.h"
+#include "platform/Trash.h"
 #include "support/PhoneFixture.h"
 #include "util/JsonValue.h"
 
@@ -376,6 +377,55 @@ void TestASaveThatClashesKeepsBothTexts() {
          "named as sync names them: " + copies[0] + ", " + copies[1]);
 }
 
+void TestADeletedNoteComesBackWithItsAttachments() {
+  Files files;
+  WriteFile(files.root / "Work" / "attachments" / "a b.png", "png");
+  WriteFile(files.root / "Work" / "n ä.md", "![](attachments/a%20b.png)\n");
+  WriteFile(files.root / "Old" / "Deep" / "d.md", "d\n");
+  ExpectDone(Call(mi_notes_delete(files.notes, "Work/n ä.md")), "the note is deleted");
+  ExpectDone(Call(mi_notes_delete(files.notes, "Old")), "and a folder");
+  const JsonValue answer = Call(mi_notes_deleted(files.notes));
+  std::map<std::string, std::string> places;
+  for (const JsonValue& item : answer["deleted"].AsArray()) {
+    places[item["name"].AsString()] = item["folder"].AsString() + (item["is_folder"].AsBool() ? "/" : "");
+    ExpectDone(Call(mi_notes_restore(files.notes, item["id"].AsString().c_str())), "it is restored");
+  }
+  Expect(places == std::map<std::string, std::string>{{"n ä", "Work"}, {"Old", "/"}},
+         "the list names both and not the attachment: " + util::SerializeJson(answer));
+  Expect(fs::exists(files.root / "Work" / "n ä.md") && fs::exists(files.root / "Work" / "attachments" / "a b.png") &&
+             fs::exists(files.root / "Old" / "Deep" / "d.md"),
+         "everything is back");
+  Expect(Call(mi_notes_deleted(files.notes))["deleted"].AsArray().empty() && fs::is_empty(files.deleted),
+         "and nothing is left in the list");
+  ExpectRefused(Call(mi_notes_restore(files.notes, "../../notes")), "It is not there any more.");
+}
+
+void TestARestoredNoteDoesNotReplaceAnother() {
+  Files files;
+  WriteFile(files.root / "n.md", "old\n");
+  ExpectDone(Call(mi_notes_delete(files.notes, "n.md")), "the note is deleted");
+  WriteFile(files.root / "n.md", "new\n");
+  ExpectDone(Call(mi_notes_restore(files.notes, "n.md")), "and restored");
+  Expect(ReadFile(files.root / "n.md") == "new\n" && ReadFile(files.root / "n 2.md") == "old\n", "under a free name");
+}
+
+void TestDeletedNotesAreKeptForThirtyDays() {
+  TemporaryDirectory dir;
+  const fs::path trash = dir.path() / "recently-deleted";
+  WriteFile(trash / "files" / "old.md", "old\n");
+  WriteFile(trash / "info" / "old.md.trashinfo", "[Trash Info]\nPath=" + (dir.path() / "notes" / "old.md").string() +
+                                                     "\nDeletionDate=2020-01-02T03:04:05\n");
+  WriteFile(dir.path() / "notes" / "new.md", "new\n");
+  Expect(platform::MovePathToTrashFolder(trash, dir.path() / "notes" / "new.md", dir.path() / "notes" / "new.md").ok,
+         "a note is deleted now");
+  MiNotes* notes = nullptr;
+  Expect(Call(mi_notes_open(dir.path().c_str(), "Test phone", &notes))["ok"].AsBool(), "the notes open");
+  mi_notes_close(notes);
+  Expect(!fs::exists(trash / "files" / "old.md") && !fs::exists(trash / "info" / "old.md.trashinfo"),
+         "the old one is gone for good");
+  Expect(fs::exists(trash / "files" / "new.md"), "the new one is kept");
+}
+
 void TestChangesMadeInTheAppReachTheHub() {
   PhoneNotes phone;
   phone.ChooseHub();
@@ -415,6 +465,9 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileNotes/ATaskIsTickedOnlyWhereItStillIs", TestATaskIsTickedOnlyWhereItStillIs);
   AddTest(tests, "MobileNotes/ASaveMergesWhatChangedMeanwhile", TestASaveMergesWhatChangedMeanwhile);
   AddTest(tests, "MobileNotes/ASaveThatClashesKeepsBothTexts", TestASaveThatClashesKeepsBothTexts);
+  AddTest(tests, "MobileNotes/ADeletedNoteComesBackWithItsAttachments", TestADeletedNoteComesBackWithItsAttachments);
+  AddTest(tests, "MobileNotes/ARestoredNoteDoesNotReplaceAnother", TestARestoredNoteDoesNotReplaceAnother);
+  AddTest(tests, "MobileNotes/DeletedNotesAreKeptForThirtyDays", TestDeletedNotesAreKeptForThirtyDays);
   AddTest(tests, "MobileNotes/ChangesMadeInTheAppReachTheHub", TestChangesMadeInTheAppReachTheHub);
 }
 

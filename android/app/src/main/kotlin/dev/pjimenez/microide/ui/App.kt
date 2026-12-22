@@ -33,6 +33,8 @@ sealed interface Screen {
 
     data object NotesSync : Screen
 
+    data object DeletedNotes : Screen
+
     data class Note(val path: String) : Screen
 
     data class NoteEditor(val path: String) : Screen
@@ -58,6 +60,7 @@ private fun Screen.title(): String =
         Screen.Keys -> "Keys"
         is Screen.Notes -> if (folder.isEmpty()) "Notes" else folder.substringAfterLast('/')
         Screen.NotesSync -> "Notes sync"
+        Screen.DeletedNotes -> "Recently deleted"
         is Screen.Note -> entryName(path, folder = false)
         is Screen.NoteEditor -> entryName(path, folder = false)
         is Screen.NotesEntry -> entryName(path, folder)
@@ -110,7 +113,9 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                     TerminalHeaderActions()
                     TextAction("Close") { state.askToEnd() }
                 }
-                is Screen.Notes -> if (current.folder.isNotEmpty()) {
+                is Screen.Notes -> if (current.folder.isEmpty()) {
+                    TextAction("Deleted") { state.open(Screen.DeletedNotes) }
+                } else {
                     TextAction("Manage") { state.open(Screen.NotesEntry(current.folder, folder = true)) }
                 }
                 is Screen.Note -> {
@@ -137,6 +142,7 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                     onNote = { state.open(Screen.Note(it)) },
                 )
                 Screen.NotesSync -> NotesSyncScreen(state.notes, relink = { state.notes.relink(linkNotes) })
+                Screen.DeletedNotes -> DeletedNotesScreen(state.notes)
                 is Screen.Note -> NoteScreen(state.notes, current.path)
                 is Screen.NoteEditor -> NoteEditorScreen(state.notes.editor(current.path), state.notes.revision)
                 is Screen.NotesEntry -> NotesEntryScreen(state.notes, current.path, current.folder, onGone = { state.leave(current.path) })

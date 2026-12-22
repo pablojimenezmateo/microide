@@ -262,7 +262,9 @@ list. With the setting off no link and no service exist.
   delete hold (shown in the app with Keep Them and Delete Them).
 - **The seams a phone answers differently.** The trash is an in-app folder with
   the original path and date, shown as Recently deleted and emptied after 30
-  days. It has the desktop trash's layout (`files/`, `info/`), so one mover
+  days, when the notes open. A restored note brings back the deleted attachments
+  it links and never replaces another: a taken name gets a number. The folder
+  has the desktop trash's layout (`files/`, `info/`), so one mover
   writes both; the caller names the folder (`NotesSyncLink::Config::trash`). The
   machine name is the device's name, editable. The phone has no machine id: the
   id only tells a machine that it is itself the hub, which a phone never is.
