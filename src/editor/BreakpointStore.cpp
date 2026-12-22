@@ -377,8 +377,9 @@ bool BreakpointStore::ShiftForAppliedEdit(const std::filesystem::path& path,
   const std::ptrdiff_t delta =
       static_cast<std::ptrdiff_t>(new_end_line) - static_cast<std::ptrdiff_t>(e);
 
+  const bool pushes_its_line_down = s == e && before_start.column == 0 && before_end.column == 0;
   if (!MoveLines(entry_it->second.breakpoints, [&](std::size_t line) {
-        if (line <= s) {
+        if (line < s || (line == s && !pushes_its_line_down)) {
           return line;
         }
         if (line > e) {

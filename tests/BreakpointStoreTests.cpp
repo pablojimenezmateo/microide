@@ -272,6 +272,18 @@ void TestBreakpointStoreShiftInsertLineAboveMovesDown() {
          "the breakpoint should move from line 10 to 11");
 }
 
+void TestBreakpointStoreShiftFollowsItsLinePushedDownFromItsStart() {
+  BreakpointStore store;
+  const std::filesystem::path path = "/tmp/project/main.py";
+  store.Toggle(path, 10);
+  Expect(store.ShiftForAppliedEdit(path, MakeEdit(10, 0, 10, 0, "\n")),
+         "a line break typed at the start of the breakpoint's line moves the line");
+  Expect(store.HasBreakpoint(path, 11) && !store.HasBreakpoint(path, 10),
+         "the breakpoint goes down with its line");
+  Expect(!store.ShiftForAppliedEdit(path, MakeEdit(11, 4, 11, 4, "\n")) && store.HasBreakpoint(path, 11),
+         "a line break inside the line leaves the breakpoint on its first half");
+}
+
 void TestBreakpointStoreShiftDeleteLineAboveMovesUp() {
   BreakpointStore store;
   const std::filesystem::path path = "/tmp/project/main.py";
@@ -335,6 +347,8 @@ void RegisterBreakpointStoreTests(std::vector<TestCase>& tests) {
           TestBreakpointStoreShiftEditBelowLeavesItPut);
   AddTest(tests, "BreakpointStore/ShiftInlineEditIsNoop",
           TestBreakpointStoreShiftInlineEditIsNoop);
+  AddTest(tests, "BreakpointStore/ShiftFollowsItsLinePushedDownFromItsStart",
+          TestBreakpointStoreShiftFollowsItsLinePushedDownFromItsStart);
   AddTest(tests, "BreakpointStore/ShiftDeletedLineSlidesToEditEnd",
           TestBreakpointStoreShiftDeletedLineSlidesToEditEnd);
   AddTest(tests, "BreakpointStore/ShiftCollisionDedupes",
