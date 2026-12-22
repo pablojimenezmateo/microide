@@ -114,19 +114,13 @@ void DebugService::SetFunctionBreakpointConditionByName(const std::string& name,
 
 void DebugService::ResendFunctionBreakpointsAndSync() {
   SyncBreakpointsPanel();
-  if (DebugSession* session = CurrentDapManager().ActiveSession();
-      session != nullptr && session->IsActive()) {
-    session->ResendFunctionBreakpoints();
-  }
+  TellEverySession([](DebugSession& session) { session.ResendFunctionBreakpoints(); });
   util::InvokeIfSet(operations_.request_frame);
 }
 
 void DebugService::ResendExceptionFiltersAndSync() {
   SyncBreakpointsPanel();
-  if (DebugSession* session = CurrentDapManager().ActiveSession();
-      session != nullptr && session->IsActive()) {
-    session->ResendExceptionFilters();
-  }
+  TellEverySession([](DebugSession& session) { session.ResendExceptionFilters(); });
   util::InvokeIfSet(operations_.request_frame);
 }
 

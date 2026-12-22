@@ -159,6 +159,7 @@ class DebugService {
   void ResendExceptionFiltersAndSync();
   void ClearTransientDebugViews();
   void ResetAdapterBreakpointState();
+  void TellEverySession(const std::function<void(DebugSession&)>& tell);
   void AppendConsoleLine(int session_id, const std::string& label, const std::string& text);
 
   WorkspaceContext* context_ = nullptr;

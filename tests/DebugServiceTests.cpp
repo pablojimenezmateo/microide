@@ -2089,6 +2089,41 @@ void TestASecondStopEndsASessionWhoseProgramIgnoresTheFirst() {
   manager.ShutdownAll();
 }
 
+void TestABreakpointChangeReachesEverySession() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+  microide::workspace::WorkspaceContext context;
+  context.current_project_state.root = temp_dir.path();
+  microide::workspace::DebugService service;
+  std::map<int, std::string> consoles;
+  service.Configure(context, microide::workspace::DebugService::Operations{
+                                 .append_console_output =
+                                     [&](int id, const std::string&, const codec::DapOutputEvent& output) {
+                                       consoles[id] += output.output;
+                                     }});
+  DapManager& manager = service.CurrentDapManager();
+  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "function"));
+  LaunchConfig config;
+  config.type = "mock";
+  config.request = "launch";
+  Expect(service.StartDebugging(config), "the first session starts");
+  const int first = manager.ActiveSessionId();
+  Expect(service.StartDebugging(config), "the second session starts");
+  const int second = manager.ActiveSessionId();
+  const auto stopped = [&](int id) {
+    const DebugSession* session = manager.SessionById(id);
+    return session != nullptr && session->CurrentState() == DebugSession::State::Stopped;
+  };
+  Expect(PollUntil(manager, [&]() { return stopped(first) && stopped(second); }), "both sessions stop");
+
+  service.AddFunctionBreakpoint("late");
+  Expect(PollUntil(manager, [&]() { return manager.PendingRequestCount() == 0; }), "the adapters answer");
+  Expect(consoles[second].find("fnbp:late\n") != std::string::npos, "the active session has the breakpoint");
+  Expect(consoles[first].find("fnbp:late\n") != std::string::npos, "and so has the other session");
+  service.StopAllDebugging();
+}
+
 void TestASessionThatEndsByItselfLeavesNoVerification() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
@@ -3154,6 +3189,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestASessionThatFailsToStartLeavesTheActiveOneActive);
   AddTest(tests, "DebugService/ASecondStopEndsASessionWhoseProgramIgnoresTheFirst",
           TestASecondStopEndsASessionWhoseProgramIgnoresTheFirst);
+  AddTest(tests, "DebugService/ABreakpointChangeReachesEverySession",
+          TestABreakpointChangeReachesEverySession);
   AddTest(tests, "DebugService/ASessionThatEndsByItselfLeavesNoVerification",
           TestASessionThatEndsByItselfLeavesNoVerification);
   AddTest(tests, "DebugService/ManagerReplaceActiveSession",

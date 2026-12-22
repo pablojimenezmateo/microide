@@ -273,11 +273,17 @@ bool DebugService::HasInFlightDapWork() const {
   return session != nullptr && session->IsActive() && session->Client().HasPendingRequests();
 }
 
-void DebugService::ResendBreakpointsForFile(const std::filesystem::path& path) {
-  DebugSession* session = CurrentDapManager().ActiveSession();
-  if (session != nullptr && session->IsActive()) {
-    session->ResendBreakpointsForFile(path);
+void DebugService::TellEverySession(const std::function<void(DebugSession&)>& tell) {
+  DapManager& manager = CurrentDapManager();
+  for (const DapSessionInfo& info : manager.Sessions()) {
+    if (DebugSession* session = manager.SessionById(info.id); session != nullptr && session->IsActive()) {
+      tell(*session);
+    }
   }
+}
+
+void DebugService::ResendBreakpointsForFile(const std::filesystem::path& path) {
+  TellEverySession([&path](DebugSession& session) { session.ResendBreakpointsForFile(path); });
   SyncBreakpointsPanel();
   util::InvokeIfSet(operations_.request_frame);
 }
