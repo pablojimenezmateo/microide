@@ -49,6 +49,8 @@ class CodeActionAssist {
       const std::vector<plugin::PluginHost::CodeActionCandidate>& items);
   void PublishMerge(const std::shared_ptr<Merge>& merge, const std::filesystem::path& request_path);
   bool Finish(bool applied, std::string error);
+  bool RunServerAction(CodeActionSessionItem action);
+  bool RunServerCommand(CodeActionSessionItem& action, std::string* error_message);
 
   AssistHost& host_;
   Port port_;

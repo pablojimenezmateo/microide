@@ -3807,6 +3807,45 @@ void TestWorkspaceShellACodeActionThatOnlyCreatesAFileRuns() {
       });
 }
 
+void TestWorkspaceShellACodeActionAppliesItsEditAndRunsItsServerCommand() {
+  WithMarkdownCompletionServer(
+      "value\n", 0, 0,
+      [](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback) {},
+      [](WorkspaceShell& shell, editor::TextViewport& editor) {
+        auto* client = WorkspaceShellTestAccess::LspManagerForTesting(shell).FindStartedServer("markdown");
+        Expect(client != nullptr, "the stub client should be installed");
+        if (client == nullptr) {
+          return;
+        }
+        client->SetTestCodeActionHandler([](std::string uri, workspace::LspClient::CodeActionCallback cb) {
+          workspace::LspClient::CodeAction fix;
+          fix.title = "Fix and refresh";
+          fix.edit.changes[uri] = {{workspace::LspClient::Range{{0, 0}, {0, 5}}, "fixed"}};
+          fix.command = "md.refresh";
+          fix.arguments.push_back(util::JsonValue(std::int64_t{7}));
+          cb(std::vector<workspace::LspClient::CodeAction>{fix});
+        });
+        std::vector<std::string> ran;
+        std::int64_t argument = 0;
+        std::string text_when_run;
+        client->SetTestExecuteCommandHandler(
+            [&](std::string command, std::vector<util::JsonValue> arguments,
+                workspace::LspClient::ExecuteCommandCallback cb) {
+              ran.push_back(std::move(command));
+              argument = arguments.size() == 1 ? arguments[0].AsInt(0) : 0;
+              text_when_run = std::string(editor.lines()[0]);
+              cb(util::JsonValue{});
+            });
+        Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "code-actions"), "code-actions runs");
+        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        Expect(WorkspaceShellTestAccess::ExecuteSelectedCodeAction(shell), "the action runs");
+        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        Expect(ran == std::vector<std::string>{"md.refresh"}, "the server is asked to run the action's command");
+        Expect(argument == 7, "with the arguments it gave");
+        Expect(text_when_run == "fixed", "after the action's edit");
+      });
+}
+
 void TestWorkspaceShellACodeActionEditsFilesThatAreNotOpen() {
   WithMarkdownCompletionServer(
       "value\n", 0, 0,
@@ -8451,6 +8490,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellAChangeTheServerQueueRefusedIsSentLater);
   AddTest(tests, "WorkspaceShell/ACodeActionThatOnlyCreatesAFileRuns",
           TestWorkspaceShellACodeActionThatOnlyCreatesAFileRuns);
+  AddTest(tests, "WorkspaceShell/ACodeActionAppliesItsEditAndRunsItsServerCommand",
+          TestWorkspaceShellACodeActionAppliesItsEditAndRunsItsServerCommand);
   AddTest(tests, "WorkspaceShell/ACodeActionEditsFilesThatAreNotOpen",
           TestWorkspaceShellACodeActionEditsFilesThatAreNotOpen);
   AddTest(tests, "WorkspaceShell/SignatureHelpNeverCoversTheCaretLine",

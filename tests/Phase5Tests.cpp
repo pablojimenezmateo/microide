@@ -472,7 +472,7 @@ return ide.plugin({
       }),
       "code actions should parse nested LSP command payloads");
   Expect(WorkspaceShellTestAccess::CodeActionSession(shell).items.size() == 1 &&
-             WorkspaceShellTestAccess::CodeActionSession(shell).items.front().command ==
+             WorkspaceShellTestAccess::CodeActionSession(shell).items.front().server_command ==
                  "phase5-lsp.echo",
          "code actions should parse nested LSP command payloads");
   Expect(WorkspaceShellTestAccess::ExecuteSelectedCodeAction(shell),

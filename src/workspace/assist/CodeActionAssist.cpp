@@ -123,11 +123,6 @@ std::vector<CodeActionSessionItem> CodeActionAssist::TransformLspCodeActions(
   std::size_t total_edit_bytes = 0;
   result.reserve(actions->size());
   for (const auto& action : *actions) {
-    std::vector<std::string> arguments;
-    arguments.reserve(action.arguments.size());
-    for (const auto& argument : action.arguments) {
-      arguments.push_back(JsonValueToArgumentString(argument));
-    }
     std::vector<CodeActionEdit> edits;
     std::vector<WorkspaceResourceOp> resource_ops;
     bool edits_truncated = false;
@@ -161,11 +156,11 @@ std::vector<CodeActionSessionItem> CodeActionAssist::TransformLspCodeActions(
     }
     result.push_back(CodeActionSessionItem{
         .title = action.title,
-        .command = action.command,
-        .arguments = std::move(arguments),
         .edits = std::move(edits),
         .resource_ops = std::move(resource_ops),
         .edits_truncated = edits_truncated,
+        .server_command = action.command,
+        .server_arguments = action.arguments,
     });
   }
   return result;
@@ -187,7 +182,9 @@ void CodeActionAssist::PublishMerge(const std::shared_ptr<Merge>& merge,
       merge->sources.lsp_authoritative ? merge->plugin_items : merge->lsp_items;
   session.items = assist_merge::RankedUnion(
       primary, secondary,
-      [](const CodeActionSessionItem& item) { return item.title + "\x1f" + item.command; });
+      [](const CodeActionSessionItem& item) {
+        return item.title + "\x1f" + item.command + "\x1f" + item.server_command;
+      });
   if (session.selected_index >= session.items.size()) {
     session.selected_index = 0;
   }
@@ -218,6 +215,43 @@ bool CodeActionAssist::Finish(bool applied, std::string error) {
   return applied;
 }
 
+bool CodeActionAssist::RunServerAction(CodeActionSessionItem action) {
+  const auto& session = host_.context().current_project_state.overlay.workflow.code_actions;
+  const editor::TextViewport* viewport = host_.ops().active_editable_viewport();
+  if (viewport == nullptr || viewport->path() != session.request_path ||
+      viewport->content_revision() != session.request_revision) {
+    return Finish(false, "The document changed since these fixes were computed; ask again");
+  }
+  const bool has_edit = !action.edits.empty() || !action.resource_ops.empty();
+  if (action.edits_truncated ||
+      (has_edit && !host_.edits().ApplyFull(action.edits, action.resource_ops))) {
+    return Finish(false, "Could not apply fix");
+  }
+  std::string error_message;
+  const bool ran = action.server_command.empty() || RunServerCommand(action, &error_message);
+  return Finish(ran, std::move(error_message));
+}
+
+bool CodeActionAssist::RunServerCommand(CodeActionSessionItem& action, std::string* error_message) {
+  if (host_.plugins().Host().HasCommand(action.server_command)) {
+    std::vector<std::string> arguments;
+    arguments.reserve(action.server_arguments.size());
+    for (const util::JsonValue& argument : action.server_arguments) {
+      arguments.push_back(JsonValueToArgumentString(argument));
+    }
+    return port_.execute_command_name(action.server_command, arguments, error_message);
+  }
+  editor::TextViewport* viewport = host_.ops().active_editable_viewport();
+  LspClient* client = viewport != nullptr ? host_.PrepareLspRequest(*viewport, error_message) : nullptr;
+  if (client == nullptr) {
+    return false;
+  }
+  client->ExecuteServerCommandAsync(
+      std::move(action.server_command), std::move(action.server_arguments),
+      [this](LspResult<util::JsonValue>) { host_.ops().finish_tracked_lsp_request(); });
+  return true;
+}
+
 bool CodeActionAssist::ExecuteSelected() {
   auto& session = host_.context().current_project_state.overlay.workflow.code_actions;
   if (session.items.empty()) {
@@ -226,16 +260,8 @@ bool CodeActionAssist::ExecuteSelected() {
   const CodeActionSessionItem& action =
       session.items[std::min(session.selected_index, session.items.size() - 1)];
 
-  if (!action.edits.empty() || !action.resource_ops.empty()) {
-    const editor::TextViewport* viewport = host_.ops().active_editable_viewport();
-    if (viewport == nullptr || viewport->path() != session.request_path ||
-        viewport->content_revision() != session.request_revision) {
-      return Finish(false, "The document changed since these fixes were computed; ask again");
-    }
-  }
-
-  if (!action.edits.empty() || !action.resource_ops.empty()) {
-    return Finish(host_.edits().ApplyFull(action.edits, action.resource_ops), "Could not apply fix");
+  if (action.ComesFromServer()) {
+    return RunServerAction(action);
   }
   if (action.command.empty()) {
     return false;

@@ -23,6 +23,7 @@
 #include "editor/SingleLineEditor.h"
 #include "editor/TextViewport.h"
 #include "editor/WelcomeView.h"
+#include "util/JsonValue.h"
 #include "workspace/actions/WorkspaceActionTypes.h"
 #include "workspace/StatusTone.h"
 #include "workspace/WorkspaceLayout.h"
@@ -378,6 +379,12 @@ struct CodeActionSessionItem {
   std::vector<CodeActionEdit> edits;
   std::vector<WorkspaceResourceOp> resource_ops;
   bool edits_truncated = false;
+  std::string server_command;
+  std::vector<util::JsonValue> server_arguments;
+
+  bool ComesFromServer() const {
+    return !edits.empty() || !resource_ops.empty() || edits_truncated || !server_command.empty();
+  }
 };
 
 struct CodeActionSessionState {
