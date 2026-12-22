@@ -280,7 +280,7 @@ bool TerminalScreen::WriteHeader(const terminal::TerminalCursorSnapshot& cursor,
     }
   }
   bool changed = bell;
-  for (std::size_t index = frame::kRows; index < frame::kBell; ++index) {
+  for (std::size_t index = frame::kRows; index < frame::kStateHeaderInts; ++index) {
     changed = changed || header_[index] != header[index];
     header_[index] = header[index];
   }
