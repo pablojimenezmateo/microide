@@ -40,6 +40,12 @@ const LspManager::ServerEntry* LspManager::ResolveEntry(const std::string& langu
   return it == servers_.end() ? nullptr : &it->second;
 }
 
+void LspManager::ServeLanguages(const std::vector<std::string>& language_ids, const std::string& key) {
+  for (const std::string& id : language_ids) {
+    alias_[id] = key;
+  }
+}
+
 void LspManager::RegisterServer(const std::vector<std::string>& language_ids,
                                 const platform::ProcessLauncher& launcher,
                                 const std::vector<std::string>& command,
@@ -61,6 +67,7 @@ void LspManager::RegisterServer(const std::vector<std::string>& language_ids,
         existing.root_uri == root_uri && existing.cwd == cwd &&
         existing.initialization_options == initialization_options &&
         existing.settings == settings && existing.sandbox == sandbox) {
+      ServeLanguages(language_ids, key);
       if (eager_start) {
         (void)EnsureStarted(existing);
       }
@@ -88,9 +95,7 @@ void LspManager::RegisterServer(const std::vector<std::string>& language_ids,
       ++alias_it;
     }
   }
-  for (const std::string& id : language_ids) {
-    alias_[id] = key;
-  }
+  ServeLanguages(language_ids, key);
   if (eager_start) {
     (void)EnsureStarted(entry);
   }
@@ -100,7 +105,7 @@ void LspManager::BeginShutdownServersNotIn(const std::unordered_set<std::string>
   for (auto it = servers_.begin(); it != servers_.end();) {
     bool keep = false;
     for (const std::string& id : it->second.language_ids) {
-      if (language_ids.contains(id)) {
+      if (language_ids.contains(id) && alias_[id] == it->first) {
         keep = true;
         break;
       }
@@ -327,9 +332,7 @@ void LspManager::InstallTestClientForTesting(const std::vector<std::string>& lan
   entry.language_ids = language_ids;
   entry.client = std::move(client);
   entry.test_install = true;
-  for (const std::string& id : language_ids) {
-    alias_[id] = key;
-  }
+  ServeLanguages(language_ids, key);
 }
 
 void LspManager::InstallTestClientForTesting(const std::string& language_id,

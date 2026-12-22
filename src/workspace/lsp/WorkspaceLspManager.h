@@ -93,6 +93,7 @@ class LspManager {
   ServerEntry* ResolveEntry(const std::string& language_id);
   const ServerEntry* ResolveEntry(const std::string& language_id) const;
   LspClient* EnsureStarted(ServerEntry& entry);
+  void ServeLanguages(const std::vector<std::string>& language_ids, const std::string& key);
   enum class RetiredCallbacks { Leave, Deliver };
   void CollectRetiredClients(RetiredCallbacks callbacks = RetiredCallbacks::Leave);
 };

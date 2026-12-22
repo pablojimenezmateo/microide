@@ -922,6 +922,31 @@ void TestLspManagerRestartsAServerWhoseSandboxChanged() {
          "a server registered with another sandbox does not keep running in the old one");
 }
 
+void TestLspManagerGivesALanguageBackWhenItsServerIsRemoved() {
+  microide::workspace::LspManager manager;
+  const auto add_server = [&](const std::vector<std::string>& languages, const std::string& command) {
+    manager.RegisterServer(languages, platform::LocalProcessLauncher(), {command}, "file:///p", "/p", false,
+                           util::JsonValue(), util::JsonValue(), {});
+  };
+  const auto install = [&](const std::string& language) {
+    auto client = std::make_unique<LspClient>();
+    client->EnableTestStubMode();
+    LspClient* const raw = client.get();
+    Expect(manager.InstallTestClientIntoExistingForTesting(language, std::move(client)), "a running server");
+    return raw;
+  };
+  add_server({"c", "cpp"}, "both-server");
+  add_server({"cpp"}, "cpp-server");
+  LspClient* const both = install("c");
+  LspClient* const only_cpp = install("cpp");
+  Expect(manager.FindStartedServer("cpp") == only_cpp, "the server registered last serves the language");
+
+  add_server({"c", "cpp"}, "both-server");
+  manager.BeginShutdownServersNotIn({"c", "cpp"});
+  Expect(manager.FindStartedServer("c") == both, "the server still registered keeps running");
+  Expect(manager.FindStartedServer("cpp") == both, "and serves the language the removed server had taken");
+}
+
 void TestLspManagerSharesOneSubprocessAcrossLanguageIds() {
   microide::workspace::LspManager manager;
 
@@ -2684,6 +2709,8 @@ void RegisterWorkspaceLspClientTests(std::vector<TestCase>& tests) {
           TestLspManagerSharesOneSubprocessAcrossLanguageIds);
   AddTest(tests, "WorkspaceLspClient/LspManagerRestartsAServerWhoseSandboxChanged",
           TestLspManagerRestartsAServerWhoseSandboxChanged);
+  AddTest(tests, "WorkspaceLspClient/LspManagerGivesALanguageBackWhenItsServerIsRemoved",
+          TestLspManagerGivesALanguageBackWhenItsServerIsRemoved);
   AddTest(tests, "WorkspaceLspClient/SkipsOversizedFrameAndResyncs",
           TestWorkspaceLspClientSkipsOversizedFrameAndResyncs);
   AddTest(tests, "WorkspaceLspClient/DispatchesPreInitializeFrames",
