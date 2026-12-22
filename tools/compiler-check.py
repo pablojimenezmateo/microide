@@ -46,27 +46,45 @@ def front_end_arguments(command):
     return kept
 
 
-def sources_that_read(changed, recorded):
-    """The sources of a `ninja -t deps` listing that are, or include, a changed file.
+def read_together(recorded):
+    """The files of each object in a `ninja -t deps` listing or a depfile.
 
-    >>> listing = '''a.o: #deps 2, deps mtime 1 (VALID)
-    ...     ../src/a.cpp
-    ...     ../src/shared.h
-    ...
-    ... b.o: #deps 1, deps mtime 1 (VALID)
-    ...     ../src/b.cpp
-    ... '''
-    >>> sources_that_read({"../src/shared.h"}, listing)
-    ['../src/a.cpp']
-    >>> sources_that_read({"../src/b.cpp"}, listing)
-    ['../src/b.cpp']
+    >>> read_together("a.o: #deps 2, deps mtime 1 (VALID)\\n    ../src/a.cpp\\n    ../src/shared.h\\n\\n")
+    [['../src/a.cpp', '../src/shared.h']]
+    >>> read_together("a.o: /w/src/a.cpp \\\\\\n /w/src/shared.h\\n")
+    [['/w/src/a.cpp', '/w/src/shared.h']]
     """
-    reading = set()
-    for block in recorded.split("\n\n"):
-        files = [line.strip() for line in block.splitlines() if line.startswith("    ")]
-        if changed.intersection(files):
-            reading.update(name for name in files if name.endswith(".cpp"))
-    return sorted(reading)
+    if "#deps" in recorded:
+        return [[line.strip() for line in block.splitlines() if line.startswith("    ")]
+                for block in recorded.split("\n\n") if block.strip()]
+    return [recorded.partition(": ")[2].replace("\\\n", " ").split()]
+
+
+def sources_that_read(changed, objects):
+    """The sources of the objects made from a changed file.
+
+    >>> sources_that_read({"shared.h"}, [["a.cpp", "shared.h"], ["b.cpp"]])
+    ['a.cpp']
+    >>> sources_that_read({"b.cpp"}, [["a.cpp", "shared.h"], ["b.cpp"]])
+    ['b.cpp']
+    """
+    return sorted({name for files in objects if changed.intersection(files) for name in files if name.endswith(".cpp")})
+
+
+def recorded_objects(tree):
+    if (tree / "build.ninja").exists():
+        listing = subprocess.run(["ninja", "-C", tree, "-t", "deps"], capture_output=True, text=True, check=True)
+        objects = read_together(listing.stdout)
+    else:
+        objects = [files for path in tree.rglob("*.cpp.o.d") for files in read_together(path.read_text())]
+    if not objects:
+        sys.exit(f"{tree} has no record of what its sources include; build it first")
+    return objects
+
+
+def build_trees(build):
+    """The build, and the one inside it that holds what only the phone app is made of."""
+    return [tree for tree in (build, build / "microide-mobile") if (tree / "compile_commands.json").exists()]
 
 
 def changed_since(ref, build):
@@ -74,9 +92,12 @@ def changed_since(ref, build):
                            check=True).stdout.splitlines()
     names += subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], capture_output=True, text=True,
                             check=True).stdout.splitlines()
-    recorded = subprocess.run(["ninja", "-C", build, "-t", "deps"], capture_output=True, text=True, check=True).stdout
-    changed = {os.path.relpath(name, build) for name in names} | {os.path.abspath(name) for name in names}
-    return [build / source for source in sources_that_read(changed, recorded)]
+    sources = {}
+    for tree in build_trees(build):
+        changed = {os.path.relpath(name, tree) for name in names} | {os.path.abspath(name) for name in names}
+        for source in sources_that_read(changed, recorded_objects(tree)):
+            sources[(tree / source).resolve()] = None
+    return list(sources)
 
 
 def gcc_13():
@@ -109,13 +130,13 @@ def compiler_command(name):
 
 
 def commands_of(build):
-    database = build / "compile_commands.json"
-    if not database.exists():
-        sys.exit(f"{database} is missing; configure the build once: cmake -S . -B {build}")
+    if not (build / "compile_commands.json").exists():
+        sys.exit(f"{build} has no compile_commands.json; configure it once: cmake -S . -B {build}")
     commands = {}
-    for entry in json.loads(database.read_text()):
-        path = (pathlib.Path(entry["directory"]) / entry["file"]).resolve()
-        commands.setdefault(path, entry)
+    for tree in build_trees(build):
+        for entry in json.loads((tree / "compile_commands.json").read_text()):
+            path = (pathlib.Path(entry["directory"]) / entry["file"]).resolve()
+            commands.setdefault(path, entry)
     return commands
 
 
@@ -138,7 +159,8 @@ def main():
         sources = [source for source in changed_since(args.since, args.build) if source.resolve() in commands]
     unknown = [source for source in sources if source.resolve() not in commands]
     for source in unknown:
-        print(f"{source}: no compile command in {args.build}; is it in CMakeLists.txt?")
+        print(f"{source}: no compile command in {args.build}; is it in CMakeLists.txt?"
+              " (src/mobile: tools/run-checks.sh mobile-tests configures it)")
     known = [source for source in sources if source not in unknown]
     compiler = compiler_command(args.compiler)
 
