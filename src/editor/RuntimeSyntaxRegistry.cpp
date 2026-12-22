@@ -283,6 +283,7 @@ struct Registry {
   std::vector<Definition> definitions;
   std::vector<Rule> rules;
   std::uint32_t default_definition_id = 0;
+  std::size_t plugin_definition_count = 0;
   mutable std::vector<std::once_flag> definition_compile_flags;
 };
 
@@ -617,6 +618,7 @@ BuildOutput BuildRegistry(const std::vector<RuntimeSyntaxDefinitionData>& runtim
     }
   }
 
+  output.registry.plugin_definition_count = output.registry.definitions.size();
   AppendRegistryWithOffset(output.registry, BuiltInRegistry());
 
   for (std::size_t i = 0; i < output.registry.definitions.size(); ++i) {
@@ -1002,11 +1004,16 @@ class DefinitionDetector {
       return matches;
     }
     util::PerformanceTrace::Scope scope("RuntimeSyntaxRegistry::DetectDefinitionId::FastFilenameMatches");
-    matches.reserve(filetypes.size());
+    for (std::size_t index = 0; index < registry_.plugin_definition_count; ++index) {
+      if (FilenameMatches(index)) {
+        matches.push_back(static_cast<std::uint32_t>(index + 1));
+      }
+    }
     for (const std::string_view filetype : filetypes) {
       const auto definition = std::ranges::find(registry_.definitions, filetype, &Definition::filetype);
       const auto index = static_cast<std::size_t>(definition - registry_.definitions.begin());
-      if (definition != registry_.definitions.end() && FilenameMatches(index)) {
+      if (definition != registry_.definitions.end() && index >= registry_.plugin_definition_count &&
+          FilenameMatches(index)) {
         matches.push_back(static_cast<std::uint32_t>(index + 1));
       }
     }

@@ -336,7 +336,25 @@ void TestSyntaxHighlighterRandomLinesKeepPerByteCoverage() {
   Expect(checked == std::size(kExtensions) * 120, "every language was exercised");
 }
 
+void TestAPluginDefinitionTakesAKnownExtension() {
+  using microide::editor::runtime_syntax::DetectFiletype;
+  RuntimeSyntaxDefinitionData definition = ScopedGoldGrammar::MakeGoldDefinition();
+  definition.filetype = "pluginlang";
+  definition.filename_patterns = {"\\.ts$"};
+  definition.source_path = "pluginlang.test";
+  const std::string built_in = DetectFiletype("/tmp/sample.ts");
+  ReloadDefinitions({definition});
+  const std::string with_plugin = DetectFiletype("/tmp/sample.ts");
+  const std::string other = DetectFiletype("/tmp/sample.cpp");
+  ReloadDefinitions({});
+  Expect(!built_in.empty() && built_in != "pluginlang", "the extension is one a built-in definition knows");
+  Expect(with_plugin == "pluginlang", "a plugin's definition for a known extension is the one used");
+  Expect(!other.empty() && other != "pluginlang", "a file the plugin does not name keeps its built-in filetype");
+}
+
 void RegisterRuntimeSyntaxSkipTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "RuntimeSyntaxSkip/APluginDefinitionTakesAKnownExtension",
+          TestAPluginDefinitionTakesAKnownExtension);
   AddTest(tests, "RuntimeSyntaxSkip/APrewarmCompileRacesNoReload", TestAPrewarmCompileRacesNoReload);
   AddTest(tests, "RuntimeSyntaxSkip/RandomLinesKeepPerByteCoverage",
           TestSyntaxHighlighterRandomLinesKeepPerByteCoverage);
