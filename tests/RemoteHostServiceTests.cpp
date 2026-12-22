@@ -1926,6 +1926,7 @@ void TestRemoveMirrorDeletesAClosedMirrorAndKeepsUnsentSaves() {
              },
              std::chrono::seconds(30), std::chrono::milliseconds(10)),
          "the mirror fills from the host");
+  const std::weak_ptr<const platform::ProcessLauncher> launcher = WorkspaceShellTestAccess::SharedProjectLauncher(shell);
   auto outcome = WorkspaceShellTestAccess::ExecuteControlCommand(shell, "remote-remove-mirror " + mirror.string());
   Expect(!outcome.ok && outcome.error.find("close the project first") != std::string::npos,
          "an open project's mirror is not removed under it: " + outcome.error);
@@ -2019,6 +2020,7 @@ void TestRemoveMirrorDeletesAClosedMirrorAndKeepsUnsentSaves() {
          "and the mirror is removed: " + WhatTheShellSaid(shell));
   Expect(!std::filesystem::exists(mirror.parent_path()),
          "the tree and its metadata are gone: " + mirror.parent_path().string());
+  Expect(!launcher.expired(), "a git command or search still running through the launcher keeps a live one");
   {
     std::error_code ignored;
     std::size_t left = 0;

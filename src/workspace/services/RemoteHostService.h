@@ -355,6 +355,7 @@ class RemoteHostService {
   std::string banner_line_;
   std::map<std::filesystem::path, Project> projects_;
   std::set<std::filesystem::path> removing_;
+  std::vector<std::shared_ptr<const platform::ProcessLauncher>> launchers_of_removed_mirrors_;
   std::uint64_t open_generation_ = 0;
   struct RemovableMirrorAnswer {
     std::uint64_t recents_revision = 0;

@@ -28,6 +28,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
   answers are understood too, and the check for conflict markers before a
   commit works with `color.ui=always` or an external diff tool.
 
+- **Removing a remote project's mirror while a push, pull or search still runs
+  on its host** no longer risks a crash.
+
 - **An include or exclude box that ends in `\` keeps its last entry.**
 
 - **`.editorconfig` and `.gitignore` files that start with a byte-order mark**,

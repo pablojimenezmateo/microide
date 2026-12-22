@@ -391,6 +391,9 @@
   static const microide::platform::ProcessLauncher& ProjectLauncher(const WorkspaceShell& shell) {
     return shell.context_.current_project_state.launcher();
   }
+  static std::shared_ptr<const microide::platform::ProcessLauncher> SharedProjectLauncher(const WorkspaceShell& shell) {
+    return shell.context_.current_project_state.shared_launcher();
+  }
   static bool OpenProjectTabWithLocality(WorkspaceShell& shell,
                                          const std::filesystem::path& project_root,
                                          const microide::project::ProjectLocality& locality) {

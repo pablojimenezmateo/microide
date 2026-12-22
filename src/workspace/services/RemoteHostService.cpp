@@ -502,6 +502,7 @@ bool RemoteHostService::RemoveMirror(const std::filesystem::path& root, bool dis
       operations_.dismiss_notification("remote.project." + root.string());
     }
     local_project_write_gate_.Unregister(it->second.project->tree());
+    launchers_of_removed_mirrors_.push_back(it->second.project->launcher());
     projects_.erase(it);
   }
   removing_.insert(root);
