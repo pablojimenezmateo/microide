@@ -78,7 +78,7 @@ void DebugWatchModel::ApplyEvaluate(std::size_t index,
     return;
   }
   tree_.SetNodeValue(expression_root_ids_[index], result.result, result.type,
-                     result.variables_reference);
+                     result.variables_reference, dap_protocol::ChildCountOf(result));
   needs_placeholder_rebuild_ = true;
 }
 

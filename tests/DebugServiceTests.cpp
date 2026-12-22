@@ -2172,6 +2172,29 @@ void TestDebugValueTreeLoadsTheChildrenOfAValueSetInPlace() {
          "a value set while its old children were loading asks for its new ones");
 }
 
+void TestDebugWatchAsksForNoMoreChildrenThanTheValueHas() {
+  const auto json = [](std::string_view text) { return *util::ParseJson(text); };
+  DebugWatchModel watch;
+  watch.AddExpression("point");
+  watch.ApplyEvaluate(0, codec::ParseEvaluateResult(json(
+                             R"({"result":"{...}","variablesReference":7,"namedVariables":3})")));
+  const DebugValueTree::ChildFetch members = watch.ToggleRow(0);
+  Expect(members.reference == 7 && members.count == 3,
+         "a watched value of three members asks for three, not " + std::to_string(members.count));
+
+  DebugVariablesModel locals;
+  locals.BeginFrame(1);
+  locals.ApplyScopes({codec::DapScope{.name = "Registers", .variables_reference = 1000}});
+  locals.ToggleRow(0);
+  (void)locals.ApplyVariables(1000, {codec::DapVariable{.name = "v", .value = "0"}}, 0);
+  locals.ApplySetVariable(locals.Rows()[1].node_id,
+                          codec::ParseSetVariableResult(json(
+                              R"({"value":"{...}","variablesReference":8,"indexedVariables":2})")));
+  const DebugValueTree::ChildFetch elements = locals.ToggleRow(1);
+  Expect(elements.reference == 8 && elements.count == 2,
+         "a value set to one of two elements asks for two, not " + std::to_string(elements.count));
+}
+
 void TestDebugManagerMultipleConcurrentSessions() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
@@ -3219,6 +3242,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestASessionThatEndsByItselfLeavesNoVerification);
   AddTest(tests, "DebugService/DebugValueTreeLoadsTheChildrenOfAValueSetInPlace",
           TestDebugValueTreeLoadsTheChildrenOfAValueSetInPlace);
+  AddTest(tests, "DebugService/DebugWatchAsksForNoMoreChildrenThanTheValueHas",
+          TestDebugWatchAsksForNoMoreChildrenThanTheValueHas);
   AddTest(tests, "DebugService/ManagerReplaceActiveSession",
           TestDebugManagerReplaceActiveSession);
 }

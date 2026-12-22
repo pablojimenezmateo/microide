@@ -23,6 +23,10 @@ const std::string& AsString(const JsonValue& value) { return value.AsString(); }
 
 constexpr std::size_t kMaxDapListEntries = 10000;
 
+bool ReportsChildCount(const JsonValue& container) {
+  return container.HasKey("namedVariables") || container.HasKey("indexedVariables");
+}
+
 }
 
 std::string AdapterHitCondition(std::string_view hit_condition, bool ignore_count_semantics) {
@@ -338,7 +342,7 @@ DapScope ParseScope(const JsonValue& value) {
   scope.presentation_hint = AsString(value["presentationHint"]);
   scope.named_variables = AsInt(value["namedVariables"]);
   scope.indexed_variables = AsInt(value["indexedVariables"]);
-  scope.count_reported = value.HasKey("namedVariables") || value.HasKey("indexedVariables");
+  scope.count_reported = ReportsChildCount(value);
   return scope;
 }
 
@@ -355,7 +359,7 @@ DapVariable ParseVariable(const JsonValue& value) {
   variable.variables_reference = AsInt(value["variablesReference"]);
   variable.named_variables = AsInt(value["namedVariables"]);
   variable.indexed_variables = AsInt(value["indexedVariables"]);
-  variable.count_reported = value.HasKey("namedVariables") || value.HasKey("indexedVariables");
+  variable.count_reported = ReportsChildCount(value);
   return variable;
 }
 
@@ -423,6 +427,9 @@ DapEvaluateResult ParseEvaluateResult(const JsonValue& body) {
   result.result = AsString(body["result"]);
   result.type = AsString(body["type"]);
   result.variables_reference = AsInt(body["variablesReference"]);
+  result.named_variables = AsInt(body["namedVariables"]);
+  result.indexed_variables = AsInt(body["indexedVariables"]);
+  result.count_reported = ReportsChildCount(body);
   return result;
 }
 
@@ -433,6 +440,7 @@ DapSetVariableResult ParseSetVariableResult(const JsonValue& body) {
   result.variables_reference = AsInt(body["variablesReference"]);
   result.named_variables = AsInt(body["namedVariables"]);
   result.indexed_variables = AsInt(body["indexedVariables"]);
+  result.count_reported = ReportsChildCount(body);
   return result;
 }
 

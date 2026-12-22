@@ -1,7 +1,6 @@
 #include "workspace/debug/DebugValueTree.h"
 
 #include <algorithm>
-#include <limits>
 #include <string_view>
 #include <utility>
 
@@ -220,12 +219,9 @@ std::vector<DebugValueTree::ChildFetch> DebugValueTree::ApplyVariables(
     node.parent_id = parent_id;
     node.variables_reference = variable.variables_reference;
     node.container_reference = variables_reference;
-    const long long child_total =
-        std::max<long long>(0, variable.indexed_variables) +
-        std::max<long long>(0, variable.named_variables);
-    node.total_count = static_cast<int>(
-        std::min<long long>(child_total, std::numeric_limits<int>::max()));
-    node.total_known = variable.count_reported;
+    const dap_protocol::DapChildCount children = dap_protocol::ChildCountOf(variable);
+    node.total_count = children.total;
+    node.total_known = children.reported;
     node.sibling_ordinal = static_cast<std::uint32_t>(base_ordinal + new_child_ids.size());
     new_child_ids.push_back(AddNode(std::move(node)));
   }
@@ -277,19 +273,19 @@ void DebugValueTree::ApplySetVariable(std::uint32_t node_id,
   if (!result.type.empty()) {
     node->type = result.type;
   }
-  RebindReference(*node, result.variables_reference);
+  RebindReference(*node, result.variables_reference, dap_protocol::ChildCountOf(result));
   Rebuild();
 }
 
 void DebugValueTree::SetNodeValue(std::uint32_t node_id, std::string value, std::string type,
-                                  int variables_reference) {
+                                  int variables_reference, dap_protocol::DapChildCount children) {
   Node* node = FindNode(node_id);
   if (node == nullptr) {
     return;
   }
   node->value = std::move(value);
   node->type = std::move(type);
-  RebindReference(*node, variables_reference);
+  RebindReference(*node, variables_reference, children);
   Rebuild();
 }
 

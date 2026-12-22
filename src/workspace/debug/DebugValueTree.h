@@ -91,7 +91,7 @@ class DebugValueTree {
   void ApplySetVariable(std::uint32_t node_id, const dap_protocol::DapSetVariableResult& result);
 
   void SetNodeValue(std::uint32_t node_id, std::string value, std::string type,
-                    int variables_reference);
+                    int variables_reference, dap_protocol::DapChildCount children = {});
 
   const std::vector<DebugVariableRowView>& Rows() const { return rows_; }
   bool Empty() const { return rows_.empty(); }
@@ -140,7 +140,7 @@ class DebugValueTree {
   std::string PathKey(const Node& node) const;
   void PathKeyInto(const Node& node, std::string& out) const;
   std::vector<ChildFetch> CollectAutoExpand(const std::vector<std::uint32_t>& node_ids);
-  bool RebindReference(Node& node, int new_reference);
+  bool RebindReference(Node& node, int new_reference, dap_protocol::DapChildCount children);
   void FlattenInto(std::uint32_t node_id, int depth);
 
   std::vector<Node> nodes_;

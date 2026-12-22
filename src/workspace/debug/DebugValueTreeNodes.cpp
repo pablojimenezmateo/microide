@@ -139,7 +139,8 @@ void DebugValueTree::EraseSubtree(std::uint32_t node_id) {
   }
 }
 
-bool DebugValueTree::RebindReference(Node& node, int new_reference) {
+bool DebugValueTree::RebindReference(Node& node, int new_reference,
+                                     dap_protocol::DapChildCount children) {
   if (new_reference == node.variables_reference) {
     return false;
   }
@@ -159,8 +160,8 @@ bool DebugValueTree::RebindReference(Node& node, int new_reference) {
   node.more_available = false;
   node.load_error = false;
   node.loaded_count = 0;
-  node.total_count = 0;
-  node.total_known = false;
+  node.total_count = children.total;
+  node.total_known = children.reported;
   node.expanded = false;
   if (node.variables_reference > 0) {
     reference_to_node_.try_emplace(node.variables_reference, node.id);

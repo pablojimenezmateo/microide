@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string_view>
 #include <string>
@@ -61,6 +63,11 @@ struct DapStackFrame {
   std::string presentation_hint;
 };
 
+struct DapChildCount {
+  int total = 0;
+  bool reported = false;
+};
+
 struct DapScope {
   std::string name;
   int variables_reference = 0;
@@ -114,6 +121,9 @@ struct DapEvaluateResult {
   std::string result;
   std::string type;
   int variables_reference = 0;
+  int named_variables = 0;
+  int indexed_variables = 0;
+  bool count_reported = false;
 };
 
 struct DapSetVariableResult {
@@ -122,7 +132,18 @@ struct DapSetVariableResult {
   int variables_reference = 0;
   int named_variables = 0;
   int indexed_variables = 0;
+  bool count_reported = false;
 };
+
+template <typename Container>
+DapChildCount ChildCountOf(const Container& container) {
+  const long long total = std::max<long long>(0, container.named_variables) +
+                          std::max<long long>(0, container.indexed_variables);
+  return DapChildCount{
+      .total = static_cast<int>(std::min<long long>(total, std::numeric_limits<int>::max())),
+      .reported = container.count_reported,
+  };
+}
 
 struct SetBreakpointInput {
   int line = 0;
