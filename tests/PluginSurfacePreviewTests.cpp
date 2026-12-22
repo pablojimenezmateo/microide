@@ -3,6 +3,7 @@
 
 #include "editor/PluginSurfaceStore.h"
 #include "render/SurfaceTextureCache.h"
+#include "support/FlowFixture.h"
 #include "support/RetainedRedraw.h"
 #include "support/TinyPng.h"
 #include "util/Waker.h"
@@ -153,6 +154,25 @@ void TestFocusLeavesThePanelAWithdrawnSurfaceHid() {
   auto& state = WorkspaceShellTestAccess::CurrentProjectState(shell);
   Expect(state.panel.content == PanelContentKind::None, "the panel stops showing the withdrawn surface");
   Expect(!WorkspaceShellTestAccess::FocusIsPanel(shell), "and the keyboard leaves the hidden panel");
+}
+
+void TestHitRegionClickLeavesTheKeyboardWhereItsCommandPutIt() {
+  FlowFixture flow("main.c", "int main;\n");
+  WorkspaceShell& shell = flow.shell;
+  SurfaceContent content = TallSurface(100.0f);
+  content.hit_regions.push_back(
+      SurfaceHitRegion{.rect = {0.0f, 0.0f, 120.0f, 24.0f}, .command = "split-right"});
+  ShowPreviewPanel(shell, std::move(content));
+  WorkspaceShellTestAccess::CurrentProjectState(shell).surface.focus = microide::workspace::FocusTarget::Sidebar;
+
+  const auto panel = WorkspaceShellTestAccess::CurrentLayout(shell).bottom_panel;
+  Expect(SendMouseDown(shell, panel.x + kPluginSurfacePreviewPadding + 20.0f,
+                       panel.y + microide::workspace::ui::kHeaderHeight + kPluginSurfacePreviewPadding + 10.0f,
+                       SDL_BUTTON_LEFT),
+         "a click on the region is handled");
+  Expect(WorkspaceShellTestAccess::CurrentProjectState(shell).surface.focus ==
+             microide::workspace::FocusTarget::Editor,
+         "a command that moves the keyboard to the editor leaves it there");
 }
 
 void TestHitRegionClickDispatchesCommand() {
@@ -331,6 +351,8 @@ void RegisterPluginSurfacePreviewTests(std::vector<TestCase>& tests) {
           TestWheelScrollsAndClampsPreview);
   AddTest(tests, "PluginSurfacePreview/FocusLeavesThePanelAWithdrawnSurfaceHid",
           TestFocusLeavesThePanelAWithdrawnSurfaceHid);
+  AddTest(tests, "PluginSurfacePreview/HitRegionClickLeavesTheKeyboardWhereItsCommandPutIt",
+          TestHitRegionClickLeavesTheKeyboardWhereItsCommandPutIt);
   AddTest(tests, "PluginSurfacePreview/HitRegionClickDispatchesCommand",
           TestHitRegionClickDispatchesCommand);
   AddTest(tests, "PluginSurfacePreview/ScrollbarDragScrollsPreview",

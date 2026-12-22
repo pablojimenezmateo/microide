@@ -132,11 +132,11 @@ bool PanelMouseCoordinator::HandleButtonDown(const SDL_Event& event, const Works
   if (state_.panel.content == PanelContentKind::Output && OpenOutputReference(press, layout)) {
     return true;
   }
-  if (in_content && state_.panel.content == PanelContentKind::PluginSurface) {
-    PressPluginSurface(press, layout);
-  }
   if (state_.panel.content != PanelContentKind::None) {
     state_.surface.focus = FocusTarget::Panel;
+  }
+  if (in_content && state_.panel.content == PanelContentKind::PluginSurface) {
+    PressPluginSurface(press, layout);
   }
   return true;
 }
