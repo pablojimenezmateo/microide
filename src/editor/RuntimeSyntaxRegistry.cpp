@@ -1311,6 +1311,8 @@ HighlightPrefetchResult ComputeHighlightPrefetch(const HighlightPrefetchRequest&
   result.viewport = request.viewport;
   result.content_revision = request.content_revision;
   result.syntax_revision = request.syntax_revision;
+  result.highlight_generation = request.highlight_generation;
+  result.start_state_exact = request.start_state_exact;
   result.start_line = request.start_line;
   result.tokens.reserve(request.lines.size());
   result.end_states.reserve(request.lines.size());

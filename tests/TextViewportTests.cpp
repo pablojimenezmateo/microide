@@ -4696,7 +4696,7 @@ void TestHighlightPrefetchServiceTokenizesOnWorkerThread() {
          "installing the worker result should fill the cache gap");
 }
 
-void TestHighlightCheckpointBackfillServiceRunsOnWorkerThread() {
+std::string LongBlockCommentSource() {
   std::string content;
   for (int i = 0; i < 4000; ++i) {
     if (i == 5) {
@@ -4708,8 +4708,27 @@ void TestHighlightCheckpointBackfillServiceRunsOnWorkerThread() {
     }
     content.push_back('\n');
   }
+  return content;
+}
+
+void TestALateApproximatePrefetchLeavesTheExactColoursAlone() {
   TextViewport viewport;
-  viewport.LoadContent(content, "/tmp/checkpoint-service.cpp");
+  viewport.LoadContent(LongBlockCommentSource(), "/tmp/late-prefetch.cpp");
+  const auto approximate =
+      microide::editor::ComputeHighlightPrefetch(viewport.BuildHighlightPrefetchRequest(2000, 8));
+  const auto backfill = viewport.TakeHighlightCheckpointBackfillRequest();
+  Expect(backfill.has_value(), "a prefetch far from any checkpoint asks for the checkpoints");
+  viewport.InstallHighlightCheckpoints(microide::editor::ComputeHighlightCheckpoints(*backfill));
+  viewport.InstallPrefetchedHighlights(approximate);
+  const auto& inside = viewport.HighlightedLineTokens(2004);
+  Expect(!inside.empty() && std::all_of(inside.begin(), inside.end(),
+                                        [](SyntaxTokenKind k) { return k == SyntaxTokenKind::Comment; }),
+         "a line inside the comment is coloured as one, though the approximate answer came last");
+}
+
+void TestHighlightCheckpointBackfillServiceRunsOnWorkerThread() {
+  TextViewport viewport;
+  viewport.LoadContent(LongBlockCommentSource(), "/tmp/checkpoint-service.cpp");
   (void)viewport.HighlightedLineTokens(0);
 
   microide::editor::HighlightPrefetchService service;
@@ -6920,6 +6939,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestAHighlightPrefetchWindowFitsTheCacheAndIsNotAskedTwice);
   AddTest(tests, "TextViewport/HighlightPrefetchServiceTokenizesOnWorkerThread",
           TestHighlightPrefetchServiceTokenizesOnWorkerThread);
+  AddTest(tests, "TextViewport/ALateApproximatePrefetchLeavesTheExactColoursAlone",
+          TestALateApproximatePrefetchLeavesTheExactColoursAlone);
   AddTest(tests, "TextViewport/HighlightCheckpointBackfillServiceRunsOnWorkerThread",
           TestHighlightCheckpointBackfillServiceRunsOnWorkerThread);
   AddTest(tests, "TextViewport/Tiers/ContentEditBumpsContentAndPresentationOnly",

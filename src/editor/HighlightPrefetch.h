@@ -17,7 +17,9 @@ struct HighlightPrefetchRequest {
   std::filesystem::path path;
   std::uint64_t content_revision = 0;
   std::uint64_t syntax_revision = 0;
+  std::uint64_t highlight_generation = 0;
   SyntaxState start_state;
+  bool start_state_exact = true;
   std::size_t start_line = 0;
   std::vector<std::string> lines;
 };
@@ -26,6 +28,8 @@ struct HighlightPrefetchResult {
   const TextViewport* viewport = nullptr;
   std::uint64_t content_revision = 0;
   std::uint64_t syntax_revision = 0;
+  std::uint64_t highlight_generation = 0;
+  bool start_state_exact = true;
   std::size_t start_line = 0;
   std::vector<std::vector<SyntaxTokenKind>> tokens;
   std::vector<SyntaxState> end_states;

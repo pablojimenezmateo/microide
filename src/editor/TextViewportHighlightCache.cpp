@@ -356,6 +356,8 @@ HighlightPrefetchRequest TextViewport::BuildHighlightPrefetchRequest(std::size_t
     return request;
   }
   request.start_state = HighlightStateBeforeLine(start_line);
+  request.start_state_exact = last_highlight_state_exact_;
+  request.highlight_generation = highlight_cache_generation_;
   const std::size_t end = std::min(document_->lines.size(), start_line + count);
   request.lines = document_->lines.SliceLines(start_line, end);
   return request;
@@ -370,13 +372,16 @@ void TextViewport::InstallPrefetchedHighlights(HighlightPrefetchResult result) {
     return;
   }
   EnsureHighlightCaches();
+  if (!result.start_state_exact && result.highlight_generation != highlight_cache_generation_) {
+    return;
+  }
   const std::size_t line_count = result.tokens.size();
   for (std::size_t offset = 0; offset < line_count; ++offset) {
     const std::size_t line = result.start_line + offset;
     if (line >= document_->lines.size()) {
       break;
     }
-    if (offset < result.end_states.size()) {
+    if (result.start_state_exact && offset < result.end_states.size()) {
       StoreLineHighlightState(line, result.end_states[offset]);
     }
     if (CurrentHighlightCacheEntry(line) != nullptr) {
