@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "ScriptedProcessLauncher.h"
 
 #include "util/JsonValue.h"
 #include "workspace/FileUri.h"
@@ -14,6 +15,8 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+
+#include <unistd.h>
 
 namespace microide::tests {
 namespace {
@@ -108,6 +111,44 @@ while True:
   Expect((*capabilities)["textDocument"]["documentSymbol"]["hierarchicalDocumentSymbolSupport"].AsBool(),
          "documentSymbol declares hierarchical support, so a server nests a method under its namespace "
          "instead of sending a flat list the Outline cannot indent");
+}
+
+util::JsonValue ProcessIdSentToAServerStartedWith(const platform::ProcessLauncher& launcher) {
+  TemporaryDirectory temp_dir;
+  const auto recorded_path = temp_dir.path() / "params.json";
+  const auto server_path = temp_dir.path() / "server.py";
+  WriteFile(server_path, std::string(R"py(import json
+import pathlib
+import sys
+
+length = 0
+while (line := sys.stdin.buffer.readline()) not in (b"\r\n", b""):
+    if line.lower().startswith(b"content-length:"):
+        length = int(line.split(b":", 1)[1])
+msg = json.loads(sys.stdin.buffer.read(length))
+pathlib.Path(sys.argv[1]).write_text(json.dumps(msg["params"]), encoding="utf-8")
+data = json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"capabilities": {}}}).encode("utf-8")
+sys.stdout.buffer.write(f"Content-Length: {len(data)}\r\n\r\n".encode("ascii") + data)
+sys.stdout.buffer.flush()
+sys.stdin.buffer.read()
+)py"));
+  LspClient client;
+  Expect(client.Start(launcher, {"python3", server_path.string(), recorded_path.string()}, "file:///tmp", "python"),
+         "the server starts");
+  Expect(WaitUntil([&] { return client.IsInitialized(); }, kServerProcessDeadline), "the server initializes");
+  client.Shutdown();
+  const std::optional<util::JsonValue> params = util::ParseJson(ReadFile(recorded_path));
+  Expect(params.has_value() && params->HasKey("processId"), "the server is told a process id, or that it has none");
+  return (*params)["processId"];
+}
+
+void TestWorkspaceLspClientNamesItsProcessOnlyToAServerOnThisMachine() {
+  Expect(ProcessIdSentToAServerStartedWith(platform::LocalProcessLauncher()).AsInt() == ::getpid(),
+         "a server on this machine watches microide's process");
+  ScriptedProcessLauncher host;
+  host.local = false;
+  Expect(ProcessIdSentToAServerStartedWith(host).IsNull(),
+         "a server on another host has no such process to watch, and would exit");
 }
 
 void TestWorkspaceLspClientSendsInvalidUtf8AsValidJson() {
@@ -2649,6 +2690,8 @@ while True:
 }
 
 void RegisterWorkspaceLspClientTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "WorkspaceLspClient/NamesItsProcessOnlyToAServerOnThisMachine",
+          TestWorkspaceLspClientNamesItsProcessOnlyToAServerOnThisMachine);
   AddTest(tests, "WorkspaceLspClient/SendsInvalidUtf8AsValidJson",
           TestWorkspaceLspClientSendsInvalidUtf8AsValidJson);
   AddTest(tests, "WorkspaceLspClient/DeclaresPublishDiagnostics",

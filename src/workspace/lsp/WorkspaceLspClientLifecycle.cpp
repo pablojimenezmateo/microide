@@ -185,12 +185,13 @@ JsonObject ClientCapabilities() {
   return caps;
 }
 
-JsonValue InitializeParams(const std::string& root_uri, const JsonValue& initialization_options) {
+JsonValue InitializeParams(const std::string& root_uri, const JsonValue& initialization_options,
+                           JsonValue parent_process_id) {
   JsonObject client_info;
   client_info["name"] = JsonValue("microide");
 
   JsonObject init_params;
-  init_params["processId"] = JsonValue(static_cast<std::int64_t>(::getpid()));
+  init_params["processId"] = std::move(parent_process_id);
   init_params["clientInfo"] = JsonValue(std::move(client_info));
   init_params["rootUri"] = JsonValue(root_uri);
   if (!root_uri.empty()) {
@@ -298,7 +299,11 @@ void LspClient::Impl::DoInitializeBlocking() {
   }
 
   const int init_id = GetNextId();
-  const auto req = MakeRequest(init_id, "initialize", InitializeParams(root_uri, initialization_options));
+  const bool runs_on_another_host = path_translator_.active();
+  const auto req = MakeRequest(
+      init_id, "initialize",
+      InitializeParams(root_uri, initialization_options,
+                       runs_on_another_host ? JsonValue(nullptr) : JsonValue(static_cast<std::int64_t>(::getpid()))));
   if (!SendMessageImmediate(req)) {
     SetLastError("failed to send initialize request to language server");
     AbandonInitialize();
