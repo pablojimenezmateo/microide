@@ -1,5 +1,6 @@
 #include <memory>
 
+#include "workspace/WorkspaceUiText.h"
 #include "workspace/services/AgentStatusService.h"
 #include "workspace/coordinators/WorkspaceSidebarCoordinator.h"
 
@@ -647,8 +648,7 @@ bool WorkspaceShell::RefreshTestsSidebarState() {
     const std::string location =
         RelativePathLabel(context_.current_project_state.root, item.file);
     if (!location.empty()) {
-      detail += " \xC2\xB7 ";
-      detail += location;
+      detail.append(kFactSeparator).append(location);
       if (item.line > 0) {
         detail += ':';
         detail += std::to_string(item.line);
