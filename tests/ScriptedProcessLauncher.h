@@ -65,10 +65,15 @@ class ScriptedProcessLauncher final : public platform::ProcessLauncher {
         .truncated = response.truncated,
     };
   }
+  bool StartAsync(platform::AsyncSubprocess& process, const std::vector<std::string>& argv,
+                  const std::filesystem::path& cwd, const platform::SubprocessSandbox& sandbox) const override {
+    return !refuses_to_start && ProcessLauncher::StartAsync(process, argv, cwd, sandbox);
+  }
   bool is_local() const override { return local; }
   std::string_view description() const override { return "scripted"; }
 
   bool local = true;
+  bool refuses_to_start = false;
 
   [[nodiscard]] bool AnyRunContains(std::string_view word) const {
     for (const std::vector<std::string>& argv : runs) {

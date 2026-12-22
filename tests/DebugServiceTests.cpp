@@ -2040,6 +2040,31 @@ void TestDebugExecutionViewPanelRowDispatch() {
          "Clear drops the stop-scoped frames/threads/state");
 }
 
+void TestASessionThatFailsToStartLeavesTheActiveOneActive() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+  CapturedSession first;
+  CapturedSession second;
+  CapturedSession broken;
+  ScriptedProcessLauncher unreachable;
+  unreachable.refuses_to_start = true;
+  DapManager manager;
+  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
+  manager.RegisterAdapter("broken", unreachable, {"adapter"});
+  LaunchConfig config;
+  config.type = "mock";
+  config.request = "launch";
+  const int id = manager.StartSession(config, MakeCallbacks(first));
+  Expect(id != 0 && manager.StartSession(config, MakeCallbacks(second)) != 0, "two sessions start");
+  manager.SetActiveSession(id);
+
+  config.type = "broken";
+  Expect(manager.StartSession(config, MakeCallbacks(broken)) == 0, "the third cannot start");
+  Expect(manager.ActiveSessionId() == id, "the session the user was looking at is still the active one");
+  manager.ShutdownAll();
+}
+
 void TestASessionThatEndsByItselfLeavesNoVerification() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
@@ -3101,6 +3126,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestDebugExecutionViewPanelRowDispatch);
   AddTest(tests, "DebugService/ManagerMultipleConcurrentSessions",
           TestDebugManagerMultipleConcurrentSessions);
+  AddTest(tests, "DebugService/ASessionThatFailsToStartLeavesTheActiveOneActive",
+          TestASessionThatFailsToStartLeavesTheActiveOneActive);
   AddTest(tests, "DebugService/ASessionThatEndsByItselfLeavesNoVerification",
           TestASessionThatEndsByItselfLeavesNoVerification);
   AddTest(tests, "DebugService/ManagerReplaceActiveSession",

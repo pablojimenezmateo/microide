@@ -94,7 +94,7 @@ int DapManager::StartSession(const LaunchConfig& config,
   session_entry.session->SetCallbacks(make_callbacks ? make_callbacks(id)
                                                      : DebugSession::Callbacks{});
   sessions_.push_back(std::move(session_entry));
-  active_session_id_ = id;
+  const int previously_active = std::exchange(active_session_id_, id);
   DebugSession& session = *sessions_.back().session;
   platform::SubprocessSandbox spawn_sandbox = entry.sandbox;
   if (spawn_sandbox.limits.address_space_bytes <= 0) {
@@ -107,7 +107,7 @@ int DapManager::StartSession(const LaunchConfig& config,
     }
     last_error_ += " [command: " + SummarizeCommandForError(entry.command) + "]";
     sessions_.pop_back();
-    active_session_id_ = sessions_.empty() ? 0 : sessions_.back().id;
+    active_session_id_ = previously_active;
     return 0;
   }
   return id;
