@@ -609,6 +609,27 @@ void TestForwardAPortAsksForTheHostWhenSeveralAreOpen() {
   RemoveFakeMaster(second);
 }
 
+void TestAFolderInsideARemoteProjectOpensOnItsHost() {
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "whole";
+  WriteFile(host_root / "part" / "a.txt", "a\n");
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  const std::string target = "dev@fake-inside-" + std::to_string(::getpid());
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
+         "the remote project opens");
+  const std::filesystem::path inside = WorkspaceShellTestAccess::ProjectRoot(shell) / "part";
+  std::filesystem::create_directories(inside);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, inside, true, true), "a folder of its mirror opens");
+  const project::ProjectId opened = WorkspaceShellTestAccess::CurrentProjectState(shell).id;
+  Expect(opened == project::ProjectId::ForRemote(target, (host_root / "part").string()),
+         "as that folder on the host, not as a local project on the cache: " + opened.Location());
+  Expect(WorkspaceShellTestAccess::ProjectRoot(shell) == opened.IoRoot() &&
+             WorkspaceShellTestAccess::ProjectCount(shell) == 2,
+         "in a tab of its own, with a mirror of its own");
+  RemoveFakeMaster(target);
+}
+
 void TestAFailedInstallOffersTheInstallCommand() {
   using Kind = workspace::EditorBannerState::Kind;
   FakeSshHost host;
@@ -2883,6 +2904,8 @@ void RegisterRemoteHostServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteHostService/ASignInIsReachedFromTheHostSegment", TestASignInIsReachedFromTheHostSegment);
   AddTest(tests, "RemoteHostService/ASignInNeededBeforeTheProjectIsShownStillGetsItsTerminal",
           TestASignInNeededBeforeTheProjectIsShownStillGetsItsTerminal);
+  AddTest(tests, "RemoteHostService/AFolderInsideARemoteProjectOpensOnItsHost",
+          TestAFolderInsideARemoteProjectOpensOnItsHost);
   AddTest(tests, "RemoteHostService/AFailedInstallOffersTheInstallCommand",
           TestAFailedInstallOffersTheInstallCommand);
   AddTest(tests, "RemoteHostService/HostTerminalSettingsReachTheProjectLauncher",

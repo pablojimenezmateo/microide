@@ -351,6 +351,11 @@ Quick Open; and a rail badge that no longer covers its icon.
 
 ### Fixed
 
+- **A folder of a remote project opens on its host.** Opening a folder inside
+  a remote project as a project of its own, by dropping it on the window for
+  example, opened this machine's cached copy as a local project: its terminals
+  and git commands ran here and nothing they did reached the host.
+
 - **Two leftovers no longer stay on screen.** With several cursors, one that
   moved from the end of a wrapped row to the start of the next left its old
   mark behind; and the merge view's More Actions button stayed highlighted

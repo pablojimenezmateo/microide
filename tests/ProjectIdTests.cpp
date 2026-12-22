@@ -64,6 +64,22 @@ void TestIoRootRoundTrips() {
   Expect(project::ResolveProjectId(tree).IoRoot() == tree, "and back to the same root");
 }
 
+void TestAFolderInsideAMirrorIsTheHostsFolder() {
+  const ScopedDataHome data;
+  const std::filesystem::path tree = MakeMirror("box", "/srv/app");
+  Expect(project::ResolveProjectId(tree / "web" / "src") == ProjectId::ForRemote("box", "/srv/app/web/src"),
+         "a folder below the tree is that folder on the host: " +
+             project::ResolveProjectId(tree / "web" / "src").Location());
+  Expect(project::ResolveProjectId(tree.parent_path()) == ProjectId::ForLocal(tree.parent_path()),
+         "the folder that holds the mirror is not on the host");
+  const std::filesystem::path of_root = MakeMirror("box", "/");
+  Expect(project::ResolveProjectId(of_root / "etc") == ProjectId::ForRemote("box", "/etc"),
+         "nor does a mirror of the host's root double its slash");
+  const std::filesystem::path nested = MakeMirror("box", "/srv/app/web");
+  Expect(project::ResolveProjectId(nested) == ProjectId::ForRemote("box", "/srv/app/web"),
+         "a folder with a mirror of its own is known by it");
+}
+
 void TestACopiedMirrorIsLocal() {
   const ScopedDataHome data;
   TemporaryDirectory dir;
@@ -112,6 +128,7 @@ void RegisterProjectIdTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ProjectId/LocationIsThePathOrHostColonPath", TestLocationIsThePathOrHostColonPath);
   AddTest(tests, "ProjectId/IoRootRoundTrips", TestIoRootRoundTrips);
   AddTest(tests, "ProjectId/FoldIdentityTellsEveryIdApart", TestFoldIdentityTellsEveryIdApart);
+  AddTest(tests, "ProjectId/AFolderInsideAMirrorIsTheHostsFolder", TestAFolderInsideAMirrorIsTheHostsFolder);
   AddTest(tests, "ProjectId/ACopiedMirrorIsLocal", TestACopiedMirrorIsLocal);
   AddTest(tests, "ProjectId/DistinctIdsNeverShareAnIoRoot", TestDistinctIdsNeverShareAnIoRoot);
 }

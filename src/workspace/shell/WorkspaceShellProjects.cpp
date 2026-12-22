@@ -158,6 +158,17 @@ bool WorkspaceShell::OpenProjectTab(const std::filesystem::path& project_root,
   if (normalized_root.empty()) {
     return false;
   }
+  const project::ProjectId id = project::ResolveProjectId(normalized_root);
+  if (id.IsRemote() && id.IoRoot() != normalized_root) {
+    std::string error;
+    const std::optional<std::filesystem::path> tree =
+        MakeRemoteHostService().PrepareRemoteFolder(id.Location(), &error);
+    if (!tree.has_value()) {
+      Notify(NotificationService::Tone::Error, "Cannot open " + id.Location() + ": " + error);
+      return false;
+    }
+    return OpenProjectTab(*tree, restore_persistence, log_feedback);
+  }
 
   if (!context_.current_project_state.root.empty() && normalized_root == context_.current_project_state.root) {
     tab_strip_chrome_.EnsureActiveProjectVisible();
@@ -179,7 +190,6 @@ bool WorkspaceShell::OpenProjectTab(const std::filesystem::path& project_root,
   }
   MakeEditorTabService().WriteModifiedNotes();
   SettleTabIoBeforeLeavingAProject(save_formatter_service_, file_io_, context_.current_project_state.root);
-  const project::ProjectId id = project::ResolveProjectId(normalized_root);
   const bool opened =
       MakeProjectCatalogService().Open(id, normalized_root, restore_persistence, log_feedback,
                                        locality);

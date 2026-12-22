@@ -58,13 +58,19 @@ std::filesystem::path ProjectId::IoRoot() const {
 }
 
 ProjectId ResolveProjectId(const std::filesystem::path& io_root) {
-  const std::optional<remote::RemoteProjectRecord> record = remote::RemoteProject::ReadRecord(io_root);
-  if (record.has_value()) {
+  for (std::filesystem::path tree = io_root; tree.has_relative_path(); tree = tree.parent_path()) {
+    const std::optional<remote::RemoteProjectRecord> record = remote::RemoteProject::ReadRecord(tree);
+    if (!record.has_value()) {
+      continue;
+    }
     const std::optional<remote::RemoteHostTarget> target =
         remote::ParseRemoteHostTarget(record->host, nullptr);
     if (target.has_value() &&
-        remote::RemoteProject::DefaultTree(target->Display(), record->host_root) == io_root) {
-      return ProjectId::ForRemote(target->Display(), record->host_root);
+        remote::RemoteProject::DefaultTree(target->Display(), record->host_root) == tree) {
+      const std::filesystem::path host_root(record->host_root);
+      return ProjectId::ForRemote(target->Display(),
+                                  tree == io_root ? record->host_root
+                                                  : (host_root / io_root.lexically_relative(tree)).generic_string());
     }
   }
   return ProjectId::ForLocal(io_root);
