@@ -860,7 +860,10 @@ bool TextViewport::DeleteCurrentLine() {
     if (document_->lines.empty()) {
       document_->lines.PushBackLine("");
     }
-    cursor_line_ = std::min(cursor_line_, document_->lines.size() - 1);
+    const auto deleted_above =
+        std::ranges::lower_bound(lines_to_delete, cursor_line_) - lines_to_delete.begin();
+    cursor_line_ = std::min(cursor_line_ - static_cast<std::size_t>(deleted_above),
+                            document_->lines.size() - 1);
     cursor_column_ = 0;
     preferred_column_ = 0;
     selection_anchor_.reset();

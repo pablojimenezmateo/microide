@@ -101,6 +101,16 @@ void TestEveryGroupOfEditsAtSeveralCaretsUndoes() {
   }
 }
 
+void TestDeletingLinesAtSeveralCaretsKeepsTheCaretInPlace() {
+  TextViewport viewport;
+  viewport.LoadContent("0\n1\n2\n3\n4\n5\n6\n7\n", "/tmp/mc-delete-lines.txt");
+  viewport.MoveCursorTo(5, 0);
+  viewport.SetSecondaryCarets({{1, 0}});
+  Expect(viewport.DeleteCurrentLine(), "both lines go");
+  Expect(viewport.lines()[viewport.cursor_line()] == "6",
+         "the caret is on the line that followed its own, got " + viewport.lines()[viewport.cursor_line()]);
+}
+
 void TestMultiCaretSplitBracesAtEveryCaret() {
   TextViewport viewport;
   viewport.LoadContent("foo() {}\nfoo() {}", "/tmp/mc-split-braces.cpp");
@@ -1537,6 +1547,8 @@ void RegisterEditorMultiCaretTests(std::vector<TestCase>& tests) {
           TestAnEditAtSeveralCaretsUndoesInsideAGroup);
   AddTest(tests, "EditorMultiCaret/EveryGroupOfEditsAtSeveralCaretsUndoes",
           TestEveryGroupOfEditsAtSeveralCaretsUndoes);
+  AddTest(tests, "EditorMultiCaret/DeletingLinesAtSeveralCaretsKeepsTheCaretInPlace",
+          TestDeletingLinesAtSeveralCaretsKeepsTheCaretInPlace);
 }
 
 }
