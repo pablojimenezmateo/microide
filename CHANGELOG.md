@@ -28,6 +28,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Quitting asks before it drops an edit the session cannot keep.** Unsaved text
   comes back at the next start, but a file over 64 MB is left out of what is
   stored, and a full disk stores nothing: both were lost without a question.
+- **Toggle Block Comment keeps two selections on one line.** The second one ended
+  up on the wrong characters, so typing over the words damaged the markers.
 - **A completion that is no valid snippet is inserted as it is.** Accepting one
   like `$1000000` deleted the word you had typed and inserted nothing.
 - **A plugin that waits for a slow tool is not stopped for it.** A tool that ran

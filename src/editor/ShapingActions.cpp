@@ -327,6 +327,16 @@ bool ToggleBlockCommentAtEveryCaret(TextViewport& viewport,
       continue;
     }
     changed = true;
+    const std::size_t end_column = EndOfInsertion(target.start, text).column;
+    const auto follow_edit = [&](TextPosition& position) {
+      if (position.line == target.end.line) {
+        position.column = position.column - target.end.column + end_column;
+      }
+    };
+    for (SelectionRange& later : results) {
+      follow_edit(later.start);
+      follow_edit(later.end);
+    }
     results.push_back(SelectionRange{
         EndOfInsertion(target.start, std::string_view(text).substr(0, select_from)),
         EndOfInsertion(target.start, std::string_view(text).substr(0, select_to)),

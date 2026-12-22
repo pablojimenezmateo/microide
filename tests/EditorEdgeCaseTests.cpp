@@ -1067,6 +1067,23 @@ void TestToggleBlockCommentWithTwoCaretsOnOneLine() {
          std::string("one line, one wrap: ") + JoinLines(viewport));
 }
 
+void TestToggleBlockCommentKeepsBothSelectionsOfOneLine() {
+  TextViewport viewport;
+  viewport.LoadContent("alpha bravo\nsecond\n", "/tmp/ec-block-two-selections.cpp");
+  viewport.SetViewportSize(10, 40);
+  viewport.MoveCursorTo(0, 0);
+  viewport.MoveCursorTo(0, 5, true);
+  const std::vector<SelectionRange> bravo{{{0, 6}, {0, 11}}};
+  viewport.SetSecondaryCaretsWithRanges(bravo);
+
+  Expect(microide::editor::ToggleBlockComment(viewport, "/*", "*/"), "the toggle applies");
+  Expect(JoinLines(viewport) == "/* alpha */ /* bravo */\nsecond\n",
+         std::string("each selection is wrapped: ") + JoinLines(viewport));
+  viewport.InsertText("x");
+  Expect(JoinLines(viewport) == "/* x */ /* x */\nsecond\n",
+         std::string("and typing replaces the two words: ") + JoinLines(viewport));
+}
+
 void TestToggleBlockCommentOnAWholeLineSelection() {
   TextViewport viewport;
   viewport.LoadContent("keepA();\nsel1();\nsel2();\nsel3();\nkeepB();\n",
@@ -1620,6 +1637,8 @@ void RegisterEditorEdgeCaseTests(std::vector<TestCase>& tests) {
           TestJoinLinesAtTheLastLineIsANoOp);
   AddTest(tests, "EditorEdgeCase/ToggleBlockCommentOnAWholeLineSelection",
           TestToggleBlockCommentOnAWholeLineSelection);
+  AddTest(tests, "EditorEdgeCase/ToggleBlockCommentKeepsBothSelectionsOfOneLine",
+          TestToggleBlockCommentKeepsBothSelectionsOfOneLine);
   AddTest(tests, "EditorEdgeCase/ToggleBlockCommentReachesEveryCaret",
           TestToggleBlockCommentReachesEveryCaret);
   AddTest(tests, "EditorEdgeCase/ToggleBlockCommentWithTwoCaretsOnOneLine",
