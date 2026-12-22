@@ -11,11 +11,16 @@ std::filesystem::path EnvironmentPath(const char* name) {
                                               : std::filesystem::path{};
 }
 
+std::filesystem::path BaseDirectoryFromEnvironment(const char* name) {
+  std::filesystem::path directory = EnvironmentPath(name);
+  return directory.is_absolute() ? directory : std::filesystem::path{};
+}
+
 std::filesystem::path ResolveUserHomeDirectory() { return EnvironmentPath("HOME"); }
 
 std::filesystem::path ResolveUserDirectory(UserDirectoryKind kind) {
   const auto xdg = [](const char* variable, const char* home_relative) -> std::filesystem::path {
-    if (std::filesystem::path explicit_dir = EnvironmentPath(variable); !explicit_dir.empty()) {
+    if (std::filesystem::path explicit_dir = BaseDirectoryFromEnvironment(variable); !explicit_dir.empty()) {
       return explicit_dir;
     }
     if (const std::filesystem::path home = ResolveUserHomeDirectory(); !home.empty()) {

@@ -43,6 +43,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **microide shows its own font when it starts in a project with an `assets`
   folder.** It took that folder for its own.
 
+- **A relative path in an `XDG_*` variable is ignored**, as the standard asks,
+  instead of being read from whatever folder microide was started in.
+
 ## [3.1.0] - 2026-12-16
 
 Four built-in themes, with Soft Dark the new default, and themes you write

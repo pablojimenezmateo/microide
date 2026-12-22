@@ -60,6 +60,22 @@ void TestAppDirectoriesFallBackToHomeRoots() {
          "cache directory resolution should fall back to the HOME-based path");
 }
 
+void TestAppDirectoriesIgnoreRelativeRoots() {
+  ScopedEnvVar scoped_home("HOME", "/home/someone");
+  ScopedEnvVar scoped_config("XDG_CONFIG_HOME", "config");
+  ScopedEnvVar scoped_state("XDG_STATE_HOME", "./state");
+  ScopedEnvVar scoped_data("XDG_DATA_HOME", "../data");
+  ScopedEnvVar scoped_cache("XDG_CACHE_HOME", "cache/here");
+  ScopedEnvVar scoped_runtime("XDG_RUNTIME_DIR", "run");
+
+  Expect(ResolveUserDirectory(UserDirectoryKind::Config) == "/home/someone/.config" &&
+             ResolveUserDirectory(UserDirectoryKind::State) == "/home/someone/.local/state" &&
+             ResolveUserDirectory(UserDirectoryKind::Data) == "/home/someone/.local/share" &&
+             ResolveUserDirectory(UserDirectoryKind::Cache) == "/home/someone/.cache",
+         "a relative root is as good as unset: it would put the files under whatever directory the app started in");
+  Expect(microide::platform::BaseDirectoryFromEnvironment("XDG_RUNTIME_DIR").empty(), "the runtime directory too");
+}
+
 }
 
 void RegisterAppDirectoriesTests(std::vector<TestCase>& tests) {
@@ -67,6 +83,7 @@ void RegisterAppDirectoriesTests(std::vector<TestCase>& tests) {
           TestAppDirectoriesPreferExplicitEnvironmentRoots);
   AddTest(tests, "AppDirectories/FallBackToHomeRoots",
           TestAppDirectoriesFallBackToHomeRoots);
+  AddTest(tests, "AppDirectories/IgnoreRelativeRoots", TestAppDirectoriesIgnoreRelativeRoots);
 }
 
 }

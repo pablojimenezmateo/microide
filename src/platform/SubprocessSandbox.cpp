@@ -1,5 +1,7 @@
 #include "platform/SubprocessSandbox.h"
 
+#include "platform/AppDirectories.h"
+
 #include <algorithm>
 
 #include <cstdlib>
@@ -221,11 +223,8 @@ void AllowUserGitConfiguration(SubprocessSandbox& sandbox) {
   if (home != nullptr && home[0] != '\0') {
     sandbox.read_files.push_back(std::filesystem::path(home) / ".gitconfig");
   }
-  const char* xdg = std::getenv("XDG_CONFIG_HOME");
-  if (xdg != nullptr && xdg[0] != '\0') {
-    sandbox.read_roots.push_back(std::filesystem::path(xdg) / "git");
-  } else if (home != nullptr && home[0] != '\0') {
-    sandbox.read_roots.push_back(std::filesystem::path(home) / ".config" / "git");
+  if (const std::filesystem::path config = ResolveUserDirectory(UserDirectoryKind::Config); !config.empty()) {
+    sandbox.read_roots.push_back(config / "git");
   }
 }
 

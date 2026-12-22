@@ -23,6 +23,7 @@
 #include <fontconfig/fontconfig.h>
 #endif
 
+#include "platform/AppDirectories.h"
 #include "platform/RuntimePaths.h"
 #include "render/PixelAlign.h"
 #include "render/RendererInfo.h"
@@ -766,11 +767,9 @@ std::vector<std::filesystem::path> SdlTtfTextBackend::FontSearchRoots() {
 
   const char* home = SDL_getenv("HOME");
 
-  if (const char* xdg_data_home = SDL_getenv("XDG_DATA_HOME");
-      xdg_data_home != nullptr && xdg_data_home[0] != '\0') {
-    add(std::filesystem::path(xdg_data_home) / "fonts");
-  } else if (home != nullptr) {
-    add(std::filesystem::path(home) / ".local/share/fonts");
+  if (const std::filesystem::path data = platform::ResolveUserDirectory(platform::UserDirectoryKind::Data);
+      !data.empty()) {
+    add(data / "fonts");
   }
   if (home != nullptr) {
     add(std::filesystem::path(home) / ".fonts");

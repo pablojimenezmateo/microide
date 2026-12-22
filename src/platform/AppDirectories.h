@@ -13,6 +13,7 @@ enum class UserDirectoryKind {
 };
 
 std::filesystem::path EnvironmentPath(const char* name);
+std::filesystem::path BaseDirectoryFromEnvironment(const char* name);
 
 std::filesystem::path ResolveUserHomeDirectory();
 std::filesystem::path ResolveUserDirectory(UserDirectoryKind kind);

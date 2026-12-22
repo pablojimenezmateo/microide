@@ -61,9 +61,9 @@ util::JsonValue PendingCountsObject(const std::map<std::string, std::size_t>& co
 }
 
 std::filesystem::path RuntimeBaseDir() {
-  if (const char* runtime = std::getenv("XDG_RUNTIME_DIR");
-      runtime != nullptr && runtime[0] != '\0') {
-    return std::filesystem::path(runtime) / "microide";
+  if (const std::filesystem::path runtime = platform::BaseDirectoryFromEnvironment("XDG_RUNTIME_DIR");
+      !runtime.empty()) {
+    return runtime / "microide";
   }
   const std::filesystem::path state =
       platform::ResolveAppDirectory(platform::UserDirectoryKind::State, "microide");

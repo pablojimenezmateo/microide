@@ -8,6 +8,7 @@
 
 #include "platform/ProcessLauncher.h"
 #include "project/remote/RemoteServerClient.h"
+#include "platform/AppDirectories.h"
 #include "platform/RuntimePaths.h"
 #include "project/remote/RemoteProcessLauncher.h"
 #include "project/remote/RemoteProject.h"
@@ -48,8 +49,9 @@ using State = remote::RemoteHostSession::State;
 constexpr auto kReannounceAfter = std::chrono::minutes(5);
 
 std::filesystem::path ControlDirectory() {
-  if (const char* runtime = std::getenv("XDG_RUNTIME_DIR"); runtime != nullptr && runtime[0] == '/') {
-    return std::filesystem::path(runtime) / "microide-ssh";
+  if (const std::filesystem::path runtime = platform::BaseDirectoryFromEnvironment("XDG_RUNTIME_DIR");
+      !runtime.empty()) {
+    return runtime / "microide-ssh";
   }
   return std::filesystem::path("/tmp") / ("microide-ssh-" + std::to_string(::getuid()));
 }
