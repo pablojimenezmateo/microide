@@ -60,7 +60,6 @@ struct AsyncSubprocess::Impl {
       return false;
     }
     running.store(false, std::memory_order_release);
-    Close();
     pid.store(-1, std::memory_order_release);
     if (WIFEXITED(status)) {
       exit_code = WEXITSTATUS(status);
@@ -159,6 +158,7 @@ bool AsyncSubprocess::Start(const std::vector<std::string>& argv, const std::str
   close(stdin_pipe[0]);
   close(stdout_pipe[1]);
 
+  impl_->Close();
   impl_->pid.store(pid, std::memory_order_release);
   impl_->stdin_fd = stdin_pipe[1];
   impl_->stdout_fd = stdout_pipe[0];
@@ -178,6 +178,7 @@ bool AsyncSubprocess::Adopt(int stdin_fd, int stdout_fd,
   }
   util::SetNonBlocking(stdin_fd);
   util::SetNonBlocking(stdout_fd);
+  impl_->Close();
   impl_->stdin_fd = stdin_fd;
   impl_->stdout_fd = stdout_fd;
   impl_->controller = std::move(controller);

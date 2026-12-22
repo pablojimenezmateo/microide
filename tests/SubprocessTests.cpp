@@ -253,6 +253,14 @@ void TestAsyncSubprocessMovedFromAccessorsDoNotCrash() {
   moved.Shutdown();
 }
 
+void TestAsyncSubprocessKeepsWhatAnExitedChildSaidLast() {
+  platform::AsyncSubprocess process;
+  Expect(process.Start({"sh", "-c", "printf 'last words'"}), "the child starts");
+  Expect(WaitUntil([&]() { return !process.IsRunning(); }, std::chrono::seconds(30)), "the child exits");
+  Expect(process.Read(64, 0) == std::string("last words"), "asking whether it runs loses nothing it said");
+  Expect(!process.Read(64, 0).has_value(), "and then its output ends");
+}
+
 void TestAsyncSubprocessFinishLetsTheChildReadWhatWasWrittenLast() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path out = temp_dir.path() / "got";
@@ -957,6 +965,7 @@ void RegisterSubprocessTests(std::vector<TestCase>& tests) {
   AddTest(tests, "Subprocess/IgnoreBrokenPipeSignalPreventsCrash",
           TestIgnoreBrokenPipeSignalPreventsCrash);
   AddTest(tests, "Subprocess/ChildGetsDefaultSigpipe", TestSubprocessChildGetsDefaultSigpipe);
+  AddTest(tests, "AsyncSubprocess/KeepsWhatAnExitedChildSaidLast", TestAsyncSubprocessKeepsWhatAnExitedChildSaidLast);
   AddTest(tests, "AsyncSubprocess/FinishLetsTheChildReadWhatWasWrittenLast",
           TestAsyncSubprocessFinishLetsTheChildReadWhatWasWrittenLast);
   AddTest(tests, "AsyncSubprocess/ChildGetsDefaultSigpipe",
