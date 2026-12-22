@@ -256,15 +256,14 @@ std::size_t CountReviewedFiles(const CompareTabState& compare_tab,
   if (compare_tab.review_files.empty()) {
     return compare_tab.review_file_reviewed ? 1 : 0;
   }
-  std::size_t reviewed = 0;
-  for (std::size_t index = 0; index < compare_tab.review_files.size(); ++index) {
-    const bool own = index == compare_tab.review_file_index;
-    reviewed += (own ? compare_tab.review_file_reviewed
-                     : review_service.FileStatus(compare::BranchReviewStateQueryInput{
-                           .target = compare_tab.branch_target, .path = compare_tab.review_files[index]}) ==
-                           compare::BranchReviewMarkerStatus::Reviewed)
-                    ? 1
-                    : 0;
+  std::size_t reviewed = compare_tab.review_file_reviewed ? 1 : 0;
+  const compare::BranchReviewTargetState* target = review_service.FindTarget(compare_tab.branch_target);
+  if (target == nullptr) {
+    return reviewed;
+  }
+  for (const compare::BranchReviewFileReviewEntry& marked : target->reviewed_files) {
+    const std::optional<std::size_t> index = compare_tab.review_files.IndexOf(marked.path);
+    reviewed += index.has_value() && *index != compare_tab.review_file_index ? 1 : 0;
   }
   return reviewed;
 }
