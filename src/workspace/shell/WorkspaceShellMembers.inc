@@ -238,6 +238,7 @@
   };
   mutable PluginHoverCache plugin_hover_cache_;
   void KickOffPluginHover(const std::filesystem::path& path, std::size_t line, std::size_t column);
+  editor::TextViewport* ShownViewportOf(const std::filesystem::path& path);
   void KickOffLspHover(const std::filesystem::path& path, std::size_t line, std::size_t column);
 
   static const ActionSpec* FindActionByCommand(std::string_view command_name);
@@ -687,35 +688,12 @@
       const std::filesystem::path& path,
       EditorReloadEchoGuard echo_guard = EditorReloadEchoGuard::Check);
   std::optional<EditorHoverTarget> EditorHoverTargetAtPosition(float x, float y) const;
-  std::optional<EditorHoverTarget> DiagnosticHoverTargetAtPosition(float x, float y) const;
-  std::optional<EditorHoverTarget> DiagnosticHoverTargetForViewport(
-      const editor::TextViewport& viewport,
-      const TextGridInteractionLayout& interaction,
-      std::span<const editor::PublishedDiagnostic> diagnostics,
-      float x,
-      float y) const;
+  std::optional<HoverRow> HoverRowAtPosition(float x, float y) const;
+  std::optional<EditorHoverTarget> DiagnosticHoverTarget(const HoverRow& hover, float x, float y) const;
+  std::optional<EditorHoverTarget> PluginHoverTarget(const HoverRow& hover, float x) const;
+  std::optional<EditorHoverTarget> DebugValueHoverTarget(const HoverRow& hovered, float x) const;
   std::optional<editor::CodeLensDecoration> CodeLensAtPosition(float x, float y) const;
   std::optional<editor::CodeLensDecoration> AboveLensAtPosition(float x, float y) const;
-  std::optional<EditorHoverTarget> PluginHoverTargetAtPosition(float x, float y) const;
-  std::optional<EditorHoverTarget> PluginHoverTargetForViewport(
-      const editor::TextViewport& viewport,
-      const TextGridInteractionLayout& interaction,
-      float x,
-      float y) const;
-  std::optional<EditorHoverTarget> PluginHoverTargetForLine(
-      const std::filesystem::path& path,
-      std::string_view line,
-      std::size_t grid_row, std::size_t document_line,
-      std::size_t tab_size,
-      const TextGridInteractionLayout& interaction,
-      float x,
-      float y) const;
-  std::optional<EditorHoverTarget> DebugValueHoverTargetAtPosition(float x, float y) const;
-  std::optional<EditorHoverTarget> DebugValueHoverTargetForViewport(
-      const editor::TextViewport& viewport,
-      const TextGridInteractionLayout& interaction,
-      float x,
-      float y) const;
   std::optional<EditorHoverPopupLayout> ActiveEditorHoverPopupLayout() const;
   SDL_FRect EditorHoverPopupPrimaryActionHitRect(const EditorHoverPopupLayout& popup) const;
   bool EditorHoverPopupPrimaryActionHovered(float x, float y) const;
@@ -1122,6 +1100,7 @@
   Uint64 CaretBlinkIntervalMs() const;
   bool CaretPhaseDue() const;
   bool CaretVisibleNow() const;
+  TextInputVisual CaretVisualInPane(const editor::TextViewport& viewport, const SDL_FRect& pane) const;
   std::optional<SDL_FRect> ActiveEditorCaretRect(const WorkspaceLayout& layout) const;
   std::optional<SDL_FRect> ActiveTerminalCaretRect(const WorkspaceLayout& layout) const;
   std::optional<TextInputVisual> BuildCompareTextInputVisual(const SDL_FRect& editor_surface) const;

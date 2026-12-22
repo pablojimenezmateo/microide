@@ -19,6 +19,14 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Hovering works below a fold, on wrapped lines and beside inlay hints.** The
+  hover text, problems, debug values and code lenses belonged to another line
+  there. Hovering a file in the pane without the focus asks its language server.
+
+- **A click in an edited file lands where you click.** It was still moved by the
+  inlay hints that disappear while the file has unsaved changes, and suggestions
+  now open at the caret on a line with hints.
+
 - **A merge scrolls to the end of the longest side.** It stopped at the end of
   the result, so what the other side added below could not be seen.
 

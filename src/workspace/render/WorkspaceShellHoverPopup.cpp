@@ -26,7 +26,6 @@
 #include "workspace/lsp/LspProtocol.h"
 #include "workspace/lsp/LspViewportPositions.h"
 #include "workspace/HoverTextWrap.h"
-#include "workspace/render/EditorInteractionGrid.h"
 #include "workspace/render/RenderViewModelBuilder.h"
 #include "workspace/PopupFrame.h"
 #include "workspace/WorkspaceLayout.h"
@@ -516,22 +515,13 @@ void WorkspaceShell::UpdateEditorHover(float x, float y) {
     std::optional<SDL_FPoint> caret;
     if (viewport != nullptr && viewport == pin.viewport && viewport->cursor_line() == pin.line &&
         viewport->cursor_column() == pin.column && !pointer_moved) {
-      if (const std::optional<WorkspaceLayout> layout = CurrentWorkspaceLayout(); layout.has_value()) {
-        for (const EditorPaneLayout& pane : ComputeEditorPaneLayouts(*layout)) {
-          if (!pane.active) {
-            continue;
-          }
-          const TextGridInteractionLayout grid =
-              BuildEditorInteractionGrid(editor_text_renderer_, *viewport, pane.rect, LineNumbersEnabled());
-          const std::size_t row = viewport->VisualRowForLine(pin.line);
-          const std::size_t column = viewport->VisualColumnAt(pin.line, pin.column);
-          if (row >= grid.scroll_line && row < grid.scroll_line + grid.visible_rows &&
-              column >= grid.horizontal_scroll) {
-            caret = SDL_FPoint{
-                grid.text_x + (static_cast<float>(column - grid.horizontal_scroll) + 0.5f) * grid.char_width,
-                grid.first_line_y + (static_cast<float>(row - grid.scroll_line) + 0.5f) * grid.line_height};
-          }
-          break;
+      const std::size_t row = viewport->cursor_visual_row();
+      const bool on_screen = !ActiveTabIsEditor() || (row >= viewport->scroll_line() &&
+                                                      row < viewport->scroll_line() + viewport->visible_lines() &&
+                                                      viewport->cursor_visual_column() >= viewport->horizontal_scroll());
+      if (hovered_layout.has_value() && on_screen) {
+        if (const std::optional<SDL_FRect> area = ActiveEditorCaretRect(*hovered_layout); area.has_value()) {
+          caret = SDL_FPoint{area->x + 0.5f * area->w, area->y + 0.5f * area->h};
         }
       }
     }
@@ -636,8 +626,8 @@ void WorkspaceShell::KickOffLspHover(const std::filesystem::path& path, std::siz
     fail();
     return;
   }
-  editor::TextViewport* viewport = ActiveEditorViewport();
-  if (viewport == nullptr || viewport->path() != path) {
+  editor::TextViewport* viewport = ShownViewportOf(path);
+  if (viewport == nullptr) {
     fail();
     return;
   }

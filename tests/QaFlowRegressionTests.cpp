@@ -7476,6 +7476,115 @@ void TestHoverUnderAStickyBandResolvesThePointersLine() {
              std::to_string(TestAccess::HoverCacheLineForTesting(fixture.shell)));
 }
 
+struct ShownRow {
+  float x_of_first_column = 0.0f;
+  float middle_y = 0.0f;
+  float char_width = 0.0f;
+};
+
+ShownRow ShownRowOfLine(FlowFixture& fixture, std::int64_t line) {
+  fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+  (void)fixture.shell.ConsumePendingRenderInvalidation();
+  const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+  const util::JsonValue& pane = ui["editors"][std::size_t{0}];
+  for (const util::JsonValue& row : pane["rows"].AsArray()) {
+    if (row["line"].AsInt() == line) {
+      return ShownRow{.x_of_first_column = static_cast<float>(pane["textX"].AsDouble()),
+                      .middle_y = static_cast<float>(row["y"].AsDouble() + 0.5 * pane["lineHeight"].AsDouble()),
+                      .char_width = static_cast<float>(pane["charWidth"].AsDouble())};
+    }
+  }
+  Expect(false, "line " + std::to_string(line) + " is on screen");
+  return {};
+}
+
+void PublishProblem(FlowFixture& fixture, std::size_t line, std::size_t start, std::size_t end) {
+  Expect(TestAccess::SetDiagnosticsForTest(
+             fixture.shell, fixture.file,
+             {editor::Diagnostic{.range = {.start = {line, start}, .end = {line, end}},
+                                 .severity = editor::DiagnosticSeverity::Error,
+                                 .message = "the problem"}}),
+         "the problem is published");
+}
+
+bool ProblemAtColumn(FlowFixture& fixture, const ShownRow& row, float column) {
+  const auto target = TestAccess::EditorHoverTargetAtPosition(
+      fixture.shell, row.x_of_first_column + (column + 0.5f) * row.char_width, row.middle_y);
+  return target.has_value() && target->diagnostic.has_value();
+}
+
+constexpr std::string_view kFoldableText = "int f() {\n  int a;\n  int b;\n  int c;\n}\nint wanted;\nint other;\n";
+
+void TestHoverBelowAFoldReadsTheLineUnderThePointer() {
+  FlowFixture fixture("fold.c", std::string(kFoldableText));
+  PublishProblem(fixture, 5, 4, 10);
+  TestAccess::ActiveEditor(fixture.shell).MoveCursorTo(0, 0);
+  Expect(ProblemAtColumn(fixture, ShownRowOfLine(fixture, 6), 5.0f), "the problem is found with nothing folded");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "fold"), "the function folds");
+  const ShownRow row = ShownRowOfLine(fixture, 6);
+  Expect(ProblemAtColumn(fixture, row, 5.0f), "the problem is found on its own line below the fold");
+  (void)DispatchEvents(fixture.shell,
+                       {MouseMotionEvent(row.x_of_first_column + 12.5f * row.char_width, row.middle_y)});
+  (void)DispatchEvents(fixture.shell,
+                       {MouseMotionEvent(row.x_of_first_column + 5.5f * row.char_width, row.middle_y)});
+  Expect(TestAccess::HoverCacheLineForTesting(fixture.shell) == 6,
+         "the hover asks about line 6, not " + std::to_string(TestAccess::HoverCacheLineForTesting(fixture.shell)));
+}
+
+void TestHoverOnAWrappedLineReadsTheRowUnderThePointer() {
+  FlowFixture fixture("wrap.txt", std::string(600, 'x') + "\nsecond wanted\n");
+  TestAccess::ActiveEditor(fixture.shell).SetSoftWrap(true);
+  PublishProblem(fixture, 1, 7, 13);
+  Expect(ProblemAtColumn(fixture, ShownRowOfLine(fixture, 2), 8.0f),
+         "the problem is found on the line below the wrapped one");
+}
+
+void TestHoverAndClicksFollowInlayHints() {
+  FlowFixture fixture("hint.c", "call(value);\nint x;\n");
+  editor::PluginDecorationData data;
+  data.inline_texts.push_back(editor::InlineTextDecoration{.line = 0, .anchor_column = 5, .text = "name: "});
+  TestAccess::PublishPluginDecorationsForTest(fixture.shell, "qa", fixture.file, std::move(data));
+  PublishProblem(fixture, 0, 5, 10);
+  const ShownRow row = ShownRowOfLine(fixture, 1);
+  constexpr float hint = 6.0f;
+  Expect(ProblemAtColumn(fixture, row, 9.0f + hint), "the problem is found where its last letter is drawn");
+  TestAccess::ActiveEditor(fixture.shell).MoveCursorTo(0, 9);
+  const auto caret = TestAccess::ActiveTextInputArea(fixture.shell);
+  Expect(caret.has_value() && std::fabs(caret->x - (row.x_of_first_column + (9.0f + hint) * row.char_width)) < 1.0f,
+         "a popup at the caret opens where the caret is drawn");
+
+  TestAccess::ActiveEditor(fixture.shell).MoveCursorTo(1, 0);
+  (void)DispatchEvents(fixture.shell, {TextInputEvent("y")});
+  const ShownRow edited = ShownRowOfLine(fixture, 1);
+  Expect(ProblemAtColumn(fixture, edited, 9.0f), "with the hints gone the problem is where the text is");
+  const float x = edited.x_of_first_column + 10.0f * edited.char_width;
+  (void)DispatchEvents(fixture.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x, edited.middle_y),
+                                       MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, x, edited.middle_y)});
+  const editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+  Expect(viewport.cursor_line() == 0 && viewport.cursor_column() == 10,
+         "a click in an edited file ignores the hints it no longer shows: column " +
+             std::to_string(viewport.cursor_column()));
+}
+
+void TestACodeLensBelowAFoldTakesItsClick() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("lens.c", std::string(kFoldableText));
+  editor::PluginDecorationData lenses;
+  lenses.code_lenses.push_back(editor::CodeLensDecoration{.line = 5, .text = "2 uses", .command = "refs.show"});
+  TestAccess::PublishPluginDecorationsForTest(fixture.shell, "qa", fixture.file, std::move(lenses));
+  TestAccess::ActiveEditor(fixture.shell).MoveCursorTo(0, 0);
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "fold"), "the function folds");
+  const ShownRow row = ShownRowOfLine(fixture, 6);
+  const std::optional<SDL_FRect> lens = fixture.ElementRect("button:lens/2 uses");
+  Expect(lens.has_value() && lens->y <= row.middle_y && row.middle_y < lens->y + lens->h,
+         "the lens is listed on the row that shows it");
+  Expect(lens.has_value() &&
+             TestAccess::CodeLensAtPosition(fixture.shell, lens->x + 0.5f * lens->w, row.middle_y).has_value(),
+         "the lens is under the pointer where it is drawn");
+}
+
 void TestTypingUnderAStickyBandRepaintsTheTypedRow() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -13031,6 +13140,10 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestTypingPastTheViewsEdgeRepaintsTheBarNotThePane);
   AddTest(tests, "QaFlowRegression/TypingOffAWordRepaintsItsOccurrences",
           TestTypingOffAWordRepaintsItsOccurrences);
+  AddTest(tests, "QaFlowRegression/HoverBelowAFoldReadsTheLineUnderThePointer", TestHoverBelowAFoldReadsTheLineUnderThePointer);
+  AddTest(tests, "QaFlowRegression/HoverOnAWrappedLineReadsTheRowUnderThePointer", TestHoverOnAWrappedLineReadsTheRowUnderThePointer);
+  AddTest(tests, "QaFlowRegression/HoverAndClicksFollowInlayHints", TestHoverAndClicksFollowInlayHints);
+  AddTest(tests, "QaFlowRegression/ACodeLensBelowAFoldTakesItsClick", TestACodeLensBelowAFoldTakesItsClick);
   AddTest(tests, "QaFlowRegression/HoverUnderAStickyBandResolvesThePointersLine",
           TestHoverUnderAStickyBandResolvesThePointersLine);
   AddTest(tests, "QaFlowRegression/MergeToolbarHoverRepaintsTheButton",

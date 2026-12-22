@@ -811,6 +811,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/render/RenderViewModelBuilderSettings.cpp
   src/workspace/render/TerminalRowPaint.cpp
   src/workspace/render/WorkspaceShellHoverPopup.cpp
+  src/workspace/render/EditorTextRow.cpp
   src/workspace/render/WorkspaceShellHoverTargets.cpp
   src/workspace/persistence/WorkspacePersistenceCoordinator.cpp
   src/workspace/shell/WorkspaceShellPlugins.cpp

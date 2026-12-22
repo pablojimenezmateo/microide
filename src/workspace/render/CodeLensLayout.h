@@ -12,50 +12,40 @@
 #include "editor/PluginDecorationStore.h"
 #include "editor/TextViewport.h"
 #include "render/TextRenderer.h"
-#include "workspace/WorkspaceLayout.h"
+#include "workspace/render/EditorTextRow.h"
 
 namespace microide::workspace {
 
 template <typename Emit>
 void ForEachLineCodeLens(const render::TextRenderer& text_renderer,
                          const editor::TextViewport& viewport,
-                         const TextGridInteractionLayout& interaction,
+                         const SDL_FRect& pane,
                          const editor::FileDecorations& decorations,
-                         std::size_t line_index,
+                         const EditorTextRow& row,
                          std::vector<editor::EolDecorationSegment>& segments_scratch,
                          Emit&& emit) {
-  if (line_index >= viewport.lines().size()) {
+  const auto line = static_cast<std::uint32_t>(row.line);
+  const std::span<const editor::CodeLensDecoration> code_lenses = decorations.CodeLensesForLine(line);
+  if (code_lenses.empty() || (viewport.soft_wrap() && row.first_column != 0)) {
     return;
   }
-  const std::span<const editor::CodeLensDecoration> code_lenses =
-      decorations.CodeLensesForLine(static_cast<std::uint32_t>(line_index));
-  if (code_lenses.empty()) {
-    return;
-  }
-  const std::span<const editor::InlineTextDecoration> inline_texts =
-      decorations.InlineTextsForLine(static_cast<std::uint32_t>(line_index));
-  const float line_y = interaction.first_line_y +
-                       static_cast<float>(line_index - interaction.scroll_line) * interaction.line_height;
-  const std::size_t inlay_total_cells =
-      viewport.soft_wrap()
-          ? 0
-          : editor::InlayLineTotalCells(inline_texts, text_renderer, text_renderer.CharWidth());
-  const float anchor_x =
-      interaction.text_x +
-      static_cast<float>(viewport.VisibleLineLayout(line_index).visual_columns + inlay_total_cells) *
-          text_renderer.CharWidth();
-  const float right_limit = interaction.rect.x + interaction.rect.w - 12.0f;
+  const std::span<const editor::InlineTextDecoration> inline_texts = decorations.InlineTextsForLine(line);
+  const std::size_t line_cells =
+      viewport.soft_wrap() ? viewport.LogicalLineVisualWidth(row.line)
+                           : viewport.VisibleLineLayoutRef(row.line).visual_columns +
+                                 editor::InlayLineTotalCells(inline_texts, text_renderer, row.char_width);
+  const float anchor_x = row.text_x + static_cast<float>(line_cells) * row.char_width;
+  const float right_limit = pane.x + pane.w - 12.0f;
   segments_scratch.clear();
-  editor::BuildEolDecorationSegments(text_renderer, inline_texts, code_lenses, anchor_x, line_y,
-                                     interaction.line_height, right_limit, segments_scratch);
+  editor::BuildEolDecorationSegments(text_renderer, inline_texts, code_lenses, anchor_x, row.top, row.line_height,
+                                     right_limit, segments_scratch);
   for (const editor::EolDecorationSegment& segment : segments_scratch) {
     if (segment.kind != editor::EolDecorationSegment::Kind::CodeLens ||
         !code_lenses[segment.index].activatable()) {
       continue;
     }
     SDL_FRect shown{};
-    if (SDL_GetRectIntersectionFloat(&segment.rect, &interaction.rect, &shown) && shown.w > 0.0f &&
-        shown.h > 0.0f) {
+    if (SDL_GetRectIntersectionFloat(&segment.rect, &pane, &shown) && shown.w > 0.0f && shown.h > 0.0f) {
       emit(code_lenses[segment.index], shown);
     }
   }

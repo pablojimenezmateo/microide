@@ -2216,6 +2216,15 @@ return ide.plugin({
   WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
   Expect(WorkspaceShellTestAccess::HoverCacheContentForTesting(shell) == "fresh",
          "the current cell's own hover reply should still resolve it");
+
+  Expect(WorkspaceShellTestAccess::SplitEditorGroup(shell, microide::workspace::EditorSplitOrientation::Vertical),
+         "the editor splits");
+  const std::filesystem::path other = py_file.parent_path() / "other.py";
+  WriteFile(other, "other = 1\n");
+  WorkspaceShellTestAccess::OpenFile(shell, other);
+  WorkspaceShellTestAccess::BeginLspHoverForTesting(shell, py_file, 1, 1);
+  WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+  Expect(parked.size() == 3, "a hover over the pane without the focus asks the server too");
 }
 
 void TestWorkspaceShellFormatDocumentAppliesLspEdits() {
@@ -6008,6 +6017,8 @@ void TestWorkspaceShellRepoEslintPluginPublishesDiagnosticsOnSave() {
   Expect(broken_diagnostics->front().message == "Unexpected broken token (no-broken)",
          "ESLint plugin diagnostics should preserve the formatter message and rule id");
 
+  SoftwareCanvas canvas{1280, 720};
+  shell.Render(canvas.renderer(), 1280, 720);
   const auto metrics = WorkspaceShellTestAccess::ActiveEditorMetrics(shell);
   const float hover_x =
       metrics.text_x + WorkspaceShellTestAccess::TextCharWidth(shell) * 1.0f;

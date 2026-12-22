@@ -264,9 +264,7 @@ struct HoverPopupViewModel {
 };
 
 struct HoverTargetsViewModel {
-  bool hover_enabled = false;
   const editor::DiagnosticsStore* diagnostics_store = nullptr;
-  const editor::PluginDecorationStore* decoration_store = nullptr;
   const DebugExecutionView* debug_execution = nullptr;
   const DebugHoverModel* debug_hover = nullptr;
 };

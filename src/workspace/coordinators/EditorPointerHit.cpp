@@ -45,6 +45,14 @@ editor::InsetGapOptions PointerInsetGapOptions(const ProjectWorkspaceState& stat
 
 }
 
+const editor::FileDecorations* DrawnEditorDecorations(const ProjectWorkspaceState& state,
+                                                      const editor::TextViewport& viewport) {
+  const auto* presentation = state.plugin_presentation_if_present();
+  return presentation != nullptr && !viewport.dirty() && !viewport.path().empty()
+             ? presentation->decorations.FindByPathKey(viewport.path_key())
+             : nullptr;
+}
+
 void VisibleRowTops(const ProjectWorkspaceState& state, const editor::TextViewport& viewport,
                     const editor::EditorViewMetrics& metrics,
                     const SettingValueGetter& get_setting_value, std::vector<float>& out_tops) {
@@ -87,11 +95,7 @@ int CorrectClickVisualColumnForInlay(const editor::TextViewport& viewport,
       visual_row >= viewport.visual_line_count()) {
     return display_visual_column;
   }
-  const auto* pres = state.plugin_presentation_if_present();
-  if (pres == nullptr) {
-    return display_visual_column;
-  }
-  const editor::FileDecorations* file_dec = pres->decorations.FindByPath(viewport.path());
+  const editor::FileDecorations* file_dec = DrawnEditorDecorations(state, viewport);
   if (file_dec == nullptr) {
     return display_visual_column;
   }

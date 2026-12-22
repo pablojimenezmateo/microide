@@ -169,6 +169,13 @@ std::optional<SDL_FRect> WorkspaceShell::CurrentCaretDirtyRect() const {
   return std::nullopt;
 }
 
+TextInputVisual WorkspaceShell::CaretVisualInPane(const editor::TextViewport& viewport, const SDL_FRect& pane) const {
+  return EditorCaretVisual(
+      editor_text_renderer_, context_.current_project_state,
+      [this](std::string_view id) { return GetSettingValue(id); }, viewport, pane, LineNumbersEnabled(),
+      theme_.text_primary, theme_.row_highlight);
+}
+
 std::optional<SDL_FRect> WorkspaceShell::ActiveEditorCaretRect(
     const WorkspaceLayout& layout) const {
   if (ActiveTabIsCompare()) {
@@ -192,7 +199,7 @@ std::optional<SDL_FRect> WorkspaceShell::ActiveEditorCaretRect(
   if (viewport == nullptr || viewport->is_placeholder()) {
     return pane_it->rect;
   }
-  return EditorCaretVisual(editor_text_renderer_, *viewport, pane_it->rect, LineNumbersEnabled(), {}, {}).area;
+  return CaretVisualInPane(*viewport, pane_it->rect).area;
 }
 
 std::optional<SDL_FRect> WorkspaceShell::ActiveTerminalCaretRect(

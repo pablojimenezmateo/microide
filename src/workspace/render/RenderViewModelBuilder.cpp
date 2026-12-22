@@ -1652,11 +1652,8 @@ HoverPopupViewModel RenderViewModelBuilder::BuildHoverPopup(bool has_active_targ
 }
 
 HoverTargetsViewModel RenderViewModelBuilder::BuildHoverTargets(bool debug_hover_enabled) const {
-  const auto* pres = context_.current_project_state.plugin_presentation_if_present();
   return HoverTargetsViewModel{
-      .hover_enabled = true,
       .diagnostics_store = &context_.current_project_state.diagnostics_store,
-      .decoration_store = pres != nullptr ? &pres->decorations : nullptr,
       .debug_execution =
           debug_hover_enabled ? &context_.current_project_state.debug_execution : nullptr,
       .debug_hover = debug_hover_enabled ? &context_.current_project_state.debug_hover : nullptr,

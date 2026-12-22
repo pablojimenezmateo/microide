@@ -34,7 +34,6 @@
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/render/CodeLensLayout.h"
 #include "workspace/render/CompareMergeRender.h"
-#include "workspace/render/EditorInteractionGrid.h"
 #include "workspace/render/DiffDividerGeometry.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
 #include "workspace/actions/WorkspaceActionServices.h"
@@ -869,26 +868,27 @@ void WorkspaceShell::ControlUiButtons(const WorkspaceLayout& layout, ControlUiEl
       }
     }
   }
-  if (const editor::PluginDecorationStore* store =
-          RenderViewModelBuilder(context_).BuildHoverTargets().decoration_store;
-      store != nullptr && ActiveTabIsEditor()) {
-    const bool line_numbers = SettingFlagEnabled(GetSettingValue("editor.line_numbers"), true);
+  if (!SettingFlagEnabled(GetSettingValue("plugins.code_lens_above"))) {
     std::vector<editor::EolDecorationSegment> segments;
+    std::vector<float> row_tops;
     for (const EditorPaneLayout& pane : ComputeEditorPaneLayouts(layout)) {
       const editor::TextViewport* viewport = ViewportForPane(pane);
-      if (viewport == nullptr || viewport->is_placeholder() || viewport->path().empty() || viewport->dirty()) {
-        continue;
-      }
-      const editor::FileDecorations* decorations = store->FindByPathKey(viewport->path_key());
+      const editor::FileDecorations* decorations =
+          viewport != nullptr ? DrawnEditorDecorations(context_.current_project_state, *viewport) : nullptr;
       if (decorations == nullptr) {
         continue;
       }
-      const TextGridInteractionLayout grid =
-          BuildEditorInteractionGrid(editor_text_renderer_, *viewport, pane.rect, line_numbers);
-      for (std::size_t row = 0; row < grid.visible_rows; ++row) {
-        const std::size_t line = grid.scroll_line + row;
-        ForEachLineCodeLens(editor_text_renderer_, *viewport, grid, *decorations, line, segments,
-                            [&](const editor::CodeLensDecoration& lens, const SDL_FRect& rect) {
+      const editor::EditorViewMetrics metrics = editor::EditorViewRenderer::ComputeMetrics(
+          editor_text_renderer_, *viewport, pane.rect, viewport->sticky_band_rows(), LineNumbersEnabled());
+      VisibleRowTops(
+          context_.current_project_state, *viewport, metrics,
+          [this](std::string_view id) { return GetSettingValue(id); }, row_tops);
+      for (std::size_t row = 0; row < row_tops.size() && viewport->scroll_line() + row < viewport->visual_line_count();
+           ++row) {
+        ForEachLineCodeLens(editor_text_renderer_, *viewport, pane.rect, *decorations,
+                            PlaceEditorTextRow(editor_text_renderer_, *viewport, metrics, decorations,
+                                               viewport->scroll_line() + row, row_tops[row]),
+                            segments, [&](const editor::CodeLensDecoration& lens, const SDL_FRect& rect) {
                               AddControlUiElement(out, kButton, "lens/" + lens.text, rect, lens.text);
                             });
       }

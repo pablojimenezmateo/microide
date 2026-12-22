@@ -12,6 +12,7 @@
 namespace microide::editor {
 class TextViewport;
 struct EditorViewMetrics;
+struct FileDecorations;
 }
 
 namespace microide::render {
@@ -23,6 +24,9 @@ namespace microide::workspace {
 struct ProjectWorkspaceState;
 
 using SettingValueGetter = std::function<std::optional<std::string>(std::string_view)>;
+
+const editor::FileDecorations* DrawnEditorDecorations(const ProjectWorkspaceState& state,
+                                                      const editor::TextViewport& viewport);
 
 void VisibleRowTops(const ProjectWorkspaceState& state, const editor::TextViewport& viewport,
                     const editor::EditorViewMetrics& metrics,

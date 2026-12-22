@@ -164,6 +164,8 @@ class SidebarMouseCoordinator;
 class PanelMouseCoordinator;
 class DebugPaneMouseCoordinator;
 
+struct HoverRow;
+
 struct BreadcrumbLabelCache {
   bool valid = false;
   int mode = 0;

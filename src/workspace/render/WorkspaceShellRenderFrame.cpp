@@ -1,4 +1,5 @@
 #include "render/SurfacePrimitives.h"
+#include "workspace/coordinators/EditorPointerHit.h"
 #include "workspace/markdown/MarkdownViewFrame.h"
 #include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/UiMetrics.h"
@@ -1002,7 +1003,6 @@ struct WorkspaceShell::EditorPanesPass {
   std::size_t focused_group = 0;
   PaintFingerprint settings;
   bool debug_enabled = false;
-  bool insets_possible = false;
   bool find_shown = false;
   const BufferSearchState* buffer_search = nullptr;
   bool fold_enabled = false;
@@ -1125,7 +1125,6 @@ void WorkspaceShell::PrepareEditorPaneUnits(FramePrepPass& pass) {
       .focused_group = focused_group,
       .settings = settings,
       .debug_enabled = debug_enabled,
-      .insets_possible = insets_possible,
       .find_shown = find_shown,
       .buffer_search = &buffer_search,
       .fold_enabled = fold_enabled,
@@ -1507,7 +1506,6 @@ void WorkspaceShell::FillEditorPanePaint(FramePrepPass& pass, EditorPanesPass& p
   const auto setting = [this](std::string_view id, bool default_value) {
     return SettingFlagEnabled(GetSettingValue(id), default_value);
   };
-  const bool insets_possible = panes.insets_possible;
   const BufferSearchState& buffer_search = *panes.buffer_search;
   const bool find_shown = panes.find_shown;
   const bool fold_enabled = panes.fold_enabled;
@@ -1587,10 +1585,7 @@ void WorkspaceShell::FillEditorPanePaint(FramePrepPass& pass, EditorPanesPass& p
           std::span<const editor::PublishedDiagnostic>(*published), min_severity, paint.filtered_diagnostics);
     }
   }
-  paint.decorations =
-      !viewport.dirty() && !viewport.path().empty() && insets_possible
-          ? project_state.plugin_presentation_if_present()->decorations.FindByPathKey(viewport.path_key())
-          : nullptr;
+  paint.decorations = DrawnEditorDecorations(project_state, viewport);
   const std::optional<editor::EditorBlameOverlay>& blame = editor_blame_overlay_service_.VisibleOverlay();
   paint.blame = pane.active && blame.has_value() ? &*blame : nullptr;
   paint.blame_source = pane.active ? &blame : nullptr;
@@ -1620,7 +1615,6 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
     return SettingFlagEnabled(GetSettingValue(id), default_value);
   };
   const bool debug_enabled = panes.debug_enabled;
-  const bool insets_possible = panes.insets_possible;
   const BufferSearchState& buffer_search = *panes.buffer_search;
   const bool find_shown = panes.find_shown;
   const bool focused = gi == focused_group;
@@ -1635,10 +1629,7 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
   const PreparedFrameState::EditorPanePaint& paint = frame_state_.editor_pane_paint[gi];
   const editor::EditorViewMetrics& metrics = frame_state_.pane_metrics[gi];
   const editor::FoldingModel* folds = setting("editor.fold.enabled", true) ? GroupFoldingModelPtr(group) : nullptr;
-  const editor::FileDecorations* decorations =
-      !viewport->dirty() && !viewport->path().empty() && insets_possible
-          ? project_state.plugin_presentation_if_present()->decorations.FindByPathKey(viewport->path_key())
-          : nullptr;
+  const editor::FileDecorations* decorations = DrawnEditorDecorations(project_state, *viewport);
   PaintFingerprint pane_key;
   pane_key.Add(settings.value())
       .Add(pane.rect)

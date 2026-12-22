@@ -8,6 +8,7 @@
 #include <string>
 #include <utility>
 
+#include "workspace/coordinators/EditorPointerHit.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/state/WorkspaceTextInputState.h"
 
@@ -53,9 +54,10 @@ inline TextInputVisual CaretTextInputVisual(const TextGridInteractionLayout& gri
   };
 }
 
-TextInputVisual EditorCaretVisual(const render::TextRenderer& editor_text, const editor::TextViewport& viewport,
-                                  const SDL_FRect& pane, bool line_numbers, SDL_Color foreground,
-                                  SDL_Color background);
+TextInputVisual EditorCaretVisual(const render::TextRenderer& editor_text, const ProjectWorkspaceState& state,
+                                  const SettingValueGetter& get_setting_value,
+                                  const editor::TextViewport& viewport, const SDL_FRect& pane, bool line_numbers,
+                                  SDL_Color foreground, SDL_Color background);
 SDL_FRect CaretRectAt(SDL_FRect caret, const editor::TextViewport& viewport, const editor::TextPosition& at,
                       float char_width);
 

@@ -110,8 +110,7 @@ std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildActiveTextIn
       if (viewport == nullptr) {
         return std::nullopt;
       }
-      return EditorCaretVisual(editor_text_renderer_, *viewport, *active_editor_pane_rect, LineNumbersEnabled(),
-                               theme_.text_primary, theme_.row_highlight);
+      return CaretVisualInPane(*viewport, *active_editor_pane_rect);
     }
     case TextInputSurface::PromptInput: {
       const SDL_FRect input_rect = PromptGeometry(layout).input;
