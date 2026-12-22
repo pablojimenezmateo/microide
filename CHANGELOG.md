@@ -28,6 +28,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Quitting asks before it drops an edit the session cannot keep.** Unsaved text
   comes back at the next start, but a file over 64 MB is left out of what is
   stored, and a full disk stores nothing: both were lost without a question.
+- **A variable set to a new value shows its new children.** After an empty list
+  was set to a full one it could not be expanded.
 - **A breakpoint change reaches every debug session.** Only the active one heard
   of it, and the others stopped at the old places.
 - **A second Stop ends a program that ignores the first.** Every Stop asked it

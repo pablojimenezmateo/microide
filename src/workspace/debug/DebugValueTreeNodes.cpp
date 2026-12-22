@@ -155,6 +155,12 @@ bool DebugValueTree::RebindReference(Node& node, int new_reference) {
   }
   node.children.clear();
   node.children_loaded = false;
+  node.fetching = false;
+  node.more_available = false;
+  node.load_error = false;
+  node.loaded_count = 0;
+  node.total_count = 0;
+  node.total_known = false;
   node.expanded = false;
   if (node.variables_reference > 0) {
     reference_to_node_.try_emplace(node.variables_reference, node.id);

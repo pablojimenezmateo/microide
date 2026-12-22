@@ -2148,6 +2148,30 @@ void TestASessionThatEndsByItselfLeavesNoVerification() {
          "no breakpoint keeps an answer of the adapter that is gone");
 }
 
+void TestDebugValueTreeLoadsTheChildrenOfAValueSetInPlace() {
+  constexpr int kPage = DebugValueTree::kChildPageSize;
+  const auto scope_with = [](codec::DapVariable variable) {
+    DebugVariablesModel model;
+    model.BeginFrame(1);
+    model.ApplyScopes({codec::DapScope{.name = "Registers", .variables_reference = 1000}});
+    model.ToggleRow(0);
+    (void)model.ApplyVariables(1000, {std::move(variable)}, 0);
+    return model;
+  };
+  DebugVariablesModel emptied = scope_with(
+      {.name = "v", .value = "[]", .variables_reference = 10, .count_reported = true});
+  emptied.ApplySetVariable(emptied.Rows()[1].node_id, {.value = "[1]", .variables_reference = 11});
+  const DebugValueTree::ChildFetch filled = emptied.ToggleRow(1);
+  Expect(filled.reference == 11 && filled.start == 0 && filled.count == kPage,
+         "an empty list set to a full one asks for its children");
+
+  DebugVariablesModel loading = scope_with({.name = "v", .value = "{...}", .variables_reference = 20});
+  Expect(loading.ToggleRow(1).reference == 20, "expanding asks for the children");
+  loading.ApplySetVariable(loading.Rows()[1].node_id, {.value = "{...}", .variables_reference = 21});
+  Expect(loading.ToggleRow(1).reference == 21,
+         "a value set while its old children were loading asks for its new ones");
+}
+
 void TestDebugManagerMultipleConcurrentSessions() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
@@ -3193,6 +3217,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestABreakpointChangeReachesEverySession);
   AddTest(tests, "DebugService/ASessionThatEndsByItselfLeavesNoVerification",
           TestASessionThatEndsByItselfLeavesNoVerification);
+  AddTest(tests, "DebugService/DebugValueTreeLoadsTheChildrenOfAValueSetInPlace",
+          TestDebugValueTreeLoadsTheChildrenOfAValueSetInPlace);
   AddTest(tests, "DebugService/ManagerReplaceActiveSession",
           TestDebugManagerReplaceActiveSession);
 }
