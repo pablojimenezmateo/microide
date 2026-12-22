@@ -3,6 +3,7 @@
 #include "support/NotesHubSession.h"
 
 #include "persistence/PersistedRecordWriter.h"
+#include "platform/Trash.h"
 #include "project/NoteHistory.h"
 #include "project/NoteReminderFiles.h"
 #include "project/NotesSyncPolicy.h"
@@ -41,7 +42,7 @@ struct Machine {
   std::vector<std::pair<std::string, std::string>> kept_twice;
 
   void Link() {
-    session.Link(notes::NotesSyncOptions(name, session.notes),
+    session.Link(notes::NotesSyncOptions(name, session.notes, platform::SystemTrashFolder()),
                  remote::MirrorSyncEngine::Callbacks{
                      .changed = {},
                      .materialized = {},
@@ -569,7 +570,7 @@ void TestAHubListingItsSyncFolderIsRefused() {
   WriteFile(session.HubNote(".sync/state"), "the hub's own sync state");
   WriteFile(session.HubNote("plan.md"), "plan\n");
   session.served_as_project = session.hub;
-  session.Link(notes::NotesSyncOptions("laptop", session.notes));
+  session.Link(notes::NotesSyncOptions("laptop", session.notes, platform::SystemTrashFolder()));
   Expect(Holds(session.Note("plan.md"), "plan\n"), "the hub's notes arrive");
   Expect(ReadFile(session.Note(".sync/state")) != "the hub's own sync state",
          "nothing the hub lists under .sync is written here");
@@ -664,7 +665,7 @@ void TestAnUnpushedEditFollowsARenameOnTheHub() {
   laptop.session.Disconnect();
   laptop.Write("Work/todo.md", "todo, edited offline\n");
   std::filesystem::rename(laptop.session.HubNote("Work"), laptop.session.HubNote("Job"));
-  laptop.session.Connect(notes::NotesSyncOptions("laptop", laptop.session.notes));
+  laptop.session.Connect(notes::NotesSyncOptions("laptop", laptop.session.notes, platform::SystemTrashFolder()));
   laptop.session.engine->LoadStore();
   laptop.session.engine->NotifyLocalWrite("Work/todo.md");
   laptop.session.engine->Flush();

@@ -3,6 +3,8 @@
 #include "support/JoinArgv.h"
 #include "support/StoppedProcess.h"
 #include "RemoteServerTestSupport.h"
+#include "support/LocalStreamHost.h"
+#include "support/NotesHubSessionConfig.h"
 
 #include "project/NotesLibrary.h"
 #include "platform/HostPlatform.h"
@@ -11,6 +13,7 @@
 #include "project/remote/NotesSyncLink.h"
 #include "project/remote/RemoteManifest.h"
 #include "project/remote/RemoteServerClient.h"
+#include "project/remote/RemoteServerCommand.h"
 #include "project/remote/RemoteServerPaths.h"
 #include "support/TestPaths.h"
 #include "util/PosixFd.h"
@@ -40,21 +43,27 @@ using namespace std::chrono_literals;
 struct LinkedMachine : FakeSshHost {
   TemporaryDirectory local;
   std::filesystem::path notes = local.path() / "notes";
+  std::filesystem::path trash = local.path() / "trash";
   std::filesystem::path hub = MakeNotesHub();
   std::atomic<int> changes{0};
   std::unique_ptr<NotesSyncLink> link;
 
   LinkedMachine() { std::filesystem::create_directories(notes); }
 
-  NotesSyncLink::Config Config() const {
+  remote::RemoteHostSession::Config Session() const { return NotesHubSessionConfig(*this); }
+
+  NotesSyncLink::Config Config() const { return Config(Session()); }
+
+  NotesSyncLink::Config Config(remote::RemoteHostSession::Config session) const {
+    return Config(session.target.Display(), remote::NotesHubOverHostSession(std::move(session)));
+  }
+
+  NotesSyncLink::Config Config(std::string host, remote::NotesHubConnector connect_hub) const {
     NotesSyncLink::Config config;
-    config.session.target = *remote::ParseRemoteHostTarget("dev@fake-host", nullptr);
-    config.session.ssh = SshArgv();
-    config.session.control_dir = dir.scratch() / "c";
-    config.session.server_binary = [](std::string_view) { return std::filesystem::path(ServerBinary()); };
-    config.session.release = "test";
-    config.session.min_backoff = 50ms;
+    config.host = std::move(host);
+    config.connect_hub = std::move(connect_hub);
     config.notes = notes;
+    config.trash = trash;
     config.machine_name = "laptop";
     config.machine_id = [] { return platform::MachineId(); };
     config.push_delay = 300ms;
@@ -107,6 +116,79 @@ void TestLinkingPushesTheMachinesNotes() {
   Expect(WaitUntil([&]() { return std::filesystem::exists(machine.hub / "Work" / "plan.md"); }, 10s),
          "the machine's note reaches the hub");
   Expect(machine.changes.load() > 0, "the link reported its changes");
+}
+
+struct PhoneLink {
+  LocalStreamHost host;
+  TemporaryDirectory phone;
+  std::filesystem::path hub = host.fake.MakeNotesHub();
+  std::filesystem::path notes = phone.path() / "notes";
+  std::filesystem::path trash = phone.path() / "recently-deleted";
+  std::unique_ptr<NotesSyncLink> link;
+
+  PhoneLink() { std::filesystem::create_directories(notes); }
+
+  void Start() {
+    remote::RemoteStreamLink::Config stream = host.Config();
+    stream.hello = remote::MobileHello("test");
+    stream.opener = [open = std::move(stream.opener)](std::string_view,
+                                                      const std::shared_ptr<remote::StreamCancel>& cancel) {
+      return open(remote::ServerChainCommand("attach --scope background"), cancel);
+    };
+    link = std::make_unique<NotesSyncLink>(
+        NotesSyncLink::Config{.host = "desk",
+                              .connect_hub = remote::NotesHubOverStream(std::move(stream)),
+                              .notes = notes,
+                              .trash = trash,
+                              .machine_name = "phone",
+                              .push_delay = 50ms},
+        NotesSyncLink::Callbacks{});
+    link->Start();
+  }
+
+  bool Reaches(NotesSyncLink::State state) const {
+    return WaitUntil([&] { return link->status().state == state; }, 20s);
+  }
+  std::string Describe() const {
+    const NotesSyncLink::Status status = link->status();
+    return "state " + std::to_string(static_cast<int>(status.state)) + ": " + status.reason + status.trash_error;
+  }
+};
+
+void TestAPhoneSyncsNotesOverItsBackgroundLink() {
+  const TemporaryDirectory data;
+  const ScopedEnvVar data_home("XDG_DATA_HOME", data.path().string());
+  PhoneLink phone;
+  phone.host.InstallServer();
+  WriteFile(phone.hub / "Work" / "plan.md", "plan\n");
+  WriteFile(phone.hub / "a.md", "a\n");
+  WriteFile(phone.hub / "b.md", "b\n");
+  WriteFile(phone.notes / "phone.md", "from the phone\n");
+  phone.Start();
+  Expect(phone.Reaches(NotesSyncLink::State::Synced), [&] { return "the phone syncs: " + phone.Describe(); });
+  Expect(ReadFile(phone.notes / "Work" / "plan.md") == "plan\n", "the hub's note is on the phone");
+  Expect(ReadFile(phone.hub / "phone.md") == "from the phone\n", "the phone's note is on the hub");
+  Expect(phone.link->gate().WriteText(phone.notes / "a.md", "a, edited on the phone\n").ok, "an edit is saved");
+  Expect(WaitUntil([&] { return ReadFile(phone.hub / "a.md") == "a, edited on the phone\n"; }, 10s),
+         [&] { return "the edit reaches the hub: " + phone.Describe(); });
+
+  std::filesystem::remove(phone.hub / "Work" / "plan.md");
+  Expect(WaitUntil([&] { return std::filesystem::exists(phone.trash / "files" / "plan.md"); }, 20s),
+         [&] { return "a note deleted on the hub moves to the folder the phone named: " + phone.Describe(); });
+  Expect(!std::filesystem::exists(phone.notes / "Work" / "plan.md"), "it leaves the phone's notes");
+  Expect(ReadFile(phone.trash / "info" / "plan.md.trashinfo").find("Path=" + (phone.notes / "Work" / "plan.md").string()) !=
+             std::string::npos,
+         "the folder keeps where the note was");
+  Expect(!std::filesystem::exists(data.path() / "Trash"), "the system trash is not used");
+}
+
+void TestAHostWithNoServerNeedsTheUser() {
+  PhoneLink phone;
+  std::filesystem::create_symlink("/bin/sh", MakeOwnerOnlyDirectories(phone.host.fake.home, "bin") / "sh");
+  phone.Start();
+  Expect(phone.Reaches(NotesSyncLink::State::Stopped), [&] { return "the link stops: " + phone.Describe(); });
+  Expect(phone.link->status().reason.find("has no microide server") != std::string::npos,
+         [&] { return "the reason says what is missing: " + phone.Describe(); });
 }
 
 void TestNamingThisMachineAsTheHubWritesNothing() {
@@ -206,8 +288,9 @@ void TestQuittingOnADeadLinkKeepsWhatWaits() {
   machine.Start(machine.Config());
   Expect(machine.Reaches(NotesSyncLink::State::Synced), "the first link succeeds");
   machine.link.reset();
-  NotesSyncLink::Config dead = machine.Config();
-  dead.session.ssh = {"false"};
+  remote::RemoteHostSession::Config unreachable = machine.Session();
+  unreachable.ssh = {"false"};
+  NotesSyncLink::Config dead = machine.Config(std::move(unreachable));
   dead.quit_budget = 1h;
   machine.Start(std::move(dead));
   Expect(machine.Reaches(NotesSyncLink::State::Offline), "an unreachable hub is offline");
@@ -228,9 +311,10 @@ void TestQuittingOnADeadLinkKeepsWhatWaits() {
 
 void TestQuittingWithAPushStuckOnASilentHubKeepsToTheBudget() {
   LinkedMachine machine;
-  NotesSyncLink::Config config = machine.Config();
+  remote::RemoteHostSession::Config patient = machine.Session();
+  patient.heartbeat.max_missed = 1'000'000;
+  NotesSyncLink::Config config = machine.Config(std::move(patient));
   config.quit_budget = 1ms;
-  config.session.heartbeat.max_missed = 1'000'000;
   machine.Start(std::move(config));
   Expect(machine.Reaches(NotesSyncLink::State::Synced), "the first link succeeds");
   const int fd = platform::ConnectUnixSocket(remote::ServerSocketPath(machine.server_dir()));
@@ -259,10 +343,10 @@ void TestAHubThatNeverAnswersEndsTheFirstOutcomeAtTheMasterTimeout() {
   const std::filesystem::path ssh = machine.local.path() / "ssh";
   WriteFile(ssh, "#!/bin/sh\nfor word in \"$@\"; do [ \"$word\" = -O ] && exit 255; done\nexec sleep 600\n");
   std::filesystem::permissions(ssh, std::filesystem::perms::owner_all);
-  NotesSyncLink::Config config = machine.Config();
-  config.session.ssh = {ssh.string()};
-  config.session.master_start_timeout = 1s;
-  machine.Start(std::move(config));
+  remote::RemoteHostSession::Config session = machine.Session();
+  session.ssh = {ssh.string()};
+  session.master_start_timeout = 1s;
+  machine.Start(machine.Config(std::move(session)));
   Expect(machine.Reaches(NotesSyncLink::State::Offline),
          "a hub whose ssh never answers leaves Syncing once the master's start times out");
 }
@@ -278,9 +362,9 @@ void TestANoteCreatedWhileTheHubWasUnreachableTravelsAtTheConnect() {
   WriteFile(ssh, "#!/bin/sh\nif [ -e " + unreachable.string() + " ]; then exit 255; fi\nexec " +
                      JoinArgv(machine.SshArgv()) + " \"$@\"\n");
   std::filesystem::permissions(ssh, std::filesystem::perms::owner_all);
-  NotesSyncLink::Config config = machine.Config();
-  config.session.ssh = {ssh.string()};
-  machine.Start(std::move(config));
+  remote::RemoteHostSession::Config session = machine.Session();
+  session.ssh = {ssh.string()};
+  machine.Start(machine.Config(std::move(session)));
   Expect(machine.Reaches(NotesSyncLink::State::Offline), "the hub cannot be reached at the start");
   WriteFile(machine.notes / "imported.md", "written by another program\n");
   std::filesystem::remove(unreachable);
@@ -302,10 +386,10 @@ void TestLinkingWithAnotherHubSetsTheOldStateAside() {
 
   FakeSshHost other;
   const std::filesystem::path other_hub = other.MakeNotesHub();
-  NotesSyncLink::Config config = machine.Config();
-  config.session.ssh = other.SshArgv();
-  config.session.control_dir = other.dir.scratch() / "c";
-  machine.Start(std::move(config));
+  remote::RemoteHostSession::Config session = machine.Session();
+  session.ssh = other.SshArgv();
+  session.control_dir = other.dir.scratch() / "c";
+  machine.Start(machine.Config(std::move(session)));
   Expect(machine.Reaches(NotesSyncLink::State::Synced), "the second hub links");
   const std::string aside = machine.link->status().other_hub_set_aside;
   Expect(aside.find("other-hub-") != std::string::npos && std::filesystem::is_directory(aside),
@@ -385,9 +469,9 @@ void TestATakeOverWithTheHubUnreachableStillCountsWhatWaits() {
   auto first_window = std::make_unique<project::remote::MirrorLock>(machine.SyncFolder());
   std::string error;
   Expect(first_window->Take(&error) == project::remote::MirrorLock::Result::Held, "the first window holds: " + error);
-  NotesSyncLink::Config config = machine.Config();
-  config.session.ssh = {"false"};
-  machine.Start(std::move(config));
+  remote::RemoteHostSession::Config session = machine.Session();
+  session.ssh = {"false"};
+  machine.Start(machine.Config(std::move(session)));
   Expect(WaitUntil([&]() { return machine.Refused(); }, 10s), "the second window is refused");
   first_window.reset();
   Expect(WaitUntil([&]() { return !machine.link->status().held; }, 10s), "it takes the lock once the first closes");
@@ -503,6 +587,8 @@ void RegisterNotesSyncLinkTests(std::vector<TestCase>& tests) {
           TestQuittingWithAPushStuckOnASilentHubKeepsToTheBudget);
   AddTest(tests, "NotesSyncLink/ANoteCreatedWhileTheHubWasUnreachableTravelsAtTheConnect",
           TestANoteCreatedWhileTheHubWasUnreachableTravelsAtTheConnect);
+  AddTest(tests, "NotesSyncLink/APhoneSyncsNotesOverItsBackgroundLink", TestAPhoneSyncsNotesOverItsBackgroundLink);
+  AddTest(tests, "NotesSyncLink/AHostWithNoServerNeedsTheUser", TestAHostWithNoServerNeedsTheUser);
   AddTest(tests, "NotesSyncLink/APathOutsideTheRootIsNamed", TestAPathOutsideTheRootIsNamed);
   AddTest(tests, "NotesSyncLink/LinkingWithAnotherHubSetsTheOldStateAside",
           TestLinkingWithAnotherHubSetsTheOldStateAside);

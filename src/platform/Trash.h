@@ -11,8 +11,10 @@ struct TrashOperationResult {
   std::string error_message;
 };
 
+std::filesystem::path SystemTrashFolder();
 TrashOperationResult MovePathToTrash(const std::filesystem::path& path);
-TrashOperationResult MovePathToTrashAs(const std::filesystem::path& path, const std::filesystem::path& deleted_from);
+TrashOperationResult MovePathToTrashFolder(const std::filesystem::path& trash, const std::filesystem::path& path,
+                                           const std::filesystem::path& deleted_from);
 void ForgetTrashInfo(const std::filesystem::path& trashed_path);
 
 }

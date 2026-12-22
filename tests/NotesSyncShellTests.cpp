@@ -1,5 +1,6 @@
 #include "TestRunner.h"
 #include "TestSupport.h"
+#include "support/NotesHubSessionConfig.h"
 #include "RemoteServerTestSupport.h"
 #include "WorkspaceShellEventHelpers.h"
 #include "support/CounterDelta.h"
@@ -301,12 +302,8 @@ void TestSyncTurnedOffAndOnWaitsForTheOldLinkInsteadOfBeingRefusedByIt() {
   NotesSyncService sync(NotesSyncService::Operations{
       .link_config = [&](const project::remote::RemoteHostTarget&) -> std::optional<NotesSyncService::Link::Config> {
         NotesSyncService::Link::Config config;
-        config.session.target = *project::remote::ParseRemoteHostTarget("dev@fake-host", nullptr);
-        config.session.ssh = host.SshArgv();
-        config.session.control_dir = host.dir.scratch() / "c";
-        config.session.server_binary = [](std::string_view) { return std::filesystem::path(ServerBinary()); };
-        config.session.release = "test";
-        config.session.min_backoff = std::chrono::milliseconds(50);
+        config.host = "dev@fake-host";
+        config.connect_hub = project::remote::NotesHubOverHostSession(NotesHubSessionConfig(host));
         config.notes = notes_folder;
         config.machine_name = "laptop";
         config.machine_id = [] { return platform::MachineId(); };

@@ -262,8 +262,15 @@ list. With the setting off no link and no service exist.
   delete hold (shown in the app with Keep Them and Delete Them).
 - **The seams a phone answers differently.** The trash is an in-app folder with
   the original path and date, shown as Recently deleted and emptied after 30
-  days. The machine id is a random id made at install. The machine name is the
-  device's name, editable.
+  days. It has the desktop trash's layout (`files/`, `info/`), so one mover
+  writes both; the caller names the folder (`NotesSyncLink::Config::trash`). The
+  machine name is the device's name, editable. The phone has no machine id: the
+  id only tells a machine that it is itself the hub, which a phone never is.
+- **The connection.** `NotesSyncLink` holds a `NotesHubConnection`: connect,
+  disconnect, the client connection, and four states (connecting, ready, needs
+  the user, offline). The desktop makes it over `RemoteHostSession`, the phone
+  over `RemoteStreamLink`. The engine, the notes policy, the hub record, the
+  push delay, the holds and the lock are in `NotesSyncLink`, once.
 - **When.** On opening the app, after an edit settles, on pull-to-refresh, live
   while the app is open (the hub's watch), and about hourly while closed through
   WorkManager on any network. An attachment over 5 MB waits for Wi-Fi in the

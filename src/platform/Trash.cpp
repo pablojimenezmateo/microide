@@ -66,14 +66,8 @@ std::filesystem::path TrashInfoPathFor(const std::filesystem::path& trashed_path
   return trashed_path.parent_path().parent_path() / "info" / (trashed_path.filename().string() + ".trashinfo");
 }
 
-TrashOperationResult MovePathToTrashLinux(const std::filesystem::path& source,
-                                          const std::filesystem::path& deleted_from) {
-  const std::filesystem::path data_home = ResolveUserDirectory(UserDirectoryKind::Data);
-  if (data_home.empty()) {
-    return Failure("Could not resolve the home directory for trash");
-  }
-
-  const std::filesystem::path trash_root = data_home / "Trash";
+TrashOperationResult ReserveAndMove(const std::filesystem::path& trash_root, const std::filesystem::path& source,
+                                    const std::filesystem::path& deleted_from) {
   const std::filesystem::path trash_files = trash_root / "files";
   const std::filesystem::path trash_info = trash_root / "info";
 
@@ -154,11 +148,20 @@ TrashOperationResult MovePathToTrashLinux(const std::filesystem::path& source,
 
 }
 
-TrashOperationResult MovePathToTrash(const std::filesystem::path& path) {
-  return MovePathToTrashAs(path, path);
+std::filesystem::path SystemTrashFolder() {
+  const std::filesystem::path data_home = ResolveUserDirectory(UserDirectoryKind::Data);
+  return data_home.empty() ? std::filesystem::path() : data_home / "Trash";
 }
 
-TrashOperationResult MovePathToTrashAs(const std::filesystem::path& path, const std::filesystem::path& deleted_from) {
+TrashOperationResult MovePathToTrash(const std::filesystem::path& path) {
+  return MovePathToTrashFolder(SystemTrashFolder(), path, path);
+}
+
+TrashOperationResult MovePathToTrashFolder(const std::filesystem::path& trash, const std::filesystem::path& path,
+                                           const std::filesystem::path& deleted_from) {
+  if (trash.empty()) {
+    return Failure("Could not resolve the home directory for trash");
+  }
   const std::filesystem::path normalized_path = NormalizeAbsolutePath(path);
   const std::filesystem::path normalized_origin = NormalizeAbsolutePath(deleted_from);
   if (normalized_path.empty()) {
@@ -173,7 +176,7 @@ TrashOperationResult MovePathToTrashAs(const std::filesystem::path& path, const 
     return Failure("The path does not exist");
   }
 
-  return MovePathToTrashLinux(normalized_path, normalized_origin.empty() ? normalized_path : normalized_origin);
+  return ReserveAndMove(trash, normalized_path, normalized_origin.empty() ? normalized_path : normalized_origin);
 }
 
 void ForgetTrashInfo(const std::filesystem::path& trashed_path) {
