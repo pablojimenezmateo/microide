@@ -206,6 +206,11 @@ void MirrorWriteGate::Replay(std::span<const TreeOp> ops, const HostPaths& host)
   for (std::size_t index = 0; index < ops.size(); ++index) {
     const TreeOp& op = ops[index];
     const std::optional<std::string>& from = host.from[index];
+    const bool arrives = op.kind == TreeOp::Kind::Copy || (op.kind == TreeOp::Kind::Rename && !from.has_value());
+    if (arrives) {
+      ReplayCopiedTree(*this, engine_, op.new_path, replay);
+      continue;
+    }
     if (!from.has_value()) {
       continue;
     }
@@ -229,7 +234,6 @@ void MirrorWriteGate::Replay(std::span<const TreeOp> ops, const HostPaths& host)
         replay.push_back({Kind::Delete, *from, {}});
         break;
       case TreeOp::Kind::Copy:
-        ReplayCopiedTree(*this, engine_, op.new_path, replay);
         break;
     }
   }

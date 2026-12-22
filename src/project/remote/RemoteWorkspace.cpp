@@ -30,6 +30,7 @@ Result Await(Start&& start, const std::shared_ptr<RemoteConnection>& connection,
     std::optional<Result> result;
   };
   auto wait = std::make_shared<Wait>();
+  const std::shared_ptr<RemoteServerClient> asked = connection->client();
   const std::uint64_t id = start([wait](Result result) {
     std::lock_guard lock(wait->mutex);
     wait->result = std::move(result);
@@ -38,8 +39,8 @@ Result Await(Start&& start, const std::shared_ptr<RemoteConnection>& connection,
   std::unique_lock lock(wait->mutex);
   if (!wait->cv.wait_for(lock, timeout, [&] { return wait->result.has_value(); })) {
     lock.unlock();
-    if (const auto client = connection->client(); client && id != 0) {
-      client->peer().Cancel(id);
+    if (asked != nullptr && id != 0) {
+      asked->peer().Cancel(id);
     }
     return on_timeout;
   }

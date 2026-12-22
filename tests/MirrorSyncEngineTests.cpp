@@ -831,6 +831,28 @@ void TestMirrorTreeOpsThroughAFolderLinkReachTheHost() {
              " blocked=" + std::to_string(status.blocked) + " " + status.error);
 }
 
+void TestMirrorWhatComesFromOutsideReachesTheHost() {
+  MirrorSession session;
+  WriteFile(session.host / "a.txt", "a\n");
+  WriteFile(session.temp.path() / "outside/copied/in.txt", "copied\n");
+  WriteFile(session.temp.path() / "outside/moved.txt", "moved\n");
+  session.Connect();
+  session.Sync();
+  remote::MirrorWriteGate gate(*session.store, *session.engine);
+  using TreeOp = project::FileWriteGate::TreeOp;
+  const std::vector<TreeOp> ops = {
+      TreeOp{.kind = TreeOp::Kind::Copy, .path = session.temp.path() / "outside/copied",
+             .new_path = session.Tree("copied")},
+      TreeOp{.kind = TreeOp::Kind::Rename, .path = session.temp.path() / "outside/moved.txt",
+             .new_path = session.Tree("moved.txt")},
+  };
+  const auto applied = gate.ApplyTreeOps(ops);
+  Expect(applied.ok, "both land in the mirror: " + applied.error_message);
+  session.engine->Flush();
+  Expect(Holds(session.host / "copied/in.txt", "copied\n"), "the host gets the copied folder's file");
+  Expect(Holds(session.host / "moved.txt", "moved\n"), "and the moved file");
+}
+
 void TestMirrorACopiedFolderDoesNotSendAWritersLeftoverToTheHost() {
   MirrorSession session;
   WriteFile(session.host / "d/a.txt", "a\n");
@@ -2947,6 +2969,7 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/AnEditToAFileTheHostCannotReadWaitsUntilItCan",
           TestMirrorAnEditToAFileTheHostCannotReadWaitsUntilItCan);
   AddTest(tests, "MirrorSyncEngine/PullsLargeFilesLast", TestMirrorPullsLargeFilesLast);
+  AddTest(tests, "MirrorSyncEngine/WhatComesFromOutsideReachesTheHost", TestMirrorWhatComesFromOutsideReachesTheHost);
   AddTest(tests, "MirrorSyncEngine/ASyncFetchesWhatAnotherOneFailedToFetch",
           TestMirrorASyncFetchesWhatAnotherOneFailedToFetch);
   AddTest(tests, "MirrorSyncEngine/ASyncEndsWhenItsLastLargeFileIsGone", TestMirrorASyncEndsWhenItsLastLargeFileIsGone);
