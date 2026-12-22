@@ -242,9 +242,13 @@ class MirrorSyncEngine {
     std::size_t deferred = 0;
     std::function<void()> on_drained;
   };
+  struct DeferredPull {
+    std::shared_ptr<PullPipeline> pipeline;
+    PullItem item;
+  };
   struct PullClaim {
     std::optional<util::ContentHash> want;
-    std::vector<std::shared_ptr<PullPipeline>> deferring;
+    std::vector<DeferredPull> deferring;
   };
   using PullClaims = std::vector<std::pair<std::string, std::optional<util::ContentHash>>>;
   struct PullBatch {
@@ -254,7 +258,9 @@ class MirrorSyncEngine {
   };
   [[nodiscard]] static PullBatch TakePullBatch(PullPipeline& pipeline);
   void LaunchPulls(const std::shared_ptr<PullPipeline>& pipeline);
-  void ReleasePulls(const PullClaims& claims);
+  enum class PullEnd { Answered, Failed };
+  void ReleasePulls(const PullClaims& claims, PullEnd end);
+  void QueueBatches(PullPipeline& pipeline, std::vector<PullItem> pulls) const;
   void ApplyFetched(std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects,
                     const std::string& error, std::uint64_t issued_epoch, const PullClaims& planned = {});
   void BeginExternalWork();

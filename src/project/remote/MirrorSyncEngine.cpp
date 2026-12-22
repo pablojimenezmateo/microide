@@ -1708,7 +1708,7 @@ void MirrorSyncEngine::Execute(Plan plan, std::function<void()> on_done) {
     if (underway == pulls_underway_.end() || underway->second.want != item.want) {
       return false;
     }
-    underway->second.deferring.push_back(pipeline);
+    underway->second.deferring.push_back(DeferredPull{.pipeline = pipeline, .item = item});
     ++pipeline->deferred;
     return true;
   });
@@ -1719,17 +1719,22 @@ void MirrorSyncEngine::Execute(Plan plan, std::function<void()> on_done) {
     pulls_underway_[item.path].want = item.want;
   }
   ++pull_pipelines_;
+  QueueBatches(*pipeline, std::move(plan.pulls));
+  LaunchPulls(pipeline);
+}
+
+void MirrorSyncEngine::QueueBatches(PullPipeline& pipeline, std::vector<PullItem> pulls) const {
   std::vector<PullItem> batch;
   std::uint64_t batch_bytes = 0;
   std::vector<PullItem> large;
-  for (PullItem& item : plan.pulls) {
+  for (PullItem& item : pulls) {
     if (item.size > options_.large_file_bytes) {
       large.push_back(std::move(item));
       continue;
     }
     if (!batch.empty() && (batch.size() >= options_.pull_batch_files ||
                            batch_bytes + item.size > options_.pull_batch_bytes)) {
-      pipeline->batches.push_back(std::move(batch));
+      pipeline.batches.push_back(std::move(batch));
       batch.clear();
       batch_bytes = 0;
     }
@@ -1737,12 +1742,11 @@ void MirrorSyncEngine::Execute(Plan plan, std::function<void()> on_done) {
     batch.push_back(std::move(item));
   }
   if (!batch.empty()) {
-    pipeline->batches.push_back(std::move(batch));
+    pipeline.batches.push_back(std::move(batch));
   }
   for (PullItem& item : large) {
-    pipeline->batches.push_back({std::move(item)});
+    pipeline.batches.push_back({std::move(item)});
   }
-  LaunchPulls(pipeline);
 }
 
 void MirrorSyncEngine::LaunchPulls(const std::shared_ptr<PullPipeline>& pipeline) {
@@ -1756,7 +1760,7 @@ void MirrorSyncEngine::LaunchPulls(const std::shared_ptr<PullPipeline>& pipeline
     if (large) {
       const MirrorStore::Entry* entry = store_.Find(next.front().path);
       if (entry == nullptr || (entry->base.has_value() && next.front().want == entry->base)) {
-        ReleasePulls({{next.front().path, next.front().want}});
+        ReleasePulls({{next.front().path, next.front().want}}, PullEnd::Answered);
         pipeline->batches.pop_front();
         continue;
       }
@@ -1818,8 +1822,9 @@ void MirrorSyncEngine::PullsArrived(const std::shared_ptr<Alive>& alive, std::sh
   }
   engine->queue_.Post([engine, pipeline = std::move(pipeline), epoch, claims = std::move(claims),
                        objects = std::move(objects), error = std::move(error)]() mutable {
+    const PullEnd end = objects.has_value() ? PullEnd::Answered : PullEnd::Failed;
     engine->ApplyFetched(std::move(objects), error, epoch, claims);
-    engine->ReleasePulls(claims);
+    engine->ReleasePulls(claims, end);
     --pipeline->in_flight;
     pipeline->large_in_flight = false;
     engine->LaunchPulls(pipeline);
@@ -1827,18 +1832,29 @@ void MirrorSyncEngine::PullsArrived(const std::shared_ptr<Alive>& alive, std::sh
   engine->EndExternalWork();
 }
 
-void MirrorSyncEngine::ReleasePulls(const PullClaims& claims) {
-  std::vector<std::shared_ptr<PullPipeline>> deferring;
+void MirrorSyncEngine::ReleasePulls(const PullClaims& claims, PullEnd end) {
+  std::map<std::shared_ptr<PullPipeline>, std::vector<PullItem>> resumed;
   for (const auto& [path, want] : claims) {
     const auto underway = pulls_underway_.find(path);
     if (underway == pulls_underway_.end() || underway->second.want != want) {
       continue;
     }
-    std::ranges::move(underway->second.deferring, std::back_inserter(deferring));
+    std::vector<DeferredPull>& deferring = underway->second.deferring;
+    if (end == PullEnd::Failed && !deferring.empty()) {
+      DeferredPull next = std::move(deferring.front());
+      deferring.erase(deferring.begin());
+      --next.pipeline->deferred;
+      resumed[next.pipeline].push_back(std::move(next.item));
+      continue;
+    }
+    for (const DeferredPull& waiting : deferring) {
+      --waiting.pipeline->deferred;
+      resumed.try_emplace(waiting.pipeline);
+    }
     pulls_underway_.erase(underway);
   }
-  for (const std::shared_ptr<PullPipeline>& pipeline : deferring) {
-    --pipeline->deferred;
+  for (auto& [pipeline, retaken] : resumed) {
+    QueueBatches(*pipeline, std::move(retaken));
     LaunchPulls(pipeline);
   }
   RunOwedRescan();

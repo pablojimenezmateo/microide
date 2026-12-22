@@ -43,6 +43,13 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **microide shows its own font when it starts in a project with an `assets`
   folder.** It took that folder for its own.
 
+- **A remote project says "synced" only when every file has arrived.** When the
+  connection broke during a sync, the next one could leave a file to the
+  download that had just failed, and nobody fetched it.
+
+- **An open file is followed again after its folders are made anew**, as a
+  branch switch does; sometimes changes to it went unnoticed.
+
 - **A remote project no longer says it is syncing for ever** after a large file
   was opened, or deleted on the host, before the sync had come to it.
 

@@ -888,6 +888,52 @@ void TestMirrorASyncEndsWhenItsLastLargeFileIsGone() {
   Expect(!status.syncing && status.synced_once, "and the sync is over");
 }
 
+remote::RemoteWorkspace::WatchDelta HostWrote(std::string path, const std::string& content) {
+  return remote::RemoteWorkspace::WatchDelta{
+      .manifest_id = 1U << 20,
+      .deleted = {},
+      .rows = {remote::ManifestRow{.path = std::move(path),
+                                   .kind = remote::ManifestEntryKind::File,
+                                   .size = content.size(),
+                                   .mode = 0644,
+                                   .mtime_ns = 0,
+                                   .hash = util::HashContent(content),
+                                   .link_target = {}}},
+      .repository_moved = false};
+}
+
+void TestMirrorASyncFetchesWhatAnotherOneFailedToFetch() {
+  MirrorSession session;
+  WriteFile(session.host / "a.txt", "a\n");
+  const std::filesystem::path pid_file = session.temp.path() / "server.pid";
+  session.Connect();
+  const std::shared_ptr<remote::RemoteServerClient> stuck = session.StartServer(pid_file);
+  session.connection->Replace(stuck);
+  session.Sync();
+  const pid_t server = static_cast<pid_t>(std::stol(ReadFile(pid_file)));
+
+  WriteFile(session.host / "shared.txt", "both want it\n");
+  Expect(::kill(server, SIGSTOP) == 0, "the first server stops answering");
+  session.engine->WatchSink()(HostWrote("shared.txt", "both want it\n"));
+  Expect(WaitUntil([&] { return session.engine->StateOf("shared.txt") == ContentState::Absent; },
+                   std::chrono::seconds(30)),
+         "the change is known here");
+  HoldTheQueue(*session.engine)();
+
+  session.connection->Replace(session.StartServer());
+  WriteFile(session.host / "own.txt", "only the second wants it\n");
+  session.engine->RequestSync();
+  Expect(WaitUntil([&] { return std::filesystem::exists(session.Tree("own.txt")); }, std::chrono::seconds(30)),
+         "a sync over the new link fetches its own file");
+  Expect(!std::filesystem::exists(session.Tree("shared.txt")), "and leaves the other to the pull underway");
+
+  Expect(::kill(server, SIGKILL) == 0, "the first link dies");
+  session.engine->Flush();
+  Expect(session.engine->StateOf("shared.txt") == ContentState::Current,
+         "the sync fetches the file that pull failed to bring");
+  Expect(!session.engine->status().syncing, "and ends");
+}
+
 remote::MirrorWriteGate::TreeResult ApplyWithASweepQueuedFirst(MirrorSession& session, remote::MirrorWriteGate& gate,
                                                                 const std::vector<project::FileWriteGate::TreeOp>& ops) {
   const std::function<void()> release = HoldTheQueue(*session.engine);
@@ -2901,6 +2947,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/AnEditToAFileTheHostCannotReadWaitsUntilItCan",
           TestMirrorAnEditToAFileTheHostCannotReadWaitsUntilItCan);
   AddTest(tests, "MirrorSyncEngine/PullsLargeFilesLast", TestMirrorPullsLargeFilesLast);
+  AddTest(tests, "MirrorSyncEngine/ASyncFetchesWhatAnotherOneFailedToFetch",
+          TestMirrorASyncFetchesWhatAnotherOneFailedToFetch);
   AddTest(tests, "MirrorSyncEngine/ASyncEndsWhenItsLastLargeFileIsGone", TestMirrorASyncEndsWhenItsLastLargeFileIsGone);
   AddTest(tests, "MirrorSyncEngine/FlushesAPullOncePerSaveNotPerFile",
           TestMirrorFlushesAPullOncePerSaveNotPerFile);
