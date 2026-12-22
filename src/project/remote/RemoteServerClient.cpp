@@ -85,7 +85,8 @@ RemoteServerClient::~RemoteServerClient() {
 }
 
 bool RemoteServerClient::ConnectCommand(const std::vector<std::string>& argv,
-                                        const HelloRequest& hello, std::string* error) {
+                                        const HelloRequest& hello, std::string* error,
+                                        LinkHeartbeat::Config heartbeat) {
   if (command_stderr_fd_ < 0) {
     command_stderr_fd_ = ::memfd_create("microide-remote-stderr", MFD_CLOEXEC | MFD_ALLOW_SEALING);
   }
@@ -95,6 +96,7 @@ bool RemoteServerClient::ConnectCommand(const std::vector<std::string>& argv,
   }
   RemotePeer::Options options;
   options.send_pings = true;
+  options.heartbeat = heartbeat;
   options.transport.owns_fds = false;
   InstallRouting();
   if (!peer_.Start(command_.stdout_fd(), command_.stdin_fd(), options)) {

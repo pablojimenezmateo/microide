@@ -19,6 +19,8 @@ inline constexpr std::string_view kNoteReminderNotificationPrefix = "note.remind
 inline constexpr std::string_view kNoteReminderAlarmFailedKey = "note.reminder.alarm";
 inline constexpr std::string_view kTooManyNoteReminders = "Too many reminders are set: remove one first.";
 
+struct NoteReminderServiceTestAccess;
+
 class NoteReminderService {
  public:
   struct Reminder {
@@ -80,6 +82,8 @@ class NoteReminderService {
                                                  std::int64_t now);
 
  private:
+  friend struct NoteReminderServiceTestAccess;
+
   [[nodiscard]] std::optional<std::string> KeyOf(const std::filesystem::path& note) const;
   [[nodiscard]] std::filesystem::path PathOf(std::string_view key) const;
   Reminder* FindKey(std::string_view key);

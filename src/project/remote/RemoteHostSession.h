@@ -14,6 +14,7 @@
 #include <thread>
 #include <vector>
 
+#include "project/remote/LinkHeartbeat.h"
 #include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteConnection.h"
 
@@ -90,6 +91,7 @@ class RemoteHostSession {
     std::chrono::milliseconds master_probe_timeout{15000};
     std::chrono::milliseconds master_check_timeout{10000};
     std::chrono::milliseconds master_start_timeout{30000};
+    LinkHeartbeat::Config heartbeat;
     std::shared_ptr<HostPortForwards> forwards;
   };
 

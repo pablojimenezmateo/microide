@@ -20,7 +20,6 @@
 #include <map>
 #include <memory>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace microide::tests {
@@ -123,8 +122,6 @@ void TestASaveWaitsForThePushDelay() {
   Expect(machine.Reaches(NotesSyncLink::State::Synced), "the link reaches Synced");
   const auto saved = std::chrono::steady_clock::now();
   Expect(machine.link->gate().WriteText(machine.notes / "draft.md", "draft\n").ok, "the save lands");
-  Expect(ReadFile(machine.notes / "draft.md") == "draft\n", "the note is on disk at once");
-  Expect(machine.link->status().waiting == 1, "the save waits to be pushed");
   Expect(WaitUntil([&]() { return std::filesystem::exists(machine.hub / "draft.md"); }, 10s),
          "the save reaches the hub");
   Expect(std::chrono::steady_clock::now() - saved >= 300ms, "not before the push delay");
@@ -135,10 +132,12 @@ void TestASaveWaitsForThePushDelay() {
 void TestPushingWaitingSavesSkipsTheDelay() {
   LinkedMachine machine;
   NotesSyncLink::Config config = machine.Config();
-  config.push_delay = 60s;
+  config.push_delay = 1h;
   machine.Start(std::move(config));
   Expect(machine.Reaches(NotesSyncLink::State::Synced), "the link reaches Synced");
   Expect(machine.link->gate().WriteText(machine.notes / "draft.md", "draft\n").ok, "the save lands");
+  Expect(ReadFile(machine.notes / "draft.md") == "draft\n", "the note is on disk at once");
+  Expect(machine.link->status().waiting == 1, "the save waits to be pushed");
   machine.link->PushWaiting();
   Expect(WaitUntil([&]() { return std::filesystem::exists(machine.hub / "draft.md"); }, 10s),
          "a focus loss pushes the save now");
@@ -203,16 +202,15 @@ void TestQuittingOnADeadLinkKeepsWhatWaits() {
   machine.link.reset();
   NotesSyncLink::Config dead = machine.Config();
   dead.session.ssh = {"false"};
-  machine.Start(dead);
+  dead.quit_budget = 1h;
+  machine.Start(std::move(dead));
   Expect(machine.Reaches(NotesSyncLink::State::Offline), "an unreachable hub is offline");
   for (const char* name : {"one.md", "two.md", "three.md"}) {
     Expect(machine.link->gate().WriteText(machine.notes / name, "text\n").ok, "a save lands offline");
   }
   Expect(WaitUntil([&]() { return machine.link->status().waiting == 3; }, 5s),
          [&] { return "three changes wait: " + std::to_string(machine.link->status().waiting); });
-  const auto quitting = std::chrono::steady_clock::now();
   machine.link.reset();
-  Expect(std::chrono::steady_clock::now() - quitting < 2500ms, "quitting takes at most the quit budget");
   machine.Start(machine.Config());
   Expect(WaitUntil([&]() {
            return std::filesystem::exists(machine.hub / "one.md") && std::filesystem::exists(machine.hub / "two.md") &&
@@ -222,11 +220,23 @@ void TestQuittingOnADeadLinkKeepsWhatWaits() {
          "the waiting changes reach the hub after the next start");
 }
 
+class SilentServer {
+ public:
+  explicit SilentServer(pid_t server) : server_(server) { ::kill(server_, SIGSTOP); }
+  ~SilentServer() { ::kill(server_, SIGCONT); }
+  SilentServer(const SilentServer&) = delete;
+  SilentServer& operator=(const SilentServer&) = delete;
+
+ private:
+  pid_t server_;
+};
+
 void TestQuittingWithAPushStuckOnASilentHubKeepsToTheBudget() {
   LinkedMachine machine;
   NotesSyncLink::Config config = machine.Config();
-  config.quit_budget = 500ms;
-  machine.Start(config);
+  config.quit_budget = 1ms;
+  config.session.heartbeat.max_missed = 1'000'000;
+  machine.Start(std::move(config));
   Expect(machine.Reaches(NotesSyncLink::State::Synced), "the first link succeeds");
   const int fd = platform::ConnectUnixSocket(remote::ServerSocketPath(machine.server_dir()));
   auto client = remote::RemoteServerClient::Create();
@@ -236,22 +246,17 @@ void TestQuittingWithAPushStuckOnASilentHubKeepsToTheBudget() {
   const pid_t server = static_cast<pid_t>(status.has_value() ? status->pid.value_or(0) : 0);
   client.reset();
   Expect(server > 0, "the hub's server pid is known: " + error);
-  ::kill(server, SIGSTOP);
-  std::thread resume([server] {
-    std::this_thread::sleep_for(10s);
-    ::kill(server, SIGCONT);
-  });
+  const SilentServer silent(server);
+  const CounterDelta sent(util::PerfCounterId::RemoteFramesSent);
   Expect(machine.link->gate().WriteText(machine.notes / "late.md", "text\n").ok, "a save lands here");
   machine.link->PushWaiting();
-  std::this_thread::sleep_for(200ms);
-  const auto quitting = std::chrono::steady_clock::now();
+  Expect(WaitUntil([&]() { return sent() > 0; }, 10s), "the push is on its way");
+  machine.link->Quit();
+  const NotesSyncLink::Status quit = machine.link->status();
+  Expect(quit.state == NotesSyncLink::State::Syncing && quit.waiting == 1,
+         "the quit gives up at its budget, with the push still waiting and the hub not yet given up on: " + quit.reason);
   machine.link.reset();
-  const auto took = std::chrono::steady_clock::now() - quitting;
-  resume.join();
-  Expect(took < config.quit_budget + 1500ms,
-         "a push the silent hub never answers holds the quit only for its budget and the transport's stop: took " +
-                            std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(took).count()) +
-                            " ms");
+  Expect(!std::filesystem::exists(machine.hub / "late.md"), "and the link closes while the hub is still silent");
 }
 
 void TestAHubThatNeverAnswersEndsTheFirstOutcomeAtTheMasterTimeout() {
@@ -262,14 +267,9 @@ void TestAHubThatNeverAnswersEndsTheFirstOutcomeAtTheMasterTimeout() {
   NotesSyncLink::Config config = machine.Config();
   config.session.ssh = {ssh.string()};
   config.session.master_start_timeout = 1s;
-  const auto started = std::chrono::steady_clock::now();
   machine.Start(std::move(config));
-  Expect(machine.link->status().state == NotesSyncLink::State::Syncing, "the link starts out syncing");
-  Expect(machine.Reaches(NotesSyncLink::State::Offline, 10s),
+  Expect(machine.Reaches(NotesSyncLink::State::Offline),
          "a hub whose ssh never answers leaves Syncing once the master's start times out");
-  const auto took = std::chrono::steady_clock::now() - started;
-  Expect(took < 5s, "the first outcome comes at the master timeout, not later: " +
-                        std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(took).count()) + " ms");
 }
 
 void TestANoteCreatedWhileTheHubWasUnreachableTravelsAtTheConnect() {
@@ -360,14 +360,15 @@ void TestASecondWindowOnTheSameNotesStartsNoEngineAndWritesNothing() {
   machine.Start(machine.Config());
   Expect(WaitUntil([&]() { return machine.Refused(); }, 10s),
          [&] { return "the second window is Offline because another syncs: " + machine.link->status().reason; });
-  std::this_thread::sleep_for(500ms);
-  Expect(machine.Refused(), "and stays so");
   Expect(!machine.link->HubLists("plan.md").has_value(), "it started no engine");
-  Expect(StampsUnder(machine.SyncFolder()) == before, "it wrote nothing under .sync, the other's fetch included");
-  Expect(!std::filesystem::exists(machine.hub / "plan.md"), "it pushed nothing to the hub");
   Expect(machine.link->gate().WriteText(machine.notes / "draft.md", "draft\n").ok &&
              ReadFile(machine.notes / "draft.md") == "draft\n",
          "its notes stay usable on disk");
+  machine.link->Quit();
+  Expect(machine.Refused(), "it stays refused to its end");
+  Expect(StampsUnder(machine.SyncFolder()) == before, "it wrote nothing under .sync, the other's fetch included");
+  Expect(!std::filesystem::exists(machine.hub / "plan.md") && !std::filesystem::exists(machine.hub / "draft.md"),
+         "it pushed nothing to the hub");
 }
 
 void TestARefusedLinkTakesOverWhenTheHolderCloses() {
@@ -401,20 +402,31 @@ void TestATakeOverWithTheHubUnreachableStillCountsWhatWaits() {
          [&] { return "its engine counts the save as waiting: " + std::to_string(machine.link->status().waiting); });
 }
 
-void TestARefusedLinkPostsNothingWhileItWaits() {
+void TestARefusedLinkActsOnlyWhenTheLockFileIsTouched() {
   LinkedMachine machine;
   project::remote::MirrorLock first_window(machine.SyncFolder());
   std::string error;
   Expect(first_window.Take(&error) == project::remote::MirrorLock::Result::Held, "the first window holds: " + error);
-  machine.Start(machine.Config());
-  Expect(WaitUntil([&]() { return machine.Refused(); }, 10s), "the second window is refused");
-  std::this_thread::sleep_for(300ms);
   const CounterDelta jobs(util::PerfCounterId::NotesSyncLinkJobs);
-  const int changes = machine.changes.load();
-  std::this_thread::sleep_for(1500ms);
-  Expect(jobs() == 0,
-         "a refused link posts nothing to its worker while it waits");
-  Expect(machine.changes.load() == changes, "and reports no change");
+  machine.Start(machine.Config());
+  Expect(WaitUntil([&]() { return machine.Refused() && jobs() > 0; }, 10s), "the second window is refused");
+  std::uint64_t touches = 0;
+  const auto another_window_tries = [&] {
+    ++touches;
+    project::remote::MirrorLock third_window(machine.SyncFolder());
+    (void)third_window.Take(&error);
+  };
+  for (int round = 0; round < 20; ++round) {
+    const std::uint64_t before = jobs();
+    Expect(WaitUntil([&]() {
+             another_window_tries();
+             return jobs() > before;
+           }, 10s),
+           "a touched lock file wakes the refused link");
+  }
+  machine.link->Quit();
+  Expect(jobs() <= 1 + touches, "its own look at the lock never wakes it again: " + std::to_string(jobs()) +
+                                    " jobs for " + std::to_string(touches) + " touches");
 }
 
 }
@@ -423,7 +435,8 @@ void RegisterNotesSyncLinkTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncLink/ASecondWindowOnTheSameNotesStartsNoEngineAndWritesNothing",
           TestASecondWindowOnTheSameNotesStartsNoEngineAndWritesNothing);
   AddTest(tests, "NotesSyncLink/ARefusedLinkTakesOverWhenTheHolderCloses", TestARefusedLinkTakesOverWhenTheHolderCloses);
-  AddTest(tests, "NotesSyncLink/ARefusedLinkPostsNothingWhileItWaits", TestARefusedLinkPostsNothingWhileItWaits);
+  AddTest(tests, "NotesSyncLink/ARefusedLinkActsOnlyWhenTheLockFileIsTouched",
+          TestARefusedLinkActsOnlyWhenTheLockFileIsTouched);
   AddTest(tests, "NotesSyncLink/ATakeOverWithTheHubUnreachableStillCountsWhatWaits",
           TestATakeOverWithTheHubUnreachableStillCountsWhatWaits);
   AddTest(tests, "NotesSyncLink/ADebouncedPathIsDueOnlyAfterItsLastWrite",

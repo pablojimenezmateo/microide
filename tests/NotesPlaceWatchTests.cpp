@@ -13,7 +13,6 @@
 #include <functional>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
 
 namespace microide::tests {
@@ -99,7 +98,6 @@ void TestHidingThePlaceClearsTheWatcher() {
   Expect(fixture.Notes().Listings().WatchedFolders().empty(), "hiding the place leaves no watch on the notes folders");
   const std::uint64_t listings = util::ReadPerformanceCounter(util::PerfCounterId::NotesFolderListings);
   WriteFile(NotesFolder("Work") / "unseen.md", "x");
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
   fixture.Present();
   Expect(util::ReadPerformanceCounter(util::PerfCounterId::NotesFolderListings) == listings,
          "a change while the place is hidden reads no folder");
@@ -116,7 +114,6 @@ void TestWithoutANativeWatchFocusGainRefreshesAndNothingPolls() {
   Expect(fixture.flow.shell.NextAnimationDelayMs().has_value() == idle_timer_hidden,
          "the place asks for no timer on its own behalf");
   WriteFile(NotesFolder("") / "imported.md", "x");
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
   fixture.Present();
   Expect(!fixture.Listed("imported"), "nothing polls the folder");
   fixture.FocusGained();

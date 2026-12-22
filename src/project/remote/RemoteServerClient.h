@@ -17,6 +17,7 @@
 #include "platform/AsyncSubprocess.h"
 #include "project/GitMetadataSource.h"
 #include "project/remote/RemoteFrame.h"
+#include "project/remote/LinkHeartbeat.h"
 #include "project/remote/RemotePeer.h"
 #include "project/remote/RemoteProtocol.h"
 
@@ -47,7 +48,7 @@ class RemoteServerClient {
   RemoteServerClient& operator=(const RemoteServerClient&) = delete;
 
   bool ConnectCommand(const std::vector<std::string>& argv, const HelloRequest& hello,
-                      std::string* error);
+                      std::string* error, LinkHeartbeat::Config heartbeat = {});
   bool ConnectFds(int read_fd, int write_fd, const HelloRequest& hello, std::string* error);
 
   bool connected() const { return connected_ && !peer_.closed(); }

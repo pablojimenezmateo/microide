@@ -639,7 +639,7 @@ std::shared_ptr<RemoteServerClient> RemoteHostSession::StartServer(bool* not_ins
                                           .settings = {.backfill_inflight_bytes =
                                                            config_.backfill_inflight_bytes,
                                                        .max_manifest_files = config_.max_manifest_files}},
-                             error)) {
+                             error, config_.heartbeat)) {
     return client;
   }
   *incompatible = client->incompatible();

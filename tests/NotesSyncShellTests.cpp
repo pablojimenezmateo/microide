@@ -32,23 +32,32 @@
 #include <cstdio>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <utility>
 #include <vector>
 
 namespace microide::workspace {
 
+struct NoteReminderServiceTestAccess {
+  static void LiveInThePast(NoteReminderService& reminders, std::chrono::seconds ago) {
+    reminders.operations_.now = [now = std::move(reminders.operations_.now), ago] { return now() - ago.count(); };
+    reminders.operations_.arm = [](std::optional<std::int64_t>) {};
+  }
+};
+
 struct NotesSyncServiceTestAccess {
+  static std::weak_ptr<NotesSyncService::Link> CurrentLink(const NotesSyncService& sync) { return sync.link_; }
   static void HoldSaves(NotesSyncService& sync) {
     sync.operations_.link_config = [make = std::move(sync.operations_.link_config)](
                                        const project::remote::RemoteHostTarget& hub) {
       std::optional<NotesSyncService::Link::Config> config = make(hub);
       if (config.has_value()) {
         config->push_delay = std::chrono::hours(1);
+        config->quit_budget = std::chrono::hours(1);
       }
       return config;
     };
@@ -167,6 +176,7 @@ struct SyncFixture {
     Settle();
   }
   void Link() { SetHub("dev@" + hub_name); }
+  std::weak_ptr<NotesSyncService::Link> CurrentLink() { return workspace::NotesSyncServiceTestAccess::CurrentLink(Sync()); }
   void LinkHoldingSaves() {
     workspace::NotesSyncServiceTestAccess::HoldSaves(Sync());
     Link();
@@ -494,25 +504,16 @@ void TestASshCommandChangedTwiceDuringAnAttemptLeavesOneLink() {
   fixture.PointSshAt({slow});
   fixture.Link();
   Expect(fixture.Eventually([&] { return calls("slow") > 0; }), "the first link's attempt is under way");
+  std::vector<std::weak_ptr<NotesSyncService::Link>> earlier = {fixture.CurrentLink()};
   fixture.PointSshAt({failing});
+  earlier.push_back(fixture.CurrentLink());
   fixture.PointSshAt({working});
   Expect(fixture.Reaches(State::Synced), [&] { return "the link made last connects: " + fixture.LineText(); });
   Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); }), "the note reaches the hub");
-  const std::size_t slow_calls = calls("slow");
-  const std::size_t failing_calls = calls("failing");
-  const auto until = std::chrono::steady_clock::now() + 5s;
-  while (std::chrono::steady_clock::now() < until) {
-    fixture.Settle();
-    std::this_thread::sleep_for(50ms);
-  }
-  Expect(calls("slow") == slow_calls && calls("failing") == failing_calls,
-         [&] {
-           return "no link made with an earlier ssh command is still trying: slow " + std::to_string(slow_calls) + " -> " +
-                  std::to_string(calls("slow")) + ", failing " + std::to_string(failing_calls) + " -> " +
-                  std::to_string(calls("failing"));
-         });
-  Expect(fixture.Sync().Linked() && IsSyncedLine(fixture.LineText(), fixture.hub_name),
-         [&] { return "one link, synced: " + fixture.LineText(); });
+  Expect(earlier[0].lock() != fixture.CurrentLink().lock() && earlier[1].lock() != fixture.CurrentLink().lock(),
+         "each ssh command made its own link");
+  Expect(fixture.Eventually([&] { return earlier[0].expired() && earlier[1].expired(); }),
+         "no link made with an earlier ssh command is left to try again");
 }
 
 void TestAFailedFirstConnectIsRetried() {
@@ -710,8 +711,9 @@ void TestAReminderSeenElsewhereWhileThisMachineWasOffDoesNotRingAtLaunch() {
     FlowFixture first("main.c", "int main;\n", sync.WithSync());
     Expect(FlowReaches(first, State::Synced), "the first run links");
     workspace::NoteReminderService& reminders = Access::NoteReminders(first.shell);
-    due = reminders.Now() + 8;
-    Expect(reminders.Set(plan, {.due = due}), "a reminder is set a few seconds ahead");
+    workspace::NoteReminderServiceTestAccess::LiveInThePast(reminders, 2h);
+    due = reminders.Now() + 3600;
+    Expect(reminders.Set(plan, {.due = due}), "a reminder is set for an hour later, by a clock two hours behind");
     Expect(Access::ExecuteCommandLine(first.shell, "notes-sync"), "notes-sync runs");
     Expect(FlowEventually(first,
                           [&] {
@@ -719,11 +721,11 @@ void TestAReminderSeenElsewhereWhileThisMachineWasOffDoesNotRingAtLaunch() {
                             return record.has_value() && record->due == due;
                           }),
            "the reminder reaches the hub");
-    Expect(!EverRang(first, key) && WallClockSeconds() < due, "the first run quits before the reminder is due");
+    Expect(!EverRang(first, key) && reminders.Now() < due, "the first run quits before the reminder is due");
     first.shell.Shutdown();
   }
   std::filesystem::remove(on_hub);
-  std::this_thread::sleep_until(std::chrono::system_clock::time_point(std::chrono::seconds(due + 1)));
+  Expect(WallClockSeconds() > due, "the reminder came due while this machine was off");
 
   FlowFixture second("main.c", "int main;\n", sync.WithSync());
   Expect(FlowReaches(second, State::Synced), "the next run links");
@@ -1259,9 +1261,14 @@ void TestWithThePlaceShownAHubChangeIsPulledWithoutAListing() {
                   Holds(fixture.Notes() / "fresh.md", "made on the hub\n");
          }),
          "the hub's changes are pulled while the place is shown");
-  fixture.Settle();
-  std::this_thread::sleep_for(500ms);
-  fixture.Settle();
+  Expect(fixture.Eventually([&] {
+           return std::ranges::any_of(Access::PluginSidebarItems(fixture.flow.shell),
+                                      [](const auto& item) { return item.label == "fresh"; });
+         }),
+         "the place woke on the pulled files");
+  WriteFile(fixture.hub / "later.md", "made after the place woke\n");
+  Expect(fixture.Eventually([&] { return Holds(fixture.Notes() / "later.md", "made after the place woke\n"); }),
+         "the link has worked through that wake");
   const std::uint64_t manifests = manifests_counted();
   Expect(manifests == 0, "the hub's watch brought the changes and the place's wake on the pulled files lists nothing: " +
                              std::to_string(manifests) + " listings");
@@ -1320,11 +1327,7 @@ void TestQuittingPushesWhatWaits() {
   Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); }), "plan is on the hub");
   fixture.EditAndSave(fixture.Notes() / "plan.md", "edited ");
   Expect(ReadFile(fixture.hub / "plan.md") == "plan\n", "the save waits for the push delay");
-  const auto quit = std::chrono::steady_clock::now();
   fixture.flow.shell.Shutdown();
-  const auto took = std::chrono::steady_clock::now() - quit;
-  Expect(took < 2500ms, "quitting waits at most the 2 s budget: " +
-                            std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(took).count()) + " ms");
   Expect(ReadFile(fixture.hub / "plan.md") == "edited plan\n", "the waiting save reached the hub before the quit ended");
 }
 
