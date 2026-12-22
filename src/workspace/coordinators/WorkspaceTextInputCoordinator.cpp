@@ -14,6 +14,7 @@
 #include "workspace/services/QuickPickService.h"
 #include "workspace/services/AssistService.h"
 #include "workspace/services/ShortcutsViewService.h"
+#include "workspace/debug/DebugPaneSections.h"
 
 namespace microide::workspace {
 
@@ -160,7 +161,7 @@ editor::SingleLineEditor* TextInputCoordinator::ActiveSingleLineTextState() {
     case TextInputSurface::SidebarSearchExclude:
       return &state_.overlay.workflow.project_search.edit_buffer;
     case TextInputSurface::DebugVariableEdit:
-      return &state_.debug_variables.EditBuffer();
+      return EditedDebugValue(state_) != nullptr ? &EditedDebugValue(state_)->EditBuffer() : nullptr;
     case TextInputSurface::CommitSubject:
       return &state_.sidebar.git.commit_workflow.subject;
     case TextInputSurface::CommitBody:

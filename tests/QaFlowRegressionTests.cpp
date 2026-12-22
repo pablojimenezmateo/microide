@@ -64,7 +64,7 @@ using microide::workspace::WorkspaceShell;
 using TestAccess = microide::workspace::WorkspaceShell::TestAccess;
 
 std::function<void()> PinCaretOf(WorkspaceShell& shell) {
-  return [&shell]() { TestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  return [&shell]() { TestAccess::HoldCaretLit(shell); };
 }
 
 
@@ -433,7 +433,7 @@ void TestASidebarScrollOfOneRowRepaints() {
   TestAccess::NoteLayoutInputsChanged(shell);
   TestAccess::SetSidebarScrollRow(shell, 2);
   SoftwareCanvas canvas(kWidth, kHeight);
-  TestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks());
+  TestAccess::HoldCaretLit(shell);
   shell.Render(canvas.renderer(), kWidth, kHeight);
   (void)shell.ConsumePendingRenderInvalidation();
   Expect(TestAccess::SidebarScrollRow(shell) == 2, "the list should stay scrolled to row 2");
@@ -442,7 +442,7 @@ void TestASidebarScrollOfOneRowRepaints() {
   workspace::RenderInvalidation elsewhere;
   elsewhere.rects.push_back(SDL_FRect{kWidth - 6.0f, kHeight - 6.0f, 4.0f, 4.0f});
   const auto diff = PaintAndDiffWithFullRepaint(shell, canvas, kWidth, kHeight, elsewhere,
-                                                [&]() { TestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); });
+                                                [&]() { TestAccess::HoldCaretLit(shell); });
   Expect(diff.identical(), "a one-row scroll of the git view should repaint it; " + DescribePixelDiff(diff));
 }
 
@@ -3998,7 +3998,7 @@ void TestEditorEditsPaintWhatAFullFramePaintsAtEveryScale() {
            "the canvas should take the presentation");
     shell.SetWindowPresentationState(WorkspaceShell::WindowPresentationState{
         .logical_width = kWidth, .logical_height = kHeight, .scale_x = scale, .scale_y = scale});
-    const auto pin = [&] { TestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+    const auto pin = [&] { TestAccess::HoldCaretLit(shell); };
     pin();
     shell.Render(canvas.renderer(), kWidth, kHeight);
     (void)shell.ConsumePendingRenderInvalidation();
@@ -6214,7 +6214,7 @@ void TestTheGitPanelHeadRepaintsWhatChangedWithNoDamageRequest() {
   TestAccess::ShowGitSidebar(shell);
   Expect(SettleGitSidebarRefresh(shell), "the git view's first refresh lands");
   SoftwareCanvas canvas(kWidth, kHeight);
-  const auto pin = [&]() { TestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin = [&]() { TestAccess::HoldCaretLit(shell); };
   workspace::RenderInvalidation full;
   full.full = true;
   (void)PaintAndDiffWithFullRepaint(shell, canvas, kWidth, kHeight, full, pin);
@@ -7696,13 +7696,12 @@ void TestACommitFieldUnderAModalPromptTakesNoClickAndPaintsNoCaret() {
 
   TestAccess::CommitWorkflow(shell).focus_field = workspace::CommitWorkflowFocusField::Body;
   TestAccess::SetFocusSidebar(shell);
-  const Uint64 now = SDL_GetTicks();
-  TestAccess::SetCaretBlinkEpochMs(shell, now);
+  TestAccess::HoldCaretLit(shell);
   shell.Render(canvas.renderer(), kWidth, kHeight);
   (void)shell.ConsumePendingRenderInvalidation();
   Expect(TestAccess::CurrentTextInputSurface(shell) == workspace::TextInputSurface::PromptInput,
          "the prompt should still hold the keyboard");
-  TestAccess::SetCaretBlinkEpochMs(shell, now - TestAccess::CaretBlinkIntervalMs(shell) - 50);
+  TestAccess::HoldCaretHidden(shell);
   const auto diff = PaintAndDiffWithFullRepaint(
       shell, canvas, kWidth, kHeight, workspace::RenderInvalidation{.frame = true});
   Expect(diff.identical(), "a blink under the prompt should leave no caret in the commit body; " +
@@ -7830,7 +7829,7 @@ void TestPartialFramesAtAFractionalScaleMatchFullOnesAcrossASplit() {
            "the canvas should take a 1.75x presentation");
     shell.SetWindowPresentationState(WorkspaceShell::WindowPresentationState{
         .logical_width = width, .logical_height = kHeight, .scale_x = kScale, .scale_y = kScale});
-    const auto pin = [&] { TestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+    const auto pin = [&] { TestAccess::HoldCaretLit(shell); };
     pin();
     shell.Render(canvas.renderer(), width, kHeight);
     (void)shell.ConsumePendingRenderInvalidation();
@@ -7939,9 +7938,8 @@ void TestAPromptCaretBlinkAtScaleThreeLeavesNoColumn() {
                                        workspace::PromptSurfaceState::Kind::TextInput, root, "");
   Expect(TestAccess::CurrentTextInputSurface(shell) == workspace::TextInputSurface::PromptInput,
          "the add-watch prompt holds the keyboard");
-  const Uint64 interval = TestAccess::CaretBlinkIntervalMs(shell);
   const auto phase = [&](bool lit) {
-    TestAccess::SetCaretBlinkEpochMs(shell, lit ? SDL_GetTicks() : SDL_GetTicks() - interval - 50);
+    lit ? TestAccess::HoldCaretLit(shell) : TestAccess::HoldCaretHidden(shell);
   };
   const render::TextClipPadding padding =
       app::PadClipForPresentationScale(shell.PartialRedrawClipPadding(), kScale, kScale);
@@ -9143,10 +9141,9 @@ void TestACaretBlinkRepaintsTheCaretsRowsOnly() {
   text += std::string(600, 'w') + "\n";
   FlowFixture fixture("blink.cpp", text);
   editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
-  const Uint64 interval = TestAccess::CaretBlinkIntervalMs(fixture.shell);
-  const std::function<void()> lit = [&] { TestAccess::SetCaretBlinkEpochMs(fixture.shell, SDL_GetTicks()); };
+  const std::function<void()> lit = [&] { TestAccess::HoldCaretLit(fixture.shell); };
   const std::function<void()> dark = [&] {
-    TestAccess::SetCaretBlinkEpochMs(fixture.shell, SDL_GetTicks() - interval - 50);
+    TestAccess::HoldCaretHidden(fixture.shell);
   };
   const auto blink = [&](bool to_lit, const std::string& what, float max_rows) {
     (to_lit ? dark : lit)();
@@ -9202,13 +9199,12 @@ void TestACaretBlinkDamagesNothingInTheOtherPane() {
   FlowFixture fixture("a.cpp", OneBlockFile(60));
   WriteFile(fixture.root / "b.cpp", OneBlockFile(60, 2));
   Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-right b.cpp"), "split-right should open b.cpp beside a.cpp");
-  const Uint64 interval = TestAccess::CaretBlinkIntervalMs(fixture.shell);
   for (int pass = 0; pass < 2; ++pass) {
-    TestAccess::SetCaretBlinkEpochMs(fixture.shell, SDL_GetTicks() - interval - 50);
+    TestAccess::HoldCaretHidden(fixture.shell);
     fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
     (void)fixture.shell.ConsumePendingRenderInvalidation();
   }
-  TestAccess::SetCaretBlinkEpochMs(fixture.shell, SDL_GetTicks());
+  TestAccess::HoldCaretLit(fixture.shell);
   const workspace::RenderInvalidation damage =
       FrameDamage(fixture.shell, fixture.canvas, FlowFixture::kWidth, FlowFixture::kHeight,
                   TestAccess::HandleScheduledWake(fixture.shell).redraw);
@@ -9785,21 +9781,21 @@ struct TreeFixture {
   project::DirectoryTree& tree() { return TestAccess::CurrentProjectState(shell).directory_tree; }
 
   void Paint() {
-    TestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks());
+    TestAccess::HoldCaretLit(shell);
     shell.Render(canvas.renderer(), kWidth, kHeight);
     (void)shell.ConsumePendingRenderInvalidation();
   }
 
   void ExpectFresh(const workspace::RenderInvalidation& redraw, const std::string& what) {
     const auto diff = PaintAndDiffWithFullRepaint(shell, canvas, kWidth, kHeight, redraw, [this]() {
-      TestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks());
+      TestAccess::HoldCaretLit(shell);
     });
     Expect(diff.identical(), what + " should paint what a full repaint paints; " + DescribePixelDiff(diff));
   }
 
   float SidebarShare(const workspace::RenderInvalidation& redraw, bool* full = nullptr) {
     const SDL_FRect sidebar = TestAccess::CurrentLayout(shell).sidebar;
-    TestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks());
+    TestAccess::HoldCaretLit(shell);
     const workspace::RenderInvalidation damage = FrameDamage(shell, canvas, kWidth, kHeight, redraw);
     if (full != nullptr) {
       *full = damage.full;

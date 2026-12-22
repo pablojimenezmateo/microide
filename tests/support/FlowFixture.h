@@ -58,7 +58,7 @@ struct FlowFixture {
     (void)shell.ConsumePendingRenderInvalidation();
   }
 
-  void PinCaret() { workspace::WorkspaceShell::TestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); }
+  void PinCaret() { workspace::WorkspaceShell::TestAccess::HoldCaretLit(shell); }
 
   template <typename Reshape>
   void WhileTheWindowIsRoomy(Reshape&& reshape) {

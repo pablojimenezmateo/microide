@@ -29,9 +29,11 @@ struct BetweenFrameRead {
   std::string_view owner;
 };
 
-constexpr std::array<BetweenFrameRead, 20> kBetweenFrameReads = {{
+constexpr std::array<BetweenFrameRead, 22> kBetweenFrameReads = {{
     {"caret_visible", TextHold::Owns, ""},
     {"context_menu_rect", TextHold::Owns, ""},
+    {"debug_pane.edits", TextHold::Owns, ""},
+    {"debug_pane.visible", TextHold::Owns, ""},
     {"debug_toolbar", TextHold::Owns, ""},
     {"focus_autosave_armed", TextHold::Owns, ""},
     {"git_panel", TextHold::KeptAliveByOwner, "presentation"},
@@ -506,7 +508,7 @@ void RunBetweenFrameReadRuleFixtures() {
       "struct PanelPaint {\n  std::shared_ptr<const Presentation> presentation;\n"
       "  std::vector<BorrowedRowPaint> rows;\n};\n"
       "struct GridPaint {\n  bool visible = false;\n  std::vector<BorrowedRowPaint> rows;\n"
-      "  std::optional<RowPaint> empty;\n};\n"
+      "  std::optional<RowPaint> empty;\n  std::vector<RowPaint> edits;\n};\n"
       "struct PreparedFrameState {\n";
   for (const BetweenFrameRead& entry : kBetweenFrameReads) {
     const std::string path(entry.path);

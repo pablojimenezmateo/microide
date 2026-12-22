@@ -125,7 +125,7 @@ void TestWorkspaceShellEditorBlameCardGoesWhenThePointerLeaves() {
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(1, 0);
   const auto overlay = WaitForActiveEditorBlameOverlay(shell, 1);
   Expect(overlay.has_value() && overlay->lines.size() == 1, "the fixture should have inline blame");
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -189,7 +189,7 @@ void TestWorkspaceShellEditorBlameCardGoesWithItsLine() {
   if (!overlay.has_value() || overlay->lines.empty()) {
     return;
   }
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -247,7 +247,7 @@ void TestWorkspaceShellEditorBlameCardGoesWhenItsLineIsEdited() {
   if (!overlay.has_value() || overlay->lines.empty()) {
     return;
   }
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -295,7 +295,7 @@ void TestWorkspaceShellEveryRenderOfAFramePaintsThePreparedHoverCard() {
   if (!overlay.has_value() || overlay->lines.empty()) {
     return;
   }
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
   shell.Render(canvas.renderer(), kWidth, kHeight);
@@ -378,7 +378,7 @@ void TestWorkspaceShellInvalidatedBlameRepaintsTheEditor() {
   WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(1, 0);
   Expect(WaitForActiveEditorBlameOverlay(shell, 1).has_value(), "the fixture should have inline blame");
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();

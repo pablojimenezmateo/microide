@@ -69,7 +69,7 @@ struct OpenConflictMerge {
   }
 
   void Paint() {
-    TestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks());
+    TestAccess::HoldCaretLit(shell);
     shell.Render(canvas.renderer(), kWidth, kHeight);
     (void)shell.ConsumePendingRenderInvalidation();
   }
@@ -77,7 +77,7 @@ struct OpenConflictMerge {
   void ExpectFresh(const workspace::RenderInvalidation& redraw, const std::string& what) {
 #if MICROIDE_HAS_SDL3_TTF
     const auto diff = PaintAndDiffWithFullRepaint(shell, canvas, kWidth, kHeight, redraw, [this]() {
-      TestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks());
+      TestAccess::HoldCaretLit(shell);
     });
     Expect(diff.identical(), what + " should paint what a full repaint paints; " + DescribePixelDiff(diff));
 #else

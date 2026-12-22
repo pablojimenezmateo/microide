@@ -253,7 +253,7 @@ void TestWorkspaceShellCompactMenuOverflowPaintsWhatAFullRepaintPaints() {
   const float cy = chevron->y + chevron->h * 0.5f;
   const float away_x = static_cast<float>(kWidth) * 0.5f;
   const float away_y = static_cast<float>(kHeight) * 0.6f;
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -274,7 +274,7 @@ void TestWorkspaceShellCompactMenuOverflowPaintsWhatAFullRepaintPaints() {
   check("Escape closing the popup", {KeyDownEvent(SDLK_ESCAPE)});
   Expect(!WorkspaceShellTestAccess::MenuOverflowPopupOpen(shell), "Escape closed the popup");
   const auto caret_off = [&]() {
-    WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks() - 600);
+    WorkspaceShellTestAccess::HoldCaretHidden(shell);
   };
   caret_off();
   {
@@ -859,7 +859,7 @@ void TestWorkspaceShellAnEditorsBlinkAsksForAFrameOnly() {
   WorkspaceShellTestAccess::OpenFile(shell, source);
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(1, 2);
 
-  WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks());
+  WorkspaceShellTestAccess::HoldCaretLit(shell);
   (void)shell.ConsumePendingRenderInvalidation();
   const WorkspaceShell::EventResult wake = WorkspaceShellTestAccess::HandleScheduledWake(shell);
   Expect(wake.handled && wake.redraw.frame && !wake.redraw.full && wake.redraw.rects.empty(),
@@ -1753,7 +1753,7 @@ void TestWorkspaceShellOpeningAMenuByClickKeepsTheSidebar() {
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "alpha.cpp");
   WorkspaceShellTestAccess::ShowTreeSidebar(shell);
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -1805,7 +1805,7 @@ void TestWorkspaceShellHoveringIntoAClickedMenuRepaintsItsFirstRow() {
   WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "alpha.cpp");
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -1866,7 +1866,7 @@ void TestWorkspaceShellEscapeFromFindInFilesRepaintsTheField() {
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "alpha.cpp");
   WorkspaceShellTestAccess::ShowTreeSidebar(shell);
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -1906,7 +1906,7 @@ void TestWorkspaceShellRowUnderAnOpenMenuDoesNotHoverThroughIt() {
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "alpha.cpp");
   WorkspaceShellTestAccess::ShowTreeSidebar(shell);
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -2035,7 +2035,7 @@ void TestWorkspaceShellMenuTakingTheKeyboardRepaintsTheFieldFocusRing() {
   WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "alpha.cpp");
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
   SoftwareCanvas canvas(kWidth, kHeight);
   WorkspaceShellTestAccess::ShowSearchSidebar(shell, "");
   Expect(WorkspaceShellTestAccess::CurrentTextInputSurface(shell) ==
@@ -2089,7 +2089,7 @@ void TestWorkspaceShellOpeningAMenuTakesTheCaretOffScreen() {
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "alpha.cpp");
   WorkspaceShellTestAccess::SetFocusEditor(shell);
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -2136,7 +2136,7 @@ void TestWorkspaceShellEditRepaintsEveryPaneOfTheDocument() {
              WorkspaceShellTestAccess::EditorGroupCount(shell) == 2,
          "the editor should split");
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -2172,7 +2172,7 @@ void TestWorkspaceShellTerminalIsFixedForAPreparedFrame() {
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
 
   SoftwareCanvas canvas(kWidth, kHeight);
-  WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks());
+  WorkspaceShellTestAccess::HoldCaretLit(shell);
   shell.Render(canvas.renderer(), kWidth, kHeight);
   const WorkspaceShell::FrameToken token = shell.PrepareFrameOnce(canvas.renderer(), kWidth, kHeight);
   shell.RenderClip(token, canvas.renderer(), kWidth, kHeight);
@@ -2209,7 +2209,7 @@ void TestWorkspaceShellMaximizedPanelPaintsNoHiddenSurface() {
   WorkspaceShellTestAccess::TogglePanelMaximizedForTest(shell);
   Expect(WorkspaceShellTestAccess::PanelMaximized(shell), "the panel should be maximized");
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -2240,7 +2240,7 @@ void TestWorkspaceShellAStatusSegmentModalOwnsThePointer() {
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "alpha.cpp");
   WorkspaceShellTestAccess::SetFocusEditor(shell);
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -2386,7 +2386,7 @@ void TestWorkspaceShellSettingsOverAFocusedTerminalHidesItsCaret() {
   TerminalSessionTestAccess::Reset(session, 8, 80);
   TerminalSessionTestAccess::AppendOutput(session, "prompt$ ");
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -2428,7 +2428,7 @@ void TestWorkspaceShellClosingAnAnchoredMenuReleasesItsButton() {
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "alpha.cpp");
   WorkspaceShellTestAccess::ShowTreeSidebar(shell);
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -2480,7 +2480,7 @@ void TestWorkspaceShellAModalReleasesAHoveredWindowControl() {
   WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "alpha.cpp");
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -2615,7 +2615,7 @@ void TestWorkspaceShellPanelHeaderButtonRepaintsItsHover() {
   WorkspaceShellTestAccess::EnsureTerminalTab(shell);
   TerminalSessionTestAccess::Reset(WorkspaceShellTestAccess::ActiveTerminalSession(shell), 8, 80);
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -2751,7 +2751,7 @@ void TestWorkspaceShellDroppingAPanelTabClearsItsGhost() {
   WorkspaceShellTestAccess::AddTerminalTab(shell);
   TerminalSessionTestAccess::Reset(WorkspaceShellTestAccess::ActiveTerminalSession(shell), 8, 80);
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -2811,7 +2811,7 @@ void TestWorkspaceShellClosingSettingsOverTheFindWidgetRepaintsItsArea() {
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "alpha.cpp");
   WorkspaceShellTestAccess::SetFocusEditor(shell);
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -2846,7 +2846,7 @@ void TestWorkspaceShellSidebarDividerDragPaintsCleanly() {
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "alpha.cpp");
   WorkspaceShellTestAccess::ShowTreeSidebar(shell);
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -2893,7 +2893,7 @@ void TestWorkspaceShellPanelDividerResetRepaintsTheLayout() {
   TerminalSessionTestAccess::Reset(WorkspaceShellTestAccess::ActiveTerminalSession(shell), 8, 80);
   WorkspaceShellTestAccess::SetBottomPanelHeight(shell, 300.0f);
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -2929,7 +2929,7 @@ void TestWorkspaceShellAStackedModalRedimsTheWindow() {
   WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "alpha.cpp");
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -2970,7 +2970,7 @@ void TestWorkspaceShellTabTooltipFollowsATabMovedUnderThePointer() {
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "alpha.cpp");
   WorkspaceShellTestAccess::OpenFileInNewTab(shell, root / "beta.cpp");
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -3013,7 +3013,7 @@ void TestWorkspaceShellNarrowGitViewKeepsItsLabelsInside() {
   Expect(SettleGitSidebarRefresh(shell), "the git view should settle");
   WorkspaceShellTestAccess::SetSidebarWidth(shell, 190.0f);
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -3044,7 +3044,7 @@ void TestWorkspaceShellTreeFollowingTheActiveTabRepaints() {
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "alpha.cpp");
   WorkspaceShellTestAccess::ShowTreeSidebar(shell);
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -3079,7 +3079,7 @@ void TestWorkspaceShellEditorSplitDividerDragPaintsCleanly() {
              shell, microide::workspace::EditorSplitOrientation::Vertical),
          "the fixture should split the editor");
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -3128,7 +3128,7 @@ void TestWorkspaceShellPaneTabStripRepaintKeepsTheSplitDivider() {
              shell, microide::workspace::EditorSplitOrientation::Vertical),
          "the fixture should split the editor");
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -3165,7 +3165,7 @@ void TestWorkspaceShellSaveAsRepaintsTheTabTitle() {
   WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "tab"), "an untitled tab opens");
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("hello");
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -3204,7 +3204,7 @@ void TestWorkspaceShellAPromptOverSettingsOwnsThePointer() {
   WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "alpha.cpp");
   WorkspaceShellTestAccess::OpenSettingsTab(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -3281,7 +3281,7 @@ void TestWorkspaceShellReplacingTheFindWidgetRepaintsItsMatches() {
          "the fixture should open its project");
   WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "notes.md");
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
   shell.Render(canvas.renderer(), kWidth, kHeight);
@@ -3317,7 +3317,7 @@ void TestWorkspaceShellAnEditorRepaintKeepsTheDebugPaneDivider() {
          "the debug pane needs the debugger on");
   WorkspaceShellTestAccess::SetDebugPaneVisible(shell, true);
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
   shell.Render(canvas.renderer(), kWidth, kHeight);
@@ -3351,7 +3351,7 @@ void TestWorkspaceShellASaveRepaintsTheDirtyMarker() {
          "the fixture should open its project");
   WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "notes.md");
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
   shell.Render(canvas.renderer(), kWidth, kHeight);
@@ -3383,7 +3383,7 @@ void TestWorkspaceShellSidebarShowRepaintsTheMovedEditor() {
   WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "notes.md");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-hide"), "hide the sidebar");
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
   shell.Render(canvas.renderer(), kWidth, kHeight);
@@ -3419,7 +3419,7 @@ void TestWorkspaceShellASaveRepaintsTheProjectTabsDirtyMarker() {
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
   Expect(WorkspaceShellTestAccess::CurrentLayout(shell).project_tab_strip.h > 0.0f,
          "the project strip is laid out");
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
   shell.Render(canvas.renderer(), kWidth, kHeight);
@@ -3452,7 +3452,7 @@ void TestWorkspaceShellATreeThatMovedRepaintsOnAnUnrelatedFrame() {
   WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
   WorkspaceShellTestAccess::ShowTreeSidebar(shell);
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
   shell.Render(canvas.renderer(), kWidth, kHeight);
@@ -3486,7 +3486,7 @@ void TestWorkspaceShellASplitDividerThatMovedRepaintsOnAnUnrelatedFrame() {
              shell, microide::workspace::EditorSplitOrientation::Vertical),
          "the fixture should split the editor");
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
   shell.Render(canvas.renderer(), kWidth, kHeight);
@@ -3501,20 +3501,6 @@ void TestWorkspaceShellASplitDividerThatMovedRepaintsOnAnUnrelatedFrame() {
                                                 pin_caret);
   Expect(diff.identical(), "a frame after the divider moved should paint what a full repaint "
                            "paints; " + DescribePixelDiff(diff));
-}
-
-Uint64 HiddenCaretBlinkEpoch(WorkspaceShell& shell) {
-  while (SDL_GetTicks() < 2000) {
-    SDL_Delay(50);
-  }
-  for (Uint64 back = 50; back < 2000; back += 50) {
-    WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks() - back);
-    if (!WorkspaceShellTestAccess::CaretVisibleNow(shell)) {
-      return SDL_GetTicks() - back;
-    }
-  }
-  Expect(false, "the focused input's caret should blink");
-  return 0;
 }
 
 void TestWorkspaceShellBlinkInALowerPaneKeepsTheDivider() {
@@ -3539,15 +3525,14 @@ void TestWorkspaceShellBlinkInALowerPaneKeepsTheDivider() {
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
 
   SoftwareCanvas canvas(kWidth, kHeight);
-  const Uint64 hidden = HiddenCaretBlinkEpoch(shell);
-  WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, hidden);
+  WorkspaceShellTestAccess::HoldCaretHidden(shell);
   shell.Render(canvas.renderer(), kWidth, kHeight);
   (void)shell.ConsumePendingRenderInvalidation();
   WorkspaceShell::RenderInvalidation invalidation;
   invalidation.frame = true;
   const auto diff = PaintAndDiffWithFullRepaint(
       shell, canvas, kWidth, kHeight, invalidation,
-      [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); });
+      [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); });
   Expect(diff.identical(), "a blink in the lower pane should paint what a full repaint paints; " +
                                DescribePixelDiff(diff));
 }
@@ -3573,7 +3558,6 @@ void TestWorkspaceShellTerminalFindBarOwnsTheBlink() {
   TerminalSessionTestAccess::Reset(session, 8, 80);
   TerminalSessionTestAccess::AppendOutput(session, "prompt$ ");
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const Uint64 hidden = HiddenCaretBlinkEpoch(shell);
 
   SoftwareCanvas canvas(kWidth, kHeight);
   shell.Render(canvas.renderer(), kWidth, kHeight);
@@ -3581,13 +3565,13 @@ void TestWorkspaceShellTerminalFindBarOwnsTheBlink() {
   Expect(WorkspaceShellTestAccess::CurrentTextInputSurface(shell) ==
              microide::workspace::TextInputSurface::TerminalFind,
          "Ctrl+Shift+F in the terminal should focus its find bar");
-  WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, hidden);
+  WorkspaceShellTestAccess::HoldCaretHidden(shell);
   shell.Render(canvas.renderer(), kWidth, kHeight);
   (void)shell.ConsumePendingRenderInvalidation();
-  WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks());
+  WorkspaceShellTestAccess::HoldCaretLit(shell);
   const auto diff = PaintAndDiffWithFullRepaint(
       shell, canvas, kWidth, kHeight, WorkspaceShell::RenderInvalidation{.frame = true},
-      [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); });
+      [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); });
   Expect(diff.identical(), "a find-bar blink should paint what a full repaint paints; " +
                                DescribePixelDiff(diff));
 }
@@ -3614,16 +3598,15 @@ void TestWorkspaceShellCaretBlinkIsDecidedOncePerFrame() {
   WorkspaceShellTestAccess::OpenCommandPalette(shell);
   shell.Render(canvas.renderer(), kWidth, kHeight);
 
-  const Uint64 hidden_epoch = HiddenCaretBlinkEpoch(shell);
 
-  WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks());
+  WorkspaceShellTestAccess::HoldCaretLit(shell);
   Expect(WorkspaceShellTestAccess::CaretVisibleNow(shell), "a fresh epoch shows the caret");
   const WorkspaceShell::FrameToken token = shell.PrepareFrameOnce(canvas.renderer(), kWidth, kHeight);
   shell.RenderClip(token, canvas.renderer(), kWidth, kHeight);
   SDL_FlushRenderer(canvas.renderer());
   SDL_Surface* first = SDL_DuplicateSurface(canvas.surface());
 
-  WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, hidden_epoch);
+  WorkspaceShellTestAccess::HoldCaretHidden(shell);
   shell.RenderClip(token, canvas.renderer(), kWidth, kHeight);
   SDL_FlushRenderer(canvas.renderer());
   const std::size_t differences = CountPixelDifferences(first, canvas.surface());
@@ -3653,11 +3636,11 @@ void TestWorkspaceShellOpenedPaletteShowsItsCaretOnTheFirstFrame() {
   shell.Render(canvas.renderer(), kWidth, kHeight);
 
   WorkspaceShellTestAccess::OpenCommandPalette(shell);
-  WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks());
+  WorkspaceShellTestAccess::HoldCaretLit(shell);
   shell.Render(canvas.renderer(), kWidth, kHeight);
   SDL_FlushRenderer(canvas.renderer());
   SDL_Surface* first = SDL_DuplicateSurface(canvas.surface());
-  WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks());
+  WorkspaceShellTestAccess::HoldCaretLit(shell);
   shell.Render(canvas.renderer(), kWidth, kHeight);
   SDL_FlushRenderer(canvas.renderer());
   const std::size_t differences = CountPixelDifferences(first, canvas.surface());
@@ -3690,13 +3673,13 @@ void TestWorkspaceShellUnfocusedEditorDoesNotPaintTheBlinkingCaret() {
              microide::workspace::TextInputSurface::SidebarSearchQuery,
          "the search view's query field should own the keyboard");
 
-  WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, HiddenCaretBlinkEpoch(shell));
+  WorkspaceShellTestAccess::HoldCaretHidden(shell);
   shell.Render(canvas.renderer(), kWidth, kHeight);
   (void)shell.ConsumePendingRenderInvalidation();
-  WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks());
+  WorkspaceShellTestAccess::HoldCaretLit(shell);
   const auto diff = PaintAndDiffWithFullRepaint(
       shell, canvas, kWidth, kHeight, WorkspaceShell::RenderInvalidation{.frame = true},
-      [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); });
+      [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); });
   Expect(WorkspaceShellTestAccess::PaintedCaretRect(shell).has_value(), "the focused query field shows its caret");
   Expect(diff.identical(), "a blink repaint should leave what a full repaint paints; " + DescribePixelDiff(diff));
 }
@@ -3724,7 +3707,7 @@ void TestWorkspaceShellEditorRepaintUnderAnOpenMenuKeepsTheEditor() {
   WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
   WorkspaceShellTestAccess::OpenSingleEditorTab(shell, source);
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -6171,7 +6154,7 @@ void TestWorkspaceShellBracketPairBrokenByAnEditRepaintsTheOpener() {
   WorkspaceShellTestAccess::OpenFile(shell, root / "main.cpp");
   auto& editor = WorkspaceShellTestAccess::ActiveEditor(shell);
   editor.MoveCursorTo(2, 0);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
   shell.Render(canvas.renderer(), kWidth, kHeight);
@@ -6397,7 +6380,7 @@ void TestWorkspaceShellAnEditThatChangesTheLanguageRepaintsThePane() {
   Expect(WorkspaceShellTestAccess::ActiveEditor(shell).language_id() == "shell",
          "a shell script by its shebang: " + WorkspaceShellTestAccess::ActiveEditor(shell).language_id());
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
   SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
   shell.Render(canvas.renderer(), kWidth, kHeight);

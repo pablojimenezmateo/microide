@@ -35,7 +35,7 @@ std::uint64_t ButtonKey(const SearchSidebarButtonPaint& button, std::uint64_t st
 std::uint64_t RowKey(const SearchSidebarRowPaint& row, std::uint64_t style) {
   std::uint64_t key = MixRowKeyText(MixRowKeyRect(style, row.rect), row.text);
   key = util::MixHash(key, (row.file ? 1u : 0u) | (row.selected ? 2u : 0u) | (row.hovered ? 4u : 0u));
-  return util::MixHash(key, static_cast<std::uint64_t>(row.match_start) << 32 ^ row.match_length);
+  return MixRowKeyRect(key, row.match);
 }
 
 std::uint64_t ScrollbarKey(const PanelScrollbarPaint& bar, std::uint64_t style) {
@@ -52,6 +52,14 @@ std::size_t DecimalDigits(std::size_t value) {
     ++digits;
   }
   return digits;
+}
+
+SDL_FRect MatchRect(const render::TextRenderer& tr, const SearchSidebarRowPaint& row, std::size_t start,
+                    std::size_t length) {
+  const float x = row.rect.x + kMatchTextInset + tr.MeasureWidth(row.text.substr(0, start));
+  const float right = row.rect.x + row.rect.w - kSidebarRowLabelInset;
+  const float width = std::min(tr.MeasureWidth(row.text.substr(start, length)), right - x);
+  return width > 0.0f ? MakeRect(x, row.rect.y + 2.0f, width, row.rect.h - 4.0f) : SDL_FRect{};
 }
 
 struct RowSource {
@@ -97,18 +105,7 @@ void PaintRow(SDL_Renderer* renderer, const SearchSidebarRowPaint& row, const re
   }
   const bool emphasized = row.selected || row.hovered;
   DrawSelectableRowBackground(renderer, theme, rect, theme.surface_background, emphasized, row.selected);
-  if (row.match_length > 0) {
-    const float char_width = std::max(1.0f, tr.CharWidth());
-    const float text_x = rect.x + kMatchTextInset;
-    const float text_right = rect.x + rect.w - kSidebarRowLabelInset;
-    const float highlight_x = text_x + static_cast<float>(row.match_start) * char_width;
-    const float highlight_w = static_cast<float>(row.match_length) * char_width;
-    if (highlight_x < text_right && highlight_w > 0.0f) {
-      FillRect(renderer,
-               MakeRect(highlight_x, rect.y + 2.0f, std::min(highlight_w, text_right - highlight_x), rect.h - 4.0f),
-               theme.search_match);
-    }
-  }
+  FillRect(renderer, row.match, theme.search_match);
   DrawVCenteredTextOn(tr, renderer, rect, kMatchTextInset, emphasized ? theme.text_primary : theme.text_secondary,
                       emphasized ? theme.row_highlight : theme.surface_background,
                       tr.TruncateToWidthEphemeralView(row.text, rect.w - kMatchTextInset - kSidebarRowLabelInset));
@@ -207,10 +204,8 @@ void PrepareSearchSidebarFrame(PreparedFrameState& frame, const SearchSidebarInp
         row.selected =
             static_cast<std::size_t>(inputs.line_map[first_line + offset]) == inputs.selected_index;
         row.hovered = inputs.pointer_over(row.rect);
-        if (source.result->match_preview_length > 0) {
-          row.match_start = prefix + source.result->match_preview_start;
-          row.match_length = source.result->match_preview_length;
-        }
+        row.match = MatchRect(*inputs.text_renderer, row, prefix + source.result->match_preview_start,
+                              source.result->match_preview_length);
       }
       panel.rows.push_back(row);
     }

@@ -154,7 +154,7 @@ bool LifecycleCoordinator::ConsumeQuitRequested() {
 }
 
 void WorkspaceShell::ResetLifecycleStartupState() {
-  caret_blink_epoch_ms_ = SDL_GetTicks();
+  caret_blink_epoch_ms_ = caret_clock_();
   cursor_kind_ = CursorKind::Default;
   last_mouse_position_valid_ = false;
   quit_requested_ = false;

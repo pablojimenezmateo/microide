@@ -19,6 +19,12 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **A value can be edited in the debugger's Watch section.** The box opened but
+  took no typing. A click in the box, in Watch or Variables, now places the caret
+  instead of starting over.
+- **Search results mark the right text on lines with accents.** The highlight sat
+  too far right when a line had letters such as "é" before the match.
+
 - **Editing a setting works like any other text box.** A value longer than its
   box follows the caret, a click in the box places the caret instead of throwing
   away what you typed, and selected text is highlighted. The filters of Settings

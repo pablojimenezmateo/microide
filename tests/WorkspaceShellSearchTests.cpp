@@ -1,11 +1,14 @@
 #include "TestSupport.h"
 #include "support/ProjectSearchWait.h"
 #include "TestSupportSdl.h"
+#include "support/SoftwareCanvas.h"
 
 #include "platform/FileIndexWatcher.h"
 #include "util/TraceChannel.h"
 #include "util/PerformanceCounters.h"
 #include "workspace/BufferFindScope.h"
+#include "workspace/SidebarMetrics.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "workspace/WorkspaceTextSearch.h"
 
@@ -25,6 +28,27 @@ namespace {
 using microide::platform::IndexUpdateBatch;
 using microide::workspace::WorkspaceShell;
 using WorkspaceShellTestAccess = microide::workspace::WorkspaceShell::TestAccess;
+
+void TestASearchResultMarksTheMatchAfterAccentedText() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  std::filesystem::create_directories(root);
+  WriteFile(root / "notes.txt", "\u00e9t\u00e9 \u00e0 la mer\u00a0: needle\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::ShowSearchSidebar(shell, "needle", false);
+  WaitForProjectSearch(shell);
+  SoftwareCanvas canvas(1280, 720);
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  const auto& rows = WorkspaceShellTestAccess::PaintedSearchRows(shell);
+  Expect(rows.size() == 2, "one file and its one match are listed");
+  const auto& row = rows[1];
+  const auto width = [&](std::string_view text) { return WorkspaceShellTestAccess::ChromeTextWidth(shell, text); };
+  Expect(row.match.w == width("needle"), "the mark is as wide as the match");
+  const float right_of_match = row.rect.x + microide::workspace::kSidebarRowLabelInset + microide::workspace::ui::kGapM + width(row.text);
+  Expect(std::abs(row.match.x + row.match.w - right_of_match) < 0.5f, "the mark ends where the text ends");
+}
 
 void TestWorkspaceShellSearchResultsTypeToNavigate() {
   TemporaryDirectory temp_dir;
@@ -1960,6 +1984,8 @@ void RegisterWorkspaceShellSearchTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellBufferReplaceMovesToTheNextMatch);
   AddTest(tests, "WorkspaceShell/BufferReplaceStepsPastAMatchItWouldNotChange",
           TestWorkspaceShellBufferReplaceStepsPastAMatchItWouldNotChange);
+  AddTest(tests, "WorkspaceShell/ASearchResultMarksTheMatchAfterAccentedText",
+          TestASearchResultMarksTheMatchAfterAccentedText);
   AddTest(tests, "WorkspaceShell/BufferReplaceEnterInFindFieldStepsMatches",
           TestWorkspaceShellBufferReplaceEnterInFindFieldStepsMatches);
 }

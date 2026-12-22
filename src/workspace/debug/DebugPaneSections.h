@@ -46,6 +46,8 @@ std::size_t DebugPaneSectionItemCount(const ProjectWorkspaceState& state, DebugP
 std::array<DebugPaneSectionContent, kDebugPaneSectionCount> DebugPaneSectionContents(
     const ProjectWorkspaceState& state);
 bool DebugPaneRowIsActionable(const ProjectWorkspaceState& state, DebugPaneMode section, std::size_t row);
+const DebugValueTreePane* EditedDebugValue(const ProjectWorkspaceState& state);
+DebugValueTreePane* EditedDebugValue(ProjectWorkspaceState& state);
 int DebugPaneSelectedRow(const ProjectWorkspaceState& state, DebugPaneMode section);
 std::string_view DebugPaneSectionDetail(const DebugExecutionView& execution, DebugPaneMode section);
 

@@ -1282,6 +1282,13 @@
     const auto layout = shell.CurrentWorkspaceLayout();
     return layout.has_value() ? shell.DebugPaneSections(*layout) : DebugPaneSectionsLayout{};
   }
+  static SDL_FRect EditedDebugValueField(const WorkspaceShell& shell) {
+    const DebugPaneMode section = shell.context_.current_project_state.debug_pane.mode;
+    return shell.frame_state_.debug_pane.edits[DebugPaneSectionIndex(section)].field;
+  }
+  static const std::vector<SearchSidebarRowPaint>& PaintedSearchRows(const WorkspaceShell& shell) {
+    return shell.frame_state_.search_sidebar.rows;
+  }
   static DebugVariablesModel& DebugVariables(WorkspaceShell& shell) {
     return shell.context_.current_project_state.debug_variables;
   }
@@ -1310,9 +1317,12 @@
   }
   static void ResetCaretBlink(WorkspaceShell& shell) { shell.ResetCaretBlink(); }
   static Uint64 CaretBlinkIntervalMs(const WorkspaceShell& shell) { return shell.CaretBlinkIntervalMs(); }
-  static void SetCaretBlinkEpochMs(WorkspaceShell& shell, Uint64 epoch_ms) {
-    shell.caret_blink_epoch_ms_ = epoch_ms;
+  static void HoldCaretAt(WorkspaceShell& shell, Uint64 since_reset_ms) {
+    shell.caret_clock_ = []() -> Uint64 { return 1'000'000; };
+    shell.caret_blink_epoch_ms_ = shell.caret_clock_() - since_reset_ms;
   }
+  static void HoldCaretLit(WorkspaceShell& shell) { HoldCaretAt(shell, 0); }
+  static void HoldCaretHidden(WorkspaceShell& shell) { HoldCaretAt(shell, shell.CaretBlinkIntervalMs()); }
   static bool CaretVisibleNow(const WorkspaceShell& shell) { return shell.CaretVisibleNow(); }
   static std::optional<Uint32> NextCaretBlinkDelayMs(const WorkspaceShell& shell) {
     return shell.NextCaretBlinkDelayMs();

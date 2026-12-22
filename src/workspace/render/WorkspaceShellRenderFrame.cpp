@@ -2342,8 +2342,10 @@ void WorkspaceShell::PrepareDebugPaneSurface(FramePrepPass& pass) {
     ProjectWorkspaceState& project_state = *pass.project_state;
     inputs.pane = &*prepare_cached_debug_pane_vm_;
     inputs.line_height = text_renderer_.LineHeight();
-    inputs.edit_caret_shown =
-        context_.interaction_state.window_has_input_focus && context_.text_input.composition.text.empty();
+    if (context_.interaction_state.window_has_input_focus && context_.text_input.composition.text.empty() &&
+        project_state.surface.focus == FocusTarget::DebugPane) {
+      inputs.caret_section = project_state.debug_pane.mode;
+    }
     inputs.header = PlaceDebugToolbar(layout).pane_header;
     inputs.session_stopped = IsDebugSessionStopped();
     const DebugPaneSectionsLayout sections = DebugPaneSections(layout);

@@ -3,6 +3,7 @@
 #include "workspace/shell/WorkspaceShell.h"
 
 #include "workspace/WorkspacePathUtils.h"
+#include "workspace/debug/DebugPaneSections.h"
 
 #include <cctype>
 #include <filesystem>
@@ -155,8 +156,7 @@ WorkspaceShell::TextInputSurface WorkspaceShell::CurrentTextInputSurface() const
   }
 
   if (context_.current_project_state.surface.focus == FocusTarget::DebugPane &&
-      context_.current_project_state.debug_pane.mode == DebugPaneMode::Variables &&
-      context_.current_project_state.debug_variables.IsEditing()) {
+      EditedDebugValue(context_.current_project_state) != nullptr) {
     return TextInputSurface::DebugVariableEdit;
   }
 

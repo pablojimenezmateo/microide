@@ -69,7 +69,7 @@ struct Fixture {
     painted_full = false;
   }
 
-  void PinCaret() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); }
+  void PinCaret() { WorkspaceShellTestAccess::HoldCaretLit(shell); }
 
   void Paint(const RenderInvalidation& redraw) {
     PinCaret();

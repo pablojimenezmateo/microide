@@ -2849,7 +2849,7 @@ void TestWorkspaceShellCompareHorizontalScrollRepaintsTheSurface() {
   auto& compare = WorkspaceShellTestAccess::ActiveCompare(shell);
   Expect(compare.right_editable && compare.right_view_active, "the editable pane is active");
   compare.right_viewport.MoveCursorTo(0, long_line.size());
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
   microide::tests::SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
   shell.Render(canvas.renderer(), kWidth, kHeight);
@@ -2918,7 +2918,7 @@ void TestWorkspaceShellCompareInASplitStaysInItsPane() {
              surface.h == compare_pane.h,
          "the diff's surface is its own pane, not the editor column");
 
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
   pin_caret();
   WorkspaceShellTestAccess::ResetRenderCompareSurfaceInvocationCount(shell);
   shell.Render(canvas.renderer(), kWidth, kHeight);
@@ -3013,7 +3013,7 @@ void TestWorkspaceShellCompareTypingRepaintsTheHorizontalThumb() {
   auto& compare = WorkspaceShellTestAccess::ActiveCompare(shell);
   Expect(compare.right_editable && compare.right_view_active, "the editable pane is active");
   compare.right_viewport.MoveCursorTo(0, 10);
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
   microide::tests::SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
   shell.Render(canvas.renderer(), kWidth, kHeight);
@@ -3057,7 +3057,7 @@ void TestWorkspaceShellComparePaintsOfOneFrameAgree() {
          "working-tree comparison should open");
   auto& compare = WorkspaceShellTestAccess::ActiveCompare(shell);
   compare.scroll_row = std::numeric_limits<int>::max() / 2;
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
 
   microide::tests::SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
@@ -3100,7 +3100,7 @@ void TestWorkspaceShellCompareSyntaxCatchUpSchedulesTheNextFrame() {
   WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
   Expect(WorkspaceShellTestAccess::OpenWorkingTreeComparison(shell, source, "HEAD", "HEAD"),
          "working-tree comparison should open");
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
   microide::tests::SoftwareCanvas canvas(kWidth, kHeight);
   pin_caret();
   shell.Render(canvas.renderer(), kWidth, kHeight);

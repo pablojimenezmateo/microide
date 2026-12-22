@@ -73,7 +73,7 @@ bool WorkspaceShell::HandleMouseMotion(const SDL_Event& event) {
 
   if (context_.interaction_state.drag_target == DragTarget::SingleLineSelection) {
     if (HandleSingleLineInputDrag(event, layout)) {
-      RequestSingleLineDragSurfaceRedraw(mark, context_.interaction_state.single_line_drag_surface);
+      EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
       return true;
     }
   }

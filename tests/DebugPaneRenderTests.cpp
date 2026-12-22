@@ -2,6 +2,7 @@
 
 #include "support/RetainedRedraw.h"
 #include "support/SoftwareCanvas.h"
+#include "WorkspaceShellEventHelpers.h"
 
 #include "render/PaintElement.h"
 #include "render/TextRenderer.h"
@@ -14,6 +15,7 @@
 #include "workspace/debug/DebugPaneSections.h"
 #include "workspace/debug/DebugVariablesModel.h"
 #include "workspace/debug/DebugViewModel.h"
+#include "workspace/UiMetrics.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
 #include <SDL3/SDL.h>
@@ -232,7 +234,7 @@ workspace::RenderInvalidation NothingAnnounced() {
 }
 
 void ExpectFreshPane(WorkspaceShell& shell, SoftwareCanvas& canvas, const std::string& what) {
-  const auto pin = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
   const auto diff =
       PaintAndDiffWithFullRepaint(shell, canvas, kWindowWidth, kWindowHeight, NothingAnnounced(), pin);
   Expect(diff.identical(), what + " should paint what a full repaint paints; " + DescribePixelDiff(diff));
@@ -276,6 +278,59 @@ void TestTheDebugPaneRepaintsWhatChangedWithNoDamageRequest() {
   }
   (void)WorkspaceShellTestAccess::DebugVariables(shell).ApplyVariables(1000, changed, 0);
   ExpectFreshPane(shell, canvas, "a variable's value rewritten by the adapter with no damage request");
+}
+
+void ExpectAnEditedValueTakesTheKeyboardAndThePointer(WorkspaceShell& shell, SoftwareCanvas& canvas,
+                                                      workspace::DebugValueTreePane& pane, std::size_t row,
+                                                      const std::string& where) {
+  Expect(pane.BeginEdit(row), where + ": the row has a value to edit");
+  pane.EditBuffer().SetText("");
+  SDL_Event typed{};
+  typed.type = SDL_EVENT_TEXT_INPUT;
+  typed.text.text = "abcdef";
+  (void)shell.HandleEvent(typed);
+  Expect(pane.EditBuffer().text() == "abcdef", where + ": what is typed goes into the value: " + pane.EditBuffer().text());
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  const SDL_FRect field = WorkspaceShellTestAccess::EditedDebugValueField(shell);
+  Expect(field.w > 0.0f, where + ": the field is shown");
+  const float inset = workspace::ui::kGapM;
+  for (const std::uint8_t clicks : {std::uint8_t{1}, std::uint8_t{2}}) {
+    SDL_Event press = MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, field.x + inset + 1.0f, field.y + field.h * 0.5f);
+    press.button.clicks = clicks;
+    (void)shell.HandleEvent(press);
+    SDL_Event release = press;
+    release.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    (void)shell.HandleEvent(release);
+    Expect(pane.EditBuffer().text() == "abcdef", where + ": a click in the field keeps what was typed");
+    Expect(pane.EditBuffer().HasSelection() == (clicks == 2),
+           where + ": one click places the caret and two select the word");
+    if (clicks == 1) {
+      Expect(pane.EditBuffer().caret() == 0, where + ": the caret is where the click was");
+    }
+  }
+  pane.CancelEdit();
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  Expect(WorkspaceShellTestAccess::EditedDebugValueField(shell).w == 0.0f, where + ": a field that ended takes no clicks");
+}
+
+void TestAnEditedDebugValueIsAnInputInEitherSection() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path source = MakeProject(root);
+  SoftwareCanvas canvas(kWindowWidth, kWindowHeight);
+  WorkspaceShell shell;
+  OpenDebugShell(shell, root, source);
+  SeedCallStack(shell, source, 3);
+  SeedVariables(shell, 4);
+  WorkspaceShellTestAccess::AddDebugWatchExpressionForTest(shell, "total");
+  WorkspaceShellTestAccess::DebugWatch(shell).ApplyEvaluate(0, dap::DapEvaluateResult{.result = "7", .type = "int"});
+
+  WorkspaceShellTestAccess::FocusDebugPaneWatch(shell);
+  ExpectAnEditedValueTakesTheKeyboardAndThePointer(shell, canvas, WorkspaceShellTestAccess::DebugWatch(shell), 0,
+                                                   "Watch");
+  WorkspaceShellTestAccess::SetDebugPaneMode(shell, DebugPaneMode::Variables);
+  ExpectAnEditedValueTakesTheKeyboardAndThePointer(shell, canvas, WorkspaceShellTestAccess::DebugVariables(shell), 2,
+                                                   "Variables");
 }
 
 std::vector<SDL_FRect> PaneDamageAfterPrepare(WorkspaceShell& shell, SoftwareCanvas& canvas, const std::string& what) {
@@ -586,6 +641,8 @@ void RegisterDebugPaneRenderTests(std::vector<TestCase>& tests) {
           TestDebugPaneSectionHeadersInAShortPaneAreWholeOrAbsent);
   AddTest(tests, "DebugPaneRender/AChangeInACollapsedSectionRepaintsOnlyItsCount",
           TestAChangeInACollapsedDebugSectionRepaintsOnlyItsCount);
+  AddTest(tests, "DebugPaneRender/AnEditedValueIsAnInputInEitherSection",
+          TestAnEditedDebugValueIsAnInputInEitherSection);
 }
 
 }

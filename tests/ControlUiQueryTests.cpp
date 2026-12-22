@@ -1270,7 +1270,7 @@ void TestInjectedInputRepaintsWhatItChanged() {
     const workspace::RenderInvalidation redraw = fixture.shell.ConsumePendingRenderInvalidation();
     const render::PixelDiffResult diff = PaintAndDiffWithFullRepaint(
         fixture.shell, fixture.canvas, UiFixture::kWidth, UiFixture::kHeight, redraw,
-        [&] { TestAccess::SetCaretBlinkEpochMs(fixture.shell, SDL_GetTicks()); });
+        [&] { TestAccess::HoldCaretLit(fixture.shell); });
     Expect(diff.count == 0, line + " should repaint what it changed: " + DescribePixelDiff(diff));
   }
 }

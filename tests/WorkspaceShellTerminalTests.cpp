@@ -250,7 +250,7 @@ void TestWorkspaceShellCaretBlinkFreezesAfterIdleStop() {
   Expect(WorkspaceShellTestAccess::NextCaretBlinkDelayMs(shell).has_value(),
          "blink wakes should be scheduled right after a reset");
 
-  WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks() - 8000);
+  WorkspaceShellTestAccess::HoldCaretAt(shell, 8000);
   Expect(WorkspaceShellTestAccess::CaretVisibleNow(shell),
          "caret should freeze in its visible phase after idle-stop");
   Expect(!WorkspaceShellTestAccess::NextCaretBlinkDelayMs(shell).has_value(),
@@ -289,7 +289,7 @@ class CaretWakeFixture {
 
  private:
   void PutCaretAt(Uint64 since_reset_ms) {
-    WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell_, SDL_GetTicks() - since_reset_ms);
+    WorkspaceShellTestAccess::HoldCaretAt(shell_, since_reset_ms);
   }
 
   static constexpr int kWidth = 1280;
@@ -484,7 +484,7 @@ void TestWorkspaceShellTerminalCaretBlinkRetainedRedrawPreservesGlyphEdges() {
   Expect(caret_rect.has_value(),
          "caret redraw regression test should have a terminal caret dirty rect");
 
-  WorkspaceShellTestAccess::SetCaretBlinkEpochMs(retained_shell, SDL_GetTicks() - 530);
+  WorkspaceShellTestAccess::HoldCaretHidden(retained_shell);
   Expect(!WorkspaceShellTestAccess::CaretVisibleNow(retained_shell),
          "caret redraw regression test should switch to the hidden blink phase");
   const SDL_Rect clip_rect = InflateClipRect(
@@ -499,7 +499,7 @@ void TestWorkspaceShellTerminalCaretBlinkRetainedRedrawPreservesGlyphEdges() {
 
   WorkspaceShell reference_shell;
   configure_shell(reference_shell);
-  WorkspaceShellTestAccess::SetCaretBlinkEpochMs(reference_shell, SDL_GetTicks() - 530);
+  WorkspaceShellTestAccess::HoldCaretHidden(reference_shell);
   Expect(!WorkspaceShellTestAccess::CaretVisibleNow(reference_shell),
          "reference render should use the same hidden blink phase");
 
@@ -673,7 +673,7 @@ void TestWorkspaceShellTerminalCursorTakesTheProgramsShape() {
   WorkspaceShellTestAccess::SetFocusPanel(shell);
   const auto visible_phase = [&]() { WorkspaceShellTestAccess::ResetCaretBlink(shell); };
   const auto hidden_phase = [&]() {
-    WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks() - 530);
+    WorkspaceShellTestAccess::HoldCaretHidden(shell);
   };
 
   SoftwareCanvas canvas(kWidth, kHeight);

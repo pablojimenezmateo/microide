@@ -63,7 +63,7 @@ struct AgentsFixture {
     TerminalSessionTestAccess::AppendOutput(session, "\x1b]7501;" + std::string(payload) + "\x07");
     WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(shell);
   }
-  void PinCaret() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); }
+  void PinCaret() { WorkspaceShellTestAccess::HoldCaretLit(shell); }
   void Paint() {
     PinCaret();
     WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());

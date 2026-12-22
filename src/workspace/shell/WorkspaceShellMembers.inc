@@ -1071,7 +1071,6 @@
   void RequestActiveEditableChangeRedraw(const std::vector<std::string>& before_lines,
                                          const std::vector<std::string>& after_lines);
   void RequestBottomPanelLayoutChangeRedraw(const WorkspaceLayout& previous_layout);
-  void RequestSingleLineDragSurfaceRedraw(DamageMark mark, TextInputSurface surface);
   [[nodiscard]] DamageMark MarkDamage() const { return damage_generation_; }
   template <typename RequestRedraw>
   void EnsureRedraw(DamageMark since, RequestRedraw request_redraw) {
@@ -1292,6 +1291,7 @@
   float presentation_scale_x_ = 1.0f;
   float presentation_scale_y_ = 1.0f;
   WindowAction pending_window_action_ = WindowAction::None;
+  Uint64 (*caret_clock_)() = [] { return SDL_GetTicks(); };
   Uint64 caret_blink_epoch_ms_ = 0;
   Uint64 autosave_edit_epoch_ms_ = 0;
   std::uint64_t autosave_last_content_revision_ = 0;

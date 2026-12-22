@@ -725,11 +725,10 @@ bool WorkspaceShell::HandleMouseButtonUp(const SDL_Event& event) {
     return true;
   }
   if (context_.interaction_state.drag_target == DragTarget::SingleLineSelection) {
-    const TextInputSurface surface = context_.interaction_state.single_line_drag_surface;
     context_.interaction_state.drag_target = DragTarget::None;
     context_.interaction_state.single_line_drag_surface = TextInputSurface::None;
     UpdateMouseCursor(static_cast<float>(event.button.x), static_cast<float>(event.button.y));
-    RequestSingleLineDragSurfaceRedraw(mark, surface);
+    EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
     return true;
   }
   if (context_.interaction_state.drag_target != DragTarget::None) {

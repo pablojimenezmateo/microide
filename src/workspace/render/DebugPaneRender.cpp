@@ -195,15 +195,15 @@ class DebugPaneRowLayout {
   }
   void Edit(PreparedFrameState::DebugPaneRowPaint& row, const editor::SingleLineEditor& buffer, float value_x) {
     const float value_w = in_.text_x + in_.text_width - value_x;
-    if (value_w <= 4.0f) {
+    if (value_w <= 2.0f * ui::kGapM) {
       return;
     }
     row.edit_slot = edit_slot_;
     PreparedFrameState::DebugEditPaint& edit = body_.edits[static_cast<std::size_t>(edit_slot_)];
     edit.field = MakeRect(value_x - 2.0f, row.band.y, value_w, row.band.h);
-    edit.text_x = value_x + 2.0f;
+    edit.text_x = edit.field.x + ui::kGapM;
     const SingleLineViewMetrics metrics =
-        ComputeSingleLineViewMetrics(text_, buffer, "", std::max(1.0f, value_w - 8.0f));
+        ComputeSingleLineViewMetrics(text_, buffer, "", value_w - 2.0f * ui::kGapM);
     edit.text.assign(metrics.displayed_text);
     edit.selection = SDL_FRect{};
     if (metrics.selection_bytes.has_value()) {
@@ -215,7 +215,7 @@ class DebugPaneRowLayout {
         edit.selection = MakeRect(sel_x, row.band.y, sel_w, row.band.h);
       }
     }
-    edit.caret = pane_.edit_caret_shown
+    edit.caret = pane_.caret_section.has_value() && DebugPaneSectionIndex(*pane_.caret_section) == static_cast<std::size_t>(edit_slot_)
                      ? MakeRect(edit.text_x + metrics.cursor_x, row.band.y, 1.5f, std::min(text_.LineHeight(), row.band.h))
                      : SDL_FRect{};
   }
@@ -286,6 +286,9 @@ void PrepareDebugPaneFrame(PreparedFrameState& frame, const DebugPaneInputs& inp
   body.headers.clear();
   body.rows.clear();
   body.hints.fill(TerminalHintPaint{});
+  for (PreparedFrameState::DebugEditPaint& edit : body.edits) {
+    edit.field = SDL_FRect{};
+  }
   for (std::optional<PanelScrollbarPaint>& scrollbar : body.scrollbars) {
     scrollbar.reset();
   }

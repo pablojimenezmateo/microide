@@ -11,6 +11,21 @@ namespace microide::workspace {
 
 namespace {
 
+template <typename Pane, typename State>
+Pane* EditedValueIn(State& state) {
+  Pane* pane = nullptr;
+  if (state.debug_pane.mode == DebugPaneMode::Variables) {
+    pane = &state.debug_variables;
+  } else if (state.debug_pane.mode == DebugPaneMode::Watch) {
+    pane = &state.debug_watch;
+  }
+  return pane != nullptr && pane->IsEditing() ? pane : nullptr;
+}
+
+}
+
+namespace {
+
 std::optional<DebugPaneMode> SectionAt(const DebugPaneSectionsLayout& layout, float x, float y,
                                        SDL_FRect DebugPaneSectionLayout::* rect) {
   for (std::size_t i = 0; i < kDebugPaneSectionCount; ++i) {
@@ -177,6 +192,12 @@ bool DebugPaneRowIsActionable(const ProjectWorkspaceState& state, DebugPaneMode 
   }
   return false;
 }
+
+const DebugValueTreePane* EditedDebugValue(const ProjectWorkspaceState& state) {
+  return EditedValueIn<const DebugValueTreePane>(state);
+}
+
+DebugValueTreePane* EditedDebugValue(ProjectWorkspaceState& state) { return EditedValueIn<DebugValueTreePane>(state); }
 
 int DebugPaneSelectedRow(const ProjectWorkspaceState& state, DebugPaneMode section) {
   switch (section) {

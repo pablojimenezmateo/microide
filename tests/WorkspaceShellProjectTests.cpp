@@ -476,7 +476,7 @@ void TestWorkspaceShellTreeMoveRepaintsEveryPaneShowingTheFile() {
   WorkspaceShellTestAccess::SetFocusSidebar(shell);
   WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
   SoftwareCanvas canvas(kWidth, kHeight);
-  const auto pin = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
   pin();
   shell.Render(canvas.renderer(), kWidth, kHeight);
   (void)shell.ConsumePendingRenderInvalidation();

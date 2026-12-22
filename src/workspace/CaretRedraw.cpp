@@ -33,7 +33,7 @@ std::optional<Uint32> WorkspaceShell::NextCaretBlinkDelayMs() const {
   }
 
   const Uint64 interval = CaretBlinkIntervalMs();
-  const Uint64 elapsed = SDL_GetTicks() - caret_blink_epoch_ms_;
+  const Uint64 elapsed = caret_clock_() - caret_blink_epoch_ms_;
   if (elapsed >= kCaretBlinkIdleStopMs) {
     return std::nullopt;
   }
@@ -42,26 +42,8 @@ std::optional<Uint32> WorkspaceShell::NextCaretBlinkDelayMs() const {
   return static_cast<Uint32>(std::max<Uint64>(1, std::min(remaining, until_freeze)));
 }
 
-void WorkspaceShell::RequestSingleLineDragSurfaceRedraw(DamageMark mark,
-                                                        TextInputSurface surface) {
-  switch (surface) {
-    case TextInputSurface::PromptInput:
-      EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
-      break;
-    case TextInputSurface::SidebarSearchQuery:
-    case TextInputSurface::SidebarSearchReplace:
-    case TextInputSurface::SidebarSearchInclude:
-    case TextInputSurface::SidebarSearchExclude:
-      EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
-      break;
-    default:
-      EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
-      break;
-  }
-}
-
 void WorkspaceShell::ResetCaretBlink() {
-  caret_blink_epoch_ms_ = SDL_GetTicks();
+  caret_blink_epoch_ms_ = caret_clock_();
 }
 
 bool WorkspaceShell::CaretPhaseDue() const {
@@ -122,7 +104,7 @@ bool WorkspaceShell::CaretVisibleNow() const {
     return true;
   }
 
-  const Uint64 elapsed = SDL_GetTicks() - caret_blink_epoch_ms_;
+  const Uint64 elapsed = caret_clock_() - caret_blink_epoch_ms_;
   if (elapsed >= kCaretBlinkIdleStopMs) {
     return true;
   }

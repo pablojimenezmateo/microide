@@ -318,7 +318,7 @@ return ide.plugin({
   {
     EnsureDummySdlVideoInitialized();
     SoftwareCanvas canvas{1280, 720};
-    const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+    const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
     pin_caret();
     shell.Render(canvas.renderer(), 1280, 720);
     (void)shell.ConsumePendingRenderInvalidation();
@@ -447,7 +447,7 @@ return ide.plugin({
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas{1280, 720};
-  const auto pin_caret = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
   pin_caret();
   shell.Render(canvas.renderer(), 1280, 720);
   (void)shell.ConsumePendingRenderInvalidation();
@@ -2902,7 +2902,7 @@ void TestWorkspaceShellCtrlClickRepaintsTheCaretBeforeTheDefinition() {
         WorkspaceShellTestAccess::SetFocusEditor(shell);
         WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
         SoftwareCanvas canvas(kWidth, kHeight);
-        const auto pin = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+        const auto pin = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
         pin();
         shell.Render(canvas.renderer(), kWidth, kHeight);
         (void)shell.ConsumePendingRenderInvalidation();
@@ -3332,7 +3332,7 @@ void TestWorkspaceShellCompletionPopupShrinkRepaintsWhatItLeft() {
         WorkspaceShellTestAccess::SetFocusEditor(shell);
         WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
         SoftwareCanvas canvas(kWidth, kHeight);
-        const auto pin = [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+        const auto pin = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
         Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "completion"), "completion should run");
         WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
         Expect(CompletionListUp(shell), "the completion list should be up");
@@ -3942,7 +3942,7 @@ void TestWorkspaceShellSignatureHelpClosingRepaintsWhereItWas() {
         WorkspaceShellTestAccess::SetFocusEditor(shell);
         WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
         const auto pin_caret = [&]() {
-          WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks());
+          WorkspaceShellTestAccess::HoldCaretLit(shell);
         };
         SoftwareCanvas canvas(kWidth, kHeight);
         pin_caret();
@@ -4002,7 +4002,7 @@ void TestWorkspaceShellSignatureHelpComesBackWhenAMenuClosesOverIt() {
         WorkspaceShellTestAccess::SetFocusEditor(shell);
         WorkspaceShellTestAccess::NoteLayoutInputsChanged(shell);
         const auto pin_caret = [&]() {
-          WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks());
+          WorkspaceShellTestAccess::HoldCaretLit(shell);
         };
         SoftwareCanvas canvas(kWidth, kHeight);
         pin_caret();

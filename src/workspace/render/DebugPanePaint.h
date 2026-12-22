@@ -41,7 +41,7 @@ struct DebugPaneInputs {
   bool session_stopped = false;
   std::array<DebugPaneSectionInputs, kDebugPaneSectionCount> sections{};
   float line_height = 0.0f;
-  bool edit_caret_shown = false;
+  std::optional<DebugPaneMode> caret_section;
   std::function<bool(const SDL_FRect&)> pointer_over;
   std::function<void(const SDL_FRect&)> damage;
 };

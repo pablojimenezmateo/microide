@@ -350,7 +350,7 @@ void TestMergeHeaderRepaintsWhenTheResultGoesStale() {
   Expect(TestAccess::ActiveTabIsMerge(shell), "the merge tab opens");
   TestAccess::NoteLayoutInputsChanged(shell);
   SoftwareCanvas canvas(kWidth, kHeight);
-  const auto pin = [&]() { TestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); };
+  const auto pin = [&]() { TestAccess::HoldCaretLit(shell); };
   pin();
   shell.Render(canvas.renderer(), kWidth, kHeight);
   (void)shell.ConsumePendingRenderInvalidation();

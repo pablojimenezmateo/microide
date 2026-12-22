@@ -642,7 +642,7 @@ struct PaintFixture {
       damage.Merge(f.shell.ConsumePendingRenderInvalidation());
     }
     const auto diff = PaintAndDiffWithFullRepaint(f.shell, canvas, kWidth, kHeight, damage, [this] {
-      WorkspaceShellTestAccess::SetCaretBlinkEpochMs(f.shell, SDL_GetTicks());
+      WorkspaceShellTestAccess::HoldCaretLit(f.shell);
     });
     Expect(diff.identical(), what + " should paint what a full repaint paints; " + DescribePixelDiff(diff));
   }
@@ -1117,7 +1117,7 @@ void TestImagesAreDrawnAtTheirWidthAfterAPlaceholder() {
          "a 1600 px image is drawn at the content width with its aspect kept");
   Expect(small.image_width == 64.0f && small.image_height == 32.0f, "a 64 px image is drawn at its own size");
   Expect(RowText(layout, wide) == "wide shot", "the image row carries its alternative text as its placeholder");
-  const auto pin_caret = [&] { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(p.f.shell, SDL_GetTicks()); };
+  const auto pin_caret = [&] { WorkspaceShellTestAccess::HoldCaretLit(p.f.shell); };
   (void)p.PrepareUntil([&] { return p.TexturesResident(); });
   p.f.shell.Render(p.canvas.renderer(), ImageFixture::kWidth, ImageFixture::kHeight);
   (void)p.f.shell.ConsumePendingRenderInvalidation();
@@ -1251,7 +1251,7 @@ void TestHoveringALinkShowsWhereItGoes() {
   Expect(WorkspaceShellTestAccess::CursorKindAtIsPointer(p.f.shell, guide.x, guide.y), "the pointer is a hand");
   damage.Merge(p.Settle([] { return true; }));
   Expect(p.Message() == "docs/guide.md", "the status bar shows where it goes: " + p.Message());
-  const auto pin_caret = [&] { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(p.f.shell, SDL_GetTicks()); };
+  const auto pin_caret = [&] { WorkspaceShellTestAccess::HoldCaretLit(p.f.shell); };
   const auto hovered = PaintAndDiffWithFullRepaint(p.f.shell, p.canvas, LinkFixture::kWidth, LinkFixture::kHeight,
                                                    damage, pin_caret);
   Expect(hovered.identical(), "the hover underline is damaged; " + DescribePixelDiff(hovered));
@@ -1314,7 +1314,7 @@ void TestMovingToAnotherLinkAndClickingIt() {
   const SDL_FPoint guide = p.PointOf("guide");
   workspace::RenderInvalidation damage = DispatchEvents(p.f.shell, {MouseMotionEvent(guide.x, guide.y)});
   damage.Merge(p.Settle([] { return true; }));
-  const auto pin_caret = [&] { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(p.f.shell, SDL_GetTicks()); };
+  const auto pin_caret = [&] { WorkspaceShellTestAccess::HoldCaretLit(p.f.shell); };
   (void)PaintAndDiffWithFullRepaint(p.f.shell, p.canvas, LinkFixture::kWidth, LinkFixture::kHeight, damage, pin_caret);
   const SDL_FPoint web = p.PointOf("web");
   damage = DispatchEvents(p.f.shell, {MouseMotionEvent(web.x, web.y),

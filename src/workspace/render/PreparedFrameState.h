@@ -239,8 +239,7 @@ struct SearchSidebarRowPaint {
   bool file = false;
   bool selected = false;
   bool hovered = false;
-  std::size_t match_start = 0;
-  std::size_t match_length = 0;
+  SDL_FRect match{};
 };
 struct TreeSidebarRowPaint {
   SDL_FRect rect{};

@@ -520,6 +520,7 @@ void TestSwitchingBackToATabKeepsItsScroll() {
 void TestTheQuickOpenCaretSitsInItsField() {
   UxFixture fixture("caret.txt", "x\n");
   const auto check = [&](const std::string& what) {
+    TestAccess::HoldCaretLit(fixture.shell);
     fixture.Frame();
     const SDL_FRect field =
         workspace::LayoutPicker(TestAccess::ActiveOverlayRect(fixture.shell), 0.0f).input;
@@ -546,7 +547,7 @@ void TestTheQuickOpenCaretSitsInItsField() {
 void TestEveryFieldsCaretSitsOnItsText() {
   UxFixture fixture("fields.txt", "alpha\nbeta\nMMMM\n");
   const auto snapshot = [&] {
-    TestAccess::SetCaretBlinkEpochMs(fixture.shell, SDL_GetTicks());
+    TestAccess::HoldCaretLit(fixture.shell);
     fixture.shell.Render(fixture.canvas.renderer(), UxFixture::kWidth, UxFixture::kHeight);
     (void)fixture.shell.ConsumePendingRenderInvalidation();
     SDL_FlushRenderer(fixture.canvas.renderer());

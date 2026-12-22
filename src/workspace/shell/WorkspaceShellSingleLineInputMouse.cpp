@@ -19,6 +19,7 @@
 #include "workspace/coordinators/WorkspaceTabCoordinator.h"
 #include "workspace/render/SingleLineViewMetrics.h"
 #include "workspace/state/ToolTab.h"
+#include "workspace/debug/DebugPaneSections.h"
 
 namespace microide::workspace {
 
@@ -128,6 +129,7 @@ std::optional<WorkspaceShell::SingleLineInput> WorkspaceShell::SidebarInputOn(Te
 
 std::optional<WorkspaceShell::SingleLineInput> WorkspaceShell::SingleLineInputOn(TextInputSurface surface,
                                                                                 const WorkspaceLayout& layout) {
+  ProjectWorkspaceState& state = context_.current_project_state;
   switch (surface) {
     case TextInputSurface::PromptInput:
       return context_.prompts.surface_visible && context_.prompts.surface.kind == PromptSurfaceState::Kind::TextInput
@@ -164,8 +166,15 @@ std::optional<WorkspaceShell::SingleLineInput> WorkspaceShell::SingleLineInputOn
     case TextInputSurface::SettingsValueEdit:
       return SingleLineInput{surface, EditedSettingValueRect(frame_state_.settings_card.vm),
                              &settings_view_service_.ValueEditor()};
+    case TextInputSurface::DebugVariableEdit: {
+      DebugValueTreePane* const edited = EditedDebugValue(state);
+      return edited != nullptr && frame_state_.debug_pane.visible
+                 ? std::optional(SingleLineInput{
+                       surface, frame_state_.debug_pane.edits[DebugPaneSectionIndex(state.debug_pane.mode)].field,
+                       &edited->EditBuffer()})
+                 : std::nullopt;
+    }
     case TextInputSurface::CommitBody:
-    case TextInputSurface::DebugVariableEdit:
     case TextInputSurface::None:
     case TextInputSurface::Editor:
     case TextInputSurface::Terminal:
@@ -212,7 +221,8 @@ std::optional<WorkspaceShell::SingleLineInput> WorkspaceShell::SingleLineInputAt
     return std::nullopt;
   }
   return first_under_the_pointer({TextInputSurface::TerminalFind, TextInputSurface::ShortcutsQuery,
-                                  TextInputSurface::SettingsValueEdit, TextInputSurface::SettingsQuery});
+                                  TextInputSurface::SettingsValueEdit, TextInputSurface::SettingsQuery,
+                                  TextInputSurface::DebugVariableEdit});
 }
 
 void WorkspaceShell::FocusSingleLineInput(TextInputSurface surface) {
@@ -250,6 +260,9 @@ void WorkspaceShell::FocusSingleLineInput(TextInputSurface surface) {
       return;
     case TextInputSurface::SettingsValueEdit:
       focus_tool_tab(TabEntry::Kind::Settings);
+      return;
+    case TextInputSurface::DebugVariableEdit:
+      state.surface.focus = FocusTarget::DebugPane;
       return;
     case TextInputSurface::BufferReplaceSearch:
       state.overlay.buffer_search_field = BufferSearchField::Search;
