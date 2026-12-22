@@ -234,11 +234,8 @@ bool CodeActionAssist::ExecuteSelected() {
     }
   }
 
-  if (!action.resource_ops.empty()) {
+  if (!action.edits.empty() || !action.resource_ops.empty()) {
     return Finish(host_.edits().ApplyFull(action.edits, action.resource_ops), "Could not apply fix");
-  }
-  if (!action.edits.empty()) {
-    return Finish(host_.edits().ApplyLspEdit(action.edits), "Could not apply fix");
   }
   if (action.command.empty()) {
     return false;

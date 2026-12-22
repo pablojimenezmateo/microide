@@ -3807,6 +3807,34 @@ void TestWorkspaceShellACodeActionThatOnlyCreatesAFileRuns() {
       });
 }
 
+void TestWorkspaceShellACodeActionEditsFilesThatAreNotOpen() {
+  WithMarkdownCompletionServer(
+      "value\n", 0, 0,
+      [](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback) {},
+      [](WorkspaceShell& shell, editor::TextViewport& editor) {
+        auto* client = WorkspaceShellTestAccess::LspManagerForTesting(shell).FindStartedServer("markdown");
+        Expect(client != nullptr, "the stub client should be installed");
+        if (client == nullptr) {
+          return;
+        }
+        const std::filesystem::path closed = editor.path().parent_path() / "closed.md";
+        WriteFile(closed, "value\n");
+        client->SetTestCodeActionHandler([closed](std::string uri, workspace::LspClient::CodeActionCallback cb) {
+          workspace::LspClient::CodeAction fix;
+          fix.title = "Fix everywhere";
+          for (const std::string& target : {uri, workspace::FileUriForPath(closed)}) {
+            fix.edit.changes[target] = {{workspace::LspClient::Range{{0, 0}, {0, 5}}, "fixed"}};
+          }
+          cb(std::vector<workspace::LspClient::CodeAction>{fix});
+        });
+        Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "code-actions"), "code-actions runs");
+        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        Expect(WorkspaceShellTestAccess::ExecuteSelectedCodeAction(shell), "the action runs");
+        Expect(editor.lines()[0] == "fixed", "the open file is changed");
+        Expect(ReadFile(closed) == "fixed\n", "and so is the closed one");
+      });
+}
+
 void TestWorkspaceShellAFixMarksItsLineWithoutAsking() {
   WithMarkdownCompletionServer(
       "alpha\nbeta\nprinf(1);\ndelta\n", 0, 0,
@@ -8423,6 +8451,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellAChangeTheServerQueueRefusedIsSentLater);
   AddTest(tests, "WorkspaceShell/ACodeActionThatOnlyCreatesAFileRuns",
           TestWorkspaceShellACodeActionThatOnlyCreatesAFileRuns);
+  AddTest(tests, "WorkspaceShell/ACodeActionEditsFilesThatAreNotOpen",
+          TestWorkspaceShellACodeActionEditsFilesThatAreNotOpen);
   AddTest(tests, "WorkspaceShell/SignatureHelpNeverCoversTheCaretLine",
           TestWorkspaceShellSignatureHelpNeverCoversTheCaretLine);
   AddTest(tests, "WorkspaceShell/LateAnswer/CompletionLeavesAClosedListClosed",

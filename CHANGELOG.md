@@ -28,6 +28,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Quitting asks before it drops an edit the session cannot keep.** Unsaved text
   comes back at the next start, but a file over 64 MB is left out of what is
   stored, and a full disk stores nothing: both were lost without a question.
+- **A fix changes the files that are not open too.** Its edits to them were
+  silently left out.
 - **A fix that only creates, renames or deletes a file works.** It was listed
   and did nothing.
 - **Removing a language server gives its languages back.** A server that had
