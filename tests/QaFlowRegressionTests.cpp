@@ -7703,13 +7703,8 @@ void TestACommitFieldUnderAModalPromptTakesNoClickAndPaintsNoCaret() {
   Expect(TestAccess::CurrentTextInputSurface(shell) == workspace::TextInputSurface::PromptInput,
          "the prompt should still hold the keyboard");
   TestAccess::SetCaretBlinkEpochMs(shell, now - TestAccess::CaretBlinkIntervalMs(shell) - 50);
-  const std::optional<SDL_FRect> blink = TestAccess::CaretDirtyRect(shell);
-  Expect(blink.has_value(), "the prompt's caret should blink");
-  if (!blink.has_value()) {
-    return;
-  }
   const auto diff = PaintAndDiffWithFullRepaint(
-      shell, canvas, kWidth, kHeight, workspace::RenderInvalidation{.full = false, .rects = {*blink}});
+      shell, canvas, kWidth, kHeight, workspace::RenderInvalidation{.frame = true});
   Expect(diff.identical(), "a blink under the prompt should leave no caret in the commit body; " +
                                DescribePixelDiff(diff));
 }

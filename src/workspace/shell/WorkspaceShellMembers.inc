@@ -106,7 +106,6 @@
   bool ConsumePostRenderSettleFrame();
   void RequestActiveHighlightPrefetch();
   void OnFramePresented();
-  std::optional<SDL_FRect> CurrentCaretDirtyRect() const;
   util::InlineVector<SDL_FRect, 6> FloatingChromeRects() const;
   RenderInvalidation ConsumePendingRenderInvalidation();
   void RequestQuit(bool forced = false);
@@ -1102,7 +1101,6 @@
   bool CaretVisibleNow() const;
   TextInputVisual CaretVisualInPane(const editor::TextViewport& viewport, const SDL_FRect& pane) const;
   std::optional<SDL_FRect> ActiveEditorCaretRect(const WorkspaceLayout& layout) const;
-  std::optional<SDL_FRect> ActiveTerminalCaretRect(const WorkspaceLayout& layout) const;
   std::optional<TextInputVisual> BuildCompareTextInputVisual(const SDL_FRect& editor_surface) const;
   std::optional<TextInputVisual> BuildMergeTextInputVisual(const SDL_FRect& editor_surface) const;
   void RenderCompareScrollbars(SDL_Renderer* renderer, const SDL_FRect& editor_surface,

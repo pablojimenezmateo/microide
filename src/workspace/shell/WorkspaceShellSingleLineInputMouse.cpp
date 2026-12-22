@@ -159,9 +159,12 @@ std::optional<WorkspaceShell::SingleLineInput> WorkspaceShell::SingleLineInputOn
                  ? std::optional(SingleLineInput{surface, frame_state_.shortcuts_tab.vm.filter_rect,
                                                  &shortcuts_view_service_.QueryEditor()})
                  : std::nullopt;
-    case TextInputSurface::CommitBody:
     case TextInputSurface::SettingsQuery:
+      return SingleLineInput{surface, frame_state_.settings_card.vm.filter_rect, &settings_view_service_.QueryEditor()};
     case TextInputSurface::SettingsValueEdit:
+      return SingleLineInput{surface, EditedSettingValueRect(frame_state_.settings_card.vm),
+                             &settings_view_service_.ValueEditor()};
+    case TextInputSurface::CommitBody:
     case TextInputSurface::DebugVariableEdit:
     case TextInputSurface::None:
     case TextInputSurface::Editor:
@@ -204,7 +207,12 @@ std::optional<WorkspaceShell::SingleLineInput> WorkspaceShell::SingleLineInputAt
       in_the_sidebar.has_value() || OverFloatingSidebarPanel(layout, x, y)) {
     return in_the_sidebar;
   }
-  return first_under_the_pointer({TextInputSurface::TerminalFind, TextInputSurface::ShortcutsQuery});
+  if (const SettingsPickerViewModel& picker = frame_state_.settings_card.vm.value_picker;
+      picker.visible && Contains(picker.rect, x, y)) {
+    return std::nullopt;
+  }
+  return first_under_the_pointer({TextInputSurface::TerminalFind, TextInputSurface::ShortcutsQuery,
+                                  TextInputSurface::SettingsValueEdit, TextInputSurface::SettingsQuery});
 }
 
 void WorkspaceShell::FocusSingleLineInput(TextInputSurface surface) {
@@ -219,16 +227,29 @@ void WorkspaceShell::FocusSingleLineInput(TextInputSurface surface) {
     }
     BeginProjectSearchEdit(field);
   };
+  const auto focus_tool_tab = [&](TabEntry::Kind kind) {
+    if (const std::optional<std::size_t> group = GroupShowingTool(state, kind)) {
+      (void)MakeEditorTabService().FocusEditorGroupAt(*group);
+    }
+    state.surface.focus = FocusTarget::Editor;
+  };
   switch (surface) {
     case TextInputSurface::TerminalFind:
       terminal_find_service_.SetFocused(true);
       state.surface.focus = FocusTarget::Panel;
       return;
     case TextInputSurface::ShortcutsQuery:
-      if (const std::optional<std::size_t> group = GroupShowingTool(state, TabEntry::Kind::Shortcuts)) {
-        (void)MakeEditorTabService().FocusEditorGroupAt(*group);
+      focus_tool_tab(TabEntry::Kind::Shortcuts);
+      return;
+    case TextInputSurface::SettingsQuery:
+      focus_tool_tab(TabEntry::Kind::Settings);
+      if (settings_view_service_.EditingValue()) {
+        settings_view_service_.CancelValueEdit();
       }
-      state.surface.focus = FocusTarget::Editor;
+      settings_view_service_.SetFocusedPane(SettingsPane::Filter);
+      return;
+    case TextInputSurface::SettingsValueEdit:
+      focus_tool_tab(TabEntry::Kind::Settings);
       return;
     case TextInputSurface::BufferReplaceSearch:
       state.overlay.buffer_search_field = BufferSearchField::Search;

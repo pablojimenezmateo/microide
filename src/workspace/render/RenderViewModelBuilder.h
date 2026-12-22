@@ -469,10 +469,8 @@ struct SettingsControlViewModel {
   bool checkbox_on = false;
   std::string_view display_value;
   bool editing = false;
-  std::size_t edit_caret = 0;
   std::string shown_value;
   bool value_is_placeholder = false;
-  float caret_offset_x = 0.0f;
   SDL_FRect checkbox_rect{};
   SDL_FRect dec_rect{};
   SDL_FRect inc_rect{};
@@ -542,7 +540,6 @@ struct SettingsOverlayViewModel {
   std::string_view query_display_view;
   std::string query_display_storage;
   bool query_display_owned = false;
-  float query_caret_x = 0.0f;
   std::string_view filter_placeholder;
   bool query_empty = true;
   std::vector<SettingsCategoryViewModel> categories;
@@ -575,7 +572,6 @@ struct ShortcutsTabViewModel {
   std::string_view filter_placeholder = "Type a command, a key such as ctrl+k, or a view";
   bool query_empty = true;
   std::string query_display;
-  float query_caret_x = 0.0f;
   std::string count_text;
   float chord_x = 0.0f;
   float when_x = 0.0f;
@@ -605,6 +601,8 @@ inline bool SettingsRowShownIn(const SDL_FRect& pane, const SDL_FRect& rect) {
   }
   return rect.y + rect.h <= bottom + 0.5f || rect.h > pane.h;
 }
+
+SDL_FRect EditedSettingValueRect(const SettingsOverlayViewModel& settings);
 
 inline SDL_FRect SettingsRowVisibleRect(const SDL_FRect& pane, const SDL_FRect& rect) {
   const float top = std::max(rect.y, pane.y);

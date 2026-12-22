@@ -90,10 +90,10 @@ bool WorkspaceShell::ShouldBlinkCaret() const {
     case TextInputSurface::CommitBody:
     case TextInputSurface::TerminalFind:
     case TextInputSurface::NotesFilter:
-      return true;
     case TextInputSurface::SettingsQuery:
     case TextInputSurface::SettingsValueEdit:
     case TextInputSurface::ShortcutsQuery:
+      return true;
     case TextInputSurface::DebugVariableEdit:
       return false;
     case TextInputSurface::None:
@@ -129,46 +129,6 @@ bool WorkspaceShell::CaretVisibleNow() const {
   return ((elapsed / CaretBlinkIntervalMs()) % 2) == 0;
 }
 
-std::optional<SDL_FRect> WorkspaceShell::CurrentCaretDirtyRect() const {
-  if (!ShouldBlinkCaret()) {
-    return std::nullopt;
-  }
-
-  const auto layout = CurrentWorkspaceLayout();
-  if (!layout.has_value()) {
-    return std::nullopt;
-  }
-
-  if (const auto surface = CurrentTextInputSurface();
-      surface == TextInputSurface::CommitSubject || surface == TextInputSurface::CommitBody) {
-    const SDL_FRect caret = context_.current_project_state.sidebar.git.commit_workflow.caret_rect;
-    return (caret.w > 0.0f && caret.h > 0.0f)
-               ? std::optional<SDL_FRect>(MakeRect(caret.x, caret.y, std::max(1.0f, caret.w),
-                                                   caret.h))
-               : std::nullopt;
-  }
-
-  if (const auto surface = CurrentTextInputSurface();
-      surface != TextInputSurface::None && surface != TextInputSurface::Editor &&
-      surface != TextInputSurface::Terminal) {
-    const auto visual = BuildActiveTextInputVisual(*layout, std::nullopt);
-    return visual.has_value()
-               ? std::optional<SDL_FRect>(
-                     MakeRect(render::SnapToDevicePixel(visual->cursor_x, presentation_scale_x_),
-                              visual->text_y - 1.0f, std::max(1.0f, text_renderer_.CharWidth()),
-                              text_renderer_.LineHeight()))
-               : std::nullopt;
-  }
-
-  if (context_.current_project_state.surface.focus == FocusTarget::Editor) {
-    return std::nullopt;
-  }
-  if (context_.current_project_state.surface.focus == FocusTarget::Panel) {
-    return ActiveTerminalCaretRect(*layout);
-  }
-  return std::nullopt;
-}
-
 TextInputVisual WorkspaceShell::CaretVisualInPane(const editor::TextViewport& viewport, const SDL_FRect& pane) const {
   return EditorCaretVisual(
       editor_text_renderer_, context_.current_project_state,
@@ -200,16 +160,6 @@ std::optional<SDL_FRect> WorkspaceShell::ActiveEditorCaretRect(
     return pane_it->rect;
   }
   return CaretVisualInPane(*viewport, pane_it->rect).area;
-}
-
-std::optional<SDL_FRect> WorkspaceShell::ActiveTerminalCaretRect(
-    const WorkspaceLayout& layout) const {
-  const auto* terminal_tab = ActiveTerminalPane();
-  if (terminal_tab == nullptr) {
-    return std::nullopt;
-  }
-  return TerminalCaretRectIn(ComputeBottomPanelLogLayout(layout, terminal_tab->frame_line_count),
-                             terminal_tab->frame_cursor);
 }
 
 std::optional<SDL_FRect> WorkspaceShell::TerminalCaretRectIn(

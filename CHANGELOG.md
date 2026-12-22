@@ -19,6 +19,12 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Editing a setting works like any other text box.** A value longer than its
+  box follows the caret, a click in the box places the caret instead of throwing
+  away what you typed, and selected text is highlighted. The filters of Settings
+  and Keyboard Shortcuts highlight their selection too, and a click in the
+  Settings filter places its caret.
+
 - **Hovering works below a fold, on wrapped lines and beside inlay hints.** The
   hover text, problems, debug values and code lenses belonged to another line
   there. Hovering a file in the pane without the focus asks its language server.

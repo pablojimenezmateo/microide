@@ -914,6 +914,9 @@
   static ShortcutsViewService& ShortcutsView(WorkspaceShell& shell) { return shell.shortcuts_view_service_; }
   static const ShortcutsTabViewModel& ShortcutsTabVm(WorkspaceShell& shell) { return shell.frame_state_.shortcuts_tab.vm; }
   static const render::TextRenderer& ChromeText(WorkspaceShell& shell) { return shell.text_renderer_; }
+  static std::string SettingsValueEditText(const WorkspaceShell& shell) {
+    return shell.settings_view_service_.ValueEditText();
+  }
   static void BeginSettingValueEdit(WorkspaceShell& shell, std::string_view id) {
     shell.BeginSettingValueEdit(id);
   }
@@ -951,8 +954,20 @@
     return SDL_FPoint{list.row_x + list.row_width * 0.5f,
                       list.row_y + list.row_step * static_cast<float>(row) + list.row_height * 0.5f};
   }
-  static std::optional<SDL_FRect> CaretDirtyRect(const WorkspaceShell& shell) {
-    return shell.CurrentCaretDirtyRect();
+  static std::optional<SDL_FRect> PaintedCaretRect(const WorkspaceShell& shell) {
+    const PreparedFrameState& frame = shell.frame_state_;
+    if (frame.text_input_caret.shown) {
+      return frame.text_input_caret.rect;
+    }
+    if (frame.git_panel.visible && frame.git_panel.caret_on) {
+      return frame.git_panel.caret;
+    }
+    for (const TerminalGridPanePaint& pane : frame.terminal_grid.panes) {
+      if (pane.caret.style == TerminalCaretPaint::Style::Solid) {
+        return pane.caret.cell;
+      }
+    }
+    return std::nullopt;
   }
   static const std::optional<SDL_FRect>& OverlayCaretAnchor(const WorkspaceShell& shell) {
     return shell.context_.current_project_state.overlay.caret_anchor;

@@ -41,11 +41,11 @@ bool UsesSharedSingleLineCaret(TextInputSurface surface) {
     case TextInputSurface::CommitSubject:
     case TextInputSurface::TerminalFind:
     case TextInputSurface::NotesFilter:
-      return true;
-    case TextInputSurface::CommitBody:
     case TextInputSurface::SettingsQuery:
     case TextInputSurface::SettingsValueEdit:
     case TextInputSurface::ShortcutsQuery:
+      return true;
+    case TextInputSurface::CommitBody:
     case TextInputSurface::DebugVariableEdit:
     case TextInputSurface::None:
     case TextInputSurface::Editor:
@@ -94,6 +94,15 @@ std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildActiveTextIn
         .selection_bytes = vm.selection_bytes,
     };
   };
+  const auto field_text = [&](const SDL_FRect& field, const editor::SingleLineEditor& editor,
+                              SDL_Color foreground) -> std::optional<TextInputVisual> {
+    if (field.w <= 0.0f || field.h <= 0.0f) {
+      return std::nullopt;
+    }
+    const float available_width = std::max(1.0f, field.w - 2.0f * ui::kGapM);
+    return field_visual(field.x + ui::kGapM, field.y + std::floor((field.h - line_height) * 0.5f), available_width,
+                        ComputeSingleLineViewMetrics(editor, "", available_width), foreground);
+  };
 
   switch (surface) {
     case TextInputSurface::Editor: {
@@ -113,13 +122,7 @@ std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildActiveTextIn
       return CaretVisualInPane(*viewport, *active_editor_pane_rect);
     }
     case TextInputSurface::PromptInput: {
-      const SDL_FRect input_rect = PromptGeometry(layout).input;
-      const float text_x = input_rect.x + 6.0f;
-      const float text_y =
-          input_rect.y + std::floor((input_rect.h - text_renderer_.LineHeight()) * 0.5f);
-      const float available_width = std::max(1.0f, input_rect.w - 12.0f);
-      auto vm = ComputeSingleLineViewMetrics(*text_input_vm.prompt_input, "", available_width);
-      return field_visual(text_x, text_y, available_width, std::move(vm), theme_.text_primary);
+      return field_text(PromptGeometry(layout).input, *text_input_vm.prompt_input, theme_.text_primary);
     }
     case TextInputSurface::BufferSearch:
     case TextInputSurface::BufferReplaceSearch:
@@ -131,18 +134,9 @@ std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildActiveTextIn
                                 surface == TextInputSurface::BufferReplaceReplace;
       const bool replace_field = surface == TextInputSurface::BufferReplaceReplace;
       const FindWidgetLayout fw = ComputeBufferFindWidgetLayout(ActiveTabSurface(layout), replace_mode);
-      const SDL_FRect field = replace_field ? fw.replace_field : fw.search_field;
-      if (field.w <= 0.0f || field.h <= 0.0f) {
-        return std::nullopt;
-      }
-      const float text_x = field.x + 6.0f;
-      const float text_y = field.y + std::floor((field.h - line_height) * 0.5f);
-      const float available_width = std::max(1.0f, field.w - 12.0f);
-      auto vm = ComputeSingleLineViewMetrics(
-          replace_field ? *text_input_vm.buffer_search_replace
-                        : *text_input_vm.buffer_search_query,
-          "", available_width);
-      return field_visual(text_x, text_y, available_width, std::move(vm), theme_.text_primary);
+      return field_text(replace_field ? fw.replace_field : fw.search_field,
+                        replace_field ? *text_input_vm.buffer_search_replace : *text_input_vm.buffer_search_query,
+                        theme_.text_primary);
     }
     case TextInputSurface::TerminalFind: {
       if (!prepare_cached_bottom_panel_vm_.has_value() ||
@@ -150,13 +144,8 @@ std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildActiveTextIn
           prepare_cached_bottom_panel_vm_->find_query == nullptr) {
         return std::nullopt;
       }
-      const SDL_FRect field = prepare_cached_bottom_panel_vm_->find.fw.search_field;
-      const float text_x = field.x + 6.0f;
-      const float text_y = field.y + std::floor((field.h - line_height) * 0.5f);
-      const float available_width = std::max(1.0f, field.w - 12.0f);
-      auto vm = ComputeSingleLineViewMetrics(*prepare_cached_bottom_panel_vm_->find_query, "",
-                                             available_width);
-      return field_visual(text_x, text_y, available_width, std::move(vm), theme_.text_primary);
+      return field_text(prepare_cached_bottom_panel_vm_->find.fw.search_field,
+                        *prepare_cached_bottom_panel_vm_->find_query, theme_.text_primary);
     }
     case TextInputSurface::FileFinder:
     case TextInputSurface::CommitPicker:
@@ -165,31 +154,12 @@ std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildActiveTextIn
       if (!overlay_vm.visible) {
         return std::nullopt;
       }
-      const SDL_FRect field = overlay_vm.query_field;
-      const float text_x = field.x + kPickerQueryTextInset;
-      const float text_y = field.y + std::floor((field.h - line_height) * 0.5f);
-      const float available_width = std::max(1.0f, field.w - 2.0f * kPickerQueryTextInset);
-      SingleLineViewMetrics vm;
-      switch (surface) {
-        case TextInputSurface::CommitPicker:
-          vm = ComputeSingleLineViewMetrics(*text_input_vm.commit_picker_query, "",
-                                            available_width);
-          break;
-        case TextInputSurface::QuickPick:
-          vm = ComputeSingleLineViewMetrics(*text_input_vm.quick_pick_query, "",
-                                            available_width);
-          break;
-        case TextInputSurface::CommandPalette:
-          vm = ComputeSingleLineViewMetrics(*text_input_vm.command_palette_query, "",
-                                            available_width);
-          break;
-        case TextInputSurface::FileFinder:
-        default:
-          vm = ComputeSingleLineViewMetrics(*text_input_vm.file_finder_query, "",
-                                            available_width);
-          break;
-      }
-      return field_visual(text_x, text_y, available_width, std::move(vm), theme_.text_secondary);
+      const editor::SingleLineEditor& query = surface == TextInputSurface::CommitPicker ? *text_input_vm.commit_picker_query
+                                              : surface == TextInputSurface::QuickPick  ? *text_input_vm.quick_pick_query
+                                              : surface == TextInputSurface::CommandPalette
+                                                  ? *text_input_vm.command_palette_query
+                                                  : *text_input_vm.file_finder_query;
+      return field_text(overlay_vm.query_field, query, theme_.text_secondary);
     }
     case TextInputSurface::SidebarSearchQuery:
     case TextInputSurface::SidebarSearchReplace:
@@ -232,16 +202,17 @@ std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildActiveTextIn
       if (!sidebar_vm.visible || sidebar_vm.mode != SidebarMode::Notes) {
         return std::nullopt;
       }
-      const SDL_FRect field = NotesFilterRect(layout.sidebar);
-      if (field.w <= 2.0f * ui::kGapM) {
-        return std::nullopt;
-      }
-      const float text_x = field.x + ui::kGapM;
-      const float text_y = field.y + std::floor((field.h - line_height) * 0.5f);
-      const float available_width = field.w - 2.0f * ui::kGapM;
-      auto vm = ComputeSingleLineViewMetrics(*text_input_vm.notes_filter_query, "", available_width);
-      return field_visual(text_x, text_y, available_width, std::move(vm), theme_.text_primary);
+      return field_text(NotesFilterRect(layout.sidebar), *text_input_vm.notes_filter_query, theme_.text_primary);
     }
+    case TextInputSurface::ShortcutsQuery:
+      return field_text(frame_state_.shortcuts_tab.vm.filter_rect, shortcuts_view_service_.QueryEditor(),
+                        theme_.text_primary);
+    case TextInputSurface::SettingsQuery:
+      return field_text(frame_state_.settings_card.vm.filter_rect, settings_view_service_.QueryEditor(),
+                        theme_.text_primary);
+    case TextInputSurface::SettingsValueEdit:
+      return field_text(EditedSettingValueRect(frame_state_.settings_card.vm), settings_view_service_.ValueEditor(),
+                        theme_.text_primary);
     case TextInputSurface::Terminal:
     case TextInputSurface::None:
     default:

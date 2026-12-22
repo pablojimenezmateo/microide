@@ -913,8 +913,6 @@ void WorkspaceShell::PrepareFrameCompletions(FramePrepPass& pass) {
     }
     chrome_unit(bar, key.value(), ChromePainter::BottomPanel);
   }
-  chrome_unit(frame_state_.caret_visible ? CurrentCaretDirtyRect() : std::nullopt,
-              context_.interaction_state.window_has_input_focus ? 1u : 2u, ChromePainter::Always);
 }
 
 void WorkspaceShell::PrepareEditorPaneMetrics(FramePrepPass& pass) {
@@ -2516,7 +2514,6 @@ void WorkspaceShell::PrepareGitPanelSurface(FramePrepPass& pass) {
     workflow.subject_field_rect = head.subject.frame;
     workflow.body_field_rect = head.body.frame;
     workflow.commit_button_rect = head.commit.rect;
-    workflow.caret_rect = head.caret;
     workflow.body_visible_rows = head.body_visible_rows;
   }
 }

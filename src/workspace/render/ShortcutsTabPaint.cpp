@@ -54,12 +54,6 @@ void PaintShortcutsFilter(SDL_Renderer* renderer, const PreparedFrameState::Shor
   DrawFitted(text, renderer, filter_x, TextY(vm.filter_rect, text), filter_w,
              vm.query_empty ? theme.text_disabled : theme.text_primary, theme.surface_background,
              vm.query_empty ? vm.filter_placeholder : std::string_view(vm.query_display));
-  if (tab.filter_focused) {
-    FillRect(renderer,
-             MakeRect(std::min(filter_x + vm.query_caret_x, vm.filter_rect.x + vm.filter_rect.w - ui::kGapS),
-                      vm.filter_rect.y + ui::kGapS, 1.0f, vm.filter_rect.h - 2.0f * ui::kGapS),
-             theme.accent);
-  }
 }
 
 void PaintShortcutsColumns(SDL_Renderer* renderer, const ShortcutsTabViewModel& vm, const render::Theme& theme,
@@ -149,7 +143,6 @@ void PrepareShortcutsTabFrame(PreparedFrameState& frame, ShortcutsTabInputs inpu
                       .Add(vm.count_text)
                       .Add(vm.query_empty)
                       .Add(std::string_view(vm.query_display))
-                      .Add(vm.query_caret_x)
                       .Add(tab.filter_focused)
                       .Add(vm.label_width)
                       .Add(vm.chord_x)

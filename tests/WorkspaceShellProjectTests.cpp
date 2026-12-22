@@ -5635,6 +5635,72 @@ void TestWorkspaceShellAboutCopiesItsVersionInfo() {
   }
 }
 
+std::optional<workspace::SettingsRowViewModel> ShownTextSetting(const WorkspaceShell& shell) {
+  const workspace::SettingsOverlayViewModel& vm = WorkspaceShellTestAccess::SettingsCardVm(shell);
+  for (const workspace::SettingsRowViewModel& row : vm.rows) {
+    if (row.control.kind == workspace::SettingsControlKind::TextEdit && !row.id.ends_with("font_family") &&
+        workspace::SettingsRowShownIn(vm.right_pane_rect, row.row_rect)) {
+      return row;
+    }
+  }
+  return std::nullopt;
+}
+
+void TestWorkspaceShellASettingBeingEditedIsAnInputLikeAnyOther() {
+  SoftwareCanvas canvas(1280, 720);
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  const auto render = [&] { WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer()); };
+  const auto click = [&](float x, float y) {
+    (void)shell.HandleEvent(MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y));
+    (void)shell.HandleEvent(MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, x, y));
+    render();
+  };
+  WorkspaceShellTestAccess::OpenSettingsTab(shell);
+  render();
+  std::optional<workspace::SettingsRowViewModel> row;
+  const int categories = static_cast<int>(WorkspaceShellTestAccess::SettingsCardVm(shell).categories.size());
+  for (int category = 0; category < categories && !row.has_value(); ++category) {
+    WorkspaceShellTestAccess::SetSettingsOverlayCategory(shell, category);
+    render();
+    row = ShownTextSetting(shell);
+  }
+  Expect(row.has_value(), "a setting written as text is on screen");
+  const SDL_FRect box = row->control.value_rect;
+  const float y = box.y + box.h * 0.5f;
+  click(box.x + box.w * 0.5f, y);
+  Expect(WorkspaceShellTestAccess::CurrentTextInputSurface(shell) == workspace::TextInputSurface::SettingsValueEdit,
+         "a click starts the edit");
+  const std::string typed = "/a/rather/long/path/that/does/not/fit/the/box/it/is/written/in/at/all/end";
+  TypeIntoShell(shell, typed);
+  render();
+  const auto shown = ShownTextSetting(shell);
+  Expect(shown.has_value() && shown->control.shown_value.ends_with("/end"),
+         "the box follows the caret to the end of what is typed: " + shown->control.shown_value);
+  const auto caret = WorkspaceShellTestAccess::ActiveTextInputArea(shell);
+  Expect(caret.has_value() && caret->x >= box.x && caret->x + caret->w <= box.x + box.w, "the caret stays in the box");
+
+  click(box.x + 1.0f, y);
+  TypeIntoShell(shell, "X");
+  Expect(WorkspaceShellTestAccess::SettingsValueEditText(shell).size() == typed.size() + 1,
+         "a click in the box places the caret and keeps what was typed: " +
+             WorkspaceShellTestAccess::SettingsValueEditText(shell));
+
+  const SDL_FRect filter = WorkspaceShellTestAccess::SettingsCardVm(shell).filter_rect;
+  const float filter_y = filter.y + filter.h * 0.5f;
+  click(filter.x + 1.0f, filter_y);
+  Expect(WorkspaceShellTestAccess::CurrentTextInputSurface(shell) == workspace::TextInputSurface::SettingsQuery,
+         "a click on the filter ends the edit and gives the filter the keyboard");
+  TypeIntoShell(shell, "tab");
+  render();
+  click(filter.x + 1.0f, filter_y);
+  TypeIntoShell(shell, "s");
+  render();
+  Expect(WorkspaceShellTestAccess::SettingsCardVm(shell).query_display() == "stab",
+         "a click in the filter places its caret: " +
+             std::string(WorkspaceShellTestAccess::SettingsCardVm(shell).query_display()));
+}
+
 void TestWorkspaceShellTheShortcutsFilterTakesClicksAndDrags() {
   SoftwareCanvas canvas(1280, 720);
   WorkspaceShell shell;
@@ -9888,6 +9954,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/ACutSettingDescriptionShowsWholeInATooltip",
           TestWorkspaceShellACutSettingDescriptionShowsWholeInATooltip);
   AddTest(tests, "WorkspaceShell/ASettingsChoiceOpensItsValues", TestWorkspaceShellASettingsChoiceOpensItsValues);
+  AddTest(tests, "WorkspaceShell/ASettingBeingEditedIsAnInputLikeAnyOther",
+          TestWorkspaceShellASettingBeingEditedIsAnInputLikeAnyOther);
   AddTest(tests, "WorkspaceShell/TheShortcutsFilterTakesClicksAndDrags",
           TestWorkspaceShellTheShortcutsFilterTakesClicksAndDrags);
   AddTest(tests, "WorkspaceShell/KeyboardShortcutsOpensATabWithAFilter",

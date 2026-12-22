@@ -57,18 +57,12 @@ void PaintSettingsFilter(const SettingsPainter& p, const SettingsOverlayViewMode
   const bool focused = vm.focused_pane == SettingsPane::Filter;
   p.Fill(vm.filter_rect, theme.editor_background);
   p.Outline(vm.filter_rect, focused ? theme.accent : theme.border);
-  const float filter_x = vm.filter_rect.x + 8.0f;
-  const float filter_y = vm.filter_rect.y + 5.0f;
-  const float filter_text_w = std::max(0.0f, vm.filter_rect.x + vm.filter_rect.w - 8.0f - filter_x);
+  const float filter_x = vm.filter_rect.x + ui::kGapM;
+  const float filter_y = vm.filter_rect.y + std::floor((vm.filter_rect.h - p.text.LineHeight()) * 0.5f);
+  const float filter_text_w = std::max(0.0f, vm.filter_rect.w - 2.0f * ui::kGapM);
   const std::string_view shown = vm.query_empty ? vm.filter_placeholder : vm.query_display();
   p.text.DrawStringOn(p.renderer, filter_x, filter_y, vm.query_empty ? theme.text_disabled : theme.text_primary,
                       theme.editor_background, p.Truncate(shown, filter_text_w));
-  if (focused && vm.query_caret_x <= filter_text_w) {
-    const float caret_x = filter_x + vm.query_caret_x;
-    render::SetDrawColor(p.renderer, theme.accent);
-    render::RenderClipStableLine(p.renderer, caret_x, vm.filter_rect.y + 4.0f, caret_x,
-                                 vm.filter_rect.y + vm.filter_rect.h - 4.0f);
-  }
 }
 
 void PaintSettingsFooter(const SettingsPainter& p, const SettingsOverlayViewModel& vm) {
@@ -198,16 +192,10 @@ void PaintSettingsControl(const SettingsPainter& p, const SettingsRowViewModel& 
     case SettingsControlKind::TextEdit: {
       p.Fill(control.value_rect, theme.chrome_background);
       p.Outline(control.value_rect, control.editing ? theme.accent : theme.border);
-      const float text_x = control.value_rect.x + 6.0f;
-      const float text_y = control.value_rect.y + (control.value_rect.h - line_height) * 0.5f;
+      const float text_x = control.value_rect.x + ui::kGapM;
+      const float text_y = control.value_rect.y + std::floor((control.value_rect.h - line_height) * 0.5f);
       const SDL_Color text_color = control.value_is_placeholder ? theme.text_disabled : theme.text_primary;
       p.text.DrawStringOn(p.renderer, text_x, text_y, text_color, theme.chrome_background, control.shown_value);
-      if (control.editing) {
-        const float caret_x = text_x + control.caret_offset_x;
-        p.Fill(MakeRect(std::min(caret_x, control.value_rect.x + control.value_rect.w - 2.0f),
-                        control.value_rect.y + 3.0f, 1.5f, control.value_rect.h - 6.0f),
-               theme.accent);
-      }
       break;
     }
     case SettingsControlKind::None:

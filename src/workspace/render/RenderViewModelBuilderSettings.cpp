@@ -21,7 +21,6 @@ namespace {
 
 constexpr float kSettingsPad = ui::kGapL;
 constexpr float kSettingsFilterH = 26.0f;
-constexpr float kSettingsFilterTextInset = ui::kGapM;
 constexpr float kSettingsCatRowH = 28.0f;
 constexpr float kSettingsRowPadTop = 6.0f;
 constexpr float kSettingsRowPadBottom = ui::kGapM;
@@ -119,7 +118,6 @@ SettingsControlPlacer LayoutSettingsRowControls(SettingsRowViewModel& rvm, const
       if (service.EditingValue() && service.EditingRowId() == row.id) {
         control.editing = true;
         control.display_value = service.ValueEditor().text();
-        control.edit_caret = service.ValueEditor().caret();
       }
       break;
     }
@@ -139,14 +137,13 @@ SettingsControlPlacer LayoutSettingsRowControls(SettingsRowViewModel& rvm, const
       control.kind == SettingsControlKind::TextEdit) {
     control.value_is_placeholder =
         control.kind == SettingsControlKind::TextEdit && control.display_value.empty() && !control.editing;
-    control.shown_value = text_renderer.TruncateToWidth(
-        control.value_is_placeholder ? std::string_view("(default)") : std::string_view(control.display_value),
-        control.kind == SettingsControlKind::Choice ? ChoiceLabelRoom(control.value_rect.w)
-                                                    : control.value_rect.w - 12.0f);
-    if (control.editing) {
-      const std::size_t caret = std::min(control.edit_caret, control.display_value.size());
-      control.caret_offset_x = text_renderer.MeasureWidth(control.display_value.substr(0, caret));
-    }
+    const float room = control.kind == SettingsControlKind::Choice ? ChoiceLabelRoom(control.value_rect.w)
+                                                                   : control.value_rect.w - 2.0f * ui::kGapM;
+    control.shown_value =
+        control.editing
+            ? ComputeSingleLineViewMetrics(text_renderer, service.ValueEditor(), "", std::max(1.0f, room)).displayed_text
+            : text_renderer.TruncateToWidth(
+                  control.value_is_placeholder ? std::string_view("(default)") : control.display_value, room);
   }
 
   if (row.modified) {
@@ -238,16 +235,14 @@ class SettingsPageLayout {
       return;
     }
     const editor::SingleLineEditor& editor = service_.QueryEditor();
-    const float available = std::max(0.0f, vm_.filter_rect.w - 2.0f * kSettingsFilterTextInset);
+    const float available = std::max(0.0f, vm_.filter_rect.w - 2.0f * ui::kGapM);
     if (text_.MeasureWidth(vm_.query) <= available) {
       vm_.query_display_view = vm_.query;
-      vm_.query_caret_x = text_.MeasureWidth(vm_.query.substr(0, std::min(editor.caret(), vm_.query.size())));
       return;
     }
     SingleLineViewMetrics metrics = ComputeSingleLineViewMetrics(text_, editor, "", available);
     vm_.query_display_storage = std::move(metrics.displayed_text);
     vm_.query_display_owned = true;
-    vm_.query_caret_x = metrics.cursor_x;
   }
 
   float HeadBand() const { return kSettingsRowPadTop + 2.0f * line_height_ + kSettingsRowPadBottom; }
@@ -467,6 +462,13 @@ class SettingsPageLayout {
   float content_height_ = 0.0f;
 };
 
+}
+
+SDL_FRect EditedSettingValueRect(const SettingsOverlayViewModel& settings) {
+  const auto edited = std::ranges::find_if(settings.rows, [&settings](const SettingsRowViewModel& row) {
+    return row.control.editing && SettingsRowShownIn(settings.right_pane_rect, row.row_rect);
+  });
+  return settings.visible && edited != settings.rows.end() ? edited->control.value_rect : SDL_FRect{};
 }
 
 SettingsOverlayViewModel RenderViewModelBuilder::BuildSettingsOverlay(const WorkspaceLayout& layout,

@@ -847,7 +847,7 @@ void TestWorkspaceShellStatusRowShowsLspReadinessAndInFlightState() {
          "breadcrumb status row should keep LSP state hidden even while requests are in flight");
 }
 
-void TestWorkspaceShellEditorCaretDirtyRectFollowsActiveCaret() {
+void TestWorkspaceShellAnEditorsBlinkAsksForAFrameOnly() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
   const std::filesystem::path source = root / "main.cpp";
@@ -859,7 +859,6 @@ void TestWorkspaceShellEditorCaretDirtyRectFollowsActiveCaret() {
   WorkspaceShellTestAccess::OpenFile(shell, source);
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(1, 2);
 
-  Expect(!shell.CurrentCaretDirtyRect().has_value(), "a focused editor's blink names no rect of its own");
   WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks());
   (void)shell.ConsumePendingRenderInvalidation();
   const WorkspaceShell::EventResult wake = WorkspaceShellTestAccess::HandleScheduledWake(shell);
@@ -2403,8 +2402,8 @@ void TestWorkspaceShellSettingsOverAFocusedTerminalHidesItsCaret() {
   Expect(WorkspaceShellTestAccess::SettingsViewShown(shell), "Settings opens over the terminal");
   Expect(open.identical(), "opening Settings over a focused terminal should paint what a full "
                            "repaint paints; " + DescribePixelDiff(open));
-  Expect(!WorkspaceShellTestAccess::ShouldBlinkCaret(shell),
-         "no caret should blink under the Settings overlay");
+  Expect(WorkspaceShellTestAccess::CurrentTextInputSurface(shell) == microide::workspace::TextInputSurface::SettingsQuery,
+         "the filter of Settings has the keyboard, and the only caret");
   const auto typed = PaintAndDiffWithFullRepaint(
       shell, canvas, kWidth, kHeight, DispatchEvents(shell, {TextInputEvent("x")}), pin_caret);
   Expect(typed.identical(), "typing in Settings over a terminal should paint what a full "
@@ -3586,12 +3585,8 @@ void TestWorkspaceShellTerminalFindBarOwnsTheBlink() {
   shell.Render(canvas.renderer(), kWidth, kHeight);
   (void)shell.ConsumePendingRenderInvalidation();
   WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks());
-  const std::optional<SDL_FRect> blink = shell.CurrentCaretDirtyRect();
-  Expect(blink.has_value(), "the find field should name its caret rect");
-  WorkspaceShell::RenderInvalidation invalidation;
-  invalidation.rects.push_back(*blink);
   const auto diff = PaintAndDiffWithFullRepaint(
-      shell, canvas, kWidth, kHeight, invalidation,
+      shell, canvas, kWidth, kHeight, WorkspaceShell::RenderInvalidation{.frame = true},
       [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); });
   Expect(diff.identical(), "a find-bar blink should paint what a full repaint paints; " +
                                DescribePixelDiff(diff));
@@ -3699,19 +3694,11 @@ void TestWorkspaceShellUnfocusedEditorDoesNotPaintTheBlinkingCaret() {
   shell.Render(canvas.renderer(), kWidth, kHeight);
   (void)shell.ConsumePendingRenderInvalidation();
   WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks());
-  const std::optional<SDL_FRect> blink = shell.CurrentCaretDirtyRect();
-  Expect(blink.has_value(), "the focused query field should name its caret rect");
-  WorkspaceShell::RenderInvalidation invalidation;
-  invalidation.rects.push_back(*blink);
-  PaintInvalidation(shell, canvas, kWidth, kHeight, invalidation);
-  SDL_FlushRenderer(canvas.renderer());
-  SDL_Surface* retained = SDL_DuplicateSurface(canvas.surface());
-  shell.Render(canvas.renderer(), kWidth, kHeight);
-  SDL_FlushRenderer(canvas.renderer());
-  const std::size_t differences = CountPixelDifferences(retained, canvas.surface());
-  SDL_DestroySurface(retained);
-  Expect(differences == 0, "a blink repaint should leave what a full repaint paints; " +
-                               std::to_string(differences) + " pixels differ");
+  const auto diff = PaintAndDiffWithFullRepaint(
+      shell, canvas, kWidth, kHeight, WorkspaceShell::RenderInvalidation{.frame = true},
+      [&]() { WorkspaceShellTestAccess::SetCaretBlinkEpochMs(shell, SDL_GetTicks()); });
+  Expect(WorkspaceShellTestAccess::PaintedCaretRect(shell).has_value(), "the focused query field shows its caret");
+  Expect(diff.identical(), "a blink repaint should leave what a full repaint paints; " + DescribePixelDiff(diff));
 }
 
 void TestWorkspaceShellEditorRepaintUnderAnOpenMenuKeepsTheEditor() {
@@ -6610,8 +6597,8 @@ void RegisterWorkspaceShellChromeTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellOverflowPopupSuppressesUnderlyingTabTooltip);
   AddTest(tests, "WorkspaceShell/StatusRowShowsLspReadinessAndInFlightState",
           TestWorkspaceShellStatusRowShowsLspReadinessAndInFlightState);
-  AddTest(tests, "WorkspaceShell/EditorCaretDirtyRectFollowsActiveCaret",
-          TestWorkspaceShellEditorCaretDirtyRectFollowsActiveCaret);
+  AddTest(tests, "WorkspaceShell/AnEditorsBlinkAsksForAFrameOnly",
+          TestWorkspaceShellAnEditorsBlinkAsksForAFrameOnly);
   AddTest(tests, "WorkspaceShell/AnEditThatChangesTheLanguageRepaintsThePane",
           TestWorkspaceShellAnEditThatChangesTheLanguageRepaintsThePane);
   AddTest(tests, "WorkspaceShell/ATabSwitchInANarrowPaneDamagesNothingThatLooksTheSame",

@@ -1992,15 +1992,7 @@ ShortcutsTabViewModel RenderViewModelBuilder::BuildShortcutsTab(const WorkspaceL
 
   if (!vm.query_empty) {
     const float available = std::max(0.0f, vm.filter_rect.w - 2.0f * ui::kGapM);
-    if (text_renderer.MeasureWidth(editor.text()) <= available) {
-      vm.query_display = editor.text();
-      vm.query_caret_x = text_renderer.MeasureWidth(
-          std::string_view(editor.text()).substr(0, std::min(editor.caret(), editor.text().size())));
-    } else {
-      SingleLineViewMetrics metrics = ComputeSingleLineViewMetrics(text_renderer, editor, "", available);
-      vm.query_display = std::move(metrics.displayed_text);
-      vm.query_caret_x = metrics.cursor_x;
-    }
+    vm.query_display = ComputeSingleLineViewMetrics(text_renderer, editor, "", available).displayed_text;
   }
 
 

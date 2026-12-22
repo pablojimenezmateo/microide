@@ -99,7 +99,6 @@ struct CommitWorkflowState {
   SDL_FRect subject_field_rect{};
   SDL_FRect body_field_rect{};
   SDL_FRect commit_button_rect{};
-  SDL_FRect caret_rect{};
   int body_visible_rows = 0;
 
   const std::string& BodyText() const;

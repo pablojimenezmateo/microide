@@ -332,29 +332,14 @@ void TestWorkspaceShellTerminalCaretCoversAWideGlyphWhole() {
   TerminalSessionTestAccess::Reset(session, 24, 80);
   TerminalSessionTestAccess::AppendOutput(session, "\xF0\x9F\x98\x86\x1b[2D");
   shell.Render(canvas.renderer(), 1280, 720);
-  const std::optional<SDL_FRect> on_wide = shell.CurrentCaretDirtyRect();
+  const std::optional<SDL_FRect> on_wide = WorkspaceShellTestAccess::PaintedCaretRect(shell);
   TerminalSessionTestAccess::AppendOutput(session, "\x1b[2C");
   shell.Render(canvas.renderer(), 1280, 720);
-  const std::optional<SDL_FRect> on_narrow = shell.CurrentCaretDirtyRect();
+  const std::optional<SDL_FRect> on_narrow = WorkspaceShellTestAccess::PaintedCaretRect(shell);
   Expect(on_wide.has_value() && on_narrow.has_value(), "the caret is on screen both times");
   Expect(on_wide->w == 2.0f * on_narrow->w,
          "a caret on a wide glyph covers both its cells: " + std::to_string(on_wide->w) + " vs one cell " +
              std::to_string(on_narrow->w));
-}
-
-void TestWorkspaceShellTerminalCaretDirtyRectTracksVisibleCursor() {
-  WorkspaceShell shell;
-  WorkspaceShellTestAccess::EnsureTerminalTab(shell);
-  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
-  auto& session = WorkspaceShellTestAccess::ActiveTerminalSession(shell);
-  TerminalSessionTestAccess::Reset(session, 24, 80);
-  TerminalSessionTestAccess::AppendOutput(session, "prompt");
-
-  const std::optional<SDL_FRect> caret_rect = shell.CurrentCaretDirtyRect();
-  Expect(caret_rect.has_value(),
-         "focused terminal panels should expose a caret dirty rect for partial redraws");
-  Expect(caret_rect->w > 0.0f && caret_rect->h > 0.0f,
-         "terminal caret dirty rects should have a visible size");
 }
 
 void TestWorkspaceShellTerminalKeysOweAFrame() {
@@ -495,7 +480,7 @@ void TestWorkspaceShellTerminalCaretBlinkRetainedRedrawPreservesGlyphEdges() {
   retained_shell.Render(retained_canvas.renderer(), kCanvasWidth, kCanvasHeight);
 
   const std::optional<SDL_FRect> caret_rect =
-      retained_shell.CurrentCaretDirtyRect();
+      WorkspaceShellTestAccess::PaintedCaretRect(retained_shell);
   Expect(caret_rect.has_value(),
          "caret redraw regression test should have a terminal caret dirty rect");
 
@@ -695,7 +680,7 @@ void TestWorkspaceShellTerminalCursorTakesTheProgramsShape() {
   visible_phase();
   shell.Render(canvas.renderer(), kWidth, kHeight);
   (void)shell.ConsumePendingRenderInvalidation();
-  const std::optional<SDL_FRect> cell = WorkspaceShellTestAccess::CaretDirtyRect(shell);
+  const std::optional<SDL_FRect> cell = WorkspaceShellTestAccess::PaintedCaretRect(shell);
   Expect(cell.has_value() && cell->w >= 6.0f, "the fixture has a terminal caret");
   const auto pixel = [&](float fx, float fy) {
     return canvas.PixelAt(static_cast<int>(cell->x + cell->w * fx), static_cast<int>(cell->y + cell->h * fy));
@@ -4059,8 +4044,6 @@ void RegisterWorkspaceShellTerminalTests(std::vector<TestCase>& tests) {
           TestAWakeThatTurnsTheCaretAsksForAFrameAndNamesNoRect);
   AddTest(tests, "WorkspaceShell/TheCaretShowsAgainWhenItStopsBlinking",
           TestTheCaretShowsAgainWhenItStopsBlinking);
-  AddTest(tests, "WorkspaceShell/TerminalCaretDirtyRectTracksVisibleCursor",
-          TestWorkspaceShellTerminalCaretDirtyRectTracksVisibleCursor);
   AddTest(tests, "WorkspaceShell/TerminalCaretCoversAWideGlyphWhole",
           TestWorkspaceShellTerminalCaretCoversAWideGlyphWhole);
   AddTest(tests, "WorkspaceShell/TerminalKeysOweAFrame", TestWorkspaceShellTerminalKeysOweAFrame);

@@ -525,7 +525,7 @@ void TestTheQuickOpenCaretSitsInItsField() {
         workspace::LayoutPicker(TestAccess::ActiveOverlayRect(fixture.shell), 0.0f).input;
     const float field_top = field.y;
     const float field_bottom = field.y + field.h;
-    const std::optional<SDL_FRect> caret = TestAccess::CaretDirtyRect(fixture.shell);
+    const std::optional<SDL_FRect> caret = TestAccess::PaintedCaretRect(fixture.shell);
     Expect(caret.has_value(), what + ": a caret is drawn");
     if (!caret.has_value()) {
       return;
@@ -566,10 +566,10 @@ void TestEveryFieldsCaretSitsOnItsText() {
     SDL_Surface* empty = snapshot();
     Expect(TestAccess::HandleTextInput(fixture.shell, "MMMM"), what + ": the marker is typed into the field");
     SDL_Surface* typed = snapshot();
-    const std::optional<SDL_FRect> caret = TestAccess::CaretDirtyRect(fixture.shell);
+    const std::optional<SDL_FRect> caret = TestAccess::PaintedCaretRect(fixture.shell);
     Expect(caret.has_value(), what + ": a caret is drawn");
     if (caret.has_value() && empty != nullptr && typed != nullptr) {
-      const float cell = caret->w;
+      const float cell = TestAccess::ChromeTextWidth(fixture.shell, "M");
       const int x0 = std::max(0, static_cast<int>(caret->x - cell * 3.0f));
       const int x1 = std::max(0, static_cast<int>(caret->x) - 1);
       int best_top = -1;
