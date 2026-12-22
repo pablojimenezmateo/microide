@@ -2522,6 +2522,10 @@ void TestLspCompletionSortsByServerRank() {
   LspClient::SortCompletionItemsByServerRank(items);
   Expect(labels(items) == "alpha,bravo,delta", "missing sortText falls back to label order");
 
+  items = {make("alpha", "zz"), make("bravo", ""), make("charlie", "aa")};
+  LspClient::SortCompletionItemsByServerRank(items);
+  Expect(labels(items) == "charlie,bravo,alpha", "an item without sortText ranks by its label among those with one");
+
   items = {make("same", "10", 3), make("same", "10", 3), make("other", "10", 3)};
   items[0].detail = "first";
   items[1].detail = "second";

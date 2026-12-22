@@ -12,12 +12,13 @@ namespace microide::workspace {
 void LspClient::SortCompletionItemsByServerRank(std::vector<CompletionItem>& items) {
   std::stable_sort(items.begin(), items.end(),
                    [](const CompletionItem& lhs, const CompletionItem& rhs) {
-                     if (!lhs.sort_text.empty() && !rhs.sort_text.empty()) {
-                       const std::string left = util::ToLowerAscii(lhs.sort_text);
-                       const std::string right = util::ToLowerAscii(rhs.sort_text);
-                       if (left != right) {
-                         return left < right;
-                       }
+                     const auto rank = [](const CompletionItem& item) {
+                       return util::ToLowerAscii(item.sort_text.empty() ? item.label : item.sort_text);
+                     };
+                     const std::string left = rank(lhs);
+                     const std::string right = rank(rhs);
+                     if (left != right) {
+                       return left < right;
                      }
                      if (lhs.label != rhs.label) {
                        return lhs.label < rhs.label;

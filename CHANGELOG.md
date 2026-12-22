@@ -28,6 +28,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Quitting asks before it drops an edit the session cannot keep.** Unsaved text
   comes back at the next start, but a file over 64 MB is left out of what is
   stored, and a full disk stores nothing: both were lost without a question.
+- **Completions keep the server's order.** A list where only some items carry a
+  sort key came out in an arbitrary order.
 - **Language servers of a remote project keep running.** They were told to watch
   a process of this computer; a server that did, such as Pyright, exited when it
   did not find it on the host.
