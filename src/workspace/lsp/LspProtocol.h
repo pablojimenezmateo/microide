@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "util/JsonValue.h"
@@ -48,6 +49,8 @@ std::vector<LspClient::CodeLens> ParseCodeLenses(const util::JsonValue& result,
 
 std::vector<LspClient::CallHierarchyItem> ParseCallHierarchyItems(const util::JsonValue& result,
                                                                   std::size_t max_items = 256);
+const util::JsonValue* FindConfigurationSection(const util::JsonValue& settings, std::string_view section);
+
 std::vector<LspClient::CallHierarchyCall> ParseCallHierarchyCalls(const util::JsonValue& result,
                                                                   bool incoming,
                                                                   std::size_t max_calls = 4096);

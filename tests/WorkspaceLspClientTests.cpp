@@ -772,7 +772,7 @@ while True:
                        "result": {"capabilities": {"textDocumentSync": 1}}})
         # Server -> client requests: the client must reply to both.
         write_message({"jsonrpc": "2.0", "id": 1000, "method": "workspace/configuration",
-                       "params": {"items": [{"section": "clangd"}]}})
+                       "params": {"items": [{"section": "clangd"}, {"section": "clangd.index.background"}]}})
         write_message({"jsonrpc": "2.0", "id": 1001, "method": "some/unknownRequest",
                        "params": {}})
     elif method is None and msg.get("id") == 1000:
@@ -788,7 +788,7 @@ while True:
   std::optional<util::JsonValue> init_options =
       util::ParseJson(R"({"clangd":{"arguments":["--background-index"]}})");
   std::optional<util::JsonValue> settings =
-      util::ParseJson(R"({"clangd":{"fallbackFlags":["-std=c++20"]}})");
+      util::ParseJson(R"({"clangd":{"fallbackFlags":["-std=c++20"],"index":{"background":"Skip"}}})");
   Expect(init_options.has_value() && settings.has_value(), "fixture JSON should parse");
 
   LspClient client;
@@ -827,6 +827,9 @@ while True:
   Expect(config_text.find("fallbackFlags") != std::string::npos &&
              config_text.find("-std=c++20") != std::string::npos,
          "configuration reply should return the configured settings for the requested section");
+  const std::optional<util::JsonValue> config_reply = util::ParseJson(config_text);
+  Expect(config_reply.has_value() && (*config_reply)["result"][1].AsString() == "Skip",
+         "a dotted section is looked up level by level, as python.analysis is inside python");
 
   Expect(std::filesystem::exists(error_marker), "client should reply to an unknown server request");
   const std::string error_text = ReadFile(error_marker);

@@ -71,8 +71,8 @@ void LspClient::Impl::HandleServerRequest(const util::JsonValue& id, const std::
             value = settings;
             ++full_settings_returned;
           }
-        } else if (settings.HasKey(section)) {
-          value = settings[section];
+        } else if (const JsonValue* found = lsp_protocol::FindConfigurationSection(settings, section)) {
+          value = *found;
         }
       }
       result.push_back(std::move(value));

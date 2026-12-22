@@ -751,6 +751,22 @@ JsonValue MakeTextDocumentIdentifier(const std::string& uri) {
   return JsonValue(std::move(object));
 }
 
+const JsonValue* FindConfigurationSection(const JsonValue& settings, std::string_view section) {
+  if (settings.HasKey(section)) {
+    return &settings[section];
+  }
+  for (std::size_t dot = section.find('.'); dot != std::string_view::npos; dot = section.find('.', dot + 1)) {
+    const std::string_view outer = section.substr(0, dot);
+    if (!settings.HasKey(outer)) {
+      continue;
+    }
+    if (const JsonValue* found = FindConfigurationSection(settings[outer], section.substr(dot + 1))) {
+      return found;
+    }
+  }
+  return nullptr;
+}
+
 JsonValue MakeTextDocumentPositionParams(const std::string& uri,
                                          const LspClient::Position& position) {
   JsonObject params;
