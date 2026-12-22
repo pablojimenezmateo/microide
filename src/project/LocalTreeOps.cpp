@@ -44,6 +44,11 @@ bool IsDirectoryNoFollow(const fs::path& path) {
   return fs::symlink_status(path, error).type() == fs::file_type::directory;
 }
 
+bool IsInsideFolder(const fs::path& path, const fs::path& folder) {
+  const fs::path relative = path.lexically_relative(folder);
+  return IsDirectoryNoFollow(folder) && !relative.empty() && !util::RelativePathClimbsOut(relative);
+}
+
 bool IsReservedPathComponent(const fs::path& path) {
   for (const auto& component : path) {
     const std::string name = component.string();
@@ -202,6 +207,9 @@ class Batch {
     if (!NodeExists(source)) {
       return "The source path does not exist";
     }
+    if (IsInsideFolder(destination, source)) {
+      return "A folder cannot be moved into itself";
+    }
     if (NodeExists(destination)) {
       if (!overwrite) {
         return "The destination path already exists";
@@ -238,8 +246,7 @@ class Batch {
     if (status.type() == fs::file_type::not_found) {
       return "The source path does not exist";
     }
-    const fs::path relative = destination.lexically_relative(source);
-    if (fs::is_directory(status) && !relative.empty() && !util::RelativePathClimbsOut(relative)) {
+    if (IsInsideFolder(destination, source)) {
       return "A folder cannot be copied into itself";
     }
     if (NodeExists(destination)) {

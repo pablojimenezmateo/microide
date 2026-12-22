@@ -473,11 +473,37 @@ void TestMovePathOfAnUncopyableFolderAcrossDevicesLeavesNoCopy() {
   const fs::path destination = shm / ("microide-move-test-" + std::to_string(::getpid()));
   const RemoveTreeOnExit remove_destination{destination};
   fs::remove_all(destination, ec);
-  Expect(!microide::platform::MovePath(folder, destination),
+  Expect(!microide::platform::MovePathNoOverwrite(folder, destination),
          "a folder that cannot be copied is not moved");
   const bool left = fs::symlink_status(destination, ec).type() != fs::file_type::not_found;
   Expect(!left, "the failed move leaves no partial copy at the destination");
   Expect(fs::exists(folder / "a.txt"), "the folder stays where it was");
+}
+
+void TestAMoveToAnotherDiskThatCannotDeleteTheOriginalLosesNothing() {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  TemporaryDirectory temp_dir;
+  const fs::path shm("/dev/shm");
+  struct stat temp_stat {};
+  struct stat shm_stat {};
+  if (::geteuid() == 0 || ::stat(temp_dir.path().c_str(), &temp_stat) != 0 ||
+      ::stat(shm.c_str(), &shm_stat) != 0 || temp_stat.st_dev == shm_stat.st_dev) {
+    std::cerr << "skipped: running as root, or no second filesystem at /dev/shm\n";
+    return;
+  }
+  const fs::path locked = temp_dir.path() / "locked";
+  const fs::path folder = locked / "folder";
+  fs::create_directories(folder, ec);
+  WriteFile(folder / "a.txt", "a");
+  fs::permissions(locked, fs::perms::owner_read | fs::perms::owner_exec, ec);
+  const fs::path destination = shm / ("microide-locked-move-test-" + std::to_string(::getpid()));
+  const RemoveTreeOnExit remove_destination{destination};
+  const bool moved = microide::platform::MovePathNoOverwrite(folder, destination);
+  fs::permissions(locked, fs::perms::owner_all, ec);
+  Expect(!moved, "a folder whose parent lets nothing go is not moved");
+  Expect(fs::exists(folder / "a.txt"), "and its files are still there");
+  Expect(!fs::exists(destination), "with no second copy left behind");
 }
 
 void TestOpenUrlRejectsUnsafeSchemesAndOverlongInput() {
@@ -591,6 +617,8 @@ void RegisterFilesystemTests(std::vector<TestCase>& tests) {
           TestCopyPathPreservesSymlinksAndDoesNotThrow);
   AddTest(tests, "Filesystem/CopyPathPreservesTopLevelFileSymlink",
           TestCopyPathPreservesTopLevelFileSymlink);
+  AddTest(tests, "Filesystem/AMoveToAnotherDiskThatCannotDeleteTheOriginalLosesNothing",
+          TestAMoveToAnotherDiskThatCannotDeleteTheOriginalLosesNothing);
   AddTest(tests, "Filesystem/MovePathNoOverwriteRefusesDanglingDestinationSymlink",
           TestMovePathNoOverwriteRefusesDanglingDestinationSymlink);
   AddTest(tests, "Filesystem/ListDirectorySortsAndClassifiesEntries",

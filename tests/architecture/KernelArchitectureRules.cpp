@@ -411,7 +411,7 @@ RuleResult CheckProjectWritesGoThroughTheWriteGate(const std::filesystem::path& 
   const SourcePattern raw_write(
       R"(\bWriteTextFileAtomically\s*\(|\bstd::ofstream\s+\w+\s*\()");
   const SourcePattern raw_tree_primitive(
-      R"(\b(?:MovePathToTrash|MovePathNoOverwrite|MovePath|RemovePath|CopyPath)\s*\()");
+      R"(\b(?:MovePathToTrash|MovePathNoOverwrite|RemovePath|CopyPath)\s*\()");
   const SourcePattern raw_fs_mutation(
       R"(\b(?:std::filesystem|fs)::(?:rename|remove|remove_all|create_directory|create_directories)\s*\()");
   static constexpr std::array<const char*, 3> kTreeActingDirectories = {

@@ -269,6 +269,18 @@ void TestMovePathNoOverwriteRefusesExistingDestination() {
   Expect(ReadFile(fresh) == "A", "the content is at the new path");
 }
 
+void TestRenamePathRefusesToMoveAFolderIntoItself() {
+  TemporaryDirectory temp_dir;
+  const auto folder = temp_dir.path() / "folder";
+  std::filesystem::create_directories(folder);
+  WriteFile(folder / "a.txt", "A");
+  const auto result = RenamePath(folder, folder / "inside");
+  Expect(!result.ok && result.error_message == "A folder cannot be moved into itself",
+         "the folder is refused by name: " + result.error_message);
+  Expect(ReadFile(folder / "a.txt") == "A" && !std::filesystem::exists(folder / "inside"),
+         "and stays as it was");
+}
+
 void TestRenamePathAcceptsDanglingSymlinkSource() {
   TemporaryDirectory temp_dir;
   const auto root = temp_dir.path() / "workspace";
@@ -298,7 +310,7 @@ void TestFailedMovePathLeavesADanglingDestinationSymlinkAlone() {
   Expect(!ec, "dangling symlink fixture created");
   Expect(!std::filesystem::exists(dangling), "the symlink target is absent (dangling)");
 
-  Expect(!microide::platform::MovePath(root / "does_not_exist", dangling),
+  Expect(!microide::platform::MovePathNoOverwrite(root / "does_not_exist", dangling),
          "moving a missing source must fail");
   Expect(std::filesystem::symlink_status(dangling).type() !=
              std::filesystem::file_type::not_found,
@@ -438,6 +450,7 @@ void RegisterFileTreeOpsTests(std::vector<TestCase>& tests) {
           TestANonRecursiveDeleteRefusesANonEmptyDirectory);
   AddTest(tests, "Project/RenamePathRefusesToOverwriteExistingDestination",
           TestRenamePathRefusesToOverwriteExistingDestination);
+  AddTest(tests, "Project/RenamePathRefusesToMoveAFolderIntoItself", TestRenamePathRefusesToMoveAFolderIntoItself);
   AddTest(tests, "Project/MovePathNoOverwriteRefusesExistingDestination",
           TestMovePathNoOverwriteRefusesExistingDestination);
   AddTest(tests, "Project/CreateDirectoryClassifiesExistingTargets",

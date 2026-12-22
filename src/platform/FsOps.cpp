@@ -7,6 +7,9 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <cstdio>
+
+#include "util/DurableFile.h"
 
 #ifndef RENAME_NOREPLACE
 #define RENAME_NOREPLACE (1 << 0)
@@ -79,31 +82,20 @@ bool RemovePath(const std::filesystem::path& path) {
   return !error;
 }
 
-bool MovePath(const std::filesystem::path& source, const std::filesystem::path& destination) {
-  std::error_code error;
-  std::filesystem::rename(source, destination, error);
-  if (!error) {
-    return true;
-  }
+namespace {
 
-  const std::filesystem::file_status destination_status =
-      std::filesystem::symlink_status(destination, error);
-  const bool destination_preexisted =
-      destination_status.type() != std::filesystem::file_type::not_found;
-  error.clear();
-  if (!CopyPath(source, destination)) {
-    if (!destination_preexisted) {
-      RemovePath(destination);
-    }
+bool ReleaseCopiedOriginal(const std::filesystem::path& original, const std::filesystem::path& copy) {
+  const std::filesystem::path released = util::UniqueTemporaryPath(original);
+  if (::rename(original.c_str(), released.c_str()) != 0) {
+    RemovePath(copy);
     return false;
   }
-  if (!RemovePath(source)) {
-    if (!destination_preexisted) {
-      RemovePath(destination);
-    }
-    return false;
+  if (!RemovePath(released)) {
+    (void)::rename(released.c_str(), original.c_str());
   }
   return true;
+}
+
 }
 
 bool MovePathNoOverwrite(const std::filesystem::path& source,
@@ -125,15 +117,19 @@ bool MovePathNoOverwrite(const std::filesystem::path& source,
   if (destination_status.type() != std::filesystem::file_type::not_found) {
     return false;
   }
+  if (err != EXDEV) {
+    if (::rename(source.c_str(), destination.c_str()) == 0) {
+      return true;
+    }
+    if (errno != EXDEV) {
+      return false;
+    }
+  }
   if (!CopyPath(source, destination)) {
     RemovePath(destination);
     return false;
   }
-  if (!RemovePath(source)) {
-    RemovePath(destination);
-    return false;
-  }
-  return true;
+  return ReleaseCopiedOriginal(source, destination);
 }
 
 bool ExchangePaths(const std::filesystem::path& a, const std::filesystem::path& b) {

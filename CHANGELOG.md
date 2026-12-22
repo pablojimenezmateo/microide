@@ -43,6 +43,10 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **microide shows its own font when it starts in a project with an `assets`
   folder.** It took that folder for its own.
 
+- **Moving or trashing a folder to another disk can no longer lose files.** When
+  part of the original could not be deleted, the copy was deleted as well.
+- **A program's last output is kept.** What a debug adapter or language server
+  said just before it exited could be dropped.
 - **Language servers and other programs on a host survive a lost connection
   better.** What was typed or sent during the outage now arrives before what
   came after it, an input that ended during it ends on the host too, and a
