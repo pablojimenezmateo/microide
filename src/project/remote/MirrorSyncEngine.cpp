@@ -108,7 +108,6 @@ std::string WriteOutcome(const RemoteWorkspace::WriteResult& result) {
 }
 
 constexpr std::size_t kMaxPullsInFlight = 4;
-constexpr std::size_t kMaxUnacknowledgedPushes = 8;
 
 constexpr std::uint64_t kMaxPushBytes = 256u * 1024 * 1024;
 constexpr int kMaxSettleAttempts = 3;
@@ -2172,7 +2171,7 @@ void MirrorSyncEngine::PushNow(const std::string& path) {
       const util::ContentHash sent = util::HashContent(content);
       objects_.Put(sent, content);
       entry.unacknowledged.push_back(sent);
-      if (entry.unacknowledged.size() > kMaxUnacknowledgedPushes) {
+      if (entry.unacknowledged.size() > MirrorStore::kMaxUnacknowledgedPushes) {
         entry.unacknowledged.erase(entry.unacknowledged.begin());
       }
     }

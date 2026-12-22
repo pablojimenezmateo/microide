@@ -118,6 +118,11 @@ Only one microide window SHALL have a remote project open at a time. A second wi
 - **WHEN** the user closes it and opens it again in the same window straight away
 - **THEN** it opens, and the save reaches the host once connected
 
+#### Scenario: Closed before the host confirmed a save
+- **GIVEN** a save that the host has written, though the project closed before its answer arrived
+- **WHEN** the file is saved again and the project is opened
+- **THEN** the newer save reaches the host, and the file is not a conflict
+
 #### Scenario: Removing a mirror another window has open
 - **WHEN** a window runs Remove Mirror… on a project that another window has open
 - **THEN** the notification refuses, saying it is open in another microide window, and nothing is deleted

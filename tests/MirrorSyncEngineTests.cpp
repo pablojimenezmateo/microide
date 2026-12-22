@@ -683,7 +683,9 @@ void TestMirrorAClosedConnectionGivesAQueuedJobNoClient() {
          "a job queued after the close calls nobody, and its save waits for the next open");
 }
 
-void TestMirrorAPushWhoseAnswerWasLostIsNotAConflict() {
+enum class NewerSave { WhileOpen, WhileClosed };
+
+void ExpectANewerSaveLandsOverAPushWhoseAnswerWasLost(NewerSave newer) {
   MirrorSession session;
   WriteFile(session.host / "a.txt", "one\n");
   session.Connect();
@@ -707,12 +709,17 @@ void TestMirrorAPushWhoseAnswerWasLostIsNotAConflict() {
   WriteFile(session.host / "a.txt", "two\n");
   Expect(session.engine->status().dirty == 1, "unanswered, the save stays in the journal");
 
-  WriteFile(session.Tree("a.txt"), "three\n");
-  session.engine->NotifyLocalWrite("a.txt");
-  session.engine->Flush();
-
-  session.client = session.StartServer();
-  session.connection->Replace(session.client);
+  if (newer == NewerSave::WhileClosed) {
+    session.engine.reset();
+    WriteFile(session.Tree("a.txt"), "three\n");
+    session.Connect();
+  } else {
+    WriteFile(session.Tree("a.txt"), "three\n");
+    session.engine->NotifyLocalWrite("a.txt");
+    session.engine->Flush();
+    session.client = session.StartServer();
+    session.connection->Replace(session.client);
+  }
   session.Sync();
   {
     const auto status = session.engine->status();
@@ -726,6 +733,14 @@ void TestMirrorAPushWhoseAnswerWasLostIsNotAConflict() {
   Expect(session.engine->StateOf("a.txt") == ContentState::Current && session.engine->status().conflicts == 0 &&
              session.engine->status().dirty == 0,
          "with no conflict and nothing left unsent");
+}
+
+void TestMirrorAPushWhoseAnswerWasLostIsNotAConflict() {
+  ExpectANewerSaveLandsOverAPushWhoseAnswerWasLost(NewerSave::WhileOpen);
+}
+
+void TestMirrorAPushWhoseAnswerWasLostIsNotAConflictOnceReopened() {
+  ExpectANewerSaveLandsOverAPushWhoseAnswerWasLost(NewerSave::WhileClosed);
 }
 
 void TestMirrorParksConflictsAndNeverOverwritesLocalEdits() {
@@ -3006,6 +3021,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorAClosedConnectionGivesAQueuedJobNoClient);
   AddTest(tests, "MirrorSyncEngine/APushWhoseAnswerWasLostIsNotAConflict",
           TestMirrorAPushWhoseAnswerWasLostIsNotAConflict);
+  AddTest(tests, "MirrorSyncEngine/APushWhoseAnswerWasLostIsNotAConflictOnceReopened",
+          TestMirrorAPushWhoseAnswerWasLostIsNotAConflictOnceReopened);
   AddTest(tests, "MirrorSyncEngine/ParksConflictsAndNeverOverwritesLocalEdits",
           TestMirrorParksConflictsAndNeverOverwritesLocalEdits);
   AddTest(tests, "MirrorSyncEngine/AParkedConflictIsNotAPendingPull", TestMirrorAParkedConflictIsNotAPendingPull);
