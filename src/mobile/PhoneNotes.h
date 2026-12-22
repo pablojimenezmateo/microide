@@ -13,6 +13,7 @@
 #include "project/NoteChanges.h"
 #include "project/NotesLibrary.h"
 #include "project/remote/NotesSyncLink.h"
+#include "util/JsonValue.h"
 
 namespace microide::mobile {
 
@@ -57,6 +58,13 @@ class PhoneNotes {
   [[nodiscard]] Problem Rename(std::string_view path, std::string_view new_name);
   [[nodiscard]] Problem Move(std::string_view path, std::string_view destination);
   [[nodiscard]] Problem Delete(std::string_view path);
+
+  struct Reading {
+    std::string text;
+    util::JsonArray blocks;
+  };
+  [[nodiscard]] std::optional<Reading> Read(std::string_view path) const;
+  [[nodiscard]] Problem ToggleTask(std::string_view path, std::uint32_t line, std::string_view shown);
 
  private:
   struct Entry {

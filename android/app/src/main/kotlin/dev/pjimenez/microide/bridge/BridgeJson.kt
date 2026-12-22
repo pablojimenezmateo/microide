@@ -105,3 +105,33 @@ internal fun foundNotesFrom(json: JSONObject): List<FoundNote> =
     }
 
 internal fun notesFoldersFrom(json: JSONObject): List<String> = json.getJSONArray("folders").strings()
+
+private fun noteRunFrom(json: JSONObject): NoteRun =
+    NoteRun(
+        text = json.getString("text"),
+        strong = json.getBoolean("strong"),
+        emphasis = json.getBoolean("emphasis"),
+        code = json.getBoolean("code"),
+        strike = json.getBoolean("strike"),
+        link = json.getString("link"),
+    )
+
+internal fun noteBlockFrom(json: JSONObject): NoteBlock {
+    val lines = json.getJSONArray("lines")
+    return NoteBlock(
+        kind = BlockKind.entries.first { it.wire == json.getString("kind") },
+        lines = (0 until lines.length()).map { at -> lines.getJSONArray(at).objects { noteRunFrom(it) } },
+        level = json.getInt("level"),
+        quote = json.getInt("quote"),
+        indent = json.getInt("indent"),
+        marker = BlockMarker.entries.first { it.wire == json.getString("marker") },
+        ordinal = json.getInt("ordinal"),
+        aligns = json.getJSONArray("aligns").strings(),
+        image = json.getString("image"),
+        sourceLine = json.getInt("source_line"),
+        sourceText = json.getString("source_text"),
+    )
+}
+
+internal fun noteReadingFrom(json: JSONObject): NoteReading =
+    NoteReading(json.getString("text"), json.getJSONArray("blocks").objects { noteBlockFrom(it) })

@@ -82,4 +82,8 @@ object NativeBridge {
     @JvmStatic external fun notesMove(handle: Long, path: String, destination: String): String
 
     @JvmStatic external fun notesDelete(handle: Long, path: String): String
+
+    @JvmStatic external fun notesRead(handle: Long, path: String): String
+
+    @JvmStatic external fun notesToggleTask(handle: Long, path: String, line: Int, shown: String): String
 }

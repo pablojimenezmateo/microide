@@ -35,6 +35,49 @@ data class FolderListing(val folders: List<String>, val notes: List<NoteEntry>)
 
 data class FoundNote(val folder: String, val name: String, val modifiedMillis: Long, val line: String)
 
+enum class BlockKind(val wire: String) {
+    Paragraph("paragraph"),
+    Heading("heading"),
+    Code("code"),
+    FrontMatter("front_matter"),
+    Rule("rule"),
+    Table("table"),
+    Image("image"),
+}
+
+enum class BlockMarker(val wire: String) {
+    None("none"),
+    Bullet("bullet"),
+    Ordered("ordered"),
+    TaskOpen("task_open"),
+    TaskDone("task_done"),
+}
+
+data class NoteRun(
+    val text: String,
+    val strong: Boolean = false,
+    val emphasis: Boolean = false,
+    val code: Boolean = false,
+    val strike: Boolean = false,
+    val link: String = "",
+)
+
+data class NoteBlock(
+    val kind: BlockKind,
+    val lines: List<List<NoteRun>> = emptyList(),
+    val level: Int = 0,
+    val quote: Int = 0,
+    val indent: Int = 0,
+    val marker: BlockMarker = BlockMarker.None,
+    val ordinal: Int = 0,
+    val aligns: List<String> = emptyList(),
+    val image: String = "",
+    val sourceLine: Int = 0,
+    val sourceText: String = "",
+)
+
+data class NoteReading(val text: String, val blocks: List<NoteBlock>)
+
 fun childPath(folder: String, name: String): String = if (folder.isEmpty()) name else "$folder/$name"
 
 fun notePath(folder: String, name: String): String = childPath(folder, "$name.md")
@@ -74,6 +117,12 @@ class Notes internal constructor(internal val handle: Long) {
 
     fun delete(path: String) {
         answer(NativeBridge.notesDelete(handle, path))
+    }
+
+    fun read(path: String): NoteReading = noteReadingFrom(answer(NativeBridge.notesRead(handle, path)))
+
+    fun toggleTask(path: String, line: Int, shown: String) {
+        answer(NativeBridge.notesToggleTask(handle, path, line, shown))
     }
 
     fun close() = NativeBridge.notesClose(handle)

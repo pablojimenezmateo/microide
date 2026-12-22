@@ -331,22 +331,32 @@ def notes_list_flows(device, hub):
     wait_for_file(hub / "draft.md", "")
 
     device.tap("draft")
+    device.tap("Manage")
     device.tap("Rename")
     device.fill(0, "idea")
     device.tap("Rename")
     device.tap("idea")
+    device.tap("Manage")
     device.tap("Move")
     device.tap("Work")
     wait_for_file(hub / "Work/idea.md", "")
 
     device.tap("Work")
     device.tap("idea")
+    device.tap("Manage")
     device.tap("Delete")
     device.wait("plan")
     wait_until_gone(hub / "Work/idea.md")
     kept = device.shell(f"run-as {PACKAGE} ls files/recently-deleted/files")
     if "idea.md" not in kept:
         raise Failure(f"the deleted note is not in Recently deleted: {kept!r}")
+
+    log("notes: a task ticked on the phone reaches the hub")
+    (hub / "Work/list.md").write_text("- [ ] milk\n")
+    device.tap("list", timeout=60)
+    device.tap("milk")
+    wait_for_file(hub / "Work/list.md", "- [x] milk\n")
+    device.tap("Back")
     device.tap("Back")
 
 

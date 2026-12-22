@@ -4,6 +4,7 @@
 #include <system_error>
 #include <utility>
 
+#include "mobile/NoteView.h"
 #include "platform/Trash.h"
 #include "util/TextFileIO.h"
 
@@ -288,6 +289,38 @@ PhoneNotes::Problem PhoneNotes::Delete(std::string_view path) {
     return "Could not delete the attachment " + notes::QuotedNoteName(trashed.kept_attachments.front()) +
            " of the note " + notes::QuotedNoteName(entry->name);
   }
+  return std::nullopt;
+}
+
+std::optional<PhoneNotes::Reading> PhoneNotes::Read(std::string_view path) const {
+  const std::optional<Entry> note = EntryAt(path);
+  if (!note.has_value() || note->folder) {
+    return std::nullopt;
+  }
+  std::optional<std::string> text = util::ReadTextFile(note->path);
+  if (!text.has_value()) {
+    return std::nullopt;
+  }
+  util::JsonArray blocks = RenderNote(*text, note->path, root_);
+  return Reading{.text = std::move(*text), .blocks = std::move(blocks)};
+}
+
+PhoneNotes::Problem PhoneNotes::ToggleTask(std::string_view path, std::uint32_t line, std::string_view shown) {
+  const std::optional<Entry> note = EntryAt(path);
+  if (!note.has_value() || note->folder) {
+    return std::string(kGone);
+  }
+  const Change change(*this, {note->path});
+  const std::optional<std::string> text = util::ReadTextFile(note->path);
+  const std::optional<std::string> toggled = text.has_value() ? WithTaskToggled(*text, line, shown) : std::nullopt;
+  if (!toggled.has_value()) {
+    return "The note changed. Try again.";
+  }
+  std::error_code error;
+  if (!util::WriteTextFileAtomically(note->path, *toggled, &error)) {
+    return CouldNot("save", false, note->name, error);
+  }
+  change.Report({.ops = {}, .written = {note->path}});
   return std::nullopt;
 }
 

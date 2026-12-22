@@ -33,6 +33,8 @@ sealed interface Screen {
 
     data object NotesSync : Screen
 
+    data class Note(val path: String) : Screen
+
     data class NotesEntry(val path: String, val folder: Boolean) : Screen
 
     data class EditHost(val id: String?) : Screen
@@ -54,6 +56,7 @@ private fun Screen.title(): String =
         Screen.Keys -> "Keys"
         is Screen.Notes -> if (folder.isEmpty()) "Notes" else folder.substringAfterLast('/')
         Screen.NotesSync -> "Notes sync"
+        is Screen.Note -> entryName(path, folder = false)
         is Screen.NotesEntry -> entryName(path, folder)
         is Screen.EditHost -> if (id == null) "Add host" else "Edit host"
         is Screen.HostDetail -> "Host"
@@ -65,6 +68,7 @@ private fun Screen.title(): String =
 fun Screen.isWithinNotes(path: String): Boolean {
     val here = when (this) {
         is Screen.Notes -> folder
+        is Screen.Note -> this.path
         is Screen.NotesEntry -> this.path
         else -> return false
     }
@@ -103,8 +107,9 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                     TextAction("Close") { state.askToEnd() }
                 }
                 is Screen.Notes -> if (current.folder.isNotEmpty()) {
-                    TextAction("Edit") { state.open(Screen.NotesEntry(current.folder, folder = true)) }
+                    TextAction("Manage") { state.open(Screen.NotesEntry(current.folder, folder = true)) }
                 }
+                is Screen.Note -> TextAction("Manage") { state.open(Screen.NotesEntry(current.path, folder = false)) }
                 is Screen.HostDetail -> TextAction("Edit") { state.open(Screen.EditHost(current.id)) }
                 else -> Unit
             }
@@ -122,9 +127,10 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                     current.folder,
                     onSync = { state.open(Screen.NotesSync) },
                     onFolder = { state.open(Screen.Notes(it)) },
-                    onNote = { state.open(Screen.NotesEntry(it, folder = false)) },
+                    onNote = { state.open(Screen.Note(it)) },
                 )
                 Screen.NotesSync -> NotesSyncScreen(state.notes, relink = { state.notes.relink(linkNotes) })
+                is Screen.Note -> NoteScreen(state.notes, current.path)
                 is Screen.NotesEntry -> NotesEntryScreen(state.notes, current.path, current.folder, onGone = { state.leave(current.path) })
                 is Screen.EditHost -> EditHostScreen(bridge, current.id, onDone = {
                     state.notes.relink(linkNotes)

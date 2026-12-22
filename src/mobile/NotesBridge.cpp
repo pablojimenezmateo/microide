@@ -205,4 +205,16 @@ char* mi_notes_move(MiNotes* notes, const char* path, const char* destination) {
 
 char* mi_notes_delete(MiNotes* notes, const char* path) { return Outcome(notes->phone.Delete(Text(path))); }
 
+char* mi_notes_read(MiNotes* notes, const char* path) {
+  std::optional<PhoneNotes::Reading> note = notes->phone.Read(Text(path));
+  if (!note.has_value()) {
+    return mobile::Refuse("The note could not be read.");
+  }
+  return mobile::Done(JsonObject{{"text", std::move(note->text)}, {"blocks", std::move(note->blocks)}});
+}
+
+char* mi_notes_toggle_task(MiNotes* notes, const char* path, int line, const char* shown) {
+  return Outcome(notes->phone.ToggleTask(Text(path), static_cast<std::uint32_t>(line), Text(shown)));
+}
+
 }

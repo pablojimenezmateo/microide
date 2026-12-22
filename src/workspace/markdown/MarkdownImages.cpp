@@ -98,16 +98,6 @@ std::optional<MarkdownImageSize> PngDimensions(std::span<const std::byte> head) 
   return MarkdownImageSize{.width = static_cast<int>(width), .height = static_cast<int>(height)};
 }
 
-std::optional<std::filesystem::path> ResolveMarkdownImagePath(std::string_view destination,
-                                                              const std::filesystem::path& document,
-                                                              const std::filesystem::path& tree) {
-  destination = destination.substr(0, destination.find_first_of("?#"));
-  if (destination.empty() || HasUriScheme(destination)) {
-    return std::nullopt;
-  }
-  return ResolveInTree(std::filesystem::path(std::string(destination)), document.parent_path(), tree);
-}
-
 MarkdownImageScan ScanMarkdownImages(const MarkdownDocument& doc, const std::filesystem::path& document,
                                      const MarkdownScope& scope, const MarkdownKnownImages& known) {
   MarkdownImageScan scan;

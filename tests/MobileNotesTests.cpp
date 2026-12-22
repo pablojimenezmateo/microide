@@ -299,6 +299,47 @@ void TestADeletedNoteGoesToRecentlyDeletedWithItsOwnAttachments() {
   Expect(fs::exists(files.deleted / "Work" / "c.md") && files.List("") == "b ", "with its notes: " + files.List(""));
 }
 
+void TestANoteIsRenderedWithItsImagesAndTasks() {
+  Files files;
+  WriteFile(files.root / "attachments" / "a.png", "png");
+  WriteFile(files.dir.path() / "outside.png", "png");
+  WriteFile(files.root / "n.md",
+            "# Title\n\nplain **bold** [site](https://example.org)\n\n- [ ] one\n- [x] two\n\n"
+            "![pic](attachments/a.png)\n\n![no](../outside.png)\n\n|a|b|\n|:-:|--:|\n|1|2|\n");
+  const JsonValue note = Call(mi_notes_read(files.notes, "n.md"));
+  const auto& blocks = note["blocks"].AsArray();
+  Expect(blocks.size() == 7, "every block is there: " + util::SerializeJson(note));
+  Expect(blocks[0]["kind"].AsString() == "heading" && blocks[0]["level"].AsInt() == 1, "the heading");
+  const auto& runs = blocks[1]["lines"].AsArray().front().AsArray();
+  Expect(runs.size() == 4 && runs[1]["strong"].AsBool() && runs[3]["link"].AsString() == "https://example.org",
+         "the styles and the link: " + util::SerializeJson(blocks[1]));
+  Expect(blocks[2]["marker"].AsString() == "task_open" && blocks[2]["source_text"].AsString() == "- [ ] one" &&
+             blocks[3]["marker"].AsString() == "task_done",
+         "the tasks");
+  Expect(blocks[4]["image"].AsString() == (files.root / "attachments" / "a.png").string() &&
+             blocks[5]["image"].AsString().empty(),
+         "an image inside the notes and none outside them");
+  Expect(blocks[6]["aligns"].AsArray().size() == 2 && blocks[6]["lines"].AsArray().size() == 4, "the table's cells");
+  Expect(!Call(mi_notes_read(files.notes, "../outside.png"))["ok"].AsBool(), "nothing outside is read");
+}
+
+void TestATaskIsTickedOnlyWhereItStillIs() {
+  Files files;
+  const fs::path note = files.root / "n.md";
+  const std::string head = "[a] first\r\n\r\n> - [ ] quoted [x]\r\n1. [X] done\r\n";
+  WriteFile(note, head + "```\n- [ ] code\n```\n");
+  const auto toggle = [&](int line, const char* shown) {
+    return Call(mi_notes_toggle_task(files.notes, "n.md", line, shown));
+  };
+  ExpectDone(toggle(2, "> - [ ] quoted [x]"), "a quoted task is ticked");
+  ExpectDone(toggle(3, "1. [X] done"), "a numbered task is unticked");
+  Expect(ReadFile(note) == "[a] first\r\n\r\n> - [x] quoted [x]\r\n1. [ ] done\r\n```\n- [ ] code\n```\n",
+         "only the two marks changed: " + ReadFile(note));
+  ExpectRefused(toggle(2, "> - [ ] quoted [x]"), "The note changed. Try again.");
+  ExpectRefused(toggle(5, "- [ ] code"), "The note changed. Try again.");
+  ExpectRefused(toggle(99, ""), "The note changed. Try again.");
+}
+
 void TestChangesMadeInTheAppReachTheHub() {
   PhoneNotes phone;
   phone.ChooseHub();
@@ -334,6 +375,8 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileNotes/NotesAndFoldersAreMadeRenamedAndMoved", TestNotesAndFoldersAreMadeRenamedAndMoved);
   AddTest(tests, "MobileNotes/TheDesktopsNameRulesHold", TestTheDesktopsNameRulesHold);
   AddTest(tests, "MobileNotes/ADeletedNoteGoesToRecentlyDeletedWithItsOwnAttachments", TestADeletedNoteGoesToRecentlyDeletedWithItsOwnAttachments);
+  AddTest(tests, "MobileNotes/ANoteIsRenderedWithItsImagesAndTasks", TestANoteIsRenderedWithItsImagesAndTasks);
+  AddTest(tests, "MobileNotes/ATaskIsTickedOnlyWhereItStillIs", TestATaskIsTickedOnlyWhereItStillIs);
   AddTest(tests, "MobileNotes/ChangesMadeInTheAppReachTheHub", TestChangesMadeInTheAppReachTheHub);
 }
 

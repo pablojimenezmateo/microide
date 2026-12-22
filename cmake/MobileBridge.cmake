@@ -135,6 +135,7 @@ set(MICROIDE_MOBILE_SOURCES
   src/mobile/LinkTerminalHost.cpp
   src/mobile/MobileBridge.cpp
   src/mobile/NotesBridge.cpp
+  src/mobile/NoteView.cpp
   src/mobile/PhoneNotes.cpp
   src/mobile/RecordedTerminalHost.cpp
   src/mobile/SshKeys.cpp
@@ -143,6 +144,13 @@ set(MICROIDE_MOBILE_SOURCES
   src/mobile/TerminalBridge.cpp
   src/mobile/TerminalKeys.cpp
   src/mobile/TerminalScreen.cpp
+  src/editor/RuntimeSyntaxRegistry.cpp
+  src/editor/SyntaxHighlighter.cpp
+  src/workspace/markdown/MarkdownBlocks.cpp
+  src/workspace/markdown/MarkdownRuns.cpp
+  src/workspace/markdown/MarkdownScope.cpp
+  src/workspace/markdown/MarkdownSyntax.cpp
+  $<TARGET_OBJECTS:microide_runtime_syntax_generated>
 )
 
 if(NOT ANDROID)

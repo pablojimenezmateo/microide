@@ -6,6 +6,8 @@ import dev.pjimenez.microide.ui.entryName
 import dev.pjimenez.microide.ui.folderDisplay
 import dev.pjimenez.microide.ui.isWithinNotes
 import dev.pjimenez.microide.ui.moveDestinations
+import dev.pjimenez.microide.ui.opensOutside
+import dev.pjimenez.microide.ui.sampleSize
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.Locale
@@ -50,5 +52,20 @@ class TheNotesListIsReadableTest {
         assertFalse(Screen.Notes("Workshop").isWithinNotes("Work"))
         assertFalse(Screen.Notes("").isWithinNotes("Work"))
         assertFalse(Screen.Hosts.isWithinNotes("Work"))
+    }
+
+    @Test
+    fun onlyWebAndMailLinksLeaveTheApp() {
+        assertTrue(opensOutside("https://example.org"))
+        assertTrue(opensOutside("mailto:a@example.org"))
+        assertFalse(opensOutside("other.md"))
+        assertFalse(opensOutside("intent://x"))
+        assertFalse(opensOutside("file:///x"))
+    }
+
+    @Test
+    fun aLargePictureIsReadSmaller() {
+        assertEquals(1, sampleSize(800, 600))
+        assertEquals(4, sampleSize(8000, 6000))
     }
 }
