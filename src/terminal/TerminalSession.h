@@ -215,6 +215,7 @@ class TerminalSession {
   void SetCursorStyleLocked(int style);
   void HandleOscSequenceLocked(std::string_view sequence);
   std::uint16_t InternExtraLocked(std::string_view uri, TerminalColor underline_color);
+  void MakeRoomForExtrasLocked(std::size_t count);
   void HandleKittyKeyboardLocked(char prefix, char final, const std::vector<int>& params);
   void HandlePrivateModeLocked(int mode, bool enabled);
   int QueryPrivateModeStateLocked(int mode) const;
@@ -345,9 +346,8 @@ class TerminalSession {
                        std::size_t row, std::size_t column, util::KeyModifiers modifiers);
   std::shared_ptr<TerminalHostChannel> HostChannel() const;
   TerminalHostMode host_;
-  void PrependHostHistory(std::uint64_t first, std::vector<TerminalLine> lines);
-  void FillHostGap(std::uint64_t gap_id, std::uint64_t before, std::uint64_t first,
-                   std::vector<TerminalLine> lines);
+  void PrependHostHistory(std::uint64_t first, HostHistoryPage page);
+  void FillHostGap(std::uint64_t gap_id, std::uint64_t before, std::uint64_t first, HostHistoryPage page);
   std::function<void()> output_observer_;
   TerminalPredictionOverlay prediction_;
   TerminalPredictionOverlay::View PredictionViewLocked();

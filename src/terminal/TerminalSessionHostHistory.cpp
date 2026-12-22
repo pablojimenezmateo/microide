@@ -35,8 +35,8 @@ void TerminalSession::RequestOlderHostHistory() {
     host_.history.in_flight = true;
   }
   const bool sent = channel->FetchHistory(
-      before, count, [this](std::uint64_t first, std::vector<TerminalLine> lines) {
-        PrependHostHistory(first, std::move(lines));
+      before, count, [this](std::uint64_t first, HostHistoryPage page) {
+        PrependHostHistory(first, std::move(page));
       });
   if (!sent) {
     std::scoped_lock lock(mutex_);
@@ -44,10 +44,14 @@ void TerminalSession::RequestOlderHostHistory() {
   }
 }
 
-void TerminalSession::PrependHostHistory(std::uint64_t first, std::vector<TerminalLine> lines) {
+void TerminalSession::PrependHostHistory(std::uint64_t first, HostHistoryPage page) {
   {
     std::scoped_lock lock(mutex_);
     host_.history.in_flight = false;
+    if (!page.has_value()) {
+      return;
+    }
+    std::vector<TerminalLine>& lines = *page;
     if (lines.empty()) {
       host_.history.exhausted = true;
       return;
@@ -102,8 +106,8 @@ void TerminalSession::RequestHostGapFill(std::size_t first_row, std::size_t rows
     return;
   }
   const bool sent = channel->FetchHistory(
-      before, count, [this, gap_id, before](std::uint64_t first, std::vector<TerminalLine> lines) {
-        FillHostGap(gap_id, before, first, std::move(lines));
+      before, count, [this, gap_id, before](std::uint64_t first, HostHistoryPage page) {
+        FillHostGap(gap_id, before, first, std::move(page));
       });
   if (!sent) {
     std::scoped_lock lock(mutex_);
@@ -116,7 +120,7 @@ void TerminalSession::RequestHostGapFill(std::size_t first_row, std::size_t rows
 }
 
 void TerminalSession::FillHostGap(std::uint64_t gap_id, std::uint64_t before, std::uint64_t first,
-                                  std::vector<TerminalLine> lines) {
+                                  HostHistoryPage page) {
   {
     std::scoped_lock lock(mutex_);
     const auto gap_it =
@@ -126,6 +130,10 @@ void TerminalSession::FillHostGap(std::uint64_t gap_id, std::uint64_t before, st
       return;
     }
     gap_it->fill_in_flight = false;
+    if (!page.has_value()) {
+      return;
+    }
+    std::vector<TerminalLine>& lines = *page;
     if (lines.empty()) {
       gap_it->unfillable = true;
       std::deque<TerminalLine>& primary =

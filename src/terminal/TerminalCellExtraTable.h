@@ -21,7 +21,7 @@ class TerminalCellExtraTable {
   TerminalColor UnderlineColor(std::uint16_t id) const;
   void Retain(const std::vector<bool>& live);
   void Clear();
-  bool full() const { return free_.empty() && entries_.size() >= kMaxEntries; }
+  bool HasRoomFor(std::size_t count) const { return free_.size() + (kMaxEntries - entries_.size()) >= count; }
   std::size_t size() const { return ids_.size(); }
   bool has_underline_colors() const { return colored_entries_ != 0; }
 

@@ -62,6 +62,8 @@ enum class HostLeave : std::uint8_t {
   End,
 };
 
+using HostHistoryPage = std::optional<std::vector<TerminalLine>>;
+
 class TerminalHostChannel {
  public:
   virtual ~TerminalHostChannel() = default;
@@ -74,7 +76,7 @@ class TerminalHostChannel {
   virtual HostReattach reattach() const { return HostReattach::None; }
   virtual std::optional<std::chrono::milliseconds> RoundTrip() const { return std::nullopt; }
   virtual std::string host_label() const { return {}; }
-  using HistoryDone = std::function<void(std::uint64_t first, std::vector<TerminalLine> lines)>;
+  using HistoryDone = std::function<void(std::uint64_t first, HostHistoryPage page)>;
   virtual bool FetchHistory(std::uint64_t before, std::size_t count, HistoryDone done) {
     (void)before;
     (void)count;

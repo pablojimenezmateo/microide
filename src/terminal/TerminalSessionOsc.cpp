@@ -250,8 +250,16 @@ std::vector<ProgramStatusRecord> TerminalSession::ProgramStatusSnapshot(std::uin
 }
 
 std::uint16_t TerminalSession::InternExtraLocked(std::string_view uri, TerminalColor underline_color) {
-  if (const std::uint16_t id = extras_.Intern(uri, underline_color); id != 0 || !extras_.full()) {
+  if (const std::uint16_t id = extras_.Intern(uri, underline_color); id != 0 || extras_.HasRoomFor(1)) {
     return id;
+  }
+  MakeRoomForExtrasLocked(1);
+  return extras_.Intern(uri, underline_color);
+}
+
+void TerminalSession::MakeRoomForExtrasLocked(std::size_t count) {
+  if (extras_.HasRoomFor(count)) {
+    return;
   }
   std::vector<bool> live(TerminalCellExtraTable::kMaxEntries + 1, false);
   live[current_extra_] = true;
@@ -265,9 +273,11 @@ std::uint16_t TerminalSession::InternExtraLocked(std::string_view uri, TerminalC
   mark(lines_);
   mark(primary_screen_.lines);
   mark(alternate_screen_.lines);
+  if (host_.primary_stash.has_value()) {
+    mark(*host_.primary_stash);
+  }
   live[0] = false;
   extras_.Retain(live);
-  return extras_.Intern(uri, underline_color);
 }
 
 std::string TerminalSession::LinkUri(std::uint16_t extra) const {

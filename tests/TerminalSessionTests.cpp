@@ -1068,7 +1068,7 @@ void TestTerminalCellExtraTableRecyclesOnlyDeadIds() {
   for (std::size_t i = table.size(); i < TerminalCellExtraTable::kMaxEntries; ++i) {
     table.Intern("https://n/" + std::to_string(i), {});
   }
-  Expect(table.full() && table.Intern("https://overflow", {}) == 0, "a full table refuses");
+  Expect(!table.HasRoomFor(1) && table.Intern("https://overflow", {}) == 0, "a full table refuses");
 }
 
 void TestTerminalSessionLineFeedKeepsTheCursorColumn() {

@@ -66,7 +66,7 @@ class TerminalPredictionOverlay {
   bool suppressed_ = false;
   std::uint64_t blocked_until_ = 0;
   bool drawn_ = false;
-  std::size_t saved_row_ = 0;
+  std::size_t saved_row_from_end_ = 0;
   TerminalLine saved_line_;
   std::size_t saved_cursor_column_ = 0;
 };

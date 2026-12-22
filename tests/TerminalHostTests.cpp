@@ -767,6 +767,91 @@ void TestPredictionIsDrawnThenConfirmed() {
   Expect(mirror.client.PendingPredictions() == 0, "nothing is pending");
 }
 
+void TestAnEchoFasterThanTheKeystrokeIsNotDrawnTwice() {
+  Mirror mirror(4, 20);
+  mirror.client.SetPredictionMode(terminal::TerminalPredictionOverlay::Mode::Always);
+  mirror.Write("$ ");
+  Expect(mirror.Sync(), "sync");
+  mirror.channel->on_send = [&mirror](const TerminalInputEvent& event) {
+    mirror.Write("a");
+    Expect(mirror.Sync(1u << 30, event.seq), "the echo arrives while the key is being sent");
+  };
+  Type(mirror.client, U'a');
+  mirror.ExpectSame("the echoed key is on the screen once");
+  Expect(mirror.client.PendingPredictions() == 0, "and nothing waits for an echo that came");
+}
+
+void TestOlderLinesArrivingUnderAPredictionLeaveEveryRowItsOwn() {
+  Mirror mirror(3, 20);
+  mirror.host.SetMaxScrollbackLines(5000);
+  mirror.client.SetMaxScrollbackLines(5000);
+  mirror.client.SetPredictionMode(terminal::TerminalPredictionOverlay::Mode::Always);
+  for (int i = 0; i < 900; ++i) {
+    mirror.Write("line " + std::to_string(i) + "\r\n");
+  }
+  mirror.Write("$ ");
+  mirror.channel->history_source = &mirror.host;
+  Expect(mirror.Sync(), "sync");
+  Type(mirror.client, U'a');
+  Expect(CursorLineText(mirror.client) == "$ a", "the key is drawn");
+  mirror.client.RequestOlderHostHistory();
+  Expect(mirror.channel->history_requests == 1, "older lines were asked for");
+  Expect(CursorLineText(mirror.client) == "$ a", "and it is still drawn above them");
+  mirror.Write("b");
+  Expect(mirror.Sync(1u << 30, 1), "the host answers with another letter");
+  mirror.ExpectSame("the prediction is taken back from the row it was drawn on");
+}
+
+void TestALinkLostWhileOlderLinesLoadIsNotTheEndOfThem() {
+  Mirror mirror(3, 20);
+  mirror.host.SetMaxScrollbackLines(5000);
+  mirror.client.SetMaxScrollbackLines(5000);
+  const auto write_lines = [&mirror](int count) {
+    for (int i = 0; i < count; ++i) {
+      mirror.Write("line " + std::to_string(i) + "\r\n");
+    }
+  };
+  write_lines(900);
+  mirror.channel->history_source = &mirror.host;
+  Expect(mirror.Sync(), "sync");
+  write_lines(400);
+  Expect(mirror.Sync(0), "the lines that scrolled off are withheld");
+  const auto fetch = [&mirror] {
+    mirror.client.RequestOlderHostHistory();
+    mirror.client.RequestHostGapFill(0, mirror.client.SnapshotLines().size());
+  };
+  mirror.channel->history_link_lost = true;
+  fetch();
+  Expect(mirror.channel->history_requests == 2, "the older lines and the gap were asked for");
+  mirror.channel->history_link_lost = false;
+  fetch();
+  Expect(mirror.channel->history_requests == 4, "and are asked for again once the link is back");
+  mirror.ExpectSame("everything is there");
+}
+
+void TestLinksOfTheHiddenScreenOutliveManyNewOnes() {
+  constexpr std::size_t kColumns = 200;
+  Mirror mirror(50, kColumns);
+  const auto link = [&mirror](const std::string& uri) { mirror.Write("\x1b]8;;" + uri + "\x1b\\x"); };
+  link("https://main");
+  mirror.Write("\x1b]8;;\x1b\\" + std::string(60, '\n'));
+  Expect(mirror.Sync(), "sync");
+  mirror.Write("\x1b[?1049h");
+  for (std::size_t i = 0; i <= terminal::TerminalCellExtraTable::kMaxEntries; ++i) {
+    if (i % (40 * kColumns) == 0) {
+      Expect(mirror.Sync(), "sync");
+      mirror.Write("\x1b[H");
+    }
+    link("https://" + std::to_string(i));
+  }
+  Expect(mirror.Sync(), "sync");
+  mirror.Write("\x1b[?1049l");
+  Expect(mirror.Sync(), "sync");
+  const std::vector<TerminalLine> lines = mirror.client.SnapshotLines();
+  Expect(!lines.empty() && !lines.front().cells.empty(), "the first line is back");
+  Expect(mirror.client.LinkUri(lines.front().cells.front().extra) == "https://main", "with its link");
+}
+
 void TestContradictedPredictionIsGoneAndSuppressesTheNext() {
   Mirror mirror(4, 20);
   mirror.client.SetPredictionMode(terminal::TerminalPredictionOverlay::Mode::Always);
@@ -882,6 +967,14 @@ void TestModeChangeDuringABurstLeavesTheConfirmedScreenExact() {
 }
 
 void RegisterTerminalHostTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "TerminalHost/AnEchoFasterThanTheKeystrokeIsNotDrawnTwice",
+          TestAnEchoFasterThanTheKeystrokeIsNotDrawnTwice);
+  AddTest(tests, "TerminalHost/OlderLinesArrivingUnderAPredictionLeaveEveryRowItsOwn",
+          TestOlderLinesArrivingUnderAPredictionLeaveEveryRowItsOwn);
+  AddTest(tests, "TerminalHost/ALinkLostWhileOlderLinesLoadIsNotTheEndOfThem",
+          TestALinkLostWhileOlderLinesLoadIsNotTheEndOfThem);
+  AddTest(tests, "TerminalHost/LinksOfTheHiddenScreenOutliveManyNewOnes",
+          TestLinksOfTheHiddenScreenOutliveManyNewOnes);
   AddTest(tests, "TerminalHost/FrameRoundTripsEveryField", TestHostFrameRoundTripsEveryField);
   AddTest(tests, "TerminalHost/ABurstPastTheHostScrollbackInOneFrameLeavesNoRule",
           TestABurstPastTheHostScrollbackInOneFrameLeavesNoRule);

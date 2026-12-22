@@ -84,8 +84,8 @@ bool TerminalPredictionOverlay::Withdraw(View view) {
     return false;
   }
   drawn_ = false;
-  if (saved_row_ < view.lines.size()) {
-    view.lines[saved_row_] = std::move(saved_line_);
+  if (saved_row_from_end_ <= view.lines.size()) {
+    view.lines[view.lines.size() - saved_row_from_end_] = std::move(saved_line_);
   }
   saved_line_ = TerminalLine{};
   view.cursor_column = saved_cursor_column_;
@@ -148,7 +148,7 @@ bool TerminalPredictionOverlay::Place(View view) {
   if (!draw) {
     return false;
   }
-  saved_row_ = row;
+  saved_row_from_end_ = view.lines.size() - row;
   saved_line_ = view.lines[row];
   saved_cursor_column_ = view.cursor_column;
   drawn_ = true;

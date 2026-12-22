@@ -515,9 +515,13 @@ bool RemoteTerminalChannel::FetchHistory(std::uint64_t before, std::size_t count
                if (channel->session_ == nullptr) {
                  return;
                }
+               if (!result.has_value()) {
+                 done(0, std::nullopt);
+                 return;
+               }
                std::optional<std::vector<terminal::TerminalLine>> lines;
                std::uint64_t first = 0;
-               if (result.has_value() && (*result)["first"].IsInt() && (*result)["first"].AsInt() >= 0) {
+               if ((*result)["first"].IsInt() && (*result)["first"].AsInt() >= 0) {
                  first = static_cast<std::uint64_t>((*result)["first"].AsInt());
                  lines = terminal::DecodeTerminalLines((*result)["lines"].AsString(), count);
                }

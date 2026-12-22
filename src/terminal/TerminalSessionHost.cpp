@@ -432,7 +432,6 @@ bool TerminalSession::SendToHost(TerminalInputEvent event) {
     PushWakeEvent();
     return true;
   }
-  channel->Send(event);
   const std::optional<std::chrono::milliseconds> round_trip = channel->RoundTrip();
   bool predicted = false;
   {
@@ -445,6 +444,7 @@ bool TerminalSession::SendToHost(TerminalInputEvent event) {
       }
     }
   }
+  channel->Send(event);
   if (predicted) {
     PushWakeEvent();
   }
@@ -486,6 +486,7 @@ bool TerminalSession::ApplyHostFrame(TerminalHostFrame frame) {
       return true;
     }
     prediction_.Withdraw(PredictionViewLocked());
+    MakeRoomForExtrasLocked(frame.extras.size());
     RemapHostExtras(frame, [this](std::string_view uri, TerminalColor underline_color) {
       return InternExtraLocked(uri, underline_color);
     });

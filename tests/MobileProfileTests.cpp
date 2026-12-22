@@ -137,7 +137,7 @@ bool ReadsHistory(remote::RemoteTerminalChannel& channel) {
   constexpr std::size_t kLines = 2;
   const auto read = std::make_shared<std::atomic<std::size_t>>(0);
   return channel.FetchHistory(kBefore, kLines,
-                              [read](std::uint64_t, std::vector<terminal::TerminalLine> lines) { *read = lines.size(); }) &&
+                              [read](std::uint64_t, const terminal::HostHistoryPage& page) { *read = page ? page->size() : 0; }) &&
          WaitUntil([&] { return read->load() == kLines; }, kWait);
 }
 

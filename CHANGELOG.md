@@ -19,6 +19,12 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Older lines of a host terminal load again after a lost connection.** If the
+  link dropped while they were loading, the terminal took that for the end of
+  its history. Lines that arrive while a typed key is still underlined no
+  longer leave that key in the wrong row, and a very fast answer no longer
+  shows a typed letter twice.
+
 - **A long image or copy no longer spills onto the terminal.** Escape strings
   over 16 KB used to print their remainder as text; they are now skipped to
   their end. Escapes the terminal does not know no longer leave a stray letter.

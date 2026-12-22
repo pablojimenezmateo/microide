@@ -8,6 +8,7 @@
 #include "terminal/TerminalSession.h"
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -28,7 +29,12 @@ inline std::string LineText(const terminal::TerminalLine& line) {
 
 class RecordingChannel final : public terminal::TerminalHostChannel {
  public:
-  void Send(const terminal::TerminalInputEvent& event) override { events.push_back(event); }
+  void Send(const terminal::TerminalInputEvent& event) override {
+    events.push_back(event);
+    if (on_send) {
+      on_send(event);
+    }
+  }
   void Resize(std::size_t rows, std::size_t columns) override {
     resized_rows = rows;
     resized_columns = columns;
@@ -39,14 +45,20 @@ class RecordingChannel final : public terminal::TerminalHostChannel {
       return false;
     }
     ++history_requests;
+    if (history_link_lost) {
+      done(0, std::nullopt);
+      return true;
+    }
     std::vector<terminal::TerminalLine> lines;
     const std::uint64_t first = history_source->CaptureHostHistory(before, count, lines);
     done(first, std::move(lines));
     return true;
   }
 
+  std::function<void(const terminal::TerminalInputEvent&)> on_send;
   const terminal::TerminalSession* history_source = nullptr;
   std::size_t history_requests = 0;
+  bool history_link_lost = false;
   std::vector<terminal::TerminalInputEvent> events;
   std::size_t resized_rows = 0;
   std::size_t resized_columns = 0;
