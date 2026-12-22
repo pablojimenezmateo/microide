@@ -26,6 +26,10 @@ void RemotePeer::OnNotification(std::string_view method, NotificationHandler han
   notification_handlers_[std::string(method)] = std::move(handler);
 }
 
+bool RemotePeer::Admitted(std::string_view method) const {
+  return admitted_.empty() || std::find(admitted_.begin(), admitted_.end(), method) != admitted_.end();
+}
+
 void RemotePeer::OnDispatch(std::function<void(std::string_view)> handler) {
   dispatch_handler_ = std::move(handler);
 }
@@ -212,6 +216,10 @@ void RemotePeer::HandleFrame(Frame frame) {
         return;
       }
       const std::string& name = (*body)["method"].AsString();
+      if (!Admitted(name)) {
+        ReplyError(frame.id, kErrorUnknownMethod, kNotOfferedMessage);
+        return;
+      }
       if (name == method::kLinkPing) {
         Reply(frame.id, (*body)["params"]);
         return;
@@ -240,6 +248,10 @@ void RemotePeer::HandleFrame(Frame frame) {
         return;
       }
       const std::string& name = (*body)["method"].AsString();
+      if (!Admitted(name)) {
+        refused_notifications_.fetch_add(1, std::memory_order_relaxed);
+        return;
+      }
       if (name == method::kOpCancel) {
         const std::int64_t id = (*body)["params"]["id"].AsInt(-1);
         if (id <= 0) {

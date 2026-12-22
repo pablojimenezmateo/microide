@@ -151,8 +151,18 @@ that met one exists, so both mobile minimums equal the protocol version and rise
 with it.
 
 The mobile profile's methods are a named list in the kernel,
-`kMobileProfileMethods` (`server/hello` and `link/ping` today); the bridge has no
-list of its own. `tests/MobileProfileTests.cpp` records one hello-and-session of
+`kMobileProfileMethods`; the bridge has no list of its own. After a mobile hello
+the server admits only those methods on that connection: the peer holds the list
+as a span chosen at the hello (empty, every method, for a desktop), checks it
+before dispatch, answers any other request with one fixed error ("the method is
+not offered to this client") and drops and counts any other notification. This
+is not a security boundary: the phone logs in over ssh as the user and could run
+anything in a shell. It makes the phone's protocol contract real -- the server
+cannot come to depend on the phone calling more than the list, and a buggy or
+outdated app cannot reach the file, process or status methods
+(`MobileProfile/APhoneIsServedOnlyItsMethods`). `server/status` stays out of the
+list on purpose: its `processes` rows carry other clients' command lines.
+`tests/MobileProfileTests.cpp` records one hello-and-session of
 the current phone client with the current server, frame by frame, into
 `tests/fixtures/remote/mobile/<protocol>/client.jsonl` and `server.jsonl`. Ids are
 renumbered in the list's order: the heartbeat's first ping leaves at once and

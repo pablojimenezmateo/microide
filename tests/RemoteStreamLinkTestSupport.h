@@ -104,7 +104,7 @@ inline bool WaitForLinkState(LinkStateLog& log, LinkState state) {
 
 inline bool Answers(const std::shared_ptr<project::remote::RemoteServerClient>& client) {
   std::string error;
-  return client != nullptr && client->Status(&error).has_value();
+  return client != nullptr && client->Terminals(&error).has_value();
 }
 
 }

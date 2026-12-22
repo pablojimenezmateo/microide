@@ -327,6 +327,9 @@ void RemoteServer::InstallHandlers(Connection& connection) {
                    const std::int64_t backfill = remote::EffectiveBackfillInflightBytes(
                        hello->settings.backfill_inflight_bytes);
                    connection.peer.SetFixedBulkWindow(static_cast<std::size_t>(backfill));
+                   if (hello->profile == remote::ClientProfile::Mobile) {
+                     connection.peer.Admit(remote::kMobileProfileMethods);
+                   }
                    connection.peer.Reply(
                        id, remote::ToJson(remote::HelloReply{
                                .min_protocol = min_protocol,
@@ -654,7 +657,7 @@ void RemoteServer::InstallTerminalHandlers(Connection& connection) {
                           terminals_->SetColors(connection.id, handle_of(params), *colors);
                         }
                       });
-  peer.OnRequest("term/scrollback", [this, &connection, handle_of](std::uint64_t id,
+  peer.OnRequest(remote::method::kTermScrollback, [this, &connection, handle_of](std::uint64_t id,
                                                                     const util::JsonValue& params) {
     const std::int64_t before = params["before"].AsInt(-1);
     const std::int64_t count = params["count"].AsInt(0);

@@ -7,6 +7,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -50,6 +51,8 @@ class RemotePeer {
   void OnCancel(std::function<void(std::uint64_t id)> handler);
   void OnClosed(std::function<void(std::string_view reason)> handler);
   void OnDispatch(std::function<void(std::string_view method)> handler);
+  void Admit(std::span<const std::string_view> methods) { admitted_ = methods; }
+  std::uint64_t refused_notifications() const { return refused_notifications_.load(std::memory_order_relaxed); }
 
   [[nodiscard]] bool Start(int read_fd, int write_fd, Options options);
   void Stop();
@@ -84,6 +87,7 @@ class RemotePeer {
 
  private:
   void HandleFrame(Frame frame);
+  bool Admitted(std::string_view method) const;
   void HandleClosed(std::string_view reason, bool report);
   std::chrono::milliseconds HandleTick();
   bool SendControl(FrameType type, Lane lane, std::uint64_t id, const util::JsonValue& body);
@@ -94,6 +98,8 @@ class RemotePeer {
   std::function<void(std::uint64_t)> cancel_handler_;
   std::function<void(std::string_view)> closed_handler_;
   std::function<void(std::string_view)> dispatch_handler_;
+  std::span<const std::string_view> admitted_;
+  std::atomic<std::uint64_t> refused_notifications_{0};
 
   RemoteFrameTransport transport_;
   bool send_pings_ = false;

@@ -324,6 +324,36 @@ void TestRequestsAndErrorsRoundTrip() {
          "unknown method is an error reply");
 }
 
+void TestAnAdmittedSetTurnsAwayEveryOtherMethod() {
+  Pair pair;
+  remote::RemotePeer server;
+  std::atomic<int> heard{0};
+  server.OnRequest("echo", [&server](std::uint64_t id, const util::JsonValue& params) { server.Reply(id, params); });
+  server.OnRequest("other", [&server](std::uint64_t id, const util::JsonValue& params) { server.Reply(id, params); });
+  server.OnNotification("note", [&heard](std::uint64_t, const util::JsonValue&) { ++heard; });
+  server.OnNotification("aside", [&heard](std::uint64_t, const util::JsonValue&) { ++heard; });
+  static constexpr std::array<std::string_view, 2> kAdmitted{"echo", "note"};
+  server.Admit(kAdmitted);
+  remote::RemotePeer client;
+  Expect(server.Start(pair.b, pair.b, {}) && client.Start(pair.a, pair.a, {}), "start");
+
+  Result admitted;
+  Result refused;
+  client.Request("echo", util::JsonValue(nullptr), remote::Lane::Interactive, admitted.Handler());
+  client.Request("other", util::JsonValue(nullptr), remote::Lane::Interactive, refused.Handler());
+  Expect(client.Notify("aside", util::JsonValue(nullptr)) && client.Notify("note", util::JsonValue(nullptr)),
+         "the notifications are sent");
+  Expect(WaitUntil([&]() { return admitted.done.load() && refused.done.load() && heard.load() == 1; }),
+         "every message is answered or heard");
+  std::lock_guard lock_a(admitted.mutex);
+  Expect(admitted.value.has_value(), "an admitted request is served");
+  std::lock_guard lock_b(refused.mutex);
+  Expect(refused.error.has_value() && refused.error->code == remote::kErrorUnknownMethod &&
+             refused.error->message == remote::kNotOfferedMessage,
+         "a request outside the set gets the one fixed refusal, though a handler exists");
+  Expect(server.refused_notifications() == 1, "and a notification outside the set is dropped and counted");
+}
+
 void TestLastHeardIsWhenTheOtherSideLastAnswered() {
   Pair pair;
   remote::RemotePeer server;
@@ -470,6 +500,7 @@ void TestHeartbeatMeasuresRttAndDetectsADeadPeer() {
 
 void RegisterRemotePeerTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemotePeer/LastHeardIsWhenTheOtherSideLastAnswered", TestLastHeardIsWhenTheOtherSideLastAnswered);
+  AddTest(tests, "RemotePeer/AnAdmittedSetTurnsAwayEveryOtherMethod", TestAnAdmittedSetTurnsAwayEveryOtherMethod);
   AddTest(tests, "RemotePeer/HeartbeatDeclaresDeathAfterThreeMisses",
           TestHeartbeatDeclaresDeathAfterThreeMisses);
   AddTest(tests, "RemotePeer/HeartbeatSleepsUntilItsNextDeadline", TestHeartbeatSleepsUntilItsNextDeadline);

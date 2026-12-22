@@ -56,6 +56,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 - [x] 4.3a A bell on the visible terminal is one short haptic, no sound; one per bell burst (from ConnectBot's bell routing)
 - [ ] 4.4 Open with a size claim; rotate and resize; background and foreground the app
 - [ ] 4.5 New terminal (root or home, login shell or saved command) and close with a question
+- [x] 4.5a The server admits only `kMobileProfileMethods` after a mobile hello (one fixed refusal; notifications dropped and counted), and the list gains `term/ack` and `term/scrollback`, which the phone already sent. Not a security boundary: the phone logs in as the user
 - [x] 4.6 Drop, network change and reattach without losing output. the phone's channel is tracked on its link's connection, so a reconnect reattaches with a resume point (the desktop's path); typing during a drop follows the desktop's 2 s grace
 - [x] 4.6a The pinned host key records its type with its fingerprint, and the link offers that type first (SSH_OPTIONS_HOSTKEYS), so a host that adds a key type is not reported as changed; the first-connection text names the offered type's file. Phone only: the desktop uses OpenSSH's known_hosts, which is keyed by type (from ConnectBot's per-algorithm known hosts)
 - [ ] 4.7 Attention: the setting, the foreground service, one notification per terminal, the same marks in the list; battery measured over a working day and recorded

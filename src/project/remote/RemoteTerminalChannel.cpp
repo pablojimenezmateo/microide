@@ -496,7 +496,7 @@ bool RemoteTerminalChannel::FetchHistory(std::uint64_t before, std::size_t count
     handle = handle_;
   }
   return client->peer().Request(
-             "term/scrollback", HandleParams(handle, {{"before", before}, {"count", count}}),
+             method::kTermScrollback, HandleParams(handle, {{"before", before}, {"count", count}}),
              Lane::Bulk,
              [weak = weak_from_this(), count, done = std::move(done)](std::optional<util::JsonValue> result,
                                                                std::optional<RemotePeer::RpcError>) {

@@ -36,6 +36,7 @@ inline constexpr std::string_view kTermDetach = "term/detach";
 inline constexpr std::string_view kTermList = "term/list";
 inline constexpr std::string_view kTermClaimSize = "term/claim-size";
 inline constexpr std::string_view kTermAck = "term/ack";
+inline constexpr std::string_view kTermScrollback = "term/scrollback";
 inline constexpr std::string_view kTermOpenUrl = "term/open-url";
 inline constexpr std::string_view kTermEdit = "term/edit";
 inline constexpr std::string_view kTermEditDone = "term/edit-done";
@@ -81,6 +82,7 @@ std::optional<Precondition> PreconditionFromJson(const util::JsonValue& json);
 
 inline constexpr std::int64_t kErrorProtocol = -32600;
 inline constexpr std::int64_t kErrorUnknownMethod = -32601;
+inline constexpr std::string_view kNotOfferedMessage = "the method is not offered to this client";
 inline constexpr std::int64_t kErrorInvalidParams = -32602;
 inline constexpr std::int64_t kErrorCancelled = -32800;
 inline constexpr std::int64_t kErrorIncompatible = -32001;
@@ -104,9 +106,9 @@ enum class ClientProfile { Desktop, Mobile };
 inline constexpr std::int64_t kFirstProfileProtocol = 7;
 inline constexpr std::int64_t kMinMobileClientProtocol = kProtocolVersion;
 inline constexpr std::int64_t kMinServerProtocolForMobile = kProtocolVersion;
-inline constexpr std::array<std::string_view, 8> kMobileProfileMethods{
-    method::kServerHello, method::kLinkPing,     method::kTermList,   method::kTermAttach,
-    method::kTermResize,  method::kTermClaimSize, method::kTermColors, method::kTermDetach};
+inline constexpr std::array<std::string_view, 10> kMobileProfileMethods{
+    method::kServerHello,   method::kLinkPing,   method::kTermList, method::kTermAttach,     method::kTermResize,
+    method::kTermClaimSize, method::kTermColors, method::kTermAck,  method::kTermScrollback, method::kTermDetach};
 std::int64_t MinClientProtocol(ClientProfile profile);
 inline constexpr std::string_view kNotesRootName = "notes";
 inline constexpr std::size_t kMaxMachineIdBytes = 64;

@@ -37,3 +37,4 @@ snapshot-row-borrows-its-label.patch	microide_tests	build/microide/microide_test
 git-gather-on-the-file-reader.patch	microide_tests	build/microide/microide_tests ReviewSession/AGatherHeldOnItsWorkerDoesNotHoldUpProjectClose
 perf-baseline-missing.patch	microide_tests	build/microide/microide_tests ArchitectureInvariants/Kernel/CheckEveryGatedPerfScenarioHasABaseline
 attach-size-sent-after-the-lock.patch	microide_kernel_tests	build/microide/microide_kernel_tests RemoteTerminal/AResizeDuringTheAttachIsTheSizeTheHostKeeps
+phone-served-every-method.patch	microide_kernel_tests	build/microide/microide_kernel_tests MobileProfile/APhoneIsServedOnlyItsMethods

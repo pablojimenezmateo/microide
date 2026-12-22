@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -42,6 +43,8 @@ constexpr const char* kRecordVariable = "MICROIDE_RECORD_MOBILE_FRAMES";
 constexpr std::string_view kVolatileKeys[] = {"release", "daemon_epoch", "clock", "ephemeral_ports",
                                                "session_survival", "pid"};
 constexpr auto kWait = std::chrono::seconds(10);
+constexpr std::size_t kPrintedLines = 1200;
+constexpr std::int64_t kPrefetchedLines = 1000;
 
 class FrameWire {
  public:
@@ -126,8 +129,17 @@ struct PhoneSession {
   std::string error;
 };
 
-bool AttachClaimRotateAndLeave(const std::shared_ptr<remote::RemoteServerClient>& client, std::uint64_t handle,
-                         std::string* error) {
+bool ReadsHistory(remote::RemoteTerminalChannel& channel) {
+  constexpr std::uint64_t kBefore = 100;
+  constexpr std::size_t kLines = 2;
+  const auto read = std::make_shared<std::atomic<std::size_t>>(0);
+  return channel.FetchHistory(kBefore, kLines,
+                              [read](std::uint64_t, std::vector<terminal::TerminalLine> lines) { *read = lines.size(); }) &&
+         WaitUntil([&] { return read->load() == kLines; }, kWait);
+}
+
+bool AttachReadClaimRotateAndLeave(const std::shared_ptr<remote::RemoteServerClient>& client, std::uint64_t handle,
+                                   std::string* error) {
   terminal::TerminalSession session;
   const auto channel = remote::RemoteTerminalChannel::Attach(client, handle, session,
                                                              [](const std::filesystem::path& path) { return path; });
@@ -137,6 +149,10 @@ bool AttachClaimRotateAndLeave(const std::shared_ptr<remote::RemoteServerClient>
   }
   if (!WaitUntil([&] { return channel->received_bytes() > 0; }, kWait)) {
     *error = "the attach showed no screen";
+    return false;
+  }
+  if (!ReadsHistory(*channel)) {
+    *error = "the host sent no history";
     return false;
   }
   channel->ClaimSize();
@@ -157,7 +173,7 @@ PhoneSession RunThePhone(util::UniqueFd end) {
     session.terminals = client->Terminals(&session.error);
   }
   if (session.terminals.has_value() && !session.terminals->rows.empty()) {
-    session.attached = AttachClaimRotateAndLeave(client, session.terminals->rows.front().handle, &session.error);
+    session.attached = AttachReadClaimRotateAndLeave(client, session.terminals->rows.front().handle, &session.error);
   }
   return session;
 }
@@ -290,28 +306,40 @@ Recording Canonical(const std::vector<remote::Frame>& from_client, const std::ve
   return recording;
 }
 
-std::shared_ptr<remote::RemoteServerClient> OpenAQuietTerminal(const ShortServerDir& dir) {
+std::shared_ptr<remote::RemoteServerClient> OpenASettledTerminal(const ShortServerDir& dir) {
   auto desktop = remote::RemoteServerClient::Create();
   const int fd = platform::ConnectUnixSocket(remote::ServerSocketPath(dir.path()));
   std::string error;
   Expect(fd >= 0 && desktop->ConnectFds(fd, fd, remote::HelloRequest{.release = "test", .root = "/"}, &error),
          "a desktop connects to open the terminal the phone will list: " + error);
+  const std::string print_then_wait = "awk 'BEGIN { for (i = 1; i <= " + std::to_string(kPrintedLines) +
+                                      "; i++) printf \"%077d\\n\", i }'; exec sleep 600";
   const util::JsonValue opened = desktop->Call(
       remote::method::kTermOpen,
       util::JsonValue(util::JsonObject{{"cwd", util::JsonValue("/")},
                                        {"rows", util::JsonValue(std::int64_t{24})},
                                        {"columns", util::JsonValue(std::int64_t{80})},
-                                       {"shell", util::JsonValue(util::JsonArray{util::JsonValue("sleep"),
-                                                                                 util::JsonValue("600")})}}),
+                                       {"prefetch_lines", util::JsonValue(kPrefetchedLines)},
+                                       {"shell", util::JsonValue(util::JsonArray{util::JsonValue("sh"),
+                                                                                 util::JsonValue("-c"),
+                                                                                 util::JsonValue(print_then_wait)})}}),
       &error).value_or(util::JsonValue());
-  Expect(opened["handle"].IsInt(), "the desktop opens a terminal that prints nothing: " + error);
+  Expect(opened["handle"].IsInt(), "the desktop opens a terminal: " + error);
+  Expect(WaitUntil(
+             [&] {
+               const std::optional<remote::ServerTerminals> listed = desktop->Terminals(&error);
+               return listed.has_value() && listed->rows.size() == 1 &&
+                      listed->rows.front().scrollback_lines == kPrintedLines + 1;
+             },
+             kWait),
+         "and everything it prints is in the host's scrollback: " + error);
   return desktop;
 }
 
 Recording RecordASession() {
   ShortServerDir dir;
   StartServer(dir);
-  const auto desktop = OpenAQuietTerminal(dir);
+  const auto desktop = OpenASettledTerminal(dir);
   util::UniqueFd upstream(platform::ConnectUnixSocket(remote::ServerSocketPath(dir.path())));
   Expect(upstream.Get() >= 0, "the recorder reaches the server");
   SocketPair pair = MakeSocketPair();
@@ -335,7 +363,7 @@ Recording RecordASession() {
   Expect(phone.ponged, "and its heartbeat ping is answered");
   Expect(phone.terminals.has_value() && phone.terminals->complete,
          "and it lists the host's terminals: " + phone.error);
-  Expect(phone.attached, "and it attaches to the quiet terminal, claims its size and leaves it: " + phone.error);
+  Expect(phone.attached, "and it attaches to the settled terminal, reads its history, claims its size and leaves it: " + phone.error);
   std::lock_guard lock(mutex);
   return Canonical(from_client, from_server);
 }
@@ -431,7 +459,7 @@ void TestAPhoneInTheWindowIsServed() {
     const Recording recorded = ReadRecording(protocol);
     ShortServerDir dir;
     StartServer(dir);
-    const auto desktop = OpenAQuietTerminal(dir);
+    const auto desktop = OpenASettledTerminal(dir);
     util::UniqueFd socket(platform::ConnectUnixSocket(remote::ServerSocketPath(dir.path())));
     Expect(socket.Get() >= 0, "the recorded phone reaches the server");
     FrameWire wire(socket.Get());
@@ -463,6 +491,42 @@ void TestAPhoneInTheWindowIsServed() {
       }
       asked.erase(it);
     }
+  }
+}
+
+std::optional<remote::RemotePeer::RpcError> Refusal(remote::RemoteServerClient& client, std::string_view method) {
+  std::mutex mutex;
+  std::optional<remote::RemotePeer::RpcError> refusal;
+  std::atomic<bool> done{false};
+  client.peer().Request(method, util::JsonValue(util::JsonObject{}), remote::Lane::Interactive,
+                        [&](std::optional<util::JsonValue>, std::optional<remote::RemotePeer::RpcError> error) {
+                          std::lock_guard lock(mutex);
+                          refusal = std::move(error);
+                          done = true;
+                        });
+  Expect(WaitUntil([&] { return done.load(); }, kWait), [&] { return "the server answers " + std::string(method); });
+  std::lock_guard lock(mutex);
+  return refusal;
+}
+
+void TestAPhoneIsServedOnlyItsMethods() {
+  ShortServerDir dir;
+  StartServer(dir);
+  auto phone = remote::RemoteServerClient::Create();
+  const int fd = platform::ConnectUnixSocket(remote::ServerSocketPath(dir.path()));
+  std::string error;
+  Expect(fd >= 0 && phone->ConnectFds(fd, fd, remote::MobileHello("0.0.0"), &error), "a phone says hello: " + error);
+  for (const std::string_view method : {remote::method::kServerStatus, remote::method::kFileRead,
+                                        remote::method::kFsOp, std::string_view("proc/spawn")}) {
+    const std::optional<remote::RemotePeer::RpcError> refusal = Refusal(*phone, method);
+    Expect(refusal.has_value() && refusal->code == remote::kErrorUnknownMethod &&
+               refusal->message == remote::kNotOfferedMessage,
+           std::string(method) + " is not offered to a phone");
+  }
+  for (const std::string_view method : remote::kMobileProfileMethods) {
+    const std::optional<remote::RemotePeer::RpcError> refusal = Refusal(*phone, method);
+    Expect(!refusal.has_value() || refusal->message != remote::kNotOfferedMessage,
+           std::string(method) + " is offered to a phone");
   }
 }
 
@@ -530,6 +594,7 @@ void RegisterMobileProfileTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileProfile/TheRecordingsAreCurrent", TestTheRecordingsAreCurrent);
   AddTest(tests, "MobileProfile/APhoneInTheWindowIsServed", TestAPhoneInTheWindowIsServed);
   AddTest(tests, "MobileProfile/ThePhoneTalksToAServerInTheWindow", TestThePhoneTalksToAServerInTheWindow);
+  AddTest(tests, "MobileProfile/APhoneIsServedOnlyItsMethods", TestAPhoneIsServedOnlyItsMethods);
 }
 
 }

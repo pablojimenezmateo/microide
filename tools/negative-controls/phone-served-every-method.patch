@@ -1,0 +1,11 @@
+diff --git a/src/server/RemoteServer.cpp b/src/server/RemoteServer.cpp
+--- a/src/server/RemoteServer.cpp
++++ b/src/server/RemoteServer.cpp
+@@ -284,7 +284,4 @@
+                        hello->settings.backfill_inflight_bytes);
+                    connection.peer.SetFixedBulkWindow(static_cast<std::size_t>(backfill));
+-                   if (hello->profile == remote::ClientProfile::Mobile) {
+-                     connection.peer.Admit(remote::kMobileProfileMethods);
+-                   }
+                    connection.peer.Reply(
+                        id, remote::ToJson(remote::HelloReply{

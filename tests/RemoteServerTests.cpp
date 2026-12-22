@@ -1210,7 +1210,7 @@ void TestAPhoneOutsideTheWindowIsAnsweredAndGivenNothing() {
   Expect(hello.has_value() && hello->min_protocol == remote::kMinMobileClientProtocol &&
              !hello->capabilities.empty(),
          "a phone inside the window is served, told the mobile minimum: " + why);
-  const auto status = inside.Ask(remote::method::kServerStatus, util::JsonValue(util::JsonObject{}));
+  const auto status = never_said_hello.Ask(remote::method::kServerStatus, util::JsonValue(util::JsonObject{}));
   const std::string listed = status.has_value() ? util::SerializeJson(*status) : std::string();
   Expect(listed.find("/srv/inside") != std::string::npos && listed.find("/srv/outside") == std::string::npos,
          "and only its root is registered: " + listed);
