@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <unordered_set>
 
@@ -68,6 +69,11 @@ inline void ClearCommitBodyHint(editor::TextViewport& body) {
   }
 }
 
+struct CommitWaitingForRefresh {
+  project::CommitOperationKind operation = project::CommitOperationKind::Create;
+  std::uint64_t first_generation = 0;
+};
+
 struct CommitWorkflowState {
   bool open = false;
   std::optional<PersistedCommitDraftState> loaded_persisted_draft;
@@ -76,6 +82,8 @@ struct CommitWorkflowState {
   CommitWorkflowFocusField focus_field = CommitWorkflowFocusField::Subject;
   CommitWorkflowPendingConfirmation pending_confirmation = CommitWorkflowPendingConfirmation::None;
   project::CommitOperationKind pending_operation = project::CommitOperationKind::Create;
+  std::optional<CommitWaitingForRefresh> waiting_for_refresh;
+  std::optional<std::uint64_t> refresh_after_commit;
   editor::SingleLineEditor subject;
   editor::TextViewport body;
   project::CommitDraftContext draft_context;

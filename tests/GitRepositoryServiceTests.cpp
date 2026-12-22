@@ -450,6 +450,44 @@ void TestBlockingRepositoryStateProviderIsAsync() {
   executor.Shutdown();
 }
 
+void TestAStatusOfTheProjectLeftIsNotTheNextProjects() {
+  ProjectBackgroundExecutor executor;
+  GitRepositoryService service(executor);
+  std::promise<void> left_started;
+  std::promise<void> next_started;
+  std::promise<void> release_left;
+  std::promise<void> release_next;
+  service.SetRepositoryStateProviderForTesting(
+      [&](const std::filesystem::path& root, std::uint64_t) -> microide::project::GitRepositoryState {
+        const bool left = root == "/fake/left";
+        (left ? left_started : next_started).set_value();
+        (left ? release_left : release_next).get_future().wait();
+        microide::project::GitRepositoryState state;
+        state.repo_available = true;
+        return state;
+      });
+  const auto refresh = [&](const char* root) {
+    service.RequestRefresh(root, platform::LocalProcessLauncher(), GitSidebarRefreshScope::StatusOnly,
+                           OutgoingBaseChoice{}, false);
+  };
+
+  refresh("/fake/left");
+  left_started.get_future().wait();
+  service.Reset();
+  refresh("/fake/next");
+  release_left.set_value();
+  next_started.get_future().wait();
+  const std::filesystem::path published = service.CurrentState().repository_root;
+  GitSidebarState::RefreshSnapshot snapshot;
+  const bool showed = service.ConsumePendingSidebarSnapshot(&snapshot);
+  release_next.set_value();
+  executor.Shutdown();
+
+  Expect(published.empty() && !showed,
+         "a status still being read when the project was left is not published as the next one's: " +
+             published.string());
+}
+
 void TestOutgoingBaseResolutionIsMemoizedByRepositoryIdentity() {
   ProjectBackgroundExecutor executor;
   GitRepositoryService service(executor);
@@ -578,6 +616,8 @@ void RegisterGitRepositoryServiceTests(std::vector<TestCase>& tests) {
           TestConcurrentRefreshBurstStaysLiveAndBalanced);
   AddTest(tests, "GitRepositoryService/BlockingRepositoryStateProviderIsAsync",
           TestBlockingRepositoryStateProviderIsAsync);
+  AddTest(tests, "GitRepositoryService/AStatusOfTheProjectLeftIsNotTheNextProjects",
+          TestAStatusOfTheProjectLeftIsNotTheNextProjects);
   AddTest(tests, "GitRepositoryService/OutgoingBaseResolutionIsMemoizedByRepositoryIdentity",
           TestOutgoingBaseResolutionIsMemoizedByRepositoryIdentity);
 }

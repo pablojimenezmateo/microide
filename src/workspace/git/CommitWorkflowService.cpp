@@ -151,6 +151,7 @@ void CommitWorkflowService::Close(CommitWorkflowState& state) {
     callbacks_.persist_commit_draft();
   }
   state.open = false;
+  state.waiting_for_refresh.reset();
   state.pending_confirmation = CommitWorkflowPendingConfirmation::None;
   state.operation_in_flight = false;
   if (callbacks_.request_frame != nullptr) {
@@ -197,11 +198,9 @@ bool CommitWorkflowService::RequestCommitImpl(CommitWorkflowState& state,
   }
   if (may_wait_for_refresh && callbacks_.request_git_refresh != nullptr &&
       (git_repository_service_.CurrentSummary().stale || git_repository_service_.IsRefreshing())) {
-    {
-      std::lock_guard lock(mutex_);
-      pre_commit_refresh_watch_ = git_repository_service_.CurrentRefreshGeneration() + 1;
-      commit_waiting_for_refresh_ = operation;
-    }
+    state.waiting_for_refresh =
+        CommitWaitingForRefresh{.operation = operation,
+                                .first_generation = git_repository_service_.CurrentRefreshGeneration() + 1};
     callbacks_.request_git_refresh();
     return true;
   }
@@ -301,8 +300,8 @@ void CommitWorkflowService::DispatchCommit(CommitWorkflowState& state,
   {
     std::lock_guard lock(mutex_);
     captured_generation = ++operation_generation_;
-    post_commit_refresh_watch_ = 0;
   }
+  state.refresh_after_commit.reset();
   state.in_flight_claim_ = CommitOperationClaim(this, captured_generation);
   std::filesystem::path project_root =
       callbacks_.front_project_root ? callbacks_.front_project_root() : std::filesystem::path();
@@ -371,7 +370,7 @@ void CommitWorkflowService::PublishResult(CommitWorkflowState& state,
     if (!in_front) {
       util::InvokeIfSet(callbacks_.defer_to_project, project_root);
     } else if (callbacks_.request_git_refresh != nullptr) {
-      post_commit_refresh_watch_ = git_repository_service_.CurrentRefreshGeneration() + 1;
+      state.refresh_after_commit = git_repository_service_.CurrentRefreshGeneration() + 1;
       callbacks_.request_git_refresh();
     }
     (void)repository_generation;
@@ -398,22 +397,16 @@ void CommitWorkflowService::PublishResult(CommitWorkflowState& state,
 void CommitWorkflowService::NoteGitRefreshOutcome(CommitWorkflowState& state,
                                                   const std::uint64_t snapshot_generation,
                                                   const std::string_view refresh_error) {
-  std::optional<project::CommitOperationKind> waiting;
-  {
-    std::lock_guard lock(mutex_);
-    if (pre_commit_refresh_watch_ != 0 && snapshot_generation >= pre_commit_refresh_watch_) {
-      pre_commit_refresh_watch_ = 0;
-      waiting = commit_waiting_for_refresh_;
-    }
+  if (state.waiting_for_refresh.has_value() &&
+      snapshot_generation >= state.waiting_for_refresh->first_generation) {
+    const project::CommitOperationKind operation = state.waiting_for_refresh->operation;
+    state.waiting_for_refresh.reset();
+    (void)RequestCommitImpl(state, operation, false);
   }
-  if (waiting.has_value()) {
-    (void)RequestCommitImpl(state, *waiting, false);
-  }
-  std::lock_guard lock(mutex_);
-  if (post_commit_refresh_watch_ == 0 || snapshot_generation < post_commit_refresh_watch_) {
+  if (!state.refresh_after_commit.has_value() || snapshot_generation < *state.refresh_after_commit) {
     return;
   }
-  post_commit_refresh_watch_ = 0;
+  state.refresh_after_commit.reset();
   if (refresh_error.empty()) {
     return;
   }

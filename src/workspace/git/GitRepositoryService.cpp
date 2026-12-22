@@ -61,7 +61,7 @@ void GitRepositoryService::Reset() {
   std::lock_guard lock(mutex_);
   current_state_ = {};
   pending_sidebar_snapshot_.reset();
-  refresh_generation_ = 0;
+  ++refresh_generation_;
   refresh_in_flight_ = false;
   follow_up_refresh_pending_ = false;
   deferred_refresh_.reset();

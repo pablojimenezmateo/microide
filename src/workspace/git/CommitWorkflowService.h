@@ -87,9 +87,6 @@ class CommitWorkflowService {
   Callbacks callbacks_;
   mutable std::mutex mutex_;
   std::uint64_t operation_generation_ = 0;
-  std::uint64_t post_commit_refresh_watch_ = 0;
-  std::uint64_t pre_commit_refresh_watch_ = 0;
-  project::CommitOperationKind commit_waiting_for_refresh_ = project::CommitOperationKind::Create;
   util::MainThreadMailbox completion_mailbox_;
 };
 

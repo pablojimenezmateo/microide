@@ -786,6 +786,28 @@ void TestCommitOnAStaleSnapshotWaitsForTheRefresh() {
   refresh();
   service.NoteGitRefreshOutcome(state, git_service.CurrentSummary().generation, "");
   Expect(confirmations == 1, "a commit waits for one refresh, not every refresh after");
+
+  CommitWorkflowState other_project;
+  service.Open(other_project);
+  other_project.subject.SetText("A draft nobody asked to commit");
+  git_service.MarkStale();
+  Expect(service.RequestCommit(state, CommitOperationKind::Create), "the first project's commit waits again");
+  refresh();
+  service.NoteGitRefreshOutcome(other_project, git_service.CurrentSummary().generation, "");
+  Expect(confirmations == 1 && other_project.pending_confirmation == CommitWorkflowPendingConfirmation::None &&
+             !other_project.operation_in_flight,
+         "a refresh of the project switched to does not commit that project's draft");
+  service.NoteGitRefreshOutcome(state, git_service.CurrentSummary().generation, "");
+  Expect(confirmations == 2, "the commit goes on in the project it was asked in");
+
+  service.CancelPendingConfirmation(state);
+  git_service.MarkStale();
+  Expect(service.RequestCommit(state, CommitOperationKind::Create), "and waits once more");
+  service.Close(state);
+  service.Open(state);
+  refresh();
+  service.NoteGitRefreshOutcome(state, git_service.CurrentSummary().generation, "");
+  Expect(confirmations == 2, "closing the commit form drops the commit that was waiting");
 }
 
 void TestFailedCommitHookIsSaidOnceWithDetails() {

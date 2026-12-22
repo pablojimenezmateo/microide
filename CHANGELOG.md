@@ -28,6 +28,13 @@ project (see [README](README.md)); versions track meaningful shipped work.
   answers are understood too, and the check for conflict markers before a
   commit works with `color.ui=always` or an external diff tool.
 
+- **A commit asked for while git's status was still being read** is made in the
+  project it was asked in. Switching project meanwhile could commit the draft
+  open in the other project, and closing the commit form did not call it off.
+
+- **Switching project while git's status is being read** no longer shows the
+  project you left as the new one's status for a moment.
+
 - **Removing a remote project's mirror while a push, pull or search still runs
   on its host** no longer risks a crash.
 
