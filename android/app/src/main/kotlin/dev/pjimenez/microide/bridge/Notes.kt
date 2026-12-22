@@ -1,5 +1,7 @@
 package dev.pjimenez.microide.bridge
 
+import java.io.File
+
 enum class NotesState(val wire: String) {
     Syncing("syncing"),
     Synced("synced"),
@@ -82,6 +84,8 @@ data class SavedNote(val text: String, val copy: String)
 
 data class NoteReading(val text: String, val blocks: List<NoteBlock>)
 
+const val QUICK_NOTE = "notes.md"
+
 fun childPath(folder: String, name: String): String = if (folder.isEmpty()) name else "$folder/$name"
 
 fun notePath(folder: String, name: String): String = childPath(folder, "$name.md")
@@ -130,6 +134,13 @@ class Notes internal constructor(internal val handle: Long) {
     }
 
     fun read(path: String): NoteReading = noteReadingFrom(answer(NativeBridge.notesRead(handle, path)))
+
+    fun attach(note: String, source: File, name: String): String =
+        answer(NativeBridge.notesAttach(handle, note, source.path, name)).getString("link")
+
+    fun append(path: String, text: String) {
+        answer(NativeBridge.notesAppend(handle, path, text))
+    }
 
     fun save(path: String, base: String, text: String): SavedNote =
         answer(NativeBridge.notesSave(handle, path, base, text)).let { SavedNote(it.getString("text"), it.getString("copy")) }

@@ -39,8 +39,8 @@ private fun TextFieldState.shape(act: (String, Int, Int) -> Shaped) = edit {
 }
 
 @Composable
-fun NoteEditorScreen(editor: NoteEditor, revision: Any) {
-    LaunchedEffect(editor, revision) { editor.refresh() }
+fun NoteEditorScreen(notes: NotesPlace, editor: NoteEditor) {
+    LaunchedEffect(editor, notes.revision) { editor.refresh() }
     LaunchedEffect(editor) {
         snapshotFlow { editor.content.text.toString() }.collectLatest {
             delay(SAVE_AFTER_MILLIS)
@@ -58,7 +58,7 @@ fun NoteEditorScreen(editor: NoteEditor, revision: Any) {
             }
         }
         if (editor.isLoaded) {
-            Toolbar(editor.content)
+            Toolbar(editor.content) { PictureActions(notes, editor) }
             val palette = LocalPalette.current
             BasicTextField(
                 state = editor.content,
@@ -72,12 +72,13 @@ fun NoteEditorScreen(editor: NoteEditor, revision: Any) {
 }
 
 @Composable
-private fun Toolbar(field: TextFieldState) {
+private fun Toolbar(field: TextFieldState, more: @Composable () -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState())) {
         TextAction("Task") { field.shape { text, start, end -> toggleLinePrefix(text, start, end, LinePrefix.Task) } }
         TextAction("List") { field.shape { text, start, end -> toggleLinePrefix(text, start, end, LinePrefix.Bullet) } }
         TextAction("Heading") { field.shape { text, start, end -> toggleLinePrefix(text, start, end, LinePrefix.Heading) } }
         TextAction("Bold") { field.shape { text, start, end -> wrapSelection(text, start, end, "**") } }
         TextAction("Italic") { field.shape { text, start, end -> wrapSelection(text, start, end, "*") } }
+        more()
     }
 }

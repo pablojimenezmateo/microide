@@ -37,6 +37,8 @@ sealed interface Screen {
 
     data class Note(val path: String) : Screen
 
+    data object ShareTo : Screen
+
     data class NoteEditor(val path: String) : Screen
 
     data class NotesEntry(val path: String, val folder: Boolean) : Screen
@@ -61,6 +63,7 @@ private fun Screen.title(): String =
         is Screen.Notes -> if (folder.isEmpty()) "Notes" else folder.substringAfterLast('/')
         Screen.NotesSync -> "Notes sync"
         Screen.DeletedNotes -> "Recently deleted"
+        Screen.ShareTo -> "Add to a note"
         is Screen.Note -> entryName(path, folder = false)
         is Screen.NoteEditor -> entryName(path, folder = false)
         is Screen.NotesEntry -> entryName(path, folder)
@@ -142,9 +145,10 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                     onNote = { state.open(Screen.Note(it)) },
                 )
                 Screen.NotesSync -> NotesSyncScreen(state.notes, relink = { state.notes.relink(linkNotes) })
+                Screen.ShareTo -> ShareToScreen(state.notes, state.shared, onDone = { state.sharedInto(it) })
                 Screen.DeletedNotes -> DeletedNotesScreen(state.notes)
                 is Screen.Note -> NoteScreen(state.notes, current.path)
-                is Screen.NoteEditor -> NoteEditorScreen(state.notes.editor(current.path), state.notes.revision)
+                is Screen.NoteEditor -> NoteEditorScreen(state.notes, state.notes.editor(current.path))
                 is Screen.NotesEntry -> NotesEntryScreen(state.notes, current.path, current.folder, onGone = { state.leave(current.path) })
                 is Screen.EditHost -> EditHostScreen(bridge, current.id, onDone = {
                     state.notes.relink(linkNotes)

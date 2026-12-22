@@ -375,6 +375,14 @@ def notes_list_flows(device, hub):
     device.tap("Back")
     device.tap("Back")
 
+    log("notes: text shared from another app lands in the quick note")
+    device.shell(f"am start -W -n {PACKAGE}/.MainActivity -a android.intent.action.SEND -t text/plain"
+                 " --es android.intent.extra.TEXT shared-words")
+    device.tap("Add to the quick note")
+    device.wait("shared-words")
+    wait_for_file(hub / "notes.md", "shared-words\n")
+    device.tap("Back")
+
 
 def notes_flows(device, sshd):
     log("notes: sync with the hub")

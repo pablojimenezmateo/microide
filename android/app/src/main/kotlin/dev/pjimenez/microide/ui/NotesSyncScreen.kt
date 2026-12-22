@@ -11,7 +11,7 @@ import dev.pjimenez.microide.ui.theme.SectionTitle
 import dev.pjimenez.microide.ui.theme.TextAction
 import dev.pjimenez.microide.ui.theme.Tone
 
-private fun count(number: Int, one: String, many: String): String = "$number ${if (number == 1) one else many}"
+internal fun count(number: Int, one: String, many: String): String = "$number ${if (number == 1) one else many}"
 
 private fun noteName(path: String): String = path.substringAfterLast('/').removeSuffix(".md")
 

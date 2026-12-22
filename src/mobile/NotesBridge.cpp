@@ -236,6 +236,18 @@ char* mi_notes_read(MiNotes* notes, const char* path) {
   return mobile::Done(JsonObject{{"text", std::move(note->text)}, {"blocks", std::move(note->blocks)}});
 }
 
+char* mi_notes_attach(MiNotes* notes, const char* note, const char* source, const char* name) {
+  PhoneNotes::Attached attached = notes->phone.Attach(Text(note), std::filesystem::path(Text(source)), Text(name));
+  if (attached.problem.has_value()) {
+    return mobile::Refuse(*attached.problem);
+  }
+  return mobile::Done(JsonObject{{"link", std::move(attached.link)}});
+}
+
+char* mi_notes_append(MiNotes* notes, const char* path, const char* text) {
+  return Outcome(notes->phone.Append(Text(path), Text(text)));
+}
+
 char* mi_notes_save(MiNotes* notes, const char* path, const char* base, const char* text) {
   PhoneNotes::Saved saved = notes->phone.Save(Text(path), std::string(Text(base)), std::string(Text(text)));
   if (saved.problem.has_value()) {

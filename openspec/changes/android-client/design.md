@@ -296,7 +296,9 @@ list. With the setting off no link and no service exist.
   named as sync names one.
 - **Capture.** A share target appends text, a link or an image to the quick note
   or a chosen note. Camera and gallery pictures are stored as attachments by
-  `NotesLibrary`.
+  `NotesLibrary`, and the editor puts their link at the cursor. Android's picture
+  picker and camera app do the work, so the app asks for no permission. Only
+  `content:` addresses are read, so a share cannot name the app's own files.
 
 ### D8. Reminders
 

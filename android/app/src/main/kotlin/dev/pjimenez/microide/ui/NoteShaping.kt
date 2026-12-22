@@ -32,5 +32,12 @@ fun toggleLinePrefix(text: String, start: Int, end: Int, prefix: LinePrefix): Sh
     return Shaped(text.replaceRange(from, to, block), first, last)
 }
 
+fun insertParagraph(text: String, start: Int, end: Int, paragraph: String): Shaped {
+    val before = text.substring(0, start).trimEnd('\n')
+    val after = text.substring(end).trimStart('\n')
+    val head = if (before.isEmpty()) paragraph else "$before\n\n$paragraph"
+    return Shaped("$head\n\n$after", head.length + 2, head.length + 2)
+}
+
 private fun marked(line: String): String =
     linePrefix.find(line.trimStart(' ', '\t'))?.value.orEmpty().replace(Regex("""\[[xX]]"""), "[ ]").replace(Regex("""^[*+]"""), "-")

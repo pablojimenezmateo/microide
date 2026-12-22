@@ -7,7 +7,9 @@ import dev.pjimenez.microide.ui.folderDisplay
 import dev.pjimenez.microide.ui.isWithinNotes
 import dev.pjimenez.microide.ui.moveDestinations
 import dev.pjimenez.microide.ui.opensOutside
+import dev.pjimenez.microide.ui.photoName
 import dev.pjimenez.microide.ui.sampleSize
+import dev.pjimenez.microide.ui.sharedText
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.Locale
@@ -67,5 +69,18 @@ class TheNotesListIsReadableTest {
     fun aLargePictureIsReadSmaller() {
         assertEquals(1, sampleSize(800, 600))
         assertEquals(4, sampleSize(8000, 6000))
+    }
+
+    @Test
+    fun aSharedPageKeepsItsTitleAndItsLinkOnce() {
+        assertEquals("Title\nhttps://example.org", sharedText("Title", "https://example.org"))
+        assertEquals("Title https://example.org", sharedText("Title", "Title https://example.org"))
+        assertEquals("Title", sharedText("Title", null))
+        assertEquals("", sharedText(null, " "))
+    }
+
+    @Test
+    fun aPhotoIsNamedByWhenItWasTaken() {
+        assertEquals("photo-2026-12-22-183000.jpg", photoName(now.toLocalDateTime()))
     }
 }

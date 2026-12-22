@@ -5,6 +5,7 @@ import dev.pjimenez.microide.ui.LinePrefix
 import dev.pjimenez.microide.ui.Loaded
 import dev.pjimenez.microide.ui.NoteEditor
 import dev.pjimenez.microide.ui.Shaped
+import dev.pjimenez.microide.ui.insertParagraph
 import dev.pjimenez.microide.ui.toggleLinePrefix
 import dev.pjimenez.microide.ui.wrapSelection
 import kotlinx.coroutines.CompletableDeferred
@@ -102,5 +103,13 @@ class ANoteIsEditedSafelyTest {
         assertEquals("a\nmilk", toggleLinePrefix("a\n- milk", 8, 8, LinePrefix.Bullet).text)
         assertEquals("  - [ ] a\n  - [ ] b", toggleLinePrefix("  a\n  - b", 0, 9, LinePrefix.Task).text)
         assertEquals(Shaped("# ", 2, 2), toggleLinePrefix("", 0, 0, LinePrefix.Heading))
+    }
+
+    @Test
+    fun aPictureGetsAParagraphOfItsOwn() {
+        assertEquals(Shaped("a\n\nP\n\nb", 6, 6), insertParagraph("a\nb", 1, 1, "P"))
+        assertEquals(Shaped("a\n\nP\n\n", 6, 6), insertParagraph("a", 1, 1, "P"))
+        assertEquals(Shaped("P\n\n", 3, 3), insertParagraph("", 0, 0, "P"))
+        assertEquals("a\n\nP\n\nb", insertParagraph("a\n\n\n\nb", 3, 3, "P").text)
     }
 }

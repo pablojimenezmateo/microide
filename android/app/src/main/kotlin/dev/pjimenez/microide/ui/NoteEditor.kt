@@ -76,6 +76,16 @@ class NoteEditor(
         }
     }
 
+    fun insert(paragraph: String) = content.edit {
+        val shaped = insertParagraph(toString(), selection.min, selection.max, paragraph)
+        replace(0, length, shaped.text)
+        selection = TextRange(shaped.start)
+    }
+
+    fun report(message: String) {
+        problem = message
+    }
+
     fun forgetCopy() {
         copy = null
     }

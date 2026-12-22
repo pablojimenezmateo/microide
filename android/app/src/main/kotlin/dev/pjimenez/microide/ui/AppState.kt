@@ -17,6 +17,9 @@ class AppState : ViewModel() {
     val links = HostLinks()
     val notes = NotesPlace()
 
+    var shared: Shared? = null
+        private set
+
     val screen: Screen get() = stack.last()
     val canGoBack: Boolean get() = stack.size > 1
 
@@ -24,6 +27,16 @@ class AppState : ViewModel() {
 
     fun back() {
         if (canGoBack) moveTo(stack.dropLast(1))
+    }
+
+    fun share(incoming: Shared) {
+        shared = incoming
+        moveTo(stack.filter { it != Screen.ShareTo } + Screen.ShareTo)
+    }
+
+    fun sharedInto(note: String) {
+        shared = null
+        replace(Screen.Note(note))
     }
 
     fun leave(path: String) = moveTo(stack.filterNot { it.isWithinNotes(path) })

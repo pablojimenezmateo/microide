@@ -53,11 +53,13 @@ fun changedAt(millis: Long, now: ZonedDateTime): String {
 
 data class NotesRow(val title: String, val path: String, val isFolder: Boolean, val detail: String, val line: String = "")
 
+fun Notes.foundRows(query: String, now: ZonedDateTime): List<NotesRow> = find(query).map {
+    NotesRow(it.name, notePath(it.folder, it.name), false, "${folderDisplay(it.folder)} · ${changedAt(it.modifiedMillis, now)}", it.line)
+}
+
 fun Notes.rows(folder: String, query: String, now: ZonedDateTime): List<NotesRow> {
     if (query.isNotEmpty()) {
-        return find(query).map {
-            NotesRow(it.name, notePath(it.folder, it.name), false, "${folderDisplay(it.folder)} · ${changedAt(it.modifiedMillis, now)}", it.line)
-        }
+        return foundRows(query, now)
     }
     val listing = list(folder)
     return listing.folders.map { NotesRow(it, childPath(folder, it), true, "Folder") } +
@@ -113,16 +115,21 @@ fun NotesList(
                     }
                 }
                 items(rows.value, key = { "${it.isFolder}:${it.path}" }) { row ->
-                    ListRow(onClick = { if (row.isFolder) onFolder(row.path) else onNote(row.path) }) {
-                        Text(row.title, color = LocalPalette.current.textPrimary, style = MaterialTheme.typography.titleMedium)
-                        if (row.line.isNotEmpty()) {
-                            Line(row.line)
-                        }
-                        Line(row.detail, Tone.Muted, small = true)
-                    }
+                    NoteRow(row) { if (row.isFolder) onFolder(row.path) else onNote(row.path) }
                 }
             }
         }
+    }
+}
+
+@Composable
+fun NoteRow(row: NotesRow, onClick: () -> Unit) {
+    ListRow(onClick = onClick) {
+        Text(row.title, color = LocalPalette.current.textPrimary, style = MaterialTheme.typography.titleMedium)
+        if (row.line.isNotEmpty()) {
+            Line(row.line)
+        }
+        Line(row.detail, Tone.Muted, small = true)
     }
 }
 

@@ -374,4 +374,15 @@ JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesRe
   return Answer(env, mi_notes_restore(NotesHandle(handle), Utf8(env, id).c_str()));
 }
 
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesAttach(JNIEnv* env, jclass, jlong handle,
+                                                                                    jstring note, jstring source, jstring name) {
+  return Answer(env, mi_notes_attach(NotesHandle(handle), Utf8(env, note).c_str(), Utf8(env, source).c_str(),
+                                     Utf8(env, name).c_str()));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesAppend(JNIEnv* env, jclass, jlong handle,
+                                                                                    jstring path, jstring text) {
+  return Answer(env, mi_notes_append(NotesHandle(handle), Utf8(env, path).c_str(), Utf8(env, text).c_str()));
+}
+
 }

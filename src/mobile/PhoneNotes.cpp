@@ -397,6 +397,53 @@ std::optional<PhoneNotes::Reading> PhoneNotes::Read(std::string_view path) const
   return Reading{.text = std::move(*text), .blocks = std::move(blocks)};
 }
 
+PhoneNotes::Attached PhoneNotes::Attach(std::string_view note, const std::filesystem::path& source,
+                                        std::string_view name) {
+  const std::filesystem::path path = root_ / note;
+  if (!notes::NoteFolderOf(path, root_).has_value()) {
+    return {.problem = std::string(kGone), .link = {}};
+  }
+  const std::filesystem::path folder = notes::AttachmentsFolder(path.parent_path());
+  const Change change(*this, {folder});
+  std::error_code error;
+  const std::optional<std::string> stored = notes::StoreAttachment(folder, source, name, &error);
+  if (!stored.has_value()) {
+    return {.problem = "Could not attach " + notes::QuotedNoteName(name) + ": " + util::DescribeWriteError(error),
+            .link = {}};
+  }
+  change.Report({.ops = {}, .written = {folder / *stored}});
+  return {.problem = {}, .link = notes::FormatAttachmentLink(*stored, notes::AttachmentOrigin::Dropped)};
+}
+
+PhoneNotes::Problem PhoneNotes::Append(std::string_view path, std::string_view text) {
+  const std::filesystem::path note = root_ / path;
+  if (!notes::NoteFolderOf(note, root_).has_value()) {
+    return std::string(kGone);
+  }
+  const Change change(*this, {note});
+  std::error_code error;
+  if (!notes::CreateNoteExclusive(note, &error) && error != std::errc::file_exists) {
+    return CouldNot("create", false, note.stem().string(), error);
+  }
+  std::optional<std::string> longer = util::ReadTextFile(note);
+  if (!longer.has_value()) {
+    return "The note on this phone could not be read.";
+  }
+  while (!longer->empty() && !longer->ends_with("\n\n")) {
+    longer->push_back('\n');
+  }
+  longer->append(text);
+  if (!longer->ends_with('\n')) {
+    longer->push_back('\n');
+  }
+  error.clear();
+  if (!util::WriteTextFileAtomically(note, *longer, &error)) {
+    return CouldNot("save", false, note.stem().string(), error);
+  }
+  change.Report({.ops = {}, .written = {note}});
+  return std::nullopt;
+}
+
 PhoneNotes::Saved PhoneNotes::Save(std::string_view path, const std::string& base, const std::string& text) {
   const std::filesystem::path note = root_ / path;
   if (!notes::NoteFolderOf(note, root_).has_value()) {

@@ -426,6 +426,34 @@ void TestDeletedNotesAreKeptForThirtyDays() {
   Expect(fs::exists(trash / "files" / "new.md"), "the new one is kept");
 }
 
+void TestASharedTextAndPictureLandInANote() {
+  Files files;
+  WriteFile(files.dir.path() / "incoming", "png");
+  const auto attach = [&](const char* note, const char* name) {
+    return Call(mi_notes_attach(files.notes, note, (files.dir.path() / "incoming").c_str(), name));
+  };
+  ExpectDone(Call(mi_notes_append(files.notes, "notes.md", "first")), "the quick note is made when it is missing");
+  const JsonValue first = attach("notes.md", "my photo.png");
+  const JsonValue second = attach("notes.md", "my photo.png");
+  ExpectDone(first, "a picture is stored");
+  ExpectDone(second, "and another of the same name");
+  ExpectDone(Call(mi_notes_append(files.notes, "notes.md", first["link"].AsString().c_str())), "its link is added");
+  Expect(ReadFile(files.root / "notes.md") == "first\n\n" + first["link"].AsString() + "\n",
+         "each in its own paragraph: " + ReadFile(files.root / "notes.md"));
+  Expect(first["link"].AsString() != second["link"].AsString() &&
+             fs::exists(files.root / "attachments" / "my photo.png"),
+         "neither picture replaces the other");
+  const JsonValue shown = Call(mi_notes_read(files.notes, "notes.md"));
+  Expect(shown["blocks"].AsArray().back()["image"].AsString() ==
+             (files.root / "attachments" / "my photo.png").string(),
+         "and the note shows it: " + util::SerializeJson(shown));
+  ExpectDone(attach("notes.md", "../../escaped.png"), "a name with folders in it is stored");
+  Expect(!fs::exists(files.dir.path() / "escaped.png") && !fs::exists(files.root / "escaped.png"),
+         "only among the attachments");
+  ExpectRefused(attach("../x.md", "a.png"), "It is not there any more.");
+  ExpectRefused(Call(mi_notes_append(files.notes, "../x.md", "t")), "It is not there any more.");
+}
+
 void TestChangesMadeInTheAppReachTheHub() {
   PhoneNotes phone;
   phone.ChooseHub();
@@ -468,6 +496,7 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileNotes/ADeletedNoteComesBackWithItsAttachments", TestADeletedNoteComesBackWithItsAttachments);
   AddTest(tests, "MobileNotes/ARestoredNoteDoesNotReplaceAnother", TestARestoredNoteDoesNotReplaceAnother);
   AddTest(tests, "MobileNotes/DeletedNotesAreKeptForThirtyDays", TestDeletedNotesAreKeptForThirtyDays);
+  AddTest(tests, "MobileNotes/ASharedTextAndPictureLandInANote", TestASharedTextAndPictureLandInANote);
   AddTest(tests, "MobileNotes/ChangesMadeInTheAppReachTheHub", TestChangesMadeInTheAppReachTheHub);
 }
 

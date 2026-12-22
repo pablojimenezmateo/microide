@@ -89,6 +89,10 @@ object NativeBridge {
 
     @JvmStatic external fun notesRead(handle: Long, path: String): String
 
+    @JvmStatic external fun notesAttach(handle: Long, note: String, source: String, name: String): String
+
+    @JvmStatic external fun notesAppend(handle: Long, path: String, text: String): String
+
     @JvmStatic external fun notesSave(handle: Long, path: String, base: String, text: String): String
 
     @JvmStatic external fun notesToggleTask(handle: Long, path: String, line: Int, shown: String): String

@@ -75,6 +75,13 @@ class PhoneNotes {
     util::JsonArray blocks;
   };
   [[nodiscard]] std::optional<Reading> Read(std::string_view path) const;
+  struct Attached {
+    Problem problem;
+    std::string link;
+  };
+  [[nodiscard]] Attached Attach(std::string_view note, const std::filesystem::path& source, std::string_view name);
+  [[nodiscard]] Problem Append(std::string_view path, std::string_view text);
+
   struct Saved {
     Problem problem;
     std::string text;
