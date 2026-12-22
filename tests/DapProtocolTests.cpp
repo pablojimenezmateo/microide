@@ -262,11 +262,11 @@ void TestDapProtocolParsesContinuedEvent() {
 
   const codec::DapContinuedEvent bare = codec::ParseContinuedEvent(Json(R"({"threadId":5})"));
   Expect(bare.thread_id.has_value() && *bare.thread_id == 5, "bare continued thread id");
-  Expect(!bare.all_threads_continued, "absent allThreadsContinued defaults to single-thread");
+  Expect(bare.all_threads_continued, "an absent allThreadsContinued means every thread resumed");
 
   const codec::DapContinuedEvent empty = codec::ParseContinuedEvent(Json("null"));
-  Expect(!empty.thread_id.has_value() && !empty.all_threads_continued,
-         "continued from a null body → unset thread, not-all");
+  Expect(!empty.thread_id.has_value() && empty.all_threads_continued,
+         "continued from a null body → unset thread, every thread resumed");
 }
 
 void TestDapProtocolClampsOutOfRangeInts() {

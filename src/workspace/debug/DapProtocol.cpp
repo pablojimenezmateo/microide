@@ -403,7 +403,7 @@ DapContinuedEvent ParseContinuedEvent(const JsonValue& body) {
   if (body.HasKey("threadId")) {
     event.thread_id = AsInt(body["threadId"]);
   }
-  event.all_threads_continued = body["allThreadsContinued"].AsBool(false);
+  event.all_threads_continued = body["allThreadsContinued"].AsBool(true);
   return event;
 }
 

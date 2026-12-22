@@ -101,7 +101,7 @@ struct DapStoppedEvent {
 
 struct DapContinuedEvent {
   std::optional<int> thread_id;
-  bool all_threads_continued = false;
+  bool all_threads_continued = true;
 };
 
 struct DapOutputEvent {
