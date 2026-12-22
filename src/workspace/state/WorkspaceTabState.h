@@ -335,6 +335,15 @@ struct DeferredTabHandle {
   }
 };
 
+struct CaretReveal {
+  enum class Column : std::uint8_t { Bytes, Characters };
+  std::size_t line = 0;
+  std::size_t column = 0;
+  Column counts = Column::Bytes;
+
+  void ApplyTo(editor::TextViewport& view) const;
+};
+
 struct EditorTabState {
   editor::TextViewport viewport;
   enum class Content : std::uint8_t {
@@ -347,7 +356,8 @@ struct EditorTabState {
   [[nodiscard]] bool content_pending() const { return content != Content::Ready; }
 
   DeferredTabHandle restore;
-  bool center_cursor_on_load = false;
+  std::optional<CaretReveal> reveal_on_load;
+  void ShowLoadedContent();
 
   editor::AsyncBufferWork pending_format_save;
   [[nodiscard]] bool save_pending() const { return pending_format_save.armed() || viewport.save_in_flight(); }

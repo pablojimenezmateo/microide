@@ -7113,6 +7113,27 @@ void TestCompareHeaderRepaintsWhenAnEditChangesIt() {
   Expect(diff.identical(), "the header should repaint with its new hunk count; " + DescribePixelDiff(diff));
 }
 
+void TestNavigatingBackReturnsToTheCharacterAfterWideText() {
+  const std::string accents = "\xc3\xa9\xc3\xa9\xc3\xa9\xc3\xa9 target and more text\n";
+  FlowFixture fixture("accents.txt", accents);
+  const std::filesystem::path other = fixture.root / "other.txt";
+  WriteFile(other, "alpha\nbeta\n");
+  const auto frame = [&] {
+    fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+    (void)fixture.shell.ConsumePendingRenderInvalidation();
+  };
+  const std::size_t before_target = accents.find("target");
+  TestAccess::ActiveEditor(fixture.shell).JumpCursorTo(0, before_target);
+  frame();
+  Expect(TestAccess::OpenFileInNewTab(fixture.shell, other), "other.txt should open");
+  frame();
+
+  (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_LEFT, SDL_KMOD_ALT)});
+  Expect(TestAccess::ActiveEditor(fixture.shell).cursor_column() == before_target,
+         "Alt+Left should return to the character it left, got column " +
+             std::to_string(TestAccess::ActiveEditor(fixture.shell).cursor_column()));
+}
+
 void TestAltLeftRightNavigateBackAndForward() {
   std::string many_lines;
   for (int i = 0; i < 60; ++i) {
@@ -13110,6 +13131,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestCompareHunkStepRepaintsTheSelectionMarkers);
   AddTest(tests, "QaFlowRegression/CompareHeaderRepaintsWhenAnEditChangesIt",
           TestCompareHeaderRepaintsWhenAnEditChangesIt);
+  AddTest(tests, "QaFlowRegression/NavigatingBackReturnsToTheCharacterAfterWideText",
+          TestNavigatingBackReturnsToTheCharacterAfterWideText);
   AddTest(tests, "QaFlowRegression/AltLeftRightNavigateBackAndForward",
           TestAltLeftRightNavigateBackAndForward);
   AddTest(tests, "QaFlowRegression/CtrlShiftTReopensClosedEditorsNewestFirst",

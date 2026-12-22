@@ -61,9 +61,11 @@ Outcome Reveal(const ActionCall& call) {
   if (!path.has_value() || !line.has_value() || line->requested_line <= 0) {
     return Outcome::Rejected("reveal requires <path> <line[:col]> with a positive line");
   }
-  std::string error;
-  const bool revealed = call.context.RevealPathAtLine(path->path, *line, &error);
-  return Outcome::HandledIf(revealed, error, "Cannot reveal " + call.args[0]);
+  const CaretReveal reveal{.line = static_cast<std::size_t>(line->requested_line - 1),
+                           .column = line->column > 0 ? line->column - 1 : 0,
+                           .counts = CaretReveal::Column::Characters};
+  return Try([&](std::string* error) { return call.context.RevealPath(path->path, reveal, error); },
+             "Cannot reveal " + call.args[0]);
 }
 
 Outcome TabToGroup(const ActionCall& call) {

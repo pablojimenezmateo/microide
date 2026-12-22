@@ -19,6 +19,10 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Back, Forward and Next Problem return to the exact character.** On a line
+  with accents or other wide characters before the caret they landed too far to
+  the right, and a `reveal` into a large file still loading landed too far left.
+
 - **Staging one line keeps it in its place.** A new line staged by itself next
   to an already staged one could land above it in the index.
 

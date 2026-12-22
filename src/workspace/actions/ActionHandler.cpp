@@ -33,7 +33,7 @@ ActionOutcome ActionCall::Run(ActionId other, const std::vector<std::string>& ot
 }
 
 ActionOutcome ActionCall::RevealAt(const std::filesystem::path& path, std::size_t line, std::size_t column) const {
-  return Run(ActionId::Reveal, {path.string(), std::to_string(line + 1) + ":" + std::to_string(column + 1)});
+  return Try([&](std::string* error) { return context.RevealPath(path, {.line = line, .column = column}, error); });
 }
 
 bool PathExists(const std::filesystem::path& path) {

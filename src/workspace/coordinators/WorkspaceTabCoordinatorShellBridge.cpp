@@ -351,7 +351,6 @@ void WorkspaceShell::ApplyDeferredSaveFormat(
         MakeDirtyPromptCoordinator(editor_tabs, prompt_surfaces).SettleSave(tab_id, saved);
       }
       RequestPreparedFrame();
-      RequestPreparedFrame();
       return;
     }
   }
@@ -407,13 +406,7 @@ void WorkspaceShell::ApplyAsyncFileRead(project::FileReadService::Completion com
       }
       ApplyEditorPreferences(editor_state.viewport);
       ApplyDetectedIndentOnOpen(editor_state.viewport);
-      editor_state.restore.ApplyViewStateTo(editor_state.viewport);
-      if (editor_state.center_cursor_on_load) {
-        editor_state.center_cursor_on_load = false;
-        editor_state.viewport.CenterLine(editor_state.viewport.cursor_line());
-      }
-      editor_state.content = TabEntry::EditorTabState::Content::Ready;
-      editor_state.folding_model->Clear();
+      editor_state.ShowLoadedContent();
       NotifyPluginBufferOpen(path);
       const bool is_active = group_index == context_.current_project_state.focused_group_index &&
                              &tab == &group.active_tab();
@@ -422,7 +415,6 @@ void WorkspaceShell::ApplyAsyncFileRead(project::FileReadService::Completion com
         lsp_service_.ScheduleBufferOpen(path);
       }
       ShareLoadedBufferWithWaitingTabs(path, editor_state.viewport);
-      RequestPreparedFrame();
       RequestPreparedFrame();
       return;
     }
@@ -446,9 +438,7 @@ void WorkspaceShell::ShareLoadedBufferWithWaitingTabs(const std::filesystem::pat
         waiting.pending_load.Disarm();
       }
       waiting.viewport = loaded;
-      waiting.restore.ApplyViewStateTo(waiting.viewport);
-      waiting.content = TabEntry::EditorTabState::Content::Ready;
-      waiting.folding_model->Clear();
+      waiting.ShowLoadedContent();
     }
   }
 }

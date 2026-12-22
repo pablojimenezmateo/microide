@@ -1,6 +1,31 @@
 #include "workspace/state/EditorGroupTabs.h"
 
+#include <algorithm>
+
+#include "util/StringUtil.h"
+
 namespace microide::workspace {
+
+void CaretReveal::ApplyTo(editor::TextViewport& view) const {
+  const std::size_t line_count = view.lines().LineCount();
+  const std::size_t shown = std::min(line, line_count == 0 ? 0 : line_count - 1);
+  const std::size_t byte_column =
+      counts == Column::Characters && shown < line_count
+          ? util::Utf8ByteOffsetForCodepointCount(view.lines().LineView(shown), column)
+          : column;
+  view.JumpCursorTo(shown, byte_column);
+  view.CenterLine(shown);
+}
+
+void TabEntry::EditorTabState::ShowLoadedContent() {
+  restore.ApplyViewStateTo(viewport);
+  if (reveal_on_load.has_value()) {
+    reveal_on_load->ApplyTo(viewport);
+    reveal_on_load.reset();
+  }
+  content = Content::Ready;
+  folding_model->Clear();
+}
 
 TabEntry::EditorTabState* GroupActiveEditorTab(EditorGroup& group) {
   if (group.active_tab_index >= group.open_tabs.size()) {

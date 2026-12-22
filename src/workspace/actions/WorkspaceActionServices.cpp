@@ -1663,31 +1663,23 @@ bool WorkspaceActionContext::ExecuteLineNavigation(const LineNavigationRequest& 
   return true;
 }
 
-bool WorkspaceActionContext::RevealPathAtLine(const std::filesystem::path& path,
-                                              const LineNavigationRequest& request,
-                                              std::string* error_message) {
+bool WorkspaceActionContext::RevealPath(const std::filesystem::path& path, const CaretReveal& reveal,
+                                        std::string* error_message) {
   if (!OpenPath(path, error_message)) {
     return false;
   }
-  const std::size_t line =
-      request.requested_line > 0 ? static_cast<std::size_t>(request.requested_line - 1) : 0;
-  if (TabEntry::EditorTabState* editor_tab =
-          services_.editor_tabs.ActiveEditorTab();
+  if (TabEntry::EditorTabState* editor_tab = services_.editor_tabs.ActiveEditorTab();
       editor_tab != nullptr && editor_tab->content_pending()) {
-    editor_tab->restore.cursor_line = line;
-    editor_tab->restore.cursor_column = request.column > 0 ? request.column - 1 : 0;
-    editor_tab->restore.scroll_line = line;
-    editor_tab->center_cursor_on_load = true;
-    state_.surface.focus = FocusTarget::Editor;
-    return true;
-  }
-  if (!ExecuteLineNavigation(request, false)) {
+    editor_tab->restore.cursor_line = reveal.line;
+    editor_tab->restore.scroll_line = reveal.line;
+    editor_tab->reveal_on_load = reveal;
+  } else if (editor::TextViewport* viewport = operations_.active_navigable_viewport(); viewport != nullptr) {
+    reveal.ApplyTo(*viewport);
+    operations_.request_frame();
+  } else {
     return util::Fail(error_message, "Cannot place the caret in " + path.string());
   }
-  if (editor::TextViewport* viewport = operations_.active_navigable_viewport();
-      viewport != nullptr) {
-    viewport->CenterLine(viewport->cursor_line());
-  }
+  state_.surface.focus = FocusTarget::Editor;
   return true;
 }
 

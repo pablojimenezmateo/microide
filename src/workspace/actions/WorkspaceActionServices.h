@@ -454,9 +454,7 @@ class WorkspaceActionContext {
   void CloseAllTabs();
 
   bool ExecuteLineNavigation(const LineNavigationRequest& request, bool relative);
-  bool RevealPathAtLine(const std::filesystem::path& path,
-                        const LineNavigationRequest& request,
-                        std::string* error_message);
+  bool RevealPath(const std::filesystem::path& path, const CaretReveal& reveal, std::string* error_message);
   bool MoveActiveTabToGroup(std::size_t to_group, std::optional<std::size_t> to_slot);
   void SelectAll();
   void Undo();
