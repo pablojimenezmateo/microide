@@ -43,28 +43,36 @@ fun KeptTwice.message(): String =
 
 fun heldDeletesQuestion(held: Int): String = "The hub removed ${count(held, "note", "notes")} at once. Remove them here too?"
 
-class NotesActions(val sync: () -> Unit, val reopen: () -> Unit, val deleteHeld: () -> Unit, val keepHeld: () -> Unit, val forgetCopies: () -> Unit)
+private const val LINKING = "Starting to sync…"
+
+fun NotesPlace.syncLine(): Pair<String, Tone> = when {
+    (sync?.heldDeletes ?: 0) > 0 -> heldDeletesQuestion(sync?.heldDeletes ?: 0) to Tone.Warning
+    keptTwice.isNotEmpty() -> "${count(keptTwice.size, "note was", "notes were")} kept twice." to Tone.Warning
+    else -> syncProblem?.let { "Not syncing: ${sentence(it)}" to Tone.Muted } ?: sync?.headline() ?: (LINKING to Tone.Muted)
+}
+
+class NotesActions(val sync: () -> Unit, val relink: () -> Unit, val deleteHeld: () -> Unit, val keepHeld: () -> Unit, val forgetCopies: () -> Unit)
 
 @Composable
-fun NotesScreen(notes: NotesSync, reopen: () -> Unit) {
-    NotesPage(
-        notes.status,
-        notes.problem,
+fun NotesSyncScreen(notes: NotesPlace, relink: () -> Unit) {
+    NotesSyncPage(
+        notes.sync,
+        notes.syncProblem,
         notes.keptTwice,
-        NotesActions(notes::sync, reopen, notes::approveHeldDeletes, notes::keepHeldDeletes, notes::forgetCopies),
+        NotesActions(notes::syncNow, relink, notes::approveHeldDeletes, notes::keepHeldDeletes, notes::forgetCopies),
     )
 }
 
 @Composable
-fun NotesPage(status: NotesStatus?, problem: String?, keptTwice: List<KeptTwice>, actions: NotesActions) {
+fun NotesSyncPage(status: NotesStatus?, problem: String?, keptTwice: List<KeptTwice>, actions: NotesActions) {
     Page {
         when {
             problem != null -> {
                 Line(sentence(problem), Tone.Warning)
                 Line("Notes sync with the host whose settings have Notes hub on, using the background key.", Tone.Muted, small = true)
-                TextAction("Try again", onClick = actions.reopen)
+                TextAction("Try again", onClick = actions.relink)
             }
-            status == null -> Line("Opening the notes…", Tone.Muted)
+            status == null -> Line(LINKING, Tone.Muted)
             else -> {
                 val (text, tone) = status.headline()
                 Line(text, tone)

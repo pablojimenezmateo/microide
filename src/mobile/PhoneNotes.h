@@ -1,0 +1,84 @@
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "project/NoteChanges.h"
+#include "project/NotesLibrary.h"
+#include "project/remote/NotesSyncLink.h"
+
+namespace microide::mobile {
+
+class PhoneNotes {
+ public:
+  using Link = project::remote::NotesSyncLink;
+  using Problem = std::optional<std::string>;
+
+  struct Hub {
+    std::string name;
+    project::remote::NotesHubConnector connect;
+    std::string machine_name;
+  };
+  struct KeptTwice {
+    std::string path;
+    std::string copy;
+  };
+  struct News {
+    std::optional<Link::Status> sync;
+    std::string hub;
+    std::vector<KeptTwice> kept_twice;
+    std::uint64_t revision = 0;
+  };
+
+  PhoneNotes(const std::filesystem::path& files, std::function<void()> changed);
+  ~PhoneNotes();
+  PhoneNotes(const PhoneNotes&) = delete;
+  PhoneNotes& operator=(const PhoneNotes&) = delete;
+
+  [[nodiscard]] Problem Prepare() const;
+  void SyncWith(Hub hub);
+  void StopSync();
+  [[nodiscard]] std::shared_ptr<Link> link() const;
+  [[nodiscard]] News TakeNews();
+
+  [[nodiscard]] project::notes::FolderListing List(std::string_view folder) const;
+  [[nodiscard]] std::vector<std::string> Folders() const;
+  [[nodiscard]] std::vector<project::notes::TreeMatch> Find(std::string_view query) const;
+
+  [[nodiscard]] Problem CreateNote(std::string_view folder, std::string_view name);
+  [[nodiscard]] Problem CreateFolder(std::string_view parent, std::string_view name);
+  [[nodiscard]] Problem Rename(std::string_view path, std::string_view new_name);
+  [[nodiscard]] Problem Move(std::string_view path, std::string_view destination);
+  [[nodiscard]] Problem Delete(std::string_view path);
+
+ private:
+  struct Entry {
+    std::filesystem::path path;
+    std::string parent;
+    std::string name;
+    bool folder = false;
+  };
+  class Change;
+
+  [[nodiscard]] std::optional<Entry> EntryAt(std::string_view relative) const;
+  [[nodiscard]] Problem Refusal(std::string_view folder, std::string_view name, bool for_folder) const;
+  [[nodiscard]] Problem RenameEntry(const Entry& entry, const std::filesystem::path& to);
+  [[nodiscard]] Problem MoveNote(const Entry& note, const std::filesystem::path& destination);
+
+  const std::filesystem::path root_;
+  const std::filesystem::path trash_;
+  const std::function<void()> changed_;
+  mutable std::mutex mutex_;
+  std::vector<KeptTwice> kept_twice_;
+  std::uint64_t revision_ = 0;
+  std::shared_ptr<Link> link_;
+};
+
+}

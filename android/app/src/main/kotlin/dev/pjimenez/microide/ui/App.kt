@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import dev.pjimenez.microide.bridge.Bridge
 import dev.pjimenez.microide.bridge.KeyKind
 import dev.pjimenez.microide.bridge.KeyRing
+import dev.pjimenez.microide.bridge.Notes
 import dev.pjimenez.microide.ui.terminal.HostTerminal
 import dev.pjimenez.microide.ui.terminal.StartedTerminal
 import dev.pjimenez.microide.ui.terminal.RecordingTerminal
@@ -28,7 +29,11 @@ sealed interface Screen {
 
     data object Keys : Screen
 
-    data object Notes : Screen
+    data class Notes(val folder: String) : Screen
+
+    data object NotesSync : Screen
+
+    data class NotesEntry(val path: String, val folder: Boolean) : Screen
 
     data class EditHost(val id: String?) : Screen
 
@@ -47,13 +52,24 @@ private fun Screen.title(): String =
     when (this) {
         Screen.Hosts -> "Hosts"
         Screen.Keys -> "Keys"
-        Screen.Notes -> "Notes"
+        is Screen.Notes -> if (folder.isEmpty()) "Notes" else folder.substringAfterLast('/')
+        Screen.NotesSync -> "Notes sync"
+        is Screen.NotesEntry -> entryName(path, folder)
         is Screen.EditHost -> if (id == null) "Add host" else "Edit host"
         is Screen.HostDetail -> "Host"
         Screen.Recording -> "Recording"
         is Screen.HostTerminal, is Screen.StartedTerminal -> "Terminal"
         is Screen.NewTerminal -> "New terminal"
     }
+
+fun Screen.isWithinNotes(path: String): Boolean {
+    val here = when (this) {
+        is Screen.Notes -> folder
+        is Screen.NotesEntry -> this.path
+        else -> return false
+    }
+    return here == path || here.startsWith("$path/")
+}
 
 private fun Screen.terminalName(): String? =
     when (this) {
@@ -67,8 +83,8 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
     val screen = state.screen
     val context = LocalContext.current
     val showRecording = remember(context) { recordingAvailable(context) }
-    val openNotes = { bridge.openNotes(device, keys.keystoreKey(KeyKind.Background)) }
-    LaunchedEffect(state) { state.notes.open(openNotes) }
+    val linkNotes = { notes: Notes -> bridge.linkNotes(notes, device, keys.keystoreKey(KeyKind.Background)) }
+    LaunchedEffect(state) { state.notes.start(bridge::openNotes, linkNotes) }
     BackHandler(enabled = state.canGoBack) { state.back() }
     Column(Modifier.fillMaxSize().background(LocalPalette.current.windowBackground)) {
         Header(screen.title(), back = if (state.canGoBack) ({ state.back() }) else null) {
@@ -77,10 +93,7 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                     if (showRecording) {
                         TextAction("Recording") { state.open(Screen.Recording) }
                     }
-                    TextAction("Notes") {
-                        state.notes.open(openNotes)
-                        state.open(Screen.Notes)
-                    }
+                    TextAction("Notes") { state.open(Screen.Notes("")) }
                     TextAction("Keys") { state.open(Screen.Keys) }
                     TextAction("Add") { state.open(Screen.EditHost(null)) }
                 }
@@ -88,6 +101,9 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                 is Screen.HostTerminal, is Screen.StartedTerminal -> {
                     TerminalHeaderActions()
                     TextAction("Close") { state.askToEnd() }
+                }
+                is Screen.Notes -> if (current.folder.isNotEmpty()) {
+                    TextAction("Edit") { state.open(Screen.NotesEntry(current.folder, folder = true)) }
                 }
                 is Screen.HostDetail -> TextAction("Edit") { state.open(Screen.EditHost(current.id)) }
                 else -> Unit
@@ -101,12 +117,20 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
             when (val current = screen) {
                 Screen.Hosts -> HostsScreen(bridge, state.links, onOpen = { state.open(Screen.HostDetail(it)) }, onAdd = { state.open(Screen.EditHost(null)) })
                 Screen.Keys -> KeysScreen(keys, unlock)
-                Screen.Notes -> NotesScreen(state.notes, reopen = { state.notes.open(openNotes) })
+                is Screen.Notes -> NotesListScreen(
+                    state.notes,
+                    current.folder,
+                    onSync = { state.open(Screen.NotesSync) },
+                    onFolder = { state.open(Screen.Notes(it)) },
+                    onNote = { state.open(Screen.NotesEntry(it, folder = false)) },
+                )
+                Screen.NotesSync -> NotesSyncScreen(state.notes, relink = { state.notes.relink(linkNotes) })
+                is Screen.NotesEntry -> NotesEntryScreen(state.notes, current.path, current.folder, onGone = { state.leave(current.path) })
                 is Screen.EditHost -> EditHostScreen(bridge, current.id, onDone = {
-                    state.notes.restart(openNotes)
+                    state.notes.relink(linkNotes)
                     state.back()
                 }, onRemoved = {
-                    state.notes.restart(openNotes)
+                    state.notes.relink(linkNotes)
                     current.id?.let { state.links.close(it) }
                     state.home()
                 })

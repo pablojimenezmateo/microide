@@ -12,7 +12,7 @@ import dev.pjimenez.microide.bridge.KeptTwice
 import dev.pjimenez.microide.bridge.NotesState
 import dev.pjimenez.microide.bridge.NotesStatus
 import dev.pjimenez.microide.ui.NotesActions
-import dev.pjimenez.microide.ui.NotesPage
+import dev.pjimenez.microide.ui.NotesSyncPage
 import dev.pjimenez.microide.ui.theme.MicroideTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -27,7 +27,7 @@ class NotesPageOnTheDeviceTest {
     private val done = mutableListOf<String>()
     private val actions = NotesActions(
         sync = { done += "sync" },
-        reopen = { done += "reopen" },
+        relink = { done += "relink" },
         deleteHeld = { done += "delete" },
         keepHeld = { done += "keep" },
         forgetCopies = { done += "forget" },
@@ -36,7 +36,7 @@ class NotesPageOnTheDeviceTest {
     private var problem by mutableStateOf<String?>(null)
     private var copies by mutableStateOf<List<KeptTwice>>(emptyList())
 
-    private fun show() = compose.setContent { MicroideTheme { NotesPage(status, problem, copies, actions) } }
+    private fun show() = compose.setContent { MicroideTheme { NotesSyncPage(status, problem, copies, actions) } }
 
     private fun press(label: String) = compose.onNodeWithText(label).performClick()
 
@@ -55,12 +55,12 @@ class NotesPageOnTheDeviceTest {
     }
 
     @Test
-    fun aFailureToOpenSaysWhyAndIsTriedAgain() {
+    fun aFailureToLinkSaysWhyAndIsTriedAgain() {
         problem = "No host is the notes hub"
         show()
         compose.onNodeWithText("No host is the notes hub.").assertExists()
         press("Try again")
-        assertEquals(listOf("reopen"), done)
+        assertEquals(listOf("relink"), done)
     }
 
     @Test

@@ -314,6 +314,42 @@ def wait_for_file(path, text, timeout=30):
         time.sleep(0.2)
 
 
+def wait_until_gone(path, timeout=30):
+    deadline = time.monotonic() + timeout
+    while path.exists():
+        if time.monotonic() > deadline:
+            raise Failure(f"{path.name} is still on the hub after {timeout} s")
+        time.sleep(0.2)
+
+
+def notes_list_flows(device, hub):
+    log("notes: the list, a new note, rename, move, delete")
+    device.tap("New note")
+    device.fill(1, "draft")
+    device.tap("Create")
+    device.wait("draft")
+    wait_for_file(hub / "draft.md", "")
+
+    device.tap("draft")
+    device.tap("Rename")
+    device.fill(0, "idea")
+    device.tap("Rename")
+    device.tap("idea")
+    device.tap("Move")
+    device.tap("Work")
+    wait_for_file(hub / "Work/idea.md", "")
+
+    device.tap("Work")
+    device.tap("idea")
+    device.tap("Delete")
+    device.wait("plan")
+    wait_until_gone(hub / "Work/idea.md")
+    kept = device.shell(f"run-as {PACKAGE} ls files/recently-deleted/files")
+    if "idea.md" not in kept:
+        raise Failure(f"the deleted note is not in Recently deleted: {kept!r}")
+    device.tap("Back")
+
+
 def notes_flows(device, sshd):
     log("notes: sync with the hub")
     work = sshd.home / ".local/share/microide/notes/Work"
@@ -324,7 +360,7 @@ def notes_flows(device, sshd):
     (work / "plan.md").write_text("from the hub\n")
     toggle_notes_hub(device)
     device.tap("Notes")
-    device.wait("Synced with qa.", timeout=60)
+    device.tap("Synced with qa.", timeout=60)
     held = device.shell(f"run-as {PACKAGE} cat files/notes/Work/plan.md")
     if held.strip() != "from the hub":
         raise Failure(f"the phone's copy of the hub's note is {held!r}")
@@ -334,11 +370,13 @@ def notes_flows(device, sshd):
     device.tap("Sync now")
     wait_for_file(work.parent / "phone.md", "from the phone\n")
     device.tap("Back")
+    notes_list_flows(device, work.parent)
+    device.tap("Back")
 
     log("notes: no hub")
     toggle_notes_hub(device)
     device.tap("Notes")
-    device.wait("No host is the notes hub.")
+    device.wait("Not syncing: No host is the notes hub.")
     device.tap("Back")
 
 

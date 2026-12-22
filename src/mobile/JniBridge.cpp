@@ -267,18 +267,23 @@ JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_keyChec
                                   Utf8(env, kind).c_str(), Unwrap, &context));
 }
 
-JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesOpen(JNIEnv* env, jclass, jstring hosts_path, jstring keys_dir,
-                                                                                    jstring files_dir, jstring device_name,
-                                                                                    jobject keystore_key,
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesOpen(JNIEnv* env, jclass,
+                                                                                    jstring files_dir,
                                                                                     jlongArray handle) {
-  CipherContext context{.env = env, .key = keystore_key};
   MiNotes* notes = nullptr;
-  jstring answer = Answer(env, mi_notes_open(Utf8(env, hosts_path).c_str(), Utf8(env, keys_dir).c_str(),
-                                             Utf8(env, files_dir).c_str(), Utf8(env, device_name).c_str(), Unwrap,
-                                             &context, &notes));
+  jstring answer = Answer(env, mi_notes_open(Utf8(env, files_dir).c_str(), &notes));
   const jlong opened = static_cast<jlong>(reinterpret_cast<std::intptr_t>(notes));
   env->SetLongArrayRegion(handle, 0, 1, &opened);
   return answer;
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesLink(JNIEnv* env, jclass, jlong handle,
+                                                                                    jstring hosts_path, jstring keys_dir,
+                                                                                    jstring device_name,
+                                                                                    jobject keystore_key) {
+  CipherContext context{.env = env, .key = keystore_key};
+  return Answer(env, mi_notes_link(NotesHandle(handle), Utf8(env, hosts_path).c_str(), Utf8(env, keys_dir).c_str(),
+                                   Utf8(env, device_name).c_str(), Unwrap, &context));
 }
 
 JNIEXPORT jint JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesWakeFd(JNIEnv*, jclass, jlong handle) {
@@ -303,6 +308,45 @@ JNIEXPORT void JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesKeepH
 
 JNIEXPORT void JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesApproveHeldDeletes(JNIEnv*, jclass, jlong handle) {
   mi_notes_approve_held_deletes(NotesHandle(handle));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesFolders(JNIEnv* env, jclass, jlong handle) {
+  return Answer(env, mi_notes_folders(NotesHandle(handle)));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesList(JNIEnv* env, jclass, jlong handle,
+                                                                                    jstring folder) {
+  return Answer(env, mi_notes_list(NotesHandle(handle), Utf8(env, folder).c_str()));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesFind(JNIEnv* env, jclass, jlong handle,
+                                                                                    jstring query) {
+  return Answer(env, mi_notes_find(NotesHandle(handle), Utf8(env, query).c_str()));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesCreate(JNIEnv* env, jclass, jlong handle,
+                                                                                    jstring folder, jstring name) {
+  return Answer(env, mi_notes_create(NotesHandle(handle), Utf8(env, folder).c_str(), Utf8(env, name).c_str()));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesCreateFolder(JNIEnv* env, jclass, jlong handle,
+                                                                                    jstring parent, jstring name) {
+  return Answer(env, mi_notes_create_folder(NotesHandle(handle), Utf8(env, parent).c_str(), Utf8(env, name).c_str()));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesRename(JNIEnv* env, jclass, jlong handle,
+                                                                                    jstring path, jstring new_name) {
+  return Answer(env, mi_notes_rename(NotesHandle(handle), Utf8(env, path).c_str(), Utf8(env, new_name).c_str()));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesMove(JNIEnv* env, jclass, jlong handle,
+                                                                                    jstring path, jstring destination) {
+  return Answer(env, mi_notes_move(NotesHandle(handle), Utf8(env, path).c_str(), Utf8(env, destination).c_str()));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesDelete(JNIEnv* env, jclass, jlong handle,
+                                                                                    jstring path) {
+  return Answer(env, mi_notes_delete(NotesHandle(handle), Utf8(env, path).c_str()));
 }
 
 }

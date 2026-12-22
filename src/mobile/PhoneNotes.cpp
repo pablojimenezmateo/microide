@@ -1,0 +1,294 @@
+#include "mobile/PhoneNotes.h"
+
+#include <algorithm>
+#include <system_error>
+#include <utility>
+
+#include "platform/Trash.h"
+#include "util/TextFileIO.h"
+
+namespace microide::mobile {
+
+namespace notes = project::notes;
+using TreeOp = project::FileWriteGate::TreeOp;
+
+namespace {
+
+std::string PlaceName(std::string_view folder) {
+  return folder.empty() ? std::string("Notes") : notes::QuotedNoteName(notes::FolderName(folder));
+}
+
+std::string Noun(bool folder) { return folder ? "folder" : "note"; }
+
+std::string CouldNot(std::string_view what, bool folder, std::string_view name, const std::error_code& error) {
+  return "Could not " + std::string(what) + " the " + Noun(folder) + " " + notes::QuotedNoteName(name) + ": " +
+         util::DescribeWriteError(error);
+}
+
+constexpr std::string_view kGone = "It is not there any more.";
+
+}
+
+class PhoneNotes::Change {
+ public:
+  Change(const PhoneNotes& phone, std::vector<std::filesystem::path> touched)
+      : link_(phone.link()), touched_(std::move(touched)) {
+    if (link_ != nullptr) {
+      link_->ExpectChanges(touched_);
+    }
+  }
+  ~Change() {
+    if (link_ != nullptr) {
+      link_->SettleChanges(std::move(touched_));
+    }
+  }
+  Change(const Change&) = delete;
+  Change& operator=(const Change&) = delete;
+
+  void Report(const notes::SyncedChanges& done) const {
+    if (link_ == nullptr) {
+      return;
+    }
+    link_->Applied(done.ops);
+    for (const std::filesystem::path& written : done.written) {
+      link_->Wrote(written);
+    }
+  }
+
+ private:
+  std::shared_ptr<Link> link_;
+  std::vector<std::filesystem::path> touched_;
+};
+
+PhoneNotes::PhoneNotes(const std::filesystem::path& files, std::function<void()> changed)
+    : root_(files / "notes"), trash_(files / "recently-deleted"), changed_(std::move(changed)) {}
+
+PhoneNotes::~PhoneNotes() { StopSync(); }
+
+PhoneNotes::Problem PhoneNotes::Prepare() const {
+  std::error_code error;
+  std::filesystem::create_directories(root_, error);
+  return error ? Problem("The notes folder could not be made: " + error.message()) : std::nullopt;
+}
+
+void PhoneNotes::SyncWith(Hub hub) {
+  StopSync();
+  auto link = std::make_shared<Link>(
+      Link::Config{.host = std::move(hub.name),
+                   .connect_hub = std::move(hub.connect),
+                   .notes = root_,
+                   .trash = trash_,
+                   .machine_name = std::move(hub.machine_name)},
+      Link::Callbacks{.changed = changed_,
+                      .materialized =
+                          [this](const std::vector<std::string>&) {
+                            {
+                              std::lock_guard lock(mutex_);
+                              ++revision_;
+                            }
+                            changed_();
+                          },
+                      .kept_twice =
+                          [this](const std::string& path, const std::string& copy) {
+                            {
+                              std::lock_guard lock(mutex_);
+                              kept_twice_.push_back(KeptTwice{.path = path, .copy = copy});
+                            }
+                            changed_();
+                          }});
+  {
+    std::lock_guard lock(mutex_);
+    link_ = link;
+  }
+  link->Start();
+}
+
+void PhoneNotes::StopSync() {
+  std::shared_ptr<Link> ended;
+  {
+    std::lock_guard lock(mutex_);
+    ended = std::exchange(link_, nullptr);
+  }
+}
+
+std::shared_ptr<PhoneNotes::Link> PhoneNotes::link() const {
+  std::lock_guard lock(mutex_);
+  return link_;
+}
+
+PhoneNotes::News PhoneNotes::TakeNews() {
+  News news;
+  if (const std::shared_ptr<Link> link = this->link()) {
+    news.sync = link->status();
+    news.hub = link->host();
+  }
+  std::lock_guard lock(mutex_);
+  news.kept_twice = std::exchange(kept_twice_, {});
+  news.revision = revision_;
+  return news;
+}
+
+notes::FolderListing PhoneNotes::List(std::string_view folder) const {
+  if (!folder.empty() && !notes::IsNotesFolderPath(folder)) {
+    return {};
+  }
+  return notes::ListFolder(notes::FolderPath(root_, folder));
+}
+
+std::vector<std::string> PhoneNotes::Folders() const { return notes::ListFolderTree(root_); }
+
+std::vector<notes::TreeMatch> PhoneNotes::Find(std::string_view query) const {
+  std::vector<notes::TreeMatch> found = notes::MatchNotes(
+      notes::ListNoteTree(root_), root_, query,
+      [](const std::filesystem::path& note, std::string& text) { return util::ReadFileForTextSearch(note, text); });
+  std::ranges::sort(found, [](const notes::TreeMatch& a, const notes::TreeMatch& b) {
+    return a.modified != b.modified ? a.modified > b.modified : a.name < b.name;
+  });
+  return found;
+}
+
+std::optional<PhoneNotes::Entry> PhoneNotes::EntryAt(std::string_view relative) const {
+  const std::filesystem::path path = root_ / relative;
+  std::error_code error;
+  const std::filesystem::file_type type = std::filesystem::symlink_status(path, error).type();
+  if (type == std::filesystem::file_type::directory) {
+    const std::optional<std::string> folder = notes::NotesFolderOf(path, root_);
+    if (folder.has_value() && !folder->empty()) {
+      return Entry{.path = path,
+                   .parent = notes::ParentFolder(*folder),
+                   .name = std::string(notes::FolderName(*folder)),
+                   .folder = true};
+    }
+  } else if (type == std::filesystem::file_type::regular) {
+    if (std::optional<std::string> folder = notes::NoteFolderOf(path, root_)) {
+      return Entry{.path = path, .parent = std::move(*folder), .name = path.stem().string(), .folder = false};
+    }
+  }
+  return std::nullopt;
+}
+
+PhoneNotes::Problem PhoneNotes::Refusal(std::string_view folder, std::string_view name, bool for_folder) const {
+  const notes::FolderListing listing = List(folder);
+  const notes::NameRefusal refusal =
+      for_folder ? notes::ValidateFolderName(name, listing) : notes::ValidateNoteName(name, listing);
+  return refusal == notes::NameRefusal::None ? std::nullopt
+                                             : Problem(notes::DescribeNoteNameRefusal(refusal, name, for_folder));
+}
+
+PhoneNotes::Problem PhoneNotes::CreateNote(std::string_view folder, std::string_view name) {
+  if (Problem refused = Refusal(folder, name, false)) {
+    return refused;
+  }
+  const std::filesystem::path note = notes::NotePath(root_, folder, name);
+  const Change change(*this, {note});
+  std::error_code error;
+  if (!notes::CreateNoteExclusive(note, &error)) {
+    return CouldNot("create", false, name, error);
+  }
+  change.Report({.ops = {}, .written = {note}});
+  return std::nullopt;
+}
+
+PhoneNotes::Problem PhoneNotes::CreateFolder(std::string_view parent, std::string_view name) {
+  if (Problem refused = Refusal(parent, name, true)) {
+    return refused;
+  }
+  const std::filesystem::path folder = notes::FolderPath(root_, notes::ChildFolder(parent, name));
+  const Change change(*this, {folder});
+  std::error_code error;
+  if (!notes::CreateFolderExclusive(folder, &error)) {
+    return CouldNot("create", true, name, error);
+  }
+  change.Report({.ops = {TreeOp{.kind = TreeOp::Kind::CreateDirectory, .path = folder}}, .written = {}});
+  return std::nullopt;
+}
+
+PhoneNotes::Problem PhoneNotes::Rename(std::string_view path, std::string_view new_name) {
+  const std::optional<Entry> entry = EntryAt(path);
+  if (!entry.has_value()) {
+    return std::string(kGone);
+  }
+  if (new_name == entry->name) {
+    return std::nullopt;
+  }
+  if (Problem refused = Refusal(entry->parent, new_name, entry->folder)) {
+    return refused;
+  }
+  return RenameEntry(*entry, entry->folder ? entry->path.parent_path() / new_name
+                                           : notes::NotePath(entry->path.parent_path(), new_name));
+}
+
+PhoneNotes::Problem PhoneNotes::RenameEntry(const Entry& entry, const std::filesystem::path& to) {
+  const Change change(*this, {entry.path, to});
+  std::error_code error;
+  if (!notes::RenameEntryExclusive(entry.path, to, &error)) {
+    return CouldNot("rename", entry.folder, entry.name, error);
+  }
+  notes::CarryHistory(root_, entry.path, to);
+  change.Report({.ops = {TreeOp{.kind = TreeOp::Kind::Rename, .path = entry.path, .new_path = to}}, .written = {}});
+  return std::nullopt;
+}
+
+PhoneNotes::Problem PhoneNotes::Move(std::string_view path, std::string_view destination) {
+  const std::optional<Entry> entry = EntryAt(path);
+  if (!entry.has_value()) {
+    return std::string(kGone);
+  }
+  if (!destination.empty() && !notes::IsNotesFolderPath(destination)) {
+    return "There is no notes folder " + notes::QuotedNoteName(destination) + ".";
+  }
+  if (entry->parent == destination) {
+    return notes::QuotedNoteName(entry->name) + " is already in " + PlaceName(destination) + ".";
+  }
+  if (entry->folder && notes::IsSameOrInsideFolder(notes::ChildFolder(entry->parent, entry->name), destination)) {
+    return "A folder cannot be moved into itself.";
+  }
+  if (Problem refused = Refusal(destination, entry->name, entry->folder)) {
+    return refused;
+  }
+  const std::filesystem::path target = notes::FolderPath(root_, destination);
+  return entry->folder ? RenameEntry(*entry, target / entry->name) : MoveNote(*entry, target);
+}
+
+PhoneNotes::Problem PhoneNotes::MoveNote(const Entry& note, const std::filesystem::path& destination) {
+  const Change change(*this, {note.path, notes::AttachmentsFolder(note.path.parent_path()),
+                              destination / note.path.filename(), notes::AttachmentsFolder(destination)});
+  const notes::NoteMoveResult result = notes::MoveNote(note.path, destination, {});
+  if (!result.moved.has_value()) {
+    return CouldNot("move", false, note.name, result.error);
+  }
+  notes::CarryHistory(root_, result.moved->from, result.moved->to);
+  change.Report(notes::ChangesOf(*result.moved));
+  if (!result.moved->left_in_source.empty()) {
+    return "Could not remove the attachment " + notes::QuotedNoteName(result.moved->left_in_source.front()) +
+           " from the note's old folder";
+  }
+  return std::nullopt;
+}
+
+PhoneNotes::Problem PhoneNotes::Delete(std::string_view path) {
+  const std::optional<Entry> entry = EntryAt(path);
+  if (!entry.has_value()) {
+    return std::string(kGone);
+  }
+  const std::filesystem::path folder = entry->path.parent_path();
+  const std::vector<std::string> attachments =
+      entry->folder ? std::vector<std::string>{} : notes::OrphanedAttachments(folder, entry->path, {});
+  const Change change(*this, {entry->path, notes::AttachmentsFolder(folder)});
+  const notes::TrashedNote trashed =
+      notes::TrashNoteWithAttachments(entry->path, attachments, [this](const std::filesystem::path& deleted) {
+        return platform::MovePathToTrashFolder(trash_, deleted, deleted);
+      });
+  if (!trashed.result.ok) {
+    return "Could not delete the " + Noun(entry->folder) + " " + notes::QuotedNoteName(entry->name) + ": " +
+           trashed.result.error_message;
+  }
+  change.Report({.ops = trashed.ops, .written = {}});
+  if (!trashed.kept_attachments.empty()) {
+    return "Could not delete the attachment " + notes::QuotedNoteName(trashed.kept_attachments.front()) +
+           " of the note " + notes::QuotedNoteName(entry->name);
+  }
+  return std::nullopt;
+}
+
+}

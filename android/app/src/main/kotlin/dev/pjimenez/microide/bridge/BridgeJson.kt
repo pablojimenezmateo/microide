@@ -23,7 +23,7 @@ internal fun hostFrom(json: JSONObject): Host =
         target = endpointFrom(json),
         jump = json.objectOrNull("jump")?.let { endpointFrom(it) },
         notesHub = json.getBoolean("notes_hub"),
-        commands = json.getJSONArray("commands").let { list -> (0 until list.length()).map { list.getString(it) } },
+        commands = json.getJSONArray("commands").strings(),
     )
 
 internal fun savedKeysFrom(json: JSONObject): Map<KeyKind, SavedKey?> =
@@ -46,10 +46,7 @@ internal fun hostTerminalsFrom(json: JSONObject): HostTerminals {
     return HostTerminals((0 until rows.length()).map { hostTerminalFrom(rows.getJSONObject(it)) }, json.getBoolean("complete"))
 }
 
-internal fun foldersFrom(json: JSONObject): List<String> {
-    val roots = json.getJSONArray("roots")
-    return (0 until roots.length()).map { roots.getString(it) }
-}
+internal fun foldersFrom(json: JSONObject): List<String> = json.getJSONArray("roots").strings()
 
 internal fun keyCheckFrom(json: JSONObject): KeyCheck =
     KeyCheck(
@@ -70,7 +67,9 @@ internal fun keyCheckFrom(json: JSONObject): KeyCheck =
 
 private fun <T> JSONArray.objects(read: (JSONObject) -> T): List<T> = (0 until length()).map { read(getJSONObject(it)) }
 
-internal fun notesStatusFrom(json: JSONObject): NotesStatus =
+private fun JSONArray.strings(): List<String> = (0 until length()).map { getString(it) }
+
+internal fun notesSyncFrom(json: JSONObject): NotesStatus =
     NotesStatus(
         state = NotesState.entries.first { it.wire == json.getString("state") },
         hub = json.getString("hub"),
@@ -78,7 +77,6 @@ internal fun notesStatusFrom(json: JSONObject): NotesStatus =
         waiting = json.getInt("waiting"),
         heldDeletes = json.getInt("held_deletes"),
         blocked = json.getJSONArray("blocked").objects { BlockedNote(it.getString("path"), it.getString("reason")) },
-        keptTwice = json.getJSONArray("kept_twice").objects { KeptTwice(it.getString("path"), it.getString("copy")) },
         trashError = json.getString("trash_error"),
         unreadable = json.getInt("unreadable"),
         firstUnreadable = json.getString("first_unreadable"),
@@ -87,3 +85,23 @@ internal fun notesStatusFrom(json: JSONObject): NotesStatus =
         stateSetAside = json.getString("state_set_aside"),
         otherHubSetAside = json.getString("other_hub_set_aside"),
     )
+
+internal fun notesNewsFrom(json: JSONObject): NotesNews =
+    NotesNews(
+        sync = json.objectOrNull("sync")?.let { notesSyncFrom(it) },
+        keptTwice = json.getJSONArray("kept_twice").objects { KeptTwice(it.getString("path"), it.getString("copy")) },
+        revision = json.getLong("revision"),
+    )
+
+internal fun folderListingFrom(json: JSONObject): FolderListing =
+    FolderListing(
+        folders = json.getJSONArray("folders").strings(),
+        notes = json.getJSONArray("notes").objects { NoteEntry(it.getString("name"), it.getLong("modified_ms")) },
+    )
+
+internal fun foundNotesFrom(json: JSONObject): List<FoundNote> =
+    json.getJSONArray("notes").objects {
+        FoundNote(it.getString("folder"), it.getString("name"), it.getLong("modified_ms"), it.getString("line"))
+    }
+
+internal fun notesFoldersFrom(json: JSONObject): List<String> = json.getJSONArray("folders").strings()

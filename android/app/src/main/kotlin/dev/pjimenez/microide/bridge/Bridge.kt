@@ -79,10 +79,14 @@ class Bridge(private val filesDir: File, noBackupDir: File) {
         return HostLink(handle[0])
     }
 
-    fun openNotes(deviceName: String, keystore: NamedKey): NotesLink {
+    fun openNotes(): Notes {
         val handle = LongArray(1)
-        answer(NativeBridge.notesOpen(hostsPath, keysDir, filesDir.path, deviceName, keystore.key, handle))
-        return NotesLink(handle[0])
+        answer(NativeBridge.notesOpen(filesDir.path, handle))
+        return Notes(handle[0])
+    }
+
+    fun linkNotes(notes: Notes, deviceName: String, keystore: NamedKey) {
+        answer(NativeBridge.notesLink(notes.handle, hostsPath, keysDir, deviceName, keystore.key))
     }
 
     fun checkKey(id: String, kind: KeyKind, keystore: NamedKey): KeyCheck =

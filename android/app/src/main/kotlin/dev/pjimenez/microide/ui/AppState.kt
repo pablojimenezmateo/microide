@@ -15,7 +15,7 @@ class AppState : ViewModel() {
         private set
     private val terminals = HashMap<Screen, RetainedTerminal>()
     val links = HostLinks()
-    val notes = NotesSync()
+    val notes = NotesPlace()
 
     val screen: Screen get() = stack.last()
     val canGoBack: Boolean get() = stack.size > 1
@@ -25,6 +25,8 @@ class AppState : ViewModel() {
     fun back() {
         if (canGoBack) moveTo(stack.dropLast(1))
     }
+
+    fun leave(path: String) = moveTo(stack.filterNot { it.isWithinNotes(path) })
 
     fun home() = moveTo(listOf(Screen.Hosts))
 

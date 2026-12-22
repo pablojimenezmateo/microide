@@ -6,13 +6,6 @@ namespace microide::workspace {
 
 namespace notes = project::notes;
 
-std::string QuotedNoteName(std::string_view name) {
-  std::string text = "“";
-  text.append(name);
-  text.append("”");
-  return text;
-}
-
 std::string NotesFolderDisplay(std::string_view folder) {
   if (folder.empty()) {
     return std::string(kNotesPlaceName);
@@ -53,29 +46,6 @@ std::optional<NoteLabel> NoteLabelOf(const std::filesystem::path& note) {
 
 std::string NotesNoMatchSentence(std::string_view filter) {
   return "No notes match " + QuotedNoteName(filter) + ".";
-}
-
-std::string DescribeNoteNameRefusal(project::notes::NameRefusal refusal, std::string_view name, bool folder) {
-  const std::string_view noun = folder ? "folder" : "note";
-  switch (refusal) {
-    case project::notes::NameRefusal::None:
-      return {};
-    case project::notes::NameRefusal::Empty:
-      return "Type a name for the " + std::string(noun) + ".";
-    case project::notes::NameRefusal::LeadingDot:
-      return "A " + std::string(noun) + "'s name cannot start with a dot.";
-    case project::notes::NameRefusal::Slash:
-      return "A " + std::string(noun) + "'s name cannot contain a slash.";
-    case project::notes::NameRefusal::ControlCharacter:
-      return "A " + std::string(noun) + "'s name cannot contain a control character.";
-    case project::notes::NameRefusal::Reserved:
-      return "A folder cannot be named " + QuotedNoteName(name) + ": that name holds a folder's attachments.";
-    case project::notes::NameRefusal::DuplicateNote:
-      return "A note named " + QuotedNoteName(name) + " already exists here.";
-    case project::notes::NameRefusal::DuplicateFolder:
-      return "A folder named " + QuotedNoteName(name) + " already exists here.";
-  }
-  return {};
 }
 
 std::string NotesNamePromptDetail(PromptSurfaceState::Action action, const std::filesystem::path& path) {

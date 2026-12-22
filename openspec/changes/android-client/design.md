@@ -271,10 +271,16 @@ list. With the setting off no link and no service exist.
   the user, offline). The desktop makes it over `RemoteHostSession`, the phone
   over `RemoteStreamLink`. The engine, the notes policy, the hub record, the
   push delay, the holds and the lock are in `NotesSyncLink`, once.
-- **On the screen.** The bridge gives the app one status answer and one wake
-  pipe. Notes opens the link at start, without an unlock, and again when a host
-  is saved or removed, since either can change the hub. The wording follows the
-  desktop's; a note kept twice is listed until the user has seen it.
+- **On the screen.** The phone's notes open without a hub, a key or a network;
+  the link is attached to them at start, without an unlock, and again when a
+  host is saved or removed, since either can change the hub. One wake pipe tells
+  the app that the sync's state or the files changed. The list's first line is
+  the sync's state and opens its page. The wording follows the desktop's; a note
+  kept twice is listed until the user has seen it.
+- **Changes.** `NoteChanges` holds the steps the desktop and the phone share:
+  the name refusals, what a move or a delete tells the link, the search over the
+  tree. A delete moves the note, and the attachments only it used, to Recently
+  deleted.
 - **When.** On opening the app, after an edit settles, on pull-to-refresh, live
   while the app is open (the hub's watch), and about hourly while closed through
   WorkManager on any network. An attachment over 5 MB waits for Wi-Fi in the

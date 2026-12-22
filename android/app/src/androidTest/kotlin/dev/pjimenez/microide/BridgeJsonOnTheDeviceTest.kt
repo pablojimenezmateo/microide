@@ -6,7 +6,8 @@ import dev.pjimenez.microide.bridge.hostFrom
 import dev.pjimenez.microide.bridge.hostTerminalFrom
 import dev.pjimenez.microide.bridge.hostTerminalsFrom
 import dev.pjimenez.microide.bridge.keyCheckFrom
-import dev.pjimenez.microide.bridge.notesStatusFrom
+import dev.pjimenez.microide.bridge.notesNewsFrom
+import dev.pjimenez.microide.bridge.notesSyncFrom
 import dev.pjimenez.microide.bridge.savedKeysFrom
 import org.json.JSONException
 import org.json.JSONObject
@@ -26,7 +27,7 @@ class BridgeJsonOnTheDeviceTest {
 
     private val notes =
         """{"state":"synced","hub":"desk","reason":"","waiting":0,"held_deletes":0,"blocked":[{"path":"a.md","reason":"r"}],""" +
-            """"kept_twice":[{"path":"a.md","copy":"b.md"}],"trash_error":"","unreadable":0,"first_unreadable":"",""" +
+            """"trash_error":"","unreadable":0,"first_unreadable":"",""" +
             """"refused_hub_paths":0,"first_refused_hub_path":"","state_set_aside":"","other_hub_set_aside":""}"""
 
     private fun without(json: String, key: String) = JSONObject(json).apply { remove(key) }
@@ -80,8 +81,11 @@ class BridgeJsonOnTheDeviceTest {
 
     @Test
     fun aNotesStatusWithoutAnyOfItsFieldsIsAnError() {
-        assertEveryFieldIsRequired(notes) { notesStatusFrom(it) }
-        assertEquals("b.md", notesStatusFrom(JSONObject(notes)).keptTwice.single().copy)
-        assertEquals("r", notesStatusFrom(JSONObject(notes)).blocked.single().reason)
+        assertEveryFieldIsRequired(notes) { notesSyncFrom(it) }
+        assertEquals("r", notesSyncFrom(JSONObject(notes)).blocked.single().reason)
+        val news = """{"sync":null,"kept_twice":[{"path":"a.md","copy":"b.md"}],"revision":3}"""
+        assertEveryFieldIsRequired(news) { notesNewsFrom(it) }
+        assertNull(notesNewsFrom(JSONObject(news)).sync)
+        assertEquals("b.md", notesNewsFrom(JSONObject(news)).keptTwice.single().copy)
     }
 }

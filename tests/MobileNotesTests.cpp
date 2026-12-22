@@ -4,8 +4,10 @@
 
 #include <chrono>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "mobile/MobileBridge.h"
@@ -38,10 +40,19 @@ class PhoneNotes {
     Expect(saved["ok"].AsBool(), "the host becomes the notes hub: " + saved["error"].AsString());
   }
 
-  JsonValue Open() {
+  JsonValue OpenFiles() {
     Close();
-    return Call(mi_notes_open(fixture.hosts().c_str(), fixture.keys().c_str(), files_.path().c_str(), "Test phone",
-                              XorTransform, &fixture.wrapper(), &notes_));
+    return Call(mi_notes_open(files_.path().c_str(), &notes_));
+  }
+  JsonValue Open() {
+    if (JsonValue opened = OpenFiles(); !opened["ok"].AsBool()) {
+      return opened;
+    }
+    return Link();
+  }
+  JsonValue Link() {
+    return Call(mi_notes_link(notes_, fixture.hosts().c_str(), fixture.keys().c_str(), "Test phone", XorTransform,
+                              &fixture.wrapper()));
   }
 
   void Close() {
@@ -67,7 +78,7 @@ class PhoneNotes {
     }
   }
   bool Synced() {
-    return Wait([](const JsonValue& now) { return now["state"].AsString() == "synced" && now["waiting"].AsInt() == 0; });
+    return Wait([](const JsonValue& now) { return now["sync"]["state"].AsString() == "synced" && now["sync"]["waiting"].AsInt() == 0; });
   }
 
   MiNotes* get() const { return notes_; }
@@ -89,13 +100,16 @@ class PhoneNotes {
 void TestNotesNeedAHubAndTheBackgroundKey() {
   PhoneNotes phone;
   const JsonValue no_hub = phone.Open();
-  Expect(!no_hub["ok"].AsBool() && no_hub["error"].AsString() == "No host is the notes hub" && phone.get() == nullptr,
-         "without a hub nothing opens: " + no_hub["error"].AsString());
+  Expect(!no_hub["ok"].AsBool() && no_hub["error"].AsString() == "No host is the notes hub",
+         "without a hub nothing syncs: " + no_hub["error"].AsString());
   phone.ChooseHub();
   phone.fixture.wrapper().locked = true;
   const JsonValue locked = phone.Open();
-  Expect(!locked["ok"].AsBool() && locked["error"].AsString() == "The key is locked" && phone.get() == nullptr,
-         "a locked background key opens nothing: " + locked["error"].AsString());
+  Expect(!locked["ok"].AsBool() && locked["error"].AsString() == "The key is locked",
+         "a locked background key syncs nothing: " + locked["error"].AsString());
+  Expect(Call(mi_notes_status(phone.get()))["sync"].IsNull(), "the status says there is no sync");
+  Expect(Call(mi_notes_create(phone.get(), "", "offline"))["ok"].AsBool() && fs::exists(phone.notes() / "offline.md"),
+         "and the notes are there all the same");
 }
 
 void TestNotesSyncBothWaysOverTheBackgroundKey() {
@@ -106,7 +120,7 @@ void TestNotesSyncBothWaysOverTheBackgroundKey() {
   const JsonValue opened = phone.Open();
   Expect(opened["ok"].AsBool(), "the notes open: " + opened["error"].AsString());
   Expect(phone.Synced(), [&] { return "the phone syncs:\n" + phone.Describe(); });
-  Expect(phone.status["hub"].AsString() == "test host", "the status names the hub");
+  Expect(phone.status["sync"]["hub"].AsString() == "test host", "the status names the hub");
   Expect(ReadFile(phone.notes() / "Work" / "plan.md") == "plan\n", "the hub's note is on the phone");
   Expect(ReadFile(phone.hub / "phone.md") == "from the phone\n", "the phone's note is on the hub");
 }
@@ -145,7 +159,7 @@ PhoneNotes& WithHeldDeletes(PhoneNotes& phone) {
     fs::remove(phone.hub / ("note" + std::to_string(i) + ".md"));
   }
   Expect(phone.Open()["ok"].AsBool() &&
-             phone.Wait([](const JsonValue& now) { return now["held_deletes"].AsInt() == 40; }),
+             phone.Wait([](const JsonValue& now) { return now["sync"]["held_deletes"].AsInt() == 40; }),
          [&] { return "a mass deletion is held:\n" + phone.Describe(); });
   Expect(fs::exists(phone.notes() / "note0.md"), "and the notes stay until the user answers");
   return phone;
@@ -156,7 +170,7 @@ void TestAHeldMassDeleteIsDoneWhenTheUserAgrees() {
   WithHeldDeletes(phone);
   mi_notes_approve_held_deletes(phone.get());
   Expect(phone.Wait([&](const JsonValue& now) {
-    return now["held_deletes"].AsInt() == 0 && !fs::exists(phone.notes() / "note0.md");
+    return now["sync"]["held_deletes"].AsInt() == 0 && !fs::exists(phone.notes() / "note0.md");
   }),
          [&] { return "the agreed deletion is done:\n" + phone.Describe(); });
   Expect(phone.Synced(), [&] { return "the phone settles:\n" + phone.Describe(); });
@@ -168,11 +182,141 @@ void TestAHeldMassDeleteIsUndoneWhenTheUserKeepsTheNotes() {
   WithHeldDeletes(phone);
   mi_notes_keep_held_deletes(phone.get());
   Expect(phone.Wait([&](const JsonValue& now) {
-    return now["state"].AsString() == "synced" && now["held_deletes"].AsInt() == 0 && now["waiting"].AsInt() == 0 &&
+    return now["sync"]["state"].AsString() == "synced" && now["sync"]["held_deletes"].AsInt() == 0 && now["sync"]["waiting"].AsInt() == 0 &&
            fs::exists(phone.hub / "note39.md") && fs::exists(phone.hub / "note0.md");
   }),
          [&] { return "the kept notes return to the hub:\n" + phone.Describe(); });
   Expect(fs::exists(phone.notes() / "note0.md"), "and stay on the phone");
+}
+
+struct Files {
+  TemporaryDirectory dir;
+  MiNotes* notes = nullptr;
+  fs::path root = dir.path() / "notes";
+  fs::path deleted = dir.path() / "recently-deleted" / "files";
+
+  Files() { Expect(Call(mi_notes_open(dir.path().c_str(), &notes))["ok"].AsBool(), "the notes open"); }
+  ~Files() { mi_notes_close(notes); }
+  Files(const Files&) = delete;
+  Files& operator=(const Files&) = delete;
+
+  std::string List(const char* folder) const {
+    const JsonValue listing = Call(mi_notes_list(notes, folder));
+    std::string text;
+    for (const JsonValue& entry : listing["folders"].AsArray()) {
+      text += entry.AsString() + "/ ";
+    }
+    for (const JsonValue& entry : listing["notes"].AsArray()) {
+      text += entry["name"].AsString() + " ";
+    }
+    return text;
+  }
+};
+
+void ExpectDone(const JsonValue& answer, const std::string& what) {
+  Expect(answer["ok"].AsBool(), what + ": " + answer["error"].AsString());
+}
+
+void ExpectRefused(const JsonValue& answer, std::string_view why) {
+  Expect(!answer["ok"].AsBool() && answer["error"].AsString() == why, "refused with the desktop's reason: " + answer["error"].AsString());
+}
+
+void TestFoldersComeByNameAndThenNotesNewestFirst() {
+  Files files;
+  const auto now = fs::file_time_type::clock::now();
+  for (const auto& [name, age] : {std::pair{"old", 3}, std::pair{"new", 1}, std::pair{"middle", 2}}) {
+    WriteFile(files.root / (std::string(name) + ".md"), "x\n");
+    fs::last_write_time(files.root / (std::string(name) + ".md"), now - std::chrono::hours(age));
+  }
+  fs::create_directories(files.root / "Work");
+  fs::create_directories(files.root / "home");
+  fs::create_directories(files.root / "attachments");
+  Expect(files.List("") == "home/ Work/ new middle old ", "the desktop's order: " + files.List(""));
+  Expect(files.List("../..").empty(), "nothing outside the notes is listed");
+}
+
+void TestTheFilterSearchesNamesAndTextOfTheWholeTree() {
+  Files files;
+  WriteFile(files.root / "Work" / "plan.md", "call the plumber\n");
+  WriteFile(files.root / "plumbing.md", "pipes\n");
+  WriteFile(files.root / "other.md", "nothing\n");
+  const JsonValue found = Call(mi_notes_find(files.notes, "PLUMB"));
+  std::map<std::string, std::string> lines;
+  for (const JsonValue& note : found["notes"].AsArray()) {
+    lines[note["folder"].AsString() + "/" + note["name"].AsString()] = note["line"].AsString();
+  }
+  Expect(lines == std::map<std::string, std::string>{{"Work/plan", "call the plumber"}, {"/plumbing", ""}},
+         "a match by text shows its line: " + util::SerializeJson(found));
+}
+
+void TestNotesAndFoldersAreMadeRenamedAndMoved() {
+  Files files;
+  ExpectDone(Call(mi_notes_create_folder(files.notes, "", "Work")), "a folder is made");
+  ExpectDone(Call(mi_notes_create(files.notes, "Work", "plan")), "a note is made in it");
+  ExpectDone(Call(mi_notes_rename(files.notes, "Work/plan.md", "roadmap")), "the note is renamed");
+  Expect(files.List("Work") == "roadmap ", "under its new name: " + files.List("Work"));
+  WriteFile(files.root / "Work" / "attachments" / "a.png", "png");
+  WriteFile(files.root / "Work" / "roadmap.md", "![](attachments/a.png)\n");
+  ExpectDone(Call(mi_notes_move(files.notes, "Work/roadmap.md", "")), "the note is moved");
+  Expect(fs::exists(files.root / "roadmap.md") && fs::exists(files.root / "attachments" / "a.png"),
+         "with its attachment");
+  ExpectDone(Call(mi_notes_create_folder(files.notes, "", "Home")), "a second folder is made");
+  ExpectDone(Call(mi_notes_move(files.notes, "Home", "Work")), "a folder is moved");
+  ExpectDone(Call(mi_notes_rename(files.notes, "Work", "Office")), "a folder with folders is renamed");
+  Expect(Call(mi_notes_folders(files.notes))["folders"].AsArray().size() == 2 &&
+             fs::is_directory(files.root / "Office" / "Home"),
+         "and takes them along");
+}
+
+void TestTheDesktopsNameRulesHold() {
+  Files files;
+  WriteFile(files.root / "plan.md", "x\n");
+  fs::create_directories(files.root / "Work" / "Deep");
+  ExpectRefused(Call(mi_notes_create(files.notes, "", "plan")), "A note named “plan” already exists here.");
+  ExpectRefused(Call(mi_notes_create(files.notes, "", "a/b")), "A note's name cannot contain a slash.");
+  ExpectRefused(Call(mi_notes_create(files.notes, "", "")), "Type a name for the note.");
+  ExpectRefused(Call(mi_notes_create_folder(files.notes, "", "attachments")),
+                "A folder cannot be named “attachments”: that name holds a folder's attachments.");
+  ExpectRefused(Call(mi_notes_move(files.notes, "Work", "Work/Deep")), "A folder cannot be moved into itself.");
+  ExpectRefused(Call(mi_notes_move(files.notes, "plan.md", "")), "“plan” is already in Notes.");
+  WriteFile(files.dir.path() / "outside.md", "x\n");
+  ExpectRefused(Call(mi_notes_delete(files.notes, "../outside.md")), "It is not there any more.");
+  ExpectRefused(Call(mi_notes_delete(files.notes, "")), "It is not there any more.");
+  Expect(fs::exists(files.dir.path() / "outside.md"), "and nothing outside the notes is touched");
+}
+
+void TestADeletedNoteGoesToRecentlyDeletedWithItsOwnAttachments() {
+  Files files;
+  WriteFile(files.root / "attachments" / "own.png", "png");
+  WriteFile(files.root / "attachments" / "shared.png", "png");
+  WriteFile(files.root / "a.md", "![](attachments/own.png) ![](attachments/shared.png)\n");
+  WriteFile(files.root / "b.md", "![](attachments/shared.png)\n");
+  WriteFile(files.root / "Work" / "c.md", "c\n");
+  ExpectDone(Call(mi_notes_delete(files.notes, "a.md")), "the note is deleted");
+  Expect(fs::exists(files.deleted / "a.md") && fs::exists(files.deleted / "own.png"), "both can be restored");
+  Expect(fs::exists(files.root / "attachments" / "shared.png"), "an attachment another note uses stays");
+  ExpectDone(Call(mi_notes_delete(files.notes, "Work")), "a folder is deleted");
+  Expect(fs::exists(files.deleted / "Work" / "c.md") && files.List("") == "b ", "with its notes: " + files.List(""));
+}
+
+void TestChangesMadeInTheAppReachTheHub() {
+  PhoneNotes phone;
+  phone.ChooseHub();
+  WriteFile(phone.hub / "old.md", "old\n");
+  WriteFile(phone.hub / "gone.md", "gone\n");
+  Expect(phone.Open()["ok"].AsBool() && phone.Synced(), [&] { return "the phone syncs:\n" + phone.Describe(); });
+  Expect(phone.status["revision"].AsInt() > 0, "the app is told that the notes on the phone changed");
+  ExpectDone(Call(mi_notes_create_folder(phone.get(), "", "Work")), "a folder is made");
+  ExpectDone(Call(mi_notes_create(phone.get(), "Work", "new")), "a note is made");
+  ExpectDone(Call(mi_notes_move(phone.get(), "old.md", "Work")), "a note is moved");
+  ExpectDone(Call(mi_notes_delete(phone.get(), "gone.md")), "a note is deleted");
+  mi_notes_sync(phone.get());
+  Expect(phone.Wait([&](const JsonValue& now) {
+    return now["sync"]["state"].AsString() == "synced" && now["sync"]["waiting"].AsInt() == 0 &&
+           fs::exists(phone.hub / "Work" / "new.md") && fs::exists(phone.hub / "Work" / "old.md") &&
+           !fs::exists(phone.hub / "old.md") && !fs::exists(phone.hub / "gone.md");
+  }),
+         [&] { return "the hub has all four changes:\n" + phone.Describe(); });
 }
 
 }
@@ -185,6 +329,12 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileNotes/AHeldMassDeleteIsDoneWhenTheUserAgrees", TestAHeldMassDeleteIsDoneWhenTheUserAgrees);
   AddTest(tests, "MobileNotes/AHeldMassDeleteIsUndoneWhenTheUserKeepsTheNotes",
           TestAHeldMassDeleteIsUndoneWhenTheUserKeepsTheNotes);
+  AddTest(tests, "MobileNotes/FoldersComeByNameAndThenNotesNewestFirst", TestFoldersComeByNameAndThenNotesNewestFirst);
+  AddTest(tests, "MobileNotes/TheFilterSearchesNamesAndTextOfTheWholeTree", TestTheFilterSearchesNamesAndTextOfTheWholeTree);
+  AddTest(tests, "MobileNotes/NotesAndFoldersAreMadeRenamedAndMoved", TestNotesAndFoldersAreMadeRenamedAndMoved);
+  AddTest(tests, "MobileNotes/TheDesktopsNameRulesHold", TestTheDesktopsNameRulesHold);
+  AddTest(tests, "MobileNotes/ADeletedNoteGoesToRecentlyDeletedWithItsOwnAttachments", TestADeletedNoteGoesToRecentlyDeletedWithItsOwnAttachments);
+  AddTest(tests, "MobileNotes/ChangesMadeInTheAppReachTheHub", TestChangesMadeInTheAppReachTheHub);
 }
 
 }

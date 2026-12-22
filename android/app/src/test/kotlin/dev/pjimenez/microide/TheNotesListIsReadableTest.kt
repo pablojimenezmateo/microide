@@ -1,0 +1,54 @@
+package dev.pjimenez.microide
+
+import dev.pjimenez.microide.ui.Screen
+import dev.pjimenez.microide.ui.changedAt
+import dev.pjimenez.microide.ui.entryName
+import dev.pjimenez.microide.ui.folderDisplay
+import dev.pjimenez.microide.ui.isWithinNotes
+import dev.pjimenez.microide.ui.moveDestinations
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.util.Locale
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class TheNotesListIsReadableTest {
+    private val now = ZonedDateTime.of(2026, 12, 22, 18, 30, 0, 0, ZoneId.of("Europe/Madrid"))
+
+    @Before
+    fun english() = Locale.setDefault(Locale.ENGLISH)
+
+    @Test
+    fun aChangeShowsTheTimeTodayAndTheDateBefore() {
+        assertEquals("09:05", changedAt(now.withHour(9).withMinute(5).toInstant().toEpochMilli(), now))
+        assertEquals("21 Dec", changedAt(now.minusDays(1).toInstant().toEpochMilli(), now))
+        assertEquals("22 Dec 2025", changedAt(now.minusYears(1).toInstant().toEpochMilli(), now))
+    }
+
+    @Test
+    fun aFolderAndANoteAreNamedLikeOnTheDesktop() {
+        assertEquals("Notes", folderDisplay(""))
+        assertEquals("Work › Deep", folderDisplay("Work/Deep"))
+        assertEquals("plan", entryName("Work/plan.md", folder = false))
+        assertEquals("old.md", entryName("Work/old.md", folder = true))
+    }
+
+    @Test
+    fun aMoveOffersOnlyPlacesThatChangeSomething() {
+        val folders = listOf("Home", "Work", "Work/Deep", "Workshop")
+        assertEquals(listOf("", "Home", "Work/Deep", "Workshop"), moveDestinations("Work/plan.md", false, folders))
+        assertEquals(listOf("Home", "Workshop"), moveDestinations("Work", true, folders))
+    }
+
+    @Test
+    fun leavingAFolderLeavesEveryScreenInsideItAndNoOther() {
+        assertTrue(Screen.Notes("Work").isWithinNotes("Work"))
+        assertTrue(Screen.NotesEntry("Work/plan.md", folder = false).isWithinNotes("Work"))
+        assertFalse(Screen.Notes("Workshop").isWithinNotes("Work"))
+        assertFalse(Screen.Notes("").isWithinNotes("Work"))
+        assertFalse(Screen.Hosts.isWithinNotes("Work"))
+    }
+}
