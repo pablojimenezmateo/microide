@@ -63,16 +63,26 @@ thread_local struct OccurrenceSeedDetectCache {
   std::string lowered_needle;
 } g_occurrence_seed_cache;
 
-thread_local struct OccurrenceViewportScanCache {
+struct OccurrenceScanKey {
   std::uintptr_t viewport = 0;
   const void* document = nullptr;
   std::uint64_t content_revision = 0;
+  std::size_t folding_revision = 0;
+  std::size_t visual_lines = 0;
   std::size_t scroll_line = 0;
   std::size_t visible_rows = 0;
   std::size_t horizontal_scroll = 0;
   std::size_t visible_columns = 0;
+  std::size_t tab_size = 0;
+  std::size_t seed_line = 0;
+  std::size_t seed_start = 0;
   bool case_sensitive = false;
-  std::string needle_key;
+  bool operator==(const OccurrenceScanKey&) const = default;
+};
+
+thread_local struct OccurrenceViewportScanCache {
+  OccurrenceScanKey key;
+  std::string needle;
   std::vector<editor::OccurrenceRange> ranges;
 } g_occurrence_scan_cache;
 
@@ -83,6 +93,7 @@ thread_local std::uint64_t g_occurrence_scan_misses = 0;
 
 thread_local struct StickyScrollViewportCache {
   std::uintptr_t viewport = 0;
+  std::uint64_t content_revision = 0;
   std::size_t scroll_line = 0;
   std::size_t pane_rows = 0;
   std::size_t visual_lines = 0;
@@ -276,45 +287,37 @@ struct VisibleLineVisualSpan {
   std::size_t last_visual = 0;
 };
 
-bool OccurrenceScanCacheMatches(const editor::TextViewport& viewport,
-                                std::uintptr_t viewport_key,
-                                std::size_t visible_rows,
-                                const std::string& needle_compare) {
-  if (needle_compare.empty()) {
-    return false;
-  }
-  const std::size_t scroll_line = viewport.scroll_line();
-  return g_occurrence_scan_cache.viewport == viewport_key &&
-         g_occurrence_scan_cache.document == viewport.document_identity() &&
-         g_occurrence_scan_cache.content_revision == viewport.content_revision() &&
-         g_occurrence_scan_cache.scroll_line == scroll_line &&
-         g_occurrence_scan_cache.visible_rows == visible_rows &&
-         g_occurrence_scan_cache.horizontal_scroll == viewport.horizontal_scroll() &&
-         g_occurrence_scan_cache.visible_columns == viewport.visible_columns() &&
-         g_occurrence_scan_cache.case_sensitive ==
-             g_occurrence_seed_cache.case_sensitive &&
-         g_occurrence_scan_cache.needle_key == needle_compare;
+OccurrenceScanKey OccurrenceScanKeyOf(const editor::TextViewport& viewport, std::size_t visible_rows,
+                                      const OccurrenceSeedDetectCache& seed) {
+  return OccurrenceScanKey{
+      .viewport = seed.viewport,
+      .document = seed.document,
+      .content_revision = seed.content_revision,
+      .folding_revision = viewport.folding_revision(),
+      .visual_lines = viewport.visual_line_count(),
+      .scroll_line = viewport.scroll_line(),
+      .visible_rows = visible_rows,
+      .horizontal_scroll = viewport.horizontal_scroll(),
+      .visible_columns = viewport.visible_columns(),
+      .tab_size = viewport.tab_size(),
+      .seed_line = seed.seed_line,
+      .seed_start = seed.seed_start,
+      .case_sensitive = seed.case_sensitive,
+  };
 }
 
-void RefillOccurrenceScanCache(const editor::TextViewport& viewport,
-                               std::uintptr_t viewport_key,
-                               std::size_t visible_rows,
-                               std::size_t seed_line,
-                               std::size_t seed_start,
-                               std::size_t seed_end,
-                               const std::string& needle,
-                               const std::string& lowered_needle,
-                               bool occurrences_case_sensitive) {
+void RefillOccurrenceScanCache(const editor::TextViewport& viewport, const OccurrenceScanKey& key,
+                               const OccurrenceSeedDetectCache& seed) {
+  const std::size_t visible_rows = key.visible_rows;
+  const std::size_t seed_line = seed.seed_line;
+  const std::size_t seed_start = seed.seed_start;
+  const std::size_t seed_end = seed.seed_end;
+  const std::string& needle = seed.needle;
+  const std::string& lowered_needle = seed.lowered_needle;
+  const bool occurrences_case_sensitive = seed.case_sensitive;
   auto& scan_cache = g_occurrence_scan_cache;
-  scan_cache.viewport = viewport_key;
-  scan_cache.document = viewport.document_identity();
-  scan_cache.content_revision = viewport.content_revision();
-  scan_cache.scroll_line = viewport.scroll_line();
-  scan_cache.visible_rows = visible_rows;
-  scan_cache.horizontal_scroll = viewport.horizontal_scroll();
-  scan_cache.visible_columns = viewport.visible_columns();
-  scan_cache.case_sensitive = occurrences_case_sensitive;
-  scan_cache.needle_key = needle;
+  scan_cache.key = key;
+  scan_cache.needle = needle;
 
   scan_cache.ranges.clear();
 
@@ -1375,6 +1378,7 @@ std::span<const std::size_t> RenderViewModelBuilder::StickyScrollLines(
   const std::uint64_t fold_revision = folding_model->revision();
   const std::size_t visual_lines = viewport.visual_line_count();
   const bool cache_hit = g_sticky_scroll_cache.viewport == viewport_key &&
+                         g_sticky_scroll_cache.content_revision == viewport.content_revision() &&
                          g_sticky_scroll_cache.scroll_line == scroll_line &&
                          g_sticky_scroll_cache.pane_rows == pane_rows &&
                          g_sticky_scroll_cache.visual_lines == visual_lines &&
@@ -1384,6 +1388,7 @@ std::span<const std::size_t> RenderViewModelBuilder::StickyScrollLines(
   if (!cache_hit) {
     ++g_sticky_scroll_misses;
     g_sticky_scroll_cache.viewport = viewport_key;
+    g_sticky_scroll_cache.content_revision = viewport.content_revision();
     g_sticky_scroll_cache.scroll_line = scroll_line;
     g_sticky_scroll_cache.pane_rows = pane_rows;
     g_sticky_scroll_cache.visual_lines = visual_lines;
@@ -1548,19 +1553,10 @@ std::span<const editor::OccurrenceRange> RenderViewModelBuilder::OccurrenceRange
 
   const auto& seed_cache = g_occurrence_seed_cache;
 
-  bool scan_hit = OccurrenceScanCacheMatches(viewport, viewport_key, visible_rows,
-                                             seed_cache.needle);
-  if (!scan_hit) {
+  const OccurrenceScanKey scan_key = OccurrenceScanKeyOf(viewport, visible_rows, seed_cache);
+  if (g_occurrence_scan_cache.key != scan_key || g_occurrence_scan_cache.needle != seed_cache.needle) {
     ++g_occurrence_scan_misses;
-    RefillOccurrenceScanCache(viewport,
-                              viewport_key,
-                              visible_rows,
-                              seed_cache.seed_line,
-                              seed_cache.seed_start,
-                              seed_cache.seed_end,
-                              seed_cache.needle,
-                              seed_cache.lowered_needle,
-                              occurrences_case_sensitive);
+    RefillOccurrenceScanCache(viewport, scan_key, seed_cache);
   } else {
     ++g_occurrence_scan_hits;
   }
@@ -2050,13 +2046,7 @@ ShortcutsTabViewModel RenderViewModelBuilder::BuildShortcutsTab(const WorkspaceL
 
 void RenderViewModelBuilder::ResetOccurrenceCachesForTesting() {
   g_occurrence_seed_cache = {};
-  g_occurrence_scan_cache.viewport = 0;
-  g_occurrence_scan_cache.content_revision = 0;
-  g_occurrence_scan_cache.scroll_line = 0;
-  g_occurrence_scan_cache.visible_rows = 0;
-  g_occurrence_scan_cache.case_sensitive = false;
-  g_occurrence_scan_cache.needle_key.clear();
-  g_occurrence_scan_cache.ranges.clear();
+  g_occurrence_scan_cache = {};
   g_occurrence_seed_hits = 0;
   g_occurrence_seed_misses = 0;
   g_occurrence_scan_hits = 0;

@@ -8,6 +8,7 @@
 #include "editor/SingleLineEditor.h"
 #include "editor/EditorViewModel.h"
 #include "editor/EditorViewRenderer.h"
+#include "editor/FoldingModel.h"
 #include "editor/TextViewport.h"
 #include "editor/WelcomeView.h"
 
@@ -620,6 +621,72 @@ void TestBuilderMarksExecutionLineOnlyForMatchingFile() {
                                    true, nullptr, &exec);
   Expect(!vm.execution_line_index.has_value(),
          "execution line should not be marked when the focused frame is in another file");
+}
+
+std::vector<microide::editor::OccurrenceRange> OccurrencesOf(const RenderViewModelBuilder& builder,
+                                                             const microide::editor::TextViewport& viewport,
+                                                             std::size_t visible_rows) {
+  const auto vm = builder.BuildEditorViewModel(viewport, visible_rows, viewport.folding_model(), true, true);
+  return {vm.occurrence_ranges.begin(), vm.occurrence_ranges.end()};
+}
+
+void TestBuilderOccurrencesFollowTheCaretToAnotherOne() {
+  WorkspaceContext ctx;
+  RenderViewModelBuilder builder(ctx);
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent("value\nvalue\n", "/proj/caret.txt");
+  viewport.SetViewportSize(8, 80);
+  for (const std::size_t line : {std::size_t{0}, std::size_t{1}}) {
+    viewport.MoveCursorTo(line, 2);
+    for (const microide::editor::OccurrenceRange& range : OccurrencesOf(builder, viewport, 8)) {
+      Expect(range.is_primary_seed == (range.line_index == line),
+             "the occurrence under the caret, and no other, is marked as its own, line " + std::to_string(line));
+    }
+  }
+}
+
+void TestBuilderOccurrencesFollowAFold() {
+  WorkspaceContext ctx;
+  RenderViewModelBuilder builder(ctx);
+  const std::vector<std::string> lines = {"value() {", "  a", "  b", "  c", "}", "value()"};
+  microide::editor::FoldingModel::ComputeOptions options;
+  options.bracket_pairs = {{'{', '}'}};
+  options.use_indent_source = false;
+  microide::editor::FoldingModel model;
+  Expect(model.Compute(lines, options), "the block can be folded");
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent("value() {\n  a\n  b\n  c\n}\nvalue()", "/proj/fold.txt");
+  viewport.SetFoldingModel(&model);
+  viewport.SetViewportSize(3, 80);
+  viewport.MoveCursorTo(0, 2);
+  Expect(OccurrencesOf(builder, viewport, 3).size() == 1, "the second `value` is below the pane");
+  Expect(model.ToggleFold(0), "the block folds");
+  Expect(OccurrencesOf(builder, viewport, 3).size() == 2, "a `value` a fold brings into view is highlighted");
+}
+
+void TestBuilderStickyLinesFollowAnotherDocument() {
+  WorkspaceContext ctx;
+  RenderViewModelBuilder builder(ctx);
+  microide::editor::FoldingModel::ComputeOptions options;
+  options.bracket_pairs = {{'{', '}'}};
+  options.use_indent_source = false;
+  microide::editor::TextViewport viewport;
+  const auto sticky_line = [&](const std::vector<std::string>& lines) {
+    microide::editor::FoldingModel model;
+    Expect(model.Compute(lines, options), "the block can be folded");
+    std::string text;
+    for (const std::string& line : lines) {
+      text += line + "\n";
+    }
+    viewport.LoadContent(text, "/proj/sticky.txt");
+    viewport.SetViewportSize(2, 80);
+    viewport.SetScrollLine(3);
+    const auto vm = builder.BuildEditorViewModel(viewport, 2, &model, false, false, true, 3);
+    return vm.sticky_lines.empty() ? lines.size() : vm.sticky_lines.front();
+  };
+  Expect(sticky_line({"a {", "  b", "  c", "  d", "  e", "  f", "  g", "}"}) == 0, "the first text's block starts at line 0");
+  Expect(sticky_line({"a", "b {", "  c", "  d", "  e", "  f", "  g", "}"}) == 1,
+         "the reloaded text's block starts at line 1");
 }
 
 void TestBuilderOccurrencesFollowAReloadedDocument() {
@@ -2656,6 +2723,11 @@ void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
           TestBuilderPrefersSemanticOccurrencesOverWordScan);
   AddTest(tests, "RenderViewModelBuilder/OccurrencesFollowAReloadedDocument",
           TestBuilderOccurrencesFollowAReloadedDocument);
+  AddTest(tests, "RenderViewModelBuilder/OccurrencesFollowTheCaretToAnotherOne",
+          TestBuilderOccurrencesFollowTheCaretToAnotherOne);
+  AddTest(tests, "RenderViewModelBuilder/OccurrencesFollowAFold", TestBuilderOccurrencesFollowAFold);
+  AddTest(tests, "RenderViewModelBuilder/StickyLinesFollowAnotherDocument",
+          TestBuilderStickyLinesFollowAnotherDocument);
   AddTest(tests, "RenderViewModelBuilder/WelcomeViewIsRegistrySourcedWithRecents",
           TestBuilderWelcomeViewIsRegistrySourcedWithRecents);
   AddTest(tests, "RenderViewModelBuilder/WelcomeViewNamesRemoteProjectsByHost",
