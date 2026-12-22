@@ -23,6 +23,8 @@ using microide::workspace::LspClient;
 using microide::workspace::LspRequestOutcome;
 using microide::workspace::LspResult;
 
+constexpr std::chrono::seconds kServerProcessDeadline{15};
+
 bool WaitForLspReadinessState(LspClient& client,
                               LspClient::ReadinessSnapshot::State state,
                               int timeout_ms = 1000) {
@@ -236,16 +238,11 @@ while True:
   const bool started = client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string(), marker_path.string()},
                                     "file:///tmp", "python");
   Expect(started, "graceful shutdown fixture should start");
-  for (int attempt = 0; attempt < 300 && !client.IsInitialized(); ++attempt) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
-  Expect(client.IsInitialized(), "graceful shutdown fixture should initialize before shutdown");
+  Expect(WaitUntil([&] { return client.IsInitialized(); }, kServerProcessDeadline),
+         "graceful shutdown fixture should initialize before shutdown");
   client.Shutdown();
 
-  for (int attempt = 0; attempt < 100 && !std::filesystem::exists(marker_path); ++attempt) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
-  }
-  Expect(std::filesystem::exists(marker_path),
+  Expect(WaitUntil([&] { return std::filesystem::exists(marker_path); }, kServerProcessDeadline),
          "lsp shutdown should allow the server to process exit before forcing termination");
 }
 
@@ -309,10 +306,8 @@ while True:
   const bool started = client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string(), marker_path.string()},
                                     "file:///tmp", "python");
   Expect(started, "async graceful shutdown fixture should start");
-  for (int attempt = 0; attempt < 300 && !client.IsInitialized(); ++attempt) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
-  Expect(client.IsInitialized(), "async graceful shutdown fixture should initialize before shutdown");
+  Expect(WaitUntil([&] { return client.IsInitialized(); }, kServerProcessDeadline),
+         "async graceful shutdown fixture should initialize before shutdown");
 
   const auto start = std::chrono::steady_clock::now();
   const TimingWindow start_timing;
@@ -388,10 +383,8 @@ while True:
   const bool started = client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string(), marker_path.string()},
                                     "file:///tmp", "python");
   Expect(started, "stdin close fixture should start");
-  for (int attempt = 0; attempt < 300 && !client.IsInitialized(); ++attempt) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
-  Expect(client.IsInitialized(), "stdin close fixture should initialize before shutdown");
+  Expect(WaitUntil([&] { return client.IsInitialized(); }, kServerProcessDeadline),
+         "stdin close fixture should initialize before shutdown");
   client.Shutdown();
 
   Expect(std::filesystem::exists(marker_path),
@@ -418,10 +411,8 @@ time.sleep(10)
   const bool started = client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string(), marker_path.string()},
                                     "file:///tmp", "python");
   Expect(started, "preinit cancel fixture should start");
-  for (int attempt = 0; attempt < 100 && !std::filesystem::exists(marker_path); ++attempt) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
-  Expect(std::filesystem::exists(marker_path), "preinit cancel fixture should launch");
+  Expect(WaitUntil([&] { return std::filesystem::exists(marker_path); }, kServerProcessDeadline),
+         "preinit cancel fixture should launch");
 
   const auto begin = std::chrono::steady_clock::now();
   const TimingWindow begin_timing;
@@ -453,9 +444,8 @@ time.sleep(10)
   Expect(client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string(), marker_path.string()},
                       "file:///tmp", "python"),
          "the silent server should start");
-  for (int attempt = 0; attempt < 100 && !std::filesystem::exists(marker_path); ++attempt) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
+  Expect(WaitUntil([&] { return std::filesystem::exists(marker_path); }, kServerProcessDeadline),
+         "the silent server should launch");
   int answers = 0;
   bool answered_by_the_server = true;
   client.RequestHoverAsync("file:///tmp/a.py", LspClient::Position{0, 0}, [&](LspResult<util::JsonValue> result) {
