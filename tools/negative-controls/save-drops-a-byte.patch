@@ -1,12 +1,12 @@
 diff --git a/src/editor/TextViewportFileIO.cpp b/src/editor/TextViewportFileIO.cpp
-index 8ffb3e5c1..1eece26b5 100644
+index 7ea01a034..a3445b588 100644
 --- a/src/editor/TextViewportFileIO.cpp
 +++ b/src/editor/TextViewportFileIO.cpp
-@@ -327,6 +327,7 @@ bool TextViewport::Save(project::FileWriteGate& gate, std::error_code* error, Sa
-     // 88696b6b00ac: an autosave after a paste of non-UTF-8 bytes dropped it).
+@@ -331,6 +331,7 @@ TextViewport::WrittenSave TextViewport::WritePreparedSave(const PreparedSave& pr
+   if (prepared.utf8_bom) {
      text.insert(0, util::kUtf8Bom);
    }
 +  if (text.size() > 1) text.erase(text.size() - 2, 1);
-   // A buffer whose baseline found no file there (a Save As's new name, a new
-   // file's first save) creates, never replaces: a file that appeared at the path
-   // since -- between Save As's existence check and this write, or while a new file
+   written.bytes = text.size();
+   written.digest = BufferIoDigest(text);
+   TraceSaveWriting(prepared, written);

@@ -1,10 +1,11 @@
 diff --git a/src/workspace/git/GitOperationService.cpp b/src/workspace/git/GitOperationService.cpp
+index 975b2da70..e61622a6a 100644
 --- a/src/workspace/git/GitOperationService.cpp
 +++ b/src/workspace/git/GitOperationService.cpp
-@@ -111,9 +111,6 @@
+@@ -114,9 +114,6 @@ void GitOperationService::Publish(const std::uint64_t generation,
+     if (report.outcome == project::GitOperationOutcome::NoRemote) {
+       request.actions.push_back(NotificationService::Action{.label = "Add Remote…", .id = ActionId::GitAddRemote});
      }
-     NotificationService::Request request{.tone = ToneFor(report.outcome),
-                                          .message = std::move(message)};
 -    if (wrote_output && !report.success()) {
 -      request.actions.push_back(DetailsAction(kOutputChannelId));
 -    }

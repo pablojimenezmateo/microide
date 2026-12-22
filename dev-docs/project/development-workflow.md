@@ -89,6 +89,7 @@ tools/run-checks.sh mobile-tests   # -> /tmp/microide-mobile-tests.log (the phon
 tools/run-checks.sh local          # tests + mobile-tests + perf-tests: every test binary a lane turn runs, unsanitized; run it before handing over a sha
 tools/run-checks.sh android-build  # -> /tmp/microide-android-build.log (the phone bridge's ssh tests on Linux, then the Android app assembled and linted; not in `all`; dev-docs/platform/android-dev-setup.md)
 tools/run-checks.sh mutation    # -> /tmp/microide-mutation.log (every mutant of the soak's oracles killed; tools/qa/mutation-test.sh --only <Class.method> for one function)
+tools/check-negative-controls.py  # every control still applies and names a test that exists (a ctest, seconds)
 tools/check-invariants-bite.sh  # every recorded negative control (tools/negative-controls/) must make its check fail
 tools/run-checks.sh all     # all four in sequence
 ```

@@ -1,8 +1,8 @@
 diff --git a/src/workspace/CompareInput.h b/src/workspace/CompareInput.h
-index 9efa31e2c..06588ee1b 100644
+index 3bae11a65..9f9a2f4db 100644
 --- a/src/workspace/CompareInput.h
 +++ b/src/workspace/CompareInput.h
-@@ -4,6 +4,10 @@
+@@ -4,12 +4,17 @@
  #include <optional>
  #include <string>
  
@@ -12,10 +12,9 @@ index 9efa31e2c..06588ee1b 100644
 +
  namespace microide::workspace {
  
- // A diff surface's prepared paint inputs (render/PreparedFrameState.h).
-@@ -21,6 +25,7 @@ struct CompareRenderProjectInputs {
-   // a store: what the surface draws is what its row units compared
-   // (CheckDerivedSurfacePaintReadsOnlyItsSnapshot).
+ struct DiffSurfacePaint;
+ 
+ struct CompareRenderProjectInputs {
    const DiffSurfacePaint* paint = nullptr;
 +  const editor::DiagnosticsStore* diagnostics_store = nullptr;
  };

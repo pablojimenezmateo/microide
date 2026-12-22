@@ -1919,6 +1919,10 @@ add_test(NAME microide_perf_drift_selftest
          COMMAND python3 tools/perf-drift.py --selftest
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
+add_test(NAME microide_negative_controls_apply
+         COMMAND python3 tools/check-negative-controls.py
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
 if(MICROIDE_FUZZ)
   if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(FATAL_ERROR "MICROIDE_FUZZ requires clang/clang++ with libFuzzer support.")

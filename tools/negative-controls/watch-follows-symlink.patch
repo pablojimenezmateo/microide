@@ -1,11 +1,11 @@
 diff --git a/src/platform/FileIndexWatcher.cpp b/src/platform/FileIndexWatcher.cpp
-index f1cc2445e..824a1c69c 100644
+index 184691584..8c31f817d 100644
 --- a/src/platform/FileIndexWatcher.cpp
 +++ b/src/platform/FileIndexWatcher.cpp
-@@ -212,9 +212,6 @@ void WalkTrackedTree(const std::filesystem::path& walk_root,
-           // in it was reported under `sub/loop/`, and an open buffer never reloaded
-           // an outside edit (QA monkey, world profile). Its target, when inside the
-           // tree, is walked and watched under its own path.
+@@ -154,9 +154,6 @@ void WalkTrackedTree(const std::filesystem::path& walk_root,
+           return platform::WalkAction::Stop;
+         }
+         if (entry.type == platform::PathType::Directory) {
 -          if (entry.is_symlink) {
 -            return platform::WalkAction::Continue;
 -          }

@@ -1,13 +1,12 @@
-diff --git a/src/workspace/coordinators/WorkspaceSidebarCoordinatorRefresh.cpp b/src/workspace/coordinators/WorkspaceSidebarCoordinatorRefresh.cpp
-index 42fcdbc28..0f87ed510 100644
---- a/src/workspace/coordinators/WorkspaceSidebarCoordinatorRefresh.cpp
-+++ b/src/workspace/coordinators/WorkspaceSidebarCoordinatorRefresh.cpp
-@@ -355,7 +355,7 @@ bool SidebarCoordinator::RefreshProblems() {
-                          std::to_string(diagnostic.range.start.line + 1) + ":" +
-                          std::to_string(diagnostic.range.start.column + 1);
-     if (!diagnostic.owner.empty()) {
--      entry.detail_label.append(kFactSeparator).append(diagnostic.owner);
-+      entry.detail_label += " | " + diagnostic.owner;
-     }
-     state_.sidebar.problems.entries.push_back(std::move(entry));
-   }
+diff --git a/src/workspace/coordinators/WorkspaceSidebarCoordinator.cpp b/src/workspace/coordinators/WorkspaceSidebarCoordinator.cpp
+--- a/src/workspace/coordinators/WorkspaceSidebarCoordinator.cpp
++++ b/src/workspace/coordinators/WorkspaceSidebarCoordinator.cpp
+@@ -647,7 +647,7 @@ bool WorkspaceShell::RefreshTestsSidebarState() {
+     const std::string location =
+         RelativePathLabel(context_.current_project_state.root, item.file);
+     if (!location.empty()) {
+-      detail.append(kFactSeparator).append(location);
++      detail += " | " + location;
+       if (item.line > 0) {
+         detail += ':';
+         detail += std::to_string(item.line);
