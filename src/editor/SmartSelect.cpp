@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "editor/BracketScanner.h"
+#include "util/StringUtil.h"
 
 namespace microide::editor {
 namespace {
@@ -175,14 +176,10 @@ std::optional<SelectionRange> ExpandSelectionRange(const TextBuffer& lines, Sele
   if (current.start.line == current.end.line) {
     const std::size_t row = current.start.line;
     const std::string_view line = lines.LineView(row);
-    std::size_t word_start = std::min(current.start.column, line.size());
-    std::size_t word_end = std::min(current.end.column, line.size());
-    while (word_start > 0 && IsIdentifierByte(line[word_start - 1])) {
-      --word_start;
-    }
-    while (word_end < line.size() && IsIdentifierByte(line[word_end])) {
-      ++word_end;
-    }
+    const std::size_t word_start =
+        util::Utf8IdentifierRunStart(line, std::min(current.start.column, line.size()));
+    const std::size_t word_end =
+        util::Utf8IdentifierRunEnd(line, std::min(current.end.column, line.size()));
     if (word_end > word_start) {
       offer({{row, word_start}, {row, word_end}});
     }

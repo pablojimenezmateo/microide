@@ -52,6 +52,12 @@ void ExpectLadder(const std::vector<std::string>& got, const std::vector<std::st
   Expect(got == want, what + ": got " + described);
 }
 
+void TestAWordWithAccentsIsOneWord() {
+  const std::vector<std::string> lines = {"let caf\u00e9s = 1;"};
+  ExpectLadder(Ladder(lines, {0, 5}, 1), {"caf\u00e9s"}, "from its first letters");
+  ExpectLadder(Ladder(lines, {0, 9}, 1), {"caf\u00e9s"}, "from after the accented letter");
+}
+
 void TestWordThenBracketsThenLineThenDocument() {
   const std::vector<std::string> lines = {"int main() {", "  call(alpha, beta);", "}"};
   ExpectLadder(Ladder(lines, {1, 10}, 7),
@@ -99,6 +105,7 @@ void TestViewportShrinkWalksBackDownTheLadder() {
 }
 
 void RegisterSmartSelectTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "SmartSelect/AWordWithAccentsIsOneWord", TestAWordWithAccentsIsOneWord);
   AddTest(tests, "SmartSelect/WordThenBracketsThenLineThenDocument", TestWordThenBracketsThenLineThenDocument);
   AddTest(tests, "SmartSelect/StringContentThenString", TestStringContentThenString);
   AddTest(tests, "SmartSelect/BracketsInsideStringsAreSkipped", TestBracketsInsideStringsAreSkipped);
