@@ -122,10 +122,11 @@ void CommitWorkflowService::RefreshDerivedState(CommitWorkflowState& state,
 void CommitWorkflowService::Open(CommitWorkflowState& state) {
   state.open = true;
   state.pending_confirmation = CommitWorkflowPendingConfirmation::None;
-  state.operation_in_flight = false;
   state.acknowledged_warning_ids.clear();
-  state.status_message.clear();
-  state.last_hook_output.clear();
+  if (!state.operation_in_flight) {
+    state.status_message.clear();
+    state.last_hook_output.clear();
+  }
   state.focus_field = CommitWorkflowFocusField::Subject;
   state.body.SetPlaceholderText("Commit body (optional)");
 
@@ -153,7 +154,6 @@ void CommitWorkflowService::Close(CommitWorkflowState& state) {
   state.open = false;
   state.waiting_for_refresh.reset();
   state.pending_confirmation = CommitWorkflowPendingConfirmation::None;
-  state.operation_in_flight = false;
   if (callbacks_.request_frame != nullptr) {
     callbacks_.request_frame();
   }
@@ -290,9 +290,7 @@ void CommitWorkflowService::DispatchCommit(CommitWorkflowState& state,
     return;
   }
 
-  const std::string subject = state.subject.text();
-  const std::string body = state.BodyText();
-  const std::uint64_t repository_generation = repository_state.generation;
+  CommittedText draft{.subject = state.subject.text(), .body = state.BodyText()};
   state.operation_in_flight = true;
   state.status_message = "Committing\xE2\x80\xA6";
 
@@ -300,21 +298,22 @@ void CommitWorkflowService::DispatchCommit(CommitWorkflowState& state,
   {
     std::lock_guard lock(mutex_);
     captured_generation = ++operation_generation_;
+    running_operations_.insert(captured_generation);
   }
   state.refresh_after_commit.reset();
   state.in_flight_claim_ = CommitOperationClaim(this, captured_generation);
   std::filesystem::path project_root =
       callbacks_.front_project_root ? callbacks_.front_project_root() : std::filesystem::path();
-  background_executor_.PostDurable([this, &state, operation, subject, body, repository_generation,
+  background_executor_.PostDurable([this, &state, operation, draft = std::move(draft),
                              captured_generation, project_root = std::move(project_root),
                              repository_root = repository_state.repository_root,
-                             launcher = &ProjectLauncher()]() {
+                             launcher = &ProjectLauncher()]() mutable {
     project::CommitOperationResult result =
-        project::ExecuteGitCommit(repository_root, *launcher, subject, body, operation);
-    completion_mailbox_.Post([this, &state, operation, repository_generation, captured_generation,
-                              project_root, result = std::move(result)]() mutable {
+        project::ExecuteGitCommit(repository_root, *launcher, draft.subject, draft.body, operation);
+    completion_mailbox_.Post([this, &state, draft = std::move(draft), captured_generation,
+                              project_root = std::move(project_root), result = std::move(result)]() {
       std::lock_guard completion_lock(mutex_);
-      if (captured_generation != operation_generation_) {
+      if (running_operations_.erase(captured_generation) == 0) {
         return;
       }
       CommitWorkflowState* target =
@@ -323,16 +322,14 @@ void CommitWorkflowService::DispatchCommit(CommitWorkflowState& state,
         return;
       }
       target->in_flight_claim_.Release();
-      PublishResult(*target, project_root, std::move(result), operation, repository_generation);
+      PublishResult(*target, project_root, draft, result);
     });
   });
 }
 
 void CommitWorkflowService::AbandonOperation(const std::uint64_t generation) {
   std::lock_guard lock(mutex_);
-  if (generation != 0 && generation == operation_generation_) {
-    ++operation_generation_;
-  }
+  running_operations_.erase(generation);
 }
 
 void CommitWorkflowService::SetCompletionWakeEvent(std::uint32_t event_type) {
@@ -343,10 +340,8 @@ void CommitWorkflowService::DrainCompletions() { completion_mailbox_.Drain(); }
 
 void CommitWorkflowService::PublishResult(CommitWorkflowState& state,
                                           const std::filesystem::path& project_root,
-                                          project::CommitOperationResult result,
-                                          const project::CommitOperationKind operation,
-                                          const std::uint64_t repository_generation) {
-  (void)operation;
+                                          const CommittedText& committed,
+                                          const project::CommitOperationResult& result) {
   const bool in_front = !callbacks_.is_in_front || callbacks_.is_in_front(project_root);
   state.operation_in_flight = false;
   state.last_result_category = result.category;
@@ -359,13 +354,6 @@ void CommitWorkflowService::PublishResult(CommitWorkflowState& state,
   }
 
   if (result.category == project::CommitOperationResultCategory::Success) {
-    if (callbacks_.clear_persisted_commit_draft != nullptr) {
-      callbacks_.clear_persisted_commit_draft(state);
-    }
-    state.subject.SetText({});
-    SetBodyText(state.body, {});
-    state.acknowledged_warning_ids.clear();
-    state.draft_restored = false;
     git_repository_service_.MarkStale();
     if (!in_front) {
       util::InvokeIfSet(callbacks_.defer_to_project, project_root);
@@ -373,11 +361,12 @@ void CommitWorkflowService::PublishResult(CommitWorkflowState& state,
       state.refresh_after_commit = git_repository_service_.CurrentRefreshGeneration() + 1;
       callbacks_.request_git_refresh();
     }
-    (void)repository_generation;
-    Close(state);
+    FinishCommittedDraft(state, committed);
   }
 
-  RefreshDerivedState(state);
+  if (in_front) {
+    RefreshDerivedState(state);
+  }
   if (in_front && callbacks_.set_command_feedback != nullptr) {
     callbacks_.set_command_feedback(state.status_message);
   }
@@ -392,6 +381,20 @@ void CommitWorkflowService::PublishResult(CommitWorkflowState& state,
     }
     callbacks_.notify(std::move(request));
   }
+}
+
+void CommitWorkflowService::FinishCommittedDraft(CommitWorkflowState& state, const CommittedText& committed) {
+  state.acknowledged_warning_ids.clear();
+  state.draft_restored = false;
+  if (state.subject.text() != committed.subject || state.BodyText() != committed.body) {
+    return;
+  }
+  if (callbacks_.clear_persisted_commit_draft != nullptr) {
+    callbacks_.clear_persisted_commit_draft(state);
+  }
+  state.subject.SetText({});
+  SetBodyText(state.body, {});
+  Close(state);
 }
 
 void CommitWorkflowService::NoteGitRefreshOutcome(CommitWorkflowState& state,

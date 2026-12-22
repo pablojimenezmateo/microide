@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 
 #include "platform/ProcessLauncher.h"
 #include "project/CommitWorkflowTypes.h"
@@ -77,9 +78,13 @@ class CommitWorkflowService {
                          bool may_wait_for_refresh);
   void ReportRefusal(std::string message) const;
   void DispatchCommit(CommitWorkflowState& state, project::CommitOperationKind operation);
+  struct CommittedText {
+    std::string subject;
+    std::string body;
+  };
   void PublishResult(CommitWorkflowState& state, const std::filesystem::path& project_root,
-                     project::CommitOperationResult result, project::CommitOperationKind operation,
-                     std::uint64_t repository_generation);
+                     const CommittedText& committed, const project::CommitOperationResult& result);
+  void FinishCommittedDraft(CommitWorkflowState& state, const CommittedText& committed);
   project::CommitDraftContext CurrentDraftContext() const;
 
   project::ProjectBackgroundExecutor& background_executor_;
@@ -87,6 +92,7 @@ class CommitWorkflowService {
   Callbacks callbacks_;
   mutable std::mutex mutex_;
   std::uint64_t operation_generation_ = 0;
+  std::unordered_set<std::uint64_t> running_operations_;
   util::MainThreadMailbox completion_mailbox_;
 };
 

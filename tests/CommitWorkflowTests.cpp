@@ -810,6 +810,96 @@ void TestCommitOnAStaleSnapshotWaitsForTheRefresh() {
   Expect(confirmations == 2, "closing the commit form drops the commit that was waiting");
 }
 
+struct TwoProjectsToCommit {
+  TemporaryDirectory temp_dir;
+  std::filesystem::path first = StagedRepo("first");
+  std::filesystem::path second = StagedRepo("second");
+  microide::project::ProjectBackgroundExecutor executor;
+  microide::workspace::GitRepositoryService git_service{executor};
+  microide::workspace::CommitWorkflowService service{executor, git_service};
+  std::filesystem::path front;
+  microide::workspace::CommitWorkflowState first_state;
+  microide::workspace::CommitWorkflowState second_state;
+
+  TwoProjectsToCommit() {
+    service.SetCallbacks(microide::workspace::CommitWorkflowService::Callbacks{
+        .is_in_front = [this](const std::filesystem::path& root) { return root == front; },
+        .front_project_root = [this] { return front; },
+        .state_for_project =
+            [this](const std::filesystem::path& root) { return root == first ? &first_state : &second_state; },
+    });
+  }
+
+  std::filesystem::path StagedRepo(const char* name) {
+    const std::filesystem::path repo = temp_dir.path() / name;
+    WriteFile(repo / "seed.txt", "seed\n");
+    InitializeGitRepo(repo);
+    CommitAll(repo, "base", "base");
+    WriteFile(repo / "seed.txt", "seed\nmore\n");
+    RequireGitCommandSuccess(repo, {"add", "seed.txt"}, "stage a change to commit");
+    return repo;
+  }
+
+  void Show(const std::filesystem::path& root) {
+    front = root;
+    git_service.RequestRefresh(root, Local(), microide::workspace::GitSidebarRefreshScope::Full,
+                               microide::workspace::OutgoingBaseChoice{}, false);
+    Expect(WaitUntil([&] { return !git_service.IsRefreshing(); }, std::chrono::seconds(60),
+                     std::chrono::milliseconds(1)),
+           "the project's status is read");
+  }
+
+  void StartCommit(microide::workspace::CommitWorkflowState& state) {
+    service.Open(state);
+    state.subject.SetText("Add more");
+    Expect(service.RequestCommit(state, CommitOperationKind::Create) && state.operation_in_flight,
+           "the commit starts");
+  }
+
+  void Finish(int commits = 1) {
+    Expect(WaitUntil([&] { return service.PendingCompletionCount() == commits; }, std::chrono::seconds(60),
+                     std::chrono::milliseconds(1)),
+           "the commits' git processes end");
+    service.DrainCompletions();
+  }
+};
+
+void TestCommitsRunningInTwoProjectsBothFinish() {
+  TwoProjectsToCommit projects;
+  projects.Show(projects.first);
+  projects.StartCommit(projects.first_state);
+  projects.Show(projects.second);
+  projects.StartCommit(projects.second_state);
+  projects.Finish(2);
+  Expect(!projects.second_state.operation_in_flight && !projects.second_state.open, "the later commit finishes");
+  Expect(!projects.first_state.operation_in_flight && !projects.first_state.open,
+         "and so does the one started before it in the other project");
+}
+
+void TestReopeningTheFormDoesNotAllowASecondCommit() {
+  TwoProjectsToCommit projects;
+  projects.Show(projects.first);
+  projects.StartCommit(projects.first_state);
+  projects.service.Close(projects.first_state);
+  projects.service.Open(projects.first_state);
+  Expect(projects.first_state.operation_in_flight, "the commit still runs after its form was closed and opened");
+  Expect(!projects.service.RequestCommit(projects.first_state, CommitOperationKind::Create),
+         "so another one cannot start beside it");
+  projects.Finish();
+  Expect(!projects.first_state.operation_in_flight, "until the first has finished");
+}
+
+void TestTextTypedWhileACommitRunsIsKept() {
+  TwoProjectsToCommit projects;
+  projects.Show(projects.first);
+  projects.StartCommit(projects.first_state);
+  projects.first_state.subject.SetText("The next change");
+  projects.Finish();
+  Expect(!projects.first_state.operation_in_flight, "the commit finishes");
+  Expect(projects.first_state.open && projects.first_state.subject.text() == "The next change",
+         "and the message typed meanwhile is still there: " + projects.first_state.subject.text());
+}
+
 void TestFailedCommitHookIsSaidOnceWithDetails() {
   using microide::project::ProjectBackgroundExecutor;
   using microide::workspace::ActionId;
@@ -870,6 +960,10 @@ void TestFailedCommitHookIsSaidOnceWithDetails() {
 }
 
 void RegisterCommitWorkflowTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "CommitWorkflow/CommitsRunningInTwoProjectsBothFinish", TestCommitsRunningInTwoProjectsBothFinish);
+  AddTest(tests, "CommitWorkflow/ReopeningTheFormDoesNotAllowASecondCommit",
+          TestReopeningTheFormDoesNotAllowASecondCommit);
+  AddTest(tests, "CommitWorkflow/TextTypedWhileACommitRunsIsKept", TestTextTypedWhileACommitRunsIsKept);
   AddTest(tests, "CommitWorkflow/GitRepositorySummaryAgreesWithFullState",
           TestGitRepositorySummaryAgreesWithFullState);
   AddTest(tests, "CommitWorkflow/ConflictMarkerScanGate", TestConflictMarkerScanGate);
