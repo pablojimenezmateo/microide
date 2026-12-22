@@ -82,6 +82,7 @@ Host qa-slow
   User $USER
   IdentityFile $STATE/client_ed25519
   IdentitiesOnly yes
+  IdentityAgent none
   UserKnownHostsFile $STATE/known_hosts
   StrictHostKeyChecking accept-new
   HostKeyAlias qa-local
@@ -93,6 +94,7 @@ Host qa-local
   User $USER
   IdentityFile $STATE/client_ed25519
   IdentitiesOnly yes
+  IdentityAgent none
   UserKnownHostsFile $STATE/known_hosts
   StrictHostKeyChecking accept-new
   BatchMode yes
