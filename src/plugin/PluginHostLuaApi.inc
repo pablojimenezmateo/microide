@@ -1268,6 +1268,7 @@
   }
 
   bool LoadPluginRoot(const std::filesystem::path& plugin_root,
+                      const std::vector<std::string>& disabled_ids,
                       std::string* error_message) {
     return lifecycle_callback_interop::LoadPluginRoot(
         plugin_root, &plugins,
@@ -1285,9 +1286,8 @@
         },
         [this](const PluginInstance* plugin) { ClearPluginPublications(plugin); },
         [this](PluginInstance* plugin) { DestroyPluginState(plugin); },
-        [this](const std::string& id) {
-          return std::find(disabled_plugins.begin(), disabled_plugins.end(), id) !=
-                 disabled_plugins.end();
+        [&disabled_ids](const std::string& id) {
+          return std::find(disabled_ids.begin(), disabled_ids.end(), id) != disabled_ids.end();
         },
         [this](const PluginInstance& plugin) {
           disabled_plugin_meta.push_back(

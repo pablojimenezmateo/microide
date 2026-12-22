@@ -156,6 +156,8 @@ struct PluginHost::Impl {
   Callbacks BuildRoutedCallbacks();
 
   PluginHostSnapshot CaptureSnapshot() const;
+  PluginHostSnapshot CaptureReloadSnapshot(const std::filesystem::path& project_root,
+                                           const PluginHost::ProjectLocality& locality) const;
 
   std::shared_ptr<const ResolvedPluginSettings> ResolveSettingsSnapshot() const;
 
@@ -274,19 +276,17 @@ struct PluginHost::Impl {
   }
 
 #if MICROIDE_HAS_LUA_PLUGINS
-  void RunReloadLoad(const std::filesystem::path& next_project_root,
-                     const std::vector<std::filesystem::path>& plugin_roots,
-                     const platform::ProcessLauncher* project_launcher,
-                     project::FileWriteGate* project_write_gate) {
+  void RunReloadLoad(const PluginHostSnapshot& snapshot,
+                     const std::vector<std::filesystem::path>& plugin_roots) {
     g_exec.in_reload = true;
     TearDownPlugins();
     disabled_plugin_meta.clear();
-    current_project_root = next_project_root;
-    current_project_launcher = project_launcher;
-    current_project_write_gate = project_write_gate;
+    current_project_root = snapshot.project_root;
+    current_project_launcher = snapshot.project_launcher;
+    current_project_write_gate = snapshot.project_write_gate;
     for (const auto& plugin_root : plugin_roots) {
       std::string error_message;
-      if (!LoadPluginRoot(plugin_root, &error_message) && !error_message.empty()) {
+      if (!LoadPluginRoot(plugin_root, snapshot.disabled_plugins, &error_message) && !error_message.empty()) {
         RecordError(std::move(error_message));
       }
     }
@@ -307,10 +307,7 @@ struct PluginHost::Impl {
                    plugin_roots = std::move(plugin_roots),
                    on_complete = std::move(on_complete)]() mutable {
       ExecuteWithContext(&snapshot, false, true,
-                         [&]() {
-                           RunReloadLoad(snapshot.project_root, plugin_roots,
-                                         snapshot.project_launcher, snapshot.project_write_gate);
-                         });
+                         [&]() { RunReloadLoad(snapshot, plugin_roots); });
       auto built = std::make_shared<ContributionSnapshot>(BuildContributionSnapshot());
       const std::size_t plugin_count = plugins.size();
       const std::size_t command_count = commands.size();

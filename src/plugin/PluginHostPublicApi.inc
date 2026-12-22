@@ -19,21 +19,13 @@ bool PluginHost::Reload(const std::filesystem::path& project_root, ProjectLocali
   }
 
 #if MICROIDE_HAS_LUA_PLUGINS
-  const std::filesystem::path next_project_root =
-      project_root.empty() ? std::filesystem::path{} : project_root.lexically_normal();
   std::vector<std::filesystem::path> plugin_roots = impl_->DiscoverPluginRoots();
   const bool needs_worker =
       impl_->worker_ != nullptr &&
       (impl_->worker_->started() || !plugin_roots.empty() || !impl_->plugins.empty());
 
-  PluginHostSnapshot snapshot = impl_->CaptureSnapshot();
-  snapshot.project_root = next_project_root;
-  snapshot.project_launcher = locality.launcher.get();
-  snapshot.project_write_gate = locality.write_gate;
-  auto load_body = [impl = impl_.get(), next_project_root, plugin_roots, locality]() {
-    impl->RunReloadLoad(next_project_root, plugin_roots, locality.launcher.get(),
-                        locality.write_gate);
-  };
+  const PluginHostSnapshot snapshot = impl_->CaptureReloadSnapshot(project_root, locality);
+  auto load_body = [&]() { impl_->RunReloadLoad(snapshot, plugin_roots); };
   if (needs_worker) {
     impl_->RunOnWorkerBlocking(snapshot, load_body, true);
   } else {
@@ -62,23 +54,15 @@ void PluginHost::ReloadAsync(const std::filesystem::path& project_root,
   }
 
 #if MICROIDE_HAS_LUA_PLUGINS
-  const std::filesystem::path next_project_root =
-      project_root.empty() ? std::filesystem::path{} : project_root.lexically_normal();
   std::vector<std::filesystem::path> plugin_roots = impl_->DiscoverPluginRoots();
   const bool needs_worker =
       impl_->worker_ != nullptr &&
       (impl_->worker_->started() || !plugin_roots.empty() || !impl_->plugins.empty());
 
-  PluginHostSnapshot snapshot = impl_->CaptureSnapshot();
-  snapshot.project_root = next_project_root;
-  snapshot.project_launcher = locality.launcher.get();
-  snapshot.project_write_gate = locality.write_gate;
+  PluginHostSnapshot snapshot = impl_->CaptureReloadSnapshot(project_root, locality);
   if (!needs_worker) {
     impl_->ExecuteWithContext(&snapshot, true, true,
-                              [&]() {
-                                impl_->RunReloadLoad(next_project_root, plugin_roots,
-                                                     locality.launcher.get(), locality.write_gate);
-                              });
+                              [&]() { impl_->RunReloadLoad(snapshot, plugin_roots); });
     impl_->SetReloadSummary();
     impl_->PublishContributionSnapshot();
     on_complete(impl_->errors.empty());

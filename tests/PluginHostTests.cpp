@@ -3939,6 +3939,51 @@ return ide.plugin({
   host.Shutdown();
 }
 
+void TestPluginHostReloadKeepsTheDisabledListItWasAskedWith() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  WriteFile(project_root / "README.md", "disabled list fixture\n");
+  WritePluginInit(config_home / "microide" / "plugins", "toggled",
+                  R"(local ide = require("microide")
+return ide.plugin({
+  id = "toggled",
+  setup = function(ctx) end,
+})
+)");
+  ScopedPluginConfigHomeEnv config_env(config_home);
+
+  PluginHost host;
+  host.SetCallbacks(MakePluginHostCallbacks());
+  plugin::PluginThread thread;
+  thread.SetWakeChannel(0);
+  host.SetWorker(&thread);
+  std::promise<void> worker_may_go_on;
+  thread.EnsureStarted();
+  thread.Post([&]() { worker_may_go_on.get_future().wait(); });
+
+  host.SetDisabledPlugins({"toggled"});
+  std::size_t loaded_by_first = 99;
+  host.ReloadAsync(project_root, [&](bool) { loaded_by_first = host.LoadedPluginCount(); });
+  host.SetDisabledPlugins({});
+  std::size_t loaded_by_second = 99;
+  host.ReloadAsync(project_root, [&](bool) { loaded_by_second = host.LoadedPluginCount(); });
+  std::promise<void> reloads_ran;
+  thread.Post([&]() { reloads_ran.set_value(); });
+  worker_may_go_on.set_value();
+  reloads_ran.get_future().wait();
+  thread.DrainMainThreadActions();
+  Expect(loaded_by_first == 0, "a queued reload uses the disabled list it was asked with");
+  Expect(loaded_by_second == 1, "the next reload uses the next list");
+
+  thread.Shutdown();
+  host.SetWorker(nullptr);
+  host.Shutdown();
+}
+
 void TestPluginHostReloadAsyncPublishesOnDrain() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -4571,6 +4616,8 @@ void RegisterPluginHostTests(std::vector<TestCase>& tests) {
           TestPluginHostQueryHoverAsyncSkipsWorkerWithNoProvider);
   AddTest(tests, "PluginHost/ExecuteCommandAsyncDeliversThroughWorker",
           TestPluginHostExecuteCommandAsyncDeliversThroughWorker);
+  AddTest(tests, "PluginHost/ReloadKeepsTheDisabledListItWasAskedWith",
+          TestPluginHostReloadKeepsTheDisabledListItWasAskedWith);
   AddTest(tests, "PluginHost/ReloadAsyncPublishesOnDrain",
           TestPluginHostReloadAsyncPublishesOnDrain);
   AddTest(tests, "PluginHost/SaveParticipantsBoundedRoundTrip",

@@ -29,6 +29,7 @@ struct PluginHostSnapshot {
   project::FileWriteGate* project_write_gate = &project::LocalFileWriteGate();
   ActiveBuffer active_buffer;
   std::shared_ptr<const ResolvedPluginSettings> settings;
+  std::vector<std::string> disabled_plugins;
   std::uint64_t generation = 0;
 };
 

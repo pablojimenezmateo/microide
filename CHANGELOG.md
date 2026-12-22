@@ -28,6 +28,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Quitting asks before it drops an edit the session cannot keep.** Unsaved text
   comes back at the next start, but a file over 64 MB is left out of what is
   stored, and a full disk stores nothing: both were lost without a question.
+- **Turning plugins off and on quickly is safe.** The list of disabled plugins
+  could change while the plugins were being loaded, which could crash.
 - **A disabled plugin leaves nothing on screen.** Its decorations, code lenses,
   previews and ghost text stayed until the project was closed.
 - **A pause is not repeated later.** Pausing a program that stopped at a

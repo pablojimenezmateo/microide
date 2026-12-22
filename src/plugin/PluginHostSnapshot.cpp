@@ -23,6 +23,16 @@ PluginHostSnapshot PluginHost::Impl::CaptureSnapshot() const {
   return snapshot;
 }
 
+PluginHostSnapshot PluginHost::Impl::CaptureReloadSnapshot(
+    const std::filesystem::path& project_root, const PluginHost::ProjectLocality& locality) const {
+  PluginHostSnapshot snapshot = CaptureSnapshot();
+  snapshot.project_root = project_root.empty() ? std::filesystem::path{} : project_root.lexically_normal();
+  snapshot.project_launcher = locality.launcher.get();
+  snapshot.project_write_gate = locality.write_gate;
+  snapshot.disabled_plugins = disabled_plugins;
+  return snapshot;
+}
+
 std::shared_ptr<const ResolvedPluginSettings> PluginHost::Impl::ResolveSettingsSnapshot() const {
   const bool have_revision = static_cast<bool>(raw_callbacks.settings_revision);
   const std::uint64_t settings_revision = have_revision ? raw_callbacks.settings_revision() : 0;
