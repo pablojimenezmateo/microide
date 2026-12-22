@@ -17,8 +17,22 @@ import dev.pjimenez.microide.ui.theme.Tone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-fun HostTerminal.label(): String =
-    listOfNotNull(cwd.ifEmpty { root }, command.ifEmpty { null }, "ended".takeIf { exited }).joinToString(" · ")
+data class TerminalGroup(val root: String, val rows: List<HostTerminal>)
+
+fun List<HostTerminal>.groupedByRoot(): List<TerminalGroup> =
+    sortedByDescending { it.handle }.groupBy { it.root }.map { (root, rows) -> TerminalGroup(root, rows) }
+
+fun TerminalGroup.heading(): String = root.ifEmpty { "Home" }
+
+fun HostTerminal.label(): String {
+    val where = when {
+        root.isNotEmpty() && cwd == root -> ""
+        root.isNotEmpty() && cwd.startsWith(root.trimEnd('/') + "/") -> cwd.removePrefix(root.trimEnd('/') + "/")
+        else -> cwd
+    }
+    val parts = listOfNotNull(where.ifEmpty { null }, command.ifEmpty { null })
+    return (parts.ifEmpty { listOf("Shell") } + listOfNotNull("ended".takeIf { exited })).joinToString(" · ")
+}
 
 @Composable
 fun HostTerminalList(links: HostLinks, id: String, onOpen: (Long) -> Unit) {
@@ -39,8 +53,11 @@ fun HostTerminalList(links: HostLinks, id: String, onOpen: (Long) -> Unit) {
             if (current.value.rows.isEmpty()) {
                 Line("No terminals are open on this host.", Tone.Muted)
             }
-            for (terminal in current.value.rows) {
-                TextAction(terminal.label()) { onOpen(terminal.handle) }
+            for (group in current.value.rows.groupedByRoot()) {
+                Line(group.heading(), Tone.Muted, small = true)
+                for (terminal in group.rows) {
+                    TextAction(terminal.label()) { onOpen(terminal.handle) }
+                }
             }
             if (!current.value.complete) {
                 Line("The host has more terminals than it lists.", Tone.Muted)

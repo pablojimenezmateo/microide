@@ -50,7 +50,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 ## 4. Terminals (first usable version)
 
 - [ ] 4.1 The terminal list grouped by root, with command, directory, state and who holds it
-  - Narrow path done: a flat list (directory, command, ended), attach with a size claim, leave by detaching. Open: grouping by root and who holds it
+  - Done: attach with a size claim, leave by detaching; the list grouped by root, newest first, each row its directory under the root, its command and whether it ended. Open: who holds it (the device names of 2.4b)
 - [ ] 4.2 The terminal view: snapshot and damage through the bridge, the desktop's font, scrollback paging
 - [ ] 4.3 Input: soft keyboard, the key row with sticky modifiers, hardware keyboard, paste, selection, link taps, font size
 - [x] 4.3a A bell on the visible terminal is one short haptic, no sound; one per bell burst (from ConnectBot's bell routing)
