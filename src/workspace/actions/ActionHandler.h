@@ -1,6 +1,8 @@
 #pragma once
 
+#include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -44,14 +46,25 @@ struct ActionCall {
   ActionCoordinator& coordinator;
 
   ActionOutcome Run(ActionId other, const std::vector<std::string>& other_args) const;
+  ActionOutcome RevealAt(const std::filesystem::path& path, std::size_t line, std::size_t column) const;
 };
 
 using ActionHandler = ActionOutcome (*)(const ActionCall&);
+using ActionHandlerLookup = ActionHandler (*)(ActionId);
 
 template <ActionHandler handler>
 ActionOutcome InProject(const ActionCall& call) {
   return call.context.HasProjectRoot() ? handler(call) : ActionOutcome::Rejected("No active project");
 }
+
+template <typename Step>
+ActionOutcome Try(Step step, std::string_view when_unexplained = {}) {
+  std::string error;
+  const bool ran = step(&error);
+  return ActionOutcome::HandledIf(ran, std::move(error), when_unexplained);
+}
+
+bool PathExists(const std::filesystem::path& path);
 
 template <auto step>
 ActionOutcome Do(const ActionCall& call) {
@@ -60,9 +73,21 @@ ActionOutcome Do(const ActionCall& call) {
 }
 
 ActionHandler CompareActionHandler(ActionId id);
+ActionHandler DebugActionHandler(ActionId id);
+ActionHandler EditActionHandler(ActionId id);
 ActionHandler GitActionHandler(ActionId id);
+ActionHandler GlobalActionHandler(ActionId id);
+ActionHandler InputActionHandler(ActionId id);
+ActionHandler LanguageActionHandler(ActionId id);
 ActionHandler NotesActionHandler(ActionId id);
+ActionHandler ProjectActionHandler(ActionId id);
+ActionHandler RemoteActionHandler(ActionId id);
+ActionHandler SearchActionHandler(ActionId id);
 ActionHandler SidebarActionHandler(ActionId id);
 ActionHandler TabActionHandler(ActionId id);
+ActionHandler TerminalActionHandler(ActionId id);
+
+std::span<const ActionHandlerLookup> ActionHandlerFamilies();
+ActionHandler FindActionHandler(ActionId id);
 
 }

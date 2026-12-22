@@ -306,10 +306,8 @@ find-next, jump-to-bracket) still do not — see TD-2026-08-13-203.
   end-of-line (matching VSCode). Drag continuously rebuilds the box from the fixed
   press anchor to the pointer via `TextViewport::SetBoxSelection`.
 
-**Note:** `WorkspaceEditActionExecutor` currently invokes
-`ToggleLineComment` / `ToggleBlockComment` with fixed `//` and `/*` `*/`
-markers, not the per-language `LanguageContract` line/block fields. Contract
-comment metadata is still used where insertion and pair logic consult it.
+`ToggleLineComment` / `ToggleBlockComment` use the markers of the file's
+`LanguageContract`, and `//` and `/*` `*/` for a language that names none.
 
 ## Snippets
 

@@ -700,6 +700,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/actions/WorkspaceActionCoordinator.cpp
   src/workspace/actions/ActionAvailabilityFacts.cpp
   src/workspace/actions/ActionAvailabilityRules.cpp
+  src/workspace/actions/ActionHandler.cpp
   src/workspace/actions/WorkspaceActionAvailability.cpp
   src/workspace/actions/WorkspaceActionServices.cpp
   src/workspace/actions/WorkspaceActionServicesContextFactory.cpp
@@ -727,6 +728,8 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/registries/WorkspaceCommandRegistry.cpp
   src/workspace/coordinators/WorkspaceCommandLineCoordinator.cpp
   src/workspace/actions/WorkspaceEditActionExecutor.cpp
+  src/workspace/actions/WorkspaceInputActionExecutor.cpp
+  src/workspace/actions/WorkspaceLanguageActionExecutor.cpp
   src/workspace/coordinators/EditorPointerHit.cpp
   src/workspace/coordinators/SelectionAutoscroll.cpp
   src/workspace/coordinators/SelectionGranularity.cpp
@@ -756,6 +759,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/coordinators/WorkspaceTextInputCoordinatorTerminal.cpp
   src/workspace/actions/WorkspaceCompareActionExecutor.cpp
   src/workspace/actions/WorkspaceTabActionExecutor.cpp
+  src/workspace/actions/WorkspaceTerminalActionExecutor.cpp
   src/workspace/services/EditorBlameOverlayService.cpp
   src/workspace/shell/WorkspaceShellCursor.cpp
   src/workspace/coordinators/WorkspaceDiffTabCoordinator.cpp
@@ -1462,6 +1466,7 @@ add_executable(microide_tests
   tests/TestSupportSdl.cpp
   tests/TestSupport.cpp
   tests/support/TestPaths.cpp
+  tests/ActionHandlerTests.cpp
   tests/AssistServiceTests.cpp
   tests/PendingRequestTableTests.cpp
   tests/parity/LoopbackLocality.cpp

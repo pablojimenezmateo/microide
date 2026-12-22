@@ -1,13 +1,13 @@
-diff --git a/src/workspace/actions/WorkspaceDebugActionExecutor.cpp b/src/workspace/actions/WorkspaceDebugActionExecutor.cpp
-index a792c7a02..216443eb8 100644
---- a/src/workspace/actions/WorkspaceDebugActionExecutor.cpp
-+++ b/src/workspace/actions/WorkspaceDebugActionExecutor.cpp
-@@ -37,6 +37,8 @@ std::optional<std::pair<std::filesystem::path, std::size_t>> ParseBreakpointTarg
- ActionCoordinator::DispatchResult ActionCoordinator::ExecuteDebug(ActionId id, const std::vector<std::string>& args,
-                                                                   ActionSource source,
-                                                                   std::string* rejection_feedback) {
+diff --git a/src/editor/EditorViewRenderer.cpp b/src/editor/EditorViewRenderer.cpp
+index 20e71a1b2..f20653e62 100644
+--- a/src/editor/EditorViewRenderer.cpp
++++ b/src/editor/EditorViewRenderer.cpp
+@@ -431,6 +431,8 @@ void EditorViewRenderer::FingerprintRows(const RowsArgs& args,
+ 
+ void EditorViewRenderer::RunRows(SDL_Renderer* renderer, const RowsArgs& args,
+                                  std::vector<EditorRowRecordFingerprint>* fingerprints) const {
 +  (void)0;
 +  (void)0;
-   const auto reject = RejectInto(rejection_feedback);
-   switch (id) {
-     case ActionId::DebugToggleEnabled:
+   const render::TextRenderer& text_renderer = args.text_renderer;
+   const render::Theme& theme = args.theme;
+   TextViewport& viewport = args.viewport;

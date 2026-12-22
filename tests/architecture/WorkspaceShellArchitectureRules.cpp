@@ -717,27 +717,9 @@ RuleResult CheckPersistenceFileIoBoundary(const std::filesystem::path& repo_root
   return result;
 }
 
-namespace {
-
-void AddActionsOfHandlerTables(const std::string& text, std::set<std::string>& handled) {
-  if (text.find("ActionTable<ActionHandler>") == std::string::npos) {
-    return;
-  }
-  const SourcePattern assign_pattern(R"(\bAssign\([^{};]*\{([^}]*)\})");
-  const SourcePattern id_pattern(R"(\bId::(\w+))");
-  for (SourceMatchIterator call(text.begin(), text.end(), assign_pattern), last; call != last; ++call) {
-    const std::string ids = call->str(1);
-    for (SourceMatchIterator id(ids.begin(), ids.end(), id_pattern); id != last; ++id) {
-      handled.insert(id->str(1));
-    }
-  }
-}
-
-}
-
 RuleResult CheckEveryActionIdIsReachable(const std::filesystem::path& repo_root) {
   RuleResult result;
-  result.label = "every ActionId is reachable from a surface AND handled by a dispatch";
+  result.label = "every ActionId is reachable from a surface";
   result.hard_fail = true;
 
   const std::filesystem::path types_header = repo_root / "src/workspace/actions/WorkspaceActionTypes.h";
@@ -793,7 +775,6 @@ RuleResult CheckEveryActionIdIsReachable(const std::filesystem::path& repo_root)
   }
 
   std::set<std::string> produced;
-  std::set<std::string> handled;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src")) {
     if (!entry.is_regular_file()) {
       continue;
@@ -803,7 +784,6 @@ RuleResult CheckEveryActionIdIsReachable(const std::filesystem::path& repo_root)
       continue;
     }
     const std::string text = ReadText(entry.path());
-    AddActionsOfHandlerTables(text, handled);
     if (text.find("ActionId::") == std::string::npos) {
       continue;
     }
@@ -817,22 +797,10 @@ RuleResult CheckEveryActionIdIsReachable(const std::filesystem::path& repo_root)
       const std::size_t line_start = text.rfind('\n', start) + 1;
       const std::string prefix = text.substr(line_start, start - line_start);
       if (Search(prefix, SourcePattern(R"(^\s*case\s*$)"))) {
-        handled.insert(it->str(1));
         continue;
       }
       produced.insert(it->str(1));
     }
-  }
-
-  if (handled.empty()) {
-    result.violations.push_back(Violation{
-        .path = repo_root / "src",
-        .line = 1,
-        .message = "no `case ActionId::` labels found under src/, so the handled half of this "
-                   "rule would pass for every action — repoint the scan rather than leaving it "
-                   "green",
-    });
-    return result;
   }
 
   for (const std::string& name : action_names) {
@@ -844,17 +812,6 @@ RuleResult CheckEveryActionIdIsReachable(const std::filesystem::path& repo_root)
                      " is only ever named in `case` labels — nothing produces it, so it cannot be "
                      "invoked. Give it a command spec, a keybinding, a menu item, or a "
                      "context-menu call site; or delete it if the behavior is not wanted",
-      });
-    }
-    if (handled.count(name) == 0) {
-      result.violations.push_back(Violation{
-          .path = types_header,
-          .line = 1,
-          .message = "ActionId::" + name +
-                     " is produced but never appears as a `case ActionId::" + name +
-                     ":` or in an ActionTable<ActionHandler> — the action can be invoked from the palette, a menu or a key binding "
-                     "and nothing acts on it, silently. Give it a dispatch arm, or delete the "
-                     "surface that offers it",
       });
     }
   }

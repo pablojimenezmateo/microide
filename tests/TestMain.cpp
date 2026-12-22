@@ -19,6 +19,7 @@ void RegisterApplicationTests(std::vector<TestCase>& tests);
 void RegisterAppStartupOptionsTests(std::vector<TestCase>& tests);
 void RegisterCompareReviewTests(std::vector<TestCase>& tests);
 void RegisterBranchReviewStateTests(std::vector<TestCase>& tests);
+void RegisterActionHandlerTests(std::vector<TestCase>& tests);
 void RegisterAssistServiceTests(std::vector<TestCase>& tests);
 void RegisterPendingRequestTableTests(std::vector<TestCase>& tests);
 void RegisterParityTests(std::vector<TestCase>& tests);
@@ -235,6 +236,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterAppStartupOptionsTests(tests);
   RegisterCompareReviewTests(tests);
   RegisterBranchReviewStateTests(tests);
+  RegisterActionHandlerTests(tests);
   RegisterAssistServiceTests(tests);
   RegisterPendingRequestTableTests(tests);
   RegisterParityTests(tests);

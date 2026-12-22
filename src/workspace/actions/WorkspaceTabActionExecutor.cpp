@@ -23,11 +23,6 @@ namespace {
 using Id = ActionId;
 using Outcome = ActionOutcome;
 
-bool PathExistsForOpen(const std::filesystem::path& path) {
-  std::error_code error;
-  return std::filesystem::exists(path, error);
-}
-
 Outcome OpenWithoutAPath(const ActionCall& call) {
   if (call.source == ActionSource::Command) {
     return Outcome::Rejected("open requires a path");
@@ -48,7 +43,7 @@ Outcome Open(const ActionCall& call) {
   if (!context.HasProjectRoot()) {
     return Outcome::Rejected("No active project");
   }
-  if (!PathExistsForOpen(request->path)) {
+  if (!PathExists(request->path)) {
     return Outcome::HandledIf(context.editor_tabs().OpenNewBufferInNewTab(request->path),
                               "Cannot open " + request->path.string());
   }
@@ -112,7 +107,7 @@ Outcome OpenTabs(const ActionCall& call) {
                                                              std::to_string(kMaxOpenTabsPerGroup) + " tabs");
   }
   for (const std::filesystem::path& path : request.paths) {
-    const bool opened = PathExistsForOpen(path) ? context.OpenPathInNewTab(path)
+    const bool opened = PathExists(path) ? context.OpenPathInNewTab(path)
                                                 : context.editor_tabs().OpenNewBufferInNewTab(path);
     if (!opened) {
       return Outcome::Rejected("Failed to open file in a new tab: " + path.string());
@@ -162,8 +157,7 @@ Outcome Navigate(const ActionCall& call) {
   if (!target.has_value()) {
     return Outcome::Rejected(back ? "Nothing to go back to" : "Nothing to go forward to");
   }
-  return call.Run(Id::Reveal, {target->path.string(),
-                               std::to_string(target->line + 1) + ":" + std::to_string(target->column + 1)});
+  return call.RevealAt(target->path, target->line, target->column);
 }
 
 std::string SuggestedSavePath(const std::filesystem::path& path, const std::filesystem::path& root) {

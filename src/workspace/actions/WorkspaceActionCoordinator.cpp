@@ -4,7 +4,6 @@
 #include "workspace/actions/ActionHandler.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
 
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -42,65 +41,13 @@ bool ActionCoordinator::Execute(ActionId id,
     }
   }
 
-  for (const auto find_handler : {CompareActionHandler, GitActionHandler, NotesActionHandler, SidebarActionHandler,
-                                  TabActionHandler}) {
-    if (const ActionHandler handler = find_handler(id); handler != nullptr) {
-      ActionOutcome outcome = handler(ActionCall{
-          .id = id, .args = args, .source = source, .context = context_, .coordinator = *this});
-      return outcome.handled() || Reject(source, outcome.TakeRejection());
-    }
+  ActionOutcome outcome = FindActionHandler(id)(
+      ActionCall{.id = id, .args = args, .source = source, .context = context_, .coordinator = *this});
+  if (outcome.handled()) {
+    return true;
   }
-
-  std::string rejection_feedback;
-  const auto dispatch_result = [&](DispatchResult result) -> std::optional<bool> {
-    switch (result) {
-      case DispatchResult::Unhandled:
-        return std::nullopt;
-      case DispatchResult::Handled:
-        return true;
-      case DispatchResult::Rejected:
-        return Reject(source, std::move(rejection_feedback));
-    }
-    return std::nullopt;
-  };
-
-  if (const auto handled =
-          dispatch_result(ExecuteProject(id, args, source, &rejection_feedback));
-      handled.has_value()) {
-    return *handled;
-  }
-  if (const auto handled =
-          dispatch_result(ExecuteSearch(id, args, source, &rejection_feedback));
-      handled.has_value()) {
-    return *handled;
-  }
-  if (const auto handled =
-          dispatch_result(ExecuteEdit(id, args, source, &rejection_feedback));
-      handled.has_value()) {
-    return *handled;
-  }
-  if (const auto handled = dispatch_result(ExecuteRemote(id, args, source, &rejection_feedback)); handled.has_value()) {
-    return *handled;
-  }
-  if (const auto handled = dispatch_result(ExecuteDebug(id, args, source, &rejection_feedback)); handled.has_value()) {
-    return *handled;
-  }
-  if (const auto handled =
-          dispatch_result(ExecuteGlobal(id, args, source, &rejection_feedback));
-      handled.has_value()) {
-    return *handled;
-  }
-
-  return true;
-}
-
-bool ActionCoordinator::Reject(ActionSource source, std::string feedback) {
   context_.NoteActionRejected();
-  return context_.RejectAction(source, std::move(feedback));
-}
-
-ActionOutcome ActionCall::Run(ActionId other, const std::vector<std::string>& other_args) const {
-  return ActionOutcome::HandledIf(coordinator.Execute(other, other_args, source), "");
+  return context_.RejectAction(source, outcome.TakeRejection());
 }
 
 }

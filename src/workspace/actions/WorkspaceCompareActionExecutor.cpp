@@ -1,11 +1,13 @@
 #include "workspace/actions/ActionHandler.h"
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <utility>
 
 #include "workspace/WorkspaceCommandParsing.h"
 #include "workspace/actions/ActionTable.h"
+#include "workspace/actions/WorkspaceActionRequests.h"
 
 namespace microide::workspace {
 
@@ -62,9 +64,89 @@ Outcome EditReviewNote(const ActionCall& call) {
   return Outcome::Handled();
 }
 
+Outcome PickRevision(const ActionCall& call) {
+  const CompareRequest request = BuildCompareRequest(call.args, call.context.ProjectRoot());
+  const std::filesystem::path path = call.context.ResolveComparePath(request.path, call.source);
+  if (path.empty()) {
+    return Outcome::Rejected("No file selected for compare");
+  }
+  if (!PathExists(path)) {
+    return Outcome::Rejected("Compare path does not exist: " + path.string());
+  }
+  call.context.OpenComparePickerForPath(path, request.commit_spec);
+  return Outcome::Handled();
+}
+
+Outcome CompareWithHead(const ActionCall& call) {
+  const std::filesystem::path path = call.context.ResolveTreeActionPath(call.source);
+  if (path.empty()) {
+    return Outcome::Rejected("No file selected for compare-head");
+  }
+  if (!PathExists(path)) {
+    return Outcome::Rejected("Compare path does not exist: " + path.string());
+  }
+  call.context.OpenHeadComparison(path);
+  return Outcome::Handled();
+}
+
+Outcome CompareTwoFiles(const ActionCall& call) {
+  const std::optional<CompareFilesRequest> request = BuildCompareFilesRequest(
+      call.args, call.context.HasProjectRoot() ? call.context.ProjectRoot() : std::filesystem::path{});
+  return request.has_value()
+             ? Outcome::HandledUnless(call.context.CompareFiles(request->left_path, request->right_path))
+             : Outcome::Rejected("compare-files requires exactly two paths: <left> <right>");
+}
+
+template <std::string (WorkspaceActionContext::*compare)(ActionSource)>
+Outcome CompareSelection(const ActionCall& call) {
+  return Outcome::HandledUnless((call.context.*compare)(call.source));
+}
+
+Outcome OpenMerge(const ActionCall& call) {
+  const std::optional<MergeRequest> request = BuildMergeRequest(call.args, call.context.ProjectRoot());
+  if (!request.has_value()) {
+    return Outcome::Rejected("merge requires base, incoming, current, and optional output paths");
+  }
+  if (!PathExists(request->base_path) || !PathExists(request->incoming_path) || !PathExists(request->current_path)) {
+    return Outcome::Rejected("merge requires existing base, incoming, and current files");
+  }
+  call.context.OpenMergeEditor(request->base_path, request->incoming_path, request->current_path,
+                               request->output_path);
+  return Outcome::Handled();
+}
+
+Outcome Opened(const ReviewOpenOutcome& outcome) { return Outcome::HandledIf(outcome.ok, outcome.message); }
+
+template <ReviewOpenOutcome (WorkspaceActionContext::*open)()>
+Outcome OpenReview(const ActionCall& call) {
+  return Opened((call.context.*open)());
+}
+
+template <auto open>
+Outcome OpenReviewOf(const ActionCall& call) {
+  return Opened((call.context.*open)(call.args.empty() ? std::string{} : call.args.front()));
+}
+
+consteval void AddOpeners(ActionTable<ActionHandler>& table) {
+  using Context = WorkspaceActionContext;
+  table.Assign(InProject<PickRevision>, {Id::Compare});
+  table.Assign(InProject<CompareWithHead>, {Id::CompareHead});
+  table.Assign(CompareTwoFiles, {Id::CompareFiles});
+  table.Assign(CompareSelection<&Context::SelectForCompare>, {Id::SelectForCompare});
+  table.Assign(CompareSelection<&Context::CompareWithSelected>, {Id::CompareWithSelected});
+  table.Assign(CompareSelection<&Context::CompareWithClipboard>, {Id::CompareWithClipboard});
+  table.Assign(InProject<OpenMerge>, {Id::Merge});
+  table.Assign(InProject<OpenReview<&Context::ReviewConflicts>>, {Id::ReviewConflicts});
+  table.Assign(InProject<OpenReviewOf<&Context::ReviewBranch>>, {Id::ReviewBranch});
+  table.Assign(InProject<OpenReviewOf<&Context::ReviewCommit>>, {Id::ReviewCommit});
+  table.Assign(InProject<OpenReview<&Context::ReviewCheckpoint>>, {Id::ReviewCheckpoint});
+  table.Assign(InProject<OpenReview<&Context::MarkReviewCheckpoint>>, {Id::ReviewCheckpointMark});
+}
+
 constexpr ActionTable<ActionHandler> kHandlers = [] {
   using Context = WorkspaceActionContext;
   ActionTable<ActionHandler> table;
+  AddOpeners(table);
   table.Assign(ApplyToSelectedRanges<GitRangeVerb::Stage>, {Id::GitStageSelectedRanges});
   table.Assign(ApplyToSelectedRanges<GitRangeVerb::Unstage>, {Id::GitUnstageSelectedRanges});
   table.Assign(ApplyToSelectedRanges<GitRangeVerb::Revert>, {Id::GitRevertSelectedRanges});

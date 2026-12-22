@@ -1709,7 +1709,8 @@ reach. Found four shipped-but-unreachable features, including
 command or keybinding produced it) and two `DebugBreakpointEdit*` modifiers
 (hit-count breakpoints and logpoints implemented end to end, but the gutter menu
 only offered "Set Condition…"). Now guarded for actions by
-`CheckEveryActionIdIsReachable`.
+`CheckEveryActionIdIsReachable`; the other half, an action nothing handles, by the
+test `ActionHandler/EveryActionHasExactlyOneHandler`, which asks the handler tables.
 
 *Struct fields whose identifier appears only at the declaration.* Found
 `GitRepositoryState::operation_state` (written by nothing — the merge resolver's

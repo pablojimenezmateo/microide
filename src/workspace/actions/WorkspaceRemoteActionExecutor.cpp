@@ -1,342 +1,327 @@
-#include "workspace/actions/WorkspaceActionCoordinator.h"
+#include "workspace/actions/ActionHandler.h"
 
+#include <cstdint>
+#include <filesystem>
+#include <optional>
 #include <string>
-#include <utility>
+#include <string_view>
 #include <vector>
 
 #include "util/Parse.h"
+#include "workspace/actions/ActionTable.h"
 #include "workspace/services/NotesSyncService.h"
 #include "workspace/services/RemoteHostService.h"
 
 namespace microide::workspace {
 
-ActionCoordinator::DispatchResult ActionCoordinator::ExecuteRemote(ActionId id, const std::vector<std::string>& args,
-                                                                   ActionSource ,
-                                                                   std::string* rejection_feedback) {
-  const auto reject = RejectInto(rejection_feedback);
-  switch (id) {
-    case ActionId::RemoteOpenLocalTerminal:
-    case ActionId::RemoteOpenFolder:
-    case ActionId::RemoteResolveConflict:
-    case ActionId::RemoteResolveAllConflicts:
-    case ActionId::RemoteBlockedSave:
-    case ActionId::RemoteShowConflicts:
-    case ActionId::RemoteShowLog:
-    case ActionId::RemoteShowStatus:
-    case ActionId::RemoteStopServer:
-    case ActionId::RemoteRestartServer:
-    case ActionId::RemoteAttachHostTerminals:
-    case ActionId::RemoteCloseHostTerminals:
-    case ActionId::RemoteEndHostProcess:
-    case ActionId::RemoteDisconnect:
-    case ActionId::RemoteReconnect:
-    case ActionId::RemoteSignIn:
-    case ActionId::RemoteRemoveMirror:
-    case ActionId::RemoteCopyCommand:
-    case ActionId::RemoteShowHostChanges:
-    case ActionId::RemoteClearHostChanges:
-    case ActionId::RemoteFileHistory:
-    case ActionId::RemoteOpenOfferedSession:
-    case ActionId::RemoteApplyHeldDeletes:
-    case ActionId::RemoteForwardPort:
-    case ActionId::RemoteUnforwardPort: {
-      RemoteHostService* hosts = context_.RemoteHosts();
-      if (hosts == nullptr) {
-        return reject("Remote hosts are not available here");
-      }
-      const auto host_arg = [&]() -> std::string { return args.empty() ? hosts->SoleHost() : args[0]; };
-      const auto bring_remote_project_forward = [&](std::filesystem::path& root) -> std::string {
-        root = args.empty() ? context_.ProjectRoot() : std::filesystem::path(args[0]);
-        if (!hosts->IsRemoteProject(root)) {
-          return args.empty() ? "The active project is not a remote project"
-                              : root.string() + " is not an open remote project";
-        }
-        if (root != context_.ProjectRoot() && !context_.OpenProject(root, true, true)) {
-          return "Cannot bring " + root.string() + " forward";
-        }
-        return {};
-      };
-      switch (id) {
-        case ActionId::RemoteOpenLocalTerminal:
-          if (!hosts->IsRemoteProject(context_.ProjectRoot())) {
-            return reject("The active project is not a remote project: Terminal > New is local here");
-          }
-          if (!hosts->OpenLocalTerminal()) {
-            return reject("Cannot open a local terminal");
-          }
-          return DispatchResult::Handled;
-        case ActionId::RemoteOpenFolder: {
-          if (args.empty()) {
-            context_.OpenRemoteHostPrompt();
-            return DispatchResult::Handled;
-          }
-          std::string error;
-          const std::optional<std::filesystem::path> tree = hosts->PrepareRemoteFolder(args[0], &error);
-          if (!tree.has_value()) {
-            return reject("Cannot open \"" + args[0] + "\": " + error);
-          }
-          if (!context_.OpenProject(*tree, true, true)) {
-            return reject("Cannot open the mirror of \"" + args[0] + "\"");
-          }
-          return DispatchResult::Handled;
-        }
-        case ActionId::RemoteResolveConflict: {
-          if (args.size() < 2 ||
-              (args[1] != "local" && args[1] != "remote" && args[1] != "compare" && args[1] != "merge")) {
-            return reject("usage: remote-resolve <path> <local|remote|compare|merge>");
-          }
-          const bool known = args[1] == "compare" ? hosts->CompareConflict(args[0])
-                             : args[1] == "merge" ? hosts->MergeConflict(args[0])
-                                                  : hosts->ResolveConflict(args[0], args[1] == "local");
-          if (!known) {
-            return reject("\"" + args[0] + "\" is not a conflict in a remote project");
-          }
-          return DispatchResult::Handled;
-        }
-        case ActionId::RemoteResolveAllConflicts: {
-          const std::string& mode = args.empty() ? std::string() : args.back();
-          if (args.empty() || args.size() > 2 || (mode != "local" && mode != "remote")) {
-            return reject("usage: remote-resolve-all [root] <local|remote>");
-          }
-          if (args.size() == 1 && !context_.HasProjectRoot()) {
-            return reject("No active project");
-          }
-          const std::filesystem::path root = args.size() == 2 ? std::filesystem::path(args[0]) : context_.ProjectRoot();
-          if (!hosts->ResolveAllConflicts(root, mode == "local")) {
-            return reject("No conflicts in " + root.string());
-          }
-          return DispatchResult::Handled;
-        }
-        case ActionId::RemoteBlockedSave: {
-          if (args.size() != 2 || (args[1] != "retry" && args[1] != "replace")) {
-            return reject("usage: remote-blocked <path|root> <retry|replace>");
-          }
-          if (!hosts->SettleBlockedSaves(args[0], args[1] == "replace") &&
-              !context_.notes_sync().SettleBlockedSaves(args[0], args[1] == "replace")) {
-            return reject("No save refused by the host at \"" + args[0] + "\"");
-          }
-          return DispatchResult::Handled;
-        }
-        case ActionId::RemoteShowConflicts: {
-          std::filesystem::path root;
-          if (std::string refusal = bring_remote_project_forward(root); !refusal.empty()) {
-            return reject(std::move(refusal));
-          }
-          const SidebarViewSpec* view = FindBuiltinSidebarView(SidebarMode::Conflicts);
-          if (view == nullptr ||
-              !context_.ShowSidebarView(SidebarViewInfo{.id = view->id, .label = view->label, .mode = view->mode}, {},
-                                        {})) {
-            return reject("Cannot show the Conflicts view");
-          }
-          return DispatchResult::Handled;
-        }
-        case ActionId::RemoteShowLog: {
-          const std::string host = host_arg();
-          if (host.empty() || !hosts->ShowLog(host)) {
-            return reject(host.empty() ? "usage: remote-show-log <host>" : "Not connected to \"" + host + "\"");
-          }
-          return DispatchResult::Handled;
-        }
-        case ActionId::RemoteShowStatus: {
-          std::string host = args.empty() ? hosts->HostOfProject(context_.ProjectRoot()) : args[0];
-          if (host.empty()) {
-            host = hosts->SoleHost();
-          }
-          if (host.empty() || !hosts->ShowHost(host)) {
-            return reject(host.empty() ? "usage: remote-status <host>" : "No remote host \"" + host + "\"");
-          }
-          const SidebarViewSpec* view = FindBuiltinSidebarView(SidebarMode::Host);
-          if (view == nullptr ||
-              !context_.ShowSidebarView(SidebarViewInfo{.id = view->id, .label = view->label, .mode = view->mode}, {},
-                                        {})) {
-            return reject("Cannot show the Host view");
-          }
-          context_.SetCommandFeedback(hosts->StatusText());
-          return DispatchResult::Handled;
-        }
-        case ActionId::RemoteEndHostProcess: {
-          const std::optional<std::int64_t> handle = args.size() == 2 ? util::ParseInt64(args[1]) : std::nullopt;
-          if (!handle.has_value() || *handle <= 0) {
-            return reject("usage: remote-end-process <host> <handle>");
-          }
-          if (!hosts->EndHostProcess(args[0], static_cast<std::uint64_t>(*handle))) {
-            return reject("No remote host \"" + args[0] + "\"");
-          }
-          return DispatchResult::Handled;
-        }
-        case ActionId::RemoteStopServer:
-        case ActionId::RemoteRestartServer: {
-          const bool restart = id == ActionId::RemoteRestartServer;
-          const std::string host = host_arg();
-          const std::optional<ServerStopRequest> request = host.empty() ? std::nullopt : hosts->ServerStop(host, restart);
-          if (!request.has_value()) {
-            return reject(host.empty() ? std::string(restart ? "usage: remote-restart-server <host>"
-                                                             : "usage: remote-stop-server <host>")
-                                       : "No remote host \"" + host + "\"");
-          }
-          const std::optional<ServerEnds> ends = hosts->LiveServerEnds(host);
-          if (ends.has_value() && ends->nothing()) {
-            (void)hosts->StopServer(host, restart);
-            return DispatchResult::Handled;
-          }
-          context_.OpenServerStopPrompt(*request, ServerStopBody(*request, ends));
-          if (!ends.has_value()) {
-            hosts->AskServerStatus(host);
-          }
-          return DispatchResult::Handled;
-        }
-        case ActionId::RemoteAttachHostTerminals:
-        case ActionId::RemoteCloseHostTerminals: {
-          const bool attach = id == ActionId::RemoteAttachHostTerminals;
-          std::vector<std::uint64_t> handles;
-          for (std::size_t i = 1; i < args.size(); ++i) {
-            const std::optional<std::int64_t> handle = util::ParseInt64(args[i]);
-            if (!handle.has_value() || *handle <= 0) {
-              return reject("Not a terminal handle: \"" + args[i] + "\"");
-            }
-            handles.push_back(static_cast<std::uint64_t>(*handle));
-          }
-          if (handles.empty()) {
-            return reject(attach ? "usage: remote-attach-terminals <host> <handle>..."
-                                 : "usage: remote-close-terminals <host> <handle>...");
-          }
-          std::string error;
-          if (attach ? !hosts->AttachHostTerminals(context_.ProjectRoot(), args[0], handles, &error)
-                     : !hosts->CloseHostTerminals(args[0], handles)) {
-            return reject(attach ? error : "No remote host \"" + args[0] + "\"");
-          }
-          return DispatchResult::Handled;
-        }
-        case ActionId::RemoteDisconnect:
-          hosts->Disconnect(args.empty() ? std::string_view() : std::string_view(args[0]));
-          return DispatchResult::Handled;
-        case ActionId::RemoteReconnect: {
-          const std::string host = host_arg();
-          if (host.empty() || !hosts->Reconnect(host)) {
-            return reject(host.empty() ? "usage: remote-reconnect <host>" : "No remote host \"" + host + "\"");
-          }
-          return DispatchResult::Handled;
-        }
-        case ActionId::RemoteSignIn: {
-          const std::string_view host = args.empty() ? std::string_view() : std::string_view(args[0]);
-          if (!hosts->AwaitsSignIn(host)) {
-            return reject("No host is waiting for a sign-in");
-          }
-          return hosts->ShowSignInTerminal(host) ? DispatchResult::Handled : reject("");
-        }
-        case ActionId::RemoteCopyCommand: {
-          if (args.size() < 2) {
-            return reject("usage: remote-copy-command <host> <ssh|install|linger>");
-          }
-          const std::optional<std::string> text = hosts->CommandText(args[0], args[1]);
-          if (!text.has_value() || !context_.WriteClipboardText(*text)) {
-            return reject("No remote host \"" + args[0] + "\"");
-          }
-          context_.Notify(NotificationService::Tone::Info, "Copied: " + *text);
-          return DispatchResult::Handled;
-        }
-        case ActionId::RemoteForwardPort:
-        case ActionId::RemoteUnforwardPort: {
-          const bool forward = id == ActionId::RemoteForwardPort;
-          const std::optional<int> port = args.empty() ? std::nullopt : util::ParseInt(args[0]);
-          if (!port.has_value() || *port < 1 || *port > 65535) {
-            return reject(forward ? "usage: remote-forward-port <port> [host]"
-                                  : "usage: remote-unforward-port <port> [host]");
-          }
-          std::string host = args.size() > 1 ? args[1] : hosts->HostOfProject(context_.ProjectRoot());
-          if (host.empty()) {
-            host = hosts->SoleHost();
-          }
-          const auto port_number = static_cast<std::uint16_t>(*port);
-          if (host.empty() &&
-              context_.OpenHostPick(
-                  forward ? "Forward Port " + std::to_string(*port) + " on"
-                          : "Stop Forwarding Port " + std::to_string(*port) + " on",
-                  std::string(forward ? "remote-forward-port " : "remote-unforward-port ") + std::to_string(*port))) {
-            return DispatchResult::Handled;
-          }
-          if (host.empty() ||
-              !(forward ? hosts->ForwardPort(host, port_number) : hosts->CancelForward(host, port_number))) {
-            return reject(host.empty() ? "Name the host: remote-" + std::string(forward ? "" : "un") +
-                                             "forward-port <port> <host>"
-                                       : "No remote host \"" + host + "\"");
-          }
-          return DispatchResult::Handled;
-        }
-        case ActionId::RemoteRemoveMirror: {
-          if (args.empty()) {
-            return reject("usage: remote-remove-mirror <root> [discard]");
-          }
-          const bool discard = args.size() > 1 && args[1] == "discard";
-          std::string error;
-          if (!hosts->RemoveMirror(std::filesystem::path(args[0]), discard, &error)) {
-            return reject(error);
-          }
-          return DispatchResult::Handled;
-        }
-        case ActionId::RemoteApplyHeldDeletes: {
-          if (args.empty() && !context_.HasProjectRoot()) {
-            return reject("No active project");
-          }
-          const std::filesystem::path root = args.empty() ? context_.ProjectRoot() : std::filesystem::path(args[0]);
-          if (!hosts->ApplyHeldDeletes(root)) {
-            return reject("No held deletes in " + root.string());
-          }
-          return DispatchResult::Handled;
-        }
-        case ActionId::RemoteOpenOfferedSession: {
-          std::filesystem::path root;
-          if (std::string refusal = bring_remote_project_forward(root); !refusal.empty()) {
-            return reject(std::move(refusal));
-          }
-          if (!hosts->OpenOfferedSession(root)) {
-            return reject("No other machine has left files open for this project");
-          }
-          return DispatchResult::Handled;
-        }
-        case ActionId::RemoteFileHistory: {
-          const std::filesystem::path root = context_.ProjectRoot();
-          const std::filesystem::path path = context_.ActiveTabPath();
-          if (!hosts->IsRemoteProject(root) || path.empty()) {
-            return reject("File History is for a file of a remote project");
-          }
-          if (!args.empty()) {
-            if (!hosts->OpenFileVersion(root, path, args[0])) {
-              return reject("No such earlier version of " + path.filename().string());
-            }
-            return DispatchResult::Handled;
-          }
-          if (!context_.OpenFileHistoryPick(hosts->FileVersions(root, path), path.filename().string())) {
-            return reject("No earlier version of " + path.filename().string() +
-                          " is kept here: the host has not replaced it since this mirror was made");
-          }
-          return DispatchResult::Handled;
-        }
-        case ActionId::RemoteShowHostChanges:
-        case ActionId::RemoteClearHostChanges: {
-          std::filesystem::path root;
-          if (std::string refusal = bring_remote_project_forward(root); !refusal.empty()) {
-            return reject(std::move(refusal));
-          }
-          if (id == ActionId::RemoteClearHostChanges) {
-            hosts->ClearHostChanges(root);
-            return DispatchResult::Handled;
-          }
-          const SidebarViewSpec* view = FindBuiltinSidebarView(SidebarMode::HostChanges);
-          if (view == nullptr ||
-              !context_.ShowSidebarView(SidebarViewInfo{.id = view->id, .label = view->label, .mode = view->mode}, {},
-                                        {})) {
-            return reject("Cannot show Changed on Host");
-          }
-          return DispatchResult::Handled;
-        }
-        default:
-          return reject("unreachable");
-      }
-    }
-    default:
-      return DispatchResult::Unhandled;
-  }
+namespace {
+
+using Id = ActionId;
+using Outcome = ActionOutcome;
+
+using Hosts = RemoteHostService;
+
+template <Outcome (*handler)(const ActionCall&, Hosts&)>
+Outcome WithHosts(const ActionCall& call) {
+  Hosts* hosts = call.context.RemoteHosts();
+  return hosts != nullptr ? handler(call, *hosts) : Outcome::Rejected("Remote hosts are not available here");
 }
+
+std::string NamedOrSoleHost(const ActionCall& call, const Hosts& hosts) {
+  return call.args.empty() ? hosts.SoleHost() : call.args[0];
+}
+
+std::string NamedOrProjectHost(const ActionCall& call, const Hosts& hosts, std::size_t at) {
+  std::string host = call.args.size() > at ? call.args[at] : hosts.HostOfProject(call.context.ProjectRoot());
+  return host.empty() ? hosts.SoleHost() : host;
+}
+
+Outcome OnAHost(bool ran, const std::string& host, std::string_view usage) {
+  return Outcome::HandledIf(ran, host.empty() ? "usage: " + std::string(usage) : "No remote host \"" + host + "\"");
+}
+
+std::optional<std::uint64_t> Handle(const std::string& text) {
+  const std::optional<std::int64_t> handle = util::ParseInt64(text);
+  return handle.has_value() && *handle > 0 ? std::optional(static_cast<std::uint64_t>(*handle)) : std::nullopt;
+}
+
+Outcome ShowView(const ActionCall& call, SidebarMode mode, std::string_view why) {
+  const SidebarViewSpec* view = FindBuiltinSidebarView(mode);
+  return Outcome::HandledIf(
+      view != nullptr && call.context.ShowSidebarView(
+                             SidebarViewInfo{.id = view->id, .label = view->label, .mode = view->mode}, {}, {}),
+      why);
+}
+
+template <Outcome (*handler)(const ActionCall&, Hosts&, const std::filesystem::path& root)>
+Outcome InRemoteProject(const ActionCall& call, Hosts& hosts) {
+  const std::filesystem::path root =
+      call.args.empty() ? call.context.ProjectRoot() : std::filesystem::path(call.args[0]);
+  if (!hosts.IsRemoteProject(root)) {
+    return Outcome::Rejected(call.args.empty() ? "The active project is not a remote project"
+                                               : root.string() + " is not an open remote project");
+  }
+  if (root != call.context.ProjectRoot() && !call.context.OpenProject(root, true, true)) {
+    return Outcome::Rejected("Cannot bring " + root.string() + " forward");
+  }
+  return handler(call, hosts, root);
+}
+
+Outcome OpenLocalTerminal(const ActionCall& call, Hosts& hosts) {
+  if (!hosts.IsRemoteProject(call.context.ProjectRoot())) {
+    return Outcome::Rejected("The active project is not a remote project: Terminal > New is local here");
+  }
+  return Outcome::HandledIf(hosts.OpenLocalTerminal(), "Cannot open a local terminal");
+}
+
+Outcome OpenFolder(const ActionCall& call, Hosts& hosts) {
+  if (call.args.empty()) {
+    call.context.OpenRemoteHostPrompt();
+    return Outcome::Handled();
+  }
+  std::string error;
+  const std::optional<std::filesystem::path> tree = hosts.PrepareRemoteFolder(call.args[0], &error);
+  if (!tree.has_value()) {
+    return Outcome::Rejected("Cannot open \"" + call.args[0] + "\": " + error);
+  }
+  return Outcome::HandledIf(call.context.OpenProject(*tree, true, true),
+                            "Cannot open the mirror of \"" + call.args[0] + "\"");
+}
+
+Outcome ResolveConflict(const ActionCall& call, Hosts& hosts) {
+  const std::string how = call.args.size() < 2 ? std::string() : call.args[1];
+  bool known = false;
+  if (how == "compare") {
+    known = hosts.CompareConflict(call.args[0]);
+  } else if (how == "merge") {
+    known = hosts.MergeConflict(call.args[0]);
+  } else if (how == "local" || how == "remote") {
+    known = hosts.ResolveConflict(call.args[0], how == "local");
+  } else {
+    return Outcome::Rejected("usage: remote-resolve <path> <local|remote|compare|merge>");
+  }
+  return Outcome::HandledIf(known, "\"" + call.args[0] + "\" is not a conflict in a remote project");
+}
+
+Outcome ResolveAllConflicts(const ActionCall& call, Hosts& hosts) {
+  const std::string mode = call.args.empty() ? std::string() : call.args.back();
+  if (call.args.size() > 2 || (mode != "local" && mode != "remote")) {
+    return Outcome::Rejected("usage: remote-resolve-all [root] <local|remote>");
+  }
+  if (call.args.size() == 1 && !call.context.HasProjectRoot()) {
+    return Outcome::Rejected("No active project");
+  }
+  const std::filesystem::path root =
+      call.args.size() == 2 ? std::filesystem::path(call.args[0]) : call.context.ProjectRoot();
+  return Outcome::HandledIf(hosts.ResolveAllConflicts(root, mode == "local"), "No conflicts in " + root.string());
+}
+
+Outcome SettleBlockedSave(const ActionCall& call, Hosts& hosts) {
+  if (call.args.size() != 2 || (call.args[1] != "retry" && call.args[1] != "replace")) {
+    return Outcome::Rejected("usage: remote-blocked <path|root> <retry|replace>");
+  }
+  const bool replace = call.args[1] == "replace";
+  return Outcome::HandledIf(hosts.SettleBlockedSaves(call.args[0], replace) ||
+                                call.context.notes_sync().SettleBlockedSaves(call.args[0], replace),
+                            "No save refused by the host at \"" + call.args[0] + "\"");
+}
+
+Outcome ShowConflicts(const ActionCall& call, Hosts&, const std::filesystem::path&) {
+  return ShowView(call, SidebarMode::Conflicts, "Cannot show the Conflicts view");
+}
+
+Outcome ShowLog(const ActionCall& call, Hosts& hosts) {
+  const std::string host = NamedOrSoleHost(call, hosts);
+  return Outcome::HandledIf(!host.empty() && hosts.ShowLog(host),
+                            host.empty() ? "usage: remote-show-log <host>" : "Not connected to \"" + host + "\"");
+}
+
+Outcome ShowStatus(const ActionCall& call, Hosts& hosts) {
+  const std::string host = NamedOrProjectHost(call, hosts, 0);
+  if (host.empty() || !hosts.ShowHost(host)) {
+    return OnAHost(false, host, "remote-status <host>");
+  }
+  Outcome shown = ShowView(call, SidebarMode::Host, "Cannot show the Host view");
+  if (shown.handled()) {
+    call.context.SetCommandFeedback(hosts.StatusText());
+  }
+  return shown;
+}
+
+Outcome EndProcess(const ActionCall& call, Hosts& hosts) {
+  const std::optional<std::uint64_t> handle = call.args.size() == 2 ? Handle(call.args[1]) : std::nullopt;
+  if (!handle.has_value()) {
+    return Outcome::Rejected("usage: remote-end-process <host> <handle>");
+  }
+  return Outcome::HandledIf(hosts.EndHostProcess(call.args[0], *handle),
+                            "No remote host \"" + call.args[0] + "\"");
+}
+
+Outcome StopServer(const ActionCall& call, Hosts& hosts) {
+  const bool restart = call.id == Id::RemoteRestartServer;
+  const std::string host = NamedOrSoleHost(call, hosts);
+  const std::optional<ServerStopRequest> request = host.empty() ? std::nullopt : hosts.ServerStop(host, restart);
+  if (!request.has_value()) {
+    return OnAHost(false, host, restart ? "remote-restart-server <host>" : "remote-stop-server <host>");
+  }
+  const std::optional<ServerEnds> ends = hosts.LiveServerEnds(host);
+  if (ends.has_value() && ends->nothing()) {
+    (void)hosts.StopServer(host, restart);
+    return Outcome::Handled();
+  }
+  call.context.OpenServerStopPrompt(*request, ServerStopBody(*request, ends));
+  if (!ends.has_value()) {
+    hosts.AskServerStatus(host);
+  }
+  return Outcome::Handled();
+}
+
+Outcome TakeHostTerminals(const ActionCall& call, Hosts& hosts) {
+  const bool attach = call.id == Id::RemoteAttachHostTerminals;
+  std::vector<std::uint64_t> handles;
+  for (std::size_t i = 1; i < call.args.size(); ++i) {
+    const std::optional<std::uint64_t> handle = Handle(call.args[i]);
+    if (!handle.has_value()) {
+      return Outcome::Rejected("Not a terminal handle: \"" + call.args[i] + "\"");
+    }
+    handles.push_back(*handle);
+  }
+  if (handles.empty()) {
+    return Outcome::Rejected(attach ? "usage: remote-attach-terminals <host> <handle>..."
+                                    : "usage: remote-close-terminals <host> <handle>...");
+  }
+  if (!attach) {
+    return Outcome::HandledIf(hosts.CloseHostTerminals(call.args[0], handles),
+                              "No remote host \"" + call.args[0] + "\"");
+  }
+  return Try([&](std::string* error) {
+    return hosts.AttachHostTerminals(call.context.ProjectRoot(), call.args[0], handles, error);
+  });
+}
+
+Outcome Disconnect(const ActionCall& call, Hosts& hosts) {
+  hosts.Disconnect(call.args.empty() ? std::string_view() : std::string_view(call.args[0]));
+  return Outcome::Handled();
+}
+
+Outcome Reconnect(const ActionCall& call, Hosts& hosts) {
+  const std::string host = NamedOrSoleHost(call, hosts);
+  return OnAHost(!host.empty() && hosts.Reconnect(host), host, "remote-reconnect <host>");
+}
+
+Outcome SignIn(const ActionCall& call, Hosts& hosts) {
+  const std::string_view host = call.args.empty() ? std::string_view() : std::string_view(call.args[0]);
+  if (!hosts.AwaitsSignIn(host)) {
+    return Outcome::Rejected("No host is waiting for a sign-in");
+  }
+  return Outcome::HandledIf(hosts.ShowSignInTerminal(host), "");
+}
+
+Outcome CopyCommand(const ActionCall& call, Hosts& hosts) {
+  if (call.args.size() < 2) {
+    return Outcome::Rejected("usage: remote-copy-command <host> <ssh|install|linger>");
+  }
+  const std::optional<std::string> text = hosts.CommandText(call.args[0], call.args[1]);
+  if (!text.has_value() || !call.context.WriteClipboardText(*text)) {
+    return Outcome::Rejected("No remote host \"" + call.args[0] + "\"");
+  }
+  call.context.Notify(NotificationService::Tone::Info, "Copied: " + *text);
+  return Outcome::Handled();
+}
+
+Outcome ChangePortForward(const ActionCall& call, Hosts& hosts) {
+  const bool forward = call.id == Id::RemoteForwardPort;
+  const std::string command = forward ? "remote-forward-port " : "remote-unforward-port ";
+  const std::optional<int> port = call.args.empty() ? std::nullopt : util::ParseInt(call.args[0]);
+  if (!port.has_value() || *port < 1 || *port > 65535) {
+    return Outcome::Rejected("usage: " + command + "<port> [host]");
+  }
+  const std::string number = std::to_string(*port);
+  const std::string host = NamedOrProjectHost(call, hosts, 1);
+  if (host.empty()) {
+    const std::string title = (forward ? "Forward Port " : "Stop Forwarding Port ") + number + " on";
+    return Outcome::HandledIf(call.context.OpenHostPick(title, command + number),
+                              "Name the host: " + command + "<port> <host>");
+  }
+  const auto host_port = static_cast<std::uint16_t>(*port);
+  return Outcome::HandledIf(forward ? hosts.ForwardPort(host, host_port) : hosts.CancelForward(host, host_port),
+                            "No remote host \"" + host + "\"");
+}
+
+Outcome RemoveMirror(const ActionCall& call, Hosts& hosts) {
+  if (call.args.empty()) {
+    return Outcome::Rejected("usage: remote-remove-mirror <root> [discard]");
+  }
+  const bool discard = call.args.size() > 1 && call.args[1] == "discard";
+  return Try([&](std::string* error) { return hosts.RemoveMirror(call.args[0], discard, error); });
+}
+
+Outcome ApplyHeldDeletes(const ActionCall& call, Hosts& hosts) {
+  if (call.args.empty() && !call.context.HasProjectRoot()) {
+    return Outcome::Rejected("No active project");
+  }
+  const std::filesystem::path root =
+      call.args.empty() ? call.context.ProjectRoot() : std::filesystem::path(call.args[0]);
+  return Outcome::HandledIf(hosts.ApplyHeldDeletes(root), "No held deletes in " + root.string());
+}
+
+Outcome OpenOfferedSession(const ActionCall&, Hosts& hosts, const std::filesystem::path& root) {
+  return Outcome::HandledIf(hosts.OpenOfferedSession(root), "No other machine has left files open for this project");
+}
+
+Outcome ShowFileHistory(const ActionCall& call, Hosts& hosts) {
+  const std::filesystem::path root = call.context.ProjectRoot();
+  const std::filesystem::path path = call.context.ActiveTabPath();
+  if (!hosts.IsRemoteProject(root) || path.empty()) {
+    return Outcome::Rejected("File History is for a file of a remote project");
+  }
+  const std::string name = path.filename().string();
+  if (!call.args.empty()) {
+    return Outcome::HandledIf(hosts.OpenFileVersion(root, path, call.args[0]), "No such earlier version of " + name);
+  }
+  return Outcome::HandledIf(call.context.OpenFileHistoryPick(hosts.FileVersions(root, path), name),
+                            "No earlier version of " + name +
+                                " is kept here: the host has not replaced it since this mirror was made");
+}
+
+Outcome ShowHostChanges(const ActionCall& call, Hosts&, const std::filesystem::path&) {
+  return ShowView(call, SidebarMode::HostChanges, "Cannot show Changed on Host");
+}
+
+Outcome ClearHostChanges(const ActionCall&, Hosts& hosts, const std::filesystem::path& root) {
+  hosts.ClearHostChanges(root);
+  return Outcome::Handled();
+}
+
+constexpr ActionTable<ActionHandler> kHandlers = [] {
+  ActionTable<ActionHandler> table;
+  table.Assign(WithHosts<OpenLocalTerminal>, {Id::RemoteOpenLocalTerminal});
+  table.Assign(WithHosts<OpenFolder>, {Id::RemoteOpenFolder});
+  table.Assign(WithHosts<ResolveConflict>, {Id::RemoteResolveConflict});
+  table.Assign(WithHosts<ResolveAllConflicts>, {Id::RemoteResolveAllConflicts});
+  table.Assign(WithHosts<SettleBlockedSave>, {Id::RemoteBlockedSave});
+  table.Assign(WithHosts<InRemoteProject<ShowConflicts>>, {Id::RemoteShowConflicts});
+  table.Assign(WithHosts<ShowLog>, {Id::RemoteShowLog});
+  table.Assign(WithHosts<ShowStatus>, {Id::RemoteShowStatus});
+  table.Assign(WithHosts<EndProcess>, {Id::RemoteEndHostProcess});
+  table.Assign(WithHosts<StopServer>, {Id::RemoteStopServer, Id::RemoteRestartServer});
+  table.Assign(WithHosts<TakeHostTerminals>, {Id::RemoteAttachHostTerminals, Id::RemoteCloseHostTerminals});
+  table.Assign(WithHosts<Disconnect>, {Id::RemoteDisconnect});
+  table.Assign(WithHosts<Reconnect>, {Id::RemoteReconnect});
+  table.Assign(WithHosts<SignIn>, {Id::RemoteSignIn});
+  table.Assign(WithHosts<CopyCommand>, {Id::RemoteCopyCommand});
+  table.Assign(WithHosts<ChangePortForward>, {Id::RemoteForwardPort, Id::RemoteUnforwardPort});
+  table.Assign(WithHosts<RemoveMirror>, {Id::RemoteRemoveMirror});
+  table.Assign(WithHosts<ApplyHeldDeletes>, {Id::RemoteApplyHeldDeletes});
+  table.Assign(WithHosts<InRemoteProject<OpenOfferedSession>>, {Id::RemoteOpenOfferedSession});
+  table.Assign(WithHosts<ShowFileHistory>, {Id::RemoteFileHistory});
+  table.Assign(WithHosts<InRemoteProject<ShowHostChanges>>, {Id::RemoteShowHostChanges});
+  table.Assign(WithHosts<InRemoteProject<ClearHostChanges>>, {Id::RemoteClearHostChanges});
+  return table;
+}();
+
+}
+
+ActionHandler RemoteActionHandler(ActionId id) { return kHandlers[id]; }
 
 }

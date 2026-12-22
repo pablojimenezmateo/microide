@@ -27,7 +27,7 @@ void RunActionIdReachabilityRuleFixtures() {
          "a too-small ActionId parse must fail loudly, not pass vacuously");
 
   std::string enum_text =
-      "enum class ActionId {\n  Reachable,\n  Orphan,\n  ContextMenuOnly,\n  NeverHandled,\n";
+      "enum class ActionId {\n  Reachable,\n  Orphan,\n  ContextMenuOnly,\n  Offered,\n";
   for (int i = 0; i < 25; ++i) {
     enum_text += "  Padding" + std::to_string(i) + ",\n";
   }
@@ -50,57 +50,27 @@ void RunActionIdReachabilityRuleFixtures() {
   std::string uses =
       "void Menu(){ MenuItem(ActionId::Reachable); }\n"
       "void Ctx(){ Dispatch(ActionId::ContextMenuOnly); }\n"
-      "void Unhandled(){ MenuItem(ActionId::NeverHandled); }\n"
+      "void Offer(){ MenuItem(ActionId::Offered); }\n"
       "void Handle(ActionId id){\n"
       "  switch (id) {\n"
       "    case ActionId::Reachable:\n"
       "    case ActionId::Orphan:\n"
-      "    case ActionId::ContextMenuOnly:\n"
       "      return;\n"
       "  }\n"
-      "}\n";
+      "}\n"
+      "constexpr auto kHandlers = [] { table.Assign(Run, {Id::Orphan}); }();\n";
   for (int i = 0; i < 25; ++i) {
-    const std::string n = std::to_string(i);
-    uses += "void P" + n + "(){ Bind(ActionId::Padding" + n + "); }\n";
-    uses += "void H" + n + "(ActionId id){ switch (id) {\n    case ActionId::Padding" + n +
-            ":\n      return;\n  } }\n";
+    uses += "void P(){ Bind(ActionId::Padding" + std::to_string(i) + "); }\n";
   }
   WriteFile(root / "src/workspace/Uses.cpp", uses);
-
   const RuleResult flagged = CheckEveryActionIdIsReachable(root);
-  Expect(flagged.violations.size() == 2,
-         "exactly the unproduced action and the unhandled action must be flagged, got " +
+  Expect(flagged.violations.size() == 1 && flagged.violations[0].message.find("Orphan") != std::string::npos &&
+             flagged.violations[0].message.find("nothing produces it") != std::string::npos,
+         "exactly the action that only a case label and a handler table name must be flagged, got " +
              std::to_string(flagged.violations.size()));
-  const bool flags_orphan =
-      std::any_of(flagged.violations.begin(), flagged.violations.end(), [](const Violation& v) {
-        return v.message.find("Orphan") != std::string::npos &&
-               v.message.find("nothing produces it") != std::string::npos;
-      });
-  const bool flags_unhandled =
-      std::any_of(flagged.violations.begin(), flagged.violations.end(), [](const Violation& v) {
-        return v.message.find("NeverHandled") != std::string::npos &&
-               v.message.find("never appears as a `case") != std::string::npos;
-      });
-  Expect(flags_orphan, "the case-only action must be flagged as unproduced");
-  Expect(flags_unhandled, "the produced-but-uncased action must be flagged as unhandled");
 
-  WriteFile(root / "src/workspace/Uses.cpp",
-            uses + "void Fix(){ Dispatch(ActionId::Orphan); }\n" +
-                "void FixB(ActionId id){ switch (id) {\n    case ActionId::NeverHandled:\n"
-                "      return;\n  } }\n");
-  Expect(CheckEveryActionIdIsReachable(root).violations.empty(),
-         "a producer for one and a case label for the other clears both halves");
-
-  const std::string produced = uses + "void Fix(){ Dispatch(ActionId::Orphan); }\n";
-  WriteFile(root / "src/workspace/Uses.cpp",
-            produced + "constexpr ActionTable<ActionHandler> kHandlers = [] {\n"
-                       "  table.Assign(InProject<Run>, {Id::Padding0,\n                Id::NeverHandled});\n}();\n");
-  Expect(CheckEveryActionIdIsReachable(root).violations.empty(), "a row of a handler table handles its actions");
-  WriteFile(root / "src/workspace/Uses.cpp",
-            produced + "constexpr ActionTable<ActionAvailabilityRule> kRules = [] {\n"
-                       "  table.Assign(Always, {Id::NeverHandled});\n}();\n");
-  Expect(CheckEveryActionIdIsReachable(root).violations.size() == 1,
-         "a row of a table that says when an action may run handles nothing");
+  WriteFile(root / "src/workspace/Uses.cpp", uses + "void Fix(){ Dispatch(ActionId::Orphan); }\n");
+  Expect(CheckEveryActionIdIsReachable(root).violations.empty(), "a producer clears it");
 }
 
 }

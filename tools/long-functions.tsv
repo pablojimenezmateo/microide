@@ -4,19 +4,14 @@ src/workspace/registries/WorkspaceSettingsRegistry.cpp	BuiltinSettingSpecs	1350	
 src/editor/EditorViewRenderer.cpp	EditorViewRenderer::RunRows	666
 src/workspace/registries/WorkspaceCommandRegistry.cpp	WorkspaceCommandSpecs	585	table
 src/workspace/actions/WorkspaceActionServicesContextFactory.cpp	WorkspaceShell::MakeActionContext	558
-src/workspace/actions/WorkspaceEditActionExecutor.cpp	ActionCoordinator::ExecuteEdit	407
-src/workspace/actions/WorkspaceDebugActionExecutor.cpp	ActionCoordinator::ExecuteDebug	371
 src/workspace/coordinators/WorkspaceKeyInputCoordinatorSidebar.cpp	KeyInputCoordinator::HandleSidebarKeyDown	360
 src/workspace/render/WorkspaceShellRenderMerge.cpp	WorkspaceShell::RenderMergeSurface	349
-src/workspace/actions/WorkspaceSearchActionExecutor.cpp	ActionCoordinator::ExecuteSearch	331
-src/workspace/actions/WorkspaceRemoteActionExecutor.cpp	ActionCoordinator::ExecuteRemote	324
 src/workspace/registries/WorkspaceMenuRegistry.cpp	WorkspaceMenuSpecs	321
 src/compare/CompareModel.cpp	BuildCompareModelProfiledInto	302
 src/workspace/coordinators/WorkspaceKeyInputCoordinator.cpp	WorkspaceShell::MakeKeyInputCoordinator	301
 src/editor/TextViewportMultiCaret.cpp	TextViewport::ApplyMultiCaretEdit	298
 src/workspace/render/RenderViewModelBuilder.cpp	RenderViewModelBuilder::BuildSettingsOverlay	292
 src/workspace/shell/WorkspaceShellTerminalTabs.cpp	WorkspaceShell::MakeRemoteHostService	287
-src/workspace/actions/WorkspaceGlobalActionExecutor.cpp	ActionCoordinator::ExecuteGlobal	272
 src/workspace/services/StatusBarModelService.cpp	StatusBarModelService::Refresh	264
 src/workspace/coordinators/WorkspacePanelMouseCoordinator.cpp	PanelMouseCoordinator::HandleButtonDown	246
 src/editor/RuntimeSyntaxRegistry.cpp	DetectDefinitionId	241
