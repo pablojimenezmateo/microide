@@ -253,6 +253,15 @@ std::string RenderWordKinds(std::string_view line) {
   return rendered;
 }
 
+void TestAnEscapedBackslashBeforeAnAngleBracketStaysOne() {
+  RuntimeSyntaxDefinitionData definition = ScopedWordBoundaryGrammar::MakeDefinition();
+  definition.rules.front().pattern = R"(\\<)";
+  ReloadDefinitions({definition});
+  const std::string kinds = RenderWordKinds(R"(a \< b)");
+  ReloadDefinitions({});
+  Expect(kinds == "..KK..", "the pattern for a backslash and < colours them: " + kinds);
+}
+
 void TestAsciiAndUnicodeCompilationsAgreeOnAsciiInput() {
   ScopedWordBoundaryGrammar grammar;
   Expect(RenderWordKinds("int x") == "KKK..",
@@ -358,6 +367,8 @@ void RegisterRuntimeSyntaxSkipTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RuntimeSyntaxSkip/APrewarmCompileRacesNoReload", TestAPrewarmCompileRacesNoReload);
   AddTest(tests, "RuntimeSyntaxSkip/RandomLinesKeepPerByteCoverage",
           TestSyntaxHighlighterRandomLinesKeepPerByteCoverage);
+  AddTest(tests, "RuntimeSyntaxSkip/AnEscapedBackslashBeforeAnAngleBracketStaysOne",
+          TestAnEscapedBackslashBeforeAnAngleBracketStaysOne);
   AddTest(tests, "RuntimeSyntaxSkip/AsciiAndUnicodeCompilationsAgreeOnAsciiInput",
           TestAsciiAndUnicodeCompilationsAgreeOnAsciiInput);
   AddTest(tests, "RuntimeSyntaxSkip/NonAsciiLineKeepsUnicodeWordBoundaries",

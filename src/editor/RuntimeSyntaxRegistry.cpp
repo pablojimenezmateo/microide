@@ -104,10 +104,10 @@ std::string NormalizePattern(std::string_view pattern) {
   std::string normalized;
   normalized.reserve(pattern.size());
   for (std::size_t i = 0; i < pattern.size(); ++i) {
-    if (pattern[i] == '\\' && i + 1 < pattern.size() &&
-        (pattern[i + 1] == '<' || pattern[i + 1] == '>')) {
-      normalized += "\\b";
-      ++i;
+    if (pattern[i] == '\\' && i + 1 < pattern.size()) {
+      const char escaped = pattern[++i];
+      normalized.push_back('\\');
+      normalized.push_back(escaped == '<' || escaped == '>' ? 'b' : escaped);
       continue;
     }
     normalized.push_back(pattern[i]);
