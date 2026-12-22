@@ -60,7 +60,7 @@ void LspManager::RegisterServer(const std::vector<std::string>& language_ids,
         existing.command == command &&
         existing.root_uri == root_uri && existing.cwd == cwd &&
         existing.initialization_options == initialization_options &&
-        existing.settings == settings) {
+        existing.settings == settings && existing.sandbox == sandbox) {
       if (eager_start) {
         (void)EnsureStarted(existing);
       }

@@ -11,6 +11,8 @@ struct SubprocessResourceLimits {
   long address_space_bytes = 0;
   long open_files = 0;
   long file_size_bytes = 0;
+
+  bool operator==(const SubprocessResourceLimits&) const = default;
 };
 
 struct SubprocessSandbox {
@@ -20,6 +22,8 @@ struct SubprocessSandbox {
   std::vector<std::filesystem::path> write_roots;
   bool allow_network = true;
   SubprocessResourceLimits limits;
+
+  bool operator==(const SubprocessSandbox&) const = default;
 };
 
 void ApplyChildSandbox(const SubprocessSandbox& sandbox);

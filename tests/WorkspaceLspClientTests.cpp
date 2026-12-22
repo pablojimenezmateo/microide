@@ -900,6 +900,28 @@ while True:
   client.Shutdown();
 }
 
+void TestLspManagerRestartsAServerWhoseSandboxChanged() {
+  microide::workspace::LspManager manager;
+  const auto add_server = [&](const platform::SubprocessSandbox& sandbox) {
+    manager.RegisterServer({"cpp"}, platform::LocalProcessLauncher(), {"cpp-server"}, "file:///p", "/p", false,
+                           util::JsonValue(), util::JsonValue(), sandbox);
+  };
+  add_server({});
+  auto client = std::make_unique<LspClient>();
+  client->EnableTestStubMode();
+  LspClient* const running = client.get();
+  Expect(manager.InstallTestClientIntoExistingForTesting("cpp", std::move(client)), "a running server");
+  add_server({});
+  Expect(manager.FindStartedServer("cpp") == running, "an unchanged server keeps running");
+
+  platform::SubprocessSandbox stricter;
+  stricter.enabled = true;
+  stricter.allow_network = false;
+  add_server(stricter);
+  Expect(manager.FindStartedServer("cpp") == nullptr,
+         "a server registered with another sandbox does not keep running in the old one");
+}
+
 void TestLspManagerSharesOneSubprocessAcrossLanguageIds() {
   microide::workspace::LspManager manager;
 
@@ -2660,6 +2682,8 @@ void RegisterWorkspaceLspClientTests(std::vector<TestCase>& tests) {
           TestWorkspaceLspClientAnswersServerRequestsAndAdvertisesEnablers);
   AddTest(tests, "WorkspaceLspClient/LspManagerSharesOneSubprocessAcrossLanguageIds",
           TestLspManagerSharesOneSubprocessAcrossLanguageIds);
+  AddTest(tests, "WorkspaceLspClient/LspManagerRestartsAServerWhoseSandboxChanged",
+          TestLspManagerRestartsAServerWhoseSandboxChanged);
   AddTest(tests, "WorkspaceLspClient/SkipsOversizedFrameAndResyncs",
           TestWorkspaceLspClientSkipsOversizedFrameAndResyncs);
   AddTest(tests, "WorkspaceLspClient/DispatchesPreInitializeFrames",
