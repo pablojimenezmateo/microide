@@ -12,7 +12,12 @@
 # stays its own shared library beside libmicroide_mobile; OpenSSL is linked into
 # it statically.
 #
-# Updating a pin: change the URL, its SHA-256 and, if it no longer applies,
+# libssh names a second address, Fedora's archive of the same file: libssh.org was
+# down on 2026-12-22 and two CI jobs failed before a test ran. The hash is checked
+# whichever address answers.
+#
+# Updating a pin: change the URLs (Fedora's path holds the file's SHA-512), its
+# SHA-256 and, if it no longer applies,
 # cmake/patches/libssh-bionic.patch, then pass the android-build and android-qa
 # lanes. The trigger is a libssh security release or an OpenSSL advisory rated
 # Moderate or higher (design.md, Spike outcome).
@@ -94,6 +99,7 @@ set(_microide_libssh_library "${MICROIDE_SSH_PREFIX}/lib/${CMAKE_SHARED_LIBRARY_
 ExternalProject_Add(microide_libssh
   DEPENDS microide_openssl
   URL https://www.libssh.org/files/0.12/libssh-0.12.2.tar.xz
+      https://src.fedoraproject.org/repo/pkgs/rpms/libssh/libssh-0.12.2.tar.xz/sha512/92b95d64772906fc0fe497fed4dc34a160f2397f71ef3871dc1ea0fe1e8e3c00df699ed0efdc0b754feb23e2140bda17be41d16aee48ff715487384023fdd467/libssh-0.12.2.tar.xz
   URL_HASH SHA256=49560f677d96e3706a904ac2de1116e25f3680937d51e5c92198fcba4a1c1e9f
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE
   PREFIX "${CMAKE_BINARY_DIR}/mobile-ssh-build/libssh"
