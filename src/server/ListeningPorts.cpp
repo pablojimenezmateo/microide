@@ -159,17 +159,20 @@ std::vector<Listener> ParseListeningSockets(std::string_view proc_net_tcp, std::
   return listeners;
 }
 
-bool ParseSockDiagListeners(std::span<const std::uint8_t> reply, std::uint32_t uid,
-                            std::vector<Listener>& listeners) {
+SockDiagDump ParseSockDiagListeners(std::span<const std::uint8_t> reply, std::uint32_t uid,
+                                    std::vector<Listener>& listeners) {
   std::size_t offset = 0;
   while (reply.size() - offset >= sizeof(nlmsghdr)) {
     nlmsghdr header{};
     std::memcpy(&header, reply.data() + offset, sizeof(header));
     if (header.nlmsg_len < sizeof(nlmsghdr) || header.nlmsg_len > reply.size() - offset) {
-      return true;
+      return SockDiagDump::Failed;
     }
-    if (header.nlmsg_type == NLMSG_DONE || header.nlmsg_type == NLMSG_ERROR) {
-      return true;
+    if (header.nlmsg_type == NLMSG_ERROR) {
+      return SockDiagDump::Failed;
+    }
+    if (header.nlmsg_type == NLMSG_DONE) {
+      return SockDiagDump::Complete;
     }
     if (header.nlmsg_type == SOCK_DIAG_BY_FAMILY &&
         header.nlmsg_len >= NLMSG_LENGTH(sizeof(inet_diag_msg))) {
@@ -188,7 +191,7 @@ bool ParseSockDiagListeners(std::span<const std::uint8_t> reply, std::uint32_t u
     }
     offset += NLMSG_ALIGN(header.nlmsg_len);
   }
-  return false;
+  return SockDiagDump::Continues;
 }
 
 std::optional<std::vector<Listener>> ListeningSocketsFromSockDiag() {
@@ -218,7 +221,7 @@ std::optional<std::vector<Listener>> ListeningSocketsFromSockDiag() {
                  sizeof(kernel)) != static_cast<ssize_t>(sizeof(message))) {
       return std::nullopt;
     }
-    for (bool done = false; !done;) {
+    for (SockDiagDump dump = SockDiagDump::Continues; dump == SockDiagDump::Continues;) {
       const ssize_t got = ::recv(socket.Get(), buffer.data(), buffer.size(), 0);
       if (got < 0 && errno == EINTR) {
         continue;
@@ -226,8 +229,11 @@ std::optional<std::vector<Listener>> ListeningSocketsFromSockDiag() {
       if (got <= 0) {
         return std::nullopt;
       }
-      done = ParseSockDiagListeners(std::span<const std::uint8_t>(buffer.data(), static_cast<std::size_t>(got)),
+      dump = ParseSockDiagListeners(std::span<const std::uint8_t>(buffer.data(), static_cast<std::size_t>(got)),
                                     uid, listeners);
+      if (dump == SockDiagDump::Failed) {
+        return std::nullopt;
+      }
     }
   }
   SortUnique(listeners);

@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 
 #include "project/remote/MirrorLock.h"
+#include "project/remote/MirrorObjects.h"
 #include "project/remote/MirrorStore.h"
 #include "util/ByteCodec.h"
 
@@ -26,6 +27,19 @@ void Edit(MirrorStore& store, std::string_view path, Change&& change) {
   MirrorStore::Entry entry = held != nullptr ? *held : MirrorStore::Entry{};
   change(entry);
   store.Put(path, std::move(entry));
+}
+
+void TestMirrorStoreACutObjectIsWrittenAgain() {
+  TemporaryDirectory temp;
+  const std::string bytes = "the whole object\n";
+  const util::ContentHash hash = util::HashContent(bytes);
+  project::remote::MirrorObjects objects(temp.path());
+  objects.Put(hash, bytes);
+  const std::filesystem::path stored = temp.path() / hash.Hex().substr(0, 2) / hash.Hex();
+  Expect(std::filesystem::exists(stored), "the object is stored under its hash");
+  std::filesystem::resize_file(stored, 0);
+  objects.Put(hash, bytes);
+  Expect(objects.Get(hash) == bytes, "an object cut by a power loss is written again");
 }
 
 void TestMirrorStoreRoundTrips() {
@@ -495,6 +509,7 @@ void RegisterMirrorStoreTests(std::vector<TestCase>& tests) {
           TestMirrorStoreTheLogIsFoldedIntoTheStateOnceItGrows);
   AddTest(tests, "MirrorStore/ALogOlderThanItsStateIsIgnored", TestMirrorStoreALogOlderThanItsStateIsIgnored);
   AddTest(tests, "MirrorStore/ATornLogTailLosesOnlyTheLastSave", TestMirrorStoreATornLogTailLosesOnlyTheLastSave);
+  AddTest(tests, "MirrorStore/ACutObjectIsWrittenAgain", TestMirrorStoreACutObjectIsWrittenAgain);
   AddTest(tests, "MirrorStore/RoundTrips", TestMirrorStoreRoundTrips);
   AddTest(tests, "MirrorStore/OpenSweepsAbandonedStaging", TestMirrorStoreOpenSweepsAbandonedStaging);
   AddTest(tests, "MirrorStore/RemoveSetsTheMirrorAsideBeforeDeletingIt",

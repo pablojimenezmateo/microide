@@ -660,6 +660,12 @@ class SockDiagReply {
     Append(NLMSG_DONE, &status, sizeof(status));
     return *this;
   }
+  SockDiagReply& Error(int code) {
+    nlmsgerr error{};
+    error.error = code;
+    Append(NLMSG_ERROR, &error, sizeof(error));
+    return *this;
+  }
   std::span<const std::uint8_t> bytes() const { return bytes_; }
 
  private:
@@ -698,7 +704,8 @@ void TestListeningPortsParseSockDiag() {
       .Listener(AF_INET6, v6_global, 9002, 1000)
       .Done();
   std::vector<server::Listener> listeners;
-  Expect(server::ParseSockDiagListeners(reply.bytes(), 1000, listeners), "a reply with NLMSG_DONE ends the dump");
+  Expect(server::ParseSockDiagListeners(reply.bytes(), 1000, listeners) == server::SockDiagDump::Complete,
+         "a reply with NLMSG_DONE ends the dump");
   std::sort(listeners.begin(), listeners.end());
   Expect((server::PortsOf(listeners) == std::vector<std::uint16_t>{3000, 5432, 8080, 9000, 9001}),
          "loopback, wildcard and v4-mapped loopback listeners of this user only");
@@ -707,7 +714,7 @@ void TestListeningPortsParseSockDiag() {
   SockDiagReply partial;
   partial.Listener(AF_INET, v4_loopback, 3000, 1000);
   listeners.clear();
-  Expect(!server::ParseSockDiagListeners(partial.bytes(), 1000, listeners) &&
+  Expect(server::ParseSockDiagListeners(partial.bytes(), 1000, listeners) == server::SockDiagDump::Continues &&
              server::PortsOf(listeners) == std::vector<std::uint16_t>{3000},
          "a reply without NLMSG_DONE asks for the next read, keeping what it held");
 
@@ -715,9 +722,15 @@ void TestListeningPortsParseSockDiag() {
   truncated.Listener(AF_INET, v4_loopback, 3000, 1000).Listener(AF_INET, v4_any, 8080, 1000);
   listeners.clear();
   const std::span<const std::uint8_t> whole = truncated.bytes();
-  Expect(server::ParseSockDiagListeners(whole.first(whole.size() - 4), 1000, listeners) &&
+  Expect(server::ParseSockDiagListeners(whole.first(whole.size() - 4), 1000, listeners) ==
+                 server::SockDiagDump::Failed &&
              server::PortsOf(listeners) == std::vector<std::uint16_t>{3000},
-         "a truncated message ends the dump without reading past the buffer");
+         "a truncated message fails the dump without reading past the buffer");
+
+  SockDiagReply refused;
+  refused.Error(-ENOENT);
+  Expect(server::ParseSockDiagListeners(refused.bytes(), 1000, listeners) == server::SockDiagDump::Failed,
+         "a kernel without socket diagnostics fails the dump, so that /proc is read instead");
 }
 
 void TestListeningPortsSourcesAgreeOnTheLiveHost() {

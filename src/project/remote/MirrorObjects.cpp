@@ -55,7 +55,7 @@ void MirrorObjects::Put(const util::ContentHash& hash, std::string_view bytes) {
   const std::filesystem::path path = PathOf(hash);
   std::lock_guard lock(mutex_);
   std::error_code error;
-  if (std::filesystem::exists(path, error)) {
+  if (std::filesystem::file_size(path, error) == bytes.size() && !error) {
     std::filesystem::last_write_time(path, std::filesystem::file_time_type::clock::now(), error);
     return;
   }

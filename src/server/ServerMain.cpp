@@ -257,10 +257,13 @@ std::optional<microide::util::JsonValue> AskOver(int fd, bool owns_fd, std::stri
   std::condition_variable done;
   std::optional<microide::util::JsonValue> answer;
   bool finished = false;
-  peer.Request(method, params, remote::Lane::Interactive,
+  const std::uint64_t id = peer.Request(method, params, remote::Lane::Interactive,
                [&](std::optional<microide::util::JsonValue> result,
                    std::optional<remote::RemotePeer::RpcError> rpc_error) {
                  std::lock_guard lock(mutex);
+                 if (finished) {
+                   return;
+                 }
                  if (rpc_error.has_value()) {
                    *error = rpc_error->message;
                  }
@@ -269,11 +272,14 @@ std::optional<microide::util::JsonValue> AskOver(int fd, bool owns_fd, std::stri
                  done.notify_all();
                });
   std::unique_lock lock(mutex);
-  if (limit.count() == 0) {
+  if (id == 0) {
+    *error = "the server went away";
+  } else if (limit.count() == 0) {
     done.wait(lock, [&]() { return finished; });
   } else if (!done.wait_for(lock, limit, [&]() { return finished; })) {
     *error = "the server did not answer";
   }
+  finished = true;
   lock.unlock();
   peer.Stop();
   return answer;

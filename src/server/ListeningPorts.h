@@ -27,7 +27,9 @@ std::optional<std::vector<Listener>> ListeningSocketsFromProc();
 
 std::vector<Listener> ParseListeningSockets(std::string_view proc_net_tcp, std::uint32_t uid);
 
-bool ParseSockDiagListeners(std::span<const std::uint8_t> reply, std::uint32_t uid,
-                            std::vector<Listener>& listeners);
+enum class SockDiagDump { Continues, Complete, Failed };
+
+SockDiagDump ParseSockDiagListeners(std::span<const std::uint8_t> reply, std::uint32_t uid,
+                                    std::vector<Listener>& listeners);
 
 }
