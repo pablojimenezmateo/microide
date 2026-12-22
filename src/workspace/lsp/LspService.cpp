@@ -643,6 +643,9 @@ void LspService::ClearLspSemanticTokensForFile(const editor::TextViewport& viewp
   if (viewport.path().empty()) {
     return;
   }
+  if (!semantic_token_generation_.empty()) {
+    NextOverlayGeneration(semantic_token_generation_, FileUriForPath(viewport.path()));
+  }
   ProjectWorkspaceState& state = CurrentProjectState();
   auto* presentation = state.plugin_presentation.get();
   if (presentation == nullptr) {

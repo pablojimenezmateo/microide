@@ -3707,6 +3707,57 @@ void TestWorkspaceShellRenameEditsInPlace() {
       });
 }
 
+void TestWorkspaceShellSemanticTokensAskedForBeforeAnEditAreDropped() {
+  WithMarkdownCompletionServer(
+      "value\n", 0, 0,
+      [](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback) {},
+      [](WorkspaceShell& shell, editor::TextViewport& editor) {
+        auto* client = WorkspaceShellTestAccess::LspManagerForTesting(shell).FindStartedServer("markdown");
+        Expect(client != nullptr, "the stub client should be installed");
+        if (client == nullptr) {
+          return;
+        }
+        std::vector<workspace::LspClient::SemanticTokensCallback> parked;
+        client->SetTestSemanticTokenLegend({"keyword"});
+        client->SetTestSemanticTokensHandler(
+            [&parked](std::string, workspace::LspClient::SemanticTokensCallback cb) { parked.push_back(std::move(cb)); });
+        const std::filesystem::path file = editor.path();
+        const auto styles = [&]() -> std::size_t {
+          const auto* presentation =
+              WorkspaceShellTestAccess::CurrentProjectState(shell).plugin_presentation_if_present();
+          const auto* decorations = presentation != nullptr ? presentation->decorations.FindByPath(file) : nullptr;
+          return decorations != nullptr ? decorations->text_styles.size() : 0;
+        };
+        const auto answer = [](workspace::LspClient::SemanticTokensCallback cb) {
+          cb(std::vector<workspace::LspClient::SemanticToken>{
+              workspace::LspClient::SemanticToken{.line = 0, .start_char = 0, .length = 5, .token_type = 0}});
+        };
+        const auto save_an_edit = [&]() {
+          const std::size_t asked = parked.size();
+          Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "x"), "a keystroke, so there is something to save");
+          WorkspaceShellTestAccess::SyncLspForActiveEditableLastChange(shell);
+          Expect(WorkspaceShellTestAccess::SaveTab(shell, 0), "the file is saved");
+          WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+          Expect(parked.size() == asked + 1, "saving the document asks for its tokens");
+          return parked.size() == asked + 1;
+        };
+        if (!save_an_edit()) {
+          return;
+        }
+        answer(parked.back());
+        Expect(styles() == 1, "an answer for the current text is shown");
+
+        if (!save_an_edit()) {
+          return;
+        }
+        Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "x"), "a keystroke before the second answer");
+        WorkspaceShellTestAccess::SyncLspForActiveEditableLastChange(shell);
+        Expect(styles() == 0, "an edit clears the tokens");
+        answer(parked.back());
+        Expect(styles() == 0, "tokens asked for before the edit are not drawn on the edited text");
+      });
+}
+
 void TestWorkspaceShellAFixMarksItsLineWithoutAsking() {
   WithMarkdownCompletionServer(
       "alpha\nbeta\nprinf(1);\ndelta\n", 0, 0,
@@ -8317,6 +8368,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellAnOpenCompletionListAddsNoFrameAllocation);
   AddTest(tests, "WorkspaceShell/RenameEditsInPlace", TestWorkspaceShellRenameEditsInPlace);
   AddTest(tests, "WorkspaceShell/AFixMarksItsLineWithoutAsking", TestWorkspaceShellAFixMarksItsLineWithoutAsking);
+  AddTest(tests, "WorkspaceShell/SemanticTokensAskedForBeforeAnEditAreDropped",
+          TestWorkspaceShellSemanticTokensAskedForBeforeAnEditAreDropped);
   AddTest(tests, "WorkspaceShell/SignatureHelpNeverCoversTheCaretLine",
           TestWorkspaceShellSignatureHelpNeverCoversTheCaretLine);
   AddTest(tests, "WorkspaceShell/LateAnswer/CompletionLeavesAClosedListClosed",
