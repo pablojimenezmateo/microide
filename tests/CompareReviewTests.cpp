@@ -265,8 +265,7 @@ void RegisterCompareReviewTests(std::vector<TestCase>& tests) {
          const std::size_t reviewed_rows = marked_rows();
          Expect(reviewed_rows > 0, "marking a hunk reviewed must re-resolve the markers");
 
-         service.MarkHunkUnreviewed(compare_tab.branch_target,
-                                    ComputeBranchReviewHunkIdentity(compare_tab.model, 0, path));
+         service.SetHunkReviewed(compare_tab.branch_target, path, compare_tab.model, 0, false);
          ApplyBranchReviewPresentationMarkers(compare_tab, service);
          Expect(marked_rows() == 0, "unmarking must clear the markers, not serve a stale skip");
 

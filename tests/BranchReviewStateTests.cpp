@@ -1028,6 +1028,24 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                      Expect(markers.empty() && detached.size() == 1 && detached[0].text == "why B?",
                             "the last change is gone: its note is still shown");
                    }});
+
+  tests.push_back({"BranchReviewState/UnmarkingOneChangeKeepsMarksTheCapDropped",
+                   [] {
+                     const BranchReviewTargetIdentity target =
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                     const auto small = BuildCompareModel("a\n1\nb\n2\nc\n3\n", "a\nX\nb\nY\nc\nZ\n");
+                     BranchReviewStateService service;
+                     service.SetFileReviewed(target, "small.txt", small, true);
+                     service.FindOrCreateTarget(target)->reviewed_hunks.clear();
+
+                     service.SetHunkReviewed(target, "small.txt", small, 1, false);
+                     std::vector<microide::compare::BranchReviewHunkMarker> markers;
+                     service.ResolveHunkMarkers({.target = target, .path = "small.txt", .model = &small}, &markers);
+                     Expect(markers.size() == 3 && markers[0].status == BranchReviewMarkerStatus::Reviewed &&
+                                markers[1].status == BranchReviewMarkerStatus::Unreviewed &&
+                                markers[2].status == BranchReviewMarkerStatus::Reviewed,
+                            "the file's mark stood for changes whose entries the cap dropped");
+                   }});
 }
 
 }

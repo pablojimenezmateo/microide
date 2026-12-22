@@ -71,6 +71,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
   the note moved to the first added block of the file or came loose.
 - **A review note is still shown when the last change of its file is gone.** It
   is listed as detached instead of disappearing.
+- **Unmarking one change in a review keeps the others marked.** In a very large
+  review it could unmark other changes of the same file.
 - **A settings file that cannot be read is no longer replaced by defaults.**
   microide used to start with defaults and then save them over the file, so
   every setting was lost. The same happened to a project's settings, tabs and

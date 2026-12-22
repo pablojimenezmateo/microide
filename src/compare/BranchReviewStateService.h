@@ -43,8 +43,6 @@ class BranchReviewStateService {
                           const std::filesystem::path& path);
   void MarkHunkReviewed(const BranchReviewTargetIdentity& target,
                         const BranchReviewHunkIdentity& identity);
-  void MarkHunkUnreviewed(const BranchReviewTargetIdentity& target,
-                          const BranchReviewHunkIdentity& identity);
   void SetHunkReviewed(const BranchReviewTargetIdentity& target,
                        const std::filesystem::path& path,
                        const CompareModel& model,
@@ -104,6 +102,8 @@ class BranchReviewStateService {
   const BranchReviewTargetState* MostRecentTarget(const std::filesystem::path& repository_root) const;
 
  private:
+  void UnmarkHunk(const BranchReviewTargetIdentity& target, const std::filesystem::path& path,
+                  const CompareModel& model, std::size_t unmarked);
   void PutNote(const BranchReviewTargetIdentity& target, const BranchReviewNoteKey& key, std::string_view text);
   void EraseNote(const BranchReviewTargetIdentity& target, const BranchReviewNoteKey& key);
   static std::uint64_t NowUnixMs();
