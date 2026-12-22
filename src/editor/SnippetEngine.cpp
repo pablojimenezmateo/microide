@@ -372,12 +372,12 @@ class SnippetBodyParser {
 SnippetParseResult ParseSnippetBody(std::string_view body,
                                     const SnippetVariableResolver& resolve_variable) {
   if (body.size() > kMaxBodyBytes) {
-    return SnippetParseResult{};
+    return SnippetParseResult{.rejected = true};
   }
   SnippetParseResult result;
   SnippetBodyParser parser(body, resolve_variable, result);
   if (!parser.Parse()) {
-    return SnippetParseResult{};
+    return SnippetParseResult{.rejected = true};
   }
   return result;
 }
@@ -843,7 +843,8 @@ bool ExpandSnippetAtSelection(TextViewport& viewport,
   session.saved_secondary_carets = viewport.secondary_carets();
   viewport.ClearSecondaryCarets();
 
-  if (!viewport.ReplaceRange(trigger, parsed.expanded, true) && viewport.read_only()) {
+  const std::string_view inserted = parsed.rejected ? snippet_body : std::string_view(parsed.expanded);
+  if (!viewport.ReplaceRange(trigger, inserted, true) && viewport.read_only()) {
     if (!session.saved_secondary_carets.empty()) {
       viewport.SetSecondaryCarets(session.saved_secondary_carets);
     }

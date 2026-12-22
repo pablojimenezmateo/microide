@@ -45,6 +45,7 @@ struct SnippetParseResult {
     std::size_t parent = kNoParent;
   };
   std::vector<Occurrence> occurrences;
+  bool rejected = false;
 };
 
 using SnippetVariableResolver =

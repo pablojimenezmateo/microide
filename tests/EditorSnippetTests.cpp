@@ -691,6 +691,17 @@ void TestSnippetParseBareTabStopReadsAllDigits() {
          "adjacent bare tab stops each consume their own full digit run");
 }
 
+void TestABodyThatIsNoSnippetIsInsertedAsItIs() {
+  TextViewport viewport;
+  viewport.LoadContent("let tri;", "/tmp/snippet.txt");
+  SnippetSessionState session;
+  const std::string body = "total $1000000";
+  Expect(ExpandSnippetAtSelection(viewport, session, SelectionRange{{0, 4}, {0, 7}}, body), "the item is accepted");
+  Expect(viewport.lines()[0] == "let total $1000000;",
+         "a body the parser rejects replaces the typed word as plain text, it does not delete it");
+  Expect(!session.active, "and there is nothing to tab through");
+}
+
 void TestSnippetParseRejectsHugeTabId() {
   const auto parsed = ParseSnippetBody("${999999999:x}");
   Expect(parsed.occurrences.empty() && parsed.expanded.empty(),
@@ -836,6 +847,7 @@ void RegisterEditorSnippetTests(std::vector<TestCase>& tests) {
           TestSnippetDiscardsPreExpansionSecondaryCarets);
   AddTest(tests, "EditorSnippet/ParseBareTabStopReadsAllDigits",
           TestSnippetParseBareTabStopReadsAllDigits);
+  AddTest(tests, "EditorSnippet/ABodyThatIsNoSnippetIsInsertedAsItIs", TestABodyThatIsNoSnippetIsInsertedAsItIs);
   AddTest(tests, "EditorSnippet/ParseRejectsHugeTabId", TestSnippetParseRejectsHugeTabId);
   AddTest(tests, "EditorSnippet/ParseRejectsTooManyPlaceholders",
           TestSnippetParseRejectsTooManyPlaceholders);
