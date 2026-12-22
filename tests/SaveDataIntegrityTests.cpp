@@ -1,13 +1,20 @@
 #include "TestSupport.h"
+#include "support/UserGroups.h"
 
 #include "editor/TextViewport.h"
 #include "project/GitRepository.h"
+#include "util/CrashPoint.h"
 #include "util/DurableFile.h"
 #include "util/TextFileIO.h"
 
 #include <cctype>
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
+#include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -101,6 +108,50 @@ void TestAtomicWritePreservesFileMode() {
   Expect(WriteTextFileAtomically(script, "#!/bin/sh\necho hi\n"), "resave should succeed");
   Expect(PosixModeBits(script) == 0755,
          "an executable 0755 file must keep its +x bits across an atomic save");
+}
+
+int g_mode_while_written = 0;
+
+int RecordModeWhileWritten(const char* site, std::string_view file) {
+  if (std::string_view(site) == "durable.fsyncing" || std::string_view(site) == "durable.writing") {
+    g_mode_while_written |= PosixModeBits(std::filesystem::path(file));
+  }
+  return 0;
+}
+
+void TestAPrivateFileIsNeverReadableByOthersWhileItIsSaved() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path secret = temp_dir.path() / "secret.txt";
+  Expect(WriteTextFileAtomically(secret, "a\n") && ::chmod(secret.c_str(), 0600) == 0, "a private file");
+  const mode_t before = ::umask(0);
+  g_mode_while_written = 0;
+  util::SetCrashPointHook(RecordModeWhileWritten);
+  const bool saved = WriteTextFileAtomically(secret, "b\n");
+  util::SetCrashPointHook(nullptr);
+  ::umask(before);
+  Expect(saved && g_mode_while_written == 0600, "its new text is private from the first byte to the last");
+}
+
+void TestASavedFileKeepsItsGroupWhenItsOwnerCannotBeKept() {
+  if (::geteuid() == 0) {
+    return;
+  }
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path path = temp_dir.path() / "shared.txt";
+  const std::span<const std::byte> no_bytes;
+  constexpr std::uint32_t kRoot = 0;
+  if (const std::optional<gid_t> group = AnotherGroupOfThisUser(); group.has_value()) {
+    Expect(util::WriteFileBytesDurable(path, no_bytes, nullptr,
+                                       {.valid = true, .mode = 0660, .uid = kRoot, .gid = *group}),
+           "a file of another owner and a shared group is written");
+    const util::FilePermissions kept = util::CaptureFilePermissions(path);
+    Expect(kept.gid == *group && kept.mode == 0660, "the group keeps the file and its access");
+  }
+  Expect(util::WriteFileBytesDurable(path, no_bytes, nullptr,
+                                     {.valid = true, .mode = 0664, .uid = ::geteuid(), .gid = kRoot}),
+         "a file of a group this user is not in is written");
+  Expect(util::CaptureFilePermissions(path).mode == 0644,
+         "the group it falls to instead gets no more than everyone had");
 }
 
 void TestAtomicWriteThroughSymlinkPreservesLink() {
@@ -568,6 +619,10 @@ void RegisterSaveDataIntegrityTests(std::vector<TestCase>& tests) {
           TestAtomicWriteUsesUniqueTempAndSpareTmpSurvives);
   AddTest(tests, "SaveDataIntegrity/AtomicWritePreservesFileMode",
           TestAtomicWritePreservesFileMode);
+  AddTest(tests, "SaveDataIntegrity/APrivateFileIsNeverReadableByOthersWhileItIsSaved",
+          TestAPrivateFileIsNeverReadableByOthersWhileItIsSaved);
+  AddTest(tests, "SaveDataIntegrity/ASavedFileKeepsItsGroupWhenItsOwnerCannotBeKept",
+          TestASavedFileKeepsItsGroupWhenItsOwnerCannotBeKept);
   AddTest(tests, "SaveDataIntegrity/AtomicWriteThroughSymlinkPreservesLink",
           TestAtomicWriteThroughSymlinkPreservesLink);
   AddTest(tests, "SaveDataIntegrity/AtomicWriteThroughSymlinkWithMissingTargetPreservesLink",

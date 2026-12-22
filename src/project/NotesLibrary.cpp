@@ -376,18 +376,6 @@ bool SameBytes(const std::filesystem::path& a, const std::filesystem::path& b) {
   return first.has_value() && first == util::HashFileContent(b);
 }
 
-bool WriteNoteTextReplacing(const std::filesystem::path& note, std::string_view text) {
-  const std::filesystem::path staging = util::UniqueTemporaryPath(note);
-  if (!util::WriteFileBytesDurable(staging, std::as_bytes(std::span<const char>(text.data(), text.size()))) ||
-      !util::RenameReplacing(staging, note)) {
-    std::error_code ignored;
-    std::filesystem::remove(staging, ignored);
-    return false;
-  }
-  (void)util::FsyncDirectory(note.parent_path());
-  return true;
-}
-
 using StagingWriter = std::function<bool(const std::filesystem::path& staging, std::error_code* error)>;
 
 std::optional<std::string> StoreStaged(const std::filesystem::path& attachments_folder, std::string_view desired_name,
@@ -1062,7 +1050,7 @@ NoteMoveResult MoveNote(const std::filesystem::path& note, const std::filesystem
     }
   }
   if (!moved.renamed_attachments.empty() && text.has_value() && !IsOpen(from, open_notes)) {
-    moved.rewrote_note = WriteNoteTextReplacing(to, RewriteAttachmentLinks(*text, moved.renamed_attachments));
+    moved.rewrote_note = util::WriteTextFileAtomically(to, RewriteAttachmentLinks(*text, moved.renamed_attachments));
   }
   for (const CarriedAttachment& entry : carried) {
     std::error_code removal;

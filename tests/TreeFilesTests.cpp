@@ -1,6 +1,8 @@
 #include "TestSupport.h"
+#include "support/UserGroups.h"
 
 #include "project/remote/TreeFiles.h"
+#include "util/DurableFile.h"
 
 #include <unistd.h>
 
@@ -55,6 +57,21 @@ void TestTreeFilesWriteIsCompareAndSwap() {
   Expect((std::filesystem::status(root / "run.sh").permissions() & std::filesystem::perms::owner_exec) !=
              std::filesystem::perms::none,
          "an update keeps the exec bit");
+}
+
+void TestTreeFilesAnUpdateKeepsTheGroup() {
+  const std::optional<gid_t> group = AnotherGroupOfThisUser();
+  if (!group.has_value()) {
+    return;
+  }
+  TemporaryDirectory temp;
+  const auto root = temp.path();
+  WriteFile(root / "shared.txt", "one");
+  Expect(::chown((root / "shared.txt").c_str(), static_cast<uid_t>(-1), *group) == 0, "a file of a shared group");
+  Expect(project::remote::WriteTreeFile(root, "shared.txt", "two", Precondition::Of(HashContent("one")), 0660).ok(),
+         "an update lands");
+  const util::FilePermissions kept = util::CaptureFilePermissions(root / "shared.txt");
+  Expect(kept.gid == *group && kept.mode == 0660, "and the group keeps the file");
 }
 
 void TestTreeFilesARefusedPathIsBlockedAndReplaceTakesALinksPlace() {
@@ -234,6 +251,7 @@ void TestTreeFilesWriteTemporaries() {
 
 void RegisterTreeFilesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TreeFiles/WriteIsCompareAndSwap", TestTreeFilesWriteIsCompareAndSwap);
+  AddTest(tests, "TreeFiles/AnUpdateKeepsTheGroup", TestTreeFilesAnUpdateKeepsTheGroup);
   AddTest(tests, "TreeFiles/ARefusedPathIsBlockedAndReplaceTakesALinksPlace",
           TestTreeFilesARefusedPathIsBlockedAndReplaceTakesALinksPlace);
   AddTest(tests, "TreeFiles/StayUnderTheRoot", TestTreeFilesStayUnderTheRoot);

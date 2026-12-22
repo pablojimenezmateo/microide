@@ -8,12 +8,26 @@
 #include <optional>
 #include <span>
 
+#include <sys/stat.h>
+
 namespace microide::util {
 
+struct FilePermissions {
+  bool valid = false;
+  std::uint32_t mode = 0;
+  std::uint32_t uid = 0;
+  std::uint32_t gid = 0;
+};
+
+FilePermissions CaptureFilePermissions(const std::filesystem::path& path);
+FilePermissions PermissionsOf(const struct stat& status);
+
+[[nodiscard]] bool ApplyFilePermissions(int fd, const FilePermissions& permissions);
+
 bool WriteFilePartsDurable(const std::filesystem::path& path, std::span<const std::span<const std::byte>> parts,
-                           std::error_code* error = nullptr);
+                           std::error_code* error = nullptr, const FilePermissions& permissions = {});
 bool WriteFileBytesDurable(const std::filesystem::path& path, std::span<const std::byte> bytes,
-                           std::error_code* error = nullptr);
+                           std::error_code* error = nullptr, const FilePermissions& permissions = {});
 
 [[nodiscard]] bool CopyDescriptorContents(int from_fd, int to_fd, std::error_code* error = nullptr);
 
@@ -36,16 +50,5 @@ bool TemporaryStagingIsAbandoned(std::string_view filename);
 inline constexpr std::chrono::minutes kAbandonedStagingMinAge{10};
 bool SweepAbandonedTemporaryStaging(std::string_view absolute_path,
                                     std::chrono::seconds min_age = kAbandonedStagingMinAge);
-
-struct FilePermissions {
-  bool valid = false;
-  std::uint32_t mode = 0;
-  std::uint32_t uid = 0;
-  std::uint32_t gid = 0;
-};
-
-FilePermissions CaptureFilePermissions(const std::filesystem::path& path);
-
-void ApplyFilePermissions(const std::filesystem::path& path, const FilePermissions& permissions);
 
 }

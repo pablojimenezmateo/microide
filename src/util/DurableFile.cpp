@@ -21,8 +21,11 @@
 namespace microide::util {
 namespace {
 
-int OpenForBinaryWrite(const std::filesystem::path& path) {
-  return ::open(path.c_str(), O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, 0644);
+constexpr mode_t kNewFileMode = 0644;
+constexpr mode_t kPrivateUntilItsPermissionsAreApplied = 0600;
+
+int OpenForBinaryWrite(const std::filesystem::path& path, mode_t mode) {
+  return ::open(path.c_str(), O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, mode);
 }
 
 std::error_code LastError() { return std::error_code(errno != 0 ? errno : EIO, std::generic_category()); }
@@ -58,20 +61,20 @@ bool CloseFile(int fd) {
 }
 
 bool WriteFileBytesDurable(const std::filesystem::path& path, std::span<const std::byte> bytes,
-                           std::error_code* error) {
+                           std::error_code* error, const FilePermissions& permissions) {
   const std::span<const std::byte> parts[] = {bytes};
-  return WriteFilePartsDurable(path, parts, error);
+  return WriteFilePartsDurable(path, parts, error, permissions);
 }
 
 bool WriteFilePartsDurable(const std::filesystem::path& path, std::span<const std::span<const std::byte>> parts,
-                           std::error_code* error) {
+                           std::error_code* error, const FilePermissions& permissions) {
   const auto fail = [error] {
     if (error != nullptr) {
       *error = LastError();
     }
     return false;
   };
-  const int fd = OpenForBinaryWrite(path);
+  const int fd = OpenForBinaryWrite(path, permissions.valid ? kPrivateUntilItsPermissionsAreApplied : kNewFileMode);
   if (fd < 0) {
     return fail();
   }
@@ -83,11 +86,15 @@ bool WriteFilePartsDurable(const std::filesystem::path& path, std::span<const st
     return code != 0;
   };
   const auto write_parts = [&] {
-    return std::all_of(parts.begin(), parts.end(),
-                       [fd](std::span<const std::byte> part) { return WriteAll(fd, part); });
+    const bool written = std::all_of(parts.begin(), parts.end(),
+                                     [fd](std::span<const std::byte> part) { return WriteAll(fd, part); });
+    if (written) {
+      (void)ApplyFilePermissions(fd, permissions);
+    }
+    return written;
   };
-  if (injected("durable.writing", path) || !write_parts() || injected("durable.fsyncing", path) ||
-      !FsyncFile(fd)) {
+  if (injected("durable.writing", path) || !write_parts() ||
+      injected("durable.fsyncing", path) || !FsyncFile(fd)) {
     const std::error_code why = LastError();
     (void)CloseFile(fd);
     if (error != nullptr) {
@@ -282,6 +289,10 @@ FilePermissions CaptureFilePermissions(const std::filesystem::path& path) {
   if (::stat(path.c_str(), &status) != 0) {
     return FilePermissions{};
   }
+  return PermissionsOf(status);
+}
+
+FilePermissions PermissionsOf(const struct stat& status) {
   return FilePermissions{
       .valid = true,
       .mode = static_cast<std::uint32_t>(status.st_mode & 07777),
@@ -290,17 +301,23 @@ FilePermissions CaptureFilePermissions(const std::filesystem::path& path) {
   };
 }
 
-void ApplyFilePermissions(const std::filesystem::path& path, const FilePermissions& permissions) {
+bool ApplyFilePermissions(int fd, const FilePermissions& permissions) {
   if (!permissions.valid) {
-    return;
+    return true;
   }
-  const bool chown_ok = ::chown(path.c_str(), static_cast<uid_t>(permissions.uid),
-                                static_cast<gid_t>(permissions.gid)) == 0;
+  constexpr uid_t kSameOwner = static_cast<uid_t>(-1);
+  constexpr gid_t kSameGroup = static_cast<gid_t>(-1);
+  const bool group_kept = ::fchown(fd, kSameOwner, static_cast<gid_t>(permissions.gid)) == 0;
+  const bool owner_kept = ::fchown(fd, static_cast<uid_t>(permissions.uid), kSameGroup) == 0;
   mode_t mode = static_cast<mode_t>(permissions.mode);
-  if (!chown_ok) {
+  if (!group_kept) {
+    const mode_t what_everyone_may = (mode & S_IRWXO) << 3;
+    mode &= ~static_cast<mode_t>(S_IRWXG) | what_everyone_may;
+  }
+  if (!group_kept || !owner_kept) {
     mode &= ~static_cast<mode_t>(S_ISUID | S_ISGID);
   }
-  ::chmod(path.c_str(), mode);
+  return ::fchmod(fd, mode) == 0;
 }
 
 }

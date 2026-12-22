@@ -3,6 +3,7 @@
 
 #include "project/NotesLibrary.h"
 #include "util/CrashPoint.h"
+#include "util/DurableFile.h"
 #include "util/StringUtil.h"
 
 #include <algorithm>
@@ -18,6 +19,7 @@
 #include <system_error>
 #include <vector>
 
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace microide::tests {
@@ -364,6 +366,7 @@ void TestMovingANoteRenamesAnAttachmentWhoseNameIsTaken() {
   WriteFile(fixture.general / "attachments" / "spec.pdf", "same");
   WriteFile(fixture.work / "attachments" / "diagram.png", "theirs");
   WriteFile(fixture.work / "attachments" / "spec.pdf", "same");
+  Expect(::chmod(fixture.acme.c_str(), 0640) == 0, "only its group may read the note");
   const notes::NoteMoveResult result = fixture.Move();
   Expect(result.moved.has_value(), "the move succeeds: " + result.error.message());
   Expect(ReadFile(fixture.work / "attachments" / "diagram-2.png") == "mine" &&
@@ -377,6 +380,7 @@ void TestMovingANoteRenamesAnAttachmentWhoseNameIsTaken() {
              "![diagram](attachments/diagram-2.png) and [spec](attachments/spec.pdf)\n",
          "the note links to the renamed file");
   Expect(result.moved->rewrote_note && result.moved->renamed_attachments.size() == 1, "the rewrite is reported");
+  Expect(util::CaptureFilePermissions(fixture.work / "acme.md").mode == 0640, "the rewritten note is still for its group alone");
   Expect(!std::filesystem::exists(fixture.general / "attachments" / "diagram.png") &&
              !std::filesystem::exists(fixture.general / "attachments" / "spec.pdf"),
          "the source folder keeps neither");

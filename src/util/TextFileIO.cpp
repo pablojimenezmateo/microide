@@ -414,12 +414,10 @@ bool WriteTextFileAtomically(const std::filesystem::path& path, std::string_view
   const std::span<const std::byte> bytes(reinterpret_cast<const std::byte*>(text.data()),
                                          text.size());
   std::error_code why;
-  if (!util::WriteFileBytesDurable(temp_path, bytes, &why)) {
+  if (!util::WriteFileBytesDurable(temp_path, bytes, &why, permissions)) {
     std::filesystem::remove(temp_path, error);
     return fail(why);
   }
-
-  ApplyFilePermissions(temp_path, permissions);
 
   const bool placed = write_target == WriteTarget::CreateNew ? util::RenameNoReplace(temp_path, target, &why)
                                                              : util::RenameReplacing(temp_path, target, &why);

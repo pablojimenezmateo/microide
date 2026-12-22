@@ -346,18 +346,19 @@ FileOpResult WriteTreeFileFrom(const std::filesystem::path& root, std::string_vi
   if (!CheckExpect(parent->dir.Get(), parent->name, expect, false, &refused, &exists)) {
     return refused;
   }
-  mode_t final_mode = 0644;
-  if (mode.has_value()) {
-    final_mode = static_cast<mode_t>(*mode & 07777);
-  } else if (exists) {
+  util::FilePermissions permissions{.mode = 0644};
+  if (exists) {
     struct stat info {};
     if (::fstatat(parent->dir.Get(), parent->name.c_str(), &info, AT_SYMLINK_NOFOLLOW) == 0 &&
         S_ISREG(info.st_mode)) {
-      final_mode = info.st_mode & 07777;
+      permissions = util::PermissionsOf(info);
       if (expect.kind == Precondition::Kind::Replace) {
-        final_mode |= S_IRUSR | S_IWUSR;
+        permissions.mode |= S_IRUSR | S_IWUSR;
       }
     }
+  }
+  if (mode.has_value()) {
+    permissions.mode = *mode & 07777;
   }
   const std::string temp = TempName(parent->name);
   UniqueFd staging_dir;
@@ -392,7 +393,8 @@ FileOpResult WriteTreeFileFrom(const std::filesystem::path& root, std::string_vi
     if (durability == Durability::Synced) {
       util::AddPerformanceCounter(util::PerfCounterId::RemoteTreeFileFsyncs);
     }
-    if (::fchmod(out.Get(), final_mode) != 0 ||
+    if (!(permissions.valid ? util::ApplyFilePermissions(out.Get(), permissions)
+                            : ::fchmod(out.Get(), static_cast<mode_t>(permissions.mode)) == 0) ||
         (durability == Durability::Synced && ::fsync(out.Get()) != 0)) {
       const std::string why = Errno("cannot finish " + std::string(path));
       ::unlinkat(temp_dir, temp.c_str(), 0);

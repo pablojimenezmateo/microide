@@ -33,6 +33,13 @@ project (see [README](README.md)); versions track meaningful shipped work.
   host, such as a branch switch, the status said it was done while thousands
   of files were still going.
 
+- **Saving a file keeps who may read it.** While a private file was being
+  saved, its new text could be read by other users of the computer for a
+  moment. A file shared through a group lost that group when someone other
+  than its owner saved it, on this computer; on a remote host it lost it on
+  every save. A private note moved to a folder where its attachments had to be
+  renamed became readable by others.
+
 ## [3.1.0] - 2026-12-16
 
 Four built-in themes, with Soft Dark the new default, and themes you write
