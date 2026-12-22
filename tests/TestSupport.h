@@ -81,6 +81,7 @@ struct FileStamp {
 std::map<std::string, FileStamp> StampsOf(const std::filesystem::path& root, const std::vector<std::string>& files);
 std::map<std::string, FileStamp> StampsUnder(const std::filesystem::path& root);
 void WriteFile(const std::filesystem::path& path, const std::string& content);
+void WriteFileLater(const std::filesystem::path& path, const std::string& content);
 void CopyTree(const std::filesystem::path& source, const std::filesystem::path& destination);
 std::string ShellEscape(std::string_view text);
 bool SendAll(int fd, std::string_view data);

@@ -16,7 +16,6 @@ tests/OpenFileWatcherTests.cpp	3
 tests/PersistedRecordWriteQueueTests.cpp	1
 tests/PluginThreadTests.cpp	2
 tests/ProjectBackgroundExecutorTests.cpp	1
-tests/ProjectChangeTests.cpp	7
 tests/QaFlowRegressionTests.cpp	1
 tests/RemoteFrameTransportTests.cpp	2
 tests/RemoteHostActivityTests.cpp	4
@@ -32,7 +31,6 @@ tests/RemoteTerminalRestoreTests.cpp	1
 tests/RemoteTerminalTests.cpp	4
 tests/RoamingSessionTests.cpp	1
 tests/SaveFormatterPipelineTests.cpp	1
-tests/SerialWorkQueueTests.cpp	7
 tests/StringUtilTests.cpp	1
 tests/SubprocessTests.cpp	1
 tests/TestSupportTests.cpp	4

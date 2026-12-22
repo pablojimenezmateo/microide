@@ -26,6 +26,7 @@ class SerialWorkQueue {
   struct Hooks {
     std::function<void()> on_enqueue;
     std::function<void()> on_complete;
+    std::function<void()> on_flush_key;
   };
 
   explicit SerialWorkQueue(StartMode start_mode = StartMode::kLazy, Hooks hooks = {},

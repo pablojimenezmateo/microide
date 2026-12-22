@@ -192,6 +192,7 @@ void SerialWorkQueue::FlushKey(const std::string& key) {
       queued != keyed_index_.end() && queued->second != queue_.begin()) {
     queue_.splice(queue_.begin(), queue_, queued->second);
   }
+  util::InvokeIfSet(hooks_.on_flush_key);
   key_settled_.wait(lock, [this, &key] {
     return stop_ || (!keyed_index_.contains(key) && running_key_ != key);
   });

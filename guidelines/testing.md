@@ -122,6 +122,8 @@ red on otherwise-correct code.
   the clock, or set the delay so far out that real time cannot reach it; when a file's
   time must differ, set it (`std::filesystem::last_write_time`). A fixed `sleep_for`,
   a retry or a longer timeout is not a fix.
+- **Prove it:** `python3 tools/crowded-run.py [--kernel] FILTER` runs a test hundreds of
+  times with all its threads on one CPU. Run it on every test you change for this.
 - The fixed waits left from before are recorded per file in `tools/fixed-waits.tsv` and
   only go down (`tools/fixed-wait-check.py`, a ctest). A sleep inside a loop that polls
   a condition is not one of them.

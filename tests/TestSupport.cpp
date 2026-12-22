@@ -225,6 +225,12 @@ std::map<std::string, FileStamp> StampsUnder(const std::filesystem::path& root) 
   return StampsOf(root, files);
 }
 
+void WriteFileLater(const std::filesystem::path& path, const std::string& content) {
+  const std::filesystem::file_time_type before = std::filesystem::last_write_time(path);
+  WriteFile(path, content);
+  std::filesystem::last_write_time(path, before + std::chrono::seconds(1));
+}
+
 void WriteFile(const std::filesystem::path& path, const std::string& content) {
   std::filesystem::create_directories(path.parent_path());
   std::ofstream stream(path, std::ios::binary);

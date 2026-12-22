@@ -58,7 +58,8 @@ void TestRunsJobsInFifoOrder() {
 }
 
 void TestFlushKeyWaitsForThatKeysWorkAlone() {
-  SerialWorkQueue queue(SerialWorkQueue::StartMode::kEager);
+  std::atomic<bool> flushing{false};
+  SerialWorkQueue queue(SerialWorkQueue::StartMode::kEager, {.on_flush_key = [&flushing] { flushing.store(true); }});
   std::mutex mutex;
   std::vector<std::string> order;
   std::atomic<bool> release{false};
@@ -79,6 +80,7 @@ void TestFlushKeyWaitsForThatKeysWorkAlone() {
   queue.PostLatest("b", [&]() { note("b"); });
 
   queue.FlushKey("nothing-queued");
+  flushing.store(false);
   {
     std::lock_guard lock(mutex);
     Expect(order.empty(), "a key with no work pending is flushed at once, whatever else is running");
@@ -89,7 +91,7 @@ void TestFlushKeyWaitsForThatKeysWorkAlone() {
     queue.FlushKey("b");
     flushed.store(true);
   });
-  std::this_thread::sleep_for(std::chrono::milliseconds(30));
+  Expect(WaitFor([&]() { return flushing.load(); }), "the flush of b has begun");
   Expect(!flushed.load(), "a key whose work is queued is waited for");
   release.store(true);
   waiter.join();
@@ -104,8 +106,8 @@ void TestFlushKeyWaitsForThatKeysWorkAlone() {
 }
 
 void TestFlushKeyWaitsForItsRunningJob() {
-  SerialWorkQueue queue(SerialWorkQueue::StartMode::kEager);
   std::atomic<bool> release{false};
+  SerialWorkQueue queue(SerialWorkQueue::StartMode::kEager, {.on_flush_key = [&release] { release.store(true); }});
   std::atomic<bool> running{false};
   std::atomic<bool> done{false};
   queue.PostLatest("a", [&]() {
@@ -116,13 +118,8 @@ void TestFlushKeyWaitsForItsRunningJob() {
     done.store(true);
   });
   Expect(WaitFor([&]() { return running.load(); }), "the job is running");
-  std::thread releaser([&]() {
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
-    release.store(true);
-  });
   queue.FlushKey("a");
   Expect(done.load(), "a flush of a key whose job is running returns once the job has finished");
-  releaser.join();
   SerialWorkQueue idle;
   idle.FlushKey("a");
 }
@@ -150,7 +147,7 @@ void TestPostLatestCollapsesQueuedButNotStarted() {
            return !executed.empty();
          }),
          "the surviving PostLatest job runs");
-  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  queue.Flush();
   std::lock_guard lock(mutex);
   Expect(executed.size() == 1, "PostLatest keeps only the most recent queued job");
   Expect(executed.front() == 4, "the survivor is the last-posted job");
@@ -201,13 +198,18 @@ void TestCancelSkipsQueuedJobs() {
   }
   queue.Cancel();
   release.store(true);
-  std::this_thread::sleep_for(std::chrono::milliseconds(30));
+  queue.Flush();
   Expect(ran.load() == 0, "Cancel skips queued (not yet running) jobs");
 }
 
 void TestDurableJobSurvivesCancelNotDrain() {
-  SerialWorkQueue queue(SerialWorkQueue::StartMode::kEager);
   std::atomic<bool> release{false};
+  std::atomic<bool> draining{false};
+  SerialWorkQueue queue(SerialWorkQueue::StartMode::kEager, {.on_enqueue = [&release, &draining] {
+                          if (draining.load()) {
+                            release.store(true);
+                          }
+                        }});
   std::atomic<int> refreshes{0};
   std::atomic<int> writes{0};
   queue.Post([&release]() {
@@ -231,12 +233,8 @@ void TestDurableJobSurvivesCancelNotDrain() {
     }
   });
   queue.PostDurable([&writes]() { writes.fetch_add(1); });
-  std::thread unblock([&release]() {
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    release.store(true);
-  });
+  draining.store(true);
   queue.Drain();
-  unblock.join();
   Expect(writes.load() == 1, "Drain drops even a durable job (it reaches idle by cancelling)");
 }
 
@@ -321,9 +319,14 @@ void TestThrowingJobDoesNotKillWorker() {
 }
 
 void TestDrainQuiescesButKeepsWorkerUsable() {
-  SerialWorkQueue queue(SerialWorkQueue::StartMode::kEager);
-  std::atomic<bool> gate_started{false};
   std::atomic<bool> release{false};
+  std::atomic<bool> draining{false};
+  SerialWorkQueue queue(SerialWorkQueue::StartMode::kEager, {.on_enqueue = [&release, &draining] {
+                          if (draining.load()) {
+                            release.store(true);
+                          }
+                        }});
+  std::atomic<bool> gate_started{false};
   std::atomic<int> queued_ran{0};
   std::atomic<bool> in_flight_done{false};
 
@@ -340,12 +343,8 @@ void TestDrainQuiescesButKeepsWorkerUsable() {
 
   Expect(WaitFor([&gate_started]() { return gate_started.load(); }),
          "gate job started running before Drain");
-  std::thread releaser([&release]() {
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    release.store(true);
-  });
+  draining.store(true);
   queue.Drain();
-  releaser.join();
 
   Expect(in_flight_done.load(), "Drain waits for the in-flight job to finish");
   Expect(queued_ran.load() == 0, "Drain cancels queued (not yet running) jobs");
@@ -431,13 +430,12 @@ void TestDepthBudgetShedsOldestDroppableOnly() {
   release.store(true);
   Expect(WaitFor([&critical_ran]() { return critical_ran.load(); }),
          "a critical job is never shed and runs");
-  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  Expect(WaitFor([&]() { return enqueued.load() == completed.load(); }),
+         "on_complete fires once per admitted job even when shed under the budget");
 
   std::lock_guard lock(mutex);
   Expect(ran.size() == 2, "the depth budget shed the older droppable jobs");
   Expect(ran[0] == 3 && ran[1] == 4, "shedding drops the OLDEST droppable jobs first");
-  Expect(enqueued.load() == completed.load(),
-         "on_complete fires once per admitted job even when shed under the budget");
 }
 
 void TestDepthBudgetNeverShedsCriticalWork() {

@@ -297,8 +297,7 @@ void TestGitRepositoryMetadataTrackerDetectsHeadChanges() {
   Expect(tracker.SampleChanges().empty(),
          "initial metadata sample should establish baseline without emitting changes");
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  WriteFile(root / ".git/HEAD", "ref: refs/heads/feature\n");
+  WriteFileLater(root / ".git/HEAD", "ref: refs/heads/feature\n");
   const std::vector<project::RepositoryChange> changes = tracker.SampleChanges();
   Expect(!changes.empty(), "HEAD updates should publish a repository change");
   Expect(std::any_of(changes.begin(), changes.end(),
@@ -320,14 +319,12 @@ void TestGitRepositoryMetadataTrackerIgnoresIdenticalHeadRewrite() {
   tracker.SetProjectRoot(root);
   Expect(tracker.SampleChanges().empty(), "the first sample only establishes the baseline");
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  WriteFile(root / ".git/HEAD", "ref: refs/heads/main\n");
-  WriteFile(root / ".git/refs/heads/main", "1111111111111111111111111111111111111111\n");
+  WriteFileLater(root / ".git/HEAD", "ref: refs/heads/main\n");
+  WriteFileLater(root / ".git/refs/heads/main", "1111111111111111111111111111111111111111\n");
   Expect(tracker.SampleChanges().empty(),
          "rewriting HEAD and the branch ref with identical bytes is not a repository change");
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  WriteFile(root / ".git/refs/heads/main", "2222222222222222222222222222222222222222\n");
+  WriteFileLater(root / ".git/refs/heads/main", "2222222222222222222222222222222222222222\n");
   const std::vector<project::RepositoryChange> advanced = tracker.SampleChanges();
   Expect(std::any_of(advanced.begin(), advanced.end(),
                      [](const project::RepositoryChange& change) {
@@ -351,8 +348,7 @@ void TestGitRepositoryMetadataTrackerFollowsWorktreeGitFile() {
   Expect(tracker.SampleChanges().empty(),
          "worktree baseline should be established from the resolved gitdir");
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  WriteFile(real_gitdir / "HEAD", "ref: refs/heads/feature\n");
+  WriteFileLater(real_gitdir / "HEAD", "ref: refs/heads/feature\n");
   const std::vector<project::RepositoryChange> changes = tracker.SampleChanges();
   Expect(std::any_of(changes.begin(), changes.end(),
                      [](const project::RepositoryChange& change) {
@@ -373,8 +369,7 @@ void TestGitRepositoryMetadataTrackerDetectsSameBranchCommit() {
   tracker.SetProjectRoot(root);
   Expect(tracker.SampleChanges().empty(), "baseline established with no changes");
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  WriteFile(root / ".git/refs/heads/main", "2222222222222222222222222222222222222222\n");
+  WriteFileLater(root / ".git/refs/heads/main", "2222222222222222222222222222222222222222\n");
   const std::vector<project::RepositoryChange> changes = tracker.SampleChanges();
   Expect(std::any_of(changes.begin(), changes.end(),
                      [](const project::RepositoryChange& change) {
@@ -395,8 +390,7 @@ void TestGitRepositoryMetadataTrackerDetectsPackedRefsChange() {
   tracker.SetProjectRoot(root);
   Expect(tracker.SampleChanges().empty(), "baseline established with no changes");
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  WriteFile(root / ".git/packed-refs",
+  WriteFileLater(root / ".git/packed-refs",
             "# pack-refs with: peeled fully-peeled sorted\n"
             "3333333333333333333333333333333333333333 refs/heads/main\n");
   const std::vector<project::RepositoryChange> changes = tracker.SampleChanges();
@@ -451,8 +445,7 @@ void TestGitRepositoryMetadataTrackerRejectsUnsafeSymbolicRef() {
   tracker.SetProjectRoot(root);
   Expect(tracker.SampleChanges().empty(), "baseline established from the (rejected) unsafe ref");
 
-  std::this_thread::sleep_for(std::chrono::milliseconds(5));
-  WriteFile(external, "two\n");
+  WriteFileLater(external, "two\n");
   const std::vector<project::RepositoryChange> changes = tracker.SampleChanges();
   Expect(std::none_of(changes.begin(), changes.end(),
                       [](const project::RepositoryChange& change) {
