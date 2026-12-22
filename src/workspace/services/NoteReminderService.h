@@ -78,8 +78,6 @@ class NoteReminderService {
   [[nodiscard]] static std::string NoteName(const std::filesystem::path& note);
   [[nodiscard]] static std::string PromptPreview(const std::filesystem::path& note, std::string_view when,
                                                  std::int64_t now);
-  [[nodiscard]] static std::optional<std::filesystem::path> TargetNote(const std::filesystem::path& notes_row,
-                                                                      const std::filesystem::path& active_tab);
 
  private:
   [[nodiscard]] std::optional<std::string> KeyOf(const std::filesystem::path& note) const;

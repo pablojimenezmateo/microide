@@ -103,13 +103,12 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
       }
       return DispatchResult::Handled;
     case ActionId::RenameNote: {
-      const NotesRowTarget target = context_.NotesTarget();
-      if (!IsMovableNotesTarget(target)) {
+      const std::optional<std::filesystem::path> target = context_.NoteOrFolderTarget();
+      if (!target.has_value()) {
         return reject("Select a note or folder first");
       }
-      const std::string name = target.kind == TreeContextTargetKind::NoteRow ? target.path.stem().string()
-                                                                              : target.path.filename().string();
-      context_.OpenNoteNamePrompt(PromptSurfaceState::Action::RenameNote, target.path, name);
+      const std::filesystem::path name = project::notes::IsNote(*target) ? target->stem() : target->filename();
+      context_.OpenNoteNamePrompt(PromptSurfaceState::Action::RenameNote, *target, name.string());
       return DispatchResult::Handled;
     }
     case ActionId::DeleteNote: {
@@ -121,14 +120,14 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
         context_.notes().DeleteFolder(project::notes::FolderPath(NotesService::Root(), folder), true);
         return DispatchResult::Handled;
       }
-      const NotesRowTarget target = context_.NotesTarget();
-      if (!IsMovableNotesTarget(target)) {
+      const std::optional<std::filesystem::path> target = context_.NoteOrFolderTarget();
+      if (!target.has_value()) {
         return reject("Select a note or folder first");
       }
-      if (target.kind == TreeContextTargetKind::NoteRow) {
-        context_.notes().DeleteNote(target.path);
+      if (project::notes::IsNote(*target)) {
+        context_.notes().DeleteNote(*target);
       } else {
-        context_.notes().DeleteFolder(target.path, false);
+        context_.notes().DeleteFolder(*target, false);
       }
       return DispatchResult::Handled;
     }
@@ -143,10 +142,8 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
             project::notes::NotesFolderOf(moving).value_or(std::string()).empty()) {
           return reject("There is no note or notes folder " + args[1]);
         }
-      } else if (const NotesRowTarget target = context_.NotesTarget(); IsMovableNotesTarget(target)) {
-        moving = target.path;
-      } else if (project::notes::IsNote(context_.ActiveTabPath())) {
-        moving = context_.ActiveTabPath();
+      } else if (std::optional<std::filesystem::path> target = context_.NoteOrFolderTarget()) {
+        moving = std::move(*target);
       } else {
         return reject("Select a note or folder first");
       }
@@ -158,7 +155,7 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
       return DispatchResult::Handled;
     }
     case ActionId::RemindAboutNote: {
-      const std::optional<std::filesystem::path> note = context_.NoteReminderTarget();
+      const std::optional<std::filesystem::path> note = context_.NoteTarget();
       if (!note.has_value()) {
         return reject("Select a note first");
       }
@@ -180,7 +177,7 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
         }
         return DispatchResult::Handled;
       }
-      const std::optional<std::filesystem::path> note = context_.NoteReminderTarget();
+      const std::optional<std::filesystem::path> note = context_.NoteTarget();
       if (!note.has_value()) {
         return reject("Select a note first");
       }
@@ -199,7 +196,7 @@ ActionCoordinator::DispatchResult ActionCoordinator::ExecuteSidebar(ActionId id,
       return DispatchResult::Handled;
     }
     case ActionId::RemoveNoteReminder: {
-      const std::optional<std::filesystem::path> note = context_.NoteReminderTarget();
+      const std::optional<std::filesystem::path> note = context_.NoteTarget();
       if (!note.has_value()) {
         return reject("Select a note first");
       }

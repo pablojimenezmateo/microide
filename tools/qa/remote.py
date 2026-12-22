@@ -310,6 +310,12 @@ class Suite:
         if not ok:
             self.app.expect(False, name + ": " + detail)
 
+    def run_command(self, app: q.App, *words: str) -> None:
+        """Sends a command that must run; a refusal fails here, not as a timeout later."""
+        reply = app.send(*words)
+        if not reply.get("ok"):
+            self.record("command-runs", False, f"{' '.join(words)}: {reply}")
+
     def info(self, name: str, detail: str) -> None:
         self.results.append((name, "INFO", detail))
         print(f"[INFO] {name}: {detail}", flush=True)
@@ -1354,7 +1360,7 @@ class Suite:
         return hub, local
 
     def link_notes(self, on: bool) -> None:
-        self.app.send("set-setting", "notes.sync_host", self.host.name if on else "")
+        self.run_command(self.app, "set-setting", "notes.sync_host", self.host.name if on else "")
         self.app.settle(0.5)
 
     def notes_synced(self, timeout: float):
@@ -1471,7 +1477,7 @@ class Suite:
             (mine / name).write_text(text)
         (mine / "Later").mkdir(exist_ok=True)
         self.link_notes(True)
-        app.send("notes-sync")
+        self.run_command(app, "notes-sync")
         got, _ = wait_for(lambda: self.hub_lines(f"{folder}/plan.md") == ["plan"] or None, 120, 0.3)
         got = got and self.notes_synced(120)[0]
         if not got:
@@ -1496,8 +1502,8 @@ class Suite:
             self.record("NC.links-with-its-own-notes", bool(ok) and (theirs / "plan.md").is_file(),
                         f"{dt:.1f}s; the other has plan.md={(theirs / 'plan.md').is_file()} sync={other.notes_sync()}")
 
-            app.send("open", str(mine / "plan.md")); app.send("focus", "editor"); app.settle(0.3)
-            self.type_line(f"QA-NC-EDIT-{tok}"); app.send("save"); app.send("notes-sync")
+            self.run_command(app, "open", str(mine / "plan.md")); self.run_command(app, "focus", "editor"); app.settle(0.3)
+            self.type_line(f"QA-NC-EDIT-{tok}"); self.run_command(app, "save"); self.run_command(app, "notes-sync")
             ok, dt = everywhere("plan.md", f"QA-NC-EDIT-{tok}")
             self.record("NC.edit-reaches-the-other", bool(ok), f"{dt:.1f}s other={other.note_lines(f'{folder}/plan.md')}")
 
@@ -1561,7 +1567,7 @@ class Suite:
             settled()
             other.link_notes(False)
             (theirs / "move.md").write_text(f"move\nQA-NC-MOVED-EDIT-{tok}\n")
-            app.send("notes-move", f"{folder}/Later", f"{folder}/move.md"); app.send("notes-sync")
+            self.run_command(app, "notes-move", f"{folder}/Later", f"{folder}/move.md"); self.run_command(app, "notes-sync")
             wait_for(lambda: f"{folder}/Later/move.md" in self.notes_trees()[0] or None, 30, 0.3)
             other.link_notes(True)
             ok, dt = everywhere("Later/move.md", f"QA-NC-MOVED-EDIT-{tok}")
@@ -1588,22 +1594,25 @@ class Suite:
                 key = f"note.reminder:{folder}/{rel}"
                 return any(n.get("key") == key for n in side_app.query("notifications"))
 
-            app.send("open", str(mine / "plan.md")); app.send("notes-remind", "in 60 sec")
-            app.send("open", str(mine / "quick.md"))
-            other_app.send("open", str(theirs / "quick.md")); other_app.send("notes-remind", "in 150 sec")
+            self.run_command(app, "open", str(mine / "plan.md")); self.run_command(app, "notes-remind", "in 60 sec")
+            ok, dt = wait_for(lambda: reminder_file(self, "plan.md").is_file() or None, 30, 0.3)
+            self.record("NC.reminder-lands-on-the-open-note", bool(ok), f"{dt:.1f}s")
+            self.run_command(app, "open", str(mine / "quick.md"))
+            self.run_command(other_app, "open", str(theirs / "quick.md")); self.run_command(other_app, "notes-remind", "in 150 sec")
             ok, dt = wait_for(lambda: reminder_file(other, "plan.md").is_file() and
                               reminder_file(self, "quick.md").is_file() or None, 60, 0.3)
             self.record("NC.reminder-set-reaches-the-other", bool(ok),
                         f"{dt:.1f}s other has plan's={reminder_file(other, 'plan.md').is_file()} "
                         f"this has quick's={reminder_file(self, 'quick.md').is_file()}")
             ok, dt = wait_for(lambda: ringing(app, "plan.md") and ringing(other_app, "plan.md") or None, 120, 0.5)
-            self.record("NC.reminder-rings-on-both", bool(ok),
+            rang = bool(ok)
+            self.record("NC.reminder-rings-on-both", rang,
                         f"{dt:.1f}s this={ringing(app, 'plan.md')} other={ringing(other_app, 'plan.md')}")
-            app.send("open", str(mine / "plan.md")); app.send("notes-sync")
+            self.run_command(app, "open", str(mine / "plan.md")); self.run_command(app, "notes-sync")
             ok, dt = wait_for(lambda: not ringing(other_app, "plan.md") and not reminder_file(other, "plan.md").exists()
                               and not ringing(app, "plan.md") or None, 60, 0.5)
-            self.record("NC.reminder-seen-clears-the-other", bool(ok),
-                        f"{dt:.1f}s other still rings={ringing(other_app, 'plan.md')} "
+            self.record("NC.reminder-seen-clears-the-other", rang and bool(ok),
+                        f"{dt:.1f}s it had rung={rang} other still rings={ringing(other_app, 'plan.md')} "
                         f"other's file={reminder_file(other, 'plan.md').exists()}")
 
             other.link_notes(False)

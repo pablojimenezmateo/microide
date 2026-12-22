@@ -7,6 +7,7 @@
 #include "project/NoteReminderFiles.h"
 #include "project/NoteReminders.h"
 #include "project/NotesLibrary.h"
+#include "workspace/WorkspaceCommandParsing.h"
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesService.h"
@@ -426,6 +427,132 @@ void TestAWideRowShowsTheNameAndTheWholeReminder() {
   Expect(!wide.cut.has_value(), "and nothing on it is cut");
 }
 
+struct TwoNotesFixture : ReminderFixture {
+  TwoNotesFixture()
+      : ReminderFixture{[](const std::filesystem::path& root) { WriteFile(ProjectFolderOf(root) / "own.md", "own\n"); }} {
+    ShowPlace();
+    Run("open " + workspace::QuoteCommandArg(Plan().string()));
+    Settle();
+    SelectRow("own");
+  }
+  std::filesystem::path Own() { return ProjectFolderOf(flow.root) / "own.md"; }
+  void Run(const std::string& command) {
+    Expect(Access::ExecuteCommandLine(flow.shell, command), [&] { return command + " runs"; });
+  }
+  void SelectRow(std::string_view label) {
+    const auto& items = Access::PluginSidebarItems(flow.shell);
+    const auto row = std::ranges::find(items, label, &plugin::PluginHost::SidebarItem::label);
+    Expect(row != items.end(), [&] { return std::string(label) + " is listed"; });
+    Access::SetPluginSidebarSelectedIndex(flow.shell, static_cast<std::size_t>(row - items.begin()));
+  }
+  std::string Reminded() {
+    return std::string(Reminders().Find(Plan()) != nullptr ? "plan" : "") +
+           (Reminders().Find(Own()) != nullptr ? "own" : "");
+  }
+};
+
+void TestACommandTypedInANoteActsOnThatNote() {
+  TwoNotesFixture fixture;
+  fixture.Run("focus editor");
+  fixture.Run("notes-remind 2h");
+  Expect(fixture.Reminded() == "plan",
+         [&] { return "the note with the keyboard is reminded, not the row left selected, got " + fixture.Reminded(); });
+  Expect(Access::IsActionEnabled(fixture.flow.shell, ActionId::RemoveNoteReminder),
+         "and Remove Reminder is offered for it");
+  fixture.Run("notes-remind-clear");
+  Expect(fixture.Reminders().Empty(), "notes-remind-clear clears the same note");
+}
+
+void TestTheSelectedNoteWinsWhileThePlaceHasTheKeyboard() {
+  TwoNotesFixture fixture;
+  fixture.Run("focus sidebar");
+  fixture.Run("notes-remind 2h");
+  Expect(fixture.Reminded() == "own", [&] { return "the selected row is reminded, got " + fixture.Reminded(); });
+}
+
+void TestARowsMenuActsOnItsRowWhereverTheKeyboardIs() {
+  TwoNotesFixture fixture;
+  fixture.Run("focus editor");
+  Access::OpenTreeContextMenuForPath(fixture.flow.shell, TreeContextTargetKind::NoteRow, fixture.Own());
+  Expect(Access::ExecuteAction(fixture.flow.shell, ActionId::RemindAboutNote, {"15m"},
+                               microide::workspace::WorkspaceShell::ActionSource::ContextMenu),
+         "Remind in 15 Minutes runs");
+  Expect(fixture.Reminded() == "own", [&] { return "the menu's row is reminded, got " + fixture.Reminded(); });
+}
+
+void TestThePaletteActsOnWhatHadTheKeyboard() {
+  TwoNotesFixture from_place;
+  from_place.Run("focus sidebar");
+  from_place.Run("command-palette");
+  Expect(!Access::IsActionEnabled(from_place.flow.shell, ActionId::RemoveNoteReminder), "own has no reminder yet");
+  Expect(from_place.Reminders().Remind(from_place.Own(), "2h").empty(), "own is reminded");
+  Expect(Access::IsActionEnabled(from_place.flow.shell, ActionId::RemoveNoteReminder),
+         "the palette opened from the place offers what the selected row can do");
+
+  TwoNotesFixture from_editor;
+  Expect(from_editor.Reminders().Remind(from_editor.Own(), "2h").empty(), "own is reminded");
+  from_editor.Run("focus editor");
+  from_editor.Run("command-palette");
+  Expect(!Access::IsActionEnabled(from_editor.flow.shell, ActionId::RemoveNoteReminder),
+         "the palette opened from plan offers what plan can do");
+}
+
+void TestMovingFromANoteMovesThatNote() {
+  TwoNotesFixture fixture;
+  std::filesystem::create_directories(ProjectFolderOf(fixture.flow.root) / "Work");
+  fixture.Run("focus editor");
+  fixture.Run("notes-move Work");
+  fixture.Settle();
+  Expect(std::filesystem::exists(ProjectFolderOf(fixture.flow.root) / "Work" / "plan.md") &&
+             std::filesystem::exists(fixture.Own()),
+         "notes-move moves the note with the keyboard and leaves the selected row's note");
+}
+
+void TestDeletingFromANoteDeletesThatNote() {
+  TwoNotesFixture fixture;
+  fixture.Run("focus editor");
+  fixture.Run("notes-delete");
+  fixture.Settle();
+  Expect(!std::filesystem::exists(fixture.Plan()) && std::filesystem::exists(fixture.Own()),
+         "notes-delete takes the note with the keyboard and leaves the selected row's note");
+  Expect(std::ranges::any_of(Access::ActiveNotifications(fixture.flow.shell),
+                             [](const NotificationService::Notification& toast) {
+                               return toast.message == "Moved \u201cplan\u201d to the trash";
+                             }),
+         "and says which note went to the trash");
+}
+
+void TestDeletingFromThePlaceDeletesTheSelectedNote() {
+  TwoNotesFixture fixture;
+  fixture.Run("focus sidebar");
+  fixture.Run("notes-delete");
+  fixture.Settle();
+  Expect(std::filesystem::exists(fixture.Plan()) && !std::filesystem::exists(fixture.Own()),
+         "notes-delete takes the selected note while the place has the keyboard");
+}
+
+void TestDeletingOnARowThatIsNoNoteLeavesTheOpenNote() {
+  TwoNotesFixture fixture;
+  fixture.Run("focus sidebar");
+  Access::SetPluginSidebarSelectedIndex(fixture.flow.shell, Access::PluginSidebarItems(fixture.flow.shell).size());
+  Expect(!Access::IsActionEnabled(fixture.flow.shell, ActionId::DeleteNote) &&
+             !Access::ExecuteCommandLine(fixture.flow.shell, "notes-delete"),
+         "with the keyboard in the place and no note selected there is nothing to delete");
+  fixture.Settle();
+  Expect(std::filesystem::exists(fixture.Plan()) && std::filesystem::exists(fixture.Own()),
+         "so the open note is not taken instead");
+}
+
+void TestDeletingWithNoNoteInSightIsRefused() {
+  ReminderFixture fixture;
+  fixture.flow.shell.Render(fixture.flow.canvas.renderer(), fixture.flow.width, fixture.flow.height);
+  Expect(!Access::ExecuteCommandLine(fixture.flow.shell, "notes-delete") &&
+             !Access::ExecuteCommandLine(fixture.flow.shell, "notes-rename"),
+         "with a source file open and no Notes place, delete and rename are refused");
+  Expect(!Access::ActionDisabledReason(fixture.flow.shell, ActionId::DeleteNote).empty(), "and say why");
+  Expect(std::filesystem::exists(fixture.Plan()), "and nothing is deleted");
+}
+
 }
 
 void RegisterNoteRemindersShellTests(std::vector<TestCase>& tests) {
@@ -445,6 +572,19 @@ void RegisterNoteRemindersShellTests(std::vector<TestCase>& tests) {
           TestANarrowRowKeepsTheNameBeforeTheReminder);
   AddTest(tests, "NoteRemindersShell/AWideRowShowsTheNameAndTheWholeReminder",
           TestAWideRowShowsTheNameAndTheWholeReminder);
+  AddTest(tests, "NoteRemindersShell/ACommandTypedInANoteActsOnThatNote", TestACommandTypedInANoteActsOnThatNote);
+  AddTest(tests, "NoteRemindersShell/TheSelectedNoteWinsWhileThePlaceHasTheKeyboard",
+          TestTheSelectedNoteWinsWhileThePlaceHasTheKeyboard);
+  AddTest(tests, "NoteRemindersShell/ARowsMenuActsOnItsRowWhereverTheKeyboardIs",
+          TestARowsMenuActsOnItsRowWhereverTheKeyboardIs);
+  AddTest(tests, "NoteRemindersShell/ThePaletteActsOnWhatHadTheKeyboard", TestThePaletteActsOnWhatHadTheKeyboard);
+  AddTest(tests, "NoteRemindersShell/MovingFromANoteMovesThatNote", TestMovingFromANoteMovesThatNote);
+  AddTest(tests, "NoteRemindersShell/DeletingFromANoteDeletesThatNote", TestDeletingFromANoteDeletesThatNote);
+  AddTest(tests, "NoteRemindersShell/DeletingFromThePlaceDeletesTheSelectedNote",
+          TestDeletingFromThePlaceDeletesTheSelectedNote);
+  AddTest(tests, "NoteRemindersShell/DeletingOnARowThatIsNoNoteLeavesTheOpenNote",
+          TestDeletingOnARowThatIsNoNoteLeavesTheOpenNote);
+  AddTest(tests, "NoteRemindersShell/DeletingWithNoNoteInSightIsRefused", TestDeletingWithNoNoteInSightIsRefused);
 }
 
 }

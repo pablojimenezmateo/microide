@@ -463,10 +463,12 @@ std::optional<std::filesystem::path> WorkspaceActionContext::ActiveNoteVersion()
   return compare->left_path;
 }
 
-std::optional<std::filesystem::path> WorkspaceActionContext::NoteReminderTarget() const {
-  const NotesRowTarget target = NotesTargetOf(state_.sidebar, services_.menus.tree_context_menu());
-  return NoteReminderService::TargetNote(
-      target.kind == TreeContextTargetKind::NoteRow ? target.path : std::filesystem::path{}, ActiveTabPath());
+std::optional<std::filesystem::path> WorkspaceActionContext::NoteTarget() const {
+  return NoteCommandTarget(state_, services_.menus.tree_context_menu(), ActiveTabPath());
+}
+
+std::optional<std::filesystem::path> WorkspaceActionContext::NoteOrFolderTarget() const {
+  return NoteOrFolderCommandTarget(state_, services_.menus.tree_context_menu(), ActiveTabPath());
 }
 
 void WorkspaceActionContext::OpenNoteNamePrompt(PromptSurfaceState::Action action, const std::filesystem::path& path,

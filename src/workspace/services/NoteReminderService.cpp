@@ -221,17 +221,6 @@ std::string NoteReminderService::PromptPreview(const std::filesystem::path& note
   return "Reminds about " + name + " on " + next + ".";
 }
 
-std::optional<std::filesystem::path> NoteReminderService::TargetNote(const std::filesystem::path& notes_row,
-                                                                     const std::filesystem::path& active_tab) {
-  if (!notes_row.empty()) {
-    return notes_row;
-  }
-  if (!active_tab.empty() && notes::IsNote(active_tab)) {
-    return active_tab;
-  }
-  return std::nullopt;
-}
-
 bool NoteReminderService::Remove(const std::filesystem::path& note) {
   const std::optional<std::string> key = KeyOf(note);
   Reminder* reminder = key.has_value() ? FindKey(*key) : nullptr;

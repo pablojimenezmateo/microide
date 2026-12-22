@@ -10,11 +10,15 @@ one exists.
 ## Requirements
 
 ### Requirement: A note has at most one reminder
-Each note SHALL have zero or one reminder. Setting a reminder on a note that has one SHALL replace it. A reminder SHALL be set from a note row's menu (`Remind in 15 Minutes`, `Remind in 1 Hour`, `Remind Tomorrow at 9:00`, `Remind Me…`), from the `notes-remind [when]` command, or from the `Remind Me` prompt, and removed by `Remove Reminder` or `notes-remind-clear`. The commands SHALL act on the note the Notes place targets, else on the active note tab, and SHALL be unavailable when neither is a note. `Remove Reminder` SHALL be unavailable, and say `this note has no reminder`, when the note has no pending reminder. At most 256 notes SHALL hold a reminder; setting one more SHALL be refused with a sentence.
+Each note SHALL have zero or one reminder. Setting a reminder on a note that has one SHALL replace it. A reminder SHALL be set from a note row's menu (`Remind in 15 Minutes`, `Remind in 1 Hour`, `Remind Tomorrow at 9:00`, `Remind Me…`), from the `notes-remind [when]` command, or from the `Remind Me` prompt, and removed by `Remove Reminder` or `notes-remind-clear`. The commands SHALL act on the note the notes commands act on (`notes-place`), and SHALL be unavailable when there is none. `Remove Reminder` SHALL be unavailable, and say `this note has no reminder`, when the note has no pending reminder. At most 256 notes SHALL hold a reminder; setting one more SHALL be refused with a sentence.
 
 #### Scenario: A preset from the row's menu
 - **WHEN** the user right-clicks the note `plan` and chooses `Remind in 1 Hour`
 - **THEN** `plan` has one reminder due one hour from now, and choosing `Remind in 15 Minutes` afterwards replaces it
+
+#### Scenario: The keyboard is in one note while another is selected
+- **WHEN** `plan` is open in the editor and has the keyboard, the Notes place still has `own` selected, and the user runs `notes-remind 2h`
+- **THEN** `plan` has the reminder and `own` has none
 
 #### Scenario: The table is full
 - **WHEN** 256 notes hold a reminder and the user sets one on another note

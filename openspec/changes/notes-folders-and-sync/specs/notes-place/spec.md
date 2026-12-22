@@ -117,6 +117,21 @@ The New Note action SHALL ask for the note's name in the same name prompt the Fi
 - **WHEN** the user runs New Note and presses Escape
 - **THEN** the prompt closes and no file is created
 
+### Requirement: A notes command acts on the note in hand
+`notes-rename`, `notes-delete`, `notes-move`, `notes-remind`, `notes-remind-clear` and `Note History…`, run without naming a note, SHALL act on the row whose menu is open; else, while the Notes place has the keyboard, on its selected row and on nothing else; else on the active note tab; else on the selected row of the Notes place. A command run from an overlay SHALL act as if run from the surface that had the keyboard before the overlay opened. A command with nothing to act on SHALL be unavailable and SHALL be refused with the reason.
+
+#### Scenario: The keyboard is in one note while another is selected
+- **WHEN** `plan` is open in the editor and has the keyboard, the Notes place still has `own` selected, and the user runs `notes-delete`
+- **THEN** `plan` goes to the trash, one notification reads `Moved “plan” to the trash`, and `own` stays
+
+#### Scenario: The keyboard is in the Notes place
+- **WHEN** `plan` is open, the Notes place has the keyboard with `own` selected, and the user runs `notes-remind 2h`
+- **THEN** `own` has the reminder and `plan` has none
+
+#### Scenario: The selected row is not a note
+- **WHEN** the Notes place has the keyboard, no note or folder is selected, and the user presses Delete while `plan` is open
+- **THEN** nothing is deleted
+
 ## MODIFIED Requirements
 
 ### Requirement: The list follows the open note

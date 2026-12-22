@@ -490,11 +490,9 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     case ActionId::RemindAboutNote:
     case ActionId::NoteHistory:
     case ActionId::RemoveNoteReminder: {
-      const NotesRowTarget target =
-          NotesTargetOf(state.sidebar, context_.menu_state.tree_context_menu);
-      const std::optional<std::filesystem::path> note = NoteReminderService::TargetNote(
-          target.kind == TreeContextTargetKind::NoteRow ? target.path : std::filesystem::path{},
-          operations_.active_tab_path ? operations_.active_tab_path() : std::filesystem::path{});
+      const std::optional<std::filesystem::path> note =
+          NoteCommandTarget(state, context_.menu_state.tree_context_menu,
+                            operations_.active_tab_path ? operations_.active_tab_path() : std::filesystem::path{});
       if (!note.has_value()) {
         return reason::kSelectANote;
       }
@@ -520,15 +518,13 @@ std::string_view ActionAvailability::DisabledReason(ActionId id) const {
     }
     case ActionId::RenameNote:
     case ActionId::DeleteNote:
-      return first({project(), Unless(IsMovableNotesTarget(NotesTargetOf(
-                                          state.sidebar, context_.menu_state.tree_context_menu)),
-                                      reason::kSelectANoteOrFolder)});
     case ActionId::MoveNote:
       return first(
           {project(),
-           Unless(IsMovableNotesTarget(NotesTargetOf(state.sidebar, context_.menu_state.tree_context_menu)) ||
-                      project::notes::IsNote(operations_.active_tab_path ? operations_.active_tab_path()
-                                                                         : std::filesystem::path{}),
+           Unless(NoteOrFolderCommandTarget(
+                      state, context_.menu_state.tree_context_menu,
+                      operations_.active_tab_path ? operations_.active_tab_path() : std::filesystem::path{})
+                      .has_value(),
                   reason::kSelectANoteOrFolder)});
     case ActionId::DockToggle:
       return Unless(LiveDockService::Present(context_), reason::kNoDock);
