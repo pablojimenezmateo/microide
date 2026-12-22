@@ -16,6 +16,7 @@
 #include "terminal/TerminalSession.h"
 #include "util/JsonValue.h"
 #include "util/TextFileIO.h"
+#include "support/TerminalScreenText.h"
 
 #include <chrono>
 #include <csignal>
@@ -74,17 +75,6 @@ const remote::ServerTerminal* Listed(const std::vector<remote::ServerTerminal>& 
     }
   }
   return nullptr;
-}
-
-std::string ScreenText(const TerminalSession& session) {
-  std::string text;
-  for (const auto& line : session.SnapshotLines()) {
-    for (const auto& cell : line.cells) {
-      text += cell.DisplayText().empty() ? std::string(" ") : std::string(cell.DisplayText());
-    }
-    text += '\n';
-  }
-  return text;
 }
 
 bool WaitForText(const TerminalSession& session, std::string_view needle) {

@@ -26,6 +26,7 @@
 #include "support/JoinArgv.h"
 #include "support/ScopedOpenFileLimit.h"
 #include "support/SoftwareCanvas.h"
+#include "support/TerminalScreenText.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -64,17 +65,6 @@ using workspace::ActionId;
 using workspace::StatusBarSegmentId;
 using workspace::WorkspaceShell;
 using WorkspaceShellTestAccess = workspace::WorkspaceShell::TestAccess;
-
-std::string ScreenText(const terminal::TerminalSession& session) {
-  std::string text;
-  for (const auto& line : session.SnapshotLines()) {
-    for (const auto& cell : line.cells) {
-      text += cell.DisplayText().empty() ? std::string(" ") : std::string(cell.DisplayText());
-    }
-    text += '\n';
-  }
-  return text;
-}
 
 void Pump(WorkspaceShell& shell) {
   (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);

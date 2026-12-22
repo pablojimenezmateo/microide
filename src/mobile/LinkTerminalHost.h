@@ -7,14 +7,14 @@
 #include "mobile/TerminalOnlyLauncher.h"
 
 namespace microide::project::remote {
-class RemoteServerClient;
+class RemoteConnection;
 }
 
 namespace microide::mobile {
 
 class LinkTerminalHost final : public TerminalOnlyLauncher {
  public:
-  explicit LinkTerminalHost(std::shared_ptr<project::remote::RemoteServerClient> client);
+  explicit LinkTerminalHost(std::shared_ptr<project::remote::RemoteConnection> connection);
 
   bool Ready() const override;
   std::shared_ptr<terminal::TerminalHostChannel> OpenTerminal(const OpenRequest& request,
@@ -23,7 +23,7 @@ class LinkTerminalHost final : public TerminalOnlyLauncher {
   std::string_view description() const override { return "host"; }
 
  private:
-  std::shared_ptr<project::remote::RemoteServerClient> client_;
+  std::shared_ptr<project::remote::RemoteConnection> connection_;
 };
 
 }

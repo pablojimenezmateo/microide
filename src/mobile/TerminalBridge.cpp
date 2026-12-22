@@ -8,7 +8,6 @@
 #include "mobile/LinkTerminalHost.h"
 #include "mobile/MobileLink.h"
 #include "project/remote/RemoteConnection.h"
-#include "project/remote/RemoteServerClient.h"
 #include "mobile/RecordedTerminalHost.h"
 #include "mobile/TerminalFrameLayout.h"
 #include "mobile/TerminalScreen.h"
@@ -69,11 +68,11 @@ MiTerminal* mi_terminal_attach(MiLink* link, long long handle, int rows, int col
   if (link == nullptr || handle <= 0) {
     return nullptr;
   }
-  auto client = link->link->connection()->client();
-  if (client == nullptr || !client->connected()) {
+  auto host = std::make_unique<mobile::LinkTerminalHost>(link->link->connection());
+  if (!host->Ready()) {
     return nullptr;
   }
-  return Opened(std::make_unique<mobile::LinkTerminalHost>(std::move(client)), rows, columns,
+  return Opened(std::move(host), rows, columns,
                 {.handle = static_cast<std::uint64_t>(handle)});
 }
 

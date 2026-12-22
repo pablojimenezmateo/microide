@@ -11,6 +11,7 @@
 #include "workspace/services/RemoteHostService.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "support/SoftwareCanvas.h"
+#include "support/TerminalScreenText.h"
 
 #include <algorithm>
 #include <chrono>
@@ -31,17 +32,6 @@ namespace remote = project::remote;
 using workspace::WorkspaceShell;
 using WorkspaceShellTestAccess = workspace::WorkspaceShell::TestAccess;
 using terminal::TerminalSession;
-
-std::string ScreenText(const TerminalSession& session) {
-  std::string text;
-  for (const auto& line : session.SnapshotLines()) {
-    for (const auto& cell : line.cells) {
-      text += cell.DisplayText().empty() ? std::string(" ") : std::string(cell.DisplayText());
-    }
-    text += '\n';
-  }
-  return text;
-}
 
 void Pump(WorkspaceShell& shell) {
   (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);

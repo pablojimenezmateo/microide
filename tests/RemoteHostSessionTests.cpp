@@ -14,6 +14,7 @@
 #include "util/Parse.h"
 #include "util/StringUtil.h"
 #include "util/TextFileIO.h"
+#include "support/TerminalScreenText.h"
 
 #include <atomic>
 #include <chrono>
@@ -104,17 +105,6 @@ struct StateLog {
 bool WaitForState(const RemoteHostSession& session, State state) {
   return WaitUntil([&] { return session.status().state == state; }, std::chrono::seconds(20),
                    std::chrono::milliseconds(5));
-}
-
-std::string ScreenText(const terminal::TerminalSession& session) {
-  std::string text;
-  for (const auto& line : session.SnapshotLines()) {
-    for (const auto& cell : line.cells) {
-      text += cell.DisplayText().empty() ? std::string(" ") : std::string(cell.DisplayText());
-    }
-    text += '\n';
-  }
-  return text;
 }
 
 bool WaitForText(const terminal::TerminalSession& session, std::string_view needle) {
