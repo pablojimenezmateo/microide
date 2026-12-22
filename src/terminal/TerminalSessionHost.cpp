@@ -201,8 +201,10 @@ bool TerminalSession::StartOnHost(const HostTerminalSource& source,
   std::shared_ptr<TerminalHostChannel> channel = source.OpenTerminal(std::move(request), *this, &error);
   {
     std::scoped_lock lock(mutex_);
-    host_.channel = channel;
-    running_ = channel != nullptr;
+    if (host_.channel != channel) {
+      host_.channel = channel;
+      running_ = channel != nullptr;
+    }
     if (channel == nullptr) {
       start_failure_ = error;
       lines_ = {MakeStatusLine("[could not open a terminal on the host: " + error + "]", false)};

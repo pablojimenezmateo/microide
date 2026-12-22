@@ -2,6 +2,7 @@
 #include "TerminalSessionTestAccess.h"
 #include "support/TerminalHostMirror.h"
 
+#include "platform/ProcessLauncher.h"
 #include "terminal/TerminalHostFrameBuilder.h"
 #include "terminal/TerminalHostWire.h"
 #include "terminal/TerminalSession.h"
@@ -837,6 +838,32 @@ void TestNothingIsPredictedWhereThePositionIsUnknown() {
   }
 }
 
+class HostThatAnswersBeforeItReturns final : public platform::ProcessLauncher, public terminal::HostTerminalSource {
+ public:
+  std::vector<std::string> ResolveArgv(std::vector<std::string> argv) const override { return argv; }
+  std::filesystem::path ResolveWorkingDirectory(std::filesystem::path cwd) const override { return cwd; }
+  std::filesystem::path LocalPathFromHost(std::filesystem::path host_path) const override { return host_path; }
+  platform::SubprocessResult Run(std::vector<std::string>, platform::SubprocessOptions) const override { return {}; }
+  bool is_local() const override { return false; }
+  std::string_view description() const override { return "a host that answers at once"; }
+  bool Ready() const override { return true; }
+  std::shared_ptr<terminal::TerminalHostChannel> OpenTerminal(const OpenRequest&, terminal::TerminalSession& session,
+                                                              std::string*) const override {
+    auto channel = std::make_shared<RecordingChannel>();
+    session.ReattachHost(channel);
+    session.HostEnded(terminal::HostEnd::OpenFailed, "no such shell");
+    return channel;
+  }
+};
+
+void TestATerminalTheHostRefusedAtOnceIsNotRunning() {
+  terminal::TerminalSession session;
+  Expect(session.StartArgv(HostThatAnswersBeforeItReturns(), "/work", {}, {"sh"}), "the request is sent");
+  Expect(!session.running(), "the host's refusal is not overwritten by the end of the start");
+  Expect(session.host_status().link_down, "and the terminal says it has no shell");
+  session.Stop();
+}
+
 void TestModeChangeDuringABurstLeavesTheConfirmedScreenExact() {
   Mirror mirror(4, 20);
   mirror.client.SetPredictionMode(terminal::TerminalPredictionOverlay::Mode::Always);
@@ -895,6 +922,8 @@ void RegisterTerminalHostTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TerminalHost/NotificationAndLinksReachTheClient",
           TestHostNotificationAndLinksReachTheClient);
   AddTest(tests, "TerminalHost/UnderlineColourReachesTheClient", TestHostUnderlineColourReachesTheClient);
+  AddTest(tests, "TerminalHost/ATerminalTheHostRefusedAtOnceIsNotRunning",
+          TestATerminalTheHostRefusedAtOnceIsNotRunning);
   AddTest(tests, "TerminalHost/ModeChangeDuringABurstLeavesTheConfirmedScreenExact",
           TestModeChangeDuringABurstLeavesTheConfirmedScreenExact);
 }

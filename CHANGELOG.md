@@ -43,6 +43,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **microide shows its own font when it starts in a project with an `assets`
   folder.** It took that folder for its own.
 
+- **A host terminal that the host refuses at once says so and starts again on
+  Enter.** Rarely, it looked like a running terminal that took no typing.
+
 - **A relative path in an `XDG_*` variable is ignored**, as the standard asks,
   instead of being read from whatever folder microide was started in.
 
