@@ -22,7 +22,7 @@ WallClockAlarm::~WallClockAlarm() {
     return;
   }
   const std::uint64_t one = 1;
-  (void)::write(stop_.Get(), &one, sizeof(one));
+  (void)!::write(stop_.Get(), &one, sizeof(one));
   thread_.join();
 }
 

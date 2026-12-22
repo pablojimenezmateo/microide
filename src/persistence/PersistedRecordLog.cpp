@@ -99,7 +99,7 @@ bool PersistedRecordLog::Append(const std::filesystem::path& path, std::span<con
   PutU32(bytes, ComputeCrc32c(record));
   bytes.insert(bytes.end(), record.begin(), record.end());
   if (!WriteAll(fd.Get(), bytes)) {
-    (void)::ftruncate(fd.Get(), info.st_size);
+    (void)!::ftruncate(fd.Get(), info.st_size);
     return false;
   }
   util::CrashPoint("persisted-log.appended", path.native());
