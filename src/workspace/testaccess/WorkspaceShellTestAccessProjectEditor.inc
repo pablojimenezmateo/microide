@@ -282,11 +282,7 @@
     const auto scroll = ComputeMergeScrollLayout(shell.ActiveTabSurface(layout), surface, merge);
     merge.scroll_row = scroll.vertical_scroll;
     merge.horizontal_scroll = scroll.horizontal_scroll;
-    merge.result_viewport.SetScrollLine(
-        static_cast<std::size_t>(std::max(0, merge.scroll_row)));
-    merge.result_viewport.SetHorizontalScroll(merge.horizontal_scroll);
-    merge.scroll_row = static_cast<int>(merge.result_viewport.scroll_line());
-    merge.horizontal_scroll = merge.result_viewport.horizontal_scroll();
+    ScrollMergePanesTogether(merge);
     return shell.BuildMergeInteractionLayout(shell.ActiveTabSurface(layout), surface, merge);
   }
   static workspace::CompareSurfaceLayout ActiveCompareSurfaceLayout(WorkspaceShell& shell) {
@@ -665,6 +661,9 @@
                             bool log_feedback = false) {
     return shell.SwitchProject(index, log_feedback);
   }
+  static bool OpenFileAt(WorkspaceShell& shell, const std::filesystem::path& path, const CaretReveal& reveal) {
+    return shell.OpenFileAt(path, reveal);
+  }
   static void RequestCloseProject(WorkspaceShell& shell, std::size_t index) {
     shell.RequestCloseProject(index);
   }
@@ -711,9 +710,6 @@
   static bool DiskSignatureMatchesOpenView(WorkspaceShell& shell,
                                            const std::filesystem::path& path) {
     return shell.MakeEditorTabService().DiskSignatureMatchesOpenView(path);
-  }
-  static std::unordered_map<std::string, std::size_t> OpenBufferViewCounts(WorkspaceShell& shell) {
-    return shell.OpenBufferViewCounts();
   }
   static WorkspaceShell::CompareTabState& ActiveCompareInGroup(WorkspaceShell& shell,
                                                                std::size_t group_index) {

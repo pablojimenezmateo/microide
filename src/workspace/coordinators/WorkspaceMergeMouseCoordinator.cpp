@@ -1,5 +1,6 @@
 #include <memory>
 
+#include "workspace/MergeWrapRows.h"
 #include "workspace/coordinators/WorkspaceMergeMouseCoordinator.h"
 
 #include "workspace/coordinators/TabHeaderPress.h"
@@ -55,11 +56,9 @@ MergeMouseCoordinator::ClampedLayout MergeMouseCoordinator::ClampScrollToLayout(
     const SDL_FRect& surface, MergeTabState& merge_tab) const {
   ClampedLayout layout{.surface = operations_.compute_merge_surface_layout(surface, merge_tab)};
   layout.scroll = operations_.compute_merge_scroll_layout(surface, layout.surface, merge_tab);
-  merge_tab.result_viewport.SetScrollLine(
-      static_cast<std::size_t>(std::max(0, layout.scroll.vertical_scroll)));
-  merge_tab.result_viewport.SetHorizontalScroll(layout.scroll.horizontal_scroll);
-  merge_tab.scroll_row = static_cast<int>(merge_tab.result_viewport.scroll_line());
-  merge_tab.horizontal_scroll = merge_tab.result_viewport.horizontal_scroll();
+  merge_tab.scroll_row = layout.scroll.vertical_scroll;
+  merge_tab.horizontal_scroll = layout.scroll.horizontal_scroll;
+  ScrollMergePanesTogether(merge_tab);
   return layout;
 }
 
@@ -165,8 +164,7 @@ bool MergeMouseCoordinator::HandleButtonDown(const SDL_Event& event,
             *scroll_layout.vertical_scrollbar, static_cast<float>(event.button.y),
             interaction_state_.drag_scrollbar_offset))),
         0, scroll_layout.max_vertical_scroll);
-    merge_tab->result_viewport.SetScrollLine(static_cast<std::size_t>(std::max(0, merge_tab->scroll_row)));
-    merge_tab->scroll_row = static_cast<int>(merge_tab->result_viewport.scroll_line());
+    ScrollMergePanesTogether(*merge_tab);
     state_.surface.focus = FocusTarget::Editor;
     return true;
   }
@@ -181,8 +179,7 @@ bool MergeMouseCoordinator::HandleButtonDown(const SDL_Event& event,
         0L, std::lround(ScrollUnitsForPointer(*scroll_layout.horizontal_scrollbar,
                                               static_cast<float>(event.button.x),
                                               interaction_state_.drag_scrollbar_offset))));
-    merge_tab->result_viewport.SetHorizontalScroll(merge_tab->horizontal_scroll);
-    merge_tab->horizontal_scroll = merge_tab->result_viewport.horizontal_scroll();
+    ScrollMergePanesTogether(*merge_tab);
     state_.surface.focus = FocusTarget::Editor;
     return true;
   }
@@ -320,8 +317,7 @@ bool MergeMouseCoordinator::HandleDrag(const SDL_Event& event,
             interaction_state_.drag_scrollbar_offset))),
         0, scroll_layout.max_vertical_scroll);
     merge_tab->scroll_row = target_scroll;
-    merge_tab->result_viewport.SetScrollLine(static_cast<std::size_t>(std::max(0, merge_tab->scroll_row)));
-    merge_tab->scroll_row = static_cast<int>(merge_tab->result_viewport.scroll_line());
+    ScrollMergePanesTogether(*merge_tab);
     state_.surface.focus = FocusTarget::Editor;
     return true;
   }
@@ -334,8 +330,7 @@ bool MergeMouseCoordinator::HandleDrag(const SDL_Event& event,
       0L, std::lround(ScrollUnitsForPointer(*scroll_layout.horizontal_scrollbar,
                                             static_cast<float>(event.motion.x),
                                             interaction_state_.drag_scrollbar_offset))));
-  merge_tab->result_viewport.SetHorizontalScroll(merge_tab->horizontal_scroll);
-  merge_tab->horizontal_scroll = merge_tab->result_viewport.horizontal_scroll();
+  ScrollMergePanesTogether(*merge_tab);
   state_.surface.focus = FocusTarget::Editor;
   return true;
 }
@@ -433,14 +428,12 @@ bool MergeMouseCoordinator::HandleWheel(const SDL_Event& event,
                              static_cast<long long>(horizontal_ticks) * kWheelScrollRows;
     merge_tab.horizontal_scroll = static_cast<std::size_t>(
         std::clamp(target, 0LL, static_cast<long long>(scroll_layout.max_horizontal_scroll)));
-    merge_tab.result_viewport.SetHorizontalScroll(merge_tab.horizontal_scroll);
-    merge_tab.horizontal_scroll = merge_tab.result_viewport.horizontal_scroll();
+    ScrollMergePanesTogether(merge_tab);
   } else {
     merge_tab.scroll_row =
         std::clamp(scroll_layout.vertical_scroll - vertical_ticks * kWheelScrollRows, 0,
                    scroll_layout.max_vertical_scroll);
-    merge_tab.result_viewport.SetScrollLine(static_cast<std::size_t>(std::max(0, merge_tab.scroll_row)));
-    merge_tab.scroll_row = static_cast<int>(merge_tab.result_viewport.scroll_line());
+    ScrollMergePanesTogether(merge_tab);
   }
   return true;
 }

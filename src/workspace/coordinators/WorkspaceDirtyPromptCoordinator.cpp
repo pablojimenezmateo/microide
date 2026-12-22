@@ -72,15 +72,6 @@ std::optional<std::size_t> DirtyPromptCoordinator::FindProjectIndexByRoot(
   return std::nullopt;
 }
 
-bool DirtyPromptCoordinator::SaveDirtyTabs(std::span<const std::size_t> tab_indices) {
-  for (std::size_t index : tab_indices) {
-    if (!editor_tabs_.Save(index, SaveMode::Blocking)) {
-      return false;
-    }
-  }
-  return true;
-}
-
 bool DirtyPromptCoordinator::SwitchProjectByRoot(const std::filesystem::path& root) {
   const auto index = FindProjectIndexByRoot(root);
   return index.has_value() && operations_.switch_project(*index, false);
@@ -98,22 +89,6 @@ std::optional<std::size_t> DirtyPromptCoordinator::ResolveFocusedTabIndexById(
     }
   }
   return std::nullopt;
-}
-
-std::vector<std::size_t> DirtyPromptCoordinator::ResolveFocusedTabIndices(
-    const std::vector<std::uint64_t>& ids,
-    const std::vector<std::size_t>& fallback_indices) const {
-  if (ids.empty()) {
-    return fallback_indices;
-  }
-  std::vector<std::size_t> indices;
-  indices.reserve(ids.size());
-  for (std::uint64_t id : ids) {
-    if (const std::optional<std::size_t> resolved = ResolveFocusedTabIndexById(id)) {
-      indices.push_back(*resolved);
-    }
-  }
-  return indices;
 }
 
 void DirtyPromptCoordinator::FocusTargetGroup(std::uint64_t tab_id) {
@@ -135,9 +110,7 @@ void DirtyPromptCoordinator::FocusTargetGroup(std::uint64_t tab_id) {
 
 void DirtyPromptCoordinator::ConfirmCloseTab(const DirtyPromptState& prompt) {
   FocusTargetGroup(prompt.tab_id);
-  const std::optional<std::size_t> resolved =
-      prompt.tab_id != 0 ? ResolveFocusedTabIndexById(prompt.tab_id)
-                         : std::optional<std::size_t>(prompt.tab_index);
+  const std::optional<std::size_t> resolved = ResolveFocusedTabIndexById(prompt.tab_id);
   if (!resolved.has_value()) {
     prompt_surfaces_.DismissDirtyPrompt(true);
     return;
@@ -156,43 +129,23 @@ void DirtyPromptCoordinator::ConfirmCloseTab(const DirtyPromptState& prompt) {
 void DirtyPromptCoordinator::ConfirmCloseTabs(const DirtyPromptState& prompt) {
   FocusTargetGroup(prompt.tab_id);
   const bool saving = prompt.selected_action == 0;
-  const bool can_defer = !prompt.dirty_tab_ids.empty();
   if (saving) {
-    if (!can_defer) {
-      if (!SaveDirtyTabs(ResolveFocusedTabIndices(prompt.dirty_tab_ids, prompt.dirty_tabs))) {
-        return;
-      }
-    } else {
-      for (const std::uint64_t id : prompt.dirty_tab_ids) {
-        if (const std::optional<std::size_t> index = ResolveFocusedTabIndexById(id)) {
-          SaveThenClose(*index);
-        }
+    for (const std::uint64_t id : prompt.dirty_tab_ids) {
+      if (const std::optional<std::size_t> index = ResolveFocusedTabIndexById(id)) {
+        SaveThenClose(*index);
       }
     }
   }
 
   prompt_surfaces_.DismissDirtyPrompt(true);
 
-  const auto is_dirty_target = [&prompt](std::uint64_t id) {
-    return std::find(prompt.dirty_tab_ids.begin(), prompt.dirty_tab_ids.end(), id) !=
-           prompt.dirty_tab_ids.end();
-  };
-  if (!prompt.target_tab_ids.empty()) {
-    for (const std::uint64_t id : prompt.target_tab_ids) {
-      if (saving && can_defer && is_dirty_target(id)) {
-        continue;
-      }
-      if (const std::optional<std::size_t> index = ResolveFocusedTabIndexById(id)) {
-        editor_tabs_.Close(*index);
-      }
+  for (const std::uint64_t id : prompt.target_tab_ids) {
+    if (saving && std::ranges::find(prompt.dirty_tab_ids, id) != prompt.dirty_tab_ids.end()) {
+      continue;
     }
-    return;
-  }
-  std::vector<std::size_t> indices = prompt.target_tabs;
-  std::sort(indices.begin(), indices.end());
-  indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
-  for (std::size_t i = indices.size(); i > 0; --i) {
-    editor_tabs_.Close(indices[i - 1]);
+    if (const std::optional<std::size_t> index = ResolveFocusedTabIndexById(id)) {
+      editor_tabs_.Close(*index);
+    }
   }
 }
 

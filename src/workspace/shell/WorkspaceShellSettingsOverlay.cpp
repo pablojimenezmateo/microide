@@ -299,16 +299,18 @@ void WorkspaceShell::ApplyLiveSettings() {
                      100000);
       scrollback != last_applied_terminal_scrollback_) {
     last_applied_terminal_scrollback_ = scrollback;
-    for (auto& tab : context_.current_project_state.terminal_tabs) {
-      if (tab == nullptr) {
-        continue;
-      }
-      for (auto& pane : tab->panes) {
-        if (pane != nullptr) {
-          pane->session.SetMaxScrollbackLines(static_cast<std::size_t>(scrollback));
+    context_.ForEachProject([scrollback](ProjectWorkspaceState& project) {
+      for (const auto& tab : project.terminal_tabs) {
+        if (tab == nullptr) {
+          continue;
+        }
+        for (const auto& pane : tab->panes) {
+          if (pane != nullptr) {
+            pane->session.SetMaxScrollbackLines(static_cast<std::size_t>(scrollback));
+          }
         }
       }
-    }
+    });
   }
   if (const auto value = GetSettingValue("ui.show_status_bar"); value.has_value()) {
     layout_mode_service_.SetStatusBarVisible(SettingFlagEnabled(value));

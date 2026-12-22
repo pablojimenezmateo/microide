@@ -7,6 +7,7 @@
 
 #include "workspace/WorkspaceLayout.h"
 #include "util/InvokeIfSet.h"
+#include "workspace/state/ToolTab.h"
 
 namespace microide::workspace {
 
@@ -361,6 +362,14 @@ void TabCoordinator::CloseGroupTab(std::size_t group_index, std::size_t index) {
   CloseOrphanedMarkdownViews();
 }
 
+void TabCoordinator::CloseTabsById(std::span<const std::uint64_t> ids) {
+  for (const std::uint64_t id : ids) {
+    if (const std::optional<TabLocation> where = FindTabById(state_, id)) {
+      CloseGroupTab(where->group, where->tab);
+    }
+  }
+}
+
 void TabCoordinator::CollapseGroupAt(std::size_t gi) {
   if (gi >= state_.editor_groups.size()) {
     return;
@@ -390,27 +399,20 @@ bool TabCoordinator::CloseEditorGroup() {
   if (state_.editor_groups.size() < 2) {
     return false;
   }
-  const std::unordered_map<std::string, std::size_t> view_counts =
-      operations_.open_buffer_view_counts ? operations_.open_buffer_view_counts()
-                                          : std::unordered_map<std::string, std::size_t>{};
-  const EditorGroup& closing = state_.focused_group();
-  std::unordered_map<std::string, std::size_t> closing_counts;
-  for (const TabEntry& tab : closing.open_tabs) {
-    const std::filesystem::path path = LspCloseCandidatePath(tab);
-    if (!path.empty()) {
-      ++closing_counts[path.generic_string()];
+  EditorGroup& closing = state_.focused_group();
+  if (closing.open_tabs.empty()) {
+    CollapseFocusedGroup();
+  } else {
+    std::vector<std::uint64_t> background_tabs_then_active;
+    for (std::size_t i = 0; i < closing.open_tabs.size(); ++i) {
+      if (i != closing.active_tab_index) {
+        background_tabs_then_active.push_back(EnsureTabStableId(closing.open_tabs[i]));
+      }
     }
+    background_tabs_then_active.push_back(EnsureTabStableId(closing.active_tab()));
+    CloseTabsById(background_tabs_then_active);
   }
-  for (const auto& [path_key, closing_count] : closing_counts) {
-    const auto it = view_counts.find(path_key);
-    const std::size_t total_views = it != view_counts.end() ? it->second : closing_count;
-    if (total_views <= closing_count) {
-      operations_.notify_lsp_buffer_close(std::filesystem::path(path_key));
-    }
-  }
-  CollapseFocusedGroup();
   RefreshFocusedGroupActiveTab();
-  CloseOrphanedMarkdownViews();
   return true;
 }
 

@@ -31,64 +31,22 @@ bool TabCoordinator::CloseWouldDiscardEdits(std::size_t index) const {
   return true;
 }
 
-std::vector<std::size_t> TabCoordinator::DirtyIndices() const {
-  std::vector<std::size_t> dirty_tabs;
-  dirty_tabs.reserve(state_.focused_group().open_tabs.size());
-  for (std::size_t i = 0; i < state_.focused_group().open_tabs.size(); ++i) {
-    if (IsDirty(i)) {
-      dirty_tabs.push_back(i);
-    }
-  }
-  return dirty_tabs;
-}
-
 bool TabCoordinator::HasDirtyTabForProject(std::size_t project_index) const {
   return ProjectHasDirtyTab(project_catalog_, state_, project_index);
 }
 
-bool TabCoordinator::ProjectHasDirtyTab(const ProjectCatalogState& catalog,
-                                        const ProjectWorkspaceState& current_project,
-                                        std::size_t project_index) {
-  if (project_index >= catalog.entries.size()) {
-    return false;
-  }
-  const ProjectWorkspaceState* project =
-      !current_project.root.empty() && project_index == catalog.active_index
-          ? &current_project
-          : catalog.entries[project_index].get();
-  if (project == nullptr) {
-    return false;
-  }
-  for (const TabEntry& tab : project->focused_group().open_tabs) {
-    if (TabCountsAsUnsaved(tab)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-std::vector<std::size_t> TabCoordinator::DirtyIndicesForProject(std::size_t project_index) const {
-  if (project_index >= project_catalog_.entries.size()) {
-    return {};
-  }
-  if (!state_.root.empty() && project_index == project_catalog_.active_index) {
-    return DirtyIndices();
-  }
-  const auto* project_state = project_catalog_.entries[project_index].get();
-  if (project_state == nullptr) {
-    return {};
-  }
-  std::vector<std::size_t> dirty_tabs;
-  dirty_tabs.reserve(project_state->focused_group().open_tabs.size());
-  for (std::size_t i = 0; i < project_state->focused_group().open_tabs.size(); ++i) {
-    if (TabCountsAsUnsaved(project_state->focused_group().open_tabs[i])) {
-      dirty_tabs.push_back(i);
-    }
-  }
-  return dirty_tabs;
-}
-
 namespace {
+
+const ProjectWorkspaceState* ProjectStateAt(const ProjectCatalogState& catalog,
+                                            const ProjectWorkspaceState& current_project,
+                                            std::size_t project_index) {
+  if (project_index >= catalog.entries.size()) {
+    return nullptr;
+  }
+  return !current_project.root.empty() && project_index == catalog.active_index
+             ? &current_project
+             : catalog.entries[project_index].get();
+}
 
 std::vector<GroupTabRef> CollectGroupTabs(const ProjectWorkspaceState& project, bool (*selects)(const TabEntry&)) {
   std::vector<GroupTabRef> selected;
@@ -107,6 +65,15 @@ std::vector<GroupTabRef> CollectDirtyGroupTabs(const ProjectWorkspaceState& proj
   return CollectGroupTabs(project, TabCountsAsUnsaved);
 }
 
+}
+
+bool TabCoordinator::ProjectHasDirtyTab(const ProjectCatalogState& catalog,
+                                        const ProjectWorkspaceState& current_project,
+                                        std::size_t project_index) {
+  const ProjectWorkspaceState* project = ProjectStateAt(catalog, current_project, project_index);
+  return project != nullptr && std::ranges::any_of(project->editor_groups, [](const EditorGroup& group) {
+    return std::ranges::any_of(group.open_tabs, TabCountsAsUnsaved);
+  });
 }
 
 std::vector<GroupTabRef> TabCoordinator::DirtyGroupTabs() const {
@@ -140,18 +107,8 @@ void TabCoordinator::WriteModifiedNotes() {
 }
 
 std::vector<GroupTabRef> TabCoordinator::DirtyGroupTabsForProject(std::size_t project_index) const {
-  if (project_index >= project_catalog_.entries.size()) {
-    return {};
-  }
-  if (!state_.root.empty() && project_index == project_catalog_.active_index) {
-    return DirtyGroupTabs();
-  }
-  const auto* project_state = project_catalog_.entries[project_index].get();
-  if (project_state == nullptr) {
-    return {};
-  }
-  return CollectDirtyGroupTabs(*project_state);
+  const ProjectWorkspaceState* project = ProjectStateAt(project_catalog_, state_, project_index);
+  return project == nullptr ? std::vector<GroupTabRef>{} : CollectDirtyGroupTabs(*project);
 }
-
 
 }

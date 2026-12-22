@@ -6,26 +6,10 @@
 #include <utility>
 #include <vector>
 #include "util/InvokeIfSet.h"
+#include "workspace/state/ToolTab.h"
 
 namespace microide::workspace {
 namespace {
-
-struct TabLocation {
-  std::size_t group_index = 0;
-  std::size_t tab_index = 0;
-};
-
-std::optional<TabLocation> FindTab(const ProjectWorkspaceState& state, std::uint64_t id) {
-  for (std::size_t g = 0; g < state.editor_groups.size(); ++g) {
-    const auto& tabs = state.editor_groups[g].open_tabs;
-    for (std::size_t t = 0; t < tabs.size(); ++t) {
-      if (tabs[t].stable_id == id) {
-        return TabLocation{g, t};
-      }
-    }
-  }
-  return std::nullopt;
-}
 
 std::string_view WaitRowKey(SaveContinuation::Kind kind) {
   return kind == SaveContinuation::Kind::Quit ? DirtyPromptCoordinator::kQuitWaitKey
@@ -142,9 +126,9 @@ bool DirtyPromptCoordinator::CancelSaveContinuation(std::uint64_t id) {
   if (removed->project_root == context_.current_project_state.root) {
     for (const std::uint64_t tab_id : removed->waiting_tab_ids) {
       if (const std::optional<TabLocation> where =
-              FindTab(context_.current_project_state, tab_id)) {
-        TabEntry& tab = context_.current_project_state.editor_groups[where->group_index]
-                            .open_tabs[where->tab_index];
+              FindTabById(context_.current_project_state, tab_id)) {
+        TabEntry& tab = context_.current_project_state.editor_groups[where->group]
+                            .open_tabs[where->tab];
         if (tab.editor_state.has_value()) {
           tab.editor_state->pending_format_save.Disarm();
         }
@@ -179,8 +163,10 @@ void DirtyPromptCoordinator::RunContinuation(SaveContinuation continuation) {
   switch (continuation.kind) {
     case SaveContinuation::Kind::CloseTab:
       if (const std::optional<TabLocation> where =
-              FindTab(context_.current_project_state, continuation.tab_id)) {
-        editor_tabs_.CloseGroupTab(where->group_index, where->tab_index);
+              FindTabById(context_.current_project_state, continuation.tab_id);
+          where.has_value() &&
+          !TabCountsAsUnsaved(context_.current_project_state.editor_groups[where->group].open_tabs[where->tab])) {
+        editor_tabs_.CloseGroupTab(where->group, where->tab);
       }
       return;
     case SaveContinuation::Kind::PathMutation:

@@ -806,14 +806,6 @@ void TestWorkspaceSharedReplaceAllPathsAgree() {
              "the range replace counts what the blob replace counts" + context);
       Expect(join(ranged) == blob, "the range replace produces the blob replace's text" + context);
       ++compared;
-
-      if (!case_sensitive) {
-        TextViewport whole;
-        whole.LoadContent(content, "/tmp/replace-equivalence.txt");
-        const std::size_t whole_count = whole.ReplaceAll(query, replacement);
-        Expect(whole_count == blob_count, "ReplaceAll counts what the blob replace counts" + context);
-        Expect(join(whole) == blob, "ReplaceAll produces the blob replace's text" + context);
-      }
     }
   }
   Expect(compared == 4000, "every round compared both case modes");

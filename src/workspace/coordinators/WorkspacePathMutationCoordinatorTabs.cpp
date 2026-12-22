@@ -1,20 +1,31 @@
+#include "workspace/MergeWrapRows.h"
 #include "workspace/coordinators/WorkspacePathMutationCoordinator.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <ranges>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 #include "editor/SyntaxHighlighter.h"
 #include "util/PathMatch.h"
 #include "workspace/WorkspacePathUtils.h"
+#include "workspace/state/EditorGroupTabs.h"
 #include "workspace/state/ToolTab.h"
 
 namespace microide::workspace {
 
-PathMutationCoordinator::SpecialTabRetargetOutcome
+namespace {
+
+std::filesystem::path EditorTabPath(const TabEntry& tab) {
+  return tab.kind == TabEntry::Kind::Editor ? util::NormalizedPath(tab.path) : std::filesystem::path{};
+}
+
+}
+
+PathMutationCoordinator::TabRetargetOutcome
 PathMutationCoordinator::RetargetSpecialTabForRename(TabEntry& tab,
                                                      const std::filesystem::path& old_path,
                                                      const std::filesystem::path& new_path,
@@ -36,34 +47,34 @@ PathMutationCoordinator::RetargetSpecialTabForRename(TabEntry& tab,
     };
     if (compare.load_pending) {
       retarget_in_place();
-      return SpecialTabRetargetOutcome::Retargeted;
+      return TabRetargetOutcome::Retargeted;
     }
     const bool keep_unsaved = preserve_unsaved_state && compare.right_editable && compare.right_viewport.dirty();
     if (!keep_unsaved && CompareRefreshReadsGit(compare)) {
       retarget_in_place();
       compare.refresh_owed = true;
-      return SpecialTabRetargetOutcome::Retargeted;
+      return TabRetargetOutcome::Retargeted;
     }
     retarget_in_place();
     auto rebuilt = operations_.build_compare_tab_entry(compare.path, compare);
     if (!rebuilt.has_value() || !rebuilt->compare.has_value()) {
-      return keep_unsaved ? SpecialTabRetargetOutcome::Retargeted : SpecialTabRetargetOutcome::MustClose;
+      return keep_unsaved ? TabRetargetOutcome::Retargeted : TabRetargetOutcome::MustClose;
     }
     if (keep_unsaved) {
       rebuilt->compare->right_editable = compare.right_editable;
       rebuilt->compare->right_view_active = compare.right_view_active;
       rebuilt->compare->persistable = compare.persistable;
     }
-    tab = std::move(*rebuilt);
-    return SpecialTabRetargetOutcome::Retargeted;
+    ReplaceRebuiltTab(tab, std::move(*rebuilt));
+    return TabRetargetOutcome::Retargeted;
   }
 
   if (tab.kind == TabEntry::Kind::MarkdownView && util::PathEqualsOrWithinNormalized(tab.path, old_path)) {
     RetargetMarkdownViewTab(tab, util::ReplacePathPrefix(tab.path, old_path, new_path).lexically_normal());
-    return SpecialTabRetargetOutcome::Retargeted;
+    return TabRetargetOutcome::Retargeted;
   }
   if (tab.kind != TabEntry::Kind::Merge || !tab.merge.has_value()) {
-    return SpecialTabRetargetOutcome::Unaffected;
+    return TabRetargetOutcome::Unaffected;
   }
 
   auto update_merge_path = [&](const std::filesystem::path& path) {
@@ -75,7 +86,7 @@ PathMutationCoordinator::RetargetSpecialTabForRename(TabEntry& tab,
       !util::PathEqualsOrWithinNormalized(tab.merge->incoming_path, old_path) &&
       !util::PathEqualsOrWithinNormalized(tab.merge->current_path, old_path) &&
       !util::PathEqualsOrWithinNormalized(tab.merge->output_path, old_path)) {
-    return SpecialTabRetargetOutcome::Unaffected;
+    return TabRetargetOutcome::Unaffected;
   }
 
   const std::filesystem::path updated_base = update_merge_path(tab.merge->base_path);
@@ -87,25 +98,11 @@ PathMutationCoordinator::RetargetSpecialTabForRename(TabEntry& tab,
     auto rebuilt =
         operations_.build_merge_tab_entry(updated_base, updated_incoming, updated_current, updated_output);
     if (!rebuilt.has_value() || !rebuilt->merge.has_value()) {
-      return SpecialTabRetargetOutcome::MustClose;
+      return TabRetargetOutcome::MustClose;
     }
-    auto& rebuilt_merge = rebuilt->merge.value();
-    rebuilt_merge.selected_hunk =
-        rebuilt_merge.conflicts.empty()
-            ? 0
-            : std::min(tab.merge->selected_hunk, rebuilt_merge.conflicts.size() - 1);
-    rebuilt_merge.scroll_row = tab.merge->scroll_row;
-    rebuilt_merge.horizontal_scroll = tab.merge->horizontal_scroll;
-    rebuilt_merge.left_divider_fraction = tab.merge->left_divider_fraction;
-    rebuilt_merge.right_divider_fraction = tab.merge->right_divider_fraction;
-    rebuilt_merge.persistable = tab.merge->persistable;
-    rebuilt_merge.result_viewport.SetScrollLine(
-        static_cast<std::size_t>(std::max(0, rebuilt_merge.scroll_row)));
-    rebuilt_merge.result_viewport.SetHorizontalScroll(rebuilt_merge.horizontal_scroll);
-    rebuilt_merge.scroll_row = static_cast<int>(rebuilt_merge.result_viewport.scroll_line());
-    rebuilt_merge.horizontal_scroll = rebuilt_merge.result_viewport.horizontal_scroll();
-    tab = std::move(*rebuilt);
-    return SpecialTabRetargetOutcome::Retargeted;
+    RestoreMergeViewState(*rebuilt->merge, *tab.merge);
+    ReplaceRebuiltTab(tab, std::move(*rebuilt));
+    return TabRetargetOutcome::Retargeted;
   }
 
   tab.merge->base_path = updated_base;
@@ -123,14 +120,66 @@ PathMutationCoordinator::RetargetSpecialTabForRename(TabEntry& tab,
   tab.merge->current_token_window.Reset(
       tab.merge->model.current_lines.size(),
       editor::SyntaxHighlighter::InitialState(updated_output, tab.merge->model.current_lines));
-  tab.merge->result_viewport.SetScrollLine(
-      static_cast<std::size_t>(std::max(0, tab.merge->scroll_row)));
-  tab.merge->result_viewport.SetHorizontalScroll(tab.merge->horizontal_scroll);
-  tab.merge->scroll_row = static_cast<int>(tab.merge->result_viewport.scroll_line());
-  tab.merge->horizontal_scroll = tab.merge->result_viewport.horizontal_scroll();
+  ScrollMergePanesTogether(*tab.merge);
   tab.path = updated_output;
   tab.title = tab.merge->title;
-  return SpecialTabRetargetOutcome::Retargeted;
+  return TabRetargetOutcome::Retargeted;
+}
+
+const editor::TextViewport* PathMutationCoordinator::ReopenedView(ReopenedViews& views,
+                                                                  const std::filesystem::path& path) const {
+  auto it = views.find(path.generic_string());
+  if (it == views.end()) {
+    editor::TextViewport view;
+    if (!view.OpenFile(path)) {
+      return nullptr;
+    }
+    operations_.apply_editor_preferences(view);
+    operations_.apply_detected_indent_on_open(view);
+    it = views.emplace(path.generic_string(), std::move(view)).first;
+  }
+  return &it->second;
+}
+
+PathMutationCoordinator::TabRetargetOutcome PathMutationCoordinator::RetargetEditorTabForRename(
+    TabEntry& tab,
+    const std::filesystem::path& old_path,
+    const std::filesystem::path& new_path,
+    bool preserve_unsaved_state,
+    ReopenedViews& reopened) const {
+  const std::filesystem::path current_path = EditorTabPath(tab);
+  if (current_path.empty() || !PathEqualsOrWithin(current_path, old_path)) {
+    return TabRetargetOutcome::Unaffected;
+  }
+  const std::filesystem::path updated_path =
+      util::ReplacePathPrefix(current_path, old_path, new_path).lexically_normal();
+  if (!tab.editor_state.has_value()) {
+    tab.deferred_handle->path = updated_path;
+  } else if (tab.editor_state->content_pending()) {
+    tab.editor_state->restore.path = updated_path;
+  } else {
+    editor::TextViewport& view = tab.editor_state->viewport;
+    if (preserve_unsaved_state || !view.dirty()) {
+      view.SetPath(updated_path);
+    } else {
+      const editor::TextViewport* reopened_view = ReopenedView(reopened, updated_path);
+      if (reopened_view == nullptr) {
+        return TabRetargetOutcome::MustClose;
+      }
+      const std::size_t cursor_line = view.cursor_line();
+      const std::size_t cursor_column = view.cursor_column();
+      const std::size_t scroll_line = view.scroll_line();
+      const std::size_t horizontal_scroll = view.horizontal_scroll();
+      view = *reopened_view;
+      view.MoveCursorTo(cursor_line, cursor_column);
+      view.SetScrollLine(scroll_line);
+      view.SetHorizontalScroll(horizontal_scroll);
+    }
+    tab.editor_state->RememberViewState();
+  }
+  tab.path = updated_path;
+  tab.title = TabTitleForPath(tab.path, tab.untitled_number);
+  return TabRetargetOutcome::Retargeted;
 }
 
 void PathMutationCoordinator::RetargetOpenTabsForRename(
@@ -138,180 +187,26 @@ void PathMutationCoordinator::RetargetOpenTabsForRename(
     const std::filesystem::path& new_path,
     bool preserve_unsaved_state) {
   auto& state = CurrentProjectState();
-  std::unordered_map<std::string, editor::TextViewport> reopened_by_path;
-  const auto reopen_discarded_view =
-      [&](const std::filesystem::path& updated_path) -> const editor::TextViewport* {
-    auto it = reopened_by_path.find(updated_path.generic_string());
-    if (it == reopened_by_path.end()) {
-      editor::TextViewport reopened_view;
-      if (!reopened_view.OpenFile(updated_path)) {
-        return nullptr;
-      }
-      operations_.apply_editor_preferences(reopened_view);
-      operations_.apply_detected_indent_on_open(reopened_view);
-      it = reopened_by_path.emplace(updated_path.generic_string(), std::move(reopened_view)).first;
-    }
-    return &it->second;
-  };
   if (editor_tabs_.ActiveTabIsEditor()) {
     editor_tabs_.SyncActiveEditorTab();
   }
 
-  std::vector<std::size_t> special_tabs_to_close;
-  for (std::size_t i = 0; i < state.focused_group().open_tabs.size(); ++i) {
-    TabEntry& tab = state.focused_group().open_tabs[i];
-    if (tab.kind == TabEntry::Kind::Editor && tab.editor_state.has_value()) {
-      auto& editor_state = *tab.editor_state;
-      bool retargeted = false;
-      bool close_tab = false;
-      const std::filesystem::path current_path =
-          tab.path.empty() ? operations_.editor_view_path(editor_state) : tab.path.lexically_normal();
-      if (!current_path.empty() && PathEqualsOrWithin(current_path, old_path)) {
-        const std::filesystem::path updated_path =
-            util::ReplacePathPrefix(current_path, old_path, new_path).lexically_normal();
-
-        if (!preserve_unsaved_state && !editor_state.content_pending() &&
-            editor_state.viewport.dirty()) {
-          const std::size_t cursor_line = editor_state.viewport.cursor_line();
-          const std::size_t cursor_column = editor_state.viewport.cursor_column();
-          const std::size_t scroll_line = editor_state.viewport.scroll_line();
-          const std::size_t horizontal_scroll = editor_state.viewport.horizontal_scroll();
-          if (const editor::TextViewport* reopened_view = reopen_discarded_view(updated_path);
-              reopened_view == nullptr) {
-            close_tab = true;
-          } else {
-            editor_state.viewport = *reopened_view;
-            editor_state.viewport.MoveCursorTo(cursor_line, cursor_column);
-            editor_state.viewport.SetScrollLine(scroll_line);
-            editor_state.viewport.SetHorizontalScroll(horizontal_scroll);
-          }
-        } else if (!editor_state.content_pending()) {
-          editor_state.viewport.SetPath(updated_path);
-        }
-
-        if (!close_tab) {
-          editor_state.restore.path = updated_path;
-          if (!editor_state.content_pending()) {
-            editor_state.restore.cursor_line = editor_state.viewport.cursor_line();
-            editor_state.restore.cursor_column = editor_state.viewport.cursor_column();
-            editor_state.restore.scroll_line = editor_state.viewport.scroll_line();
-            editor_state.restore.horizontal_scroll = editor_state.viewport.horizontal_scroll();
-            editor_state.content = EditorTabState::Content::Ready;
-          }
-          retargeted = true;
-        }
+  ReopenedViews reopened;
+  std::vector<std::uint64_t> tabs_to_close;
+  for (EditorGroup& group : state.editor_groups) {
+    for (TabEntry& tab : group.open_tabs) {
+      const TabRetargetOutcome outcome =
+          tab.kind == TabEntry::Kind::Editor
+              ? RetargetEditorTabForRename(tab, old_path, new_path, preserve_unsaved_state, reopened)
+              : RetargetSpecialTabForRename(tab, old_path, new_path, preserve_unsaved_state);
+      if (outcome == TabRetargetOutcome::MustClose) {
+        tabs_to_close.push_back(EnsureTabStableId(tab));
       }
-
-      if (close_tab) {
-        special_tabs_to_close.push_back(i);
-        continue;
-      }
-
-      if (retargeted) {
-        if (i == state.focused_group().active_tab_index) {
-          operations_.sync_active_editor_tab_metadata();
-        } else {
-          tab.path = operations_.editor_view_path(editor_state);
-          tab.title = TabTitleForPath(tab.path, tab.untitled_number);
-        }
-      }
-      continue;
-    }
-
-    if (tab.kind == TabEntry::Kind::Editor && tab.deferred_handle.has_value()) {
-      auto& handle = *tab.deferred_handle;
-      if (!handle.path.empty() && util::PathEqualsOrWithinNormalized(handle.path, old_path)) {
-        handle.path = util::ReplacePathPrefix(handle.path, old_path, new_path).lexically_normal();
-        tab.path = handle.path;
-        tab.title = TabTitleForPath(tab.path, tab.untitled_number);
-      }
-      continue;
-    }
-
-    if (RetargetSpecialTabForRename(tab, old_path, new_path, preserve_unsaved_state) ==
-        SpecialTabRetargetOutcome::MustClose) {
-      special_tabs_to_close.push_back(i);
     }
   }
-
-  for (std::size_t gi = state.editor_groups.size(); gi-- > 0;) {
-    if (gi == state.focused_group_index || gi >= state.editor_groups.size()) {
-      continue;
-    }
-    std::vector<std::size_t> group_tabs_to_close;
-    auto& group_tabs = state.editor_groups[gi].open_tabs;
-    for (std::size_t i = 0; i < group_tabs.size(); ++i) {
-      TabEntry& tab = group_tabs[i];
-      if (tab.kind == TabEntry::Kind::Editor && !tab.editor_state.has_value() &&
-          tab.deferred_handle.has_value()) {
-        auto& handle = *tab.deferred_handle;
-        if (!handle.path.empty() && util::PathEqualsOrWithinNormalized(handle.path, old_path)) {
-          handle.path = util::ReplacePathPrefix(handle.path, old_path, new_path).lexically_normal();
-          tab.path = handle.path;
-          tab.title = TabTitleForPath(tab.path, tab.untitled_number);
-        }
-        continue;
-      }
-      if (tab.kind != TabEntry::Kind::Editor || !tab.editor_state.has_value()) {
-        if (RetargetSpecialTabForRename(tab, old_path, new_path, preserve_unsaved_state) ==
-            SpecialTabRetargetOutcome::MustClose) {
-          group_tabs_to_close.push_back(i);
-        }
-        continue;
-      }
-      auto& editor_state = *tab.editor_state;
-      if (editor_state.content_pending()) {
-        if (!editor_state.restore.path.empty() &&
-            util::PathEqualsOrWithinNormalized(editor_state.restore.path, old_path)) {
-          editor_state.restore.path =
-              util::ReplacePathPrefix(editor_state.restore.path, old_path, new_path)
-                  .lexically_normal();
-          tab.path = editor_state.restore.path;
-          tab.title = TabTitleForPath(tab.path, tab.untitled_number);
-        }
-        continue;
-      }
-      const std::filesystem::path current_path =
-          tab.path.empty() ? operations_.editor_view_path(editor_state) : tab.path.lexically_normal();
-      if (current_path.empty() || !PathEqualsOrWithin(current_path, old_path)) {
-        continue;
-      }
-      const std::filesystem::path updated_path =
-          util::ReplacePathPrefix(current_path, old_path, new_path).lexically_normal();
-      if (!preserve_unsaved_state && editor_state.viewport.dirty()) {
-        const std::size_t cursor_line = editor_state.viewport.cursor_line();
-        const std::size_t cursor_column = editor_state.viewport.cursor_column();
-        const std::size_t scroll_line = editor_state.viewport.scroll_line();
-        const std::size_t horizontal_scroll = editor_state.viewport.horizontal_scroll();
-        if (const editor::TextViewport* reopened_view = reopen_discarded_view(updated_path);
-            reopened_view != nullptr) {
-          editor_state.viewport = *reopened_view;
-          editor_state.viewport.MoveCursorTo(cursor_line, cursor_column);
-          editor_state.viewport.SetScrollLine(scroll_line);
-          editor_state.viewport.SetHorizontalScroll(horizontal_scroll);
-        } else {
-          editor_state.viewport.SetPath(updated_path);
-        }
-      } else {
-        editor_state.viewport.SetPath(updated_path);
-      }
-      editor_state.restore.path = updated_path;
-      editor_state.restore.cursor_line = editor_state.viewport.cursor_line();
-      editor_state.restore.cursor_column = editor_state.viewport.cursor_column();
-      editor_state.restore.scroll_line = editor_state.viewport.scroll_line();
-      editor_state.restore.horizontal_scroll = editor_state.viewport.horizontal_scroll();
-      tab.path = updated_path;
-      tab.title = updated_path.filename().string();
-    }
-    std::sort(group_tabs_to_close.rbegin(), group_tabs_to_close.rend());
-    for (std::size_t index : group_tabs_to_close) {
-      editor_tabs_.CloseGroupTab(gi, index);
-    }
-  }
-
-  std::sort(special_tabs_to_close.rbegin(), special_tabs_to_close.rend());
-  for (std::size_t index : special_tabs_to_close) {
-    editor_tabs_.Close(index);
+  editor_tabs_.CloseTabsById(tabs_to_close);
+  if (editor_tabs_.ActiveTabIsEditor()) {
+    operations_.sync_active_editor_tab_metadata();
   }
 
   if (!state.overlay.workflow.compare_picker.path.empty() &&
@@ -331,69 +226,17 @@ void PathMutationCoordinator::CloseOpenTabsForPath(const std::filesystem::path& 
   }
 
   const std::filesystem::path normalized_path = util::NormalizedPath(path);
-  std::vector<std::size_t> indices;
-  for (std::size_t i = 0; i < state.focused_group().open_tabs.size(); ++i) {
-    auto& tab = state.focused_group().open_tabs[i];
-    if (tab.kind != TabEntry::Kind::Editor) {
-      continue;
-    }
-    std::filesystem::path current_path;
-    if (tab.editor_state.has_value()) {
-      current_path = operations_.editor_view_path(*tab.editor_state);
-    } else if (tab.deferred_handle.has_value()) {
-      current_path = util::NormalizedPath(tab.deferred_handle->path);
-    } else {
-      continue;
-    }
-    if (!current_path.empty() && PathEqualsOrWithin(current_path, normalized_path)) {
-      indices.push_back(i);
-    }
-  }
-
-  const std::vector<std::size_t> compare_indices = AffectedCompareTabIndices(path);
-  const std::vector<std::size_t> merge_indices = AffectedMergeTabIndices(path);
-  indices.insert(indices.end(), compare_indices.begin(), compare_indices.end());
-  indices.insert(indices.end(), merge_indices.begin(), merge_indices.end());
-  std::sort(indices.begin(), indices.end());
-  indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
-  std::sort(indices.rbegin(), indices.rend());
-
-  for (std::size_t gi = state.editor_groups.size(); gi-- > 0;) {
-    if (gi == state.focused_group_index || gi >= state.editor_groups.size()) {
-      continue;
-    }
-    std::vector<std::size_t> group_indices;
-    const auto& tabs = state.editor_groups[gi].open_tabs;
-    for (std::size_t i = 0; i < tabs.size(); ++i) {
-      const TabEntry& tab = tabs[i];
-      if (tab.kind != TabEntry::Kind::Editor) {
-        if (CompareTabAffectedByPath(tab, normalized_path) ||
-            MergeTabAffectedByPath(tab, normalized_path)) {
-          group_indices.push_back(i);
-        }
-        continue;
-      }
-      std::filesystem::path current_path;
-      if (tab.editor_state.has_value()) {
-        current_path = operations_.editor_view_path(*tab.editor_state);
-      } else if (tab.deferred_handle.has_value()) {
-        current_path = util::NormalizedPath(tab.deferred_handle->path);
-      } else {
-        continue;
-      }
-      if (!current_path.empty() && PathEqualsOrWithin(current_path, normalized_path)) {
-        group_indices.push_back(i);
+  std::vector<std::uint64_t> affected;
+  for (EditorGroup& group : state.editor_groups) {
+    for (TabEntry& tab : std::views::reverse(group.open_tabs)) {
+      const std::filesystem::path editor_path = EditorTabPath(tab);
+      if ((!editor_path.empty() && PathEqualsOrWithin(editor_path, normalized_path)) ||
+          CompareTabAffectedByPath(tab, normalized_path) || MergeTabAffectedByPath(tab, normalized_path)) {
+        affected.push_back(EnsureTabStableId(tab));
       }
     }
-    std::sort(group_indices.rbegin(), group_indices.rend());
-    for (std::size_t index : group_indices) {
-      editor_tabs_.CloseGroupTab(gi, index);
-    }
   }
-
-  for (std::size_t index : indices) {
-    editor_tabs_.Close(index);
-  }
+  editor_tabs_.CloseTabsById(affected);
 
   if (!state.overlay.workflow.compare_picker.path.empty() &&
       PathEqualsOrWithin(state.overlay.workflow.compare_picker.path, path)) {

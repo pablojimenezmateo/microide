@@ -3760,8 +3760,10 @@ void TestWorkspaceShellMergeEditorUsesWorkingTreeConflictMarkers() {
   const auto& merge = WorkspaceShellTestAccess::ActiveMerge(shell);
   Expect(!merge.result_viewport.dirty(),
          "opening from working-tree conflict markers should not dirty the merge tab");
-  Expect(merge.result_viewport.lines().size() == 5,
-         "working-tree conflict markers should collapse into a markerless result buffer");
+  Expect(merge.result_viewport.SerializeText() ==
+             "section 1\nvalue: main 1\nlet's see what happens with many conflicts\n"
+             "this is multiline by design\ncontext: unchanged1\n",
+         "working-tree conflict markers collapse into a markerless result that keeps the final newline");
   Expect(merge.result_viewport.lines()[1] == "value: main 1",
          "working-tree conflict markers should preserve the current block");
   Expect(merge.result_viewport.lines()[2] == "let's see what happens with many conflicts",

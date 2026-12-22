@@ -1587,6 +1587,25 @@ std::string TerminalRowText(const terminal::TerminalSession& session, int row) {
                                                                    : std::string();
 }
 
+void TestWorkspaceShellScrollbackSettingReachesEveryProject() {
+  TemporaryDirectory temp_dir;
+  std::filesystem::create_directories(temp_dir.path() / "alpha");
+  std::filesystem::create_directories(temp_dir.path() / "beta");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, temp_dir.path() / "alpha", false, false), "alpha opens");
+  WorkspaceShellTestAccess::EnsureTerminalTab(shell);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, temp_dir.path() / "beta", false, false), "beta opens");
+  Expect(WorkspaceShellTestAccess::SetSettingValue(shell, "terminal.scrollback_lines", "200"), "the setting changes");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0, false), "back to alpha");
+
+  auto& session = WorkspaceShellTestAccess::ActiveTerminalSession(shell);
+  for (int i = 0; i < 400; ++i) {
+    TerminalSessionTestAccess::AppendOutput(session, "line " + std::to_string(i) + "\r\n");
+  }
+  Expect(session.ScrollbackTrimTotal() > 0, "alpha's terminal keeps no more than the new limit");
+}
+
 void TestWorkspaceShellTerminalTrimWhileScrolledBackKeepsTheViewAndSelection() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
@@ -2260,6 +2279,14 @@ void TestWorkspaceShellTerminalWrappedLinkIsOneLink() {
     expect_span(WorkspaceShellTestAccess::TerminalHoveredLink(shell), 0, 4, 1, 11,
                 "the underline runs from the first row onto the wrapped one");
   }
+  const float cell = WorkspaceShellTestAccess::TerminalCellPoint(shell, 0, 1).x -
+                     WorkspaceShellTestAccess::TerminalCellPoint(shell, 0, 0).x;
+  const SDL_FPoint first_letter = WorkspaceShellTestAccess::TerminalCellPoint(shell, 0, 4);
+  const SDL_FPoint last_letter = WorkspaceShellTestAccess::TerminalCellPoint(shell, 1, 10);
+  Expect(WorkspaceShellTestAccess::TerminalLinkAtPoint(shell, last_letter.x + cell - 3.0f, last_letter.y).has_value(),
+         "the right half of the URL's last letter is part of it");
+  Expect(!WorkspaceShellTestAccess::TerminalLinkAtPoint(shell, first_letter.x - 3.0f, first_letter.y).has_value(),
+         "the right half of the space before it is not");
   const SDL_FPoint after = WorkspaceShellTestAccess::TerminalCellPoint(shell, 1, 13);
   Expect(!WorkspaceShellTestAccess::TerminalLinkAtPoint(shell, after.x, after.y).has_value(),
          "the word after the wrapped URL is not part of it");
@@ -3950,6 +3977,8 @@ void TestEveryTerminalTheUserAsksForSaysWhyItCouldNotStart() {
 }
 
 void RegisterWorkspaceShellTerminalTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "WorkspaceShell/ScrollbackSettingReachesEveryProject",
+          TestWorkspaceShellScrollbackSettingReachesEveryProject);
   AddTest(tests, "TerminalPanel/EveryTerminalTheUserAsksForSaysWhyItCouldNotStart",
           TestEveryTerminalTheUserAsksForSaysWhyItCouldNotStart);
   AddTest(tests, "WorkspaceShell/TerminalSplitAddsPaneRightOfTheActiveOne",

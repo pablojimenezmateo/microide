@@ -431,8 +431,6 @@
   std::string TabDisplayTitle(std::size_t group_index, std::size_t index) const;
   std::string TabTooltipLabel(std::size_t index) const;
   std::string TabTooltipLabel(std::size_t group_index, std::size_t index) const;
-  std::vector<std::size_t> DirtyEditorTabIndices() const;
-  std::vector<std::size_t> DirtyEditorTabIndicesForProject(std::size_t project_index) const;
   bool HasDirtyEditorTabForProject(std::size_t project_index) const;
   std::vector<GroupTabRef> DirtyEditorGroupTabs() const;
   std::vector<GroupTabRef> DirtyEditorGroupTabsForProject(std::size_t project_index) const;
@@ -446,7 +444,7 @@
                          PromptSurfaceState::Kind kind,
                          const std::filesystem::path& path,
                          std::string input = {});
-  void DismissPromptSurface(bool restore_focus);
+  void CancelPromptSurface();
   void ConfirmPromptSurface(DirtyPathResolution resolution = DirtyPathResolution::RequirePrompt);
   std::string_view PromptSurfaceTitle() const;
   std::string PromptSurfaceMessage() const;
@@ -454,8 +452,6 @@
   std::array<std::string_view, 2> PromptSurfaceActionLabels() const;
   PromptSurfaceGeometry PromptGeometry(const WorkspaceLayout& layout) const;
   std::filesystem::path TreeMutationBasePath(ActionSource source) const;
-  bool HasDirtyEditorTabsForPath(const std::filesystem::path& path,
-                                 std::string* blocking_label = nullptr) const;
   void CloseOpenTabsForPath(const std::filesystem::path& path);
   bool ActivateCurrentTabAfterStateLoad();
   bool ActiveTabIsEditor() const;
@@ -582,6 +578,8 @@
   struct CompareSidePaint;
   void PaintCompareLeftSide(const CompareRowsPass& rows, const CompareSidePaint& side);
   void PaintCompareRightSide(const CompareRowsPass& rows, const CompareSidePaint& side);
+  void PaintMergePreview(SDL_Renderer* renderer, const MergeResultInteractionLayout& result,
+                         const std::pair<std::size_t, compare::MergeChoice>& preview, MergeTabState& merge_tab);
   void RenderMergeSurface(SDL_Renderer* renderer,
                           const SDL_FRect& rect,
                           MergeTabState& merge_tab,
@@ -856,7 +854,6 @@
   void SyncPrimarySelectionWithActiveEditor();
   void SyncPrimarySelectionWithTerminalSelection();
   std::size_t CountOpenBufferViews(const std::filesystem::path& path) const;
-  std::unordered_map<std::string, std::size_t> OpenBufferViewCounts() const;
   bool PluginServesLspMenuAction(ActionId id) const;
   LspManager& CurrentLspManager();
   DapManager& CurrentDapManager();
@@ -949,15 +946,14 @@
   bool SplitEditorGroup(EditorSplitOrientation orientation);
   bool FocusOtherEditorGroup();
   void FocusEditorGroup(std::size_t group_index);
+  void FocusPaneAt(const WorkspaceLayout& layout, float x, float y);
   bool CloseEditorGroup();
   std::size_t EditorGroupCount() const;
   bool MoveActiveTabTo(std::size_t index);
   std::optional<std::size_t> FindTabIndexBySpecifier(std::string_view specifier,
                                                      std::string* error_message = nullptr) const;
   void OpenFile(const std::filesystem::path& path);
-  void OpenFileAtLocation(const std::filesystem::path& path,
-                          std::size_t line,
-                          std::size_t column);
+  bool OpenFileAt(const std::filesystem::path& path, const CaretReveal& reveal);
   bool HandleMouseButtonDown(const SDL_Event& event);
   std::optional<bool> MouseDownOnModals(const SDL_Event& event, const WorkspaceLayout& layout, DamageMark mark,
                                         const SDL_FRect& window_rect);
@@ -1032,19 +1028,18 @@
                                                      std::string_view prefix,
                                                      float available_width) const;
  public:
-  struct SingleLineInputHit {
+  struct SingleLineInput {
     TextInputSurface surface = TextInputSurface::None;
-    SDL_FRect text_rect{};
-    float available_width = 0.0f;
-    std::string prefix;
-    const editor::SingleLineEditor* state = nullptr;
-    editor::SingleLineEditor* mutable_state = nullptr;
+    SDL_FRect frame{};
+    editor::SingleLineEditor* editor = nullptr;
   };
 
  private:
-  std::optional<SingleLineInputHit> FindSingleLineInputHit(const WorkspaceLayout& layout,
-                                                            float x,
-                                                            float y);
+  std::optional<SingleLineInput> OverlayInputOn(TextInputSurface surface, const WorkspaceLayout& layout);
+  std::optional<SingleLineInput> SidebarInputOn(TextInputSurface surface, const WorkspaceLayout& layout);
+  std::optional<SingleLineInput> SingleLineInputOn(TextInputSurface surface, const WorkspaceLayout& layout);
+  std::optional<SingleLineInput> SingleLineInputAt(const WorkspaceLayout& layout, float x, float y);
+  void FocusSingleLineInput(TextInputSurface surface);
   bool HandleSingleLineInputMouseDown(const SDL_Event& event, const WorkspaceLayout& layout);
   bool HandleSingleLineInputDrag(const SDL_Event& event, const WorkspaceLayout& layout);
   void UpdateTextInputArea(SDL_Renderer* renderer,

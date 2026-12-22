@@ -28,10 +28,13 @@ std::optional<std::size_t> ReplaceRegexMatchesInText(std::string& content,
                                                      const util::CompiledRegex& pattern,
                                                      std::string_view replacement);
 
+inline constexpr std::size_t kMaxBufferSearchMatches = 100000;
+
 struct BufferSearchOptions {
   bool case_sensitive = false;
   bool whole_word = false;
-  std::optional<editor::SelectionRange> scope;
+  std::optional<editor::SelectionRange> scope = std::nullopt;
+  std::size_t max_matches = kMaxBufferSearchMatches;
 
   friend bool operator==(const BufferSearchOptions&, const BufferSearchOptions&) = default;
 };
@@ -43,7 +46,6 @@ std::vector<editor::SelectionRange> FindRegexSearchMatches(const editor::TextBuf
 
 std::vector<editor::SelectionRange> SplitRegexMatchHighlightFragments(
     const editor::TextBuffer& buffer, const std::vector<editor::SelectionRange>& matches);
-inline constexpr std::size_t kMaxBufferSearchMatches = 100000;
 
 std::vector<editor::SelectionRange> FindLiteralSearchMatches(
     const std::vector<std::string>& lines,

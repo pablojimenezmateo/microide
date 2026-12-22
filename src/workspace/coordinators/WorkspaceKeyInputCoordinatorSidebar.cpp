@@ -220,10 +220,7 @@ void SidebarKeys::OpenSelectedSearchResult() {
     return;
   }
   const auto& result = search.results[search.selected_index];
-  operations_.open_file(state_.root / result.relative_path);
-  if (editor::TextViewport* viewport = operations_.active_editor_viewport(); viewport != nullptr) {
-    viewport->JumpCursorTo(result.line, result.column);
-  }
+  operations_.open_file_at(state_.root / result.relative_path, {.line = result.line, .column = result.column});
   if (state_.sidebar.temporary) {
     services_.sidebar.RestorePrevious();
   }

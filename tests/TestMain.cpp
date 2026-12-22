@@ -82,6 +82,7 @@ void RegisterCommitWorkflowTests(std::vector<TestCase>& tests);
 void RegisterGitSidebarCommandCenterTests(std::vector<TestCase>& tests);
 void RegisterWorkspaceLspClientTests(std::vector<TestCase>& tests);
 void RegisterLspFileWatchTests(std::vector<TestCase>& tests);
+void RegisterLspOpenDocumentsTests(std::vector<TestCase>& tests);
 void RegisterLspProtocolTests(std::vector<TestCase>& tests);
 void RegisterLspResourceOpsTests(std::vector<TestCase>& tests);
 void RegisterLspPositionEncodingTests(std::vector<TestCase>& tests);
@@ -397,6 +398,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterGitSidebarCommandCenterTests(tests);
   RegisterWorkspaceLspClientTests(tests);
   RegisterLspFileWatchTests(tests);
+  RegisterLspOpenDocumentsTests(tests);
   RegisterLspProtocolTests(tests);
   RegisterLspResourceOpsTests(tests);
   RegisterLspPositionEncodingTests(tests);

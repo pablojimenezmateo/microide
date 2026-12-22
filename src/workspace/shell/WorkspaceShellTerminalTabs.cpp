@@ -360,9 +360,7 @@ RemoteHostService& WorkspaceShell::MakeRemoteHostService() {
           },
       .open_file = [this](const std::filesystem::path& path) { OpenFile(path); },
       .open_file_at =
-          [this](const std::filesystem::path& path, std::size_t line, std::size_t column) {
-            OpenFileAtLocation(path, line, column);
-          },
+          [this](const std::filesystem::path& path, const CaretReveal& reveal) { return OpenFileAt(path, reveal); },
       .review_text =
           [this](const std::filesystem::path& root) {
             const ProjectWorkspaceState* state = context_.ProjectStateForRoot(root);
@@ -376,7 +374,6 @@ RemoteHostService& WorkspaceShell::MakeRemoteHostService() {
             }
             if (state == &context_.current_project_state) {
               MakePersistenceCoordinator().SaveConfigState();
-              RequestPreparedFrame();
               RequestPreparedFrame();
             }
           },
@@ -410,10 +407,8 @@ RemoteHostService& WorkspaceShell::MakeRemoteHostService() {
               const editor::WelcomeStageState shown = editor::WorstRemoteStage(state->remote_status);
               state->remote_status = status;
               ++state->remote_status_revision;
-              if (state == &context_.current_project_state) {
-                RequestPreparedFrame();
-              }
-              if (editor::WorstRemoteStage(status) != shown || frame_state_.tooltip_card.shown) {
+              if (state == &context_.current_project_state || editor::WorstRemoteStage(status) != shown ||
+                  frame_state_.tooltip_card.shown) {
                 RequestPreparedFrame();
               }
             }
@@ -487,7 +482,6 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
   const bool terminal_on_screen =
       context_.current_project_state.panel.content == PanelContentKind::Terminal;
   const std::size_t active_index = context_.current_project_state.active_terminal_tab_index;
-  bool badge_changed = false;
   const terminal::TerminalColors terminal_colors{
       .foreground = util::Rgba8{theme_.terminal_foreground.r, theme_.terminal_foreground.g,
                                 theme_.terminal_foreground.b, 0xff},
@@ -510,7 +504,6 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
                          std::string_view project_label) {
     const std::filesystem::path& root = state.root;
     std::vector<std::unique_ptr<TerminalTabState>>& tabs = state.terminal_tabs;
-    bool marked = false;
     bool has_host_terminal = false;
     host_terminal_unrecorded = false;
     for (std::size_t index = 0; index < tabs.size(); ++index) {
@@ -535,7 +528,6 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
         has_host_terminal = has_host_terminal || (pane->launcher == nullptr && pane->session.is_host_terminal());
         if (new_output && !tab_on_screen && !tab->has_unseen_output) {
           tab->has_unseen_output = true;
-          marked = true;
         }
         const bool bell = pane->session.ConsumeBell();
         const std::optional<terminal::TerminalSession::Notification> notification =
@@ -570,7 +562,6 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
           }
           if (alert.mark_tab && !tab->has_unseen_bell) {
             tab->has_unseen_bell = true;
-            marked = true;
           }
           if (alert.desktop.has_value() &&
               AdmitDesktopNotification(SDL_GetTicks(), interaction.last_desktop_notification_ms)) {
@@ -611,10 +602,9 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
     if (has_host_terminal) {
       MakeRemoteHostService().NoteProjectTerminalOutput(root);
     }
-    return marked;
   };
-  badge_changed = drain(context_.current_project_state,
-                        terminal_on_screen ? std::optional<std::size_t>(active_index) : std::nullopt, {});
+  drain(context_.current_project_state, terminal_on_screen ? std::optional<std::size_t>(active_index) : std::nullopt,
+        {});
   if (host_terminal_unrecorded) {
     context_.current_project_state.host_terminals_unrecorded = true;
     session_flush_.Note(SDL_GetTicks());
@@ -623,7 +613,7 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
   for (std::size_t i = 0; i < catalog.entries.size(); ++i) {
     if (ProjectWorkspaceState* background = catalog.entries[i].get();
         background != nullptr && i != catalog.active_index && background != &context_.current_project_state) {
-      (void)drain(*background, std::nullopt, background->id.Label());
+      drain(*background, std::nullopt, background->id.Label());
       background->host_terminals_unrecorded = background->host_terminals_unrecorded || host_terminal_unrecorded;
     }
   }
@@ -641,7 +631,6 @@ void WorkspaceShell::ConsumeTerminalSessionUpdates() {
   }
   if (panel_visible_before || BottomPanelVisible() || program_status_changed) {
     RequestPreparedFrame();
-  } else if (badge_changed) {
   }
 }
 

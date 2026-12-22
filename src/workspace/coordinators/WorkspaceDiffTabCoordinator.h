@@ -124,8 +124,6 @@ class DiffTabCoordinator {
   void RefreshExistingCompareTab(std::size_t index,
                                  const std::filesystem::path& normalized_path,
                                  bool only_when_clean);
-  static void RestoreMergeViewState(MergeTabState& rebuilt_merge,
-                                    const MergeTabState& previous_merge);
 
   ProjectWorkspaceState& state_;
   Operations operations_;

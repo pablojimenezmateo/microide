@@ -1657,15 +1657,7 @@ bool WorkspaceActionContext::RevealPath(const std::filesystem::path& path, const
   if (!OpenPath(path, error_message)) {
     return false;
   }
-  if (TabEntry::EditorTabState* editor_tab = services_.editor_tabs.ActiveEditorTab();
-      editor_tab != nullptr && editor_tab->content_pending()) {
-    editor_tab->restore.cursor_line = reveal.line;
-    editor_tab->restore.scroll_line = reveal.line;
-    editor_tab->reveal_on_load = reveal;
-  } else if (editor::TextViewport* viewport = operations_.active_navigable_viewport(); viewport != nullptr) {
-    reveal.ApplyTo(*viewport);
-    operations_.request_frame();
-  } else {
+  if (!services_.editor_tabs.RevealInActiveEditor(reveal)) {
     return util::Fail(error_message, "Cannot place the caret in " + path.string());
   }
   state_.surface.focus = FocusTarget::Editor;

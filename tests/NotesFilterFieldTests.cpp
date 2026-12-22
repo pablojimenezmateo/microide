@@ -124,6 +124,16 @@ void TestClickingTheFieldFiltersAsYouType() {
          "only the matching note shows, under the one folder that has a match");
 }
 
+void TestTheFieldTakesAClickWhileTheFindBarIsOpen() {
+  NotesFilterFixture fixture;
+  Access::SetFocusEditor(fixture.flow.shell);
+  Expect(SendKeyDown(fixture.flow.shell, SDLK_F, SDL_KMOD_CTRL) && Access::OverlayVisible(fixture.flow.shell),
+         "the find bar opens");
+  (void)fixture.flow.Click(fixture.Field());
+  Expect(fixture.Surface() == TextInputSurface::NotesFilter, "a click on the field gives it the keyboard");
+  Expect(Access::OverlayVisible(fixture.flow.shell), "and the find bar stays open");
+}
+
 void TestEscapeClearsTheFieldThenLeavesIt() {
   NotesFilterFixture fixture;
   (void)fixture.flow.Click(fixture.Field());
@@ -369,6 +379,8 @@ void RegisterNotesFilterFieldTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesFilterField/ClickingARowLeavesTheField", TestClickingARowLeavesTheField);
   AddTest(tests, "NotesFilterField/EnterInTheFieldOpensTheFirstMatch", TestEnterInTheFieldOpensTheFirstMatch);
   AddTest(tests, "NotesFilterField/EnterInAnEmptyFieldMovesIntoTheList", TestEnterInAnEmptyFieldMovesIntoTheList);
+  AddTest(tests, "NotesFilterField/TheFieldTakesAClickWhileTheFindBarIsOpen",
+          TestTheFieldTakesAClickWhileTheFindBarIsOpen);
   AddTest(tests, "NotesFilterField/AContentMatchShowsItsLineUnderTheName", TestAContentMatchShowsItsLineUnderTheName);
   AddTest(tests, "NotesFilterField/ClearingTheFilterReselectsTheOpenNoteAndTheTree",
           TestClearingTheFilterReselectsTheOpenNoteAndTheTree);

@@ -40,6 +40,34 @@ std::optional<std::filesystem::path> FirstRegularFileIn(const std::filesystem::p
   return std::nullopt;
 }
 
+void TestWorkspaceShellAMenuIsAsWideAsItsOwnItems() {
+  WorkspaceShell shell;
+  std::vector<workspace::MenuItemSpec> items(2);
+  items[0].label = "on";
+  items[1].label = "off";
+  const std::optional<SDL_FRect> narrow = WorkspaceShellTestAccess::PopupRectOf(shell, items);
+  items[1].label = "a value whose name is far longer than the ones the last menu listed";
+  const std::optional<SDL_FRect> wide = WorkspaceShellTestAccess::PopupRectOf(shell, items);
+  Expect(narrow.has_value() && wide.has_value() && wide->w > narrow->w,
+         "a menu listed in the memory of the last one is measured anew");
+}
+
+void TestWorkspaceShellCancellingOpenFolderOnHostOpensNothing() {
+  TemporaryDirectory temp_dir;
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, temp_dir.path());
+  WorkspaceShellTestAccess::OpenPromptSurfaceForTest(shell, workspace::PromptSurfaceState::Action::RemoteFolder,
+                                                     workspace::PromptSurfaceState::Kind::TextInput, {}, {},
+                                                     "not a host");
+
+  WorkspaceShellTestAccess::ConfirmPromptSurface(shell, 1);
+
+  Expect(!WorkspaceShellTestAccess::PromptSurfaceVisible(shell), "Cancel closes the question");
+  Expect(WorkspaceShellTestAccess::ActiveNotifications(shell).empty() &&
+             WorkspaceShellTestAccess::CurrentProjectState(shell).panel.feedback.text.empty(),
+         "and nothing was tried");
+}
+
 void TestWorkspaceShellTreeClipboardCopiesAndMoves() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -1688,6 +1716,9 @@ void TestWorkspaceShellPromptFieldSelectsByDragAndShiftClick() {
 }
 
 void RegisterWorkspaceShellPromptTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "WorkspaceShell/AMenuIsAsWideAsItsOwnItems", TestWorkspaceShellAMenuIsAsWideAsItsOwnItems);
+  AddTest(tests, "WorkspaceShell/CancellingOpenFolderOnHostOpensNothing",
+          TestWorkspaceShellCancellingOpenFolderOnHostOpensNothing);
   AddTest(tests, "WorkspaceShell/PromptFieldSelectsByDragAndShiftClick",
           TestWorkspaceShellPromptFieldSelectsByDragAndShiftClick);
   AddTest(tests, "WorkspaceShell/ClosingOneViewOfASharedDirtyBufferDoesNotPrompt",

@@ -41,6 +41,7 @@ class CompletionAssist {
     std::uint64_t generation = 0;
     bool lsp_incomplete = false;
     std::size_t request_column = 0;
+    bool listed = false;
   };
 
   CompletionSessionState& ResetSession(const editor::TextViewport& viewport, bool automatic,

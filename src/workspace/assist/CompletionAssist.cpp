@@ -107,6 +107,7 @@ bool CompletionListUp(const OverlayState& overlay) {
 CompletionSessionState& CompletionAssist::ResetSession(const editor::TextViewport& viewport,
                                                        bool automatic, const char* source) {
   auto& session = host_.context().current_project_state.overlay.workflow.completion;
+  ++request_generation_;
   session.items.clear();
   session.visible.clear();
   session.selected_index = 0;
@@ -203,6 +204,7 @@ void CompletionAssist::RequestCompletions(editor::TextViewport& viewport, bool r
   merge->language_id = language_id;
   merge->generation = ++request_generation_;
   merge->request_column = viewport.cursor_column();
+  merge->listed = refresh;
 
   const AssistHost::Operations& ops = host_.ops();
   LspClient* client = ops.lsp_client_for_viewport(viewport, nullptr);
@@ -369,7 +371,17 @@ void CompletionAssist::PublishMerge(const std::shared_ptr<Merge>& merge,
   if (host_.IsStale(request_path)) {
     return;
   }
+  const bool nothing_yet = merge->lsp_items.empty() && merge->plugin_items.empty();
+  const bool refreshes_a_list = merge->listed && merge->sources.lsp_pending;
+  if (merge->sources.AnyPending() && (nothing_yet || refreshes_a_list)) {
+    return;
+  }
   const AssistHost::Operations& ops = host_.ops();
+  const OverlayState& overlay = host_.context().current_project_state.overlay;
+  const bool list_up = CompletionListUp(overlay);
+  if (!list_up && (overlay.visible || merge->listed)) {
+    return;
+  }
   auto& session = host_.context().current_project_state.overlay.workflow.completion;
   auto& primary = merge->sources.lsp_authoritative ? merge->lsp_items : merge->plugin_items;
   auto& secondary = merge->sources.lsp_authoritative ? merge->plugin_items : merge->lsp_items;
@@ -385,11 +397,6 @@ void CompletionAssist::PublishMerge(const std::shared_ptr<Merge>& merge,
   session.is_incomplete = merge->lsp_incomplete;
   session.request_column = merge->request_column;
   session.source = lsp_answered ? "lsp" : "plugin";
-  const OverlayState& overlay = host_.context().current_project_state.overlay;
-  const bool list_up = CompletionListUp(overlay);
-  if (overlay.visible && !list_up) {
-    return;
-  }
   editor::TextViewport* viewport = ops.active_editable_viewport();
   if (viewport == nullptr || !RefilterCompletion(session, *viewport)) {
     if (list_up) {
@@ -412,6 +419,7 @@ void CompletionAssist::PublishMerge(const std::shared_ptr<Merge>& merge,
   if (!list_up) {
     ops.show_overlay(OverlayMode::Completion);
   }
+  merge->listed = true;
   ops.request_frame();
 }
 

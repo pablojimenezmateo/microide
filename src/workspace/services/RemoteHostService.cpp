@@ -24,6 +24,7 @@
 
 #include <unistd.h>
 #include "util/InvokeIfSet.h"
+#include "workspace/state/WorkspaceTabState.h"
 
 #ifndef MICROIDE_VERSION
 #define MICROIDE_VERSION "dev"
@@ -1054,11 +1055,11 @@ bool RemoteHostService::OpenOfferedSession(const std::filesystem::path& root) {
     if (file.active) {
       front = &file;
     } else {
-      operations_.open_file_at((root / file.path).lexically_normal(), file.line, file.column);
+      operations_.open_file_at((root / file.path).lexically_normal(), {.line = file.line, .column = file.column});
     }
   }
   if (front != nullptr) {
-    operations_.open_file_at((root / front->path).lexically_normal(), front->line, front->column);
+    operations_.open_file_at((root / front->path).lexically_normal(), {.line = front->line, .column = front->column});
   }
   return true;
 }

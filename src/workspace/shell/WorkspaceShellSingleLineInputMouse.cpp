@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -15,7 +16,9 @@
 #include "util/StringUtil.h"
 #include "workspace/UiMetrics.h"
 #include "workspace/WorkspaceLayout.h"
+#include "workspace/coordinators/WorkspaceTabCoordinator.h"
 #include "workspace/render/SingleLineViewMetrics.h"
+#include "workspace/state/ToolTab.h"
 
 namespace microide::workspace {
 
@@ -33,166 +36,232 @@ void PlaceCaret(editor::SingleLineEditor& state, std::size_t byte_offset, bool e
   state.SetCaret(clamped);
 }
 
+std::size_t ByteOffsetAt(const render::TextRenderer& text_renderer, const WorkspaceShell::SingleLineInput& input,
+                         float x) {
+  const float available = std::max(1.0f, input.frame.w - 2.0f * kSingleLineInputTextPadX);
+  return SingleLineByteOffsetAt(text_renderer, *input.editor, {}, available,
+                                x - input.frame.x - kSingleLineInputTextPadX);
 }
 
-namespace {
+TextInputSurface OverlayInputSurface(OverlayMode mode) {
+  switch (mode) {
+    case OverlayMode::FileFinder:
+      return TextInputSurface::FileFinder;
+    case OverlayMode::BufferSearch:
+      return TextInputSurface::BufferSearch;
+    case OverlayMode::BufferReplace:
+      return TextInputSurface::BufferReplaceSearch;
+    case OverlayMode::CommitPicker:
+      return TextInputSurface::CommitPicker;
+    case OverlayMode::QuickPick:
+      return TextInputSurface::QuickPick;
+    case OverlayMode::CommandPalette:
+      return TextInputSurface::CommandPalette;
+    case OverlayMode::Completion:
+    case OverlayMode::CodeActions:
+      break;
+  }
+  return TextInputSurface::None;
+}
 
-std::optional<WorkspaceShell::SingleLineInputHit> FilledHit(
-    TextInputSurface surface,
-    SDL_FRect frame,
-    std::string prefix,
-    editor::SingleLineEditor* state) {
-  if (state == nullptr) {
+}
+
+std::optional<WorkspaceShell::SingleLineInput> WorkspaceShell::OverlayInputOn(TextInputSurface surface,
+                                                                             const WorkspaceLayout& layout) {
+  auto& state = context_.current_project_state;
+  const bool replace_field = surface == TextInputSurface::BufferReplaceReplace;
+  if (!state.overlay.visible ||
+      OverlayInputSurface(state.overlay.mode) != (replace_field ? TextInputSurface::BufferReplaceSearch : surface)) {
     return std::nullopt;
   }
-  const float pad = kSingleLineInputTextPadX;
-  const float available =
-      std::max(1.0f, frame.w - 2.0f * pad);
-  WorkspaceShell::SingleLineInputHit hit;
-  hit.surface = surface;
-  hit.text_rect = SDL_FRect{frame.x + pad, frame.y, available, frame.h};
-  hit.available_width = available;
-  hit.prefix = std::move(prefix);
-  hit.state = state;
-  hit.mutable_state = state;
-  return hit;
+  auto& workflow = state.overlay.workflow;
+  const auto picker = [&](editor::SingleLineEditor& query) {
+    return SingleLineInput{surface, LayoutPicker(ComputeOverlayRect(layout.overlay_anchor), 0.0f).input, &query};
+  };
+  switch (surface) {
+    case TextInputSurface::FileFinder:
+      return picker(state.file_finder.query_state());
+    case TextInputSurface::CommitPicker:
+      return picker(workflow.compare_picker.query);
+    case TextInputSurface::QuickPick:
+      return picker(workflow.quick_pick.query);
+    case TextInputSurface::CommandPalette:
+      return picker(workflow.command_palette.query);
+    default:
+      break;
+  }
+  const FindWidgetLayout widget =
+      ComputeBufferFindWidgetLayout(ActiveTabSurface(layout), state.overlay.mode == OverlayMode::BufferReplace);
+  return replace_field ? SingleLineInput{surface, widget.replace_field, &workflow.buffer_search.replace_text}
+                       : SingleLineInput{surface, widget.search_field, &workflow.buffer_search.query};
 }
 
+std::optional<WorkspaceShell::SingleLineInput> WorkspaceShell::SidebarInputOn(TextInputSurface surface,
+                                                                             const WorkspaceLayout& layout) {
+  auto& state = context_.current_project_state;
+  if (!state.sidebar.visible) {
+    return std::nullopt;
+  }
+  const SidebarMode mode = ActiveSidebarMode();
+  if (surface == TextInputSurface::NotesFilter) {
+    return NotesFilterShown(mode, !state.root.empty())
+               ? std::optional(SingleLineInput{surface, NotesFilterRect(layout.sidebar), &state.sidebar.notes_filter.query})
+               : std::nullopt;
+  }
+  if (surface == TextInputSurface::CommitSubject) {
+    auto& workflow = state.sidebar.git.commit_workflow;
+    return mode == SidebarMode::Git && workflow.open
+               ? std::optional(SingleLineInput{surface, workflow.subject_field_rect, &workflow.subject})
+               : std::nullopt;
+  }
+  if (mode != SidebarMode::Search) {
+    return std::nullopt;
+  }
+  auto& search = state.overlay.workflow.project_search;
+  for (const auto& field : project_search_panel::SidebarSearchFieldRects(layout.sidebar, search.scope_expanded)) {
+    if (field.surface == surface) {
+      return SingleLineInput{surface, field.rect, &search.edit_buffer};
+    }
+  }
+  return std::nullopt;
 }
 
-std::optional<WorkspaceShell::SingleLineInputHit> WorkspaceShell::FindSingleLineInputHit(
-    const WorkspaceLayout& layout, float x, float y) {
+std::optional<WorkspaceShell::SingleLineInput> WorkspaceShell::SingleLineInputOn(TextInputSurface surface,
+                                                                                const WorkspaceLayout& layout) {
+  switch (surface) {
+    case TextInputSurface::PromptInput:
+      return context_.prompts.surface_visible && context_.prompts.surface.kind == PromptSurfaceState::Kind::TextInput
+                 ? std::optional(SingleLineInput{surface, PromptGeometry(layout).input, &context_.prompts.surface.input})
+                 : std::nullopt;
+    case TextInputSurface::FileFinder:
+    case TextInputSurface::BufferSearch:
+    case TextInputSurface::BufferReplaceSearch:
+    case TextInputSurface::BufferReplaceReplace:
+    case TextInputSurface::CommitPicker:
+    case TextInputSurface::QuickPick:
+    case TextInputSurface::CommandPalette:
+      return OverlayInputOn(surface, layout);
+    case TextInputSurface::SidebarSearchQuery:
+    case TextInputSurface::SidebarSearchReplace:
+    case TextInputSurface::SidebarSearchInclude:
+    case TextInputSurface::SidebarSearchExclude:
+    case TextInputSurface::NotesFilter:
+    case TextInputSurface::CommitSubject:
+      return SidebarInputOn(surface, layout);
+    case TextInputSurface::TerminalFind:
+      return terminal_find_service_.visible() && BottomPanelShowsTerminal()
+                 ? std::optional(SingleLineInput{
+                       surface, ComputeTerminalFindWidgetLayout(ActiveTerminalBodyRect(layout), layout).search_field,
+                       &terminal_find_service_.query()})
+                 : std::nullopt;
+    case TextInputSurface::ShortcutsQuery:
+      return frame_state_.shortcuts_tab.vm.visible
+                 ? std::optional(SingleLineInput{surface, frame_state_.shortcuts_tab.vm.filter_rect,
+                                                 &shortcuts_view_service_.QueryEditor()})
+                 : std::nullopt;
+    case TextInputSurface::CommitBody:
+    case TextInputSurface::SettingsQuery:
+    case TextInputSurface::SettingsValueEdit:
+    case TextInputSurface::DebugVariableEdit:
+    case TextInputSurface::None:
+    case TextInputSurface::Editor:
+    case TextInputSurface::Terminal:
+      break;
+  }
+  return std::nullopt;
+}
+
+std::optional<WorkspaceShell::SingleLineInput> WorkspaceShell::SingleLineInputAt(const WorkspaceLayout& layout,
+                                                                                float x, float y) {
+  const auto first_under_the_pointer =
+      [&](std::initializer_list<TextInputSurface> surfaces) -> std::optional<SingleLineInput> {
+    for (const TextInputSurface surface : surfaces) {
+      const std::optional<SingleLineInput> input = SingleLineInputOn(surface, layout);
+      if (input.has_value() && input->frame.w > 0.0f && Contains(input->frame, x, y)) {
+        return input;
+      }
+    }
+    return std::nullopt;
+  };
   if (context_.prompts.dirty_visible) {
     return std::nullopt;
   }
   if (context_.prompts.surface_visible) {
-    if (context_.prompts.surface.kind == PromptSurfaceState::Kind::TextInput) {
-      const SDL_FRect input_rect = PromptGeometry(layout).input;
-      if (Contains(input_rect, x, y)) {
-        return FilledHit(TextInputSurface::PromptInput, input_rect, "",
-                         &context_.prompts.surface.input);
-      }
-    }
-    return std::nullopt;
+    return first_under_the_pointer({TextInputSurface::PromptInput});
   }
-
-  if (context_.current_project_state.overlay.visible) {
-    const SDL_FRect overlay = ComputeOverlayRect(layout.overlay_anchor);
-    if (!Contains(overlay, x, y)) {
+  if (const OverlayState& overlay = context_.current_project_state.overlay; overlay.visible) {
+    if (Contains(ComputeOverlayRect(layout.overlay_anchor), x, y)) {
+      return first_under_the_pointer({OverlayInputSurface(overlay.mode), TextInputSurface::BufferReplaceReplace});
+    }
+    if (OverlayIsModal(overlay.mode)) {
       return std::nullopt;
     }
+  }
+  if (const std::optional<SingleLineInput> in_the_sidebar = first_under_the_pointer(
+          {TextInputSurface::SidebarSearchQuery, TextInputSurface::SidebarSearchReplace,
+           TextInputSurface::SidebarSearchInclude, TextInputSurface::SidebarSearchExclude,
+           TextInputSurface::NotesFilter, TextInputSurface::CommitSubject});
+      in_the_sidebar.has_value() || OverFloatingSidebarPanel(layout, x, y)) {
+    return in_the_sidebar;
+  }
+  return first_under_the_pointer({TextInputSurface::TerminalFind, TextInputSurface::ShortcutsQuery});
+}
 
-    auto& state = context_.current_project_state;
-    switch (state.overlay.mode) {
-      case OverlayMode::FileFinder: {
-        const SDL_FRect r = LayoutPicker(overlay, 0.0f).input;
-        if (Contains(r, x, y)) {
-          return FilledHit(TextInputSurface::FileFinder, r, "",
-                           &state.file_finder.query_state());
-        }
-        break;
-      }
-      case OverlayMode::BufferSearch: {
-        const FindWidgetLayout fw = ComputeBufferFindWidgetLayout(ActiveTabSurface(layout), false);
-        if (Contains(fw.search_field, x, y)) {
-          return FilledHit(TextInputSurface::BufferSearch, fw.search_field, "",
-                           &state.overlay.workflow.buffer_search.query);
-        }
-        break;
-      }
-      case OverlayMode::BufferReplace: {
-        const FindWidgetLayout fw = ComputeBufferFindWidgetLayout(ActiveTabSurface(layout), true);
-        if (Contains(fw.search_field, x, y)) {
-          return FilledHit(TextInputSurface::BufferReplaceSearch, fw.search_field, "",
-                           &state.overlay.workflow.buffer_search.query);
-        }
-        if (Contains(fw.replace_field, x, y)) {
-          return FilledHit(TextInputSurface::BufferReplaceReplace, fw.replace_field, "",
-                           &state.overlay.workflow.buffer_search.replace_text);
-        }
-        break;
-      }
-      case OverlayMode::CommitPicker: {
-        const SDL_FRect r = LayoutPicker(overlay, 0.0f).input;
-        if (Contains(r, x, y)) {
-          return FilledHit(TextInputSurface::CommitPicker, r, "",
-                           &state.overlay.workflow.compare_picker.query);
-        }
-        break;
-      }
-      case OverlayMode::QuickPick: {
-        const SDL_FRect r = LayoutPicker(overlay, 0.0f).input;
-        if (Contains(r, x, y)) {
-          return FilledHit(TextInputSurface::QuickPick, r, "",
-                           &state.overlay.workflow.quick_pick.query);
-        }
-        break;
-      }
-      case OverlayMode::CommandPalette: {
-        const SDL_FRect r = LayoutPicker(overlay, 0.0f).input;
-        if (Contains(r, x, y)) {
-          return FilledHit(TextInputSurface::CommandPalette, r, "",
-                           &state.overlay.workflow.command_palette.query);
-        }
-        break;
-      }
-      case OverlayMode::Completion:
-      case OverlayMode::CodeActions:
-        break;
+void WorkspaceShell::FocusSingleLineInput(TextInputSurface surface) {
+  auto& state = context_.current_project_state;
+  const auto edit_search_field = [&](ProjectSearchEditField field) {
+    const auto& search = state.overlay.workflow.project_search;
+    if (search.editing && search.edit_field == field) {
+      return;
     }
-    return std::nullopt;
-  }
-
-  if (context_.current_project_state.sidebar.visible &&
-      ActiveSidebarMode() == SidebarMode::Search &&
-      Contains(layout.sidebar, x, y)) {
-    auto& search = context_.current_project_state.overlay.workflow.project_search;
-    for (const auto& field : project_search_panel::SidebarSearchFieldRects(layout.sidebar, search.scope_expanded)) {
-      if (field.rect.w <= 0.0f || !Contains(field.rect, x, y)) {
-        continue;
+    if (search.editing) {
+      CommitProjectSearchEdit();
+    }
+    BeginProjectSearchEdit(field);
+  };
+  switch (surface) {
+    case TextInputSurface::TerminalFind:
+      terminal_find_service_.SetFocused(true);
+      state.surface.focus = FocusTarget::Panel;
+      return;
+    case TextInputSurface::ShortcutsQuery:
+      if (const std::optional<std::size_t> group = GroupShowingTool(state, TabEntry::Kind::Shortcuts)) {
+        (void)MakeEditorTabService().FocusEditorGroupAt(*group);
       }
-      if (!search.editing || search.edit_field != field.field) {
-        BeginProjectSearchEdit(field.field);
-      }
-      return FilledHit(field.surface, field.rect, "", &search.edit_buffer);
-    }
+      state.surface.focus = FocusTarget::Editor;
+      return;
+    case TextInputSurface::BufferReplaceSearch:
+      state.overlay.buffer_search_field = BufferSearchField::Search;
+      break;
+    case TextInputSurface::BufferReplaceReplace:
+      state.overlay.buffer_search_field = BufferSearchField::Replace;
+      break;
+    case TextInputSurface::SidebarSearchQuery:
+      edit_search_field(ProjectSearchEditField::Query);
+      break;
+    case TextInputSurface::SidebarSearchReplace:
+      edit_search_field(ProjectSearchEditField::Replace);
+      break;
+    case TextInputSurface::SidebarSearchInclude:
+      edit_search_field(ProjectSearchEditField::Include);
+      break;
+    case TextInputSurface::SidebarSearchExclude:
+      edit_search_field(ProjectSearchEditField::Exclude);
+      break;
+    case TextInputSurface::NotesFilter:
+      state.sidebar.notes_filter.editing = true;
+      break;
+    case TextInputSurface::CommitSubject:
+      state.sidebar.git.commit_workflow.focus_field = CommitWorkflowFocusField::Subject;
+      break;
+    case TextInputSurface::PromptInput:
+      return;
+    default:
+      break;
   }
-
-  if (auto& state = context_.current_project_state;
-      state.sidebar.visible && NotesFilterShown(ActiveSidebarMode(), !state.root.empty()) &&
-      Contains(NotesFilterRect(layout.sidebar), x, y)) {
-    state.sidebar.notes_filter.editing = true;
-    return FilledHit(TextInputSurface::NotesFilter, NotesFilterRect(layout.sidebar), "",
-                     &state.sidebar.notes_filter.query);
-  }
-
-  if (terminal_find_service_.visible() && BottomPanelShowsTerminal()) {
-    const FindWidgetLayout fw =
-        ComputeTerminalFindWidgetLayout(ActiveTerminalBodyRect(layout), layout);
-    if (Contains(fw.search_field, x, y)) {
-      return FilledHit(TextInputSurface::TerminalFind, fw.search_field, "",
-                       &terminal_find_service_.query());
-    }
-  }
-
-  if (context_.current_project_state.sidebar.visible && ActiveSidebarMode() == SidebarMode::Git &&
-      context_.current_project_state.sidebar.git.commit_workflow.open) {
-    auto& workflow = context_.current_project_state.sidebar.git.commit_workflow;
-    if (workflow.subject_field_rect.w > 0.0f && Contains(workflow.subject_field_rect, x, y)) {
-      workflow.focus_field = CommitWorkflowFocusField::Subject;
-      return FilledHit(TextInputSurface::CommitSubject, workflow.subject_field_rect, "",
-                       &workflow.subject);
-    }
-  }
-
-  if (const ShortcutsTabViewModel& shortcuts = frame_state_.shortcuts_tab.vm;
-      shortcuts.visible && Contains(shortcuts.filter_rect, x, y)) {
-    return FilledHit(TextInputSurface::ShortcutsQuery, shortcuts.filter_rect, "",
-                     &shortcuts_view_service_.QueryEditor());
-  }
-
-
-  return std::nullopt;
+  const bool in_the_overlay = state.overlay.visible && (surface == OverlayInputSurface(state.overlay.mode) ||
+                                                        surface == TextInputSurface::BufferReplaceReplace);
+  state.surface.focus = in_the_overlay ? FocusTarget::Overlay : FocusTarget::Sidebar;
 }
 
 bool WorkspaceShell::HandleSingleLineInputMouseDown(const SDL_Event& event,
@@ -237,71 +306,26 @@ bool WorkspaceShell::HandleSingleLineInputMouseDown(const SDL_Event& event,
   }
 
   util::PerformanceTrace::Scope perf_scope("WorkspaceShell::HandleSingleLineInputMouseDown");
-  auto hit = FindSingleLineInputHit(layout, static_cast<float>(event.button.x),
-                                    static_cast<float>(event.button.y));
-  if (!hit.has_value() || hit->mutable_state == nullptr) {
+  const std::optional<SingleLineInput> input = SingleLineInputAt(layout, event.button.x, event.button.y);
+  if (!input.has_value()) {
     return false;
   }
-
-  const float relative_x =
-      static_cast<float>(event.button.x) - hit->text_rect.x;
-  const std::size_t byte =
-      SingleLineByteOffsetAt(text_renderer_, *hit->state, hit->prefix, hit->available_width, relative_x);
-
-  const SDL_Keymod modifiers = context_.interaction_state.key_modifiers;
-  const bool shift = (modifiers & SDL_KMOD_SHIFT) != 0;
-
-  if (event.button.clicks >= 3) {
-    hit->mutable_state->SelectAll();
-  } else if (event.button.clicks == 2) {
-    PlaceCaret(*hit->mutable_state, byte, false);
-    if (!hit->mutable_state->SelectWordAt(byte)) {
-    }
-  } else {
-    PlaceCaret(*hit->mutable_state, byte, shift);
-    context_.interaction_state.drag_target = DragTarget::SingleLineSelection;
-    context_.interaction_state.single_line_drag_surface = hit->surface;
+  if (overlay.visible && overlay.mode == OverlayMode::Completion) {
+    DismissOverlay();
   }
+  FocusSingleLineInput(input->surface);
 
-  switch (hit->surface) {
-    case TextInputSurface::PromptInput:
-      break;
-    case TextInputSurface::TerminalFind:
-      terminal_find_service_.SetFocused(true);
-      context_.current_project_state.surface.focus = FocusTarget::Panel;
-      break;
-    case TextInputSurface::BufferReplaceSearch:
-      context_.current_project_state.overlay.buffer_search_field = BufferSearchField::Search;
-      context_.current_project_state.surface.focus = FocusTarget::Overlay;
-      break;
-    case TextInputSurface::BufferReplaceReplace:
-      context_.current_project_state.overlay.buffer_search_field = BufferSearchField::Replace;
-      context_.current_project_state.surface.focus = FocusTarget::Overlay;
-      break;
-    case TextInputSurface::FileFinder:
-    case TextInputSurface::BufferSearch:
-    case TextInputSurface::CommitPicker:
-    case TextInputSurface::QuickPick:
-    case TextInputSurface::CommandPalette:
-      context_.current_project_state.surface.focus = FocusTarget::Overlay;
-      break;
-    case TextInputSurface::SidebarSearchQuery:
-    case TextInputSurface::SidebarSearchReplace:
-    case TextInputSurface::SidebarSearchInclude:
-    case TextInputSurface::SidebarSearchExclude:
-    case TextInputSurface::CommitSubject:
-    case TextInputSurface::CommitBody:
-    case TextInputSurface::NotesFilter:
-      context_.current_project_state.surface.focus = FocusTarget::Sidebar;
-      break;
-    case TextInputSurface::SettingsQuery:
-    case TextInputSurface::SettingsValueEdit:
-    case TextInputSurface::ShortcutsQuery:
-    case TextInputSurface::DebugVariableEdit:
-    case TextInputSurface::None:
-    case TextInputSurface::Editor:
-    case TextInputSurface::Terminal:
-      break;
+  editor::SingleLineEditor& editor = *input->editor;
+  const std::size_t byte = ByteOffsetAt(text_renderer_, *input, event.button.x);
+  if (event.button.clicks >= 3) {
+    editor.SelectAll();
+  } else if (event.button.clicks == 2) {
+    PlaceCaret(editor, byte, false);
+    (void)editor.SelectWordAt(byte);
+  } else {
+    PlaceCaret(editor, byte, (context_.interaction_state.key_modifiers & SDL_KMOD_SHIFT) != 0);
+    context_.interaction_state.drag_target = DragTarget::SingleLineSelection;
+    context_.interaction_state.single_line_drag_surface = input->surface;
   }
 
   ResetCaretBlink();
@@ -310,136 +334,19 @@ bool WorkspaceShell::HandleSingleLineInputMouseDown(const SDL_Event& event,
 
 bool WorkspaceShell::HandleSingleLineInputDrag(const SDL_Event& event,
                                                 const WorkspaceLayout& layout) {
-  if (context_.interaction_state.drag_target != DragTarget::SingleLineSelection) {
+  InteractionState& interaction = context_.interaction_state;
+  if (interaction.drag_target != DragTarget::SingleLineSelection) {
     return false;
   }
-  if ((event.motion.state & SDL_BUTTON_LMASK) == 0) {
-    context_.interaction_state.drag_target = DragTarget::None;
-    context_.interaction_state.single_line_drag_surface = TextInputSurface::None;
+  const std::optional<SingleLineInput> input = (event.motion.state & SDL_BUTTON_LMASK) != 0
+                                                   ? SingleLineInputOn(interaction.single_line_drag_surface, layout)
+                                                   : std::nullopt;
+  if (!input.has_value() || input->frame.w <= 0.0f) {
+    interaction.drag_target = DragTarget::None;
+    interaction.single_line_drag_surface = TextInputSurface::None;
     return false;
   }
-
-  const TextInputSurface surface = context_.interaction_state.single_line_drag_surface;
-  std::optional<SingleLineInputHit> hit;
-  switch (surface) {
-    case TextInputSurface::PromptInput: {
-      if (context_.prompts.surface_visible &&
-          context_.prompts.surface.kind == PromptSurfaceState::Kind::TextInput) {
-        hit = FilledHit(surface, PromptGeometry(layout).input, "", &context_.prompts.surface.input);
-      }
-      break;
-    }
-    case TextInputSurface::FileFinder:
-    case TextInputSurface::BufferSearch:
-    case TextInputSurface::BufferReplaceSearch:
-    case TextInputSurface::BufferReplaceReplace:
-    case TextInputSurface::CommitPicker:
-    case TextInputSurface::QuickPick:
-    case TextInputSurface::CommandPalette:
-    case TextInputSurface::SidebarSearchQuery:
-    case TextInputSurface::SidebarSearchReplace:
-    case TextInputSurface::SidebarSearchInclude:
-    case TextInputSurface::SidebarSearchExclude:
-    case TextInputSurface::TerminalFind: {
-      const SDL_FRect overlay = ComputeOverlayRect(layout.overlay_anchor);
-        auto& proj = context_.current_project_state;
-      switch (surface) {
-        case TextInputSurface::FileFinder:
-          if (proj.overlay.visible) {
-            hit = FilledHit(surface, LayoutPicker(overlay, 0.0f).input, "",
-                            &proj.file_finder.query_state());
-          }
-          break;
-        case TextInputSurface::BufferSearch:
-          if (proj.overlay.visible) {
-            hit = FilledHit(surface, ComputeBufferFindWidgetLayout(ActiveTabSurface(layout), false).search_field,
-                            "", &proj.overlay.workflow.buffer_search.query);
-          }
-          break;
-        case TextInputSurface::BufferReplaceSearch:
-          if (proj.overlay.visible) {
-            hit = FilledHit(surface, ComputeBufferFindWidgetLayout(ActiveTabSurface(layout), true).search_field,
-                            "", &proj.overlay.workflow.buffer_search.query);
-          }
-          break;
-        case TextInputSurface::BufferReplaceReplace:
-          if (proj.overlay.visible) {
-            hit = FilledHit(surface, ComputeBufferFindWidgetLayout(ActiveTabSurface(layout), true).replace_field,
-                            "", &proj.overlay.workflow.buffer_search.replace_text);
-          }
-          break;
-        case TextInputSurface::CommitPicker:
-          if (proj.overlay.visible) {
-            hit = FilledHit(surface, LayoutPicker(overlay, 0.0f).input, "",
-                            &proj.overlay.workflow.compare_picker.query);
-          }
-          break;
-        case TextInputSurface::QuickPick:
-          if (proj.overlay.visible) {
-            hit = FilledHit(surface, LayoutPicker(overlay, 0.0f).input, "",
-                            &proj.overlay.workflow.quick_pick.query);
-          }
-          break;
-        case TextInputSurface::CommandPalette:
-          if (proj.overlay.visible) {
-            hit = FilledHit(surface, LayoutPicker(overlay, 0.0f).input, "",
-                            &proj.overlay.workflow.command_palette.query);
-          }
-          break;
-        case TextInputSurface::SidebarSearchQuery:
-        case TextInputSurface::SidebarSearchReplace:
-        case TextInputSurface::SidebarSearchInclude:
-        case TextInputSurface::SidebarSearchExclude:
-          if (proj.sidebar.visible) {
-            auto& search = proj.overlay.workflow.project_search;
-            for (const auto& field :
-                 project_search_panel::SidebarSearchFieldRects(layout.sidebar, search.scope_expanded)) {
-              if (field.surface == surface && field.rect.w > 0.0f) {
-                hit = FilledHit(surface, field.rect, "", &search.edit_buffer);
-                break;
-              }
-            }
-          }
-          break;
-        default:
-          break;
-      }
-      break;
-    }
-    case TextInputSurface::CommitSubject: {
-      auto& workflow = context_.current_project_state.sidebar.git.commit_workflow;
-      if (workflow.open && workflow.subject_field_rect.w > 0.0f) {
-        hit = FilledHit(surface, workflow.subject_field_rect, "", &workflow.subject);
-      }
-      break;
-    }
-    case TextInputSurface::NotesFilter:
-      if (auto& state = context_.current_project_state;
-          state.sidebar.visible && NotesFilterShown(ActiveSidebarMode(), !state.root.empty())) {
-        hit = FilledHit(surface, NotesFilterRect(layout.sidebar), "", &state.sidebar.notes_filter.query);
-      }
-      break;
-    case TextInputSurface::CommitBody:
-    case TextInputSurface::SettingsQuery:
-    case TextInputSurface::SettingsValueEdit:
-    case TextInputSurface::ShortcutsQuery:
-    case TextInputSurface::DebugVariableEdit:
-    case TextInputSurface::None:
-    case TextInputSurface::Editor:
-    case TextInputSurface::Terminal:
-      break;
-  }
-
-  if (!hit.has_value() || hit->mutable_state == nullptr) {
-    context_.interaction_state.drag_target = DragTarget::None;
-    context_.interaction_state.single_line_drag_surface = TextInputSurface::None;
-    return false;
-  }
-
-  const float relative_x = static_cast<float>(event.motion.x) - hit->text_rect.x;
-  const std::size_t byte =
-      SingleLineByteOffsetAt(text_renderer_, *hit->state, hit->prefix, hit->available_width, relative_x);
-  hit->mutable_state->ExtendSelectionTo(byte);
+  input->editor->ExtendSelectionTo(ByteOffsetAt(text_renderer_, *input, event.motion.x));
   ResetCaretBlink();
   return true;
 }

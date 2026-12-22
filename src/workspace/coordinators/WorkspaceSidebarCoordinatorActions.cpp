@@ -74,18 +74,15 @@ void SidebarCoordinator::ActivateTreeSelection(KeyboardAfterOpen keyboard) {
   state_.surface.focus = FocusAfterOpening(keyboard);
 }
 
-bool SidebarCoordinator::OpenEditorFileFromSidebar(
-    const std::filesystem::path& path, std::optional<std::pair<std::size_t, std::size_t>> caret) {
-  if (path.empty() || !operations_.open_file) {
+bool SidebarCoordinator::OpenEditorFileFromSidebar(const std::filesystem::path& path,
+                                                   const std::optional<CaretReveal>& reveal) {
+  if (path.empty()) {
     return false;
   }
-  operations_.open_file(path);
-  if (caret.has_value()) {
-    if (editor::TextViewport* viewport =
-            operations_.active_editor_viewport ? operations_.active_editor_viewport() : nullptr;
-        viewport != nullptr) {
-      viewport->JumpCursorTo(caret->first, caret->second);
-    }
+  if (reveal.has_value()) {
+    operations_.open_file_at(path, *reveal);
+  } else {
+    operations_.open_file(path);
   }
   if (state_.sidebar.temporary) {
     RestorePrevious();
@@ -372,8 +369,7 @@ bool SidebarCoordinator::OpenProblemItem() {
   }
   return OpenEditorFileFromSidebar(
       entry->diagnostic.path,
-      std::pair<std::size_t, std::size_t>{entry->diagnostic.range.start.line,
-                                          entry->diagnostic.range.start.column});
+      CaretReveal{.line = entry->diagnostic.range.start.line, .column = entry->diagnostic.range.start.column});
 }
 
 bool SidebarCoordinator::OpenTestItem() {
@@ -382,11 +378,9 @@ bool SidebarCoordinator::OpenTestItem() {
   if (entry == nullptr || entry->file.empty()) {
     return false;
   }
-  std::optional<std::pair<std::size_t, std::size_t>> caret;
-  if (entry->line > 0) {
-    caret = std::pair<std::size_t, std::size_t>{static_cast<std::size_t>(entry->line - 1), 0};
-  }
-  return OpenEditorFileFromSidebar(entry->file, caret);
+  return OpenEditorFileFromSidebar(
+      entry->file, entry->line > 0 ? std::optional(CaretReveal{.line = static_cast<std::size_t>(entry->line - 1)})
+                                   : std::nullopt);
 }
 
 bool SidebarCoordinator::RunTestItem() {
@@ -411,16 +405,11 @@ bool SidebarCoordinator::OpenPluginItem(KeyboardAfterOpen keyboard) {
   }
 
   if (ActiveSidebarMode() == SidebarMode::Outline) {
-    if (item.path.empty() || !operations_.open_file) {
+    if (item.path.empty()) {
       return false;
     }
-    operations_.open_file(item.path);
-    if (editor::TextViewport* viewport =
-            operations_.active_editor_viewport ? operations_.active_editor_viewport() : nullptr;
-        viewport != nullptr) {
-      viewport->JumpCursorTo(item.line > 0 ? item.line - 1 : 0,
-                             item.column > 0 ? item.column - 1 : 0);
-    }
+    operations_.open_file_at(item.path, {.line = item.line > 0 ? static_cast<std::size_t>(item.line - 1) : 0,
+                                         .column = item.column > 0 ? static_cast<std::size_t>(item.column - 1) : 0});
     state_.surface.focus = FocusAfterOpening(keyboard);
     return true;
   }

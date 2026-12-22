@@ -14,6 +14,8 @@ void EnsureMergeWrapLayout(const MergeTabState& merge_tab,
 std::size_t MergeSourceVisualRowCount(const MergeTabState& merge_tab);
 std::size_t MergeTotalVisualRowCount(const MergeTabState& merge_tab);
 
+void ScrollMergePanesTogether(MergeTabState& merge_tab);
+
 std::size_t MergeSourceVisualRowForLine(const MergeTabState& merge_tab, std::size_t line);
 std::size_t MergeResultVisualRowForLine(const MergeTabState& merge_tab, std::size_t line);
 

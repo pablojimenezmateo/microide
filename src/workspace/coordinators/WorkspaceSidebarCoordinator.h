@@ -46,6 +46,7 @@ class SidebarCoordinator {
     std::function<void(LiveHitsRequest)> search_document;
     std::function<void()> request_file_index_refresh;
     std::function<void(const std::filesystem::path&)> open_file;
+    std::function<bool(const std::filesystem::path&, const CaretReveal&)> open_file_at;
     std::function<editor::TextViewport*()> active_editor_viewport;
     std::function<void(const editor::TextViewport&)> query_outline_symbols;
     std::function<void(std::string request_view_id, bool ok,
@@ -209,8 +210,7 @@ class SidebarCoordinator {
       std::size_t count, std::size_t* selected_index,
       const std::function<ScrollableListLayout(const SDL_FRect&, std::size_t)>& compute_layout,
       int delta);
-  bool OpenEditorFileFromSidebar(const std::filesystem::path& path,
-                                 std::optional<std::pair<std::size_t, std::size_t>> caret);
+  bool OpenEditorFileFromSidebar(const std::filesystem::path& path, const std::optional<CaretReveal>& reveal);
 
   ProjectWorkspaceState& state_;
   PromptState& prompts_;

@@ -130,11 +130,6 @@ void TestArchitectureInvariantTargetedScannerFixtures() {
   WriteFile(root / "src/editor/SnippetEngine.cpp", "// snippet engine fixture\n");
   WriteFile(root / "src/editor/FoldingModel.cpp", "void leak(lua_State* L){ (void)L; }\n");
   WriteFile(root / "src/editor/TextViewportEditEngine.cpp",
-            "std::size_t TextViewport::ReplaceAll(std::string_view, std::string_view) {\n"
-            "  std::vector<std::string> before = document_->lines;\n"
-            "  (void)before;\n"
-            "  return 0;\n"
-            "}\n"
             "std::optional<std::size_t> TextViewport::ReplaceAllRanges(int) {\n"
             "  auto all = document_->lines.ToVector();\n"
             "  return all.size();\n"
@@ -207,9 +202,6 @@ void TestArchitectureInvariantTargetedScannerFixtures() {
       "apply-pipeline rule should catch snapshot copy, begin()/end() iteration, and Snapshot()");
 
   WriteFile(root / "src/editor/TextViewportEditEngine.cpp",
-            "std::size_t TextViewport::ReplaceAll(std::string_view, std::string_view) {\n"
-            "  return document_->lines.size();\n"
-            "}\n"
             "std::optional<std::size_t> TextViewport::ReplaceAllRanges(int) {\n"
             "  return document_->lines.LineView(0).size();\n"
             "}\n"

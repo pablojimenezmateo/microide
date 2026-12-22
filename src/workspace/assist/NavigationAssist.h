@@ -20,8 +20,7 @@ struct AssistServiceTestAccess;
 class NavigationAssist {
  public:
   struct Port {
-    std::function<bool(const std::filesystem::path&)> open_file_in_new_tab;
-    std::function<bool(const std::filesystem::path&, std::function<void()> then)> open_file_then;
+    std::function<bool(const std::filesystem::path&, const CaretReveal&)> open_file_at;
     std::function<void(std::string_view channel_id)> show_listing;
     std::function<void(reference_listing::Request request,
                        std::function<void(std::vector<std::string>)> deliver)>
@@ -75,7 +74,6 @@ class NavigationAssist {
   enum class LspNavigationKind { TypeDefinition, Implementation, Declaration };
   bool GoToLspNavigation(LspNavigationKind kind, std::string* error_message);
 
-  void OpenThen(const std::filesystem::path& path, std::function<void()> then);
   void NavigateToPluginLocation(const plugin::PluginHost::LocationResult& location);
   void NavigateToLspLocation(const LspClient::Location& location,
                              lsp_encoding::PositionEncoding encoding);

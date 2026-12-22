@@ -223,6 +223,8 @@ void TestWorkspaceShellWindowControlCursorUsesPaddedHitRect() {
          "window controls should acquire the pointer cursor slightly outside the painted glyph box");
   Expect(WorkspaceShellTestAccess::CursorKindAtIsPointer(shell, x, y),
          "window-control hit testing should use the padded hover target");
+  Expect(shell.WindowHitTest(x, y) == SDL_HITTEST_NORMAL,
+         "a press there reaches the button instead of dragging the window");
 }
 
 void TestWorkspaceShellCustomFrameResizeCursorsMatchHitTest() {

@@ -354,10 +354,7 @@ void WorkspaceShell::RevealActiveMergeSelection() {
     merge_tab->scroll_row = end_row - surface_layout.visible_rows;
   }
   ClampMergeScrollRow(*merge_tab, surface_layout.visible_rows);
-  merge_tab->result_viewport.SetScrollLine(static_cast<std::size_t>(std::max(0, merge_tab->scroll_row)));
-  merge_tab->result_viewport.SetHorizontalScroll(merge_tab->horizontal_scroll);
-  merge_tab->scroll_row = static_cast<int>(merge_tab->result_viewport.scroll_line());
-  merge_tab->horizontal_scroll = merge_tab->result_viewport.horizontal_scroll();
+  ScrollMergePanesTogether(*merge_tab);
 }
 
 }

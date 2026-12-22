@@ -1605,6 +1605,31 @@ void TestWorkspaceShellWheelScrollsPaneUnderPointer() {
          "the active pane (group 1) must NOT have scrolled");
 }
 
+void TestARightClickActsOnThePaneUnderThePointer() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path alpha = root / "alpha.txt";
+  WriteFile(alpha, "one\ntwo\nthree\n");
+  WriteFile(root / "beta.txt", "one\ntwo\nthree\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetSettingValue(shell, "debug.enabled", "true");
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(shell, alpha), "alpha opens in the first pane");
+  Expect(RunCommandLine(shell, "split-right beta.txt"), "beta opens beside it");
+  WorkspaceShellTestAccess::BreakpointStore(shell).Toggle(alpha, 1);
+
+  const SDL_FRect pane = WorkspaceShellTestAccess::InactiveEditorPaneRect(shell);
+  const auto metrics = WorkspaceShellTestAccess::InactiveEditorPaneMetrics(shell);
+  Expect(SendMouseDown(shell, pane.x + 4.0f, metrics.first_line_y + metrics.line_height * 1.5f, SDL_BUTTON_RIGHT),
+         "the right click on the other pane's gutter is handled");
+  Expect(WorkspaceShellTestAccess::FocusedGroupIndex(shell) == 0, "the clicked pane has the focus");
+  Expect(WorkspaceShellTestAccess::BreakpointContextMenuOpen(shell) &&
+             WorkspaceShellTestAccess::TreeContextMenuPath(shell) == alpha,
+         "and the menu is for the breakpoint of the file that was clicked");
+}
+
 void TestWorkspaceShellSplitDoesNotClobberAnotherGroupsDirtyTab() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -5610,6 +5635,34 @@ void TestWorkspaceShellAboutCopiesItsVersionInfo() {
   }
 }
 
+void TestWorkspaceShellTheShortcutsFilterTakesClicksAndDrags() {
+  SoftwareCanvas canvas(1280, 720);
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  const auto render = [&] { WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer()); };
+  Expect(WorkspaceShellTestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::OpenKeyboardShortcuts, {}),
+         "Keyboard Shortcuts is handled");
+  TypeIntoShell(shell, "ctrl");
+  render();
+  const SDL_FRect filter = WorkspaceShellTestAccess::ShortcutsTabVm(shell).filter_rect;
+  WorkspaceShellTestAccess::SetFocusSidebar(shell);
+  Expect(WorkspaceShellTestAccess::CurrentTextInputSurface(shell) != workspace::TextInputSurface::ShortcutsQuery,
+         "the keyboard is in the sidebar");
+
+  const float y = filter.y + filter.h * 0.5f;
+  (void)shell.HandleEvent(MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, filter.x + 1.0f, y));
+  Expect(WorkspaceShellTestAccess::CurrentTextInputSurface(shell) == workspace::TextInputSurface::ShortcutsQuery,
+         "a click on the filter gives it the keyboard");
+  SDL_Event drag = MouseMotionEvent(filter.x + filter.w - 1.0f, y);
+  drag.motion.state = SDL_BUTTON_LMASK;
+  (void)shell.HandleEvent(drag);
+  (void)shell.HandleEvent(MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, filter.x + filter.w - 1.0f, y));
+  TypeIntoShell(shell, "alt");
+  Expect(WorkspaceShellTestAccess::ShortcutsView(shell).Query() == "alt",
+         "a drag selects its text, which typing replaces: " +
+             std::string(WorkspaceShellTestAccess::ShortcutsView(shell).Query()));
+}
+
 void TestWorkspaceShellKeyboardShortcutsOpensATabWithAFilter() {
   SoftwareCanvas canvas(1280, 720);
   WorkspaceShell shell;
@@ -8681,6 +8734,77 @@ void TestWorkspaceShellReplaceAllReplacesInADirtyOpenBuffer() {
          "nothing is refused: " + WorkspaceShellTestAccess::ProjectSearchError(shell));
 }
 
+void OpenReplaceAllProject(WorkspaceShell& shell, const std::filesystem::path& root, std::size_t files) {
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  Expect(WaitForFileIndexSize(shell, files, std::chrono::milliseconds(3000)), "its files are indexed");
+  WorkspaceShellTestAccess::ShowSearchSidebar(shell, "needle", false);
+  Expect(WaitForProjectSearchCompletion(shell, std::chrono::milliseconds(3000)), "the search completes");
+  WorkspaceShellTestAccess::SetProjectSearchReplaceText(shell, "pin");
+}
+
+void TestWorkspaceShellReplaceAllKeepsTheCaretOfAnOpenFile() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "notes.txt", "needle\none\ntwo\nthree\n");
+  WorkspaceShell shell;
+  OpenReplaceAllProject(shell, root, 1);
+  WorkspaceShellTestAccess::OpenFile(shell, root / "notes.txt");
+  WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(3, 2);
+
+  WorkspaceShellTestAccess::ReplaceAllProjectSearchMatches(shell);
+
+  const editor::TextViewport& editor = WorkspaceShellTestAccess::ActiveEditor(shell);
+  Expect(editor.SerializeText() == "pin\none\ntwo\nthree\n" && !editor.dirty(), "the open file shows the replacement");
+  Expect(editor.cursor_line() == 3 && editor.cursor_column() == 2, "the caret stays where it was");
+}
+
+void TestWorkspaceShellReplaceAllReplacesInADirtyDiff() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "notes.txt", "needle\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "fixture", "fixture");
+  WriteFile(root / "notes.txt", "needle\nmore\n");
+  WorkspaceShell shell;
+  OpenReplaceAllProject(shell, root, 1);
+  Expect(WorkspaceShellTestAccess::OpenWorkingTreeComparison(shell, root / "notes.txt", "HEAD", "HEAD"),
+         "the diff opens");
+  editor::TextViewport& buffer = WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport;
+  buffer.MoveCursorTo(1, 0);
+  buffer.InsertText("x");
+  Expect(buffer.dirty(), "the diff has unsaved text");
+
+  WorkspaceShellTestAccess::ReplaceAllProjectSearchMatches(shell);
+
+  Expect(buffer.SerializeText() == "pin\nxmore\n" && buffer.dirty(),
+         "the unsaved text is replaced in place: " + buffer.SerializeText());
+  Expect(ReadFile(root / "notes.txt") == "needle\nmore\n", "the file under it is not written");
+}
+
+void TestWorkspaceShellANewSyntaxReachesEveryPane() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "left.md", "# left\n");
+  WriteFile(root / "right.md", "# right\n");
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  WorkspaceShellTestAccess::OpenFile(shell, root / "left.md");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "split-right"), "a second pane opens");
+  WorkspaceShellTestAccess::OpenFile(shell, root / "right.md");
+  WorkspaceShellTestAccess::CloseTab(shell, 0);
+
+  const auto& groups = WorkspaceShellTestAccess::CurrentProjectState(shell).editor_groups;
+  std::vector<std::uint64_t> before;
+  for (const auto& group : groups) {
+    before.push_back(group.active_tab().editor_state->viewport.syntax_revision());
+  }
+  WorkspaceShellTestAccess::InvalidateSyntaxOf(shell, "markdown");
+  for (std::size_t i = 0; i < groups.size(); ++i) {
+    Expect(groups[i].active_tab().editor_state->viewport.syntax_revision() != before[i],
+           "pane " + std::to_string(i) + " is highlighted again");
+  }
+}
+
 void TestWorkspaceShellAContentlessReopenedTabEditsNothing() {
   if (::geteuid() == 0) {
     return;
@@ -9320,43 +9444,47 @@ void TestWorkspaceShellOpenBufferViewCountsAcrossGroups() {
   WorkspaceShellTestAccess::SetWindowSize(shell, 1000, 700);
   WorkspaceShellTestAccess::OpenFile(shell, file_a);
 
-  const std::string key_a = file_a.lexically_normal().generic_string();
-  const std::string key_b = file_b.lexically_normal().generic_string();
-
-  {
-    const auto counts = WorkspaceShellTestAccess::OpenBufferViewCounts(shell);
-    Expect(counts.at(key_a) == 1, "a single open tab counts as one view");
-    Expect(WorkspaceShellTestAccess::CountOpenBufferViews(shell, file_a) == 1,
-           "the map and the single-path count agree for one view");
-  }
+  const auto views = [&](const std::filesystem::path& file) {
+    return WorkspaceShellTestAccess::CountOpenBufferViews(shell, file);
+  };
+  Expect(views(file_a) == 1, "a single open tab counts as one view");
 
   Expect(WorkspaceShellTestAccess::SplitEditorGroup(shell, EditorSplitOrientation::Vertical),
          "split-right should succeed when an editor tab is active");
-  {
-    const auto counts = WorkspaceShellTestAccess::OpenBufferViewCounts(shell);
-    Expect(counts.at(key_a) == 2, "a buffer viewed by both groups counts as two views");
-    Expect(WorkspaceShellTestAccess::CountOpenBufferViews(shell, file_a) == 2,
-           "the map and the single-path count agree for a shared buffer");
-  }
+  Expect(views(file_a) == 2, "a buffer viewed by both groups counts as two views");
 
   WorkspaceShellTestAccess::OpenFile(shell, file_b);
-  {
-    const auto counts = WorkspaceShellTestAccess::OpenBufferViewCounts(shell);
-    Expect(counts.at(key_a) == 2, "a.txt is still viewed by both groups");
-    Expect(counts.at(key_b) == 1, "b.txt has a single view in the second group");
-  }
+  Expect(views(file_a) == 2, "a.txt is still viewed by both groups");
+  Expect(views(file_b) == 1, "b.txt has a single view in the second group");
 
   Expect(WorkspaceShellTestAccess::CloseEditorGroup(shell),
          "close-group should succeed while a second group exists");
   Expect(WorkspaceShellTestAccess::EditorGroupCount(shell) == 1,
          "closing a group collapses back to one group");
-  {
-    const auto counts = WorkspaceShellTestAccess::OpenBufferViewCounts(shell);
-    Expect(counts.at(key_a) == 1, "the surviving group keeps its only view of a.txt");
-    Expect(counts.find(key_b) == counts.end(), "b.txt has no remaining views after the group closes");
-    Expect(WorkspaceShellTestAccess::CountOpenBufferViews(shell, file_b) == 0,
-           "the single-path count also reports b.txt fully closed");
-  }
+  Expect(views(file_a) == 1, "the surviving group keeps its only view of a.txt");
+  Expect(views(file_b) == 0, "b.txt has no remaining views after the group closes");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "reopen-closed-editor"),
+         "a file of the closed pane can be reopened");
+  Expect(views(file_b) == 1, "the one that was in front comes first");
+}
+
+void TestWorkspaceShellClosingAProjectAsksAboutUnsavedTextInAnyPane() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "a.txt", "alpha\n");
+  WriteFile(root / "b.txt", "beta\n");
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1000, 700);
+  WorkspaceShellTestAccess::OpenFile(shell, root / "a.txt");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "split-right b.txt"), "b.txt opens in a second pane");
+  WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("unsaved");
+  Expect(WorkspaceShellTestAccess::FocusOtherEditorGroup(shell), "the other pane has the focus");
+
+  WorkspaceShellTestAccess::RequestCloseProject(shell, 0);
+
+  Expect(WorkspaceShellTestAccess::DirtyPromptVisible(shell), "closing the project asks about the unsaved text");
+  Expect(WorkspaceShellTestAccess::EditorGroupCount(shell) == 2, "and the project stays open meanwhile");
 }
 
 void TestWorkspaceShellRegexReplaceAllAcrossFiles() {
@@ -9434,6 +9562,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellRegexReplaceAllInvalidReplacementAborts);
   AddTest(tests, "WorkspaceShell/OpenBufferViewCountsAcrossGroups",
           TestWorkspaceShellOpenBufferViewCountsAcrossGroups);
+  AddTest(tests, "WorkspaceShell/ClosingAProjectAsksAboutUnsavedTextInAnyPane",
+          TestWorkspaceShellClosingAProjectAsksAboutUnsavedTextInAnyPane);
   AddTest(tests, "WorkspaceShell/UntitledTabFloodIsBounded",
           TestWorkspaceShellUntitledTabFloodIsBounded);
   AddTest(tests, "WorkspaceShell/OpenAtTheTabCeilingIsRejected",
@@ -9508,6 +9638,10 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellSearchRerunOnAFileChangeKeepsTheListAndSelection);
   AddTest(tests, "WorkspaceShell/InjectedFileIndexBatchUpdatesFinderAndSearch",
           TestWorkspaceShellInjectedFileIndexBatchUpdatesFinderAndSearch);
+  AddTest(tests, "WorkspaceShell/ReplaceAllKeepsTheCaretOfAnOpenFile",
+          TestWorkspaceShellReplaceAllKeepsTheCaretOfAnOpenFile);
+  AddTest(tests, "WorkspaceShell/ReplaceAllReplacesInADirtyDiff", TestWorkspaceShellReplaceAllReplacesInADirtyDiff);
+  AddTest(tests, "WorkspaceShell/ANewSyntaxReachesEveryPane", TestWorkspaceShellANewSyntaxReachesEveryPane);
   AddTest(tests, "WorkspaceShell/ReplaceAllNamesAFileItCouldNotWrite",
           TestWorkspaceShellReplaceAllNamesAFileItCouldNotWrite);
   AddTest(tests, "WorkspaceShell/ReplaceAllAbortsWithFeedbackPastAggregateCap",
@@ -9575,6 +9709,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellSplitStopsAtTheGroupCap);
   AddTest(tests, "WorkspaceShell/SplitStopsWhereThePanesWouldGoUnderTheirMinimum",
           TestWorkspaceShellSplitStopsWhereThePanesWouldGoUnderTheirMinimum);
+  AddTest(tests, "WorkspaceShell/ARightClickActsOnThePaneUnderThePointer",
+          TestARightClickActsOnThePaneUnderThePointer);
   AddTest(tests, "WorkspaceShell/WheelScrollsPaneUnderPointer",
           TestWorkspaceShellWheelScrollsPaneUnderPointer);
   AddTest(tests, "WorkspaceShell/GotoAndJumpCommandsUseTypedNavigationRequests",
@@ -9752,6 +9888,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/ACutSettingDescriptionShowsWholeInATooltip",
           TestWorkspaceShellACutSettingDescriptionShowsWholeInATooltip);
   AddTest(tests, "WorkspaceShell/ASettingsChoiceOpensItsValues", TestWorkspaceShellASettingsChoiceOpensItsValues);
+  AddTest(tests, "WorkspaceShell/TheShortcutsFilterTakesClicksAndDrags",
+          TestWorkspaceShellTheShortcutsFilterTakesClicksAndDrags);
   AddTest(tests, "WorkspaceShell/KeyboardShortcutsOpensATabWithAFilter",
           TestWorkspaceShellKeyboardShortcutsOpensATabWithAFilter);
   AddTest(tests, "WorkspaceShell/KeyboardShortcutsTabDrawsNothingBelowItself",

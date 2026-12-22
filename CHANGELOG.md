@@ -19,6 +19,115 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **A merge scrolls to the end of the longest side.** It stopped at the end of
+  the result, so what the other side added below could not be seen.
+
+- **A merge's sides show tabs at the tab width.** They drew a tab as one column,
+  so tab-indented code did not line up with the result and wrapped in the wrong
+  places.
+
+- **The highlighted occurrences of a word follow a fold and the caret.** After
+  folding a block, words that came into view were not highlighted.
+
+- **A very long commit message no longer costs the project its settings.** A
+  message with a first line over 8 KB, or over 1 MB in all, was saved and then
+  refused at the next start, together with the project's settings and review
+  notes.
+
+- **Mail addresses and folders are followed in the Markdown reading view.** A
+  click on `<me@example.com>` said the file was not found, and a link to a folder
+  was refused as a program.
+
+- **Opening a place in a large file goes there.** A search result, a problem, a
+  test, a stack frame, a definition or a link opened while its file was still
+  loading left the caret at the top. When the file could not be opened, the
+  caret moved in the file that was in front instead.
+
+- **"Save" on closing a tab keeps what is typed while the file is written.** The
+  tab closed when the write ended, with the newer text in it.
+
+- **Closing a project asks about unsaved text in every pane.** With the editor
+  split, only the tabs of the focused pane counted.
+
+- **A right click acts on the pane under the pointer.** On the line numbers of a
+  pane without the focus it opened the menu of the other pane's line, a
+  comparison beside a focused file got the file's menu, and a file beside a
+  focused comparison got none.
+
+- **Return accepts a completion while the list is being refreshed.** For a
+  moment the list on screen was empty underneath, and the key did nothing.
+
+- **A diff stays the same tab when it is refreshed.** Each refresh, such as after
+  a commit, moved it to the end of the recent tabs, and a save still waiting for
+  the formatter was dropped.
+
+- **The language server always knows the file in front.** A tab that came to the
+  front because another one was closed or moved could show no problems until it
+  was edited, and a large file that was still loading was sent as an empty one.
+
+- **A rename or fix from the language server changes a file open in a diff once.**
+  It changed the text in the diff and also wrote the file under it.
+
+- **Replace All in the project search keeps your place in open files.** The caret,
+  folds and breakpoints of an open file were lost, and the language server kept
+  the old text. A file with unsaved text in a diff is now replaced there, as in
+  an editor tab; it was written on disk under the unsaved text.
+
+- **A changed plugin syntax is shown in every pane**, not only the focused one.
+
+- **Cancel in "Commit With Warnings" cancels.** It committed anyway. Cancel in
+  "Open Folder on Host" opened the folder.
+
+- **Amending a commit that has warnings works.** After "Commit Anyway" the
+  question whether to amend closed by itself, and nothing was amended.
+
+- **Replace All in a file replaces exactly what is highlighted.** With "Regex" and
+  "Whole Word" both on it also changed parts of longer words. In a file with more
+  than 100,000 matches, "Match Case", "Whole Word" and "Find in Selection" left
+  the rest unreplaced, and typing on in the search field missed matches.
+
+- **A merge opened from a conflicted file keeps its final newline.** The result
+  dropped the newline at the end of the file.
+
+- **A conflict in a file with Windows line endings opens unresolved.** The merge
+  editor took it for one already resolved with both sides.
+
+- **The search panel keeps what you typed when you click another field.** A
+  replacement was lost by a click on the search field or by Find in Files.
+
+- **Text fields take the mouse everywhere.** With the find bar open, a click on
+  the notes filter or the commit message did not move the keyboard there, and
+  the shortcuts filter neither took it from the sidebar nor let a drag select.
+  A press on the edge of a window button no longer drags the window.
+
+- **A menu is as wide as its own entries need.** It could keep the width of the
+  menu shown before it.
+
+- **In a narrow window the sidebar takes its own clicks and scrolling.** They went
+  to the Settings, Keyboard Shortcuts or Markdown tab it floats over.
+
+- **A code lens runs for its own file.** Clicked in a pane without the focus, its
+  command ran for the file in the other pane.
+
+- **A link in the terminal is clickable over its whole width.** The area was half
+  a character too far to the left.
+
+- **"Scrollback lines" applies to the terminals of every open project**, not only
+  the one in front.
+
+- **Only the left mouse button presses the buttons of the unsaved-changes
+  question.** A right click on Discard discarded.
+
+- **Files closed with their pane can be reopened** like any other closed file.
+
+- **Deleting a folder closes only the tabs of files in it.** With more than one
+  of its files open it could close a tab beside them.
+
+- **A file renamed while it loads opens under its new name.**
+
+- **A completion, code action or parameter hint answer that comes late** no
+  longer opens a list that was closed, or replaces another one opened meanwhile.
+
 - **Back, Forward and Next Problem return to the exact character.** On a line
   with accents or other wide characters before the caret they landed too far to
   the right, and a `reveal` into a large file still loading landed too far left.

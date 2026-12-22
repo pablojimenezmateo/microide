@@ -7,6 +7,7 @@
 #include "project/remote/RemoteProject.h"
 #include "project/remote/RemoteWorkspace.h"
 #include "util/TextFileIO.h"
+#include "workspace/state/WorkspaceTabState.h"
 
 namespace microide::workspace {
 
@@ -39,7 +40,7 @@ void RemoteHostService::BeginTerminalEdit(const std::filesystem::path& root, std
   terminal_edits_.push_back(TerminalEdit{
       .root = root, .epoch = std::move(epoch), .token = edit.token, .copy = copy->lexically_normal()});
   if (operations_.open_file_at) {
-    operations_.open_file_at(*copy, edit.line > 0 ? edit.line - 1 : 0, 0);
+    operations_.open_file_at(*copy, {.line = edit.line > 0 ? edit.line - 1 : 0});
   }
 }
 

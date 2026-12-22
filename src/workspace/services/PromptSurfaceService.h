@@ -22,19 +22,11 @@ class PromptSurfaceService {
   PromptSurfaceService(ProjectWorkspaceState& state, PromptState& prompts, Operations operations);
 
   void ShowDirtyPromptForTab(std::size_t index);
-  void ShowDirtyPromptForTabs(std::vector<std::size_t> target_tabs,
-                              std::vector<std::size_t> dirty_tabs);
-  void ShowDirtyPromptForProject(std::size_t index,
-                                 std::vector<std::size_t> dirty_tabs,
-                                 std::size_t dirty_count);
-  void ShowDirtyPromptForQuit(std::size_t active_tab_index,
-                              std::size_t active_project_index,
-                              std::vector<std::size_t> dirty_tabs,
-                              std::size_t dirty_count);
-  void ShowDirtyPathPrompt(DirtyPromptState::Kind kind,
-                           std::vector<std::size_t> dirty_tabs,
-                           std::size_t dirty_count,
-                           const std::filesystem::path& path);
+  void ShowDirtyPromptForTabs(const std::vector<std::size_t>& target_tabs,
+                              const std::vector<std::size_t>& dirty_tabs);
+  void ShowDirtyPromptForProject(std::size_t index, std::size_t dirty_count);
+  void ShowDirtyPromptForQuit(std::size_t dirty_count);
+  void ShowDirtyPathPrompt(DirtyPromptState::Kind kind, std::size_t dirty_count, const std::filesystem::path& path);
   void DismissDirtyPrompt(bool restore_focus);
   void OnTabClosed(std::uint64_t stable_id);
   FocusTarget FocusAfterPrompt(FocusTarget previous) const;

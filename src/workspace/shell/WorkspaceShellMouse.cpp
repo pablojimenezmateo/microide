@@ -85,8 +85,8 @@ bool WorkspaceShell::HandleMouseButtonDown(const SDL_Event& event) {
     if (visible_hover_popup->kind == EditorHoverTarget::Kind::Blame && primary_action_hit) {
       if (const editor::EditorBlameLine* blame_line =
               editor_blame_overlay_service_.VisibleLine(visible_hover_popup->blame_line_index);
-          blame_line != nullptr && !blame_line->commit_id.empty() &&
-          WriteClipboardText(blame_line->commit_id)) {
+          blame_line != nullptr && !blame_line->commit_id.empty()) {
+        (void)WriteClipboardText(blame_line->commit_id);
       }
     } else if (visible_hover_popup->kind == EditorHoverTarget::Kind::Diagnostic &&
                primary_action_hit && visible_hover_popup->diagnostic.has_value()) {
@@ -122,7 +122,7 @@ std::optional<bool> WorkspaceShell::MouseDownOnModals(const SDL_Event& event, co
   if (context_.prompts.dirty_visible) {
     const SDL_FRect dialog = ComputeDirtyPromptRect(window_rect);
     const auto buttons = ComputeDirtyPromptButtonRects(dialog);
-    for (std::size_t i = 0; i < buttons.size(); ++i) {
+    for (std::size_t i = 0; i < buttons.size() && event.button.button == SDL_BUTTON_LEFT; ++i) {
       if (Contains(buttons[i], event.button.x, event.button.y)) {
         context_.prompts.dirty.selected_action = static_cast<int>(i);
         ConfirmDirtyPrompt();
@@ -141,7 +141,7 @@ std::optional<bool> WorkspaceShell::MouseDownOnModals(const SDL_Event& event, co
   const std::optional<PromptSurfaceGeometry> prompt =
       context_.prompts.surface_visible ? std::optional(PromptGeometry(layout)) : std::nullopt;
   if (prompt.has_value() && prompt->in_place && !Contains(prompt->dialog, event.button.x, event.button.y)) {
-    DismissPromptSurface(true);
+    CancelPromptSurface();
   }
   if (context_.prompts.surface_visible) {
     const std::vector<SDL_FRect>& buttons = prompt->buttons;
@@ -164,25 +164,7 @@ std::optional<bool> WorkspaceShell::MouseDownOnModals(const SDL_Event& event, co
   }
 
   if (HandleSingleLineInputMouseDown(event, layout)) {
-    switch (context_.interaction_state.single_line_drag_surface) {
-      case TextInputSurface::SidebarSearchQuery:
-      case TextInputSurface::SidebarSearchReplace:
-      case TextInputSurface::SidebarSearchInclude:
-      case TextInputSurface::SidebarSearchExclude:
-      case TextInputSurface::CommitSubject:
-        EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
-        break;
-      case TextInputSurface::FileFinder:
-      case TextInputSurface::BufferSearch:
-      case TextInputSurface::BufferReplaceSearch:
-      case TextInputSurface::BufferReplaceReplace:
-      case TextInputSurface::CommitPicker:
-        EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
-        break;
-      default:
-        EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
-        break;
-    }
+    EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
     return true;
   }
 
@@ -202,11 +184,13 @@ std::optional<bool> WorkspaceShell::MouseDownOnModals(const SDL_Event& event, co
 
 std::optional<bool> WorkspaceShell::MouseDownOnChrome(const SDL_Event& event, const WorkspaceLayout& layout,
                                                       DamageMark mark) {
-  if (HandleSettingsOverlayButtonDown(event, layout) || HandleShortcutsTabMouse(event)) {
+  const bool over_floating_sidebar = OverFloatingSidebarPanel(layout, event.button.x, event.button.y);
+  if (!over_floating_sidebar && (HandleSettingsOverlayButtonDown(event, layout) || HandleShortcutsTabMouse(event))) {
     EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
     return true;
   }
-  if (const std::optional<MarkdownViewHit> hit = HitMarkdownView(frame_state_, event.button.x, event.button.y);
+  if (const std::optional<MarkdownViewHit> hit =
+          over_floating_sidebar ? std::nullopt : HitMarkdownView(frame_state_, event.button.x, event.button.y);
       hit.has_value() && !context_.current_project_state.overlay.visible) {
     (void)MakeEditorTabService().FocusEditorGroupAt(hit->group);
     if (event.button.button == SDL_BUTTON_LEFT && hit->action.kind != MarkdownCodeActionKind::None) {
@@ -275,7 +259,7 @@ std::optional<bool> WorkspaceShell::MouseDownOnChrome(const SDL_Event& event, co
     return true;
   }
 
-  if (OverFloatingSidebarPanel(layout, event.button.x, event.button.y)) {
+  if (over_floating_sidebar) {
     return std::nullopt;
   }
 
@@ -326,6 +310,7 @@ std::optional<bool> WorkspaceShell::MouseDownOnChrome(const SDL_Event& event, co
                                       : CodeLensAtPosition(static_cast<float>(event.button.x),
                                                            static_cast<float>(event.button.y));
     if (lens.has_value()) {
+      FocusPaneAt(layout, event.button.x, event.button.y);
       context_.current_project_state.surface.focus = FocusTarget::Editor;
       if (lens->payload != 0) {
         lsp_service_.ActivateCodeLens(lens->payload);
@@ -453,8 +438,19 @@ std::optional<bool> WorkspaceShell::MouseDownOnDividersAndPanels(const SDL_Event
   return std::nullopt;
 }
 
+void WorkspaceShell::FocusPaneAt(const WorkspaceLayout& layout, float x, float y) {
+  if (const std::optional<std::size_t> group = ComputeEditorGroupRectsForState(layout).GroupWithSurfaceAt(x, y);
+      group.has_value()) {
+    FocusEditorGroup(*group);
+  }
+}
+
 std::optional<bool> WorkspaceShell::MouseDownOpensContextMenu(const SDL_Event& event, const WorkspaceLayout& layout,
                                                               DamageMark mark) {
+  if (event.button.button == SDL_BUTTON_RIGHT) {
+    FocusPaneAt(layout, event.button.x, event.button.y);
+  }
+
   if (event.button.button == SDL_BUTTON_RIGHT && ActiveTabIsEditor() &&
       Contains(layout.editor_surface, event.button.x, event.button.y)) {
     SyncActiveEditorTab();
@@ -494,13 +490,6 @@ std::optional<bool> WorkspaceShell::MouseDownOpensContextMenu(const SDL_Event& e
           });
       if (pane_it == panes.end()) {
         return false;
-      }
-
-      auto& project_state = context_.current_project_state;
-      if (pane_it->group_index != project_state.focused_group_index &&
-          pane_it->group_index < project_state.editor_groups.size()) {
-        project_state.focused_group_index = pane_it->group_index;
-        RequestPreparedFrame();
       }
 
       editor::TextViewport* viewport = ActiveEditorViewport();
@@ -544,18 +533,14 @@ bool WorkspaceShell::MouseDownOnEditorArea(const SDL_Event& event, const Workspa
   }
 
   if (EditorGroupCount() > 1) {
-    const EditorGroupRectsLayout group_rects = ComputeEditorGroupRectsForState(layout);
     const auto& groups = context_.current_project_state.editor_groups;
-    for (std::size_t gi = 0; gi < group_rects.groups.size() && gi < groups.size(); ++gi) {
-      if (!Contains(group_rects.groups[gi].editor_surface, event.button.x, event.button.y)) {
-        continue;
-      }
-      if (gi != context_.current_project_state.focused_group_index && groups[gi].has_active_tab() &&
-          (groups[gi].active_tab().kind == TabEntry::Kind::Compare ||
-           groups[gi].active_tab().kind == TabEntry::Kind::Merge)) {
-        FocusEditorGroup(gi);
-      }
-      break;
+    if (const std::optional<std::size_t> gi =
+            ComputeEditorGroupRectsForState(layout).GroupWithSurfaceAt(event.button.x, event.button.y);
+        gi.has_value() && *gi != context_.current_project_state.focused_group_index &&
+        groups[*gi].has_active_tab() &&
+        (groups[*gi].active_tab().kind == TabEntry::Kind::Compare ||
+         groups[*gi].active_tab().kind == TabEntry::Kind::Merge)) {
+      FocusEditorGroup(*gi);
     }
   }
   const SDL_FRect view_surface = ActiveTabSurface(layout);

@@ -165,8 +165,6 @@ RuleResult CheckTextViewportNoFullDocCopy(const std::filesystem::path& repo_root
   result.hard_fail = true;
   const std::filesystem::path path = repo_root / "src/editor/TextViewportEditEngine.cpp";
   const std::string text = ReadRuleTarget(result, path);
-  AppendFullDocumentMaterializationViolations(result, path, text,
-                                              "std::size_t TextViewport::ReplaceAll(");
   AppendFullDocumentMaterializationViolations(
       result, path, text, "std::optional<std::size_t> TextViewport::ReplaceAllRanges(");
   return result;

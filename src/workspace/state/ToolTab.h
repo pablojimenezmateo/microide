@@ -17,6 +17,18 @@ constexpr bool IsToolTab(TabEntry::Kind kind) {
   return kind == TabEntry::Kind::Settings || kind == TabEntry::Kind::Shortcuts || kind == TabEntry::Kind::MarkdownView;
 }
 
+inline std::optional<TabLocation> FindTabById(const ProjectWorkspaceState& state, std::uint64_t id) {
+  for (std::size_t g = 0; g < state.editor_groups.size(); ++g) {
+    const auto& tabs = state.editor_groups[g].open_tabs;
+    for (std::size_t t = 0; t < tabs.size(); ++t) {
+      if (tabs[t].stable_id == id) {
+        return TabLocation{.group = g, .tab = t};
+      }
+    }
+  }
+  return std::nullopt;
+}
+
 inline std::optional<TabLocation> FindToolTab(const ProjectWorkspaceState& state, TabEntry::Kind kind) {
   for (std::size_t g = 0; g < state.editor_groups.size(); ++g) {
     const EditorGroup& group = state.editor_groups[g];

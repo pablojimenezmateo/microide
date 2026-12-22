@@ -1,3 +1,4 @@
+#include "util/HashMix.h"
 #include "util/StringUtil.h"
 #include "workspace/services/CompareReviewService.h"
 #include "workspace/shell/WorkspaceShell.h"
@@ -169,10 +170,7 @@ std::optional<SDL_FRect> WorkspaceShell::ComputePopupMenuRect(
   }
 
   struct PopupWidthCacheEntry {
-    const MenuItemSpec* items_data = nullptr;
-    std::size_t items_size = 0;
-    std::uint8_t lsp_state = 0;
-    int lsp_indexed_count = 0;
+    std::uint64_t content = 0;
     float raw_width = 0.0f;
     float total_height = 0.0f;
   };
@@ -185,16 +183,18 @@ std::optional<SDL_FRect> WorkspaceShell::ComputePopupMenuRect(
     popup_cache_generation = text_renderer_.MetricsGeneration();
   }
 
-  const LspClient::ReadinessSnapshot& readiness = MenuLspReadiness();
-  const std::uint8_t lsp_state = static_cast<std::uint8_t>(readiness.state);
+  std::uint64_t content = items.size() + 1;
+  for (const MenuItemSpec& item : items) {
+    content = util::MixHash(content, item.separator ? 1 : 0);
+    content = util::MixHash(content, std::hash<std::string_view>{}(MenuItemLabel(item)));
+    content = util::MixHash(content, std::hash<std::string_view>{}(MenuItemAccelerator(item)));
+  }
 
   float raw_width = 172.0f;
   float total_height = 12.0f;
   bool found_cached = false;
   for (const auto& entry : popup_width_cache) {
-    if (entry.items_data == items.data() && entry.items_size == items.size() &&
-        entry.lsp_state == lsp_state &&
-        entry.lsp_indexed_count == readiness.indexed_count) {
+    if (entry.content == content) {
       raw_width = entry.raw_width;
       total_height = entry.total_height;
       found_cached = true;
@@ -212,10 +212,7 @@ std::optional<SDL_FRect> WorkspaceShell::ComputePopupMenuRect(
       total_height += kWorkspaceMenuPopupItemHeight;
     }
     popup_width_cache[popup_width_cache_next] = PopupWidthCacheEntry{
-        .items_data = items.data(),
-        .items_size = items.size(),
-        .lsp_state = lsp_state,
-        .lsp_indexed_count = readiness.indexed_count,
+        .content = content,
         .raw_width = raw_width,
         .total_height = total_height,
     };

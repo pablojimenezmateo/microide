@@ -1,8 +1,8 @@
+#include "workspace/MergeWrapRows.h"
 #include "workspace/state/EditorGroupTabs.h"
 
 #include <algorithm>
 
-#include "util/StringUtil.h"
 
 namespace microide::workspace {
 
@@ -10,21 +10,36 @@ void CaretReveal::ApplyTo(editor::TextViewport& view) const {
   const std::size_t line_count = view.lines().LineCount();
   const std::size_t shown = std::min(line, line_count == 0 ? 0 : line_count - 1);
   const std::size_t byte_column =
-      counts == Column::Characters && shown < line_count
-          ? util::Utf8ByteOffsetForCodepointCount(view.lines().LineView(shown), column)
-          : column;
+      shown < line_count ? lsp_encoding::LspCharacterToByteColumn(view.lines().LineView(shown), column, counts) : 0;
+  const std::size_t first_visible = view.scroll_line();
+  const bool in_view = shown >= first_visible && shown - first_visible < view.visible_lines();
   view.JumpCursorTo(shown, byte_column);
-  view.CenterLine(shown);
+  if (!in_view) {
+    view.CenterLine(shown);
+  }
 }
 
 void TabEntry::EditorTabState::ShowLoadedContent() {
   restore.ApplyViewStateTo(viewport);
+  GoToAwaitedPlace();
+  content = Content::Ready;
+  folding_model->Clear();
+}
+
+void TabEntry::EditorTabState::GoToAwaitedPlace() {
   if (reveal_on_load.has_value()) {
     reveal_on_load->ApplyTo(viewport);
     reveal_on_load.reset();
   }
+}
+
+void TabEntry::EditorTabState::RememberViewState() {
+  restore.path = viewport.path().lexically_normal();
+  restore.cursor_line = viewport.cursor_line();
+  restore.cursor_column = viewport.cursor_column();
+  restore.scroll_line = viewport.scroll_line();
+  restore.horizontal_scroll = viewport.horizontal_scroll();
   content = Content::Ready;
-  folding_model->Clear();
 }
 
 TabEntry::EditorTabState* GroupActiveEditorTab(EditorGroup& group) {
@@ -77,13 +92,32 @@ editor::FoldingModel* GroupFoldingModelPtr(EditorGroup& group) {
 TabEntry::EditorTabState MakeEditorTabState(const editor::TextViewport& view) {
   TabEntry::EditorTabState state;
   state.viewport = view;
-  state.restore.path = view.path().lexically_normal();
-  state.restore.cursor_line = view.cursor_line();
-  state.restore.cursor_column = view.cursor_column();
-  state.restore.scroll_line = view.scroll_line();
-  state.restore.horizontal_scroll = view.horizontal_scroll();
-  state.content = EditorTabState::Content::Ready;
+  state.RememberViewState();
   return state;
+}
+
+void ReplaceRebuiltTab(TabEntry& shown, TabEntry rebuilt) {
+  rebuilt.stable_id = shown.stable_id;
+  if (shown.compare.has_value() && rebuilt.compare.has_value()) {
+    rebuilt.compare->pending_format_save = shown.compare->pending_format_save;
+    rebuilt.compare->save_writing = std::move(shown.compare->save_writing);
+  }
+  shown = std::move(rebuilt);
+}
+
+void RestoreMergeViewState(MergeTabState& rebuilt_merge, const MergeTabState& previous_merge) {
+  rebuilt_merge.selected_hunk =
+      rebuilt_merge.conflicts.empty()
+          ? 0
+          : std::min(previous_merge.selected_hunk, rebuilt_merge.conflicts.size() - 1);
+  rebuilt_merge.scroll_row = previous_merge.scroll_row;
+  rebuilt_merge.horizontal_scroll = previous_merge.horizontal_scroll;
+  rebuilt_merge.left_divider_fraction = previous_merge.left_divider_fraction;
+  rebuilt_merge.right_divider_fraction = previous_merge.right_divider_fraction;
+  rebuilt_merge.persistable = previous_merge.persistable;
+  rebuilt_merge.result_viewport.SetViewportSize(previous_merge.result_viewport.visible_lines(),
+                                                previous_merge.result_viewport.visible_columns());
+  ScrollMergePanesTogether(rebuilt_merge);
 }
 
 std::filesystem::path EditorViewPath(const TabEntry::EditorTabState& editor_state) {

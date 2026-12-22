@@ -22,8 +22,7 @@ class DebugPaneMouseCoordinator {
     std::function<WorkspaceShell::LogSurfaceLayout(const WorkspaceLayout&, DebugPaneMode)>
         compute_debug_pane_list_layout;
     std::function<void(DebugPaneMode)> toggle_debug_pane_section;
-    std::function<void(const std::filesystem::path&)> open_file;
-    std::function<editor::TextViewport*()> active_editor_viewport;
+    std::function<bool(const std::filesystem::path&, const CaretReveal&)> open_file_at;
     std::function<void(int)> on_debug_frame_focus_changed;
     std::function<void(int)> on_debug_thread_focus_changed;
     std::function<void(int)> on_debug_session_focus_changed;

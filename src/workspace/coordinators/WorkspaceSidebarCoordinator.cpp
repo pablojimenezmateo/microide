@@ -125,6 +125,9 @@ void SidebarCoordinator::ShowTree(const std::filesystem::path& root) {
 
 void SidebarCoordinator::ShowSearch(std::string query, bool temporary) {
   ProjectSearchState& search = state_.overlay.workflow.project_search;
+  if (search.editing) {
+    ProjectSearchFieldEditor(search, search.edit_field).SetText(search.edit_buffer.text());
+  }
   if (!query.empty() || search.query.text().empty()) {
     search.query.SetText(std::move(query));
   }
@@ -336,6 +339,8 @@ SidebarCoordinator WorkspaceShell::MakeSidebarCoordinator() {
               [this](LiveHitsRequest request) { project_search_runtime_.SearchDocument(std::move(request)); },
           .request_file_index_refresh = [this]() { RequestFileIndexRefresh(); },
           .open_file = [this](const std::filesystem::path& path) { OpenFile(path); },
+          .open_file_at =
+              [this](const std::filesystem::path& path, const CaretReveal& reveal) { return OpenFileAt(path, reveal); },
           .active_editor_viewport = [this]() { return ActiveEditorViewport(); },
           .query_outline_symbols =
               [this](const editor::TextViewport& viewport) {
@@ -379,9 +384,7 @@ SidebarCoordinator WorkspaceShell::MakeSidebarCoordinator() {
               },
           .has_dirty_editor_tabs_for_path =
               [this](const std::filesystem::path& path, std::string* blocking_label) {
-                EditorTabService& editor_tabs = MakeEditorTabService();
-                PromptSurfaceService& prompt_surfaces = MakePromptSurfaceService();
-                return MakePathMutationCoordinator(editor_tabs, prompt_surfaces)
+                return MakePathMutationCoordinator(MakeEditorTabService(), MakePromptSurfaceService())
                     .HasDirtyEditorTabsForPath(path, blocking_label);
               },
           .invalidate_editor_blame_path =
@@ -390,9 +393,7 @@ SidebarCoordinator WorkspaceShell::MakeSidebarCoordinator() {
               [this](const std::filesystem::path& path) { ReloadCleanEditorTabsForPath(path); },
           .close_open_tabs_for_path =
               [this](const std::filesystem::path& path) {
-                EditorTabService& editor_tabs = MakeEditorTabService();
-                PromptSurfaceService& prompt_surfaces = MakePromptSurfaceService();
-                MakePathMutationCoordinator(editor_tabs, prompt_surfaces).CloseOpenTabsForPath(path);
+                MakePathMutationCoordinator(MakeEditorTabService(), MakePromptSurfaceService()).CloseOpenTabsForPath(path);
               },
           .current_workspace_layout = [this]() { return CurrentWorkspaceLayout(); },
           .compute_tree_sidebar_list_layout =
@@ -563,7 +564,7 @@ void WorkspaceShell::OnFramePresented() {
   if (std::exchange(frame_state_.syntax_catch_up_owed, false)) {
     RequestPreparedFrame();
   }
-  lsp_service_.ConsumeDeferredBufferOpen();
+  lsp_service_.OpenShownDocument();
   lsp_service_.MaybeRequestDocumentHighlights();
   MakeSidebarService().FollowOutlineCaret();
   MakeSidebarService().FollowActiveNote();

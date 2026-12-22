@@ -430,7 +430,6 @@ void WorkspaceShell::RefreshPluginSurfacesForReactivation() {
     RefreshGitSidebar();
   }
   RequestPreparedFrame();
-  RequestPreparedFrame();
 }
 
 bool WorkspaceShell::ReloadPluginsIfPluginAssetsChanged(bool force_check) {
@@ -454,51 +453,36 @@ void WorkspaceShell::InvalidateRuntimeSyntaxStateCaches(
 
   std::unordered_set<std::string_view> changed_language_set(changed_languages.begin(),
                                                              changed_languages.end());
-  const auto should_invalidate_viewport = [&changed_language_set](const editor::TextViewport& viewport) {
+  const auto uses_changed_language = [&changed_language_set](const editor::TextViewport& viewport) {
     const std::string_view language = viewport.language_id();
     return !language.empty() && changed_language_set.contains(language);
   };
 
-  if (editor::TextViewport* viewport = ActiveEditorViewport();
-      viewport != nullptr && should_invalidate_viewport(*viewport)) {
-    viewport->InvalidateSyntaxHighlighting();
-  }
-
-  for (auto& tab : context_.current_project_state.focused_group().open_tabs) {
-    if (tab.kind == TabEntry::Kind::Editor && tab.editor_state.has_value()) {
-      auto& editor_state = *tab.editor_state;
-      if (!editor_state.content_pending() && should_invalidate_viewport(editor_state.viewport)) {
-        editor_state.viewport.InvalidateSyntaxHighlighting();
+  for (EditorGroup& group : context_.current_project_state.editor_groups) {
+    for (TabEntry& tab : group.open_tabs) {
+      if (tab.kind == TabEntry::Kind::Editor && tab.editor_state.has_value()) {
+        EditorTabState& editor_state = *tab.editor_state;
+        if (!editor_state.content_pending() && uses_changed_language(editor_state.viewport)) {
+          editor_state.viewport.InvalidateSyntaxHighlighting();
+        }
+      } else if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value()) {
+        if (!tab.compare->right_viewport.path().empty() && uses_changed_language(tab.compare->right_viewport)) {
+          tab.compare->token_windows_stale = true;
+          RefreshCompareTabDerivedState(*tab.compare);
+        }
+      } else if (tab.kind == TabEntry::Kind::Merge && tab.merge.has_value()) {
+        MergeTabState& merge_tab = *tab.merge;
+        if (!uses_changed_language(merge_tab.result_viewport)) {
+          continue;
+        }
+        merge_tab.incoming_token_window.Reset(
+            merge_tab.model.incoming_lines.size(),
+            editor::SyntaxHighlighter::InitialState(merge_tab.output_path, merge_tab.model.incoming_lines));
+        merge_tab.current_token_window.Reset(
+            merge_tab.model.current_lines.size(),
+            editor::SyntaxHighlighter::InitialState(merge_tab.output_path, merge_tab.model.current_lines));
+        merge_tab.result_viewport.InvalidateSyntaxHighlighting();
       }
-      continue;
-    }
-
-    if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() &&
-        !tab.compare->right_viewport.path().empty()) {
-      const std::string_view language = tab.compare->right_viewport.language_id();
-      if (language.empty() || !changed_language_set.contains(language)) {
-        continue;
-      }
-      tab.compare->token_windows_stale = true;
-      RefreshCompareTabDerivedState(*tab.compare);
-      continue;
-    }
-
-    if (tab.kind == TabEntry::Kind::Merge && tab.merge.has_value()) {
-      auto& merge_tab = *tab.merge;
-      const std::string_view language = merge_tab.result_viewport.language_id();
-      if (language.empty() || !changed_language_set.contains(language)) {
-        continue;
-      }
-      merge_tab.incoming_token_window.Reset(
-          merge_tab.model.incoming_lines.size(),
-          editor::SyntaxHighlighter::InitialState(merge_tab.output_path,
-                                                  merge_tab.model.incoming_lines));
-      merge_tab.current_token_window.Reset(
-          merge_tab.model.current_lines.size(),
-          editor::SyntaxHighlighter::InitialState(merge_tab.output_path,
-                                                  merge_tab.model.current_lines));
-      merge_tab.result_viewport.InvalidateSyntaxHighlighting();
     }
   }
 }

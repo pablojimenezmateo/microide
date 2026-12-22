@@ -63,7 +63,7 @@ Outcome Reveal(const ActionCall& call) {
   }
   const CaretReveal reveal{.line = static_cast<std::size_t>(line->requested_line - 1),
                            .column = line->column > 0 ? line->column - 1 : 0,
-                           .counts = CaretReveal::Column::Characters};
+                           .counts = lsp_encoding::PositionEncoding::Utf32};
   return Try([&](std::string* error) { return call.context.RevealPath(path->path, reveal, error); },
              "Cannot reveal " + call.args[0]);
 }

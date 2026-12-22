@@ -58,6 +58,11 @@ void TextViewport::SetScrollLine(std::size_t scroll_line) {
   ClampScrollState();
 }
 
+void TextViewport::SetScrollExtent(std::size_t rows, std::size_t columns) {
+  scroll_extent_rows_ = rows;
+  scroll_extent_columns_ = columns;
+}
+
 void TextViewport::SetHorizontalScroll(std::size_t horizontal_scroll) {
   horizontal_scroll_ = horizontal_scroll;
   ClampScrollState();
@@ -475,7 +480,7 @@ void TextViewport::ScrollVertical(int delta) {
   }
 
   const int current = static_cast<int>(scroll_line_);
-  const int visual_rows = VisualRowCount();
+  const int visual_rows = std::max(VisualRowCount(), static_cast<int>(scroll_extent_rows_));
   const int max_index = std::max(0, visual_rows - static_cast<int>(visible_lines_));
   scroll_line_ = static_cast<std::size_t>(std::clamp(current + delta, 0, max_index));
 }
@@ -582,7 +587,7 @@ std::size_t TextViewport::TextColumnAtVisualColumn(std::size_t line,
 
 void TextViewport::ClampScrollState() {
   if (scroll_line_ != 0) {
-    const std::size_t total_visual_lines = visual_line_count();
+    const std::size_t total_visual_lines = std::max(visual_line_count(), scroll_extent_rows_);
     const std::size_t max_vertical_scroll =
         total_visual_lines > visible_lines_ ? total_visual_lines - visible_lines_ : 0;
     scroll_line_ = std::min(scroll_line_, max_vertical_scroll);
@@ -595,7 +600,7 @@ void TextViewport::ClampScrollState() {
   if (horizontal_scroll_ == 0) {
     return;
   }
-  const std::size_t max_visual_columns = MaxVisualColumns();
+  const std::size_t max_visual_columns = std::max(MaxVisualColumns(), scroll_extent_columns_);
   const std::size_t max_horizontal_scroll =
       max_visual_columns > visible_columns_ ? max_visual_columns - visible_columns_ : 0;
   horizontal_scroll_ = std::min(horizontal_scroll_, max_horizontal_scroll);

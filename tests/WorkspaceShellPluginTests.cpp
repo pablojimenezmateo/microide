@@ -2793,7 +2793,7 @@ void WithMarkdownCompletionServer(
                        workspace::LspClient::CompletionCallback)>
         handler,
     const std::function<void(WorkspaceShell&, editor::TextViewport&)>& body,
-    std::string_view trigger_characters = {}) {
+    std::string_view trigger_characters = {}, const std::string& also_contributes = {}) {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
 #endif
@@ -2811,6 +2811,7 @@ return ide.plugin({
   capabilities = { process = { exec = true } },
   setup = function(ctx)
     ctx.lsp.add({ id = "md.server", language_id = "markdown", command = { "md-lsp-server" } })
+)" + also_contributes + R"(
   end
 })
 )");
@@ -3065,6 +3066,120 @@ void TestWorkspaceShellAnOpenCompletionListAddsNoFrameAllocation() {
         (void)with_list;
         (void)without_list;
 #endif
+      });
+}
+
+void TestWorkspaceShellALateCompletionAnswerLeavesAClosedListClosed() {
+  for (const SDL_Keycode closing_key : {SDLK_ESCAPE, SDLK_RETURN}) {
+    std::vector<workspace::LspClient::CompletionCallback> asked;
+    WithMarkdownCompletionServer(
+        "x = \n", 0, 4,
+        [&asked](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback cb) {
+          asked.push_back(std::move(cb));
+        },
+        [&](WorkspaceShell& shell, editor::TextViewport&) {
+          const auto answer = [&](std::size_t request) {
+            WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+            asked.at(request)(workspace::LspClient::CompletionList{{PlainCompletionItem("alpha")}, true});
+            WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+          };
+          WorkspaceShellTestAccess::SetFocusEditor(shell);
+          Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "completion"), "completion should run");
+          answer(0);
+          Expect(CompletionListUp(shell), "the first answer opens the list");
+          Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "a"), "typing reaches the editor");
+          WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+          Expect(asked.size() == 2, "an incomplete list is asked for again as the word grows");
+          (void)DispatchEvents(shell, {KeyDownEvent(closing_key)});
+          Expect(!CompletionListUp(shell), "the key closes the list, also while a newer answer is awaited");
+          answer(1);
+          Expect(!CompletionListUp(shell), "the answer that was still on its way does not open it again");
+        });
+  }
+}
+
+void TestWorkspaceShellALateCompletionAnswerLeavesTheSnippetListAlone() {
+  std::vector<workspace::LspClient::CompletionCallback> asked;
+  WithMarkdownCompletionServer(
+      "x = \n", 0, 4,
+      [&asked](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback cb) {
+        asked.push_back(std::move(cb));
+      },
+      [&](WorkspaceShell& shell, editor::TextViewport&) {
+        WorkspaceShellTestAccess::SetFocusEditor(shell);
+        Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "completion"), "completion should run");
+        Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "insert-snippet"), "insert-snippet should run");
+        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        const auto& session = WorkspaceShellTestAccess::CompletionSession(shell);
+        Expect(session.items.size() == 1 && session.items[0].label == "table", "the snippets are listed");
+        asked.at(0)(workspace::LspClient::CompletionList{{PlainCompletionItem("alpha")}, false});
+        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        Expect(session.items.size() == 1 && session.items[0].label == "table",
+               "an earlier request's answer does not take the place of the snippets");
+      },
+      {}, R"(ctx.snippets.add({ id = "table", language_id = "markdown", prefix = "tbl", label = "table", body = "|" }))");
+}
+
+void TestWorkspaceShellALateCodeActionAnswerLeavesAClosedListClosed() {
+  WithMarkdownCompletionServer(
+      "one\n", 0, 0,
+      [](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback) {},
+      [&](WorkspaceShell& shell, editor::TextViewport&) {
+        workspace::LspClient::CodeActionCallback asked;
+        WorkspaceShellTestAccess::LspManagerForTesting(shell)
+            .FindStartedServer("markdown")
+            ->SetTestCodeActionHandler(
+                [&asked](std::string, workspace::LspClient::CodeActionCallback cb) { asked = std::move(cb); });
+        WorkspaceShellTestAccess::SetFocusEditor(shell);
+        Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "code-actions"), "code-actions should run");
+        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        Expect(WorkspaceShellTestAccess::OverlayVisible(shell), "the plugin's fix opens the list");
+        (void)DispatchEvents(shell, {KeyDownEvent(SDLK_ESCAPE)});
+        Expect(!WorkspaceShellTestAccess::OverlayVisible(shell), "Escape closes it");
+        workspace::LspClient::CodeAction fix;
+        fix.title = "Fix";
+        fix.command = "fix";
+        asked(std::vector<workspace::LspClient::CodeAction>{fix});
+        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        Expect(!WorkspaceShellTestAccess::OverlayVisible(shell), "the server's later answer does not open it again");
+      },
+      {}, R"(ctx.code_actions.add({
+      id = "md.actions",
+      language_id = "markdown",
+      provide = function() return { { title = "Plugin fix", command = "md.fix", arguments = {} } } end
+    }))");
+}
+
+void TestWorkspaceShellALateSignatureAnswerLeavesClosedHintsClosed() {
+  WithMarkdownCompletionServer(
+      "f(\n", 0, 2,
+      [](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback) {},
+      [&](WorkspaceShell& shell, editor::TextViewport&) {
+        std::vector<workspace::LspClient::SignatureHelpCallback> asked;
+        WorkspaceShellTestAccess::LspManagerForTesting(shell)
+            .FindStartedServer("markdown")
+            ->SetTestSignatureHelpHandler(
+                [&asked](std::string, workspace::LspClient::Position,
+                         workspace::LspClient::SignatureHelpCallback cb) { asked.push_back(std::move(cb)); });
+        const auto answer = [&](std::size_t request) {
+          workspace::LspClient::SignatureHelp help;
+          help.signatures.emplace_back().label = "f(a, b)";
+          WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+          asked.at(request)(std::move(help));
+          WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        };
+        WorkspaceShellTestAccess::SetFocusEditor(shell);
+        Expect(WorkspaceShellTestAccess::ShowSignatureHelp(shell), "signature help should dispatch");
+        answer(0);
+        Expect(WorkspaceShellTestAccess::SignatureHelpPopup(shell).has_value(), "the hints open");
+        Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "1"), "typing an argument asks again");
+        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        (void)DispatchEvents(shell, {KeyDownEvent(SDLK_HOME)});
+        WorkspaceShellTestAccess::ExpireSignatureHelp(shell);
+        Expect(!WorkspaceShellTestAccess::SignatureHelpPopup(shell).has_value(), "leaving the call closes the hints");
+        answer(1);
+        Expect(!WorkspaceShellTestAccess::SignatureHelpPopup(shell).has_value(),
+               "the answer that was still on its way does not open them again");
       });
 }
 
@@ -8193,6 +8308,14 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/AFixMarksItsLineWithoutAsking", TestWorkspaceShellAFixMarksItsLineWithoutAsking);
   AddTest(tests, "WorkspaceShell/SignatureHelpNeverCoversTheCaretLine",
           TestWorkspaceShellSignatureHelpNeverCoversTheCaretLine);
+  AddTest(tests, "WorkspaceShell/LateAnswer/CompletionLeavesAClosedListClosed",
+          TestWorkspaceShellALateCompletionAnswerLeavesAClosedListClosed);
+  AddTest(tests, "WorkspaceShell/LateAnswer/CompletionLeavesTheSnippetListAlone",
+          TestWorkspaceShellALateCompletionAnswerLeavesTheSnippetListAlone);
+  AddTest(tests, "WorkspaceShell/LateAnswer/CodeActionsLeaveAClosedListClosed",
+          TestWorkspaceShellALateCodeActionAnswerLeavesAClosedListClosed);
+  AddTest(tests, "WorkspaceShell/LateAnswer/SignatureLeavesClosedHintsClosed",
+          TestWorkspaceShellALateSignatureAnswerLeavesClosedHintsClosed);
   AddTest(tests, "WorkspaceShell/CompletionAnchorsAtTheWordStart", TestWorkspaceShellCompletionAnchorsAtTheWordStart);
   AddTest(tests, "WorkspaceShell/CompletionClickAcceptsTheClickedRow",
           TestWorkspaceShellCompletionClickAcceptsTheClickedRow);

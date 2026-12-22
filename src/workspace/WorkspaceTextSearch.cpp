@@ -184,7 +184,7 @@ std::vector<editor::SelectionRange> FindRegexSearchMatches(const editor::TextBuf
     if (match_end > scope_end) {
       break;
     }
-    if (matches.size() >= kMaxBufferSearchMatches) {
+    if (matches.size() >= options.max_matches) {
       if (truncated != nullptr) {
         *truncated = true;
       }
@@ -331,7 +331,7 @@ bool AppendLineLiteralMatches(std::size_t line_index,
     if (options.scope.has_value() && !editor::RangeContains(*options.scope, match)) {
       return offset + 1;
     }
-    if (matches.size() >= kMaxBufferSearchMatches) {
+    if (matches.size() >= options.max_matches) {
       complete = false;
       return std::string_view::npos;
     }
@@ -427,8 +427,8 @@ FollowedSearchMatches FollowLiteralSearchMatchesThroughEdit(const editor::TextBu
   (void)AppendLiteralMatchesInLines(
       first_line, end_line, [&](std::size_t i) { return buffer.LineView(i); }, query, options, rescanned);
   matches.insert(matches.erase(stale_begin, stale_end), rescanned.begin(), rescanned.end());
-  if (matches.size() > kMaxBufferSearchMatches) {
-    matches.resize(kMaxBufferSearchMatches);
+  if (matches.size() > options.max_matches) {
+    matches.resize(options.max_matches);
   }
   return FollowedSearchMatches{.matches = std::move(matches),
                                .lines_scanned = end_line > first_line ? end_line - first_line : 0};
@@ -530,7 +530,7 @@ std::vector<editor::SelectionRange> RefineLiteralSearchMatches(
       if (options.scope.has_value() && !editor::RangeContains(*options.scope, longer)) {
         continue;
       }
-      if (matches.size() >= kMaxBufferSearchMatches) {
+      if (matches.size() >= options.max_matches) {
         if (truncated != nullptr) {
           *truncated = true;
         }

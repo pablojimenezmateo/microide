@@ -270,7 +270,6 @@ void WorkspaceShell::ActivateEditorBannerAction(EditorBannerAction action,
       MakeEditorTabService().RetryFailedOpen(path);
       SyncActiveEditorTabMetadata();
       RequestPreparedFrame();
-      RequestPreparedFrame();
       return;
     }
     case EditorBannerAction::OverwriteReadOnly:

@@ -178,6 +178,11 @@ void CodeActionAssist::PublishMerge(const std::shared_ptr<Merge>& merge,
   if (host_.IsStale(request_path)) {
     return;
   }
+  const OverlayState& overlay = host_.context().current_project_state.overlay;
+  const bool list_up = overlay.visible && overlay.mode == OverlayMode::CodeActions;
+  if (!list_up && (overlay.visible || merge->listed)) {
+    return;
+  }
   auto& session = host_.context().current_project_state.overlay.workflow.code_actions;
   const auto& primary = merge->sources.lsp_authoritative ? merge->lsp_items : merge->plugin_items;
   const auto& secondary =
@@ -189,11 +194,6 @@ void CodeActionAssist::PublishMerge(const std::shared_ptr<Merge>& merge,
     session.selected_index = 0;
   }
   session.source = merge->lsp_items.empty() ? "plugin" : "lsp";
-  const OverlayState& overlay = host_.context().current_project_state.overlay;
-  const bool list_up = overlay.visible && overlay.mode == OverlayMode::CodeActions;
-  if (overlay.visible && !list_up) {
-    return;
-  }
   if (session.items.empty()) {
     if (!merge->sources.AnyPending()) {
       if (list_up) {
@@ -206,6 +206,7 @@ void CodeActionAssist::PublishMerge(const std::shared_ptr<Merge>& merge,
   if (!list_up) {
     host_.ops().show_overlay(OverlayMode::CodeActions);
   }
+  merge->listed = true;
   host_.ops().request_frame();
 }
 

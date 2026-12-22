@@ -28,7 +28,6 @@ constexpr std::string_view kSidebarPlaceDetail = "Sidebar place";
 }
 
 void WorkspaceShell::ShowOverlay(OverlayMode mode) {
-  RequestPreparedFrame();
   InvalidateCursorKindFingerprint();
   active_signature_help_.reset();
   if (context_.current_project_state.surface.focus != FocusTarget::Overlay) {
@@ -80,7 +79,6 @@ void WorkspaceShell::ShowOverlay(OverlayMode mode) {
 }
 
 void WorkspaceShell::DismissOverlay(bool focus_editor) {
-  RequestPreparedFrame();
   InvalidateCursorKindFingerprint();
   if (context_.current_project_state.overlay.mode == OverlayMode::QuickPick) {
     quick_pick_service_.Cancel();
@@ -263,10 +261,6 @@ void WorkspaceShell::SetOverlaySelectedIndex(std::size_t index) {
     }
   }
   RequestPreparedFrame();
-  if (context_.current_project_state.overlay.mode == OverlayMode::BufferSearch ||
-      context_.current_project_state.overlay.mode == OverlayMode::BufferReplace) {
-    RequestPreparedFrame();
-  }
 }
 
 void WorkspaceShell::ClampOverlayScrollRow(const SDL_FRect& overlay) {

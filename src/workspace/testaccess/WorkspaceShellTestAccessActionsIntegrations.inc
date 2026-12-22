@@ -11,9 +11,6 @@
     shell.lsp_service_.PublishLspDiagnostics(shell.context_.current_project_state, FileUriForPath(path),
                                              lsp_encoding::PositionEncoding::Utf16, std::move(diagnostics));
   }
-  static bool HasPendingLspBufferOpen(const WorkspaceShell& shell) {
-    return shell.lsp_service_.HasPendingBufferOpen();
-  }
   static void BeginLspHoverForTesting(WorkspaceShell& shell, const std::filesystem::path& path,
                                       std::size_t line, std::size_t column) {
     shell.plugin_hover_cache_.path = path;
@@ -705,6 +702,9 @@
   static void ToggleProjectSearchHiddenFiles(WorkspaceShell& shell) {
     shell.ToggleProjectSearchHiddenFiles();
   }
+  static void InvalidateSyntaxOf(WorkspaceShell& shell, std::string_view language) {
+    shell.InvalidateRuntimeSyntaxStateCaches(std::span(&language, 1));
+  }
   static void RequestProjectSearchReplaceAll(WorkspaceShell& shell) { shell.RequestProjectSearchReplaceAll(); }
   static void ReplaceAllProjectSearchMatches(WorkspaceShell& shell) {
     shell.ReplaceAllProjectSearchMatches();
@@ -909,6 +909,10 @@
   static bool RequestCommitWorkflowCommit(WorkspaceShell& shell) {
     return shell.RequestCommitWorkflowCommit();
   }
+  static bool RequestCommitWorkflowAmend(WorkspaceShell& shell) {
+    shell.InitializeCommitWorkflowService();
+    return shell.commit_workflow_service_.RequestCommit(CommitWorkflow(shell), project::CommitOperationKind::Amend);
+  }
   static void FailGitRefreshesForTesting(WorkspaceShell& shell, std::string error) {
     shell.git_repository_service_.SetRepositoryStateProviderForTesting(
         [state = shell.git_repository_service_.CurrentState(), error](
@@ -974,6 +978,10 @@
   static std::optional<TerminalLinkHit> TerminalLinkAtPoint(const WorkspaceShell& shell, float x,
                                                        float y) {
     return shell.TerminalLinkAtPoint(x, y);
+  }
+  static std::optional<SDL_FRect> PopupRectOf(const WorkspaceShell& shell, std::span<const MenuItemSpec> items) {
+    return shell.ComputePopupMenuRect(SDL_FRect{10.0f, 10.0f, 10.0f, 10.0f}, items,
+                                      SDL_FRect{0.0f, 0.0f, 1280.0f, 720.0f});
   }
   static SDL_FPoint TerminalCellPoint(WorkspaceShell& shell,
                                       std::size_t row,

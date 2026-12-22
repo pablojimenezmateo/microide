@@ -33,6 +33,7 @@
 #include "terminal/TerminalSession.h"
 #include "util/PathMatch.h"
 #include "workspace/state/ReviewFileList.h"
+#include "workspace/lsp/LspPositionEncoding.h"
 #include "workspace/DiffWrapLayout.h"
 #include "workspace/render/OverviewRuler.h"
 #include "workspace/state/SurfaceTokenWindow.h"
@@ -336,10 +337,9 @@ struct DeferredTabHandle {
 };
 
 struct CaretReveal {
-  enum class Column : std::uint8_t { Bytes, Characters };
   std::size_t line = 0;
   std::size_t column = 0;
-  Column counts = Column::Bytes;
+  lsp_encoding::PositionEncoding counts = lsp_encoding::PositionEncoding::Utf8;
 
   void ApplyTo(editor::TextViewport& view) const;
 };
@@ -358,6 +358,8 @@ struct EditorTabState {
   DeferredTabHandle restore;
   std::optional<CaretReveal> reveal_on_load;
   void ShowLoadedContent();
+  void RememberViewState();
+  void GoToAwaitedPlace();
 
   editor::AsyncBufferWork pending_format_save;
   [[nodiscard]] bool save_pending() const { return pending_format_save.armed() || viewport.save_in_flight(); }

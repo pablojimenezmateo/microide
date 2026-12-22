@@ -24,6 +24,7 @@
 
 #include "WorkspaceShellEventHelpers.h"
 #include "app/DirtyRegionPolicy.h"
+#include "render/DrawRecorder.h"
 #include "render/ScopedRenderClip.h"
 #include "support/FlowFixture.h"
 #include "project/FileWriteGate.h"
@@ -1913,6 +1914,28 @@ void TestConfirmingASidebarPromptOverAHiddenSidebarKeepsTheKeyboard() {
   }
 }
 
+void TestDeletingAFolderLeavesTheTabsOutsideItOpen() {
+  FlowFixture fixture("notes/c.md", "# C\n", [](const std::filesystem::path& root) {
+    WriteFile(root / "notes" / "b.txt", "b\n");
+    WriteFile(root / "keep.txt", "keep\n");
+  });
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "markdown-view-toggle"), "the note's reading view opens");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "focus-group 2"), "the pane of the reading view has the focus");
+  Expect(TestAccess::OpenFileInNewTab(fixture.shell, fixture.root / "notes" / "b.txt"), "a second file of the folder opens");
+  Expect(TestAccess::OpenFileInNewTab(fixture.shell, fixture.root / "keep.txt"), "a file outside the folder opens");
+  (void)DispatchEvents(fixture.shell, {TextInputEvent("unsaved ")});
+
+  TestAccess::OpenPromptSurfaceForTest(fixture.shell, workspace::PromptSurfaceState::Action::DeletePath,
+                                       workspace::PromptSurfaceState::Kind::Confirm, fixture.root / "notes", "", "");
+  (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_RETURN, SDL_KMOD_NONE)});
+
+  Expect(!std::filesystem::exists(fixture.root / "notes"), "the folder is deleted");
+  Expect(TestAccess::ActiveEditor(fixture.shell).path() == fixture.root / "keep.txt",
+         "the file outside the folder is still open");
+  Expect(TestAccess::ActiveEditor(fixture.shell).dirty(), "with its unsaved text");
+  Expect(!TestAccess::ExecuteCommandLine(fixture.shell, "tabswitch 2"), "and no tab of the folder is left");
+}
+
 void TestClickingTheOtherGroupAfterATreeDragRepaintsTheTabStrips() {
   FlowFixture fixture("main.txt", "alpha\n");
   workspace::RenderInvalidation full;
@@ -2639,6 +2662,90 @@ void TestChangingTheTabSizeRepaintsAMergesTabbedText() {
     fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(),
                         "the merge's frame after the tab size becomes " + std::string(size));
   }
+}
+
+void TestAConflictWithWindowsLineEndingsOpensUnresolved() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  WriteFile(fixture.root / "base.txt", "zero\r\none\r\ntwo\r\n");
+  WriteFile(fixture.root / "incoming.txt", "zero\r\none incoming\r\ntwo\r\n");
+  WriteFile(fixture.root / "current.txt", "zero\r\none current\r\ntwo\r\n");
+  WriteFile(fixture.root / "result.txt",
+            "zero\r\n<<<<<<< HEAD\r\none current\r\n=======\r\none incoming\r\n>>>>>>> in\r\ntwo\r\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  const auto& merge = TestAccess::ActiveMerge(fixture.shell);
+  Expect(merge.conflicts.size() == 1 && !merge.conflicts.front().resolved, "its one conflict is still to resolve");
+  Expect(merge.result_viewport.line_count() == 4,
+         "the result holds one side of it, not both: " + std::to_string(merge.result_viewport.line_count()) + " lines");
+}
+
+void TestTheMergeSidesIndentATabAsTheResultDoes() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  const auto lines = [&](std::string_view side) {
+    return "\tfirst " + std::string(side) + "\n    second " + std::string(side) + "\n";
+  };
+  WriteFile(fixture.root / "base.txt", lines("base"));
+  WriteFile(fixture.root / "incoming.txt", lines("incoming"));
+  WriteFile(fixture.root / "current.txt", lines("current"));
+  WriteFile(fixture.root / "result.txt",
+            "<<<<<<< HEAD\n" + lines("current") + "=======\n" + lines("incoming") + ">>>>>>> in\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  Expect(TestAccess::ActiveMerge(fixture.shell).result_viewport.tab_size() == 4, "a tab is four columns wide");
+  fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+  std::vector<microide::render::RecordedDraw> draws;
+  {
+    const microide::render::DrawRecorder recorder(draws, true);
+    TestAccess::RenderFrameWithRenderer(fixture.shell, fixture.canvas.renderer());
+  }
+  const auto word_x = [&](const std::string& word) -> float {
+    for (const microide::render::RecordedDraw& draw : draws) {
+      const std::string text = draw.what.substr(0, draw.what.rfind(" at "));
+      if (const std::size_t at = text.find(word); at != std::string::npos) {
+        return draw.extent.x + draw.extent.w * static_cast<float>(at) / static_cast<float>(text.size());
+      }
+    }
+    return -1.0f;
+  };
+  const float tabbed = word_x("first incoming");
+  const float spaced = word_x("second incoming");
+  Expect(tabbed > 0.0f && std::abs(tabbed - spaced) < 1.0f,
+         "a line indented by a tab lines up with one indented by four spaces: " + std::to_string(tabbed) + " and " +
+             std::to_string(spaced));
+}
+
+void TestTheMergePanesScrollToTheEndOfTheLongestSide() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  std::string added;
+  for (int i = 1; i <= 200; ++i) {
+    added += "added " + std::to_string(i) + "\n";
+  }
+  const std::string wide = std::string(400, 'w') + "\n";
+  WriteFile(fixture.root / "base.txt", "zero\none\ntwo\n");
+  WriteFile(fixture.root / "incoming.txt", "zero\n" + added + wide + "two\n");
+  WriteFile(fixture.root / "current.txt", "zero\none current\ntwo\n");
+  WriteFile(fixture.root / "result.txt",
+            "zero\n<<<<<<< HEAD\none current\n=======\n" + added + wide + ">>>>>>> in\ntwo\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+  (void)fixture.shell.ConsumePendingRenderInvalidation();
+  const auto& merge = TestAccess::ActiveMerge(fixture.shell);
+  Expect(merge.result_viewport.line_count() < 10, "the result holds the short local side");
+  const auto surface = TestAccess::CurrentLayout(fixture.shell).editor_surface;
+  const float x = surface.x + 20.0f;
+  const float y = surface.y + surface.h * 0.5f;
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseWheelEvent(x, y, -400.0f)}), "wheeling to the end");
+  const int last_row = static_cast<int>(merge.model.incoming_lines.size()) -
+                       static_cast<int>(TestAccess::ActiveMergeInteractionLayout(fixture.shell).result.metrics.visible_rows);
+  Expect(merge.scroll_row >= last_row,
+         "the end of the longer side comes into view: row " + std::to_string(merge.scroll_row) + " of " +
+             std::to_string(last_row));
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_DOWN)}), "Down in the short result");
+  Expect(merge.scroll_row < 10, "a caret move brings the result's own rows back: " + std::to_string(merge.scroll_row));
 }
 
 void TestTogglingTheMergeBasePaneKeepsTheToolbarAndEveryFrameFresh() {
@@ -5572,6 +5679,23 @@ void TestEveryButtonOfTheUnsavedChangesPromptLightsUnderThePointer() {
   }
 }
 
+void TestOnlyTheLeftButtonPressesTheUnsavedChangesPrompt() {
+  FlowFixture fixture("notes.txt", "one\n");
+  (void)DispatchEvents(fixture.shell, {TextInputEvent("x")});
+  (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_W, SDL_KMOD_CTRL)});
+  const auto buttons =
+      workspace::ComputeDirtyPromptButtonRects(workspace::ComputeDirtyPromptRect(TestAccess::CurrentLayout(fixture.shell).full));
+  const float x = buttons[1].x + buttons[1].w * 0.5f;
+  const float y = buttons[1].y + buttons[1].h * 0.5f;
+  for (const Uint8 button : {SDL_BUTTON_RIGHT, SDL_BUTTON_MIDDLE}) {
+    (void)SendMouseDown(fixture.shell, x, y, button);
+    Expect(TestAccess::DirtyPromptVisible(fixture.shell) && TestAccess::ActiveEditor(fixture.shell).dirty(),
+           "Discard is not pressed by the right or the middle button");
+  }
+  (void)SendMouseDown(fixture.shell, x, y, SDL_BUTTON_LEFT);
+  Expect(!TestAccess::DirtyPromptVisible(fixture.shell), "the left button presses it");
+}
+
 void TestFoldMarksFollowAnEditFrameByFrame() {
   std::string text;
   for (int block = 0; block < 12; ++block) {
@@ -5827,6 +5951,35 @@ void TestARepublishedCodeLensRepaintsWhatItSays() {
   fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the lens moved above its line");
   publish("greet (2)");
   fixture.ExpectFresh(frame, "the lens above its line republished with a new count");
+}
+
+void TestACodeLensClickFocusesItsPane() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("main.c", "int main() { return 0; }\nint x;\n");
+  editor::PluginDecorationData lenses;
+  lenses.code_lenses.push_back(
+      editor::CodeLensDecoration{.line = 0, .text = "greet (0)", .command = "refs.show"});
+  Expect(TestAccess::CurrentProjectState(fixture.shell).EnsurePluginPresentation().decorations.ReplaceForOwnerFile(
+             "lens-test", fixture.file, std::move(lenses)),
+         "the lens is published");
+  const std::filesystem::path other = fixture.file.parent_path() / "other.c";
+  WriteFile(other, "int y;\n");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "split-right"), "the editor splits");
+  TestAccess::OpenFile(fixture.shell, other);
+  Expect(TestAccess::CurrentProjectState(fixture.shell).focused_group_index == 1, "the right pane has the focus");
+  fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+  (void)fixture.shell.ConsumePendingRenderInvalidation();
+  const std::optional<SDL_FRect> lens = fixture.ElementRect("button:lens/greet (0)");
+  Expect(lens.has_value(), "the left pane's lens is listed: " +
+                               util::SerializeJson(TestAccess::ControlUi(fixture.shell)["elements"]));
+  if (!lens.has_value()) {
+    return;
+  }
+  (void)fixture.Click(*lens);
+  Expect(TestAccess::CurrentProjectState(fixture.shell).focused_group_index == 0,
+         "the lens's command runs with the lens's own file in front");
 }
 
 void TestACodeLensStaysInsideItsPane() {
@@ -12425,6 +12578,42 @@ void TestTheFloatingSidebarCoversTheSettingsTabsControls() {
                           "would land on the panel (soak 7339e96d5db0): " + covered);
 }
 
+void TestTheFloatingSidebarTakesThePressesOverATabUnderIt() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  std::string text;
+  for (int line = 0; line < 200; ++line) {
+    text += "paragraph " + std::to_string(line) + "\n\n";
+  }
+  for (const char* open_tab : {"settings", "keyboard-shortcuts", "markdown-view-toggle"}) {
+    FlowFixture fixture("a.md", text, 600, 400, [](const std::filesystem::path& root) {
+      WriteFile(root / "folder" / "inside.txt", "inside\n");
+    });
+    Expect(TestAccess::ExecuteCommandLine(fixture.shell, open_tab), std::string(open_tab) + " opens");
+    fixture.shell.Render(fixture.canvas.renderer(), 600, 400);
+    fixture.ExpectFresh(fixture.Click(TestAccess::SidebarModeTabRect(fixture.shell, "tree")), "opening the panel");
+    const std::optional<SDL_FRect> floating =
+        workspace::FloatingSidebarPanelRect(TestAccess::CurrentLayout(fixture.shell));
+    Expect(floating.has_value(), "a 600px window floats the panel over the editor column");
+    if (!floating.has_value()) {
+      return;
+    }
+    const auto& entries = TestAccess::TreeEntries(fixture.shell);
+    const auto folder = std::find_if(entries.begin(), entries.end(),
+                                     [](const auto& entry) { return entry.path.filename() == "folder"; });
+    const std::optional<SDL_FRect> row =
+        TestAccess::TreeSidebarRowRect(fixture.shell, static_cast<std::size_t>(folder - entries.begin()));
+    Expect(folder != entries.end() && row.has_value(), "the folder's row is on screen");
+    if (!row.has_value()) {
+      return;
+    }
+    fixture.ExpectFresh(fixture.Click(SDL_FRect{row->x + row->w * 0.5f, row->y, 4.0f, row->h}), "a press on the row");
+    Expect(TestAccess::SelectedTreePath(fixture.shell).filename() == "folder",
+           std::string(open_tab) + ": a press on a row of the panel reaches the row, not the tab under it");
+  }
+}
+
 void TestTheCompactSidebarPanelFloatsOverTheEditorColumn() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -12896,6 +13085,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestAPaneNarrowedToItsMinimumPaintsNothingOutsideIt);
   AddTest(tests, "QaFlowRegression/ClosingAPromptOverTheFinderGivesTheFinderTheKeyboard",
           TestClosingAPromptOverTheFinderGivesTheFinderTheKeyboard);
+  AddTest(tests, "QaFlowRegression/DeletingAFolderLeavesTheTabsOutsideItOpen", TestDeletingAFolderLeavesTheTabsOutsideItOpen);
   AddTest(tests, "QaFlowRegression/ToastsShowWithTheStatusBarHidden", TestToastsShowWithTheStatusBarHidden);
   AddTest(tests, "QaFlowRegression/OpeningAModalUnderThePointerDropsTheHoverItTakes",
           TestOpeningAModalUnderThePointerDropsTheHoverItTakes);
@@ -12917,6 +13107,11 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestDividersDraggedOverAStackedDiffDamageAllItsBackgroundPaints);
   AddTest(tests, "QaFlowRegression/DividersDraggedOverAStackedMergeDamageAllItsBackgroundPaints",
           TestDividersDraggedOverAStackedMergeDamageAllItsBackgroundPaints);
+  AddTest(tests, "QaFlowRegression/AConflictWithWindowsLineEndingsOpensUnresolved",
+          TestAConflictWithWindowsLineEndingsOpensUnresolved);
+  AddTest(tests, "QaFlowRegression/TheMergePanesScrollToTheEndOfTheLongestSide",
+          TestTheMergePanesScrollToTheEndOfTheLongestSide);
+  AddTest(tests, "QaFlowRegression/TheMergeSidesIndentATabAsTheResultDoes", TestTheMergeSidesIndentATabAsTheResultDoes);
   AddTest(tests, "QaFlowRegression/TogglingTheMergeBasePaneKeepsTheToolbarAndEveryFrameFresh",
           TestTogglingTheMergeBasePaneKeepsTheToolbarAndEveryFrameFresh);
   AddTest(tests, "QaFlowRegression/AConflictOutOfSightHasNoButtons", TestAConflictOutOfSightHasNoButtons);
@@ -13004,6 +13199,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/APromptsChangesRepaintItFromAFrame", TestAPromptsChangesRepaintItFromAFrame);
   AddTest(tests, "QaFlowRegression/EveryButtonOfTheUnsavedChangesPromptLightsUnderThePointer",
           TestEveryButtonOfTheUnsavedChangesPromptLightsUnderThePointer);
+  AddTest(tests, "QaFlowRegression/OnlyTheLeftButtonPressesTheUnsavedChangesPrompt",
+          TestOnlyTheLeftButtonPressesTheUnsavedChangesPrompt);
   AddTest(tests, "QaFlowRegression/EditorChangesRepaintTheirRowsNotThePane",
           TestEditorChangesRepaintTheirRowsNotThePane);
   AddTest(tests, "QaFlowRegression/AHoveredTerminalContextMenuRowRepaintsWhole",
@@ -13056,6 +13253,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestTheStepToolbarIsInThePaneHeaderWhileThePaneIsOpen);
   AddTest(tests, "QaFlowRegression/TheStepToolbarFloatsOnlyWhileThePaneIsClosed",
           TestTheStepToolbarFloatsOnlyWhileThePaneIsClosed);
+  AddTest(tests, "QaFlowRegression/ACodeLensClickFocusesItsPane", TestACodeLensClickFocusesItsPane);
   AddTest(tests, "QaFlowRegression/ACodeLensStaysInsideItsPane", TestACodeLensStaysInsideItsPane);
   AddTest(tests, "QaFlowRegression/TheMergeEditorsColumnsPaintInsideThemselves", TestTheMergeEditorsColumnsPaintInsideThemselves);
   AddTest(tests, "QaFlowRegression/AMergesMoreActionsButtonIsRepaintedAsItsMenuOpensAndCloses",
@@ -13251,6 +13449,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/TheFloatingSidebarCoversTheStepToolbar", TestTheFloatingSidebarCoversTheStepToolbar);
   AddTest(tests, "QaFlowRegression/TheFloatingSidebarCoversTheSettingsTabsControls",
           TestTheFloatingSidebarCoversTheSettingsTabsControls);
+  AddTest(tests, "QaFlowRegression/TheFloatingSidebarTakesThePressesOverATabUnderIt",
+          TestTheFloatingSidebarTakesThePressesOverATabUnderIt);
   AddTest(tests, "QaFlowRegression/TheCompactSidebarPanelFloatsOverTheEditorColumn",
           TestTheCompactSidebarPanelFloatsOverTheEditorColumn);
 }

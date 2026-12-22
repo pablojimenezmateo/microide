@@ -206,11 +206,13 @@ DirtyBufferReplacement ReplaceInDirtyBuffers(std::vector<EditorGroup>& groups,
   }
   for (EditorGroup& group : groups) {
     for (TabEntry& tab : group.open_tabs) {
-      if (tab.kind != TabEntry::Kind::Editor || !tab.editor_state.has_value() ||
-          !tab.editor_state->viewport.dirty()) {
+      editor::TextViewport* const loaded = LoadedBufferViewOf(tab);
+      if (loaded == nullptr || !loaded->dirty()) {
         continue;
       }
-      std::string key = tab.path.lexically_normal().string();
+      editor::TextViewport& viewport = *loaded;
+      const std::filesystem::path path = viewport.path().lexically_normal();
+      std::string key = path.string();
       if (candidates.count(key) == 0) {
         out.dirty_elsewhere.insert(std::move(key));
         continue;
@@ -218,7 +220,6 @@ DirtyBufferReplacement ReplaceInDirtyBuffers(std::vector<EditorGroup>& groups,
       if (!out.handled.insert(std::move(key)).second) {
         continue;
       }
-      editor::TextViewport& viewport = tab.editor_state->viewport;
       std::string original;
       viewport.lines().AppendWholeText(original);
       std::string content = original;
@@ -238,7 +239,7 @@ DirtyBufferReplacement ReplaceInDirtyBuffers(std::vector<EditorGroup>& groups,
       if (count == 0) {
         continue;
       }
-      out.edits.push_back(MinimalReplacementEdit(tab.path, original, content));
+      out.edits.push_back(MinimalReplacementEdit(path, original, content));
       out.carets.push_back({&viewport, viewport.cursor_line(), viewport.cursor_column()});
       out.replacements += count;
     }
@@ -737,59 +738,7 @@ void WorkspaceShell::ApplyProjectReplaceOutcome(ProjectReplaceOutcome outcome) {
 
   bool reloaded_open_view = false;
   for (const auto& change : outcome.written) {
-    std::optional<editor::TextViewport> reopened_view;
-    for (std::size_t group_index = 0;
-         group_index < context_.current_project_state.editor_groups.size(); ++group_index) {
-      EditorGroup& group = context_.current_project_state.editor_groups[group_index];
-      const bool is_focused_group =
-          group_index == context_.current_project_state.focused_group_index;
-      for (std::size_t i = 0; i < group.open_tabs.size(); ++i) {
-        auto& tab = group.open_tabs[i];
-        const bool compare_side_of_file =
-            tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() &&
-            CompareRightSideIsALiveBuffer(*tab.compare) &&
-            util::SameAsNormalizedPath(tab.compare->right_viewport.path(), change.absolute_path);
-        if (!compare_side_of_file &&
-            (tab.kind != TabEntry::Kind::Editor || !tab.editor_state.has_value())) {
-          continue;
-        }
-        if (!compare_side_of_file && EditorViewPath(*tab.editor_state) != change.absolute_path) {
-          continue;
-        }
-        const editor::TextViewport& current_view =
-            compare_side_of_file ? tab.compare->right_viewport : tab.editor_state->viewport;
-        if (current_view.dirty()) {
-          continue;
-        }
-
-        if (!reopened_view.has_value()) {
-          editor::TextViewport fresh_view;
-          if (!fresh_view.OpenFile(change.absolute_path)) {
-            continue;
-          }
-          ApplyEditorPreferences(fresh_view);
-          ApplyDetectedIndentOnOpen(fresh_view);
-          reopened_view = std::move(fresh_view);
-        }
-        if (compare_side_of_file) {
-          RepointCompareRightSideToReloadedBuffer(*tab.compare, *reopened_view);
-          reloaded_open_view = true;
-          continue;
-        }
-        auto& editor_state = *tab.editor_state;
-        editor_state.viewport = *reopened_view;
-        reloaded_open_view = true;
-        editor_state.restore.path = change.absolute_path;
-        editor_state.restore.cursor_line = reopened_view->cursor_line();
-        editor_state.restore.cursor_column = reopened_view->cursor_column();
-        editor_state.restore.scroll_line = reopened_view->scroll_line();
-        editor_state.restore.horizontal_scroll = reopened_view->horizontal_scroll();
-        editor_state.content = EditorTabState::Content::Ready;
-        if (is_focused_group && i == group.active_tab_index) {
-          SyncActiveEditorTabMetadata();
-        }
-      }
-    }
+    reloaded_open_view = ReloadCleanEditorTabsForPath(change.absolute_path) || reloaded_open_view;
   }
 
   platform::IndexUpdateBatch metadata_updates;

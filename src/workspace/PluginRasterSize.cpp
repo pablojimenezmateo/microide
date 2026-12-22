@@ -36,12 +36,7 @@ bool ApplyDecodedRasterSizes(render::SurfaceTextureCache& cache, WorkspaceContex
   if (sizes.empty()) {
     return false;
   }
-  ApplyToProject(context.current_project_state, sizes);
-  for (const auto& entry : context.project_catalog.entries) {
-    if (entry != nullptr) {
-      ApplyToProject(*entry, sizes);
-    }
-  }
+  context.ForEachProject([&sizes](ProjectWorkspaceState& project) { ApplyToProject(project, sizes); });
   return true;
 }
 

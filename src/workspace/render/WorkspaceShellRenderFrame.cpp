@@ -1380,14 +1380,9 @@ void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanes
   const std::uint64_t marker_theme_token = panes.marker_theme_token;
   const SDL_FRect area = ComputeEditorGroupRectsForState(layout).groups[gi].editor_surface;
   const MergeSurfaceLayout merge_surface = ComputeMergeSurfaceLayout(area, merge);
-  merge.result_viewport.SetScrollLine(static_cast<std::size_t>(std::max(0, merge.scroll_row)));
-  merge.result_viewport.SetHorizontalScroll(merge.horizontal_scroll);
-  merge.scroll_row = static_cast<int>(merge.result_viewport.scroll_line());
-  merge.horizontal_scroll = merge.result_viewport.horizontal_scroll();
   ClampMergeScrollRow(merge, merge_surface.visible_rows);
   ClampMergeHorizontalScroll(merge, merge_surface.visible_columns);
-  merge.result_viewport.SetScrollLine(static_cast<std::size_t>(std::max(0, merge.scroll_row)));
-  merge.result_viewport.SetHorizontalScroll(merge.horizontal_scroll);
+  ScrollMergePanesTogether(merge);
   const MergeInteractionLayout interaction = BuildMergeInteractionLayout(area, merge_surface, merge);
   merge.scroll_row = static_cast<int>(merge.result_viewport.scroll_line());
   merge.horizontal_scroll = merge.result_viewport.horizontal_scroll();

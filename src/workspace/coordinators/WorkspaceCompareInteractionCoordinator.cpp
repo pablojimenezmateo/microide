@@ -357,11 +357,10 @@ void CompareInteractionCoordinator::OpenWorkingFileFromCompare() {
     }
   }
 
-  operations_.open_file(compare_tab->path);
   if (target_line > 0) {
-    if (editor::TextViewport* viewport = operations_.active_editor_viewport(); viewport != nullptr) {
-      viewport->JumpCursorTo(static_cast<std::size_t>(target_line - 1), 0);
-    }
+    operations_.open_file_at(compare_tab->path, {.line = static_cast<std::size_t>(target_line - 1)});
+  } else {
+    operations_.open_file(compare_tab->path);
   }
 }
 
@@ -393,7 +392,7 @@ void CompareInteractionCoordinator::JumpCompareHunk(int delta) {
     return;
   }
   if (const std::optional<std::size_t> target = NextCompareChange(*compare_tab, delta); target.has_value()) {
-      SelectCompareHunk(*compare_tab, *target);
+    SelectCompareHunk(*compare_tab, *target);
     operations_.reveal_active_compare_selection();
     operations_.request_frame();
     return;

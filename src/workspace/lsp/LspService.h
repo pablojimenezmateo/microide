@@ -78,9 +78,7 @@ class LspService {
   void FinishTrackedLspRequest();
   void ExpireTrackedLspRequestIfNeeded();
 
-  void ScheduleBufferOpen(const std::filesystem::path& path);
-  bool ConsumeDeferredBufferOpen();
-  bool HasPendingBufferOpen() const { return pending_buffer_open_.has_value(); }
+  void OpenShownDocument();
 
   std::size_t NotifyWatchedFileChanges(const std::vector<project::ProjectFileChange>& changes);
 
@@ -175,7 +173,12 @@ class LspService {
   Operations operations_{};
   Uint32 wake_event_type_ = 0;
 
-  std::optional<std::filesystem::path> pending_buffer_open_;
+  struct ShownDocument {
+    const void* document = nullptr;
+    std::filesystem::path path;
+    const LspClient* client = nullptr;
+  };
+  ShownDocument opened_shown_document_;
 
   std::unordered_map<std::string, std::uint64_t> synced_content_revision_;
   std::filesystem::path sync_uri_path_;

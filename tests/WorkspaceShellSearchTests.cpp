@@ -7,6 +7,7 @@
 #include "util/PerformanceCounters.h"
 #include "workspace/BufferFindScope.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
+#include "workspace/WorkspaceTextSearch.h"
 
 #include <algorithm>
 #include <chrono>
@@ -743,6 +744,56 @@ void TestWorkspaceShellBufferRegexReplaceAll() {
          "one undo should restore the whole regex replace-all as a single group");
 }
 
+void TestWorkspaceShellBufferRegexReplaceAllHonoursOptions() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "workspace";
+  const std::filesystem::path source = root / "words.txt";
+  WriteFile(source, "cat concat cot\ncat catalog");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  WorkspaceShellTestAccess::SetBufferSearchRegexAndRefresh(shell, true);
+  WorkspaceShellTestAccess::ToggleBufferSearchOption(shell, microide::workspace::BufferFindToggle::WholeWord);
+  WorkspaceShellTestAccess::SetBufferSearchQueryAndRefresh(shell, "c(.)t");
+  Expect(WorkspaceShellTestAccess::BufferSearchMatchCount(shell) == 3, "three whole words match");
+
+  WorkspaceShellTestAccess::SetBufferReplaceText(shell, "a much longer replacement of c$1t");
+  WorkspaceShellTestAccess::ReplaceAllBufferSearchMatches(shell);
+  const std::string cat = "a much longer replacement of cat";
+  Expect(ActiveEditorDocText(shell) ==
+             cat + " concat a much longer replacement of cot\n" + cat + " catalog",
+         "only the whole words are replaced: " + ActiveEditorDocText(shell));
+}
+
+void TestWorkspaceShellBufferSearchPastTheMatchLimit() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "workspace";
+  const std::filesystem::path source = root / "many.txt";
+  std::string text;
+  for (std::size_t i = 0; i < workspace::kMaxBufferSearchMatches / 50 + 10; ++i) {
+    text += std::string(50, 'a') + "\n";
+  }
+  WriteFile(source, text + "ab\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  WorkspaceShellTestAccess::SetBufferSearchQueryAndRefresh(shell, "a");
+  Expect(WorkspaceShellTestAccess::BufferSearchMatchCount(shell) == workspace::kMaxBufferSearchMatches,
+         "the list of matches stops at its limit");
+  WorkspaceShellTestAccess::SetBufferSearchQueryAndRefresh(shell, "ab");
+  Expect(WorkspaceShellTestAccess::BufferSearchMatchCount(shell) == 1, "typing on finds the match past the limit");
+
+  WorkspaceShellTestAccess::ToggleBufferSearchOption(shell, microide::workspace::BufferFindToggle::MatchCase);
+  WorkspaceShellTestAccess::SetBufferSearchQueryAndRefresh(shell, "a");
+  WorkspaceShellTestAccess::SetBufferReplaceText(shell, "x");
+  WorkspaceShellTestAccess::ReplaceAllBufferSearchMatches(shell);
+  Expect(ActiveEditorDocText(shell).find('a') == std::string::npos, "Replace All replaces the ones past it too");
+}
+
 void TestWorkspaceShellBufferRegexReplaceCurrent() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "workspace";
@@ -1262,6 +1313,38 @@ void TestWorkspaceShellProjectSearchScopeToggleRevealsGlobFields() {
   Expect(WorkspaceShellTestAccess::ProjectSearchEditFieldValue(shell) ==
              microide::workspace::ProjectSearchEditField::Exclude,
          "Shift+Tab should walk backwards");
+}
+
+void TestWorkspaceShellSwitchingSearchFieldsKeepsWhatWasTyped() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "workspace";
+  WriteFile(root / "main.cpp", "alpha\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::ShowSearchSidebar(shell, "alpha", false);
+  WaitForProjectSearch(shell);
+  const SDL_FRect query = WorkspaceShellTestAccess::SearchSidebarFieldRect(
+      shell, microide::workspace::ProjectSearchEditField::Query);
+  const SDL_FRect replace = WorkspaceShellTestAccess::SearchSidebarFieldRect(
+      shell, microide::workspace::ProjectSearchEditField::Replace);
+  const auto click = [&](const SDL_FRect& field) {
+    return SendMouseDown(shell, field.x + 4.0f, field.y + field.h * 0.5f, SDL_BUTTON_LEFT);
+  };
+  Expect(click(replace), "the replace field takes the click");
+  (void)shell.HandleEvent(TextInputEvent("beta"));
+  Expect(click(query), "the query field takes the click");
+  Expect(WorkspaceShellTestAccess::ProjectSearchReplaceText(shell) == "beta",
+         "a click on the query keeps the replacement: \"" + WorkspaceShellTestAccess::ProjectSearchReplaceText(shell) +
+             "\"");
+
+  Expect(click(replace), "the replace field takes the click again");
+  (void)shell.HandleEvent(TextInputEvent("gamma "));
+  WorkspaceShellTestAccess::ShowSearchSidebar(shell, "", false);
+  Expect(WorkspaceShellTestAccess::ProjectSearchReplaceText(shell) == "gamma beta" &&
+             WorkspaceShellTestAccess::ProjectSearchQuery(shell) == "alpha",
+         "and so does Find in Files: \"" + WorkspaceShellTestAccess::ProjectSearchReplaceText(shell) + "\"");
 }
 
 void TestWorkspaceShellProjectSearchScopeGlobsRerunAndRestrictResults() {
@@ -1848,6 +1931,8 @@ void RegisterWorkspaceShellSearchTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellProjectSearchSidebarClickMovesToCorrectLine);
   AddTest(tests, "WorkspaceShell/ProjectSearchScopeToggleRevealsGlobFields",
           TestWorkspaceShellProjectSearchScopeToggleRevealsGlobFields);
+  AddTest(tests, "WorkspaceShell/SwitchingSearchFieldsKeepsWhatWasTyped",
+          TestWorkspaceShellSwitchingSearchFieldsKeepsWhatWasTyped);
   AddTest(tests, "WorkspaceShell/ProjectSearchScopeGlobsRerunAndRestrictResults",
           TestWorkspaceShellProjectSearchScopeGlobsRerunAndRestrictResults);
   AddTest(tests, "WorkspaceShell/ProjectSearchSearchesOnType", TestWorkspaceShellProjectSearchSearchesOnType);
@@ -1868,6 +1953,9 @@ void RegisterWorkspaceShellSearchTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellBufferSearchSeedsFromSelection);
   AddTest(tests, "WorkspaceShell/BufferSearchStartsFromTheCaret",
           TestWorkspaceShellBufferSearchStartsFromTheCaret);
+  AddTest(tests, "WorkspaceShell/BufferRegexReplaceAllHonoursOptions",
+          TestWorkspaceShellBufferRegexReplaceAllHonoursOptions);
+  AddTest(tests, "WorkspaceShell/BufferSearchPastTheMatchLimit", TestWorkspaceShellBufferSearchPastTheMatchLimit);
   AddTest(tests, "WorkspaceShell/BufferReplaceMovesToTheNextMatch",
           TestWorkspaceShellBufferReplaceMovesToTheNextMatch);
   AddTest(tests, "WorkspaceShell/BufferReplaceStepsPastAMatchItWouldNotChange",

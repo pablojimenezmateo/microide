@@ -254,7 +254,8 @@ CompareInteractionCoordinator WorkspaceShell::MakeCompareInteractionCoordinator(
           .active_compare_tab = [this]() { return ActiveCompareTab(); },
           .active_merge_tab = [this]() { return ActiveMergeTab(); },
           .open_file = [this](const std::filesystem::path& path) { OpenFile(path); },
-          .active_editor_viewport = [this]() { return ActiveEditorViewport(); },
+          .open_file_at =
+              [this](const std::filesystem::path& path, const CaretReveal& reveal) { return OpenFileAt(path, reveal); },
           .reveal_active_compare_selection = [this]() { RevealActiveCompareSelection(); },
           .request_frame = [this]() { RequestPreparedFrame(); },
           .sync_compare_viewport_scroll =

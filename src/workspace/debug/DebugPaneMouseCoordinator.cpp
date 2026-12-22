@@ -95,11 +95,7 @@ void DebugPaneMouseCoordinator::ActivateCallStackRow(std::size_t line_index,
   if (frame.source_path.empty()) {
     return;
   }
-  operations_.open_file(frame.source_path);
-  if (editor::TextViewport* viewport = operations_.active_editor_viewport();
-      viewport != nullptr) {
-    viewport->JumpCursorTo(frame.line, 0);
-  }
+  operations_.open_file_at(frame.source_path, {.line = frame.line});
   state_.surface.focus = move_focus_to_editor ? FocusTarget::Editor : FocusTarget::DebugPane;
 }
 
@@ -129,11 +125,7 @@ void DebugPaneMouseCoordinator::ActivateBreakpointRow(std::size_t line_index, bo
     state_.surface.focus = FocusTarget::DebugPane;
     return;
   }
-  operations_.open_file(row.path);
-  if (editor::TextViewport* viewport = operations_.active_editor_viewport();
-      viewport != nullptr) {
-    viewport->JumpCursorTo(row.line, 0);
-  }
+  operations_.open_file_at(row.path, {.line = row.line});
   state_.surface.focus = move_focus_to_editor ? FocusTarget::Editor : FocusTarget::DebugPane;
 }
 

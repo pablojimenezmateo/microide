@@ -35,10 +35,7 @@ struct DirtyPromptState {
   };
 
   Kind kind = Kind::CloseTab;
-  std::size_t tab_index = 0;
   std::size_t project_index = 0;
-  std::vector<std::size_t> target_tabs;
-  std::vector<std::size_t> dirty_tabs;
   std::size_t dirty_count = 0;
   std::filesystem::path path;
   int selected_action = 0;

@@ -12,6 +12,7 @@
 #include "perf/AllocationCounter.h"
 #include "util/PerformanceCounters.h"
 #include "util/TextFileIO.h"
+#include "workspace/WorkspaceTextSearch.h"
 
 #include <algorithm>
 #include <atomic>
@@ -37,6 +38,11 @@ using microide::editor::SelectionRange;
 struct ScopedRuntimeSyntaxRegistryReset {
   ~ScopedRuntimeSyntaxRegistryReset() { microide::editor::runtime_syntax::ReloadDefinitions({}); }
 };
+
+std::size_t ReplaceEvery(TextViewport& viewport, std::string_view needle, std::string_view replacement) {
+  return viewport.ReplaceAllRanges(microide::workspace::FindLiteralSearchMatches(viewport.lines(), needle), replacement)
+      .value_or(0);
+}
 
 void TestTextViewportSplitSiblingEditRefreshesHighlightTokens() {
   TextViewport pane_a;
@@ -1100,7 +1106,7 @@ void TestTextViewportReplaceAllClearsLastAppliedEdit() {
   viewport.MoveCursorTo(0, 0);
   viewport.InsertText("Z");
   Expect(viewport.last_applied_edit().has_value(), "the insert leaves an applied edit as the stale baseline");
-  Expect(viewport.ReplaceAll("cat", "cow") == 3, "ReplaceAll should replace the three cats");
+  Expect(ReplaceEvery(viewport, "cat", "cow") == 3, "ReplaceAll should replace the three cats");
   Expect(!viewport.last_applied_edit().has_value(), "ReplaceAll must not leave the previous edit behind");
 
   viewport.InsertText("Y");
@@ -1140,7 +1146,7 @@ void TestTextViewportReplaceAllRangesCarriesTheCarets() {
   by_needle.MoveCursorTo(1, 8);
   by_needle.AddSecondaryCaret(1, 2);
   by_needle.AddSecondaryCaret(1, 4);
-  Expect(by_needle.ReplaceAll("xy", "") == 4, "the four runs are replaced");
+  Expect(ReplaceEvery(by_needle, "xy", "") == 4, "the four runs are replaced");
   Expect(by_needle.cursor_line() == 1 && by_needle.cursor_column() == 0,
          "the caret ends on the emptied line's end: " + std::to_string(by_needle.cursor_line()) + ":" +
              std::to_string(by_needle.cursor_column()));
@@ -3242,7 +3248,7 @@ void TestTextViewportReplaceAllUndoRedoHandlesLargeSparseDocument() {
 
   microide::editor::TextBuffer::reset_snapshot_build_count();
 
-  const std::size_t replaced = viewport.ReplaceAll("TARGET", "hit");
+  const std::size_t replaced = ReplaceEvery(viewport, "TARGET", "hit");
   Expect(replaced == 5, "replace-all should update sparse case-insensitive matches");
   Expect(viewport.lines()[0].find("hit") != std::string::npos &&
              viewport.lines()[10000].find("hit") != std::string::npos &&
@@ -3330,7 +3336,7 @@ void TestTextViewportReplaceAllMultiMatchRespectsUnequalLengths() {
   {
     TextViewport viewport;
     viewport.LoadContent("axaxa", "/tmp/replace-grow.txt");
-    const std::size_t replaced = viewport.ReplaceAll("x", "yy");
+    const std::size_t replaced = ReplaceEvery(viewport, "x", "yy");
     Expect(replaced == 2, "replace-all should count both matches with a longer replacement");
     Expect(viewport.lines()[0] == "ayyayya",
            "replace-all with a longer replacement must not drop later matches");
@@ -3338,7 +3344,7 @@ void TestTextViewportReplaceAllMultiMatchRespectsUnequalLengths() {
   {
     TextViewport viewport;
     viewport.LoadContent("aaaa", "/tmp/replace-shrink.txt");
-    const std::size_t replaced = viewport.ReplaceAll("aa", "b");
+    const std::size_t replaced = ReplaceEvery(viewport, "aa", "b");
     Expect(replaced == 2, "replace-all should count both non-overlapping matches");
     Expect(viewport.lines()[0] == "bb",
            "replace-all with a shorter replacement must not corrupt source bytes");
@@ -3346,7 +3352,7 @@ void TestTextViewportReplaceAllMultiMatchRespectsUnequalLengths() {
   {
     TextViewport viewport;
     viewport.LoadContent("xax\nbxb", "/tmp/replace-multiline.txt");
-    const std::size_t replaced = viewport.ReplaceAll("x", "zz");
+    const std::size_t replaced = ReplaceEvery(viewport, "x", "zz");
     Expect(replaced == 3, "replace-all should count matches across lines");
     Expect(viewport.lines()[0] == "zzazz" && viewport.lines()[1] == "bzzb",
            "replace-all must rewrite every line correctly with unequal lengths");
@@ -3356,7 +3362,7 @@ void TestTextViewportReplaceAllMultiMatchRespectsUnequalLengths() {
 void TestTextViewportReplaceAllUnicodeCaseInsensitive() {
   TextViewport viewport;
   viewport.LoadContent("café CAFÉ Café x", "/tmp/replace-unicode.txt");
-  const std::size_t replaced = viewport.ReplaceAll("café", "tea");
+  const std::size_t replaced = ReplaceEvery(viewport, "café", "tea");
   Expect(replaced == 3, "replace-all matches every case variant of the accented needle");
   Expect(viewport.lines()[0] == "tea tea tea x",
          "each accented match is replaced and surrounding bytes are preserved");
@@ -3366,7 +3372,7 @@ void TestTextViewportReplaceAllMultiLineReplacementSplitsLines() {
   {
     TextViewport viewport;
     viewport.LoadContent("x", "/tmp/replace-newline.txt");
-    const std::size_t replaced = viewport.ReplaceAll("x", "a\nb");
+    const std::size_t replaced = ReplaceEvery(viewport, "x", "a\nb");
     Expect(replaced == 1, "single match with a multi-line replacement counts once");
     Expect(viewport.line_count() == 2, "a newline replacement must expand into two lines");
     Expect(viewport.lines()[0] == "a" && viewport.lines()[1] == "b",
@@ -3378,7 +3384,7 @@ void TestTextViewportReplaceAllMultiLineReplacementSplitsLines() {
   {
     TextViewport viewport;
     viewport.LoadContent("foo\nbar\nfoo", "/tmp/replace-newline-multi.txt");
-    const std::size_t replaced = viewport.ReplaceAll("foo", "one\r\ntwo");
+    const std::size_t replaced = ReplaceEvery(viewport, "foo", "one\r\ntwo");
     Expect(replaced == 2, "both foo matches replaced");
     Expect(viewport.line_count() == 5,
            "two single->double line expansions plus the untouched middle line");
@@ -3390,7 +3396,7 @@ void TestTextViewportReplaceAllMultiLineReplacementSplitsLines() {
   {
     TextViewport viewport;
     viewport.LoadContent("x\ny", "/tmp/replace-newline-undo.txt");
-    viewport.ReplaceAll("x", "a\nb");
+    ReplaceEvery(viewport, "x", "a\nb");
     Expect(viewport.line_count() == 3, "replacement expanded the first line");
     viewport.Undo();
     Expect(viewport.line_count() == 2 && viewport.lines()[0] == "x" &&
@@ -3418,7 +3424,7 @@ void TestTextViewportReplaceAllRangesMatchesScanningReplaceAll() {
 
     TextViewport scan_view;
     scan_view.LoadContent(content, "/tmp/replace-ranges-b.txt");
-    const std::size_t scanned = scan_view.ReplaceAll("x", "zz");
+    const std::size_t scanned = ReplaceEvery(scan_view, "x", "zz");
     Expect(scanned == 4, "scanning replace-all finds the same four matches");
     Expect(range_view.lines().Snapshot() == scan_view.lines().Snapshot(),
            "range-driven replace-all must equal scanning replace-all byte-for-byte");

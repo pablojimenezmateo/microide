@@ -64,7 +64,7 @@ class KeyInputCoordinator {
     std::function<void(bool)> set_swallow_next_text_input;
     std::function<void()> confirm_dirty_prompt;
     std::function<char(SDL_Keycode, SDL_Keymod)> keycode_to_ascii;
-    std::function<void(bool)> dismiss_prompt_surface;
+    std::function<void()> cancel_prompt_surface;
     std::function<void()> confirm_prompt_surface;
     std::function<bool(ActionId, const std::vector<std::string>&, ActionSource)> execute_action;
     std::function<bool(std::string_view, const std::vector<std::string>&, ActionSource)>
@@ -113,7 +113,7 @@ class KeyInputCoordinator {
     std::function<void()> commit_project_search_edit;
     std::function<void()> cancel_project_search_edit;
     std::function<void()> replace_all_project_search_matches;
-    std::function<void(const std::filesystem::path&)> open_file;
+    std::function<bool(const std::filesystem::path&, const CaretReveal&)> open_file_at;
     std::function<editor::TextViewport*()> active_editor_viewport;
     std::function<void()> seed_buffer_search_from_project_search;
     std::function<bool(GitSidebarActionId, std::size_t)> dispatch_git_sidebar_action;

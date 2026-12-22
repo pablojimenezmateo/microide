@@ -14,6 +14,7 @@
 #include "workspace/services/NotesService.h"
 #include "workspace/shell/ShellGlueCache.h"
 #include "workspace/services/PromptSurfaceService.h"
+#include "workspace/state/ToolTab.h"
 #include "workspace/services/CompareReviewService.h"
 #include "workspace/coordinators/WorkspaceDirtyPromptCoordinator.h"
 #include "workspace/coordinators/WorkspaceMenuCoordinator.h"
@@ -49,8 +50,7 @@ void WorkspaceShell::ShowDirtyPromptForProject(std::size_t index) {
     return;
   }
 
-  const std::vector<std::size_t> dirty_tabs = DirtyEditorTabIndicesForProject(index);
-  MakePromptSurfaceService().ShowDirtyPromptForProject(index, dirty_tabs, dirty_count);
+  MakePromptSurfaceService().ShowDirtyPromptForProject(index, dirty_count);
 }
 
 void WorkspaceShell::ShowDirtyPromptForQuit() {
@@ -62,10 +62,7 @@ void WorkspaceShell::ShowDirtyPromptForQuit() {
     dirty_count += DirtyEditorGroupTabsForProject(i).size();
   }
 
-  MakePromptSurfaceService().ShowDirtyPromptForQuit(context_.current_project_state.focused_group().active_tab_index,
-                                                    context_.project_catalog.active_index,
-                                                    DirtyEditorTabIndices(),
-                                                    dirty_count);
+  MakePromptSurfaceService().ShowDirtyPromptForQuit(dirty_count);
 }
 
 void WorkspaceShell::DismissDirtyPrompt(bool restore_focus) {
@@ -150,20 +147,9 @@ std::string WorkspaceShell::DirtyPromptMessage() const {
                      " affected dirty editors before " + action + label + "?";
   }
 
-  std::string label = "this tab";
-  const std::uint64_t tab_id = context_.prompts.dirty.tab_id;
-  if (tab_id != 0) {
-    for (const EditorGroup& group : context_.current_project_state.editor_groups) {
-      for (const auto& tab : group.open_tabs) {
-        if (tab.stable_id == tab_id) {
-          label = tab.title;
-        }
-      }
-    }
-  } else if (const auto& close_tabs = context_.current_project_state.focused_group().open_tabs;
-             context_.prompts.dirty.tab_index < close_tabs.size()) {
-    label = close_tabs[context_.prompts.dirty.tab_index].title;
-  }
+  const ProjectWorkspaceState& project = context_.current_project_state;
+  const std::optional<TabLocation> tab = FindTabById(project, context_.prompts.dirty.tab_id);
+  const std::string label = tab.has_value() ? project.editor_groups[tab->group].open_tabs[tab->tab].title : std::string("this tab");
   return "Save changes to " + label + " before closing it?";
 }
 
@@ -175,10 +161,6 @@ void WorkspaceShell::OpenPromptSurface(PromptSurfaceState::Action action,
   if (action == PromptSurfaceState::Action::RemoteFolder) {
     context_.prompts.surface.completions = MakeRemoteHostService().KnownHosts();
   }
-}
-
-void WorkspaceShell::DismissPromptSurface(bool restore_focus) {
-  MakePromptSurfaceService().DismissPromptSurface(restore_focus);
 }
 
 namespace {
@@ -490,114 +472,79 @@ std::filesystem::path WorkspaceShell::TreeMutationBasePath(ActionSource source) 
   return path.parent_path().lexically_normal();
 }
 
-bool WorkspaceShell::HasDirtyEditorTabsForPath(const std::filesystem::path& path,
-                                               std::string* blocking_label) const {
-  auto* shell = const_cast<WorkspaceShell*>(this);
-  EditorTabService editor_tabs = shell->MakeEditorTabService();
-  PromptSurfaceService prompt_surfaces = shell->MakePromptSurfaceService();
-  return shell->MakePathMutationCoordinator(editor_tabs, prompt_surfaces)
-      .HasDirtyEditorTabsForPath(path, blocking_label);
-}
-
 void WorkspaceShell::CloseOpenTabsForPath(const std::filesystem::path& path) {
   EditorTabService& editor_tabs = MakeEditorTabService();
   PromptSurfaceService& prompt_surfaces = MakePromptSurfaceService();
   MakePathMutationCoordinator(editor_tabs, prompt_surfaces).CloseOpenTabsForPath(path);
 }
 
-void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
-  if (context_.prompts.surface_visible && context_.prompts.surface.selected_button == 1) {
-    using Action = PromptSurfaceState::Action;
-    switch (context_.prompts.surface.action) {
-      case Action::OpenExternalUrl:
-      case Action::SetGitOutgoingBaseRef:
-      case Action::SetBreakpointCondition:
-      case Action::SetBreakpointHitCondition:
-      case Action::SetBreakpointLogMessage:
-      case Action::AddWatchExpression:
-      case Action::EditWatchExpression:
-      case Action::EvaluateReplInput:
-      case Action::RenameSymbol:
-      case Action::SaveAs:
-      case Action::ConfirmProjectReplaceAll:
-      case Action::CommandArguments:
-      case Action::ConfirmCommand:
-      case Action::ConfirmStopServer:
-      case Action::ReviewComment:
-      case Action::About:
-      case Action::NewNote:
-      case Action::NewNoteFolder:
-      case Action::RenameNote:
-      case Action::NoteReminder:
-        MakePromptSurfaceService().DismissPromptSurface(true);
-        return;
-      case Action::ConfirmRenameSave:
-        workspace_edit_service_.DiscardPendingRename();
-        MakePromptSurfaceService().DismissPromptSurface(true);
-        return;
-      case Action::ConfirmCommitAmend:
-      case Action::ConfirmCommitNoVerify:
-        InitializeCommitWorkflowService();
-        commit_workflow_service_.CancelPendingConfirmation(
-            context_.current_project_state.sidebar.git.commit_workflow);
-        MakePromptSurfaceService().DismissPromptSurface(false);
-        context_.current_project_state.surface.focus =
-        FocusBackTo(context_.current_project_state, FocusTarget::Sidebar);
-        return;
-      default:
-        break;
-    }
+void WorkspaceShell::CancelPromptSurface() {
+  using Action = PromptSurfaceState::Action;
+  const Action action = context_.prompts.surface.action;
+  switch (action) {
+    case Action::ConfirmRenameSave:
+      workspace_edit_service_.DiscardPendingRename();
+      break;
+    case Action::DiscardPatchPreview:
+      patch_apply_service_.CancelPendingDiscard();
+      break;
+    case Action::ConfirmCommitAmend:
+    case Action::ConfirmCommitNoVerify:
+    case Action::ConfirmCommitWarnings:
+      InitializeCommitWorkflowService();
+      commit_workflow_service_.CancelPendingConfirmation(context_.current_project_state.sidebar.git.commit_workflow);
+      MakePromptSurfaceService().DismissPromptSurface(false);
+      context_.current_project_state.surface.focus =
+          FocusBackTo(context_.current_project_state, FocusTarget::Sidebar);
+      return;
+    default:
+      break;
   }
-  if (context_.prompts.surface_visible && context_.prompts.surface.action == PromptSurfaceState::Action::About) {
+  MakePromptSurfaceService().DismissPromptSurface(true);
+}
+
+void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
+  if (!context_.prompts.surface_visible) {
+    return;
+  }
+  if (context_.prompts.surface.selected_button == 1) {
+    CancelPromptSurface();
+    return;
+  }
+  using Action = PromptSurfaceState::Action;
+  const Action action = context_.prompts.surface.action;
+  if (action == Action::About) {
     (void)WriteClipboardText(VersionInfoText(CurrentAboutFacts(ui_scale_, startup_options_)));
     MakePromptSurfaceService().DismissPromptSurface(true);
     return;
   }
-  if (context_.prompts.surface_visible &&
-      context_.prompts.surface.action == PromptSurfaceState::Action::OpenExternalUrl) {
+  if (action == Action::OpenExternalUrl) {
     const std::string url = context_.prompts.surface.detail;
     const bool opened = !url.empty() && OpenExternalUrl(url);
     (void)opened;
     MakePromptSurfaceService().DismissPromptSurface(true);
     return;
   }
-  if (context_.prompts.surface_visible &&
-      context_.prompts.surface.action == PromptSurfaceState::Action::ConfirmProjectReplaceAll) {
+  if (action == Action::ConfirmProjectReplaceAll) {
     MakePromptSurfaceService().DismissPromptSurface(true);
-    if (resolution != DirtyPathResolution::Discard) {
-      ReplaceAllProjectSearchMatches();
-    }
+    ReplaceAllProjectSearchMatches();
     return;
   }
-  if (context_.prompts.surface_visible &&
-      context_.prompts.surface.action == PromptSurfaceState::Action::ConfirmRenameSave) {
-    const bool confirmed = resolution != DirtyPathResolution::Discard;
+  if (action == Action::ConfirmRenameSave) {
     MakePromptSurfaceService().DismissPromptSurface(true);
-    if (confirmed) {
-      workspace_edit_service_.CommitPendingRename();
-    } else {
-      workspace_edit_service_.DiscardPendingRename();
-    }
+    workspace_edit_service_.CommitPendingRename();
     return;
   }
-  if (context_.prompts.surface_visible &&
-      (context_.prompts.surface.action == PromptSurfaceState::Action::ConfirmCommitAmend ||
-       context_.prompts.surface.action == PromptSurfaceState::Action::ConfirmCommitNoVerify ||
-       context_.prompts.surface.action == PromptSurfaceState::Action::ConfirmCommitWarnings)) {
+  if (action == Action::ConfirmCommitAmend || action == Action::ConfirmCommitNoVerify ||
+      action == Action::ConfirmCommitWarnings) {
     InitializeCommitWorkflowService();
-    auto& workflow = context_.current_project_state.sidebar.git.commit_workflow;
-    if (resolution != DirtyPathResolution::Discard) {
-      commit_workflow_service_.ConfirmPendingOperation(workflow);
-    } else {
-      commit_workflow_service_.CancelPendingConfirmation(workflow);
-    }
     MakePromptSurfaceService().DismissPromptSurface(false);
     context_.current_project_state.surface.focus =
         FocusBackTo(context_.current_project_state, FocusTarget::Sidebar);
+    commit_workflow_service_.ConfirmPendingOperation(context_.current_project_state.sidebar.git.commit_workflow);
     return;
   }
-  if (context_.prompts.surface_visible &&
-      context_.prompts.surface.action == PromptSurfaceState::Action::SetGitOutgoingBaseRef) {
+  if (action == Action::SetGitOutgoingBaseRef) {
     const std::string ref = context_.prompts.surface.input.text();
     if (ref.empty()) {
       MakePromptSurfaceService().RefuseInput("Type a branch, tag or commit");
@@ -612,26 +559,20 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
         FocusBackTo(context_.current_project_state, FocusTarget::Sidebar);
     return;
   }
-  if (context_.prompts.surface_visible &&
-      (context_.prompts.surface.action == PromptSurfaceState::Action::SetBreakpointCondition ||
-       context_.prompts.surface.action == PromptSurfaceState::Action::SetBreakpointHitCondition ||
-       context_.prompts.surface.action == PromptSurfaceState::Action::SetBreakpointLogMessage)) {
+  if (action == Action::SetBreakpointCondition || action == Action::SetBreakpointHitCondition ||
+      action == Action::SetBreakpointLogMessage) {
     CommitBreakpointModifierPrompt();
     return;
   }
-  if (context_.prompts.surface_visible &&
-      (context_.prompts.surface.action == PromptSurfaceState::Action::AddWatchExpression ||
-       context_.prompts.surface.action == PromptSurfaceState::Action::EditWatchExpression)) {
+  if (action == Action::AddWatchExpression || action == Action::EditWatchExpression) {
     CommitWatchExpressionPrompt();
     return;
   }
-  if (context_.prompts.surface_visible &&
-      context_.prompts.surface.action == PromptSurfaceState::Action::EvaluateReplInput) {
+  if (action == Action::EvaluateReplInput) {
     CommitDebugReplPrompt();
     return;
   }
-  if (context_.prompts.surface_visible &&
-      context_.prompts.surface.action == PromptSurfaceState::Action::SaveAs) {
+  if (action == Action::SaveAs) {
     const std::string typed = context_.prompts.surface.input.text();
     if (typed.empty()) {
       MakePromptSurfaceService().RefuseInput("Type a file name");
@@ -650,8 +591,7 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
     MakePromptSurfaceService().DismissPromptSurface(true);
     return;
   }
-  if (context_.prompts.surface_visible &&
-      context_.prompts.surface.action == PromptSurfaceState::Action::RemoteFolder) {
+  if (action == Action::RemoteFolder) {
     const std::string input = context_.prompts.surface.input.text();
     MakePromptSurfaceService().DismissPromptSurface(true);
     if (!input.empty()) {
@@ -659,14 +599,8 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
     }
     return;
   }
-  if (context_.prompts.surface_visible &&
-      (context_.prompts.surface.action == PromptSurfaceState::Action::CommandArguments ||
-       context_.prompts.surface.action == PromptSurfaceState::Action::ConfirmCommand)) {
-    const bool confirmed = context_.prompts.surface.action == PromptSurfaceState::Action::ConfirmCommand;
-    if (confirmed && resolution == DirtyPathResolution::Discard) {
-      MakePromptSurfaceService().DismissPromptSurface(true);
-      return;
-    }
+  if (action == Action::CommandArguments || action == Action::ConfirmCommand) {
+    const bool confirmed = action == Action::ConfirmCommand;
     const std::string command_line =
         confirmed ? context_.prompts.surface.command_name
                   : context_.prompts.surface.command_name + " " + context_.prompts.surface.input.text();
@@ -678,8 +612,7 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
     }
     return;
   }
-  if (context_.prompts.surface_visible &&
-      context_.prompts.surface.action == PromptSurfaceState::Action::ConfirmStopServer) {
+  if (action == Action::ConfirmStopServer) {
     const std::string host = context_.prompts.surface.server_stop.has_value()
                                  ? context_.prompts.surface.server_stop->host
                                  : std::string();
@@ -691,15 +624,12 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
     }
     return;
   }
-  if (context_.prompts.surface_visible &&
-      context_.prompts.surface.action == PromptSurfaceState::Action::ReviewComment) {
+  if (action == Action::ReviewComment) {
     MakeCompareReviewService().CommitCommentPrompt();
     MakePromptSurfaceService().DismissPromptSurface(true);
     return;
   }
-  if (context_.prompts.surface_visible && (context_.prompts.surface.action == PromptSurfaceState::Action::NewNote ||
-                                           context_.prompts.surface.action == PromptSurfaceState::Action::NewNoteFolder ||
-                                           context_.prompts.surface.action == PromptSurfaceState::Action::RenameNote)) {
+  if (action == Action::NewNote || action == Action::NewNoteFolder || action == Action::RenameNote) {
     const PromptSurfaceState& surface = context_.prompts.surface;
     std::string refusal = MakeNotesService().CommitNamePrompt(surface.action, surface.path, surface.input.text());
     if (refusal.empty()) {
@@ -709,8 +639,7 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
     MakePromptSurfaceService().RefuseInput(std::move(refusal));
     return;
   }
-  if (context_.prompts.surface_visible &&
-      context_.prompts.surface.action == PromptSurfaceState::Action::NoteReminder) {
+  if (action == Action::NoteReminder) {
     const std::string when = context_.prompts.surface.input.text();
     std::string refusal = glue_->note_reminders->Remind(context_.prompts.surface.path, when);
     if (refusal.empty()) {
@@ -720,8 +649,7 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
     MakePromptSurfaceService().RefuseInput(std::move(refusal));
     return;
   }
-  if (context_.prompts.surface_visible &&
-      context_.prompts.surface.action == PromptSurfaceState::Action::RenameSymbol) {
+  if (action == Action::RenameSymbol) {
     const std::string new_name = context_.prompts.surface.input.text();
     MakePromptSurfaceService().DismissPromptSurface(true);
     if (!new_name.empty()) {

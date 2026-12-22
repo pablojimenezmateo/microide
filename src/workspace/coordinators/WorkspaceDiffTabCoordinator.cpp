@@ -13,6 +13,7 @@
 #include "util/TextFileIO.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/git/MergeResultValidation.h"
+#include "workspace/state/EditorGroupTabs.h"
 #include "util/InvokeIfSet.h"
 
 namespace microide::workspace {
@@ -226,28 +227,8 @@ void DiffTabCoordinator::RefreshExistingCompareTab(std::size_t index,
   }
   auto rebuilt = operations_.rebuild_compare_tab_entry(normalized_path, compare, nullptr);
   if (rebuilt.has_value() && rebuilt->compare.has_value()) {
-    state_.focused_group().open_tabs[index] = std::move(*rebuilt);
+    ReplaceRebuiltTab(state_.focused_group().open_tabs[index], std::move(*rebuilt));
   }
-}
-
-void DiffTabCoordinator::RestoreMergeViewState(MergeTabState& rebuilt_merge,
-                                               const MergeTabState& previous_merge) {
-  rebuilt_merge.selected_hunk =
-      rebuilt_merge.conflicts.empty()
-          ? 0
-          : std::min(previous_merge.selected_hunk, rebuilt_merge.conflicts.size() - 1);
-  rebuilt_merge.scroll_row = previous_merge.scroll_row;
-  rebuilt_merge.horizontal_scroll = previous_merge.horizontal_scroll;
-  rebuilt_merge.left_divider_fraction = previous_merge.left_divider_fraction;
-  rebuilt_merge.right_divider_fraction = previous_merge.right_divider_fraction;
-  rebuilt_merge.persistable = previous_merge.persistable;
-  rebuilt_merge.result_viewport.SetViewportSize(previous_merge.result_viewport.visible_lines(),
-                                                previous_merge.result_viewport.visible_columns());
-  rebuilt_merge.result_viewport.SetScrollLine(
-      static_cast<std::size_t>(std::max(0, rebuilt_merge.scroll_row)));
-  rebuilt_merge.result_viewport.SetHorizontalScroll(rebuilt_merge.horizontal_scroll);
-  rebuilt_merge.scroll_row = static_cast<int>(rebuilt_merge.result_viewport.scroll_line());
-  rebuilt_merge.horizontal_scroll = rebuilt_merge.result_viewport.horizontal_scroll();
 }
 
 void DiffTabCoordinator::OpenComparison(const project::GitCommitEntry& commit) {
@@ -350,7 +331,7 @@ bool DiffTabCoordinator::ReloadActiveMerge() {
     return false;
   }
   RestoreMergeViewState(rebuilt->merge.value(), merge);
-  group.open_tabs[index] = std::move(*rebuilt);
+  ReplaceRebuiltTab(group.open_tabs[index], std::move(*rebuilt));
   ActivateMergeTab(index);
   return true;
 }
@@ -389,7 +370,7 @@ bool DiffTabCoordinator::OpenMergeEditor(const std::filesystem::path& base_path,
       if (rebuilt.has_value() && rebuilt->merge.has_value()) {
         RestoreMergeViewState(rebuilt->merge.value(),
                               state_.focused_group().open_tabs[*existing_index].merge.value());
-        state_.focused_group().open_tabs[*existing_index] = std::move(*rebuilt);
+        ReplaceRebuiltTab(state_.focused_group().open_tabs[*existing_index], std::move(*rebuilt));
       }
     }
     ActivateMergeTab(*existing_index);
@@ -509,7 +490,7 @@ void DiffTabCoordinator::RefreshCompareTabsForPath(const std::filesystem::path& 
       if (!rebuilt.has_value() || !rebuilt->compare.has_value()) {
         continue;
       }
-      group.open_tabs[index] = std::move(*rebuilt);
+      ReplaceRebuiltTab(group.open_tabs[index], std::move(*rebuilt));
       if (shown) {
         if (group_index == state_.focused_group_index) {
           operations_.reveal_active_compare_selection();
@@ -552,7 +533,7 @@ bool DiffTabCoordinator::ApplyCompareTabRefresh(const std::uint64_t id, const bo
       if (!rebuilt.has_value() || !rebuilt->compare.has_value()) {
         return true;
       }
-      group.open_tabs[index] = std::move(*rebuilt);
+      ReplaceRebuiltTab(group.open_tabs[index], std::move(*rebuilt));
       if (index == group.active_tab_index) {
         if (group_index == state_.focused_group_index) {
           operations_.reveal_active_compare_selection();
@@ -836,7 +817,7 @@ bool DiffTabCoordinator::OpenGitConflictMerge(const std::filesystem::path& path,
       RestoreMergeViewState(merge_tab->merge.value(),
                             state_.focused_group().open_tabs[*existing_index].merge.value());
     }
-    state_.focused_group().open_tabs[*existing_index] = std::move(*merge_tab);
+    ReplaceRebuiltTab(state_.focused_group().open_tabs[*existing_index], std::move(*merge_tab));
     ActivateMergeTab(*existing_index);
     return true;
   }

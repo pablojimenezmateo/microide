@@ -174,7 +174,7 @@ bool WorkspaceShell::WindowDragRegionContains(float x, float y) const {
   }
   for (const VisibleWindowControlButton& button :
        ComputeVisibleWindowControlButtons(layout.menu_bar)) {
-    if (Contains(button.rect, x, y)) {
+    if (Contains(WindowControlButtonHitRect(button.rect), x, y)) {
       return false;
     }
   }
@@ -276,7 +276,9 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverModalsAn
     return CursorKind::Pointer;
   }
 
-  if (!context_.current_project_state.overlay.visible &&
+  const bool over_tool_tabs =
+      !context_.current_project_state.overlay.visible && !OverFloatingSidebarPanel(layout, x, y);
+  if (over_tool_tabs &&
       GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings).has_value()) {
     const SettingsOverlayViewModel vm =
         RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_view_service_, text_renderer_);
@@ -286,12 +288,12 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverModalsAn
   }
 
   if (const std::optional<MarkdownViewHit> hit = HitMarkdownView(frame_state_, x, y);
-      hit.has_value() && !context_.current_project_state.overlay.visible) {
+      hit.has_value() && over_tool_tabs) {
     return hit->link != 0 || hit->action.kind != MarkdownCodeActionKind::None ? CursorKind::Pointer
                                                                                : CursorKind::Default;
   }
   if (const ShortcutsTabViewModel& shortcuts = frame_state_.shortcuts_tab.vm;
-      shortcuts.visible && !context_.current_project_state.overlay.visible && Contains(shortcuts.rect, x, y)) {
+      shortcuts.visible && over_tool_tabs && Contains(shortcuts.rect, x, y)) {
     return Contains(shortcuts.filter_rect, x, y) ? CursorKind::Text : CursorKind::Default;
   }
 
@@ -1115,7 +1117,7 @@ std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverChrome(const Wo
       }
     }
     for (const VisibleWindowControlButton& button : ComputeVisibleWindowControlButtons(layout.menu_bar)) {
-      if (Contains(button.rect, x, y)) {
+      if (Contains(WindowControlButtonHitRect(button.rect), x, y)) {
         return button.rect;
       }
     }
@@ -1189,9 +1191,9 @@ std::optional<std::optional<SDL_FRect>> WorkspaceShell::HoverOverChrome(const Wo
       const TabEntry& tab = group.active_tab();
       const std::optional<SDL_FRect> control =
           tab.kind == TabEntry::Kind::Merge && tab.merge.has_value()
-              ? ComputeMergeHeader(surface, *tab.merge).ControlAt(x, y)
+              ? ComputeMergeHeader(ActiveTabSurface(layout, &*tab.merge), *tab.merge).ControlAt(x, y)
           : tab.kind == TabEntry::Kind::Compare && tab.compare.has_value()
-              ? ComputeCompareHeader(surface, *tab.compare).ControlAt(x, y)
+              ? ComputeCompareHeader(ActiveTabSurface(layout, &*tab.compare), *tab.compare).ControlAt(x, y)
               : std::nullopt;
       if (control.has_value()) {
         return control;

@@ -1862,6 +1862,68 @@ void TestWorkspaceShellAcceptConflictSideResolvesWholeFiles() {
          "every choice was staged: nothing is left unmerged");
 }
 
+class CommitWithAWarning {
+ public:
+  CommitWithAWarning() {
+    WriteFile(root_ / "main.cpp", "int main() { return 0; }\n");
+    InitializeGitRepo(root_);
+    CommitAll(root_, "seed commit", "seed body");
+    WriteFile(root_ / "main.cpp", "int main() { return 1; }\n");
+    RequireGitCommandSuccess(root_, {"add", "main.cpp"}, "stage the change to commit");
+    WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+    Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root_, true, false), "the project opens");
+    WorkspaceShellTestAccess::ShowGitSidebar(shell);
+    Expect(WaitForGitSidebarEntryCount(shell, 1), "the staged change is listed");
+    Expect(WorkspaceShellTestAccess::OpenCommitWorkflow(shell), "the commit form opens");
+    WorkspaceShellTestAccess::CommitWorkflow(shell).subject.SetText(std::string(80, 's'));
+  }
+
+  bool Committed() const { return RunGitCommand(root_, {"rev-parse", "--verify", "--quiet", "HEAD~1"}) == 0; }
+
+  void WaitForQuestion(std::string_view title) {
+    Expect(WaitUntil(
+               [&] {
+                 return WorkspaceShellTestAccess::PromptSurfaceVisible(shell) &&
+                        WorkspaceShellTestAccess::PromptSurfaceTitle(shell) == title;
+               },
+               std::chrono::seconds(10), std::chrono::milliseconds(5),
+               [&] { WorkspaceShellTestAccess::ConsumeGitSidebarRefresh(shell); }),
+           [title] { return "the question is asked: " + std::string(title); });
+  }
+
+ private:
+  TemporaryDirectory temp_dir_;
+  std::filesystem::path root_ = temp_dir_.path() / "repo";
+
+ public:
+  WorkspaceShell shell;
+};
+
+void TestWorkspaceShellCancellingACommitWithWarningsCommitsNothing() {
+  CommitWithAWarning commit;
+  Expect(WorkspaceShellTestAccess::RequestCommitWorkflowCommit(commit.shell), "the commit is asked for");
+  commit.WaitForQuestion("Commit With Warnings");
+
+  WorkspaceShellTestAccess::ConfirmPromptSurface(commit.shell, 1);
+
+  const auto& workflow = WorkspaceShellTestAccess::CommitWorkflow(commit.shell);
+  Expect(!WorkspaceShellTestAccess::PromptSurfaceVisible(commit.shell), "Cancel closes the question");
+  Expect(workflow.acknowledged_warning_ids.empty() && !workflow.waiting_for_refresh.has_value() &&
+             !workflow.operation_in_flight && !commit.Committed(),
+         "and commits nothing, now or after the next refresh");
+  Expect(workflow.pending_confirmation == workspace::CommitWorkflowPendingConfirmation::None,
+         "no commit is left waiting for an answer");
+}
+
+void TestWorkspaceShellAnAmendWithWarningsStillAsksToAmend() {
+  CommitWithAWarning commit;
+  Expect(WorkspaceShellTestAccess::RequestCommitWorkflowAmend(commit.shell), "the amend is asked for");
+  commit.WaitForQuestion("Commit With Warnings");
+
+  WorkspaceShellTestAccess::ConfirmPromptSurface(commit.shell, 0);
+  commit.WaitForQuestion("Amend Commit");
+}
+
 void TestWorkspaceShellCommitReportsFailedFollowUpRefresh() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -2374,6 +2436,10 @@ void RegisterWorkspaceShellSourceControlTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellFailedPushIsSaidOnceWithDetails);
   AddTest(tests, "WorkspaceShell/AddRemoteAsksForTheUrlThenAddsIt",
           TestWorkspaceShellAddRemoteAsksForTheUrlThenAddsIt);
+  AddTest(tests, "WorkspaceShell/CancellingACommitWithWarningsCommitsNothing",
+          TestWorkspaceShellCancellingACommitWithWarningsCommitsNothing);
+  AddTest(tests, "WorkspaceShell/AnAmendWithWarningsStillAsksToAmend",
+          TestWorkspaceShellAnAmendWithWarningsStillAsksToAmend);
   AddTest(tests, "WorkspaceShell/CommitReportsFailedFollowUpRefresh",
           TestWorkspaceShellCommitReportsFailedFollowUpRefresh);
   AddTest(tests, "WorkspaceShell/GitStashActionsRoundTrip",

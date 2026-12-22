@@ -139,7 +139,7 @@ void SignatureHelpAssist::AfterTyping(std::string_view typed) {
   Request(*viewport, showing);
 }
 
-void SignatureHelpAssist::Request(editor::TextViewport& viewport, bool close_when_empty) {
+void SignatureHelpAssist::Request(editor::TextViewport& viewport, bool follows_open_hints) {
   const std::string language_id = viewport.language_id();
   const std::filesystem::path request_path = viewport.path();
   const std::size_t request_line = viewport.cursor_line();
@@ -147,7 +147,7 @@ void SignatureHelpAssist::Request(editor::TextViewport& viewport, bool close_whe
 
   auto merge = std::make_shared<Merge>();
   merge->generation = ++request_generation_;
-  merge->close_when_empty = close_when_empty;
+  merge->follows_open_hints = follows_open_hints;
 
   const AssistHost::Operations& ops = host_.ops();
   LspClient* client = ops.lsp_client_for_viewport(viewport, nullptr);
@@ -205,14 +205,16 @@ void SignatureHelpAssist::Resolve(const std::shared_ptr<Merge>& merge,
   }
   merge->acted = true;
   const auto& show = port_.show_signature_help;
-  if (!show) {
+  const bool closed_meanwhile =
+      merge->follows_open_hints && port_.signature_help_showing && !port_.signature_help_showing();
+  if (!show || closed_meanwhile) {
     return;
   }
   switch (choice) {
     case assist_merge::NavChoice::Pending:
       return;
     case assist_merge::NavChoice::None:
-      if (merge->close_when_empty) {
+      if (merge->follows_open_hints) {
         show({});
       }
       return;

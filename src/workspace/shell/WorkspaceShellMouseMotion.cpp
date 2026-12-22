@@ -143,7 +143,8 @@ bool WorkspaceShell::HandleMouseMotion(const SDL_Event& event) {
   if (const std::optional<std::size_t> settings_group = GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings);
       settings_group.has_value() && !context_.current_project_state.overlay.visible) {
     const SDL_FRect pane = FocusedGroupSurface(layout, context_.current_project_state.editor_split, *settings_group);
-    const bool now_over = Contains(pane, static_cast<float>(event.motion.x), static_cast<float>(event.motion.y));
+    const bool now_over = Contains(pane, event.motion.x, event.motion.y) &&
+                          !OverFloatingSidebarPanel(layout, event.motion.x, event.motion.y);
     if (now_over || (previous_mouse_position_valid && Contains(pane, previous_mouse_x, previous_mouse_y))) {
       RequestPreparedFrame();
     }
@@ -490,18 +491,17 @@ bool WorkspaceShell::MotionHover(const SDL_Event& event, const WorkspaceLayout& 
 
   if (ActiveTabIsMerge()) {
     hover_visual_changed =
-        hover_visual_changed ||
-        MakeMergeMouseCoordinator().HandleHoverMotion(event, ActiveTabSurface(layout));
+        MakeMergeMouseCoordinator().HandleHoverMotion(event, ActiveTabSurface(layout)) || hover_visual_changed;
   }
   if (ActiveTabIsCompare()) {
     hover_visual_changed =
-        hover_visual_changed ||
-        MakeCompareMouseCoordinator().HandleHoverMotion(event, ActiveTabSurface(layout));
+        MakeCompareMouseCoordinator().HandleHoverMotion(event, ActiveTabSurface(layout)) || hover_visual_changed;
   }
 
   if (glue_->markdown_view_service != nullptr) {
     const std::optional<MarkdownViewHit> hit =
-        context_.current_project_state.overlay.visible
+        context_.current_project_state.overlay.visible ||
+                OverFloatingSidebarPanel(layout, event.motion.x, event.motion.y)
             ? std::nullopt
             : HitMarkdownView(frame_state_, static_cast<float>(event.motion.x), static_cast<float>(event.motion.y));
     hover_visual_changed = glue_->markdown_view_service->SetHoveredLink(hit.has_value() ? hit->id : 0,
@@ -558,24 +558,25 @@ bool WorkspaceShell::HandleMouseWheel(const SDL_Event& event) {
   }
 
   const WorkspaceLayout layout = *layout_state;
+  const bool over_floating_sidebar = OverFloatingSidebarPanel(layout, event.wheel.mouse_x, event.wheel.mouse_y);
+  const bool over_tool_tabs = !over_floating_sidebar && !context_.current_project_state.overlay.visible;
 
   if (const ShortcutsTabViewModel& shortcuts = frame_state_.shortcuts_tab.vm;
-      vertical_ticks != 0 && shortcuts.visible && !context_.current_project_state.overlay.visible &&
+      vertical_ticks != 0 && shortcuts.visible && over_tool_tabs &&
       Contains(shortcuts.list_rect, event.wheel.mouse_x, event.wheel.mouse_y)) {
     shortcuts_view_service_.SetScroll(shortcuts_view_service_.Scroll() - vertical_ticks * kWheelScrollRows);
     EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
     return true;
   }
   for (const PreparedFrameState::MarkdownViewPaint& view : frame_state_.markdown_views) {
-    if (vertical_ticks != 0 && view.shown && !context_.current_project_state.overlay.visible &&
+    if (vertical_ticks != 0 && view.shown && over_tool_tabs &&
         Contains(view.rect, event.wheel.mouse_x, event.wheel.mouse_y)) {
       MakeMarkdownViewService().ScrollLines(view.id, -vertical_ticks * kWheelScrollRows);
       EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
       return true;
     }
   }
-  if (!context_.current_project_state.overlay.visible &&
-      GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings).has_value()) {
+  if (over_tool_tabs && GroupShowingTool(context_.current_project_state, TabEntry::Kind::Settings).has_value()) {
     const SettingsOverlayViewModel vm =
         RenderViewModelBuilder(context_).BuildSettingsOverlay(layout, settings_view_service_, text_renderer_);
     if (Contains(vm.rect, event.wheel.mouse_x, event.wheel.mouse_y)) {
@@ -607,7 +608,6 @@ bool WorkspaceShell::HandleMouseWheel(const SDL_Event& event) {
     return true;
   }
 
-  const bool over_floating_sidebar = OverFloatingSidebarPanel(layout, event.wheel.mouse_x, event.wheel.mouse_y);
   if (!over_floating_sidebar && MakeTabMouseCoordinator().HandleWheel(event, layout, vertical_ticks)) {
     EnsureRedraw(mark, [this]() { RequestPreparedFrame(); });
     return true;

@@ -28,12 +28,12 @@ constexpr float kBottomPanelTextInset = ui::kGapL;
 constexpr float kBottomPanelTextTopInset = ui::kGapM;
 constexpr float kBottomPanelScrollbarTextReserve = 16.0f;
 
-
+enum class ColumnAt { NearestBoundary, CellUnderPointer };
 
 template <typename Layout>
 std::optional<terminal::TerminalSelectionPoint> CellInPaneLayout(int x, int y, const Layout& panel_layout,
                                                        const std::vector<terminal::TerminalLine>& lines,
-                                                       std::size_t first_row, float char_width) {
+                                                       std::size_t first_row, float char_width, ColumnAt column_at) {
   if (lines.empty() || panel_layout.line_height <= 0.0f || y < panel_layout.text_y ||
       y >= panel_layout.content_rect.y + panel_layout.content_rect.h) {
     return std::nullopt;
@@ -46,8 +46,9 @@ std::optional<terminal::TerminalSelectionPoint> CellInPaneLayout(int x, int y, c
   const std::size_t row = std::min<std::size_t>(first_row + static_cast<std::size_t>(local_row),
                                                 first_row + lines.size() - 1);
   const float local_x = std::max(0.0f, static_cast<float>(x) - panel_layout.text_x);
-  const std::size_t column = static_cast<std::size_t>(
-      std::max(0L, std::lround(local_x / std::max(1.0f, char_width))));
+  const float columns = local_x / std::max(1.0f, char_width);
+  const auto column =
+      static_cast<std::size_t>(column_at == ColumnAt::NearestBoundary ? std::round(columns) : std::floor(columns));
   return terminal::TerminalSelectionPoint{
       .row = row,
       .column = std::min(column, lines[row - first_row].cells.size()),
@@ -344,7 +345,8 @@ std::optional<TerminalLinkHit> WorkspaceShell::TerminalLinkAtPoint(float x, floa
   const std::vector<terminal::TerminalLine>& lines = *lines_ptr;
   const auto position =
       CellInPaneLayout(static_cast<int>(std::lround(x)), static_cast<int>(std::lround(y)),
-                       panel_layout, lines, first_row, terminal_text_renderer_.CharWidth());
+                       panel_layout, lines, first_row, terminal_text_renderer_.CharWidth(),
+                       ColumnAt::CellUnderPointer);
   if (!position.has_value() || position->row < first_row ||
       position->row - first_row >= lines.size()) {
     return std::nullopt;
@@ -615,7 +617,7 @@ WorkspaceShell::TerminalSelectionPointAt(
     return std::nullopt;
   }
   return CellInPaneLayout(x, y, ComputeBottomPanelLogLayout(*layout_state, lines.size()), lines,
-                          first_row, terminal_text_renderer_.CharWidth());
+                          first_row, terminal_text_renderer_.CharWidth(), ColumnAt::NearestBoundary);
 }
 
 std::optional<WorkspaceShell::TerminalSelectionPoint>

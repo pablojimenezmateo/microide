@@ -641,6 +641,18 @@
   static const std::string& CommandFeedbackText(const WorkspaceShell& shell) {
     return shell.context_.current_project_state.panel.feedback.text;
   }
+  static const std::string& ProjectSearchReplaceText(const WorkspaceShell& shell) {
+    return shell.context_.current_project_state.overlay.workflow.project_search.replace_text.text();
+  }
+  static SDL_FRect SearchSidebarFieldRect(WorkspaceShell& shell, ProjectSearchEditField wanted) {
+    const SDL_FRect sidebar = shell.CurrentWorkspaceLayout()->sidebar;
+    for (const auto& field : project_search_panel::SidebarSearchFieldRects(sidebar, shell.ProjectSearchScopeExpanded())) {
+      if (field.field == wanted) {
+        return field.rect;
+      }
+    }
+    return SDL_FRect{};
+  }
   static const std::string& ProjectSearchQuery(const WorkspaceShell& shell) {
     return shell.context_.current_project_state.overlay.workflow.project_search.query.text();
   }

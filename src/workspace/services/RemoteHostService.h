@@ -47,6 +47,8 @@ class RemoteProject;
 
 namespace microide::workspace {
 
+struct CaretReveal;
+
 class RemoteHostService {
  public:
   struct Operations {
@@ -85,7 +87,7 @@ class RemoteHostService {
     std::function<void(std::string_view id, std::string_view label, std::string_view text)>
         show_output;
     std::function<void(const std::filesystem::path& path)> open_file;
-    std::function<void(const std::filesystem::path& path, std::size_t line, std::size_t column)> open_file_at;
+    std::function<bool(const std::filesystem::path&, const CaretReveal&)> open_file_at;
     std::function<std::string(const std::filesystem::path& root)> review_text;
     std::function<void(const std::filesystem::path& root, std::string_view text)> take_review;
     std::function<void(const std::filesystem::path& root)> host_changes_updated;

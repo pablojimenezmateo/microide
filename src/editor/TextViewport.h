@@ -181,6 +181,7 @@ class TextViewport {
   void SetViewportSize(std::size_t visible_lines, std::size_t visible_columns);
   void RevealCaret();
   void SetScrollLine(std::size_t scroll_line);
+  void SetScrollExtent(std::size_t rows, std::size_t columns);
   void ReconcileCaretsWithDocument() { SyncCaretsIfDocumentChangedElsewhere(); }
   void TraceCaretBounds(const char* where) const;
   std::string CaretBoundsFault() const;
@@ -244,7 +245,6 @@ class TextViewport {
                     std::size_t end_line,
                     LineBlob replacement,
                     bool record_undo = true);
-  std::size_t ReplaceAll(std::string_view needle, std::string_view replacement);
   std::optional<std::size_t> ReplaceAllRanges(const std::vector<SelectionRange>& matches,
                                               std::string_view replacement);
 
@@ -814,6 +814,8 @@ class TextViewport {
   std::uint64_t carets_synced_content_revision_ = 0;
   std::size_t scroll_line_ = 0;
   std::size_t horizontal_scroll_ = 0;
+  std::size_t scroll_extent_rows_ = 0;
+  std::size_t scroll_extent_columns_ = 0;
   std::size_t visible_lines_ = 1;
   std::size_t sticky_band_rows_ = 0;
   static constexpr std::size_t kNoPendingCenter = static_cast<std::size_t>(-1);

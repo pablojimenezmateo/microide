@@ -515,7 +515,7 @@ KeyInputCoordinator& WorkspaceShell::MakeKeyInputCoordinator() {
               [](SDL_Keycode key, SDL_Keymod modifiers) {
                 return KeycodeToAscii(key, modifiers);
               },
-          .dismiss_prompt_surface = [this](bool restore_focus) { DismissPromptSurface(restore_focus); },
+          .cancel_prompt_surface = [this]() { CancelPromptSurface(); },
           .confirm_prompt_surface = [this]() { ConfirmPromptSurface(); },
           .execute_action =
               [this](ActionId id, const std::vector<std::string>& args, ActionSource source) {
@@ -622,10 +622,7 @@ KeyInputCoordinator& WorkspaceShell::MakeKeyInputCoordinator() {
           .settings_cancel_value_edit = [this]() { CancelSettingValueEdit(); },
           .settings_picker_move = [this](int delta) { MoveSettingsFontPicker(delta); },
           .active_sidebar_mode = [this]() { return ActiveSidebarMode(); },
-          .activate_overlay_selection =
-              [this]() {
-                ActivateOverlaySelection();
-              },
+          .activate_overlay_selection = [this]() { ActivateOverlaySelection(); },
           .step_recent_editors =
               [this](bool back) {
                 QuickPickState& pick = context_.current_project_state.overlay.workflow.quick_pick;
@@ -680,7 +677,8 @@ KeyInputCoordinator& WorkspaceShell::MakeKeyInputCoordinator() {
           .commit_project_search_edit = [this]() { CommitProjectSearchEdit(); },
           .cancel_project_search_edit = [this]() { CancelProjectSearchEdit(); },
           .replace_all_project_search_matches = [this]() { RequestProjectSearchReplaceAll(); },
-          .open_file = [this](const std::filesystem::path& path) { OpenFile(path); },
+          .open_file_at =
+              [this](const std::filesystem::path& path, const CaretReveal& reveal) { return OpenFileAt(path, reveal); },
           .active_editor_viewport = [this]() { return ActiveEditorViewport(); },
           .seed_buffer_search_from_project_search =
               [this]() { OpenBufferSearchFromProjectSearchResult(); },

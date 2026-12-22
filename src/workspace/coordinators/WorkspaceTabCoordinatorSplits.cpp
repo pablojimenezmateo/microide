@@ -60,6 +60,23 @@ bool TabCoordinator::LoadRestoreView(const DeferredTabHandle& restore, editor::T
   return true;
 }
 
+bool TabCoordinator::RevealInActiveEditor(const CaretReveal& reveal) {
+  EditorTabState* editor_tab = ActiveEditorTab();
+  if (editor_tab == nullptr) {
+    return false;
+  }
+  if (editor_tab->content_pending()) {
+    editor_tab->restore.cursor_line = reveal.line;
+    editor_tab->restore.scroll_line = reveal.line;
+    editor_tab->reveal_on_load = reveal;
+  } else {
+    reveal.ApplyTo(editor_tab->viewport);
+  }
+  operations_.reset_caret_blink();
+  operations_.request_frame();
+  return true;
+}
+
 void TabCoordinator::RetryFailedOpen(const std::filesystem::path& path) {
   const std::filesystem::path normalized = path.lexically_normal();
   DismissEditorBannerForPath(state_, normalized);

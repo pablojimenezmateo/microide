@@ -244,15 +244,12 @@ void PanelMouseCoordinator::PastePrimarySelection() {
 }
 
 void PanelMouseCoordinator::OpenFileAt(const FilePlace& place) {
-  operations_.open_file(place.path);
-  editor::TextViewport* viewport = operations_.active_editor_viewport();
-  if (viewport != nullptr && place.line > 0 && viewport->line_count() > 0) {
-    const std::size_t line = std::min(place.line, viewport->line_count()) - 1;
-    const std::size_t column =
-        place.column > 0
-            ? util::Utf8ByteOffsetForCodepointCount(viewport->lines().LineView(line), place.column - 1)
-            : 0;
-    viewport->JumpCursorTo(line, column);
+  if (place.line > 0) {
+    operations_.open_file_at(place.path, {.line = place.line - 1,
+                                          .column = place.column > 0 ? place.column - 1 : 0,
+                                          .counts = lsp_encoding::PositionEncoding::Utf32});
+  } else {
+    operations_.open_file(place.path);
   }
   state_.surface.focus = FocusTarget::Editor;
 }
@@ -720,7 +717,8 @@ PanelMouseCoordinator& WorkspaceShell::MakePanelMouseCoordinator() {
           .output_channel_entries =
               [this]() { return OutputChannelEntries(context_.current_project_state.panel.output.channel_id); },
           .open_file = [this](const std::filesystem::path& path) { OpenFile(path); },
-          .active_editor_viewport = [this]() { return ActiveEditorViewport(); },
+          .open_file_at =
+              [this](const std::filesystem::path& path, const CaretReveal& reveal) { return OpenFileAt(path, reveal); },
           .current_window_rect = [this]() { return CurrentWindowRect(); },
           .clamp_bottom_panel_height =
               [this](float desired_height, float window_height) {

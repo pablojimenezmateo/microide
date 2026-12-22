@@ -43,14 +43,6 @@ void PathMutationCoordinator::ConfirmPromptSurface(DirtyPathResolution resolutio
   }
 
   const PromptSurfaceState state = context_.prompts.surface;
-  if (state.selected_button == 1) {
-    if (state.action == PromptSurfaceState::Action::DiscardPatchPreview) {
-      services_.patch_apply.CancelPendingDiscard();
-    }
-    prompt_surfaces_.DismissPromptSurface(true);
-    return;
-  }
-
   if (state.kind == PromptSurfaceState::Kind::TextInput) {
     if (state.input.text().empty()) {
       prompt_surfaces_.RefuseInput("Type a name");
@@ -284,10 +276,6 @@ PathMutationCoordinator WorkspaceShell::MakePathMutationCoordinator(EditorTabSer
               [this](editor::TextViewport& viewport) { ApplyEditorPreferences(viewport); },
           .apply_detected_indent_on_open =
               [this](editor::TextViewport& viewport) { ApplyDetectedIndentOnOpen(viewport); },
-          .editor_view_path =
-              [](const TabEntry::EditorTabState& editor_state) {
-                return EditorViewPath(editor_state);
-              },
           .sync_active_editor_tab_metadata = [this]() { SyncActiveEditorTabMetadata(); },
           .build_compare_tab_entry =
               [this](const std::filesystem::path& path, const CompareTabState& compare_state) {

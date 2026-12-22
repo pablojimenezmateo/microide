@@ -4,6 +4,7 @@
 #define PCRE2_CODE_UNIT_WIDTH 8
 #endif
 
+#include <functional>
 #include <pcre2.h>
 
 #include <algorithm>
@@ -206,11 +207,37 @@ class CompiledRegex {
     return true;
   }
 
+  enum class SubstituteVerdict { Replace, Keep, Stop };
+  using SubstituteFilter = std::function<SubstituteVerdict(std::size_t match_start, std::size_t match_end)>;
+
   int SubstituteInto(std::string_view subject,
                      std::string_view replacement,
-                     std::string& out) const {
-    if (!valid()) {
+                     std::string& out,
+                     std::size_t search_from = 0,
+                     const SubstituteFilter& filter = nullptr) const {
+    if (!valid() || search_from > subject.size()) {
       return PCRE2_ERROR_BADOPTION;
+    }
+    std::shared_ptr<pcre2_match_context> context = match_context_;
+    if (filter) {
+      context.reset(pcre2_match_context_copy(match_context_.get()), pcre2_match_context_free);
+      if (context == nullptr) {
+        return PCRE2_ERROR_NOMEMORY;
+      }
+      pcre2_set_substitute_callout(
+          context.get(),
+          [](pcre2_substitute_callout_block* block, void* data) {
+            switch ((*static_cast<const SubstituteFilter*>(data))(block->ovector[0], block->ovector[1])) {
+              case SubstituteVerdict::Replace:
+                return 0;
+              case SubstituteVerdict::Keep:
+                return 1;
+              case SubstituteVerdict::Stop:
+                break;
+            }
+            return -1;
+          },
+          const_cast<SubstituteFilter*>(&filter));
     }
     thread_local std::vector<PCRE2_UCHAR> buffer(256);
     const uint32_t options = PCRE2_SUBSTITUTE_GLOBAL | PCRE2_SUBSTITUTE_EXTENDED |
@@ -221,11 +248,11 @@ class CompiledRegex {
       PCRE2_SIZE out_length = buffer.size();
       const int rc = pcre2_substitute(
           code, reinterpret_cast<PCRE2_SPTR>(subject.data()), subject.size(),
-          0, options, nullptr, match_context_.get(),
+          search_from, options, nullptr, context.get(),
           reinterpret_cast<PCRE2_SPTR>(replacement.data()), replacement.size(), buffer.data(),
           &out_length);
       if (rc == PCRE2_ERROR_NOMEMORY) {
-        buffer.resize(out_length);
+        buffer.resize(std::max<std::size_t>(out_length, buffer.size() * 2));
         continue;
       }
       if (rc < 0) {

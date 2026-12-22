@@ -65,19 +65,6 @@ std::vector<PathMutationCoordinator::DirtyPathTarget> PathMutationCoordinator::D
   return targets;
 }
 
-std::vector<std::size_t> PathMutationCoordinator::DirtyTabIndicesForPath(
-    const std::filesystem::path& path) const {
-  const std::vector<DirtyPathTarget> targets = DirtyPathTargetsForPath(path);
-  std::vector<std::size_t> indices;
-  indices.reserve(targets.size());
-  for (const DirtyPathTarget& target : targets) {
-    if (std::find(indices.begin(), indices.end(), target.tab_index) == indices.end()) {
-      indices.push_back(target.tab_index);
-    }
-  }
-  return indices;
-}
-
 bool PathMutationCoordinator::CompareTabAffectedByPath(
     const TabEntry& tab, const std::filesystem::path& normalized_path) {
   return tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() &&
@@ -91,32 +78,6 @@ bool PathMutationCoordinator::MergeTabAffectedByPath(
           util::PathEqualsOrWithinNormalized(tab.merge->incoming_path, normalized_path) ||
           util::PathEqualsOrWithinNormalized(tab.merge->current_path, normalized_path) ||
           util::PathEqualsOrWithinNormalized(tab.merge->output_path, normalized_path));
-}
-
-std::vector<std::size_t> PathMutationCoordinator::AffectedCompareTabIndices(
-    const std::filesystem::path& path) const {
-  std::vector<std::size_t> indices;
-  const std::filesystem::path normalized_path = util::NormalizedPath(path);
-  const auto& state = CurrentProjectState();
-  for (std::size_t i = 0; i < state.focused_group().open_tabs.size(); ++i) {
-    if (CompareTabAffectedByPath(state.focused_group().open_tabs[i], normalized_path)) {
-      indices.push_back(i);
-    }
-  }
-  return indices;
-}
-
-std::vector<std::size_t> PathMutationCoordinator::AffectedMergeTabIndices(
-    const std::filesystem::path& path) const {
-  std::vector<std::size_t> indices;
-  const std::filesystem::path normalized_path = util::NormalizedPath(path);
-  const auto& state = CurrentProjectState();
-  for (std::size_t i = 0; i < state.focused_group().open_tabs.size(); ++i) {
-    if (MergeTabAffectedByPath(state.focused_group().open_tabs[i], normalized_path)) {
-      indices.push_back(i);
-    }
-  }
-  return indices;
 }
 
 bool PathMutationCoordinator::HasDirtyEditorTabsForPath(const std::filesystem::path& path,
@@ -147,8 +108,7 @@ bool PathMutationCoordinator::ResolveDirtyTabsForPath(
   }
 
   if (resolution == DirtyPathResolution::RequirePrompt) {
-    prompt_surfaces_.ShowDirtyPathPrompt(prompt_kind, DirtyTabIndicesForPath(path),
-                                         dirty_targets.size(), path);
+    prompt_surfaces_.ShowDirtyPathPrompt(prompt_kind, dirty_targets.size(), path);
     return false;
   }
 
@@ -212,12 +172,7 @@ bool PathMutationCoordinator::ResolveDirtyTabsForPath(
       }
       saved_any = true;
 
-      editor_state.restore.path = util::NormalizedPath(viewport->path());
-      editor_state.restore.cursor_line = viewport->cursor_line();
-      editor_state.restore.cursor_column = viewport->cursor_column();
-      editor_state.restore.scroll_line = viewport->scroll_line();
-      editor_state.restore.horizontal_scroll = viewport->horizontal_scroll();
-      editor_state.content = EditorTabState::Content::Ready;
+      editor_state.RememberViewState();
     }
     if (saved_any) {
       state.directory_tree.Refresh();

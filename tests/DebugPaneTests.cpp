@@ -183,8 +183,7 @@ void TestDebugPaneClickFrameNavigates() {
               [&](const WorkspaceLayout&) { return OneSectionBody(state.debug_pane.mode, panel_layout.content_rect); },
           .compute_debug_pane_list_layout =
               [&](const WorkspaceLayout&, DebugPaneMode) { return panel_layout; },
-          .open_file = [&](const std::filesystem::path& p) { opened = p.string(); },
-          .active_editor_viewport = []() -> microide::editor::TextViewport* { return nullptr; },
+          .open_file_at = [&](const std::filesystem::path& p, const microide::workspace::CaretReveal&) { opened = p.string(); return true; },
           .on_debug_frame_focus_changed = [&](int id) { focused_frame = id; },
       });
 
@@ -245,8 +244,7 @@ void TestDebugPaneScrollbarDrags() {
                 rebuild();
                 return panel_layout;
               },
-          .open_file = [&](const std::filesystem::path&) { ++opened_count; },
-          .active_editor_viewport = []() -> microide::editor::TextViewport* { return nullptr; },
+          .open_file_at = [&](const std::filesystem::path&, const microide::workspace::CaretReveal&) { return ++opened_count > 0; },
           .on_debug_frame_focus_changed = [](int) {},
       });
 
@@ -310,8 +308,7 @@ void TestDebugPaneRightClickOpensRowMenus() {
               [&](const WorkspaceLayout&) { return OneSectionBody(clicked_section, panel_layout.content_rect); },
           .compute_debug_pane_list_layout =
               [&](const WorkspaceLayout&, DebugPaneMode) { return panel_layout; },
-          .open_file = [&](const std::filesystem::path&) { ++opened_files; },
-          .active_editor_viewport = []() -> microide::editor::TextViewport* { return nullptr; },
+          .open_file_at = [&](const std::filesystem::path&, const microide::workspace::CaretReveal&) { return ++opened_files > 0; },
           .open_debug_value_context_menu = [&](const SDL_FRect&) { ++value_menus_opened; },
           .open_breakpoint_context_menu =
               [&](const std::filesystem::path& path, std::size_t, const SDL_FRect&) {
@@ -554,8 +551,7 @@ void TestDebugPaneHeaderClickTogglesAndTheWheelScrollsTheSectionUnderThePointer(
                 return list;
               },
           .toggle_debug_pane_section = [&](DebugPaneMode section) { toggled.push_back(section); },
-          .open_file = [](const std::filesystem::path&) {},
-          .active_editor_viewport = []() -> microide::editor::TextViewport* { return nullptr; },
+          .open_file_at = [](const std::filesystem::path&, const microide::workspace::CaretReveal&) { return true; },
       });
 
   const auto press = [&](const SDL_FRect& rect, Uint8 button) {

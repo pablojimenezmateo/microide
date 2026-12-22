@@ -37,11 +37,11 @@ class SignatureHelpAssist {
     bool plugin_has = false;
     SignatureHelpView plugin;
     bool acted = false;
-    bool close_when_empty = false;
+    bool follows_open_hints = false;
     std::uint64_t generation = 0;
   };
 
-  void Request(editor::TextViewport& viewport, bool close_when_empty);
+  void Request(editor::TextViewport& viewport, bool follows_open_hints);
   bool IsTrigger(editor::TextViewport& viewport, char c) const;
   void Resolve(const std::shared_ptr<Merge>& merge, const std::filesystem::path& request_path);
 

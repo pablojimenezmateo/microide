@@ -22,7 +22,7 @@ class CompareInteractionCoordinator {
     std::function<CompareTabState*()> active_compare_tab;
     std::function<MergeTabState*()> active_merge_tab;
     std::function<void(const std::filesystem::path&)> open_file;
-    std::function<editor::TextViewport*()> active_editor_viewport;
+    std::function<bool(const std::filesystem::path&, const CaretReveal&)> open_file_at;
     std::function<void()> reveal_active_compare_selection;
     std::function<void()> request_frame;
     std::function<void(CompareTabState&)> sync_compare_viewport_scroll;

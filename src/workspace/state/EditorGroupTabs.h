@@ -17,6 +17,8 @@ bool GroupShowsText(const EditorGroup& group);
 editor::FoldingModel* GroupFoldingModelPtr(EditorGroup& group);
 
 TabEntry::EditorTabState MakeEditorTabState(const editor::TextViewport& view);
+void ReplaceRebuiltTab(TabEntry& shown, TabEntry rebuilt);
+void RestoreMergeViewState(MergeTabState& rebuilt_merge, const MergeTabState& previous_merge);
 std::filesystem::path EditorViewPath(const TabEntry::EditorTabState& editor_state);
 
 }

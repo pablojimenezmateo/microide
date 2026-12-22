@@ -49,7 +49,6 @@ class DirtyPromptCoordinator {
  private:
   void CompleteSave(std::uint64_t tab_id, bool saved);
   std::optional<std::size_t> FindProjectIndexByRoot(const std::filesystem::path& root) const;
-  bool SaveDirtyTabs(std::span<const std::size_t> tab_indices);
   bool SwitchProjectByRoot(const std::filesystem::path& root);
   void ConfirmCloseTab(const DirtyPromptState& prompt);
   void ConfirmCloseTabs(const DirtyPromptState& prompt);
@@ -57,9 +56,6 @@ class DirtyPromptCoordinator {
   void ConfirmQuit(const DirtyPromptState& prompt);
   void FocusTargetGroup(std::uint64_t tab_id);
   std::optional<std::size_t> ResolveFocusedTabIndexById(std::uint64_t id) const;
-  std::vector<std::size_t> ResolveFocusedTabIndices(
-      const std::vector<std::uint64_t>& ids,
-      const std::vector<std::size_t>& fallback_indices) const;
 
   void RunContinuation(SaveContinuation continuation);
   void CancelContinuation(const SaveContinuation& continuation, std::string_view reason);

@@ -123,14 +123,6 @@ bool SidebarMouseCoordinator::HandleSearchButtonDown(const SDL_Event& event,
     return HandleSearchResultContextMenu(event, layout, local_y);
   }
   const SDL_FPoint point{static_cast<float>(event.button.x), static_cast<float>(event.button.y)};
-  for (const auto& field : project_search_panel::SidebarSearchFieldRects(
-           layout.sidebar, state_.overlay.workflow.project_search.scope_expanded)) {
-    if (field.rect.w > 0.0f && Contains(field.rect, point.x, point.y)) {
-      operations_.begin_project_search_edit(field.field);
-      return true;
-    }
-  }
-
   const struct {
     SDL_FRect rect;
     const std::function<void()>& action;
@@ -169,7 +161,7 @@ bool SidebarMouseCoordinator::HandleSearchButtonDown(const SDL_Event& event,
         static_cast<std::size_t>(line_map[*line_index]);
     const auto& result =
         state_.overlay.workflow.project_search.results[state_.overlay.workflow.project_search.selected_index];
-    operations_.open_file_at_location(state_.root / result.relative_path, result.line, result.column);
+    operations_.open_file_at(state_.root / result.relative_path, {.line = result.line, .column = result.column});
     if (state_.sidebar.temporary) {
       services_.sidebar.RestorePrevious();
     }

@@ -158,6 +158,75 @@ void WorkspaceShell::RenderMergeScrollbars(SDL_Renderer* renderer,
   }
 }
 
+void WorkspaceShell::PaintMergePreview(SDL_Renderer* renderer, const MergeResultInteractionLayout& result,
+                                       const std::pair<std::size_t, compare::MergeChoice>& preview,
+                                       MergeTabState& merge_tab) {
+  static const std::vector<editor::SyntaxTokenKind> kNoTokens;
+  const auto& conflict = MergeVisualConflicts(merge_tab)[preview.first];
+  const std::size_t preview_first_line =
+      merge_tab.conflicts[preview.first].start_line;
+  const std::span<const std::string> preview_lines =
+      EnsureMergePreviewLines(merge_tab, preview.first, preview.second);
+  if (preview_lines.empty()) {
+    return;
+  }
+  const std::size_t preview_height_lines =
+      std::max(preview_lines.size(), conflict.end_line > conflict.start_line
+                                      ? conflict.end_line - conflict.start_line
+                                      : std::size_t{1});
+  const std::optional<SDL_FRect> preview_rect = ComputeVisibleLineRangeRect(
+      result.rect, result.lines, conflict.start_line,
+      conflict.start_line + preview_height_lines);
+  if (!preview_rect.has_value()) {
+    return;
+  }
+  DrawFilledRect(renderer, *preview_rect,
+                 render::BlendColors(theme_.editor_background, theme_.diff_modified, 0.18f));
+  for (std::size_t line = 0; line < preview_lines.size(); ++line) {
+    std::array<char, 20> line_number_buf;
+    const std::size_t content_line = conflict.start_line + line;
+    if (content_line < result.lines.scroll_line) {
+      continue;
+    }
+    const float y =
+        result.lines.first_line_y +
+        static_cast<float>(content_line - result.lines.scroll_line) *
+            result.lines.line_height;
+    if (y >= result.rect.y + result.rect.h) {
+      break;
+    }
+    editor_text_renderer_.DrawStringOn(renderer, result.rect.x, y, theme_.line_number,
+                                theme_.editor_background,
+                                FormatLineNumber(preview_first_line + line + 1,
+                                                 line_number_buf));
+    const std::string& preview_text = preview_lines[line];
+    const editor::LayoutLine preview_layout = editor::TextLayout::BuildVisibleLine(
+        preview_text, merge_tab.horizontal_scroll,
+        result.metrics.visible_columns, merge_tab.result_viewport.tab_size());
+    editor::RowDecorationInput preview_input;
+    preview_input.text_x = result.metrics.text_x;
+    preview_input.y = y;
+    preview_input.char_width = editor_text_renderer_.CharWidth();
+    preview_input.line_height = result.lines.line_height;
+    preview_input.row_visual_start = merge_tab.horizontal_scroll;
+    preview_input.row_visual_end =
+        merge_tab.horizontal_scroll + result.metrics.visible_columns;
+    preview_input.text = preview_text;
+    preview_input.line_length = preview_input.text.size();
+    preview_input.tokens = &kNoTokens;
+    preview_input.plain_color = theme_.text_primary;
+    preview_input.layout = &preview_layout;
+    preview_input.tab_size = merge_tab.result_viewport.tab_size();
+    preview_input.has_background_fill = false;
+    preview_input.text_renderer = &editor_text_renderer_;
+    preview_input.theme = &theme_;
+    editor::DecoratedTextRow& preview_row = merge_incoming_scratch_row_;
+    editor::BuildDecoratedRow(preview_row, preview_input);
+    editor::DecoratedTextGridRenderer().RenderRow(renderer, editor_text_renderer_, preview_row);
+  }
+  DrawRect(renderer, *preview_rect, theme_.accent);
+}
+
 void WorkspaceShell::RenderMergeSurface(SDL_Renderer* renderer,
                                         const SDL_FRect& rect,
                                         MergeTabState& merge_tab_state,
@@ -169,7 +238,6 @@ void WorkspaceShell::RenderMergeSurface(SDL_Renderer* renderer,
   }
 
   util::PerformanceTrace::Scope trace_scope("WorkspaceShell::RenderMergeSurface");
-  static const std::vector<editor::SyntaxTokenKind> kEmptyTokens;
   static const editor::DecoratedTextGridRenderer kDecoratedRowRenderer;
 
   DrawFilledRect(renderer, rect, theme_.editor_background);
@@ -315,6 +383,10 @@ void WorkspaceShell::RenderMergeSurface(SDL_Renderer* renderer,
     input.row_visual_end = side.visual_end;
     input.text = (*side.lines)[line_index];
     input.line_length = input.text.size();
+    thread_local editor::LayoutLine layout;
+    editor::TextLayout::BuildVisibleLineInto(input.text, side.visual_start, side.visual_end - side.visual_start,
+                                             merge_tab->result_viewport.tab_size(), layout);
+    input.layout = &layout;
     input.tokens = &token_window.Tokens(line_index);
     input.plain_color = side.selected ? theme_.text_primary : theme_.text_secondary;
     input.has_background_fill = true;
@@ -421,67 +493,7 @@ void WorkspaceShell::RenderMergeSurface(SDL_Renderer* renderer,
   }
 
   if (preview_choice.has_value() && preview_choice->first < visual_conflicts.size()) {
-    const auto& conflict = visual_conflicts[preview_choice->first];
-    const std::size_t preview_first_line =
-        merge_tab->conflicts[preview_choice->first].start_line;
-    const std::span<const std::string> preview_lines =
-        EnsureMergePreviewLines(*merge_tab, preview_choice->first, preview_choice->second);
-    if (!preview_lines.empty()) {
-      const std::size_t preview_height_lines =
-          std::max(preview_lines.size(), conflict.end_line > conflict.start_line
-                                          ? conflict.end_line - conflict.start_line
-                                          : std::size_t{1});
-      const std::optional<SDL_FRect> preview_rect = ComputeVisibleLineRangeRect(
-          interaction.result.rect, interaction.result.lines, conflict.start_line,
-          conflict.start_line + preview_height_lines);
-      if (preview_rect.has_value()) {
-        DrawFilledRect(renderer, *preview_rect,
-                       render::BlendColors(theme_.editor_background, theme_.diff_modified, 0.18f));
-        for (std::size_t line = 0; line < preview_lines.size(); ++line) {
-          std::array<char, 20> line_number_buf;
-          const std::size_t content_line = conflict.start_line + line;
-          if (content_line < interaction.result.lines.scroll_line) {
-            continue;
-          }
-          const float y =
-              interaction.result.lines.first_line_y +
-              static_cast<float>(content_line - interaction.result.lines.scroll_line) *
-                  interaction.result.lines.line_height;
-          if (y >= interaction.result.rect.y + interaction.result.rect.h) {
-            break;
-          }
-          editor_text_renderer_.DrawStringOn(renderer, interaction.result.rect.x, y, theme_.line_number,
-                                      theme_.editor_background,
-                                      FormatLineNumber(preview_first_line + line + 1,
-                                                       line_number_buf));
-          const std::string& preview_text = preview_lines[line];
-          const editor::LayoutLine preview_layout = editor::TextLayout::BuildVisibleLine(
-              preview_text, merge_tab->horizontal_scroll,
-              interaction.result.metrics.visible_columns, merge_tab->result_viewport.tab_size());
-          editor::RowDecorationInput preview_input;
-          preview_input.text_x = interaction.result.metrics.text_x;
-          preview_input.y = y;
-          preview_input.char_width = editor_text_renderer_.CharWidth();
-          preview_input.line_height = interaction.result.lines.line_height;
-          preview_input.row_visual_start = merge_tab->horizontal_scroll;
-          preview_input.row_visual_end =
-              merge_tab->horizontal_scroll + interaction.result.metrics.visible_columns;
-          preview_input.text = preview_text;
-          preview_input.line_length = preview_input.text.size();
-          preview_input.tokens = &kEmptyTokens;
-          preview_input.plain_color = theme_.text_primary;
-          preview_input.layout = &preview_layout;
-          preview_input.tab_size = merge_tab->result_viewport.tab_size();
-          preview_input.has_background_fill = false;
-          preview_input.text_renderer = &editor_text_renderer_;
-          preview_input.theme = &theme_;
-          editor::DecoratedTextRow& preview_row = merge_incoming_scratch_row_;
-          editor::BuildDecoratedRow(preview_row, preview_input);
-          kDecoratedRowRenderer.RenderRow(renderer, editor_text_renderer_, preview_row);
-        }
-        DrawRect(renderer, *preview_rect, theme_.accent);
-      }
-    }
+    PaintMergePreview(renderer, interaction.result, *preview_choice, *merge_tab);
   }
 
   if (merge_tab->hover_state.has_value() &&

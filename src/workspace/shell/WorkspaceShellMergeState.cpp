@@ -1,3 +1,4 @@
+#include "workspace/MergeWrapRows.h"
 #include "workspace/git/MergeResultValidation.h"
 #include "workspace/shell/WorkspaceShell.h"
 
@@ -88,7 +89,7 @@ std::optional<ParsedGitConflictOutput> ParseGitConflictOutput(const compare::Mer
                                                               std::string_view text) {
   bool saw_conflict_block = false;
 
-  const std::vector<std::string_view> lines = util::SplitOnByte(text, '\n');
+  const std::vector<std::string_view> lines = util::SplitLineViews(text);
   ParsedGitConflictOutput parsed;
   std::vector<ParsedGitConflictSegment> segments;
   std::size_t line_index = 0;
@@ -200,11 +201,7 @@ void ResyncMergeTabViewState(MergeTabState& merge_tab) {
       std::max({MaxVisualColumnsForLines(merge_tab.model.incoming_lines),
                 MaxVisualColumnsForLines(merge_tab.model.current_lines),
                 merge_tab.result_viewport.max_visual_columns()});
-  merge_tab.result_viewport.SetScrollLine(
-      static_cast<std::size_t>(std::max(0, merge_tab.scroll_row)));
-  merge_tab.result_viewport.SetHorizontalScroll(merge_tab.horizontal_scroll);
-  merge_tab.scroll_row = static_cast<int>(merge_tab.result_viewport.scroll_line());
-  merge_tab.horizontal_scroll = merge_tab.result_viewport.horizontal_scroll();
+  ScrollMergePanesTogether(merge_tab);
   if (merge_tab.conflicts.empty()) {
     merge_tab.selected_hunk = 0;
     merge_tab.scroll_row = 0;

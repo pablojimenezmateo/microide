@@ -346,7 +346,6 @@ WorkspaceEventDispatcher WorkspaceShell::Bootstrapper::BuildEventDispatcher() co
               [shell]() {
                 if (ApplyDecodedRasterSizes(shell->surface_texture_cache_, shell->context_)) {
                   shell->RequestPreparedFrame();
-                  shell->RequestPreparedFrame();
                 }
               },
           .consume_lsp_callbacks =
@@ -934,11 +933,7 @@ void WorkspaceShell::Bootstrapper::WireDebug() const {
           .queue_editor_hover_refresh = [shell]() { shell->QueueEditorHoverRefresh(); },
           .focus_source_location =
               [shell](const std::filesystem::path& path, std::size_t line) {
-                shell->OpenFile(path);
-                if (editor::TextViewport* viewport = shell->ActiveEditorViewport();
-                    viewport != nullptr) {
-                  viewport->JumpCursorTo(line, 0);
-                }
+                (void)shell->OpenFileAt(path, {.line = line});
                 shell->context_.current_project_state.surface.focus = FocusTarget::Editor;
                 shell->RequestPreparedFrame();
               },
@@ -1217,25 +1212,8 @@ void WorkspaceShell::Bootstrapper::WireAssist() const {
               },
           .navigation =
               {
-                  .open_file_in_new_tab =
-                      [shell](const std::filesystem::path& path) { return shell->OpenFileInNewTab(path); },
-                  .open_file_then =
-                      [shell](const std::filesystem::path& path, std::function<void()> then) {
-                        if (shell->glue_->remote_host_service != nullptr &&
-                            shell->glue_->remote_host_service->OpenWhenFetched(
-                                path, [shell, then](const std::filesystem::path& fetched) {
-                                  if (shell->OpenFileInNewTab(fetched)) {
-                                    then();
-                                  }
-                                })) {
-                          return true;
-                        }
-                        if (!shell->OpenFileInNewTab(path)) {
-                          return false;
-                        }
-                        then();
-                        return true;
-                      },
+                  .open_file_at = [shell](const std::filesystem::path& path,
+                                          const CaretReveal& reveal) { return shell->OpenFileAt(path, reveal); },
                   .show_listing = [shell](std::string_view channel_id) { shell->ShowOutputChannel(channel_id); },
                   .render_listing =
                       [shell](reference_listing::Request request,
@@ -1289,11 +1267,9 @@ void WorkspaceShell::Bootstrapper::WirePluginRuntime() const {
               return false;
             }
             if (request.line > 0) {
-              const std::size_t target_line = request.line - 1;
-              const std::size_t target_column = request.column > 0 ? request.column - 1 : 0;
-              if (editor::TextViewport* viewport = shell->ActiveEditorViewport(); viewport != nullptr) {
-                viewport->JumpCursorTo(target_line, target_column);
-              }
+              (void)shell->MakeEditorTabService().RevealInActiveEditor(
+                  {.line = static_cast<std::size_t>(request.line - 1),
+                   .column = request.column > 0 ? static_cast<std::size_t>(request.column - 1) : 0});
             }
             return true;
           },
@@ -1314,7 +1290,7 @@ void WorkspaceShell::Bootstrapper::WirePluginRuntime() const {
           [shell](const std::filesystem::path& path) -> std::shared_ptr<const plugin::LiveBufferText> {
             const editor::TextViewport* viewport = shell->ActiveEditableViewport();
             if (viewport == nullptr || !util::SameAsNormalizedPath(viewport->path(), path)) {
-              viewport = OpenEditorViewOfPath(shell->context_.current_project_state.editor_groups,
+              viewport = LiveBufferViewOfPath(shell->context_.current_project_state.editor_groups,
                                               path.lexically_normal());
             }
             return viewport != nullptr && !viewport->is_placeholder()

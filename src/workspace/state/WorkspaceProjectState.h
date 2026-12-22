@@ -707,6 +707,11 @@ inline void RenameTabsOnDocument(std::vector<EditorGroup>& groups,
   return nullptr;
 }
 
+[[nodiscard]] inline editor::TextViewport* LiveBufferViewOfPath(std::vector<EditorGroup>& groups,
+                                                                const std::filesystem::path& normalized_path) {
+  return const_cast<editor::TextViewport*>(LiveBufferViewOfPath(std::as_const(groups), normalized_path));
+}
+
 [[nodiscard]] inline bool AnotherBufferHoldsPath(const std::vector<EditorGroup>& groups,
                                                  const std::filesystem::path& normalized_path,
                                                  const editor::TextViewport& document) {

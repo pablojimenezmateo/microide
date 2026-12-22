@@ -119,7 +119,11 @@ Language servers themselves are contributed by Lua plugins (`plugins/*-lsp/`) vi
   colors. The absolute-positioned overlay is cleared on any edit.
 - **Non-blocking didOpen on tab activate.** `WorkspaceTabCoordinator::Activate`
   must not call `DidOpen/DidChange/EnsureLspDocumentOpen` synchronously
-  (enforced by `CheckLspDidOpenIsNonBlocking`).
+  (enforced by `CheckLspDidOpenIsNonBlocking`). `LspService::OpenShownDocument` opens the
+  document in front after each presented frame, however it came to the front (a switch, a
+  close, a move between panes, the end of a load), so no path has to ask for it.
+- **A loading tab has no document.** Its buffer is empty under the file's real path until the
+  read lands; `LspClientForViewport` answers no client for it, so the server never opens it empty.
 - **Do not rename** `SendMessageImmediate` (a `tsan.supp` entry targets it by
   mangled symbol) or the five didOpen-guard methods scanned by
   `CheckLspDidOpenIsNonBlocking`.

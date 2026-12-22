@@ -37,7 +37,7 @@ editor::TextViewport* WorkspaceEditService::ResolveOpenViewport(
   if (active != nullptr && util::SameAsNormalizedPath(active->path(), normalized)) {
     return active;
   }
-  return OpenEditorViewOfPath(context_->current_project_state.editor_groups, normalized);
+  return LiveBufferViewOfPath(context_->current_project_state.editor_groups, normalized);
 }
 
 bool WorkspaceEditService::ApplyBatch(editor::TextViewport& viewport, const EditBatch& batch,
@@ -74,9 +74,8 @@ void WorkspaceEditService::MarkFoldsDirty(const editor::TextViewport& edited) {
   for (auto& group : context_->current_project_state.editor_groups) {
     for (auto& tab : group.open_tabs) {
       if (tab.kind == TabEntry::Kind::Editor && tab.editor_state.has_value() &&
-          &tab.editor_state->viewport == &edited && tab.editor_state->folding_model) {
+          tab.editor_state->viewport.SharesDocumentWith(edited) && tab.editor_state->folding_model) {
         tab.editor_state->folding_model->MarkDirty();
-        return;
       }
     }
   }
@@ -273,7 +272,7 @@ void WorkspaceEditService::ApplyRename(const std::string& new_name,
     if (!affected_seen.insert(normalized.generic_string()).second) {
       continue;
     }
-    if (OpenEditorViewOfPath(context_->current_project_state.editor_groups, normalized) == nullptr) {
+    if (!IsOpen(normalized)) {
       ++closed_count;
     }
     affected.push_back(std::move(normalized));
@@ -320,11 +319,11 @@ void WorkspaceEditService::CommitPendingRename() {
   std::size_t saved = 0;
   for (auto& group : state.editor_groups) {
     for (auto& tab : group.open_tabs) {
-      if (tab.kind != TabEntry::Kind::Editor || !tab.editor_state.has_value() ||
-          tab.editor_state->content_pending()) {
+      editor::TextViewport* const loaded = LoadedBufferViewOf(tab);
+      if (loaded == nullptr) {
         continue;
       }
-      editor::TextViewport& viewport = tab.editor_state->viewport;
+      editor::TextViewport& viewport = *loaded;
       if (!viewport.dirty() || affected.count(util::NormalizedPath(viewport.path()).generic_string()) == 0) {
         continue;
       }
@@ -354,7 +353,7 @@ void WorkspaceEditService::CommitPendingRename() {
 }
 
 bool WorkspaceEditService::IsOpen(const std::filesystem::path& normalized) const {
-  return OpenEditorViewOfPath(context_->current_project_state.editor_groups, normalized) != nullptr;
+  return ResolveOpenViewport(normalized) != nullptr;
 }
 
 std::vector<ClosedFileEditBucket> WorkspaceEditService::PrepareClosedFileBuckets(

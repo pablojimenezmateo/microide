@@ -5906,31 +5906,6 @@ void TestColorschemeChangeRequestsRepaint() {
          "an unknown colorscheme name must leave the active theme alone");
 }
 
-void TestWorkspaceShellTabSwitchDefersLspHydration() {
-  TemporaryDirectory temp_dir;
-  const std::filesystem::path root = temp_dir.path() / "project";
-  const std::filesystem::path left = root / "alpha.cpp";
-  const std::filesystem::path right = root / "beta.cpp";
-  WriteFile(left, "int alpha() { return 1; }\n");
-  WriteFile(right, "int beta() { return 2; }\n");
-
-  WorkspaceShell shell;
-  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
-  WorkspaceShellTestAccess::OpenSingleEditorTab(shell, left);
-  WorkspaceShellTestAccess::OpenSingleEditorTab(shell, right);
-  WorkspaceShellTestAccess::OnFramePresented(shell);
-  Expect(!WorkspaceShellTestAccess::HasPendingLspBufferOpen(shell),
-         "opening editor files should not leave LSP hydration pending");
-
-  WorkspaceShellTestAccess::ActivateTab(shell, 1);
-  Expect(WorkspaceShellTestAccess::HasPendingLspBufferOpen(shell),
-         "activating a different tab must schedule (not synchronously run) LSP hydration");
-
-  WorkspaceShellTestAccess::OnFramePresented(shell);
-  Expect(!WorkspaceShellTestAccess::HasPendingLspBufferOpen(shell),
-         "the post-present drain must consume the scheduled LSP hydration");
-}
-
 void TestWorkspaceShellSettingsKeepSelectionVisibleScrollsToRow() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -6554,8 +6529,6 @@ void RegisterWorkspaceShellChromeTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellTreeContextMenuHoverMatchesTheRowBuilder);
   AddTest(tests, "WorkspaceShell/SameNameTabsShowTheirParentFolder",
           TestWorkspaceShellSameNameTabsShowTheirParentFolder);
-  AddTest(tests, "WorkspaceShell/TabSwitchDefersLspHydration",
-          TestWorkspaceShellTabSwitchDefersLspHydration);
   AddTest(tests, "WorkspaceShell/SettingsKeepSelectionVisibleScrollsToRow",
           TestWorkspaceShellSettingsKeepSelectionVisibleScrollsToRow);
   AddTest(tests, "WorkspaceShell/EditorClickHonorsHorizontalScroll",

@@ -33,8 +33,6 @@ SidebarMouseCoordinator& WorkspaceShell::MakeSidebarMouseCoordinator() {
       },
       SidebarMouseCoordinator::Operations{
           .active_sidebar_mode = [this]() { return ActiveSidebarMode(); },
-          .begin_project_search_edit =
-              [this](ProjectSearchEditField field) { BeginProjectSearchEdit(field); },
           .commit_project_search_edit = [this]() { CommitProjectSearchEdit(); },
           .toggle_project_search_pattern_mode = [this]() { ToggleProjectSearchPatternMode(); },
           .cycle_project_search_case_mode = [this]() { CycleProjectSearchCaseMode(); },
@@ -47,10 +45,8 @@ SidebarMouseCoordinator& WorkspaceShell::MakeSidebarMouseCoordinator() {
               [this](const SDL_FRect& rect, std::size_t count) {
                 return ComputeProjectSearchSidebarListLayout(rect, count);
               },
-          .open_file_at_location =
-              [this](const std::filesystem::path& path, std::size_t line, std::size_t column) {
-                OpenFileAtLocation(path, line, column);
-              },
+          .open_file_at =
+              [this](const std::filesystem::path& path, const CaretReveal& reveal) { return OpenFileAt(path, reveal); },
           .seed_buffer_search_from_project_search =
               [this]() { OpenBufferSearchFromProjectSearchResult(); },
           .git_changes_header = [this](const SDL_FRect& rect) { return GitChangesHeader(rect); },

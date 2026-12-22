@@ -57,6 +57,15 @@ std::size_t MergeTotalVisualRowCount(const MergeTabState& merge_tab) {
   return std::max({MergeSourceVisualRowCount(merge_tab), result_rows, std::size_t{1}});
 }
 
+void ScrollMergePanesTogether(MergeTabState& merge_tab) {
+  editor::TextViewport& result = merge_tab.result_viewport;
+  result.SetScrollExtent(MergeSourceVisualRowCount(merge_tab), merge_tab.max_visual_columns);
+  result.SetScrollLine(static_cast<std::size_t>(std::max(0, merge_tab.scroll_row)));
+  result.SetHorizontalScroll(merge_tab.horizontal_scroll);
+  merge_tab.scroll_row = static_cast<int>(result.scroll_line());
+  merge_tab.horizontal_scroll = result.horizontal_scroll();
+}
+
 std::size_t MergeSourceVisualRowForLine(const MergeTabState& merge_tab, std::size_t line) {
   return merge_tab.wrap_layout.FirstRowForUnit(line);
 }

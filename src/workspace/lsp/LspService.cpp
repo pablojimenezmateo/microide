@@ -52,6 +52,11 @@ const editor::TextViewport* FindOpenEditorViewport(const ProjectWorkspaceState& 
   return OpenEditorViewOfPath(state.editor_groups, *normalized_ptr);
 }
 
+bool StillLoading(const ProjectWorkspaceState& state, const editor::TextViewport& viewport) {
+  const EditorTabState* const shown = state.focused_group().active_editor();
+  return shown != nullptr && &shown->viewport == &viewport && shown->content_pending();
+}
+
 editor::SyntaxTokenKind SyntaxKindForSemanticType(std::string_view type) {
   if (type == "keyword" || type == "modifier") return editor::SyntaxTokenKind::Keyword;
   if (type == "type" || type == "class" || type == "struct" || type == "interface" ||
@@ -427,7 +432,7 @@ std::size_t LspService::NotifyWatchedFileChanges(
 
 LspClient* LspService::LspClientForViewport(const editor::TextViewport& viewport,
                                             std::string* language_id) {
-  if (project::notes::IsNote(viewport.path()) ||
+  if (project::notes::IsNote(viewport.path()) || StillLoading(CurrentProjectState(), viewport) ||
       (operations_.get_setting_value && !LspMasterEnabled(operations_.get_setting_value))) {
     if (language_id != nullptr) {
       language_id->clear();
@@ -489,32 +494,21 @@ void LspService::EnsureLspDocumentOpen(const editor::TextViewport& viewport, Lsp
   RequestLspCodeLenses(viewport, client);
 }
 
-void LspService::ScheduleBufferOpen(const std::filesystem::path& path) {
-  std::filesystem::path normalized = path.lexically_normal();
-  if (normalized.empty()) {
+void LspService::OpenShownDocument() {
+  const editor::TextViewport* const viewport =
+      operations_.active_editable_viewport ? operations_.active_editable_viewport() : nullptr;
+  if (viewport == nullptr || viewport->path().empty()) {
     return;
   }
-  pending_buffer_open_ = std::move(normalized);
-}
-
-bool LspService::ConsumeDeferredBufferOpen() {
-  if (!pending_buffer_open_.has_value()) {
-    return false;
-  }
-  const std::filesystem::path path = std::move(*pending_buffer_open_);
-  pending_buffer_open_.reset();
-  editor::TextViewport* viewport =
-      operations_.active_editable_viewport ? operations_.active_editable_viewport() : nullptr;
-  if (viewport == nullptr || !util::SameAsNormalizedPath(viewport->path(), path)) {
-    return false;
-  }
   std::string language_id;
-  LspClient* client = LspClientForViewport(*viewport, &language_id);
-  if (client == nullptr) {
-    return false;
+  LspClient* const client = LspClientForViewport(*viewport, &language_id);
+  if (client == nullptr ||
+      (opened_shown_document_.client == client && opened_shown_document_.document == viewport->document_identity() &&
+       opened_shown_document_.path == viewport->path())) {
+    return;
   }
   EnsureLspDocumentOpen(*viewport, *client, language_id);
-  return true;
+  opened_shown_document_ = {.document = viewport->document_identity(), .path = viewport->path(), .client = client};
 }
 
 void LspService::PublishLspDiagnostics(ProjectWorkspaceState& state, std::string uri,
@@ -1132,6 +1126,7 @@ void LspService::SyncLspForBufferChange(const editor::TextViewport& viewport,
 
 void LspService::ForgetDocument(const std::string& uri) {
   synced_content_revision_.erase(uri);
+  opened_shown_document_ = {};
 }
 
 void LspService::SyncLspForActiveEditableLastChange() {

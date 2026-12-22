@@ -551,17 +551,4 @@ std::size_t WorkspaceShell::CountOpenBufferViews(const std::filesystem::path& pa
   return count;
 }
 
-std::unordered_map<std::string, std::size_t> WorkspaceShell::OpenBufferViewCounts() const {
-  std::unordered_map<std::string, std::size_t> counts;
-  for (const EditorGroup& group : context_.current_project_state.editor_groups) {
-    for (const TabEntry& tab : group.open_tabs) {
-      const std::optional<std::filesystem::path> view = OpenBufferViewPath(tab);
-      if (view.has_value()) {
-        ++counts[view->generic_string()];
-      }
-    }
-  }
-  return counts;
-}
-
 }

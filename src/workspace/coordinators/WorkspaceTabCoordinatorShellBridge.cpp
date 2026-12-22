@@ -60,11 +60,6 @@ TabCoordinator WorkspaceShell::MakeTabCoordinator() {
               [this](const std::filesystem::path& path) { NotifyPluginBufferSave(path); },
           .notify_plugin_buffer_open =
               [this](const std::filesystem::path& path) { NotifyPluginBufferOpen(path); },
-          .schedule_lsp_buffer_open =
-              [this](const std::filesystem::path& path) {
-                lsp_service_.ScheduleBufferOpen(path);
-                RequestPreparedFrame();
-              },
           .notify_lsp_buffer_close =
               [this](const std::filesystem::path& path) {
                 NotifyLspBufferClose(path);
@@ -82,7 +77,6 @@ TabCoordinator WorkspaceShell::MakeTabCoordinator() {
               },
           .count_open_buffer_views =
               [this](const std::filesystem::path& path) { return CountOpenBufferViews(path); },
-          .open_buffer_view_counts = [this]() { return OpenBufferViewCounts(); },
           .prepare_editor_view_for_save =
               [this](const std::filesystem::path& path,
                      editor::TextViewport& viewport,
@@ -382,9 +376,15 @@ void WorkspaceShell::ApplyAsyncFileRead(project::FileReadService::Completion com
         editor_state.content = TabEntry::EditorTabState::Content::Deferred;
         return;
       }
-      const std::filesystem::path path = completion.path;
+      const std::filesystem::path path = editor_state.restore.path.lexically_normal();
+      const bool renamed = path != completion.path.lexically_normal();
       if (!completion.ok()) {
         editor_state.content = TabEntry::EditorTabState::Content::Failed;
+        if (renamed) {
+          MakeEditorTabService().RetryFailedOpen(path);
+          RequestPreparedFrame();
+          return;
+        }
         const std::string name = path.empty() ? std::string("file") : path.filename().string();
         std::string reason = completion.status == project::FileReadService::Status::TooLarge
                                  ? "Cannot open " + name + ": file is too large"
@@ -402,6 +402,9 @@ void WorkspaceShell::ApplyAsyncFileRead(project::FileReadService::Completion com
         editor_state.viewport.TraceBufferIo("editor-adopt");
       } else {
         editor_state.viewport = std::move(loaded);
+        if (renamed) {
+          editor_state.viewport.SetPath(path);
+        }
         editor_state.viewport.TraceBufferIo("editor-load");
       }
       ApplyEditorPreferences(editor_state.viewport);
@@ -412,7 +415,6 @@ void WorkspaceShell::ApplyAsyncFileRead(project::FileReadService::Completion com
                              &tab == &group.active_tab();
       if (is_active) {
         SyncActiveEditorTabMetadata();
-        lsp_service_.ScheduleBufferOpen(path);
       }
       ShareLoadedBufferWithWaitingTabs(path, editor_state.viewport);
       RequestPreparedFrame();
@@ -769,15 +771,6 @@ std::string WorkspaceShell::TabTooltipLabel(std::size_t group_index, std::size_t
   return label;
 }
 
-std::vector<std::size_t> WorkspaceShell::DirtyEditorTabIndices() const {
-  return const_cast<WorkspaceShell*>(this)->MakeEditorTabService().DirtyIndices();
-}
-
-std::vector<std::size_t> WorkspaceShell::DirtyEditorTabIndicesForProject(
-    std::size_t project_index) const {
-  return const_cast<WorkspaceShell*>(this)->MakeEditorTabService().DirtyIndicesForProject(project_index);
-}
-
 bool WorkspaceShell::HasDirtyEditorTabForProject(std::size_t project_index) const {
   return const_cast<WorkspaceShell*>(this)->MakeEditorTabService().HasDirtyTabForProject(
       project_index);
@@ -880,27 +873,13 @@ void WorkspaceShell::OpenFile(const std::filesystem::path& path) {
   (void)OpenFileInNewTab(path);
 }
 
-void WorkspaceShell::OpenFileAtLocation(const std::filesystem::path& path,
-                                        std::size_t line,
-                                        std::size_t column) {
-  const std::filesystem::path normalized_path = MakeEditorTabService().PathOfOpenFile(path);
-  OpenFile(path);
-
-  editor::TextViewport* viewport = ActiveEditorViewport();
-  if (viewport == nullptr || !util::SameAsNormalizedPath(viewport->path(), normalized_path)) {
-    for (std::size_t i = 0; i < context_.current_project_state.focused_group().open_tabs.size(); ++i) {
-      const auto& tab = context_.current_project_state.focused_group().open_tabs[i];
-      if (tab.kind == TabEntry::Kind::Editor && tab.path == normalized_path) {
-        ActivateTab(i);
-        viewport = ActiveEditorViewport();
-        break;
-      }
-    }
+bool WorkspaceShell::OpenFileAt(const std::filesystem::path& path, const CaretReveal& reveal) {
+  if (glue_->remote_host_service != nullptr &&
+      glue_->remote_host_service->OpenWhenFetched(
+          path, [this, reveal](const std::filesystem::path& fetched) { (void)OpenFileAt(fetched, reveal); })) {
+    return true;
   }
-
-  if (viewport != nullptr && util::SameAsNormalizedPath(viewport->path(), normalized_path)) {
-    viewport->JumpCursorTo(line, column);
-  }
+  return OpenFileInNewTab(path) && MakeEditorTabService().RevealInActiveEditor(reveal);
 }
 
 }

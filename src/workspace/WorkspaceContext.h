@@ -69,6 +69,16 @@ struct WorkspaceContext {
     return index < project_catalog.entries.size() ? project_catalog.entries[index].get() : nullptr;
   }
 
+  template <typename Visit>
+  void ForEachProject(Visit&& visit) {
+    visit(current_project_state);
+    for (const auto& entry : project_catalog.entries) {
+      if (entry != nullptr) {
+        visit(*entry);
+      }
+    }
+  }
+
   ProjectWorkspaceState* ProjectStateForRoot(const std::filesystem::path& root) {
     if (!current_project_state.root.empty() && current_project_state.root == root) {
       return &current_project_state;

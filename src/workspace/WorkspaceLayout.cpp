@@ -1423,4 +1423,13 @@ bool operator==(const WorkspaceLayout& lhs, const WorkspaceLayout& rhs) noexcept
          lhs.panel_maximized == rhs.panel_maximized;
 }
 
+std::optional<std::size_t> EditorGroupRectsLayout::GroupWithSurfaceAt(float x, float y) const {
+  for (std::size_t i = 0; i < groups.size(); ++i) {
+    if (Contains(groups[i].editor_surface, x, y)) {
+      return i;
+    }
+  }
+  return std::nullopt;
+}
+
 }

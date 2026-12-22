@@ -245,21 +245,15 @@ void WorkspaceShell::RegisterLifecycleWakeEvents() {
   lsp_event_type_ = register_wake("lsp");
   lsp_service_.SetWakeChannel(lsp_event_type_);
   assist_service_.background_results().SetWakeChannel(lsp_event_type_);
-  lsp_service_.EnsureProjectLspManager(context_.current_project_state).SetWakeChannel(lsp_event_type_);
-  for (const auto& entry : context_.project_catalog.entries) {
-    if (entry != nullptr) {
-      lsp_service_.EnsureProjectLspManager(*entry).SetWakeChannel(lsp_event_type_);
-    }
-  }
+  context_.ForEachProject([this](ProjectWorkspaceState& project) {
+    lsp_service_.EnsureProjectLspManager(project).SetWakeChannel(lsp_event_type_);
+  });
 
   dap_event_type_ = register_wake("dap");
   debug_service_.SetWakeChannel(dap_event_type_);
-  EnsureProjectDapManager(context_.current_project_state).SetWakeChannel(dap_event_type_);
-  for (const auto& entry : context_.project_catalog.entries) {
-    if (entry != nullptr) {
-      EnsureProjectDapManager(*entry).SetWakeChannel(dap_event_type_);
-    }
-  }
+  context_.ForEachProject([this](ProjectWorkspaceState& project) {
+    EnsureProjectDapManager(project).SetWakeChannel(dap_event_type_);
+  });
 
   plugin_thread_event_type_ = register_wake("plugin-thread");
   plugin_runtime_.SetPluginThreadEventType(plugin_thread_event_type_);

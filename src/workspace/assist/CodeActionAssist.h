@@ -42,6 +42,7 @@ class CodeActionAssist {
     std::vector<CodeActionSessionItem> lsp_items;
     std::vector<CodeActionSessionItem> plugin_items;
     std::uint64_t generation = 0;
+    bool listed = false;
   };
 
   static std::vector<CodeActionSessionItem> TransformPluginCodeActions(

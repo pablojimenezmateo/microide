@@ -106,8 +106,8 @@ DebugPaneMouseCoordinator& WorkspaceShell::MakeDebugPaneMouseCoordinator() {
               },
           .toggle_debug_pane_section =
               [this](DebugPaneMode section) { MakeDebugPaneService().ToggleSection(section); },
-          .open_file = [this](const std::filesystem::path& path) { OpenFile(path); },
-          .active_editor_viewport = [this]() { return ActiveEditorViewport(); },
+          .open_file_at =
+              [this](const std::filesystem::path& path, const CaretReveal& reveal) { return OpenFileAt(path, reveal); },
           .on_debug_frame_focus_changed =
               [this](int frame_id) { debug_service_.FocusFrame(frame_id); },
           .on_debug_thread_focus_changed =

@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -30,13 +31,11 @@ class TabCoordinator {
     std::function<void(const std::filesystem::path&)> invalidate_editor_blame_path;
     std::function<void(const std::filesystem::path&)> notify_plugin_buffer_save;
     std::function<void(const std::filesystem::path&)> notify_plugin_buffer_open;
-    std::function<void(const std::filesystem::path&)> schedule_lsp_buffer_open;
     std::function<void(const std::filesystem::path&)> notify_lsp_buffer_close;
     std::function<void(const editor::TextViewport&, std::size_t, std::size_t)>
         notify_lsp_buffer_reloaded;
     std::function<void(const std::filesystem::path&, const editor::ReloadLineMap&)> follow_breakpoints_through_reload;
     std::function<std::size_t(const std::filesystem::path&)> count_open_buffer_views;
-    std::function<std::unordered_map<std::string, std::size_t>()> open_buffer_view_counts;
     std::function<SavePreparation(const std::filesystem::path&,
                                   editor::TextViewport&,
                                   std::string*,
@@ -85,8 +84,6 @@ class TabCoordinator {
                       const std::filesystem::path& path, std::string* error);
   bool IsDirty(std::size_t index) const;
   bool CloseWouldDiscardEdits(std::size_t index) const;
-  std::vector<std::size_t> DirtyIndices() const;
-  std::vector<std::size_t> DirtyIndicesForProject(std::size_t project_index) const;
   bool HasDirtyTabForProject(std::size_t project_index) const;
   static bool ProjectHasDirtyTab(const ProjectCatalogState& catalog,
                                  const ProjectWorkspaceState& current_project,
@@ -192,6 +189,8 @@ class TabCoordinator {
                                                   std::string* error_message) const;
   bool ReopenActive();
   void RetryFailedOpen(const std::filesystem::path& path);
+  void CloseTabsById(std::span<const std::uint64_t> ids);
+  bool RevealInActiveEditor(const CaretReveal& reveal);
 
 
  private:

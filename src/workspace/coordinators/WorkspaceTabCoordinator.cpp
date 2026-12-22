@@ -99,12 +99,6 @@ void TabCoordinator::Activate(std::size_t index) {
   auto& tab = state_.focused_group().open_tabs[index];
   (void)LoadEditorTabForActivation(tab);
   SyncActiveEditorTabMetadata();
-  const editor::TextViewport* active_vp =
-      (tab.kind == TabEntry::Kind::Editor && tab.editor_state.has_value())
-          ? &tab.editor_state->viewport
-          : nullptr;
-  const std::filesystem::path active_vp_path =
-      active_vp != nullptr ? active_vp->path().lexically_normal() : std::filesystem::path{};
   if (tab.kind == TabEntry::Kind::Compare) {
     operations_.reveal_active_compare_selection();
   } else if (tab.kind == TabEntry::Kind::Merge) {
@@ -116,10 +110,6 @@ void TabCoordinator::Activate(std::size_t index) {
   operations_.ensure_active_tab_visible();
   state_.surface.focus = FocusTarget::Editor;
   operations_.reset_caret_blink();
-  if (tab.kind == TabEntry::Kind::Editor && !active_vp_path.empty() &&
-      operations_.schedule_lsp_buffer_open) {
-    operations_.schedule_lsp_buffer_open(active_vp_path);
-  }
   operations_.request_frame();
 }
 
@@ -139,11 +129,7 @@ void TabCoordinator::SyncActiveEditorTab() {
     tab.title = TabTitleForPath(tab.path, tab.untitled_number);
     return;
   }
-  editor_state.restore.path = editor_state.viewport.path().lexically_normal();
-  editor_state.restore.cursor_line = editor_state.viewport.cursor_line();
-  editor_state.restore.cursor_column = editor_state.viewport.cursor_column();
-  editor_state.restore.scroll_line = editor_state.viewport.scroll_line();
-  editor_state.restore.horizontal_scroll = editor_state.viewport.horizontal_scroll();
+  editor_state.RememberViewState();
   if (state_.focused_group().active_tab_index < state_.focused_group().open_tabs.size() &&
       &tab == &state_.focused_group().active_tab()) {
     SyncActiveEditorTabMetadata();

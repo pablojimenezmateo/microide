@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "workspace/services/EditorTabService.h"
@@ -36,7 +37,6 @@ class PathMutationCoordinator {
     std::function<void()> request_frame;
     std::function<void(editor::TextViewport&)> apply_editor_preferences;
     std::function<void(editor::TextViewport&)> apply_detected_indent_on_open;
-    std::function<std::filesystem::path(const TabEntry::EditorTabState&)> editor_view_path;
     std::function<void()> sync_active_editor_tab_metadata;
     std::function<std::optional<TabEntry>(const std::filesystem::path&, const CompareTabState&)>
         build_compare_tab_entry;
@@ -78,24 +78,28 @@ class PathMutationCoordinator {
     std::size_t tab_index = 0;
   };
 
-  enum class SpecialTabRetargetOutcome {
+  enum class TabRetargetOutcome {
     Unaffected,
     Retargeted,
     MustClose,
   };
 
   std::vector<DirtyPathTarget> DirtyPathTargetsForPath(const std::filesystem::path& path) const;
-  std::vector<std::size_t> DirtyTabIndicesForPath(const std::filesystem::path& path) const;
-  std::vector<std::size_t> AffectedCompareTabIndices(const std::filesystem::path& path) const;
-  std::vector<std::size_t> AffectedMergeTabIndices(const std::filesystem::path& path) const;
   static bool CompareTabAffectedByPath(const TabEntry& tab,
                                        const std::filesystem::path& normalized_path);
   static bool MergeTabAffectedByPath(const TabEntry& tab,
                                      const std::filesystem::path& normalized_path);
-  SpecialTabRetargetOutcome RetargetSpecialTabForRename(TabEntry& tab,
+  TabRetargetOutcome RetargetSpecialTabForRename(TabEntry& tab,
                                                         const std::filesystem::path& old_path,
                                                         const std::filesystem::path& new_path,
                                                         bool preserve_unsaved_state);
+  using ReopenedViews = std::unordered_map<std::string, editor::TextViewport>;
+  const editor::TextViewport* ReopenedView(ReopenedViews& views, const std::filesystem::path& path) const;
+  TabRetargetOutcome RetargetEditorTabForRename(TabEntry& tab,
+                                                const std::filesystem::path& old_path,
+                                                const std::filesystem::path& new_path,
+                                                bool preserve_unsaved_state,
+                                                ReopenedViews& reopened) const;
   bool ResolveDirtyTabsForPath(const std::filesystem::path& path,
                                DirtyPromptState::Kind prompt_kind,
                                DirtyPathResolution resolution);

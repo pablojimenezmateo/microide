@@ -209,10 +209,6 @@ std::optional<TabEntry> PersistenceCoordinator::RestoreMergeTab(
           : std::min(persisted_tab.merge_selected_hunk, merge_state.conflicts.size() - 1);
   merge_state.scroll_row = ScrollRowFromSession(persisted_tab.merge_scroll_row);
   merge_state.horizontal_scroll = persisted_tab.merge_horizontal_scroll;
-  merge_state.result_viewport.SetScrollLine(
-      static_cast<std::size_t>(std::max(0, merge_state.scroll_row)));
-  merge_state.result_viewport.SetHorizontalScroll(merge_state.horizontal_scroll);
-  merge_state.scroll_row = static_cast<int>(merge_state.result_viewport.scroll_line());
   return merge_tab;
 }
 

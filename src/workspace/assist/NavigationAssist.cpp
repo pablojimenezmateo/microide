@@ -145,27 +145,9 @@ void NavigationAssist::NavigateToLspLocation(const LspClient::Location& location
   if (!path.has_value()) {
     return;
   }
-  OpenThen(*path, [this, location, encoding]() {
-    if (editor::TextViewport* active = host_.ops().active_editor_viewport(); active != nullptr) {
-      const std::size_t target_line =
-          static_cast<std::size_t>(std::max(location.range.start.line, 0));
-      active->JumpCursorTo(
-          target_line,
-          LspPositionToByteColumn(*active, target_line, location.range.start.character, encoding));
-      host_.ops().reset_caret_blink();
-      host_.ops().request_frame();
-    }
-  });
-}
-
-void NavigationAssist::OpenThen(const std::filesystem::path& path, std::function<void()> then) {
-  if (port_.open_file_then) {
-    (void)port_.open_file_then(path, std::move(then));
-    return;
-  }
-  if (port_.open_file_in_new_tab(path)) {
-    then();
-  }
+  (void)port_.open_file_at(*path, {.line = static_cast<std::size_t>(std::max(location.range.start.line, 0)),
+                                   .column = static_cast<std::size_t>(std::max(location.range.start.character, 0)),
+                                   .counts = encoding});
 }
 
 bool NavigationAssist::GoToLspNavigation(LspNavigationKind kind, std::string* error_message) {
@@ -451,14 +433,8 @@ void NavigationAssist::NavigateToPluginLocation(const plugin::PluginHost::Locati
   if (location.path.empty()) {
     return;
   }
-  OpenThen(location.path, [this, location]() {
-    if (editor::TextViewport* active = host_.ops().active_editor_viewport(); active != nullptr) {
-      active->JumpCursorTo(location.line > 0 ? location.line - 1 : 0,
-                           location.column > 0 ? location.column - 1 : 0);
-      host_.ops().reset_caret_blink();
-      host_.ops().request_frame();
-    }
-  });
+  (void)port_.open_file_at(location.path, {.line = location.line > 0 ? static_cast<std::size_t>(location.line - 1) : 0,
+                                           .column = location.column > 0 ? static_cast<std::size_t>(location.column - 1) : 0});
 }
 
 reference_listing::Entry NavigationAssist::ReferenceEntry(const std::filesystem::path& path,

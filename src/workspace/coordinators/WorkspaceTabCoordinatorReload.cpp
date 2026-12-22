@@ -161,12 +161,8 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
                                   editor_state.viewport.visible_columns());
     restored_view.ApplyRestoredViewState(cursor_line, cursor_column, scroll_line, horizontal_scroll, selection);
     editor_state.viewport = std::move(restored_view);
-    editor_state.restore.path = normalized_path;
-    editor_state.restore.cursor_line = editor_state.viewport.cursor_line();
-    editor_state.restore.cursor_column = editor_state.viewport.cursor_column();
-    editor_state.restore.scroll_line = editor_state.viewport.scroll_line();
-    editor_state.restore.horizontal_scroll = editor_state.viewport.horizontal_scroll();
-    editor_state.content = EditorTabState::Content::Ready;
+    editor_state.GoToAwaitedPlace();
+    editor_state.RememberViewState();
     editor_state.folding_model->Clear();
     editor_state.restore.collapsed_fold_openers = std::move(collapsed_fold_openers);
     if (active_in_focused_group) {

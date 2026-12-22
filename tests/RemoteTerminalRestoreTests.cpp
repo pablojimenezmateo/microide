@@ -1053,6 +1053,8 @@ void TestABuildThatFinishedWhileClosedReattachesWithItsOutput() {
            "its terminal starts");
     build = session.host_identity().handle;
     session.SendBytes("sleep 1; echo DONE-$((5*5)); exit\n");
+    Expect(PumpUntil(shell, [&] { return ScreenText(session).find("echo DONE-") != std::string::npos; }),
+           "the host has the command");
     shell.Shutdown();
   }
   Expect(WaitUntil(

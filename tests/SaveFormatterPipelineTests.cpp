@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "support/SoftwareCanvas.h"
 
 #include "platform/ProcessLauncher.h"
 #include "workspace/CompareInput.h"
@@ -114,6 +115,46 @@ void TestACompareTabSaveDefersItsFormatter() {
          "the completion applies the formatter's output and writes, got: " + ReadFile(file));
   Expect(!WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport.dirty(),
          "and the right side is clean");
+}
+
+void TestARefreshOfTheDiffKeepsItsTabAndItsSave() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path file = root / "main.txt";
+  WriteFile(file, "one\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "base", "base");
+  WriteFile(file, "hello world\n");
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::OpenWorkingTreeComparison(shell, file, "HEAD", "HEAD"), "the diff opens");
+  const auto settle_diff = [&] {
+    SoftwareCanvas canvas(1280, 720);
+    shell.Render(canvas.renderer(), 1280, 720);
+    WorkspaceShellTestAccess::FlushPendingFileReads(shell);
+  };
+  settle_diff();
+  const std::size_t index = WorkspaceShellTestAccess::ActiveTabIndex(shell);
+  Expect(!WorkspaceShellTestAccess::ActiveCompare(shell).load_pending, "and loads");
+  const std::uint64_t tab_id = WorkspaceShellTestAccess::OpenTabs(shell)[index].stable_id;
+  Expect(tab_id != 0, "the tab in use has an id");
+  auto& right_view = WorkspaceShellTestAccess::ActiveCompare(shell).right_viewport;
+  WorkspaceShellTestAccess::RegisterFormatterForTesting(shell, std::string(right_view.language_id()),
+                                                        UppercasingFormatter());
+  right_view.MoveCursorTo(0, 0, false);
+  right_view.InsertText("x");
+  Expect(WorkspaceShellTestAccess::SaveTabDeferred(shell, index), "the save starts");
+
+  WorkspaceShellTestAccess::MarkCompareTabsStaleForPath(shell, file);
+  settle_diff();
+  Expect(!WorkspaceShellTestAccess::ActiveCompare(shell).refresh_owed, "the diff is refreshed while the formatter runs");
+  Expect(WorkspaceShellTestAccess::OpenTabs(shell)[index].stable_id == tab_id, "it is still the same tab");
+
+  WorkspaceShellTestAccess::FlushPendingSaveFormatters(shell);
+  WorkspaceShellTestAccess::DrainSaveFormatterCompletions(shell);
+  WorkspaceShellTestAccess::SettleFileWrites(shell);
+  Expect(ReadFile(file) == "xHELLO world\n", "and its save is written, got: " + ReadFile(file));
 }
 
 void TestDeferredSaveDropsTheFormatterWhenTheBufferChanged() {
@@ -254,6 +295,23 @@ void TestSaveThenCloseWaitsForTheWriteWithoutBlocking() {
          "the completion writes the formatted buffer, got: " + ReadFile(file));
   Expect(WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell) == 0,
          "and only then does the tab close");
+}
+
+void TestSaveThenCloseKeepsTextTypedWhileItWrites() {
+  TemporaryDirectory temp_dir;
+  WorkspaceShell shell;
+  const std::filesystem::path file = OpenOneFileProject(shell, temp_dir, "hello world\n");
+  WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("x");
+  Expect(WorkspaceShellTestAccess::BeginSaveThenCloseTab(shell, 0), "save-then-close starts");
+  WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("y");
+
+  WorkspaceShellTestAccess::SettleFileWrites(shell);
+
+  Expect(ReadFile(file) == "xhello world\n", "the write holds the text of the save, got: " + ReadFile(file));
+  Expect(WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell) == 1, "the tab with newer text stays open");
+  Expect(WorkspaceShellTestAccess::ActiveEditor(shell).dirty() &&
+             WorkspaceShellTestAccess::ActiveEditor(shell).lines().LineView(0) == "xyhello world",
+         "with the text that is not on disk yet");
 }
 
 void TestSaveThenCloseIsImmediateWithoutAFormatter() {
@@ -606,12 +664,16 @@ void RegisterSaveFormatterPipelineTests(std::vector<TestCase>& tests) {
           TestARefusedSaveCancelsTheRename);
   AddTest(tests, "SaveFormatterPipeline/SaveThenCloseWaitsForTheWriteWithoutBlocking",
           TestSaveThenCloseWaitsForTheWriteWithoutBlocking);
+  AddTest(tests, "SaveFormatterPipeline/SaveThenCloseKeepsTextTypedWhileItWrites",
+          TestSaveThenCloseKeepsTextTypedWhileItWrites);
   AddTest(tests, "SaveFormatterPipeline/SaveThenCloseIsImmediateWithoutAFormatter",
           TestSaveThenCloseIsImmediateWithoutAFormatter);
   AddTest(tests, "SaveFormatterPipeline/ABlockingSaveDoesNotCloseAnotherTabUnderItself",
           TestABlockingSaveDoesNotCloseAnotherTabUnderItself);
   AddTest(tests, "SaveFormatterPipeline/DeferredSaveAppliesTheFormatterWhenItReturns",
           TestDeferredSaveAppliesTheFormatterWhenItReturns);
+  AddTest(tests, "SaveFormatterPipeline/ARefreshOfTheDiffKeepsItsTabAndItsSave",
+          TestARefreshOfTheDiffKeepsItsTabAndItsSave);
   AddTest(tests, "SaveFormatterPipeline/ACompareTabSaveDefersItsFormatter",
           TestACompareTabSaveDefersItsFormatter);
   AddTest(tests, "SaveFormatterPipeline/DeferredSaveDropsTheFormatterWhenTheBufferChanged",

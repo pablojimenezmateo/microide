@@ -3,6 +3,7 @@
 #include "util/PerformanceCounters.h"
 #include "util/PerformanceTrace.h"
 
+#include <limits>
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -48,66 +49,76 @@ std::string BuildWholeBufferContent(const editor::TextViewport& viewport) {
   return content;
 }
 
-std::size_t WholeBufferOffset(const editor::TextBuffer& lines, const editor::TextPosition& position) {
-  std::size_t offset = 0;
-  for (std::size_t i = 0; i < position.line; ++i) {
-    offset += lines.LineLength(i) + 1;
-  }
-  return offset + position.column;
-}
+class AscendingBufferOffsets {
+ public:
+  explicit AscendingBufferOffsets(const editor::TextBuffer& lines) : lines_(lines) {}
 
-bool ReplaceMatchesInScope(editor::TextViewport& viewport,
-                           const editor::SelectionRange& scope,
-                           const std::vector<editor::SelectionRange>& matches,
-                           std::string_view replacement,
-                           const util::CompiledRegex* pattern) {
-  if (matches.empty()) {
-    return true;
-  }
-  const editor::TextBuffer& lines = viewport.lines();
-  const std::string content = BuildWholeBufferContent(viewport);
-  const std::size_t scope_begin = WholeBufferOffset(lines, scope.start);
-  const std::size_t scope_end = WholeBufferOffset(lines, scope.end);
-  std::string rebuilt;
-  std::size_t copied_to = scope_begin;
-  for (const editor::SelectionRange& match : matches) {
-    const std::size_t begin = WholeBufferOffset(lines, match.start);
-    const std::size_t end = WholeBufferOffset(lines, match.end);
-    rebuilt.append(content, copied_to, begin - copied_to);
-    if (pattern != nullptr) {
-      const std::optional<std::string> expanded = pattern->ExpandMatchAt(content, begin, replacement);
-      if (!expanded.has_value()) {
-        return false;
-      }
-      rebuilt.append(*expanded);
-    } else {
-      rebuilt.append(replacement);
+  std::size_t Of(const editor::TextPosition& position) {
+    for (; line_ < position.line; ++line_) {
+      line_start_ += lines_.LineLength(line_) + 1;
     }
-    copied_to = end;
+    return line_start_ + position.column;
   }
-  rebuilt.append(content, copied_to, scope_end - copied_to);
-  return viewport.ReplaceRange(scope, rebuilt);
-}
 
-void ApplyBufferRegexReplaceAll(editor::TextViewport& viewport,
-                                const std::string& query,
-                                std::string_view replacement,
-                                bool case_sensitive) {
-  if (query.empty()) {
+ private:
+  const editor::TextBuffer& lines_;
+  std::size_t line_ = 0;
+  std::size_t line_start_ = 0;
+};
+
+void ReplaceLiteralMatchesInScope(editor::TextViewport& viewport,
+                                  const editor::SelectionRange& scope,
+                                  const std::vector<editor::SelectionRange>& matches,
+                                  std::string_view replacement) {
+  if (matches.empty()) {
     return;
   }
-  const util::CompiledRegex pattern = CompileBufferSearchRegex(query, case_sensitive);
+  AscendingBufferOffsets offsets(viewport.lines());
+  const std::string content = BuildWholeBufferContent(viewport);
+  std::string rebuilt;
+  std::size_t copied_to = offsets.Of(scope.start);
+  for (const editor::SelectionRange& match : matches) {
+    const std::size_t begin = offsets.Of(match.start);
+    rebuilt.append(content, copied_to, begin - copied_to);
+    rebuilt.append(replacement);
+    copied_to = offsets.Of(match.end);
+  }
+  rebuilt.append(content, copied_to, offsets.Of(scope.end) - copied_to);
+  viewport.ReplaceRange(scope, rebuilt);
+}
+
+void ReplaceAllRegexMatches(editor::TextViewport& viewport,
+                            const std::string& query,
+                            std::string_view replacement,
+                            const BufferSearchOptions& options) {
+  const util::CompiledRegex pattern = CompileBufferSearchRegex(query, options.case_sensitive);
   if (!pattern.valid()) {
     return;
   }
-  const editor::SelectionRange whole = WholeDocumentRange(viewport);
+  const editor::SelectionRange range = options.scope.value_or(WholeDocumentRange(viewport));
   const std::string content = BuildWholeBufferContent(viewport);
+  AscendingBufferOffsets offsets(viewport.lines());
+  const std::size_t begin = offsets.Of(range.start);
+  const std::size_t end = offsets.Of(range.end);
+  bool replaced = false;
+  using Verdict = util::CompiledRegex::SubstituteVerdict;
   std::string rebuilt;
-  const int rc = pattern.SubstituteInto(content, replacement, rebuilt);
-  if (rc <= 0) {
+  const int result = pattern.SubstituteInto(
+      content, replacement, rebuilt, begin, [&](std::size_t match_start, std::size_t match_end) {
+        if (match_end > end) {
+          return Verdict::Stop;
+        }
+        if (options.whole_word && !util::SearchMatchStandsAlone(content, match_start, match_end)) {
+          return Verdict::Keep;
+        }
+        replaced = true;
+        return Verdict::Replace;
+      });
+  if (result < 0 || !replaced) {
     return;
   }
-  viewport.ReplaceRange(whole, rebuilt);
+  const std::size_t after_range = content.size() - end;
+  viewport.ReplaceRange(range, std::string_view(rebuilt).substr(begin, rebuilt.size() - begin - after_range));
 }
 
 }
@@ -218,7 +229,8 @@ void WorkspaceShell::RefreshBufferSearch(bool reveal) {
                             incremental.viewport == static_cast<const void*>(viewport) &&
                             incremental.document == viewport->document_identity() &&
                             incremental.content_revision == content_revision &&
-                            !incremental.query.empty() && query_extends;
+                            !incremental.query.empty() && query_extends &&
+                            buffer_search.matches.size() < kMaxBufferSearchMatches;
     const bool same_search_before_an_edit =
         incremental.valid && options_unchanged && !find_scope.has_value() &&
         incremental.viewport == static_cast<const void*>(viewport) &&
@@ -273,7 +285,6 @@ void WorkspaceShell::RefreshBufferSearch(bool reveal) {
     }
   }
   ResetOverlayScroll();
-  RequestPreparedFrame();
   RequestPreparedFrame();
 }
 
@@ -377,7 +388,7 @@ void WorkspaceShell::ReplaceCurrentBufferSearchMatch() {
     }
     const std::string content = BuildWholeBufferContent(*viewport);
     const std::optional<std::string> expanded = pattern.ExpandMatchAt(
-        content, WholeBufferOffset(viewport->lines(), match.start), buffer_search.replace_text.text());
+        content, AscendingBufferOffsets(viewport->lines()).Of(match.start), buffer_search.replace_text.text());
     if (!expanded.has_value()) {
       return;
     }
@@ -416,46 +427,21 @@ void WorkspaceShell::ReplaceAllBufferSearchMatches() {
     return;
   }
   buffer_search.preserve_temporarily_expanded_folds = true;
-  if (buffer_search.scope.has_value()) {
-    const util::CompiledRegex pattern =
-        buffer_search.regex ? CompileBufferSearchRegex(buffer_search.query.text(), buffer_search.match_case)
-                            : util::CompiledRegex{};
-    if (!buffer_search.regex || pattern.valid()) {
-      (void)ReplaceMatchesInScope(*viewport, buffer_search.scope->range, buffer_search.matches,
-                                  buffer_search.replace_text.text(),
-                                  buffer_search.regex ? &pattern : nullptr);
-    }
+  const std::string& query = buffer_search.query.text();
+  const std::string& replacement = buffer_search.replace_text.text();
+  BufferSearchOptions options = OptionsOf(buffer_search);
+  options.max_matches = std::numeric_limits<std::size_t>::max();
+  if (buffer_search.regex) {
+    ReplaceAllRegexMatches(*viewport, query, replacement, options);
   } else {
-    if (buffer_search.regex) {
-      ApplyBufferRegexReplaceAll(*viewport, buffer_search.query.text(),
-                                 buffer_search.replace_text.text(), buffer_search.match_case);
+    const std::vector<editor::SelectionRange> matches = FindLiteralSearchMatches(viewport->lines(), query, options);
+    if (options.scope.has_value()) {
+      ReplaceLiteralMatchesInScope(*viewport, *options.scope, matches, replacement);
     } else {
-      const auto& incremental = buffer_search.incremental;
-      const bool matches_fresh =
-          incremental.valid && incremental.viewport == static_cast<const void*>(viewport) &&
-          incremental.content_revision == viewport->content_revision() &&
-          incremental.query == buffer_search.query.text() &&
-          incremental.match_case == buffer_search.match_case &&
-          incremental.whole_word == buffer_search.whole_word &&
-          buffer_search.matches.size() < kMaxBufferSearchMatches;
-      const bool applied =
-          matches_fresh &&
-          viewport->ReplaceAllRanges(buffer_search.matches, buffer_search.replace_text.text())
-              .has_value();
-      if (!applied) {
-        if (buffer_search.match_case || buffer_search.whole_word) {
-          const auto rescanned = FindLiteralSearchMatches(viewport->lines(),
-                                                          buffer_search.query.text(),
-                                                          OptionsOf(buffer_search));
-          viewport->ReplaceAllRanges(rescanned, buffer_search.replace_text.text());
-        } else {
-          viewport->ReplaceAll(buffer_search.query.text(), buffer_search.replace_text.text());
-        }
-      }
+      (void)viewport->ReplaceAllRanges(matches, replacement);
     }
   }
   RefreshBufferSearch();
-  RequestPreparedFrame();
 }
 
 void WorkspaceShell::RevealBufferSearchMatch(const editor::SelectionRange& match) {

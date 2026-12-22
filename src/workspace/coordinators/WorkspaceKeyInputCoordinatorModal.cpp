@@ -169,7 +169,7 @@ bool KeyInputCoordinator::HandlePromptSurfaceKeyDown(const SDL_KeyboardEvent& ev
     }
     switch (event.key) {
       case SDLK_ESCAPE:
-        operations_.dismiss_prompt_surface(true);
+        operations_.cancel_prompt_surface();
         return true;
       case SDLK_RETURN:
       case SDLK_KP_ENTER:
@@ -199,7 +199,7 @@ bool KeyInputCoordinator::HandlePromptSurfaceKeyDown(const SDL_KeyboardEvent& ev
 
   switch (event.key) {
     case SDLK_ESCAPE:
-      operations_.dismiss_prompt_surface(true);
+      operations_.cancel_prompt_surface();
       return true;
     case SDLK_LEFT:
       prompts_.surface.selected_button = std::max(0, prompts_.surface.selected_button - 1);

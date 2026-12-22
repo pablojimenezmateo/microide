@@ -274,6 +274,8 @@ struct EditorGroupRectsLayout {
   util::InlineVector<EditorGroupRects, kMaxEditorGroups> groups;
   util::InlineVector<EditorSplitDividerRect, kMaxEditorGroups - 1> dividers;
   SDL_FRect area{};
+
+  std::optional<std::size_t> GroupWithSurfaceAt(float x, float y) const;
 };
 
 inline constexpr float kWorkspaceMinEditorPaneWidth = 120.0f;
