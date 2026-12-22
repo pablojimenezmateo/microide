@@ -497,6 +497,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/remote/MirrorLock.cpp
   src/project/remote/MirrorStore.cpp
   src/project/remote/FileVersionHistory.cpp
+  src/project/remote/HostChangeList.cpp
   src/project/remote/MirrorObjects.cpp
   src/project/remote/MirrorSyncEngine.cpp
   src/project/remote/MirrorRoutingWriteGate.cpp

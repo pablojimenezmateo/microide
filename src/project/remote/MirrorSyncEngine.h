@@ -16,11 +16,11 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <unordered_map>
 #include <vector>
 
 #include "project/PendingPaths.h"
 #include "project/remote/FileVersionHistory.h"
+#include "project/remote/HostChangeList.h"
 #include "project/remote/HostUnreadablePaths.h"
 #include "project/remote/MirrorObjects.h"
 #include "project/remote/MirrorStore.h"
@@ -77,6 +77,7 @@ class MirrorSyncEngine {
 
   struct Status {
     bool syncing = false;
+    bool applying_host_changes = false;
     bool synced_once = false;
     std::string error;
     std::size_t files = 0;
@@ -99,20 +100,8 @@ class MirrorSyncEngine {
     std::size_t host_changes = 0;
     std::size_t host_changed_files = 0;
     std::uint64_t pending_revision = 0;
-  };
 
-  struct HostChange {
-    enum class Kind { Added, Modified, Deleted };
-    std::string path;
-    Kind kind = Kind::Modified;
-    std::optional<util::ContentHash> previous;
-    std::uint64_t sequence = 0;
-  };
-  static constexpr std::size_t kMaxHostChanges = 2000;
-  struct HostChangeTally {
-    std::size_t files = 0;
-    bool more = false;
-    std::uint64_t through = 0;
+    bool Busy() const { return syncing || applying_host_changes; }
   };
 
   struct Callbacks {
@@ -172,7 +161,7 @@ class MirrorSyncEngine {
   void ApproveHeldDeletes();
   void KeepHeldDeletes();
   std::vector<HostChange> HostChanges() const;
-  HostChangeTally HostChangesSince(std::uint64_t sequence) const;
+  HostChangeList::Tally HostChangesSince(std::uint64_t sequence) const;
   void ClearHostChanges();
   void FetchPreviousCopy(std::string path, HostCopyDone done);
   std::vector<FileVersionHistory::Version> FileVersions(std::string_view path) const;
@@ -225,6 +214,7 @@ class MirrorSyncEngine {
   void PublishHeldDeletes();
   void SetError(std::string error);
   void SetSyncing(bool syncing);
+  void PostHostChange(std::function<void()> apply);
   void NoteUnreadable(const std::string& path, std::string_view reason);
   void NoteHostUnreadable(const std::string& path);
   void HoldAnEditHereWhileTheHostCannotRead(const std::string& path);
@@ -330,9 +320,7 @@ class MirrorSyncEngine {
   std::optional<std::chrono::steady_clock::time_point> repository_moved_at_;
   std::deque<SetAside> set_aside_;
   std::uint64_t set_aside_serial_ = 0;
-  std::unordered_map<std::string, HostChange> host_changes_;
-  std::uint64_t host_change_sequence_ = 0;
-  std::uint64_t evicted_host_change_sequence_ = 0;
+  HostChangeList host_changes_;
   FileVersionHistory history_;
   bool history_unsaved_ = false;
   bool state_save_queued_ = false;
@@ -341,7 +329,7 @@ class MirrorSyncEngine {
   std::map<std::string, std::uint64_t, std::less<>> removed_on_host_;
   HostUnreadablePaths host_unreadable_;
   bool rescan_owed_ = false;
-  std::atomic<std::size_t> watch_deltas_queued_{0};
+  std::atomic<std::size_t> host_changes_queued_{0};
   std::atomic<bool> sync_requested_{false};
   std::atomic<bool> local_rescan_requested_{false};
   std::atomic<bool> loading_{false};

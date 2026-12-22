@@ -455,7 +455,7 @@ void RemoteHostService::PublishHostChanges(const std::filesystem::path& tree, Pr
       (entry.host_changes_announced.has_value() && now - *entry.host_changes_announced < kAnnounceEvery)) {
     return;
   }
-  const remote::MirrorSyncEngine::HostChangeTally tally =
+  const remote::HostChangeList::Tally tally =
       entry.project->engine().HostChangesSince(entry.announced_host_change_sequence);
   if (tally.files == 0) {
     return;
@@ -687,11 +687,11 @@ std::vector<plugin::PluginHost::SidebarItem> RemoteHostService::HostChangeRows(
     return rows;
   }
   remote::MirrorSyncEngine& engine = it->second.project->engine();
-  using Kind = remote::MirrorSyncEngine::HostChange::Kind;
+  using Kind = remote::HostChange::Kind;
   using ContentState = remote::MirrorSyncEngine::ContentState;
-  const std::vector<remote::MirrorSyncEngine::HostChange> changes = engine.HostChanges();
+  const std::vector<remote::HostChange> changes = engine.HostChanges();
   rows.reserve(changes.size());
-  for (const remote::MirrorSyncEngine::HostChange& change : changes) {
+  for (const remote::HostChange& change : changes) {
     plugin::PluginHost::SidebarItem row;
     row.label = change.path;
     row.id = change.path;
@@ -728,11 +728,11 @@ bool RemoteHostService::OpenHostChange(const std::filesystem::path& root, const 
   if (it == projects_.end()) {
     return false;
   }
-  using Kind = remote::MirrorSyncEngine::HostChange::Kind;
+  using Kind = remote::HostChange::Kind;
   remote::MirrorSyncEngine& engine = it->second.project->engine();
   std::optional<Kind> kind;
   bool has_previous = false;
-  for (const remote::MirrorSyncEngine::HostChange& change : engine.HostChanges()) {
+  for (const remote::HostChange& change : engine.HostChanges()) {
     if (change.path == relative) {
       kind = change.kind;
       has_previous = change.previous.has_value();

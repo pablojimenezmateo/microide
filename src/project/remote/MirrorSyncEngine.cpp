@@ -960,14 +960,13 @@ void MirrorSyncEngine::KeepHeldDeletes() {
 }
 
 void MirrorSyncEngine::ApproveHeldDeletes() {
-  queue_.Post([this]() {
+  PostHostChange([this]() {
     const std::vector<std::string> deletes(held_deletes_.begin(), held_deletes_.end());
     held_deletes_.clear();
     PublishHeldDeletes();
     DeleteNow(deletes, false);
     ListPending();
     Save();
-    Changed();
   });
 }
 
@@ -978,69 +977,23 @@ void MirrorSyncEngine::RecordHostChange(const std::string& path, HostChange::Kin
     history_.Record(path, *previous, static_cast<std::uint64_t>(WallClockNowNs() / 1'000'000'000));
     history_unsaved_ = true;
   }
-  auto [it, inserted] = host_changes_.try_emplace(path);
-  HostChange& change = it->second;
-  if (inserted) {
-    change.path = path;
-    change.previous = previous;
-    change.kind = kind;
-  } else {
-    if (change.kind == HostChange::Kind::Added && kind == HostChange::Kind::Deleted) {
-      host_changes_.erase(it);
-      ++status_.host_changes;
-      status_.host_changed_files = host_changes_.size();
-      return;
-    }
-    change.kind = change.kind == HostChange::Kind::Deleted && kind == HostChange::Kind::Added
-                      ? HostChange::Kind::Modified
-                      : (change.kind == HostChange::Kind::Added ? change.kind : kind);
-  }
-  change.sequence = ++host_change_sequence_;
-  ++status_.host_changes;
-  if (host_changes_.size() > kMaxHostChanges) {
-    auto oldest = host_changes_.begin();
-    for (auto candidate = host_changes_.begin(); candidate != host_changes_.end(); ++candidate) {
-      if (candidate->second.sequence < oldest->second.sequence) {
-        oldest = candidate;
-      }
-    }
-    evicted_host_change_sequence_ = std::max(evicted_host_change_sequence_, oldest->second.sequence);
-    host_changes_.erase(oldest);
-  }
-  status_.host_changed_files = host_changes_.size();
+  host_changes_.Record(path, kind, previous);
 }
 
-MirrorSyncEngine::HostChangeTally MirrorSyncEngine::HostChangesSince(std::uint64_t sequence) const {
+HostChangeList::Tally MirrorSyncEngine::HostChangesSince(std::uint64_t sequence) const {
   std::lock_guard lock(mutex_);
-  HostChangeTally tally{.more = evicted_host_change_sequence_ > sequence, .through = host_change_sequence_};
-  for (const auto& [path, change] : host_changes_) {
-    (void)path;
-    tally.files += change.sequence > sequence ? 1 : 0;
-  }
-  return tally;
+  return host_changes_.Since(sequence);
 }
 
-std::vector<MirrorSyncEngine::HostChange> MirrorSyncEngine::HostChanges() const {
-  std::vector<HostChange> changes;
-  {
-    std::lock_guard lock(mutex_);
-    changes.reserve(host_changes_.size());
-    for (const auto& [path, change] : host_changes_) {
-      (void)path;
-      changes.push_back(change);
-    }
-  }
-  std::sort(changes.begin(), changes.end(),
-            [](const HostChange& a, const HostChange& b) { return a.sequence > b.sequence; });
-  return changes;
+std::vector<HostChange> MirrorSyncEngine::HostChanges() const {
+  std::lock_guard lock(mutex_);
+  return host_changes_.NewestFirst();
 }
 
 void MirrorSyncEngine::ClearHostChanges() {
   {
     std::lock_guard lock(mutex_);
-    host_changes_.clear();
-    status_.host_changes = 0;
-    status_.host_changed_files = 0;
+    host_changes_.Clear();
   }
   Changed();
 }
@@ -1054,9 +1007,7 @@ void MirrorSyncEngine::FetchPreviousCopy(std::string path, HostCopyDone done) {
     std::optional<util::ContentHash> previous;
     {
       std::lock_guard lock(mutex_);
-      if (const auto it = host_changes_.find(path); it != host_changes_.end()) {
-        previous = it->second.previous;
-      }
+      previous = host_changes_.PreviousOf(path);
     }
     if (!previous.has_value()) {
       done(std::nullopt, path + " had no earlier version here");
@@ -1105,8 +1056,11 @@ MirrorSyncEngine::Status MirrorSyncEngine::status() const {
   {
     std::lock_guard lock(mutex_);
     status = status_;
+    status.host_changes = host_changes_.recorded();
+    status.host_changed_files = host_changes_.files();
   }
   status.syncing = status.syncing || sync_requested_.load(std::memory_order_acquire);
+  status.applying_host_changes = host_changes_queued_.load(std::memory_order_acquire) > 0;
   return status;
 }
 
@@ -1186,7 +1140,7 @@ void MirrorSyncEngine::Save() {
     state_save_queued_ = false;
     constexpr auto kMaxStateSaveDeferral = std::chrono::seconds(2);
     const auto now = std::chrono::steady_clock::now();
-    if ((pull_pipelines_ > 0 || watch_deltas_queued_.load(std::memory_order_acquire) > 0) &&
+    if ((pull_pipelines_ > 0 || host_changes_queued_.load(std::memory_order_acquire) > 0) &&
         (!state_save_deferred_ || now - state_save_deferred_since_ < kMaxStateSaveDeferral)) {
       if (!state_save_deferred_) {
         state_save_deferred_ = true;
@@ -1201,7 +1155,7 @@ void MirrorSyncEngine::Save() {
 
 void MirrorSyncEngine::SaveDeferredIfIdle() {
   if (state_save_deferred_ && pull_pipelines_ == 0 &&
-      watch_deltas_queued_.load(std::memory_order_acquire) == 0) {
+      host_changes_queued_.load(std::memory_order_acquire) == 0) {
     Save();
   }
 }
@@ -1660,16 +1614,20 @@ std::function<void(RemoteWorkspace::WatchDelta)> MirrorSyncEngine::WatchSink() {
   };
 }
 
+void MirrorSyncEngine::PostHostChange(std::function<void()> apply) {
+  host_changes_queued_.fetch_add(1, std::memory_order_acq_rel);
+  queue_.Post([this, apply = std::move(apply)]() {
+    apply();
+    const bool last = host_changes_queued_.fetch_sub(1, std::memory_order_acq_rel) == 1;
+    SaveDeferredIfIdle();
+    if (last) {
+      Changed();
+    }
+  });
+}
+
 void MirrorSyncEngine::ApplyWatchDelta(RemoteWorkspace::WatchDelta delta) {
-  watch_deltas_queued_.fetch_add(1, std::memory_order_acq_rel);
-  queue_.Post([this, delta = std::move(delta)]() mutable {
-    struct CountedOut {
-      MirrorSyncEngine* engine;
-      ~CountedOut() {
-        engine->watch_deltas_queued_.fetch_sub(1, std::memory_order_acq_rel);
-        engine->SaveDeferredIfIdle();
-      }
-    } counted_out{this};
+  PostHostChange([this, delta = std::move(delta)]() mutable {
     if (store_failed_) {
       return;
     }
@@ -1955,7 +1913,7 @@ void MirrorSyncEngine::SweepObjects() {
   }
   {
     std::lock_guard lock(mutex_);
-    for (const auto& [path, change] : host_changes_) {
+    for (const auto& [path, change] : host_changes_.by_path()) {
       (void)path;
       if (change.previous.has_value()) {
         reachable.insert(change.previous->Hex());

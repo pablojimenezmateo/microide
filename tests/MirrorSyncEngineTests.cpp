@@ -84,7 +84,7 @@ void TestMirrorFlushesAPullOncePerSaveNotPerFile() {
 }
 
 void TestMirrorRecordsChangedOnHost() {
-  using Kind = remote::MirrorSyncEngine::HostChange::Kind;
+  using Kind = remote::HostChange::Kind;
   MirrorSession session;
   WriteFile(session.host / "a.txt", "alpha\n");
   WriteFile(session.host / "doomed.txt", "bye\n");
@@ -108,7 +108,7 @@ void TestMirrorRecordsChangedOnHost() {
   Expect(changes.size() == 3, "three host changes, got " + std::to_string(changes.size()));
   Expect(changes.size() == 3 && changes[0].path == "new.txt" && changes[0].kind == Kind::Added,
          "newest first: the added file");
-  const auto find = [&](std::string_view path) -> const remote::MirrorSyncEngine::HostChange* {
+  const auto find = [&](std::string_view path) -> const remote::HostChange* {
     for (const auto& change : changes) {
       if (change.path == path) {
         return &change;
@@ -153,12 +153,12 @@ void TestMirrorRecordsChangedOnHost() {
          "Clear empties the list");
 
   const std::uint64_t before_flood = session.engine->HostChangesSince(0).through;
-  for (std::size_t i = 0; i <= remote::MirrorSyncEngine::kMaxHostChanges; ++i) {
+  for (std::size_t i = 0; i <= remote::HostChangeList::kMaxFiles; ++i) {
     WriteFile(session.host / ("flood-" + std::to_string(i) + ".txt"), "f\n");
   }
   session.Sync();
   const auto flood = session.engine->HostChangesSince(before_flood);
-  Expect(flood.files == remote::MirrorSyncEngine::kMaxHostChanges && flood.more,
+  Expect(flood.files == remote::HostChangeList::kMaxFiles && flood.more,
          "past the list's cap the tally says there were more, not the cap as an exact count");
 }
 
@@ -2114,6 +2114,72 @@ void TestMirrorMergesAConflictThreeWays() {
          "merged against the current version, the result reaches the host");
 }
 
+struct DeleteHeldHalfway {
+  std::promise<void> reached;
+  std::promise<void> released;
+  std::atomic<bool> armed{true};
+
+  bool Stop(std::string_view path) {
+    if (path == "f1" && armed.exchange(false)) {
+      reached.set_value();
+      released.get_future().wait();
+    }
+    return false;
+  }
+};
+
+void ExpectBusyWhileHostDeletesApply(std::size_t files, std::size_t deleted,
+                                     const std::function<void(MirrorSession&, std::vector<std::string>)>& deliver) {
+  DeleteHeldHalfway halfway;
+  MirrorSession session;
+  std::vector<std::string> gone;
+  for (std::size_t i = 0; i < files; ++i) {
+    WriteFile(session.host / ("f" + std::to_string(i)), "x");
+    if (i < deleted) {
+      gone.push_back("f" + std::to_string(i));
+    }
+  }
+  remote::MirrorSyncEngine::Options options;
+  options.policy.trash_pulled_delete = [&](std::string_view path) { return halfway.Stop(path); };
+  session.Connect(options);
+  session.Sync();
+  Expect(!session.engine->status().Busy(), "the first sync is over");
+  std::atomic<bool> last_report_busy{true};
+  session.on_changed = [&]() { last_report_busy = session.engine->status().Busy(); };
+  for (const std::string& path : gone) {
+    std::filesystem::remove(session.host / path);
+  }
+  deliver(session, gone);
+  const bool reached = halfway.reached.get_future().wait_for(std::chrono::seconds(30)) == std::future_status::ready;
+  const bool busy = session.engine->status().Busy();
+  const bool still_here = std::filesystem::exists(session.Tree("f1"));
+  last_report_busy = true;
+  halfway.armed = false;
+  halfway.released.set_value();
+  session.engine->Flush();
+  session.on_changed = {};
+  Expect(reached && still_here, "the deletes stop halfway with a deleted file still in the mirror");
+  Expect(busy, "a mirror that still holds files the host deleted does not say it is settled");
+  Expect(!std::filesystem::exists(session.Tree("f1")) && !session.engine->status().Busy(),
+         "it is settled once they are gone");
+  Expect(!last_report_busy, "and the last report says so");
+}
+
+void TestMirrorIsBusyWhileAWatchedDeleteApplies() {
+  ExpectBusyWhileHostDeletesApply(20, 3, [](MirrorSession& session, std::vector<std::string> gone) {
+    session.engine->ApplyWatchDelta(
+        remote::RemoteWorkspace::WatchDelta{.manifest_id = 1U << 20, .deleted = std::move(gone)});
+  });
+}
+
+void TestMirrorIsBusyWhileAnApprovedMassDeleteApplies() {
+  ExpectBusyWhileHostDeletesApply(150, 140, [](MirrorSession& session, const std::vector<std::string>& gone) {
+    session.Sync();
+    Expect(session.engine->status().held_deletes == gone.size(), "the mass delete is held");
+    session.engine->ApproveHeldDeletes();
+  });
+}
+
 void TestMirrorHoldsAMassDelete() {
   MirrorSession session;
   for (int i = 0; i < 150; ++i) {
@@ -2703,7 +2769,7 @@ void TestMirrorFileCreatedHereIsNotAHostChange() {
   session.Sync();
   const auto changes = session.engine->HostChanges();
   Expect(changes.size() == 1 && changes[0].path == "made-there.txt" &&
-             changes[0].kind == remote::MirrorSyncEngine::HostChange::Kind::Added,
+             changes[0].kind == remote::HostChange::Kind::Added,
          "a file the host made is still one");
 }
 
@@ -2885,6 +2951,9 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/WriteGateReachesTheHost", TestMirrorWriteGateReachesTheHost);
   AddTest(tests, "MirrorSyncEngine/TreeOpsMadeOfflineReplay", TestMirrorTreeOpsMadeOfflineReplay);
   AddTest(tests, "MirrorSyncEngine/FollowsTheHostWatch", TestMirrorFollowsTheHostWatch);
+  AddTest(tests, "MirrorSyncEngine/IsBusyWhileAWatchedDeleteApplies", TestMirrorIsBusyWhileAWatchedDeleteApplies);
+  AddTest(tests, "MirrorSyncEngine/IsBusyWhileAnApprovedMassDeleteApplies",
+          TestMirrorIsBusyWhileAnApprovedMassDeleteApplies);
   AddTest(tests, "MirrorSyncEngine/RecordsWatchedPullsBeforeAQuit", TestMirrorRecordsWatchedPullsBeforeAQuit);
   AddTest(tests, "MirrorSyncEngine/KeepLocalRestoresAFileTheHostMovedAway",
           TestMirrorKeepLocalRestoresAFileTheHostMovedAway);

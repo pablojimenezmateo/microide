@@ -669,7 +669,7 @@ NotesSyncLink::Status NotesSyncLink::status() const {
     out.reason = std::move(held_offline);
     out.held = true;
   } else if (session == SessionState::Ready) {
-    if (synced.syncing || !synced.synced_once) {
+    if (synced.Busy() || !synced.synced_once) {
       out.state = State::Syncing;
     } else if (!synced.error.empty()) {
       out.state = State::Stopped;

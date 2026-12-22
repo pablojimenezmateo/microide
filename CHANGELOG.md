@@ -19,6 +19,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
   under a dated name, and the copy from the save before is used when there is
   one.
 
+- **A remote project or your notes no longer read as synced while files the
+  host deleted are still being removed here.** After a large delete on the
+  host, such as a branch switch, the status said it was done while thousands
+  of files were still going.
+
 ## [3.1.0] - 2026-12-16
 
 Four built-in themes, with Soft Dark the new default, and themes you write

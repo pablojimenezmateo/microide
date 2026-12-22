@@ -988,7 +988,7 @@ void WorkspaceShell::Bootstrapper::WireControlChannel() const {
                   case State::Reconnecting: state = "reconnecting"; break;
                   case State::Offline: state = "offline"; break;
                   case State::Ready:
-                    state = (sync.syncing || !sync.synced_once) ? "syncing" : "ready";
+                    state = (sync.Busy() || !sync.synced_once) ? "syncing" : "ready";
                     break;
                 }
                 const auto count = [](std::size_t n) { return static_cast<std::int64_t>(n); };
