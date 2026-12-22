@@ -87,32 +87,27 @@ void TestPersistedStateConfigDedupesDisabledIds() {
   Expect(decoded.disabled_plugin_ids.size() == 1, "duplicate disabled plugin ids dedupe");
 }
 
-void TestPersistedStateCommitDraftBodyBudget() {
+void TestPersistedStateAnyCommitDraftThatIsSavedIsReadBack() {
   using microide::workspace::PersistedCommitDraftState;
 
-  PersistedProjectConfigState ok_config;
-  ok_config.commit_draft = PersistedCommitDraftState{
-      .head_oid = "abc123", .branch_name = "main", .subject = "fix", .body = "details\n"};
-  std::vector<std::byte> ok_encoded;
-  Expect(EncodeProjectConfigRecord(ok_config, &ok_encoded), "encode normal draft");
-  PersistedProjectConfigState ok_decoded;
-  Expect(DecodeProjectConfigRecord(ok_encoded, &ok_decoded), "decode normal draft");
-  Expect(ok_decoded.commit_draft.has_value() && ok_decoded.commit_draft->subject == "fix",
-         "a normal commit draft round-trips");
-
-  PersistedProjectConfigState big_config;
-  big_config.commit_draft = PersistedCommitDraftState{
-      .head_oid = "abc123",
-      .branch_name = "main",
-      .subject = "fix",
-      .body = std::string((1u << 20) + 1, 'x'),
+  const std::vector<PersistedCommitDraftState> drafts = {
+      {.head_oid = "abc123", .branch_name = "main", .subject = "fix", .body = "details\n"},
+      {.head_oid = "abc123", .branch_name = "main", .subject = std::string(10'000, 's'), .body = {}},
+      {.head_oid = "abc123", .branch_name = "main", .subject = "fix", .body = std::string((1u << 20) + 1, 'x')},
   };
-  std::vector<std::byte> big_encoded;
-  Expect(EncodeProjectConfigRecord(big_config, &big_encoded),
-         "encode still writes the oversized draft bytes");
-  PersistedProjectConfigState big_decoded;
-  Expect(!DecodeProjectConfigRecord(big_encoded, &big_decoded),
-         "decode must fail closed on an over-budget commit-draft body");
+  for (const PersistedCommitDraftState& draft : drafts) {
+    PersistedProjectConfigState config;
+    config.settings = {{"editor.tab_size", "3"}};
+    config.commit_draft = draft;
+    std::vector<std::byte> encoded;
+    Expect(EncodeProjectConfigRecord(config, &encoded), "a commit draft is saved");
+    PersistedProjectConfigState decoded;
+    Expect(DecodeProjectConfigRecord(encoded, &decoded), "a long commit draft does not damage the project's settings");
+    Expect(decoded.settings == config.settings, "the settings next to a commit draft are read back");
+    Expect(decoded.commit_draft.has_value() && decoded.commit_draft->subject == draft.subject &&
+               decoded.commit_draft->body == draft.body,
+           "a commit draft is read back whole");
+  }
 }
 
 void TestPersistedStateUserAndProjectConfigRecordRoundTrip() {
@@ -1790,8 +1785,8 @@ void RegisterPersistedStateRecordTests(std::vector<TestCase>& tests) {
           TestPersistedStateConfigDedupesDuplicateSettingIds);
   AddTest(tests, "PersistedState/ConfigDedupesDisabledIds",
           TestPersistedStateConfigDedupesDisabledIds);
-  AddTest(tests, "PersistedState/CommitDraftBodyBudget",
-          TestPersistedStateCommitDraftBodyBudget);
+  AddTest(tests, "PersistedState/AnyCommitDraftThatIsSavedIsReadBack",
+          TestPersistedStateAnyCommitDraftThatIsSavedIsReadBack);
   AddTest(tests, "PersistedStateRecord/ProjectSessionTerminalLayoutRoundTrips",
           TestPersistedStateProjectSessionTerminalLayoutRoundTrips);
   AddTest(tests, "PersistedStateRecord/ProjectSessionRoundTripsFoldsAndClosedEditors",

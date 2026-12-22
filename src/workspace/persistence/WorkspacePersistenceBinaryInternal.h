@@ -1090,26 +1090,18 @@ inline constexpr std::size_t kMaxSessionClosedEditors = kMaxPersistedClosedEdito
     return false;
   }
   *draft = PersistedCommitDraftState{};
-  constexpr std::size_t kMaxDraftOidBytes = 128;
-  constexpr std::size_t kMaxDraftBranchBytes = 1024;
-  constexpr std::size_t kMaxDraftSubjectBytes = 8192;
-  constexpr std::size_t kMaxDraftBodyBytes = 1u << 20;
-  const auto read_capped = [&](PrimitiveReader& reader, std::string* out,
-                               std::size_t cap) -> bool {
-    return reader.ReadString(out) && reader.remaining() == 0 && out->size() <= cap;
-  };
   return ParseRecordStream<CommitDraftTag>(
       input, [&](CommitDraftTag tag, std::span<const std::byte> payload) {
         PrimitiveReader reader(payload);
         switch (tag) {
           case CommitDraftTag::HeadOid:
-            return read_capped(reader, &draft->head_oid, kMaxDraftOidBytes);
+            return reader.ReadString(&draft->head_oid) && reader.remaining() == 0;
           case CommitDraftTag::BranchName:
-            return read_capped(reader, &draft->branch_name, kMaxDraftBranchBytes);
+            return reader.ReadString(&draft->branch_name) && reader.remaining() == 0;
           case CommitDraftTag::Subject:
-            return read_capped(reader, &draft->subject, kMaxDraftSubjectBytes);
+            return reader.ReadString(&draft->subject) && reader.remaining() == 0;
           case CommitDraftTag::Body:
-            return read_capped(reader, &draft->body, kMaxDraftBodyBytes);
+            return reader.ReadString(&draft->body) && reader.remaining() == 0;
         }
         return true;
       });
