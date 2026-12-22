@@ -87,7 +87,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 ## 5. Notes (after desktop notes sync has landed)
 
 - [ ] 5.1 Storage and the phone's seams: Recently deleted, machine id, machine name
-- [ ] 5.2 Sync over a background-scope link; status line; the mass delete hold; conflict copies
+- [x] 5.2 Sync over a background-scope link; status line; the mass delete hold; conflict copies
 - [ ] 5.3 The tree, the filter, folders (new, rename, move, delete)
 - [ ] 5.4 The rendered view, tickable checkboxes, images from attachments
 - [ ] 5.5 The editor, its toolbar, saving on pause and on leaving

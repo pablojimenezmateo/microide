@@ -15,6 +15,7 @@ class AppState : ViewModel() {
         private set
     private val terminals = HashMap<Screen, RetainedTerminal>()
     val links = HostLinks()
+    val notes = NotesSync()
 
     val screen: Screen get() = stack.last()
     val canGoBack: Boolean get() = stack.size > 1
@@ -55,6 +56,7 @@ class AppState : ViewModel() {
 
     override fun onCleared() {
         links.closeAll()
+        notes.shutDown()
         terminals.values.forEach { TerminalNative.close(it.handle) }
         terminals.clear()
     }

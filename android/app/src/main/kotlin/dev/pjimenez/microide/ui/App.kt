@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import dev.pjimenez.microide.bridge.Bridge
+import dev.pjimenez.microide.bridge.KeyKind
 import dev.pjimenez.microide.bridge.KeyRing
 import dev.pjimenez.microide.ui.terminal.HostTerminal
 import dev.pjimenez.microide.ui.terminal.StartedTerminal
@@ -25,6 +27,8 @@ sealed interface Screen {
     data object Hosts : Screen
 
     data object Keys : Screen
+
+    data object Notes : Screen
 
     data class EditHost(val id: String?) : Screen
 
@@ -43,6 +47,7 @@ private fun Screen.title(): String =
     when (this) {
         Screen.Hosts -> "Hosts"
         Screen.Keys -> "Keys"
+        Screen.Notes -> "Notes"
         is Screen.EditHost -> if (id == null) "Add host" else "Edit host"
         is Screen.HostDetail -> "Host"
         Screen.Recording -> "Recording"
@@ -62,6 +67,8 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
     val screen = state.screen
     val context = LocalContext.current
     val showRecording = remember(context) { recordingAvailable(context) }
+    val openNotes = { bridge.openNotes(device, keys.keystoreKey(KeyKind.Background)) }
+    LaunchedEffect(state) { state.notes.open(openNotes) }
     BackHandler(enabled = state.canGoBack) { state.back() }
     Column(Modifier.fillMaxSize().background(LocalPalette.current.windowBackground)) {
         Header(screen.title(), back = if (state.canGoBack) ({ state.back() }) else null) {
@@ -69,6 +76,10 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                 Screen.Hosts -> {
                     if (showRecording) {
                         TextAction("Recording") { state.open(Screen.Recording) }
+                    }
+                    TextAction("Notes") {
+                        state.notes.open(openNotes)
+                        state.open(Screen.Notes)
                     }
                     TextAction("Keys") { state.open(Screen.Keys) }
                     TextAction("Add") { state.open(Screen.EditHost(null)) }
@@ -90,7 +101,12 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
             when (val current = screen) {
                 Screen.Hosts -> HostsScreen(bridge, state.links, onOpen = { state.open(Screen.HostDetail(it)) }, onAdd = { state.open(Screen.EditHost(null)) })
                 Screen.Keys -> KeysScreen(keys, unlock)
-                is Screen.EditHost -> EditHostScreen(bridge, current.id, onDone = { state.back() }, onRemoved = {
+                Screen.Notes -> NotesScreen(state.notes, reopen = { state.notes.open(openNotes) })
+                is Screen.EditHost -> EditHostScreen(bridge, current.id, onDone = {
+                    state.notes.restart(openNotes)
+                    state.back()
+                }, onRemoved = {
+                    state.notes.restart(openNotes)
                     current.id?.let { state.links.close(it) }
                     state.home()
                 })

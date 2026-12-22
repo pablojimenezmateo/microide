@@ -50,4 +50,25 @@ object NativeBridge {
     @JvmStatic external fun linkFolders(handle: Long): String
 
     @JvmStatic external fun keyCheck(hostsPath: String, keysDir: String, id: String, kind: String, key: SecretKey): String
+
+    @JvmStatic external fun notesOpen(
+        hostsPath: String,
+        keysDir: String,
+        filesDir: String,
+        deviceName: String,
+        key: SecretKey,
+        handle: LongArray,
+    ): String
+
+    @JvmStatic external fun notesClose(handle: Long)
+
+    @JvmStatic external fun notesWakeFd(handle: Long): Int
+
+    @JvmStatic external fun notesStatus(handle: Long): String
+
+    @JvmStatic external fun notesSync(handle: Long)
+
+    @JvmStatic external fun notesKeepHeldDeletes(handle: Long)
+
+    @JvmStatic external fun notesApproveHeldDeletes(handle: Long)
 }

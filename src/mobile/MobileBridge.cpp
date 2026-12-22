@@ -13,7 +13,7 @@
 #include <string_view>
 
 #include "mobile/AuthorizedKeys.h"
-#include "mobile/BridgeText.h"
+#include "mobile/BridgeSupport.h"
 #include "mobile/HostsRecord.h"
 #include "mobile/HostsStore.h"
 #include "mobile/KeyFiles.h"
@@ -37,29 +37,22 @@ using microide::util::JsonArray;
 using microide::util::JsonObject;
 using microide::util::JsonValue;
 namespace mobile = microide::mobile;
+using mobile::Done;
 using mobile::IsKeyKind;
 using mobile::IsKeystoreKeyName;
 using mobile::KeyFile;
 using mobile::PublicKeys;
 using mobile::ReadKeyFile;
+using mobile::Refuse;
+using mobile::SavedHost;
+using mobile::Text;
+using mobile::Transform;
+using mobile::UnlockedKey;
 using mobile::ReadPublicKeys;
 using mobile::WrappedKey;
 using mobile::WriteKeyFile;
 
 constexpr std::size_t kHostIdBytes = 16;
-
-char* Emit(const JsonValue& value) { return mobile::BridgeText(microide::util::SerializeJson(value)); }
-
-char* Refuse(std::string_view message) {
-  return Emit(JsonObject{{"ok", false}, {"error", std::string(message)}});
-}
-
-char* Done(JsonObject fields = {}) {
-  fields["ok"] = true;
-  return Emit(fields);
-}
-
-std::string_view Text(const char* text) { return text != nullptr ? std::string_view(text) : std::string_view(); }
 
 std::optional<mobile::Hop> HopNamed(std::string_view name) {
   if (name == "target") {
@@ -138,62 +131,6 @@ char* EditHosts(const char* hosts_path, const auto& edit) {
   return Done(std::move(fields));
 }
 
-std::optional<mobile::SecretBytes> Transform(MiTransform transform, void* context, std::string_view input) {
-  if (transform == nullptr) {
-    return std::nullopt;
-  }
-  unsigned char* output = nullptr;
-  std::size_t output_size = 0;
-  const int status = transform(context, reinterpret_cast<const unsigned char*>(input.data()), input.size(), &output,
-                               &output_size);
-  if (status != 0 || output == nullptr) {
-    std::free(output);
-    return std::nullopt;
-  }
-  mobile::SecretBytes result(std::string_view(reinterpret_cast<const char*>(output), output_size));
-  mobile::WipeBytes(reinterpret_cast<char*>(output), output_size);
-  std::free(output);
-  return result;
-}
-
-std::optional<mobile::Host> SavedHost(std::string_view hosts_path, std::string_view host_id, std::string* error) {
-  const std::optional<mobile::HostsList> list = mobile::LoadHosts(hosts_path, error);
-  if (!list.has_value()) {
-    return std::nullopt;
-  }
-  const mobile::Host* host = mobile::FindHost(*list, host_id);
-  if (host == nullptr) {
-    *error = "No such host";
-    return std::nullopt;
-  }
-  return *host;
-}
-
-std::optional<mobile::SecretBytes> UnlockedKey(std::string_view keys_dir, std::string_view kind, MiTransform unwrap,
-                                               void* unwrap_context, std::string* error) {
-  const std::optional<WrappedKey> saved = ReadKeyFile(keys_dir, kind);
-  if (!saved.has_value()) {
-    *error = "The key has not been made";
-    return std::nullopt;
-  }
-  std::optional<mobile::SecretBytes> key = Transform(unwrap, unwrap_context, saved->wrapped);
-  if (!key.has_value()) {
-    *error = "The key is locked";
-  }
-  return key;
-}
-
-microide::project::remote::StreamOpened OpenSavedHostStream(
-    const MiLink& link, std::string_view command,
-    const std::shared_ptr<microide::project::remote::StreamCancel>& cancel) {
-  std::string error;
-  const std::optional<mobile::Host> host = SavedHost(link.hosts_path, link.host_id, &error);
-  if (!host.has_value()) {
-    return microide::project::remote::StreamRefusal{.lasting = true, .message = std::move(error)};
-  }
-  return mobile::OpenLinkStream(*host, link.key, command, cancel);
-}
-
 JsonValue ExitJson(const microide::project::remote::StreamExit& exit) {
   return JsonObject{{"known", exit.known},
                     {"code", exit.code.has_value() ? JsonValue(static_cast<std::int64_t>(*exit.code)) : JsonValue(nullptr)},
@@ -203,17 +140,11 @@ JsonValue ExitJson(const microide::project::remote::StreamExit& exit) {
 
 }
 
-MiLink::MiLink(std::string hosts_path, std::string host_id, microide::mobile::SecretBytes key)
-    : hosts_path(std::move(hosts_path)), host_id(std::move(host_id)), key(std::move(key)) {
+MiLink::MiLink(microide::project::remote::StreamOpener opener) {
   wake.Open();
   link = std::make_unique<microide::project::remote::RemoteStreamLink>(
       microide::project::remote::RemoteStreamLink::Config{
-          .opener =
-              [this](std::string_view command,
-                     const std::shared_ptr<microide::project::remote::StreamCancel>& cancel) {
-                return OpenSavedHostStream(*this, command, cancel);
-              },
-          .hello = microide::project::remote::MobileHello(MICROIDE_VERSION)},
+          .opener = std::move(opener), .hello = microide::project::remote::MobileHello(MICROIDE_VERSION)},
       [this](const microide::project::remote::RemoteStreamLink::Status&) { wake.Wake(); });
 }
 
@@ -440,7 +371,8 @@ char* mi_link_open(const char* hosts_path, const char* keys_dir, const char* hos
   if (!key.has_value()) {
     return Refuse(error);
   }
-  auto opened = std::make_unique<MiLink>(std::string(Text(hosts_path)), std::string(Text(host_id)), std::move(*key));
+  auto opened = std::make_unique<MiLink>(
+      mobile::OpenerForSavedHost(std::string(Text(hosts_path)), std::string(Text(host_id)), std::move(*key)));
   if (opened->wake.read_fd() < 0) {
     return Refuse("The link could not make its wake pipe");
   }

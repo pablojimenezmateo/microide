@@ -296,6 +296,52 @@ def host_flows(device, sshd):
     device.tap("Back")
 
 
+def toggle_notes_hub(device):
+    device.tap("qa")
+    device.tap("Edit")
+    device.tap_below("Notes hub")
+    device.tap_below("Save")
+    device.wait("Edit")
+    device.tap("Back")
+    device.wait("Hosts")
+
+
+def wait_for_file(path, text, timeout=30):
+    deadline = time.monotonic() + timeout
+    while not path.exists() or path.read_text() != text:
+        if time.monotonic() > deadline:
+            raise Failure(f"{path} does not hold {text!r}")
+        time.sleep(0.2)
+
+
+def notes_flows(device, sshd):
+    log("notes: sync with the hub")
+    work = sshd.home / ".local/share/microide/notes/Work"
+    folder = sshd.home
+    for part in work.relative_to(sshd.home).parts:
+        folder = folder / part
+        folder.mkdir(mode=0o700, exist_ok=True)
+    (work / "plan.md").write_text("from the hub\n")
+    toggle_notes_hub(device)
+    device.tap("Notes")
+    device.wait("Synced with qa.", timeout=60)
+    held = device.shell(f"run-as {PACKAGE} cat files/notes/Work/plan.md")
+    if held.strip() != "from the hub":
+        raise Failure(f"the phone's copy of the hub's note is {held!r}")
+
+    log("notes: a note made on the phone reaches the hub")
+    device.shell(f"run-as {PACKAGE} sh -c 'echo from the phone > files/notes/phone.md'")
+    device.tap("Sync now")
+    wait_for_file(work.parent / "phone.md", "from the phone\n")
+    device.tap("Back")
+
+    log("notes: no hub")
+    toggle_notes_hub(device)
+    device.tap("Notes")
+    device.wait("No host is the notes hub.")
+    device.tap("Back")
+
+
 def disconnect_hung_attempt(device, hung, flow):
     hung.pause()
     device.tap("Connect")
@@ -498,6 +544,7 @@ def main():
         set_pin(device)
         make_keys(device)
         host_flows(device, sshd)
+        notes_flows(device, sshd)
         window_flows(device)
         connection_flows(device, sshd)
         jump_flows(device, sshd, jump)

@@ -1,5 +1,6 @@
 package dev.pjimenez.microide.bridge
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal fun answer(text: String): JSONObject {
@@ -65,4 +66,24 @@ internal fun keyCheckFrom(json: JSONObject): KeyCheck =
                 it.getString("offered_file"),
             )
         },
+    )
+
+private fun <T> JSONArray.objects(read: (JSONObject) -> T): List<T> = (0 until length()).map { read(getJSONObject(it)) }
+
+internal fun notesStatusFrom(json: JSONObject): NotesStatus =
+    NotesStatus(
+        state = NotesState.entries.first { it.wire == json.getString("state") },
+        hub = json.getString("hub"),
+        reason = json.getString("reason"),
+        waiting = json.getInt("waiting"),
+        heldDeletes = json.getInt("held_deletes"),
+        blocked = json.getJSONArray("blocked").objects { BlockedNote(it.getString("path"), it.getString("reason")) },
+        keptTwice = json.getJSONArray("kept_twice").objects { KeptTwice(it.getString("path"), it.getString("copy")) },
+        trashError = json.getString("trash_error"),
+        unreadable = json.getInt("unreadable"),
+        firstUnreadable = json.getString("first_unreadable"),
+        refusedHubPaths = json.getInt("refused_hub_paths"),
+        firstRefusedHubPath = json.getString("first_refused_hub_path"),
+        stateSetAside = json.getString("state_set_aside"),
+        otherHubSetAside = json.getString("other_hub_set_aside"),
     )

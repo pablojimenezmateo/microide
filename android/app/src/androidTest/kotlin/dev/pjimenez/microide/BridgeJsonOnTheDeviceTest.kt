@@ -6,6 +6,7 @@ import dev.pjimenez.microide.bridge.hostFrom
 import dev.pjimenez.microide.bridge.hostTerminalFrom
 import dev.pjimenez.microide.bridge.hostTerminalsFrom
 import dev.pjimenez.microide.bridge.keyCheckFrom
+import dev.pjimenez.microide.bridge.notesStatusFrom
 import dev.pjimenez.microide.bridge.savedKeysFrom
 import org.json.JSONException
 import org.json.JSONObject
@@ -22,6 +23,11 @@ class BridgeJsonOnTheDeviceTest {
         """{"hop":"target","pinned":"","offered":"ssh-ed25519 SHA256:x","offered_file":"/etc/ssh/ssh_host_ed25519_key.pub"}"""
     private val terminal = """{"handle":1,"root":"/","cwd":"/srv","clients":1,"exited":false}"""
     private val host = """{"id":"h","name":"n","address":"a","port":22,"user":"u","pinned_key":"","notes_hub":false,"commands":[],"jump":null}"""
+
+    private val notes =
+        """{"state":"synced","hub":"desk","reason":"","waiting":0,"held_deletes":0,"blocked":[{"path":"a.md","reason":"r"}],""" +
+            """"kept_twice":[{"path":"a.md","copy":"b.md"}],"trash_error":"","unreadable":0,"first_unreadable":"",""" +
+            """"refused_hub_paths":0,"first_refused_hub_path":"","state_set_aside":"","other_hub_set_aside":""}"""
 
     private fun without(json: String, key: String) = JSONObject(json).apply { remove(key) }
 
@@ -70,5 +76,12 @@ class BridgeJsonOnTheDeviceTest {
     fun anAnswerSaysWhetherItIsOkAndARefusalSaysWhy() {
         assertThrows(JSONException::class.java) { answer("{}") }
         assertThrows(JSONException::class.java) { answer("""{"ok":false}""") }
+    }
+
+    @Test
+    fun aNotesStatusWithoutAnyOfItsFieldsIsAnError() {
+        assertEveryFieldIsRequired(notes) { notesStatusFrom(it) }
+        assertEquals("b.md", notesStatusFrom(JSONObject(notes)).keptTwice.single().copy)
+        assertEquals("r", notesStatusFrom(JSONObject(notes)).blocked.single().reason)
     }
 }

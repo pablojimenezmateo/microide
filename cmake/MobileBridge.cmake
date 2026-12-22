@@ -130,9 +130,11 @@ set_target_properties(microide_ssh PROPERTIES
 add_dependencies(microide_ssh microide_libssh)
 
 set(MICROIDE_MOBILE_SOURCES
+  src/mobile/BridgeSupport.cpp
   src/mobile/KeyCheck.cpp
   src/mobile/LinkTerminalHost.cpp
   src/mobile/MobileBridge.cpp
+  src/mobile/NotesBridge.cpp
   src/mobile/RecordedTerminalHost.cpp
   src/mobile/SshKeys.cpp
   src/mobile/SshChannelPump.cpp
@@ -150,6 +152,7 @@ if(NOT ANDROID)
   endif()
   add_executable(microide_mobile_tests
     tests/MobileTestMain.cpp
+    tests/MobileNotesTests.cpp
     tests/MobileSshTests.cpp
     tests/MobileTerminalTests.cpp
     tests/perf/AllocationCounter.cpp

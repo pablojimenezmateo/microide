@@ -5,12 +5,14 @@
 
 namespace microide::tests {
 
+void RegisterMobileNotesTests(std::vector<TestCase>& tests);
 void RegisterMobileSshTests(std::vector<TestCase>& tests);
 void RegisterMobileTerminalTests(std::vector<TestCase>& tests);
 
 namespace {
 
 void RegisterMobileTests(std::vector<TestCase>& tests) {
+  RegisterMobileNotesTests(tests);
   RegisterMobileSshTests(tests);
   RegisterMobileTerminalTests(tests);
 }
