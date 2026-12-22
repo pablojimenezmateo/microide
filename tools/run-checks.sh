@@ -221,11 +221,11 @@ sanitizers_report() {
   # shellcheck disable=SC2086
   c++ $flags -o "$probe" tests/fixtures/sanitizer_probe.cpp || return 1
   for kind in address undefined; do
-    if "$probe" "$kind" >/dev/null 2>&1 || ! grep -qsE "ERROR: AddressSanitizer|runtime error:" "$MICROIDE_LOG_DIR"/microide-{asan,ubsan}-rt.*; then
+    if "$probe" "$kind" >/dev/null 2>&1 || ! grep -qsE "ERROR: AddressSanitizer|runtime error:" "$SANITIZER_REPORTS"/*; then
       echo "run-checks: asan: a seeded $kind bug left no report; the lane would prove nothing"
       return 1
     fi
-    rm -f "$MICROIDE_LOG_DIR"/microide-{asan,ubsan}-rt.*
+    rm -f "$SANITIZER_REPORTS"/*
   done
   echo "run-checks: asan: seeded address and undefined bugs are reported"
 }
@@ -238,13 +238,14 @@ check_sanitizer() {
   local build_dir="build/${preset}"
   local log="${LOG_DIR}/microide-${san}.log"
 
-  # Route the sanitizer runtime's own diagnostics into LOG_DIR as well. The tee'd
-  # log is the primary artifact; log_path is belt-and-suspenders and appends a
-  # ".<pid>" suffix per the sanitizer runtime.
-  export ASAN_OPTIONS="halt_on_error=1:log_path=${LOG_DIR}/microide-asan-rt"
+  # The runtimes write their reports to files of this run alone (".<pid>" appended):
+  # two sanitizer lanes run side by side, and a lane must not take the other's.
+  SANITIZER_REPORTS="$(mktemp -d "${LOG_DIR}/microide-${san}-reports.XXXXXX")"
+  export SANITIZER_REPORTS
+  export ASAN_OPTIONS="halt_on_error=1:log_path=${SANITIZER_REPORTS}/asan"
   export LSAN_OPTIONS="suppressions=${REPO_ROOT}/tests/lsan.supp:print_suppressions=0"
-  export UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1:log_path=${LOG_DIR}/microide-ubsan-rt"
-  export TSAN_OPTIONS="halt_on_error=1:suppressions=${REPO_ROOT}/tests/tsan.supp:log_path=${LOG_DIR}/microide-tsan-rt"
+  export UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1:log_path=${SANITIZER_REPORTS}/ubsan"
+  export TSAN_OPTIONS="halt_on_error=1:suppressions=${REPO_ROOT}/tests/tsan.supp:log_path=${SANITIZER_REPORTS}/tsan"
 
   # TSAN aborts at startup ("unexpected memory mapping") when the kernel's ASLR
   # entropy is higher than its shadow-mapping assumptions. The documented fix is
@@ -291,16 +292,16 @@ check_sanitizer() {
   # never sees it. Fold every per-pid report into the main log so a single file
   # has the full failure, then clean the scratch files up.
   shopt -s nullglob
-  local rt_files=("${LOG_DIR}"/microide-{asan,ubsan,tsan}-rt.*)
+  local rt_files=("$SANITIZER_REPORTS"/*)
   if (( ${#rt_files[@]} )); then
     {
       echo
       echo "=== ${san} sanitizer runtime reports (${#rt_files[@]} file(s)) ==="
       cat "${rt_files[@]}"
     } >> "$log"
-    rm -f "${rt_files[@]}"
   fi
   shopt -u nullglob
+  rm -rf "${SANITIZER_REPORTS:?}"
 
   # A report from a process the tests SPAWN (microide-server, a helper) does not
   # fail the test that spawned it: the child dies, the test may well pass, and
