@@ -421,7 +421,7 @@ bool KeyInputCoordinator::HandleCommitBodyKeyDown(const SDL_KeyboardEvent& event
         if (const auto pasted = services_.clipboard.Read();
             pasted.has_value() && !pasted->empty()) {
           ClearCommitBodyHint(viewport);
-          viewport.InsertText(*pasted);
+          viewport.PasteText(*pasted);
           return after_edit();
         }
         return true;

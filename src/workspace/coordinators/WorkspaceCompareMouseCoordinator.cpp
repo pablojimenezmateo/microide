@@ -187,7 +187,7 @@ bool CompareMouseCoordinator::HandleButtonDown(const SDL_Event& event,
     if (event.button.button == SDL_BUTTON_MIDDLE && compare_tab->right_editable) {
       if (const std::optional<std::string> text = operations_.read_primary_selection_text();
           text.has_value()) {
-        compare_tab->right_viewport.InsertText(*text);
+        compare_tab->right_viewport.PasteText(*text);
         operations_.refresh_compare_tab_derived_state(*compare_tab);
         operations_.sync_compare_selection_from_viewport(*compare_tab, true);
         operations_.note_active_editable_edit();

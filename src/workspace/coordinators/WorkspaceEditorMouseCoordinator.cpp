@@ -431,7 +431,7 @@ bool EditorMouseCoordinator::HandleButtonDown(const SDL_Event& event,
                                                     ? operations_.read_primary_selection_text()
                                                     : std::nullopt;
         text.has_value()) {
-      viewport->InsertText(*text);
+      viewport->PasteText(*text);
       operations_.reset_caret_blink();
       operations_.note_active_editable_edit();
     }

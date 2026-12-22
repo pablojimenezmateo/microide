@@ -712,8 +712,7 @@ bool TextViewport::TryMultiCaretPairInsert(char ch) {
   document_->dirty = true;
   HistoryEntry aggregate_entry = capture.Build(before_state, CaptureViewState());
   PushHistoryEntry(std::move(aggregate_entry),
-                   MultiCaretCoalesceHint(MultiCaretEditKind::Insert, std::string_view(&ch, 1),
-                                          false));
+                   MultiCaretCoalesceHint(MultiCaretEditKind::Insert, std::string_view(&ch, 1)));
   return true;
 }
 

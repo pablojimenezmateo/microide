@@ -28,6 +28,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Quitting asks before it drops an edit the session cannot keep.** Unsaved text
   comes back at the next start, but a file over 64 MB is left out of what is
   stored, and a full disk stores nothing: both were lost without a question.
+- **Pasted text is inserted as it is.** Pasting a single bracket or quote added
+  its partner, and pasting a line break added indentation. The same goes for an
+  accepted ghost text, an inserted note, and a middle-click paste.
 - **Up and Down keep the caret's column after Replace All.** With tabs or wide
   characters on the line the caret jumped to another column, also at the other
   carets after deleting a selection.

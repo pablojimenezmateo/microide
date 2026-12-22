@@ -223,6 +223,7 @@ class TextViewport {
   void InsertCharacter(char character);
   void InsertText(std::string_view text, bool record_undo = true);
   bool PasteText(std::string_view text, bool record_undo = true);
+  bool InsertLiteralText(std::string_view text, bool record_undo = true);
   void InsertNewline();
   void InsertTab();
   bool UnnestListItem();
@@ -655,6 +656,7 @@ class TextViewport {
                                      LineBlob replacement) const;
   enum class MultiCaretEditKind {
     Insert,
+    Paste,
     SoftTab,
     Backspace,
     DeleteForward,
@@ -666,8 +668,7 @@ class TextViewport {
                            bool record_undo,
                            const std::vector<std::string>* per_caret_insert = nullptr);
   bool ApplyMultiCaretInsert(std::string_view text, bool record_undo);
-  static CoalesceHint MultiCaretCoalesceHint(MultiCaretEditKind kind, std::string_view text,
-                                             bool per_caret);
+  static CoalesceHint MultiCaretCoalesceHint(MultiCaretEditKind kind, std::string_view text);
   bool MultiCaretSelectionsOverlap() const;
   bool ApplyMultiCaretSoftTab(bool record_undo);
   bool ApplyMultiCaretBackspace(bool record_undo);

@@ -736,7 +736,7 @@ bool WorkspaceShell::AcceptGhostText() {
   }
   ResetGhostText(state);
   viewport->BeginUndoGroup();
-  viewport->InsertText(text, true);
+  viewport->InsertLiteralText(text);
   viewport->EndUndoGroup();
   ResetCaretBlink();
   NoteActiveEditableEdit();

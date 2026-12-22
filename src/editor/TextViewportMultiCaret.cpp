@@ -108,14 +108,13 @@ bool TextViewport::MultiCaretSelectionsOverlap() const {
   return false;
 }
 
-CoalesceHint TextViewport::MultiCaretCoalesceHint(MultiCaretEditKind kind, std::string_view text,
-                                                  bool per_caret) {
+CoalesceHint TextViewport::MultiCaretCoalesceHint(MultiCaretEditKind kind, std::string_view text) {
   switch (kind) {
     case MultiCaretEditKind::Insert: {
       const auto code_points = std::count_if(text.begin(), text.end(), [](char c) {
         return (static_cast<unsigned char>(c) & 0xC0u) != 0x80u;
       });
-      if (per_caret || code_points != 1 || text == "\n" || text == "\t") {
+      if (code_points != 1 || text == "\n" || text == "\t") {
         return {};
       }
       return CoalesceHint{.kind = CoalesceKind::Insert, .changed_is_space = text == " "};
@@ -124,6 +123,7 @@ CoalesceHint TextViewport::MultiCaretCoalesceHint(MultiCaretEditKind kind, std::
       return CoalesceHint{.kind = CoalesceKind::DeleteBackward};
     case MultiCaretEditKind::DeleteForward:
       return CoalesceHint{.kind = CoalesceKind::DeleteForward};
+    case MultiCaretEditKind::Paste:
     case MultiCaretEditKind::SoftTab:
     case MultiCaretEditKind::DeleteWordBackward:
     case MultiCaretEditKind::DeleteWordForward:
@@ -240,9 +240,8 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
               removed, "\n" + AutoIndentForNewline(removed.start.line, removed.start.column),
               std::nullopt};
         }
-        return PlannedCaretEdit{removed, std::string(caret_insert), std::nullopt};
       }
-      return PlannedCaretEdit{removed, "", std::nullopt};
+      return PlannedCaretEdit{removed, std::string(caret_insert), std::nullopt};
     }
     switch (kind) {
       case MultiCaretEditKind::SoftTab:
@@ -251,6 +250,9 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
         }
         return PlannedCaretEdit{SelectionRange{TextPosition{line, column}, TextPosition{line, column}},
                                 soft_tab_at(line, column), std::nullopt};
+      case MultiCaretEditKind::Paste:
+        return PlannedCaretEdit{SelectionRange{TextPosition{line, column}, TextPosition{line, column}},
+                                std::string(caret_insert), std::nullopt};
       case MultiCaretEditKind::Insert: {
         if (caret_insert == "\t") {
           if (std::optional<PlannedCaretEdit> nest = plan_list_nest(line, column)) {
@@ -328,7 +330,7 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
   };
 
   const bool distribute = per_caret_insert != nullptr &&
-                          kind == MultiCaretEditKind::Insert &&
+                          kind == MultiCaretEditKind::Paste &&
                           per_caret_insert->size() == carets.size();
 
   std::vector<std::optional<PlannedCaretEdit>> planned;
@@ -459,7 +461,7 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
   }
   if (record_undo) {
     PushHistoryEntry(std::move(aggregate_entry),
-                     MultiCaretCoalesceHint(kind, insert_text, per_caret_insert != nullptr));
+                     MultiCaretCoalesceHint(kind, insert_text));
   } else {
     document_->undo_history.ClearRedo();
   }
@@ -524,8 +526,7 @@ bool TextViewport::PasteText(std::string_view text, bool record_undo) {
   SyncCaretsIfDocumentChangedElsewhere();
 
   if (!has_multiple_carets()) {
-    InsertText(text, record_undo);
-    return true;
+    return InsertLiteralText(text, record_undo);
   }
   std::string_view lines = text;
   if (lines.ends_with('\n')) {
@@ -547,10 +548,22 @@ bool TextViewport::PasteText(std::string_view text, bool record_undo) {
     }
   }
   if (parts.size() == secondary_carets_.size() + 1) {
-    return ApplyMultiCaretEdit(MultiCaretEditKind::Insert, text, record_undo, &parts);
+    return ApplyMultiCaretEdit(MultiCaretEditKind::Paste, text, record_undo, &parts);
   }
-  InsertText(text, record_undo);
-  return true;
+  return InsertLiteralText(text, record_undo);
+}
+
+bool TextViewport::InsertLiteralText(std::string_view text, bool record_undo) {
+  SyncCaretsIfDocumentChangedElsewhere();
+
+  if (text.empty()) {
+    return false;
+  }
+  if (has_multiple_carets()) {
+    return ApplyMultiCaretEdit(MultiCaretEditKind::Paste, text, record_undo);
+  }
+  const TextPosition caret{cursor_line_, cursor_column_};
+  return ApplyRangeEdit(selection_range().value_or(SelectionRange{caret, caret}), text, record_undo);
 }
 
 

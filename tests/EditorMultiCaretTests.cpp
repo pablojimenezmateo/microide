@@ -133,6 +133,23 @@ void TestAReadOnlyViewRefusesEditsAtSeveralCarets() {
   });
 }
 
+void TestAPastedBracketIsPastedAsItIs() {
+  TextViewport viewport;
+  viewport.LoadContent("\n)\n", "/tmp/paste-bracket.cpp");
+  viewport.SetLanguageContractView(MakeCStyleContractView());
+  viewport.MoveCursorTo(0, 0);
+  viewport.PasteText("(");
+  Expect(viewport.lines()[0] == "(", "the clipboard held one bracket, got " + viewport.lines()[0]);
+  viewport.MoveCursorTo(1, 0);
+  viewport.PasteText(")");
+  Expect(viewport.lines()[1] == "))", "and a closing one is not skipped, got " + viewport.lines()[1]);
+  viewport.MoveCursorTo(0, 0);
+  viewport.SetSecondaryCarets({{1, 0}});
+  viewport.PasteText("[");
+  Expect(viewport.lines()[0] == "[(" && viewport.lines()[1] == "[))",
+         "nor completed at several carets, got " + viewport.lines()[0]);
+}
+
 void TestDeletingLinesAtSeveralCaretsKeepsTheCaretInPlace() {
   TextViewport viewport;
   viewport.LoadContent("0\n1\n2\n3\n4\n5\n6\n7\n", "/tmp/mc-delete-lines.txt");
@@ -1645,6 +1662,8 @@ void RegisterEditorMultiCaretTests(std::vector<TestCase>& tests) {
           TestDeletingOneSelectionKeepsTheOtherCaretsVisualColumn);
   AddTest(tests, "EditorMultiCaret/AReadOnlyViewRefusesEditsAtSeveralCarets",
           TestAReadOnlyViewRefusesEditsAtSeveralCarets);
+  AddTest(tests, "EditorMultiCaret/APastedBracketIsPastedAsItIs",
+          TestAPastedBracketIsPastedAsItIs);
   AddTest(tests, "EditorMultiCaret/DeletingLinesAtSeveralCaretsKeepsTheCaretInPlace",
           TestDeletingLinesAtSeveralCaretsKeepsTheCaretInPlace);
   AddTest(tests, "EditorMultiCaret/ReplaceAllKeepsTheCaretsVisualColumn",

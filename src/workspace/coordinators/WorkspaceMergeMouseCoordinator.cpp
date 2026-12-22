@@ -201,7 +201,7 @@ bool MergeMouseCoordinator::HandleButtonDown(const SDL_Event& event,
     if (event.button.button == SDL_BUTTON_MIDDLE) {
       if (const std::optional<std::string> text = operations_.read_primary_selection_text();
           text.has_value()) {
-        merge_tab->result_viewport.InsertText(*text);
+        merge_tab->result_viewport.PasteText(*text);
         operations_.update_merge_tracking_after_viewport_edit(*merge_tab);
         operations_.note_active_editable_edit();
       }

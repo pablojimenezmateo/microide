@@ -362,7 +362,7 @@ NotesService& WorkspaceShell::MakeNotesService() {
                 }
                 target->ClearSecondaryCarets();
                 target->ClearSelection();
-                target->InsertText(text);
+                target->InsertLiteralText(text);
                 RequestPreparedFrame();
                 return true;
               },
