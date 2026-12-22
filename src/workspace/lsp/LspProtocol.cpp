@@ -181,6 +181,33 @@ std::vector<LspClient::TextEdit> ParseTextEdits(const JsonValue& result, std::si
   return edits;
 }
 
+namespace {
+
+void MoveEditsWithTheirFiles(LspClient::WorkspaceEdit& edit, std::string_view from, std::string_view to) {
+  while (from.ends_with('/')) {
+    from.remove_suffix(1);
+  }
+  while (to.ends_with('/')) {
+    to.remove_suffix(1);
+  }
+  if (from == to) {
+    return;
+  }
+  std::vector<std::string> moved;
+  for (const auto& [uri, edits] : edit.changes) {
+    if (uri.starts_with(from) && (uri.size() == from.size() || uri[from.size()] == '/')) {
+      moved.push_back(uri);
+    }
+  }
+  for (const std::string& uri : moved) {
+    auto edits = std::move(edit.changes.extract(uri).mapped());
+    auto& target = edit.changes[std::string(to).append(uri, from.size())];
+    target.insert(target.end(), std::make_move_iterator(edits.begin()), std::make_move_iterator(edits.end()));
+  }
+}
+
+}
+
 LspClient::WorkspaceEdit ParseWorkspaceEdit(const JsonValue& edit, std::size_t max_files,
                                             std::size_t max_edits_total) {
   LspClient::WorkspaceEdit out;
@@ -240,16 +267,8 @@ LspClient::WorkspaceEdit ParseWorkspaceEdit(const JsonValue& edit, std::size_t m
              op.new_uri.empty())) {
           continue;
         }
-        if (op.kind == LspClient::WorkspaceEdit::ResourceOp::Kind::Rename &&
-            op.uri != op.new_uri) {
-          const auto old_bucket = out.changes.find(op.uri);
-          if (old_bucket != out.changes.end()) {
-            auto& new_bucket = out.changes[op.new_uri];
-            new_bucket.insert(new_bucket.end(),
-                              std::make_move_iterator(old_bucket->second.begin()),
-                              std::make_move_iterator(old_bucket->second.end()));
-            out.changes.erase(op.uri);
-          }
+        if (op.kind == LspClient::WorkspaceEdit::ResourceOp::Kind::Rename) {
+          MoveEditsWithTheirFiles(out, op.uri, op.new_uri);
         }
         out.resource_ops.push_back(std::move(op));
         continue;

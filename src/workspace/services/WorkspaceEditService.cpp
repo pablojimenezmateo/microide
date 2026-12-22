@@ -308,7 +308,8 @@ void WorkspaceEditService::CommitPendingRename() {
     return;
   }
 
-  ApplyLspEdit(pending.edits);
+  bool any_skipped = false;
+  ApplyLspEdit(pending.edits, &any_skipped);
 
   std::unordered_set<std::string> affected;
   affected.reserve(pending.affected_paths.size());
@@ -317,7 +318,6 @@ void WorkspaceEditService::CommitPendingRename() {
   }
   ProjectWorkspaceState& state = context_->current_project_state;
   std::size_t saved = 0;
-  bool any_conflict = false;
   for (auto& group : state.editor_groups) {
     for (auto& tab : group.open_tabs) {
       if (tab.kind != TabEntry::Kind::Editor || !tab.editor_state.has_value() ||
@@ -329,13 +329,15 @@ void WorkspaceEditService::CommitPendingRename() {
         continue;
       }
       if (viewport.SaveWouldOverwriteUnseenDisk()) {
-        any_conflict = true;
+        any_skipped = true;
         continue;
       }
-      if (viewport.Save(state.write_gate())) {
-        operations_.notify_buffer_saved(viewport.path());
-        ++saved;
+      if (!viewport.Save(state.write_gate())) {
+        any_skipped = true;
+        continue;
       }
+      operations_.notify_buffer_saved(viewport.path());
+      ++saved;
     }
   }
 
@@ -344,7 +346,7 @@ void WorkspaceEditService::CommitPendingRename() {
 
   std::string feedback = "Renamed to '" + pending.new_name + "' in " + std::to_string(saved) +
                          (saved == 1 ? " file" : " files");
-  if (any_conflict || disk.any_failed) {
+  if (any_skipped || disk.any_failed) {
     feedback += " (some skipped)";
   }
   state.panel.feedback.text = std::move(feedback);

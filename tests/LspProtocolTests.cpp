@@ -372,6 +372,16 @@ void TestLspProtocolParsesWorkspaceEditResourceOps() {
   Expect(edit.expected_versions.at("file:///mod.rs") == 7,
          "expected version stays keyed by the original uri");
 
+  const LspClient::WorkspaceEdit package = codec::ParseWorkspaceEdit(Json(R"({"documentChanges":[
+      {"textDocument":{"uri":"file:///old/a.go","version":1},
+       "edits":[{"range":{"start":{"line":0,"character":8},"end":{"line":0,"character":11}},"newText":"new"}]},
+      {"textDocument":{"uri":"file:///older/b.go","version":1},
+       "edits":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},"newText":"b"}]},
+      {"kind":"rename","oldUri":"file:///old","newUri":"file:///new"}]})"));
+  Expect(package.changes.size() == 2 && package.changes.contains("file:///new/a.go"),
+         "the edits of a file move with the folder it is in");
+  Expect(package.changes.contains("file:///older/b.go"), "and a folder whose name only starts the same stays");
+
   const JsonValue many_ops = Json(R"({"documentChanges":[
       {"kind":"create","uri":"file:///1"},
       {"kind":"create","uri":"file:///2"},
