@@ -39,3 +39,6 @@ perf-baseline-missing.patch	microide_tests	build/microide/microide_tests Archite
 attach-size-sent-after-the-lock.patch	microide_kernel_tests	build/microide/microide_kernel_tests RemoteTerminal/AResizeDuringTheAttachIsTheSizeTheHostKeeps
 phone-served-every-method.patch	microide_kernel_tests	build/microide/microide_kernel_tests MobileProfile/APhoneIsServedOnlyItsMethods
 long-function-grows.patch	microide	python3 tools/function-size-check.py
+phone-profile-widens-the-scope.patch	microide_kernel_tests	build/microide/microide_kernel_tests RemoteBackgroundScope/TheHelloCannotWidenIt
+git-runs-in-the-notes-hub.patch	microide_kernel_tests	build/microide/microide_kernel_tests RemoteBackgroundScope/ItCannotRunGitThroughTheNotes
+content-frames-not-admitted.patch	microide_kernel_tests	build/microide/microide_kernel_tests RemoteBackgroundScope/ItCannotTypeIntoAProcess

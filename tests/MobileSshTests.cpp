@@ -534,10 +534,8 @@ void TestTheJumpHostOnlyForwardsToItsHost() {
   const JsonValue terminal = fixture.Check(id, "terminal");
   Expect(terminal["ready"].AsBool(), "the terminal key reaches the host through the jump: " + terminal["message"].AsString());
   const JsonValue background = fixture.Check(id, "background");
-  Expect(background["exit"]["known"].AsBool() && background["outcome"].AsString() != "key-refused" &&
-             background["outcome"].AsString() != "host-key-refused" &&
-             background["outcome"].AsString() != "unreachable",
-         "the background key reaches the host's forced attach through the jump: " + background["outcome"].AsString());
+  Expect(background["ready"].AsBool(),
+         "the background key reaches the host's server through the jump: " + background["outcome"].AsString());
 
   TemporaryDirectory home;
   fs::permissions(home.path(), fs::perms::owner_all, fs::perm_options::replace);
@@ -582,9 +580,8 @@ void TestTheBackgroundKeyRunsOnlyTheForcedCommand() {
              std::string::npos,
          "the background key does not: the host runs its forced command instead");
   const JsonValue check = fixture.Check(id, "background");
-  Expect(check["exit"]["known"].AsBool() && check["outcome"].AsString() != "key-refused" &&
-             check["outcome"].AsString() != "host-key-refused" && check["outcome"].AsString() != "unreachable",
-         "a background key check authenticates and reaches the forced attach: " + check["outcome"].AsString() + " " +
+  Expect(check["ready"].AsBool(),
+         "a background key check reaches the server through the forced attach: " + check["outcome"].AsString() + " " +
              check["exit"]["stderr"].AsString());
 }
 

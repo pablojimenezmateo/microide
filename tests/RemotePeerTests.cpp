@@ -333,8 +333,14 @@ void TestAnAdmittedSetTurnsAwayEveryOtherMethod() {
   server.OnRequest("other", [&server](std::uint64_t id, const util::JsonValue& params) { server.Reply(id, params); });
   server.OnNotification("note", [&heard](std::uint64_t, const util::JsonValue&) { ++heard; });
   server.OnNotification("aside", [&heard](std::uint64_t, const util::JsonValue&) { ++heard; });
-  static constexpr std::array<std::string_view, 2> kAdmitted{"echo", "note"};
-  server.Admit(kAdmitted);
+  std::atomic<int> typed{0};
+  std::atomic<int> written{0};
+  server.OnContent([&](remote::FrameType type, std::uint64_t, std::string) {
+    ++(type == remote::FrameType::WriteData ? written : typed);
+  });
+  static constexpr std::array<std::string_view, 2> kMethods{"echo", "note"};
+  static constexpr std::array<remote::FrameType, 1> kContent{remote::FrameType::WriteData};
+  server.Admit({.methods = kMethods, .content = kContent, .refusal = "not on this link"});
   remote::RemotePeer client;
   Expect(server.Start(pair.b, pair.b, {}) && client.Start(pair.a, pair.a, {}), "start");
 
@@ -342,6 +348,9 @@ void TestAnAdmittedSetTurnsAwayEveryOtherMethod() {
   Result refused;
   client.Request("echo", util::JsonValue(nullptr), remote::Lane::Interactive, admitted.Handler());
   client.Request("other", util::JsonValue(nullptr), remote::Lane::Interactive, refused.Handler());
+  client.SendContent(remote::FrameType::ProcStdin, 1, "x", remote::Lane::Interactive);
+  client.SendContent(remote::FrameType::TermInput, 1, "x", remote::Lane::Interactive);
+  client.SendContent(remote::FrameType::WriteData, 1, "x", remote::Lane::Interactive);
   Expect(client.Notify("aside", util::JsonValue(nullptr)) && client.Notify("note", util::JsonValue(nullptr)),
          "the notifications are sent");
   Expect(WaitUntil([&]() { return admitted.done.load() && refused.done.load() && heard.load() == 1; }),
@@ -350,9 +359,10 @@ void TestAnAdmittedSetTurnsAwayEveryOtherMethod() {
   Expect(admitted.value.has_value(), "an admitted request is served");
   std::lock_guard lock_b(refused.mutex);
   Expect(refused.error.has_value() && refused.error->code == remote::kErrorUnknownMethod &&
-             refused.error->message == remote::kNotOfferedMessage,
-         "a request outside the set gets the one fixed refusal, though a handler exists");
-  Expect(server.refused_notifications() == 1, "and a notification outside the set is dropped and counted");
+             refused.error->message == "not on this link",
+         "a request outside the set gets the set's one refusal, though a handler exists");
+  Expect(written.load() == 1 && typed.load() == 0, "content the set does not name reaches no handler");
+  Expect(server.dropped_unadmitted() == 3, "and what is dropped, a notification or content, is counted");
 }
 
 void TestLastHeardIsWhenTheOtherSideLastAnswered() {

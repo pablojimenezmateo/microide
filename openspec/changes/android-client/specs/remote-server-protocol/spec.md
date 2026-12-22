@@ -19,7 +19,7 @@ The methods the mobile profile may call SHALL be one named list, and a test SHAL
 - **THEN** the compatibility test fails
 
 ### Requirement: A link's scope is set by the host and enforced by the server
-A link started with the background scope SHALL be allowed the notes root's sync methods and the terminal activity subscription, and the server SHALL refuse every other method with an error naming the scope. The scope SHALL come from the server process's own command line and SHALL NOT be settable or widened by the client.
+A link started with the background scope SHALL be allowed the notes root's sync methods and the terminal activity subscription, and the server SHALL refuse every other method with an error naming the scope. The scope SHALL come from the server process's own command line and SHALL NOT be settable or widened by the client. Content frames outside the scope SHALL be dropped. The link SHALL open no root by path, and SHALL NOT change a path with a `.git` component. The server SHALL run no git in the notes root. An attach whose server does not confirm the scope SHALL end before relaying anything from its client.
 
 #### Scenario: A background link asks for a terminal
 - **WHEN** a client on a background-scope link sends `term/open` or attaches to a terminal
@@ -28,3 +28,15 @@ A link started with the background scope SHALL be allowed the notes root's sync 
 #### Scenario: A client claims a wider scope
 - **WHEN** a client on a background-scope link names another scope in its hello
 - **THEN** the link keeps the background scope
+
+#### Scenario: A background link sends input to a process
+- **WHEN** a client on a background-scope link sends a stdin frame with the handle of a process the desktop runs
+- **THEN** the process does not receive it
+
+#### Scenario: A repository planted in the notes
+- **WHEN** the notes folder holds a git repository whose configuration names a command, and a background link fetches a note against an older version
+- **THEN** the command does not run
+
+#### Scenario: The running server is older than the scope
+- **WHEN** `attach --scope background` connects to a running server that does not know the scope
+- **THEN** the attach ends with a message and the client's hello never reaches the server

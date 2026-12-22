@@ -1,0 +1,13 @@
+diff --git a/src/server/RemoteServer.cpp b/src/server/RemoteServer.cpp
+index de4642c80..27354acff 100644
+--- a/src/server/RemoteServer.cpp
++++ b/src/server/RemoteServer.cpp
+@@ -350,7 +350,7 @@ void RemoteServer::InstallHandlers(Connection& connection) {
+                    const std::int64_t backfill = remote::EffectiveBackfillInflightBytes(
+                        hello->settings.backfill_inflight_bytes);
+                    connection.peer.SetFixedBulkWindow(static_cast<std::size_t>(backfill));
+-                   if (hello->profile == remote::ClientProfile::Mobile && !background) {
++                   if (hello->profile == remote::ClientProfile::Mobile) {
+                      connection.peer.Admit(remote::kMobileProfileAdmission);
+                    }
+                    connection.peer.Reply(

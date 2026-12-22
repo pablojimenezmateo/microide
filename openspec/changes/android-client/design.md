@@ -551,12 +551,28 @@ offers to trust the offered key. A pin is replaced only after it is
 forgotten, and editing a host keeps a hop's pin only while its address and port
 stay the same.
 
-### Until 2.3
+### The background scope (2.3)
 
-- The background key's forced command is `attach --scope background`, which the
-  server refuses until 2.3. Until then a background key check reaches the host
-  and authenticates, and then reports the server's refusal (its usage line: a
-  failed check shows the last line the attach wrote to stderr).
+- **Who sets it.** `attach --scope background` asks the server for the scope
+  (`link/scope`) and waits for the answer before it relays the first byte of its
+  client. A running server that does not know the request ends the attach, so an
+  older one never serves the key unlimited. The scope only narrows: once set, no
+  later request on the connection is offered that could change it, a hello's
+  profile does not replace it, and no other value exists.
+- **What it admits** (`kBackgroundScopeAdmission`): `server/hello`, `link/ping`,
+  `op/cancel`, `tree/manifest`, `watch/subscribe`, `object/fetch`, `file/write`
+  with its content, and `fs/op`. The hello may name the root `notes` or none, never
+  a path, or any folder of the host could be opened as a project. `file/read` stays
+  out because it reads any path of the host. 2.7 adds the attention subscription.
+- **Content frames are admitted by type too**, for a phone as well. A process takes
+  stdin from any connection that knows its handle, so a gate on methods alone let a
+  background link type into the desktop's processes.
+- **No git in the notes.** The key can write into the notes folder, and git runs
+  commands a repository's own `config` names (`core.fsmonitor`, even for `git show`).
+  So the server never runs git in the notes hub, and a background link may not
+  write, create, rename or delete a path with a `.git` component, which would
+  otherwise wait for the next git the user or the desktop runs there.
+- The hello's capabilities say what the link offers: `tree` and `watch` only.
 
 ## The link that is given its stream (3.2)
 

@@ -10,6 +10,7 @@
 #include <map>
 #include <utility>
 
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -59,6 +60,24 @@ std::optional<std::string> IndexBlobWithHash(const std::filesystem::path& root, 
   }
   return std::move(blob->content);
 }
+
+bool NamesGitDirectory(std::string_view path) {
+  for (std::size_t start = 0; start <= path.size();) {
+    const std::size_t end = std::min(path.find('/', start), path.size());
+    const std::string_view component = path.substr(start, end - start);
+    if (component.size() == 4 && ::strncasecmp(component.data(), ".git", 4) == 0) {
+      return true;
+    }
+    start = end + 1;
+  }
+  return false;
+}
+
+bool ScopeRefusesChange(remote::LinkScope scope, std::string_view path, std::string_view to = {}) {
+  return scope == remote::LinkScope::Background && (NamesGitDirectory(path) || NamesGitDirectory(to));
+}
+
+constexpr std::string_view kGitDirectoryRefusal = "a background link does not change a .git directory";
 
 util::JsonValue OpResultJson(const remote::FileOpResult& result, std::uint64_t manifest) {
   util::JsonObject json;
@@ -642,6 +661,10 @@ void RemoteServer::InstallFileHandlers(Connection& connection) {
                          "file/write needs a path and an expect");
       return;
     }
+    if (ScopeRefusesChange(connection.scope, path.AsString())) {
+      connection.peer.ReplyError(id, remote::kErrorPathRefused, kGitDirectoryRefusal);
+      return;
+    }
     std::optional<std::uint32_t> bits;
     if (mode.IsInt()) {
       bits = static_cast<std::uint32_t>(mode.AsInt(0) & 07777);
@@ -738,6 +761,10 @@ void RemoteServer::InstallFileHandlers(Connection& connection) {
                          "fs/op needs a known op, a path and a valid expect");
       return;
     }
+    if (ScopeRefusesChange(connection.scope, path.AsString(), to.AsString())) {
+      connection.peer.ReplyError(id, remote::kErrorPathRefused, kGitDirectoryRefusal);
+      return;
+    }
     ServedTree* tree = served.get();
     const std::uint64_t connection_id = connection.id;
     tree->io_queue.Post([this, tree, connection_id, id, op, path = path.AsString(),
@@ -817,7 +844,8 @@ void RemoteServer::HandleObjectFetch(Connection& connection, std::uint64_t id,
           std::optional<std::string> delta;
           if (!unchanged) {
             std::optional<std::string> base = tree->recent_objects.Get(bases[index]);
-            if (!base.has_value() && content.size() >= kIndexBaseMinBytes) {
+            if (!base.has_value() && content.size() >= kIndexBaseMinBytes &&
+                tree->tree.membership() == WorkspaceTree::Membership::Project) {
               base = IndexBlobWithHash(tree->tree.root(), paths[index], bases[index]);
             }
             if (base.has_value()) {

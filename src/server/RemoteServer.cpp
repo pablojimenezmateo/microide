@@ -55,6 +55,14 @@ std::vector<remote::ServerTerminal> TerminalRows(const std::vector<TerminalTable
   return rows;
 }
 
+std::vector<std::string> OfferedCapabilities(remote::LinkScope scope) {
+  if (scope == remote::LinkScope::Background) {
+    return {"tree", "watch"};
+  }
+  return {"proc", "term", "tree", "watch", std::string(remote::method::kUploadCapability),
+          std::string(remote::method::kStateCapability)};
+}
+
 std::optional<remote::NamedRoot> ResolveNamedRoot(std::string_view name, std::string* error) {
   if (name != remote::kNotesRootName) {
     *error = "this host serves no root named " + std::string(name);
@@ -236,7 +244,8 @@ RemoteServer::Connection& RemoteServer::Accept(int read_fd, int write_fd) {
   InstallActivityHandlers(ref);
   ref.peer.OnDispatch([this, &ref](std::string_view method) {
     served_any_.store(true, std::memory_order_relaxed);
-    if (method != remote::method::kServerHello && method != remote::method::kServerStatus &&
+    if (method != remote::method::kServerHello && method != remote::method::kLinkScope &&
+        method != remote::method::kServerStatus &&
         method != remote::method::kTermList && method != remote::method::kTermFolders &&
         method != remote::method::kServerLog && method != remote::method::kTermOpenUrl &&
         method != remote::method::kTermEdit) {
@@ -252,6 +261,15 @@ RemoteServer::Connection& RemoteServer::Accept(int read_fd, int write_fd) {
 
 void RemoteServer::InstallHandlers(Connection& connection) {
   remote::RemotePeer& peer = connection.peer;
+  peer.OnRequest(remote::method::kLinkScope, [&connection](std::uint64_t id, const util::JsonValue& params) {
+    if (params["scope"].AsString() != remote::kBackgroundScopeName) {
+      connection.peer.ReplyError(id, remote::kErrorInvalidParams, "unknown link scope");
+      return;
+    }
+    connection.scope = remote::LinkScope::Background;
+    connection.peer.Admit(remote::kBackgroundScopeAdmission);
+    connection.peer.Reply(id, util::JsonValue(true));
+  });
   peer.OnRequest(remote::method::kServerHello,
                  [this, &connection](std::uint64_t id, const util::JsonValue& params) {
                    if (const auto refusal = remote::PreProfileRefusal(params, config_.release)) {
@@ -281,6 +299,11 @@ void RemoteServer::InstallHandlers(Connection& connection) {
                        return;
                      }
                      connection.peer.ReplyError(id, remote::kErrorIncompatible, *incompatible);
+                     return;
+                   }
+                   const bool background = connection.scope == remote::LinkScope::Background;
+                   if (background && !hello->root.empty()) {
+                     connection.peer.ReplyError(id, remote::kErrorPathRefused, remote::kBackgroundScopeMessage);
                      return;
                    }
                    std::optional<remote::NamedRoot> named;
@@ -327,16 +350,15 @@ void RemoteServer::InstallHandlers(Connection& connection) {
                    const std::int64_t backfill = remote::EffectiveBackfillInflightBytes(
                        hello->settings.backfill_inflight_bytes);
                    connection.peer.SetFixedBulkWindow(static_cast<std::size_t>(backfill));
-                   if (hello->profile == remote::ClientProfile::Mobile) {
-                     connection.peer.Admit(remote::kMobileProfileMethods);
+                   if (hello->profile == remote::ClientProfile::Mobile && !background) {
+                     connection.peer.Admit(remote::kMobileProfileAdmission);
                    }
                    connection.peer.Reply(
                        id, remote::ToJson(remote::HelloReply{
                                .min_protocol = min_protocol,
                                .release = config_.release,
                                .daemon_epoch = epoch_,
-                               .capabilities = {"proc", "term", "tree", "watch", std::string(remote::method::kUploadCapability),
-                                                std::string(remote::method::kStateCapability)},
+                               .capabilities = OfferedCapabilities(connection.scope),
                                .session_survival = config_.session_survival,
                                .settings = {.backfill_inflight_bytes = backfill,
                                             .max_manifest_files = remote::EffectiveMaxManifestFiles(

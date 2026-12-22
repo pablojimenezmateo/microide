@@ -15,7 +15,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 
 - [x] 2.1 `profile` in `server/hello`; the mobile minimum on the server and the server minimum on the mobile client; messages that say which side is too old
 - [x] 2.2 The mobile profile's method list in the kernel and the recorded-frames compatibility test, both directions
-- [ ] 2.3 `attach --scope background`: the scope comes from the attach process, the server refuses every method outside it; tests for each refused family
+- [x] 2.3 `attach --scope background`: the scope comes from the attach process, the server refuses every method outside it, drops content frames outside it, opens no root by path and runs no git in the notes; tests for each refused family, a negative control for each way round it
 - [x] 2.4 Server-wide terminal listing: `term/list` returns the rows `server/status` sends, through one encoder and one decoder (`ToJson(ServerTerminal)`, `ServerTerminalsFromJson`); the phone lists through `mi_link_terminals`
 - [ ] 2.4b Needs protocol 8 (after notes): a device name required in every hello, desktop included (its machine name); the attached clients' device names in each row
 - [x] 2.5 The size claim; the pty takes the claimant's size as it does for input (`term/claim-size`, `RemoteTerminalChannel::ClaimSize`)

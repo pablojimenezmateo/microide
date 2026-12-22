@@ -62,6 +62,7 @@ class RemoteServer {
     std::uint64_t id = 0;
     project::remote::RemotePeer peer;
     std::string root;
+    remote::LinkScope scope = remote::LinkScope::Full;
     std::atomic<bool> closed{false};
     std::atomic<bool> active{false};
     std::map<std::uint64_t, std::string> uploads;

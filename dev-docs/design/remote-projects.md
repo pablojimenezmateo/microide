@@ -1724,7 +1724,8 @@ who its parent was:
   write requests are rejected before any I/O. Every mutating method — `file/write`,
   every `fs/op` — is confined, without exception. `proc/spawn`'s `cwd` is confined
   the same way; its argv is not, because a process can `cd` anywhere the user can.
-- **`file/read` is deliberately not confined, because read confinement is not a
+- **`file/read` is deliberately not confined (a background link, whose key opens no
+  shell, is not offered it at all), because read confinement is not a
   boundary here.** § 6.5 needs to open a system header a stack frame named and a
   generated file under an ignored directory, so a blanket "confine every path" makes
   go-to-definition fail on exactly the files it is most often used for. The same

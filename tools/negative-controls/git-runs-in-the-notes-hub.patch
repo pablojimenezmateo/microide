@@ -1,0 +1,14 @@
+diff --git a/src/server/RemoteServerWorkspace.cpp b/src/server/RemoteServerWorkspace.cpp
+index c52e2de3e..be2054b6c 100644
+--- a/src/server/RemoteServerWorkspace.cpp
++++ b/src/server/RemoteServerWorkspace.cpp
+@@ -844,8 +844,7 @@ void RemoteServer::HandleObjectFetch(Connection& connection, std::uint64_t id,
+           std::optional<std::string> delta;
+           if (!unchanged) {
+             std::optional<std::string> base = tree->recent_objects.Get(bases[index]);
+-            if (!base.has_value() && content.size() >= kIndexBaseMinBytes &&
+-                tree->tree.membership() == WorkspaceTree::Membership::Project) {
++            if (!base.has_value() && content.size() >= kIndexBaseMinBytes) {
+               base = IndexBlobWithHash(tree->tree.root(), paths[index], bases[index]);
+             }
+             if (base.has_value()) {

@@ -5,10 +5,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "project/remote/RemoteFrame.h"
 #include "util/ContentHash.h"
 #include "util/JsonValue.h"
 
@@ -26,6 +28,7 @@ inline constexpr std::string_view kActivityUnsubscribe = "activity/unsubscribe";
 inline constexpr std::string_view kActivityChanged = "activity/changed";
 inline constexpr std::string_view kProcEnd = "proc/end";
 inline constexpr std::string_view kLinkPing = "link/ping";
+inline constexpr std::string_view kLinkScope = "link/scope";
 inline constexpr std::string_view kOpCancel = "op/cancel";
 inline constexpr std::string_view kTermOpen = "term/open";
 inline constexpr std::string_view kTermAttach = "term/attach";
@@ -113,6 +116,27 @@ inline constexpr std::array<std::string_view, 13> kMobileProfileMethods{
     method::kTermColors,    method::kTermAck,    method::kTermScrollback, method::kTermDetach,
     method::kTermClose};
 std::int64_t MinClientProtocol(ClientProfile profile);
+
+struct Admission {
+  std::span<const std::string_view> methods;
+  std::span<const FrameType> content;
+  std::string_view refusal;
+};
+
+inline constexpr std::array<FrameType, 1> kMobileProfileContent{FrameType::TermInput};
+inline constexpr Admission kMobileProfileAdmission{
+    .methods = kMobileProfileMethods, .content = kMobileProfileContent, .refusal = kNotOfferedMessage};
+
+enum class LinkScope { Full, Background };
+inline constexpr std::string_view kBackgroundScopeName = "background";
+inline constexpr std::string_view kBackgroundScopeMessage =
+    "this link has the background scope, which only syncs notes";
+inline constexpr std::array<std::string_view, 8> kBackgroundScopeMethods{
+    method::kServerHello,    method::kLinkPing,    method::kOpCancel,  method::kTreeManifest,
+    method::kWatchSubscribe, method::kObjectFetch, method::kFileWrite, method::kFsOp};
+inline constexpr std::array<FrameType, 1> kBackgroundScopeContent{FrameType::WriteData};
+inline constexpr Admission kBackgroundScopeAdmission{
+    .methods = kBackgroundScopeMethods, .content = kBackgroundScopeContent, .refusal = kBackgroundScopeMessage};
 inline constexpr std::string_view kNotesRootName = "notes";
 inline constexpr std::size_t kMaxMachineIdBytes = 64;
 

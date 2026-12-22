@@ -1,0 +1,15 @@
+diff --git a/src/project/remote/RemotePeer.cpp b/src/project/remote/RemotePeer.cpp
+index 5606a3d1d..158bc8c14 100644
+--- a/src/project/remote/RemotePeer.cpp
++++ b/src/project/remote/RemotePeer.cpp
+@@ -206,10 +206,6 @@ std::optional<std::int64_t> RemotePeer::rtt_ms() const {
+ void RemotePeer::HandleFrame(Frame frame) {
+   last_heard_since_epoch_.store((std::chrono::steady_clock::now() - epoch_).count(), std::memory_order_relaxed);
+   if (IsContentFrameType(frame.type)) {
+-    if (!Admitted(frame.type)) {
+-      dropped_unadmitted_.fetch_add(1, std::memory_order_relaxed);
+-      return;
+-    }
+     if (content_handler_) {
+       content_handler_(frame.type, frame.id, std::move(frame.payload));
+     }

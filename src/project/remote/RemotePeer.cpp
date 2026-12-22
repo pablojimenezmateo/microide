@@ -27,7 +27,11 @@ void RemotePeer::OnNotification(std::string_view method, NotificationHandler han
 }
 
 bool RemotePeer::Admitted(std::string_view method) const {
-  return admitted_.empty() || std::find(admitted_.begin(), admitted_.end(), method) != admitted_.end();
+  return !admission_.has_value() || std::ranges::find(admission_->methods, method) != admission_->methods.end();
+}
+
+bool RemotePeer::Admitted(FrameType content) const {
+  return !admission_.has_value() || std::ranges::find(admission_->content, content) != admission_->content.end();
 }
 
 void RemotePeer::OnDispatch(std::function<void(std::string_view)> handler) {
@@ -202,6 +206,10 @@ std::optional<std::int64_t> RemotePeer::rtt_ms() const {
 void RemotePeer::HandleFrame(Frame frame) {
   last_heard_since_epoch_.store((std::chrono::steady_clock::now() - epoch_).count(), std::memory_order_relaxed);
   if (IsContentFrameType(frame.type)) {
+    if (!Admitted(frame.type)) {
+      dropped_unadmitted_.fetch_add(1, std::memory_order_relaxed);
+      return;
+    }
     if (content_handler_) {
       content_handler_(frame.type, frame.id, std::move(frame.payload));
     }
@@ -217,7 +225,7 @@ void RemotePeer::HandleFrame(Frame frame) {
       }
       const std::string& name = (*body)["method"].AsString();
       if (!Admitted(name)) {
-        ReplyError(frame.id, kErrorUnknownMethod, kNotOfferedMessage);
+        ReplyError(frame.id, kErrorUnknownMethod, admission_->refusal);
         return;
       }
       if (name == method::kLinkPing) {
@@ -249,7 +257,7 @@ void RemotePeer::HandleFrame(Frame frame) {
       }
       const std::string& name = (*body)["method"].AsString();
       if (!Admitted(name)) {
-        refused_notifications_.fetch_add(1, std::memory_order_relaxed);
+        dropped_unadmitted_.fetch_add(1, std::memory_order_relaxed);
         return;
       }
       if (name == method::kOpCancel) {

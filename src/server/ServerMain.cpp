@@ -56,11 +56,13 @@ struct Options {
   std::chrono::milliseconds idle_timeout{10 * 60 * 1000};
   std::chrono::milliseconds keep_grace{30 * 60 * 1000};
   bool json = false;
+  remote::LinkScope scope = remote::LinkScope::Full;
 };
 
 int Usage() {
   std::cerr << "usage: microide-server <start|stop|status|attach|serve-stdio> "
-               "[--socket-dir DIR] [--on-demand] [--idle-timeout-ms N] [--keep-grace-ms N] [--json]\n";
+               "[--socket-dir DIR] [--on-demand] [--idle-timeout-ms N] [--keep-grace-ms N] [--json]\n"
+               "       microide-server attach --scope background [--socket-dir DIR]\n";
   return 2;
 }
 
@@ -92,6 +94,10 @@ std::optional<Options> ParseOptions(int argc, char** argv) {
       options.on_demand = true;
     } else if (arg == "--json") {
       options.json = true;
+    } else if (arg == "--scope" && i + 1 < argc && options.command == "attach" &&
+               argv[i + 1] == remote::kBackgroundScopeName) {
+      options.scope = remote::LinkScope::Background;
+      ++i;
     } else if (arg == "--idle-timeout-ms" && i + 1 < argc) {
       const auto ms = microide::util::ParseInt64(argv[++i]);
       if (!ms.has_value() || *ms < 0) {
@@ -237,18 +243,13 @@ int Start(const Options& options) {
   return 1;
 }
 
-std::optional<microide::util::JsonValue> Ask(const Options& options, std::string_view method,
-                                             std::string* error,
-                                             microide::util::JsonValue params = microide::util::JsonValue(nullptr),
-                                             std::chrono::seconds limit = std::chrono::seconds(10)) {
-  const std::filesystem::path socket = remote::ServerSocketPath(options.socket_dir);
-  const int fd = microide::platform::ConnectUnixSocket(socket);
-  if (fd < 0) {
-    *error = "no microide-server is running at " + socket.string();
-    return std::nullopt;
-  }
+constexpr std::chrono::seconds kAnswerWait{10};
+
+std::optional<microide::util::JsonValue> AskOver(int fd, bool owns_fd, std::string_view method, std::string* error,
+                                                 const microide::util::JsonValue& params,
+                                                 std::chrono::seconds limit) {
   remote::RemotePeer peer;
-  if (!peer.Start(fd, fd, {})) {
+  if (!peer.Start(fd, fd, {.transport = {.owns_fds = owns_fd}})) {
     *error = "could not talk to the server";
     return std::nullopt;
   }
@@ -276,6 +277,30 @@ std::optional<microide::util::JsonValue> Ask(const Options& options, std::string
   lock.unlock();
   peer.Stop();
   return answer;
+}
+
+std::optional<microide::util::JsonValue> Ask(const Options& options, std::string_view method,
+                                             std::string* error,
+                                             microide::util::JsonValue params = microide::util::JsonValue(nullptr),
+                                             std::chrono::seconds limit = kAnswerWait) {
+  const std::filesystem::path socket = remote::ServerSocketPath(options.socket_dir);
+  const int fd = microide::platform::ConnectUnixSocket(socket);
+  if (fd < 0) {
+    *error = "no microide-server is running at " + socket.string();
+    return std::nullopt;
+  }
+  return AskOver(fd, true, method, error, params, limit);
+}
+
+bool LimitToBackground(int fd) {
+  std::string error;
+  const microide::util::JsonValue scope(
+      microide::util::JsonObject{{"scope", microide::util::JsonValue(std::string(remote::kBackgroundScopeName))}});
+  if (AskOver(fd, false, remote::method::kLinkScope, &error, scope, kAnswerWait).has_value()) {
+    return true;
+  }
+  std::cerr << "microide-server: the running server did not limit the link to the background scope: " << error << '\n';
+  return false;
 }
 
 int Status(const Options& options) {
@@ -397,6 +422,10 @@ int Attach(const Options& options, const char* self) {
       std::cerr << "microide-server: started, but cannot connect to " << socket.string() << '\n';
       return 1;
     }
+  }
+  if (options.scope == remote::LinkScope::Background && !LimitToBackground(fd)) {
+    ::close(fd);
+    return 1;
   }
   const int result = Relay(fd);
   ::close(fd);
