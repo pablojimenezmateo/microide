@@ -82,7 +82,7 @@ Outcome KeepMyEdits(const ActionCall& call, const MergeTabState& merge) {
   return Outcome::Handled();
 }
 
-constexpr ActionTable<ActionHandler> kHandlers = [] {
+constexpr ActionTable<ActionHandler> kHandlers = []() consteval {
   ActionTable<ActionHandler> table;
   table.Assign(InMerge<StepConflict>, {Id::MergePreviousConflict, Id::MergeNextConflict});
   table.Assign(InMerge<DoInMerge<&Interactions::JumpNextUnresolvedMergeConflict>>, {Id::MergeNextUnresolved});

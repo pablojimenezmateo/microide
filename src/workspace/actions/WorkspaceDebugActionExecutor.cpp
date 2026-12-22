@@ -309,7 +309,7 @@ consteval void AddBreakpointActions(ActionTable<ActionHandler>& table) {
   table.Assign(WithDebugger<SetExceptionCondition>, {Id::BreakpointExceptionCondition});
 }
 
-constexpr ActionTable<ActionHandler> kHandlers = [] {
+constexpr ActionTable<ActionHandler> kHandlers = []() consteval {
   ActionTable<ActionHandler> table;
   AddSessionActions(table);
   AddPaneActions(table);

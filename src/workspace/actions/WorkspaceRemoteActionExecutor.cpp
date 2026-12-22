@@ -293,7 +293,7 @@ Outcome ClearHostChanges(const ActionCall&, Hosts& hosts, const std::filesystem:
   return Outcome::Handled();
 }
 
-constexpr ActionTable<ActionHandler> kHandlers = [] {
+constexpr ActionTable<ActionHandler> kHandlers = []() consteval {
   ActionTable<ActionHandler> table;
   table.Assign(WithHosts<OpenLocalTerminal>, {Id::RemoteOpenLocalTerminal});
   table.Assign(WithHosts<OpenFolder>, {Id::RemoteOpenFolder});

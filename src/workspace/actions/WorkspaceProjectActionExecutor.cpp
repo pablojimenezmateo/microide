@@ -88,7 +88,7 @@ Outcome Switch(const ActionCall& call) {
   return Outcome::Handled();
 }
 
-constexpr ActionTable<ActionHandler> kHandlers = [] {
+constexpr ActionTable<ActionHandler> kHandlers = []() consteval {
   ActionTable<ActionHandler> table;
   table.Assign(Open, {Id::ProjectOpen});
   table.Assign(InTheActiveTab<Close>, {Id::ProjectClose});

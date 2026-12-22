@@ -72,7 +72,7 @@ Outcome ToggleStageOfTheRow(const ActionCall& call) {
                             selected ? "" : "Git action is unavailable for this entry");
 }
 
-constexpr ActionTable<ActionHandler> kHandlers = [] {
+constexpr ActionTable<ActionHandler> kHandlers = []() consteval {
   using Context = WorkspaceActionContext;
   ActionTable<ActionHandler> table;
   table.Assign(InProject<Commit>, {Id::GitCommit});

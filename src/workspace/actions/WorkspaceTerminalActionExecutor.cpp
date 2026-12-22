@@ -138,7 +138,7 @@ Outcome CopyLastCommand(const ActionCall& call) {
   return Outcome::Handled();
 }
 
-constexpr ActionTable<ActionHandler> kHandlers = [] {
+constexpr ActionTable<ActionHandler> kHandlers = []() consteval {
   ActionTable<ActionHandler> table;
   table.Assign(InProject<OpenTerminal>, {Id::Term});
   table.Assign(ClosePane, {Id::TermClose});

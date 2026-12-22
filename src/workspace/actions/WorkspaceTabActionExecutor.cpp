@@ -370,7 +370,7 @@ Outcome RevealInFileTree(const ActionCall& call) {
   return Outcome::HandledIf(call.context.RevealPathInTree(path), "File is not in the project tree");
 }
 
-constexpr ActionTable<ActionHandler> kHandlers = [] {
+constexpr ActionTable<ActionHandler> kHandlers = []() consteval {
   using Direction = EditorGroupDirection;
   ActionTable<ActionHandler> table;
   table.Assign(Open, {Id::Open});

@@ -225,7 +225,7 @@ Outcome UsePointer(const ActionCall& call) {
   return button ? UseButton(pointer) : Outcome::Rejected(std::string(kPointerUsage));
 }
 
-constexpr ActionTable<ActionHandler> kHandlers = [] {
+constexpr ActionTable<ActionHandler> kHandlers = []() consteval {
   ActionTable<ActionHandler> table;
   table.Assign(PressKey, {Id::PressKey});
   table.Assign(Compose, {Id::Compose});

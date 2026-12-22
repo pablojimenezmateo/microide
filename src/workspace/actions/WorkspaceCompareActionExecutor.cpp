@@ -186,7 +186,7 @@ consteval void AddDiffActions(ActionTable<ActionHandler>& table) {
   table.Assign(InDiff<StepChange>, {Id::CompareNextChange, Id::ComparePreviousChange});
 }
 
-constexpr ActionTable<ActionHandler> kHandlers = [] {
+constexpr ActionTable<ActionHandler> kHandlers = []() consteval {
   using Context = WorkspaceActionContext;
   ActionTable<ActionHandler> table;
   AddOpeners(table);

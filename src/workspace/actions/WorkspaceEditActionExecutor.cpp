@@ -395,7 +395,7 @@ consteval void AddLineActions(ActionTable<ActionHandler>& table) {
   table.Assign(Shape<editor::ToggleTasks>, {Id::ToggleTask});
 }
 
-constexpr ActionTable<ActionHandler> kHandlers = [] {
+constexpr ActionTable<ActionHandler> kHandlers = []() consteval {
   using Context = WorkspaceActionContext;
   ActionTable<ActionHandler> table;
   AddCaretActions(table);

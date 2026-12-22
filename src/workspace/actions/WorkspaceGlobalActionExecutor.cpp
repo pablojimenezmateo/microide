@@ -234,7 +234,7 @@ consteval void AddPreferenceActions(ActionTable<ActionHandler>& table) {
   table.Assign(SetSetting, {Id::SetSetting});
 }
 
-constexpr ActionTable<ActionHandler> kHandlers = [] {
+constexpr ActionTable<ActionHandler> kHandlers = []() consteval {
   using Context = WorkspaceActionContext;
   ActionTable<ActionHandler> table;
   AddPreferenceActions(table);

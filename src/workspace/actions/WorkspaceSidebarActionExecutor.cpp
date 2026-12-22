@@ -167,7 +167,7 @@ Outcome RevealInFileManager(const ActionCall& call) {
                             "Unable to open the file manager");
 }
 
-constexpr ActionTable<ActionHandler> kHandlers = [] {
+constexpr ActionTable<ActionHandler> kHandlers = []() consteval {
   using Context = WorkspaceActionContext;
   ActionTable<ActionHandler> table;
   table.Assign(InProject<FindInFolder>, {Id::FindInFolder});

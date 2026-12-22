@@ -157,7 +157,7 @@ Outcome JumpLines(const ActionCall& call) {
   return Outcome::Handled();
 }
 
-constexpr ActionTable<ActionHandler> kHandlers = [] {
+constexpr ActionTable<ActionHandler> kHandlers = []() consteval {
   ActionTable<ActionHandler> table;
   table.Assign(Complete, {Id::Completion});
   table.Assign(InsertSnippet, {Id::InsertSnippet});

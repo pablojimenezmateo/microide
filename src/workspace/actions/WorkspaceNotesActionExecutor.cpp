@@ -186,7 +186,7 @@ Outcome SettleHeldDeletes(const ActionCall& call) {
   return Outcome::Handled();
 }
 
-constexpr ActionTable<ActionHandler> kHandlers = [] {
+constexpr ActionTable<ActionHandler> kHandlers = []() consteval {
   using Prompt = PromptSurfaceState::Action;
   ActionTable<ActionHandler> table;
   table.Assign(WithNotes<QuickNote>, {Id::QuickNote});

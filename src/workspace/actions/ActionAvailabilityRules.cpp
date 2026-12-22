@@ -631,7 +631,7 @@ consteval void AddRemoteRules(RuleTable& table) {
   table.Assign(RemovableMirror, {Id::RemoteRemoveMirror});
 }
 
-constexpr RuleTable kRules = [] {
+constexpr RuleTable kRules = []() consteval {
   RuleTable table;
   AddLanguageRules(table);
   AddEditRules(table);

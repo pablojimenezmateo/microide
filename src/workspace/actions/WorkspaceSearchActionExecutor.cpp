@@ -75,7 +75,7 @@ Outcome StepMatch(const ActionCall& call) {
   return Outcome::Handled();
 }
 
-constexpr ActionTable<ActionHandler> kHandlers = [] {
+constexpr ActionTable<ActionHandler> kHandlers = []() consteval {
   ActionTable<ActionHandler> table;
   table.Assign(FindFile, {Id::Files});
   table.Assign(InProject<SearchProject>, {Id::ProjectSearch});
