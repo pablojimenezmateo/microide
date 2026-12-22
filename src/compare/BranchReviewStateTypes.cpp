@@ -19,6 +19,16 @@ void HashInteger(std::uint64_t* hash, std::uint64_t value) {
   *hash = util::Fnv1aValue(*hash, value);
 }
 
+int LastLineBefore(const CompareModel& model, const CompareHunk& hunk, int CompareRow::*line_of) {
+  const int rows = static_cast<int>(model.rows.size());
+  for (int row = std::min(hunk.start_row, rows) - 1; row >= 0; --row) {
+    if (const int line = model.rows[static_cast<std::size_t>(row)].*line_of; line > 0) {
+      return line;
+    }
+  }
+  return 0;
+}
+
 void AccumulateHunkLineRanges(const CompareModel& model,
                               const CompareHunk& hunk,
                               int* old_start,
@@ -58,10 +68,14 @@ void AccumulateHunkLineRanges(const CompareModel& model,
   if (have_old) {
     *old_start = min_old;
     *old_count = max_old - min_old + 1;
+  } else {
+    *old_start = LastLineBefore(model, hunk, &CompareRow::left_line);
   }
   if (have_new) {
     *new_start = min_new;
     *new_count = max_new - min_new + 1;
+  } else {
+    *new_start = LastLineBefore(model, hunk, &CompareRow::right_line);
   }
 }
 

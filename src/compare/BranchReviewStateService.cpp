@@ -71,6 +71,22 @@ struct NotePlacement {
   bool outdated = false;
 };
 
+struct BaseLines {
+  int first = 0;
+  int end = 0;
+};
+
+template <typename Hunk>
+BaseLines BaseLinesOf(const Hunk& hunk) {
+  constexpr int kLinesAroundAnInsertion = 2;
+  return BaseLines{.first = hunk.old_start,
+                   .end = hunk.old_start + (hunk.old_count > 0 ? hunk.old_count : kLinesAroundAnInsertion)};
+}
+
+int SharedBaseLines(const BaseLines& left, const BaseLines& right) {
+  return std::min(left.end, right.end) - std::max(left.first, right.first);
+}
+
 std::optional<NotePlacement> PlaceNote(const ModelHunkIndex& index, const BranchReviewHunkIdentity& identity) {
   if (const auto it = index.by_position.find(HunkPositionKey(identity.old_start, identity.new_start));
       it != index.by_position.end()) {
@@ -83,15 +99,16 @@ std::optional<NotePlacement> PlaceNote(const ModelHunkIndex& index, const Branch
       return NotePlacement{.hunk = hunk, .outdated = false};
     }
   }
-  const auto base_lines = [](int start, int count) { return std::pair{start, start + std::max(count, 1)}; };
-  const auto [first, end] = base_lines(identity.old_start, identity.old_count);
+  std::optional<NotePlacement> nearest;
+  int most_shared = 0;
   for (std::size_t hunk = 0; hunk < index.keys.size(); ++hunk) {
-    const auto [hunk_first, hunk_end] = base_lines(index.keys[hunk].old_start, index.keys[hunk].old_count);
-    if (hunk_first < end && first < hunk_end) {
-      return NotePlacement{.hunk = hunk, .outdated = true};
+    const int shared = SharedBaseLines(BaseLinesOf(identity), BaseLinesOf(index.keys[hunk]));
+    if (shared > most_shared) {
+      most_shared = shared;
+      nearest = NotePlacement{.hunk = hunk, .outdated = true};
     }
   }
-  return std::nullopt;
+  return nearest;
 }
 
 const BranchReviewHunkIdentity* HunkIdentityOf(const BranchReviewNote& note,

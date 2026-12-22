@@ -990,6 +990,27 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                             "the change is gone: the note is detached, not lost");
                      Expect(service.NoteCount(target) == 1, "and the export counts what the diff shows");
                    }});
+
+  tests.push_back({"BranchReviewState/ANoteOnAddedLinesStaysOnThem",
+                   [] {
+                     const BranchReviewTargetIdentity target =
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                     const std::string base = "a\nb\nc\nd\ne\nf\ng\nh\n";
+                     const auto written_on = BuildCompareModel(base, "a\nfirst\nb\nc\nd\ne\nf\nsecond\ng\nh\n");
+                     const std::filesystem::path path("f.txt");
+                     BranchReviewStateService service;
+                     service.SetNote(target, BranchReviewNoteScope::Hunk, path,
+                                     ComputeBranchReviewHunkIdentity(written_on, 1, path), "why second?");
+
+                     const auto edited =
+                         BuildCompareModel(base, "a\nfirst\nand more\nb\nc\nd\ne\nf\nsecond, edited\ng\nh\n");
+                     std::vector<microide::compare::BranchReviewHunkMarker> markers;
+                     std::vector<microide::compare::BranchReviewNote> detached;
+                     service.ResolveHunkMarkers({.target = target, .path = path, .model = &edited}, &markers, &detached);
+                     Expect(markers.size() == 2 && !markers[0].has_note, "the other added block did not get the note");
+                     Expect(markers.size() == 2 && markers[1].has_note && markers[1].note_outdated && detached.empty(),
+                            "the block was moved and edited: the note is on it, flagged");
+                   }});
 }
 
 }

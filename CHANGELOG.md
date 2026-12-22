@@ -67,6 +67,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
   over 16 KB used to print their remainder as text; they are now skipped to
   their end. Escapes the terminal does not know no longer leave a stray letter.
 
+- **A review note on added lines stays on them.** When those lines were edited,
+  the note moved to the first added block of the file or came loose.
 - **A settings file that cannot be read is no longer replaced by defaults.**
   microide used to start with defaults and then save them over the file, so
   every setting was lost. The same happened to a project's settings, tabs and
