@@ -1,0 +1,32 @@
+diff --git a/src/project/remote/RemoteTerminalChannel.cpp b/src/project/remote/RemoteTerminalChannel.cpp
+--- a/src/project/remote/RemoteTerminalChannel.cpp
++++ b/src/project/remote/RemoteTerminalChannel.cpp
+@@ -312,6 +312,8 @@ RemoteTerminalChannel::~RemoteTerminalChannel() { Close(); }
+ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& client,
+                                      std::uint64_t handle, std::size_t credit_bytes,
+                                      bool reattach) {
++  bool resize = false;
++  GridSize decided;
+   {
+     std::lock_guard lock(mutex_);
+     if (session_ == nullptr || client_ != client) {
+@@ -339,7 +341,8 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>&
+     if (pending_rows_ != sent_rows_ || pending_columns_ != sent_columns_) {
+       sent_rows_ = pending_rows_;
+       sent_columns_ = pending_columns_;
+-      SendResize(client, handle, sent_rows_, sent_columns_);
++      resize = true;
++      decided = GridSize{.rows = sent_rows_, .columns = sent_columns_};
+     }
+     if (std::exchange(claim_pending_, false)) {
+       client->peer().Notify(method::kTermClaimSize, HandleParams(handle));
+@@ -368,6 +371,9 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>&
+     }
+   };
+   client->RegisterTerminal(handle, std::move(events));
++  if (resize) {
++    SendResize(client, handle, decided.rows, decided.columns);
++  }
+ }
+ 
+ void RemoteTerminalChannel::OpenFailed(const std::string& error) {
