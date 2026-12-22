@@ -237,6 +237,7 @@ inline constexpr std::size_t kMaxListedProcesses = 1024;
 inline constexpr std::size_t kMaxListedWorkspaces = 256;
 inline constexpr std::chrono::milliseconds kActivityInterval{2000};
 ServerStatus ServerStatusFromJson(const util::JsonValue& json);
+std::optional<std::size_t> CreditFromJson(const util::JsonValue& reply);
 std::optional<std::string> RootFromJson(const util::JsonValue& value);
 util::JsonValue FoldersToJson(const std::vector<std::string>& roots);
 std::optional<std::vector<std::string>> FoldersFromJson(const util::JsonValue& reply);

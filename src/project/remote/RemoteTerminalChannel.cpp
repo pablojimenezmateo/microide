@@ -14,8 +14,6 @@
 namespace microide::project::remote {
 namespace {
 
-constexpr std::size_t kDefaultCreditBytes = 256 * 1024;
-
 util::JsonValue HandleParams(std::uint64_t handle,
                              std::initializer_list<std::pair<const char*, std::uint64_t>> extra = {}) {
   util::JsonObject params;
@@ -141,14 +139,12 @@ bool RemoteTerminalChannel::SendOpen(const std::shared_ptr<RemoteServerClient>& 
                  }
                  return;
                }
-               if (handle <= 0) {
+               const std::optional<std::size_t> credit = result.has_value() ? CreditFromJson(*result) : std::nullopt;
+               if (handle <= 0 || !credit.has_value()) {
                  channel->OpenFailed(error.has_value() ? error->message : "the host refused term/open");
                  return;
                }
-               channel->Attached(client, static_cast<std::uint64_t>(handle),
-                                 static_cast<std::size_t>(
-                                     (*result)["credit_bytes"].AsInt(kDefaultCreditBytes)),
-                                 false);
+               channel->Attached(client, static_cast<std::uint64_t>(handle), *credit, false);
              }) != 0;
 }
 
@@ -239,7 +235,8 @@ bool RemoteTerminalChannel::SendAttach(
                if (channel == nullptr || client == nullptr) {
                  return;
                }
-               if (!result.has_value()) {
+               const std::optional<std::size_t> credit = result.has_value() ? CreditFromJson(*result) : std::nullopt;
+               if (!credit.has_value()) {
                  if (!reattach && channel->FallBackToOpen(client)) {
                    return;
                  }
@@ -253,7 +250,7 @@ bool RemoteTerminalChannel::SendAttach(
                                                        : "the host refused term/attach");
                  return;
                }
-               channel->Attached(client, handle, kDefaultCreditBytes, reattach);
+               channel->Attached(client, handle, *credit, reattach);
              }) != 0;
 }
 
@@ -331,7 +328,7 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& 
     if (reattached) {
       reattach_state_ = terminal::HostReattach::Reattached;
     }
-    credit_bytes_ = std::max<std::size_t>(credit_bytes, 4096);
+    credit_bytes_ = credit_bytes;
     std::string input;
     input.swap(pending_input_);
     if (session_->host_status().detached) {

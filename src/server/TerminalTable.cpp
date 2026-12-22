@@ -250,15 +250,17 @@ std::uint64_t TerminalTable::RequestEdit(std::uint64_t handle, terminal::Termina
   return connection;
 }
 
-bool TerminalTable::Attach(std::uint64_t connection, std::uint64_t handle, Size size,
-                           bool drops_past_scrollback, std::optional<Resume> resume) {
+std::optional<std::size_t> TerminalTable::Attach(std::uint64_t connection, std::uint64_t handle, Size size,
+                                                 bool drops_past_scrollback, std::optional<Resume> resume) {
+  std::size_t credit_bytes = 0;
   {
     std::lock_guard lock(mutex_);
     const auto it = terminals_.find(handle);
     if (it == terminals_.end()) {
-      return false;
+      return std::nullopt;
     }
     Terminal& terminal = *it->second;
+    credit_bytes = terminal.credit_bytes;
     Client* client = terminal.FindClient(connection);
     if (client == nullptr) {
       client = &terminal.clients.emplace_back();
@@ -274,7 +276,7 @@ bool TerminalTable::Attach(std::uint64_t connection, std::uint64_t handle, Size 
     ApplySharedSizeLocked(terminal);
   }
   Notify();
-  return true;
+  return credit_bytes;
 }
 
 void TerminalTable::Input(std::uint64_t connection, std::uint64_t handle,

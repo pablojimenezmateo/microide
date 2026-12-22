@@ -73,8 +73,8 @@ class TerminalTable {
     std::uint64_t screen_top = 0;
     bool alternate = false;
   };
-  bool Attach(std::uint64_t connection, std::uint64_t handle, Size size, bool drops_past_scrollback,
-              std::optional<Resume> resume = {});
+  std::optional<std::size_t> Attach(std::uint64_t connection, std::uint64_t handle, Size size,
+                                    bool drops_past_scrollback, std::optional<Resume> resume = {});
   void Input(std::uint64_t connection, std::uint64_t handle,
              const std::vector<terminal::TerminalInputEvent>& events);
   void Resize(std::uint64_t connection, std::uint64_t handle, std::size_t rows, std::size_t columns);

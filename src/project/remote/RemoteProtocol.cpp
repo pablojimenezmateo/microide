@@ -414,6 +414,14 @@ util::JsonValue ToJson(const std::vector<ServerTerminal>& terminals) {
   return util::JsonValue(std::move(rows));
 }
 
+std::optional<std::size_t> CreditFromJson(const util::JsonValue& reply) {
+  const util::JsonValue& credit = reply["credit_bytes"];
+  if (!credit.IsInt() || credit.AsInt() <= 0) {
+    return std::nullopt;
+  }
+  return static_cast<std::size_t>(credit.AsInt());
+}
+
 std::optional<std::string> RootFromJson(const util::JsonValue& value) {
   if (!value.IsString() || value.AsString().size() > kMaxRootBytes ||
       value.AsString().find('\0') != std::string::npos ||

@@ -3,5 +3,5 @@
 {"id":3,"lane":0,"type":2,"payload":{"result":{"terminals":[{"cwd":"","pid":0,"root":"/","exited":false,"handle":1,"clients":1,"scrollback_lines":1201}]}}}
 {"id":4,"lane":0,"type":2,"payload":{"result":{"roots":["/"]}}}
 {"id":5,"lane":0,"type":2,"payload":{"result":{"handle":2,"credit_bytes":262144}}}
-{"id":6,"lane":0,"type":2,"payload":{"result":true}}
+{"id":6,"lane":0,"type":2,"payload":{"result":{"credit_bytes":262144}}}
 {"id":7,"lane":1,"type":2,"payload":{"result":{"first":98,"lines":"\u0002š\u0001M\u0000\u000000000000000000000000000000000000000000000000000000000000000000000000000000099š\u0001M\u0000\u000000000000000000000000000000000000000000000000000000000000000000000000000000100"}}}

@@ -646,6 +646,44 @@ void TestTwoClientsShareAHostTerminalAtTheSizeOfTheOneTyping() {
   a.Stop();
 }
 
+void TestAnAttachedClientAcksTheCreditTheTerminalHas() {
+  for (const std::string_view reply : {"true", "{}", R"({"credit_bytes": 0})", R"({"credit_bytes": "16384"})"}) {
+    Expect(!remote::CreditFromJson(*util::ParseJson(reply)).has_value(), "no credit is read from " + std::string(reply));
+  }
+  constexpr std::size_t kSmallestCredit = 16 * 1024;
+  ShortServerDir dir;
+  StartServer(dir);
+  const auto identity = [](const std::filesystem::path& path) { return path; };
+  auto opener = Connect(dir);
+  TerminalSession opened;
+  TerminalSessionTestAccess::Reset(opened, 24, 80);
+  auto opener_channel = remote::RemoteTerminalChannel::Open(
+      opener, terminal::HostTerminalSource::OpenRequest{.shell = {"sh"}, .credit_bytes = kSmallestCredit}, opened,
+      identity);
+  Expect(opener_channel != nullptr, "the terminal opens");
+  TerminalSessionTestAccess::EnterHostMode(opened, opener_channel);
+  Expect(WaitUntil([&] { return opener_channel->handle() != 0; }, std::chrono::seconds(10)), "it is answered");
+
+  auto client = Connect(dir);
+  TerminalSession attached;
+  TerminalSessionTestAccess::Reset(attached, 24, 80);
+  auto channel = remote::RemoteTerminalChannel::Attach(client, opener_channel->handle(), attached, identity);
+  Expect(channel != nullptr, "a second client attaches");
+  TerminalSessionTestAccess::EnterHostMode(attached, channel);
+  TypeLine(attached,
+           "p() { i=0; while [ $i -lt 60 ]; do printf '%070d\\n' $i; i=$((i+1)); done; echo batch-$(($1+1000)); }");
+  for (int batch = 0; batch < 10; ++batch) {
+    TypeLine(attached, "p " + std::to_string(batch));
+    Expect(WaitForText(attached, "batch-" + std::to_string(1000 + batch)),
+           [&] { return "each batch arrives before the next is asked for:\n" + ScreenText(attached); });
+  }
+  Expect(channel->received_bytes() > kSmallestCredit,
+         [&] { return "the client was sent more than one credit: " + std::to_string(channel->received_bytes()); });
+  Expect(ScreenText(attached).find("not received yet") == std::string::npos, [&] {
+    return "and no line was held back, since it acked in step with the terminal's credit:\n" + ScreenText(attached);
+  });
+}
+
 void TestScrollingUpFetchesOlderHostHistory() {
   ShortServerDir dir;
   StartServer(dir);
@@ -1442,6 +1480,8 @@ void TestALongOutageDropsTypingAndSaysSoAtItsEnd() {
   session.Stop();
 }
 
+constexpr std::int64_t kFakeHostCredit = 256 * 1024;
+
 void TestATerminalLeftBeforeTheHostNamesItEnds() {
   for (const terminal::HostLeave how : {terminal::HostLeave::Detach, terminal::HostLeave::End}) {
     for (const bool channel_kept : {true, false}) {
@@ -1476,7 +1516,8 @@ void TestATerminalLeftBeforeTheHostNamesItEnds() {
       if (!channel_kept) {
         channel.reset();
       }
-      server.Reply(open_request, util::JsonValue(util::JsonObject{{"handle", util::JsonValue(std::int64_t{7})}}));
+      server.Reply(open_request, util::JsonValue(util::JsonObject{{"handle", util::JsonValue(std::int64_t{7})},
+                                                                  {"credit_bytes", util::JsonValue(kFakeHostCredit)}}));
       Expect(WaitUntil(
                  [&] {
                    std::lock_guard lock(mutex);
@@ -1502,6 +1543,7 @@ void TestAMalformedTerminalFrameDropsTheLinkWithoutHangingTheSession() {
   server.OnRequest(remote::method::kTermOpen, [&server](std::uint64_t id, const util::JsonValue&) {
     util::JsonObject result;
     result["handle"] = util::JsonValue(std::int64_t{1});
+    result["credit_bytes"] = util::JsonValue(kFakeHostCredit);
     server.Reply(id, util::JsonValue(std::move(result)));
     (void)server.SendContent(remote::FrameType::TermFrame, 1, std::string("\x18\x50\x00\x00"),
                              remote::Lane::Interactive);
@@ -1542,7 +1584,7 @@ void TestAResizeDuringTheAttachIsTheSizeTheHostKeeps() {
   server.OnRequest(remote::method::kTermAttach, [&](std::uint64_t id, const util::JsonValue& params) {
     (void)server.SendContent(remote::FrameType::TermFrame, static_cast<std::uint64_t>(params["handle"].AsInt()),
                              first_frame, remote::Lane::Interactive);
-    server.Reply(id, util::JsonValue(util::JsonObject{}));
+    server.Reply(id, util::JsonValue(util::JsonObject{{"credit_bytes", util::JsonValue(kFakeHostCredit)}}));
   });
   server.OnNotification(remote::method::kTermResize, [&](std::uint64_t, const util::JsonValue& params) {
     std::lock_guard lock(mutex);
@@ -1642,6 +1684,8 @@ void RegisterRemoteTerminalTests(std::vector<TestCase>& tests) {
           TestPredictionLeadsTheEchoByARoundTrip);
   AddTest(tests, "RemoteTerminal/WarmReattachKeepsTheMirrorAndDuplicatesNothing",
           TestWarmReattachKeepsTheMirrorAndDuplicatesNothing);
+  AddTest(tests, "RemoteTerminal/AnAttachedClientAcksTheCreditTheTerminalHas",
+          TestAnAttachedClientAcksTheCreditTheTerminalHas);
   AddTest(tests, "RemoteTerminal/ScrollingUpFetchesOlderHostHistory",
           TestScrollingUpFetchesOlderHostHistory);
   AddTest(tests, "RemoteTerminal/TwoClientsShareAHostTerminalAtTheSizeOfTheOneTyping",

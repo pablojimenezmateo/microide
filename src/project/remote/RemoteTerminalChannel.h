@@ -92,7 +92,7 @@ class RemoteTerminalChannel final : public terminal::TerminalHostChannel,
   std::size_t sent_columns_ = 0;
   std::size_t pending_rows_ = 0;
   std::size_t pending_columns_ = 0;
-  std::size_t credit_bytes_ = 256 * 1024;
+  std::size_t credit_bytes_ = 0;
   std::uint64_t received_bytes_ = 0;
   std::uint64_t acked_bytes_ = 0;
   bool reattaching_ = false;

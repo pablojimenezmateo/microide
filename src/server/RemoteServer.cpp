@@ -629,15 +629,17 @@ void RemoteServer::InstallTerminalHandlers(Connection& connection) {
                                                 "an attach carries its rows and columns");
                      return;
                    }
-                   if (handle <= 0 ||
-                       !terminals_->Attach(connection.id, static_cast<std::uint64_t>(handle), *size,
-                                           params[remote::kTermDropsPastScrollback].AsBool(false),
-                                           resume)) {
+                   const std::optional<std::size_t> credit =
+                       handle > 0 ? terminals_->Attach(connection.id, static_cast<std::uint64_t>(handle), *size,
+                                                       params[remote::kTermDropsPastScrollback].AsBool(false), resume)
+                                  : std::nullopt;
+                   if (!credit.has_value()) {
                      connection.peer.ReplyError(id, remote::kErrorInvalidParams,
                                                 "no such terminal");
                      return;
                    }
-                   connection.peer.Reply(id, util::JsonValue(true));
+                   connection.peer.Reply(id, util::JsonValue(util::JsonObject{
+                                                 {"credit_bytes", util::JsonValue(static_cast<std::int64_t>(*credit))}}));
                  });
   const auto handle_of = [](const util::JsonValue& params) -> std::uint64_t {
     const std::int64_t handle = params["handle"].AsInt(0);
