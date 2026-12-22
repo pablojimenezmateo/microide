@@ -699,6 +699,8 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/coordinators/WorkspaceCompareInteractionCoordinator.cpp
   src/workspace/coordinators/WorkspaceCompareMouseCoordinator.cpp
   src/workspace/actions/WorkspaceActionCoordinator.cpp
+  src/workspace/actions/ActionAvailabilityFacts.cpp
+  src/workspace/actions/ActionAvailabilityRules.cpp
   src/workspace/actions/WorkspaceActionAvailability.cpp
   src/workspace/actions/WorkspaceActionServices.cpp
   src/workspace/actions/WorkspaceActionServicesContextFactory.cpp
@@ -1515,6 +1517,7 @@ add_executable(microide_tests
   tests/architecture/DesignSystemArchitectureRules.cpp
   tests/architecture/RemoteRuleFixtures.cpp
   tests/architecture/NotificationRuleFixtures.cpp
+  tests/architecture/ActionRuleFixtures.cpp
   tests/architecture/NotesRuleFixtures.cpp
   tests/architecture/CodeLineRuleFixtures.cpp
   tests/architecture/MarkdownRuleFixtures.cpp
@@ -1679,6 +1682,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     tests/architecture/DesignSystemArchitectureRules.cpp
     tests/architecture/RemoteRuleFixtures.cpp
     tests/architecture/NotificationRuleFixtures.cpp
+    tests/architecture/ActionRuleFixtures.cpp
     tests/architecture/NotesRuleFixtures.cpp
     tests/architecture/CodeLineRuleFixtures.cpp
     tests/architecture/MarkdownRuleFixtures.cpp

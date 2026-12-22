@@ -1,7 +1,6 @@
 # Functions of src over the limit of tools/function-size-check.py: path, name, lines, and `table` for one long initializer.
 src/workspace/registries/WorkspaceKeybindingRegistry.cpp	BuiltinKeybindingSpecs	1532	table
 src/workspace/registries/WorkspaceSettingsRegistry.cpp	BuiltinSettingSpecs	1350	table
-src/workspace/actions/WorkspaceActionAvailability.cpp	ActionAvailability::DisabledReason	727
 src/editor/EditorViewRenderer.cpp	EditorViewRenderer::RunRows	666
 src/workspace/registries/WorkspaceCommandRegistry.cpp	WorkspaceCommandSpecs	585	table
 src/workspace/actions/WorkspaceActionServicesContextFactory.cpp	WorkspaceShell::MakeActionContext	558

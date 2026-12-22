@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <string_view>
 
 namespace microide::workspace {
@@ -373,6 +374,8 @@ enum class ActionId {
   DebugCopyValue,
   DebugAddToWatch,
 };
+
+inline constexpr std::size_t kActionIdCount = static_cast<std::size_t>(ActionId::DebugAddToWatch) + 1;
 
 enum class ActionSource {
   Command,

@@ -763,6 +763,17 @@ RuleResult CheckEveryActionIdIsReachable(const std::filesystem::path& repo_root)
     return result;
   }
 
+  std::smatch counted;
+  const std::regex count_pattern(R"(kActionIdCount\s*=\s*static_cast<std::size_t>\(ActionId::(\w+)\)\s*\+\s*1)");
+  if (!std::regex_search(types_text, counted, count_pattern) || counted.str(1) != action_names.back()) {
+    result.violations.push_back(Violation{
+        .path = types_header,
+        .line = 1,
+        .message = "kActionIdCount must count from the last ActionId, " + action_names.back() +
+                   ": the availability table is that long, and an id past its end is read out of bounds",
+    });
+  }
+
   std::set<std::string> produced;
   std::set<std::string> handled;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src")) {
