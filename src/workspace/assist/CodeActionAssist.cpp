@@ -131,34 +131,32 @@ std::vector<CodeActionSessionItem> CodeActionAssist::TransformLspCodeActions(
     std::vector<CodeActionEdit> edits;
     std::vector<WorkspaceResourceOp> resource_ops;
     bool edits_truncated = false;
-    if (action.has_edit) {
-      if (std::optional<std::vector<WorkspaceResourceOp>> flattened =
-              lsp_workspace_edit::FlattenResourceOps(action.edit.resource_ops);
-          flattened.has_value()) {
-        resource_ops = *std::move(flattened);
-      } else {
-        edits_truncated = true;
+    if (std::optional<std::vector<WorkspaceResourceOp>> flattened =
+            lsp_workspace_edit::FlattenResourceOps(action.edit.resource_ops);
+        flattened.has_value()) {
+      resource_ops = *std::move(flattened);
+    } else {
+      edits_truncated = true;
+    }
+    for (const auto& [uri, text_edits] : action.edit.changes) {
+      if (edits_truncated) {
+        break;
       }
-      for (const auto& [uri, text_edits] : action.edit.changes) {
-        if (edits_truncated) {
+      const std::optional<std::filesystem::path> path = PathFromFileUri(uri);
+      if (!path.has_value()) {
+        continue;
+      }
+      for (const auto& [lsp_range, new_text] : text_edits) {
+        if (total_edits >= kMaxAggregateEdits ||
+            total_edit_bytes + new_text.size() > kMaxAggregateEditBytes) {
+          edits.clear();
+          resource_ops.clear();
+          edits_truncated = true;
           break;
         }
-        const std::optional<std::filesystem::path> path = PathFromFileUri(uri);
-        if (!path.has_value()) {
-          continue;
-        }
-        for (const auto& [lsp_range, new_text] : text_edits) {
-          if (total_edits >= kMaxAggregateEdits ||
-              total_edit_bytes + new_text.size() > kMaxAggregateEditBytes) {
-            edits.clear();
-            resource_ops.clear();
-            edits_truncated = true;
-            break;
-          }
-          ++total_edits;
-          total_edit_bytes += new_text.size();
-          edits.push_back(assist::ToCodeActionEdit(*path, lsp_range, new_text));
-        }
+        ++total_edits;
+        total_edit_bytes += new_text.size();
+        edits.push_back(assist::ToCodeActionEdit(*path, lsp_range, new_text));
       }
     }
     result.push_back(CodeActionSessionItem{

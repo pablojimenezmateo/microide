@@ -2363,7 +2363,6 @@ return ide.plugin({
   stub_raw->SetTestCodeActionHandler([uri](std::string, workspace::LspClient::CodeActionCallback cb) {
     workspace::LspClient::CodeAction remove_import;
     remove_import.title = "Remove unused import";
-    remove_import.has_edit = true;
     remove_import.edit.changes[uri] = {{workspace::LspClient::Range{{0, 0}, {1, 0}}, ""}};
     cb(std::vector<workspace::LspClient::CodeAction>{remove_import});
   });
@@ -3781,6 +3780,30 @@ void TestWorkspaceShellAChangeTheServerQueueRefusedIsSentLater() {
         WorkspaceShellTestAccess::SyncLspForActiveEditableLastChange(shell);
         Expect(client->TrackedDocumentVersion(uri) == std::optional<int>(2),
                "the change is sent once the queue takes it");
+      });
+}
+
+void TestWorkspaceShellACodeActionThatOnlyCreatesAFileRuns() {
+  WithMarkdownCompletionServer(
+      "value\n", 0, 0,
+      [](std::string, workspace::LspClient::Position, workspace::LspClient::CompletionCallback) {},
+      [](WorkspaceShell& shell, editor::TextViewport& editor) {
+        auto* client = WorkspaceShellTestAccess::LspManagerForTesting(shell).FindStartedServer("markdown");
+        Expect(client != nullptr, "the stub client should be installed");
+        if (client == nullptr) {
+          return;
+        }
+        const std::filesystem::path created = editor.path().parent_path() / "created.md";
+        client->SetTestCodeActionHandler([created](std::string, workspace::LspClient::CodeActionCallback cb) {
+          workspace::LspClient::CodeAction create;
+          create.title = "Create the missing file";
+          create.edit.resource_ops.push_back({.uri = workspace::FileUriForPath(created)});
+          cb(std::vector<workspace::LspClient::CodeAction>{create});
+        });
+        Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "code-actions"), "code-actions runs");
+        WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+        Expect(WorkspaceShellTestAccess::ExecuteSelectedCodeAction(shell), "the action runs");
+        Expect(std::filesystem::exists(created), "and creates its file");
       });
 }
 
@@ -8398,6 +8421,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellSemanticTokensAskedForBeforeAnEditAreDropped);
   AddTest(tests, "WorkspaceShell/AChangeTheServerQueueRefusedIsSentLater",
           TestWorkspaceShellAChangeTheServerQueueRefusedIsSentLater);
+  AddTest(tests, "WorkspaceShell/ACodeActionThatOnlyCreatesAFileRuns",
+          TestWorkspaceShellACodeActionThatOnlyCreatesAFileRuns);
   AddTest(tests, "WorkspaceShell/SignatureHelpNeverCoversTheCaretLine",
           TestWorkspaceShellSignatureHelpNeverCoversTheCaretLine);
   AddTest(tests, "WorkspaceShell/LateAnswer/CompletionLeavesAClosedListClosed",

@@ -179,7 +179,6 @@ class LspClient {
     std::string command;
     std::vector<util::JsonValue> arguments;
     WorkspaceEdit edit;
-    bool has_edit = false;
   };
 
   struct DocumentSymbol {

@@ -100,7 +100,6 @@ void RegisterAssistServiceTests(std::vector<TestCase>& tests) {
                      const auto make_action = [](std::string title, std::size_t text_bytes) {
                        LspClient::CodeAction action;
                        action.title = std::move(title);
-                       action.has_edit = true;
                        LspClient::Range range{};
                        action.edit.changes["file:///tmp/a.cpp"] = {
                            {range, std::string(text_bytes, 'x')}};

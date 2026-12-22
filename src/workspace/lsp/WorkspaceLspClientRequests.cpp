@@ -188,7 +188,6 @@ void LspClient::RequestCodeActionAsync(std::string uri, Range range,
           }
           if (util::JsonValue* edit = action.MutableAt("edit")) {
             ca.edit = lsp_protocol::ParseWorkspaceEdit(*edit);
-            ca.has_edit = !ca.edit.changes.empty();
           }
           actions.push_back(std::move(ca));
         }
