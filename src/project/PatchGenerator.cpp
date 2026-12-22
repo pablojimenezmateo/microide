@@ -2,6 +2,7 @@
 
 
 #include <algorithm>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -408,22 +409,43 @@ void SideRangeForRows(const compare::CompareModel& model, std::size_t first_row,
   last = end;
 }
 
+std::size_t IndexLineToInsertAfter(const compare::CompareModel& from_to_index,
+                                   const compare::CompareModel& index_to_to,
+                                   std::size_t from_first,
+                                   std::size_t to_first) {
+  std::vector<int> to_line_of(index_to_to.rows.size() + 1, 0);
+  for (const CompareRow& row : index_to_to.rows) {
+    if (row.kind == CompareRowKind::Unchanged) {
+      to_line_of[static_cast<std::size_t>(row.left_line)] = row.right_line;
+    }
+  }
+  const auto belongs_after = [&](int index_line) {
+    return to_line_of[static_cast<std::size_t>(index_line)] >= static_cast<int>(to_first);
+  };
+  int after = 0;
+  int next_kept = std::numeric_limits<int>::max();
+  for (const CompareRow& row : from_to_index.rows) {
+    if (row.left_line <= 0 || row.right_line <= 0) {
+      continue;
+    }
+    if (row.left_line >= static_cast<int>(from_first)) {
+      if (row.kind == CompareRowKind::Unchanged) {
+        next_kept = std::min(next_kept, row.right_line);
+      }
+    } else if (row.kind == CompareRowKind::Unchanged || !belongs_after(row.right_line)) {
+      after = std::max(after, row.right_line);
+    }
+  }
+  for (const CompareRow& row : index_to_to.rows) {
+    if (row.kind == CompareRowKind::Unchanged && row.left_line < next_kept && !belongs_after(row.left_line)) {
+      after = std::max(after, row.left_line);
+    }
+  }
+  return static_cast<std::size_t>(after);
+}
+
 bool MapRangeThroughDiff(const compare::CompareModel& diff, std::size_t first, std::size_t last,
                          std::size_t& to_first, std::size_t& to_last) {
-  if (last + 1 == first) {
-    std::size_t after = 0;
-    for (const CompareRow& row : diff.rows) {
-      if (row.left_line <= 0 || row.left_line >= static_cast<int>(first)) {
-        continue;
-      }
-      if (row.kind == CompareRowKind::Unchanged && row.right_line > 0) {
-        after = std::max(after, static_cast<std::size_t>(row.right_line));
-      }
-    }
-    to_first = after + 1;
-    to_last = after;
-    return true;
-  }
   std::optional<std::size_t> lo;
   std::optional<std::size_t> hi;
   std::size_t seen = 0;
@@ -521,7 +543,13 @@ StagingPatchOutcome BuildStagingPatch(std::string_view head_text,
       compare::BuildCompareModel(from_joined, index_joined, lines_only);
   std::size_t index_first = 0;
   std::size_t index_last = 0;
-  if (!MapRangeThroughDiff(from_to_index, from_first, from_last, index_first, index_last)) {
+  if (from_last + 1 == from_first) {
+    index_last = IndexLineToInsertAfter(
+        from_to_index,
+        compare::BuildCompareModel(index_joined, JoinLineText(to.lines, to.final_newline), lines_only),
+        from_first, to_first);
+    index_first = index_last + 1;
+  } else if (!MapRangeThroughDiff(from_to_index, from_first, from_last, index_first, index_last)) {
     outcome.span_not_intact = true;
     return outcome;
   }

@@ -19,6 +19,17 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Staging one line keeps it in its place.** A new line staged by itself next
+  to an already staged one could land above it in the index.
+
+- **Git messages say what happened.** Switching to a branch level with its
+  upstream, or popping a stash on one, said "Already up to date". Creating a
+  branch that exists now says so. On a desktop in another language git's
+  answers are understood too, and the check for conflict markers before a
+  commit works with `color.ui=always` or an external diff tool.
+
+- **An include or exclude box that ends in `\` keeps its last entry.**
+
 - **Older lines of a host terminal load again after a lost connection.** If the
   link dropped while they were loading, the terminal took that for the end of
   its history. Lines that arrive while a typed key is still underlined no

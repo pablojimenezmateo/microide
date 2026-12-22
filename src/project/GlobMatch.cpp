@@ -327,7 +327,7 @@ GlobSet GlobSet::Parse(std::string_view comma_separated) {
       break;
     }
     const char c = comma_separated[index];
-    if (c == '\\') {
+    if (c == '\\' && index + 1 < comma_separated.size()) {
       ++index;
       continue;
     }

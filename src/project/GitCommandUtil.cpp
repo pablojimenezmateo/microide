@@ -269,6 +269,7 @@ CommandResult ReadGitCommandOutputWithStdin(
   options.environment_overrides = std::move(environment);
   options.environment_overrides.push_back({"GIT_TERMINAL_PROMPT", "0"});
   options.environment_overrides.push_back({"GCM_INTERACTIVE", "never"});
+  options.environment_overrides.push_back({"LANGUAGE", "C"});
   {
     std::filesystem::path normal = options.cwd;
     if (!normal.has_filename()) {

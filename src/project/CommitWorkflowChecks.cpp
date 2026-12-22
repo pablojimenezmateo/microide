@@ -156,7 +156,7 @@ std::optional<bool> StagedDiffContainsConflictMarkers(
     return false;
   }
   GitRepository repo(repository_root, launcher);
-  const GitRepository::CommandResult diff = repo.Execute({"diff", "--cached"}, true);
+  const GitRepository::CommandResult diff = repo.Execute({"diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv"}, true);
   if (!diff.success()) {
     return std::nullopt;
   }

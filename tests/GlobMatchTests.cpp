@@ -100,6 +100,8 @@ void TestGlobSetNormalizesEntryDecoration() {
   Expect(GlobSet::Parse("**/*.cpp").Matches("src/main.cpp"),
          "an explicit '**/' prefix should not be doubled");
 
+  Expect(GlobSet::Parse("*.md,src\\").Matches("src\\"), "an entry that ends in a backslash is still an entry");
+
   const GlobSet unbalanced = GlobSet::Parse("weird{name");
   Expect(!unbalanced.empty(), "an unbalanced brace should not drop the entry");
   Expect(unbalanced.Matches("weird{name"), "an unbalanced '{' should stay a literal character");

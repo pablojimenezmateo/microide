@@ -1485,7 +1485,84 @@ void TestPatchGeneratorRandomEditsStageThroughGit() {
   Expect(trials_with_hunks >= 60, "the generator produced enough distinct edits to mean anything");
 }
 
+void TestStagingOneRowAtATimeKeepsEveryLineInItsPlace() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path repo_path = temp_dir.path() / "repo";
+  std::filesystem::create_directories(repo_path);
+  const std::string base = "alpha\nbravo\ncharlie\ndelta\n";
+  WriteFile(repo_path / "f.txt", base);
+  InitializeGitRepo(repo_path);
+  CommitAll(repo_path, "base", "base");
+  const GitRepository repo(repo_path, microide::platform::LocalProcessLauncher());
+
+  const auto check = [&](const std::string& modified, std::size_t rotation) {
+    WriteFile(repo_path / "f.txt", modified);
+    const CompareModel model = BuildCompareModel(base, modified);
+    std::vector<std::size_t> changed;
+    for (std::size_t row = 0; row < model.rows.size(); ++row) {
+      if (model.rows[row].kind != CompareRowKind::Unchanged) {
+        changed.push_back(row);
+      }
+    }
+    std::rotate(changed.begin(), changed.begin() + static_cast<std::ptrdiff_t>(rotation % changed.size()),
+                changed.end());
+    std::vector<bool> staged(model.rows.size(), false);
+    const auto expected_index = [&]() {
+      std::string text;
+      for (std::size_t row = 0; row < model.rows.size(); ++row) {
+        const auto& compare_row = model.rows[row];
+        const bool right = staged[row] || compare_row.kind == CompareRowKind::Unchanged;
+        const std::string_view line = right ? std::string_view(compare_row.right_text) : compare_row.left_text;
+        if (!line.empty()) {
+          text.append(line).push_back('\n');
+        }
+      }
+      return text;
+    };
+    const auto apply = [&](std::size_t row, PatchOperationKind operation) {
+      const PatchApplyRequest request{
+          .operation = operation,
+          .target{.repository_root = repo_path,
+                  .relative_path = std::filesystem::path("f.txt"),
+                  .hunk = std::nullopt,
+                  .line_selection = std::nullopt,
+                  .change_span = microide::project::ChangeSpanForRows(model, row, row),
+                  .working_tree_source = model.right_source},
+      };
+      const auto result = ApplyPatchRequest(microide::platform::LocalProcessLauncher(), request, "unused");
+      staged[row] = operation == PatchOperationKind::StageSelectedLines;
+      const std::string index = repo.Execute({"show", ":f.txt"}).output;
+      Expect(result.category == PatchApplyResultCategory::Success && index == expected_index(),
+             "row " + std::to_string(row) + (staged[row] ? " staged" : " unstaged") + ": base=[" + base +
+                 "] modified=[" + modified + "] index=[" + index + "] expected=[" + expected_index() +
+                 "] error=[" + result.detail + "]");
+    };
+    for (const std::size_t row : changed) {
+      apply(row, PatchOperationKind::StageSelectedLines);
+    }
+    std::rotate(changed.begin(), changed.begin() + static_cast<std::ptrdiff_t>(changed.size() / 2), changed.end());
+    for (const std::size_t row : changed) {
+      apply(row, PatchOperationKind::UnstageSelectedLines);
+    }
+  };
+
+  const std::string edits[] = {
+      "alpha\nbravo two\nnew one\ncharlie\ndelta\n",
+      "alpha\nnew one\nnew two\nnew three\nbravo\ncharlie\ndelta\n",
+      "new one\nnew two\nalpha\nbravo\ncharlie\ndelta\nnew three\nnew four\n",
+      "alpha\ndelta\n",
+      "alpha\nbravo two\ncharlie two\nnew one\nnew two\ndelta\n",
+  };
+  for (const std::string& modified : edits) {
+    for (std::size_t rotation = 0; rotation < 3; ++rotation) {
+      check(modified, rotation);
+    }
+  }
+}
+
 void RegisterPatchApplyTests(std::vector<TestCase>& tests) {
+  tests.push_back({"PatchApply/StagingOneRowAtATimeKeepsEveryLineInItsPlace",
+                   TestStagingOneRowAtATimeKeepsEveryLineInItsPlace});
   tests.push_back({"PatchApply/HeaderOracle", TestPatchHunkHeaderOracle});
   tests.push_back({"PatchApply/AppendAfterMissingFinalNewline",
                    TestPatchStageAppendAfterMissingFinalNewline});

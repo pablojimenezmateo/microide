@@ -567,6 +567,13 @@ void TestConflictMarkerScanGate() {
   Expect(has_conflict_marker_check(scanned),
          "scan=true must surface the blocking conflict-marker check for staged markers");
 
+  for (const std::pair<const char*, const char*>& setting :
+       {std::pair{"color.ui", "always"}, std::pair{"diff.external", "true"}}) {
+    RequireGitCommandSuccess(repo, {"config", setting.first, setting.second}, "the user's own diff setting");
+    Expect(has_conflict_marker_check(RunCommitPreChecks(state, Local(), "subject", "", {}, &summary, true)),
+           std::string("the scan reads the staged diff whatever the user set: ") + setting.first);
+  }
+
   const auto skipped =
       RunCommitPreChecks(state, Local(), "subject", "", {}, &summary, false);
   Expect(!has_conflict_marker_check(skipped),

@@ -64,6 +64,10 @@ GitOperationReport MakeReport(const GitOperationOutcome outcome,
   return report;
 }
 
+bool SaysItExists(const GitOperationReport& report) {
+  return !report.success() && Contains(util::ToLowerAscii(report.output), "already exists");
+}
+
 GitOperationReport RunOperation(const std::filesystem::path& repository_root,
                                 const platform::ProcessLauncher& launcher,
                                 std::vector<std::string> arguments,
@@ -95,7 +99,8 @@ GitOperationOutcome ClassifyGitOperationFailure(const int exit_code,
   const std::string lowered = util::ToLowerAscii(std::string(output));
 
   if (exit_code == 0) {
-    if (Contains(lowered, "up to date") || Contains(lowered, "up-to-date")) {
+    if (Contains(lowered, "already up to date") || Contains(lowered, "everything up-to-date") ||
+        (Contains(lowered, "current branch ") && Contains(lowered, " is up to date"))) {
       return GitOperationOutcome::NothingToDo;
     }
     return GitOperationOutcome::Success;
@@ -170,7 +175,11 @@ GitOperationReport CreateGitBranch(const std::filesystem::path& repository_root,
   if (!start_point.empty()) {
     arguments.emplace_back(start_point);
   }
-  return RunOperation(repository_root, launcher, std::move(arguments), "branch create");
+  GitOperationReport report = RunOperation(repository_root, launcher, std::move(arguments), "branch create");
+  if (SaysItExists(report)) {
+    report.detail = "Branch " + std::string(branch) + " already exists";
+  }
+  return report;
 }
 
 GitOperationReport RunGitRemoteOperation(const std::filesystem::path& repository_root,
@@ -209,7 +218,7 @@ GitOperationReport AddGitRemote(const std::filesystem::path& repository_root,
   }
   GitOperationReport report =
       RunOperation(repository_root, launcher, {"remote", "add", "--", std::string(name), std::string(url)}, kVerb);
-  if (!report.success() && util::ToLowerAscii(report.output).find("already exists") != std::string::npos) {
+  if (SaysItExists(report)) {
     report.outcome = GitOperationOutcome::NothingToDo;
     report.detail = "Remote " + std::string(name) + " already exists";
   }

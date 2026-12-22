@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 
 #include "project/GitBranchOperations.h"
+#include "project/GitCommandUtil.h"
 #include "project/GitCompareService.h"
 
 #include <algorithm>
@@ -53,6 +54,13 @@ void TestGitOperationFailureClassification() {
   Expect(ClassifyGitOperationFailure(0, "Everything up-to-date\n") ==
              GitOperationOutcome::NothingToDo,
          "push's no-op message should classify as nothing-to-do");
+  Expect(ClassifyGitOperationFailure(0, "Current branch main is up to date.\n") ==
+             GitOperationOutcome::NothingToDo,
+         "a rebasing pull's no-op message should classify as nothing-to-do");
+  Expect(ClassifyGitOperationFailure(
+             0, "Switched to branch 'main'\nYour branch is up to date with 'origin/main'.\n") ==
+             GitOperationOutcome::Success,
+         "a switch that also says how the branch stands against its upstream did something");
 
   Expect(ClassifyGitOperationFailure(128, "fatal: Authentication failed for 'https://x/'") ==
              GitOperationOutcome::AuthFailed,
@@ -96,6 +104,15 @@ void TestGitOperationFailureClassification() {
          "an unrecognized failure should stay unknown rather than be mislabeled");
 }
 
+void TestGitSpeaksTheLanguageItsAnswersAreReadIn() {
+  TemporaryDirectory temp_dir;
+  InitializeGitRepo(temp_dir.path());
+  const ScopedEnvVar user_language("LANGUAGE", "de");
+  const auto answer = project::internal::ReadGitCommandOutput(
+      Local(), temp_dir.path(), {"-c", "alias.language=!printf %s \"$LANGUAGE\"", "language"});
+  Expect(answer.output == "C", "git answers untranslated on a translated desktop: " + answer.output);
+}
+
 void TestGitBranchListingAndSwitch() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -124,8 +141,11 @@ void TestGitBranchListingAndSwitch() {
                        [](const auto& branch) { return branch.is_head; }) == 1,
          "exactly one entry should be marked as HEAD");
 
-  Expect(CreateGitBranch(root, Local(), "feature/topic").outcome == GitOperationOutcome::BadRef,
+  const auto recreated = CreateGitBranch(root, Local(), "feature/topic");
+  Expect(recreated.outcome == GitOperationOutcome::BadRef,
          "recreating an existing branch should report bad-ref, not a generic failure");
+  Expect(recreated.detail == "Branch feature/topic already exists",
+         "and say that the branch exists: " + recreated.detail);
 
   const auto switched = SwitchGitBranch(root, Local(), base_branch);
   Expect(switched.success(), "switching back to the base branch should succeed");
@@ -265,6 +285,8 @@ void TestGitResolveConflictWithSide() {
 void RegisterGitBranchOperationsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "GitBranchOperations/FailureClassification",
           TestGitOperationFailureClassification);
+  AddTest(tests, "GitBranchOperations/GitSpeaksTheLanguageItsAnswersAreReadIn",
+          TestGitSpeaksTheLanguageItsAnswersAreReadIn);
   AddTest(tests, "GitBranchOperations/BranchListingAndSwitch", TestGitBranchListingAndSwitch);
   AddTest(tests, "GitBranchOperations/SwitchRefusesToOverwriteLocalChanges",
           TestGitSwitchRefusesToOverwriteLocalChanges);
