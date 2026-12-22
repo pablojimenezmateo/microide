@@ -184,35 +184,17 @@ void PromptSurfaceService::OpenPromptSurface(PromptSurfaceState::Action action,
                                              PromptSurfaceState::Kind kind,
                                              const std::filesystem::path& path,
                                              std::string input) {
-  operations_.request_frame();
+  PromptSurfaceState opened;
+  opened.kind = kind;
+  opened.action = action;
+  opened.path = path.lexically_normal();
+  opened.input.SetText(std::move(input));
+  if (action == PromptSurfaceState::Action::RenameNote) {
+    (void)opened.input.SelectAll();
+  }
   prompts_.surface_visible = true;
   prompts_.surface_previous_focus = state_.surface.focus;
-  prompts_.surface.kind = kind;
-  prompts_.surface.action = action;
-  prompts_.surface.path = path.lexically_normal();
-  prompts_.surface.target_line = 0;
-  prompts_.surface.in_place_anchor.reset();
-  prompts_.surface.input.SetText(std::move(input));
-  if (action == PromptSurfaceState::Action::RenameNote) {
-    (void)prompts_.surface.input.SelectAll();
-  }
-  prompts_.surface.detail.clear();
-  prompts_.surface.refusal.clear();
-  prompts_.surface.refused_input.clear();
-  prompts_.surface.provider_id.clear();
-  prompts_.surface.request_id.clear();
-  prompts_.surface.tool_call_id.clear();
-  prompts_.surface.tool_id.clear();
-  prompts_.surface.capability_scope.clear();
-  prompts_.surface.completions.clear();
-  prompts_.surface.review_target = {};
-  prompts_.surface.review_hunk.reset();
-  prompts_.surface.review_replaced_hunk.reset();
-  prompts_.surface.review_lines.reset();
-  prompts_.surface.review_rows.reset();
-  prompts_.surface.review_title.clear();
-  prompts_.surface.button_count = 2;
-  prompts_.surface.selected_button = 0;
+  prompts_.surface = std::move(opened);
   state_.surface.focus = FocusTarget::Overlay;
   operations_.request_frame();
 }
@@ -295,25 +277,8 @@ void PromptSurfaceService::OpenExternalUrlPrompt(std::string url) {
     return;
   }
 
-  operations_.request_frame();
-  prompts_.surface_visible = true;
-  prompts_.surface_previous_focus = state_.surface.focus;
-  prompts_.surface.kind = PromptSurfaceState::Kind::Confirm;
-  prompts_.surface.action = PromptSurfaceState::Action::OpenExternalUrl;
-  prompts_.surface.path.clear();
-  prompts_.surface.input.SetText({});
+  OpenPromptSurface(PromptSurfaceState::Action::OpenExternalUrl, PromptSurfaceState::Kind::Confirm, {}, {});
   prompts_.surface.detail = std::move(url);
-  prompts_.surface.refusal.clear();
-  prompts_.surface.refused_input.clear();
-  prompts_.surface.provider_id.clear();
-  prompts_.surface.request_id.clear();
-  prompts_.surface.tool_call_id.clear();
-  prompts_.surface.tool_id.clear();
-  prompts_.surface.capability_scope.clear();
-  prompts_.surface.button_count = 2;
-  prompts_.surface.selected_button = 0;
-  state_.surface.focus = FocusTarget::Overlay;
-  operations_.request_frame();
 }
 
 }

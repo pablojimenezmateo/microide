@@ -572,6 +572,7 @@ std::uint64_t TabStripService::ComputeBottomPanelTabsFingerprint(
     std::span<const WorkspaceOutputChannels::ChannelInfo> channels) const {
   std::uint64_t hash = kFnvOffset;
   hash = HashMix(hash, state.terminal_tabs.size());
+  hash = HashMix(hash, state.launcher().description());
   for (const auto& terminal_tab : state.terminal_tabs) {
     if (terminal_tab == nullptr) {
       hash = HashMix(hash, std::uint64_t{0});
