@@ -3640,6 +3640,42 @@ void TestChromeDamageFollowsEveryStateTransition() {
   }
 }
 
+void TestProjectTabDamageFollowsEveryStateTransition() {
+  for (const std::uint32_t seed : {5u, 13u}) {
+    FlowFixture fixture("main.cpp", "int main() {\n  return 0;\n}\n");
+    const std::filesystem::path other = fixture.temp_dir.path() / "other-project";
+    WriteFile(other / "other.txt", "other\n");
+    Expect(TestAccess::OpenProjectTab(fixture.shell, other, false, false), "a second project opens");
+    workspace::RenderInvalidation full;
+    full.full = true;
+    fixture.ExpectFresh(full, "two projects");
+    DamageWalk walk(fixture, seed);
+    Expect(walk.ElementsNamed("project-tab").size() == 2, "each project shows its tab (the fixture's precondition)");
+    for (int step = 0; step < 40; ++step) {
+      const std::vector<SDL_FRect> tabs = walk.ElementsNamed("project-tab");
+      std::string op;
+      switch (walk.Pick(4)) {
+        case 0: {
+          (void)TestAccess::SwitchProject(fixture.shell, walk.Pick(tabs.size()));
+          op = "switch project";
+          break;
+        }
+        case 1:
+          walk.Dispatch({MouseMotionEvent(static_cast<float>(fixture.width) / 2.0f, static_cast<float>(fixture.height) / 2.0f)});
+          op = "pointer off the tabs";
+          break;
+        default: {
+          const SDL_FPoint at = walk.PointIn(tabs[walk.Pick(tabs.size())]);
+          walk.Dispatch({MouseMotionEvent(at.x, at.y)});
+          op = "pointer over a project tab";
+          break;
+        }
+      }
+      walk.ExpectDerivedDamageAlone(step, op);
+    }
+  }
+}
+
 class NoteWriteGate final : public project::FileWriteGate {
  public:
   bool fail = false;
@@ -4754,13 +4790,19 @@ void TestAnOverlayIsPaintedOverTheBottomPanel() {
              std::to_string(static_cast<int>(overlay.y)) + ".." +
              std::to_string(static_cast<int>(overlay.y + overlay.h)) + ", panel from " +
              std::to_string(static_cast<int>(panel_y)));
-  const int x = static_cast<int>(overlay.x) + 3;
+  const int border_x = static_cast<int>(std::lround(overlay.x + overlay.w)) - 1;
+  const int panel_left = static_cast<int>(panel_json.AsArray()[0].AsInt());
+  Expect(border_x > panel_left && border_x < panel_left + static_cast<int>(panel_json.AsArray()[2].AsInt()),
+         "the overlay's right border crosses the panel (the fixture's precondition)");
+  const int above_panel = static_cast<int>(panel_y) - 4;
+  const int over_panel = static_cast<int>(panel_y) + 6;
   SDL_FlushRenderer(canvas.renderer());
-  const SDL_Color above = canvas.PixelAt(x, static_cast<int>(panel_y) - 4);
-  const SDL_Color inside = canvas.PixelAt(x, static_cast<int>(panel_y) + 6);
-  Expect(above.r == inside.r && above.g == inside.g && above.b == inside.b,
-         "the overlay is painted over the panel: its margin reads the same above the panel's top edge and "
-         "below it");
+  const auto same = [](const SDL_Color& a, const SDL_Color& b) { return a.r == b.r && a.g == b.g && a.b == b.b; };
+  const SDL_Color border = canvas.PixelAt(border_x, above_panel);
+  Expect(!same(border, canvas.PixelAt(border_x - 3, above_panel)),
+         "the overlay's border differs from its margin (the fixture's precondition)");
+  Expect(same(border, canvas.PixelAt(border_x, over_panel)),
+         "the overlay is painted over the panel: its right border goes on below the panel's top edge");
 }
 
 void TestClickingAnUnfocusedGroupsOverflowChipRepaintsItsStrip() {
@@ -12886,6 +12928,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestMenuDamageFollowsEveryStateTransition);
   AddTest(tests, "QaFlowRegression/ChromeDamageFollowsEveryStateTransition",
           TestChromeDamageFollowsEveryStateTransition);
+  AddTest(tests, "QaFlowRegression/ProjectTabDamageFollowsEveryStateTransition",
+          TestProjectTabDamageFollowsEveryStateTransition);
   AddTest(tests, "QaFlowRegression/AKeystrokeDamagesItsRowNotTheScrollbarOrThePane",
           TestAKeystrokeDamagesItsRowNotTheScrollbarOrThePane);
   AddTest(tests, "QaFlowRegression/TheOverviewRulerFollowsWhatItMarks", TestTheOverviewRulerFollowsWhatItMarks);

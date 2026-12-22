@@ -124,14 +124,9 @@ RuleResult CheckLiteralsAtCap(const LiteralRatchet& ratchet, const std::filesyst
     return result;
   }
   std::vector<Violation> sites;
-  const std::size_t count = CountLiterals(ratchet, repo_root, &sites);
-  if (count > cap) {
-    for (Violation& site : sites) {
-      site.message = std::to_string(count) + " " + std::string(ratchet.noun) + " exceed the cap of " +
-                     std::to_string(cap) + ": " + std::string(ratchet.advice);
-      result.violations.push_back(std::move(site));
-    }
-  }
+  CountLiterals(ratchet, repo_root, &sites);
+  RequireCountAtCap(result, repo_root / "src/workspace", std::move(sites),
+                    {.cap = cap, .noun = ratchet.noun, .advice = ratchet.advice});
   return result;
 }
 
@@ -563,6 +558,8 @@ void RunColorRuleFixtures() {
   Expect(CheckChromeColorLiteralsRatchetDownAtCap(root, 0).violations.size() == 1,
          "a literal colour in a render unit above the cap fails, and the theme's own are free");
   Expect(CheckChromeColorLiteralsRatchetDownAtCap(root, 1).violations.empty(), "a count at the cap passes");
+  Expect(CheckChromeColorLiteralsRatchetDownAtCap(root, 2).violations.size() == 1,
+         "a cap left above the count fails, so it is lowered with the count");
 
   WriteFile(unit,
             "const SDL_Color fill = theme.accent;\n"

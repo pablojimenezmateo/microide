@@ -1,13 +1,13 @@
-diff --git a/src/workspace/render/PreparedFrameState.h b/src/workspace/render/PreparedFrameState.h
-index 3c59397e3..b98375219 100644
---- a/src/workspace/render/PreparedFrameState.h
-+++ b/src/workspace/render/PreparedFrameState.h
-@@ -1086,7 +1086,7 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::TabStripPaint& stri
-   PaintFingerprint key;
-   key.Add(FingerprintOfStripChrome(strip, palette));
-   for (const PreparedFrameState::PanelTabPaint& tab : strip.tabs) {
--    key.Add(FingerprintOf(tab, palette));
-+    key.Add(tab.rect);
-   }
-   return key.value();
- }
+diff --git a/src/workspace/render/WorkspaceShellRenderFrame.cpp b/src/workspace/render/WorkspaceShellRenderFrame.cpp
+index 861205604..fdc90e8f0 100644
+--- a/src/workspace/render/WorkspaceShellRenderFrame.cpp
++++ b/src/workspace/render/WorkspaceShellRenderFrame.cpp
+@@ -2015,7 +2015,7 @@ void WorkspaceShell::PrepareTabStripUnits(FramePrepPass& pass) {
+         if (SDL_GetRectIntersectionFloat(&tab.rect, &strip_rect, &shown)) {
+           chrome_unit(shown,
+                       PaintFingerprint()
+-                          .Add(FingerprintOf(tab, 0))
++                          .Add(tab.rect)
+                           .Add(gi == focused)
+                           .Add(group_rects.groups.size())
+                           .value(),

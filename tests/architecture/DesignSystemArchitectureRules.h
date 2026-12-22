@@ -14,7 +14,7 @@ std::size_t CountChromeSizeLiterals(const std::filesystem::path& repo_root, std:
 RuleResult CheckChromeSizeConstantsRatchetDownAtCap(const std::filesystem::path& repo_root, std::size_t cap);
 RuleResult CheckChromeSizeConstantsRatchetDown(const std::filesystem::path& repo_root);
 
-inline constexpr std::size_t kMaxChromeColorLiterals = 18;
+inline constexpr std::size_t kMaxChromeColorLiterals = 7;
 
 std::size_t CountChromeColorLiterals(const std::filesystem::path& repo_root, std::vector<Violation>* where);
 RuleResult CheckChromeColorLiteralsRatchetDownAtCap(const std::filesystem::path& repo_root, std::size_t cap);

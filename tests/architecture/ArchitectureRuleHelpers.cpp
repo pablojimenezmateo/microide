@@ -142,6 +142,28 @@ RuleResult CheckShellFileSize(const std::filesystem::path& repo_root,
   return result;
 }
 
+void RequireCountAtCap(RuleResult& result, const std::filesystem::path& scanned, std::vector<Violation> sites,
+                       const RatchetCount& ratchet) {
+  const std::string count = std::to_string(sites.size()) + " " + std::string(ratchet.noun);
+  const std::string cap = std::to_string(ratchet.cap);
+  if (sites.size() < ratchet.cap) {
+    result.violations.push_back(Violation{
+        .path = scanned,
+        .line = 1,
+        .message = count + " are below the cap of " + cap + ": lower the cap to " + std::to_string(sites.size()) +
+                   ", or that many new ones pass unseen",
+    });
+    return;
+  }
+  if (sites.size() == ratchet.cap) {
+    return;
+  }
+  for (Violation& site : sites) {
+    site.message = count + " exceed the cap of " + cap + ": " + std::string(ratchet.advice);
+    result.violations.push_back(std::move(site));
+  }
+}
+
 bool RequireRuleTarget(RuleResult& result, const std::filesystem::path& path) {
   if (std::filesystem::exists(path)) {
     return true;

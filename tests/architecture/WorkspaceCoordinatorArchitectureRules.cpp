@@ -866,7 +866,7 @@ RuleResult CheckFactoryHooksDoNotForwardToServicesAtCap(const std::filesystem::p
     return result;
   }
   std::vector<Violation> sites;
-  const std::size_t count = CountServiceForwardingHooks(repo_root, &sites);
+  CountServiceForwardingHooks(repo_root, &sites);
   const std::regex any_factory(R"(WorkspaceShell::Make[A-Za-z0-9_]*\()");
   bool saw_factory = false;
   for (const std::filesystem::path& path : SourceFilesUnder(repo_root / "src/workspace")) {
@@ -880,15 +880,11 @@ RuleResult CheckFactoryHooksDoNotForwardToServicesAtCap(const std::filesystem::p
     });
     return result;
   }
-  if (count > cap) {
-    for (Violation& site : sites) {
-      site.message = std::to_string(count) + " service-forwarding hooks exceed the cap of " +
-                     std::to_string(cap) +
-                     ": give the coordinator a Services struct holding the service and call it "
-                     "directly (KeyInputCoordinator is the model), then lower the cap";
-      result.violations.push_back(std::move(site));
-    }
-  }
+  RequireCountAtCap(result, repo_root / "src/workspace", std::move(sites),
+                    {.cap = cap,
+                     .noun = "service-forwarding hooks",
+                     .advice = "give the coordinator a Services struct holding the service and call it directly "
+                               "(KeyInputCoordinator is the model), then lower the cap"});
   return result;
 }
 
@@ -948,16 +944,12 @@ RuleResult CheckWorkspaceGitCallsRatchetDownAtCap(const std::filesystem::path& r
     return result;
   }
   std::vector<Violation> sites;
-  const std::size_t count = CountShellThreadGitCalls(repo_root, &sites);
-  if (count > cap) {
-    for (Violation& site : sites) {
-      site.message = std::to_string(count) + " git calls outside the worker units exceed the cap of " +
-                     std::to_string(cap) +
-                     ": run the read on the reader thread (FileReadService, as git/CompareTabLoad does) or "
-                     "a ProjectBackgroundExecutor dispatch, then lower the cap";
-      result.violations.push_back(std::move(site));
-    }
-  }
+  CountShellThreadGitCalls(repo_root, &sites);
+  RequireCountAtCap(result, repo_root / "src/workspace", std::move(sites),
+                    {.cap = cap,
+                     .noun = "git calls outside the worker units",
+                     .advice = "run the read on the reader thread (FileReadService, as git/CompareTabLoad does) or a "
+                               "ProjectBackgroundExecutor dispatch, then lower the cap"});
   return result;
 }
 
@@ -1014,6 +1006,8 @@ void RunServiceDirectionRuleFixtures() {
          "only one-line forwards into a service count; real bodies, shell calls and strings do not");
   Expect(CheckFactoryHooksDoNotForwardToServicesAtCap(root, 2).violations.empty(),
          "a count at the cap passes");
+  Expect(CheckFactoryHooksDoNotForwardToServicesAtCap(root, 3).violations.size() == 1,
+         "a cap left above the count fails, so it is lowered with the count");
   Expect(CheckFactoryHooksDoNotForwardToServicesAtCap(root, 1).violations.size() == 2,
          "a count above the cap fails and names every site");
   WriteFile(factory, "void Free() {}\n");

@@ -1,0 +1,13 @@
+diff --git a/src/workspace/render/WorkspaceShellRenderFrame.cpp b/src/workspace/render/WorkspaceShellRenderFrame.cpp
+index 861205604..ec12ed168 100644
+--- a/src/workspace/render/WorkspaceShellRenderFrame.cpp
++++ b/src/workspace/render/WorkspaceShellRenderFrame.cpp
+@@ -1908,7 +1908,7 @@ void WorkspaceShell::PrepareWindowChromeUnits(FramePrepPass& pass) {
+       }
+     }
+     chrome_unit(layout.project_tab_strip.h > 0.0f ? std::optional<SDL_FRect>(layout.project_tab_strip) : std::nullopt,
+-                FingerprintOf(strip, 0), ChromePainter::WindowChrome);
++                FingerprintOfStripChrome(strip, 0), ChromePainter::WindowChrome);
+   }
+   {
+     std::vector<PreparedFrameState::WindowChromePaint::StatusItem>& items = frame_state_.window_chrome.status_items;
