@@ -1,13 +1,13 @@
 #include "architecture/PluginArchitectureRules.h"
 
 #include "architecture/ArchitectureFileScanner.h"
+#include "architecture/SourcePattern.h"
 
 #include <array>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <map>
-#include <regex>
 #include <string>
 #include <vector>
 
@@ -44,9 +44,9 @@ RuleResult CheckSinglePluginReloadPerActivation(const std::filesystem::path& rep
   }
   const std::string text = ReadText(service_cpp);
   const std::vector<bool> is_code = BuildCodeMask(text);
-  const std::regex activate_pattern(R"(ProjectCatalogService::ActivateProjectState\s*\([^)]*\)\s*\{)");
-  std::smatch match;
-  if (!std::regex_search(text, match, activate_pattern)) {
+  const SourcePattern activate_pattern(R"(ProjectCatalogService::ActivateProjectState\s*\([^)]*\)\s*\{)");
+  SourceMatch match;
+  if (!Search(text, match, activate_pattern)) {
     return result;
   }
   const std::size_t body_start = static_cast<std::size_t>(match.position()) + match.length() - 1;
@@ -66,9 +66,9 @@ RuleResult CheckSinglePluginReloadPerActivation(const std::filesystem::path& rep
       }
     }
   }
-  const std::regex reload_pattern(
+  const SourcePattern reload_pattern(
       R"((reload_plugins_for_current_project|ReloadPluginsForCurrentProject)\s*\()");
-  for (std::sregex_iterator it(text.begin() + static_cast<std::ptrdiff_t>(body_start),
+  for (SourceMatchIterator it(text.begin() + static_cast<std::ptrdiff_t>(body_start),
                                 text.begin() + static_cast<std::ptrdiff_t>(body_end),
                                 reload_pattern),
        end;
@@ -99,7 +99,7 @@ RuleResult CheckEssentialEditorCppModulesDoNotTouchLuaState(
       "src/editor/IndentGuides.cpp",
       "src/editor/SnippetEngine.cpp",
   };
-  const std::regex lua_pointer(R"(\blua_State\s*\*)");
+  const SourcePattern lua_pointer(R"(\blua_State\s*\*)");
   for (const std::string_view relative : paths) {
     const std::filesystem::path path = repo_root / relative;
     if (!std::filesystem::exists(path)) {
@@ -130,7 +130,7 @@ RuleResult CheckNoProjectLocalPluginDiscovery(const std::filesystem::path& repo_
       "project-scope",
       "project-local plugin",
   };
-  const std::regex discover_with_project_root(
+  const SourcePattern discover_with_project_root(
       R"(DiscoverPluginRoots\s*\(\s*[^)]*(current_project_root|project_root|ProjectRoot))");
 
   const auto scan_file = [&](const std::filesystem::path& path) {
@@ -189,7 +189,7 @@ RuleResult CheckPluginLuaErrorDoesNotLongjmpOverCppLocals(const std::filesystem:
   if (!RequireRuleTarget(result, plugin_dir)) {
     return result;
   }
-  const std::regex lua_error_call(R"(\bluaL_error\s*\()");
+  const SourcePattern lua_error_call(R"(\bluaL_error\s*\()");
   for (const auto& entry : std::filesystem::recursive_directory_iterator(plugin_dir)) {
     if (!entry.is_regular_file()) {
       continue;
@@ -215,7 +215,7 @@ RuleResult CheckPluginFieldReadsAreMetamethodProtected(const std::filesystem::pa
   if (!RequireRuleTarget(result, plugin_dir)) {
     return result;
   }
-  const std::regex raw_field_read(R"(\blua_get(field|table|i)\s*\()");
+  const SourcePattern raw_field_read(R"(\blua_get(field|table|i)\s*\()");
   for (const auto& entry : std::filesystem::recursive_directory_iterator(plugin_dir)) {
     if (!entry.is_regular_file()) {
       continue;
@@ -248,14 +248,14 @@ RuleResult CheckLuaStaysBehindPluginBoundary(const std::filesystem::path& repo_r
   if (!RequireRuleTarget(result, src_dir)) {
     return result;
   }
-  const std::regex lua_state_token(R"(\blua_State\b)");
-  const std::regex lua_header_include(
+  const SourcePattern lua_state_token(R"(\blua_State\b)");
+  const SourcePattern lua_header_include(
       R"(#\s*include\s*[<"](?:lua|lualib|lauxlib|luaconf)\.(?:h|hpp)[">])");
-  const std::regex plugin_header_include(R"(#\s*include\s*"(plugin/[^"]+)\")");
+  const SourcePattern plugin_header_include(R"(#\s*include\s*"(plugin/[^"]+)\")");
 
   const auto has_code_match = [](const std::string& text, const std::vector<bool>& is_code,
-                                 const std::regex& pattern) {
-    for (std::sregex_iterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
+                                 const SourcePattern& pattern) {
+    for (SourceMatchIterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
       const std::size_t pos = static_cast<std::size_t>(it->position());
       if (pos >= is_code.size() || is_code[pos]) {
         return true;
@@ -282,7 +282,7 @@ RuleResult CheckLuaStaysBehindPluginBoundary(const std::filesystem::path& repo_r
       const std::vector<bool> is_code = BuildCodeMask(text);
       direct_exposure[key] = has_code_match(text, is_code, lua_state_token) ||
                              has_code_match(text, is_code, lua_header_include);
-      for (std::sregex_iterator it(text.begin(), text.end(), plugin_header_include), end;
+      for (SourceMatchIterator it(text.begin(), text.end(), plugin_header_include), end;
            it != end; ++it) {
         const std::size_t pos = static_cast<std::size_t>(it->position());
         if (pos < is_code.size() && !is_code[pos]) {
@@ -347,7 +347,7 @@ RuleResult CheckLuaStaysBehindPluginBoundary(const std::filesystem::path& repo_r
         result, entry.path(), text, lua_header_include,
         "Lua headers must stay behind src/plugin (TD-2026-07-16-22)");
     const std::vector<bool> is_code = BuildCodeMask(text);
-    for (std::sregex_iterator it(text.begin(), text.end(), plugin_header_include), end;
+    for (SourceMatchIterator it(text.begin(), text.end(), plugin_header_include), end;
          it != end; ++it) {
       const std::size_t pos = static_cast<std::size_t>(it->position());
       if (pos < is_code.size() && !is_code[pos]) {
@@ -376,7 +376,7 @@ RuleResult CheckCoreIsNetworkFree(const std::filesystem::path& repo_root) {
   if (!RequireRuleTarget(result, src_dir)) {
     return result;
   }
-  const std::regex network_client(
+  const SourcePattern network_client(
       R"((curl_easy|curl_global|curl/curl\.h|libcurl|gethostbyname|getaddrinfo|openssl/|SSL_CTX|SSL_connect|<arpa/inet|httplib|cpr::|boost/asio|<asio))");
   for (const auto& entry : std::filesystem::recursive_directory_iterator(src_dir)) {
     if (!entry.is_regular_file()) {
@@ -407,7 +407,7 @@ RuleResult CheckNoUnwiredMcpScaffolding(const std::filesystem::path& repo_root) 
   if (!RequireRuleTarget(result, plugin_dir)) {
     return result;
   }
-  const std::regex stub_token(
+  const SourcePattern stub_token(
       R"(\b(Mcp|McpTool|RegisterMcpTool|InvokeMcpTool|AiProvider|ExternalAgent)\b)");
   for (const auto& entry : std::filesystem::recursive_directory_iterator(plugin_dir)) {
     if (!entry.is_regular_file()) {

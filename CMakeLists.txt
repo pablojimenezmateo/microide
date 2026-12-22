@@ -1523,6 +1523,7 @@ add_executable(microide_tests
   tests/architecture/CodeLineRuleFixtures.cpp
   tests/architecture/MarkdownRuleFixtures.cpp
   tests/architecture/ArchitectureRuleHelpers.cpp
+  tests/architecture/SourcePattern.cpp
   tests/architecture/WorkspaceArchitectureRules.cpp
   tests/architecture/WorkspaceShellArchitectureRules.cpp
   tests/architecture/WorkspaceCoordinatorArchitectureRules.cpp
@@ -1668,47 +1669,6 @@ endif()
 target_include_directories(microide_tests PRIVATE src tests)
 target_include_directories(microide_tests SYSTEM PRIVATE third_party/stb)
 target_precompile_headers(microide_tests PRIVATE ${MICROIDE_PCH_HEADERS})
-# The architecture lints scan every source file with std::regex, a header template
-# that runs ~10x slower unoptimized: at -O0 the lint group cost ~46 s of CPU per
-# plain run and several times that under the sanitizers. Optimize just the TUs that
-# instantiate it (all of them, so the linker cannot keep an -O0 copy of a shared
-# instantiation); they skip the PCH, which was compiled with the target's flags.
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-  set(MICROIDE_REGEX_HEAVY_TEST_SOURCES
-    tests/ArchitectureInvariantsTests.cpp
-    tests/architecture/ArchitectureFileScanner.cpp
-    tests/architecture/ArchitectureRuleFixtures.cpp
-    tests/architecture/InputHandlerRuleFixtures.cpp
-    tests/architecture/UiTextRuleFixtures.cpp
-    tests/architecture/DesignSystemArchitectureRules.cpp
-    tests/architecture/RemoteRuleFixtures.cpp
-    tests/architecture/NotificationRuleFixtures.cpp
-    tests/architecture/ActionRuleFixtures.cpp
-    tests/architecture/NotesRuleFixtures.cpp
-    tests/architecture/CodeLineRuleFixtures.cpp
-    tests/architecture/MarkdownRuleFixtures.cpp
-  tests/architecture/MarkdownRuleFixtures.cpp
-    tests/architecture/ArchitectureRuleHelpers.cpp
-    tests/architecture/WorkspaceArchitectureRules.cpp
-    tests/architecture/WorkspaceShellArchitectureRules.cpp
-    tests/architecture/WorkspaceCoordinatorArchitectureRules.cpp
-    tests/architecture/WorkspaceServiceArchitectureRules.cpp
-    tests/architecture/WorkspaceViewModelArchitectureRules.cpp
-    tests/architecture/DerivedDamageArchitectureRules.cpp
-    tests/architecture/PreparedSnapshotArchitectureRules.cpp
-    tests/architecture/WorkspaceFileSizeArchitectureRules.cpp
-    tests/architecture/PluginArchitectureRules.cpp
-    tests/architecture/KernelArchitectureRules.cpp
-    tests/architecture/RemoteArchitectureRules.cpp
-    tests/architecture/TerminalArchitectureRules.cpp
-    tests/architecture/LanguageHazardArchitectureRules.cpp
-    tests/architecture/InputGeometryArchitectureRules.cpp
-    tests/architecture/CommentArchitectureRules.cpp
-  )
-  set_source_files_properties(${MICROIDE_REGEX_HEAVY_TEST_SOURCES} PROPERTIES
-    COMPILE_OPTIONS "-O2"
-    SKIP_PRECOMPILE_HEADERS ON)
-endif()
 target_link_libraries(microide_tests PRIVATE ${MICROIDE_SDL3_TARGET} ${MICROIDE_KERNEL_LIBS})
 if(TARGET microide_runtime_assets)
   add_dependencies(microide_tests microide_runtime_assets)

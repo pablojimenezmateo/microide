@@ -1,13 +1,13 @@
 #include "architecture/WorkspaceViewModelArchitectureRules.h"
 
 #include "architecture/ArchitectureFileScanner.h"
+#include "architecture/SourcePattern.h"
 
 #include <algorithm>
 #include <array>
 #include <filesystem>
 #include <map>
 #include <fstream>
-#include <regex>
 #include <set>
 #include <string>
 #include <utility>
@@ -19,8 +19,8 @@ RuleResult CheckViewModelBackReferences(const std::filesystem::path& repo_root) 
   RuleResult result;
   result.label = "view model back-references";
   result.hard_fail = true;
-  const std::regex view_model_decl(R"(\b(class|struct)\s+([A-Za-z_][A-Za-z0-9_]*ViewModel)\b[^;{]*\{)");
-  const std::regex forbidden_field(
+  const SourcePattern view_model_decl(R"(\b(class|struct)\s+([A-Za-z_][A-Za-z0-9_]*ViewModel)\b[^;{]*\{)");
+  const SourcePattern forbidden_field(
       R"(([A-Za-z_][A-Za-z0-9_:<>]*)\s*[*&]\s*[A-Za-z_][A-Za-z0-9_]*\s*(=|;))");
 
   for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src")) {
@@ -32,7 +32,7 @@ RuleResult CheckViewModelBackReferences(const std::filesystem::path& repo_root) 
       continue;
     }
     const std::string text = ReadText(entry.path());
-    for (std::sregex_iterator it(text.begin(), text.end(), view_model_decl), end; it != end; ++it) {
+    for (SourceMatchIterator it(text.begin(), text.end(), view_model_decl), end; it != end; ++it) {
       const std::size_t body_start = static_cast<std::size_t>(it->position() + it->length());
       std::size_t depth = 1;
       std::size_t cursor = body_start;
@@ -48,7 +48,7 @@ RuleResult CheckViewModelBackReferences(const std::filesystem::path& repo_root) 
         continue;
       }
       const std::string body = text.substr(body_start, cursor - body_start - 1);
-      for (std::sregex_iterator field_it(body.begin(), body.end(), forbidden_field), field_end;
+      for (SourceMatchIterator field_it(body.begin(), body.end(), forbidden_field), field_end;
            field_it != field_end;
            ++field_it) {
         const std::string type_name = (*field_it)[1].str();
@@ -73,8 +73,8 @@ RuleResult CheckCompareRenderStructuralGate(const std::filesystem::path& repo_ro
   RuleResult result;
   result.label = "compare/merge render structural gate";
   result.hard_fail = true;
-  const std::regex active_compare_pattern(R"(\bActiveTabIsCompare\s*\()");
-  const std::regex direct_state_pattern(R"(context_\.current_project_state)");
+  const SourcePattern active_compare_pattern(R"(\bActiveTabIsCompare\s*\()");
+  const SourcePattern direct_state_pattern(R"(context_\.current_project_state)");
 
   for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src/workspace")) {
     if (!entry.is_regular_file() || entry.path().extension() != ".cpp") {
@@ -118,9 +118,9 @@ RuleResult CheckBuildEditorViewModelUsesIncrementalVectorWrites(
   const std::string& body = body_with_offset->first;
   const std::size_t body_offset = body_with_offset->second;
   const auto is_code = BuildCodeMask(body);
-  const std::regex bad_assign(
+  const SourcePattern bad_assign(
       R"re(vm\.(fold_gutter_marks|occurrence_ranges|sticky_lines|whitespace_glyph_runs)\s*=)re");
-  for (std::sregex_iterator it(body.begin(), body.end(), bad_assign), end; it != end; ++it) {
+  for (SourceMatchIterator it(body.begin(), body.end(), bad_assign), end; it != end; ++it) {
     const std::size_t start = static_cast<std::size_t>(it->position());
     if (start < is_code.size() && !is_code[start]) {
       continue;
@@ -133,8 +133,8 @@ RuleResult CheckBuildEditorViewModelUsesIncrementalVectorWrites(
     });
   }
 
-  const std::regex std_string_decls(R"(\bstd::string\b)");
-  for (std::sregex_iterator it(body.begin(), body.end(), std_string_decls), end; it != end;
+  const SourcePattern std_string_decls(R"(\bstd::string\b)");
+  for (SourceMatchIterator it(body.begin(), body.end(), std_string_decls), end; it != end;
        ++it) {
     const std::size_t start = static_cast<std::size_t>(it->position());
     if (start >= is_code.size() || !is_code[start]) {
@@ -159,9 +159,9 @@ RuleResult CheckSidebarSurfaceFallbackUsesStringView(const std::filesystem::path
     return result;
   }
   const std::string text = ReadText(path);
-  const std::regex query_pattern(R"(std::string_view\s+query_fallback_text\b)");
-  const std::regex replace_pattern(R"(std::string_view\s+replace_fallback_text\b)");
-  if (!std::regex_search(text, query_pattern)) {
+  const SourcePattern query_pattern(R"(std::string_view\s+query_fallback_text\b)");
+  const SourcePattern replace_pattern(R"(std::string_view\s+replace_fallback_text\b)");
+  if (!Search(text, query_pattern)) {
     result.violations.push_back(Violation{
         .path = path,
         .line = 1,
@@ -169,7 +169,7 @@ RuleResult CheckSidebarSurfaceFallbackUsesStringView(const std::filesystem::path
                    "to keep BuildSidebarSurface allocation-free per frame",
     });
   }
-  if (!std::regex_search(text, replace_pattern)) {
+  if (!Search(text, replace_pattern)) {
     result.violations.push_back(Violation{
         .path = path,
         .line = 1,
@@ -190,9 +190,9 @@ RuleResult CheckMenuItemTextResolutionIsAllocationFree(const std::filesystem::pa
   }
   const std::string text = ReadText(members);
   for (const std::string_view name : {"MenuItemLabel", "MenuItemAccelerator"}) {
-    const std::regex view_pattern(R"(std::string_view\s+)" + std::string(name) +
+    const SourcePattern view_pattern(R"(std::string_view\s+)" + std::string(name) +
                                   R"(\s*\(\s*const\s+MenuItemSpec)");
-    if (std::regex_search(text, view_pattern)) {
+    if (Search(text, view_pattern)) {
       continue;
     }
     result.violations.push_back(Violation{
@@ -215,11 +215,11 @@ RuleResult CheckRenderViewModelsOwnProjectState(const std::filesystem::path& rep
   if (std::filesystem::exists(header)) {
     const std::string text = ReadRuleTarget(result, header);
     AppendCodeMaskRegexViolations(
-        result, header, text, std::regex(R"(\bOverlayState\b)"),
+        result, header, text, SourcePattern(R"(\bOverlayState\b)"),
         "render view models must not reference OverlayState (owned overlay model only)");
-    const std::regex struct_decl(R"(\bstruct\s+([A-Za-z_][A-Za-z0-9_]*)\b[^;{]*\{)");
+    const SourcePattern struct_decl(R"(\bstruct\s+([A-Za-z_][A-Za-z0-9_]*)\b[^;{]*\{)");
     std::vector<std::pair<std::size_t, std::size_t>> allowed_ranges;
-    for (std::sregex_iterator it(text.begin(), text.end(), struct_decl), end; it != end; ++it) {
+    for (SourceMatchIterator it(text.begin(), text.end(), struct_decl), end; it != end; ++it) {
       const std::string name = (*it)[1].str();
       if (name != "FrameSurfaceViewModel" && name != "SidebarSurfaceViewModel") {
         continue;
@@ -239,9 +239,9 @@ RuleResult CheckRenderViewModelsOwnProjectState(const std::filesystem::path& rep
         allowed_ranges.emplace_back(body_start, cursor);
       }
     }
-    const std::regex state_token(R"(\bProjectWorkspaceState\b)");
+    const SourcePattern state_token(R"(\bProjectWorkspaceState\b)");
     const std::vector<bool> is_code = BuildCodeMask(text);
-    for (std::sregex_iterator it(text.begin(), text.end(), state_token), end; it != end; ++it) {
+    for (SourceMatchIterator it(text.begin(), text.end(), state_token), end; it != end; ++it) {
       const std::size_t pos = static_cast<std::size_t>(it->position());
       if (pos < is_code.size() && !is_code[pos]) {
         continue;
@@ -273,7 +273,7 @@ RuleResult CheckRenderViewModelsOwnProjectState(const std::filesystem::path& rep
       "src/workspace/render/WorkspaceShellHoverTargets.cpp",
       "src/workspace/render/DebugPaneRender.cpp",
   };
-  const std::regex broad_state(R"(\b(ProjectWorkspaceState|OverlayState)\b)");
+  const SourcePattern broad_state(R"(\b(ProjectWorkspaceState|OverlayState)\b)");
   for (const std::string_view relative : converted_tus) {
     const std::filesystem::path path = repo_root / relative;
     if (!RequireRuleTarget(result, path)) {
@@ -297,9 +297,9 @@ RuleResult CheckEditorViewModelStickyAndOccurrenceAreSpans(const std::filesystem
     return result;
   }
   const std::string text = ReadText(path);
-  const std::regex sticky_pattern(R"(std::span<\s*const\s+std::size_t\s*>\s+sticky_lines\b)");
-  const std::regex occ_pattern(R"(std::span<\s*const\s+OccurrenceRange\s*>\s+occurrence_ranges\b)");
-  if (!std::regex_search(text, sticky_pattern)) {
+  const SourcePattern sticky_pattern(R"(std::span<\s*const\s+std::size_t\s*>\s+sticky_lines\b)");
+  const SourcePattern occ_pattern(R"(std::span<\s*const\s+OccurrenceRange\s*>\s+occurrence_ranges\b)");
+  if (!Search(text, sticky_pattern)) {
     result.violations.push_back(Violation{
         .path = path,
         .line = 1,
@@ -307,7 +307,7 @@ RuleResult CheckEditorViewModelStickyAndOccurrenceAreSpans(const std::filesystem
                    "(view into RenderViewModelBuilder cache)",
     });
   }
-  if (!std::regex_search(text, occ_pattern)) {
+  if (!Search(text, occ_pattern)) {
     result.violations.push_back(Violation{
         .path = path,
         .line = 1,
@@ -383,7 +383,7 @@ RuleResult CheckHintSegmentsUseTheSharedSeparator(const std::filesystem::path& r
     });
   };
 
-  const std::regex redefinition(R"(\bvoid\s+AppendHintSegment\s*\()");
+  const SourcePattern redefinition(R"(\bvoid\s+AppendHintSegment\s*\()");
   for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src")) {
     if (!entry.is_regular_file()) {
       continue;
@@ -397,7 +397,7 @@ RuleResult CheckHintSegmentsUseTheSharedSeparator(const std::filesystem::path& r
     }
     const std::string text = ReadText(entry.path());
     const std::vector<bool> is_code = BuildCodeMask(text);
-    for (std::sregex_iterator it(text.begin(), text.end(), redefinition), last; it != last; ++it) {
+    for (SourceMatchIterator it(text.begin(), text.end(), redefinition), last; it != last; ++it) {
       const auto offset = static_cast<std::size_t>(it->position());
       if (offset >= is_code.size() || !is_code[offset]) {
         continue;
@@ -434,10 +434,10 @@ RuleResult CheckSideNamesAreLocalAndRemote(const std::filesystem::path& repo_roo
   }
 
   constexpr std::size_t kMaxLabelLiteral = 400;
-  const std::regex verb_side(
+  const SourcePattern verb_side(
       R"(\b(Keep|Take|Accept|Copy|Use)( All)? (Mine|Yours|Ours|Theirs|Current|Incoming|Host's)\b)");
-  const std::regex paren_side(R"(\((mine|yours|ours|theirs|your changes|your version)\))", std::regex::icase);
-  const std::regex caption_side(R"(^(Mine|Yours|Ours|Theirs|Current|Incoming)$)");
+  const SourcePattern paren_side(R"(\((mine|yours|ours|theirs|your changes|your version)\))", SourcePattern::Option::IgnoreCase);
+  const SourcePattern caption_side(R"(^(Mine|Yours|Ours|Theirs|Current|Incoming)$)");
   std::size_t scanned = 0;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src")) {
     if (!entry.is_regular_file()) {
@@ -454,8 +454,8 @@ RuleResult CheckSideNamesAreLocalAndRemote(const std::filesystem::path& repo_roo
         return;
       }
       const std::string body(literal);
-      if (std::regex_search(body, verb_side) || std::regex_search(body, paren_side) ||
-          std::regex_search(body, caption_side)) {
+      if (Search(body, verb_side) || Search(body, paren_side) ||
+          Search(body, caption_side)) {
         result.violations.push_back(Violation{
             .path = entry.path(),
             .line = LineNumberAt(text, literal_start),
@@ -491,8 +491,8 @@ RuleResult CheckEveryPerfCounterHasAProducer(const std::filesystem::path& repo_r
   }
 
   std::vector<std::pair<std::string, std::size_t>> declared;
-  const std::regex declaration(R"(\bX\(\s*(\w+)\s*,)");
-  for (std::sregex_iterator it(header_text.begin(), header_text.end(), declaration), last;
+  const SourcePattern declaration(R"(\bX\(\s*(\w+)\s*,)");
+  for (SourceMatchIterator it(header_text.begin(), header_text.end(), declaration), last;
        it != last; ++it) {
     declared.emplace_back((*it)[1].str(), LineNumberAt(header_text, static_cast<std::size_t>(it->position())));
   }
@@ -507,7 +507,7 @@ RuleResult CheckEveryPerfCounterHasAProducer(const std::filesystem::path& repo_r
   }
 
   std::set<std::string> produced;
-  const std::regex use(R"(\bPerfCounterId::(\w+))");
+  const SourcePattern use(R"(\bPerfCounterId::(\w+))");
   for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src")) {
     if (!entry.is_regular_file()) {
       continue;
@@ -521,7 +521,7 @@ RuleResult CheckEveryPerfCounterHasAProducer(const std::filesystem::path& repo_r
       continue;
     }
     const std::string text = ReadText(entry.path());
-    for (std::sregex_iterator it(text.begin(), text.end(), use), last; it != last; ++it) {
+    for (SourceMatchIterator it(text.begin(), text.end(), use), last; it != last; ++it) {
       produced.insert((*it)[1].str());
     }
   }
@@ -563,7 +563,7 @@ RuleResult CheckViewportFiletypeGoesThroughTheViewportMemo(const std::filesystem
     }
   }
 
-  const std::regex call(R"(\bDetectFiletype\s*\()");
+  const SourcePattern call(R"(\bDetectFiletype\s*\()");
   std::size_t scanned_calls = 0;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src")) {
     if (!entry.is_regular_file()) {
@@ -580,7 +580,7 @@ RuleResult CheckViewportFiletypeGoesThroughTheViewportMemo(const std::filesystem
     }
     const std::string text = ReadText(entry.path());
     const std::vector<bool> is_code = BuildCodeMask(text);
-    for (std::sregex_iterator it(text.begin(), text.end(), call), last; it != last; ++it) {
+    for (SourceMatchIterator it(text.begin(), text.end(), call), last; it != last; ++it) {
       const std::size_t open_paren = static_cast<std::size_t>(it->position() + it->length()) - 1;
       if (open_paren >= is_code.size() || !is_code[open_paren]) {
         continue;

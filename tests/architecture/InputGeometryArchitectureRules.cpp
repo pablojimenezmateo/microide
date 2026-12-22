@@ -2,8 +2,8 @@
 
 #include "TestSupport.h"
 #include "architecture/ArchitectureFileScanner.h"
+#include "architecture/SourcePattern.h"
 
-#include <regex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -50,7 +50,7 @@ RuleResult CheckEditorMetricsNameTheirStickyBand(const std::filesystem::path& re
   if (!RequireRuleTarget(result, dir)) {
     return result;
   }
-  const std::regex call(R"(\bComputeMetrics\s*\()");
+  const SourcePattern call(R"(\bComputeMetrics\s*\()");
   std::size_t calls = 0;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(dir)) {
     const std::filesystem::path extension = entry.path().extension();
@@ -68,7 +68,7 @@ RuleResult CheckEditorMetricsNameTheirStickyBand(const std::filesystem::path& re
         code[i] = ' ';
       }
     }
-    for (std::sregex_iterator it(code.begin(), code.end(), call), last; it != last; ++it) {
+    for (SourceMatchIterator it(code.begin(), code.end(), call), last; it != last; ++it) {
       const std::size_t open = static_cast<std::size_t>(it->position() + it->length()) - 1;
       const std::string band = Trimmed(FourthArgument(code, open));
       if (band.empty()) {
@@ -130,15 +130,15 @@ RuleResult CheckTabSurfacesLayOutInTheFocusedPane(const std::filesystem::path& r
   if (!RequireRuleTarget(result, dir)) {
     return result;
   }
-  const std::regex call(
+  const SourcePattern call(
       R"(\b(Compute(Compare|Merge)(Surface|Scroll)Layout|Build(Compare|Merge)TextInputVisual|)"
       R"(Build(Merge|MergeResult)InteractionLayout|ComputeMergeHeader|ComputeMergeResultViewportRect|)"
       R"(CompareCollapsedContextBlockRect|CompareDividerHitRect|MergeDividerHitRects|)"
       R"(ComputeDebugToolbarLayout|ComputeFindWidgetRect|ComputeBufferFindWidgetLayout)\s*\(\s*)"
       R"(([A-Za-z_][A-Za-z_0-9]*)\s*(\([^()]*\))?\s*(\.|->)\s*editor_surface\b)");
-  const std::regex any_call(
+  const SourcePattern any_call(
       R"(\b(Compute(Compare|Merge)(Surface|Scroll)Layout|ComputeDebugToolbarLayout|ComputeBufferFindWidgetLayout)\s*\()");
-  const std::regex toolbar_layout(R"(\bCompute(DebugToolbarLayout|DebugPaneHeaderLayout)\s*\()");
+  const SourcePattern toolbar_layout(R"(\bCompute(DebugToolbarLayout|DebugPaneHeaderLayout)\s*\()");
   const std::filesystem::path placement_unit = dir / "debug" / "DebugToolbarSurface.cpp";
   const std::string_view placement_function = "DebugToolbarPlacement WorkspaceShell::PlaceDebugToolbar(";
   std::size_t calls = 0;
@@ -162,7 +162,7 @@ RuleResult CheckTabSurfacesLayOutInTheFocusedPane(const std::filesystem::path& r
         entry.path() == placement_unit ? code.find(placement_function) : std::string::npos;
     const std::size_t placement_end =
         placement_start == std::string::npos ? std::string::npos : code.find("\n}\n", placement_start);
-    for (std::sregex_iterator it(code.begin(), code.end(), toolbar_layout), last; !declares_the_layouts && it != last;
+    for (SourceMatchIterator it(code.begin(), code.end(), toolbar_layout), last; !declares_the_layouts && it != last;
          ++it) {
       const auto at = static_cast<std::size_t>(it->position());
       if (placement_start != std::string::npos && at > placement_start && at < placement_end) {
@@ -178,8 +178,8 @@ RuleResult CheckTabSurfacesLayOutInTheFocusedPane(const std::filesystem::path& r
       });
     }
     calls += static_cast<std::size_t>(
-        std::distance(std::sregex_iterator(code.begin(), code.end(), any_call), std::sregex_iterator()));
-    for (std::sregex_iterator it(code.begin(), code.end(), call), last; it != last; ++it) {
+        std::distance(SourceMatchIterator(code.begin(), code.end(), any_call), SourceMatchIterator()));
+    for (SourceMatchIterator it(code.begin(), code.end(), call), last; it != last; ++it) {
       result.violations.push_back(Violation{
           .path = entry.path(),
           .line = LineNumberAt(text, static_cast<std::size_t>(it->position())),

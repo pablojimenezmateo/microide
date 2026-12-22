@@ -1,8 +1,8 @@
 #include "architecture/KernelArchitectureRules.h"
+#include "architecture/SourcePattern.h"
 
 #include <algorithm>
 #include <array>
-#include <regex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -219,10 +219,10 @@ RuleResult CheckThePhoneCallsOnlyItsListedMethods(const std::filesystem::path& r
         .path = protocol, .line = 0, .message = "RemoteProtocol.h no longer lists kMobileProfileMethods{...}"});
     return result;
   }
-  static const std::regex kConstant(R"(method::(k[A-Za-z]+))");
+  static const SourcePattern kConstant(R"(method::(k[A-Za-z]+))");
   std::set<std::string> listed;
   const std::string list = header.substr(list_at, list_end - list_at);
-  for (auto it = std::sregex_iterator(list.begin(), list.end(), kConstant); it != std::sregex_iterator(); ++it) {
+  for (auto it = SourceMatchIterator(list.begin(), list.end(), kConstant); it != SourceMatchIterator(); ++it) {
     listed.insert((*it)[1].str());
   }
   std::vector<std::filesystem::path> callers = {channel};
@@ -234,12 +234,12 @@ RuleResult CheckThePhoneCallsOnlyItsListedMethods(const std::filesystem::path& r
       }
     }
   }
-  static const std::regex kLiteralMethod(R"((Notify|Request)\(\s*")");
+  static const SourcePattern kLiteralMethod(R"((Notify|Request)\(\s*")");
   std::size_t named = 0;
   for (const std::filesystem::path& caller : callers) {
     const std::string text = ReadRuleTarget(result, caller);
     const std::vector<bool> is_code = BuildCodeMask(text);
-    for (auto it = std::sregex_iterator(text.begin(), text.end(), kConstant); it != std::sregex_iterator(); ++it) {
+    for (auto it = SourceMatchIterator(text.begin(), text.end(), kConstant); it != SourceMatchIterator(); ++it) {
       const auto at = static_cast<std::size_t>(it->position());
       if (!is_code[at]) {
         continue;
@@ -254,7 +254,7 @@ RuleResult CheckThePhoneCallsOnlyItsListedMethods(const std::filesystem::path& r
                        "turns it away from a phone. List it (and re-record the phone's session) or do not send it."});
       }
     }
-    for (auto it = std::sregex_iterator(text.begin(), text.end(), kLiteralMethod); it != std::sregex_iterator(); ++it) {
+    for (auto it = SourceMatchIterator(text.begin(), text.end(), kLiteralMethod); it != SourceMatchIterator(); ++it) {
       const auto at = static_cast<std::size_t>(it->position());
       if (is_code[at]) {
         result.violations.push_back(Violation{

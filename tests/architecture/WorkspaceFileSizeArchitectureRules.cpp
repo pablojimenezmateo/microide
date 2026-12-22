@@ -1,13 +1,13 @@
 #include "architecture/WorkspaceFileSizeArchitectureRules.h"
 
 #include "architecture/ArchitectureFileScanner.h"
+#include "architecture/SourcePattern.h"
 
 #include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <regex>
 #include <string_view>
 
 namespace microide::tests::architecture {

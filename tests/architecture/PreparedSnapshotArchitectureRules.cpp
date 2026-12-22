@@ -3,6 +3,7 @@
 #include "TestSupport.h"
 #include "architecture/ArchitectureFileScanner.h"
 #include "architecture/ArchitectureRuleFixtures.h"
+#include "architecture/SourcePattern.h"
 
 #include <algorithm>
 #include <array>
@@ -10,7 +11,6 @@
 #include <filesystem>
 #include <map>
 #include <optional>
-#include <regex>
 #include <set>
 #include <span>
 #include <string>
@@ -156,8 +156,8 @@ struct StructBody {
 };
 
 bool EndsInParameterList(const std::string& statement) {
-  static const std::regex parameters(R"(\)\s*(const\s*)?(noexcept\s*)?(override\s*)?(final\s*)?$)");
-  return std::regex_search(statement, parameters);
+  static const SourcePattern parameters(R"(\)\s*(const\s*)?(noexcept\s*)?(override\s*)?(final\s*)?$)");
+  return Search(statement, parameters);
 }
 
 std::vector<Member> MembersOf(std::string_view body) {
@@ -187,23 +187,23 @@ std::vector<Member> MembersOf(std::string_view body) {
       statement.push_back(c);
       continue;
     }
-    static const std::regex access(R"(^\s*(public|private|protected)\s*:)");
-    std::string declaration = std::regex_replace(statement, access, "");
+    static const SourcePattern access(R"(^\s*(public|private|protected)\s*:)");
+    std::string declaration = EraseMatches(statement, access);
     statement.clear();
-    static const std::regex defaulted(R"(\)\s*(const\s*)?=\s*(default|delete|0)\s*$)");
-    if (std::regex_search(declaration, defaulted)) {
+    static const SourcePattern defaulted(R"(\)\s*(const\s*)?=\s*(default|delete|0)\s*$)");
+    if (Search(declaration, defaulted)) {
       continue;
     }
     if (const std::size_t equals = declaration.find('='); equals != std::string::npos) {
       declaration.resize(equals);
     }
-    static const std::regex skipped(R"(^\s*(struct|class|enum|union|using|static|friend|template|typedef)\b)");
-    if (EndsInParameterList(declaration) || std::regex_search(declaration, skipped)) {
+    static const SourcePattern skipped(R"(^\s*(struct|class|enum|union|using|static|friend|template|typedef)\b)");
+    if (EndsInParameterList(declaration) || Search(declaration, skipped)) {
       continue;
     }
-    static const std::regex member(R"(^\s*(.*\S)\s+(\w+)\s*(\[[^\]]*\])?\s*$)");
-    std::smatch match;
-    if (std::regex_match(declaration, match, member)) {
+    static const SourcePattern member(R"(^\s*(.*\S)\s+(\w+)\s*(\[[^\]]*\])?\s*$)");
+    SourceMatch match;
+    if (MatchesWhole(declaration, match, member)) {
       members.push_back(Member{.type = match[1].str(), .name = match[2].str()});
     }
   }
@@ -212,9 +212,9 @@ std::vector<Member> MembersOf(std::string_view body) {
 
 std::map<std::string, StructBody> StructsIn(const std::vector<SourceFile>& headers) {
   std::map<std::string, StructBody> structs;
-  static const std::regex head(R"(\bstruct\s+(\w+)\s*(final\s*)?\{)");
+  static const SourcePattern head(R"(\bstruct\s+(\w+)\s*(final\s*)?\{)");
   for (const SourceFile& header : headers) {
-    for (std::sregex_iterator it(header.text.begin(), header.text.end(), head), none; it != none; ++it) {
+    for (SourceMatchIterator it(header.text.begin(), header.text.end(), head), none; it != none; ++it) {
       const auto at = static_cast<std::size_t>(it->position());
       const std::size_t open = at + static_cast<std::size_t>(it->length()) - 1;
       if (!header.mask[at]) {
@@ -235,9 +235,9 @@ std::map<std::string, StructBody> StructsIn(const std::vector<SourceFile>& heade
 }
 
 bool HoldsBorrowedText(std::string_view type) {
-  static const std::regex borrowed(R"(\bstd::string_view\b|\bstd::span\s*<|\bchar\s*\*|\bwstring_view\b)");
+  static const SourcePattern borrowed(R"(\bstd::string_view\b|\bstd::span\s*<|\bchar\s*\*|\bwstring_view\b)");
   const std::string text(type);
-  return std::regex_search(text, borrowed);
+  return Search(text, borrowed);
 }
 
 bool IsOwningHandle(std::string_view type) {
@@ -254,8 +254,8 @@ void CollectBorrowedText(const std::map<std::string, StructBody>& structs, const
     found.push_back(chain + " (" + type + ")");
     return;
   }
-  static const std::regex identifier(R"([A-Za-z_]\w*)");
-  for (std::sregex_iterator it(type.begin(), type.end(), identifier), none; it != none; ++it) {
+  static const SourcePattern identifier(R"([A-Za-z_]\w*)");
+  for (SourceMatchIterator it(type.begin(), type.end(), identifier), none; it != none; ++it) {
     const std::string name = it->str();
     const auto body = structs.find(name);
     if (body == structs.end() || !visited.insert(name).second) {
@@ -273,8 +273,8 @@ std::optional<Member> MemberNamed(const StructBody& body, std::string_view name)
 }
 
 std::optional<std::string> StructNameOf(const std::map<std::string, StructBody>& structs, const std::string& type) {
-  static const std::regex identifier(R"([A-Za-z_]\w*)");
-  for (std::sregex_iterator it(type.begin(), type.end(), identifier), none; it != none; ++it) {
+  static const SourcePattern identifier(R"([A-Za-z_]\w*)");
+  for (SourceMatchIterator it(type.begin(), type.end(), identifier), none; it != none; ++it) {
     if (structs.contains(it->str())) {
       return it->str();
     }
@@ -300,9 +300,9 @@ struct CalleeDefinition {
 };
 
 std::optional<CalleeDefinition> FindFrameCallee(const std::vector<SourceFile>& sources, const std::string& name) {
-  const std::regex signature("\\b" + name + R"(\s*\(\s*const\s+PreparedFrameState\s*&\s*(\w+))");
+  const SourcePattern signature("\\b" + name + R"(\s*\(\s*const\s+PreparedFrameState\s*&\s*(\w+))");
   for (const SourceFile& source : sources) {
-    for (std::sregex_iterator it(source.text.begin(), source.text.end(), signature), none; it != none; ++it) {
+    for (SourceMatchIterator it(source.text.begin(), source.text.end(), signature), none; it != none; ++it) {
       const auto at = static_cast<std::size_t>(it->position());
       const std::size_t open = source.text.find_first_of("{;", at);
       if (!source.mask[at] || open == std::string::npos || source.text[open] != '{') {

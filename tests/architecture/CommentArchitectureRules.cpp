@@ -2,10 +2,10 @@
 
 #include "TestSupport.h"
 #include "architecture/ArchitectureFileScanner.h"
+#include "architecture/SourcePattern.h"
 
 #include <algorithm>
 #include <array>
-#include <regex>
 #include <string>
 
 namespace microide::tests::architecture {
@@ -57,8 +57,8 @@ bool IsDigitSeparator(std::string_view text, std::size_t quote) {
 }
 
 bool IsAllowedDirective(std::string_view comment) {
-  static const std::regex allowed(R"(^//\s*(NOLINT|IWYU pragma|perf-measure-(builds-input|waits-on-clock):))");
-  return std::regex_search(comment.begin(), comment.end(), allowed);
+  static const SourcePattern allowed(R"(^//\s*(NOLINT|IWYU pragma|perf-measure-(builds-input|waits-on-clock):))");
+  return Search(comment, allowed);
 }
 
 bool IsExcluded(const std::filesystem::path& relative) {

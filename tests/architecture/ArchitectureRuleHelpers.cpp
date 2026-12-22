@@ -1,4 +1,5 @@
 #include "architecture/ArchitectureRuleHelpers.h"
+#include "architecture/SourcePattern.h"
 
 #include <fstream>
 #include <iostream>
@@ -9,9 +10,9 @@ namespace microide::tests::architecture {
 void AppendViolations(RuleResult& result,
                       const std::filesystem::path& path,
                       const std::string& text,
-                      const std::regex& pattern,
+                      const SourcePattern& pattern,
                       std::string_view message) {
-  for (std::sregex_iterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
+  for (SourceMatchIterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
     result.violations.push_back(Violation{
         .path = path,
         .line = LineNumberAt(text, static_cast<std::size_t>(it->position())),
@@ -23,10 +24,10 @@ void AppendViolations(RuleResult& result,
 void AppendCodeMaskRegexViolations(RuleResult& result,
                                    const std::filesystem::path& path,
                                    const std::string& text,
-                                   const std::regex& pattern,
+                                   const SourcePattern& pattern,
                                    std::string_view message) {
   std::vector<bool> is_code;
-  for (std::sregex_iterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
+  for (SourceMatchIterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
     if (is_code.empty()) {
       is_code = BuildCodeMask(text);
     }
@@ -50,11 +51,11 @@ void AppendCodeMaskRegexViolations(RuleResult& result,
   }
 }
 
-std::size_t CodeMaskedMatchCount(const std::string& text, const std::regex& pattern, std::vector<Violation>* where,
+std::size_t CodeMaskedMatchCount(const std::string& text, const SourcePattern& pattern, std::vector<Violation>* where,
                                  const std::filesystem::path& path) {
   std::vector<bool> is_code;
   std::size_t count = 0;
-  for (std::sregex_iterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
+  for (SourceMatchIterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
     if (is_code.empty()) {
       is_code = BuildCodeMask(text);
     }
@@ -70,9 +71,9 @@ std::size_t CodeMaskedMatchCount(const std::string& text, const std::regex& patt
   return count;
 }
 
-bool CodeMaskedPatternAppears(const std::string& text, const std::regex& pattern) {
+bool CodeMaskedPatternAppears(const std::string& text, const SourcePattern& pattern) {
   std::vector<bool> is_code;
-  for (std::sregex_iterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
+  for (SourceMatchIterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
     if (is_code.empty()) {
       is_code = BuildCodeMask(text);
     }
@@ -95,10 +96,10 @@ bool CodeMaskedPatternAppears(const std::string& text, const std::regex& pattern
 void AppendTrailingCodeRegexViolations(RuleResult& result,
                                        const std::filesystem::path& path,
                                        const std::string& text,
-                                       const std::regex& pattern,
+                                       const SourcePattern& pattern,
                                        std::string_view message) {
   std::vector<bool> is_code;
-  for (std::sregex_iterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
+  for (SourceMatchIterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
     if (is_code.empty()) {
       is_code = BuildCodeMask(text);
     }

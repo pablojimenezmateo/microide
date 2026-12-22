@@ -1,9 +1,9 @@
 #include "architecture/LanguageHazardArchitectureRules.h"
+#include "architecture/SourcePattern.h"
 
 #include "TestSupport.h"
 
 #include <cctype>
-#include <regex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -89,7 +89,7 @@ RuleResult CheckRangeForDoesNotSubscriptATemporary(const std::filesystem::path& 
   RuleResult result;
   result.label = "a range-for must not iterate a subscript of a call's temporary result";
   result.hard_fail = true;
-  const std::regex for_pattern(R"(\bfor\s*\()");
+  const SourcePattern for_pattern(R"(\bfor\s*\()");
   std::size_t range_fors = 0;
   for (const char* top : {"src", "tests"}) {
     const std::filesystem::path dir = repo_root / top;
@@ -109,7 +109,7 @@ RuleResult CheckRangeForDoesNotSubscriptATemporary(const std::filesystem::path& 
           code[i] = ' ';
         }
       }
-      for (std::sregex_iterator it(code.begin(), code.end(), for_pattern), last; it != last; ++it) {
+      for (SourceMatchIterator it(code.begin(), code.end(), for_pattern), last; it != last; ++it) {
         const std::size_t open = static_cast<std::size_t>(it->position() + it->length()) - 1;
         std::size_t close = open;
         for (int depth = 0; close < code.size(); ++close) {
@@ -193,7 +193,7 @@ RuleResult CheckRelativeClimbOutTestsTheFirstComponent(const std::filesystem::pa
   RuleResult result;
   result.label = "a relative path climbs out by its first component, not by a \"..\" text prefix";
   result.hard_fail = true;
-  const std::regex prefix_test(R"re(\.(?:starts_with\(\s*"\.\."\s*\)|rfind\(\s*"\.\."\s*,\s*0\s*\)))re");
+  const SourcePattern prefix_test(R"re(\.(?:starts_with\(\s*"\.\."\s*\)|rfind\(\s*"\.\."\s*,\s*0\s*\)))re");
   const std::filesystem::path helper = repo_root / "src/util/PathMatch.h";
   if (!RequireRuleTarget(result, helper)) {
     return result;
@@ -220,7 +220,7 @@ RuleResult CheckRelativeClimbOutTestsTheFirstComponent(const std::filesystem::pa
       continue;
     }
     const std::vector<bool> is_code = BuildCodeMask(text);
-    for (std::sregex_iterator it(text.begin(), text.end(), prefix_test), last; it != last; ++it) {
+    for (SourceMatchIterator it(text.begin(), text.end(), prefix_test), last; it != last; ++it) {
       const auto at = static_cast<std::size_t>(it->position());
       if (at >= is_code.size() || !is_code[at]) {
         continue;
@@ -272,7 +272,7 @@ RuleResult CheckWaitFailureMessagesAreLazy(const std::filesystem::path& repo_roo
   if (!RequireRuleTarget(result, dir)) {
     return result;
   }
-  const std::regex wait_pattern(R"(\bExpect\s*\(\s*(PumpUntil|WaitUntil|WaitFor|WaitForFileIndexPath)\s*\()");
+  const SourcePattern wait_pattern(R"(\bExpect\s*\(\s*(PumpUntil|WaitUntil|WaitFor|WaitForFileIndexPath)\s*\()");
   std::size_t waits = 0;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(dir)) {
     const std::filesystem::path extension = entry.path().extension();
@@ -287,7 +287,7 @@ RuleResult CheckWaitFailureMessagesAreLazy(const std::filesystem::path& repo_roo
         code[i] = ' ';
       }
     }
-    for (std::sregex_iterator it(code.begin(), code.end(), wait_pattern), last; it != last; ++it) {
+    for (SourceMatchIterator it(code.begin(), code.end(), wait_pattern), last; it != last; ++it) {
       const std::size_t open = code.find('(', static_cast<std::size_t>(it->position()));
       std::size_t close = open;
       std::size_t last_comma = std::string::npos;

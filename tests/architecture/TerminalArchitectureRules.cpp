@@ -1,11 +1,11 @@
 #include "architecture/TerminalArchitectureRules.h"
 
 #include "architecture/ArchitectureFileScanner.h"
+#include "architecture/SourcePattern.h"
 
 #include <array>
 #include <fstream>
 #include <map>
-#include <regex>
 #include <string_view>
 #include <algorithm>
 
@@ -102,25 +102,25 @@ RuleResult CheckTerminalSessionNoExtractedImpl(const std::filesystem::path& repo
   result.hard_fail = true;
   const std::filesystem::path path = repo_root / "src/terminal/TerminalSession.cpp";
   const std::string text = ReadRuleTarget(result, path);
-  constexpr auto kLineAnchored = std::regex::ECMAScript | std::regex::multiline;
+  constexpr auto kLineAnchored = SourcePattern::Option::Multiline;
   AppendCodeMaskRegexViolations(
       result, path, text,
-      std::regex(R"((?:std::optional<int>|^int)\s+Base64Value\s*\()", kLineAnchored),
+      SourcePattern(R"((?:std::optional<int>|^int)\s+Base64Value\s*\()", kLineAnchored),
       "TerminalSession.cpp must not contain base64 decoder implementation");
   AppendCodeMaskRegexViolations(
       result, path, text,
-      std::regex(R"((?:std::optional<std::string>|^std::optional)\s+DecodeBase64\s*\()",
+      SourcePattern(R"((?:std::optional<std::string>|^std::optional)\s+DecodeBase64\s*\()",
                  kLineAnchored),
       "TerminalSession.cpp must not contain base64 decoder implementation");
   AppendCodeMaskRegexViolations(
       result, path, text,
-      std::regex(R"(^std::vector<int>\s+ParseCsiParameters\s*\()", kLineAnchored),
+      SourcePattern(R"(^std::vector<int>\s+ParseCsiParameters\s*\()", kLineAnchored),
       "TerminalSession.cpp must not contain CSI parameter parser implementation");
   AppendCodeMaskRegexViolations(
-      result, path, text, std::regex(R"(^int\s+MouseModifierBits\s*\()", kLineAnchored),
+      result, path, text, SourcePattern(R"(^int\s+MouseModifierBits\s*\()", kLineAnchored),
       "TerminalSession.cpp must not contain mouse encoder implementation");
   AppendCodeMaskRegexViolations(
-      result, path, text, std::regex(R"(^bool\s+EncodeTerminalMouseEvent\s*\()", kLineAnchored),
+      result, path, text, SourcePattern(R"(^bool\s+EncodeTerminalMouseEvent\s*\()", kLineAnchored),
       "TerminalSession.cpp must not contain mouse encoder implementation");
   return result;
 }
@@ -151,11 +151,11 @@ RuleResult CheckTerminalSessionPrivateMethodCount(const std::filesystem::path& r
   constexpr std::size_t kCap = 66;
   const std::filesystem::path path = repo_root / "src/terminal/TerminalSession.h";
   const std::string text = ReadRuleTarget(result, path);
-  const std::regex locked_helper_pattern(R"((?:void|bool|std::size_t)\s+\w+Locked\s*\()");
+  const SourcePattern locked_helper_pattern(R"((?:void|bool|std::size_t)\s+\w+Locked\s*\()");
   const std::size_t count =
       static_cast<std::size_t>(std::distance(
-          std::sregex_iterator(text.begin(), text.end(), locked_helper_pattern),
-          std::sregex_iterator()));
+          SourceMatchIterator(text.begin(), text.end(), locked_helper_pattern),
+          SourceMatchIterator()));
   if (count > kCap) {
     result.violations.push_back(Violation{
         .path = path,
@@ -339,7 +339,7 @@ RuleResult CheckDescriptorCreationIsCloseOnExec(const std::filesystem::path& rep
       Form{"timerfd_create", "TFD_CLOEXEC", "pass TFD_CLOEXEC to timerfd_create()"},
       Form{"eventfd", "EFD_CLOEXEC", "pass EFD_CLOEXEC to eventfd()"},
   };
-  const std::regex creation_pattern(
+  const SourcePattern creation_pattern(
       R"((^|[^\w:])(::)?(posix_openpt|openpty|forkpty|socket|accept4|accept|openat|open|pipe2|inotify_init1|timerfd_create|eventfd)\s*\()");
 
   std::size_t scanned_creation_sites = 0;
@@ -358,7 +358,7 @@ RuleResult CheckDescriptorCreationIsCloseOnExec(const std::filesystem::path& rep
       const std::string text = ReadText(entry.path());
       const std::vector<bool> is_code = BuildCodeMask(text);
       {
-        for (std::sregex_iterator it(text.begin(), text.end(), creation_pattern), last;
+        for (SourceMatchIterator it(text.begin(), text.end(), creation_pattern), last;
              it != last; ++it) {
           const std::size_t open_paren =
               static_cast<std::size_t>(it->position() + it->length()) - 1;
@@ -434,8 +434,8 @@ RuleResult CheckSettingDefaultsMatchRegistry(const std::filesystem::path& repo_r
 
   std::map<std::string, bool> bool_defaults;
   {
-    const std::regex spec_pattern(R"RX(\.id\s*=\s*"([a-z][a-z0-9_.]*)")RX");
-    for (std::sregex_iterator it(registry_text.begin(), registry_text.end(), spec_pattern), last;
+    const SourcePattern spec_pattern(R"RX(\.id\s*=\s*"([a-z][a-z0-9_.]*)")RX");
+    for (SourceMatchIterator it(registry_text.begin(), registry_text.end(), spec_pattern), last;
          it != last; ++it) {
       const std::string key = (*it)[1].str();
       const std::size_t start = static_cast<std::size_t>(it->position());
@@ -461,8 +461,8 @@ RuleResult CheckSettingDefaultsMatchRegistry(const std::filesystem::path& repo_r
     return result;
   }
 
-  const std::regex read_pattern(R"(\bSettingFlagEnabled\s*\()");
-  const std::regex literal_pattern(R"RX("([a-z][a-z0-9_.]*)")RX");
+  const SourcePattern read_pattern(R"(\bSettingFlagEnabled\s*\()");
+  const SourcePattern literal_pattern(R"RX("([a-z][a-z0-9_.]*)")RX");
   std::size_t scanned_reads = 0;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src")) {
     if (!entry.is_regular_file()) {
@@ -477,7 +477,7 @@ RuleResult CheckSettingDefaultsMatchRegistry(const std::filesystem::path& repo_r
     }
     const std::string text = ReadText(entry.path());
     const std::vector<bool> is_code = BuildCodeMask(text);
-    for (std::sregex_iterator it(text.begin(), text.end(), read_pattern), last; it != last; ++it) {
+    for (SourceMatchIterator it(text.begin(), text.end(), read_pattern), last; it != last; ++it) {
       const std::size_t open_paren = static_cast<std::size_t>(it->position() + it->length()) - 1;
       if (open_paren >= is_code.size() || !is_code[open_paren]) {
         continue;
@@ -495,8 +495,8 @@ RuleResult CheckSettingDefaultsMatchRegistry(const std::filesystem::path& repo_r
         }
       }
       const std::string call = text.substr(open_paren, close_paren - open_paren + 1);
-      std::smatch key_match;
-      if (!std::regex_search(call, key_match, literal_pattern)) {
+      SourceMatch key_match;
+      if (!Search(call, key_match, literal_pattern)) {
         continue;
       }
       const std::string key = key_match[1].str();
@@ -550,8 +550,8 @@ RuleResult CheckSettingsReadAreRegistered(const std::filesystem::path& repo_root
     return result;
   }
   std::vector<std::string> declared;
-  const std::regex declared_pattern(R"RX(\.id\s*=\s*"([a-z][a-z0-9_.]*)")RX");
-  for (std::sregex_iterator it(registry_text.begin(), registry_text.end(), declared_pattern), last;
+  const SourcePattern declared_pattern(R"RX(\.id\s*=\s*"([a-z][a-z0-9_.]*)")RX");
+  for (SourceMatchIterator it(registry_text.begin(), registry_text.end(), declared_pattern), last;
        it != last; ++it) {
     declared.push_back((*it)[1].str());
   }
@@ -565,9 +565,9 @@ RuleResult CheckSettingsReadAreRegistered(const std::filesystem::path& repo_root
     return result;
   }
 
-  const std::regex read_pattern(
+  const SourcePattern read_pattern(
       R"(\b(SettingFlagEnabled|SettingEnabled|SettingOn|SettingBoolIsOn)\s*\()");
-  const std::regex literal_pattern(R"RX("([a-z][a-z0-9_.]*)")RX");
+  const SourcePattern literal_pattern(R"RX("([a-z][a-z0-9_.]*)")RX");
   std::size_t scanned_reads = 0;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src")) {
     if (!entry.is_regular_file()) {
@@ -582,7 +582,7 @@ RuleResult CheckSettingsReadAreRegistered(const std::filesystem::path& repo_root
     }
     const std::string text = ReadText(entry.path());
     const std::vector<bool> is_code = BuildCodeMask(text);
-    for (std::sregex_iterator it(text.begin(), text.end(), read_pattern), last; it != last; ++it) {
+    for (SourceMatchIterator it(text.begin(), text.end(), read_pattern), last; it != last; ++it) {
       const std::size_t open_paren = static_cast<std::size_t>(it->position() + it->length()) - 1;
       if (open_paren >= is_code.size() || !is_code[open_paren]) {
         continue;
@@ -600,8 +600,8 @@ RuleResult CheckSettingsReadAreRegistered(const std::filesystem::path& repo_root
         }
       }
       const std::string call = text.substr(open_paren, close_paren - open_paren + 1);
-      std::smatch key_match;
-      if (!std::regex_search(call, key_match, literal_pattern)) {
+      SourceMatch key_match;
+      if (!Search(call, key_match, literal_pattern)) {
         continue;
       }
       const std::string key = key_match[1].str();
@@ -638,7 +638,7 @@ RuleResult CheckGridRowTotalsAreVisualRows(const std::filesystem::path& repo_roo
   result.label = "text-grid row totals must be visual rows, not logical line counts";
   result.hard_fail = true;
 
-  const std::regex call_pattern(
+  const SourcePattern call_pattern(
       R"(\b(ComputeScrollSurfaceLayout|ComputeTextGridInteractionLayout)\s*\()");
   std::size_t scanned_calls = 0;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src")) {
@@ -655,7 +655,7 @@ RuleResult CheckGridRowTotalsAreVisualRows(const std::filesystem::path& repo_roo
     }
     const std::string text = ReadText(entry.path());
     const std::vector<bool> is_code = BuildCodeMask(text);
-    for (std::sregex_iterator it(text.begin(), text.end(), call_pattern), last; it != last; ++it) {
+    for (SourceMatchIterator it(text.begin(), text.end(), call_pattern), last; it != last; ++it) {
       const std::size_t open_paren = static_cast<std::size_t>(it->position() + it->length()) - 1;
       if (open_paren >= is_code.size() || !is_code[open_paren]) {
         continue;
@@ -750,9 +750,9 @@ RuleResult CheckRegisteredSettingsAreRead(const std::filesystem::path& repo_root
   const std::filesystem::path registry = repo_root / "src/workspace/registries/WorkspaceSettingsRegistry.cpp";
   const std::string registry_text = ReadRuleTarget(result, registry);
   const std::vector<bool> registry_is_code = BuildCodeMask(registry_text);
-  const std::regex id_pattern(R"re(\.id\s*=\s*"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)")re");
+  const SourcePattern id_pattern(R"re(\.id\s*=\s*"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)")re");
   std::vector<std::string> declared;
-  for (std::sregex_iterator it(registry_text.begin(), registry_text.end(), id_pattern), last;
+  for (SourceMatchIterator it(registry_text.begin(), registry_text.end(), id_pattern), last;
        it != last; ++it) {
     const std::size_t start = static_cast<std::size_t>(it->position());
     if (start < registry_is_code.size() && !registry_is_code[start]) {

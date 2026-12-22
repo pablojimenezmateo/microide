@@ -2,11 +2,11 @@
 
 #include "TestSupport.h"
 #include "architecture/ArchitectureFileScanner.h"
+#include "architecture/SourcePattern.h"
 
 #include <array>
 #include <filesystem>
 #include <fstream>
-#include <regex>
 #include <cctype>
 #include <set>
 #include <string>
@@ -21,16 +21,16 @@ RuleResult CheckRenderTuDoesNotMaterializeStrings(const std::filesystem::path& r
   const std::filesystem::path sidebar_path = repo_root / "src/workspace/render/WorkspaceShellRenderSidebar.cpp";
   const std::string text = ReadRuleTarget(result, sidebar_path);
   AppendViolations(
-      result, sidebar_path, text, std::regex(R"(std::string\s*\(\s*"search>\s*"\s*\)\s*\+)"),
+      result, sidebar_path, text, SourcePattern(R"(std::string\s*\(\s*"search>\s*"\s*\)\s*\+)"),
       "render code must use RenderViewModelBuilder query_fallback_text");
   AppendViolations(
-      result, sidebar_path, text, std::regex(R"(std::string\s*\(\s*"replace>\s*"\s*\)\s*\+)"),
+      result, sidebar_path, text, SourcePattern(R"(std::string\s*\(\s*"replace>\s*"\s*\)\s*\+)"),
       "render code must use RenderViewModelBuilder replace_fallback_text");
   AppendTrailingCodeRegexViolations(
-      result, sidebar_path, text, std::regex(R"("search>\s*"\s*\+\s*[A-Za-z_])"),
+      result, sidebar_path, text, SourcePattern(R"("search>\s*"\s*\+\s*[A-Za-z_])"),
       "render code must not concatenate search fallback text in render path");
   AppendTrailingCodeRegexViolations(
-      result, sidebar_path, text, std::regex(R"("replace>\s*"\s*\+\s*[A-Za-z_])"),
+      result, sidebar_path, text, SourcePattern(R"("replace>\s*"\s*\+\s*[A-Za-z_])"),
       "render code must not concatenate replace fallback text in render path");
   return result;
 }
@@ -55,14 +55,14 @@ RuleResult CheckRenderTuDoesNotCallToStringOrFormat(const std::filesystem::path&
   render_files.push_back(repo_root / "src/workspace/render/WorkspaceShellHoverTargets.cpp");
   render_files.push_back(repo_root / "src/workspace/render/DebugPaneRender.cpp");
 
-  const std::regex to_string_pattern(R"(\bstd::to_string\s*\()");
-  const std::regex std_format_pattern(R"(\bstd::format\s*\()");
-  const std::regex fmt_format_pattern(R"(\bfmt::format\s*\()");
-  const std::regex concat_lhs_pattern(R"(std::string\s*\([^)]*\)\s*\+)");
-  const std::regex concat_rhs_pattern(R"(\+\s*std::string\s*\()");
-  const std::regex path_to_string_pattern(
+  const SourcePattern to_string_pattern(R"(\bstd::to_string\s*\()");
+  const SourcePattern std_format_pattern(R"(\bstd::format\s*\()");
+  const SourcePattern fmt_format_pattern(R"(\bfmt::format\s*\()");
+  const SourcePattern concat_lhs_pattern(R"(std::string\s*\([^)]*\)\s*\+)");
+  const SourcePattern concat_rhs_pattern(R"(\+\s*std::string\s*\()");
+  const SourcePattern path_to_string_pattern(
       R"(\.\s*(generic_string|generic_u8string|u8string|string)\s*\(\s*\))");
-  const std::regex ui_text_composer_pattern(
+  const SourcePattern ui_text_composer_pattern(
       R"(\b(JoinHintSegments|FormatEmptyState|BuildCountStatus|BuildSelectionSummary|BuildShownOfTotalStatus|BuildSearchProgressSuffix)\s*\()");
   for (const auto& path : render_files) {
     if (!RequireRuleTarget(result, path)) {
@@ -115,26 +115,26 @@ void AppendFullDocumentMaterializationViolations(RuleResult& result,
     return;
   }
   struct ForbiddenPattern {
-    std::regex pattern;
+    SourcePattern pattern;
     std::string_view message;
   };
   static const std::array<ForbiddenPattern, 5> kPatterns = {{
-      {std::regex(R"(std::vector<std::string>\s+\w+\s*=\s*document_->lines\s*;)"),
+      {SourcePattern(R"(std::vector<std::string>\s+\w+\s*=\s*document_->lines\s*;)"),
        "edit path must not copy document_->lines into a full vector"},
-      {std::regex(R"(auto\s+\w+\s*=\s*document_->lines\s*;)"),
+      {SourcePattern(R"(auto\s+\w+\s*=\s*document_->lines\s*;)"),
        "edit path must not copy document_->lines into a full vector"},
-      {std::regex(R"(document_->lines\.ToVector\s*\()"),
+      {SourcePattern(R"(document_->lines\.ToVector\s*\()"),
        "edit path must not materialize the whole document via ToVector()"},
-      {std::regex(R"(document_->lines\.Snapshot\s*\()"),
+      {SourcePattern(R"(document_->lines\.Snapshot\s*\()"),
        "edit path must not materialize the whole document via Snapshot()"},
-      {std::regex(R"(document_->lines\.(?:begin|end)\s*\()"),
+      {SourcePattern(R"(document_->lines\.(?:begin|end)\s*\()"),
        "edit path must not iterate document_->lines via begin()/end() (snapshot-backed)"},
   }};
   const std::string& body = body_with_offset->first;
   const std::size_t body_offset = body_with_offset->second;
   const auto is_code = BuildCodeMask(body);
   for (const ForbiddenPattern& forbidden : kPatterns) {
-    for (std::sregex_iterator it(body.begin(), body.end(), forbidden.pattern), end; it != end;
+    for (SourceMatchIterator it(body.begin(), body.end(), forbidden.pattern), end; it != end;
          ++it) {
       const std::size_t local_start = static_cast<std::size_t>(it->position());
       const std::size_t local_len = static_cast<std::size_t>(it->length());
@@ -197,14 +197,14 @@ RuleResult CheckRenderTuEditorEssentialsAvoidEphemeralLabelStrings(
   result.hard_fail = true;
   const std::filesystem::path path = repo_root / "src/editor/EditorViewRenderer.cpp";
   const std::string text = ReadRuleTarget(result, path);
-  const std::array<std::pair<std::regex, std::string_view>, 4> patterns = {
-      std::pair{std::regex(R"(\bstd::string\b[^;\n]*FoldGutter)"),
+  const std::array<std::pair<SourcePattern, std::string_view>, 4> patterns = {
+      std::pair{SourcePattern(R"(\bstd::string\b[^;\n]*FoldGutter)"),
                 "fold gutter painting must stay glyph/decoration-only (no std::string labels)"},
-      std::pair{std::regex(R"(\bstd::string\b[^;\n]*sticky_lines)"),
+      std::pair{SourcePattern(R"(\bstd::string\b[^;\n]*sticky_lines)"),
                 "sticky scroll rows must reuse buffer slices / views (no std::string labels)"},
-      std::pair{std::regex(R"(\bstd::string\b[^;\n]*OccurrenceRange)"),
+      std::pair{SourcePattern(R"(\bstd::string\b[^;\n]*OccurrenceRange)"),
                 "occurrence underlay is view-model driven (no std::string synthesis here)"},
-      std::pair{std::regex(R"(\bstd::string\b[^;\n]*IndentGuide)"),
+      std::pair{SourcePattern(R"(\bstd::string\b[^;\n]*IndentGuide)"),
                 "indent guides paint from numeric runs (no std::string labels here)"},
   };
   for (const auto& [pattern, message] : patterns) {
@@ -223,10 +223,10 @@ RuleResult CheckWorkspaceShellRenderFrameAvoidsEphemeralEditorViewModelStrings(
     return result;
   }
   const std::string text = ReadText(path);
-  const std::array<std::pair<std::regex, std::string_view>, 2> patterns = {
-      std::pair{std::regex(R"(\bstd::string\b[^;\n]*fold_gutter_marks)"),
+  const std::array<std::pair<SourcePattern, std::string_view>, 2> patterns = {
+      std::pair{SourcePattern(R"(\bstd::string\b[^;\n]*fold_gutter_marks)"),
                 "fold gutter data should come from RenderViewModelBuilder, not local strings"},
-      std::pair{std::regex(R"(\bstd::string\b[^;\n]*BuildEditorViewModel)"),
+      std::pair{SourcePattern(R"(\bstd::string\b[^;\n]*BuildEditorViewModel)"),
                 "BuildEditorViewModel output should remain structurally typed (no string packing)"},
   };
   for (const auto& [pattern, message] : patterns) {
@@ -245,7 +245,7 @@ RuleResult CheckSdlTtfBackendNoPerGlyphLoop(const std::filesystem::path& repo_ro
   }
   const std::string text = ReadText(path);
   AppendCodeMaskRegexViolations(
-      result, path, text, std::regex(R"(\bDrawFastAsciiString\b)"),
+      result, path, text, SourcePattern(R"(\bDrawFastAsciiString\b)"),
       "per-glyph DrawFastAsciiString path was removed in the 2026-05-14 perf pass; "
       "ASCII text must render through ResolveEntry+BuildAsciiCompositeSurface so the "
       "steady-state path is one SDL_RenderTexture call per cached (text, color)");
@@ -271,9 +271,9 @@ RuleResult CheckDecoratedTextGridRendererBatchesFills(const std::filesystem::pat
   }
   const std::string text = ReadText(path);
   const std::vector<bool> is_code = BuildCodeMask(text);
-  const std::regex batched(R"(\bFillRectsInDrawColor\s*\()");
+  const SourcePattern batched(R"(\bFillRectsInDrawColor\s*\()");
   bool batches = false;
-  for (std::sregex_iterator it(text.begin(), text.end(), batched), last; it != last && !batches; ++it) {
+  for (SourceMatchIterator it(text.begin(), text.end(), batched), last; it != last && !batches; ++it) {
     const auto at = static_cast<std::size_t>(it->position());
     batches = at < is_code.size() && is_code[at];
   }
@@ -300,7 +300,7 @@ RuleResult CheckEditorViewRendererUsesScratchRows(const std::filesystem::path& r
   const std::string text = ReadText(path);
   AppendCodeMaskRegexViolations(
       result, path, text,
-      std::regex(R"(\bDecoratedTextRow\s+[A-Za-z_][A-Za-z_0-9]*\s*;)"),
+      SourcePattern(R"(\bDecoratedTextRow\s+[A-Za-z_][A-Za-z_0-9]*\s*;)"),
       "do not declare a fresh DecoratedTextRow per row; use scratch_row_/sticky_scratch_row_");
   if (text.find("scratch_row_") == std::string::npos ||
       text.find("sticky_scratch_row_") == std::string::npos) {
@@ -334,7 +334,7 @@ RuleResult CheckCompareMergeRenderUsesScratchRows(const std::filesystem::path& r
     const std::string text = ReadText(target.path);
     AppendCodeMaskRegexViolations(
         result, target.path, text,
-        std::regex(R"(\bDecoratedTextRow\s+[A-Za-z_][A-Za-z_0-9]*\s*;)"),
+        SourcePattern(R"(\bDecoratedTextRow\s+[A-Za-z_][A-Za-z_0-9]*\s*;)"),
         "do not declare a fresh DecoratedTextRow per row; bind the scratch member by reference");
     for (const std::string_view member : target.scratch_members) {
       if (text.find(member) == std::string::npos) {
@@ -389,7 +389,7 @@ RuleResult CheckMouseWheelUsesFractionalAccumulator(const std::filesystem::path&
   }
   AppendCodeMaskRegexViolations(
       result, path, text,
-      std::regex(R"(integer_y\s*!=\s*0\s*\?\s*event\.wheel\.integer_y\s*:\s*static_cast<int>\(std::lround)"),
+      SourcePattern(R"(integer_y\s*!=\s*0\s*\?\s*event\.wheel\.integer_y\s*:\s*static_cast<int>\(std::lround)"),
       "do not derive wheel ticks directly from event.wheel.integer_y / lround(y); "
       "feed event.wheel.{y,x} into AccumulateWheelEvent and consume the returned ticks");
   return result;
@@ -419,7 +419,7 @@ RuleResult CheckNoStdStoInRenderOrBuilderTus(const std::filesystem::path& repo_r
   RuleResult result;
   result.label = "no std::sto* parsing in render/view-model translation units";
   result.hard_fail = true;
-  const std::regex pattern(R"(\bstd::(stol|stoi|stoul|stoll|stod|stof|stold)\s*\()");
+  const SourcePattern pattern(R"(\bstd::(stol|stoi|stoul|stoll|stod|stof|stold)\s*\()");
 
   std::vector<std::filesystem::path> targets;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src/workspace")) {
@@ -456,10 +456,10 @@ RuleResult CheckStatusBarRefreshIsAsyncOnly(const std::filesystem::path& repo_ro
       "src/workspace/shell/WorkspaceShellPresentation.cpp",
       "src/workspace/services/StatusBarModelService.cpp",
   };
-  const std::array<std::regex, 3> patterns = {
-      std::regex(R"(\brepo\.Execute\s*\()"),
-      std::regex(R"(\.Execute\s*\(\s*\{\s*\"symbolic-ref\")"),
-      std::regex(R"(\bResolveBranchLabel\s*\()"),
+  const std::array<SourcePattern, 3> patterns = {
+      SourcePattern(R"(\brepo\.Execute\s*\()"),
+      SourcePattern(R"(\.Execute\s*\(\s*\{\s*\"symbolic-ref\")"),
+      SourcePattern(R"(\bResolveBranchLabel\s*\()"),
   };
   for (const std::string_view relative : targets) {
     const std::filesystem::path path = repo_root / relative;
@@ -475,7 +475,7 @@ RuleResult CheckStatusBarRefreshIsAsyncOnly(const std::filesystem::path& repo_ro
     const std::string text = ReadRuleTarget(result, path);
     const auto is_code = BuildCodeMask(text);
     for (const auto& pattern : patterns) {
-      for (std::sregex_iterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
+      for (SourceMatchIterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
         const auto pos = static_cast<std::size_t>(it->position());
         if (pos < is_code.size() && !is_code[pos]) {
           continue;
@@ -512,10 +512,10 @@ RuleResult CheckRenderTuDoesNotMaterializeSingleCharOrPrefixStrings(
   render_files.push_back(repo_root / "src/editor/EditorViewRenderer.cpp");
   render_files.push_back(repo_root / "src/editor/DecoratedTextGridRenderer.cpp");
 
-  const std::regex single_char_pattern(R"(std::string\s*\(\s*1\s*,)");
-  const std::regex literal_plus_pattern(R"("[^"\n]*"\s*\+\s*[A-Za-z_])");
-  const std::regex string_from_view_pattern(R"(std::string\s*\(\s*[A-Za-z_][A-Za-z0-9_]*\s*\.)");
-  const std::regex owning_truncate_pattern(R"(\bTruncateToWidth\s*\()");
+  const SourcePattern single_char_pattern(R"(std::string\s*\(\s*1\s*,)");
+  const SourcePattern literal_plus_pattern(R"("[^"\n]*"\s*\+\s*[A-Za-z_])");
+  const SourcePattern string_from_view_pattern(R"(std::string\s*\(\s*[A-Za-z_][A-Za-z0-9_]*\s*\.)");
+  const SourcePattern owning_truncate_pattern(R"(\bTruncateToWidth\s*\()");
 
   for (const auto& path : render_files) {
     if (!RequireRuleTarget(result, path)) {
@@ -543,7 +543,7 @@ RuleResult CheckPaintedScrollbarsAreGrabbable(const std::filesystem::path& repo_
   RuleResult result;
   result.label = "painted scrollbars are grabbable (no hardcoded inactive flag)";
   result.hard_fail = true;
-  const std::regex pattern(R"(DrawScrollbar\s*\((?:[^();]|\([^()]*\))*\bfalse\s*\))");
+  const SourcePattern pattern(R"(DrawScrollbar\s*\((?:[^();]|\([^()]*\))*\bfalse\s*\))");
 
   std::vector<std::filesystem::path> targets;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src/workspace")) {
@@ -575,7 +575,7 @@ RuleResult CheckPointerHandlersReadQueuedModifiers(const std::filesystem::path& 
   RuleResult result;
   result.label = "handlers read the modifiers in queue order, not SDL's live state";
   result.hard_fail = true;
-  const std::regex live_read(R"(\bSDL_GetModState\s*\()");
+  const SourcePattern live_read(R"(\bSDL_GetModState\s*\()");
   const std::filesystem::path dispatcher = repo_root / "src/workspace/WorkspaceEventOrchestrator.cpp";
   const std::string dispatcher_text = ReadRuleTarget(result, dispatcher);
   if (!dispatcher_text.empty() && !CodeMaskedPatternAppears(dispatcher_text, live_read)) {
@@ -604,7 +604,7 @@ RuleResult CheckWheelHandlersDoNotMoveFocus(const std::filesystem::path& repo_ro
   RuleResult result;
   result.label = "wheel handlers scroll without taking keyboard focus";
   result.hard_fail = true;
-  const std::regex focus_write(R"(surface\.focus\s*=[^=])");
+  const SourcePattern focus_write(R"(surface\.focus\s*=[^=])");
 
   std::vector<std::filesystem::path> scanned;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src/workspace")) {
@@ -620,7 +620,7 @@ RuleResult CheckWheelHandlersDoNotMoveFocus(const std::filesystem::path& repo_ro
     const std::string& body = body_with_offset->first;
     const std::size_t body_offset = body_with_offset->second;
     const auto is_code = BuildCodeMask(body);
-    for (std::sregex_iterator it(body.begin(), body.end(), focus_write), end; it != end; ++it) {
+    for (SourceMatchIterator it(body.begin(), body.end(), focus_write), end; it != end; ++it) {
       const auto local_start = static_cast<std::size_t>(it->position());
       const auto local_len = static_cast<std::size_t>(it->length());
       bool in_code = true;
@@ -655,7 +655,7 @@ RuleResult CheckDebugSubsystemThreadingBehindDapClient(const std::filesystem::pa
   RuleResult result;
   result.label = "debug subsystem threading stays behind WorkspaceDapClient";
   result.hard_fail = true;
-  const std::regex pattern(R"(\bstd::(thread|jthread|async)\b)");
+  const SourcePattern pattern(R"(\bstd::(thread|jthread|async)\b)");
   for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src/workspace")) {
     if (!entry.is_regular_file() || entry.path().extension() != ".cpp") {
       continue;
@@ -699,7 +699,7 @@ RuleResult CheckNotesFileOperationsGoThroughNotesService(const std::filesystem::
   result.label = "notes file operations are reached only through NotesService";
   result.hard_fail = true;
   const std::filesystem::path service = repo_root / "src/workspace/services/NotesService.cpp";
-  const std::regex operation(R"(\b(?:CreateNoteExclusive|CreateFolderExclusive|RenameEntryExclusive|ListFolder|ListFolderTree|ListNoteTree|CountNotesUnder|StoreAttachment|TrashNote|DiscardAttachment|OrphanedAttachments)\s*\()");
+  const SourcePattern operation(R"(\b(?:CreateNoteExclusive|CreateFolderExclusive|RenameEntryExclusive|ListFolder|ListFolderTree|ListNoteTree|CountNotesUnder|StoreAttachment|TrashNote|DiscardAttachment|OrphanedAttachments)\s*\()");
   const std::string service_text = ReadRuleTarget(result, service);
   if (!result.missing_targets.empty()) {
     return result;
@@ -765,10 +765,10 @@ bool EnclosedByCallTo(std::string_view text, const std::vector<bool>& is_code, s
 }
 
 std::size_t AppendJobRunsOutsidePostJob(RuleResult& result, const std::filesystem::path& path, const std::string& text) {
-  static const std::regex run(R"(\bRunMarkdown(?:View|Heading)Job\s*\()");
+  static const SourcePattern run(R"(\bRunMarkdown(?:View|Heading)Job\s*\()");
   const std::vector<bool> is_code = BuildCodeMask(text);
   std::size_t posted = 0;
-  for (auto it = std::sregex_iterator(text.begin(), text.end(), run); it != std::sregex_iterator(); ++it) {
+  for (auto it = SourceMatchIterator(text.begin(), text.end(), run); it != SourceMatchIterator(); ++it) {
     const auto at = static_cast<std::size_t>(it->position());
     if (!is_code[at]) {
       continue;
@@ -796,14 +796,14 @@ RuleResult CheckMarkdownViewParsesOffTheShellThread(const std::filesystem::path&
   const std::filesystem::path markdown = repo_root / "src/workspace/markdown";
   const std::filesystem::path job = markdown / "MarkdownViewJob.cpp";
   const std::filesystem::path service = markdown / "MarkdownViewService.cpp";
-  const std::regex parse_or_layout(R"(\b(?:MarkdownBlockParser|LayOutMarkdown)\b)");
+  const SourcePattern parse_or_layout(R"(\b(?:MarkdownBlockParser|LayOutMarkdown)\b)");
   const std::string job_text = ReadRuleTarget(result, job);
   const std::string service_text = ReadRuleTarget(result, service);
   if (!result.missing_targets.empty()) {
     return result;
   }
-  if (!CodeMaskedPatternAppears(job_text, std::regex(R"(\bMarkdownBlockParser\b)")) ||
-      !CodeMaskedPatternAppears(job_text, std::regex(R"(\bLayOutMarkdown\s*\()"))) {
+  if (!CodeMaskedPatternAppears(job_text, SourcePattern(R"(\bMarkdownBlockParser\b)")) ||
+      !CodeMaskedPatternAppears(job_text, SourcePattern(R"(\bLayOutMarkdown\s*\()"))) {
     result.violations.push_back(Violation{
         .path = job,
         .line = 1,

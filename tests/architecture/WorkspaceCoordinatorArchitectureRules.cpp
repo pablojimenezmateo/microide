@@ -2,6 +2,7 @@
 
 #include "TestSupport.h"
 #include "architecture/ArchitectureFileScanner.h"
+#include "architecture/SourcePattern.h"
 
 #include <algorithm>
 #include <array>
@@ -12,7 +13,6 @@
 #include <vector>
 #include <filesystem>
 #include <fstream>
-#include <regex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -23,7 +23,7 @@ RuleResult CheckNoSynchronousSubprocessWaitInWorkspace(const std::filesystem::pa
   RuleResult result;
   result.label = "synchronous subprocess wait in workspace";
   result.hard_fail = true;
-  const std::regex pattern(
+  const SourcePattern pattern(
       R"(\bSubprocess::Wait\s*\(|\bwaitpid\s*\(|\bWaitForSingleObject\s*\(|\bWaitForMultipleObjects\s*\()");
   for (const auto& entry :
        std::filesystem::recursive_directory_iterator(repo_root / "src/workspace")) {
@@ -75,10 +75,10 @@ RuleResult CheckLspDidOpenIsNonBlocking(const std::filesystem::path& repo_root) 
   }
 
   const std::string activate_body = text.substr(body_start + 1, body_end - body_start - 1);
-  const std::regex sync_lsp_dispatch_pattern(
+  const SourcePattern sync_lsp_dispatch_pattern(
       R"(\b(DidOpen|DidChange|DidChangeIncremental|EnsureLspDocumentOpen|NotifyLspBufferOpen|notify_lsp_buffer_open)\s*\()");
-  std::smatch match;
-  if (std::regex_search(activate_body, match, sync_lsp_dispatch_pattern)) {
+  SourceMatch match;
+  if (Search(activate_body, match, sync_lsp_dispatch_pattern)) {
     result.violations.push_back(
         Violation{target_path, 1,
                   "TabCoordinator::Activate must not synchronously dispatch LSP didOpen/didChange"});
@@ -95,7 +95,7 @@ RuleResult CheckTextViewportNoCombinedLayoutRevision(const std::filesystem::path
     return result;
   }
   const std::string text = ReadText(header);
-  const std::regex pattern(R"(\blayout_revision\b)");
+  const SourcePattern pattern(R"(\blayout_revision\b)");
   AppendCodeMaskRegexViolations(
       result, header, text, pattern,
       "do not reintroduce a combined layout_revision on TextViewport::DocumentState; "
@@ -159,7 +159,7 @@ RuleResult CheckReactivationDoesNotReloadPlugins(const std::filesystem::path& re
   const std::string text = ReadRuleTarget(result, path);
   AppendCodeMaskRegexViolations(
       result, path, text,
-      std::regex(R"(\b(?:ReloadPluginsForCurrentProject|reload_plugins_for_current_project)\b)"),
+      SourcePattern(R"(\b(?:ReloadPluginsForCurrentProject|reload_plugins_for_current_project)\b)"),
       "project reactivation must not reload plugins; use the "
       "refresh_plugin_surfaces_for_reactivation seam");
   if (text.find("refresh_plugin_surfaces_for_reactivation") == std::string::npos) {
@@ -208,7 +208,7 @@ RuleResult CheckNoExecutorPostThenFutureGetInWorkspace(const std::filesystem::pa
   RuleResult result;
   result.label = "workspace executor-post-then-future-get anti-pattern";
   result.hard_fail = true;
-  const std::regex pattern(R"(\bget_future\s*\()");
+  const SourcePattern pattern(R"(\bget_future\s*\()");
   for (const auto& entry :
        std::filesystem::recursive_directory_iterator(repo_root / "src/workspace")) {
     if (!entry.is_regular_file() || entry.path().extension() != ".cpp") {
@@ -227,7 +227,7 @@ RuleResult CheckNoSynchronousSubprocessInWorkspace(const std::filesystem::path& 
   RuleResult result;
   result.label = "synchronous subprocess call in workspace";
   result.hard_fail = true;
-  const std::regex pattern(
+  const SourcePattern pattern(
       R"(\b(platform|project)::RunSubprocess\s*\(|[Ll]auncher(\(\))?\s*(\.|->)\s*Run\s*\()");
   const std::array<std::string_view, 1> allowed_files = {
       "SaveFormatterService.cpp",
@@ -240,7 +240,7 @@ RuleResult CheckNoSynchronousSubprocessInWorkspace(const std::filesystem::path& 
     }
     if (std::find(allowed_files.begin(), allowed_files.end(),
                   entry.path().filename().string()) != allowed_files.end()) {
-      if (std::regex_search(ReadText(entry.path()), pattern)) {
+      if (Search(ReadText(entry.path()), pattern)) {
         saw_allowlisted_match = true;
       }
       continue;
@@ -262,7 +262,7 @@ RuleResult CheckNoSynchronousSubprocessInWorkspace(const std::filesystem::path& 
     });
   }
 
-  const std::regex run_blocking(R"(\bRunBlocking\s*\()");
+  const SourcePattern run_blocking(R"(\bRunBlocking\s*\()");
   bool saw_run_blocking = false;
   for (const auto& entry :
        std::filesystem::recursive_directory_iterator(repo_root / "src/workspace")) {
@@ -273,7 +273,7 @@ RuleResult CheckNoSynchronousSubprocessInWorkspace(const std::filesystem::path& 
     const std::string text = ReadText(entry.path());
     if (filename == "SaveFormatterService.cpp" ||
         filename == "WorkspaceTabCoordinatorShellBridge.cpp") {
-      if (std::regex_search(text, run_blocking)) {
+      if (Search(text, run_blocking)) {
         saw_run_blocking = true;
       }
       continue;
@@ -300,7 +300,7 @@ RuleResult CheckOverlayDismissalIsCentralized(const std::filesystem::path& repo_
   RuleResult result;
   result.label = "overlay dismissal must not bare-assign overlay.visible = false";
   result.hard_fail = true;
-  const std::regex pattern(R"(overlay\.visible\s*=\s*false)");
+  const SourcePattern pattern(R"(overlay\.visible\s*=\s*false)");
   const std::array<std::string_view, 2> allowed_files = {
       "WorkspaceShellOverlay.cpp",
       "WorkspacePersistenceCoordinatorSession.cpp",
@@ -327,9 +327,9 @@ RuleResult CheckOnlyUserActionsRevealOutput(const std::filesystem::path& repo_ro
   RuleResult result;
   result.label = "only a user action opens an output channel; a service's toast offers Details";
   result.hard_fail = true;
-  const std::regex reveal_callback(R"(\bshow_output_panel\b)");
-  const std::regex output_reveal(R"(\bcontent\s*=\s*(?:\w+::)*PanelContentKind::Output\b)");
-  const std::regex show_channel(R"(\b(?:ShowOutputChannel|show_output_channel|show_listing)\b)");
+  const SourcePattern reveal_callback(R"(\bshow_output_panel\b)");
+  const SourcePattern output_reveal(R"(\bcontent\s*=\s*(?:\w+::)*PanelContentKind::Output\b)");
+  const SourcePattern show_channel(R"(\b(?:ShowOutputChannel|show_output_channel|show_listing)\b)");
   constexpr std::string_view kRevealSite = "src/workspace/shell/WorkspaceShellOutput.cpp";
   const std::array<std::string_view, 12> show_callers = {
       kRevealSite,
@@ -389,9 +389,9 @@ RuleResult CheckEditorGroupsMutateWithTheSplitTree(const std::filesystem::path& 
   RuleResult result;
   result.label = "editor group mutations must carry the split tree with them";
   result.hard_fail = true;
-  const std::regex mutation_pattern(
+  const SourcePattern mutation_pattern(
       R"(editor_groups\s*\.\s*(?:insert|erase|clear|push_back|emplace_back|emplace|resize|pop_back|assign)\s*\()");
-  const std::regex tree_pattern(
+  const SourcePattern tree_pattern(
       R"(editor_split\s*\.\s*(?:InsertLeaf|RemoveLeaf|Reset|ResetToEvenSplit|Load)\s*\()");
   std::size_t scanned_mutations = 0;
   for (const auto& entry :
@@ -414,14 +414,14 @@ RuleResult CheckEditorGroupsMutateWithTheSplitTree(const std::filesystem::path& 
       return true;
     };
     bool names_tree = false;
-    for (std::sregex_iterator it(text.begin(), text.end(), tree_pattern), last; it != last; ++it) {
+    for (SourceMatchIterator it(text.begin(), text.end(), tree_pattern), last; it != last; ++it) {
       const std::size_t begin = static_cast<std::size_t>(it->position());
       if (in_code(begin, begin + static_cast<std::size_t>(it->length()))) {
         names_tree = true;
         break;
       }
     }
-    for (std::sregex_iterator it(text.begin(), text.end(), mutation_pattern), last; it != last;
+    for (SourceMatchIterator it(text.begin(), text.end(), mutation_pattern), last; it != last;
          ++it) {
       const std::size_t begin = static_cast<std::size_t>(it->position());
       if (!in_code(begin, begin + static_cast<std::size_t>(it->length()))) {
@@ -458,7 +458,7 @@ RuleResult CheckNoDirectGitRepositoryInWorkspace(const std::filesystem::path& re
   RuleResult result;
   result.label = "direct GitRepository construction in workspace";
   result.hard_fail = true;
-  const std::regex pattern(
+  const SourcePattern pattern(
       R"(\b(?:project::)?GitRepository\b\s*(?:[A-Za-z_]\w*\s*[({]|\())");
   const std::array<std::string_view, 1> allowed_files = {
       "GitRepositoryService.cpp",
@@ -509,7 +509,7 @@ RuleResult CheckTextViewportSpecialMembersAreDefaulted(const std::filesystem::pa
       });
     }
   }
-  const std::regex definition(
+  const SourcePattern definition(
       R"(TextViewport(?:&\s+TextViewport::operator=|::TextViewport)\(\s*(?:const\s+)?TextViewport\s*&&?)");
   AppendCodeMaskRegexViolations(
       result, source, source_text, definition,
@@ -531,7 +531,7 @@ RuleResult CheckSerializeLinesDoesNotMaterializeSnapshot(
     return result;
   }
 
-  const std::regex pattern(R"(SerializeLines\([^;]{0,160}?Snapshot\(\))");
+  const SourcePattern pattern(R"(SerializeLines\([^;]{0,160}?Snapshot\(\))");
   std::size_t scanned = 0;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(src_dir)) {
     if (!entry.is_regular_file()) {
@@ -598,9 +598,9 @@ RuleResult CheckCoordinatorOperationsAreCalled(const std::filesystem::path& repo
   }
 
   std::map<std::string, std::set<std::string>> includes;
-  const std::regex include_pattern(R"RX(#\s*include\s+"([^"]+)")RX");
+  const SourcePattern include_pattern(R"RX(#\s*include\s+"([^"]+)")RX");
   for (const auto& [key, text] : text_of) {
-    for (std::sregex_iterator it(text.begin(), text.end(), include_pattern), last; it != last;
+    for (SourceMatchIterator it(text.begin(), text.end(), include_pattern), last; it != last;
          ++it) {
       const std::string target = it->str(1);
       if (by_include.count(target) != 0) {
@@ -676,7 +676,7 @@ RuleResult CheckCoordinatorOperationsAreCalled(const std::filesystem::path& repo
     reads_of.emplace(key, member_reads(text, code_of.at(key)));
   }
 
-  const std::regex field_pattern(R"(std::function\s*<.*>\s+([a-z_][a-z0-9_]*)\s*;)");
+  const SourcePattern field_pattern(R"(std::function\s*<.*>\s+([a-z_][a-z0-9_]*)\s*;)");
   std::size_t structs_seen = 0;
   std::size_t fields_seen = 0;
   for (const auto& [key, text] : text_of) {
@@ -711,8 +711,8 @@ RuleResult CheckCoordinatorOperationsAreCalled(const std::filesystem::path& repo
               --depth;
             }
           }
-          std::smatch match;
-          if (code_line && std::regex_search(raw, match, field_pattern)) {
+          SourceMatch match;
+          if (code_line && Search(raw, match, field_pattern)) {
             fields.emplace_back(match.str(1), line);
             ++fields_seen;
           }
@@ -766,8 +766,8 @@ RuleResult CheckCoordinatorOperationsAreCalled(const std::filesystem::path& repo
 
 namespace {
 
-const std::regex& ServiceForwardingHookPattern() {
-  static const std::regex pattern(
+const SourcePattern& ServiceForwardingHookPattern() {
+  static const SourcePattern pattern(
       R"(\.[a-z_0-9]+\s*=\s*\[this\]\([^)]*\)\s*(?:->\s*[A-Za-z_0-9:<>]+\s*)?\{\s*(?:return\s+)?(?:Make[A-Za-z0-9_]*(?:Service|Coordinator)\(\)|[a-z_0-9]+_service_)\.[^;{}]*;\s*\})");
   return pattern;
 }
@@ -782,14 +782,14 @@ RuleResult CheckGitGathersRunOnTheGatherWorker(const std::filesystem::path& repo
   if (!RequireRuleTarget(result, workspace_dir)) {
     return result;
   }
-  const std::regex definition(R"(\brun_off_shell_thread\s*=\s*\[)");
-  const std::regex gather_post(R"(\bgathers\s*\.\s*Begin\s*\()");
-  const std::regex reader_post(R"(\b(?:reads|compare_builds)\s*\.\s*Begin\s*\()");
+  const SourcePattern definition(R"(\brun_off_shell_thread\s*=\s*\[)");
+  const SourcePattern gather_post(R"(\bgathers\s*\.\s*Begin\s*\()");
+  const SourcePattern reader_post(R"(\b(?:reads|compare_builds)\s*\.\s*Begin\s*\()");
   std::size_t definitions = 0;
   for (const std::filesystem::path& path : SourceFilesUnder(workspace_dir)) {
     const std::string text = ReadText(path);
     const std::vector<bool> is_code = BuildCodeMask(text);
-    for (auto match = std::sregex_iterator(text.begin(), text.end(), definition); match != std::sregex_iterator();
+    for (auto match = SourceMatchIterator(text.begin(), text.end(), definition); match != SourceMatchIterator();
          ++match) {
       const auto at = static_cast<std::size_t>(match->position());
       if (at < is_code.size() && !is_code[at]) {
@@ -799,7 +799,7 @@ RuleResult CheckGitGathersRunOnTheGatherWorker(const std::filesystem::path& repo
       const std::size_t open = text.find('{', at);
       const std::optional<std::string> body =
           open == std::string::npos ? std::nullopt : ExtractBraceDelimitedBody(text, open);
-      if (!body.has_value() || !std::regex_search(*body, gather_post) || std::regex_search(*body, reader_post)) {
+      if (!body.has_value() || !Search(*body, gather_post) || Search(*body, reader_post)) {
         result.violations.push_back(Violation{
             .path = path,
             .line = LineNumberAt(text, at),
@@ -825,8 +825,8 @@ RuleResult CheckRedrawHooksAreRequestFrame(const std::filesystem::path& repo_roo
   result.label = "a hook that asks for a repaint is request_frame, never a per-surface request_*redraw";
   result.hard_fail = true;
   const std::filesystem::path workspace_dir = repo_root / "src/workspace";
-  const std::regex alias(R"(std::function<void\(\)>\s+request_[a-z_0-9]*redraw\s*;)");
-  const std::regex request_frame(R"(std::function<void\(\)>\s+request_frame\s*;)");
+  const SourcePattern alias(R"(std::function<void\(\)>\s+request_[a-z_0-9]*redraw\s*;)");
+  const SourcePattern request_frame(R"(std::function<void\(\)>\s+request_frame\s*;)");
   bool saw_request_frame = false;
   static constexpr std::array<std::string_view, 2> kHeaders = {".h", ".inc"};
   for (const std::filesystem::path& path : SourceFilesUnder(workspace_dir, kHeaders)) {
@@ -867,7 +867,7 @@ RuleResult CheckFactoryHooksDoNotForwardToServicesAtCap(const std::filesystem::p
   }
   std::vector<Violation> sites;
   CountServiceForwardingHooks(repo_root, &sites);
-  const std::regex any_factory(R"(WorkspaceShell::Make[A-Za-z0-9_]*\()");
+  const SourcePattern any_factory(R"(WorkspaceShell::Make[A-Za-z0-9_]*\()");
   bool saw_factory = false;
   for (const std::filesystem::path& path : SourceFilesUnder(repo_root / "src/workspace")) {
     saw_factory = saw_factory || CodeMaskedPatternAppears(ReadText(path), any_factory);
@@ -894,8 +894,8 @@ RuleResult CheckFactoryHooksDoNotForwardToServices(const std::filesystem::path& 
 
 namespace {
 
-const std::regex& GitEntryPointCallPattern() {
-  static const std::regex pattern(
+const SourcePattern& GitEntryPointCallPattern() {
+  static const SourcePattern pattern(
       R"(\bproject::(?:ReadGitFileAtCommit|CollectGit[A-Za-z]+|RunGit[A-Za-z]+|GitMetadataFor|Git(?:Stage|Unstage|Discard)[A-Za-z]*)\s*\()");
   return pattern;
 }

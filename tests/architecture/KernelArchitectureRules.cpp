@@ -4,13 +4,13 @@
 #include "architecture/InputGeometryArchitectureRules.h"
 
 #include "architecture/LanguageHazardArchitectureRules.h"
+#include "architecture/SourcePattern.h"
 
 #include <algorithm>
 #include <array>
 #include <functional>
 #include <map>
 #include <set>
-#include <regex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,10 +40,10 @@ std::vector<std::string> ReadKernelSourceList(const std::filesystem::path& repo_
     return sources;
   }
   const std::size_t end = text.find("\n)", begin);
-  const std::regex source_line(R"(^\s*src/([^\s#)]+\.cpp)\s*$)", std::regex::multiline);
+  const SourcePattern source_line(R"(^\s*src/([^\s#)]+\.cpp)\s*$)", SourcePattern::Option::Multiline);
   const std::string body = text.substr(begin, end == std::string::npos ? std::string::npos
                                                                       : end - begin);
-  for (std::sregex_iterator it(body.begin(), body.end(), source_line), last; it != last; ++it) {
+  for (SourceMatchIterator it(body.begin(), body.end(), source_line), last; it != last; ++it) {
     sources.push_back((*it)[1].str());
   }
   return sources;
@@ -65,9 +65,9 @@ RuleResult CheckKernelStaysFreeOfTheWindowingLibrary(const std::filesystem::path
     return result;
   }
 
-  const std::regex local_include(R"RX(#\s*include\s*"([^"]+)")RX");
-  const std::regex sdl_include(R"(#\s*include\s*<SDL3/[^>]+>)");
-  const std::regex sdl_token(R"(\bSDL_[A-Za-z0-9_]+|\bUint(?:8|16|32|64)\b|\bSint(?:8|16|32|64)\b)");
+  const SourcePattern local_include(R"RX(#\s*include\s*"([^"]+)")RX");
+  const SourcePattern sdl_include(R"(#\s*include\s*<SDL3/[^>]+>)");
+  const SourcePattern sdl_token(R"(\bSDL_[A-Za-z0-9_]+|\bUint(?:8|16|32|64)\b|\bSint(?:8|16|32|64)\b)");
 
   struct FileFacts {
     std::filesystem::path path;
@@ -82,8 +82,8 @@ RuleResult CheckKernelStaysFreeOfTheWindowingLibrary(const std::filesystem::path
     const std::string key = std::filesystem::relative(entry.path(), src_dir).generic_string();
     const std::string text = ReadText(entry.path());
     const std::vector<bool> is_code = BuildCodeMask(text);
-    const auto code_match = [&](const std::regex& pattern) {
-      for (std::sregex_iterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
+    const auto code_match = [&](const SourcePattern& pattern) {
+      for (SourceMatchIterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
         const std::size_t pos = static_cast<std::size_t>(it->position());
         if (pos >= is_code.size() || is_code[pos]) {
           return true;
@@ -94,7 +94,7 @@ RuleResult CheckKernelStaysFreeOfTheWindowingLibrary(const std::filesystem::path
     FileFacts facts;
     facts.path = entry.path();
     facts.names_sdl = code_match(sdl_include) || code_match(sdl_token);
-    for (std::sregex_iterator it(text.begin(), text.end(), local_include), end; it != end; ++it) {
+    for (SourceMatchIterator it(text.begin(), text.end(), local_include), end; it != end; ++it) {
       const std::size_t pos = static_cast<std::size_t>(it->position());
       if (pos < is_code.size() && !is_code[pos]) {
         continue;
@@ -218,7 +218,7 @@ RuleResult CheckServerIncludesOnlyTheKernel(const std::filesystem::path& repo_ro
   if (!RequireRuleTarget(result, server_dir)) {
     return result;
   }
-  const std::regex local_include(R"RX(#\s*include\s*"([^"]+)")RX");
+  const SourcePattern local_include(R"RX(#\s*include\s*"([^"]+)")RX");
   std::size_t scanned = 0;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(server_dir)) {
     if (!entry.is_regular_file() || !IsSourceExtension(entry.path())) {
@@ -227,7 +227,7 @@ RuleResult CheckServerIncludesOnlyTheKernel(const std::filesystem::path& repo_ro
     ++scanned;
     const std::string text = ReadText(entry.path());
     const std::vector<bool> is_code = BuildCodeMask(text);
-    for (std::sregex_iterator it(text.begin(), text.end(), local_include), end; it != end; ++it) {
+    for (SourceMatchIterator it(text.begin(), text.end(), local_include), end; it != end; ++it) {
       const std::size_t pos = static_cast<std::size_t>(it->position());
       if (pos < is_code.size() && !is_code[pos]) {
         continue;
@@ -269,10 +269,10 @@ RuleResult CheckEverySpawnGoesThroughAProcessLauncher(const std::filesystem::pat
       "src/platform/AsyncSubprocess.cpp",
   };
   static constexpr std::string_view kLauncherSuffix = "src/platform/ProcessLauncher.cpp";
-  const std::regex run_subprocess(R"(\bRunSubprocess\s*\()");
-  const std::regex async_start(R"(\.Start\s*\()");
-  const std::regex async_type(R"(\bAsyncSubprocess\b)");
-  const std::regex resolve_argv(R"(\bResolveArgv\s*\()");
+  const SourcePattern run_subprocess(R"(\bRunSubprocess\s*\()");
+  const SourcePattern async_start(R"(\.Start\s*\()");
+  const SourcePattern async_type(R"(\bAsyncSubprocess\b)");
+  const SourcePattern resolve_argv(R"(\bResolveArgv\s*\()");
   bool saw_any_primitive = false;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(src_dir)) {
     if (!entry.is_regular_file() || !IsSourceExtension(entry.path())) {
@@ -301,8 +301,8 @@ RuleResult CheckEverySpawnGoesThroughAProcessLauncher(const std::filesystem::pat
           "platform::RunSubprocess directly");
     }
     if (text.find("AsyncSubprocess") != std::string::npos &&
-        std::regex_search(text, async_type) && std::regex_search(text, async_start) &&
-        !std::regex_search(text, resolve_argv)) {
+        Search(text, async_type) && Search(text, async_start) &&
+        !Search(text, resolve_argv)) {
       result.violations.push_back(Violation{
           .path = entry.path(),
           .line = 1,
@@ -332,8 +332,8 @@ RuleResult CheckEveryUserSaveRunsTheSamePreparation(const std::filesystem::path&
   static constexpr std::array<const char*, 1> kProgrammaticSaveFiles = {
       "src/workspace/services/WorkspaceEditService.cpp",
   };
-  const std::regex viewport_save(R"([Vv]iewport(_)?\s*(\.|->)\s*Save\s*\()");
-  const std::regex prepares(R"(prepare_editor_view_for_save|PrepareEditorViewportForSave)");
+  const SourcePattern viewport_save(R"([Vv]iewport(_)?\s*(\.|->)\s*Save\s*\()");
+  const SourcePattern prepares(R"(prepare_editor_view_for_save|PrepareEditorViewportForSave)");
 
   bool saw_any_save = false;
   for (const char* rel : kProgrammaticSaveFiles) {
@@ -350,7 +350,7 @@ RuleResult CheckEveryUserSaveRunsTheSamePreparation(const std::filesystem::path&
     const std::string text = ReadText(entry.path());
     const std::vector<bool> is_code = BuildCodeMask(text);
     bool calls_save = false;
-    for (std::sregex_iterator it(text.begin(), text.end(), viewport_save), end; it != end; ++it) {
+    for (SourceMatchIterator it(text.begin(), text.end(), viewport_save), end; it != end; ++it) {
       const std::size_t pos = static_cast<std::size_t>(it->position());
       if (pos >= is_code.size() || is_code[pos]) {
         calls_save = true;
@@ -368,7 +368,7 @@ RuleResult CheckEveryUserSaveRunsTheSamePreparation(const std::filesystem::path&
         break;
       }
     }
-    if (programmatic || std::regex_search(text, prepares)) {
+    if (programmatic || Search(text, prepares)) {
       continue;
     }
     result.violations.push_back(Violation{
@@ -408,11 +408,11 @@ RuleResult CheckProjectWritesGoThroughTheWriteGate(const std::filesystem::path& 
   static constexpr std::array<const char*, 1> kWritersOutsideTheGate = {
       "workspace/control/ControlChannelService.cpp",
   };
-  const std::regex raw_write(
+  const SourcePattern raw_write(
       R"(\bWriteTextFileAtomically\s*\(|\bstd::ofstream\s+\w+\s*\()");
-  const std::regex raw_tree_primitive(
+  const SourcePattern raw_tree_primitive(
       R"(\b(?:MovePathToTrash|MovePathNoOverwrite|MovePath|RemovePath|CopyPath)\s*\()");
-  const std::regex raw_fs_mutation(
+  const SourcePattern raw_fs_mutation(
       R"(\b(?:std::filesystem|fs)::(?:rename|remove|remove_all|create_directory|create_directories)\s*\()");
   static constexpr std::array<const char*, 3> kTreeActingDirectories = {
       "workspace/coordinators/", "workspace/lsp/", "workspace/git/",
@@ -427,7 +427,7 @@ RuleResult CheckProjectWritesGoThroughTheWriteGate(const std::filesystem::path& 
     const std::string key = std::filesystem::relative(entry.path(), src_dir).generic_string();
     const std::string text = ReadText(entry.path());
     if (key.starts_with("project/FileWriteGate")) {
-      if (std::regex_search(text, raw_write)) {
+      if (Search(text, raw_write)) {
         saw_gate_call = true;
       }
       continue;
@@ -515,8 +515,8 @@ RuleResult CheckGitLayerDoesNotChooseLocality(const std::filesystem::path& repo_
     return result;
   }
 
-  const std::regex local_launcher(R"(\bLocalProcessLauncher\s*\()");
-  const std::regex repository_from_launcher(
+  const SourcePattern local_launcher(R"(\bLocalProcessLauncher\s*\()");
+  const SourcePattern repository_from_launcher(
       R"(\bGitRepository\s+\w+\s*\(\s*\w[\w.]*\s*,\s*\*?\w+)");
   bool saw_repository_construction = false;
   for (const auto& entry : std::filesystem::directory_iterator(project_dir)) {
@@ -558,7 +558,7 @@ RuleResult CheckGitMetadataIsAskedOfTheHost(const std::filesystem::path& repo_ro
   if (!RequireRuleTarget(result, src_dir)) {
     return result;
   }
-  const std::regex probe(R"(\b(HasGitMarker|ResolveGitDirectory)\s*\()");
+  const SourcePattern probe(R"(\b(HasGitMarker|ResolveGitDirectory)\s*\()");
   constexpr std::string_view kAllowed[] = {
       "project/GitCommandUtil.cpp",
       "project/GitCommandUtil.h",
@@ -605,8 +605,8 @@ RuleResult CheckWorkersOutliveNothingTheyWrite(const std::filesystem::path& repo
   if (!RequireRuleTarget(result, src_dir)) {
     return result;
   }
-  const std::regex executor(R"(^\s*util::TaskExecutor\s+\w+\s*[{;=])");
-  const std::regex mailbox(R"(^\s*util::MainThreadMailbox\s+\w+\s*[{;=])");
+  const SourcePattern executor(R"(^\s*util::TaskExecutor\s+\w+\s*[{;=])");
+  const SourcePattern mailbox(R"(^\s*util::MainThreadMailbox\s+\w+\s*[{;=])");
   bool saw_pair = false;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(src_dir)) {
     if (!entry.is_regular_file() || entry.path().extension() != ".h") {
@@ -624,10 +624,10 @@ RuleResult CheckWorkersOutliveNothingTheyWrite(const std::filesystem::path& repo
       const std::size_t end = std::min(text.find('\n', begin), text.size());
       const std::string line = text.substr(begin, end - begin);
       ++line_number;
-      if (first_executor == 0 && std::regex_search(line, executor)) {
+      if (first_executor == 0 && Search(line, executor)) {
         first_executor = line_number;
       }
-      if (std::regex_search(line, mailbox)) {
+      if (Search(line, mailbox)) {
         last_mailbox = line_number;
       }
       begin = end + 1;

@@ -1,10 +1,10 @@
 #include "architecture/DesignSystemArchitectureRules.h"
+#include "architecture/SourcePattern.h"
 
 #include "TestSupport.h"
 
 #include <algorithm>
 #include <array>
-#include <regex>
 #include <string>
 #include <string_view>
 
@@ -14,26 +14,26 @@ namespace {
 
 constexpr std::array<std::string_view, 3> kChromeSourceExtensions = {".cpp", ".h", ".inc"};
 
-const std::regex& SizeLiteralPattern() {
-  static const std::regex pattern(
+const SourcePattern& SizeLiteralPattern() {
+  static const SourcePattern pattern(
       R"(\b(?:constexpr|const)\s+float\s+[A-Za-z0-9_]*(?:[Hh]eight|[Ww]idth|[Ss]ize|[Ii]nset|[Pp]adding|[Gg]ap|[Mm]argin|[Tt]hickness|[Ss]lot)\s*(?:=|\{)\s*-?[0-9]+(?:\.[0-9]*)?f?\s*\}?\s*;)");
   return pattern;
 }
 
-const std::regex& ColorLiteralPattern() {
-  static const std::regex pattern(
+const SourcePattern& ColorLiteralPattern() {
+  static const SourcePattern pattern(
       R"(\b(?:SDL_Color|(?:util::)?Rgba8)\b(?:\s+[A-Za-z_][A-Za-z0-9_]*)?\s*(?:=\s*)?\{\s*(?:\.r\s*=\s*)?(?:0[xX][0-9a-fA-F]+|[0-9]+)\s*,)");
   return pattern;
 }
 
-const std::regex& BorderedButtonPattern() {
-  static const std::regex pattern(
+const SourcePattern& BorderedButtonPattern() {
+  static const SourcePattern pattern(
       R"(\b(?:DrawButtonCentered|ResolveButtonColors|DrawModeTab|DrawLabelBox|DrawButton)\s*\()");
   return pattern;
 }
 
-const std::regex& LegacyEmptyRowPattern() {
-  static const std::regex pattern(R"(\bDrawWrappedPlaceholderIn\s*\()");
+const SourcePattern& LegacyEmptyRowPattern() {
+  static const SourcePattern pattern(R"(\bDrawWrappedPlaceholderIn\s*\()");
   return pattern;
 }
 
@@ -50,7 +50,7 @@ bool InASidebarOrPanelView(const std::filesystem::path& path) {
 struct LiteralRatchet {
   std::string_view label;
   std::string_view home;
-  const std::regex& (*pattern)();
+  const SourcePattern& (*pattern)();
   std::string_view home_matches_nothing;
   std::string_view noun;
   std::string_view advice;
@@ -216,26 +216,26 @@ constexpr std::array<HeaderPaint, 2> kHeaderPaints = {{
 constexpr std::string_view kHeaderAdvice =
     "a header action is a ToolbarItem that LayoutToolbar places, ranks and overflows, painted by PaintToolbar";
 
-const std::regex& HeaderRectMemberPattern() {
-  static const std::regex pattern(
+const SourcePattern& HeaderRectMemberPattern() {
+  static const SourcePattern pattern(
       R"((?:^|\n)[ \t]*SDL_FRect[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?:\{[^}\n]*\}|=[^;\n]*)?;)");
   return pattern;
 }
 
-const std::regex& HandPaintedActionPattern() {
-  static const std::regex pattern(
+const SourcePattern& HandPaintedActionPattern() {
+  static const SourcePattern pattern(
       R"(\b(?:DrawButtonCentered|ResolveButtonColors|DrawModeTab|DrawLabelBox|DrawButton|DrawPrimaryAction|DrawTextAction|DrawTextToggle|PaintToolbarButton)\s*\()");
   return pattern;
 }
 
 void CheckHeaderRegions(RuleResult& result, const std::filesystem::path& path, const std::string& text) {
-  if (!CodeMaskedPatternAppears(text, std::regex(R"(\bToolbarLayout\s+toolbar\b)"))) {
+  if (!CodeMaskedPatternAppears(text, SourcePattern(R"(\bToolbarLayout\s+toolbar\b)"))) {
     result.missing_targets.push_back(
         Violation{.path = path, .line = 1, .message = "the header type holds no ToolbarLayout toolbar to check"});
     return;
   }
   const std::vector<bool> is_code = BuildCodeMask(text);
-  for (std::sregex_iterator it(text.begin(), text.end(), HeaderRectMemberPattern()), end; it != end; ++it) {
+  for (SourceMatchIterator it(text.begin(), text.end(), HeaderRectMemberPattern()), end; it != end; ++it) {
     const std::size_t name = static_cast<std::size_t>(it->position(1));
     if (!is_code[name] ||
         std::find(kHeaderRegions.begin(), kHeaderRegions.end(), it->str(1)) != kHeaderRegions.end()) {
@@ -265,7 +265,7 @@ RuleResult CheckHeaderActionsUseToolbarLayout(const std::filesystem::path& repo_
   for (const std::string_view unit : kHeaderLayoutUnits) {
     const std::filesystem::path path = repo_root / unit;
     const std::string text = ReadRuleTarget(result, path);
-    if (!text.empty() && !CodeMaskedPatternAppears(text, std::regex(R"(\bLayoutToolbar\s*\()"))) {
+    if (!text.empty() && !CodeMaskedPatternAppears(text, SourcePattern(R"(\bLayoutToolbar\s*\()"))) {
       result.violations.push_back(Violation{
           .path = path, .line = 1, .message = "the header unit lays out no toolbar: " + std::string(kHeaderAdvice)});
     }
@@ -283,7 +283,7 @@ RuleResult CheckHeaderActionsUseToolbarLayout(const std::filesystem::path& repo_
       continue;
     }
     const std::size_t body_line = LineNumberAt(text, body->second) - 1;
-    if (!CodeMaskedPatternAppears(body->first, std::regex(R"(\bPaintToolbar\s*\()"))) {
+    if (!CodeMaskedPatternAppears(body->first, SourcePattern(R"(\bPaintToolbar\s*\()"))) {
       result.violations.push_back(Violation{.path = path,
                                             .line = body_line + 1,
                                             .message = "the header paint draws no PaintToolbar: " +

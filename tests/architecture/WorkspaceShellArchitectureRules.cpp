@@ -2,11 +2,11 @@
 
 #include "architecture/ArchitectureFileScanner.h"
 #include "architecture/ArchitectureRuleHelpers.h"
+#include "architecture/SourcePattern.h"
 
 #include <array>
 #include <filesystem>
 #include <fstream>
-#include <regex>
 #include <set>
 
 namespace microide::tests::architecture {
@@ -15,7 +15,7 @@ RuleResult CheckWorkspaceFriends(const std::filesystem::path& repo_root) {
   RuleResult result;
   result.label = "workspace friend declarations";
   result.hard_fail = true;
-  const std::regex pattern(R"(\bfriend\s+(class|struct)\b)");
+  const SourcePattern pattern(R"(\bfriend\s+(class|struct)\b)");
   for (const auto& entry :
        std::filesystem::recursive_directory_iterator(repo_root / "src/workspace")) {
     if (!entry.is_regular_file()) {
@@ -27,7 +27,7 @@ RuleResult CheckWorkspaceFriends(const std::filesystem::path& repo_root) {
     }
     const std::string text = ReadText(entry.path());
     const auto testing_mask = BuildTestingGuardMask(text);
-    for (std::sregex_iterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
+    for (SourceMatchIterator it(text.begin(), text.end(), pattern), end; it != end; ++it) {
       const std::size_t pos = static_cast<std::size_t>(it->position());
       if (pos < testing_mask.size() && testing_mask[pos]) {
         continue;
@@ -62,7 +62,7 @@ RuleResult CheckCoordinatorShellConstructors(const std::filesystem::path& repo_r
       continue;
     }
     const std::string stem = entry.path().stem().string();
-    const std::regex pattern(stem + R"(\s*\([^;{}]*WorkspaceShell\s*[&*])");
+    const SourcePattern pattern(stem + R"(\s*\([^;{}]*WorkspaceShell\s*[&*])");
     const std::string text = ReadText(entry.path());
     AppendViolations(result, entry.path(), text, pattern,
                      "coordinator constructors should not take WorkspaceShell");
@@ -86,7 +86,7 @@ RuleResult CheckSdlDrawCallsStayInTheAllowlist(const std::filesystem::path& repo
   RuleResult result;
   result.label = "direct SDL draw calls only in the paint-recorded allowlist";
   result.hard_fail = true;
-  const std::regex draw_call(
+  const SourcePattern draw_call(
       R"(\bSDL_Render(FillRects?|Rects?|Lines?|Points?|Texture|TextureRotated|TextureTiled|Texture9Grid|Geometry|GeometryRaw|DebugText|DebugTextFormat)\s*\()");
   std::set<std::string> allowed;
   for (const std::string_view entry : kSdlDrawAllowlist) {
@@ -150,7 +150,7 @@ RuleResult CheckDapTransportUsesCheckedResponseSeqNarrowing(
     return result;
   }
   const std::string text = ReadText(target);
-  const std::regex raw_narrow(
+  const SourcePattern raw_narrow(
       R"(static_cast<int>\s*\(\s*msg\[\"(request_seq|seq)\"\]\.AsInt\(\)\s*\))");
   AppendViolations(result, target, text, raw_narrow,
                    "narrow inbound DAP request_seq/seq via DapResponseSeqInRange, "
@@ -167,7 +167,7 @@ RuleResult CheckPublicScriptsUseRunChecksForCtest(const std::filesystem::path& r
   if (!std::filesystem::is_directory(tools_dir, dir_ec) || dir_ec) {
     return result;
   }
-  const std::regex ctest_invocation(R"((^|[;&|(]|\bdo\b|\bthen\b)\s*ctest\b)");
+  const SourcePattern ctest_invocation(R"((^|[;&|(]|\bdo\b|\bthen\b)\s*ctest\b)");
   for (const auto& entry : std::filesystem::directory_iterator(tools_dir)) {
     if (!entry.is_regular_file() || entry.path().extension() != ".sh") {
       continue;
@@ -184,7 +184,7 @@ RuleResult CheckPublicScriptsUseRunChecksForCtest(const std::filesystem::path& r
           text.substr(start, nl == std::string::npos ? std::string::npos : nl - start);
       const std::size_t first = line.find_first_not_of(" \t");
       const bool is_comment = first != std::string::npos && line[first] == '#';
-      if (!is_comment && std::regex_search(line, ctest_invocation)) {
+      if (!is_comment && Search(line, ctest_invocation)) {
         result.violations.push_back(Violation{
             .path = entry.path(),
             .line = line_no,
@@ -213,7 +213,7 @@ RuleResult CheckOneShotWakeProducersCheckPushResultOrHaveBackstop(
       "src/util/BackgroundTaskCounter.cpp",
       "src/workspace/coordinators/WorkspaceLifecycleCoordinator.cpp",
   };
-  const std::regex bare_push(R"(\bSDL_PushEvent\s*\()");
+  const SourcePattern bare_push(R"(\bSDL_PushEvent\s*\()");
   for (const char* rel : kProducerFiles) {
     const std::filesystem::path path = repo_root / rel;
     if (!RequireRuleTarget(result, path)) {
@@ -237,7 +237,7 @@ RuleResult CheckPerfScenariosUseNonThrowingFilesystemProbes(
   if (!std::filesystem::is_directory(perf_dir, dir_ec) || dir_ec) {
     return result;
   }
-  const std::regex throwing_probe(
+  const SourcePattern throwing_probe(
       R"(std::filesystem::(exists|is_directory)\s*\([^,()]*\))");
   for (const std::filesystem::path& path : SourceFilesUnder(perf_dir)) {
     const std::string text = ReadText(path);
@@ -258,7 +258,7 @@ RuleResult CheckPerfMeasureBodiesDoNotBuildTheirOwnInput(
   if (!std::filesystem::is_directory(perf_dir, dir_ec) || dir_ec) {
     return result;
   }
-  const std::regex materializes(
+  const SourcePattern materializes(
       R"((std::to_string\s*\()|((std|fmt)::format\s*\()|("\s*\+)|(\+\s*"))");
   std::size_t measure_bodies_seen = 0;
   for (const std::filesystem::path& path : SourceFilesUnder(perf_dir)) {
@@ -280,8 +280,8 @@ RuleResult CheckPerfMeasureBodiesDoNotBuildTheirOwnInput(
       if (body->find("perf-measure-builds-input:") != std::string::npos) {
         continue;
       }
-      std::smatch match;
-      if (!std::regex_search(*body, match, materializes)) {
+      SourceMatch match;
+      if (!Search(*body, match, materializes)) {
         continue;
       }
       result.violations.push_back(Violation{
@@ -316,15 +316,15 @@ RuleResult CheckShellGlueIsBoundByReference(const std::filesystem::path& repo_ro
   if (!std::filesystem::is_directory(workspace_dir, dir_ec) || dir_ec) {
     return result;
   }
-  const std::regex bound_by_value(
+  const SourcePattern bound_by_value(
       R"((?:^|[;{}])\s*(?:const\s+)?(?:auto|[A-Z][A-Za-z_0-9]*)\s+[a-z_][A-Za-z_0-9]*\s*=\s*Make[A-Za-z_0-9]*(?:Service|Coordinator)\s*\(\s*\)\s*;)");
   std::size_t factory_calls_seen = 0;
-  const std::regex any_factory_call(R"(\bMake[A-Za-z_0-9]*(?:Service|Coordinator)\s*\(\s*\))");
+  const SourcePattern any_factory_call(R"(\bMake[A-Za-z_0-9]*(?:Service|Coordinator)\s*\(\s*\))");
   for (const std::filesystem::path& path : SourceFilesUnder(workspace_dir)) {
     const std::string text = ReadText(path);
     const std::vector<bool> code_mask = BuildCodeMask(text);
-    for (auto it = std::sregex_iterator(text.begin(), text.end(), any_factory_call);
-         it != std::sregex_iterator(); ++it) {
+    for (auto it = SourceMatchIterator(text.begin(), text.end(), any_factory_call);
+         it != SourceMatchIterator(); ++it) {
       const auto offset = static_cast<std::size_t>(it->position());
       if (offset < code_mask.size() && code_mask[offset]) {
         ++factory_calls_seen;
@@ -357,7 +357,7 @@ RuleResult CheckFactoryResultsAreNotCapturedByValue(
   if (!std::filesystem::is_directory(workspace_dir, dir_ec) || dir_ec) {
     return result;
   }
-  const std::regex factory_local(
+  const SourcePattern factory_local(
       R"(\b(?:auto|[A-Z][A-Za-z_0-9]*)\s*&?\s*([a-z_][A-Za-z_0-9]*)\s*=\s*Make[A-Za-z_0-9]*(Service|Coordinator)\s*\(\s*\)\s*;)");
   std::size_t factory_locals_seen = 0;
   for (const std::filesystem::path& path : SourceFilesUnder(workspace_dir)) {
@@ -366,16 +366,16 @@ RuleResult CheckFactoryResultsAreNotCapturedByValue(
     const auto is_code = [&code_mask](std::size_t offset) {
       return offset < code_mask.size() && code_mask[offset];
     };
-    for (auto it = std::sregex_iterator(text.begin(), text.end(), factory_local);
-         it != std::sregex_iterator(); ++it) {
+    for (auto it = SourceMatchIterator(text.begin(), text.end(), factory_local);
+         it != SourceMatchIterator(); ++it) {
       if (!is_code(static_cast<std::size_t>(it->position()))) {
         continue;
       }
       ++factory_locals_seen;
       const std::string name = (*it)[1].str();
-      const std::regex captured("[\\[,]\\s*" + name + "\\s*[,\\]]");
-      for (auto cap = std::sregex_iterator(text.begin(), text.end(), captured);
-           cap != std::sregex_iterator(); ++cap) {
+      const SourcePattern captured("[\\[,]\\s*" + name + "\\s*[,\\]]");
+      for (auto cap = SourceMatchIterator(text.begin(), text.end(), captured);
+           cap != SourceMatchIterator(); ++cap) {
         if (!is_code(static_cast<std::size_t>(cap->position()))) {
           continue;
         }
@@ -416,7 +416,7 @@ RuleResult CheckPerfMeasureBodiesDoNotWaitOnWallClock(
   if (!std::filesystem::is_directory(perf_dir, dir_ec) || dir_ec) {
     return result;
   }
-  const std::regex waits(
+  const SourcePattern waits(
       R"((\bWaitFor[A-Za-z]*\s*\()|(\bcontext\.Wait\s*\()|(std::this_thread::sleep_for\s*\())");
   std::size_t measure_bodies_seen = 0;
   for (const std::filesystem::path& path : SourceFilesUnder(perf_dir)) {
@@ -438,8 +438,8 @@ RuleResult CheckPerfMeasureBodiesDoNotWaitOnWallClock(
       if (body->find("perf-measure-waits-on-clock:") != std::string::npos) {
         continue;
       }
-      std::smatch match;
-      if (!std::regex_search(*body, match, waits)) {
+      SourceMatch match;
+      if (!Search(*body, match, waits)) {
         continue;
       }
       result.violations.push_back(Violation{
@@ -527,8 +527,8 @@ RuleResult CheckRenderSurfaceStateAccess(const std::filesystem::path& repo_root)
   render_files.push_back(repo_root / "src/workspace/render/WorkspaceShellHoverTargets.cpp");
   render_files.push_back(repo_root / "src/workspace/render/DebugPaneRender.cpp");
 
-  const std::regex direct_state_pattern(R"(context_\.current_project_state)");
-  const std::regex current_surface_pattern(R"(\bCurrentTextInputSurface\s*\()");
+  const SourcePattern direct_state_pattern(R"(context_\.current_project_state)");
+  const SourcePattern current_surface_pattern(R"(\bCurrentTextInputSurface\s*\()");
   for (const auto& path : render_files) {
     const std::string text = ReadRuleTarget(result, path);
     AppendViolations(result, path, text, direct_state_pattern,
@@ -554,8 +554,8 @@ RuleResult CheckRenderSurfaceGeometryAccess(const std::filesystem::path& repo_ro
       "src/workspace/render/WorkspaceShellHoverTargets.cpp",
       "src/workspace/render/DebugPaneRender.cpp",
   };
-  const std::regex compute_layout_pattern(R"(\bComputeLayout\s*\()");
-  const std::regex direct_window_size_pattern(R"(context_\.window_size\b)");
+  const SourcePattern compute_layout_pattern(R"(\bComputeLayout\s*\()");
+  const SourcePattern direct_window_size_pattern(R"(context_\.window_size\b)");
   for (const std::string_view relative_path : render_tus) {
     const std::filesystem::path path = repo_root / relative_path;
     if (!RequireRuleTarget(result, path)) {
@@ -582,10 +582,10 @@ RuleResult CheckPerClipRenderPathDoesNotRunFramePrep(const std::filesystem::path
   const std::vector<bool> app_is_code = BuildCodeMask(app_text);
   const std::vector<bool> shell_is_code = BuildCodeMask(shell_render_text);
 
-  const std::regex partial_loop_pattern(
+  const SourcePattern partial_loop_pattern(
       R"(for\s*\(\s*const SDL_Rect& merged_clip\s*:\s*dirty_region_analysis\.merged_clip_rects\s*\)\s*\{)");
-  std::smatch partial_loop_match;
-  if (std::regex_search(app_text, partial_loop_match, partial_loop_pattern)) {
+  SourceMatch partial_loop_match;
+  if (Search(app_text, partial_loop_match, partial_loop_pattern)) {
     const std::size_t loop_start =
         static_cast<std::size_t>(partial_loop_match.position()) + partial_loop_match.length() - 1;
     std::size_t depth = 0;
@@ -622,10 +622,10 @@ RuleResult CheckPerClipRenderPathDoesNotRunFramePrep(const std::filesystem::path
     });
   }
 
-  const std::regex render_clip_pattern(
+  const SourcePattern render_clip_pattern(
       R"(WorkspaceShell::RenderClip\s*\([^)]*\)\s*\{)");
-  std::smatch render_clip_match;
-  if (std::regex_search(shell_render_text, render_clip_match, render_clip_pattern)) {
+  SourceMatch render_clip_match;
+  if (Search(shell_render_text, render_clip_match, render_clip_pattern)) {
     const std::size_t body_start =
         static_cast<std::size_t>(render_clip_match.position()) + render_clip_match.length() - 1;
     std::size_t depth = 0;
@@ -685,7 +685,7 @@ RuleResult CheckPersistenceFileIoBoundary(const std::filesystem::path& repo_root
       "src/workspace/control/ControlChannelService.cpp",
       "src/workspace/lsp/LspService.cpp",
   };
-  const std::regex io_pattern(R"(\b(?:std::)?(?:ifstream|ofstream|fstream|fopen)\b)");
+  const SourcePattern io_pattern(R"(\b(?:std::)?(?:ifstream|ofstream|fstream|fopen)\b)");
 
   for (const auto& entry : std::filesystem::recursive_directory_iterator(repo_root / "src/workspace")) {
     if (!entry.is_regular_file()) {
@@ -743,8 +743,8 @@ RuleResult CheckEveryActionIdIsReachable(const std::filesystem::path& repo_root)
   {
     const std::string body = types_text.substr(open_brace + 1, close_brace - open_brace - 1);
     const std::vector<bool> body_is_code = BuildCodeMask(body);
-    const std::regex name_pattern(R"(\b([A-Z][A-Za-z0-9_]*)\b\s*(?:=[^,]*)?,)");
-    for (std::sregex_iterator it(body.begin(), body.end(), name_pattern), last; it != last; ++it) {
+    const SourcePattern name_pattern(R"(\b([A-Z][A-Za-z0-9_]*)\b\s*(?:=[^,]*)?,)");
+    for (SourceMatchIterator it(body.begin(), body.end(), name_pattern), last; it != last; ++it) {
       const std::size_t start = static_cast<std::size_t>(it->position(1));
       if (start < body_is_code.size() && !body_is_code[start]) {
         continue;
@@ -763,9 +763,9 @@ RuleResult CheckEveryActionIdIsReachable(const std::filesystem::path& repo_root)
     return result;
   }
 
-  std::smatch counted;
-  const std::regex count_pattern(R"(kActionIdCount\s*=\s*static_cast<std::size_t>\(ActionId::(\w+)\)\s*\+\s*1)");
-  if (!std::regex_search(types_text, counted, count_pattern) || counted.str(1) != action_names.back()) {
+  SourceMatch counted;
+  const SourcePattern count_pattern(R"(kActionIdCount\s*=\s*static_cast<std::size_t>\(ActionId::(\w+)\)\s*\+\s*1)");
+  if (!Search(types_text, counted, count_pattern) || counted.str(1) != action_names.back()) {
     result.violations.push_back(Violation{
         .path = types_header,
         .line = 1,
@@ -789,15 +789,15 @@ RuleResult CheckEveryActionIdIsReachable(const std::filesystem::path& repo_root)
       continue;
     }
     const std::vector<bool> is_code = BuildCodeMask(text);
-    const std::regex use_pattern(R"(\bActionId::([A-Za-z0-9_]+)\b)");
-    for (std::sregex_iterator it(text.begin(), text.end(), use_pattern), last; it != last; ++it) {
+    const SourcePattern use_pattern(R"(\bActionId::([A-Za-z0-9_]+)\b)");
+    for (SourceMatchIterator it(text.begin(), text.end(), use_pattern), last; it != last; ++it) {
       const std::size_t start = static_cast<std::size_t>(it->position());
       if (start < is_code.size() && !is_code[start]) {
         continue;
       }
       const std::size_t line_start = text.rfind('\n', start) + 1;
       const std::string prefix = text.substr(line_start, start - line_start);
-      if (std::regex_search(prefix, std::regex(R"(^\s*case\s*$)"))) {
+      if (Search(prefix, SourcePattern(R"(^\s*case\s*$)"))) {
         handled.insert(it->str(1));
         continue;
       }

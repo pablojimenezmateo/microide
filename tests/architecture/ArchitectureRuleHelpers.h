@@ -1,10 +1,10 @@
 #pragma once
 
 #include "architecture/ArchitectureFileScanner.h"
+#include "architecture/SourcePattern.h"
 
 #include <cstddef>
 #include <filesystem>
-#include <regex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,20 +34,20 @@ void ReportRule(const RuleResult& result);
 void AppendViolations(RuleResult& result,
                       const std::filesystem::path& path,
                       const std::string& text,
-                      const std::regex& pattern,
+                      const SourcePattern& pattern,
                       std::string_view message);
 void AppendCodeMaskRegexViolations(RuleResult& result,
                                    const std::filesystem::path& path,
                                    const std::string& text,
-                                   const std::regex& pattern,
+                                   const SourcePattern& pattern,
                                    std::string_view message);
 void AppendTrailingCodeRegexViolations(RuleResult& result,
                                        const std::filesystem::path& path,
                                        const std::string& text,
-                                       const std::regex& pattern,
+                                       const SourcePattern& pattern,
                                        std::string_view message);
-bool CodeMaskedPatternAppears(const std::string& text, const std::regex& pattern);
-std::size_t CodeMaskedMatchCount(const std::string& text, const std::regex& pattern, std::vector<Violation>* where,
+bool CodeMaskedPatternAppears(const std::string& text, const SourcePattern& pattern);
+std::size_t CodeMaskedMatchCount(const std::string& text, const SourcePattern& pattern, std::vector<Violation>* where,
                                  const std::filesystem::path& path);
 
 RuleResult CheckShellFileSize(const std::filesystem::path& repo_root,

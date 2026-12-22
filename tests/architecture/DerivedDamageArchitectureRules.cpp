@@ -2,12 +2,12 @@
 
 #include "TestSupport.h"
 #include "architecture/ArchitectureFileScanner.h"
+#include "architecture/SourcePattern.h"
 
 #include <algorithm>
 #include <array>
 #include <filesystem>
 #include <map>
-#include <regex>
 #include <set>
 #include <span>
 #include <string>
@@ -23,10 +23,10 @@ std::vector<std::pair<std::string, std::size_t>> CodeIdentifiers(const std::stri
                                                                  const std::vector<bool>& mask, std::size_t begin,
                                                                  std::size_t end) {
   std::vector<std::pair<std::string, std::size_t>> found;
-  static const std::regex identifier(R"([A-Za-z_][A-Za-z0-9_]*)");
+  static const SourcePattern identifier(R"([A-Za-z_][A-Za-z0-9_]*)");
   const auto first = text.begin() + static_cast<std::ptrdiff_t>(begin);
   const auto last = text.begin() + static_cast<std::ptrdiff_t>(std::min(end, text.size()));
-  for (std::sregex_iterator it(first, last, identifier), none; it != none; ++it) {
+  for (SourceMatchIterator it(first, last, identifier), none; it != none; ++it) {
     const std::size_t at = begin + static_cast<std::size_t>(it->position());
     if (at < mask.size() && !mask[at]) {
       continue;
@@ -41,14 +41,14 @@ std::vector<std::pair<std::string, std::size_t>> CodeIdentifiers(const std::stri
 }
 
 bool IsLiveSourceType(const std::string& name) {
-  static const std::regex live(
+  static const SourcePattern live(
       R"(^(\w+Store|\w+Service|\w+Coordinator|\w+Registry|WorkspaceContext|WorkspaceShell|ProjectWorkspaceState|PluginRuntime\w*)$)");
-  return std::regex_match(name, live);
+  return MatchesWhole(name, live);
 }
 
 bool IsPreparedInputsType(const std::string& name) {
-  static const std::regex prepared(R"(^(\w+Inputs|\w+Paint|\w+ViewModel|PreparedFrameState)$)");
-  return std::regex_match(name, prepared);
+  static const SourcePattern prepared(R"(^(\w+Inputs|\w+Paint|\w+ViewModel|PreparedFrameState)$)");
+  return MatchesWhole(name, prepared);
 }
 
 struct HeaderText {
@@ -75,12 +75,12 @@ struct TypeDefinition {
   std::size_t open = 0;
 };
 TypeDefinition FindTypeDefinition(const std::vector<HeaderText>& headers, const std::string& name) {
-  const std::regex definition("\\b(struct|class)\\s+" + name + R"(\b[^;{()]*\{)");
+  const SourcePattern definition("\\b(struct|class)\\s+" + name + R"(\b[^;{()]*\{)");
   for (const HeaderText& header : headers) {
     if (header.text.find(name) == std::string::npos) {
       continue;
     }
-    for (std::sregex_iterator it(header.text.begin(), header.text.end(), definition), none; it != none; ++it) {
+    for (SourceMatchIterator it(header.text.begin(), header.text.end(), definition), none; it != none; ++it) {
       const std::size_t at = static_cast<std::size_t>(it->position());
       if (at < header.mask.size() && !header.mask[at]) {
         continue;
@@ -172,9 +172,9 @@ const MemberIndex& ShellMemberIndex(const std::filesystem::path& repo_root, std:
     std::vector<bool> mask = BuildCodeMask(text);
     files.push_back(HeaderText{.path = path, .text = std::move(text), .mask = std::move(mask)});
   }
-  static const std::regex definition(R"(\bWorkspaceShell::(\w+)\s*\()");
+  static const SourcePattern definition(R"(\bWorkspaceShell::(\w+)\s*\()");
   for (const HeaderText& file : files) {
-    for (std::sregex_iterator it(file.text.begin(), file.text.end(), definition), none; it != none; ++it) {
+    for (SourceMatchIterator it(file.text.begin(), file.text.end(), definition), none; it != none; ++it) {
       const std::size_t at = static_cast<std::size_t>(it->position());
       if (at < file.mask.size() && !file.mask[at]) {
         continue;
@@ -195,11 +195,11 @@ const MemberIndex& ShellMemberIndex(const std::filesystem::path& repo_root, std:
   return index;
 }
 
-void CheckPaintCalleesReadNoLiveSource(RuleResult& result, const MemberIndex& index, const std::regex& forbidden,
+void CheckPaintCalleesReadNoLiveSource(RuleResult& result, const MemberIndex& index, const SourcePattern& forbidden,
                                        const std::filesystem::path& path, const std::string& text,
                                        const std::vector<bool>& mask, std::size_t open, std::size_t close,
                                        const char* function) {
-  static const std::regex call(R"((?:^|[^\w.>:])(\w+)\s*\()");
+  static const SourcePattern call(R"((?:^|[^\w.>:])(\w+)\s*\()");
   std::set<std::string> visited;
   struct Pending {
     const std::string* text;
@@ -214,7 +214,7 @@ void CheckPaintCalleesReadNoLiveSource(RuleResult& result, const MemberIndex& in
     pending.pop_back();
     const auto begin = body.text->begin() + static_cast<std::ptrdiff_t>(body.open);
     const auto end = body.text->begin() + static_cast<std::ptrdiff_t>(body.close);
-    for (std::sregex_iterator it(begin, end, call), none; it != none; ++it) {
+    for (SourceMatchIterator it(begin, end, call), none; it != none; ++it) {
       const std::size_t at = body.open + static_cast<std::size_t>(it->position(1));
       if (at < body.mask->size() && !(*body.mask)[at]) {
         continue;
@@ -228,7 +228,7 @@ void CheckPaintCalleesReadNoLiveSource(RuleResult& result, const MemberIndex& in
         const MemberBody& callee = member->second;
         const std::string via = body.via.empty() ? name : body.via + " -> " + name;
         const std::string& callee_text = callee.file->text;
-        for (std::sregex_iterator read(callee_text.begin() + static_cast<std::ptrdiff_t>(callee.open),
+        for (SourceMatchIterator read(callee_text.begin() + static_cast<std::ptrdiff_t>(callee.open),
                                        callee_text.begin() + static_cast<std::ptrdiff_t>(callee.close), forbidden),
              no_read;
              read != no_read; ++read) {
@@ -266,9 +266,9 @@ RuleResult CheckWorkspaceDrawingTusPaintInElements(const std::filesystem::path& 
   RuleResult result;
   result.label = "a workspace TU that draws scopes its units in render::PaintElement";
   result.hard_fail = true;
-  const std::regex draw_call(
+  const SourcePattern draw_call(
       R"(\b(FillRect|FillRects|FillRectInDrawColor|OutlineRect|DrawFilledRect|DrawTextOn|DrawVCenteredTextOn|DrawString|DrawStringOn|RenderClipStableLine)\s*\()");
-  const std::regex element(R"(\bPaintElement\b)");
+  const SourcePattern element(R"(\bPaintElement\b)");
   std::set<std::string> exempt;
   for (const std::string_view entry : kElementFreeDrawingTus) {
     exempt.insert(std::string(entry));
@@ -389,7 +389,7 @@ RuleResult CheckDerivedSurfacePaintReadsOnlyItsSnapshot(const std::filesystem::p
   std::vector<HeaderText> member_files;
   MemberIndex members;
   bool members_loaded = false;
-  const std::regex forbidden(
+  const SourcePattern forbidden(
       R"(\bcontext_\b|\b[a-z_]+_service_\b|\bPointerOver\s*\(|\bRenderViewModelBuilder\b|)"
       R"(\bMake[A-Z][A-Za-z]*Service\s*\(|\bSDL_GetTicks|\blast_mouse_[a-z_]*)");
   for (const Migrated& migrated : kMigrated) {
@@ -422,7 +422,7 @@ RuleResult CheckDerivedSurfacePaintReadsOnlyItsSnapshot(const std::filesystem::p
                                         forbidden, path, text, mask, open, cursor, migrated.function);
     }
     const std::string body = text.substr(open, cursor - open);
-    for (std::sregex_iterator it(body.begin(), body.end(), forbidden), end; it != end; ++it) {
+    for (SourceMatchIterator it(body.begin(), body.end(), forbidden), end; it != end; ++it) {
       const std::size_t at = open + static_cast<std::size_t>(it->position());
       if (at < mask.size() && !mask[at]) {
         continue;
@@ -443,11 +443,11 @@ RuleResult CheckEditorRowDrawReadsOnlyItsRecord(const std::filesystem::path& rep
   result.hard_fail = true;
   static constexpr std::array<std::string_view, 2> kRowDrawFiles = {"src/editor/EditorRowRecord.h",
                                                                     "src/editor/EditorRowRecord.cpp"};
-  static const std::regex live_type(
+  static const SourcePattern live_type(
       R"(\b(TextViewport|DocumentState|EditorViewRenderer|FoldingModel|SyntaxHighlighter|WorkspaceContext|)"
       R"(WorkspaceShell|[A-Za-z]+Store|[A-Za-z]+Service|[A-Za-z]+Coordinator)\b|\bSDL_GetTicks\w*|)"
       R"(\bSDL_GetMouseState\b)");
-  static const std::regex live_include(
+  static const SourcePattern live_include(
       R"(#include\s+"(editor/TextViewport|editor/EditorViewRenderer|editor/DocumentState|editor/FoldingModel|)"
       R"(workspace/)[^"]*")");
   bool draw_found = false;
@@ -487,16 +487,16 @@ RuleResult CheckDrawPrimitivesConsultTheDrawRecorder(const std::filesystem::path
       {"src/render/ClipStableLine.h", R"(\bSDL_Render(FillRects?|Rect|Lines?|Points?|Geometry|Texture)\s*\()"},
       {"src/render/TextRenderer.cpp", R"(\bbackend_->Draw[A-Za-z]*\s*\()"},
   };
-  static const std::regex function_start(R"((^|\n)(inline |template |[A-Za-z_:<>*& ]+ TextRenderer::))");
+  static const SourcePattern function_start(R"((^|\n)(inline |template |[A-Za-z_:<>*& ]+ TextRenderer::))");
   for (const Target& target : kTargets) {
     const std::filesystem::path path = repo_root / target.file;
     const std::string text = ReadRuleTarget(result, path);
     if (text.empty()) {
       continue;
     }
-    const std::regex draw(target.draw);
+    const SourcePattern draw(target.draw);
     std::vector<std::size_t> starts;
-    for (std::sregex_iterator it(text.begin(), text.end(), function_start), none; it != none; ++it) {
+    for (SourceMatchIterator it(text.begin(), text.end(), function_start), none; it != none; ++it) {
       starts.push_back(static_cast<std::size_t>(it->position()));
     }
     starts.push_back(text.size());
