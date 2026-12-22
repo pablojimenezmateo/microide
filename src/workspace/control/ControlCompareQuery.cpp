@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "compare/CompareModel.h"
+#include "util/Hex.h"
 #include "util/StringUtil.h"
 #include "workspace/state/WorkspaceTabState.h"
 
@@ -25,18 +26,6 @@ const char* RowKindName(compare::CompareRowKind kind) {
       break;
   }
   return "unchanged";
-}
-
-std::string HexBytes(std::string_view text) {
-  static constexpr char kDigits[] = "0123456789abcdef";
-  std::string out;
-  out.reserve(text.size() * 2);
-  for (const char c : text) {
-    const auto byte = static_cast<unsigned char>(c);
-    out.push_back(kDigits[byte >> 4]);
-    out.push_back(kDigits[byte & 0x0F]);
-  }
-  return out;
 }
 
 util::JsonValue SpansJson(const std::vector<compare::CompareTextSpan>& spans) {
@@ -82,7 +71,7 @@ util::JsonValue BuildControlCompareJson(const CompareTabState* compare,
     for (const auto& [key, text] : {std::pair{"leftHex", row.left_text}, std::pair{"rightHex", row.right_text}}) {
       const std::string_view kept = text.substr(0, options.max_text_bytes);
       if (!util::IsValidUtf8(kept)) {
-        object[key] = util::JsonValue(HexBytes(kept));
+        object[key] = util::JsonValue(util::HexText(kept));
       }
     }
     object["leftSpans"] = SpansJson(row.left_changed_spans);

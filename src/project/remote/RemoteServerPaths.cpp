@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "platform/UnixSocket.h"
+#include "util/Hex.h"
 #include "util/StringUtil.h"
 #include "util/TextFileIO.h"
 
@@ -172,13 +173,7 @@ std::string MakeDaemonEpoch() {
       bytes[8 + i] = static_cast<unsigned char>(pid >> (8 * i));
     }
   }
-  static constexpr char kHex[] = "0123456789abcdef";
-  std::string epoch;
-  for (const unsigned char byte : bytes) {
-    epoch.push_back(kHex[byte >> 4]);
-    epoch.push_back(kHex[byte & 0xf]);
-  }
-  return epoch;
+  return util::HexText(std::string_view(reinterpret_cast<const char*>(bytes), sizeof(bytes)));
 }
 
 SessionSurvival ReadSessionSurvival(const std::filesystem::path& root, std::string_view user) {

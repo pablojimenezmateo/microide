@@ -7,6 +7,7 @@
 #include "platform/ControlSocketClient.h"
 #include "util/JsonValue.h"
 #include "util/Parse.h"
+#include "workspace/WorkspaceCommandParsing.h"
 #include "workspace/control/ControlChannelService.h"
 
 namespace microide::workspace {
@@ -23,38 +24,13 @@ std::optional<std::string> TakeValue(const std::vector<std::string>& args, std::
   return args[*index];
 }
 
-std::string QuoteTokenForParser(std::string_view token) {
-  bool needs_quoting = token.empty();
-  for (const char c : token) {
-    if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\'' || c == '"' ||
-        c == '\\') {
-      needs_quoting = true;
-      break;
-    }
-  }
-  if (!needs_quoting) {
-    return std::string(token);
-  }
-  std::string quoted;
-  quoted.reserve(token.size() + 2);
-  quoted.push_back('"');
-  for (const char c : token) {
-    if (c == '\\' || c == '"') {
-      quoted.push_back('\\');
-    }
-    quoted.push_back(c);
-  }
-  quoted.push_back('"');
-  return quoted;
-}
-
 std::string JoinTokens(const std::vector<std::string>& tokens) {
   std::string joined;
   for (std::size_t i = 0; i < tokens.size(); ++i) {
     if (i != 0) {
       joined.push_back(' ');
     }
-    joined += QuoteTokenForParser(tokens[i]);
+    joined += QuoteCommandArg(tokens[i]);
   }
   return joined;
 }

@@ -226,6 +226,7 @@ std::vector<std::string> ControlSpecToCommands(const ControlSpec& spec,
     const std::string file =
         ResolveAgainstProject(project_root, breakpoint.file).generic_string();
     const std::string quoted_file = QuoteCommandArg(file);
+    commands.push_back("breakpoint-remove " + quoted_file + " " + line_token(breakpoint.line));
     commands.push_back("breakpoint-set " + quoted_file + " " + line_token(breakpoint.line));
     if (breakpoint.condition) {
       commands.push_back("breakpoint-condition " + quoted_file + " " + line_token(breakpoint.line) +
@@ -247,6 +248,7 @@ std::vector<std::string> ControlSpecToCommands(const ControlSpec& spec,
 
   for (const ControlSpecFunctionBreakpoint& function_breakpoint : spec.function_breakpoints) {
     const std::string quoted_name = QuoteCommandArg(function_breakpoint.name);
+    commands.push_back("breakpoint-function-remove " + quoted_name);
     commands.push_back("breakpoint-function-add " + quoted_name);
     if (function_breakpoint.condition) {
       commands.push_back("breakpoint-function-condition " + quoted_name + " " +

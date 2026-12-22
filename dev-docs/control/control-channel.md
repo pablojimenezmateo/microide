@@ -73,6 +73,9 @@ Spec (`/tmp/debug.spec.json`):
 }
 ```
 
+A breakpoint in the spec replaces a saved one on the same line or function, its
+condition and its enabled state included.
+
 The stdout JSONL stream, in order:
 
 1. `{"event":"ready","pid":..,"socket":"..","project_root":".."}` — handshake.

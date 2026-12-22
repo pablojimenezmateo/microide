@@ -23,6 +23,7 @@
 #include "util/CoverageProfile.h"
 #include "util/CrashPointControl.h"
 #include "util/HeapUsage.h"
+#include "util/Hex.h"
 #include "util/Parse.h"
 #include "util/Sha256.h"
 #include "util/StringUtil.h"
@@ -404,9 +405,6 @@ util::JsonValue ControlChannelService::HandleQuery(const std::string& verb,
   }
   if (verb == "documents") {
     return BuildDocuments(args);
-  }
-  if (verb == "memory") {
-    return context_ != nullptr ? BuildControlMemoryJson(*context_) : util::JsonValue(util::JsonObject{});
   }
   if (verb == "memory") {
     return context_ != nullptr ? BuildControlMemoryJson(*context_) : util::JsonValue(util::JsonObject{});
@@ -964,14 +962,7 @@ util::JsonValue ControlChannelService::BuildDocuments(const util::JsonValue& arg
           object["active"] = util::JsonValue(active);
         }
         if (wants_content) {
-          static constexpr char kHex[] = "0123456789abcdef";
-          std::string hex;
-          hex.reserve(bytes.size() * 2);
-          for (const unsigned char byte : bytes) {
-            hex.push_back(kHex[byte >> 4]);
-            hex.push_back(kHex[byte & 0x0f]);
-          }
-          object["contentHex"] = util::JsonValue(std::move(hex));
+          object["contentHex"] = util::JsonValue(util::HexText(bytes));
         }
         documents.push_back(util::JsonValue(std::move(object)));
       }

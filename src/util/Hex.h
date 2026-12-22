@@ -43,6 +43,18 @@ inline void AppendHexByte(std::string& out, std::uint8_t byte) {
   out.push_back(kDigits[byte & 0x0F]);
 }
 
+inline std::string HexText(std::string_view bytes) {
+  static constexpr char kDigits[] = "0123456789abcdef";
+  std::string out;
+  out.reserve(bytes.size() * 2);
+  for (const char c : bytes) {
+    const auto byte = static_cast<std::uint8_t>(c);
+    out.push_back(kDigits[byte >> 4]);
+    out.push_back(kDigits[byte & 0x0F]);
+  }
+  return out;
+}
+
 inline std::string PercentDecode(std::string_view text) {
   std::string decoded;
   decoded.reserve(text.size());

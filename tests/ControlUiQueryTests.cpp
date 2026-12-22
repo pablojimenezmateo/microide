@@ -15,6 +15,7 @@
 #include "util/JsonValue.h"
 #include "workspace/control/ControlInvariantsQuery.h"
 #include "workspace/control/ControlProtocol.h"
+#include "workspace/control/ControlSpec.h"
 #include "util/StringUtil.h"
 #include "workspace/control/ControlUiQuery.h"
 #include "workspace/lsp/WorkspaceLspClient.h"
@@ -648,6 +649,28 @@ void TestMemoryQueryAccountsADiffsTables() {
   Expect(diff > static_cast<std::int64_t>(left.size()),
          "a diff accounts its left text and its row tables: " + std::to_string(diff));
   Expect(memory["totals"]["diff"].AsInt() == diff, "and the totals carry it");
+}
+
+void TestASpecStatesTheWholeBreakpointOverASavedOne() {
+  UiFixture fixture;
+  WriteFile(fixture.root / "main.cpp", "one\ntwo\n");
+  TestAccess::SetSettingValue(fixture.shell, "debug.enabled", "true");
+  for (const std::string_view command :
+       {"breakpoint-function-add process", "breakpoint-function-condition process old", "breakpoint-function-toggle process",
+        "breakpoint-set main.cpp 2 old", "breakpoint-disable main.cpp 2"}) {
+    Expect(TestAccess::ExecuteControlCommand(fixture.shell, std::string(command)).ok, "the saved breakpoints are set up");
+  }
+  const workspace::ControlSpec spec = workspace::ParseControlSpec(
+      R"({"breakpoints": [{"file": "main.cpp", "line": 2}], "functionBreakpoints": [{"name": "process", "enabled": false}]})");
+  for (const std::string& command : workspace::ControlSpecToCommands(spec, fixture.root)) {
+    Expect(TestAccess::ExecuteControlCommand(fixture.shell, command).ok, "each command of the spec runs: " + command);
+  }
+
+  const util::JsonValue function = TestAccess::ControlQuery(fixture.shell, "function-breakpoints").AsArray().at(0);
+  Expect(!function["enabled"].AsBool(true), "a breakpoint the spec disables ends disabled, saved as disabled or not");
+  Expect(!function.HasKey("condition"), "and without a condition the spec does not name");
+  const util::JsonValue line = TestAccess::ControlQuery(fixture.shell, "breakpoints").AsArray().at(0)["breakpoints"].AsArray().at(0);
+  Expect(line["enabled"].AsBool(false) && !line.HasKey("condition"), "a line breakpoint is what the spec says too");
 }
 
 void TestDocumentsQueryHashesADocumentOncePerContent() {
@@ -1356,6 +1379,8 @@ void RegisterControlUiQueryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ControlUiQuery/DocumentsQueryHashesWhatASaveWrites", TestDocumentsQueryHashesWhatASaveWrites);
   AddTest(tests, "ControlUiQuery/MemoryQueryAccountsEachOpenViewOnce", TestMemoryQueryAccountsEachOpenViewOnce);
   AddTest(tests, "ControlUiQuery/MemoryQueryAccountsADiffsTables", TestMemoryQueryAccountsADiffsTables);
+  AddTest(tests, "ControlUiQuery/ASpecStatesTheWholeBreakpointOverASavedOne",
+          TestASpecStatesTheWholeBreakpointOverASavedOne);
   AddTest(tests, "ControlUiQuery/DocumentsQueryHashesADocumentOncePerContent",
           TestDocumentsQueryHashesADocumentOncePerContent);
   AddTest(tests, "ControlUiQuery/DocumentsQueryListsAFileOpenOnlyInADiff", TestDocumentsQueryListsAFileOpenOnlyInADiff);

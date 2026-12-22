@@ -38,13 +38,7 @@ std::optional<ContentHash> ContentHash::FromRaw(std::string_view raw) {
 }
 
 std::string ContentHash::Hex() const {
-  static constexpr char kDigits[] = "0123456789abcdef";
-  std::string out(kBytes * 2, '\0');
-  for (std::size_t i = 0; i < kBytes; ++i) {
-    out[2 * i] = kDigits[bytes[i] >> 4];
-    out[2 * i + 1] = kDigits[bytes[i] & 0x0F];
-  }
-  return out;
+  return HexText(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
 }
 
 std::optional<ContentHash> ContentHash::FromHex(std::string_view hex) {
