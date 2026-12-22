@@ -117,7 +117,8 @@ python3 tools/check-changed.py [--filter WORD]   # after an edit: clang, scanner
   stall watchdog) are in `dev-docs/control/control-channel.md`.
 - Configuring writes `build/compile_commands.json`, so clangd (the LSP tool) answers
   definitions, references and callers across the tree; prefer it to a text search for
-  "who uses this". `tools/clang-check.py FILE...` says what the clang-build lane would.
+  "who uses this". `tools/compiler-check.py [--with gcc-13] FILE...` says what
+  clang-build would, or the older gcc that CI builds with (the `gcc-13` lane).
 - The sessions share the computer: a lane takes one of its two places and half the
   cores, and says whom it waits for; a landing takes both. Run any other heavy
   command as `tools/with-place.py COMMAND`.

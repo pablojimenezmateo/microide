@@ -2,7 +2,7 @@
 """The checks to run after an edit, side by side: about a minute, before any lane.
 
 What changed since a commit (HEAD by default, so what is not committed) decides
-which sources clang compiles. The two test binaries are built, and then the tests
+which sources clang and gcc 13 compile. The two test binaries are built, and then the tests
 run: all their shards, or with --filter only the tests whose names hold one of the
 words, plus the architecture rules. The scanners look at the whole tree.
 
@@ -98,7 +98,8 @@ def main():
         for name, script in SCANNERS.items():
             pool.submit(checks.run, name, ["python3", *script])
         if sources:
-            pool.submit(checks.run, "clang", ["python3", "tools/clang-check.py", *sources])
+            for compiler in ("clang", "gcc-13"):
+                pool.submit(checks.run, compiler, ["python3", "tools/compiler-check.py", "--with", compiler, *sources])
         build_and_test(checks, args)
     if checks.failed:
         subprocess.run(["python3", "tools/failure-summary.py", *map(str, checks.failed)])

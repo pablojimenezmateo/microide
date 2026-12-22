@@ -549,6 +549,12 @@ clang_build_ci_view() {
   fi
 }
 
+# What the change touches, read by the gcc that CI and the .deb are built with: gcc 15
+# accepted a table that it rejects, and main did not compile there. Needs `tests` first.
+check_gcc_13() {
+  run_logged "${LOG_DIR}/microide-gcc-13.log" python3 tools/compiler-check.py --with gcc-13 --since "$(git merge-base origin/main HEAD)" --jobs "$JOBS"
+}
+
 check_clang_build() {
   local build_dir="build/microide-clang"
   local log="${LOG_DIR}/microide-clang-build.log"
@@ -1003,7 +1009,7 @@ check_wake_race() {
 }
 
 usage() {
-  echo "usage: tools/run-checks.sh {tests|local|mobile-tests|asan|ubsan|tsan|release|fuzz|perf-tests|perf-canary|perf-gate|clang-build|coverage|hardened|tidy|ci-driver|qa|qa-driver|mutation|qa-asan|qa-remote|qa-wayland|qa-scale|wake-race|android-build|android-qa|all}" >&2
+  echo "usage: tools/run-checks.sh {tests|local|mobile-tests|asan|ubsan|tsan|release|fuzz|perf-tests|perf-canary|perf-gate|clang-build|gcc-13|coverage|hardened|tidy|ci-driver|qa|qa-driver|mutation|qa-asan|qa-remote|qa-wayland|qa-scale|wake-race|android-build|android-qa|all}" >&2
   echo "       tools/run-checks.sh qa            # GUI QA: scenario suite + 300-step monkey on Xvfb" >&2
   echo "       tools/run-checks.sh qa-asan       # the GUI QA suite + the monkey over seeds on the ASan build" >&2
   echo "       tools/run-checks.sh qa-remote     # remote-project scenarios against a loopback sshd, fast and slow link" >&2
@@ -1012,6 +1018,7 @@ usage() {
   echo "       tools/run-checks.sh wake-race     # SDL lost-wake stress probe, with and without the relay" >&2
   echo "       tools/run-checks.sh hardened      # whole suite with _GLIBCXX_ASSERTIONS armed" >&2
   echo "       tools/run-checks.sh clang-build   # whole tree, clang, warnings-as-errors" >&2
+  echo "       tools/run-checks.sh gcc-13        # what the change touches, by the gcc CI builds with; after tests" >&2
   echo "       tools/run-checks.sh perf-canary   # prove the perf gate can still fail" >&2
   echo "       tools/run-checks.sh perf-gate     # run the gate, record it, report drift" >&2
   echo "       tools/run-checks.sh perf-gate --status  # what the last recorded run said" >&2
@@ -1094,6 +1101,7 @@ main() {
     perf-canary) check_perf_canary ;;
     perf-gate) shift; check_perf_gate "$@" ;;
     clang-build) check_clang_build ;;
+    gcc-13) check_gcc_13 ;;
     coverage) check_coverage "${2:-}" ;;
     hardened) check_hardened ;;
     tidy) check_tidy ;;
