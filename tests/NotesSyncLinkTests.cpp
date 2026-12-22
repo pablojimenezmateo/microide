@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 #include "support/CounterDelta.h"
 #include "support/JoinArgv.h"
+#include "support/StoppedProcess.h"
 #include "RemoteServerTestSupport.h"
 
 #include "project/NotesLibrary.h"
@@ -225,17 +226,6 @@ void TestQuittingOnADeadLinkKeepsWhatWaits() {
          "the waiting changes reach the hub after the next start");
 }
 
-class SilentServer {
- public:
-  explicit SilentServer(pid_t server) : server_(server) { ::kill(server_, SIGSTOP); }
-  ~SilentServer() { ::kill(server_, SIGCONT); }
-  SilentServer(const SilentServer&) = delete;
-  SilentServer& operator=(const SilentServer&) = delete;
-
- private:
-  pid_t server_;
-};
-
 void TestQuittingWithAPushStuckOnASilentHubKeepsToTheBudget() {
   LinkedMachine machine;
   NotesSyncLink::Config config = machine.Config();
@@ -251,7 +241,7 @@ void TestQuittingWithAPushStuckOnASilentHubKeepsToTheBudget() {
   const pid_t server = static_cast<pid_t>(status.has_value() ? status->pid.value_or(0) : 0);
   client.reset();
   Expect(server > 0, "the hub's server pid is known: " + error);
-  const SilentServer silent(server);
+  const StoppedProcess silent(server);
   const CounterDelta sent(util::PerfCounterId::RemoteFramesSent);
   Expect(machine.link->gate().WriteText(machine.notes / "late.md", "text\n").ok, "a save lands here");
   machine.link->PushWaiting();

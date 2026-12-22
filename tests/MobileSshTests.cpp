@@ -49,6 +49,7 @@
 #include "util/PosixFd.h"
 #include "util/TextFileIO.h"
 #include "support/PhoneScreenModel.h"
+#include "support/StoppedProcess.h"
 #include "support/TerminalScreenText.h"
 #include "support/TestPaths.h"
 
@@ -158,25 +159,7 @@ class Sshd {
     }
     return count;
   }
-  class Paused {
-   public:
-    explicit Paused(pid_t pid) : pid_(pid > 0 ? pid : 0) {
-      if (pid_ > 0) {
-        ::kill(pid_, SIGSTOP);
-      }
-    }
-    ~Paused() {
-      if (pid_ > 0) {
-        ::kill(pid_, SIGCONT);
-      }
-    }
-    Paused(const Paused&) = delete;
-    Paused& operator=(const Paused&) = delete;
-
-   private:
-    pid_t pid_;
-  };
-  [[nodiscard]] std::unique_ptr<Paused> Pause() const { return std::make_unique<Paused>(pid_); }
+  [[nodiscard]] std::unique_ptr<StoppedProcess> Pause() const { return std::make_unique<StoppedProcess>(pid_); }
   void DropConnections() const {
     std::vector<std::pair<pid_t, pid_t>> parents;
     for (const fs::directory_entry& entry : fs::directory_iterator("/proc")) {

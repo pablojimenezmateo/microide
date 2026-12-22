@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 #include "support/CounterDelta.h"
 #include "support/MirrorSession.h"
+#include "support/StoppedProcess.h"
 
 #include "project/FileWriteGate.h"
 #include "project/remote/MirrorObjects.h"
@@ -654,6 +655,13 @@ void TestMirrorReconnectToANewServerFlushesTheJournal() {
          "and the file is current, nothing left unsent");
 }
 
+pid_t PidIn(const std::filesystem::path& pid_file) {
+  const std::string text = ReadFile(pid_file);
+  const std::optional<std::int64_t> pid = util::ParseInt64(text.substr(0, text.find('\n')));
+  Expect(pid.has_value() && *pid > 0, [&] { return "the server's pid is known: '" + text + "'"; });
+  return static_cast<pid_t>(*pid);
+}
+
 void TestMirrorAPushWhoseAnswerWasLostIsNotAConflict() {
   MirrorSession session;
   WriteFile(session.host / "a.txt", "one\n");
@@ -663,16 +671,8 @@ void TestMirrorAPushWhoseAnswerWasLostIsNotAConflict() {
   session.client = session.StartServer(pid_file);
   session.connection->Replace(session.client);
   session.Sync();
-  std::string pid_text = ReadFile(pid_file);
-  while (!pid_text.empty() && (pid_text.back() == '\n' || pid_text.back() == ' ')) {
-    pid_text.pop_back();
-  }
-  const std::optional<std::int64_t> pid = util::ParseInt64(pid_text);
-  Expect(pid.has_value() && *pid > 0, "the server's pid is known");
-  if (!pid.has_value() || *pid <= 0) {
-    return;
-  }
-  ::kill(static_cast<pid_t>(*pid), SIGSTOP);
+  const pid_t server = PidIn(pid_file);
+  const StoppedProcess stopped(server);
 
   const std::size_t before = session.client->peer().pending_request_count();
   WriteFile(session.Tree("a.txt"), "two\n");
@@ -682,7 +682,7 @@ void TestMirrorAPushWhoseAnswerWasLostIsNotAConflict() {
          "the push is on the wire");
   session.client->peer().Fail("the link dropped mid-write");
   session.engine->Flush();
-  ::kill(static_cast<pid_t>(*pid), SIGKILL);
+  ::kill(server, SIGKILL);
   WriteFile(session.host / "a.txt", "two\n");
   Expect(session.engine->status().dirty == 1, "unanswered, the save stays in the journal");
 
@@ -910,10 +910,10 @@ void TestMirrorASyncFetchesWhatAnotherOneFailedToFetch() {
   const std::shared_ptr<remote::RemoteServerClient> stuck = session.StartServer(pid_file);
   session.connection->Replace(stuck);
   session.Sync();
-  const pid_t server = static_cast<pid_t>(std::stol(ReadFile(pid_file)));
+  const pid_t server = PidIn(pid_file);
 
   WriteFile(session.host / "shared.txt", "both want it\n");
-  Expect(::kill(server, SIGSTOP) == 0, "the first server stops answering");
+  const StoppedProcess stopped(server);
   session.engine->WatchSink()(HostWrote("shared.txt", "both want it\n"));
   Expect(WaitUntil([&] { return session.engine->StateOf("shared.txt") == ContentState::Absent; },
                    std::chrono::seconds(30)),

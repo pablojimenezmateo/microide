@@ -11,6 +11,7 @@
 #include "workspace/services/RemoteHostService.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "support/SoftwareCanvas.h"
+#include "support/StoppedProcess.h"
 #include "support/TerminalScreenText.h"
 #include "support/TestPaths.h"
 
@@ -495,10 +496,10 @@ void TestAHostTerminalOpeningAtQuitIsRecorded() {
     const std::optional<remote::ServerStatus> status = client->Status(&error);
     const pid_t server = static_cast<pid_t>(status.has_value() ? status->pid.value_or(0) : 0);
     Expect(server > 0, "the host server's pid is known: " + error);
-    ::kill(server, SIGSTOP);
-    std::thread resume([server] {
+    const StoppedProcess stopped(server);
+    std::thread resume([&stopped] {
       std::this_thread::sleep_for(std::chrono::milliseconds(300));
-      ::kill(server, SIGCONT);
+      stopped.Continue();
     });
     Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "term"), "a second terminal");
     TerminalSession& opening = WorkspaceShellTestAccess::TerminalTabSession(shell, 1);
