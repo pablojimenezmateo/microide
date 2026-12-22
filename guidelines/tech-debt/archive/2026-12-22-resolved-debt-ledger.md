@@ -62,3 +62,31 @@ phase's allocations fall to the tab's own work.
 
 Resolved 2026-12-22: `CountReviewedFiles` walks the target's marks once and looks each one up in the
 review's index.
+
+### TD-2026-12-20-479 — two windows on one remote project share its mirror store. [RESOLVED 2026-12-22]
+
+The entry as it last stood:
+
+> The notes link locks its store (`MirrorLock`, `<notes>/.sync/lock`), but a remote
+> project's mirror (`MirrorStore::DefaultDirectory(host, root)`) takes no lock. Two
+> microide windows that open the same remote project each run a `MirrorSyncEngine` over
+> the same `meta/`. Both write the table (`SaveBase`, `AppendDelta`) without
+> coordination: the last table written wins, a delta one appends can be compacted
+> away by the other, and a base one recorded can be replaced by the other's. One
+> engine's start clears `incoming/` and can remove a fetch the other has in flight
+> (the fetch fails and is retried). The host's compare-and-swap keeps the host safe:
+> the losing engine gets a conflict and keeps a conflict copy. The fix decided with
+> the user: the remote-project opener takes the same `MirrorLock`, and a second window
+> is refused with a banner saying the project is open in another microide window.
+
+Resolution: `RemoteProject::Open` takes the mirror's `MirrorLock` (`meta/lock`, an
+`flock` the kernel drops with the process) before it writes or loads anything, and a
+window that finds it held is refused: "it is open in another microide window". Removing
+a mirror takes the same lock. Closing a project used to keep its `RemoteProject` alive,
+marked closed, until the window closed, so the lock would have outlived the tab. Closing
+now hands it to a thread of its own, which lets the mirror go first
+(`RemoteProject::ReleaseMirror`: calls in flight fail, the engine saves its table and
+ends, the lock goes) and only then waits for the ssh session, whose connect can hang
+for as long as its timeouts. A reopen in the same window meanwhile takes the lock over
+(`MirrorHandover`), and its engine loads the table, on its own queue, only after the
+old one has let go.

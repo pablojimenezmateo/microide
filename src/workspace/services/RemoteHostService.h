@@ -22,6 +22,7 @@
 #include "project/remote/MirrorRoutingWriteGate.h"
 #include "project/remote/MirrorSyncEngine.h"
 #include "project/remote/PortBaseline.h"
+#include "project/remote/RemoteProjectCloser.h"
 #include "project/remote/RemoteHostSession.h"
 #include "project/remote/RemoteProtocol.h"
 #include "workspace/TerminalReuse.h"
@@ -46,6 +47,8 @@ class RemoteProject;
 }
 
 namespace microide::workspace {
+
+struct RemoteHostServiceTestAccess;
 
 class RemoteHostService {
  public:
@@ -119,7 +122,7 @@ class RemoteHostService {
   void RouteWrites(const std::filesystem::path& tree, project::FileWriteGate& gate) {
     local_project_write_gate_.Register(tree, gate);
   }
-  void StopRouting(const std::filesystem::path& tree) { local_project_write_gate_.Unregister(tree); }
+  void StopRouting(const std::filesystem::path& tree) { local_project_write_gate_.Unregister(tree)(); }
   [[nodiscard]] project::remote::RemoteHostSession::Config SessionConfig(
       const project::remote::RemoteHostTarget& target);
   [[nodiscard]] std::string SessionSettingsKey() const;
@@ -249,6 +252,8 @@ class RemoteHostService {
   static bool HasMirrorOnDisk(const project::ProjectId& id);
 
  private:
+  friend struct RemoteHostServiceTestAccess;
+
   bool ShowSignInTerminalFor(const project::remote::RemoteHostSession& session);
 
   struct Project {
@@ -259,7 +264,6 @@ class RemoteHostService {
     bool auth_terminal_opened = false;
     bool announced_sync = false;
     bool warned_polling = false;
-    bool closed = false;
     std::vector<std::string> conflict_rows;
     std::vector<std::string> conflicts;
     std::set<std::string, std::less<>> selected_conflicts;
@@ -299,6 +303,8 @@ class RemoteHostService {
   void OnRoamingReview(const std::filesystem::path& tree, const std::optional<std::string>& text);
   bool RoamingEnabled() const;
   std::string machine_name_;
+  project::remote::RemoteHostSession::Config session_defaults_;
+  std::chrono::milliseconds quit_budget_{2000};
   bool StartForward(std::string_view host, std::uint16_t port, std::optional<LoopbackUrl> then_open,
                     std::string owner_root = {}, bool announce = true);
   bool HasOpenProject(std::string_view host, std::string_view host_root) const;
@@ -355,7 +361,8 @@ class RemoteHostService {
   std::string banner_line_;
   std::map<std::filesystem::path, Project> projects_;
   std::set<std::filesystem::path> removing_;
-  std::vector<std::shared_ptr<const platform::ProcessLauncher>> launchers_of_removed_mirrors_;
+  std::vector<std::shared_ptr<const platform::ProcessLauncher>> launchers_of_closed_projects_;
+  project::remote::RemoteProjectCloser closer_;
   std::uint64_t open_generation_ = 0;
   struct RemovableMirrorAnswer {
     std::uint64_t recents_revision = 0;

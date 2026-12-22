@@ -122,7 +122,7 @@ RuleResult CheckRemoteProjectLoadsItsMirrorOnTheEngine(const std::filesystem::pa
                      "loads it on the engine's queue."});
     }
   }
-  if (FindCodeLiteralOccurrences(text, "engine_->LoadStore()").empty()) {
+  if (FindCodeLiteralOccurrences(text, "engine_->LoadStore(").empty()) {
     result.missing_targets.push_back(Violation{
         .path = project,
         .line = 0,

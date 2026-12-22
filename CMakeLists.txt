@@ -504,6 +504,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/remote/MirrorWriteGate.cpp
   src/project/remote/RemoteManifest.cpp
   src/project/remote/RemoteProject.cpp
+  src/project/remote/RemoteProjectCloser.cpp
   src/project/remote/TreeFiles.cpp
   src/project/remote/RemoteWorkspace.cpp
   src/project/remote/RemotePathMap.cpp

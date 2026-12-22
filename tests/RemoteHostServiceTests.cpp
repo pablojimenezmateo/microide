@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
+#include "WorkspaceShellEventHelpers.h"
 #include "platform/AsyncSubprocess.h"
 #include "RemoteServerTestSupport.h"
 #include "TerminalSessionTestAccess.h"
@@ -48,9 +49,18 @@
 #include <netinet/in.h>
 #include <sys/file.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace microide::workspace {
+struct RemoteHostServiceTestAccess {
+  static void SetQuitBudget(RemoteHostService& hosts, std::chrono::milliseconds budget) { hosts.quit_budget_ = budget; }
+  static void WaitForSshWithoutEnd(RemoteHostService& hosts) {
+    hosts.session_defaults_.master_probe_timeout = std::chrono::hours(1);
+    hosts.session_defaults_.master_check_timeout = std::chrono::hours(1);
+    hosts.session_defaults_.master_start_timeout = std::chrono::hours(1);
+  }
+};
 struct AssistServiceTestAccess {
   static void NavigateToLspLocation(AssistService& assist, const LspClient::Location& location) {
     assist.navigation().NavigateToLspLocation(location, lsp_encoding::PositionEncoding::Utf16);
@@ -2038,6 +2048,326 @@ void TestRemoveMirrorDeletesAClosedMirrorAndKeepsUnsentSaves() {
          "a path that is not a mirror is refused by name: " + outcome.error);
 }
 
+void TestARemoteProjectIsOpenInOneWindowAtATime() {
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "app";
+  WriteFile(host_root / "main.c", "int main(void) { return 0; }\n");
+  const std::string target = "dev@fake-windows-" + std::to_string(::getpid());
+  const std::string open = "remote-open " + target + ":" + host_root.string();
+  WorkspaceShell first;
+  PointAtFakeHost(first, host);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(first, open), "the first window opens the project");
+  const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(first);
+  Expect(WaitUntil(
+             [&] {
+               Pump(first);
+               return std::filesystem::exists(mirror / "main.c");
+             },
+             std::chrono::seconds(30), std::chrono::milliseconds(10)),
+         "its mirror fills");
+
+  WorkspaceShell second;
+  PointAtFakeHost(second, host);
+  const std::string_view why = "it is open in another microide window";
+  auto outcome = WorkspaceShellTestAccess::ExecuteControlCommand(second, open);
+  Expect(!outcome.ok && outcome.error.find(why) != std::string::npos,
+         "the second window is refused by name: " + outcome.error);
+  Expect(!WorkspaceShellTestAccess::OpenProjectTabWithLocality(second, mirror, {}),
+         "and by the mirror's path, as recents and a restored session open it");
+  Expect(WhatTheShellSaid(second).find(why) != std::string::npos, "saying why: " + WhatTheShellSaid(second));
+  Expect(!WorkspaceShellTestAccess::RemoteHosts(second).IsRemoteProject(mirror), "it holds no project of it");
+  outcome = WorkspaceShellTestAccess::ExecuteControlCommand(second, "remote-remove-mirror " + mirror.string() + " discard");
+  Expect(outcome.ok, "a removal is taken: " + outcome.error);
+  Expect(WaitUntil(
+             [&] {
+               Pump(second);
+               const auto* row = FindRow(second, "remote.remove-mirror." + mirror.string());
+               return row != nullptr && row->message.find(why) != std::string::npos;
+             },
+             std::chrono::seconds(30), std::chrono::milliseconds(10)),
+         [&] { return "and refused while the first window has the project open: " + WhatTheShellSaid(second); });
+  Expect(ReadFile(mirror / "main.c") == "int main(void) { return 0; }\n", "the first window's mirror is untouched");
+
+  WorkspaceShellTestAccess::CloseProject(first, 0);
+  Expect(WaitUntil(
+             [&] {
+               Pump(first);
+               Pump(second);
+               return WorkspaceShellTestAccess::ExecuteCommandLine(second, open);
+             },
+             std::chrono::seconds(30), std::chrono::milliseconds(20)),
+         [&] { return "closing the project in the first window, still running, lets the second open it: " +
+             WhatTheShellSaid(second); });
+  outcome = WorkspaceShellTestAccess::ExecuteControlCommand(first, open);
+  Expect(!outcome.ok && outcome.error.find(why) != std::string::npos, "now the first is refused: " + outcome.error);
+  RemoveFakeMaster(target);
+}
+
+void ReopenRightAfterClosingWithAnUnsentSave(bool connected) {
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "app";
+  WriteFile(host_root / "main.c", "int x;\n");
+  const std::string target = "dev@fake-reopen-" + std::to_string(::getpid());
+  const std::string open = "remote-open " + target + ":" + host_root.string();
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "the project opens");
+  const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
+  Expect(WaitUntil(
+             [&] {
+               Pump(shell);
+               return std::filesystem::exists(mirror / "main.c") && ReadFile(mirror / "main.c") == "int x;\n";
+             },
+             std::chrono::seconds(30), std::chrono::milliseconds(10)),
+         "its mirror fills");
+  if (!connected) {
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-disconnect"), "disconnect");
+    Expect(WaitUntil(
+               [&] {
+                 Pump(shell);
+                 return WorkspaceShellTestAccess::StatusBarSegmentText(shell, StatusBarSegmentId::Remote)
+                            .find("disconnected") != std::string::npos;
+               },
+               std::chrono::seconds(10), std::chrono::milliseconds(10)),
+           "disconnected");
+  }
+  WorkspaceShellTestAccess::OpenFile(shell, mirror / "main.c");
+  WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
+  WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("// unsent\n");
+  ExpectSavedLocally(shell, 0, "the save succeeds locally");
+  for (int round = 0; round < 3; ++round) {
+    WorkspaceShellTestAccess::CloseProject(shell, 0);
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open),
+           "closed and reopened at once, it is not refused as open elsewhere: " + WhatTheShellSaid(shell));
+  }
+  Expect(WaitUntil(
+             [&] {
+               Pump(shell);
+               return ReadFile(host_root / "main.c") == "// unsent\nint x;\n";
+             },
+             std::chrono::seconds(60), std::chrono::milliseconds(10)),
+         [&] { return "the save reaches the host: '" + ReadFile(host_root / "main.c") + "' " + WhatTheShellSaid(shell); });
+  RemoveFakeMaster(target);
+}
+
+void TestReopeningAProjectRightAfterClosingItKeepsAnUnsentSave() {
+  ReopenRightAfterClosingWithAnUnsentSave(false);
+  ReopenRightAfterClosingWithAnUnsentSave(true);
+}
+
+class PipeNobodyReads {
+ public:
+  explicit PipeNobodyReads(std::filesystem::path path) : path_(std::move(path)) {
+    std::filesystem::remove(path_);
+    Expect(::mkfifo(path_.c_str(), 0600) == 0, "a pipe takes the file's place: " + path_.string());
+  }
+  PipeNobodyReads(const PipeNobodyReads&) = delete;
+  PipeNobodyReads& operator=(const PipeNobodyReads&) = delete;
+  ~PipeNobodyReads() {
+    LetWritersThrough();
+    std::error_code ignored;
+    std::filesystem::remove(path_, ignored);
+  }
+
+  void LetWritersThrough() {
+    if (!reader_.IsValid()) {
+      reader_.Reset(::open(path_.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC));
+    }
+  }
+
+ private:
+  std::filesystem::path path_;
+  util::UniqueFd reader_;
+};
+
+void TestOnlyQuittingWaitsForAHeldTableSaveAndOnlyItsBudget() {
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "app";
+  constexpr int kFiles = 12;
+  for (int i = 0; i < kFiles; ++i) {
+    WriteFile(host_root / ("f" + std::to_string(i) + ".c"), "int x;\n");
+  }
+  const std::string target = "dev@fake-held-save-" + std::to_string(::getpid());
+  const std::string open = "remote-open " + target + ":" + host_root.string();
+  TemporaryDirectory local_project;
+  WriteFile(local_project.path() / "local.txt", "local\n");
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, local_project.path()), "a local project opens");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "the remote project opens");
+  const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
+  Expect(WaitUntil(
+             [&] {
+               Pump(shell);
+               for (int i = 0; i < kFiles; ++i) {
+                 const std::filesystem::path file = mirror / ("f" + std::to_string(i) + ".c");
+                 if (!std::filesystem::exists(file) || ReadFile(file) != "int x;\n") {
+                   return false;
+                 }
+               }
+               return true;
+             },
+             std::chrono::seconds(30), std::chrono::milliseconds(10)),
+         "its mirror fills");
+  WorkspaceShellTestAccess::RemoteHosts(shell).PersistMirrors();
+
+  const std::filesystem::path meta = mirror.parent_path() / "meta";
+  PipeNobodyReads held_save(meta / "state.log");
+  workspace::RemoteHostService& hosts = WorkspaceShellTestAccess::RemoteHosts(shell);
+  const auto quit_gives_up = [&] {
+    workspace::RemoteHostServiceTestAccess::SetQuitBudget(hosts, std::chrono::milliseconds(1));
+    hosts.PersistMirrors();
+    workspace::RemoteHostServiceTestAccess::SetQuitBudget(hosts, std::chrono::hours(1));
+  };
+  WorkspaceShellTestAccess::OpenFile(shell, mirror / "f0.c");
+  WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
+  WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("// held\n");
+  ExpectSavedLocally(shell, 0, "the save succeeds locally");
+  quit_gives_up();
+
+  WorkspaceShellTestAccess::CloseTab(shell, 0);
+  (void)WorkspaceShellTestAccess::SwitchProject(shell, 0);
+  (void)WorkspaceShellTestAccess::SwitchProject(shell, 1);
+  Expect(WorkspaceShellTestAccess::ProjectRoot(shell) == mirror, "the remote project is active again");
+  WorkspaceShellTestAccess::CloseProject(shell, 1);
+  {
+    project::remote::MirrorLock other_window(meta);
+    std::string error;
+    Expect(other_window.Take(&error) == project::remote::MirrorLock::Result::HeldElsewhere,
+           "the closed project still holds its mirror: its save is not done");
+  }
+  quit_gives_up();
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "the reopen is accepted: " + WhatTheShellSaid(shell));
+  WorkspaceShellTestAccess::CloseProject(shell, 1);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open),
+         "the second reopen is accepted: " + WhatTheShellSaid(shell));
+  quit_gives_up();
+  held_save.LetWritersThrough();
+  Expect(WaitUntil(
+             [&] {
+               Pump(shell);
+               return ReadFile(host_root / "f0.c") == "// held\nint x;\n";
+             },
+             std::chrono::seconds(60), std::chrono::milliseconds(10)),
+         [&] { return "once the save ends, the edit is on the host: '" + ReadFile(host_root / "f0.c") + "'"; });
+  RemoveFakeMaster(target);
+}
+
+void TestASaveRightBeforeOrAfterAProjectClosesReachesTheHost() {
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "app";
+  WriteFile(host_root / "main.c", "int x;\n");
+  const std::string target = "dev@fake-save-close-" + std::to_string(::getpid());
+  const std::string open = "remote-open " + target + ":" + host_root.string();
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "the project opens");
+  const std::filesystem::path mirrored = WorkspaceShellTestAccess::ProjectRoot(shell) / "main.c";
+  const auto host_gets = [&](const std::string& text, const std::string& what) {
+    Expect(WaitUntil(
+               [&] {
+                 Pump(shell);
+                 return ReadFile(host_root / "main.c") == text;
+               },
+               std::chrono::seconds(30), std::chrono::milliseconds(10)),
+           [&] { return what + ": '" + ReadFile(host_root / "main.c") + "' " + WhatTheShellSaid(shell); });
+  };
+  Expect(WaitUntil(
+             [&] {
+               Pump(shell);
+               return std::filesystem::exists(mirrored) && ReadFile(mirrored) == "int x;\n";
+             },
+             std::chrono::seconds(30), std::chrono::milliseconds(10)),
+         "its mirror fills");
+  WorkspaceShellTestAccess::OpenFile(shell, mirrored);
+  WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 4);
+  WorkspaceShellTestAccess::ActiveEditor(shell).DeleteForward();
+  WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("y");
+  (void)DispatchEvents(shell, {KeyDownEvent(SDLK_S, SDL_KMOD_CTRL)});
+  WorkspaceShellTestAccess::CloseProject(shell, 0);
+  Expect(ReadFile(mirrored) == "int y;\n", "Ctrl+S and an immediate close still write the file");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "it reopens");
+  host_gets("int y;\n", "a save of the same size right before the close reaches the host");
+
+  WorkspaceShellTestAccess::CloseProject(shell, 0);
+  Expect(project::LocalFileWriteGate().WriteText(mirrored, "int z;\n").ok, "a write lands after the close");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "it reopens again");
+  host_gets("int z;\n", "a write of the same size the closed project never saw reaches it too");
+  RemoveFakeMaster(target);
+}
+
+void TestQuittingRightAfterAProjectClosedWaitsForItsTable() {
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "app";
+  WriteFile(host_root / "main.c", "int x;\n");
+  const std::string target = "dev@fake-quit-close-" + std::to_string(::getpid());
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
+         "the project opens");
+  const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
+  Expect(WaitUntil(
+             [&] {
+               Pump(shell);
+               return std::filesystem::exists(mirror / "main.c");
+             },
+             std::chrono::seconds(30), std::chrono::milliseconds(10)),
+         "its mirror fills");
+  WorkspaceShellTestAccess::CloseProject(shell, 0);
+  workspace::RemoteHostServiceTestAccess::SetQuitBudget(WorkspaceShellTestAccess::RemoteHosts(shell), std::chrono::hours(1));
+  WorkspaceShellTestAccess::RemoteHosts(shell).PersistMirrors();
+  project::remote::MirrorLock lock(mirror.parent_path() / "meta");
+  std::string error;
+  Expect(lock.Take(&error) == project::remote::MirrorLock::Result::Held,
+         "the quit's save returns only once the closed project's engine has saved its table and let go: " + error);
+  RemoveFakeMaster(target);
+}
+
+void TestClosingAProjectWhoseSshHangsFreesItAtOnce() {
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "app";
+  WriteFile(host_root / "main.c", "int x;\n");
+  const std::filesystem::path hold = host.dir.scratch() / "hold";
+  WriteFile(hold, "");
+  const std::filesystem::path held = host.dir.scratch() / "held-ssh";
+  WriteFile(held, "#!/bin/sh\n: > '" + hold.string() + ".waiting'\nwhile [ -e '" + hold.string() +
+                      "' ]; do sleep 0.02; done\nexit 255\n");
+  std::filesystem::permissions(held, std::filesystem::perms::owner_all);
+  const std::string target = "dev@fake-hung-close-" + std::to_string(::getpid());
+  const std::string open = "remote-open " + target + ":" + host_root.string();
+  WorkspaceShell second;
+  PointAtFakeHost(second, host);
+  {
+    WorkspaceShell first;
+    PointAtFakeHost(first, host);
+    Expect(WorkspaceShellTestAccess::SetSettingValueTransient(first, "remote.ssh_command", held.string()),
+           "the first window's ssh hangs");
+    workspace::RemoteHostServiceTestAccess::WaitForSshWithoutEnd(WorkspaceShellTestAccess::RemoteHosts(first));
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(first, open), "the project opens, connecting");
+    Expect(WaitUntil(
+               [&] {
+                 Pump(first);
+                 return std::filesystem::exists(hold.string() + ".waiting");
+               },
+               std::chrono::seconds(30), std::chrono::milliseconds(10)),
+           "its ssh hangs");
+    WorkspaceShellTestAccess::CloseProject(first, 0);
+    const bool opened = WaitUntil([&] { return WorkspaceShellTestAccess::ExecuteCommandLine(second, open); },
+                                  std::chrono::seconds(30), std::chrono::milliseconds(20));
+    std::filesystem::remove(hold);
+    Expect(opened, "a second window opens it while the first's ssh still hangs: " + WhatTheShellSaid(second));
+  }
+  Expect(WaitUntil(
+             [&] {
+               Pump(second);
+               const std::filesystem::path synced = WorkspaceShellTestAccess::ProjectRoot(second) / "main.c";
+               return std::filesystem::exists(synced) && ReadFile(synced) == "int x;\n";
+             },
+             std::chrono::seconds(30), std::chrono::milliseconds(10)),
+         "and it syncs there");
+  RemoveFakeMaster(target);
+}
+
 void TestOpenFolderOnHostEditsTheHostTree() {
   FakeSshHost host;
   const std::filesystem::path host_root = host.home / "src" / "app";
@@ -2925,6 +3255,18 @@ void RegisterRemoteHostServiceTests(std::vector<TestCase>& tests) {
           TestProjectHomeStatusBlockFollowsTheConnection);
   AddTest(tests, "RemoteHostService/RemoveMirrorDimsForAMirrorDeletedOutsideTheEditor",
           TestRemoveMirrorDimsForAMirrorDeletedOutsideTheEditor);
+  AddTest(tests, "RemoteHostService/ARemoteProjectIsOpenInOneWindowAtATime",
+          TestARemoteProjectIsOpenInOneWindowAtATime);
+  AddTest(tests, "RemoteHostService/ReopeningAProjectRightAfterClosingItKeepsAnUnsentSave",
+          TestReopeningAProjectRightAfterClosingItKeepsAnUnsentSave);
+  AddTest(tests, "RemoteHostService/OnlyQuittingWaitsForAHeldTableSaveAndOnlyItsBudget",
+          TestOnlyQuittingWaitsForAHeldTableSaveAndOnlyItsBudget);
+  AddTest(tests, "RemoteHostService/ASaveRightBeforeOrAfterAProjectClosesReachesTheHost",
+          TestASaveRightBeforeOrAfterAProjectClosesReachesTheHost);
+  AddTest(tests, "RemoteHostService/QuittingRightAfterAProjectClosedWaitsForItsTable",
+          TestQuittingRightAfterAProjectClosedWaitsForItsTable);
+  AddTest(tests, "RemoteHostService/ClosingAProjectWhoseSshHangsFreesItAtOnce",
+          TestClosingAProjectWhoseSshHangsFreesItAtOnce);
   AddTest(tests, "RemoteHostService/RemoveMirrorDeletesAClosedMirrorAndKeepsUnsentSaves",
           TestRemoveMirrorDeletesAClosedMirrorAndKeepsUnsentSaves);
   AddTest(tests, "RemoteHostService/OpenFolderOnHostEditsTheHostTree",

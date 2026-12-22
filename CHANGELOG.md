@@ -518,6 +518,11 @@ Quick Open; and a rail badge that no longer covers its icon.
   example, opened this machine's cached copy as a local project: its terminals
   and git commands ran here and nothing they did reached the host.
 
+- **A remote project opens in one window at a time.** Two windows on the same
+  remote project overwrote each other's record of what had synced. The second
+  is now refused and says the project is open in another microide window;
+  closing the project or the window there, or a crash, frees it.
+
 - **Two leftovers no longer stay on screen.** With several cursors, one that
   moved from the end of a wrapped row to the start of the next left its old
   mark behind; and the merge view's More Actions button stayed highlighted

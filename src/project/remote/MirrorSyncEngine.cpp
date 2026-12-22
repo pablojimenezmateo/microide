@@ -175,9 +175,10 @@ MirrorSyncEngine::MirrorSyncEngine(RemoteWorkspace& workspace, MirrorStore& stor
   });
 }
 
-void MirrorSyncEngine::LoadStore() {
+void MirrorSyncEngine::LoadStore(MirrorHandover previous) {
   loading_.store(true, std::memory_order_release);
-  queue_.Post([this]() {
+  queue_.Post([this, previous = std::move(previous)]() {
+    previous.AwaitRelease();
     util::PerformanceTrace::Scope perf_scope("MirrorSyncEngine::LoadStore");
     std::string error;
     std::optional<MirrorStore::Contents> contents = store_.Load(&error);
@@ -193,16 +194,14 @@ void MirrorSyncEngine::LoadStore() {
       }
     }
     store_failed_ = !contents.has_value();
-    bool conflicts = false;
     {
       std::lock_guard lock(mutex_);
       store_.Adopt(contents.has_value() ? std::move(*contents) : MirrorStore::Contents{});
       PublishTallyLocked();
       status_.error = std::move(error);
       status_.state_set_aside = std::move(state_set_aside);
-      conflicts = !store_.conflicts().empty();
     }
-    if (conflicts && options_.policy.settle_conflict) {
+    if (options_.policy.settle_conflict && !store_.conflicts().empty()) {
       queue_.PostLatest("settle", [this]() { SettleConflicts(); });
     }
     loading_.store(false, std::memory_order_release);
@@ -261,15 +260,14 @@ void MirrorSyncEngine::SaveIfUnsaved() {
   }
 }
 
-void MirrorSyncEngine::PersistNow() {
+std::future<void> MirrorSyncEngine::PersistNow() {
   auto saved = std::make_shared<std::promise<void>>();
   std::future<void> done = saved->get_future();
   queue_.PostFront([this, saved]() {
     SaveIfUnsaved();
     saved->set_value();
   });
-  saved.reset();
-  done.wait();
+  return done;
 }
 
 MirrorSyncEngine::~MirrorSyncEngine() {

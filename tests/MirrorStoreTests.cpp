@@ -503,6 +503,22 @@ void TestMirrorLockIsHeldByOneOpenerUntilItCloses() {
   Expect(third.Take(&error) == MirrorLock::Result::HeldElsewhere, "a third is refused while the second holds it");
 }
 
+void TestMirrorLockIsHeldUntilItsLastOwnerReleasesIt() {
+  TemporaryDirectory dir;
+  const std::filesystem::path meta = dir.path() / "meta";
+  std::string error;
+  MirrorLock shared(meta);
+  Expect(shared.Take(&error) == MirrorLock::Result::Held, "the closing project holds the lock: " + error);
+  Expect(shared.Take(&error) == MirrorLock::Result::Held, "the project reopened after it shares it");
+  MirrorLock other(meta);
+  shared.Release();
+  Expect(other.Take(&error) == MirrorLock::Result::HeldElsewhere, "one owner left keeps every other window out");
+  shared.Release();
+  Expect(other.Take(&error) == MirrorLock::Result::Held, "the last one frees it: " + error);
+  shared.Release();
+  Expect(shared.Take(&error) == MirrorLock::Result::HeldElsewhere, "a released lock is taken anew, never assumed");
+}
+
 void TestMirrorLockIsFreeOnceClosedThoughAChildStillHoldsItsDescriptor() {
   TemporaryDirectory dir;
   const std::filesystem::path meta = dir.path() / "meta";
@@ -524,6 +540,8 @@ void TestMirrorLockIsFreeOnceClosedThoughAChildStillHoldsItsDescriptor() {
 
 void RegisterMirrorStoreTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorStore/MirrorLockIsHeldByOneOpenerUntilItCloses", TestMirrorLockIsHeldByOneOpenerUntilItCloses);
+  AddTest(tests, "MirrorStore/MirrorLockIsHeldUntilItsLastOwnerReleasesIt",
+          TestMirrorLockIsHeldUntilItsLastOwnerReleasesIt);
   AddTest(tests, "MirrorStore/MirrorLockIsFreeOnceClosedThoughAChildStillHoldsItsDescriptor",
           TestMirrorLockIsFreeOnceClosedThoughAChildStillHoldsItsDescriptor);
   AddTest(tests, "MirrorStore/AChangeIsAppendedNotRewritten", TestMirrorStoreAChangeIsAppendedNotRewritten);

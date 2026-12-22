@@ -197,7 +197,7 @@ void TestMirrorKeepsEveryReplacedVersionOfAFile() {
   session.engine->ClearHostChanges();
   Expect(session.engine->FileVersions("a.txt").size() == 2, "Clear empties Changed on Host, not the history");
 
-  session.engine->PersistNow();
+  session.engine->PersistNow().wait();
   session.Connect();
   session.Sync();
   versions = session.engine->FileVersions("a.txt");
@@ -660,6 +660,27 @@ pid_t PidIn(const std::filesystem::path& pid_file) {
   const std::optional<std::int64_t> pid = util::ParseInt64(text.substr(0, text.find('\n')));
   Expect(pid.has_value() && *pid > 0, [&] { return "the server's pid is known: '" + text + "'"; });
   return static_cast<pid_t>(*pid);
+}
+
+void TestMirrorAClosedConnectionGivesAQueuedJobNoClient() {
+  MirrorSession session;
+  WriteFile(session.host / "a.txt", "one\n");
+  session.Connect();
+  session.Sync();
+  const std::shared_ptr<remote::RemoteServerClient> before = session.connection->client();
+  session.connection->Close("the project is closed");
+  Expect(before->peer().closed(), "a call under way ends with its client");
+  Expect(session.connection->client() == nullptr, "a closed connection gives no client");
+
+  session.client = session.StartServer();
+  session.connection->Replace(session.client);
+  Expect(session.connection->client() == nullptr && !session.client->peer().closed(),
+         "nor one that connected too late, however healthy");
+  WriteFile(session.Tree("a.txt"), "two\n");
+  session.engine->NotifyLocalWrite("a.txt");
+  session.engine->Flush();
+  Expect(ReadFile(session.host / "a.txt") == "one\n" && session.engine->status().dirty == 1,
+         "a job queued after the close calls nobody, and its save waits for the next open");
 }
 
 void TestMirrorAPushWhoseAnswerWasLostIsNotAConflict() {
@@ -2461,7 +2482,7 @@ void TestMirrorRecordsWatchedPullsBeforeAQuit() {
 
   session.engine->Flush();
   util::ResetPerformanceCounters();
-  session.engine->PersistNow();
+  session.engine->PersistNow().wait();
   Expect(util::ReadPerformanceCounter(util::PerfCounterId::RemoteTreeFlushes) == 0,
          "PersistNow with nothing unrecorded does not flush the tree");
 }
@@ -2778,11 +2799,49 @@ void TestMirrorRoutingSendsAMirrorPathToItsMirrorsGate() {
   Expect(router.ApplyTreeOp(into_mirror).ok && outer.tree_batches == 1,
          "a batch that touches a mirror goes to that mirror's gate");
 
-  router.Unregister(mirror);
+  router.Unregister(mirror)();
   std::filesystem::create_directories(mirror);
   Expect(router.WriteText(mirror / "main.c", "local").ok && ReadFile(mirror / "main.c") == "local" &&
              outer.written.size() == 1,
          "an unregistered mirror is a local path again");
+}
+
+class HeldGate final : public project::FileWriteGate {
+ public:
+  std::promise<void> entered;
+  std::promise<void> let_go;
+  Result WriteText(const std::filesystem::path&, std::string_view, Signature, util::WriteTarget) override {
+    entered.set_value();
+    let_go.get_future().wait();
+    Result result;
+    result.ok = true;
+    return result;
+  }
+  TreeResult ApplyTreeOps(std::span<const TreeOp>) override { return {}; }
+  void DisposeStaged(std::span<const std::filesystem::path>) override {}
+};
+
+void TestMirrorRoutingChangesHandsWithoutWaitingForAWriter() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path mirror = temp_dir.path() / "remote" / "app";
+  HeldGate closing;
+  RecordingGate reopened;
+  project::remote::MirrorRoutingWriteGate router;
+  router.Register(mirror, closing);
+  std::future<bool> writer =
+      std::async(std::launch::async, [&] { return router.WriteText(mirror / "main.c", "x").ok; });
+  closing.entered.get_future().wait();
+
+  project::remote::MirrorRoutingWriteGate::AwaitWriters await_writers = router.Unregister(mirror);
+  router.Register(mirror, reopened);
+  const bool new_gate_writes = router.WriteText(mirror / "b.c", "x").ok && reopened.written.size() == 1;
+  std::future<void> writers_done = std::async(std::launch::async, std::move(await_writers));
+  const bool waited = writers_done.wait_for(std::chrono::milliseconds(200)) == std::future_status::timeout;
+  closing.let_go.set_value();
+  Expect(new_gate_writes, "the reopened project's gate takes the next write meanwhile");
+  Expect(waited, "the old gate is not given up while its writer is in it");
+  Expect(writer.get(), "the write under way finishes through the old gate");
+  writers_done.get();
 }
 
 void TestMirrorAHostChangeDoesNotRewriteTheWholeState() {
@@ -2916,7 +2975,7 @@ void TestMirrorWithAnUnreadableStateSyncsNothingAndKeepsIt() {
   Expect(!status.syncing && !status.synced_once && status.files == 0, "nothing is synced over it");
   Expect(!std::filesystem::exists(session.Tree("a.txt")), "nothing is pulled");
   Expect(!std::filesystem::exists(session.host / "mine.txt"), "nothing is pushed");
-  engine.PersistNow();
+  engine.PersistNow().wait();
   Expect(ReadFile(store.state_path()) == damaged && !std::filesystem::exists(store.meta() / "journal"),
          "and the state stays as it was found, for the user to move aside");
 }
@@ -2943,6 +3002,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorIgnoresAWatchRowOlderThanItsKeepLocal);
   AddTest(tests, "MirrorSyncEngine/ReconnectToANewServerFlushesTheJournal",
           TestMirrorReconnectToANewServerFlushesTheJournal);
+  AddTest(tests, "MirrorSyncEngine/AClosedConnectionGivesAQueuedJobNoClient",
+          TestMirrorAClosedConnectionGivesAQueuedJobNoClient);
   AddTest(tests, "MirrorSyncEngine/APushWhoseAnswerWasLostIsNotAConflict",
           TestMirrorAPushWhoseAnswerWasLostIsNotAConflict);
   AddTest(tests, "MirrorSyncEngine/ParksConflictsAndNeverOverwritesLocalEdits",
@@ -2991,6 +3052,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorASaveThroughAFolderLinkPushesItsRealPath);
   AddTest(tests, "MirrorSyncEngine/MirrorRoutingSendsAMirrorPathToItsMirrorsGate",
           TestMirrorRoutingSendsAMirrorPathToItsMirrorsGate);
+  AddTest(tests, "MirrorSyncEngine/RoutingChangesHandsWithoutWaitingForAWriter",
+          TestMirrorRoutingChangesHandsWithoutWaitingForAWriter);
   AddTest(tests, "MirrorSyncEngine/TreeOpsThroughAFolderLinkReachTheHost",
           TestMirrorTreeOpsThroughAFolderLinkReachTheHost);
   AddTest(tests, "MirrorSyncEngine/ACopiedFolderDoesNotSendAWritersLeftoverToTheHost",

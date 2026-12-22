@@ -11,14 +11,23 @@
 namespace microide::project::remote {
 
 MirrorLock::~MirrorLock() {
-  if (held_) {
+  if (owners_ > 0) {
     ::flock(fd_.Get(), LOCK_UN);
+  }
+}
+
+void MirrorLock::Release() {
+  std::lock_guard lock(mutex_);
+  if (owners_ > 0 && --owners_ == 0) {
+    ::flock(fd_.Get(), LOCK_UN);
+    fd_.Reset();
   }
 }
 
 MirrorLock::Result MirrorLock::Take(std::string* error) {
   std::lock_guard lock(mutex_);
-  if (held_) {
+  if (owners_ > 0) {
+    ++owners_;
     return Result::Held;
   }
   if (!fd_.IsValid()) {
@@ -33,7 +42,7 @@ MirrorLock::Result MirrorLock::Take(std::string* error) {
     }
   }
   if (::flock(fd_.Get(), LOCK_EX | LOCK_NB) == 0) {
-    held_ = true;
+    owners_ = 1;
     return Result::Held;
   }
   if (errno == EWOULDBLOCK) {
