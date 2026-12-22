@@ -288,6 +288,7 @@ std::optional<TextViewport::PreparedSave> TextViewport::PrepareSave(SaveTransfor
   if (document_->path.empty() || read_only_) {
     return std::nullopt;
   }
+  FlushActiveUndoGroup();
   const bool opaque = document_->encoding == TextEncoding::Bytes;
   const bool wants_transform = transforms == SaveTransforms::Apply && !opaque;
   return PreparedSave{
@@ -453,6 +454,7 @@ bool TextViewport::HoldsSameFileContentAs(const TextViewport& other) const {
 
 void TextViewport::AdoptDiskBaselineOf(const TextViewport& other) {
   EnsureDocument();
+  FlushActiveUndoGroup();
   if (other.document_ != nullptr) {
     document_->disk_signature = other.document_->disk_signature;
   }

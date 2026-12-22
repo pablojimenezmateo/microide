@@ -111,6 +111,23 @@ void TestDeletingLinesAtSeveralCaretsKeepsTheCaretInPlace() {
          "the caret is on the line that followed its own, got " + viewport.lines()[viewport.cursor_line()]);
 }
 
+void TestAnUndoneGroupThatWasSavedHalfwayIsUnsaved() {
+  TemporaryDirectory temp;
+  const std::filesystem::path path = temp.path() / "saved.txt";
+  WriteFile(path, "a\n");
+  TextViewport viewport;
+  Expect(viewport.OpenFile(path), "opened");
+  viewport.BeginUndoGroup();
+  viewport.InsertText("xy");
+  std::error_code error;
+  Expect(viewport.Save(microide::project::LocalFileWriteGate(), &error), "saved in the middle of a group");
+  viewport.InsertText("zw");
+  viewport.EndUndoGroup();
+  Expect(viewport.Undo(), "undone");
+  Expect(viewport.dirty() == (viewport.SerializeDocumentText() != ReadFile(path)),
+         "the buffer is clean only when it is what the file holds");
+}
+
 void TestAnEditInOnePaneRereadsTheHighlightingAnotherPaneChanged() {
   TextViewport left;
   left.LoadContent("int a;\nint b;\nint c;\nint d;\n", "/tmp/shared-highlight.cpp");
@@ -1568,6 +1585,8 @@ void RegisterEditorMultiCaretTests(std::vector<TestCase>& tests) {
           TestAnEditInOnePaneRereadsTheHighlightingAnotherPaneChanged);
   AddTest(tests, "EditorMultiCaret/DeletingLinesAtSeveralCaretsKeepsTheCaretInPlace",
           TestDeletingLinesAtSeveralCaretsKeepsTheCaretInPlace);
+  AddTest(tests, "EditorMultiCaret/AnUndoneGroupThatWasSavedHalfwayIsUnsaved",
+          TestAnUndoneGroupThatWasSavedHalfwayIsUnsaved);
 }
 
 }
