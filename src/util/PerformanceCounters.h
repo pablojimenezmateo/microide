@@ -190,6 +190,7 @@ namespace microide::util {
   X(TerminalSnapshotLineRangeIfChangedCopiedCells,                                              \
     "terminal.snapshot_line_range_if_changed_copied_cells")                                     \
   X(TerminalOutputBytesParsed, "terminal.output_bytes_parsed")                                  \
+  X(TerminalUnwrittenInputBytesMoved, "terminal.unwritten_input_bytes_moved")                   \
   X(TerminalTrimScrollbackCalls, "terminal.trim_scrollback_calls")                              \
   X(TerminalTrimScrollbackLines, "terminal.trim_scrollback_lines")                              \
   X(TerminalSessionResizes, "terminal.session_resizes")                                        \

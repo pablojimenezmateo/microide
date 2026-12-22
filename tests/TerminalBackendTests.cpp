@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "support/CounterDelta.h"
 
 #include "platform/HostPlatform.h"
 #include "platform/ShellProcess.h"
@@ -77,7 +78,7 @@ void TestTerminalBackendBufferedWriteReachesDrainingChild() {
          "buffered PTY writes must reach a draining child (round-trip through the write queue)");
 }
 
-void TestTerminalBackendDrainsALargePasteInOnePass() {
+void TestTerminalBackendALargePasteMovesNoMoreThanItsOwnSize() {
   auto backend = CreateTerminalBackend();
   std::mutex mutex;
   std::condition_variable cv;
@@ -88,7 +89,7 @@ void TestTerminalBackendDrainsALargePasteInOnePass() {
     output.append(bytes);
     cv.notify_all();
   };
-  constexpr std::size_t kPasteBytes = 64u << 20;
+  constexpr std::size_t kPasteBytes = 4u << 20;
   const auto result = backend->Start(
       TerminalStartRequest{.command = "stty raw -echo; echo paste-ready; head -c " + std::to_string(kPasteBytes) +
                                       " >/dev/null; echo paste-done",
@@ -103,15 +104,14 @@ void TestTerminalBackendDrainsALargePasteInOnePass() {
     return cv.wait_for(lock, limit, [&] { return output.find(marker) != std::string::npos; });
   };
   Expect(saw("paste-ready", std::chrono::seconds(10)), "the child switches its terminal to raw input");
-  const TimingWindow timing;
+  const CounterDelta moved(util::PerfCounterId::TerminalUnwrittenInputBytesMoved);
   backend->Write(std::string(kPasteBytes, 'x'));
   const bool drained = saw("paste-done", std::chrono::seconds(120));
-  const auto elapsed = timing.Elapsed();
   backend->Stop();
   Expect(drained, "the child reads the whole paste");
-  Expect(timing.Within(elapsed, std::chrono::milliseconds(1000)), [&] {
-    return "a 64 MB paste reaches the child without the unwritten rest moving at every 64 KB written: " +
-           timing.Describe();
+  Expect(moved() <= kPasteBytes, [&] {
+    return "the unwritten rest moves only once half is written, so no more bytes move than were pasted: " +
+           std::to_string(moved()) + " of " + std::to_string(kPasteBytes);
   });
 }
 
@@ -297,7 +297,7 @@ void TestTerminalBackendReportsOutputItHasNotDelivered() {
 void RegisterTerminalBackendTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TerminalBackend/WriteDoesNotBlockOnStuckChild",
           TestTerminalBackendWriteDoesNotBlockOnStuckChild);
-  AddTest(tests, "TerminalBackend/DrainsALargePasteInOnePass", TestTerminalBackendDrainsALargePasteInOnePass);
+  AddTest(tests, "TerminalBackend/ALargePasteMovesNoMoreThanItsOwnSize", TestTerminalBackendALargePasteMovesNoMoreThanItsOwnSize);
   AddTest(tests, "TerminalBackend/BufferedWriteReachesDrainingChild",
           TestTerminalBackendBufferedWriteReachesDrainingChild);
   AddTest(tests, "TerminalBackend/ShellGetsDefaultSigpipe",

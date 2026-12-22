@@ -4,6 +4,7 @@
 #include "platform/OpenFileLimit.h"
 #include "platform/ShellProcess.h"
 #include "platform/TerminalLifeTrace.h"
+#include "util/PerformanceCounters.h"
 
 #include <atomic>
 #include <algorithm>
@@ -423,6 +424,7 @@ class PosixTerminalBackend final : public TerminalBackend {
     } else if (pending_write_offset_ >= (std::size_t{1} << 16) &&
                pending_write_offset_ >= pending_write_.size() - pending_write_offset_) {
       pending_write_.erase(0, pending_write_offset_);
+      util::AddPerformanceCounter(util::PerfCounterId::TerminalUnwrittenInputBytesMoved, pending_write_.size());
       pending_write_offset_ = 0;
     }
   }
