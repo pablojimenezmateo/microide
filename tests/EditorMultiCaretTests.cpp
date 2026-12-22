@@ -143,6 +143,18 @@ void TestDeletingLinesAtSeveralCaretsKeepsTheCaretInPlace() {
          "the caret is on the line that followed its own, got " + viewport.lines()[viewport.cursor_line()]);
 }
 
+void TestReplaceAllKeepsTheCaretsVisualColumn() {
+  TextViewport viewport;
+  viewport.LoadContent("\tab cd\n\tab cd\n", "/tmp/replace-all-tabs.txt");
+  viewport.SetTabSize(4);
+  viewport.MoveCursorTo(0, 6);
+  (void)viewport.ReplaceAllRanges({SelectionRange{{0, 1}, {0, 3}}, SelectionRange{{1, 1}, {1, 3}}}, "xyz");
+  Expect(viewport.cursor_column() == 7, "the caret kept its place");
+  viewport.MoveCursorVertical(1);
+  Expect(viewport.cursor_line() == 1 && viewport.cursor_column() == 7,
+         "and moves straight down, got " + std::to_string(viewport.cursor_column()));
+}
+
 void TestAnUndoneGroupThatWasSavedHalfwayIsUnsaved() {
   TemporaryDirectory temp;
   const std::filesystem::path path = temp.path() / "saved.txt";
@@ -175,6 +187,20 @@ void TestAnEditInOnePaneRereadsTheHighlightingAnotherPaneChanged() {
   left.InsertText("yz");
   Expect(in_comment(right), "a comment opened above the line covers it");
   Expect(in_comment(left), "in the other pane too, which has edited below since");
+}
+
+void TestDeletingOneSelectionKeepsTheOtherCaretsVisualColumn() {
+  TextViewport viewport;
+  viewport.LoadContent("aaaa\tb\ncccccccccccccccc\n", "/tmp/delete-selection-tabs.txt");
+  viewport.SetTabSize(4);
+  viewport.MoveCursorTo(0, 0);
+  viewport.MoveCursorTo(0, 4, true);
+  viewport.SetSecondaryCarets({{0, 6}});
+  Expect(viewport.DeleteSelectedText(), "the selected letters go");
+  viewport.MoveCursorVertical(1);
+  const std::vector<TextPosition> others = viewport.secondary_carets();
+  Expect(others.size() == 1 && others[0] == TextPosition{1, 5},
+         "the other caret moves straight down from where it is now");
 }
 
 void TestMultiCaretSplitBracesAtEveryCaret() {
@@ -1615,10 +1641,14 @@ void RegisterEditorMultiCaretTests(std::vector<TestCase>& tests) {
           TestEveryGroupOfEditsAtSeveralCaretsUndoes);
   AddTest(tests, "EditorMultiCaret/AnEditInOnePaneRereadsTheHighlightingAnotherPaneChanged",
           TestAnEditInOnePaneRereadsTheHighlightingAnotherPaneChanged);
+  AddTest(tests, "EditorMultiCaret/DeletingOneSelectionKeepsTheOtherCaretsVisualColumn",
+          TestDeletingOneSelectionKeepsTheOtherCaretsVisualColumn);
   AddTest(tests, "EditorMultiCaret/AReadOnlyViewRefusesEditsAtSeveralCarets",
           TestAReadOnlyViewRefusesEditsAtSeveralCarets);
   AddTest(tests, "EditorMultiCaret/DeletingLinesAtSeveralCaretsKeepsTheCaretInPlace",
           TestDeletingLinesAtSeveralCaretsKeepsTheCaretInPlace);
+  AddTest(tests, "EditorMultiCaret/ReplaceAllKeepsTheCaretsVisualColumn",
+          TestReplaceAllKeepsTheCaretsVisualColumn);
   AddTest(tests, "EditorMultiCaret/AnUndoneGroupThatWasSavedHalfwayIsUnsaved",
           TestAnUndoneGroupThatWasSavedHalfwayIsUnsaved);
 }

@@ -382,13 +382,11 @@ void TextViewport::CarryCaretsThroughReplacements(const std::vector<SelectionRan
   const TextPosition caret = carry(TextPosition{cursor_line_, cursor_column_});
   cursor_line_ = caret.line;
   cursor_column_ = caret.column;
-  preferred_column_ = caret.column;
   if (selection_anchor_.has_value()) {
     selection_anchor_ = carry(*selection_anchor_);
   }
   for (TextViewportUndoHistory::SecondaryCaret& other : secondary_carets_) {
     other.position = carry(other.position);
-    other.preferred_column = other.position.column;
     if (other.selection_anchor.has_value()) {
       other.selection_anchor = carry(*other.selection_anchor);
     }
@@ -407,6 +405,8 @@ void TextViewport::CommitLineRangeEdit(std::size_t first_changed_line,
   document_->undo_history.ClearRedo();
   RefreshEncoding();
   InvalidateLayoutCaches();
+  preferred_column_ = PreferredColumnForCaret(TextPosition{cursor_line_, cursor_column_});
+  AssignPreferredColumns(secondary_carets_);
   EnsureCursorVisible();
   const ViewState after_state = CaptureViewState();
   PushHistoryEntry(HistoryEntry{
@@ -554,6 +554,7 @@ bool TextViewport::DeleteSelection() {
       caret.selection_anchor = MapPositionThroughEdit(*caret.selection_anchor, *last_applied_edit_);
     }
   }
+  AssignPreferredColumns(others);
   secondary_carets_ = std::move(others);
   DedupeSecondaryCaretsAgainstPrimary();
   return true;
