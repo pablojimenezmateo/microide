@@ -161,8 +161,8 @@ bool TerminalSession::StartArgv(const platform::ProcessLauncher& launcher,
 
   {
     std::scoped_lock lock(mutex_);
-    child_pid_ = result.child_process_id;
-    running_ = result.running;
+    running_ = result.running && backend_ptr->running();
+    child_pid_ = running_ ? result.child_process_id : -1;
     start_failure_ = result.failure;
     if (!result.failure.empty()) {
       AppendOutputLocked("could not open a terminal: " + result.failure);

@@ -1748,7 +1748,7 @@ void TestTerminalSessionUnterminatedEscapeRecovers() {
   std::string output = "A\x1b]0;";
   output.append(20000, 'x');
   TerminalSessionTestAccess::AppendOutput(session, output);
-  TerminalSessionTestAccess::AppendOutput(session, "DONE");
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[0mDONE");
 
   const auto lines = session.SnapshotLines();
   Expect(!lines.empty(), "session should still have a line after a runaway escape");
@@ -2051,6 +2051,34 @@ void TestTerminalSessionIndexPreservesColumn() {
   TerminalSessionTestAccess::AppendOutput(session, "\033E");
   Expect(session.cursor_row() == 2 && session.cursor_column() == 0,
          "NEL (ESC E) must move down and reset the column to 0");
+}
+
+void TestTerminalSessionAnOverlongStringLeavesNothingOnTheScreen() {
+  for (const std::string_view opening : {"\x1bPq", "\x1b]52;c;", "\x1b]1337;File=:", "\x1b_G"}) {
+    for (const std::string_view ending : {"\x1b\\", "\a"}) {
+      microide::terminal::TerminalSession session;
+      TerminalSessionTestAccess::Reset(session, 24, 80);
+      TerminalSessionTestAccess::AppendOutput(
+          session, "A" + std::string(opening) + std::string(20000, 'x') + std::string(ending) + "B");
+      const auto lines = session.SnapshotLines();
+      Expect(lines.size() == 1 && LineText(lines.front()) == "AB",
+             "an image or a long copy stays off the screen, however long: " + LineText(lines.front()).substr(0, 40));
+    }
+  }
+}
+
+void TestTerminalSessionEscapesItDoesNotKnowLeaveNoLetters() {
+  const auto shown = [](std::string_view output) {
+    microide::terminal::TerminalSession session;
+    TerminalSessionTestAccess::Reset(session, 4, 20);
+    TerminalSessionTestAccess::AppendOutput(session, output);
+    return LineText(session.SnapshotLines().front());
+  };
+  Expect(shown("A\x1b%GB") == "AB", "choosing UTF-8 prints nothing");
+  Expect(shown("A\x1b FB") == "AB", "nor does choosing 7-bit controls");
+  Expect(shown("A\x1b#8B") == "AB", "nor the alignment test");
+  Expect(shown("AB\x1b\x1b[2D-") == "-B", "a second ESC starts the sequence again");
+  Expect(shown("AB\r\x1b[1 @") == "AB", "a scroll to the left is not an insertion");
 }
 
 void TestTerminalSessionEscInsideOscRestartsSequence() {
@@ -3398,6 +3426,10 @@ void RegisterTerminalSessionTests(std::vector<TestCase>& tests) {
           TestTerminalSessionMalformedEscapeLeavesPlainText);
   AddTest(tests, "TerminalSession/StringPayloadsDoNotLeakToGrid",
           TestTerminalSessionStringPayloadsDoNotLeakToGrid);
+  AddTest(tests, "TerminalSession/AnOverlongStringLeavesNothingOnTheScreen",
+          TestTerminalSessionAnOverlongStringLeavesNothingOnTheScreen);
+  AddTest(tests, "TerminalSession/EscapesItDoesNotKnowLeaveNoLetters",
+          TestTerminalSessionEscapesItDoesNotKnowLeaveNoLetters);
   AddTest(tests, "TerminalSession/UnterminatedEscapeRecovers",
           TestTerminalSessionUnterminatedEscapeRecovers);
   AddTest(tests, "TerminalSession/OverflowCsiParamDoesNotCrash",

@@ -116,6 +116,9 @@ void TerminalSession::HandleEscapeSequenceLocked(std::string_view sequence) {
     SoftResetLocked();
     return;
   }
+  if (intermediate != '\0' && !(final == 'q' && intermediate == ' ')) {
+    return;
+  }
   const auto count_param = [&params]() {
     return static_cast<std::size_t>(CsiParamOrDefault(params, 0, 1));
   };

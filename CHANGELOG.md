@@ -19,6 +19,10 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **A long image or copy no longer spills onto the terminal.** Escape strings
+  over 16 KB used to print their remainder as text; they are now skipped to
+  their end. Escapes the terminal does not know no longer leave a stray letter.
+
 - **A settings file that cannot be read is no longer replaced by defaults.**
   microide used to start with defaults and then save them over the file, so
   every setting was lost. The same happened to a project's settings, tabs and

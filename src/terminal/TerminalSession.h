@@ -183,7 +183,7 @@ class TerminalSession {
     AfterEscape,
     Csi,
     Osc,
-    CharsetDesignate,
+    Intermediate,
     StringPayload,
   };
 
@@ -194,7 +194,7 @@ class TerminalSession {
   void ConsumeGroundByteLocked(unsigned char byte);
   void ConsumeUtf8ByteLocked(unsigned char byte);
   void ConsumeAfterEscapeByteLocked(unsigned char byte);
-  void ConsumeCharsetDesignateByteLocked(unsigned char byte);
+  void ConsumeIntermediateByteLocked(unsigned char byte);
   void ConsumeCsiByteLocked(unsigned char byte);
   enum class ControlStringByte { Consumed, Reprocess };
   ControlStringByte ConsumeControlStringByteLocked(unsigned char byte);

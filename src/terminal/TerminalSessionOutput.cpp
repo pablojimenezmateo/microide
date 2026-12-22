@@ -125,8 +125,8 @@ void TerminalSession::AppendOutputLocked(std::string_view data) {
       case EscapeMode::AfterEscape:
         ConsumeAfterEscapeByteLocked(byte);
         break;
-      case EscapeMode::CharsetDesignate:
-        ConsumeCharsetDesignateByteLocked(byte);
+      case EscapeMode::Intermediate:
+        ConsumeIntermediateByteLocked(byte);
         break;
       case EscapeMode::Csi:
         ConsumeCsiByteLocked(byte);
@@ -219,6 +219,15 @@ void TerminalSession::ConsumeUtf8ByteLocked(unsigned char byte) {
 }
 
 void TerminalSession::ConsumeAfterEscapeByteLocked(unsigned char byte) {
+  if (byte < 0x20 && !IsCanOrSub(byte)) {
+    ExecuteC0Locked(byte);
+    return;
+  }
+  if (byte >= 0x20 && byte <= 0x2f) {
+    EnterEscapeModeLocked(EscapeMode::Intermediate);
+    escape_sequence_buffer_.push_back(static_cast<char>(byte));
+    return;
+  }
   switch (byte) {
     case '[':
       EnterEscapeModeLocked(EscapeMode::Csi);
@@ -227,16 +236,6 @@ void TerminalSession::ConsumeAfterEscapeByteLocked(unsigned char byte) {
     case ']':
       EnterEscapeModeLocked(EscapeMode::Osc);
       escape_sequence_buffer_.push_back(']');
-      return;
-    case '(':
-    case ')':
-    case '*':
-    case '+':
-    case '-':
-    case '.':
-    case '/':
-      EnterEscapeModeLocked(EscapeMode::CharsetDesignate);
-      escape_sequence_buffer_.push_back(static_cast<char>(byte));
       return;
     case 'P':
     case 'X':
@@ -311,7 +310,7 @@ void TerminalSession::ReverseIndexLocked() {
   }
 }
 
-void TerminalSession::ConsumeCharsetDesignateByteLocked(unsigned char byte) {
+void TerminalSession::ConsumeIntermediateByteLocked(unsigned char byte) {
   if (byte == 0x1b) {
     EnterEscapeModeLocked(EscapeMode::AfterEscape);
     return;
@@ -391,11 +390,14 @@ TerminalSession::ControlStringByte TerminalSession::ConsumeControlStringByteLock
     osc_escape_pending_ = true;
     return ControlStringByte::Consumed;
   }
+  if (!osc) {
+    return ControlStringByte::Consumed;
+  }
   if (escape_sequence_buffer_.size() > kMaxEscapeSequenceLength) {
-    if (osc && std::string_view(escape_sequence_buffer_).starts_with("]52;")) {
-      oversized_osc52_dropped_ = true;
-    }
-    AbandonEscapeSequenceLocked();
+    util::AddPerformanceCounter(util::PerfCounterId::TerminalEscapeSequencesAborted);
+    oversized_osc52_dropped_ =
+        oversized_osc52_dropped_ || std::string_view(escape_sequence_buffer_).starts_with("]52;");
+    EnterEscapeModeLocked(EscapeMode::StringPayload);
     return ControlStringByte::Consumed;
   }
   escape_sequence_buffer_.push_back(static_cast<char>(byte));
