@@ -72,13 +72,12 @@ class CompareInteractionCoordinator {
   void ScrollCompareRows(int delta);
   void ScrollCompareColumns(int delta);
   void MoveMergeSelection(int delta);
- void ApplyMergeChoice(compare::MergeChoice choice);
+  void ApplyMergeChoice(compare::MergeChoice choice);
   void ResetMergeHunk();
   void JumpNextUnresolvedMergeConflict();
   void ToggleMergeBasePane();
   void CopyMergeSideSnippet(bool incoming);
   void MarkMergeResolved();
-  std::optional<bool> RunMergeHeaderAction(ActionId id);
 
  private:
   bool OpenReviewFile(std::size_t index, CompareEntryChange entry);

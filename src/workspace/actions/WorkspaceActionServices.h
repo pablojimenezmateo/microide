@@ -28,6 +28,7 @@ namespace microide::workspace {
 
 class AssistService;
 class DebugService;
+class GitRepositoryService;
 class TerminalPanelService;
 class ThemeService;
 struct TerminalAlertTarget;
@@ -115,10 +116,8 @@ class WorkspaceActionContext {
     std::function<void()> open_buffer_search;
     std::function<void()> refresh_buffer_search;
     std::function<void()> open_buffer_replace;
-    std::function<bool(std::string*)> find_lsp_references;
     std::function<bool(bool, std::string*)> show_call_hierarchy;
-    std::function<bool(const std::string& language, std::string* error)> change_language_mode;
-    std::function<void(std::string seed, editor::SelectionRange symbol)> refine_rename_prompt;
+    std::function<void(const std::string& language)> apply_language_mode;
     std::function<bool(std::string*)> discover_tests_for_active_buffer;
     std::function<bool(const std::vector<std::string>&, std::string*)> run_tests;
     std::function<bool(std::string*)> run_all_discovered_tests;
@@ -131,8 +130,6 @@ class WorkspaceActionContext {
     std::function<ReviewOpenOutcome()> mark_review_checkpoint;
     std::function<editor::FoldingModel*()> ensure_active_folding_model_fresh;
     std::function<bool(const editor::TextViewport&)> replace_active_editor_view;
-    std::function<bool(const std::filesystem::path&, editor::TextViewport&)>
-        open_editor_view_for_path;
     std::function<void(const std::filesystem::path&)> open_file;
     std::function<bool(const std::filesystem::path&)> open_file_in_new_tab;
     std::function<void(std::size_t)> activate_tab;
@@ -152,7 +149,6 @@ class WorkspaceActionContext {
     std::function<void()> request_frame;
     std::function<editor::TextViewport*()> active_editable_viewport;
     std::function<CompareTabState*()> active_compare_tab;
-    std::function<bool(ActionId, std::string*)> run_compare_command;
     std::function<bool(GitRangeVerb)> apply_git_selected_ranges;
     std::function<void(CompareTabState&)> refresh_compare_tab_derived_state;
     std::function<void(CompareTabState&, bool)> sync_compare_selection_from_viewport;
@@ -181,7 +177,10 @@ class WorkspaceActionContext {
     std::function<std::string()> start_debugging;
     std::function<void()> stop_debugging;
     std::function<void()> open_debug_repl_prompt;
-    std::function<void(std::string query)> open_document_symbol_picker;
+    std::function<void(const editor::TextViewport&,
+                       std::function<void(const std::filesystem::path&, const std::string& error,
+                                          std::vector<plugin::PluginHost::DocumentSymbolNode>)>)>
+        query_document_symbols;
     std::function<void(std::string)> open_command_palette;
     std::function<void(ActionId)> edit_breakpoint_modifier_from_menu;
     std::function<void(ActionId)> breakpoint_quick_action_from_menu;
@@ -218,6 +217,7 @@ class WorkspaceActionContext {
     NoteReminderService& note_reminders;
     NotesSyncService& notes_sync;
     PromptSurfaceService& prompt_surfaces;
+    const GitRepositoryService& git_repository;
   };
 
   WorkspaceActionContext(ProjectCatalogState& project_catalog,
@@ -233,6 +233,11 @@ class WorkspaceActionContext {
   NotesService& notes() { return services_.notes; }
   NoteReminderService& note_reminders() { return services_.note_reminders; }
   NotesSyncService& notes_sync() { return services_.notes_sync; }
+  CompareMergeService& compare_merge() { return services_.compare_merge; }
+  CompareTabState* ActiveCompareTab() { return operations_.active_compare_tab(); }
+  MergeTabState* ActiveMergeTab() { return operations_.active_merge_tab(); }
+  project::GitRepositoryState GitState() const;
+  void RequestFrame() { operations_.request_frame(); }
   EditorTabService& editor_tabs() { return services_.editor_tabs; }
 
   void PrepareForAction(ActionSource source);
@@ -404,7 +409,6 @@ class WorkspaceActionContext {
   void MarkBranchFileReviewed();
   void UnmarkBranchFileReviewed();
   void MarkBranchHunkReviewed();
-  bool RunCompareCommand(ActionId id, std::string* error);
   void UnmarkBranchHunkReviewed();
   [[nodiscard]] bool ClearBranchReviewState();
   void EditBranchReviewNote(std::string note_text);

@@ -701,6 +701,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/actions/ActionAvailabilityFacts.cpp
   src/workspace/actions/ActionAvailabilityRules.cpp
   src/workspace/actions/ActionHandler.cpp
+  src/workspace/actions/KeyPressEvents.cpp
   src/workspace/actions/WorkspaceActionAvailability.cpp
   src/workspace/actions/WorkspaceActionServices.cpp
   src/workspace/actions/WorkspaceActionServicesContextFactory.cpp
@@ -730,6 +731,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/actions/WorkspaceEditActionExecutor.cpp
   src/workspace/actions/WorkspaceInputActionExecutor.cpp
   src/workspace/actions/WorkspaceLanguageActionExecutor.cpp
+  src/workspace/actions/WorkspaceMergeActionExecutor.cpp
   src/workspace/coordinators/EditorPointerHit.cpp
   src/workspace/coordinators/SelectionAutoscroll.cpp
   src/workspace/coordinators/SelectionGranularity.cpp

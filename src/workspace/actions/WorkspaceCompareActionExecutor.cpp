@@ -8,6 +8,8 @@
 #include "workspace/WorkspaceCommandParsing.h"
 #include "workspace/actions/ActionTable.h"
 #include "workspace/actions/WorkspaceActionRequests.h"
+#include "workspace/git/CompareTabReview.h"
+#include "workspace/services/CompareMergeService.h"
 
 namespace microide::workspace {
 
@@ -15,6 +17,7 @@ namespace {
 
 using Id = ActionId;
 using Outcome = ActionOutcome;
+using Interactions = CompareInteractionCoordinator;
 
 template <ActionHandler handler>
 Outcome InReview(const ActionCall& call) {
@@ -34,10 +37,40 @@ Outcome ClearReviewState(const ActionCall& call) {
                             "The diff in front is still loading; clear its review once it shows");
 }
 
-Outcome RunCompareCommand(const ActionCall& call) {
-  std::string error;
-  const bool ran = call.context.RunCompareCommand(call.id, &error);
-  return Outcome::HandledIf(ran, error);
+template <Outcome (*handler)(const ActionCall&, const CompareTabState&)>
+Outcome InDiff(const ActionCall& call) {
+  const CompareTabState* diff = call.context.ActiveCompareTab();
+  return diff != nullptr ? handler(call, *diff)
+                         : Outcome::Rejected("Not a diff: open one from the git view, a commit or Compare");
+}
+
+template <void (Interactions::*step)()>
+Outcome DoInDiff(const ActionCall& call, const CompareTabState&) {
+  (call.context.compare_merge().interactions().*step)();
+  return Outcome::Handled();
+}
+
+Outcome CopyChange(const ActionCall& call, const CompareTabState& diff) {
+  return CompareTabSelectedHunkIndex(diff) >= 0 ? DoInDiff<&Interactions::CopyCompareHunkPatch>(call, diff)
+                                                : Outcome::Rejected("No change at the selection to copy");
+}
+
+Outcome CopyFilePatch(const ActionCall& call, const CompareTabState& diff) {
+  return !diff.model.rows.empty() ? DoInDiff<&Interactions::CopyCompareFilePatch>(call, diff)
+                                  : Outcome::Rejected("The diff is empty");
+}
+
+Outcome StepReviewFile(const ActionCall& call, const CompareTabState& diff) {
+  if (diff.review_files.size() < 2) {
+    return Outcome::Rejected("This diff is not part of a review of several files");
+  }
+  call.context.compare_merge().interactions().JumpCompareReviewFile(call.id == Id::CompareNextReviewFile ? 1 : -1);
+  return Outcome::Handled();
+}
+
+Outcome StepChange(const ActionCall& call, const CompareTabState&) {
+  call.context.compare_merge().interactions().JumpCompareHunk(call.id == Id::CompareNextChange ? 1 : -1);
+  return Outcome::Handled();
 }
 
 Outcome SendReviewComments(const ActionCall& call) {
@@ -143,6 +176,16 @@ consteval void AddOpeners(ActionTable<ActionHandler>& table) {
   table.Assign(InProject<OpenReview<&Context::MarkReviewCheckpoint>>, {Id::ReviewCheckpointMark});
 }
 
+consteval void AddDiffActions(ActionTable<ActionHandler>& table) {
+  table.Assign(InDiff<DoInDiff<&Interactions::ToggleCompareIgnoreWhitespace>>, {Id::CompareToggleIgnoreWhitespace});
+  table.Assign(InDiff<DoInDiff<&Interactions::ToggleCompareShowWhitespace>>, {Id::CompareToggleShowWhitespace});
+  table.Assign(InDiff<DoInDiff<&Interactions::CopyComparePath>>, {Id::CompareCopyPath});
+  table.Assign(InDiff<CopyChange>, {Id::CompareCopyHunkPatch});
+  table.Assign(InDiff<CopyFilePatch>, {Id::CompareCopyFilePatch});
+  table.Assign(InDiff<StepReviewFile>, {Id::CompareNextReviewFile, Id::ComparePreviousReviewFile});
+  table.Assign(InDiff<StepChange>, {Id::CompareNextChange, Id::ComparePreviousChange});
+}
+
 constexpr ActionTable<ActionHandler> kHandlers = [] {
   using Context = WorkspaceActionContext;
   ActionTable<ActionHandler> table;
@@ -158,13 +201,7 @@ constexpr ActionTable<ActionHandler> kHandlers = [] {
   table.Assign(InReview<EditReviewNote>, {Id::EditBranchReviewNote});
   table.Assign(ClearReviewState, {Id::ClearBranchReviewState});
   table.Assign(SendReviewComments, {Id::CopyBranchReviewNotes, Id::TerminalInsertBranchReviewNotes});
-  table.Assign(RunCompareCommand,
-               {Id::CompareToggleIgnoreWhitespace, Id::CompareToggleShowWhitespace, Id::CompareCopyHunkPatch,
-                Id::CompareCopyFilePatch, Id::CompareCopyPath, Id::CompareNextReviewFile,
-                Id::ComparePreviousReviewFile, Id::CompareNextChange, Id::ComparePreviousChange,
-                Id::MergeCopyIncoming, Id::MergeCopyCurrent, Id::MergeResetConflict, Id::MergeReload,
-                Id::MergeKeepMyEdits, Id::MergePreviousConflict, Id::MergeNextConflict, Id::MergeNextUnresolved,
-                Id::MergeToggleBase, Id::MergeMarkResolved, Id::MergeOpenResult});
+  AddDiffActions(table);
   return table;
 }();
 

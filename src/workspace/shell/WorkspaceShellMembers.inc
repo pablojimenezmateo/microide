@@ -136,7 +136,6 @@
   };
 
   WorkspaceActionContext& MakeActionContext();
-  bool ActionContextRunCompareCommand(ActionId id, std::string* error);
   SaveAllOutcome ActionContextSaveAllDirtyTabs();
 
   struct TestAccess;

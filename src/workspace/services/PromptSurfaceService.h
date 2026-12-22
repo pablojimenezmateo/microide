@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "workspace/state/WorkspacePromptState.h"
@@ -54,6 +55,10 @@ class PromptSurfaceService {
     std::string title;
     std::string detail;
   };
+  void OpenRenamePrompt(const std::string& name, editor::SelectionRange symbol);
+  bool RenamePromptShown() const;
+  void OfferRenameText(std::string_view opened_with, std::string text);
+  void ShowRenameDetail(std::string detail);
   void RefuseInput(std::string why);
   void OpenReviewCommentPrompt(ReviewCommentPrompt prompt);
   void OpenExternalUrlPrompt(std::string url);

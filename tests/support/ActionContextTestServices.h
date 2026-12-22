@@ -18,6 +18,7 @@
 #include "workspace/coordinators/WorkspaceTextInputCoordinator.h"
 #include "workspace/debug/DebugPaneService.h"
 #include "workspace/debug/DebugService.h"
+#include "workspace/git/GitRepositoryService.h"
 #include "workspace/persistence/SettingsStore.h"
 #include "workspace/persistence/WorkspacePersistenceCoordinator.h"
 #include "workspace/services/AssistService.h"
@@ -86,7 +87,8 @@ struct ActionContextTestServices {
             .notes = notes,
             .note_reminders = note_reminders,
             .notes_sync = notes_sync,
-            .prompt_surfaces = prompt_surfaces};
+            .prompt_surfaces = prompt_surfaces,
+            .git_repository = git_repository};
   }
 
   workspace::WorkspaceTabStripChrome tab_strips;
@@ -103,6 +105,8 @@ struct ActionContextTestServices {
   std::function<workspace::CompareTabState*()> review_active_tab;
   int review_persists = 0;
 
+  project::ProjectBackgroundExecutor background_executor;
+  workspace::GitRepositoryService git_repository{background_executor};
   workspace::AssistService assist;
   workspace::DebugService debug;
   workspace::ShortcutsViewService shortcuts_view;

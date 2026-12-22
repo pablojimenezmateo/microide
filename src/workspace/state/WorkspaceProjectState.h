@@ -1003,6 +1003,12 @@ inline void ClearBottomPanelContent(ProjectWorkspaceState& state) {
 }
 
 std::optional<ActiveEditorBanner> ActiveEditorBannerForTab(const ProjectWorkspaceState& state);
+struct EditorBannerPress {
+  EditorBannerAction action{};
+  std::filesystem::path path;
+};
+std::optional<EditorBannerPress> FindEditorBannerButton(const ProjectWorkspaceState& state, std::string_view label,
+                                                        std::string* error);
 SDL_FRect ActiveEditorBannerStripRect(const ProjectWorkspaceState& state,
                                       const EditorGroupRectsLayout& group_rects);
 void SetEditorBanner(ProjectWorkspaceState& state, EditorBannerState::Kind kind,

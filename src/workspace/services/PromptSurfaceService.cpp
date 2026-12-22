@@ -217,6 +217,32 @@ void PromptSurfaceService::OpenPromptSurface(PromptSurfaceState::Action action,
   operations_.request_frame();
 }
 
+void PromptSurfaceService::OpenRenamePrompt(const std::string& name, editor::SelectionRange symbol) {
+  OpenPromptSurface(PromptSurfaceState::Action::RenameSymbol, PromptSurfaceState::Kind::TextInput, {}, name);
+  prompts_.surface.in_place_anchor = symbol;
+  prompts_.surface.input.SelectAll();
+}
+
+bool PromptSurfaceService::RenamePromptShown() const {
+  return prompts_.surface_visible && prompts_.surface.action == PromptSurfaceState::Action::RenameSymbol;
+}
+
+void PromptSurfaceService::OfferRenameText(std::string_view opened_with, std::string text) {
+  if (!RenamePromptShown() || text.empty() || text == opened_with || prompts_.surface.input.text() != opened_with) {
+    return;
+  }
+  prompts_.surface.input.SetText(text);
+  prompts_.surface.input.SelectAll();
+  operations_.request_frame();
+}
+
+void PromptSurfaceService::ShowRenameDetail(std::string detail) {
+  if (RenamePromptShown()) {
+    prompts_.surface.detail = std::move(detail);
+    operations_.request_frame();
+  }
+}
+
 void PromptSurfaceService::RefuseInput(std::string why) {
   prompts_.surface.refusal = std::move(why);
   prompts_.surface.refused_input = prompts_.surface.input.text();

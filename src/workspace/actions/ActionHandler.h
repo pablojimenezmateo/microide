@@ -79,6 +79,7 @@ ActionHandler GitActionHandler(ActionId id);
 ActionHandler GlobalActionHandler(ActionId id);
 ActionHandler InputActionHandler(ActionId id);
 ActionHandler LanguageActionHandler(ActionId id);
+ActionHandler MergeActionHandler(ActionId id);
 ActionHandler NotesActionHandler(ActionId id);
 ActionHandler ProjectActionHandler(ActionId id);
 ActionHandler RemoteActionHandler(ActionId id);

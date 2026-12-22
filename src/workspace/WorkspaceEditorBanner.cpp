@@ -1,4 +1,5 @@
 #include "workspace/shell/WorkspaceShell.h"
+#include "util/StringUtil.h"
 #include "workspace/CompareInput.h"
 #include "workspace/services/CompareMergeService.h"
 
@@ -109,6 +110,47 @@ std::optional<ActiveEditorBanner> ActiveEditorBannerForTab(const ProjectWorkspac
       return ActiveEditorBanner{.kind = banner.kind, .path = &banner.path, .reason = banner.reason};
     }
   }
+  return std::nullopt;
+}
+
+namespace {
+
+std::string_view WithoutEllipsis(std::string_view text) {
+  for (const std::string_view ellipsis : {std::string_view("\u2026"), std::string_view("...")}) {
+    if (text.ends_with(ellipsis)) {
+      text.remove_suffix(ellipsis.size());
+    }
+  }
+  return text;
+}
+
+const EditorBannerButton* ButtonLabelled(EditorBannerState::Kind kind, std::string_view label) {
+  const std::string wanted = util::ToLowerAscii(WithoutEllipsis(label));
+  for (const EditorBannerButton& button : EditorBannerButtonsFor(kind)) {
+    if (util::EqualsAsciiCaseInsensitive(WithoutEllipsis(button.label), wanted)) {
+      return &button;
+    }
+  }
+  return nullptr;
+}
+
+}
+
+std::optional<EditorBannerPress> FindEditorBannerButton(const ProjectWorkspaceState& state, std::string_view label,
+                                                        std::string* error) {
+  const std::optional<ActiveEditorBanner> tab_banner = ActiveEditorBannerForTab(state);
+  const std::optional<EditorBannerState::Kind> host_banner = HostBannerKind(state.remote_status);
+  if (!tab_banner.has_value() && !host_banner.has_value()) {
+    *error = "no banner is shown";
+    return std::nullopt;
+  }
+  if (const EditorBannerButton* button = tab_banner.has_value() ? ButtonLabelled(tab_banner->kind, label) : nullptr) {
+    return EditorBannerPress{.action = button->action, .path = *tab_banner->path};
+  }
+  if (const EditorBannerButton* button = host_banner.has_value() ? ButtonLabelled(*host_banner, label) : nullptr) {
+    return EditorBannerPress{.action = button->action, .path = state.root};
+  }
+  *error = "the banner has no \"" + std::string(label) + "\" button";
   return std::nullopt;
 }
 

@@ -3,7 +3,7 @@ src/workspace/registries/WorkspaceKeybindingRegistry.cpp	BuiltinKeybindingSpecs	
 src/workspace/registries/WorkspaceSettingsRegistry.cpp	BuiltinSettingSpecs	1350	table
 src/editor/EditorViewRenderer.cpp	EditorViewRenderer::RunRows	666
 src/workspace/registries/WorkspaceCommandRegistry.cpp	WorkspaceCommandSpecs	585	table
-src/workspace/actions/WorkspaceActionServicesContextFactory.cpp	WorkspaceShell::MakeActionContext	558
+src/workspace/actions/WorkspaceActionServicesContextFactory.cpp	WorkspaceShell::MakeActionContext	388
 src/workspace/render/WorkspaceShellRenderMerge.cpp	WorkspaceShell::RenderMergeSurface	349
 src/workspace/registries/WorkspaceMenuRegistry.cpp	WorkspaceMenuSpecs	321
 src/compare/CompareModel.cpp	BuildCompareModelProfiledInto	302

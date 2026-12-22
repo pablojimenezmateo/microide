@@ -5,6 +5,7 @@
 #include "workspace/actions/WorkspaceActionServices.h"
 #include "workspace/services/PromptSurfaceService.h"
 
+#include "workspace/git/GitRepositoryService.h"
 #include "workspace/services/AssistService.h"
 #include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesService.h"
@@ -1001,12 +1002,12 @@ std::string WorkspaceActionContext::OpenGitCommitWorkflow() {
              : "Commit is unavailable";
 }
 
-bool WorkspaceActionContext::FindLspReferences(std::string* error_message) {
-  return operations_.find_lsp_references(error_message);
+project::GitRepositoryState WorkspaceActionContext::GitState() const {
+  return services_.git_repository.CurrentState();
 }
 
-bool WorkspaceActionContext::ChangeLanguageMode(const std::string& language, std::string* error) {
-  return operations_.change_language_mode && operations_.change_language_mode(language, error);
+bool WorkspaceActionContext::FindLspReferences(std::string* error_message) {
+  return services_.assist.navigation().FindReferences(error_message);
 }
 
 void WorkspaceActionContext::OpenWorkspaceSymbolPicker(std::string query) {
@@ -1381,14 +1382,6 @@ void WorkspaceActionContext::UnmarkBranchFileReviewed() {
   services_.compare_review.SetActiveFileReviewed(false);
 }
 
-bool WorkspaceActionContext::RunCompareCommand(ActionId id, std::string* error) {
-  if (!operations_.run_compare_command) {
-    *error = "Diff commands are not available here";
-    return false;
-  }
-  return operations_.run_compare_command(id, error);
-}
-
 void WorkspaceActionContext::MarkBranchHunkReviewed() {
   services_.compare_review.SetSelectedHunkReviewed(true);
 }
@@ -1590,7 +1583,7 @@ bool WorkspaceActionContext::SplitEditorGroup(EditorSplitOrientation orientation
   }
   const bool open_path = !path.empty();
   editor::TextViewport opened_view;
-  if (open_path && !operations_.open_editor_view_for_path(path, opened_view)) {
+  if (open_path && !services_.editor_tabs.OpenEditorViewForPath(path, opened_view)) {
     return util::Fail(error_message, "Failed to open file: " + path.string());
   }
   if (!services_.editor_tabs.SplitEditorGroup(orientation)) {

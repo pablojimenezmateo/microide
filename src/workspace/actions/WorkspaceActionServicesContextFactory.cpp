@@ -4,6 +4,7 @@
 
 #include "workspace/services/TerminalPanelService.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <iterator>
 #include <optional>
@@ -16,6 +17,7 @@
 #include "workspace/git/MergeResolverContext.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/git/GitSidebarCommandCenter.h"
+#include "workspace/actions/KeyPressEvents.h"
 #include "workspace/actions/WorkspaceActionServices.h"
 #include "workspace/SettingFlags.h"
 #include "workspace/WorkspaceCommandParsing.h"
@@ -36,6 +38,17 @@
 #include "util/InvokeIfSet.h"
 
 namespace microide::workspace {
+
+namespace {
+
+QuickPickState::View ViewToReturnTo(const editor::TextViewport& viewport) {
+  return {.path = viewport.path(),
+          .line = viewport.cursor_line(),
+          .column = viewport.cursor_column(),
+          .scroll = viewport.scroll_line()};
+}
+
+}
 
 bool WorkspaceActionContext::PluginRuntimeEnabled() const {
   return services_.plugins.enabled();
@@ -165,7 +178,41 @@ void WorkspaceActionContext::OpenColorThemePicker() {
 }
 
 void WorkspaceActionContext::OpenDocumentSymbolPicker(std::string query) {
-  util::InvokeIfSet(operations_.open_document_symbol_picker, std::move(query));
+  const editor::TextViewport* viewport = services_.editor_tabs.ActiveEditorViewport();
+  if (viewport == nullptr || viewport->path().empty()) {
+    return;
+  }
+  services_.quick_pick.Open(QuickPickService::DocumentSymbolsLoading(ViewToReturnTo(*viewport), query));
+  operations_.query_document_symbols(
+      *viewport, [this](const std::filesystem::path& path, const std::string&,
+                        std::vector<plugin::PluginHost::DocumentSymbolNode> symbols) {
+        const QuickPickState& pick = state_.overlay.workflow.quick_pick;
+        if (pick.revert_view.has_value() && pick.revert_view->path == path) {
+          (void)services_.quick_pick.DeliverItems(QuickPickKind::DocumentSymbol,
+                                                  QuickPickService::DocumentSymbolItems(symbols));
+        }
+      });
+}
+
+bool WorkspaceActionContext::ChangeLanguageMode(const std::string& language, std::string* error) {
+  namespace syntax = editor::runtime_syntax;
+  const editor::TextViewport* viewport = services_.editor_tabs.ActiveEditorViewport();
+  if (viewport == nullptr) {
+    return false;
+  }
+  const std::vector<std::string> languages = syntax::FiletypeNames();
+  if (language.empty()) {
+    services_.quick_pick.Open(QuickPickService::LanguageModes(languages, viewport->language_override(),
+                                                              syntax::DetectFiletype(viewport->path())));
+    return true;
+  }
+  const bool detected = language == "auto";
+  if (!detected && language != syntax::kPlainTextFiletype && std::ranges::find(languages, language) == languages.end()) {
+    *error = "No such language: " + language;
+    return false;
+  }
+  operations_.apply_language_mode(detected ? std::string() : language);
+  return true;
 }
 
 void WorkspaceActionContext::OpenCommandPalette(std::string seed) {
@@ -177,14 +224,8 @@ bool WorkspaceActionContext::OpenGoToLinePicker(std::string_view spec) {
   if (viewport == nullptr) {
     return false;
   }
-  services_.quick_pick.Open(QuickPickService::GoToLine(
-      QuickPickState::View{
-          .path = viewport->path(),
-          .line = viewport->cursor_line(),
-          .column = viewport->cursor_column(),
-          .scroll = viewport->scroll_line(),
-      },
-      viewport->lines().size(), spec));
+  services_.quick_pick.Open(
+      QuickPickService::GoToLine(ViewToReturnTo(*viewport), viewport->lines().size(), spec));
   return true;
 }
 
@@ -200,13 +241,19 @@ void WorkspaceActionContext::OpenRemoteHostPrompt() {
 }
 
 void WorkspaceActionContext::OpenRenameSymbolPrompt() {
-  if (!operations_.open_prompt_surface) {
-    return;
-  }
-  CaretSymbol symbol = services_.assist.refactor().SymbolAtCursor();
-  operations_.open_prompt_surface(PromptSurfaceState::Action::RenameSymbol,
-                                  PromptSurfaceState::Kind::TextInput, std::filesystem::path{}, symbol.name);
-  util::InvokeIfSet(operations_.refine_rename_prompt, std::move(symbol.name), symbol.range);
+  const CaretSymbol symbol = services_.assist.refactor().SymbolAtCursor();
+  PromptSurfaceService& prompts = services_.prompt_surfaces;
+  prompts.OpenRenamePrompt(symbol.name, symbol.range);
+  services_.assist.refactor().PrepareRenameForCursor(
+      [this, &prompts, name = symbol.name](bool can_rename, std::string placeholder) {
+        if (can_rename) {
+          prompts.OfferRenameText(name, std::move(placeholder));
+        } else if (prompts.RenamePromptShown()) {
+          prompts.DismissPromptSurface(true);
+          state_.panel.feedback.text = "You cannot rename this element";
+        }
+      },
+      [&prompts](RenameReach reach) { prompts.ShowRenameDetail(RenameReachText(reach)); });
 }
 
 void WorkspaceActionContext::EditBreakpointModifierFromMenu(ActionId id) {
@@ -344,6 +391,7 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
           .note_reminders = *glue_->note_reminders,
           .notes_sync = *glue_->notes_sync,
           .prompt_surfaces = MakePromptSurfaceService(),
+          .git_repository = git_repository_service_,
       },
       WorkspaceActionContext::Operations{
           .reject_action =
@@ -460,10 +508,6 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
           .open_buffer_search = [this]() { OpenBufferSearch(); },
           .refresh_buffer_search = [this]() { RefreshBufferSearch(); },
           .open_buffer_replace = [this]() { OpenBufferReplace(); },
-          .find_lsp_references =
-              [this](std::string* error_message) {
-                return assist_service_.navigation().FindReferences(error_message);
-              },
           .show_call_hierarchy =
               [this, show_results_channel](bool incoming, std::string* error_message) {
                 const bool ok = assist_service_.navigation().ShowCallHierarchy(incoming, error_message);
@@ -472,64 +516,7 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
                 }
                 return ok;
               },
-          .change_language_mode =
-              [this](const std::string& language, std::string* error) {
-                editor::TextViewport* viewport = ActiveEditorViewport();
-                if (viewport == nullptr) {
-                  return false;
-                }
-                std::vector<std::string> languages = editor::runtime_syntax::FiletypeNames();
-                if (language.empty()) {
-                  quick_pick_service_.Open(QuickPickService::LanguageModes(
-                      languages, viewport->language_override(),
-                      editor::runtime_syntax::DetectFiletype(viewport->path())));
-                  return true;
-                }
-                const std::string value = language == "auto" ? std::string() : language;
-                if (!value.empty() && value != editor::runtime_syntax::kPlainTextFiletype &&
-                    std::find(languages.begin(), languages.end(), value) == languages.end()) {
-                  *error = "No such language: " + language;
-                  return false;
-                }
-                ApplyLanguageModeToActiveEditor(value);
-                return true;
-              },
-          .refine_rename_prompt =
-              [this](std::string original_seed, editor::SelectionRange symbol) {
-                context_.prompts.surface.in_place_anchor = symbol;
-                context_.prompts.surface.input.SelectAll();
-                const auto rename_prompt_open = [this] {
-                  return context_.prompts.surface_visible &&
-                         context_.prompts.surface.action == PromptSurfaceState::Action::RenameSymbol;
-                };
-                assist_service_.refactor().PrepareRenameForCursor(
-                    [this, rename_prompt_open, original_seed = std::move(original_seed)](
-                        bool can_rename, std::string placeholder) {
-                      if (!rename_prompt_open()) {
-                        return;
-                      }
-                      if (!can_rename) {
-                        DismissPromptSurface(true);
-                        context_.current_project_state.panel.feedback.text =
-                            "You cannot rename this element";
-                        RequestPreparedFrame();
-                        return;
-                      }
-                      if (!placeholder.empty() && placeholder != original_seed &&
-                          context_.prompts.surface.input.text() == original_seed) {
-                        context_.prompts.surface.input.SetText(placeholder);
-                        context_.prompts.surface.input.SelectAll();
-                        RequestPreparedFrame();
-                      }
-                    },
-                    [this, rename_prompt_open](RenameReach reach) {
-                      if (!rename_prompt_open()) {
-                        return;
-                      }
-                      context_.prompts.surface.detail = RenameReachText(reach);
-                      RequestPreparedFrame();
-                    });
-              },
+          .apply_language_mode = [this](const std::string& language) { ApplyLanguageModeToActiveEditor(language); },
           .discover_tests_for_active_buffer =
               [this](std::string* error_message) { return DiscoverTestsForActiveBuffer(error_message); },
           .run_tests = [this](const std::vector<std::string>& test_ids,
@@ -545,10 +532,6 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
           .ensure_active_folding_model_fresh = [this]() { return EnsureActiveFoldingModelFresh(); },
           .replace_active_editor_view =
               [this](const editor::TextViewport& viewport) { return ReplaceActiveEditorView(viewport); },
-          .open_editor_view_for_path =
-              [this](const std::filesystem::path& path, editor::TextViewport& view) {
-                return MakeEditorTabService().OpenEditorViewForPath(path, view);
-              },
           .open_file = [this](const std::filesystem::path& path) { OpenFile(path); },
           .open_file_in_new_tab = [this](const std::filesystem::path& path) { return OpenFileInNewTab(path); },
           .activate_tab = [this](std::size_t index) { ActivateTab(index); },
@@ -567,7 +550,6 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
                 }
                 RefreshOpenCompareTabsForPath(path);
                 DismissEditorBannerForPath(context_.current_project_state, path);
-                RequestPreparedFrame();
                 RequestPreparedFrame();
                 return true;
               },
@@ -594,8 +576,6 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
           .request_frame = [this]() { RequestPreparedFrame(); },
           .active_editable_viewport = [this]() { return ActiveEditableViewport(); },
           .active_compare_tab = [this]() { return ActiveCompareTab(); },
-          .run_compare_command = [this](ActionId id,
-                                        std::string* error) { return ActionContextRunCompareCommand(id, error); },
           .apply_git_selected_ranges =
               [this](GitRangeVerb verb) {
                 const CompareTabState* compare_tab = ActiveCompareTab();
@@ -632,65 +612,8 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
                 RequestActiveEditableChangeRedraw(before_lines, after_lines);
               },
           .selection_text_with_context = [this]() { return SelectionTextWithContext(); },
-          .press_key =
-              [dispatch_injected](SDL_Keycode key, SDL_Keymod modifiers) {
-                struct HeldModifier {
-                  SDL_Keymod mask;
-                  SDL_Keycode key;
-                };
-                static constexpr HeldModifier kHeldModifiers[] = {
-                    {SDL_KMOD_CTRL, SDLK_LCTRL},
-                    {SDL_KMOD_SHIFT, SDLK_LSHIFT},
-                    {SDL_KMOD_ALT, SDLK_LALT},
-                    {SDL_KMOD_GUI, SDLK_LGUI},
-                };
-                const auto modifier_event = [&](const HeldModifier& held, bool down, SDL_Keymod held_mods) {
-                  SDL_Event modifier{};
-                  modifier.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
-                  modifier.key.key = held.key;
-                  modifier.key.mod = held_mods;
-                  modifier.key.scancode = SDL_GetScancodeFromKey(held.key, nullptr);
-                  modifier.key.down = down;
-                  dispatch_injected(modifier);
-                };
-                SDL_Keymod held_mods = SDL_KMOD_NONE;
-                for (const HeldModifier& held : kHeldModifiers) {
-                  if ((modifiers & held.mask) != 0) {
-                    held_mods = static_cast<SDL_Keymod>(held_mods | (modifiers & held.mask));
-                    modifier_event(held, true, held_mods);
-                  }
-                }
-                SDL_Event event{};
-                event.type = SDL_EVENT_KEY_DOWN;
-                event.key.key = key;
-                event.key.mod = modifiers;
-                event.key.scancode = SDL_GetScancodeFromKey(key, nullptr);
-                event.key.down = true;
-                dispatch_injected(event);
-                const bool chorded = (modifiers & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) != 0;
-                if (!chorded) {
-                  const SDL_Keycode typed =
-                      (modifiers & SDL_KMOD_SHIFT) != 0
-                          ? SDL_GetKeyFromScancode(event.key.scancode, SDL_KMOD_SHIFT, false)
-                          : key;
-                  if (typed >= 0x20 && typed < 0x7F) {
-                    const char text[2] = {static_cast<char>(typed), '\0'};
-                    SDL_Event text_event{};
-                    text_event.type = SDL_EVENT_TEXT_INPUT;
-                    text_event.text.text = text;
-                    dispatch_injected(text_event);
-                  }
-                }
-                event.type = SDL_EVENT_KEY_UP;
-                event.key.down = false;
-                dispatch_injected(event);
-                for (auto held = std::rbegin(kHeldModifiers); held != std::rend(kHeldModifiers); ++held) {
-                  if ((modifiers & held->mask) != 0) {
-                    held_mods = static_cast<SDL_Keymod>(held_mods & ~(modifiers & held->mask));
-                    modifier_event(*held, false, held_mods);
-                  }
-                }
-              },
+          .press_key = [dispatch_injected](SDL_Keycode key,
+                                           SDL_Keymod modifiers) { DispatchKeyPress(key, modifiers, dispatch_injected); },
           .inject_input_event =
               [this, dispatch_injected](const SDL_Event& event, SDL_Keymod modifiers) {
                 SDL_Keymod& held = context_.interaction_state.key_modifiers;
@@ -732,39 +655,13 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
           .note_layout_inputs_changed = [this]() { NoteLayoutInputsChanged(); },
           .activate_editor_banner =
               [this](std::string_view label, std::string* error) {
-                const ProjectWorkspaceState& state = context_.current_project_state;
-                const std::optional<ActiveEditorBanner> tab_banner = ActiveEditorBannerForTab(state);
-                const std::optional<EditorBannerState::Kind> host_banner = HostBannerKind(state.remote_status);
-                if (!tab_banner.has_value() && !host_banner.has_value()) {
-                  *error = "no banner is shown";
-                  return false;
+                const std::optional<EditorBannerPress> press =
+                    FindEditorBannerButton(context_.current_project_state, label, error);
+                if (press.has_value()) {
+                  ActivateEditorBannerAction(press->action, press->path);
+                  RequestPreparedFrame();
                 }
-                const auto bare = [](std::string_view text) {
-                  for (const std::string_view ellipsis : {std::string_view("\u2026"),
-                                                          std::string_view("...")}) {
-                    if (text.ends_with(ellipsis)) {
-                      text.remove_suffix(ellipsis.size());
-                    }
-                  }
-                  return text;
-                };
-                const std::string wanted = util::ToLowerAscii(bare(label));
-                const auto press = [&](EditorBannerState::Kind kind, const std::filesystem::path& path) {
-                  for (const EditorBannerButton& button : EditorBannerButtonsFor(kind)) {
-                    if (util::EqualsAsciiCaseInsensitive(bare(button.label), wanted)) {
-                      ActivateEditorBannerAction(button.action, path);
-                      RequestPreparedFrame();
-                      return true;
-                    }
-                  }
-                  return false;
-                };
-                if ((tab_banner.has_value() && press(tab_banner->kind, std::filesystem::path(*tab_banner->path))) ||
-                    (host_banner.has_value() && press(*host_banner, state.root))) {
-                  return true;
-                }
-                *error = "the banner has no \"" + std::string(label) + "\" button";
-                return false;
+                return press.has_value();
               },
           .show_output_channel =
               [this](std::string_view channel_id) {
@@ -794,29 +691,9 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
           .start_debugging = [this]() { return StartDebuggingWithDefaultConfig(); },
           .stop_debugging = [this]() { StopDebugging(); },
           .open_debug_repl_prompt = [this]() { OpenDebugReplPrompt(); },
-          .open_document_symbol_picker =
-              [this](std::string query) {
-                const editor::TextViewport* viewport = ActiveEditorViewport();
-                if (viewport == nullptr || viewport->path().empty()) {
-                  return;
-                }
-                quick_pick_service_.Open(QuickPickService::DocumentSymbolsLoading(
-                    QuickPickState::View{
-                        .path = viewport->path(),
-                        .line = viewport->cursor_line(),
-                        .column = viewport->cursor_column(),
-                        .scroll = viewport->scroll_line(),
-                    },
-                    query));
-                QueryDocumentSymbols(*viewport, "picker", [this](const std::filesystem::path& path, const std::string&,
-                                                       std::vector<plugin::PluginHost::DocumentSymbolNode> symbols) {
-                  const QuickPickState& pick = context_.current_project_state.overlay.workflow.quick_pick;
-                  if (!pick.revert_view.has_value() || pick.revert_view->path != path) {
-                    return;
-                  }
-                  (void)quick_pick_service_.DeliverItems(QuickPickKind::DocumentSymbol,
-                                                         QuickPickService::DocumentSymbolItems(symbols));
-                });
+          .query_document_symbols =
+              [this](const editor::TextViewport& viewport, DocumentSymbolsReady ready) {
+                QueryDocumentSymbols(viewport, "picker", std::move(ready));
               },
           .open_command_palette = [this](std::string seed) { OpenCommandPalette(std::move(seed)); },
           .edit_breakpoint_modifier_from_menu = [this](ActionId id) { EditBreakpointModifierFromMenu(id); },
@@ -834,110 +711,6 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
               },
       });
   return *glue_->action_context;
-}
-
-bool WorkspaceShell::ActionContextRunCompareCommand(ActionId id, std::string* error) {
-  if (const std::optional<bool> ran = MakeCompareMergeService().interactions().RunMergeHeaderAction(id);
-      ran.has_value()) {
-    if (!*ran) {
-      *error = "Not a merge: open one from the git view's conflicts";
-    }
-    return *ran;
-  }
-  if (id == ActionId::MergeReload || id == ActionId::MergeKeepMyEdits) {
-    const MergeTabState* merge = ActiveMergeTab();
-    if (merge == nullptr) {
-      *error = "Not a merge: open one from the git view's conflicts";
-      return false;
-    }
-    if (id == ActionId::MergeKeepMyEdits ? !merge->external_result_stale
-                                         : !merge->index_stale && !merge->external_result_stale) {
-      *error = id == ActionId::MergeKeepMyEdits ? "The merge result has not changed on disk"
-                                                : "The merge is up to date";
-      return false;
-    }
-    if (const std::optional<MergeIndexConflict> current =
-            id == ActionId::MergeReload && merge->follows_index
-                ? IndexConflictOf(git_repository_service_.CurrentState(), context_.current_project_state.root,
-                                  merge->output_path)
-                : std::nullopt;
-        current.has_value() && !current->conflicted) {
-      *error = merge->output_path.filename().string() + " is no longer in conflict; close this merge";
-      return false;
-    }
-    DiffTabCoordinator& tabs = MakeCompareMergeService().diff_tabs();
-    if (id == ActionId::MergeKeepMyEdits) {
-      tabs.KeepActiveMergeEdits();
-    } else if (!tabs.ReloadActiveMerge()) {
-      *error = "Could not reload the merge";
-      return false;
-    }
-    RequestPreparedFrame();
-    return true;
-  }
-  if (id == ActionId::MergeCopyIncoming || id == ActionId::MergeCopyCurrent || id == ActionId::MergeResetConflict) {
-    const MergeTabState* merge = ActiveMergeTab();
-    if (merge == nullptr) {
-      *error = "Not a merge: open one from the git view's conflicts";
-      return false;
-    }
-    if (merge->conflicts.empty()) {
-      *error = id == ActionId::MergeResetConflict ? "No conflict to reset" : "No conflict to copy";
-      return false;
-    }
-    if (id == ActionId::MergeResetConflict) {
-      MakeCompareMergeService().interactions().ResetMergeHunk();
-    } else {
-      MakeCompareMergeService().interactions().CopyMergeSideSnippet(id == ActionId::MergeCopyIncoming);
-    }
-    return true;
-  }
-  const CompareTabState* tab = ActiveCompareTab();
-  if (tab == nullptr) {
-    *error = "Not a diff: open one from the git view, a commit or Compare";
-    return false;
-  }
-  CompareInteractionCoordinator& compare = MakeCompareMergeService().interactions();
-  switch (id) {
-    case ActionId::CompareToggleIgnoreWhitespace:
-      compare.ToggleCompareIgnoreWhitespace();
-      return true;
-    case ActionId::CompareToggleShowWhitespace:
-      compare.ToggleCompareShowWhitespace();
-      return true;
-    case ActionId::CompareCopyHunkPatch:
-      if (CompareTabSelectedHunkIndex(*tab) < 0) {
-        *error = "No change at the selection to copy";
-        return false;
-      }
-      compare.CopyCompareHunkPatch();
-      return true;
-    case ActionId::CompareCopyFilePatch:
-      if (tab->model.rows.empty()) {
-        *error = "The diff is empty";
-        return false;
-      }
-      compare.CopyCompareFilePatch();
-      return true;
-    case ActionId::CompareCopyPath:
-      compare.CopyComparePath();
-      return true;
-    case ActionId::CompareNextReviewFile:
-    case ActionId::ComparePreviousReviewFile:
-      if (tab->review_files.size() < 2) {
-        *error = "This diff is not part of a review of several files";
-        return false;
-      }
-      compare.JumpCompareReviewFile(id == ActionId::CompareNextReviewFile ? 1 : -1);
-      return true;
-    case ActionId::CompareNextChange:
-    case ActionId::ComparePreviousChange:
-      JumpCompareHunk(id == ActionId::CompareNextChange ? 1 : -1);
-      return true;
-    default:
-      *error = "Not a diff command";
-      return false;
-  }
 }
 
 SaveAllOutcome WorkspaceShell::ActionContextSaveAllDirtyTabs() {

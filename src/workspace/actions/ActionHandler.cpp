@@ -16,6 +16,7 @@ constexpr ActionHandlerLookup kFamilies[] = {
     GlobalActionHandler,
     InputActionHandler,
     LanguageActionHandler,
+    MergeActionHandler,
     NotesActionHandler,
     ProjectActionHandler,
     RemoteActionHandler,
