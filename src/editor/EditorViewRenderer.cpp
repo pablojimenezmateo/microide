@@ -808,19 +808,28 @@ void EditorViewRenderer::RunRows(SDL_Renderer* renderer, const RowsArgs& args,
       }
     }
 
-    if (selection.has_value() &&
-        line_index >= selection->start.line &&
-        line_index <= selection->end.line) {
-      const std::size_t line_start =
-          line_index == selection->start.line ? selection->start.column : 0;
-      const std::size_t line_end =
-          line_index == selection->end.line ? selection->end.column : lines.LineLength(line_index);
+    const auto append_selection = [&](const SelectionRange& range) {
+      if (line_index < range.start.line || line_index > range.end.line) {
+        return;
+      }
       column_fill_scratch_.push_back(RowFillSpan{
-          .start_column = line_start,
-          .end_column = line_end,
+          .start_column = line_index == range.start.line ? range.start.column : 0,
+          .end_column = line_index == range.end.line ? range.end.column : lines.LineLength(line_index),
           .color = theme.selection_fill,
           .geometry = RowFillSpan::Geometry::kRange,
       });
+    };
+    if (selection.has_value()) {
+      append_selection(*selection);
+    }
+    const auto selected_by = [](const TextViewportUndoHistory::SecondaryCaret& caret) {
+      return OrderedRange(SelectionRange{caret.selection_anchor.value_or(caret.position), caret.position});
+    };
+    for (auto caret = std::partition_point(
+             secondary_carets.begin(), secondary_carets.end(),
+             [&](const auto& before) { return selected_by(before).end.line < line_index; });
+         caret != secondary_carets.end() && selected_by(*caret).start.line <= line_index; ++caret) {
+      append_selection(selected_by(*caret));
     }
 
     if (bracket_match_pair.has_value()) {

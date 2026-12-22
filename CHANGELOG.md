@@ -28,6 +28,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Quitting asks before it drops an edit the session cannot keep.** Unsaved text
   comes back at the next start, but a file over 64 MB is left out of what is
   stored, and a full disk stores nothing: both were lost without a question.
+- **Every selection is highlighted.** With several carets, or a box selection,
+  only the main one's selection was visible.
 - **A syntax plugin can match a backslash before `<` or `>`.** The pair was read
   as a word boundary.
 - **Wrong colours do not outlive a tab switch.** Leaving a tab while its colours

@@ -1744,6 +1744,45 @@ void TestEditorViewRendererAdvancesPastWrappedEmptyLines() {
          "wrapped text after an empty line should continue onto subsequent wrapped rows");
 }
 
+void TestEditorViewRendererFillsEveryCaretsSelection() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(220, 72);
+  microide::render::TextRenderer text_renderer;
+  TextRendererTestAccess::SetBackend(text_renderer, std::make_unique<CountingTextBackend>());
+  microide::render::Theme theme = microide::render::MakeDefaultTheme();
+  theme.selection_fill = SDL_Color{0x74, 0x24, 0x24, 0xff};
+
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent("alpha beta\nalpha beta\n", "/tmp/editor-carets.txt");
+  viewport.MoveCursorTo(0, 6);
+  viewport.MoveCursorTo(0, 10, true);
+
+  const microide::editor::EditorViewRenderer renderer;
+  const auto selected_pixels = [&]() {
+    renderer.Render(canvas.renderer(), text_renderer, theme, viewport, SDL_FRect{0.0f, 0.0f, 220.0f, 72.0f},
+                    false);
+    SDL_Surface* pixels = SDL_RenderReadPixels(canvas.renderer(), nullptr);
+    Expect(pixels != nullptr, "the canvas can be read");
+    std::size_t count = 0;
+    for (int y = 0; y < pixels->h; ++y) {
+      for (int x = 0; x < pixels->w; ++x) {
+        Uint8 r = 0;
+        Uint8 g = 0;
+        Uint8 b = 0;
+        Uint8 a = 0;
+        Expect(SDL_ReadSurfacePixel(pixels, x, y, &r, &g, &b, &a), "the pixel can be read");
+        count += r == theme.selection_fill.r && g == theme.selection_fill.g && b == theme.selection_fill.b;
+      }
+    }
+    SDL_DestroySurface(pixels);
+    return count;
+  };
+  const std::size_t one_selection = selected_pixels();
+  Expect(one_selection > 0, "the primary selection is filled");
+  viewport.AddSecondaryCaretWithRange({.start = {1, 6}, .end = {1, 10}});
+  Expect(selected_pixels() == 2 * one_selection, "a second caret's equal selection is filled like the first");
+}
+
 void TestEditorViewRendererClipsWrappedSelectionsPerRow() {
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(84, 90);
@@ -3727,6 +3766,8 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
   AddTest(tests,
           "TextRenderer editor view advances past wrapped empty lines",
           TestEditorViewRendererAdvancesPastWrappedEmptyLines);
+  AddTest(tests, "TextRenderer editor view fills every caret's selection",
+          TestEditorViewRendererFillsEveryCaretsSelection);
   AddTest(tests,
           "TextRenderer editor view clips wrapped selections per row",
           TestEditorViewRendererClipsWrappedSelectionsPerRow);
