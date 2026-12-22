@@ -317,6 +317,21 @@ indent_size = 7
   Expect(width("empty3.txt") == 0, "a range written high..low matches nothing");
 }
 
+void TestAByteOrderMarkDoesNotHideTheFirstLine() {
+  const auto file = ParseEditorConfig("\xEF\xBB\xBFroot = true\n[*]\nindent_size = 2\n");
+  Expect(file.root, "root is read after a byte-order mark");
+  Expect(ParseEditorConfig("\xEF\xBB\xBF[*]\nindent_size = 2\n").sections.size() == 1,
+         "and so is a section that opens the file");
+}
+
+void TestAnUnusableHeaderKeepsItsPropertiesFromThePrevious() {
+  for (const std::string& header : {std::string("[*.py"), "[" + std::string(5000, 'a') + "]"}) {
+    const auto file = ParseEditorConfig("[*.cpp]\nindent_size = 2\n" + header + "\nindent_size = 8\n");
+    Expect(file.sections.size() == 1 && file.sections[0].properties.indent_width == 2,
+           "the section before keeps its own indent");
+  }
+}
+
 void TestParseBoundsSectionHeaders() {
   std::string many_groups = "[";
   for (int index = 0; index < 100; ++index) {
@@ -463,6 +478,9 @@ void RegisterEditorConfigTests(std::vector<TestCase>& tests) {
   AddTest(tests, "EditorConfig/ResolverHandlesGlobShapes", TestResolverHandlesGlobShapes);
   AddTest(tests, "EditorConfig/ResolverHandlesBraceRangesAndLiterals",
           TestResolverHandlesBraceRangesAndLiterals);
+  AddTest(tests, "EditorConfig/AByteOrderMarkDoesNotHideTheFirstLine", TestAByteOrderMarkDoesNotHideTheFirstLine);
+  AddTest(tests, "EditorConfig/AnUnusableHeaderKeepsItsPropertiesFromThePrevious",
+          TestAnUnusableHeaderKeepsItsPropertiesFromThePrevious);
   AddTest(tests, "EditorConfig/ParseBoundsSectionHeaders", TestParseBoundsSectionHeaders);
   AddTest(tests, "EditorConfig/ResolverAppliesIndentSizeTabAndTabWidthDefault",
           TestResolverAppliesIndentSizeTabAndTabWidthDefault);

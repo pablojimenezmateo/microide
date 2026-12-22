@@ -18,7 +18,7 @@ void TestIgnoreMatcherNestedGitignoreBasePrefix() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
   std::filesystem::create_directories(root / "sub");
-  WriteFile(root / ".gitignore", "*.log\n");
+  WriteFile(root / ".gitignore", "\xEF\xBB\xBF*.log\n");
   WriteFile(root / "sub" / ".gitignore", "ignored_here.txt\n");
 
   IgnoreMatcher matcher;

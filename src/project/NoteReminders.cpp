@@ -546,9 +546,7 @@ std::string ReminderLabel(const ReminderSchedule& schedule, std::int64_t now) {
 }
 
 std::string_view FirstNoteLine(std::string_view note_text) {
-  if (util::HasUtf8Bom(note_text)) {
-    note_text.remove_prefix(util::kUtf8Bom.size());
-  }
+  note_text = util::WithoutUtf8Bom(note_text);
   while (!note_text.empty()) {
     const std::size_t end = note_text.find('\n');
     std::string_view line = util::TrimAsciiWhitespaceView(note_text.substr(0, end));

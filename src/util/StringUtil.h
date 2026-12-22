@@ -24,6 +24,10 @@ inline constexpr std::string_view kUtf8Bom = "\xEF\xBB\xBF";
   return text.starts_with(kUtf8Bom);
 }
 
+[[nodiscard]] inline std::string_view WithoutUtf8Bom(std::string_view text) {
+  return HasUtf8Bom(text) ? text.substr(kUtf8Bom.size()) : text;
+}
+
 enum class LineEnding {
   LF,
   CRLF,

@@ -127,11 +127,13 @@ void IgnoreMatcher::LoadIgnoreFile(const std::filesystem::path& path) {
 
   const std::string base = base_relative == "." ? "" : ToSlash(base_relative);
   std::string line;
+  bool first_line = true;
   while (std::getline(input, line)) {
     Rule rule;
-    if (ParseRule(base, line, rule)) {
+    if (ParseRule(base, std::string(first_line ? util::WithoutUtf8Bom(line) : line), rule)) {
       rules_.push_back(std::move(rule));
     }
+    first_line = false;
   }
 }
 

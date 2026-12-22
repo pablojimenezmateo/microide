@@ -30,6 +30,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 - **An include or exclude box that ends in `\` keeps its last entry.**
 
+- **`.editorconfig` and `.gitignore` files that start with a byte-order mark**,
+  as Visual Studio writes them, are read from their first line. Settings under
+  an `.editorconfig` section microide cannot use no longer apply to the section
+  above it.
+
 - **Older lines of a host terminal load again after a lost connection.** If the
   link dropped while they were loading, the terminal took that for the end of
   its history. Lines that arrive while a typed key is still underlined no

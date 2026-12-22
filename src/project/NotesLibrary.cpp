@@ -632,10 +632,6 @@ FolderListing ListFolder(const std::filesystem::path& folder_path, std::error_co
     return listing;
   }
   for (const std::filesystem::directory_iterator end; it != end; it.increment(why)) {
-    if (why) {
-      Fail(error, why);
-      break;
-    }
     const std::filesystem::path& path = it->path();
     std::string file_name = path.filename().string();
     if (IsRealDirectory(*it)) {
@@ -656,6 +652,9 @@ FolderListing ListFolder(const std::filesystem::path& folder_path, std::error_co
       continue;
     }
     listing.notes.push_back(NoteEntry{.name = path.stem().string(), .modified = modified});
+  }
+  if (why) {
+    Fail(error, why);
   }
   SortFoldersByName(listing.folders);
   SortNewestFirst(listing.notes);

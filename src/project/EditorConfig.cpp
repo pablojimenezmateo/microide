@@ -361,6 +361,7 @@ EditorConfigFile ParseEditorConfig(std::string_view text) {
   EditorConfigFile file;
   bool in_preamble = true;
   bool in_dropped_section = false;
+  text = util::WithoutUtf8Bom(text);
 
   std::size_t position = 0;
   while (position <= text.size()) {
@@ -376,13 +377,13 @@ EditorConfigFile ParseEditorConfig(std::string_view text) {
     }
 
     if (line.front() == '[') {
+      in_preamble = false;
+      in_dropped_section = true;
       const std::size_t close = line.rfind(']');
       if (close == std::string_view::npos || close == 0 ||
           close - 1 > kMaxEditorConfigSectionNameBytes) {
         continue;
       }
-      in_preamble = false;
-      in_dropped_section = true;
       if (file.sections.size() >= kMaxEditorConfigSections) {
         continue;
       }
