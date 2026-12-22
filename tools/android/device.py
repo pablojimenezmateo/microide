@@ -138,6 +138,9 @@ class Device:
             self.scroll()
         return self.find(predicate, what, timeout=0)
 
+    def tap_below(self, text):
+        self.tap_node(self.reveal(lambda shown: shown == text, repr(text)))
+
     def fill_below(self, heading, index, value):
         self.hide_keyboard()
         for _ in range(4):

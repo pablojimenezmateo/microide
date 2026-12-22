@@ -239,7 +239,7 @@ def add_host(device, sshd):
     device.tap("Add host")
     for index, value in enumerate(["qa", "10.0.2.2", str(sshd.port), getpass.getuser()]):
         device.fill(index, value)
-    device.tap("Save")
+    device.tap_below("Save")
     device.wait("Hosts")
     device.tap("qa")
     block = device.wait_start("ssh-ed25519 ")["text"]
@@ -283,7 +283,7 @@ def host_flows(device, sshd):
 
     log("hosts: forget")
     device.tap("Edit")
-    device.tap("Forget the host key…")
+    device.tap_below("Forget the host key…")
     device.tap("Forget")
     device.wait("The host key is forgotten; the next connection shows the key the host offers.")
     device.absent(lambda text: text.startswith("host key ssh-"), "the forgotten host key")
@@ -376,7 +376,7 @@ def jump_flows(device, sshd, jump):
     device.tap("Through a jump host")
     for index, value in enumerate(["10.0.2.2", str(jump.port), getpass.getuser()]):
         device.fill_below("Jump host", index, value)
-    device.tap_node(device.reveal(lambda text: text == "Save", "'Save'"))
+    device.tap_below("Save")
     device.wait("Hosts")
     device.tap("qaj")
     block = device.reveal(lambda text: text.startswith("restrict,port-forwarding,permitopen="), "the jump host's lines")
