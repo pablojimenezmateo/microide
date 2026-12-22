@@ -12,6 +12,7 @@
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteServerPaths.h"
 #include "support/TestPaths.h"
+#include "util/PosixFd.h"
 
 #include <atomic>
 #include <csignal>
@@ -20,7 +21,11 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
+
+#include <fcntl.h>
+#include <sys/file.h>
 
 namespace microide::tests {
 
@@ -429,11 +434,65 @@ void TestARefusedLinkActsOnlyWhenTheLockFileIsTouched() {
                                     " jobs for " + std::to_string(touches) + " touches");
 }
 
+class LockThatLeavesNoTouch {
+ public:
+  explicit LockThatLeavesNoTouch(const std::filesystem::path& file) {
+    WriteFile(file, "");
+    fd_.Reset(::open(file.c_str(), O_RDONLY | O_CLOEXEC));
+    Expect(fd_.IsValid() && ::flock(fd_.Get(), LOCK_EX | LOCK_NB) == 0, "another window holds the lock");
+  }
+  void Release() { fd_.Reset(); }
+
+ private:
+  util::UniqueFd fd_;
+};
+
+void TestALinkThatSyncsKeepsItsEngineWhenTheLockFileIsTouched() {
+  LinkedMachine machine;
+  LockThatLeavesNoTouch first_window(machine.SyncFolder() / "lock");
+  const CounterDelta jobs(util::PerfCounterId::NotesSyncLinkJobs);
+  std::atomic<std::thread::id> worker;
+  std::atomic<int> worker_changes{0};
+  NotesSyncLink::Config config = machine.Config();
+  config.machine_id = [&worker] {
+    worker = std::this_thread::get_id();
+    return platform::MachineId();
+  };
+  machine.link = std::make_unique<NotesSyncLink>(std::move(config), NotesSyncLink::Callbacks{.changed = [&] {
+                                                   if (std::this_thread::get_id() == worker.load()) {
+                                                     ++worker_changes;
+                                                   }
+                                                 }});
+  machine.link->Start();
+  Expect(WaitUntil([&]() { return machine.Refused() && worker_changes >= 2; }, 10s),
+         "the second window is refused and watches the lock");
+  first_window.Release();
+  Expect(machine.Refused(), "a lock let go without a touch wakes nobody");
+  machine.link->SyncNow();
+  Expect(machine.Reaches(NotesSyncLink::State::Synced), "Sync now takes the free lock and syncs");
+
+  const std::uint64_t before = jobs();
+  {
+    std::string error;
+    project::remote::MirrorLock third_window(machine.SyncFolder());
+    Expect(third_window.Take(&error) == project::remote::MirrorLock::Result::HeldElsewhere, "a third window is refused");
+  }
+  Expect(WaitUntil([&]() { return jobs() >= before + 2; }, 10s), "the touch makes the link look at the lock again");
+  for (const char* name : {"first.md", "second.md"}) {
+    WriteFile(machine.hub / name, "from the hub\n");
+    Expect(WaitUntil([&]() { return std::filesystem::exists(machine.notes / name); }, 20s),
+           [&] { return "a later change on the hub still arrives: " + std::string(name); });
+  }
+  machine.link.reset();
+}
+
 }
 
 void RegisterNotesSyncLinkTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncLink/ASecondWindowOnTheSameNotesStartsNoEngineAndWritesNothing",
           TestASecondWindowOnTheSameNotesStartsNoEngineAndWritesNothing);
+  AddTest(tests, "NotesSyncLink/ALinkThatSyncsKeepsItsEngineWhenTheLockFileIsTouched",
+          TestALinkThatSyncsKeepsItsEngineWhenTheLockFileIsTouched);
   AddTest(tests, "NotesSyncLink/ARefusedLinkTakesOverWhenTheHolderCloses", TestARefusedLinkTakesOverWhenTheHolderCloses);
   AddTest(tests, "NotesSyncLink/ARefusedLinkActsOnlyWhenTheLockFileIsTouched",
           TestARefusedLinkActsOnlyWhenTheLockFileIsTouched);

@@ -153,6 +153,7 @@ class NotesSyncLink {
 
   void OnSessionStatus(const RemoteHostSession::Status& status);
   void ConnectUnlessHeld();
+  [[nodiscard]] std::shared_ptr<Engine> OpenFor(const NamedRoot& hub);
   std::shared_ptr<Engine> EngineFor(const NamedRoot& hub, std::string* error);
   void OnEngineChanged();
   [[nodiscard]] std::shared_ptr<Engine> CurrentEngine() const;
@@ -181,6 +182,7 @@ class NotesSyncLink {
   std::unique_ptr<RemoteHostSession> session_;
   std::unique_ptr<RemoteWorkspace> workspace_;
 
+  std::mutex opening_;
   mutable std::mutex mutex_;
   std::shared_ptr<Engine> engine_;
   std::string refusal_;

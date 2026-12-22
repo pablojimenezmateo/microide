@@ -133,6 +133,7 @@ NotesSyncLink::~NotesSyncLink() {
   Retire();
   std::shared_ptr<Engine> engine;
   {
+    std::lock_guard opening(opening_);
     std::lock_guard lock(mutex_);
     engine = std::exchange(engine_, nullptr);
   }
@@ -259,13 +260,18 @@ void NotesSyncLink::OpenIfLinked() {
   if (!std::filesystem::is_directory(config_.notes / notes::kSyncFolderName, linked_error)) {
     return;
   }
-  if (!HoldSyncLock()) {
-    Changed();
-    return;
+  bool opened = false;
+  {
+    std::lock_guard opening(opening_);
+    if (HoldSyncLock()) {
+      std::string error;
+      opened = CurrentEngine() != nullptr || OpenEngine(&error) != nullptr;
+      if (!opened) {
+        Refuse(std::move(error));
+      }
+    }
   }
-  std::string error;
-  if (OpenEngine(&error) == nullptr) {
-    Refuse(std::move(error));
+  if (!opened) {
     Changed();
   }
 }
@@ -337,26 +343,34 @@ void NotesSyncLink::OnSessionStatus(const RemoteHostSession::Status& status) {
       Changed();
       return;
     }
-    if (!HoldSyncLock()) {
+    const std::shared_ptr<Engine> engine = OpenFor(*status.named_root);
+    if (engine == nullptr) {
       Changed();
       return;
-    }
-    {
-      std::lock_guard lock(mutex_);
-      refusal_.clear();
     }
     std::string error;
-    const std::shared_ptr<Engine> engine = EngineFor(*status.named_root, &error);
-    if (engine == nullptr) {
-      Refuse(std::move(error));
-      Changed();
-      return;
-    }
     bool native = false;
     (void)workspace_->SubscribeWatch(engine->engine->WatchSink(), &native, &error);
     engine->engine->RescanLocalAndSync();
   }
   Changed();
+}
+
+std::shared_ptr<NotesSyncLink::Engine> NotesSyncLink::OpenFor(const NamedRoot& hub) {
+  std::lock_guard opening(opening_);
+  if (Closing() || !HoldSyncLock()) {
+    return nullptr;
+  }
+  {
+    std::lock_guard lock(mutex_);
+    refusal_.clear();
+  }
+  std::string error;
+  std::shared_ptr<Engine> engine = EngineFor(hub, &error);
+  if (engine == nullptr) {
+    Refuse(std::move(error));
+  }
+  return engine;
 }
 
 std::shared_ptr<NotesSyncLink::Engine> NotesSyncLink::EngineFor(const NamedRoot& named, std::string* error) {
