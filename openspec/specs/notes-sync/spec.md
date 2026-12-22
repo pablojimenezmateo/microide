@@ -161,11 +161,30 @@ A note created, edited or renamed by another program in this machine's notes fol
 - **THEN** after the first sync the hub holds both
 
 ### Requirement: A replaced version can be read again
-When a pull or a merge replaces a note's text on this machine, the replaced text SHALL be kept here, the newest 16 versions per note, and SHALL be listed for the active note by a `Note History…` command, each opening read-only against the note as it is now. A note renamed or moved in the Notes place, or inside a folder renamed or moved there, SHALL keep its versions under its new name. An open version SHALL offer `Restore as a Copy`, which writes its text to a new note beside the note, and `Replace With This Version`, which SHALL keep the note's current text as a version before replacing it and SHALL write nothing when it cannot.
+When a pull or a merge replaces a note's text on this machine, the replaced text SHALL always be kept here. When the user saves a note, the text the save replaces SHALL be kept too, with sync on or off, unless the note's last kept version is younger than `notes.history_interval_minutes` (10 by default). Versions SHALL be kept for `notes.history_days` (90 by default), however many they are; older ones SHALL be removed when microide starts, never on the thread that paints, and only by an age read from the user's own settings: a start in safe mode, or one whose settings file is unreadable, was read from its backup, or holds no valid age, SHALL remove none, and neither SHALL any start while a damaged settings file is still set aside beside it, since the user's own age may be in that file. Changing the setting SHALL remove nothing before the next start. Kept versions SHALL NOT be synced, and keeping them SHALL NOT link a machine to a hub. A note's versions SHALL be listed for the active note by a `Note History…` command, each opening read-only against the note as it is now. A note renamed or moved in the Notes place, or inside a folder renamed or moved there, SHALL keep its versions under its new name. An open version SHALL offer `Restore as a Copy`, which writes its text to a new note beside the note, and `Replace With This Version`, which SHALL keep the note's current text as a version before replacing it and SHALL write nothing when it cannot.
 
 #### Scenario: A merge the user dislikes
 - **WHEN** a merge changed `plan` and the user runs `Note History…` on it
 - **THEN** the version from before the merge is listed and opens beside the current text
+
+#### Scenario: Going back to this morning's text
+- **GIVEN** sync is off
+- **WHEN** the user saves `plan` every minute for an hour
+- **THEN** `Note History…` lists a version for about every 10 minutes of it, each with the text a save replaced
+
+#### Scenario: Versions past their age
+- **WHEN** microide starts and `plan` has versions 100 and 80 days old
+- **THEN** the first is removed and the second is still listed
+
+#### Scenario: The settings cannot be read
+- **GIVEN** `notes.history_days` is 3650 and `plan` has a version 100 days old
+- **WHEN** microide starts and the settings file cannot be read
+- **THEN** that version is still listed
+
+#### Scenario: The start after a damaged settings file
+- **GIVEN** `notes.history_days` was 3650, the settings file was damaged, and a start set it aside and wrote new settings
+- **WHEN** microide starts again
+- **THEN** a version 100 days old is still listed, until the user removes the damaged file
 
 #### Scenario: History follows a rename
 - **WHEN** `plan` has a version from before a merge and the user renames it to `roadmap`, then moves it to `Archive`

@@ -16,6 +16,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
   list there was no way to make another one beside them. A right click on the
   empty area offers the same; a folder's own menu still creates inside it.
   `notes-new` and `notes-new-folder` take a folder, `/` for the top level.
+- **Note History keeps your own saves too, by age.** Saving a note keeps the text
+  it replaces, at most once every 10 minutes (`notes.history_interval_minutes`),
+  with sync on or off; sync keeps every text it replaces. Versions stay 90 days
+  (`notes.history_days`) instead of the last 16, and older ones are removed at
+  the next start.
 
 ### Fixed
 

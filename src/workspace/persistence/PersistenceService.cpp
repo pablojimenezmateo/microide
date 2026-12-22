@@ -179,14 +179,19 @@ std::string PersistenceService::TakeLoadNews(EarlierLoadNews earlier) const {
 }
 
 bool PersistenceService::LoadUserConfig(const std::filesystem::path& target_path,
-                                        PersistedUserConfigState* state) const {
+                                        PersistedUserConfigState* state, bool* beyond_doubt) const {
   if (target_path.empty() || state == nullptr) {
     return false;
   }
   RemoveLegacyPersistenceArtifactsFor(target_path);
-  return Adopt(target_path,
-               LoadStructuredRecord<PersistedUserConfigState>(target_path, kUserConfigText, DecodeUserConfigRecord, write_queue_),
-               state);
+  auto loaded =
+      LoadStructuredRecord<PersistedUserConfigState>(target_path, kUserConfigText, DecodeUserConfigRecord, write_queue_);
+  if (beyond_doubt != nullptr) {
+    const std::filesystem::path primary = util::ResolveSymlinkTarget(target_path);
+    *beyond_doubt = loaded.read_whole && !persistence::DamagedCopyIsKept(primary) &&
+                    !persistence::DamagedCopyIsKept(persistence::PersistedRecordWriter::BackupPathFor(primary));
+  }
+  return Adopt(target_path, std::move(loaded), state);
 }
 
 bool PersistenceService::SaveUserConfig(const std::filesystem::path& target_path,

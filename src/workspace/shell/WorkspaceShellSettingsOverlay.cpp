@@ -8,6 +8,7 @@
 #include "workspace/services/TerminalPanelService.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cmath>
 #include <limits>
@@ -288,6 +289,10 @@ void WorkspaceShell::ApplyLiveSettings() {
   last_applied_settings_revision_ = settings_revision;
   const std::string notes_hub = GetSettingValue(kNotesSyncHostSetting).value_or(std::string());
   glue_->notes_sync->Apply(notes_hub, notes_hub.empty() ? std::string() : MakeRemoteHostService().SessionSettingsKey());
+  if (const auto minutes =
+          ReadIntSetting(kNoteHistoryIntervalSetting, settings_store_.Resolve(kNoteHistoryIntervalSetting))) {
+    MakeRemoteHostService().LocalProjectWriteGate().SetInterval(std::chrono::minutes{*minutes});
+  }
 
   if (const auto family = GetSettingValue("editor.font_family"); family.has_value()) {
     if (text_renderer_.SetFontFamily(*family)) {

@@ -56,6 +56,9 @@ std::span<const SettingSpec> BuiltinSettingSpecs();
 const SettingSpec* FindBuiltinSettingSpec(std::string_view id);
 
 std::optional<SettingValue> ParseSettingValue(const SettingSpec& spec, std::string_view text);
+inline constexpr std::string_view kNoteHistoryIntervalSetting = "notes.history_interval_minutes";
+inline constexpr std::string_view kNoteHistoryDaysSetting = "notes.history_days";
+std::optional<int> ReadIntSetting(std::string_view id, const std::string* stored);
 std::string SerializeSettingValue(const SettingValue& value);
 void SerializeSettingValueInto(const SettingValue& value, std::string* out);
 

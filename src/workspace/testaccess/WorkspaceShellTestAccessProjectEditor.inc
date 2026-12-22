@@ -44,6 +44,12 @@
     ran_future.wait();
   }
 
+  static std::shared_ptr<std::promise<void>> HoldProjectBackgroundExecutor(WorkspaceShell& shell) {
+    auto release = std::make_shared<std::promise<void>>();
+    shell.project_background_executor_.PostDurable([released = release->get_future().share()]() { released.wait(); });
+    return release;
+  }
+
   static void ForceFileIndexRefreshAndDrain(WorkspaceShell& shell) {
     shell.RequestFileIndexRefresh();
     std::promise<void> ran;

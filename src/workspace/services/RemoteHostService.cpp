@@ -265,7 +265,7 @@ std::optional<project::ProjectLocality> RemoteHostService::LocalityFor(const pro
 
 project::ProjectLocality RemoteHostService::RoutedLocality(const remote::RemoteProject& project) {
   project::ProjectLocality locality = project.locality();
-  locality.write_gate = &local_project_write_gate_;
+  locality.write_gate = &note_history_gate_;
   return locality;
 }
 

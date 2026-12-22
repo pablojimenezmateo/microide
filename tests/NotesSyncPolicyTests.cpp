@@ -1,6 +1,8 @@
 #include "TestSupport.h"
 
 #include "project/NoteHistory.h"
+#include "project/NoteHistoryGate.h"
+#include "project/NotesLibrary.h"
 #include "project/NoteReminderFiles.h"
 #include "project/NotesSyncPolicy.h"
 
@@ -207,21 +209,49 @@ void TestAMergeLosesNoLineOfEitherSide() {
   Expect(merges > 500, "the property ran on enough clean merges: " + std::to_string(merges));
 }
 
-void TestTheNewestSixteenVersionsAreKept() {
+std::chrono::system_clock::time_point AtMinute(int minute) {
+  return std::chrono::system_clock::time_point{std::chrono::seconds{1'700'000'000}} + std::chrono::minutes{minute};
+}
+
+void TestEveryVersionKeptBeforeAReplaceStaysUntilItsAge() {
   TemporaryDirectory root;
-  const auto at = [](int second) { return std::chrono::system_clock::time_point{std::chrono::seconds{1'700'000'000 + second}}; };
-  for (int version = 0; version < 20; ++version) {
-    Expect(notes::KeepVersion(root.path(), "Work/plan.md", "v" + std::to_string(version), at(version)),
-           "version " + std::to_string(version) + " is kept");
+  for (int version = 0; version < 40; ++version) {
+    Expect(notes::KeepVersion(root.path(), "Work/plan.md", "v" + std::to_string(version), AtMinute(version)),
+           "version " + std::to_string(version) + " is kept, however soon after the last");
   }
-  const std::vector<notes::NoteVersion> kept = notes::ListVersions(root.path(), "Work/plan.md");
-  Expect(kept.size() == notes::kKeptVersions, "16 versions stay: " + std::to_string(kept.size()));
-  Expect(ReadFile(kept.front().file) == "v19" && ReadFile(kept.back().file) == "v4", "newest first, the oldest gone");
-  Expect(notes::KeepVersion(root.path(), "Work/plan.md", "same second", at(19)) &&
-             ReadFile(notes::ListVersions(root.path(), "Work/plan.md").front().file) == "same second",
+  std::vector<notes::NoteVersion> kept = notes::ListVersions(root.path(), "Work/plan.md");
+  Expect(kept.size() == 40 && ReadFile(kept.front().file) == "v39", "no count limits them, newest first");
+  Expect(notes::KeepVersion(root.path(), "Work/plan.md", "same instant", AtMinute(39)) &&
+             ReadFile(notes::ListVersions(root.path(), "Work/plan.md").front().file) == "same instant",
          "a version replaced in the same instant is still the newest");
   Expect(notes::VersionOwner(root.path(), kept.front().file) == std::optional<std::string>("Work/plan.md"),
          "a kept version names its note");
+
+  Expect(notes::KeepVersion(root.path(), "other.md", "old", AtMinute(5)), "another note has an old version");
+  Expect(notes::DropVersionsOlderThan(root.path(), AtMinute(30)) == 31, "the ones past their age go, in every note");
+  kept = notes::ListVersions(root.path(), "Work/plan.md");
+  Expect(kept.size() == 11 && ReadFile(kept.back().file) == "v30" && notes::ListVersions(root.path(), "other.md").empty(),
+         "one exactly that old stays: " + std::to_string(kept.size()));
+}
+
+void TestASaveKeepsTheOldTextAtMostOncePerInterval() {
+  TemporaryDirectory root;
+  const auto save = [&](std::string_view text, int minute) {
+    const bool kept = notes::KeepVersionBeforeSave(root.path(), "plan.md", text, AtMinute(minute), std::chrono::minutes{10});
+    WriteFile(root.path() / "plan.md", std::string(text));
+    return kept;
+  };
+  Expect(!save("one", 0), "a new note has no older text");
+  Expect(save("two", 1), "the first change keeps what was there");
+  Expect(!save("three", 5) && !save("four", 10), "saves within the interval keep nothing");
+  Expect(save("five", 11), "the interval over, the next save does");
+  Expect(!save("five", 40), "a save that changes nothing keeps nothing");
+  const std::vector<notes::NoteVersion> kept = notes::ListVersions(root.path(), "plan.md");
+  Expect(kept.size() == 2 && ReadFile(kept.front().file) == "four" && ReadFile(kept.back().file) == "one",
+         "each holds the text the save replaced");
+  Expect(notes::KeepVersion(root.path(), "plan.md", "from a merge", AtMinute(41)) && !save("six", 45),
+         "a version sync kept counts as the last one");
+  Expect(save("seven", 12), "a last version from the future, after a clock change, does not stop the history");
 }
 
 void TestAVersionOutsideTheHistoryNamesNoNote() {
@@ -268,6 +298,23 @@ void TestHistoryFollowsANoteOrFolderMove() {
          "a target outside the notes is refused and nothing moves");
 }
 
+void TestARefusedSaveKeepsNoVersion() {
+  TemporaryDirectory temp;
+  ScopedEnvVar data_home("XDG_DATA_HOME", (temp.path() / "data").string());
+  const std::filesystem::path plan = notes::NotesRoot() / "plan.md";
+  WriteFile(plan, "as it was opened\n");
+  const util::FileSignature opened = util::StatFileSignature(plan);
+  WriteFile(plan, "changed by another machine since\n");
+  project::NoteHistoryGate gate(project::LocalFileWriteGate(), std::chrono::minutes{10});
+  Expect(!gate.WriteText(plan, "mine\n", project::WriteExpectation::Seen({opened})).ok, "the save is refused");
+  Expect(notes::ListVersions(notes::NotesRoot(), "plan.md").empty(), "a save that replaced nothing keeps no version");
+  Expect(gate.WriteText(plan, "mine\n", project::WriteExpectation::Seen({util::StatFileSignature(plan)})).ok,
+         "a save over the text it saw is written");
+  const std::vector<notes::NoteVersion> kept = notes::ListVersions(notes::NotesRoot(), "plan.md");
+  Expect(kept.size() == 1 && ReadFile(kept.front().file) == "changed by another machine since\n",
+         "and keeps the text it replaced");
+}
+
 }
 
 void RegisterNotesSyncPolicyTests(std::vector<TestCase>& tests) {
@@ -282,8 +329,12 @@ void RegisterNotesSyncPolicyTests(std::vector<TestCase>& tests) {
           TestTheConflictCopyIsNamedForTheMachineAndTheDay);
   AddTest(tests, "NotesSyncPolicy/TheNotesOptionsHoldAtTwentyRows", TestTheNotesOptionsHoldAtTwentyRows);
   AddTest(tests, "NotesSyncPolicy/AMergeLosesNoLineOfEitherSide", TestAMergeLosesNoLineOfEitherSide);
-  AddTest(tests, "NotesSyncPolicy/TheNewestSixteenVersionsAreKept", TestTheNewestSixteenVersionsAreKept);
+  AddTest(tests, "NotesSyncPolicy/EveryVersionKeptBeforeAReplaceStaysUntilItsAge",
+          TestEveryVersionKeptBeforeAReplaceStaysUntilItsAge);
+  AddTest(tests, "NotesSyncPolicy/ASaveKeepsTheOldTextAtMostOncePerInterval",
+          TestASaveKeepsTheOldTextAtMostOncePerInterval);
   AddTest(tests, "NotesSyncPolicy/HistoryFollowsANoteOrFolderMove", TestHistoryFollowsANoteOrFolderMove);
+  AddTest(tests, "NotesSyncPolicy/ARefusedSaveKeepsNoVersion", TestARefusedSaveKeepsNoVersion);
   AddTest(tests, "NotesSyncPolicy/ARestoredCopyIsNamedAfterItsNote", TestARestoredCopyIsNamedAfterItsNote);
   AddTest(tests, "NotesSyncPolicy/AVersionOutsideTheHistoryNamesNoNote", TestAVersionOutsideTheHistoryNamesNoNote);
 }

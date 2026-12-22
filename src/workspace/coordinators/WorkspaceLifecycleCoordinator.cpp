@@ -14,6 +14,8 @@
 #include "app/SdlWaker.h"
 #include "util/BackgroundTaskCounter.h"
 #include "editor/RuntimeSyntaxRegistry.h"
+#include "project/NoteHistory.h"
+#include "project/NotesLibrary.h"
 #include "util/Waker.h"
 #include "util/StartupTrace.h"
 #include "workspace/SettingFlags.h"
@@ -29,6 +31,8 @@
 #include "util/InvokeIfSet.h"
 #include "workspace/WorkspacePluginRuntime.h"
 #include "workspace/persistence/RecentsService.h"
+#include "workspace/persistence/SettingsStore.h"
+#include "workspace/registries/WorkspaceSettingsRegistry.h"
 #include "workspace/persistence/PersistenceService.h"
 #include "workspace/control/ControlChannelService.h"
 
@@ -63,7 +67,9 @@ bool LifecycleCoordinator::Initialize(const std::filesystem::path& project_root)
 
   {
     util::StartupTrace::Scope restore_config_scope("WorkspaceShell::RestoreUserConfig");
-    services_.persistence.RestoreUserConfig();
+    if (services_.persistence.RestoreUserConfig() == PersistenceCoordinator::UserConfigRead::Whole) {
+      util::InvokeIfSet(operations_.user_settings_read);
+    }
   }
   util::InvokeIfSet(operations_.apply_startup_setting_overrides);
   {
@@ -292,6 +298,17 @@ LifecycleCoordinator& WorkspaceShell::MakeLifecycleCoordinator() {
           .reset_startup_state = [this]() { ResetLifecycleStartupState(); },
           .initialize_project_search_runtime = [this]() { project_search_runtime_.Initialize(); },
           .register_wake_events = [this]() { RegisterLifecycleWakeEvents(); },
+          .user_settings_read =
+              [this]() {
+                const std::optional<int> days =
+                    ReadIntSetting(kNoteHistoryDaysSetting, settings_store_.FindInUserLayer(kNoteHistoryDaysSetting));
+                if (!days.has_value() || startup_options_.safe_mode) {
+                  return;
+                }
+                project_background_executor_.PostDurable([root = project::notes::NotesRoot(), age = std::chrono::days{*days}] {
+                  (void)project::notes::DropVersionsOlderThan(root, std::chrono::system_clock::now() - age);
+                });
+              },
           .apply_startup_setting_overrides = [this]() { ApplyStartupSettingOverrides(); },
           .reset_project_scoped_state = [this](bool show_welcome) {
             ResetProjectScopedState(show_welcome);

@@ -2,7 +2,7 @@
     return shell.MakePersistenceCoordinator().RestoreSessionState();
   }
   static bool RestoreUserConfig(WorkspaceShell& shell) {
-    return shell.MakePersistenceCoordinator().RestoreUserConfig();
+    return shell.MakePersistenceCoordinator().RestoreUserConfig() != PersistenceCoordinator::UserConfigRead::Nothing;
   }
   static void FlushPendingStateWrites(WorkspaceShell& shell) {
     shell.persistence_service_.FlushPendingWrites();

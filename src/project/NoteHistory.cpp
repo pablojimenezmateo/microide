@@ -22,6 +22,19 @@ std::optional<std::int64_t> ReplacedAt(const std::filesystem::path& file) {
   return ns.has_value() && *ns > 0 ? ns : std::nullopt;
 }
 
+std::int64_t Nanoseconds(std::chrono::system_clock::time_point at) {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(at.time_since_epoch()).count();
+}
+
+std::int64_t NewestVersion(const std::filesystem::path& folder) {
+  std::int64_t newest = 0;
+  std::error_code error;
+  for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+    newest = std::max(newest, ReplacedAt(it->path()).value_or(0));
+  }
+  return newest;
+}
+
 }
 
 std::filesystem::path HistoryRoot(const std::filesystem::path& notes_root) {
@@ -39,18 +52,41 @@ bool KeepVersion(const std::filesystem::path& notes_root, std::string_view relat
   if (error) {
     return false;
   }
-  std::int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(replaced.time_since_epoch()).count();
-  const std::vector<NoteVersion> kept = ListVersions(notes_root, relative);
-  if (!kept.empty()) {
-    ns = std::max(ns, kept.front().replaced_ns + 1);
-  }
-  if (!util::WriteTextFileAtomically(folder / (std::to_string(ns) + std::string(kVersionExtension)), text)) {
+  std::int64_t ns = Nanoseconds(replaced);
+  ns = std::max(ns, NewestVersion(folder) + 1);
+  return util::WriteTextFileAtomically(folder / (std::to_string(ns) + std::string(kVersionExtension)), text);
+}
+
+bool KeepVersionBeforeSave(const std::filesystem::path& notes_root, std::string_view relative, std::string_view saving,
+                           std::chrono::system_clock::time_point now, std::chrono::minutes interval) {
+  if (!remote::IsSafeRelativePath(relative)) {
     return false;
   }
-  for (std::size_t index = kKeptVersions - 1; index < kept.size(); ++index) {
-    std::filesystem::remove(kept[index].file, error);
+  const std::filesystem::path name{std::string(relative)};
+  const std::int64_t newest = NewestVersion(HistoryRoot(notes_root) / name);
+  if (newest > Nanoseconds(now - interval) && newest <= Nanoseconds(now)) {
+    return false;
   }
-  return true;
+  const std::optional<std::string> current = util::ReadTextFile(notes_root / name);
+  return current.has_value() && !current->empty() && *current != saving &&
+         KeepVersion(notes_root, relative, *current, now);
+}
+
+std::size_t DropVersionsOlderThan(const std::filesystem::path& notes_root,
+                                  std::chrono::system_clock::time_point oldest) {
+  std::vector<std::filesystem::path> old;
+  std::error_code error;
+  for (std::filesystem::recursive_directory_iterator it(HistoryRoot(notes_root), error), end; !error && it != end;
+       it.increment(error)) {
+    const std::optional<std::int64_t> replaced = ReplacedAt(it->path());
+    if (replaced.has_value() && *replaced < Nanoseconds(oldest) && it->is_regular_file(error)) {
+      old.push_back(it->path());
+    }
+  }
+  return static_cast<std::size_t>(std::ranges::count_if(old, [](const std::filesystem::path& version) {
+    std::error_code gone;
+    return std::filesystem::remove(version, gone);
+  }));
 }
 
 bool MoveHistory(const std::filesystem::path& notes_root, std::string_view from, std::string_view to) {

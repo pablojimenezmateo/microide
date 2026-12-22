@@ -473,6 +473,36 @@ std::span<const SettingSpec> BuiltinSettingSpecs() {
           .group = "Notes",
       },
       SettingSpec{
+          .id = kNoteHistoryIntervalSetting,
+          .label = "Keep a Note Version Every",
+          .description = "Saving a note keeps the text it replaces in Note History when the last kept "
+                         "version is at least this many minutes old (1..1440).",
+          .type = SettingType::Int,
+          .scope = SettingScope::User,
+          .default_int = 10,
+          .min_int = 1,
+          .max_int = 1440,
+          .int_step = 5,
+          .default_string = {},
+          .enum_values = {},
+          .group = "Notes",
+      },
+      SettingSpec{
+          .id = kNoteHistoryDaysSetting,
+          .label = "Keep Note Versions For",
+          .description = "Days a note's kept versions stay in Note History (1..3650). Older ones are "
+                         "removed at the next start.",
+          .type = SettingType::Int,
+          .scope = SettingScope::User,
+          .default_int = 90,
+          .min_int = 1,
+          .max_int = 3650,
+          .int_step = 30,
+          .default_string = {},
+          .enum_values = {},
+          .group = "Notes",
+      },
+      SettingSpec{
           .id = "remote.ssh_command",
           .label = "ssh Command",
           .description = "The ssh client used to reach hosts, as a command line (default: ssh). "
@@ -1490,6 +1520,18 @@ std::optional<SettingValue> ParseSettingValue(const SettingSpec& spec, std::stri
       return std::nullopt;
   }
   return std::nullopt;
+}
+
+std::optional<int> ReadIntSetting(std::string_view id, const std::string* stored) {
+  const SettingSpec* spec = FindBuiltinSettingSpec(id);
+  if (spec == nullptr || spec->type != SettingType::Int) {
+    return std::nullopt;
+  }
+  if (stored == nullptr) {
+    return spec->default_int;
+  }
+  const std::optional<SettingValue> parsed = ParseSettingValue(*spec, *stored);
+  return parsed.has_value() ? std::optional<int>(std::get<int>(*parsed)) : std::nullopt;
 }
 
 void CanonicalizeLoadedSettingValue(std::string_view id, std::string& value) {

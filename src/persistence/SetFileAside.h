@@ -12,4 +12,6 @@ std::string AsideStamp();
 [[nodiscard]] std::optional<std::filesystem::path> SetDamagedFileAside(const std::filesystem::path& file,
                                                                        std::error_code* error);
 
+[[nodiscard]] bool DamagedCopyIsKept(const std::filesystem::path& file);
+
 }

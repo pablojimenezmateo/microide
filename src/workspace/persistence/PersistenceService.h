@@ -17,7 +17,7 @@ namespace microide::workspace {
 class PersistenceService {
  public:
   bool LoadUserConfig(const std::filesystem::path& target_path,
-                      PersistedUserConfigState* state) const;
+                      PersistedUserConfigState* state, bool* beyond_doubt = nullptr) const;
   bool SaveUserConfig(const std::filesystem::path& target_path,
                       const PersistedUserConfigState& state) const;
 
