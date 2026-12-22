@@ -2983,6 +2983,46 @@ return ide.plugin({
          "re-enabled plugin's command should register after reload");
 }
 
+void TestPluginHostClearsWhatAnUnloadedPluginPublished() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  WriteFile(project_root / "README.md", "unload fixture\n");
+  WritePluginInit(config_home / "microide" / "plugins", "painter-sample",
+                  R"(local ide = require("microide")
+return ide.plugin({
+  id = "painter.sample",
+  setup = function(ctx) end,
+})
+)");
+  ScopedPluginConfigHomeEnv config_env(config_home);
+
+  std::vector<std::string> cleared;
+  const auto record = [&cleared](std::string kind) {
+    return [&cleared, kind = std::move(kind)](std::string_view owner) {
+      cleared.push_back(kind + ":" + std::string(owner));
+    };
+  };
+  PluginHost host;
+  auto callbacks = MakePluginHostCallbacks();
+  callbacks.clear_owner_diagnostics = record("diagnostics");
+  callbacks.clear_owner_decorations = record("decorations");
+  callbacks.clear_owner_surfaces = record("surfaces");
+  callbacks.clear_ghost_text = record("ghost");
+  host.SetCallbacks(std::move(callbacks));
+  Expect(host.Reload(project_root), "the plugin loads");
+  Expect(cleared.empty(), "loading clears nothing");
+
+  host.SetDisabledPlugins({"painter.sample"});
+  Expect(host.Reload(project_root), "the reload that disables the plugin succeeds");
+  Expect(cleared == std::vector<std::string>{"diagnostics:painter.sample", "decorations:painter.sample",
+                                             "surfaces:painter.sample", "ghost:painter.sample"},
+         "everything an unloaded plugin published is cleared");
+}
+
 void TestPluginHostFilesystemSandbox() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -4581,6 +4621,8 @@ void RegisterPluginHostTests(std::vector<TestCase>& tests) {
   AddTest(tests, "PluginHost/NotifyInvokesCallback", TestPluginHostNotifyInvokesCallback);
   AddTest(tests, "PluginHost/DisabledPluginsSkipSetupButRemainListed",
           TestPluginHostDisabledPluginsSkipSetupButRemainListed);
+  AddTest(tests, "PluginHost/ClearsWhatAnUnloadedPluginPublished",
+          TestPluginHostClearsWhatAnUnloadedPluginPublished);
   AddTest(tests, "PluginHost/CompletionProviderFailureKeepsOthers",
           TestPluginHostCompletionProviderFailureKeepsOthers);
   AddTest(tests, "PluginHost/CompletionAggregateBudgetAcrossProviders",

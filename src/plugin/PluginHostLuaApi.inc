@@ -1112,13 +1112,8 @@
         result, error_message);
   }
 
-  void ClearPluginDiagnostics(const PluginInstance* plugin) {
-    state_teardown_interop::ClearPluginDiagnostics(
-        plugin, [this](std::string_view owner) {
-          if (callbacks.clear_owner_diagnostics) {
-            callbacks.clear_owner_diagnostics(owner);
-          }
-        });
+  void ClearPluginPublications(const PluginInstance* plugin) {
+    state_teardown_interop::ClearPluginPublications(plugin, callbacks);
   }
 
   void DestroyPluginState(PluginInstance* plugin) {
@@ -1268,7 +1263,7 @@
         [this](lua_State* state) {
           UnregisterContributionsForState(state, FindPluginByState(state));
         },
-        [this](const PluginInstance* plugin) { ClearPluginDiagnostics(plugin); },
+        [this](const PluginInstance* plugin) { ClearPluginPublications(plugin); },
         [this](PluginInstance* plugin) { DestroyPluginState(plugin); });
   }
 
@@ -1288,7 +1283,7 @@
         [this](const PluginInstance& plugin) {
           UnregisterContributionsForState(plugin.state, &plugin);
         },
-        [this](const PluginInstance* plugin) { ClearPluginDiagnostics(plugin); },
+        [this](const PluginInstance* plugin) { ClearPluginPublications(plugin); },
         [this](PluginInstance* plugin) { DestroyPluginState(plugin); },
         [this](const std::string& id) {
           return std::find(disabled_plugins.begin(), disabled_plugins.end(), id) !=

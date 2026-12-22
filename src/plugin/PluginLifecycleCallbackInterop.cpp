@@ -124,7 +124,7 @@ void TearDownPlugins(std::vector<runtime_types::PluginInstance>* plugins,
                      const std::function<void(runtime_types::PluginInstance*)>& call_shutdown,
                      const std::function<void(lua_State*)>& unregister_for_state,
                      const std::function<void(const runtime_types::PluginInstance*)>&
-                         clear_plugin_diagnostics,
+                         clear_plugin_publications,
                      const std::function<void(runtime_types::PluginInstance*)>&
                          destroy_plugin_state) {
   if (plugins == nullptr) {
@@ -144,7 +144,7 @@ void TearDownPlugins(std::vector<runtime_types::PluginInstance>* plugins,
     }
   }
   for (const auto& plugin : *plugins) {
-    clear_plugin_diagnostics(&plugin);
+    clear_plugin_publications(&plugin);
   }
   for (auto& plugin : *plugins) {
     destroy_plugin_state(&plugin);
@@ -163,7 +163,7 @@ bool LoadPluginRoot(const std::filesystem::path& plugin_root,
                     const std::function<void(const runtime_types::PluginInstance&)>&
                         unregister_for_state,
                     const std::function<void(const runtime_types::PluginInstance*)>&
-                        clear_plugin_diagnostics,
+                        clear_plugin_publications,
                     const std::function<void(runtime_types::PluginInstance*)>&
                         destroy_plugin_state,
                     const std::function<bool(const std::string&)>& is_plugin_disabled,
@@ -221,7 +221,7 @@ bool LoadPluginRoot(const std::filesystem::path& plugin_root,
 
   if (!call_setup(&plugin, error_message)) {
     unregister_for_state(plugin);
-    clear_plugin_diagnostics(&plugin);
+    clear_plugin_publications(&plugin);
     destroy_plugin_state(&plugin);
     return false;
   }

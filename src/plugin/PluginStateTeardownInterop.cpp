@@ -5,16 +5,19 @@
 #include <algorithm>
 
 #include "plugin/PluginRegistryInterop.h"
+#include "util/InvokeIfSet.h"
 
 namespace microide::plugin::state_teardown_interop {
 
-void ClearPluginDiagnostics(
-    const runtime_types::PluginInstance* plugin,
-    const std::function<void(std::string_view)>& clear_owner_diagnostics) {
-  if (plugin == nullptr || plugin->id.empty() || !clear_owner_diagnostics) {
+void ClearPluginPublications(const runtime_types::PluginInstance* plugin,
+                             const PluginHost::Callbacks& callbacks) {
+  if (plugin == nullptr || plugin->id.empty()) {
     return;
   }
-  clear_owner_diagnostics(plugin->id);
+  util::InvokeIfSet(callbacks.clear_owner_diagnostics, plugin->id);
+  util::InvokeIfSet(callbacks.clear_owner_decorations, plugin->id);
+  util::InvokeIfSet(callbacks.clear_owner_surfaces, plugin->id);
+  util::InvokeIfSet(callbacks.clear_ghost_text, plugin->id);
 }
 
 void DestroyPluginState(runtime_types::PluginInstance* plugin) {

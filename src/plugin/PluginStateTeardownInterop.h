@@ -12,9 +12,8 @@
 namespace microide::plugin::state_teardown_interop {
 
 #if MICROIDE_HAS_LUA_PLUGINS
-void ClearPluginDiagnostics(
-    const runtime_types::PluginInstance* plugin,
-    const std::function<void(std::string_view)>& clear_owner_diagnostics);
+void ClearPluginPublications(const runtime_types::PluginInstance* plugin,
+                             const PluginHost::Callbacks& callbacks);
 
 void DestroyPluginState(runtime_types::PluginInstance* plugin);
 

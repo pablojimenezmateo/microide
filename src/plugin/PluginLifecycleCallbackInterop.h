@@ -63,7 +63,7 @@ void TearDownPlugins(std::vector<runtime_types::PluginInstance>* plugins,
                      const std::function<void(runtime_types::PluginInstance*)>& call_shutdown,
                      const std::function<void(lua_State*)>& unregister_for_state,
                      const std::function<void(const runtime_types::PluginInstance*)>&
-                         clear_plugin_diagnostics,
+                         clear_plugin_publications,
                      const std::function<void(runtime_types::PluginInstance*)>&
                          destroy_plugin_state);
 
@@ -78,7 +78,7 @@ bool LoadPluginRoot(const std::filesystem::path& plugin_root,
                     const std::function<void(const runtime_types::PluginInstance&)>&
                         unregister_for_state,
                     const std::function<void(const runtime_types::PluginInstance*)>&
-                        clear_plugin_diagnostics,
+                        clear_plugin_publications,
                     const std::function<void(runtime_types::PluginInstance*)>&
                         destroy_plugin_state,
                     const std::function<bool(const std::string&)>& is_plugin_disabled,
