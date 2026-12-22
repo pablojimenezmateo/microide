@@ -808,6 +808,125 @@ void TestAProcessTableWithNothingRunningSleeps() {
   Expect(woke <= 1, "an idle table does not poll: woke " + std::to_string(woke) + " times in 1.5 s");
 }
 
+class CollectedProcess {
+ public:
+  server::ProcessTable::Sink Sink() {
+    return server::ProcessTable::Sink{
+        .content =
+            [this](std::uint64_t, remote::FrameType type, std::uint64_t, std::string_view bytes) {
+              if (type == remote::FrameType::ProcStdout) {
+                std::lock_guard lock(mutex_);
+                output_.append(bytes);
+                changed_.notify_all();
+              }
+            },
+        .notify =
+            [this](std::uint64_t, std::string_view method, std::uint64_t, const util::JsonValue& params) {
+              if (method == "proc/exit") {
+                std::lock_guard lock(mutex_);
+                exit_ = params;
+                changed_.notify_all();
+              }
+            },
+        .git_exited = [](const std::string&) { return std::uint64_t{0}; },
+    };
+  }
+
+  bool WaitForExit(server::ProcessTable& table, std::uint64_t handle) {
+    std::unique_lock lock(mutex_);
+    std::size_t acked = 0;
+    while (changed_.wait_for(lock, std::chrono::seconds(30), [&] { return exit_ || output_.size() > acked; })) {
+      if (exit_) {
+        return true;
+      }
+      acked = output_.size();
+      lock.unlock();
+      table.Ack(handle, acked, 0);
+      lock.lock();
+    }
+    return false;
+  }
+
+  std::string output() const {
+    std::lock_guard lock(mutex_);
+    return output_;
+  }
+  util::JsonValue exit() const {
+    std::lock_guard lock(mutex_);
+    return exit_.value_or(util::JsonValue());
+  }
+
+ private:
+  mutable std::mutex mutex_;
+  std::condition_variable changed_;
+  std::string output_;
+  std::optional<util::JsonValue> exit_;
+};
+
+std::string DistinctBytes(std::size_t size) {
+  std::string text;
+  while (text.size() < size) {
+    text += std::to_string(text.size()) + "\n";
+  }
+  return text;
+}
+
+void TestAProgramThatAnswersAsItReadsGetsAllItsInput() {
+  CollectedProcess collected;
+  server::ProcessTable table(collected.Sink());
+  const std::string input = DistinctBytes(2u * 1024 * 1024);
+  const auto spawned = table.Spawn(1, server::ProcessTable::SpawnRequest{.argv = {"cat"}, .cwd = "/"});
+  Expect(table.WriteStdin(spawned.handle, input), "the input is taken");
+  Expect(table.CloseStdin(spawned.handle), "and its end");
+  Expect(collected.WaitForExit(table, spawned.handle), "the program reaches the end of its input");
+  Expect(collected.output() == input,
+         [&] { return "all of it came back, not " + std::to_string(collected.output().size()) + " bytes"; });
+}
+
+void TestInputWaitsForAProgramThatIsNotReading() {
+  CollectedProcess collected;
+  server::ProcessTable table(collected.Sink());
+  const std::string input = DistinctBytes(1024 * 1024);
+  const auto spawned = table.Spawn(
+      1, server::ProcessTable::SpawnRequest{.argv = {"sh", "-c", "kill -STOP $$; exec cat"}, .cwd = "/"});
+  Expect(table.WriteStdin(spawned.handle, input), "the input is taken while nobody reads");
+  Expect(table.CloseStdin(spawned.handle), "and its end");
+  Expect(WaitUntil([&] { return !table.Signal(spawned.handle, SIGCONT) || !collected.output().empty(); },
+                   std::chrono::seconds(30), std::chrono::milliseconds(5)),
+         "the program goes on");
+  Expect(collected.WaitForExit(table, spawned.handle), "it reaches the end");
+  Expect(collected.output() == input, "with nothing lost");
+}
+
+void TestAProgramThatNeverReadsItsInputIsEndedNotCutShort() {
+  CollectedProcess collected;
+  server::ProcessTable table(collected.Sink(), server::ProcessTable::Limits{.input_bytes = 256 * 1024});
+  const auto spawned = table.Spawn(1, server::ProcessTable::SpawnRequest{.argv = {"sleep", "600"}, .cwd = "/"});
+  Expect(!table.WriteStdin(spawned.handle, std::string(1024 * 1024, 'x')), "more than the host holds is refused");
+  Expect(collected.WaitForExit(table, spawned.handle), "and the program does not go on with a hole in its input");
+  Expect(collected.exit()["signal"].AsInt(0) == SIGTERM, "the client sees that it was ended");
+}
+
+void TestWhatAProgramLeftInItsPipeIsStillDelivered() {
+  CollectedProcess collected;
+  constexpr std::size_t kHeld = 4096;
+  server::ProcessTable table(
+      collected.Sink(),
+      server::ProcessTable::Limits{.credit_bytes = kHeld, .retention_bytes = kHeld, .exit_drain_grace = {}});
+  const auto spawned = table.Spawn(
+      1, server::ProcessTable::SpawnRequest{
+             .argv = {"sh", "-c", "head -c 4096 /dev/zero; read line; printf 'the last words'"}, .cwd = "/"});
+  Expect(WaitUntil([&] { return table.List().front().buffered_bytes == kHeld; }, std::chrono::seconds(30),
+                   std::chrono::milliseconds(5)),
+         "the host holds as much as it may");
+  Expect(table.WriteStdin(spawned.handle, "\n"), "the program goes on");
+  Expect(WaitUntil([&] { return table.List().front().exited; }, std::chrono::seconds(30),
+                   std::chrono::milliseconds(5)),
+         "the program ends while its client has acked nothing");
+  Expect(collected.WaitForExit(table, spawned.handle), "the client reads on");
+  Expect(collected.output().ends_with("the last words"), "and gets what was left in the pipe");
+}
+
 void TestAProcessTableReleasesAckedOutputInLinearTime() {
   constexpr std::uint64_t kOutputBytes = 64u * 1024 * 1024;
   std::mutex mutex;
@@ -1316,6 +1435,13 @@ void RegisterRemoteServerTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteServer/ConcurrentCallersCreateTheSocketDirTogether",
           TestConcurrentCallersCreateTheSocketDirTogether);
   AddTest(tests, "RemoteServer/AProcessTableWithNothingRunningSleeps", TestAProcessTableWithNothingRunningSleeps);
+  AddTest(tests, "RemoteServer/AProgramThatAnswersAsItReadsGetsAllItsInput",
+          TestAProgramThatAnswersAsItReadsGetsAllItsInput);
+  AddTest(tests, "RemoteServer/InputWaitsForAProgramThatIsNotReading", TestInputWaitsForAProgramThatIsNotReading);
+  AddTest(tests, "RemoteServer/AProgramThatNeverReadsItsInputIsEndedNotCutShort",
+          TestAProgramThatNeverReadsItsInputIsEndedNotCutShort);
+  AddTest(tests, "RemoteServer/WhatAProgramLeftInItsPipeIsStillDelivered",
+          TestWhatAProgramLeftInItsPipeIsStillDelivered);
   AddTest(tests, "RemoteServer/AProcessTableReleasesAckedOutputInLinearTime",
           TestAProcessTableReleasesAckedOutputInLinearTime);
   AddTest(tests, "RemoteServer/TheGitSamplerSleepsUntilTheRepositoryMoves",

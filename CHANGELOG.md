@@ -43,6 +43,12 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **microide shows its own font when it starts in a project with an `assets`
   folder.** It took that folder for its own.
 
+- **A program on a host gets all of its input.** When a language server,
+  formatter or other tool on the host did not read for a second, or answered
+  while it was still reading, the rest of what microide sent it was dropped
+  without a word, and typing in that host's terminals stopped meanwhile. A
+  slow connection could also miss the last output of a program that had ended.
+
 - **A host terminal that the host refuses at once says so and starts again on
   Enter.** Rarely, it looked like a running terminal that took no typing.
 

@@ -35,8 +35,10 @@ class ProcessTable {
   struct Limits {
     std::size_t credit_bytes = 256 * 1024;
     std::size_t retention_bytes = 16u * 1024 * 1024;
+    std::size_t input_bytes = 64u * 1024 * 1024;
     std::size_t max_processes = 256;
     std::chrono::milliseconds keep_grace{30 * 60 * 1000};
+    std::chrono::milliseconds exit_drain_grace{5000};
   };
 
   struct SpawnRequest {
@@ -96,16 +98,18 @@ class ProcessTable {
     std::size_t released = 0;
     std::uint64_t base = 0;
     std::uint64_t sent = 0;
+    std::uint64_t left_at_exit = 0;
     std::size_t held() const { return pending.size() - released; }
     std::uint64_t total() const { return base + held(); }
     std::string_view Held() const { return std::string_view(pending).substr(released); }
     void ReleaseUpTo(std::uint64_t offset);
+    void Close();
   };
   struct Process {
     std::uint64_t handle = 0;
     int pid = -1;
     int pid_fd = -1;
-    int stdin_fd = -1;
+    Stream in;
     Stream out;
     Stream err;
     bool keep_on_detach = false;
@@ -137,6 +141,11 @@ class ProcessTable {
   void Pump(Process& process, std::vector<Outgoing>& outgoing);
   void Flush(std::vector<Outgoing>& outgoing);
   void Reap();
+  static void Terminate(Process& process);
+  static void WriteInput(Process& process);
+  static void ReadOutput(Stream& stream);
+  static std::optional<std::chrono::steady_clock::time_point> CloseDrainedOutput(
+      Process& process, std::chrono::steady_clock::time_point now, std::chrono::milliseconds grace);
 
   Sink sink_;
   Limits limits_;

@@ -20,6 +20,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -37,7 +38,6 @@ constexpr std::size_t kMaxArgs = 4096;
 constexpr std::size_t kMaxArgvBytes = 1024 * 1024;
 constexpr std::size_t kMaxEnv = 256;
 constexpr std::size_t kReadBytes = 64 * 1024;
-constexpr auto kExitDrainGrace = std::chrono::seconds(5);
 
 #if defined(SYS_pidfd_open)
 int OpenPidFd(int pid) {
@@ -126,7 +126,7 @@ ProcessTable::~ProcessTable() {
       ::kill(-process->pid, SIGKILL);
       ::waitpid(process->pid, nullptr, 0);
     }
-    for (int fd : {process->stdin_fd, process->out.fd, process->err.fd, process->pid_fd}) {
+    for (int fd : {process->in.fd, process->out.fd, process->err.fd, process->pid_fd}) {
       if (fd >= 0) {
         ::close(fd);
       }
@@ -267,7 +267,7 @@ ProcessTable::SpawnResult ProcessTable::Spawn(std::uint64_t connection, SpawnReq
   SetNonBlocking(err_pipe[0]);
   auto process = std::make_unique<Process>();
   process->pid = pid;
-  process->stdin_fd = in_pipe[1];
+  process->in.fd = in_pipe[1];
   process->out.fd = out_pipe[0];
   process->err.fd = err_pipe[0];
   process->keep_on_detach = request.keep_on_detach;
@@ -292,46 +292,71 @@ ProcessTable::SpawnResult ProcessTable::Spawn(std::uint64_t connection, SpawnReq
   return SpawnResult{.handle = handle, .pid = pid};
 }
 
-bool ProcessTable::WriteStdin(std::uint64_t handle, std::string_view bytes) {
-  std::lock_guard lock(mutex_);
-  const auto it = processes_.find(handle);
-  if (it == processes_.end() || it->second->stdin_fd < 0) {
-    return false;
+void ProcessTable::Stream::Close() {
+  if (fd >= 0) {
+    ::close(fd);
+    fd = -1;
   }
-  std::size_t offset = 0;
-  while (offset < bytes.size()) {
-    const ssize_t n = ::write(it->second->stdin_fd, bytes.data() + offset, bytes.size() - offset);
+}
+
+void ProcessTable::Terminate(Process& process) {
+  if (!process.exited && !process.kill_at.has_value()) {
+    ::kill(-process.pid, SIGTERM);
+    process.kill_at = std::chrono::steady_clock::now() + kKillGrace;
+  }
+}
+
+void ProcessTable::WriteInput(Process& process) {
+  Stream& in = process.in;
+  while (in.fd >= 0 && in.held() > 0) {
+    const std::string_view held = in.Held();
+    const ssize_t n = ::write(in.fd, held.data(), held.size());
     if (n > 0) {
-      offset += static_cast<std::size_t>(n);
-      continue;
+      in.ReleaseUpTo(in.base + static_cast<std::uint64_t>(n));
+    } else if (n < 0 && errno == EAGAIN) {
+      return;
+    } else if (n == 0 || errno != EINTR) {
+      in.Close();
     }
-    if (n < 0 && errno == EINTR) {
-      continue;
-    }
-    if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-      pollfd fd{it->second->stdin_fd, POLLOUT, 0};
-      int ready = ::poll(&fd, 1, 1000);
-      while (ready < 0 && errno == EINTR) {
-        ready = ::poll(&fd, 1, 1000);
-      }
-      if (ready <= 0) {
-        return false;
-      }
-      continue;
-    }
-    return false;
   }
-  return true;
+  if (in.eof) {
+    in.Close();
+  }
+}
+
+bool ProcessTable::WriteStdin(std::uint64_t handle, std::string_view bytes) {
+  bool taken = true;
+  {
+    std::lock_guard lock(mutex_);
+    const auto it = processes_.find(handle);
+    if (it == processes_.end() || it->second->in.fd < 0 || it->second->in.eof) {
+      return false;
+    }
+    Process& process = *it->second;
+    if (process.in.held() + bytes.size() > limits_.input_bytes) {
+      util::Log("process table: a program does not read its input; ending it");
+      Terminate(process);
+      taken = false;
+    } else {
+      process.in.pending.append(bytes);
+      WriteInput(process);
+      if (process.in.fd < 0 || process.in.held() == 0) {
+        return process.in.fd >= 0;
+      }
+    }
+  }
+  wake_.Wake();
+  return taken;
 }
 
 bool ProcessTable::CloseStdin(std::uint64_t handle) {
   std::lock_guard lock(mutex_);
   const auto it = processes_.find(handle);
-  if (it == processes_.end() || it->second->stdin_fd < 0) {
+  if (it == processes_.end() || it->second->in.fd < 0) {
     return false;
   }
-  ::close(it->second->stdin_fd);
-  it->second->stdin_fd = -1;
+  it->second->in.eof = true;
+  WriteInput(*it->second);
   return true;
 }
 
@@ -354,10 +379,7 @@ bool ProcessTable::End(std::uint64_t handle) {
     Process& process = *it->second;
     process.keep_on_detach = false;
     process.detached_at.reset();
-    if (!process.exited && !process.kill_at.has_value()) {
-      ::kill(-process.pid, SIGTERM);
-      process.kill_at = std::chrono::steady_clock::now() + kKillGrace;
-    }
+    Terminate(process);
   }
   wake_.Wake();
   return true;
@@ -419,10 +441,8 @@ void ProcessTable::Release(std::uint64_t handle) {
   if (it == processes_.end() || !it->second->exited) {
     return;
   }
-  for (int fd : {it->second->stdin_fd, it->second->out.fd, it->second->err.fd}) {
-    if (fd >= 0) {
-      ::close(fd);
-    }
+  for (Stream* stream : {&it->second->in, &it->second->out, &it->second->err}) {
+    stream->Close();
   }
   processes_.erase(it);
 }
@@ -439,9 +459,8 @@ void ProcessTable::Detach(std::uint64_t connection) {
       process->detached_at = std::chrono::steady_clock::now();
       process->out.sent = process->out.base;
       process->err.sent = process->err.base;
-      if (!process->keep_on_detach && !process->exited) {
-        ::kill(-process->pid, SIGTERM);
-        process->kill_at = std::chrono::steady_clock::now() + kKillGrace;
+      if (!process->keep_on_detach) {
+        Terminate(*process);
       }
     }
   }
@@ -575,17 +594,52 @@ void ProcessTable::Reap() {
     } else {
       process->exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
     }
-    if (process->stdin_fd >= 0) {
-      ::close(process->stdin_fd);
-      process->stdin_fd = -1;
+    process->in.Close();
+    for (Stream* stream : {&process->out, &process->err}) {
+      int left = 0;
+      if (stream->fd >= 0 && ::ioctl(stream->fd, FIONREAD, &left) == 0) {
+        stream->left_at_exit = stream->total() + static_cast<std::uint64_t>(left);
+      }
     }
   }
+}
+
+void ProcessTable::ReadOutput(Stream& stream) {
+  char buffer[kReadBytes];
+  const ssize_t n = ::read(stream.fd, buffer, sizeof(buffer));
+  if (n > 0) {
+    stream.pending.append(buffer, static_cast<std::size_t>(n));
+  } else if (n == 0 || (errno != EAGAIN && errno != EINTR)) {
+    stream.Close();
+    stream.eof = true;
+  }
+}
+
+std::optional<std::chrono::steady_clock::time_point> ProcessTable::CloseDrainedOutput(
+    Process& process, std::chrono::steady_clock::time_point now, std::chrono::milliseconds grace) {
+  if (!process.exited_at.has_value()) {
+    process.exited_at = now;
+  }
+  const auto drained_by = *process.exited_at + grace;
+  bool open = false;
+  for (Stream* stream : {&process.out, &process.err}) {
+    if (stream->fd < 0) {
+      continue;
+    }
+    if (now < drained_by) {
+      open = true;
+    } else if (stream->total() >= stream->left_at_exit) {
+      stream->Close();
+      stream->eof = true;
+    }
+  }
+  return open ? std::optional(drained_by) : std::nullopt;
 }
 
 void ProcessTable::Run() {
   std::vector<Outgoing> outgoing;
   std::vector<pollfd> fds;
-  std::vector<std::pair<std::uint64_t, bool>> owners;
+  std::vector<std::pair<std::uint64_t, Stream Process::*>> owners;
   while (!stop_.load(std::memory_order_acquire)) {
     fds.clear();
     owners.clear();
@@ -605,10 +659,7 @@ void ProcessTable::Run() {
           if (now >= expires) {
             process.keep_on_detach = false;
             process.detached_at.reset();
-            if (!process.exited) {
-              ::kill(-process.pid, SIGTERM);
-              process.kill_at = now + kKillGrace;
-            }
+            Terminate(process);
           } else if (!next_kill.has_value() || expires < *next_kill) {
             next_kill = expires;
           }
@@ -629,38 +680,28 @@ void ProcessTable::Run() {
           }
         }
         if (process.exited) {
-          if (!process.exited_at.has_value()) {
-            process.exited_at = now;
-          }
-          const auto drained_by = *process.exited_at + kExitDrainGrace;
-          const bool open = process.out.fd >= 0 || process.err.fd >= 0;
-          if (open && now >= drained_by) {
-            for (Stream* stream : {&process.out, &process.err}) {
-              if (stream->fd >= 0) {
-                ::close(stream->fd);
-                stream->fd = -1;
-                stream->eof = true;
-              }
-            }
-          } else if (open && (!next_drain.has_value() || drained_by < *next_drain)) {
+          const auto drained_by = CloseDrainedOutput(process, now, limits_.exit_drain_grace);
+          if (drained_by.has_value() && (!next_drain.has_value() || *drained_by < *next_drain)) {
             next_drain = drained_by;
           }
         }
         Pump(process, outgoing);
         if (process.exited && process.connection == 0 && !process.keep_on_detach) {
-          for (int fd : {process.stdin_fd, process.out.fd, process.err.fd}) {
-            if (fd >= 0) {
-              ::close(fd);
-            }
+          for (Stream* stream : {&process.in, &process.out, &process.err}) {
+            stream->Close();
           }
           it = processes_.erase(it);
           continue;
         }
-        for (auto [stream, is_err] : {std::pair{&process.out, false}, std::pair{&process.err, true}}) {
-          if (Readable(*stream)) {
-            fds.push_back(pollfd{stream->fd, POLLIN, 0});
-            owners.emplace_back(process.handle, is_err);
+        for (Stream Process::* stream : {&Process::out, &Process::err}) {
+          if (Readable(process.*stream)) {
+            fds.push_back(pollfd{(process.*stream).fd, POLLIN, 0});
+            owners.emplace_back(process.handle, stream);
           }
+        }
+        if (process.in.fd >= 0 && process.in.held() > 0) {
+          fds.push_back(pollfd{process.in.fd, POLLOUT, 0});
+          owners.emplace_back(process.handle, &Process::in);
         }
         ++it;
       }
@@ -686,7 +727,7 @@ void ProcessTable::Run() {
     }
     std::lock_guard lock(mutex_);
     for (std::size_t i = 1 + exit_fds; i < fds.size(); ++i) {
-      if ((fds[i].revents & (POLLIN | POLLHUP | POLLERR)) == 0) {
+      if ((fds[i].revents & (POLLIN | POLLOUT | POLLHUP | POLLERR)) == 0) {
         continue;
       }
       const auto& owner = owners[i - 1 - exit_fds];
@@ -694,15 +735,10 @@ void ProcessTable::Run() {
       if (it == processes_.end()) {
         continue;
       }
-      Stream& stream = owner.second ? it->second->err : it->second->out;
-      char buffer[kReadBytes];
-      const ssize_t n = ::read(stream.fd, buffer, sizeof(buffer));
-      if (n > 0) {
-        stream.pending.append(buffer, static_cast<std::size_t>(n));
-      } else if (n == 0 || (errno != EAGAIN && errno != EINTR)) {
-        ::close(stream.fd);
-        stream.fd = -1;
-        stream.eof = true;
+      if (owner.second == &Process::in) {
+        WriteInput(*it->second);
+      } else {
+        ReadOutput((*it->second).*owner.second);
       }
     }
   }
