@@ -8,7 +8,9 @@ import android.provider.OpenableColumns
 import androidx.core.content.IntentCompat
 import dev.pjimenez.microide.bridge.Notes
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InputStream
 
 data class Shared(val text: String, val pictures: List<Uri>)
 
@@ -33,9 +35,9 @@ fun picturesFolder(context: Context): File = File(context.cacheDir, "pictures").
 fun Notes.attachPicture(context: Context, note: String, picture: Uri): String {
     val copy = File.createTempFile("incoming", null, picturesFolder(context))
     try {
-        val input = context.contentResolver.openInputStream(picture) ?: throw IOException("The picture could not be read.")
+        val (input, name) = openPicture(context, picture)
         input.use { from -> copy.outputStream().use { from.copyTo(it) } }
-        return attach(note, copy, pictureName(context, picture))
+        return attach(note, copy, name)
     } finally {
         copy.delete()
     }
@@ -45,6 +47,16 @@ fun Notes.addShared(context: Context, note: String, shared: Shared) {
     val links = shared.pictures.map { attachPicture(context, note, it) }
     append(note, (listOf(shared.text) + links).filter { it.isNotEmpty() }.joinToString("\n\n"))
 }
+
+private fun openPicture(context: Context, picture: Uri): Pair<InputStream, String> =
+    try {
+        val name = pictureName(context, picture)
+        (context.contentResolver.openInputStream(picture) ?: throw FileNotFoundException()) to name
+    } catch (refused: SecurityException) {
+        throw IOException("The other app gave no access to the picture.", refused)
+    } catch (missing: FileNotFoundException) {
+        throw IOException("The picture is not there any more.", missing)
+    }
 
 private fun pictureName(context: Context, picture: Uri): String {
     val named = context.contentResolver.query(picture, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {

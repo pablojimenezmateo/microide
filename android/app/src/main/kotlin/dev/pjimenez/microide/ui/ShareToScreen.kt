@@ -1,5 +1,6 @@
 package dev.pjimenez.microide.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import dev.pjimenez.microide.bridge.QUICK_NOTE
 import dev.pjimenez.microide.ui.theme.Field
 import dev.pjimenez.microide.ui.theme.GapL
+import dev.pjimenez.microide.ui.theme.GapM
 import dev.pjimenez.microide.ui.theme.Line
 import dev.pjimenez.microide.ui.theme.PrimaryAction
 import dev.pjimenez.microide.ui.theme.Tone
@@ -59,7 +61,7 @@ fun ShareToScreen(notes: NotesPlace, shared: Shared?, onDone: (String) -> Unit) 
 
     LazyColumn {
         item {
-            Column(Modifier.padding(GapL)) {
+            Column(Modifier.padding(GapL), verticalArrangement = Arrangement.spacedBy(GapM)) {
                 Line(shared.describe(), Tone.Muted)
                 (problem ?: (found as? Loaded.Failed)?.message)?.let { Line(it, Tone.Error) }
                 PrimaryAction("Add to the quick note", enabled = !isAdding && found is Loaded.Ready) { add(QUICK_NOTE) }
