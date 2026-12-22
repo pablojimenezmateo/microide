@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import dev.pjimenez.microide.bridge.Bridge
 import dev.pjimenez.microide.bridge.KeyRing
 import dev.pjimenez.microide.ui.terminal.HostTerminal
+import dev.pjimenez.microide.ui.terminal.StartedTerminal
 import dev.pjimenez.microide.ui.terminal.RecordingTerminal
 import dev.pjimenez.microide.ui.terminal.TerminalHeaderActions
 import dev.pjimenez.microide.ui.terminal.recordingAvailable
@@ -31,7 +32,11 @@ sealed interface Screen {
 
     data object Recording : Screen
 
-    data class HostTerminal(val id: String, val terminal: Long) : Screen
+    data class HostTerminal(val id: String, val terminal: Long, val name: String) : Screen
+
+    data class NewTerminal(val id: String) : Screen
+
+    data class StartedTerminal(val id: String, val folder: String, val command: String) : Screen
 }
 
 private fun Screen.title(): String =
@@ -41,7 +46,15 @@ private fun Screen.title(): String =
         is Screen.EditHost -> if (id == null) "Add host" else "Edit host"
         is Screen.HostDetail -> "Host"
         Screen.Recording -> "Recording"
-        is Screen.HostTerminal -> "Terminal"
+        is Screen.HostTerminal, is Screen.StartedTerminal -> "Terminal"
+        is Screen.NewTerminal -> "New terminal"
+    }
+
+private fun Screen.terminalName(): String? =
+    when (this) {
+        is Screen.HostTerminal -> name
+        is Screen.StartedTerminal -> startedName(folder, command)
+        else -> null
     }
 
 @Composable
@@ -60,12 +73,20 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                     TextAction("Keys") { state.open(Screen.Keys) }
                     TextAction("Add") { state.open(Screen.EditHost(null)) }
                 }
-                Screen.Recording, is Screen.HostTerminal -> TerminalHeaderActions()
+                Screen.Recording -> TerminalHeaderActions()
+                is Screen.HostTerminal, is Screen.StartedTerminal -> {
+                    TerminalHeaderActions()
+                    TextAction("Close") { state.askToEnd() }
+                }
                 is Screen.HostDetail -> TextAction("Edit") { state.open(Screen.EditHost(current.id)) }
                 else -> Unit
             }
         }
         Column(Modifier.weight(1f).navigationBarsPadding().imePadding()) {
+            val name = screen.terminalName()
+            if (name != null && state.ending != Ending.No) {
+                EndQuestion(name, refused = state.ending == Ending.Refused, onEnd = { state.endTerminal() }, onKeep = { state.keepTerminal() })
+            }
             when (val current = screen) {
                 Screen.Hosts -> HostsScreen(bridge, state.links, onOpen = { state.open(Screen.HostDetail(it)) }, onAdd = { state.open(Screen.EditHost(null)) })
                 Screen.Keys -> KeysScreen(keys, unlock)
@@ -81,8 +102,13 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                     device,
                     unlock,
                     onKeys = { state.open(Screen.Keys) },
-                    onTerminal = { state.open(Screen.HostTerminal(current.id, it)) },
+                    onTerminal = { state.open(Screen.HostTerminal(current.id, it.handle, it.name())) },
+                    onNewTerminal = { state.open(Screen.NewTerminal(current.id)) },
                 )
+                is Screen.NewTerminal -> NewTerminalScreen(bridge, state.links, current.id) { folder, command ->
+                    state.replace(Screen.StartedTerminal(current.id, folder, command))
+                }
+                is Screen.StartedTerminal -> StartedTerminal(state, current)
                 Screen.Recording -> RecordingTerminal(state)
                 is Screen.HostTerminal -> HostTerminal(state, current)
             }

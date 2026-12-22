@@ -1380,7 +1380,7 @@ manifest hash. So:
   Instead the **server owns the pty and the terminal model**. It already has the
   code: `TerminalBackend`'s `posix_openpt` + `O_CLOEXEC` path and `TerminalSession`
   itself are in `microide_kernel` (Groundwork G1). A terminal tab becomes
-  `term/open {cwd, shell, rows, cols}` → a handle; `term/resize` replaces relying
+  `term/open {root, cwd, shell, rows, cols}` → a handle; `term/resize` replaces relying
   on ssh's window-change propagation; `term/close` replaces
   `RequestTerminalChildShutdown`.
 

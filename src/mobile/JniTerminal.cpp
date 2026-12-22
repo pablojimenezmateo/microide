@@ -62,6 +62,20 @@ JNIEXPORT jlong JNICALL Java_dev_pjimenez_microide_bridge_TerminalNative_attach(
       mi_terminal_attach(reinterpret_cast<MiLink*>(static_cast<std::intptr_t>(link)), terminal, rows, columns)));
 }
 
+JNIEXPORT jlong JNICALL Java_dev_pjimenez_microide_bridge_TerminalNative_start(JNIEnv* env, jclass, jlong link,
+                                                                             jstring folder, jstring command,
+                                                                             jint rows, jint columns) {
+  const std::string folder_text = Utf8(env, folder);
+  const std::string command_text = Utf8(env, command);
+  return static_cast<jlong>(reinterpret_cast<std::intptr_t>(mi_terminal_start(
+      reinterpret_cast<MiLink*>(static_cast<std::intptr_t>(link)), folder_text.c_str(), command_text.c_str(), rows,
+      columns)));
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_pjimenez_microide_bridge_TerminalNative_end(JNIEnv*, jclass, jlong handle) {
+  return mi_terminal_end(Handle(handle)) != 0 ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT void JNICALL Java_dev_pjimenez_microide_bridge_TerminalNative_close(JNIEnv*, jclass, jlong handle) {
   mi_terminal_close(Handle(handle));
 }

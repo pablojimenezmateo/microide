@@ -53,6 +53,10 @@ Closing a terminal from the phone SHALL ask once and then end its process on the
 - **WHEN** the user leaves a terminal's view without closing it
 - **THEN** the terminal keeps running on the host and stays in the list
 
+#### Scenario: Ending a terminal while the link is down
+- **WHEN** the user confirms ending a terminal while its host is not connected
+- **THEN** the question stays open and says the terminal cannot be ended now, the terminal stays open, and nothing ends it later
+
 ### Requirement: A dropped link reattaches
 When the link to a host drops or the phone's network changes, the app SHALL reconnect and reattach the open terminal without losing output produced meanwhile, and SHALL show that it is reconnecting. Nothing typed blind SHALL run long after it was typed: keys typed during a drop SHALL be held and sent on reattach only when the link returns within the detach grace (2 s, the desktop's rule as well); after a longer drop everything typed during it SHALL be dropped, and the terminal SHALL say so where the drop ends.
 

@@ -14,19 +14,19 @@
 
 struct MiTerminal {
   MiTerminal(std::unique_ptr<microide::mobile::TerminalOnlyLauncher> host, std::size_t rows, std::size_t columns,
-             bool attached)
-      : host(std::move(host)), screen(rows, columns), attached(attached) {}
+             bool on_link)
+      : host(std::move(host)), screen(rows, columns), on_link(on_link) {}
   MiTerminal(const MiTerminal&) = delete;
   MiTerminal& operator=(const MiTerminal&) = delete;
   ~MiTerminal() {
-    if (attached) {
+    if (on_link) {
       screen.Detach();
     }
   }
 
   std::unique_ptr<microide::mobile::TerminalOnlyLauncher> host;
   microide::mobile::TerminalScreen screen;
-  const bool attached;
+  const bool on_link;
 };
 
 namespace {
@@ -37,13 +37,20 @@ namespace frame = microide::mobile::frame;
 std::size_t Count(int value) { return value > 0 ? static_cast<std::size_t>(value) : 0; }
 
 MiTerminal* Opened(std::unique_ptr<microide::mobile::TerminalOnlyLauncher> host, int rows, int columns,
-                   microide::terminal::HostIdentity attach) {
-  const bool attached = !attach.empty();
-  auto terminal = std::make_unique<MiTerminal>(std::move(host), Count(rows), Count(columns), attached);
-  if (!terminal->screen.Open(*terminal->host, std::move(attach))) {
+                   microide::mobile::TerminalStart start, bool on_link) {
+  auto terminal = std::make_unique<MiTerminal>(std::move(host), Count(rows), Count(columns), on_link);
+  if (!terminal->screen.Open(*terminal->host, std::move(start))) {
     return nullptr;
   }
   return terminal.release();
+}
+
+MiTerminal* OpenedOnLink(MiLink* link, int rows, int columns, mobile::TerminalStart start) {
+  auto host = std::make_unique<mobile::LinkTerminalHost>(link->link->connection());
+  if (!host->Ready()) {
+    return nullptr;
+  }
+  return Opened(std::move(host), rows, columns, std::move(start), true);
 }
 
 microide::util::Rgba8 FromArgb(unsigned int argb) {
@@ -61,20 +68,26 @@ MiTerminal* mi_terminal_open_recording(const char* recording_path, const char* s
     return nullptr;
   }
   return Opened(std::make_unique<mobile::RecordedTerminalHost>(recording_path, shell_path, after, Count(prefetch_lines)),
-                rows, columns, {});
+                rows, columns, {}, false);
 }
 
 MiTerminal* mi_terminal_attach(MiLink* link, long long handle, int rows, int columns) {
   if (link == nullptr || handle <= 0) {
     return nullptr;
   }
-  auto host = std::make_unique<mobile::LinkTerminalHost>(link->link->connection());
-  if (!host->Ready()) {
+  return OpenedOnLink(
+      link, rows, columns,
+      {.attach = microide::terminal::ListedTerminal{{.handle = static_cast<std::uint64_t>(handle)}}});
+}
+
+MiTerminal* mi_terminal_start(MiLink* link, const char* root, const char* command, int rows, int columns) {
+  if (link == nullptr || root == nullptr || command == nullptr || (root[0] != '\0' && root[0] != '/')) {
     return nullptr;
   }
-  return Opened(std::move(host), rows, columns,
-                {.handle = static_cast<std::uint64_t>(handle)});
+  return OpenedOnLink(link, rows, columns, {.folder = root, .command = command});
 }
+
+int mi_terminal_end(MiTerminal* terminal) { return terminal->screen.End() ? 1 : 0; }
 
 void mi_terminal_close(MiTerminal* terminal) { delete terminal; }
 

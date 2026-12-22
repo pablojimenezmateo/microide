@@ -218,7 +218,7 @@ bool TerminalSession::StartOnHost(const HostTerminalSource& source,
 
 void TerminalSession::StopHost(const std::shared_ptr<TerminalHostChannel>& channel) {
   if (channel != nullptr) {
-    channel->Close();
+    channel->Leave(HostLeave::EndIfLast);
   }
   std::scoped_lock lock(mutex_);
   if (channel != nullptr) {
@@ -315,13 +315,13 @@ HostReattach TerminalSession::host_reattach() const {
   return channel != nullptr ? channel->reattach() : HostReattach::None;
 }
 
-void TerminalSession::DetachFromHost() {
+void TerminalSession::LeaveHost(HostLeave how) {
   const std::shared_ptr<TerminalHostChannel> channel = HostChannel();
   if (channel == nullptr) {
     return;
   }
-  HostIdentity identity = channel->identity();
-  channel->Detach();
+  HostIdentity identity = how == HostLeave::Detach ? channel->identity() : HostIdentity{};
+  channel->Leave(how);
   {
     std::scoped_lock lock(mutex_);
     if (host_.channel != channel) {

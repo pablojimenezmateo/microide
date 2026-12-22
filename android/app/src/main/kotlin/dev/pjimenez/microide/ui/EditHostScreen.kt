@@ -87,12 +87,15 @@ fun EditHostScreen(bridge: Bridge, id: String?, onDone: () -> Unit, onRemoved: (
     }
 }
 
+fun savedCommandsFrom(text: CharSequence): List<String> = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+
 private class HostFields(
     val name: TextFieldState,
     val target: EndpointFields,
     throughJump: MutableState<Boolean>,
     val jump: EndpointFields,
     notesHub: MutableState<Boolean>,
+    val commands: TextFieldState,
 ) {
     var throughJump by throughJump
     var notesHub by notesHub
@@ -104,6 +107,7 @@ private class HostFields(
             target = target.endpoint(),
             jump = if (throughJump) jump.endpoint() else null,
             notesHub = notesHub,
+            commands = savedCommandsFrom(commands.text),
         )
 }
 
@@ -115,6 +119,7 @@ private fun rememberHostFields(host: Host?): HostFields =
         rememberSaveable { mutableStateOf(host?.jump != null) },
         rememberEndpointFields(host?.jump),
         rememberSaveable { mutableStateOf(host?.notesHub ?: false) },
+        rememberTextFieldState(host?.commands.orEmpty().joinToString("\n")),
     )
 
 @Composable
@@ -129,6 +134,8 @@ private fun HostFieldsEditor(fields: HostFields) {
         SectionTitle("Jump host")
         EndpointEditor(fields.jump)
     }
+    SectionTitle("Saved commands")
+    Field("One per line, to start a terminal with", fields.commands, multiline = true)
 }
 
 @Composable

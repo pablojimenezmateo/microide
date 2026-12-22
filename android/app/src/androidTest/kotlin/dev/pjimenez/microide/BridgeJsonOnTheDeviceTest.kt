@@ -21,7 +21,7 @@ class BridgeJsonOnTheDeviceTest {
     private val refusal =
         """{"hop":"target","pinned":"","offered":"ssh-ed25519 SHA256:x","offered_file":"/etc/ssh/ssh_host_ed25519_key.pub"}"""
     private val terminal = """{"handle":1,"root":"/","cwd":"/srv","clients":1,"exited":false}"""
-    private val host = """{"id":"h","name":"n","address":"a","port":22,"user":"u","pinned_key":"","notes_hub":false,"jump":null}"""
+    private val host = """{"id":"h","name":"n","address":"a","port":22,"user":"u","pinned_key":"","notes_hub":false,"commands":[],"jump":null}"""
 
     private fun without(json: String, key: String) = JSONObject(json).apply { remove(key) }
 

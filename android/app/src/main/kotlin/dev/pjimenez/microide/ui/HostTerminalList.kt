@@ -22,7 +22,24 @@ data class TerminalGroup(val root: String, val rows: List<HostTerminal>)
 fun List<HostTerminal>.groupedByRoot(): List<TerminalGroup> =
     sortedByDescending { it.handle }.groupBy { it.root }.map { (root, rows) -> TerminalGroup(root, rows) }
 
-fun TerminalGroup.heading(): String = root.ifEmpty { "Home" }
+fun folderLabel(root: String): String = root.ifEmpty { "Home" }
+
+fun TerminalGroup.heading(): String = folderLabel(root)
+
+data class StartFolder(val path: String, val label: String)
+
+fun startFolders(served: List<String>, terminals: List<HostTerminal>): List<StartFolder> =
+    (listOf("") + (served + terminals.map { it.root }).filter { it.isNotEmpty() }.distinct().sorted())
+        .map { StartFolder(it, folderLabel(it)) }
+
+fun startedName(folder: String, command: String): String =
+    listOf(folderLabel(folder), command.ifEmpty { "Shell" }).joinToString(" · ")
+
+fun HostTerminal.name(): String = listOf(folderLabel(root), label()).joinToString(" · ")
+
+fun endQuestion(name: String): String = "End $name on the host? It ends for every device, the desktop included."
+
+const val CANNOT_END = "The host is not connected, so the terminal cannot be ended now."
 
 fun HostTerminal.label(): String {
     val where = when {
@@ -35,7 +52,7 @@ fun HostTerminal.label(): String {
 }
 
 @Composable
-fun HostTerminalList(links: HostLinks, id: String, onOpen: (Long) -> Unit) {
+fun HostTerminalList(links: HostLinks, id: String, onOpen: (HostTerminal) -> Unit, onNew: () -> Unit) {
     if (links.status(id)?.state != LinkState.Ready) {
         return
     }
@@ -56,7 +73,7 @@ fun HostTerminalList(links: HostLinks, id: String, onOpen: (Long) -> Unit) {
             for (group in current.value.rows.groupedByRoot()) {
                 Line(group.heading(), Tone.Muted, small = true)
                 for (terminal in group.rows) {
-                    TextAction(terminal.label()) { onOpen(terminal.handle) }
+                    TextAction(terminal.label()) { onOpen(terminal) }
                 }
             }
             if (!current.value.complete) {
@@ -64,5 +81,6 @@ fun HostTerminalList(links: HostLinks, id: String, onOpen: (Long) -> Unit) {
             }
         }
     }
+    TextAction("New terminal") { onNew() }
     TextAction("Refresh") { generation++ }
 }

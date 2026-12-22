@@ -437,7 +437,7 @@ void TerminalPanelService::ReleaseHostTerminals(ProjectWorkspaceState& state) co
     if (!keep || pane.session.host_status().shell_exited) {
       pane.session.Stop();
     } else {
-      pane.session.DetachFromHost();
+      pane.session.LeaveHost(terminal::HostLeave::Detach);
     }
   });
 }

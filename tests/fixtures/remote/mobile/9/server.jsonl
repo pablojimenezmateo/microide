@@ -1,5 +1,7 @@
 {"id":1,"lane":0,"type":2,"payload":{"result":{"release":"recorded","protocol":9,"settings":{"max_manifest_files":500000,"backfill_inflight_bytes":0},"capabilities":["proc","term","tree","watch","upload","state"],"daemon_epoch":"recorded","min_protocol":9,"ephemeral_ports":[0,0],"session_survival":{"linger":false,"kill_user_processes":false}}}}
 {"id":2,"lane":0,"type":2,"payload":{"result":{"clock":0}}}
 {"id":3,"lane":0,"type":2,"payload":{"result":{"terminals":[{"cwd":"","pid":0,"root":"/","exited":false,"handle":1,"clients":1,"scrollback_lines":1201}]}}}
-{"id":4,"lane":0,"type":2,"payload":{"result":true}}
-{"id":5,"lane":1,"type":2,"payload":{"result":{"first":98,"lines":"\u0002š\u0001M\u0000\u000000000000000000000000000000000000000000000000000000000000000000000000000000099š\u0001M\u0000\u000000000000000000000000000000000000000000000000000000000000000000000000000000100"}}}
+{"id":4,"lane":0,"type":2,"payload":{"result":{"roots":["/"]}}}
+{"id":5,"lane":0,"type":2,"payload":{"result":{"handle":2,"credit_bytes":262144}}}
+{"id":6,"lane":0,"type":2,"payload":{"result":true}}
+{"id":7,"lane":1,"type":2,"payload":{"result":{"first":98,"lines":"\u0002š\u0001M\u0000\u000000000000000000000000000000000000000000000000000000000000000000000000000000099š\u0001M\u0000\u000000000000000000000000000000000000000000000000000000000000000000000000000000100"}}}

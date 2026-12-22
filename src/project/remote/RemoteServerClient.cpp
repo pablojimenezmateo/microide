@@ -742,6 +742,18 @@ std::optional<ServerTerminals> RemoteServerClient::Terminals(std::string* error)
   return terminals;
 }
 
+std::optional<std::vector<std::string>> RemoteServerClient::Folders(std::string* error) {
+  const std::optional<util::JsonValue> reply = Call(method::kTermFolders, util::JsonValue(util::JsonObject{}), error);
+  if (!reply.has_value()) {
+    return std::nullopt;
+  }
+  std::optional<std::vector<std::string>> folders = FoldersFromJson(*reply);
+  if (!folders.has_value()) {
+    *error = "the folder list is not a list of absolute paths";
+  }
+  return folders;
+}
+
 std::optional<ServerStatus> RemoteServerClient::SubscribeActivity(ActivityHandler changed, std::string* error) {
   {
     std::lock_guard lock(mutex_);

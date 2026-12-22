@@ -161,7 +161,8 @@ anything in a shell. It makes the phone's protocol contract real -- the server
 cannot come to depend on the phone calling more than the list, and a buggy or
 outdated app cannot reach the file, process or status methods
 (`MobileProfile/APhoneIsServedOnlyItsMethods`). `server/status` stays out of the
-list on purpose: its `processes` rows carry other clients' command lines.
+list on purpose: its `processes` rows carry other clients' command lines; the
+phone asks `term/folders` for the folders to start a terminal in.
 `tests/MobileProfileTests.cpp` records one hello-and-session of
 the current phone client with the current server, frame by frame, into
 `tests/fixtures/remote/mobile/<protocol>/client.jsonl` and `server.jsonl`. Ids are
@@ -229,7 +230,11 @@ desktop profile is unchanged: lockstep.
   so the phone sends what the desktop sends in both cursor modes. With a hardware
   keyboard the row hides unless the header's "Key row" toggle shows it.
 - **Starting and closing.** New: pick a root the server knows, or home, then the
-  login shell or a command saved per host. Close asks, then ends the process.
+  login shell or a command saved per host. Close asks, then ends the
+  process for every device; while the host is not connected it is refused, and
+  nothing is queued. Known limit: until the heartbeat notices a dead network the
+  link still counts as connected, so an end sent in those seconds can be lost; the
+  terminal is listed again after the reconnect.
 - **Links.** The app heartbeat and resume already handle drops; a network change
   reconnects and reattaches without losing output.
 

@@ -88,17 +88,14 @@ class RecordedChannel final : public terminal::TerminalHostChannel {
     }
   }
 
-  void Close() override {
+  void Leave(terminal::HostLeave how) override {
     {
       std::lock_guard lock(mutex_);
       viewer_ = nullptr;
     }
-    local_.Stop();
-  }
-
-  void Detach() override {
-    std::lock_guard lock(mutex_);
-    viewer_ = nullptr;
+    if (how != terminal::HostLeave::Detach) {
+      local_.Stop();
+    }
   }
 
   terminal::HostIdentity identity() const override { return {.epoch = "recording", .handle = 1}; }

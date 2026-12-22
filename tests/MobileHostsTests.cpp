@@ -49,6 +49,7 @@ HostsList SampleList() {
   Host behind = MakeHost('2', "build.internal");
   behind.target.port = 2222;
   behind.jump = HostEndpoint{.address = "bastion.example.org", .port = 22, .user = "jump", .pinned_key = std::string(kPinB)};
+  behind.commands = {"make -j8 && ./build/run", "htop"};
   list.hosts = {direct, behind};
   return list;
 }
@@ -70,7 +71,7 @@ void AppendHostPayload(std::vector<std::byte>* body, const auto& write) {
 bool WriteSampleHostFields(persistence::PrimitiveWriter& w, std::string_view id, std::string_view address,
                            std::string_view pin) {
   return w.WriteString(id) && w.WriteString("name") && w.WriteString(address) && w.WriteU16(22) &&
-         w.WriteString("user") && w.WriteString(pin) && w.WriteBool(false) && w.WriteBool(false);
+         w.WriteString("user") && w.WriteString(pin) && w.WriteBool(false) && w.WriteBool(false) && w.WriteU32(0);
 }
 
 void TestTheHostsRecordRoundTrips() {
@@ -149,9 +150,17 @@ void TestTheHostsDecoderRefusesWhatTheAppCouldNotHaveWritten() {
     for (const char digit : {'1', '2'}) {
       AppendHostPayload(body, [&](persistence::PrimitiveWriter& w) {
         return w.WriteString(IdOf(digit)) && w.WriteString("n") && w.WriteString("a.example") && w.WriteU16(22) &&
-               w.WriteString("u") && w.WriteString("") && w.WriteBool(false) && w.WriteBool(true);
+               w.WriteString("u") && w.WriteString("") && w.WriteBool(false) && w.WriteBool(true) && w.WriteU32(0);
       });
     }
+  });
+  refused("a saved command with a newline", [&](auto* body) {
+    schema(body, 1);
+    AppendHostPayload(body, [&](persistence::PrimitiveWriter& w) {
+      return w.WriteString(IdOf('1')) && w.WriteString("n") && w.WriteString("a.example") && w.WriteU16(22) &&
+             w.WriteString("u") && w.WriteString("") && w.WriteBool(false) && w.WriteBool(false) && w.WriteU32(1) &&
+             w.WriteString("rm -rf build\nmake");
+    });
   });
   refused("more hosts than the app keeps", [&](auto* body) {
     schema(body, 1);
@@ -238,7 +247,25 @@ void TestAHostIsCheckedBeforeItIsSaved() {
   host = MakeHost('1', "a.example");
   host.id = "";
   refused("a host with no id", host);
+  host = MakeHost('1', "a.example");
+  host.commands = {"make", "tail -f log\nrm -rf ~"};
+  refused("a saved command with a newline", host);
+  host.commands = {"make", ""};
+  refused("an empty saved command", host);
+  host.commands = {std::string(mobile::kMaxSavedCommandBytes + 1, 'x')};
+  refused("a saved command longer than the cap", host);
+  host.commands = {"make", "make"};
+  refused("a command saved twice", host);
+  host.commands.clear();
+  for (std::size_t i = 0; i <= mobile::kMaxSavedCommands; ++i) {
+    host.commands.push_back("echo " + std::to_string(i));
+  }
+  refused("more saved commands than a host keeps", host);
   Expect(list.hosts.empty(), "and nothing refused was added");
+  host.commands.pop_back();
+  host.commands.front() = std::string(mobile::kMaxSavedCommandBytes, 'x');
+  Expect(mobile::PutHost(list, host).empty(), "the most commands a host keeps, one of the longest length, are accepted");
+  Expect(mobile::RemoveHost(list, IdOf('1')), "and the host is removed again");
   Expect(mobile::PutHost(list, MakeHost('1', "fe80::1")).empty(), "an IPv6 address is accepted");
   Expect(mobile::RemoveHost(list, IdOf('1')) && list.hosts.empty() && !mobile::RemoveHost(list, IdOf('1')),
          "a host is removed once");

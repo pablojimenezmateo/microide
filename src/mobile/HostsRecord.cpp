@@ -110,14 +110,42 @@ bool ReadEndpoint(PrimitiveReader& reader, HostEndpoint* endpoint) {
          reader.ReadString(&endpoint->user) && reader.ReadString(&endpoint->pinned_key);
 }
 
+bool WriteCommands(PrimitiveWriter& writer, const std::vector<std::string>& commands) {
+  return writer.WriteU32(static_cast<std::uint32_t>(commands.size())) &&
+         std::all_of(commands.begin(), commands.end(),
+                     [&writer](const std::string& command) { return writer.WriteString(command); });
+}
+
 bool WriteHost(PrimitiveWriter& writer, const Host& host) {
   return writer.WriteString(host.id) && writer.WriteString(host.name) && WriteEndpoint(writer, host.target) &&
-         writer.WriteOptional(host.jump, WriteEndpoint) && writer.WriteBool(host.notes_hub);
+         writer.WriteOptional(host.jump, WriteEndpoint) && writer.WriteBool(host.notes_hub) &&
+         WriteCommands(writer, host.commands);
 }
 
 bool ReadHost(PrimitiveReader& reader, Host* host) {
   return reader.ReadString(&host->id) && reader.ReadString(&host->name) && ReadEndpoint(reader, &host->target) &&
-         reader.ReadOptional(&host->jump, ReadEndpoint) && reader.ReadBool(&host->notes_hub);
+         reader.ReadOptional(&host->jump, ReadEndpoint) && reader.ReadBool(&host->notes_hub) &&
+         reader.ReadVector(&host->commands,
+                           [](PrimitiveReader& item, std::string* command) { return item.ReadString(command); });
+}
+
+std::string CommandsProblem(const std::vector<std::string>& commands) {
+  if (commands.size() > kMaxSavedCommands) {
+    return "A host keeps at most " + std::to_string(kMaxSavedCommands) + " saved commands";
+  }
+  for (std::size_t i = 0; i < commands.size(); ++i) {
+    const std::string& command = commands[i];
+    if (command.empty() || command.size() > kMaxSavedCommandBytes ||
+        std::any_of(command.begin(), command.end(), IsControl)) {
+      return "A saved command is empty, longer than " + std::to_string(kMaxSavedCommandBytes) +
+             " bytes, or holds a control character";
+    }
+    if (std::find(commands.begin(), commands.begin() + static_cast<std::ptrdiff_t>(i), command) !=
+        commands.begin() + static_cast<std::ptrdiff_t>(i)) {
+      return "A command is saved twice";
+    }
+  }
+  return {};
 }
 
 bool AppendRecord(HostsTag tag, std::vector<std::byte>* out, const auto& write) {
@@ -171,9 +199,11 @@ std::string HostProblem(const Host& host) {
     return problem;
   }
   if (host.jump.has_value()) {
-    return EndpointProblem(*host.jump, "The jump host's");
+    if (std::string problem = EndpointProblem(*host.jump, "The jump host's"); !problem.empty()) {
+      return problem;
+    }
   }
-  return {};
+  return CommandsProblem(host.commands);
 }
 
 const Host* FindHost(const HostsList& list, std::string_view id) {

@@ -45,8 +45,7 @@ class RemoteTerminalChannel final : public terminal::TerminalHostChannel,
   void Resize(std::size_t rows, std::size_t columns) override;
   void ClaimSize();
   void SetColors(const terminal::TerminalColors& colors) override;
-  void Close() override;
-  void Detach() override;
+  void Leave(terminal::HostLeave how) override;
   terminal::HostIdentity identity() const override;
   terminal::HostReattach reattach() const override;
   std::optional<std::chrono::milliseconds> RoundTrip() const override;
@@ -97,7 +96,6 @@ class RemoteTerminalChannel final : public terminal::TerminalHostChannel,
   std::uint64_t received_bytes_ = 0;
   std::uint64_t acked_bytes_ = 0;
   bool reattaching_ = false;
-  bool detached_ = false;
   terminal::HostReattach reattach_state_ = terminal::HostReattach::None;
   std::optional<terminal::HostTerminalSource::OpenRequest> fallback_;
 };

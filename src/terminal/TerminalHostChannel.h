@@ -56,14 +56,19 @@ enum class HostEnd : std::uint8_t {
   OpenFailed,
 };
 
+enum class HostLeave : std::uint8_t {
+  Detach,
+  EndIfLast,
+  End,
+};
+
 class TerminalHostChannel {
  public:
   virtual ~TerminalHostChannel() = default;
   virtual void Send(const TerminalInputEvent& event) = 0;
   virtual void Resize(std::size_t rows, std::size_t columns) = 0;
   virtual void SetColors(const TerminalColors&) {}
-  virtual void Close() = 0;
-  virtual void Detach() = 0;
+  virtual void Leave(HostLeave how) = 0;
   virtual HostIdentity identity() const { return {}; }
   virtual std::uint64_t handle() const { return identity().handle; }
   virtual HostReattach reattach() const { return HostReattach::None; }
@@ -81,6 +86,7 @@ class TerminalHostChannel {
 class HostTerminalSource {
  public:
   struct OpenRequest {
+    std::filesystem::path root;
     std::filesystem::path working_directory;
     std::string command;
     std::vector<std::string> shell;

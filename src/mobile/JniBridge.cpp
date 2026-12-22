@@ -265,6 +265,11 @@ JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_linkTer
   return Answer(env, mi_link_terminals(LinkHandle(handle)));
 }
 
+JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_linkFolders(JNIEnv* env, jclass,
+                                                                                      jlong handle) {
+  return Answer(env, mi_link_folders(LinkHandle(handle)));
+}
+
 JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_keyCheck(JNIEnv* env, jclass,
                                                                                    jstring hosts_path, jstring keys_dir,
                                                                                    jstring id, jstring kind,

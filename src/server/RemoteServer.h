@@ -135,6 +135,12 @@ class RemoteServer {
   void WithPeer(std::uint64_t connection_id, const std::function<void(remote::RemotePeer&)>& use);
   void InstallHandlers(Connection& connection);
   void InstallActivityHandlers(Connection& connection);
+  struct WorkspaceRow {
+    std::string root;
+    std::size_t clients = 0;
+    std::shared_ptr<ServedTree> tree;
+  };
+  std::vector<WorkspaceRow> WorkspaceRows();
   util::JsonValue StatusJson(bool activity);
   void SampleActivity();
   void DropActivitySubscriber(std::uint64_t connection_id);

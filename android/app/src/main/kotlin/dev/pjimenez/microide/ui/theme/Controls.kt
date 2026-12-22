@@ -171,7 +171,7 @@ fun <T : Any> PickOne(options: List<Pair<T, String>>, chosen: T?, onPick: (T) ->
 }
 
 @Composable
-fun Field(label: String, state: TextFieldState, keyboard: KeyboardType = KeyboardType.Text) {
+fun Field(label: String, state: TextFieldState, keyboard: KeyboardType = KeyboardType.Text, multiline: Boolean = false) {
     val palette = LocalPalette.current
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
@@ -179,7 +179,7 @@ fun Field(label: String, state: TextFieldState, keyboard: KeyboardType = Keyboar
         Text(label, color = palette.textSecondary, style = MaterialTheme.typography.labelLarge)
         BasicTextField(
             state = state,
-            lineLimits = TextFieldLineLimits.SingleLine,
+            lineLimits = if (multiline) TextFieldLineLimits.MultiLine(maxHeightInLines = 8) else TextFieldLineLimits.SingleLine,
             interactionSource = source,
             keyboardOptions = KeyboardOptions(keyboardType = keyboard),
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.textPrimary),

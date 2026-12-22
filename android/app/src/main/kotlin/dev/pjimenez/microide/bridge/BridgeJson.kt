@@ -22,6 +22,7 @@ internal fun hostFrom(json: JSONObject): Host =
         target = endpointFrom(json),
         jump = json.objectOrNull("jump")?.let { endpointFrom(it) },
         notesHub = json.getBoolean("notes_hub"),
+        commands = json.getJSONArray("commands").let { list -> (0 until list.length()).map { list.getString(it) } },
     )
 
 internal fun savedKeysFrom(json: JSONObject): Map<KeyKind, SavedKey?> =
@@ -42,6 +43,11 @@ internal fun hostTerminalFrom(json: JSONObject): HostTerminal =
 internal fun hostTerminalsFrom(json: JSONObject): HostTerminals {
     val rows = json.getJSONArray("terminals")
     return HostTerminals((0 until rows.length()).map { hostTerminalFrom(rows.getJSONObject(it)) }, json.getBoolean("complete"))
+}
+
+internal fun foldersFrom(json: JSONObject): List<String> {
+    val roots = json.getJSONArray("roots")
+    return (0 until roots.length()).map { roots.getString(it) }
 }
 
 internal fun keyCheckFrom(json: JSONObject): KeyCheck =

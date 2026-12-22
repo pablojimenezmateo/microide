@@ -293,7 +293,8 @@ class Fixture {
     util::JsonObject host{{"name", "test host"},
                           {"address", "127.0.0.1"},
                           {"port", static_cast<std::int64_t>(port != 0 ? port : target_.port())},
-                          {"user", user->pw_name}};
+                          {"user", user->pw_name},
+                          {"commands", util::JsonArray{}}};
     if (through_jump) {
       host["jump"] = util::JsonObject{
           {"address", "127.0.0.1"},
@@ -880,7 +881,7 @@ void TestThePhoneAttachesToAHostTerminalTakesItsSizeAndTypesIntoIt() {
          [&] { return "what the phone types runs in the desktop's shell:\n" + ScreenText(desktop); });
   Expect(phone.Shows("30 100"),
          [&] { return "and the phone sees the output, at its own size:\n" + phone.Screen(); });
-  desktop.DetachFromHost();
+  desktop.LeaveHost(terminal::HostLeave::Detach);
   phone = PhoneTerminal(nullptr);
   const JsonValue after = Call(mi_link_terminals(link.get()));
   Expect(after["ok"].AsBool() && after["terminals"].AsArray().size() == 1 &&
@@ -908,7 +909,7 @@ struct AttachedPhone {
     Expect(pinned && ready && terminal.get() != nullptr, [&] { return "the phone attaches to the desktop's shell:\n" + link.Describe(); });
   }
   ~AttachedPhone() {
-    shell.session.DetachFromHost();
+    shell.session.LeaveHost(terminal::HostLeave::Detach);
   }
   AttachedPhone(const AttachedPhone&) = delete;
   AttachedPhone& operator=(const AttachedPhone&) = delete;
@@ -947,6 +948,52 @@ void TestALongDropReattachesWithTheOutputInBetweenAndDropsWhatWasTyped() {
   Expect(text.find("the host was unreachable for ") != std::string::npos &&
              text.find("what you typed meanwhile was not sent]") != std::string::npos,
          "and a line at the drop's end says so:\n" + text);
+}
+
+void TestClosingATerminalOnThePhoneEndsItForTheDesktopToo() {
+  Fixture fixture;
+  AttachedPhone phone(fixture);
+  mi_terminal_commit_text(phone.terminal.get(), "echo ready-$((1+1))\n");
+  Expect(phone.terminal.Shows("ready-2"), [&] { return "the shell answers:\n" + phone.terminal.Screen(); });
+  auto paused = fixture.target().Pause();
+  fixture.target().DropConnections();
+  Expect(phone.link.WaitFor("reconnecting")["state"].AsString() == "reconnecting",
+         [&] { return "the link says it is reconnecting:\n" + phone.link.Describe(); });
+  Expect(mi_terminal_end(phone.terminal.get()) == 0, "a terminal is not ended while its host cannot be told");
+  paused.reset();
+  Expect(phone.link.WaitFor("ready")["state"].AsString() == "ready", [&] { return "it reconnects:\n" + phone.link.Describe(); });
+  mi_terminal_commit_text(phone.terminal.get(), "echo alive-$((2+2))\n");
+  Expect(phone.terminal.Shows("alive-4"),
+         [&] { return "and the refused end is not carried out later:\n" + phone.terminal.Screen(); });
+  Expect(mi_terminal_end(phone.terminal.get()) == 1, "with the link back it ends");
+  Expect(WaitUntil([&] { return !phone.shell.session.running(); }, std::chrono::seconds(15)),
+         [&] { return "the phone's close ends the shell the desktop's tab shows:\n" + ScreenText(phone.shell.session); });
+  const JsonValue listed = Call(mi_link_terminals(phone.link.get()));
+  const auto& rows = listed["terminals"].AsArray();
+  Expect(listed["ok"].AsBool() && rows.size() == 1 && rows[0]["exited"].AsBool(),
+         "the host lists it as ended while the desktop is still attached: " + util::SerializeJson(listed));
+}
+
+void TestThePhoneStartsATerminalInAFolderOrAtHome() {
+  Fixture fixture;
+  AttachedPhone phone(fixture);
+  const JsonValue folders = Call(mi_link_folders(phone.link.get()));
+  Expect(folders["ok"].AsBool() && folders["roots"].AsArray().size() == 1 && folders["roots"][0].AsString() == "/",
+         "the phone lists the folder the desktop has open: " + util::SerializeJson(folders));
+  Expect(mi_terminal_start(phone.link.get(), "usr", "", 24, 200) == nullptr, "a relative folder is refused");
+  for (const std::string& folder : {std::string("/usr"), std::string()}) {
+    PhoneTerminal started(
+        mi_terminal_start(phone.link.get(), folder.c_str(), "echo at-$PWD-$((6*7)); sleep 600", 24, 200));
+    Expect(started.get() != nullptr, "the phone starts a terminal");
+    const std::string where = folder.empty() ? fixture.target().home().string() : folder;
+    Expect(started.Shows("at-" + where + "-42"),
+           [&] { return "its command runs in " + where + ":\n" + started.Screen(); });
+    const JsonValue listed = Call(mi_link_terminals(phone.link.get()));
+    const auto& rows = listed["terminals"].AsArray();
+    Expect(std::count_if(rows.begin(), rows.end(), [&](const JsonValue& row) { return row["root"].AsString() == folder; }) == 1,
+           "and it is listed under the folder it was started in, or under none for home: " + util::SerializeJson(listed));
+    Expect(mi_terminal_end(started.get()) == 1, "it ends");
+  }
 }
 
 void TestABlipSendsWhatWasTypedOnceOrSaysItWasNotSent() {
@@ -1233,6 +1280,9 @@ void RegisterMobileSshTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileSsh/ALongDropReattachesWithTheOutputInBetweenAndDropsWhatWasTyped",
           TestALongDropReattachesWithTheOutputInBetweenAndDropsWhatWasTyped);
   AddTest(tests, "MobileSsh/ABlipSendsWhatWasTypedOnceOrSaysItWasNotSent", TestABlipSendsWhatWasTypedOnceOrSaysItWasNotSent);
+  AddTest(tests, "MobileSsh/ThePhoneStartsATerminalInAFolderOrAtHome", TestThePhoneStartsATerminalInAFolderOrAtHome);
+  AddTest(tests, "MobileSsh/ClosingATerminalOnThePhoneEndsItForTheDesktopToo",
+          TestClosingATerminalOnThePhoneEndsItForTheDesktopToo);
   AddTest(tests, "MobileSsh/ThePhoneAttachesToAHostTerminalTakesItsSizeAndTypesIntoIt",
           TestThePhoneAttachesToAHostTerminalTakesItsSizeAndTypesIntoIt);
   AddTest(tests, "MobileSsh/ALinkEndsAnAttemptAHostNeverAnswers", TestALinkEndsAnAttemptAHostNeverAnswers);

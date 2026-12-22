@@ -27,3 +27,35 @@ A client SHALL be able to subscribe to activity for the server's terminals with 
 #### Scenario: Quiet after output
 - **WHEN** a terminal prints for a minute and then nothing for the subscriber's quiet time
 - **THEN** the subscriber receives one quiet event for that terminal, and none again until it has printed more
+
+### Requirement: A client can ask which folders to start a terminal in
+`term/folders` SHALL answer `{roots}`: the absolute roots of the workspaces the server's clients have open, from the same source as `server/status`'s `workspaces`, without duplicates and sorted, and nothing else about them.
+
+#### Scenario: Two desktops on two projects
+- **WHEN** two desktop clients have `/srv/app` and `/srv/docs` open and the phone asks for the folders
+- **THEN** the answer is exactly `["/srv/app", "/srv/docs"]`
+
+## MODIFIED Requirements
+
+### Requirement: The pty and the terminal model live on the host
+`term/open {root, cwd, shell, rows, cols}` SHALL create a pty on the host owned by the server and run the shell in it, with the terminal model parsing its output on the host. `root` SHALL be required, an absolute path or empty: the terminal belongs to the workspace it names and to none when it is empty, whatever root its client's hello gave. `term/resize` SHALL resize it; `term/colors` SHALL give it the client's terminal colours (foreground, background and the sixteen palette colours), sent on attach and on every change, from which the host SHALL answer OSC 4, 10 and 11 and report a switch between dark and light; a cell's palette entry SHALL cross the wire as the entry, for the client to colour. Each leaving method SHALL have one meaning, decided by the server under its terminal table's lock: `term/close` SHALL end the shell whoever else is attached, and the other attached clients SHALL see it end; `term/detach {handle, end_if_last}` SHALL detach only the sending client and, when `end_if_last` is true and no client remains attached, end the shell. `end_if_last` SHALL be required: a `term/detach` without it is ignored. Closing a desktop tab SHALL send `term/detach` with `end_if_last` true (closing a tab on one machine does not end a shell someone is using on another); every other detach SHALL send it false. A terminal its client leaves before the host has named it SHALL be ended unless another client is attached, however it was left: nobody can have recorded it. A dropped link SHALL NOT signal the shell or anything it runs.
+
+#### Scenario: A build in a host terminal survives a lid close
+- **WHEN** a host terminal is running a long command and the client machine suspends for ten minutes
+- **THEN** the command is still running on resume and its output since the suspension is shown after reattach
+
+#### Scenario: A terminal the phone starts in a project
+- **WHEN** the phone starts a terminal in a listed folder
+- **THEN** the terminal is listed under that folder on the phone and the desktop, and a desktop with that project open adopts it as a tab
+
+#### Scenario: A terminal the phone starts at home
+- **WHEN** the phone starts a terminal in Home
+- **THEN** the terminal belongs to no workspace and no project adopts it
+
+#### Scenario: Closing a tab while the phone watches
+- **WHEN** the phone is attached to a terminal and the user closes its tab on the PC
+- **THEN** the shell keeps running and the phone keeps showing it
+
+#### Scenario: Ending a terminal from the phone
+- **WHEN** the desktop has a terminal open in a tab and the user closes that terminal on the phone
+- **THEN** the shell ends on the host and the desktop's tab shows that it ended

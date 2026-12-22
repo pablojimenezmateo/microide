@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <array>
+#include <regex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -196,6 +198,79 @@ RuleResult CheckNotesSyncServiceReachesSyncOnlyThroughItsLink(const std::filesys
         .path = repo_root / "src/workspace/services/NotesSyncService.cpp",
         .line = 0,
         .message = "NotesSyncService no longer calls link_->; the rule guards nothing"});
+  }
+  return result;
+}
+
+RuleResult CheckThePhoneCallsOnlyItsListedMethods(const std::filesystem::path& repo_root) {
+  RuleResult result;
+  result.label = "every method the phone's terminal code sends is in kMobileProfileMethods, named by its constant";
+  result.hard_fail = true;
+  const std::filesystem::path protocol = repo_root / "src/project/remote/RemoteProtocol.h";
+  const std::filesystem::path channel = repo_root / "src/project/remote/RemoteTerminalChannel.cpp";
+  if (!RequireRuleTarget(result, protocol) || !RequireRuleTarget(result, channel)) {
+    return result;
+  }
+  const std::string header = ReadRuleTarget(result, protocol);
+  const std::size_t list_at = header.find("kMobileProfileMethods{");
+  const std::size_t list_end = list_at == std::string::npos ? std::string::npos : header.find('}', list_at);
+  if (list_end == std::string::npos) {
+    result.missing_targets.push_back(Violation{
+        .path = protocol, .line = 0, .message = "RemoteProtocol.h no longer lists kMobileProfileMethods{...}"});
+    return result;
+  }
+  static const std::regex kConstant(R"(method::(k[A-Za-z]+))");
+  std::set<std::string> listed;
+  const std::string list = header.substr(list_at, list_end - list_at);
+  for (auto it = std::sregex_iterator(list.begin(), list.end(), kConstant); it != std::sregex_iterator(); ++it) {
+    listed.insert((*it)[1].str());
+  }
+  std::vector<std::filesystem::path> callers = {channel};
+  const std::filesystem::path mobile = repo_root / "src/mobile";
+  if (std::filesystem::is_directory(mobile)) {
+    for (const auto& entry : std::filesystem::directory_iterator(mobile)) {
+      if (entry.path().extension() == ".cpp") {
+        callers.push_back(entry.path());
+      }
+    }
+  }
+  static const std::regex kLiteralMethod(R"((Notify|Request)\(\s*")");
+  std::size_t named = 0;
+  for (const std::filesystem::path& caller : callers) {
+    const std::string text = ReadRuleTarget(result, caller);
+    const std::vector<bool> is_code = BuildCodeMask(text);
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), kConstant); it != std::sregex_iterator(); ++it) {
+      const auto at = static_cast<std::size_t>(it->position());
+      if (!is_code[at]) {
+        continue;
+      }
+      ++named;
+      if (!listed.contains((*it)[1].str())) {
+        result.violations.push_back(Violation{
+            .path = caller,
+            .line = LineNumberAt(text, at),
+            .message = "method::" + (*it)[1].str() +
+                       " is sent by the phone's terminal code but is not in kMobileProfileMethods: the server "
+                       "turns it away from a phone. List it (and re-record the phone's session) or do not send it."});
+      }
+    }
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), kLiteralMethod); it != std::sregex_iterator(); ++it) {
+      const auto at = static_cast<std::size_t>(it->position());
+      if (is_code[at]) {
+        result.violations.push_back(Violation{
+            .path = caller,
+            .line = LineNumberAt(text, at),
+            .message = "a method named by a string literal escapes the kMobileProfileMethods check; name it by "
+                       "its method:: constant"});
+      }
+    }
+  }
+  if (listed.empty() || named == 0) {
+    result.missing_targets.push_back(Violation{
+        .path = channel,
+        .line = 0,
+        .message = "no method:: constant was found in kMobileProfileMethods or in the phone's terminal code; the "
+                   "rule checks nothing"});
   }
   return result;
 }

@@ -23,6 +23,7 @@ RuleResult CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(const std::filesyste
 RuleResult CheckRemoteProjectLoadsItsMirrorOnTheEngine(const std::filesystem::path& repo_root);
 RuleResult CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork(const std::filesystem::path& repo_root);
 RuleResult CheckNotesSyncServiceReachesSyncOnlyThroughItsLink(const std::filesystem::path& repo_root);
+RuleResult CheckThePhoneCallsOnlyItsListedMethods(const std::filesystem::path& repo_root);
 
 const std::vector<NamedRule>& KernelArchitectureRuleList();
 

@@ -114,7 +114,7 @@ std::shared_ptr<remote::RemoteTerminalChannel> OpenRawHostTerminal(
     const std::shared_ptr<remote::RemoteServerClient>& client, const std::filesystem::path& root,
     TerminalSession& session) {
   auto channel = remote::RemoteTerminalChannel::Open(
-      client, terminal::HostTerminalSource::OpenRequest{.working_directory = root, .shell = {"sh"}}, session,
+      client, terminal::HostTerminalSource::OpenRequest{.root = root, .working_directory = root, .shell = {"sh"}}, session,
       [](const std::filesystem::path& path) { return path; });
   Expect(channel != nullptr && WaitUntil([&] { return channel->handle() != 0; }, std::chrono::seconds(10)),
          "a raw host terminal opens");
@@ -200,7 +200,7 @@ void CloseOnHost(const std::shared_ptr<remote::RemoteServerClient>& client, std:
                                                        [](const std::filesystem::path& path) { return path; });
   Expect(channel != nullptr, "another machine attaches to the terminal");
   Expect(WaitUntil([&] { return session.running(); }, std::chrono::seconds(10)), "and sees it");
-  channel->Close();
+  channel->Leave(terminal::HostLeave::EndIfLast);
 }
 
 std::vector<std::uint64_t> OpenOnHost(const std::shared_ptr<remote::RemoteServerClient>& client,
@@ -210,7 +210,7 @@ std::vector<std::uint64_t> OpenOnHost(const std::shared_ptr<remote::RemoteServer
     TerminalSession session;
     auto channel = OpenRawHostTerminal(client, root, session);
     handles.push_back(channel->handle());
-    channel->Detach();
+    channel->Leave(terminal::HostLeave::Detach);
   }
   std::ranges::sort(handles);
   return handles;
@@ -672,8 +672,8 @@ void TestHostTerminalLifetimeAndUnclaimedTerminals() {
            "the orphan's shell answers");
     orphan = channel_a->handle();
     orphan_to_close = channel_b->handle();
-    channel_a->Detach();
-    channel_b->Detach();
+    channel_a->Leave(terminal::HostLeave::Detach);
+    channel_b->Leave(terminal::HostLeave::Detach);
   }
   auto holder = connect_raw();
   TerminalSession held;
@@ -842,11 +842,11 @@ void TestAnUnclaimedTerminalIsAdoptedByItsBackgroundProject() {
   }
   std::uint64_t orphan = 0;
   {
-    auto crashed = ConnectRawClient(host, back_root);
+    auto crashed = ConnectRawClient(host, {});
     TerminalSession session;
     auto channel = OpenRawHostTerminal(crashed, back_root, session);
     orphan = channel->handle();
-    channel->Detach();
+    channel->Leave(terminal::HostLeave::Detach);
   }
   WorkspaceShell shell;
   PointAtFakeHost(shell, host);

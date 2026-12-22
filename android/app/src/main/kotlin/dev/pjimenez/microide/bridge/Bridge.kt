@@ -1,6 +1,7 @@
 package dev.pjimenez.microide.bridge
 
 import java.io.File
+import org.json.JSONArray
 import org.json.JSONObject
 
 enum class KeyKind(val wire: String) { Terminal("terminal"), Background("background") }
@@ -15,6 +16,7 @@ data class Host(
     val target: Endpoint,
     val jump: Endpoint? = null,
     val notesHub: Boolean = false,
+    val commands: List<String> = emptyList(),
 )
 
 data class SavedKey(val publicKey: String, val keystoreKey: String)
@@ -88,5 +90,6 @@ class Bridge(filesDir: File, noBackupDir: File) {
             .put("id", host.id)
             .put("name", host.name)
             .put("notes_hub", host.notesHub)
+            .put("commands", JSONArray(host.commands))
             .put("jump", host.jump?.let { endpointJson(it) } ?: JSONObject.NULL)
 }

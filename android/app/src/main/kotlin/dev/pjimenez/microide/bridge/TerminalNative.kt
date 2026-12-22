@@ -15,6 +15,10 @@ object TerminalNative {
 
     @JvmStatic external fun attach(link: Long, terminal: Long, rows: Int, columns: Int): Long
 
+    @JvmStatic external fun start(link: Long, folder: String, command: String, rows: Int, columns: Int): Long
+
+    @JvmStatic external fun end(handle: Long): Boolean
+
     @JvmStatic external fun close(handle: Long)
 
     @JvmStatic external fun wakeFd(handle: Long): Int

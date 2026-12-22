@@ -32,8 +32,7 @@ class FakeHostChannel final : public terminal::TerminalHostChannel {
   explicit FakeHostChannel(terminal::HostIdentity identity) : identity_(std::move(identity)) {}
   void Send(const terminal::TerminalInputEvent&) override {}
   void Resize(std::size_t, std::size_t) override {}
-  void Close() override {}
-  void Detach() override {}
+  void Leave(terminal::HostLeave) override {}
   terminal::HostIdentity identity() const override { return identity_; }
 
  private:

@@ -7,8 +7,12 @@ import androidx.lifecycle.ViewModel
 import dev.pjimenez.microide.bridge.TerminalNative
 import dev.pjimenez.microide.ui.terminal.RetainedTerminal
 
+enum class Ending { No, Asked, Refused }
+
 class AppState : ViewModel() {
     private var stack: List<Screen> by mutableStateOf(listOf(Screen.Hosts))
+    var ending: Ending by mutableStateOf(Ending.No)
+        private set
     private val terminals = HashMap<Screen, RetainedTerminal>()
     val links = HostLinks()
 
@@ -23,8 +27,24 @@ class AppState : ViewModel() {
 
     fun home() = moveTo(listOf(Screen.Hosts))
 
+    fun replace(next: Screen) = moveTo(stack.dropLast(1) + next)
+
+    fun askToEnd() {
+        ending = Ending.Asked
+    }
+
+    fun keepTerminal() {
+        ending = Ending.No
+    }
+
+    fun endTerminal() {
+        val ended = terminals[screen]?.let { TerminalNative.end(it.handle) } ?: false
+        if (ended) back() else ending = Ending.Refused
+    }
+
     private fun moveTo(next: List<Screen>) {
         stack = next
+        ending = Ending.No
         for (owner in terminals.keys.filter { it !in next }) {
             terminals.remove(owner)?.let { TerminalNative.close(it.handle) }
         }

@@ -30,6 +30,7 @@
 #include "terminal/TerminalSession.h"
 #include "support/SocketPair.h"
 #include "support/TerminalHostMirror.h"
+#include "support/TerminalScreenText.h"
 #include "util/JsonValue.h"
 #include "util/PosixFd.h"
 
@@ -125,7 +126,9 @@ struct PhoneSession {
   bool connected = false;
   bool ponged = false;
   std::optional<remote::ServerTerminals> terminals;
+  std::optional<std::vector<std::string>> folders;
   bool attached = false;
+  bool started_and_ended = false;
   std::string error;
 };
 
@@ -158,8 +161,21 @@ bool AttachReadClaimRotateAndLeave(const std::shared_ptr<remote::RemoteServerCli
   channel->ClaimSize();
   channel->Resize(80, 24);
   const bool answered_after_the_attach = client->Terminals(error).has_value();
-  session.DetachFromHost();
+  session.LeaveHost(terminal::HostLeave::Detach);
   return answered_after_the_attach;
+}
+
+bool StartAndEnd(const std::shared_ptr<remote::RemoteServerClient>& client, std::string* error) {
+  terminal::TerminalSession session;
+  const auto channel = remote::RemoteTerminalChannel::Open(
+      client, terminal::HostTerminalSource::OpenRequest{.root = "/", .working_directory = "/", .shell = {"sleep", "600"}}, session,
+      [](const std::filesystem::path& path) { return path; });
+  if (channel == nullptr || !WaitUntil([&] { return channel->handle() != 0; }, kWait)) {
+    *error = "the host named no new terminal";
+    return false;
+  }
+  channel->Leave(terminal::HostLeave::End);
+  return client->Terminals(error).has_value();
 }
 
 PhoneSession RunThePhone(util::UniqueFd end) {
@@ -171,9 +187,11 @@ PhoneSession RunThePhone(util::UniqueFd end) {
       session.connected && WaitUntil([&] { return client->peer().rtt_ms().has_value(); }, kWait);
   if (session.connected) {
     session.terminals = client->Terminals(&session.error);
+    session.folders = client->Folders(&session.error);
   }
   if (session.terminals.has_value() && !session.terminals->rows.empty()) {
     session.attached = AttachReadClaimRotateAndLeave(client, session.terminals->rows.front().handle, &session.error);
+    session.started_and_ended = session.attached && StartAndEnd(client, &session.error);
   }
   return session;
 }
@@ -316,7 +334,8 @@ std::shared_ptr<remote::RemoteServerClient> OpenASettledTerminal(const ShortServ
                                       "; i++) printf \"%077d\\n\", i }'; exec sleep 600";
   const util::JsonValue opened = desktop->Call(
       remote::method::kTermOpen,
-      util::JsonValue(util::JsonObject{{"cwd", util::JsonValue("/")},
+      util::JsonValue(util::JsonObject{{"root", util::JsonValue("/")},
+                                       {"cwd", util::JsonValue("/")},
                                        {"rows", util::JsonValue(std::int64_t{24})},
                                        {"columns", util::JsonValue(std::int64_t{80})},
                                        {"prefetch_lines", util::JsonValue(kPrefetchedLines)},
@@ -364,6 +383,8 @@ Recording RecordASession() {
   Expect(phone.terminals.has_value() && phone.terminals->complete,
          "and it lists the host's terminals: " + phone.error);
   Expect(phone.attached, "and it attaches to the settled terminal, reads its history, claims its size and leaves it: " + phone.error);
+  Expect(phone.folders == std::vector<std::string>{"/"}, "and it lists the desktop's folder: " + phone.error);
+  Expect(phone.started_and_ended, "and it starts a terminal and ends it: " + phone.error);
   std::lock_guard lock(mutex);
   return Canonical(from_client, from_server);
 }
@@ -530,6 +551,28 @@ void TestAPhoneIsServedOnlyItsMethods() {
   }
 }
 
+void TestAPhoneKeepsReceivingPastItsCredit() {
+  ShortServerDir dir;
+  StartServer(dir);
+  auto phone = remote::RemoteServerClient::Create();
+  const int fd = platform::ConnectUnixSocket(remote::ServerSocketPath(dir.path()));
+  std::string error;
+  Expect(fd >= 0 && phone->ConnectFds(fd, fd, remote::MobileHello("0.0.0"), &error), "a phone says hello: " + error);
+  constexpr std::size_t kCredit = 16 * 1024;
+  terminal::TerminalSession session;
+  const auto channel = remote::RemoteTerminalChannel::Open(
+      phone,
+      terminal::HostTerminalSource::OpenRequest{
+          .working_directory = "/",
+          .shell = {"sh", "-c", "head -c 1000000 /dev/zero | tr '\\0' x; echo; echo past-$((6*7)); sleep 600"},
+          .credit_bytes = kCredit},
+      session, [](const std::filesystem::path& path) { return path; });
+  Expect(channel != nullptr, "the phone opens a terminal");
+  Expect(WaitUntil([&] { return ScreenText(session).find("past-42") != std::string::npos; }, kWait),
+         [&] { return "a phone sent sixty times its credit keeps receiving to the end:\n" + ScreenText(session); });
+  session.Stop();
+}
+
 void TestThePhoneTalksToAServerInTheWindow() {
   Mirror screen(24, 80);
   screen.Write("ready");
@@ -581,6 +624,8 @@ void TestThePhoneTalksToAServerInTheWindow() {
     Expect(phone.connected, "the phone says hello to " + server_name + ": " + phone.error);
     Expect(phone.ponged, "and its heartbeat is answered by " + server_name);
     Expect(phone.attached, "and it attaches to the terminal " + server_name + " lists: " + phone.error);
+    Expect(phone.folders.has_value(), "and it lists the folders of " + server_name + ": " + phone.error);
+    Expect(phone.started_and_ended, "and it starts and ends a terminal on " + server_name + ": " + phone.error);
     Expect(unanswered.empty(), [&] {
       return "the phone asked " + server_name + " for what it never recorded: " +
              (unanswered.empty() ? std::string() : unanswered.front());
@@ -595,6 +640,7 @@ void RegisterMobileProfileTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileProfile/APhoneInTheWindowIsServed", TestAPhoneInTheWindowIsServed);
   AddTest(tests, "MobileProfile/ThePhoneTalksToAServerInTheWindow", TestThePhoneTalksToAServerInTheWindow);
   AddTest(tests, "MobileProfile/APhoneIsServedOnlyItsMethods", TestAPhoneIsServedOnlyItsMethods);
+  AddTest(tests, "MobileProfile/APhoneKeepsReceivingPastItsCredit", TestAPhoneKeepsReceivingPastItsCredit);
 }
 
 }

@@ -414,6 +414,44 @@ util::JsonValue ToJson(const std::vector<ServerTerminal>& terminals) {
   return util::JsonValue(std::move(rows));
 }
 
+std::optional<std::string> RootFromJson(const util::JsonValue& value) {
+  if (!value.IsString() || value.AsString().size() > kMaxRootBytes ||
+      value.AsString().find('\0') != std::string::npos ||
+      (!value.AsString().empty() && value.AsString().front() != '/')) {
+    return std::nullopt;
+  }
+  return value.AsString();
+}
+
+util::JsonValue FoldersToJson(const std::vector<std::string>& roots) {
+  util::JsonArray list;
+  const std::size_t listed = std::min(roots.size(), kMaxListedWorkspaces);
+  list.reserve(listed);
+  for (std::size_t i = 0; i < listed; ++i) {
+    list.push_back(util::JsonValue(roots[i]));
+  }
+  util::JsonObject reply;
+  reply["roots"] = util::JsonValue(std::move(list));
+  return util::JsonValue(std::move(reply));
+}
+
+std::optional<std::vector<std::string>> FoldersFromJson(const util::JsonValue& reply) {
+  const util::JsonValue& list = reply["roots"];
+  if (!reply.IsObject() || !list.IsArray() || list.AsArray().size() > kMaxListedWorkspaces) {
+    return std::nullopt;
+  }
+  std::vector<std::string> roots;
+  roots.reserve(list.AsArray().size());
+  for (const util::JsonValue& listed : list.AsArray()) {
+    std::optional<std::string> root = RootFromJson(listed);
+    if (!root.has_value() || root->empty()) {
+      return std::nullopt;
+    }
+    roots.push_back(std::move(*root));
+  }
+  return roots;
+}
+
 std::optional<ServerTerminals> ServerTerminalsFromJson(const util::JsonValue& rows) {
   if (!rows.IsArray()) {
     return std::nullopt;

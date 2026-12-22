@@ -109,7 +109,7 @@ TerminalScreen::~TerminalScreen() {
   }
 }
 
-bool TerminalScreen::Open(const platform::ProcessLauncher& host, terminal::HostIdentity attach) {
+bool TerminalScreen::Open(const platform::ProcessLauncher& host, TerminalStart start) {
   int fds[2] = {-1, -1};
   if (::pipe2(fds, O_CLOEXEC | O_NONBLOCK) != 0) {
     return false;
@@ -118,10 +118,18 @@ bool TerminalScreen::Open(const platform::ProcessLauncher& host, terminal::HostI
   wake_write_fd_ = fds[1];
   wake_channel_ = RegisterWake(wake_write_fd_);
   session_.SetWakeChannel(wake_channel_);
-  return session_.StartArgv(host, {}, {}, {}, terminal::ListedTerminal{std::move(attach)});
+  return session_.StartArgv(host, start.folder, start.command, {}, std::move(start.attach));
 }
 
-void TerminalScreen::Detach() { session_.DetachFromHost(); }
+void TerminalScreen::Detach() { session_.LeaveHost(terminal::HostLeave::Detach); }
+
+bool TerminalScreen::End() {
+  if (session_.host_status().shell_returns_with_link) {
+    return false;
+  }
+  session_.LeaveHost(terminal::HostLeave::End);
+  return true;
+}
 
 void TerminalScreen::SetPalette(const TerminalScreenPalette& palette) {
   palette_ = palette;

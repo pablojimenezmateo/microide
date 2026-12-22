@@ -83,9 +83,9 @@ class TerminalTable {
   void Ack(std::uint64_t connection, std::uint64_t handle, std::uint64_t received_bytes);
   bool History(std::uint64_t handle, std::uint64_t before, std::size_t count,
                std::uint64_t* first, std::vector<terminal::TerminalLine>& lines);
-  void Close(std::uint64_t connection, std::uint64_t handle);
+  void End(std::uint64_t connection, std::uint64_t handle);
   void Detach(std::uint64_t connection);
-  void Detach(std::uint64_t connection, std::uint64_t handle);
+  void Detach(std::uint64_t connection, std::uint64_t handle, bool end_if_last);
   bool RequestOpenUrl(std::uint64_t handle, std::string url);
   std::uint64_t RequestEdit(std::uint64_t handle, terminal::TerminalHostEdit edit);
   void SetShellEnvironment(std::vector<std::string> environment);

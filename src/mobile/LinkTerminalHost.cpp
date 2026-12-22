@@ -21,14 +21,22 @@ bool LinkTerminalHost::Ready() const {
 std::shared_ptr<terminal::TerminalHostChannel> LinkTerminalHost::OpenTerminal(const OpenRequest& request,
                                                                              terminal::TerminalSession& session,
                                                                              std::string* error) const {
-  auto channel = project::remote::RemoteTerminalChannel::Attach(
-      connection_->client(), request.attach.handle, session, [](const std::filesystem::path& path) { return path; });
+  const auto same_path = [](const std::filesystem::path& path) { return path; };
+  const bool attaching = !request.attach.empty();
+  OpenRequest rooted = request;
+  rooted.root = request.working_directory;
+  auto channel = attaching ? project::remote::RemoteTerminalChannel::Attach(connection_->client(), request.attach.handle,
+                                                                            session, same_path)
+                           : project::remote::RemoteTerminalChannel::Open(connection_->client(), rooted, session,
+                                                                          same_path);
   if (channel == nullptr) {
     util::SetError(error, "the host is not connected");
     return nullptr;
   }
   connection_->Track(channel);
-  channel->ClaimSize();
+  if (attaching) {
+    channel->ClaimSize();
+  }
   return channel;
 }
 

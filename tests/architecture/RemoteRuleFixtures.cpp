@@ -146,11 +146,48 @@ void RunNotesSyncRuleFixtures() {
          "a service that no longer calls its link must report a missing target");
 }
 
+void RunPhoneMethodListRuleFixtures() {
+  TemporaryDirectory dir;
+  const std::filesystem::path& root = dir.path();
+  const auto protocol = root / "src/project/remote/RemoteProtocol.h";
+  const auto channel = root / "src/project/remote/RemoteTerminalChannel.cpp";
+  const auto bridge = root / "src/mobile/TerminalBridge.cpp";
+  Expect(!CheckThePhoneCallsOnlyItsListedMethods(root).missing_targets.empty(),
+         "a tree without the protocol header or the channel must report a missing target");
+  WriteFile(protocol,
+            "inline constexpr std::array<std::string_view, 2> kMobileProfileMethods{\n"
+            "    method::kTermAttach, method::kTermAck};\n");
+  WriteFile(channel,
+            "void C::Ack() { client_->peer().Notify(method::kTermAck, params); }\n"
+            "void C::Attach() { client_->peer().Request(method::kTermAttach, params, lane, done); }\n");
+  WriteFile(bridge, "void B::Draw() {}\n");
+  Expect(CheckThePhoneCallsOnlyItsListedMethods(root).violations.empty() &&
+             CheckThePhoneCallsOnlyItsListedMethods(root).missing_targets.empty(),
+         "a channel that sends only listed methods must pass");
+
+  WriteFile(channel,
+            "void C::Ack() { client_->peer().Notify(method::kTermAck, params); }\n"
+            "void C::History() { client_->peer().Request(method::kTermScrollback, params, lane, done); }\n");
+  Expect(CheckThePhoneCallsOnlyItsListedMethods(root).violations.size() == 1,
+         "an unlisted method sent by the channel must be flagged");
+
+  WriteFile(channel, "void C::Ack() { client_->peer().Notify(method::kTermAck, params); }\n");
+  WriteFile(bridge, "void B::Spawn() { client->peer().Request(\"proc/spawn\", params, lane, done); }\n");
+  Expect(CheckThePhoneCallsOnlyItsListedMethods(root).violations.size() == 1,
+         "a method named by a literal in the phone's code must be flagged");
+
+  WriteFile(bridge, "void B::Draw() {}\n");
+  WriteFile(protocol, "inline constexpr std::array<std::string_view, 0> kDesktopMethods{};\n");
+  Expect(!CheckThePhoneCallsOnlyItsListedMethods(root).missing_targets.empty(),
+         "a header without kMobileProfileMethods must report a missing target");
+}
+
 }
 
 void RunRemoteRuleFixtures() {
   RunMirrorEngineMutexRuleFixtures();
   RunRemoteProjectLoadRuleFixtures();
   RunNotesSyncRuleFixtures();
+  RunPhoneMethodListRuleFixtures();
 }
 }

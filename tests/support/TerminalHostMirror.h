@@ -33,8 +33,7 @@ class RecordingChannel final : public terminal::TerminalHostChannel {
     resized_rows = rows;
     resized_columns = columns;
   }
-  void Close() override { closed = true; }
-  void Detach() override { detached = true; }
+  void Leave(terminal::HostLeave how) override { left = how; }
   bool FetchHistory(std::uint64_t before, std::size_t count, HistoryDone done) override {
     if (history_source == nullptr) {
       return false;
@@ -51,8 +50,7 @@ class RecordingChannel final : public terminal::TerminalHostChannel {
   std::vector<terminal::TerminalInputEvent> events;
   std::size_t resized_rows = 0;
   std::size_t resized_columns = 0;
-  bool closed = false;
-  bool detached = false;
+  std::optional<terminal::HostLeave> left;
 };
 
 struct Mirror {

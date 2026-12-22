@@ -25,6 +25,7 @@ struct Host {
   HostEndpoint target;
   std::optional<HostEndpoint> jump;
   bool notes_hub = false;
+  std::vector<std::string> commands;
 
   bool operator==(const Host&) const = default;
 };
@@ -38,6 +39,8 @@ struct HostsList {
 enum class Hop : std::uint8_t { Target, Jump };
 
 inline constexpr std::size_t kMaxHosts = 256;
+inline constexpr std::size_t kMaxSavedCommands = 32;
+inline constexpr std::size_t kMaxSavedCommandBytes = 1024;
 
 std::string HostProblem(const Host& host);
 struct HostKeyType {

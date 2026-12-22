@@ -301,7 +301,7 @@ void TestStatusListsTerminalsAndProcessesAcrossRoots() {
   TerminalSession shell;
   TerminalSessionTestAccess::Reset(shell, 24, 80);
   auto channel = remote::RemoteTerminalChannel::Open(
-      a, terminal::HostTerminalSource::OpenRequest{.working_directory = root_a, .shell = {"sh"}}, shell,
+      a, terminal::HostTerminalSource::OpenRequest{.root = root_a, .working_directory = root_a, .shell = {"sh"}}, shell,
       [](const std::filesystem::path& path) { return path; });
   Expect(channel != nullptr, "the terminal opens");
   TerminalSessionTestAccess::EnterHostMode(shell, channel);

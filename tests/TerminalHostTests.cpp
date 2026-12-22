@@ -722,7 +722,7 @@ void TestHostModeInputBecomesSemanticEvents() {
   Expect(mirror.channel->resized_rows == 10 && mirror.channel->resized_columns == 40,
          "a resize goes to the host");
   mirror.client.Stop();
-  Expect(mirror.channel->closed, "stopping a host terminal closes it on the host");
+  Expect(mirror.channel->left == terminal::HostLeave::EndIfLast, "stopping a host terminal closes its tab on the host");
 }
 
 void Type(TerminalSession& session, char32_t codepoint) {

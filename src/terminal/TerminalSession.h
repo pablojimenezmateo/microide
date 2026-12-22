@@ -146,7 +146,7 @@ class TerminalSession {
   std::uint64_t host_screen_fingerprint() const;
   TerminalHostReplay TakeHostReplay();
   HostReattach host_reattach() const;
-  void DetachFromHost();
+  void LeaveHost(HostLeave how);
   HostStatus host_status() const;
   HostOutageNews ConsumeHostOutageNews();
 

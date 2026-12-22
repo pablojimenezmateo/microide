@@ -237,7 +237,7 @@ RemoteServer::Connection& RemoteServer::Accept(int read_fd, int write_fd) {
   ref.peer.OnDispatch([this, &ref](std::string_view method) {
     served_any_.store(true, std::memory_order_relaxed);
     if (method != remote::method::kServerHello && method != remote::method::kServerStatus &&
-        method != remote::method::kTermList &&
+        method != remote::method::kTermList && method != remote::method::kTermFolders &&
         method != remote::method::kServerLog && method != remote::method::kTermOpenUrl &&
         method != remote::method::kTermEdit) {
       ref.active.store(true, std::memory_order_relaxed);
@@ -505,6 +505,15 @@ void RemoteServer::InstallTerminalHandlers(Connection& connection) {
     reply["terminals"] = remote::ToJson(TerminalRows(terminals_->List(), {}));
     connection.peer.Reply(id, util::JsonValue(std::move(reply)));
   });
+  peer.OnRequest(remote::method::kTermFolders, [this, &connection](std::uint64_t id, const util::JsonValue&) {
+    std::vector<std::string> roots;
+    for (WorkspaceRow& row : WorkspaceRows()) {
+      if (!row.root.empty() && row.root.front() == '/') {
+        roots.push_back(std::move(row.root));
+      }
+    }
+    connection.peer.Reply(id, remote::FoldersToJson(roots));
+  });
   peer.OnRequest(remote::method::kTermOpen,
                  [this, &connection](std::uint64_t id, const util::JsonValue& params) {
                    std::string error;
@@ -514,7 +523,6 @@ void RemoteServer::InstallTerminalHandlers(Connection& connection) {
                      connection.peer.ReplyError(id, remote::kErrorInvalidParams, error);
                      return;
                    }
-                   request->root = connection.root;
                    const TerminalTable::OpenResult opened =
                        terminals_->Open(connection.id, std::move(*request));
                    if (opened.handle == 0) {
@@ -679,12 +687,16 @@ void RemoteServer::InstallTerminalHandlers(Connection& connection) {
   });
   peer.OnNotification(remote::method::kTermClose,
                       [this, &connection, handle_of](std::uint64_t, const util::JsonValue& params) {
-                        terminals_->Close(connection.id, handle_of(params));
+                        terminals_->End(connection.id, handle_of(params));
                         AbandonEdits(connection.id, handle_of(params));
                       });
   peer.OnNotification(remote::method::kTermDetach,
                       [this, &connection, handle_of](std::uint64_t, const util::JsonValue& params) {
-                        terminals_->Detach(connection.id, handle_of(params));
+                        const util::JsonValue& end_if_last = params["end_if_last"];
+                        if (!end_if_last.IsBool()) {
+                          return;
+                        }
+                        terminals_->Detach(connection.id, handle_of(params), end_if_last.AsBool());
                         AbandonEdits(connection.id, handle_of(params));
                       });
   peer.OnNotification(remote::method::kTermAck,
@@ -707,6 +719,16 @@ std::int64_t Milliseconds(std::chrono::steady_clock::duration duration) {
 
 }
 
+std::vector<RemoteServer::WorkspaceRow> RemoteServer::WorkspaceRows() {
+  std::lock_guard lock(mutex_);
+  std::vector<WorkspaceRow> rows;
+  rows.reserve(workspaces_.size());
+  for (const auto& [root, workspace] : workspaces_) {
+    rows.push_back(WorkspaceRow{.root = root, .clients = workspace.clients, .tree = workspace.tree});
+  }
+  return rows;
+}
+
 util::JsonValue RemoteServer::StatusJson(bool activity) {
   util::JsonObject status;
   status["socket"] = util::JsonValue(config_.socket_path.string());
@@ -714,23 +736,14 @@ util::JsonValue RemoteServer::StatusJson(bool activity) {
   status["release"] = util::JsonValue(config_.release);
   status["daemon_epoch"] = util::JsonValue(epoch_);
   status["on_demand"] = util::JsonValue(config_.on_demand);
-  struct WorkspaceRow {
-    std::string root;
-    std::size_t clients = 0;
-    std::shared_ptr<ServedTree> tree;
-  };
-  std::vector<WorkspaceRow> workspace_rows;
   std::int64_t live = 0;
   {
     std::lock_guard lock(mutex_);
     for (const auto& connection : connections_) {
       live += connection->closed ? 0 : 1;
     }
-    workspace_rows.reserve(workspaces_.size());
-    for (const auto& [root, workspace] : workspaces_) {
-      workspace_rows.push_back(WorkspaceRow{.root = root, .clients = workspace.clients, .tree = workspace.tree});
-    }
   }
+  const std::vector<WorkspaceRow> workspace_rows = WorkspaceRows();
   status["connections"] = util::JsonValue(live);
   const std::vector<TerminalTable::Listing> terminals = terminals_->List();
   const std::vector<ProcessTable::Listing> processes = processes_->List();

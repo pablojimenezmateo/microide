@@ -69,6 +69,11 @@ std::optional<TerminalTable::OpenRequest> TerminalTable::ParseOpen(const util::J
     return fail("term/open params must be an object");
   }
   OpenRequest request;
+  std::optional<std::string> root = project::remote::RootFromJson(params["root"]);
+  if (!root.has_value()) {
+    return fail("root must be an absolute path, or empty for a terminal of no workspace");
+  }
+  request.root = std::move(*root);
   const util::JsonValue& cwd = params["cwd"];
   if (cwd.IsNull()) {
     const char* home = std::getenv("HOME");
@@ -385,31 +390,23 @@ bool TerminalTable::History(std::uint64_t handle, std::uint64_t before, std::siz
   return true;
 }
 
-void TerminalTable::Close(std::uint64_t connection, std::uint64_t handle) {
+void TerminalTable::End(std::uint64_t connection, std::uint64_t handle) {
   std::shared_ptr<Terminal> terminal;
-  bool detached = false;
   {
     std::lock_guard lock(mutex_);
     const auto it = terminals_.find(handle);
     if (it == terminals_.end()) {
       return;
     }
-    Terminal& shared = *it->second;
-    const bool others = std::any_of(shared.clients.begin(), shared.clients.end(),
-                                    [connection](const Client& client) { return client.connection != connection; });
-    if (others) {
-      (void)RemoveClientLocked(shared, connection);
-      detached = true;
-    } else {
-      terminal = std::move(it->second);
+    terminal = it->second;
+    (void)RemoveClientLocked(*terminal, connection);
+    if (terminal->clients.empty()) {
       terminals_.erase(it);
     }
   }
-  if (detached) {
-    Notify();
-    return;
-  }
   terminal->session.Stop();
+  terminal->output_generation.fetch_add(1, std::memory_order_acq_rel);
+  Notify();
 }
 
 bool TerminalTable::RemoveClientLocked(Terminal& terminal, std::uint64_t connection) {
@@ -423,13 +420,24 @@ bool TerminalTable::RemoveClientLocked(Terminal& terminal, std::uint64_t connect
   return true;
 }
 
-void TerminalTable::Detach(std::uint64_t connection, std::uint64_t handle) {
+void TerminalTable::Detach(std::uint64_t connection, std::uint64_t handle, bool end_if_last) {
+  std::shared_ptr<Terminal> ended;
   bool resized = false;
   {
     std::lock_guard lock(mutex_);
-    if (const auto it = terminals_.find(handle); it != terminals_.end()) {
-      resized = RemoveClientLocked(*it->second, connection);
+    const auto it = terminals_.find(handle);
+    if (it == terminals_.end()) {
+      return;
     }
+    resized = RemoveClientLocked(*it->second, connection);
+    if (end_if_last && it->second->clients.empty()) {
+      ended = std::move(it->second);
+      terminals_.erase(it);
+    }
+  }
+  if (ended != nullptr) {
+    ended->session.Stop();
+    return;
   }
   if (resized) {
     Notify();

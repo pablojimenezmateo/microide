@@ -34,6 +34,7 @@ inline constexpr std::string_view kTermColors = "term/colors";
 inline constexpr std::string_view kTermClose = "term/close";
 inline constexpr std::string_view kTermDetach = "term/detach";
 inline constexpr std::string_view kTermList = "term/list";
+inline constexpr std::string_view kTermFolders = "term/folders";
 inline constexpr std::string_view kTermClaimSize = "term/claim-size";
 inline constexpr std::string_view kTermAck = "term/ack";
 inline constexpr std::string_view kTermScrollback = "term/scrollback";
@@ -106,9 +107,11 @@ enum class ClientProfile { Desktop, Mobile };
 inline constexpr std::int64_t kFirstProfileProtocol = 7;
 inline constexpr std::int64_t kMinMobileClientProtocol = kProtocolVersion;
 inline constexpr std::int64_t kMinServerProtocolForMobile = kProtocolVersion;
-inline constexpr std::array<std::string_view, 10> kMobileProfileMethods{
-    method::kServerHello,   method::kLinkPing,   method::kTermList, method::kTermAttach,     method::kTermResize,
-    method::kTermClaimSize, method::kTermColors, method::kTermAck,  method::kTermScrollback, method::kTermDetach};
+inline constexpr std::array<std::string_view, 13> kMobileProfileMethods{
+    method::kServerHello,   method::kLinkPing,   method::kTermList,       method::kTermFolders,
+    method::kTermOpen,      method::kTermAttach, method::kTermResize,     method::kTermClaimSize,
+    method::kTermColors,    method::kTermAck,    method::kTermScrollback, method::kTermDetach,
+    method::kTermClose};
 std::int64_t MinClientProtocol(ClientProfile profile);
 inline constexpr std::string_view kNotesRootName = "notes";
 inline constexpr std::size_t kMaxMachineIdBytes = 64;
@@ -234,6 +237,9 @@ inline constexpr std::size_t kMaxListedProcesses = 1024;
 inline constexpr std::size_t kMaxListedWorkspaces = 256;
 inline constexpr std::chrono::milliseconds kActivityInterval{2000};
 ServerStatus ServerStatusFromJson(const util::JsonValue& json);
+std::optional<std::string> RootFromJson(const util::JsonValue& value);
+util::JsonValue FoldersToJson(const std::vector<std::string>& roots);
+std::optional<std::vector<std::string>> FoldersFromJson(const util::JsonValue& reply);
 
 struct ProtocolSide {
   std::int64_t protocol = 0;

@@ -26,6 +26,17 @@ util::JsonValue HandleParams(std::uint64_t handle,
   return util::JsonValue(std::move(params));
 }
 
+util::JsonValue DetachParams(std::uint64_t handle, bool end_if_last) {
+  util::JsonObject params;
+  params["handle"] = util::JsonValue(static_cast<std::int64_t>(handle));
+  params["end_if_last"] = util::JsonValue(end_if_last);
+  return util::JsonValue(std::move(params));
+}
+
+void EndIfNobodyHasIt(RemoteServerClient& client, std::uint64_t handle) {
+  client.peer().Notify(method::kTermDetach, DetachParams(handle, true));
+}
+
 void PutSize(util::JsonObject& params, std::size_t rows, std::size_t columns) {
   params["rows"] = util::JsonValue(static_cast<std::int64_t>(rows));
   params["columns"] = util::JsonValue(static_cast<std::int64_t>(columns));
@@ -88,6 +99,7 @@ std::shared_ptr<RemoteTerminalChannel> RemoteTerminalChannel::Open(
 bool RemoteTerminalChannel::SendOpen(const std::shared_ptr<RemoteServerClient>& client,
                                      const terminal::HostTerminalSource::OpenRequest& request) {
   util::JsonObject params;
+  params["root"] = util::JsonValue(request.root.string());
   if (!request.working_directory.empty()) {
     params["cwd"] = util::JsonValue(request.working_directory.string());
   }
@@ -125,8 +137,7 @@ bool RemoteTerminalChannel::SendOpen(const std::shared_ptr<RemoteServerClient>& 
                const std::int64_t handle = result.has_value() ? (*result)["handle"].AsInt(0) : 0;
                if (channel == nullptr) {
                  if (handle > 0) {
-                   client->peer().Notify(method::kTermClose,
-                                         HandleParams(static_cast<std::uint64_t>(handle)));
+                   EndIfNobodyHasIt(*client, static_cast<std::uint64_t>(handle));
                  }
                  return;
                }
@@ -300,7 +311,7 @@ RemoteTerminalChannel::RemoteTerminalChannel(std::shared_ptr<RemoteServerClient>
       pending_rows_(session.rows()),
       pending_columns_(session.columns()) {}
 
-RemoteTerminalChannel::~RemoteTerminalChannel() { Close(); }
+RemoteTerminalChannel::~RemoteTerminalChannel() { Leave(terminal::HostLeave::EndIfLast); }
 
 void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& client,
                                      std::uint64_t handle, std::size_t credit_bytes,
@@ -308,8 +319,8 @@ void RemoteTerminalChannel::Attached(const std::shared_ptr<RemoteServerClient>& 
   {
     std::lock_guard lock(mutex_);
     if (session_ == nullptr || client_ != client) {
-      if (session_ == nullptr && !reattach && !detached_) {
-        client->peer().Notify(method::kTermClose, HandleParams(handle));
+      if (session_ == nullptr && handle_ == 0) {
+        EndIfNobodyHasIt(*client, handle);
       }
       return;
     }
@@ -518,26 +529,7 @@ bool RemoteTerminalChannel::FetchHistory(std::uint64_t before, std::size_t count
              }) != 0;
 }
 
-void RemoteTerminalChannel::Detach() {
-  std::shared_ptr<RemoteServerClient> client;
-  std::uint64_t handle = 0;
-  {
-    std::lock_guard lock(mutex_);
-    if (session_ == nullptr) {
-      return;
-    }
-    session_ = nullptr;
-    detached_ = handle_ != 0;
-    client = client_;
-    handle = handle_;
-  }
-  if (handle != 0 && client != nullptr) {
-    client->UnregisterTerminal(handle);
-    client->peer().Notify(method::kTermDetach, HandleParams(handle));
-  }
-}
-
-void RemoteTerminalChannel::Close() {
+void RemoteTerminalChannel::Leave(terminal::HostLeave how) {
   std::shared_ptr<RemoteServerClient> client;
   std::uint64_t handle = 0;
   {
@@ -549,9 +541,14 @@ void RemoteTerminalChannel::Close() {
     client = client_;
     handle = handle_;
   }
-  if (handle != 0 && client != nullptr) {
-    client->UnregisterTerminal(handle);
+  if (handle == 0 || client == nullptr) {
+    return;
+  }
+  client->UnregisterTerminal(handle);
+  if (how == terminal::HostLeave::End) {
     client->peer().Notify(method::kTermClose, HandleParams(handle));
+  } else {
+    client->peer().Notify(method::kTermDetach, DetachParams(handle, how == terminal::HostLeave::EndIfLast));
   }
 }
 

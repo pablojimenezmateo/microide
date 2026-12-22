@@ -39,6 +39,7 @@ MI_EXPORT void mi_link_close(MiLink* link);
 MI_EXPORT int mi_link_wake_fd(MiLink* link);
 MI_EXPORT char* mi_link_status(MiLink* link);
 MI_EXPORT char* mi_link_terminals(MiLink* link);
+MI_EXPORT char* mi_link_folders(MiLink* link);
 
 MI_EXPORT void mi_free(char* text);
 
@@ -48,6 +49,8 @@ MI_EXPORT MiTerminal* mi_terminal_open_recording(const char* recording_path, con
                                                  const char* after, int rows, int columns,
                                                  int prefetch_lines);
 MI_EXPORT MiTerminal* mi_terminal_attach(MiLink* link, long long handle, int rows, int columns);
+MI_EXPORT MiTerminal* mi_terminal_start(MiLink* link, const char* root, const char* command, int rows, int columns);
+MI_EXPORT int mi_terminal_end(MiTerminal* terminal);
 MI_EXPORT void mi_terminal_close(MiTerminal* terminal);
 MI_EXPORT int mi_terminal_wake_fd(MiTerminal* terminal);
 MI_EXPORT void mi_terminal_set_palette(MiTerminal* terminal, const unsigned int* argb, size_t count);

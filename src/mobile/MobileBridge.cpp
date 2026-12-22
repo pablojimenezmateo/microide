@@ -103,6 +103,11 @@ JsonValue HostJson(const mobile::Host& host) {
   object["id"] = host.id;
   object["name"] = host.name;
   object["notes_hub"] = host.notes_hub;
+  JsonArray commands;
+  for (const std::string& command : host.commands) {
+    commands.push_back(command);
+  }
+  object["commands"] = std::move(commands);
   object["jump"] = host.jump.has_value() ? EndpointJson(*host.jump) : JsonValue(nullptr);
   return object;
 }
@@ -244,6 +249,17 @@ char* mi_hosts_put(const char* hosts_path, const char* host_json) {
   if (!target.has_value()) {
     return Refuse("The port must be between 1 and 65535");
   }
+  const JsonValue& listed = (*json)["commands"];
+  if (!listed.IsArray()) {
+    return Refuse("The saved commands are not a list");
+  }
+  std::vector<std::string> commands;
+  for (const JsonValue& command : listed.AsArray()) {
+    if (!command.IsString()) {
+      return Refuse("A saved command is not text");
+    }
+    commands.push_back(command.AsString());
+  }
   std::string id = (*json)["id"].AsString();
   if (id.empty()) {
     std::optional<std::string> fresh = NewHostId();
@@ -256,7 +272,8 @@ char* mi_hosts_put(const char* hosts_path, const char* host_json) {
                     .name = (*json)["name"].AsString(),
                     .target = *target,
                     .jump = std::move(jump),
-                    .notes_hub = (*json)["notes_hub"].AsBool()};
+                    .notes_hub = (*json)["notes_hub"].AsBool(),
+                    .commands = std::move(commands)};
   return EditHosts(hosts_path, [&](mobile::HostsList& list, JsonObject& fields) {
     fields["id"] = id;
     return mobile::PutHost(list, std::move(host));
@@ -462,6 +479,19 @@ char* mi_link_terminals(MiLink* link) {
   }
   return Done(JsonObject{{"terminals", microide::project::remote::ToJson(terminals->rows)},
                          {"complete", terminals->complete}});
+}
+
+char* mi_link_folders(MiLink* link) {
+  const std::shared_ptr<microide::project::remote::RemoteServerClient> client = link->link->connection()->client();
+  if (client == nullptr) {
+    return Refuse("The host is not connected");
+  }
+  std::string error;
+  const std::optional<std::vector<std::string>> folders = client->Folders(&error);
+  if (!folders.has_value()) {
+    return Refuse(error);
+  }
+  return Done(JsonObject{{"roots", microide::project::remote::FoldersToJson(*folders)["roots"]}});
 }
 
 void mi_free(char* text) { std::free(text); }

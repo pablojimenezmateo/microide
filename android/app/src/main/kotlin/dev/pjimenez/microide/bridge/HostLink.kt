@@ -35,7 +35,12 @@ class HostLink internal constructor(private val handle: Long) {
 
     fun attach(terminal: Long, rows: Int, columns: Int): Long = TerminalNative.attach(handle, terminal, rows, columns)
 
+    fun start(folder: String, command: String, rows: Int, columns: Int): Long =
+        TerminalNative.start(handle, folder, command, rows, columns)
+
     fun terminals(): HostTerminals = hostTerminalsFrom(answer(NativeBridge.linkTerminals(handle)))
+
+    fun folders(): List<String> = foldersFrom(answer(NativeBridge.linkFolders(handle)))
 
     fun status(now: Long = System.currentTimeMillis()): LinkStatus {
         val json = answer(NativeBridge.linkStatus(handle))

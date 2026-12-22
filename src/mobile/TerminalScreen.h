@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <span>
 #include <string>
@@ -39,6 +40,12 @@ class BellBurst {
   std::optional<std::chrono::steady_clock::time_point> last_;
 };
 
+struct TerminalStart {
+  std::filesystem::path folder;
+  std::string command;
+  terminal::HostAttach attach;
+};
+
 class TerminalScreen {
  public:
   TerminalScreen(std::size_t rows, std::size_t columns);
@@ -47,8 +54,9 @@ class TerminalScreen {
   TerminalScreen(const TerminalScreen&) = delete;
   TerminalScreen& operator=(const TerminalScreen&) = delete;
 
-  bool Open(const platform::ProcessLauncher& host, terminal::HostIdentity attach);
+  bool Open(const platform::ProcessLauncher& host, TerminalStart start);
   void Detach();
+  bool End();
   int wake_fd() const { return wake_read_fd_; }
 
   void SetPalette(const TerminalScreenPalette& palette);

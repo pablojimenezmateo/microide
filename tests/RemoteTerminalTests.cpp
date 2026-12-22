@@ -18,6 +18,7 @@
 #include "util/TextFileIO.h"
 #include "support/TerminalScreenText.h"
 
+#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <filesystem>
@@ -337,7 +338,7 @@ void TestHostTerminalEditorFallsBackAndIsAbandoned() {
   TypeLine(session, "\"$EDITOR\" note.txt; echo LEFT=$?");
   const std::optional<terminal::TerminalHostEdit> edit = WaitForEdit(session);
   Expect(edit.has_value(), "an edit arrives");
-  channel->Detach();
+  channel->Leave(terminal::HostLeave::Detach);
   TerminalSessionTestAccess::EnterHostMode(session, nullptr);
 
   TerminalSession again;
@@ -348,7 +349,7 @@ void TestHostTerminalEditorFallsBackAndIsAbandoned() {
   Expect(WaitForText(again, "LEFT=1"), [&] { return "the program stopped waiting, and failed:\n" + ScreenText(again); });
   Expect(util::ReadTextFile(root / "note.txt") == "note\n", "leaving the file alone");
   Expect(edit.has_value() && !AnswerEdit(*client, edit->token, "late\n"), "its answer finds nothing waiting");
-  reattached->Close();
+  reattached->Leave(terminal::HostLeave::EndIfLast);
   TerminalSessionTestAccess::EnterHostMode(again, nullptr);
 }
 
@@ -730,7 +731,7 @@ void TestServerStatusListsTerminalsAcrossRoots() {
                         const std::filesystem::path& cwd) {
     TerminalSessionTestAccess::Reset(session, 24, 80);
     auto channel = remote::RemoteTerminalChannel::Open(
-        client, terminal::HostTerminalSource::OpenRequest{.working_directory = cwd, .shell = {"sh"}},
+        client, terminal::HostTerminalSource::OpenRequest{.root = cwd, .working_directory = cwd, .shell = {"sh"}},
         session, identity);
     Expect(channel != nullptr, "the terminal opens");
     TerminalSessionTestAccess::EnterHostMode(session, channel);
@@ -895,7 +896,7 @@ void TestADetachedTerminalHoldsAnOnDemandServer() {
     TypeLine(session, "sleep 1; exit");
     Expect(WaitUntil([&] { return channel->handle() != 0; }, std::chrono::seconds(10)), "it is answered");
     handle = channel->handle();
-    channel->Detach();
+    channel->Leave(terminal::HostLeave::Detach);
     TerminalSessionTestAccess::EnterHostMode(session, nullptr);
   }
   std::this_thread::sleep_for(std::chrono::milliseconds(2000));
@@ -942,7 +943,7 @@ void TestAClosedTerminalIsClosedOnTheHostWhenTheClientGoesAtOnce() {
     for (int i = 0; i < kBacklogFrames; ++i) {
       client->peer().Notify(remote::method::kTermAck, params);
     }
-    channel->Close();
+    channel->Leave(terminal::HostLeave::EndIfLast);
     TerminalSessionTestAccess::EnterHostMode(session, nullptr);
   }
   const bool closed = WaitUntil([&] { return Listed(ListedTerminals(dir), handle) == nullptr; },
@@ -968,7 +969,7 @@ void TestADetachThatKeepsTheConnectionReleasesTheTerminal() {
     const remote::ServerTerminal* row = Listed(rows, handle);
     Expect(row != nullptr && row->clients == 1, "attached: one client");
   }
-  channel->Detach();
+  channel->Leave(terminal::HostLeave::Detach);
   TerminalSessionTestAccess::EnterHostMode(session, nullptr);
   Expect(client->connected(), "the connection stays up");
   std::vector<remote::ServerTerminal> rows;
@@ -982,6 +983,145 @@ void TestADetachThatKeepsTheConnectionReleasesTheTerminal() {
          "the host lists it with no client while the detaching connection is open");
   const remote::ServerTerminal* row = Listed(rows, handle);
   Expect(row != nullptr && !row->exited, "and the shell still runs");
+}
+
+struct SharedTerminal {
+  explicit SharedTerminal(const ShortServerDir& dir) : first_client(Connect(dir)), second_client(Connect(dir)) {
+    TerminalSessionTestAccess::Reset(first, 24, 80);
+    TerminalSessionTestAccess::Reset(second, 24, 80);
+    first_channel = remote::RemoteTerminalChannel::Open(
+        first_client, terminal::HostTerminalSource::OpenRequest{.shell = {"sh"}}, first, Identity);
+    Expect(first_channel != nullptr, "the terminal opens");
+    TerminalSessionTestAccess::EnterHostMode(first, first_channel);
+    Expect(WaitUntil([&] { return first_channel->handle() != 0; }, std::chrono::seconds(10)), "it is answered");
+    handle = first_channel->handle();
+    second_channel = remote::RemoteTerminalChannel::Attach(second_client, handle, second, Identity);
+    Expect(second_channel != nullptr, "a second client attaches");
+    TerminalSessionTestAccess::EnterHostMode(second, second_channel);
+    Expect(WaitUntil(
+               [&] {
+                 const std::vector<remote::ServerTerminal> rows = ListedTerminals(dir);
+                 const remote::ServerTerminal* row = Listed(rows, handle);
+                 return row != nullptr && row->clients == 2;
+               },
+               std::chrono::seconds(10), std::chrono::milliseconds(20)),
+           "both are attached");
+  }
+
+  static std::filesystem::path Identity(const std::filesystem::path& path) { return path; }
+
+  std::shared_ptr<remote::RemoteServerClient> first_client;
+  std::shared_ptr<remote::RemoteServerClient> second_client;
+  TerminalSession first;
+  TerminalSession second;
+  std::shared_ptr<remote::RemoteTerminalChannel> first_channel;
+  std::shared_ptr<remote::RemoteTerminalChannel> second_channel;
+  std::uint64_t handle = 0;
+};
+
+bool ListedAs(const ShortServerDir& dir, std::uint64_t handle, std::size_t clients, bool exited) {
+  return WaitUntil(
+      [&] {
+        const std::vector<remote::ServerTerminal> rows = ListedTerminals(dir);
+        const remote::ServerTerminal* row = Listed(rows, handle);
+        return row != nullptr && row->clients == clients && row->exited == exited;
+      },
+      std::chrono::seconds(10), std::chrono::milliseconds(20));
+}
+
+void TestClosingATabLeavesAShellAnotherClientWatches() {
+  ShortServerDir dir;
+  StartServer(dir);
+  SharedTerminal shared(dir);
+  shared.first_channel->Leave(terminal::HostLeave::EndIfLast);
+  TerminalSessionTestAccess::EnterHostMode(shared.first, nullptr);
+  Expect(ListedAs(dir, shared.handle, 1, false), "closing one client's tab detaches only that client");
+  TypeLine(shared.second, "echo still-$((6*7))");
+  Expect(WaitForText(shared.second, "still-42"),
+         [&] { return "and the other client keeps using the shell:\n" + ScreenText(shared.second); });
+  shared.second_channel->Leave(terminal::HostLeave::EndIfLast);
+  TerminalSessionTestAccess::EnterHostMode(shared.second, nullptr);
+  Expect(WaitUntil([&] { return Listed(ListedTerminals(dir), shared.handle) == nullptr; }, std::chrono::seconds(10),
+                   std::chrono::milliseconds(20)),
+         "closing the last client's tab ends it");
+}
+
+void ExpectAnEndReachesEveryClient(std::string_view typed, std::string_view shown) {
+  ShortServerDir dir;
+  StartServer(dir);
+  SharedTerminal shared(dir);
+  TypeLine(shared.first, typed);
+  Expect(WaitForText(shared.first, shown), [&] { return "the shell is ready to be ended:\n" + ScreenText(shared.first); });
+  shared.second_channel->Leave(terminal::HostLeave::End);
+  TerminalSessionTestAccess::EnterHostMode(shared.second, nullptr);
+  Expect(WaitUntil([&] { return !shared.first.running(); }, std::chrono::seconds(10)),
+         [&] { return "ending it from one client ends the shell the other still shows:\n" + ScreenText(shared.first); });
+  Expect(ScreenText(shared.first).find(shown) != std::string::npos,
+         [&] { return "and what it printed stays on that client's screen:\n" + ScreenText(shared.first); });
+  Expect(ListedAs(dir, shared.handle, 1, true), "the host keeps the ended terminal for the client still attached");
+  shared.first_channel->Leave(terminal::HostLeave::EndIfLast);
+  TerminalSessionTestAccess::EnterHostMode(shared.first, nullptr);
+  Expect(WaitUntil([&] { return Listed(ListedTerminals(dir), shared.handle) == nullptr; }, std::chrono::seconds(10),
+                   std::chrono::milliseconds(20)),
+         "and drops it when that client closes its tab");
+}
+
+void TestEndingATerminalEndsItForEveryClient() {
+  ExpectAnEndReachesEveryClient("echo ready-$((6*7))", "ready-42");
+}
+
+void TestEndingATerminalThatIgnoresAHangupEndsItForEveryClient() {
+  ExpectAnEndReachesEveryClient("trap '' HUP; echo trapped-$((6*7)); sleep 5", "trapped-42");
+}
+
+void TestATerminalBelongsToTheRootItsOpenNames() {
+  ShortServerDir dir;
+  StartServer(dir);
+  const auto desktop = ConnectWithRoot(dir, "/srv/desktop");
+  for (const std::string root : {"/srv/named", ""}) {
+    TerminalSession session;
+    const auto channel = remote::RemoteTerminalChannel::Open(
+        desktop, terminal::HostTerminalSource::OpenRequest{.root = root, .shell = {"sh"}}, session,
+        [](const std::filesystem::path& path) { return path; });
+    Expect(channel != nullptr && WaitUntil([&] { return channel->handle() != 0; }, std::chrono::seconds(10)),
+           "the terminal opens");
+    const std::vector<remote::ServerTerminal> rows = ListedTerminals(dir);
+    const remote::ServerTerminal* row = Listed(rows, channel->handle());
+    Expect(row != nullptr && row->root == root,
+           "a terminal is listed under the root its open names, not under its client's: \"" + root + "\"");
+  }
+  const auto refused = [&](std::string_view what, util::JsonObject params) {
+    std::string error;
+    Expect(!desktop->Call(remote::method::kTermOpen, util::JsonValue(std::move(params)), &error).has_value() &&
+               error.find("root must be an absolute path") != std::string::npos,
+           std::string(what) + " is refused: " + error);
+  };
+  std::vector<std::string> many(remote::kMaxListedWorkspaces + 1, "/srv/app");
+  const std::optional<std::vector<std::string>> folders = remote::FoldersFromJson(remote::FoldersToJson(many));
+  Expect(folders.has_value() && folders->size() == remote::kMaxListedWorkspaces,
+         "a host with more workspaces than a list holds answers with the first of them, not with a refused list");
+  refused("an open that names no root", {});
+  refused("a relative root", {{"root", util::JsonValue("srv/app")}});
+  refused("a root that is not text", {{"root", util::JsonValue(std::int64_t{7})}});
+  refused("a root over the length cap", {{"root", util::JsonValue("/" + std::string(4096, 'r'))}});
+}
+
+void TestADetachWithoutTheFlagIsIgnored() {
+  ShortServerDir dir;
+  StartServer(dir);
+  SharedTerminal shared(dir);
+  util::JsonObject params;
+  params["handle"] = util::JsonValue(static_cast<std::int64_t>(shared.handle));
+  shared.second_client->peer().Notify(remote::method::kTermDetach, util::JsonValue(std::move(params)));
+  shared.second_client->peer().Notify(remote::method::kTermDetach,
+                                      util::JsonValue(util::JsonObject{
+                                          {"handle", util::JsonValue(static_cast<std::int64_t>(shared.handle))},
+                                          {"end_if_last", util::JsonValue("yes")}}));
+  std::string error;
+  const std::optional<remote::ServerTerminals> after = shared.second_client->Terminals(&error);
+  const remote::ServerTerminal* row = after.has_value() ? Listed(after->rows, shared.handle) : nullptr;
+  Expect(row != nullptr && row->clients == 2 && !row->exited,
+         "a detach that does not say whether to end the shell, or says it in a word, changes nothing: " + error);
 }
 
 void TestInputTypedBeforeTheOpenSurvivesAnImmediateDetach() {
@@ -1006,7 +1146,7 @@ void TestInputTypedBeforeTheOpenSurvivesAnImmediateDetach() {
     }
     Expect(channel->handle() != 0, "it is answered");
     handles.push_back(channel->handle());
-    channel->Detach();
+    channel->Leave(terminal::HostLeave::Detach);
     TerminalSessionTestAccess::EnterHostMode(session, nullptr);
   }
   int ran = 0;
@@ -1050,7 +1190,7 @@ void TestADetachedHostTerminalIsReattachedByIdentity() {
     Expect(!recorded.empty() && recorded.epoch == first->hello().daemon_epoch,
            "a running host terminal has an identity: its handle and its server's epoch");
     Expect(session.host_reattach() == terminal::HostReattach::None, "a plain open asked no reattach");
-    session.DetachFromHost();
+    session.LeaveHost(terminal::HostLeave::Detach);
     Expect(!session.running() && session.host_identity() == recorded,
            "detached: not running, the identity kept for the session to record");
   }
@@ -1302,6 +1442,56 @@ void TestALongOutageDropsTypingAndSaysSoAtItsEnd() {
   session.Stop();
 }
 
+void TestATerminalLeftBeforeTheHostNamesItEnds() {
+  for (const terminal::HostLeave how : {terminal::HostLeave::Detach, terminal::HostLeave::End}) {
+    for (const bool channel_kept : {true, false}) {
+      std::atomic<std::uint64_t> open_request{0};
+      std::mutex mutex;
+      std::optional<util::JsonValue> detached;
+      SocketPair pair = MakeSocketPair();
+      remote::RemotePeer server;
+      server.OnRequest(remote::method::kServerHello, [&server](std::uint64_t id, const util::JsonValue&) {
+        server.Reply(id, remote::ToJson(remote::HelloReply{.release = "test"}));
+      });
+      server.OnRequest(remote::method::kTermOpen,
+                       [&open_request](std::uint64_t id, const util::JsonValue&) { open_request = id; });
+      server.OnNotification(remote::method::kTermDetach, [&](std::uint64_t, const util::JsonValue& params) {
+        std::lock_guard lock(mutex);
+        detached = params;
+      });
+      const int server_fd = pair.far.Release();
+      Expect(server.Start(server_fd, server_fd, {}), "the fake server starts");
+      auto client = remote::RemoteServerClient::Create();
+      const int client_fd = pair.near.Release();
+      std::string error;
+      Expect(client->ConnectFds(client_fd, client_fd, remote::HelloRequest{.release = "test"}, &error),
+             "connects to the fake server: " + error);
+      TerminalSession session;
+      auto channel = remote::RemoteTerminalChannel::Open(
+          client, terminal::HostTerminalSource::OpenRequest{.shell = {"sh"}}, session,
+          [](const std::filesystem::path& path) { return path; });
+      Expect(channel != nullptr && WaitUntil([&] { return open_request != 0; }, std::chrono::seconds(10)),
+             "the host is asked for a terminal");
+      channel->Leave(how);
+      if (!channel_kept) {
+        channel.reset();
+      }
+      server.Reply(open_request, util::JsonValue(util::JsonObject{{"handle", util::JsonValue(std::int64_t{7})}}));
+      Expect(WaitUntil(
+                 [&] {
+                   std::lock_guard lock(mutex);
+                   return detached.has_value();
+                 },
+                 std::chrono::seconds(10)),
+             channel_kept ? "a terminal named after it was left is given up" : "also when its channel is gone");
+      std::lock_guard lock(mutex);
+      Expect((*detached)["handle"].AsInt() == 7 && (*detached)["end_if_last"].AsBool(),
+             "and ends unless someone else has it, since nothing here could have recorded it: " +
+                 util::SerializeJson(*detached));
+    }
+  }
+}
+
 void TestAMalformedTerminalFrameDropsTheLinkWithoutHangingTheSession() {
   int fds[2];
   Expect(::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, fds) == 0, "socketpair");
@@ -1392,7 +1582,7 @@ void TestAResizeDuringTheAttachIsTheSizeTheHostKeeps() {
       std::lock_guard lock(mutex);
       stale += host_rows[handle] == rows ? 0 : 1;
     }
-    channel->Close();
+    channel->Leave(terminal::HostLeave::EndIfLast);
     TerminalSessionTestAccess::EnterHostMode(session, nullptr);
   }
   Expect(stale == 0, "the host ends at the last size the pane had, not at one the attach decided before it; stale in " +
@@ -1416,6 +1606,14 @@ void RegisterRemoteTerminalTests(std::vector<TestCase>& tests) {
           TestATerminalRowRoundTripsThroughItsOneEncoding);
   AddTest(tests, "RemoteTerminal/ADetachedTerminalHoldsAnOnDemandServer",
           TestADetachedTerminalHoldsAnOnDemandServer);
+  AddTest(tests, "RemoteTerminal/ClosingATabLeavesAShellAnotherClientWatches",
+          TestClosingATabLeavesAShellAnotherClientWatches);
+  AddTest(tests, "RemoteTerminal/EndingATerminalEndsItForEveryClient", TestEndingATerminalEndsItForEveryClient);
+  AddTest(tests, "RemoteTerminal/EndingATerminalThatIgnoresAHangupEndsItForEveryClient",
+          TestEndingATerminalThatIgnoresAHangupEndsItForEveryClient);
+  AddTest(tests, "RemoteTerminal/ATerminalBelongsToTheRootItsOpenNames", TestATerminalBelongsToTheRootItsOpenNames);
+  AddTest(tests, "RemoteTerminal/ATerminalLeftBeforeTheHostNamesItEnds", TestATerminalLeftBeforeTheHostNamesItEnds);
+  AddTest(tests, "RemoteTerminal/ADetachWithoutTheFlagIsIgnored", TestADetachWithoutTheFlagIsIgnored);
   AddTest(tests, "RemoteTerminal/ADetachThatKeepsTheConnectionReleasesTheTerminal",
           TestADetachThatKeepsTheConnectionReleasesTheTerminal);
   AddTest(tests, "RemoteTerminal/InputTypedBeforeTheOpenSurvivesAnImmediateDetach",
