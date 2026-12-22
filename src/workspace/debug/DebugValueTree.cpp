@@ -182,7 +182,7 @@ std::vector<DebugValueTree::ChildFetch> DebugValueTree::ApplyVariables(
     int variables_reference, const std::vector<dap_protocol::DapVariable>& variables, int start) {
   util::DebugTrace::Note("locals", "apply-variables ref", static_cast<long long>(variables_reference),
                          static_cast<long long>(variables.size()));
-  Node* parent = FindNodeByReference(variables_reference);
+  Node* parent = FindNodeAwaiting(variables_reference, start);
   if (parent == nullptr) {
     util::DebugTrace::Note("locals", "apply-variables: no parent for ref",
                            static_cast<long long>(variables_reference));
@@ -247,10 +247,10 @@ std::vector<DebugValueTree::ChildFetch> DebugValueTree::ApplyVariables(
   return fetches;
 }
 
-void DebugValueTree::MarkChildrenError(int variables_reference) {
+void DebugValueTree::MarkChildrenError(int variables_reference, int start) {
   util::DebugTrace::Note("locals", "mark-children-error ref",
                          static_cast<long long>(variables_reference));
-  Node* parent = FindNodeByReference(variables_reference);
+  Node* parent = FindNodeAwaiting(variables_reference, start);
   if (parent == nullptr) {
     return;
   }

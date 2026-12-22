@@ -20,7 +20,9 @@ class DebugValueTreePane {
       int variables_reference, const std::vector<dap_protocol::DapVariable>& variables, int start) {
     return tree_.ApplyVariables(variables_reference, variables, start);
   }
-  void MarkChildrenError(int variables_reference) { tree_.MarkChildrenError(variables_reference); }
+  void MarkChildrenError(int variables_reference, int start) {
+    tree_.MarkChildrenError(variables_reference, start);
+  }
   void ApplySetVariable(std::uint32_t node_id, const dap_protocol::DapSetVariableResult& result) {
     tree_.ApplySetVariable(node_id, result);
   }

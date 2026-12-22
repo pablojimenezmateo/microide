@@ -57,7 +57,7 @@ void DebugService::FetchTreeChildrenPage(Model ProjectWorkspaceState::*model_mem
   }
   DebugSession* session = CurrentDapManager().ActiveSession();
   if (session == nullptr) {
-    (CurrentProjectState().*model_member).MarkChildrenError(reference);
+    (CurrentProjectState().*model_member).MarkChildrenError(reference, start);
     return;
   }
   const std::uint64_t token = generation.current();
@@ -75,7 +75,7 @@ void DebugService::FetchTreeChildrenPage(Model ProjectWorkspaceState::*model_mem
                                   fetch.count);
           }
         } else {
-          (CurrentProjectState().*model_member).MarkChildrenError(reference);
+          (CurrentProjectState().*model_member).MarkChildrenError(reference, start);
         }
         util::InvokeIfSet(operations_.request_frame);
       });

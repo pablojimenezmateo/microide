@@ -28,6 +28,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Quitting asks before it drops an edit the session cannot keep.** Unsaved text
   comes back at the next start, but a file over 64 MB is left out of what is
   stored, and a full disk stores nothing: both were lost without a question.
+- **Two variables holding one object both open.** The second stayed on
+  "loading…" and its values appeared under the first, as Python's debugger
+  reports them.
 - **Expand Selection takes a whole word with accents.** In `cafés` it stopped at
   the accented letter.
 - **Toggle Block Comment keeps two selections on one line.** The second one ended

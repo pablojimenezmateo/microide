@@ -86,7 +86,7 @@ class DebugValueTree {
                                          const std::vector<dap_protocol::DapVariable>& variables,
                                          int start);
 
-  void MarkChildrenError(int variables_reference);
+  void MarkChildrenError(int variables_reference, int start);
 
   void ApplySetVariable(std::uint32_t node_id, const dap_protocol::DapSetVariableResult& result);
 
@@ -134,7 +134,8 @@ class DebugValueTree {
   Node* FindNode(std::uint32_t id);
   const Node* FindNode(std::uint32_t id) const;
   void DropAllNodes();
-  Node* FindNodeByReference(int variables_reference);
+  Node* FindNodeAwaiting(int variables_reference, int start);
+  void ForgetReference(const Node& node);
   std::uint32_t AddNode(Node node);
   void EraseSubtree(std::uint32_t node_id);
   std::string PathKey(const Node& node) const;
@@ -146,7 +147,7 @@ class DebugValueTree {
   std::vector<Node> nodes_;
   std::uint32_t id_base_ = 1;
   std::size_t live_nodes_ = 0;
-  std::unordered_map<int, std::uint32_t> reference_to_node_;
+  std::unordered_multimap<int, std::uint32_t> reference_to_nodes_;
   std::vector<std::uint32_t> roots_;
   std::unordered_set<std::string> expanded_paths_;
   struct PathKeySegment {

@@ -1,5 +1,6 @@
 #include "workspace/debug/DebugValueTree.h"
 
+#include <algorithm>
 #include <charconv>
 #include <string>
 #include <utility>
@@ -26,7 +27,7 @@ void DebugValueTree::ClearRoots() {
 
 void DebugValueTree::DropAllNodes() {
   nodes_.clear();
-  reference_to_node_.clear();
+  reference_to_nodes_.clear();
   live_nodes_ = 0;
   id_base_ = next_id_;
 }
@@ -76,12 +77,30 @@ std::string DebugValueTree::PathKey(const Node& node) const {
   return key;
 }
 
-DebugValueTree::Node* DebugValueTree::FindNodeByReference(int variables_reference) {
-  if (variables_reference <= 0) {
-    return nullptr;
+DebugValueTree::Node* DebugValueTree::FindNodeAwaiting(int variables_reference, int start) {
+  Node* oldest = nullptr;
+  const auto [first, last] = reference_to_nodes_.equal_range(variables_reference);
+  for (auto it = first; it != last; ++it) {
+    Node* node = FindNode(it->second);
+    if (node == nullptr) {
+      continue;
+    }
+    if (node->fetching && node->loaded_count == start) {
+      return node;
+    }
+    if (oldest == nullptr || node->id < oldest->id) {
+      oldest = node;
+    }
   }
-  const auto it = reference_to_node_.find(variables_reference);
-  return it == reference_to_node_.end() ? nullptr : FindNode(it->second);
+  return oldest;
+}
+
+void DebugValueTree::ForgetReference(const Node& node) {
+  const auto [first, last] = reference_to_nodes_.equal_range(node.variables_reference);
+  const auto held = std::find_if(first, last, [&](const auto& entry) { return entry.second == node.id; });
+  if (held != last) {
+    reference_to_nodes_.erase(held);
+  }
 }
 
 std::uint32_t DebugValueTree::AddNode(Node node) {
@@ -89,7 +108,7 @@ std::uint32_t DebugValueTree::AddNode(Node node) {
   node.id = id;
   node.live = true;
   if (node.variables_reference > 0) {
-    reference_to_node_.try_emplace(node.variables_reference, id);
+    reference_to_nodes_.emplace(node.variables_reference, id);
   }
   nodes_.push_back(std::move(node));
   ++live_nodes_;
@@ -127,13 +146,7 @@ void DebugValueTree::EraseSubtree(std::uint32_t node_id) {
     for (const std::uint32_t child_id : node->children) {
       stack.push_back(child_id);
     }
-    const int reference = node->variables_reference;
-    if (reference > 0) {
-      const auto ref_it = reference_to_node_.find(reference);
-      if (ref_it != reference_to_node_.end() && ref_it->second == id) {
-        reference_to_node_.erase(ref_it);
-      }
-    }
+    ForgetReference(*node);
     *node = Node{};
     --live_nodes_;
   }
@@ -144,12 +157,7 @@ bool DebugValueTree::RebindReference(Node& node, int new_reference,
   if (new_reference == node.variables_reference) {
     return false;
   }
-  if (node.variables_reference > 0) {
-    const auto it = reference_to_node_.find(node.variables_reference);
-    if (it != reference_to_node_.end() && it->second == node.id) {
-      reference_to_node_.erase(it);
-    }
-  }
+  ForgetReference(node);
   node.variables_reference = new_reference;
   for (const std::uint32_t child_id : node.children) {
     EraseSubtree(child_id);
@@ -164,7 +172,7 @@ bool DebugValueTree::RebindReference(Node& node, int new_reference,
   node.total_known = children.reported;
   node.expanded = false;
   if (node.variables_reference > 0) {
-    reference_to_node_.try_emplace(node.variables_reference, node.id);
+    reference_to_nodes_.emplace(node.variables_reference, node.id);
   }
   return true;
 }

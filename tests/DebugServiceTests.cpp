@@ -1390,7 +1390,7 @@ void TestDebugVariablesPagingAndErrors() {
   Expect(errored.ToggleRow(0).reference == 2000, "expanding requests the scope's children");
   Expect(errored.Rows().size() == 2 && errored.Rows()[1].kind == DebugValueKind::Pending,
          "before the response the child is a loading placeholder");
-  errored.MarkChildrenError(2000);
+  errored.MarkChildrenError(2000, 0);
   Expect(errored.Rows().size() == 2 && errored.Rows()[1].is_placeholder &&
              errored.Rows()[1].kind == DebugValueKind::Error,
          "a failed fetch replaces the spinner with a finite error row");
@@ -2532,6 +2532,26 @@ void TestDebugValueTreeNodeIdsAreMonotonic() {
   Expect(second_id > first_id, "node ids stay globally monotonic across rebuilds");
 }
 
+void TestDebugValueTreeLoadsEveryHolderOfAReference() {
+  DebugVariablesModel model;
+  model.BeginFrame(1);
+  (void)model.ApplyScopes({codec::DapScope{.name = "Globals", .variables_reference = 10}});
+  (void)model.ToggleRow(0);
+  (void)model.ApplyVariables(10,
+                             {codec::DapVariable{.name = "a", .value = "obj", .variables_reference = 20},
+                              codec::DapVariable{.name = "b", .value = "obj", .variables_reference = 20}},
+                             0);
+  Expect(model.ToggleRow(2).reference == 20, "expanding the second holder asks for its children");
+  (void)model.ApplyVariables(20, {codec::DapVariable{.name = "x", .value = "1"}}, 0);
+  Expect(model.Rows().size() == 4 && model.Rows()[3].display_name == "x",
+         "the children appear under the value that was expanded");
+  Expect(model.ToggleRow(1).reference == 20, "expanding the first holder asks for its own children");
+  model.MarkChildrenError(20, 0);
+  Expect(model.Rows().size() == 5 && model.Rows()[2].kind == DebugValueKind::Error &&
+             model.Rows()[4].display_name == "x",
+         "a failed fetch marks the value that waited for it");
+}
+
 void TestDebugValueTreePagingBoundaries() {
   DebugValueTree tree;
   tree.AddRoot("arr", "[950]", "int[950]", 2000, false,
@@ -3147,6 +3167,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DebugService/ValueTreeNodeIdsAreMonotonic",
           TestDebugValueTreeNodeIdsAreMonotonic);
   AddTest(tests, "DebugService/ValueTreePagingBoundaries", TestDebugValueTreePagingBoundaries);
+  AddTest(tests, "DebugService/ValueTreeLoadsEveryHolderOfAReference",
+          TestDebugValueTreeLoadsEveryHolderOfAReference);
   AddTest(tests, "DebugService/ValueTreeDeepNestingRestoreAcrossStops",
           TestDebugValueTreeDeepNestingRestoreAcrossStops);
   AddTest(tests, "DebugService/ValueTreeSameNamedSiblingsExpandIndependently",
