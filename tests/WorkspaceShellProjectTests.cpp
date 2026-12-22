@@ -5429,6 +5429,41 @@ void TestWorkspaceShellDebugPaneKeyboardRevealsAndPages() {
          "Home should scroll the pane back to the top");
 }
 
+void TestWorkspaceShellDebugFrameWithoutItsSourceLeavesTheOpenFileAlone() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path source = root / "main.cpp";
+  WriteFile(source, "one\ntwo\nthree\nfour\nfive\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "debug.enabled", "true"),
+         "the debug pane needs debug.enabled");
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  WorkspaceShellTestAccess::FocusDebugPaneCallStack(shell);
+
+  auto& exec = WorkspaceShellTestAccess::DebugExecution(shell);
+  exec.stopped = true;
+  const std::array<std::filesystem::path, 3> sources = {source, root / "library_built_elsewhere.cpp", source};
+  for (std::size_t i = 0; i < sources.size(); ++i) {
+    microide::workspace::DebugStackFrameView frame;
+    frame.id = static_cast<int>(i);
+    frame.SetSource(sources[i].string());
+    frame.line = i + 1;
+    exec.frames.push_back(frame);
+  }
+  const auto cursor_line = [&shell]() {
+    return WorkspaceShellTestAccess::ActiveEditor(shell).cursor_line();
+  };
+
+  Expect(SendKeyDown(shell, SDLK_DOWN, SDL_KMOD_NONE), "Down focuses the frame without a source");
+  Expect(WorkspaceShellTestAccess::DebugExecution(shell).focused_frame_index == 1, "the second frame is focused");
+  Expect(cursor_line() == 0, "a frame whose source cannot be opened leaves the caret of the open file alone");
+  Expect(SendKeyDown(shell, SDLK_DOWN, SDL_KMOD_NONE), "Down focuses the frame below it");
+  Expect(cursor_line() == 3, "a frame whose source is open moves the caret to its line");
+}
+
 void TestWorkspaceShellDebugCallStackKeyboardNavigates() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -9952,6 +9987,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellDebugBreakpointsKeyboardNavigates);
   AddTest(tests, "WorkspaceShell/DebugPaneKeysDoNotReachTheEditor",
           TestWorkspaceShellDebugPaneKeysDoNotReachTheEditor);
+  AddTest(tests, "WorkspaceShell/DebugFrameWithoutItsSourceLeavesTheOpenFileAlone",
+          TestWorkspaceShellDebugFrameWithoutItsSourceLeavesTheOpenFileAlone);
   AddTest(tests, "WorkspaceShell/DebugCallStackKeyboardNavigates",
           TestWorkspaceShellDebugCallStackKeyboardNavigates);
   AddTest(tests, "WorkspaceShell/DebugPaneKeyboardRevealsAndPages",
