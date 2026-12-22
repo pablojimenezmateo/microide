@@ -92,8 +92,6 @@ bool DebugService::IsActiveSession(int session_id) const {
 int DebugService::LaunchSession(const LaunchConfig& unexpanded, const std::string& cwd, bool replace) {
   LaunchConfig config = unexpanded;
   ExpandLaunchVariables(config.arguments, cwd);
-  last_launch_config_ = config;
-  last_cwd_ = cwd;
   CurrentProjectState().debug_variables.BeginSession();
   if (operations_.remove_debug_console) {
     for (const int ended : ended_console_ids_) {
@@ -155,7 +153,9 @@ void DebugService::Restart() {
   CurrentProjectState().breakpoint_store.ResetVerification();
   CurrentProjectState().function_breakpoint_store.ResetVerification();
   ClearTransientDebugViews();
-  LaunchSession(last_launch_config_, last_cwd_, true);
+  const LaunchConfig config = session->Config();
+  const std::string cwd = session->WorkingDirectory();
+  LaunchSession(config, cwd, true);
 }
 
 void DebugService::FocusSession(int session_id) {

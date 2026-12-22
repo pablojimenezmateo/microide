@@ -28,6 +28,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Quitting asks before it drops an edit the session cannot keep.** Unsaved text
   comes back at the next start, but a file over 64 MB is left out of what is
   stored, and a full disk stores nothing: both were lost without a question.
+- **Restart restarts the session you are looking at.** With several sessions it
+  could replace it with the program that was started last.
 - **A watched value asks only for the children it has.** The number the adapter
   gave was dropped, and a page of 200 was asked for every time.
 - **A variable set to a new value shows its new children.** After an empty list

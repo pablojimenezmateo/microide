@@ -84,6 +84,7 @@ class DebugSession {
   bool IsActive() const;
   const std::string& LastError() const { return last_error_; }
   const LaunchConfig& Config() const { return config_; }
+  const std::string& WorkingDirectory() const { return cwd_; }
 
   void DrainCallbacks();
 
@@ -145,6 +146,7 @@ class DebugSession {
   std::unique_ptr<DapClient> client_;
   Callbacks callbacks_{};
   LaunchConfig config_{};
+  std::string cwd_;
   State state_ = State::Inactive;
   std::string last_error_;
   bool launch_sent_ = false;

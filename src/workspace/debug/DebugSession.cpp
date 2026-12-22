@@ -80,6 +80,7 @@ bool DebugSession::Start(const platform::ProcessLauncher& launcher,
                          const std::vector<std::string>& command, const LaunchConfig& config,
                          const std::string& cwd, const platform::SubprocessSandbox& sandbox) {
   config_ = config;
+  cwd_ = cwd;
   launch_sent_ = false;
   configuration_done_sent_ = false;
   configuration_done_answered_ = false;

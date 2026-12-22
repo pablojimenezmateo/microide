@@ -165,8 +165,6 @@ class DebugService {
   WorkspaceContext* context_ = nullptr;
   Operations operations_{};
   Uint32 wake_event_type_ = 0;
-  LaunchConfig last_launch_config_{};
-  std::string last_cwd_;
   std::vector<int> ended_console_ids_;
   std::unordered_map<std::string, std::uint64_t> breakpoints_followed_revision_;
   util::Generation frame_generation_;

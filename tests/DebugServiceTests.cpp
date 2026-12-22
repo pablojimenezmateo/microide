@@ -2124,6 +2124,41 @@ void TestABreakpointChangeReachesEverySession() {
   service.StopAllDebugging();
 }
 
+void TestRestartRelaunchesTheActiveSessionsProgram() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+  microide::workspace::WorkspaceContext context;
+  context.current_project_state.root = temp_dir.path();
+  microide::workspace::DebugService service;
+  service.Configure(context, {});
+  DapManager& manager = service.CurrentDapManager();
+  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
+  LaunchConfig config;
+  config.type = "mock";
+  config.request = "launch";
+  config.name = "first";
+  Expect(service.StartDebugging(config, temp_dir.path().string()), "the first session starts");
+  const int first = manager.ActiveSessionId();
+  config.name = "second";
+  Expect(service.StartDebugging(config, "/"), "the second session starts");
+  const int second = manager.ActiveSessionId();
+  const auto stopped = [&](int id) {
+    const DebugSession* session = manager.SessionById(id);
+    return session != nullptr && session->CurrentState() == DebugSession::State::Stopped;
+  };
+  Expect(PollUntil(manager, [&]() { return stopped(first) && stopped(second); }), "both sessions stop");
+
+  service.FocusSession(first);
+  service.Restart();
+  const DebugSession* restarted = manager.ActiveSession();
+  Expect(restarted != nullptr && restarted->Config().name == "first",
+         "a restart launches the program of the session it restarts");
+  const DebugSession* other = manager.SessionById(second);
+  Expect(other != nullptr && other->Config().name == "second", "and leaves the other session alone");
+  service.StopAllDebugging();
+}
+
 void TestASessionThatEndsByItselfLeavesNoVerification() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
@@ -3238,6 +3273,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestASecondStopEndsASessionWhoseProgramIgnoresTheFirst);
   AddTest(tests, "DebugService/ABreakpointChangeReachesEverySession",
           TestABreakpointChangeReachesEverySession);
+  AddTest(tests, "DebugService/RestartRelaunchesTheActiveSessionsProgram",
+          TestRestartRelaunchesTheActiveSessionsProgram);
   AddTest(tests, "DebugService/ASessionThatEndsByItselfLeavesNoVerification",
           TestASessionThatEndsByItselfLeavesNoVerification);
   AddTest(tests, "DebugService/DebugValueTreeLoadsTheChildrenOfAValueSetInPlace",
