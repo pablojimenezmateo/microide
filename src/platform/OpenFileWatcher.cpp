@@ -146,6 +146,7 @@ OpenFileWatcher::Armed OpenFileWatcher::ArmLocked(const std::filesystem::path& f
       return Armed::Unwatchable;
     }
     int ancestor_wd = -1;
+    std::filesystem::path missing = directory;
     for (std::filesystem::path ancestor = directory.parent_path();
          !ancestor.empty() && ancestor_wd < 0; ancestor = ancestor.parent_path()) {
       ancestor_wd = inotify_add_watch(inotify_fd_, ancestor.c_str(), kMask);
@@ -155,12 +156,15 @@ OpenFileWatcher::Armed OpenFileWatcher::ArmLocked(const std::filesystem::path& f
       if (ancestor == ancestor.parent_path()) {
         break;
       }
+      if (ancestor_wd < 0) {
+        missing = ancestor;
+      }
     }
     if (ancestor_wd < 0) {
       return Armed::Unwatchable;
     }
     std::error_code error;
-    if (!std::filesystem::is_directory(directory, error)) {
+    if (!std::filesystem::is_directory(missing, error)) {
       waiting[ancestor_wd].push_back(Waiting{.file = file, .reported = reported});
       return Armed::Waiting;
     }
