@@ -238,6 +238,10 @@ project (see [README](README.md)); versions track meaningful shipped work.
   review it could unmark other changes of the same file.
 - **A change unmarked in a review stays unmarked.** It came back as reviewed when
   an identical change of the file had been marked and then reverted.
+- **Undo restores an edit made at several carets inside a larger step.** Accepting
+  a suggestion with several carets and then undoing it restored only the first
+  one, and deletions that met other edits of the same step could come back in
+  the wrong place.
 - **A settings file that cannot be read is no longer replaced by defaults.**
   microide used to start with defaults and then save them over the file, so
   every setting was lost. The same happened to a project's settings, tabs and

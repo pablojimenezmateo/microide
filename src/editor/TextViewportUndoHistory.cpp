@@ -87,13 +87,25 @@ void TextViewportUndoHistory::RecordEntry(Entry entry, CoalesceHint hint) {
   }
 
   active_run_kind_ = CoalesceKind::None;
-  const std::size_t frame_count = group_stack_.size();
-  for (std::size_t fi = 0; fi < frame_count; ++fi) {
-    UndoGroupFrame& frame = group_stack_[fi];
-    const bool can_move = (fi + 1 == frame_count);
-    // NOLINTNEXTLINE(bugprone-use-after-move): moved on the last iteration only.
-    MergeChildIntoDisjoint(frame.disjoint_entries, can_move ? std::move(entry) : entry);
+  std::vector<DisjointPart> parts = std::exchange(entry.extra_parts, {});
+  while (!parts.empty()) {
+    RecordInOpenGroups(Entry{
+        .start_line = parts.back().before_start,
+        .before_lines = std::move(parts.back().before_lines),
+        .after_lines = std::move(parts.back().after_lines),
+        .before_state = entry.before_state,
+        .after_state = entry.after_state,
+    });
+    parts.pop_back();
   }
+  RecordInOpenGroups(std::move(entry));
+}
+
+void TextViewportUndoHistory::RecordInOpenGroups(Entry entry) {
+  for (std::size_t outer = 0; outer + 1 < group_stack_.size(); ++outer) {
+    MergeChildIntoDisjoint(group_stack_[outer].disjoint_entries, entry);
+  }
+  MergeChildIntoDisjoint(group_stack_.back().disjoint_entries, std::move(entry));
 }
 
 void TextViewportUndoHistory::MergeChildIntoDisjoint(std::vector<Entry>& entries, Entry next) {
@@ -126,6 +138,12 @@ void TextViewportUndoHistory::MergeChildIntoDisjoint(std::vector<Entry>& entries
     overlap_last = static_cast<std::size_t>(std::find_if_not(first, entries.end(), overlaps) - entries.begin());
   }
 
+  const auto precedes_child = [child_start, child_before_end](const Entry& e) {
+    return e.start_line < child_start ||
+           (e.start_line == child_start && e.after_lines.empty() && child_before_end > child_start);
+  };
+  const std::ptrdiff_t slot = std::ranges::partition_point(entries, precedes_child) - entries.begin();
+
   if (delta != 0) {
     for (Entry& e : entries) {
       if (e.start_line >= child_before_end) {
@@ -139,10 +157,10 @@ void TextViewportUndoHistory::MergeChildIntoDisjoint(std::vector<Entry>& entries
     if (CanMergeGroupEntry(entries[*container], next)) {
       entries[*container] = MergeGroupEntry(std::move(entries[*container]), next);
     } else {
-      InsertSortedDisjoint(entries, std::move(next));
+      entries.insert(entries.begin() + slot, std::move(next));
     }
   } else if (overlap_first == overlap_last) {
-    InsertSortedDisjoint(entries, std::move(next));
+    entries.insert(entries.begin() + slot, std::move(next));
   } else {
     MergeChildOverRanges(entries, overlap_first, overlap_last, std::move(next));
   }
@@ -191,35 +209,32 @@ void TextViewportUndoHistory::MergeChildOverRanges(std::vector<Entry>& entries,
   entries.insert(slot, std::move(merged));
 }
 
-void TextViewportUndoHistory::InsertSortedDisjoint(std::vector<Entry>& entries, Entry next) {
-  const auto pos = std::lower_bound(
-      entries.begin(), entries.end(), next.start_line,
-      [](const Entry& e, std::size_t value) { return e.start_line < value; });
-  entries.insert(pos, std::move(next));
-}
-
 void TextViewportUndoHistory::CoalesceAdjacentDisjoint(std::vector<Entry>& entries) {
   for (std::size_t i = 0; i + 1 < entries.size();) {
-    const std::size_t prev_after_end = entries[i].start_line + entries[i].after_lines.size();
-    if (entries[i + 1].start_line == prev_after_end) {
-      if (CanMergeGroupEntry(entries[i], entries[i + 1])) {
-        const bool high_side_is_bigger =
-            entries[i + 1].before_lines.content_bytes() +
-                entries[i + 1].after_lines.content_bytes() >
-            entries[i].before_lines.content_bytes() + entries[i].after_lines.content_bytes();
-        if (high_side_is_bigger && CanMergeGroupEntry(entries[i + 1], entries[i])) {
-          ViewState after_state = entries[i + 1].after_state;
-          entries[i] = MergeGroupEntry(std::move(entries[i + 1]), entries[i]);
-          entries[i].after_state = std::move(after_state);
-        } else {
-          entries[i] = MergeGroupEntry(std::move(entries[i]), entries[i + 1]);
-        }
-        entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(i) + 1);
-        continue;
-      }
+    if (entries[i + 1].start_line != entries[i].start_line + entries[i].after_lines.size()) {
+      ++i;
+      continue;
     }
-    ++i;
+    entries[i] = JoinAdjacent(std::move(entries[i]), std::move(entries[i + 1]));
+    entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(i) + 1);
   }
+}
+
+TextViewportUndoHistory::Entry TextViewportUndoHistory::JoinAdjacent(Entry low, Entry high) {
+  const auto content_bytes = [](const Entry& entry) {
+    return entry.before_lines.content_bytes() + entry.after_lines.content_bytes();
+  };
+  if (content_bytes(high) > content_bytes(low)) {
+    high.start_line = low.start_line;
+    high.before_lines.prepend(low.before_lines);
+    high.after_lines.prepend(low.after_lines);
+    high.before_state = std::move(low.before_state);
+    return high;
+  }
+  low.before_lines.append(high.before_lines);
+  low.after_lines.append(high.after_lines);
+  low.after_state = std::move(high.after_state);
+  return low;
 }
 
 bool TextViewportUndoHistory::CanMergeInlineEntry(const Entry& aggregate, const Entry& next) {

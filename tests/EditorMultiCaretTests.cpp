@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 
+#include <random>
 #include <vector>
 
 #include "editor/FoldingModel.h"
@@ -8,6 +9,7 @@
 #include "editor/TextBuffer.h"
 #include "editor/TextLayout.h"
 #include "editor/TextViewport.h"
+#include "project/FileWriteGate.h"
 #include "util/PerformanceCounters.h"
 
 namespace microide::tests {
@@ -38,6 +40,65 @@ microide::editor::LanguageContractView MakeCStyleContractView() {
   view.surround_enabled = true;
   view.smart_indent_enabled = true;
   return view;
+}
+
+void TestAnEditAtSeveralCaretsUndoesInsideAGroup() {
+  TextViewport viewport;
+  viewport.LoadContent("a\nb\nc\nd\ne\nf\n", "/tmp/mc-group.txt");
+  viewport.MoveCursorTo(0, 1);
+  viewport.SetSecondaryCarets({{2, 1}, {4, 1}});
+  viewport.BeginUndoGroup();
+  viewport.InsertText("xy", true);
+  viewport.EndUndoGroup();
+  Expect(viewport.SerializeDocumentText() == "axy\nb\ncxy\nd\nexy\nf\n", "every caret typed");
+  Expect(viewport.Undo(), "the group undoes");
+  Expect(viewport.SerializeDocumentText() == "a\nb\nc\nd\ne\nf\n",
+         "at every caret, got " + viewport.SerializeDocumentText());
+  Expect(viewport.Redo() && viewport.SerializeDocumentText() == "axy\nb\ncxy\nd\nexy\nf\n",
+         "and redoes at every caret");
+}
+
+void TestEveryGroupOfEditsAtSeveralCaretsUndoes() {
+  for (std::uint32_t seed = 0; seed < 400; ++seed) {
+    std::mt19937 rng(seed);
+    const auto below = [&rng](std::size_t bound) { return static_cast<std::size_t>(rng() % bound); };
+    TextViewport viewport;
+    viewport.LoadContent("a\nbb\n\nccc\nd\nee\n\nf\ngg\nh", "/tmp/mc-group-random.txt");
+    const std::string before = viewport.SerializeDocumentText();
+    std::string steps = "seed " + std::to_string(seed) + ":";
+    viewport.BeginUndoGroup();
+    for (int step = 0; step < 6; ++step) {
+      const auto position = [&] {
+        const std::size_t line = below(viewport.line_count());
+        return TextPosition{line, below(viewport.lines().LineLength(line) + 1)};
+      };
+      const TextPosition primary = position();
+      viewport.ClearSecondaryCarets();
+      viewport.MoveCursorTo(primary.line, primary.column);
+      std::vector<TextPosition> others;
+      for (std::size_t caret = below(4); caret > 0; --caret) {
+        others.push_back(position());
+      }
+      viewport.SetSecondaryCarets(others);
+      const std::size_t edit = below(6);
+      steps += " " + std::to_string(edit);
+      switch (edit) {
+        case 0: viewport.InsertText("x"); break;
+        case 1: viewport.InsertText("y\nz"); break;
+        case 2: viewport.InsertNewline(); break;
+        case 3: viewport.Backspace(); break;
+        case 4: viewport.DeleteForward(); break;
+        default: (void)viewport.DeleteCurrentLine(); break;
+      }
+    }
+    viewport.EndUndoGroup();
+    const std::string after = viewport.SerializeDocumentText();
+    if (after == before) {
+      continue;
+    }
+    Expect(viewport.Undo() && viewport.SerializeDocumentText() == before, steps + " undoes");
+    Expect(viewport.Redo() && viewport.SerializeDocumentText() == after, steps + " redoes");
+  }
 }
 
 void TestMultiCaretSplitBracesAtEveryCaret() {
@@ -1472,6 +1533,10 @@ void RegisterEditorMultiCaretTests(std::vector<TestCase>& tests) {
           TestMultiCaretDisjointEditPublishesNoAppliedEdit);
   AddTest(tests, "EditorMultiCaret/PairInsertPublishesNoAppliedEdit",
           TestMultiCaretPairInsertPublishesNoAppliedEdit);
+  AddTest(tests, "EditorMultiCaret/AnEditAtSeveralCaretsUndoesInsideAGroup",
+          TestAnEditAtSeveralCaretsUndoesInsideAGroup);
+  AddTest(tests, "EditorMultiCaret/EveryGroupOfEditsAtSeveralCaretsUndoes",
+          TestEveryGroupOfEditsAtSeveralCaretsUndoes);
 }
 
 }

@@ -138,10 +138,11 @@ class TextViewportUndoHistory {
   static bool CanMergeSameShapeMultiRange(const Entry& top, const Entry& next);
   static void MergeSameShapeMultiRange(Entry& top, const Entry& next);
   static void MergeInlineEntryInto(Entry& aggregate, const Entry& next);
+  void RecordInOpenGroups(Entry entry);
   static void MergeChildIntoDisjoint(std::vector<Entry>& entries, Entry next);
   static void MergeChildOverRanges(std::vector<Entry>& entries, std::size_t first,
                                    std::size_t last, Entry next);
-  static void InsertSortedDisjoint(std::vector<Entry>& entries, Entry next);
+  static Entry JoinAdjacent(Entry low, Entry high);
   static void CoalesceAdjacentDisjoint(std::vector<Entry>& entries);
   bool TryCoalesceWithTop(const Entry& next, CoalesceHint hint);
   void EndCoalesceRun() { active_run_kind_ = CoalesceKind::None; }
