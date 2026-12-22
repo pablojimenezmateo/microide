@@ -71,6 +71,11 @@ void Pump(WorkspaceShell& shell) {
   WorkspaceShellTestAccess::ConsumeTerminalSessionUpdates(shell);
 }
 
+bool MirrorIsSynced(WorkspaceShell& shell) {
+  const editor::WelcomeRemoteStatus& status = WorkspaceShellTestAccess::ProjectRemoteStatus(shell);
+  return status.stages.size() == 3 && status.stages[2].text.starts_with("synced ");
+}
+
 void DisconnectAndWait(WorkspaceShell& shell, const std::string& target) {
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-disconnect " + target), "disconnects");
   Expect(WaitUntil(
@@ -1018,7 +1023,7 @@ void TestConflictMergesThreeWaysToTheHost() {
   Expect(WaitUntil(
              [&] {
                Pump(shell);
-               return std::filesystem::exists(file) && ReadFile(file) == "a\nb\nc\n";
+               return std::filesystem::exists(file) && ReadFile(file) == "a\nb\nc\n" && MirrorIsSynced(shell);
              },
              std::chrono::seconds(30), std::chrono::milliseconds(10)),
          "the mirror fills");
@@ -1087,9 +1092,7 @@ void TestAOneSidedConflictOffersNoMerge() {
   Expect(WaitUntil(
              [&] {
                Pump(shell);
-               return std::filesystem::exists(file) &&
-                      WorkspaceShellTestAccess::ProjectRemoteStatus(shell).stages.size() == 3 &&
-                      WorkspaceShellTestAccess::ProjectRemoteStatus(shell).stages[2].text.rfind("synced ", 0) == 0;
+               return std::filesystem::exists(file) && MirrorIsSynced(shell);
              },
              std::chrono::seconds(30), std::chrono::milliseconds(10)),
          "the mirror fills");
@@ -1188,9 +1191,7 @@ void TestASaveTheHostRefusesHasARowWithRetry() {
   Expect(WaitUntil(
              [&] {
                Pump(shell);
-               return std::filesystem::exists(file) &&
-                      WorkspaceShellTestAccess::ProjectRemoteStatus(shell).stages.size() == 3 &&
-                      WorkspaceShellTestAccess::ProjectRemoteStatus(shell).stages[2].text.rfind("synced ", 0) == 0;
+               return std::filesystem::exists(file) && MirrorIsSynced(shell);
              },
              std::chrono::seconds(30), std::chrono::milliseconds(10)),
          "the mirror fills");
@@ -1275,8 +1276,7 @@ void TestConflictsBatchIntoOneRowAndTheConflictsView() {
                  return std::filesystem::exists(mirror / name) && ReadFile(mirror / name) == bytes;
                };
                return holds("a.txt", "a\n") && holds("b.txt", "b\n") && holds("c.txt", "c\n") &&
-                      WorkspaceShellTestAccess::ProjectRemoteStatus(shell).stages.size() == 3 &&
-                      WorkspaceShellTestAccess::ProjectRemoteStatus(shell).stages[2].text.rfind("synced ", 0) == 0;
+                      MirrorIsSynced(shell);
              },
              std::chrono::seconds(30), std::chrono::milliseconds(10)),
          "the mirror fills");
@@ -1922,7 +1922,7 @@ void TestRemoveMirrorDeletesAClosedMirrorAndKeepsUnsentSaves() {
   Expect(WaitUntil(
              [&] {
                Pump(shell);
-               return std::filesystem::exists(mirror / "main.c");
+               return std::filesystem::exists(mirror / "main.c") && MirrorIsSynced(shell);
              },
              std::chrono::seconds(30), std::chrono::milliseconds(10)),
          "the mirror fills from the host");
@@ -2700,7 +2700,7 @@ void TestASaveIntoAMirrorFromALocalProjectReachesTheHost() {
   Expect(WaitUntil(
              [&] {
                Pump(shell);
-               return std::filesystem::exists(mirror / "main.c");
+               return std::filesystem::exists(mirror / "main.c") && MirrorIsSynced(shell);
              },
              std::chrono::seconds(30), std::chrono::milliseconds(10)),
          "the mirror fills from the host");
