@@ -17,6 +17,7 @@
 
 #include "TestSupport.h"
 #include "platform/Subprocess.h"
+#include "support/TestPaths.h"
 
 #include <fcntl.h>
 #include <sys/types.h>
@@ -113,7 +114,7 @@ class ShortServerDir {
     if (std::uncaught_exceptions() > uncaught_at_start_) {
       DumpServerLogTail();
     }
-    platform::RunSubprocess({MICROIDE_SERVER_BINARY, "stop", "--socket-dir", path_.string()},
+    platform::RunSubprocess({ServerBinary(), "stop", "--socket-dir", path_.string()},
                             platform::SubprocessOptions{.timeout_ms = 10000});
     server_fixture_detail::KillProcessesUnder(path_.parent_path());
     std::error_code ec;
@@ -146,7 +147,7 @@ class ShortServerDir {
 };
 
 inline void StartServer(const ShortServerDir& dir, std::vector<std::string> extra_args = {}) {
-  std::vector<std::string> argv = {MICROIDE_SERVER_BINARY, "start", "--socket-dir",
+  std::vector<std::string> argv = {ServerBinary(), "start", "--socket-dir",
                                    dir.path().string()};
   argv.insert(argv.end(), extra_args.begin(), extra_args.end());
   const auto started =
@@ -159,7 +160,7 @@ struct FakeSshHost {
   std::filesystem::path home = dir.scratch() / "h";
   std::filesystem::path login_dir;
   std::string master_delay;
-  std::filesystem::path shim = std::filesystem::path(MICROIDE_TEST_SOURCE_DIR) / "fixtures" /
+  std::filesystem::path shim = TestRoot() / "fixtures" /
                                "remote" / "fake-ssh";
 
   FakeSshHost() {
@@ -167,7 +168,7 @@ struct FakeSshHost {
     std::filesystem::permissions(home, std::filesystem::perms::owner_all);
   }
   ~FakeSshHost() {
-    platform::RunSubprocess({MICROIDE_SERVER_BINARY, "stop", "--socket-dir",
+    platform::RunSubprocess({ServerBinary(), "stop", "--socket-dir",
                              (home / ".local/state/microide/server").string()},
                             platform::SubprocessOptions{.timeout_ms = 10000});
   }

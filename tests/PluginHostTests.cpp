@@ -12,6 +12,7 @@
 #include "plugin/PluginLuaInterop.h"
 #include "plugin/PluginContributionLimits.h"
 #include "editor/RuntimeSyntaxRegistry.h"
+#include "support/TestPaths.h"
 #include "workspace/WorkspacePluginAssetMonitor.h"
 #include "workspace/WorkspacePluginRuntime.h"
 

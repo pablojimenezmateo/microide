@@ -11,6 +11,7 @@
 #include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteWorkspace.h"
+#include "support/TestPaths.h"
 #include "util/ContentHash.h"
 #include "util/ByteCodec.h"
 #include "util/Zstd.h"
@@ -39,7 +40,7 @@ struct WorkspaceSession {
 
   explicit WorkspaceSession(const std::filesystem::path& root) {
     std::string error;
-    Expect(client->ConnectCommand({MICROIDE_SERVER_BINARY, "serve-stdio"},
+    Expect(client->ConnectCommand({ServerBinary(), "serve-stdio"},
                                   remote::HelloRequest{.release = "test", .root = root.string()},
                                   &error),
            "connects: " + error);
@@ -91,7 +92,7 @@ void TestManifestFailureIsAnErrorNotAnEmptyTree() {
 void TestManifestNeedsAWorkspace() {
   auto client = remote::RemoteServerClient::Create();
   std::string error;
-  Expect(client->ConnectCommand({MICROIDE_SERVER_BINARY, "serve-stdio"},
+  Expect(client->ConnectCommand({ServerBinary(), "serve-stdio"},
                                remote::HelloRequest{.release = "test", .root = ""}, &error),
          "connects without a root: " + error);
   remote::RemoteWorkspace workspace(std::make_shared<remote::RemoteConnection>(client));

@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "support/TestPaths.h"
 
 #include <cstdint>
 #include <optional>
@@ -241,7 +242,7 @@ void TestHelpTextLeadsWithControlSend() {
 
 void TestManPageMatchesGenerator() {
   const std::filesystem::path repo_root =
-      std::filesystem::path(MICROIDE_TEST_SOURCE_DIR).parent_path();
+      TestRoot().parent_path();
   const std::filesystem::path man_path = repo_root / "docs" / "microide.1";
   const std::string committed = ReadFile(man_path);
   Expect(!committed.empty(), "docs/microide.1 should exist and be non-empty");
@@ -251,7 +252,7 @@ void TestManPageMatchesGenerator() {
 
 void TestDocsHaveNoSocatRecipe() {
   const std::filesystem::path repo_root =
-      std::filesystem::path(MICROIDE_TEST_SOURCE_DIR).parent_path();
+      TestRoot().parent_path();
   for (const std::filesystem::path& doc :
        {repo_root / "docs" / "microide.1",
         repo_root / "dev-docs" / "control" / "control-channel.md"}) {

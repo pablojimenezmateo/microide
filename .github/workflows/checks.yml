@@ -28,9 +28,6 @@ concurrency:
 
 env:
   MICROIDE_LOG_DIR: ${{ github.workspace }}/ci-logs
-  # ccache needs this to cache PCH-using translation units; run-checks.sh exports
-  # it too, but the package build below runs outside that script.
-  CCACHE_SLOPPINESS: pch_defines,time_macros
 
 jobs:
   tests:

@@ -443,13 +443,14 @@ the gate will reject them again.
   (`MakeService`, `MakeViewport`, `MakeFixtureRoot`, …). CMake's unity batching concatenates files
   into one TU without isolating their unnamed namespaces, so those become colliding
   `(anonymous namespace)::` symbols → redefinition errors. Making it compile would mean rewriting
-  ~116 files (per-file `UNITY_BUILD_UNIQUE_ID` namespace wrapping) for a speculative win the PCH pass
-  below already captured the safe part of. Do not retry without first solving the anonymous-namespace
-  collision mechanically. The shipped win instead was **precompiled headers** (stable std + SDL set,
-  shared by `microide`/`microide_tests`/`microide_perf`): clean `microide_tests` build 141.3 s → 120.0 s
-  (~15%), suite still green, runtime byte-for-byte unchanged.
+  ~116 files (per-file `UNITY_BUILD_UNIQUE_ID` namespace wrapping) for a speculative win. Do
+  not retry without first solving the anonymous-namespace collision mechanically.
+- **Precompiled headers** (build-speed). Shipped 2026-06-29, removed 2026-12-22. gcc writes one as a
+  memory image that differs on every build, so an object compiled through it is never the same input in
+  two checkouts, and the compiler cache shared nothing between worktrees, the lanes and the soak (7.5%
+  hits). It saved about 7% of a compile; a shared object saves all of it. Do not bring them back.
 
-## Shipped build-speed wins (2026-06-29, after the PCH pass)
+## Shipped build-speed wins (2026-06-29)
 
 - **Shared `microide_core` object library.** `MICROIDE_CORE_SOURCES` (≈373 TUs) is now an
   `OBJECT` library compiled once and spliced (`$<TARGET_OBJECTS:microide_core>`) into
@@ -464,10 +465,11 @@ the gate will reject them again.
   ABI between binaries. Measured: clean build of `microide` + `microide_tests` 148 s → 91 s (~38%,
   ccache disabled for the comparison). `WorkspaceShellTestAccess.h` keeps its guard — it is a
   test-only header, never compiled into core.
-- **ccache + ld.lld + split-dwarf**, all conditionally enabled in `CMakeLists.txt` (no-ops when the
+- **ccache + ld.lld**, both conditionally enabled in `CMakeLists.txt` (no-ops when the
   tool is absent; toggle with `-DMICROIDE_USE_CCACHE=OFF` / `-DMICROIDE_USE_LLD=OFF`). lld is skipped
-  under LTO so the `microide-perf` preset keeps its default linker. `tools/run-checks.sh` exports
-  `CCACHE_SLOPPINESS=pch_defines,time_macros` so PCH TUs cache.
+  under LTO so the `microide-perf` preset keeps its default linker. Since 2026-12-22 one compile
+  serves every checkout: the cache key holds no path of the checkout, and debug info names the build tree
+  `.`. Split DWARF went with that, since a `.dwo` is found through the absolute build path.
 - **Scoped inner-loop build.** `tools/run-checks.sh tests` and the documented loop build
   `--target microide_tests` (the only binary `ctest` invokes), skipping `microide` and the bench
   binaries.

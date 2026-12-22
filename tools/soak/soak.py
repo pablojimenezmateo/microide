@@ -256,12 +256,11 @@ def build_all(state: dict[str, Any], log) -> None:
         if not buildable(build):
             continue  # no clang or llvm tools here: `health` says so
         tried[build.name] = head
-        env = {**os.environ, "CCACHE_SLOPPINESS": "pch_defines,time_macros"}
         jobs = compile_jobs(*memory_available(), max(2, (os.cpu_count() or 4) // 2))
         started = time.monotonic()
         configure = subprocess.run(["nice", "-n", "19", "cmake", *build.configure], cwd=WORKTREE,
-                                   capture_output=True, text=True, env=env)
-        result = configure if configure.returncode else compile_build(build, jobs, env, log)
+                                   capture_output=True, text=True)
+        result = configure if configure.returncode else compile_build(build, jobs)
         if result.returncode == 0 and build.binary().exists():
             # A copy per commit: jobs keep running the binary they started with.
             stored = install_binary(build.binary(), SOAK / "bin" / build.name / head[:12])
@@ -280,29 +279,11 @@ def build_all(state: dict[str, Any], log) -> None:
     refresh_surface(state, log, inventory=True)
 
 
-STALE_PRECOMPILED_HEADER = "has been modified since the precompiled header"
-
-
-def compile_build(build: Build, jobs: int, env: dict[str, str], log,
-                  run=subprocess.run) -> subprocess.CompletedProcess:
+def compile_build(build: Build, jobs: int) -> subprocess.CompletedProcess:
     """Builds the app and its server (a remote job installs the one built with
-    its app on the run's loopback host, tools/qa/remote_host.py).
-
-    A package upgrade installs a header with the package's own mtime, older than
-    the precompiled header built from the one it replaced: make sees nothing
-    newer, and clang refuses the PCH. The coverage build failed on every commit
-    after a libc upgrade (soak 117df10fe875). On that refusal the build's PCHs
-    are removed, which makes the build tool rebuild them, and the build runs
-    once more."""
-    command = ["nice", "-n", "19", "ionice", "-c3", "cmake", "--build", build.directory, "--target", "microide",
-               "microide-server", f"-j{jobs}"]
-    result = run(command, cwd=WORKTREE, capture_output=True, text=True, env=env)
-    if result.returncode == 0 or STALE_PRECOMPILED_HEADER not in result.stdout + result.stderr:
-        return result
-    for header in (WORKTREE / build.directory).rglob("*.pch"):
-        header.unlink(missing_ok=True)
-    log(f"  {build.name}: a system header changed under its precompiled headers; rebuilding them")
-    return run(command, cwd=WORKTREE, capture_output=True, text=True, env=env)
+    its app on the run's loopback host, tools/qa/remote_host.py)."""
+    return subprocess.run(["nice", "-n", "19", "ionice", "-c3", "cmake", "--build", build.directory, "--target",
+                           "microide", "microide-server", f"-j{jobs}"], cwd=WORKTREE, capture_output=True, text=True)
 
 
 def install_binary(binary: Path, target: Path) -> Path:

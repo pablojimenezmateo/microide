@@ -11,6 +11,7 @@
 #include "project/remote/RemoteManifest.h"
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteServerPaths.h"
+#include "support/TestPaths.h"
 
 #include <atomic>
 #include <csignal>
@@ -45,7 +46,7 @@ struct LinkedMachine : FakeSshHost {
     config.session.target = *remote::ParseRemoteHostTarget("dev@fake-host", nullptr);
     config.session.ssh = SshArgv();
     config.session.control_dir = dir.scratch() / "c";
-    config.session.server_binary = [](std::string_view) { return std::filesystem::path(MICROIDE_SERVER_BINARY); };
+    config.session.server_binary = [](std::string_view) { return std::filesystem::path(ServerBinary()); };
     config.session.release = "test";
     config.session.min_backoff = 50ms;
     config.notes = notes;

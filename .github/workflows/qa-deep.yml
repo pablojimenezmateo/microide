@@ -29,7 +29,6 @@ concurrency:
 
 env:
   MICROIDE_LOG_DIR: ${{ github.workspace }}/ci-logs
-  CCACHE_SLOPPINESS: pch_defines,time_macros
 
 jobs:
   qa-asan:

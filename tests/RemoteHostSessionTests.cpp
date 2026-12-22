@@ -15,6 +15,7 @@
 #include "util/StringUtil.h"
 #include "util/TextFileIO.h"
 #include "support/TerminalScreenText.h"
+#include "support/TestPaths.h"
 
 #include <atomic>
 #include <chrono>
@@ -70,7 +71,7 @@ struct FakeHost : FakeSshHost {
     config.target = *remote::ParseRemoteHostTarget("dev@fake-host", nullptr);
     config.ssh = SshArgv(needs_auth);
     config.control_dir = dir.scratch() / "c";
-    config.server_binary = [](std::string_view) { return std::filesystem::path(MICROIDE_SERVER_BINARY); };
+    config.server_binary = [](std::string_view) { return std::filesystem::path(ServerBinary()); };
     config.release = "test";
     config.min_backoff = std::chrono::milliseconds(50);
     config.auth_poll = std::chrono::milliseconds(20);
@@ -220,7 +221,7 @@ void TestInstallPicksTheBinaryForTheHostsArchitecture() {
     config.server_binary = [&](std::string_view arch) {
       std::lock_guard lock(mutex);
       asked.emplace_back(arch);
-      return std::filesystem::path(MICROIDE_SERVER_BINARY);
+      return std::filesystem::path(ServerBinary());
     };
     RemoteHostSession session(config, log.Listener());
     session.Connect();
@@ -578,7 +579,7 @@ void TestSocketDirAndBackfillBoundReachTheServer() {
            "remote.max_manifest_files travels in the hello and the server echoes the cap it applied");
     session.Disconnect();
   }
-  (void)platform::RunSubprocess({MICROIDE_SERVER_BINARY, "stop", "--socket-dir", socket_dir.string()},
+  (void)platform::RunSubprocess({ServerBinary(), "stop", "--socket-dir", socket_dir.string()},
                                 platform::SubprocessOptions{.timeout_ms = 10000});
 
   StateLog bad_log;

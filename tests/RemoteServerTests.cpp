@@ -16,6 +16,7 @@
 #include "server/GitStatusSampler.h"
 #include "server/ListeningPorts.h"
 #include "server/ProcessTable.h"
+#include "support/TestPaths.h"
 #include "util/JsonValue.h"
 
 #include <algorithm>
@@ -72,10 +73,8 @@ class ShortTempDir {
   std::filesystem::path path_;
 };
 
-std::string Server() { return MICROIDE_SERVER_BINARY; }
-
 platform::SubprocessResult RunServer(const std::vector<std::string>& args) {
-  std::vector<std::string> argv = {Server()};
+  std::vector<std::string> argv = {ServerBinary()};
   argv.insert(argv.end(), args.begin(), args.end());
   return platform::RunSubprocess(argv, platform::SubprocessOptions{.timeout_ms = 20000});
 }
@@ -349,7 +348,7 @@ void TestAttachStartsOnDemandAndTheServerIdlesOut() {
   ShortTempDir temp;
   const std::filesystem::path dir = temp.path() / "s";
   platform::AsyncSubprocess attach;
-  Expect(attach.Start({Server(), "attach", "--socket-dir", dir.string(), "--idle-timeout-ms", "100"}),
+  Expect(attach.Start({ServerBinary(), "attach", "--socket-dir", dir.string(), "--idle-timeout-ms", "100"}),
          "attach starts");
   std::string request;
   remote::AppendFrame(request, remote::FrameType::Request, remote::Lane::Interactive, 1,
@@ -395,7 +394,7 @@ void TestAnOnDemandServerWaitsForItsFirstClient() {
          "with no client yet, the on-demand server is still there for it");
   {
     platform::AsyncSubprocess attach;
-    Expect(attach.Start({Server(), "attach", "--socket-dir", dir.string(), "--idle-timeout-ms", "50"}),
+    Expect(attach.Start({ServerBinary(), "attach", "--socket-dir", dir.string(), "--idle-timeout-ms", "50"}),
            "the client attaches");
     std::string request;
     remote::AppendFrame(request, remote::FrameType::Request, remote::Lane::Interactive, 1,
@@ -428,7 +427,7 @@ void TestPollingStatusDoesNotKeepAnOnDemandServerAlive() {
   const std::filesystem::path dir = temp.path() / "s";
   {
     platform::AsyncSubprocess attach;
-    Expect(attach.Start({Server(), "attach", "--socket-dir", dir.string(), "--idle-timeout-ms", "400"}),
+    Expect(attach.Start({ServerBinary(), "attach", "--socket-dir", dir.string(), "--idle-timeout-ms", "400"}),
            "attach starts an on-demand server");
     Expect(WaitUntil([&]() { return ::access(remote::ServerSocketPath(dir).c_str(), F_OK) == 0; },
                      std::chrono::seconds(10)),
@@ -928,7 +927,7 @@ void TestAConnectionThatDiesEarlyReportsWhatTheHostSaid() {
          "the error carries what the command printed: " + error);
   TemporaryDirectory root;
   auto good = remote::RemoteServerClient::Create();
-  Expect(good->ConnectCommand({Server(), "serve-stdio"},
+  Expect(good->ConnectCommand({ServerBinary(), "serve-stdio"},
                               remote::HelloRequest{.release = "test", .root = root.path().string()}, &error),
          "a real server still connects: " + error);
 }
@@ -937,7 +936,7 @@ void TestPortsSubscribePushesANewListener() {
   TemporaryDirectory root;
   auto client = remote::RemoteServerClient::Create();
   std::string error;
-  Expect(client->ConnectCommand({Server(), "serve-stdio"},
+  Expect(client->ConnectCommand({ServerBinary(), "serve-stdio"},
                                 remote::HelloRequest{.release = "test", .root = root.path().string()}, &error),
          "connects: " + error);
   std::mutex mutex;
@@ -1016,7 +1015,7 @@ void TestAPortTakenOverBetweenSamplesGetsItsOwner() {
   TemporaryDirectory root;
   auto client = remote::RemoteServerClient::Create();
   std::string error;
-  Expect(client->ConnectCommand({Server(), "serve-stdio"},
+  Expect(client->ConnectCommand({ServerBinary(), "serve-stdio"},
                                 remote::HelloRequest{.release = "test", .root = root.path().string()}, &error),
          "connects: " + error);
   std::mutex mutex;
@@ -1077,7 +1076,7 @@ void TestAClientReleasedOnItsOwnThreadIsDestroyedElsewhere() {
   TemporaryDirectory root;
   auto client = remote::RemoteServerClient::Create();
   std::string error;
-  Expect(client->ConnectCommand({Server(), "serve-stdio"},
+  Expect(client->ConnectCommand({ServerBinary(), "serve-stdio"},
                                 remote::HelloRequest{.release = "test", .root = root.path().string()}, &error),
          "connects: " + error);
   const std::weak_ptr<remote::RemoteServerClient> weak = client;

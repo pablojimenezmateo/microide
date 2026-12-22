@@ -9,6 +9,7 @@
 #include "project/remote/RemoteServerPaths.h"
 #include "project/remote/RemoteWorkspace.h"
 #include "support/DelayRelay.h"
+#include "support/TestPaths.h"
 #include "terminal/TerminalSession.h"
 
 #include <stdlib.h>
@@ -59,7 +60,7 @@ class HostServer {
   ~HostServer() {
     current_ = nullptr;
     if (ok_) {
-      (void)platform::RunSubprocess({MICROIDE_SERVER_BINARY, "stop", "--socket-dir", socket_dir_.string()},
+      (void)platform::RunSubprocess({ServerBinary(), "stop", "--socket-dir", socket_dir_.string()},
                                     platform::SubprocessOptions{.timeout_ms = 10000});
     }
     std::error_code ec;
@@ -94,7 +95,7 @@ class HostServer {
                 static_cast<std::streamsize>(block.size() * 8));
     }
     out.close();
-    ok_ = platform::RunSubprocess({MICROIDE_SERVER_BINARY, "start", "--socket-dir", socket_dir_.string()},
+    ok_ = platform::RunSubprocess({ServerBinary(), "start", "--socket-dir", socket_dir_.string()},
                                   platform::SubprocessOptions{.timeout_ms = 20000})
               .success();
   }

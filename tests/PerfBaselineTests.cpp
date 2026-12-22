@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 
 #include "perf/Baseline.h"
+#include "support/TestPaths.h"
 
 namespace microide::tests {
 namespace {

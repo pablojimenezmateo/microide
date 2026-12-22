@@ -6,6 +6,7 @@
 #include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteStreamLink.h"
+#include "support/TestPaths.h"
 
 #include <algorithm>
 #include <atomic>
@@ -95,7 +96,7 @@ struct Host {
 
   void InstallServer() const {
     fs::create_symlink("/bin/sh", MakeOwnerOnlyDirectories(fake.home, "bin") / "sh");
-    fs::create_symlink(MICROIDE_SERVER_BINARY,
+    fs::create_symlink(ServerBinary(),
                        MakeOwnerOnlyDirectories(fake.home, ".local/share/microide/server") / "microide-server");
   }
 

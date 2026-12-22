@@ -11,6 +11,7 @@
 #include "project/remote/RemoteConnection.h"
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteWorkspace.h"
+#include "support/TestPaths.h"
 #include "util/ContentHash.h"
 #include "util/Parse.h"
 #include "util/PerformanceCounters.h"
@@ -1234,7 +1235,7 @@ void TestMirrorASyncAskedMidPullStaysSyncingUntilTheLastLanding() {
 }
 
 std::filesystem::path HoldRelay() {
-  return std::filesystem::path(MICROIDE_TEST_SOURCE_DIR) / "fixtures" / "remote" / "hold-relay";
+  return TestRoot() / "fixtures" / "remote" / "hold-relay";
 }
 
 std::filesystem::path RelayedThroughAHold(MirrorSession& session, std::string_view hold) {

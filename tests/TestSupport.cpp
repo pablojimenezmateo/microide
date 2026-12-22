@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 
 #include "platform/Subprocess.h"
+#include "support/TestPaths.h"
 #include "util/Parse.h"
 
 #include <atomic>
@@ -183,10 +184,6 @@ bool WaitUntil(const std::function<bool()>& predicate,
     pump();
   }
   return predicate();
-}
-
-std::filesystem::path TestRoot() {
-  return std::filesystem::path(MICROIDE_TEST_SOURCE_DIR).lexically_normal();
 }
 
 std::filesystem::path FixturePath(std::string_view relative_path) {

@@ -9,6 +9,7 @@
 #include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteWorkspace.h"
+#include "support/TestPaths.h"
 
 #include <filesystem>
 #include <memory>
@@ -38,7 +39,7 @@ struct NotesHubSession {
   std::unique_ptr<remote::MirrorSyncEngine> engine;
 
   std::vector<std::string> ServerArgv() const {
-    return {"env", "XDG_DATA_HOME=" + hub_data.string(), MICROIDE_SERVER_BINARY, "serve-stdio"};
+    return {"env", "XDG_DATA_HOME=" + hub_data.string(), ServerBinary(), "serve-stdio"};
   }
 
   std::shared_ptr<remote::RemoteServerClient> StartServer(std::string_view named_root, std::string* error) const {

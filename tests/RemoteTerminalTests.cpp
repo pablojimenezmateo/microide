@@ -17,6 +17,7 @@
 #include "util/JsonValue.h"
 #include "util/TextFileIO.h"
 #include "support/TerminalScreenText.h"
+#include "support/TestPaths.h"
 
 #include <atomic>
 #include <chrono>
@@ -920,7 +921,7 @@ void TestADetachedTerminalHoldsAnOnDemandServer() {
   {
     auto client = remote::RemoteServerClient::Create();
     std::string error;
-    Expect(client->ConnectCommand({MICROIDE_SERVER_BINARY, "attach", "--socket-dir", dir.path().string(),
+    Expect(client->ConnectCommand({ServerBinary(), "attach", "--socket-dir", dir.path().string(),
                                    "--idle-timeout-ms", "100"},
                                   remote::HelloRequest{.release = "test"}, &error),
            "an on-demand server through attach: " + error);

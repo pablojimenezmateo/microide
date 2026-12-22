@@ -14,6 +14,7 @@
 #include "persistence/PersistedRecord.h"
 #include "persistence/PersistedRecordWriter.h"
 #include "platform/Subprocess.h"
+#include "support/TestPaths.h"
 
 namespace microide::tests {
 

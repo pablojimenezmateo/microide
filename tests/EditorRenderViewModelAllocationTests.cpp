@@ -9,6 +9,7 @@
 #include "perf/AllocationCounter.h"
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
+#include "support/TestPaths.h"
 #include "workspace/render/RenderViewModelBuilder.h"
 #include "workspace/WorkspaceContext.h"
 
@@ -27,7 +28,7 @@ namespace {
 
 std::string ReadFixturePrefix(std::string_view relative_under_tests, std::size_t max_bytes) {
   std::ostringstream path;
-  path << MICROIDE_TEST_SOURCE_DIR << "/" << relative_under_tests;
+  path << TestRoot().string() << "/" << relative_under_tests;
   std::ifstream in(path.str(), std::ios::binary);
   if (!in) {
     return {};

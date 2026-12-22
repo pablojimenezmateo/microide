@@ -96,31 +96,30 @@ endif()
 # These speed up the inner edit/build/test loop and are all no-ops when the
 # underlying tool is absent, so a stock toolchain still configures cleanly.
 
-# Compiler cache: dedups recompiles across clean rebuilds, branch switches, and
-# preset toggles. Disable with -DMICROIDE_USE_CCACHE=OFF.
+# Compiler cache: one compile per distinct input, whichever checkout asks for it.
+# Every worktree, lane tree and the soak build the same sources, so what a compile
+# reads must not say WHERE it ran, or each of them compiles everything again
+# (measured 2026-12-22: 7.5% hits over 571,000 compiles). Three things keep it so:
 #
-# The sloppiness is set HERE rather than left to the caller, and that is the
-# whole point of the `cmake -E env` wrapper. ccache refuses to cache a
-# PCH-using translation unit unless told to tolerate pch_defines/time_macros,
-# and this tree compiles almost everything through a PCH -- so a build launched
-# any way other than through tools/run-checks.sh (a bare `cmake --build`, an
-# IDE, tools/perf-compare.py, a bisect script) missed the cache on essentially
-# every file. Measured on this workstation's cache before the fix: 213,864 of
-# 214,295 uncacheable calls were "could not use precompiled header", i.e. 56% of
-# ALL compiles bypassed the cache entirely and the overall hit rate was 6%.
+#   * CCACHE_BASEDIR makes the paths under this checkout relative, and
+#     CCACHE_NOHASHDIR leaves the working directory out of the key;
+#   * the debug info names the build tree "." (below), so an object compiled in one
+#     checkout sends a debugger to the sources of the checkout it is linked in;
+#   * no precompiled header: gcc's is a memory image with no two alike, so a source
+#     compiled through one never matched another tree's. It saved 7% of a compile.
 #
-# The launcher is not written into compile_commands.json, so wrapping it does
-# not disturb clangd.
+# A definition that carries an absolute path goes on the one source that reads it
+# (tests/support/TestPaths.cpp), not on a target. Disable with -DMICROIDE_USE_CCACHE=OFF.
 option(MICROIDE_USE_CCACHE "Use ccache as the compiler launcher when available" ON)
 if(MICROIDE_USE_CCACHE AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
   find_program(MICROIDE_CCACHE ccache)
   if(MICROIDE_CCACHE)
     set(_microide_ccache_launcher
-        "${CMAKE_COMMAND}" -E env "CCACHE_SLOPPINESS=pch_defines,time_macros"
+        "${CMAKE_COMMAND}" -E env "CCACHE_BASEDIR=${CMAKE_SOURCE_DIR}" "CCACHE_NOHASHDIR=1"
         "${MICROIDE_CCACHE}")
     set(CMAKE_CXX_COMPILER_LAUNCHER "${_microide_ccache_launcher}")
     set(CMAKE_C_COMPILER_LAUNCHER "${_microide_ccache_launcher}")
-    message(STATUS "ccache enabled: ${MICROIDE_CCACHE} (pch_defines,time_macros)")
+    message(STATUS "ccache enabled: ${MICROIDE_CCACHE} (shared between checkouts)")
   endif()
 endif()
 
@@ -138,11 +137,11 @@ if(MICROIDE_USE_LLD AND NOT CMAKE_INTERPROCEDURAL_OPTIMIZATION
   endif()
 endif()
 
-# Split DWARF for Debug iteration builds: debug info lands in .dwo files instead
-# of the object/link stream, shrinking objects and cutting link time while
-# keeping full debuggability (gdb/lldb read .dwo transparently).
+# Debug info stays in the objects (no split DWARF): a .dwo is found through the
+# directory the debug info names, which is "." here, so a symbolizer run from
+# anywhere but the build tree would lose every line number.
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-  add_compile_options($<$<CONFIG:Debug>:-gsplit-dwarf>)
+  add_compile_options("-fdebug-prefix-map=${CMAKE_BINARY_DIR}=.")
 endif()
 # ----------------------------------------------------------------------------
 
@@ -387,9 +386,8 @@ set(MICROIDE_INSTRUMENTATION_SOURCES
 # The kernel: data, filesystem, process model and the terminal emulator, with NO
 # windowing library. It is a source list rather than a set of directories because
 # directory is not layer in this tree -- `editor/` includes upward into
-# `workspace/`. Compiled as its own object library with its own (SDL-free)
-# precompiled header, so "the kernel does not need SDL" is a fact the build
-# enforces rather than a claim a text lint makes. That is what lets these services
+# `workspace/`. Compiled as its own object library without SDL, so "the kernel does
+# not need SDL" is a fact the build enforces rather than a claim a text lint makes. That is what lets these services
 # run in a process that never opened a display.
 set(MICROIDE_KERNEL_SOURCES
   # In editor/ but SDL-free and pulled in by project/FileFinder: the prompt's
@@ -1025,37 +1023,6 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/shell/WorkspaceShell.cpp
 )
 
-# Precompiled-header set shared by the heavyweight C++ targets (microide,
-# microide_tests, microide_perf). Deliberately limited to stable standard-library
-# and SDL headers that are pulled in by hundreds of translation units but never
-# edited during normal development, so the PCH stays valid across iteration and
-# accelerates both clean and incremental builds. Project headers are intentionally
-# excluded: adding them would invalidate the PCH on every edit and erase the
-# incremental-build win.
-set(MICROIDE_KERNEL_PCH_HEADERS
-  <algorithm>
-  <array>
-  <cstddef>
-  <cstdint>
-  <filesystem>
-  <functional>
-  <memory>
-  <optional>
-  <string>
-  <string_view>
-  <unordered_map>
-  <utility>
-  <vector>
-)
-# The shell's PCH is the kernel's plus the windowing library. Keeping SDL OUT of the
-# kernel's PCH is the load-bearing half: while every TU got SDL for free from one
-# shared PCH, a kernel file could name Uint32 or SDL_Color and compile, which is
-# exactly how those types reached the terminal's data model in the first place.
-set(MICROIDE_PCH_HEADERS ${MICROIDE_KERNEL_PCH_HEADERS})
-if(NOT MICROIDE_SDL3_TARGET STREQUAL "")
-  list(APPEND MICROIDE_PCH_HEADERS <SDL3/SDL.h>)
-endif()
-
 # Shared core: the bulk of the codebase, compiled exactly once and linked (as
 # object files) into microide, microide_tests, and microide_perf. Core no longer
 # branches on MICROIDE_TESTING (test seams are runtime-gated), so a single object
@@ -1070,7 +1037,6 @@ target_include_directories(microide_core PRIVATE src)
 # real one — like the dead ternary -Wduplicated-branches found in EditorSplitTree —
 # invisible in the noise. This is also what lets that flag be permanent below.
 target_include_directories(microide_core SYSTEM PRIVATE third_party/stb)
-target_precompile_headers(microide_core PRIVATE ${MICROIDE_PCH_HEADERS})
 target_link_libraries(microide_core PRIVATE ${MICROIDE_SDL3_TARGET} ${MICROIDE_KERNEL_LIBS})
 if(NOT MICROIDE_LUA_TARGET STREQUAL "")
   target_link_libraries(microide_core PRIVATE ${MICROIDE_LUA_TARGET})
@@ -1080,9 +1046,12 @@ target_compile_definitions(microide_core PRIVATE
   MICROIDE_VERSION="${PROJECT_VERSION}"
 )
 string(TIMESTAMP MICROIDE_BUILD_DATE "%Y-%m-%d" UTC)
+# The only test source that knows where this checkout is: every other test object is
+# then the same in every checkout, and the compiler cache shares it.
+set_source_files_properties(tests/support/TestPaths.cpp PROPERTIES
+  COMPILE_DEFINITIONS "MICROIDE_SERVER_BINARY=\"$<TARGET_FILE:microide-server>\";MICROIDE_TEST_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/tests\"")
 set_source_files_properties(src/workspace/AboutInfo.cpp PROPERTIES
-  COMPILE_DEFINITIONS MICROIDE_BUILD_DATE="${MICROIDE_BUILD_DATE}"
-  SKIP_PRECOMPILE_HEADERS ON)
+  COMPILE_DEFINITIONS MICROIDE_BUILD_DATE="${MICROIDE_BUILD_DATE}")
 if(NOT MICROIDE_SDL3_TTF_TARGET STREQUAL "")
   # TextBackendPool.cpp (a core TU) compiles against the TTF backend header under
   # this define; link the TTF target for its include dirs. The backend .cpp files
@@ -1128,12 +1097,11 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   endif()
 endif()
 
-# The kernel half: its own object library, its own SDL-free precompiled header, and
-# no SDL in its link libraries. What that buys, precisely:
+# The kernel half: its own object library, and no SDL in its link libraries. What that buys, precisely:
 #
 #  * a kernel TU naming `Uint32` or `SDL_Color` without an explicit SDL include now
-#    FAILS TO COMPILE. Under the single shared PCH it compiled fine, which is how
-#    those types reached the terminal's data model unnoticed;
+#    FAILS TO COMPILE. When every TU was given SDL's header it compiled fine, which
+#    is how those types reached the terminal's data model unnoticed;
 #  * the kernel objects are a separable link unit, which is what a headless agent
 #    binary links instead of the whole thirty-MB shell.
 #
@@ -1144,7 +1112,6 @@ endif()
 add_library(microide_kernel OBJECT ${MICROIDE_KERNEL_SOURCES})
 target_include_directories(microide_kernel PRIVATE src)
 target_compile_definitions(microide_kernel PRIVATE MICROIDE_VERSION="${PROJECT_VERSION}")
-target_precompile_headers(microide_kernel PRIVATE ${MICROIDE_KERNEL_PCH_HEADERS})
 target_link_libraries(microide_kernel PRIVATE ${MICROIDE_KERNEL_LIBS})
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   target_compile_options(microide_kernel PRIVATE -Wall -Wextra -Wpedantic -Wno-missing-field-initializers ${MICROIDE_EXTRA_WARNINGS})
@@ -1156,7 +1123,7 @@ endif()
 # Link probe: an almost-empty binary that links EVERY kernel object and nothing but
 # libc++ and pcre2. A kernel TU that calls an SDL function, or a shell-layer one,
 # fails here with an undefined reference — which neither the include lint nor the
-# split PCH can see. It is built by the default build, so the failure is a build
+# compiler can see. It is built by the default build, so the failure is a build
 # failure and not a test nobody runs.
 add_executable(microide_kernel_link_probe
   tools/kernel/kernel_link_probe.cpp
@@ -1224,7 +1191,6 @@ if(NOT ANDROID)
     $<TARGET_OBJECTS:microide_kernel>
   )
   target_include_directories(microide-server PRIVATE src)
-  target_precompile_headers(microide-server PRIVATE ${MICROIDE_KERNEL_PCH_HEADERS})
   target_link_libraries(microide-server PRIVATE ${MICROIDE_KERNEL_LIBS})
   target_compile_definitions(microide-server PRIVATE MICROIDE_VERSION="${PROJECT_VERSION}")
   if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
@@ -1289,7 +1255,6 @@ endif()
 
 target_include_directories(microide PRIVATE src)
 target_include_directories(microide SYSTEM PRIVATE third_party/stb)
-target_precompile_headers(microide PRIVATE ${MICROIDE_PCH_HEADERS})
 target_link_libraries(microide PRIVATE ${MICROIDE_SDL3_TARGET} ${MICROIDE_KERNEL_LIBS})
 if(NOT MICROIDE_LUA_TARGET STREQUAL "")
   target_link_libraries(microide PRIVATE ${MICROIDE_LUA_TARGET})
@@ -1493,6 +1458,7 @@ add_executable(microide_tests
   tests/TestRunnerCli.cpp
   tests/TestSupportSdl.cpp
   tests/TestSupport.cpp
+  tests/support/TestPaths.cpp
   tests/AssistServiceTests.cpp
   tests/PendingRequestTableTests.cpp
   tests/parity/LoopbackLocality.cpp
@@ -1668,7 +1634,6 @@ endif()
 
 target_include_directories(microide_tests PRIVATE src tests)
 target_include_directories(microide_tests SYSTEM PRIVATE third_party/stb)
-target_precompile_headers(microide_tests PRIVATE ${MICROIDE_PCH_HEADERS})
 target_link_libraries(microide_tests PRIVATE ${MICROIDE_SDL3_TARGET} ${MICROIDE_KERNEL_LIBS})
 if(TARGET microide_runtime_assets)
   add_dependencies(microide_tests microide_runtime_assets)
@@ -1678,8 +1643,6 @@ if(NOT MICROIDE_LUA_TARGET STREQUAL "")
 endif()
 
 target_compile_definitions(microide_tests PRIVATE
-  MICROIDE_SERVER_BINARY="$<TARGET_FILE:microide-server>"
-  MICROIDE_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests"
   MICROIDE_TESTING=1
   MICROIDE_HAS_LUA_PLUGINS=$<BOOL:${MICROIDE_ENABLE_LUA_PLUGINS}>
   MICROIDE_PERF_HARNESS_BUILD=$<BOOL:${MICROIDE_PERF_HARNESS_BUILD}>
@@ -1698,13 +1661,10 @@ endif()
 # slice of the selected tests (see tests/TestMain.cpp). More shards than cores
 # improves load balancing when a few tests are much slower than the rest.
 # Override with -DMICROIDE_TEST_SHARDS=N (1 = a single legacy `microide_tests`).
-# 24 (2x a typical core count) gives the `ctest -j` scheduler finer buckets to
-# balance a handful of individually-heavy tests across, and matters most on the
-# memory-capped sanitizer path (run-checks caps ctest at -j6), where more shards
-# means fewer serialized waves. Per-process startup is negligible, so this does
-# not slow the fully-parallel plain run.
+# 24 gives the `ctest -j` scheduler finer buckets to balance a handful of
+# individually-heavy tests across; per-process startup is negligible.
 set(MICROIDE_TEST_SHARDS "24" CACHE STRING
-    "Number of parallel shards the microide_tests suite is split into for ctest")
+    "Number of parallel shards each test suite is split into for ctest")
 if(MICROIDE_TEST_SHARDS GREATER 1)
   math(EXPR _microide_last_shard "${MICROIDE_TEST_SHARDS} - 1")
   foreach(_microide_shard RANGE ${_microide_last_shard})
@@ -1718,8 +1678,8 @@ endif()
 
 # The kernel's own test binary (TD-2026-09-22-303): the tests of everything in
 # microide_kernel, linked against microide_kernel and pcre2 ONLY — the same link
-# unit the remote server is built from. Its own SDL-free precompiled header means a
-# test here that names an SDL type fails to compile, and the missing shell objects
+# unit the remote server is built from. A test here that names an SDL type without
+# including SDL fails to compile, and the missing shell objects
 # mean one that calls into the shell fails to link; either way the fix is to move
 # the test to microide_tests, never to add the dependency. Sharded exactly like
 # microide_tests (same runner, tests/TestRunner.cpp) and registered under the
@@ -1770,6 +1730,7 @@ add_executable(microide_kernel_tests
   tests/TestRunner.cpp
   tests/TestRunnerCli.cpp
   tests/TestSupport.cpp
+  tests/support/TestPaths.cpp
   tests/AsyncBufferWorkTests.cpp
   tests/CommandLineTests.cpp
   tests/CompareModelPropertyTests.cpp
@@ -1847,12 +1808,9 @@ add_executable(microide_kernel_tests
   $<TARGET_OBJECTS:microide_mobile_core>
 )
 target_include_directories(microide_kernel_tests PRIVATE src tests)
-target_precompile_headers(microide_kernel_tests PRIVATE ${MICROIDE_KERNEL_PCH_HEADERS})
 target_link_libraries(microide_kernel_tests PRIVATE ${MICROIDE_KERNEL_LIBS})
 target_compile_definitions(microide_kernel_tests PRIVATE
-  MICROIDE_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests"
   MICROIDE_TESTING=1
-  MICROIDE_SERVER_BINARY="$<TARGET_FILE:microide-server>"
 )
 # The daemon tests and the parity suite's server locality drive the real binary,
 # so it must be current when they run.
@@ -1864,14 +1822,11 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(microide_kernel_tests PRIVATE -Werror)
   endif()
 endif()
-set(MICROIDE_KERNEL_TEST_SHARDS "8" CACHE STRING
-    "Number of parallel shards the microide_kernel_tests suite is split into for ctest")
-if(MICROIDE_KERNEL_TEST_SHARDS GREATER 1)
-  math(EXPR _microide_last_kernel_shard "${MICROIDE_KERNEL_TEST_SHARDS} - 1")
-  foreach(_microide_shard RANGE ${_microide_last_kernel_shard})
+if(MICROIDE_TEST_SHARDS GREATER 1)
+  foreach(_microide_shard RANGE ${_microide_last_shard})
     add_test(NAME microide_kernel_tests_shard_${_microide_shard}
              COMMAND microide_kernel_tests --shard-index=${_microide_shard}
-                     --shard-count=${MICROIDE_KERNEL_TEST_SHARDS})
+                     --shard-count=${MICROIDE_TEST_SHARDS})
   endforeach()
 else()
   add_test(NAME microide_kernel_tests COMMAND microide_kernel_tests)
@@ -1889,6 +1844,14 @@ add_test(NAME microide_perf_drift_selftest
 
 add_test(NAME microide_functions_do_not_grow
          COMMAND python3 tools/function-size-check.py
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+if(CMAKE_GENERATOR MATCHES "Ninja")
+  add_test(NAME microide_compiles_are_shared
+           COMMAND python3 tools/shared-compile-check.py ${CMAKE_BINARY_DIR}
+           WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+endif()
+add_test(NAME microide_compiles_are_shared_selftest
+         COMMAND python3 tools/shared-compile-check.py --selftest
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME microide_no_new_clones
          COMMAND python3 tools/clone-scan.py
@@ -2347,6 +2310,7 @@ if(MICROIDE_PERF_HARNESS_BUILD)
     tests/perf/SyntaxHighlightPerfScenarios.cpp
     tests/perf/PluginCapPerfScenarios.cpp
     tests/perf/RemotePerfScenarios.cpp
+    tests/support/TestPaths.cpp
     tests/perf/PerfGateCanaryScenario.cpp
     tests/perf/PerfMain.cpp
   )
@@ -2371,7 +2335,6 @@ if(MICROIDE_PERF_HARNESS_BUILD)
   add_dependencies(microide_perf microide-server)
   target_include_directories(microide_perf PRIVATE src tests)
   target_include_directories(microide_perf SYSTEM PRIVATE third_party/stb)
-  target_precompile_headers(microide_perf PRIVATE ${MICROIDE_PCH_HEADERS})
   target_link_libraries(microide_perf PRIVATE
     ${MICROIDE_SDL3_TARGET}
     ${MICROIDE_KERNEL_LIBS}
@@ -2389,7 +2352,6 @@ if(MICROIDE_PERF_HARNESS_BUILD)
     MICROIDE_HAS_LUA_PLUGINS=$<BOOL:${MICROIDE_ENABLE_LUA_PLUGINS}>
     MICROIDE_TESTING=1
     MICROIDE_PERF_HARNESS_BUILD=1
-    MICROIDE_SERVER_BINARY="$<TARGET_FILE:microide-server>"
     MICROIDE_PERF_BUILD_CONFIG="${CMAKE_BUILD_TYPE}$<$<BOOL:${CMAKE_INTERPROCEDURAL_OPTIMIZATION}>:+lto>$<$<BOOL:${MICROIDE_PERF_TRACE_SYMBOLS}>:+no-icf>"
   )
 

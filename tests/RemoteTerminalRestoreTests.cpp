@@ -12,6 +12,7 @@
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "support/SoftwareCanvas.h"
 #include "support/TerminalScreenText.h"
+#include "support/TestPaths.h"
 
 #include <algorithm>
 #include <chrono>
@@ -217,7 +218,7 @@ std::vector<std::uint64_t> OpenOnHost(const std::shared_ptr<remote::RemoteServer
 }
 
 void StopHostServer(const FakeSshHost& host) {
-  Expect(platform::RunSubprocess({MICROIDE_SERVER_BINARY, "stop", "--socket-dir", host.server_dir().string()},
+  Expect(platform::RunSubprocess({ServerBinary(), "stop", "--socket-dir", host.server_dir().string()},
                                  platform::SubprocessOptions{.timeout_ms = 10000})
              .success(),
          "the host server stops");
@@ -382,7 +383,7 @@ void TestHostTerminalsSurviveQuitAndReattach() {
            "close-project leaves the shell running, attached to nobody");
   }
 
-  Expect(platform::RunSubprocess({MICROIDE_SERVER_BINARY, "stop", "--socket-dir", host.server_dir().string()},
+  Expect(platform::RunSubprocess({ServerBinary(), "stop", "--socket-dir", host.server_dir().string()},
                                  platform::SubprocessOptions{.timeout_ms = 10000})
              .success(),
          "the host server stops");
@@ -585,7 +586,7 @@ void TestATerminalOpenedWhileTheLinkIsDownStartsAfterACoalescedReconnect() {
       &WorkspaceShellTestAccess::ProjectLauncher(shell));
   Expect(source != nullptr && source->Ready(), "a connected host terminal source");
 
-  Expect(platform::RunSubprocess({MICROIDE_SERVER_BINARY, "stop", "--socket-dir", host.server_dir().string()},
+  Expect(platform::RunSubprocess({ServerBinary(), "stop", "--socket-dir", host.server_dir().string()},
                                  platform::SubprocessOptions{.timeout_ms = 10000})
              .success(),
          "the host server stops");

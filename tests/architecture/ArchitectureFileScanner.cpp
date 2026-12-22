@@ -1,17 +1,18 @@
 #include "architecture/ArchitectureFileScanner.h"
+#include "architecture/SourcePattern.h"
+#include "support/TestPaths.h"
 
 #include <array>
 #include <cctype>
 #include <fstream>
 #include <optional>
-#include <regex>
 #include <sstream>
 #include <utility>
 
 namespace microide::tests::architecture {
 
 std::filesystem::path RepoRoot() {
-  return std::filesystem::path(MICROIDE_TEST_SOURCE_DIR).lexically_normal().parent_path();
+  return TestRoot().parent_path();
 }
 
 std::string ReadText(const std::filesystem::path& path) {

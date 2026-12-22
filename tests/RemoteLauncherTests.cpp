@@ -8,6 +8,7 @@
 #include "project/remote/RemoteProcessLauncher.h"
 #include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteServerClient.h"
+#include "support/TestPaths.h"
 
 #include <algorithm>
 #include <atomic>
@@ -38,7 +39,7 @@ struct Session {
       remote::RemoteServerClient::Create();
   std::unique_ptr<remote::RemoteProcessLauncher> launcher;
 
-  explicit Session(std::vector<std::string> command = {MICROIDE_SERVER_BINARY, "serve-stdio"}) {
+  explicit Session(std::vector<std::string> command = {ServerBinary(), "serve-stdio"}) {
     std::filesystem::create_directories(local);
     std::filesystem::create_directories(host);
     std::string error;
@@ -139,7 +140,7 @@ void TestGitStatusIsPushedAndNeverStaleAfterAMutation() {
 
   auto client = remote::RemoteServerClient::Create();
   std::string error;
-  Expect(client->ConnectCommand({MICROIDE_SERVER_BINARY, "serve-stdio"},
+  Expect(client->ConnectCommand({ServerBinary(), "serve-stdio"},
                                 remote::HelloRequest{.release = "test", .root = host.string()},
                                 &error),
          "connects: " + error);
@@ -195,7 +196,7 @@ void TestHostProcessExitIsSentWhenItHappens() {
   std::filesystem::create_directories(host);
   auto client = remote::RemoteServerClient::Create();
   std::string error;
-  Expect(client->ConnectCommand({MICROIDE_SERVER_BINARY, "serve-stdio"},
+  Expect(client->ConnectCommand({ServerBinary(), "serve-stdio"},
                                 remote::HelloRequest{.release = "test", .root = host.string()},
                                 &error),
          "connects: " + error);
@@ -232,7 +233,7 @@ void TestReadOnlyGitDoesNotTriggerAStatusPush() {
 
   auto client = remote::RemoteServerClient::Create();
   std::string error;
-  Expect(client->ConnectCommand({MICROIDE_SERVER_BINARY, "serve-stdio"},
+  Expect(client->ConnectCommand({ServerBinary(), "serve-stdio"},
                                 remote::HelloRequest{.release = "test", .root = host.string()},
                                 &error),
          "connects: " + error);
@@ -285,7 +286,7 @@ void TestProjectSearchRunsOnTheHostOverTheContentSet() {
 
   auto client = remote::RemoteServerClient::Create();
   std::string error;
-  Expect(client->ConnectCommand({MICROIDE_SERVER_BINARY, "serve-stdio"},
+  Expect(client->ConnectCommand({ServerBinary(), "serve-stdio"},
                                 remote::HelloRequest{.release = "test", .root = host.string()},
                                 &error),
          "connects: " + error);
@@ -359,7 +360,7 @@ void TestGitRepositoryCreatedOnTheHostIsSeen() {
 
   auto client = remote::RemoteServerClient::Create();
   std::string error;
-  Expect(client->ConnectCommand({MICROIDE_SERVER_BINARY, "serve-stdio"},
+  Expect(client->ConnectCommand({ServerBinary(), "serve-stdio"},
                                 remote::HelloRequest{.release = "test", .root = host.string()}, &error),
          "connects: " + error);
   const remote::RemoteProcessLauncher launcher(client, remote::RemotePathMap(local, host), {});
@@ -377,7 +378,7 @@ void TestRunReturnsWhenTheLinkDrops() {
   TemporaryDirectory temp;
   auto client = remote::RemoteServerClient::Create();
   std::string error;
-  Expect(client->ConnectCommand({MICROIDE_SERVER_BINARY, "serve-stdio"},
+  Expect(client->ConnectCommand({ServerBinary(), "serve-stdio"},
                                 remote::HelloRequest{.release = "test", .root = temp.path().string()}, &error),
          "connects: " + error);
   const remote::RemoteProcessLauncher launcher(client, remote::RemotePathMap({}, {}), {});

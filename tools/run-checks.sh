@@ -41,15 +41,17 @@ JOBS="${MICROIDE_BUILD_JOBS:-$(nproc 2>/dev/null || echo 8)}"
 # ctest parallelism. The suite is registered as MICROIDE_TEST_SHARDS ctest
 # tests (see CMakeLists.txt), so `ctest -jN` runs N shard processes at once —
 # the change that turns an 18-30 min serial sanitizer run into a few minutes.
-# Each sanitizer process has a large RSS, so cap concurrency below the build
-# job count to avoid swap thrash; plain (non-sanitized) runs use the full width.
+# A sanitizer shard holds well under 1 GB (ASan, 16 at once: 10 GB, 2026-12-22), so
+# those run at full width too where the memory that is free now has 2 GB for each.
 CTEST_JOBS="${MICROIDE_CTEST_JOBS:-$JOBS}"
-CTEST_SAN_JOBS="${MICROIDE_CTEST_SAN_JOBS:-$(( JOBS > 6 ? 6 : JOBS ))}"
-
-# ccache caches PCH-using translation units only when told to tolerate the
-# precompiled-header define/time-macro sloppiness. Harmless when ccache is not
-# installed (CMake then skips the launcher entirely).
-export CCACHE_SLOPPINESS="${CCACHE_SLOPPINESS:-pch_defines,time_macros}"
+sanitizer_ctest_jobs() {
+  local free_gb
+  free_gb="$(awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo 2>/dev/null)"
+  local fitting=$(( ${free_gb:-12} / 2 ))
+  (( fitting >= 1 )) || fitting=1
+  echo $(( fitting < JOBS ? fitting : JOBS ))
+}
+CTEST_SAN_JOBS="${MICROIDE_CTEST_SAN_JOBS:-$(sanitizer_ctest_jobs)}"
 
 # Where build/test/sanitizer logs land. Defaults to /tmp (the documented
 # location agents read back from); override with MICROIDE_LOG_DIR when /tmp is a
@@ -530,24 +532,11 @@ check_clang_build() {
 
   # CMAKE_CXX_SCAN_FOR_MODULES=OFF for the same reason the coverage lane sets it:
   # Ninja otherwise wants clang-scan-deps, which is not in the apt set CI installs.
-  #
-  # The retry is for clang's precompiled header, which records the mtime of every
-  # system header it absorbed and refuses to be used if any of them changed. CMake
-  # does not depend-track /usr/include, so an apt upgrade of libc or the kernel
-  # headers between two runs of this lane fails EVERY translation unit with
-  # "has been modified since the precompiled header" — a green tree reported as a
-  # compile failure, with nothing in the message saying the fix is to drop the PCH.
-  # Detect exactly that string and rebuild the tree once from scratch; anything else
-  # is a real failure and is reported as one.
   clang_build_ci_view
   run_logged "$log" "${CLANG_BUILD_WRAPPER[@]}" bash -c '
     set -e
-    # pipefail, and it is load-bearing: the first pass is piped through log_tee, so
-    # without it the `if` below tests the status of log_tee, which is always 0. The lane
-    # then reports green on a build that failed — the same pipe-hides-exit-code trap
-    # dev-docs/project/validation-traps.md keeps finding, introduced by the very
-    # retry that is here to make the lane more trustworthy. It was caught by
-    # checking the rebuilt binary mtime rather than the reported exit code.
+    # The build is piped through log_tee, whose status is always 0: without pipefail
+    # the lane reports green on a build that failed.
     set -o pipefail
     configure_and_build() {
       cmake -S . -B '"$build_dir"' -G Ninja \
@@ -559,41 +548,32 @@ check_clang_build() {
         -DMICROIDE_WARNINGS_AS_ERRORS=ON
       cmake --build '"$build_dir"' -j'"$JOBS"'
     }
-    stale_pch_marker="has been modified since the precompiled header"
-    first_pass_log=$(mktemp)
-    if configure_and_build 2>&1 | log_tee "$first_pass_log"; then
-      rm -f "$first_pass_log"
+    build_log=$(mktemp)
+    if configure_and_build 2>&1 | log_tee "$build_log"; then
+      rm -f "$build_log"
       exit 0
     fi
-    if ! grep -qF "$stale_pch_marker" "$first_pass_log"; then
-      # TD-2026-10-27-408: a header that read back as NUL bytes, once, while six
-      # lanes built at once, and was fine on disk and on the rerun. Keep what can
-      # tell a corrupt read (filesystem, memory pressure) from a corrupt cache
-      # entry or PCH before it is gone -- and still fail: a retry would hide it.
-      if grep -q "null character ignored" "$first_pass_log"; then
-        evidence='"${LOG_DIR}"'/microide-clang-build-evidence
-        rm -rf "$evidence"; mkdir -p "$evidence"
-        cp "$first_pass_log" "$evidence/build.log"
-        grep -o "^[^ :]*\.\(h\|hpp\|inc\|cpp\):[0-9]*:[0-9]*: \(warning\|error\): null character" \
-          "$first_pass_log" | cut -d: -f1 | sort -u > "$evidence/headers.txt"
-        while read -r header; do
-          [ -f "$header" ] || continue
-          { echo "== $header"; sha256sum "$header"; echo "NUL bytes now: $(tr -cd "\000" < "$header" | wc -c)"; } \
-            >> "$evidence/headers-now.txt"
-        done < "$evidence/headers.txt"
-        find '"$build_dir"' -name "cmake_pch*.pch" -printf "%p %s %TY-%Tm-%Td %TT\n" \
-          > "$evidence/pch.txt" 2>/dev/null || true
-        command -v ccache >/dev/null 2>&1 && ccache -s -v > "$evidence/ccache-stats.txt" 2>&1
-        { free -m; echo; uptime; echo; dmesg 2>/dev/null | tail -50; } > "$evidence/machine.txt" 2>&1
-        echo "run-checks: a source read back as NUL bytes (TD-2026-10-27-408); evidence in $evidence"
-      fi
-      rm -f "$first_pass_log"
-      exit 1
+    # TD-2026-10-27-408: a header that read back as NUL bytes, once, while six
+    # lanes built at once, and was fine on disk and on the rerun. Keep what can
+    # tell a corrupt read (filesystem, memory pressure) from a corrupt cache
+    # entry before it is gone -- and still fail: a retry would hide it.
+    if grep -q "null character ignored" "$build_log"; then
+      evidence='"${LOG_DIR}"'/microide-clang-build-evidence
+      rm -rf "$evidence"; mkdir -p "$evidence"
+      cp "$build_log" "$evidence/build.log"
+      grep -o "^[^ :]*\.\(h\|hpp\|inc\|cpp\):[0-9]*:[0-9]*: \(warning\|error\): null character" \
+        "$build_log" | cut -d: -f1 | sort -u > "$evidence/headers.txt"
+      while read -r header; do
+        [ -f "$header" ] || continue
+        { echo "== $header"; sha256sum "$header"; echo "NUL bytes now: $(tr -cd "\000" < "$header" | wc -c)"; } \
+          >> "$evidence/headers-now.txt"
+      done < "$evidence/headers.txt"
+      command -v ccache >/dev/null 2>&1 && ccache -s -v > "$evidence/ccache-stats.txt" 2>&1
+      { free -m; echo; uptime; echo; dmesg 2>/dev/null | tail -50; } > "$evidence/machine.txt" 2>&1
+      echo "run-checks: a source read back as NUL bytes (TD-2026-10-27-408); evidence in $evidence"
     fi
-    rm -f "$first_pass_log"
-    echo "run-checks: clang PCH predates a system-header change; rebuilding this lane from scratch"
-    rm -rf '"$build_dir"'
-    configure_and_build
+    rm -f "$build_log"
+    exit 1
   '
   local rc=$?
   echo "run-checks: clang-build finished (exit $rc); log at $log"

@@ -51,10 +51,6 @@ JOBS="${MICROIDE_BUILD_JOBS:-$(nproc 2>/dev/null || echo 8)}"
 BUILD_DIR="build/microide-perf-make"
 BIN="$BUILD_DIR/microide/microide_perf"
 
-# ccache caches PCH-using translation units only when told to tolerate the
-# precompiled-header sloppiness; same export run-checks.sh makes.
-export CCACHE_SLOPPINESS="${CCACHE_SLOPPINESS:-pch_defines,time_macros}"
-
 mkdir -p "$DRIFT_DIR"
 
 notify() {

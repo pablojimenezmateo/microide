@@ -14,6 +14,7 @@
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteServerPaths.h"
 #include "project/remote/RemoteWorkspace.h"
+#include "support/TestPaths.h"
 #include "util/Parse.h"
 
 #include <spawn.h>
@@ -360,7 +361,7 @@ struct Client {
 
 std::optional<pid_t> DaemonPid(const Layout& layout) {
   const auto status = platform::RunSubprocess(
-      {MICROIDE_SERVER_BINARY, "status", "--socket-dir", layout.socket_dir.string(), "--json"},
+      {ServerBinary(), "status", "--socket-dir", layout.socket_dir.string(), "--json"},
       platform::SubprocessOptions{.timeout_ms = 10000});
   const std::string& text = status.stdout_text;
   const std::size_t at = text.find("\"pid\":");
@@ -569,7 +570,7 @@ void RecoverAndCheck(Scenario scenario, Fault fault, const Outcome& outcome, con
   if (outcome.killed_server != 0) {
     WaitUntilTheDaemonIsGone(layout, outcome.killed_server);
     const auto restarted =
-        platform::RunSubprocess({MICROIDE_SERVER_BINARY, "start", "--socket-dir", layout.socket_dir.string()},
+        platform::RunSubprocess({ServerBinary(), "start", "--socket-dir", layout.socket_dir.string()},
                                 platform::SubprocessOptions{.timeout_ms = 20000});
     Expect(restarted.success(), label + ": the daemon restarts: " + restarted.stderr_text);
   }
@@ -657,17 +658,28 @@ Outcome RunCell(Scenario scenario, Fault fault, std::size_t step, const Timing& 
   return outcome;
 }
 
-void RunMatrix(Scenario scenario, Fault fault, std::chrono::milliseconds one_way) {
+struct Part {
+  std::size_t index = 0;
+  std::size_t count = 1;
+
+  bool Holds(std::size_t cell) const { return cell % count == index; }
+};
+
+void RunMatrix(Scenario scenario, Fault fault, std::chrono::milliseconds one_way, Part part) {
   const std::size_t steps = RunCell(scenario, Fault::None, 0, std::nullopt, one_way).counted;
   Expect(steps > 0, std::string(Name(scenario)) + ": the operation exchanges frames");
   if (std::getenv("MICROIDE_FAULT_MATRIX_VERBOSE") != nullptr) {
     std::fprintf(stderr, "[fault matrix] %s, %s%s: %zu steps\n", Name(scenario), Name(fault),
                  one_way.count() != 0 ? ", slow link" : "", steps);
   }
+  std::size_t cell = 0;
   std::size_t cells = 0;
   std::size_t fired = 0;
   for (std::size_t step = 0; step < steps; ++step) {
     for (const Timing& timing : kTimings) {
+      if (!part.Holds(cell++)) {
+        continue;
+      }
       ++cells;
       fired += RunCell(scenario, fault, step, timing, one_way).fired ? 1 : 0;
     }
@@ -676,20 +688,23 @@ void RunMatrix(Scenario scenario, Fault fault, std::chrono::milliseconds one_way
                                      std::to_string(fired) + " of " + std::to_string(cells) + " faults fired");
 }
 
-void RunDiskMatrix(Scenario scenario, Fault fault) {
+void RunDiskMatrix(Scenario scenario, Fault fault, Part part) {
   const std::size_t steps = RunCell(scenario, Fault::None, 0, std::nullopt, std::chrono::milliseconds(0)).disk_steps;
   Expect(steps > 0, std::string(Name(scenario)) + ": the operation writes to disk");
   if (std::getenv("MICROIDE_FAULT_MATRIX_VERBOSE") != nullptr) {
     std::fprintf(stderr, "[fault matrix] %s, disk: %zu steps\n", Name(scenario), steps);
   }
+  std::size_t cells = 0;
   std::size_t fired = 0;
   for (std::size_t step = 0; step < steps; ++step) {
-    fired += RunCell(scenario, fault, step, std::nullopt, std::chrono::milliseconds(0)).fired
-                 ? 1
-                 : 0;
+    if (!part.Holds(step)) {
+      continue;
+    }
+    ++cells;
+    fired += RunCell(scenario, fault, step, std::nullopt, std::chrono::milliseconds(0)).fired ? 1 : 0;
   }
-  Expect(fired * 2 >= steps, std::string(Name(scenario)) + ", disk: only " + std::to_string(fired) + " of " +
-                                 std::to_string(steps) + " crashes fired");
+  Expect(fired * 2 >= cells, std::string(Name(scenario)) + ", disk: only " + std::to_string(fired) + " of " +
+                                 std::to_string(cells) + " crashes fired");
 }
 
 constexpr int kSlowOneWayMs = 30;
@@ -702,27 +717,40 @@ void TestTheHeartbeatIsNotAStep() {
   Expect(outcome.fired, "the fault still fires, on the operation's first frame");
 }
 
-template <Scenario kScenario, Fault kFault, int kOneWayMs>
-void TestMatrix() {
-  RunMatrix(kScenario, kFault, std::chrono::milliseconds(kOneWayMs));
+using Matrix = std::function<void(Part)>;
+
+void AddMatrix(std::vector<TestCase>& tests, const std::string& name, std::size_t parts, const Matrix& matrix) {
+  for (std::size_t index = 0; index < parts; ++index) {
+    const std::string suffix =
+        parts == 1 ? std::string() : "/Part" + std::to_string(index + 1) + "Of" + std::to_string(parts);
+    AddTest(tests, name + suffix, [matrix, part = Part{.index = index, .count = parts}] { matrix(part); });
+  }
 }
 
-template <Scenario kScenario, Fault kFault>
-void TestDiskMatrix() {
-  RunDiskMatrix(kScenario, kFault);
-}
-
-template <Scenario kScenario>
-void AddScenario(std::vector<TestCase>& tests, const std::string& name) {
+void AddScenario(std::vector<TestCase>& tests, const std::string& name, Scenario scenario, std::size_t parts = 1) {
+  struct Link {
+    const char* name;
+    std::chrono::milliseconds one_way;
+  };
+  struct NamedFault {
+    const char* name;
+    Fault fault;
+  };
   const std::string base = "MirrorFaultMatrix/";
-  AddTest(tests, base + "Local/" + name + "/KillClient", TestMatrix<kScenario, Fault::KillClient, 0>);
-  AddTest(tests, base + "Local/" + name + "/KillServer", TestMatrix<kScenario, Fault::KillServer, 0>);
-  AddTest(tests, base + "Local/" + name + "/DropLink", TestMatrix<kScenario, Fault::DropLink, 0>);
-  AddTest(tests, base + "Slow/" + name + "/KillClient", TestMatrix<kScenario, Fault::KillClient, kSlowOneWayMs>);
-  AddTest(tests, base + "Slow/" + name + "/KillServer", TestMatrix<kScenario, Fault::KillServer, kSlowOneWayMs>);
-  AddTest(tests, base + "Slow/" + name + "/DropLink", TestMatrix<kScenario, Fault::DropLink, kSlowOneWayMs>);
-  AddTest(tests, base + "Disk/" + name + "/KillClient", TestDiskMatrix<kScenario, Fault::KillClientAtDiskStep>);
-  AddTest(tests, base + "Disk/" + name + "/PowerCut", TestDiskMatrix<kScenario, Fault::PowerCutAtDiskStep>);
+  for (const Link link : {Link{"Local/", std::chrono::milliseconds(0)},
+                          Link{"Slow/", std::chrono::milliseconds(kSlowOneWayMs)}}) {
+    for (const NamedFault fault : {NamedFault{"/KillClient", Fault::KillClient},
+                                   NamedFault{"/KillServer", Fault::KillServer},
+                                   NamedFault{"/DropLink", Fault::DropLink}}) {
+      AddMatrix(tests, base + link.name + name + fault.name, parts,
+                [=](Part part) { RunMatrix(scenario, fault.fault, link.one_way, part); });
+    }
+  }
+  for (const NamedFault fault : {NamedFault{"/KillClient", Fault::KillClientAtDiskStep},
+                                 NamedFault{"/PowerCut", Fault::PowerCutAtDiskStep}}) {
+    AddMatrix(tests, base + "Disk/" + name + fault.name, parts,
+              [=](Part part) { RunDiskMatrix(scenario, fault.fault, part); });
+  }
 }
 
 }
@@ -773,17 +801,17 @@ bool IsMirrorFaultClient(int argc, char** argv) { return argc >= 2 && std::strin
 
 void RegisterMirrorFaultMatrixTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorFaultMatrix/TheHeartbeatIsNotAStep", TestTheHeartbeatIsNotAStep);
-  AddScenario<Scenario::PushEdit>(tests, "PushEdit");
-  AddScenario<Scenario::PushCreate>(tests, "PushCreate");
-  AddScenario<Scenario::PushLarge>(tests, "PushLarge");
-  AddScenario<Scenario::PushRename>(tests, "PushRename");
-  AddScenario<Scenario::PushDelete>(tests, "PushDelete");
-  AddScenario<Scenario::Replay>(tests, "Replay");
-  AddScenario<Scenario::Pull>(tests, "Pull");
-  AddScenario<Scenario::PullLarge>(tests, "PullLarge");
-  AddScenario<Scenario::WatchPull>(tests, "WatchPull");
-  AddScenario<Scenario::KeepLocal>(tests, "ResolveKeepLocal");
-  AddScenario<Scenario::TakeRemote>(tests, "ResolveTakeRemote");
+  AddScenario(tests, "PushEdit", Scenario::PushEdit);
+  AddScenario(tests, "PushCreate", Scenario::PushCreate);
+  AddScenario(tests, "PushLarge", Scenario::PushLarge, 3);
+  AddScenario(tests, "PushRename", Scenario::PushRename);
+  AddScenario(tests, "PushDelete", Scenario::PushDelete);
+  AddScenario(tests, "Replay", Scenario::Replay, 3);
+  AddScenario(tests, "Pull", Scenario::Pull);
+  AddScenario(tests, "PullLarge", Scenario::PullLarge, 3);
+  AddScenario(tests, "WatchPull", Scenario::WatchPull, 3);
+  AddScenario(tests, "ResolveKeepLocal", Scenario::KeepLocal);
+  AddScenario(tests, "ResolveTakeRemote", Scenario::TakeRemote);
 }
 
 }

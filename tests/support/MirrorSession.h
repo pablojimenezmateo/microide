@@ -7,6 +7,7 @@
 #include "project/remote/RemoteConnection.h"
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteWorkspace.h"
+#include "support/TestPaths.h"
 
 #include <chrono>
 #include <filesystem>
@@ -42,10 +43,10 @@ struct MirrorSession {
     std::string error;
     std::vector<std::string> argv = server_prefix;
     if (pid_file.empty()) {
-      argv.insert(argv.end(), {MICROIDE_SERVER_BINARY, "serve-stdio"});
+      argv.insert(argv.end(), {ServerBinary(), "serve-stdio"});
     } else {
       argv.insert(argv.end(), {"sh", "-c",
-                               "echo $$ > '" + pid_file.string() + "'; exec '" + std::string(MICROIDE_SERVER_BINARY) +
+                               "echo $$ > '" + pid_file.string() + "'; exec '" + ServerBinary() +
                                    "' serve-stdio"});
     }
     Expect(started->ConnectCommand(argv,

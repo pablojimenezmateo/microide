@@ -49,6 +49,7 @@
 #include "util/TextFileIO.h"
 #include "support/PhoneScreenModel.h"
 #include "support/TerminalScreenText.h"
+#include "support/TestPaths.h"
 
 namespace microide::tests {
 
@@ -272,14 +273,14 @@ class Fixture {
     target_.Authorize(block["block"].AsString());
     MakeOwnerOnlyDirectories(target_.home(),
                              target_.InstalledServer().parent_path().lexically_relative(target_.home()));
-    fs::create_symlink(MICROIDE_SERVER_BINARY, target_.InstalledServer());
+    fs::create_symlink(ServerBinary(), target_.InstalledServer());
   }
   ~Fixture() {
     platform::SubprocessOptions options;
     options.environment_overrides = {{"HOME", target_.home().string()},
                                      {"MICROIDE_SERVER_SOCKET_DIR", std::nullopt},
                                      {"MICROIDE_TERMINAL_HANDLE", std::nullopt}};
-    (void)platform::RunSubprocess({MICROIDE_SERVER_BINARY, "stop"}, options);
+    (void)platform::RunSubprocess({ServerBinary(), "stop"}, options);
   }
 
   std::string keys() const { return (temp_.path() / "keys").string(); }

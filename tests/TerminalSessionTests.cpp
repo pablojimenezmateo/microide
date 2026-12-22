@@ -2,6 +2,7 @@
 #include "util/Rgba8.h"
 
 #include "TerminalSessionTestAccess.h"
+#include "support/TestPaths.h"
 
 #include "terminal/TerminalBase64.h"
 #include "terminal/TerminalCsiParser.h"
@@ -1138,7 +1139,7 @@ VisibleCell VisibleCellAt(const microide::terminal::TerminalLine& line, std::siz
 }
 
 std::string ReadTerminalFixture(std::string_view name) {
-  std::ifstream in(std::filesystem::path(MICROIDE_TEST_SOURCE_DIR) / "fixtures" / "terminal" / name,
+  std::ifstream in(TestRoot() / "fixtures" / "terminal" / name,
                    std::ios::binary);
   return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 }
@@ -1179,7 +1180,7 @@ void TestTerminalSessionGnuScreenIncrementalUpdatesMatchItsRedraw() {
 }
 
 void TestTerminalSessionReplaysClaudeCodeTrustDialog() {
-  std::ifstream in(std::filesystem::path(MICROIDE_TEST_SOURCE_DIR) / "fixtures" / "terminal" /
+  std::ifstream in(TestRoot() / "fixtures" / "terminal" /
                        "claude-code-2.1.294-trust-dialog.raw",
                    std::ios::binary);
   const std::string stream((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());

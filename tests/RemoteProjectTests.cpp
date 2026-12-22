@@ -2,6 +2,7 @@
 
 #include "RemoteServerTestSupport.h"
 #include "project/remote/RemoteProject.h"
+#include "support/TestPaths.h"
 
 #include <chrono>
 #include <cstdio>
@@ -25,7 +26,7 @@ void TestRemoteProjectOpensAMirrorOverSsh() {
   config.session.target = *remote::ParseRemoteHostTarget("dev@fake-host", nullptr);
   config.session.ssh = host.SshArgv();
   config.session.control_dir = host.dir.scratch() / "c";
-  config.session.server_binary = [](std::string_view) { return std::filesystem::path(MICROIDE_SERVER_BINARY); };
+  config.session.server_binary = [](std::string_view) { return std::filesystem::path(ServerBinary()); };
   config.session.release = "test";
   config.session.min_backoff = std::chrono::milliseconds(50);
   config.session.workspace_root = host_root.string();
@@ -81,7 +82,7 @@ remote::RemoteProject::Config ProjectOn(const FakeSshHost& host, const std::file
   config.session.target = *remote::ParseRemoteHostTarget("dev@fake-host", nullptr);
   config.session.ssh = host.SshArgv();
   config.session.control_dir = host.dir.scratch() / "c";
-  config.session.server_binary = [](std::string_view) { return std::filesystem::path(MICROIDE_SERVER_BINARY); };
+  config.session.server_binary = [](std::string_view) { return std::filesystem::path(ServerBinary()); };
   config.session.release = "test";
   config.session.min_backoff = std::chrono::milliseconds(50);
   config.session.workspace_root = host_root.string();
@@ -131,7 +132,7 @@ void TestRemoteProjectBenchFirstSync() {
   }
   FakeSshHost host;
   const std::filesystem::path host_root = host.home / "src" / "microide";
-  const std::filesystem::path repo = std::filesystem::path(MICROIDE_TEST_SOURCE_DIR).parent_path();
+  const std::filesystem::path repo = TestRoot().parent_path();
   std::filesystem::create_directories(host_root);
   for (const char* part : {"src", "tests"}) {
     std::filesystem::copy(repo / part, host_root / part, std::filesystem::copy_options::recursive);
@@ -150,7 +151,7 @@ void TestRemoteProjectBenchFirstSync() {
   config.session.target = *remote::ParseRemoteHostTarget("dev@bench-host", nullptr);
   config.session.ssh = host.SshArgv();
   config.session.control_dir = host.dir.scratch() / "c";
-  config.session.server_binary = [](std::string_view) { return std::filesystem::path(MICROIDE_SERVER_BINARY); };
+  config.session.server_binary = [](std::string_view) { return std::filesystem::path(ServerBinary()); };
   config.session.release = "test";
   config.session.workspace_root = host_root.string();
   config.mirror_directory = host.dir.scratch() / "m";

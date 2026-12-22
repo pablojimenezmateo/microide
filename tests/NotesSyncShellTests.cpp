@@ -17,6 +17,7 @@
 #include "project/remote/RemoteServerPaths.h"
 #include "platform/HostPlatform.h"
 #include "platform/UnixSocket.h"
+#include "support/TestPaths.h"
 #include "workspace/WorkspaceCommandParsing.h"
 #include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesService.h"
@@ -271,7 +272,7 @@ void TestSyncTurnedOffAndOnWaitsForTheOldLinkInsteadOfBeingRefusedByIt() {
         config.session.target = *project::remote::ParseRemoteHostTarget("dev@fake-host", nullptr);
         config.session.ssh = host.SshArgv();
         config.session.control_dir = host.dir.scratch() / "c";
-        config.session.server_binary = [](std::string_view) { return std::filesystem::path(MICROIDE_SERVER_BINARY); };
+        config.session.server_binary = [](std::string_view) { return std::filesystem::path(ServerBinary()); };
         config.session.release = "test";
         config.session.min_backoff = std::chrono::milliseconds(50);
         config.notes = notes_folder;

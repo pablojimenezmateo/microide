@@ -310,12 +310,7 @@ def build_side(where: Path, label: str, log_path: Path) -> Path:
             return f"{_PREFIX} ({label}) {dim(line)}"
         return None
 
-    # ccache caches PCH-using translation units only when told to tolerate the
-    # pch_defines/time_macros sloppiness. Without it ~99.8% of this tree's
-    # compiles are "could not use precompiled header" and bypass the cache
-    # entirely, which is most of a history walk's wall time.
     build_env = dict(os.environ)
-    build_env.setdefault("CCACHE_SLOPPINESS", "pch_defines,time_macros")
 
     def build(env: dict[str, str]) -> int:
         return run_streaming(

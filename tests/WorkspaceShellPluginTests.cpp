@@ -34,6 +34,7 @@
 #include "WorkspaceShellEventHelpers.h"
 #include "support/RetainedRedraw.h"
 #include "support/SoftwareCanvas.h"
+#include "support/TestPaths.h"
 
 namespace microide::tests {
 namespace {

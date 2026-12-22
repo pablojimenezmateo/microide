@@ -68,7 +68,6 @@ bool WaitUntil(const std::function<bool()>& predicate,
                std::chrono::milliseconds poll_interval = std::chrono::milliseconds(5),
                const std::function<void()>& pump = {});
 
-std::filesystem::path TestRoot();
 std::filesystem::path FixturePath(std::string_view relative_path);
 std::string ReadFile(const std::filesystem::path& path);
 bool Holds(const std::filesystem::path& path, std::string_view text);

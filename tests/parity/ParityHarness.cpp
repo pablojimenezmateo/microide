@@ -15,6 +15,7 @@
 #include "project/remote/RemoteProcessLauncher.h"
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteWorkspace.h"
+#include "support/TestPaths.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
 namespace microide::tests::parity {
@@ -111,7 +112,7 @@ struct MirrorLocality {
 
   bool Open(const std::filesystem::path& state_dir, const std::filesystem::path& host_root,
             std::string* error) {
-    if (!client->ConnectCommand({MICROIDE_SERVER_BINARY, "serve-stdio"},
+    if (!client->ConnectCommand({ServerBinary(), "serve-stdio"},
                                 project::remote::HelloRequest{.release = "parity",
                                                               .root = host_root.string()},
                                 error)) {

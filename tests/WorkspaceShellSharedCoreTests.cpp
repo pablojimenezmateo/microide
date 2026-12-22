@@ -2,6 +2,7 @@
 
 #include "plugin/PluginHost.h"
 #include "editor/SingleLineEditor.h"
+#include "support/TestPaths.h"
 #include "workspace/actions/WorkspaceActionTypes.h"
 #include "workspace/coordinators/WorkspaceCommandLineCoordinator.h"
 #include "workspace/WorkspaceCommandParsing.h"

@@ -3,6 +3,7 @@
 #include "persistence/PersistedRecord.h"
 #include "persistence/PersistedRecordReader.h"
 #include "persistence/PersistedRecordWriter.h"
+#include "support/TestPaths.h"
 #include "workspace/persistence/PersistenceService.h"
 #include "workspace/persistence/RecentsService.h"
 #include "workspace/persistence/WorkspacePersistenceFormat.h"
