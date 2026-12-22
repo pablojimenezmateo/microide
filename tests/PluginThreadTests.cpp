@@ -71,25 +71,23 @@ void TestPluginThreadPostLatestCollapsesSupersededWork() {
   }
 
   release.store(true);
-  Expect(WaitFor([&mutex, &executed]() {
-           std::lock_guard lock(mutex);
-           return !executed.empty();
-         }),
-         "the surviving PostLatest job should run");
-  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  std::atomic<bool> everything_before_ran{false};
+  thread.Post([&everything_before_ran]() { everything_before_ran.store(true); });
+  Expect(WaitFor([&everything_before_ran]() { return everything_before_ran.load(); }), "the queued jobs run");
   std::lock_guard lock(mutex);
   Expect(executed.size() == 1, "PostLatest must keep only the most recent queued job");
   Expect(executed.front() == 4, "the survivor must be the last-posted job");
 }
 
 void TestPluginThreadShutdownIsIdempotent() {
-  PluginThread thread;
-  thread.EnsureStarted();
-  thread.Shutdown();
-  thread.Shutdown();
   std::atomic<bool> ran{false};
-  thread.Post([&ran]() { ran.store(true); });
-  std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  {
+    PluginThread thread;
+    thread.EnsureStarted();
+    thread.Shutdown();
+    thread.Shutdown();
+    thread.Post([&ran]() { ran.store(true); });
+  }
   Expect(!ran.load(), "jobs posted after shutdown must not run");
 }
 

@@ -171,14 +171,13 @@ void TestProjectBackgroundExecutorShutdownDropsQueuedWork() {
 }
 
 void TestProjectBackgroundExecutorPostAfterShutdownIsNoOp() {
-  ProjectBackgroundExecutor executor;
-  executor.Shutdown();
-
   std::atomic<bool> ran{false};
-  executor.Post([&]() { ran.store(true); });
-  executor.PostLatest("k", [&]() { ran.store(true); });
-
-  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  {
+    ProjectBackgroundExecutor executor;
+    executor.Shutdown();
+    executor.Post([&]() { ran.store(true); });
+    executor.PostLatest("k", [&]() { ran.store(true); });
+  }
   Expect(!ran.load(), "Post after Shutdown should be a no-op");
 }
 

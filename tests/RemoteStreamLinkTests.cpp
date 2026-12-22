@@ -269,11 +269,10 @@ void TestWhatRetryingCannotFixIsNotRetried() {
     link.Connect();
     Expect(WaitForLinkState(log, State::Refused),
            [&] { return "a refused key or host key stops the link:\n" + log.Describe(); });
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    Expect(host.opens == 1 && log.Count(State::Connecting) == 1, "without trying again on its own");
     link.Connect();
     Expect(WaitForLinkState(log, State::Ready),
            [&] { return "until it is asked to, once the user has acted:\n" + log.Describe(); });
+    Expect(host.opens == 2 && log.Count(State::Connecting) == 2, "without having tried again on its own");
   }
   {
     auto config = host.Config();

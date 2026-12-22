@@ -483,7 +483,7 @@ void TestDebugServiceStopAllDoesNotWaitOnAWedgedGdb() {
          "Stop All returns without joining the adapter (the session is still ending)");
   Expect(pump_until([&]() { return manager.SessionCount() == 0; }),
          "the session ends and is pruned");
-  Expect(::kill(pid, 0) != 0, "and its program is gone");
+  Expect(WaitUntil([pid] { return ::kill(pid, 0) != 0; }, std::chrono::seconds(20)), "and its program is gone");
 }
 
 void TestDebugSessionPausesAThreadAnnouncedByEvent() {

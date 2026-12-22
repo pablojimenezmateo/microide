@@ -31,8 +31,9 @@ void TestAPastDueFiresAtOnce() {
   Expect(alarm.Arm(WallNow() - 3600), "arming starts the alarm");
   Expect(alarm.Started(), "the first armed time starts the thread");
   Expect(WaitUntil([&] { return fired.load() == 1; }), "a due time already past fires at once");
-  std::this_thread::sleep_for(std::chrono::milliseconds(50));
-  Expect(fired.load() == 1, "a one-shot alarm fires once");
+  Expect(alarm.Arm(WallNow() - 3600), "arming again succeeds");
+  Expect(WaitUntil([&] { return fired.load() >= 2; }), "and fires again");
+  Expect(fired.load() == 2, "a one-shot alarm fires once for each time it is armed");
 }
 
 void TestANearDueFires() {
@@ -54,14 +55,14 @@ void TestRearmReplacesTheDueTime() {
 
 void TestDisarmStopsAPendingTime() {
   std::atomic<int> fired{0};
+  std::atomic<int> later_fired{0};
   WallClockAlarm alarm([&] { ++fired; });
+  WallClockAlarm later([&] { ++later_fired; });
   const std::int64_t due = WallNow() + 1;
   Expect(alarm.Arm(due), "arming succeeds");
   Expect(alarm.Arm(std::nullopt), "disarming succeeds");
-  while (WallNow() <= due) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-  }
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  Expect(later.Arm(due + 1), "another alarm is armed for a later time");
+  Expect(WaitUntil([&] { return later_fired.load() == 1; }, std::chrono::seconds(20)), "the later alarm fires");
   Expect(fired.load() == 0, "a disarmed alarm does not fire at its old time");
 }
 

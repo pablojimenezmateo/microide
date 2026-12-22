@@ -17,6 +17,7 @@
 #include <thread>
 #include <vector>
 
+#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -362,9 +363,8 @@ void TestLastHeardIsWhenTheOtherSideLastAnswered() {
   });
   remote::RemotePeer client;
   Expect(server.Start(pair.b, pair.b, {}) && client.Start(pair.a, pair.a, {}), "start");
-  std::this_thread::sleep_for(std::chrono::milliseconds(20));
   const auto asked = std::chrono::steady_clock::now();
-  Expect(client.last_heard() < asked, "nothing heard yet");
+  Expect(client.last_heard() <= asked, "nothing heard yet");
   Result echoed;
   Expect(client.Request("echo", util::JsonValue(nullptr), remote::Lane::Interactive, echoed.Handler()) != 0,
          "the request is sent");
@@ -486,7 +486,11 @@ void TestHeartbeatMeasuresRttAndDetectsADeadPeer() {
     closes.fetch_add(1);
   });
   Expect(lonely.Start(silent.a, silent.a, options), "start the lonely client");
-  std::this_thread::sleep_for(std::chrono::milliseconds(30));
+  Expect(WaitUntil([&]() {
+           pollfd arrived{.fd = silent.b, .events = POLLIN, .revents = 0};
+           return ::poll(&arrived, 1, 0) == 1;
+         }),
+         "a ping was sent");
   Expect(lonely.pending_request_count() == 0, "unanswered pings are not pending requests: " +
                                                   std::to_string(lonely.pending_request_count()));
   Expect(WaitUntil([&]() { return closes.load() == 1; }, std::chrono::seconds(5)),
