@@ -10,6 +10,12 @@
 
 namespace microide::project::remote {
 
+MirrorLock::~MirrorLock() {
+  if (held_) {
+    ::flock(fd_.Get(), LOCK_UN);
+  }
+}
+
 MirrorLock::Result MirrorLock::Take(std::string* error) {
   std::lock_guard lock(mutex_);
   if (held_) {

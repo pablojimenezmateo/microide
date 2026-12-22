@@ -14,6 +14,7 @@ class MirrorLock {
   enum class Result : std::uint8_t { Held, HeldElsewhere, Failed };
 
   explicit MirrorLock(std::filesystem::path meta) : meta_(std::move(meta)) {}
+  ~MirrorLock();
   MirrorLock(const MirrorLock&) = delete;
   MirrorLock& operator=(const MirrorLock&) = delete;
 

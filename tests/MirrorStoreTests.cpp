@@ -11,7 +11,9 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
+#include <fcntl.h>
 #include <unistd.h>
 
 namespace microide::tests {
@@ -501,8 +503,29 @@ void TestMirrorLockIsHeldByOneOpenerUntilItCloses() {
   Expect(third.Take(&error) == MirrorLock::Result::HeldElsewhere, "a third is refused while the second holds it");
 }
 
+void TestMirrorLockIsFreeOnceClosedThoughAChildStillHoldsItsDescriptor() {
+  TemporaryDirectory dir;
+  const std::filesystem::path meta = dir.path() / "meta";
+  std::string error;
+  auto closing = std::make_unique<MirrorLock>(meta);
+  Expect(closing->Take(&error) == MirrorLock::Result::Held, "the lock is taken: " + error);
+  std::vector<util::UniqueFd> starting_child;
+  for (const auto& entry : std::filesystem::directory_iterator("/proc/self/fd")) {
+    std::error_code gone;
+    if (std::filesystem::read_symlink(entry.path(), gone) == closing->path()) {
+      starting_child.emplace_back(::fcntl(std::stoi(entry.path().filename().string()), F_DUPFD_CLOEXEC, 0));
+    }
+  }
+  Expect(starting_child.size() == 1 && starting_child.front().IsValid(), "a child inherited its descriptor");
+  closing.reset();
+  MirrorLock next(meta);
+  Expect(next.Take(&error) == MirrorLock::Result::Held, "closing it frees the lock before the child runs its program");
+}
+
 void RegisterMirrorStoreTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorStore/MirrorLockIsHeldByOneOpenerUntilItCloses", TestMirrorLockIsHeldByOneOpenerUntilItCloses);
+  AddTest(tests, "MirrorStore/MirrorLockIsFreeOnceClosedThoughAChildStillHoldsItsDescriptor",
+          TestMirrorLockIsFreeOnceClosedThoughAChildStillHoldsItsDescriptor);
   AddTest(tests, "MirrorStore/AChangeIsAppendedNotRewritten", TestMirrorStoreAChangeIsAppendedNotRewritten);
   AddTest(tests, "MirrorStore/ASaveWithNothingChangedWritesNothing", TestMirrorStoreASaveWithNothingChangedWritesNothing);
   AddTest(tests, "MirrorStore/TheLogIsFoldedIntoTheStateOnceItGrows",
