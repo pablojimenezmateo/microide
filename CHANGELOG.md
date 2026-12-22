@@ -73,6 +73,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
   is listed as detached instead of disappearing.
 - **Unmarking one change in a review keeps the others marked.** In a very large
   review it could unmark other changes of the same file.
+- **A change unmarked in a review stays unmarked.** It came back as reviewed when
+  an identical change of the file had been marked and then reverted.
 - **A settings file that cannot be read is no longer replaced by defaults.**
   microide used to start with defaults and then save them over the file, so
   every setting was lost. The same happened to a project's settings, tabs and

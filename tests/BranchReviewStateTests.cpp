@@ -1046,6 +1046,25 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                                 markers[2].status == BranchReviewMarkerStatus::Reviewed,
                             "the file's mark stood for changes whose entries the cap dropped");
                    }});
+
+  tests.push_back({"BranchReviewState/UnmarkingAChangeIgnoresAnIdenticalOnesMark",
+                   [] {
+                     const BranchReviewTargetIdentity target =
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                     const std::string base = "a\nsame\nb\nc\nd\nsame\ne\nlast\n";
+                     const auto both = BuildCompareModel(base, "a\nSAME\nb\nc\nd\nSAME\ne\nLAST\n");
+                     Expect(both.hunks.size() == 3, "two identical changes and another");
+                     const std::filesystem::path path("f.txt");
+                     BranchReviewStateService service;
+                     service.SetHunkReviewed(target, path, both, 0, true);
+                     service.SetHunkReviewed(target, path, both, 1, true);
+
+                     const auto one = BuildCompareModel(base, "a\nSAME\nb\nc\nd\nsame\ne\nLAST\n");
+                     service.SetHunkReviewed(target, path, one, 0, false);
+                     Expect(HunkStatusOf(service, {.target = target, .path = path, .model = &one,
+                                                   .selected_hunk_index = 0}) == BranchReviewMarkerStatus::Unreviewed,
+                            "the leftover mark of the reverted twin does not mark it again");
+                   }});
 }
 
 }
