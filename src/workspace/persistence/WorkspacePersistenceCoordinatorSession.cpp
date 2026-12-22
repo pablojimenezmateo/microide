@@ -636,19 +636,9 @@ void PersistenceCoordinator::RestoreSessionLayout(
   }
 }
 
-void PersistenceCoordinator::SaveSessionState() {
-  operations_.sync_active_editor_tab();
+namespace {
 
-  auto& state = CurrentProjectState();
-  const std::filesystem::path session_path = SessionStatePath();
-  if (session_path.empty() || state.stored_records_unread) {
-    return;
-  }
-  if (operations_.persistence_service->KeepsUnreadRecord(session_path)) {
-    SaveDebugState();
-    return;
-  }
-
+PersistedProjectSessionState SessionLayoutOf(const ProjectWorkspaceState& state) {
   PersistedProjectSessionState persisted_session;
   persisted_session.sidebar_visible = state.sidebar.visible;
   persisted_session.sidebar_width = state.sidebar.width;
@@ -678,6 +668,25 @@ void PersistenceCoordinator::SaveSessionState() {
   persisted_session.dock_expanded = state.sidebar.dock_expanded;
   persisted_session.dock_share = state.sidebar.dock_share;
   persisted_session.panel_maximized = state.panel.maximized;
+  return persisted_session;
+}
+
+}
+
+void PersistenceCoordinator::SaveSessionState() {
+  operations_.sync_active_editor_tab();
+
+  auto& state = CurrentProjectState();
+  const std::filesystem::path session_path = SessionStatePath();
+  if (session_path.empty() || state.stored_records_unread) {
+    return;
+  }
+  if (operations_.persistence_service->KeepsUnreadRecord(session_path)) {
+    SaveDebugState();
+    return;
+  }
+
+  PersistedProjectSessionState persisted_session = SessionLayoutOf(state);
   if (operations_.capture_terminal_layout) {
     persisted_session.terminal_layout = operations_.capture_terminal_layout();
   }

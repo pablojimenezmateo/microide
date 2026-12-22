@@ -730,28 +730,38 @@ WorkspaceShell::EventResult WorkspaceShell::HandleScheduledWake() {
   return result;
 }
 
+namespace {
+
+NotificationService::Request StateErrorNotice(std::string_view key, std::string message) {
+  return {.tone = NotificationService::Tone::Error,
+          .key = std::string(key),
+          .message = std::move(message),
+          .sticky = true};
+}
+
+NotificationService::Request TakeLoadNewsNotice(PersistenceService& persistence,
+                                                const NotificationService& notifications) {
+  using EarlierLoadNews = PersistenceService::EarlierLoadNews;
+  const bool still_shown = notifications.FindRow(kStateLoadNotificationKey).has_value();
+  return StateErrorNotice(kStateLoadNotificationKey,
+                          persistence.TakeLoadNews(still_shown ? EarlierLoadNews::StillShown
+                                                               : EarlierLoadNews::Dismissed));
+}
+
+}
+
 WorkspaceShell::EventResult WorkspaceShell::HandleScheduledWakeSources() {
   util::PerformanceTrace::Scope perf_scope("WorkspaceShell::HandleScheduledWake");
   persistence_service_.RetryFailedWritesIfDue(SDL_GetTicks());
   if (const auto change = persistence_service_.TakeWriteFailureChange(); change.has_value()) {
     if (change->message.has_value()) {
-      Notify(NotificationService::Request{.tone = NotificationService::Tone::Error,
-                                          .key = std::string(kStateWriteFailedNotificationKey),
-                                          .message = *change->message,
-                                          .sticky = true});
+      Notify(StateErrorNotice(kStateWriteFailedNotificationKey, *change->message));
     } else if (notification_service_.DismissKey(kStateWriteFailedNotificationKey)) {
       RequestPreparedFrame();
     }
   }
   if (persistence_service_.HasLoadNews()) {
-    using EarlierLoadNews = PersistenceService::EarlierLoadNews;
-    const bool still_shown = notification_service_.FindRow(kStateLoadNotificationKey).has_value();
-    Notify(NotificationService::Request{
-        .tone = NotificationService::Tone::Error,
-        .key = std::string(kStateLoadNotificationKey),
-        .message = persistence_service_.TakeLoadNews(still_shown ? EarlierLoadNews::StillShown
-                                                                 : EarlierLoadNews::Dismissed),
-        .sticky = true});
+    Notify(TakeLoadNewsNotice(persistence_service_, notification_service_));
   }
   if (TerminalPanelService::PublishHostOutageNews(context_.current_project_state, context_.project_catalog,
                                                   status_bar_model_service_, SDL_GetTicks())) {
@@ -763,13 +773,7 @@ WorkspaceShell::EventResult WorkspaceShell::HandleScheduledWakeSources() {
   }
   if (plugin_runtime_.PendingPluginThreadActionCount() > 0 &&
       plugin_runtime_.DrainPluginThreadActions() > 0) {
-    return EventResult{
-        .handled = true,
-        .redraw = RenderInvalidation{
-            .full = true,
-            .rects = {},
-        },
-    };
+    return EventResult{.handled = true, .redraw = RenderInvalidation{.full = true, .rects = {}}};
   }
   if (session_flush_.Due(SDL_GetTicks())) {
     session_flush_.Disarm();
@@ -787,22 +791,10 @@ WorkspaceShell::EventResult WorkspaceShell::HandleScheduledWakeSources() {
   if (autosave_armed_ && (SDL_GetTicks() - autosave_edit_epoch_ms_) >= AutosaveDelayMs()) {
     autosave_armed_ = false;
     MaybeAutosaveDirtyTabs(false);
-    return EventResult{
-        .handled = true,
-        .redraw = RenderInvalidation{
-            .full = true,
-            .rects = {},
-        },
-    };
+    return EventResult{.handled = true, .redraw = RenderInvalidation{.full = true, .rects = {}}};
   }
   if (DispatchDuePluginEditorEvents()) {
-    return EventResult{
-        .handled = true,
-        .redraw = RenderInvalidation{
-            .full = true,
-            .rects = {},
-        },
-    };
+    return EventResult{.handled = true, .redraw = RenderInvalidation{.full = true, .rects = {}}};
   }
   const bool project_files_reloaded = ReloadProjectIfFilesChanged();
   if (context_.interaction_state.tab_slide.active() ||

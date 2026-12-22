@@ -24,7 +24,6 @@ src/workspace/control/ControlProtocol.cpp	ControlChannelHelpText	202
 src/workspace/shell/WorkspaceShellCompareMerge.cpp	WorkspaceShell::MakeDiffTabCoordinator	199
 src/terminal/TerminalSessionHost.cpp	TerminalSession::ApplyHostFrame	198
 src/workspace/HoverTooltipSurface.cpp	WorkspaceShell::HoveredTooltip	198
-src/workspace/shell/WorkspaceShellRedraw.cpp	WorkspaceShell::HandleScheduledWakeSources	196
 src/terminal/TerminalSessionCsi.cpp	TerminalSession::HandleEscapeSequenceLocked	194
 src/workspace/shell/WorkspaceShellBootstrapper.cpp	WorkspaceShell::Bootstrapper::BuildEventDispatcher	194
 src/workspace/render/WorkspaceShellRenderFrame.cpp	WorkspaceShell::PrepareTextPaneUnits	193
@@ -36,6 +35,7 @@ src/workspace/render/WorkspaceShellRenderChrome.cpp	WorkspaceShell::RenderWindow
 src/workspace/control/ControlUiShellSources.cpp	WorkspaceShell::ControlUiSidebar	185
 src/server/WorkspaceTree.cpp	WorkspaceTree::RowsFor	181
 src/workspace/render/EditorRowUnits.cpp	AppendEditorRowUnits	180
+src/workspace/shell/WorkspaceShellRedraw.cpp	WorkspaceShell::HandleScheduledWakeSources	178
 src/workspace/render/WorkspaceShellRenderTextInput.cpp	WorkspaceShell::BuildActiveTextInputVisual	178
 src/workspace/coordinators/WorkspaceMergeMouseCoordinator.cpp	MergeMouseCoordinator::HandleButtonDown	175
 src/workspace/coordinators/WorkspacePathMutationCoordinatorTabs.cpp	PathMutationCoordinator::RetargetOpenTabsForRename	175
@@ -50,7 +50,6 @@ src/workspace/control/ControlUiQuery.cpp	ControlUiQuery::Build	165
 src/workspace/control/ControlChannelService.cpp	ControlChannelService::HandleQuery	164
 src/workspace/shell/WorkspaceShellTerminalTabs.cpp	WorkspaceShell::ConsumeTerminalSessionUpdates	164
 src/workspace/coordinators/WorkspaceTabMouseCoordinator.cpp	TabMouseCoordinator::HandleButtonDown	162
-src/workspace/persistence/WorkspacePersistenceCoordinatorSession.cpp	PersistenceCoordinator::SaveSessionState	162
 src/workspace/render/WorkspaceShellRenderFrame.cpp	WorkspaceShell::PrepareFrameCompletions	162
 src/plugin/PluginHostCallbacks.cpp	PluginHost::Impl::BuildRoutedCallbacks	159
 src/workspace/coordinators/WorkspaceKeyInputCoordinator.cpp	KeyInputCoordinator::DispatchKeyDown	158

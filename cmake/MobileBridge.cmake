@@ -156,6 +156,7 @@ if(NOT ANDROID)
     tests/TestRunner.cpp
     tests/TestRunnerCli.cpp
     tests/TestSupport.cpp
+    tests/support/TestPaths.cpp
     ${MICROIDE_MOBILE_SOURCES}
     $<TARGET_OBJECTS:microide_mobile_core>
     $<TARGET_OBJECTS:microide_kernel>
@@ -165,9 +166,7 @@ if(NOT ANDROID)
   target_compile_definitions(microide_mobile_tests PRIVATE
     MICROIDE_VERSION="${PROJECT_VERSION}"
     MICROIDE_TESTING=1
-    MICROIDE_PERF_HARNESS_BUILD=$<IF:${MICROIDE_MOBILE_TESTS_SANITIZED},0,1>
-    MICROIDE_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests"
-    MICROIDE_SERVER_BINARY="$<TARGET_FILE:microide-server>")
+    MICROIDE_PERF_HARNESS_BUILD=$<IF:${MICROIDE_MOBILE_TESTS_SANITIZED},0,1>)
   add_dependencies(microide_mobile_tests microide-server)
   if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(microide_mobile_tests PRIVATE -Wall -Wextra -Wpedantic -Wno-missing-field-initializers)
