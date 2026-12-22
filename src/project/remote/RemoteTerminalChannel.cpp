@@ -123,8 +123,8 @@ bool RemoteTerminalChannel::SendOpen(const std::shared_ptr<RemoteServerClient>& 
   }
   const std::weak_ptr<RemoteTerminalChannel> weak = weak_from_this();
   const std::weak_ptr<RemoteServerClient> weak_client = client;
-  return client->peer().Request(
-             method::kTermOpen, util::JsonValue(std::move(params)), Lane::Interactive,
+  return client->RequestTerminal(
+             method::kTermOpen, util::JsonValue(std::move(params)),
              [weak, weak_client](std::optional<util::JsonValue> result,
                                  std::optional<RemotePeer::RpcError> error) {
                const std::shared_ptr<RemoteServerClient> client = weak_client.lock();
@@ -198,8 +198,7 @@ void RemoteTerminalChannel::Reattach(std::shared_ptr<RemoteServerClient> client)
     reattaching_ = false;
     received_bytes_ = 0;
     acked_bytes_ = 0;
-    const std::string& before = previous != nullptr ? previous->hello().daemon_epoch : std::string();
-    restarted = !before.empty() && before != client->hello().daemon_epoch;
+    restarted = previous != nullptr && client->IsAnotherServerThan(*previous);
   }
   if (previous != nullptr) {
     previous->UnregisterTerminal(handle);
@@ -226,8 +225,8 @@ bool RemoteTerminalChannel::SendAttach(
   const GridSize size = SizeToSend();
   const std::weak_ptr<RemoteTerminalChannel> weak = weak_from_this();
   const std::weak_ptr<RemoteServerClient> weak_client = client;
-  return client->peer().Request(
-             method::kTermAttach, AttachParams(handle, size.rows, size.columns, resume), Lane::Interactive,
+  return client->RequestTerminal(
+             method::kTermAttach, AttachParams(handle, size.rows, size.columns, resume),
              [weak, weak_client, handle, reattach](std::optional<util::JsonValue> result,
                                                    std::optional<RemotePeer::RpcError> error) {
                const std::shared_ptr<RemoteTerminalChannel> channel = weak.lock();

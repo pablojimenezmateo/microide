@@ -26,7 +26,7 @@ class RemoteConnection {
 
   void Replace(std::shared_ptr<RemoteServerClient> client);
 
-  void Track(const std::shared_ptr<Reattachable>& item);
+  void Track(const std::shared_ptr<Reattachable>& item, const std::shared_ptr<RemoteServerClient>& opened_on);
 
  private:
   mutable std::mutex mutex_;

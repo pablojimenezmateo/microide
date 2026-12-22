@@ -53,6 +53,7 @@ class RemoteServerClient {
 
   bool connected() const { return connected_ && !peer_.closed(); }
   bool incompatible() const { return incompatible_; }
+  bool IsAnotherServerThan(const RemoteServerClient& before) const;
   std::optional<int> command_exit_code(std::chrono::milliseconds wait);
   void SetClosedHandler(std::function<void(std::string_view reason)> handler) {
     closed_handler_ = std::move(handler);
@@ -106,6 +107,8 @@ class RemoteServerClient {
   };
   void RegisterTerminal(std::uint64_t handle, std::shared_ptr<TerminalEvents> events);
   void UnregisterTerminal(std::uint64_t handle);
+  std::uint64_t RequestTerminal(std::string_view method, const util::JsonValue& params,
+                                RemotePeer::ResponseHandler done);
 
   using StreamContent = std::function<void(FrameType type, std::string bytes)>;
   std::uint64_t RequestStream(std::string_view method, const util::JsonValue& params, Lane lane,
@@ -135,6 +138,8 @@ class RemoteServerClient {
   };
 
   void InstallRouting();
+  void EndSpawn();
+  void EndTerminalRequest();
   bool Handshake(const HelloRequest& hello, std::string* error);
   void Deliver(std::uint64_t handle, FrameType type, std::string bytes);
   void DeliverExit(std::uint64_t handle, const util::JsonValue& params);
@@ -152,8 +157,10 @@ class RemoteServerClient {
   std::mutex mutex_;
   std::map<std::uint64_t, std::shared_ptr<ProcessEvents>> processes_;
   std::map<std::uint64_t, Orphan> orphans_;
+  std::size_t spawns_in_flight_ = 0;
   std::map<std::uint64_t, std::shared_ptr<TerminalEvents>> terminals_;
   std::map<std::uint64_t, Orphan> terminal_orphans_;
+  std::size_t terminal_requests_in_flight_ = 0;
   std::map<std::uint64_t, std::shared_ptr<StreamContent>> streams_;
   std::shared_ptr<std::function<void(std::uint64_t, std::string)>> watch_handler_;
   std::shared_ptr<std::function<void(std::uint64_t)>> watch_moved_handler_;

@@ -25,15 +25,15 @@ std::shared_ptr<terminal::TerminalHostChannel> LinkTerminalHost::OpenTerminal(co
   const bool attaching = !request.attach.empty();
   OpenRequest rooted = request;
   rooted.root = request.working_directory;
-  auto channel = attaching ? project::remote::RemoteTerminalChannel::Attach(connection_->client(), request.attach.handle,
-                                                                            session, same_path)
-                           : project::remote::RemoteTerminalChannel::Open(connection_->client(), rooted, session,
-                                                                          same_path);
+  const std::shared_ptr<project::remote::RemoteServerClient> client = connection_->client();
+  auto channel =
+      attaching ? project::remote::RemoteTerminalChannel::Attach(client, request.attach.handle, session, same_path)
+                : project::remote::RemoteTerminalChannel::Open(client, rooted, session, same_path);
   if (channel == nullptr) {
     util::SetError(error, "the host is not connected");
     return nullptr;
   }
-  connection_->Track(channel);
+  connection_->Track(channel, client);
   if (attaching) {
     channel->ClaimSize();
   }

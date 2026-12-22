@@ -24,6 +24,7 @@ inline constexpr std::string_view kUserDisconnectReason = "disconnected";
 
 class RemotePeer {
  public:
+  static constexpr std::size_t kMaxPendingIncoming = 4096;
   struct RpcError {
     std::int64_t code = 0;
     std::string message;
@@ -87,6 +88,7 @@ class RemotePeer {
 
  private:
   void HandleFrame(Frame frame);
+  [[nodiscard]] bool TakeIncoming(std::uint64_t id);
   bool Admitted(std::string_view method) const;
   bool Admitted(FrameType content) const;
   void HandleClosed(std::string_view reason, bool report);

@@ -4,10 +4,12 @@
 #include "project/GitRepository.h"
 #include "project/GitStatusRefresh.h"
 #include "project/ProjectSearchService.h"
+#include "project/remote/RemoteConnection.h"
 #include "project/remote/RemotePathMap.h"
 #include "project/remote/RemoteProcessLauncher.h"
 #include "project/remote/RemoteProtocol.h"
 #include "project/remote/RemoteServerClient.h"
+#include "support/SocketPair.h"
 #include "support/TestPaths.h"
 
 #include <algorithm>
@@ -21,6 +23,10 @@
 #include <vector>
 
 #include <csignal>
+#include <functional>
+#include <mutex>
+
+#include <sys/ioctl.h>
 
 namespace microide::tests {
 namespace {
@@ -63,6 +69,235 @@ void TestPathMapReRootsUnderARootWithATrailingSeparator() {
       Expect(map.ToLocal("/home/me/repo") == std::optional<std::filesystem::path>("/mirror/tree"),
              "the root maps to the root" + where);
     }
+  }
+}
+
+constexpr std::uint64_t kFakeProcess = 9;
+
+struct FakeHost {
+  remote::RemotePeer server;
+  std::shared_ptr<remote::RemoteServerClient> client = remote::RemoteServerClient::Create();
+  std::function<void()> on_spawn;
+  std::function<void()> on_attach;
+  std::function<void()> on_poke;
+  std::mutex mutex;
+  std::string stdin_seen;
+  bool stdin_closed = false;
+  bool attached = false;
+
+  explicit FakeHost(const std::string& epoch = "one") {
+    server.OnRequest(remote::method::kServerHello, [this, epoch](std::uint64_t id, const util::JsonValue&) {
+      server.Reply(id, remote::ToJson(remote::HelloReply{.release = "test", .daemon_epoch = epoch}));
+    });
+    server.OnRequest("proc/spawn", [this](std::uint64_t id, const util::JsonValue&) {
+      if (on_spawn) {
+        on_spawn();
+      }
+      server.Reply(id, util::JsonValue(util::JsonObject{
+                           {"handle", util::JsonValue(static_cast<std::int64_t>(kFakeProcess))},
+                           {"pid", util::JsonValue(std::int64_t{1})}}));
+    });
+    server.OnRequest("proc/attach", [this](std::uint64_t id, const util::JsonValue&) {
+      {
+        std::lock_guard lock(mutex);
+        attached = true;
+      }
+      if (on_attach) {
+        on_attach();
+      }
+      server.Reply(id, util::JsonValue(true));
+    });
+    server.OnRequest("test/poke", [this](std::uint64_t id, const util::JsonValue&) {
+      if (on_poke) {
+        on_poke();
+      }
+      server.Reply(id, util::JsonValue(true));
+    });
+    server.OnContent([this](remote::FrameType, std::uint64_t, std::string bytes) {
+      std::lock_guard lock(mutex);
+      stdin_seen += bytes;
+    });
+    server.OnNotification("proc/stdin_close", [this](std::uint64_t, const util::JsonValue&) {
+      std::lock_guard lock(mutex);
+      stdin_closed = true;
+    });
+    SocketPair pair = MakeSocketPair();
+    const int server_fd = pair.far.Release();
+    Expect(server.Start(server_fd, server_fd, {}), "the fake host starts");
+    const int client_fd = pair.near.Release();
+    std::string error;
+    Expect(client->ConnectFds(client_fd, client_fd, TestHello(), &error), "connects to the fake host: " + error);
+  }
+
+  void Say(std::string_view output) {
+    (void)server.SendContent(remote::FrameType::ProcStdout, kFakeProcess, output);
+  }
+
+  void Poke() {
+    std::string error;
+    Expect(client->Call("test/poke", util::JsonValue(nullptr), &error).has_value(), "the fake host answers: " + error);
+  }
+
+  void DropLink() {
+    server.Stop();
+    Expect(WaitUntil([this] { return !client->connected(); }, std::chrono::seconds(30)), "the link drops");
+  }
+
+  std::string StdinSeen() {
+    std::lock_guard lock(mutex);
+    return stdin_seen;
+  }
+
+  bool StdinClosed() {
+    std::lock_guard lock(mutex);
+    return stdin_closed;
+  }
+
+  bool Attached() {
+    std::lock_guard lock(mutex);
+    return attached;
+  }
+};
+
+struct KeptProcess {
+  FakeHost before;
+  std::shared_ptr<remote::RemoteConnection> connection = std::make_shared<remote::RemoteConnection>(before.client);
+  remote::RemoteProcessLauncher launcher{connection, remote::RemotePathMap("/mirror", "/host"), {}};
+  platform::AsyncSubprocess process;
+
+  KeptProcess() { Expect(launcher.StartAsync(process, {"server"}, {}, {}), "the host process starts"); }
+
+  void Type(std::string_view text) {
+    Expect(process.Write(text), "the text is written");
+    AwaitTyped(process.stdin_fd());
+  }
+
+  static void AwaitTyped(int stdin_fd) {
+    Expect(WaitUntil(
+               [stdin_fd] {
+                 int unread = -1;
+                 return ::ioctl(stdin_fd, FIONREAD, &unread) == 0 && unread == 0;
+               },
+               std::chrono::seconds(30)),
+           "the text leaves the pipe");
+  }
+};
+
+void TestOutputOfAProgramBeingRegisteredKeepsItsOrder() {
+  FakeHost host;
+  host.on_spawn = [&] { host.Say("first "); };
+  host.on_poke = [&] { host.Say("second"); };
+  std::mutex mutex;
+  std::string seen;
+  std::atomic<bool> poked{false};
+  const auto spawned = host.client->Spawn({"program"}, {}, {}, false,
+                                          remote::RemoteServerClient::ProcessEvents{
+                                              .output =
+                                                  [&](remote::FrameType, std::string_view bytes) {
+                                                    if (!poked.exchange(true)) {
+                                                      host.Poke();
+                                                    }
+                                                    std::lock_guard lock(mutex);
+                                                    seen += bytes;
+                                                  },
+                                              .exit = {}});
+  Expect(spawned.handle == kFakeProcess, "the program starts: " + spawned.error);
+  const auto text = [&] {
+    std::lock_guard lock(mutex);
+    return seen;
+  };
+  Expect(WaitUntil([&] { return text().size() == 12; }, std::chrono::seconds(30)), "all of it arrives");
+  Expect(text() == "first second", "in the order the host sent it: " + text());
+}
+
+void TestOutputOfAReleasedProgramIsNotKept() {
+  FakeHost host;
+  host.on_poke = [&] { host.Say("late"); };
+  const auto first = host.client->Spawn({"program"}, {}, {}, false, {});
+  host.client->Release(first.handle);
+  host.Poke();
+  std::atomic<std::size_t> bytes_seen{0};
+  const auto second = host.client->Spawn({"program"}, {}, {}, false,
+                                         remote::RemoteServerClient::ProcessEvents{
+                                             .output = [&](remote::FrameType, std::string_view bytes) { bytes_seen += bytes.size(); },
+                                             .exit = {}});
+  Expect(first.handle == second.handle, "the fake host names both alike");
+  Expect(bytes_seen == 0, "what a released program still said was dropped, not held for as long as the link lives");
+}
+
+void TestTypingHeldThroughAnOutageComesFirst() {
+  KeptProcess kept;
+  kept.before.DropLink();
+  kept.Type("one ");
+  FakeHost after;
+  after.on_attach = [&] { kept.Type("two"); };
+  kept.connection->Replace(after.client);
+  Expect(WaitUntil([&] { return after.StdinSeen().size() == 7; }, std::chrono::seconds(30)), "both reach the program");
+  Expect(after.StdinSeen() == "one two", "in the order they were typed: " + after.StdinSeen());
+}
+
+void TestAnInputEndedInAnOutageEndsOnTheHost() {
+  KeptProcess kept;
+  kept.before.DropLink();
+  kept.Type("last");
+  kept.process.CloseStdin();
+  FakeHost after;
+  kept.connection->Replace(after.client);
+  Expect(WaitUntil([&] { return after.StdinClosed(); }, std::chrono::seconds(30)), "the program's input ends");
+  Expect(after.StdinSeen() == "last", "after what was typed before: " + after.StdinSeen());
+}
+
+void TestAProgramIsNotReattachedToARestartedServer() {
+  KeptProcess kept;
+  kept.before.DropLink();
+  FakeHost restarted("two");
+  kept.connection->Replace(restarted.client);
+  Expect(!kept.process.IsRunning(), "a restarted server has no such program");
+  Expect(!restarted.Attached(), "and is not asked for one: its handles name other programs");
+}
+
+void TestWhatWasOpenedOnAReplacedClientIsReattached() {
+  struct Item final : remote::Reattachable {
+    std::vector<std::shared_ptr<remote::RemoteServerClient>> given;
+    void Reattach(std::shared_ptr<remote::RemoteServerClient> client) override { given.push_back(std::move(client)); }
+  };
+  const auto before = remote::RemoteServerClient::Create();
+  const auto after = remote::RemoteServerClient::Create();
+  remote::RemoteConnection connection(before);
+  connection.Replace(after);
+  const auto late = std::make_shared<Item>();
+  connection.Track(late, before);
+  Expect(late->given.size() == 1 && late->given.front() == after, "it is given the client that came meanwhile");
+  const auto current = std::make_shared<Item>();
+  connection.Track(current, after);
+  Expect(current->given.empty(), "one opened on the current client is left alone");
+}
+
+void TestALinkThatDiesAfterTheHelloIsToldOf() {
+  for (int round = 0; round < 50; ++round) {
+    SocketPair pair = MakeSocketPair();
+    remote::RemotePeer server;
+    std::atomic<bool> greeted{false};
+    server.OnRequest(remote::method::kServerHello, [&](std::uint64_t id, const util::JsonValue&) {
+      server.Reply(id, remote::ToJson(remote::HelloReply{.release = "test"}));
+      greeted = true;
+    });
+    const int server_fd = pair.far.Release();
+    Expect(server.Start(server_fd, server_fd, {}), "the fake host starts");
+    std::thread closer([&] {
+      WaitUntil([&] { return greeted.load(); }, std::chrono::seconds(30), std::chrono::milliseconds(0));
+      (void)server.FlushForTeardown();
+      server.Stop();
+    });
+    std::atomic<bool> told{false};
+    const auto client = remote::RemoteServerClient::Create();
+    client->SetClosedHandler([&](std::string_view) { told = true; });
+    const int client_fd = pair.near.Release();
+    std::string error;
+    const bool connected = client->ConnectFds(client_fd, client_fd, TestHello(), &error);
+    closer.join();
+    Expect(!connected || WaitUntil([&] { return told.load(); }, std::chrono::seconds(10)),
+           "a link that connected and died says so");
   }
 }
 
@@ -405,6 +640,16 @@ void RegisterRemoteLauncherTests(std::vector<TestCase>& tests) {
           TestPathMapReRootsUnderARootWithATrailingSeparator);
   AddTest(tests, "RemoteLauncher/RunMapsCwdAndReportsLikeALocalRun",
           TestRunMapsCwdAndReportsLikeALocalRun);
+  AddTest(tests, "RemoteLauncher/OutputOfAProgramBeingRegisteredKeepsItsOrder",
+          TestOutputOfAProgramBeingRegisteredKeepsItsOrder);
+  AddTest(tests, "RemoteLauncher/OutputOfAReleasedProgramIsNotKept", TestOutputOfAReleasedProgramIsNotKept);
+  AddTest(tests, "RemoteLauncher/TypingHeldThroughAnOutageComesFirst", TestTypingHeldThroughAnOutageComesFirst);
+  AddTest(tests, "RemoteLauncher/AnInputEndedInAnOutageEndsOnTheHost", TestAnInputEndedInAnOutageEndsOnTheHost);
+  AddTest(tests, "RemoteLauncher/AProgramIsNotReattachedToARestartedServer",
+          TestAProgramIsNotReattachedToARestartedServer);
+  AddTest(tests, "RemoteLauncher/WhatWasOpenedOnAReplacedClientIsReattached",
+          TestWhatWasOpenedOnAReplacedClientIsReattached);
+  AddTest(tests, "RemoteLauncher/ALinkThatDiesAfterTheHelloIsToldOf", TestALinkThatDiesAfterTheHelloIsToldOf);
   AddTest(tests, "RemoteLauncher/StartAsyncAdoptsAHostProcess", TestStartAsyncAdoptsAHostProcess);
   AddTest(tests, "RemoteLauncher/GitMetadataComesFromTheHost", TestGitMetadataComesFromTheHost);
   AddTest(tests, "RemoteLauncher/ProjectSearchRunsOnTheHostOverTheContentSet",

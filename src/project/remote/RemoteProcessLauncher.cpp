@@ -41,7 +41,9 @@ int ExitStatus(std::optional<int> code, std::optional<int> signal) {
   return signal.has_value() ? 128 + *signal : code.value_or(-1);
 }
 
-class RemoteAsyncProcess final : public platform::AsyncProcessController, public Reattachable {
+class RemoteAsyncProcess final : public platform::AsyncProcessController,
+                                 public Reattachable,
+                                 public std::enable_shared_from_this<RemoteAsyncProcess> {
  public:
   RemoteAsyncProcess(std::shared_ptr<RemoteServerClient> client) : client_(std::move(client)) {
     wake_.Open();
@@ -51,6 +53,7 @@ class RemoteAsyncProcess final : public platform::AsyncProcessController, public
     std::shared_ptr<RemoteServerClient> previous;
     std::uint64_t stdout_offset = 0;
     std::uint64_t stderr_offset = 0;
+    HoldStdin();
     {
       std::lock_guard lock(mutex_);
       if (exit_status_.has_value() || handle_ == 0) {
@@ -68,20 +71,17 @@ class RemoteAsyncProcess final : public platform::AsyncProcessController, public
       Ended();
       return;
     }
+    if (previous != nullptr && client->IsAnotherServerThan(*previous)) {
+      Ended();
+      return;
+    }
     client->RegisterProcess(handle_, Events());
     std::string error;
     if (!client->AttachProcess(handle_, stdout_offset, stderr_offset, &error)) {
       Ended();
       return;
     }
-    std::string held;
-    {
-      std::lock_guard lock(mutex_);
-      held.swap(pending_stdin_);
-    }
-    if (!held.empty()) {
-      client->WriteStdin(handle_, held);
-    }
+    SendHeldStdin(*client);
     wake_.Wake();
   }
 
@@ -125,22 +125,16 @@ class RemoteAsyncProcess final : public platform::AsyncProcessController, public
   RemoteServerClient::ProcessEvents Events() {
     return RemoteServerClient::ProcessEvents{
         .output =
-            [this](FrameType stream, std::string_view bytes) {
-              std::lock_guard lock(mutex_);
-              if (stream == FrameType::ProcStdout) {
-                pending_out_.append(bytes);
-              } else {
-                stderr_received_ += bytes.size();
-                ack_dirty_ = true;
+            [weak = weak_from_this()](FrameType stream, std::string_view bytes) {
+              if (const auto process = weak.lock()) {
+                process->TakeOutput(stream, bytes);
               }
-              wake_.Wake();
             },
         .exit =
-            [this](std::optional<int> code, std::optional<int> signal) {
-              std::lock_guard lock(mutex_);
-              exit_status_ = ExitStatus(code, signal);
-              exited_cv_.notify_all();
-              wake_.Wake();
+            [weak = weak_from_this()](std::optional<int> code, std::optional<int> signal) {
+              if (const auto process = weak.lock()) {
+                process->TakeExit(ExitStatus(code, signal));
+              }
             },
     };
   }
@@ -177,6 +171,54 @@ class RemoteAsyncProcess final : public platform::AsyncProcessController, public
   }
 
  private:
+  void TakeOutput(FrameType stream, std::string_view bytes) {
+    std::lock_guard lock(mutex_);
+    if (stream == FrameType::ProcStdout) {
+      pending_out_.append(bytes);
+    } else {
+      stderr_received_ += bytes.size();
+      ack_dirty_ = true;
+    }
+    wake_.Wake();
+  }
+
+  void TakeExit(int status) {
+    std::lock_guard lock(mutex_);
+    exit_status_ = status;
+    exited_cv_.notify_all();
+    wake_.Wake();
+  }
+
+  void HoldStdin() {
+    std::lock_guard lock(stdin_mutex_);
+    stdin_held_ = true;
+  }
+
+  void SendStdin(std::string_view bytes) {
+    std::lock_guard lock(stdin_mutex_);
+    const std::shared_ptr<RemoteServerClient> client = Client();
+    if (stdin_held_ || client == nullptr || !client->WriteStdin(handle_, bytes)) {
+      stdin_held_ = true;
+      held_stdin_.append(bytes);
+    }
+  }
+
+  void EndStdin() {
+    std::lock_guard lock(stdin_mutex_);
+    const std::shared_ptr<RemoteServerClient> client = Client();
+    stdin_ended_ = true;
+    stdin_held_ = stdin_held_ || client == nullptr || !client->CloseStdin(handle_);
+  }
+
+  void SendHeldStdin(RemoteServerClient& client) {
+    std::lock_guard lock(stdin_mutex_);
+    if (!client.WriteStdin(handle_, held_stdin_)) {
+      return;
+    }
+    held_stdin_.clear();
+    stdin_held_ = stdin_ended_ && !client.CloseStdin(handle_);
+  }
+
   bool exited() const {
     std::lock_guard lock(mutex_);
     return exit_status_.has_value();
@@ -224,18 +266,11 @@ class RemoteAsyncProcess final : public platform::AsyncProcessController, public
       if (stdin_read_ >= 0 && (fds[1].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
         const ssize_t n = ::read(stdin_read_, buffer, sizeof(buffer));
         if (n > 0) {
-          const std::string_view bytes(buffer, static_cast<std::size_t>(n));
-          const std::shared_ptr<RemoteServerClient> client = Client();
-          if (client != nullptr && !client->WriteStdin(handle_, bytes)) {
-            std::lock_guard lock(mutex_);
-            pending_stdin_.append(bytes);
-          }
+          SendStdin(std::string_view(buffer, static_cast<std::size_t>(n)));
         } else if (n == 0 || (errno != EAGAIN && errno != EINTR)) {
           ::close(stdin_read_);
           stdin_read_ = -1;
-          if (const std::shared_ptr<RemoteServerClient> client = Client()) {
-            client->CloseStdin(handle_);
-          }
+          EndStdin();
         }
       }
       std::uint64_t ack_out = 0;
@@ -280,11 +315,15 @@ class RemoteAsyncProcess final : public platform::AsyncProcessController, public
   mutable std::mutex mutex_;
   std::condition_variable exited_cv_;
   std::string pending_out_;
-  std::string pending_stdin_;
   std::uint64_t stdout_delivered_ = 0;
   std::uint64_t stderr_received_ = 0;
   bool ack_dirty_ = false;
   std::optional<int> exit_status_;
+
+  std::mutex stdin_mutex_;
+  std::string held_stdin_;
+  bool stdin_held_ = false;
+  bool stdin_ended_ = false;
 };
 
 }
@@ -327,8 +366,9 @@ std::shared_ptr<terminal::TerminalHostChannel> RemoteProcessLauncher::OpenTermin
   host_request.working_directory =
       map_.host_root().empty() ? std::filesystem::path()
                                : map_.ToHost(request.working_directory).value_or(std::filesystem::path());
+  const std::shared_ptr<RemoteServerClient> client = connection_->client();
   auto channel = RemoteTerminalChannel::Open(
-      connection_->client(), host_request, session,
+      client, host_request, session,
       [map = map_](const std::filesystem::path& host_path) {
         return map.ToLocal(host_path).value_or(host_path);
       });
@@ -336,7 +376,7 @@ std::shared_ptr<terminal::TerminalHostChannel> RemoteProcessLauncher::OpenTermin
     util::SetError(error, "not connected to the host");
     return nullptr;
   }
-  connection_->Track(channel);
+  connection_->Track(channel, client);
   return channel;
 }
 
@@ -514,7 +554,7 @@ bool RemoteProcessLauncher::StartAsync(platform::AsyncSubprocess& process,
   }
   Record(argv);
   remote->Begin(spawned.handle, spawned.pid);
-  connection_->Track(remote);
+  connection_->Track(remote, client);
   return process.Adopt(consumer->first, consumer->second, remote);
 }
 

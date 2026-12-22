@@ -337,7 +337,15 @@ bool RemoteServerClient::Handshake(const HelloRequest& hello, std::string* error
       EffectiveBackfillInflightBytes(parsed->settings.backfill_inflight_bytes)));
   hello_reply_ = std::move(*parsed);
   connected_ = true;
+  if (peer_.closed()) {
+    *error = "the connection closed after the hello";
+    return false;
+  }
   return true;
+}
+
+bool RemoteServerClient::IsAnotherServerThan(const RemoteServerClient& before) const {
+  return !before.hello().daemon_epoch.empty() && before.hello().daemon_epoch != hello().daemon_epoch;
 }
 
 std::uint64_t RemoteServerClient::RequestStream(std::string_view method,
@@ -431,33 +439,59 @@ RemoteServerClient::Spawned RemoteServerClient::Spawn(
     params["env"] = util::JsonValue(std::move(env_object));
   }
   params["keep_on_detach"] = util::JsonValue(keep_on_detach);
+  {
+    std::lock_guard lock(mutex_);
+    ++spawns_in_flight_;
+  }
   std::string error;
   const std::optional<util::JsonValue> reply =
       Call("proc/spawn", util::JsonValue(std::move(params)), &error);
   if (!reply.has_value() || (*reply)["handle"].AsInt(0) <= 0) {
+    EndSpawn();
     return Spawned{.error = error.empty() ? "proc/spawn failed" : error};
   }
   const auto handle = static_cast<std::uint64_t>((*reply)["handle"].AsInt());
   RegisterProcess(handle, std::move(events));
+  EndSpawn();
   return Spawned{.handle = handle, .pid = static_cast<int>((*reply)["pid"].AsInt(-1))};
 }
 
+void RemoteServerClient::EndSpawn() {
+  std::lock_guard lock(mutex_);
+  if (--spawns_in_flight_ == 0) {
+    orphans_.clear();
+  }
+}
+
 void RemoteServerClient::RegisterProcess(std::uint64_t handle, ProcessEvents events) {
-  auto shared = std::make_shared<ProcessEvents>(std::move(events));
-  Orphan held;
-  {
-    std::lock_guard lock(mutex_);
-    processes_[handle] = shared;
-    if (const auto orphan = orphans_.find(handle); orphan != orphans_.end()) {
-      held = std::move(orphan->second);
-      orphans_.erase(orphan);
+  const auto shared = std::make_shared<ProcessEvents>(std::move(events));
+  for (;;) {
+    std::vector<std::pair<FrameType, std::string>> output;
+    std::optional<util::JsonValue> exit;
+    {
+      std::lock_guard lock(mutex_);
+      const auto orphan = orphans_.find(handle);
+      if (orphan != orphans_.end()) {
+        output.swap(orphan->second.output);
+        orphan->second.bytes = 0;
+      }
+      if (output.empty()) {
+        processes_[handle] = shared;
+        if (orphan != orphans_.end()) {
+          exit = std::move(orphan->second.exit);
+          orphans_.erase(orphan);
+        }
+      }
     }
-  }
-  for (auto& [type, bytes] : held.output) {
-    util::InvokeIfSet(shared->output, type, bytes);
-  }
-  if (held.exit.has_value()) {
-    DeliverExit(handle, *held.exit);
+    if (output.empty()) {
+      if (exit.has_value()) {
+        DeliverExit(handle, *exit);
+      }
+      return;
+    }
+    for (const auto& [type, bytes] : output) {
+      util::InvokeIfSet(shared->output, type, bytes);
+    }
   }
 }
 
@@ -481,6 +515,9 @@ void RemoteServerClient::Deliver(std::uint64_t handle, FrameType type, std::stri
     std::lock_guard lock(mutex_);
     const auto it = processes_.find(handle);
     if (it == processes_.end()) {
+      if (spawns_in_flight_ == 0) {
+        return;
+      }
       Orphan& orphan = orphans_[handle];
       if (orphan.bytes + bytes.size() <= kMaxOrphanBytes) {
         orphan.bytes += bytes.size();
@@ -505,7 +542,9 @@ void RemoteServerClient::DeliverExit(std::uint64_t handle, const util::JsonValue
     std::lock_guard lock(mutex_);
     const auto it = processes_.find(handle);
     if (it == processes_.end()) {
-      orphans_[handle].exit = params;
+      if (spawns_in_flight_ != 0) {
+        orphans_[handle].exit = params;
+      }
       return;
     }
     events = it->second;
@@ -528,6 +567,9 @@ void RemoteServerClient::DeliverTerminalFrame(std::uint64_t handle, std::string 
     std::lock_guard lock(mutex_);
     const auto it = terminals_.find(handle);
     if (it == terminals_.end()) {
+      if (terminal_requests_in_flight_ == 0) {
+        return;
+      }
       Orphan& orphan = terminal_orphans_[handle];
       if (orphan.bytes + bytes.size() <= kMaxOrphanBytes) {
         orphan.bytes += bytes.size();
@@ -551,6 +593,32 @@ void RemoteServerClient::RegisterTerminal(std::uint64_t handle,
     terminal_orphans_.erase(orphan);
   }
   terminals_[handle] = std::move(events);
+}
+
+std::uint64_t RemoteServerClient::RequestTerminal(std::string_view method, const util::JsonValue& params,
+                                                  RemotePeer::ResponseHandler done) {
+  {
+    std::lock_guard lock(mutex_);
+    ++terminal_requests_in_flight_;
+  }
+  const std::uint64_t id = peer_.Request(
+      method, params, Lane::Interactive,
+      [this, done = std::move(done)](std::optional<util::JsonValue> result,
+                                     std::optional<RemotePeer::RpcError> error) {
+        done(std::move(result), std::move(error));
+        EndTerminalRequest();
+      });
+  if (id == 0) {
+    EndTerminalRequest();
+  }
+  return id;
+}
+
+void RemoteServerClient::EndTerminalRequest() {
+  std::lock_guard lock(mutex_);
+  if (--terminal_requests_in_flight_ == 0) {
+    terminal_orphans_.clear();
+  }
 }
 
 void RemoteServerClient::UnregisterTerminal(std::uint64_t handle) {

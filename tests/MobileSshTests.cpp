@@ -680,7 +680,7 @@ void TestTheLinkReattachesItsTerminalsAfterTheConnectionDrops() {
   LinkStateLog log;
   project::remote::RemoteStreamLink link(LinkTo(fixture, id, key), log.Listener());
   const auto terminals = std::make_shared<ReattachLog>();
-  link.connection()->Track(terminals);
+  link.connection()->Track(terminals, link.connection()->client());
   link.Connect();
   Expect(WaitForLinkState(log, LinkState::Ready), [&] { return "the link reaches the server:\n" + log.Describe(); });
   Expect(terminals->clients().size() == 1 && Answers(terminals->clients().front()), "and its client answers");

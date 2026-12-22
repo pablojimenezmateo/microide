@@ -10,7 +10,6 @@
 namespace microide::project::remote {
 namespace {
 
-constexpr std::size_t kMaxPendingIncoming = 4096;
 
 }
 
@@ -203,6 +202,15 @@ std::optional<std::int64_t> RemotePeer::rtt_ms() const {
   return heartbeat_.rtt_ms();
 }
 
+bool RemotePeer::TakeIncoming(std::uint64_t id) {
+  std::lock_guard lock(mutex_);
+  if (incoming_in_flight_.size() >= kMaxPendingIncoming) {
+    return false;
+  }
+  incoming_in_flight_.insert(id);
+  return true;
+}
+
 void RemotePeer::HandleFrame(Frame frame) {
   last_heard_since_epoch_.store((std::chrono::steady_clock::now() - epoch_).count(), std::memory_order_relaxed);
   if (IsContentFrameType(frame.type)) {
@@ -237,13 +245,9 @@ void RemotePeer::HandleFrame(Frame frame) {
         ReplyError(frame.id, kErrorUnknownMethod, "unknown method " + name);
         return;
       }
-      {
-        std::lock_guard lock(mutex_);
-        if (incoming_in_flight_.size() >= kMaxPendingIncoming) {
-          ReplyError(frame.id, kErrorProtocol, "too many requests in flight");
-          return;
-        }
-        incoming_in_flight_.insert(frame.id);
+      if (!TakeIncoming(frame.id)) {
+        ReplyError(frame.id, kErrorProtocol, "too many requests in flight");
+        return;
       }
       if (dispatch_handler_) {
         dispatch_handler_(name);

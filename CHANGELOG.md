@@ -43,6 +43,12 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **microide shows its own font when it starts in a project with an `assets`
   folder.** It took that folder for its own.
 
+- **Language servers and other programs on a host survive a lost connection
+  better.** What was typed or sent during the outage now arrives before what
+  came after it, an input that ended during it ends on the host too, and a
+  program is not mistaken for another one after the host's server restarted.
+  A connection with very many requests waiting no longer freezes.
+
 - **A remote project no longer misses changes on the host.** An edit to a
   tracked file inside an ignored folder was lost when a commit followed at once,
   or while other files kept changing; and one failed listing by git lost every

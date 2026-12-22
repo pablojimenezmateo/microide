@@ -325,6 +325,28 @@ void TestRequestsAndErrorsRoundTrip() {
          "unknown method is an error reply");
 }
 
+void TestACrowdedPeerTurnsARequestAwayAndGoesOn() {
+  Pair pair;
+  remote::RemotePeer server;
+  server.OnRequest("wait", [](std::uint64_t, const util::JsonValue&) {});
+  remote::RemotePeer client;
+  Expect(server.Start(pair.b, pair.b, {}) && client.Start(pair.a, pair.a, {}), "start");
+  std::uint64_t first = 0;
+  for (std::size_t i = 0; i < remote::RemotePeer::kMaxPendingIncoming; ++i) {
+    const std::uint64_t id = client.Request("wait", util::JsonValue(nullptr), remote::Lane::Interactive,
+                                            [](std::optional<util::JsonValue>, std::optional<remote::RemotePeer::RpcError>) {});
+    first = first == 0 ? id : first;
+  }
+  Result refused;
+  client.Request("wait", util::JsonValue(nullptr), remote::Lane::Interactive, refused.Handler());
+  Expect(WaitUntil([&] { return refused.done.load(); }, std::chrono::seconds(30)), "one request too many is answered");
+  Expect(refused.error.has_value(), "with a refusal");
+  server.Reply(first, util::JsonValue(true));
+  Result next;
+  client.Request("nope", util::JsonValue(nullptr), remote::Lane::Interactive, next.Handler());
+  Expect(WaitUntil([&] { return next.done.load(); }, std::chrono::seconds(30)), "and the connection goes on");
+}
+
 void TestAnAdmittedSetTurnsAwayEveryOtherMethod() {
   Pair pair;
   remote::RemotePeer server;
@@ -514,6 +536,7 @@ void TestHeartbeatMeasuresRttAndDetectsADeadPeer() {
 
 void RegisterRemotePeerTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemotePeer/LastHeardIsWhenTheOtherSideLastAnswered", TestLastHeardIsWhenTheOtherSideLastAnswered);
+  AddTest(tests, "RemotePeer/ACrowdedPeerTurnsARequestAwayAndGoesOn", TestACrowdedPeerTurnsARequestAwayAndGoesOn);
   AddTest(tests, "RemotePeer/AnAdmittedSetTurnsAwayEveryOtherMethod", TestAnAdmittedSetTurnsAwayEveryOtherMethod);
   AddTest(tests, "RemotePeer/HeartbeatDeclaresDeathAfterThreeMisses",
           TestHeartbeatDeclaresDeathAfterThreeMisses);

@@ -219,7 +219,7 @@ void TestAnUnreachableHostIsRetriedUntilItAnswers() {
   LinkStateLog log;
   RemoteStreamLink link(host.Config(), log.Listener());
   const auto terminals = std::make_shared<ReattachLog>();
-  link.connection()->Track(terminals);
+  link.connection()->Track(terminals, link.connection()->client());
   link.Connect();
   Expect(WaitForLinkState(log, State::Ready),
          [&] { return "the link is ready once the host answers:\n" + log.Describe(); });
@@ -241,7 +241,7 @@ void TestADroppedLinkReattachesItsTerminals() {
   LinkStateLog log;
   RemoteStreamLink link(host.Config(), log.Listener());
   const auto terminals = std::make_shared<ReattachLog>();
-  link.connection()->Track(terminals);
+  link.connection()->Track(terminals, link.connection()->client());
   link.Connect();
   Expect(WaitForLinkState(log, State::Ready), [&] { return "the link is ready:\n" + log.Describe(); });
   ::kill(-host.last_pid, SIGKILL);
@@ -311,7 +311,7 @@ void TestStoppingDetachesAndClosingDoesNotWaitOutTheBackoff() {
     LinkStateLog log;
     RemoteStreamLink link(host.Config(), log.Listener());
     const auto terminals = std::make_shared<ReattachLog>();
-    link.connection()->Track(terminals);
+    link.connection()->Track(terminals, link.connection()->client());
     link.Connect();
     Expect(WaitForLinkState(log, State::Ready), [&] { return "the link is ready:\n" + log.Describe(); });
     const pid_t attach = host.last_pid;

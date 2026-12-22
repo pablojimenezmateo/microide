@@ -922,7 +922,7 @@ void RemoteHostSession::Run() {
         break;
       }
       case Wake::LinkDied: {
-        if (status().state == State::Ready) {
+        if (status().state == State::Ready && !LinkAlive()) {
           ReconnectUntilReady();
         }
         break;
