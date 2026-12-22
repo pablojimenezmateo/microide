@@ -31,8 +31,6 @@ std::filesystem::path ResolveBundledAssetDirectoryForBasePath(
     const std::filesystem::path& explicit_asset_root) {
   const std::vector<std::filesystem::path> candidates = {
       explicit_asset_root,
-      std::filesystem::path("assets"),
-      std::filesystem::path("microide") / "assets",
       base_path / "assets",
       base_path / ".." / "assets",
       base_path / ".." / "share" / "microide" / "assets",

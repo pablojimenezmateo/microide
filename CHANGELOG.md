@@ -40,6 +40,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
   every save. A private note moved to a folder where its attachments had to be
   renamed became readable by others.
 
+- **microide shows its own font when it starts in a project with an `assets`
+  folder.** It took that folder for its own.
+
 ## [3.1.0] - 2026-12-16
 
 Four built-in themes, with Soft Dark the new default, and themes you write

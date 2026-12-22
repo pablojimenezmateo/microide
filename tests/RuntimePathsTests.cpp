@@ -59,6 +59,19 @@ void TestRuntimePathsResolveInstalledShareLayout() {
          "runtime asset lookup should fall back when an explicit asset root is missing");
 }
 
+void TestRuntimePathsDoNotReadTheAssetsOfTheFolderTheAppStartsIn() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path project = temp_dir.path() / "project";
+  const std::filesystem::path base_path = temp_dir.path() / "app";
+  std::filesystem::create_directories(project / "assets");
+  std::filesystem::create_directories(project / "microide" / "assets");
+  std::filesystem::create_directories(base_path / "assets");
+  ScopedCurrentPath scoped_current_path(project);
+
+  Expect(platform::ResolveBundledAssetDirectoryForBasePath(base_path) == (base_path / "assets").lexically_normal(),
+         "a project's own assets folder is not taken for the app's");
+}
+
 void TestRuntimePathsDoNotBorrowASiblingBuildsAssets() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path builds = temp_dir.path() / "build";
@@ -210,6 +223,8 @@ void RegisterRuntimePathsTests(std::vector<TestCase>& tests) {
           TestBundledServerBinaryIsChosenByArchitecture);
   AddTest(tests, "RuntimePaths/ResolveInstalledShareLayout",
           TestRuntimePathsResolveInstalledShareLayout);
+  AddTest(tests, "RuntimePaths/DoNotReadTheAssetsOfTheFolderTheAppStartsIn",
+          TestRuntimePathsDoNotReadTheAssetsOfTheFolderTheAppStartsIn);
   AddTest(tests, "RuntimePaths/DoNotBorrowASiblingBuildsAssets", TestRuntimePathsDoNotBorrowASiblingBuildsAssets);
   AddTest(tests, "RuntimePaths/EnsureSecurePrivateDirectory",
           TestEnsureSecurePrivateDirectory);
