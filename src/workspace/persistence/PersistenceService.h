@@ -57,6 +57,7 @@ class PersistenceService {
 
   bool WritesSettled() const { return write_queue_.settled(); }
   bool WriteFailing() const { return write_queue_.CurrentFailure().has_value(); }
+  bool WriteFailing(const std::filesystem::path& path) const { return write_queue_.Failing(path); }
 
   struct WriteFailureChange {
     std::optional<std::string> message;

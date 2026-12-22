@@ -210,6 +210,11 @@ std::optional<PersistedRecordWriteQueue::WriteFailure> PersistedRecordWriteQueue
   return failures_.begin()->second.failure;
 }
 
+bool PersistedRecordWriteQueue::Failing(const std::filesystem::path& path) const {
+  std::lock_guard lock(memo_mutex_);
+  return failures_.contains(MemoKey(path));
+}
+
 std::size_t PersistedRecordWriteQueue::applied_write_count() const {
   std::lock_guard lock(memo_mutex_);
   return applied_writes_;

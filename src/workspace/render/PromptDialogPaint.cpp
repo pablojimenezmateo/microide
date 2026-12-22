@@ -95,7 +95,7 @@ void PaintPromptDialog(SDL_Renderer* renderer, const SDL_FRect& full,
     OutlineRect(renderer, input_rect, prompt.refusal.empty() ? theme.accent : refused);
     DrawSingleLineTextTail(text_renderer, renderer, input_rect.x + 6.0f, input_rect.y + 4.0f,
                            std::max(1.0f, input_rect.w - 12.0f), theme.surface_text, prompt.input_text);
-    if (!prompt.refusal.empty() && !prompt.geometry.in_place) {
+    if (!prompt.refusal.empty()) {
       DrawTextOn(text_renderer, renderer, input_rect.x, input_rect.y + input_rect.h + ui::kGapS, refused,
                  theme.overlay_background, text_renderer.TruncateToWidthEphemeralView(prompt.refusal, input_rect.w));
     }

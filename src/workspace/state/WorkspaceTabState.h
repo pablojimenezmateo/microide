@@ -554,11 +554,15 @@ static_assert(std::is_default_constructible_v<TabEntry::DeferredTabHandle>);
   return nullptr;
 }
 
-[[nodiscard]] inline editor::TextViewport* SavedViewOf(TabEntry& tab) {
+[[nodiscard]] inline const editor::TextViewport* SavedViewOf(const TabEntry& tab) {
   if (tab.kind == TabEntry::Kind::Merge && tab.merge.has_value()) {
     return &tab.merge->result_viewport;
   }
   return LoadedBufferViewOf(tab);
+}
+
+[[nodiscard]] inline editor::TextViewport* SavedViewOf(TabEntry& tab) {
+  return const_cast<editor::TextViewport*>(SavedViewOf(std::as_const(tab)));
 }
 
 [[nodiscard]] inline bool TabSavePending(const TabEntry& tab) {

@@ -44,12 +44,6 @@ bool PersistenceCoordinator::StoredSessionMayHoldUnsavedWork(const std::filesyst
              : operations_.persistence_service->KeepsUnreadRecord(session_path);
 }
 
-bool PersistenceCoordinator::SessionKeepsUnsavedText(const ProjectWorkspaceState& state) const {
-  const std::filesystem::path session_path =
-      state.root.empty() ? SessionOfNoProjectPath() : ProjectStateDirectory(state.root) / "session";
-  return !state.stored_records_unread && !operations_.persistence_service->KeepsUnreadRecord(session_path);
-}
-
 bool PersistenceCoordinator::RestoreWorkspaceSession(StoredWorkspace restore) {
   util::StartupTrace::Scope trace_scope("WorkspaceShell::RestoreWorkspaceSession");
   const std::filesystem::path session_path = WorkspaceSessionStatePath();

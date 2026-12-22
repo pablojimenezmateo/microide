@@ -302,6 +302,28 @@ void PersistenceCoordinator::SaveSessionState() {
   SaveDebugState();
 }
 
+bool PersistenceCoordinator::SessionKeepsUnsavedText(const ProjectWorkspaceState& state) const {
+  const std::filesystem::path session_path =
+      state.root.empty() ? SessionOfNoProjectPath() : ProjectStateDirectory(state.root) / "session";
+  if (session_path.empty() || state.stored_records_unread ||
+      operations_.persistence_service->KeepsUnreadRecord(session_path) ||
+      operations_.persistence_service->WriteFailing(session_path)) {
+    return false;
+  }
+  return std::ranges::all_of(state.editor_groups, [](const EditorGroup& group) {
+    return std::ranges::all_of(group.open_tabs, [](const TabEntry& tab) {
+      const editor::TextViewport* view = TabCountsAsUnsaved(tab) ? SavedViewOf(tab) : nullptr;
+      return view == nullptr || FitsDirtySnapshotBudget(*view);
+    });
+  });
+}
+
+bool PersistenceCoordinator::SaveUnsavedTextNow() {
+  SaveSessionState();
+  operations_.persistence_service->FlushPendingWrites();
+  return SessionKeepsUnsavedText(CurrentProjectState());
+}
+
 bool PersistenceCoordinator::SaveTerminalLayout(const std::filesystem::path& root,
                                                 TerminalLayoutRecord layout) {
   if (operations_.persistence_service == nullptr || root.empty()) {

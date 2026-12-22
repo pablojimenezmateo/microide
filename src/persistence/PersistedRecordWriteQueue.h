@@ -44,6 +44,7 @@ class PersistedRecordWriteQueue {
     std::string reason;
   };
   std::optional<WriteFailure> CurrentFailure() const;
+  bool Failing(const std::filesystem::path& path) const;
 
   [[nodiscard]] std::optional<std::uint64_t> RetryDelayMs(std::uint64_t now_ms) const;
   std::optional<std::uint64_t> RetryFailedWritesIfDue(std::uint64_t now_ms);

@@ -6,6 +6,7 @@
 #include "persistence/PersistedRecordWriter.h"
 #include "workspace/WorkspaceProjectPresentation.h"
 #include "workspace/persistence/PersistenceService.h"
+#include "workspace/persistence/WorkspacePersistenceCoordinator.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
 #include <algorithm>
@@ -388,6 +389,45 @@ void TestAQuitAsksWhenTheSessionCouldNotBeRead() {
   Expect(ReadFile(homes.session) == before, "the stored session is untouched");
 }
 
+void TestAQuitAsksWhenAnUnsavedTextIsTooLargeForTheSession() {
+  struct SnapshotLimit {
+    explicit SnapshotLimit(std::size_t bytes) {
+      workspace::PersistenceCoordinator::SetMaxDirtySnapshotBytesForTesting(bytes);
+    }
+    ~SnapshotLimit() { workspace::PersistenceCoordinator::SetMaxDirtySnapshotBytesForTesting(0); }
+  };
+  const AppHomes homes;
+  WorkspaceShell shell;
+  homes.Launch(shell);
+  WorkspaceShellTestAccess::OpenFile(shell, homes.file);
+  Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "unsaved "), "an edit");
+  {
+    const SnapshotLimit limit(8);
+    shell.RequestQuit();
+    Expect(WorkspaceShellTestAccess::DirtyPromptVisible(shell) && !shell.ConsumeQuitRequested(),
+           "the quit asks, since the session leaves a text this large out");
+    Expect(shell.HandleEvent(KeyDownEvent(SDLK_ESCAPE)).handled, "Escape stays in the editor");
+  }
+  shell.RequestQuit();
+  Expect(!WorkspaceShellTestAccess::DirtyPromptVisible(shell) && shell.ConsumeQuitRequested(),
+         "a text the session keeps needs no question");
+  shell.Shutdown();
+}
+
+void TestAQuitAsksWhenTheSessionCannotBeWritten() {
+  const AppHomes homes;
+  WorkspaceShell shell;
+  homes.Launch(shell);
+  WorkspaceShellTestAccess::OpenFile(shell, homes.file);
+  Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "unsaved "), "an edit");
+  std::filesystem::remove_all(homes.session.parent_path());
+  WriteFile(homes.session.parent_path(), "a file where the folder of the session goes");
+  shell.RequestQuit();
+  Expect(WorkspaceShellTestAccess::DirtyPromptVisible(shell) && !shell.ConsumeQuitRequested(),
+         "the quit asks, since the text could not be stored");
+  shell.Shutdown();
+}
+
 void TestAProjectWhoseSessionCouldNotBeReadStaysInTheListOfProjects() {
   const AppHomes homes;
   {
@@ -473,6 +513,9 @@ void RegisterUnreadRecordTests(std::vector<TestCase>& tests) {
   AddTest(tests, "UnreadRecord/EveryRecordThatFailsAtAStartIsNamedInOneMessage",
           TestEveryRecordThatFailsAtAStartIsNamedInOneMessage);
   AddTest(tests, "UnreadRecord/AQuitAsksWhenTheSessionCouldNotBeRead", TestAQuitAsksWhenTheSessionCouldNotBeRead);
+  AddTest(tests, "UnreadRecord/AQuitAsksWhenAnUnsavedTextIsTooLargeForTheSession",
+          TestAQuitAsksWhenAnUnsavedTextIsTooLargeForTheSession);
+  AddTest(tests, "UnreadRecord/AQuitAsksWhenTheSessionCannotBeWritten", TestAQuitAsksWhenTheSessionCannotBeWritten);
   AddTest(tests, "UnreadRecord/AProjectWhoseSessionCouldNotBeReadStaysInTheListOfProjects",
           TestAProjectWhoseSessionCouldNotBeReadStaysInTheListOfProjects);
   AddTest(tests, "UnreadRecord/RecordingTheTerminalsDoesNotReleaseAnUnreadSession",

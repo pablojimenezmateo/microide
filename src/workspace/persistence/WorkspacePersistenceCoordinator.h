@@ -73,6 +73,7 @@ class PersistenceCoordinator {
   bool RestoreSessionOfNoProject(StoredSession restore = StoredSession::Always);
   void SaveSessionState();
   bool SessionKeepsUnsavedText(const ProjectWorkspaceState& state) const;
+  bool SaveUnsavedTextNow();
   bool SaveTerminalLayout(const std::filesystem::path& root, TerminalLayoutRecord layout);
   enum class StoredWorkspace { EveryProject, ProjectsHoldingUnsavedWork };
   bool RestoreWorkspaceSession(StoredWorkspace restore = StoredWorkspace::EveryProject);

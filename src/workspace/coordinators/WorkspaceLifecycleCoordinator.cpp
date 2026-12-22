@@ -406,8 +406,7 @@ void WorkspaceShell::RequestQuit(bool forced) {
     return state != nullptr && !MakePersistenceCoordinator().SessionKeepsUnsavedText(*state) &&
            !DirtyEditorGroupTabsForProject(index).empty();
   };
-  bool quit_loses_text = !DirtyEditorGroupTabs().empty() &&
-                         !MakePersistenceCoordinator().SessionKeepsUnsavedText(context_.current_project_state);
+  bool quit_loses_text = !DirtyEditorGroupTabs().empty() && !MakePersistenceCoordinator().SaveUnsavedTextNow();
   for (std::size_t i = 0; i < context_.project_catalog.entries.size(); ++i) {
     quit_loses_text = quit_loses_text || (i != context_.project_catalog.active_index && loses_text(i));
   }
