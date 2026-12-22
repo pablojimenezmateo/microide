@@ -88,10 +88,10 @@ std::vector<GitBranchFileEntry> CollectGitBranchOutgoingFiles(
     const std::filesystem::path& root, const platform::ProcessLauncher& launcher,
     std::string_view base_ref);
 std::vector<GitBranchFileEntry> ParseGitBranchDiffNameStatusZ(std::string_view output);
-std::vector<GitBranchFileEntry> CollectGitWorkingTreeDiffFiles(
+std::optional<std::vector<GitBranchFileEntry>> CollectGitWorkingTreeDiffFiles(
     const std::filesystem::path& root, const platform::ProcessLauncher& launcher,
     std::string_view ref);
-std::vector<std::filesystem::path> CollectGitCommitChangedFiles(
+std::optional<std::vector<std::filesystem::path>> CollectGitCommitChangedFiles(
     const std::filesystem::path& root, const platform::ProcessLauncher& launcher,
     std::string_view commit_hash);
 

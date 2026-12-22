@@ -125,17 +125,17 @@ std::optional<std::string> ResolveGitReviewCheckpoint(const std::filesystem::pat
   return commit.empty() ? std::nullopt : std::optional<std::string>(commit);
 }
 
-std::vector<GitBranchFileEntry> CollectGitTreeDiffFiles(const std::filesystem::path& repository_root,
-                                                        const platform::ProcessLauncher& launcher,
-                                                        std::string_view from, std::string_view to) {
+std::optional<std::vector<GitBranchFileEntry>> CollectGitTreeDiffFiles(
+    const std::filesystem::path& repository_root, const platform::ProcessLauncher& launcher, std::string_view from,
+    std::string_view to) {
   const GitRepository repo(repository_root, launcher);
   if (from.empty() || to.empty() || !repo.IsValid()) {
-    return {};
+    return std::nullopt;
   }
   const auto result = repo.Execute({"diff", "--name-status", "-z", "--find-renames", "--end-of-options",
                                     std::string(from), std::string(to)});
-  if (!result.success() || result.output.empty()) {
-    return {};
+  if (!result.success()) {
+    return std::nullopt;
   }
   return ParseGitBranchDiffNameStatusZ(result.output);
 }

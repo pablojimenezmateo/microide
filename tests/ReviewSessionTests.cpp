@@ -197,6 +197,16 @@ void TestReviewBranchOpensAndCleansCompareTabs() {
   Expect(!HasCompareTabFor(shell, repo_path / "b.txt"), "stale compare tab was cleaned up");
   Expect(TestAccess::CommandFeedbackText(shell) == "Reviewing a.txt, changed from feature; closed 1 from the last review",
          "one file is named, and what the rerun closed is said: " + TestAccess::CommandFeedbackText(shell));
+
+  const auto refuses = [&](const std::string& command, std::string_view because) {
+    (void)TestAccess::ExecuteCommandLine(shell, command);
+    TestAccess::FlushPendingFileReads(shell);
+    Expect(TestAccess::CommandFeedbackText(shell) == because,
+           command + " says that git failed, not that nothing changed: " + TestAccess::CommandFeedbackText(shell));
+    Expect(HasCompareTabFor(shell, repo_path / "a.txt"), command + " leaves the open review alone");
+  };
+  refuses("review-branch featrue", "Git could not compare with featrue");
+  refuses("review-commit nosuchcommit", "Git could not read the commit nosuchcommit");
 }
 
 void TestReviewRunsItsGitOffTheShellThread() {

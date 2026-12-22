@@ -54,9 +54,14 @@ ReviewFilesCollection CollectReviewFiles(const std::filesystem::path& root,
                                          const compare::ReviewKind kind,
                                          const std::string_view ref) {
   ReviewFilesCollection collection;
-  const auto take = [&collection](const std::vector<project::GitBranchFileEntry>& entries) {
-    collection.files.reserve(entries.size());
-    for (const project::GitBranchFileEntry& entry : entries) {
+  const auto take = [&collection](const std::optional<std::vector<project::GitBranchFileEntry>>& entries,
+                                  std::string_view compared_with) {
+    if (!entries.has_value()) {
+      collection.error = "Git could not compare with " + std::string(compared_with);
+      return;
+    }
+    collection.files.reserve(entries->size());
+    for (const project::GitBranchFileEntry& entry : *entries) {
       collection.files.push_back(entry.relative_path.lexically_normal());
     }
   };
@@ -64,10 +69,15 @@ ReviewFilesCollection CollectReviewFiles(const std::filesystem::path& root,
     case compare::ReviewKind::None:
       break;
     case compare::ReviewKind::Branch:
-      take(project::CollectGitWorkingTreeDiffFiles(root, launcher, ref));
+      take(project::CollectGitWorkingTreeDiffFiles(root, launcher, ref), ref);
       break;
     case compare::ReviewKind::Commit:
-      collection.files = project::CollectGitCommitChangedFiles(root, launcher, ref);
+      if (std::optional<std::vector<std::filesystem::path>> changed =
+              project::CollectGitCommitChangedFiles(root, launcher, ref)) {
+        collection.files = std::move(*changed);
+      } else {
+        collection.error = "Git could not read the commit " + std::string(ref);
+      }
       break;
     case compare::ReviewKind::Checkpoint: {
       const project::GitSnapshotResult now = project::SnapshotGitWorkingTree(root, launcher);
@@ -75,7 +85,7 @@ ReviewFilesCollection CollectReviewFiles(const std::filesystem::path& root,
         collection.error = now.error;
         break;
       }
-      take(project::CollectGitTreeDiffFiles(root, launcher, ref, now.commit));
+      take(project::CollectGitTreeDiffFiles(root, launcher, ref, now.commit), "the checkpoint");
       break;
     }
   }
@@ -92,7 +102,8 @@ void RunCompareTabLoad(const CompareTabLoadRequest& request, CompareTabLoadResul
             .files);
   } else if (request.collect_review_files == compare::CompareReviewMode::Commit) {
     result.review_files =
-        ReviewFileList(project::CollectGitCommitChangedFiles(request.root, *request.launcher, request.left_ref));
+        ReviewFileList(project::CollectGitCommitChangedFiles(request.root, *request.launcher, request.left_ref)
+                           .value_or(std::vector<std::filesystem::path>{}));
   } else if (request.collect_review_files == compare::CompareReviewMode::Branch) {
     std::vector<std::filesystem::path> paths;
     for (const project::GitBranchFileEntry& entry :

@@ -442,36 +442,36 @@ std::vector<GitBranchFileEntry> CollectGitBranchOutgoingFiles(
   return ParseGitBranchDiffNameStatusZ(result.output);
 }
 
-std::vector<GitBranchFileEntry> CollectGitWorkingTreeDiffFiles(
+std::optional<std::vector<GitBranchFileEntry>> CollectGitWorkingTreeDiffFiles(
     const std::filesystem::path& root, const platform::ProcessLauncher& launcher,
     std::string_view ref) {
   const GitRepository repo(root, launcher);
   if (ref.empty() || !repo.IsValid()) {
-    return {};
+    return std::nullopt;
   }
 
   const auto result = repo.Execute({"diff", "--name-status", "-z", "--find-renames",
                                     "--end-of-options", std::string(ref)});
-  if (!result.success() || result.output.empty()) {
-    return {};
+  if (!result.success()) {
+    return std::nullopt;
   }
 
   return ParseGitBranchDiffNameStatusZ(result.output);
 }
 
-std::vector<std::filesystem::path> CollectGitCommitChangedFiles(
+std::optional<std::vector<std::filesystem::path>> CollectGitCommitChangedFiles(
     const std::filesystem::path& root, const platform::ProcessLauncher& launcher,
     std::string_view commit_hash) {
   const GitRepository repo(root, launcher);
   if (commit_hash.empty() || !repo.IsValid()) {
-    return {};
+    return std::nullopt;
   }
 
   const auto result = repo.Execute({"diff-tree", "--no-commit-id", "--name-only", "-r", "-z",
                                     "--root", "-m", "--first-parent", "--end-of-options",
                                     std::string(commit_hash)});
-  if (!result.success() || result.output.empty()) {
-    return {};
+  if (!result.success()) {
+    return std::nullopt;
   }
 
   std::vector<std::filesystem::path> paths;

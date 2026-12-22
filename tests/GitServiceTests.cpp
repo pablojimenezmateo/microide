@@ -1039,7 +1039,7 @@ void TestGitExplicitRevisionArgsUseEndOfOptions() {
   Expect(!head_hash.empty(), "HEAD commit hash should be resolvable");
 
   const auto changed = CollectGitCommitChangedFiles(repo_path, platform::LocalProcessLauncher(),
-                                                    head_hash);
+                                                    head_hash).value();
   Expect(std::find(changed.begin(), changed.end(), std::filesystem::path("added.txt")) !=
              changed.end(),
          "commit changed-files should list the added path with an explicit revision");
@@ -1065,7 +1065,7 @@ void TestGitCommitChangedFilesCoversRootAndMergeCommits() {
   CommitAll(repo_path, "root", "root commit");
 
   const auto root_changed = CollectGitCommitChangedFiles(repo_path,
-                                                         platform::LocalProcessLauncher(), "HEAD");
+                                                         platform::LocalProcessLauncher(), "HEAD").value();
   Expect(std::find(root_changed.begin(), root_changed.end(),
                    std::filesystem::path("root_a.txt")) != root_changed.end() &&
              std::find(root_changed.begin(), root_changed.end(),
@@ -1084,14 +1084,14 @@ void TestGitCommitChangedFilesCoversRootAndMergeCommits() {
                            "merge the feature branch");
 
   const auto merge_changed = CollectGitCommitChangedFiles(repo_path,
-                                                          platform::LocalProcessLauncher(), "HEAD");
+                                                          platform::LocalProcessLauncher(), "HEAD").value();
   Expect(std::find(merge_changed.begin(), merge_changed.end(),
                    std::filesystem::path("feature.txt")) != merge_changed.end(),
          "a merge commit must list the files it brought in from the merged side");
 
   const auto feature_changed = CollectGitCommitChangedFiles(repo_path,
                                                             platform::LocalProcessLauncher(),
-                                                                "feature");
+                                                                "feature").value();
   Expect(feature_changed.size() == 1 && feature_changed.front() ==
                                             std::filesystem::path("feature.txt"),
          "an ordinary commit still lists exactly the paths it touched");

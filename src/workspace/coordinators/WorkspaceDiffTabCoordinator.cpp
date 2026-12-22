@@ -269,7 +269,8 @@ void DiffTabCoordinator::OpenComparison(const project::GitCommitEntry& commit) {
     compare.review_mode = compare::CompareReviewMode::Commit;
     if (!compare.load_pending) {
       compare.review_files =
-          ReviewFileList(project::CollectGitCommitChangedFiles(state_.root, state_.launcher(), commit.hash));
+          ReviewFileList(project::CollectGitCommitChangedFiles(state_.root, state_.launcher(), commit.hash)
+                             .value_or(std::vector<std::filesystem::path>{}));
       compare.review_file_index = IndexOfReviewFile(compare.review_files, compare.path, state_.root);
     }
   }

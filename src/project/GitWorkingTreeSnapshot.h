@@ -29,8 +29,8 @@ GitSnapshotResult MarkGitReviewCheckpoint(const std::filesystem::path& repositor
 std::optional<std::string> ResolveGitReviewCheckpoint(const std::filesystem::path& repository_root,
                                                       const platform::ProcessLauncher& launcher);
 
-std::vector<GitBranchFileEntry> CollectGitTreeDiffFiles(const std::filesystem::path& repository_root,
-                                                        const platform::ProcessLauncher& launcher,
-                                                        std::string_view from, std::string_view to);
+std::optional<std::vector<GitBranchFileEntry>> CollectGitTreeDiffFiles(
+    const std::filesystem::path& repository_root, const platform::ProcessLauncher& launcher, std::string_view from,
+    std::string_view to);
 
 }

@@ -220,6 +220,11 @@ struct Gathered {
   std::string label;
   std::string error;
   ReviewFileList review_files;
+
+  void TakeReviewFiles(ReviewFilesCollection collected) {
+    error = std::move(collected.error);
+    review_files = ReviewFileList(std::move(collected.files));
+  }
 };
 
 }
@@ -289,8 +294,7 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenBranchReview(const std::string& 
         if (cancel.IsCancellationRequested()) {
           return;
         }
-        gathered->review_files =
-            ReviewFileList(CollectReviewFiles(root, *launcher, compare::ReviewKind::Branch, gathered->ref).files);
+        gathered->TakeReviewFiles(CollectReviewFiles(root, *launcher, compare::ReviewKind::Branch, gathered->ref));
       },
       [gathered](ReviewSessionCoordinator& self) -> ReviewOpenOutcome {
         if (!gathered->error.empty()) {
@@ -327,9 +331,12 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCommitReview(const std::string& 
   auto gathered = std::make_shared<Gathered>();
   return Dispatch(
       [root, launcher, gathered, ref, left_ref, right_ref](const util::CancellationToken&) {
-        gathered->review_files = ReviewFileList(CollectReviewFiles(root, *launcher, compare::ReviewKind::Commit, ref).files);
+        gathered->TakeReviewFiles(CollectReviewFiles(root, *launcher, compare::ReviewKind::Commit, ref));
       },
       [gathered, ref, left_ref, right_ref](ReviewSessionCoordinator& self) -> ReviewOpenOutcome {
+        if (!gathered->error.empty()) {
+          return ReviewOpenOutcome{.ok = false, .message = gathered->error};
+        }
         return self.RunReviewSession(
             ReviewWording{.many = "files changed in " + ref, .one = ", changed in " + ref, .none = "No changes in " + ref},
             ReviewStamp{.kind = compare::ReviewKind::Commit, .files = gathered->review_files},
@@ -363,13 +370,8 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenCheckpointReview() {
         if (cancel.IsCancellationRequested()) {
           return;
         }
-        ReviewFilesCollection changed = CollectReviewFiles(root, *launcher, compare::ReviewKind::Checkpoint, *checkpoint);
-        if (!changed.error.empty()) {
-          gathered->error = std::move(changed.error);
-          return;
-        }
         gathered->ref = *checkpoint;
-        gathered->review_files = ReviewFileList(std::move(changed.files));
+        gathered->TakeReviewFiles(CollectReviewFiles(root, *launcher, compare::ReviewKind::Checkpoint, *checkpoint));
       },
       [gathered](ReviewSessionCoordinator& self) -> ReviewOpenOutcome {
         if (!gathered->error.empty()) {

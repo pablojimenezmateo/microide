@@ -28,6 +28,18 @@ project (see [README](README.md)); versions track meaningful shipped work.
   answers are understood too, and the check for conflict markers before a
   commit works with `color.ui=always` or an external diff tool.
 
+- **Reviewing a branch or commit that git cannot read**, such as a mistyped
+  name, says so and leaves the open review alone. It said that nothing had
+  changed and closed the review's tabs.
+
+- **The git view and the branch name stay after a project opens.** The refresh
+  that fills the file tree's git marks right after the first frame emptied them.
+
+- **A commit in one project while another project's still runs** no longer leaves
+  the first one shown as running for good. Closing and opening the commit form
+  does not allow a second commit beside a running one, and a message typed while
+  a commit runs is kept.
+
 - **A commit asked for while git's status was still being read** is made in the
   project it was asked in. Switching project meanwhile could commit the draft
   open in the other project, and closing the commit form did not call it off.
