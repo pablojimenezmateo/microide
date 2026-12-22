@@ -4726,6 +4726,19 @@ void TestALateApproximatePrefetchLeavesTheExactColoursAlone() {
          "a line inside the comment is coloured as one, though the approximate answer came last");
 }
 
+void TestACheckpointBackfillWhoseAnswerWasLostIsAskedForAgain() {
+  TextViewport viewport;
+  viewport.LoadContent(LongBlockCommentSource(), "/tmp/lost-backfill.cpp");
+  (void)viewport.HighlightedLineTokens(2000);
+  Expect(viewport.TakeHighlightCheckpointBackfillRequest().has_value(), "a deep jump asks for checkpoints");
+  (void)viewport.HighlightedLineTokens(2000);
+  const auto again = viewport.TakeHighlightCheckpointBackfillRequest();
+  Expect(again.has_value(), "the checkpoints are asked for until they are installed");
+  viewport.InstallHighlightCheckpoints(microide::editor::ComputeHighlightCheckpoints(*again));
+  (void)viewport.HighlightedLineTokens(2000);
+  Expect(!viewport.TakeHighlightCheckpointBackfillRequest().has_value(), "and not after that");
+}
+
 void TestHighlightCheckpointBackfillServiceRunsOnWorkerThread() {
   TextViewport viewport;
   viewport.LoadContent(LongBlockCommentSource(), "/tmp/checkpoint-service.cpp");
@@ -4739,6 +4752,10 @@ void TestHighlightCheckpointBackfillServiceRunsOnWorkerThread() {
   auto request = viewport.TakeHighlightCheckpointBackfillRequest();
   Expect(request.has_value(), "a deep jump should arm a checkpoint backfill request");
   service.RequestCheckpoints(std::move(*request));
+  const auto in_flight = [&]() {
+    return service.CheckpointsInFlight(&viewport, viewport.content_revision(), viewport.syntax_revision());
+  };
+  Expect(in_flight(), "a posted backfill is in flight");
 
   std::vector<microide::editor::HighlightCheckpointResult> results;
   for (int attempt = 0; attempt < 400 && results.empty(); ++attempt) {
@@ -4750,6 +4767,7 @@ void TestHighlightCheckpointBackfillServiceRunsOnWorkerThread() {
   service.Shutdown();
 
   Expect(results.size() == 1, "the worker should produce exactly one checkpoint result");
+  Expect(!in_flight(), "and no longer once its answer is read");
   Expect(wakes.load() >= 1, "the checkpoint worker should fire the wake callback");
   viewport.InstallHighlightCheckpoints(results.front());
 
@@ -6941,6 +6959,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestHighlightPrefetchServiceTokenizesOnWorkerThread);
   AddTest(tests, "TextViewport/ALateApproximatePrefetchLeavesTheExactColoursAlone",
           TestALateApproximatePrefetchLeavesTheExactColoursAlone);
+  AddTest(tests, "TextViewport/ACheckpointBackfillWhoseAnswerWasLostIsAskedForAgain",
+          TestACheckpointBackfillWhoseAnswerWasLostIsAskedForAgain);
   AddTest(tests, "TextViewport/HighlightCheckpointBackfillServiceRunsOnWorkerThread",
           TestHighlightCheckpointBackfillServiceRunsOnWorkerThread);
   AddTest(tests, "TextViewport/Tiers/ContentEditBumpsContentAndPresentationOnly",

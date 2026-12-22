@@ -227,8 +227,11 @@ void WorkspaceShell::RequestActiveHighlightPrefetch() {
   highlight_prefetch_service_.PrewarmForViewport(viewport, [viewport]() {
     return editor::runtime_syntax::DetectState(viewport->path(), viewport->lines()).definition_id;
   });
-  if (auto backfill = viewport->TakeHighlightCheckpointBackfillRequest()) {
-    highlight_prefetch_service_.RequestCheckpoints(std::move(*backfill));
+  if (!highlight_prefetch_service_.CheckpointsInFlight(viewport, viewport->content_revision(),
+                                                       viewport->syntax_revision())) {
+    if (auto backfill = viewport->TakeHighlightCheckpointBackfillRequest()) {
+      highlight_prefetch_service_.RequestCheckpoints(std::move(*backfill));
+    }
   }
   const std::size_t top =
       std::min(viewport->VisualRowLineIndex(viewport->scroll_line()), line_count - 1);

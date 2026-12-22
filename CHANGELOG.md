@@ -28,6 +28,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Quitting asks before it drops an edit the session cannot keep.** Unsaved text
   comes back at the next start, but a file over 64 MB is left out of what is
   stored, and a full disk stores nothing: both were lost without a question.
+- **Wrong colours do not outlive a tab switch.** Leaving a tab while its colours
+  were being worked out lost the answer, and nothing asked again.
 - **Colours stay right after a jump into a long file.** Lines inside a long
   comment or string could keep the colours guessed before the file was read.
 - **Turning plugins off and on quickly is safe.** The list of disabled plugins

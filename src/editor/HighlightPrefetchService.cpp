@@ -41,6 +41,11 @@ void HighlightPrefetchService::Request(HighlightPrefetchRequest request) {
 }
 
 void HighlightPrefetchService::RequestCheckpoints(HighlightCheckpointRequest request) {
+  if (request.lines.empty()) {
+    return;
+  }
+  checkpoints_in_flight_ =
+      CheckpointKey{request.viewport, request.content_revision, request.syntax_revision};
   PostLatestAndCollect("highlight-checkpoints:", std::move(request),
                        [](const HighlightCheckpointRequest& req) { return ComputeHighlightCheckpoints(req); },
                        checkpoint_results_mutex_, checkpoint_results_);
@@ -72,8 +77,15 @@ std::vector<HighlightPrefetchResult> HighlightPrefetchService::DrainResults() {
 
 std::vector<HighlightCheckpointResult> HighlightPrefetchService::DrainCheckpointResults() {
   std::vector<HighlightCheckpointResult> drained;
-  std::lock_guard<std::mutex> lock(checkpoint_results_mutex_);
-  drained.swap(checkpoint_results_);
+  {
+    std::lock_guard<std::mutex> lock(checkpoint_results_mutex_);
+    drained.swap(checkpoint_results_);
+  }
+  for (const HighlightCheckpointResult& result : drained) {
+    if (CheckpointsInFlight(result.viewport, result.content_revision, result.syntax_revision)) {
+      checkpoints_in_flight_.reset();
+    }
+  }
   return drained;
 }
 

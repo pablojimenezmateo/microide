@@ -514,7 +514,6 @@ std::optional<HighlightCheckpointRequest> TextViewport::TakeHighlightCheckpointB
       checkpoint == 0 ? *initial_highlight_state_ : highlight_checkpoints_[checkpoint];
   request.checkpoint_interval = interval;
   request.lines = document_->lines.SliceLines(first_line, end_line);
-  pending_checkpoint_backfill_target_line_ = 0;
   return request;
 }
 
@@ -527,6 +526,7 @@ void TextViewport::InstallHighlightCheckpoints(const HighlightCheckpointResult& 
     return;
   }
   EnsureHighlightCaches();
+  pending_checkpoint_backfill_target_line_ = 0;
   const std::size_t previous_valid_through = highlight_checkpoints_valid_through_;
   for (std::size_t offset = 0; offset < result.checkpoint_states.size(); ++offset) {
     const std::size_t idx = result.first_checkpoint_index + offset;

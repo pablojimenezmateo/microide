@@ -35,6 +35,10 @@ class HighlightPrefetchService {
   }
 
   void RequestCheckpoints(HighlightCheckpointRequest request);
+  [[nodiscard]] bool CheckpointsInFlight(const void* viewport, std::uint64_t content_revision,
+                                         std::uint64_t syntax_revision) const {
+    return checkpoints_in_flight_ == CheckpointKey{viewport, content_revision, syntax_revision};
+  }
 
   void PrewarmDefinition(std::uint32_t definition_id);
 
@@ -48,6 +52,13 @@ class HighlightPrefetchService {
   void Shutdown();
 
  private:
+  struct CheckpointKey {
+    const void* viewport = nullptr;
+    std::uint64_t content_revision = 0;
+    std::uint64_t syntax_revision = 0;
+    bool operator==(const CheckpointKey&) const = default;
+  };
+  std::optional<CheckpointKey> checkpoints_in_flight_;
   std::optional<WindowKey> last_admitted_;
   template <typename RequestT, typename ResultT, typename Compute>
   void PostLatestAndCollect(const char* key_prefix, RequestT request, Compute compute,
