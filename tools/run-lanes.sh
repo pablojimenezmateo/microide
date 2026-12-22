@@ -19,7 +19,7 @@ usage() { sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
 COMMIT="$1" REASON="$2"
 shift 2
 LANES=("$@")
-(( ${#LANES[@]} )) || LANES=(tests clang-build mobile-tests ubsan asan tsan perf-tests qa qa-remote android-build)
+(( ${#LANES[@]} )) || LANES=(tests clang-build mobile-tests asan tsan perf-tests qa qa-remote android-build)
 
 MAIN="$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")"
 WORKTREE="$MAIN/build/wt-lanes"

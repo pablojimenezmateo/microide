@@ -48,7 +48,7 @@ rerunning:
 tools/run-checks.sh tests        # -> /tmp/microide-tests.log
 tools/run-checks.sh perf-tests   # allocation-counting assertions armed
 tools/run-checks.sh coverage     # line coverage + per-area floors
-tools/run-checks.sh asan         # also: ubsan, tsan
+tools/run-checks.sh asan         # address and undefined behavior; also: tsan
 tools/run-checks.sh fuzz         # build + smoke the 12 fuzz targets
 tools/run-checks.sh clang-build  # whole tree, clang, warnings-as-errors
 tools/run-checks.sh perf-canary  # proves the perf gate can still fail

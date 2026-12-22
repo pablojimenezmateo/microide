@@ -31,8 +31,7 @@ can be read back without rerunning — prefer this for full suite and sanitizer 
 
 ```bash
 tools/run-checks.sh tests   # -> /tmp/microide-tests.log
-tools/run-checks.sh asan    # -> /tmp/microide-asan.log
-tools/run-checks.sh ubsan   # -> /tmp/microide-ubsan.log
+tools/run-checks.sh asan    # -> /tmp/microide-asan.log (address and undefined behavior)
 tools/run-checks.sh tsan    # -> /tmp/microide-tsan.log
 tools/run-checks.sh perf-tests  # -> /tmp/microide-perf-tests.log (allocation counting armed)
 tools/run-checks.sh perf-canary # -> /tmp/microide-perf-canary.log (proves the perf gate can fail)
@@ -69,7 +68,6 @@ Sanitizer and fuzzing commands:
 
 ```bash
 cmake --preset microide-asan && cmake --build build/microide-asan -j8 && ctest --test-dir build/microide-asan --output-on-failure
-cmake --preset microide-ubsan && cmake --build build/microide-ubsan -j8 && ctest --test-dir build/microide-ubsan --output-on-failure
 cmake --preset microide-tsan && cmake --build build/microide-tsan -j8
 # No sudo: setarch -R clears ASLR for this process only. `sudo sysctl
 # vm.mmap_rnd_bits=28` is the machine-wide fallback if personality() is blocked.

@@ -6,14 +6,14 @@
 #
 # Usage:
 #   tools/run-checks.sh tests   # plain Debug build + ctest     -> /tmp/microide-tests.log
-#   tools/run-checks.sh asan    # AddressSanitizer build + ctest -> /tmp/microide-asan.log
-#   tools/run-checks.sh ubsan   # UndefinedBehavior build + ctest-> /tmp/microide-ubsan.log
+#   tools/run-checks.sh asan    # Address + UndefinedBehavior build + ctest -> /tmp/microide-asan.log
+#   tools/run-checks.sh ubsan   # UndefinedBehavior alone (the soak's build) -> /tmp/microide-ubsan.log
 #   tools/run-checks.sh tsan    # ThreadSanitizer build + ctest  -> /tmp/microide-tsan.log
 #   tools/run-checks.sh perf-tests # tests with allocation counting -> /tmp/microide-perf-tests.log
 #   tools/run-checks.sh perf-gate  # full gate + dated drift record -> /tmp/microide-perf-gate.log
 #   tools/run-checks.sh hardened # _GLIBCXX_ASSERTIONS build + ctest -> /tmp/microide-hardened.log
 #   tools/run-checks.sh tidy     # clang-tidy use-after-move / unchecked-optional over src/ -> /tmp/microide-tidy.log
-#   tools/run-checks.sh all     # tests, asan, ubsan, tsan in sequence
+#   tools/run-checks.sh all     # tests, clang-build, perf-canary, hardened, tidy, asan, tsan in sequence
 #
 # The full console output (build + test) is copied to the log file (log_tee); the script's
 # exit status is the real status of the underlying command (via PIPESTATUS), so
@@ -208,7 +208,26 @@ check_tests() {
   return $rc
 }
 
-# $1 = sanitizer name (asan|ubsan|tsan)
+# Both kinds of bug end a process of the asan build and leave a report in the files
+# check_sanitizer reads. Without this a runtime that writes elsewhere turns the lane
+# green over the bugs of every process the tests start.
+sanitizers_report() {
+  local flags probe="$TMPDIR/sanitizer-probe" kind
+  flags="$(sed -n 's/^CMAKE_\(CXX\|EXE_LINKER\)_FLAGS:[A-Z]*=//p' build/microide-asan/CMakeCache.txt | tr '\n' ' ')"
+  # shellcheck disable=SC2086
+  c++ $flags -o "$probe" tests/fixtures/sanitizer_probe.cpp || return 1
+  for kind in address undefined; do
+    if "$probe" "$kind" >/dev/null 2>&1 || ! grep -qsE "ERROR: AddressSanitizer|runtime error:" "$MICROIDE_LOG_DIR"/microide-{asan,ubsan}-rt.*; then
+      echo "run-checks: asan: a seeded $kind bug left no report; the lane would prove nothing"
+      return 1
+    fi
+    rm -f "$MICROIDE_LOG_DIR"/microide-{asan,ubsan}-rt.*
+  done
+  echo "run-checks: asan: seeded address and undefined bugs are reported"
+}
+export -f sanitizers_report
+
+# $1 = sanitizer name (asan, which also finds undefined behavior | ubsan | tsan)
 check_sanitizer() {
   local san="$1"
   local preset="microide-${san}"
@@ -252,9 +271,13 @@ check_sanitizer() {
     export MICROIDE_TEST_SSHD
   fi
 
+  local prove=true
+  [[ "$san" == "asan" ]] && prove=sanitizers_report
+
   run_logged "$log" bash -c '
     set -e
     locked_build '"$build_dir"' bash -c "cmake --preset '"$preset"' '"$bridge"' && cmake --build '"$build_dir"' -j'"$JOBS"'"
+    '"$prove"'
     '"$test_prefix"'ctest --test-dir '"$build_dir"' --output-on-failure -j'"$CTEST_SAN_JOBS"'
   '
   local rc=$?
@@ -264,7 +287,7 @@ check_sanitizer() {
   # never sees it. Fold every per-pid report into the main log so a single file
   # has the full failure, then clean the scratch files up.
   shopt -s nullglob
-  local rt_files=("${LOG_DIR}"/microide-"${san}"-rt.*)
+  local rt_files=("${LOG_DIR}"/microide-{asan,ubsan,tsan}-rt.*)
   if (( ${#rt_files[@]} )); then
     {
       echo
@@ -1075,7 +1098,7 @@ main() {
       local overall=0
       check_tests            || overall=1
       # Before the sanitizers, which are the expensive part: a warning or a
-      # clang-only compile break should surface in minutes, not after three
+      # clang-only compile break should surface in minutes, not after the
       # sanitizer builds.
       check_clang_build      || overall=1
       check_perf_canary      || overall=1
@@ -1084,7 +1107,6 @@ main() {
       check_hardened         || overall=1
       check_tidy             || overall=1
       check_sanitizer asan   || overall=1
-      check_sanitizer ubsan  || overall=1
       check_sanitizer tsan   || overall=1
       echo "run-checks: all finished (overall exit $overall)"
       return $overall

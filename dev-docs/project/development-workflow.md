@@ -73,8 +73,7 @@ file under `/tmp` so results can be read back without rerunning:
 
 ```bash
 tools/run-checks.sh tests   # -> /tmp/microide-tests.log
-tools/run-checks.sh asan    # -> /tmp/microide-asan.log  (with the phone's bridge: microide_mobile_tests too)
-tools/run-checks.sh ubsan   # -> /tmp/microide-ubsan.log
+tools/run-checks.sh asan    # -> /tmp/microide-asan.log  (address and undefined behavior; the phone's bridge too: microide_mobile_tests)
 tools/run-checks.sh tsan    # -> /tmp/microide-tsan.log  (no sudo needed; see below; bridge as asan)
 tools/run-checks.sh perf-tests  # -> /tmp/microide-perf-tests.log (allocation counting armed)
 tools/run-checks.sh perf-canary # -> /tmp/microide-perf-canary.log (proves the perf gate can fail)
@@ -146,7 +145,6 @@ Sanitizer and fuzz workflows expected for risky changes:
 
 ```bash
 cmake --preset microide-asan && cmake --build build/microide-asan -j8 && LSAN_OPTIONS=suppressions=$PWD/tests/lsan.supp ctest --test-dir build/microide-asan --output-on-failure
-cmake --preset microide-ubsan && cmake --build build/microide-ubsan -j8 && ctest --test-dir build/microide-ubsan --output-on-failure
 cmake --preset microide-tsan && cmake --build build/microide-tsan -j8
 # LSan reads tests/lsan.supp (system-library leaks only); run-checks.sh fails a lane on ANY
 # sanitizer report in its log, including one from a spawned microide-server.

@@ -8,15 +8,19 @@ the documented debt queue instead of relying on ad hoc local runs.
 ## Requirements
 ### Requirement: Sanitizer Build Variants And CI Coverage
 
-The repository SHALL ship CMake presets for ASAN, UBSAN, and TSAN sanitizer builds, and CI SHALL run `microide_tests` under each preset on every merge candidate.
+The repository SHALL ship a CMake preset that checks addresses and undefined behavior in one build (ASAN and UBSAN) and one that checks threads (TSAN), and CI SHALL run `microide_tests` under each on every merge candidate.
 
 #### Scenario: Sanitizer presets exist
 - **WHEN** a developer configures the project
-- **THEN** the presets `microide-asan`, `microide-ubsan`, and `microide-tsan` SHALL be available, and each SHALL flip the appropriate `-fsanitize=` and link flags without requiring manual flag composition
+- **THEN** the presets `microide-asan` (ASAN and UBSAN) and `microide-tsan` SHALL be available, and each SHALL flip the appropriate `-fsanitize=` and link flags without requiring manual flag composition
 
-#### Scenario: CI runs all three sanitizers
+#### Scenario: CI runs every sanitizer
 - **WHEN** a CI build executes
-- **THEN** three matrix entries SHALL run `microide_tests` under ASAN, UBSAN, and TSAN respectively, and SHALL fail the merge if any sanitizer reports an error
+- **THEN** two matrix entries SHALL run `microide_tests`, one under ASAN and UBSAN together and one under TSAN, and SHALL fail the merge if any sanitizer reports an error
+
+#### Scenario: The combined lane proves both checks report
+- **WHEN** the `asan` lane has built, before it runs the tests
+- **THEN** it SHALL run a seeded address bug and a seeded undefined behavior bug built with the preset's flags, and SHALL fail if either leaves no report in the log directory
 
 #### Scenario: TSAN catches the LspClient race
 - **WHEN** the TSAN CI variant runs the workspace test suite

@@ -1806,7 +1806,7 @@ with the GCC macro alone is reached only in its GCC form.
 
 | guard | where | branch | reached by |
 |---|---|---|---|
-| `kWaitTimeoutScale` / `IsSanitizerBuild()` (x4 deadlines) | `tests/TestSupport.cpp` | sanitizer | `asan`, `ubsan`, `tsan` (CMake defines `MICROIDE_TEST_SANITIZER_BUILD` for any `-fsanitize=`) |
+| `kWaitTimeoutScale` / `IsSanitizerBuild()` (x4 deadlines) | `tests/TestSupport.cpp` | sanitizer | `asan`, `tsan` (CMake defines `MICROIDE_TEST_SANITIZER_BUILD` for any `-fsanitize=`) |
 | | | plain | `tests`, `hardened`, `clang-build`, coverage |
 | `TimingWindow::Trustworthy()` | `tests/TestSupport.cpp`, used by `RemoteFrameTransportTests` | untrusted (sanitizer, oversubscribed or starved) | every sanitizer lane; any loaded run |
 | | | trusted: the timing assertion runs | `tests` on an idle machine only -- a lane run beside six others skips it |
