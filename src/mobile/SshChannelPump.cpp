@@ -86,7 +86,7 @@ int OnLocalReadable(socket_t fd, int, void* userdata) {
 
 int OnWake(socket_t fd, int, void*) {
   std::uint64_t count = 0;
-  (void)::read(fd, &count, sizeof count);
+  (void)!::read(fd, &count, sizeof count);
   return 0;
 }
 
@@ -147,7 +147,7 @@ void StopPump(ChannelPump& pump) {
   pump.stop = true;
   if (pump.wake.IsValid()) {
     const std::uint64_t one = 1;
-    (void)::write(pump.wake.Get(), &one, sizeof one);
+    (void)!::write(pump.wake.Get(), &one, sizeof one);
   }
   if (pump.local_fd >= 0) {
     ::shutdown(pump.local_fd, SHUT_RDWR);
