@@ -2837,7 +2837,7 @@ void TestWorkspaceShellTerminalFindFollowsTheScreenAProgramShows() {
   Expect(find.matches().size() == 30, "leaving the program brings the history's matches back");
 }
 
-void TestWorkspaceShellTerminalFindForgetsTheLinesOfAResetTerminal() {
+void TestWorkspaceShellTerminalFindFollowsAResetAndAnErasedHistory() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::EnsureTerminalTab(shell);
   auto& session = WorkspaceShellTestAccess::ActiveTerminalSession(shell);
@@ -2848,7 +2848,12 @@ void TestWorkspaceShellTerminalFindForgetsTheLinesOfAResetTerminal() {
   TerminalSessionTestAccess::AppendOutput(session, "\x1b" "c");
   AppendNeedles(session, 100, 2);
   WorkspaceShellTestAccess::RefreshTerminalFind(shell);
-  Expect(find.matches().size() == 2, "only the lines written after the reset should match");
+  Expect(find.matches().size() == 29, "a reset clears the four rows of the screen and keeps the history");
+
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b[H\x1b[2J\x1b[3J");
+  AppendNeedles(session, 200, 2);
+  WorkspaceShellTestAccess::RefreshTerminalFind(shell);
+  Expect(find.matches().size() == 2, "only the lines written after the history was erased should match");
 }
 
 void TestWorkspaceShellTerminalFindRescansTheLinesATallerScreenCanChange() {
@@ -4176,8 +4181,8 @@ void RegisterWorkspaceShellTerminalTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellTerminalFindKeepsItsSelectionWhileOldLinesAreTrimmed);
   AddTest(tests, "WorkspaceShell/TerminalFindFollowsTheScreenAProgramShows",
           TestWorkspaceShellTerminalFindFollowsTheScreenAProgramShows);
-  AddTest(tests, "WorkspaceShell/TerminalFindForgetsTheLinesOfAResetTerminal",
-          TestWorkspaceShellTerminalFindForgetsTheLinesOfAResetTerminal);
+  AddTest(tests, "WorkspaceShell/TerminalFindFollowsAResetAndAnErasedHistory",
+          TestWorkspaceShellTerminalFindFollowsAResetAndAnErasedHistory);
   AddTest(tests, "WorkspaceShell/TerminalFindRescansTheLinesATallerScreenCanChange",
           TestWorkspaceShellTerminalFindRescansTheLinesATallerScreenCanChange);
   AddTest(tests, "WorkspaceShell/TerminalFindClipboardShortcutsTargetTheQuery",
