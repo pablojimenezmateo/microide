@@ -298,6 +298,26 @@ void TestAMasterWhoseLinkDiedIsReplaced() {
          "the reconnect replaced the master instead of hanging on it");
 }
 
+void TestAMasterThatBreaksAfterItsProbeIsReplaced() {
+  FakeHost host;
+  StateLog log;
+  RemoteHostSession session(host.Config(), log.Listener());
+  session.Connect();
+  Expect(WaitForState(session, State::Ready), "ready: " + log.Error());
+  session.Disconnect();
+  Expect(WaitForState(session, State::Disconnected), "disconnected on request");
+
+  const std::string breaks = session.control_path().string() + ".breaks";
+  Touch(breaks);
+  session.Connect();
+  Expect(WaitUntil([&] { return session.status().state == State::Ready || !log.Error().empty(); },
+                   std::chrono::seconds(20), std::chrono::milliseconds(5)),
+         "the reconnect ends");
+  Expect(!std::filesystem::exists(breaks), "the master broke under the reconnect");
+  Expect(session.status().state == State::Ready,
+         "a reconnect the user asked for opens a new master instead of giving up: " + log.Error());
+}
+
 int FakeMasterPid(const std::filesystem::path& control) {
   return util::ParseInt(util::TrimAsciiWhitespaceView(util::ReadTextFile(control.string() + ".master-pid").value_or(std::string())))
       .value_or(0);
@@ -640,6 +660,8 @@ void RegisterRemoteHostSessionTests(std::vector<TestCase>& tests) {
           TestHostTargetsAreValidatedBeforeAnythingRuns);
   AddTest(tests, "RemoteHostSession/SshConfigHostsFollowsIncludesAndSkipsPatterns",
           TestSshConfigHostsFollowsIncludesAndSkipsPatterns);
+  AddTest(tests, "RemoteHostSession/AMasterThatBreaksAfterItsProbeIsReplaced",
+          TestAMasterThatBreaksAfterItsProbeIsReplaced);
   AddTest(tests, "RemoteHostSession/SocketDirAndBackfillBoundReachTheServer",
           TestSocketDirAndBackfillBoundReachTheServer);
   AddTest(tests, "RemoteHostSession/InstallPicksTheBinaryForTheHostsArchitecture",

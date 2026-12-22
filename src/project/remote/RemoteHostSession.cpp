@@ -693,6 +693,12 @@ bool RemoteHostSession::Attempt(bool reconnecting) {
   bool incompatible = false;
   std::string error;
   std::shared_ptr<RemoteServerClient> client = StartServer(&not_installed, &incompatible, &error);
+  if (client == nullptr && !not_installed && !incompatible && !MasterAlive()) {
+    if (!EnsureMaster(reconnecting)) {
+      return false;
+    }
+    client = StartServer(&not_installed, &incompatible, &error);
+  }
   if (client == nullptr && config_.server_command.empty() && (not_installed || incompatible)) {
     if (!config_.install || !config_.server_binary) {
       Report(State::Disconnected, {},

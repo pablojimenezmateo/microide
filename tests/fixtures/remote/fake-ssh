@@ -14,6 +14,9 @@
 # check` still passes and `ControlMaster=auto` still reuses it, but a command
 # through it hangs. `-O exit` closes the master, dead or not.
 #
+# A file "$ctl.breaks" makes the master one that ends under the next command that is
+# not the probe (`true`): the command fails as OpenSSH's does, and no master is left.
+#
 # A master brought up here is a process (its pid in "$ctl.master-pid", "-S $ctl"
 # in its argv) that lives while "$ctl" and the host's home exist, and `-O check` reports its pid as
 # OpenSSH does. A file "$ctl.hung" freezes it while it lives (a SIGSTOPped
@@ -71,12 +74,7 @@ fi
 if [ "$op" = forward ] || [ "$op" = cancel ]; then
   [ -e "$ctl" ] || { echo "Control socket connect($ctl): No such file or directory" >&2; exit 255; }
   touch "$ctl.forwards"
-  if [ "$op" = exit ]; then
-  [ -e "$ctl" ] || exit 255
-  rm -f "$ctl" "$ctl.dead" "$ctl.forwards"
-  exit 0
-fi
-if [ "$op" = forward ]; then
+  if [ "$op" = forward ]; then
     grep -qxF "$spec" "$ctl.forwards" || echo "$spec" >> "$ctl.forwards"
   else
     grep -vxF "$spec" "$ctl.forwards" > "$ctl.forwards.tmp"
@@ -109,6 +107,11 @@ fi
 [ "$alive" = yes ] || { echo "ssh: no master at $ctl" >&2; exit 255; }
 [ "$hung" = yes ] && exec sleep 600
 [ -e "$ctl.dead" ] && exec sleep 600
+if [ -e "$ctl.breaks" ] && [ "$*" != true ]; then
+  rm -f "$ctl" "$ctl.breaks" "$ctl.forwards" "$ctl.master-pid"
+  echo "mux_client_request_session: read from master failed: Broken pipe" >&2
+  exit 255
+fi
 HOME="$FAKE_SSH_HOME"
 export HOME
 # sshd starts a session with an environment of its own: nothing of the client's
