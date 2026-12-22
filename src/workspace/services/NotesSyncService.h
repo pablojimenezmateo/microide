@@ -32,6 +32,8 @@ inline constexpr std::string_view kNotesSyncUnreadableKey = "notes-sync:unreadab
 inline constexpr std::string_view kNotesSyncCopyKeyPrefix = "notes-sync:copy:";
 inline constexpr std::string_view kNotesSyncRowId = "notes-sync:status";
 
+struct NotesSyncServiceTestAccess;
+
 class NotesSyncService {
  public:
   using Link = project::remote::NotesSyncLink;
@@ -97,6 +99,8 @@ class NotesSyncService {
   void Seen(const std::filesystem::path& note);
 
  private:
+  friend struct NotesSyncServiceTestAccess;
+
   struct Relay {
     std::mutex mutex;
     std::function<void(std::function<void()> on_shell_thread)> post;

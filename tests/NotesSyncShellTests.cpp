@@ -37,7 +37,25 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
+
+namespace microide::workspace {
+
+struct NotesSyncServiceTestAccess {
+  static void HoldSaves(NotesSyncService& sync) {
+    sync.operations_.link_config = [make = std::move(sync.operations_.link_config)](
+                                       const project::remote::RemoteHostTarget& hub) {
+      std::optional<NotesSyncService::Link::Config> config = make(hub);
+      if (config.has_value()) {
+        config->push_delay = std::chrono::hours(1);
+      }
+      return config;
+    };
+  }
+};
+
+}
 
 namespace microide::tests {
 namespace {
@@ -149,6 +167,10 @@ struct SyncFixture {
     Settle();
   }
   void Link() { SetHub("dev@" + hub_name); }
+  void LinkHoldingSaves() {
+    workspace::NotesSyncServiceTestAccess::HoldSaves(Sync());
+    Link();
+  }
 
   void Settle() { SettleFlow(flow); }
   bool Reaches(State state, std::chrono::milliseconds timeout = 30s) { return FlowReaches(flow, state, timeout); }
@@ -513,12 +535,14 @@ void TestAFailedFirstConnectIsRetried() {
 
 void TestASaveWaitsUntilTheWindowLosesFocus() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
-  fixture.Link();
+  fixture.LinkHoldingSaves();
   Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
   Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); }), "plan is on the hub");
   fixture.EditAndSave(fixture.Notes() / "plan.md", "edited ");
-  std::this_thread::sleep_for(1s);
-  fixture.Settle();
+  Expect(fixture.Eventually([&] { return fixture.Sync().WaitingChanges().size() == 1; }), "the save is waiting");
+  WriteFile(fixture.hub / "from-hub.md", "hub\n");
+  Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.Notes() / "from-hub.md"); }),
+         "the link pulls a change of the hub meanwhile");
   Expect(ReadFile(fixture.hub / "plan.md") == "plan\n", "the save waits for the push delay");
   Expect(SendWindowFocus(fixture.flow.shell, false), "the window loses focus");
   Expect(fixture.Eventually([&] { return ReadFile(fixture.hub / "plan.md") == "edited plan\n"; }, 10s),
@@ -530,7 +554,7 @@ void TestTheWaitingNotesAreNamedAsTheLineCountsThem() {
     WriteFile(notes / "plan.md", "plan\n");
     WriteFile(notes / "Work" / "todo.md", "todo\n");
   });
-  fixture.Link();
+  fixture.LinkHoldingSaves();
   Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
   Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "Work" / "todo.md"); }), "todo is on the hub");
   fixture.EditAndSave(fixture.Notes() / "Work" / "todo.md", "edited ");
@@ -1291,7 +1315,7 @@ void TestSyncKeepsNoWatchOfItsOwn() {
 
 void TestQuittingPushesWhatWaits() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
-  fixture.Link();
+  fixture.LinkHoldingSaves();
   Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
   Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); }), "plan is on the hub");
   fixture.EditAndSave(fixture.Notes() / "plan.md", "edited ");

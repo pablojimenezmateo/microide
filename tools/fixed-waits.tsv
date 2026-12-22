@@ -9,7 +9,7 @@ tests/MobileSshTests.cpp	3
 tests/MobileTerminalTests.cpp	1
 tests/NotesPlaceWatchTests.cpp	2
 tests/NotesSyncLinkTests.cpp	5
-tests/NotesSyncShellTests.cpp	3
+tests/NotesSyncShellTests.cpp	2
 tests/PersistedRecordWriteQueueTests.cpp	1
 tests/QaFlowRegressionTests.cpp	1
 tests/RemoteFrameTransportTests.cpp	2
