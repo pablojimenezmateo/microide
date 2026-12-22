@@ -142,8 +142,8 @@ class NotesSyncLink {
    public:
     explicit Gate(NotesSyncLink& link) : link_(link) {}
     [[nodiscard]] Result WriteText(const std::filesystem::path& path, std::string_view text,
-                                   Signature signature = Signature::Skip,
-                                   util::WriteTarget target = util::WriteTarget::Replace) override;
+                                   const WriteExpectation& expect,
+                                   Signature signature = Signature::Skip) override;
     [[nodiscard]] TreeResult ApplyTreeOps(std::span<const TreeOp> ops) override;
     void DisposeStaged(std::span<const std::filesystem::path> staged) override;
 

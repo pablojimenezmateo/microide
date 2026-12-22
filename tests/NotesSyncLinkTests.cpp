@@ -127,7 +127,7 @@ void TestASaveWaitsForThePushDelay() {
   machine.Start(machine.Config());
   Expect(machine.Reaches(NotesSyncLink::State::Synced), "the link reaches Synced");
   const auto saved = std::chrono::steady_clock::now();
-  Expect(machine.link->gate().WriteText(machine.notes / "draft.md", "draft\n").ok, "the save lands");
+  Expect(machine.link->gate().WriteText(machine.notes / "draft.md", "draft\n", project::WriteExpectation::Anything()).ok, "the save lands");
   Expect(WaitUntil([&]() { return std::filesystem::exists(machine.hub / "draft.md"); }, 10s),
          "the save reaches the hub");
   Expect(std::chrono::steady_clock::now() - saved >= 300ms, "not before the push delay");
@@ -141,7 +141,7 @@ void TestPushingWaitingSavesSkipsTheDelay() {
   config.push_delay = 1h;
   machine.Start(std::move(config));
   Expect(machine.Reaches(NotesSyncLink::State::Synced), "the link reaches Synced");
-  Expect(machine.link->gate().WriteText(machine.notes / "draft.md", "draft\n").ok, "the save lands");
+  Expect(machine.link->gate().WriteText(machine.notes / "draft.md", "draft\n", project::WriteExpectation::Anything()).ok, "the save lands");
   Expect(ReadFile(machine.notes / "draft.md") == "draft\n", "the note is on disk at once");
   Expect(machine.link->status().waiting == 1, "the save waits to be pushed");
   machine.link->PushWaiting();
@@ -212,7 +212,7 @@ void TestQuittingOnADeadLinkKeepsWhatWaits() {
   machine.Start(std::move(dead));
   Expect(machine.Reaches(NotesSyncLink::State::Offline), "an unreachable hub is offline");
   for (const char* name : {"one.md", "two.md", "three.md"}) {
-    Expect(machine.link->gate().WriteText(machine.notes / name, "text\n").ok, "a save lands offline");
+    Expect(machine.link->gate().WriteText(machine.notes / name, "text\n", project::WriteExpectation::Anything()).ok, "a save lands offline");
   }
   Expect(WaitUntil([&]() { return machine.link->status().waiting == 3; }, 5s),
          [&] { return "three changes wait: " + std::to_string(machine.link->status().waiting); });
@@ -243,7 +243,7 @@ void TestQuittingWithAPushStuckOnASilentHubKeepsToTheBudget() {
   Expect(server > 0, "the hub's server pid is known: " + error);
   const StoppedProcess silent(server);
   const CounterDelta sent(util::PerfCounterId::RemoteFramesSent);
-  Expect(machine.link->gate().WriteText(machine.notes / "late.md", "text\n").ok, "a save lands here");
+  Expect(machine.link->gate().WriteText(machine.notes / "late.md", "text\n", project::WriteExpectation::Anything()).ok, "a save lands here");
   machine.link->PushWaiting();
   Expect(WaitUntil([&]() { return sent() > 0; }, 10s), "the push is on its way");
   machine.link->Quit();
@@ -356,7 +356,7 @@ void TestASecondWindowOnTheSameNotesStartsNoEngineAndWritesNothing() {
   Expect(WaitUntil([&]() { return machine.Refused(); }, 10s),
          [&] { return "the second window is Offline because another syncs: " + machine.link->status().reason; });
   Expect(!machine.link->HubLists("plan.md").has_value(), "it started no engine");
-  Expect(machine.link->gate().WriteText(machine.notes / "draft.md", "draft\n").ok &&
+  Expect(machine.link->gate().WriteText(machine.notes / "draft.md", "draft\n", project::WriteExpectation::Anything()).ok &&
              ReadFile(machine.notes / "draft.md") == "draft\n",
          "its notes stay usable on disk");
   machine.link->Quit();
@@ -392,7 +392,7 @@ void TestATakeOverWithTheHubUnreachableStillCountsWhatWaits() {
   first_window.reset();
   Expect(WaitUntil([&]() { return !machine.link->status().held; }, 10s), "it takes the lock once the first closes");
   Expect(machine.Reaches(NotesSyncLink::State::Offline), "and is offline, the hub being unreachable");
-  Expect(machine.link->gate().WriteText(machine.notes / "draft.md", "draft\n").ok, "a save lands");
+  Expect(machine.link->gate().WriteText(machine.notes / "draft.md", "draft\n", project::WriteExpectation::Anything()).ok, "a save lands");
   Expect(WaitUntil([&]() { return machine.link->status().waiting == 1; }, 10s),
          [&] { return "its engine counts the save as waiting: " + std::to_string(machine.link->status().waiting); });
 }

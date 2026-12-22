@@ -62,16 +62,12 @@ NotesService::Io NotesService::LocalIo() {
                         std::string_view desired,
                         std::error_code* error) { return notes::StoreAttachment(folder, bytes, desired, error); },
       .discard_attachment = [](const std::filesystem::path& stored) { (void)notes::DiscardAttachment(stored); },
-      .orphaned_attachments =
-          [](const std::filesystem::path& folder, const std::filesystem::path& note,
-             std::span<const notes::OpenNoteText> open_notes) {
-            return notes::OrphanedAttachments(folder, note, open_notes);
-          },
-      .list_note_tree = [](const std::filesystem::path& root,
-                           const std::function<bool()>& stop) { return notes::ListNoteTree(root, stop); },
-      .list_folder_tree = [](const std::filesystem::path& root) { return notes::ListFolderTree(root); },
+      .orphaned_attachments = notes::OrphanedAttachments,
+      .list_note_tree = notes::ListNoteTree,
+      .list_folder_tree = notes::ListFolderTree,
       .read_note = [](const std::filesystem::path& note,
                       std::string& text) { return util::ReadFileForTextSearch(note, text); },
+      .keep_version = notes::KeepVersion,
   };
 }
 
@@ -97,6 +93,7 @@ NotesService::NotesService(project::FileWriteService& writes, project::FileReadS
                                   .read_note = io_.read_note,
                                                                     .changed = [this] { Changed(); }}),
       versions_(writes_, NoteVersions::Inputs{
+                             .keep_version = io_.keep_version,
                              .notify = [this](NotificationService::Tone tone,
                                               std::string message) { Notify(tone, std::move(message)); },
                              .restored_copy = [this](const std::filesystem::path& note,

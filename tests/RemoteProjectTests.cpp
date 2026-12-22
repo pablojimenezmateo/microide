@@ -63,7 +63,7 @@ void TestRemoteProjectOpensAMirrorOverSsh() {
   const project::ProjectLocality locality = project.locality();
   Expect(locality.launcher != nullptr && !locality.launcher->is_local(),
          "its processes run on the host");
-  const auto written = locality.write_gate->WriteText(project.tree() / "main.c", "int x;\n");
+  const auto written = locality.write_gate->WriteText(project.tree() / "main.c", "int x;\n", project::WriteExpectation::Anything());
   Expect(written.ok, "a save through the project's gate lands locally");
   project.engine().Flush();
   Expect(ReadFile(host_root / "main.c") == "int x;\n", "and reaches the host");
@@ -253,7 +253,7 @@ void TestReleasingTheMirrorKeepsASaveASilentHostNeverTook() {
   Expect(server > 0, "the server's pid is known: " + error);
   ::kill(server, SIGSTOP);
   const CounterDelta sent(util::PerfCounterId::RemoteFramesSent);
-  const bool saved = first->locality().write_gate->WriteText(first->tree() / "main.c", "int y;\n").ok;
+  const bool saved = first->locality().write_gate->WriteText(first->tree() / "main.c", "int y;\n", project::WriteExpectation::Anything()).ok;
   const bool pushing = WaitUntil([&] { return sent() > 0; }, std::chrono::seconds(20), std::chrono::milliseconds(10));
   first->ReleaseMirror();
   ::kill(server, SIGCONT);
@@ -299,7 +299,7 @@ void TestAReopenTouchesTheTableOnlyOnceTheOldOwnerLetGo() {
   reopened_config.predecessor = {};
   Expect(reopened->Open(&error), "the same window opens it again at once: " + error);
   lock->Release();
-  Expect(reopened->locality().write_gate->WriteText(reopened->tree() / "main.c", "int y;\n").ok, "a save lands");
+  Expect(reopened->locality().write_gate->WriteText(reopened->tree() / "main.c", "int y;\n", project::WriteExpectation::Anything()).ok, "a save lands");
   Expect(WaitUntil([&] { return reopened->session().status().state == remote::RemoteHostSession::State::Ready; },
                    std::chrono::seconds(20), std::chrono::milliseconds(10)),
          "it is connected");

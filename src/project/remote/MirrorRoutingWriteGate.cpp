@@ -53,9 +53,9 @@ auto MirrorRoutingWriteGate::WithGateFor(const std::filesystem::path& path, cons
 }
 
 FileWriteGate::Result MirrorRoutingWriteGate::WriteText(const std::filesystem::path& path,
-                                                        std::string_view text, Signature signature,
-                                                        util::WriteTarget target) {
-  return WithGateFor(path, [&](FileWriteGate& gate) { return gate.WriteText(path, text, signature, target); });
+                                                        std::string_view text, const WriteExpectation& expect,
+                                                        Signature signature) {
+  return WithGateFor(path, [&](FileWriteGate& gate) { return gate.WriteText(path, text, expect, signature); });
 }
 
 FileWriteGate::TreeResult MirrorRoutingWriteGate::ApplyTreeOps(std::span<const TreeOp> ops) {

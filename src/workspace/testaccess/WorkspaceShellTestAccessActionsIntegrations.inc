@@ -416,6 +416,7 @@
         .RunSettledSaves();
   }
   static bool BeginSaveTab(WorkspaceShell& shell, std::size_t index) { return shell.SaveTab(index, SaveMode::Deferred); }
+  static void CloseTabDuringItsSave(WorkspaceShell& shell, std::size_t index) { shell.CloseTab(index); }
   static int PendingFileWriteCount(const WorkspaceShell& shell) { return shell.file_io_.writes.PendingCount(); }
   static bool BeginSaveThenCloseTab(WorkspaceShell& shell, std::size_t index) {
     EditorTabService& editor_tabs = shell.MakeEditorTabService();

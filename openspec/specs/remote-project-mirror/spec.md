@@ -49,6 +49,10 @@ When the mirror pulls a new version of a file that is open and CLEAN, the buffer
 - **WHEN** the host changes a file the user has unsaved edits in and the user saves
 - **THEN** the save is refused with a message naming the banner, Compare opens `<file> (on disk) ↔ <file> (your changes)`, and Keep my edits followed by a save pushes the buffer so the host holds the user's version and the tab is clean
 
+#### Scenario: The host edit arrives while a save is on its way
+- **WHEN** the user saves, and the host's change to the same file reaches the mirror after the save was checked and before it is written
+- **THEN** the save writes nothing, the banner shows, the buffer keeps the edit unsaved, and the host keeps its version
+
 #### Scenario: Host edit under a dirty tab, user takes the host's
 - **WHEN** the same conflict is answered with Reload
 - **THEN** the buffer holds the host's version, the tab is clean, and the next save pushes normally

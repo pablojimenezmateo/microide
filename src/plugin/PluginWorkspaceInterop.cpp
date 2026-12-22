@@ -171,7 +171,7 @@ int LuaFilesWriteText(lua_State* state, const PluginFsContext& fs, bool* denied)
   lua_pushboolean(
       state,
       fs.WriteGateFor(*path)
-              .WriteText(*path, std::string_view(text, text_length))
+              .WriteText(*path, std::string_view(text, text_length), project::WriteExpectation::Anything())
               .ok
           ? 1
           : 0);

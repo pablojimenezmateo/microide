@@ -6,11 +6,33 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include "util/TextFileIO.h"
 
 namespace microide::project {
+
+class WriteExpectation {
+ public:
+  [[nodiscard]] static WriteExpectation Anything() { return WriteExpectation(Kind::Anything); }
+  [[nodiscard]] static WriteExpectation NoFile() { return WriteExpectation(Kind::NoFile); }
+  [[nodiscard]] static WriteExpectation Seen(std::vector<util::FileSignature> seen);
+
+  [[nodiscard]] util::WriteTarget target() const {
+    return kind_ == Kind::NoFile ? util::WriteTarget::CreateNew : util::WriteTarget::Replace;
+  }
+  [[nodiscard]] std::error_code Check(const std::filesystem::path& path) const;
+
+ private:
+  enum class Kind : std::uint8_t { Anything, NoFile, Seen };
+  explicit WriteExpectation(Kind kind) : kind_(kind) {}
+
+  Kind kind_;
+  std::vector<util::FileSignature> seen_;
+};
+
+[[nodiscard]] std::error_code ChangedUnseenError();
 
 class FileWriteGate {
  public:
@@ -25,9 +47,9 @@ class FileWriteGate {
   virtual ~FileWriteGate() = default;
 
   [[nodiscard]] virtual Result WriteText(const std::filesystem::path& path,
-                           std::string_view text,
-                           Signature signature = Signature::Skip,
-                           util::WriteTarget target = util::WriteTarget::Replace) = 0;
+                                         std::string_view text,
+                                         const WriteExpectation& expect,
+                                         Signature signature = Signature::Skip) = 0;
 
   struct TreeOp {
     enum class Kind : std::uint8_t {
@@ -68,7 +90,7 @@ class FileWriteGate {
 FileWriteGate& LocalFileWriteGate();
 
 FileWriteGate::Result WriteTextLocally(const std::filesystem::path& path, std::string_view text,
-                                       FileWriteGate::Signature signature, util::WriteTarget target,
+                                       const WriteExpectation& expect, FileWriteGate::Signature signature,
                                        const std::filesystem::path& staging);
 
 }

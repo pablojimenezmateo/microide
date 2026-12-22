@@ -209,7 +209,7 @@ bool PlaceReminderFile(FileWriteGate& gate, const std::filesystem::path& file, c
   if (error) {
     return false;
   }
-  return gate.WriteText(file, bytes, FileWriteGate::Signature::Skip, util::WriteTarget::Replace).ok;
+  return gate.WriteText(file, bytes, WriteExpectation::Anything()).ok;
 }
 
 }

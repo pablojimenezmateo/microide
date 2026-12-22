@@ -126,5 +126,5 @@ what changes must prove before merge.
   (`MarkdownViewService::kMaxDocumentBytes`) is never snapshotted, parsed or laid out;
   the view shows one line saying the document is too large. The editor has no single
   large-file threshold to share, so the view declares its own, the size the editor
-  already stops at for whole-content disk checks (`TextViewport::kMaxConfirmBytes`).
+  already stops at for whole-content disk checks (`util::FileSignature::kMaxConfirmBytes`).
   The reading view's scenarios (`markdown_view_*`) measure documents under the cap.

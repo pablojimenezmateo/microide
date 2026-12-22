@@ -301,17 +301,39 @@ std::optional<TextViewport::PreparedSave> TextViewport::PrepareSave(SaveTransfor
       .utf8_bom = document_->utf8_bom,
       .trim_trailing_whitespace = wants_transform && save_trim_trailing_whitespace_,
       .ensure_final_newline = wants_transform && save_ensure_final_newline_,
-      .target = document_->disk_signature.exists ? util::WriteTarget::Replace : util::WriteTarget::CreateNew,
       .content_revision = content_revision(),
       .save_point = document_->undo_history.CaptureSavePoint(),
       .dirty = document_->dirty,
       .disk_signature = document_->disk_signature,
+      .own_write = document_->own_write,
   };
 }
 
 std::string TextViewport::SavedText(const PreparedSave& prepared, const WrittenSave& written) {
   return written.normalized.has_value() ? util::SerializeLines(*written.normalized, prepared.line_ending)
                                         : TextSnapshot{.lines = prepared.snapshot, .line_ending = prepared.line_ending}.Serialize();
+}
+
+void TextViewport::LastOwnWrite::Note(const std::filesystem::path& path, const util::FileSignature& signature) {
+  std::lock_guard lock(mutex_);
+  path_ = path;
+  signature_ = signature;
+}
+
+std::optional<util::FileSignature> TextViewport::LastOwnWrite::To(const std::filesystem::path& path) const {
+  std::lock_guard lock(mutex_);
+  return signature_.exists && path_ == path ? std::optional(signature_) : std::nullopt;
+}
+
+project::WriteExpectation TextViewport::ExpectationOf(const PreparedSave& prepared) {
+  std::vector<util::FileSignature> seen;
+  if (prepared.disk_signature.exists) {
+    seen.push_back(prepared.disk_signature);
+  }
+  if (const std::optional<util::FileSignature> own = prepared.own_write->To(prepared.path)) {
+    seen.push_back(*own);
+  }
+  return seen.empty() ? project::WriteExpectation::NoFile() : project::WriteExpectation::Seen(std::move(seen));
 }
 
 TextViewport::WrittenSave TextViewport::WritePreparedSave(const PreparedSave& prepared,
@@ -334,7 +356,11 @@ TextViewport::WrittenSave TextViewport::WritePreparedSave(const PreparedSave& pr
   written.bytes = text.size();
   written.digest = BufferIoDigest(text);
   TraceSaveWriting(prepared, written);
-  written.result = gate.WriteText(prepared.path, text, project::FileWriteGate::Signature::Capture, prepared.target);
+  written.result =
+      gate.WriteText(prepared.path, text, ExpectationOf(prepared), project::FileWriteGate::Signature::Capture);
+  if (written.result.ok) {
+    prepared.own_write->Note(prepared.path, written.result.signature);
+  }
   return written;
 }
 
@@ -342,7 +368,7 @@ bool TextViewport::ApplyWrittenSave(const PreparedSave& prepared, WrittenSave wr
   if (!IsDocumentOf(prepared)) {
     return false;
   }
-  document_->last_write_failed = !written.result.ok;
+  document_->last_write_failed = !written.result.ok && written.result.error != project::ChangedUnseenError();
   if (!written.result.ok) {
     if (error != nullptr) {
       *error = written.result.error;
@@ -395,23 +421,18 @@ TextViewport::DiskConflict TextViewport::DetectDiskConflict() const {
 }
 
 bool TextViewport::DiskContentUnchanged(const util::FileSignature& current) const {
-  if (current.SameContentAs(document_->disk_signature)) {
-    return true;
+  const bool reads = !current.SameContentAs(document_->disk_signature) && CouldConfirmDiskContent(current);
+  if (reads) {
+    util::AddPerformanceCounter(util::PerfCounterId::ExternalChangeConfirmInlineReads);
   }
-  if (!CouldConfirmDiskContent(current)) {
-    return current.SameStatAs(document_->disk_signature);
-  }
-  util::AddPerformanceCounter(util::PerfCounterId::ExternalChangeConfirmInlineReads);
-  const std::optional<std::string> bytes = util::ReadTextFile(document_->path);
-  if (!bytes.has_value()) {
+  if (!util::DiskHoldsSeenContent(document_->path, current, document_->disk_signature)) {
     return false;
   }
-  return ConfirmDiskContentUnchanged(current, util::QuickContentHash(*bytes));
+  return !reads || ConfirmDiskContentUnchanged(current, document_->disk_signature.content_hash);
 }
 
 bool TextViewport::CouldConfirmDiskContent(const util::FileSignature& current) const {
-  return document_->disk_signature.has_content_hash &&
-         current.size == document_->disk_signature.size && current.size <= kMaxConfirmBytes;
+  return current.ContentCouldConfirm(document_->disk_signature);
 }
 
 bool TextViewport::ConfirmDiskContentUnchanged(const util::FileSignature& current,

@@ -794,7 +794,7 @@ void TestMirrorANameTheHostCannotTakeIsRefused() {
          "the rename is refused, saying why: " + renamed.error_message);
   const std::vector<TreeOp> create = {TreeOp{.kind = TreeOp::Kind::CreateFile, .path = session.Tree("a\\b.txt")}};
   Expect(!gate.ApplyTreeOps(create).ok, "a new file with such a name is refused");
-  Expect(!gate.WriteText(session.Tree("c\\d.txt"), "x\n").ok, "and so is a save to one");
+  Expect(!gate.WriteText(session.Tree("c\\d.txt"), "x\n", project::WriteExpectation::Anything()).ok, "and so is a save to one");
   session.engine->Flush();
   session.Sync();
   Expect(ReadFile(session.host / "docs/a.txt") == "a\n" && ReadFile(session.Tree("docs/a.txt")) == "a\n",
@@ -811,7 +811,7 @@ void TestMirrorASaveThroughAFolderLinkPushesItsRealPath() {
   session.Sync();
   Expect(std::filesystem::is_symlink(session.Tree("d/loop")), "the folder link is a link in the mirror");
   remote::MirrorWriteGate gate(*session.store, *session.engine);
-  Expect(gate.WriteText(session.Tree("d/loop/new.txt"), "through the folder link\n").ok,
+  Expect(gate.WriteText(session.Tree("d/loop/new.txt"), "through the folder link\n", project::WriteExpectation::Anything()).ok,
          "the save through the folder link lands");
   session.engine->Flush();
   Expect(std::filesystem::exists(session.host / "d/new.txt") &&
@@ -844,7 +844,7 @@ void TestMirrorTreeOpsThroughAFolderLinkReachTheHost() {
   };
   const auto applied = gate.ApplyTreeOps(ops);
   Expect(applied.ok, "the ops through the folder link apply locally: " + applied.error_message);
-  Expect(gate.WriteText(session.Tree("d/loop/sub/saved.txt"), "saved\n").ok,
+  Expect(gate.WriteText(session.Tree("d/loop/sub/saved.txt"), "saved\n", project::WriteExpectation::Anything()).ok,
          "a save into the new folder lands");
   session.engine->Flush();
   session.Sync();
@@ -1625,7 +1625,7 @@ void TestMirrorAFileCreatedHereThenDeletedOnTheHostGoesFromTheMirror() {
   session.Connect();
   session.Sync();
   remote::MirrorWriteGate gate(*session.store, *session.engine);
-  Expect(gate.WriteText(session.Tree("d/made-here.txt"), "made in the mirror\n").ok, "a new file is saved");
+  Expect(gate.WriteText(session.Tree("d/made-here.txt"), "made in the mirror\n", project::WriteExpectation::Anything()).ok, "a new file is saved");
   session.engine->Flush();
   Expect(std::filesystem::exists(session.host / "d/made-here.txt"), "the host gets it");
 
@@ -1641,7 +1641,7 @@ void TestMirrorAFileCreatedHereThenDeletedOnTheHostGoesFromTheMirror() {
          "nothing is unsent or blocked: dirty=" + std::to_string(status.dirty) +
              " blocked=" + std::to_string(status.blocked) + " " + status.error);
 
-  Expect(gate.WriteText(session.Tree("d/edited-since.txt"), "first\n").ok, "another new file is saved");
+  Expect(gate.WriteText(session.Tree("d/edited-since.txt"), "first\n", project::WriteExpectation::Anything()).ok, "another new file is saved");
   session.engine->Flush();
   std::filesystem::remove(session.host / "d/edited-since.txt");
   WriteFile(session.Tree("d/edited-since.txt"), "edited here after the push\n");
@@ -1662,8 +1662,8 @@ void TestMirrorASaveThroughALinkPushesTheFileItNames() {
   Expect(std::filesystem::is_symlink(session.Tree("link")) && std::filesystem::is_symlink(session.Tree("dangling")),
          "the in-root links are links in the mirror");
   remote::MirrorWriteGate gate(*session.store, *session.engine);
-  Expect(gate.WriteText(session.Tree("link"), "through the link\n").ok, "the save through the link lands");
-  Expect(gate.WriteText(session.Tree("dangling"), "made by the save\n").ok, "the save through the dangling link lands");
+  Expect(gate.WriteText(session.Tree("link"), "through the link\n", project::WriteExpectation::Anything()).ok, "the save through the link lands");
+  Expect(gate.WriteText(session.Tree("dangling"), "made by the save\n", project::WriteExpectation::Anything()).ok, "the save through the dangling link lands");
   session.engine->Flush();
   Expect(ReadFile(session.host / "target.txt") == "through the link\n",
          "the file the link names reaches the host: " + ReadFile(session.host / "target.txt"));
@@ -1858,7 +1858,7 @@ void TestMirrorAReplacedFileTheHostRenamesAtOnceLeavesTheMirror() {
     }
     session.Sync();
     remote::MirrorWriteGate gate(*session.store, *session.engine);
-    Expect(gate.WriteText(session.Tree("qa-weird/unreadable.txt"), "mine\n").ok, "a new file is saved here");
+    Expect(gate.WriteText(session.Tree("qa-weird/unreadable.txt"), "mine\n", project::WriteExpectation::Anything()).ok, "a new file is saved here");
     session.engine->Flush();
     Expect(session.engine->status().blocked == 1, "the host refuses it: it cannot read its own copy");
     session.engine->ResolveConflict("qa-weird/unreadable.txt", remote::MirrorSyncEngine::Resolution::KeepLocal);
@@ -2706,8 +2706,7 @@ void TestMirrorWriteGateReachesTheHost() {
   session.Sync();
   remote::MirrorWriteGate gate(*session.store, *session.engine);
 
-  const auto saved = gate.WriteText(session.Tree("a.txt"), "saved\n",
-                                    project::FileWriteGate::Signature::Capture);
+  const auto saved = gate.WriteText(session.Tree("a.txt"), "saved\n", project::WriteExpectation::Anything(), project::FileWriteGate::Signature::Capture);
   Expect(saved.ok && saved.signature.exists, "the save lands locally at once, with its signature");
   Expect(ReadFile(session.Tree("a.txt")) == "saved\n", "in the mirror");
   session.engine->Flush();
@@ -2734,7 +2733,7 @@ void TestMirrorWriteGateReachesTheHost() {
   Expect(session.engine->StateOf("moved/b.txt") == ContentState::Current,
          "the renamed file keeps its base under its new name");
 
-  const auto outside = gate.WriteText(session.temp.path() / "elsewhere.txt", "x");
+  const auto outside = gate.WriteText(session.temp.path() / "elsewhere.txt", "x", project::WriteExpectation::Anything());
   Expect(outside.ok && !std::filesystem::exists(session.host / "elsewhere.txt"),
          "a write outside tree/ stays local");
 }
@@ -2770,8 +2769,7 @@ class RecordingGate final : public project::FileWriteGate {
  public:
   std::vector<std::filesystem::path> written;
   std::size_t tree_batches = 0;
-  Result WriteText(const std::filesystem::path& path, std::string_view, Signature,
-                   util::WriteTarget) override {
+  Result WriteText(const std::filesystem::path& path, std::string_view, const project::WriteExpectation&, Signature) override {
     written.push_back(path);
     Result result;
     result.ok = true;
@@ -2797,16 +2795,16 @@ void TestMirrorRoutingSendsAMirrorPathToItsMirrorsGate() {
   router.Register(mirror, outer);
   router.Register(nested, inner);
 
-  Expect(router.WriteText(mirror / "main.c", "x").ok && outer.written == std::vector{mirror / "main.c"},
+  Expect(router.WriteText(mirror / "main.c", "x", project::WriteExpectation::Anything()).ok && outer.written == std::vector{mirror / "main.c"},
          "a mirror file is written through the mirror's gate");
-  Expect(router.WriteText(nested / "a.c", "x").ok && inner.written == std::vector{nested / "a.c"},
+  Expect(router.WriteText(nested / "a.c", "x", project::WriteExpectation::Anything()).ok && inner.written == std::vector{nested / "a.c"},
          "the deepest mirror holding the path wins");
   std::filesystem::create_directories(local.parent_path());
-  Expect(router.WriteText(local, "mine\n").ok && ReadFile(local) == "mine\n" && outer.written.size() == 1,
+  Expect(router.WriteText(local, "mine\n", project::WriteExpectation::Anything()).ok && ReadFile(local) == "mine\n" && outer.written.size() == 1,
          "a path in no mirror is written locally");
   const std::filesystem::path sibling = temp_dir.path() / "remote" / "app-other" / "x";
   std::filesystem::create_directories(sibling.parent_path());
-  Expect(router.WriteText(sibling, "x").ok && ReadFile(sibling) == "x" && outer.written.size() == 1,
+  Expect(router.WriteText(sibling, "x", project::WriteExpectation::Anything()).ok && ReadFile(sibling) == "x" && outer.written.size() == 1,
          "a sibling whose name only starts like the mirror's is not in it");
 
   const project::FileWriteGate::TreeOp into_mirror{
@@ -2816,7 +2814,7 @@ void TestMirrorRoutingSendsAMirrorPathToItsMirrorsGate() {
 
   router.Unregister(mirror)();
   std::filesystem::create_directories(mirror);
-  Expect(router.WriteText(mirror / "main.c", "local").ok && ReadFile(mirror / "main.c") == "local" &&
+  Expect(router.WriteText(mirror / "main.c", "local", project::WriteExpectation::Anything()).ok && ReadFile(mirror / "main.c") == "local" &&
              outer.written.size() == 1,
          "an unregistered mirror is a local path again");
 }
@@ -2825,7 +2823,7 @@ class HeldGate final : public project::FileWriteGate {
  public:
   std::promise<void> entered;
   std::promise<void> let_go;
-  Result WriteText(const std::filesystem::path&, std::string_view, Signature, util::WriteTarget) override {
+  Result WriteText(const std::filesystem::path&, std::string_view, const project::WriteExpectation&, Signature) override {
     entered.set_value();
     let_go.get_future().wait();
     Result result;
@@ -2844,12 +2842,12 @@ void TestMirrorRoutingChangesHandsWithoutWaitingForAWriter() {
   project::remote::MirrorRoutingWriteGate router;
   router.Register(mirror, closing);
   std::future<bool> writer =
-      std::async(std::launch::async, [&] { return router.WriteText(mirror / "main.c", "x").ok; });
+      std::async(std::launch::async, [&] { return router.WriteText(mirror / "main.c", "x", project::WriteExpectation::Anything()).ok; });
   closing.entered.get_future().wait();
 
   project::remote::MirrorRoutingWriteGate::AwaitWriters await_writers = router.Unregister(mirror);
   router.Register(mirror, reopened);
-  const bool new_gate_writes = router.WriteText(mirror / "b.c", "x").ok && reopened.written.size() == 1;
+  const bool new_gate_writes = router.WriteText(mirror / "b.c", "x", project::WriteExpectation::Anything()).ok && reopened.written.size() == 1;
   std::future<void> writers_done = std::async(std::launch::async, std::move(await_writers));
   const bool waited = writers_done.wait_for(std::chrono::milliseconds(200)) == std::future_status::timeout;
   closing.let_go.set_value();

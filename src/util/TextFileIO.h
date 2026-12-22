@@ -74,12 +74,17 @@ struct FileSignature {
     return exists && other.exists && !error && !other.error &&
            mtime_ticks == other.mtime_ticks && size == other.size;
   }
+  static constexpr std::uintmax_t kMaxConfirmBytes = 8u << 20;
+  bool ContentCouldConfirm(const FileSignature& seen) const {
+    return seen.has_content_hash && size == seen.size && size <= kMaxConfirmBytes;
+  }
 };
 
 std::size_t QuickContentHash(std::string_view bytes);
 std::uint64_t QuickContentHashProbe();
 
 FileSignature StatFileSignature(const std::filesystem::path& path);
+bool DiskHoldsSeenContent(const std::filesystem::path& path, const FileSignature& current, const FileSignature& seen);
 
 FileSignature SignatureForKnownContent(const std::filesystem::path& path,
                                        std::string_view bytes);

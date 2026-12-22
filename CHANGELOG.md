@@ -100,6 +100,14 @@ project (see [README](README.md)); versions track meaningful shipped work.
   review it could unmark other changes of the same file.
 - **A change unmarked in a review stays unmarked.** It came back as reviewed when
   an identical change of the file had been marked and then reverted.
+
+- **A save no longer replaces a change that arrived while it was being
+  written.** In a remote project, a change made on the host could reach your
+  copy just after a save had checked the file and before it was written. The
+  save then replaced it, on the host too, without a word. It is now refused,
+  with the "changed on disk" banner, and your text stays in the editor. A
+  replace across the project and a restored note version leave such a file
+  alone too, and say so.
 - **A settings file that cannot be read is no longer replaced by defaults.**
   microide used to start with defaults and then save them over the file, so
   every setting was lost. The same happened to a project's settings, tabs and

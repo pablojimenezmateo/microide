@@ -4028,10 +4028,10 @@ return ide.plugin({
 class RecordingWriteGate final : public microide::project::FileWriteGate {
  public:
   std::vector<std::filesystem::path> writes;
-  Result WriteText(const std::filesystem::path& path, std::string_view text, Signature signature,
-                   microide::util::WriteTarget target) override {
+  Result WriteText(const std::filesystem::path& path, std::string_view text, const microide::project::WriteExpectation& expect,
+                   Signature signature) override {
     writes.push_back(path);
-    return microide::project::LocalFileWriteGate().WriteText(path, text, signature, target);
+    return microide::project::LocalFileWriteGate().WriteText(path, text, expect, signature);
   }
   TreeResult ApplyTreeOps(std::span<const TreeOp> ops) override {
     return microide::project::LocalFileWriteGate().ApplyTreeOps(ops);

@@ -96,9 +96,9 @@ std::vector<std::string> RecordingLocalLauncher::spawns() const {
 
 project::FileWriteGate::Result LoopbackWriteGate::WriteText(const std::filesystem::path& path,
                                                             std::string_view text,
-                                                            Signature signature,
-                                                            util::WriteTarget target) {
-  Result result = project::LocalFileWriteGate().WriteText(path, text, signature, target);
+                                                            const project::WriteExpectation& expect,
+                   Signature signature) {
+  Result result = project::LocalFileWriteGate().WriteText(path, text, expect, signature);
   if (!result.ok) {
     return result;
   }

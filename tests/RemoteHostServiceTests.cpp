@@ -22,7 +22,9 @@
 #include "workspace/services/AssistService.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "workspace/persistence/PersistenceService.h"
+#include "project/remote/MirrorWriteGate.h"
 #include "project/remote/RemoteProject.h"
+#include "support/MirrorSession.h"
 #include "support/RetainedRedraw.h"
 #include "support/JoinArgv.h"
 #include "support/ScopedOpenFileLimit.h"
@@ -2290,7 +2292,7 @@ void TestASaveRightBeforeOrAfterAProjectClosesReachesTheHost() {
   host_gets("int y;\n", "a save of the same size right before the close reaches the host");
 
   WorkspaceShellTestAccess::CloseProject(shell, 0);
-  Expect(project::LocalFileWriteGate().WriteText(mirrored, "int z;\n").ok, "a write lands after the close");
+  Expect(project::LocalFileWriteGate().WriteText(mirrored, "int z;\n", project::WriteExpectation::Anything()).ok, "a write lands after the close");
   Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open), "it reopens again");
   host_gets("int z;\n", "a write of the same size the closed project never saw reaches it too");
   RemoveFakeMaster(target);
@@ -2366,6 +2368,31 @@ void TestClosingAProjectWhoseSshHangsFreesItAtOnce() {
              std::chrono::seconds(30), std::chrono::milliseconds(10)),
          "and it syncs there");
   RemoveFakeMaster(target);
+}
+
+void TestASaveDoesNotReplaceAHostChangeThatArrivedAfterItsCheck() {
+  MirrorSession session;
+  WriteFile(session.host / "a.txt", "one\n");
+  session.Connect();
+  session.Sync();
+  project::remote::MirrorWriteGate gate(*session.store, *session.engine);
+  editor::TextViewport view;
+  Expect(view.OpenFile(session.Tree("a.txt")), "the mirrored file opens");
+  view.InsertText("mine ");
+  Expect(!view.SaveWouldOverwriteUnseenDisk(), "nothing changed under the buffer when the save starts");
+  const std::optional<editor::TextViewport::PreparedSave> prepared = view.PrepareSave();
+  Expect(prepared.has_value(), "the save is prepared");
+
+  WriteFile(session.host / "a.txt", "the agent's version\n");
+  session.Sync();
+  Expect(ReadFile(session.Tree("a.txt")) == "the agent's version\n", "the host's change arrives before the write");
+
+  (void)view.ApplyWrittenSave(*prepared, editor::TextViewport::WritePreparedSave(*prepared, gate));
+  session.Sync();
+  Expect(ReadFile(session.host / "a.txt") == "the agent's version\n",
+         "the host's change is not replaced unseen: '" + ReadFile(session.host / "a.txt") + "'");
+  Expect(view.dirty() && ReadFile(session.Tree("a.txt")) == "the agent's version\n",
+         "the edit stays in the buffer, unsaved");
 }
 
 void TestOpenFolderOnHostEditsTheHostTree() {
@@ -2457,10 +2484,12 @@ void TestOpenFolderOnHostEditsTheHostTree() {
              std::chrono::seconds(20), std::chrono::milliseconds(10)),
          [&] { return "and the edit reaches the host's file: '" + ReadFile(host_root / "main.c") + "'"; });
 
+  DisconnectAndWait(shell, target);
   WriteFile(host_root / "main.c", "// the agent's version\n");
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("// mine\n");
   ExpectSavedLocally(shell, 0, "the second save succeeds locally");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-reconnect " + target), "it reconnects");
   const std::string row_key = "remote.conflict." + (mirror / "main.c").string();
   const auto find_row = [&]() -> const workspace::NotificationService::Notification* {
     for (const auto& row : WorkspaceShellTestAccess::ActiveNotifications(shell)) {
@@ -3255,6 +3284,8 @@ void RegisterRemoteHostServiceTests(std::vector<TestCase>& tests) {
           TestProjectHomeStatusBlockFollowsTheConnection);
   AddTest(tests, "RemoteHostService/RemoveMirrorDimsForAMirrorDeletedOutsideTheEditor",
           TestRemoveMirrorDimsForAMirrorDeletedOutsideTheEditor);
+  AddTest(tests, "RemoteHostService/ASaveDoesNotReplaceAHostChangeThatArrivedAfterItsCheck",
+          TestASaveDoesNotReplaceAHostChangeThatArrivedAfterItsCheck);
   AddTest(tests, "RemoteHostService/ARemoteProjectIsOpenInOneWindowAtATime",
           TestARemoteProjectIsOpenInOneWindowAtATime);
   AddTest(tests, "RemoteHostService/ReopeningAProjectRightAfterClosingItKeepsAnUnsentSave",
