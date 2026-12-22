@@ -51,6 +51,12 @@ class PanelMouseCoordinator {
     std::function<void(const std::string&)> execute_command;
   };
 
+  struct FilePlace {
+    std::filesystem::path path;
+    std::size_t line = 0;
+    std::size_t column = 0;
+  };
+
   PanelMouseCoordinator(ProjectWorkspaceState& state,
                         InteractionState& interaction_state,
                         Services services,
@@ -69,6 +75,29 @@ class PanelMouseCoordinator {
   int ScrollSpanRows(const WorkspaceLayout& layout);
 
  private:
+  struct PanelPress {
+    float x = 0.0f;
+    float y = 0.0f;
+    Uint8 button = 0;
+    Uint8 clicks = 0;
+    bool left() const { return button == SDL_BUTTON_LEFT; }
+  };
+
+  bool GrabTerminalDivider(const PanelPress& press, const WorkspaceLayout& layout);
+  int GrabScrollbar(const ScrollbarGeometry& scrollbar, float y, int max_scroll);
+  bool GrabRowScrollbar(const PanelPress& press, const WorkspaceLayout& layout);
+  const editor::SurfaceContent* ShownPluginSurface() const;
+  bool GrabPluginSurfaceScrollbar(const PanelPress& press, const WorkspaceLayout& layout);
+  void PressPluginSurface(const PanelPress& press, const WorkspaceLayout& layout);
+  bool PressTerminalOtherButton(const PanelPress& press);
+  void PastePrimarySelection();
+  void OpenFileAt(const FilePlace& place);
+  bool OpenTerminalLink(const PanelPress& press);
+  void StartTerminalSelection(TerminalPaneState& pane, const PanelPress& press, const WorkspaceLayout& layout,
+                              bool in_content);
+  void SelectFrom(TerminalPaneState& pane, const PanelPress& press, const terminal::TerminalSelectionPoint& position,
+                  const terminal::TerminalLine* line) const;
+  bool OpenOutputReference(const PanelPress& press, const WorkspaceLayout& layout);
   float PanelPixelsPerScrollRow(const WorkspaceLayout& layout);
   bool HandleMouseCaptureButton(const SDL_Event& event, bool pressed);
   bool ProgramOwnsPointer(const TerminalPaneState& pane) const;

@@ -427,7 +427,7 @@ RuleResult CheckNoStdStoInRenderOrBuilderTus(const std::filesystem::path& repo_r
       continue;
     }
     const std::string name = entry.path().filename().string();
-    if (IsWorkspaceRenderUnitName(name) || name == "RenderViewModelBuilder.cpp" ||
+    if (IsWorkspaceRenderUnitName(name) || name.starts_with("RenderViewModelBuilder") ||
         name == "WorkspaceShellChrome.cpp" || name == "WorkspaceShellHoverPopup.cpp" ||
         name == "WorkspaceShellHoverTargets.cpp" || name == "DebugPaneRender.cpp") {
       targets.push_back(entry.path());

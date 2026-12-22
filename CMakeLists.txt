@@ -805,6 +805,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/render/SingleLineViewMetrics.cpp
   src/workspace/render/KindLetter.cpp
   src/workspace/render/RenderViewModelBuilder.cpp
+  src/workspace/render/RenderViewModelBuilderSettings.cpp
   src/workspace/render/TerminalRowPaint.cpp
   src/workspace/render/WorkspaceShellHoverPopup.cpp
   src/workspace/render/WorkspaceShellHoverTargets.cpp

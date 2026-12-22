@@ -42,6 +42,28 @@ std::optional<std::size_t> BottomPanelLineIndexAtPoint(
                                  panel_layout.scroll.vertical_scroll, y, line_count);
 }
 
+std::optional<PanelMouseCoordinator::FilePlace> PlaceOfFileLink(std::string_view url) {
+  constexpr std::string_view kScheme = "file://";
+  if (!url.starts_with(kScheme)) {
+    return std::nullopt;
+  }
+  url.remove_prefix(kScheme.size());
+  PanelMouseCoordinator::FilePlace place;
+  if (const std::size_t fragment = url.rfind("#L"); fragment != std::string_view::npos) {
+    const std::string_view position = url.substr(fragment + 2);
+    const std::size_t colon = position.find(':');
+    place.line = util::ParseSize(position.substr(0, colon)).value_or(0);
+    if (colon != std::string_view::npos) {
+      place.column = util::ParseSize(position.substr(colon + 1)).value_or(0);
+    }
+    url = url.substr(0, fragment);
+  }
+  place.path = url;
+  std::error_code error;
+  return !url.empty() && std::filesystem::is_regular_file(place.path, error) ? std::optional(std::move(place))
+                                                                             : std::nullopt;
+}
+
 }
 
 PanelMouseCoordinator::PanelMouseCoordinator(ProjectWorkspaceState& state,
@@ -72,264 +94,252 @@ bool PanelMouseCoordinator::HandleResizeButtonDown(const SDL_Event& event,
   return true;
 }
 
-bool PanelMouseCoordinator::HandleButtonDown(const SDL_Event& event,
-                                             const WorkspaceLayout& layout) {
-  if (operations_.bottom_panel_visible() && state_.panel.content == PanelContentKind::Terminal &&
-      Contains(operations_.bottom_panel_content_rect(layout), event.button.x, event.button.y)) {
-    const float x = static_cast<float>(event.button.x);
-    const float y = static_cast<float>(event.button.y);
-    if (event.button.button == SDL_BUTTON_LEFT) {
-      if (const auto divider = services_.terminal_panel.DividerAt(layout, x, y);
-          divider.has_value()) {
-        if (event.button.clicks >= 2) {
-          services_.terminal_panel.ResetActiveTabDivider(divider->boundary);
-          interaction_state_.drag_target = DragTarget::None;
-          return true;
-        }
-        interaction_state_.drag_target = DragTarget::TerminalPaneDivider;
-        interaction_state_.drag_terminal_pane_boundary = static_cast<std::uint8_t>(divider->boundary);
-        state_.surface.focus = FocusTarget::Panel;
-        return true;
-      }
-    }
-    services_.terminal_panel.ActivatePaneAt(layout, x, y);
-  }
-
-  if (event.button.button == SDL_BUTTON_LEFT && operations_.bottom_panel_visible()) {
-    const std::size_t line_count = operations_.bottom_panel_line_count();
-    const auto panel_layout = operations_.compute_bottom_panel_log_layout(layout, line_count);
-    if (panel_layout.scroll.vertical_scrollbar.has_value() &&
-        Contains(panel_layout.scroll.vertical_scrollbar->track, event.button.x, event.button.y)) {
-      interaction_state_.drag_target = DragTarget::BottomPanelScrollbar;
-      interaction_state_.drag_scrollbar_offset =
-          ScrollbarGrabOffset(*panel_layout.scroll.vertical_scrollbar,
-                              static_cast<float>(event.button.y), true);
-      operations_.set_bottom_panel_scroll_row(
-          std::clamp(static_cast<int>(std::lround(
-                         ScrollUnitsForPointer(*panel_layout.scroll.vertical_scrollbar,
-                                              static_cast<float>(event.button.y),
-                                              interaction_state_.drag_scrollbar_offset))),
-                     0, panel_layout.scroll.max_vertical_scroll),
-          line_count, panel_layout.scroll.visible_rows);
-      state_.surface.focus = FocusTarget::Panel;
+bool PanelMouseCoordinator::HandleButtonDown(const SDL_Event& event, const WorkspaceLayout& layout) {
+  const PanelPress press{.x = event.button.x,
+                         .y = event.button.y,
+                         .button = event.button.button,
+                         .clicks = event.button.clicks};
+  const bool visible = operations_.bottom_panel_visible();
+  const bool in_content = visible && Contains(operations_.bottom_panel_content_rect(layout), press.x, press.y);
+  if (in_content && state_.panel.content == PanelContentKind::Terminal) {
+    if (press.left() && GrabTerminalDivider(press, layout)) {
       return true;
     }
+    services_.terminal_panel.ActivatePaneAt(layout, press.x, press.y);
   }
-
-  if (event.button.button == SDL_BUTTON_LEFT && operations_.bottom_panel_visible() &&
-      state_.panel.content == PanelContentKind::PluginSurface) {
-    if (const editor::SurfaceContent* content = operations_.active_plugin_surface();
-        content != nullptr && content->has_body()) {
-      const SDL_FRect body = operations_.bottom_panel_content_rect(layout);
-      if (const auto geometry = MakeVerticalScrollbarGeometry(
-              body, PluginSurfacePreviewContentHeight(*content), body.h,
-              static_cast<float>(state_.panel.surface_scroll_y));
-          geometry.has_value() && Contains(geometry->track, event.button.x, event.button.y)) {
-        interaction_state_.drag_target = DragTarget::BottomPanelScrollbar;
-        interaction_state_.drag_scrollbar_offset =
-            ScrollbarGrabOffset(*geometry, static_cast<float>(event.button.y), true);
-        state_.panel.surface_scroll_y = std::clamp(
-            static_cast<int>(std::lround(
-                ScrollUnitsForPointer(*geometry, static_cast<float>(event.button.y),
-                                      interaction_state_.drag_scrollbar_offset))),
-            0, MaxPluginSurfacePreviewScroll(*content, body.h));
-        state_.surface.focus = FocusTarget::Panel;
-        return true;
-      }
-    }
+  if (visible && press.left() && (GrabRowScrollbar(press, layout) || GrabPluginSurfaceScrollbar(press, layout))) {
+    return true;
   }
-
   if (HandleMouseCaptureButton(event, true)) {
     return true;
   }
-
-  if (!operations_.bottom_panel_visible() ||
-      !Contains(layout.bottom_panel, event.button.x, event.button.y)) {
+  if (!visible || !Contains(layout.bottom_panel, press.x, press.y)) {
     return false;
   }
-
-  if (state_.panel.content == PanelContentKind::Terminal && !state_.terminal_tabs.empty()) {
-    const SDL_FRect panel_content = operations_.bottom_panel_content_rect(layout);
-    if (event.button.button == SDL_BUTTON_RIGHT &&
-        Contains(panel_content, event.button.x, event.button.y)) {
-      state_.surface.focus = FocusTarget::Panel;
-      services_.menus.OpenAnchoredMenu(MenuId::TerminalContext, MakeRect(static_cast<float>(event.button.x), static_cast<float>(event.button.y), 1.0f,
-                   1.0f));
-      return true;
-    }
-    if (event.button.button == SDL_BUTTON_MIDDLE &&
-        Contains(panel_content, event.button.x, event.button.y)) {
-      if (const auto text = services_.terminal_panel.ReadPrimarySelectionText(); text.has_value()) {
-        services_.terminal_panel.ClearTerminalSelection();
-        if (auto* terminal_tab = state_.active_terminal_pane()) {
-          terminal_tab->follow_tail = true;
-          services_.terminal_panel.AppendTerminalPendingInput(*text);
-          terminal_tab->session.PasteText(*text);
-        }
-      }
-      state_.surface.focus = FocusTarget::Panel;
-      return true;
-    }
+  if (!press.left()) {
+    return in_content && PressTerminalOtherButton(press);
   }
-
-  if (event.button.button != SDL_BUTTON_LEFT) {
-    return false;
-  }
-
-  if (operations_.terminal_find_mouse_down &&
-      operations_.terminal_find_mouse_down(static_cast<float>(event.button.x),
-                                           static_cast<float>(event.button.y))) {
+  if (operations_.terminal_find_mouse_down && operations_.terminal_find_mouse_down(press.x, press.y)) {
     state_.surface.focus = FocusTarget::Panel;
     return true;
   }
-
-  if (auto* terminal_tab = ActivePanelTerminalPane()) {
-    const SDL_FRect panel_content = operations_.bottom_panel_content_rect(layout);
-    if (Contains(panel_content, event.button.x, event.button.y)) {
-      if (const auto link = services_.terminal_panel.TerminalLinkAtPoint(static_cast<float>(event.button.x), static_cast<float>(event.button.y));
-          link.has_value()) {
-        const std::string* url = &link->target;
-        if (url->starts_with("file://")) {
-          std::string_view rest(*url);
-          rest.remove_prefix(7);
-          std::size_t line = 0;
-          std::size_t column = 0;
-          if (const std::size_t fragment = rest.rfind("#L"); fragment != std::string_view::npos) {
-            std::string_view position = rest.substr(fragment + 2);
-            rest = rest.substr(0, fragment);
-            const std::size_t colon = position.find(':');
-            line = util::ParseSize(position.substr(0, colon)).value_or(0);
-            if (colon != std::string_view::npos) {
-              column = util::ParseSize(position.substr(colon + 1)).value_or(0);
-            }
-          }
-          const std::filesystem::path path(rest);
-          std::error_code error;
-          if (!path.empty() && std::filesystem::is_regular_file(path, error) && !error) {
-            operations_.open_file(path);
-            if (editor::TextViewport* viewport = operations_.active_editor_viewport();
-                viewport != nullptr && line > 0) {
-              const std::size_t target_line = std::min(line - 1, viewport->line_count() - 1);
-              const std::size_t byte_column =
-                  column > 0 ? util::Utf8ByteOffsetForCodepointCount(
-                                   viewport->lines().LineView(target_line), column - 1)
-                             : 0;
-              viewport->JumpCursorTo(target_line, byte_column);
-            }
-            state_.surface.focus = FocusTarget::Editor;
-            return true;
-          }
-        }
-        if (operations_.open_external_url(*url)) {
-          state_.surface.focus = FocusTarget::Panel;
-          return true;
-        }
-      }
-      const std::size_t line_count = terminal_tab->session.LineCount();
-      const auto panel_layout = operations_.compute_bottom_panel_log_layout(layout, line_count);
-      const std::size_t first_row =
-          static_cast<std::size_t>(std::max(0, panel_layout.scroll.vertical_scroll));
-      const auto terminal_lines = terminal_tab->session.SnapshotLineRange(
-          first_row, static_cast<std::size_t>(std::max(0, panel_layout.scroll.visible_rows)));
-      if (const auto position =
-              operations_.terminal_selection_position_for_point(event.button.x, event.button.y,
-                                                                terminal_lines, first_row);
-          position.has_value()) {
-        const terminal::TerminalLine* line =
-            position->row >= first_row && position->row - first_row < terminal_lines.size()
-                ? &terminal_lines[position->row - first_row]
-                : nullptr;
-        const bool shift = (interaction_state_.key_modifiers & SDL_KMOD_SHIFT) != 0;
-        std::optional<terminal::TerminalSelectionBounds> expanded;
-        if (event.button.clicks >= 2 && line != nullptr) {
-          expanded = event.button.clicks == 2
-                         ? terminal::TerminalWordBoundsAt(*line, position->row, position->column)
-                         : terminal::TerminalLineBoundsAt(*line, position->row);
-        }
-        if (shift && event.button.clicks == 1 && terminal_tab->selection_anchor.has_value() &&
-            line != nullptr && !terminal_tab->session.WantsMouseCapture()) {
-          const terminal::TerminalSelectionEnds ends = terminal::ExtendTerminalSelection(
-              terminal_tab->selection_unit, terminal_tab->selection_origin, *line, *position);
-          terminal_tab->selection_anchor = ends.anchor;
-          terminal_tab->selection_head = ends.head;
-        } else if (expanded.has_value()) {
-          terminal_tab->selection_unit =
-              event.button.clicks == 2 ? terminal::TerminalSelectionUnit::Word : terminal::TerminalSelectionUnit::Line;
-          terminal_tab->selection_origin = *expanded;
-          terminal_tab->selection_anchor = expanded->start;
-          terminal_tab->selection_head = expanded->end;
-        } else {
-          terminal_tab->selection_unit = terminal::TerminalSelectionUnit::Cell;
-          terminal_tab->selection_origin = terminal::TerminalSelectionBounds{.start = *position, .end = *position};
-          terminal_tab->selection_anchor = *position;
-          terminal_tab->selection_head = *position;
-        }
-        terminal_tab->mouse_selecting = true;
-        terminal_tab->follow_tail = false;
-      } else {
-        services_.terminal_panel.ClearTerminalSelection();
-      }
-    } else {
-      services_.terminal_panel.ClearTerminalSelection();
+  if (TerminalPaneState* pane = ActivePanelTerminalPane()) {
+    if (in_content && OpenTerminalLink(press)) {
+      return true;
     }
-    state_.surface.focus = FocusTarget::Panel;
+    StartTerminalSelection(*pane, press, layout, in_content);
   }
-
-  if (state_.panel.content == PanelContentKind::Output) {
-    const auto* output_entries = operations_.output_channel_entries();
-    if (output_entries != nullptr && !output_entries->empty()) {
-      const auto panel_layout =
-          operations_.compute_bottom_panel_log_layout(layout, output_entries->size());
-      if (Contains(panel_layout.content_rect, event.button.x, event.button.y)) {
-        const auto line_index =
-            BottomPanelLineIndexAtPoint(panel_layout, static_cast<float>(event.button.y),
-                                        output_entries->size());
-        if (line_index.has_value() && *line_index < output_entries->size()) {
-          const auto parsed = ParseOutputReference((*output_entries)[*line_index]);
-          if (parsed.has_value()) {
-            std::filesystem::path path = parsed->path;
-            if (path.is_relative() && !state_.root.empty()) {
-              path = state_.root / path;
-            }
-            operations_.open_file(path.lexically_normal());
-            if (editor::TextViewport* viewport = operations_.active_editor_viewport();
-                viewport != nullptr && viewport->line_count() > 0) {
-              const std::size_t line =
-                  std::min(parsed->line > 0 ? parsed->line - 1 : 0, viewport->line_count() - 1);
-              const std::size_t byte_column =
-                  parsed->column > 0
-                      ? util::Utf8ByteOffsetForCodepointCount(viewport->lines().LineView(line),
-                                                              parsed->column - 1)
-                      : 0;
-              viewport->JumpCursorTo(line, byte_column);
-            }
-            state_.surface.focus = FocusTarget::Editor;
-            return true;
-          }
-        }
-      }
-    }
-  }
-
-  if (state_.panel.content == PanelContentKind::PluginSurface) {
-    state_.surface.focus = FocusTarget::Panel;
-    if (const editor::SurfaceContent* content = operations_.active_plugin_surface();
-        content != nullptr && content->has_body()) {
-      const SDL_FRect body = operations_.bottom_panel_content_rect(layout);
-      if (Contains(body, event.button.x, event.button.y)) {
-        if (const editor::SurfaceHitRegion* region = FindPluginSurfacePreviewHitRegion(
-                *content, body, static_cast<float>(state_.panel.surface_scroll_y),
-                static_cast<float>(event.button.x), static_cast<float>(event.button.y))) {
-          operations_.execute_command(region->command);
-        }
-      }
-    }
+  if (state_.panel.content == PanelContentKind::Output && OpenOutputReference(press, layout)) {
     return true;
   }
-
+  if (in_content && state_.panel.content == PanelContentKind::PluginSurface) {
+    PressPluginSurface(press, layout);
+  }
   if (state_.panel.content != PanelContentKind::None) {
     state_.surface.focus = FocusTarget::Panel;
   }
+  return true;
+}
+
+bool PanelMouseCoordinator::GrabTerminalDivider(const PanelPress& press, const WorkspaceLayout& layout) {
+  const auto divider = services_.terminal_panel.DividerAt(layout, press.x, press.y);
+  if (!divider.has_value()) {
+    return false;
+  }
+  if (press.clicks >= 2) {
+    services_.terminal_panel.ResetActiveTabDivider(divider->boundary);
+    interaction_state_.drag_target = DragTarget::None;
+    return true;
+  }
+  interaction_state_.drag_target = DragTarget::TerminalPaneDivider;
+  interaction_state_.drag_terminal_pane_boundary = static_cast<std::uint8_t>(divider->boundary);
+  state_.surface.focus = FocusTarget::Panel;
+  return true;
+}
+
+int PanelMouseCoordinator::GrabScrollbar(const ScrollbarGeometry& scrollbar, float y, int max_scroll) {
+  interaction_state_.drag_target = DragTarget::BottomPanelScrollbar;
+  interaction_state_.drag_scrollbar_offset = ScrollbarGrabOffset(scrollbar, y, true);
+  state_.surface.focus = FocusTarget::Panel;
+  const float units = ScrollUnitsForPointer(scrollbar, y, interaction_state_.drag_scrollbar_offset);
+  return std::clamp(static_cast<int>(std::lround(units)), 0, max_scroll);
+}
+
+bool PanelMouseCoordinator::GrabRowScrollbar(const PanelPress& press, const WorkspaceLayout& layout) {
+  const std::size_t line_count = operations_.bottom_panel_line_count();
+  const auto scroll = operations_.compute_bottom_panel_log_layout(layout, line_count).scroll;
+  if (!scroll.vertical_scrollbar.has_value() || !Contains(scroll.vertical_scrollbar->track, press.x, press.y)) {
+    return false;
+  }
+  operations_.set_bottom_panel_scroll_row(
+      GrabScrollbar(*scroll.vertical_scrollbar, press.y, scroll.max_vertical_scroll), line_count, scroll.visible_rows);
+  return true;
+}
+
+const editor::SurfaceContent* PanelMouseCoordinator::ShownPluginSurface() const {
+  if (state_.panel.content != PanelContentKind::PluginSurface) {
+    return nullptr;
+  }
+  const editor::SurfaceContent* content = operations_.active_plugin_surface();
+  return content != nullptr && content->has_body() ? content : nullptr;
+}
+
+bool PanelMouseCoordinator::GrabPluginSurfaceScrollbar(const PanelPress& press, const WorkspaceLayout& layout) {
+  const editor::SurfaceContent* content = ShownPluginSurface();
+  if (content == nullptr) {
+    return false;
+  }
+  const SDL_FRect body = operations_.bottom_panel_content_rect(layout);
+  const auto scrollbar = MakeVerticalScrollbarGeometry(body, PluginSurfacePreviewContentHeight(*content), body.h,
+                                                       static_cast<float>(state_.panel.surface_scroll_y));
+  if (!scrollbar.has_value() || !Contains(scrollbar->track, press.x, press.y)) {
+    return false;
+  }
+  state_.panel.surface_scroll_y =
+      GrabScrollbar(*scrollbar, press.y, MaxPluginSurfacePreviewScroll(*content, body.h));
+  return true;
+}
+
+void PanelMouseCoordinator::PressPluginSurface(const PanelPress& press, const WorkspaceLayout& layout) {
+  const editor::SurfaceContent* content = ShownPluginSurface();
+  if (content == nullptr) {
+    return;
+  }
+  const editor::SurfaceHitRegion* region =
+      FindPluginSurfacePreviewHitRegion(*content, operations_.bottom_panel_content_rect(layout),
+                                        static_cast<float>(state_.panel.surface_scroll_y), press.x, press.y);
+  if (region != nullptr) {
+    operations_.execute_command(region->command);
+  }
+}
+
+bool PanelMouseCoordinator::PressTerminalOtherButton(const PanelPress& press) {
+  if (state_.panel.content != PanelContentKind::Terminal || state_.terminal_tabs.empty()) {
+    return false;
+  }
+  if (press.button == SDL_BUTTON_RIGHT) {
+    state_.surface.focus = FocusTarget::Panel;
+    services_.menus.OpenAnchoredMenu(MenuId::TerminalContext, MakeRect(press.x, press.y, 1.0f, 1.0f));
+    return true;
+  }
+  if (press.button != SDL_BUTTON_MIDDLE) {
+    return false;
+  }
+  PastePrimarySelection();
+  state_.surface.focus = FocusTarget::Panel;
+  return true;
+}
+
+void PanelMouseCoordinator::PastePrimarySelection() {
+  const auto text = services_.terminal_panel.ReadPrimarySelectionText();
+  if (!text.has_value()) {
+    return;
+  }
+  services_.terminal_panel.ClearTerminalSelection();
+  if (TerminalPaneState* pane = state_.active_terminal_pane()) {
+    pane->follow_tail = true;
+    services_.terminal_panel.AppendTerminalPendingInput(*text);
+    pane->session.PasteText(*text);
+  }
+}
+
+void PanelMouseCoordinator::OpenFileAt(const FilePlace& place) {
+  operations_.open_file(place.path);
+  editor::TextViewport* viewport = operations_.active_editor_viewport();
+  if (viewport != nullptr && place.line > 0 && viewport->line_count() > 0) {
+    const std::size_t line = std::min(place.line, viewport->line_count()) - 1;
+    const std::size_t column =
+        place.column > 0
+            ? util::Utf8ByteOffsetForCodepointCount(viewport->lines().LineView(line), place.column - 1)
+            : 0;
+    viewport->JumpCursorTo(line, column);
+  }
+  state_.surface.focus = FocusTarget::Editor;
+}
+
+bool PanelMouseCoordinator::OpenTerminalLink(const PanelPress& press) {
+  const auto link = services_.terminal_panel.TerminalLinkAtPoint(press.x, press.y);
+  if (!link.has_value()) {
+    return false;
+  }
+  if (const std::optional<FilePlace> place = PlaceOfFileLink(link->target)) {
+    OpenFileAt(*place);
+    return true;
+  }
+  if (!operations_.open_external_url(link->target)) {
+    return false;
+  }
+  state_.surface.focus = FocusTarget::Panel;
+  return true;
+}
+
+void PanelMouseCoordinator::StartTerminalSelection(TerminalPaneState& pane, const PanelPress& press,
+                                                   const WorkspaceLayout& layout, bool in_content) {
+  const auto scroll = operations_.compute_bottom_panel_log_layout(layout, pane.session.LineCount()).scroll;
+  const auto first_row = static_cast<std::size_t>(std::max(0, scroll.vertical_scroll));
+  const std::vector<terminal::TerminalLine> lines =
+      in_content ? pane.session.SnapshotLineRange(first_row, static_cast<std::size_t>(std::max(0, scroll.visible_rows)))
+                 : std::vector<terminal::TerminalLine>{};
+  const auto position = in_content ? operations_.terminal_selection_position_for_point(
+                                         static_cast<int>(press.x), static_cast<int>(press.y), lines, first_row)
+                                   : std::nullopt;
+  if (!position.has_value()) {
+    services_.terminal_panel.ClearTerminalSelection();
+    return;
+  }
+  const bool on_a_line = position->row >= first_row && position->row - first_row < lines.size();
+  SelectFrom(pane, press, *position, on_a_line ? &lines[position->row - first_row] : nullptr);
+  pane.mouse_selecting = true;
+  pane.follow_tail = false;
+}
+
+void PanelMouseCoordinator::SelectFrom(TerminalPaneState& pane, const PanelPress& press,
+                                       const terminal::TerminalSelectionPoint& position,
+                                       const terminal::TerminalLine* line) const {
+  const bool extends = (interaction_state_.key_modifiers & SDL_KMOD_SHIFT) != 0 && press.clicks == 1 &&
+                       pane.selection_anchor.has_value() && !pane.session.WantsMouseCapture();
+  if (extends && line != nullptr) {
+    const terminal::TerminalSelectionEnds ends =
+        terminal::ExtendTerminalSelection(pane.selection_unit, pane.selection_origin, *line, position);
+    pane.selection_anchor = ends.anchor;
+    pane.selection_head = ends.head;
+    return;
+  }
+  pane.selection_unit = terminal::TerminalSelectionUnit::Cell;
+  pane.selection_origin = terminal::TerminalSelectionBounds{.start = position, .end = position};
+  if (press.clicks >= 2 && line != nullptr) {
+    const bool word = press.clicks == 2;
+    const std::optional<terminal::TerminalSelectionBounds> bounds =
+        word ? terminal::TerminalWordBoundsAt(*line, position.row, position.column)
+             : terminal::TerminalLineBoundsAt(*line, position.row);
+    if (bounds.has_value()) {
+      pane.selection_unit = word ? terminal::TerminalSelectionUnit::Word : terminal::TerminalSelectionUnit::Line;
+      pane.selection_origin = *bounds;
+    }
+  }
+  pane.selection_anchor = pane.selection_origin.start;
+  pane.selection_head = pane.selection_origin.end;
+}
+
+bool PanelMouseCoordinator::OpenOutputReference(const PanelPress& press, const WorkspaceLayout& layout) {
+  const std::vector<std::string>* entries = operations_.output_channel_entries();
+  if (entries == nullptr || entries->empty()) {
+    return false;
+  }
+  const auto panel_layout = operations_.compute_bottom_panel_log_layout(layout, entries->size());
+  if (!Contains(panel_layout.content_rect, press.x, press.y)) {
+    return false;
+  }
+  const auto index = BottomPanelLineIndexAtPoint(panel_layout, press.y, entries->size());
+  const auto reference =
+      index.has_value() && *index < entries->size() ? ParseOutputReference((*entries)[*index]) : std::nullopt;
+  if (!reference.has_value()) {
+    return false;
+  }
+  const std::filesystem::path path = reference->path;
+  OpenFileAt({.path = (path.is_relative() ? state_.root / path : path).lexically_normal(),
+              .line = reference->line,
+              .column = reference->column});
   return true;
 }
 
