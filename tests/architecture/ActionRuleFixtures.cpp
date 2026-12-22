@@ -90,6 +90,17 @@ void RunActionIdReachabilityRuleFixtures() {
                 "      return;\n  } }\n");
   Expect(CheckEveryActionIdIsReachable(root).violations.empty(),
          "a producer for one and a case label for the other clears both halves");
+
+  const std::string produced = uses + "void Fix(){ Dispatch(ActionId::Orphan); }\n";
+  WriteFile(root / "src/workspace/Uses.cpp",
+            produced + "constexpr ActionTable<ActionHandler> kHandlers = [] {\n"
+                       "  table.Assign(InProject<Run>, {Id::Padding0,\n                Id::NeverHandled});\n}();\n");
+  Expect(CheckEveryActionIdIsReachable(root).violations.empty(), "a row of a handler table handles its actions");
+  WriteFile(root / "src/workspace/Uses.cpp",
+            produced + "constexpr ActionTable<ActionAvailabilityRule> kRules = [] {\n"
+                       "  table.Assign(Always, {Id::NeverHandled});\n}();\n");
+  Expect(CheckEveryActionIdIsReachable(root).violations.size() == 1,
+         "a row of a table that says when an action may run handles nothing");
 }
 
 }

@@ -34,18 +34,10 @@ class ActionCoordinator {
                                 const std::vector<std::string>& args,
                                 ActionSource source,
                                 std::string* rejection_feedback);
-  DispatchResult ExecuteSidebar(ActionId id,
-                                const std::vector<std::string>& args,
-                                ActionSource source,
-                                std::string* rejection_feedback);
   DispatchResult ExecuteSearch(ActionId id,
                                const std::vector<std::string>& args,
                                ActionSource source,
                                std::string* rejection_feedback);
-  DispatchResult ExecuteTab(ActionId id,
-                            const std::vector<std::string>& args,
-                            ActionSource source,
-                            std::string* rejection_feedback);
   DispatchResult ExecuteEdit(ActionId id,
                              const std::vector<std::string>& args,
                              ActionSource source,
@@ -69,8 +61,7 @@ class ActionCoordinator {
   DispatchResult ExecuteAddCursorAtMatch(ActionId id, const std::vector<std::string>& args, ActionSource source,
                                          std::string* rejection_feedback);
 
-  DispatchResult ExecuteOpen(ActionId id, const std::vector<std::string>& args, ActionSource source,
-                             std::string* rejection_feedback);
+  bool Reject(ActionSource source, std::string feedback);
 
   WorkspaceActionContext& context_;
 };

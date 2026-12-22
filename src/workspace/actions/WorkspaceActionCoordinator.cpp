@@ -1,6 +1,7 @@
 #include "workspace/actions/WorkspaceActionCoordinator.h"
 
 #include "util/PerformanceTrace.h"
+#include "workspace/actions/ActionHandler.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
 
 #include <optional>
@@ -41,6 +42,15 @@ bool ActionCoordinator::Execute(ActionId id,
     }
   }
 
+  for (const auto find_handler : {CompareActionHandler, GitActionHandler, NotesActionHandler, SidebarActionHandler,
+                                  TabActionHandler}) {
+    if (const ActionHandler handler = find_handler(id); handler != nullptr) {
+      ActionOutcome outcome = handler(ActionCall{
+          .id = id, .args = args, .source = source, .context = context_, .coordinator = *this});
+      return outcome.handled() || Reject(source, outcome.TakeRejection());
+    }
+  }
+
   std::string rejection_feedback;
   const auto dispatch_result = [&](DispatchResult result) -> std::optional<bool> {
     switch (result) {
@@ -49,8 +59,7 @@ bool ActionCoordinator::Execute(ActionId id,
       case DispatchResult::Handled:
         return true;
       case DispatchResult::Rejected:
-        context_.NoteActionRejected();
-        return context_.RejectAction(source, std::move(rejection_feedback));
+        return Reject(source, std::move(rejection_feedback));
     }
     return std::nullopt;
   };
@@ -61,16 +70,7 @@ bool ActionCoordinator::Execute(ActionId id,
     return *handled;
   }
   if (const auto handled =
-          dispatch_result(ExecuteSidebar(id, args, source, &rejection_feedback));
-      handled.has_value()) {
-    return *handled;
-  }
-  if (const auto handled =
           dispatch_result(ExecuteSearch(id, args, source, &rejection_feedback));
-      handled.has_value()) {
-    return *handled;
-  }
-  if (const auto handled = dispatch_result(ExecuteTab(id, args, source, &rejection_feedback));
       handled.has_value()) {
     return *handled;
   }
@@ -92,6 +92,15 @@ bool ActionCoordinator::Execute(ActionId id,
   }
 
   return true;
+}
+
+bool ActionCoordinator::Reject(ActionSource source, std::string feedback) {
+  context_.NoteActionRejected();
+  return context_.RejectAction(source, std::move(feedback));
+}
+
+ActionOutcome ActionCall::Run(ActionId other, const std::vector<std::string>& other_args) const {
+  return ActionOutcome::HandledIf(coordinator.Execute(other, other_args, source), "");
 }
 
 }

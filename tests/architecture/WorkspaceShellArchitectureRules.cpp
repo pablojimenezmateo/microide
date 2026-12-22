@@ -717,6 +717,24 @@ RuleResult CheckPersistenceFileIoBoundary(const std::filesystem::path& repo_root
   return result;
 }
 
+namespace {
+
+void AddActionsOfHandlerTables(const std::string& text, std::set<std::string>& handled) {
+  if (text.find("ActionTable<ActionHandler>") == std::string::npos) {
+    return;
+  }
+  const SourcePattern assign_pattern(R"(\bAssign\([^{};]*\{([^}]*)\})");
+  const SourcePattern id_pattern(R"(\bId::(\w+))");
+  for (SourceMatchIterator call(text.begin(), text.end(), assign_pattern), last; call != last; ++call) {
+    const std::string ids = call->str(1);
+    for (SourceMatchIterator id(ids.begin(), ids.end(), id_pattern); id != last; ++id) {
+      handled.insert(id->str(1));
+    }
+  }
+}
+
+}
+
 RuleResult CheckEveryActionIdIsReachable(const std::filesystem::path& repo_root) {
   RuleResult result;
   result.label = "every ActionId is reachable from a surface AND handled by a dispatch";
@@ -785,6 +803,7 @@ RuleResult CheckEveryActionIdIsReachable(const std::filesystem::path& repo_root)
       continue;
     }
     const std::string text = ReadText(entry.path());
+    AddActionsOfHandlerTables(text, handled);
     if (text.find("ActionId::") == std::string::npos) {
       continue;
     }
@@ -833,7 +852,7 @@ RuleResult CheckEveryActionIdIsReachable(const std::filesystem::path& repo_root)
           .line = 1,
           .message = "ActionId::" + name +
                      " is produced but never appears as a `case ActionId::" + name +
-                     ":` — the action can be invoked from the palette, a menu or a key binding "
+                     ":` or in an ActionTable<ActionHandler> — the action can be invoked from the palette, a menu or a key binding "
                      "and nothing acts on it, silently. Give it a dispatch arm, or delete the "
                      "surface that offers it",
       });

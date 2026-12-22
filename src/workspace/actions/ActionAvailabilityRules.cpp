@@ -1,14 +1,12 @@
 #include "workspace/actions/ActionAvailabilityRules.h"
 
-#include <array>
-#include <cstddef>
-#include <initializer_list>
 #include <optional>
 
 #include "editor/ShapingActions.h"
 #include "util/StringUtil.h"
 #include "workspace/actions/ActionAvailabilityFacts.h"
 #include "workspace/actions/ActionDisabledReasons.h"
+#include "workspace/actions/ActionTable.h"
 #include "workspace/coordinators/WorkspaceTabCoordinator.h"
 #include "workspace/debug/DebugService.h"
 #include "workspace/git/CompareTabReview.h"
@@ -436,29 +434,7 @@ std::string_view DiffInFront(const Facts& f) {
   return Unless(f.operations.active_tab_is_compare(), reason::kOpenADiff);
 }
 
-class RuleTable {
- public:
-  consteval void Assign(ActionAvailabilityRule rule, std::initializer_list<ActionId> ids) {
-    for (const ActionId id : ids) {
-      ActionAvailabilityRule& slot = rules_.at(static_cast<std::size_t>(id));
-      if (slot != nullptr) {
-        throw "an action has two availability rules";
-      }
-      slot = rule;
-    }
-  }
-  consteval void RequireEveryAction() const {
-    for (const ActionAvailabilityRule rule : rules_) {
-      if (rule == nullptr) {
-        throw "an action has no availability rule";
-      }
-    }
-  }
-  constexpr ActionAvailabilityRule operator[](ActionId id) const { return rules_[static_cast<std::size_t>(id)]; }
-
- private:
-  std::array<ActionAvailabilityRule, kActionIdCount> rules_{};
-};
+using RuleTable = ActionTable<ActionAvailabilityRule>;
 
 consteval void AddLanguageRules(RuleTable& table) {
   table.Assign(CodeActions, {Id::CodeActions});

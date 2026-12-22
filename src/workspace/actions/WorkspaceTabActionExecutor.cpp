@@ -1,610 +1,420 @@
-#include "workspace/actions/WorkspaceActionCoordinator.h"
-#include "workspace/services/EditorTabService.h"
+#include "workspace/actions/ActionHandler.h"
 
 #include <algorithm>
 #include <filesystem>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "util/Parse.h"
 #include "util/PathMatch.h"
 #include "workspace/WorkspaceCommandParsing.h"
-#include "workspace/actions/WorkspaceActionRequests.h"
 #include "workspace/WorkspacePathUtils.h"
+#include "workspace/actions/ActionTable.h"
+#include "workspace/actions/WorkspaceActionRequests.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
+#include "workspace/services/EditorTabService.h"
 
 namespace microide::workspace {
 
 namespace {
-constexpr std::string_view kNotABranchReview =
-    "Not a review: open a file from the git view's Outgoing list, or review-branch <ref>";
-}
 
-namespace {
+using Id = ActionId;
+using Outcome = ActionOutcome;
 
 bool PathExistsForOpen(const std::filesystem::path& path) {
   std::error_code error;
   return std::filesystem::exists(path, error);
 }
 
-}
-
-ActionCoordinator::DispatchResult ActionCoordinator::ExecuteTab(ActionId id,
-                                                                const std::vector<std::string>& args,
-                                                                ActionSource source,
-                                                                std::string* rejection_feedback) {
-  const auto reject = RejectInto(rejection_feedback);
-
-  switch (id) {
-    case ActionId::Open:
-      return ExecuteOpen(id, args, source, rejection_feedback);
-    case ActionId::Reveal: {
-      if (!context_.HasProjectRoot()) {
-        return reject("No active project");
-      }
-      if (args.size() < 2) {
-        return reject("reveal requires <path> <line[:col]>");
-      }
-      const std::optional<OpenPathRequest> path_request =
-          BuildOpenPathRequest({args[0]}, context_.ProjectRoot());
-      const std::optional<LineNavigationRequest> line_request =
-          BuildLineNavigationRequest({args[1]}, false);
-      if (!path_request.has_value() || !line_request.has_value() ||
-          line_request->requested_line <= 0) {
-        return reject("reveal requires <path> <line[:col]> with a positive line");
-      }
-      std::string error_message;
-      if (!context_.RevealPathAtLine(path_request->path, *line_request, &error_message)) {
-        return reject(error_message.empty() ? "Cannot reveal " + args[0] : error_message);
-      }
-      return DispatchResult::Handled;
-    }
-    case ActionId::TabToGroup: {
-      if (args.empty()) {
-        return reject("tab-to-group requires <group> [slot]");
-      }
-      const std::optional<std::size_t> group = util::ParseSize(args[0]);
-      std::optional<std::size_t> slot;
-      if (args.size() > 1) {
-        slot = util::ParseSize(args[1]);
-        if (!slot.has_value()) {
-          return reject("tab-to-group slot must be a non-negative integer");
-        }
-      }
-      if (!group.has_value() || *group == 0) {
-        return reject("tab-to-group expects a group number from 1");
-      }
-      if (!context_.MoveActiveTabToGroup(*group - 1, slot)) {
-        return reject("No editor group " + args[0] + " to move the tab to");
-      }
-      return DispatchResult::Handled;
-    }
-    case ActionId::OpenSelectedTreeItem:
-    case ActionId::OpenSelectedTreeItemInNewTab: {
-      if (!context_.HasProjectRoot()) {
-        return reject("No active project");
-      }
-      const std::filesystem::path path = context_.ResolveTreeActionPath(source);
-      if (path.empty()) {
-        return reject("No path selected");
-      }
-      if (id == ActionId::OpenSelectedTreeItemInNewTab) {
-        if (!context_.OpenPathInNewTab(path)) {
-          return reject("Failed to open file in a new tab: " + path.string());
-        }
-      } else {
-        std::string error_message;
-        if (!context_.OpenPath(path, &error_message)) {
-          return reject(error_message);
-        }
-      }
-      return DispatchResult::Handled;
-    }
-    case ActionId::Tab:
-      if (!context_.HasProjectRoot()) {
-        return reject("No active project");
-      }
-      {
-        const TabPathsRequest request = BuildTabPathsRequest(args, context_.ProjectRoot());
-        if (request.open_untitled) {
-          if (!context_.OpenUntitledTab()) {
-            return reject("Cannot open a new tab: this editor group already holds " +
-                          std::to_string(kMaxOpenTabsPerGroup) + " tabs");
-          }
-          return DispatchResult::Handled;
-        }
-
-        for (const std::filesystem::path& path : request.paths) {
-          const bool opened = PathExistsForOpen(path) ? context_.OpenPathInNewTab(path)
-                                                      : context_.editor_tabs().OpenNewBufferInNewTab(path);
-          if (!opened) {
-            return reject("Failed to open file in a new tab: " + path.string());
-          }
-        }
-
-        return DispatchResult::Handled;
-      }
-    case ActionId::TabSwitch: {
-      if (!context_.HasProjectRoot()) {
-        return reject("No active project");
-      }
-      std::string error_message;
-      const TabSwitchRequest request = BuildTabSwitchRequest(args);
-      const std::optional<std::size_t> tab_index =
-          context_.FindTabIndexBySpecifier(request.specifier, &error_message);
-      if (!tab_index.has_value()) {
-        return reject(error_message.empty() ? "No matching tab" : error_message);
-      }
-      context_.ActivateTab(*tab_index);
-      return DispatchResult::Handled;
-    }
-    case ActionId::TabMove:
-      if (!context_.HasProjectRoot()) {
-        return reject("No active project");
-      }
-      if (!context_.HasOpenTabs()) {
-        return reject("No open tabs");
-      }
-      {
-        const std::optional<TabMoveRequest> request = BuildTabMoveRequest(args);
-        if (!request.has_value()) {
-          return reject("tabmove requires a tab slot or relative offset");
-        }
-        const int current_slot = static_cast<int>(context_.ActiveTabIndex()) + 1;
-        const int requested_slot = request->relative ? current_slot + request->slot : request->slot;
-        const int clamped_slot =
-            std::clamp(requested_slot, 1, static_cast<int>(context_.OpenTabCount()));
-        context_.MoveActiveTabTo(static_cast<std::size_t>(clamped_slot - 1));
-        return DispatchResult::Handled;
-      }
-    case ActionId::ReopenClosedEditor: {
-      if (!context_.HasProjectRoot()) {
-        return reject("No active project");
-      }
-      std::optional<DeferredTabHandle> closed = context_.TakeRecentlyClosedEditor();
-      if (!closed.has_value()) {
-        return reject("No recently closed editor");
-      }
-      return context_.editor_tabs().ReopenEditor(std::move(*closed)) ? DispatchResult::Handled
-                                                       : DispatchResult::Rejected;
-    }
-    case ActionId::NavigateBack:
-    case ActionId::NavigateForward: {
-      if (!context_.HasProjectRoot()) {
-        return reject("No active project");
-      }
-      const bool back = id == ActionId::NavigateBack;
-      const std::optional<EditorNavigationHistory::Location> target =
-          context_.editor_tabs().StepNavigation(back ? -1 : 1);
-      if (!target.has_value()) {
-        return reject(back ? "Nothing to go back to" : "Nothing to go forward to");
-      }
-      return Execute(ActionId::Reveal,
-                     {target->path.string(),
-                      std::to_string(target->line + 1) + ":" + std::to_string(target->column + 1)},
-                     source)
-                 ? DispatchResult::Handled
-                 : DispatchResult::Rejected;
-    }
-    case ActionId::SaveAs: {
-      if (!args.empty()) {
-        return Execute(ActionId::Save, args, source) ? DispatchResult::Handled
-                                                    : DispatchResult::Rejected;
-      }
-      const editor::TextViewport* viewport = context_.ActiveEditableViewport();
-      if (viewport == nullptr) {
-        return reject("No editable file");
-      }
-      std::string initial;
-      if (!viewport->path().empty()) {
-        std::error_code error;
-        const std::filesystem::path relative =
-            std::filesystem::relative(viewport->path(), context_.ProjectRoot(), error);
-        initial = !error && !relative.empty() && !util::RelativePathClimbsOut(relative)
-                      ? relative.generic_string()
-                      : viewport->path().string();
-      }
-      context_.OpenSaveAsPrompt(std::move(initial));
-      return DispatchResult::Handled;
-    }
-    case ActionId::RevertFile: {
-      const editor::TextViewport* viewport = context_.ActiveEditableViewport();
-      if (viewport == nullptr || viewport->path().empty()) {
-        return reject("Revert File needs a file on disk");
-      }
-      const std::string name = viewport->path().filename().string();
-      if (!viewport->dirty()) {
-        return reject("Revert File: " + name + " has no unsaved changes");
-      }
-      if (!context_.RevertActiveFile()) {
-        return reject("Revert File: could not read " + name);
-      }
-      context_.NotifyEditorViewportChanged(true);
-      return DispatchResult::Handled;
-    }
-    case ActionId::SaveAll: {
-      if (!context_.HasProjectRoot()) {
-        return reject("No active project");
-      }
-      const SaveAllOutcome outcome = context_.SaveAllDirtyTabs();
-      if (!outcome.failed.empty()) {
-        std::string names;
-        for (const std::string& name : outcome.failed) {
-          names += (names.empty() ? "" : ", ") + name;
-        }
-        return reject("Save All: not saved: " + names);
-      }
-      if (outcome.saved == 0 && outcome.untitled == 0) {
-        return reject("Save All: nothing to save");
-      }
-      if (outcome.untitled > 0) {
-        context_.Notify(NotificationService::Tone::Info,
-                        "Saved " + std::to_string(outcome.saved) + (outcome.saved == 1 ? " file" : " files") +
-                            "; " + std::to_string(outcome.untitled) +
-                            (outcome.untitled == 1 ? " untitled buffer needs" : " untitled buffers need") +
-                            " a name (Save As)");
-      }
-      return DispatchResult::Handled;
-    }
-    case ActionId::Reopen:
-      if (!context_.HasProjectRoot()) {
-        return reject("No active project");
-      }
-      if (!context_.ReopenActiveTab()) {
-        return reject("Reload from Disk needs a saved file: the buffer has unsaved changes, "
-                      "or is not a file on disk");
-      }
-      return DispatchResult::Handled;
-    case ActionId::Save:
-      if (!context_.HasProjectRoot()) {
-        return reject("No active project");
-      }
-      if (!args.empty()) {
-        std::string error_message;
-        const std::filesystem::path target =
-            NormalizeCommandPath(context_.ProjectRoot(),
-                                 std::filesystem::path(JoinCommandArguments(args, 0)));
-        if (!context_.SaveTabAs(context_.ActiveTabIndex(), target, &error_message)) {
-          return reject(error_message.empty() ? "Save failed" : error_message);
-        }
-        return DispatchResult::Handled;
-      }
-      if (auto* viewport = context_.ActiveEditableViewport();
-          viewport != nullptr && viewport->path().empty()) {
-        if (source == ActionSource::Command) {
-          return reject("Untitled buffer: save <path> names the file");
-        }
-        context_.OpenSaveAsPrompt();
-        return DispatchResult::Handled;
-      }
-      if (context_.SaveTabDeferred(context_.ActiveTabIndex())) {
-        if (source == ActionSource::Shortcut) {
-          context_.ResetCaretBlink();
-        }
-      } else {
-        if (const editor::TextViewport* viewport = context_.ActiveEditableViewport();
-            viewport != nullptr && !viewport->path().empty() &&
-            viewport->SaveWouldOverwriteUnseenDisk()) {
-          return reject("Not saved: " + viewport->path().filename().string() +
-                        " changed on disk since it was opened. Compare, Reload or Overwrite in "
-                        "the banner above it");
-        }
-        return reject("Save failed");
-      }
-      return DispatchResult::Handled;
-    case ActionId::SplitEditorRight:
-    case ActionId::SplitEditorDown: {
-      if (!context_.HasProjectRoot()) {
-        return reject("No active project");
-      }
-      const EditorSplitOrientation orientation = id == ActionId::SplitEditorDown
-                                                     ? EditorSplitOrientation::Horizontal
-                                                     : EditorSplitOrientation::Vertical;
-      if (source == ActionSource::ContextMenu) {
-        const std::filesystem::path tree_path = context_.ResolveTreeActionPath(source);
-        if (!tree_path.empty()) {
-          std::string error_message;
-          if (!context_.SplitEditorGroup(orientation, tree_path, &error_message)) {
-            return reject(error_message);
-          }
-          return DispatchResult::Handled;
-        }
-      }
-      const TabPathsRequest request = BuildTabPathsRequest(args, context_.ProjectRoot());
-
-      if (request.open_untitled || request.paths.empty()) {
-        std::string error_message;
-        if (!context_.SplitEditorGroup(orientation, {}, &error_message)) {
-          return reject(error_message);
-        }
-        return DispatchResult::Handled;
-      }
-
-      for (const std::filesystem::path& path : request.paths) {
-        std::string error_message;
-        if (!context_.SplitEditorGroup(orientation, path, &error_message)) {
-          return reject(error_message);
-        }
-      }
-      return DispatchResult::Handled;
-    }
-    case ActionId::FocusOtherGroup:
-      context_.FocusOtherGroup();
-      return DispatchResult::Handled;
-    case ActionId::FocusEditorGroup: {
-      const std::optional<std::size_t> n = args.empty() ? std::nullopt : util::ParseSize(args[0]);
-      if (!n.has_value() || *n == 0) {
-        return reject("focus-group expects a group number from 1");
-      }
-      const std::size_t index = *n - 1;
-      if (index < context_.EditorGroupCount()) {
-        context_.editor_tabs().FocusEditorGroupAt(index);
-        return DispatchResult::Handled;
-      }
-      if (index == context_.EditorGroupCount() && context_.HasProjectRoot()) {
-        return Execute(ActionId::SplitEditorRight, {}, source) ? DispatchResult::Handled
-                                                               : DispatchResult::Rejected;
-      }
-      return reject("No editor group " + std::to_string(*n));
-    }
-    case ActionId::FocusEditorGroupLeft:
-      context_.editor_tabs().FocusEditorGroupInDirection(EditorGroupDirection::Left);
-      return DispatchResult::Handled;
-    case ActionId::FocusEditorGroupRight:
-      context_.editor_tabs().FocusEditorGroupInDirection(EditorGroupDirection::Right);
-      return DispatchResult::Handled;
-    case ActionId::FocusEditorGroupUp:
-      context_.editor_tabs().FocusEditorGroupInDirection(EditorGroupDirection::Up);
-      return DispatchResult::Handled;
-    case ActionId::FocusEditorGroupDown:
-      context_.editor_tabs().FocusEditorGroupInDirection(EditorGroupDirection::Down);
-      return DispatchResult::Handled;
-    case ActionId::MoveEditorGroupLeft:
-      context_.editor_tabs().MoveEditorGroupInDirection(EditorGroupDirection::Left);
-      return DispatchResult::Handled;
-    case ActionId::MoveEditorGroupRight:
-      context_.editor_tabs().MoveEditorGroupInDirection(EditorGroupDirection::Right);
-      return DispatchResult::Handled;
-    case ActionId::MoveEditorGroupUp:
-      context_.editor_tabs().MoveEditorGroupInDirection(EditorGroupDirection::Up);
-      return DispatchResult::Handled;
-    case ActionId::MoveEditorGroupDown:
-      context_.editor_tabs().MoveEditorGroupInDirection(EditorGroupDirection::Down);
-      return DispatchResult::Handled;
-    case ActionId::CloseGroup:
-      context_.CloseEditorGroup();
-      return DispatchResult::Handled;
-    case ActionId::CloseActiveTab:
-      if (context_.HasOpenTabs()) {
-        context_.RequestCloseTab(context_.ActiveTabIndex());
-      }
-      return DispatchResult::Handled;
-    case ActionId::CloseAllTabs:
-      context_.CloseAllTabs();
-      return DispatchResult::Handled;
-    case ActionId::CloseOtherTabs: {
-      std::vector<std::size_t> indices;
-      if (context_.HasOpenTabs()) {
-        indices.reserve(context_.OpenTabCount() - 1);
-      }
-      for (std::size_t i = 0; i < context_.OpenTabCount(); ++i) {
-        if (i != context_.ActiveTabIndex()) {
-          indices.push_back(i);
-        }
-      }
-      context_.RequestCloseTabs(std::move(indices));
-      return DispatchResult::Handled;
-    }
-    case ActionId::CloseTabsToRight: {
-      std::vector<std::size_t> indices;
-      for (std::size_t i = context_.ActiveTabIndex() + 1; i < context_.OpenTabCount(); ++i) {
-        indices.push_back(i);
-      }
-      context_.RequestCloseTabs(std::move(indices));
-      return DispatchResult::Handled;
-    }
-    case ActionId::CloseTabsToLeft: {
-      std::vector<std::size_t> indices;
-      indices.reserve(context_.ActiveTabIndex());
-      for (std::size_t i = 0; i < context_.ActiveTabIndex(); ++i) {
-        indices.push_back(i);
-      }
-      context_.RequestCloseTabs(std::move(indices));
-      return DispatchResult::Handled;
-    }
-    case ActionId::CopyRelativePath:
-    case ActionId::CopyAbsolutePath: {
-      if (!context_.HasProjectRoot()) {
-        return reject("No active project");
-      }
-      const std::filesystem::path path = context_.ActiveTabPath();
-      if (path.empty()) {
-        return reject("Active tab has no path");
-      }
-
-      std::string clipboard_text;
-      if (id == ActionId::CopyRelativePath) {
-        clipboard_text = RelativePathLabel(context_.ProjectRoot(), path);
-        if (clipboard_text.empty() ||
-            clipboard_text == path.lexically_normal().generic_string()) {
-          return reject("Unable to resolve a relative path for the active tab");
-        }
-      } else {
-        clipboard_text = path.lexically_normal().string();
-      }
-
-      context_.WriteClipboardText(clipboard_text);
-      return DispatchResult::Handled;
-    }
-    case ActionId::RevealInFileTree: {
-      if (!context_.HasProjectRoot()) {
-        return reject("No active project");
-      }
-      std::filesystem::path path = context_.RowContextMenuPath();
-      if (path.empty()) {
-        path = context_.ActiveTabPath();
-      }
-      if (path.empty()) {
-        return reject("Nothing to reveal");
-      }
-      context_.ShowSidebarView(SidebarViewInfo{.id = "tree",
-                                               .label = "Tree",
-                                               .mode = SidebarMode::Tree},
-                               context_.ProjectRoot(), {});
-      if (!context_.RevealPathInTree(path)) {
-        return reject("File is not in the project tree");
-      }
-      return DispatchResult::Handled;
-    }
-    case ActionId::GitStageSelectedRanges:
-    case ActionId::GitUnstageSelectedRanges:
-    case ActionId::GitRevertSelectedRanges: {
-      const GitRangeVerb verb = id == ActionId::GitStageSelectedRanges     ? GitRangeVerb::Stage
-                                : id == ActionId::GitUnstageSelectedRanges ? GitRangeVerb::Unstage
-                                                                           : GitRangeVerb::Revert;
-      if (!context_.ApplyGitSelectedRanges(verb)) {
-        return reject("Open a diff (from the git view) to stage, unstage or revert its changes");
-      }
-      return DispatchResult::Handled;
-    }
-    case ActionId::MarkBranchFileReviewed:
-      if (!context_.ActiveTabIsBranchReview()) {
-        return reject(std::string(kNotABranchReview));
-      }
-      context_.MarkBranchFileReviewed();
-      return DispatchResult::Handled;
-    case ActionId::UnmarkBranchFileReviewed:
-      if (!context_.ActiveTabIsBranchReview()) {
-        return reject(std::string(kNotABranchReview));
-      }
-      context_.UnmarkBranchFileReviewed();
-      return DispatchResult::Handled;
-    case ActionId::MarkBranchHunkReviewed:
-      if (!context_.ActiveTabIsBranchReview()) {
-        return reject(std::string(kNotABranchReview));
-      }
-      context_.MarkBranchHunkReviewed();
-      return DispatchResult::Handled;
-    case ActionId::UnmarkBranchHunkReviewed:
-      if (!context_.ActiveTabIsBranchReview()) {
-        return reject(std::string(kNotABranchReview));
-      }
-      context_.UnmarkBranchHunkReviewed();
-      return DispatchResult::Handled;
-    case ActionId::ClearBranchReviewState:
-      if (!context_.ClearBranchReviewState()) {
-        return reject("The diff in front is still loading; clear its review once it shows");
-      }
-      return DispatchResult::Handled;
-    case ActionId::CompareToggleIgnoreWhitespace:
-    case ActionId::CompareToggleShowWhitespace:
-    case ActionId::CompareCopyHunkPatch:
-    case ActionId::CompareCopyFilePatch:
-    case ActionId::CompareCopyPath:
-    case ActionId::CompareNextReviewFile:
-    case ActionId::ComparePreviousReviewFile:
-    case ActionId::CompareNextChange:
-    case ActionId::ComparePreviousChange:
-    case ActionId::MergeCopyIncoming:
-    case ActionId::MergeCopyCurrent:
-    case ActionId::MergeResetConflict:
-    case ActionId::MergeReload:
-    case ActionId::MergeKeepMyEdits:
-    case ActionId::MergePreviousConflict:
-    case ActionId::MergeNextConflict:
-    case ActionId::MergeNextUnresolved:
-    case ActionId::MergeToggleBase:
-    case ActionId::MergeMarkResolved:
-    case ActionId::MergeOpenResult: {
-      std::string error;
-      if (!context_.RunCompareCommand(id, &error)) {
-        return reject(std::move(error));
-      }
-      return DispatchResult::Handled;
-    }
-    case ActionId::CopyBranchReviewNotes:
-    case ActionId::TerminalInsertBranchReviewNotes: {
-      const std::filesystem::path scope =
-          args.empty() ? context_.ReviewCommentMenuScope() : std::filesystem::path(args.front());
-      std::string notes = context_.ReviewComments(scope);
-      if (notes.empty()) {
-        return reject(scope.empty() ? std::string("No unsent review comments")
-                                    : "No unsent review comments under " + scope.filename().string());
-      }
-      if (id == ActionId::CopyBranchReviewNotes) {
-        if (!context_.WriteClipboardText(notes)) {
-          return reject("Could not copy the review comments");
-        }
-      } else if (!context_.TypeIntoActiveTerminal(std::move(notes))) {
-        return reject("No terminal is running to take the notes");
-      }
-      context_.MarkReviewCommentsSent(scope);
-      return DispatchResult::Handled;
-    }
-    case ActionId::AddReviewComment: {
-      if (!context_.ActiveTabIsBranchReview()) {
-        return reject(std::string(kNotABranchReview));
-      }
-      context_.AddReviewComment();
-      return DispatchResult::Handled;
-    }
-    case ActionId::EditBranchReviewNote: {
-      if (!context_.ActiveTabIsBranchReview()) {
-        return reject(std::string(kNotABranchReview));
-      }
-      std::string note_text;
-      if (!args.empty()) {
-        note_text = args.front();
-        for (std::size_t i = 1; i < args.size(); ++i) {
-          note_text.push_back(' ');
-          note_text += args[i];
-        }
-      }
-      context_.EditBranchReviewNote(note_text);
-      return DispatchResult::Handled;
-    }
-    default:
-      return DispatchResult::Unhandled;
+Outcome OpenWithoutAPath(const ActionCall& call) {
+  if (call.source == ActionSource::Command) {
+    return Outcome::Rejected("open requires a path");
   }
+  if (call.context.OpenNativeFilePicker() == ProjectOpenPickerResult::Unavailable) {
+    call.context.OpenCommandPalette("open ");
+  }
+  return Outcome::Handled();
 }
 
-ActionCoordinator::DispatchResult ActionCoordinator::ExecuteOpen(ActionId , const std::vector<std::string>& args,
-                                                                 ActionSource source, std::string* rejection_feedback) {
-  const auto reject = RejectInto(rejection_feedback);
-  const std::optional<OpenPathRequest> request = context_.HasProjectRoot()
-                                                     ? BuildOpenPathRequest(args, context_.ProjectRoot())
-                                                     : BuildOpenPathRequest(args, std::filesystem::path{});
+Outcome Open(const ActionCall& call) {
+  WorkspaceActionContext& context = call.context;
+  const std::optional<OpenPathRequest> request =
+      BuildOpenPathRequest(call.args, context.HasProjectRoot() ? context.ProjectRoot() : std::filesystem::path{});
   if (!request.has_value()) {
-    if (source == ActionSource::Command) {
-      return reject("open requires a path");
-    }
-    switch (context_.OpenNativeFilePicker()) {
-      case ProjectOpenPickerResult::Launched:
-      case ProjectOpenPickerResult::AlreadyOpen:
-        return DispatchResult::Handled;
-      case ProjectOpenPickerResult::Unavailable:
-        context_.OpenCommandPalette("open ");
-        return DispatchResult::Handled;
-    }
-    return DispatchResult::Handled;
+    return OpenWithoutAPath(call);
   }
-  if (!context_.HasProjectRoot()) {
-    return reject("No active project");
+  if (!context.HasProjectRoot()) {
+    return Outcome::Rejected("No active project");
   }
   if (!PathExistsForOpen(request->path)) {
-    if (!context_.editor_tabs().OpenNewBufferInNewTab(request->path)) {
-      return reject("Cannot open " + request->path.string());
-    }
-    return DispatchResult::Handled;
+    return Outcome::HandledIf(context.editor_tabs().OpenNewBufferInNewTab(request->path),
+                              "Cannot open " + request->path.string());
   }
-  std::string error_message;
-  if (!context_.OpenPath(request->path, &error_message)) {
-    return reject(error_message);
-  }
-  return DispatchResult::Handled;
+  std::string error;
+  const bool opened = context.OpenPath(request->path, &error);
+  return Outcome::HandledIf(opened, error);
 }
+
+Outcome Reveal(const ActionCall& call) {
+  if (call.args.size() < 2) {
+    return Outcome::Rejected("reveal requires <path> <line[:col]>");
+  }
+  const std::optional<OpenPathRequest> path = BuildOpenPathRequest({call.args[0]}, call.context.ProjectRoot());
+  const std::optional<LineNavigationRequest> line = BuildLineNavigationRequest({call.args[1]}, false);
+  if (!path.has_value() || !line.has_value() || line->requested_line <= 0) {
+    return Outcome::Rejected("reveal requires <path> <line[:col]> with a positive line");
+  }
+  std::string error;
+  const bool revealed = call.context.RevealPathAtLine(path->path, *line, &error);
+  return Outcome::HandledIf(revealed, error, "Cannot reveal " + call.args[0]);
+}
+
+Outcome TabToGroup(const ActionCall& call) {
+  if (call.args.empty()) {
+    return Outcome::Rejected("tab-to-group requires <group> [slot]");
+  }
+  std::optional<std::size_t> slot;
+  if (call.args.size() > 1) {
+    slot = util::ParseSize(call.args[1]);
+    if (!slot.has_value()) {
+      return Outcome::Rejected("tab-to-group slot must be a non-negative integer");
+    }
+  }
+  const std::optional<std::size_t> group = util::ParseSize(call.args[0]);
+  if (!group.has_value() || *group == 0) {
+    return Outcome::Rejected("tab-to-group expects a group number from 1");
+  }
+  return Outcome::HandledIf(call.context.MoveActiveTabToGroup(*group - 1, slot),
+                            "No editor group " + call.args[0] + " to move the tab to");
+}
+
+Outcome OpenSelectedTreeItem(const ActionCall& call) {
+  const std::filesystem::path path = call.context.ResolveTreeActionPath(call.source);
+  if (path.empty()) {
+    return Outcome::Rejected("No path selected");
+  }
+  if (call.id == Id::OpenSelectedTreeItemInNewTab) {
+    return Outcome::HandledIf(call.context.OpenPathInNewTab(path),
+                              "Failed to open file in a new tab: " + path.string());
+  }
+  std::string error;
+  const bool opened = call.context.OpenPath(path, &error);
+  return Outcome::HandledIf(opened, error);
+}
+
+Outcome OpenTabs(const ActionCall& call) {
+  WorkspaceActionContext& context = call.context;
+  const TabPathsRequest request = BuildTabPathsRequest(call.args, context.ProjectRoot());
+  if (request.open_untitled) {
+    return Outcome::HandledIf(context.OpenUntitledTab(), "Cannot open a new tab: this editor group already holds " +
+                                                             std::to_string(kMaxOpenTabsPerGroup) + " tabs");
+  }
+  for (const std::filesystem::path& path : request.paths) {
+    const bool opened = PathExistsForOpen(path) ? context.OpenPathInNewTab(path)
+                                                : context.editor_tabs().OpenNewBufferInNewTab(path);
+    if (!opened) {
+      return Outcome::Rejected("Failed to open file in a new tab: " + path.string());
+    }
+  }
+  return Outcome::Handled();
+}
+
+Outcome SwitchTab(const ActionCall& call) {
+  std::string error;
+  const std::optional<std::size_t> index =
+      call.context.FindTabIndexBySpecifier(BuildTabSwitchRequest(call.args).specifier, &error);
+  if (index.has_value()) {
+    call.context.ActivateTab(*index);
+  }
+  return Outcome::HandledIf(index.has_value(), error, "No matching tab");
+}
+
+Outcome MoveTab(const ActionCall& call) {
+  WorkspaceActionContext& context = call.context;
+  if (!context.HasOpenTabs()) {
+    return Outcome::Rejected("No open tabs");
+  }
+  const std::optional<TabMoveRequest> request = BuildTabMoveRequest(call.args);
+  if (!request.has_value()) {
+    return Outcome::Rejected("tabmove requires a tab slot or relative offset");
+  }
+  const int current_slot = static_cast<int>(context.ActiveTabIndex()) + 1;
+  const int slot = std::clamp(request->relative ? current_slot + request->slot : request->slot, 1,
+                              static_cast<int>(context.OpenTabCount()));
+  context.MoveActiveTabTo(static_cast<std::size_t>(slot - 1));
+  return Outcome::Handled();
+}
+
+Outcome ReopenClosed(const ActionCall& call) {
+  std::optional<DeferredTabHandle> closed = call.context.TakeRecentlyClosedEditor();
+  if (!closed.has_value()) {
+    return Outcome::Rejected("No recently closed editor");
+  }
+  return Outcome::HandledIf(call.context.editor_tabs().ReopenEditor(std::move(*closed)), "");
+}
+
+Outcome Navigate(const ActionCall& call) {
+  const bool back = call.id == Id::NavigateBack;
+  const std::optional<EditorNavigationHistory::Location> target =
+      call.context.editor_tabs().StepNavigation(back ? -1 : 1);
+  if (!target.has_value()) {
+    return Outcome::Rejected(back ? "Nothing to go back to" : "Nothing to go forward to");
+  }
+  return call.Run(Id::Reveal, {target->path.string(),
+                               std::to_string(target->line + 1) + ":" + std::to_string(target->column + 1)});
+}
+
+std::string SuggestedSavePath(const std::filesystem::path& path, const std::filesystem::path& root) {
+  if (path.empty()) {
+    return {};
+  }
+  std::error_code error;
+  const std::filesystem::path relative = std::filesystem::relative(path, root, error);
+  return !error && !relative.empty() && !util::RelativePathClimbsOut(relative) ? relative.generic_string()
+                                                                               : path.string();
+}
+
+Outcome SaveAs(const ActionCall& call) {
+  if (!call.args.empty()) {
+    return call.Run(Id::Save, call.args);
+  }
+  const editor::TextViewport* viewport = call.context.ActiveEditableViewport();
+  if (viewport == nullptr) {
+    return Outcome::Rejected("No editable file");
+  }
+  call.context.OpenSaveAsPrompt(SuggestedSavePath(viewport->path(), call.context.ProjectRoot()));
+  return Outcome::Handled();
+}
+
+Outcome RevertFile(const ActionCall& call) {
+  const editor::TextViewport* viewport = call.context.ActiveEditableViewport();
+  if (viewport == nullptr || viewport->path().empty()) {
+    return Outcome::Rejected("Revert File needs a file on disk");
+  }
+  const std::string name = viewport->path().filename().string();
+  if (!viewport->dirty()) {
+    return Outcome::Rejected("Revert File: " + name + " has no unsaved changes");
+  }
+  if (!call.context.RevertActiveFile()) {
+    return Outcome::Rejected("Revert File: could not read " + name);
+  }
+  call.context.NotifyEditorViewportChanged(true);
+  return Outcome::Handled();
+}
+
+std::string DescribeUntitledLeft(const SaveAllOutcome& outcome) {
+  return "Saved " + std::to_string(outcome.saved) + (outcome.saved == 1 ? " file" : " files") + "; " +
+         std::to_string(outcome.untitled) +
+         (outcome.untitled == 1 ? " untitled buffer needs" : " untitled buffers need") + " a name (Save As)";
+}
+
+Outcome SaveAll(const ActionCall& call) {
+  const SaveAllOutcome outcome = call.context.SaveAllDirtyTabs();
+  if (!outcome.failed.empty()) {
+    std::string names;
+    for (const std::string& name : outcome.failed) {
+      names += (names.empty() ? "" : ", ") + name;
+    }
+    return Outcome::Rejected("Save All: not saved: " + names);
+  }
+  if (outcome.untitled > 0) {
+    call.context.Notify(NotificationService::Tone::Info, DescribeUntitledLeft(outcome));
+  }
+  return Outcome::HandledIf(outcome.saved > 0 || outcome.untitled > 0, "Save All: nothing to save");
+}
+
+Outcome ReloadFromDisk(const ActionCall& call) {
+  return Outcome::HandledIf(call.context.ReopenActiveTab(),
+                            "Reload from Disk needs a saved file: the buffer has unsaved changes, "
+                            "or is not a file on disk");
+}
+
+Outcome SaveToPath(const ActionCall& call) {
+  WorkspaceActionContext& context = call.context;
+  const std::filesystem::path target =
+      NormalizeCommandPath(context.ProjectRoot(), std::filesystem::path(JoinCommandArguments(call.args, 0)));
+  std::string error;
+  const bool saved = context.SaveTabAs(context.ActiveTabIndex(), target, &error);
+  return Outcome::HandledIf(saved, error, "Save failed");
+}
+
+Outcome SaveUntitled(const ActionCall& call) {
+  if (call.source == ActionSource::Command) {
+    return Outcome::Rejected("Untitled buffer: save <path> names the file");
+  }
+  call.context.OpenSaveAsPrompt();
+  return Outcome::Handled();
+}
+
+Outcome Save(const ActionCall& call) {
+  WorkspaceActionContext& context = call.context;
+  if (!call.args.empty()) {
+    return SaveToPath(call);
+  }
+  if (const editor::TextViewport* viewport = context.ActiveEditableViewport();
+      viewport != nullptr && viewport->path().empty()) {
+    return SaveUntitled(call);
+  }
+  if (context.SaveTabDeferred(context.ActiveTabIndex())) {
+    if (call.source == ActionSource::Shortcut) {
+      context.ResetCaretBlink();
+    }
+    return Outcome::Handled();
+  }
+  if (const editor::TextViewport* viewport = context.ActiveEditableViewport();
+      viewport != nullptr && !viewport->path().empty() && viewport->SaveWouldOverwriteUnseenDisk()) {
+    return Outcome::Rejected("Not saved: " + viewport->path().filename().string() +
+                             " changed on disk since it was opened. Compare, Reload or Overwrite in "
+                             "the banner above it");
+  }
+  return Outcome::Rejected("Save failed");
+}
+
+std::vector<std::filesystem::path> PathsToSplit(const ActionCall& call) {
+  if (call.source == ActionSource::ContextMenu) {
+    if (std::filesystem::path path = call.context.ResolveTreeActionPath(call.source); !path.empty()) {
+      return {std::move(path)};
+    }
+  }
+  TabPathsRequest request = BuildTabPathsRequest(call.args, call.context.ProjectRoot());
+  if (request.open_untitled || request.paths.empty()) {
+    return {std::filesystem::path{}};
+  }
+  return std::move(request.paths);
+}
+
+Outcome SplitEditor(const ActionCall& call) {
+  const EditorSplitOrientation orientation =
+      call.id == Id::SplitEditorDown ? EditorSplitOrientation::Horizontal : EditorSplitOrientation::Vertical;
+  for (const std::filesystem::path& path : PathsToSplit(call)) {
+    std::string error;
+    if (!call.context.SplitEditorGroup(orientation, path, &error)) {
+      return Outcome::Rejected(error);
+    }
+  }
+  return Outcome::Handled();
+}
+
+Outcome FocusGroup(const ActionCall& call) {
+  const std::optional<std::size_t> number = call.args.empty() ? std::nullopt : util::ParseSize(call.args[0]);
+  if (!number.has_value() || *number == 0) {
+    return Outcome::Rejected("focus-group expects a group number from 1");
+  }
+  const std::size_t index = *number - 1;
+  const std::size_t count = call.context.EditorGroupCount();
+  if (index < count) {
+    call.context.editor_tabs().FocusEditorGroupAt(index);
+    return Outcome::Handled();
+  }
+  if (index == count && call.context.HasProjectRoot()) {
+    return call.Run(Id::SplitEditorRight, {});
+  }
+  return Outcome::Rejected("No editor group " + std::to_string(*number));
+}
+
+template <EditorGroupDirection direction>
+Outcome FocusGroupTowards(const ActionCall& call) {
+  call.context.editor_tabs().FocusEditorGroupInDirection(direction);
+  return Outcome::Handled();
+}
+
+template <EditorGroupDirection direction>
+Outcome MoveGroupTowards(const ActionCall& call) {
+  call.context.editor_tabs().MoveEditorGroupInDirection(direction);
+  return Outcome::Handled();
+}
+
+Outcome CloseActiveTab(const ActionCall& call) {
+  if (call.context.HasOpenTabs()) {
+    call.context.RequestCloseTab(call.context.ActiveTabIndex());
+  }
+  return Outcome::Handled();
+}
+
+Outcome CloseTabsAroundTheActiveOne(const ActionCall& call) {
+  const std::size_t active = call.context.ActiveTabIndex();
+  std::vector<std::size_t> closing;
+  for (std::size_t i = 0; i < call.context.OpenTabCount(); ++i) {
+    if ((i < active && call.id != Id::CloseTabsToRight) || (i > active && call.id != Id::CloseTabsToLeft)) {
+      closing.push_back(i);
+    }
+  }
+  call.context.RequestCloseTabs(std::move(closing));
+  return Outcome::Handled();
+}
+
+Outcome CopyRowOrTabPath(const ActionCall& call) {
+  const std::filesystem::path row =
+      call.source == ActionSource::ContextMenu ? call.context.ResolveTreeActionPath(call.source) : std::filesystem::path();
+  const std::filesystem::path path = row.empty() ? call.context.ActiveTabPath() : row;
+  if (path.empty()) {
+    return Outcome::Rejected("Active tab has no path");
+  }
+  std::string text = path.lexically_normal().string();
+  if (call.id == Id::CopyRelativePath) {
+    text = RelativePathLabel(call.context.ProjectRoot(), path);
+    if (text.empty() || text == path.lexically_normal().generic_string()) {
+      return Outcome::Rejected("Unable to resolve a relative path for " + path.string());
+    }
+  }
+  call.context.WriteClipboardText(text);
+  return Outcome::Handled();
+}
+
+Outcome RevealInFileTree(const ActionCall& call) {
+  std::filesystem::path path = call.context.RowContextMenuPath();
+  if (path.empty()) {
+    path = call.context.ActiveTabPath();
+  }
+  if (path.empty()) {
+    return Outcome::Rejected("Nothing to reveal");
+  }
+  call.context.ShowSidebarView(SidebarViewInfo{.id = "tree", .label = "Tree", .mode = SidebarMode::Tree},
+                               call.context.ProjectRoot(), {});
+  return Outcome::HandledIf(call.context.RevealPathInTree(path), "File is not in the project tree");
+}
+
+constexpr ActionTable<ActionHandler> kHandlers = [] {
+  using Direction = EditorGroupDirection;
+  ActionTable<ActionHandler> table;
+  table.Assign(Open, {Id::Open});
+  table.Assign(InProject<Reveal>, {Id::Reveal});
+  table.Assign(TabToGroup, {Id::TabToGroup});
+  table.Assign(InProject<OpenSelectedTreeItem>, {Id::OpenSelectedTreeItem, Id::OpenSelectedTreeItemInNewTab});
+  table.Assign(InProject<OpenTabs>, {Id::Tab});
+  table.Assign(InProject<SwitchTab>, {Id::TabSwitch});
+  table.Assign(InProject<MoveTab>, {Id::TabMove});
+  table.Assign(InProject<ReopenClosed>, {Id::ReopenClosedEditor});
+  table.Assign(InProject<Navigate>, {Id::NavigateBack, Id::NavigateForward});
+  table.Assign(SaveAs, {Id::SaveAs});
+  table.Assign(RevertFile, {Id::RevertFile});
+  table.Assign(InProject<SaveAll>, {Id::SaveAll});
+  table.Assign(InProject<ReloadFromDisk>, {Id::Reopen});
+  table.Assign(InProject<Save>, {Id::Save});
+  table.Assign(InProject<SplitEditor>, {Id::SplitEditorRight, Id::SplitEditorDown});
+  table.Assign(Do<&WorkspaceActionContext::FocusOtherGroup>, {Id::FocusOtherGroup});
+  table.Assign(FocusGroup, {Id::FocusEditorGroup});
+  table.Assign(FocusGroupTowards<Direction::Left>, {Id::FocusEditorGroupLeft});
+  table.Assign(FocusGroupTowards<Direction::Right>, {Id::FocusEditorGroupRight});
+  table.Assign(FocusGroupTowards<Direction::Up>, {Id::FocusEditorGroupUp});
+  table.Assign(FocusGroupTowards<Direction::Down>, {Id::FocusEditorGroupDown});
+  table.Assign(MoveGroupTowards<Direction::Left>, {Id::MoveEditorGroupLeft});
+  table.Assign(MoveGroupTowards<Direction::Right>, {Id::MoveEditorGroupRight});
+  table.Assign(MoveGroupTowards<Direction::Up>, {Id::MoveEditorGroupUp});
+  table.Assign(MoveGroupTowards<Direction::Down>, {Id::MoveEditorGroupDown});
+  table.Assign(Do<&WorkspaceActionContext::CloseEditorGroup>, {Id::CloseGroup});
+  table.Assign(CloseActiveTab, {Id::CloseActiveTab});
+  table.Assign(Do<&WorkspaceActionContext::CloseAllTabs>, {Id::CloseAllTabs});
+  table.Assign(CloseTabsAroundTheActiveOne, {Id::CloseOtherTabs, Id::CloseTabsToRight, Id::CloseTabsToLeft});
+  table.Assign(InProject<CopyRowOrTabPath>, {Id::CopyRelativePath, Id::CopyAbsolutePath});
+  table.Assign(InProject<RevealInFileTree>, {Id::RevealInFileTree});
+  return table;
+}();
+
+}
+
+ActionHandler TabActionHandler(ActionId id) { return kHandlers[id]; }
 
 }

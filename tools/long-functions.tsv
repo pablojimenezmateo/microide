@@ -4,8 +4,6 @@ src/workspace/registries/WorkspaceSettingsRegistry.cpp	BuiltinSettingSpecs	1350	
 src/editor/EditorViewRenderer.cpp	EditorViewRenderer::RunRows	666
 src/workspace/registries/WorkspaceCommandRegistry.cpp	WorkspaceCommandSpecs	585	table
 src/workspace/actions/WorkspaceActionServicesContextFactory.cpp	WorkspaceShell::MakeActionContext	558
-src/workspace/actions/WorkspaceTabActionExecutor.cpp	ActionCoordinator::ExecuteTab	526
-src/workspace/actions/WorkspaceSidebarActionExecutor.cpp	ActionCoordinator::ExecuteSidebar	488
 src/workspace/actions/WorkspaceEditActionExecutor.cpp	ActionCoordinator::ExecuteEdit	407
 src/workspace/actions/WorkspaceDebugActionExecutor.cpp	ActionCoordinator::ExecuteDebug	371
 src/workspace/coordinators/WorkspaceKeyInputCoordinatorSidebar.cpp	KeyInputCoordinator::HandleSidebarKeyDown	360

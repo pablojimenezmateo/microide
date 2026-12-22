@@ -749,9 +749,12 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/coordinators/WorkspacePanelMouseCoordinator.cpp
   src/workspace/actions/WorkspaceProjectActionExecutor.cpp
   src/workspace/actions/WorkspaceSearchActionExecutor.cpp
+  src/workspace/actions/WorkspaceGitActionExecutor.cpp
+  src/workspace/actions/WorkspaceNotesActionExecutor.cpp
   src/workspace/actions/WorkspaceSidebarActionExecutor.cpp
   src/workspace/coordinators/WorkspaceTextInputCoordinator.cpp
   src/workspace/coordinators/WorkspaceTextInputCoordinatorTerminal.cpp
+  src/workspace/actions/WorkspaceCompareActionExecutor.cpp
   src/workspace/actions/WorkspaceTabActionExecutor.cpp
   src/workspace/services/EditorBlameOverlayService.cpp
   src/workspace/shell/WorkspaceShellCursor.cpp
