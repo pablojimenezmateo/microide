@@ -28,6 +28,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Quitting asks before it drops an edit the session cannot keep.** Unsaved text
   comes back at the next start, but a file over 64 MB is left out of what is
   stored, and a full disk stores nothing: both were lost without a question.
+- **A rename or fix is applied once.** A language server that sends its edit in
+  both of the protocol's forms had it applied twice.
 - **A language server gets the nested settings it asks for.** Asked for a
   section like `python.analysis`, microide answered that there was none.
 - **Every selection is highlighted.** With several carets, or a box selection,

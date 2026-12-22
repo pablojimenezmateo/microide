@@ -228,7 +228,8 @@ LspClient::WorkspaceEdit ParseWorkspaceEdit(const JsonValue& edit, std::size_t m
       ++total_edits;
     }
   };
-  if (edit.HasKey("changes")) {
+  const bool has_document_changes = edit["documentChanges"].IsArray();
+  if (!has_document_changes && edit.HasKey("changes")) {
     for (const auto& [uri, edits_val] : edit["changes"].AsObject()) {
       if (total_edits >= max_edits_total) {
         break;
@@ -236,7 +237,7 @@ LspClient::WorkspaceEdit ParseWorkspaceEdit(const JsonValue& edit, std::size_t m
       append_edits(uri, edits_val);
     }
   }
-  if (edit.HasKey("documentChanges") && edit["documentChanges"].IsArray()) {
+  if (has_document_changes) {
     for (const auto& doc_change : edit["documentChanges"].AsArray()) {
       if (doc_change.HasKey("kind") && doc_change["kind"].IsString()) {
         if (out.resource_ops.size() >= max_files) {

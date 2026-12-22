@@ -340,6 +340,18 @@ void TestLspProtocolParsesWorkspaceEdit() {
   Expect(capped.changes.at("file:///h.cpp").size() == 2, "the total-edit cap truncates the list");
 }
 
+void TestLspProtocolPrefersDocumentChangesOverChanges() {
+  const JsonValue both = Json(R"({
+      "changes":{"file:///a.cpp":[
+        {"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"x"}]},
+      "documentChanges":[{"textDocument":{"uri":"file:///a.cpp","version":1},"edits":[
+        {"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"newText":"x"}]}]})");
+  const LspClient::WorkspaceEdit edit = codec::ParseWorkspaceEdit(both);
+  Expect(edit.changes.at("file:///a.cpp").size() == 1,
+         "an edit sent in both forms is applied once, not " +
+             std::to_string(edit.changes.at("file:///a.cpp").size()) + " times");
+}
+
 void TestLspProtocolParsesWorkspaceEditResourceOps() {
   using Op = LspClient::WorkspaceEdit::ResourceOp;
   const JsonValue edit_json = Json(R"({"documentChanges":[
@@ -665,6 +677,8 @@ void RegisterLspProtocolTests(std::vector<TestCase>& tests) {
   AddTest(tests, "LspProtocol/ParsesWorkspaceEdit", TestLspProtocolParsesWorkspaceEdit);
   AddTest(tests, "LspProtocol/ParsesWorkspaceEditResourceOps",
           TestLspProtocolParsesWorkspaceEditResourceOps);
+  AddTest(tests, "LspProtocol/PrefersDocumentChangesOverChanges",
+          TestLspProtocolPrefersDocumentChangesOverChanges);
   AddTest(tests, "LspProtocol/ParsesSignatureHelp", TestLspProtocolParsesSignatureHelp);
   AddTest(tests, "LspProtocol/ParsesWorkspaceSymbols", TestLspProtocolParsesWorkspaceSymbols);
   AddTest(tests, "LspProtocol/ParsesPrepareRename", TestLspProtocolParsesPrepareRename);
