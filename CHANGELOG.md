@@ -43,6 +43,12 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **microide shows its own font when it starts in a project with an `assets`
   folder.** It took that folder for its own.
 
+- **A remote project no longer says it is syncing for ever** after a large file
+  was opened, or deleted on the host, before the sync had come to it.
+
+- **Opening a file from the host that takes more than a minute to arrive** no
+  longer risks a crash.
+
 - **A program on a host gets all of its input.** When a language server,
   formatter or other tool on the host did not read for a second, or answered
   while it was still reading, the rest of what microide sent it was dropped

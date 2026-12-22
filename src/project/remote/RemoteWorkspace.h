@@ -63,9 +63,11 @@ class RemoteWorkspace {
                              std::vector<std::optional<util::ContentHash>> bases = {});
   std::uint64_t FetchObjectToFile(std::string path, std::filesystem::path staging, Lane lane,
                                   std::function<void(FetchedObject object, std::string error)> done);
-  std::uint64_t ReadHostFile(std::string host_path, FetchDone done);
   std::optional<std::vector<FetchedObject>> FetchObjectsSync(
       std::vector<std::string> paths, Lane lane, std::string* error,
+      std::chrono::milliseconds timeout = std::chrono::seconds(120));
+  std::optional<std::vector<FetchedObject>> ReadHostFileSync(
+      std::string host_path, std::string* error,
       std::chrono::milliseconds timeout = std::chrono::seconds(120));
 
   struct WriteResult {

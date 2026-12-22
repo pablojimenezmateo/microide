@@ -46,6 +46,23 @@ Result Await(Start&& start, const std::shared_ptr<RemoteConnection>& connection,
   return std::move(*wait->result);
 }
 
+template <typename Start>
+std::optional<std::vector<RemoteWorkspace::FetchedObject>> AwaitObjects(
+    Start&& start, const std::shared_ptr<RemoteConnection>& connection, std::chrono::milliseconds timeout,
+    std::string* error) {
+  using Outcome = std::pair<std::optional<std::vector<RemoteWorkspace::FetchedObject>>, std::string>;
+  Outcome outcome = Await<Outcome>(
+      [&](std::function<void(Outcome)> finish) {
+        return start([finish = std::move(finish)](std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects,
+                                                  std::string why) {
+          finish(Outcome(std::move(objects), std::move(why)));
+        });
+      },
+      connection, timeout, Outcome(std::nullopt, "the host did not send it in time"));
+  util::SetError(error, std::move(outcome.second));
+  return std::move(outcome.first);
+}
+
 RemoteWorkspace::WriteResult WriteResultFrom(std::optional<util::JsonValue> result,
                                              std::optional<RemotePeer::RpcError> error) {
   RemoteWorkspace::WriteResult out;
@@ -227,15 +244,6 @@ std::uint64_t RemoteWorkspace::FetchObjects(std::vector<std::string> paths, Lane
                        lane, std::move(done),
                        max_bytes > 0 ? std::min(max_bytes, kMaxStreamedObjectBytes) : kMaxBufferedObjectBytes,
                        std::move(bases));
-}
-
-std::uint64_t RemoteWorkspace::ReadHostFile(std::string host_path, FetchDone done) {
-  util::JsonObject params;
-  params["path"] = util::JsonValue(host_path);
-  std::vector<std::string> names;
-  names.push_back(std::move(host_path));
-  return StreamObjects(method::kFileRead, util::JsonValue(std::move(params)), std::move(names),
-                       Lane::Interactive, std::move(done), kMaxBufferedObjectBytes);
 }
 
 std::uint64_t RemoteWorkspace::FetchObjectToFile(
@@ -447,18 +455,21 @@ std::uint64_t RemoteWorkspace::StreamObjects(std::string_view stream_method, uti
 std::optional<std::vector<RemoteWorkspace::FetchedObject>> RemoteWorkspace::FetchObjectsSync(
     std::vector<std::string> paths, Lane lane, std::string* error,
     std::chrono::milliseconds timeout) {
-  using Outcome = std::pair<std::optional<std::vector<FetchedObject>>, std::string>;
-  Outcome outcome = Await<Outcome>(
-      [&](std::function<void(Outcome)> finish) {
-        return FetchObjects(std::move(paths), lane,
-                            [finish](std::optional<std::vector<FetchedObject>> objects,
-                                     std::string why) {
-                              finish(Outcome(std::move(objects), std::move(why)));
-                            });
+  return AwaitObjects(
+      [&](FetchDone done) { return FetchObjects(std::move(paths), lane, std::move(done)); }, connection_, timeout,
+      error);
+}
+
+std::optional<std::vector<RemoteWorkspace::FetchedObject>> RemoteWorkspace::ReadHostFileSync(
+    std::string host_path, std::string* error, std::chrono::milliseconds timeout) {
+  return AwaitObjects(
+      [&](FetchDone done) {
+        util::JsonObject params;
+        params["path"] = util::JsonValue(host_path);
+        return StreamObjects(method::kFileRead, util::JsonValue(std::move(params)), {std::move(host_path)},
+                             Lane::Interactive, std::move(done), kMaxBufferedObjectBytes);
       },
-      connection_, timeout, Outcome(std::nullopt, "timed out waiting for object/fetch"));
-  util::SetError(error, std::move(outcome.second));
-  return std::move(outcome.first);
+      connection_, timeout, error);
 }
 
 std::uint64_t RemoteWorkspace::WriteFile(std::string path, std::string_view content,

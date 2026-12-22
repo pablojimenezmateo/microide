@@ -857,18 +857,43 @@ void TestMirrorACopiedFolderDoesNotSendAWritersLeftoverToTheHost() {
              " blocked=" + std::to_string(status.blocked) + " " + status.error);
 }
 
-remote::MirrorWriteGate::TreeResult ApplyWithASweepQueuedFirst(MirrorSession& session, remote::MirrorWriteGate& gate,
-                                                                const std::vector<project::FileWriteGate::TreeOp>& ops) {
+std::function<void()> HoldTheQueue(remote::MirrorSyncEngine& engine) {
   auto parked = std::make_shared<std::promise<void>>();
   auto release = std::make_shared<std::promise<void>>();
-  session.engine->Prioritize({}, [parked, held = release->get_future().share()]() {
+  engine.Prioritize({}, [parked, held = release->get_future().share()]() {
     parked->set_value();
     held.wait();
   });
   parked->get_future().wait();
+  return [release]() { release->set_value(); };
+}
+
+void TestMirrorASyncEndsWhenItsLastLargeFileIsGone() {
+  MirrorSession session;
+  WriteFile(session.host / "small.txt", "s\n");
+  WriteFile(session.host / "zlarge.bin", std::string(200 * 1024, 'L'));
+  remote::MirrorSyncEngine::Options options;
+  options.large_file_bytes = 64 * 1024;
+  session.Connect(options);
+  session.engine->Flush();
+  const std::function<void()> release = HoldTheQueue(*session.engine);
+  session.engine->RequestSync();
+  session.engine->WatchSink()(remote::RemoteWorkspace::WatchDelta{
+      .manifest_id = 1U << 20, .deleted = {"zlarge.bin"}, .rows = {}, .repository_moved = false});
+  release();
+  session.engine->Flush();
+  const auto status = session.engine->status();
+  Expect(ReadFile(session.Tree("small.txt")) == "s\n", "the small file arrives");
+  Expect(session.engine->StateOf("zlarge.bin") == ContentState::Unknown, "the large one left before its turn");
+  Expect(!status.syncing && status.synced_once, "and the sync is over");
+}
+
+remote::MirrorWriteGate::TreeResult ApplyWithASweepQueuedFirst(MirrorSession& session, remote::MirrorWriteGate& gate,
+                                                                const std::vector<project::FileWriteGate::TreeOp>& ops) {
+  const std::function<void()> release = HoldTheQueue(*session.engine);
   session.engine->RequestSync();
   const remote::MirrorWriteGate::TreeResult applied = gate.ApplyTreeOps(ops);
-  release->set_value();
+  release();
   session.engine->Flush();
   return applied;
 }
@@ -2876,6 +2901,7 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/AnEditToAFileTheHostCannotReadWaitsUntilItCan",
           TestMirrorAnEditToAFileTheHostCannotReadWaitsUntilItCan);
   AddTest(tests, "MirrorSyncEngine/PullsLargeFilesLast", TestMirrorPullsLargeFilesLast);
+  AddTest(tests, "MirrorSyncEngine/ASyncEndsWhenItsLastLargeFileIsGone", TestMirrorASyncEndsWhenItsLastLargeFileIsGone);
   AddTest(tests, "MirrorSyncEngine/FlushesAPullOncePerSaveNotPerFile",
           TestMirrorFlushesAPullOncePerSaveNotPerFile);
   AddTest(tests, "MirrorSyncEngine/LargePullsAtTheSameTimeEachLandTheirOwnBytes",

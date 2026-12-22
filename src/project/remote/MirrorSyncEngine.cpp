@@ -708,28 +708,9 @@ void MirrorSyncEngine::FetchHostFile(std::string host_path, std::filesystem::pat
                                      HostCopyDone done) {
   queue_.PostFront([this, host_path = std::move(host_path), local_path = std::move(local_path),
                     done = std::move(done)]() {
-    std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects;
     std::string error;
-    struct Wait {
-      std::mutex mutex;
-      std::condition_variable cv;
-      bool finished = false;
-    } wait;
-    workspace_.ReadHostFile(host_path, [&](std::optional<std::vector<RemoteWorkspace::FetchedObject>> got,
-                                           std::string why) {
-      std::lock_guard lock(wait.mutex);
-      objects = std::move(got);
-      error = std::move(why);
-      wait.finished = true;
-      wait.cv.notify_all();
-    });
-    {
-      std::unique_lock lock(wait.mutex);
-      if (!wait.cv.wait_for(lock, std::chrono::seconds(60), [&] { return wait.finished; })) {
-        done(std::nullopt, "the host did not answer");
-        return;
-      }
-    }
+    std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects =
+        workspace_.ReadHostFileSync(host_path, &error);
     if (!objects.has_value() || objects->size() != 1) {
       done(std::nullopt, error.empty() ? "the host did not answer" : error);
       return;
@@ -1765,23 +1746,12 @@ void MirrorSyncEngine::Execute(Plan plan, std::function<void()> on_done) {
 }
 
 void MirrorSyncEngine::LaunchPulls(const std::shared_ptr<PullPipeline>& pipeline) {
-  if (pipeline->batches.empty() && pipeline->in_flight == 0 && pipeline->deferred == 0) {
-    if (!pipeline->drained) {
-      pipeline->drained = true;
-      --pull_pipelines_;
-      SaveDeferredIfIdle();
-    }
-    if (pipeline->on_drained) {
-      queue_.Post(std::exchange(pipeline->on_drained, {}));
-    }
-    return;
-  }
   while (pipeline->in_flight < kMaxPullsInFlight && !pipeline->batches.empty() &&
          !pipeline->large_in_flight) {
     const std::vector<PullItem>& next = pipeline->batches.front();
     const bool large = next.size() == 1 && next.front().size > options_.large_file_bytes;
     if (large && pipeline->in_flight > 0) {
-      return;
+      break;
     }
     if (large) {
       const MirrorStore::Entry* entry = store_.Find(next.front().path);
@@ -1813,6 +1783,16 @@ void MirrorSyncEngine::LaunchPulls(const std::shared_ptr<PullPipeline>& pipeline
           PullsArrived(alive, pipeline, epoch, std::move(claims), std::move(objects), std::move(error));
         },
         0, std::move(batch.bases));
+  }
+  if (pipeline->batches.empty() && pipeline->in_flight == 0 && pipeline->deferred == 0) {
+    if (!pipeline->drained) {
+      pipeline->drained = true;
+      --pull_pipelines_;
+      SaveDeferredIfIdle();
+    }
+    if (pipeline->on_drained) {
+      queue_.Post(std::exchange(pipeline->on_drained, {}));
+    }
   }
 }
 
