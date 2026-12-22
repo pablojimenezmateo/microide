@@ -108,6 +108,8 @@ class WorkspaceTree {
   std::string OverLimitMessage() const;
   void PublishCountsLocked();
   void CollectUnwatchedMembersLocked();
+  std::optional<Manifest> UpdateManifestLocked(const Changes& changes, std::string* error,
+                                               const std::function<bool()>& cancelled);
   void LoadCache();
   void SaveCacheLocked();
 

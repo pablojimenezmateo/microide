@@ -43,6 +43,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **microide shows its own font when it starts in a project with an `assets`
   folder.** It took that folder for its own.
 
+- **A remote project no longer misses changes on the host.** An edit to a
+  tracked file inside an ignored folder was lost when a commit followed at once,
+  or while other files kept changing; and one failed listing by git lost every
+  change it was about.
+
 - **A remote project says "synced" only when every file has arrived.** When the
   connection broke during a sync, the next one could leave a file to the
   download that had just failed, and nobody fetched it.

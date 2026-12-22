@@ -427,6 +427,7 @@ void RemoteServer::PublishWatchBatch(ServedTree& tree) {
   ScheduleGitStatus(tree);
   const std::vector<project::RepositoryChange> repository = tree.published_head.SampleChanges();
   const bool head_moved =
+      std::exchange(tree.head_move_unsent, false) ||
       std::any_of(repository.begin(), repository.end(), [](const project::RepositoryChange& change) {
         return change.kind == project::RepositoryChangeKind::HeadChanged;
       });
@@ -452,6 +453,7 @@ void RemoteServer::PublishWatchBatch(ServedTree& tree) {
   std::optional<WorkspaceTree::Manifest> manifest =
       tree.tree.UpdateManifest(changes, &error, [&tree]() { return tree.closing.load(); });
   if (!manifest.has_value()) {
+    tree.head_move_unsent = head_moved;
     util::Log("watch batch for " + tree.tree.root().string() + " failed: " + error);
     return;
   }

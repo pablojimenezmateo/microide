@@ -81,13 +81,21 @@ void WorkspaceWatch::SetPolledPaths(std::vector<std::string> relative_paths) {
   if (relative_paths.size() > kMaxPolledPaths) {
     relative_paths.resize(kMaxPolledPaths);
   }
-  std::vector<Polled> polled;
-  polled.reserve(relative_paths.size());
-  for (std::string& path : relative_paths) {
-    polled.push_back(StatPolled(root_, std::move(path)));
-  }
+  std::sort(relative_paths.begin(), relative_paths.end());
   {
     std::lock_guard lock(mutex_);
+    std::vector<Polled> polled;
+    polled.reserve(relative_paths.size());
+    for (std::string& path : relative_paths) {
+      const auto followed = std::ranges::lower_bound(polled_, path, {}, &Polled::path);
+      if (followed != polled_.end() && followed->path == path) {
+        polled.push_back(*followed);
+        continue;
+      }
+      pending_.touched.push_back(path);
+      has_pending_ = true;
+      polled.push_back(StatPolled(root_, std::move(path)));
+    }
     polled_ = std::move(polled);
   }
   cv_.notify_all();
@@ -108,12 +116,17 @@ void WorkspaceWatch::PollLocked() {
 
 void WorkspaceWatch::Run() {
   std::unique_lock lock(mutex_);
+  auto next_poll = std::chrono::steady_clock::now() + options_.poll_interval;
+  const auto poll = [&] {
+    PollLocked();
+    next_poll = std::chrono::steady_clock::now() + options_.poll_interval;
+  };
   while (!stop_) {
     while (!stop_ && !has_pending_) {
       if (polled_.empty()) {
         cv_.wait(lock, [this] { return stop_ || has_pending_ || !polled_.empty(); });
-      } else if (!cv_.wait_for(lock, options_.poll_interval, [this] { return stop_ || has_pending_; })) {
-        PollLocked();
+      } else if (!cv_.wait_until(lock, next_poll, [this] { return stop_ || has_pending_; })) {
+        poll();
       }
     }
     if (stop_) {
@@ -131,6 +144,9 @@ void WorkspaceWatch::Run() {
     }
     if (stop_) {
       return;
+    }
+    if (std::chrono::steady_clock::now() >= next_poll) {
+      poll();
     }
     WorkspaceTree::Changes changes = std::exchange(pending_, {});
     has_pending_ = false;

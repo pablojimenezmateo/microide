@@ -546,7 +546,9 @@ std::optional<std::vector<ManifestRow>> WorkspaceTree::RowsFor(
 std::optional<WorkspaceTree::Manifest> WorkspaceTree::BuildManifest(
     std::string* error, const std::function<bool()>& cancelled) {
   std::lock_guard lock(mutex_);
-  return BuildManifestLocked(error, cancelled);
+  std::optional<Manifest> manifest = BuildManifestLocked(error, cancelled);
+  built_ = manifest.has_value();
+  return manifest;
 }
 
 std::optional<WorkspaceTree::Manifest> WorkspaceTree::BuildManifestLocked(
@@ -585,7 +587,6 @@ std::optional<WorkspaceTree::Manifest> WorkspaceTree::BuildManifestLocked(
   last_rows_ = manifest.rows;
   last_git_ = manifest.git;
   PublishCountsLocked();
-  built_ = true;
   CollectUnwatchedMembersLocked();
   return manifest;
 }
@@ -653,8 +654,15 @@ std::optional<std::vector<std::string>> WorkspaceTree::SearchPaths(std::string* 
 std::optional<WorkspaceTree::Manifest> WorkspaceTree::UpdateManifest(
     const Changes& changes, std::string* error, const std::function<bool()>& cancelled) {
   std::string scratch_error;
-  error = error != nullptr ? error : &scratch_error;
   std::lock_guard lock(mutex_);
+  std::optional<Manifest> manifest =
+      UpdateManifestLocked(changes, error != nullptr ? error : &scratch_error, cancelled);
+  built_ = manifest.has_value();
+  return manifest;
+}
+
+std::optional<WorkspaceTree::Manifest> WorkspaceTree::UpdateManifestLocked(
+    const Changes& changes, std::string* error, const std::function<bool()>& cancelled) {
   const auto changes_membership_rules = [](const std::string& path) {
     const std::string_view name = std::string_view(path).substr(path.rfind('/') + 1);
     return name == project::kIgnoreFileName || path == ".git/info/exclude" || path.rfind(".git/", 0) == 0;
@@ -786,7 +794,6 @@ std::optional<WorkspaceTree::Manifest> WorkspaceTree::UpdateManifest(
   }
   if (rows.size() > options_.max_files) {
     *error = OverLimitMessage();
-    built_ = false;
     return std::nullopt;
   }
   Manifest manifest;

@@ -358,6 +358,28 @@ void TestWorkspaceTreeFailsLoudly() {
          "a cancelled build reports cancelled");
 }
 
+void TestWorkspaceTreeListsAgainAfterAFailedUpdate() {
+  TemporaryDirectory temp;
+  const std::filesystem::path root = temp.path() / "repo";
+  InitializeGitRepo(root);
+  WriteFile(root / "a.txt", "a\n");
+  CommitAll(root, "init", "one file");
+  WorkspaceTree tree(root);
+  std::string error;
+  Expect(tree.BuildManifest(&error).has_value(), "the tree builds: " + error);
+
+  const std::string index = ReadFile(root / ".git/index");
+  WriteFile(root / ".git/index", "not an index");
+  WriteFile(root / "new.txt", "new\n");
+  Expect(!tree.UpdateManifest(WorkspaceTree::Changes{.touched = {"new.txt"}}, &error).has_value(),
+         "git cannot list, so the update fails");
+
+  WriteFile(root / ".git/index", index);
+  const auto after = tree.UpdateManifest(WorkspaceTree::Changes{}, &error);
+  Expect(after.has_value() && Find(*after, "new.txt") != nullptr,
+         "the next update brings what the failed one was told: " + error);
+}
+
 void TestWorkspaceTreeSymlinks() {
   TemporaryDirectory temp;
   const std::filesystem::path root = temp.path() / "links";
@@ -451,42 +473,80 @@ void TestWorkspaceTreeAdmitsASubmoduleCheckedOutAfterItWasListed() {
          "and its own repository is asked about what changes inside it afterwards");
 }
 
-void TestWorkspaceWatchPollsTrackedFilesItsFilterPrunes() {
+struct PolledScript {
   TemporaryDirectory temp;
-  const std::filesystem::path root = temp.path() / "repo";
-  InitializeGitRepo(root);
-  WriteFile(root / "src/a.c", "a");
-  WriteFile(root / "build/gen.sh", "echo one\n");
-  CommitAll(root, "init", "tracked build script");
-  WorkspaceTree tree(root);
-  std::string error;
-  const auto manifest = tree.BuildManifest(&error);
-  Expect(manifest.has_value() && Find(*manifest, "build/gen.sh") != nullptr,
-         "the tracked build script is content: " + error);
-  Expect(tree.UnwatchedMembers() == std::vector<std::string>{"build/gen.sh"},
-         "and the only member the watch's filter hides");
-
+  std::filesystem::path root = temp.path() / "repo";
+  std::filesystem::path script = root / "build/gen.sh";
   std::mutex mutex;
-  std::vector<std::string> touched;
-  server::WorkspaceWatch watch(root,
-                               server::WorkspaceWatch::Options{.quiet = std::chrono::milliseconds(10),
-                                                               .max_delay = std::chrono::milliseconds(50),
-                                                               .poll_interval = std::chrono::milliseconds(20)},
-                               [&](WorkspaceTree::Changes changes) {
-                                 std::lock_guard lock(mutex);
-                                 touched.insert(touched.end(), changes.touched.begin(), changes.touched.end());
-                               });
-  watch.SetPolledPaths(tree.UnwatchedMembers());
-  WriteFile(root / "build/gen.sh", "echo two, longer\n");
-  Expect(WaitUntil(
-             [&] {
-               std::lock_guard lock(mutex);
-               return std::find(touched.begin(), touched.end(), "build/gen.sh") != touched.end();
-             },
-             std::chrono::seconds(10), std::chrono::milliseconds(10)),
+  int reports = 0;
+  std::unique_ptr<WorkspaceTree> tree;
+  std::unique_ptr<server::WorkspaceWatch> watch;
+
+  explicit PolledScript(std::chrono::milliseconds poll_interval) {
+    InitializeGitRepo(root);
+    WriteFile(root / "src/a.c", "a");
+    WriteFile(script, "echo one\n");
+    CommitAll(root, "init", "tracked build script");
+    tree = std::make_unique<WorkspaceTree>(root);
+    std::string error;
+    const auto manifest = tree->BuildManifest(&error);
+    Expect(manifest.has_value() && Find(*manifest, "build/gen.sh") != nullptr,
+           "the tracked build script is content: " + error);
+    Expect(tree->UnwatchedMembers() == std::vector<std::string>{"build/gen.sh"},
+           "and the only member the watch's filter hides");
+    watch = std::make_unique<server::WorkspaceWatch>(
+        root,
+        server::WorkspaceWatch::Options{.quiet = std::chrono::milliseconds(10),
+                                        .max_delay = std::chrono::milliseconds(50),
+                                        .poll_interval = poll_interval},
+        [this](WorkspaceTree::Changes changes) {
+          std::lock_guard lock(mutex);
+          reports += static_cast<int>(std::ranges::count(changes.touched, "build/gen.sh"));
+        });
+  }
+
+  int Reports() {
+    std::lock_guard lock(mutex);
+    return reports;
+  }
+};
+
+void TestWorkspaceWatchPollsTrackedFilesItsFilterPrunes() {
+  PolledScript polled(std::chrono::milliseconds(20));
+  polled.watch->SetPolledPaths(polled.tree->UnwatchedMembers());
+  Expect(WaitUntil([&] { return polled.Reports() == 1; }, std::chrono::seconds(30)),
+         "a file newly polled is reported once: it may have changed since it was listed");
+  WriteFile(polled.script, "echo two, longer\n");
+  Expect(WaitUntil([&] { return polled.Reports() == 2; }, std::chrono::seconds(30)),
          "the change to the polled file is reported");
 }
 
+void TestWorkspaceWatchKeepsAPolledChangeAcrossARelisting() {
+  PolledScript polled(std::chrono::milliseconds(500));
+  polled.watch->SetPolledPaths(polled.tree->UnwatchedMembers());
+  WaitUntil([&] { return polled.Reports() == 1; }, std::chrono::seconds(5));
+  const int before = polled.Reports();
+  WriteFile(polled.script, "echo two, longer\n");
+  polled.watch->SetPolledPaths(polled.tree->UnwatchedMembers());
+  Expect(WaitUntil([&] { return polled.Reports() > before; }, std::chrono::seconds(30)),
+         "a change made before the listing is not taken for the file's old state");
+}
+
+void TestWorkspaceWatchPollsWhileOtherFilesKeepChanging() {
+  PolledScript polled(std::chrono::milliseconds(300));
+  polled.watch->SetPolledPaths(polled.tree->UnwatchedMembers());
+  WaitUntil([&] { return polled.Reports() == 1; }, std::chrono::seconds(5));
+  const int before = polled.Reports();
+  WriteFile(polled.script, "echo two, longer\n");
+  int written = 0;
+  Expect(WaitUntil(
+             [&] {
+               WriteFile(polled.root / "src/a.c", std::to_string(++written));
+               return polled.Reports() > before;
+             },
+             std::chrono::seconds(30), std::chrono::milliseconds(10)),
+         "a busy project's polled files are still polled");
+}
 
 void TestWorkspaceWatchReportsTrackedFilesItsFilterIgnores() {
   TemporaryDirectory temp;
@@ -670,6 +730,11 @@ void RegisterWorkspaceTreeTests(std::vector<TestCase>& tests) {
           TestWorkspaceWatchAGitignoreEditAsksForARelist);
   AddTest(tests, "WorkspaceWatch/PollsTrackedFilesItsFilterPrunes",
           TestWorkspaceWatchPollsTrackedFilesItsFilterPrunes);
+  AddTest(tests, "WorkspaceTree/WatchKeepsAPolledChangeAcrossARelisting",
+          TestWorkspaceWatchKeepsAPolledChangeAcrossARelisting);
+  AddTest(tests, "WorkspaceTree/WatchPollsWhileOtherFilesKeepChanging",
+          TestWorkspaceWatchPollsWhileOtherFilesKeepChanging);
+  AddTest(tests, "WorkspaceTree/ListsAgainAfterAFailedUpdate", TestWorkspaceTreeListsAgainAfterAFailedUpdate);
   AddTest(tests, "WorkspaceWatch/ReportsTrackedFilesItsFilterIgnores",
           TestWorkspaceWatchReportsTrackedFilesItsFilterIgnores);
 }

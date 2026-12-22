@@ -94,6 +94,7 @@ class RemoteServer {
     std::mutex watch_mutex;
     WorkspaceTree::Changes watch_changes;
     project::GitRepositoryMetadataTracker published_head;
+    bool head_move_unsent = false;
     util::SerialWorkQueue queue{util::SerialWorkQueue::StartMode::kLazy, {}, {}, "srv-tree"};
     util::SerialWorkQueue io_queue{util::SerialWorkQueue::StartMode::kLazy, {}, {}, "srv-tree-io"};
     std::set<std::uint64_t> git_subscribers;
