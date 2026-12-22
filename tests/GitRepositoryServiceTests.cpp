@@ -488,6 +488,52 @@ void TestAStatusOfTheProjectLeftIsNotTheNextProjects() {
              published.string());
 }
 
+void TestALaterSmallerRefreshStillAnswersTheLargerOne() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path repo_path = temp_dir.path() / "repo";
+  InitializeGitRepo(repo_path);
+  WriteFile(repo_path / "seed.txt", "seed\n");
+  CommitAll(repo_path, "base", "base");
+  WriteFile(repo_path / "outgoing.txt", "new\n");
+  CommitAll(repo_path, "second", "second");
+
+  ProjectBackgroundExecutor executor;
+  GitRepositoryService service(executor);
+  std::promise<void> started;
+  std::promise<void> release;
+  int calls = 0;
+  service.SetRepositoryStateProviderForTesting(
+      [&](const std::filesystem::path&, std::uint64_t) -> microide::project::GitRepositoryState {
+        if (calls++ == 0) {
+          started.set_value();
+          release.get_future().wait();
+        }
+        microide::project::GitRepositoryState state;
+        state.repo_available = true;
+        return state;
+      });
+  std::promise<void> published;
+  service.SetWakeCallbacks({.push_refresh_ready_event = [&] {
+    published.set_value();
+    return true;
+  }});
+  OutgoingBaseChoice choice;
+  choice.kind = OutgoingBaseChoice::Kind::SpecificRef;
+  choice.custom_ref = "HEAD~1";
+  service.RequestRefresh(repo_path, platform::LocalProcessLauncher(), GitSidebarRefreshScope::Full, choice, false);
+  started.get_future().wait();
+  service.RequestRefresh(repo_path, platform::LocalProcessLauncher(), GitSidebarRefreshScope::StatusOnly, choice,
+                         false);
+  release.set_value();
+  published.get_future().wait();
+
+  GitSidebarState::RefreshSnapshot snapshot;
+  Expect(service.ConsumePendingSidebarSnapshot(&snapshot), "the refresh that replaced the first one is published");
+  Expect(std::ranges::any_of(snapshot.entries,
+                             [](const auto& entry) { return entry.section == GitSidebarEntry::Section::Outgoing; }),
+         "and it holds the outgoing files the first one was asked for");
+}
+
 void TestOutgoingBaseResolutionIsMemoizedByRepositoryIdentity() {
   ProjectBackgroundExecutor executor;
   GitRepositoryService service(executor);
@@ -616,6 +662,8 @@ void RegisterGitRepositoryServiceTests(std::vector<TestCase>& tests) {
           TestConcurrentRefreshBurstStaysLiveAndBalanced);
   AddTest(tests, "GitRepositoryService/BlockingRepositoryStateProviderIsAsync",
           TestBlockingRepositoryStateProviderIsAsync);
+  AddTest(tests, "GitRepositoryService/ALaterSmallerRefreshStillAnswersTheLargerOne",
+          TestALaterSmallerRefreshStillAnswersTheLargerOne);
   AddTest(tests, "GitRepositoryService/AStatusOfTheProjectLeftIsNotTheNextProjects",
           TestAStatusOfTheProjectLeftIsNotTheNextProjects);
   AddTest(tests, "GitRepositoryService/OutgoingBaseResolutionIsMemoizedByRepositoryIdentity",

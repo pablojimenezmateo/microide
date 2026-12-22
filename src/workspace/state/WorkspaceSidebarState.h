@@ -73,7 +73,6 @@ constexpr bool IsHostOwnedItemView(SidebarMode mode) {
 
 enum class GitSidebarRefreshScope {
   StatusOnly,
-  TreeBadges,
   Full,
 };
 

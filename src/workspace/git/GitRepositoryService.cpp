@@ -4,6 +4,7 @@
 
 #include <SDL3/SDL_timer.h>
 
+#include <algorithm>
 #include <unordered_set>
 #include <utility>
 
@@ -130,21 +131,11 @@ GitSidebarState::RefreshSnapshot GitRepositoryService::BuildSidebarSnapshot(
   GitSidebarState::RefreshSnapshot snapshot;
   snapshot.generation = repository_state.generation;
 
-  const bool materialize_tree_git_badges =
-      request.scope == GitSidebarRefreshScope::TreeBadges ||
-      (request.scope == GitSidebarRefreshScope::Full && request.tree_git_badges_materialized) ||
-      (request.scope == GitSidebarRefreshScope::StatusOnly &&
-       request.tree_git_badges_materialized);
   const bool include_outgoing_entries = request.scope == GitSidebarRefreshScope::Full;
-  const bool populate_sidebar_entries = request.scope != GitSidebarRefreshScope::TreeBadges;
 
-  if (materialize_tree_git_badges) {
+  if (request.tree_git_badges_materialized) {
     snapshot.includes_tree_git_statuses = true;
     snapshot.tree_git_statuses = repository_state.tree_git_statuses;
-  }
-
-  if (!populate_sidebar_entries) {
-    return snapshot;
   }
 
   for (const project::GitRepositoryEntry& entry : repository_state.entries) {
@@ -347,6 +338,10 @@ void GitRepositoryService::RequestRefresh(const std::filesystem::path& project_r
   bool schedule_now = true;
   {
     std::lock_guard lock(mutex_);
+    if (refresh_in_flight_ && active_project_root_ == project_root) {
+      request.scope = std::max(request.scope, owed_scope_);
+    }
+    owed_scope_ = request.scope;
     active_project_root_ = project_root;
     if (refresh_in_flight_) {
       follow_up_refresh_pending_ = true;

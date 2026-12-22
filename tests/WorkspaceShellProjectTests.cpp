@@ -702,6 +702,8 @@ void TestWorkspaceShellProjectOpenMaterializesTreeGitBadgesAfterFirstPaint() {
   Expect(refreshed_src_entry != WorkspaceShellTestAccess::TreeEntries(shell).end() &&
              refreshed_src_entry->git_status == project::GitFileStatus::Modified,
          "first-paint tree git badge refresh should apply modified badges without opening git sidebar");
+  Expect(!WorkspaceShellTestAccess::GitSidebarEntries(shell).empty(),
+         "and it knows the changed file: a refresh for the badges does not empty the git view");
 
   WorkspaceShellTestAccess::ShowGitSidebar(shell);
   Expect(WorkspaceShellTestAccess::GitSidebarRefreshing(shell),

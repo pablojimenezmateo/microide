@@ -523,9 +523,7 @@ void WorkspaceShell::RequestGitSidebarRefresh(GitSidebarRefreshScope scope) {
     return;
   }
 
-  if (scope == GitSidebarRefreshScope::TreeBadges) {
-    context_.current_project_state.sidebar.git.tree_git_badges_materialized = true;
-  } else if (scope == GitSidebarRefreshScope::Full) {
+  if (scope == GitSidebarRefreshScope::Full) {
     context_.current_project_state.sidebar.git.tree_git_badges_materialized = true;
   }
 
@@ -535,6 +533,15 @@ void WorkspaceShell::RequestGitSidebarRefresh(GitSidebarRefreshScope scope) {
       context_.current_project_state.sidebar.git.outgoing_base_choice,
       context_.current_project_state.sidebar.git.tree_git_badges_materialized);
   RequestPreparedFrame();
+}
+
+namespace {
+
+GitSidebarRefreshScope ScopeForView(const SidebarState& sidebar, SidebarMode mode) {
+  return sidebar.visible && mode == SidebarMode::Git ? GitSidebarRefreshScope::Full
+                                                     : GitSidebarRefreshScope::StatusOnly;
+}
+
 }
 
 void WorkspaceShell::MaybeRequestTreeGitBadgesAfterFirstPaint() {
@@ -548,7 +555,7 @@ void WorkspaceShell::MaybeRequestTreeGitBadgesAfterFirstPaint() {
     return;
   }
   context_.current_project_state.sidebar.git.tree_git_badges_materialized = true;
-  RequestGitSidebarRefresh(GitSidebarRefreshScope::TreeBadges);
+  RequestGitSidebarRefresh(ScopeForView(context_.current_project_state.sidebar, ActiveSidebarMode()));
 }
 
 void WorkspaceShell::OnFramePresented() {
@@ -576,10 +583,7 @@ void WorkspaceShell::RequestAutomaticGitSidebarRefresh() {
     git_repository_service_.MarkStale();
     return;
   }
-  const bool git_sidebar_active =
-      context_.current_project_state.sidebar.visible && ActiveSidebarMode() == SidebarMode::Git;
-  RequestGitSidebarRefresh(git_sidebar_active ? GitSidebarRefreshScope::Full
-                                              : GitSidebarRefreshScope::StatusOnly);
+  RequestGitSidebarRefresh(ScopeForView(context_.current_project_state.sidebar, ActiveSidebarMode()));
 }
 
 void WorkspaceShell::RefreshGitSidebar() {

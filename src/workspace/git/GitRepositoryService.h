@@ -94,6 +94,7 @@ class GitRepositoryService {
   bool follow_up_refresh_pending_ = false;
   std::optional<RefreshRequest> deferred_refresh_;
   std::filesystem::path active_project_root_;
+  GitSidebarRefreshScope owed_scope_ = GitSidebarRefreshScope::StatusOnly;
   RepositoryStateProviderForTesting repository_state_provider_for_testing_;
 
   struct OutgoingBaseCacheKey {
