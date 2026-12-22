@@ -44,8 +44,9 @@ Files live in `tools/capture-media/`:
   debugger, and a divergent branch engineered to conflict for the merge scene.
 - **`capture-shots.sh`** — one fresh instance per scene → the six PNGs.
 - **`notes-scene.py`** — writes the notes scene's quick note and the diagram it
-  embeds (a PNG drawn with zlib alone) into the project's notes folder, which
-  the scene learns from the `buffer` query after opening the quick note once.
+  embeds (a PNG drawn with zlib alone), and a few folders of notes, into the
+  throwaway notes folder, which the scene learns from the `buffer` query after
+  opening the quick note once.
 - **`record-hero.sh`** — one instance, seven short ffmpeg `x11grab` clips, and a
   stitched hero trailer (editor → search → terminal → diff → merge → debugger →
   control channel). The post-process step preserves the full frame, adds
