@@ -19,6 +19,8 @@ inline constexpr std::string_view kProjectIndexTruncatedNotificationKey =
 
 inline constexpr std::string_view kFileOpenInProgressNotificationKey = "editor.open.reading";
 inline constexpr std::string_view kStateWriteFailedNotificationKey = "persistence.write-failed";
+inline constexpr std::string_view kStateLoadNotificationKey = "persistence.load";
+inline constexpr std::string_view kSettingNotSavedNotificationKey = "persistence.setting-not-saved";
 
 struct NotificationAction {
   std::string label;

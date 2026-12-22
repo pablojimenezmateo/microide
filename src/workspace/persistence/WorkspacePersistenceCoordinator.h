@@ -44,6 +44,7 @@ class PersistenceCoordinator {
     std::function<TerminalLayoutRecord()> capture_terminal_layout;
     std::function<void(const PersistedProjectSessionState&)> session_saved;
     std::function<bool()> workspace_session_unread;
+    std::function<void(std::string)> notify_setting_not_saved;
     std::function<std::vector<std::string>()> host_view_collapsed;
     std::function<void(const std::vector<std::string>&)> restore_host_view_collapsed;
   };
@@ -62,14 +63,16 @@ class PersistenceCoordinator {
   void ReloadThemes();
   bool ApplyUiScale(float scale, bool persist, bool log_feedback);
   bool RestoreUserConfig();
-  void SaveUserConfig() const;
+  enum class SaveReason { Upkeep, SettingChanged };
+  void SaveUserConfig(SaveReason reason = SaveReason::Upkeep) const;
   bool RestoreConfigState();
-  void SaveConfigState() const;
+  void SaveConfigState(SaveReason reason = SaveReason::Upkeep) const;
   void MaterializeCanonicalPreferences();
   enum class StoredSession { Always, WhenItHoldsUnsavedWork };
   bool RestoreSessionState(StoredSession restore = StoredSession::Always);
   bool RestoreSessionOfNoProject(StoredSession restore = StoredSession::Always);
   void SaveSessionState();
+  bool SessionKeepsUnsavedText(const ProjectWorkspaceState& state) const;
   bool SaveTerminalLayout(const std::filesystem::path& root, TerminalLayoutRecord layout);
   enum class StoredWorkspace { EveryProject, ProjectsHoldingUnsavedWork };
   bool RestoreWorkspaceSession(StoredWorkspace restore = StoredWorkspace::EveryProject);
@@ -82,7 +85,7 @@ class PersistenceCoordinator {
   std::filesystem::path WorkspaceSessionStatePath() const;
   std::filesystem::path SessionOfNoProjectPath() const;
   static bool HoldsUnsavedWork(const PersistedProjectSessionState& session);
-  bool StoredSessionHoldsUnsavedWork(const std::filesystem::path& session_path) const;
+  bool StoredSessionMayHoldUnsavedWork(const std::filesystem::path& session_path) const;
   std::filesystem::path DebugStatePath() const;
   void SaveDebugState();
   void RestoreDebugState();
@@ -115,6 +118,7 @@ class PersistenceCoordinator {
   const ProjectWorkspaceState& CurrentProjectState() const;
 
   void AdoptLegacyColorschemeOnce(std::string_view legacy_name);
+  void TellSettingNotSaved(SaveReason reason, const std::filesystem::path& config_path) const;
   void StripTransientSettings(
       std::vector<std::pair<std::string, std::string>>& settings) const;
 

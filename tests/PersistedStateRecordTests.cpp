@@ -1669,53 +1669,6 @@ void TestPersistedStateProjectConfigMigratesLegacyEditorPrefTags() {
          "a modern editor.tab_size setting should win over the legacy tag");
 }
 
-void TestPersistenceServiceGuardsCorruptPrimaryFromBackupOverwrite() {
-  using microide::persistence::PersistedRecordReader;
-  using microide::persistence::PersistedRecordWriter;
-  using microide::workspace::PersistenceService;
-
-  TemporaryDirectory temp_dir;
-  const std::filesystem::path path = temp_dir.path() / "user.config";
-  PersistenceService service;
-
-  PersistedUserConfigState v1{.ui_scale = 1.0f, .settings = {{"theme", "backup-good"}}};
-  Expect(service.SaveUserConfig(path, v1), "first save should succeed");
-  service.FlushPendingWrites();
-  PersistedUserConfigState v2{.ui_scale = 1.0f, .settings = {{"theme", "current"}}};
-  Expect(service.SaveUserConfig(path, v2), "second save should rotate v1 into the backup");
-  service.FlushPendingWrites();
-  Expect(std::filesystem::exists(PersistedRecordWriter::BackupPathFor(path)),
-         "a backup of the prior primary should exist");
-
-  WriteFile(path, "corrupt-not-a-valid-record-header");
-
-  PersistedUserConfigState loaded;
-  Expect(service.LoadUserConfig(path, &loaded), "load should recover from the backup");
-  Expect(loaded.settings.size() == 1 && loaded.settings[0].second == "backup-good",
-         "the recovered state should be the backup contents (v1)");
-
-  Expect(service.SaveUserConfig(path, loaded), "no-op save should report success");
-  service.FlushPendingWrites();
-  {
-    const auto reread = PersistedRecordReader::ReadFile(path);
-    Expect(reread.has_value() && reread->used_backup,
-           "the primary must still be corrupt (the stale overwrite was suppressed)");
-  }
-
-  loaded.settings[0].second = "user-edited";
-  Expect(service.SaveUserConfig(path, loaded), "a mutated save should write through");
-  service.FlushPendingWrites();
-  {
-    const auto reread = PersistedRecordReader::ReadFile(path);
-    Expect(reread.has_value() && !reread->used_backup,
-           "the primary should be valid again after a mutated save");
-    PersistedUserConfigState healed;
-    Expect(DecodeUserConfigRecord(reread->body, &healed), "the healed primary should decode");
-    Expect(healed.settings.size() == 1 && healed.settings[0].second == "user-edited",
-           "the healed primary should hold the mutated state, not the stale backup");
-  }
-}
-
 void TestPersistenceServiceSkipsRewritingIdenticalState() {
   using microide::persistence::PersistedRecordReader;
   using microide::persistence::PersistedRecordWriter;
@@ -1815,8 +1768,6 @@ void RegisterPersistedStateRecordTests(std::vector<TestCase>& tests) {
           TestPersistedStateRetiredNotesSectionsTagIsIgnored);
   AddTest(tests, "PersistedStateRecord/PersistenceServiceSkipsRewritingIdenticalState",
           TestPersistenceServiceSkipsRewritingIdenticalState);
-  AddTest(tests, "PersistedStateRecord/PersistenceServiceGuardsCorruptPrimaryFromBackupOverwrite",
-          TestPersistenceServiceGuardsCorruptPrimaryFromBackupOverwrite);
   AddTest(tests, "PersistedStateRecord/ProjectConfigMigratesLegacyEditorPrefTags",
           TestPersistedStateProjectConfigMigratesLegacyEditorPrefTags);
   AddTest(tests, "PersistedStateRecord/MruRoundTrip", TestPersistedStateMruRecordRoundTrip);

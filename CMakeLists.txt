@@ -414,6 +414,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/persistence/PersistedRecord.cpp
   src/persistence/PersistedRecordLog.cpp
   src/persistence/PersistedRecordReader.cpp
+  src/persistence/SetFileAside.cpp
   src/persistence/PersistedRecordWriteQueue.cpp
   src/persistence/PersistedRecordWriter.cpp
   src/platform/AppDirectories.cpp
@@ -889,6 +890,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/git/GitRepositoryService.cpp
   src/workspace/git/PatchApplyService.cpp
   src/workspace/persistence/PersistenceService.cpp
+  src/workspace/persistence/RecordLoadNews.cpp
   src/workspace/persistence/RecentsService.cpp
   src/workspace/WorkspacePluginAssetMonitor.cpp
   src/workspace/WorkspacePluginRuntime.cpp
@@ -1540,6 +1542,7 @@ add_executable(microide_tests
   tests/WorkspaceToolDownloaderTests.cpp
   tests/PersistedRecordDumpTests.cpp
   tests/PersistedStateRecordTests.cpp
+  tests/UnreadRecordTests.cpp
   tests/DebugPaneTests.cpp
   tests/DebugPaneRenderTests.cpp
   tests/WorkspaceShellRenderMenusTests.cpp

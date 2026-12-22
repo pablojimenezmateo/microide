@@ -5,6 +5,7 @@
 #include "util/PerformanceTrace.h"
 
 #include <array>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -18,17 +19,22 @@
 namespace microide::persistence {
 namespace {
 
-constexpr std::uintmax_t kMaxPersistedFileBytes = 256ull * 1024 * 1024;
-
 void SetError(PersistedRecordReaderError* error, PersistedRecordReaderError value) {
   if (error != nullptr) {
     *error = value;
   }
 }
 
+void SetCause(std::error_code* cause, std::error_code value) {
+  if (cause != nullptr) {
+    *cause = value;
+  }
+}
+
 bool ReadAllBytes(const std::filesystem::path& path,
                   std::vector<std::byte>* bytes,
-                  PersistedRecordReaderError* error) {
+                  PersistedRecordReaderError* error,
+                  std::error_code* cause) {
   if (bytes == nullptr) {
     SetError(error, PersistedRecordReaderError::ReadFailed);
     return false;
@@ -37,12 +43,18 @@ bool ReadAllBytes(const std::filesystem::path& path,
   std::error_code status_error;
   const std::filesystem::file_status status = std::filesystem::status(path, status_error);
   if (status_error || !std::filesystem::is_regular_file(status)) {
+    SetCause(cause, status_error ? status_error
+                                 : std::make_error_code(std::filesystem::is_directory(status)
+                                                            ? std::errc::is_a_directory
+                                                            : std::errc::invalid_argument));
     SetError(error, PersistedRecordReaderError::ReadFailed);
     return false;
   }
 
+  errno = 0;
   std::ifstream file(path, std::ios::binary);
   if (!file) {
+    SetCause(cause, std::error_code(errno, std::generic_category()));
     SetError(error, PersistedRecordReaderError::ReadFailed);
     return false;
   }
@@ -50,20 +62,22 @@ bool ReadAllBytes(const std::filesystem::path& path,
   file.seekg(0, std::ios::end);
   const std::streamoff size = file.tellg();
   if (size < 0) {
+    SetCause(cause, std::make_error_code(std::errc::io_error));
     SetError(error, PersistedRecordReaderError::ReadFailed);
     return false;
   }
   if (static_cast<std::uintmax_t>(size) > kMaxPersistedFileBytes) {
+    SetCause(cause, std::make_error_code(std::errc::file_too_large));
     SetError(error, PersistedRecordReaderError::ReadFailed);
     return false;
   }
   file.seekg(0, std::ios::beg);
 
-  constexpr std::size_t kHeaderBytes = kPersistedRecordMagic.size() + sizeof(std::uint32_t) * 3;
-  if (static_cast<std::uintmax_t>(size) >= kHeaderBytes) {
-    std::array<std::byte, kHeaderBytes> head{};
-    file.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(kHeaderBytes));
+  if (static_cast<std::uintmax_t>(size) >= kPersistedRecordHeaderBytes) {
+    std::array<std::byte, kPersistedRecordHeaderBytes> head{};
+    file.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(kPersistedRecordHeaderBytes));
     if (!file) {
+      SetCause(cause, std::make_error_code(std::errc::io_error));
       SetError(error, PersistedRecordReaderError::ReadFailed);
       return false;
     }
@@ -89,6 +103,7 @@ bool ReadAllBytes(const std::filesystem::path& path,
   if (!bytes->empty()) {
     file.read(reinterpret_cast<char*>(bytes->data()), size);
     if (!file) {
+      SetCause(cause, std::make_error_code(std::errc::io_error));
       SetError(error, PersistedRecordReaderError::ReadFailed);
       return false;
     }
@@ -121,32 +136,6 @@ bool DecodeRecordFile(std::span<const std::byte> file_bytes,
   return true;
 }
 
-std::optional<PersistedRecordReadResult> TryReadSpecificFile(
-    const std::filesystem::path& path,
-    PersistedRecordReaderError* error) {
-  std::error_code exists_error;
-  const bool present = std::filesystem::exists(path, exists_error);
-  if (exists_error) {
-    SetError(error, PersistedRecordReaderError::ReadFailed);
-    return std::nullopt;
-  }
-  if (!present) {
-    SetError(error, PersistedRecordReaderError::NotFound);
-    return std::nullopt;
-  }
-
-  util::PerformanceTrace::Scope perf_scope("persistence::ReadRecordFile");
-  std::vector<std::byte> file_bytes;
-  PersistedRecordReaderError read_error = PersistedRecordReaderError::None;
-  if (!ReadAllBytes(path, &file_bytes, &read_error)) {
-    SetError(error, read_error);
-    return std::nullopt;
-  }
-  util::AddPerformanceCounter(util::PerfCounterId::PersistenceRecordReads);
-  util::AddPerformanceCounter(util::PerfCounterId::PersistenceRecordBytesRead, file_bytes.size());
-  return PersistedRecordReader::Decode(file_bytes, error);
-}
-
 PersistedRecordReaderError MergeErrors(PersistedRecordReaderError primary,
                                        PersistedRecordReaderError backup) {
   if (primary == PersistedRecordReaderError::UnsupportedVersion ||
@@ -166,13 +155,43 @@ PersistedRecordReaderError MergeErrors(PersistedRecordReaderError primary,
 
 }
 
+std::optional<PersistedRecordReadResult> PersistedRecordReader::ReadOneFile(
+    const std::filesystem::path& path,
+    PersistedRecordReaderError* error,
+    std::error_code* cause) {
+  SetError(error, PersistedRecordReaderError::None);
+  SetCause(cause, {});
+  std::error_code exists_error;
+  const bool present = std::filesystem::exists(path, exists_error);
+  if (exists_error) {
+    SetCause(cause, exists_error);
+    SetError(error, PersistedRecordReaderError::ReadFailed);
+    return std::nullopt;
+  }
+  if (!present) {
+    SetError(error, PersistedRecordReaderError::NotFound);
+    return std::nullopt;
+  }
+
+  util::PerformanceTrace::Scope perf_scope("persistence::ReadRecordFile");
+  std::vector<std::byte> file_bytes;
+  PersistedRecordReaderError read_error = PersistedRecordReaderError::None;
+  if (!ReadAllBytes(path, &file_bytes, &read_error, cause)) {
+    SetError(error, read_error);
+    return std::nullopt;
+  }
+  util::AddPerformanceCounter(util::PerfCounterId::PersistenceRecordReads);
+  util::AddPerformanceCounter(util::PerfCounterId::PersistenceRecordBytesRead, file_bytes.size());
+  return Decode(file_bytes, error);
+}
+
 std::optional<PersistedRecordReadResult> PersistedRecordReader::ReadFile(
     const std::filesystem::path& path,
     PersistedRecordReaderError* error,
     bool allow_backup_for_unsupported_version) {
   SetError(error, PersistedRecordReaderError::None);
   PersistedRecordReaderError primary_error = PersistedRecordReaderError::None;
-  if (auto primary = TryReadSpecificFile(path, &primary_error); primary.has_value()) {
+  if (auto primary = ReadOneFile(path, &primary_error); primary.has_value()) {
     return primary;
   }
 
@@ -184,7 +203,7 @@ std::optional<PersistedRecordReadResult> PersistedRecordReader::ReadFile(
 
   PersistedRecordReaderError backup_error = PersistedRecordReaderError::None;
   const std::filesystem::path backup_path = PersistedRecordWriter::BackupPathFor(path);
-  if (auto backup = TryReadSpecificFile(backup_path, &backup_error); backup.has_value()) {
+  if (auto backup = ReadOneFile(backup_path, &backup_error); backup.has_value()) {
     backup->used_backup = true;
     backup->primary_error = primary_error;
     SetError(error, PersistedRecordReaderError::None);

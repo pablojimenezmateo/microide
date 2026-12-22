@@ -2,8 +2,6 @@
 
 #include <algorithm>
 #include <cerrno>
-#include <chrono>
-#include <ctime>
 #include <cstring>
 #include <functional>
 #include <limits>
@@ -13,6 +11,7 @@
 
 #include "persistence/PersistedRecordLog.h"
 #include "persistence/PersistedRecordReader.h"
+#include "persistence/SetFileAside.h"
 #include "persistence/PersistedRecordWriter.h"
 #include "platform/AppDirectories.h"
 #include "platform/DirectoryWalk.h"
@@ -471,13 +470,8 @@ void MirrorStore::FindUnrecordedFiles() {
 }
 
 std::optional<std::filesystem::path> MirrorStore::SetStateAside(AsideReason reason, std::string* error) const {
-  const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-  std::tm local{};
-  localtime_r(&now, &local);
-  char stamp[32] = {};
-  (void)std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &local);
   const std::string_view label = reason == AsideReason::Damaged ? "damaged-" : "other-hub-";
-  const std::filesystem::path aside = meta_ / (std::string(label) + stamp);
+  const std::filesystem::path aside = meta_ / (std::string(label) + persistence::AsideStamp());
   std::error_code ec;
   std::filesystem::create_directories(aside, ec);
   if (ec) {

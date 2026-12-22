@@ -1,5 +1,6 @@
 #include "workspace/persistence/PersistenceService.h"
 
+#include <iterator>
 #include <memory>
 
 #include <cstddef>
@@ -9,83 +10,102 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "persistence/PersistedRecordReader.h"
 #include "persistence/PersistedRecordWriter.h"
+#include "persistence/SetFileAside.h"
 #include "util/Log.h"
 #include "util/PerformanceTrace.h"
+#include "util/TextFileIO.h"
 
 namespace microide::workspace {
 namespace {
 
-using BackupRecoveryBaselines = std::unordered_map<std::string, std::vector<std::byte>>;
-using WriteQueue = persistence::PersistedRecordWriteQueue;
+struct RecordText {
+  std::string_view name;
+  bool keeps_unsaved_edits = false;
+};
+
+constexpr RecordText kUserConfigText{.name = "your settings"};
+constexpr RecordText kProjectConfigText{.name = "the project settings"};
+constexpr RecordText kProjectSessionText{.name = "the project session", .keeps_unsaved_edits = true};
+constexpr RecordText kWorkspaceSessionText{.name = "the list of open projects"};
+constexpr RecordText kDebugStateText{.name = "the breakpoints and watches"};
+constexpr RecordText kRecentsText{.name = "the recent projects and files"};
 
 std::string GuardKey(const std::filesystem::path& path) {
   return path.lexically_normal().string();
 }
 
-bool RecoveredFromCorruptPrimary(const persistence::PersistedRecordReadResult& record) {
-  using persistence::PersistedRecordReaderError;
-  return record.used_backup && (record.primary_error == PersistedRecordReaderError::ReadFailed ||
-                                record.primary_error == PersistedRecordReaderError::ParseFailed);
+std::string DescribeReadError(persistence::PersistedRecordReaderError error, const std::error_code& cause) {
+  if (error == persistence::PersistedRecordReaderError::UnsupportedVersion) {
+    return "written in a format this version does not know";
+  }
+  return cause ? util::DescribeWriteError(cause) : "it could not be read";
 }
 
-template <typename PersistedState, typename DecodeBinary, typename EncodeBinary>
-bool LoadStructuredRecord(const std::filesystem::path& path,
-                          DecodeBinary decode_binary,
-                          EncodeBinary encode_binary,
-                          PersistedState* out,
-                          BackupRecoveryBaselines& baselines,
-                          persistence::PersistedRecordWriteQueue& write_queue) {
-  if (out == nullptr) {
-    return false;
-  }
-  const std::string key = GuardKey(path);
+template <typename PersistedState>
+struct LoadedRecord {
+  std::optional<PersistedState> state;
+  std::vector<RecordLoadNews> news;
+  bool may_be_replaced = true;
+  bool read_whole = false;
+};
+
+template <typename PersistedState, typename DecodeBinary>
+LoadedRecord<PersistedState> LoadStructuredRecord(const std::filesystem::path& path, const RecordText& text,
+                                                  DecodeBinary decode_binary,
+                                                  persistence::PersistedRecordWriteQueue& write_queue) {
+  using persistence::PersistedRecordReaderError;
   {
     util::PerformanceTrace::Scope scope("persistence::LoadFlushWait");
     write_queue.FlushRecord(path);
   }
-  const auto record = persistence::PersistedRecordReader::ReadFile(path);
-  if (!record.has_value()) {
-    return false;
-  }
-  if (record->used_backup) {
-    util::Log("persistence: " + path.string() + " unreadable (error " +
-              std::to_string(static_cast<int>(record->primary_error)) + "), read its backup");
-  }
-  if (!decode_binary(record->body, out)) {
-    util::Log("persistence: " + path.string() + (record->used_backup ? " (backup)" : "") +
-              " read but did not decode");
-    return false;
-  }
-  write_queue.NoteOnDiskBody(path, record->body);
-  if (RecoveredFromCorruptPrimary(*record)) {
-    std::vector<std::byte> baseline;
-    if (encode_binary(*out, &baseline)) {
-      baselines[key] = std::move(baseline);
+  LoadedRecord<PersistedState> loaded;
+  const auto tell = [&](RecordLoadNews::Kind kind, const std::filesystem::path& file, std::string reason) {
+    util::Log("persistence: " + file.string() + ": " + reason);
+    loaded.news.push_back(RecordLoadNews{.kind = kind,
+                                         .name = std::string(text.name),
+                                         .file = file,
+                                         .reason = std::move(reason),
+                                         .keeps_unsaved_edits = text.keeps_unsaved_edits});
+  };
+  const std::filesystem::path primary = util::ResolveSymlinkTarget(path);
+  for (const std::filesystem::path& copy : {primary, persistence::PersistedRecordWriter::BackupPathFor(primary)}) {
+    PersistedRecordReaderError error = PersistedRecordReaderError::None;
+    std::error_code cause;
+    const auto record = persistence::PersistedRecordReader::ReadOneFile(copy, &error, &cause);
+    if (PersistedState state; record.has_value() && decode_binary(record->body, &state)) {
+      if (copy == primary) {
+        write_queue.NoteOnDiskBody(path, record->body);
+        loaded.read_whole = true;
+      }
+      loaded.state = std::move(state);
+      break;
     }
-  } else {
-    baselines.erase(key);
-  }
-  return true;
-}
-
-bool WriteGuardedRecord(const std::filesystem::path& path, const std::vector<std::byte>& body,
-                        std::uint32_t version, BackupRecoveryBaselines& baselines,
-                        WriteQueue& write_queue) {
-  const std::string key = GuardKey(path);
-  if (auto it = baselines.find(key); it != baselines.end()) {
-    if (it->second == body) {
-      return true;
+    if (error == PersistedRecordReaderError::NotFound) {
+      continue;
     }
-    baselines.erase(it);
+    std::string reason = DescribeReadError(error, cause);
+    if (record.has_value() || error == PersistedRecordReaderError::ParseFailed) {
+      if (const auto aside = persistence::SetDamagedFileAside(copy, &cause); aside.has_value()) {
+        tell(RecordLoadNews::Kind::SetAside, *aside, "set aside, damaged");
+        continue;
+      }
+      reason = "damaged, and it could not be set aside: " + util::DescribeWriteError(cause);
+    }
+    loaded.may_be_replaced = false;
+    tell(RecordLoadNews::Kind::NotRead, copy, std::move(reason));
+    if (error == PersistedRecordReaderError::UnsupportedVersion) {
+      break;
+    }
   }
-  util::PerformanceTrace::Scope scope("persistence::QueueRecordWrite");
-  write_queue.Queue(path, body, version);
-  return true;
+  for (RecordLoadNews& news : loaded.news) {
+    news.earlier_copy_used = loaded.state.has_value();
+  }
+  return loaded;
 }
 
 void RemoveLegacyArtifactIfStructuredExists(const std::filesystem::path& structured_path,
@@ -116,15 +136,57 @@ void RemoveLegacyPersistenceArtifactsFor(const std::filesystem::path& target_pat
 
 }
 
+template <typename Loaded, typename PersistedState>
+bool PersistenceService::Adopt(const std::filesystem::path& path, Loaded loaded, PersistedState* state) const {
+  if (loaded.read_whole) {
+    unread_records_.erase(GuardKey(path));
+  }
+  const bool told_before = !loaded.may_be_replaced && !unread_records_.insert(GuardKey(path)).second;
+  for (RecordLoadNews& news : loaded.news) {
+    if (!told_before || news.kind == RecordLoadNews::Kind::SetAside) {
+      untold_load_news_.push_back(std::move(news));
+    }
+  }
+  if (!loaded.state.has_value()) {
+    return false;
+  }
+  *state = std::move(*loaded.state);
+  return true;
+}
+
+bool PersistenceService::QueueWrite(const std::filesystem::path& path, std::vector<std::byte> body,
+                                    std::uint32_t capability_flags) const {
+  if (KeepsUnreadRecord(path)) {
+    return false;
+  }
+  util::PerformanceTrace::Scope scope("persistence::QueueRecordWrite");
+  write_queue_.Queue(path, std::move(body), capability_flags);
+  return true;
+}
+
+bool PersistenceService::KeepsUnreadRecord(const std::filesystem::path& path) const {
+  return !unread_records_.empty() && unread_records_.contains(GuardKey(path));
+}
+
+std::string PersistenceService::TakeLoadNews(EarlierLoadNews earlier) const {
+  if (earlier == EarlierLoadNews::Dismissed) {
+    told_load_news_.clear();
+  }
+  told_load_news_.insert(told_load_news_.end(), std::make_move_iterator(untold_load_news_.begin()),
+                         std::make_move_iterator(untold_load_news_.end()));
+  untold_load_news_.clear();
+  return DescribeRecordLoadNews(told_load_news_);
+}
+
 bool PersistenceService::LoadUserConfig(const std::filesystem::path& target_path,
                                         PersistedUserConfigState* state) const {
   if (target_path.empty() || state == nullptr) {
     return false;
   }
   RemoveLegacyPersistenceArtifactsFor(target_path);
-  return LoadStructuredRecord<PersistedUserConfigState>(target_path, DecodeUserConfigRecord,
-                                                       EncodeUserConfigRecord, state,
-                                                       backup_recovery_baseline_, write_queue_);
+  return Adopt(target_path,
+               LoadStructuredRecord<PersistedUserConfigState>(target_path, kUserConfigText, DecodeUserConfigRecord, write_queue_),
+               state);
 }
 
 bool PersistenceService::SaveUserConfig(const std::filesystem::path& target_path,
@@ -134,7 +196,7 @@ bool PersistenceService::SaveUserConfig(const std::filesystem::path& target_path
   }
   std::vector<std::byte> body;
   return EncodeUserConfigRecord(state, &body) &&
-         WriteGuardedRecord(target_path, body, 1u, backup_recovery_baseline_, write_queue_);
+         QueueWrite(target_path, std::move(body), 1u);
 }
 
 bool PersistenceService::LoadProjectConfig(const std::filesystem::path& target_path,
@@ -143,9 +205,9 @@ bool PersistenceService::LoadProjectConfig(const std::filesystem::path& target_p
     return false;
   }
   RemoveLegacyPersistenceArtifactsFor(target_path);
-  return LoadStructuredRecord<PersistedProjectConfigState>(target_path, DecodeProjectConfigRecord,
-                                                          EncodeProjectConfigRecord, state,
-                                                          backup_recovery_baseline_, write_queue_);
+  return Adopt(target_path,
+               LoadStructuredRecord<PersistedProjectConfigState>(target_path, kProjectConfigText, DecodeProjectConfigRecord, write_queue_),
+               state);
 }
 
 bool PersistenceService::SaveProjectConfig(const std::filesystem::path& target_path,
@@ -155,7 +217,7 @@ bool PersistenceService::SaveProjectConfig(const std::filesystem::path& target_p
   }
   std::vector<std::byte> body;
   return EncodeProjectConfigRecord(state, &body) &&
-         WriteGuardedRecord(target_path, body, 2u, backup_recovery_baseline_, write_queue_);
+         QueueWrite(target_path, std::move(body), 2u);
 }
 
 bool PersistenceService::LoadProjectSession(const std::filesystem::path& target_path,
@@ -164,20 +226,15 @@ bool PersistenceService::LoadProjectSession(const std::filesystem::path& target_
     return false;
   }
   RemoveLegacyPersistenceArtifactsFor(target_path);
-  return LoadStructuredRecord<PersistedProjectSessionState>(target_path, DecodeProjectSessionRecord,
-                                                           EncodeProjectSessionRecord, state,
-                                                           backup_recovery_baseline_, write_queue_);
+  return Adopt(target_path,
+               LoadStructuredRecord<PersistedProjectSessionState>(target_path, kProjectSessionText, DecodeProjectSessionRecord, write_queue_),
+               state);
 }
 
 bool PersistenceService::SaveProjectSession(const std::filesystem::path& target_path,
                                             PersistedProjectSessionState state) const {
-  if (target_path.empty()) {
+  if (target_path.empty() || KeepsUnreadRecord(target_path)) {
     return false;
-  }
-  if (backup_recovery_baseline_.contains(GuardKey(target_path))) {
-    std::vector<std::byte> body;
-    return EncodeProjectSessionRecord(state, &body) &&
-           WriteGuardedRecord(target_path, body, 3u, backup_recovery_baseline_, write_queue_);
   }
   auto shared = std::make_shared<const PersistedProjectSessionState>(std::move(state));
   write_queue_.QueueEncoded(
@@ -193,9 +250,9 @@ bool PersistenceService::LoadWorkspaceSession(const std::filesystem::path& targe
     return false;
   }
   RemoveLegacyPersistenceArtifactsFor(target_path);
-  return LoadStructuredRecord<PersistedWorkspaceSessionState>(
-      target_path, DecodeWorkspaceSessionRecord, EncodeWorkspaceSessionRecord, state,
-      backup_recovery_baseline_, write_queue_);
+  return Adopt(target_path,
+               LoadStructuredRecord<PersistedWorkspaceSessionState>(target_path, kWorkspaceSessionText, DecodeWorkspaceSessionRecord, write_queue_),
+               state);
 }
 
 bool PersistenceService::SaveWorkspaceSession(const std::filesystem::path& target_path,
@@ -205,7 +262,7 @@ bool PersistenceService::SaveWorkspaceSession(const std::filesystem::path& targe
   }
   std::vector<std::byte> body;
   return EncodeWorkspaceSessionRecord(state, &body) &&
-         WriteGuardedRecord(target_path, body, 4u, backup_recovery_baseline_, write_queue_);
+         QueueWrite(target_path, std::move(body), 4u);
 }
 
 bool PersistenceService::LoadDebugState(const std::filesystem::path& target_path,
@@ -213,9 +270,9 @@ bool PersistenceService::LoadDebugState(const std::filesystem::path& target_path
   if (target_path.empty() || state == nullptr) {
     return false;
   }
-  return LoadStructuredRecord<PersistedDebugState>(target_path, DecodeDebugStateRecord,
-                                                    EncodeDebugStateRecord, state,
-                                                    backup_recovery_baseline_, write_queue_);
+  return Adopt(target_path,
+               LoadStructuredRecord<PersistedDebugState>(target_path, kDebugStateText, DecodeDebugStateRecord, write_queue_),
+               state);
 }
 
 bool PersistenceService::SaveDebugState(const std::filesystem::path& target_path,
@@ -225,7 +282,7 @@ bool PersistenceService::SaveDebugState(const std::filesystem::path& target_path
   }
   std::vector<std::byte> body;
   return EncodeDebugStateRecord(state, &body) &&
-         WriteGuardedRecord(target_path, body, 5u, backup_recovery_baseline_, write_queue_);
+         QueueWrite(target_path, std::move(body), 5u);
 }
 
 bool PersistenceService::LoadMruState(const std::filesystem::path& target_path,
@@ -233,8 +290,9 @@ bool PersistenceService::LoadMruState(const std::filesystem::path& target_path,
   if (target_path.empty() || state == nullptr) {
     return false;
   }
-  return LoadStructuredRecord<PersistedMruState>(target_path, DecodeMruRecord, EncodeMruRecord, state,
-                                                  backup_recovery_baseline_, write_queue_);
+  return Adopt(target_path,
+               LoadStructuredRecord<PersistedMruState>(target_path, kRecentsText, DecodeMruRecord, write_queue_),
+               state);
 }
 
 bool PersistenceService::SaveMruState(const std::filesystem::path& target_path,
@@ -244,15 +302,13 @@ bool PersistenceService::SaveMruState(const std::filesystem::path& target_path,
   }
   std::vector<std::byte> body;
   return EncodeMruRecord(state, &body) &&
-         WriteGuardedRecord(target_path, body, 6u, backup_recovery_baseline_, write_queue_);
+         QueueWrite(target_path, std::move(body), 6u);
 }
 
 void PersistenceService::DeleteState(const std::filesystem::path& target_path) const {
-  if (target_path.empty()) {
+  if (target_path.empty() || KeepsUnreadRecord(target_path)) {
     return;
   }
-  const std::string key = GuardKey(target_path);
-  backup_recovery_baseline_.erase(key);
   write_queue_.QueueDelete(target_path);
 }
 

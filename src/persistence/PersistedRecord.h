@@ -15,6 +15,8 @@ namespace microide::persistence {
 
 inline constexpr std::array<char, 4> kPersistedRecordMagic = {'M', 'I', 'D', 'E'};
 inline constexpr std::uint32_t kPersistedRecordFormatVersion = 1;
+inline constexpr std::size_t kPersistedRecordHeaderBytes = kPersistedRecordMagic.size() + sizeof(std::uint32_t) * 3;
+inline constexpr std::uintmax_t kMaxPersistedFileBytes = 256ull * 1024 * 1024;
 
 enum class PathPlatform : std::uint8_t {
   Posix = 1,

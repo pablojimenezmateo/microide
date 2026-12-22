@@ -94,6 +94,12 @@ PersistenceCoordinator& WorkspaceShell::MakePersistenceCoordinator() {
                 }
               },
           .workspace_session_unread = [this]() { return startup_options_.safe_mode; },
+          .notify_setting_not_saved =
+              [this](std::string message) {
+                Notify(NotificationService::Request{.tone = NotificationService::Tone::Warning,
+                                                    .key = std::string(kSettingNotSavedNotificationKey),
+                                                    .message = std::move(message)});
+              },
           .host_view_collapsed =
               [this]() {
                 return glue_->remote_host_service != nullptr

@@ -181,32 +181,6 @@ void PersistenceCoordinator::SetMaxDirtySnapshotBytesForTesting(std::size_t byte
   MaxDirtySnapshotBytesStorage() = bytes == 0 ? 64u * 1024 * 1024 : bytes;
 }
 
-std::filesystem::path PersistenceCoordinator::SessionStatePath() const {
-  if (!CurrentProjectState().root.empty()) {
-    return operations_.project_state_directory() / "session";
-  }
-  return SessionOfNoProjectPath();
-}
-
-std::filesystem::path PersistenceCoordinator::SessionOfNoProjectPath() const {
-  const std::filesystem::path workspace_session = WorkspaceSessionStatePath();
-  return workspace_session.empty() ? std::filesystem::path{}
-                                   : workspace_session.parent_path() / "no-project-session";
-}
-
-bool PersistenceCoordinator::HoldsUnsavedWork(const PersistedProjectSessionState& session) {
-  return std::any_of(session.groups.begin(), session.groups.end(), [](const PersistedEditorGroupState& group) {
-    return std::any_of(group.tabs.begin(), group.tabs.end(),
-                       [](const PersistedEditorTabState& tab) { return tab.dirty_snapshot; });
-  });
-}
-
-bool PersistenceCoordinator::StoredSessionHoldsUnsavedWork(const std::filesystem::path& session_path) const {
-  PersistedProjectSessionState session;
-  return !session_path.empty() && operations_.persistence_service != nullptr &&
-         operations_.persistence_service->LoadProjectSession(session_path, &session) && HoldsUnsavedWork(session);
-}
-
 std::optional<TabEntry> PersistenceCoordinator::RestoreCompareTab(
     const PersistedEditorTabState& persisted_tab, const std::filesystem::path& root,
     const editor::TextViewport* unsaved_right) {
@@ -378,6 +352,7 @@ bool PersistenceCoordinator::RestoreSessionState(StoredSession restore) {
   {
     util::PerformanceTrace::Scope scope("WorkspaceShell::RestoreSessionState::ParseSessionFile");
     if (!operations_.persistence_service->LoadProjectSession(session_path, &persisted_session)) {
+      RestoreDebugState();
       return false;
     }
   }
@@ -669,6 +644,10 @@ void PersistenceCoordinator::SaveSessionState() {
   if (session_path.empty() || state.stored_records_unread) {
     return;
   }
+  if (operations_.persistence_service->KeepsUnreadRecord(session_path)) {
+    SaveDebugState();
+    return;
+  }
 
   PersistedProjectSessionState persisted_session;
   persisted_session.sidebar_visible = state.sidebar.visible;
@@ -839,7 +818,8 @@ bool PersistenceCoordinator::SaveTerminalLayout(const std::filesystem::path& roo
   }
   const std::filesystem::path session_path = ProjectStateDirectory(root) / "session";
   PersistedProjectSessionState persisted_session;
-  if (!operations_.persistence_service->LoadProjectSession(session_path, &persisted_session)) {
+  if (operations_.persistence_service->KeepsUnreadRecord(session_path) ||
+      !operations_.persistence_service->LoadProjectSession(session_path, &persisted_session)) {
     return false;
   }
   persisted_session.terminal_layout = std::move(layout);

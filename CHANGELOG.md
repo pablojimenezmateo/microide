@@ -8,6 +8,17 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A settings file that cannot be read is no longer replaced by defaults.**
+  microide used to start with defaults and then save them over the file, so
+  every setting was lost. The same happened to a project's settings, tabs and
+  unsaved text, breakpoints, and the lists of open and recent projects. A file
+  that could not be read, or that a newer version wrote, is now left alone and
+  you are told which one and why; a damaged file is kept beside the original
+  under a dated name, and the copy from the save before is used when there is
+  one.
+
 ## [3.1.0] - 2026-12-16
 
 Four built-in themes, with Soft Dark the new default, and themes you write

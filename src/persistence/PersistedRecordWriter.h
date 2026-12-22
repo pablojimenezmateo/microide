@@ -11,6 +11,7 @@ namespace microide::persistence {
 enum class PersistedRecordWriterError {
   None = 0,
   InvalidPath,
+  TooLarge,
   CreateDirectoryFailed,
   EncodeFailed,
   OpenFailed,

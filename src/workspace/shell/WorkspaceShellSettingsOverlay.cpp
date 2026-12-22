@@ -224,13 +224,13 @@ bool WorkspaceShell::WriteSettingValue(std::string_view id, std::string value,
     settings_store_.SetUser(id, std::move(stored_value));
     ApplyCanonicalPreferenceSideEffects(id);
     if (persist) {
-      MakePersistenceCoordinator().SaveUserConfig();
+      MakePersistenceCoordinator().SaveUserConfig(PersistenceCoordinator::SaveReason::SettingChanged);
     }
   } else {
     settings_store_.SetProject(id, std::move(stored_value));
     ApplyCanonicalPreferenceSideEffects(id);
     if (persist) {
-      MakePersistenceCoordinator().SaveConfigState();
+      MakePersistenceCoordinator().SaveConfigState(PersistenceCoordinator::SaveReason::SettingChanged);
     }
   }
   ApplyLiveSettings();
@@ -272,7 +272,7 @@ void WorkspaceShell::TogglePluginEnabled(std::string_view plugin_id) {
   } else {
     disabled.erase(it);
   }
-  MakePersistenceCoordinator().SaveUserConfig();
+  MakePersistenceCoordinator().SaveUserConfig(PersistenceCoordinator::SaveReason::SettingChanged);
   ReloadPluginsForCurrentProject(PluginReloadRequest{});
   RefreshSettingsOverlayCatalog();
   RequestPreparedFrame();
@@ -413,9 +413,9 @@ bool WorkspaceShell::ResetSettingInScope(std::string_view id, SettingScope scope
   }
   ApplyCanonicalPreferenceSideEffects(id);
   if (scope == SettingScope::User) {
-    MakePersistenceCoordinator().SaveUserConfig();
+    MakePersistenceCoordinator().SaveUserConfig(PersistenceCoordinator::SaveReason::SettingChanged);
   } else {
-    MakePersistenceCoordinator().SaveConfigState();
+    MakePersistenceCoordinator().SaveConfigState(PersistenceCoordinator::SaveReason::SettingChanged);
   }
   ApplyLiveSettings();
   NoteLayoutInputsChanged();

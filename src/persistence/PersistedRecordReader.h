@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <optional>
 #include <span>
+#include <system_error>
 #include <vector>
 
 namespace microide::persistence {
@@ -30,6 +31,11 @@ class PersistedRecordReader {
   static std::optional<PersistedRecordReadResult> Decode(
       std::span<const std::byte> file_bytes,
       PersistedRecordReaderError* error = nullptr);
+
+  static std::optional<PersistedRecordReadResult> ReadOneFile(
+      const std::filesystem::path& path,
+      PersistedRecordReaderError* error,
+      std::error_code* cause = nullptr);
 
   static std::optional<PersistedRecordReadResult> ReadFile(
       const std::filesystem::path& path,

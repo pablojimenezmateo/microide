@@ -31,6 +31,9 @@
     shell.MakePersistenceCoordinator().SaveWorkspaceSession();
     FlushPendingStateWrites(shell);
   }
+  static bool SaveTerminalLayout(WorkspaceShell& shell, const std::filesystem::path& root) {
+    return shell.MakePersistenceCoordinator().SaveTerminalLayout(root, TerminalLayoutRecord{});
+  }
   static void SaveConfigState(WorkspaceShell& shell) {
     shell.MakePersistenceCoordinator().SaveConfigState();
     FlushPendingStateWrites(shell);

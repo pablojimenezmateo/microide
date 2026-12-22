@@ -28,6 +28,44 @@ Persisted files SHALL be written atomically and SHALL include an integrity check
 - **WHEN** any persisted artifact is saved
 - **THEN** the writer SHALL write to a sibling temporary file, call `fsync` (or platform equivalent), rename it over the destination, `fsync` the destination's directory so the rename itself survives a power cut, and SHALL NOT leave the destination in a partially-written state on crash
 
+### Requirement: A stored record that was not read is never replaced
+
+The user config, project config, project session, workspace session, debug state and recents records SHALL all follow one rule when they load. A record that is missing, with no backup, is a new user's: nothing is said and saves are accepted. A record that could not be read, or whose format version is unknown, SHALL stay as it is until a later load reads it whole, in the same run (a project closed and opened again) or at a later start: until then no save and no delete SHALL touch it or its backup. A record that is damaged (its header, its checksum or its body does not decode) SHALL be renamed beside itself to `<file>.damaged-<date>-<time>`, never over an existing file, and its backup SHALL be used when that one is whole; a damaged backup is set aside the same way. When a damaged file cannot be set aside, it SHALL be treated as one that could not be read. For a record behind a symbolic link this applies to the file the link leads to.
+
+The user SHALL be told once, in one message that names every such record of a start, with the path and either the reason or the place of the damaged file. While the user config or project config is kept unread, changing a setting stored in it SHALL say that the change cannot be saved. While a project session is kept unread, the message SHALL say that unsaved edits are not protected against a crash, a quit that would lose unsaved text SHALL ask first, and the project SHALL stay in the list of open projects.
+
+#### Scenario: A user config that cannot be read
+- **WHEN** the user config cannot be read at one start, a setting is changed, and the editor quits
+- **THEN** the change SHALL be reported as not saved, and the next start that can read the file SHALL have every stored setting
+
+#### Scenario: A record of a newer format
+- **WHEN** a record carries an unknown format version
+- **THEN** the record and its backup SHALL be byte for byte the same after the run, and the backup SHALL NOT stand in for the record
+
+#### Scenario: A damaged record with a good backup
+- **WHEN** a record fails its checksum and its backup is whole
+- **THEN** the damaged file SHALL be kept under a dated name, the backup's content SHALL be used, and the next save SHALL write a new record
+
+#### Scenario: A damaged record without a good backup
+- **WHEN** neither the record nor its backup decodes
+- **THEN** both SHALL be kept under dated names, and the editor SHALL start with defaults and save as usual
+
+#### Scenario: A damaged session
+- **WHEN** a project's session is damaged and its debug state is whole
+- **THEN** the project's breakpoints and watches SHALL be restored and kept
+
+#### Scenario: A project opened again in the same run
+- **WHEN** a project's session could not be read, the project is closed, and it reads whole when the project is opened again
+- **THEN** the session SHALL be restored and saved as usual from then on
+
+### Requirement: The writer refuses what the reader would refuse
+
+A record larger than the reader accepts SHALL NOT be written: the file already stored SHALL stay, and the save SHALL be reported as failed.
+
+#### Scenario: A session too large to read back
+- **WHEN** the encoded session is larger than the reader's limit
+- **THEN** the write SHALL fail before it touches the stored session, and the user SHALL be told that unsaved edits are not protected against a crash
+
 ### Requirement: Every unsaved file buffer is staged in the session
 
 A project session SHALL carry the unsaved text of every loaded file buffer, whichever kind of tab holds it: an editor tab's record, and a compare tab's record for its editable side. The crash-safety flush SHALL arm for an edit to any such buffer.

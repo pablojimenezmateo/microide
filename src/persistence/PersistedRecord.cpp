@@ -102,8 +102,7 @@ bool ParsePersistedRecordFile(std::span<const std::byte> file,
   if (header == nullptr || body == nullptr) {
     return false;
   }
-  constexpr std::size_t kHeaderBytes = 4 + sizeof(std::uint32_t) * 3;
-  if (file.size() < kHeaderBytes) {
+  if (file.size() < kPersistedRecordHeaderBytes) {
     return false;
   }
   for (std::size_t i = 0; i < kPersistedRecordMagic.size(); ++i) {

@@ -409,9 +409,11 @@ void WorkspaceShell::RequestQuit(bool forced) {
   }
   const auto loses_text = [this](std::size_t index) {
     const ProjectWorkspaceState* state = ProjectCatalogEntry(index);
-    return state != nullptr && state->stored_records_unread && !DirtyEditorGroupTabsForProject(index).empty();
+    return state != nullptr && !MakePersistenceCoordinator().SessionKeepsUnsavedText(*state) &&
+           !DirtyEditorGroupTabsForProject(index).empty();
   };
-  bool quit_loses_text = context_.current_project_state.stored_records_unread && !DirtyEditorGroupTabs().empty();
+  bool quit_loses_text = !DirtyEditorGroupTabs().empty() &&
+                         !MakePersistenceCoordinator().SessionKeepsUnsavedText(context_.current_project_state);
   for (std::size_t i = 0; i < context_.project_catalog.entries.size(); ++i) {
     quit_loses_text = quit_loses_text || (i != context_.project_catalog.active_index && loses_text(i));
   }

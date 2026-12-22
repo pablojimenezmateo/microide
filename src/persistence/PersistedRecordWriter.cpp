@@ -43,6 +43,7 @@ const char* PersistedRecordWriterErrorName(PersistedRecordWriterError error) {
   switch (error) {
     case PersistedRecordWriterError::None: return "none";
     case PersistedRecordWriterError::InvalidPath: return "invalid-path";
+    case PersistedRecordWriterError::TooLarge: return "too-large";
     case PersistedRecordWriterError::CreateDirectoryFailed: return "create-directory";
     case PersistedRecordWriterError::EncodeFailed: return "encode";
     case PersistedRecordWriterError::OpenFailed: return "open";
@@ -76,6 +77,12 @@ bool PersistedRecordWriter::WriteFile(const std::filesystem::path& path,
   SetCause(cause, {});
   if (path.empty()) {
     SetError(error, PersistedRecordWriterError::InvalidPath);
+    return false;
+  }
+
+  if (body.size() > kMaxPersistedFileBytes - kPersistedRecordHeaderBytes) {
+    SetCause(cause, std::make_error_code(std::errc::file_too_large));
+    SetError(error, PersistedRecordWriterError::TooLarge);
     return false;
   }
 

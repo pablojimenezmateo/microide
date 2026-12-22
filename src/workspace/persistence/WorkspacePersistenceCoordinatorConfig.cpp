@@ -5,6 +5,7 @@
 #include <cmath>
 #include <variant>
 
+#include "util/InvokeIfSet.h"
 #include "workspace/git/CommitWorkflowState.h"
 #include "workspace/persistence/SettingsStore.h"
 #include "workspace/WorkspaceCommandParsing.h"
@@ -66,7 +67,7 @@ bool PersistenceCoordinator::ApplyColorscheme(std::string_view name, bool persis
   if (persist && selection == ThemeService::Selection::Selected) {
     settings_layer::Upsert(context_.user_settings, kColorschemeSetting, std::string(theme_service_.ActiveId()));
     settings_store_.Reindex();
-    SaveUserConfig();
+    SaveUserConfig(SaveReason::SettingChanged);
   }
   return true;
 }
@@ -119,7 +120,7 @@ bool PersistenceCoordinator::ApplyUiScale(float scale,
 
   ui_scale_ = std::clamp(scale, kMinUiScale, kMaxUiScale);
   if (persist) {
-    SaveUserConfig();
+    SaveUserConfig(SaveReason::SettingChanged);
   }
   return true;
 }
@@ -168,7 +169,15 @@ void PersistenceCoordinator::StripTransientSettings(
                  settings.end());
 }
 
-void PersistenceCoordinator::SaveUserConfig() const {
+void PersistenceCoordinator::TellSettingNotSaved(SaveReason reason, const std::filesystem::path& config_path) const {
+  if (reason == SaveReason::SettingChanged && operations_.persistence_service->KeepsUnreadRecord(config_path)) {
+    util::InvokeIfSet(operations_.notify_setting_not_saved,
+                      "This change lasts until you quit. It cannot be saved, because the stored settings could not be "
+                      "read: " + config_path.string());
+  }
+}
+
+void PersistenceCoordinator::SaveUserConfig(SaveReason reason) const {
   const std::filesystem::path config_path = operations_.user_config_path();
   if (config_path.empty() || operations_.persistence_service == nullptr) {
     return;
@@ -181,7 +190,9 @@ void PersistenceCoordinator::SaveUserConfig() const {
       .disabled_plugin_ids = context_.disabled_plugin_ids,
   };
   StripTransientSettings(state.settings);
-  operations_.persistence_service->SaveUserConfig(config_path, state);
+  if (!operations_.persistence_service->SaveUserConfig(config_path, state)) {
+    TellSettingNotSaved(reason, config_path);
+  }
 }
 
 bool PersistenceCoordinator::RestoreConfigState() {
@@ -225,7 +236,7 @@ bool PersistenceCoordinator::RestoreConfigState() {
   return true;
 }
 
-void PersistenceCoordinator::SaveConfigState() const {
+void PersistenceCoordinator::SaveConfigState(SaveReason reason) const {
   const auto& state = CurrentProjectState();
   if (state.root.empty() || state.stored_records_unread) {
     return;
@@ -246,7 +257,9 @@ void PersistenceCoordinator::SaveConfigState() const {
     persisted.commit_draft = MakePersistedCommitDraft(state.sidebar.git.commit_workflow);
   }
   StripTransientSettings(persisted.settings);
-  operations_.persistence_service->SaveProjectConfig(config_path, persisted);
+  if (!operations_.persistence_service->SaveProjectConfig(config_path, persisted)) {
+    TellSettingNotSaved(reason, config_path);
+  }
 }
 
 }

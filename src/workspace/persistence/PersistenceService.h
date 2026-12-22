@@ -5,10 +5,11 @@
 #include <filesystem>
 #include <optional>
 #include <string>
-#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "persistence/PersistedRecordWriteQueue.h"
+#include "workspace/persistence/RecordLoadNews.h"
 #include "workspace/persistence/WorkspacePersistenceFormat.h"
 
 namespace microide::workspace {
@@ -46,6 +47,12 @@ class PersistenceService {
 
   void DeleteState(const std::filesystem::path& target_path) const;
 
+  bool KeepsUnreadRecord(const std::filesystem::path& path) const;
+
+  bool HasLoadNews() const { return !untold_load_news_.empty(); }
+  enum class EarlierLoadNews { StillShown, Dismissed };
+  std::string TakeLoadNews(EarlierLoadNews earlier) const;
+
   void FlushPendingWrites() const { write_queue_.Flush(); }
 
   bool WritesSettled() const { return write_queue_.settled(); }
@@ -61,7 +68,13 @@ class PersistenceService {
   void RetryFailedWritesIfDue(std::uint64_t now_ms) const { (void)write_queue_.RetryFailedWritesIfDue(now_ms); }
 
  private:
-  mutable std::unordered_map<std::string, std::vector<std::byte>> backup_recovery_baseline_;
+  template <typename Loaded, typename PersistedState>
+  bool Adopt(const std::filesystem::path& path, Loaded loaded, PersistedState* state) const;
+  bool QueueWrite(const std::filesystem::path& path, std::vector<std::byte> body, std::uint32_t capability_flags) const;
+
+  mutable std::unordered_set<std::string> unread_records_;
+  mutable std::vector<RecordLoadNews> untold_load_news_;
+  mutable std::vector<RecordLoadNews> told_load_news_;
 
   mutable persistence::PersistedRecordWriteQueue write_queue_;
   mutable std::uint64_t reported_failure_revision_ = 0;

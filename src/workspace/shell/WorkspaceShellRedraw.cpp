@@ -562,6 +562,9 @@ std::optional<Uint32> WorkspaceShell::NextAnimationDelayMs() const {
       next_delay = *session_flush_delay;
     }
   }
+  if (persistence_service_.HasLoadNews()) {
+    next_delay = 0;
+  }
   if (const auto retry = persistence_service_.FailedWriteRetryDelayMs(SDL_GetTicks()); retry.has_value()) {
     const Uint32 retry_ms = static_cast<Uint32>(*retry);
     if (!next_delay.has_value() || retry_ms < *next_delay) {
@@ -739,6 +742,16 @@ WorkspaceShell::EventResult WorkspaceShell::HandleScheduledWakeSources() {
     } else if (notification_service_.DismissKey(kStateWriteFailedNotificationKey)) {
       RequestPreparedFrame();
     }
+  }
+  if (persistence_service_.HasLoadNews()) {
+    using EarlierLoadNews = PersistenceService::EarlierLoadNews;
+    const bool still_shown = notification_service_.FindRow(kStateLoadNotificationKey).has_value();
+    Notify(NotificationService::Request{
+        .tone = NotificationService::Tone::Error,
+        .key = std::string(kStateLoadNotificationKey),
+        .message = persistence_service_.TakeLoadNews(still_shown ? EarlierLoadNews::StillShown
+                                                                 : EarlierLoadNews::Dismissed),
+        .sticky = true});
   }
   if (TerminalPanelService::PublishHostOutageNews(context_.current_project_state, context_.project_catalog,
                                                   status_bar_model_service_, SDL_GetTicks())) {

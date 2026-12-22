@@ -195,6 +195,7 @@ void RegisterArchitectureInvariantsTests(std::vector<TestCase>& tests);
 void RegisterSingleLineEditorTests(std::vector<TestCase>& tests);
 void RegisterSingleLineEditorParityTests(std::vector<TestCase>& tests);
 void RegisterPersistedStateRecordTests(std::vector<TestCase>& tests);
+void RegisterUnreadRecordTests(std::vector<TestCase>& tests);
 void RegisterPersistedRecordDumpTests(std::vector<TestCase>& tests);
 void RegisterAllocationCounterTests(std::vector<TestCase>& tests);
 void RegisterPerfBaselineTests(std::vector<TestCase>& tests);
@@ -331,6 +332,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterSingleLineEditorTests(tests);
   RegisterSingleLineEditorParityTests(tests);
   RegisterPersistedStateRecordTests(tests);
+  RegisterUnreadRecordTests(tests);
   RegisterPersistedRecordDumpTests(tests);
   RegisterAllocationCounterTests(tests);
   RegisterPerfBaselineTests(tests);
