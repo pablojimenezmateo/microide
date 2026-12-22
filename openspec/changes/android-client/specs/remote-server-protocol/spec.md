@@ -19,7 +19,7 @@ The methods the mobile profile may call SHALL be one named list, and a test SHAL
 - **THEN** the compatibility test fails
 
 ### Requirement: A link's scope is set by the host and enforced by the server
-A link started with the background scope SHALL be allowed the notes root's sync methods and the terminal activity subscription, and the server SHALL refuse every other method with an error naming the scope. The scope SHALL come from the server process's own command line and SHALL NOT be settable or widened by the client. Content frames outside the scope SHALL be dropped. The link SHALL open no root by path, and SHALL NOT change a path with a `.git` component. The server SHALL run no git in the notes root. An attach whose server does not confirm the scope SHALL end before relaying anything from its client.
+A link started with the background scope SHALL be allowed the notes root's sync methods and the terminal activity subscription, and the server SHALL refuse every other method with an error naming the scope. The scope SHALL come from the server process's own command line and SHALL NOT be settable or widened by the client. Content frames outside the scope SHALL be dropped. The link SHALL open no root by path, and SHALL NOT change a path with a `.git` or `HEAD` component or a path below a folder that holds a `HEAD`. The server SHALL run no git in the notes root. An attach whose server does not confirm the scope SHALL end before relaying anything from its client.
 
 #### Scenario: A background link asks for a terminal
 - **WHEN** a client on a background-scope link sends `term/open` or attaches to a terminal

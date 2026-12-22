@@ -193,6 +193,27 @@ void TestABackgroundLinkCannotRunGitThroughTheNotes() {
              !std::filesystem::exists(host.notes / "trips"),
          "and nothing was made on the host");
 
+  for (const char* path : {"HEAD", "trips/HEAD", "trips/head"}) {
+    const auto written = workspace.WriteFileSync(path, "ref: refs/heads/main\n", remote::Precondition::Anything());
+    Expect(written.status == remote::RemoteWorkspace::WriteResult::Status::Error, std::string(path) + " is not written");
+  }
+  Expect(Refusal(*link, remote::method::kFsOp, Parsed(R"({"op":"rename","path":"seed/config","to":"seed/HEAD"})")) !=
+             "served",
+         "a file is not renamed to HEAD, which would make its folder a bare repository");
+  WriteFile(host.notes / "bare.git/HEAD", "ref: refs/heads/main\n");
+  WriteFile(host.notes / "bare.git/refs/heads/keep", "x");
+  for (const char* path : {"bare.git/config", "bare.git/hooks/post-update"}) {
+    const auto written = workspace.WriteFileSync(path, "x", remote::Precondition::Anything());
+    Expect(written.status == remote::RemoteWorkspace::WriteResult::Status::Error,
+           std::string(path) + " is not written into a bare repository of the user's");
+  }
+  Expect(Refusal(*link, remote::method::kFsOp, Parsed(R"({"op":"rename","path":"seed/config","to":"bare.git/config"})")) !=
+             "served",
+         "and nothing is moved into it");
+  Expect(workspace.WriteFileSync("trips/plan.md", "plan", remote::Precondition::Anything()).status ==
+             remote::RemoteWorkspace::WriteResult::Status::Ok,
+         "a note beside them is written");
+
   const std::filesystem::path ran = host.dir.scratch() / "git-ran-this";
   const std::string note(64 * 1024, 'n');
   WriteFile(host.notes / "long.md", note);

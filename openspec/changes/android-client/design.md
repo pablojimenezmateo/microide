@@ -571,7 +571,11 @@ stay the same.
   commands a repository's own `config` names (`core.fsmonitor`, even for `git show`).
   So the server never runs git in the notes hub, and a background link may not
   write, create, rename or delete a path with a `.git` component, which would
-  otherwise wait for the next git the user or the desktop runs there.
+  otherwise wait for the next git the user or the desktop runs there. A bare
+  repository has no `.git`: git takes any folder with `HEAD`, `objects` and `refs`
+  for one and reads its `config`. It needs `HEAD`, so a background link may not
+  make a path named `HEAD`, nor change anything below a folder that holds one. The
+  cost: a phone cannot change notes in a folder with a file named `HEAD`.
 - The hello's capabilities say what the link offers: `tree` and `watch` only. The key
   check reads them. It asks for a plain attach with the background key too: asking
   for the scope itself would hide a line that lacks the forced command.
