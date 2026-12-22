@@ -190,7 +190,7 @@ void TestHelloRoundTripsAndValidates() {
 }
 
 void TestMinimumProtocolVersionIsADeliberateChoice() {
-  Expect(remote::kMinProtocolVersion == 8,
+  Expect(remote::kMinProtocolVersion == 9,
          "kMinProtocolVersion changed: an upgrade now restarts host servers (and ends their "
          "terminals) -- say so in CHANGELOG.md, then update this pin");
 }

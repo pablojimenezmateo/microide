@@ -14,8 +14,8 @@
 
 namespace microide::project::remote {
 
-inline constexpr std::int64_t kProtocolVersion = 8;
-inline constexpr std::int64_t kMinProtocolVersion = 8;
+inline constexpr std::int64_t kProtocolVersion = 9;
+inline constexpr std::int64_t kMinProtocolVersion = 9;
 
 namespace method {
 inline constexpr std::string_view kServerHello = "server/hello";

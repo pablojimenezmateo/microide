@@ -113,9 +113,11 @@ Quick Open; and a rail badge that no longer covers its icon.
   an earlier build are listed as folders named `general` and `projects`, and
   are never moved or rewritten. The `Other projects` filter section is gone,
   since every folder is searched, and the quick note `notes` lives at the root.
-- **Remote protocol 8.** A host's server can now also serve that host's own
+- **Remote protocol 9.** A host's server can now also serve that host's own
   notes folder, by name, and lists a file it cannot read as unreadable
-  instead of leaving it out, so a mirror keeps its copy. Client and server
+  instead of leaving it out, so a mirror keeps its copy. A terminal names the
+  project it belongs to when it starts, and every client that attaches is told
+  how much output it may hold unacknowledged. Client and server
   ship together: the first connection after upgrading restarts the host's
   server, which ends the terminals running on it.
 
