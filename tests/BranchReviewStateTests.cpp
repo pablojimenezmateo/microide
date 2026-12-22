@@ -1011,6 +1011,23 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                      Expect(markers.size() == 2 && markers[1].has_note && markers[1].note_outdated && detached.empty(),
                             "the block was moved and edited: the note is on it, flagged");
                    }});
+
+  tests.push_back({"BranchReviewState/ANoteIsDetachedWhenTheDiffIsEmpty",
+                   [] {
+                     const BranchReviewTargetIdentity target =
+                         MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                     const auto written_on = BuildCompareModel("a\nb\n", "a\nB\n");
+                     const std::filesystem::path path("f.txt");
+                     BranchReviewStateService service;
+                     service.SetNote(target, BranchReviewNoteScope::Hunk, path,
+                                     ComputeBranchReviewHunkIdentity(written_on, 0, path), "why B?");
+                     const auto reverted = BuildCompareModel("a\nb\n", "a\nb\n");
+                     std::vector<microide::compare::BranchReviewHunkMarker> markers;
+                     std::vector<microide::compare::BranchReviewNote> detached;
+                     service.ResolveHunkMarkers({.target = target, .path = path, .model = &reverted}, &markers, &detached);
+                     Expect(markers.empty() && detached.size() == 1 && detached[0].text == "why B?",
+                            "the last change is gone: its note is still shown");
+                   }});
 }
 
 }

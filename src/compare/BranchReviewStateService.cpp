@@ -674,7 +674,7 @@ void BranchReviewStateService::ResolveHunkMarkers(
     return;
   }
   out->assign(input.model == nullptr ? 0 : input.model->hunks.size(), BranchReviewHunkMarker{});
-  if (input.model == nullptr || out->empty()) {
+  if (input.model == nullptr) {
     return;
   }
   const BranchReviewTargetState* target_state = FindTarget(input.target);
