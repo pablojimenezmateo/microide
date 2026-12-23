@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- The status bar no longer shows a language server at work for ever, or stops
+  showing it too early, when a project is switched before an answer arrives.
+
 - The git panel says so when git cannot compare the branch with its base,
   instead of showing that nothing is outgoing.
 

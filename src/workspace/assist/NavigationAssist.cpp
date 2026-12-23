@@ -63,11 +63,9 @@ bool NavigationAssist::QueryLocations(LocationQuery query, std::string* error_me
   merge->sources.lsp_authoritative = client != nullptr;
   if (client != nullptr) {
     host_.ops().ensure_lsp_document_open(*viewport, *client, language_id);
-    host_.ops().begin_tracked_lsp_request();
     merge->lsp_encoding = LspEncodingForClient(*client);
-    auto on_lsp = [this, request_path, merge,
-                   settle](LspResult<std::vector<LspClient::Location>> locations) {
-      host_.ops().finish_tracked_lsp_request();
+    auto on_lsp = [request_path, merge, settle, ticket = host_.ops().begin_tracked_lsp_request()](
+                      LspResult<std::vector<LspClient::Location>> locations) {
       merge->sources.lsp_pending = false;
       merge->sources.lsp_failed = !locations.answered();
       if (locations.has_value()) {
@@ -155,7 +153,7 @@ bool NavigationAssist::GoToLspNavigation(LspNavigationKind kind, std::string* er
   if (!request.has_value()) {
     return false;
   }
-  const auto [viewport, client] = *request;
+  const auto [viewport, client, ticket] = *request;
   const std::filesystem::path request_path = viewport->path();
   const lsp_encoding::PositionEncoding encoding = LspEncodingForClient(*client);
   const LspClient::Position position = ByteColumnToLspPosition(
@@ -164,9 +162,8 @@ bool NavigationAssist::GoToLspNavigation(LspNavigationKind kind, std::string* er
                               : kind == LspNavigationKind::Implementation ? "No implementation found"
                                                                           : "No declaration found";
   const std::uint64_t request_generation = ++navigation_generation_;
-  auto on_result = [this, request_path, encoding, empty_message, request_generation](
+  auto on_result = [this, request_path, encoding, empty_message, request_generation, ticket = ticket](
                        LspResult<std::vector<LspClient::Location>> locations) {
-    host_.ops().finish_tracked_lsp_request();
     if (request_generation != navigation_generation_ ||
         host_.IsStale(request_path)) {
       return;
@@ -274,12 +271,11 @@ bool NavigationAssist::ShowCallHierarchy(bool incoming, std::string* error_messa
   if (!request.has_value()) {
     return false;
   }
-  const auto [viewport, client] = *request;
+  const auto [viewport, client, ticket] = *request;
 
   static constexpr const char* kChannelId = "lsp.callHierarchy";
   const char* const title = incoming ? "Incoming Calls" : "Outgoing Calls";
   if (!client->SupportsCallHierarchy()) {
-    host_.ops().finish_tracked_lsp_request();
     host_.output().Clear(kChannelId);
     host_.output().AppendLine(kChannelId, title,
                                  "This language server does not provide call hierarchy");
@@ -300,19 +296,16 @@ bool NavigationAssist::ShowCallHierarchy(bool incoming, std::string* error_messa
       FileUriForPath(viewport->path()),
       ByteColumnToLspPosition(*viewport, request_line, request_column,
                               LspEncodingForClient(*client)),
-      [this, client, incoming, title, generation, finish_empty](
+      [this, client = client, incoming, title, generation, finish_empty, ticket = ticket](
           LspResult<std::vector<LspClient::CallHierarchyItem>> items) {
         if (generation != call_hierarchy_generation_) {
-          host_.ops().finish_tracked_lsp_request();
           return;
         }
         if (!items.answered()) {
-          host_.ops().finish_tracked_lsp_request();
           finish_empty("Language server did not respond");
           return;
         }
         if (!items.has_value() || items->empty()) {
-          host_.ops().finish_tracked_lsp_request();
           finish_empty("No callable symbol at the cursor");
           return;
         }
@@ -322,10 +315,9 @@ bool NavigationAssist::ShowCallHierarchy(bool incoming, std::string* error_messa
           root_label += "  ·  " + root.detail;
         }
         const lsp_encoding::PositionEncoding encoding = LspEncodingForClient(*client);
-        const auto render = [this, title, root_label, incoming, generation, finish_empty,
-                             encoding](
+        const auto render = [this, title, root_label, incoming, generation, finish_empty, encoding,
+                             ticket](
                                 LspResult<std::vector<LspClient::CallHierarchyCall>> calls) {
-          host_.ops().finish_tracked_lsp_request();
           if (generation != call_hierarchy_generation_) {
             return;
           }
@@ -388,13 +380,12 @@ bool NavigationAssist::QueryWorkspaceSymbols(const std::string& query, Workspace
   if (!request.has_value()) {
     return false;
   }
-  const auto [viewport, client] = *request;
+  const auto [viewport, client, ticket] = *request;
   const std::uint64_t request_generation = ++workspace_symbol_generation_;
   workspace_symbol_encoding_ = LspEncodingForClient(*client);
   client->RequestWorkspaceSymbolAsync(
-      query, [this, request_generation, deliver = std::move(deliver)](
+      query, [this, request_generation, deliver = std::move(deliver), ticket = ticket](
                  LspResult<std::vector<LspClient::WorkspaceSymbol>> symbols) {
-        host_.ops().finish_tracked_lsp_request();
         if (request_generation != workspace_symbol_generation_) {
           return;
         }

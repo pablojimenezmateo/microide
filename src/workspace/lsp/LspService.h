@@ -12,6 +12,7 @@
 
 #include "editor/TextViewport.h"
 #include "project/ProjectChangeTypes.h"
+#include "workspace/lsp/LspRequestsInFlight.h"
 #include "workspace/lsp/LspPositionEncoding.h"
 #include "workspace/registries/WorkspaceCodeActionRegistry.h"
 #include "workspace/registries/WorkspaceCompletionRegistry.h"
@@ -75,9 +76,7 @@ class LspService {
   bool FooterLspStatus(std::string& text, std::string& tooltip);
   std::string_view ActiveLspReadinessWord();
 
-  void BeginTrackedLspRequest();
-  void FinishTrackedLspRequest();
-  void ExpireTrackedLspRequestIfNeeded();
+  [[nodiscard]] LspRequestTicket BeginTrackedLspRequest();
 
   void OpenShownDocument();
 
@@ -219,7 +218,10 @@ class LspService {
 
   bool ClearAllLspOverlays(ProjectWorkspaceState& state);
 
+  void ShowRequestsInFlight();
+
   RetiredLspClients retiring_clients_;
+  int shown_requests_in_flight_ = 0;
   void RetireClients(std::vector<std::unique_ptr<LspClient>> clients);
 };
 

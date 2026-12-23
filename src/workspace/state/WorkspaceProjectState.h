@@ -25,6 +25,7 @@
 #include "editor/WelcomeView.h"
 #include "util/JsonValue.h"
 #include "workspace/actions/WorkspaceActionTypes.h"
+#include "workspace/lsp/LspRequestsInFlight.h"
 #include "workspace/StatusTone.h"
 #include "workspace/WorkspaceLayout.h"
 #include "workspace/state/EditorNavigationHistory.h"
@@ -511,9 +512,7 @@ struct LspFeatureEnablement {
 
 struct LspUiState {
   LspFeatureEnablement applied_features;
-  int request_in_flight_count = 0;
-  Uint64 request_started_ticks = 0;
-  Uint64 request_timeout_ticks = 0;
+  LspRequestsInFlight requests;
 };
 
 struct PanelState {

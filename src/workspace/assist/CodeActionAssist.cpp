@@ -59,7 +59,6 @@ bool CodeActionAssist::ShowOverlay(std::string* error_message,
     if (port_.collect_lsp_context_diagnostics) {
       context_diagnostics = port_.collect_lsp_context_diagnostics(*viewport, range, encoding);
     }
-    ops.begin_tracked_lsp_request();
     client->RequestCodeActionAsync(
         FileUriForPath(request_path),
         LspClient::Range{
@@ -68,8 +67,8 @@ bool CodeActionAssist::ShowOverlay(std::string* error_message,
             .end = ByteColumnToLspPosition(*viewport, range.end.line, range.end.column, encoding),
         },
         std::move(context_diagnostics),
-        [this, request_path, merge](LspResult<std::vector<LspClient::CodeAction>> actions) {
-          host_.ops().finish_tracked_lsp_request();
+        [this, request_path, merge, ticket = host_.ops().begin_tracked_lsp_request()](
+            LspResult<std::vector<LspClient::CodeAction>> actions) {
           merge->sources.lsp_pending = false;
           merge->sources.lsp_failed = !actions.answered();
           if (host_.IsStale(request_path) || merge->generation != request_generation_) {
@@ -230,13 +229,13 @@ bool CodeActionAssist::RunServerCommand(CodeActionSessionItem& action, std::stri
     return port_.execute_command_name(action.server_command, arguments, error_message);
   }
   editor::TextViewport* viewport = host_.ops().active_editable_viewport();
-  LspClient* client = viewport != nullptr ? host_.PrepareLspRequest(*viewport, error_message) : nullptr;
-  if (client == nullptr) {
+  const std::optional<AssistHost::ActiveLspRequest> request =
+      viewport != nullptr ? host_.PrepareLspRequest(*viewport, error_message) : std::nullopt;
+  if (!request.has_value()) {
     return false;
   }
-  client->ExecuteServerCommandAsync(
-      std::move(action.server_command), std::move(action.server_arguments),
-      [this](LspResult<util::JsonValue>) { host_.ops().finish_tracked_lsp_request(); });
+  request->client->ExecuteServerCommandAsync(std::move(action.server_command), std::move(action.server_arguments),
+                                             [ticket = request->ticket](LspResult<util::JsonValue>) {});
   return true;
 }
 

@@ -277,7 +277,8 @@ bool LspService::HasActiveReferencesProvider() const {
 }
 
 LspClient::ReadinessSnapshot LspService::ActiveLspReadinessSnapshot(bool ensure_started) {
-  ExpireTrackedLspRequestIfNeeded();
+  CurrentProjectState().lsp.requests.GiveUpIfDue(SDL_GetTicks());
+  ShowRequestsInFlight();
 
   LspClient::ReadinessSnapshot snapshot;
   if (operations_.get_setting_value && !LspMasterEnabled(operations_.get_setting_value)) {
@@ -341,37 +342,17 @@ std::string_view LspService::ActiveLspReadinessWord() {
   return LspReadinessWord(ActiveLspReadinessSnapshot(false).state);
 }
 
-void LspService::BeginTrackedLspRequest() {
-  auto& lsp = CurrentProjectState().lsp;
-  ++lsp.request_in_flight_count;
-  lsp.request_started_ticks = SDL_GetTicks();
-  lsp.request_timeout_ticks = lsp.request_started_ticks + kLspRequestTimeoutMs;
-  operations_.request_frame();
+LspRequestTicket LspService::BeginTrackedLspRequest() {
+  LspRequestTicket ticket = CurrentProjectState().lsp.requests.Begin(SDL_GetTicks() + kLspRequestTimeoutMs);
+  ShowRequestsInFlight();
+  return ticket;
 }
 
-void LspService::FinishTrackedLspRequest() {
-  auto& lsp = CurrentProjectState().lsp;
-  if (lsp.request_in_flight_count == 0) {
-    return;
+void LspService::ShowRequestsInFlight() {
+  const int in_flight = CurrentProjectState().lsp.requests.Count();
+  if (std::exchange(shown_requests_in_flight_, in_flight) != in_flight) {
+    operations_.request_frame();
   }
-  --lsp.request_in_flight_count;
-  if (lsp.request_in_flight_count == 0) {
-    lsp.request_started_ticks = 0;
-    lsp.request_timeout_ticks = 0;
-  }
-  operations_.request_frame();
-}
-
-void LspService::ExpireTrackedLspRequestIfNeeded() {
-  auto& lsp = CurrentProjectState().lsp;
-  if (lsp.request_in_flight_count == 0 || lsp.request_timeout_ticks == 0 ||
-      SDL_GetTicks() < lsp.request_timeout_ticks) {
-    return;
-  }
-  lsp.request_in_flight_count = 0;
-  lsp.request_started_ticks = 0;
-  lsp.request_timeout_ticks = 0;
-  operations_.request_frame();
 }
 
 LspManager& LspService::EnsureProjectLspManager(ProjectWorkspaceState& state) {
@@ -870,10 +851,8 @@ void LspService::ActivateCodeLens(std::uint64_t payload) {
   if (client == nullptr) {
     return;
   }
-  BeginTrackedLspRequest();
-  client->ExecuteServerCommandAsync(
-      it->second.command, it->second.arguments,
-      [this](LspResult<util::JsonValue>) { FinishTrackedLspRequest(); });
+  client->ExecuteServerCommandAsync(it->second.command, it->second.arguments,
+                                    [ticket = BeginTrackedLspRequest()](LspResult<util::JsonValue>) {});
 }
 
 
@@ -1256,6 +1235,7 @@ void LspService::SyncLspForActiveEditableLastChange() {
 void LspService::ConsumeLspCallbacks() {
   CurrentLspManager().DrainCallbacks();
   retiring_clients_.DeliverAnswers();
+  ShowRequestsInFlight();
 }
 
 void LspService::WakeForQueuedCallbacks() { CurrentLspManager().WakeForQueuedCallbacks(); }

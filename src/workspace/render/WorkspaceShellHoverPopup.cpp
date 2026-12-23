@@ -641,12 +641,10 @@ void WorkspaceShell::KickOffLspHover(const std::filesystem::path& path, std::siz
   const std::size_t line0 = line > 0 ? line - 1 : 0;
   const std::size_t byte_column = column > 0 ? column - 1 : 0;
   const lsp_encoding::PositionEncoding encoding = LspEncodingForClient(*client);
-  BeginTrackedLspRequest();
   const std::uint64_t generation = plugin_hover_cache_.generation;
   client->RequestHoverAsync(
       FileUriForPath(path), ByteColumnToLspPosition(*viewport, line0, byte_column, encoding),
-      [this, generation](LspResult<util::JsonValue> result) {
-        FinishTrackedLspRequest();
+      [this, generation, ticket = BeginTrackedLspRequest()](LspResult<util::JsonValue> result) {
         if (plugin_hover_cache_.state != PluginHoverCache::State::Pending ||
             plugin_hover_cache_.generation != generation) {
           return;

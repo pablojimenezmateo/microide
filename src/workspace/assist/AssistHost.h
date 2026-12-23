@@ -35,8 +35,7 @@ class AssistHost {
     std::function<LspManager&()> current_lsp_manager;
     std::function<void(const editor::TextViewport&, LspClient&, std::string_view)>
         ensure_lsp_document_open;
-    std::function<void()> begin_tracked_lsp_request;
-    std::function<void()> finish_tracked_lsp_request;
+    std::function<LspRequestTicket()> begin_tracked_lsp_request;
     std::function<void(OverlayMode)> show_overlay;
     std::function<void(bool)> dismiss_overlay;
     std::function<void()> reset_caret_blink;
@@ -68,11 +67,12 @@ class AssistHost {
   bool SnippetsEnabled() const;
 
   editor::TextViewport* RequireActiveEditableViewport(std::string* error_message) const;
-  LspClient* PrepareLspRequest(editor::TextViewport& viewport, std::string* error_message) const;
   struct ActiveLspRequest {
     editor::TextViewport* viewport = nullptr;
     LspClient* client = nullptr;
+    LspRequestTicket ticket;
   };
+  std::optional<ActiveLspRequest> PrepareLspRequest(editor::TextViewport& viewport, std::string* error_message) const;
   std::optional<ActiveLspRequest> PrepareActiveLspRequest(std::string* error_message) const;
   void MaybeLogLspUnavailable(const std::string& language_id, bool lsp_authoritative) const;
   void ReportEmptyAnswer(const assist_merge::TwoSourceState& sources, std::string_view language_id,

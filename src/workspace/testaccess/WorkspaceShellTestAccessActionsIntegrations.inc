@@ -214,8 +214,9 @@
   static void ClearPaintedPopupRowsForTest(WorkspaceShell& shell) {
     shell.menu_popup_rows_scratch_.clear();
   }
-  static void BeginTrackedLspRequest(WorkspaceShell& shell) { shell.lsp_service_.BeginTrackedLspRequest(); }
-  static void FinishTrackedLspRequest(WorkspaceShell& shell) { shell.lsp_service_.FinishTrackedLspRequest(); }
+  [[nodiscard]] static LspRequestTicket BeginTrackedLspRequest(WorkspaceShell& shell) {
+    return shell.lsp_service_.BeginTrackedLspRequest();
+  }
   static void OpenTreeContextMenuForPath(WorkspaceShell& shell,
                                          TreeContextTargetKind target,
                                          const std::filesystem::path& path,

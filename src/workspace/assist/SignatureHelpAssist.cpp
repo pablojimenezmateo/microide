@@ -154,13 +154,12 @@ void SignatureHelpAssist::Request(editor::TextViewport& viewport, bool follows_o
   merge->sources.lsp_authoritative = client != nullptr;
   if (client != nullptr) {
     ops.ensure_lsp_document_open(viewport, *client, language_id);
-    ops.begin_tracked_lsp_request();
     const lsp_encoding::PositionEncoding encoding = LspEncodingForClient(*client);
     client->RequestSignatureHelpAsync(
         FileUriForPath(request_path),
         ByteColumnToLspPosition(viewport, request_line, request_column, encoding),
-        [this, request_path, merge](LspResult<LspClient::SignatureHelp> help) {
-          host_.ops().finish_tracked_lsp_request();
+        [this, request_path, merge, ticket = host_.ops().begin_tracked_lsp_request()](
+            LspResult<LspClient::SignatureHelp> help) {
           merge->sources.lsp_pending = false;
           if (help.has_value()) {
             if (auto lowered = LowerLspSignature(*help)) {

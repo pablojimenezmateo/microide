@@ -58,7 +58,7 @@ bool RefactorAssist::RenameSymbol(const std::string& new_name, std::string* erro
   if (!request.has_value()) {
     return false;
   }
-  const auto [viewport, client] = *request;
+  const auto [viewport, client, ticket] = *request;
   const std::filesystem::path request_path = viewport->path();
   const lsp_encoding::PositionEncoding encoding = LspEncodingForClient(*client);
   const LspClient::Position position =
@@ -66,7 +66,8 @@ bool RefactorAssist::RenameSymbol(const std::string& new_name, std::string* erro
   const std::uint64_t revision = viewport->content_revision();
   client->RequestRenameAsync(
       FileUriForPath(request_path), position, new_name,
-      [this, request_path, new_name, client, revision](LspResult<LspClient::WorkspaceEdit> edit) {
+      [this, request_path, new_name, client = client, revision, ticket = ticket](
+          LspResult<LspClient::WorkspaceEdit> edit) {
         ApplyRenameResult(request_path, new_name, *client, revision, std::move(edit));
       });
   return true;
@@ -77,7 +78,6 @@ void RefactorAssist::ApplyRenameResult(const std::filesystem::path& request_path
                                        std::uint64_t revision,
                                        LspResult<LspClient::WorkspaceEdit> edit) {
   const AssistHost::Operations& ops = host_.ops();
-  ops.finish_tracked_lsp_request();
   if (host_.IsStale(request_path)) {
     return;
   }
@@ -171,12 +171,12 @@ bool RefactorAssist::FormatActiveDocument(std::string* error_message) {
   if (!request.has_value()) {
     return false;
   }
-  const auto [viewport, client] = *request;
+  const auto [viewport, client, ticket] = *request;
   const std::filesystem::path request_path = viewport->path();
   const int tab_size = static_cast<int>(viewport->indent_width() > 0 ? viewport->indent_width() : 4);
   const bool insert_spaces = viewport->soft_tabs();
   const std::uint64_t revision = viewport->content_revision();
-  const auto on_result = [this, request_path, revision](
+  const auto on_result = [this, request_path, revision, ticket = ticket](
                              LspResult<std::vector<LspClient::TextEdit>> edits) {
     ApplyFormattingResult(request_path, revision, std::move(edits));
   };
@@ -203,7 +203,6 @@ void RefactorAssist::ApplyFormattingResult(const std::filesystem::path& request_
                                            std::uint64_t revision,
                                            LspResult<std::vector<LspClient::TextEdit>> edits) {
   const AssistHost::Operations& ops = host_.ops();
-  ops.finish_tracked_lsp_request();
   if (host_.IsStale(request_path)) {
     return;
   }

@@ -1259,6 +1259,42 @@ void TestWorkspaceShellProjectSwitchWakesForAnswersQueuedInTheBackground() {
          "the woken drain delivers the answer");
 }
 
+void TestWorkspaceShellALateAnswerCountsForTheProjectThatAsked() {
+  TemporaryDirectory temp_dir;
+  WorkspaceShell shell;
+  const auto requests_in_flight = [&] {
+    return WorkspaceShellTestAccess::ControlQuery(shell, "status")["lspRequestsInFlight"].AsInt();
+  };
+  const auto show_with_server = [&](const std::string& project) {
+    WorkspaceShellTestAccess::OpenFile(shell, temp_dir.path() / project / "main.py");
+    auto stub = std::make_unique<workspace::LspClient>();
+    stub->EnableTestStubMode();
+    workspace::LspClient& server = *stub;
+    WorkspaceShellTestAccess::LspManagerForTesting(shell).InstallTestClientForTesting("python", std::move(stub));
+    return &server;
+  };
+  for (const std::string project : {"asks", "other"}) {
+    WriteFile(temp_dir.path() / project / "main.py", "value = 1\n");
+    Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, temp_dir.path() / project, false, false), "it opens");
+  }
+  (void)show_with_server("other");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "workspace-symbol value"), "the other project asks");
+  Expect(requests_in_flight() == 1, "and waits");
+
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0, false), "to the first project");
+  bool switched = false;
+  show_with_server("asks")->RequestWorkspaceSymbolAsync("x", [&](const auto&) {
+    switched = WorkspaceShellTestAccess::SwitchProject(shell, 1, false);
+  });
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "workspace-symbol value"), "it asks");
+  Expect(requests_in_flight() == 1, "and waits too");
+  WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+  Expect(switched, "its answer lands when the other project is shown");
+  Expect(requests_in_flight() == 1, "which still waits for its own: " + std::to_string(requests_in_flight()));
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0, false), "back to the first project");
+  Expect(requests_in_flight() == 0, "which waits for nothing: " + std::to_string(requests_in_flight()));
+}
+
 void TestWorkspaceShellProjectSwitchReloadsCleanBuffersChangedInTheBackground() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root_a = temp_dir.path() / "alpha-project";
@@ -9898,6 +9934,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellProjectSwitchPreservesProjectScopedCommandState);
   AddTest(tests, "WorkspaceShellProject/ProjectSwitchWakesForAnswersQueuedInTheBackground",
           TestWorkspaceShellProjectSwitchWakesForAnswersQueuedInTheBackground);
+  AddTest(tests, "WorkspaceShell/ALateAnswerCountsForTheProjectThatAsked",
+          TestWorkspaceShellALateAnswerCountsForTheProjectThatAsked);
   AddTest(tests, "WorkspaceShell/ProjectSwitchReloadsCleanBuffersChangedInTheBackground",
           TestWorkspaceShellProjectSwitchReloadsCleanBuffersChangedInTheBackground);
   AddTest(tests, "WorkspaceShell/ProjectSwitchPreservesSearchSidebarSurfaceState",

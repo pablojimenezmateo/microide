@@ -55,9 +55,7 @@ const LspClient::ReadinessSnapshot& WorkspaceShell::MenuLspReadiness() const {
   return menu_lsp_readiness_;
 }
 
-void WorkspaceShell::BeginTrackedLspRequest() { lsp_service_.BeginTrackedLspRequest(); }
-
-void WorkspaceShell::FinishTrackedLspRequest() { lsp_service_.FinishTrackedLspRequest(); }
+LspRequestTicket WorkspaceShell::BeginTrackedLspRequest() { return lsp_service_.BeginTrackedLspRequest(); }
 
 LspClient* WorkspaceShell::LspClientForViewport(const editor::TextViewport& viewport,
                                                 std::string* language_id) {
@@ -172,13 +170,12 @@ void WorkspaceShell::QueryLspDocumentSymbolsInto(const editor::TextViewport& vie
   }
   EnsureLspDocumentOpen(viewport, *client, language_id);
   const lsp_encoding::PositionEncoding encoding = LspEncodingForClient(*client);
-  BeginTrackedLspRequest();
   std::string uri = FileUriForPath(request_path);
   client->RequestDocumentSymbolAsync(
       std::move(uri),
-      [this, request_path = std::move(request_path), plugin_error = std::move(plugin_error),
-       encoding, apply](LspResult<std::vector<LspClient::DocumentSymbol>> symbols) {
-        FinishTrackedLspRequest();
+      [this, ticket = BeginTrackedLspRequest(), request_path = std::move(request_path),
+       plugin_error = std::move(plugin_error), encoding, apply](
+           LspResult<std::vector<LspClient::DocumentSymbol>> symbols) {
         editor::TextViewport* current = ActiveEditorViewport();
         if (current == nullptr || current->path() != request_path) {
           apply(request_path, plugin_error, {});

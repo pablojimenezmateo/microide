@@ -1150,8 +1150,7 @@ void WorkspaceShell::Bootstrapper::WireAssist() const {
                      std::string_view language_id) {
                 shell->EnsureLspDocumentOpen(viewport, client, language_id);
               },
-          .begin_tracked_lsp_request = [shell]() { shell->BeginTrackedLspRequest(); },
-          .finish_tracked_lsp_request = [shell]() { shell->FinishTrackedLspRequest(); },
+          .begin_tracked_lsp_request = [shell]() { return shell->BeginTrackedLspRequest(); },
           .show_overlay = [shell](OverlayMode mode) { shell->ShowOverlay(mode); },
           .dismiss_overlay = [shell](bool focus_editor) { shell->DismissOverlay(focus_editor); },
           .reset_caret_blink = [shell]() { shell->ResetCaretBlink(); },
