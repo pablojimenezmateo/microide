@@ -74,8 +74,11 @@ void TextViewport::ApplyRestoredViewState(std::size_t cursor_line,
                                           std::size_t horizontal_scroll,
                                           const std::optional<SelectionRange>& selection) {
   if (selection.has_value()) {
-    MoveCursorTo(selection->start.line, selection->start.column);
-    MoveCursorTo(selection->end.line, selection->end.column, true);
+    const bool caret_at_start = TextPosition{cursor_line, cursor_column} == selection->start;
+    const TextPosition& anchor = caret_at_start ? selection->end : selection->start;
+    const TextPosition& caret = caret_at_start ? selection->start : selection->end;
+    MoveCursorTo(anchor.line, anchor.column);
+    MoveCursorTo(caret.line, caret.column, true);
   } else {
     MoveCursorTo(cursor_line, cursor_column);
   }

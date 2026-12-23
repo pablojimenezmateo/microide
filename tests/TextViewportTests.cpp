@@ -2305,6 +2305,15 @@ void TestTextViewportLineVerbsKeepTheTextSelected() {
   Expect(selected(stuck) == "aa", "a selection whose line has nowhere to go stays: " + selected(stuck));
 }
 
+void TestTextViewportFormattingKeepsTheCaretEndOfASelection() {
+  TextViewport viewport;
+  viewport.LoadContent("aa\nbb\ncc  \n", "/tmp/formatted.txt");
+  viewport.MoveCursorTo(1, 1);
+  viewport.MoveCursorTo(0, 1, true);
+  Expect(viewport.ApplyFormattedText("aa\nbb\ncc\n"), "the formatted text is applied");
+  ExpectSelectedUpwards(viewport, SelectionRange{{0, 1}, {1, 1}}, "formatting");
+}
+
 void TestTextViewportLineVerbsTreatACollapsedFoldAsOneLine() {
   const auto make = [](TextViewport& viewport, FoldingModel& folding_model) {
     viewport.LoadContent("a\n{\n  b\n}\nc\n", "/tmp/fold-line-verbs.c");
@@ -6804,6 +6813,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
   AddTest(tests, "TextViewport/LineVerbsKeepTheTextSelected", TestTextViewportLineVerbsKeepTheTextSelected);
   AddTest(tests, "TextViewport/LineVerbsKeepTheCaretEndOfASelection",
           TestTextViewportLineVerbsKeepTheCaretEndOfASelection);
+  AddTest(tests, "TextViewport/FormattingKeepsTheCaretEndOfASelection",
+          TestTextViewportFormattingKeepsTheCaretEndOfASelection);
   AddTest(tests, "TextViewport/LineVerbsTreatACollapsedFoldAsOneLine",
           TestTextViewportLineVerbsTreatACollapsedFoldAsOneLine);
   AddTest(tests, "TextViewport/AnAppliedEditHoldsWholeCharacters", TestTextViewportAnAppliedEditHoldsWholeCharacters);

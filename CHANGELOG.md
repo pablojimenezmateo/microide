@@ -19,6 +19,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Formatting a file keeps the caret at the start of a selection made upwards.
+
 - Moving, copying, joining, indenting, commenting and sorting lines keeps the
   same text selected at every caret, with the caret at the end it was on.
 
