@@ -1958,6 +1958,19 @@ void TestSplitBracesInsertsThreeLines() {
          "caret should land on the indented middle line");
 }
 
+void TestEnterBetweenQuotesStartsOneLine() {
+  TextViewport viewport;
+  viewport.LoadContent("  say(\"\")", "/tmp/sample.cpp");
+  viewport.SetLanguageContractView(MakeCStyleContractView());
+  viewport.SetSoftTabs(true);
+  viewport.SetIndentWidth(2);
+  viewport.MoveCursorTo(0, 7);
+  viewport.InsertNewline();
+  Expect(viewport.lines().size() == 2 && viewport.lines()[0] == "  say(\"" && viewport.lines()[1] == "  \")",
+         "a quote opens no block, so Enter after it is a plain new line");
+  Expect(viewport.cursor_line() == 1 && viewport.cursor_column() == 2, "with the caret before the closing quote");
+}
+
 void TestDedentOnCloseBrace() {
   TextViewport viewport;
   viewport.LoadContent("if (x) {\n    \n", "/tmp/sample.cpp");
@@ -2443,6 +2456,8 @@ void RegisterEditorEssentialsTests(std::vector<TestCase>& tests) {
           TestSmartIndentDisabledFallsBackToBaseIndent);
   AddTest(tests, "EditorEssentials/SplitBraces/InsertsThreeLines",
           TestSplitBracesInsertsThreeLines);
+  AddTest(tests, "EditorEssentials/SplitBraces/EnterBetweenQuotesStartsOneLine",
+          TestEnterBetweenQuotesStartsOneLine);
   AddTest(tests, "EditorEssentials/DedentOnClose/Brace",
           TestDedentOnCloseBrace);
   AddTest(tests, "EditorEssentials/Folding/RefreshComputesBracketRanges",

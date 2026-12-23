@@ -19,6 +19,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Enter between a pair of quotes adds one line instead of an indented block.
+
 - Language servers are told only of the kinds of file change each of their
   watchers asks for.
 

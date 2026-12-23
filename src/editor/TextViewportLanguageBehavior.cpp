@@ -407,6 +407,11 @@ std::optional<TextViewport::NewlineBraceSplit> TextViewport::ComputeNewlineBrace
   if (!CaretSitsInsideAutoClosedPair(line, column)) {
     return std::nullopt;
   }
+  const CaretNeighborhood at = ReadCaretNeighborhood(line, column);
+  const bool between_quotes = at.prev == at.next;
+  if (between_quotes) {
+    return std::nullopt;
+  }
   const std::string base_indent = AutoIndentForNewline(line, column);
   const std::string inner_indent = base_indent + IndentUnit();
   return NewlineBraceSplit{
