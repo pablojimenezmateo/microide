@@ -80,6 +80,13 @@ std::string UserName() {
   return {};
 }
 
+std::chrono::milliseconds SampleInterval() {
+  const char* text = std::getenv("MICROIDE_SERVER_SAMPLE_INTERVAL_MS");
+  const auto ms = text != nullptr ? microide::util::ParseInt64(text) : std::nullopt;
+  return ms.has_value() && *ms > 0 ? std::chrono::milliseconds(*ms)
+                                   : microide::server::RemoteServer::Config{}.sample_interval;
+}
+
 std::optional<Options> ParseOptions(int argc, char** argv) {
   if (argc < 2) {
     return std::nullopt;
@@ -222,6 +229,7 @@ int Start(const Options& options) {
           .on_demand = options.on_demand,
           .idle_timeout = options.idle_timeout,
           .keep_grace = options.keep_grace,
+          .sample_interval = SampleInterval(),
           .session_survival = remote::ReadSessionSurvival("/", UserName()),
       });
       code = server.RunListener(listen_fd);
@@ -442,6 +450,7 @@ int ServeStdio() {
   microide::util::SetLogSink([](std::string_view) {});
   microide::server::RemoteServer server(microide::server::RemoteServer::Config{
       .release = MICROIDE_VERSION,
+      .sample_interval = SampleInterval(),
       .session_survival = remote::ReadSessionSurvival("/", UserName()),
   });
   return server.ServeOne(0, 1);

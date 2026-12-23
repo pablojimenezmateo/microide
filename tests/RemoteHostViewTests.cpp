@@ -290,7 +290,7 @@ void TestHostViewShowsAndEndsWhatTheHostRuns() {
              },
              std::chrono::seconds(10)),
          "the host has no activity subscriber once the view hides");
-  std::this_thread::sleep_for(remote::kActivityInterval * 2 + std::chrono::milliseconds(500));
+  std::this_thread::sleep_for(kServerSampleInterval * 2 + std::chrono::milliseconds(500));
   const std::optional<remote::ServerStatus> later = observer->Status(&error);
   Expect(later.has_value() && later->activity_subscribers == 0, "and gains none while it stays hidden");
 }

@@ -43,6 +43,7 @@ class RemoteServer {
     bool on_demand = false;
     std::chrono::milliseconds idle_timeout{10 * 60 * 1000};
     std::chrono::milliseconds keep_grace{30 * 60 * 1000};
+    std::chrono::milliseconds sample_interval{2000};
     project::remote::SessionSurvival session_survival;
   };
 

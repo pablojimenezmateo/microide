@@ -456,7 +456,7 @@ void TestActivitySubscriptionPushesOnlyWhileSubscribed() {
   client->UnsubscribeActivity();
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
   const int settled = pushes.load();
-  std::this_thread::sleep_for(remote::kActivityInterval * 2 + std::chrono::milliseconds(500));
+  std::this_thread::sleep_for(kServerSampleInterval * 2 + std::chrono::milliseconds(500));
   Expect(pushes.load() == settled, "no push after the last unsubscribe");
   std::optional<remote::ServerStatus> status = client->Status(&error);
   Expect(status.has_value() && status->activity_subscribers == 0, "and the server holds no subscriber");

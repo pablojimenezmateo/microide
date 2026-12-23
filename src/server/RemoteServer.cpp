@@ -908,7 +908,7 @@ void RemoteServer::InstallActivityHandlers(Connection& connection) {
                                 activity_subscribers_.insert(connection.id);
                                 if (activity_sampler_ == nullptr) {
                                   activity_sampler_ = std::make_unique<PeriodicSampler>(
-                                      "srv-activity", remote::kActivityInterval, [this]() { SampleActivity(); });
+                                      "srv-activity", config_.sample_interval, [this]() { SampleActivity(); });
                                 }
                               }
                               connection.peer.Reply(id, StatusJson(true));
@@ -1002,7 +1002,7 @@ void RemoteServer::InstallPortHandlers(Connection& connection) {
                                 port_roots_ = roots;
                                 if (port_sampler_ == nullptr) {
                                   port_sampler_ = std::make_unique<PeriodicSampler>(
-                                      "srv-ports", std::chrono::milliseconds(2000), [this]() { SamplePorts(); });
+                                      "srv-ports", config_.sample_interval, [this]() { SamplePorts(); });
                                 }
                               }
                               connection.peer.Reply(id, PortsJson(listeners, roots));

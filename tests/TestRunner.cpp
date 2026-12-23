@@ -271,6 +271,9 @@ int RunTestSuite(int argc, char** argv, const TestSuiteConfig& config) {
   const microide::tests::ScopedEnvVar isolated_xdg_cache("XDG_CACHE_HOME",
                                                          (user_root / "cache").string());
 
+  const microide::tests::ScopedEnvVar quick_server_samples(
+      "MICROIDE_SERVER_SAMPLE_INTERVAL_MS", std::to_string(microide::tests::kServerSampleInterval.count()));
+
   if (config.install_process_hooks) {
     config.install_process_hooks();
   }

@@ -108,6 +108,8 @@ class TemporaryDirectory {
   std::filesystem::path path_;
 };
 
+inline constexpr std::chrono::milliseconds kServerSampleInterval{200};
+
 class ScopedEnvVar {
  public:
   ScopedEnvVar(std::string name, std::string value);

@@ -1540,7 +1540,7 @@ void TestAPortTheProjectsTerminalPrintedIsTheProjects() {
   Expect(unprinted >= 0, "and a listener nobody printed");
   Expect(pump_until([&] { return forwarded(port); }, std::chrono::seconds(30)),
          "the printed one is forwarded as the project's");
-  (void)pump_until([] { return false; }, std::chrono::seconds(3));
+  (void)pump_until([] { return false; }, kServerSampleInterval * 3);
   Expect(!forwarded(unprinted_port), "the unprinted one is left alone");
   ::close(server);
   ::close(unprinted);
@@ -1620,7 +1620,7 @@ void TestAListenerThatReplacesOneFromBeforeTheConnectionIsDecided() {
   auto [before, port] = BindSharingAChosenPort(static_cast<std::uint16_t>(ProcessPortBase(23000) + 10));
   Expect(before >= 0 && ::listen(before, 1) == 0, "a dev server listens before the connection");
   fixture.Connect();
-  (void)fixture.PumpUntil([] { return false; }, std::chrono::seconds(3));
+  (void)fixture.PumpUntil([] { return false; }, kServerSampleInterval * 3);
   Expect(!fixture.Forwarded(port), "a port listening at connect is left alone");
   const int after = BindSharingThePort(port);
   Expect(after >= 0, "the dev server restarts on the same port");
@@ -1650,7 +1650,7 @@ void TestARestartOfAForwardedPortKeepsItsForwardSilently() {
     ::close(first);
     first = next;
     (void)fixture.PumpUntil([&] { return fixture.Announced(port) || !fixture.Forwarded(port); },
-                            std::chrono::milliseconds(2500));
+                            kServerSampleInterval * 3);
     Expect(fixture.Forwarded(port), "the forward is kept through restart " + std::to_string(restart + 1));
     Expect(!fixture.Announced(port), "and nothing is shown for it");
   }
