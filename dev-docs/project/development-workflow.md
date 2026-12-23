@@ -62,9 +62,9 @@ a `microide_tests --shard-index=I --shard-count=N` process running a
 deterministic round-robin slice, so `ctest -jN` uses every core instead of
 running the whole suite in one serial process. This is the dominant win for the
 sanitizers, which used to run 18–30 min single-threaded. `run-checks.sh` passes
-`-j` automatically (full width for plain runs, capped at 6 for the
-memory-heavy sanitizers; override with `MICROIDE_CTEST_JOBS` /
-`MICROIDE_CTEST_SAN_JOBS`). Set `-DMICROIDE_CTEST_SHARDS=1` to get the old single
+`-j` automatically: twice the lane's cores, since a shard mostly waits for servers,
+shells and git, and for the sanitizers at most one shard for each 2 GB of free
+memory (override with `MICROIDE_CTEST_JOBS` / `MICROIDE_CTEST_SAN_JOBS`). Set `-DMICROIDE_CTEST_SHARDS=1` to get the old single
 `microide_tests` test back. Run one shard directly with
 `./build/microide/microide_tests --shard-index=0 --shard-count=48`.
 
@@ -158,6 +158,8 @@ cmake --preset microide-asan && cmake --build build/microide-asan -j8 && LSAN_OP
 cmake --preset microide-tsan && cmake --build build/microide-tsan -j8
 # LSan reads tests/lsan.supp (system-library leaks only); run-checks.sh fails a lane on ANY
 # sanitizer report in its log, including one from a spawned microide-server.
+# The presets keep line numbers only (-g1): full reports, no local variables in gdb.
+# For those, configure with -DCMAKE_CXX_FLAGS_DEBUG=-g.
 # No sudo: setarch -R clears ASLR for this process only. `sudo sysctl
 # vm.mmap_rnd_bits=28` is the machine-wide fallback if personality() is blocked.
 setarch -R env TSAN_OPTIONS=suppressions=tests/tsan.supp \
