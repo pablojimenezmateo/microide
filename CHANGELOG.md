@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- A snippet with a brace in the default of a variable keeps its text after that
+  variable.
+
 - A regex match that includes the line break is marked on empty lines and with
   soft wrap on.
 

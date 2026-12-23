@@ -449,6 +449,13 @@ void TestSnippetParseVariables() {
          "set variables insert their value; an empty one its default");
   Expect(parsed.occurrences.empty(), "a stepped-over default records no stops");
 
+  for (const std::string_view fallback : {"{", "{x", "${1:{", "$1", "\\}", "a{b"}) {
+    const std::string body = "<${FILE:" + std::string(fallback) + (fallback == "${1:{" ? "}" : "") + "}> $2";
+    const auto stepped_over = ParseSnippetBody(body, resolve);
+    Expect(stepped_over.expanded == "<main.cpp> " && stepped_over.occurrences.size() == 1u,
+           "a default ends where it would if it were used: " + body + " gave " + stepped_over.expanded);
+  }
+
   const auto unknown = ParseSnippetBody("${2:b} $NOPE ${NOPE} ${OTHER:o} $1", resolve);
   Expect(unknown.expanded == "b NOPE NOPE o ", "unknown variables insert their name or default");
   Expect(unknown.occurrences.size() == 5u, "each unknown variable is a placeholder");
