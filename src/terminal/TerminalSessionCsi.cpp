@@ -180,7 +180,7 @@ void TerminalSession::HandleEscapeSequenceLocked(std::string_view sequence) {
       EnsureCursorLineExistsLocked();
       auto& line = lines_[cursor_row_];
       ResizeLineLocked(line, cursor_column_ + 1);
-      detail::InsertBlankCells(line, cursor_column_, count_param(), columns_, current_style_);
+      detail::InsertBlankCells(line, cursor_column_, count_param(), columns_, ErasedStyleLocked());
       return;
     }
     case 'I':

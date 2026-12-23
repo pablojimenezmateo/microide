@@ -19,6 +19,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Erased text in the terminal leaves no underline or strikethrough.
+
 - Coloured status lines in the terminal reach the right edge.
 
 - Scrolling back in a pager that keeps the main screen (`less -X`) moves the

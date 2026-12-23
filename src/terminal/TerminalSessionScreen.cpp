@@ -303,7 +303,7 @@ void TerminalSession::PutGlyphLocked(std::string_view glyph) {
   EnsureCursorLineExistsLocked();
   auto& line = lines_[cursor_row_];
   if (insert_mode_) {
-    detail::InsertBlankCells(line, cursor_column_, advance, columns_, current_style_);
+    detail::InsertBlankCells(line, cursor_column_, advance, columns_, ErasedStyleLocked());
   }
   ResizeLineLocked(line, cursor_column_ + advance);
   BreakWideGlyphPairForWriteLocked(line, cursor_column_, advance);
@@ -377,11 +377,11 @@ void TerminalSession::BreakWideGlyphPairForWriteLocked(TerminalLine& line, std::
     return;
   }
   if (line.cells[start].style.wide_trailing() && start > 0) {
-    line.cells[start - 1] = MakeAsciiTerminalCell(' ', current_style_);
+    line.cells[start - 1] = MakeAsciiTerminalCell(' ', ErasedStyleLocked());
   }
   const std::size_t last = start + advance - 1;
   if (last + 1 < line.cells.size() && line.cells[last + 1].style.wide_trailing()) {
-    line.cells[last + 1] = MakeAsciiTerminalCell(' ', current_style_);
+    line.cells[last + 1] = MakeAsciiTerminalCell(' ', ErasedStyleLocked());
   }
 }
 
@@ -393,7 +393,7 @@ void TerminalSession::ClearLineRangeLocked(TerminalLine& line, std::size_t start
   ResizeLineLocked(line, end);
   BreakWideGlyphPairForWriteLocked(line, start, end - start);
   for (std::size_t i = start; i < end; ++i) {
-    line.cells[i] = MakeAsciiTerminalCell(' ', current_style_);
+    line.cells[i] = MakeAsciiTerminalCell(' ', ErasedStyleLocked());
   }
 }
 
@@ -425,12 +425,18 @@ bool TerminalSession::PenPaintsErasedCellsLocked() const {
   return current_style_.background.has_value() || current_style_.has(cell_attr::kInverse);
 }
 
+TerminalStyle TerminalSession::ErasedStyleLocked() const {
+  TerminalStyle style = current_style_;
+  style.attrs &= cell_attr::kInverse;
+  return style;
+}
+
 void TerminalSession::BlankLineToCurrentBackgroundLocked(TerminalLine& line) {
   if (!PenPaintsErasedCellsLocked() || columns_ == 0) {
     line = TerminalLine{};
     return;
   }
-  line.cells.assign(columns_, MakeAsciiTerminalCell(' ', current_style_));
+  line.cells.assign(columns_, MakeAsciiTerminalCell(' ', ErasedStyleLocked()));
 }
 
 void TerminalSession::EraseInDisplayLocked(int mode) {
