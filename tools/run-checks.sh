@@ -42,15 +42,17 @@ JOBS="${MICROIDE_BUILD_JOBS:-$(nproc 2>/dev/null || echo 8)}"
 # ctest parallelism. The suite is registered as MICROIDE_CTEST_SHARDS ctest
 # tests (see CMakeLists.txt), so `ctest -jN` runs N shard processes at once —
 # the change that turns an 18-30 min serial sanitizer run into a few minutes.
+# Twice as many shards as cores: a third of a shard is computing, the rest waits for
+# servers, shells and git (all 96 on ten cores: 65 s with 10 at once, 41 s with 20).
 # A sanitizer shard holds well under 1 GB (ASan, 16 at once: 10 GB, 2026-12-22), so
-# those run at full width too where the memory that is free now has 2 GB for each.
-CTEST_JOBS="${MICROIDE_CTEST_JOBS:-$JOBS}"
+# those run as many at once where the memory that is free now has 2 GB for each.
+CTEST_JOBS="${MICROIDE_CTEST_JOBS:-$(( JOBS * 2 ))}"
 sanitizer_ctest_jobs() {
   local free_gb
   free_gb="$(awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo 2>/dev/null)"
   local fitting=$(( ${free_gb:-12} / 2 ))
   (( fitting >= 1 )) || fitting=1
-  echo $(( fitting < JOBS ? fitting : JOBS ))
+  echo $(( fitting < CTEST_JOBS ? fitting : CTEST_JOBS ))
 }
 CTEST_SAN_JOBS="${MICROIDE_CTEST_SAN_JOBS:-$(sanitizer_ctest_jobs)}"
 
@@ -882,7 +884,7 @@ check_qa() {
   local steps="${MICROIDE_QA_MONKEY_STEPS:-300}"
   # Scenarios run in parallel, each on its own Xvfb, fixture and XDG tree; the
   # LSP/debugger flows need clangd and gdb (MQA_ALLOW_MISSING_TOOLS=1 to skip them).
-  local qa_jobs="${MICROIDE_QA_JOBS:-$(( JOBS < 8 ? JOBS : 8 ))}"
+  local qa_jobs="${MICROIDE_QA_JOBS:-$(( JOBS < 12 ? JOBS : 12 ))}"
   run_logged "$log" bash -c '
     set -e
     for tool in Xvfb xdotool xwd xdpyinfo xmodmap; do
@@ -990,7 +992,7 @@ check_qa_wayland() {
 check_qa_scale() {
   local log="${LOG_DIR}/microide-qa-scale.log"
   local out="${MICROIDE_QA_OUT:-${LOG_DIR}/microide-qa-scale-out}"
-  local qa_jobs="${MICROIDE_QA_JOBS:-$(( JOBS < 8 ? JOBS : 8 ))}"
+  local qa_jobs="${MICROIDE_QA_JOBS:-$(( JOBS < 12 ? JOBS : 12 ))}"
   local steps="${MICROIDE_QA_MONKEY_STEPS:-300}"
   run_logged "$log" bash -c '
     set -e

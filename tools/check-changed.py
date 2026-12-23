@@ -68,7 +68,7 @@ def build_and_test(checks, args):
     if not checks.run("build", [*lock, "cmake", "--build", BUILD, "--target", *TEST_BINARIES, "-j", args.jobs]):
         return
     if not args.filter:
-        checks.run("tests", ["ctest", "--test-dir", BUILD, "-R", "_tests_shard", "--output-on-failure", "-j", args.jobs])
+        checks.run("tests", ["ctest", "--test-dir", BUILD, "-R", "_tests_shard", "--output-on-failure", "-j", args.jobs * 2])
         return
     for binary in TEST_BINARIES:
         program = BUILD / "microide" / binary
