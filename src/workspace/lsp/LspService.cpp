@@ -160,8 +160,7 @@ void LspService::ReconcileFeatureSettings() {
         RequestLspCodeLenses(viewport, client);
       });
 
-  if (!document_highlight && prev.document_highlight && !state.semantic_occurrences.empty()) {
-    state.semantic_occurrences.Clear();
+  if (!document_highlight && prev.document_highlight && ClearDocumentHighlights(state)) {
     operations_.request_frame();
   }
 }
@@ -187,19 +186,23 @@ void LspService::RequestForOpenDocuments(Request request) {
   }
 }
 
+bool LspService::ClearDocumentHighlights(ProjectWorkspaceState& state) {
+  ++document_highlight_generation_;
+  document_highlight_request_valid_ = false;
+  if (state.semantic_occurrences.empty()) {
+    return false;
+  }
+  state.semantic_occurrences.Clear();
+  return true;
+}
+
 bool LspService::ClearAllLspOverlays(ProjectWorkspaceState& state) {
   semantic_token_generation_.clear();
   inlay_hint_generation_.clear();
   code_lens_generation_.clear();
   code_lens_commands_.clear();
-  ++document_highlight_generation_;
-  document_highlight_request_valid_ = false;
 
-  bool changed = false;
-  if (!state.semantic_occurrences.empty()) {
-    state.semantic_occurrences.Clear();
-    changed = true;
-  }
+  bool changed = ClearDocumentHighlights(state);
   if (state.plugin_presentation != nullptr) {
     for (const char* owner : {"lsp:semantic", "lsp:inlay", "lsp:codelens"}) {
       changed = state.plugin_presentation->decorations.ClearOwner(owner) || changed;

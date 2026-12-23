@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Highlights of the symbol under the caret come back as soon as the setting is
+  turned on again, and none appear while it is off.
+
 - The selected variable in the debugger stays selected when the values above it
   are loaded.
 
