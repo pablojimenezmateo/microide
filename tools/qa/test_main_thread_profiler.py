@@ -27,14 +27,17 @@ class _FakeApp:
         self.binary = Path(sys.executable)
 
 
-def _recording_began(data: Path, seconds: float = 60.0) -> bool:
-    """perf writes its data file once it has opened the thread's events. On a
-    loaded machine that took longer than the 1.5 s this test then profiles for,
-    and the report of a perf stopped before it attached is empty (lane turn 13:
-    the unit tests ran in 142 s where they take 24)."""
+# One sample carries 16 KB of stack, so a file this long holds several; its header
+# alone, written before perf reads the thread, does not reach it.
+_SEVERAL_SAMPLES = 128 * 1024
+
+
+def _samples_recorded(data: Path, seconds: float = 60.0) -> bool:
+    """Whether perf has written samples of the thread, however long a loaded
+    machine takes to give perf and the thread their turns."""
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
-        if data.exists() and data.stat().st_size > 0:
+        if data.exists() and data.stat().st_size > _SEVERAL_SAMPLES:
             return True
         time.sleep(0.05)
     return False
@@ -48,9 +51,7 @@ class MainThreadProfilerTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as work:
                 profiler = q.MainThreadProfiler.start(_FakeApp(busy, Path(work)))
                 self.assertIsNotNone(profiler)
-                self.assertTrue(_recording_began(Path(work) / "latency.perf.data"),
-                                "perf opened its data file, so it is attached to the thread")
-                time.sleep(1.5)
+                self.assertTrue(_samples_recorded(Path(work) / "latency.perf.data"), "perf sampled the thread")
                 report = profiler.finish()
                 self.assertIn("Samples", report)
                 self.assertFalse((Path(work) / "latency.perf.data").exists(), "the data file is removed")
