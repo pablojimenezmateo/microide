@@ -78,6 +78,20 @@ void TestRegistryExpandsBraceAlternation() {
          "a non-listed extension must not match");
 }
 
+void TestEachWatcherOfARegistrationKeepsItsKind() {
+  LspFileWatchRegistry registry;
+  Expect(registry.Register(*util::ParseJson(R"({"id":"two","registerOptions":{"watchers":[
+             {"globPattern":"**/go.mod","kind":2},{"globPattern":"**/*.go","kind":1}]}})"),
+                           "/home/u/proj"),
+         "a registration with two watchers is accepted");
+  Expect(registry.WantsChange("go.mod", "/home/u/proj/go.mod", LspFileChangeType::Changed) &&
+             registry.WantsChange("main.go", "/home/u/proj/main.go", LspFileChangeType::Created),
+         "each watcher wants its own kind of change");
+  Expect(!registry.WantsChange("main.go", "/home/u/proj/main.go", LspFileChangeType::Changed) &&
+             !registry.WantsChange("go.mod", "/home/u/proj/go.mod", LspFileChangeType::Created),
+         "and not the kind the other one asked for");
+}
+
 void TestRegistryHonorsWatchKindMask() {
   LspFileWatchRegistry registry;
   Expect(registry.Register(
@@ -217,6 +231,8 @@ void RegisterLspFileWatchTests(std::vector<TestCase>& tests) {
   AddTest(tests, "LspFileWatch/RegistryMatchesRelativeGlobs", TestRegistryMatchesRelativeGlobs);
   AddTest(tests, "LspFileWatch/RegistryExpandsBraceAlternation",
           TestRegistryExpandsBraceAlternation);
+  AddTest(tests, "LspFileWatch/EachWatcherOfARegistrationKeepsItsKind",
+          TestEachWatcherOfARegistrationKeepsItsKind);
   AddTest(tests, "LspFileWatch/RegistryHonorsWatchKindMask", TestRegistryHonorsWatchKindMask);
   AddTest(tests, "LspFileWatch/RegistryResolvesRelativePatternInsideProject",
           TestRegistryResolvesRelativePatternInsideProject);

@@ -1,5 +1,6 @@
 #include "workspace/lsp/LspFileWatchRegistry.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <system_error>
 #include <utility>
@@ -93,18 +94,15 @@ void AppendResolvedPatterns(const JsonValue& glob_pattern,
   }
 }
 
-void TruncateToCap(std::vector<std::string>& relative_patterns,
-                   std::vector<std::string>& absolute_patterns) {
-  if (relative_patterns.size() > kMaxLspFileWatchPatternsPerRegistration) {
-    relative_patterns.resize(kMaxLspFileWatchPatternsPerRegistration);
-  }
-  const std::size_t remaining =
-      kMaxLspFileWatchPatternsPerRegistration - relative_patterns.size();
-  if (absolute_patterns.size() > remaining) {
-    absolute_patterns.resize(remaining);
-  }
 }
 
+void LspFileWatchRegistry::Registration::AddPatterns(std::vector<std::string> globs, bool absolute, int kind) {
+  for (std::string& glob : globs) {
+    if (patterns.size() >= kMaxLspFileWatchPatternsPerRegistration) {
+      return;
+    }
+    patterns.push_back({.glob = std::move(glob), .absolute = absolute, .kind = kind});
+  }
 }
 
 bool LspFileWatchRegistry::Register(const util::JsonValue& registration,
@@ -123,23 +121,22 @@ bool LspFileWatchRegistry::Register(const util::JsonValue& registration,
 
   Registration entry;
   entry.id = id;
-  int kind_mask = 0;
   const util::JsonArray& watcher_array = watchers.AsArray();
   for (const JsonValue& watcher : watcher_array) {
     if (!watcher.IsObject()) {
       continue;
     }
-    AppendResolvedPatterns(watcher["globPattern"], project_root, entry.relative_patterns,
-                           entry.absolute_patterns);
-    const JsonValue& kind = watcher["kind"];
-    kind_mask |= kind.IsInt() ? static_cast<int>(kind.AsInt(kLspWatchKindAll))
-                              : kLspWatchKindAll;
+    std::vector<std::string> relative;
+    std::vector<std::string> absolute;
+    AppendResolvedPatterns(watcher["globPattern"], project_root, relative, absolute);
+    const int asked_kind = static_cast<int>(watcher["kind"].AsInt(kLspWatchKindAll));
+    const int kind = asked_kind == 0 ? kLspWatchKindAll : asked_kind;
+    entry.AddPatterns(std::move(relative), false, kind);
+    entry.AddPatterns(std::move(absolute), true, kind);
   }
-  if (entry.relative_patterns.empty() && entry.absolute_patterns.empty()) {
+  if (entry.patterns.empty()) {
     return false;
   }
-  entry.kind = kind_mask == 0 ? kLspWatchKindAll : kind_mask;
-  TruncateToCap(entry.relative_patterns, entry.absolute_patterns);
 
   if (!entry.id.empty()) {
     Unregister(entry.id);
@@ -160,32 +157,16 @@ bool LspFileWatchRegistry::WantsChange(std::string_view relative_path,
                                        LspFileChangeType change) const {
   const int wanted = WatchKindMaskFor(change);
   std::uint64_t glob_tests = 0;
-  bool matched = false;
-  for (const Registration& entry : registrations_) {
-    if ((entry.kind & wanted) == 0) {
-      continue;
+  const auto matches = [&](const Pattern& pattern) {
+    if ((pattern.kind & wanted) == 0) {
+      return false;
     }
-    for (const std::string& pattern : entry.relative_patterns) {
-      ++glob_tests;
-      if (project::GlobMatches(pattern, relative_path)) {
-        matched = true;
-        break;
-      }
-    }
-    if (matched) {
-      break;
-    }
-    for (const std::string& pattern : entry.absolute_patterns) {
-      ++glob_tests;
-      if (project::GlobMatches(pattern, absolute_path)) {
-        matched = true;
-        break;
-      }
-    }
-    if (matched) {
-      break;
-    }
-  }
+    ++glob_tests;
+    return project::GlobMatches(pattern.glob, pattern.absolute ? absolute_path : relative_path);
+  };
+  const bool matched = std::ranges::any_of(registrations_, [&](const Registration& entry) {
+    return std::ranges::any_of(entry.patterns, matches);
+  });
   util::AddPerformanceCounter(util::PerfCounterId::LspWatchedFileGlobTests, glob_tests);
   return matched;
 }
@@ -193,7 +174,7 @@ bool LspFileWatchRegistry::WantsChange(std::string_view relative_path,
 std::size_t LspFileWatchRegistry::PatternCountForTesting() const {
   std::size_t total = 0;
   for (const Registration& entry : registrations_) {
-    total += entry.relative_patterns.size() + entry.absolute_patterns.size();
+    total += entry.patterns.size();
   }
   return total;
 }

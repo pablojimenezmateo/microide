@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Language servers are told only of the kinds of file change each of their
+  watchers asks for.
+
 - Requests to a language server that is being stopped are always answered, and
   an answer that stops another server no longer corrupts the list of stopped
   ones.
