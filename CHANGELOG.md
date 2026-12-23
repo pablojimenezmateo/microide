@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- In the merge view of a rebase or cherry-pick, the side with the commit being
+  applied is no longer labelled "upstream".
+
 - Highlights of the symbol under the caret come back as soon as the setting is
   turned on again, and none appear while it is off.
 

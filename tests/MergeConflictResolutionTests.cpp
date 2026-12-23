@@ -178,6 +178,19 @@ void TestFileDirectoryConflictClassification() {
          "an ordinary conflicted file must not classify as file/directory");
 }
 
+void TestTheReplayedCommitIsNotLabelledUpstream() {
+  for (const project::GitOperationStateKind operation :
+       {project::GitOperationStateKind::Rebase, project::GitOperationStateKind::CherryPick}) {
+    project::GitRepositoryState repository;
+    repository.repo_available = true;
+    repository.operation_state = operation;
+    const workspace::MergeResolverLabels labels =
+        workspace::BuildMergeResolverLabels("/project", "/project/file.txt", repository);
+    Expect(labels.incoming_label == "Remote (incoming)",
+           "the remote side of a rebase or cherry-pick is the commit being applied, not the upstream");
+  }
+}
+
 void TestBothAddedClassification() {
   const auto metadata = ClassifyMergeFileConflict(MergeConflictClassificationInput{
       .base_exists = false,
@@ -759,6 +772,7 @@ void RegisterMergeConflictResolutionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MergeConflict/MarkResolvedRefreshesDiskTick",
           TestMarkResolvedRefreshesDiskTick);
   AddTest(tests, "MergeConflict/BothModifiedClassification", TestBothModifiedClassification);
+  AddTest(tests, "MergeConflict/TheReplayedCommitIsNotLabelledUpstream", TestTheReplayedCommitIsNotLabelledUpstream);
   AddTest(tests, "MergeConflict/BothAddedClassification", TestBothAddedClassification);
   AddTest(tests, "MergeConflict/SingleSideAddWithoutBaseIsNotDelete",
           TestSingleSideAddWithoutBaseIsNotDelete);
