@@ -2713,6 +2713,19 @@ struct StubbedSession {
   std::unique_ptr<DebugSession> session;
 };
 
+void TestARejectedRestartLeavesTheProgramStopped() {
+  StubbedSession stub;
+  stub.client->ApplyCapabilitiesUpdate(*util::ParseJson(R"({"supportsRestartRequest":true})"));
+  stub.StopAtThreadOne();
+  const std::size_t stacks_before = stub.SentCount("stackTrace");
+  stub.session->Restart();
+  Expect(stub.session->CurrentState() == DebugSession::State::Running, "a restart runs the program");
+  stub.AnswerLast("restart", {.success = false, .message = "cannot restart"});
+  Expect(stub.session->CurrentState() == DebugSession::State::Stopped,
+         "a restart the adapter refused leaves the program where it stopped");
+  Expect(stub.SentCount("stackTrace") == stacks_before + 1, "and its stack is shown again");
+}
+
 void TestAResumeWithoutAnAnswerLeavesTheProgramRunning() {
   StubbedSession stub;
   stub.StopAtThreadOne();
@@ -3432,6 +3445,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestAnAdapterThatIgnoresPagesHasNothingMoreToShow);
   AddTest(tests, "DebugService/AFullPageThatComesAgainIsNotAnotherPage", TestAFullPageThatComesAgainIsNotAnotherPage);
   AddTest(tests, "DebugSession/AHoverIsNeverSentAsADebuggerCommand", TestAHoverIsNeverSentAsADebuggerCommand);
+  AddTest(tests, "DebugSession/ARejectedRestartLeavesTheProgramStopped",
+          TestARejectedRestartLeavesTheProgramStopped);
   AddTest(tests, "DebugSession/AResumeWithoutAnAnswerLeavesTheProgramRunning",
           TestAResumeWithoutAnAnswerLeavesTheProgramRunning);
   AddTest(tests, "DebugSession/AResumeThatNamesNoThreadLeavesTheProgramStopped",

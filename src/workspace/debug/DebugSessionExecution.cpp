@@ -102,11 +102,13 @@ void DebugSession::Restart() {
   if (!config_.arguments.IsNull()) {
     args["arguments"] = config_.arguments;
   }
-  client_->SendRequestAsync("restart", util::JsonValue(std::move(args)), {});
+  DapClient::ResponseCallback on_response;
   if (state_ == State::Stopped) {
     util::InvokeIfSet(callbacks_.on_resumed);
     SetState(State::Running);
+    on_response = StopAgainIfRefused();
   }
+  client_->SendRequestAsync("restart", util::JsonValue(std::move(args)), std::move(on_response));
 }
 
 }

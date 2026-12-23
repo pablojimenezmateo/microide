@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- When a debug adapter refuses to restart a stopped program, its stack is shown
+  again instead of a program that seems to run.
+
 - Continue in a program whose threads the debug adapter cannot list leaves it
   shown as stopped, instead of as running for good.
 
