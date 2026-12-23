@@ -144,6 +144,7 @@ class DebugService {
   ProjectWorkspaceState& CurrentProjectState();
   const ProjectWorkspaceState& CurrentProjectState() const;
   DebugSession::Callbacks BuildSessionCallbacks(int session_id, std::string session_label);
+  void WireBreakpointCallbacks(int session_id, DebugSession::Callbacks& callbacks);
   bool IsActiveSession(int session_id) const;
   int LaunchSession(const LaunchConfig& config, const std::string& cwd, bool replace);
   template <typename Model>

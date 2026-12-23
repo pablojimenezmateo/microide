@@ -166,6 +166,11 @@ DebugSession::Callbacks DebugService::BuildSessionCallbacks(int session_id,
     }
     util::InvokeIfSet(operations_.request_frame);
   };
+  WireBreakpointCallbacks(session_id, callbacks);
+  return callbacks;
+}
+
+void DebugService::WireBreakpointCallbacks(int session_id, DebugSession::Callbacks& callbacks) {
   callbacks.breakpoint_provider = [this]() {
     return CurrentProjectState().breakpoint_store.SnapshotAll();
   };
@@ -247,7 +252,6 @@ DebugSession::Callbacks DebugService::BuildSessionCallbacks(int session_id,
     }
     return requests;
   };
-  return callbacks;
 }
 
 void DebugService::ClearTransientDebugViews() {
