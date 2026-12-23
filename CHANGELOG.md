@@ -19,6 +19,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Snippets of several lines are indented like the line they start on.**
+
 - **Line commands keep a closed fold whole** when the selection ends on it; its
   hidden lines were left behind.
 

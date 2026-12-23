@@ -828,6 +828,38 @@ static void ApplyChoiceForTab(TextViewport& viewport,
   StampSessionRevision(viewport, session);
 }
 
+static std::string IndentedUnderLineOf(const TextViewport& viewport, TextPosition at,
+                                       std::string_view body) {
+  if (body.find('\n') == std::string_view::npos || at.line >= viewport.line_count()) {
+    return std::string(body);
+  }
+  const std::string_view before = viewport.lines().LineView(at.line).substr(0, at.column);
+  const std::string_view base = before.substr(0, std::min(before.find_first_not_of(" \t"), before.size()));
+  const std::string unit = viewport.soft_tabs()
+                               ? std::string(std::max<std::size_t>(1, viewport.indent_width()), ' ')
+                               : std::string("\t");
+  std::string out;
+  out.reserve(body.size() + base.size());
+  std::size_t line_start = 0;
+  while (true) {
+    const std::size_t line_break = body.find('\n', line_start);
+    std::string_view line = body.substr(line_start, line_break - line_start);
+    if (line_start != 0 && !line.empty() && line != "\r") {
+      out += base;
+      while (line.starts_with('\t')) {
+        out += unit;
+        line.remove_prefix(1);
+      }
+    }
+    out += line;
+    if (line_break == std::string_view::npos) {
+      return out;
+    }
+    out.push_back('\n');
+    line_start = line_break + 1;
+  }
+}
+
 bool ExpandSnippetAtSelection(TextViewport& viewport,
                               SnippetSessionState& session,
                               const SelectionRange& trigger_range,
@@ -835,15 +867,16 @@ bool ExpandSnippetAtSelection(TextViewport& viewport,
   session.Reset(&viewport);
 
   const SelectionRange trigger = TextViewport::NormalizeRange(trigger_range);
+  const std::string body = IndentedUnderLineOf(viewport, trigger.start, snippet_body);
   const SnippetParseResult parsed =
-      ParseSnippetBody(snippet_body, [&](std::string_view name) {
+      ParseSnippetBody(body, [&](std::string_view name) {
         return ResolveEditorSnippetVariable(viewport, trigger, name);
       });
 
   session.saved_secondary_carets = viewport.secondary_carets();
   viewport.ClearSecondaryCarets();
 
-  const std::string_view inserted = parsed.rejected ? snippet_body : std::string_view(parsed.expanded);
+  const std::string_view inserted = parsed.rejected ? std::string_view(body) : std::string_view(parsed.expanded);
   if (!viewport.ReplaceRange(trigger, inserted, true) && viewport.read_only()) {
     if (!session.saved_secondary_carets.empty()) {
       viewport.SetSecondaryCarets(session.saved_secondary_carets);

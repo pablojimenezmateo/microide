@@ -104,6 +104,38 @@ void TestSnippetSimpleExpansion() {
   Expect(session.active, "placeholder session should be active before final stop");
 }
 
+void TestSnippetLinesTakeTheIndentationOfTheTriggerLine() {
+  constexpr std::string_view kBody = "if (${1:ready}) {\n\t$0\n}\n\ndone();";
+  struct Case {
+    bool soft_tabs;
+    std::string_view before;
+    std::string_view after;
+    std::size_t last_stop_column;
+  };
+  for (const Case& c : {Case{true, "{\n  x\n}\n", "{\n  if (ready) {\n    \n  }\n\n  done();\n}\n", 4},
+                        Case{false, "{\n\tx\n}\n", "{\n\tif (ready) {\n\t\t\n\t}\n\n\tdone();\n}\n", 2},
+                        Case{true, "{\nx\n}\n", "{\nif (ready) {\n  \n}\n\ndone();\n}\n", 2}}) {
+    TextViewport viewport;
+    viewport.LoadContent(std::string(c.before), "/tmp/snippet-indent.cpp");
+    viewport.SetSoftTabs(c.soft_tabs);
+    viewport.SetIndentWidth(2);
+    const std::size_t trigger_end = viewport.lines().LineLength(1);
+    SnippetSessionState session;
+    viewport.BeginUndoGroup();
+    Expect(ExpandSnippetAtSelection(viewport, session,
+                                    SelectionRange{{1, trigger_end - 1}, {1, trigger_end}}, kBody),
+           "the multi-line snippet expands");
+    const std::string expanded = viewport.SerializeDocumentText();
+    Expect(expanded == c.after, "each line stands under the trigger's line, got: " + expanded);
+    const auto selected = viewport.selection_range();
+    Expect(selected.has_value() && viewport.TextInRange(*selected) == "ready",
+           "the first placeholder is selected");
+    Expect(SnippetNavigateTab(viewport, session, false), "Tab goes to the last stop");
+    Expect(viewport.cursor_line() == 2 && viewport.cursor_column() == c.last_stop_column,
+           "the last stop is after the indentation of its line");
+  }
+}
+
 void TestSnippetExpansionConsumesTheCaretSetAndRestoresItOnRefusal() {
   {
     TextViewport viewport;
@@ -824,6 +856,8 @@ void RegisterEditorSnippetTests(std::vector<TestCase>& tests) {
   AddTest(tests, "EditorSnippet/ExpansionConsumesTheCaretSetAndRestoresItOnRefusal",
           TestSnippetExpansionConsumesTheCaretSetAndRestoresItOnRefusal);
   AddTest(tests, "EditorSnippet/SimpleExpansion", TestSnippetSimpleExpansion);
+  AddTest(tests, "EditorSnippet/LinesTakeTheIndentationOfTheTriggerLine",
+          TestSnippetLinesTakeTheIndentationOfTheTriggerLine);
   AddTest(tests, "EditorSnippet/MultiOccurrenceLinkedTab", TestSnippetMultiOccurrenceLinkedTab);
   AddTest(tests, "EditorSnippet/MultiOccurrenceLinkedTabMultiKeystroke",
           TestSnippetMultiOccurrenceLinkedTabMultiKeystroke);
