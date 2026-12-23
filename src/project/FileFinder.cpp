@@ -70,7 +70,7 @@ void FileFinder::InvalidateIndexCache() {
   path_blob_.clear();
   lower_blob_.clear();
   cache_ready_ = false;
-  cached_index_version_ = 0;
+  cached_paths_version_ = 0;
   has_last_match_ = false;
   last_matched_indices_.clear();
   last_lower_query_.clear();
@@ -160,7 +160,7 @@ void FileFinder::Refresh() {
     }
   }
 
-  const bool can_narrow = has_last_match_ && last_match_version_ == cached_index_version_ &&
+  const bool can_narrow = has_last_match_ && last_match_version_ == cached_paths_version_ &&
                           !lower_query.empty() && !last_lower_query_.empty() &&
                           lower_query.size() >= last_lower_query_.size() &&
                           lower_query.compare(0, last_lower_query_.size(), last_lower_query_) == 0;
@@ -233,9 +233,23 @@ void FileFinder::Refresh() {
   }
 
   last_lower_query_ = lower_query;
-  last_match_version_ = cached_index_version_;
+  last_match_version_ = cached_paths_version_;
   has_last_match_ = !lower_query.empty();
   last_matched_indices_.swap(matched_indices);
+}
+
+void FileFinder::RefreshAfterIndexChange() {
+  if (CacheIsCurrent()) {
+    return;
+  }
+  const std::size_t selected_row = selected_index_;
+  const std::string selected_path =
+      selected_row < results_size_ ? results_storage_[selected_row].path_string : std::string{};
+  Refresh();
+  const auto shown = results();
+  const auto same = std::ranges::find(shown, selected_path, &FileFinderResult::path_string);
+  selected_index_ = same != shown.end() ? static_cast<std::size_t>(same - shown.begin())
+                                        : std::min(selected_row, shown.empty() ? 0 : shown.size() - 1);
 }
 
 void FileFinder::AppendResult(std::string_view path, int score) {
@@ -407,13 +421,17 @@ bool FileFinder::AppendCacheEntry(std::string_view relative_path) {
   return true;
 }
 
+bool FileFinder::CacheIsCurrent() const {
+  return cache_ready_ && index_ != nullptr && cached_paths_version_ == index_->paths_version();
+}
+
 void FileFinder::EnsureCacheBuilt() {
   util::PerformanceTrace::Scope perf_scope("FileFinder::EnsureCacheBuilt");
   if (index_ == nullptr) {
     return;
   }
 
-  if (cache_ready_ && cached_index_version_ == index_->version()) {
+  if (CacheIsCurrent()) {
     return;
   }
 
@@ -435,7 +453,7 @@ void FileFinder::EnsureCacheBuilt() {
   util::AddPerformanceCounter(util::PerfCounterId::FileFinderCacheBytes,
                               path_blob_.size() + lower_blob_.size());
 
-  cached_index_version_ = version;
+  cached_paths_version_ = version;
   cache_ready_ = true;
   has_last_match_ = false;
   last_matched_indices_.clear();

@@ -470,6 +470,53 @@ void TestFileFinderPrefersShorterShallowerPaths() {
                            "app/features/deeply/nested/area/index.ts");
 }
 
+struct FinderOverThreeFiles {
+  TemporaryDirectory folder;
+  FileIndex index;
+  FileFinder finder;
+
+  FinderOverThreeFiles() {
+    std::filesystem::create_directories(folder.path() / "workspace");
+    Expect(index.SetRoot(folder.path() / "workspace", FileIndex::RootPopulationMode::Deferred), "the root is set");
+    Expect(index.ApplyBatch(MakeInitialBatch({"app_b.cpp", "app_c.cpp", "app_d.cpp"})), "three files are indexed");
+    finder.SetIndex(&index);
+    finder.SetQuery("app");
+    finder.MoveSelection(1);
+    Expect(finder.SelectedPath() == std::filesystem::path("app_c.cpp"), "the second result is selected");
+  }
+
+  void Change(IndexUpdateBatch::Change change) {
+    IndexUpdateBatch batch;
+    batch.changes.push_back(std::move(change));
+    Expect(index.ApplyBatch(batch), "the index takes the change");
+    finder.RefreshAfterIndexChange();
+  }
+};
+
+void TestAWrittenFileRebuildsNoFinderList() {
+  FinderOverThreeFiles fixture;
+  const auto lists_built = [] { return util::ReadPerformanceCounter(util::PerfCounterId::FileFinderCacheBuildCalls); };
+  const auto built_before = lists_built();
+  fixture.Change(MakeCreateChange("app_b.cpp", 99));
+  Expect(lists_built() == built_before,
+         "a file that was only written changes no path, so the list stands");
+  Expect(fixture.finder.SelectedPath() == std::filesystem::path("app_c.cpp"), "and so does the selection");
+}
+
+void TestTheFinderKeepsItsSelectionWhenFilesComeAndGo() {
+  FinderOverThreeFiles fixture;
+  fixture.Change(MakeCreateChange("app_a.cpp"));
+  Expect(fixture.finder.results().size() == 4, "a new file is listed");
+  Expect(fixture.finder.SelectedPath() == std::filesystem::path("app_c.cpp"),
+         "a file listed above the selected one leaves the selection on its file");
+  IndexUpdateBatch::Change gone;
+  gone.kind = IndexUpdateBatch::Kind::Deleted;
+  gone.entry.relative_path = "app_c.cpp";
+  fixture.Change(std::move(gone));
+  Expect(fixture.finder.SelectedPath() == std::filesystem::path("app_d.cpp"),
+         "the row stays selected when its file is deleted");
+}
+
 void TestFileFinderRanksCamelCaseInitials() {
   RankingFixture fixture({
       "src/FooBarConfig.cpp",
@@ -740,7 +787,10 @@ void TestFileFinderResultsAreSubsequenceMatchesWithExactNameFirst() {
 }
 
 void RegisterFileFinderTests(std::vector<TestCase>& tests) {
-  AddTest(tests, "FileFinder/ResultsAreSubsequenceMatchesWithExactNameFirst",
+  AddTest(tests, "FileFinder/AWrittenFileRebuildsNoFinderList", TestAWrittenFileRebuildsNoFinderList);
+AddTest(tests, "FileFinder/TheFinderKeepsItsSelectionWhenFilesComeAndGo",
+        TestTheFinderKeepsItsSelectionWhenFilesComeAndGo);
+AddTest(tests, "FileFinder/ResultsAreSubsequenceMatchesWithExactNameFirst",
           TestFileFinderResultsAreSubsequenceMatchesWithExactNameFirst);
   AddTest(tests, "FileFinder/RanksContiguousMatchesFirst",
           TestFileFinderRanksContiguousMatchesFirst);

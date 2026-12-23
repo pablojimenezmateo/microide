@@ -85,6 +85,7 @@ class FileIndex {
       const std::function<void(const std::filesystem::path&)>& visit) const;
   void SetPendingPaths(SharedPendingPaths pending);
   std::uint64_t version() const;
+  std::uint64_t paths_version() const;
   std::size_t file_count() const;
   InitialBuildRecord initial_builds() const;
 
@@ -109,7 +110,9 @@ class FileIndex {
       return file.has_value() ? file->relative_path : deleted_path;
     }
   };
-  bool ApplySegmentLocked(std::vector<BatchOp*>& segment);
+  enum class ChangedPart { Nothing, Metadata, Paths };
+  ChangedPart ApplySegmentLocked(std::vector<BatchOp*>& segment);
+  void NoteChangedLocked(ChangedPart part);
   static bool LessProjectPath(const ProjectFile& lhs, const std::filesystem::path& rhs);
   static bool LessProjectFile(const ProjectFile& lhs, const ProjectFile& rhs);
   static ProjectFile ToProjectFile(const platform::IndexFileEntry& entry,
@@ -128,6 +131,7 @@ class FileIndex {
   std::vector<ProjectFile> files_;
   SharedPendingPaths pending_;
   std::uint64_t version_ = 0;
+  std::uint64_t paths_version_ = 0;
   InitialBuildRecord initial_builds_;
   mutable CacheBucket exclude_hidden_cache_;
   mutable CacheBucket include_hidden_cache_;

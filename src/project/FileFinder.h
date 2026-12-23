@@ -32,10 +32,10 @@ FileFinderQueryParts SplitFileFinderQuery(std::string_view query);
 class FileFinder {
  public:
   void SetIndex(const FileIndex* index);
-  void InvalidateIndexCache();
   void SetQuery(std::string query);
   void SetRecentRelativePaths(std::vector<std::filesystem::path> paths);
   void Refresh();
+  void RefreshAfterIndexChange();
   void MoveSelection(int delta);
 
   const std::string& query() const { return query_.text(); }
@@ -93,7 +93,9 @@ class FileFinder {
                       std::string_view raw_query,
                       std::uint64_t query_mask) const;
   bool AppendCacheEntry(std::string_view relative_path);
+  bool CacheIsCurrent() const;
   void EnsureCacheBuilt();
+  void InvalidateIndexCache();
   void AppendResult(std::string_view path, int score);
 
   const FileIndex* index_ = nullptr;
@@ -105,7 +107,7 @@ class FileFinder {
   std::string path_blob_;
   std::string lower_blob_;
   bool cache_ready_ = false;
-  std::uint64_t cached_index_version_ = 0;
+  std::uint64_t cached_paths_version_ = 0;
   std::size_t selected_index_ = 0;
 
   std::string last_lower_query_;

@@ -280,9 +280,8 @@ void SidebarCoordinator::RefreshProjectFiles() {
     operations_.request_file_index_refresh();
   } else {
     state_.file_index.Refresh();
-    state_.file_finder.InvalidateIndexCache();
     if (state_.overlay.visible && state_.overlay.mode == OverlayMode::FileFinder) {
-      state_.file_finder.Refresh();
+      state_.file_finder.RefreshAfterIndexChange();
     }
   }
   RefreshGit();

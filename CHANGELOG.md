@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- The file finder keeps the selected row on its file when files are created or
+  deleted while it is open; it went back to the first row.
+
 - A watch opened in the debugger stays open when the program stops again.
 
 - A plugin command with more than 4096 arguments is refused instead of running
