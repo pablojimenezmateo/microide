@@ -624,6 +624,15 @@
         .error_message = {},
     };
   }
+  static void QueueProjectOpenDialogFailure(WorkspaceShell& shell, std::string reason) {
+    std::lock_guard<std::mutex> lock(shell.project_dialog_state_.mutex);
+    shell.project_dialog_state_.pending_result = microide::workspace::PendingDialogResult{
+        .ready = true,
+        .cancelled = false,
+        .selected_path = {},
+        .error_message = std::move(reason),
+    };
+  }
   static void ConsumePendingProjectOpenDialogResult(WorkspaceShell& shell) {
     shell.ConsumePendingProjectOpenDialogResult();
   }

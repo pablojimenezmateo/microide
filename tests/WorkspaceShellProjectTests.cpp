@@ -282,6 +282,13 @@ void TestWorkspaceShellProjectOpenCommandUsesNativePickerAtActiveProjectRoot() {
 
   Expect(WorkspaceShellTestAccess::ProjectRoot(shell) == root.lexically_normal(),
          "cancelled project picker should leave the active project unchanged");
+  Expect(WorkspaceShellTestAccess::ActiveNotifications(shell).empty(), "and says nothing");
+
+  WorkspaceShellTestAccess::QueueProjectOpenDialogFailure(shell, "no dialog service");
+  WorkspaceShellTestAccess::ConsumePendingProjectOpenDialogResult(shell);
+  const auto& told = WorkspaceShellTestAccess::ActiveNotifications(shell);
+  Expect(told.size() == 1 && told.front().message == "The file dialog failed: no dialog service",
+         "a picker that failed after it opened says why");
 }
 
 void TestWorkspaceShellProjectOpenMenuFallsBackToTypedPathWhenNativePickerFails() {

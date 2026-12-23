@@ -80,12 +80,19 @@ ProjectOpenPickerResult LaunchNativePicker(WorkspaceShell& shell, NativePickerSt
   });
   if (!dialog_error.empty()) {
     state.active = false;
+    std::lock_guard<std::mutex> lock(state.mutex);
+    state.pending_result = PendingDialogResult{};
     return fail(std::move(dialog_error), ProjectOpenPickerResult::Unavailable);
   }
   return ProjectOpenPickerResult::Launched;
 }
 
-std::optional<std::filesystem::path> TakeNativePickerSelection(NativePickerState& state) {
+NotificationService::Request DialogFailure(const std::string& reason) {
+  return NotificationService::Request{.tone = NotificationService::Tone::Error,
+                                      .message = "The file dialog failed: " + reason};
+}
+
+std::optional<std::filesystem::path> TakeNativePickerSelection(NativePickerState& state, std::string* failure) {
   PendingDialogResult pending;
   {
     std::lock_guard<std::mutex> lock(state.mutex);
@@ -96,7 +103,11 @@ std::optional<std::filesystem::path> TakeNativePickerSelection(NativePickerState
     state.pending_result = PendingDialogResult{};
   }
   state.active = false;
-  if (!pending.error_message.empty() || pending.cancelled || pending.selected_path.empty()) {
+  if (!pending.error_message.empty()) {
+    *failure = std::move(pending.error_message);
+    return std::nullopt;
+  }
+  if (pending.cancelled || pending.selected_path.empty()) {
     return std::nullopt;
   }
   return std::move(pending.selected_path);
@@ -128,8 +139,11 @@ void SDLCALL WorkspaceShell::OnProjectOpenDialogComplete(void* userdata,
 }
 
 void WorkspaceShell::ConsumePendingProjectOpenDialogResult() {
-  if (const auto selected = TakeNativePickerSelection(project_dialog_state_); selected.has_value()) {
+  std::string failure;
+  if (const auto selected = TakeNativePickerSelection(project_dialog_state_, &failure); selected.has_value()) {
     OpenProjectTab(*selected, true, true);
+  } else if (!failure.empty()) {
+    Notify(DialogFailure(failure));
   }
 }
 
@@ -158,8 +172,11 @@ void SDLCALL WorkspaceShell::OnOpenFileDialogComplete(void* userdata,
 }
 
 void WorkspaceShell::ConsumePendingOpenFileDialogResult() {
-  if (const auto selected = TakeNativePickerSelection(open_file_dialog_state_); selected.has_value()) {
+  std::string failure;
+  if (const auto selected = TakeNativePickerSelection(open_file_dialog_state_, &failure); selected.has_value()) {
     OpenFile(*selected);
+  } else if (!failure.empty()) {
+    Notify(DialogFailure(failure));
   }
 }
 
@@ -217,8 +234,11 @@ void WorkspaceShell::ConsumePendingFontFileDialogResult() {
 
   font_file_dialog_state_.active = false;
   CancelSettingValueEdit();
-  if (!pending.error_message.empty() || pending.cancelled ||
-      pending.selected_path.empty() || pending.target_setting_id.empty()) {
+  if (!pending.error_message.empty()) {
+    Notify(DialogFailure(pending.error_message));
+    return;
+  }
+  if (pending.cancelled || pending.selected_path.empty() || pending.target_setting_id.empty()) {
     return;
   }
 

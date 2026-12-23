@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <sys/mman.h>
 
+#include "util/PerformanceCounters.h"
 #include "util/Parse.h"
 #include "util/ThreadName.h"
 #include "util/ErrorOut.h"
@@ -698,6 +699,7 @@ std::optional<RemoteServerClient::HostPorts> RemoteServerClient::SubscribePorts(
     std::lock_guard lock(mutex_);
     ports_handler_ = std::make_shared<PortsHandler>(std::move(changed));
   }
+  util::AddPerformanceCounter(util::PerfCounterId::RemotePortSubscriptions);
   std::string why;
   const std::optional<util::JsonValue> reply = Call(method::kPortsSubscribe, util::JsonValue(util::JsonObject{}), &why);
   if (!reply.has_value()) {

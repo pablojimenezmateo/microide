@@ -278,6 +278,7 @@ class RemoteHostService {
     std::optional<RoamingSession> roaming_offer;
     std::optional<RoamingSession> roaming_pending;
     std::weak_ptr<project::remote::RemoteServerClient> roaming_checked;
+    std::weak_ptr<project::remote::RemoteServerClient> ports_watched;
     bool review_changed = false;
     bool review_read = false;
     std::string review_on_host;
@@ -304,10 +305,9 @@ class RemoteHostService {
   bool StartForward(std::string_view host, std::uint16_t port, std::optional<LoopbackUrl> then_open,
                     std::string owner_root = {}, bool announce = true);
   bool HasOpenProject(std::string_view host, std::string_view host_root) const;
-  void WatchPorts(const std::string& host, project::remote::RemoteHostSession& session);
+  void WatchPorts(Project& entry);
   void OnHostPorts(const std::string& host, const project::remote::RemoteServerClient::HostPorts& listening);
   struct PortWatch {
-    std::weak_ptr<project::remote::RemoteServerClient> client;
     project::remote::PortBaseline baseline;
     std::set<std::uint16_t> unprinted;
     std::set<std::uint16_t> auto_forwarded;

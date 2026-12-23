@@ -22,6 +22,7 @@
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "workspace/persistence/PersistenceService.h"
 #include "project/remote/RemoteProject.h"
+#include "support/CounterDelta.h"
 #include "support/RetainedRedraw.h"
 #include "support/JoinArgv.h"
 #include "support/ScopedOpenFileLimit.h"
@@ -1678,6 +1679,35 @@ void TestAPortWaitingForItsBannerIsForgottenWhenItStopsListening() {
   Expect(!fixture.Forwarded(port), "and a later banner forwards nothing that is not listening");
 }
 
+void TestTwoProjectsOnAHostSubscribeToItsPortsOnceEach() {
+  PrintedPortHost fixture;
+  const CounterDelta subscriptions(util::PerfCounterId::RemotePortSubscriptions);
+  fixture.Connect();
+  const std::filesystem::path second = fixture.host.home / "src" / "second";
+  WriteFile(second / "b.txt", "b\n");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(
+             fixture.shell, "remote-open " + fixture.target + ":" + second.string()),
+         "a second project on the same host");
+  Expect(fixture.PumpUntil([&] { return subscriptions() == 2; }, std::chrono::seconds(30)),
+         "each connection subscribes to the host's ports");
+  const std::filesystem::path first = fixture.host.home / "src" / "restart";
+  for (const std::string text : {"once\n", "twice\n", "thrice\n"}) {
+    for (const std::filesystem::path& file : {first / "a.txt", second / "b.txt"}) {
+      const std::filesystem::path mirrored =
+          project::ProjectId::ForRemote(fixture.target, file.parent_path().string()).IoRoot() / file.filename();
+      WriteFile(file, text);
+      Expect(fixture.PumpUntil([&] { return ReadFile(mirrored) == text; }, std::chrono::seconds(30)),
+             "a change on the host reaches its project");
+    }
+  }
+  const auto [listener, port] = BindSharingAChosenPort(static_cast<std::uint16_t>(ProcessPortBase(23000) + 21));
+  Expect(listener >= 0 && WorkspaceShellTestAccess::RemoteHosts(fixture.shell).ForwardPort(fixture.target, port),
+         "a job queued behind whatever the switches asked for");
+  Expect(fixture.PumpUntil([&] { return fixture.Forwarded(port); }, std::chrono::seconds(30)), "and done");
+  ::close(listener);
+  Expect(subscriptions() == 2, "and not again: " + std::to_string(subscriptions()));
+}
+
 void TestAPortThatStartsListeningIsForwarded() {
   FakeSshHost host;
   WorkspaceShell shell;
@@ -2909,6 +2939,8 @@ void RegisterRemoteHostServiceTests(std::vector<TestCase>& tests) {
           TestConflictsBatchIntoOneRowAndTheConflictsView);
   AddTest(tests, "RemoteHostService/AOneSidedConflictOffersNoMerge", TestAOneSidedConflictOffersNoMerge);
   AddTest(tests, "RemoteHostService/ASaveTheHostRefusesHasARowWithRetry", TestASaveTheHostRefusesHasARowWithRetry);
+  AddTest(tests, "RemoteHostService/TwoProjectsOnAHostSubscribeToItsPortsOnceEach",
+          TestTwoProjectsOnAHostSubscribeToItsPortsOnceEach);
   AddTest(tests, "RemoteHostService/APortThatStartsListeningIsForwarded", TestAPortThatStartsListeningIsForwarded);
   AddTest(tests, "RemoteHostService/MentionsLocalPortReadsADevServersBanner", TestMentionsLocalPortReadsADevServersBanner);
   AddTest(tests, "RemoteHostService/AListenerThatReplacesOneFromBeforeTheConnectionIsDecided",

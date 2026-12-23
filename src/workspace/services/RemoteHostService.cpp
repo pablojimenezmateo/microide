@@ -389,7 +389,7 @@ void RemoteHostService::ApplyProject(const std::filesystem::path& tree) {
     case State::Ready:
       entry.auth_terminal_opened = false;
       AdviseAboutHostServer(record.host, project.session());
-      WatchPorts(record.host, project.session());
+      WatchPorts(entry);
       if (project.watch_native() == std::optional(false) && !entry.warned_polling && operations_.notify) {
         entry.warned_polling = true;
         operations_.notify(NotificationService::Request{
@@ -1891,15 +1891,14 @@ bool RemoteHostService::StartForward(std::string_view host, std::uint16_t port,
   return true;
 }
 
-void RemoteHostService::WatchPorts(const std::string& host, remote::RemoteHostSession& session) {
-  std::shared_ptr<remote::RemoteServerClient> client = session.connection()->client();
-  PortWatch& watch = port_watches_[host];
-  if (client == nullptr || watch.client.lock() == client) {
+void RemoteHostService::WatchPorts(Project& entry) {
+  std::shared_ptr<remote::RemoteServerClient> client = entry.project->session().connection()->client();
+  if (client == nullptr || entry.ports_watched.lock() == client) {
     return;
   }
-  watch.client = client;
-  watch.ephemeral = client->hello().ephemeral_ports.value_or(remote::PortRange{});
-  work_.Post([this, host, client]() {
+  entry.ports_watched = client;
+  port_watches_[entry.host].ephemeral = client->hello().ephemeral_ports.value_or(remote::PortRange{});
+  work_.Post([this, host = entry.host, client]() {
     std::string error;
     std::optional<remote::RemoteServerClient::HostPorts> now = client->SubscribePorts(
         [this, host](const remote::RemoteServerClient::HostPorts& ports) { PostHostPorts(host, ports); },

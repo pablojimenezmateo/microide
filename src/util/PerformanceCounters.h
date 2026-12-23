@@ -463,6 +463,7 @@ namespace microide::util {
   X(RemoteFileWrites, "remote.file_writes")                                                     \
   X(RemoteFileReads, "remote.file_reads")                                                       \
   X(RemoteManifestFetches, "remote.manifest_fetches")                                           \
+  X(RemotePortSubscriptions, "remote.port_subscriptions")                                       \
                    \
   X(FileWatcherWakes, "watch.wakes")                                                            \
   X(FileWatcherPollScans, "watch.poll_scans")                                                    \
