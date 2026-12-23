@@ -63,6 +63,7 @@ void RegisterNotesFilterFieldTests(std::vector<TestCase>& tests);
 void RegisterNotesPlaceActionsTests(std::vector<TestCase>& tests);
 void RegisterNoteRemindersShellTests(std::vector<TestCase>& tests);
 void RegisterNotesSyncShellTests(std::vector<TestCase>& tests);
+void RegisterNotesSyncProblemsTests(std::vector<TestCase>& tests);
 void RegisterSidebarDoubleClickTests(std::vector<TestCase>& tests);
 void RegisterSidebarRailPlacesTests(std::vector<TestCase>& tests);
 void RegisterSidebarCutLabelTooltipTests(std::vector<TestCase>& tests);
@@ -282,6 +283,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterNotesPlaceActionsTests(tests);
   RegisterNoteRemindersShellTests(tests);
   RegisterNotesSyncShellTests(tests);
+  RegisterNotesSyncProblemsTests(tests);
   RegisterSidebarDoubleClickTests(tests);
   RegisterSidebarRailPlacesTests(tests);
   RegisterSidebarCutLabelTooltipTests(tests);

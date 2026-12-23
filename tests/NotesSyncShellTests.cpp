@@ -7,6 +7,7 @@
 #include "support/FlowFixture.h"
 #include "support/JoinArgv.h"
 
+#include "persistence/PersistedRecordWriter.h"
 #include "project/FileWriteGate.h"
 #include "project/NoteHistory.h"
 #include "project/NoteReminderFiles.h"
@@ -14,6 +15,7 @@
 #include "util/PerformanceCounters.h"
 #include "project/NotesLibrary.h"
 #include "project/remote/MirrorLock.h"
+#include "project/remote/NotesHubRecord.h"
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteServerPaths.h"
 #include "platform/HostPlatform.h"
@@ -36,6 +38,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -75,6 +78,8 @@ namespace notes = microide::project::notes;
 using microide::workspace::NotesService;
 using microide::workspace::NotesFolderRowId;
 using microide::workspace::kNotesSyncLineRowId;
+using microide::workspace::NotesSyncProblem;
+using microide::workspace::NotesSyncProblemRowId;
 using microide::workspace::NotesSyncService;
 using microide::workspace::NotificationService;
 using Access = microide::workspace::WorkspaceShell::TestAccess;
@@ -216,6 +221,23 @@ struct SyncFixture {
       }
     }
     return nullptr;
+  }
+
+  std::string ProblemRow(NotesSyncProblem::Kind kind, const std::filesystem::path& target) {
+    return NotesSyncProblemRowId(NotesSyncProblem{.kind = kind, .target = target, .message = {}});
+  }
+
+  void Select(std::string_view id) {
+    const auto& rows = Access::PluginSidebarItems(flow.shell);
+    const auto row = std::ranges::find(rows, id, &plugin::PluginHost::SidebarItem::id);
+    Expect(row != rows.end(), "the row is shown: " + std::string(id));
+    Access::SetPluginSidebarSelectedIndex(flow.shell, static_cast<std::size_t>(row - rows.begin()));
+  }
+
+  void EnterOn(std::string_view id) {
+    Select(id);
+    Expect(Access::OpenSelectedPluginSidebarItem(flow.shell), "Enter is taken on " + std::string(id));
+    Settle();
   }
 
   std::string EditorText() { return Access::ActiveEditor(flow.shell).SnapshotText().Serialize(); }
@@ -1114,16 +1136,24 @@ void TestAMassDeleteOnTheHubAsks() {
     std::filesystem::remove(fixture.hub / ("n" + std::to_string(index) + ".md"));
   }
   Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
-  Expect(fixture.Eventually([&] { return fixture.Toast(workspace::kNotesSyncHeldKey) != nullptr; }),
+  Expect(fixture.Eventually([&] { return fixture.Toast(workspace::kNotesSyncNoticeKey) != nullptr; }),
          "the held removal asks");
-  const NotificationService::Notification* toast = fixture.Toast(workspace::kNotesSyncHeldKey);
+  const NotificationService::Notification* toast = fixture.Toast(workspace::kNotesSyncNoticeKey);
   Expect(toast != nullptr && toast->sticky && toast->actions.size() == 2 && toast->actions[0].label == "Delete Them" &&
              toast->actions[1].label == "Keep Them",
          "it offers Delete Them and Keep Them");
-  Expect(std::filesystem::exists(fixture.Notes() / "n0.md"), "nothing is removed before the answer");
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync-problems"), "notes-sync-problems runs");
+  fixture.Settle();
+  const std::string held = fixture.ProblemRow(NotesSyncProblem::Kind::HeldDeletes, {});
+  Expect(fixture.Row(held) != nullptr && fixture.Toast(workspace::kNotesSyncNoticeKey) == nullptr,
+         "the question is a row under the sync line, and the notice that said it is gone");
+  const util::JsonValue ui = Access::ControlUi(fixture.flow.shell);
+  Expect(ui["notesSync"]["problems"].AsArray().size() == 1 && ui["notesSync"]["problems"].AsArray()[0]["row"].AsString() == held,
+         "the ui query lists the problem");
+  fixture.EnterOn(held);
+  Expect(std::filesystem::exists(fixture.Notes() / "n0.md"), "nothing is removed by Enter on the row");
   Expect(Access::ExecuteAction(fixture.flow.shell, workspace::ActionId::KeepHeldNotes, {}), "Keep Them runs");
-  Expect(fixture.Eventually([&] { return fixture.Toast(workspace::kNotesSyncHeldKey) == nullptr; }),
-         "the question goes away");
+  Expect(fixture.Eventually([&] { return fixture.Row(held) == nullptr; }), "the question goes away");
   Expect(std::filesystem::exists(fixture.Notes() / "n0.md") && std::filesystem::exists(fixture.Notes() / "n19.md"),
          "the notes stay here");
 }
@@ -1151,16 +1181,20 @@ void TestAConflictCopyIsAnnouncedAndMarked() {
            return ReadFile(fixture.Notes() / "plan.md") == "a\nb there\nc\n" && ReadFile(*copy()) == "a\nb here\nc\n";
          }),
          "the note takes the hub's text and the copy keeps this machine's");
-  Expect(fixture.Eventually([&] { return fixture.Toast(workspace::kNotesSyncCopyKeyPrefix) != nullptr; }),
+  Expect(fixture.Eventually([&] { return fixture.Toast(workspace::kNotesSyncNoticeKey) != nullptr; }),
          "the copy is announced");
   Expect(fixture.Eventually([&] {
            const plugin::PluginHost::SidebarItem* row = fixture.Row(copy()->string());
            return row != nullptr && row->mark == Mark::Attention;
          }),
          "the copy's row wants attention");
-  Access::Notes(fixture.flow.shell).OpenNote(*copy(), workspace::KeyboardAfterOpen::MovesToTheEditor);
-  fixture.Settle();
-  Expect(fixture.Toast(workspace::kNotesSyncCopyKeyPrefix) == nullptr && !fixture.Sync().WantsAttention(*copy()),
+  fixture.EnterOn(kNotesSyncLineRowId);
+  const std::string row = fixture.ProblemRow(NotesSyncProblem::Kind::ConflictCopy, *copy());
+  Expect(fixture.Toast(workspace::kNotesSyncNoticeKey) == nullptr, "opening the sync line closes the notice");
+  fixture.EnterOn(row);
+  Expect(fixture.EditorText() == "a\nb here\nc\n", "Enter on the copy's row opens the copy: " + fixture.EditorText());
+  Expect(fixture.Row(row) == nullptr, "the row goes with the problem");
+  Expect(fixture.Toast(workspace::kNotesSyncNoticeKey) == nullptr && !fixture.Sync().WantsAttention(*copy()),
          "opening the copy clears the mark and the notice");
 }
 
@@ -1401,7 +1435,7 @@ void TestANoteTheHubRefusesIsReportedAndRetried() {
     return;
   }
   fixture.EditAndSave(note, "edited ");
-  const std::string key = "remote.blocked-save." + note.string();
+  const std::string key(workspace::kNotesSyncNoticeKey);
   Expect(fixture.Eventually([&] { return fixture.Toast(key) != nullptr; }, 30s),
          [&] { return "the save the hub refused is reported, not left waiting: " + fixture.LineText(); });
   const NotificationService::Notification* toast = fixture.Toast(key);
@@ -1411,8 +1445,11 @@ void TestANoteTheHubRefusesIsReportedAndRetried() {
   Expect(fixture.LineText().find("1 save refused") != std::string::npos,
          [&] { return "the line says a save was refused: " + fixture.LineText(); });
   std::filesystem::permissions(locked, std::filesystem::perms::owner_all);
-  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "remote-blocked " + note.string() + " retry"),
-         "Retry is taken for a note");
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync-problems"), "notes-sync-problems runs");
+  fixture.Settle();
+  fixture.Select(fixture.ProblemRow(NotesSyncProblem::Kind::BlockedSave, note));
+  Expect(Access::ExecuteAction(fixture.flow.shell, workspace::ActionId::SettleNoteSave, {"retry"}),
+         "the row's Retry is taken for the note it names");
   Expect(fixture.Eventually(
              [&] {
                return ReadFile(locked / "plan.md") == "edited plan\n" && fixture.Toast(key) == nullptr &&
@@ -1420,6 +1457,31 @@ void TestANoteTheHubRefusesIsReportedAndRetried() {
              },
              30s),
          [&] { return "the retried save reaches the hub and the notice goes: " + fixture.LineText(); });
+}
+
+void TestNewsOfTheSyncStaysUntilItIsDismissed() {
+  SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
+  fixture.ShowPlace();
+  fixture.Link();
+  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
+  fixture.SetHub("");
+  const std::string other = project::remote::EncodeHubRecord({.machine_id = "another-machine", .path = "/elsewhere"});
+  Expect(persistence::PersistedRecordWriter::WriteFile(fixture.Notes() / notes::kSyncFolderName / "hub",
+                                                       std::as_bytes(std::span(other)), 0),
+         "the notes were last linked with another hub");
+  fixture.Link();
+  Expect(fixture.Reaches(State::Synced), [&] { return "linked again: " + fixture.LineText(); });
+  Expect(fixture.Eventually([&] { return fixture.Sync().Problems().size() == 1; }), "the other hub is news");
+  const std::string news = NotesSyncProblemRowId(fixture.Sync().Problems().front());
+  fixture.EnterOn(kNotesSyncLineRowId);
+  fixture.EnterOn(news);
+  Expect(fixture.Row(news) != nullptr, "Enter leaves the news where it is");
+  fixture.Select(news);
+  Expect(Access::ExecuteAction(fixture.flow.shell, workspace::ActionId::DismissNotesSyncNews, {}), "Dismiss runs");
+  fixture.Settle();
+  Expect(fixture.Row(news) == nullptr, "a dismissed row goes");
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
+  Expect(fixture.Reaches(State::Synced) && fixture.Sync().Problems().empty(), "the next sync does not bring it back");
 }
 
 void TestANoteTheHubCannotReadIsReportedUntilItCanBeRead() {
@@ -1436,9 +1498,9 @@ void TestANoteTheHubCannotReadIsReportedUntilItCanBeRead() {
   Expect(fixture.Reaches(State::Synced) &&
              fixture.Eventually([&] { return std::filesystem::exists(fixture.Notes() / "plain.md"); }),
          [&] { return "the readable note arrives: " + fixture.LineText(); });
-  Expect(fixture.Eventually([&] { return fixture.Toast(workspace::kNotesSyncUnreadableKey) != nullptr; }),
+  Expect(fixture.Eventually([&] { return fixture.Toast(workspace::kNotesSyncNoticeKey) != nullptr; }),
          "a hub note the hub cannot read is reported");
-  const NotificationService::Notification* toast = fixture.Toast(workspace::kNotesSyncUnreadableKey);
+  const NotificationService::Notification* toast = fixture.Toast(workspace::kNotesSyncNoticeKey);
   Expect(toast != nullptr && toast->message.find("zz.md") != std::string::npos &&
              toast->message.find("1 file") != std::string::npos,
          [&] { return "the notice names the note: " + (toast ? toast->message : std::string()); });
@@ -1447,7 +1509,7 @@ void TestANoteTheHubCannotReadIsReportedUntilItCanBeRead() {
   Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
   Expect(fixture.Eventually([&] {
     return std::filesystem::exists(fixture.Notes() / "zz.md") &&
-           fixture.Toast(workspace::kNotesSyncUnreadableKey) == nullptr;
+           fixture.Toast(workspace::kNotesSyncNoticeKey) == nullptr;
   }),
          "once the hub can read it the note arrives and the notice goes");
 }
@@ -1505,6 +1567,7 @@ void RegisterNotesSyncShellTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncShell/ANoteTheHubRefusesIsReportedAndRetried", TestANoteTheHubRefusesIsReportedAndRetried);
   AddTest(tests, "NotesSyncShell/TheSyncedLineSaysWhenItLastSettledAndWhatWasRefused",
           TestTheSyncedLineSaysWhenItLastSettledAndWhatWasRefused);
+  AddTest(tests, "NotesSyncShell/NewsOfTheSyncStaysUntilItIsDismissed", TestNewsOfTheSyncStaysUntilItIsDismissed);
   AddTest(tests, "NotesSyncShell/ANoteTheHubCannotReadIsReportedUntilItCanBeRead",
           TestANoteTheHubCannotReadIsReportedUntilItCanBeRead);
   AddTest(tests, "NotesSyncShell/AnOrphanSweepWhoseLinkClosesDeletesNothingAndWaitsForTheNextSync",

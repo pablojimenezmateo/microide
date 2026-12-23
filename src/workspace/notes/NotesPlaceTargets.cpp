@@ -3,6 +3,7 @@
 #include <utility>
 
 #include "project/NotesLibrary.h"
+#include "workspace/notes/NotesSyncProblems.h"
 #include "workspace/registries/WorkspaceSidebarRegistry.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
@@ -22,6 +23,21 @@ bool NotesPlaceHasTheKeyboard(const ProjectWorkspaceState& state) {
                                 ? FocusAfterOverlay(state)
                                 : state.surface.focus;
   return focus == FocusTarget::Sidebar && NotesPlaceShown(state.sidebar);
+}
+
+bool IsNotesRowTarget(TreeContextTargetKind kind) {
+  switch (kind) {
+    case TreeContextTargetKind::NoteRow:
+    case TreeContextTargetKind::NotesFolder:
+    case TreeContextTargetKind::NotesSyncLine:
+    case TreeContextTargetKind::NotesSyncHeld:
+    case TreeContextTargetKind::NotesSyncSave:
+    case TreeContextTargetKind::NotesSyncCopy:
+    case TreeContextTargetKind::NotesSyncNews:
+      return true;
+    default:
+      return false;
+  }
 }
 
 std::optional<std::filesystem::path> RowInHandElseOpenNote(const ProjectWorkspaceState& state,
@@ -64,24 +80,29 @@ bool IsMovableNotesTarget(const NotesRowTarget& target) {
 
 NotesRowTarget NotesTargetOf(const SidebarState& sidebar, const TreeContextMenuState& menu) {
   if (menu.open) {
-    const bool on_notes =
-        menu.target == TreeContextTargetKind::NoteRow || menu.target == TreeContextTargetKind::NotesFolder;
-    return on_notes ? NotesRowTarget{.kind = menu.target, .path = menu.path} : NotesRowTarget{};
+    return IsNotesRowTarget(menu.target) ? NotesRowTarget{.kind = menu.target, .path = menu.path} : NotesRowTarget{};
   }
   const PluginSidebarState& place = sidebar.plugin;
   if (!NotesPlaceShown(sidebar) || place.selected_index >= place.items.size()) {
     return {};
   }
-  const plugin::PluginHost::SidebarItem& row = place.items[place.selected_index];
-  const std::optional<TreeContextTargetKind> kind = NotesTargetKindOf(row);
-  return kind.has_value() ? NotesRowTarget{.kind = *kind, .path = row.path, .empty_row = row.empty_state} : NotesRowTarget{};
+  return NotesTargetOfRow(place.items[place.selected_index]).value_or(NotesRowTarget{});
 }
 
-std::optional<TreeContextTargetKind> NotesTargetKindOf(const plugin::PluginHost::SidebarItem& row) {
+std::optional<NotesRowTarget> NotesTargetOfRow(const plugin::PluginHost::SidebarItem& row) {
+  if (row.id == kNotesSyncLineRowId) {
+    return NotesRowTarget{.kind = TreeContextTargetKind::NotesSyncLine};
+  }
+  if (std::optional<NotesSyncProblem> problem = NotesSyncProblemOfRow(row.id)) {
+    return NotesRowTarget{.kind = MenuTargetOf(problem->kind), .path = std::move(problem->target)};
+  }
   if (row.path.empty()) {
     return std::nullopt;
   }
-  return row.collapsible || row.empty_state ? TreeContextTargetKind::NotesFolder : TreeContextTargetKind::NoteRow;
+  const bool folder = row.collapsible || row.empty_state;
+  return NotesRowTarget{.kind = folder ? TreeContextTargetKind::NotesFolder : TreeContextTargetKind::NoteRow,
+                        .path = row.path,
+                        .empty_row = row.empty_state};
 }
 
 std::optional<std::filesystem::path> NoteCommandTarget(const ProjectWorkspaceState& state,

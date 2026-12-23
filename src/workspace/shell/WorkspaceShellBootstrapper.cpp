@@ -783,6 +783,12 @@ void WorkspaceShell::Bootstrapper::WireNotesSync() const {
           },
       .notify = [shell](NotificationService::Request request) { shell->Notify(std::move(request)); },
       .dismiss = [shell](std::string_view key) { shell->DismissNotification(key); },
+      .notice_shown = [shell](std::string_view key) { return shell->notification_service_.FindRow(key).has_value(); },
+      .problem_rows_shown =
+          [shell]() {
+            return shell->context_.current_project_state.sidebar.visible && shell->ActiveSidebarMode() == SidebarMode::Notes &&
+                   shell->context_.current_project_state.sidebar.notes.sync_problems_open;
+          },
       .pulled =
           [shell](std::vector<std::filesystem::path> changed, std::vector<std::filesystem::path> removed) {
             ApplyPulledNotes(shell, std::move(changed), std::move(removed));

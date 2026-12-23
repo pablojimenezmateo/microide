@@ -572,7 +572,43 @@ std::span<const MenuItemSpec> NotesContextMenuItems(TreeContextTargetKind target
       MenuItem(ActionId::DeleteNote, "Delete", "Delete"),
   });
 
+  static const auto kSyncLineItems = std::to_array<MenuItemSpec>({
+      MenuItem(ActionId::SyncNotes, "Sync Now"),
+      MenuItem(ActionId::ShowWaitingNotes),
+  });
+
+  static const auto kSyncHeldItems = std::to_array<MenuItemSpec>({
+      MenuItem(ActionId::ApproveHeldNotes, "Delete Them"),
+      MenuItem(ActionId::KeepHeldNotes, "Keep Them"),
+  });
+
+  static const auto kSyncSaveItems = std::to_array<MenuItemSpec>({
+      MenuItem(ActionId::SettleNoteSave, "Retry", {}, std::array<std::string_view, 2>{"retry", {}}, 1),
+      MenuItem(ActionId::SettleNoteSave, "Replace on Host", {}, std::array<std::string_view, 2>{"replace", {}}, 1),
+      MenuSeparator(),
+      MenuItem(ActionId::SettleNoteSave, "Retry All", {}, std::array<std::string_view, 2>{"retry", "all"}, 2),
+      MenuItem(ActionId::SettleNoteSave, "Replace All on Host", {}, std::array<std::string_view, 2>{"replace", "all"}, 2),
+  });
+
+  static const auto kSyncCopyItems = std::to_array<MenuItemSpec>({
+      MenuItem(ActionId::OpenNote, "Open Copy"),
+  });
+
+  static const auto kSyncNewsItems = std::to_array<MenuItemSpec>({
+      MenuItem(ActionId::DismissNotesSyncNews, "Dismiss"),
+  });
+
   switch (target) {
+    case TreeContextTargetKind::NotesSyncLine:
+      return kSyncLineItems;
+    case TreeContextTargetKind::NotesSyncHeld:
+      return kSyncHeldItems;
+    case TreeContextTargetKind::NotesSyncSave:
+      return kSyncSaveItems;
+    case TreeContextTargetKind::NotesSyncCopy:
+      return kSyncCopyItems;
+    case TreeContextTargetKind::NotesSyncNews:
+      return kSyncNewsItems;
     case TreeContextTargetKind::NoteRow:
       return kNoteRowItems;
     case TreeContextTargetKind::NotesFolder:
@@ -692,6 +728,11 @@ std::span<const MenuItemSpec> WorkspaceTreeContextMenuItems(TreeContextTargetKin
     case TreeContextTargetKind::NoteRow:
     case TreeContextTargetKind::NotesFolder:
     case TreeContextTargetKind::NotesBackground:
+    case TreeContextTargetKind::NotesSyncLine:
+    case TreeContextTargetKind::NotesSyncHeld:
+    case TreeContextTargetKind::NotesSyncSave:
+    case TreeContextTargetKind::NotesSyncCopy:
+    case TreeContextTargetKind::NotesSyncNews:
       return NotesContextMenuItems(target);
     case TreeContextTargetKind::File:
       return kFileItems;

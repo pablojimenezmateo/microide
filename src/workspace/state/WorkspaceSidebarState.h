@@ -253,6 +253,7 @@ struct PluginSidebarState {
 
 struct NotesTreeState {
   std::set<std::string, std::less<>> expanded;
+  bool sync_problems_open = false;
 };
 
 struct NotesFilterState {

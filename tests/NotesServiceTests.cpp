@@ -203,7 +203,7 @@ struct ServiceFixture {
         .reminder_mark = {},
         .reload_note = [this](const std::filesystem::path& note) { record.reloaded.push_back(note); },
         .write_gate = [this]() -> project::FileWriteGate& { return gate; },
-        .sync_line = [this]() { return sync_line; },
+        .sync_rows = {.line = [this]() { return sync_line; }},
         .sync_rescan = [this]() { ++watch_reports; },
     };
   }

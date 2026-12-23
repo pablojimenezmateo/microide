@@ -1,10 +1,12 @@
 #include "workspace/services/NotesSyncService.h"
 
+#include <algorithm>
 #include <chrono>
 #include <system_error>
 #include <utility>
 
 #include "project/NoteReminders.h"
+#include "project/remote/ServerStatusText.h"
 #include "util/InvokeIfSet.h"
 #include "util/PathMatch.h"
 #include "util/StringUtil.h"
@@ -15,12 +17,6 @@ namespace microide::workspace {
 namespace {
 
 using Link = NotesSyncService::Link;
-
-std::string Count(std::size_t count, std::string_view one, std::string_view many) {
-  return std::to_string(count) + " " + std::string(count == 1 ? one : many);
-}
-
-std::string NoteName(const std::filesystem::path& path) { return path.stem().string(); }
 
 }
 
@@ -88,7 +84,6 @@ bool NotesSyncService::FirstOutcomePending(std::string_view setting) const {
 }
 
 void NotesSyncService::Stop() {
-  PublishBlocked({});
   if (link_ != nullptr) {
     util::InvokeIfSet(operations_.stop_routing, notes_);
     std::shared_ptr<Link> retired = std::exchange(link_, nullptr);
@@ -98,19 +93,13 @@ void NotesSyncService::Stop() {
       operations_.retire(std::move(retired));
     }
   }
-  for (const std::filesystem::path& copy : unseen_copies_) {
-    util::InvokeIfSet(operations_.dismiss, std::string(kNotesSyncCopyKeyPrefix) + copy.string());
-  }
-  for (const std::string_view key : {kNotesSyncHeldKey, kNotesSyncTrashKey, kNotesSyncSetAsideKey,
-                                     kNotesSyncRefusedKey, kNotesSyncOtherHubKey, kNotesSyncUnreadableKey}) {
-    util::InvokeIfSet(operations_.dismiss, key);
-  }
   unseen_copies_.clear();
-  shown_ = Shown{};
+  dismissed_news_.clear();
   status_ = Link::Status{};
   synced_at_.reset();
   invalid_.clear();
   host_.clear();
+  FindProblems();
 }
 
 Link::Callbacks NotesSyncService::LinkCallbacks() {
@@ -171,22 +160,33 @@ void NotesSyncService::Refresh() {
                      std::chrono::system_clock::now().time_since_epoch())
                      .count();
   }
-  Announce(status_);
+  FindProblems();
   util::InvokeIfSet(operations_.changed);
 }
 
-void NotesSyncService::Show(std::string_view key, NotificationService::Tone tone, std::string message) {
-  util::InvokeIfSet(operations_.notify,
-                    NotificationService::Request{.tone = tone, .key = std::string(key), .message = std::move(message)});
+void NotesSyncService::FindProblems() {
+  problems_ = NotesSyncProblemsOf(status_, host_, notes_, unseen_copies_);
+  std::erase_if(problems_, [this](const NotesSyncProblem& problem) {
+    return std::ranges::find(dismissed_news_, problem) != dismissed_news_.end();
+  });
+  notice_.Publish(problems_, operations_.problem_rows_shown && operations_.problem_rows_shown(),
+                  NotesSyncNotice::Operations{
+                      .notify = operations_.notify, .dismiss = operations_.dismiss, .shown = operations_.notice_shown});
 }
 
-void NotesSyncService::PublishBlocked(const std::vector<Link::Blocked>& blocked) {
-  if (blocked == shown_.blocked) {
-    return;
+void NotesSyncService::ProblemRowsOpened() { util::InvokeIfSet(operations_.dismiss, kNotesSyncNoticeKey); }
+
+bool NotesSyncService::DismissNews(const std::filesystem::path& target) {
+  const auto news = std::ranges::find_if(problems_, [&target](const NotesSyncProblem& problem) {
+    return IsNews(problem.kind) && problem.target == target;
+  });
+  if (news == problems_.end()) {
+    return false;
   }
-  shown_.blocked = blocked;
-  blocked_notices_.Publish(BlockedSaveNotices::Place{.root = notes_, .host = host_, .where = {}}, blocked,
-                           BlockedSaveNotices::Operations{.notify = operations_.notify, .dismiss = operations_.dismiss});
+  dismissed_news_.push_back(*news);
+  FindProblems();
+  util::InvokeIfSet(operations_.changed);
+  return true;
 }
 
 bool NotesSyncService::SettleBlockedSaves(const std::filesystem::path& target, bool replace) {
@@ -200,80 +200,9 @@ bool NotesSyncService::SettleBlockedSaves(const std::filesystem::path& target, b
   return link_->SettleBlockedSaves(relative == "." ? std::string_view() : std::string_view(relative), replace);
 }
 
-void NotesSyncService::Announce(const Link::Status& status) {
-  PublishBlocked(status.blocked);
-  if (status.unreadable != shown_.unreadable) {
-    shown_.unreadable = status.unreadable;
-    if (status.unreadable == 0) {
-      util::InvokeIfSet(operations_.dismiss, kNotesSyncUnreadableKey);
-    } else {
-      Show(kNotesSyncUnreadableKey, NotificationService::Tone::Warning,
-           UnreadableOnHostSentence(status.unreadable, host_, status.first_unreadable, "your notes"));
-    }
-  }
-  if (status.held_deletes != shown_.held) {
-    shown_.held = status.held_deletes;
-    if (status.held_deletes == 0) {
-      util::InvokeIfSet(operations_.dismiss, kNotesSyncHeldKey);
-    } else {
-      util::InvokeIfSet(
-          operations_.notify,
-          NotificationService::Request{
-              .tone = NotificationService::Tone::Warning,
-              .key = std::string(kNotesSyncHeldKey),
-              .message = "The hub removed " + Count(status.held_deletes, "note", "notes") +
-                         " at once. Remove them here too?",
-              .sticky = true,
-              .actions = {NotificationAction{.label = "Delete Them", .id = ActionId::ApproveHeldNotes},
-                          NotificationAction{.label = "Keep Them", .id = ActionId::KeepHeldNotes}},
-          });
-    }
-  }
-  if (status.trash_error != shown_.trash_error) {
-    shown_.trash_error = status.trash_error;
-    if (!status.trash_error.empty()) {
-      Show(kNotesSyncTrashKey, NotificationService::Tone::Error,
-           "A note removed on the hub could not be moved to the trash here: " + status.trash_error);
-    }
-  }
-  if (status.state_set_aside != shown_.state_set_aside) {
-    shown_.state_set_aside = status.state_set_aside;
-    if (!status.state_set_aside.empty()) {
-      Show(kNotesSyncSetAsideKey, NotificationService::Tone::Warning,
-           "The notes sync state could not be read. It was set aside in " + status.state_set_aside +
-               " and the notes are linked again.");
-    }
-  }
-  if (status.other_hub_set_aside != shown_.other_hub_set_aside) {
-    shown_.other_hub_set_aside = status.other_hub_set_aside;
-    if (!status.other_hub_set_aside.empty()) {
-      Show(kNotesSyncOtherHubKey, NotificationService::Tone::Info,
-           "These notes were last synced with another hub. That sync state was set aside in " +
-               status.other_hub_set_aside + ", and the notes are linked with " + host_ + " as new.");
-    }
-  }
-  if (status.refused_hub_paths != shown_.refused) {
-    shown_.refused = status.refused_hub_paths;
-    if (status.refused_hub_paths != 0) {
-      Show(kNotesSyncRefusedKey, NotificationService::Tone::Warning,
-           "The hub listed " + Count(status.refused_hub_paths, "file", "files") +
-               " inside its sync folder, such as " + status.first_refused_hub_path + "; nothing of them was written here.");
-    }
-  }
-}
-
 void NotesSyncService::KeptTwice(const std::filesystem::path& note, const std::filesystem::path& copy) {
-  unseen_copies_.insert(copy);
-  util::InvokeIfSet(
-      operations_.notify,
-      NotificationService::Request{
-          .tone = NotificationService::Tone::Warning,
-          .key = std::string(kNotesSyncCopyKeyPrefix) + copy.string(),
-          .message = "This machine and the hub both changed " + NoteName(note) + ". The hub's text is in the note; " +
-                     "this machine's is in " + NoteName(copy) + ".",
-          .sticky = true,
-          .actions = {NotificationAction{.label = "Open Copy", .id = ActionId::OpenNote, .args = {copy.string()}}},
-      });
+  unseen_copies_.insert_or_assign(copy, note);
+  FindProblems();
   util::InvokeIfSet(operations_.changed);
 }
 
@@ -287,7 +216,7 @@ void NotesSyncService::Seen(const std::filesystem::path& note) {
   }
   const std::filesystem::path normal = note.lexically_normal();
   if (unseen_copies_.erase(normal) != 0) {
-    util::InvokeIfSet(operations_.dismiss, std::string(kNotesSyncCopyKeyPrefix) + normal.string());
+    FindProblems();
     util::InvokeIfSet(operations_.changed);
   }
 }
@@ -376,7 +305,7 @@ std::string NotesSyncService::LineText(const Link::Status& status, std::string_v
         text += std::string(kFactSeparator) + std::string(synced_at);
       }
       if (!status.blocked.empty()) {
-        text += std::string(kFactSeparator) + Count(status.blocked.size(), "save", "saves") + " refused";
+        text += std::string(kFactSeparator) + project::remote::FormatCount(status.blocked.size(), "save", "saves") + " refused";
       }
       return text;
     }
@@ -388,7 +317,7 @@ std::string NotesSyncService::LineText(const Link::Status& status, std::string_v
         text += std::string(kFactSeparator) + status.reason;
       }
       if (status.waiting != 0) {
-        text += std::string(kFactSeparator) + Count(status.waiting, "change", "changes") + " waiting";
+        text += std::string(kFactSeparator) + project::remote::FormatCount(status.waiting, "change", "changes") + " waiting";
       }
       return text;
     }

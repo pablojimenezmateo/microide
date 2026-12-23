@@ -31,6 +31,8 @@ class BlockedSaveNotices {
   std::vector<std::string> shown_;
 };
 
+[[nodiscard]] std::string BlockedSaveSentence(std::string_view path, std::string_view host, std::string_view reason);
+[[nodiscard]] std::vector<NotificationAction> BlockedSaveActions(const std::filesystem::path& file);
 [[nodiscard]] std::string UnreadableOnHostSentence(std::size_t count, std::string_view host,
                                                    std::string_view first, std::string_view missing_from);
 

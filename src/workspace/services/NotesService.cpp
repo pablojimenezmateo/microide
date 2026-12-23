@@ -72,10 +72,11 @@ NotesService::NotesService(project::FileWriteService& writes, project::FileReadS
       services_(services),
       operations_(std::move(operations)),
       io_(std::move(io)),
+      sync_rows_(std::move(operations_.sync_rows), [this] { return TreeState(); }),
       listings_(writes_, NotesFolderListings::Inputs{.list_folder = io_.list_folder,
                                                      .has_project = [this] { return HasProject(); },
                                                      .expanded = [this](std::string_view folder) { return Expanded(folder); },
-                                                     .sync_works = [this] { return SyncWorks(); },
+                                                     .sync_works = [this] { return sync_rows_.Works(); },
                                                      .sync_rescan = operations_.sync_rescan,
                                                      .changed = [this] { Changed(); },
                                                      .rescanned = [this] { search_.Restart(); }}),
@@ -157,11 +158,6 @@ bool NotesService::RevealNote(const std::filesystem::path& note) {
   }
   Expand(*folder);
   return true;
-}
-
-bool NotesService::SyncWorks() const {
-  const std::optional<NotesSyncLine> line = operations_.sync_line ? operations_.sync_line() : std::nullopt;
-  return line.has_value() && line->status == plugin::PluginHost::SidebarItem::Status::Working;
 }
 
 void NotesService::Dispatch(std::function<std::function<void()>()> job) {
@@ -918,10 +914,7 @@ std::vector<plugin::PluginHost::SidebarItem> NotesService::Rows() {
   if (!HasProject()) {
     return rows;
   }
-  if (std::optional<NotesSyncLine> sync = operations_.sync_line ? operations_.sync_line() : std::nullopt) {
-    rows.push_back(plugin::PluginHost::SidebarItem{
-        .label = std::move(sync->text), .id = std::string(kNotesSyncLineRowId), .depth = 0, .status = sync->status});
-  }
+  sync_rows_.Append(rows);
   if (!search_.Filter().empty()) {
     AppendNotesFilterRows(rows, search_.TakeFilterTree(), operations_.reminder_mark);
     return rows;
@@ -932,8 +925,7 @@ std::vector<plugin::PluginHost::SidebarItem> NotesService::Rows() {
 }
 
 bool NotesService::ActivateRow(const plugin::PluginHost::SidebarItem& row, KeyboardAfterOpen keyboard) {
-  if (row.id == kNotesSyncLineRowId) {
-    util::InvokeIfSet(operations_.sync_now);
+  if (sync_rows_.Activate(row)) {
     return true;
   }
   if (row.collapsible) {
@@ -951,6 +943,9 @@ bool NotesService::ActivateRow(const plugin::PluginHost::SidebarItem& row, Keybo
 }
 
 bool NotesService::ToggleRow(const plugin::PluginHost::SidebarItem& row) {
+  if (sync_rows_.Toggle(row)) {
+    return true;
+  }
   NotesTreeState* tree = TreeState();
   if (tree == nullptr || !row.collapsible || !search_.Filter().empty()) {
     return false;
