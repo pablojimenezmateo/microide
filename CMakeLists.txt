@@ -145,6 +145,17 @@ endif()
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   add_compile_options("-fdebug-prefix-map=${CMAKE_BINARY_DIR}=.")
 endif()
+
+# The everyday build names no build type, so the app the QA flows drive and the code
+# the tests run were compiled with no optimization at all. -O1 on the product's own
+# sources costs 15% of their compile time (30 of them: 42 s of CPU, now 48) and
+# makes their objects a seventh of the size. The tests' own sources stay at -O0:
+# they run little and are the slowest to compile. A build type decides for itself.
+if(NOT CMAKE_BUILD_TYPE AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+  file(GLOB_RECURSE _microide_product_sources CONFIGURE_DEPENDS
+       "${CMAKE_SOURCE_DIR}/src/*.cpp" "${CMAKE_SOURCE_DIR}/src/*.c")
+  set_property(SOURCE ${_microide_product_sources} APPEND PROPERTY COMPILE_OPTIONS -O1)
+endif()
 # ----------------------------------------------------------------------------
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/microide")
