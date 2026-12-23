@@ -2969,9 +2969,16 @@ class App:
         characters), as is a buffer too large for the query to carry its text.
         The labels are derived at frame prep, so a disagreement is read again
         after the next frames before it is reported: a lag of one frame is not
-        stale state."""
+        stale state. A disagreement with the buffer also needs the buffer to have
+        stood still between the last two reads: while another program keeps
+        rewriting the file, every label is one reload behind (5a2cb8ba7f6b)."""
+        revisions: list[Any] = []
+        of_the_buffer: list[tuple[str, str]] = []
+
         def findings(ui: dict[str, Any]) -> list[tuple[str, str]]:
-            return (self._state_findings(ui) + self._tab_strip_findings(ui) + self._terminal_tab_findings(ui)
+            of_the_buffer[:] = self._state_findings(ui)
+            revisions.append((self.last_buffer or {}).get("revision"))
+            return (of_the_buffer + self._tab_strip_findings(ui) + self._terminal_tab_findings(ui)
                     + self._window_title_findings(ui))
         self.state_evidence = []
         found = findings(ui)
@@ -2987,6 +2994,8 @@ class App:
                 found = findings(ui)
             except Exception:  # noqa: BLE001 - a dead or busy app is another oracle's
                 return []
+        if revisions[-1] != revisions[-2]:
+            return [finding for finding in found if finding not in of_the_buffer]
         return found
 
     def _terminal_tab_findings(self, ui: dict[str, Any]) -> list[tuple[str, str]]:

@@ -34,6 +34,30 @@ class StateEvidenceTests(unittest.TestCase):
         self.assertIn("tabSize 4", evidence)
         self.assertIn("read 0: 2 frame(s) logged", evidence)
 
+    def test_a_label_behind_a_buffer_that_keeps_moving_is_no_finding(self) -> None:
+        # Soak 5a2cb8ba7f6b: another program put a line on top of the file four
+        # times a second, so every read found the label one reload behind.
+        reads = iter(range(1, 100))
+        def app_with(revision_of) -> q.App:
+            app = q.App(binary=Path("/bin/true"), work=Path(work), display=":0", size=(800, 600), env={})
+            app.log_path = Path(work) / "microide.log"
+            def query(verb, args=None):
+                if verb != "buffer":
+                    return {}
+                line = next(reads)
+                return {"available": True, "kind": "editor", "text": "x\n" * 200, "tabSize": 4,
+                        "revision": revision_of(line), "cursors": [{"line": line + 1, "column": 1}]}
+            app.query = query
+            app.ui = lambda: {"elements": [{"name": "status:line-column", "label": "Ln 1, Col 1",
+                                            "rect": [0, 0, 1, 1]}]}
+            return app
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(q.time, "sleep", lambda _s: None):
+            (Path(work) / "microide.log").write_text("")
+            moving = app_with(lambda line: line)
+            self.assertEqual(moving._state_oracles(moving.ui()), [])
+            settles = app_with(lambda line: 7)
+            self.assertEqual(len(settles._state_oracles(settles.ui())), 1)
+
 
 class UndecodableRecordEvidenceTests(unittest.TestCase):
     def test_a_record_that_did_not_decode_is_kept_with_its_backup(self) -> None:
