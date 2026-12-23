@@ -295,13 +295,15 @@ sync lock (TD-479's sibling for notes) does not gate ringing. A fix would let on
 the window that holds the notes lock ring, or take a sibling lock on
 `.reminders/`; left until a second window on one notes folder is a real use.
 
-### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 2640 code lines and does three jobs.
+### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 2506 code lines and does three jobs.
 
 Notes sync grew the engine from 2131 to 2773 lines. It decides what to do with each
 listed row, executes the pulls, pushes, deletes and tree ops on the host, and owns
 conflicts, held deletes and the host-change history. `CheckSplitPendingFilesRatchetDown`
-caps it at 2640 code lines, so it cannot grow further. Lower the cap whenever the
-file shrinks.
+caps it, so it cannot grow further. Lower the cap whenever the file shrinks.
+
+Done (2026-12-23): which paths are on their way, the batches and who waits for whom
+are `MirrorPullSchedule`, which calls no host and has tests of its own.
 
 The cut: the reconcile/plan step becomes a unit that reads a snapshot of the
 table and returns a `Plan`. That step is `ReconcileRow`, `ReconcileListedFile`,

@@ -88,6 +88,7 @@ void RegisterTerminalRowSpaceTests(std::vector<TestCase>& tests);
 void RegisterTreeFilesTests(std::vector<TestCase>& tests);
 void RegisterFileVersionHistoryTests(std::vector<TestCase>& tests);
 void RegisterMirrorStoreTests(std::vector<TestCase>& tests);
+void RegisterMirrorPullScheduleTests(std::vector<TestCase>& tests);
 void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests);
 void RegisterNotesHubTests(std::vector<TestCase>& tests);
 void RegisterNotesSyncLinkTests(std::vector<TestCase>& tests);
@@ -127,6 +128,7 @@ void RegisterKernelTests(std::vector<TestCase>& tests) {
   RegisterTreeFilesTests(tests);
   RegisterFileVersionHistoryTests(tests);
   RegisterMirrorStoreTests(tests);
+  RegisterMirrorPullScheduleTests(tests);
   RegisterMirrorSyncEngineTests(tests);
   RegisterNotesHubTests(tests);
   RegisterNotesSyncLinkTests(tests);

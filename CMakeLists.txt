@@ -499,6 +499,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/remote/FileVersionHistory.cpp
   src/project/remote/HostChangeList.cpp
   src/project/remote/MirrorObjects.cpp
+  src/project/remote/MirrorPullSchedule.cpp
   src/project/remote/MirrorSyncEngine.cpp
   src/project/remote/MirrorRoutingWriteGate.cpp
   src/project/remote/MirrorWriteGate.cpp
@@ -1714,6 +1715,7 @@ add_executable(microide_kernel_tests
   tests/TreeFilesTests.cpp
   tests/FileVersionHistoryTests.cpp
   tests/MirrorStoreTests.cpp
+  tests/MirrorPullScheduleTests.cpp
   tests/MirrorSyncEngineTests.cpp
   tests/NotesHubTests.cpp
   tests/NotesSyncLinkTests.cpp
