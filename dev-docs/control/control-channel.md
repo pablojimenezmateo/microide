@@ -358,12 +358,13 @@ card's button, Copy SHA or Quick Fix). `tooltip`, while the pointer rests on som
 that has one (a tab, a status segment, a toolbar button), is its text as shown, one
 line per `\n`. `editors` lists every
 editor pane's text geometry -- `{group, focused, rect, textX, firstLineY, lineHeight,
-charWidth, gutterX, gutterWidth, foldHitX, stickyRows, scrollColumn, rows:[{line, y}]}`,
+charWidth, gutterX, gutterWidth, foldHitX, stickyRows, scrollColumn, rows:[{line, y, hints?:[{column, cells}]}]}`,
 `rows` naming the buffer line each visible row shows (a collapsed fold skips lines) and
 the `y` it is drawn at, below any inset gap above it (a code lens drawn above its line,
 an inline surface, a multi-line suggestion) and below the sticky-scroll band --
 so a driver clicks a line and column at `textX + (column - 1 - scrollColumn + 0.2) *
-charWidth` and a row's `y + lineHeight / 2`, and a fold marker between `foldHitX` and
+charWidth` and a row's `y + lineHeight / 2` (plus the `cells` of each of the row's inline
+hints whose `column` is at or before that column, times `charWidth`), and a fold marker between `foldHitX` and
 `gutterX + gutterWidth`, without knowing the font. `terminal`, while a terminal pane shows, is the active
 pane's `{rect, textX, firstLineY, lineHeight, charWidth, firstRow, visibleRows}`:
 transcript row `r` (the `terminal-output` line) and column `c` sit at `textX + (c + 0.3) *

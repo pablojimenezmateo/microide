@@ -6031,6 +6031,37 @@ void TestACodeLensScrollsWithItsLine() {
   Expect(!fixture.ElementRect("button:lens/near").has_value(), "and the short line's lens leaves with its line");
 }
 
+void TestTheControlUiReportsAnInlineHintsShift() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("main.cs", "var result = Util.Twice(21);\n" + std::string(200, 'a') + "\n");
+  editor::PluginDecorationData hints;
+  hints.inline_texts.push_back(editor::InlineTextDecoration{.line = 0, .anchor_column = 10, .text = ": int"});
+  Expect(TestAccess::CurrentProjectState(fixture.shell).EnsurePluginPresentation().decorations.ReplaceForOwnerFile(
+             "hint-test", fixture.file, std::move(hints)),
+         "the hint is published");
+  editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+  for (const std::size_t scrolled : {std::size_t{0}, std::size_t{3}}) {
+    viewport.SetHorizontalScroll(scrolled);
+    fixture.PinCaret();
+    fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+    const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+    const util::JsonValue& pane = ui["editors"].AsArray()[0];
+    const util::JsonValue& row = pane["rows"].AsArray()[0];
+    Expect(row.HasKey("hints") && row["hints"].AsArray().size() == 1, "the row carries its hint");
+    const util::JsonValue& hint = row["hints"].AsArray()[0];
+    Expect(hint["column"].AsInt() == 11 && hint["cells"].AsInt() == 5,
+           "the hint sits before column 11 and takes five cells, scrolled or not");
+    Expect(!pane["rows"].AsArray()[1].HasKey("hints"), "a row without hints says nothing");
+    const double cells = 19.0 - static_cast<double>(scrolled) + 5.0 + 0.2;
+    (void)fixture.Click(SDL_FRect{static_cast<float>(pane["textX"].AsDouble() + cells * pane["charWidth"].AsDouble()),
+                                  static_cast<float>(row["y"].AsDouble() + 2.0), 0.0f, 0.0f});
+    Expect(viewport.cursor_line() == 0 && viewport.cursor_column() == 19,
+           "a click there lands on column 20: " + std::to_string(viewport.cursor_column() + 1));
+  }
+}
+
 void TestACodeLensStaysInsideItsPane() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -13407,6 +13438,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/TheStepToolbarFloatsOnlyWhileThePaneIsClosed",
           TestTheStepToolbarFloatsOnlyWhileThePaneIsClosed);
   AddTest(tests, "QaFlowRegression/ACodeLensClickFocusesItsPane", TestACodeLensClickFocusesItsPane);
+  AddTest(tests, "QaFlowRegression/TheControlUiReportsAnInlineHintsShift", TestTheControlUiReportsAnInlineHintsShift);
   AddTest(tests, "QaFlowRegression/ACodeLensScrollsWithItsLine", TestACodeLensScrollsWithItsLine);
   AddTest(tests, "QaFlowRegression/ACodeLensStaysInsideItsPane", TestACodeLensStaysInsideItsPane);
   AddTest(tests, "QaFlowRegression/TheMergeEditorsColumnsPaintInsideThemselves", TestTheMergeEditorsColumnsPaintInsideThemselves);

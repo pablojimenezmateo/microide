@@ -1900,11 +1900,13 @@ class App:
     def text_point(self, line: int, column: int, group: int | None = None) -> tuple[float, float]:
         """The window point a click at 1-based (line, column) resolves to: the
         editor maps x to a column with lround(offset / charWidth), so aim a fifth
-        of a cell past the column's left edge."""
+        of a cell past the column's left edge. A row's inline hints (`: int`) push
+        what follows them to the right."""
         pane = self.pane(group)
         for row in pane["rows"]:
             if row["line"] == line:
-                x = pane["textX"] + (column - 1 - pane["scrollColumn"] + 0.2) * pane["charWidth"]
+                hinted = sum(hint["cells"] for hint in row.get("hints", []) if hint["column"] <= column)
+                x = pane["textX"] + (column - 1 - pane["scrollColumn"] + hinted + 0.2) * pane["charWidth"]
                 return x, row["y"] + pane["lineHeight"] / 2
         raise QaFailure(f"line {line} is not on screen in pane {pane.get('group')}")
 

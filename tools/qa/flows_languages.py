@@ -154,7 +154,9 @@ def flow_lsp_csharp(app: q.App) -> None:
     # csharp-ls loads the project through MSBuild before it answers: slow the first time.
     if not _lsp_ready(app, "Program.cs", 120.0):
         return
-    hover = _hover_until(app, 1, 20, 60.0)
+    # The type hint after `result` moves the call right when it arrives, so a first
+    # hover can rest on `Util`.
+    hover = _hover_until(app, 1, 20, 60.0, lambda text: "Twice" in text)
     app.expect(hover is not None and "Twice" in hover.get("text", ""),
                f"hovering Util.Twice shows its signature ({hover})")
     _goes_to(app, 1, 20, "Util.cs", 3)
