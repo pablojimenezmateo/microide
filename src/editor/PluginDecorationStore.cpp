@@ -29,10 +29,10 @@ inline bool CodeLensLess(const CodeLensDecoration& a, const CodeLensDecoration& 
 
 template <typename Decorations>
 void SortDecorations(Decorations& decorations) {
-  std::sort(decorations.text_styles.begin(), decorations.text_styles.end(), TextStyleLess);
-  std::sort(decorations.gutter_marks.begin(), decorations.gutter_marks.end(), GutterMarkLess);
-  std::sort(decorations.inline_texts.begin(), decorations.inline_texts.end(), InlineTextLess);
-  std::sort(decorations.code_lenses.begin(), decorations.code_lenses.end(), CodeLensLess);
+  std::stable_sort(decorations.text_styles.begin(), decorations.text_styles.end(), TextStyleLess);
+  std::stable_sort(decorations.gutter_marks.begin(), decorations.gutter_marks.end(), GutterMarkLess);
+  std::stable_sort(decorations.inline_texts.begin(), decorations.inline_texts.end(), InlineTextLess);
+  std::stable_sort(decorations.code_lenses.begin(), decorations.code_lenses.end(), CodeLensLess);
 }
 
 template <typename T, typename Proj, typename Less>

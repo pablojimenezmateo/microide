@@ -19,6 +19,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Code lenses and other plugin marks on one line keep the plugin's order.**
+
 - **Alt+click keeps the selections of all carets**, and Shift+click over another
   caret makes one selection.
 

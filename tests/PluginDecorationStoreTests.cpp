@@ -225,10 +225,40 @@ void TestBookmarkGutterIconIsAPennant() {
 }
 
 
+void TestDecorationsAtOnePlaceKeepTheirOrder() {
+  PluginDecorationStore store;
+  editor::PluginDecorationData data;
+  for (std::uint32_t line = 0; line < 40; ++line) {
+    for (const char* text : {"Run", "Debug", "3 refs"}) {
+      data.code_lenses.push_back(CodeLensDecoration{.line = line, .text = text, .command = "c"});
+      data.inline_texts.push_back(editor::InlineTextDecoration{.line = line, .anchor_column = 4, .text = text});
+    }
+  }
+  const std::filesystem::path file = "/tmp/order.cpp";
+  Expect(store.ReplaceForOwnerFile("lsp", file, std::move(data)), "the decorations are published");
+  const editor::FileDecorations* decorations = store.FindByPath(file);
+  Expect(decorations != nullptr, "the file has decorations");
+  const auto said = [](const auto& items) {
+    std::string all;
+    for (const auto& item : items) {
+      all += item.text + "|";
+    }
+    return all;
+  };
+  for (std::uint32_t line = 0; line < 40; ++line) {
+    const std::string lenses = said(decorations->CodeLensesForLine(line));
+    const std::string hints = said(decorations->InlineTextsForLine(line));
+    Expect(lenses == "Run|Debug|3 refs|" && hints == lenses,
+           "line " + std::to_string(line) + " shows them as published: " + lenses + " and " + hints);
+  }
+}
+
 }
 
 
 void RegisterPluginDecorationStoreTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "PluginDecorationStore/DecorationsAtOnePlaceKeepTheirOrder",
+          TestDecorationsAtOnePlaceKeepTheirOrder);
   AddTest(tests, "GutterIcon/BookmarkIsAPennant", TestBookmarkGutterIconIsAPennant);
   AddTest(tests, "PluginDecorationStore/MergesOwnersAndSortsByLine",
           TestMergesOwnersAndSortsByLine);
