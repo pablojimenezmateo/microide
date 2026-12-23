@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- The git panel says so when git cannot compare the branch with its base,
+  instead of showing that nothing is outgoing.
+
 - A watch opened in the debugger stays open when the program stops again.
 
 - A plugin command with more than 4096 arguments is refused instead of running

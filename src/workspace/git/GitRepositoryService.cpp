@@ -176,11 +176,15 @@ GitSidebarState::RefreshSnapshot GitRepositoryService::BuildSidebarSnapshot(
       }
     }
 
-    const auto outgoing_entries =
-        project::CollectGitBranchOutgoingFiles(request.project_root, *request.launcher,
-                                               snapshot.base_ref)
-            .value_or(std::vector<project::GitBranchFileEntry>{});
-    for (const auto& entry : outgoing_entries) {
+    const std::optional<std::vector<project::GitBranchFileEntry>> outgoing =
+        project::CollectGitBranchOutgoingFiles(request.project_root, *request.launcher, snapshot.base_ref);
+    if (!outgoing.has_value()) {
+      if (snapshot.refresh_error.empty()) {
+        snapshot.refresh_error = "Git could not compare with " + snapshot.base_label;
+      }
+      return snapshot;
+    }
+    for (const auto& entry : *outgoing) {
       std::string path_key = entry.relative_path.generic_string();
       if (conflicted_paths.contains(path_key)) {
         continue;
