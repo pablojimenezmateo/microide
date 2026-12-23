@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Switching a plugin on or off also changes the language servers and debug
+  adapters of the other open projects, when they are shown again.
+
 - Language servers that ask for the text of a saved file receive it.
 
 - A language server that runs several tasks at once is shown as ready only when

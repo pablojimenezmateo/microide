@@ -50,18 +50,12 @@
     };
   }
 
-  static platform::SubprocessSandbox MakeContributionSandbox(const std::filesystem::path& project_root,
-                                                             const PluginInstance* plugin) {
+  static platform::SubprocessSandbox MakeContributionSandbox(const PluginInstance* plugin) {
     platform::SubprocessSandbox sandbox;
     sandbox.enabled = true;
     sandbox.allow_network = plugin != nullptr ? plugin->capabilities.network : false;
-    if (!project_root.empty()) {
-      sandbox.read_roots.push_back(project_root);
-      sandbox.write_roots.push_back(project_root);
-    }
-    if (plugin != nullptr && !plugin->data_dir.empty()) {
-      sandbox.read_roots.push_back(plugin->data_dir);
-      sandbox.write_roots.push_back(plugin->data_dir);
+    if (plugin != nullptr) {
+      sandbox = platform::WithWritableRoot(std::move(sandbox), plugin->data_dir);
     }
     const char* path_env = std::getenv("PATH");
     const char* home = std::getenv("HOME");
@@ -518,8 +512,7 @@
             return false;
           }
           if (!host->language_servers.empty()) {
-            host->language_servers.back().sandbox =
-                MakeContributionSandbox(host->current_project_root, plugin);
+            host->language_servers.back().sandbox = MakeContributionSandbox(plugin);
           }
           return true;
         });
@@ -547,8 +540,7 @@
             return false;
           }
           if (!host->debug_adapters.empty()) {
-            host->debug_adapters.back().sandbox =
-                MakeContributionSandbox(host->current_project_root, plugin);
+            host->debug_adapters.back().sandbox = MakeContributionSandbox(plugin);
           }
           return true;
         });

@@ -1254,7 +1254,9 @@ void TestWorkspaceShellProjectSwitchWakesForAnswersQueuedInTheBackground() {
          "the answer queued while its project was in the background must ask for its wake again, "
          "or nothing drains it: the wake it pushed was taken by the other project's drain");
   WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
-  Expect(server.PendingRequestCount() == 0, "the woken drain delivers the answer");
+  const auto pending = WorkspaceShellTestAccess::LspManagerForTesting(shell).PendingRequestsByServer();
+  Expect(std::ranges::all_of(pending, [](const auto& waiting) { return waiting.second == 0; }),
+         "the woken drain delivers the answer");
 }
 
 void TestWorkspaceShellProjectSwitchReloadsCleanBuffersChangedInTheBackground() {

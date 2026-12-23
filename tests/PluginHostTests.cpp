@@ -3385,18 +3385,14 @@ return ide.plugin({
   Expect(sandbox.enabled, "the contributed language server should carry an enabled sandbox");
   Expect(!sandbox.allow_network,
          "network should be blocked for a server whose plugin did not declare it");
-  const auto contains_project_root = [&](const std::vector<std::filesystem::path>& roots) {
-    for (const std::filesystem::path& root : roots) {
-      if (root == project_root) {
-        return true;
-      }
-    }
-    return false;
+  const auto names_project_root = [&](const platform::SubprocessSandbox& checked) {
+    return std::ranges::count(checked.write_roots, project_root) == 1 &&
+           std::ranges::count(checked.read_roots, project_root) == 1;
   };
-  Expect(contains_project_root(sandbox.write_roots),
-         "the project root should be writable inside the server sandbox");
-  Expect(contains_project_root(sandbox.read_roots),
-         "the project root should be readable inside the server sandbox");
+  Expect(!names_project_root(sandbox),
+         "the contribution outlives the project it was loaded in, so it names no project");
+  Expect(names_project_root(platform::WithWritableRoot(sandbox, project_root)),
+         "the project a server is started for can be read and written in its sandbox");
 }
 
 void TestPluginHostRoutesEventsThroughWorkerThread() {

@@ -141,6 +141,9 @@
   static workspace::LspManager& LspManagerForTesting(WorkspaceShell& shell) {
     return shell.CurrentLspManager();
   }
+  static void TogglePluginEnabled(WorkspaceShell& shell, std::string_view plugin_id) {
+    shell.TogglePluginEnabled(plugin_id);
+  }
   static void RetireCurrentProjectLspServers(WorkspaceShell& shell) {
     shell.lsp_service_.RetireCurrentProjectServers();
   }

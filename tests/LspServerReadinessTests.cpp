@@ -389,6 +389,41 @@ void TestAServerThatAsksForTheTextOfASaveGetsIt() {
   Expect(project.server.Received(R"(saved "# first = 1\n")", project.first) == 1, "with the text it asked for");
 }
 
+void TestAPluginToggledInAnotherProjectChangesTheServersOfThisOne() {
+#if MICROIDE_HAS_LUA_PLUGINS
+  TemporaryDirectory folder;
+  const std::filesystem::path config_home = folder.path() / "config";
+  WritePluginInit(config_home / "microide" / "plugins", "pylsp", R"lua(local ide = require("microide")
+return ide.plugin({
+  id = "pylsp",
+  capabilities = { process = { exec = true } },
+  setup = function(ctx)
+    ctx.lsp.add({ id = "pylsp.server", language_id = "python", command = { "cat" } })
+  end
+})
+)lua");
+  WriteFile(folder.path() / "one" / "main.py", "value = 1\n");
+  WriteFile(folder.path() / "two" / "other.py", "other = 2\n");
+  ScopedPluginConfigHomeEnv scoped_config_home(config_home);
+  WorkspaceShell shell;
+  const auto knows_the_server = [&] {
+    return WorkspaceShellTestAccess::LspManagerForTesting(shell).HasServer("python");
+  };
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, folder.path() / "one", false, false), "one opens");
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, folder.path() / "two", false, false), "two opens");
+  Expect(knows_the_server(), "the plugin serves two");
+  WorkspaceShellTestAccess::TogglePluginEnabled(shell, "pylsp");
+  Expect(!knows_the_server(), "a plugin switched off serves two no more");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0), "back to one");
+  Expect(!knows_the_server(), "nor one, which was in the background");
+
+  WorkspaceShellTestAccess::TogglePluginEnabled(shell, "pylsp");
+  Expect(knows_the_server(), "switched on again, it serves one");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 1), "to two");
+  Expect(knows_the_server(), "and two");
+#endif
+}
+
 void TestAnEagerServerStaysOffWithTheMasterSwitch() {
 #if MICROIDE_HAS_LUA_PLUGINS
   TemporaryDirectory folder;
@@ -439,6 +474,8 @@ void RegisterLspServerReadinessTests(std::vector<TestCase>& tests) {
   AddTest(tests, "LspServerReadiness/AServerIsBusyUntilItsLastTaskEnds", TestAServerIsBusyUntilItsLastTaskEnds);
   AddTest(tests, "LspServerReadiness/AServerThatAsksForTheTextOfASaveGetsIt",
           TestAServerThatAsksForTheTextOfASaveGetsIt);
+  AddTest(tests, "LspServerReadiness/APluginToggledInAnotherProjectChangesTheServersOfThisOne",
+          TestAPluginToggledInAnotherProjectChangesTheServersOfThisOne);
   AddTest(tests, "LspServerReadiness/AnEagerServerStaysOffWithTheMasterSwitch",
           TestAnEagerServerStaysOffWithTheMasterSwitch);
 }
