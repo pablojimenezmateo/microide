@@ -1247,6 +1247,34 @@ void WorkspaceShell::Bootstrapper::WireAssist() const {
       });
 }
 
+namespace {
+
+std::optional<plugin::PluginHost::ActiveBuffer> PluginActiveBuffer(const editor::TextViewport* viewport) {
+  if (viewport == nullptr || viewport->path().empty()) {
+    return std::nullopt;
+  }
+  return plugin::PluginHost::ActiveBuffer{
+      .path = util::NormalizedPath(viewport->path()),
+      .line = viewport->cursor_line() + 1,
+      .column = viewport->cursor_column() + 1,
+      .content_revision = viewport->content_revision(),
+  };
+}
+
+std::vector<plugin::OpenBufferRevision> PluginOpenBuffers(const std::vector<EditorGroup>& groups) {
+  std::vector<plugin::OpenBufferRevision> open;
+  for (const EditorGroup& group : groups) {
+    for (const TabEntry& tab : group.open_tabs) {
+      if (const editor::TextViewport* view = LoadedBufferViewOf(tab); view != nullptr && !view->path().empty()) {
+        open.push_back({.path = util::NormalizedPath(view->path()), .content_revision = view->content_revision()});
+      }
+    }
+  }
+  return open;
+}
+
+}
+
 void WorkspaceShell::Bootstrapper::WirePluginRuntime() const {
   WorkspaceShell* const shell = &shell_;
   const auto report_plugin_error = [shell](const std::string& text) {
@@ -1287,16 +1315,7 @@ void WorkspaceShell::Bootstrapper::WirePluginRuntime() const {
           },
       .active_buffer =
           [shell]() -> std::optional<plugin::PluginHost::ActiveBuffer> {
-            const editor::TextViewport* viewport = shell->ActiveEditableViewport();
-            if (viewport == nullptr || viewport->path().empty()) {
-              return std::nullopt;
-            }
-            return plugin::PluginHost::ActiveBuffer{
-                .path = util::NormalizedPath(viewport->path()),
-                .line = viewport->cursor_line() + 1,
-                .column = viewport->cursor_column() + 1,
-                .content_revision = viewport->content_revision(),
-            };
+            return PluginActiveBuffer(shell->ActiveEditableViewport());
           },
       .live_buffer_text =
           [shell](const std::filesystem::path& path) -> std::shared_ptr<const plugin::LiveBufferText> {
@@ -1309,6 +1328,8 @@ void WorkspaceShell::Bootstrapper::WirePluginRuntime() const {
                        ? shell->plugin_runtime_.LiveBufferText(*viewport)
                        : nullptr;
           },
+      .open_buffers =
+          [shell] { return PluginOpenBuffers(shell->context_.current_project_state.editor_groups); },
       .show_sidebar =
           [shell](std::string_view id) {
             return ActionCoordinator(shell->MakeActionContext()).Execute(ActionId::SidebarShow, {std::string(id)},

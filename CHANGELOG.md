@@ -19,6 +19,23 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- A plugin hook can edit an open file other than the active one, as documented.
+
+- `ctx.editor.apply_edits` refuses a list with an unusable edit instead of
+  applying the rest of it.
+
+- A merge notices when another program writes its result file, also when the
+  file did not exist before.
+
+- A completion that deletes text no longer inserts its label instead.
+
+- A language server's rename, quick fix or edit applies whole or not at all: a
+  very large one is no longer cut short, and one with a part that cannot be
+  applied changes nothing.
+
+- Undo and redo while a save is being written no longer leave the saved file
+  marked as unsaved.
+
 - A language server that asks which folders are open is told the project's
   folder; the editor said it could be asked and then answered with an error.
 

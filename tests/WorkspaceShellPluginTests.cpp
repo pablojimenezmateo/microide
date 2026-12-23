@@ -5627,6 +5627,34 @@ void TestWorkspaceShellServerApplyEditHonorsDocumentVersions() {
          "an edit pinned to the current document version applies");
 }
 
+void TestWorkspaceShellServerApplyEditAppliesWholeOrNotAtAll() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  ServerApplyEditFixture fx;
+  Expect(fx.SetUp(), "the fixture should come up with the handler bound");
+  const std::filesystem::path outside = fx.temp_dir.path() / "outside.md";
+  const std::filesystem::path created_md = fx.project / "created.md";
+  WriteFile(outside, "aaa\n");
+  const auto edit_of = [](const std::string& uri) {
+    return "{\"textDocument\":{\"uri\":\"" + uri +
+           "\",\"version\":null},\"edits\":[{\"range\":{\"start\":{\"line\":0,\"character\":0},"
+           "\"end\":{\"line\":0,\"character\":3}},\"newText\":\"bbb\"}]}";
+  };
+  const std::string create_and_edit = "{\"edit\":{\"documentChanges\":[{\"kind\":\"create\",\"uri\":\"" +
+                                      workspace::FileUriForPath(created_md) + "\"}," +
+                                      edit_of(workspace::FileUriForPath(fx.open_md)) + ",";
+  for (const std::string& unusable :
+       {edit_of(workspace::FileUriForPath(outside)), edit_of("untitled:Untitled-1"),
+        std::string("{\"kind\":\"warp\",\"uri\":\"file:///x\"}")}) {
+    fx.PushApplyEdit(create_and_edit + unusable + "]}}");
+    Expect(WorkspaceShellTestAccess::ActiveEditor(*fx.shell).lines()[0] == "aaa",
+           "no file is edited when one part cannot be applied: " + unusable);
+    Expect(!std::filesystem::exists(created_md), "and no file is created: " + unusable);
+  }
+  Expect(ReadFile(outside) == "aaa\n", "the file outside the project is untouched");
+}
+
 void TestWorkspaceShellOutlineSidebarFromDocumentSymbols() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -7222,6 +7250,13 @@ return ide.plugin({
       })
       ctx.log(ok and "applied" or "rejected")
     end)
+    ctx.commands.add("editops.one_unusable_edit", function()
+      local good = { start_line = 1, start_col = 1, end_line = 1, end_col = 6, text = "HELLO" }
+      for _, bad in ipairs({ { start_line = 2, start_col = 1, text = "X" }, "not an edit" }) do
+        local ok = ctx.editor.apply_edits({ edits = { good, bad } })
+        ctx.log(ok and "applied" or "rejected")
+      end
+    end)
     ctx.commands.add("editops.select_first_two", function()
       ctx.editor.set_selection({ start_line = 1, start_col = 1, end_line = 1, end_col = 3 })
     end)
@@ -7328,6 +7363,93 @@ void TestWorkspaceShellPluginApplyEditsSamePositionInsertsKeepArrayOrder() {
   Expect(editor.lines()[0] == ">HELLOlo",
          "overlapping plugin edits should be refused whole, got: " +
              std::string(editor.lines()[0]));
+}
+
+void TestWorkspaceShellPluginApplyEditsRefusesAListWithAnUnusableEdit() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+
+  WorkspaceShell shell;
+  RunEditPluginSetup(shell, config_home / "microide" / "plugins", project_root, project_root / "main.txt",
+                     "hello\nworld\n");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "editops.one_unusable_edit"),
+         "apply_edits command should dispatch");
+  Expect(WorkspaceShellTestAccess::ActiveEditor(shell).lines()[0] == "hello",
+         "the good edit does not apply without the one that has no end");
+  const std::vector<std::string>& messages = WorkspaceShellTestAccess::PluginMessages(shell);
+  Expect(std::ranges::count(messages, "editops: rejected") == 2, "and the plugin is told both times");
+}
+
+void TestWorkspaceShellPluginEditOfAnotherOpenFileFromTheWorkerApplies() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  const std::filesystem::path other = project_root / "other.txt";
+  const std::filesystem::path active = project_root / "active.txt";
+  WriteFile(other, "other\n");
+  WriteFile(active, "active\n");
+  WritePluginInit(config_home / "microide" / "plugins", "pair",
+                  R"(local ide = require("microide")
+return ide.plugin({
+  id = "pair",
+  on_cursor_move = function(ctx)
+    ctx.editor.apply_edits({
+      path = "other.txt",
+      edits = { { start_line = 1, start_col = 1, end_line = 1, end_col = 1, text = ">" } },
+    })
+    ctx.log("asked")
+  end,
+})
+)");
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false), "the project opens");
+  WorkspaceShellTestAccess::OpenFile(shell, other);
+  WorkspaceShellTestAccess::OpenFile(shell, active);
+  WorkspaceShellTestAccess::EnsurePluginWorkerStarted(shell);
+  const auto move_caret_and_call_the_hook = [&shell](std::size_t column) {
+    WorkspaceShellTestAccess::SamplePluginEditorEvents(shell);
+    WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, column);
+    WorkspaceShellTestAccess::SamplePluginEditorEvents(shell);
+    Expect(WaitUntil([&] { return WorkspaceShellTestAccess::DispatchDuePluginEditorEvents(shell); },
+                     std::chrono::seconds(10)),
+           "the caret move reaches the plugin");
+  };
+  const auto land_the_edit_of_call = [&shell](std::ptrdiff_t call) {
+    Expect(WaitUntil([&] {
+             WorkspaceShellTestAccess::DrainPluginThreadActions(shell);
+             return std::ranges::count(WorkspaceShellTestAccess::PluginMessages(shell), "pair: asked") == call;
+           }, std::chrono::seconds(10)),
+           "the hook asked for its edit");
+    WorkspaceShellTestAccess::DrainPluginThreadActions(shell);
+  };
+  const auto other_line = [&shell] {
+    WorkspaceShellTestAccess::ActivateTab(shell, 0);
+    const std::string line(WorkspaceShellTestAccess::ActiveEditor(shell).lines()[0]);
+    WorkspaceShellTestAccess::ActivateTab(shell, 1);
+    return line;
+  };
+
+  move_caret_and_call_the_hook(2);
+  land_the_edit_of_call(1);
+  Expect(other_line() == ">other", "the edit reaches the open file it names, got: " + other_line());
+
+  move_caret_and_call_the_hook(4);
+  WorkspaceShellTestAccess::ActivateTab(shell, 0);
+  WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("typed");
+  WorkspaceShellTestAccess::ActivateTab(shell, 1);
+  const std::string typed = other_line();
+  land_the_edit_of_call(2);
+  Expect(other_line() == typed, "an edit for text that changed since does not apply, got: " + other_line());
 }
 
 void TestWorkspaceShellPluginApplyEditsMultiEditAtomicUndo() {
@@ -8713,6 +8835,12 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellServerApplyEditAppliesResourceOps);
   AddTest(tests, "WorkspaceShell/ServerApplyEditResourceOpBatchIsAtomic",
           TestWorkspaceShellServerApplyEditResourceOpBatchIsAtomic);
+  AddTest(tests, "WorkspaceShell/ServerApplyEditAppliesWholeOrNotAtAll",
+          TestWorkspaceShellServerApplyEditAppliesWholeOrNotAtAll);
+  AddTest(tests, "WorkspaceShell/PluginApplyEditsRefusesAListWithAnUnusableEdit",
+          TestWorkspaceShellPluginApplyEditsRefusesAListWithAnUnusableEdit);
+  AddTest(tests, "WorkspaceShell/PluginEditOfAnotherOpenFileFromTheWorkerApplies",
+          TestWorkspaceShellPluginEditOfAnotherOpenFileFromTheWorkerApplies);
   AddTest(tests, "WorkspaceShell/ServerApplyEditHonorsDocumentVersions",
           TestWorkspaceShellServerApplyEditHonorsDocumentVersions);
   AddTest(tests, "WorkspaceShell/WorkspaceEditRejectsBeyondEofOpenBufferEdit",

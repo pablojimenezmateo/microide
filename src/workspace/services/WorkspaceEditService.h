@@ -5,6 +5,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "plugin/PluginHost.h"
@@ -88,6 +89,7 @@ class WorkspaceEditService {
                          bool record_undo = true,
                          const std::function<void(const editor::TextViewport&)>& follow = {});
   void MarkFoldsDirty(const editor::TextViewport& edited);
+  bool MayEditForServer(std::string_view uri) const;
   bool IsOpen(const std::filesystem::path& normalized) const;
   std::vector<ClosedFileEditBucket> PrepareClosedFileBuckets(const std::vector<CodeActionEdit>& edits) const;
 

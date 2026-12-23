@@ -178,20 +178,6 @@ editor::SelectionRange CompletionReplacementRange(const editor::TextViewport& vi
   };
 }
 
-CodeActionEdit ToCodeActionEdit(const std::filesystem::path& path,
-                                const LspClient::Range& range,
-                                const std::string& new_text) {
-  const auto clamp = [](int value) { return static_cast<std::size_t>(std::max(0, value)); };
-  return CodeActionEdit{
-      .path = path,
-      .range = editor::SelectionRange{
-          .start = editor::TextPosition{clamp(range.start.line), clamp(range.start.character)},
-          .end = editor::TextPosition{clamp(range.end.line), clamp(range.end.character)},
-      },
-      .new_text = new_text,
-  };
-}
-
 }
 
 }

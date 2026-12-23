@@ -51,7 +51,9 @@ std::size_t SharedSuffixOfWholeCharacters(std::string_view a, std::string_view b
 
 void TextViewportUndoHistory::AppendUndoEntry(Entry entry) {
   entry.byte_size = EntryContentBytes(entry);
-  entry.serial = next_serial_++;
+  if (entry.serial == 0) {
+    entry.serial = next_serial_++;
+  }
   if (entry.is_multi_range()) {
     std::size_t kept = entry.before_lines.size() + entry.after_lines.size();
     std::size_t highest_before_end = entry.start_line + entry.before_lines.size();

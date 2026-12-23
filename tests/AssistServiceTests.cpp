@@ -120,6 +120,17 @@ void RegisterAssistServiceTests(std::vector<TestCase>& tests) {
                             "the second action's inline edit is dropped (over aggregate budget)");
                    }});
 
+  tests.push_back({"AssistService/ACodeActionWithAnUnusableTargetOffersNoPartOfItsEdit", [] {
+                     using microide::workspace::LspClient;
+                     LspClient::CodeAction action;
+                     action.title = "fix";
+                     action.edit.changes["file:///tmp/a.cpp"] = {{LspClient::Range{}, "x"}};
+                     action.edit.changes["untitled:Untitled-1"] = {{LspClient::Range{}, "y"}};
+                     const auto items = CodeActionAssist::TransformLspCodeActions(std::vector{action});
+                     Expect(items.size() == 1 && items[0].edits.empty() && items[0].edits_truncated,
+                            "the action is refused when it is chosen, it does not apply to one of its two files");
+                   }});
+
   using assist_merge::ChooseNavigation;
   using assist_merge::NavChoice;
   tests.push_back({"AssistService/NavWaitsForAuthoritativeLsp", [] {

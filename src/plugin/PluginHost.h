@@ -425,6 +425,7 @@ class PluginHost {
     std::function<std::optional<ActiveBuffer>()> active_buffer;
     std::function<std::shared_ptr<const LiveBufferText>(const std::filesystem::path&)>
         live_buffer_text;
+    std::function<std::vector<OpenBufferRevision>()> open_buffers;
     std::function<bool(std::string_view)> show_sidebar;
     std::function<void(std::string_view,
                        const std::filesystem::path&,

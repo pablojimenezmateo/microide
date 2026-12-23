@@ -17,8 +17,7 @@ LspClient::Diagnostic ParseDiagnostic(const util::JsonValue& value);
 std::vector<LspClient::Diagnostic> ParseDiagnostics(const util::JsonValue& array);
 std::string StripMarkdownFences(std::string text);
 
-std::vector<LspClient::TextEdit> ParseTextEdits(const util::JsonValue& result,
-                                                std::size_t max_edits = 200000);
+std::vector<LspClient::TextEdit> ParseTextEdits(const util::JsonValue& result);
 LspClient::DocumentSymbol ParseDocumentSymbol(const util::JsonValue& value);
 std::vector<LspClient::DocumentSymbol> ParseDocumentSymbols(const util::JsonValue& result);
 
@@ -28,9 +27,7 @@ LspClient::PrepareRename ParsePrepareRename(const util::JsonValue& result);
 
 LspClient::SignatureHelp ParseSignatureHelp(const util::JsonValue& result);
 
-LspClient::WorkspaceEdit ParseWorkspaceEdit(const util::JsonValue& edit,
-                                            std::size_t max_files = 10000,
-                                            std::size_t max_edits_total = 200000);
+LspClient::WorkspaceEdit ParseWorkspaceEdit(const util::JsonValue& edit);
 
 std::string ParseHoverContents(const util::JsonValue& hover_result);
 

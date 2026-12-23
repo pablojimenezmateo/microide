@@ -599,38 +599,29 @@ WorkspaceEditService::ResourceOpsResult WorkspaceEditService::ApplyResourceOps(
   return result;
 }
 
+bool WorkspaceEditService::MayEditForServer(std::string_view uri) const {
+  const std::optional<std::filesystem::path> path = PathFromFileUri(uri);
+  return path.has_value() &&
+         (util::PathEqualsOrWithinResolvingSymlinks(*path, context_->current_project_state.root) || IsOpen(*path));
+}
+
 bool WorkspaceEditService::ApplyServerEdit(const LspClient& client, LspClient::WorkspaceEdit edit) {
   if (!lsp_workspace_edit::VersionsCurrent(client, edit)) {
     return false;
   }
-  bool any_resource_applied = false;
-  if (!edit.resource_ops.empty()) {
-    const std::optional<std::vector<WorkspaceResourceOp>> ops =
-        lsp_workspace_edit::FlattenResourceOps(edit.resource_ops);
-    if (!ops.has_value()) {
-      return false;
-    }
-    const ResourceOpsResult ops_result = ApplyResourceOps(*ops);
-    if (!ops_result.ok) {
-      return false;
-    }
-    any_resource_applied = ops_result.any_applied;
+  const std::optional<std::vector<WorkspaceResourceOp>> ops =
+      lsp_workspace_edit::FlattenResourceOps(edit.resource_ops);
+  const std::optional<std::vector<CodeActionEdit>> edits = lsp_workspace_edit::FlattenTextEdits(edit);
+  if (!ops.has_value() || !edits.has_value() ||
+      !std::ranges::all_of(edit.changes, [this](const auto& file) { return MayEditForServer(file.first); })) {
+    return false;
   }
-  std::vector<CodeActionEdit> flat;
-  const std::filesystem::path project_root = context_->current_project_state.root;
-  for (const auto& [uri, text_edits] : edit.changes) {
-    const std::optional<std::filesystem::path> path = PathFromFileUri(uri);
-    if (!path.has_value()) {
-      continue;
-    }
-    const std::filesystem::path normalized = path->lexically_normal();
-    if (!util::PathEqualsOrWithinResolvingSymlinks(normalized, project_root) && !IsOpen(normalized)) {
-      continue;
-    }
-    for (const auto& [range, new_text] : text_edits) {
-      flat.push_back(assist::ToCodeActionEdit(*path, range, new_text));
-    }
+  const ResourceOpsResult ops_result = ApplyResourceOps(*ops);
+  if (!ops_result.ok) {
+    return false;
   }
+  const bool any_resource_applied = ops_result.any_applied;
+  const std::vector<CodeActionEdit>& flat = *edits;
   if (flat.empty()) {
     return any_resource_applied;
   }

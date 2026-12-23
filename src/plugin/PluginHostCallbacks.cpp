@@ -1,6 +1,30 @@
 #include "plugin/PluginHostInternal.h"
 
+#include <algorithm>
+
+#include "util/PathMatch.h"
+
 namespace microide::plugin {
+
+namespace {
+
+bool GuardWithSnapshot(const PluginHostSnapshot& seen, PluginHost::WorkspaceEditRequest* request) {
+  if (request->path.empty() && !seen.active_buffer.present) {
+    return true;
+  }
+  const std::filesystem::path target =
+      request->path.empty() ? seen.active_buffer.path : util::NormalizedPath(request->path);
+  const auto open = std::ranges::find(seen.open_buffers, target, &OpenBufferRevision::path);
+  if (open == seen.open_buffers.end()) {
+    return false;
+  }
+  request->has_staleness_guard = true;
+  request->guard_path = open->path;
+  request->captured_content_revision = open->content_revision;
+  return true;
+}
+
+}
 
 PluginHost::Callbacks PluginHost::Impl::BuildRoutedCallbacks() {
   Callbacks routed;
@@ -119,10 +143,8 @@ PluginHost::Callbacks PluginHost::Impl::BuildRoutedCallbacks() {
         return raw_callbacks.apply_workspace_edit(owner, request);
       }
       WorkspaceEditRequest guarded = request;
-      if (g_exec.snapshot != nullptr && g_exec.snapshot->active_buffer.present) {
-        guarded.has_staleness_guard = true;
-        guarded.guard_path = g_exec.snapshot->active_buffer.path;
-        guarded.captured_content_revision = g_exec.snapshot->generation;
+      if (g_exec.snapshot != nullptr && !GuardWithSnapshot(*g_exec.snapshot, &guarded)) {
+        return false;
       }
       ApplyHostMutation([this, owner = std::string(owner), guarded = std::move(guarded)]() {
         raw_callbacks.apply_workspace_edit(owner, guarded);
