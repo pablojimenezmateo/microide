@@ -190,6 +190,15 @@ void TestDebugSessionRunsWithoutConfigurationDoneSupport() {
   manager.ShutdownAll();
 }
 
+void TestAnAdapterWithoutFiltersLeavesTheDefaultsToTheNextOne() {
+  microide::workspace::DebugBreakpointsModel model;
+  Expect(!model.SetAdvertisedFilters({}), "an adapter without exception filters enables none");
+  Expect(!model.Seeded(), "no defaults have been taken yet");
+  Expect(model.SetAdvertisedFilters({{.filter = "uncaught", .label = "Uncaught", .default_enabled = true}}),
+         "the first adapter that has filters gives their defaults");
+  Expect(model.IsEnabled("uncaught"), "a filter that is on by default is on");
+}
+
 void TestAnAdapterThatWaitsForTheLaunchIsLaunched() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
@@ -3534,6 +3543,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestDebugSessionDrivesLaunchLifecycleWithConfigurationDone);
   AddTest(tests, "DebugService/SessionRunsWithoutConfigurationDoneSupport",
           TestDebugSessionRunsWithoutConfigurationDoneSupport);
+  AddTest(tests, "DebugService/AnAdapterWithoutFiltersLeavesTheDefaultsToTheNextOne",
+          TestAnAdapterWithoutFiltersLeavesTheDefaultsToTheNextOne);
   AddTest(tests, "DebugService/AnAdapterThatWaitsForTheLaunchIsLaunched",
           TestAnAdapterThatWaitsForTheLaunchIsLaunched);
   AddTest(tests, "DebugService/SessionLaunchHandshakeOrder",

@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- The exception breakpoints a debugger turns on by default are on, also after a
+  session with a debugger that has none.
+
 - Python debugging with debugpy starts; the session waited forever for an
   adapter that waited for the launch request.
 

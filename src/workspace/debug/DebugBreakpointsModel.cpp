@@ -33,7 +33,7 @@ void DebugBreakpointsModel::SetEnabledFilterIds(std::vector<std::string> ids, bo
 bool DebugBreakpointsModel::SetAdvertisedFilters(
     const std::vector<dap_protocol::DapExceptionFilter>& filters) {
   advertised_ = filters;
-  if (seeded_) {
+  if (seeded_ || advertised_.empty()) {
     return false;
   }
   seeded_ = true;
