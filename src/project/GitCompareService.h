@@ -84,7 +84,7 @@ std::optional<GitBranchReference> ResolveGitBaseReference(const std::filesystem:
 std::vector<GitBranchReference> CollectGitBranches(const std::filesystem::path& root,
                                                    const platform::ProcessLauncher& launcher);
 
-std::vector<GitBranchFileEntry> CollectGitBranchOutgoingFiles(
+std::optional<std::vector<GitBranchFileEntry>> CollectGitBranchOutgoingFiles(
     const std::filesystem::path& root, const platform::ProcessLauncher& launcher,
     std::string_view base_ref);
 std::vector<GitBranchFileEntry> ParseGitBranchDiffNameStatusZ(std::string_view output);

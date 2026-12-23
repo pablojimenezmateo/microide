@@ -680,6 +680,8 @@ void DiffTabCoordinator::ApplyCompareTabLoad(const std::uint64_t id, const bool 
       if (result.review_files.has_value()) {
         compare.review_files = std::move(*result.review_files);
         compare.review_file_index = IndexOfReviewFile(compare.review_files, compare.path, state_.root);
+      } else if (!result.review_error.empty()) {
+        util::InvokeIfSet(operations_.report_compare_load_failure, std::move(result.review_error));
       }
       compare.right_viewport.TraceBufferIo(keeps_buffer ? "compare-load-held" : "compare-load");
       AdoptLiveBufferForCompareRightSide(state_.editor_groups, compare,
@@ -755,7 +757,8 @@ bool DiffTabCoordinator::OpenBranchHeadComparison(
   } else if (!load_off_thread) {
     std::vector<std::filesystem::path> outgoing;
     for (const project::GitBranchFileEntry& entry :
-         project::CollectGitBranchOutgoingFiles(state_.root, state_.launcher(), left_ref)) {
+         project::CollectGitBranchOutgoingFiles(state_.root, state_.launcher(), left_ref)
+             .value_or(std::vector<project::GitBranchFileEntry>{})) {
       outgoing.push_back(entry.relative_path);
     }
     compare_tab->compare->review_files = ReviewFileList(std::move(outgoing));

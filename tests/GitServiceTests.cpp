@@ -217,7 +217,7 @@ void TestGitOutgoingBranchFiles() {
   Expect(base_ref->label == "main", "the base label stays the short branch name");
 
   const auto outgoing = CollectGitBranchOutgoingFiles(repo_path, platform::LocalProcessLauncher(),
-                                                      base_ref->ref);
+                                                      base_ref->ref).value();
   Expect(outgoing.size() == 2, "feature branch should report two outgoing files");
 
   bool saw_modified = false;
@@ -261,7 +261,7 @@ void TestGitOutgoingBaseChoiceResolution() {
          "auto outgoing base should resolve the full base ref with the short label");
   const auto auto_outgoing = CollectGitBranchOutgoingFiles(repo_path,
                                                            platform::LocalProcessLauncher(),
-                                                               auto_base.base_ref);
+                                                               auto_base.base_ref).value();
   Expect(auto_outgoing.size() == 2,
          "auto outgoing base should include both commits ahead of the base branch");
 
@@ -273,7 +273,7 @@ void TestGitOutgoingBaseChoiceResolution() {
          "previous-commit outgoing base should map to HEAD~1");
   const auto previous_outgoing =
       CollectGitBranchOutgoingFiles(repo_path, platform::LocalProcessLauncher(),
-                                    previous_commit.base_ref);
+                                    previous_commit.base_ref).value();
   Expect(previous_outgoing.size() == 1 &&
              previous_outgoing.front().relative_path == std::filesystem::path("src/beta.cpp"),
          "previous-commit outgoing base should limit results to the latest commit delta");
@@ -287,7 +287,7 @@ void TestGitOutgoingBaseChoiceResolution() {
          "specific-ref outgoing base should preserve the exact ref string");
   const auto specific_outgoing = CollectGitBranchOutgoingFiles(repo_path,
                                                                platform::LocalProcessLauncher(),
-                                                                   specific_ref.base_ref);
+                                                                   specific_ref.base_ref).value();
   Expect(specific_outgoing.size() == 2,
          "specific-ref outgoing base should pass the custom ref through unchanged");
 }
@@ -425,7 +425,7 @@ void TestGitResolvePrBaseReferenceFromGhMergeBase() {
          "gh-merge-base should override the default branch when resolving the PR base");
 
   const auto outgoing = CollectGitBranchOutgoingFiles(repo_path, platform::LocalProcessLauncher(),
-                                                      base_ref->ref);
+                                                      base_ref->ref).value();
   Expect(outgoing.size() == 1,
          "outgoing files should only include commits ahead of the configured PR base");
   Expect(outgoing[0].relative_path == std::filesystem::path("src/pr_only.cpp"),

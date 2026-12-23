@@ -425,18 +425,18 @@ std::vector<GitBranchFileEntry> ParseGitBranchDiffNameStatusZ(std::string_view o
   return entries;
 }
 
-std::vector<GitBranchFileEntry> CollectGitBranchOutgoingFiles(
+std::optional<std::vector<GitBranchFileEntry>> CollectGitBranchOutgoingFiles(
     const std::filesystem::path& root, const platform::ProcessLauncher& launcher,
     std::string_view base_ref) {
   const GitRepository repo(root, launcher);
   if (base_ref.empty() || !repo.IsValid()) {
-    return {};
+    return std::nullopt;
   }
 
   const auto result = repo.Execute({"diff", "--name-status", "-z", "--find-renames",
                                     "--end-of-options", std::string(base_ref) + "...HEAD"});
-  if (!result.success() || result.output.empty()) {
-    return {};
+  if (!result.success()) {
+    return std::nullopt;
   }
 
   return ParseGitBranchDiffNameStatusZ(result.output);

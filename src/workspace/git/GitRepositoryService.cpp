@@ -178,7 +178,8 @@ GitSidebarState::RefreshSnapshot GitRepositoryService::BuildSidebarSnapshot(
 
     const auto outgoing_entries =
         project::CollectGitBranchOutgoingFiles(request.project_root, *request.launcher,
-                                               snapshot.base_ref);
+                                               snapshot.base_ref)
+            .value_or(std::vector<project::GitBranchFileEntry>{});
     for (const auto& entry : outgoing_entries) {
       std::string path_key = entry.relative_path.generic_string();
       if (conflicted_paths.contains(path_key)) {

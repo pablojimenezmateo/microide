@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- When Git cannot list the files of a review, its diff says so instead of
+  looking like a review of one file.
+
 - When a debug adapter refuses to restart a stopped program, its stack is shown
   again instead of a program that seems to run.
 

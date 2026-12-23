@@ -49,28 +49,50 @@ TabEntry MakeCompareStandIn(CompareTabState state) {
   return tab;
 }
 
+namespace {
+
+ReviewFilesCollection ReviewFilesOf(const std::optional<std::vector<project::GitBranchFileEntry>>& entries,
+                                    const std::string_view compared_with) {
+  ReviewFilesCollection collection;
+  if (!entries.has_value()) {
+    collection.error = "Git could not compare with " + std::string(compared_with);
+    return collection;
+  }
+  collection.files.reserve(entries->size());
+  for (const project::GitBranchFileEntry& entry : *entries) {
+    collection.files.push_back(entry.relative_path.lexically_normal());
+  }
+  return collection;
+}
+
+std::optional<ReviewFilesCollection> CollectRequestedReviewFiles(const CompareTabLoadRequest& request) {
+  const platform::ProcessLauncher& launcher = *request.launcher;
+  if (const compare::ReviewKind kind = request.collect_review_kind; kind != compare::ReviewKind::None) {
+    return CollectReviewFiles(request.root, launcher, kind,
+                              kind == compare::ReviewKind::Commit ? request.right_ref : request.left_ref);
+  }
+  if (request.collect_review_files == compare::CompareReviewMode::Commit) {
+    return CollectReviewFiles(request.root, launcher, compare::ReviewKind::Commit, request.left_ref);
+  }
+  if (request.collect_review_files == compare::CompareReviewMode::Branch) {
+    return ReviewFilesOf(project::CollectGitBranchOutgoingFiles(request.root, launcher, request.left_ref),
+                         request.left_ref);
+  }
+  return std::nullopt;
+}
+
+}
+
 ReviewFilesCollection CollectReviewFiles(const std::filesystem::path& root,
                                          const platform::ProcessLauncher& launcher,
                                          const compare::ReviewKind kind,
                                          const std::string_view ref) {
   ReviewFilesCollection collection;
-  const auto take = [&collection](const std::optional<std::vector<project::GitBranchFileEntry>>& entries,
-                                  std::string_view compared_with) {
-    if (!entries.has_value()) {
-      collection.error = "Git could not compare with " + std::string(compared_with);
-      return;
-    }
-    collection.files.reserve(entries->size());
-    for (const project::GitBranchFileEntry& entry : *entries) {
-      collection.files.push_back(entry.relative_path.lexically_normal());
-    }
-  };
   switch (kind) {
     case compare::ReviewKind::None:
       break;
     case compare::ReviewKind::Branch:
-      take(project::CollectGitWorkingTreeDiffFiles(root, launcher, ref), ref);
-      break;
+      return ReviewFilesOf(project::CollectGitWorkingTreeDiffFiles(root, launcher, ref), ref);
     case compare::ReviewKind::Commit:
       if (std::optional<std::vector<std::filesystem::path>> changed =
               project::CollectGitCommitChangedFiles(root, launcher, ref)) {
@@ -85,8 +107,7 @@ ReviewFilesCollection CollectReviewFiles(const std::filesystem::path& root,
         collection.error = now.error;
         break;
       }
-      take(project::CollectGitTreeDiffFiles(root, launcher, ref, now.commit), "the checkpoint");
-      break;
+      return ReviewFilesOf(project::CollectGitTreeDiffFiles(root, launcher, ref, now.commit), "the checkpoint");
     }
   }
   return collection;
@@ -94,23 +115,11 @@ ReviewFilesCollection CollectReviewFiles(const std::filesystem::path& root,
 
 void RunCompareTabLoad(const CompareTabLoadRequest& request, CompareTabLoadResult& result) {
   result.built_options = request.build_options;
-  if (request.collect_review_kind != compare::ReviewKind::None) {
-    result.review_files = ReviewFileList(
-        CollectReviewFiles(request.root, *request.launcher, request.collect_review_kind,
-                           request.collect_review_kind == compare::ReviewKind::Commit ? request.right_ref
-                                                                                      : request.left_ref)
-            .files);
-  } else if (request.collect_review_files == compare::CompareReviewMode::Commit) {
-    result.review_files =
-        ReviewFileList(project::CollectGitCommitChangedFiles(request.root, *request.launcher, request.left_ref)
-                           .value_or(std::vector<std::filesystem::path>{}));
-  } else if (request.collect_review_files == compare::CompareReviewMode::Branch) {
-    std::vector<std::filesystem::path> paths;
-    for (const project::GitBranchFileEntry& entry :
-         project::CollectGitBranchOutgoingFiles(request.root, *request.launcher, request.left_ref)) {
-      paths.push_back(entry.relative_path);
+  if (std::optional<ReviewFilesCollection> collected = CollectRequestedReviewFiles(request)) {
+    if (collected->error.empty()) {
+      result.review_files = ReviewFileList(std::move(collected->files));
     }
-    result.review_files = ReviewFileList(std::move(paths));
+    result.review_error = std::move(collected->error);
   }
 
   const std::filesystem::path& left_path = request.left_path.empty() ? request.path : request.left_path;
