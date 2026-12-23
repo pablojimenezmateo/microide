@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Parameter hints highlight the right signature when an earlier plugin had none
+  to show.
+
 - Refreshing the project's files, or changing which ones are excluded, takes
   effect while a build or another program keeps writing files; the scan was
   thrown away and started again without end, with one core busy.
