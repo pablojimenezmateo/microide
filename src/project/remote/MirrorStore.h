@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <filesystem>
@@ -39,6 +40,8 @@ class MirrorStore {
           link_target(std::move(row.link_target)) {}
     friend bool operator==(const RemoteContent&, const RemoteContent&) = default;
   };
+
+  static constexpr std::size_t kMaxUnacknowledgedPushes = 8;
 
   struct Entry {
     RemoteContent remote;

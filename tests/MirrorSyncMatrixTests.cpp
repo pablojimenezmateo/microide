@@ -81,12 +81,12 @@ void ApplyLocal(LocalOp op, MirrorSession& session, remote::MirrorWriteGate& gat
     case LocalOp::None:
       break;
     case LocalOp::Edit: {
-      const auto written = gate.WriteText(session.Tree("dir/a.txt"), "local\n");
+      const auto written = gate.WriteText(session.Tree("dir/a.txt"), "local\n", project::WriteExpectation::Anything());
       Expect(written.ok, label + ": the local save lands");
       break;
     }
     case LocalOp::Create: {
-      const auto written = gate.WriteText(session.Tree("dir/n.txt"), "local\n");
+      const auto written = gate.WriteText(session.Tree("dir/n.txt"), "local\n", project::WriteExpectation::Anything());
       Expect(written.ok, label + ": the local create lands");
       break;
     }

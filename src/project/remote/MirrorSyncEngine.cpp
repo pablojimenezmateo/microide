@@ -103,8 +103,6 @@ std::string WriteOutcome(const RemoteWorkspace::WriteResult& result) {
                      result.blocked ? 1 : 0, result.manifest_id, result.error);
 }
 
-constexpr std::size_t kMaxUnacknowledgedPushes = 8;
-
 constexpr std::uint64_t kMaxPushBytes = 256u * 1024 * 1024;
 constexpr int kMaxSettleAttempts = 3;
 constexpr int kMaxConflictCopyNames = 100;
@@ -157,8 +155,11 @@ MirrorSyncEngine::MirrorSyncEngine(RemoteWorkspace& workspace, MirrorStore& stor
     PublishTallyLocked();
   }
   queue_.Post([this]() {
-    recently_deleted_.ClearLeftovers(options_.policy.trash_pulled_delete ? RecentlyDeleted::Leftovers::Trash
-                                                                         : RecentlyDeleted::Leftovers::Erase);
+    if (options_.policy.trash_pulled_delete) {
+      recently_deleted_.TrashLeftovers(options_.policy.trash);
+    } else {
+      recently_deleted_.EraseLeftovers();
+    }
     std::error_code ignored;
     std::filesystem::remove_all(IncomingDirectory(), ignored);
     if (const std::optional<std::string> saved = util::ReadTextFile(store_.meta() / "history")) {
@@ -169,9 +170,10 @@ MirrorSyncEngine::MirrorSyncEngine(RemoteWorkspace& workspace, MirrorStore& stor
   });
 }
 
-void MirrorSyncEngine::LoadStore() {
+void MirrorSyncEngine::LoadStore(MirrorHandover previous) {
   loading_.store(true, std::memory_order_release);
-  queue_.Post([this]() {
+  queue_.Post([this, previous = std::move(previous)]() {
+    previous.AwaitRelease();
     util::PerformanceTrace::Scope perf_scope("MirrorSyncEngine::LoadStore");
     std::string error;
     std::optional<MirrorStore::Contents> contents = store_.Load(&error);
@@ -187,16 +189,14 @@ void MirrorSyncEngine::LoadStore() {
       }
     }
     store_failed_ = !contents.has_value();
-    bool conflicts = false;
     {
       std::lock_guard lock(mutex_);
       store_.Adopt(contents.has_value() ? std::move(*contents) : MirrorStore::Contents{});
       PublishTallyLocked();
       status_.error = std::move(error);
       status_.state_set_aside = std::move(state_set_aside);
-      conflicts = !store_.conflicts().empty();
     }
-    if (conflicts && options_.policy.settle_conflict) {
+    if (options_.policy.settle_conflict && !store_.conflicts().empty()) {
       queue_.PostLatest("settle", [this]() { SettleConflicts(); });
     }
     loading_.store(false, std::memory_order_release);
@@ -255,15 +255,14 @@ void MirrorSyncEngine::SaveIfUnsaved() {
   }
 }
 
-void MirrorSyncEngine::PersistNow() {
+std::future<void> MirrorSyncEngine::PersistNow() {
   auto saved = std::make_shared<std::promise<void>>();
   std::future<void> done = saved->get_future();
   queue_.PostFront([this, saved]() {
     SaveIfUnsaved();
     saved->set_value();
   });
-  saved.reset();
-  done.wait();
+  return done;
 }
 
 MirrorSyncEngine::~MirrorSyncEngine() {
@@ -2051,7 +2050,7 @@ void MirrorSyncEngine::PushNow(const std::string& path) {
       const util::ContentHash sent = util::HashContent(content);
       objects_.Put(sent, content);
       entry.unacknowledged.push_back(sent);
-      if (entry.unacknowledged.size() > kMaxUnacknowledgedPushes) {
+      if (entry.unacknowledged.size() > MirrorStore::kMaxUnacknowledgedPushes) {
         entry.unacknowledged.erase(entry.unacknowledged.begin());
       }
     }
@@ -2209,7 +2208,7 @@ void MirrorSyncEngine::DeleteNow(const std::vector<std::string>& paths, bool und
         }
         result = DeleteTreeEntry(store_.tree(), path, expect);
       } else if (result.ok() && moved && trash) {
-        const platform::TrashOperationResult trashed = platform::MovePathToTrashAs(aside, store_.tree() / path);
+        const auto trashed = platform::MovePathToTrashFolder(options_.policy.trash, aside, store_.tree() / path);
         if (!trashed.ok) {
           const bool back = RestoreTreeEntry(store_.tree(), path, aside).ok();
           NoteTrashFailure("cannot move " + path + " to the trash: " + trashed.error_message +
@@ -2278,8 +2277,9 @@ void MirrorSyncEngine::RestoreNow(std::vector<RecentlyDeleted::Item> restores) {
 }
 
 void MirrorSyncEngine::TrashWhatCannotGoBack(const RecentlyDeleted::Item& item) {
-  const platform::TrashOperationResult trashed =
-      platform::MovePathToTrashAs(item.aside, store_.tree() / item.path);
+  const std::filesystem::path& trash = options_.policy.trash;
+  const platform::TrashOperationResult trashed = platform::MovePathToTrashFolder(
+      trash.empty() ? platform::SystemTrashFolder() : trash, item.aside, store_.tree() / item.path);
   SetError("the host deleted " + item.path + " and it cannot be put back here; " +
            (trashed.ok ? std::string("it is in the trash") : "it is kept at " + item.aside.string()));
 }

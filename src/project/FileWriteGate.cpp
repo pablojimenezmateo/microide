@@ -15,9 +15,9 @@ class LocalGate final : public FileWriteGate {
  public:
   Result WriteText(const std::filesystem::path& path,
                    std::string_view text,
-                   Signature signature,
-                   util::WriteTarget target) override {
-    return WriteTextLocally(path, text, signature, target, {});
+                   const WriteExpectation& expect,
+                   Signature signature) override {
+    return WriteTextLocally(path, text, expect, signature, {});
   }
 
   TreeResult ApplyTreeOps(std::span<const TreeOp> ops) override {
@@ -35,10 +35,14 @@ class LocalGate final : public FileWriteGate {
 }
 
 FileWriteGate::Result WriteTextLocally(const std::filesystem::path& path, std::string_view text,
-                                       FileWriteGate::Signature signature, util::WriteTarget target,
+                                       const WriteExpectation& expect, FileWriteGate::Signature signature,
                                        const std::filesystem::path& staging) {
   FileWriteGate::Result result;
-  result.ok = util::WriteTextFileAtomically(path, text, &result.error, target, staging);
+  result.error = expect.Check(path);
+  if (result.error) {
+    return result;
+  }
+  result.ok = util::WriteTextFileAtomically(path, text, &result.error, expect.target(), staging);
   if (result.ok && signature == FileWriteGate::Signature::Capture) {
     result.signature = util::SignatureForKnownContent(path, text);
   }

@@ -273,28 +273,16 @@ std::vector<NotesSearch::Match> NotesSearch::Run(const SearchInputs& inputs) {
   for (const OpenNoteSnapshot& note : inputs.open_notes) {
     open.emplace(note.path.lexically_normal().string(), &note);
   }
-  std::string text;
-  const auto line_of = [&](const std::filesystem::path& note) -> std::optional<std::string> {
-    if (const auto it = open.find(note.lexically_normal().string()); it != open.end()) {
-      text = it->second->serialize();
-    } else if (!inputs.read_note || !inputs.read_note(note, text)) {
-      return std::nullopt;
-    }
-    return notes::FirstMatchingLine(text, inputs.query);
-  };
-  for (notes::TreeNote& note : tree) {
-    if (stale()) {
-      return {};
-    }
-    std::optional<std::string> line = line_of(notes::NotePath(notes::FolderPath(inputs.root, note.folder), note.name));
-    if (line.has_value() || util::FindCaseInsensitiveAscii(note.name, inputs.query) != std::string_view::npos) {
-      results.push_back(Match{.folder = std::move(note.folder),
-                              .name = std::move(note.name),
-                              .modified = note.modified,
-                              .line = std::move(line)});
-    }
-  }
-  return results;
+  return notes::MatchNotes(
+      std::move(tree), inputs.root, inputs.query,
+      [&](const std::filesystem::path& note, std::string& text) {
+        if (const auto it = open.find(note.lexically_normal().string()); it != open.end()) {
+          text = it->second->serialize();
+          return true;
+        }
+        return inputs.read_note && inputs.read_note(note, text);
+      },
+      stale);
 }
 
 void NotesSearch::Apply(Search& search, std::vector<Match> results) {

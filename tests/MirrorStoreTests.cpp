@@ -1,5 +1,7 @@
 #include "TestSupport.h"
 
+#include "persistence/PersistedRecordReader.h"
+#include "persistence/PersistedRecordWriter.h"
 #include "project/remote/MirrorLock.h"
 #include "project/remote/MirrorObjects.h"
 #include "project/remote/MirrorStore.h"
@@ -11,7 +13,9 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
+#include <fcntl.h>
 #include <unistd.h>
 
 namespace microide::tests {
@@ -61,6 +65,7 @@ void TestMirrorStoreRoundTrips() {
       file.local_size = 3;
       file.local_mtime_ns = 1234567890123;
       file.push_pending = true;
+      file.unacknowledged = {util::HashContent("sent"), util::HashContent("sent later")};
     });
     Edit(store, "lnk", [](MirrorStore::Entry& link) {
       link.has_remote = true;
@@ -85,6 +90,9 @@ void TestMirrorStoreRoundTrips() {
              file->remote.mode == 0755 && file->remote.mtime_ns == -7 && file->local_known &&
              file->local_mtime_ns == 1234567890123,
          "a file entry survives intact, its pending push included");
+  Expect(file->unacknowledged ==
+             std::vector<util::ContentHash>{util::HashContent("sent"), util::HashContent("sent later")},
+         "and what it sent without an answer");
   const MirrorStore::Entry* link = reopened.Find("lnk");
   Expect(link != nullptr && link->remote.kind == ManifestEntryKind::Symlink &&
              link->remote.link_target == "src/a.c" && !link->base.has_value(),
@@ -501,8 +509,84 @@ void TestMirrorLockIsHeldByOneOpenerUntilItCloses() {
   Expect(third.Take(&error) == MirrorLock::Result::HeldElsewhere, "a third is refused while the second holds it");
 }
 
+void TestMirrorLockIsHeldUntilItsLastOwnerReleasesIt() {
+  TemporaryDirectory dir;
+  const std::filesystem::path meta = dir.path() / "meta";
+  std::string error;
+  MirrorLock shared(meta);
+  Expect(shared.Take(&error) == MirrorLock::Result::Held, "the closing project holds the lock: " + error);
+  Expect(shared.Take(&error) == MirrorLock::Result::Held, "the project reopened after it shares it");
+  MirrorLock other(meta);
+  shared.Release();
+  Expect(other.Take(&error) == MirrorLock::Result::HeldElsewhere, "one owner left keeps every other window out");
+  shared.Release();
+  Expect(other.Take(&error) == MirrorLock::Result::Held, "the last one frees it: " + error);
+  shared.Release();
+  Expect(shared.Take(&error) == MirrorLock::Result::HeldElsewhere, "a released lock is taken anew, never assumed");
+}
+
+void TestMirrorLockIsFreeOnceClosedThoughAChildStillHoldsItsDescriptor() {
+  TemporaryDirectory dir;
+  const std::filesystem::path meta = dir.path() / "meta";
+  std::string error;
+  auto closing = std::make_unique<MirrorLock>(meta);
+  Expect(closing->Take(&error) == MirrorLock::Result::Held, "the lock is taken: " + error);
+  std::vector<util::UniqueFd> starting_child;
+  for (const auto& entry : std::filesystem::directory_iterator("/proc/self/fd")) {
+    std::error_code gone;
+    if (std::filesystem::read_symlink(entry.path(), gone) == closing->path()) {
+      starting_child.emplace_back(::fcntl(std::stoi(entry.path().filename().string()), F_DUPFD_CLOEXEC, 0));
+    }
+  }
+  Expect(starting_child.size() == 1 && starting_child.front().IsValid(), "a child inherited its descriptor");
+  closing.reset();
+  MirrorLock next(meta);
+  Expect(next.Take(&error) == MirrorLock::Result::Held, "closing it frees the lock before the child runs its program");
+}
+
+std::byte StateVersionOf(const std::filesystem::path& state) {
+  const auto record = persistence::PersistedRecordReader::ReadFile(state);
+  Expect(record.has_value() && !record->body.empty(), "the state file is readable");
+  return record->body.front();
+}
+
+void WriteStateAsTheVersionBefore(const std::filesystem::path& state) {
+  auto record = persistence::PersistedRecordReader::ReadFile(state);
+  Expect(record.has_value() && !record->body.empty(), "the state file is readable");
+  record->body.front() = static_cast<std::byte>(std::to_integer<int>(record->body.front()) - 1);
+  Expect(persistence::PersistedRecordWriter::WriteFile(state, record->body, 0), "the older state is written");
+}
+
+void TestMirrorStoreTheFirstSaveOverAnOlderStateRewritesIt() {
+  TemporaryDirectory temp;
+  std::string error;
+  std::filesystem::path state;
+  std::byte current{};
+  {
+    MirrorStore store(temp.path() / "m");
+    Expect(store.Open(&error), "a new mirror opens: " + error);
+    for (int i = 0; i < 40; ++i) {
+      Edit(store, "f" + std::to_string(i) + ".c", [](MirrorStore::Entry& entry) { entry.has_remote = true; });
+    }
+    Expect(store.Save(&error), "it saves: " + error);
+    state = store.state_path();
+    current = StateVersionOf(state);
+  }
+  WriteStateAsTheVersionBefore(state);
+  MirrorStore upgraded(temp.path() / "m");
+  Expect(upgraded.Open(&error) && upgraded.entries().size() == 40, "a state of the version before opens: " + error);
+  Edit(upgraded, "f1.c", [](MirrorStore::Entry& entry) { entry.unacknowledged = {util::HashContent("sent")}; });
+  Expect(upgraded.Save(&error), "one changed entry saves: " + error);
+  Expect(StateVersionOf(state) == current && !std::filesystem::exists(upgraded.state_log_path()),
+         "the state is rewritten in this version: a log beside the older one would hold fields its reader cannot tell");
+}
+
 void RegisterMirrorStoreTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorStore/MirrorLockIsHeldByOneOpenerUntilItCloses", TestMirrorLockIsHeldByOneOpenerUntilItCloses);
+  AddTest(tests, "MirrorStore/MirrorLockIsHeldUntilItsLastOwnerReleasesIt",
+          TestMirrorLockIsHeldUntilItsLastOwnerReleasesIt);
+  AddTest(tests, "MirrorStore/MirrorLockIsFreeOnceClosedThoughAChildStillHoldsItsDescriptor",
+          TestMirrorLockIsFreeOnceClosedThoughAChildStillHoldsItsDescriptor);
   AddTest(tests, "MirrorStore/AChangeIsAppendedNotRewritten", TestMirrorStoreAChangeIsAppendedNotRewritten);
   AddTest(tests, "MirrorStore/ASaveWithNothingChangedWritesNothing", TestMirrorStoreASaveWithNothingChangedWritesNothing);
   AddTest(tests, "MirrorStore/TheLogIsFoldedIntoTheStateOnceItGrows",
@@ -511,6 +595,8 @@ void RegisterMirrorStoreTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorStore/ATornLogTailLosesOnlyTheLastSave", TestMirrorStoreATornLogTailLosesOnlyTheLastSave);
   AddTest(tests, "MirrorStore/ACutObjectIsWrittenAgain", TestMirrorStoreACutObjectIsWrittenAgain);
   AddTest(tests, "MirrorStore/RoundTrips", TestMirrorStoreRoundTrips);
+  AddTest(tests, "MirrorStore/TheFirstSaveOverAnOlderStateRewritesIt",
+          TestMirrorStoreTheFirstSaveOverAnOlderStateRewritesIt);
   AddTest(tests, "MirrorStore/OpenSweepsAbandonedStaging", TestMirrorStoreOpenSweepsAbandonedStaging);
   AddTest(tests, "MirrorStore/RemoveSetsTheMirrorAsideBeforeDeletingIt",
           TestMirrorStoreRemoveSetsTheMirrorAsideBeforeDeletingIt);

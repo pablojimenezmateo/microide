@@ -16,7 +16,6 @@ namespace microide::project::remote {
 class RecentlyDeleted {
  public:
   using TimePoint = std::chrono::steady_clock::time_point;
-  enum class Leftovers { Erase, Trash };
 
   struct Item {
     std::string path;
@@ -30,7 +29,8 @@ class RecentlyDeleted {
 
   explicit RecentlyDeleted(std::filesystem::path directory) : directory_(std::move(directory)) {}
 
-  void ClearLeftovers(Leftovers leftovers) const;
+  void EraseLeftovers() const;
+  void TrashLeftovers(const std::filesystem::path& trash) const;
   std::filesystem::path NextPlace();
   void Keep(Item item) { items_.push_back(std::move(item)); }
   std::size_t size() const { return items_.size(); }

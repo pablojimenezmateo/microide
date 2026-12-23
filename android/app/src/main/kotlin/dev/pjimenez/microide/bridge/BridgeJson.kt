@@ -1,5 +1,6 @@
 package dev.pjimenez.microide.bridge
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal fun answer(text: String): JSONObject {
@@ -22,7 +23,7 @@ internal fun hostFrom(json: JSONObject): Host =
         target = endpointFrom(json),
         jump = json.objectOrNull("jump")?.let { endpointFrom(it) },
         notesHub = json.getBoolean("notes_hub"),
-        commands = json.getJSONArray("commands").let { list -> (0 until list.length()).map { list.getString(it) } },
+        commands = json.getJSONArray("commands").strings(),
     )
 
 internal fun savedKeysFrom(json: JSONObject): Map<KeyKind, SavedKey?> =
@@ -45,10 +46,7 @@ internal fun hostTerminalsFrom(json: JSONObject): HostTerminals {
     return HostTerminals((0 until rows.length()).map { hostTerminalFrom(rows.getJSONObject(it)) }, json.getBoolean("complete"))
 }
 
-internal fun foldersFrom(json: JSONObject): List<String> {
-    val roots = json.getJSONArray("roots")
-    return (0 until roots.length()).map { roots.getString(it) }
-}
+internal fun foldersFrom(json: JSONObject): List<String> = json.getJSONArray("roots").strings()
 
 internal fun keyCheckFrom(json: JSONObject): KeyCheck =
     KeyCheck(
@@ -66,3 +64,79 @@ internal fun keyCheckFrom(json: JSONObject): KeyCheck =
             )
         },
     )
+
+private fun <T> JSONArray.objects(read: (JSONObject) -> T): List<T> = (0 until length()).map { read(getJSONObject(it)) }
+
+private fun JSONArray.strings(): List<String> = (0 until length()).map { getString(it) }
+
+internal fun notesSyncFrom(json: JSONObject): NotesStatus =
+    NotesStatus(
+        state = NotesState.entries.first { it.wire == json.getString("state") },
+        hub = json.getString("hub"),
+        reason = json.getString("reason"),
+        waiting = json.getInt("waiting"),
+        heldDeletes = json.getInt("held_deletes"),
+        blocked = json.getJSONArray("blocked").objects { BlockedNote(it.getString("path"), it.getString("reason")) },
+        trashError = json.getString("trash_error"),
+        unreadable = json.getInt("unreadable"),
+        firstUnreadable = json.getString("first_unreadable"),
+        refusedHubPaths = json.getInt("refused_hub_paths"),
+        firstRefusedHubPath = json.getString("first_refused_hub_path"),
+        stateSetAside = json.getString("state_set_aside"),
+        otherHubSetAside = json.getString("other_hub_set_aside"),
+    )
+
+internal fun notesNewsFrom(json: JSONObject): NotesNews =
+    NotesNews(
+        sync = json.objectOrNull("sync")?.let { notesSyncFrom(it) },
+        keptTwice = json.getJSONArray("kept_twice").objects { KeptTwice(it.getString("path"), it.getString("copy")) },
+        revision = json.getLong("revision"),
+    )
+
+internal fun folderListingFrom(json: JSONObject): FolderListing =
+    FolderListing(
+        folders = json.getJSONArray("folders").strings(),
+        notes = json.getJSONArray("notes").objects { NoteEntry(it.getString("name"), it.getLong("modified_ms")) },
+    )
+
+internal fun foundNotesFrom(json: JSONObject): List<FoundNote> =
+    json.getJSONArray("notes").objects {
+        FoundNote(it.getString("folder"), it.getString("name"), it.getLong("modified_ms"), it.getString("line"))
+    }
+
+internal fun notesFoldersFrom(json: JSONObject): List<String> = json.getJSONArray("folders").strings()
+
+private fun noteRunFrom(json: JSONObject): NoteRun =
+    NoteRun(
+        text = json.getString("text"),
+        strong = json.getBoolean("strong"),
+        emphasis = json.getBoolean("emphasis"),
+        code = json.getBoolean("code"),
+        strike = json.getBoolean("strike"),
+        link = json.getString("link"),
+    )
+
+internal fun noteBlockFrom(json: JSONObject): NoteBlock {
+    val lines = json.getJSONArray("lines")
+    return NoteBlock(
+        kind = BlockKind.entries.first { it.wire == json.getString("kind") },
+        lines = (0 until lines.length()).map { at -> lines.getJSONArray(at).objects { noteRunFrom(it) } },
+        level = json.getInt("level"),
+        quote = json.getInt("quote"),
+        indent = json.getInt("indent"),
+        marker = BlockMarker.entries.first { it.wire == json.getString("marker") },
+        ordinal = json.getInt("ordinal"),
+        aligns = json.getJSONArray("aligns").strings(),
+        image = json.getString("image"),
+        sourceLine = json.getInt("source_line"),
+        sourceText = json.getString("source_text"),
+    )
+}
+
+internal fun noteReadingFrom(json: JSONObject): NoteReading =
+    NoteReading(json.getString("text"), json.getJSONArray("blocks").objects { noteBlockFrom(it) })
+
+internal fun deletedNotesFrom(json: JSONObject): List<DeletedNote> =
+    json.getJSONArray("deleted").objects {
+        DeletedNote(it.getString("id"), it.getString("name"), it.getString("folder"), it.getBoolean("is_folder"), it.getLong("deleted_ms"))
+    }

@@ -131,7 +131,7 @@ void TestTheReminderRuleKeepsTheUsersChangeThenTheLater() {
 }
 
 void TestTheNotesOptionsHoldAtTwentyRows() {
-  const remote::MirrorSyncEngine::Options options = notes::NotesSyncOptions("laptop", {});
+  const remote::MirrorSyncEngine::Options options = notes::NotesSyncOptions("laptop", {}, {});
   Expect(options.mass_delete_min_rows == 20 && options.mass_delete_fraction == 0.25 &&
              options.policy.trash_pulled_delete && options.policy.trash_pulled_delete("General/plan.md") &&
              !options.policy.trash_pulled_delete(".reminders/General/plan.md") && options.policy.unreadable_state_relinks &&

@@ -5227,6 +5227,34 @@ void TestTextViewportABufferThatBecameBytesSavesItsMarkAndEndings() {
          "and the file gets what the buffer holds: the mark, the bytes and CRLF");
 }
 
+void ExpectTheSecondOfTwoQuickSavesLands(TextViewport view, const std::filesystem::path& path) {
+  microide::project::FileWriteGate& gate = microide::project::LocalFileWriteGate();
+  view.InsertText("A");
+  const std::optional<TextViewport::PreparedSave> first = view.PrepareSave();
+  view.InsertText("BB");
+  const std::optional<TextViewport::PreparedSave> second = view.PrepareSave();
+  Expect(first.has_value() && second.has_value(), "both saves are prepared before either is written");
+  TextViewport::WrittenSave first_written = TextViewport::WritePreparedSave(*first, gate);
+  TextViewport::WrittenSave second_written = TextViewport::WritePreparedSave(*second, gate);
+  Expect(view.ApplyWrittenSave(*first, std::move(first_written)), "the first lands");
+  std::error_code why;
+  const bool second_landed = view.ApplyWrittenSave(*second, std::move(second_written), &why);
+  Expect(second_landed, "the second is not refused for the first one's bytes: " + why.message());
+  Expect(!view.dirty() && microide::util::ReadTextFile(path).value_or("").starts_with("ABB"), "and the file holds it");
+}
+
+void TestTheSecondOfTwoQuickSavesIsNotRefusedForTheFirst() {
+  const std::filesystem::path existing = WriteScratchFile("two-saves.txt", "one\n");
+  TextViewport opened;
+  Expect(opened.OpenFile(existing), "the file opens");
+  ExpectTheSecondOfTwoQuickSavesLands(std::move(opened), existing);
+  const std::filesystem::path made_by_the_save = WriteScratchFile("two-saves-new.txt", "");
+  std::filesystem::remove(made_by_the_save);
+  TextViewport untitled;
+  untitled.SetPath(made_by_the_save);
+  ExpectTheSecondOfTwoQuickSavesLands(std::move(untitled), made_by_the_save);
+}
+
 void TestASaveWrittenWhileTheBufferMovedOnLeavesItDirtyAndUndoFindsTheSavedText() {
   const std::filesystem::path path = WriteScratchFile("async-save.txt", "one\n");
   TextViewport view;
@@ -5295,7 +5323,7 @@ void TestASaveForADocumentThatWasReplacedDoesNotApply() {
 
 class RefusingWriteGate final : public microide::project::FileWriteGate {
  public:
-  Result WriteText(const std::filesystem::path&, std::string_view, Signature, microide::util::WriteTarget) override {
+  Result WriteText(const std::filesystem::path&, std::string_view, const microide::project::WriteExpectation&, Signature) override {
     return Result{.ok = false, .error = std::make_error_code(std::errc::read_only_file_system)};
   }
   TreeResult ApplyTreeOps(std::span<const TreeOp>) override { return TreeResult{}; }
@@ -6612,6 +6640,8 @@ void TestSerializingADocumentJoinsItsLinesWithItsLineEnding() {
 void RegisterTextViewportTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TextViewport/SerializingADocumentJoinsItsLinesWithItsLineEnding",
           TestSerializingADocumentJoinsItsLinesWithItsLineEnding);
+  AddTest(tests, "TextViewportSave/TheSecondOfTwoQuickSavesIsNotRefusedForTheFirst",
+          TestTheSecondOfTwoQuickSavesIsNotRefusedForTheFirst);
   AddTest(tests, "TextViewportSave/ASaveWrittenWhileTheBufferMovedOnLeavesItDirtyAndUndoFindsTheSavedText",
           TestASaveWrittenWhileTheBufferMovedOnLeavesItDirtyAndUndoFindsTheSavedText);
   AddTest(tests, "TextViewportSave/ASaveNormalizedWhileTheBufferMovedOnHasNoCleanPoint",

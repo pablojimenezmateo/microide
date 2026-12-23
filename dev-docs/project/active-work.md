@@ -438,9 +438,8 @@ Not current work unless deliberately promoted into its own phase.
 - **Notes with no project open.** The notes tree no longer belongs to any
   project, but a note still opens only with a project open: an editor tab needs
   one (`project-notes`).
-- **Notes sync follow-ups.** A note's kept versions stay under its old path when it is renamed. The
-  engine's trash calls read the desktop trash's location from the environment
-  themselves. A hub that forges paths only in its change reports makes the link
+- **Notes sync follow-ups.** The engine's trash calls read the desktop trash's
+  location from the environment themselves. A hub that forges paths only in its change reports makes the link
   reconnect in a loop, writing nothing.
 - **Note reminder follow-ups.** A reminder rings only while microide runs or at
   its next start: there is no background agent. More than three reminders ringing at once show their dots and the rail count,

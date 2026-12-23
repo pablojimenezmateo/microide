@@ -15,14 +15,17 @@ void RecentlyDeleted::Item::Erase() const {
   }
 }
 
-void RecentlyDeleted::ClearLeftovers(Leftovers leftovers) const {
+void RecentlyDeleted::EraseLeftovers() const {
   std::error_code ignored;
-  if (leftovers == Leftovers::Trash) {
-    for (const auto& left : std::filesystem::directory_iterator(directory_, ignored)) {
-      (void)platform::MovePathToTrash(left.path());
-    }
-  }
   std::filesystem::remove_all(directory_, ignored);
+}
+
+void RecentlyDeleted::TrashLeftovers(const std::filesystem::path& trash) const {
+  std::error_code ignored;
+  for (const auto& left : std::filesystem::directory_iterator(directory_, ignored)) {
+    (void)platform::MovePathToTrashFolder(trash, left.path(), left.path());
+  }
+  EraseLeftovers();
 }
 
 std::filesystem::path RecentlyDeleted::NextPlace() {

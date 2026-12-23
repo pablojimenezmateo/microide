@@ -44,11 +44,11 @@ void TestLeftoversOfAnEarlierRunAreClearedOrTrashed() {
   const std::filesystem::path directory = root.path() / "deleted";
   RecentlyDeleted deleted(directory);
   WriteFile(directory / "1", "one");
-  deleted.ClearLeftovers(RecentlyDeleted::Leftovers::Trash);
+  deleted.TrashLeftovers(trash.files.parent_path());
   Expect(!std::filesystem::exists(directory) && ReadFile(trash.files / "1") == "one",
          "where deletes go to the trash, so does what an earlier run left");
   WriteFile(directory / "2", "two");
-  deleted.ClearLeftovers(RecentlyDeleted::Leftovers::Erase);
+  deleted.EraseLeftovers();
   Expect(!std::filesystem::exists(directory) && !std::filesystem::exists(trash.files / "2"),
          "elsewhere it is erased");
 }

@@ -16,7 +16,7 @@ namespace remote = project::remote;
 void RemoteHostService::BeginTerminalEdit(const std::filesystem::path& root, std::string epoch,
                                           terminal::TerminalHostEdit edit) {
   const auto project = projects_.find(root);
-  if (project == projects_.end() || project->second.closed) {
+  if (project == projects_.end()) {
     return;
   }
   std::string name = std::filesystem::path(edit.path).filename().string();
@@ -59,7 +59,7 @@ bool RemoteHostService::FinishTerminalEdit(const std::filesystem::path& path) {
 
 void RemoteHostService::SendTerminalEdit(TerminalEdit& edit) {
   const auto project = projects_.find(edit.root);
-  if (edit.sending || project == projects_.end() || project->second.closed) {
+  if (edit.sending || project == projects_.end()) {
     return;
   }
   edit.sending = true;

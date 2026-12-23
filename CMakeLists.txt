@@ -450,8 +450,10 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/LocalTreeOps.cpp
   src/project/NotesLibrary.cpp
   src/project/NoteHistory.cpp
+  src/project/NoteChanges.cpp
   src/project/NotesSyncPolicy.cpp
   src/project/remote/NotesHubRecord.cpp
+  src/project/remote/NotesHubConnection.cpp
   src/project/remote/NotesSyncLink.cpp
   src/project/NoteReminders.cpp
   src/project/NoteReminderFiles.cpp
@@ -459,6 +461,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/FileReadService.cpp
   src/project/FileWriteService.cpp
   src/project/FileWriteGate.cpp
+  src/project/WriteExpectation.cpp
   src/project/GitBlameParser.cpp
   src/project/GitBlameService.cpp
   src/project/GitBranchOperations.cpp
@@ -507,6 +510,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/remote/MirrorWriteGate.cpp
   src/project/remote/RemoteManifest.cpp
   src/project/remote/RemoteProject.cpp
+  src/project/remote/RemoteProjectCloser.cpp
   src/project/remote/TreeFiles.cpp
   src/project/remote/RemoteWorkspace.cpp
   src/project/remote/RemotePathMap.cpp
@@ -2000,6 +2004,7 @@ if(MICROIDE_FUZZ)
     src/editor/RuntimeSyntaxRegistry.cpp
     src/editor/SmartSelect.cpp
     src/editor/WordBoundary.cpp
+    src/project/WriteExpectation.cpp
     src/util/ContentHash.cpp
     src/util/DurableFile.cpp
     src/util/Log.cpp
@@ -2496,6 +2501,7 @@ add_executable(microide_diff_bench
   src/editor/TextLayoutCache.cpp
   src/editor/WordBoundary.cpp
   src/project/FileWriteGate.cpp
+  src/project/WriteExpectation.cpp
   src/project/LocalTreeOps.cpp
   src/platform/FsOps.cpp
   src/platform/Trash.cpp

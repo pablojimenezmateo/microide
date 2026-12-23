@@ -71,4 +71,13 @@ class BridgeOnTheDeviceTest {
         val error = runCatching { bridge.checkKey(id, KeyKind.Background, other) }.exceptionOrNull()
         assertTrue("a key wrapped by another keystore key does not open: $error", error is BridgeError && error.message == "The key is locked")
     }
+
+    @Test
+    fun aNameWithAnEmojiComesBackAsItWasTyped() {
+        val name = "desk 🌱 Büro 日本"
+        bridge.putHost(Host(name = name, target = Endpoint("127.0.0.1", 9, "nobody")))
+        assertEquals(name, bridge.hosts().single().name)
+        val saved = File(root, "files/hosts").readBytes()
+        assertTrue("the file holds plain UTF-8", String(saved, Charsets.UTF_8).contains(name))
+    }
 }

@@ -41,6 +41,33 @@ MI_EXPORT char* mi_link_status(MiLink* link);
 MI_EXPORT char* mi_link_terminals(MiLink* link);
 MI_EXPORT char* mi_link_folders(MiLink* link);
 
+typedef struct MiNotes MiNotes;
+
+MI_EXPORT char* mi_notes_open(const char* files_dir, const char* device_name, MiNotes** notes);
+MI_EXPORT char* mi_notes_link(MiNotes* notes, const char* hosts_path, const char* keys_dir,
+                              MiTransform unwrap, void* unwrap_context);
+MI_EXPORT void mi_notes_close(MiNotes* notes);
+MI_EXPORT int mi_notes_wake_fd(MiNotes* notes);
+MI_EXPORT char* mi_notes_status(MiNotes* notes);
+MI_EXPORT void mi_notes_sync(MiNotes* notes);
+MI_EXPORT void mi_notes_keep_held_deletes(MiNotes* notes);
+MI_EXPORT void mi_notes_approve_held_deletes(MiNotes* notes);
+MI_EXPORT char* mi_notes_list(MiNotes* notes, const char* folder);
+MI_EXPORT char* mi_notes_folders(MiNotes* notes);
+MI_EXPORT char* mi_notes_find(MiNotes* notes, const char* query);
+MI_EXPORT char* mi_notes_create(MiNotes* notes, const char* folder, const char* name);
+MI_EXPORT char* mi_notes_create_folder(MiNotes* notes, const char* parent, const char* name);
+MI_EXPORT char* mi_notes_rename(MiNotes* notes, const char* path, const char* new_name);
+MI_EXPORT char* mi_notes_move(MiNotes* notes, const char* path, const char* destination);
+MI_EXPORT char* mi_notes_delete(MiNotes* notes, const char* path);
+MI_EXPORT char* mi_notes_deleted(MiNotes* notes);
+MI_EXPORT char* mi_notes_restore(MiNotes* notes, const char* id);
+MI_EXPORT char* mi_notes_read(MiNotes* notes, const char* path);
+MI_EXPORT char* mi_notes_attach(MiNotes* notes, const char* note, const char* source, const char* name);
+MI_EXPORT char* mi_notes_append(MiNotes* notes, const char* path, const char* text);
+MI_EXPORT char* mi_notes_save(MiNotes* notes, const char* path, const char* base, const char* text);
+MI_EXPORT char* mi_notes_toggle_task(MiNotes* notes, const char* path, int line, const char* shown);
+
 MI_EXPORT void mi_free(char* text);
 
 typedef struct MiTerminal MiTerminal;

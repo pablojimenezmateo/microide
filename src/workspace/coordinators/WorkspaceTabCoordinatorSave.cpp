@@ -154,9 +154,7 @@ bool TabCoordinator::SaveGroupTab(std::size_t group_index, std::size_t index, Sa
   file_writes_.Flush();
   if (std::error_code why;
       !candidate->Save(state_.write_gate(), &why, SaveTransformsFor(group.open_tabs[index], mode))) {
-    if (operations_.notify_save_failed) {
-      operations_.notify_save_failed(candidate->path(), util::DescribeWriteError(why));
-    }
+    ReportRefusedWrite(candidate->path(), why);
     return false;
   }
   operations_.request_frame();
@@ -206,6 +204,14 @@ bool TabCoordinator::BeginAsyncSave(TabEntry& tab, editor::TextViewport& viewpor
   return true;
 }
 
+void TabCoordinator::ReportRefusedWrite(const std::filesystem::path& path, const std::error_code& why) const {
+  if (why == project::ChangedUnseenError()) {
+    util::InvokeIfSet(operations_.request_external_change_banner, path.lexically_normal());
+    return;
+  }
+  util::InvokeIfSet(operations_.notify_save_failed, path, util::DescribeWriteError(why));
+}
+
 void TabCoordinator::FinishAsyncSave(std::uint64_t tab_id, const editor::TextViewport::PreparedSave& prepared,
                                      editor::TextViewport::WrittenSave written) {
   const bool wrote = written.result.ok;
@@ -231,8 +237,10 @@ void TabCoordinator::FinishAsyncSave(std::uint64_t tab_id, const editor::TextVie
     landed_save_failures_.push_back(SaveFailureMessage(prepared.path, reason));
     const bool note_already_failed =
         viewport != nullptr && viewport->last_write_failed() && project::notes::IsNote(prepared.path);
-    if (!note_already_failed) {
+    if (viewport == nullptr) {
       util::InvokeIfSet(operations_.notify_save_failed, prepared.path, reason);
+    } else if (!note_already_failed) {
+      ReportRefusedWrite(prepared.path, written.result.error);
     }
   }
   if (merge_tab != nullptr && wrote) {
@@ -296,9 +304,7 @@ TabCoordinator::PaneSave TabCoordinator::WritePaneViewport(
   }
   file_writes_.Flush();
   if (std::error_code why; !viewport.Save(state_.write_gate(), &why, SaveTransformsFor(mode))) {
-    if (operations_.notify_save_failed) {
-      operations_.notify_save_failed(viewport.path(), util::DescribeWriteError(why));
-    }
+    ReportRefusedWrite(viewport.path(), why);
     return PaneSave::Refused;
   }
   return PaneSave::Written;

@@ -49,6 +49,10 @@ When the mirror pulls a new version of a file that is open and CLEAN, the buffer
 - **WHEN** the host changes a file the user has unsaved edits in and the user saves
 - **THEN** the save is refused with a message naming the banner, Compare opens `<file> (on disk) ↔ <file> (your changes)`, and Keep my edits followed by a save pushes the buffer so the host holds the user's version and the tab is clean
 
+#### Scenario: The host edit arrives while a save is on its way
+- **WHEN** the user saves, and the host's change to the same file reaches the mirror after the save was checked and before it is written
+- **THEN** the save writes nothing, the banner shows, the buffer keeps the edit unsaved, and the host keeps its version
+
 #### Scenario: Host edit under a dirty tab, user takes the host's
 - **WHEN** the same conflict is answered with Reload
 - **THEN** the buffer holds the host's version, the tab is clean, and the next save pushes normally
@@ -100,13 +104,45 @@ The mirror tree SHALL carry a record of its host and host root beside it, and op
 - **WHEN** the editor is relaunched on the mirror path with the same data directory
 - **THEN** it connects, "Connected to <host>:<path>" is posted, and a save pushes within two round trips
 
+### Requirement: One window holds a mirror at a time
+
+Only one microide window SHALL have a remote project open at a time. A second window that opens it, by `remote-open`, from recents, by its mirror's path or from a restored session, SHALL be refused with a message saying that the project is open in another microide window, and SHALL write nothing in the mirror. The hold SHALL end when the first window closes the project or the window, and when its process dies. Closing a project and opening it again in the same window SHALL NOT be refused, and SHALL keep what had not reached the host.
+
+#### Scenario: Two windows on one remote project
+- **GIVEN** a remote project open in one window
+- **WHEN** a second window opens it
+- **THEN** the second window is refused with "it is open in another microide window", and the first window's mirror is untouched
+
+#### Scenario: The first window lets go
+- **WHEN** the first window closes the project, closes, or crashes
+- **THEN** the second window can open the project
+
+#### Scenario: Closed and reopened at once
+- **GIVEN** a remote project with an offline save
+- **WHEN** the user closes it and opens it again in the same window straight away
+- **THEN** it opens, and the save reaches the host once connected
+
+#### Scenario: Closed before the host confirmed a save
+- **GIVEN** a save that the host has written, though the project closed before its answer arrived
+- **WHEN** the file is saved again and the project is opened
+- **THEN** the newer save reaches the host, and the file is not a conflict
+
+#### Scenario: Removing a mirror another window has open
+- **WHEN** a window runs Remove Mirror… on a project that another window has open
+- **THEN** the notification refuses, saying it is open in another microide window, and nothing is deleted
+
 ### Requirement: The window does not wait for a mirror
 
 The editor SHALL NOT read, decode, walk or save a mirror on the thread that draws
 the window. Opening or switching to a remote project SHALL return before the
 mirror's saved table is loaded; the table SHALL be loaded in the background, and
 until then the project SHALL NOT sync and a file opened in it SHALL wait for the
-table instead of being judged against an empty one. A state
+table instead of being judged against an empty one. Closing a tab, switching
+projects, and closing or reopening a remote project SHALL NOT wait for a save of
+the table. Quitting SHALL wait for the last saves for 2 seconds at most, all
+mirrors together, a call to a silent host included, and SHALL NOT wait for an ssh
+connection to open or end; a save not done by then is one cut short by
+a crash, and an edit it did not record SHALL still reach the host. A state
 file that cannot be read SHALL be reported as the project's sync error and SHALL
 be left on disk unchanged: the editor SHALL NOT sync, pull, push or save over it.
 
@@ -115,6 +151,12 @@ be left on disk unchanged: the editor SHALL NOT sync, pull, push or save over it
 - **WHEN** the user switches to the remote project's tab
 - **THEN** the tab is shown without waiting for the mirror's table
 - **AND** the status shows the mirror's files once the table has loaded in the background
+
+#### Scenario: A disk that holds the table's save
+- **GIVEN** a remote project whose table save does not finish
+- **WHEN** the user closes the project, opens it again and quits
+- **THEN** closing and reopening return at once, and the quit goes on after 2 seconds
+- **AND** the edits are found and sent when the project is next open and connected
 
 #### Scenario: The mirror's state file is damaged
 - **GIVEN** a mirror whose state file cannot be decoded

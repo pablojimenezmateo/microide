@@ -6,8 +6,10 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
+#include "project/WriteExpectation.h"
 #include "util/TextFileIO.h"
 
 namespace microide::project {
@@ -25,9 +27,9 @@ class FileWriteGate {
   virtual ~FileWriteGate() = default;
 
   [[nodiscard]] virtual Result WriteText(const std::filesystem::path& path,
-                           std::string_view text,
-                           Signature signature = Signature::Skip,
-                           util::WriteTarget target = util::WriteTarget::Replace) = 0;
+                                         std::string_view text,
+                                         const WriteExpectation& expect,
+                                         Signature signature = Signature::Skip) = 0;
 
   struct TreeOp {
     enum class Kind : std::uint8_t {
@@ -68,7 +70,7 @@ class FileWriteGate {
 FileWriteGate& LocalFileWriteGate();
 
 FileWriteGate::Result WriteTextLocally(const std::filesystem::path& path, std::string_view text,
-                                       FileWriteGate::Signature signature, util::WriteTarget target,
+                                       const WriteExpectation& expect, FileWriteGate::Signature signature,
                                        const std::filesystem::path& staging);
 
 }

@@ -1,52 +1,41 @@
 # notes Specification
 
 ## Purpose
-Notes are Markdown files that belong to a project, or to no project, without
-living in any repository. This spec fixes where they are stored, how they are
+Notes are Markdown files in one tree of folders the user owns, the same in every
+project and outside every repository. This spec fixes where they are stored, how they are
 named, how a note opens and saves itself, the quick note, deletion, and the
 rule that notes cost nothing until they are used.
 
 ## Requirements
 
 ### Requirement: Notes live in one folder outside every repository
-Notes SHALL be stored under the user's data directory, in `microide/notes/`: `general/` holds the notes that belong to no project and `projects/<key>/` holds one project's notes. microide SHALL NOT create or write any note file inside a project's folder. A scope's folder SHALL be created when its first note or attachment is created, not before.
+Notes SHALL be stored under the user's data directory, in `microide/notes/`, as one tree of folders (see "The notes folder is one tree the user owns"). microide SHALL NOT create or write any note file inside a project's folder. A folder SHALL be created when the user creates it or when its first note or attachment is created, not before.
 
 #### Scenario: First note of a local project
-- **WHEN** the user creates the note `plan` in a project that has no notes
-- **THEN** `projects/<key>/plan.md` exists under the notes folder, and the project's own folder and its `git status` are unchanged
+- **WHEN** the user creates the folder `Work` and the note `plan` in it while a local project is open
+- **THEN** `Work/plan.md` exists under the notes folder, and the project's own folder and its `git status` are unchanged
 
 #### Scenario: A note that belongs to no project
-- **WHEN** the user creates the note `ideas` in General
-- **THEN** `general/ideas.md` exists under the notes folder
+- **WHEN** the user creates the note `ideas` with no folder selected
+- **THEN** `ideas.md` exists directly under the notes folder
 
 #### Scenario: A project that never had a note
 - **WHEN** a project is opened, used and closed without creating a note
-- **THEN** no folder for it exists under `projects/`
+- **THEN** nothing under the notes folder was created or changed
 
 ### Requirement: Notes are always on this machine
-A remote project's notes SHALL be stored on the machine microide runs on, in the same layout as a local project's. Listing, opening, saving, attaching to or deleting a note SHALL NOT send any request to a host and SHALL work while the project's host is unreachable.
+Every note SHALL be stored on the machine microide runs on, whatever kind of project is open and whether or not notes are synced (see `notes-sync`). Listing, opening, saving, attaching to, moving or deleting a note SHALL NOT wait for any host and SHALL work while every host is unreachable.
 
 #### Scenario: A remote project with its host down
-- **WHEN** a remote project is open, its host is unreachable, and the user opens and edits one of its notes
-- **THEN** the note opens, is edited and is written, and no request for it is queued for the host
+- **WHEN** a remote project is open, its host is unreachable, and the user opens and edits a note
+- **THEN** the note opens, is edited and is written at once
 
-### Requirement: A project's notes are found by the project's state key
-The `<key>` of a project's notes folder SHALL be the name of that project's state directory. Opening the same project again SHALL show the same notes. A project opened from a different folder SHALL have its own, separate notes.
-
-#### Scenario: The project is opened again
-- **WHEN** a project with three notes is closed and opened again from the same folder
-- **THEN** the same three notes are listed
-
-#### Scenario: The project's folder was moved
-- **WHEN** a project's folder is renamed on disk and opened from its new path
-- **THEN** its notes list is empty, and the notes written under the old path are still on disk, unchanged
-
-#### Scenario: Two worktrees of one repository
-- **WHEN** two worktrees of the same repository are open as two projects
-- **THEN** a note created in one is not listed in the other
+#### Scenario: The notes hub is down
+- **WHEN** notes are synced, the hub is unreachable, and the user creates and edits a note
+- **THEN** the note is created and written at once, and it reaches the hub after the link returns
 
 ### Requirement: A note is a plain Markdown file named by its name
-A note named `<name>` SHALL be the file `<name>.md` directly inside its scope's folder. The bytes of the file SHALL be exactly the text of the note: microide SHALL NOT add front matter, an identifier, a title line or any other content of its own.
+A note named `<name>` SHALL be the file `<name>.md` directly inside its folder. The bytes of the file SHALL be exactly the text of the note: microide SHALL NOT add front matter, an identifier, a title line or any other content of its own.
 
 #### Scenario: A new note
 - **WHEN** the user creates the note `plan` and types nothing
@@ -57,19 +46,23 @@ A note named `<name>` SHALL be the file `<name>.md` directly inside its scope's 
 - **THEN** the file holds exactly `call the bank`
 
 #### Scenario: A file put there by another program
-- **WHEN** another program writes `imported.md` into a scope's folder
+- **WHEN** another program writes `imported.md` into a notes folder
 - **THEN** microide treats it as the note `imported`, and opening and saving it without an edit leaves its bytes unchanged
 
 ### Requirement: A note name must be usable as a file name
-Creating or renaming a note SHALL be refused, with the reason shown in the name prompt, when the name is empty, starts with a dot, contains `/` or a control character, or is already the name of a note in that scope. A refused name SHALL change nothing on disk.
+Creating or renaming a note or a folder SHALL be refused, with the reason shown in the name prompt, when the name is empty, starts with a dot, contains `/` or a control character, is `attachments` for a folder, or is already the name of a note, or of a folder, in that folder. A refused name SHALL change nothing on disk.
 
 #### Scenario: A duplicate name
-- **WHEN** the scope holds `plan` and the user tries to create another note named `plan`
+- **WHEN** a folder holds `plan` and the user tries to create another note named `plan` in it
 - **THEN** no file is created or replaced and the reason names the existing note
 
 #### Scenario: A path as a name
 - **WHEN** the user types `../outside` as a note's name
-- **THEN** the name is refused and no file is written outside the scope's folder
+- **THEN** the name is refused and no file is written outside the note's folder
+
+#### Scenario: A reserved folder name
+- **WHEN** the user tries to create a folder named `attachments` or `.hidden`
+- **THEN** the name is refused and no folder is created
 
 ### Requirement: A note opens as an editor tab of the current project
 Opening a note SHALL open it in the editor as a text tab in the focused editor group of the current project, with every editing feature a text file has. Opening a note that is already open in that project SHALL focus its tab. A note's tab SHALL be restored with the session of the project it was open in.
@@ -87,16 +80,20 @@ Opening a note SHALL open it in the editor as a text tab in the focused editor g
 - **THEN** once the note is written, B's tab shows the same text without asking
 
 ### Requirement: A note's tab and breadcrumb name the note, not its file
-A note's tab SHALL be titled with the note's name, without the `.md` suffix. When two open tabs would read the same, a note's tab SHALL be told apart by its section's label: the project's name, `General`, or for another project's note the label the `Other projects` section gives it; never by its folder's key. The note's breadcrumb SHALL read `Notes › <section> › <name>`, and its reading view's tab and breadcrumb SHALL read as the note's do. A note's tab and its reading view's tab SHALL carry the Notes mark, the rail's Notes glyph, in the tab's leading slot when the tab is wide enough to hold it; no other tab carries it, and a compare tab of a note keeps its Changes mark.
+A note's tab SHALL be titled with the note's name, without the `.md` suffix. When two open tabs would read the same, a note's tab SHALL be told apart by the name of its folder, or `Notes` for a note at the root. The note's breadcrumb SHALL read `Notes`, then each folder of its path, then its name, and its reading view's tab and breadcrumb SHALL read as the note's do. A note's tab and its reading view's tab SHALL carry the Notes mark, the rail's Notes glyph, in the tab's leading slot when the tab is wide enough to hold it; no other tab carries it, and a compare tab of a note keeps its Changes mark.
 
 #### Scenario: A file in the notes that is not a note
 - **WHEN** a file kept in the notes folder that is not a note, such as `attachments/empty.txt`, opens in a tab
 - **THEN** its tab keeps its file name, extension included: `empty.txt`
-- **AND** it saves and wraps as an ordinary file: it follows `editor.autosave` and `editor.wrap`, shows the unsaved dot, asks before closing unsaved and gets the save-time fixes; `notes.md.txt` and `old/x.md` in a scope's subfolder are such files
+- **AND** it saves and wraps as an ordinary file: it follows `editor.autosave` and `editor.wrap`, shows the unsaved dot, asks before closing unsaved and gets the save-time fixes; `notes.md.txt` is such a file
 
 #### Scenario: Two notes of one name
-- **WHEN** the project `taskflow`'s note `todo` and the General note `todo` are both open in `taskflow`
-- **THEN** their tabs read `todo — taskflow` and `todo — General`, and the General one's breadcrumb reads `Notes › General › todo`
+- **WHEN** `taskflow/todo` and `General/todo` are both open
+- **THEN** their tabs read `todo — taskflow` and `todo — General`, and the second one's breadcrumb reads `Notes › General › todo`
+
+#### Scenario: A nested note
+- **WHEN** `Work/Clients/acme` is open
+- **THEN** its breadcrumb reads `Notes › Work › Clients › acme`
 
 ### Requirement: A note wraps its words
 A note's tab SHALL open with word wrap on, whatever the editor's `editor.wrap` setting, and View > Word Wrap SHALL toggle wrap for that tab only.
@@ -128,15 +125,19 @@ When writing a note fails, the failure SHALL be reported once with its reason, t
 - **THEN** one notification names the note and the reason, the text stays in the tab with the dirty dot, and closing the tab asks before discarding
 
 ### Requirement: The quick note is one chord away
-The Quick Note command SHALL open the note named `notes` of the current project, creating it empty if the scope has none, and SHALL place the caret at the end of its text with the editor focused. Its default chord SHALL be `Ctrl+Shift+B` and SHALL work while a terminal has the keyboard. With no project open the command SHALL be unavailable and SHALL create no file, because an editor tab needs an open project.
+The Quick Note command SHALL open the note named `notes` at the root of the notes folder, creating it empty if there is none, and SHALL place the caret at the end of its text with the editor focused. It SHALL be the same note in every project. Its default chord SHALL be `Ctrl+Shift+B` and SHALL work while a terminal has the keyboard. With no project open the command SHALL be unavailable and SHALL create no file, because an editor tab needs an open project.
 
 #### Scenario: First use in a project
-- **WHEN** the user presses the chord in a project that has no notes
-- **THEN** the note `notes` is created in that project's scope and open, and typing appends to it
+- **WHEN** the user presses the chord and no root note `notes` exists
+- **THEN** `notes.md` is created at the root of the notes folder and open, and typing appends to it
+
+#### Scenario: The same note from another project
+- **WHEN** the user appends a line to the quick note in project A, switches to project B and presses the chord
+- **THEN** the note that opens ends with that line
 
 #### Scenario: From a terminal
 - **WHEN** a terminal pane has the keyboard and the user presses the chord
-- **THEN** the project's `notes` note is focused in the editor and the terminal's program receives no key
+- **THEN** the quick note is focused in the editor and the terminal's program receives no key
 
 #### Scenario: No project is open
 - **WHEN** the user presses the chord with no project open
@@ -147,18 +148,26 @@ The Quick Note command SHALL open the note named `notes` of the current project,
 - **THEN** that tab is focused with the caret after the last character and no second tab opens
 
 ### Requirement: Deleting a note moves it to the trash
-Deleting a note SHALL move its file to the desktop trash, close its tab in every open project without a prompt, remove it from the list, and say in one notification that the note was moved to the trash. A note that could not be moved to the trash SHALL stay where it is, with the reason reported and no other notification.
+Deleting a note SHALL move its file to the desktop trash, close its tab in every open project without a prompt, remove it from the list, and say in one notification that the note was moved to the trash. Before the file moves, a tab of the note whose text differs from its file SHALL be written to it, so that the copy in the trash holds what the tab showed. If that write fails, the note SHALL NOT be moved, and the failure SHALL be reported. A note that could not be moved to the trash SHALL stay where it is, with the reason reported and no other notification.
 
 #### Scenario: Delete an open note
 - **WHEN** the user deletes a note that is open in a tab
 - **THEN** the tab closes, the file is in the desktop trash and can be restored from it, the note is no longer listed, and one notification reads `Moved “plan” to the trash`
+
+#### Scenario: Delete a note straight after typing in it
+- **WHEN** the user types in `draft` and deletes it before the edits are saved
+- **THEN** the `draft.md` in the desktop trash holds the typed text
+
+#### Scenario: The typed text cannot be written
+- **WHEN** the user deletes a note with unsaved edits and writing them fails
+- **THEN** the file, its tab and its edits are unchanged, nothing is in the trash, and a notification gives the reason
 
 #### Scenario: The trash is unavailable
 - **WHEN** moving the note to the trash fails
 - **THEN** the file and its tab are unchanged and a notification gives the reason
 
 ### Requirement: Renaming a note renames its file
-Renaming a note SHALL rename its file within its scope, keep its text and its unwritten edits, and re-point every open tab of it. Links to the note in other notes SHALL NOT be rewritten.
+Renaming a note SHALL rename its file within its folder, keep its text and its unwritten edits, and re-point every open tab of it. Links to the note in other notes SHALL NOT be rewritten.
 
 #### Scenario: Rename an open note with unwritten edits
 - **WHEN** the user renames `plan` to `roadmap` straight after typing in it
@@ -176,16 +185,35 @@ A note SHALL NOT appear in the Files tree, in Quick Open's file list or in proje
 - **THEN** its tab shows no git mark and the Changes place does not list it
 
 ### Requirement: Notes cost nothing until they are used
-Until the Notes place is first shown or a note is first opened in a session, microide SHALL NOT read, watch or stat the notes folder and SHALL NOT allocate for notes. The one exception is the reminders record (see `note-reminders`): it SHALL be read once at startup, from the state directory and not the notes folder, and a note's file SHALL be read only to word a reminder that rings. With notes in use and nothing changing, a frame SHALL derive no damage from any notes surface, and no timer or wake SHALL exist on behalf of notes, except the one wall-clock alarm that exists only while a reminder is pending.
+Until the Notes place is first shown or a note is first opened in a session, microide SHALL NOT read, watch or stat the notes folder and SHALL NOT allocate for notes. The exceptions are: until the migration record says it is done, the notes folder SHALL be listed once at startup to move the old layout; the reminders folder (see `note-reminders`) SHALL be listed once at startup, and a note's file SHALL be read only to word a reminder that rings; and while `notes.sync_host` is set, sync (see `notes-sync`) SHALL run from startup off the window's thread. With notes in use and nothing changing, a frame SHALL derive no damage from any notes surface, and no timer or wake SHALL exist on behalf of notes, except the one wall-clock alarm that exists only while a reminder is pending and the hub link's own heartbeat while sync is on.
 
 #### Scenario: A project with many notes that are never opened
-- **WHEN** a project whose scope holds 500 notes is opened and the Notes place is never shown
-- **THEN** no directory of the notes folder is read and no watch is placed on it
+- **WHEN** the notes folder holds 500 notes, sync is off, a project is opened and the Notes place is never shown
+- **THEN** no notes folder is read and no watch is placed on one
 
 #### Scenario: Idle with the Notes place showing
 - **WHEN** the Notes place is showing, every note is written and no file changes
 - **THEN** a settled frame derives no damage and the process is not woken for notes
 
 #### Scenario: Notes with no reminder
-- **WHEN** microide starts with notes but an empty reminders record
-- **THEN** the record is read once, and no alarm thread or timer exists
+- **WHEN** microide starts with notes, no reminder and sync off
+- **THEN** the reminders folder is listed once, and no alarm thread, timer or connection exists
+
+#### Scenario: A collapsed folder
+- **WHEN** the Notes place is shown with the folder `Archive` of 2 000 notes collapsed
+- **THEN** `Archive`'s contents are not read
+
+### Requirement: The notes folder is one tree the user owns
+Under the notes folder, every folder whose name does not start with a dot and is not `attachments` SHALL be a notes folder, to any depth, and SHALL hold notes and notes folders. Notes MAY sit at the root. microide SHALL give no folder a meaning of its own: no folder belongs to a project, and none is created except by the user or by a sync. Folders an earlier build left, such as `general` and `projects`, are notes folders like any other and SHALL be neither moved, renamed nor rewritten.
+
+#### Scenario: A nested folder
+- **WHEN** the user creates the folder `Work`, the folder `Clients` inside it and the note `acme` inside that
+- **THEN** `Work/Clients/acme.md` exists under the notes folder
+
+#### Scenario: The same notes in every project
+- **WHEN** the user creates `Work/plan` while project A is current and then switches to project B
+- **THEN** `Work/plan` is listed and opens in B as it did in A
+
+#### Scenario: Folders an earlier build left
+- **WHEN** the notes folder holds `general/ideas.md` and `projects/taskflow-16cda35a3934521a/plan.md` from a build before folders
+- **THEN** the Notes place lists the top-level folders `general` and `projects`, both notes keep their bytes and paths through a start and a sync, and a linked machine receives them under the same paths

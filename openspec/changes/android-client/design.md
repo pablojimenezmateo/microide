@@ -262,8 +262,27 @@ list. With the setting off no link and no service exist.
   delete hold (shown in the app with Keep Them and Delete Them).
 - **The seams a phone answers differently.** The trash is an in-app folder with
   the original path and date, shown as Recently deleted and emptied after 30
-  days. The machine id is a random id made at install. The machine name is the
-  device's name, editable.
+  days, when the notes open. A restored note brings back the deleted attachments
+  it links and never replaces another: a taken name gets a number. The folder
+  has the desktop trash's layout (`files/`, `info/`), so one mover
+  writes both; the caller names the folder (`NotesSyncLink::Config::trash`). The
+  machine name is the device's name, editable. The phone has no machine id: the
+  id only tells a machine that it is itself the hub, which a phone never is.
+- **The connection.** `NotesSyncLink` holds a `NotesHubConnection`: connect,
+  disconnect, the client connection, and four states (connecting, ready, needs
+  the user, offline). The desktop makes it over `RemoteHostSession`, the phone
+  over `RemoteStreamLink`. The engine, the notes policy, the hub record, the
+  push delay, the holds and the lock are in `NotesSyncLink`, once.
+- **On the screen.** The phone's notes open without a hub, a key or a network;
+  the link is attached to them at start, without an unlock, and again when a
+  host is saved or removed, since either can change the hub. One wake pipe tells
+  the app that the sync's state or the files changed. The list's first line is
+  the sync's state and opens its page. The wording follows the desktop's; a note
+  kept twice is listed until the user has seen it.
+- **Changes.** `NoteChanges` holds the steps the desktop and the phone share:
+  the name refusals, what a move or a delete tells the link, the search over the
+  tree. A delete moves the note, and the attachments only it used, to Recently
+  deleted.
 - **When.** On opening the app, after an edit settles, on pull-to-refresh, live
   while the app is open (the hub's watch), and about hourly while closed through
   WorkManager on any network. An attachment over 5 MB waits for Wi-Fi in the
@@ -272,9 +291,14 @@ list. With the setting off no link and no service exist.
   newest first), a filter over the whole tree. A note opens rendered; task
   checkboxes can be ticked there. Edit shows the text with a small toolbar; it
   saves when typing pauses and when the editor is left.
+  A save names the text the edit began from, so a pull in between is merged; a
+  clash leaves the pulled text in the note and the phone's in a conflict copy,
+  named as sync names one.
 - **Capture.** A share target appends text, a link or an image to the quick note
   or a chosen note. Camera and gallery pictures are stored as attachments by
-  `NotesLibrary`.
+  `NotesLibrary`, and the editor puts their link at the cursor. Android's picture
+  picker and camera app do the work, so the app asks for no permission. Only
+  `content:` addresses are read, so a share cannot name the app's own files.
 
 ### D8. Reminders
 

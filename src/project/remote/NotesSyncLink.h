@@ -22,7 +22,7 @@
 #include "project/remote/MirrorStore.h"
 #include "project/remote/MirrorSyncEngine.h"
 #include "project/remote/MirrorWriteGate.h"
-#include "project/remote/RemoteHostSession.h"
+#include "project/remote/NotesHubConnection.h"
 #include "project/remote/RemoteWorkspace.h"
 
 namespace microide::platform {
@@ -89,8 +89,10 @@ class NotesSyncLink {
   };
 
   struct Config {
-    RemoteHostSession::Config session;
+    std::string host;
+    NotesHubConnector connect_hub;
     std::filesystem::path notes;
+    std::filesystem::path trash;
     std::string machine_name;
     std::function<std::string()> machine_id;
     std::chrono::milliseconds push_delay{5000};
@@ -126,7 +128,7 @@ class NotesSyncLink {
 
   [[nodiscard]] Status status() const;
   [[nodiscard]] std::optional<bool> HubLists(std::string_view path) const;
-  [[nodiscard]] const std::string& host() const { return host_; }
+  [[nodiscard]] const std::string& host() const { return config_.host; }
   [[nodiscard]] const std::filesystem::path& notes() const { return config_.notes; }
 
  private:
@@ -142,8 +144,8 @@ class NotesSyncLink {
    public:
     explicit Gate(NotesSyncLink& link) : link_(link) {}
     [[nodiscard]] Result WriteText(const std::filesystem::path& path, std::string_view text,
-                                   Signature signature = Signature::Skip,
-                                   util::WriteTarget target = util::WriteTarget::Replace) override;
+                                   const WriteExpectation& expect,
+                                   Signature signature = Signature::Skip) override;
     [[nodiscard]] TreeResult ApplyTreeOps(std::span<const TreeOp> ops) override;
     void DisposeStaged(std::span<const std::filesystem::path> staged) override;
 
@@ -151,7 +153,7 @@ class NotesSyncLink {
     NotesSyncLink& link_;
   };
 
-  void OnSessionStatus(const RemoteHostSession::Status& status);
+  void OnHubStatus(const NotesHubConnection::Status& status);
   void ConnectUnlessHeld();
   [[nodiscard]] std::shared_ptr<Engine> OpenFor(const NamedRoot& hub);
   std::shared_ptr<Engine> EngineFor(const NamedRoot& hub, std::string* error);
@@ -175,11 +177,10 @@ class NotesSyncLink {
   std::string own_machine_id_;
   Config config_;
   Callbacks callbacks_;
-  std::string host_;
   std::optional<MirrorLock> sync_lock_;
   std::unique_ptr<platform::OpenFileWatcher> sync_lock_watch_;
   Gate gate_{*this};
-  std::unique_ptr<RemoteHostSession> session_;
+  std::unique_ptr<NotesHubConnection> hub_;
   std::unique_ptr<RemoteWorkspace> workspace_;
 
   std::mutex opening_;
@@ -191,8 +192,8 @@ class NotesSyncLink {
   enum class Connecting : std::uint8_t { NotYet, Allowed, Retired };
   Connecting connecting_ = Connecting::NotYet;
   std::shared_ptr<Departure> departure_ = std::make_shared<Departure>();
-  RemoteHostSession::State session_state_ = RemoteHostSession::State::Disconnected;
-  std::string session_error_;
+  NotesHubConnection::State hub_state_ = NotesHubConnection::State::Connecting;
+  std::string hub_reason_;
   std::uint64_t listing_failures_seen_ = 0;
   std::string other_hub_set_aside_;
   PushDebounce debounce_;

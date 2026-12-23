@@ -1,6 +1,7 @@
 #include <memory>
 
 #include "platform/HostPlatform.h"
+#include "platform/Trash.h"
 #include "platform/AppDirectories.h"
 #include "platform/HostIntegration.h"
 #include "platform/WallClockAlarm.h"
@@ -749,8 +750,10 @@ void WorkspaceShell::Bootstrapper::WireNotesSync() const {
         }
         RemoteHostService& hosts = shell->MakeRemoteHostService();
         return Link::Config{
-            .session = hosts.SessionConfig(hub),
+            .host = hub.Display(),
+            .connect_hub = project::remote::NotesHubOverHostSession(hosts.SessionConfig(hub)),
             .notes = std::move(notes),
+            .trash = platform::SystemTrashFolder(),
             .machine_name = hosts.MachineName(),
             .machine_id = [] { return platform::MachineId(); }};
       },

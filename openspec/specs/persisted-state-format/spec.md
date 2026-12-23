@@ -355,13 +355,20 @@ A compare tab's session record SHALL carry, under a tag of its own, the kind of 
 - **WHEN** a session saved by a build that does not write the review kind is restored
 - **THEN** its compare tabs SHALL restore as diffs no review opened, and every other field SHALL restore as before
 
-### Requirement: Note reminders persist in one user-level record
-Note reminders SHALL be stored in one record of the structured format, `<state>/microide/reminders` (`$XDG_STATE_HOME`), not in any project's state and not in the notes folder. Each entry SHALL name its note by its path relative to the notes root, and SHALL carry its due time in seconds since the epoch (0 once a one-shot has rung), its weekly repeat (a weekday mask and a minute of the day) when it has one, and whether it rang unseen. The reader SHALL drop, one by one, an entry whose note path is absolute or has a `.` or `..` component, whose due time is negative, whose repeat is invalid or has no due time, that has neither a due time nor an unseen ring, or that repeats a note already read; it SHALL keep at most 256 entries. The whole table SHALL be rewritten on every change. Two microide processes SHALL each work from the table they read at startup, and the last one to write SHALL win.
-
-#### Scenario: A hand-edited record with a bad entry
-- **WHEN** the record holds a valid reminder for `general/ideas.md` and one for `../escape.md`
-- **THEN** `general/ideas.md`'s reminder is restored and the other is dropped
+### Requirement: A note reminder is one record file in the notes folder
+A note's reminder SHALL be one record of the structured format, stored at `.reminders/<the note's path relative to the notes folder>` under the notes folder. It SHALL carry the due time in seconds since the epoch (0 once a one-shot has rung), the weekly repeat (a weekday mask and a minute of the day) when there is one, whether it rang unseen, and the wall-clock time it was last changed.
 
 #### Scenario: A rung reminder across a restart
 - **WHEN** a one-shot reminder rang and the app quits before it is seen
-- **THEN** the record holds it with due time 0 and unseen, and the next start shows its dot without ringing again
+- **THEN** its file holds due time 0 and unseen, and the next start shows its dot without ringing again
+
+### Requirement: Reminder files are read one by one as untrusted
+The reader SHALL ignore, file by file, a reminder record that is truncated or malformed, that lacks its due time or its change time, whose due time is negative, or whose repeat is invalid, without affecting any other. It SHALL read at most 256 reminder files, and SHALL remove a reminder file whose note does not exist: at start, or, while notes are synced, at that start's first completed sync, so that a reminder pulled before its note is not removed.
+
+#### Scenario: A damaged reminder file
+- **WHEN** `.reminders/General/ideas.md` is valid and `.reminders/General/todo.md` is truncated
+- **THEN** the reminder of `ideas` is restored, `todo` has none, and no other reminder is affected
+
+#### Scenario: A reminder whose note is gone
+- **WHEN** a reminder file names a note another program deleted
+- **THEN** the file is removed at the next start (with sync on, once that start has synced) and nothing rings

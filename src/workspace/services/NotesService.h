@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -69,6 +70,9 @@ class NotesService {
         list_note_tree;
     std::function<std::vector<std::string>(const std::filesystem::path& notes_root)> list_folder_tree;
     std::function<bool(const std::filesystem::path& note, std::string& text)> read_note;
+    std::function<bool(const std::filesystem::path& notes_root, std::string_view relative, std::string_view text,
+                       std::chrono::system_clock::time_point replaced)>
+        keep_version;
   };
   [[nodiscard]] static Io LocalIo();
 

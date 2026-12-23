@@ -87,12 +87,12 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 ## 5. Notes (after desktop notes sync has landed)
 
 - [ ] 5.1 Storage and the phone's seams: Recently deleted, machine id, machine name
-- [ ] 5.2 Sync over a background-scope link; status line; the mass delete hold; conflict copies
-- [ ] 5.3 The tree, the filter, folders (new, rename, move, delete)
-- [ ] 5.4 The rendered view, tickable checkboxes, images from attachments
-- [ ] 5.5 The editor, its toolbar, saving on pause and on leaving
-- [ ] 5.6 Recently deleted: list, restore, 30-day removal
-- [ ] 5.7 Share target; camera and gallery attachments
+- [x] 5.2 Sync over a background-scope link; status line; the mass delete hold; conflict copies
+- [x] 5.3 The tree, the filter, folders (new, rename, move, delete)
+- [x] 5.4 The rendered view, tickable checkboxes, images from attachments
+- [x] 5.5 The editor, its toolbar, saving on pause and on leaving
+- [x] 5.6 Recently deleted: list, restore, 30-day removal
+- [x] 5.7 Share target; camera and gallery attachments
 - [ ] 5.8 Periodic background sync; the 5 MB Wi-Fi rule
 - [ ] 5.9 QA flows with a PC client and the phone on one hub: both edit, merge, conflict copy, delete both ways, offline edits
 

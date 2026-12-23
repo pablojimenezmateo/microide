@@ -33,9 +33,6 @@ struct MarkdownImageScan {
 using MarkdownKnownImages = std::unordered_map<std::uint64_t, MarkdownImageSize>;
 
 std::optional<MarkdownImageSize> PngDimensions(std::span<const std::byte> head);
-std::optional<std::filesystem::path> ResolveMarkdownImagePath(std::string_view destination,
-                                                              const std::filesystem::path& document,
-                                                              const std::filesystem::path& tree);
 MarkdownImageScan ScanMarkdownImages(const MarkdownDocument& doc, const std::filesystem::path& document,
                                      const MarkdownScope& scope, const MarkdownKnownImages& known);
 

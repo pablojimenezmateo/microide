@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <deque>
 #include <map>
 #include <memory>
@@ -24,6 +25,7 @@
 #include "project/remote/HostRemovals.h"
 #include "project/remote/HostUnreadablePaths.h"
 #include "project/remote/MirrorObjects.h"
+#include "project/remote/MirrorLock.h"
 #include "project/remote/MirrorPullSchedule.h"
 #include "project/remote/MirrorStore.h"
 #include "project/remote/RecentlyDeleted.h"
@@ -51,6 +53,7 @@ class MirrorSyncEngine {
     std::function<Settlement(const ConflictSides& sides)> settle_conflict;
     std::function<std::string(std::string_view path, int attempt)> name_conflict_copy;
     std::function<bool(std::string_view path)> trash_pulled_delete;
+    std::filesystem::path trash;
     bool follow_host_renames = false;
     bool unreadable_state_relinks = false;
     std::function<void(std::string_view path, const std::filesystem::path& file)> before_replace;
@@ -121,7 +124,7 @@ class MirrorSyncEngine {
   MirrorSyncEngine(const MirrorSyncEngine&) = delete;
   MirrorSyncEngine& operator=(const MirrorSyncEngine&) = delete;
 
-  void LoadStore();
+  void LoadStore(MirrorHandover previous = {});
   bool loading() const { return loading_.load(std::memory_order_acquire); }
   void RequestSync();
   void RescanLocalAndSync();
@@ -176,7 +179,7 @@ class MirrorSyncEngine {
   static constexpr std::chrono::milliseconds kPendingInterval{500};
   void Flush();
   bool FlushFor(std::chrono::milliseconds limit);
-  void PersistNow();
+  [[nodiscard]] std::future<void> PersistNow();
 
  private:
   struct Plan {

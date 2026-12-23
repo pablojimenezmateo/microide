@@ -272,6 +272,17 @@ FileSignature SignatureForKnownContent(const std::filesystem::path& path,
   return signature;
 }
 
+bool DiskHoldsSeenContent(const std::filesystem::path& path, const FileSignature& current, const FileSignature& seen) {
+  if (current.SameContentAs(seen)) {
+    return true;
+  }
+  if (!current.ContentCouldConfirm(seen)) {
+    return current.SameStatAs(seen);
+  }
+  const std::optional<std::string> bytes = ReadTextFile(path);
+  return bytes.has_value() && QuickContentHash(*bytes) == seen.content_hash;
+}
+
 FileSignature StatFileSignature(const std::filesystem::path& path) {
   FileSignature signature;
   if (path.empty()) {

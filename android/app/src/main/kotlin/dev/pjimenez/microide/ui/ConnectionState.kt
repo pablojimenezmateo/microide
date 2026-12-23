@@ -13,7 +13,7 @@ import java.time.format.DateTimeFormatter
 
 private val clock = DateTimeFormatter.ofPattern("HH:mm:ss")
 
-private fun sentence(text: String): String = if (text.endsWith('.')) text else "$text."
+internal fun sentence(text: String): String = if (text.endsWith('.')) text else "$text."
 
 private fun at(millis: Long): String = clock.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
 
