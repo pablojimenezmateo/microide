@@ -20,11 +20,14 @@
 #include <vector>
 
 #include "mobile/MobileBridge.h"
+#include "mobile/RecordedTerminalHost.h"
 #include "mobile/TerminalFrameLayout.h"
+#include "mobile/TerminalOnlyLauncher.h"
 #include "mobile/TerminalScreen.h"
 #include "mobile/Utf16.h"
 #include "perf/AllocationCounter.h"
 #include "support/PhoneScreenModel.h"
+#include "terminal/TerminalHostChannel.h"
 #include "util/AnsiPalette.h"
 #include "util/FontStyle.h"
 #include "util/StringUtil.h"
@@ -425,6 +428,65 @@ void TestReadingScrollbackStaysOnItsLinesAsOutputArrives() {
   ::close(output);
 }
 
+class DeafToResizes final : public terminal::TerminalHostChannel {
+ public:
+  explicit DeafToResizes(std::shared_ptr<terminal::TerminalHostChannel> host) : host_(std::move(host)) {}
+  void Send(const terminal::TerminalInputEvent& event) override { host_->Send(event); }
+  void Resize(std::size_t, std::size_t) override {}
+  void Leave(terminal::HostLeave how) override { host_->Leave(how); }
+  terminal::HostIdentity identity() const override { return host_->identity(); }
+
+ private:
+  std::shared_ptr<terminal::TerminalHostChannel> host_;
+};
+
+class HostThatNeverAnswersAResize final : public mobile::TerminalOnlyLauncher {
+ public:
+  explicit HostThatNeverAnswersAResize(const std::filesystem::path& recording)
+      : host_(recording, "/bin/sh", "exec cat", kPrefetchLines) {}
+  bool Ready() const override { return true; }
+  std::string_view description() const override { return "deaf"; }
+  std::shared_ptr<terminal::TerminalHostChannel> OpenTerminal(const OpenRequest& request,
+                                                              terminal::TerminalSession& session,
+                                                              std::string* error) const override {
+    return std::make_shared<DeafToResizes>(host_.OpenTerminal(request, session, error));
+  }
+
+ private:
+  mobile::RecordedTerminalHost host_;
+};
+
+void FrameInto(mobile::TerminalScreen& screen, Model& model) {
+  if (screen.Frame()) {
+    Apply(screen.ops().data(), reinterpret_cast<const unsigned short*>(screen.text().data()), model);
+  }
+}
+
+void TestAViewThatGrowsWhileReadingHistoryIsFilled() {
+  TemporaryDirectory dir;
+  WriteFile(dir.path() / "session.rec", NumberedLines(200));
+  const HostThatNeverAnswersAResize host(dir.path() / "session.rec");
+  mobile::TerminalScreen screen(kRows, kColumns);
+  Expect(screen.Open(host, {}), "the terminal opens");
+  Model model;
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (!model.AnyRowContains("line 200") && std::chrono::steady_clock::now() < deadline) {
+    pollfd wake{.fd = screen.wake_fd(), .events = POLLIN, .revents = 0};
+    ::poll(&wake, 1, 50);
+    FrameInto(screen, model);
+  }
+  Expect(model.AnyRowContains("line 200"), "the last line arrives");
+  screen.Scroll(100);
+  FrameInto(screen, model);
+  const std::string top = model.RowText(0);
+  screen.Resize(kRows * 2, kColumns);
+  FrameInto(screen, model);
+  Expect(model.RowText(0) == top, "the view stays on [" + top + "], not [" + model.RowText(0) + "]");
+  for (int row = 0; row < kRows * 2; ++row) {
+    Expect(model.RowText(row).starts_with("line "), "row " + std::to_string(row) + " of the taller view is filled");
+  }
+}
+
 void TestSelectionAndLinks() {
   TemporaryDirectory dir;
   const Terminal terminal = OpenRecording(
@@ -514,6 +576,8 @@ void RegisterMobileTerminalTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileTerminal/ScrollbackPagesOlderLinesFromTheHost", TestScrollbackPagesOlderLinesFromTheHost);
   AddTest(tests, "MobileTerminal/ReadingScrollbackStaysOnItsLinesAsOutputArrives",
           TestReadingScrollbackStaysOnItsLinesAsOutputArrives);
+  AddTest(tests, "MobileTerminal/AViewThatGrowsWhileReadingHistoryIsFilled",
+          TestAViewThatGrowsWhileReadingHistoryIsFilled);
   AddTest(tests, "MobileTerminal/SelectionAndLinks", TestSelectionAndLinks);
 #if MICROIDE_PERF_HARNESS_BUILD
   AddTest(tests, "MobileTerminal/TheFramePathAllocatesNothing", TestTheFramePathAllocatesNothing);

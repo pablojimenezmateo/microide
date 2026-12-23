@@ -152,6 +152,7 @@ void TerminalScreen::Resize(std::size_t rows, std::size_t columns) {
   ops_.assign(frame::OpsCapacity(rows, columns), 0);
   text_.assign(frame::TextCapacity(rows, columns), 0);
   blank_line_.cells.assign(columns, terminal::TerminalCell{});
+  snapshot_.generation = 0;
   every_row_ = true;
 }
 
