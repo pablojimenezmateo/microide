@@ -105,6 +105,7 @@ TabEntry CompareTabFromLoad(const std::filesystem::path& path, const CompareTabS
   compare_tab.left_content = std::move(loaded.left);
   compare_tab.right_viewport = std::move(loaded.right);
   compare_tab.model = std::move(loaded.model);
+  compare_tab.census = std::move(loaded.census);
   MarkCompareModelBuilt(compare_tab, loaded.built_options, loaded.left_line_count);
   compare_tab.selected_row =
       compare_tab.model.rows.empty() ? 0 : std::min(previous.selected_row, compare_tab.model.rows.size() - 1);

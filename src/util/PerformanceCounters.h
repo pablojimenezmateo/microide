@@ -100,6 +100,7 @@ namespace microide::util {
   X(EditorTabDerivedCacheUndoBytes, "editor.tab_derived_cache_undo_bytes")                       \
   X(EditorTabDerivedCacheFoldBytes, "editor.tab_derived_cache_fold_bytes")                       \
   X(EditorTabDerivedCacheTabs, "editor.tab_derived_cache_tabs")                                  \
+  X(CompareCensusBytes, "compare.census_bytes")                                                  \
   X(EditorLineMaterializations, "editor.line_materializations")                                  \
   X(EditorLineMaterializedBytes, "editor.line_materialized_bytes")                               \
   X(EditorLineWidthFullMeasures, "editor.line_width_full_measures")                              \

@@ -14,6 +14,8 @@
 #include "workspace/render/CompareMergeRender.h"
 #include "workspace/render/DiffDividerGeometry.h"
 #include "render/TextRenderer.h"
+#include "workspace/coordinators/WorkspaceDiffTabCoordinator.h"
+#include "workspace/git/CompareTabLoad.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
@@ -57,6 +59,57 @@ std::array<SDL_FRect, 2> MergeDividerRectsOf(microide::workspace::WorkspaceShell
 
 
 #endif
+
+void TestAComparisonReadyOnAWorkerIsNotCountedAgainOnTheMainThread() {
+  TemporaryDirectory temp;
+  const std::filesystem::path file = temp.path() / "right.txt";
+  WriteFile(file, "one\ntwo\nthree\n");
+  workspace::ProjectWorkspaceState state;
+  state.root = temp.path();
+  std::optional<workspace::CompareTabLoadRequest> load;
+  std::shared_ptr<workspace::CompareModelBuild> build;
+  workspace::DiffTabCoordinator::Operations operations;
+  operations.request_frame = [] {};
+  operations.refresh_compare_tab_derived_state = [](workspace::CompareTabState& tab) {
+    workspace::ApplyCompareTabReviewMetadata(tab, {});
+  };
+  operations.begin_compare_tab_load = [&](workspace::CompareTabLoadRequest request) -> std::uint64_t {
+    load = std::move(request);
+    return 7;
+  };
+  operations.begin_compare_model_build = [&](std::shared_ptr<workspace::CompareModelBuild> begun) -> std::uint64_t {
+    build = std::move(begun);
+    return 8;
+  };
+  workspace::DiffTabCoordinator diff_tabs(state, std::move(operations));
+  workspace::CompareTabState opened;
+  opened.path = file;
+  opened.commit_hash = "HEAD";
+  opened.right_ref = "WORKTREE";
+  state.focused_group().open_tabs.push_back(workspace::MakeCompareStandIn(std::move(opened)));
+  workspace::CompareTabState& compare = *state.focused_group().open_tabs.back().compare;
+  const auto counted = [] { return util::ReadPerformanceCounter(util::PerfCounterId::CompareCensusBytes); };
+
+  Expect(diff_tabs.StartPendingCompareLoad(compare) && load.has_value(), "the comparison is read on a worker");
+  load->left_held = compare::MakeCompareText("one\n2\nthree\n");
+  workspace::CompareTabLoadResult loaded;
+  workspace::RunCompareTabLoad(*load, loaded);
+  const std::uint64_t before_load = counted();
+  diff_tabs.ApplyCompareTabLoad(7, false, true, loaded);
+  Expect(!compare.load_pending && compare.model.hunks.size() == 1, "the comparison is shown");
+  Expect(counted() == before_load, "showing it counts no byte of its texts");
+
+  compare.right_viewport.InsertText("zero ");
+  Expect(diff_tabs.StartCompareModelBuild(compare) && build != nullptr, "an edit compares again on a worker");
+  const std::uint64_t before_build = counted();
+  workspace::RunCompareModelBuild(*build);
+  const std::uint64_t after_build = counted();
+  Expect(after_build - before_build == 5, "the worker counts the typed bytes only: " +
+                                              std::to_string(after_build - before_build));
+  diff_tabs.ApplyCompareModelBuild(8, *build);
+  Expect(compare.model.right_source->starts_with("zero one"), "the new comparison is shown");
+  Expect(counted() == after_build, "and showing it counts nothing");
+}
 
 bool SettleComparePicker(WorkspaceShell& shell) {
   return WaitUntil(
@@ -3992,6 +4045,8 @@ void TestWorkspaceShellCompareMultiCaretIsPainted() {
 }
 
 void RegisterWorkspaceShellCompareTests(std::vector<TestCase>& tests) {
+AddTest(tests, "WorkspaceShell/AComparisonReadyOnAWorkerIsNotCountedAgainOnTheMainThread",
+        TestAComparisonReadyOnAWorkerIsNotCountedAgainOnTheMainThread);
   AddTest(tests, "WorkspaceShell/CompareCollapsedBarButtonsStayInsideANarrowRow",
           TestCompareCollapsedBarButtonsStayInsideANarrowRow);
   AddTest(tests, "WorkspaceShell/CompareCollapsedBarButtonsStayInsideTheirRow",

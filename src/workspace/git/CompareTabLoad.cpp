@@ -19,6 +19,7 @@ void RunCompareModelBuild(CompareModelBuild& build) {
   build.left_line_count = CountCompareTextLines(*build.left);
   compare::BuildCompareModelInto(build.model, build.left, compare::MakeCompareText(std::move(build.right)),
                                  build.options);
+  build.census.Follow(build.left, build.model.right_source);
 }
 
 TabEntry MakeCompareStandIn(CompareTabState state) {
@@ -172,6 +173,7 @@ void RunCompareTabLoad(const CompareTabLoadRequest& request, CompareTabLoadResul
       result.model, result.left,
       compare::MakeCompareText(result.right.SerializeDocumentText(result.right.line_ending())),
       result.built_options);
+  result.census.Follow(result.left, result.model.right_source);
   result.model_built = true;
 }
 

@@ -45,6 +45,7 @@ struct CompareTabLoadResult {
   compare::CompareModel model;
   compare::CompareBuildOptions built_options;
   std::size_t left_line_count = 0;
+  compare::CompareByteCensus census;
   std::optional<ReviewFileList> review_files;
   std::string review_error;
 };
@@ -73,6 +74,7 @@ struct CompareModelBuild {
   compare::CompareBuildOptions options;
   compare::CompareModel model;
   std::size_t left_line_count = 0;
+  compare::CompareByteCensus census;
 };
 
 void RunCompareModelBuild(CompareModelBuild& build);

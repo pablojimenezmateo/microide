@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <string>
 
+#include "util/PerformanceCounters.h"
 #include "util/StringUtil.h"
 
 namespace microide::compare {
@@ -77,6 +78,7 @@ bool LineEndingOnlyChange(std::string_view left, std::string_view right) {
 }
 
 TextByteCensus CensusOfBytes(std::string_view text) {
+  util::AddPerformanceCounter(util::PerfCounterId::CompareCensusBytes, text.size());
   TextByteCensus census{.bytes = text.size()};
   for (const unsigned char byte : text) {
     census.control += IsControlByte(byte) ? 1 : 0;
@@ -91,6 +93,17 @@ TextByteCensus CensusAfterEdit(const TextByteCensus& before, std::string_view ol
   const std::string_view removed = old_text.substr(prefix, old_text.size() - prefix - suffix);
   const std::string_view inserted = new_text.substr(prefix, new_text.size() - prefix - suffix);
   return Plus(Minus(before, CensusOfBytes(removed)), CensusOfBytes(inserted));
+}
+
+void CompareByteCensus::Follow(const CompareTextBuffer& left_text, const CompareTextBuffer& right_text) {
+  if (left_source != left_text) {
+    left = CensusOfBytes(*left_text);
+    left_source = left_text;
+  }
+  if (right_source != right_text) {
+    right = right_source != nullptr ? CensusAfterEdit(right, *right_source, *right_text) : CensusOfBytes(*right_text);
+    right_source = right_text;
+  }
 }
 
 CompareSemanticFileMetadata InferCompareSemanticFileMetadata(

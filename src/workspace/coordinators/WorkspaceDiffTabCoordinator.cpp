@@ -529,6 +529,7 @@ bool DiffTabCoordinator::StartCompareModelBuild(CompareTabState& compare_tab) {
   build->right = compare_tab.right_viewport.SerializeDocumentText(build->right_line_ending);
   build->right_content_revision = revision;
   build->options = compare_tab.build_options;
+  build->census = compare_tab.census;
   const std::uint64_t id = operations_.begin_compare_model_build(std::move(build));
   if (id == 0) {
     compare_tab.pending_build.Disarm();
@@ -549,6 +550,7 @@ void DiffTabCoordinator::ApplyCompareModelBuild(const std::uint64_t id, CompareM
       CompareTabState& compare = *tab.compare;
       compare.pending_build.Disarm();
       compare.model = std::move(build.model);
+      compare.census = std::move(build.census);
       MarkCompareModelBuilt(compare, build.options, build.left_line_count);
       compare.derived_right_content_revision = build.right_content_revision;
       compare.derived_right_line_ending = build.right_line_ending;
@@ -642,6 +644,7 @@ void DiffTabCoordinator::ApplyCompareTabLoad(const std::uint64_t id, const bool 
         compare.right_viewport = std::move(result.right);
         util::InvokeIfSet(operations_.apply_editor_preferences, compare.right_viewport);
         compare.model = std::move(result.model);
+        compare.census = std::move(result.census);
         MarkCompareModelBuilt(compare, result.built_options, result.left_line_count);
       }
       if (result.review_files.has_value()) {

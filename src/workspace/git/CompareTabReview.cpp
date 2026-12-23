@@ -102,25 +102,6 @@ std::size_t GitEntrySignature(const std::optional<project::GitRepositoryEntry>& 
 
 }
 
-namespace {
-
-void RefreshByteCensus(CompareTabState& compare_tab) {
-  if (compare_tab.census_left_source != compare_tab.left_content) {
-    compare_tab.left_census = compare::CensusOfBytes(*compare_tab.left_content);
-    compare_tab.census_left_source = compare_tab.left_content;
-  }
-  const compare::CompareTextBuffer& right = compare_tab.model.right_source;
-  if (compare_tab.census_right_source != right) {
-    compare_tab.right_census =
-        compare_tab.census_right_source != nullptr
-            ? compare::CensusAfterEdit(compare_tab.right_census, *compare_tab.census_right_source, *right)
-            : compare::CensusOfBytes(*right);
-    compare_tab.census_right_source = right;
-  }
-}
-
-}
-
 void ApplyCompareTabReviewMetadata(CompareTabState& compare_tab,
                                    const CompareTabReviewRefreshInput& input) {
   const std::size_t git_entry_signature = GitEntrySignature(input.git_entry);
@@ -137,13 +118,13 @@ void ApplyCompareTabReviewMetadata(CompareTabState& compare_tab,
     if (!semantic_inputs_changed) {
       return;
     }
-    RefreshByteCensus(compare_tab);
+    compare_tab.census.Follow(compare_tab.left_content, compare_tab.model.right_source);
     compare::CompareSemanticMetadataInput plain_semantic_input{
         .path = compare_tab.path,
         .left_content = *compare_tab.left_content,
         .right_content = *compare_tab.model.right_source,
-        .left_census = compare_tab.left_census,
-        .right_census = compare_tab.right_census,
+        .left_census = compare_tab.census.left,
+        .right_census = compare_tab.census.right,
         .git_entry = std::nullopt,
         .old_path = {},
     };
@@ -162,13 +143,13 @@ void ApplyCompareTabReviewMetadata(CompareTabState& compare_tab,
   if (!semantic_inputs_changed) {
     return;
   }
-  RefreshByteCensus(compare_tab);
+  compare_tab.census.Follow(compare_tab.left_content, compare_tab.model.right_source);
   compare::CompareSemanticMetadataInput semantic_input{
       .path = compare_tab.path,
       .left_content = *compare_tab.left_content,
       .right_content = *compare_tab.model.right_source,
-      .left_census = compare_tab.left_census,
-      .right_census = compare_tab.right_census,
+      .left_census = compare_tab.census.left,
+      .right_census = compare_tab.census.right,
       .git_entry = input.git_entry,
       .old_path = {},
   };

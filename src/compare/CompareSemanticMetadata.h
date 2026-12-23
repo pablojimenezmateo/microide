@@ -5,6 +5,7 @@
 #include <optional>
 #include <string_view>
 
+#include "compare/CompareModel.h"
 #include "compare/CompareReviewTypes.h"
 #include "project/GitRepositoryState.h"
 
@@ -20,6 +21,15 @@ struct TextByteCensus {
 
 TextByteCensus CensusOfBytes(std::string_view text);
 TextByteCensus CensusAfterEdit(const TextByteCensus& before, std::string_view old_text, std::string_view new_text);
+
+struct CompareByteCensus {
+  CompareTextBuffer left_source;
+  TextByteCensus left;
+  CompareTextBuffer right_source;
+  TextByteCensus right;
+
+  void Follow(const CompareTextBuffer& left_text, const CompareTextBuffer& right_text);
+};
 
 struct CompareSemanticMetadataInput {
   std::filesystem::path path;
