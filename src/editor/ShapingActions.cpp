@@ -487,32 +487,29 @@ void RestoreCaretsAfterLineTransform(TextViewport& viewport,
 void RestoreCaretsAfterLineMove(TextViewport& viewport,
                                 const LineMoveCaretSnapshot& snapshot,
                                 std::span<const LineRange> moved,
-                                std::ptrdiff_t delta) {
-  const auto shift = [&](std::size_t line) -> std::size_t {
-    if (RegionContaining(moved, line) == nullptr) return line;
-    const std::ptrdiff_t shifted = static_cast<std::ptrdiff_t>(line) + delta;
-    return shifted < 0 ? 0 : static_cast<std::size_t>(shifted);
+                                std::span<const LineRange> passed,
+                                bool downward) {
+  const auto shift_with = [&](const LineRange* region, std::size_t line) -> std::size_t {
+    if (region == nullptr) return line;
+    const std::size_t distance = passed[static_cast<std::size_t>(region - moved.data())].line_count();
+    return downward ? line + distance : line - std::min(line, distance);
   };
-
-  const auto shift_boundary = [&](std::size_t line) -> std::size_t {
-    if (RegionContaining(moved, line, true) == nullptr) return line;
-    const std::ptrdiff_t shifted = static_cast<std::ptrdiff_t>(line) + delta;
-    return shifted < 0 ? 0 : static_cast<std::size_t>(shifted);
-  };
-
-  RestoreCaretsAfterLineTransform(viewport, snapshot, moved, shift, shift_boundary);
+  RestoreCaretsAfterLineTransform(
+      viewport, snapshot, moved,
+      [&](std::size_t line) { return shift_with(RegionContaining(moved, line), line); },
+      [&](std::size_t line) { return shift_with(RegionContaining(moved, line, true), line); });
 }
 
-LineBlob BuildLineMoveReplacement(const TextBuffer& lines, LineRange range, bool downward) {
+LineRange VisibleBlockBeside(const TextViewport& viewport, LineRange range, bool downward) {
+  return downward ? LineRange{range.last + 1, viewport.CollapsedFoldEndAt(range.last + 1)}
+                  : LineRange{viewport.VisibleLineBefore(range.first), range.first - 1};
+}
+
+LineBlob SwappedLines(const TextBuffer& lines, LineRange upper, LineRange lower) {
   LineBlob updated;
-  updated.reserve_lines(range.line_count() + 1);
-  if (downward) {
-    updated.push_back(lines.LineView(range.last + 1));
-  }
-  lines.AppendLines(range.first, range.last + 1, updated);
-  if (!downward) {
-    updated.push_back(lines.LineView(range.first - 1));
-  }
+  updated.reserve_lines(upper.line_count() + lower.line_count());
+  lines.AppendLines(lower.first, lower.last + 1, updated);
+  lines.AppendLines(upper.first, upper.last + 1, updated);
   return updated;
 }
 
@@ -525,20 +522,25 @@ bool MoveLines(TextViewport& viewport, bool downward) {
   });
   if (regions.empty()) return false;
 
+  std::vector<LineRange> passed;
+  passed.reserve(regions.size());
+  for (const LineRange& range : regions) {
+    passed.push_back(VisibleBlockBeside(viewport, range, downward));
+  }
+
   const LineMoveCaretSnapshot snapshot = SnapshotCaretsForLineMove(viewport);
   viewport.BeginUndoGroup();
   bool changed = false;
-  for (const LineRange& range : regions) {
-    LineBlob updated = BuildLineMoveReplacement(lines, range, downward);
-    const std::size_t start = downward ? range.first : range.first - 1;
-    const std::size_t end = downward ? range.last + 2 : range.last + 1;
-    changed |= viewport.ReplaceLines(start, end, std::move(updated), true);
+  for (std::size_t i = 0; i < regions.size(); ++i) {
+    const LineRange upper = downward ? regions[i] : passed[i];
+    const LineRange lower = downward ? passed[i] : regions[i];
+    changed |= viewport.ReplaceLines(upper.first, lower.last + 1, SwappedLines(lines, upper, lower), true);
   }
   if (!changed) {
     viewport.EndUndoGroup();
     return false;
   }
-  RestoreCaretsAfterLineMove(viewport, snapshot, regions, downward ? +1 : -1);
+  RestoreCaretsAfterLineMove(viewport, snapshot, regions, passed, downward);
   viewport.EndUndoGroup();
   return true;
 }

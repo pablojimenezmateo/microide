@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Moving a line up or down past a collapsed fold passes the whole fold; the line
+  used to land inside it, out of sight.
+
 - In the merge view of a rebase or cherry-pick, the side with the commit being
   applied is no longer labelled "upstream".
 

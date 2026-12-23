@@ -2282,6 +2282,26 @@ void TestTextViewportLineVerbsTreatACollapsedFoldAsOneLine() {
     TextViewport viewport;
     FoldingModel folding_model;
     make(viewport, folding_model);
+    viewport.MoveCursorTo(4, 1);
+    Expect(MoveLineUp(viewport), "move line up dispatches");
+    Expect(viewport.lines().Snapshot() == std::vector<std::string>{"a", "c", "{", "  b", "}", ""},
+           "a line moved up passes the whole folded block, it does not land inside it");
+    Expect(viewport.cursor_line() == 1 && viewport.cursor_column() == 1, "the caret goes up with its line");
+  }
+  {
+    TextViewport viewport;
+    FoldingModel folding_model;
+    make(viewport, folding_model);
+    viewport.MoveCursorTo(0, 1);
+    Expect(MoveLineDown(viewport), "move line down dispatches");
+    Expect(viewport.lines().Snapshot() == std::vector<std::string>{"{", "  b", "}", "a", "c", ""},
+           "a line moved down passes the whole folded block, it does not land inside it");
+    Expect(viewport.cursor_line() == 3 && viewport.cursor_column() == 1, "the caret goes down with its line");
+  }
+  {
+    TextViewport viewport;
+    FoldingModel folding_model;
+    make(viewport, folding_model);
     Expect(CopyLines(viewport, true), "duplicate line dispatches");
     Expect(viewport.lines().Snapshot() ==
                std::vector<std::string>{"a", "{", "  b", "}", "{", "  b", "}", "c", ""},
