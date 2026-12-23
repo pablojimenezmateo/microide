@@ -1220,10 +1220,44 @@ void SdlTtfTextBackend::LoadFallbackFonts() {
 namespace {
 
 #if MICROIDE_HAS_FONTCONFIG
+std::filesystem::path OutlineFileCovering(FcPattern* font, char32_t codepoint) {
+  FcCharSet* has = nullptr;
+  if (FcPatternGetCharSet(font, FC_CHARSET, 0, &has) != FcResultMatch || has == nullptr ||
+      FcCharSetHasChar(has, codepoint) != FcTrue) {
+    return {};
+  }
+  FcBool color = FcFalse;
+#ifdef FC_COLOR
+  (void)FcPatternGetBool(font, FC_COLOR, 0, &color);
+#endif
+  FcBool scalable = FcTrue;
+  (void)FcPatternGetBool(font, FC_SCALABLE, 0, &scalable);
+  FcChar8* file = nullptr;
+  if (color == FcTrue || scalable != FcTrue ||
+      FcPatternGetString(font, FC_FILE, 0, &file) != FcResultMatch || file == nullptr) {
+    return {};
+  }
+  return std::filesystem::path(reinterpret_cast<const char*>(file));
+}
+
+std::filesystem::path FirstOutlineFileCovering(const FcFontSet* fonts, char32_t codepoint) {
+  for (int i = 0; fonts != nullptr && i < fonts->nfont; ++i) {
+    if (std::filesystem::path file = OutlineFileCovering(fonts->fonts[i], codepoint); !file.empty()) {
+      return file;
+    }
+  }
+  return {};
+}
+
+bool AnyInstalledFaceCovers(FcConfig* config, char32_t codepoint) {
+  return !FirstOutlineFileCovering(FcConfigGetFonts(config, FcSetSystem), codepoint).empty() ||
+         !FirstOutlineFileCovering(FcConfigGetFonts(config, FcSetApplication), codepoint).empty();
+}
+
 std::filesystem::path FaceCoveringCodepoint(char32_t codepoint) {
   static const bool initialized = FcInit() == FcTrue;
   FcConfig* config = initialized ? FcConfigGetCurrent() : nullptr;
-  if (config == nullptr) {
+  if (config == nullptr || !AnyInstalledFaceCovers(config, codepoint)) {
     return {};
   }
   std::filesystem::path result;
@@ -1236,27 +1270,7 @@ std::filesystem::path FaceCoveringCodepoint(char32_t codepoint) {
     FcDefaultSubstitute(pattern);
     FcResult sort_result = FcResultNoMatch;
     if (FcFontSet* sorted = FcFontSort(config, pattern, FcFalse, nullptr, &sort_result)) {
-      for (int i = 0; i < sorted->nfont && result.empty(); ++i) {
-        FcPattern* font = sorted->fonts[i];
-        FcCharSet* has = nullptr;
-        FcBool color = FcFalse;
-        FcBool scalable = FcTrue;
-        FcChar8* file = nullptr;
-        if (FcPatternGetCharSet(font, FC_CHARSET, 0, &has) != FcResultMatch || has == nullptr ||
-            FcCharSetHasChar(has, codepoint) != FcTrue) {
-          continue;
-        }
-#ifdef FC_COLOR
-        (void)FcPatternGetBool(font, FC_COLOR, 0, &color);
-#endif
-        (void)FcPatternGetBool(font, FC_SCALABLE, 0, &scalable);
-        if (color == FcTrue || scalable != FcTrue) {
-          continue;
-        }
-        if (FcPatternGetString(font, FC_FILE, 0, &file) == FcResultMatch && file != nullptr) {
-          result = std::filesystem::path(reinterpret_cast<const char*>(file));
-        }
-      }
+      result = FirstOutlineFileCovering(sorted, codepoint);
       FcFontSetDestroy(sorted);
     }
   }
