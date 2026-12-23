@@ -19,6 +19,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- In a wrapped line, moving down after typing keeps the column of the caret.
+
 - When a debugger fails to start, the message says why.
 
 - The last output of a debugged program is shown, and a normal end is not

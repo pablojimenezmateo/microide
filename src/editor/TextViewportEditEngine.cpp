@@ -658,9 +658,7 @@ void TextViewport::ApplyHistoryEntry(const HistoryEntry& entry, bool forward) {
       }
     }
     RestoreViewState(forward ? entry.after_state : entry.before_state);
-    if (!multi_site_edit_) {
-      EnsureCursorVisible();
-    }
+    SettleCaretAfterEdit();
     return;
   }
 
@@ -700,9 +698,17 @@ void TextViewport::ApplyHistoryEntry(const HistoryEntry& entry, bool forward) {
   UpdateWrappedRowsAfterEdit(start_line, removed_count, inserted_count,
                              entry.is_inline ? entry.start_column
                                              : TextLayoutCache::kNoEditColumn);
-  if (!multi_site_edit_) {
-    EnsureCursorVisible();
+  SettleCaretAfterEdit();
+}
+
+void TextViewport::SettleCaretAfterEdit() {
+  if (multi_site_edit_) {
+    return;
   }
+  if (soft_wrap_) {
+    preferred_column_ = PreferredColumnForCaret(TextPosition{cursor_line_, cursor_column_});
+  }
+  EnsureCursorVisible();
 }
 
 std::optional<TextViewport::HistoryEntry> TextViewport::BuildRangeHistoryEntry(

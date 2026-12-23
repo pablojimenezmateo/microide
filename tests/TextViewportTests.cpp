@@ -2265,6 +2265,28 @@ void TestTextViewportLineVerbsKeepTheCaretEndOfASelection() {
   ExpectSelectedUpwards(copied, SelectionRange{{3, 1}, {4, 1}}, "copy line down");
 }
 
+void TestTextViewportDownAfterTypingInAWrappedRowGoesStraightDown() {
+  TextViewport viewport;
+  viewport.LoadContent(std::string(60, 'a') + "\n" + std::string(30, 'b') + "\n", "/tmp/soft-wrap-typing.txt");
+  viewport.SetViewportSize(10, 40);
+  viewport.SetSoftWrap(true);
+  const auto lands_below = [&viewport](std::size_t column, const std::string& after) {
+    viewport.MoveCursorVertical(1);
+    Expect(viewport.cursor_line() == 1 && viewport.cursor_column() == column,
+           "after " + after + ", down goes straight down to column " + std::to_string(column) + ", not " +
+               std::to_string(viewport.cursor_column()));
+  };
+  viewport.MoveCursorTo(0, 45);
+  viewport.InsertCharacter('x');
+  lands_below(6, "typing");
+  viewport.MoveCursorTo(0, 45);
+  viewport.InsertText("one two");
+  lands_below(12, "pasting");
+  viewport.MoveCursorTo(0, 50);
+  viewport.Backspace();
+  lands_below(9, "deleting");
+}
+
 void TestTextViewportDownKeepsItsColumnAfterTheWrapWidthChanged() {
   TextViewport viewport;
   const std::string line(60, 'x');
@@ -6829,6 +6851,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
   AddTest(tests, "TextViewport/AppliedEditRecordAnswersForOneStepOnly", TestAppliedEditRecordAnswersForOneStepOnly);
   AddTest(tests, "TextViewport/FormattedTextIsOneUndoStepAndKeepsHistory",
           TestFormattedTextIsOneUndoStepAndKeepsHistory);
+  AddTest(tests, "TextViewport/DownAfterTypingInAWrappedRowGoesStraightDown",
+          TestTextViewportDownAfterTypingInAWrappedRowGoesStraightDown);
   AddTest(tests, "TextViewport/DownKeepsItsColumnAfterTheWrapWidthChanged",
           TestTextViewportDownKeepsItsColumnAfterTheWrapWidthChanged);
   AddTest(tests, "TextViewport/LineVerbsKeepTheTextSelected", TestTextViewportLineVerbsKeepTheTextSelected);

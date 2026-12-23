@@ -793,6 +793,7 @@ class TextViewport {
                                       std::size_t caret_visual) const;
   void AssignPreferredColumns(std::span<SecondaryCaret> carets) const;
   void RefreshPreferredColumns();
+  void SettleCaretAfterEdit();
   struct VisualColumnMark {
     std::size_t column = 0;
     std::size_t visual = 0;
