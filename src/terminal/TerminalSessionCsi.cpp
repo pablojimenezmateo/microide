@@ -23,6 +23,8 @@ namespace microide::terminal {
 
 namespace {
 
+bool KeepsThePendingWrap(char final) { return std::string_view("bcghlnqrs").find(final) != std::string_view::npos; }
+
 std::string CursorPositionReport(bool private_form, std::size_t cursor_row,
                                  std::size_t cursor_column, std::size_t origin_row,
                                  std::size_t columns) {
@@ -100,17 +102,8 @@ void TerminalSession::HandleEscapeSequenceLocked(std::string_view sequence) {
     return;
   }
 
-  switch (final) {
-    case 'c':
-    case 'q':
-    case 'g':
-    case 'r':
-    case 'h':
-    case 'l':
-      break;
-    default:
-      ClampPendingWrapColumn(cursor_column_, columns_);
-      break;
+  if (!KeepsThePendingWrap(final)) {
+    ClampPendingWrapColumn(cursor_column_, columns_);
   }
   if (final == 'p' && intermediate == '!') {
     SoftResetLocked();

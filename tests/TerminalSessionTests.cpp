@@ -2305,6 +2305,19 @@ void TestTerminalSessionPendingWrapColumnActsAsLastColumn() {
   }
 }
 
+void TestTerminalSessionQueriesAndSavesKeepThePendingWrap() {
+  const auto after = [](std::string_view output) {
+    microide::terminal::TerminalSession session;
+    TerminalSessionTestAccess::Reset(session, 4, 8);
+    TerminalSessionTestAccess::AppendOutput(session, "abcdefgh" + std::string(output));
+    const auto lines = session.SnapshotLines();
+    return LineText(lines[0]) + "|" + (lines.size() > 1 ? LineText(lines[1]) : std::string());
+  };
+  Expect(after("\x1b[6nX") == "abcdefgh|X", "asking where the cursor is does not move it: " + after("\x1b[6nX"));
+  Expect(after("\x1b" "7X") == "abcdefgh|X", "saving the cursor does not move it: " + after("\x1b" "7X"));
+  Expect(after("\x1b[2b") == "abcdefgh|hh", "a repeated glyph wraps as a written one does: " + after("\x1b[2b"));
+}
+
 void TestTerminalSessionEraseWholeLineDoesNotOvergrowAtPendingWrap() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 4, 8);
@@ -3535,6 +3548,8 @@ void RegisterTerminalSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TerminalSession/AFullScreenProgramResizedReturnsToThePrompt",
           TestTerminalSessionAFullScreenProgramResizedReturnsToThePrompt);
   AddTest(tests, "TerminalSession/ProcessExitMarkerIsPlainText", TestTerminalSessionProcessExitMarkerIsPlainText);
+  AddTest(tests, "TerminalSession/QueriesAndSavesKeepThePendingWrap",
+          TestTerminalSessionQueriesAndSavesKeepThePendingWrap);
   AddTest(tests, "TerminalSession/ReportsPendingWrapColumnClamped",
           TestTerminalSessionReportsPendingWrapColumnClamped);
   AddTest(tests, "TerminalSession/ResizePreservesCustomTabStops",

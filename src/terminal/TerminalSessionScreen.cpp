@@ -35,8 +35,8 @@ void TerminalSession::SaveCursorLocked() {
   const std::size_t screen_top = PrimaryScreenTopLocked();
   saved_cursor_row_ = std::min(cursor_row_ > screen_top ? cursor_row_ - screen_top : 0,
                                std::max<std::size_t>(1, rows_) - 1);
-  ClampPendingWrapColumn(cursor_column_, columns_);
   saved_cursor_column_ = cursor_column_;
+  ClampPendingWrapColumn(saved_cursor_column_, columns_);
   saved_style_ = current_style_;
   saved_underline_color_ = pen_underline_color_;
   saved_origin_mode_ = origin_mode_;
