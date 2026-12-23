@@ -21,6 +21,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
   place, with their actions in the context menu, and stay until they are solved.
   One notice replaces the separate ones; with several problems it counts them and
   its `Show`, or `notes-sync-problems`, opens the rows.
+- **The first sync of many notes no longer waits for the hub once per note.** Up
+  to 64 notes, or 1 MiB, are sent together; each is still checked and answered on
+  its own. New files in a remote project go the same way.
 - **Note History keeps your own saves too, by age.** Saving a note keeps the text
   it replaces, at most once every 10 minutes (`notes.history_interval_minutes`),
   with sync on or off; sync keeps every text it replaces. Versions stay 90 days

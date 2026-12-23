@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "project/remote/RemoteFrame.h"
@@ -96,6 +97,15 @@ class RemoteWorkspace {
   void FinishTerminalEdit(std::string_view epoch, std::uint64_t token, std::optional<std::string> text,
                           EditDone done);
   void GetState(std::string key, StateGetDone done);
+  struct FileWrite {
+    std::string path;
+    std::string_view content;
+    Precondition expect;
+    std::optional<std::uint32_t> mode;
+  };
+  [[nodiscard]] bool Connected() const;
+  [[nodiscard]] std::vector<WriteResult> WriteFilesSync(
+      const std::vector<FileWrite>& writes, std::chrono::milliseconds longest_silence = std::chrono::seconds(120));
   WriteResult WriteFileSync(std::string path, std::string_view content, const Precondition& expect,
                             std::optional<std::uint32_t> mode = std::nullopt,
                             std::chrono::milliseconds timeout = std::chrono::seconds(120));

@@ -212,6 +212,13 @@ Only one microide window SHALL sync a notes folder at a time. A second window on
 - **WHEN** the first window quits or crashes
 - **THEN** the second window starts syncing, with no `Retry`
 
+### Requirement: Many notes are pushed in batches
+A sync that has several notes to push SHALL send up to 64 of them, or 1 MiB of text, before it waits for an answer; a larger note goes alone. Each note SHALL keep its own precondition and its own answer: one that conflicts or is refused SHALL NOT hold back the others, and a note SHALL count as pushed only when its own answer has arrived. What a batch is about to send SHALL be recorded on disk before the first note of it is sent, so that neither a lost link nor the end of the process turns a note the hub already took into a conflict.
+
+#### Scenario: microide is killed in the middle of a batch
+- **WHEN** the hub has taken 9 of 20 notes, microide is killed before an answer arrives, one of the 9 is edited here, and microide starts again
+- **THEN** all 20 notes are on the hub, the edited one with its edit, and there is no conflict copy
+
 ### Requirement: Sync never blocks the window
 No sync work SHALL run on the thread that paints and handles input. A hub that is slow, unreachable or refusing SHALL NOT delay typing, saving, opening a note or quitting; quitting SHALL wait at most 2 seconds for pushes in flight and leave the rest recorded.
 

@@ -6,6 +6,7 @@
 
 #include "project/FileWriteGate.h"
 #include "project/remote/MirrorObjects.h"
+#include "project/remote/MirrorPush.h"
 #include "project/remote/MirrorRoutingWriteGate.h"
 #include "project/remote/MirrorStore.h"
 #include "project/remote/MirrorSyncEngine.h"
@@ -15,6 +16,7 @@
 #include "project/remote/RemoteWorkspace.h"
 #include "support/TestPaths.h"
 #include "util/ContentHash.h"
+#include "util/CrashPoint.h"
 #include "util/Parse.h"
 #include "util/PerformanceCounters.h"
 
@@ -734,6 +736,167 @@ void ExpectANewerSaveLandsOverAPushWhoseAnswerWasLost(NewerSave newer) {
   Expect(session.engine->StateOf("a.txt") == ContentState::Current && session.engine->status().conflicts == 0 &&
              session.engine->status().dirty == 0,
          "with no conflict and nothing left unsent");
+}
+
+struct FolderPushedToAStoppedHost {
+  static constexpr std::size_t kFiles = 20;
+
+  explicit FolderPushedToAStoppedHost(const std::function<void(MirrorSession&)>& prepare_host = {}) {
+    WriteFile(session.host / "a.txt", "one\n");
+    session.Connect();
+    const std::filesystem::path pid_file = session.temp.path() / "server.pid";
+    session.client = session.StartServer(pid_file);
+    session.connection->Replace(session.client);
+    session.Sync();
+    if (prepare_host) {
+      prepare_host(session);
+    }
+    host.emplace(PidIn(pid_file));
+    const std::size_t before = session.client->peer().pending_request_count();
+    std::vector<remote::MirrorSyncEngine::LocalTreeOp> created;
+    for (std::size_t index = 0; index < kFiles; ++index) {
+      WriteFile(session.Tree(Path(index)), Text(index));
+      created.push_back({.kind = remote::MirrorSyncEngine::LocalTreeOp::Kind::CreateFile, .path = Path(index), .new_path = {}});
+    }
+    session.engine->NotifyLocalTreeOps(std::move(created));
+    Expect(WaitUntil([&] { return session.client->peer().pending_request_count() == before + kFiles; },
+                     std::chrono::seconds(30), std::chrono::milliseconds(1)),
+           [&] {
+             return "every file is sent while the host has answered none: " +
+                    std::to_string(session.client->peer().pending_request_count() - before);
+           });
+  }
+
+  static std::string Path(std::size_t index) { return "new/f" + std::to_string(index) + ".txt"; }
+  static std::string Text(std::size_t index) { return "text " + std::to_string(index) + "\n"; }
+
+  void HostAnswers() {
+    host->Continue();
+    session.engine->Flush();
+  }
+
+  void ExpectOnTheHostExcept(const std::vector<std::size_t>& others) {
+    for (std::size_t index = 0; index < kFiles; ++index) {
+      if (std::ranges::find(others, index) == others.end()) {
+        Expect(ReadFile(session.host / Path(index)) == Text(index), Path(index) + " is on the host");
+        const ContentState state = session.engine->StateOf(Path(index));
+        Expect(state == ContentState::Current || state == ContentState::LocalOnly, Path(index) + " has nothing left to send");
+      }
+    }
+  }
+
+  MirrorSession session;
+  std::optional<StoppedProcess> host;
+};
+
+void TestMirrorABatchIsSentWithoutWaitingForAnAnswer() {
+  FolderPushedToAStoppedHost pushed;
+  pushed.HostAnswers();
+  pushed.ExpectOnTheHostExcept({});
+  Expect(pushed.session.engine->status().dirty == 0, "nothing is left unsent");
+}
+
+void TestMirrorOneRefusalOrConflictInABatchIsItsOwn() {
+  FolderPushedToAStoppedHost pushed([](MirrorSession& session) {
+    WriteFile(session.host / FolderPushedToAStoppedHost::Path(3), "the host's own\n");
+    std::filesystem::create_symlink("/nonexistent-qa/one", session.host / FolderPushedToAStoppedHost::Path(5));
+  });
+  pushed.HostAnswers();
+  pushed.ExpectOnTheHostExcept({3, 5});
+  const std::vector<std::string> conflicts = pushed.session.engine->Conflicts();
+  const std::vector<remote::MirrorStore::Blocked> blocked = pushed.session.engine->BlockedSaves();
+  const bool link_is_set_aside =
+      std::ranges::find(conflicts, FolderPushedToAStoppedHost::Path(5)) != conflicts.end() ||
+      (blocked.size() == 1 && blocked.front().path == FolderPushedToAStoppedHost::Path(5));
+  Expect(std::ranges::find(conflicts, FolderPushedToAStoppedHost::Path(3)) != conflicts.end() && link_is_set_aside &&
+             conflicts.size() + blocked.size() == 2,
+         "the two the host did not take are set aside, each on its own: " + std::to_string(conflicts.size()) +
+             " in conflict, " + std::to_string(blocked.size()) + " refused");
+  Expect(ReadFile(pushed.session.host / FolderPushedToAStoppedHost::Path(3)) == "the host's own\n",
+         "the host's file is untouched");
+}
+
+void TestMirrorAnEditMadeWhileItsBatchIsOutIsPushedAgain() {
+  FolderPushedToAStoppedHost pushed;
+  WriteFile(pushed.session.Tree(FolderPushedToAStoppedHost::Path(7)), "edited meanwhile\n");
+  pushed.HostAnswers();
+  pushed.ExpectOnTheHostExcept({7});
+  Expect(ReadFile(pushed.session.host / FolderPushedToAStoppedHost::Path(7)) == "edited meanwhile\n",
+         "the edit follows its batch");
+}
+
+void TestMirrorABatchCutByALostLinkLeavesNoConflict() {
+  FolderPushedToAStoppedHost pushed;
+  MirrorSession& session = pushed.session;
+  session.client->peer().Fail("the link dropped mid-batch");
+  session.engine->Flush();
+  for (std::size_t index = 0; index < 9; ++index) {
+    WriteFile(session.host / FolderPushedToAStoppedHost::Path(index), FolderPushedToAStoppedHost::Text(index));
+  }
+  WriteFile(session.Tree(FolderPushedToAStoppedHost::Path(4)), "later\n");
+  session.client = session.StartServer();
+  session.connection->Replace(session.client);
+  session.Sync();
+  pushed.ExpectOnTheHostExcept({4});
+  Expect(ReadFile(session.host / FolderPushedToAStoppedHost::Path(4)) == "later\n" &&
+             session.engine->status().conflicts == 0 && session.engine->status().dirty == 0,
+         "an edit made over an unanswered push lands without a conflict");
+}
+
+std::atomic<std::size_t> g_state_writes{0};
+
+int CountStateWrites(const char* site, std::string_view) {
+  const std::string_view name(site);
+  if (name == "persisted-log.synced" || name == "durable.renamed") {
+    g_state_writes.fetch_add(1);
+  }
+  return 0;
+}
+
+std::size_t StateWritesToPush(std::size_t files) {
+  MirrorSession session;
+  for (std::size_t index = 0; index < 200; ++index) {
+    WriteFile(session.host / ("old/" + std::to_string(index)), "old\n");
+  }
+  session.Connect();
+  session.Sync();
+  std::vector<remote::MirrorSyncEngine::LocalTreeOp> created;
+  for (std::size_t index = 0; index < files; ++index) {
+    const std::string path = "new/" + std::to_string(index);
+    WriteFile(session.Tree(path), "new " + std::to_string(index) + "\n");
+    created.push_back({.kind = remote::MirrorSyncEngine::LocalTreeOp::Kind::CreateFile, .path = path, .new_path = {}});
+  }
+  g_state_writes = 0;
+  util::SetCrashPointHook(&CountStateWrites);
+  session.engine->NotifyLocalTreeOps(std::move(created));
+  session.engine->Flush();
+  util::SetCrashPointHook(nullptr);
+  Expect(session.engine->status().dirty == 0, "the files are pushed");
+  return g_state_writes.load();
+}
+
+void TestMirrorABatchCostsTheSameStateWritesHoweverManyFilesItHolds() {
+  const std::size_t few = StateWritesToPush(2);
+  const std::size_t many = StateWritesToPush(60);
+  Expect(few > 0 && many == few,
+         "2 files cost " + std::to_string(few) + " state writes and 60 cost " + std::to_string(many));
+}
+
+void TestMirrorPushBatchesKeepTheirBounds() {
+  TemporaryDirectory tree;
+  std::vector<std::string> paths;
+  for (const auto& [name, size] : std::vector<std::pair<std::string, std::size_t>>{
+           {"a", 40}, {"b", 40}, {"c", 40}, {"large", 500}, {"d", 1}, {"e", 1}, {"f", 1}, {"g", 1}}) {
+    WriteFile(tree.path() / name, std::string(size, 'x'));
+    paths.push_back(name);
+  }
+  paths.emplace_back("a");
+  paths.emplace_back("gone");
+  using Batches = std::vector<std::vector<std::string>>;
+  Expect(remote::PushBatches(paths, tree.path(), {.files = 3, .bytes = 100}) ==
+             Batches{{"a", "b"}, {"c"}, {"large"}, {"d", "e", "f"}, {"g", "gone"}},
+         "a batch ends at its files or its bytes, a larger file goes alone, and a path goes once");
+  Expect(remote::PushBatches({}, tree.path(), {}).empty(), "nothing to push is no batch");
 }
 
 void TestMirrorAPushWhoseAnswerWasLostIsNotAConflict() {
@@ -3045,6 +3208,18 @@ void TestMirrorWithAnUnreadableStateSyncsNothingAndKeepsIt() {
 
 void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/InitialSyncAndHostChanges", TestMirrorInitialSyncAndHostChanges);
+  AddTest(tests, "MirrorSyncEngine/ABatchIsSentWithoutWaitingForAnAnswer",
+          TestMirrorABatchIsSentWithoutWaitingForAnAnswer);
+  AddTest(tests, "MirrorSyncEngine/OneRefusalOrConflictInABatchIsItsOwn",
+          TestMirrorOneRefusalOrConflictInABatchIsItsOwn);
+  AddTest(tests, "MirrorSyncEngine/AnEditMadeWhileItsBatchIsOutIsPushedAgain",
+          TestMirrorAnEditMadeWhileItsBatchIsOutIsPushedAgain);
+  AddTest(tests, "MirrorSyncEngine/ABatchCutByALostLinkLeavesNoConflict",
+          TestMirrorABatchCutByALostLinkLeavesNoConflict);
+  AddTest(tests, "MirrorSyncEngine/ABatchCostsTheSameStateWritesHoweverManyFilesItHolds",
+          TestMirrorABatchCostsTheSameStateWritesHoweverManyFilesItHolds);
+  AddTest(tests, "MirrorSyncEngine/PushBatchesKeepTheirBounds",
+          TestMirrorPushBatchesKeepTheirBounds);
   AddTest(tests, "MirrorSyncEngine/AFileCreatedHereIsNotAHostChange", TestMirrorFileCreatedHereIsNotAHostChange);
   AddTest(tests, "MirrorSyncEngine/AHostChangeDoesNotRewriteTheWholeState",
           TestMirrorAHostChangeDoesNotRewriteTheWholeState);

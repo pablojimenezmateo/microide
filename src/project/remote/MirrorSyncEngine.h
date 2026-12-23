@@ -28,6 +28,7 @@
 #include "project/remote/MirrorObjects.h"
 #include "project/remote/MirrorLock.h"
 #include "project/remote/MirrorPullSchedule.h"
+#include "project/remote/MirrorPush.h"
 #include "project/remote/MirrorStore.h"
 #include "project/remote/RecentlyDeleted.h"
 #include "project/remote/RemoteWorkspace.h"
@@ -67,6 +68,7 @@ class MirrorSyncEngine {
     std::size_t pull_batch_files = 64;
     std::uint64_t pull_batch_bytes = 1024 * 1024;
     std::uint64_t large_file_bytes = 8 * 1024 * 1024;
+    PushLimits push_limits;
     std::uint64_t max_file_bytes = RemoteWorkspace::kMaxStreamedObjectBytes;
     std::uint64_t object_store_budget = std::uint64_t{2} << 30;
   };
@@ -234,6 +236,10 @@ class MirrorSyncEngine {
   void PullNow(std::vector<MirrorPullSchedule::Item> items, Lane lane);
   void StreamPriorityPull(std::string path, std::function<void()> done);
   void PushNow(const std::string& path);
+  void PushAll(std::vector<std::string> paths);
+  void PushBatch(const std::vector<std::string>& paths);
+  [[nodiscard]] std::optional<MirrorPush> ReadPush(const std::string& path);
+  void RecordUnanswered(const std::vector<MirrorPush>& batch);
   void DeleteNow(const std::vector<std::string>& paths, bool undoable);
   void RestoreNow(std::vector<RecentlyDeleted::Item> restores);
   void TrashWhatCannotGoBack(const RecentlyDeleted::Item& item);
