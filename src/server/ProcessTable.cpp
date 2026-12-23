@@ -9,6 +9,7 @@
 
 #include "platform/ChildSignals.h"
 #include "platform/OpenFileLimit.h"
+#include "platform/Subprocess.h"
 #include "project/remote/RemoteFrameTransport.h"
 #include "project/remote/RemoteProtocol.h"
 #include "util/Log.h"
@@ -61,47 +62,6 @@ bool ValidEnvName(std::string_view name) {
 }
 
 using util::SetNonBlocking;
-
-std::string ResolveExecutable(
-    const std::string& name,
-    const std::vector<std::pair<std::string, std::optional<std::string>>>& env,
-    const std::string& cwd) {
-  const auto in_child_directory = [&cwd](const std::string& path) {
-    return path.starts_with('/') || !cwd.starts_with('/') ? path : cwd + "/" + path;
-  };
-  if (name.find('/') != std::string::npos) {
-    return name;
-  }
-  std::string path_value;
-  for (const auto& [key, value] : env) {
-    if (key == "PATH" && value.has_value()) {
-      path_value = *value;
-    }
-  }
-  if (path_value.empty()) {
-    if (const char* path = std::getenv("PATH"); path != nullptr) {
-      path_value = path;
-    } else {
-      path_value = "/usr/local/bin:/usr/bin:/bin";
-    }
-  }
-  std::size_t start = 0;
-  while (start <= path_value.size()) {
-    const std::size_t end = std::min(path_value.find(':', start), path_value.size());
-    std::string dir = path_value.substr(start, end - start);
-    if (dir.empty()) {
-      dir = ".";
-    }
-    const std::string candidate = in_child_directory(dir + "/" + name);
-    struct stat st{};
-    if (::stat(candidate.c_str(), &st) == 0 && S_ISREG(st.st_mode) &&
-        ::access(candidate.c_str(), X_OK) == 0) {
-      return candidate;
-    }
-    start = end + 1;
-  }
-  return name;
-}
 
 }
 
@@ -196,7 +156,6 @@ ProcessTable::SpawnResult ProcessTable::Spawn(std::uint64_t connection, SpawnReq
       return SpawnResult{.error = "too many processes on this server"};
     }
   }
-  const std::string executable = ResolveExecutable(request.argv.front(), request.env, request.cwd);
   std::vector<char*> argv;
   for (std::string& arg : request.argv) {
     argv.push_back(arg.data());
@@ -217,6 +176,7 @@ ProcessTable::SpawnResult ProcessTable::Spawn(std::uint64_t connection, SpawnReq
       env_storage.push_back(key + "=" + *value);
     }
   }
+  const std::string executable = platform::ResolveExecutable(request.argv.front(), env_storage, request.cwd);
   std::vector<char*> envp;
   for (std::string& entry : env_storage) {
     envp.push_back(entry.data());
@@ -236,8 +196,7 @@ ProcessTable::SpawnResult ProcessTable::Spawn(std::uint64_t connection, SpawnReq
     return SpawnResult{.error = std::string("pipe: ") + std::strerror(errno)};
   }
   const char* cwd = request.cwd.empty() ? nullptr : request.cwd.c_str();
-  const pid_t pid = platform::ForkWithSignalsBlocked();
-  if (pid == 0) {
+  const pid_t pid = platform::StartChildSharingMemory([&] {
     ::setpgid(0, 0);
     ::dup2(in_pipe[0], 0);
     ::dup2(out_pipe[1], 1);
@@ -249,7 +208,7 @@ ProcessTable::SpawnResult ProcessTable::Spawn(std::uint64_t connection, SpawnReq
     }
     ::execve(executable.c_str(), argv.data(), envp.data());
     ::_exit(errno == ENOENT ? 127 : 126);
-  }
+  });
   if (pid > 0) {
     ::setpgid(pid, pid);
   }

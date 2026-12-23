@@ -122,37 +122,27 @@ bool AsyncSubprocess::Start(const std::vector<std::string>& argv, const std::str
   }
   raw_argv.push_back(nullptr);
 
-  const pid_t pid = ForkWithSignalsBlocked();
-  if (pid < 0) {
-    close(stdin_pipe[0]);
-    close(stdin_pipe[1]);
-    close(stdout_pipe[0]);
-    close(stdout_pipe[1]);
-    return false;
-  }
-
-  if (pid == 0) {
+  const pid_t pid = StartChildSharingMemory([&] {
     dup2(stdin_pipe[0], STDIN_FILENO);
     dup2(stdout_pipe[1], STDOUT_FILENO);
     if (stderr_fd >= 0) {
       dup2(stderr_fd, STDERR_FILENO);
     }
-
-    close(stdin_pipe[0]);
-    close(stdin_pipe[1]);
-    close(stdout_pipe[0]);
-    close(stdout_pipe[1]);
-
-    if (!cwd.empty()) {
-      if (chdir(cwd.c_str()) != 0) {
-        _exit(127);
-      }
+    if (!cwd.empty() && chdir(cwd.c_str()) != 0) {
+      _exit(127);
     }
     RestoreDefaultSignalsInChild();
     RestoreInheritedOpenFileLimitInChild();
     ApplyChildSandbox(sandbox);
     execvp(raw_argv[0], raw_argv.data());
     _exit(errno == ENOENT ? 127 : 126);
+  });
+  if (pid < 0) {
+    close(stdin_pipe[0]);
+    close(stdin_pipe[1]);
+    close(stdout_pipe[0]);
+    close(stdout_pipe[1]);
+    return false;
   }
 
   close(stdin_pipe[0]);

@@ -19,15 +19,18 @@ inline void RestoreDefaultSignalsInChild() {
   sigprocmask(SIG_SETMASK, &unblocked, nullptr);
 }
 
-inline pid_t ForkWithSignalsBlocked() {
+template <typename RunInChild>
+pid_t StartChildSharingMemory(const RunInChild& run_in_child) {
   sigset_t all;
   sigset_t previous;
   sigfillset(&all);
   pthread_sigmask(SIG_SETMASK, &all, &previous);
-  const pid_t pid = fork();
-  if (pid != 0) {
-    pthread_sigmask(SIG_SETMASK, &previous, nullptr);
+  const pid_t pid = vfork();
+  if (pid == 0) {
+    run_in_child();
+    _exit(127);
   }
+  pthread_sigmask(SIG_SETMASK, &previous, nullptr);
   return pid;
 }
 

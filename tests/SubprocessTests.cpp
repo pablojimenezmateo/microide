@@ -898,8 +898,8 @@ void WriteMarkOnSignal(int) {
   (void)!::write(g_child_signal_pipe, &mark, 1);
 }
 
-template <typename ForkFn>
-bool ParentHandlerRanInChild(ForkFn fork_fn, int* child_status) {
+template <typename StartChild>
+bool ParentHandlerRanInChild(StartChild start_child, int* child_status) {
   int fds[2] = {-1, -1};
   Expect(::pipe2(fds, O_CLOEXEC | O_NONBLOCK) == 0, "the pipe opens");
   g_child_signal_pipe = fds[1];
@@ -908,12 +908,11 @@ bool ParentHandlerRanInChild(ForkFn fork_fn, int* child_status) {
   handler.sa_handler = WriteMarkOnSignal;
   sigemptyset(&handler.sa_mask);
   ::sigaction(SIGUSR1, &handler, &previous);
-  const pid_t pid = fork_fn();
-  if (pid == 0) {
-    ::raise(SIGUSR1);
+  const pid_t pid = start_child([] {
+    ::kill(::getpid(), SIGUSR1);
     microide::platform::RestoreDefaultSignalsInChild();
     ::_exit(0);
-  }
+  });
   ::waitpid(pid, child_status, 0);
   ::sigaction(SIGUSR1, &previous, nullptr);
   char mark = 0;
@@ -924,14 +923,46 @@ bool ParentHandlerRanInChild(ForkFn fork_fn, int* child_status) {
   return ran;
 }
 
+void TestAChildsEnvironmentNamesItsProgramAndLeavesTheParentsAlone() {
+  TemporaryDirectory temp;
+  const std::filesystem::path tool = temp.path() / "bin" / "microide-only-here";
+  WriteFile(tool, "echo \"ran with $MARK\"\n");
+  std::filesystem::permissions(tool, std::filesystem::perms::owner_all);
+  const char* before = std::getenv("PATH");
+  const std::string path_before = before != nullptr ? before : "";
+  microide::platform::SubprocessOptions options;
+  options.environment_overrides = {{"PATH", (temp.path() / "bin").string() + ":/usr/bin:/bin"}, {"MARK", "seven"}};
+  const auto found = microide::platform::RunSubprocess({"microide-only-here"}, options);
+  Expect(found.success() && found.stdout_text == "ran with seven\n",
+         "a program is looked up in the child's own PATH, a script without a first line included: " +
+             found.stdout_text);
+  options.environment_overrides = {{"PATH", (temp.path() / "bin").string()}};
+  Expect(microide::platform::RunSubprocess({"env"}, options).exit_code == 127,
+         "and not in the parent's: a program only the parent's PATH holds is not found");
+  Expect(microide::platform::RunSubprocess({"microide-only-here"}).exit_code == 127,
+         "the parent's own lookup does not see the child's PATH");
+  Expect(std::getenv("PATH") == path_before && std::getenv("MARK") == nullptr,
+         "and the parent's environment is as it was");
+}
+
 void TestAForkedChildRunsNoHandlerOfTheParents() {
   int status = 0;
   if (!IsThreadSanitizerBuild()) {
-    Expect(ParentHandlerRanInChild([] { return ::fork(); }, &status),
+    Expect(ParentHandlerRanInChild(
+               [](const auto& run_in_child) {
+                 const pid_t pid = ::fork();
+                 if (pid == 0) {
+                   run_in_child();
+                 }
+                 return pid;
+               },
+               &status),
            "a plain fork runs the parent's handler in the child (the defect this guards)");
   }
-  Expect(!ParentHandlerRanInChild([] { return microide::platform::ForkWithSignalsBlocked(); }, &status),
-         "a child forked with signals blocked runs no handler of the parent's");
+  Expect(!ParentHandlerRanInChild(
+             [](const auto& run_in_child) { return microide::platform::StartChildSharingMemory(run_in_child); },
+             &status),
+         "a child started with signals blocked runs no handler of the parent's");
   Expect(WIFSIGNALED(status) && WTERMSIG(status) == SIGUSR1,
          "the signal it got before the reset takes its default action after it");
   sigset_t mask;
@@ -944,6 +975,7 @@ void TestAForkedChildRunsNoHandlerOfTheParents() {
 
 void RegisterSubprocessTests(std::vector<TestCase>& tests) {
   AddTest(tests, "Subprocess/AForkedChildRunsNoHandlerOfTheParents", TestAForkedChildRunsNoHandlerOfTheParents);
+  AddTest(tests, "Subprocess/AChildsEnvironmentNamesItsProgramAndLeavesTheParentsAlone", TestAChildsEnvironmentNamesItsProgramAndLeavesTheParentsAlone);
   AddTest(tests, "Subprocess/AClosedStdinIsReopenedBeforeTheFirstPipe",
           TestAClosedStdinIsReopenedBeforeTheFirstPipe);
   AddTest(tests, "Subprocess/AllowUserToolchainsGrantsPerUserInstallsOnly",

@@ -37,6 +37,9 @@ struct SubprocessResult {
   bool success() const { return exit_code == 0; }
 };
 
+std::string ResolveExecutable(const std::string& name, const std::vector<std::string>& environment,
+                              const std::string& cwd);
+
 SubprocessResult RunSubprocess(const std::vector<std::string>& argv,
                                const SubprocessOptions& options = {});
 

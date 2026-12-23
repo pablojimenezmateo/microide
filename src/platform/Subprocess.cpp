@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <string_view>
 
 #include "util/PerformanceCounters.h"
 #include "util/PerformanceTrace.h"
@@ -16,6 +17,7 @@
 #include <csignal>
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -258,6 +260,16 @@ void BuildChildEnvironment(const std::vector<SubprocessEnvironmentOverride>& ove
   pointers.push_back(nullptr);
 }
 
+std::string SearchPathIn(const std::vector<std::string>& environment) {
+  constexpr std::string_view kName = "PATH=";
+  for (const std::string& entry : environment) {
+    if (entry.starts_with(kName)) {
+      return entry.substr(kName.size());
+    }
+  }
+  return {};
+}
+
 SubprocessResult RunSubprocessUninstrumented(const std::vector<std::string>& argv,
                                              const SubprocessOptions& options) {
   SubprocessResult result;
@@ -288,47 +300,40 @@ SubprocessResult RunSubprocessUninstrumented(const std::vector<std::string>& arg
   }
   raw_argv.push_back(nullptr);
   const std::string cwd_string = options.cwd.empty() ? std::string() : options.cwd.string();
+  const std::string program =
+      has_env_overrides ? ResolveExecutable(argv.front(), child_env_storage, cwd_string) : argv.front();
 
   const auto fork_start = std::chrono::steady_clock::now();
-  const pid_t pid = ForkWithSignalsBlocked();
-  if (pid < 0) {
-    return result;
-  }
-
-  if (pid == 0) {
+  const pid_t pid = StartChildSharingMemory([&] {
     if (options.capture_stdout) {
       dup2(stdout_pipe[1].Get(), STDOUT_FILENO);
     }
     if (options.capture_stderr) {
       dup2(stderr_pipe[1].Get(), STDERR_FILENO);
     } else if (options.silence_stderr) {
-      UniqueFd devnull(open("/dev/null", O_WRONLY | O_CLOEXEC));
+      const UniqueFd devnull(open("/dev/null", O_WRONLY | O_CLOEXEC));
       if (devnull.IsValid()) {
         dup2(devnull.Get(), STDERR_FILENO);
       }
     }
     dup2(stdin_pipe[0].Get(), STDIN_FILENO);
-
-    stdout_pipe[0].Reset();
-    stdout_pipe[1].Reset();
-    stderr_pipe[0].Reset();
-    stderr_pipe[1].Reset();
-    stdin_pipe[0].Reset();
-    stdin_pipe[1].Reset();
-
-    if (!cwd_string.empty()) {
-      if (chdir(cwd_string.c_str()) != 0) {
-        _exit(127);
-      }
-    }
-    if (has_env_overrides) {
-      environ = child_envp.data();
+    if (!cwd_string.empty() && chdir(cwd_string.c_str()) != 0) {
+      _exit(127);
     }
     RestoreDefaultSignalsInChild();
     RestoreInheritedOpenFileLimitInChild();
     ApplyChildSandbox(options.sandbox);
-    execvp(raw_argv[0], raw_argv.data());
+    if (!has_env_overrides) {
+      execvp(raw_argv[0], raw_argv.data());
+    } else if (program.find('/') != std::string::npos) {
+      execvpe(program.c_str(), raw_argv.data(), child_envp.data());
+    } else {
+      errno = ENOENT;
+    }
     _exit(errno == ENOENT ? 127 : 126);
+  });
+  if (pid < 0) {
+    return result;
   }
 
   RecordSpawnPhaseNs("Fork", fork_start);
@@ -412,6 +417,34 @@ SubprocessResult RunSubprocessUninstrumented(const std::vector<std::string>& arg
   return result;
 }
 
+}
+
+std::string ResolveExecutable(const std::string& name, const std::vector<std::string>& environment,
+                              const std::string& cwd) {
+  if (name.find('/') != std::string::npos) {
+    return name;
+  }
+  const std::string search_path = SearchPathIn(environment);
+  const std::string_view directories =
+      search_path.empty() ? std::string_view("/usr/local/bin:/usr/bin:/bin") : std::string_view(search_path);
+  std::size_t start = 0;
+  while (start <= directories.size()) {
+    const std::size_t end = std::min(directories.find(':', start), directories.size());
+    std::string directory(directories.substr(start, end - start));
+    if (directory.empty()) {
+      directory = ".";
+    }
+    std::string candidate = directory + "/" + name;
+    if (!candidate.starts_with('/') && cwd.starts_with('/')) {
+      candidate = cwd + "/" + candidate;
+    }
+    struct stat status {};
+    if (stat(candidate.c_str(), &status) == 0 && S_ISREG(status.st_mode) && access(candidate.c_str(), X_OK) == 0) {
+      return candidate;
+    }
+    start = end + 1;
+  }
+  return name;
 }
 
 SubprocessResult RunSubprocess(const std::vector<std::string>& argv,

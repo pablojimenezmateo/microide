@@ -3,6 +3,7 @@
 #include "platform/ChildSignals.h"
 #include "platform/OpenFileLimit.h"
 #include "platform/ShellProcess.h"
+#include "platform/Subprocess.h"
 #include "platform/TerminalLifeTrace.h"
 #include "util/PerformanceCounters.h"
 
@@ -117,8 +118,6 @@ class PosixTerminalBackend final : public TerminalBackend {
     }
     (void)ioctl(master_fd, TIOCSWINSZ, &window_size);
 
-    const std::string program =
-        request.shell.empty() ? DefaultShellPath() : request.shell.front();
     std::vector<std::string> argv_storage = BuildTerminalArgv(request.shell, request.command);
     std::vector<char*> argv_pointers;
     argv_pointers.reserve(argv_storage.size() + 1);
@@ -143,6 +142,8 @@ class PosixTerminalBackend final : public TerminalBackend {
     for (const std::string& entry : request.environment) {
       env_storage.push_back(entry);
     }
+    const std::string program = ResolveExecutable(
+        request.shell.empty() ? DefaultShellPath() : request.shell.front(), env_storage, request.working_directory);
     std::vector<char*> env_pointers;
     env_pointers.reserve(env_storage.size() + 1);
     for (std::string& entry : env_storage) {
@@ -150,34 +151,26 @@ class PosixTerminalBackend final : public TerminalBackend {
     }
     env_pointers.push_back(nullptr);
 
-    const pid_t child_pid = ForkWithSignalsBlocked();
-    if (child_pid < 0) {
-      const int error = errno;
-      close(master_fd);
-      close(slave_fd);
-      return StartFailure(error);
-    }
-
-    if (child_pid == 0) {
+    const pid_t child_pid = StartChildSharingMemory([&] {
       setsid();
       ioctl(slave_fd, TIOCSCTTY, 0);
       dup2(slave_fd, STDIN_FILENO);
       dup2(slave_fd, STDOUT_FILENO);
       dup2(slave_fd, STDERR_FILENO);
-      close(master_fd);
-      if (slave_fd > STDERR_FILENO) {
-        close(slave_fd);
-      }
-
-      if (!request.working_directory.empty() &&
-          chdir(request.working_directory.c_str()) != 0) {
+      if (!request.working_directory.empty() && chdir(request.working_directory.c_str()) != 0) {
         _exit(127);
       }
-      environ = env_pointers.data();
       RestoreDefaultSignalsInChild();
       RestoreInheritedOpenFileLimitInChild();
-      execvp(program.c_str(), argv_pointers.data());
-      _exit(127);
+      if (program.find('/') != std::string::npos) {
+        execvpe(program.c_str(), argv_pointers.data(), env_pointers.data());
+      }
+    });
+    if (child_pid < 0) {
+      const int error = errno;
+      close(master_fd);
+      close(slave_fd);
+      return StartFailure(error);
     }
 
     close(slave_fd);
