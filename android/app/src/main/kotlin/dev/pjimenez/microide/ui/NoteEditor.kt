@@ -12,36 +12,56 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+private const val NOT_OPEN = "The notes are not open yet."
+
 class NoteEditor(
-    val path: String,
+    path: String,
     private val scope: CoroutineScope,
-    private val read: suspend () -> Loaded<String>?,
-    private val write: suspend (base: String, text: String) -> Loaded<SavedNote>?,
+    private val read: suspend (NoteEditor) -> Loaded<String>?,
+    private val write: suspend (NoteEditor, base: String, text: String) -> Loaded<SavedNote>?,
     private val onSaved: () -> Unit,
 ) {
+    var path by mutableStateOf(path)
+        private set
+    var isGone by mutableStateOf(false)
+        private set
     val content = TextFieldState()
     private val order = Mutex()
-    private var base = ""
+    private var base by mutableStateOf("")
+    private var attaching = 0
 
     var isLoaded by mutableStateOf(false)
         private set
     var problem by mutableStateOf<String?>(null)
         private set
+    var pictureProblem by mutableStateOf<String?>(null)
+        private set
     var copy by mutableStateOf<String?>(null)
         private set
 
     private val text: String get() = content.text.toString()
+    val hasUnsaved: Boolean get() = isLoaded && !isGone && text != base
+    val isRefused: Boolean get() = hasUnsaved && problem != null
+    val hasNotice: Boolean get() = !isGone && (isRefused || pictureProblem != null || copy != null)
+    val mustStay: Boolean get() = !isGone && (hasUnsaved || attaching > 0 || hasNotice)
+    val unsaved: UnsavedText? get() = if (hasUnsaved) UnsavedText(path, base, text) else null
+
+    fun restore(unsaved: UnsavedText) {
+        show(unsaved.text)
+        base = unsaved.base
+        isLoaded = true
+    }
 
     fun refresh(): Job = scope.launch {
         order.withLock {
-            if (isLoaded && text != base) {
+            if (hasUnsaved) {
                 return@withLock
             }
-            when (val note = read()) {
+            when (val note = read(this@NoteEditor)) {
                 null -> Unit
                 is Loaded.Failed -> problem = note.message
                 is Loaded.Ready -> {
-                    if (!isLoaded || text == base) {
+                    if (!hasUnsaved) {
                         show(note.value)
                     }
                     isLoaded = true
@@ -54,10 +74,10 @@ class NoteEditor(
     fun save(): Job = scope.launch {
         order.withLock {
             val sent = text
-            if (!isLoaded || sent == base) {
+            if (!hasUnsaved) {
                 return@withLock
             }
-            when (val done = write(base, sent)) {
+            when (val done = write(this@NoteEditor, base, sent)) {
                 null -> Unit
                 is Loaded.Failed -> problem = done.message
                 is Loaded.Ready -> {
@@ -76,14 +96,54 @@ class NoteEditor(
         }
     }
 
-    fun insert(paragraph: String) = content.edit {
+    fun attach(store: suspend () -> Loaded<String>?): Job {
+        attaching++
+        pictureProblem = null
+        return scope.launch {
+            try {
+                if (!isLoaded) {
+                    refresh().join()
+                }
+                if (isLoaded) {
+                    insertStored(store())
+                } else {
+                    reportPicture(problem ?: NOT_OPEN)
+                }
+            } finally {
+                attaching--
+            }
+        }
+    }
+
+    private suspend fun insertStored(link: Loaded<String>?) = when (link) {
+        null -> reportPicture(NOT_OPEN)
+        is Loaded.Failed -> reportPicture(link.message)
+        is Loaded.Ready -> {
+            insert(link.value)
+            save().join()
+        }
+    }
+
+    private fun insert(paragraph: String) = content.edit {
         val shaped = insertParagraph(toString(), selection.min, selection.max, paragraph)
         replace(0, length, shaped.text)
         selection = TextRange(shaped.start)
     }
 
-    fun report(message: String) {
-        problem = message
+    fun reportPicture(message: String) {
+        pictureProblem = message
+    }
+
+    fun forgetPictureProblem() {
+        pictureProblem = null
+    }
+
+    fun moveTo(moved: String) {
+        path = moved
+    }
+
+    fun letGo() {
+        isGone = true
     }
 
     fun forgetCopy() {

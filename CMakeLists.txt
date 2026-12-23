@@ -2175,6 +2175,7 @@ if(MICROIDE_FUZZ)
     src/project/NotesLibrary.cpp
     src/util/ContentHash.cpp
     src/util/DurableFile.cpp
+    src/util/StringUtil.cpp
     src/util/TextFileIO.cpp
     tests/fuzz/NotesAttachmentLinksFuzz.cpp
   )

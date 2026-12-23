@@ -11,6 +11,8 @@
 #include <string_view>
 #include <vector>
 
+#include "mobile/NoteRewrite.h"
+#include "project/FileWriteGate.h"
 #include "project/NoteChanges.h"
 #include "project/NotesLibrary.h"
 #include "project/remote/NotesSyncLink.h"
@@ -101,6 +103,12 @@ class PhoneNotes {
 
   [[nodiscard]] std::optional<Entry> EntryAt(std::string_view relative) const;
   [[nodiscard]] Problem Refusal(std::string_view folder, std::string_view name, bool for_folder) const;
+  template <typename Write>
+  [[nodiscard]] auto WithGate(const Write& write) const {
+    const std::shared_ptr<Link> link = this->link();
+    return write(link != nullptr ? link->gate() : project::LocalFileWriteGate());
+  }
+  [[nodiscard]] NoteRewrite Rewrite(const std::filesystem::path& note, const NoteEdit& edit) const;
   [[nodiscard]] Saved KeepAsCopy(const std::filesystem::path& note, const std::string& text, std::string current);
   void RestoreAttachments(const std::filesystem::path& note, project::notes::SyncedChanges& done) const;
   [[nodiscard]] Problem RenameEntry(const Entry& entry, const std::filesystem::path& to);

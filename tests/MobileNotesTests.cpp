@@ -4,14 +4,18 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "mobile/MobileBridge.h"
+#include "mobile/NoteRewrite.h"
 #include "platform/Trash.h"
+#include "project/FileWriteGate.h"
 #include "support/PhoneFixture.h"
 #include "util/JsonValue.h"
 
@@ -429,6 +433,23 @@ void TestANoteWithTheLongestNameIsRestoredUnderAShorterOne() {
   Expect(ReadFile(files.root / (stem.substr(0, 250) + " 2.md")) == "old\n", "the name is cut between two letters");
 }
 
+void TestANoteWithTheLongestNameIsDeletedAndRestored() {
+  const Files files;
+  const std::string name = std::string(250, 'n') + "\xC3\xA4.md";
+  WriteFile(files.root / name, "one\n");
+  ExpectDone(Call(mi_notes_delete(files.notes, name.c_str())), "the note is deleted");
+  WriteFile(files.root / name, "two\n");
+  ExpectDone(Call(mi_notes_delete(files.notes, name.c_str())), "and another of the same name");
+  std::vector<std::string> restored;
+  const JsonValue listed = Call(mi_notes_deleted(files.notes));
+  for (const JsonValue& item : listed["deleted"].AsArray()) {
+    Expect(item["name"].AsString() + ".md" == name, "the list shows the whole name: " + item["name"].AsString());
+    ExpectDone(Call(mi_notes_restore(files.notes, item["id"].AsString().c_str())), "it is restored");
+  }
+  Expect(fs::exists(files.root / name) && fs::exists(files.root / (std::string(250, 'n') + " 2.md")),
+         "the first under its whole name, the second under one that fits: " + files.List(""));
+}
+
 void TestARestoreThatCannotReadItsFolderSaysWhy() {
   Files files;
   fs::create_directory_symlink("loop", files.root / "loop");
@@ -493,6 +514,42 @@ void TestASharedTextAndPictureLandInANote() {
   ExpectRefused(Call(mi_notes_append(files.notes, "../x.md", "t")), "It is not there any more.");
 }
 
+mobile::NoteRewrite AddLineWhile(const fs::path& note, const std::function<void(int)>& meanwhile) {
+  int reads = 0;
+  return mobile::RewriteNote(project::LocalFileWriteGate(), note, [&](const std::optional<std::string>& current) {
+    meanwhile(++reads);
+    return std::optional(current.value_or("") + "mine\n");
+  });
+}
+
+void TestAChangeThatArrivesWhileANoteIsWrittenIsKept() {
+  const Files files;
+  const fs::path note = files.root / "n.md";
+  WriteFile(note, "- [ ] a\n");
+  const mobile::NoteRewrite pulled = AddLineWhile(note, [&](int read) {
+    if (read == 1) {
+      WriteFile(note, "- [x] a\n");
+    }
+  });
+  Expect(pulled.outcome == mobile::NoteRewrite::Outcome::Saved && ReadFile(note) == "- [x] a\nmine\n",
+         "a change of the same length is read again: " + ReadFile(note));
+
+  const fs::path made = files.root / "Work" / "made.md";
+  const mobile::NoteRewrite created = AddLineWhile(made, [&](int read) {
+    if (read == 1) {
+      WriteFile(made, "theirs\n");
+    }
+  });
+  Expect(created.outcome == mobile::NoteRewrite::Outcome::Saved && ReadFile(made) == "theirs\nmine\n",
+         "and so is a note made meanwhile: " + ReadFile(made));
+
+  const mobile::NoteRewrite endless =
+      AddLineWhile(note, [&](int read) { WriteFile(note, std::to_string(read) + "\n"); });
+  Expect(endless.outcome == mobile::NoteRewrite::Outcome::Failed && endless.error == project::ChangedUnseenError() &&
+             ReadFile(note) != endless.text,
+         "a note that never holds still is left alone");
+}
+
 void TestChangesMadeInTheAppReachTheHub() {
   PhoneNotes phone;
   phone.ChooseHub();
@@ -536,10 +593,14 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileNotes/ARestoredNoteDoesNotReplaceAnother", TestARestoredNoteDoesNotReplaceAnother);
   AddTest(tests, "MobileNotes/ANoteWithTheLongestNameIsRestoredUnderAShorterOne",
           TestANoteWithTheLongestNameIsRestoredUnderAShorterOne);
+  AddTest(tests, "MobileNotes/ANoteWithTheLongestNameIsDeletedAndRestored",
+          TestANoteWithTheLongestNameIsDeletedAndRestored);
   AddTest(tests, "MobileNotes/ARestoreThatCannotReadItsFolderSaysWhy", TestARestoreThatCannotReadItsFolderSaysWhy);
   AddTest(tests, "MobileNotes/ARestoredFolderKeepsItsWholeName", TestARestoredFolderKeepsItsWholeName);
   AddTest(tests, "MobileNotes/DeletedNotesAreKeptForThirtyDays", TestDeletedNotesAreKeptForThirtyDays);
   AddTest(tests, "MobileNotes/ASharedTextAndPictureLandInANote", TestASharedTextAndPictureLandInANote);
+  AddTest(tests, "MobileNotes/AChangeThatArrivesWhileANoteIsWrittenIsKept",
+          TestAChangeThatArrivesWhileANoteIsWrittenIsKept);
   AddTest(tests, "MobileNotes/ChangesMadeInTheAppReachTheHub", TestChangesMadeInTheAppReachTheHub);
 }
 

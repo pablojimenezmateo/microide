@@ -134,6 +134,7 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
             if (name != null && state.ending != Ending.No) {
                 EndQuestion(name, refused = state.ending == Ending.Refused, onEnd = { state.endTerminal() }, onKeep = { state.keepTerminal() })
             }
+            EditorNotices(state.notes.editors, (screen as? Screen.NoteEditor)?.path) { state.open(Screen.NoteEditor(it)) }
             when (val current = screen) {
                 Screen.Hosts -> HostsScreen(bridge, state.links, onOpen = { state.open(Screen.HostDetail(it)) }, onAdd = { state.open(Screen.EditHost(null)) })
                 Screen.Keys -> KeysScreen(keys, unlock)
@@ -148,7 +149,7 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                 Screen.ShareTo -> ShareToScreen(state.notes, state.shared, onDone = { state.sharedInto(it) })
                 Screen.DeletedNotes -> DeletedNotesScreen(state.notes)
                 is Screen.Note -> NoteScreen(state.notes, current.path)
-                is Screen.NoteEditor -> NoteEditorScreen(state.notes, state.notes.editor(current.path))
+                is Screen.NoteEditor -> NoteEditorScreen(state.notes, state.notes.editors.open(current.path))
                 is Screen.NotesEntry -> NotesEntryScreen(state.notes, current.path, current.folder, onGone = { state.leave(current.path) })
                 is Screen.EditHost -> EditHostScreen(bridge, current.id, onDone = {
                     state.notes.relink(linkNotes)

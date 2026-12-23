@@ -384,6 +384,41 @@ def notes_list_flows(device, hub):
     device.tap("Back")
 
 
+def end_in_background(device, timeout=30):
+    device.shell("input keyevent KEYCODE_HOME")
+    deadline = time.monotonic() + timeout
+    while device.shell(f"pidof {PACKAGE}", check=False).strip():
+        if time.monotonic() > deadline:
+            raise Failure("Android does not end the app in the background")
+        device.shell(f"am kill {PACKAGE}")
+        time.sleep(0.5)
+
+
+def refused_save_flow(device, work):
+    log("notes: text that could not be saved comes back after Android ended the app")
+    (work / "kept.md").write_text("begun\n")
+    device.tap("Notes")
+    device.tap("Work")
+    device.tap("kept", timeout=60)
+    device.tap("Edit")
+    device.shell(f"run-as {PACKAGE} chmod 500 files/notes/Work")
+    device.fill(0, "mine")
+    device.wait_start("Could not save the note")
+    device.tap("Back")
+    device.wait("“kept” is not saved. Open it to try again.")
+    end_in_background(device)
+    device.shell(f"run-as {PACKAGE} chmod 700 files/notes/Work")
+    device.shell(f"run-as {PACKAGE} sh -c 'echo theirs > files/notes/Work/kept.md'")
+    device.shell(f"am start -W -n {PACKAGE}/.MainActivity")
+    device.wait("Hosts")
+    wait_for_file(work / "kept.md", "theirs\n", timeout=60)
+    deadline = time.monotonic() + 60
+    while [copy.read_text() for copy in work.glob("kept (conflict*.md")] != ["mine"]:
+        if time.monotonic() > deadline:
+            raise Failure(f"the text typed before the app ended is not kept: {sorted(work.iterdir())}")
+        time.sleep(0.2)
+
+
 def notes_flows(device, sshd):
     log("notes: sync with the hub")
     work = sshd.home / ".local/share/microide/notes/Work"
@@ -406,6 +441,7 @@ def notes_flows(device, sshd):
     device.tap("Back")
     notes_list_flows(device, work.parent)
     device.tap("Back")
+    refused_save_flow(device, work)
 
     log("notes: no hub")
     toggle_notes_hub(device)

@@ -198,6 +198,10 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Debug sessions of two projects no longer share a number**, which is what
   their debug consoles are found by.
 
+- **A file with a very long name can be deleted.** With a name over 245 bytes
+  the move to the trash was refused. It now has a shorter name there, and comes
+  back under its own.
+
 - Plugins that were loaded while you worked in another project hear of the files
   already open in a project when you return to it, once.
 

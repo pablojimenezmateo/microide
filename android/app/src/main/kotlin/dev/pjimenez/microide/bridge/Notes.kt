@@ -90,6 +90,14 @@ fun childPath(folder: String, name: String): String = if (folder.isEmpty()) name
 
 fun notePath(folder: String, name: String): String = childPath(folder, "$name.md")
 
+fun parentOf(path: String): String = path.substringBeforeLast('/', "")
+
+fun Notes.holds(path: String, isFolder: Boolean): Boolean {
+    val listing = list(parentOf(path))
+    val name = path.substringAfterLast('/')
+    return if (isFolder) name in listing.folders else listing.notes.any { "${it.name}.md" == name }
+}
+
 class Notes internal constructor(internal val handle: Long) {
     val wakeFd: Int get() = NativeBridge.notesWakeFd(handle)
 

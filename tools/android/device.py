@@ -28,6 +28,11 @@ def run(argv, **kwargs):
     return subprocess.run(argv, check=True, text=True, capture_output=True, **kwargs).stdout
 
 
+def in_view(node):
+    left, top, right, bottom = node["bounds"]
+    return right > left and bottom > top
+
+
 class Device:
     def __init__(self, serial, out):
         self.serial = serial
@@ -99,6 +104,8 @@ class Device:
             raise Failure(f"{what} is still shown (screenshot {shot})")
 
     def tap_node(self, node):
+        if not in_view(node):
+            raise Failure(f"{node['text']!r} is out of view and cannot be tapped")
         left, top, right, bottom = node["bounds"]
         self.shell(f"input tap {(left + right) // 2} {(top + bottom) // 2}")
         time.sleep(0.6)
@@ -133,7 +140,7 @@ class Device:
         self.hide_keyboard()
         for _ in range(4):
             for node in self.nodes():
-                if predicate(node["text"]):
+                if predicate(node["text"]) and in_view(node):
                     return node
             self.scroll()
         return self.find(predicate, what, timeout=0)

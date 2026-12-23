@@ -9,7 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import dev.pjimenez.microide.bridge.Notes
+import dev.pjimenez.microide.bridge.parentOf
 import dev.pjimenez.microide.ui.theme.AskFirst
 import dev.pjimenez.microide.ui.theme.Line
 import dev.pjimenez.microide.ui.theme.Page
@@ -22,8 +22,6 @@ private enum class Doing { Nothing, Renaming, Moving }
 
 fun entryName(path: String, folder: Boolean): String = path.substringAfterLast('/').let { if (folder) it else it.removeSuffix(".md") }
 
-private fun parentOf(path: String): String = path.substringBeforeLast('/', "")
-
 fun moveDestinations(path: String, isFolder: Boolean, folders: List<String>): List<String> =
     (listOf("") + folders).filter { it != parentOf(path) && !(isFolder && (it == path || it.startsWith("$path/"))) }
 
@@ -33,9 +31,9 @@ fun NotesEntryScreen(notes: NotesPlace, path: String, isFolder: Boolean, onGone:
     var problem by rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    fun change(act: (Notes) -> Unit) {
+    fun change(act: suspend () -> String?) {
         scope.launch {
-            problem = notes.change(act)
+            problem = act()
             if (problem == null) {
                 onGone()
             }
@@ -46,10 +44,10 @@ fun NotesEntryScreen(notes: NotesPlace, path: String, isFolder: Boolean, onGone:
         Line("In ${folderDisplay(parentOf(path))}", Tone.Muted)
         when (doing) {
             Doing.Renaming -> NameEditor("New name", entryName(path, isFolder), "Rename", onDone = { doing = Doing.Nothing }) { name ->
-                notes.change { it.rename(path, name) }.also { if (it == null) onGone() }
+                notes.rename(path, isFolder, name).also { if (it == null) onGone() }
             }
             Doing.Moving -> {
-                Destinations(notes, path, isFolder) { destination -> change { it.move(path, destination) } }
+                Destinations(notes, path, isFolder) { destination -> change { notes.move(path, isFolder, destination) } }
                 TextAction("Cancel") { doing = Doing.Nothing }
             }
             Doing.Nothing -> {
@@ -58,9 +56,9 @@ fun NotesEntryScreen(notes: NotesPlace, path: String, isFolder: Boolean, onGone:
                     TextAction("Move") { doing = Doing.Moving }
                 }
                 if (isFolder) {
-                    AskFirst("Delete", "Delete this folder and every note in it?", "Delete") { change { it.delete(path) } }
+                    AskFirst("Delete", "Delete this folder and every note in it?", "Delete") { change { notes.delete(path) } }
                 } else {
-                    TextAction("Delete") { change { it.delete(path) } }
+                    TextAction("Delete") { change { notes.delete(path) } }
                 }
             }
         }

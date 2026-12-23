@@ -147,6 +147,7 @@ std::size_t PreviousUtf8Boundary(std::string_view text, std::size_t offset);
 std::size_t NextUtf8Boundary(std::string_view text, std::size_t offset);
 std::size_t Utf8ByteBudgetPrefixLength(std::string_view text, std::size_t max_bytes);
 bool TruncateUtf8ToByteBudget(std::string& text, std::size_t max_bytes);
+std::string FileNameWithin(std::string_view stem, std::string_view ending, std::size_t max_bytes);
 bool RemoveLastUtf8Codepoint(std::string* text);
 std::size_t Utf8ByteOffsetForCodepointCount(std::string_view text, std::size_t codepoint_count);
 std::size_t Utf8CodepointCount(std::string_view text);
