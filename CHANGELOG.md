@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **"Show more" in the variables stops** with a debugger that always answers with
+  the whole list; it kept adding the same values.
+
 - **Hovering a word while debugging never runs it as a debugger command** in
   adapters that have no hover support of their own.
 

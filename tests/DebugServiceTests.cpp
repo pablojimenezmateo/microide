@@ -2624,6 +2624,22 @@ void TestTwoProjectsNumberTheirDebugSessionsApart() {
   service.StopAllDebugging();
 }
 
+void TestAnAdapterThatIgnoresPagesHasNothingMoreToShow() {
+  constexpr int kChildren = DebugValueTree::kChildPageSize + 1;
+  std::vector<codec::DapVariable> all;
+  for (int i = 0; i < kChildren; ++i) {
+    all.push_back(codec::DapVariable{.name = "field" + std::to_string(i), .value = "0"});
+  }
+  DebugVariablesModel model;
+  model.BeginFrame(1);
+  (void)model.ApplyScopes({codec::DapScope{.name = "Locals", .variables_reference = 7}});
+  if (!model.Rows()[0].expanded) {
+    (void)model.ToggleRow(0);
+  }
+  (void)model.ApplyVariables(7, all, 0);
+  Expect(model.Rows().size() == all.size() + 1, "every child has its row, and there is no row to ask for more");
+}
+
 void TestAHoverIsNeverSentAsADebuggerCommand() {
   auto client = std::make_unique<microide::workspace::DapClient>();
   client->EnableTestStubMode();
@@ -3318,6 +3334,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestTeardownEndsALaunchedDebuggeeAndSparesAnAttachedOne);
   AddTest(tests, "DebugService/ConsoleOutlivesItsSessionUntilTheNext",
           TestDebugConsoleOutlivesItsSessionUntilTheNext);
+  AddTest(tests, "DebugService/AnAdapterThatIgnoresPagesHasNothingMoreToShow",
+          TestAnAdapterThatIgnoresPagesHasNothingMoreToShow);
   AddTest(tests, "DebugSession/AHoverIsNeverSentAsADebuggerCommand", TestAHoverIsNeverSentAsADebuggerCommand);
   AddTest(tests, "DebugService/TwoProjectsNumberTheirDebugSessionsApart",
           TestTwoProjectsNumberTheirDebugSessionsApart);

@@ -234,7 +234,7 @@ std::vector<DebugValueTree::ChildFetch> DebugValueTree::ApplyVariables(
   if (parent_total_known) {
     parent->more_available = parent->loaded_count < parent_total;
   } else {
-    parent->more_available = static_cast<int>(variables.size()) >= kChildPageSize;
+    parent->more_available = static_cast<int>(variables.size()) == kChildPageSize;
   }
   if (start > 0 && variables.empty()) {
     parent->more_available = false;
