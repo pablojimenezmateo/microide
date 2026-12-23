@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- The selected breakpoint in the debugger stays selected when rows are added or
+  removed above it, and when its line moves or its file is renamed.
+
 - The exception breakpoints a debugger turns on by default are on, also after a
   session with a debugger that has none.
 

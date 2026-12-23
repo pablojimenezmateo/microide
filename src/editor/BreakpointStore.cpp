@@ -105,7 +105,7 @@ bool BreakpointStore::Toggle(const std::filesystem::path& path, std::size_t line
     revision_.Bump();
     return false;
   }
-  breakpoints->insert(it, Breakpoint{.line = line});
+  breakpoints->insert(it, MakeBreakpoint(line));
   revision_.Bump();
   return true;
 }
@@ -123,7 +123,7 @@ void BreakpointStore::Set(const std::filesystem::path& path, std::size_t line, b
     }
     return;
   }
-  breakpoints->insert(it, Breakpoint{.line = line, .enabled = enabled});
+  breakpoints->insert(it, MakeBreakpoint(line))->enabled = enabled;
   revision_.Bump();
 }
 
@@ -151,7 +151,7 @@ Breakpoint* BreakpointStore::MutableBreakpoint(const std::filesystem::path& path
   if (it != breakpoints->end() && it->line == line) {
     return &(*it);
   }
-  return &(*breakpoints->insert(it, Breakpoint{.line = line}));
+  return &(*breakpoints->insert(it, MakeBreakpoint(line)));
 }
 
 void BreakpointStore::SetOptionalField(const std::filesystem::path& path, std::size_t line,
@@ -443,6 +443,7 @@ void BreakpointStore::ReplaceAll(std::vector<FileBreakpoints> files) {
     }
     for (Breakpoint& bp : file.breakpoints) {
       bp.answers = {};
+      bp.id = ++last_id_;
     }
     std::ranges::move(file.breakpoints, std::back_inserter(*breakpoints));
     KeepOneBreakpointPerLine(*breakpoints);

@@ -478,6 +478,47 @@ void TestDebugSessionPauseInterruptsAGdbStillStartingTheProgram() {
   manager.ShutdownAll();
 }
 
+void TestTheSelectedBreakpointRowFollowsItsBreakpoint() {
+  microide::workspace::WorkspaceContext context;
+  microide::workspace::ProjectWorkspaceState& state = context.current_project_state;
+  microide::workspace::DebugService service;
+  service.Configure(context, microide::workspace::DebugService::Operations{});
+  auto& store = state.breakpoint_store;
+  store.Set("/p/main.cpp", 4);
+  store.Set("/p/main.cpp", 5);
+  service.SyncBreakpointsPanel();
+  int& selected = state.debug_pane.breakpoints_selected_row;
+  const auto selected_row = [&]() -> const microide::workspace::DebugBreakpointRowView& {
+    return state.debug_breakpoints_panel.Rows().at(static_cast<std::size_t>(selected));
+  };
+  selected = 2;
+  Expect(selected_row().display == "main.cpp:6", "the second breakpoint is selected");
+
+  store.Toggle("/p/alpha.cpp", 0);
+  service.ResendBreakpointsForFile("/p/alpha.cpp");
+  Expect(selected_row().display == "main.cpp:6", "a breakpoint set above it does not take its selection");
+
+  state.debug_breakpoints_panel.SetAdvertisedFilters({codec::DapExceptionFilter{.filter = "throw", .label = "Throw"}});
+  service.SyncBreakpointsPanel();
+  Expect(selected_row().display == "main.cpp:6", "nor do the exception filters of a session that starts");
+
+  Expect(service.ShiftBreakpointsForAppliedEdit(
+             "/p/main.cpp", microide::editor::AppliedEdit{.range_before = {{0, 0}, {0, 0}},
+                                                          .replacement_text = "\n",
+                                                          .removed_on_end_line = {}}),
+         "a line inserted at the top moves both breakpoints");
+  Expect(selected_row().display == "main.cpp:7", "the selection moves with its line, not to the one now on line 6");
+
+  service.FollowBreakpointsThroughRename("/p/main.cpp", "/p/aardvark.cpp");
+  Expect(selected_row().display == "aardvark.cpp:7", "nor does a rename that sorts the file elsewhere lose it");
+
+  store.Remove("/p/alpha.cpp", 0);
+  store.Remove("/p/aardvark.cpp", 6);
+  service.ResendBreakpointsForFile("/p/aardvark.cpp");
+  Expect(state.debug_breakpoints_panel.Rows().size() == 4 && selected == 3,
+         "a removed row hands the selection to a row that is there");
+}
+
 void TestDebugServiceStopAllDoesNotWaitOnAWedgedGdb() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
@@ -3547,6 +3588,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestAnAdapterWithoutFiltersLeavesTheDefaultsToTheNextOne);
   AddTest(tests, "DebugService/AnAdapterThatWaitsForTheLaunchIsLaunched",
           TestAnAdapterThatWaitsForTheLaunchIsLaunched);
+  AddTest(tests, "DebugService/TheSelectedBreakpointRowFollowsItsBreakpoint",
+          TestTheSelectedBreakpointRowFollowsItsBreakpoint);
   AddTest(tests, "DebugService/SessionLaunchHandshakeOrder",
           TestDebugSessionLaunchHandshakeOrder);
   AddTest(tests, "DebugService/SessionResolvesStackOnStopAndStepsResume",

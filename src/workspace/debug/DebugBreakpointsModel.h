@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -24,6 +25,7 @@ struct DebugBreakpointRowView {
   bool enabled = false;
   std::filesystem::path path;
   std::size_t line = 0;
+  std::uint64_t breakpoint_id = 0;
   std::string function_name;
   std::size_t function_index = 0;
   bool failed = false;
@@ -51,6 +53,8 @@ class DebugBreakpointsModel {
 
   void Rebuild(const editor::BreakpointStore& breakpoints,
                const editor::FunctionBreakpointStore& function_breakpoints);
+  int RebuildFollowingRow(int row, const editor::BreakpointStore& breakpoints,
+                          const editor::FunctionBreakpointStore& function_breakpoints);
 
   const std::vector<DebugBreakpointRowView>& Rows() const { return rows_; }
   std::size_t RowCount() const { return rows_.size(); }

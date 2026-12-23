@@ -181,7 +181,9 @@ bool DebugService::ShiftBreakpointsForViewportEdit(const editor::TextViewport& v
 
 void DebugService::SyncBreakpointsPanel() {
   ProjectWorkspaceState& state = CurrentProjectState();
-  state.debug_breakpoints_panel.Rebuild(state.breakpoint_store, state.function_breakpoint_store);
+  int& selected_row = state.debug_pane.breakpoints_selected_row;
+  selected_row = state.debug_breakpoints_panel.RebuildFollowingRow(selected_row, state.breakpoint_store,
+                                                                   state.function_breakpoint_store);
 }
 
 }
