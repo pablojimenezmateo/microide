@@ -2841,6 +2841,18 @@ void TestTerminalSessionProcessExitMarkerLeavesAlternateScreen() {
          "appending the marker onto (and evicting) the alt grid");
 }
 
+void TestTerminalSessionProcessExitMarkerIsPlainText() {
+  microide::terminal::TerminalSession session;
+  TerminalSessionTestAccess::Reset(session, 4, 80);
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b(0\x1b[8;31;44mqqq");
+  TerminalSessionTestAccess::EmitProcessExitMarker(session);
+  const auto lines = session.SnapshotLines();
+  Expect(LineText(lines[1]).starts_with("[process exited"), "the marker is not drawn in the line-drawing characters");
+  const auto& style = lines[1].cells.front().style;
+  Expect(style.attrs == 0 && !style.foreground.has_value() && !style.background.has_value(),
+         "nor in the colours the program died with");
+}
+
 void TestTerminalSessionAShellThatExitsSaysEnterStartsANewOne() {
   const auto exit_line = [](std::string_view command) {
     microide::terminal::TerminalSession session;
@@ -3522,6 +3534,7 @@ void RegisterTerminalSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TerminalSession/ErasedCellsCarryNoLines", TestTerminalSessionErasedCellsCarryNoLines);
   AddTest(tests, "TerminalSession/AFullScreenProgramResizedReturnsToThePrompt",
           TestTerminalSessionAFullScreenProgramResizedReturnsToThePrompt);
+  AddTest(tests, "TerminalSession/ProcessExitMarkerIsPlainText", TestTerminalSessionProcessExitMarkerIsPlainText);
   AddTest(tests, "TerminalSession/ReportsPendingWrapColumnClamped",
           TestTerminalSessionReportsPendingWrapColumnClamped);
   AddTest(tests, "TerminalSession/ResizePreservesCustomTabStops",

@@ -47,6 +47,8 @@ void TerminalSession::EmitProcessExitMarkerLocked() {
   if (use_alternate_screen_) {
     SetAlternateScreenLocked(false, false);
   }
+  pen_link_uri_.clear();
+  SoftResetLocked();
   if (lines_.empty()) {
     lines_.push_back(TerminalLine{});
   }

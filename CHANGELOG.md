@@ -19,6 +19,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- The line that says a terminal program exited is always plain text.
+
 - Resizing the terminal while a full-screen program runs no longer moves the
   prompt into older output.
 
