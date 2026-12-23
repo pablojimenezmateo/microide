@@ -3,6 +3,7 @@ package dev.pjimenez.microide
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.core.content.FileProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -24,6 +25,9 @@ import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+
+private const val PICTURES = "content://media/external/images/media"
+private const val OTHER_PICTURE = "/sdcard/Pictures/microide-other-app.png"
 
 @RunWith(AndroidJUnit4::class)
 class SharedPicturesOnTheDeviceTest {
@@ -47,6 +51,20 @@ class SharedPicturesOnTheDeviceTest {
         notes.close()
         root.deleteRecursively()
         picture.delete()
+        shell("rm -f $OTHER_PICTURE")
+    }
+
+    private fun shell(command: String): String {
+        val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes().decodeToString() }
+    }
+
+    private fun pictureOfAnotherApp(): Uri {
+        shell("screencap -p $OTHER_PICTURE")
+        val name = File(OTHER_PICTURE).name
+        val row = shell("content query --uri $PICTURES --projection _id --where _display_name='$name'")
+        val id = checkNotNull(Regex("_id=(\\d+)").find(row)) { "the picture is not listed: $row" }.groupValues[1]
+        return Uri.parse("$PICTURES/$id")
     }
 
     private fun address(file: File): Uri = FileProvider.getUriForFile(context, "${context.packageName}.pictures", file)
@@ -64,7 +82,7 @@ class SharedPicturesOnTheDeviceTest {
     @Test
     fun aPictureThatIsGoneOrRefusedSaysSoAndChangesNoNote() {
         val gone = address(File(picturesFolder(context), "gone.png"))
-        val refused = Uri.parse("content://media/external/images/media/1")
+        val refused = pictureOfAnotherApp()
         for ((address, message) in listOf(
             gone to "The picture is not there any more.",
             refused to "The other app gave no access to the picture.",

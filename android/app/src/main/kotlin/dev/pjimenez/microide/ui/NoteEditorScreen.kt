@@ -1,12 +1,10 @@
 package dev.pjimenez.microide.ui
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
@@ -73,7 +71,7 @@ fun NoteEditorScreen(notes: NotesPlace, editor: NoteEditor) {
 
 @Composable
 private fun Toolbar(field: TextFieldState, more: @Composable () -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
+    FlowRow {
         TextAction("Task") { field.shape { text, start, end -> toggleLinePrefix(text, start, end, LinePrefix.Task) } }
         TextAction("List") { field.shape { text, start, end -> toggleLinePrefix(text, start, end, LinePrefix.Bullet) } }
         TextAction("Heading") { field.shape { text, start, end -> toggleLinePrefix(text, start, end, LinePrefix.Heading) } }
