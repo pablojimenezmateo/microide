@@ -165,6 +165,12 @@ struct LspClient::Impl : StdioJsonRpcClientTransport<LspClient::Impl> {
   util::JsonValue settings;
   std::string last_error;
   LspClient::ReadinessSnapshot readiness_snapshot;
+  struct RunningTask {
+    std::string token;
+    std::string message;
+    int indexed_count = 0;
+  };
+  std::vector<RunningTask> running_tasks;
   std::atomic<bool> supports_incremental_sync{false};
 
   void SetLastError(std::string message) {
@@ -220,6 +226,7 @@ struct LspClient::Impl : StdioJsonRpcClientTransport<LspClient::Impl> {
     shutdown_response_received = false;
     shutdown_request_id = 0;
     readiness_snapshot = LspClient::ReadinessSnapshot{};
+    running_tasks.clear();
     supports_incremental_sync.store(false, std::memory_order_release);
   }
 
@@ -243,7 +250,8 @@ struct LspClient::Impl : StdioJsonRpcClientTransport<LspClient::Impl> {
     return 0;
   }
 
-  void SetProgressReadiness(const util::JsonValue& value);
+  void SetProgressReadiness(const util::JsonValue& params);
+  void ShowRunningTasks();
 
   void SendResponseResult(const util::JsonValue& id, util::JsonValue result);
   void SendResponseError(const util::JsonValue& id, int code, std::string message);

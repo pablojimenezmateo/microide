@@ -237,7 +237,7 @@ void LspClient::Impl::DispatchMessage(util::JsonValue msg) {
             });
       }
     } else if (method == "$/progress") {
-      SetProgressReadiness(msg["params"]["value"]);
+      SetProgressReadiness(msg["params"]);
     }
   }
 }

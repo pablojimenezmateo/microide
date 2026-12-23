@@ -58,6 +58,11 @@ def send(message):
 def answer(message, result):
     send({"jsonrpc": "2.0", "id": message["id"], "result": result})
 
+def progress(token, kind, title):
+    send({"jsonrpc": "2.0", "method": "$/progress",
+          "params": {"token": token, "value": {"kind": kind, "title": title}}})
+
+opened = 0
 published = [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 5}},
               "message": "cannot find name", "severity": 1, "code": 2304, "source": "ts",
               "data": {"fix": [1, "import"]}}]
@@ -77,6 +82,14 @@ while True:
         os._exit(1)
     document = message.get("params") or {}
     log.write(method + " " + document.get("textDocument", {}).get("uri", "") + "\n")
+    if method == "textDocument/didOpen" and "two tasks" in sys.argv[3:]:
+        opened += 1
+        if opened == 1:
+            progress("index", "begin", "Indexing")
+            progress(7, "begin", "Checking")
+            progress("index", "end", "")
+        else:
+            progress(7, "end", "")
     if method == "textDocument/didOpen" and "diagnostics" in sys.argv[3:]:
         send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
               "params": {"uri": document["textDocument"]["uri"], "diagnostics": published}})
@@ -342,6 +355,23 @@ void TestAProjectInTheBackgroundFollowsASwitch() {
   Expect(!has_hint(), "hints switched off elsewhere are gone here too");
 }
 
+void TestAServerIsBusyUntilItsLastTaskEnds() {
+  using State = LspClient::ReadinessSnapshot::State;
+  PythonProject project({"two tasks"});
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(project.shell, project.first), "the first file opens");
+  project.server.AnswerInitialize();
+  Expect(project.Pump([&] { return project.ServerIsReady(); }), "the server becomes ready");
+  project.LetEverythingSentArrive();
+  const LspClient::ReadinessSnapshot busy = project.Manager().FindStartedServer("python")->GetReadinessSnapshot();
+  Expect(busy.state == State::Indexing && busy.message == "Checking",
+         "one of two tasks ended, and the other still runs: " + busy.message);
+
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(project.shell, project.second), "the second file opens");
+  project.LetEverythingSentArrive();
+  Expect(project.Manager().FindStartedServer("python")->GetReadinessSnapshot().state == State::Ready,
+         "the server is ready when both have ended");
+}
+
 void TestAnEagerServerStaysOffWithTheMasterSwitch() {
 #if MICROIDE_HAS_LUA_PLUGINS
   TemporaryDirectory folder;
@@ -389,6 +419,7 @@ void RegisterLspServerReadinessTests(std::vector<TestCase>& tests) {
           TestAnOverlaySwitchedOnAgainReachesEveryOpenFile);
   AddTest(tests, "LspServerReadiness/AProjectInTheBackgroundFollowsASwitch",
           TestAProjectInTheBackgroundFollowsASwitch);
+  AddTest(tests, "LspServerReadiness/AServerIsBusyUntilItsLastTaskEnds", TestAServerIsBusyUntilItsLastTaskEnds);
   AddTest(tests, "LspServerReadiness/AnEagerServerStaysOffWithTheMasterSwitch",
           TestAnEagerServerStaysOffWithTheMasterSwitch);
 }

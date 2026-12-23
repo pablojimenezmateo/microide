@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- A language server that runs several tasks at once is shown as ready only when
+  the last one has ended.
+
 - With two debug sessions, a breakpoint that one of them placed is no longer
   shown as unverified because the other has no such code.
 
