@@ -59,6 +59,38 @@ void TestViewportDetachFoldingModelRestoresVisualRows() {
          "detaching the folding model should expose every logical line again");
 }
 
+std::string ManySmallFunctions(int count) {
+  std::string text;
+  for (int function = 0; function < count; ++function) {
+    text += "void f" + std::to_string(function) + "() {\n  a();\n  b();\n}\n";
+  }
+  return text;
+}
+
+void TestAttachingFoldsLeavesAViewScrolledAwayFromItsCaret() {
+  TextViewport viewport;
+  viewport.LoadContent(ManySmallFunctions(40), "/tmp/editor-fold-attach.cpp");
+  viewport.SetViewportSize(20, 80);
+  viewport.MoveCursorTo(2, 0);
+  viewport.SetScrollLine(100);
+
+  FoldingModel model;
+  Expect(model.Compute(viewport.lines().Snapshot(), DefaultCStyleOptions()), "the folds are computed");
+  viewport.SetFoldingModel(&model);
+  Expect(viewport.scroll_line() == 100,
+         "folds that hide nothing leave the view on row 100, not " + std::to_string(viewport.scroll_line()));
+
+  viewport.SetFoldingModel(nullptr);
+  Expect(viewport.scroll_line() == 100,
+         "detaching them leaves the view there too, not at " + std::to_string(viewport.scroll_line()));
+
+  Expect(model.Collapse(8), "a fold above the view collapses");
+  viewport.SetFoldingModelKeepingTopLine(&model);
+  Expect(viewport.VisualRowLineIndex(viewport.scroll_line()) == 100,
+         "the view's top stays on line 100, not " +
+             std::to_string(viewport.VisualRowLineIndex(viewport.scroll_line())));
+}
+
 void TestFoldingPrefixStateDoesNotSurviveAFullRecompute() {
   std::vector<std::string> deep;
   for (int block = 0; block < 6; ++block) {
@@ -545,6 +577,8 @@ void RegisterEditorFoldingTests(std::vector<TestCase>& tests) {
           TestTextViewportCopyClearsFoldingModelBinding);
   AddTest(tests, "EditorFolding/Viewport/MoveClearsFoldingModelBinding",
           TestTextViewportMoveClearsFoldingModelBinding);
+  AddTest(tests, "EditorFolding/Viewport/AttachingFoldsLeavesAViewScrolledAwayFromItsCaret",
+          TestAttachingFoldsLeavesAViewScrolledAwayFromItsCaret);
   AddTest(tests, "EditorFolding/Viewport/DetachModelRestoresVisualRows",
           TestViewportDetachFoldingModelRestoresVisualRows);
   AddTest(tests, "EditorFolding/PrefixStateDoesNotSurviveAFullRecompute",

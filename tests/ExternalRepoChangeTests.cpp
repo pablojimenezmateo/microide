@@ -102,6 +102,34 @@ void TestWorkspaceShellAReloadKeepsTheCaretOnItsText() {
                                            std::to_string(reloaded.scroll_line()));
 }
 
+void TestWorkspaceShellAReloadLeavesAFoldableViewScrolledAwayFromItsCaret() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file_path = root / "funcs.cpp";
+  std::string text;
+  for (int function = 0; function < 60; ++function) {
+    text += "int f" + std::to_string(function) + "() {\n  return 1;\n}\n";
+  }
+  WriteFile(file_path, text);
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::RegisterLifecycleWakeEvents(shell);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  WorkspaceShellTestAccess::OpenSingleEditorTab(shell, file_path);
+  (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
+  Expect(WorkspaceShellTestAccess::EnsureActiveFoldingModelFresh(shell) != nullptr, "the file has folds");
+  editor::TextViewport& view = WorkspaceShellTestAccess::ActiveEditor(shell);
+  view.SetViewportSize(20, 80);
+  view.ApplyRestoredViewState(2, 0, 100, 0);
+  Expect(view.scroll_line() == 100, "the view is scrolled away from its caret");
+
+  WriteFile(file_path, text + "int last() {\n  return 2;\n}\n");
+  Expect(WaitForProjectReload(shell, std::chrono::seconds(1)), "the change reloads the clean buffer");
+  Expect(WorkspaceShellTestAccess::EnsureActiveFoldingModelFresh(shell) != nullptr, "the new text has folds");
+  const std::size_t top = WorkspaceShellTestAccess::ActiveEditor(shell).scroll_line();
+  Expect(top == 100, "the view stays on row 100 once the folds are back, not " + std::to_string(top));
+}
+
 void TestWorkspaceShellAReloadCarriesBreakpointsAndFoldsWithTheirText() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -1737,6 +1765,8 @@ void RegisterExternalRepoChangeTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ExternalRepoChange/ReloadsCleanBuffer",
           TestWorkspaceShellExternalChangeReloadsCleanBuffer);
   AddTest(tests, "ExternalRepoChange/AReloadKeepsTheCaretOnItsText", TestWorkspaceShellAReloadKeepsTheCaretOnItsText);
+  AddTest(tests, "ExternalRepoChange/AReloadLeavesAFoldableViewScrolledAwayFromItsCaret",
+          TestWorkspaceShellAReloadLeavesAFoldableViewScrolledAwayFromItsCaret);
   AddTest(tests, "ExternalRepoChange/AReloadCarriesBreakpointsAndFoldsWithTheirText",
           TestWorkspaceShellAReloadCarriesBreakpointsAndFoldsWithTheirText);
   AddTest(tests, "ExternalRepoChange/ReloadsAnOpenFileTheProjectDoesNotTrack",

@@ -184,7 +184,12 @@ void TextViewport::SetFoldingModel(const FoldingModel* folding_model) {
   }
   folding_model_ = folding_model;
   ClampScrollState();
-  EnsureCursorVisible();
+}
+
+void TextViewport::SetFoldingModelKeepingTopLine(const FoldingModel* folding_model) {
+  const std::optional<ScrolledView> before = CaptureScrolledView();
+  SetFoldingModel(folding_model);
+  KeepViewAfterRewrap(before);
 }
 
 void TextViewport::MoveCursorVertical(int delta, bool extend_selection) {

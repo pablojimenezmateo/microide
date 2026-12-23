@@ -217,6 +217,7 @@ class TextViewport {
   void SetOwnSoftWrap(std::optional<bool> own) { own_soft_wrap_ = own; }
   const std::optional<bool>& own_soft_wrap() const { return own_soft_wrap_; }
   void SetFoldingModel(const FoldingModel* folding_model);
+  void SetFoldingModelKeepingTopLine(const FoldingModel* folding_model);
   bool soft_wrap() const { return soft_wrap_; }
   void MoveCursorVertical(int delta, bool extend_selection = false);
   void MoveCursorHorizontal(int delta, bool extend_selection = false);
