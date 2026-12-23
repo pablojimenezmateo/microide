@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- A plugin surface anchored inside a collapsed fold no longer leaves an empty
+  gap.
+
 - A collapsed fold of more than 8192 lines stays collapsed when a visible line
   changes.
 

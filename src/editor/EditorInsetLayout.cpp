@@ -42,6 +42,11 @@ void BuildRowGapsForWindow(const PluginSurfaceStore& surface_store,
       if (!VisualRowInWindow(visual_row, scroll, visible_rows, visual_count)) {
         continue;
       }
+      const std::size_t anchor_line = std::min<std::size_t>(anchor.line, viewport.line_count() - 1);
+      const bool hidden_in_fold = viewport.VisualRowLineIndex(visual_row) != anchor_line;
+      if (hidden_in_fold) {
+        continue;
+      }
       const float height = std::clamp(anchor.content->intrinsic_height, 1.0f, 1024.0f);
       out_gaps.push_back(
           RowGap{static_cast<std::uint32_t>(visual_row), height, RowGapPlacement::Below});
