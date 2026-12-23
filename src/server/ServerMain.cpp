@@ -1,3 +1,4 @@
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <condition_variable>
@@ -348,49 +349,94 @@ int Stop(const Options& options) {
   return 0;
 }
 
-int Relay(int socket_fd) {
-  char buffer[64 * 1024];
-  bool stdin_open = true;
-  for (;;) {
-    pollfd fds[2] = {{socket_fd, POLLIN, 0}, {stdin_open ? 0 : -1, POLLIN, 0}};
-    if (::poll(fds, 2, -1) < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-      return 1;
+class RelayFlow {
+ public:
+  RelayFlow(int from, int to) : from_(from), to_(to) {}
+
+  bool ended() const { return !source_open_ && !Holding(); }
+
+  void AddTo(pollfd& source, pollfd& sink) const {
+    source.fd = from_;
+    source.events = static_cast<short>(source.events | (source_open_ && !Holding() ? POLLIN : 0));
+    sink.fd = to_;
+    sink.events = static_cast<short>(sink.events | (Holding() ? POLLOUT : 0));
+  }
+
+  void Move() {
+    if (source_open_ && !Holding()) {
+      Take();
     }
-    if ((fds[0].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
-      const ssize_t n = ::read(socket_fd, buffer, sizeof(buffer));
-      if (n <= 0) {
-        return 0;
-      }
-      for (ssize_t off = 0; off < n;) {
-        const ssize_t w = ::write(1, buffer + off, static_cast<std::size_t>(n - off));
-        if (w <= 0) {
-          if (w < 0 && errno == EINTR) continue;
-          return 1;
-        }
-        off += w;
-      }
-    }
-    if (stdin_open && (fds[1].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
-      const ssize_t n = ::read(0, buffer, sizeof(buffer));
-      if (n <= 0) {
-        stdin_open = false;
-        ::shutdown(socket_fd, SHUT_WR);
-        continue;
-      }
-      for (ssize_t off = 0; off < n;) {
-        const ssize_t w = ::send(socket_fd, buffer + off, static_cast<std::size_t>(n - off),
-                                 MSG_NOSIGNAL);
-        if (w <= 0) {
-          if (w < 0 && errno == EINTR) continue;
-          return 1;
-        }
-        off += w;
-      }
+    if (Holding()) {
+      Give();
     }
   }
+
+ private:
+  bool Holding() const { return given_ < held_; }
+
+  static bool MustWait() { return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR; }
+
+  void Take() {
+    const ssize_t n = ::read(from_, buffer_.data(), buffer_.size());
+    if (n > 0) {
+      held_ = sink_open_ ? static_cast<std::size_t>(n) : 0;
+      given_ = 0;
+    } else if (n == 0 || !MustWait()) {
+      source_open_ = false;
+    }
+  }
+
+  void Give() {
+    const ssize_t n = ::write(to_, buffer_.data() + given_, held_ - given_);
+    if (n > 0) {
+      given_ += static_cast<std::size_t>(n);
+    } else if (n == 0 || !MustWait()) {
+      sink_open_ = false;
+      given_ = held_;
+    }
+  }
+
+  int from_;
+  int to_;
+  std::array<char, 64 * 1024> buffer_{};
+  std::size_t held_ = 0;
+  std::size_t given_ = 0;
+  bool source_open_ = true;
+  bool sink_open_ = true;
+};
+
+int Relay(int socket_fd) {
+  for (const int fd : {0, 1, socket_fd}) {
+    if (!microide::util::SetNonBlocking(fd)) {
+      return 1;
+    }
+  }
+  RelayFlow to_server(0, socket_fd);
+  RelayFlow to_client(socket_fd, 1);
+  bool client_done = false;
+  while (!to_client.ended()) {
+    pollfd input{-1, 0, 0};
+    pollfd output{-1, 0, 0};
+    pollfd server{-1, 0, 0};
+    to_server.AddTo(input, server);
+    to_client.AddTo(server, output);
+    std::array<pollfd, 3> waits = {input, output, server};
+    for (pollfd& wait : waits) {
+      if (wait.events == 0) {
+        wait.fd = -1;
+      }
+    }
+    if (::poll(waits.data(), waits.size(), -1) < 0 && errno != EINTR) {
+      return 1;
+    }
+    to_server.Move();
+    to_client.Move();
+    if (to_server.ended() && !client_done) {
+      client_done = true;
+      ::shutdown(socket_fd, SHUT_WR);
+    }
+  }
+  return 0;
 }
 
 int Attach(const Options& options, const char* self) {
