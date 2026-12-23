@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Line commands keep a closed fold whole** when the selection ends on it; its
+  hidden lines were left behind.
+
 - **Plugins hear of every restored file, once its text is there.** Some were
   never announced, others before they were read.
 

@@ -2299,6 +2299,36 @@ void TestTextViewportLineVerbsTreatACollapsedFoldAsOneLine() {
   }
 }
 
+void TestTextViewportLineVerbsTakeTheFoldASelectionEndsOn() {
+  const std::vector<std::string> original = {"a", "{", "  b", "}", "c", ""};
+  const auto run = [&](std::string_view verb, bool (*apply)(TextViewport&),
+                       const std::vector<std::string>& expected) {
+    TextViewport viewport;
+    FoldingModel folding_model;
+    viewport.LoadContent("a\n{\n  b\n}\nc\n", "/tmp/fold-line-verbs-selection.c");
+    FoldingModel::ComputeOptions fold_options;
+    fold_options.bracket_pairs = {{'{', '}'}};
+    fold_options.tab_size = 4;
+    Expect(folding_model.Compute(viewport.lines().Snapshot(), fold_options), "folds compute");
+    Expect(folding_model.Collapse(1), "the brace block collapses");
+    viewport.SetFoldingModel(&folding_model);
+    viewport.MoveCursorTo(1, 0);
+    viewport.MoveCursorTo(1, 1, true);
+    Expect(apply(viewport), std::string(verb) + " dispatches");
+    const std::vector<std::string> lines = viewport.lines().Snapshot();
+    Expect(lines == expected, std::string(verb) + " takes the block whose header is selected");
+    Expect(viewport.Undo(), std::string(verb) + " undoes");
+    Expect(viewport.lines().Snapshot() == original, std::string(verb) + " undoes in one step");
+  };
+  run("move line down", [](TextViewport& viewport) { return MoveLineDown(viewport); },
+      {"a", "c", "{", "  b", "}", ""});
+  run("move line up", [](TextViewport& viewport) { return MoveLineUp(viewport); },
+      {"{", "  b", "}", "a", "c", ""});
+  run("duplicate line", [](TextViewport& viewport) { return CopyLines(viewport, true); },
+      {"a", "{", "  b", "}", "{", "  b", "}", "c", ""});
+  run("delete line", [](TextViewport& viewport) { return DeleteLine(viewport); }, {"a", "c", ""});
+}
+
 void TestTextViewportSoftWrapCollapsedFoldOpenerVerticalMotionEscapes() {
   TextViewport viewport;
   viewport.LoadContent(
@@ -6588,6 +6618,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestFormattedTextIsOneUndoStepAndKeepsHistory);
   AddTest(tests, "TextViewport/LineVerbsTreatACollapsedFoldAsOneLine",
           TestTextViewportLineVerbsTreatACollapsedFoldAsOneLine);
+  AddTest(tests, "TextViewport/LineVerbsTakeTheFoldASelectionEndsOn",
+          TestTextViewportLineVerbsTakeTheFoldASelectionEndsOn);
   AddTest(tests, "TextViewport/VerticalMovePreservesColumnWhenScrolled",
           TestTextViewportVerticalMovePreservesColumnWhenScrolled);
   AddTest(tests, "TextViewport/ReloadPreservingViewStateKeepsScrollUnderSelection",

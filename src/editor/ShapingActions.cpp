@@ -43,19 +43,16 @@ std::vector<LineRange> ResolveLineRanges(const TextViewport& viewport,
   std::vector<LineRange> ranges;
   const std::span<const SecondaryCaret> secondaries = viewport.secondary_caret_range_view();
   ranges.reserve(secondaries.size() + 1);
-  const auto caret_range = [&](std::size_t line) {
-    return LineRange{line, expand_collapsed_folds ? viewport.CollapsedFoldEndAt(line) : line};
-  };
 
   if (auto sel = viewport.selection_range()) {
     ranges.push_back(RangeForCaret(sel->start, sel->end));
   } else {
-    ranges.push_back(caret_range(viewport.cursor_line()));
+    ranges.push_back(LineRange{viewport.cursor_line(), viewport.cursor_line()});
   }
   for (const SecondaryCaret& secondary : secondaries) {
     ranges.push_back(secondary.selection_anchor.has_value()
                          ? RangeForCaret(*secondary.selection_anchor, secondary.position)
-                         : caret_range(secondary.position.line));
+                         : LineRange{secondary.position.line, secondary.position.line});
   }
 
   if (line_count == 0) {
@@ -67,6 +64,9 @@ std::vector<LineRange> ResolveLineRanges(const TextViewport& viewport,
     r.last = std::min(r.last, line_count - 1);
     if (r.last < r.first) {
       r.last = r.first;
+    }
+    if (expand_collapsed_folds) {
+      r.last = viewport.CollapsedFoldEndAt(r.last);
     }
   }
 
