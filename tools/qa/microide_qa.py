@@ -1194,6 +1194,7 @@ class App:
         (soak 0c77eec57d5e, a tsan relaunch)."""
         sched_before = self._main_thread_sched()
         started = time.monotonic()
+        late = False
         while not (arrived() or not self.alive()):
             # Judged like an answer (_late_for_the_builds_speed): what the main
             # thread computed counts at a release build's speed. A relaunch that
@@ -1203,10 +1204,15 @@ class App:
             waited = time.monotonic() - started
             sched_now = self._main_thread_sched()
             computing = sched_now[0] - sched_before[0] if sched_before and sched_now else 0.0
-            if at_release_speed(waited, computing) >= timeout * SLOW_FACTOR:
+            if late:
                 self.capture_stall(message, sched_before, waited)
                 raise QaFailure(message)
-            time.sleep(0.1)
+            # Given up only on an answer asked for after the limit: one ui query took
+            # 25 s under rr and told of the window as it was before the resize (soak
+            # 7eb9e838a8a0, d00515e9de79).
+            late = at_release_speed(waited, computing) >= timeout * SLOW_FACTOR
+            if not late:
+                time.sleep(0.1)
 
     def _first_frame_presented(self) -> bool:
         with contextlib.suppress(OSError):

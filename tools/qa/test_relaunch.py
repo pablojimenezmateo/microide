@@ -108,6 +108,18 @@ class StartupWaitTests(unittest.TestCase):
                 app._wait_for_startup(lambda: False, 0.15 / q.SLOW_FACTOR, "the window to take the run's size")
         self.assertGreater(captured[0][2], 0.5)
 
+    def test_an_answer_that_took_the_whole_wait_is_asked_for_again(self):
+        app, captured = self._app(alive=True)
+        clock = [0.0]
+        answers = iter([False, True])
+
+        def slow_answer() -> bool:
+            clock[0] += 25.0
+            return next(answers)
+        with mock.patch.object(q.time, "monotonic", lambda: clock[0]):
+            app._wait_for_startup(slow_answer, 5.0, "soak 7eb9e838a8a0: the first answer was from before the resize")
+        self.assertEqual(captured, [])
+
     def test_a_step_that_arrives_and_an_app_that_exits_capture_nothing(self):
         app, captured = self._app(alive=True)
         app._wait_for_startup(lambda: True, 5.0, "never")
