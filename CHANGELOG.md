@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **A plugin cannot wait for tools without end.** One call has two minutes for
+  all the tools it runs; each tool had two minutes of its own.
+
 - **Plugins keep working after switching back to an open project.** Their
   commands, sidebars and hooks were dead there until the plugins were reloaded.
 

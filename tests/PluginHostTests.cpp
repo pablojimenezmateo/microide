@@ -741,6 +741,42 @@ void TestPluginHostWatchdogAbortsRunawayCall() {
 #endif
 }
 
+#if MICROIDE_HAS_LUA_PLUGINS
+int WaitForAToolUntilTheClockMoves(lua_State* state) {
+  const microide::plugin::LuaRuntime::HostWait wait(state);
+  const auto started = std::chrono::steady_clock::now();
+  while (std::chrono::steady_clock::now() - started < std::chrono::milliseconds(1)) {
+  }
+  return 0;
+}
+
+int PushHostWaitLeft(lua_State* state) {
+  lua_pushinteger(state, microide::plugin::LuaRuntime::HostWaitLeft(state).count());
+  return 1;
+}
+#endif
+
+void TestPluginHostOneCallWaitsForItsToolsOnlySoLong() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#else
+  std::string error;
+  const auto runtime = microide::plugin::LuaRuntime::Create(&error);
+  Expect(runtime != nullptr, "the runtime is created");
+  runtime->set_host_wait_budget(std::chrono::milliseconds(1));
+  lua_State* state = runtime->state();
+  lua_register(state, "wait", &WaitForAToolUntilTheClockMoves);
+  lua_register(state, "left", &PushHostWaitLeft);
+  for (int call = 0; call < 2; ++call) {
+    Expect(luaL_loadstring(state, "local before = left() wait() return before, left()") == LUA_OK, "the chunk compiles");
+    Expect(runtime->PCall(0, 2, &error), "the call completes: " + error);
+    Expect(lua_tointeger(state, -2) == 1, "each call may wait for its tools anew");
+    Expect(lua_tointeger(state, -1) == 0, "and has no time left once they took it all");
+    lua_settop(state, 0);
+  }
+#endif
+}
+
 void TestPluginHostWatchdogAbortsARunawayPatternMatch() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -4700,6 +4736,7 @@ void RegisterPluginHostTests(std::vector<TestCase>& tests) {
           TestPluginHostLuaRuntimeMatchesDocumentedStdlib);
   AddTest(tests, "PluginHost/PluginsUseIsolatedLuaStates",
           TestPluginHostPluginsUseIsolatedLuaStates);
+  AddTest(tests, "PluginHost/OneCallWaitsForItsToolsOnlySoLong", TestPluginHostOneCallWaitsForItsToolsOnlySoLong);
   AddTest(tests, "PluginHost/WatchdogAbortsRunawayCall",
           TestPluginHostWatchdogAbortsRunawayCall);
   AddTest(tests, "PluginHost/MemoryBudgetAbortsRunawayAllocation",

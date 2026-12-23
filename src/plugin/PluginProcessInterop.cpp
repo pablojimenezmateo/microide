@@ -21,7 +21,6 @@ namespace {
 using path_interop::ContainPath;
 using path_interop::ResolveRuntimePath;
 
-constexpr int kPluginProcessTimeoutMs = 120'000;
 
 struct ProcessRunArgs {
   std::vector<std::string> argv;
@@ -205,6 +204,17 @@ const char* CheckProcessCapability(const PluginFsContext& fs, const ProcessRunAr
   return nullptr;
 }
 
+const char* PrepareProcessRun(lua_State* state, const PluginFsContext& fs, ProcessRunArgs* parsed) {
+  if (const char* error = ParseProcessRunArgs(state, fs.project_root, parsed); error != nullptr) {
+    return error;
+  }
+  if (const char* error = CheckProcessCapability(fs, *parsed); error != nullptr) {
+    return error;
+  }
+  return LuaRuntime::HostWaitLeft(state) > std::chrono::milliseconds::zero() ? nullptr
+                                                                             : LuaRuntime::kHostWaitMessage;
+}
+
 }
 
 static platform::SubprocessResult RunPluginSubprocess(lua_State* state, const PluginFsContext& fs,
@@ -219,7 +229,7 @@ static platform::SubprocessResult RunPluginSubprocess(lua_State* state, const Pl
                        .environment_overrides = std::move(parsed.environment_overrides),
                        .capture_stdout = true,
                        .capture_stderr = true,
-                       .timeout_ms = kPluginProcessTimeoutMs,
+                       .timeout_ms = static_cast<int>(LuaRuntime::HostWaitLeft(state).count()),
                        .sandbox = MakeSandbox(fs),
                    });
 }
@@ -240,10 +250,7 @@ int LuaProcessRun(lua_State* state, const PluginFsContext& fs) {
   const char* error = nullptr;
   {
     ProcessRunArgs parsed;
-    error = ParseProcessRunArgs(state, fs.project_root, &parsed);
-    if (error == nullptr) {
-      error = CheckProcessCapability(fs, parsed);
-    }
+    error = PrepareProcessRun(state, fs, &parsed);
     if (error == nullptr) {
       const platform::SubprocessResult result = RunPluginSubprocess(state, fs, parsed);
       PushProcessResultTable(state, result);
@@ -265,10 +272,7 @@ int LuaProcessRunAsync(lua_State* state, const PluginFsContext& fs) {
   std::string callback_error;
   {
     ProcessRunArgs parsed;
-    error = ParseProcessRunArgs(state, fs.project_root, &parsed);
-    if (error == nullptr) {
-      error = CheckProcessCapability(fs, parsed);
-    }
+    error = PrepareProcessRun(state, fs, &parsed);
     if (error == nullptr) {
       const platform::SubprocessResult result = RunPluginSubprocess(state, fs, parsed);
       lua_pushvalue(state, 3);

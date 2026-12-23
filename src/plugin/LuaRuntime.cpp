@@ -1,6 +1,7 @@
 #include "plugin/LuaRuntime.h"
 
 #if MICROIDE_HAS_LUA_PLUGINS
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdlib>
@@ -122,6 +123,15 @@ bool LuaRuntime::CallBudgetSpent(lua_State* state) {
   return runtime != nullptr && runtime->PluginTime() > runtime->deadline_;
 }
 
+std::chrono::milliseconds LuaRuntime::HostWaitLeft(lua_State* state) {
+  const LuaRuntime* runtime = *static_cast<LuaRuntime**>(lua_getextraspace(state));
+  if (runtime == nullptr) {
+    return std::chrono::milliseconds::zero();
+  }
+  const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(runtime->host_wait_end_ - runtime->host_wait_);
+  return std::max(left, std::chrono::milliseconds::zero());
+}
+
 void LuaRuntime::TimeoutHook(lua_State* state, lua_Debug* ) {
   if (!CallBudgetSpent(state)) {
     return;
@@ -157,6 +167,7 @@ bool LuaRuntime::PCall(int nargs, int nresults, std::string* error_message) cons
   util::AddPerformanceCounter(util::PerfCounterId::PluginLuaCallbackDispatches);
 
   deadline_ = PluginTime() + call_budget_;
+  host_wait_end_ = host_wait_ + host_wait_budget_;
   lua_sethook(state_, &LuaRuntime::TimeoutHook, LUA_MASKCOUNT, kHookInstructionBatch);
   const int status = lua_pcall(state_, nargs, nresults, 0);
   lua_sethook(state_, nullptr, 0, 0);
