@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Semantic highlighting from a language server that sends only the token types
+  the editor lists, such as gopls: the list was empty, so nothing was sent.
+
 - When a language server crashes, whatever was waiting for its answer is told at
   once. The status bar could stay on "LSP: Working..." for half a minute.
 

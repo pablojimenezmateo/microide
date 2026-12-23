@@ -120,15 +120,22 @@ void TestWorkspaceLspManagerStopsStartingAServerThatKeepsFailing() {
   Expect(starts_during_many_frames() > 0, "and so is a server that was switched off and on");
 }
 
-void TestWorkspaceLspClientDeclaresPublishDiagnostics() {
+struct RecordedStart {
+  util::JsonValue capabilities;
+  util::JsonValue workspace_folders_reply;
+};
+
+RecordedStart RecordWhatAServerIsTold() {
   TemporaryDirectory temp_dir;
   const auto capabilities_path = temp_dir.path() / "capabilities.json";
+  const auto folders_path = temp_dir.path() / "folders.json";
   const auto server_path = temp_dir.path() / "server.py";
   WriteFile(server_path, std::string(R"py(import json
 import pathlib
 import sys
 
-out = pathlib.Path(sys.argv[1])
+capabilities_out = pathlib.Path(sys.argv[1])
+folders_out = pathlib.Path(sys.argv[2])
 
 def read_message():
     length = None
@@ -152,8 +159,12 @@ while True:
     if msg is None:
         break
     if msg.get("method") == "initialize":
-        out.write_text(json.dumps(msg["params"]["capabilities"]), encoding="utf-8")
+        capabilities_out.write_text(json.dumps(msg["params"]["capabilities"]), encoding="utf-8")
         write_message({"jsonrpc": "2.0", "id": msg["id"], "result": {"capabilities": {"textDocumentSync": 1}}})
+    elif msg.get("method") == "initialized":
+        write_message({"jsonrpc": "2.0", "id": "folders", "method": "workspace/workspaceFolders"})
+    elif msg.get("id") == "folders":
+        folders_out.write_text(json.dumps(msg), encoding="utf-8")
     elif msg.get("method") == "shutdown":
         write_message({"jsonrpc": "2.0", "id": msg["id"], "result": None})
     elif msg.get("method") == "exit":
@@ -161,24 +172,37 @@ while True:
 )py"));
   LspClient client;
   Expect(client.Start(platform::LocalProcessLauncher(),
-                      {"python3", server_path.string(), capabilities_path.string()}, "file:///tmp", "typescript"),
+                      {"python3", server_path.string(), capabilities_path.string(), folders_path.string()},
+                      "file:///tmp", "typescript"),
          "the capability fixture should start");
-  Expect(WaitUntil([&] { return client.IsInitialized(); }, std::chrono::seconds(5)),
-         "the capability fixture should initialize");
+  Expect(WaitUntil([&] { return std::filesystem::exists(folders_path); }, kServerProcessDeadline),
+         "the capability fixture should initialize and get its answer");
   client.Shutdown();
-  const std::optional<util::JsonValue> capabilities = util::ParseJson(ReadFile(capabilities_path));
-  Expect(capabilities.has_value(), "the server should have recorded the client capabilities");
-  if (!capabilities.has_value()) {
-    return;
-  }
-  const util::JsonValue& publish = (*capabilities)["textDocument"]["publishDiagnostics"];
+  return RecordedStart{
+      .capabilities = util::ParseJson(ReadFile(capabilities_path)).value_or(util::JsonValue{}),
+      .workspace_folders_reply = util::ParseJson(ReadFile(folders_path)).value_or(util::JsonValue{}),
+  };
+}
+
+void TestWorkspaceLspClientDeclaresPublishDiagnostics() {
+  const RecordedStart start = RecordWhatAServerIsTold();
+  const util::JsonValue& publish = start.capabilities["textDocument"]["publishDiagnostics"];
   Expect(publish.IsObject(), "textDocument.publishDiagnostics should be declared");
   Expect(publish["versionSupport"].AsBool(), "with versionSupport: stale versions are dropped by version");
   Expect(publish["codeActionsInline"].AsBool(),
          "with codeActionsInline: a server attaches its fixes, so the gutter marks them without asking");
-  Expect((*capabilities)["textDocument"]["documentSymbol"]["hierarchicalDocumentSymbolSupport"].AsBool(),
+  Expect(start.capabilities["textDocument"]["documentSymbol"]["hierarchicalDocumentSymbolSupport"].AsBool(),
          "documentSymbol declares hierarchical support, so a server nests a method under its namespace "
          "instead of sending a flat list the Outline cannot indent");
+}
+
+void TestWorkspaceLspClientListsTheSemanticTokenTypesItColours() {
+  const RecordedStart start = RecordWhatAServerIsTold();
+  const util::JsonArray& types = start.capabilities["textDocument"]["semanticTokens"]["tokenTypes"].AsArray();
+  for (const std::string_view coloured : {"keyword", "type", "macro", "enumMember"}) {
+    Expect(std::ranges::any_of(types, [&](const util::JsonValue& type) { return type.AsString() == coloured; }),
+           "a server that sends only what the client lists sends " + std::string(coloured));
+  }
 }
 
 util::JsonValue ProcessIdSentToAServerStartedWith(const platform::ProcessLauncher& launcher) {
@@ -2772,6 +2796,8 @@ void RegisterWorkspaceLspClientTests(std::vector<TestCase>& tests) {
           TestWorkspaceLspClientSendsInvalidUtf8AsValidJson);
   AddTest(tests, "WorkspaceLspClient/DeclaresPublishDiagnostics",
           TestWorkspaceLspClientDeclaresPublishDiagnostics);
+  AddTest(tests, "WorkspaceLspClient/ListsTheSemanticTokenTypesItColours",
+          TestWorkspaceLspClientListsTheSemanticTokenTypesItColours);
   AddTest(tests, "WorkspaceLspManager/AnswersTheRequestsOfAServerThatDied",
           TestWorkspaceLspManagerAnswersTheRequestsOfAServerThatDied);
   AddTest(tests, "WorkspaceLspManager/ServerStartBudgetComesBackWithTime", TestServerStartBudgetComesBackWithTime);

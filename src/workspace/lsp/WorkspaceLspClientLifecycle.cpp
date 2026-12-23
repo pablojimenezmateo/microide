@@ -11,6 +11,7 @@
 
 #include "util/StartupTrace.h"
 #include "util/ThreadName.h"
+#include "workspace/lsp/ColouredSemanticTypes.h"
 
 namespace microide::workspace {
 
@@ -120,7 +121,12 @@ JsonObject TextDocumentClientCapabilities() {
     requests["full"] = JsonValue(true);
     semantic_tokens_caps["requests"] = JsonValue(std::move(requests));
     semantic_tokens_caps["formats"] = StringArray({"relative"});
-    semantic_tokens_caps["tokenTypes"] = JsonValue(JsonArray{});
+    JsonArray token_types;
+    token_types.reserve(kColouredSemanticTypes.size());
+    for (const ColouredSemanticType& type : kColouredSemanticTypes) {
+      token_types.push_back(JsonValue(std::string(type.name)));
+    }
+    semantic_tokens_caps["tokenTypes"] = JsonValue(std::move(token_types));
     semantic_tokens_caps["tokenModifiers"] = JsonValue(JsonArray{});
   }
 
