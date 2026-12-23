@@ -36,7 +36,7 @@
     {
       "name": "microide-asan",
       "displayName": "microide address and undefined behavior sanitizers",
-      "description": "Debug build with both. The runtimes are linked statically: as shared libraries, gcc's undefined behavior runtime ignores log_path beside the address one, and the report of a process a test starts is lost.",
+      "description": "Debug build with both. The runtimes are linked statically: as shared libraries, gcc's undefined behavior runtime ignores log_path beside the address one, and the report of a process a test starts is lost. The programs have a fixed address (-no-pie): the sanitizers' tables are full of addresses, and a position-independent test program patched 5.2 million of them at every start, 110 ms where the server alone now takes 51.",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/microide-asan",
       "cacheVariables": {
@@ -45,7 +45,7 @@
         "MICROIDE_BUILD_BENCHMARKS": "OFF",
         "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
         "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
-        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined -static-libasan -static-libubsan",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined -no-pie -static-libasan -static-libubsan",
         "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address,undefined"
       }
     },
