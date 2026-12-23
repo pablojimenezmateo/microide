@@ -8,6 +8,7 @@
 #include "render/SurfaceTextureCache.h"
 #include "util/Waker.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -105,14 +106,14 @@ void TestPendingDecodedBytesAreBounded() {
                   std::move(rgba), kW, kH);
   }
 
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
   std::size_t peak = 0;
-  while (std::chrono::steady_clock::now() < deadline) {
+  for (bool decoding = true; decoding;) {
+    decoding = cache.in_flight_encoded_bytes() > 0;
     const std::size_t pending = cache.pending_decoded_bytes();
-    peak = pending > peak ? pending : peak;
+    peak = std::max(peak, pending);
     Expect(pending <= kPendingBudget,
            "pending decoded bytes must never exceed the host-memory budget");
-    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    std::this_thread::yield();
   }
 
   Expect(peak > 0, "the decode backlog should have accumulated toward the budget");

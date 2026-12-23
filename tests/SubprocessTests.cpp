@@ -274,7 +274,7 @@ void TestAsyncSubprocessFinishLetsTheChildReadWhatWasWrittenLast() {
   Expect(got == "the last frame\n", "what was written last was read: '" + got + "'");
 
   microide::platform::AsyncSubprocess stuck;
-  Expect(stuck.Start({"sh", "-c", "trap '' HUP; sleep 30"}), "the stuck child starts");
+  Expect(stuck.Start({"sh", "-c", "trap '' HUP; exec sleep 30"}), "the stuck child starts");
   const auto start = std::chrono::steady_clock::now();
   stuck.Finish(100, 2000);
   Expect(!stuck.IsRunning(), "a child that ignores EOF is ended");
