@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Resizing the terminal while a full-screen program runs no longer moves the
+  prompt into older output.
+
 - Erased text in the terminal leaves no underline or strikethrough.
 
 - Coloured status lines in the terminal reach the right edge.

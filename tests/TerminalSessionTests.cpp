@@ -2997,6 +2997,29 @@ void TestTerminalSessionResizeReexpandsSavedScrollRegion() {
          "the restored primary region re-expands to the new full height (row 5)");
 }
 
+void TestTerminalSessionAFullScreenProgramResizedReturnsToThePrompt() {
+  {
+    microide::terminal::TerminalSession session;
+    TerminalSessionTestAccess::Reset(session, 4, 8);
+    TerminalSessionTestAccess::AppendOutput(session, "P0\r\nP1\r\nP2\r\nP3\r\nP4\r\nP5\r\nP6\r\nP7\r\nP8\r\nP9");
+    TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049h");
+    session.Resize(8, 8);
+    TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049lX");
+    const auto lines = session.SnapshotLines();
+    ExpectLineText(lines, 9, "P9X", "a taller pane leaves the cursor on its line, below the earlier output");
+    ExpectLineText(lines, 5, "P5", "and writes over none of it");
+  }
+  {
+    microide::terminal::TerminalSession session;
+    TerminalSessionTestAccess::Reset(session, 8, 8);
+    TerminalSessionTestAccess::AppendOutput(session, "\x1b[H\x1b[2J$ \x1b[?1049h");
+    session.Resize(3, 8);
+    TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049lX");
+    ExpectLineText(session.SnapshotLines(), 0, "$ X", "a shorter pane leaves the cursor on its line");
+    Expect(session.LineCount() == 3, "and that line on the screen, not above it");
+  }
+}
+
 void TestTerminalSessionRestoreClampsOversizedCursorRow() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 24, 80);
@@ -3497,6 +3520,8 @@ void RegisterTerminalSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TerminalSession/EraseToTheEndPaintsThePensBackground",
           TestTerminalSessionEraseToTheEndPaintsThePensBackground);
   AddTest(tests, "TerminalSession/ErasedCellsCarryNoLines", TestTerminalSessionErasedCellsCarryNoLines);
+  AddTest(tests, "TerminalSession/AFullScreenProgramResizedReturnsToThePrompt",
+          TestTerminalSessionAFullScreenProgramResizedReturnsToThePrompt);
   AddTest(tests, "TerminalSession/ReportsPendingWrapColumnClamped",
           TestTerminalSessionReportsPendingWrapColumnClamped);
   AddTest(tests, "TerminalSession/ResizePreservesCustomTabStops",
