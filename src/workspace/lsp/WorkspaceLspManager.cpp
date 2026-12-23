@@ -292,13 +292,20 @@ std::string LspManager::LastServerError(const std::string& language_id) const {
   return {};
 }
 
-void LspManager::BeginShutdownAll() {
+void LspManager::StopServers() {
   for (auto& [_, entry] : servers_) {
     if (entry.client) {
       entry.client->BeginShutdown();
       retiring_clients_.push_back(std::move(entry.client));
     }
+    entry.client = nullptr;
+    entry.test_install = false;
+    entry.last_error.clear();
   }
+}
+
+void LspManager::BeginShutdownAll() {
+  StopServers();
   servers_.clear();
   alias_.clear();
   CollectRetiredClients();
@@ -306,9 +313,17 @@ void LspManager::BeginShutdownAll() {
 
 std::vector<std::unique_ptr<LspClient>> LspManager::BeginShutdownAllAndTakeClients() {
   BeginShutdownAll();
-  std::vector<std::unique_ptr<LspClient>> taken = std::move(retiring_clients_);
-  retiring_clients_.clear();
-  return taken;
+  return TakeRetiringClients();
+}
+
+std::vector<std::unique_ptr<LspClient>> LspManager::StopServersAndTakeClients() {
+  StopServers();
+  CollectRetiredClients();
+  return TakeRetiringClients();
+}
+
+std::vector<std::unique_ptr<LspClient>> LspManager::TakeRetiringClients() {
+  return std::exchange(retiring_clients_, {});
 }
 
 void LspManager::ShutdownAll() {

@@ -1184,7 +1184,7 @@ void WorkspaceShell::Bootstrapper::WireAssist() const {
                       [shell](std::string_view language_id) {
                         return !language_id.empty() &&
                                (FindProvider(shell->completion_registry_, std::string(language_id)) != nullptr ||
-                                shell->CurrentLspManager().HasServer(std::string(language_id)));
+                                shell->lsp_service_.ServesLanguage(std::string(language_id)));
                       },
                   .plugin_completion_trigger_characters =
                       [shell](std::string_view language_id) {

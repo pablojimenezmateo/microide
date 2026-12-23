@@ -125,7 +125,7 @@ void LspService::ReconcileFeatureSettings() {
   if (!master) {
     if (prev.master) {
       if (state.lsp_manager != nullptr) {
-        RetireClients(state.lsp_manager->BeginShutdownAllAndTakeClients());
+        RetireClients(state.lsp_manager->StopServersAndTakeClients());
       }
       bool changed = state.diagnostics_store.ClearOwner("lsp");
       changed = ClearAllLspOverlays(state) || changed;
@@ -231,18 +231,24 @@ std::string LspService::ActiveLanguageIdForProvider() const {
   return viewport->language_id();
 }
 
+bool LspService::ServesLanguage(const std::string& language_id) const {
+  return !language_id.empty() &&
+         (!operations_.get_setting_value || LspMasterEnabled(operations_.get_setting_value)) &&
+         CurrentLspManager().HasServer(language_id);
+}
+
 bool LspService::HasActiveCompletionProvider() const {
   const std::string language_id = ActiveLanguageIdForProvider();
   return !language_id.empty() &&
          (FindProvider(*completion_registry_, language_id) != nullptr ||
-          CurrentLspManager().HasServer(language_id));
+          ServesLanguage(language_id));
 }
 
 bool LspService::HasActiveCodeActionProvider() const {
   const std::string language_id = ActiveLanguageIdForProvider();
   return !language_id.empty() &&
          (FindProvider(*code_action_registry_, language_id) != nullptr ||
-          CurrentLspManager().HasServer(language_id));
+          ServesLanguage(language_id));
 }
 
 bool LspService::HasActivePluginDefinitionProvider() const {
@@ -258,24 +264,21 @@ bool LspService::HasActivePluginReferencesProvider() const {
 }
 
 bool LspService::HasActiveLanguageServer() const {
-  const std::string language_id = ActiveLanguageIdForProvider();
-  return !language_id.empty() && CurrentLspManager().HasServer(language_id);
+  return ServesLanguage(ActiveLanguageIdForProvider());
 }
 
 bool LspService::HasActiveDefinitionProvider() const {
   if (HasActivePluginDefinitionProvider()) {
     return true;
   }
-  const std::string language_id = ActiveLanguageIdForProvider();
-  return !language_id.empty() && CurrentLspManager().HasServer(language_id);
+  return ServesLanguage(ActiveLanguageIdForProvider());
 }
 
 bool LspService::HasActiveReferencesProvider() const {
   if (HasActivePluginReferencesProvider()) {
     return true;
   }
-  const std::string language_id = ActiveLanguageIdForProvider();
-  return !language_id.empty() && CurrentLspManager().HasServer(language_id);
+  return ServesLanguage(ActiveLanguageIdForProvider());
 }
 
 LspClient::ReadinessSnapshot LspService::ActiveLspReadinessSnapshot(bool ensure_started) {

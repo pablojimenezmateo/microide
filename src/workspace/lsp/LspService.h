@@ -53,6 +53,7 @@ class LspService {
   std::string ActiveLanguageIdForProvider() const;
   bool HasActivePluginDefinitionProvider() const;
   bool HasActivePluginReferencesProvider() const;
+  bool ServesLanguage(const std::string& language_id) const;
   bool HasActiveLanguageServer() const;
   bool HasActiveCompletionProvider() const;
   bool HasActiveCodeActionProvider() const;

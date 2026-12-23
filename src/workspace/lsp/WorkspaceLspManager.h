@@ -61,6 +61,8 @@ class LspManager {
 
   std::vector<std::unique_ptr<LspClient>> BeginShutdownAllAndTakeClients();
 
+  std::vector<std::unique_ptr<LspClient>> StopServersAndTakeClients();
+
   void ShutdownAll();
 
   void InstallTestClientForTesting(const std::vector<std::string>& language_ids,
@@ -94,6 +96,8 @@ class LspManager {
   const ServerEntry* ResolveEntry(const std::string& language_id) const;
   LspClient* EnsureStarted(ServerEntry& entry);
   void ServeLanguages(const std::vector<std::string>& language_ids, const std::string& key);
+  void StopServers();
+  std::vector<std::unique_ptr<LspClient>> TakeRetiringClients();
   enum class RetiredCallbacks { Leave, Deliver };
   void CollectRetiredClients(RetiredCallbacks callbacks = RetiredCallbacks::Leave);
 };

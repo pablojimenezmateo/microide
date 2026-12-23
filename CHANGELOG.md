@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Language servers start again when they are switched back on**; it took a
+  plugin reload or a restart.
+
 - **Semantic colours, inlay hints and code lenses appear in the files open at
   startup** and after a language server restarts, without an edit.
 

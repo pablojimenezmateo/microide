@@ -241,6 +241,33 @@ void TestARefusedDidOpenIsSentWithALaterFrame() {
   Expect(client->HasOpenDocument(uri), "the server is told of the file once its queue has room");
 }
 
+void SwitchSetting(WorkspaceShell& shell, std::string_view id, bool on) {
+  Expect(WorkspaceShellTestAccess::SetSettingValue(shell, id, on ? "true" : "false"), "the setting is written");
+  WorkspaceShellTestAccess::ApplyLiveSettings(shell);
+}
+
+void TestTheMasterSwitchBringsTheServerBack() {
+  PythonProject project(kAllProviders);
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(project.shell, project.first), "the file opens");
+  project.server.AnswerInitialize();
+  Expect(project.Pump([&] { return project.ServerIsReady(); }), "the server becomes ready");
+  project.LetEverythingSentArrive();
+
+  SwitchSetting(project.shell, "lsp.enabled", false);
+  Expect(project.Manager().FindStartedServer("python") == nullptr, "switching off stops the server");
+  WorkspaceShellTestAccess::OnFramePresented(project.shell);
+  Expect(project.Manager().FindStartedServer("python") == nullptr, "a frame does not start it again");
+
+  SwitchSetting(project.shell, "lsp.enabled", true);
+  WorkspaceShellTestAccess::OnFramePresented(project.shell);
+  Expect(project.Manager().FindStartedServer("python") != nullptr, "switching on starts it for the shown file");
+  project.server.AnswerInitialize();
+  Expect(project.Pump([&] { return project.ServerIsReady(); }), "the new server becomes ready");
+  project.LetEverythingSentArrive();
+  Expect(project.server.Received("textDocument/didOpen", project.first) == 2, "each server is told of the file once");
+  project.ExpectOverlaysAskedOnce(project.first, 2, "after switching on");
+}
+
 }
 
 void RegisterLspServerReadinessTests(std::vector<TestCase>& tests) {
@@ -252,6 +279,7 @@ void RegisterLspServerReadinessTests(std::vector<TestCase>& tests) {
           TestAServerIsNotAskedForOverlaysItDoesNotOffer);
   AddTest(tests, "LspServerReadiness/ARefusedDidOpenIsSentWithALaterFrame",
           TestARefusedDidOpenIsSentWithALaterFrame);
+  AddTest(tests, "LspServerReadiness/TheMasterSwitchBringsTheServerBack", TestTheMasterSwitchBringsTheServerBack);
 }
 
 }
