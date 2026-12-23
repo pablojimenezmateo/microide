@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Language servers are told of edits in whole characters**; a change from é to
+  è could be sent as half of one.
+
 - **A syntax file whose rules contain themselves no longer crashes the app**; it
   is refused with a message.
 

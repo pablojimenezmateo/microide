@@ -28,6 +28,25 @@ std::size_t EntryContentBytes(const TextViewportUndoHistory::Entry& entry) {
   return bytes;
 }
 
+std::size_t SharedPrefixOfWholeCharacters(std::string_view a, std::string_view b) {
+  const auto splits_character = [](std::string_view text, std::size_t at) {
+    return at < text.size() && util::IsUtf8ContinuationByte(static_cast<unsigned char>(text[at]));
+  };
+  std::size_t prefix = util::CommonPrefixBytes(a, b);
+  while (prefix > 0 && (splits_character(a, prefix) || splits_character(b, prefix))) {
+    --prefix;
+  }
+  return prefix;
+}
+
+std::size_t SharedSuffixOfWholeCharacters(std::string_view a, std::string_view b) {
+  std::size_t suffix = util::CommonSuffixBytes(a, b);
+  while (suffix > 0 && util::IsUtf8ContinuationByte(static_cast<unsigned char>(a[a.size() - suffix]))) {
+    --suffix;
+  }
+  return suffix;
+}
+
 }
 
 void TextViewportUndoHistory::AppendUndoEntry(Entry entry) {
@@ -521,16 +540,9 @@ std::optional<AppliedEdit> TextViewportUndoHistory::BuildAppliedEdit(const Entry
     if (removed.empty() && inserted.empty()) {
       return std::nullopt;
     }
-    const std::size_t max_common = std::min(removed.size(), inserted.size());
-    std::size_t prefix = 0;
-    while (prefix < max_common && removed[prefix] == inserted[prefix]) {
-      ++prefix;
-    }
-    std::size_t suffix = 0;
-    while (suffix < max_common - prefix &&
-           removed[removed.size() - 1 - suffix] == inserted[inserted.size() - 1 - suffix]) {
-      ++suffix;
-    }
+    const std::size_t prefix = SharedPrefixOfWholeCharacters(removed, inserted);
+    const std::size_t suffix = SharedSuffixOfWholeCharacters(std::string_view(removed).substr(prefix),
+                                                             std::string_view(inserted).substr(prefix));
     return AppliedEdit{
         .range_before =
             SelectionRange{
@@ -551,25 +563,13 @@ std::optional<AppliedEdit> TextViewportUndoHistory::BuildAppliedEdit(const Entry
 
   const std::string_view before_first = before_lines.front();
   const std::string_view after_first = after_lines.front();
-  std::size_t common_prefix = 0;
-  const std::size_t max_prefix = std::min(before_first.size(), after_first.size());
-  while (common_prefix < max_prefix && before_first[common_prefix] == after_first[common_prefix]) {
-    ++common_prefix;
-  }
+  const std::size_t common_prefix = SharedPrefixOfWholeCharacters(before_first, after_first);
 
   const std::string_view before_last = before_lines.back();
   const std::string_view after_last = after_lines.back();
-  std::size_t common_suffix = 0;
-  const std::size_t max_suffix = std::min(before_last.size(), after_last.size());
-  while (common_suffix < max_suffix &&
-         before_last[before_last.size() - 1 - common_suffix] ==
-             after_last[after_last.size() - 1 - common_suffix]) {
-    if ((before_lines.size() == 1 && common_prefix + common_suffix >= before_first.size()) ||
-        (after_lines.size() == 1 && common_prefix + common_suffix >= after_first.size())) {
-      break;
-    }
-    ++common_suffix;
-  }
+  const std::size_t common_suffix = SharedSuffixOfWholeCharacters(
+      before_last.substr(before_lines.size() == 1 ? common_prefix : 0),
+      after_last.substr(after_lines.size() == 1 ? common_prefix : 0));
 
   std::string replacement_text;
   {

@@ -2299,6 +2299,32 @@ void TestTextViewportLineVerbsTreatACollapsedFoldAsOneLine() {
   }
 }
 
+void TestTextViewportAnAppliedEditHoldsWholeCharacters() {
+  const auto edit_of = [](std::string_view text, SelectionRange range, std::string_view replacement) {
+    TextViewport viewport;
+    viewport.LoadContent(text, "/tmp/characters.txt");
+    Expect(viewport.ReplaceRange(range, replacement), "the text is replaced");
+    Expect(viewport.last_applied_edit().has_value(), "and the edit is published");
+    return *viewport.last_applied_edit();
+  };
+  const auto expect = [](const microide::editor::AppliedEdit& edit, SelectionRange range,
+                         std::string_view replacement, std::string_view removed, const std::string& what) {
+    Expect(edit.range_before == range && edit.replacement_text == replacement && edit.removed_on_end_line == removed,
+           what + ": columns " + std::to_string(edit.range_before.start.column) + " to " +
+               std::to_string(edit.range_before.end.column) + ", '" + edit.replacement_text + "' for '" +
+               edit.removed_on_end_line + "'");
+  };
+  const SelectionRange accent{TextPosition{0, 1}, TextPosition{0, 3}};
+  expect(edit_of("a\xC3\xA9z", accent, "\xC3\xA8"), accent, "\xC3\xA8", "\xC3\xA9",
+         "two letters that share their first byte");
+  expect(edit_of("a\xC3\xA9z", accent, "\xD0\xA9"), accent, "\xD0\xA9", "\xC3\xA9",
+         "two letters that share their last byte");
+  expect(edit_of("a\xC3\xA9\nb\xC3\xA9z", SelectionRange{TextPosition{0, 1}, TextPosition{1, 3}},
+                 "\xC3\xA8\nb\xD0\xA9"),
+         SelectionRange{TextPosition{0, 1}, TextPosition{1, 3}}, "\xC3\xA8\nb\xD0\xA9", "b\xC3\xA9",
+         "the same over two lines");
+}
+
 void TestTextViewportLineVerbsTakeTheFoldASelectionEndsOn() {
   const std::vector<std::string> original = {"a", "{", "  b", "}", "c", ""};
   const auto run = [&](std::string_view verb, bool (*apply)(TextViewport&),
@@ -6618,6 +6644,7 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestFormattedTextIsOneUndoStepAndKeepsHistory);
   AddTest(tests, "TextViewport/LineVerbsTreatACollapsedFoldAsOneLine",
           TestTextViewportLineVerbsTreatACollapsedFoldAsOneLine);
+  AddTest(tests, "TextViewport/AnAppliedEditHoldsWholeCharacters", TestTextViewportAnAppliedEditHoldsWholeCharacters);
   AddTest(tests, "TextViewport/LineVerbsTakeTheFoldASelectionEndsOn",
           TestTextViewportLineVerbsTakeTheFoldASelectionEndsOn);
   AddTest(tests, "TextViewport/VerticalMovePreservesColumnWhenScrolled",
