@@ -379,7 +379,7 @@ def kill_run_processes(work: Path) -> int:
     reaped yet."""
     needle = f"\0{RUN_MARKER}={work}\0".encode()
     own = os.getpid()
-    killed = 0
+    killed: set[int] = set()
     for _ in range(2):
         for entry in Path("/proc").iterdir():
             if not entry.name.isdigit() or int(entry.name) == own:
@@ -391,8 +391,8 @@ def kill_run_processes(work: Path) -> int:
             if needle in environ:
                 with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.kill(int(entry.name), signal.SIGKILL)
-                    killed += 1
-    return killed
+                    killed.add(int(entry.name))
+    return len(killed)
 
 
 def sweep_orphaned_work_trees(root: Path = Path("/tmp"), legacy_age_s: float = 24 * 3600) -> list[Path]:
