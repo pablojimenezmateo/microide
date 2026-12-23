@@ -147,17 +147,17 @@ void TextViewport::SetSoftWrap(bool soft_wrap) {
     return caret_row >= scroll_line_ && caret_row < scroll_line_ + visible_lines_;
   }();
   soft_wrap_ = soft_wrap;
+  if (document_ != nullptr) {
+    InvalidateDerivedCaches(InvalidationReason::LayoutShape, 0);
+  }
   caret_wrap_affinity_ = WrapRowAffinity::kNextRow;
   preferred_column_ = PreferredColumnForCaret(TextPosition{cursor_line_, cursor_column_});
   for (SecondaryCaret& caret : secondary_carets_) {
     caret.wrap_affinity = WrapRowAffinity::kNextRow;
     caret.preferred_column = PreferredColumnForCaret(caret.position);
   }
-  if (document_ != nullptr) {
-    InvalidateDerivedCaches(InvalidationReason::LayoutShape, 0);
-    if (reanchor) {
-      scroll_line_ = VisualRowForLine(anchor_line);
-    }
+  if (reanchor) {
+    scroll_line_ = VisualRowForLine(anchor_line);
   }
   ClampScrollState();
   if (caret_was_visible) {
