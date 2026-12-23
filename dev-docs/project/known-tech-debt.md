@@ -307,6 +307,16 @@ snapshot going in and the entries to write coming back in the `Plan`. It
 was left out of notes-folders-and-sync (2026-12-20) so the remote flows that series
 passed stay valid.
 
+### TD-2026-12-23-482 — the exception filters of the breakpoints panel are shared by all adapters.
+
+Which filters are on, and whether an adapter's defaults were taken over, is one record
+per project (`enabled_exception_filters`, `exception_filters_seeded`). The defaults of the
+first adapter that announces filters are used; a second adapter in the same project, for
+another language, starts with its own default filters off, and a filter both know by the
+same id is one switch.
+
+To fix it, keep the choice per adapter type, in the panel and in the persisted record.
+
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and
