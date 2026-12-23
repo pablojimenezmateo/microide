@@ -26,13 +26,12 @@ TextInputVisual EditorCaretVisual(const render::TextRenderer& editor_text, const
   };
   const std::size_t caret_row = viewport.cursor_visual_row();
   const std::size_t caret_column = viewport.cursor_visual_column();
-  std::vector<float> tops;
-  VisibleRowTops(state, viewport, metrics, get_setting_value, tops);
-  if (caret_row >= grid.scroll_line && caret_row - grid.scroll_line < tops.size()) {
+  if (caret_row >= grid.scroll_line && caret_row - grid.scroll_line < metrics.visible_rows) {
     const std::size_t shown_row = caret_row - grid.scroll_line;
-    grid.first_line_y = tops[shown_row] - static_cast<float>(shown_row) * grid.line_height;
+    const float top = ShownRowTop(state, viewport, metrics, get_setting_value, shown_row);
+    grid.first_line_y = top - static_cast<float>(shown_row) * grid.line_height;
     const EditorTextRow row = PlaceEditorTextRow(editor_text, viewport, metrics,
-                                                 DrawnEditorDecorations(state, viewport), caret_row, tops[shown_row]);
+                                                 DrawnEditorDecorations(state, viewport), caret_row, top);
     if (caret_column >= grid.horizontal_scroll) {
       grid.text_x += static_cast<float>(editor::InlayRowDisplacement(row.hints).CellsInsertedBefore(
                          caret_column - grid.horizontal_scroll)) *

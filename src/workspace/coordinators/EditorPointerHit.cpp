@@ -53,10 +53,10 @@ const editor::FileDecorations* DrawnEditorDecorations(const ProjectWorkspaceStat
              : nullptr;
 }
 
-void VisibleRowTops(const ProjectWorkspaceState& state, const editor::TextViewport& viewport,
-                    const editor::EditorViewMetrics& metrics,
-                    const SettingValueGetter& get_setting_value, std::vector<float>& out_tops) {
-  out_tops.clear();
+static std::vector<editor::RowGap> GapsBetweenShownRows(const ProjectWorkspaceState& state,
+                                                        const editor::TextViewport& viewport,
+                                                        const editor::EditorViewMetrics& metrics,
+                                                        const SettingValueGetter& get_setting_value) {
   std::vector<editor::RowGap> gaps;
   if (const auto* pres = state.plugin_presentation_if_present(); pres != nullptr) {
     std::vector<editor::RowGapContent> contents;
@@ -64,6 +64,23 @@ void VisibleRowTops(const ProjectWorkspaceState& state, const editor::TextViewpo
                                   PointerInsetGapOptions(state, viewport, metrics, get_setting_value),
                                   gaps, contents);
   }
+  return gaps;
+}
+
+float ShownRowTop(const ProjectWorkspaceState& state, const editor::TextViewport& viewport,
+                  const editor::EditorViewMetrics& metrics, const SettingValueGetter& get_setting_value,
+                  std::size_t shown_row) {
+  const std::vector<editor::RowGap> gaps = GapsBetweenShownRows(state, viewport, metrics, get_setting_value);
+  return editor::EditorRowYLayout(metrics.first_line_y, metrics.line_height,
+                                  static_cast<std::uint32_t>(viewport.scroll_line()), gaps)
+      .RowTop(shown_row);
+}
+
+void VisibleRowTops(const ProjectWorkspaceState& state, const editor::TextViewport& viewport,
+                    const editor::EditorViewMetrics& metrics,
+                    const SettingValueGetter& get_setting_value, std::vector<float>& out_tops) {
+  out_tops.clear();
+  const std::vector<editor::RowGap> gaps = GapsBetweenShownRows(state, viewport, metrics, get_setting_value);
   const editor::EditorRowYLayout rows(metrics.first_line_y, metrics.line_height,
                                       static_cast<std::uint32_t>(viewport.scroll_line()), gaps);
   out_tops.reserve(metrics.visible_rows);

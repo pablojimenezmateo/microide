@@ -28,6 +28,10 @@ using SettingValueGetter = std::function<std::optional<std::string>(std::string_
 const editor::FileDecorations* DrawnEditorDecorations(const ProjectWorkspaceState& state,
                                                       const editor::TextViewport& viewport);
 
+float ShownRowTop(const ProjectWorkspaceState& state, const editor::TextViewport& viewport,
+                  const editor::EditorViewMetrics& metrics, const SettingValueGetter& get_setting_value,
+                  std::size_t shown_row);
+
 void VisibleRowTops(const ProjectWorkspaceState& state, const editor::TextViewport& viewport,
                     const editor::EditorViewMetrics& metrics,
                     const SettingValueGetter& get_setting_value, std::vector<float>& out_tops);
