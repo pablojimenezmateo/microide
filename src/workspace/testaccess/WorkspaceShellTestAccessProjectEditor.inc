@@ -138,6 +138,7 @@
   static editor::FoldingModel* EnsureActiveFoldingModelFresh(WorkspaceShell& shell) {
     return shell.EnsureActiveFoldingModelFresh();
   }
+  static workspace::DapManager& DapManagerForTesting(WorkspaceShell& shell) { return shell.CurrentDapManager(); }
   static workspace::LspManager& LspManagerForTesting(WorkspaceShell& shell) {
     return shell.CurrentLspManager();
   }

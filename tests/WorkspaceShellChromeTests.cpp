@@ -833,10 +833,7 @@ void TestWorkspaceShellStatusRowShowsLspReadinessAndInFlightState() {
   Expect(lsp_it == initial_items.end(),
          "breadcrumb status row should not duplicate host-owned LSP status");
 
-  auto& project = WorkspaceShellTestAccess::CurrentProjectState(shell);
-  project.lsp.request_in_flight_count = 1;
-  project.lsp.request_started_ticks = SDL_GetTicks();
-  project.lsp.request_timeout_ticks = project.lsp.request_started_ticks + 1000;
+  const workspace::LspRequestTicket ticket = WorkspaceShellTestAccess::BeginTrackedLspRequest(shell);
 
   const auto in_flight_items = WorkspaceShellTestAccess::VisibleStatusItems(shell);
   const auto in_flight_it =

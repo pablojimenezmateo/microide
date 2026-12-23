@@ -486,12 +486,11 @@ void TestStatusQueryCountsOutstandingLspRequests() {
   util::JsonValue status = TestAccess::ControlQuery(fixture.shell, "status");
   Expect(status["lspRequestsInFlight"].IsInt() && status["lspRequestsInFlight"].AsInt() == 0,
          "status should report no outstanding language-server request");
-  auto& lsp = TestAccess::CurrentProjectState(fixture.shell).lsp;
-  lsp.request_in_flight_count = 2;
+  const workspace::LspRequestTicket first = TestAccess::BeginTrackedLspRequest(fixture.shell);
+  const workspace::LspRequestTicket second = TestAccess::BeginTrackedLspRequest(fixture.shell);
   status = TestAccess::ControlQuery(fixture.shell, "status");
   Expect(status["lspRequestsInFlight"].IsInt() && status["lspRequestsInFlight"].AsInt() == 2,
          "status should count the outstanding language-server requests");
-  lsp.request_in_flight_count = 0;
   Expect(status["dapRequestsInFlight"].IsInt() && status["dapRequestsInFlight"].AsInt() == 0,
          "status should report no outstanding debug-adapter request without a debug session");
   Expect(status["dapPendingByAdapter"].IsObject() && status["dapPendingByAdapter"].AsObject().empty(),

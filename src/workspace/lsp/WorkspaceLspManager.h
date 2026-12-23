@@ -71,6 +71,8 @@ class LspManager {
                                    std::unique_ptr<LspClient> client);
   void InstallTestClientForTesting(const std::string& language_id, std::unique_ptr<LspClient> client);
 
+  const platform::SubprocessSandbox* ServerSandboxForTesting(const std::string& language_id) const;
+
   bool InstallTestClientIntoExistingForTesting(const std::string& language_id,
                                                std::unique_ptr<LspClient> client);
 

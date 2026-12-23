@@ -161,20 +161,17 @@ bool DiffTabCoordinator::OpenPlainComparison(CompareInput left, CompareInput rig
   if (!compare_tab.has_value() || !compare_tab->compare.has_value()) {
     return false;
   }
-  return AddCompareTab(std::move(*compare_tab), false);
+  return AddCompareTab(std::move(*compare_tab));
 }
 
-bool DiffTabCoordinator::LoadsOffThread() const {
-  return static_cast<bool>(operations_.begin_compare_tab_load);
-}
-
-bool DiffTabCoordinator::AddCompareTab(TabEntry tab, bool load_off_thread, TabOpening opening) {
+bool DiffTabCoordinator::AddCompareTab(TabEntry tab, TabOpening opening) {
   if (state_.focused_group().open_tabs.size() >= kMaxOpenTabsPerGroup) {
     return false;
   }
   operations_.sync_active_editor_tab();
+  const bool loaded = !tab.compare->load_pending;
   state_.focused_group().open_tabs.push_back(std::move(tab));
-  if (!load_off_thread) {
+  if (loaded) {
     SelectEntryChangeOnOpen(state_.focused_group().open_tabs.back());
   }
   if (opening == TabOpening::Foreground) {
@@ -182,7 +179,7 @@ bool DiffTabCoordinator::AddCompareTab(TabEntry tab, bool load_off_thread, TabOp
   } else {
     operations_.request_frame();
   }
-  if (!load_off_thread) {
+  if (loaded) {
     NotifyBufferOpenForEditableTab(state_.focused_group().open_tabs.back(), operations_);
   }
   return true;
@@ -248,12 +245,6 @@ void DiffTabCoordinator::OpenComparison(const project::GitCommitEntry& commit) {
     CompareTabState& compare = *opened.compare;
     compare.opened_from_commit_picker = true;
     compare.review_mode = compare::CompareReviewMode::Commit;
-    if (!compare.load_pending) {
-      compare.review_files =
-          ReviewFileList(project::CollectGitCommitChangedFiles(state_.root, state_.launcher(), commit.hash)
-                             .value_or(std::vector<std::filesystem::path>{}));
-      compare.review_file_index = IndexOfReviewFile(compare.review_files, compare.path, state_.root);
-    }
   }
   operations_.dismiss_overlay(true);
 }
@@ -409,27 +400,8 @@ bool DiffTabCoordinator::OpenWorkingTreeComparison(
     return true;
   }
 
-  const bool load_off_thread = LoadsOffThread();
-
-  std::optional<TabEntry> compare_tab;
-  if (load_off_thread) {
-    compare_tab = operations_.build_compare_tab_from_buffers(
-        normalized_path, "", "", left_label, "Working tree", 0, true, true, true);
-  } else {
-    const auto left_content =
-        project::ReadGitFileAtCommit(state_.root, state_.launcher(), normalized_path, left_ref);
-    if (!left_content.has_value() || left_content->truncated) {
-      return false;
-    }
-    const util::TextFileReadResult working = util::ReadTextFileClassified(normalized_path);
-    if (working.is_error()) {
-      return false;
-    }
-    compare_tab = operations_.build_compare_tab_from_buffers(
-        normalized_path, left_content->exists ? left_content->content : "", working.content,
-        left_label, "Working tree", 0, true, left_content->exists,
-        working.status != util::TextFileReadStatus::Missing);
-  }
+  std::optional<TabEntry> compare_tab = operations_.build_compare_tab_from_buffers(
+      normalized_path, "", "", left_label, "Working tree", 0, true, true, true);
   if (!compare_tab.has_value() || !compare_tab->compare.has_value()) {
     return false;
   }
@@ -442,15 +414,10 @@ bool DiffTabCoordinator::OpenWorkingTreeComparison(
   compare_tab->compare->review_mode = compare::CompareReviewMode::WorkingTree;
   compare_tab->compare->staging_view =
       compare::InferWorkingTreeStagingView(left_ref, compare_tab->compare->right_ref);
-  if (load_off_thread) {
-    compare_tab->compare->right_viewport.SetReadOnly(true);
-    compare_tab->compare->load_pending = true;
-  } else {
-    (void)AdoptLiveBufferForCompareRightSide(state_.editor_groups, *compare_tab->compare);
-    util::InvokeIfSet(operations_.refresh_compare_tab_derived_state, *compare_tab->compare);
-  }
+  compare_tab->compare->right_viewport.SetReadOnly(true);
+  compare_tab->compare->load_pending = true;
 
-  return AddCompareTab(std::move(*compare_tab), load_off_thread, opening);
+  return AddCompareTab(std::move(*compare_tab), opening);
 }
 
 void DiffTabCoordinator::RefreshCompareTabsForPath(const std::filesystem::path& normalized_path) {
@@ -720,33 +687,13 @@ bool DiffTabCoordinator::OpenBranchHeadComparison(
     return true;
   }
 
-  const bool load_off_thread = LoadsOffThread();
-
-  std::optional<TabEntry> compare_tab;
-  if (load_off_thread) {
-    compare_tab = operations_.build_compare_tab_from_buffers(
-        normalized_path, "", "", left_label, right_label, 0, true, true, true);
-  } else {
-    const auto left_content =
-        project::ReadGitFileAtCommit(state_.root, state_.launcher(), normalized_path, left_ref);
-    const auto right_content =
-        project::ReadGitFileAtCommit(state_.root, state_.launcher(), normalized_path, right_ref);
-    if (!left_content.has_value() || !right_content.has_value() || left_content->truncated ||
-        right_content->truncated) {
-      return false;
-    }
-    compare_tab = operations_.build_compare_tab_from_buffers(
-        normalized_path, left_content->exists ? left_content->content : "",
-        right_content->exists ? right_content->content : "", left_label, right_label, 0, true,
-        left_content->exists, right_content->exists);
-  }
+  std::optional<TabEntry> compare_tab = operations_.build_compare_tab_from_buffers(
+      normalized_path, "", "", left_label, right_label, 0, true, true, true);
   if (!compare_tab.has_value() || !compare_tab->compare.has_value()) {
     return false;
   }
-  if (load_off_thread) {
-    compare_tab->compare->right_viewport.SetReadOnly(true);
-    compare_tab->compare->load_pending = true;
-  }
+  compare_tab->compare->right_viewport.SetReadOnly(true);
+  compare_tab->compare->load_pending = true;
   compare_tab->compare->commit_hash = left_ref;
   compare_tab->compare->right_ref = right_ref;
   compare_tab->compare->left_path = normalized_path;
@@ -754,22 +701,11 @@ bool DiffTabCoordinator::OpenBranchHeadComparison(
   compare_tab->compare->review_mode = compare::CompareReviewMode::Branch;
   if (review_files != nullptr) {
     compare_tab->compare->review_files = *review_files;
-  } else if (!load_off_thread) {
-    std::vector<std::filesystem::path> outgoing;
-    for (const project::GitBranchFileEntry& entry :
-         project::CollectGitBranchOutgoingFiles(state_.root, state_.launcher(), left_ref)
-             .value_or(std::vector<project::GitBranchFileEntry>{})) {
-      outgoing.push_back(entry.relative_path);
-    }
-    compare_tab->compare->review_files = ReviewFileList(std::move(outgoing));
   }
   compare_tab->compare->review_file_index =
       IndexOfReviewFile(compare_tab->compare->review_files, normalized_path, state_.root);
-  if (!load_off_thread && operations_.refresh_compare_tab_derived_state) {
-    operations_.refresh_compare_tab_derived_state(*compare_tab->compare);
-  }
 
-  return AddCompareTab(std::move(*compare_tab), load_off_thread, opening);
+  return AddCompareTab(std::move(*compare_tab), opening);
 }
 
 bool DiffTabCoordinator::OpenGitConflictMerge(const std::filesystem::path& path,

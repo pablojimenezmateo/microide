@@ -211,14 +211,13 @@ void CompletionAssist::RequestCompletions(editor::TextViewport& viewport, bool r
   merge->sources.lsp_authoritative = client != nullptr;
   if (client != nullptr) {
     ops.ensure_lsp_document_open(viewport, *client, language_id);
-    ops.begin_tracked_lsp_request();
     const lsp_encoding::PositionEncoding encoding = LspEncodingForClient(*client);
     const std::size_t request_line = viewport.cursor_line();
     client->RequestCompletionAsync(
         FileUriForPath(request_path),
         ByteColumnToLspPosition(viewport, request_line, viewport.cursor_column(), encoding),
-        [this, request_path, encoding, merge](LspResult<LspClient::CompletionList> list) {
-          host_.ops().finish_tracked_lsp_request();
+        [this, request_path, encoding, merge, ticket = host_.ops().begin_tracked_lsp_request()](
+            LspResult<LspClient::CompletionList> list) {
           merge->sources.lsp_pending = false;
           merge->sources.lsp_failed = !list.answered();
           if (host_.IsStale(request_path) || merge->generation != request_generation_) {

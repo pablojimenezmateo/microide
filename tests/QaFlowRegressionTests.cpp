@@ -12428,17 +12428,21 @@ void TestATrackedLspRequestRepaintsItsRibbonItemNotTheWindow() {
     (void)fixture.shell.ConsumePendingRenderInvalidation();
   };
   SDL_Surface* idle = FullFrame(fixture);
-  TestAccess::BeginTrackedLspRequest(fixture.shell);
+  workspace::LspRequestTicket ticket = TestAccess::BeginTrackedLspRequest(fixture.shell);
   step("a language-server request going out");
   SDL_Surface* working = FullFrame(fixture);
   Expect(DiffSurfaces(idle, working).count > 0, "a request in flight shows in the status ribbon");
   SDL_DestroySurface(idle);
   SDL_DestroySurface(working);
-  TestAccess::FinishTrackedLspRequest(fixture.shell);
+  const auto answer = [&] {
+    ticket.reset();
+    TestAccess::ConsumeLspCallbacks(fixture.shell);
+  };
+  answer();
   step("its reply landing");
-  TestAccess::BeginTrackedLspRequest(fixture.shell);
+  ticket = TestAccess::BeginTrackedLspRequest(fixture.shell);
   fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "a second request going out");
-  TestAccess::FinishTrackedLspRequest(fixture.shell);
+  answer();
   fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "its reply landing");
 }
 

@@ -56,8 +56,8 @@ editor::TextViewport* AssistHost::RequireActiveEditableViewport(std::string* err
   return viewport;
 }
 
-LspClient* AssistHost::PrepareLspRequest(editor::TextViewport& viewport,
-                                         std::string* error_message) const {
+std::optional<AssistHost::ActiveLspRequest> AssistHost::PrepareLspRequest(editor::TextViewport& viewport,
+                                                                         std::string* error_message) const {
   std::string language_id;
   LspClient* client = operations_.lsp_client_for_viewport(viewport, &language_id);
   if (client == nullptr) {
@@ -67,21 +67,17 @@ LspClient* AssistHost::PrepareLspRequest(editor::TextViewport& viewport,
     }
     output_channels_->AppendLine("lsp.log", "LSP Log", failure);
     util::SetError(error_message, std::move(failure));
-    return nullptr;
+    return std::nullopt;
   }
   operations_.ensure_lsp_document_open(viewport, *client, language_id);
-  operations_.begin_tracked_lsp_request();
-  return client;
+  return ActiveLspRequest{
+      .viewport = &viewport, .client = client, .ticket = operations_.begin_tracked_lsp_request()};
 }
 
 std::optional<AssistHost::ActiveLspRequest> AssistHost::PrepareActiveLspRequest(std::string* error_message) const {
   util::ClearError(error_message);
   editor::TextViewport* viewport = RequireActiveEditableViewport(error_message);
-  if (viewport == nullptr) {
-    return std::nullopt;
-  }
-  LspClient* client = PrepareLspRequest(*viewport, error_message);
-  return client != nullptr ? std::optional(ActiveLspRequest{.viewport = viewport, .client = client}) : std::nullopt;
+  return viewport != nullptr ? PrepareLspRequest(*viewport, error_message) : std::nullopt;
 }
 
 void AssistHost::MaybeLogLspUnavailable(const std::string& language_id,

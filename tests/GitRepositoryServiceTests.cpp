@@ -534,6 +534,30 @@ void TestALaterSmallerRefreshStillAnswersTheLargerOne() {
          "and it holds the outgoing files the first one was asked for");
 }
 
+void TestOutgoingFilesGitCannotListAreAnError() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path repo_path = temp_dir.path() / "repo";
+  InitializeGitRepo(repo_path);
+  WriteFile(repo_path / "seed.txt", "seed\n");
+  CommitAll(repo_path, "base", "base");
+
+  ProjectBackgroundExecutor executor;
+  GitRepositoryService service(executor);
+  const auto refresh_against = [&](const std::string& base) {
+    OutgoingBaseChoice choice;
+    choice.kind = OutgoingBaseChoice::Kind::SpecificRef;
+    choice.custom_ref = base;
+    service.RunRefreshSynchronouslyForTesting(repo_path, platform::LocalProcessLauncher(),
+                                              GitSidebarRefreshScope::Full, choice, false);
+    GitSidebarState::RefreshSnapshot snapshot;
+    Expect(service.ConsumePendingSidebarSnapshot(&snapshot), "the refresh is published");
+    return snapshot.refresh_error;
+  };
+  Expect(refresh_against("HEAD").empty(), "nothing outgoing is no error");
+  Expect(refresh_against("gone").find("gone") != std::string::npos,
+         "a base git cannot compare with is one, not an empty list");
+}
+
 void TestOutgoingBaseResolutionIsMemoizedByRepositoryIdentity() {
   ProjectBackgroundExecutor executor;
   GitRepositoryService service(executor);
@@ -638,6 +662,8 @@ void TestAutomaticGitRefreshPacerKeepsWhatItTurnsAway() {
 }
 
 void RegisterGitRepositoryServiceTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "GitRepositoryService/OutgoingFilesGitCannotListAreAnError",
+          TestOutgoingFilesGitCannotListAreAnError);
   AddTest(tests, "GitRepositoryService/AutomaticRefreshPacerKeepsWhatItTurnsAway",
           TestAutomaticGitRefreshPacerKeepsWhatItTurnsAway);
   AddTest(tests, "GitRepositoryService/ResetDoesNotCancelUnrelatedQueuedWork",

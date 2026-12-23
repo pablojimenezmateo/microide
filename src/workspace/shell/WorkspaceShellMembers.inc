@@ -864,8 +864,7 @@
   void ShowDebugOutput();
   void RemoveDebugConsole(int session_id);
   const LspClient::ReadinessSnapshot& MenuLspReadiness() const;
-  void BeginTrackedLspRequest();
-  void FinishTrackedLspRequest();
+  [[nodiscard]] LspRequestTicket BeginTrackedLspRequest();
   LspClient* LspClientForViewport(const editor::TextViewport& viewport,
                                   std::string* language_id = nullptr);
   void EnsureLspDocumentOpen(const editor::TextViewport& viewport,

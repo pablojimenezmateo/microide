@@ -1378,7 +1378,7 @@ util::JsonValue ControlChannelService::BuildStatus() const {
   object["tabCount"] = util::JsonValue(static_cast<std::int64_t>(total_tabs));
   object["debugStopped"] = util::JsonValue(state.debug_execution.stopped);
   object["lspRequestsInFlight"] =
-      util::JsonValue(static_cast<std::int64_t>(state.lsp.request_in_flight_count));
+      util::JsonValue(static_cast<std::int64_t>(state.lsp.requests.Count()));
   if (operations_.lsp_readiness) {
     object["lspReadiness"] = util::JsonValue(std::string(operations_.lsp_readiness()));
   }

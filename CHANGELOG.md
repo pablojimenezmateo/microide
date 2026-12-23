@@ -19,6 +19,12 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- The status bar no longer shows a language server at work for ever, or stops
+  showing it too early, when a project is switched before an answer arrives.
+
+- The git panel says so when git cannot compare the branch with its base,
+  instead of showing that nothing is outgoing.
+
 - The dividers of the merge view start below its toolbar. They were drawn through the toolbar's
   text, and pressing a button where one passed resized the columns instead.
 - Typing in a merge result that reaches 1,000 (or 10,000) lines no longer leaves the rows above

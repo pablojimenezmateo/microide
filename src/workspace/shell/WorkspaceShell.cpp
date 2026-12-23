@@ -521,7 +521,7 @@ std::vector<WorkspaceShell::VisibleStatusItem> WorkspaceShell::ComputeVisibleSta
   std::vector<VisibleStatusItem> visible;
   const std::vector<StatusItemView>& items =
       ResolveStatusItems(plugin_runtime_.Host(), status_item_cache_);
-  const bool lsp_busy = context_.current_project_state.lsp.request_in_flight_count > 0;
+  const bool lsp_busy = context_.current_project_state.lsp.requests.Count() > 0;
   if ((items.empty() && !lsp_busy) || breadcrumb.w <= 0.0f || breadcrumb.h <= 0.0f) {
     return visible;
   }
