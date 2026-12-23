@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **A completion of several lines is indented like the line it is accepted on**,
+  unless the language server says it indented the text itself.
+
 - **Plugins use your settings from the start.** The path set for clangd, the
   TypeScript and .NET servers or Prettier was ignored until plugins were
   reloaded.

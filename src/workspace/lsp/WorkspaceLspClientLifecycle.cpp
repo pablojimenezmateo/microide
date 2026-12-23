@@ -73,7 +73,16 @@ JsonObject TextDocumentClientCapabilities() {
   JsonObject completion_item_caps;
   completion_item_caps["snippetSupport"] = JsonValue(true);
   completion_item_caps["documentationFormat"] = StringArray({"markdown", "plaintext"});
+  {
+    JsonArray modes;
+    modes.push_back(JsonValue(static_cast<std::int64_t>(kLspInsertTextAsIs)));
+    modes.push_back(JsonValue(static_cast<std::int64_t>(kLspInsertTextIndented)));
+    JsonObject mode_support;
+    mode_support["valueSet"] = JsonValue(std::move(modes));
+    completion_item_caps["insertTextModeSupport"] = JsonValue(std::move(mode_support));
+  }
   JsonObject completion_caps = StaticRegistration();
+  completion_caps["insertTextMode"] = JsonValue(static_cast<std::int64_t>(kLspInsertTextIndented));
   completion_caps["completionItem"] = JsonValue(std::move(completion_item_caps));
   completion_caps["contextSupport"] = JsonValue(true);
 

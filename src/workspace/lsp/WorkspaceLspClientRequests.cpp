@@ -100,6 +100,7 @@ void LspClient::RequestCompletionAsync(std::string uri, Position pos, Completion
           ci.sort_text = take(item, "sortText");
           ci.filter_text = take(item, "filterText");
           ci.insert_text_format = static_cast<int>(item["insertTextFormat"].AsInt(1));
+          ci.keeps_own_indentation = item["insertTextMode"].AsInt(kLspInsertTextIndented) == kLspInsertTextAsIs;
           if (util::JsonValue* text_edit = item.MutableAt("textEdit")) {
             if (text_edit->HasKey("range")) {
               ci.replace_range = lsp_protocol::ParseRange((*text_edit)["range"]);

@@ -13,6 +13,11 @@
 
 namespace microide::editor {
 
+enum class InsertedIndentation { UnderTheLine, AsWritten };
+
+std::string IndentInsertedText(const TextViewport& viewport, TextPosition at, std::string_view text,
+                               InsertedIndentation indentation);
+
 struct SnippetNestedLink {
   int tab = 0;
   std::size_t index = 0;
@@ -65,7 +70,8 @@ TextPosition PositionAfterOffsetInExpanded(TextPosition trigger_start,
 bool ExpandSnippetAtSelection(TextViewport& viewport,
                               SnippetSessionState& session,
                               const SelectionRange& trigger_range,
-                              std::string_view snippet_body);
+                              std::string_view snippet_body,
+                              InsertedIndentation indentation = InsertedIndentation::UnderTheLine);
 
 void CommitSnippetSession(TextViewport& viewport, SnippetSessionState& session);
 

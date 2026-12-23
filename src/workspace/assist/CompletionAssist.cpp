@@ -358,6 +358,7 @@ std::vector<CompletionSessionItem> CompletionAssist::TransformLspCompletions(
         .documentation = std::move(item.documentation),
         .insert_text = std::move(item.insert_text),
         .is_snippet = snippets_on && item.insert_text_format == 2,
+        .keeps_own_indentation = item.keeps_own_indentation,
         .replacement_range = item_range,
         .additional_edits = std::move(additional_edits),
         .kind = CompletionKindFromLsp(item.kind),
@@ -464,19 +465,23 @@ bool CompletionAssist::ApplySelectedCompletion() {
       viewport->EndUndoGroup();
     }
   };
+  const auto indentation = item.keeps_own_indentation ? editor::InsertedIndentation::AsWritten
+                                                      : editor::InsertedIndentation::UnderTheLine;
   bool inserted = false;
   if (host_.SnippetsEnabled() && item.is_snippet) {
     if (TabEntry::EditorTabState* editor_tab = ops.active_editor_tab()) {
       viewport->BeginUndoGroup();
       inserted = editor::ExpandSnippetAtSelection(*viewport, editor_tab->snippet_session,
-                                                  replacement_range, item.insert_text);
+                                                  replacement_range, item.insert_text, indentation);
       if (!inserted && viewport->UndoGroupActive()) {
         viewport->EndUndoGroup();
       }
     }
   }
   if (!inserted) {
-    (void)viewport->ReplaceRange(replacement_range, item.insert_text);
+    (void)viewport->ReplaceRange(
+        replacement_range,
+        editor::IndentInsertedText(*viewport, replacement_range.start, item.insert_text, indentation));
   }
   finish_group();
   if (TabEntry::EditorTabState* tab = ops.active_editor_tab(); tab != nullptr) {

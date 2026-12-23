@@ -894,6 +894,8 @@ def read_message():
     while True:
         line = sys.stdin.buffer.readline()
         if not line:
+  Expect(init_text.find("insertTextModeSupport") != std::string::npos,
+         "initialize should say which insert text modes a completion may ask for");
             return None
         if line in (b"\r\n", b"\n"):
             break
@@ -2176,7 +2178,7 @@ while True:
                        "result": {"capabilities": {"completionProvider": {}}}})
     elif method == "textDocument/completion":
         write_message({"jsonrpc": "2.0", "id": msg["id"], "result": {"items": [
-            {"label": "alpha", "detail": "int", "insertText": "alpha", "kind": 6},
+            {"label": "alpha", "detail": "int", "insertText": "alpha", "kind": 6, "insertTextMode": 1},
             {"label": "beta", "textEdit": {
                 "range": {"start": {"line": 1, "character": 2},
                           "end": {"line": 1, "character": 5}},
@@ -2262,6 +2264,8 @@ def write_message(message):
 while True:
     msg = read_message()
     if msg is None:
+  Expect((*received)[0].keeps_own_indentation && !(*received)[1].keeps_own_indentation,
+         "insertTextMode asIs keeps the text as the server wrote it, no mode indents it");
         break
     method = msg.get("method")
     if method == "initialize":
