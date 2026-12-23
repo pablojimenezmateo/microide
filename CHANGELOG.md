@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- With soft wrap on, up and down keep the column of the caret after the pane
+  changed its width.
+
 - Formatting a file keeps the caret at the start of a selection made upwards.
 
 - Moving, copying, joining, indenting, commenting and sorting lines keeps the

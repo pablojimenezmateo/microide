@@ -405,8 +405,7 @@ void TextViewport::CommitLineRangeEdit(std::size_t first_changed_line,
   document_->undo_history.ClearRedo();
   RefreshEncoding();
   InvalidateLayoutCaches();
-  preferred_column_ = PreferredColumnForCaret(TextPosition{cursor_line_, cursor_column_});
-  AssignPreferredColumns(secondary_carets_);
+  RefreshPreferredColumns();
   EnsureCursorVisible();
   const ViewState after_state = CaptureViewState();
   PushHistoryEntry(HistoryEntry{

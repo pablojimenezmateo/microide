@@ -2265,6 +2265,25 @@ void TestTextViewportLineVerbsKeepTheCaretEndOfASelection() {
   ExpectSelectedUpwards(copied, SelectionRange{{3, 1}, {4, 1}}, "copy line down");
 }
 
+void TestTextViewportDownKeepsItsColumnAfterTheWrapWidthChanged() {
+  TextViewport viewport;
+  const std::string line(60, 'x');
+  viewport.LoadContent(line + "\n" + line + "\n", "/tmp/rewrapped.txt");
+  viewport.SetViewportSize(10, 40);
+  viewport.SetSoftWrap(true);
+  viewport.MoveCursorTo(0, 45);
+  viewport.AddSecondaryCaret(0, 50);
+
+  viewport.SetViewportSize(10, 100);
+  Expect(viewport.visual_line_count() == 3, "every line fits its row in the wider pane");
+  viewport.MoveCursorVertical(1);
+  Expect(viewport.cursor_line() == 1 && viewport.cursor_column() == 45,
+         "down goes straight down in the wider pane, not to column " + std::to_string(viewport.cursor_column()));
+  Expect(viewport.secondary_carets().size() == 1 &&
+             viewport.secondary_carets()[0] == microide::editor::TextPosition{1, 50},
+         "so does every other caret");
+}
+
 void TestTextViewportLineVerbsKeepTheTextSelected() {
   const auto selected = [](const TextViewport& viewport) {
     const auto range = viewport.selection_range();
@@ -6810,6 +6829,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
   AddTest(tests, "TextViewport/AppliedEditRecordAnswersForOneStepOnly", TestAppliedEditRecordAnswersForOneStepOnly);
   AddTest(tests, "TextViewport/FormattedTextIsOneUndoStepAndKeepsHistory",
           TestFormattedTextIsOneUndoStepAndKeepsHistory);
+  AddTest(tests, "TextViewport/DownKeepsItsColumnAfterTheWrapWidthChanged",
+          TestTextViewportDownKeepsItsColumnAfterTheWrapWidthChanged);
   AddTest(tests, "TextViewport/LineVerbsKeepTheTextSelected", TestTextViewportLineVerbsKeepTheTextSelected);
   AddTest(tests, "TextViewport/LineVerbsKeepTheCaretEndOfASelection",
           TestTextViewportLineVerbsKeepTheCaretEndOfASelection);

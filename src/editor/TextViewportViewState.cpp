@@ -38,6 +38,7 @@ void TextViewport::SetViewportSize(std::size_t visible_lines, std::size_t visibl
       if (reanchor) {
         scroll_line_ = VisualRowForLine(anchor_line);
       }
+      preferred_columns_stale_ = true;
     }
   }
   ClampScrollState();
@@ -133,10 +134,7 @@ void TextViewport::SetTabSize(std::size_t tab_size) {
   if (document_ != nullptr) {
     InvalidateDerivedCaches(InvalidationReason::LayoutShape, 0);
   }
-  preferred_column_ = PreferredColumnForCaret(TextPosition{cursor_line_, cursor_column_});
-  for (SecondaryCaret& caret : secondary_carets_) {
-    caret.preferred_column = PreferredColumnForCaret(caret.position);
-  }
+  RefreshPreferredColumns();
   KeepTopLineAfterRewrap(before);
   if (!before.has_value() || before->caret_was_visible) {
     EnsureCursorVisible();
@@ -168,11 +166,10 @@ void TextViewport::SetSoftWrap(bool soft_wrap) {
     InvalidateDerivedCaches(InvalidationReason::LayoutShape, 0);
   }
   caret_wrap_affinity_ = WrapRowAffinity::kNextRow;
-  preferred_column_ = PreferredColumnForCaret(TextPosition{cursor_line_, cursor_column_});
   for (SecondaryCaret& caret : secondary_carets_) {
     caret.wrap_affinity = WrapRowAffinity::kNextRow;
-    caret.preferred_column = PreferredColumnForCaret(caret.position);
   }
+  RefreshPreferredColumns();
   KeepTopLineAfterRewrap(before);
   if (before.has_value() && before->caret_was_visible) {
     EnsureCursorVisible();
@@ -762,6 +759,13 @@ std::size_t TextViewport::PreferredColumnAtVisual(const TextPosition& caret,
   }
   const WrappedRowLayout row = WrappedRowAt(CaretVisualRow(caret, affinity, caret_visual));
   return row.indent + (caret_visual >= row.visual_start ? caret_visual - row.visual_start : 0);
+}
+
+void TextViewport::RefreshPreferredColumns() {
+  preferred_column_ =
+      PreferredColumnForCaret(TextPosition{cursor_line_, cursor_column_}, EffectiveCaretAffinity());
+  AssignPreferredColumns(secondary_carets_);
+  preferred_columns_stale_ = false;
 }
 
 void TextViewport::AssignPreferredColumns(std::span<SecondaryCaret> carets) const {

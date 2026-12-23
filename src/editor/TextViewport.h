@@ -768,6 +768,9 @@ class TextViewport {
         carets_synced_content_revision_ != document_->content_revision) {
       SyncCaretsWithSharedDocument();
     }
+    if (document_ != nullptr && preferred_columns_stale_) {
+      RefreshPreferredColumns();
+    }
   }
   void EnsureWrappedRowLayouts() const;
   WrappedRowLayout WrappedRowAt(std::size_t visual_row_index) const;
@@ -789,6 +792,7 @@ class TextViewport {
                                       WrapRowAffinity affinity,
                                       std::size_t caret_visual) const;
   void AssignPreferredColumns(std::span<SecondaryCaret> carets) const;
+  void RefreshPreferredColumns();
   struct VisualColumnMark {
     std::size_t column = 0;
     std::size_t visual = 0;
@@ -831,6 +835,7 @@ class TextViewport {
   std::size_t cursor_line_ = 0;
   std::size_t cursor_column_ = 0;
   std::size_t preferred_column_ = 0;
+  bool preferred_columns_stale_ = false;
   WrapRowAffinity caret_wrap_affinity_ = WrapRowAffinity::kNextRow;
   TextPosition caret_wrap_affinity_position_;
   std::uint64_t caret_navigation_content_revision_ = 0;
