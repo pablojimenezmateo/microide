@@ -240,7 +240,8 @@ waits on it instead of guessing from a quiet log; the QA driver's `settle_quiet`
 does (a blinking caret still counts as idle). Without `wait` it answers at once,
 `{idle: false}`: an app serving a query is busy serving it. Its own background
 work holds the answer back until its results are applied: git gathers, file reads
-and writes, compare builds, save formatters, searches and project background tasks.
+and writes, compare builds, save formatters, searches and project background tasks,
+and what waits out a debounce: a search as you type, a plugin's editor event.
 A language server, a debug adapter's program and a timer that has not run out (a
 hover delay, a fading toast) do not.
 With `"verify": true` beside `wait`, the app first asks itself for a prepared

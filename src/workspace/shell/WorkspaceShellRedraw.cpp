@@ -590,6 +590,8 @@ WorkspaceShell::IdleWaitState WorkspaceShell::CurrentIdleWaitState() {
     if (in_flight || NextTabSlideDelayMs().has_value() ||
         selection_autoscroll::NextDelayMs(context_.interaction_state).has_value() ||
         project_change_coalescer_.NextReadyDelayMs(SDL_GetTicks()).has_value() ||
+        plugin_editor_event_tracker_.NextDelayMs(SDL_GetTicks()).has_value() ||
+        context_.current_project_state.overlay.workflow.project_search.search_on_type_due_ms != 0 ||
         SDL_HasEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST)) {
       return;
     }
