@@ -4128,6 +4128,62 @@ void TestAMatchCaseFindHighlightsOnlyWhatItMatches() {
   Expect(matched_elsewhere == unmatched, "with Match Case, the find does not highlight 'Cat' on the second line");
 }
 
+struct EditorFontFit {
+  int font_size = 0;
+  float scale = 1.0f;
+  float line_height = 0.0f;
+  float char_width = 0.0f;
+};
+
+std::optional<std::pair<EditorFontFit, EditorFontFit>> FitsOfOneHeightAndTwoWidths(SDL_Renderer* renderer) {
+  std::vector<EditorFontFit> fits;
+  render::TextRenderer text;
+  for (int font_size = 10; font_size <= 24; ++font_size) {
+    (void)text.SetFontPointSize(static_cast<float>(font_size));
+    for (const float scale : {1.0f, 1.25f, 1.5f, 1.75f, 2.0f}) {
+      text.EnsureInitialized(renderer, scale, scale);
+      const EditorFontFit fit{
+          .font_size = font_size, .scale = scale, .line_height = text.LineHeight(), .char_width = text.CharWidth()};
+      const auto twin = std::ranges::find_if(fits, [&](const EditorFontFit& other) {
+        return other.line_height == fit.line_height && other.char_width != fit.char_width;
+      });
+      if (twin != fits.end()) {
+        return std::pair{*twin, fit};
+      }
+      fits.push_back(fit);
+    }
+  }
+  return std::nullopt;
+}
+
+void TestARowsKeyFollowsTheWidthOfItsCharacters() {
+#if MICROIDE_HAS_SDL3_TTF
+  constexpr int kWindowTooNarrowForMoreThanTheFewestColumns = 150;
+  FlowFixture fixture("alpha.cpp", "int alpha = 1;\nint beta = 2;\n", kWindowTooNarrowForMoreThanTheFewestColumns, 400);
+  const auto fits = FitsOfOneHeightAndTwoWidths(fixture.canvas.renderer());
+  Expect(fits.has_value(), "two sizes of the editor font share a line height and differ in character width");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.line_numbers false"), "no line numbers");
+  const auto paint_at = [&](const EditorFontFit& fit) {
+    Expect(TestAccess::ExecuteCommandLine(fixture.shell,
+                                          "set-setting editor.font_size " + std::to_string(fit.font_size)),
+           "the font size is set");
+    fixture.shell.SetWindowPresentationState(
+        workspace::WorkspaceShell::WindowPresentationState{.logical_width = fixture.width,
+                                                           .logical_height = fixture.height,
+                                                           .scale_x = fit.scale,
+                                                           .scale_y = fit.scale});
+    fixture.PinCaret();
+    fixture.shell.Render(fixture.canvas.renderer(), fixture.width, fixture.height);
+    (void)fixture.shell.ConsumePendingRenderInvalidation();
+    return workspace::TakeStaleRowKeysOfAFrame(workspace::FrameRendered::Whole);
+  };
+  (void)paint_at(fits->first);
+  const std::vector<workspace::StaleRowKey> stale = paint_at(fits->second);
+  Expect(stale.empty(),
+         stale.empty() ? "" : "characters moved under an unchanged key: " + workspace::DescribeStaleRowKey(stale.front()));
+#endif
+}
+
 void TestASettledFrameDerivesNoDamage() {
   FlowFixture fixture("alpha.cpp", "int alpha = 1;\nint beta = alpha + 1;\n",
                       [](const std::filesystem::path& root) { WriteFile(root / "other.cpp", "int alpha = 2;\n"); });
@@ -13338,6 +13394,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/TheOverviewRulerFollowsRowsThatShiftWithoutChangingTheirCount",
           TestTheOverviewRulerFollowsRowsThatShiftWithoutChangingTheirCount);
   AddTest(tests, "QaFlowRegression/ASettledFrameDerivesNoDamage", TestASettledFrameDerivesNoDamage);
+  AddTest(tests, "QaFlowRegression/ARowsKeyFollowsTheWidthOfItsCharacters", TestARowsKeyFollowsTheWidthOfItsCharacters);
   AddTest(tests, "QaFlowRegression/ANoteTabsCloseSlotFollowsEveryWriteTransition",
           TestANoteTabsCloseSlotFollowsEveryWriteTransition);
   AddTest(tests, "QaFlowRegression/EditorEditsPaintWhatAFullFramePaintsAtEveryScale",
