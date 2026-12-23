@@ -19,6 +19,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Undo and redo while a save is being written no longer leave the saved file marked as unsaved.
+
 - A language server that asks which folders are open is told the project's
   folder; the editor said it could be asked and then answered with an error.
 

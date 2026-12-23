@@ -5309,6 +5309,29 @@ void TestASaveNormalizedWhileTheBufferMovedOnHasNoCleanPoint() {
   Expect(view.Undo() && view.dirty(), "the untrimmed text the buffer goes back to is not what the file holds");
 }
 
+void TestASaveWrittenWhileAnUndoWasRedoneLeavesTheBufferClean() {
+  microide::project::FileWriteGate& gate = microide::project::LocalFileWriteGate();
+  const std::filesystem::path path = WriteScratchFile("async-redo.txt", "one\n");
+  TextViewport view;
+  Expect(view.OpenFile(path), "the file opens");
+  view.MoveCursorTo(0, 3);
+  view.InsertText("A");
+  const std::optional<TextViewport::PreparedSave> prepared = view.PrepareSave();
+  Expect(view.Undo() && view.Redo(), "undo and redo while the write is on its way");
+  Expect(view.ApplyWrittenSave(*prepared, TextViewport::WritePreparedSave(*prepared, gate)), "the write lands");
+  Expect(view.SerializeDocumentText() == "oneA\n" && !view.dirty(), "the buffer is what the file holds, clean");
+  Expect(view.Undo() && view.dirty(), "the text before it is not what the file holds");
+  Expect(view.Redo() && !view.dirty(), "and the redo is back at the saved text");
+
+  view.InsertText("B");
+  const std::optional<TextViewport::PreparedSave> second = view.PrepareSave();
+  Expect(view.Undo(), "undo the typing while its write is on its way");
+  view.InsertText("C");
+  Expect(view.ApplyWrittenSave(*second, TextViewport::WritePreparedSave(*second, gate)), "the second write lands");
+  Expect(view.SerializeDocumentText() == "oneAC\n" && view.dirty(), "other text typed in its place is not saved");
+  Expect(view.Undo() && view.dirty(), "nor is the text before it");
+}
+
 void TestASaveForADocumentThatWasReplacedDoesNotApply() {
   const std::filesystem::path path = WriteScratchFile("async-replaced.txt", "one\n");
   TextViewport view;
@@ -6648,6 +6671,8 @@ void RegisterTextViewportTests(std::vector<TestCase>& tests) {
           TestASaveNormalizedWhileTheBufferMovedOnHasNoCleanPoint);
   AddTest(tests, "TextViewportSave/TwoSavesOfOneSnapshotThatConvertEndingsLeaveNoCleanPointBeforeTheConversion",
           TestTwoSavesOfOneSnapshotThatConvertEndingsLeaveNoCleanPointBeforeTheConversion);
+  AddTest(tests, "TextViewportSave/ASaveWrittenWhileAnUndoWasRedoneLeavesTheBufferClean",
+          TestASaveWrittenWhileAnUndoWasRedoneLeavesTheBufferClean);
   AddTest(tests, "TextViewportSave/ASaveForADocumentThatWasReplacedDoesNotApply",
           TestASaveForADocumentThatWasReplacedDoesNotApply);
   AddTest(tests, "TextViewportUndo/ASavePointKeepsLaterTypingOutOfTheSavedEntry",
