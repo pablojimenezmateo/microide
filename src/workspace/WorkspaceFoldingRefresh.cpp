@@ -93,7 +93,8 @@ void CollapseRestoredFolds(TabEntry::EditorTabState& tab, editor::TextViewport& 
   }
   editor::FoldingModel& model = *tab.folding_model;
   model.ResolveAllFolds(viewport.lines(), &viewport);
-  const bool scroll_counts_folds = viewport.scroll_line() == tab.restore.scroll_line;
+  const bool scroll_counts_folds =
+      tab.restore.scroll_counts_folds && viewport.scroll_line() == tab.restore.scroll_line;
   for (const std::size_t opener : openers) {
     if (model.FoldStartingAt(opener).has_value()) {
       (void)model.Collapse(opener);
