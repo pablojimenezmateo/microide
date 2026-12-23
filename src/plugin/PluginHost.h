@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "editor/DiagnosticsStore.h"
@@ -448,6 +449,7 @@ class PluginHost {
     std::function<void(const std::string&)> error_sink;
     std::function<void(const std::string&)> log_sink;
     std::function<std::optional<std::string>(std::string_view)> get_setting;
+    std::function<std::vector<std::pair<std::string, std::string>>()> stored_settings;
     std::function<std::uint64_t()> settings_revision;
     std::function<void()> request_status_redraw;
     std::function<void(const std::string& level, const std::string& message)> show_notification;

@@ -24,6 +24,7 @@ class SettingsStore {
   void BindActiveProject(SettingsLayer* project);
 
   const std::string* Resolve(std::string_view id) const;
+  SettingsLayer ResolvedValues() const { return {resolved_.begin(), resolved_.end()}; }
 
   static bool IsValidSettingId(std::string_view id);
 

@@ -30,6 +30,9 @@ PluginHostSnapshot PluginHost::Impl::CaptureReloadSnapshot(
   snapshot.project_launcher = locality.launcher.get();
   snapshot.project_write_gate = locality.write_gate;
   snapshot.disabled_plugins = disabled_plugins;
+  if (raw_callbacks.stored_settings) {
+    snapshot.settings = std::make_shared<const ResolvedPluginSettings>(raw_callbacks.stored_settings());
+  }
   return snapshot;
 }
 

@@ -225,6 +225,39 @@ return ide.plugin({
          "contributed editor keybindings should dispatch plugin commands through the shell");
 }
 
+void TestWorkspaceShellPluginReadsItsSettingsWhileItLoads() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  WriteFile(project_root / "README.md", "settings\n");
+  WritePluginInit(config_home / "microide" / "plugins", "tool-paths",
+                  R"(local ide = require("microide")
+return ide.plugin({
+  id = "tool_paths",
+  setup = function(ctx)
+    ctx.settings.declare({ id = "server", type = "string", default = "server-from-path" })
+    ctx.settings.declare({ id = "formatter", type = "string", default = "formatter-from-path" })
+    ctx.log(tostring(ctx.settings.get("tool_paths.server")) .. " " ..
+            tostring(ctx.settings.get("tool_paths.formatter")))
+  end
+})
+)");
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetRawUserSetting(shell, "tool_paths.server", "/opt/server");
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false),
+         "the project should open");
+
+  const std::vector<std::string>& messages = WorkspaceShellTestAccess::PluginMessages(shell);
+  Expect(!messages.empty() && messages.back() == "tool_paths: /opt/server formatter-from-path",
+         "setup reads the stored value, or the declared default when nothing is stored; got: " +
+             (messages.empty() ? std::string("no message") : messages.back()));
+}
+
 void TestWorkspaceShellPluginStatusItemsRenderAndRedraw() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -8670,6 +8703,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellProblemsSidebarPersistsAcrossProjectSwitches);
   AddTest(tests, "WorkspaceShell/ProjectOpenRunsSynchronousPluginAsync",
           TestWorkspaceShellProjectOpenRunsSynchronousPluginAsync);
+  AddTest(tests, "WorkspaceShell/APluginReadsItsSettingsWhileItLoads",
+          TestWorkspaceShellPluginReadsItsSettingsWhileItLoads);
   AddTest(tests, "WorkspaceShell/ARestoredFileIsAnnouncedOnceItsTextIsThere",
           TestWorkspaceShellARestoredFileIsAnnouncedOnceItsTextIsThere);
   AddTest(tests, "WorkspaceShell/ProjectSwitchAnnouncesOpenBuffersOnceToEachPluginLoad",

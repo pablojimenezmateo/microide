@@ -140,6 +140,10 @@ struct PluginHost::Impl {
 
   std::optional<std::string> ResolveSetting(std::string_view id) const {
     if (g_exec.snapshot != nullptr) {
+      const auto declared = std::ranges::find(settings, id, &PluginHost::ContributedSettingSpec::id);
+      if (declared == settings.end()) {
+        return std::nullopt;
+      }
       if (g_exec.snapshot->settings != nullptr) {
         for (const auto& [key, value] : *g_exec.snapshot->settings) {
           if (key == id) {
@@ -147,7 +151,7 @@ struct PluginHost::Impl {
           }
         }
       }
-      return std::nullopt;
+      return declared->default_value;
     }
     return raw_callbacks.get_setting ? raw_callbacks.get_setting(id) : std::nullopt;
   }

@@ -19,6 +19,10 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Plugins use your settings from the start.** The path set for clangd, the
+  TypeScript and .NET servers or Prettier was ignored until plugins were
+  reloaded.
+
 - **Code lenses move with their line** when the editor scrolls sideways.
 
 - **Language servers are told of edits in whole characters**; a change from é to

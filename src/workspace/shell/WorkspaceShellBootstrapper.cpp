@@ -1246,24 +1246,33 @@ void WorkspaceShell::Bootstrapper::WireAssist() const {
 
 void WorkspaceShell::Bootstrapper::WirePluginRuntime() const {
   WorkspaceShell* const shell = &shell_;
+  const auto report_plugin_error = [shell](const std::string& text) {
+    shell->output_channels_.AppendLine("plugins.error", "Plugin Errors", text);
+    shell->plugin_runtime_.AppendError(text);
+  };
+  const auto show_diagnostics_change = [shell](bool changed) {
+    if (changed) {
+      shell->RefreshProblemsSidebar();
+      shell->RequestPreparedFrame();
+    }
+  };
   shell->plugin_runtime_.SetCallbacks(plugin::PluginHost::Callbacks{
       .is_command_name_available =
           [](std::string_view name) { return FindWorkspaceActionByCommand(name) == nullptr; },
       .open_file =
-          [shell](const plugin::PluginHost::OpenFileRequest& request) {
+          [shell, report_plugin_error](const plugin::PluginHost::OpenFileRequest& request) {
             const std::filesystem::path normalized_path = util::NormalizedPath(request.path);
             const std::string requested = request.path.generic_string();
             const bool is_virtual = IsVirtualDocumentUri(requested);
             const bool opened = is_virtual ? shell->OpenVirtualDocumentInNewTab(requested)
                                            : shell->OpenFileInNewTab(normalized_path);
             if (!opened) {
-              std::string reason =
+              const std::string reason =
                   is_virtual
                       ? "open_file: no virtual document is registered for '" + requested +
                             "' (no plugin API contributes virtual documents yet)"
                       : "open_file: could not open '" + normalized_path.generic_string() + "'";
-              shell->output_channels_.AppendLine("plugins.error", "Plugin Errors", reason);
-              shell->plugin_runtime_.AppendError(std::move(reason));
+              report_plugin_error(reason);
               return false;
             }
             if (request.line > 0) {
@@ -1303,27 +1312,21 @@ void WorkspaceShell::Bootstrapper::WirePluginRuntime() const {
                                                     ActionSource::Shortcut);
           },
       .publish_diagnostics =
-          [shell](std::string_view owner,
+          [shell, show_diagnostics_change](std::string_view owner,
                  const std::filesystem::path& path,
                  std::vector<editor::Diagnostic> diagnostics) {
-            if (shell->context_.current_project_state.diagnostics_store.ReplaceForOwnerFile(owner, path, std::move(diagnostics))) {
-              shell->RefreshProblemsSidebar();
-              shell->RequestPreparedFrame();
-            }
+            auto& store = shell->context_.current_project_state.diagnostics_store;
+            show_diagnostics_change(store.ReplaceForOwnerFile(owner, path, std::move(diagnostics)));
           },
       .clear_file_diagnostics =
-          [shell](std::string_view owner, const std::filesystem::path& path) {
-            if (shell->context_.current_project_state.diagnostics_store.ClearOwnerFile(owner, path)) {
-              shell->RefreshProblemsSidebar();
-              shell->RequestPreparedFrame();
-            }
+          [shell, show_diagnostics_change](std::string_view owner, const std::filesystem::path& path) {
+            auto& store = shell->context_.current_project_state.diagnostics_store;
+            show_diagnostics_change(store.ClearOwnerFile(owner, path));
           },
       .clear_owner_diagnostics =
-          [shell](std::string_view owner) {
-            if (shell->context_.current_project_state.diagnostics_store.ClearOwner(owner)) {
-              shell->RefreshProblemsSidebar();
-              shell->RequestPreparedFrame();
-            }
+          [shell, show_diagnostics_change](std::string_view owner) {
+            auto& store = shell->context_.current_project_state.diagnostics_store;
+            show_diagnostics_change(store.ClearOwner(owner));
           },
       .publish_decorations =
           [shell](std::string_view owner,
@@ -1406,11 +1409,7 @@ void WorkspaceShell::Bootstrapper::WirePluginRuntime() const {
           },
       .clear_ghost_text =
           [shell](std::string_view owner) { shell->ClearPluginGhostText(owner); },
-      .error_sink =
-          [shell](const std::string& text) {
-            shell->output_channels_.AppendLine("plugins.error", "Plugin Errors", text);
-            shell->plugin_runtime_.AppendError(text);
-          },
+      .error_sink = report_plugin_error,
       .log_sink =
           [shell](const std::string& text) {
             shell->output_channels_.AppendLine("plugins.log", "Plugin Log", text);
@@ -1420,6 +1419,7 @@ void WorkspaceShell::Bootstrapper::WirePluginRuntime() const {
           [shell](std::string_view id) {
             return shell->GetSettingValue(id);
           },
+      .stored_settings = [shell]() { return shell->settings_store_.ResolvedValues(); },
       .settings_revision =
           [shell]() {
             return shell->settings_store_.Revision();
