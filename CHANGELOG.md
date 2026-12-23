@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Changing the tab size no longer moves a scrolled view with soft wrap to other
+  lines.
+
 - A closing brace typed with several carets dedents each of their lines, as it
   does with one caret.
 

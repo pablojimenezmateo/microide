@@ -704,6 +704,13 @@ class TextViewport {
     return editor::ReadCaretNeighborhood(document_->lines, line, column);
   }
 
+  struct ScrolledView {
+    std::size_t top_line = 0;
+    bool caret_was_visible = false;
+  };
+  std::optional<ScrolledView> CaptureScrolledView() const;
+  void KeepTopLineAfterRewrap(const std::optional<ScrolledView>& before);
+
   bool TryAutoCloseInsert(char ch);
   bool TrySurroundInsert(char ch);
   bool TrySkipOverClose(char ch);
