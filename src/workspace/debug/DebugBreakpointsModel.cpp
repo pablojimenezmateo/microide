@@ -121,11 +121,16 @@ void DebugBreakpointsModel::Rebuild(
     const editor::BreakpointStore& breakpoints,
     const editor::FunctionBreakpointStore& function_breakpoints) {
   static const DebugBreakpointRowView kEmptyRow{};
-  const auto append_trailer = [](std::string& out, std::string_view text) {
-    if (!out.empty()) {
-      out += " — ";
+  const auto append_why_unverified = [](DebugBreakpointRowView& row, const editor::AdapterAnswers& answers) {
+    if (!answers.answered() || answers.verified()) {
+      return;
     }
-    out.append(text);
+    const std::string_view reason = answers.message().empty() ? "unverified" : answers.message();
+    row.failed = UnverifiedReasonIsFailure(reason);
+    if (!row.secondary.empty()) {
+      row.secondary += " — ";
+    }
+    row.secondary.append(reason);
   };
   std::size_t out = 0;
   const auto next_row = [&]() -> DebugBreakpointRowView& {
@@ -183,14 +188,7 @@ void DebugBreakpointsModel::Rebuild(
         row.secondary = "hits ";
         row.secondary += *fn.hit_condition;
       }
-      const bool adapter_responded =
-          fn.verified || fn.adapter_id != 0 || !fn.verify_message.empty();
-      if (adapter_responded && !fn.verified) {
-        const std::string_view reason =
-            !fn.verify_message.empty() ? std::string_view{fn.verify_message} : "unverified";
-        row.failed = UnverifiedReasonIsFailure(reason);
-        append_trailer(row.secondary, reason);
-      }
+      append_why_unverified(row, fn.answers);
     }
   }
 
@@ -218,15 +216,7 @@ void DebugBreakpointsModel::Rebuild(
           row.secondary += *breakpoint.hit_condition;
         }
         row.enabled = breakpoint.enabled;
-        const bool adapter_responded = breakpoint.verified || breakpoint.adapter_id != 0 ||
-                                       !breakpoint.verify_message.empty();
-        if (adapter_responded && !breakpoint.verified) {
-          const std::string_view reason = !breakpoint.verify_message.empty()
-                                              ? std::string_view{breakpoint.verify_message}
-                                              : "unverified";
-          row.failed = UnverifiedReasonIsFailure(reason);
-          append_trailer(row.secondary, reason);
-        }
+        append_why_unverified(row, breakpoint.answers);
         if (row.path != *file.path) {
           row.path = *file.path;
         }

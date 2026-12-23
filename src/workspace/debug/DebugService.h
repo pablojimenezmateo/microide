@@ -160,7 +160,7 @@ class DebugService {
   void ResendFunctionBreakpointsAndSync();
   void ResendExceptionFiltersAndSync();
   void ClearTransientDebugViews();
-  void ResetAdapterBreakpointState();
+  void ForgetBreakpointAnswers(int session_id);
   void TellEverySession(const std::function<void(DebugSession&)>& tell);
   void AppendConsoleLine(int session_id, const std::string& label, const std::string& text);
 

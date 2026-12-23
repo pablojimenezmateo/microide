@@ -69,26 +69,52 @@ void TestBreakpointStoreSnapshotAllIsDeterministic() {
   Expect(snapshot[1].path.generic_string() == "/tmp/b.py", "b.py should follow a.py");
 }
 
+constexpr int kSession = 1;
+
+editor::AdapterAnswers AnsweredWithId(int id) {
+  editor::AdapterAnswers answers;
+  answers.Put({.session_id = kSession, .id = id, .verified = true});
+  return answers;
+}
+
+void TestAnAdapterIdNamesABreakpointOfItsOwnSession() {
+  constexpr int kOther = 2;
+  const std::filesystem::path path = "/tmp/project/main.py";
+  BreakpointStore store;
+  store.Set(path, 4);
+  store.Set(path, 8);
+  store.ApplyVerification(kSession, path,
+                          {{.id = 1, .verified = true, .line = 5}, {.id = 2, .verified = true, .line = 9}});
+  store.ApplyVerification(kOther, path, {{.id = 2, .verified = false, .line = 5, .message = "no code"}});
+  store.ApplyBreakpointEvent(kOther, {}, {.id = 2, .verified = false, .line = 5, .message = "unloaded"});
+  Expect(store.FindAt(path, 8)->answers.verified() && store.FindAt(path, 8)->answers.message().empty(),
+         "id 2 of the other session is not id 2 of this one");
+  store.ForgetSession(kSession);
+  Expect(!store.FindAt(path, 4)->answers.verified() && store.FindAt(path, 4)->answers.message() == "unloaded",
+         "the event reached the breakpoint the other session gave that id");
+  Expect(!store.FindAt(path, 8)->answers.answered(), "which has not answered for the second breakpoint");
+}
+
 void TestBreakpointStoreApplyVerificationByIndex() {
   BreakpointStore store;
   const std::filesystem::path path = "/tmp/project/main.py";
   store.Toggle(path, 5);
   store.Toggle(path, 9);
 
-  store.ApplyVerification(path, {
+  store.ApplyVerification(kSession, path, {
                                     VerifiedBreakpoint{.id = 1, .verified = true, .line = 6},
                                     VerifiedBreakpoint{.id = 2, .verified = false, .line = 10,
                                                        .message = "no code on line"},
                                 });
   const auto* breakpoints = store.FindByPath(path);
   Expect(breakpoints != nullptr && breakpoints->size() == 2, "two breakpoints expected");
-  Expect((*breakpoints)[0].verified && (*breakpoints)[0].adapter_id == 1,
+  Expect((*breakpoints)[0].answers.verified() && (*breakpoints)[0].answers.IdFrom(kSession) == 1,
          "first breakpoint should be verified with adapter id 1");
-  Expect(!(*breakpoints)[1].verified && (*breakpoints)[1].verify_message == "no code on line",
+  Expect(!(*breakpoints)[1].answers.verified() && (*breakpoints)[1].answers.message() == "no code on line",
          "second breakpoint should carry the rejection message");
 
-  store.ResetVerification();
-  Expect(!(*store.FindByPath(path))[0].verified, "ResetVerification should clear verified flags");
+  store.ForgetSession(kSession);
+  Expect(!(*store.FindByPath(path))[0].answers.verified(), "ForgetSession should clear verified flags");
 }
 
 void TestBreakpointStoreApplyVerificationMatchesByLineNotIndex() {
@@ -98,7 +124,7 @@ void TestBreakpointStoreApplyVerificationMatchesByLineNotIndex() {
   store.Toggle(path, 30);
 
   store.ApplyVerification(
-      path, {
+      kSession, path, {
                 VerifiedBreakpoint{.id = 1, .verified = false, .line = 11, .message = "gone"},
                 VerifiedBreakpoint{.id = 2, .verified = true, .line = 21},
                 VerifiedBreakpoint{.id = 3, .verified = true, .line = 31},
@@ -106,11 +132,11 @@ void TestBreakpointStoreApplyVerificationMatchesByLineNotIndex() {
 
   const auto* bps = store.FindByPath(path);
   Expect(bps != nullptr && bps->size() == 2, "two breakpoints expected");
-  Expect((*bps)[0].line == 20 && (*bps)[0].verified && (*bps)[0].adapter_id == 2,
+  Expect((*bps)[0].line == 20 && (*bps)[0].answers.verified() && (*bps)[0].answers.IdFrom(kSession) == 2,
          "line 20 should match by requested line (id 2), not by index");
-  Expect((*bps)[0].verify_message.empty(),
+  Expect((*bps)[0].answers.message().empty(),
          "the removed-line result must not bleed onto a neighbouring breakpoint");
-  Expect((*bps)[1].line == 30 && (*bps)[1].verified && (*bps)[1].adapter_id == 3,
+  Expect((*bps)[1].line == 30 && (*bps)[1].answers.verified() && (*bps)[1].answers.IdFrom(kSession) == 3,
          "line 30 should match by requested line (id 3)");
 }
 
@@ -122,7 +148,7 @@ void TestBreakpointStoreApplyVerificationManyLines() {
     store.Toggle(path, i * 2);
   }
   store.ApplyVerification(
-      path, {
+      kSession, path, {
                 VerifiedBreakpoint{.id = 1, .verified = true, .line = 1},
                 VerifiedBreakpoint{.id = 2, .verified = true, .line = 4001},
                 VerifiedBreakpoint{.id = 3, .verified = false, .line = 7999,
@@ -139,11 +165,12 @@ void TestBreakpointStoreApplyVerificationManyLines() {
     }
     return nullptr;
   };
-  Expect(find(0)->verified && find(0)->adapter_id == 1, "line 0 verifies by requested line");
-  Expect(find(4000)->verified && find(4000)->adapter_id == 2, "line 4000 verifies by requested line");
-  Expect(!find(7998)->verified && find(7998)->verify_message == "no code",
+  Expect(find(0)->answers.verified() && find(0)->answers.IdFrom(kSession) == 1, "line 0 verifies by requested line");
+  Expect(find(4000)->answers.verified() && find(4000)->answers.IdFrom(kSession) == 2,
+         "line 4000 verifies by requested line");
+  Expect(!find(7998)->answers.verified() && find(7998)->answers.message() == "no code",
          "line 7998 reflects its rejection");
-  Expect(find(4998)->adapter_id == 0 && find(5000)->adapter_id == 0,
+  Expect(find(4998)->answers.IdFrom(kSession) == 0 && find(5000)->answers.IdFrom(kSession) == 0,
          "an absent requested line does not bleed onto neighbours");
 }
 
@@ -151,19 +178,19 @@ void TestBreakpointStoreApplyBreakpointEvent() {
   BreakpointStore store;
   const std::filesystem::path path = "/tmp/project/main.py";
   store.Toggle(path, 20);
-  store.ApplyVerification(path, {VerifiedBreakpoint{.id = 7, .verified = false, .line = 21,
+  store.ApplyVerification(kSession, path, {VerifiedBreakpoint{.id = 7, .verified = false, .line = 21,
                                                     .message = "pending bind"}});
-  Expect(!(*store.FindByPath(path))[0].verified, "starts unverified");
+  Expect(!(*store.FindByPath(path))[0].answers.verified(), "starts unverified");
 
-  store.ApplyBreakpointEvent(path, VerifiedBreakpoint{.id = 7, .verified = true, .line = 21});
+  store.ApplyBreakpointEvent(kSession, path, VerifiedBreakpoint{.id = 7, .verified = true, .line = 21});
   const auto* bps = store.FindByPath(path);
-  Expect(bps != nullptr && (*bps)[0].verified && (*bps)[0].verify_message.empty(),
+  Expect(bps != nullptr && (*bps)[0].answers.verified() && (*bps)[0].answers.message().empty(),
          "the breakpoint event should flip the breakpoint to verified");
 
-  store.ApplyBreakpointEvent({}, VerifiedBreakpoint{.id = 7, .verified = false, .line = 21,
+  store.ApplyBreakpointEvent(kSession, {}, VerifiedBreakpoint{.id = 7, .verified = false, .line = 21,
                                                     .message = "invalidated"});
-  Expect(!(*store.FindByPath(path))[0].verified &&
-             (*store.FindByPath(path))[0].verify_message == "invalidated",
+  Expect(!(*store.FindByPath(path))[0].answers.verified() &&
+             (*store.FindByPath(path))[0].answers.message() == "invalidated",
          "a path-less event should match by adapter id across all files");
 }
 
@@ -171,26 +198,26 @@ void TestBreakpointStoreEventForeignIdDoesNotClobberBoundBreakpoint() {
   BreakpointStore store;
   const std::filesystem::path path = "/tmp/project/main.cpp";
   store.Toggle(path, 9);
-  store.ApplyVerification(path, {VerifiedBreakpoint{.id = 5, .verified = true, .line = 10}});
-  Expect((*store.FindByPath(path))[0].adapter_id == 5, "line breakpoint is bound to id 5");
+  store.ApplyVerification(kSession, path, {VerifiedBreakpoint{.id = 5, .verified = true, .line = 10}});
+  Expect((*store.FindByPath(path))[0].answers.IdFrom(kSession) == 5, "line breakpoint is bound to id 5");
 
   store.ApplyBreakpointEvent(
-      path, VerifiedBreakpoint{.id = 99, .verified = false, .line = 10, .message = "func bp"});
+      kSession, path, VerifiedBreakpoint{.id = 99, .verified = false, .line = 10, .message = "func bp"});
 
   const auto* bps = store.FindByPath(path);
   Expect(bps != nullptr && bps->size() == 1, "the line breakpoint still exists");
-  Expect((*bps)[0].adapter_id == 5,
+  Expect((*bps)[0].answers.IdFrom(kSession) == 5,
          "a foreign-id event must not rewrite the bound breakpoint's adapter id");
-  Expect((*bps)[0].verified && (*bps)[0].verify_message.empty(),
+  Expect((*bps)[0].answers.verified() && (*bps)[0].answers.message().empty(),
          "a foreign-id event must not overwrite the bound breakpoint's verify state");
 
   store.Toggle(path, 20);
-  store.ApplyBreakpointEvent(path,
+  store.ApplyBreakpointEvent(kSession, path,
                              VerifiedBreakpoint{.id = 42, .verified = true, .line = 21});
   const auto* after = store.FindByPath(path);
   const auto bound = std::find_if(after->begin(), after->end(),
                                   [](const auto& bp) { return bp.line == 20; });
-  Expect(bound != after->end() && bound->adapter_id == 42 && bound->verified,
+  Expect(bound != after->end() && bound->answers.IdFrom(kSession) == 42 && bound->answers.verified(),
          "the line fallback still binds an as-yet-unbound breakpoint");
 }
 
@@ -211,7 +238,7 @@ void TestBreakpointStoreReplaceAllResetsTransientState() {
   BreakpointStore store;
   std::vector<BreakpointStore::FileBreakpoints> files;
   std::vector<Breakpoint> bps;
-  bps.push_back(Breakpoint{.line = 7, .verified = true, .adapter_id = 42});
+  bps.push_back(Breakpoint{.line = 7, .answers = AnsweredWithId(42)});
   bps.push_back(Breakpoint{.line = 2});
   files.push_back(BreakpointStore::FileBreakpoints{.path = "/tmp/x.py", .breakpoints = bps});
   store.ReplaceAll(std::move(files));
@@ -220,7 +247,7 @@ void TestBreakpointStoreReplaceAllResetsTransientState() {
   Expect(breakpoints != nullptr && breakpoints->size() == 2, "two breakpoints expected");
   Expect((*breakpoints)[0].line == 2 && (*breakpoints)[1].line == 7,
          "ReplaceAll should re-sort by line");
-  Expect(!(*breakpoints)[1].verified && (*breakpoints)[1].adapter_id == 0,
+  Expect(!(*breakpoints)[1].answers.verified() && (*breakpoints)[1].answers.IdFrom(kSession) == 0,
          "ReplaceAll should drop persisted transient verification state");
 }
 
@@ -374,6 +401,8 @@ void RegisterBreakpointStoreTests(std::vector<TestCase>& tests) {
           TestBreakpointStorePathNormalizationMatches);
   AddTest(tests, "BreakpointStore/SnapshotAllIsDeterministic",
           TestBreakpointStoreSnapshotAllIsDeterministic);
+  AddTest(tests, "BreakpointStore/AnAdapterIdNamesABreakpointOfItsOwnSession",
+          TestAnAdapterIdNamesABreakpointOfItsOwnSession);
   AddTest(tests, "BreakpointStore/ApplyVerificationByIndex",
           TestBreakpointStoreApplyVerificationByIndex);
   AddTest(tests, "BreakpointStore/ApplyVerificationMatchesByLineNotIndex",

@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- With two debug sessions, a breakpoint that one of them placed is no longer
+  shown as unverified because the other has no such code.
+
 - When Git cannot list the files of a review, its diff says so instead of
   looking like a review of one file.
 
