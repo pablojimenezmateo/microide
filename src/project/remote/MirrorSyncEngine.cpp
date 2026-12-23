@@ -19,6 +19,7 @@
 #include <utility>
 
 #include "platform/Trash.h"
+#include "project/remote/RemoteTrace.h"
 #include "project/remote/TreeFiles.h"
 #include "util/InvokeIfSet.h"
 
@@ -27,11 +28,6 @@ namespace {
 
 using LocalState = MirrorStore::LocalState;
 
-bool MirrorTraceEnabled() {
-  static const bool enabled = util::PerformanceTrace::FlagEnabled("MICROIDE_TRACE_MIRROR_SYNC");
-  return enabled;
-}
-
 std::string_view HashPrefix(const std::optional<util::ContentHash>& hash, std::string& scratch) {
   scratch = hash.has_value() ? hash->Hex().substr(0, 12) : "-";
   return scratch;
@@ -39,7 +35,7 @@ std::string_view HashPrefix(const std::optional<util::ContentHash>& hash, std::s
 
 void TraceMirror(std::string_view event, std::string_view path, const MirrorStore::Entry* entry,
                  std::string_view detail = {}) {
-  if (!MirrorTraceEnabled()) {
+  if (!RemoteTraceEnabled()) {
     return;
   }
   if (entry == nullptr) {
@@ -71,7 +67,7 @@ struct ListingTrace {
 };
 
 void TraceListing(const ListingTrace& trace) {
-  if (!MirrorTraceEnabled()) {
+  if (!RemoteTraceEnabled()) {
     return;
   }
   util::Log(std::format(
@@ -86,7 +82,7 @@ bool UsersState(const MirrorStore::Entry& entry) {
 }
 
 std::string PullOutcome(const FileOpResult& result, const util::ContentHash& fetched) {
-  if (!MirrorTraceEnabled()) {
+  if (!RemoteTraceEnabled()) {
     return {};
   }
   std::string hash;

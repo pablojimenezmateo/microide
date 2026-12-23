@@ -160,7 +160,7 @@ class RemoteHostSession {
     std::mutex mutex;
     RemoteHostSession* session = nullptr;
   };
-  void LinkDied();
+  void LinkDied(std::string_view reason);
   bool LinkAlive() const;
   void ReconnectUntilReady();
   void RetryUntilReady(std::chrono::milliseconds delay);
@@ -176,6 +176,7 @@ class RemoteHostSession {
   std::condition_variable wake_;
   Wake pending_ = Wake::None;
   std::string disconnect_reason_;
+  std::string link_loss_reason_;
   Status status_;
   std::optional<NamedRoot> named_root_;
   std::thread thread_;

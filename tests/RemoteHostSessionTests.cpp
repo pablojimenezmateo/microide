@@ -83,6 +83,7 @@ struct StateLog {
   std::mutex mutex;
   std::vector<State> states;
   std::string last_error;
+  std::string reconnect_reason;
 
   RemoteHostSession::Listener Listener() {
     return [this](const RemoteHostSession::Status& status) {
@@ -90,6 +91,9 @@ struct StateLog {
       states.push_back(status.state);
       if (!status.error.empty()) {
         last_error = status.error;
+      }
+      if (status.state == State::Reconnecting) {
+        reconnect_reason = status.error;
       }
     };
   }
@@ -100,6 +104,10 @@ struct StateLog {
   std::string Error() {
     std::lock_guard lock(mutex);
     return last_error;
+  }
+  std::string ReconnectReason() {
+    std::lock_guard lock(mutex);
+    return reconnect_reason;
   }
 };
 
@@ -292,6 +300,8 @@ void TestAMasterWhoseLinkDiedIsReplaced() {
   client->peer().Fail("the network behind the master went away");
   Expect(WaitUntil([&] { return log.Saw(State::Reconnecting); }, std::chrono::seconds(10)),
          "the session notices and reconnects");
+  Expect(log.ReconnectReason() == "the network behind the master went away",
+         "and says why the link was lost: " + log.ReconnectReason());
   Expect(WaitForState(session, State::Ready), "through a new master: " + log.Error());
   Expect(session.connection()->client() != client &&
              !std::filesystem::exists(control.string() + ".dead"),
