@@ -18,6 +18,7 @@ class LinkHeartbeat {
 
   std::optional<std::int64_t> Tick(std::int64_t now_ms);
 
+  void OnHeard(std::int64_t heard_ms);
   void OnPong(std::int64_t sent_ms, std::int64_t now_ms);
 
   std::int64_t NextTickDelayMs(std::int64_t now_ms) const;

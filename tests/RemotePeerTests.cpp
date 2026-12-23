@@ -75,6 +75,22 @@ void TestHeartbeatAnswerResetsMissesAndMeasuresRtt() {
   Expect(heartbeat.rtt_ms() == 90, "stamps it never sent are ignored");
 }
 
+void TestHeartbeatCountsAnythingHeardAsLife() {
+  LinkHeartbeat heartbeat;
+  (void)heartbeat.Tick(0);
+  (void)heartbeat.Tick(2000);
+  (void)heartbeat.Tick(4000);
+  heartbeat.OnHeard(4500);
+  (void)heartbeat.Tick(6000);
+  Expect(!heartbeat.dead() && heartbeat.outstanding() == 1,
+         "a link busy with a large file is alive while its pongs wait behind the file");
+  (void)heartbeat.Tick(8000);
+  (void)heartbeat.Tick(10000);
+  heartbeat.OnHeard(4500);
+  (void)heartbeat.Tick(12000);
+  Expect(heartbeat.dead(), "what was heard before the last ping does not keep a silent link alive");
+}
+
 void TestANamedRootRoundTripsAndIsChecked() {
   std::string error;
   const auto request = remote::HelloRequestFromJson(
@@ -543,6 +559,7 @@ void RegisterRemotePeerTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemotePeer/HeartbeatSleepsUntilItsNextDeadline", TestHeartbeatSleepsUntilItsNextDeadline);
   AddTest(tests, "RemotePeer/HeartbeatAnswerResetsMissesAndMeasuresRtt",
           TestHeartbeatAnswerResetsMissesAndMeasuresRtt);
+  AddTest(tests, "RemotePeer/HeartbeatCountsAnythingHeardAsLife", TestHeartbeatCountsAnythingHeardAsLife);
   AddTest(tests, "RemotePeer/ANamedRootRoundTripsAndIsChecked", TestANamedRootRoundTripsAndIsChecked);
   AddTest(tests, "RemotePeer/TheMachineIdIsThirtyTwoHexDigits", TestTheMachineIdIsThirtyTwoHexDigits);
   AddTest(tests, "RemotePeer/HelloRoundTripsAndValidates", TestHelloRoundTripsAndValidates);
