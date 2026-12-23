@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "support/DesktopTrash.h"
 #include "support/CounterDelta.h"
 #include "support/NotesHubSession.h"
 
@@ -69,13 +70,6 @@ struct Machine {
   std::string Text(std::string_view relative) const { return ReadFile(session.Note(relative)); }
   bool Exists(std::string_view relative) const { return std::filesystem::exists(session.Note(relative)); }
   remote::MirrorSyncEngine::Status Status() const { return session.engine->status(); }
-};
-
-struct DesktopTrash {
-  TemporaryDirectory data;
-  ScopedEnvVar data_home{"XDG_DATA_HOME", data.path().string()};
-  std::filesystem::path files = data.path() / "Trash" / "files";
-  std::filesystem::path info = data.path() / "Trash" / "info";
 };
 
 constexpr std::string_view kPlanReminder = ".reminders/plan.md";

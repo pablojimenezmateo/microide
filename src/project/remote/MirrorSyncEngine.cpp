@@ -2296,8 +2296,8 @@ void MirrorSyncEngine::RestoreNow(std::vector<SetAside> restores) {
   std::vector<std::string> restored;
   for (SetAside& item : restores) {
     std::lock_guard path_lock(store_.PathLock(item.path));
-    const bool relisted = store_.Find(item.path) != nullptr;
-    if (!relisted && RestoreTreeEntry(store_.tree(), item.path, item.aside).ok()) {
+    const MirrorStore::Entry* const now = store_.Find(item.path);
+    if (now == nullptr && RestoreTreeEntry(store_.tree(), item.path, item.aside).ok()) {
       if (item.trashed) {
         platform::ForgetTrashInfo(item.aside);
       }
@@ -2306,10 +2306,15 @@ void MirrorSyncEngine::RestoreNow(std::vector<SetAside> restores) {
       restored.push_back(item.path);
       continue;
     }
-    if (!item.trashed) {
+    if (item.trashed) {
+      continue;
+    }
+    if (now != nullptr && now->has_remote) {
       std::error_code ignored;
       std::filesystem::remove_all(item.aside, ignored);
+      continue;
     }
+    TrashWhatCannotGoBack(item);
   }
   PublishHeldDeletes();
   ListPending();
@@ -2317,6 +2322,13 @@ void MirrorSyncEngine::RestoreNow(std::vector<SetAside> restores) {
   if (!restored.empty() && callbacks_.materialized) {
     callbacks_.materialized(restored);
   }
+}
+
+void MirrorSyncEngine::TrashWhatCannotGoBack(const SetAside& item) {
+  const platform::TrashOperationResult trashed =
+      platform::MovePathToTrashAs(item.aside, store_.tree() / item.path);
+  SetError("the host deleted " + item.path + " and it cannot be put back here; " +
+           (trashed.ok ? std::string("it is in the trash") : "it is kept at " + item.aside.string()));
 }
 
 void MirrorSyncEngine::ReconcileMissingPulls(const std::vector<std::string>& paths) {

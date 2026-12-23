@@ -240,6 +240,7 @@ class MirrorSyncEngine {
   void PushNow(const std::string& path);
   void DeleteNow(const std::vector<std::string>& paths, bool undoable);
   void RestoreNow(std::vector<SetAside> restores);
+  void TrashWhatCannotGoBack(const SetAside& item);
   void ExpireSetAside(bool all);
   std::filesystem::path SetAsideDirectory() const { return store_.meta() / "recently-deleted"; }
   std::filesystem::path IncomingDirectory() const { return store_.meta() / "incoming"; }

@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "support/DesktopTrash.h"
 #include "support/CounterDelta.h"
 #include "support/MirrorSession.h"
 #include "support/StoppedProcess.h"
@@ -2607,6 +2608,32 @@ void TestMirrorHoldsAMassDeleteSplitAcrossBatches() {
   Expect(session.engine->status().held_deletes == 0, "and nothing is held after the approval");
 }
 
+void TestMirrorAFileThatCannotBePutBackGoesToTheTrash() {
+  const DesktopTrash trash;
+  MirrorSession session;
+  for (int i = 0; i < 150; ++i) {
+    WriteFile(session.host / ("f" + std::to_string(i)), "x" + std::to_string(i));
+  }
+  session.Connect();
+  session.Sync();
+  for (int i = 0; i < 60; ++i) {
+    std::filesystem::remove(session.host / ("f" + std::to_string(i)));
+  }
+  session.Sync();
+  Expect(!std::filesystem::exists(session.Tree("f0")), "sixty deletes are under the threshold: applied");
+  WriteFile(session.Tree("f0"), "another\n");
+  for (int i = 60; i < 120; ++i) {
+    std::filesystem::remove(session.host / ("f" + std::to_string(i)));
+  }
+  session.Sync();
+  Expect(session.engine->status().held_deletes == 119,
+         [&] { return "the deletes are held: " + std::to_string(session.engine->status().held_deletes); });
+  Expect(ReadFile(session.Tree("f0")) == "another\n" && ReadFile(session.Tree("f1")) == "x1",
+         "the new file keeps its name and the others are back");
+  Expect(std::filesystem::exists(trash.files / "f0") && ReadFile(trash.files / "f0") == "x0",
+         "the deleted file whose name was taken is in the desktop trash");
+}
+
 void TestMirrorAPullOfAFileTheHostDeletedDropsTheRow() {
   MirrorSession session;
   WriteFile(session.host / "a.txt", "a\n");
@@ -2949,6 +2976,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorParksConflictsAndNeverOverwritesLocalEdits);
   AddTest(tests, "MirrorSyncEngine/AParkedConflictIsNotAPendingPull", TestMirrorAParkedConflictIsNotAPendingPull);
   AddTest(tests, "MirrorSyncEngine/HoldsAMassDelete", TestMirrorHoldsAMassDelete);
+  AddTest(tests, "MirrorSyncEngine/AFileThatCannotBePutBackGoesToTheTrash",
+          TestMirrorAFileThatCannotBePutBackGoesToTheTrash);
   AddTest(tests, "MirrorSyncEngine/HoldsAMassDeleteSplitAcrossBatches",
           TestMirrorHoldsAMassDeleteSplitAcrossBatches);
   AddTest(tests, "MirrorSyncEngine/APullOfAFileTheHostDeletedDropsTheRow",
