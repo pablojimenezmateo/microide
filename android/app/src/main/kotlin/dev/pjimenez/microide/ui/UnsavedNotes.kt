@@ -23,13 +23,27 @@ fun Bundle.unsavedTexts(): List<UnsavedText> {
     return getStringArray(PATHS).orEmpty().mapIndexed { index, path -> UnsavedText(path, bases[index], texts[index]) }
 }
 
+fun keptInCopy(copy: String): String =
+    "This note changed elsewhere in the same place. Your text is kept in “${entryName(copy, folder = false)}”."
+
 @Composable
-fun UnsavedNotes(editors: NoteEditors, shown: String?, onOpen: (String) -> Unit) {
+fun EditorNotices(editors: NoteEditors, shown: String?, onOpen: (String) -> Unit) {
     Column {
-        for (editor in editors.refused.filter { it.path != shown }) {
+        for (editor in editors.withNotice.filter { it.path != shown }) {
+            val name = entryName(editor.path, folder = false)
             ListRow(onClick = { onOpen(editor.path) }) {
-                Line("“${entryName(editor.path, folder = false)}” is not saved. Open it to try again.", Tone.Error)
-                RefusedSave(editors, editor)
+                if (editor.isRefused) {
+                    Line("“$name” is not saved. Open it to try again.", Tone.Error)
+                    RefusedSave(editors, editor)
+                }
+                editor.pictureProblem?.let {
+                    Line("A picture was not added to “$name”.", Tone.Error)
+                    Line(it, Tone.Error, small = true)
+                }
+                editor.copy?.let {
+                    Line("“$name”", Tone.Warning)
+                    Line(keptInCopy(it), Tone.Warning, small = true)
+                }
             }
         }
     }

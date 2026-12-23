@@ -134,7 +134,7 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
             if (name != null && state.ending != Ending.No) {
                 EndQuestion(name, refused = state.ending == Ending.Refused, onEnd = { state.endTerminal() }, onKeep = { state.keepTerminal() })
             }
-            UnsavedNotes(state.notes.editors, (screen as? Screen.NoteEditor)?.path) { state.open(Screen.NoteEditor(it)) }
+            EditorNotices(state.notes.editors, (screen as? Screen.NoteEditor)?.path) { state.open(Screen.NoteEditor(it)) }
             when (val current = screen) {
                 Screen.Hosts -> HostsScreen(bridge, state.links, onOpen = { state.open(Screen.HostDetail(it)) }, onAdd = { state.open(Screen.EditHost(null)) })
                 Screen.Keys -> KeysScreen(keys, unlock)

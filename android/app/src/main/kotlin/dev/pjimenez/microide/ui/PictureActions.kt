@@ -46,7 +46,7 @@ fun PictureActions(notes: NotesPlace, editor: NoteEditor) {
             take.launch(FileProvider.getUriForFile(context, "${context.packageName}.pictures", photo))
         } catch (_: ActivityNotFoundException) {
             taking = null
-            editor.report("There is no camera app on this phone.")
+            editor.reportPicture("There is no camera app on this phone.")
         }
     }
 }

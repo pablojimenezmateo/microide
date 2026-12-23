@@ -24,6 +24,7 @@ import org.junit.Test
 class ANoteIsEditedSafelyTest {
     private var disk = "first"
     private val writes = mutableListOf<Pair<String, String>>()
+    private val written = mutableListOf<String>()
     private var answer: suspend (String) -> Loaded<SavedNote> = { Loaded.Ready(SavedNote(it, "")) }
     private val editors = NoteEditors { path -> newEditor(path) }
     private val editor = newEditor("n.md")
@@ -32,8 +33,9 @@ class ANoteIsEditedSafelyTest {
         path,
         CoroutineScope(Dispatchers.Unconfined),
         read = { Loaded.Ready(disk) },
-        write = { base, text ->
+        write = { editor, base, text ->
             writes += base to text
+            written += editor.path
             answer(text)
         },
         onSaved = {},
@@ -131,13 +133,13 @@ class ANoteIsEditedSafelyTest {
         refused.content.edit { replace(0, length, "mine") }
         refused.save()
         editors.open("other.md")
-        assertEquals(listOf(refused), editors.refused)
+        assertEquals(listOf(refused), editors.withNotice)
         assertSame(refused, editors.open("n.md"))
         assertEquals("mine", refused.content.text.toString())
 
         answer = { Loaded.Ready(SavedNote(it, "")) }
         refused.save()
-        assertEquals(emptyList<NoteEditor>(), editors.refused)
+        assertEquals(emptyList<NoteEditor>(), editors.withNotice)
         editors.open("third.md")
         assertNotSame("a saved one is let go", refused, editors.open("n.md"))
     }
@@ -154,7 +156,7 @@ class ANoteIsEditedSafelyTest {
         stored.complete(Loaded.Ready("![p](attachments/p.jpg)"))
         assertEquals("first" to left.content.text.toString(), writes.last())
         assertTrue(writes.last().second.contains("![p](attachments/p.jpg)"))
-        assertFalse(left.isAttaching)
+        assertFalse(left.mustStay)
     }
 
     @Test
@@ -200,5 +202,55 @@ class ANoteIsEditedSafelyTest {
         assertFalse(editors.outlivesTheApp(long))
         assertTrue(editors.outlivesTheApp(short))
         assertEquals(listOf("short.md"), editors.unsaved().map { it.path })
+    }
+
+    @Test
+    fun unsavedTextFollowsItsNoteToANewNameAndGoesWithADeletedOne() {
+        val renamed = refuse("a.md", "mine")
+        val moved = refuse("Old/Deep/b.md", "mine")
+        val deleted = refuse("c.md", "mine")
+        val beside = refuse("Older/d.md", "mine")
+        editors.follow("a.md", "z.md")
+        editors.follow("Old", "New")
+        editors.follow("c.md", null)
+        assertEquals(listOf(renamed, moved, beside), editors.withNotice)
+        assertSame(renamed, editors.open("z.md"))
+        assertEquals(listOf("z.md", "New/Deep/b.md", "Older/d.md"), editors.unsaved().map { it.path })
+
+        written.clear()
+        answer = { Loaded.Ready(SavedNote(it, "")) }
+        editors.saveAll()
+        deleted.save()
+        assertEquals(listOf("z.md", "New/Deep/b.md", "Older/d.md"), written)
+        assertNotSame(deleted, editors.open("c.md"))
+    }
+
+    @Test
+    fun aPictureThatFailsAfterTheEditorIsLeftIsStillReported() {
+        val left = editors.open("n.md")
+        left.refresh()
+        val stored = CompletableDeferred<Loaded<String>>()
+        left.attach { stored.await() }
+        editors.open("other.md")
+        stored.complete(Loaded.Failed("full"))
+        editors.open("third.md")
+        assertEquals(listOf(left), editors.withNotice)
+        assertEquals("full", left.pictureProblem)
+        assertFalse(left.isRefused)
+        left.forgetPictureProblem()
+        assertEquals(emptyList<NoteEditor>(), editors.withNotice)
+    }
+
+    @Test
+    fun aClashFoundOnLeavingSaysWhereTheTextIs() {
+        val left = editors.open("n.md")
+        left.refresh()
+        answer = { Loaded.Ready(SavedNote("theirs", "n (conflict).md")) }
+        left.content.edit { replace(0, length, "mine") }
+        left.save()
+        editors.open("other.md")
+        assertEquals(listOf(left), editors.withNotice)
+        left.forgetCopy()
+        assertEquals(emptyList<NoteEditor>(), editors.withNotice)
     }
 }

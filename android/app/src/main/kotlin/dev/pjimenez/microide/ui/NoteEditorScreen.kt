@@ -52,8 +52,12 @@ fun NoteEditorScreen(notes: NotesPlace, editor: NoteEditor) {
             if (editor.problem != null) {
                 RefusedSave(notes.editors, editor)
             }
+            editor.pictureProblem?.let {
+                Line("The picture was not added. $it", Tone.Error)
+                TextAction("OK") { editor.forgetPictureProblem() }
+            }
             editor.copy?.let { copy ->
-                Line("This note changed elsewhere in the same place. Your text is kept in “${entryName(copy, folder = false)}”.", Tone.Warning)
+                Line(keptInCopy(copy), Tone.Warning)
                 TextAction("OK") { editor.forgetCopy() }
             }
         }

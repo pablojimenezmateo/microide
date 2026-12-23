@@ -13,11 +13,11 @@ data class UnsavedText(val path: String, val base: String, val text: String) {
 class NoteEditors(private val make: (String) -> NoteEditor) {
     private var kept by mutableStateOf<List<NoteEditor>>(emptyList())
 
-    val refused: List<NoteEditor> get() = kept.filter { it.hasUnsaved && it.problem != null }
+    val withNotice: List<NoteEditor> get() = kept.filter { it.hasNotice }
 
     fun open(path: String): NoteEditor {
-        kept.find { it.path == path }?.let { return it }
-        return make(path).also { made -> kept = kept.filter { it.hasUnsaved || it.isAttaching } + made }
+        kept.find { it.path == path && !it.isGone }?.let { return it }
+        return make(path).also { made -> kept = kept.filter { it.mustStay } + made }
     }
 
     fun unsaved(): List<UnsavedText> {
@@ -31,6 +31,12 @@ class NoteEditors(private val make: (String) -> NoteEditor) {
 
     fun restore(texts: List<UnsavedText>) {
         kept = kept + texts.map { unsaved -> make(unsaved.path).also { it.restore(unsaved) } }
+    }
+
+    fun follow(from: String, to: String?) {
+        for (editor in kept.filter { it.path == from || it.path.startsWith("$from/") }) {
+            if (to == null) editor.letGo() else editor.moveTo(to + editor.path.removePrefix(from))
+        }
     }
 
     fun saveAll() = kept.forEach { it.save() }
