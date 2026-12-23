@@ -1346,6 +1346,14 @@ class IdleOracleCheckTests(unittest.TestCase):
         self.assertIn("frames in the window: 0 {}", oracle.evidence)
         self.assertIn("log lines in the window: 1, over 0.04 s", oracle.evidence)
 
+    def test_a_mirror_moving_files_is_not_idle(self):
+        for moved in ("pull path=qa-wide/d03/f168.txt base=-", "push path=a.txt base=-"):
+            oracle, found = self.run_window([0, 40], logged=[f"microide mirror-sync: {moved} status=ok"])
+            self.assertEqual(found, [], moved)
+            self.assertFalse(oracle.reported, "the next window measures again")
+        _, found = self.run_window([0, 40], logged=["microide mirror-sync: listing manifest=3 rows=9 gone=0"])
+        self.assertEqual(len(found), 1, "a mirror that only lists moved nothing")
+
     def test_frames_a_terminal_s_output_paints_are_not_idle(self):
         screens = iter([[{"tab": 0, "panes": [{"pane": 0, "screenGeneration": 7}]}],
                         [{"tab": 0, "panes": [{"pane": 0, "screenGeneration": 9}]}]])

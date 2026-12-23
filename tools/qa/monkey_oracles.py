@@ -1975,6 +1975,7 @@ class IdleOracle:
     switches are left out: they count the machine's load, not the app."""
 
     BUDGET_PER_SECOND = 250.0
+    FILES_MOVED = ("microide mirror-sync: pull path=", "microide mirror-sync: push path=")
     # What painting one frame costs the main thread in waits here: the software
     # rasterizer's threads and, twice over, the redraw verifier's second render
     # and readback. Measured idle with the caret blinking (2026-12-02): 11
@@ -2085,6 +2086,11 @@ class IdleOracle:
                     logged = log.read(log_end - log_start).decode(errors="replace").splitlines()
             except OSError:
                 pass
+        # A mirror that moved files in the window is at work, not idle: a pull of 20,000
+        # small files wakes the shell for each batch that lands (soak a64655101a5a, every
+        # sighting that logged its window). One that never ends is the settle oracle's.
+        if any(line.startswith(self.FILES_MOVED) for line in logged):
+            return []
         frames = [line for line in logged if "redraw frame" in line]
         frame_rate = len(frames) / seconds
         stretch = max(1.0, q.SLOW_FACTOR)
