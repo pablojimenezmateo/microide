@@ -14,7 +14,12 @@ constexpr long kDefaultAdapterAddressSpaceBytes = 3L * 1024 * 1024 * 1024 / 2;
 
 DapManager::DapManager() = default;
 
-DapManager::~DapManager() { ShutdownAll(); }
+DapManager::~DapManager() {
+  for (SessionEntry& entry : sessions_) {
+    entry.session->SetCallbacks({});
+  }
+  ShutdownAll();
+}
 
 void DapManager::SetWakeChannel(Uint32 event_type) {
   wake_event_type_ = event_type;

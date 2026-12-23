@@ -1,13 +1,13 @@
 # Functions of src over the limit of tools/function-size-check.py: path, name, lines, and `table` for one long initializer.
 src/workspace/registries/WorkspaceKeybindingRegistry.cpp	BuiltinKeybindingSpecs	1532	table
 src/workspace/registries/WorkspaceSettingsRegistry.cpp	BuiltinSettingSpecs	1350	table
-src/editor/EditorViewRenderer.cpp	EditorViewRenderer::RunRows	666
+src/editor/EditorViewRenderer.cpp	EditorViewRenderer::RunRows	654
 src/workspace/registries/WorkspaceCommandRegistry.cpp	WorkspaceCommandSpecs	585	table
 src/workspace/actions/WorkspaceActionServicesContextFactory.cpp	WorkspaceShell::MakeActionContext	388
 src/workspace/registries/WorkspaceMenuRegistry.cpp	WorkspaceMenuSpecs	321
 src/compare/CompareModel.cpp	BuildCompareModelProfiledInto	302
 src/workspace/coordinators/WorkspaceKeyInputCoordinator.cpp	WorkspaceShell::MakeKeyInputCoordinator	299
-src/editor/TextViewportMultiCaret.cpp	TextViewport::ApplyMultiCaretEdit	298
+src/editor/TextViewportMultiCaret.cpp	TextViewport::ApplyMultiCaretEdit	296
 src/workspace/render/WorkspaceShellRenderMerge.cpp	WorkspaceShell::RenderMergeSurface	292
 src/workspace/shell/WorkspaceShellTerminalTabs.cpp	WorkspaceShell::MakeRemoteHostService	282
 src/workspace/render/WorkspaceShellRenderCompare.cpp	WorkspaceShell::PaintCompareRightSide	231
@@ -16,8 +16,8 @@ src/workspace/coordinators/WorkspaceEditorMouseCoordinator.cpp	EditorMouseCoordi
 src/workspace/shell/WorkspaceShell.cpp	WorkspaceShell::MenuItems	216
 src/workspace/shell/WorkspaceShellSidebar.cpp	WorkspaceShell::MakeNotesService	209
 src/app/Application.cpp	Application::Render	208
-src/editor/TextViewportLanguageBehavior.cpp	TextViewport::TryMultiCaretPairInsert	208
 src/server/RemoteServer.cpp	RemoteServer::InstallTerminalHandlers	208
+src/editor/TextViewportLanguageBehavior.cpp	TextViewport::TryMultiCaretPairInsert	207
 src/workspace/render/WorkspaceShellHoverPopup.cpp	WorkspaceShell::ActiveEditorHoverPopupLayout	203
 src/workspace/control/ControlProtocol.cpp	ControlChannelHelpText	202
 src/workspace/shell/WorkspaceShellCompareMerge.cpp	WorkspaceShell::MakeDiffTabCoordinator	199

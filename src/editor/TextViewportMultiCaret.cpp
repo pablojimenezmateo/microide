@@ -243,16 +243,15 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
       }
       return PlannedCaretEdit{removed, std::string(caret_insert), std::nullopt};
     }
+    const SelectionRange at_caret{TextPosition{line, column}, TextPosition{line, column}};
     switch (kind) {
       case MultiCaretEditKind::SoftTab:
         if (std::optional<PlannedCaretEdit> nest = plan_list_nest(line, column)) {
           return nest;
         }
-        return PlannedCaretEdit{SelectionRange{TextPosition{line, column}, TextPosition{line, column}},
-                                soft_tab_at(line, column), std::nullopt};
+        return PlannedCaretEdit{at_caret, soft_tab_at(line, column), std::nullopt};
       case MultiCaretEditKind::Paste:
-        return PlannedCaretEdit{SelectionRange{TextPosition{line, column}, TextPosition{line, column}},
-                                std::string(caret_insert), std::nullopt};
+        return PlannedCaretEdit{at_caret, std::string(caret_insert), std::nullopt};
       case MultiCaretEditKind::Insert: {
         if (caret_insert == "\t") {
           if (std::optional<PlannedCaretEdit> nest = plan_list_nest(line, column)) {
@@ -266,18 +265,12 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
           }
           if (std::optional<NewlineBraceSplit> split = ComputeNewlineBraceSplit(line, column);
               split.has_value()) {
-            return PlannedCaretEdit{
-                SelectionRange{TextPosition{line, column}, TextPosition{line, column}},
-                std::move(split->text),
-                TextPosition{line + 1, split->inner_indent.size()}};
+            return PlannedCaretEdit{at_caret, std::move(split->text),
+                                    TextPosition{line + 1, split->inner_indent.size()}};
           }
-          return PlannedCaretEdit{
-              SelectionRange{TextPosition{line, column}, TextPosition{line, column}},
-              "\n" + AutoIndentForNewline(line, column), std::nullopt};
+          return PlannedCaretEdit{at_caret, "\n" + AutoIndentForNewline(line, column), std::nullopt};
         }
-        return PlannedCaretEdit{
-            SelectionRange{TextPosition{line, column}, TextPosition{line, column}},
-            std::string(caret_insert), std::nullopt};
+        return PlannedCaretEdit{at_caret, std::string(caret_insert), std::nullopt};
       }
       case MultiCaretEditKind::Backspace: {
         if (column > 0) {

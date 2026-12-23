@@ -2368,6 +2368,33 @@ void TestDebugManagerReplaceActiveSession() {
   manager.ShutdownAll();
 }
 
+void TestADestroyedManagerCallsNobodyBack() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+
+  bool owner_gone = false;
+  int calls_after_the_owner_left = 0;
+  CapturedSession cap;
+  {
+    DapManager manager;
+    manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
+    LaunchConfig config;
+    config.type = "mock";
+    config.request = "launch";
+    DebugSession::Callbacks callbacks = MakeCallbacks(cap);
+    callbacks.on_state_changed = [&](DebugSession::State) { calls_after_the_owner_left += owner_gone ? 1 : 0; };
+    callbacks.on_terminated = [&](DebugSession::State, const std::string&) {
+      calls_after_the_owner_left += owner_gone ? 1 : 0;
+    };
+    Expect(manager.StartSession(config, std::move(callbacks)) != 0, "the session starts");
+    Expect(PollUntil(manager, [&]() { return cap.stop_count >= 1; }), "the program stops");
+    manager.StopActiveSession();
+    owner_gone = true;
+  }
+  Expect(calls_after_the_owner_left == 0, "a manager destroyed with a session still ending reports to nobody");
+}
+
 void TestDebugManagerStopAllSessions() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
@@ -3354,6 +3381,7 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestDebugValueTreeLoadsTheChildrenOfAValueSetInPlace);
   AddTest(tests, "DebugService/DebugWatchAsksForNoMoreChildrenThanTheValueHas",
           TestDebugWatchAsksForNoMoreChildrenThanTheValueHas);
+  AddTest(tests, "DebugService/ADestroyedManagerCallsNobodyBack", TestADestroyedManagerCallsNobodyBack);
   AddTest(tests, "DebugService/ManagerReplaceActiveSession",
           TestDebugManagerReplaceActiveSession);
 }

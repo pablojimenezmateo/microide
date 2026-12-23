@@ -27,6 +27,35 @@ namespace microide::editor {
 
 namespace {
 
+void AppendSelectionFills(const std::optional<SelectionRange>& primary,
+                          std::span<const TextViewportUndoHistory::SecondaryCaret> secondary_carets,
+                          std::size_t line_index, std::size_t line_length, SDL_Color color,
+                          std::vector<RowFillSpan>& fills) {
+  const auto append = [&](const SelectionRange& range) {
+    if (line_index < range.start.line || line_index > range.end.line) {
+      return;
+    }
+    fills.push_back(RowFillSpan{
+        .start_column = line_index == range.start.line ? range.start.column : 0,
+        .end_column = line_index == range.end.line ? range.end.column : line_length,
+        .color = color,
+        .geometry = RowFillSpan::Geometry::kRange,
+    });
+  };
+  if (primary.has_value()) {
+    append(*primary);
+  }
+  const auto selected_by = [](const TextViewportUndoHistory::SecondaryCaret& caret) {
+    return OrderedRange(SelectionRange{caret.selection_anchor.value_or(caret.position), caret.position});
+  };
+  for (auto caret = std::partition_point(
+           secondary_carets.begin(), secondary_carets.end(),
+           [&](const auto& before) { return selected_by(before).end.line < line_index; });
+       caret != secondary_carets.end() && selected_by(*caret).start.line <= line_index; ++caret) {
+    append(selected_by(*caret));
+  }
+}
+
 const DecoratedTextGridRenderer kDecoratedRowRenderer;
 
 SDL_FRect MakeRowBackgroundRect(const SDL_FRect& rect, float y, float line_height) {
@@ -808,29 +837,8 @@ void EditorViewRenderer::RunRows(SDL_Renderer* renderer, const RowsArgs& args,
       }
     }
 
-    const auto append_selection = [&](const SelectionRange& range) {
-      if (line_index < range.start.line || line_index > range.end.line) {
-        return;
-      }
-      column_fill_scratch_.push_back(RowFillSpan{
-          .start_column = line_index == range.start.line ? range.start.column : 0,
-          .end_column = line_index == range.end.line ? range.end.column : lines.LineLength(line_index),
-          .color = theme.selection_fill,
-          .geometry = RowFillSpan::Geometry::kRange,
-      });
-    };
-    if (selection.has_value()) {
-      append_selection(*selection);
-    }
-    const auto selected_by = [](const TextViewportUndoHistory::SecondaryCaret& caret) {
-      return OrderedRange(SelectionRange{caret.selection_anchor.value_or(caret.position), caret.position});
-    };
-    for (auto caret = std::partition_point(
-             secondary_carets.begin(), secondary_carets.end(),
-             [&](const auto& before) { return selected_by(before).end.line < line_index; });
-         caret != secondary_carets.end() && selected_by(*caret).start.line <= line_index; ++caret) {
-      append_selection(selected_by(*caret));
-    }
+    AppendSelectionFills(selection, secondary_carets, line_index, lines.LineLength(line_index), theme.selection_fill,
+                         column_fill_scratch_);
 
     if (bracket_match_pair.has_value()) {
       const auto append_bracket_cell = [&](std::size_t bracket_line, std::size_t bracket_column) {
