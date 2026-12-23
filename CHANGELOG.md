@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **"Show more" in the variables also stops when a debugger answers with the same
+  full page again.**
+
 - **A completion of several lines is indented like the line it is accepted on**,
   unless the language server says it indented the text itself.
 

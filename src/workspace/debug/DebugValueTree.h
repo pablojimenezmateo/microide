@@ -136,6 +136,7 @@ class DebugValueTree {
   void DropAllNodes();
   Node* FindNodeAwaiting(int variables_reference, int start);
   void ForgetReference(const Node& node);
+  bool RepeatsLoadedChildren(const Node& parent, const std::vector<dap_protocol::DapVariable>& page) const;
   std::uint32_t AddNode(Node node);
   void EraseSubtree(std::uint32_t node_id);
   std::string PathKey(const Node& node) const;
