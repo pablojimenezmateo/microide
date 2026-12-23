@@ -585,6 +585,75 @@ void TestFileIndexReplaceScannedFilesCarriesTruncation() {
   Expect(!index.scan_status().incomplete(), "a complete rescan clears every cause");
 }
 
+std::vector<project::ProjectFile> ScannedFiles(const std::vector<std::string>& paths) {
+  std::vector<project::ProjectFile> files;
+  for (const std::string& path : paths) {
+    files.push_back(project::ProjectFile{.relative_path = path});
+  }
+  return files;
+}
+
+IndexUpdateBatch BatchOf(std::vector<IndexUpdateBatch::Change> changes) {
+  IndexUpdateBatch batch;
+  batch.changes = std::move(changes);
+  return batch;
+}
+
+std::vector<std::string> IndexedPaths(const FileIndex& index) {
+  std::vector<std::string> paths;
+  for (const project::ProjectFile& file : index.Snapshot()) {
+    paths.push_back(file.relative_path.generic_string());
+  }
+  return paths;
+}
+
+void TestFileIndexReplaysWhatChangedDuringAScan() {
+  FileIndex index;
+  (void)index.ApplyBatch(BatchOf({MakeCreateChange("before.cpp"), MakeCreateChange("gone.cpp")}));
+  const std::uint64_t scan = index.BeginScan();
+  IndexUpdateBatch::Change remove_folder = MakeDeleteChange("old");
+  remove_folder.recursive = true;
+  (void)index.ApplyBatch(BatchOf({MakeDeleteChange("gone.cpp"), MakeCreateChange("brief.cpp")}));
+  (void)index.ApplyBatch(
+      BatchOf({remove_folder, MakeCreateChange("old/again.cpp"), MakeCreateChange("before.cpp", 7)}));
+  (void)index.ApplyBatch(BatchOf({MakeDeleteChange("brief.cpp")}));
+
+  Expect(index.FinishScan(scan, ScannedFiles({"before.cpp", "found.cpp", "gone.cpp", "old/a.cpp"}), {}) ==
+             project::ScanLanding::Applied,
+         "changes to files do not throw the scan away");
+  Expect(IndexedPaths(index) == std::vector<std::string>{"before.cpp", "found.cpp", "old/again.cpp"},
+         "the index is the scan with what changed since on top");
+  Expect(index.Snapshot().front().size == 7, "with the newer size of a file both know");
+}
+
+void TestFileIndexKnowsWhichScanStillCounts() {
+  FileIndex index;
+  const std::uint64_t older = index.BeginScan();
+  const std::uint64_t newer = index.BeginScan();
+  Expect(index.FinishScan(older, ScannedFiles({"older.cpp"}), {}) == project::ScanLanding::Superseded,
+         "a newer request replaces an older one");
+  Expect(index.FinishScan(newer, ScannedFiles({"newer.cpp"}), {}) == project::ScanLanding::Applied, "and lands");
+  Expect(IndexedPaths(index) == std::vector<std::string>{"newer.cpp"}, "alone");
+
+  const std::uint64_t before_rebuild = index.BeginScan();
+  IndexUpdateBatch rebuilt = BatchOf({MakeCreateChange("rebuilt.cpp")});
+  rebuilt.is_initial = true;
+  (void)index.ApplyBatch(rebuilt);
+  Expect(index.FinishScan(before_rebuild, ScannedFiles({"early.cpp"}), {}) == project::ScanLanding::Stale,
+         "a scan older than a rebuilt index is asked for again");
+
+  const std::uint64_t flooded = index.BeginScan();
+  std::vector<IndexUpdateBatch::Change> flood;
+  for (int i = 0; i < 40000; ++i) {
+    flood.push_back(MakeCreateChange("generated/" + std::to_string(i)));
+  }
+  (void)index.ApplyBatch(BatchOf(flood));
+  (void)index.ApplyBatch(BatchOf(std::move(flood)));
+  Expect(index.FinishScan(flooded, {}, {}) == project::ScanLanding::Stale,
+         "and so is one with more changes since than are kept");
+  Expect(index.file_count() == 40001, "a scan that does not land leaves the index as it was");
+}
+
 void TestFileIndexHidesAtomicWriteStagingFiles() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "workspace";
@@ -678,6 +747,8 @@ void RegisterFileIndexTests(std::vector<TestCase>& tests) {
           TestFileIndexIncrementalBatchesMatchApplyingEachChangeInOrder);
   AddTest(tests, "FileIndex/HidesAtomicWriteStagingFiles",
           TestFileIndexHidesAtomicWriteStagingFiles);
+  AddTest(tests, "FileIndex/ReplaysWhatChangedDuringAScan", TestFileIndexReplaysWhatChangedDuringAScan);
+  AddTest(tests, "FileIndex/KnowsWhichScanStillCounts", TestFileIndexKnowsWhichScanStillCounts);
   AddTest(tests, "FileIndex/ReplaceScannedFilesCarriesTruncation",
           TestFileIndexReplaceScannedFilesCarriesTruncation);
   AddTest(tests, "FileIndex/MovePreservesFollowSymlinksFlag",

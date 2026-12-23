@@ -164,16 +164,16 @@ void WorkspaceShell::RequestFileIndexRefresh() {
   const bool follow = context_.current_project_state.file_index.FollowOutOfRootSymlinks();
   std::vector<std::string> excludes =
       ParseExcludeGlobs(GetSettingValue("project.files_exclude").value_or(std::string()));
-  const std::uint64_t version_at_dispatch = context_.current_project_state.file_index.version();
+  const std::uint64_t scan = context_.current_project_state.file_index.BeginScan();
   project_background_executor_.PostLatest(
       "file-index-refresh",
-      [this, root, follow, version_at_dispatch, excludes = std::move(excludes)]() {
+      [this, root, follow, scan, excludes = std::move(excludes)]() {
         project::ProjectFileScanStatus status;
         std::vector<project::ProjectFile> files =
             project::FileIndex::ScanFiles(root, follow, excludes, &status);
         file_index_refresh_mailbox_.Post(
-            [this, root, files = std::move(files), status, version_at_dispatch]() mutable {
-              ApplyForcedFileIndexRefresh(root, std::move(files), status, version_at_dispatch);
+            [this, root, files = std::move(files), status, scan]() mutable {
+              ApplyForcedFileIndexRefresh(root, std::move(files), status, scan);
             });
       });
 }
@@ -181,16 +181,20 @@ void WorkspaceShell::RequestFileIndexRefresh() {
 void WorkspaceShell::ApplyForcedFileIndexRefresh(const std::filesystem::path& root,
                                                  std::vector<project::ProjectFile> files,
                                                  project::ProjectFileScanStatus status,
-                                                 std::uint64_t index_version_at_dispatch) {
+                                                 std::uint64_t scan) {
   if (root != context_.current_project_state.root) {
     return;
   }
-  if (context_.current_project_state.file_index.version() != index_version_at_dispatch) {
-    util::AddPerformanceCounter(util::PerfCounterId::FileIndexScanSupersededByBatch);
-    RequestFileIndexRefresh();
-    return;
+  switch (context_.current_project_state.file_index.FinishScan(scan, std::move(files), status)) {
+    case project::ScanLanding::Applied:
+      break;
+    case project::ScanLanding::Superseded:
+      return;
+    case project::ScanLanding::Stale:
+      util::AddPerformanceCounter(util::PerfCounterId::FileIndexScanSupersededByBatch);
+      RequestFileIndexRefresh();
+      return;
   }
-  context_.current_project_state.file_index.ReplaceScannedFiles(std::move(files), status);
   context_.current_project_state.directory_tree.Refresh();
   RefreshProjectFileViews();
 }

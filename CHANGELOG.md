@@ -21,6 +21,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 - Typing or moving with many carets on one very long line no longer freezes the window when the
   line holds a tab or a letter outside ASCII; the whole line was measured again for every caret.
+
+- Refreshing the project's files, or changing which ones are excluded, takes
+  effect while a build or another program keeps writing files; the scan was
+  thrown away and started again without end, with one core busy.
+
 - The status bar no longer shows a language server at work for ever, or stops
   showing it too early, when a project is switched before an answer arrives.
 
@@ -1858,7 +1863,6 @@ marked and commented where the diff is and handed to the agent from there.
   arithmetic). Placeholder terminal sessions in tests now report `running()` like a
   live shell until a test ends them.
 
-
 ## [2.12.0] - 2026-09-20
 
 This cycle is a multi-caret, soft-wrap and word-selection correctness pass —
@@ -2918,7 +2922,6 @@ or persisted-format changes.
   drift warning rather than the drift. The test-side reset restated ~35 fields
   inline and had already fallen behind: it never cleared the pending OSC-52
   clipboard payload, so a fixture could start with a stale one attached.
-
 
 ## [2.8.0] - 2026-08-03
 

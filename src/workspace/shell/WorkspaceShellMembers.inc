@@ -402,7 +402,7 @@
   void ApplyForcedFileIndexRefresh(const std::filesystem::path& root,
                                    std::vector<project::ProjectFile> files,
                                    project::ProjectFileScanStatus status,
-                                   std::uint64_t index_version_at_dispatch);
+                                   std::uint64_t scan);
   void SetWelcomePlaceholder();
   bool InitializeCurrentProject(const project::ProjectId& id, const std::filesystem::path& project_root,
                                 bool restore_persistence,
