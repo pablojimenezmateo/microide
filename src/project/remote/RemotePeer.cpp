@@ -51,6 +51,7 @@ void RemotePeer::OnClosed(std::function<void(std::string_view)> handler) {
 
 bool RemotePeer::Start(int read_fd, int write_fd, Options options) {
   send_pings_ = options.send_pings;
+  teardown_ = options.teardown;
   {
     std::lock_guard lock(mutex_);
     heartbeat_ = LinkHeartbeat(options.heartbeat);

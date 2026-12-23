@@ -49,7 +49,8 @@ class RemoteServerClient {
 
   bool ConnectCommand(const std::vector<std::string>& argv, const HelloRequest& hello,
                       std::string* error, LinkHeartbeat::Config heartbeat = {});
-  bool ConnectFds(int read_fd, int write_fd, const HelloRequest& hello, std::string* error);
+  bool ConnectFds(int read_fd, int write_fd, const HelloRequest& hello, std::string* error,
+                  RemotePeer::TeardownLimits teardown = {});
 
   bool connected() const { return connected_ && !peer_.closed(); }
   bool incompatible() const { return incompatible_; }

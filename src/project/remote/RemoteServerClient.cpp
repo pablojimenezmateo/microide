@@ -148,9 +148,10 @@ std::optional<int> RemoteServerClient::command_exit_code(std::chrono::millisecon
 }
 
 bool RemoteServerClient::ConnectFds(int read_fd, int write_fd, const HelloRequest& hello,
-                                    std::string* error) {
+                                    std::string* error, RemotePeer::TeardownLimits teardown) {
   RemotePeer::Options options;
   options.send_pings = true;
+  options.teardown = teardown;
   InstallRouting();
   if (!peer_.Start(read_fd, write_fd, options)) {
     *error = "could not start the connection";
