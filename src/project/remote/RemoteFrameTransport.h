@@ -18,6 +18,23 @@
 
 namespace microide::project::remote {
 
+class FlushPatience {
+ public:
+  using Clock = std::chrono::steady_clock;
+
+  FlushPatience(std::chrono::milliseconds stall, std::chrono::milliseconds limit, std::size_t unwritten,
+                Clock::time_point start)
+      : stall_(stall), lowest_(unwritten), stalled_at_(start + stall), limit_at_(start + limit) {}
+
+  [[nodiscard]] bool RunsOut(std::size_t unwritten, Clock::time_point now);
+
+ private:
+  std::chrono::milliseconds stall_;
+  std::size_t lowest_;
+  Clock::time_point stalled_at_;
+  Clock::time_point limit_at_;
+};
+
 class RemoteFrameTransport {
  public:
   static constexpr std::size_t kMaxBulkChunkBytes = 32 * 1024;

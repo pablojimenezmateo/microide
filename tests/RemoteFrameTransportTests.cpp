@@ -494,7 +494,7 @@ void TestFlushWaitsForQueuedFrames() {
          "with nobody reading, the flush gives up once it has stalled");
   FrameDecoder decoder;
   std::vector<Frame> frames;
-  std::thread reader([&]() { frames = ReadRawFrames(pair.b, decoder, 1); });
+  std::jthread reader([&]() { frames = ReadRawFrames(pair.b, decoder, 1); });
   Expect(transport.Flush(std::chrono::seconds(10), std::chrono::seconds(10)),
          "once the peer reads, it completes");
   reader.join();
@@ -503,52 +503,23 @@ void TestFlushWaitsForQueuedFrames() {
   ::close(pair.b);
 }
 
-void TestFlushWaitsForASlowReaderUpToItsLimit() {
-  const std::string big(4 * 1024 * 1024, 'f');
-  const auto trickle = [](int fd, std::atomic<bool>& stop) {
-    std::vector<char> chunk(64 * 1024);
-    while (!stop.load()) {
-      if (::read(fd, chunk.data(), chunk.size()) <= 0) {
-        return;
-      }
-      std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    }
-  };
-  {
-    SocketPair pair;
-    Inbox inbox;
-    RemoteFrameTransport transport;
-    Expect(transport.Start(pair.a, pair.a, inbox.Callbacks()), "start");
-    Expect(transport.Send(FrameType::ProcStdout, Lane::Interactive, 1, big), "queued");
-    std::atomic<bool> stop{false};
-    std::thread reader(trickle, pair.b, std::ref(stop));
-    const auto start = std::chrono::steady_clock::now();
-    const bool flushed = transport.Flush(std::chrono::milliseconds(300), std::chrono::seconds(30));
-    const auto took = std::chrono::steady_clock::now() - start;
-    Expect(flushed, "a reader that keeps reading gets all of it");
-    Expect(took > std::chrono::milliseconds(300), "which took longer than the stall time");
-    stop = true;
-    transport.Stop();
-    ::shutdown(pair.b, SHUT_RDWR);
-    reader.join();
-    ::close(pair.b);
-  }
-  {
-    SocketPair pair;
-    Inbox inbox;
-    RemoteFrameTransport transport;
-    Expect(transport.Start(pair.a, pair.a, inbox.Callbacks()), "start");
-    Expect(transport.Send(FrameType::ProcStdout, Lane::Interactive, 1, big), "queued");
-    std::atomic<bool> stop{false};
-    std::thread reader(trickle, pair.b, std::ref(stop));
-    Expect(!transport.Flush(std::chrono::seconds(10), std::chrono::milliseconds(100)),
-           "and the limit still ends it");
-    stop = true;
-    transport.Stop();
-    ::shutdown(pair.b, SHUT_RDWR);
-    reader.join();
-    ::close(pair.b);
-  }
+void TestAFlushWaitsForASlowReaderUpToItsLimit() {
+  using project::remote::FlushPatience;
+  using std::chrono::milliseconds;
+  const FlushPatience::Clock::time_point start{};
+  FlushPatience slow(milliseconds(300), milliseconds(1000), 100, start);
+  Expect(!slow.RunsOut(100, start + milliseconds(299)), "a peer gets the whole stall time to read something");
+  Expect(!slow.RunsOut(99, start + milliseconds(299)) && !slow.RunsOut(99, start + milliseconds(598)),
+         "each byte it reads starts the stall time again");
+  Expect(!slow.RunsOut(98, start + milliseconds(598)) && !slow.RunsOut(97, start + milliseconds(897)) &&
+             !slow.RunsOut(96, start + milliseconds(999)),
+         "a peer that keeps reading is waited for well past one stall time");
+  Expect(slow.RunsOut(95, start + milliseconds(1000)), "and the limit still ends it");
+
+  FlushPatience stalled(milliseconds(300), milliseconds(1000), 100, start);
+  Expect(!stalled.RunsOut(99, start + milliseconds(100)) && !stalled.RunsOut(120, start + milliseconds(399)) &&
+             stalled.RunsOut(120, start + milliseconds(400)),
+         "frames queued meanwhile are not the peer reading");
 }
 
 }
@@ -571,8 +542,8 @@ void RegisterRemoteFrameTransportTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteFrameTransport/PeerHangupCloses", TestPeerHangupCloses);
   AddTest(tests, "RemoteFrameTransport/WedgedPeerIsTornDown", TestWedgedPeerIsTornDown);
   AddTest(tests, "RemoteFrameTransport/FlushWaitsForQueuedFrames", TestFlushWaitsForQueuedFrames);
-  AddTest(tests, "RemoteFrameTransport/FlushWaitsForASlowReaderUpToItsLimit",
-          TestFlushWaitsForASlowReaderUpToItsLimit);
+  AddTest(tests, "RemoteFrameTransport/AFlushWaitsForASlowReaderUpToItsLimit",
+          TestAFlushWaitsForASlowReaderUpToItsLimit);
   AddTest(tests, "RemoteFrameTransport/LyingAckCloses", TestLyingAckCloses);
 }
 
