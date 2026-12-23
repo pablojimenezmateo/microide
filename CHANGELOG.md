@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Tab over a selection inserts the spaces up to the next tab stop from where the
+  selection starts, whichever end holds the caret.
+
 - With soft wrap on, up and down keep the column of the caret after the pane
   changed its width.
 
