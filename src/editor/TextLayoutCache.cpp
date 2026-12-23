@@ -955,12 +955,18 @@ std::size_t TextLayoutCache::MaxVisualColumns(LineSpan lines,
   return *cached_max_visual_columns_;
 }
 
+bool TextLayoutCache::WidthFollowsFromSplice(std::size_t line_index, const InlineLineSplice& splice) const {
+  return splice.valid && line_index < cached_visual_line_columns_.size() &&
+         cached_visual_line_columns_[line_index].facts().plain_ascii &&
+         util::FirstNonAsciiOrByte(splice.inserted_text, '\t') == splice.inserted_text.size();
+}
+
 void TextLayoutCache::UpdateVisualColumnCacheAfterEdit(
     std::size_t start_line, std::size_t removed_count, std::size_t inserted_count,
-    LineSpan lines,
-    std::size_t tab_size, std::uint64_t content_revision, InlineLineSplice splice) {
+    LineSpan lines, std::size_t tab_size, std::uint64_t base_revision, std::uint64_t content_revision,
+    InlineLineSplice splice) {
   if (cached_max_visual_columns_tab_size_ != tab_size ||
-      !DescribesTheTextJustBefore(cached_max_visual_columns_content_revision_, content_revision) ||
+      content_revision == 0 || cached_max_visual_columns_content_revision_ != base_revision ||
       lines.size() + removed_count < inserted_count ||
       cached_visual_line_columns_.size() != lines.size() - inserted_count + removed_count) {
     ClearVisibleLineAndMaxColumns();
@@ -968,10 +974,8 @@ void TextLayoutCache::UpdateVisualColumnCacheAfterEdit(
   }
 
   const bool inline_width_is_derivable =
-      splice.valid && removed_count == 1 && inserted_count == 1 &&
-      start_line < cached_visual_line_columns_.size() && start_line < lines.size() &&
-      cached_visual_line_columns_[start_line].facts().plain_ascii &&
-      util::FirstNonAsciiOrByte(splice.inserted_text, '\t') == splice.inserted_text.size();
+      removed_count == 1 && inserted_count == 1 && start_line < lines.size() &&
+      WidthFollowsFromSplice(start_line, splice);
 
   std::vector<PackedLineWidth>& inserted_columns = inserted_columns_scratch_;
   inserted_columns.clear();

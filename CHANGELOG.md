@@ -19,6 +19,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Typing or moving with many carets on one very long line no longer freezes the window when the
+  line holds a tab or a letter outside ASCII; the whole line was measured again for every caret.
 - The status bar no longer shows a language server at work for ever, or stops
   showing it too early, when a project is switched before an answer arrives.
 

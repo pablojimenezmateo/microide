@@ -637,6 +637,7 @@ class TextViewport {
     ~MultiSiteEdit() {
       viewport_.multi_site_edit_ = previous_;
       if (!previous_) {
+        viewport_.SettleDeferredLineWidth();
         viewport_.FlushPendingWrapSplice();
       }
     }
@@ -742,6 +743,11 @@ class TextViewport {
                                   std::size_t removed_count,
                                   std::size_t inserted_count,
                                   std::size_t edit_column = TextLayoutCache::kNoEditColumn);
+  struct DeferredLineWidth {
+    std::size_t line = 0;
+    std::uint64_t base_revision = 0;
+  };
+  void SettleDeferredLineWidth();
   struct WrapSplice {
     std::size_t start_line = 0;
     std::size_t removed_count = 0;
@@ -914,6 +920,7 @@ class TextViewport {
   std::uint64_t undo_group_base_revision_ = 0;
   detail::NotTransferred<bool> multi_site_edit_;
   std::vector<WrapSplice> pending_wrap_splices_;
+  std::optional<DeferredLineWidth> deferred_line_width_;
   detail::NotTransferred<const FoldingModel*> folding_model_;
 
 #ifndef NDEBUG

@@ -682,7 +682,6 @@ bool TextViewport::TryMultiCaretPairInsert(char ch) {
     } else {
       new_secondaries[slots[i].secondary_index] = SecondaryCaret{
           .position = site.landed,
-          .preferred_column = PreferredColumnForCaret(site.landed),
           .selection_anchor = site.anchor,
       };
     }
@@ -694,9 +693,7 @@ bool TextViewport::TryMultiCaretPairInsert(char ch) {
   secondary_carets_ = std::move(new_secondaries);
   DedupeSecondaryCaretsAgainstPrimary();
   preferred_column_ = PreferredColumnForCaret(TextPosition{cursor_line_, cursor_column_});
-  for (SecondaryCaret& sc : secondary_carets_) {
-    sc.preferred_column = PreferredColumnForCaret(sc.position);
-  }
+  AssignPreferredColumns(secondary_carets_);
   EnsureCursorVisible();
 
   if (!text_changed) {

@@ -110,11 +110,13 @@ class TextLayoutCache {
   std::size_t MaxVisualColumns(LineSpan lines,
                                std::size_t tab_size,
                                std::uint64_t content_revision) const;
+  bool WidthFollowsFromSplice(std::size_t line_index, const InlineLineSplice& splice) const;
   void UpdateVisualColumnCacheAfterEdit(std::size_t start_line,
                                         std::size_t removed_count,
                                         std::size_t inserted_count,
                                         LineSpan lines,
                                         std::size_t tab_size,
+                                        std::uint64_t base_revision,
                                         std::uint64_t content_revision,
                                         InlineLineSplice splice = {});
 
@@ -221,10 +223,6 @@ class TextLayoutCache {
     }
   };
 
-  static bool DescribesTheTextJustBefore(std::uint64_t table_revision,
-                                         std::uint64_t content_revision) {
-    return content_revision != 0 && table_revision == content_revision - 1;
-  }
   bool LineWidthsAreCurrent(std::size_t lines_size,
                             std::size_t tab_size,
                             std::uint64_t content_revision) const {

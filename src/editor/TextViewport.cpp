@@ -286,9 +286,7 @@ void TextViewport::MoveCursorToVisualHit(int visual_row, int visual_col, bool ex
   const std::size_t clamped_column = TextLayout::ClampTextColumn(
       document_->lines.LineView(clamped_line), std::min(hit.position.column, line_length));
   PlacePrimaryCaret(clamped_line, clamped_column, false, hit.affinity);
-  for (SecondaryCaret& caret : secondary_carets_) {
-    caret.preferred_column = PreferredColumnForCaret(caret.position, caret.wrap_affinity);
-  }
+  AssignPreferredColumns(secondary_carets_);
   MergeOverlappingCaretRanges();
   EnsureCursorVisible();
 }
@@ -1323,9 +1321,25 @@ void TextViewport::UpdateVisualColumnCacheAfterEdit(std::size_t start_line,
                                                     std::size_t inserted_count,
                                                     InlineLineSplice splice) {
   util::PerformanceTrace::Scope perf_scope("TextViewport::UpdateVisualColumnCacheAfterEdit");
-  layout_cache_.UpdateVisualColumnCacheAfterEdit(start_line, removed_count, inserted_count,
-                                                  document_->lines, tab_size_,
-                                                  document_->content_revision, splice);
+  const std::uint64_t base_revision = document_->content_revision - 1;
+  if (deferred_line_width_.has_value()) {
+    return;
+  }
+  if (multi_site_edit_ && splice.valid && !layout_cache_.WidthFollowsFromSplice(start_line, splice)) {
+    deferred_line_width_ = DeferredLineWidth{.line = start_line, .base_revision = base_revision};
+    return;
+  }
+  layout_cache_.UpdateVisualColumnCacheAfterEdit(start_line, removed_count, inserted_count, document_->lines,
+                                                 tab_size_, base_revision, document_->content_revision, splice);
+}
+
+void TextViewport::SettleDeferredLineWidth() {
+  if (!deferred_line_width_.has_value()) {
+    return;
+  }
+  const DeferredLineWidth deferred = *std::exchange(deferred_line_width_, std::nullopt);
+  layout_cache_.UpdateVisualColumnCacheAfterEdit(deferred.line, 1, 1, document_->lines, tab_size_,
+                                                 deferred.base_revision, document_->content_revision);
 }
 
 void TextViewport::UpdateWrappedRowsAfterEdit(std::size_t start_line,

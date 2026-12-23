@@ -17,7 +17,7 @@ src/workspace/shell/WorkspaceShell.cpp	WorkspaceShell::MenuItems	216
 src/workspace/shell/WorkspaceShellSidebar.cpp	WorkspaceShell::MakeNotesService	209
 src/app/Application.cpp	Application::Render	208
 src/server/RemoteServer.cpp	RemoteServer::InstallTerminalHandlers	208
-src/editor/TextViewportLanguageBehavior.cpp	TextViewport::TryMultiCaretPairInsert	206
+src/editor/TextViewportLanguageBehavior.cpp	TextViewport::TryMultiCaretPairInsert	203
 src/workspace/render/WorkspaceShellHoverPopup.cpp	WorkspaceShell::ActiveEditorHoverPopupLayout	203
 src/workspace/control/ControlProtocol.cpp	ControlChannelHelpText	202
 src/workspace/shell/WorkspaceShellCompareMerge.cpp	WorkspaceShell::MakeDiffTabCoordinator	199

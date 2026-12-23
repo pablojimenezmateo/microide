@@ -635,6 +635,9 @@ void TextViewport::FlushActiveUndoGroup() {
 
 void TextViewport::ApplyHistoryEntry(const HistoryEntry& entry, bool forward) {
   util::PerformanceTrace::Scope perf_scope("TextViewport::ApplyHistoryEntry");
+  if (deferred_line_width_.has_value() && !(entry.is_inline && entry.start_line == deferred_line_width_->line)) {
+    SettleDeferredLineWidth();
+  }
 
   if (entry.is_multi_range()) {
     {

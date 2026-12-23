@@ -895,6 +895,36 @@ void TestTextViewportHighlightStatesGrowWithTheFrontier() {
   Expect(deep_tokens == fresh_tokens, "deep highlighting after an edit matches a fresh buffer");
 }
 
+void TestTypingAtManyCaretsOfALongLineReadsTheLineAFewTimes() {
+  constexpr std::size_t kLineBytes = 40'000;
+  constexpr std::size_t kCarets = 200;
+  for (const std::string start : {"y", "\xC3\xA9", "\t", "y\t"}) {
+    TextViewport viewport;
+    viewport.LoadContent("first\n" + start + std::string(kLineBytes, 'y') + "\nlast\n", "/tmp/one-long-line.txt");
+    viewport.PrebuildLineWidths();
+    std::vector<microide::editor::TextPosition> carets;
+    for (std::size_t i = 1; i < kCarets; ++i) {
+      carets.push_back({.line = 1, .column = start.size() + i * (kLineBytes / kCarets)});
+    }
+    viewport.MoveCursorTo(1, start.size(), false);
+    viewport.SetSecondaryCarets(carets);
+    for (const char* text : {"#", "z", "("}) {
+      microide::util::ResetPerformanceCounters();
+      viewport.InsertText(text);
+      const std::uint64_t copied =
+          microide::util::ReadPerformanceCounter(microide::util::PerfCounterId::EditorLineMaterializedBytes);
+      const std::uint64_t walked =
+          microide::util::ReadPerformanceCounter(microide::util::PerfCounterId::EditorVisualColumnWalkBytes);
+      Expect(copied <= 2 * kLineBytes && walked <= 3 * kLineBytes,
+             "typing " + std::string(text) + " copied " + std::to_string(copied) + " and walked " +
+                 std::to_string(walked) + " bytes of a line of " + std::to_string(kLineBytes));
+      Expect(viewport.max_visual_columns() ==
+                 microide::editor::TextLayout::MeasureLineFacts(viewport.lines()[1], viewport.tab_size()).visual_columns,
+             "the width is the line's after typing " + std::string(text));
+    }
+  }
+}
+
 void TestTextViewportTabSizeRoundTripKeepsTheWidthTable() {
   TextViewport viewport;
   std::string content;
@@ -6830,6 +6860,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportInsertNewlineOverDownwardSelectionIndentsFromStartLine);
   AddTest(tests, "TextViewport/InsertNewlineOnWhitespaceOnlyLineDoesNotCarryIndentForward",
           TestTextViewportInsertNewlineOnWhitespaceOnlyLineDoesNotCarryIndentForward);
+  AddTest(tests, "TextViewport/TypingAtManyCaretsOfALongLineReadsTheLineAFewTimes",
+          TestTypingAtManyCaretsOfALongLineReadsTheLineAFewTimes);
   AddTest(tests, "TextViewport/MultiCaretNewlineCopiesIndentationPerCaret",
           TestTextViewportMultiCaretNewlineCopiesIndentationPerCaret);
   AddTest(tests, "TextViewport/SameLineCountUndoOnLargeFilePreservesContent",

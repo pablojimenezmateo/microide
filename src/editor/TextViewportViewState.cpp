@@ -131,9 +131,7 @@ void TextViewport::SetTabSize(std::size_t tab_size) {
     InvalidateDerivedCaches(InvalidationReason::LayoutShape, 0);
   }
   preferred_column_ = PreferredColumnForCaret(TextPosition{cursor_line_, cursor_column_});
-  for (SecondaryCaret& caret : secondary_carets_) {
-    caret.preferred_column = PreferredColumnForCaret(caret.position);
-  }
+  AssignPreferredColumns(secondary_carets_);
   KeepTopLineAfterRewrap(before);
   if (!before.has_value() || before->caret_was_visible) {
     EnsureCursorVisible();
@@ -168,8 +166,8 @@ void TextViewport::SetSoftWrap(bool soft_wrap) {
   preferred_column_ = PreferredColumnForCaret(TextPosition{cursor_line_, cursor_column_});
   for (SecondaryCaret& caret : secondary_carets_) {
     caret.wrap_affinity = WrapRowAffinity::kNextRow;
-    caret.preferred_column = PreferredColumnForCaret(caret.position);
   }
+  AssignPreferredColumns(secondary_carets_);
   KeepTopLineAfterRewrap(before);
   if (before.has_value() && before->caret_was_visible) {
     EnsureCursorVisible();
@@ -270,9 +268,9 @@ void TextViewport::MoveCursorHorizontal(int delta, bool extend_selection) {
           AdvanceCaretHorizontal(caret.position, delta);
         }
         caret.selection_anchor.reset();
-        caret.preferred_column = PreferredColumnForCaret(caret.position);
         caret.wrap_affinity = WrapRowAffinity::kNextRow;
       }
+      AssignPreferredColumns(secondary_carets_);
       selection_anchor_.reset();
       PlacePrimaryCaret(primary.line, primary.column);
       DedupeSecondaryCaretsAgainstPrimary();
@@ -288,9 +286,9 @@ void TextViewport::MoveCursorHorizontal(int delta, bool extend_selection) {
 
   for (SecondaryCaret& caret : secondary_carets_) {
     AdvanceCaretHorizontal(caret.position, delta);
-    caret.preferred_column = PreferredColumnForCaret(caret.position);
     caret.wrap_affinity = WrapRowAffinity::kNextRow;
   }
+  AssignPreferredColumns(secondary_carets_);
   DedupeSecondaryCaretsAgainstPrimary();
   EnsureCursorVisible();
 }
@@ -338,9 +336,9 @@ void TextViewport::MoveCursorWord(int delta, bool extend_selection) {
 
   for (SecondaryCaret& caret : secondary_carets_) {
     caret.position = WordTargetForCaret(caret.position, delta, false);
-    caret.preferred_column = PreferredColumnForCaret(caret.position);
     caret.wrap_affinity = WrapRowAffinity::kNextRow;
   }
+  AssignPreferredColumns(secondary_carets_);
   DedupeSecondaryCaretsAgainstPrimary();
   EnsureCursorVisible();
 }
@@ -399,9 +397,9 @@ void TextViewport::MoveCursorLineStart(bool extend_selection) {
                                 EffectiveCaretAffinity()));
   for (SecondaryCaret& caret : secondary_carets_) {
     caret.position.column = home_target(caret.position, caret.wrap_affinity);
-    caret.preferred_column = PreferredColumnForCaret(caret.position);
     caret.wrap_affinity = WrapRowAffinity::kNextRow;
   }
+  AssignPreferredColumns(secondary_carets_);
   DedupeSecondaryCaretsAgainstPrimary();
   EnsureCursorVisible();
 }
@@ -429,8 +427,8 @@ void TextViewport::MoveCursorLineEnd(bool extend_selection) {
       caret.position.column = column;
       caret.wrap_affinity = affinity;
     }
-    caret.preferred_column = PreferredColumnForCaret(caret.position, caret.wrap_affinity);
   }
+  AssignPreferredColumns(secondary_carets_);
   DedupeSecondaryCaretsAgainstPrimary();
   EnsureCursorVisible();
 }
@@ -449,9 +447,7 @@ void TextViewport::MoveCursorTo(std::size_t line, std::size_t column, bool exten
   const std::size_t clamped_column = TextLayout::ClampTextColumn(
       document_->lines.LineView(clamped_line), std::min(column, line_length));
   PlacePrimaryCaret(clamped_line, clamped_column);
-  for (SecondaryCaret& caret : secondary_carets_) {
-    caret.preferred_column = PreferredColumnForCaret(caret.position);
-  }
+  AssignPreferredColumns(secondary_carets_);
   MergeOverlappingCaretRanges();
   EnsureCursorVisible();
 }
