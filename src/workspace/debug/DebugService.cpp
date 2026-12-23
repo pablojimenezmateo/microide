@@ -101,11 +101,13 @@ int DebugService::LaunchSession(const LaunchConfig& unexpanded, const std::strin
   ended_console_ids_.clear();
   const std::string label = !config.name.empty() ? config.name : config.type;
   DapManager& manager = CurrentDapManager();
+  manager.SetNextSessionId(next_session_id_);
   auto factory = [this, label](int id) { return BuildSessionCallbacks(id, label); };
   const int id =
       replace ? manager.ReplaceActiveSession(config, factory, cwd)
               : manager.StartSession(config, factory, cwd);
   if (id != 0) {
+    next_session_id_ = id + 1;
     util::InvokeIfSet(operations_.show_debug_console, id, label);
   }
   SyncSessionsPanel();

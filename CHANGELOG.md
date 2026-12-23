@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Debug sessions of two projects no longer share a number**, which is what
+  their debug consoles are found by.
+
 - Plugins that were loaded while you worked in another project hear of the files
   already open in a project when you return to it, once.
 

@@ -2594,6 +2594,36 @@ void TestDebugConsoleOutlivesItsSessionUntilTheNext() {
   service.StopAllDebugging();
 }
 
+void TestTwoProjectsNumberTheirDebugSessionsApart() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+  microide::workspace::WorkspaceContext context;
+  microide::workspace::DebugService service;
+  service.Configure(context, {});
+  LaunchConfig config;
+  config.type = "mock";
+  config.request = "launch";
+  const auto start_session = [&]() {
+    service.CurrentDapManager().RegisterAdapter("mock", platform::LocalProcessLauncher(),
+                                                MockAdapterCommand(server_path, "config_done"));
+    Expect(service.StartDebugging(config), "the session starts");
+    return service.ActiveSessionId();
+  };
+
+  const int first = start_session();
+  microide::workspace::ProjectWorkspaceState left = std::move(context.current_project_state);
+  context.current_project_state = microide::workspace::ProjectWorkspaceState{};
+  const int second = start_session();
+  Expect(first != second, "consoles are found by session number, so no two projects may share one");
+  service.StopAllDebugging();
+
+  context.current_project_state = std::move(left);
+  Expect(service.ActiveSessionId() == first, "a session keeps its number while its project is away");
+  Expect(start_session() > second, "and the next one continues after the other project's");
+  service.StopAllDebugging();
+}
+
 void TestDebugValueTreeNodeIdsAreMonotonic() {
   DebugVariablesModel model;
   model.BeginFrame(1);
@@ -3274,6 +3304,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestTeardownEndsALaunchedDebuggeeAndSparesAnAttachedOne);
   AddTest(tests, "DebugService/ConsoleOutlivesItsSessionUntilTheNext",
           TestDebugConsoleOutlivesItsSessionUntilTheNext);
+  AddTest(tests, "DebugService/TwoProjectsNumberTheirDebugSessionsApart",
+          TestTwoProjectsNumberTheirDebugSessionsApart);
   AddTest(tests, "DebugService/SessionPausesAThreadAnnouncedByEvent",
           TestDebugSessionPausesAThreadAnnouncedByEvent);
   AddTest(tests, "DebugService/DapManagerCountsTheRequestsStillInFlight",

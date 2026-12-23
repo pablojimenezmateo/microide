@@ -54,6 +54,7 @@ class DapManager {
   };
   std::vector<AdapterInfo> AdapterDetails() const;
 
+  void SetNextSessionId(int id) { next_session_id_ = id; }
   int StartSession(const LaunchConfig& config,
                    std::function<DebugSession::Callbacks(int id)> make_callbacks,
                    const std::string& cwd = {});

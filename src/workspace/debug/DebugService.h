@@ -166,6 +166,7 @@ class DebugService {
   Operations operations_{};
   Uint32 wake_event_type_ = 0;
   std::vector<int> ended_console_ids_;
+  int next_session_id_ = 1;
   std::unordered_map<std::string, std::uint64_t> breakpoints_followed_revision_;
   util::Generation frame_generation_;
   util::Generation watch_generation_;
