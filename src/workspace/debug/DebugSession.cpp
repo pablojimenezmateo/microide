@@ -428,7 +428,7 @@ void DebugSession::RequestEvaluate(
   }
   std::string effective_context = context;
   if (context == "hover" && !client_->Capabilities().supports_evaluate_for_hovers) {
-    effective_context = "repl";
+    effective_context = "watch";
   }
   client_->SendRequestAsync(
       "evaluate", dap_protocol::MakeEvaluateArguments(expression, frame_id, effective_context),

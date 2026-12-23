@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Hovering a word while debugging never runs it as a debugger command** in
+  adapters that have no hover support of their own.
+
 - **Debug sessions of two projects no longer share a number**, which is what
   their debug consoles are found by.
 

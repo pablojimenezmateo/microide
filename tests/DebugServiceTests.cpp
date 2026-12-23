@@ -2624,6 +2624,20 @@ void TestTwoProjectsNumberTheirDebugSessionsApart() {
   service.StopAllDebugging();
 }
 
+void TestAHoverIsNeverSentAsADebuggerCommand() {
+  auto client = std::make_unique<microide::workspace::DapClient>();
+  client->EnableTestStubMode();
+  std::string context;
+  client->SetTestRequestHandler([&](const std::string&, const microide::util::JsonValue& arguments,
+                                    microide::workspace::DapClient::ResponseCallback) {
+    context = arguments["context"].AsString();
+  });
+  DebugSession session(std::move(client));
+  Expect(!session.Client().Capabilities().supports_evaluate_for_hovers, "the adapter has no hover context");
+  session.RequestEvaluate("kill", 0, "hover", nullptr);
+  Expect(context == "watch", "a variable named kill is read, not run as a command, got " + context);
+}
+
 void TestDebugValueTreeNodeIdsAreMonotonic() {
   DebugVariablesModel model;
   model.BeginFrame(1);
@@ -3304,6 +3318,7 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestTeardownEndsALaunchedDebuggeeAndSparesAnAttachedOne);
   AddTest(tests, "DebugService/ConsoleOutlivesItsSessionUntilTheNext",
           TestDebugConsoleOutlivesItsSessionUntilTheNext);
+  AddTest(tests, "DebugSession/AHoverIsNeverSentAsADebuggerCommand", TestAHoverIsNeverSentAsADebuggerCommand);
   AddTest(tests, "DebugService/TwoProjectsNumberTheirDebugSessionsApart",
           TestTwoProjectsNumberTheirDebugSessionsApart);
   AddTest(tests, "DebugService/SessionPausesAThreadAnnouncedByEvent",
