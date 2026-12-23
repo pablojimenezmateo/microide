@@ -19,6 +19,10 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- A plugin status item added with `progress = -1` shows no progress bar, as the
+  plugin guide says and as `ctx.status.update` already did; it showed an empty
+  one.
+
 - Quick fixes from a language server that looks them up by the error's code
   (TypeScript's does): the request now returns each diagnostic with the code,
   source and data the server sent. They were dropped, so the server had nothing
