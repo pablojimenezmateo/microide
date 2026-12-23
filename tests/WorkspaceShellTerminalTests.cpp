@@ -331,9 +331,11 @@ void TestWorkspaceShellTerminalCaretCoversAWideGlyphWhole() {
   auto& session = WorkspaceShellTestAccess::ActiveTerminalSession(shell);
   TerminalSessionTestAccess::Reset(session, 24, 80);
   TerminalSessionTestAccess::AppendOutput(session, "\xF0\x9F\x98\x86\x1b[2D");
+  WorkspaceShellTestAccess::HoldCaretLit(shell);
   shell.Render(canvas.renderer(), 1280, 720);
   const std::optional<SDL_FRect> on_wide = WorkspaceShellTestAccess::PaintedCaretRect(shell);
   TerminalSessionTestAccess::AppendOutput(session, "\x1b[2C");
+  WorkspaceShellTestAccess::HoldCaretLit(shell);
   shell.Render(canvas.renderer(), 1280, 720);
   const std::optional<SDL_FRect> on_narrow = WorkspaceShellTestAccess::PaintedCaretRect(shell);
   Expect(on_wide.has_value() && on_narrow.has_value(), "the caret is on screen both times");
