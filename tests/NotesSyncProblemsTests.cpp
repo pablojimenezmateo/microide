@@ -34,6 +34,7 @@ LinkStatus EverythingWrong() {
   status.first_unreadable = "zz.md";
   status.refused_hub_paths = 3;
   status.first_refused_hub_path = ".sync/state";
+  status.trash_failures = 1;
   status.trash_error = "no trash";
   status.state_set_aside = "/notes/.sync/state.broken";
   status.other_hub_set_aside = "/notes/.sync/state.other";
@@ -83,6 +84,33 @@ void TestEnterDoesOnlyWhatCannotLoseANote() {
     const std::string wanted = problem.kind == Kind::BlockedSave ? "Retry" : problem.kind == Kind::ConflictCopy ? "Open Copy" : "";
     Expect(label == wanted, "Enter on \"" + problem.message + "\" does \"" + label + "\"");
   }
+}
+
+std::size_t LeftOf(workspace::DismissedNews& dismissed, const LinkStatus& status) {
+  std::vector<NotesSyncProblem> problems = ProblemsOf(status);
+  dismissed.TakeFrom(problems);
+  return problems.size();
+}
+
+void TestDismissedNewsComesBackOnlyWithMoreOfIt() {
+  LinkStatus status;
+  status.trash_failures = 2;
+  status.trash_error = "a.md";
+  workspace::DismissedNews dismissed;
+  dismissed.Dismiss(ProblemsOf(status).front());
+  Expect(LeftOf(dismissed, status) == 0, "dismissed news is gone");
+  status.trash_failures = 1;
+  status.trash_error = "b.md";
+  Expect(LeftOf(dismissed, status) == 0, "and stays gone while less of it is left");
+  status.trash_failures = 2;
+  Expect(LeftOf(dismissed, status) == 1, "one more failure is news again");
+  dismissed.Dismiss(ProblemsOf(status).front());
+  Expect(LeftOf(dismissed, {}) == 0 && LeftOf(dismissed, status) == 1, "so is a failure after all were settled");
+  LinkStatus aside;
+  aside.state_set_aside = "/notes/.sync/state.1";
+  dismissed.Dismiss(ProblemsOf(aside).front());
+  aside.state_set_aside = "/notes/.sync/state.2";
+  Expect(LeftOf(dismissed, aside) == 1, "and so is another state set aside");
 }
 
 struct NoticeBoard {
@@ -180,6 +208,7 @@ void RegisterNotesSyncProblemsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncProblems/EveryProblemIsOneRowUnderTheOpenLine", TestEveryProblemIsOneRowUnderTheOpenLine);
   AddTest(tests, "NotesSyncProblems/WithNothingWrongTheLineIsAPlainRow", TestWithNothingWrongTheLineIsAPlainRow);
   AddTest(tests, "NotesSyncProblems/EnterDoesOnlyWhatCannotLoseANote", TestEnterDoesOnlyWhatCannotLoseANote);
+  AddTest(tests, "NotesSyncProblems/DismissedNewsComesBackOnlyWithMoreOfIt", TestDismissedNewsComesBackOnlyWithMoreOfIt);
   AddTest(tests, "NotesSyncProblems/OneProblemIsItsOwnNoticeAndSeveralAreCounted",
           TestOneProblemIsItsOwnNoticeAndSeveralAreCounted);
   AddTest(tests, "NotesSyncProblems/AClosedNoticeComesBackOnlyForANewProblem", TestAClosedNoticeComesBackOnlyForANewProblem);

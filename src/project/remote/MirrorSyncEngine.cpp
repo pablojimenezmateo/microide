@@ -16,6 +16,7 @@
 #include <iterator>
 #include <set>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 #include "platform/Trash.h"
@@ -1021,6 +1022,7 @@ MirrorSyncEngine::Status MirrorSyncEngine::status() const {
     status.host_changes = host_changes_.recorded();
     status.host_changed_files = host_changes_.files();
   }
+  std::tie(status.trash_failures, status.trash_error) = trash_failures_.CountAndFirst();
   status.syncing = status.syncing || sync_requested_.load(std::memory_order_acquire);
   status.applying_host_changes = host_changes_queued_.load(std::memory_order_acquire) > 0;
   return status;
@@ -1163,6 +1165,7 @@ void MirrorSyncEngine::ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t m
     HoldAnEditHereWhileTheHostCannotRead(row.path);
     return;
   }
+  trash_failures_.Forget(row.path);
   const bool readable_again = ForgetHostUnreadable(row.path);
   const MirrorStore::Entry* held = store_.Find(row.path);
   const bool listed_before = held != nullptr && held->has_remote;
@@ -2171,7 +2174,7 @@ void MirrorSyncEngine::DeleteNow(const std::vector<std::string>& paths, bool und
       result = SetAsideTreeEntry(store_.tree(), path, expect, aside, &moved);
       if (result.status == FileOpResult::Status::Error) {
         if (trash) {
-          NoteTrashFailure("cannot move " + path + " to the trash: " + result.error);
+          trash_failures_.Note(path, result.error);
           continue;
         }
         result = DeleteTreeEntry(store_.tree(), path, expect);
@@ -2179,8 +2182,8 @@ void MirrorSyncEngine::DeleteNow(const std::vector<std::string>& paths, bool und
         const auto trashed = platform::MovePathToTrashFolder(options_.policy.trash, aside, store_.tree() / path);
         if (!trashed.ok) {
           const bool back = RestoreTreeEntry(store_.tree(), path, aside).ok();
-          NoteTrashFailure("cannot move " + path + " to the trash: " + trashed.error_message +
-                           (back ? std::string() : "; it is kept at " + aside.string()));
+          trash_failures_.Note(
+              path, trashed.error_message + (back ? std::string() : "; it is kept at " + aside.string()));
           continue;
         }
         aside = trashed.resulting_path;
@@ -2197,6 +2200,7 @@ void MirrorSyncEngine::DeleteNow(const std::vector<std::string>& paths, bool und
     }
     if (result.ok()) {
       EraseEntry(path);
+      trash_failures_.Forget(path);
       removed.push_back(path);
     } else if (result.status == FileOpResult::Status::Conflict) {
       MirrorStore::Entry entry = *held;
@@ -2297,13 +2301,6 @@ void MirrorSyncEngine::DropRefusedHostPaths(std::vector<ManifestRow>& rows, std:
   status_.refused_host_paths += refused;
   if (status_.first_refused_host_path.empty()) {
     status_.first_refused_host_path = std::move(first);
-  }
-}
-
-void MirrorSyncEngine::NoteTrashFailure(std::string error) {
-  std::lock_guard lock(mutex_);
-  if (status_.trash_error.empty()) {
-    status_.trash_error = std::move(error);
   }
 }
 

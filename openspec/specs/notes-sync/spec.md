@@ -100,7 +100,7 @@ A note deleted on one side and changed on the other since the last agreed versio
 - **THEN** `plan` exists on both machines with B's text
 
 ### Requirement: A pulled delete goes to the trash
-A note, attachment or folder that a pull removes SHALL be moved to this machine's desktop trash, not unlinked, and an open tab of it SHALL close as it does when the note is deleted here. When the trash is unavailable the file SHALL stay, and the failure SHALL be reported once.
+A note, attachment or folder that a pull removes SHALL be moved to this machine's desktop trash, not unlinked, and an open tab of it SHALL close as it does when the note is deleted here. When the trash is unavailable the file SHALL stay, and the failure SHALL be reported once for each note; it SHALL stop counting when the note has gone or the hub holds it again.
 
 #### Scenario: A note deleted on another machine
 - **WHEN** machine A deletes `plan` and machine B, where `plan` is unchanged and open, pulls
@@ -245,13 +245,17 @@ While `notes.sync_host` is set, the Notes place SHALL show one status line: `Syn
 - **THEN** the save is not counted as waiting: the line adds `1 save refused`, a notice names `plans.md` and the hub's reason with `Retry` and `Replace on Host`, and a `Retry` after the folder is writable pushes it and closes the notice
 
 ### Requirement: What needs the user is listed under the status line
-Each thing sync needs the user for SHALL be one row under the status line of the Notes place, which SHALL open and close like a folder while there is one: removals held, each save the hub refused, each unopened conflict copy, the notes the hub cannot read, and news (paths refused from the hub, a failed move to the trash, a sync state set aside, another hub). A row SHALL offer the actions of its problem in its context menu; Enter or a click on it SHALL do only what cannot lose a note (`Open Copy`, `Retry`). A row SHALL go when its problem is solved; news SHALL go when it is dismissed, when sync is turned off, or at a restart.
+Each thing sync needs the user for SHALL be one row under the status line of the Notes place, which SHALL open and close like a folder while there is one: removals held, each save the hub refused, each unopened conflict copy, the notes the hub cannot read, and news (paths refused from the hub, a failed move to the trash, a sync state set aside, another hub). A row SHALL offer the actions of its problem in its context menu; Enter or a click on it SHALL do only what cannot lose a note (`Open Copy`, `Retry`). A row SHALL go when its problem is solved; news SHALL go when it is dismissed, when sync is turned off, or at a restart, and dismissed news SHALL come back only when there is more of it than was dismissed, or after all of it was settled.
 
 One notice SHALL speak for all of them: with one problem it is that problem's sentence and actions, with more it is `Notes sync needs you: <n> things` with `Show`. It SHALL appear when a new problem arrives while the rows are not shown, SHALL come back after it was closed when another note or another kind of problem joins, SHALL NOT come back for a lower count or a new wording of what was told, and SHALL close when the rows are opened or no problem is left. `notes-sync-problems` SHALL show the rows, and the control channel's `ui` query SHALL list them.
 
 #### Scenario: Two things at once
 - **WHEN** the hub refuses a save and a note is kept twice while another sidebar place is shown
 - **THEN** one notice says `Notes sync needs you: 2 things`, and its `Show` opens the Notes place with both rows under the status line
+
+#### Scenario: A second note that cannot go to the trash
+- **WHEN** the user dismissed the news that one note could not be moved to the trash, and then a second one cannot be moved
+- **THEN** the row and the notice are back and speak of 2 notes
 
 #### Scenario: Enter on held removals
 - **WHEN** the user presses Enter on the row that asks whether to remove 300 notes

@@ -669,6 +669,7 @@ NotesSyncLink::Status NotesSyncLink::status() const {
     }
     out.unreadable = synced.unreadable;
     out.first_unreadable = synced.first_unreadable;
+    out.trash_failures = synced.trash_failures;
     out.trash_error = synced.trash_error;
     out.state_set_aside = synced.state_set_aside;
   }

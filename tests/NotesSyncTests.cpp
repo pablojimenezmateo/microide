@@ -485,6 +485,16 @@ void TestWithNoTrashAPulledDeleteStays() {
   Expect(laptop.Has("plan.md", "plan\n"), "the note stays when the trash is unavailable");
   Expect(laptop.Status().trash_error.find("plan.md") != std::string::npos,
          "and the failure is reported: " + laptop.Status().trash_error);
+  const std::string first = laptop.Status().trash_error;
+  laptop.Sync();
+  Expect(laptop.Status().trash_failures == 1 && laptop.Status().trash_error == first,
+         "the same note failing again is one failure in the same words: " + laptop.Status().trash_error);
+  std::filesystem::remove(laptop.session.HubNote("a.md"));
+  laptop.Sync();
+  Expect(laptop.Status().trash_failures == 2, "a second note is a second failure");
+  WriteFile(laptop.session.HubNote("a.md"), "a\n");
+  laptop.Sync();
+  Expect(laptop.Status().trash_failures == 1, "a note the hub holds again has not failed to go");
 }
 
 void TestAMassDeleteIsHeldAtTwentyNotes(bool keep) {

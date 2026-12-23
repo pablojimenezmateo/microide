@@ -94,7 +94,7 @@ void NotesSyncService::Stop() {
     }
   }
   unseen_copies_.clear();
-  dismissed_news_.clear();
+  dismissed_news_.Clear();
   status_ = Link::Status{};
   synced_at_.reset();
   invalid_.clear();
@@ -166,9 +166,7 @@ void NotesSyncService::Refresh() {
 
 void NotesSyncService::FindProblems() {
   problems_ = NotesSyncProblemsOf(status_, host_, notes_, unseen_copies_);
-  std::erase_if(problems_, [this](const NotesSyncProblem& problem) {
-    return std::ranges::find(dismissed_news_, problem) != dismissed_news_.end();
-  });
+  dismissed_news_.TakeFrom(problems_);
   notice_.Publish(problems_, operations_.problem_rows_shown && operations_.problem_rows_shown(),
                   NotesSyncNotice::Operations{
                       .notify = operations_.notify, .dismiss = operations_.dismiss, .shown = operations_.notice_shown});
@@ -183,7 +181,7 @@ bool NotesSyncService::DismissNews(const std::filesystem::path& target) {
   if (news == problems_.end()) {
     return false;
   }
-  dismissed_news_.push_back(*news);
+  dismissed_news_.Dismiss(*news);
   FindProblems();
   util::InvokeIfSet(operations_.changed);
   return true;

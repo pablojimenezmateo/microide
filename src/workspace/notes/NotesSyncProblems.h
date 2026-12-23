@@ -45,6 +45,18 @@ using UnseenNoteCopies = std::map<std::filesystem::path, std::filesystem::path>;
                                                                 const std::filesystem::path& notes,
                                                                 const UnseenNoteCopies& unseen_copies);
 
+[[nodiscard]] bool IsCovered(const NotesSyncProblem& problem, const std::vector<NotesSyncProblem>& known);
+
+class DismissedNews {
+ public:
+  void Dismiss(const NotesSyncProblem& news);
+  void TakeFrom(std::vector<NotesSyncProblem>& problems);
+  void Clear() { dismissed_.clear(); }
+
+ private:
+  std::vector<NotesSyncProblem> dismissed_;
+};
+
 [[nodiscard]] bool IsNews(NotesSyncProblem::Kind kind);
 [[nodiscard]] NotificationService::Tone ToneOf(NotesSyncProblem::Kind kind);
 [[nodiscard]] TreeContextTargetKind MenuTargetOf(NotesSyncProblem::Kind kind);

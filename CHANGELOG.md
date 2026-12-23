@@ -98,6 +98,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - Breakpoints restored from a record that names a line or a file twice no longer
   double up or go missing.
 
+- **Every note that sync cannot move to the trash is told**, not only the first
+  one: after that was dismissed, later failures stayed silent until the notes
+  were linked again.
 - **Renaming or moving a note loses none of its versions.** Where the new name had
   versions of its own, one of two replaced in the same instant was deleted, and so
   was a version that could not be moved.

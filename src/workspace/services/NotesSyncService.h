@@ -125,7 +125,7 @@ class NotesSyncService {
   std::optional<std::int64_t> synced_at_;
   UnseenNoteCopies unseen_copies_;
   std::vector<NotesSyncProblem> problems_;
-  std::vector<NotesSyncProblem> dismissed_news_;
+  DismissedNews dismissed_news_;
   NotesSyncNotice notice_;
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
   std::shared_ptr<Relay> relay_ = std::make_shared<Relay>();

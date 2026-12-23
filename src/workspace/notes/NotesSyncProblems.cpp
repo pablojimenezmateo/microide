@@ -41,10 +41,6 @@ const KindSpec& SpecOf(Kind kind) {
   return *std::ranges::find(kKinds, kind, &KindSpec::kind);
 }
 
-NotesSyncProblem News(Kind kind, std::string message) {
-  return NotesSyncProblem{.kind = kind, .target = SpecOf(kind).name, .message = std::move(message)};
-}
-
 NotificationService::Request NoticeOf(const std::vector<NotesSyncProblem>& problems) {
   const bool sticky = std::ranges::any_of(problems, [](const NotesSyncProblem& problem) { return SpecOf(problem.kind).sticky; });
   if (problems.size() == 1) {
@@ -93,24 +89,52 @@ std::vector<NotesSyncProblem> NotesSyncProblemsOf(const project::remote::NotesSy
                         .notes = status.unreadable});
   }
   if (status.refused_hub_paths != 0) {
-    problems.push_back(News(Kind::RefusedHubPaths,
-                            "The hub listed files inside its sync folder, such as " + status.first_refused_hub_path +
-                                "; nothing of them was written here."));
+    problems.push_back({.kind = Kind::RefusedHubPaths,
+                        .target = SpecOf(Kind::RefusedHubPaths).name,
+                        .message = "The hub listed files inside its sync folder, such as " + status.first_refused_hub_path +
+                                   "; nothing of them was written here."});
   }
-  if (!status.trash_error.empty()) {
-    problems.push_back(News(Kind::TrashFailed,
-                            "A note removed on the hub could not be moved to the trash here: " + status.trash_error));
+  if (status.trash_failures != 0) {
+    problems.push_back({.kind = Kind::TrashFailed,
+                        .target = SpecOf(Kind::TrashFailed).name,
+                        .message = project::remote::FormatCount(status.trash_failures, "note", "notes") +
+                                   " removed on the hub could not be moved to the trash here: " + status.trash_error,
+                        .notes = status.trash_failures});
   }
   if (!status.state_set_aside.empty()) {
-    problems.push_back(News(Kind::StateSetAside, "The notes sync state could not be read. It was set aside in " +
-                                                     status.state_set_aside + " and the notes are linked again."));
+    problems.push_back({.kind = Kind::StateSetAside,
+                        .target = status.state_set_aside,
+                        .message = "The notes sync state could not be read. It was set aside in " + status.state_set_aside +
+                                   " and the notes are linked again."});
   }
   if (!status.other_hub_set_aside.empty()) {
-    problems.push_back(News(Kind::OtherHub, "These notes were last synced with another hub. That sync state was set aside in " +
-                                                status.other_hub_set_aside + ", and the notes are linked with " +
-                                                std::string(host) + " as new."));
+    problems.push_back({.kind = Kind::OtherHub,
+                        .target = status.other_hub_set_aside,
+                        .message = "These notes were last synced with another hub. That sync state was set aside in " +
+                                   status.other_hub_set_aside + ", and the notes are linked with " + std::string(host) +
+                                   " as new."});
   }
   return problems;
+}
+
+bool IsCovered(const NotesSyncProblem& problem, const std::vector<NotesSyncProblem>& known) {
+  return std::ranges::any_of(known, [&problem](const NotesSyncProblem& earlier) {
+    return earlier.kind == problem.kind && earlier.target == problem.target && earlier.notes >= problem.notes;
+  });
+}
+
+void DismissedNews::Dismiss(const NotesSyncProblem& news) { dismissed_.push_back(news); }
+
+void DismissedNews::TakeFrom(std::vector<NotesSyncProblem>& problems) {
+  std::vector<NotesSyncProblem> still;
+  std::erase_if(problems, [this, &still](const NotesSyncProblem& problem) {
+    const bool dismissed = IsCovered(problem, dismissed_);
+    if (dismissed) {
+      still.push_back(problem);
+    }
+    return dismissed;
+  });
+  dismissed_ = std::move(still);
 }
 
 bool IsNews(Kind kind) { return SpecOf(kind).news; }
@@ -177,9 +201,7 @@ void NotesSyncNotice::Publish(const std::vector<NotesSyncProblem>& problems, boo
     return;
   }
   const bool arrived = std::ranges::any_of(problems, [this](const NotesSyncProblem& problem) {
-    return std::ranges::none_of(told_, [&problem](const NotesSyncProblem& told) {
-      return told.kind == problem.kind && told.target == problem.target && told.notes >= problem.notes;
-    });
+    return !IsCovered(problem, told_);
   });
   told_ = problems;
   if (arrived || (operations.shown && operations.shown(kNotesSyncNoticeKey))) {

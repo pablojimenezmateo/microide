@@ -32,6 +32,7 @@
 #include "project/remote/MirrorStore.h"
 #include "project/remote/RecentlyDeleted.h"
 #include "project/remote/RemoteWorkspace.h"
+#include "project/remote/TrashFailures.h"
 #include "util/SerialWorkQueue.h"
 
 namespace microide::project::remote {
@@ -101,6 +102,7 @@ class MirrorSyncEngine {
     std::size_t unreadable = 0;
     std::string first_unreadable;
     std::string state_set_aside;
+    std::size_t trash_failures = 0;
     std::string trash_error;
     std::size_t refused_host_paths = 0;
     std::string first_refused_host_path;
@@ -253,7 +255,6 @@ class MirrorSyncEngine {
   void CarryToHostRename(const std::string& from, const std::string& to);
   bool RenameOnHostFirst(const std::string& path, const MirrorStore::Entry& entry);
   bool FollowedAHostRename(const std::string& path);
-  void NoteTrashFailure(std::string error);
   void SettleConflicts();
   void SettleConflict(const std::string& path);
   bool WriteMerged(const std::string& path, const util::ContentHash& local, const std::string& merged);
@@ -302,6 +303,7 @@ class MirrorSyncEngine {
   MirrorPullSchedule pulls_;
   HostRemovals removed_on_host_;
   HostUnreadablePaths host_unreadable_;
+  TrashFailures trash_failures_;
   bool rescan_owed_ = false;
   std::atomic<std::size_t> host_changes_queued_{0};
   std::atomic<bool> sync_requested_{false};
