@@ -1014,7 +1014,7 @@ void TestDebugSessionWatchEvaluate() {
   session->RequestEvaluate(watch.Expressions()[0], frame_id, "watch",
                            [&](bool ok, codec::DapEvaluateResult result) {
                              if (ok) {
-                               watch.ApplyEvaluate(0, result);
+                               (void)watch.ApplyEvaluate(0, result);
                              }
                              resolved = true;
                            });
@@ -1587,9 +1587,9 @@ void TestDebugWatchModelBehavior() {
   Expect(model.Rows()[0].editable && !model.Rows()[0].has_children,
          "an unevaluated scalar root is editable and not yet expandable");
 
-  model.ApplyEvaluate(
+  (void)model.ApplyEvaluate(
       0, codec::DapEvaluateResult{.result = "42", .type = "int", .variables_reference = 0});
-  model.ApplyEvaluate(
+  (void)model.ApplyEvaluate(
       1, codec::DapEvaluateResult{.result = "{...}", .type = "Obj", .variables_reference = 900});
   Expect(model.Rows()[0].display_value == "42", "a scalar result folds onto its root");
   Expect(model.Rows()[1].has_children, "a structured result makes the root expandable");
@@ -1619,7 +1619,7 @@ void TestDebugWatchModelBehavior() {
   model.SetExpressions({"a", "b"});
   Expect(model.Expressions().size() == 2 && model.Rows().size() == 2,
          "SetExpressions rebuilds one root per restored expression");
-  model.ApplyEvaluate(0, codec::DapEvaluateResult{.result = "1"});
+  (void)model.ApplyEvaluate(0, codec::DapEvaluateResult{.result = "1"});
   model.ClearResults();
   Expect(model.Expressions().size() == 2, "ClearResults keeps the persistent expression list");
   Expect(model.Rows().size() == 2 && model.Rows()[0].display_value.empty(),
@@ -1634,19 +1634,19 @@ void TestDebugWatchModelPlaceholderRebuildFreshness() {
   Expect(!model.NeedsPlaceholderRebuild(),
          "adding an expression rebuilds placeholders, leaving the tree pristine");
 
-  model.ApplyEvaluate(0, codec::DapEvaluateResult{.result = "42"});
+  (void)model.ApplyEvaluate(0, codec::DapEvaluateResult{.result = "42"});
   Expect(model.NeedsPlaceholderRebuild(),
          "folding a value in marks the tree dirty for the next evaluation pass");
 
   model.BeginEvaluation();
   Expect(!model.NeedsPlaceholderRebuild(), "BeginEvaluation clears the dirty flag");
 
-  model.ApplyEvaluate(0, codec::DapEvaluateResult{.result = "43"});
+  (void)model.ApplyEvaluate(0, codec::DapEvaluateResult{.result = "43"});
   model.EditExpression(0, "x + 1");
   Expect(!model.NeedsPlaceholderRebuild(),
          "editing rebuilds placeholders and clears the dirty flag");
 
-  model.ApplyEvaluate(0, codec::DapEvaluateResult{.result = "44"});
+  (void)model.ApplyEvaluate(0, codec::DapEvaluateResult{.result = "44"});
   model.ClearResults();
   Expect(!model.NeedsPlaceholderRebuild(), "ClearResults leaves a pristine tree");
 }
@@ -1683,10 +1683,30 @@ void TestDebugWatchModelCapsExpressions() {
   Expect(model.Expressions()[0].size() == 4096, "an over-long expression is truncated");
 }
 
+void TestAnOpenWatchIsOpenAgainAtTheNextStop() {
+  DebugWatchModel model;
+  model.AddExpression("obj");
+  (void)model.ApplyEvaluate(0, {.result = "{...}", .type = "Obj", .variables_reference = 900});
+  Expect(model.ToggleRow(0).reference == 900, "the watch is opened");
+  (void)model.ApplyVariables(900, {codec::DapVariable{.name = "inner", .value = "7"}}, 0);
+  Expect(model.Rows().size() == 2, "and shows its member");
+
+  model.ClearResults();
+  (void)model.ApplyEvaluate(0, {.result = "{...}", .type = "Obj", .variables_reference = 950});
+  Expect(model.Rows()[0].expanded, "the next stop evaluates it again and it is still open");
+  (void)model.ApplyVariables(950, {codec::DapVariable{.name = "inner", .value = "8"}}, 0);
+  Expect(model.Rows().size() == 2 && model.Rows()[1].display_value == "8", "with the new member");
+
+  (void)model.ToggleRow(0);
+  model.ClearResults();
+  (void)model.ApplyEvaluate(0, {.result = "{...}", .type = "Obj", .variables_reference = 990});
+  Expect(!model.Rows()[0].expanded, "a watch that was closed stays closed");
+}
+
 void TestDebugWatchNestedChildCascadeFetchIsReturned() {
   DebugWatchModel model;
   model.AddExpression("obj");
-  model.ApplyEvaluate(
+  (void)model.ApplyEvaluate(
       0, codec::DapEvaluateResult{.result = "{...}", .type = "Obj", .variables_reference = 900});
 
   Expect(model.ToggleRow(0).reference == 900, "expanding obj returns its fetch reference");
@@ -2308,7 +2328,7 @@ void TestDebugWatchAsksForNoMoreChildrenThanTheValueHas() {
   const auto json = [](std::string_view text) { return *util::ParseJson(text); };
   DebugWatchModel watch;
   watch.AddExpression("point");
-  watch.ApplyEvaluate(0, codec::ParseEvaluateResult(json(
+  (void)watch.ApplyEvaluate(0, codec::ParseEvaluateResult(json(
                              R"({"result":"{...}","variablesReference":7,"namedVariables":3})")));
   const DebugValueTree::ChildFetch members = watch.ToggleRow(0);
   Expect(members.reference == 7 && members.count == 3,
@@ -3495,6 +3515,7 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestAnAdapterThatIgnoresPagesHasNothingMoreToShow);
   AddTest(tests, "DebugService/AFullPageThatComesAgainIsNotAnotherPage", TestAFullPageThatComesAgainIsNotAnotherPage);
   AddTest(tests, "DebugSession/AHoverIsNeverSentAsADebuggerCommand", TestAHoverIsNeverSentAsADebuggerCommand);
+  AddTest(tests, "DebugService/AnOpenWatchIsOpenAgainAtTheNextStop", TestAnOpenWatchIsOpenAgainAtTheNextStop);
   AddTest(tests, "DebugSession/ARejectedRestartLeavesTheProgramStopped",
           TestARejectedRestartLeavesTheProgramStopped);
   AddTest(tests, "DebugSession/AResumeWithoutAnAnswerLeavesTheProgramRunning",

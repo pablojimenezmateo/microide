@@ -99,11 +99,11 @@ void TestDebugValueTreeStaleNodeIdDoesNotAliasAfterClear() {
   tree.Rebuild();
   Expect(fresh_root > stale_root, "node ids stay globally monotonic across Clear");
 
-  tree.SetNodeValue(stale_root, "999", "int", 0);
+  (void)tree.SetNodeValue(stale_root, "999", "int", 0);
   Expect(tree.Rows().size() == 1 && tree.Rows()[0].display_value == "2",
          "a stale node id must resolve to nothing, not to the new root's slot");
 
-  tree.SetNodeValue(fresh_root + 5000, "999", "int", 0);
+  (void)tree.SetNodeValue(fresh_root + 5000, "999", "int", 0);
   Expect(tree.Rows()[0].display_value == "2", "an out-of-range node id must be inert");
 }
 
@@ -130,7 +130,7 @@ void TestDebugValueTreeErasedNodeIdStaysDead() {
   Expect(tree.Rows().size() == 2, "root + the one replacement child");
   Expect(tree.Rows()[1].node_id != erased_child, "the replacement child gets a fresh id");
 
-  tree.SetNodeValue(erased_child, "999", "int", 0);
+  (void)tree.SetNodeValue(erased_child, "999", "int", 0);
   Expect(tree.Rows()[1].display_value == "3", "an erased node id must not resolve");
 
   tree.ApplyVariables(kChildRef,
@@ -138,7 +138,7 @@ void TestDebugValueTreeErasedNodeIdStaysDead() {
                       0);
   Expect(tree.Rows().size() == 2, "a response for an erased node's reference is dropped");
 
-  tree.SetNodeValue(root_id, "{updated}", "T", kContainerRef);
+  (void)tree.SetNodeValue(root_id, "{updated}", "T", kContainerRef);
   Expect(tree.Rows()[0].display_value == "{updated}",
          "erasing children must leave the surviving nodes addressable");
 }

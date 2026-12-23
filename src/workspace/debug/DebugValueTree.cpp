@@ -291,16 +291,19 @@ void DebugValueTree::ApplySetVariable(std::uint32_t node_id,
   Rebuild();
 }
 
-void DebugValueTree::SetNodeValue(std::uint32_t node_id, std::string value, std::string type,
-                                  int variables_reference, dap_protocol::DapChildCount children) {
+std::vector<DebugValueTree::ChildFetch> DebugValueTree::SetNodeValue(std::uint32_t node_id, std::string value,
+                                                                     std::string type, int variables_reference,
+                                                                     dap_protocol::DapChildCount children) {
   Node* node = FindNode(node_id);
   if (node == nullptr) {
-    return;
+    return {};
   }
   node->value = std::move(value);
   node->type = std::move(type);
   RebindReference(*node, variables_reference, children);
+  std::vector<ChildFetch> fetches = CollectAutoExpand({node_id});
   Rebuild();
+  return fetches;
 }
 
 void DebugValueTree::Rebuild() {

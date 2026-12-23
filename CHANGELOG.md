@@ -19,6 +19,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- A watch opened in the debugger stays open when the program stops again.
+
 - A plugin command with more than 4096 arguments is refused instead of running
   without the last ones.
 
