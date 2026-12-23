@@ -20,7 +20,7 @@ The 2026-11-28 pass resolved TD-435, 452 and 458; they moved to
 `guidelines/tech-debt/archive/2026-11-28-resolved-debt-ledger.md`.
 TD-462 (won't-do) and TD-463 (resolved) moved on 2026-12-09 to
 `guidelines/tech-debt/archive/2026-12-09-resolved-debt-ledger.md`.
-TD-459, 474 and 475 (resolved) moved on 2026-12-22 to
+TD-459, 474, 475 and 479 (resolved) moved on 2026-12-22 to
 `guidelines/tech-debt/archive/2026-12-22-resolved-debt-ledger.md`.
 
 ### TD-2026-12-05-460 — on CI's qa-asan, Go to File's index of a freshly opened big project can stay empty.
@@ -271,27 +271,13 @@ together with the budget and a socket registered with the cancel, and
 `android_res_cancel` drops the query. Its cost is a second, Android-only resolver
 path that the desktop tests cannot reach.
 
-### TD-2026-12-20-479 — two windows on one remote project share its mirror store.
-
-The notes link locks its store (`MirrorLock`, `<notes>/.sync/lock`), but a remote
-project's mirror (`MirrorStore::DefaultDirectory(host, root)`) takes no lock. Two
-microide windows that open the same remote project each run a `MirrorSyncEngine` over
-the same `meta/`. Both write the table (`SaveBase`, `AppendDelta`) without
-coordination: the last table written wins, a delta one appends can be compacted
-away by the other, and a base one recorded can be replaced by the other's. One
-engine's start clears `incoming/` and can remove a fetch the other has in flight
-(the fetch fails and is retried). The host's compare-and-swap keeps the host safe:
-the losing engine gets a conflict and keeps a conflict copy. The fix decided with
-the user: the remote-project opener takes the same `MirrorLock`, and a second window
-is refused with a banner saying the project is open in another microide window.
-
 ### TD-2026-12-20-480 — two windows on one notes folder both ring its reminders.
 
 Each window runs a `NoteReminderService` over the same `<notes>/.reminders/`, so
 an overdue reminder shows a toast in both, and both write the reminder file on seen
 or snooze. Every write replaces the whole file and carries its change time, so the
 later change wins: nothing is lost or corrupted, but the user sees two toasts. The
-sync lock (TD-479's sibling for notes) does not gate ringing. A fix would let only
+sync lock (`<notes>/.sync/lock`) does not gate ringing. A fix would let only
 the window that holds the notes lock ring, or take a sibling lock on
 `.reminders/`; left until a second window on one notes folder is a real use.
 
@@ -448,7 +434,8 @@ cross-subsystem bug-hunt passes 5–24 closeout) — now lives in:
   `2026-11-13-resolved-debt-ledger.md` (TD-437 to 439, 441 to 443, 445 onward) and
   `2026-11-25-resolved-debt-ledger.md` (TD-436, 440, 444, 449, 451, 453, 454, 455) and
   `2026-11-28-resolved-debt-ledger.md` (TD-435, 452, 458) and
-  `2026-12-09-resolved-debt-ledger.md` (TD-462, 463)
+  `2026-12-09-resolved-debt-ledger.md` (TD-462, 463) and
+  `2026-12-22-resolved-debt-ledger.md` (TD-479)
 - `CHANGELOG.md` — shipped, user-facing release history
 - `openspec/changes/archive/` — the full proposal/spec/tasks record per shipped change
 

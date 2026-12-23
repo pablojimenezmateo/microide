@@ -28,8 +28,8 @@ Group 1 is a spike that decides how group 5 is built.
 ## 4. Folders: QA, docs, landing
 
 - [x] 4.1 Rewrite the notes QA flows in `tools/qa/flows_notes.py` for folders and add a `notes-folders` flow (create, nest, rename, move with an attachment, delete, a seeded old layout left as it is). Verify with `tools/qa/run.py suite 'notes-*'` clean under the redraw verifier
-- [ ] 4.2 Update README, CHANGELOG, `active-work.md`, `implementation-guide.md`, `control-channel.md`, the man page and the showcase media. Verify with `ControlProtocol/ManPageMatchesGenerator` and `openspec validate --specs`
-- [ ] 4.3 Full build, full `ctest`, clang `-Werror` build, then a lane turn (`tests`, `qa`, `asan`, `ubsan`, `perf-tests`). Done when all are green on the phase's commit
+- [x] 4.2 Update README, CHANGELOG, `active-work.md`, `implementation-guide.md`, `control-channel.md`, the man page and the showcase media. Verify with `ControlProtocol/ManPageMatchesGenerator` and `openspec validate --specs`
+- [x] 4.3 Full build, full `ctest`, clang `-Werror` build, then a lane turn (`tests`, `qa`, `asan`, `ubsan`, `perf-tests`). Done when all are green on the phase's commit
 
 ## 5. Sync engine policy
 
@@ -59,21 +59,21 @@ Group 1 is a spike that decides how group 5 is built.
 ## 7. Sync: cost
 
 - [x] 7.1 Measure with `tools/qa/remote.py` W/X: idle wakeups with sync on and nothing changing, bytes and round trips for one note write, and a first link of 2 000 notes. Done when the figures are in `dev-docs/performance` and within the remote budgets
-- [ ] 7.2 A perf scenario for typing in a synced note (no sync work on the shell thread, no allocation in the frame path). Verify with `tools/run-checks.sh perf-tests`
+- [x] 7.2 A perf scenario for typing in a synced note (no sync work on the shell thread, no allocation in the frame path). Verify with `tools/run-checks.sh perf-tests`
 
 ## 8. Sync: QA, docs, landing
 
 - [x] 8.1 A QA flow with two clients and a loopback hub covering: edit on one appears on the other, both append to the quick note offline, an overlap yields a conflict copy, a delete lands in the other's trash, a rename carries an edit, a machine links with its own notes, a program on the host writes a note and both clients get it. Verify with the flow clean three times under the redraw verifier
 - [x] 8.2 Docs: a notes-sync section in the user docs with setup, what a conflict copy is, and backup advice; README, CHANGELOG, `active-work.md`, `implementation-guide.md`, `control-channel.md`, the man page. Verify with `openspec validate --specs` and the man page test
-- [ ] 8.3 Full build, full `ctest`, clang `-Werror`, then a lane turn (`tests`, `qa`, `qa-remote`, `asan`, `ubsan`, `tsan`, `perf-tests`). Done when all are green on the phase's commit
+- [x] 8.3 Full build, full `ctest`, clang `-Werror`, then a lane turn (`tests`, `qa`, `qa-remote`, `asan`, `ubsan`, `tsan`, `perf-tests`). Done when all are green on the phase's commit
 
 ## 9. Reminders travel
 
 - [x] 9.1 The reminder file record (due, repeat, unseen, change time) with its untrusted reader, the 256 cap, and removal of files whose note is gone; a fuzz target replacing the table's. Verify with `PersistedState` tests and a 2-minute fuzz run
 - [x] 9.2 `NoteReminderService` stores through reminder files; rename, move and delete of a note carry its file. Verify with the existing `NoteReminder*` tests passing unchanged in behaviour
 - [x] 9.3 A pulled reminder file re-arms the alarm, opens or closes the toast and updates the dot and rail count; the later-change-wins rule for a two-sided change. Verify with service tests for set-elsewhere, seen-elsewhere, snoozed-elsewhere and a two-sided change
-- [ ] 9.4 Extend the two-client QA flow: set on one and ring on the other with the first stopped; seen on one clears the other. Verify with the flow clean three times
-- [ ] 9.5 Update `note-reminders` docs, CHANGELOG and `active-work.md` (drop the "two processes each ring" follow-up), then full build, full `ctest`, clang `-Werror` and a lane turn (`tests`, `qa`, `asan`, `tsan`). Done when all are green on the phase's commit
+- [x] 9.4 Extend the two-client QA flow: set on one and ring on the other with the first stopped; seen on one clears the other. Verify with the flow clean three times
+- [x] 9.5 Update `note-reminders` docs, CHANGELOG and `active-work.md` (drop the "two processes each ring" follow-up), then full build, full `ctest`, clang `-Werror` and a lane turn (`tests`, `qa`, `asan`, `tsan`). Done when all are green on the phase's commit
 
 ## Workflow follow-up
 

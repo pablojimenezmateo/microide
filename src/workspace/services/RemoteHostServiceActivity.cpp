@@ -149,7 +149,7 @@ std::vector<plugin::PluginHost::SidebarItem> RemoteHostService::DockHostRows() c
   std::string_view state;
   for (const auto& [tree, entry] : projects_) {
     (void)tree;
-    if (!entry.closed && entry.host == host) {
+    if (entry.host == host) {
       state = remote::RemoteHostSession::StateName(entry.status.state);
       break;
     }
@@ -239,7 +239,7 @@ void RemoteHostService::BuildHostRows() {
     HostActivityInput input{.host = host, .collapsed = &host_view_.collapsed, .beside_other_hosts = hosts.size() > 1};
     for (const auto& [tree, entry] : projects_) {
       (void)tree;
-      if (entry.closed || entry.host != host) {
+      if (entry.host != host) {
         continue;
       }
       input.own_roots.push_back(entry.host_root);
@@ -302,13 +302,12 @@ std::filesystem::path RemoteHostService::HostTerminalProject(std::string_view ho
   const remote::ServerTerminal* terminal =
       status != last_status_.end() ? FindTerminal(status->second, handle) : nullptr;
   for (const auto& [tree, entry] : projects_) {
-    if (terminal != nullptr && !entry.closed && entry.host == host && entry.host_root == terminal->root) {
+    if (terminal != nullptr && entry.host == host && entry.host_root == terminal->root) {
       return tree;
     }
   }
   const auto active = projects_.find(active_root);
-  return active != projects_.end() && !active->second.closed && active->second.host == host ? active_root
-                                                                                             : std::filesystem::path();
+  return active != projects_.end() && active->second.host == host ? active_root : std::filesystem::path();
 }
 
 std::optional<RemoteHostService::RowCommand> RemoteHostService::HostRowOpenCommand(std::string_view id) const {

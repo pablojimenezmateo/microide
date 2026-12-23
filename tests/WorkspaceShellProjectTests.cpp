@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "project/FileWriteGate.h"
 #include "support/ProjectSearchWait.h"
 #include "support/ProjectReloadWait.h"
 #include "TestSupportSdl.h"
@@ -27,6 +28,8 @@
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "platform/FileIndexWatcher.h"
 
+#include <span>
+#include <atomic>
 #include <unistd.h>
 #include <algorithm>
 #include <array>
@@ -8984,6 +8987,62 @@ void TestWorkspaceShellReplaceAllKeepsAUtf8ByteOrderMark() {
   Expect(ReadFile(root / "plain.txt") == "a  there\n", "a file without one gains none");
 }
 
+class ChangesTheOtherFileGate final : public project::FileWriteGate {
+ public:
+  explicit ChangesTheOtherFileGate(std::vector<std::filesystem::path> files) : files_(std::move(files)) {}
+  std::atomic<int> attempted{0};
+
+  Result WriteText(const std::filesystem::path& path, std::string_view text, const project::WriteExpectation& expect,
+                   Signature signature) override {
+    if (attempted.load() == 0) {
+      for (const std::filesystem::path& file : files_) {
+        if (file != path) {
+          WriteFile(file, "needle, changed meanwhile\n");
+        }
+      }
+    }
+    Result result = project::LocalFileWriteGate().WriteText(path, text, expect, signature);
+    attempted.fetch_add(1);
+    return result;
+  }
+  TreeResult ApplyTreeOps(std::span<const TreeOp> ops) override {
+    return project::LocalFileWriteGate().ApplyTreeOps(ops);
+  }
+  void DisposeStaged(std::span<const std::filesystem::path> staged) override {
+    project::LocalFileWriteGate().DisposeStaged(staged);
+  }
+
+ private:
+  std::vector<std::filesystem::path> files_;
+};
+
+void TestWorkspaceShellReplaceAllLeavesAFileThatChangedMeanwhileAlone() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::vector<std::filesystem::path> files = {root / "a.txt", root / "b.txt"};
+  WriteFile(files[0], "a needle\n");
+  WriteFile(files[1], "b needle\n");
+  ChangesTheOtherFileGate gate(files);
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  Expect(WaitForFileIndexSize(shell, files.size(), std::chrono::milliseconds(1500)), "both files are indexed");
+  WorkspaceShellTestAccess::SetProjectWriteGate(shell, gate);
+  WorkspaceShellTestAccess::ShowSearchSidebar(shell, "needle", false);
+  Expect(WaitForProjectSearchCompletion(shell, std::chrono::milliseconds(2000)), "the search completes");
+
+  WorkspaceShellTestAccess::ReplaceAllProjectSearchMatches(shell);
+  Expect(WaitUntil([&gate] { return gate.attempted.load() == 2; }, std::chrono::seconds(10),
+                   std::chrono::milliseconds(5),
+                   [&shell] { WorkspaceShellTestAccess::ConsumeProjectSearchUpdates(shell); }),
+         "both files are attempted");
+
+  const auto holding = [&files](std::string_view text) {
+    return std::ranges::count_if(files, [text](const auto& file) { return ReadFile(file) == text; });
+  };
+  Expect(holding("needle, changed meanwhile\n") == 1, "the file that changed after it was read keeps its change");
+  Expect(holding("a \n") + holding("b \n") == 1, "and the other one is replaced");
+}
+
 void TestWorkspaceShellReplaceAllReadsOnlyMatchedFiles() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -9762,6 +9821,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellReplaceAllReplacesInADirtyOpenBuffer);
   AddTest(tests, "WorkspaceShell/AContentlessReopenedTabEditsNothing", TestWorkspaceShellAContentlessReopenedTabEditsNothing);
   AddTest(tests, "WorkspaceShell/ReplaceAllKeepsAUtf8ByteOrderMark", TestWorkspaceShellReplaceAllKeepsAUtf8ByteOrderMark);
+  AddTest(tests, "WorkspaceShell/ReplaceAllLeavesAFileThatChangedMeanwhileAlone",
+          TestWorkspaceShellReplaceAllLeavesAFileThatChangedMeanwhileAlone);
   AddTest(tests, "WorkspaceShell/ReplaceAllReadsOnlyMatchedFiles",
           TestWorkspaceShellReplaceAllReadsOnlyMatchedFiles);
   AddTest(tests, "WorkspaceShell/ReplaceAllFallsBackWhenResultsTruncated",

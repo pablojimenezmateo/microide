@@ -31,7 +31,7 @@
 namespace microide::project::remote {
 namespace {
 
-constexpr std::uint64_t kStateVersion = 5;
+constexpr std::uint64_t kStateVersion = 6;
 constexpr std::uint64_t kFirstVersionWithGeneration = 5;
 constexpr std::uint64_t kDeltaVersion = 1;
 constexpr std::size_t kMinLogBytesBeforeCompaction = 64 * 1024;
@@ -47,6 +47,7 @@ enum EntryFlag : std::uint8_t {
   kConflict = 1u << 4,
   kLocalOnly = 1u << 5,
   kRenamedFrom = 1u << 6,
+  kUnacknowledged = 1u << 7,
 };
 
 std::uint64_t ZigZag(std::int64_t value) {
@@ -104,6 +105,7 @@ void EncodeEntry(const MirrorStore::Entry& entry, std::string& body) {
   flags |= entry.conflict ? kConflict : 0;
   flags |= entry.local_only ? kLocalOnly : 0;
   flags |= entry.renamed_from.empty() ? 0 : kRenamedFrom;
+  flags |= entry.unacknowledged.empty() ? 0 : kUnacknowledged;
   body.push_back(static_cast<char>(flags));
   if (entry.has_remote) {
     body.push_back(static_cast<char>(entry.remote.kind));
@@ -126,6 +128,24 @@ void EncodeEntry(const MirrorStore::Entry& entry, std::string& body) {
   }
   if (!entry.renamed_from.empty()) {
     util::PutBytes(body, entry.renamed_from);
+  }
+  if (!entry.unacknowledged.empty()) {
+    util::PutVarint(body, entry.unacknowledged.size());
+    for (const util::ContentHash& sent : entry.unacknowledged) {
+      body.append(sent.raw());
+    }
+  }
+}
+
+void DecodeUnacknowledged(util::ByteReader& in, std::vector<util::ContentHash>& out) {
+  const std::uint64_t count = in.Varint();
+  if (count > MirrorStore::kMaxUnacknowledgedPushes) {
+    in.Fail();
+  }
+  for (std::uint64_t i = 0; i < count && !in.failed(); ++i) {
+    if (const auto sent = util::ContentHash::FromRaw(in.Raw(util::ContentHash::kBytes))) {
+      out.push_back(*sent);
+    }
   }
 }
 
@@ -168,6 +188,9 @@ bool DecodeEntry(util::ByteReader& in, std::uint64_t version, MirrorStore::Entry
     if (!IsSafeRelativePath(entry.renamed_from)) {
       in.Fail();
     }
+  }
+  if ((flags & kUnacknowledged) != 0) {
+    DecodeUnacknowledged(in, entry.unacknowledged);
   }
   return !in.failed();
 }
@@ -531,6 +554,9 @@ std::optional<MirrorStore::Contents> MirrorStore::LoadRecorded(std::string* erro
   }
   contents.base_bytes = body.size();
   ReplayStateLog(contents);
+  if (version < kStateVersion) {
+    contents.log_restart = true;
+  }
   EncodeTreeOps(contents.pending_tree_ops, contents.saved_tree_ops);
   const auto journal = persistence::PersistedRecordReader::ReadFile(journal_path());
   if (journal.has_value()) {

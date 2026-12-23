@@ -1,3 +1,4 @@
+#include "util/InvokeIfSet.h"
 #include "TestRunner.h"
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
@@ -89,6 +90,7 @@ struct ServiceFixture {
   std::vector<std::pair<std::filesystem::path, std::string>> unsaved_texts;
   bool unsaved_writes_succeed = true;
   std::function<void(const std::filesystem::path&)> before_read;
+  std::function<void()> after_keeping;
   workspace::NotesTreeState tree;
   std::optional<std::filesystem::path> open_note;
   bool note_still_open = true;
@@ -243,6 +245,14 @@ struct ServiceFixture {
         before_read(note);
       }
       return read(note, text);
+    };
+    io.keep_version = [this, keep = io.keep_version](const std::filesystem::path& notes_root,
+                                                     std::string_view relative, std::string_view text,
+                                                     std::chrono::system_clock::time_point replaced) {
+      record.NoteIo();
+      const bool kept = keep(notes_root, relative, text, replaced);
+      util::InvokeIfSet(after_keeping);
+      return kept;
     };
     return io;
   }
@@ -778,6 +788,26 @@ void TestAKeptVersionRestoresAsACopyOrReplacesTheNoteKeepingItsText() {
   Expect(ReadFile(plan) == "before\n" && !fixture.record.notifications.empty() &&
              fixture.record.notifications.back().starts_with("There is no kept version"),
          "a path that is no kept version restores nothing and says so");
+}
+
+void TestARestoreLeavesANoteThatChangedMeanwhileAlone() {
+  ServiceFixture fixture;
+  const std::filesystem::path root = notes::NotesRoot();
+  const std::filesystem::path plan = NotesFolder("General") / "plan.md";
+  WriteFile(plan, "now\n");
+  const std::chrono::system_clock::time_point earlier{std::chrono::seconds{1'700'000'000}};
+  Expect(notes::KeepVersion(root, "General/plan.md", "before\n", earlier),
+         "the note has a kept version");
+  const std::filesystem::path version = notes::ListVersions(root, "General/plan.md").front().file;
+  (void)fixture.SettledRows();
+  fixture.after_keeping = [&plan] { WriteFile(plan, "synced meanwhile\n"); };
+
+  fixture.Service().Versions().RestoreFrom(version, workspace::NoteVersions::Restore::Replace);
+  fixture.Settle();
+  Expect(ReadFile(plan) == "synced meanwhile\n", "text that is in no kept version is not replaced: " + ReadFile(plan));
+  Expect(fixture.record.reloaded.empty() && !fixture.record.notifications.empty() &&
+             fixture.record.notifications.back().find("changed on disk") != std::string::npos,
+         "and a notice says why the restore did not happen");
 }
 
 void TestAMoveOntoATakenNameIsRefused() {
@@ -2089,6 +2119,8 @@ void RegisterNotesServiceTests(std::vector<TestCase>& tests) {
       {"NotesService/DeleteWritesTheOpenTabsTextBeforeTheTrash", TestDeleteWritesTheOpenTabsTextBeforeTheTrash},
       {"NotesService/ANoteWhoseTextCannotBeWrittenIsNotTrashed", TestANoteWhoseTextCannotBeWrittenIsNotTrashed},
       {"NotesService/AFolderWithAnUnwritableOpenNoteIsNotTrashed", TestAFolderWithAnUnwritableOpenNoteIsNotTrashed},
+      {"NotesService/ARestoreLeavesANoteThatChangedMeanwhileAlone",
+       TestARestoreLeavesANoteThatChangedMeanwhileAlone},
       {"NotesService/DeletingAnEmptyFolderActsAtOnce", TestDeletingAnEmptyFolderActsAtOnce},
       {"NotesService/MovingANoteKeepsItsTextAndItsAttachment", TestMovingANoteKeepsItsTextAndItsAttachment},
       {"NotesService/AMoveOntoATakenNameIsRefused", TestAMoveOntoATakenNameIsRefused},

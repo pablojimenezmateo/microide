@@ -267,7 +267,7 @@ void WorkspaceShell::BeginExternalChangeConfirm(const std::filesystem::path& nor
             }
             ApplyExternalChangeConfirm(normalized_path, completion.ok(), *digest, read_signature);
           },
-      .max_bytes = editor::TextViewport::kMaxConfirmBytes,
+      .max_bytes = util::FileSignature::kMaxConfirmBytes,
   });
 }
 

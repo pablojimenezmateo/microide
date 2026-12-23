@@ -82,7 +82,7 @@ void NoteVersions::RestoreFrom(const std::filesystem::path& version, Restore how
   }
   const std::filesystem::path root = notes::NotesRoot();
   const std::string relative = note->lexically_relative(root).generic_string();
-  Dispatch([this, how, root, relative, version, note = *note]() -> std::function<void()> {
+  Dispatch([this, how, root, relative, version, note = *note, keep_version = inputs_.keep_version]() -> std::function<void()> {
     const std::string name = note.stem().string();
     const auto failed = [this](std::string message) {
       return [this, message = std::move(message)]() {
@@ -98,8 +98,7 @@ void NoteVersions::RestoreFrom(const std::filesystem::path& version, Restore how
       std::error_code error;
       for (int attempt = 1; attempt <= kMaxRestoredCopies; ++attempt) {
         const std::filesystem::path copy = notes::NotePath(note.parent_path(), notes::RestoredCopyName(name, attempt));
-        const project::FileWriteGate::Result written =
-            gate.WriteText(copy, *text, project::FileWriteGate::Signature::Skip, util::WriteTarget::CreateNew);
+        const project::FileWriteGate::Result written = gate.WriteText(copy, *text, project::WriteExpectation::NoFile());
         if (written.ok) {
           return [this, note, copy]() { util::InvokeIfSet(inputs_.restored_copy, note, copy); };
         }
@@ -110,11 +109,14 @@ void NoteVersions::RestoreFrom(const std::filesystem::path& version, Restore how
       }
       return failed("Could not restore a copy of " + QuotedNoteName(name) + ": " + util::DescribeWriteError(error));
     }
+    const util::FileSignature read_as = util::StatFileSignature(note);
     const std::optional<std::string> current = util::ReadTextFile(note);
-    if (!current.has_value() || !notes::KeepVersion(root, relative, *current, std::chrono::system_clock::now())) {
+    if (!current.has_value() || !keep_version(root, relative, *current, std::chrono::system_clock::now())) {
       return failed("Did not replace " + QuotedNoteName(name) + ": its current text could not be kept in Note History");
     }
-    if (const project::FileWriteGate::Result written = gate.WriteText(note, *text); !written.ok) {
+    const project::FileWriteGate::Result written =
+        gate.WriteText(note, *text, project::WriteExpectation::Seen({read_as}));
+    if (!written.ok) {
       return failed("Could not replace " + QuotedNoteName(name) + ": " + util::DescribeWriteError(written.error));
     }
     return [this, note]() { util::InvokeIfSet(inputs_.replaced, note); };

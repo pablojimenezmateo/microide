@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <future>
 #include <thread>
 #include <utility>
 
 #include "platform/ProcessLauncher.h"
+#include "project/remote/MirrorLock.h"
 #include "project/remote/RemoteServerClient.h"
 #include "platform/AppDirectories.h"
 #include "platform/RuntimePaths.h"
@@ -83,8 +85,9 @@ RemoteHostService::RemoteHostService(Operations operations) : operations_(std::m
 
 RemoteHostService::~RemoteHostService() {
   work_.Shutdown();
+  closer_.Join();
   for (const auto& [root, project] : projects_) {
-    local_project_write_gate_.Unregister(project.project->tree());
+    local_project_write_gate_.Unregister(project.project->tree())();
   }
   projects_.clear();
 }
@@ -94,7 +97,7 @@ remote::RemoteHostSession::Config RemoteHostService::SessionConfig(
   const auto setting = [&](std::string_view name) {
     return operations_.setting ? operations_.setting(name) : std::optional<std::string>();
   };
-  remote::RemoteHostSession::Config config;
+  remote::RemoteHostSession::Config config = session_defaults_;
   config.target = target;
   std::shared_ptr<remote::HostPortForwards>& forwards = forwards_[target.Display()];
   if (forwards == nullptr) {
@@ -194,6 +197,7 @@ RemoteHostService::Project* RemoteHostService::OpenProject(const remote::RemoteH
     config.engine.max_file_bytes = std::min(static_cast<std::uint64_t>(*max_mib) << 20,
                                             remote::RemoteWorkspace::kMaxStreamedObjectBytes);
   }
+  config.predecessor = closer_.HandoverOf(tree);
   config.git_status_changed = [this, tree]() {
     mailbox_.PostLatest("remote-git:" + tree.string(), [this, tree]() {
       util::InvokeIfSet(operations_.git_status_pushed, tree);
@@ -211,6 +215,7 @@ RemoteHostService::Project* RemoteHostService::OpenProject(const remote::RemoteH
     projects_.erase(tree);
     return nullptr;
   }
+  closer_.Reopened(tree);
   if (project::FileWriteGate* gate = raw->locality().write_gate; gate != nullptr) {
     local_project_write_gate_.Register(raw->tree(), *gate);
   }
@@ -238,8 +243,6 @@ std::optional<project::ProjectLocality> RemoteHostService::LocalityFor(const pro
   }
   const std::filesystem::path root = id.IoRoot();
   if (const auto existing = projects_.find(root); existing != projects_.end()) {
-    existing->second.closed = false;
-    ++open_generation_;
     existing->second.project->session().Connect();
     PostApplyProject(root);
     return RoutedLocality(*existing->second.project);
@@ -282,6 +285,15 @@ std::string RemoveMirrorKey(const std::filesystem::path& root) { return "remote.
 std::string RemoveMirrorFromDisk(const std::filesystem::path& root, bool discard_unsent, const std::string& host) {
   remote::MirrorStore store(root.parent_path(), root.filename().string());
   std::string open_error;
+  remote::MirrorLock lock(store.meta());
+  switch (lock.Take(&open_error)) {
+    case remote::MirrorLock::Result::Held:
+      break;
+    case remote::MirrorLock::Result::HeldElsewhere:
+      return std::string(remote::RemoteProject::kOpenInAnotherWindow);
+    case remote::MirrorLock::Result::Failed:
+      return open_error;
+  }
   if (!store.Open(&open_error) && !discard_unsent) {
     return "cannot read its state (" + open_error + "), so what it holds that " + host +
            " does not is unknown; add `discard` to remove it anyway";
@@ -315,9 +327,6 @@ void RemoteHostService::ApplyProject(const std::filesystem::path& tree) {
     return;
   }
   Project& entry = it->second;
-  if (entry.closed) {
-    return;
-  }
   remote::RemoteProject& project = *entry.project;
   const remote::RemoteHostSession::Status status = project.session().status();
   const remote::MirrorSyncEngine::Status sync = project.engine().status();
@@ -478,8 +487,7 @@ void RemoteHostService::PublishHostChanges(const std::filesystem::path& tree, Pr
 }
 
 bool RemoteHostService::IsRemoteProject(const std::filesystem::path& root) const {
-  const auto it = projects_.find(root);
-  return it != projects_.end() && !it->second.closed;
+  return projects_.contains(root);
 }
 
 bool RemoteHostService::RemoveMirror(const std::filesystem::path& root, bool discard_unsent,
@@ -493,18 +501,9 @@ bool RemoteHostService::RemoveMirror(const std::filesystem::path& root, bool dis
     *error = "the mirror of " + record->host + ":" + record->host_root + " is already being removed";
     return false;
   }
-  const auto it = projects_.find(root);
-  if (it != projects_.end() && !it->second.closed) {
+  if (projects_.contains(root)) {
     *error = "close the project first; its mirror is removed once it is closed";
     return false;
-  }
-  if (it != projects_.end()) {
-    if (operations_.dismiss_notification) {
-      operations_.dismiss_notification("remote.project." + root.string());
-    }
-    local_project_write_gate_.Unregister(it->second.project->tree());
-    launchers_of_removed_mirrors_.push_back(it->second.project->launcher());
-    projects_.erase(it);
   }
   removing_.insert(root);
   ++open_generation_;
@@ -516,7 +515,8 @@ bool RemoteHostService::RemoveMirror(const std::filesystem::path& root, bool dis
         .message = "Removing the mirror of " + where + "\xe2\x80\xa6",
     });
   }
-  work_.Post([this, root, discard_unsent, record = *record, where]() {
+  work_.Post([this, root, discard_unsent, record = *record, where, closed = closer_.HandoverOf(root)]() {
+    closed.AwaitRelease();
     std::string refusal = RemoveMirrorFromDisk(root, discard_unsent, record.host);
     mailbox_.Post([this, root, record, where, refusal = std::move(refusal)]() {
       removing_.erase(root);
@@ -542,7 +542,7 @@ bool RemoteHostService::RemoveMirror(const std::filesystem::path& root, bool dis
 bool RemoteHostService::UploadDroppedFile(const std::filesystem::path& root, const terminal::HostIdentity& terminal,
                                           const std::filesystem::path& local_path) {
   const auto it = projects_.find(root);
-  if (it == projects_.end() || it->second.closed || terminal.empty()) {
+  if (it == projects_.end() || terminal.empty()) {
     return false;
   }
   const std::string host = it->second.host;
@@ -595,7 +595,7 @@ bool RemoteHostService::UploadDroppedFile(const std::filesystem::path& root, con
 std::optional<RemoteHostService::ProjectSnapshot> RemoteHostService::SnapshotOf(
     const std::filesystem::path& root) const {
   const auto it = projects_.find(root);
-  if (it == projects_.end() || it->second.closed) {
+  if (it == projects_.end()) {
     return std::nullopt;
   }
   const remote::RemoteProjectRecord record = it->second.project->record();
@@ -863,8 +863,7 @@ bool RemoteHostService::RoamingEnabled() const {
 void RemoteHostService::SessionSaved(const std::filesystem::path& root,
                                      const PersistedProjectSessionState& session) {
   const auto it = projects_.find(root);
-  if (it == projects_.end() || it->second.closed || it->second.status.state != State::Ready ||
-      !RoamingEnabled()) {
+  if (it == projects_.end() || it->second.status.state != State::Ready || !RoamingEnabled()) {
     return;
   }
   Project& entry = it->second;
@@ -887,7 +886,7 @@ void RemoteHostService::SessionSaved(const std::filesystem::path& root,
 
 void RemoteHostService::LeaveSessions() {
   for (auto& [root, entry] : projects_) {
-    if (entry.closed || entry.status.state != State::Ready) {
+    if (entry.status.state != State::Ready) {
       continue;
     }
     if (entry.roaming_pending.has_value() &&
@@ -901,7 +900,7 @@ void RemoteHostService::LeaveSessions() {
 }
 
 void RemoteHostService::ReviewChanged(const std::filesystem::path& root) {
-  if (const auto it = projects_.find(root); it != projects_.end() && !it->second.closed) {
+  if (const auto it = projects_.find(root); it != projects_.end()) {
     it->second.review_changed = true;
   }
 }
@@ -934,7 +933,7 @@ void RemoteHostService::LeaveReview(const std::filesystem::path& root, Project& 
 
 void RemoteHostService::OnRoamingReview(const std::filesystem::path& tree, const std::optional<std::string>& text) {
   const auto it = projects_.find(tree);
-  if (it == projects_.end() || it->second.closed) {
+  if (it == projects_.end()) {
     return;
   }
   Project& entry = it->second;
@@ -992,7 +991,7 @@ void RemoteHostService::CheckRoamingSession(const std::filesystem::path& tree, P
 void RemoteHostService::OnRoamingSession(const std::filesystem::path& tree, const std::string& text) {
   const auto it = projects_.find(tree);
   std::optional<RoamingSession> roaming = DecodeRoamingSession(text);
-  if (it == projects_.end() || it->second.closed || !roaming.has_value() || roaming->empty()) {
+  if (it == projects_.end() || !roaming.has_value() || roaming->empty()) {
     return;
   }
   Project& entry = it->second;
@@ -1039,7 +1038,7 @@ bool RemoteHostService::OpenOfferedSession(const std::filesystem::path& root) {
     return false;
   }
   Project& entry = it->second;
-  if (entry.closed || !entry.roaming_offer.has_value()) {
+  if (!entry.roaming_offer.has_value()) {
     return false;
   }
   const RoamingSession offer = std::move(*entry.roaming_offer);
@@ -1066,7 +1065,7 @@ bool RemoteHostService::OpenOfferedSession(const std::filesystem::path& root) {
 
 bool RemoteHostService::ApplyHeldDeletes(const std::filesystem::path& root) {
   const auto it = projects_.find(root);
-  if (it == projects_.end() || it->second.closed || it->second.project->engine().status().held_deletes == 0) {
+  if (it == projects_.end() || it->second.project->engine().status().held_deletes == 0) {
     return false;
   }
   it->second.project->engine().ApproveHeldDeletes();
@@ -1537,13 +1536,14 @@ void RemoteHostService::ProjectClosed(const std::filesystem::path& root) {
   if (it == projects_.end()) {
     return;
   }
-  it->second.closed = true;
+  std::unique_ptr<remote::RemoteProject> closed = std::move(it->second.project);
+  projects_.erase(it);
   ++open_generation_;
   std::erase_if(terminal_edits_, [&](const TerminalEdit& edit) { return edit.root == root; });
-  it->second.project->session().Disconnect();
-  it->second.announced_sync = false;
-  it->second.status = remote::RemoteHostSession::Status{};
-  it->second.unclaimed_terminals.clear();
+  project::remote::MirrorRoutingWriteGate::AwaitWriters await_writers =
+      local_project_write_gate_.Unregister(closed->tree());
+  launchers_of_closed_projects_.push_back(closed->launcher());
+  work_.Post(closer_.Close(std::move(closed), std::move(await_writers)));
   UpdateActivitySubscription();
   if (host_view_.visible) {
     BuildHostRows();
@@ -1565,8 +1565,7 @@ namespace {
 
 template <typename Entry>
 bool AwaitsSignInOn(const Entry& project, std::string_view host) {
-  return !project.closed && project.status.state == State::NeedsAuth &&
-         (host.empty() || project.host == host);
+  return project.status.state == State::NeedsAuth && (host.empty() || project.host == host);
 }
 
 }
@@ -1591,7 +1590,7 @@ bool RemoteHostService::Reconnect(std::string_view host) {
   bool found = operations_.reconnect_notes && operations_.reconnect_notes(host);
   for (auto& [tree, project] : projects_) {
     (void)tree;
-    if (!project.closed && project.host == host) {
+    if (project.host == host) {
       project.auth_terminal_opened = false;
       project.project->session().Connect();
       found = true;
@@ -1603,26 +1602,29 @@ bool RemoteHostService::Reconnect(std::string_view host) {
 void RemoteHostService::Disconnect(std::string_view host, std::string_view reason) {
   for (auto& [tree, project] : projects_) {
     (void)tree;
-    if (!project.closed && (host.empty() || project.host == host)) {
+    if (host.empty() || project.host == host) {
       project.project->session().Disconnect(std::string(reason));
     }
   }
 }
 
 void RemoteHostService::PersistMirrors() {
+  const auto deadline = std::chrono::steady_clock::now() + quit_budget_;
+  std::vector<std::future<void>> saves;
   for (auto& [tree, project] : projects_) {
     (void)tree;
-    project.project->engine().PersistNow();
+    saves.push_back(project.project->engine().PersistNow());
   }
+  for (const std::future<void>& save : saves) {
+    (void)save.wait_until(deadline);
+  }
+  closer_.AwaitReleases(deadline);
 }
 
 std::string RemoteHostService::SoleHost() const {
   std::string_view sole;
   for (const auto& [tree, project] : projects_) {
     (void)tree;
-    if (project.closed) {
-      continue;
-    }
     if (!sole.empty() && sole != project.host) {
       return {};
     }
@@ -1632,8 +1634,7 @@ std::string RemoteHostService::SoleHost() const {
 }
 
 bool RemoteHostService::HasOpenProject() const {
-  return std::any_of(projects_.begin(), projects_.end(),
-                     [](const auto& entry) { return !entry.second.closed; });
+  return !projects_.empty();
 }
 
 bool RemoteHostService::HasForwardedPort() const {
@@ -1665,7 +1666,7 @@ std::vector<std::string> RemoteHostService::OpenHosts() const {
   std::vector<std::string> hosts;
   for (const auto& [tree, project] : projects_) {
     (void)tree;
-    if (!project.closed && std::find(hosts.begin(), hosts.end(), project.host) == hosts.end()) {
+    if (std::find(hosts.begin(), hosts.end(), project.host) == hosts.end()) {
       hosts.push_back(project.host);
     }
   }
@@ -1840,7 +1841,7 @@ bool RemoteHostService::OpenHostLocalUrl(const platform::ProcessLauncher& launch
 
 bool RemoteHostService::HasOpenProject(std::string_view host, std::string_view host_root) const {
   return std::any_of(projects_.begin(), projects_.end(), [&](const auto& item) {
-    return !item.second.closed && item.second.host == host && item.second.host_root == host_root;
+    return item.second.host == host && item.second.host_root == host_root;
   });
 }
 
@@ -1983,7 +1984,7 @@ void RemoteHostService::ForwardAutomatically(const std::string& host, PortWatch&
 void RemoteHostService::WaitForBanner(const std::string& host, PortWatch& watch, std::uint16_t port) {
   if (watch.unprinted.empty() && operations_.new_terminal_lines) {
     for (const auto& [tree, entry] : projects_) {
-      if (!entry.closed && entry.host == host) {
+      if (entry.host == host) {
         operations_.new_terminal_lines(tree, true, banner_line_, [](std::string_view) {});
       }
     }
@@ -1998,7 +1999,7 @@ bool RemoteHostService::WaitsForItsBanner(std::string_view host, std::uint16_t p
 
 void RemoteHostService::NoteProjectTerminalOutput(const std::filesystem::path& tree) {
   const auto project = projects_.find(tree);
-  if (project == projects_.end() || project->second.closed) {
+  if (project == projects_.end()) {
     return;
   }
   const auto watched = port_watches_.find(project->second.host);
@@ -2051,7 +2052,7 @@ std::string RemoteHostService::ProjectPrintingPort(std::string_view host, std::u
     return {};
   }
   for (const auto& [tree, entry] : projects_) {
-    if (entry.closed || entry.host != host) {
+    if (entry.host != host) {
       continue;
     }
     bool printed = false;
@@ -2101,7 +2102,7 @@ bool RemoteHostService::StopForward(std::string_view host, std::uint16_t port, b
 const remote::RemoteHostSession* RemoteHostService::SessionFor(std::string_view host) const {
   for (const auto& [tree, project] : projects_) {
     (void)tree;
-    if (!project.closed && project.host == host) {
+    if (project.host == host) {
       return &project.project->session();
     }
   }
@@ -2219,7 +2220,7 @@ std::string RemoteHostService::PendingTerminalLine(const std::filesystem::path& 
 
 void RemoteHostService::ListTerminalsOfAConnectedProject(const std::filesystem::path& root) {
   const auto it = projects_.find(root);
-  if (it != projects_.end() && !it->second.closed && it->second.status.state == State::Ready) {
+  if (it != projects_.end() && it->second.status.state == State::Ready) {
     ListHostTerminals(root, it->second);
   }
 }
@@ -2241,7 +2242,7 @@ void RemoteHostService::ListHostTerminals(const std::filesystem::path& tree, Pro
 void RemoteHostService::OnHostTerminals(const std::filesystem::path& tree, const std::string& hello_epoch,
                                         const std::optional<remote::ServerStatus>& status) {
   const auto it = projects_.find(tree);
-  if (it == projects_.end() || it->second.closed) {
+  if (it == projects_.end()) {
     return;
   }
   Project& entry = it->second;
@@ -2428,7 +2429,7 @@ std::string RemoteHostService::StatusText() const {
             std::to_string(sync.dirty) + " to push, " + std::to_string(sync.conflicts) +
             " conflicts), mirror " + HomeAbbreviatedPath(tree, home != nullptr ? home : "");
     AppendForwards(text, entry.project->session());
-    if (!entry.closed && !entry.unclaimed_terminals.empty()) {
+    if (!entry.unclaimed_terminals.empty()) {
       text += "; " + std::to_string(entry.unclaimed_terminals.size()) + " host terminal" +
               (entry.unclaimed_terminals.size() == 1 ? "" : "s") + " with no tab:";
       for (const remote::ServerTerminal& terminal : entry.unclaimed_terminals) {
@@ -2532,22 +2533,20 @@ void RemoteHostService::PublishStatusSegment() {
   std::string tooltip;
   for (const auto& [tree, entry] : projects_) {
     (void)tree;
-    if (!entry.closed) {
-      const remote::RemoteProjectRecord record = entry.project->record();
-      connections.emplace_back(record.host, entry.status.state);
-      const remote::MirrorSyncEngine::Status sync = entry.project->engine().status();
-      if (sync.syncing && !sync.synced_once) {
-        first_sync = true;
-        sync_files += sync.files;
-        sync_absent += sync.absent;
-      }
-      unsent += sync.dirty;
-      blocked += sync.blocked;
-      tooltip += record.host + ":" + record.host_root +
-                 (sync.dirty == 0 ? std::string() : " · " + std::to_string(sync.dirty) + " to push") +
-                 (sync.blocked == 0 ? std::string() : " · " + std::to_string(sync.blocked) + " refused by the host") +
-                 "\n";
+    const remote::RemoteProjectRecord record = entry.project->record();
+    connections.emplace_back(record.host, entry.status.state);
+    const remote::MirrorSyncEngine::Status sync = entry.project->engine().status();
+    if (sync.syncing && !sync.synced_once) {
+      first_sync = true;
+      sync_files += sync.files;
+      sync_absent += sync.absent;
     }
+    unsent += sync.dirty;
+    blocked += sync.blocked;
+    tooltip += record.host + ":" + record.host_root +
+               (sync.dirty == 0 ? std::string() : " · " + std::to_string(sync.dirty) + " to push") +
+               (sync.blocked == 0 ? std::string() : " · " + std::to_string(sync.blocked) + " refused by the host") +
+               "\n";
   }
   if (connections.empty()) {
     operations_.set_status_segment(StatusBarSegmentValue{});

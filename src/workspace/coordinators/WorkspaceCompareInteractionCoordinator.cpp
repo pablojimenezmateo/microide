@@ -722,7 +722,7 @@ void CompareInteractionCoordinator::MarkMergeResolved() {
 
     const auto restore_working_file = [&]() {
       if (backup.has_value()) {
-        (void)state_.write_gate().WriteText(merge_tab->output_path, *backup);
+        (void)state_.write_gate().WriteText(merge_tab->output_path, *backup, project::WriteExpectation::Anything());
       }
       merge_tab->result_viewport.SetDirty(prior_dirty);
       merge_tab->disk_result_tick = prior_disk_tick;

@@ -1,8 +1,12 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
+#include <memory>
+#include <mutex>
 #include <shared_mutex>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "project/FileWriteGate.h"
@@ -12,11 +16,12 @@ namespace microide::project::remote {
 class MirrorRoutingWriteGate final : public FileWriteGate {
  public:
   void Register(const std::filesystem::path& tree, FileWriteGate& gate);
-  void Unregister(const std::filesystem::path& tree);
+  using AwaitWriters = std::function<void()>;
+  [[nodiscard]] AwaitWriters Unregister(const std::filesystem::path& tree);
 
   [[nodiscard]] Result WriteText(const std::filesystem::path& path, std::string_view text,
-                                 Signature signature = Signature::Skip,
-                                 util::WriteTarget target = util::WriteTarget::Replace) override;
+                                 const WriteExpectation& expect,
+                                 Signature signature = Signature::Skip) override;
   [[nodiscard]] TreeResult ApplyTreeOps(std::span<const TreeOp> ops) override;
   void DisposeStaged(std::span<const std::filesystem::path> staged) override;
   [[nodiscard]] bool IsReadOnly(const std::filesystem::path& path) const override;
@@ -24,13 +29,17 @@ class MirrorRoutingWriteGate final : public FileWriteGate {
 
  private:
   struct Mirror {
-    std::filesystem::path tree;
-    FileWriteGate* gate = nullptr;
+    explicit Mirror(std::filesystem::path root, FileWriteGate& writes) : tree(std::move(root)), gate(&writes) {}
+    const std::filesystem::path tree;
+    std::shared_mutex in_use;
+    FileWriteGate* gate;
   };
-  FileWriteGate& GateForLocked(const std::filesystem::path& path) const;
+  std::shared_ptr<Mirror> MirrorOf(const std::filesystem::path& path) const;
+  template <typename Use>
+  auto WithGateFor(const std::filesystem::path& path, const Use& use) const;
 
-  mutable std::shared_mutex mutex_;
-  std::vector<Mirror> mirrors_;
+  mutable std::mutex mutex_;
+  std::vector<std::shared_ptr<Mirror>> mirrors_;
 };
 
 }

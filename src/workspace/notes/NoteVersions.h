@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -26,6 +27,9 @@ class NoteVersions {
   };
   enum class Restore : std::uint8_t { AsCopy, Replace };
   struct Inputs {
+    std::function<bool(const std::filesystem::path& notes_root, std::string_view relative, std::string_view text,
+                       std::chrono::system_clock::time_point replaced)>
+        keep_version;
     std::function<void(NotificationService::Tone tone, std::string message)> notify;
     std::function<void(const std::filesystem::path& note, const std::filesystem::path& copy)> restored_copy;
     std::function<void(const std::filesystem::path& note)> replaced;

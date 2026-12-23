@@ -70,8 +70,8 @@ std::optional<std::string> MirrorWriteGate::UnsyncableTarget(const std::filesyst
 }
 
 FileWriteGate::Result MirrorWriteGate::WriteText(const std::filesystem::path& path,
-                                                 std::string_view text, Signature signature,
-                                                 util::WriteTarget target) {
+                                                 std::string_view text, const WriteExpectation& expect,
+                                                 Signature signature) {
   if (UnsyncableTarget(path).has_value()) {
     Result refused;
     refused.error = std::make_error_code(std::errc::invalid_argument);
@@ -79,13 +79,13 @@ FileWriteGate::Result MirrorWriteGate::WriteText(const std::filesystem::path& pa
   }
   const std::optional<std::string> relative = MirrorRelative(path);
   if (!relative.has_value()) {
-    return LocalFileWriteGate().WriteText(path, text, signature, target);
+    return LocalFileWriteGate().WriteText(path, text, expect, signature);
   }
   const std::optional<std::string> written = RealTreeRelative(store_.tree(), path);
   Result result;
   {
     std::lock_guard path_lock(store_.PathLock(written.value_or(*relative)));
-    result = WriteTextLocally(path, text, signature, target, store_.staging());
+    result = WriteTextLocally(path, text, expect, signature, store_.staging());
   }
   if (result.ok && written.has_value()) {
     if (wrote_) {

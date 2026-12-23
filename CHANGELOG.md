@@ -342,6 +342,14 @@ project (see [README](README.md)); versions track meaningful shipped work.
   a suggestion with several carets and then undoing it restored only the first
   one, and deletions that met other edits of the same step could come back in
   the wrong place.
+
+- **A save no longer replaces a change that arrived while it was being
+  written.** In a remote project, a change made on the host could reach your
+  copy just after a save had checked the file and before it was written. The
+  save then replaced it, on the host too, without a word. It is now refused,
+  with the "changed on disk" banner, and your text stays in the editor. A
+  replace across the project and a restored note version leave such a file
+  alone too, and say so.
 - **A settings file that cannot be read is no longer replaced by defaults.**
   microide used to start with defaults and then save them over the file, so
   every setting was lost. The same happened to a project's settings, tabs and
@@ -759,6 +767,11 @@ Quick Open; and a rail badge that no longer covers its icon.
   a remote project as a project of its own, by dropping it on the window for
   example, opened this machine's cached copy as a local project: its terminals
   and git commands ran here and nothing they did reached the host.
+
+- **A remote project opens in one window at a time.** Two windows on the same
+  remote project overwrote each other's record of what had synced. The second
+  is now refused and says the project is open in another microide window;
+  closing the project or the window there, or a crash, frees it.
 
 - **Two leftovers no longer stay on screen.** With several cursors, one that
   moved from the end of a wrapped row to the start of the next left its old

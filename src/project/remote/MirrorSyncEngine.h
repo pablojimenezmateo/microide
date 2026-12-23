@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <deque>
 #include <map>
 #include <memory>
@@ -23,6 +24,7 @@
 #include "project/remote/HostChangeList.h"
 #include "project/remote/HostUnreadablePaths.h"
 #include "project/remote/MirrorObjects.h"
+#include "project/remote/MirrorLock.h"
 #include "project/remote/MirrorStore.h"
 #include "project/remote/RemoteWorkspace.h"
 #include "util/SerialWorkQueue.h"
@@ -118,7 +120,7 @@ class MirrorSyncEngine {
   MirrorSyncEngine(const MirrorSyncEngine&) = delete;
   MirrorSyncEngine& operator=(const MirrorSyncEngine&) = delete;
 
-  void LoadStore();
+  void LoadStore(MirrorHandover previous = {});
   bool loading() const { return loading_.load(std::memory_order_acquire); }
   void RequestSync();
   void RescanLocalAndSync();
@@ -173,7 +175,7 @@ class MirrorSyncEngine {
   static constexpr std::chrono::milliseconds kPendingInterval{500};
   void Flush();
   bool FlushFor(std::chrono::milliseconds limit);
-  void PersistNow();
+  [[nodiscard]] std::future<void> PersistNow();
 
  private:
   struct PullItem {

@@ -3,6 +3,7 @@
 #include <deque>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -103,6 +104,16 @@ class TextViewport {
   [[nodiscard]] bool Save(project::FileWriteGate& gate, std::error_code* error = nullptr,
                           SaveTransforms transforms = SaveTransforms::Apply);
 
+  class LastOwnWrite {
+   public:
+    void Note(const std::filesystem::path& path, const util::FileSignature& signature);
+    [[nodiscard]] std::optional<util::FileSignature> To(const std::filesystem::path& path) const;
+
+   private:
+    mutable std::mutex mutex_;
+    std::filesystem::path path_;
+    util::FileSignature signature_;
+  };
   struct PreparedSave {
     const void* document = nullptr;
     std::uint64_t load_generation = 0;
@@ -113,12 +124,13 @@ class TextViewport {
     bool utf8_bom = false;
     bool trim_trailing_whitespace = false;
     bool ensure_final_newline = false;
-    util::WriteTarget target = util::WriteTarget::Replace;
     std::uint64_t content_revision = 0;
     TextViewportUndoHistory::SavePoint save_point;
     bool dirty = false;
     util::FileSignature disk_signature;
+    std::shared_ptr<LastOwnWrite> own_write;
   };
+  [[nodiscard]] static project::WriteExpectation ExpectationOf(const PreparedSave& prepared);
   struct WrittenSave {
     project::FileWriteGate::Result result;
     std::optional<std::vector<std::string>> normalized;
@@ -278,7 +290,6 @@ class TextViewport {
     return conflict == DiskConflict::Changed || conflict == DiskConflict::StatError;
   }
   bool DiskContentUnchanged(const util::FileSignature& current) const;
-  static constexpr std::uintmax_t kMaxConfirmBytes = 8u << 20;
   bool CouldConfirmDiskContent(const util::FileSignature& current) const;
   bool ConfirmDiskContentUnchanged(const util::FileSignature& current,
                                    std::uint64_t disk_content_hash) const;
@@ -553,6 +564,7 @@ class TextViewport {
     std::uint64_t content_revision = NextDocumentRevisionBase();
     std::uint64_t load_generation = 0;
     std::uint32_t saves_in_flight = 0;
+    std::shared_ptr<LastOwnWrite> own_write = std::make_shared<LastOwnWrite>();
     bool last_write_failed = false;
     std::uint64_t head_content_revision = 0;
     std::uint64_t syntax_revision = 0;

@@ -984,7 +984,13 @@ void TestTextViewportDetectsDiskConflict() {
   Expect(viewport.DetectDiskConflict() == DiskConflict::Changed,
          "an external rewrite should be detected as a disk conflict");
 
-  Expect(viewport.Save(microide::project::LocalFileWriteGate()), "Save should succeed");
+  std::error_code why;
+  Expect(!viewport.Save(microide::project::LocalFileWriteGate(), &why) &&
+             why == microide::project::ChangedUnseenError() && ReadFile(path) == "one\ntwo\nthree\n",
+         "a save does not replace it");
+
+  viewport.AdoptDiskSignature(microide::util::StatFileSignature(path));
+  Expect(viewport.Save(microide::project::LocalFileWriteGate()), "Save should succeed once the change is accepted");
   Expect(viewport.DetectDiskConflict() == DiskConflict::None,
          "saving should re-baseline the on-disk signature");
 

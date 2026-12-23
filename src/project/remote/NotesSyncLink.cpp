@@ -85,11 +85,12 @@ std::optional<PushDebounce::Clock::time_point> PushDebounce::Next() const {
 }
 
 FileWriteGate::Result NotesSyncLink::Gate::WriteText(const std::filesystem::path& path, std::string_view text,
-                                                     Signature signature, util::WriteTarget target) {
+                                                     const WriteExpectation& expect,
+                                                     Signature signature) {
   if (const std::shared_ptr<Engine> engine = link_.CurrentEngine()) {
-    return engine->gate->WriteText(path, text, signature, target);
+    return engine->gate->WriteText(path, text, expect, signature);
   }
-  return LocalFileWriteGate().WriteText(path, text, signature, target);
+  return LocalFileWriteGate().WriteText(path, text, expect, signature);
 }
 
 FileWriteGate::TreeResult NotesSyncLink::Gate::ApplyTreeOps(std::span<const TreeOp> ops) {

@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "project/ProjectLocality.h"
+#include "project/remote/MirrorLock.h"
 #include "project/remote/MirrorStore.h"
 #include "project/remote/MirrorSyncEngine.h"
 #include "project/remote/MirrorWriteGate.h"
@@ -35,8 +36,10 @@ class RemoteProject {
     std::size_t terminal_credit_bytes = 0;
     std::size_t terminal_prefetch_lines = 0;
     std::function<void()> git_status_changed;
+    MirrorHandover predecessor;
   };
   using Listener = std::function<void()>;
+  static constexpr std::string_view kOpenInAnotherWindow = "it is open in another microide window";
 
   RemoteProject(Config config, Listener listener);
   ~RemoteProject();
@@ -44,6 +47,7 @@ class RemoteProject {
   RemoteProject& operator=(const RemoteProject&) = delete;
 
   bool Open(std::string* error);
+  void ReleaseMirror();
 
   static std::filesystem::path DefaultTree(std::string_view host, std::string_view host_root);
   static std::optional<RemoteProjectRecord> ReadRecord(const std::filesystem::path& tree);
@@ -51,6 +55,7 @@ class RemoteProject {
 
   const std::filesystem::path& tree() const { return store_->tree(); }
   RemoteProjectRecord record() const;
+  const std::shared_ptr<MirrorLock>& lock() const { return lock_; }
   ProjectLocality locality() const;
   std::filesystem::path host_file_cache() const { return store_->meta() / "host-files"; }
   RemoteHostSession& session() { return *session_; }
@@ -68,8 +73,11 @@ class RemoteProject {
   Config config_;
   Listener listener_;
   std::unique_ptr<MirrorStore> store_;
+  std::shared_ptr<MirrorLock> lock_;
+  bool holds_mirror_ = false;
   std::unique_ptr<RemoteHostSession> session_;
   std::unique_ptr<RemoteWorkspace> workspace_;
+  std::mutex mirror_mutex_;
   std::unique_ptr<MirrorSyncEngine> engine_;
   std::unique_ptr<MirrorWriteGate> gate_;
   std::shared_ptr<RemoteProcessLauncher> launcher_;

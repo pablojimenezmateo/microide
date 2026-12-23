@@ -85,10 +85,10 @@ struct MirrorLocality {
    public:
     FlushingGate(project::remote::MirrorStore& store, project::remote::MirrorSyncEngine& engine)
         : inner_(store, engine), engine_(engine) {}
-    Result WriteText(const std::filesystem::path& path, std::string_view text, Signature signature,
-                     util::WriteTarget target) override {
+    Result WriteText(const std::filesystem::path& path, std::string_view text, const project::WriteExpectation& expect,
+                   Signature signature) override {
       ++writes_;
-      Result result = inner_.WriteText(path, text, signature, target);
+      Result result = inner_.WriteText(path, text, expect, signature);
       engine_.Flush();
       return result;
     }

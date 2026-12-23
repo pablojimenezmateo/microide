@@ -71,15 +71,28 @@ RemoteProject::RemoteProject(Config config, Listener listener)
                                         ? MirrorStore::DefaultDirectory(host, root)
                                         : config_.mirror_directory;
   store_ = std::make_unique<MirrorStore>(std::move(directory), TreeName(root));
+  lock_ = config_.predecessor.lock != nullptr ? config_.predecessor.lock
+                                              : std::make_shared<MirrorLock>(store_->meta());
 }
 
 RemoteProject::~RemoteProject() {
   session_.reset();
+  ReleaseMirror();
+}
+
+void RemoteProject::ReleaseMirror() {
+  if (session_ != nullptr) {
+    session_->connection()->Close(kUserDisconnectReason);
+  }
+  std::lock_guard lock(mirror_mutex_);
   if (engine_) {
     engine_->Flush();
   }
   gate_.reset();
   engine_.reset();
+  if (std::exchange(holds_mirror_, false)) {
+    lock_->Release();
+  }
 }
 
 RemoteProjectRecord RemoteProject::record() const {
@@ -93,6 +106,16 @@ bool RemoteProject::Open(std::string* error) {
   }
   if (!store_->EnsureDirectories(error)) {
     return false;
+  }
+  switch (lock_->Take(error)) {
+    case MirrorLock::Result::Held:
+      holds_mirror_ = true;
+      break;
+    case MirrorLock::Result::HeldElsewhere:
+      *error = kOpenInAnotherWindow;
+      return false;
+    case MirrorLock::Result::Failed:
+      return false;
   }
   const RemoteProjectRecord mine = record();
   if (ReadRecord(store_->tree()) != std::optional(mine) && !WriteRecord(store_->tree(), mine)) {
@@ -112,7 +135,7 @@ bool RemoteProject::Open(std::string* error) {
                                                        },
                                                    .materialized = {},
                                                });
-  engine_->LoadStore();
+  engine_->LoadStore(std::move(config_.predecessor));
   gate_ = std::make_unique<MirrorWriteGate>(*store_, *engine_);
   launcher_ = std::make_shared<RemoteProcessLauncher>(
       session_->connection(), RemotePathMap(store_->tree(), config_.session.workspace_root),
@@ -130,15 +153,18 @@ ProjectLocality RemoteProject::locality() const {
 }
 
 void RemoteProject::OnSessionStatus(const RemoteHostSession::Status& status) {
-  if (status.state == RemoteHostSession::State::Ready && engine_ && workspace_) {
-    std::string error;
-    bool native = false;
-    if (workspace_->SubscribeWatch(engine_->WatchSink(), &native, &error)) {
-      std::lock_guard lock(watch_mutex_);
-      watch_native_ = native;
+  if (status.state == RemoteHostSession::State::Ready) {
+    std::lock_guard mirror(mirror_mutex_);
+    if (engine_ != nullptr) {
+      std::string error;
+      bool native = false;
+      if (workspace_->SubscribeWatch(engine_->WatchSink(), &native, &error)) {
+        std::lock_guard lock(watch_mutex_);
+        watch_native_ = native;
+      }
+      (void)workspace_->SubscribeGitStatus(config_.git_status_changed, &error);
+      engine_->RequestSync();
     }
-    (void)workspace_->SubscribeGitStatus(config_.git_status_changed, &error);
-    engine_->RequestSync();
   }
   if (listener_) {
     listener_();

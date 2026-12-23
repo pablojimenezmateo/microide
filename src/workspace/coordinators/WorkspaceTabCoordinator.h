@@ -154,6 +154,7 @@ class TabCoordinator {
     std::uint64_t deferred_tab_id = 0;
   };
   SaveForCloseResult SaveForClose(std::size_t index);
+  void ReportRefusedWrite(const std::filesystem::path& path, const std::error_code& why) const;
   bool RefuseIfChangedOnDisk(const editor::TextViewport& viewport,
                              const std::filesystem::path& normalized_path);
   bool RefuseIfReadOnly(const std::filesystem::path& normalized_path, bool banner_shows);

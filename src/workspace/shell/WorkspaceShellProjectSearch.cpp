@@ -39,6 +39,7 @@ ProjectReplaceOutcome RunProjectReplace(const std::filesystem::path& root,
     std::filesystem::path relative_path;
     std::filesystem::path absolute_path;
     std::string content;
+    util::FileSignature read_as;
     std::size_t replacements = 0;
   };
   std::vector<Buffered> pending;
@@ -52,6 +53,7 @@ ProjectReplaceOutcome RunProjectReplace(const std::filesystem::path& root,
     std::string content;
     util::AddPerformanceCounter(util::PerfCounterId::SearchProjectReplaceFilesRead);
     bool had_utf8_bom = false;
+    const util::FileSignature read_as = util::StatFileSignature(absolute_path);
     if (!util::ReadFileForTextSearch(absolute_path, content, util::kMaxSearchFileBytes, &had_utf8_bom)) {
       continue;
     }
@@ -86,6 +88,7 @@ ProjectReplaceOutcome RunProjectReplace(const std::filesystem::path& root,
     pending.push_back(Buffered{.relative_path = relative_path,
                                .absolute_path = absolute_path,
                                .content = std::move(content),
+                               .read_as = read_as,
                                .replacements = replacements});
   }
 
@@ -97,8 +100,9 @@ ProjectReplaceOutcome RunProjectReplace(const std::filesystem::path& root,
   outcome.status = ProjectReplaceOutcome::Status::Applied;
   outcome.written.reserve(pending.size());
   for (auto& buffered : pending) {
-    if (const project::FileWriteGate::Result written = gate.WriteText(buffered.absolute_path, buffered.content);
-        !written.ok) {
+    const project::FileWriteGate::Result written =
+        gate.WriteText(buffered.absolute_path, buffered.content, project::WriteExpectation::Seen({buffered.read_as}));
+    if (!written.ok) {
       if (outcome.failed_write_count++ == 0) {
         outcome.first_write_failure = buffered.relative_path.generic_string() + ": " +
                                       util::DescribeWriteError(written.error);

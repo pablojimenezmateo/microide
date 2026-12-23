@@ -26,13 +26,13 @@ class SwitchableGate final : public project::FileWriteGate {
   bool fail = false;
   int writes = 0;
 
-  Result WriteText(const std::filesystem::path& path, std::string_view text, Signature signature,
-                   util::WriteTarget target) override {
+  Result WriteText(const std::filesystem::path& path, std::string_view text, const project::WriteExpectation& expect,
+                   Signature signature) override {
     ++writes;
     if (fail) {
       return Result{.ok = false, .error = std::make_error_code(std::errc::read_only_file_system)};
     }
-    return project::LocalFileWriteGate().WriteText(path, text, signature, target);
+    return project::LocalFileWriteGate().WriteText(path, text, expect, signature);
   }
   TreeResult ApplyTreeOps(std::span<const TreeOp> ops) override {
     return project::LocalFileWriteGate().ApplyTreeOps(ops);

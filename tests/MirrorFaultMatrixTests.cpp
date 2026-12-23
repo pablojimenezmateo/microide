@@ -415,13 +415,13 @@ void ApplyOperation(Scenario scenario, Client& client, const Layout& layout) {
   };
   switch (scenario) {
     case Scenario::PushEdit:
-      Expect(gate.WriteText(client.Tree("a.txt"), "local\n").ok, "the save lands");
+      Expect(gate.WriteText(client.Tree("a.txt"), "local\n", project::WriteExpectation::Anything()).ok, "the save lands");
       break;
     case Scenario::PushCreate:
-      Expect(gate.WriteText(client.Tree("n.txt"), "local\n").ok, "the new file lands");
+      Expect(gate.WriteText(client.Tree("n.txt"), "local\n", project::WriteExpectation::Anything()).ok, "the new file lands");
       break;
     case Scenario::PushLarge:
-      Expect(gate.WriteText(client.Tree("big.bin"), Large('L')).ok, "the large file lands");
+      Expect(gate.WriteText(client.Tree("big.bin"), Large('L'), project::WriteExpectation::Anything()).ok, "the large file lands");
       break;
     case Scenario::PushRename:
       ops({TreeOp{.kind = TreeOp::Kind::Rename, .path = client.Tree("a.txt"), .new_path = client.Tree("r.txt")}});
@@ -467,7 +467,7 @@ void Prepare(Scenario scenario, const Layout& layout) {
       remote::RemoteWorkspace offline(std::make_shared<remote::RemoteConnection>(nullptr));
       remote::MirrorSyncEngine engine(offline, *client.store, EngineOptions(), remote::MirrorSyncEngine::Callbacks{});
       remote::MirrorWriteGate gate(*client.store, engine);
-      Expect(gate.WriteText(client.Tree("a.txt"), "local\n").ok, "the offline save lands");
+      Expect(gate.WriteText(client.Tree("a.txt"), "local\n", project::WriteExpectation::Anything()).ok, "the offline save lands");
       const TreeOp rename{.kind = TreeOp::Kind::Rename, .path = client.Tree("b.txt"), .new_path = client.Tree("r.txt")};
       const auto applied = gate.ApplyTreeOps(std::span<const TreeOp>(&rename, 1));
       Expect(applied.ok, "the offline rename applies: " + applied.error_message);
@@ -482,7 +482,7 @@ void Prepare(Scenario scenario, const Layout& layout) {
     case Scenario::TakeRemote: {
       WriteFile(layout.host / "a.txt", "remote\n");
       remote::MirrorWriteGate gate(*client.store, *client.engine);
-      Expect(gate.WriteText(client.Tree("a.txt"), "local\n").ok, "the local save lands");
+      Expect(gate.WriteText(client.Tree("a.txt"), "local\n", project::WriteExpectation::Anything()).ok, "the local save lands");
       client.engine->Flush();
       Expect(client.engine->Conflicts() == std::vector<std::string>{"a.txt"},
              "the setup parks a conflict on a.txt");

@@ -5,6 +5,7 @@
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 #include "project/FileWriteGate.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -30,7 +31,7 @@ void TestLocalGateWritesAndReportsTheSignature() {
   const std::filesystem::path file = temp_dir.path() / "note.txt";
 
   const FileWriteGate::Result created =
-      LocalFileWriteGate().WriteText(file, "one\n", FileWriteGate::Signature::Capture);
+      LocalFileWriteGate().WriteText(file, "one\n", project::WriteExpectation::Anything(), FileWriteGate::Signature::Capture);
   Expect(created.ok, "the gate writes a file that did not exist");
   Expect(ReadFile(file) == "one\n", "the gate writes the text it was given");
   Expect(created.signature.exists, "the returned signature describes an existing file");
@@ -38,7 +39,7 @@ void TestLocalGateWritesAndReportsTheSignature() {
          "the gate's signature matches the file it just wrote");
 
   const FileWriteGate::Result replaced =
-      LocalFileWriteGate().WriteText(file, "two two\n", FileWriteGate::Signature::Capture);
+      LocalFileWriteGate().WriteText(file, "two two\n", project::WriteExpectation::Anything(), FileWriteGate::Signature::Capture);
   Expect(replaced.ok && ReadFile(file) == "two two\n", "the gate replaces existing contents");
   Expect(!replaced.signature.SameContentAs(created.signature),
          "a write that changed the file reports a different signature");
@@ -50,7 +51,7 @@ void TestLocalGateReportsFailureWithoutTouchingTheFile() {
   std::filesystem::create_directories(directory);
 
   const FileWriteGate::Result result =
-      LocalFileWriteGate().WriteText(directory, "x\n", FileWriteGate::Signature::Capture);
+      LocalFileWriteGate().WriteText(directory, "x\n", project::WriteExpectation::Anything(), FileWriteGate::Signature::Capture);
   Expect(!result.ok, "writing over a directory must fail");
   Expect(!result.signature.exists,
          "a failed write reports no signature: the caller's existing one still describes "
@@ -211,7 +212,7 @@ void TestGateSkipsTheSignatureStatByDefault() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path file = temp_dir.path() / "bulk.txt";
 
-  const FileWriteGate::Result written = LocalFileWriteGate().WriteText(file, "bulk\n");
+  const FileWriteGate::Result written = LocalFileWriteGate().WriteText(file, "bulk\n", project::WriteExpectation::Anything());
   Expect(written.ok && ReadFile(file) == "bulk\n", "the write still happens");
   Expect(!written.signature.exists,
          "a caller that did not ask for the signature does not pay for the stat");
@@ -220,10 +221,10 @@ void TestGateSkipsTheSignatureStatByDefault() {
 class RecordingGate final : public FileWriteGate {
  public:
   std::vector<std::filesystem::path> writes;
-  Result WriteText(const std::filesystem::path& path, std::string_view text, Signature signature,
-                   util::WriteTarget target) override {
+  Result WriteText(const std::filesystem::path& path, std::string_view text, const project::WriteExpectation& expect,
+                   Signature signature) override {
     writes.push_back(path);
-    return LocalFileWriteGate().WriteText(path, text, signature, target);
+    return LocalFileWriteGate().WriteText(path, text, expect, signature);
   }
   TreeResult ApplyTreeOps(std::span<const TreeOp> ops) override {
     return LocalFileWriteGate().ApplyTreeOps(ops);
@@ -265,11 +266,11 @@ class HeldGate final : public FileWriteGate {
  public:
   std::promise<void> entered;
   std::promise<void> release;
-  Result WriteText(const std::filesystem::path& path, std::string_view text, Signature signature,
-                   util::WriteTarget target) override {
+  Result WriteText(const std::filesystem::path& path, std::string_view text, const project::WriteExpectation& expect,
+                   Signature signature) override {
     entered.set_value();
     release.get_future().wait();
-    return LocalFileWriteGate().WriteText(path, text, signature, target);
+    return LocalFileWriteGate().WriteText(path, text, expect, signature);
   }
   TreeResult ApplyTreeOps(std::span<const TreeOp> ops) override {
     return LocalFileWriteGate().ApplyTreeOps(ops);
@@ -278,6 +279,121 @@ class HeldGate final : public FileWriteGate {
     LocalFileWriteGate().DisposeStaged(staged);
   }
 };
+
+enum class TabMeanwhile { Shown, Behind, Closed };
+
+void ExpectALateSaveLeavesAnUnseenChangeAlone(TabMeanwhile tab) {
+  using microide::workspace::WorkspaceShell;
+  using TA = WorkspaceShell::TestAccess;
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file = root / "note.txt";
+  const std::filesystem::path other = root / "other.txt";
+  WriteFile(file, "one\n");
+  WriteFile(other, "other\n");
+
+  WorkspaceShell shell;
+  TA::SetProjectRoot(shell, root);
+  HeldGate gate;
+  TA::SetProjectWriteGate(shell, gate);
+  Expect(TA::OpenFileInNewTab(shell, file), "open the file");
+  Expect(TA::HandleTextInput(shell, "mine "), "edit it");
+  const std::size_t saved_tab = TA::GroupActiveTabIndex(shell, 0);
+  Expect(TA::BeginSaveTab(shell, saved_tab), "the save passes its check and starts");
+  gate.entered.get_future().wait();
+  WriteFile(file, "written by someone else\n");
+  if (tab == TabMeanwhile::Behind) {
+    Expect(TA::OpenFileInNewTab(shell, other), "another file is opened over it");
+  } else if (tab == TabMeanwhile::Closed) {
+    TA::CloseTabDuringItsSave(shell, saved_tab);
+  }
+  gate.release.set_value();
+  TA::SettleFileWrites(shell);
+
+  Expect(ReadFile(file) == "written by someone else\n", "the late write leaves the change alone: " + ReadFile(file));
+  if (tab == TabMeanwhile::Closed) {
+    Expect(std::ranges::any_of(TA::ActiveNotifications(shell),
+                               [](const auto& shown) { return shown.message.find("changed on disk") != std::string::npos; }),
+           "with the tab gone, a notice says that the save did not happen");
+    return;
+  }
+  Expect(TA::HasExternalChangeBanner(shell, file), "the banner says that the file changed");
+  if (tab == TabMeanwhile::Behind) {
+    (void)TA::OpenFile(shell, file);
+  }
+  Expect(TA::ActiveEditor(shell).dirty() && TA::ActiveEditor(shell).lines().LineView(0) == "mine one",
+         "and the edit is still in the buffer, unsaved");
+}
+
+void TestALateSaveLeavesAnUnseenChangeAlone() {
+  ExpectALateSaveLeavesAnUnseenChangeAlone(TabMeanwhile::Shown);
+  ExpectALateSaveLeavesAnUnseenChangeAlone(TabMeanwhile::Behind);
+  ExpectALateSaveLeavesAnUnseenChangeAlone(TabMeanwhile::Closed);
+}
+
+void TestKeepingMyEditsCoversOnlyTheChangeThatWasShown() {
+  using microide::workspace::WorkspaceShell;
+  using TA = WorkspaceShell::TestAccess;
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file = root / "note.txt";
+  WriteFile(file, "one\n");
+  HeldGate gate;
+  WorkspaceShell shell;
+  TA::SetProjectRoot(shell, root);
+  TA::SetProjectWriteGate(shell, gate);
+  Expect(TA::OpenFileInNewTab(shell, file), "open the file");
+  Expect(TA::HandleTextInput(shell, "mine "), "edit it");
+  const std::size_t tab = TA::GroupActiveTabIndex(shell, 0);
+
+  WriteFile(file, "first change\n");
+  Expect(!TA::SaveTab(shell, tab) && TA::HasExternalChangeBanner(shell, file), "the save is refused for the first change");
+  TA::EditorBannerKeepMyEdits(shell, file);
+  Expect(TA::BeginSaveTab(shell, tab), "kept over it, the save starts");
+  gate.entered.get_future().wait();
+  WriteFile(file, "second change, longer\n");
+  gate.release.set_value();
+  TA::SettleFileWrites(shell);
+
+  Expect(ReadFile(file) == "second change, longer\n", "the second change is not replaced: " + ReadFile(file));
+  Expect(TA::HasExternalChangeBanner(shell, file) && TA::ActiveEditor(shell).dirty(),
+         "the banner is back and the edit is still unsaved");
+
+  TA::SetProjectWriteGate(shell, LocalFileWriteGate());
+  Expect(!TA::SaveTab(shell, tab), "saving again without an answer is refused too");
+  TA::EditorBannerKeepMyEdits(shell, file);
+  Expect(TA::SaveTab(shell, tab) && ReadFile(file) == "mine one\n", "kept over the second change, it is saved");
+}
+
+void TestSeenContentIsWrittenOverAndUnseenIsNot() {
+  using project::WriteExpectation;
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path file = temp_dir.path() / "a.txt";
+  const std::filesystem::path link = temp_dir.path() / "link.txt";
+  FileWriteGate& gate = LocalFileWriteGate();
+  const auto capture = FileWriteGate::Signature::Capture;
+  const util::FileSignature one = gate.WriteText(file, "one\n", WriteExpectation::NoFile(), capture).signature;
+  std::filesystem::create_symlink(file, link);
+
+  WriteFile(file, "one\n");
+  ForceDistinctModificationTime(file);
+  const FileWriteGate::Result touched = gate.WriteText(file, "two\n", WriteExpectation::Seen({one}), capture);
+  Expect(touched.ok, "a touched file that still holds the seen bytes is written over: " + touched.error.message());
+
+  WriteFile(file, "six\n");
+  ForceDistinctModificationTime(file);
+  const FileWriteGate::Result through_link =
+      gate.WriteText(link, "ten\n", WriteExpectation::Seen({touched.signature}), capture);
+  Expect(!through_link.ok && through_link.error == project::ChangedUnseenError() && ReadFile(file) == "six\n",
+         "other bytes of the same size are not, through a link either");
+  Expect(!gate.WriteText(file, "ten\n", WriteExpectation::NoFile()).ok && ReadFile(file) == "six\n",
+         "a new file never replaces one");
+  Expect(gate.WriteText(file, "ten\n", WriteExpectation::Anything()).ok && ReadFile(file) == "ten\n",
+         "a writer that says Anything replaces it");
+  std::filesystem::remove(file);
+  Expect(gate.WriteText(file, "back\n", WriteExpectation::Seen({one})).ok && ReadFile(file) == "back\n",
+         "a file that is gone is made again");
+}
 
 void TestThePersistenceQueryCountsAnEditorSaveUntilItsWriteLands() {
   using microide::workspace::WorkspaceShell;
@@ -310,11 +426,11 @@ class CountingHeldGate final : public FileWriteGate {
   std::atomic<int> writes{0};
   std::promise<void> release;
   std::shared_future<void> released = release.get_future().share();
-  Result WriteText(const std::filesystem::path& path, std::string_view text, Signature signature,
-                   util::WriteTarget target) override {
+  Result WriteText(const std::filesystem::path& path, std::string_view text, const project::WriteExpectation& expect,
+                   Signature signature) override {
     writes.fetch_add(1);
     released.wait();
-    return LocalFileWriteGate().WriteText(path, text, signature, target);
+    return LocalFileWriteGate().WriteText(path, text, expect, signature);
   }
   TreeResult ApplyTreeOps(std::span<const TreeOp> ops) override {
     return LocalFileWriteGate().ApplyTreeOps(ops);
@@ -480,7 +596,7 @@ void TestFileWriteGateRefusesANameWithANul() {
   FileWriteGate& gate = LocalFileWriteGate();
   const std::filesystem::path cut = temp.path() / "echo";
   const std::filesystem::path named = temp.path() / std::string("echo\0tail", 9);
-  const auto written = gate.WriteText(named, "x\n");
+  const auto written = gate.WriteText(named, "x\n", project::WriteExpectation::Anything());
   Expect(!written.ok, "a write to a name with a NUL is refused");
   Expect(!std::filesystem::exists(cut), "and nothing is written under the name cut short at it");
   WriteFile(temp.path() / "a.txt", "a\n");
@@ -528,6 +644,10 @@ void RegisterFileWriteGateTests(std::vector<TestCase>& tests) {
           TestSavingADiffsSideDoesNotWaitForAnotherFilesWrite);
   AddTest(tests, "FileWriteGate/AskingToSaveARevisionAlreadyBeingWrittenWaitsForThatWrite",
           TestAskingToSaveARevisionAlreadyBeingWrittenWaitsForThatWrite);
+  AddTest(tests, "FileWriteGate/ALateSaveLeavesAnUnseenChangeAlone", TestALateSaveLeavesAnUnseenChangeAlone);
+  AddTest(tests, "FileWriteGate/KeepingMyEditsCoversOnlyTheChangeThatWasShown",
+          TestKeepingMyEditsCoversOnlyTheChangeThatWasShown);
+  AddTest(tests, "FileWriteGate/SeenContentIsWrittenOverAndUnseenIsNot", TestSeenContentIsWrittenOverAndUnseenIsNot);
   AddTest(tests, "FileWriteGate/GateSkipsTheSignatureStatByDefault",
           TestGateSkipsTheSignatureStatByDefault);
 }
