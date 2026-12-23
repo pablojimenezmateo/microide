@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Switching semantic colours, inlay hints or code lenses on or off reaches
+  every open file and project**, not only the file being edited.
+
 - **Language servers start again when they are switched back on**; it took a
   plugin reload or a restart.
 

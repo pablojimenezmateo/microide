@@ -268,6 +268,54 @@ void TestTheMasterSwitchBringsTheServerBack() {
   project.ExpectOverlaysAskedOnce(project.first, 2, "after switching on");
 }
 
+void TestAnOverlaySwitchedOnAgainReachesEveryOpenFile() {
+  PythonProject project(kAllProviders);
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(project.shell, project.first), "the first file opens");
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(project.shell, project.second), "the second file opens");
+  project.server.AnswerInitialize();
+  Expect(project.Pump([&] { return project.ServerIsReady(); }), "the server becomes ready");
+  project.LetEverythingSentArrive();
+
+  for (const std::string_view id :
+       {"lsp.semantic_tokens.enabled", "editor.inlay_hints.enabled", "lsp.code_lens.enabled"}) {
+    SwitchSetting(project.shell, id, false);
+    SwitchSetting(project.shell, id, true);
+  }
+  project.LetEverythingSentArrive();
+  project.ExpectOverlaysAskedOnce(project.second, 2, "in the shown file");
+  project.ExpectOverlaysAskedOnce(project.first, 2, "in the file behind it");
+}
+
+void TestAProjectInTheBackgroundFollowsASwitch() {
+  TemporaryDirectory folder;
+  const std::filesystem::path file = folder.path() / "one" / "main.py";
+  WriteFile(file, "value = 1\n");
+  WriteFile(folder.path() / "two" / "other.py", "other = 2\n");
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, folder.path() / "one", false, false), "one opens");
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(shell, file), "the file opens");
+  editor::PluginDecorationData hints;
+  hints.inline_texts.push_back({.line = 0, .anchor_column = 5, .text = ": int"});
+  WorkspaceShellTestAccess::PublishPluginDecorationsForTest(shell, "lsp:inlay", file, std::move(hints));
+  const auto has_hint = [&] {
+    const auto* const presentation =
+        WorkspaceShellTestAccess::CurrentProjectState(shell).plugin_presentation_if_present();
+    const auto* const shown = presentation == nullptr ? nullptr : presentation->decorations.FindByPath(file);
+    return shown != nullptr && !shown->inline_texts.empty();
+  };
+
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, folder.path() / "two", false, false), "two opens");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0), "back to one");
+  WorkspaceShellTestAccess::ApplyLiveSettings(shell);
+  Expect(has_hint(), "a visit to another project keeps the hint");
+
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 1), "to two");
+  SwitchSetting(shell, "editor.inlay_hints.enabled", false);
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0), "back to one");
+  WorkspaceShellTestAccess::ApplyLiveSettings(shell);
+  Expect(!has_hint(), "hints switched off elsewhere are gone here too");
+}
+
 }
 
 void RegisterLspServerReadinessTests(std::vector<TestCase>& tests) {
@@ -280,6 +328,10 @@ void RegisterLspServerReadinessTests(std::vector<TestCase>& tests) {
   AddTest(tests, "LspServerReadiness/ARefusedDidOpenIsSentWithALaterFrame",
           TestARefusedDidOpenIsSentWithALaterFrame);
   AddTest(tests, "LspServerReadiness/TheMasterSwitchBringsTheServerBack", TestTheMasterSwitchBringsTheServerBack);
+  AddTest(tests, "LspServerReadiness/AnOverlaySwitchedOnAgainReachesEveryOpenFile",
+          TestAnOverlaySwitchedOnAgainReachesEveryOpenFile);
+  AddTest(tests, "LspServerReadiness/AProjectInTheBackgroundFollowsASwitch",
+          TestAProjectInTheBackgroundFollowsASwitch);
 }
 
 }

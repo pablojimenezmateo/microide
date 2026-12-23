@@ -435,6 +435,7 @@ void WorkspaceShell::RefreshPluginSurfacesForReactivation() {
              plugin_runtime_.LoadGeneration()) {
     NotifyPluginsAboutOpenBuffers(false);
   }
+  lsp_service_.ReconcileFeatureSettings();
   MakeSidebarService().RefreshHostSections();
   if (ActiveSidebarMode() == SidebarMode::Git) {
     RefreshGitSidebar();

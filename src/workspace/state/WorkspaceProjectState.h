@@ -499,7 +499,17 @@ constexpr DebugPaneMode DebugPaneFocusableSection(const DebugPaneState& pane, De
   return preferred;
 }
 
+struct LspFeatureEnablement {
+  bool master = true;
+  bool diagnostics = true;
+  bool semantic = true;
+  bool inlay = true;
+  bool code_lens = true;
+  bool document_highlight = true;
+};
+
 struct LspUiState {
+  LspFeatureEnablement applied_features;
   int request_in_flight_count = 0;
   Uint64 request_started_ticks = 0;
   Uint64 request_timeout_ticks = 0;

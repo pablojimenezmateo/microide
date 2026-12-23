@@ -11,6 +11,7 @@
 #include <string_view>
 #include <system_error>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -114,13 +115,10 @@ void LspService::ReconcileFeatureSettings() {
   const bool document_highlight =
       master && SettingFlagEnabled(get("lsp.document_highlight.enabled"), true);
 
-  const bool first = !last_feature_enablement_.has_value();
-  const FeatureEnablement prev = last_feature_enablement_.value_or(
-      FeatureEnablement{true, true, true, true, true, true});
-  last_feature_enablement_ =
-      FeatureEnablement{master, diagnostics, semantic, inlay, code_lens, document_highlight};
-
   ProjectWorkspaceState& state = CurrentProjectState();
+  const LspFeatureEnablement prev = std::exchange(
+      state.lsp.applied_features,
+      LspFeatureEnablement{master, diagnostics, semantic, inlay, code_lens, document_highlight});
 
   if (!master) {
     if (prev.master) {
@@ -135,17 +133,6 @@ void LspService::ReconcileFeatureSettings() {
       }
     }
     return;
-  }
-
-  editor::TextViewport* viewport = operations_.active_editable_viewport();
-  const bool has_active = viewport != nullptr && !viewport->path().empty();
-
-  const bool master_turned_on = !first && !prev.master;
-  if (master_turned_on && has_active) {
-    std::string language_id;
-    if (LspClient* client = LspClientForViewport(*viewport, &language_id); client != nullptr) {
-      EnsureLspDocumentOpen(*viewport, *client, language_id);
-    }
   }
 
   if (!diagnostics && prev.diagnostics) {
@@ -164,31 +151,54 @@ void LspService::ReconcileFeatureSettings() {
         operations_.request_frame();
       }
       forget();
-    } else if (enabled && !was_enabled && !master_turned_on && has_active) {
-      std::string language_id;
-      if (LspClient* client = LspClientForViewport(*viewport, &language_id); client != nullptr) {
-        EnsureLspDocumentOpen(*viewport, *client, language_id);
-        request(*client);
-      }
+    } else if (enabled && !was_enabled) {
+      RequestForOpenDocuments(request);
     }
   };
   apply_overlay_toggle(
       semantic, prev.semantic, "lsp:semantic", [this]() { semantic_token_generation_.clear(); },
-      [&](LspClient& client) { RequestLspSemanticTokens(*viewport, client); });
+      [this](const editor::TextViewport& viewport, LspClient& client) {
+        RequestLspSemanticTokens(viewport, client);
+      });
   apply_overlay_toggle(
       inlay, prev.inlay, "lsp:inlay", [this]() { inlay_hint_generation_.clear(); },
-      [&](LspClient& client) { RequestLspInlayHints(*viewport, client); });
+      [this](const editor::TextViewport& viewport, LspClient& client) {
+        RequestLspInlayHints(viewport, client);
+      });
   apply_overlay_toggle(
       code_lens, prev.code_lens, "lsp:codelens",
       [this]() {
         code_lens_generation_.clear();
         code_lens_commands_.clear();
       },
-      [&](LspClient& client) { RequestLspCodeLenses(*viewport, client); });
+      [this](const editor::TextViewport& viewport, LspClient& client) {
+        RequestLspCodeLenses(viewport, client);
+      });
 
   if (!document_highlight && prev.document_highlight && !state.semantic_occurrences.empty()) {
     state.semantic_occurrences.Clear();
     operations_.request_frame();
+  }
+}
+
+template <typename Request>
+void LspService::RequestForOpenDocuments(Request request) {
+  std::unordered_set<std::string> asked;
+  for (const EditorGroup& group : CurrentProjectState().editor_groups) {
+    for (const TabEntry& tab : group.open_tabs) {
+      if (tab.kind != TabEntry::Kind::Editor || !tab.editor_state.has_value() || tab.editor_state->content_pending()) {
+        continue;
+      }
+      const editor::TextViewport& viewport = tab.editor_state->viewport;
+      LspClient* const client = CurrentLspManager().FindStartedServer(viewport.language_id());
+      if (client == nullptr) {
+        continue;
+      }
+      std::string uri = FileUriForPath(viewport.path());
+      if (client->HasOpenDocument(uri) && asked.insert(std::move(uri)).second) {
+        request(viewport, *client);
+      }
+    }
   }
 }
 

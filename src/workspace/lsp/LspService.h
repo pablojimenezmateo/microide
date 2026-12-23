@@ -94,6 +94,8 @@ class LspService {
                              std::vector<LspClient::Diagnostic> diagnostics);
   void RequestOverlays(const editor::TextViewport& viewport, LspClient& client);
 
+  template <typename Request>
+  void RequestForOpenDocuments(Request request);
   void RequestOverlaysOnceReady(const std::filesystem::path& path, LspClient& client,
                                 std::string_view language_id, const std::string& uri);
 
@@ -214,16 +216,6 @@ class LspService {
   std::size_t document_highlight_request_line_ = 0;
   std::size_t document_highlight_request_column_ = 0;
   bool document_highlight_request_valid_ = false;
-
-  struct FeatureEnablement {
-    bool master = false;
-    bool diagnostics = false;
-    bool semantic = false;
-    bool inlay = false;
-    bool code_lens = false;
-    bool document_highlight = false;
-  };
-  std::optional<FeatureEnablement> last_feature_enablement_;
 
   bool ClearAllLspOverlays(ProjectWorkspaceState& state);
 
