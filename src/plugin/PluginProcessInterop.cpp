@@ -36,8 +36,10 @@ const char* ParseProcessRunArgs(lua_State* state,
     return "process argv must be a table";
   }
   constexpr lua_Integer kMaxProcessArgv = 4096;
-  const lua_Integer argc =
-      std::min<lua_Integer>(static_cast<lua_Integer>(lua_rawlen(state, 1)), kMaxProcessArgv);
+  const auto argc = static_cast<lua_Integer>(lua_rawlen(state, 1));
+  if (argc > kMaxProcessArgv) {
+    return "process argv exceeds the limit of 4096 entries";
+  }
   out->argv.reserve(static_cast<std::size_t>(argc));
   for (lua_Integer i = 1; i <= argc; ++i) {
     lua_rawgeti(state, 1, i);

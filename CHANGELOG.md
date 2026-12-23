@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- A plugin command with more than 4096 arguments is refused instead of running
+  without the last ones.
+
 - Changing the tab size no longer moves a scrolled view with soft wrap to other
   lines.
 

@@ -2464,6 +2464,35 @@ return ide.plugin({
   Expect(host.Errors().empty(), "reload/shutdown after run_async should not surface errors");
 }
 
+void TestPluginHostRefusesATooLongProcessCommand() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  WriteFile(temp_dir.path() / "project" / "README.md", "long argv\n");
+  WritePluginInit(config_home / "microide" / "plugins", "long-argv", R"(local ide = require("microide")
+return ide.plugin({
+  id = "long.argv",
+  capabilities = { process = { exec = true } },
+  setup = function(ctx)
+    local argv = {"true"}
+    for i = 1, 5000 do argv[#argv + 1] = "f" .. i end
+    local ran, reason = pcall(ctx.process.run, argv)
+    ctx.log("ran " .. tostring(ran) .. " " .. (ran and "" or tostring(reason)))
+  end
+})
+)");
+  ScopedPluginConfigHomeEnv config_env(config_home);
+  PluginHost host;
+  host.SetCallbacks(MakePluginHostCallbacks());
+  (void)host.Reload(temp_dir.path() / "project");
+  Expect(!host.Messages().empty() && host.Messages().back().find("ran false") != std::string::npos &&
+             host.Messages().back().find("4096") != std::string::npos,
+         "a command is refused, not run without its last arguments: " +
+             (host.Messages().empty() ? std::string("no message") : host.Messages().back()));
+}
+
 void ExpectWorkAfterASlowToolCompletes(const std::string& call) {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -4790,6 +4819,7 @@ return ide.plugin({
 }
 
 void RegisterPluginHostTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "PluginHost/RefusesATooLongProcessCommand", TestPluginHostRefusesATooLongProcessCommand);
   AddTest(tests, "PluginHost/OperationsFollowTheProjectForProjectPaths",
           TestPluginOperationsFollowTheProjectForProjectPaths);
   AddTest(tests, "PluginHost/TellsAPluginThatThemesAddWasRemoved",
