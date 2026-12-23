@@ -853,6 +853,9 @@ LSP_ANSWER_WAIT_S = 3.0
 # the right one after a malformed first), and what RequestsSettle allows past it.
 CHAOS_LONGEST_S = 2.0
 SETTLE_S = CHAOS_LONGEST_S + 8.0
+# How long one answer may keep leading to the next request before that is itself
+# the finding (a stop asks for threads, then frames, scopes and variables).
+SETTLE_CHAIN_S = 6 * SETTLE_S
 # The key both chaos servers have in the status query's per-server counts: the
 # language server's first language id, the debug adapter's type.
 CHAOS_SERVER = "qachaos"
@@ -902,16 +905,27 @@ class RequestsSettle:
     of those than every server together still holds is an answer the host
     dropped without telling its asker, whichever server it was for. An app that
     does not answer is Liveness's to report. A binary from before the
-    per-server counts is judged on its total, as it used to be."""
+    per-server counts is judged on its total, as it used to be.
+
+    The answer to one debug-adapter request leads to the next, so something can
+    be held all through the wait with nothing lost (soak 3264dac3c130: a launch
+    checked right after it was asked for). `oldest_field` names the age of each
+    server's oldest request: the wait starts again when that age drops or the
+    count changes, up to SETTLE_CHAIN_S."""
 
     def __init__(self, app: Any, field: str, by_server: str, server: str, rule: str,
-                 begun_field: str | None = None) -> None:
+                 begun_field: str | None = None, oldest_field: str | None = None) -> None:
         self.app = app
         self.field = field
         self.by_server = by_server
         self.server = server
         self.rule = rule
         self.begun_field = begun_field
+        self.oldest_field = oldest_field
+
+    def _oldest_ms(self, status: dict[str, Any]) -> int:
+        ages = status.get(self.oldest_field) if self.oldest_field is not None else None
+        return int(ages.get(CHAOS_SERVER) or 0) if isinstance(ages, dict) else 0
 
     def _unsettled(self, status: dict[str, Any]) -> tuple[int, int]:
         """(requests to the chaos server still held, requests begun that no
@@ -926,12 +940,20 @@ class RequestsSettle:
         return held, max(0, begun - sum(int(n or 0) for n in counts.values()))
 
     def check(self) -> list[tuple[str, str]]:
-        deadline = time.monotonic() + SETTLE_S * q.SLOW_FACTOR
+        started = time.monotonic()
+        deadline = started + SETTLE_S * q.SLOW_FACTOR
+        last_deadline = started + SETTLE_CHAIN_S * q.SLOW_FACTOR
+        last_held = last_oldest = None
         while True:
             try:
-                held, dropped = self._unsettled(self.app.query("status"))
+                status = self.app.query("status")
             except q.QaFailure:
                 return []
+            held, dropped = self._unsettled(status)
+            oldest = self._oldest_ms(status)
+            if last_held is not None and self.oldest_field in status and (held != last_held or oldest < last_oldest):
+                deadline = min(time.monotonic() + SETTLE_S * q.SLOW_FACTOR, last_deadline)
+            last_held, last_oldest = held, oldest
             if (held == 0 and dropped == 0) or _past(deadline):
                 break
             time.sleep(0.02)
@@ -951,7 +973,8 @@ def lsp_settle(app: Any) -> RequestsSettle:
 
 
 def dap_settle(app: Any) -> RequestsSettle:
-    return RequestsSettle(app, "dapRequestsInFlight", "dapPendingByAdapter", "debug-adapter", "dap-settle")
+    return RequestsSettle(app, "dapRequestsInFlight", "dapPendingByAdapter", "debug-adapter", "dap-settle",
+                          oldest_field="dapOldestPendingMs")
 
 
 class UndoAlgebra:
@@ -1639,6 +1662,17 @@ class FrameLatency:
         self.evidence: dict[str, bytes] = {}
         self.starved = 0
         self._sched: tuple[tuple[float, float] | None, float | None, float] | None = None
+        self._page_reads: int | None = None
+
+    def _page_reads_since_last_check(self) -> int | None:
+        """The main thread's waits for a page from the disk since the previous
+        check: evidence only. A frame of 2700 ms with 52 of CPU, on a machine
+        whose disk was stalled, could not be told from one that read a file
+        (soak 15e11799a321)."""
+        read = getattr(self.app, "_main_thread_page_reads", None)
+        now = read() if callable(read) else None
+        before, self._page_reads = self._page_reads, now if isinstance(now, int) else None
+        return self._page_reads - before if before is not None and self._page_reads is not None else None
 
     def _sched_since_last_check(self) -> tuple[float | None, tuple[float, float] | None]:
         """Over the window since the previous check: the seconds the main thread
@@ -1676,6 +1710,7 @@ class FrameLatency:
     def check(self) -> list[tuple[str, str]]:
         self.evidence = {}
         main_queued, helpers = self._sched_since_last_check()
+        page_reads = self._page_reads_since_last_check()
         size = self.app._log_size()
         if self.offset is None or size < self.offset:  # pragma: no mutate
             self.offset = size
@@ -1720,6 +1755,8 @@ class FrameLatency:
                 where += (f"{computing:.0f} ms of it computing, counted as {computing / q.COMPUTE_FACTOR:.0f} "
                           f"(this build computes {q.COMPUTE_FACTOR:g} times slower than a release one): "
                           f"{judged:.0f} ms against the budget\n")
+            if page_reads is not None:
+                where += f"the main thread waited for {page_reads} pages from the disk since the previous check\n"
             trace = self._earlier_scopes(lines, index) + lines[max(0, index - 40):index + 1]
             self.evidence = {"frame-latency.txt": "\n".join(trace).encode() + b"\n" + where.encode()}
             return [("latency", f"a {reason} frame took {took:.0f} ms to prepare and paint "
@@ -2325,10 +2362,18 @@ class RemoteConvergence:
             # Those files differ on purpose until the user chooses.
             self.outcomes["blocked"] += 1
             return []
-        deadline = time.monotonic() + self.AGREE_SECONDS * q.SLOW_FACTOR
+        agree_seconds = self.AGREE_SECONDS * q.SLOW_FACTOR
+        deadline = time.monotonic() + agree_seconds
+        fewest = None
         while True:
             host, mirror = remote_host.content_set(self.host_root, self.mirror)
             diff = self.differing(host, mirror)
+            if fewest is None or len(diff) < fewest:
+                # Still coming together: the host's watch hands a wide tree over in
+                # parts of a few hundred files, and between two of them the project
+                # owes nothing (soak d72bb34fe05d: 11635 of 20000 were there).
+                fewest = len(diff)
+                deadline = time.monotonic() + agree_seconds
             if not diff or _past(deadline):
                 break
             time.sleep(0.5)

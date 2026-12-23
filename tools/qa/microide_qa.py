@@ -379,7 +379,7 @@ def kill_run_processes(work: Path) -> int:
     reaped yet."""
     needle = f"\0{RUN_MARKER}={work}\0".encode()
     own = os.getpid()
-    killed = 0
+    killed: set[int] = set()
     for _ in range(2):
         for entry in Path("/proc").iterdir():
             if not entry.name.isdigit() or int(entry.name) == own:
@@ -391,8 +391,8 @@ def kill_run_processes(work: Path) -> int:
             if needle in environ:
                 with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.kill(int(entry.name), signal.SIGKILL)
-                    killed += 1
-    return killed
+                    killed.add(int(entry.name))
+    return len(killed)
 
 
 def sweep_orphaned_work_trees(root: Path = Path("/tmp"), legacy_age_s: float = 24 * 3600) -> list[Path]:
@@ -1203,14 +1203,18 @@ class App:
             # replays could not start).
             waited = time.monotonic() - started
             sched_now = self._main_thread_sched()
-            computing = sched_now[0] - sched_before[0] if sched_before and sched_now else 0.0
+            computing, queued = ((sched_now[0] - sched_before[0], sched_now[1] - sched_before[1])
+                                 if sched_before and sched_now else (0.0, 0.0))
             if late:
                 self.capture_stall(message, sched_before, waited)
                 raise QaFailure(message)
             # Given up only on an answer asked for after the limit: one ui query took
             # 25 s under rr and told of the window as it was before the resize (soak
             # 7eb9e838a8a0, d00515e9de79).
-            late = at_release_speed(waited, computing) >= timeout * SLOW_FACTOR
+            # Runnable without a CPU is the machine's time: a relaunch that queued
+            # for 40 of its 60 s was given up on (soak c2a986fa83cb). A stuck app
+            # does not queue.
+            late = at_release_speed(max(0.0, waited - queued), computing) >= timeout * SLOW_FACTOR
             if not late:
                 time.sleep(0.1)
 
@@ -1648,6 +1652,17 @@ class App:
         except (OSError, ValueError):
             return None
 
+    def _main_thread_page_reads(self) -> int | None:
+        """How often the app's main thread has waited for a page to come from the
+        disk (major faults, /proc stat's tenth field after the name)."""
+        pid = self.pid if self.proc is not None else None
+        if pid is None:
+            return None
+        try:
+            return int(Path(f"/proc/{pid}/task/{pid}/stat").read_text().rpartition(")")[2].split()[9])
+        except (OSError, ValueError, IndexError):
+            return None
+
     def _helper_threads_queued(self) -> float:
         """Seconds the app's threads other than the main one have spent runnable and
         waiting for a CPU, summed (/proc schedstat's second field)."""
@@ -1900,11 +1915,13 @@ class App:
     def text_point(self, line: int, column: int, group: int | None = None) -> tuple[float, float]:
         """The window point a click at 1-based (line, column) resolves to: the
         editor maps x to a column with lround(offset / charWidth), so aim a fifth
-        of a cell past the column's left edge."""
+        of a cell past the column's left edge. A row's inline hints (`: int`) push
+        what follows them to the right."""
         pane = self.pane(group)
         for row in pane["rows"]:
             if row["line"] == line:
-                x = pane["textX"] + (column - 1 - pane["scrollColumn"] + 0.2) * pane["charWidth"]
+                hinted = sum(hint["cells"] for hint in row.get("hints", []) if hint["column"] <= column)
+                x = pane["textX"] + (column - 1 - pane["scrollColumn"] + hinted + 0.2) * pane["charWidth"]
                 return x, row["y"] + pane["lineHeight"] / 2
         raise QaFailure(f"line {line} is not on screen in pane {pane.get('group')}")
 

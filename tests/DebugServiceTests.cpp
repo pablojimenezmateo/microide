@@ -594,8 +594,11 @@ void TestDapManagerCountsTheRequestsStillInFlight() {
   Expect(PollUntil(manager, [&]() { return manager.PendingRequestCount() == 2; }),
          "two threads requests the adapter never answers while the program runs are in flight, counted " +
              std::to_string(manager.PendingRequestCount()));
+  const auto in_a_minute = std::chrono::steady_clock::now() + std::chrono::minutes(1);
+  Expect(manager.OldestPendingMsByAdapter(in_a_minute)["mock"] >= 60'000, "a request ages while it waits");
   manager.ShutdownAll();
   Expect(manager.PendingRequestCount() == 0, "a shut-down session has no request in flight");
+  Expect(manager.OldestPendingMsByAdapter(in_a_minute).empty(), "nor the age of one");
 }
 
 void TestDapManagerWakesForAnAnswerLeftInItsMailbox() {

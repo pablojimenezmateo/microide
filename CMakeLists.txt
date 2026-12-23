@@ -503,6 +503,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/remote/HostChangeList.cpp
   src/project/remote/MirrorObjects.cpp
   src/project/remote/HostRemovals.cpp
+  src/project/remote/LocalChangesUnderway.cpp
   src/project/remote/MirrorPullSchedule.cpp
   src/project/remote/RecentlyDeleted.cpp
   src/project/remote/MirrorSyncEngine.cpp

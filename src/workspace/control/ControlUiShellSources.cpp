@@ -35,6 +35,7 @@
 #include "workspace/render/CodeLensLayout.h"
 #include "workspace/render/CompareMergeRender.h"
 #include "workspace/render/DiffDividerGeometry.h"
+#include "workspace/render/EditorTextRow.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
 #include "workspace/actions/WorkspaceActionServices.h"
 #include "workspace/render/RenderViewModelBuilder.h"
@@ -1299,10 +1300,22 @@ util::JsonValue ActionReceiptJson(const WorkspaceActionContext::ActionReceipt& r
   return util::JsonValue(std::move(actions));
 }
 
+util::JsonArray InlineHintsJson(const EditorTextRow& row) {
+  util::JsonArray hints;
+  for (const editor::InlayCellSpan& span : row.hints) {
+    util::JsonObject hint;
+    hint["column"] = util::JsonValue(static_cast<std::int64_t>(row.first_column + span.anchor_visual_column + 1));
+    hint["cells"] = util::JsonValue(static_cast<std::int64_t>(span.cell_width));
+    hints.push_back(util::JsonValue(std::move(hint)));
+  }
+  return hints;
+}
+
 util::JsonValue EditorPaneJson(std::size_t group_index, bool focused, const SDL_FRect& pane_rect,
                                const editor::TextViewport& viewport,
                                const editor::EditorViewMetrics& metrics, const std::vector<float>& row_tops,
-                               float char_width) {
+                               const editor::FileDecorations* decorations,
+                               const render::TextRenderer& text_renderer) {
   const auto num = FloatJson;
   util::JsonObject entry;
   entry["group"] = util::JsonValue(static_cast<std::int64_t>(group_index));
@@ -1311,7 +1324,7 @@ util::JsonValue EditorPaneJson(std::size_t group_index, bool focused, const SDL_
   entry["textX"] = num(metrics.text_x);
   entry["firstLineY"] = num(metrics.first_line_y);
   entry["lineHeight"] = num(metrics.line_height);
-  entry["charWidth"] = num(char_width);
+  entry["charWidth"] = num(text_renderer.CharWidth());
   entry["gutterX"] = num(pane_rect.x);
   entry["gutterWidth"] = num(metrics.gutter_width);
   entry["foldHitX"] = num(editor::kGutterFoldHitLeft(pane_rect.x, metrics.gutter_width));
@@ -1327,6 +1340,11 @@ util::JsonValue EditorPaneJson(std::size_t group_index, bool focused, const SDL_
     util::JsonObject row;
     row["line"] = util::JsonValue(static_cast<std::int64_t>(viewport.VisualRowLineIndex(visual) + 1));
     row["y"] = num(row_tops[i]);
+    if (util::JsonArray hints = InlineHintsJson(
+            PlaceEditorTextRow(text_renderer, viewport, metrics, decorations, visual, row_tops[i]));
+        !hints.empty()) {
+      row["hints"] = util::JsonValue(std::move(hints));
+    }
     rows.push_back(util::JsonValue(std::move(row)));
   }
   entry["rows"] = util::JsonValue(std::move(rows));
@@ -1466,7 +1484,8 @@ void WorkspaceShell::ControlUiDetails(const WorkspaceLayout& layout, util::JsonO
         context_.current_project_state, *viewport, metrics, [this](std::string_view id) { return GetSettingValue(id); },
         row_tops);
     editors.push_back(EditorPaneJson(pane.group_index, pane.active, pane.rect, *viewport, metrics, row_tops,
-                                     editor_text_renderer_.CharWidth()));
+                                     DrawnEditorDecorations(context_.current_project_state, *viewport),
+                                     editor_text_renderer_));
   }
   root["editors"] = util::JsonValue(std::move(editors));
 

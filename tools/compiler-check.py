@@ -83,8 +83,9 @@ def recorded_objects(tree):
 
 
 def build_trees(build):
-    """The build, and the one inside it that holds what only the phone app is made of."""
-    return [tree for tree in (build, build / "microide-mobile") if (tree / "compile_commands.json").exists()]
+    """The build, and those inside it that hold what only the phone app or the perf harness is made of."""
+    trees = (build, build / "microide-mobile", build / "microide-perf-make")
+    return [tree for tree in trees if (tree / "compile_commands.json").exists()]
 
 
 def changed_since(ref, build):
@@ -160,7 +161,7 @@ def main():
     unknown = [source for source in sources if source.resolve() not in commands]
     for source in unknown:
         print(f"{source}: no compile command in {args.build}; is it in CMakeLists.txt?"
-              " (src/mobile: tools/run-checks.sh mobile-tests configures it)")
+              " (src/mobile: tools/run-checks.sh mobile-tests configures it; tests/perf: perf-tests)")
     known = [source for source in sources if source not in unknown]
     compiler = compiler_command(args.compiler)
 

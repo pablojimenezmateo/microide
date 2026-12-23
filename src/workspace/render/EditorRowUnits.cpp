@@ -100,56 +100,27 @@ void ForRangeLines(std::span<const RowRef> rows, const editor::SelectionRange& r
   }
 }
 
+std::uint64_t KeyOfPaneLayout(std::uint64_t pane_key, const editor::EditorViewMetrics& metrics) {
+  const auto& [gutter_width, text_x, sticky_band_top_y, first_line_y, line_height, sticky_scroll_rows, visible_rows,
+               visible_columns] = metrics;
+  return PaintFingerprint()
+      .Add(pane_key)
+      .Add(gutter_width)
+      .Add(text_x)
+      .Add(sticky_band_top_y)
+      .Add(first_line_y)
+      .Add(line_height)
+      .Add(sticky_scroll_rows)
+      .Add(visible_rows)
+      .Add(visible_columns)
+      .value();
 }
 
-void AppendEditorRowUnits(const EditorRowKeyInputs& inputs, std::vector<std::uint64_t>& row_keys,
-                          std::vector<DerivedDamage::Unit>& units) {
-  row_keys.clear();
-  if (inputs.viewport == nullptr) {
-    return;
-  }
+void FoldLineStatesIntoRows(const EditorRowKeyInputs& inputs, std::span<const RowRef> by_line,
+                            std::vector<std::uint64_t>& row_keys) {
   const editor::TextViewport& viewport = *inputs.viewport;
-  const editor::EditorViewMetrics& metrics = inputs.metrics;
-  thread_local std::vector<RowRef> rows;
-  rows.clear();
-
   const std::size_t scroll = viewport.scroll_line();
-  const std::size_t visual_count = viewport.visual_line_count();
   const std::size_t line_count = viewport.line_count();
-  viewport.SettleHighlightAfterLastEdit();
-  std::uint64_t line_key = 0;
-  std::size_t line_key_line = 0;
-  bool line_key_valid = false;
-  std::size_t fold_mark = 0;
-  for (std::size_t row = 0; row < metrics.visible_rows; ++row) {
-    const std::size_t visual = scroll + row;
-    if (visual >= visual_count) {
-      break;
-    }
-    const auto meta = viewport.WrappedVisualRowLayout(visual);
-    if (meta.line_index >= line_count) {
-      break;
-    }
-    std::uint64_t key = Mix(inputs.pane_key, meta.line_index);
-    key = Mix(key, meta.visual_start);
-    key = Mix(key, meta.visual_end);
-    key = Mix(key, meta.indent);
-    if (!line_key_valid || meta.line_index != line_key_line) {
-      line_key = LineContentKey(viewport, inputs.decorations, meta.line_index);
-      line_key_line = meta.line_index;
-      line_key_valid = true;
-    }
-    key = Mix(key, line_key);
-    while (fold_mark < inputs.fold_marks.size() && inputs.fold_marks[fold_mark].visual_row_index < visual) {
-      ++fold_mark;
-    }
-    if (fold_mark < inputs.fold_marks.size() && inputs.fold_marks[fold_mark].visual_row_index == visual) {
-      key = Mix(key, inputs.fold_marks[fold_mark].collapsed ? 3u : 2u);
-    }
-    row_keys.push_back(key);
-    rows.push_back(RowRef{.line = meta.line_index, .row = row});
-  }
-  const std::span<const RowRef> by_line(rows);
   const auto fold_into = [&](std::size_t row, std::uint64_t tag, std::uint64_t a, std::uint64_t b) {
     row_keys[row] = Mix(Mix(Mix(row_keys[row], tag), a), b);
   };
@@ -220,6 +191,92 @@ void AppendEditorRowUnits(const EditorRowKeyInputs& inputs, std::vector<std::uin
       ForRowsOfLine(by_line, blame.line_index, [&](std::size_t row) { fold_into(row, 0xB7, text, 0); });
     }
   }
+}
+
+std::uint64_t StickyBandKey(const EditorRowKeyInputs& inputs, std::uint64_t pane_key) {
+  const editor::TextViewport& viewport = *inputs.viewport;
+  const std::size_t line_count = viewport.line_count();
+  std::uint64_t band = Mix(pane_key, 0x57);
+  std::size_t first_sticky = ~std::size_t{0};
+  std::size_t last_sticky = 0;
+  for (const std::size_t line : inputs.sticky_lines) {
+    if (line >= line_count) {
+      continue;
+    }
+    first_sticky = std::min(first_sticky, line);
+    last_sticky = std::max(last_sticky, line);
+    band = Mix(Mix(band, line), LineContentKey(viewport, inputs.decorations, line));
+    band = Mix(band, line == viewport.cursor_line() ? 1u : 2u);
+    if (inputs.folds != nullptr && inputs.folds->FoldStartingAt(line).has_value()) {
+      band = Mix(band, inputs.folds->IsCollapsedAtOpener(line) ? 3u : 2u);
+    }
+  }
+  for (const editor::PublishedDiagnostic& diagnostic : inputs.diagnostics) {
+    if (diagnostic.range.end.line < first_sticky || diagnostic.range.start.line > last_sticky) {
+      continue;
+    }
+    for (const std::size_t line : inputs.sticky_lines) {
+      if (const auto span = editor::DiagnosticSpanOnLine(diagnostic, line); span.has_value()) {
+        band = Mix(Mix(Mix(Mix(band, line), DiagnosticKeyTag(diagnostic, line)),
+                       span->start_column),
+                   span->end_column);
+      }
+    }
+  }
+  return band;
+}
+
+}
+
+void AppendEditorRowUnits(const EditorRowKeyInputs& inputs, std::vector<std::uint64_t>& row_keys,
+                          std::vector<DerivedDamage::Unit>& units) {
+  row_keys.clear();
+  if (inputs.viewport == nullptr) {
+    return;
+  }
+  const editor::TextViewport& viewport = *inputs.viewport;
+  const editor::EditorViewMetrics& metrics = inputs.metrics;
+  const std::uint64_t pane_key = KeyOfPaneLayout(inputs.pane_key, metrics);
+  thread_local std::vector<RowRef> rows;
+  rows.clear();
+
+  const std::size_t scroll = viewport.scroll_line();
+  const std::size_t visual_count = viewport.visual_line_count();
+  const std::size_t line_count = viewport.line_count();
+  viewport.SettleHighlightAfterLastEdit();
+  std::uint64_t line_key = 0;
+  std::size_t line_key_line = 0;
+  bool line_key_valid = false;
+  std::size_t fold_mark = 0;
+  for (std::size_t row = 0; row < metrics.visible_rows; ++row) {
+    const std::size_t visual = scroll + row;
+    if (visual >= visual_count) {
+      break;
+    }
+    const auto meta = viewport.WrappedVisualRowLayout(visual);
+    if (meta.line_index >= line_count) {
+      break;
+    }
+    std::uint64_t key = Mix(pane_key, meta.line_index);
+    key = Mix(key, meta.visual_start);
+    key = Mix(key, meta.visual_end);
+    key = Mix(key, meta.indent);
+    if (!line_key_valid || meta.line_index != line_key_line) {
+      line_key = LineContentKey(viewport, inputs.decorations, meta.line_index);
+      line_key_line = meta.line_index;
+      line_key_valid = true;
+    }
+    key = Mix(key, line_key);
+    while (fold_mark < inputs.fold_marks.size() && inputs.fold_marks[fold_mark].visual_row_index < visual) {
+      ++fold_mark;
+    }
+    if (fold_mark < inputs.fold_marks.size() && inputs.fold_marks[fold_mark].visual_row_index == visual) {
+      key = Mix(key, inputs.fold_marks[fold_mark].collapsed ? 3u : 2u);
+    }
+    row_keys.push_back(key);
+    rows.push_back(RowRef{.line = meta.line_index, .row = row});
+  }
+  FoldLineStatesIntoRows(inputs, rows, row_keys);
 
   const float pane_bottom = inputs.pane_rect.y + inputs.pane_rect.h;
   const float band_height = metrics.first_line_y - metrics.sticky_band_top_y;
@@ -228,40 +285,14 @@ void AppendEditorRowUnits(const EditorRowKeyInputs& inputs, std::vector<std::uin
   if (head_bottom > inputs.pane_rect.y) {
     units.push_back({SDL_FRect{inputs.pane_rect.x, inputs.pane_rect.y, inputs.pane_rect.w,
                                head_bottom - inputs.pane_rect.y},
-                     Mix(inputs.pane_key, 0x4EAD)});
+                     Mix(pane_key, 0x4EAD)});
   }
   if (sticky_band) {
-    std::uint64_t band = Mix(inputs.pane_key, 0x57);
-    std::size_t first_sticky = ~std::size_t{0};
-    std::size_t last_sticky = 0;
-    for (const std::size_t line : inputs.sticky_lines) {
-      if (line >= line_count) {
-        continue;
-      }
-      first_sticky = std::min(first_sticky, line);
-      last_sticky = std::max(last_sticky, line);
-      band = Mix(Mix(band, line), LineContentKey(viewport, inputs.decorations, line));
-      band = Mix(band, line == viewport.cursor_line() ? 1u : 2u);
-      if (inputs.folds != nullptr && inputs.folds->FoldStartingAt(line).has_value()) {
-        band = Mix(band, inputs.folds->IsCollapsedAtOpener(line) ? 3u : 2u);
-      }
-    }
-    for (const editor::PublishedDiagnostic& diagnostic : inputs.diagnostics) {
-      if (diagnostic.range.end.line < first_sticky || diagnostic.range.start.line > last_sticky) {
-        continue;
-      }
-      for (const std::size_t line : inputs.sticky_lines) {
-        if (const auto span = editor::DiagnosticSpanOnLine(diagnostic, line); span.has_value()) {
-          band = Mix(Mix(Mix(Mix(band, line), DiagnosticKeyTag(diagnostic, line)),
-                         span->start_column),
-                     span->end_column);
-        }
-      }
-    }
-    units.push_back({SDL_FRect{inputs.pane_rect.x, metrics.sticky_band_top_y, inputs.pane_rect.w, band_height}, band});
+    units.push_back({SDL_FRect{inputs.pane_rect.x, metrics.sticky_band_top_y, inputs.pane_rect.w, band_height},
+                     StickyBandKey(inputs, pane_key)});
   }
   if (inputs.rows_have_gaps) {
-    std::uint64_t all = Mix(inputs.pane_key, row_keys.size());
+    std::uint64_t all = Mix(pane_key, row_keys.size());
     for (const std::uint64_t key : row_keys) {
       all = Mix(all, key);
     }
@@ -276,7 +307,7 @@ void AppendEditorRowUnits(const EditorRowKeyInputs& inputs, std::vector<std::uin
     units.push_back({SDL_FRect{inputs.pane_rect.x, top, inputs.pane_rect.w, std::max(0.0f, height)}, row_keys[row]});
   }
   const float tail_top = metrics.first_line_y + static_cast<float>(row_keys.size()) * metrics.line_height;
-  std::uint64_t tail = Mix(inputs.pane_key, 0x7A11);
+  std::uint64_t tail = Mix(pane_key, 0x7A11);
   if (scroll + row_keys.size() >= visual_count) {
     const std::size_t past_last = rows.empty() ? 0 : rows.back().line + 1;
     for (const auto& [line, hash] : inputs.extra_line_keys) {

@@ -99,6 +99,7 @@ void FileIndex::TakeStateFrom(FileIndex& other) {
   files_ = std::move(other.files_);
   pending_ = std::move(other.pending_);
   version_ = other.version_;
+  paths_version_ = other.paths_version_;
   initial_builds_ = other.initial_builds_;
   follow_out_of_root_symlinks_.store(
       other.follow_out_of_root_symlinks_.load(std::memory_order_relaxed),
@@ -139,7 +140,7 @@ bool FileIndex::SetRoot(const std::filesystem::path& root,
     pending_.reset();
     scan_status_ = {};
     initial_builds_ = {};
-    ++version_;
+    NoteChangedLocked(ChangedPart::Paths);
     exclude_hidden_cache_ = {};
     include_hidden_cache_ = {};
   }
@@ -158,7 +159,7 @@ void FileIndex::Reset() {
   files_.clear();
   pending_.reset();
   scan_status_ = {};
-  ++version_;
+  NoteChangedLocked(ChangedPart::Paths);
   exclude_hidden_cache_ = {};
   include_hidden_cache_ = {};
 }
@@ -189,9 +190,7 @@ void FileIndex::ReplaceScannedFiles(std::vector<ProjectFile> files, ProjectFileS
     std::unique_lock lock(files_mutex_);
     files_ = std::move(files);
     scan_status_ = status;
-    ++version_;
-    exclude_hidden_cache_.needs_refresh = true;
-    include_hidden_cache_.needs_refresh = true;
+    NoteChangedLocked(ChangedPart::Paths);
   }
   EnsureFresh(ProjectFileScanMode::ExcludeHidden);
 }
@@ -201,9 +200,9 @@ bool FileIndex::ReplaceScannedFilesReportingChanges(
     std::vector<platform::IndexUpdateBatch::Change>* out_changes) {
   {
     std::unique_lock lock(files_mutex_);
-    bool differs = false;
-    const auto append_upsert = [&](const ProjectFile& file) {
-      differs = true;
+    ChangedPart changed = ChangedPart::Nothing;
+    const auto append_upsert = [&](const ProjectFile& file, ChangedPart part) {
+      changed = std::max(changed, part);
       if (out_changes == nullptr) {
         return;
       }
@@ -220,7 +219,7 @@ bool FileIndex::ReplaceScannedFilesReportingChanges(
       if (scanned_index == files.size() ||
           (previous_index < files_.size() &&
            LessProjectFile(files_[previous_index], files[scanned_index]))) {
-        differs = true;
+        changed = ChangedPart::Paths;
         if (out_changes != nullptr) {
           platform::IndexUpdateBatch::Change change;
           change.kind = platform::IndexUpdateBatch::Kind::Deleted;
@@ -232,24 +231,22 @@ bool FileIndex::ReplaceScannedFilesReportingChanges(
       }
       if (previous_index == files_.size() ||
           LessProjectFile(files[scanned_index], files_[previous_index])) {
-        append_upsert(files[scanned_index]);
+        append_upsert(files[scanned_index], ChangedPart::Paths);
         ++scanned_index;
         continue;
       }
       if (files[scanned_index] != files_[previous_index]) {
-        append_upsert(files[scanned_index]);
+        append_upsert(files[scanned_index], ChangedPart::Metadata);
       }
       ++previous_index;
       ++scanned_index;
     }
-    if (!differs && status == scan_status_) {
+    if (changed == ChangedPart::Nothing && status == scan_status_) {
       return false;
     }
     files_ = std::move(files);
     scan_status_ = status;
-    ++version_;
-    exclude_hidden_cache_.needs_refresh = true;
-    include_hidden_cache_.needs_refresh = true;
+    NoteChangedLocked(std::max(changed, ChangedPart::Metadata));
   }
   EnsureFresh(ProjectFileScanMode::ExcludeHidden);
   return true;
@@ -315,12 +312,10 @@ bool FileIndex::ApplyBatch(const platform::IndexUpdateBatch& batch,
 
     std::unique_lock lock(files_mutex_);
     files_ = std::move(rebuilt);
-    ++version_;
+    NoteChangedLocked(ChangedPart::Paths);
     initial_builds_.applied += 1;
     initial_builds_.last_file_count = files_.size();
     scan_status_ = ProjectFileScanStatus{.truncated_by_budget = batch.truncated};
-    exclude_hidden_cache_.needs_refresh = true;
-    include_hidden_cache_.needs_refresh = true;
     return true;
   }
 
@@ -348,7 +343,7 @@ bool FileIndex::ApplyBatch(const platform::IndexUpdateBatch& batch,
   }
 
   std::unique_lock lock(files_mutex_);
-  bool changed = false;
+  ChangedPart changed = ChangedPart::Nothing;
   std::vector<std::filesystem::path>& subtree_run = batch_subtrees_;
   std::vector<BatchOp*>& segment = batch_segment_;
   for (std::size_t i = 0; i < ops.size();) {
@@ -357,28 +352,37 @@ bool FileIndex::ApplyBatch(const platform::IndexUpdateBatch& batch,
       for (; i < ops.size() && ops[i].recursive; ++i) {
         subtree_run.push_back(std::move(ops[i].deleted_path));
       }
-      changed = RemoveProjectSubtreesLocked(subtree_run) || changed;
+      if (RemoveProjectSubtreesLocked(subtree_run)) {
+        changed = ChangedPart::Paths;
+      }
       continue;
     }
     segment.clear();
     for (; i < ops.size() && !ops[i].recursive; ++i) {
       segment.push_back(&ops[i]);
     }
-    changed = ApplySegmentLocked(segment) || changed;
+    changed = std::max(changed, ApplySegmentLocked(segment));
   }
   ops.clear();
   segment.clear();
   subtree_run.clear();
-  if (!changed) {
+  if (changed == ChangedPart::Nothing) {
     return false;
   }
-  ++version_;
-  exclude_hidden_cache_.needs_refresh = true;
-  include_hidden_cache_.needs_refresh = true;
+  NoteChangedLocked(changed);
   return true;
 }
 
-bool FileIndex::ApplySegmentLocked(std::vector<BatchOp*>& segment) {
+void FileIndex::NoteChangedLocked(ChangedPart part) {
+  ++version_;
+  if (part == ChangedPart::Paths) {
+    ++paths_version_;
+    exclude_hidden_cache_.needs_refresh = true;
+    include_hidden_cache_.needs_refresh = true;
+  }
+}
+
+FileIndex::ChangedPart FileIndex::ApplySegmentLocked(std::vector<BatchOp*>& segment) {
   std::stable_sort(segment.begin(), segment.end(),
                    [](const BatchOp* lhs, const BatchOp* rhs) { return lhs->path().native() < rhs->path().native(); });
   std::size_t kept = 0;
@@ -390,7 +394,7 @@ bool FileIndex::ApplySegmentLocked(std::vector<BatchOp*>& segment) {
   }
   segment.resize(kept);
 
-  bool changed = false;
+  ChangedPart changed = ChangedPart::Nothing;
   std::size_t structural = 0;
   for (BatchOp*& op : segment) {
     const auto it = std::lower_bound(files_.begin(), files_.end(), op->path(), LessProjectPath);
@@ -399,7 +403,7 @@ bool FileIndex::ApplySegmentLocked(std::vector<BatchOp*>& segment) {
     if (file.has_value() && present) {
       if (it->mtime != file->mtime || it->size != file->size) {
         *it = std::move(*file);
-        changed = true;
+        changed = ChangedPart::Metadata;
       }
       op = nullptr;
     } else if (!file.has_value() && !present) {
@@ -423,7 +427,7 @@ bool FileIndex::ApplySegmentLocked(std::vector<BatchOp*>& segment) {
         (void)RemoveProjectFileLocked(op->path());
       }
     }
-    return true;
+    return ChangedPart::Paths;
   }
   std::vector<ProjectFile> merged;
   merged.reserve(files_.size() + structural);
@@ -445,7 +449,7 @@ bool FileIndex::ApplySegmentLocked(std::vector<BatchOp*>& segment) {
     merged.push_back(std::move(files_[f++]));
   }
   files_ = std::move(merged);
-  return true;
+  return ChangedPart::Paths;
 }
 
 std::vector<ProjectFile> FileIndex::Snapshot() const {
@@ -484,7 +488,7 @@ std::uint64_t FileIndex::VisitRelativePaths(
   util::PerformanceTrace::Scope perf_scope("FileIndex::VisitRelativePaths");
   std::shared_lock lock(files_mutex_);
   if (!visit) {
-    return version_;
+    return paths_version_;
   }
   const auto visit_file = [&](const std::filesystem::path& relative_path) {
     if (mode == ProjectFileScanMode::ExcludeHidden && IsHiddenRelativePath(relative_path)) {
@@ -510,7 +514,7 @@ std::uint64_t FileIndex::VisitRelativePaths(
   for (; next_pending != pending.end(); ++next_pending) {
     visit_file(std::filesystem::path(*next_pending));
   }
-  return version_;
+  return paths_version_;
 }
 
 void FileIndex::SetPendingPaths(SharedPendingPaths pending) {
@@ -522,7 +526,7 @@ void FileIndex::SetPendingPaths(SharedPendingPaths pending) {
     return;
   }
   pending_ = std::move(pending);
-  ++version_;
+  NoteChangedLocked(ChangedPart::Paths);
 }
 
 std::size_t FileIndex::file_count() const {
@@ -538,6 +542,11 @@ InitialBuildRecord FileIndex::initial_builds() const {
 std::uint64_t FileIndex::version() const {
   std::shared_lock lock(files_mutex_);
   return version_;
+}
+
+std::uint64_t FileIndex::paths_version() const {
+  std::shared_lock lock(files_mutex_);
+  return paths_version_;
 }
 
 std::size_t FileIndex::CacheIndex(ProjectFileScanMode mode) {

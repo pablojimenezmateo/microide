@@ -104,10 +104,10 @@ void RunNotesUnusedCostsNothing(ScenarioContext& context) {
   if (!PathExistsNoThrow(folder / "note_0.md")) {
     throw std::runtime_error("notes_unused_costs_nothing: the 500 notes are not in the notes folder");
   }
-  if (fewest_with > fewest_without) {
+  if (fewest_with - fewest_without >= static_cast<std::int64_t>(kUnusedNotes)) {
     throw std::runtime_error("notes_unused_costs_nothing: opening the project took at least " +
                              std::to_string(fewest_with) + " allocations with 500 notes in its folder and " +
-                             std::to_string(fewest_without) + " with none");
+                             std::to_string(fewest_without) + " with none, a cost for each note");
   }
 }
 

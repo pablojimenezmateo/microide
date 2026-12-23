@@ -88,6 +88,26 @@ using namespace detail;
 
 namespace {
 
+void AddSurfaceLayout(PaintFingerprint& key, const CompareSurfaceLayout& layout) {
+  const auto& [line_height, gutter_width, divider_width, left_width, right_width, left_x, center_x, right_x,
+               header_y, rows_y, visible_rows, left_visible_columns, right_visible_columns,
+               visible_columns, min_divider_fraction, show_vertical, show_horizontal] = layout;
+  key.Add(line_height).Add(gutter_width).Add(divider_width).Add(left_width).Add(right_width).Add(left_x)
+      .Add(center_x).Add(right_x).Add(header_y).Add(rows_y).Add(visible_rows)
+      .Add(left_visible_columns).Add(right_visible_columns).Add(visible_columns)
+      .Add(min_divider_fraction).Add(show_vertical).Add(show_horizontal);
+}
+
+void AddSurfaceLayout(PaintFingerprint& key, const MergeSurfaceLayout& layout) {
+  const auto& [line_height, gutter_width, divider_width, left_width, center_width, right_width, left_x, center_x,
+               right_x, base_band_y, header_y, rows_y, visible_rows, visible_columns,
+               min_divider_fraction, show_vertical, show_horizontal] = layout;
+  key.Add(line_height).Add(gutter_width).Add(divider_width).Add(left_width).Add(center_width)
+      .Add(right_width).Add(left_x).Add(center_x).Add(right_x).Add(base_band_y).Add(header_y)
+      .Add(rows_y).Add(visible_rows).Add(visible_columns).Add(min_divider_fraction)
+      .Add(show_vertical).Add(show_horizontal);
+}
+
 PaintFingerprint& AddViewportLayout(PaintFingerprint& key, const editor::TextViewport& viewport) {
   return key.Add(viewport.soft_wrap())
       .Add(viewport.tab_size())
@@ -1099,7 +1119,8 @@ void WorkspaceShell::PrepareEditorPaneUnits(FramePrepPass& pass) {
       .Add(setting("editor.fold.sticky_scroll.enabled", true))
       .Add(setting("editor.occurrences.enabled", true))
       .Add(std::string_view(GetSettingValue("diagnostics.min_severity").value_or("hint")))
-      .Add(render::ThemeToken(theme_));
+      .Add(render::ThemeToken(theme_))
+      .Add(editor_text_renderer_.MetricsGeneration());
   const bool debug_enabled = DebugEnabled();
   const bool insets_possible = project_state.plugin_presentation_if_present() != nullptr;
   const BufferSearchState& buffer_search = project_state.overlay.workflow.buffer_search;
@@ -1290,17 +1311,8 @@ void WorkspaceShell::PrepareCompareFrontPaneUnits(FramePrepPass& pass, EditorPan
       .Add(compare.show_whitespace)
       .Add(compare.right_viewport.tab_size())
       .Add(compare.right_viewport.indent_width())
-      .Add(compare.syntax_highlighting_enabled)
-      .Add(compare_surface.line_height)
-      .Add(compare_surface.gutter_width)
-      .Add(compare_surface.divider_width)
-      .Add(compare_surface.left_x)
-      .Add(compare_surface.center_x)
-      .Add(compare_surface.right_x)
-      .Add(compare_surface.rows_y)
-      .Add(compare_surface.visible_rows)
-      .Add(compare_surface.show_vertical)
-      .Add(compare_surface.show_horizontal);
+      .Add(compare.syntax_highlighting_enabled);
+  AddSurfaceLayout(surface_key, compare_surface);
   {
     PaintFingerprint band;
     band.Add(surface_key.value()).Add(std::string_view(compare.left_label)).Add(std::string_view(compare.right_label));
@@ -1406,15 +1418,8 @@ void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanes
       .Add(merge.horizontal_scroll)
       .Add(merge.base_pane_visible)
       .Add(merge.wrap_layout.active())
-      .Add(merge.conflicts.size())
-      .Add(merge_surface.line_height)
-      .Add(merge_surface.left_x)
-      .Add(merge_surface.center_x)
-      .Add(merge_surface.right_x)
-      .Add(merge_surface.rows_y)
-      .Add(merge_surface.visible_rows)
-      .Add(merge_surface.show_vertical)
-      .Add(merge_surface.show_horizontal);
+      .Add(merge.conflicts.size());
+  AddSurfaceLayout(surface_key, merge_surface);
   AddViewportLayout(surface_key, merge.result_viewport);
   for (const MergeTrackedConflict& conflict : merge.conflicts) {
     surface_key.Add(conflict.incoming_start_line)
@@ -1635,13 +1640,6 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
       .Add(viewport->scroll_line())
       .Add(viewport->horizontal_scroll());
   AddViewportLayout(pane_key, *viewport)
-      .Add(metrics.gutter_width)
-      .Add(metrics.text_x)
-      .Add(metrics.first_line_y)
-      .Add(metrics.line_height)
-      .Add(metrics.sticky_scroll_rows)
-      .Add(metrics.visible_rows)
-      .Add(metrics.visible_columns)
       .Add(reinterpret_cast<std::uintptr_t>(decorations));
   if (debug_enabled) {
     pane_key.Add(project_state.breakpoint_store.revision())

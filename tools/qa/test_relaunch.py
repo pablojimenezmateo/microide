@@ -108,6 +108,20 @@ class StartupWaitTests(unittest.TestCase):
                 app._wait_for_startup(lambda: False, 0.15 / q.SLOW_FACTOR, "the window to take the run's size")
         self.assertGreater(captured[0][2], 0.5)
 
+    def test_time_queued_for_a_cpu_is_not_the_apps(self):
+        # Soak c2a986fa83cb: 60 s, 40 of them runnable without a CPU.
+        def waited_with(queued_share: float) -> float:
+            app, captured = self._app(alive=True)
+            clock = [0.0]
+            app._main_thread_sched = lambda: (0.0, queued_share * clock[0])  # type: ignore[method-assign]
+            with mock.patch.object(q.time, "monotonic", lambda: clock[0]), \
+                 mock.patch.object(q.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + 1.0)):
+                with self.assertRaises(q.QaFailure):
+                    app._wait_for_startup(lambda: False, 20.0 / q.SLOW_FACTOR, "the control channel never came up")
+            return captured[0][2]
+        self.assertEqual(waited_with(0.0), 20.0, "a blocked app gets the limit and no more")
+        self.assertEqual(waited_with(0.75), 80.0, "one the machine kept waiting gets its own 20 s")
+
     def test_an_answer_that_took_the_whole_wait_is_asked_for_again(self):
         app, captured = self._app(alive=True)
         clock = [0.0]

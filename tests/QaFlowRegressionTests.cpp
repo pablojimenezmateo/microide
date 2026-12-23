@@ -2716,6 +2716,40 @@ void TestTheMergeSidesIndentATabAsTheResultDoes() {
              std::to_string(spaced));
 }
 
+void TestTheMergeDividersLeaveTheHeaderAlone() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  WriteFile(fixture.root / "base.txt", "zero\none\n");
+  WriteFile(fixture.root / "incoming.txt", "zero\none incoming\n");
+  WriteFile(fixture.root / "current.txt", "zero\none current\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "current.txt"),
+         "the merge editor opens");
+  fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+  const auto button = fixture.ElementRect("button:merge/merge-toggle-base");
+  Expect(button.has_value(), "the toolbar shows Toggle Base");
+  if (!button.has_value()) {
+    return;
+  }
+  const float header_bottom = button->y + button->h;
+  std::vector<microide::render::RecordedDraw> draws;
+  {
+    const microide::render::DrawRecorder recorder(draws, true);
+    TestAccess::RenderFrameWithRenderer(fixture.shell, fixture.canvas.renderer());
+  }
+  for (const std::string name : {"divider:merge/0", "divider:merge/1"}) {
+    const auto grab = fixture.ElementRect(name);
+    Expect(grab.has_value() && grab->y >= header_bottom, name + " is grabbed below the toolbar");
+    if (!grab.has_value()) {
+      return;
+    }
+    const auto line = std::find_if(draws.begin(), draws.end(), [&](const microide::render::RecordedDraw& draw) {
+      return draw.extent.w <= 2.0f && draw.extent.h > 100.0f && draw.extent.x >= grab->x &&
+             draw.extent.x < grab->x + grab->w;
+    });
+    Expect(line != draws.end() && line->extent.y >= header_bottom, name + " is drawn below the toolbar");
+  }
+}
+
 void TestTheMergePanesScrollToTheEndOfTheLongestSide() {
   FlowFixture fixture("notes.txt", "notes\n");
   std::string added;
@@ -4126,6 +4160,87 @@ void TestAMatchCaseFindHighlightsOnlyWhatItMatches() {
   const std::vector<std::uint32_t> matched_elsewhere = second_line_pixels("cat");
   Expect(TestAccess::BufferSearchMatchCount(fixture.shell) == 1, "with Match Case, 'cat' matches the first line only");
   Expect(matched_elsewhere == unmatched, "with Match Case, the find does not highlight 'Cat' on the second line");
+}
+
+void TestAMergeResultsRowsFollowItsLineNumberColumn() {
+  FlowFixture fixture("plain.txt", "one\n", [](const std::filesystem::path& root) {
+    std::string lines;
+    for (int line = 0; line < 996; ++line) {
+      lines += "line\n";
+    }
+    WriteFile(root / "base.txt", "first\n" + lines);
+    WriteFile(root / "incoming.txt", "theirs\n" + lines);
+    WriteFile(root / "current.txt", "ours\n" + lines);
+  });
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "current.txt"),
+         "the merge opens");
+  workspace::RenderInvalidation full;
+  full.full = true;
+  fixture.ExpectFresh(full, "the merge");
+  for (int row = 0; row < 6; ++row) {
+    fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_DOWN)}), "the caret below the first rows");
+  }
+  for (int line = 0; line < 6; ++line) {
+    fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_RETURN)}),
+                        "a line added where the line numbers get one more digit");
+  }
+}
+
+struct EditorFontFit {
+  int font_size = 0;
+  float scale = 1.0f;
+  float line_height = 0.0f;
+  float char_width = 0.0f;
+};
+
+std::optional<std::pair<EditorFontFit, EditorFontFit>> FitsOfOneHeightAndTwoWidths(SDL_Renderer* renderer) {
+  std::vector<EditorFontFit> fits;
+  render::TextRenderer text;
+  for (int font_size = 10; font_size <= 24; ++font_size) {
+    (void)text.SetFontPointSize(static_cast<float>(font_size));
+    for (const float scale : {1.0f, 1.25f, 1.5f, 1.75f, 2.0f}) {
+      text.EnsureInitialized(renderer, scale, scale);
+      const EditorFontFit fit{
+          .font_size = font_size, .scale = scale, .line_height = text.LineHeight(), .char_width = text.CharWidth()};
+      const auto twin = std::ranges::find_if(fits, [&](const EditorFontFit& other) {
+        return other.line_height == fit.line_height && other.char_width != fit.char_width;
+      });
+      if (twin != fits.end()) {
+        return std::pair{*twin, fit};
+      }
+      fits.push_back(fit);
+    }
+  }
+  return std::nullopt;
+}
+
+void TestARowsKeyFollowsTheWidthOfItsCharacters() {
+#if MICROIDE_HAS_SDL3_TTF
+  constexpr int kWindowTooNarrowForMoreThanTheFewestColumns = 150;
+  FlowFixture fixture("alpha.cpp", "int alpha = 1;\nint beta = 2;\n", kWindowTooNarrowForMoreThanTheFewestColumns, 400);
+  const auto fits = FitsOfOneHeightAndTwoWidths(fixture.canvas.renderer());
+  Expect(fits.has_value(), "two sizes of the editor font share a line height and differ in character width");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.line_numbers false"), "no line numbers");
+  const auto paint_at = [&](const EditorFontFit& fit) {
+    Expect(TestAccess::ExecuteCommandLine(fixture.shell,
+                                          "set-setting editor.font_size " + std::to_string(fit.font_size)),
+           "the font size is set");
+    fixture.shell.SetWindowPresentationState(
+        workspace::WorkspaceShell::WindowPresentationState{.logical_width = fixture.width,
+                                                           .logical_height = fixture.height,
+                                                           .scale_x = fit.scale,
+                                                           .scale_y = fit.scale});
+    fixture.PinCaret();
+    fixture.shell.Render(fixture.canvas.renderer(), fixture.width, fixture.height);
+    (void)fixture.shell.ConsumePendingRenderInvalidation();
+    return workspace::TakeStaleRowKeysOfAFrame(workspace::FrameRendered::Whole);
+  };
+  (void)paint_at(fits->first);
+  const std::vector<workspace::StaleRowKey> stale = paint_at(fits->second);
+  Expect(stale.empty(),
+         stale.empty() ? "" : "characters moved under an unchanged key: " + workspace::DescribeStaleRowKey(stale.front()));
+#endif
 }
 
 void TestASettledFrameDerivesNoDamage() {
@@ -6029,6 +6144,37 @@ void TestACodeLensScrollsWithItsLine() {
   show_from(40);
   Expect(last_far_lens() > last_at_start, "a longer line's lens comes into view with its end");
   Expect(!fixture.ElementRect("button:lens/near").has_value(), "and the short line's lens leaves with its line");
+}
+
+void TestTheControlUiReportsAnInlineHintsShift() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("main.cs", "var result = Util.Twice(21);\n" + std::string(200, 'a') + "\n");
+  editor::PluginDecorationData hints;
+  hints.inline_texts.push_back(editor::InlineTextDecoration{.line = 0, .anchor_column = 10, .text = ": int"});
+  Expect(TestAccess::CurrentProjectState(fixture.shell).EnsurePluginPresentation().decorations.ReplaceForOwnerFile(
+             "hint-test", fixture.file, std::move(hints)),
+         "the hint is published");
+  editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+  for (const std::size_t scrolled : {std::size_t{0}, std::size_t{3}}) {
+    viewport.SetHorizontalScroll(scrolled);
+    fixture.PinCaret();
+    fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+    const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+    const util::JsonValue& pane = ui["editors"].AsArray()[0];
+    const util::JsonValue& row = pane["rows"].AsArray()[0];
+    Expect(row.HasKey("hints") && row["hints"].AsArray().size() == 1, "the row carries its hint");
+    const util::JsonValue& hint = row["hints"].AsArray()[0];
+    Expect(hint["column"].AsInt() == 11 && hint["cells"].AsInt() == 5,
+           "the hint sits before column 11 and takes five cells, scrolled or not");
+    Expect(!pane["rows"].AsArray()[1].HasKey("hints"), "a row without hints says nothing");
+    const double cells = 19.0 - static_cast<double>(scrolled) + 5.0 + 0.2;
+    (void)fixture.Click(SDL_FRect{static_cast<float>(pane["textX"].AsDouble() + cells * pane["charWidth"].AsDouble()),
+                                  static_cast<float>(row["y"].AsDouble() + 2.0), 0.0f, 0.0f});
+    Expect(viewport.cursor_line() == 0 && viewport.cursor_column() == 19,
+           "a click there lands on column 20: " + std::to_string(viewport.cursor_column() + 1));
+  }
 }
 
 void TestACodeLensStaysInsideItsPane() {
@@ -13311,6 +13457,10 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/TheOverviewRulerFollowsRowsThatShiftWithoutChangingTheirCount",
           TestTheOverviewRulerFollowsRowsThatShiftWithoutChangingTheirCount);
   AddTest(tests, "QaFlowRegression/ASettledFrameDerivesNoDamage", TestASettledFrameDerivesNoDamage);
+  AddTest(tests, "QaFlowRegression/AMergeResultsRowsFollowItsLineNumberColumn",
+          TestAMergeResultsRowsFollowItsLineNumberColumn);
+  AddTest(tests, "QaFlowRegression/TheMergeDividersLeaveTheHeaderAlone", TestTheMergeDividersLeaveTheHeaderAlone);
+  AddTest(tests, "QaFlowRegression/ARowsKeyFollowsTheWidthOfItsCharacters", TestARowsKeyFollowsTheWidthOfItsCharacters);
   AddTest(tests, "QaFlowRegression/ANoteTabsCloseSlotFollowsEveryWriteTransition",
           TestANoteTabsCloseSlotFollowsEveryWriteTransition);
   AddTest(tests, "QaFlowRegression/EditorEditsPaintWhatAFullFramePaintsAtEveryScale",
@@ -13411,6 +13561,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/TheStepToolbarFloatsOnlyWhileThePaneIsClosed",
           TestTheStepToolbarFloatsOnlyWhileThePaneIsClosed);
   AddTest(tests, "QaFlowRegression/ACodeLensClickFocusesItsPane", TestACodeLensClickFocusesItsPane);
+  AddTest(tests, "QaFlowRegression/TheControlUiReportsAnInlineHintsShift", TestTheControlUiReportsAnInlineHintsShift);
   AddTest(tests, "QaFlowRegression/ACodeLensScrollsWithItsLine", TestACodeLensScrollsWithItsLine);
   AddTest(tests, "QaFlowRegression/ACodeLensStaysInsideItsPane", TestACodeLensStaysInsideItsPane);
   AddTest(tests, "QaFlowRegression/TheMergeEditorsColumnsPaintInsideThemselves", TestTheMergeEditorsColumnsPaintInsideThemselves);

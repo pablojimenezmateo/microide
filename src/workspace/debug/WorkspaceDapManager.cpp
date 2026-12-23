@@ -1,5 +1,6 @@
 #include "workspace/debug/WorkspaceDapManager.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "workspace/CommandSummary.h"
@@ -183,6 +184,19 @@ std::map<std::string, std::size_t> DapManager::PendingRequestsByAdapter() const 
     pending[entry.session->Config().type] += entry.session->Client().PendingRequestCount();
   }
   return pending;
+}
+
+std::map<std::string, std::size_t> DapManager::OldestPendingMsByAdapter(
+    std::chrono::steady_clock::time_point now) const {
+  std::map<std::string, std::size_t> oldest;
+  for (const SessionEntry& entry : sessions_) {
+    if (const auto sent_at = entry.session->Client().OldestPendingRequestSentAt(); sent_at.has_value()) {
+      const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(std::max(now, *sent_at) - *sent_at);
+      std::size_t& shown = oldest[entry.session->Config().type];
+      shown = std::max(shown, static_cast<std::size_t>(age.count()));
+    }
+  }
+  return oldest;
 }
 
 void DapManager::WakeForQueuedCallbacks() const {

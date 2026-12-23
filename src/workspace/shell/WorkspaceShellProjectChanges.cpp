@@ -149,10 +149,9 @@ void WorkspaceShell::ApplyProjectChangeBatch(const project::ProjectChangeBatch& 
 void WorkspaceShell::RefreshProjectFileViews() {
   util::PerformanceTrace::Scope perf_scope("WorkspaceShell::RefreshProjectFileViews");
   ProjectWorkspaceState& project = context_.current_project_state;
-  project.file_finder.InvalidateIndexCache();
   const bool finder_open = project.overlay.visible && project.overlay.mode == OverlayMode::FileFinder;
   if (finder_open) {
-    project.file_finder.Refresh();
+    project.file_finder.RefreshAfterIndexChange();
   }
   ProjectSearchState& search = project.overlay.workflow.project_search;
   search.searched_query.clear();

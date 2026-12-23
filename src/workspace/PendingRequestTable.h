@@ -52,6 +52,16 @@ class PendingRequestTable {
     return claimed;
   }
 
+  std::optional<Clock::time_point> OldestSentAt() const {
+    std::optional<Clock::time_point> oldest;
+    for (const auto& [id, entry] : entries_) {
+      if (!oldest.has_value() || entry.sent_at < *oldest) {
+        oldest = entry.sent_at;
+      }
+    }
+    return oldest;
+  }
+
   bool empty() const { return entries_.empty(); }
   std::size_t size() const { return entries_.size(); }
   void clear() { entries_.clear(); }

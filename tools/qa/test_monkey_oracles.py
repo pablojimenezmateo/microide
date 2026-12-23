@@ -1028,6 +1028,16 @@ class FrameLatencyTest(unittest.TestCase):
         app.log += self.frame(3, 900.0)
         self.assertEqual(oracle.check(), [], "a second slow frame of the same reason is not filed again")
 
+    def test_a_slow_frames_evidence_counts_the_pages_read_from_the_disk(self) -> None:
+        app = self.FakeApp()
+        reads = iter([40, 340])
+        app._main_thread_page_reads = lambda: next(reads)  # type: ignore[attr-defined]
+        oracle = monkey_oracles.FrameLatency(app, budget=0.5)
+        oracle.check()
+        app.log += self.frame(1, 5000.0 * monkey_oracles.q.SLOW_FACTOR)
+        self.assertEqual(len(oracle.check()), 1)
+        self.assertIn(b"waited for 300 pages from the disk", oracle.evidence["frame-latency.txt"])
+
     class StarvedApp(FakeApp):
         def __init__(self, main_queued: float, helpers_queued: float) -> None:
             super().__init__()
@@ -1774,6 +1784,21 @@ class RemoteConvergenceTests(unittest.TestCase):
         self.assertTrue(found[0].endswith("(state syncing, 600 pending, 0 unsent)"), found)
         self.assertEqual(oracle.outcomes["unsettled"], 1)
 
+    def test_trees_still_coming_together_are_waited_for(self):
+        host = {name: "1" for name in "abcd"}
+        arriving = tuple((host, {name: "1" for name in "abcd"[:here]}) for here in range(5))
+        oracle, _, found = self.check([self.SETTLED], trees=arriving)
+        self.assertEqual(found, [], "a watch hands a wide tree over in parts, with nothing pending between two")
+        self.assertEqual(oracle.outcomes["agreed:4"], 1)
+
+    def test_trees_that_stop_coming_together_are_a_finding(self):
+        host = {name: "1" for name in "abcd"}
+        for name in host:
+            (self.host / name).write_text(name)
+        oracle, _, found = self.check([self.SETTLED], trees=((host, {}), (host, {"a": "1", "b": "1"})))
+        self.assertEqual(found, ["the settled mirror and the host differ in 2 file(s); c is only on the host"])
+        self.assertEqual(self.slept, [0.5, 0.5], "one window after the last file that came")
+
     def test_owed_counts_what_is_left_to_fetch_and_push(self):
         owed = monkey_oracles.RemoteConvergence.owed
         self.assertEqual(owed({"filesPending": 3, "unsentPushes": 4}), 7)
@@ -1890,7 +1915,8 @@ class ResourceOracleProcessTests(unittest.TestCase):
             "    time.sleep(0.005)\n"
             "print('ready', flush=True)\n"
             "time.sleep(30)\n")
-        self.proc = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, text=True)
+        self.proc = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True)
         self.addCleanup(self.stop)
         self.assertEqual(self.proc.stdout.readline().strip(), "ready")
 
@@ -4652,7 +4678,8 @@ class ResourceSampleEdgeTests(unittest.TestCase):
             "worker.start()\n"
             "print('ready', flush=True)\n"
             "time.sleep(30)\n")
-        self.proc = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, text=True)
+        self.proc = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True)
         self.addCleanup(self.stop)
         self.assertEqual(self.proc.stdout.readline().strip(), "ready")
 
@@ -4838,6 +4865,36 @@ class RequestsSettleTests(unittest.TestCase):
             self.assertEqual(self.oracle([chaos] * 2000, make=monkey_oracles.dap_settle).check(),
                              [("dap-settle", "1 debug-adapter request(s) still in flight 10 s after the "
                                              "chaos server's last reply was due")])
+
+    @staticmethod
+    def adapter_status(held, oldest_ms):
+        return {"dapRequestsInFlight": held, "dapPendingByAdapter": {"qachaos": held},
+                "dapOldestPendingMs": {"qachaos": oldest_ms} if held else {}}
+
+    def test_requests_that_follow_one_another_past_the_wait_are_no_finding(self):
+        following = [self.adapter_status(1, age_ms) for _ in range(8) for age_ms in range(0, 2000, 20)]
+        self.assertGreater(len(following) * 0.02, monkey_oracles.SETTLE_S)
+        clock = _FakeClock()
+        with clock.patch(), mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 1.0):
+            self.assertEqual(self.oracle(following + [self.adapter_status(0, 0)],
+                                         make=monkey_oracles.dap_settle).check(), [])
+        self.assertAlmostEqual(sum(clock.slept), len(following) * 0.02, delta=0.03)
+
+    def test_a_request_that_only_grows_older_is_a_finding(self):
+        clock = _FakeClock()
+        with clock.patch(), mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 1.0):
+            found = self.oracle([self.adapter_status(1, 20 * n) for n in range(2000)],
+                                make=monkey_oracles.dap_settle).check()
+        self.assertEqual([rule for rule, _ in found], ["dap-settle"])
+        self.assertAlmostEqual(sum(clock.slept), monkey_oracles.SETTLE_S, delta=0.03)
+
+    def test_requests_that_never_stop_following_one_another_are_a_finding(self):
+        clock = _FakeClock()
+        with clock.patch(), mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 1.0):
+            found = self.oracle([self.adapter_status(1, 20 * (n % 50)) for n in range(9000)],
+                                make=monkey_oracles.dap_settle).check()
+        self.assertEqual([rule for rule, _ in found], ["dap-settle"])
+        self.assertAlmostEqual(sum(clock.slept), monkey_oracles.SETTLE_CHAIN_S, delta=0.03)
 
     def test_the_wait_is_the_longest_chaos_reply_and_a_margin(self):
         self.assertEqual(monkey_oracles.CHAOS_LONGEST_S, 2.0)

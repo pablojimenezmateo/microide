@@ -82,6 +82,9 @@ FileWriteGate::Result MirrorWriteGate::WriteText(const std::filesystem::path& pa
     return LocalFileWriteGate().WriteText(path, text, expect, signature);
   }
   const std::optional<std::string> written = RealTreeRelative(store_.tree(), path);
+  if (written.has_value()) {
+    engine_.ExpectLocalChanges({*written});
+  }
   Result result;
   {
     std::lock_guard path_lock(store_.PathLock(written.value_or(*relative)));
@@ -93,6 +96,9 @@ FileWriteGate::Result MirrorWriteGate::WriteText(const std::filesystem::path& pa
     } else {
       engine_.NotifyLocalWrite(*written);
     }
+  }
+  if (written.has_value()) {
+    engine_.SettleLocalChanges({*written});
   }
   return result;
 }

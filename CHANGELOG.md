@@ -25,6 +25,13 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - The git panel says so when git cannot compare the branch with its base,
   instead of showing that nothing is outgoing.
 
+- The dividers of the merge view start below its toolbar. They were drawn through the toolbar's
+  text, and pressing a button where one passed resized the columns instead.
+- Typing in a merge result that reaches 1,000 (or 10,000) lines no longer leaves the rows above
+  drawn at their old place: the line-number columns get wider then, and every row is repainted.
+- The file finder keeps the selected row on its file when files are created or
+  deleted while it is open; it went back to the first row.
+
 - A watch opened in the debugger stays open when the program stops again.
 
 - A plugin command with more than 4096 arguments is refused instead of running

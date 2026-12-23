@@ -72,6 +72,8 @@ std::vector<std::string> PushDebounce::Paths() const {
   return paths;
 }
 
+bool PushDebounce::Holds(std::string_view path) const { return due_.contains(path); }
+
 std::optional<PushDebounce::Clock::time_point> PushDebounce::Next() const {
   std::optional<Clock::time_point> next;
   for (const auto& [path, when] : due_) {
@@ -238,6 +240,11 @@ std::shared_ptr<NotesSyncLink::Engine> NotesSyncLink::OpenEngine(std::string* er
                 if (!Closing() && callbacks_.kept_twice) {
                   callbacks_.kept_twice(path, copy);
                 }
+              },
+          .save_waits =
+              [this](const std::string& path) {
+                std::lock_guard lock(mutex_);
+                return debounce_.Holds(path);
               },
       });
   engine->engine->LoadStore();

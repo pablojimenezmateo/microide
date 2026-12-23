@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <chrono>
 #include <cstddef>
 #include <functional>
 #include <map>
@@ -75,6 +76,7 @@ class DapManager {
   std::size_t PendingRequestCount() const;
   const platform::SubprocessSandbox* AdapterSandboxForTesting(const std::string& type) const;
   std::map<std::string, std::size_t> PendingRequestsByAdapter() const;
+  std::map<std::string, std::size_t> OldestPendingMsByAdapter(std::chrono::steady_clock::time_point now) const;
   void WakeForQueuedCallbacks() const;
   void SetSessionAttention(int id, bool attention);
   std::vector<DapSessionInfo> Sessions() const;

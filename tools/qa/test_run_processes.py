@@ -11,6 +11,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -59,6 +60,12 @@ class RunProcessesTests(unittest.TestCase):
             time.sleep(0.02)
         self.assertTrue(_gone(in_group) and _gone(own_session), "the run's processes outlived it")
         self.assertFalse(_gone(another_run) or _gone(prefixed), "another run's processes were killed")
+
+    def test_a_process_that_is_slow_to_die_is_counted_once(self) -> None:
+        pid = self._start(self.work)
+        with mock.patch.object(q.os, "kill") as kill:
+            self.assertEqual(q.kill_run_processes(self.work), 1)
+        self.assertEqual([call.args[0] for call in kill.call_args_list], [pid, pid], "both sweeps saw it alive")
 
 
 if __name__ == "__main__":

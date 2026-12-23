@@ -21,6 +21,7 @@
 #include "render/Theme.h"
 #include "util/PerformanceTrace.h"
 #include "workspace/SettingFlags.h"
+#include "workspace/render/DiffDividerGeometry.h"
 #include "workspace/render/CompareMergeRender.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/render/DiffOverviewMarkers.h"
@@ -445,7 +446,7 @@ void WorkspaceShell::RenderCompareSurface(SDL_Renderer* renderer,
   std::size_t blame_index = 0;
 
   render::FillHairline(renderer, MakeRect(rect.x, surface.rows_y - 6.0f, content_width, 1.0f), theme_.border);
-  const float divider_top = std::max(rect.y, surface.header_y - 1.0f);
+  const float divider_top = DiffDividerTop(rect, surface.header_y);
   const float divider_height = std::max(0.0f, content_height - (divider_top - rect.y));
   render::FillHairline(renderer, MakeRect(surface.center_x, divider_top, 1.0f, divider_height), theme_.border);
   render::FillHairline(renderer, MakeRect(surface.right_x - 1.0f, divider_top, 1.0f, divider_height), theme_.border);
