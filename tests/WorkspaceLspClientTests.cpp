@@ -1091,6 +1091,21 @@ void TestLspManagerGivesALanguageBackWhenItsServerIsRemoved() {
   Expect(manager.FindStartedServer("cpp") == both, "and serves the language the removed server had taken");
 }
 
+void TestLspManagerDeliversTheLastAnswersOfARemovedServer() {
+  microide::workspace::LspManager manager;
+  auto client = std::make_unique<LspClient>();
+  client->EnableTestStubMode();
+  bool answered = false;
+  client->RequestWorkspaceSymbolAsync("x", [&answered](const auto&) { answered = true; });
+  client->Shutdown();
+  manager.InstallTestClientForTesting("python", std::move(client));
+  manager.BeginShutdownServersNotIn({});
+  Expect(!answered, "removing a server runs no callback");
+  manager.DrainCallbacks();
+  Expect(answered, "the next drain tells whoever waits for the server");
+  Expect(!manager.PendingRequestsByServer().contains("retiring"), "and then the server is gone");
+}
+
 void TestLspManagerSharesOneSubprocessAcrossLanguageIds() {
   microide::workspace::LspManager manager;
 
@@ -2879,6 +2894,8 @@ void RegisterWorkspaceLspClientTests(std::vector<TestCase>& tests) {
           TestLspManagerRestartsAServerWhoseSandboxChanged);
   AddTest(tests, "WorkspaceLspClient/LspManagerGivesALanguageBackWhenItsServerIsRemoved",
           TestLspManagerGivesALanguageBackWhenItsServerIsRemoved);
+  AddTest(tests, "WorkspaceLspClient/LspManagerDeliversTheLastAnswersOfARemovedServer",
+          TestLspManagerDeliversTheLastAnswersOfARemovedServer);
   AddTest(tests, "WorkspaceLspClient/SkipsOversizedFrameAndResyncs",
           TestWorkspaceLspClientSkipsOversizedFrameAndResyncs);
   AddTest(tests, "WorkspaceLspClient/DispatchesPreInitializeFrames",

@@ -1255,27 +1255,18 @@ void LspService::SyncLspForActiveEditableLastChange() {
 
 void LspService::ConsumeLspCallbacks() {
   CurrentLspManager().DrainCallbacks();
-  DrainRetiringClients();
+  retiring_clients_.DeliverAnswers();
 }
 
 void LspService::WakeForQueuedCallbacks() { CurrentLspManager().WakeForQueuedCallbacks(); }
 
-LspService::~LspService() {
-  for (auto& client : retiring_clients_) {
-    if (client != nullptr) {
-      client->Shutdown();
-    }
-  }
-  retiring_clients_.clear();
-}
+LspService::~LspService() { retiring_clients_.ShutdownAll(); }
 
 void LspService::RetireClients(std::vector<std::unique_ptr<LspClient>> clients) {
   for (auto& client : clients) {
-    if (client != nullptr) {
-      retiring_clients_.push_back(std::move(client));
-    }
+    retiring_clients_.Add(std::move(client));
   }
-  DrainRetiringClients();
+  retiring_clients_.DeliverAnswers();
 }
 
 void LspService::RetireCurrentProjectServers() {
@@ -1283,24 +1274,6 @@ void LspService::RetireCurrentProjectServers() {
   if (state.lsp_manager != nullptr) {
     RetireClients(state.lsp_manager->BeginShutdownAllAndTakeClients());
   }
-}
-
-void LspService::DrainRetiringClients() {
-  auto write_it = retiring_clients_.begin();
-  for (auto read_it = retiring_clients_.begin(); read_it != retiring_clients_.end(); ++read_it) {
-    if (*read_it == nullptr) {
-      continue;
-    }
-    if ((*read_it)->DrainRetired()) {
-      (*read_it)->Shutdown();
-      continue;
-    }
-    if (write_it != read_it) {
-      *write_it = std::move(*read_it);
-    }
-    ++write_it;
-  }
-  retiring_clients_.erase(write_it, retiring_clients_.end());
 }
 
 }

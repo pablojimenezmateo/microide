@@ -219,9 +219,8 @@ class LspService {
 
   bool ClearAllLspOverlays(ProjectWorkspaceState& state);
 
-  std::vector<std::unique_ptr<LspClient>> retiring_clients_;
+  RetiredLspClients retiring_clients_;
   void RetireClients(std::vector<std::unique_ptr<LspClient>> clients);
-  void DrainRetiringClients();
 };
 
 }

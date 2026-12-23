@@ -19,6 +19,10 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Requests to a language server that is being stopped are always answered, and
+  an answer that stops another server no longer corrupts the list of stopped
+  ones.
+
 - Switching a plugin on or off also changes the language servers and debug
   adapters of the other open projects, when they are shown again.
 

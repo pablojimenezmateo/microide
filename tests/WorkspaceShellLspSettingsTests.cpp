@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -154,6 +155,34 @@ void TestMenuReadDoesNotStartLspServer() {
          "reading the menu must not even attempt to spawn the server");
 }
 
+void TestAnAnswerOfARetiredServerMayRetireOthers() {
+  TemporaryDirectory temp;
+  WriteFile(temp.path() / "proj" / "main.py", "value = 1\n");
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, temp.path() / "proj", false, false), "the project opens");
+  int answers = 0;
+  const auto retire_with_an_answer_due = [&](const std::function<void()>& when_answered) {
+    auto stub = std::make_unique<workspace::LspClient>();
+    stub->EnableTestStubMode();
+    stub->RequestWorkspaceSymbolAsync("x", [&answers, when_answered](const auto&) {
+      ++answers;
+      when_answered();
+    });
+    stub->Shutdown();
+    WorkspaceShellTestAccess::LspManagerForTesting(shell).InstallTestClientForTesting("python", std::move(stub));
+    WorkspaceShellTestAccess::RetireCurrentProjectLspServers(shell);
+  };
+  constexpr int kRetiredMeanwhile = 32;
+  retire_with_an_answer_due([&] {
+    for (int i = 0; i < kRetiredMeanwhile; ++i) {
+      retire_with_an_answer_due([] {});
+    }
+  });
+  WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+  Expect(answers == 1 + kRetiredMeanwhile, "every answer came once: " + std::to_string(answers));
+  Expect(WorkspaceShellTestAccess::LspRetiringClientCount(shell) == 0, "and no server is left behind");
+}
+
 void TestLspServerRetirementRoutesThroughHostPool() {
   TemporaryDirectory temp;
   const std::filesystem::path project = temp.path() / "proj";
@@ -223,6 +252,8 @@ void TestAnOpenMenuKeepsTheItemsItOpenedWith() {
 }
 
 void RegisterWorkspaceShellLspSettingsTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "WorkspaceShellLspSettings/AnAnswerOfARetiredServerMayRetireOthers",
+          TestAnAnswerOfARetiredServerMayRetireOthers);
   AddTest(tests, "WorkspaceShellLspSettings/ServerRetirementRoutesThroughHostPool",
           TestLspServerRetirementRoutesThroughHostPool);
   AddTest(tests, "WorkspaceShellLspSettings/ActionGatingRespectsToggles",

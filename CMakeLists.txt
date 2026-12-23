@@ -994,6 +994,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/lsp/WorkspaceLspClientRequests.cpp
   src/workspace/lsp/WorkspaceLspClientDispatch.cpp
   src/workspace/lsp/WorkspaceLspClientLifecycle.cpp
+  src/workspace/lsp/RetiredLspClients.cpp
   src/workspace/lsp/WorkspaceLspManager.cpp
   src/workspace/debug/DapProtocol.cpp
   src/workspace/debug/WorkspaceDapClient.cpp
