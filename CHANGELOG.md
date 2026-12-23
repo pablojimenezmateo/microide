@@ -22,6 +22,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Two projects on one host no longer rescan its ports on every change.** Each
   file that changed in either of them asked the host again which ports it listens
   on. Each connection now asks once.
+- **A project that chose the default tab size, indent, font size or wrap keeps
+  it** after a restart, instead of taking the user's own value.
 - **A file dialog that fails says so** instead of doing nothing.
 - **Quitting asks before it drops an edit the session cannot keep.** Unsaved text
   comes back at the next start, but a file over 64 MB is left out of what is

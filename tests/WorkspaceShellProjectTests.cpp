@@ -5190,6 +5190,10 @@ void TestWorkspaceShellSettingsWriteAndResetInTheChosenScope() {
   Expect(WorkspaceShellTestAccess::GetSettingValue(shell, id).value_or(fallback) == fallback,
          "reset in the Project view brings the project back to the default, not to the user's value");
   Expect(stored(SettingScope::User) == user_value, "and keeps the user default");
+  WorkspaceShellTestAccess::SaveConfigState(shell);
+  Expect(WorkspaceShellTestAccess::RestoreConfigState(shell), "the project's settings load again");
+  Expect(WorkspaceShellTestAccess::GetSettingValue(shell, id) == fallback,
+         "a project that chose the default still has it after a restart");
 
   WorkspaceShellTestAccess::SetSettingsWriteScope(shell, SettingScope::User);
   Expect(WorkspaceShellTestAccess::ResetSettingToDefault(shell, id), "the User view resets");

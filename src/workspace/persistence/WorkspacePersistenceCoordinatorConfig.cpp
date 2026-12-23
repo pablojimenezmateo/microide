@@ -20,24 +20,6 @@ namespace {
 
 constexpr std::string_view kColorschemeSetting = "editor.colorscheme";
 
-void DropDefaultValuedCanonicalOverrides(
-    std::vector<std::pair<std::string, std::string>>& settings) {
-  for (std::string_view id : {"editor.tab_size", "editor.indent_width", "editor.font_size",
-                              "editor.soft_tabs", "editor.wrap"}) {
-    const SettingSpec* spec = FindBuiltinSettingSpec(id);
-    const std::string* stored = settings_layer::Find(settings, id);
-    if (spec == nullptr || stored == nullptr) {
-      continue;
-    }
-    const auto parsed = ParseSettingValue(*spec, *stored);
-    if (!parsed.has_value() ||
-        SerializeSettingValue(*parsed) != SerializeSettingValue(DefaultSettingValue(*spec))) {
-      continue;
-    }
-    settings_layer::Erase(settings, id);
-  }
-}
-
 }
 
 void PersistenceCoordinator::MaterializeCanonicalPreferences() {
@@ -228,7 +210,6 @@ bool PersistenceCoordinator::RestoreConfigState() {
     CanonicalizeLoadedSettingValue(id, value);
     settings_layer::Upsert(mutable_current.settings, id, std::move(value));
   }
-  DropDefaultValuedCanonicalOverrides(mutable_current.settings);
   settings_store_.Reindex();
   MaterializeCanonicalPreferences();
   operations_.apply_editor_preferences_to_all_tabs();
