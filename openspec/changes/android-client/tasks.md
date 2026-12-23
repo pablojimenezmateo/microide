@@ -92,7 +92,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 - [x] 5.4 The rendered view, tickable checkboxes, images from attachments
 - [x] 5.5 The editor, its toolbar, saving on pause and on leaving
 - [x] 5.6 Recently deleted: list, restore, 30-day removal
-- [ ] 5.7 Share target; camera and gallery attachments
+- [x] 5.7 Share target; camera and gallery attachments
 - [ ] 5.8 Periodic background sync; the 5 MB Wi-Fi rule
 - [ ] 5.9 QA flows with a PC client and the phone on one hub: both edit, merge, conflict copy, delete both ways, offline edits
 

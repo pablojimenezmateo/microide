@@ -1,12 +1,14 @@
 #include "mobile/PhoneNotes.h"
 
 #include <algorithm>
+#include <climits>
 #include <system_error>
 #include <utility>
 
 #include "mobile/NoteView.h"
 #include "platform/Trash.h"
 #include "project/NotesSyncPolicy.h"
+#include "util/StringUtil.h"
 #include "util/TextFileIO.h"
 
 namespace microide::mobile {
@@ -28,15 +30,25 @@ std::string CouldNot(std::string_view what, bool folder, std::string_view name, 
 }
 
 constexpr int kMaxCopyNames = 100;
-std::filesystem::path FreePlace(const std::filesystem::path& wanted) {
+std::optional<std::filesystem::path> FreePlace(const std::filesystem::path& wanted, bool is_folder,
+                                               std::error_code& error) {
+  const std::string extension = is_folder ? std::string() : wanted.extension().string();
+  const std::string stem = is_folder ? wanted.filename().string() : wanted.stem().string();
   std::filesystem::path place = wanted;
-  std::error_code error;
-  for (int number = 2; std::filesystem::symlink_status(place, error).type() != std::filesystem::file_type::not_found;
-       ++number) {
-    place = wanted.parent_path() /
-            (wanted.stem().string() + " " + std::to_string(number) + wanted.extension().string());
+  for (int number = 2;; ++number) {
+    const std::filesystem::file_type type = std::filesystem::symlink_status(place, error).type();
+    if (type == std::filesystem::file_type::not_found) {
+      error.clear();
+      return place;
+    }
+    if (type == std::filesystem::file_type::none) {
+      return std::nullopt;
+    }
+    const std::string ending = " " + std::to_string(number) + extension;
+    std::string name = stem;
+    util::TruncateUtf8ToByteBudget(name, NAME_MAX - std::min<std::size_t>(ending.size(), NAME_MAX));
+    place = wanted.parent_path() / (name + ending);
   }
-  return place;
 }
 
 notes::SyncedChanges EverythingIn(const std::filesystem::path& folder) {
@@ -350,11 +362,16 @@ PhoneNotes::Problem PhoneNotes::Restore(std::string_view id) {
   }
   std::error_code error;
   const bool is_folder = std::filesystem::is_directory(item->trashed, error);
-  const std::filesystem::path place = FreePlace(item->deleted_from);
+  const std::string name = (is_folder ? item->deleted_from.filename() : item->deleted_from.stem()).string();
+  const std::optional<std::filesystem::path> free = FreePlace(item->deleted_from, is_folder, error);
+  if (!free.has_value()) {
+    return CouldNot("restore", is_folder, name, error);
+  }
+  const std::filesystem::path& place = *free;
   const Change change(*this, {place, notes::AttachmentsFolder(place.parent_path())});
   const platform::TrashOperationResult restored = platform::RestoreFromTrash(*item, place);
   if (!restored.ok) {
-    return "Could not restore " + notes::QuotedNoteName(place.stem().string()) + ": " + restored.error_message;
+    return "Could not restore the " + Noun(is_folder) + " " + notes::QuotedNoteName(name) + ": " + restored.error_message;
   }
   notes::SyncedChanges done = is_folder ? EverythingIn(place) : notes::SyncedChanges{.ops = {}, .written = {place}};
   if (!is_folder) {

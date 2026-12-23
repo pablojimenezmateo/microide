@@ -409,6 +409,45 @@ void TestARestoredNoteDoesNotReplaceAnother() {
   Expect(ReadFile(files.root / "n.md") == "new\n" && ReadFile(files.root / "n 2.md") == "old\n", "under a free name");
 }
 
+void PutInTrash(const Files& files, const std::string& id, const fs::path& deleted_from) {
+  WriteFile(files.deleted / id, "old\n");
+  WriteFile(files.deleted.parent_path() / "info" / (id + ".trashinfo"),
+            "[Trash Info]\nPath=" + deleted_from.string() + "\nDeletionDate=2126-01-02T03:04:05\n");
+}
+
+void TestANoteWithTheLongestNameIsRestoredUnderAShorterOne() {
+  Files files;
+  const std::string a_umlaut = "\xC3\xA4";
+  std::string stem;
+  while (stem.size() < 252) {
+    stem += a_umlaut;
+  }
+  WriteFile(files.root / (stem + ".md"), "new\n");
+  PutInTrash(files, "long.md", files.root / (stem + ".md"));
+  ExpectDone(Call(mi_notes_restore(files.notes, "long.md")), "the note is restored");
+  Expect(ReadFile(files.root / (stem + ".md")) == "new\n", "the other note is kept");
+  Expect(ReadFile(files.root / (stem.substr(0, 250) + " 2.md")) == "old\n", "the name is cut between two letters");
+}
+
+void TestARestoreThatCannotReadItsFolderSaysWhy() {
+  Files files;
+  fs::create_directory_symlink("loop", files.root / "loop");
+  PutInTrash(files, "n.md", files.root / "loop" / "n.md");
+  const JsonValue answer = Call(mi_notes_restore(files.notes, "n.md"));
+  Expect(!answer["ok"].AsBool() && answer["error"].AsString().starts_with("Could not restore"),
+         "the restore ends and is refused: " + util::SerializeJson(answer));
+  Expect(ReadFile(files.deleted / "n.md") == "old\n", "the note stays in Recently deleted");
+}
+
+void TestARestoredFolderKeepsItsWholeName() {
+  Files files;
+  WriteFile(files.root / "Release 1.2" / "n.md", "old\n");
+  ExpectDone(Call(mi_notes_delete(files.notes, "Release 1.2")), "the folder is deleted");
+  fs::create_directories(files.root / "Release 1.2");
+  ExpectDone(Call(mi_notes_restore(files.notes, "Release 1.2")), "and restored");
+  Expect(ReadFile(files.root / "Release 1.2 2" / "n.md") == "old\n", "the number follows its whole name");
+}
+
 void TestDeletedNotesAreKeptForThirtyDays() {
   TemporaryDirectory dir;
   const fs::path trash = dir.path() / "recently-deleted";
@@ -495,6 +534,10 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileNotes/ASaveThatClashesKeepsBothTexts", TestASaveThatClashesKeepsBothTexts);
   AddTest(tests, "MobileNotes/ADeletedNoteComesBackWithItsAttachments", TestADeletedNoteComesBackWithItsAttachments);
   AddTest(tests, "MobileNotes/ARestoredNoteDoesNotReplaceAnother", TestARestoredNoteDoesNotReplaceAnother);
+  AddTest(tests, "MobileNotes/ANoteWithTheLongestNameIsRestoredUnderAShorterOne",
+          TestANoteWithTheLongestNameIsRestoredUnderAShorterOne);
+  AddTest(tests, "MobileNotes/ARestoreThatCannotReadItsFolderSaysWhy", TestARestoreThatCannotReadItsFolderSaysWhy);
+  AddTest(tests, "MobileNotes/ARestoredFolderKeepsItsWholeName", TestARestoredFolderKeepsItsWholeName);
   AddTest(tests, "MobileNotes/DeletedNotesAreKeptForThirtyDays", TestDeletedNotesAreKeptForThirtyDays);
   AddTest(tests, "MobileNotes/ASharedTextAndPictureLandInANote", TestASharedTextAndPictureLandInANote);
   AddTest(tests, "MobileNotes/ChangesMadeInTheAppReachTheHub", TestChangesMadeInTheAppReachTheHub);
