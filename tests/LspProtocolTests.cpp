@@ -61,7 +61,8 @@ void TestLspProtocolParsesDiagnosticSeverityDefault() {
       {"start":{"line":0,"character":0},"end":{"line":0,"character":2}},
       "message":"bad","severity":2,"code":"E1"})");
   const LspClient::Diagnostic warn = codec::ParseDiagnostic(with_severity);
-  Expect(warn.severity == 2 && warn.message == "bad" && warn.code == "E1", "diagnostic fields");
+  Expect(warn.severity == 2 && warn.message == "bad" &&
+             codec::MakeDiagnostic(warn)["code"] == JsonValue("E1"), "diagnostic fields");
 
   const JsonValue no_severity =
       Json(R"({"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":2}},
@@ -80,8 +81,8 @@ void TestLspProtocolParsesDiagnosticSeverityDefault() {
   const JsonValue int_code =
       Json(R"({"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":2}},
                "message":"cannot find name","severity":1,"code":2304})");
-  Expect(codec::ParseDiagnostic(int_code).code == "2304",
-         "integer diagnostic code must be preserved as its decimal string");
+  Expect(codec::MakeDiagnostic(codec::ParseDiagnostic(int_code))["code"] == JsonValue(std::int64_t{2304}),
+         "a server gets its number back as a number");
 
   const auto severity_of = [](const char* value) {
     std::string body = R"({"range":{"start":{"line":0,"character":0},)"

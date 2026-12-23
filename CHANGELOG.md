@@ -19,6 +19,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Quick fixes from a language server that looks them up by the error's code
+  (TypeScript's does): the request now returns each diagnostic with the code,
+  source and data the server sent. They were dropped, so the server had nothing
+  to look up.
+
 - **A language server that cannot run is not started over and over.** One that is
   missing or crashes was started again on almost every frame; now it gets five
   starts in three minutes.

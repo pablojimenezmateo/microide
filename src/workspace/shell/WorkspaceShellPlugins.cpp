@@ -670,6 +670,7 @@ std::vector<LspClient::Diagnostic> WorkspaceShell::CollectLspContextDiagnostics(
         },
         .message = diagnostic.message,
         .severity = severity_code(diagnostic.severity),
+        .server_fields = diagnostic.server_fields,
     });
   }
   return result;

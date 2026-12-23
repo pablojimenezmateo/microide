@@ -133,7 +133,7 @@ class LspClient {
     Range range;
     std::string message;
     int severity = 1;
-    std::string code;
+    std::shared_ptr<const util::JsonValue> server_fields;
     bool has_fix = false;
   };
 

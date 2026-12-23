@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "editor/TextViewport.h"
+#include "util/JsonValue.h"
 #include "util/TransparentStringHash.h"
 #include "util/Revision.h"
 
@@ -23,18 +25,25 @@ enum class DiagnosticSeverity {
   Hint,
 };
 
+inline bool SameServerFields(const std::shared_ptr<const util::JsonValue>& left,
+                             const std::shared_ptr<const util::JsonValue>& right) {
+  return left == right || (left != nullptr && right != nullptr && *left == *right);
+}
+
 struct Diagnostic {
   SelectionRange range;
   DiagnosticSeverity severity = DiagnosticSeverity::Error;
   std::string message;
   bool has_fix = false;
+  std::shared_ptr<const util::JsonValue> server_fields;
 
   bool operator==(const Diagnostic& other) const {
     return range.start.line == other.range.start.line &&
            range.start.column == other.range.start.column &&
            range.end.line == other.range.end.line &&
            range.end.column == other.range.end.column && severity == other.severity &&
-           message == other.message && has_fix == other.has_fix;
+           message == other.message && has_fix == other.has_fix &&
+           SameServerFields(server_fields, other.server_fields);
   }
 };
 
@@ -45,6 +54,7 @@ struct PublishedDiagnostic {
   DiagnosticSeverity severity = DiagnosticSeverity::Error;
   std::string message;
   bool has_fix = false;
+  std::shared_ptr<const util::JsonValue> server_fields;
 
   bool operator==(const PublishedDiagnostic& other) const {
     return owner == other.owner && path == other.path &&
@@ -52,7 +62,8 @@ struct PublishedDiagnostic {
            range.start.column == other.range.start.column &&
            range.end.line == other.range.end.line &&
            range.end.column == other.range.end.column && severity == other.severity &&
-           message == other.message && has_fix == other.has_fix;
+           message == other.message && has_fix == other.has_fix &&
+           SameServerFields(server_fields, other.server_fields);
   }
 };
 

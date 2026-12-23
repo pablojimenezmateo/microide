@@ -580,6 +580,7 @@ void LspService::PublishLspDiagnostics(ProjectWorkspaceState& state, std::string
         .severity = DiagnosticSeverityFromLsp(diagnostic.severity),
         .message = std::move(diagnostic.message),
         .has_fix = diagnostic.has_fix,
+        .server_fields = std::move(diagnostic.server_fields),
     });
   }
 
