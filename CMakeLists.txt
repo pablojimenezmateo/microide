@@ -1688,17 +1688,18 @@ endif()
 # that `ctest -jN` runs concurrently. Each shard runs a deterministic round-robin
 # slice of the selected tests (see tests/TestMain.cpp). More shards than cores
 # improves load balancing when a few tests are much slower than the rest.
-# Override with -DMICROIDE_TEST_SHARDS=N (1 = a single legacy `microide_tests`).
-# 24 gives the `ctest -j` scheduler finer buckets to balance a handful of
-# individually-heavy tests across; per-process startup is negligible.
-set(MICROIDE_TEST_SHARDS "24" CACHE STRING
+# Override with -DMICROIDE_CTEST_SHARDS=N (1 = a single `microide_tests`).
+# 48 and not 24: under TSan the longest of 24 took 136 s of a 210 s run whose work
+# fills 172 s of the cores. An empty shard costs 0.5 s there, 0.02 s in a plain
+# build, and ctest starts the ones that took longest the last time first.
+set(MICROIDE_CTEST_SHARDS "48" CACHE STRING
     "Number of parallel shards each test suite is split into for ctest")
-if(MICROIDE_TEST_SHARDS GREATER 1)
-  math(EXPR _microide_last_shard "${MICROIDE_TEST_SHARDS} - 1")
+if(MICROIDE_CTEST_SHARDS GREATER 1)
+  math(EXPR _microide_last_shard "${MICROIDE_CTEST_SHARDS} - 1")
   foreach(_microide_shard RANGE ${_microide_last_shard})
     add_test(NAME microide_tests_shard_${_microide_shard}
              COMMAND microide_tests --shard-index=${_microide_shard}
-                     --shard-count=${MICROIDE_TEST_SHARDS})
+                     --shard-count=${MICROIDE_CTEST_SHARDS})
   endforeach()
 else()
   add_test(NAME microide_tests COMMAND microide_tests)
@@ -1855,11 +1856,11 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(microide_kernel_tests PRIVATE -Werror)
   endif()
 endif()
-if(MICROIDE_TEST_SHARDS GREATER 1)
+if(MICROIDE_CTEST_SHARDS GREATER 1)
   foreach(_microide_shard RANGE ${_microide_last_shard})
     add_test(NAME microide_kernel_tests_shard_${_microide_shard}
              COMMAND microide_kernel_tests --shard-index=${_microide_shard}
-                     --shard-count=${MICROIDE_TEST_SHARDS})
+                     --shard-count=${MICROIDE_CTEST_SHARDS})
   endforeach()
 else()
   add_test(NAME microide_kernel_tests COMMAND microide_kernel_tests)
@@ -2466,12 +2467,27 @@ if(MICROIDE_PERF_HARNESS_BUILD)
   add_test(NAME microide_perf_tests
            COMMAND microide_perf --smoke --iterations=1
            WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
-  # RUN_SERIAL: a timing gate measured beside 24 test shards measures the shards.
+  # RUN_SERIAL: a timing gate measured beside the test shards measures the shards.
   # Under `ctest -j` load the async-open scenario's worst frame read 12.6 ms of
   # shell-thread CPU against its 12 ms budget; alone it is 2.4-3.8 ms.
   set_tests_properties(microide_perf_tests PROPERTIES FIXTURES_REQUIRED perf_fixtures RUN_SERIAL TRUE)
 endif()
 
+# The SDL lost-wake stress probe (TD-2026-11-07-433, safety-plan W6): a producer
+# pushes an event at a random moment while the main thread waits in SDL_WaitEvent
+# with a real window. tools/run-checks.sh wake-race runs a dozen copies with the
+# app's LostWakeRelay (must see no stall) and without it (SDL's own behaviour,
+# informational). Not part of `all`: only that lane builds it.
+add_executable(microide_sdl_wake_race EXCLUDE_FROM_ALL
+  tools/qa/stress/sdl_wake_race.cpp
+  src/app/LostWakeRelay.cpp)
+target_include_directories(microide_sdl_wake_race PRIVATE src)
+target_link_libraries(microide_sdl_wake_race PRIVATE ${MICROIDE_SDL3_TARGET} ${MICROIDE_KERNEL_LIBS})
+
+# Benchmarks run by hand. No test starts them, so a sanitizer build leaves them out;
+# the plain and the clang build compile them.
+option(MICROIDE_BUILD_BENCHMARKS "Build the command-line benchmarks" ON)
+if(MICROIDE_BUILD_BENCHMARKS)
 add_executable(microide_diff_bench
   $<TARGET_OBJECTS:microide_runtime_syntax_generated>
   $<TARGET_OBJECTS:microide_builtin_themes>
@@ -2579,17 +2595,6 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   endif()
 endif()
 
-# The SDL lost-wake stress probe (TD-2026-11-07-433, safety-plan W6): a producer
-# pushes an event at a random moment while the main thread waits in SDL_WaitEvent
-# with a real window. tools/run-checks.sh wake-race runs a dozen copies with the
-# app's LostWakeRelay (must see no stall) and without it (SDL's own behaviour,
-# informational). Not part of `all`: only that lane builds it.
-add_executable(microide_sdl_wake_race EXCLUDE_FROM_ALL
-  tools/qa/stress/sdl_wake_race.cpp
-  src/app/LostWakeRelay.cpp)
-target_include_directories(microide_sdl_wake_race PRIVATE src)
-target_link_libraries(microide_sdl_wake_race PRIVATE ${MICROIDE_SDL3_TARGET} ${MICROIDE_KERNEL_LIBS})
-
 add_executable(microide_search_bench
   src/util/BackgroundTaskCounter.cpp
   src/util/Log.cpp
@@ -2639,6 +2644,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   if(MICROIDE_WARNINGS_AS_ERRORS)
     target_compile_options(microide_lsp_serialize_bench PRIVATE -Werror)
   endif()
+endif()
 endif()
 
 # Every test spawns git somewhere -- fixture repositories, the git sidebar, the

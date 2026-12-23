@@ -42,6 +42,7 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "MICROIDE_WARNINGS_AS_ERRORS": "OFF",
+        "MICROIDE_BUILD_BENCHMARKS": "OFF",
         "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
         "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined -static-libasan -static-libubsan",
@@ -57,6 +58,7 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "MICROIDE_WARNINGS_AS_ERRORS": "OFF",
+        "MICROIDE_BUILD_BENCHMARKS": "OFF",
         "CMAKE_C_FLAGS": "-fsanitize=undefined -fno-omit-frame-pointer",
         "CMAKE_CXX_FLAGS": "-fsanitize=undefined -fno-omit-frame-pointer",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=undefined",
@@ -72,6 +74,7 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "MICROIDE_WARNINGS_AS_ERRORS": "OFF",
+        "MICROIDE_BUILD_BENCHMARKS": "OFF",
         "CMAKE_C_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
         "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread",

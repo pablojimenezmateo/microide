@@ -39,7 +39,7 @@ cd "$REPO_ROOT"
 # to a lane's share of the cores; set it yourself to override.
 JOBS="${MICROIDE_BUILD_JOBS:-$(nproc 2>/dev/null || echo 8)}"
 
-# ctest parallelism. The suite is registered as MICROIDE_TEST_SHARDS ctest
+# ctest parallelism. The suite is registered as MICROIDE_CTEST_SHARDS ctest
 # tests (see CMakeLists.txt), so `ctest -jN` runs N shard processes at once —
 # the change that turns an 18-30 min serial sanitizer run into a few minutes.
 # A sanitizer shard holds well under 1 GB (ASan, 16 at once: 10 GB, 2026-12-22), so
@@ -709,7 +709,7 @@ check_coverage() {
       -DCMAKE_C_COMPILER=clang \
       -DCMAKE_CXX_COMPILER=clang++ \
       -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
-      -DMICROIDE_TEST_SHARDS=1 \
+      -DMICROIDE_CTEST_SHARDS=1 \
       -DCMAKE_CXX_FLAGS="-fprofile-instr-generate -fcoverage-mapping -O0 -g0" \
       -DCMAKE_EXE_LINKER_FLAGS="-fprofile-instr-generate"
     cmake --build '"$build_dir"' --target microide_tests microide_kernel_tests -j'"$JOBS"'
