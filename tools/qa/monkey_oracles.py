@@ -1639,6 +1639,17 @@ class FrameLatency:
         self.evidence: dict[str, bytes] = {}
         self.starved = 0
         self._sched: tuple[tuple[float, float] | None, float | None, float] | None = None
+        self._page_reads: int | None = None
+
+    def _page_reads_since_last_check(self) -> int | None:
+        """The main thread's waits for a page from the disk since the previous
+        check: evidence only. A frame of 2700 ms with 52 of CPU, on a machine
+        whose disk was stalled, could not be told from one that read a file
+        (soak 15e11799a321)."""
+        read = getattr(self.app, "_main_thread_page_reads", None)
+        now = read() if callable(read) else None
+        before, self._page_reads = self._page_reads, now if isinstance(now, int) else None
+        return self._page_reads - before if before is not None and self._page_reads is not None else None
 
     def _sched_since_last_check(self) -> tuple[float | None, tuple[float, float] | None]:
         """Over the window since the previous check: the seconds the main thread
@@ -1676,6 +1687,7 @@ class FrameLatency:
     def check(self) -> list[tuple[str, str]]:
         self.evidence = {}
         main_queued, helpers = self._sched_since_last_check()
+        page_reads = self._page_reads_since_last_check()
         size = self.app._log_size()
         if self.offset is None or size < self.offset:  # pragma: no mutate
             self.offset = size
@@ -1720,6 +1732,8 @@ class FrameLatency:
                 where += (f"{computing:.0f} ms of it computing, counted as {computing / q.COMPUTE_FACTOR:.0f} "
                           f"(this build computes {q.COMPUTE_FACTOR:g} times slower than a release one): "
                           f"{judged:.0f} ms against the budget\n")
+            if page_reads is not None:
+                where += f"the main thread waited for {page_reads} pages from the disk since the previous check\n"
             trace = self._earlier_scopes(lines, index) + lines[max(0, index - 40):index + 1]
             self.evidence = {"frame-latency.txt": "\n".join(trace).encode() + b"\n" + where.encode()}
             return [("latency", f"a {reason} frame took {took:.0f} ms to prepare and paint "

@@ -1203,14 +1203,18 @@ class App:
             # replays could not start).
             waited = time.monotonic() - started
             sched_now = self._main_thread_sched()
-            computing = sched_now[0] - sched_before[0] if sched_before and sched_now else 0.0
+            computing, queued = ((sched_now[0] - sched_before[0], sched_now[1] - sched_before[1])
+                                 if sched_before and sched_now else (0.0, 0.0))
             if late:
                 self.capture_stall(message, sched_before, waited)
                 raise QaFailure(message)
             # Given up only on an answer asked for after the limit: one ui query took
             # 25 s under rr and told of the window as it was before the resize (soak
             # 7eb9e838a8a0, d00515e9de79).
-            late = at_release_speed(waited, computing) >= timeout * SLOW_FACTOR
+            # Runnable without a CPU is the machine's time: a relaunch that queued
+            # for 40 of its 60 s was given up on (soak c2a986fa83cb). A stuck app
+            # does not queue.
+            late = at_release_speed(max(0.0, waited - queued), computing) >= timeout * SLOW_FACTOR
             if not late:
                 time.sleep(0.1)
 
@@ -1646,6 +1650,17 @@ class App:
             ran, waited = Path(f"/proc/{pid}/task/{pid}/schedstat").read_text().split()[:2]
             return int(ran) / 1e9, int(waited) / 1e9
         except (OSError, ValueError):
+            return None
+
+    def _main_thread_page_reads(self) -> int | None:
+        """How often the app's main thread has waited for a page to come from the
+        disk (major faults, /proc stat's tenth field after the name)."""
+        pid = self.pid if self.proc is not None else None
+        if pid is None:
+            return None
+        try:
+            return int(Path(f"/proc/{pid}/task/{pid}/stat").read_text().rpartition(")")[2].split()[9])
+        except (OSError, ValueError, IndexError):
             return None
 
     def _helper_threads_queued(self) -> float:

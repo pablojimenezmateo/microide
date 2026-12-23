@@ -1028,6 +1028,16 @@ class FrameLatencyTest(unittest.TestCase):
         app.log += self.frame(3, 900.0)
         self.assertEqual(oracle.check(), [], "a second slow frame of the same reason is not filed again")
 
+    def test_a_slow_frames_evidence_counts_the_pages_read_from_the_disk(self) -> None:
+        app = self.FakeApp()
+        reads = iter([40, 340])
+        app._main_thread_page_reads = lambda: next(reads)  # type: ignore[attr-defined]
+        oracle = monkey_oracles.FrameLatency(app, budget=0.5)
+        oracle.check()
+        app.log += self.frame(1, 5000.0 * monkey_oracles.q.SLOW_FACTOR)
+        self.assertEqual(len(oracle.check()), 1)
+        self.assertIn(b"waited for 300 pages from the disk", oracle.evidence["frame-latency.txt"])
+
     class StarvedApp(FakeApp):
         def __init__(self, main_queued: float, helpers_queued: float) -> None:
             super().__init__()
@@ -1890,7 +1900,8 @@ class ResourceOracleProcessTests(unittest.TestCase):
             "    time.sleep(0.005)\n"
             "print('ready', flush=True)\n"
             "time.sleep(30)\n")
-        self.proc = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, text=True)
+        self.proc = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True)
         self.addCleanup(self.stop)
         self.assertEqual(self.proc.stdout.readline().strip(), "ready")
 
@@ -4652,7 +4663,8 @@ class ResourceSampleEdgeTests(unittest.TestCase):
             "worker.start()\n"
             "print('ready', flush=True)\n"
             "time.sleep(30)\n")
-        self.proc = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, text=True)
+        self.proc = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True)
         self.addCleanup(self.stop)
         self.assertEqual(self.proc.stdout.readline().strip(), "ready")
 
