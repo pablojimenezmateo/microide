@@ -24,6 +24,7 @@
 #include "project/remote/HostChangeList.h"
 #include "project/remote/HostRemovals.h"
 #include "project/remote/HostUnreadablePaths.h"
+#include "project/remote/LocalChangesUnderway.h"
 #include "project/remote/MirrorObjects.h"
 #include "project/remote/MirrorLock.h"
 #include "project/remote/MirrorPullSchedule.h"
@@ -114,6 +115,7 @@ class MirrorSyncEngine {
     std::function<void()> changed;
     std::function<void(const std::vector<std::string>& paths)> materialized;
     std::function<void(const std::string& path, const std::string& copy)> kept_twice;
+    std::function<bool(const std::string& path)> save_waits;
   };
 
   MirrorSyncEngine(RemoteWorkspace& workspace, MirrorStore& store, Options options,
@@ -279,11 +281,11 @@ class MirrorSyncEngine {
   Options options_;
   Callbacks callbacks_;
 
-  [[nodiscard]] bool ExpectsLocalChange(std::string_view path) const;
+  [[nodiscard]] bool SaveWaits(const std::string& path) const;
 
   mutable std::mutex mutex_;
   Status status_;
-  std::vector<std::string> expected_local_changes_;
+  LocalChangesUnderway local_changes_underway_;
   std::set<std::string, std::less<>> held_deletes_;
   std::chrono::steady_clock::time_point held_at_{};
   std::optional<std::chrono::steady_clock::time_point> repository_moved_at_;

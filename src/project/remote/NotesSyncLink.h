@@ -42,6 +42,7 @@ class PushDebounce {
   [[nodiscard]] std::vector<std::string> TakeAll();
   [[nodiscard]] std::optional<Clock::time_point> Next() const;
   [[nodiscard]] std::vector<std::string> Paths() const;
+  [[nodiscard]] bool Holds(std::string_view path) const;
 
  private:
   std::chrono::milliseconds delay_;

@@ -337,9 +337,9 @@ bool MirrorSyncEngine::TrackedFilesChangedHere() {
         return !entry.push_pending && !entry.conflict && entry.blocked.empty() &&
                (!entry.has_remote || entry.remote.kind == ManifestEntryKind::File);
       },
-      [&changed](std::string_view, const MirrorStore::Entry& entry, LocalState local) {
+      [this, &changed](std::string_view path, const MirrorStore::Entry& entry, LocalState local) {
         util::AddPerformanceCounter(util::PerfCounterId::RemoteLocalRescanStats);
-        changed = local == LocalState::Differs || (local == LocalState::Missing && entry.base.has_value());
+        changed = (local == LocalState::Differs && !SaveWaits(std::string(path))) || (local == LocalState::Missing && entry.base.has_value());
         return !changed;
       });
   for (MirrorStore::LocalChange& change : refreshed) {
@@ -481,27 +481,15 @@ void MirrorSyncEngine::NotifyLocalTreeOps(std::vector<LocalTreeOp> ops) {
 }
 
 void MirrorSyncEngine::ExpectLocalChanges(std::vector<std::string> paths) {
-  std::lock_guard lock(mutex_);
-  expected_local_changes_.insert(expected_local_changes_.end(), std::make_move_iterator(paths.begin()),
-                                 std::make_move_iterator(paths.end()));
+  local_changes_underway_.Expect(std::move(paths));
 }
 
 void MirrorSyncEngine::SettleLocalChanges(std::vector<std::string> paths) {
-  queue_.Post([this, paths = std::move(paths)]() {
-    std::lock_guard lock(mutex_);
-    for (const std::string& path : paths) {
-      if (const auto found = std::ranges::find(expected_local_changes_, path); found != expected_local_changes_.end()) {
-        expected_local_changes_.erase(found);
-      }
-    }
-  });
+  queue_.Post([this, paths = std::move(paths)]() { local_changes_underway_.Settle(paths); });
 }
 
-bool MirrorSyncEngine::ExpectsLocalChange(std::string_view path) const {
-  std::lock_guard lock(mutex_);
-  return std::ranges::any_of(expected_local_changes_, [path](const std::string& expected) {
-    return path.starts_with(expected) && (path.size() == expected.size() || path[expected.size()] == '/');
-  });
+bool MirrorSyncEngine::SaveWaits(const std::string& path) const {
+  return local_changes_underway_.Covers(path) || (callbacks_.save_waits && callbacks_.save_waits(path));
 }
 
 void MirrorSyncEngine::DrainTreeOps() {
@@ -1242,7 +1230,7 @@ void MirrorSyncEngine::ReconcileListedFile(const std::string& path, MirrorStore:
   }
   const LocalState local = store_.CheckLocal(path, entry);
   if (local == LocalState::Missing) {
-    if (ExpectsLocalChange(path)) {
+    if (local_changes_underway_.Covers(path)) {
       return;
     }
     entry.base.reset();
@@ -1259,6 +1247,9 @@ void MirrorSyncEngine::ReconcileListedFile(const std::string& path, MirrorStore:
   } else if (store_.TakeLocalIfItIsTheHosts(path, entry)) {
     return;
   } else if (!host_moved) {
+    if (SaveWaits(path)) {
+      return;
+    }
     entry.push_pending = true;
     plan.pushes.push_back(path);
   } else {
@@ -1492,7 +1483,7 @@ MirrorSyncEngine::UntrackedFiles MirrorSyncEngine::TakeUntrackedLocalFiles() {
   UntrackedFiles untracked;
   for (std::string& relative : store_.TakeUnrecordedFiles()) {
     if (!IsSafeRelativePath(relative) || store_.entries().contains(relative) ||
-        CoveredByPendingTreeOp(relative, false)) {
+        CoveredByPendingTreeOp(relative, false) || SaveWaits(relative)) {
       continue;
     }
     std::filesystem::path absolute = store_.tree() / relative;
@@ -1517,7 +1508,7 @@ void MirrorSyncEngine::AdoptUntrackedLocalFiles(UntrackedFiles untracked) {
         return entry.base.has_value() && !entry.push_pending && !entry.conflict && !CoveredByPendingTreeOp(path, true);
       },
       [this, &gone_by_base](std::string_view path, const MirrorStore::Entry& entry, LocalState local) {
-        if (local == LocalState::Missing && !ExpectsLocalChange(path)) {
+        if (local == LocalState::Missing && !local_changes_underway_.Covers(path)) {
           gone_by_base[*entry.base].emplace_back(path);
         }
         return true;

@@ -1601,6 +1601,27 @@ void TestMirrorWakesDuringASyncCostOneRescanAfterItAndKeepAnEditMadeMeanwhile() 
              " landings costs at most two rescans, none while the sync is in flight: " + std::to_string(rescans));
 }
 
+void TestMirrorAWakeLeavesASaveUnderwayToItsWriter() {
+  MirrorSession session;
+  WriteFile(session.host / "note.md", "note\n");
+  session.Connect();
+  session.Sync();
+  session.engine->ExpectLocalChanges({"note.md", "new.md"});
+  WriteFile(session.Tree("note.md"), "saved\n");
+  WriteFile(session.Tree("new.md"), "saved\n");
+  const CounterDelta fetched(util::PerfCounterId::RemoteManifestFetches);
+  session.engine->RescanLocal();
+  session.Settle();
+  Expect(fetched() == 0 && ReadFile(session.host / "note.md") == "note\n" &&
+             !std::filesystem::exists(session.host / "new.md"),
+         "a wake between a save's write and its report syncs nothing");
+  session.engine->SettleLocalChanges({"note.md", "new.md"});
+  session.engine->RescanLocal();
+  session.Settle();
+  Expect(ReadFile(session.host / "note.md") == "saved\n" && ReadFile(session.host / "new.md") == "saved\n",
+         "a save its writer never reported is pushed by the next wake");
+}
+
 void TestMirrorAWakeBeforeASweepingSyncLeavesTheSweepToIt() {
   MirrorSession session;
   WriteFile(session.host / "x.md", "on the host\n");
@@ -3119,6 +3140,7 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/AWakeSyncsWorkDoneHereAndOnlyThat", TestMirrorAWakeSyncsWorkDoneHereAndOnlyThat);
   AddTest(tests, "MirrorSyncEngine/AWakeBeforeASweepingSyncLeavesTheSweepToIt",
           TestMirrorAWakeBeforeASweepingSyncLeavesTheSweepToIt);
+  AddTest(tests, "MirrorSyncEngine/AWakeLeavesASaveUnderwayToItsWriter", TestMirrorAWakeLeavesASaveUnderwayToItsWriter);
   AddTest(tests, "MirrorSyncEngine/WakesDuringASyncCostOneRescanAfterItAndKeepAnEditMadeMeanwhile",
           TestMirrorWakesDuringASyncCostOneRescanAfterItAndKeepAnEditMadeMeanwhile);
   AddTest(tests, "MirrorSyncEngine/ASyncAskedMidPullStaysSyncingUntilTheLastLanding",

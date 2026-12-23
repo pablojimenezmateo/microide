@@ -101,6 +101,7 @@ void TestADebouncedPathIsDueOnlyAfterItsLastWrite() {
   debounce.Note("a.md", start + 4s);
   Expect(debounce.Next() == start + 7s, "the next deadline is b's");
   Expect(debounce.Due(start + 7s) == std::vector<std::string>{"b.md"}, "b is due five seconds after its write");
+  Expect(debounce.Holds("a.md") && !debounce.Holds("b.md"), "a path is held until it is due");
   Expect(debounce.Due(start + 8s).empty(), "a written again waits five seconds from that write");
   Expect(debounce.TakeAll() == std::vector<std::string>{"a.md"} && debounce.Paths().empty(),
          "taking all empties the debounce");
@@ -230,6 +231,32 @@ void TestPushingWaitingSavesSkipsTheDelay() {
   machine.link->PushWaiting();
   Expect(WaitUntil([&]() { return std::filesystem::exists(machine.hub / "draft.md"); }, 10s),
          "a focus loss pushes the save now");
+}
+
+void TestARescanLeavesASaveToItsPushDelay() {
+  LinkedMachine machine;
+  WriteFile(machine.notes / "plan.md", "plan\n");
+  NotesSyncLink::Config config = machine.Config();
+  config.push_delay = 1h;
+  machine.Start(std::move(config));
+  Expect(machine.Reaches(NotesSyncLink::State::Synced), "the link reaches Synced");
+  for (const char* name : {"plan.md", "draft.md"}) {
+    Expect(machine.link->gate().WriteText(machine.notes / name, "saved\n", project::WriteExpectation::Anything()).ok,
+           "a save lands");
+  }
+  WriteFile(machine.notes / "z-outside.md", "written by another program\n");
+  machine.link->Rescan();
+  Expect(WaitUntil([&]() { return std::filesystem::exists(machine.hub / "z-outside.md"); }, 20s),
+         "a rescan pushes what another program wrote");
+  Expect(ReadFile(machine.hub / "plan.md") == "plan\n", "an edited note still waits for the push delay");
+  Expect(!std::filesystem::exists(machine.hub / "draft.md"), "and so does a new one");
+  Expect(WaitUntil([&]() { return machine.link->status().waiting == 2; }, 20s),
+         [&] { return "both are counted as waiting: " + std::to_string(machine.link->status().waiting); });
+
+  machine.link->PushWaiting();
+  Expect(WaitUntil([&]() { return ReadFile(machine.hub / "plan.md") == "saved\n" &&
+                                  std::filesystem::exists(machine.hub / "draft.md"); }, 20s),
+         "both are pushed once the delay ends");
 }
 
 void TestARescanRightAfterADeleteDoesNotBringTheNoteBack() {
@@ -578,6 +605,7 @@ void RegisterNotesSyncLinkTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncLink/LinkingPushesTheMachinesNotes", TestLinkingPushesTheMachinesNotes);
   AddTest(tests, "NotesSyncLink/NamingThisMachineAsTheHubWritesNothing", TestNamingThisMachineAsTheHubWritesNothing);
   AddTest(tests, "NotesSyncLink/ASaveWaitsForThePushDelay", TestASaveWaitsForThePushDelay);
+  AddTest(tests, "NotesSyncLink/ARescanLeavesASaveToItsPushDelay", TestARescanLeavesASaveToItsPushDelay);
   AddTest(tests, "NotesSyncLink/PushingWaitingSavesSkipsTheDelay", TestPushingWaitingSavesSkipsTheDelay);
   AddTest(tests, "NotesSyncLink/ARescanRightAfterADeleteDoesNotBringTheNoteBack",
           TestARescanRightAfterADeleteDoesNotBringTheNoteBack);
