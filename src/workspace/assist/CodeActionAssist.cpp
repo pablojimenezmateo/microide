@@ -123,41 +123,29 @@ std::vector<CodeActionSessionItem> CodeActionAssist::TransformLspCodeActions(
   std::size_t total_edit_bytes = 0;
   result.reserve(actions->size());
   for (const auto& action : *actions) {
-    std::vector<CodeActionEdit> edits;
-    std::vector<WorkspaceResourceOp> resource_ops;
-    bool edits_truncated = false;
-    if (std::optional<std::vector<WorkspaceResourceOp>> flattened =
-            lsp_workspace_edit::FlattenResourceOps(action.edit.resource_ops);
-        flattened.has_value()) {
-      resource_ops = *std::move(flattened);
-    } else {
-      edits_truncated = true;
+    std::optional<std::vector<WorkspaceResourceOp>> resource_ops =
+        lsp_workspace_edit::FlattenResourceOps(action.edit.resource_ops);
+    std::optional<std::vector<CodeActionEdit>> edits = lsp_workspace_edit::FlattenTextEdits(action.edit);
+    bool edits_truncated = !resource_ops.has_value() || !edits.has_value();
+    if (!edits_truncated) {
+      std::size_t edit_bytes = total_edit_bytes;
+      for (const CodeActionEdit& edit : *edits) {
+        edit_bytes += edit.new_text.size();
+      }
+      edits_truncated = total_edits + edits->size() > kMaxAggregateEdits || edit_bytes > kMaxAggregateEditBytes;
+      if (!edits_truncated) {
+        total_edits += edits->size();
+        total_edit_bytes = edit_bytes;
+      }
     }
-    for (const auto& [uri, text_edits] : action.edit.changes) {
-      if (edits_truncated) {
-        break;
-      }
-      const std::optional<std::filesystem::path> path = PathFromFileUri(uri);
-      if (!path.has_value()) {
-        continue;
-      }
-      for (const auto& [lsp_range, new_text] : text_edits) {
-        if (total_edits >= kMaxAggregateEdits ||
-            total_edit_bytes + new_text.size() > kMaxAggregateEditBytes) {
-          edits.clear();
-          resource_ops.clear();
-          edits_truncated = true;
-          break;
-        }
-        ++total_edits;
-        total_edit_bytes += new_text.size();
-        edits.push_back(assist::ToCodeActionEdit(*path, lsp_range, new_text));
-      }
+    if (edits_truncated) {
+      edits.reset();
+      resource_ops.reset();
     }
     result.push_back(CodeActionSessionItem{
         .title = action.title,
-        .edits = std::move(edits),
-        .resource_ops = std::move(resource_ops),
+        .edits = std::move(edits).value_or(std::vector<CodeActionEdit>{}),
+        .resource_ops = std::move(resource_ops).value_or(std::vector<WorkspaceResourceOp>{}),
         .edits_truncated = edits_truncated,
         .server_command = action.command,
         .server_arguments = action.arguments,

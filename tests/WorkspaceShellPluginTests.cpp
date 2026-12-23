@@ -5627,6 +5627,34 @@ void TestWorkspaceShellServerApplyEditHonorsDocumentVersions() {
          "an edit pinned to the current document version applies");
 }
 
+void TestWorkspaceShellServerApplyEditAppliesWholeOrNotAtAll() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  ServerApplyEditFixture fx;
+  Expect(fx.SetUp(), "the fixture should come up with the handler bound");
+  const std::filesystem::path outside = fx.temp_dir.path() / "outside.md";
+  const std::filesystem::path created_md = fx.project / "created.md";
+  WriteFile(outside, "aaa\n");
+  const auto edit_of = [](const std::string& uri) {
+    return "{\"textDocument\":{\"uri\":\"" + uri +
+           "\",\"version\":null},\"edits\":[{\"range\":{\"start\":{\"line\":0,\"character\":0},"
+           "\"end\":{\"line\":0,\"character\":3}},\"newText\":\"bbb\"}]}";
+  };
+  const std::string create_and_edit = "{\"edit\":{\"documentChanges\":[{\"kind\":\"create\",\"uri\":\"" +
+                                      workspace::FileUriForPath(created_md) + "\"}," +
+                                      edit_of(workspace::FileUriForPath(fx.open_md)) + ",";
+  for (const std::string& unusable :
+       {edit_of(workspace::FileUriForPath(outside)), edit_of("untitled:Untitled-1"),
+        std::string("{\"kind\":\"warp\",\"uri\":\"file:///x\"}")}) {
+    fx.PushApplyEdit(create_and_edit + unusable + "]}}");
+    Expect(WorkspaceShellTestAccess::ActiveEditor(*fx.shell).lines()[0] == "aaa",
+           "no file is edited when one part cannot be applied: " + unusable);
+    Expect(!std::filesystem::exists(created_md), "and no file is created: " + unusable);
+  }
+  Expect(ReadFile(outside) == "aaa\n", "the file outside the project is untouched");
+}
+
 void TestWorkspaceShellOutlineSidebarFromDocumentSymbols() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -8713,6 +8741,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellServerApplyEditAppliesResourceOps);
   AddTest(tests, "WorkspaceShell/ServerApplyEditResourceOpBatchIsAtomic",
           TestWorkspaceShellServerApplyEditResourceOpBatchIsAtomic);
+  AddTest(tests, "WorkspaceShell/ServerApplyEditAppliesWholeOrNotAtAll",
+          TestWorkspaceShellServerApplyEditAppliesWholeOrNotAtAll);
   AddTest(tests, "WorkspaceShell/ServerApplyEditHonorsDocumentVersions",
           TestWorkspaceShellServerApplyEditHonorsDocumentVersions);
   AddTest(tests, "WorkspaceShell/WorkspaceEditRejectsBeyondEofOpenBufferEdit",

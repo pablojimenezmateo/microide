@@ -111,9 +111,7 @@ void LspClient::RequestCompletionAsync(std::string uri, Position pos, Completion
             if (!new_text.empty()) ci.insert_text = std::move(new_text);
           }
           if (ci.insert_text.empty()) ci.insert_text = ci.label;
-          constexpr std::size_t kMaxAdditionalTextEdits = 64;
-          ci.additional_text_edits =
-              lsp_protocol::ParseTextEdits(item["additionalTextEdits"], kMaxAdditionalTextEdits);
+          ci.additional_text_edits = lsp_protocol::ParseTextEdits(item["additionalTextEdits"]);
           items.push_back(std::move(ci));
         }
         SortCompletionItemsByServerRank(items);

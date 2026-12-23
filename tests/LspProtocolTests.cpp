@@ -4,6 +4,7 @@
 
 #include "util/JsonValue.h"
 #include "workspace/lsp/LspProtocol.h"
+#include "workspace/lsp/LspWorkspaceEditOps.h"
 
 #include <optional>
 
@@ -331,14 +332,6 @@ void TestLspProtocolParsesWorkspaceEdit() {
   Expect(from_doc.resource_ops.size() == 1, "the resource-rename op is parsed");
   Expect(from_doc.expected_versions.at("file:///c.cpp") == 1,
          "the versioned TextDocumentEdit records its expected version");
-
-  const JsonValue hostile = Json(R"({"changes":{"file:///h.cpp":[
-      {"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},"newText":"a"},
-      {"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":1}},"newText":"b"},
-      {"range":{"start":{"line":2,"character":0},"end":{"line":2,"character":1}},"newText":"c"}]}})");
-  const LspClient::WorkspaceEdit capped =
-      codec::ParseWorkspaceEdit(hostile, 10, 2);
-  Expect(capped.changes.at("file:///h.cpp").size() == 2, "the total-edit cap truncates the list");
 }
 
 void TestLspProtocolPrefersDocumentChangesOverChanges() {
@@ -366,7 +359,9 @@ void TestLspProtocolParsesWorkspaceEditResourceOps() {
       {"kind":"create","uri":""}]})");
   const LspClient::WorkspaceEdit edit = codec::ParseWorkspaceEdit(edit_json);
 
-  Expect(edit.resource_ops.size() == 3, "known well-formed ops parse; unknown/malformed drop");
+  Expect(edit.resource_ops.size() == 5, "every op parses");
+  Expect(!microide::workspace::lsp_workspace_edit::FlattenResourceOps(edit.resource_ops).has_value(),
+         "an op of an unknown kind or without a target makes the ops unusable, it is not left out");
   Expect(edit.resource_ops[0].kind == Op::Kind::Create && edit.resource_ops[0].uri == "file:///new.rs" &&
              edit.resource_ops[0].overwrite,
          "create op parses uri + overwrite option");
@@ -394,23 +389,35 @@ void TestLspProtocolParsesWorkspaceEditResourceOps() {
   Expect(package.changes.size() == 2 && package.changes.contains("file:///new/a.go"),
          "the edits of a file move with the folder it is in");
   Expect(package.changes.contains("file:///older/b.go"), "and a folder whose name only starts the same stays");
+}
 
-  const JsonValue many_ops = Json(R"({"documentChanges":[
-      {"kind":"create","uri":"file:///1"},
-      {"kind":"create","uri":"file:///2"},
-      {"kind":"create","uri":"file:///3"}]})");
-  const LspClient::WorkspaceEdit capped_ops =
-      codec::ParseWorkspaceEdit(many_ops, 2, 10);
-  Expect(capped_ops.resource_ops.size() == 2, "resource ops are bounded by the file cap");
+std::string JsonListOf(std::size_t count, std::string_view item) {
+  std::string list = "[";
+  for (std::size_t i = 0; i < count; ++i) {
+    list.append(i == 0 ? "" : ",").append(item);
+  }
+  return list + "]";
+}
 
-  const JsonValue many_versions = Json(R"({"documentChanges":[
-      {"textDocument":{"uri":"file:///v1","version":1},"edits":[]},
-      {"textDocument":{"uri":"file:///v2","version":2},"edits":[]},
-      {"textDocument":{"uri":"file:///v3","version":3},"edits":[]}]})");
-  const LspClient::WorkspaceEdit capped_versions =
-      codec::ParseWorkspaceEdit(many_versions, 2, 10);
-  Expect(capped_versions.expected_versions.size() == 2,
-         "expected versions are bounded by the file cap");
+void TestLspProtocolKeepsEveryPartOfALargeWorkspaceEdit() {
+  constexpr std::size_t kEdits = 200'050;
+  constexpr std::size_t kFiles = 10'050;
+  const std::string edits = JsonListOf(kEdits, R"({"newText":"a"})");
+  const LspClient::WorkspaceEdit one_file =
+      codec::ParseWorkspaceEdit(Json(R"({"changes":{"file:///h.cpp":)" + edits + "}}"));
+  Expect(one_file.changes.at("file:///h.cpp").size() == kEdits, "a rename of a common name keeps every edit");
+  Expect(codec::ParseTextEdits(Json(edits)).size() == kEdits, "and so does the formatting of a large file");
+
+  const std::string create = R"({"kind":"create","uri":"file:///new"})";
+  std::string documents;
+  for (std::size_t i = 0; i < kFiles; ++i) {
+    documents += R"({"textDocument":{"uri":"file:///)" + std::to_string(i) + R"(","version":3},"edits":[{}]},)";
+  }
+  const LspClient::WorkspaceEdit many = codec::ParseWorkspaceEdit(
+      Json(R"({"documentChanges":[)" + documents + JsonListOf(kFiles, create).substr(1) + "}"));
+  Expect(many.changes.size() == kFiles && many.expected_versions.size() == kFiles,
+         "an edit of many files keeps every file and its version");
+  Expect(many.resource_ops.size() == kFiles, "and every file operation");
 }
 
 void TestLspProtocolParsesSignatureHelp() {
@@ -519,11 +526,6 @@ void TestLspProtocolParsesTextEdits() {
   Expect(edits[0].first.end.character == 2, "range parsed for each edit");
 
   Expect(codec::ParseTextEdits(Json("{}")).empty(), "non-array yields no edits");
-  const auto capped = codec::ParseTextEdits(Json(R"([
-      {"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},"newText":"a"},
-      {"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":1}},"newText":"b"}])"),
-      1);
-  Expect(capped.size() == 1, "the edit cap truncates");
 }
 
 void TestLspProtocolParsesInlayHints() {
@@ -678,6 +680,8 @@ void RegisterLspProtocolTests(std::vector<TestCase>& tests) {
   AddTest(tests, "LspProtocol/ParsesWorkspaceEdit", TestLspProtocolParsesWorkspaceEdit);
   AddTest(tests, "LspProtocol/ParsesWorkspaceEditResourceOps",
           TestLspProtocolParsesWorkspaceEditResourceOps);
+  AddTest(tests, "LspProtocol/KeepsEveryPartOfALargeWorkspaceEdit",
+          TestLspProtocolKeepsEveryPartOfALargeWorkspaceEdit);
   AddTest(tests, "LspProtocol/PrefersDocumentChangesOverChanges",
           TestLspProtocolPrefersDocumentChangesOverChanges);
   AddTest(tests, "LspProtocol/ParsesSignatureHelp", TestLspProtocolParsesSignatureHelp);

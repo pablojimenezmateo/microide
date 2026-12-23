@@ -102,18 +102,12 @@ void RefactorAssist::ApplyRenameResult(const std::filesystem::path& request_path
     return;
   }
   const std::vector<WorkspaceResourceOp> resource_ops = *std::move(flattened_ops);
-  std::vector<CodeActionEdit> workspace_edits;
-  for (const auto& [uri, text_edits] : edit->changes) {
-    const std::optional<std::filesystem::path> path = PathFromFileUri(uri);
-    if (!path.has_value()) {
-      LogLsp(host_, "Rename aborted: server returned an unusable edit target URI");
-      return;
-    }
-    for (const auto& [range, new_text] : text_edits) {
-      workspace_edits.push_back(assist::ToCodeActionEdit(*path, range, new_text));
-    }
+  const std::optional<std::vector<CodeActionEdit>> workspace_edits = lsp_workspace_edit::FlattenTextEdits(*edit);
+  if (!workspace_edits.has_value()) {
+    LogLsp(host_, "Rename aborted: server returned an unusable edit target URI");
+    return;
   }
-  host_.edits().ApplyRename(new_name, workspace_edits, resource_ops);
+  host_.edits().ApplyRename(new_name, *workspace_edits, resource_ops);
 }
 
 void RefactorAssist::PrepareRenameForCursor(std::function<void(bool, std::string)> prepared,
@@ -229,7 +223,7 @@ void RefactorAssist::ApplyFormattingResult(const std::filesystem::path& request_
   std::vector<CodeActionEdit> workspace_edits;
   workspace_edits.reserve(edits->size());
   for (const auto& [range, new_text] : *edits) {
-    workspace_edits.push_back(assist::ToCodeActionEdit(request_path, range, new_text));
+    workspace_edits.push_back(lsp_workspace_edit::ToCodeActionEdit(request_path, range, new_text));
   }
   if (!host_.edits().ApplyLspEdit(workspace_edits)) {
     LogLsp(host_, "Could not apply formatting");

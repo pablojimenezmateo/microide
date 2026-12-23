@@ -105,10 +105,6 @@ std::string_view LineViewAt(const editor::TextViewport& viewport, std::size_t in
 
 editor::SelectionRange CompletionReplacementRange(const editor::TextViewport& viewport);
 
-CodeActionEdit ToCodeActionEdit(const std::filesystem::path& path,
-                                const LspClient::Range& range,
-                                const std::string& new_text);
-
 }
 
 }

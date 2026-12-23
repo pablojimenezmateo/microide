@@ -1,5 +1,6 @@
 #include "workspace/lsp/LspWorkspaceEditOps.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <utility>
 
@@ -52,6 +53,34 @@ std::optional<std::vector<WorkspaceResourceOp>> FlattenResourceOps(
     });
   }
   return resolved;
+}
+
+CodeActionEdit ToCodeActionEdit(const std::filesystem::path& path,
+                                const LspClient::Range& range,
+                                const std::string& new_text) {
+  const auto clamp = [](int value) { return static_cast<std::size_t>(std::max(0, value)); };
+  return CodeActionEdit{
+      .path = path,
+      .range = editor::SelectionRange{
+          .start = editor::TextPosition{clamp(range.start.line), clamp(range.start.character)},
+          .end = editor::TextPosition{clamp(range.end.line), clamp(range.end.character)},
+      },
+      .new_text = new_text,
+  };
+}
+
+std::optional<std::vector<CodeActionEdit>> FlattenTextEdits(const LspClient::WorkspaceEdit& edit) {
+  std::vector<CodeActionEdit> flat;
+  for (const auto& [uri, text_edits] : edit.changes) {
+    const std::optional<std::filesystem::path> path = PathFromFileUri(uri);
+    if (!path.has_value()) {
+      return std::nullopt;
+    }
+    for (const auto& [range, new_text] : text_edits) {
+      flat.push_back(ToCodeActionEdit(*path, range, new_text));
+    }
+  }
+  return flat;
 }
 
 bool VersionsCurrent(const LspClient& client, const LspClient::WorkspaceEdit& edit) {

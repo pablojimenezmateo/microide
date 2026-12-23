@@ -181,16 +181,15 @@ std::vector<LspClient::DocumentSymbol> ParseDocumentSymbols(const JsonValue& res
   return symbols;
 }
 
-std::vector<LspClient::TextEdit> ParseTextEdits(const JsonValue& result, std::size_t max_edits) {
+std::vector<LspClient::TextEdit> ParseTextEdits(const JsonValue& result) {
   std::vector<LspClient::TextEdit> edits;
   if (!result.IsArray()) {
     return edits;
   }
   const auto& array = result.AsArray();
-  const std::size_t count = std::min(array.size(), max_edits);
-  edits.reserve(count);
-  for (std::size_t i = 0; i < count; ++i) {
-    edits.emplace_back(ParseRange(array[i]["range"]), array[i]["newText"].AsString());
+  edits.reserve(array.size());
+  for (const JsonValue& edit : array) {
+    edits.emplace_back(ParseRange(edit["range"]), edit["newText"].AsString());
   }
   return edits;
 }
@@ -220,90 +219,60 @@ void MoveEditsWithTheirFiles(LspClient::WorkspaceEdit& edit, std::string_view fr
   }
 }
 
+LspClient::WorkspaceEdit::ResourceOp ParseResourceOp(const JsonValue& change) {
+  using Op = LspClient::WorkspaceEdit::ResourceOp;
+  Op op;
+  const std::string& kind = change["kind"].AsString();
+  if (kind == "create") {
+    op.kind = Op::Kind::Create;
+    op.uri = change["uri"].AsString();
+  } else if (kind == "rename") {
+    op.kind = Op::Kind::Rename;
+    op.uri = change["oldUri"].AsString();
+    op.new_uri = change["newUri"].AsString();
+  } else if (kind == "delete") {
+    op.kind = Op::Kind::Delete;
+    op.uri = change["uri"].AsString();
+  }
+  const JsonValue& options = change["options"];
+  op.overwrite = options["overwrite"].AsBool(false);
+  op.ignore_if_exists = options["ignoreIfExists"].AsBool(false);
+  op.ignore_if_not_exists = options["ignoreIfNotExists"].AsBool(false);
+  op.recursive = options["recursive"].AsBool(false);
+  return op;
 }
 
-LspClient::WorkspaceEdit ParseWorkspaceEdit(const JsonValue& edit, std::size_t max_files,
-                                            std::size_t max_edits_total) {
+}
+
+LspClient::WorkspaceEdit ParseWorkspaceEdit(const JsonValue& edit) {
   LspClient::WorkspaceEdit out;
-  std::size_t total_edits = 0;
   const auto append_edits = [&](const std::string& uri, const JsonValue& edits_array) {
-    if (!edits_array.IsArray()) {
-      return;
-    }
-    if (out.changes.size() >= max_files && out.changes.find(uri) == out.changes.end()) {
-      return;
-    }
+    std::vector<LspClient::TextEdit> edits = ParseTextEdits(edits_array);
     auto& bucket = out.changes[uri];
-    for (const auto& text_edit : edits_array.AsArray()) {
-      if (total_edits >= max_edits_total) {
-        break;
-      }
-      bucket.emplace_back(ParseRange(text_edit["range"]), text_edit["newText"].AsString());
-      ++total_edits;
-    }
+    bucket.insert(bucket.end(), std::make_move_iterator(edits.begin()), std::make_move_iterator(edits.end()));
   };
-  const bool has_document_changes = edit["documentChanges"].IsArray();
-  if (!has_document_changes && edit.HasKey("changes")) {
-    for (const auto& [uri, edits_val] : edit["changes"].AsObject()) {
-      if (total_edits >= max_edits_total) {
-        break;
-      }
-      append_edits(uri, edits_val);
+  if (!edit["documentChanges"].IsArray()) {
+    for (const auto& [uri, edits] : edit["changes"].AsObject()) {
+      append_edits(uri, edits);
     }
+    return out;
   }
-  if (has_document_changes) {
-    for (const auto& doc_change : edit["documentChanges"].AsArray()) {
-      if (doc_change.HasKey("kind") && doc_change["kind"].IsString()) {
-        if (out.resource_ops.size() >= max_files) {
-          continue;
-        }
-        const std::string& kind = doc_change["kind"].AsString();
-        LspClient::WorkspaceEdit::ResourceOp op;
-        const JsonValue& options = doc_change["options"];
-        if (kind == "create") {
-          op.kind = LspClient::WorkspaceEdit::ResourceOp::Kind::Create;
-          op.uri = doc_change["uri"].AsString();
-        } else if (kind == "rename") {
-          op.kind = LspClient::WorkspaceEdit::ResourceOp::Kind::Rename;
-          op.uri = doc_change["oldUri"].AsString();
-          op.new_uri = doc_change["newUri"].AsString();
-        } else if (kind == "delete") {
-          op.kind = LspClient::WorkspaceEdit::ResourceOp::Kind::Delete;
-          op.uri = doc_change["uri"].AsString();
-        } else {
-          continue;
-        }
-        op.overwrite = options["overwrite"].AsBool(false);
-        op.ignore_if_exists = options["ignoreIfExists"].AsBool(false);
-        op.ignore_if_not_exists = options["ignoreIfNotExists"].AsBool(false);
-        op.recursive = options["recursive"].AsBool(false);
-        if (op.uri.empty() ||
-            (op.kind == LspClient::WorkspaceEdit::ResourceOp::Kind::Rename &&
-             op.new_uri.empty())) {
-          continue;
-        }
-        if (op.kind == LspClient::WorkspaceEdit::ResourceOp::Kind::Rename) {
-          MoveEditsWithTheirFiles(out, op.uri, op.new_uri);
-        }
-        out.resource_ops.push_back(std::move(op));
-        continue;
+  for (const auto& doc_change : edit["documentChanges"].AsArray()) {
+    if (doc_change["kind"].IsString()) {
+      LspClient::WorkspaceEdit::ResourceOp op = ParseResourceOp(doc_change);
+      if (op.kind == LspClient::WorkspaceEdit::ResourceOp::Kind::Rename && !op.uri.empty() && !op.new_uri.empty()) {
+        MoveEditsWithTheirFiles(out, op.uri, op.new_uri);
       }
-      if (total_edits >= max_edits_total) {
-        continue;
-      }
-      if (!doc_change.HasKey("edits") || !doc_change["edits"].IsArray()) {
-        continue;
-      }
-      const JsonValue& text_document = doc_change["textDocument"];
-      const std::string& uri = text_document["uri"].AsString();
-      const JsonValue& version = text_document["version"];
-      if ((version.IsInt() || version.IsDouble()) &&
-          (out.expected_versions.size() < max_files ||
-           out.expected_versions.find(uri) != out.expected_versions.end())) {
-        out.expected_versions[uri] = version.AsInt();
-      }
-      append_edits(uri, doc_change["edits"]);
+      out.resource_ops.push_back(std::move(op));
+      continue;
     }
+    const JsonValue& text_document = doc_change["textDocument"];
+    const std::string& uri = text_document["uri"].AsString();
+    const JsonValue& version = text_document["version"];
+    if (version.IsInt() || version.IsDouble()) {
+      out.expected_versions[uri] = version.AsInt();
+    }
+    append_edits(uri, doc_change["edits"]);
   }
   return out;
 }
