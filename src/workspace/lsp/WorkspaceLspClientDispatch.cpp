@@ -80,6 +80,10 @@ void LspClient::Impl::HandleServerRequest(const util::JsonValue& id, const std::
     SendResponseResult(id, JsonValue(std::move(result)));
     return;
   }
+  if (method == "workspace/workspaceFolders") {
+    SendResponseResult(id, lsp_protocol::MakeWorkspaceFolders(root_uri));
+    return;
+  }
   if (method == "client/registerCapability") {
     const JsonValue& registrations = params["registrations"];
     if (registrations.IsArray()) {

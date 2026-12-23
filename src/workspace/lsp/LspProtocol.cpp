@@ -757,6 +757,18 @@ JsonValue MakeDiagnostic(const LspClient::Diagnostic& diagnostic) {
   return JsonValue(std::move(object));
 }
 
+JsonValue MakeWorkspaceFolders(const std::string& root_uri) {
+  if (root_uri.empty()) {
+    return JsonValue(nullptr);
+  }
+  JsonObject folder;
+  folder["uri"] = JsonValue(root_uri);
+  folder["name"] = JsonValue(root_uri.substr(root_uri.find_last_of('/') + 1));
+  util::JsonArray folders;
+  folders.push_back(JsonValue(std::move(folder)));
+  return JsonValue(std::move(folders));
+}
+
 JsonValue MakeTextDocumentIdentifier(const std::string& uri) {
   JsonObject object;
   object["uri"] = JsonValue(uri);

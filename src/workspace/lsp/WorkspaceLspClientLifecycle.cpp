@@ -12,6 +12,7 @@
 #include "util/StartupTrace.h"
 #include "util/ThreadName.h"
 #include "workspace/lsp/ColouredSemanticTypes.h"
+#include "workspace/lsp/LspProtocol.h"
 
 namespace microide::workspace {
 
@@ -211,14 +212,7 @@ JsonValue InitializeParams(const std::string& root_uri, const JsonValue& initial
   init_params["clientInfo"] = JsonValue(std::move(client_info));
   init_params["rootUri"] = JsonValue(root_uri);
   if (!root_uri.empty()) {
-    JsonObject folder;
-    folder["uri"] = JsonValue(root_uri);
-    const auto slash = root_uri.find_last_of('/');
-    folder["name"] =
-        JsonValue(slash == std::string::npos ? root_uri : root_uri.substr(slash + 1));
-    JsonArray folders;
-    folders.push_back(JsonValue(std::move(folder)));
-    init_params["workspaceFolders"] = JsonValue(std::move(folders));
+    init_params["workspaceFolders"] = lsp_protocol::MakeWorkspaceFolders(root_uri);
   }
   if (!initialization_options.IsNull()) {
     init_params["initializationOptions"] = initialization_options;

@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- A language server that asks which folders are open is told the project's
+  folder; the editor said it could be asked and then answered with an error.
+
 - Semantic highlighting from a language server that sends only the token types
   the editor lists, such as gopls: the list was empty, so nothing was sent.
 

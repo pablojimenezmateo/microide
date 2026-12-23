@@ -205,6 +205,15 @@ void TestWorkspaceLspClientListsTheSemanticTokenTypesItColours() {
   }
 }
 
+void TestWorkspaceLspClientAnswersWhichFoldersAreOpen() {
+  const RecordedStart start = RecordWhatAServerIsTold();
+  Expect(start.capabilities["workspace"]["workspaceFolders"].AsBool(), "the client says a server may ask");
+  const util::JsonArray& folders = start.workspace_folders_reply["result"].AsArray();
+  Expect(folders.size() == 1 && folders.front()["uri"].AsString() == "file:///tmp" &&
+             folders.front()["name"].AsString() == "tmp",
+         "and a server that asks is told the project's folder");
+}
+
 util::JsonValue ProcessIdSentToAServerStartedWith(const platform::ProcessLauncher& launcher) {
   TemporaryDirectory temp_dir;
   const auto recorded_path = temp_dir.path() / "params.json";
@@ -2798,6 +2807,7 @@ void RegisterWorkspaceLspClientTests(std::vector<TestCase>& tests) {
           TestWorkspaceLspClientDeclaresPublishDiagnostics);
   AddTest(tests, "WorkspaceLspClient/ListsTheSemanticTokenTypesItColours",
           TestWorkspaceLspClientListsTheSemanticTokenTypesItColours);
+  AddTest(tests, "WorkspaceLspClient/AnswersWhichFoldersAreOpen", TestWorkspaceLspClientAnswersWhichFoldersAreOpen);
   AddTest(tests, "WorkspaceLspManager/AnswersTheRequestsOfAServerThatDied",
           TestWorkspaceLspManagerAnswersTheRequestsOfAServerThatDied);
   AddTest(tests, "WorkspaceLspManager/ServerStartBudgetComesBackWithTime", TestServerStartBudgetComesBackWithTime);
