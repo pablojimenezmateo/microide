@@ -1979,6 +1979,47 @@ return ide.plugin({
          "a language_ids array should be preserved in order for one shared server");
 }
 
+void TestPluginHostChecksEveryCandidateServerAgainstTheAllowlist() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path global_plugins = config_home / "microide" / "plugins";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  WriteFile(project_root / "README.md", "server candidates\n");
+  WritePluginInit(
+      global_plugins, "allowed-servers",
+      R"(local ide = require("microide")
+return ide.plugin({
+  id = "allowed-servers",
+  capabilities = { process = { exec = true, allow = { "clangd", "ccls" } } },
+  setup = function(ctx)
+    ctx.lsp.add({ id = "cpp", language_id = "c++", commands = { { "clangd" }, { "ccls" } } })
+  end
+})
+)");
+  WritePluginInit(
+      global_plugins, "smuggled-server",
+      R"(local ide = require("microide")
+return ide.plugin({
+  id = "smuggled-server",
+  capabilities = { process = { exec = true, allow = { "sh" } } },
+  setup = function(ctx)
+    ctx.lsp.add({ id = "cpp", language_id = "c++", commands = { { "sh" }, { "ccls" } } })
+  end
+})
+)");
+  ScopedPluginConfigHomeEnv config_env(config_home);
+
+  PluginHost host;
+  host.SetCallbacks(MakePluginHostCallbacks());
+  Expect(!host.Reload(project_root), "a server program outside the allowlist should fail the reload");
+  Expect(host.ContributedLanguageServers().size() == 1 &&
+             host.ContributedLanguageServers().front().id == "allowed-servers.cpp",
+         "a server list registers when the allowlist names each of its programs, and only then");
+}
+
 void TestPluginHostRejectsOversizedCommandArgv() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -1993,6 +2034,7 @@ void TestPluginHostRejectsOversizedCommandArgv() {
       R"(local ide = require("microide")
 return ide.plugin({
   id = "hugelsp",
+  capabilities = { process = { exec = true } },
   setup = function(ctx)
     -- A ~70 KiB argv token exceeds the 64 KiB per-item cap.
     ctx.lsp.add({ id = "huge", language_ids = { "cpp" },
@@ -2025,6 +2067,7 @@ void TestPluginHostLspRegistrationRejectsEmptyLanguageId() {
       R"(local ide = require("microide")
 return ide.plugin({
   id = "badlsp",
+  capabilities = { process = { exec = true } },
   setup = function(ctx)
     ctx.lsp.add({ id = "bad", language_ids = { "", "cpp" }, command = { "clangd" } })
   end
@@ -4830,6 +4873,8 @@ void RegisterPluginHostTests(std::vector<TestCase>& tests) {
   AddTest(tests, "PluginHost/StatusItemWithoutProgressHasNoBar", TestPluginHostStatusItemWithoutProgressHasNoBar);
   AddTest(tests, "PluginHost/LanguageServerSandboxResolved",
           TestPluginHostLanguageServerSandboxResolved);
+  AddTest(tests, "PluginHost/ChecksEveryCandidateServerAgainstTheAllowlist",
+          TestPluginHostChecksEveryCandidateServerAgainstTheAllowlist);
   AddTest(tests, "PluginHost/ProcessAndContributionCapabilities",
           TestPluginHostProcessAndContributionCapabilities);
   AddTest(tests, "PluginHost/FilesystemByteCaps", TestPluginHostFilesystemByteCaps);

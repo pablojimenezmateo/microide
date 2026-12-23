@@ -29,17 +29,13 @@ bool ParseLanguageServerRegistration(lua_State* state,
                                      std::string* error_message) {
   if (out == nullptr) return false;
   auto id_opt = ReadStringField(state, 1, "id");
-  std::optional<std::vector<std::string>> command_opt;
-  if (auto candidates = lua_interop::ReadStringArrayListField(state, 1, "commands")) {
-    std::erase_if(*candidates, [](const std::vector<std::string>& argv) { return argv.empty(); });
-    if (!candidates->empty()) {
-      const std::string install_hint = ReadStringField(state, 1, "install_hint").value_or(
-          "no language server found; install one of the listed programs");
-      command_opt = platform::FirstAvailableCommand(*candidates, install_hint);
-    }
-  } else {
-    command_opt = ReadStringArrayField(state, 1, "command");
+  std::vector<std::vector<std::string>> candidates;
+  if (auto listed = lua_interop::ReadStringArrayListField(state, 1, "commands")) {
+    candidates = std::move(*listed);
+  } else if (auto single = ReadStringArrayField(state, 1, "command")) {
+    candidates.push_back(std::move(*single));
   }
+  std::erase_if(candidates, [](const std::vector<std::string>& argv) { return argv.empty(); });
   std::vector<std::string> language_ids;
   if (auto ids = ReadStringArrayField(state, 1, "language_ids")) {
     language_ids = std::move(*ids);
@@ -55,16 +51,19 @@ bool ParseLanguageServerRegistration(lua_State* state,
   if (std::any_of(language_ids.begin(), language_ids.end(), is_blank)) {
     return util::Fail(error_message, "language server language_ids must not contain empty entries");
   }
-  if (!id_opt || language_ids.empty() || !command_opt || command_opt->empty()) return false;
+  if (!id_opt || language_ids.empty() || candidates.empty()) return false;
+  const std::string install_hint = ReadStringField(state, 1, "install_hint").value_or(
+      "no language server found; install one of the listed programs");
   out->contributed = PluginHost::ContributedLanguageServer{
       .id = plugin_id + "." + *id_opt,
       .language_ids = std::move(language_ids),
-      .command = std::move(*command_opt),
+      .command = platform::FirstAvailableCommand(candidates, install_hint),
       .plugin_id = plugin_id,
       .initialization_options = {},
       .settings = {},
       .eager_start = ReadBoolField(state, 1, "eager_start"),
   };
+  out->candidate_commands = std::move(candidates);
   if (auto json = ReadStringField(state, 1, "initialization_options")) {
     if (auto parsed = util::ParseJson(*json)) {
       out->contributed.initialization_options = std::move(*parsed);

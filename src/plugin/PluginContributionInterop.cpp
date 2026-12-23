@@ -4,6 +4,7 @@
 
 #include "plugin/PluginContributionLimits.h"
 
+#include <algorithm>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -220,13 +221,21 @@ bool RegisterTask(lua_State* state,
 
 bool RegisterLanguageServer(lua_State* state,
                             std::string_view plugin_id,
+                            const std::function<bool(const std::vector<std::string>&)>& command_allowed,
                             std::vector<PluginHost::ContributedLanguageServer>* servers,
                             std::unordered_set<std::string>* id_index,
                             std::string* error_message) {
   return RegisterUniqueContribution<PluginHost::ContributedLanguageServer,
                                     registration_parsers::LanguageServerRegistration>(
       state, plugin_id, servers, id_index, "language server", error_message,
-      registration_parsers::ParseLanguageServerRegistration);
+      [&command_allowed](lua_State* lua, const std::string& plugin,
+                         registration_parsers::LanguageServerRegistration* out, std::string* error) {
+        if (!registration_parsers::ParseLanguageServerRegistration(lua, plugin, out, error)) {
+          return false;
+        }
+        return std::ranges::all_of(out->candidate_commands, command_allowed) ||
+               util::Fail(error, "language server program not in capabilities.process.allow");
+      });
 }
 
 bool RegisterDebugAdapter(lua_State* state,

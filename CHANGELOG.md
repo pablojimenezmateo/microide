@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- A plugin that offers several commands for a language server needs each of
+  them, and not `sh`, in its list of allowed programs.
+
 - The selected breakpoint in the debugger stays selected when rows are added or
   removed above it, and when its line moves or its file is renamed.
 
