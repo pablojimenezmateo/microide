@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Breakpoints follow a file or folder that is renamed**, with their
+  conditions.
+
 - **No language server starts while they are switched off**, not even one a
   plugin asks to start early.
 

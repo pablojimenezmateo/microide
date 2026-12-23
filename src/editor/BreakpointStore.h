@@ -83,6 +83,8 @@ class BreakpointStore {
 
   bool ShiftForAppliedEdit(const std::filesystem::path& path, const AppliedEdit& edit);
   bool FollowReload(const std::filesystem::path& path, const ReloadLineMap& lines);
+  std::vector<std::filesystem::path> RetargetPathPrefix(const std::filesystem::path& old_prefix,
+                                                        const std::filesystem::path& new_prefix);
 
   void ReplaceAll(std::vector<FileBreakpoints> files);
 

@@ -15,6 +15,7 @@ namespace microide::workspace {
 
 class PromptSurfaceService;
 
+class DebugService;
 class SidebarCoordinator;
 class PatchApplyService;
 
@@ -23,6 +24,7 @@ class PathMutationCoordinator {
   struct Services {
     SidebarCoordinator& sidebar;
     PatchApplyService& patch_apply;
+    DebugService& debug;
   };
 
   struct Operations {
@@ -114,6 +116,9 @@ class PathMutationCoordinator {
   void FollowRename(const std::filesystem::path& old_path,
                     const std::filesystem::path& new_path,
                     bool preserve_unsaved_state);
+  void RetargetPathStateForRename(const std::filesystem::path& old_path,
+                                  const std::filesystem::path& new_path,
+                                  bool preserve_unsaved_state);
   void RetargetOpenTabsForRename(const std::filesystem::path& old_path,
                                  const std::filesystem::path& new_path,
                                  bool preserve_unsaved_state = true);

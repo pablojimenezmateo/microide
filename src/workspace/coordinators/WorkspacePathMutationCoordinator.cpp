@@ -178,10 +178,7 @@ void PathMutationCoordinator::ConfirmPromptSurface(DirtyPathResolution resolutio
 void PathMutationCoordinator::FollowRename(const std::filesystem::path& old_path,
                                            const std::filesystem::path& new_path,
                                            bool preserve_unsaved_state) {
-  RetargetOpenTabsForRename(old_path, new_path, preserve_unsaved_state);
-  RetargetDiagnosticsForRename(old_path, new_path);
-  RetargetPluginDecorationsForRename(old_path, new_path);
-  operations_.clear_editor_blame();
+  RetargetPathStateForRename(old_path, new_path, preserve_unsaved_state);
   RefreshProjectViewsAfterMutation(new_path);
   util::InvokeIfSet(operations_.request_frame);
 }
@@ -257,6 +254,7 @@ PathMutationCoordinator WorkspaceShell::MakePathMutationCoordinator(EditorTabSer
       PathMutationCoordinator::Services{
           .sidebar = MakeSidebarService(),
           .patch_apply = patch_apply_service_,
+          .debug = debug_service_,
       },
       PathMutationCoordinator::Operations{
           .open_file = [this](const std::filesystem::path& path) { OpenFile(path); },

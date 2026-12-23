@@ -405,6 +405,35 @@ bool BreakpointStore::FollowReload(const std::filesystem::path& path, const Relo
   return true;
 }
 
+std::vector<std::filesystem::path> BreakpointStore::RetargetPathPrefix(
+    const std::filesystem::path& old_prefix, const std::filesystem::path& new_prefix) {
+  const std::filesystem::path from = old_prefix.lexically_normal();
+  const std::filesystem::path to = new_prefix.lexically_normal();
+  std::vector<std::filesystem::path> changed;
+  if (from.empty() || to.empty() || from == to) {
+    return changed;
+  }
+  std::vector<FileBreakpoints> moved;
+  for (auto it = by_path_.begin(); it != by_path_.end();) {
+    if (!util::PathEqualsOrWithin(it->second.path, from)) {
+      ++it;
+      continue;
+    }
+    changed.push_back(it->second.path);
+    moved.push_back(std::move(it->second));
+    it = by_path_.erase(it);
+  }
+  for (FileBreakpoints& file : moved) {
+    file.path = util::ReplacePathPrefix(file.path, from, to);
+    changed.push_back(file.path);
+    by_path_.insert_or_assign(PathKey(file.path), std::move(file));
+  }
+  if (!changed.empty()) {
+    revision_.Bump();
+  }
+  return changed;
+}
+
 void BreakpointStore::ReplaceAll(std::vector<FileBreakpoints> files) {
   by_path_.clear();
   for (auto& file : files) {

@@ -1715,7 +1715,37 @@ void TestWorkspaceShellPromptFieldSelectsByDragAndShiftClick() {
          "Shift+click extends the selection from the caret (" + input.SelectedText() + ")");
 }
 
+void TestBreakpointsFollowARenamedFileAndFolder() {
+  TemporaryDirectory temp;
+  const std::filesystem::path root = temp.path() / "proj";
+  const std::filesystem::path file = root / "src" / "main.py";
+  WriteFile(file, "one = 1\ntwo = 2\nthree = 3\n");
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  auto& breakpoints = WorkspaceShellTestAccess::BreakpointStore(shell);
+  breakpoints.Set(file, 1);
+  breakpoints.SetCondition(file, 1, "two > 1");
+
+  WorkspaceShellTestAccess::PrepareRenamePrompt(shell, file, "app.py");
+  WorkspaceShellTestAccess::ConfirmPromptSurface(shell);
+  const std::filesystem::path renamed = root / "src" / "app.py";
+  Expect(std::filesystem::exists(renamed), "the file is renamed");
+  const auto* const moved = breakpoints.FindAt(renamed, 1);
+  Expect(moved != nullptr && moved->condition == "two > 1", "the breakpoint and its condition follow the file");
+  Expect(!breakpoints.HasBreakpoint(file, 1), "none stays under the old name");
+  Expect(WorkspaceShellTestAccess::DebugBreakpointRowCount(shell) == 2,
+         "the breakpoints list shows it under its heading");
+
+  WorkspaceShellTestAccess::PrepareRenamePrompt(shell, root / "src", "lib");
+  WorkspaceShellTestAccess::ConfirmPromptSurface(shell);
+  Expect(std::filesystem::exists(root / "lib" / "app.py"), "the folder is renamed");
+  Expect(breakpoints.HasBreakpoint(root / "lib" / "app.py", 1) && !breakpoints.HasBreakpoint(renamed, 1),
+         "the breakpoint follows the file's folder");
+}
+
 void RegisterWorkspaceShellPromptTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "WorkspaceShell/BreakpointsFollowARenamedFileAndFolder",
+          TestBreakpointsFollowARenamedFileAndFolder);
   AddTest(tests, "WorkspaceShell/AMenuIsAsWideAsItsOwnItems", TestWorkspaceShellAMenuIsAsWideAsItsOwnItems);
   AddTest(tests, "WorkspaceShell/CancellingOpenFolderOnHostOpensNothing",
           TestWorkspaceShellCancellingOpenFolderOnHostOpensNothing);

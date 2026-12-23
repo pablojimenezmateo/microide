@@ -5,6 +5,7 @@
 #include <format>
 #include <vector>
 
+#include "workspace/debug/DebugService.h"
 #include "workspace/services/PromptSurfaceService.h"
 #include "workspace/WorkspacePathUtils.h"
 #include "util/InvokeIfSet.h"
@@ -267,9 +268,16 @@ void PathMutationCoordinator::ClearPluginDecorationsForPath(const std::filesyste
 
 void PathMutationCoordinator::ReconcileAfterExternalRename(
     const std::filesystem::path& old_path, const std::filesystem::path& new_path) {
-  RetargetOpenTabsForRename(old_path, new_path, true);
+  RetargetPathStateForRename(old_path, new_path, true);
+}
+
+void PathMutationCoordinator::RetargetPathStateForRename(const std::filesystem::path& old_path,
+                                                         const std::filesystem::path& new_path,
+                                                         bool preserve_unsaved_state) {
+  RetargetOpenTabsForRename(old_path, new_path, preserve_unsaved_state);
   RetargetDiagnosticsForRename(old_path, new_path);
   RetargetPluginDecorationsForRename(old_path, new_path);
+  services_.debug.FollowBreakpointsThroughRename(old_path, new_path);
   operations_.clear_editor_blame();
 }
 

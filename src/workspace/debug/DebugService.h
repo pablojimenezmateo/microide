@@ -69,6 +69,8 @@ class DebugService {
   bool ShiftBreakpointsForAppliedEdit(const std::filesystem::path& path,
                                       const editor::AppliedEdit& edit);
   bool ShiftBreakpointsForViewportEdit(const editor::TextViewport& viewport);
+  void FollowBreakpointsThroughRename(const std::filesystem::path& old_path,
+                                      const std::filesystem::path& new_path);
   bool FollowBreakpointsThroughReload(const std::filesystem::path& path, const editor::ReloadLineMap& lines);
 
   void Continue();

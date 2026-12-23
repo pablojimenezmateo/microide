@@ -147,6 +147,19 @@ bool DebugService::FollowBreakpointsThroughReload(const std::filesystem::path& p
   return true;
 }
 
+void DebugService::FollowBreakpointsThroughRename(const std::filesystem::path& old_path,
+                                                  const std::filesystem::path& new_path) {
+  const std::vector<std::filesystem::path> changed =
+      CurrentProjectState().breakpoint_store.RetargetPathPrefix(old_path, new_path);
+  if (changed.empty()) {
+    return;
+  }
+  SyncBreakpointsPanel();
+  for (const std::filesystem::path& path : changed) {
+    ResendBreakpointsForFile(path);
+  }
+}
+
 bool DebugService::ShiftBreakpointsForViewportEdit(const editor::TextViewport& viewport) {
   const std::filesystem::path& path = viewport.path();
   if (path.empty()) {
