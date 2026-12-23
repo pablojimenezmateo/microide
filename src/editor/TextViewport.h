@@ -710,6 +710,7 @@ class TextViewport {
   bool CaretSitsInsideAutoClosedPair(std::size_t line, std::size_t column) const;
   std::optional<std::size_t> IndentStopBackspaceStart(std::size_t line, std::size_t column) const;
   bool MaybeDedentOnClose(char ch);
+  std::optional<SelectionRange> DedentOnCloseRange(char ch, TextPosition caret) const;
   bool TryInsertNewlineSplitBraces();
   struct NewlineBraceSplit {
     std::string text;

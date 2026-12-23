@@ -1971,6 +1971,23 @@ void TestEnterBetweenQuotesStartsOneLine() {
   Expect(viewport.cursor_line() == 1 && viewport.cursor_column() == 2, "with the caret before the closing quote");
 }
 
+void TestDedentOnCloseAtEveryCaret() {
+  TextViewport viewport;
+  viewport.LoadContent("if (x) {\n    \nif (y) {\n    \nfoo", "/tmp/sample.cpp");
+  viewport.SetLanguageContractView(MakeCStyleContractView());
+  viewport.SetSoftTabs(true);
+  viewport.SetIndentWidth(4);
+  viewport.MoveCursorTo(1, 4);
+  viewport.SetSecondaryCarets({{3, 4}, {4, 3}});
+  viewport.InsertCharacter('}');
+  Expect(viewport.lines()[1] == "}" && viewport.lines()[3] == "}" && viewport.lines()[4] == "foo}",
+         "each caret on an indent dedents as a single one does: '" + std::string(viewport.lines()[1]) + "'");
+  Expect(viewport.cursor_line() == 1 && viewport.cursor_column() == 1, "and stands after its brace");
+  viewport.Undo();
+  Expect(viewport.lines()[1] == "    " && viewport.lines()[3] == "    " && viewport.lines()[4] == "foo",
+         "one undo takes it all back");
+}
+
 void TestDedentOnCloseBrace() {
   TextViewport viewport;
   viewport.LoadContent("if (x) {\n    \n", "/tmp/sample.cpp");
@@ -2458,6 +2475,7 @@ void RegisterEditorEssentialsTests(std::vector<TestCase>& tests) {
           TestSplitBracesInsertsThreeLines);
   AddTest(tests, "EditorEssentials/SplitBraces/EnterBetweenQuotesStartsOneLine",
           TestEnterBetweenQuotesStartsOneLine);
+  AddTest(tests, "EditorEssentials/DedentOnClose/AtEveryCaret", TestDedentOnCloseAtEveryCaret);
   AddTest(tests, "EditorEssentials/DedentOnClose/Brace",
           TestDedentOnCloseBrace);
   AddTest(tests, "EditorEssentials/Folding/RefreshComputesBracketRanges",
