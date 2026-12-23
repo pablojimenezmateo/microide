@@ -440,6 +440,27 @@ void TestPeerHangupCloses() {
   Expect(WaitUntil([&]() { return inbox.closes.load() == 1; }), "EOF closes the transport");
 }
 
+void TestWhatAPeerSentBeforeItLeftIsHeard() {
+  std::string last_words;
+  Expect(AppendFrame(last_words, FrameType::Notification, Lane::Interactive, 0, "close it"), "a frame");
+  const std::string output(1024, 'o');
+  for (int round = 0; round < 300; ++round) {
+    SocketPair pair;
+    Inbox inbox;
+    RemoteFrameTransport transport;
+    Expect(transport.Start(pair.a, pair.a, inbox.Callbacks()), "start");
+    for (int i = 0; i < 1000; ++i) {
+      (void)transport.Send(FrameType::Notification, Lane::Interactive, 0, output);
+    }
+    char buffer[256 * 1024];
+    (void)::read(pair.b, buffer, sizeof(buffer));
+    WriteAll(pair.b, last_words);
+    ::close(pair.b);
+    Expect(WaitUntil([&] { return inbox.closes.load() == 1; }), "the transport sees that the peer left");
+    Expect(inbox.Count() == 1, "and has heard what it sent before, in round " + std::to_string(round));
+  }
+}
+
 void TestWedgedPeerIsTornDown() {
   SocketPair pair;
   Inbox inbox;
@@ -540,6 +561,7 @@ void RegisterRemoteFrameTransportTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteFrameTransport/GarbageFromThePeerClosesOnce",
           TestGarbageFromThePeerClosesOnce);
   AddTest(tests, "RemoteFrameTransport/PeerHangupCloses", TestPeerHangupCloses);
+  AddTest(tests, "RemoteFrameTransport/WhatAPeerSentBeforeItLeftIsHeard", TestWhatAPeerSentBeforeItLeftIsHeard);
   AddTest(tests, "RemoteFrameTransport/WedgedPeerIsTornDown", TestWedgedPeerIsTornDown);
   AddTest(tests, "RemoteFrameTransport/FlushWaitsForQueuedFrames", TestFlushWaitsForQueuedFrames);
   AddTest(tests, "RemoteFrameTransport/AFlushWaitsForASlowReaderUpToItsLimit",
