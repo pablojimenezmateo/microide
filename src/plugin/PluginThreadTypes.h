@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "platform/ProcessLauncher.h"
+#include "plugin/LiveBufferText.h"
 #include "project/FileWriteGate.h"
 
 namespace microide::plugin {
@@ -30,7 +31,7 @@ struct PluginHostSnapshot {
   ActiveBuffer active_buffer;
   std::shared_ptr<const ResolvedPluginSettings> settings;
   std::vector<std::string> disabled_plugins;
-  std::uint64_t generation = 0;
+  std::vector<OpenBufferRevision> open_buffers;
 };
 
 using PluginMainThreadAction = std::function<void()>;

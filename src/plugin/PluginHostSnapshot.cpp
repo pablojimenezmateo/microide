@@ -1,5 +1,8 @@
 #include "plugin/PluginHostInternal.h"
 
+#include <algorithm>
+#include <iterator>
+
 namespace microide::plugin {
 
 PluginHostSnapshot PluginHost::Impl::CaptureSnapshot() const {
@@ -14,8 +17,11 @@ PluginHostSnapshot PluginHost::Impl::CaptureSnapshot() const {
           .column = active->column,
           .present = true,
       };
-      snapshot.generation = active->content_revision;
+      snapshot.open_buffers.push_back({.path = active->path, .content_revision = active->content_revision});
     }
+  }
+  if (raw_callbacks.open_buffers) {
+    std::ranges::move(raw_callbacks.open_buffers(), std::back_inserter(snapshot.open_buffers));
   }
   if (raw_callbacks.get_setting) {
     snapshot.settings = ResolveSettingsSnapshot();

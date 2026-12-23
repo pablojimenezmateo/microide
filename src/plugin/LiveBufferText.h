@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -7,6 +9,11 @@
 #include <utility>
 
 namespace microide::plugin {
+
+struct OpenBufferRevision {
+  std::filesystem::path path;
+  std::uint64_t content_revision = 0;
+};
 
 class LiveBufferText {
  public:
