@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Collapsed folds stay on their function after edits in several places, and
+  deleting a collapsed function no longer collapses the one above it.
+
 - In a wrapped line, moving down after typing keeps the column of the caret.
 
 - When a debugger fails to start, the message says why.

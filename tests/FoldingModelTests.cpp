@@ -579,6 +579,44 @@ void TestCollapsedFoldSurvivesInsertionAbove() {
   Expect(model.IsLineHidden(5), "the shifted collapsed fold still hides its body");
 }
 
+std::vector<std::string> EqualFunctions(int count) {
+  std::vector<std::string> lines;
+  for (int i = 0; i < count; ++i) {
+    lines.insert(lines.end(), {"void f" + std::to_string(i) + "() {", "  body();", "}"});
+  }
+  return lines;
+}
+
+void TestDeletingACollapsedFoldLeavesTheOneAboveOpen() {
+  std::vector<std::string> lines = EqualFunctions(3);
+  const auto options = DefaultCStyleOptions();
+  FoldingModel model;
+  Expect(model.Compute(lines, options) && model.Collapse(3), "the second function should collapse");
+
+  lines.erase(lines.begin() + 3, lines.begin() + 6);
+  LineEditSpan deleted;
+  deleted.NoteSplice(3, 4, 1);
+  Expect(model.Refresh(lines, options, 0, FoldingModel::kAllLines, 0, deleted), "the refresh should finish");
+  Expect(!model.has_any_collapsed_fold(),
+         "deleting a collapsed function must not collapse the function above it");
+}
+
+void TestCollapsedFoldBetweenTwoEditsMovesByTheOneAboveIt() {
+  std::vector<std::string> lines = EqualFunctions(3);
+  const auto options = DefaultCStyleOptions();
+  FoldingModel model;
+  Expect(model.Compute(lines, options) && model.Collapse(3), "the second function should collapse");
+
+  lines.insert(lines.end(), 3, "int below;");
+  lines.insert(lines.begin(), "int above;");
+  LineEditSpan edits;
+  edits.NoteSplice(9, 0, 3);
+  edits.NoteSplice(0, 0, 1);
+  Expect(model.Refresh(lines, options, 0, FoldingModel::kAllLines, 0, edits), "the refresh should finish");
+  Expect(model.collapsed_ranges().size() == 1 && model.IsCollapsedAtOpener(4),
+         "a fold between two edits moves by the lines added above it, not by all of them");
+}
+
 void TestCollapsedFoldDroppedWhenTheEditDissolvesIt() {
   std::vector<std::string> lines = {
       "void a() {",
@@ -1054,6 +1092,10 @@ void RegisterFoldingModelTests(std::vector<TestCase>& tests) {
           TestEnsureFoldsResolvesVisibleOpenerWithDistantCloser);
   AddTest(tests, "EditorFolding/VisibleRange/DistantCloserResolvesWithoutScrolling",
           TestDistantCloserResolvesWithoutScrollingToIt);
+  AddTest(tests, "EditorFolding/DeletingACollapsedFoldLeavesTheOneAboveOpen",
+          TestDeletingACollapsedFoldLeavesTheOneAboveOpen);
+  AddTest(tests, "EditorFolding/CollapsedFoldBetweenTwoEditsMovesByTheOneAboveIt",
+          TestCollapsedFoldBetweenTwoEditsMovesByTheOneAboveIt);
   AddTest(tests, "EditorFolding/VisibleRange/AVeryLongFoldStaysCollapsedWhenAVisibleLineChanges",
           TestAVeryLongFoldStaysCollapsedWhenAVisibleLineChanges);
   AddTest(tests, "EditorFolding/VisibleRange/ForwardResolveCapDefersVeryLongFold",

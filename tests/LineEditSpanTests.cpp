@@ -172,6 +172,27 @@ void TestRandomizedSpliceBatchesKeepTheInvariant() {
   }
 }
 
+void TestSplicesNobodyConsumesStayBounded() {
+  LineEditSpan typed;
+  for (std::size_t line = 10; line < 5000; ++line) {
+    typed.NoteSplice(line, 1, 2);
+  }
+  Expect(typed.line_count_splices().size() == 1, "lines typed one after another are one splice");
+  Expect(typed.line_count_splices().front().inserted == 4991, "that holds all of them");
+
+  LineEditSpan scattered;
+  for (std::size_t i = 0; i < 5000; ++i) {
+    scattered.NoteSplice(i % 2 == 0 ? 100000 : 3, 0, 1);
+  }
+  Expect(scattered.line_count_splices().size() <= LineEditSpan::kMaxLineCountSplices,
+         "scattered edits are merged once there are many");
+  std::ptrdiff_t growth = 0;
+  for (const auto& splice : scattered.line_count_splices()) {
+    growth += static_cast<std::ptrdiff_t>(splice.inserted) - static_cast<std::ptrdiff_t>(splice.removed);
+  }
+  Expect(growth == 5000, "and still move the lines below them by the lines added");
+}
+
 }
 
 void RegisterLineEditSpanTests(std::vector<TestCase>& tests) {
@@ -185,6 +206,7 @@ void RegisterLineEditSpanTests(std::vector<TestCase>& tests) {
   AddTest(tests, "LineEditSpan/SuffixReplacedSwallowsLaterSplices",
           TestSuffixReplacedSwallowsLaterSplices);
   AddTest(tests, "LineEditSpan/ClearedSpanReportsNoChange", TestClearedSpanReportsNoChange);
+  AddTest(tests, "LineEditSpan/SplicesNobodyConsumesStayBounded", TestSplicesNobodyConsumesStayBounded);
   AddTest(tests, "LineEditSpan/RandomizedSpliceBatchesKeepTheInvariant",
           TestRandomizedSpliceBatchesKeepTheInvariant);
 }

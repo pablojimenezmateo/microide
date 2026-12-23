@@ -371,6 +371,36 @@ void TestFoldingIncrementalCachesSurviveLineCountChanges() {
   }
 }
 
+void TestDeletingLinesAtManyCaretsKeepsTheCollapsedFolds() {
+  TextViewport viewport;
+  viewport.LoadContent("int a;\nvoid f() {\n  body();\n}\nint b;\nint c;\nint d;\n", "/tmp/fold-delete-lines.cpp");
+  const auto options = DefaultCStyleOptions();
+  FoldingModel model;
+  const auto refresh = [&] {
+    Expect(model.Refresh(viewport.lines().Snapshot(), options, 0, FoldingModel::kAllLines, 0,
+                         viewport.ConsumeFoldEditSpan()),
+           "the refresh should finish");
+  };
+  refresh();
+  Expect(model.Collapse(1), "the function should collapse");
+
+  viewport.MoveCursorTo(4, 0);
+  viewport.AddSecondaryCaret(6, 0);
+  Expect(viewport.DeleteCurrentLine(), "both lines should be deleted");
+  refresh();
+  Expect(model.collapsed_ranges().size() == 1 && model.IsCollapsedAtOpener(1),
+         "lines deleted below a collapsed fold leave it where it is");
+
+  Expect(viewport.Undo(), "the deletion should undo");
+  refresh();
+  viewport.MoveCursorTo(0, 0);
+  viewport.AddSecondaryCaret(5, 0);
+  Expect(viewport.DeleteCurrentLine(), "both lines should be deleted");
+  refresh();
+  Expect(model.collapsed_ranges().size() == 1 && model.IsCollapsedAtOpener(0),
+         "of two deleted lines only the one above the fold moves it");
+}
+
 void TestViewportEditExposesFoldAnchorLineForIncrementalRefresh() {
   TextViewport viewport;
   viewport.LoadContent("aa\nbb\ncc\ndd\n", "/tmp/fold-anchor.cpp");
@@ -527,6 +557,8 @@ void RegisterEditorFoldingTests(std::vector<TestCase>& tests) {
           TestViewportAttachFoldingModelKeepsWidthCaches);
   AddTest(tests, "EditorFolding/Viewport/PartialBudgetCollapseOmitsHiddenRows",
           TestViewportPartialBudgetCollapsedFoldStillOmitsHiddenRows);
+  AddTest(tests, "EditorFolding/DeletingLinesAtManyCaretsKeepsTheCollapsedFolds",
+          TestDeletingLinesAtManyCaretsKeepsTheCollapsedFolds);
   AddTest(tests, "EditorFolding/Viewport/EditExposesFoldAnchorForIncrementalRefresh",
           TestViewportEditExposesFoldAnchorLineForIncrementalRefresh);
   AddTest(tests, "EditorFolding/Markdown/ProseParensDoNotFold",
