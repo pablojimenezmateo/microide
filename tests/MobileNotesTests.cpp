@@ -433,6 +433,23 @@ void TestANoteWithTheLongestNameIsRestoredUnderAShorterOne() {
   Expect(ReadFile(files.root / (stem.substr(0, 250) + " 2.md")) == "old\n", "the name is cut between two letters");
 }
 
+void TestANoteWithTheLongestNameIsDeletedAndRestored() {
+  const Files files;
+  const std::string name = std::string(250, 'n') + "\xC3\xA4.md";
+  WriteFile(files.root / name, "one\n");
+  ExpectDone(Call(mi_notes_delete(files.notes, name.c_str())), "the note is deleted");
+  WriteFile(files.root / name, "two\n");
+  ExpectDone(Call(mi_notes_delete(files.notes, name.c_str())), "and another of the same name");
+  std::vector<std::string> restored;
+  const JsonValue listed = Call(mi_notes_deleted(files.notes));
+  for (const JsonValue& item : listed["deleted"].AsArray()) {
+    Expect(item["name"].AsString() + ".md" == name, "the list shows the whole name: " + item["name"].AsString());
+    ExpectDone(Call(mi_notes_restore(files.notes, item["id"].AsString().c_str())), "it is restored");
+  }
+  Expect(fs::exists(files.root / name) && fs::exists(files.root / (std::string(250, 'n') + " 2.md")),
+         "the first under its whole name, the second under one that fits: " + files.List(""));
+}
+
 void TestARestoreThatCannotReadItsFolderSaysWhy() {
   Files files;
   fs::create_directory_symlink("loop", files.root / "loop");
@@ -576,6 +593,8 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileNotes/ARestoredNoteDoesNotReplaceAnother", TestARestoredNoteDoesNotReplaceAnother);
   AddTest(tests, "MobileNotes/ANoteWithTheLongestNameIsRestoredUnderAShorterOne",
           TestANoteWithTheLongestNameIsRestoredUnderAShorterOne);
+  AddTest(tests, "MobileNotes/ANoteWithTheLongestNameIsDeletedAndRestored",
+          TestANoteWithTheLongestNameIsDeletedAndRestored);
   AddTest(tests, "MobileNotes/ARestoreThatCannotReadItsFolderSaysWhy", TestARestoreThatCannotReadItsFolderSaysWhy);
   AddTest(tests, "MobileNotes/ARestoredFolderKeepsItsWholeName", TestARestoredFolderKeepsItsWholeName);
   AddTest(tests, "MobileNotes/DeletedNotesAreKeptForThirtyDays", TestDeletedNotesAreKeptForThirtyDays);

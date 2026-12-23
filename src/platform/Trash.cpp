@@ -3,6 +3,7 @@
 #include "platform/AppDirectories.h"
 #include "platform/FsOps.h"
 #include "util/Hex.h"
+#include "util/StringUtil.h"
 #include "util/TextFileIO.h"
 
 #include <chrono>
@@ -10,16 +11,23 @@
 #include <iomanip>
 #include <optional>
 #include <sstream>
+#include <string>
+#include <string_view>
 #include <system_error>
 
 #include <fcntl.h>
 #include <unistd.h>
 
 #include <cerrno>
+#include <climits>
 
 namespace microide::platform {
 
 namespace {
+
+constexpr std::string_view kInfoExtension = ".trashinfo";
+constexpr std::size_t kMaxTrashedNameBytes = NAME_MAX - kInfoExtension.size();
+constexpr std::size_t kMaxExtensionBytes = 32;
 
 TrashOperationResult Failure(std::string message) {
   return TrashOperationResult{
@@ -87,7 +95,7 @@ std::optional<std::string> InfoValue(const std::string& info, std::string_view k
 }
 
 std::filesystem::path TrashInfoPathFor(const std::filesystem::path& trashed_path) {
-  return trashed_path.parent_path().parent_path() / "info" / (trashed_path.filename().string() + ".trashinfo");
+  return trashed_path.parent_path().parent_path() / "info" / (trashed_path.filename().string() + std::string(kInfoExtension));
 }
 
 TrashOperationResult ReserveAndMove(const std::filesystem::path& trash_root, const std::filesystem::path& source,
@@ -108,19 +116,18 @@ TrashOperationResult ReserveAndMove(const std::filesystem::path& trash_root, con
   const std::string base_name =
       deleted_from.filename().string().empty() ? "item" : deleted_from.filename().string();
   const std::filesystem::path base_path(base_name);
-  const std::string stem = base_path.stem().string();
-  const std::string extension = base_path.extension().string();
-  const std::string fallback_stem = stem.empty() ? base_name : stem;
+  const bool has_extension = base_path.extension().string().size() <= kMaxExtensionBytes;
+  const std::string stem = has_extension ? base_path.stem().string() : base_name;
+  const std::string extension = has_extension ? base_path.extension().string() : std::string();
 
   for (int attempt = 1; attempt < 10000; ++attempt) {
-    const std::string candidate_name =
-        (attempt == 1) ? base_name
-                       : (fallback_stem + " " + std::to_string(attempt) + extension);
+    const std::string number = attempt == 1 ? std::string() : " " + std::to_string(attempt);
+    const std::string candidate_name = util::FileNameWithin(stem, number + extension, kMaxTrashedNameBytes);
     std::error_code exists_error;
     if (std::filesystem::exists(trash_files / candidate_name, exists_error)) {
       continue;
     }
-    const std::filesystem::path candidate_info = trash_info / (candidate_name + ".trashinfo");
+    const std::filesystem::path candidate_info = trash_info / (candidate_name + std::string(kInfoExtension));
     const int fd = ::open(candidate_info.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
     if (fd < 0) {
       if (errno == EEXIST) {

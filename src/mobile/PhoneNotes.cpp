@@ -45,9 +45,7 @@ std::optional<std::filesystem::path> FreePlace(const std::filesystem::path& want
       return std::nullopt;
     }
     const std::string ending = " " + std::to_string(number) + extension;
-    std::string name = stem;
-    util::TruncateUtf8ToByteBudget(name, NAME_MAX - std::min<std::size_t>(ending.size(), NAME_MAX));
-    place = wanted.parent_path() / (name + ending);
+    place = wanted.parent_path() / util::FileNameWithin(stem, ending, NAME_MAX);
   }
 }
 

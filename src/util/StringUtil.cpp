@@ -315,6 +315,13 @@ bool TruncateUtf8ToByteBudget(std::string& text, std::size_t max_bytes) {
   return true;
 }
 
+std::string FileNameWithin(std::string_view stem, std::string_view ending, std::size_t max_bytes) {
+  std::string name(stem);
+  TruncateUtf8ToByteBudget(name, max_bytes - std::min(ending.size(), max_bytes));
+  name.append(ending);
+  return name;
+}
+
 bool RemoveLastUtf8Codepoint(std::string* text) {
   if (text == nullptr || text->empty()) {
     return false;
