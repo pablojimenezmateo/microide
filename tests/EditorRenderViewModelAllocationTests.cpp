@@ -7,14 +7,17 @@
 #include "editor/FoldingModel.h"
 #include "editor/TextViewport.h"
 #include "perf/AllocationCounter.h"
+#include "render/DrawRecorder.h"
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
 #include "support/TestPaths.h"
 #include "workspace/render/RenderViewModelBuilder.h"
 #include "workspace/WorkspaceContext.h"
+#include "workspace/WorkspaceTextSearch.h"
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <fstream>
 #include <sstream>
@@ -374,6 +377,58 @@ void TestPerFrameCacheInvalidationKeysRenderPaths() {
   }
 }
 
+void TestAMatchedLineBreakIsMarkedOnEveryLineItEnds() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(320, 200);
+  const microide::render::TextRenderer text_renderer;
+  const microide::render::Theme theme = microide::render::MakeDefaultTheme();
+  const SDL_FRect rect{0.0f, 0.0f, 320.0f, 200.0f};
+  const microide::editor::EditorViewRenderer renderer;
+  const std::size_t columns =
+      microide::editor::EditorViewRenderer::ComputeMetrics(text_renderer, microide::editor::TextViewport{}, rect, 0,
+                                                           true)
+          .visible_columns;
+
+  for (const bool soft_wrap : {false, true}) {
+    microide::editor::TextViewport viewport;
+    viewport.LoadContent("ab\n\n" + std::string(columns + 3, 'x') + "\ncd\n", "/tmp/matched-line-break.txt");
+    viewport.SetViewportSize(8, columns);
+    viewport.SetSoftWrap(soft_wrap);
+    const std::vector<microide::editor::SelectionRange> matches =
+        microide::workspace::SplitRegexMatchHighlightFragments(viewport.lines(), {{{0, 2}, {1, 0}},
+                                                                                  {{1, 0}, {2, 0}},
+                                                                                  {{2, columns + 3}, {3, 0}}});
+    const auto drawn_with = [&](std::span<const microide::editor::SelectionRange> shown) {
+      std::vector<microide::render::RecordedDraw> draws;
+      const microide::render::DrawRecorder recorder(draws);
+      renderer.Render(canvas.renderer(), text_renderer, theme, viewport, rect, false, "", std::nullopt, std::nullopt,
+                      {}, nullptr, false, false, false, nullptr, nullptr, nullptr, true, shown);
+      return draws;
+    };
+    const std::vector<microide::render::RecordedDraw> plain = drawn_with({});
+    const auto metrics =
+        microide::editor::EditorViewRenderer::ComputeMetrics(text_renderer, viewport, rect, 0, true);
+    const float cell = text_renderer.CharWidth();
+    std::vector<std::pair<int, int>> marked;
+    for (const microide::render::RecordedDraw& draw : drawn_with(matches)) {
+      if (std::ranges::none_of(plain, [&](const auto& before) { return before.hash == draw.hash; })) {
+        marked.emplace_back(static_cast<int>((draw.extent.y + 1.0f - metrics.first_line_y) / metrics.line_height),
+                            static_cast<int>((draw.extent.x - metrics.text_x) / cell + 0.5f));
+      }
+    }
+    std::ranges::sort(marked);
+    const std::vector<std::pair<int, int>> wanted =
+        soft_wrap ? std::vector<std::pair<int, int>>{{0, 2}, {1, 0}, {3, 3}}
+                  : std::vector<std::pair<int, int>>{{0, 2}, {1, 0}};
+    std::string shown;
+    for (const auto& [row, column] : marked) {
+      shown += " " + std::to_string(row) + ":" + std::to_string(column);
+    }
+    Expect(marked == wanted, std::string(soft_wrap ? "wrapped" : "unwrapped") +
+                                 ", each matched line break in view is marked after its line's last cell:" + shown);
+  }
+}
+
 void TestRendererCachesReuseWarmEntriesAcrossViewportSwitches() {
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(240, 140);
@@ -655,6 +710,8 @@ void RegisterEditorRenderViewModelAllocationTests(std::vector<TestCase>& tests) 
           TestIndentGuideRunsPreserveCapacityAcrossStableRenders);
   AddTest(tests, "EditorRenderViewModel/PerFrameCacheInvalidationKeysRenderPaths",
           TestPerFrameCacheInvalidationKeysRenderPaths);
+  AddTest(tests, "EditorRenderViewModel/AMatchedLineBreakIsMarkedOnEveryLineItEnds",
+          TestAMatchedLineBreakIsMarkedOnEveryLineItEnds);
   AddTest(tests, "EditorRenderViewModel/RendererCachesReuseWarmEntriesAcrossViewportSwitches",
           TestRendererCachesReuseWarmEntriesAcrossViewportSwitches);
   AddTest(tests, "EditorRenderViewModel/RowMatchFillsSurviveHorizontalScrollNarrowing",

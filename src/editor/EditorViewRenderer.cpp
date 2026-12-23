@@ -3,6 +3,7 @@
 #include "editor/WrappedCaretRow.h"
 
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <array>
 #include <cctype>
@@ -57,6 +58,41 @@ void AppendSelectionFills(const std::optional<SelectionRange>& primary,
 }
 
 const DecoratedTextGridRenderer kDecoratedRowRenderer;
+
+template <typename RowCanShowSpan>
+std::optional<SDL_Color> AppendExplicitMatchFills(std::span<const SelectionRange> matches,
+                                                  const std::optional<SelectionRange>& active_match,
+                                                  const render::Theme& theme, std::size_t line_index,
+                                                  std::size_t line_length, const RowCanShowSpan& row_can_show_span,
+                                                  std::vector<RowFillSpan>& fills) {
+  const auto color_of = [&](const SelectionRange& match) {
+    const bool is_active = active_match.has_value() && active_match->start.line == match.start.line &&
+                           active_match->start.column == match.start.column;
+    return is_active ? theme.search_match_active : theme.search_match;
+  };
+  const auto first = std::partition_point(
+      matches.begin(), matches.end(), [&](const SelectionRange& match) { return match.start.line < line_index; });
+  const auto past = std::partition_point(
+      first, matches.end(), [&](const SelectionRange& match) { return match.start.line == line_index; });
+  const auto starts_past_row = [&](const SelectionRange& match) {
+    return !row_can_show_span(match.start.column, std::numeric_limits<std::size_t>::max());
+  };
+  for (auto match = first; match != past && !starts_past_row(*match); ++match) {
+    const std::size_t content_end = std::min(match->end.column, line_length);
+    if (content_end > match->start.column && row_can_show_span(match->start.column, content_end)) {
+      fills.push_back(RowFillSpan{
+          .start_column = match->start.column,
+          .end_column = content_end,
+          .color = color_of(*match),
+          .geometry = RowFillSpan::Geometry::kRange,
+      });
+    }
+  }
+  if (first == past || std::prev(past)->end.column <= line_length) {
+    return std::nullopt;
+  }
+  return color_of(*std::prev(past));
+}
 
 SDL_FRect MakeRowBackgroundRect(const SDL_FRect& rect, float y, float line_height) {
   return SDL_FRect{rect.x + 1.0f, y - 1.0f, rect.w - 2.0f, line_height};
@@ -703,39 +739,21 @@ void EditorViewRenderer::RunRows(SDL_Renderer* renderer, const RowsArgs& args,
     }
 
     if (!explicit_search_matches.empty()) {
-      const SelectionRange* const frag_begin = explicit_search_matches.data();
-      const SelectionRange* const frag_end = frag_begin + explicit_search_matches.size();
-      const SelectionRange* it = std::lower_bound(
-          frag_begin, frag_end, line_index,
-          [](const SelectionRange& r, std::size_t l) { return r.start.line < l; });
-      const std::size_t row_len = lines.LineLength(line_index);
-      for (; it != frag_end && it->start.line == line_index &&
-             it->start.column <= row_last_source_plus_one;
-           ++it) {
-        if (!row_can_show_span(it->start.column, std::max(it->end.column, it->start.column + 1))) {
-          continue;
-        }
-        const bool is_active_match = active_search_match.has_value() &&
-                                     active_search_match->start.line == it->start.line &&
-                                     active_search_match->start.column == it->start.column;
-        const SDL_Color color = is_active_match ? theme.search_match_active : theme.search_match;
-        const std::size_t content_end = std::min(it->end.column, row_len);
-        if (content_end > it->start.column) {
-          column_fill_scratch_.push_back(RowFillSpan{
-              .start_column = it->start.column,
-              .end_column = content_end,
-              .color = color,
-              .geometry = RowFillSpan::Geometry::kRange,
-          });
-        }
-        if (it->end.column > row_len) {
-          column_fill_scratch_.push_back(RowFillSpan{
-              .start_column = row_len,
-              .end_column = row_len + 1,
-              .color = color,
-              .geometry = RowFillSpan::Geometry::kSingleCell,
-          });
-        }
+      const std::optional<SDL_Color> line_break =
+          AppendExplicitMatchFills(explicit_search_matches, active_search_match, theme, line_index,
+                                   lines.LineLength(line_index), row_can_show_span, column_fill_scratch_);
+      const std::size_t line_end = row_layout.visual_columns;
+      const bool line_ends_on_this_row =
+          !soft_wrap || visual_row_index + 1 >= viewport.visual_line_count() ||
+          viewport.WrappedVisualRowLayout(visual_row_index + 1).line_index != line_index;
+      if (line_break.has_value() && line_ends_on_this_row && line_end >= row_visual_origin &&
+          line_end - row_visual_origin <= metrics.visible_columns) {
+        prepositioned_fill_scratch_.push_back(DecoratedTextFill{
+            .rect = SDL_FRect{row_text_x + static_cast<float>(line_end - row_visual_origin) * char_width_px +
+                                  inlay_shift_px(line_end),
+                              y - 1.0f, char_width_px, metrics.line_height},
+            .color = *line_break,
+        });
       }
     } else if (!lowered_search_query.empty()) {
       const SearchMatchCacheKeyView cache_key_view{

@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- A regex match that includes the line break is marked on empty lines and with
+  soft wrap on.
+
 - Tab over a selection inserts the spaces up to the next tab stop from where the
   selection starts, whichever end holds the caret.
 
