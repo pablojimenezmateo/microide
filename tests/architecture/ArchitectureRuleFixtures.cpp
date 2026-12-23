@@ -911,13 +911,18 @@ void RunWriteGateRuleFixtures() {
          "layers that hold project files open");
 
   WriteFile(root / "src/workspace/Replace.cpp",
-            "void F(){ project::LocalFileWriteGate().WriteText(path, text); }\n");
+            "void F(){ project.write_gate().WriteText(path, text); }\n");
   WriteFile(root / "src/editor/Save.cpp",
             "void G(){ write_gate_->WriteText(path, text); }\n");
   WriteFile(root / "src/plugin/Stream.cpp",
             "void H(){ project::LocalFileWriteGate().WriteText(path, text); }\n");
   Expect(CheckProjectWritesGoThroughTheWriteGate(root).violations.empty(),
          "the write-gate rule must accept writes routed through the gate");
+  WriteFile(root / "src/workspace/Restore.cpp",
+            "void R(){ project::FileWriteGate& gate = project::LocalFileWriteGate(); gate.WriteText(path, text); }\n");
+  Expect(CheckProjectWritesGoThroughTheWriteGate(root).violations.size() == 1,
+         "workspace code that takes the local gate skips the lock of a synced tree");
+  std::filesystem::remove(root / "src/workspace/Restore.cpp");
 
   std::filesystem::create_directories(root / "src/workspace/lsp");
   std::filesystem::create_directories(root / "src/workspace/control");

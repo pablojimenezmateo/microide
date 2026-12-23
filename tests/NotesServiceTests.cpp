@@ -80,6 +80,27 @@ struct Recorder {
   }
 };
 
+class SeenByTheGate final : public project::FileWriteGate {
+ public:
+  explicit SeenByTheGate(std::function<void()> note_io) : before_write(std::move(note_io)) {}
+
+  Result WriteText(const std::filesystem::path& path, std::string_view text, const project::WriteExpectation& expect,
+                   Signature signature) override {
+    before_write();
+    written.push_back(path);
+    return project::LocalFileWriteGate().WriteText(path, text, expect, signature);
+  }
+  TreeResult ApplyTreeOps(std::span<const TreeOp> ops) override {
+    return project::LocalFileWriteGate().ApplyTreeOps(ops);
+  }
+  void DisposeStaged(std::span<const std::filesystem::path> staged) override {
+    project::LocalFileWriteGate().DisposeStaged(staged);
+  }
+
+  std::function<void()> before_write;
+  std::vector<std::filesystem::path> written;
+};
+
 struct ServiceFixture {
   TemporaryDirectory temp;
   ScopedEnvVar data_home{"XDG_DATA_HOME", (temp.path() / "data").string()};
@@ -90,11 +111,11 @@ struct ServiceFixture {
   std::vector<std::pair<std::filesystem::path, std::string>> unsaved_texts;
   bool unsaved_writes_succeed = true;
   std::function<void(const std::filesystem::path&)> before_read;
-  std::function<void()> after_keeping;
   workspace::NotesTreeState tree;
   std::optional<std::filesystem::path> open_note;
   bool note_still_open = true;
   const int document = 0;
+  SeenByTheGate gate{[this] { record.NoteIo(); }};
   project::FileWriteService writes;
   project::FileReadService reads;
   workspace::ProjectWorkspaceState state;
@@ -181,6 +202,7 @@ struct ServiceFixture {
             },
         .reminder_mark = {},
         .reload_note = [this](const std::filesystem::path& note) { record.reloaded.push_back(note); },
+        .write_gate = [this]() -> project::FileWriteGate& { return gate; },
         .sync_line = [this]() { return sync_line; },
         .sync_rescan = [this]() { ++watch_reports; },
     };
@@ -245,14 +267,6 @@ struct ServiceFixture {
         before_read(note);
       }
       return read(note, text);
-    };
-    io.keep_version = [this, keep = io.keep_version](const std::filesystem::path& notes_root,
-                                                     std::string_view relative, std::string_view text,
-                                                     std::chrono::system_clock::time_point replaced) {
-      record.NoteIo();
-      const bool kept = keep(notes_root, relative, text, replaced);
-      util::InvokeIfSet(after_keeping);
-      return kept;
     };
     return io;
   }
@@ -782,6 +796,9 @@ void TestAKeptVersionRestoresAsACopyOrReplacesTheNoteKeepingItsText() {
   Expect(kept.size() == 2 && ReadFile(kept.front().file) == "now\n",
          "the text it replaced is kept first, newest: " + std::to_string(kept.size()));
   Expect(fixture.record.reloaded == std::vector<std::filesystem::path>{plan}, "and its open tab reloads");
+  Expect(std::ranges::find(fixture.gate.written, copy) != fixture.gate.written.end() &&
+             fixture.gate.written.back() == plan,
+         "every restore is written through the gate that sync shares");
 
   fixture.Service().Versions().RestoreFrom(plan, workspace::NoteVersions::Restore::Replace);
   fixture.Settle();
@@ -800,7 +817,7 @@ void TestARestoreLeavesANoteThatChangedMeanwhileAlone() {
          "the note has a kept version");
   const std::filesystem::path version = notes::ListVersions(root, "General/plan.md").front().file;
   (void)fixture.SettledRows();
-  fixture.after_keeping = [&plan] { WriteFile(plan, "synced meanwhile\n"); };
+  fixture.gate.before_write = [&plan] { WriteFile(plan, "synced meanwhile\n"); };
 
   fixture.Service().Versions().RestoreFrom(version, workspace::NoteVersions::Restore::Replace);
   fixture.Settle();

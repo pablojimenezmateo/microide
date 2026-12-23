@@ -27,6 +27,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Renaming or moving a note loses none of its versions.** Where the new name had
   versions of its own, one of two replaced in the same instant was deleted, and so
   was a version that could not be moved.
+- **Replacing a note with an earlier version cannot overwrite what sync brings in
+  at that moment.** The replace is refused and says so.
 
 - A plugin hook can edit an open file other than the active one, as documented.
 

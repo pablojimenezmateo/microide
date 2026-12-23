@@ -410,6 +410,8 @@ RuleResult CheckProjectWritesGoThroughTheWriteGate(const std::filesystem::path& 
   };
   const SourcePattern raw_write(
       R"(\bWriteTextFileAtomically\s*\(|\bstd::ofstream\s+\w+\s*\()");
+  static constexpr std::string_view kNamesTheLocalGateToReplaceIt = "workspace/shell/WorkspaceShellProjects.cpp";
+  const SourcePattern local_gate(R"(\bLocalFileWriteGate\s*\()");
   const SourcePattern raw_tree_primitive(
       R"(\b(?:MovePathToTrash|MovePathNoOverwrite|RemovePath|CopyPath)\s*\()");
   const SourcePattern raw_fs_mutation(
@@ -465,6 +467,13 @@ RuleResult CheckProjectWritesGoThroughTheWriteGate(const std::filesystem::path& 
           "a write that replaces a file in a project tree must go through "
           "project::FileWriteGate, not util::WriteTextFileAtomically directly — the gate "
           "is what captures the post-write signature and what a remote project replaces");
+    }
+    if (key.starts_with("workspace/") && key != kNamesTheLocalGateToReplaceIt &&
+        text.find("LocalFileWriteGate") != std::string::npos) {
+      AppendCodeMaskRegexViolations(
+          result, entry.path(), text, local_gate,
+          "workspace code writes through the project's write_gate() or LocalProjectWriteGate(), never "
+          "LocalFileWriteGate(): that one skips the lock and the notice a synced tree needs");
     }
     if (text.find("Path(") != std::string::npos || text.find("Path (") != std::string::npos ||
         text.find("PathToTrash") != std::string::npos ||

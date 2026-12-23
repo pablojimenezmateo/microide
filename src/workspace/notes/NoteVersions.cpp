@@ -82,7 +82,8 @@ void NoteVersions::RestoreFrom(const std::filesystem::path& version, Restore how
   }
   const std::filesystem::path root = notes::NotesRoot();
   const std::string relative = note->lexically_relative(root).generic_string();
-  Dispatch([this, how, root, relative, version, note = *note, keep_version = inputs_.keep_version]() -> std::function<void()> {
+  Dispatch([this, how, root, relative, version, note = *note,
+            &gate = inputs_.write_gate()]() -> std::function<void()> {
     const std::string name = note.stem().string();
     const auto failed = [this](std::string message) {
       return [this, message = std::move(message)]() {
@@ -93,7 +94,6 @@ void NoteVersions::RestoreFrom(const std::filesystem::path& version, Restore how
     if (!text.has_value()) {
       return failed("Cannot read that version of " + QuotedNoteName(name));
     }
-    project::FileWriteGate& gate = project::LocalFileWriteGate();
     if (how == Restore::AsCopy) {
       std::error_code error;
       for (int attempt = 1; attempt <= kMaxRestoredCopies; ++attempt) {
@@ -111,7 +111,7 @@ void NoteVersions::RestoreFrom(const std::filesystem::path& version, Restore how
     }
     const util::FileSignature read_as = util::StatFileSignature(note);
     const std::optional<std::string> current = util::ReadTextFile(note);
-    if (!current.has_value() || !keep_version(root, relative, *current, std::chrono::system_clock::now())) {
+    if (!current.has_value() || !notes::KeepVersion(root, relative, *current, std::chrono::system_clock::now())) {
       return failed("Did not replace " + QuotedNoteName(name) + ": its current text could not be kept in Note History");
     }
     const project::FileWriteGate::Result written =

@@ -1,6 +1,6 @@
 # Functions of src over the limit of tools/function-size-check.py: path, name, lines, and `table` for one long initializer.
 src/workspace/registries/WorkspaceKeybindingRegistry.cpp	BuiltinKeybindingSpecs	1532	table
-src/workspace/registries/WorkspaceSettingsRegistry.cpp	BuiltinSettingSpecs	1350	table
+src/workspace/registries/WorkspaceSettingsRegistry.cpp	BuiltinSettingSpecs	1380	table
 src/editor/EditorViewRenderer.cpp	EditorViewRenderer::RunRows	654
 src/workspace/registries/WorkspaceCommandRegistry.cpp	WorkspaceCommandSpecs	585	table
 src/workspace/actions/WorkspaceActionServicesContextFactory.cpp	WorkspaceShell::MakeActionContext	388
@@ -14,7 +14,6 @@ src/workspace/render/WorkspaceShellRenderCompare.cpp	WorkspaceShell::PaintCompar
 src/workspace/render/WorkspaceShellRenderCompare.cpp	WorkspaceShell::RenderCompareSurface	224
 src/workspace/coordinators/WorkspaceEditorMouseCoordinator.cpp	EditorMouseCoordinator::HandleButtonDown	223
 src/workspace/shell/WorkspaceShell.cpp	WorkspaceShell::MenuItems	216
-src/workspace/shell/WorkspaceShellSidebar.cpp	WorkspaceShell::MakeNotesService	209
 src/app/Application.cpp	Application::Render	208
 src/server/RemoteServer.cpp	RemoteServer::InstallTerminalHandlers	208
 src/editor/TextViewportLanguageBehavior.cpp	TextViewport::TryMultiCaretPairInsert	207
@@ -22,6 +21,7 @@ src/workspace/render/WorkspaceShellHoverPopup.cpp	WorkspaceShell::ActiveEditorHo
 src/workspace/control/ControlProtocol.cpp	ControlChannelHelpText	202
 src/workspace/shell/WorkspaceShellCompareMerge.cpp	WorkspaceShell::MakeDiffTabCoordinator	199
 src/workspace/HoverTooltipSurface.cpp	WorkspaceShell::HoveredTooltip	198
+src/workspace/shell/WorkspaceShellSidebar.cpp	WorkspaceShell::MakeNotesService	195
 src/workspace/shell/WorkspaceShellBootstrapper.cpp	WorkspaceShell::Bootstrapper::BuildEventDispatcher	193
 src/terminal/TerminalSessionCsi.cpp	TerminalSession::HandleEscapeSequenceLocked	193
 src/workspace/coordinators/WorkspaceKeyInputCoordinatorEditor.cpp	KeyInputCoordinator::HandleDefaultEditorKeyDown	191

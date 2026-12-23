@@ -1,6 +1,5 @@
 #pragma once
 
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -70,9 +69,6 @@ class NotesService {
         list_note_tree;
     std::function<std::vector<std::string>(const std::filesystem::path& notes_root)> list_folder_tree;
     std::function<bool(const std::filesystem::path& note, std::string& text)> read_note;
-    std::function<bool(const std::filesystem::path& notes_root, std::string_view relative, std::string_view text,
-                       std::chrono::system_clock::time_point replaced)>
-        keep_version;
   };
   [[nodiscard]] static Io LocalIo();
 
@@ -104,6 +100,7 @@ class NotesService {
     std::function<void(std::string_view select_row)> listing_changed;
     NoteReminderMarkOf reminder_mark;
     std::function<void(const std::filesystem::path& note)> reload_note;
+    std::function<project::FileWriteGate&()> write_gate;
     std::function<void(const std::filesystem::path& path)> sync_wrote;
     std::function<void(std::vector<project::FileWriteGate::TreeOp> ops)> sync_tree_ops;
     std::function<std::optional<NotesSyncLine>()> sync_line;
