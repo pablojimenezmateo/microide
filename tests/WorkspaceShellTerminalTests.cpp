@@ -237,6 +237,7 @@ void TestWorkspaceShellFocusedTerminalParticipatesInCaretBlinking() {
   Expect(WorkspaceShellTestAccess::ShouldBlinkCaret(shell),
          "focused terminal panels should participate in shared caret blinking");
 
+  WorkspaceShellTestAccess::HoldCaretHidden(shell);
   WorkspaceShellTestAccess::ResetCaretBlink(shell);
   Expect(WorkspaceShellTestAccess::CaretVisibleNow(shell),
          "focused terminal panels should show the caret immediately after a blink reset");
@@ -246,7 +247,7 @@ void TestWorkspaceShellCaretBlinkFreezesAfterIdleStop() {
   WorkspaceShell shell;
   WorkspaceShellTestAccess::EnsureTerminalTab(shell);
 
-  WorkspaceShellTestAccess::ResetCaretBlink(shell);
+  WorkspaceShellTestAccess::HoldCaretLit(shell);
   Expect(WorkspaceShellTestAccess::NextCaretBlinkDelayMs(shell).has_value(),
          "blink wakes should be scheduled right after a reset");
 
@@ -330,6 +331,7 @@ void TestWorkspaceShellTerminalCaretCoversAWideGlyphWhole() {
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
   auto& session = WorkspaceShellTestAccess::ActiveTerminalSession(shell);
   TerminalSessionTestAccess::Reset(session, 24, 80);
+  WorkspaceShellTestAccess::HoldCaretLit(shell);
   TerminalSessionTestAccess::AppendOutput(session, "\xF0\x9F\x98\x86\x1b[2D");
   shell.Render(canvas.renderer(), 1280, 720);
   const std::optional<SDL_FRect> on_wide = WorkspaceShellTestAccess::PaintedCaretRect(shell);
@@ -472,7 +474,7 @@ void TestWorkspaceShellTerminalCaretBlinkRetainedRedrawPreservesGlyphEdges() {
 
   WorkspaceShell retained_shell;
   configure_shell(retained_shell);
-  WorkspaceShellTestAccess::ResetCaretBlink(retained_shell);
+  WorkspaceShellTestAccess::HoldCaretLit(retained_shell);
   Expect(WorkspaceShellTestAccess::CaretVisibleNow(retained_shell),
          "caret redraw regression test should begin from the visible blink phase");
 
@@ -671,7 +673,7 @@ void TestWorkspaceShellTerminalCursorTakesTheProgramsShape() {
   TerminalSessionTestAccess::SetCursorVisible(session, true);
   TerminalSessionTestAccess::AppendOutput(session, "$ ");
   WorkspaceShellTestAccess::SetFocusPanel(shell);
-  const auto visible_phase = [&]() { WorkspaceShellTestAccess::ResetCaretBlink(shell); };
+  const auto visible_phase = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
   const auto hidden_phase = [&]() {
     WorkspaceShellTestAccess::HoldCaretHidden(shell);
   };
