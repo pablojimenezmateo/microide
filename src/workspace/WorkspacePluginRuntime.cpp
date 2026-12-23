@@ -78,10 +78,9 @@ void WorkspacePluginRuntime::ReloadAsync(const std::filesystem::path& project_ro
   syntax_definitions_changed_ = false;
   changed_syntax_languages_.clear();
   changed_syntax_language_views_.clear();
-  const std::uint64_t generation = ++syntax_reload_generation_;
-  plugins_loaded_ = false;
-  on_complete = [this, deliver = std::move(on_complete)](bool clean_reload) {
-    plugins_loaded_ = true;
+  const std::uint64_t generation = ++load_generation_;
+  on_complete = [this, generation, deliver = std::move(on_complete)](bool clean_reload) {
+    finished_load_ = generation;
     deliver(clean_reload);
   };
   plugin_host_.ReloadAsync(
@@ -138,7 +137,7 @@ bool WorkspacePluginRuntime::PublishSyntaxReload(const std::filesystem::path& pr
                                                  bool clean_reload, SyntaxLoadResult result,
                                                  std::uint64_t generation) {
   asset_monitor_.SetProjectRoot(project_root);
-  if (generation != syntax_reload_generation_) {
+  if (generation != load_generation_) {
     return clean_reload && runtime_syntax_errors_.empty();
   }
   if (result.unchanged) {
@@ -250,7 +249,7 @@ void WorkspacePluginRuntime::LeaveProject() {
 bool WorkspacePluginRuntime::EnterProject(const std::filesystem::path& project_root,
                                           const plugin::PluginHost::ProjectLocality& locality,
                                           std::function<void()> on_entered) {
-  if (!plugins_loaded_) {
+  if (finished_load_ != load_generation_) {
     return false;
   }
   plugin_host_.OpenProject(project_root, locality, std::move(on_entered));
@@ -263,7 +262,7 @@ void WorkspacePluginRuntime::Shutdown() {
   asset_monitor_.SetWakeChannel(0);
   asset_monitor_.Reset();
   plugin_host_.Shutdown();
-  plugins_loaded_ = false;
+  finished_load_.reset();
   runtime_syntax_plugin_definition_count_ = 0;
   runtime_syntax_errors_.clear();
   syntax_definitions_changed_ = false;

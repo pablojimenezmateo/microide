@@ -13,6 +13,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 #include "editor/EditBatchOrder.h"
 #include "project/CompileCommandsLocator.h"
@@ -334,7 +335,7 @@ bool WorkspaceShell::ReloadPluginsForCurrentProject(PluginReloadRequest request)
 
 void WorkspaceShell::ConsumeReloadResult(PluginReloadRequest request, bool clean_reload) {
   (void)clean_reload;
-  context_.current_project_state.plugin_contributions_applied = true;
+  context_.current_project_state.plugin_load_applied = plugin_runtime_.LoadGeneration();
   {
     util::StartupTrace::Scope registry_scope("RebuildRegistries");
     util::PerformanceTrace::Scope perf_registry_scope(
@@ -420,7 +421,7 @@ void WorkspaceShell::ConsumeReloadResult(PluginReloadRequest request, bool clean
 void WorkspaceShell::RefreshPluginSurfacesForReactivation() {
   util::PerformanceTrace::Scope perf_scope(
       "WorkspaceShell::RefreshPluginSurfacesForReactivation");
-  const ProjectWorkspaceState& project = context_.current_project_state;
+  ProjectWorkspaceState& project = context_.current_project_state;
   const auto refresh_plugin_surfaces = [this, entered = project.root]() {
     if (entered != context_.current_project_state.root) {
       return;
@@ -433,9 +434,12 @@ void WorkspaceShell::RefreshPluginSurfacesForReactivation() {
     MakeSidebarService().RefreshPlugin();
     RequestPreparedFrame();
   };
-  if (!project.plugin_contributions_applied ||
+  if (project.plugin_load_applied == 0 ||
       !plugin_runtime_.EnterProject(project.root, project.locality, refresh_plugin_surfaces)) {
     ReloadPluginsForCurrentProject(PluginReloadRequest{.open_lsp_documents = true});
+  } else if (std::exchange(project.plugin_load_applied, plugin_runtime_.LoadGeneration()) !=
+             plugin_runtime_.LoadGeneration()) {
+    NotifyPluginsAboutOpenBuffers(true, false);
   }
   MakeSidebarService().RefreshHostSections();
   if (ActiveSidebarMode() == SidebarMode::Git) {

@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Plugins that were loaded while you worked in another project hear of the files
+  already open in a project when you return to it, once.
+
 - **A plugin cannot wait for tools without end.** One call has two minutes for
   all the tools it runs; each tool had two minutes of its own.
 

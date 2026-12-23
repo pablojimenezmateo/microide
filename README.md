@@ -1174,7 +1174,8 @@ See `dev-docs/performance/startup-tracing.md` and `dev-docs/performance/runtime-
 - Repo examples: `plugins/` (copy or symlink into the user plugin directory)
 - Entry point: `return require("microide").plugin({...})`
 - Lifecycle hooks: `setup`, `on_project_open`, `on_project_close`, `on_buffer_open`, `on_buffer_save`, `shutdown`.
-  A plugin stays loaded when you switch projects; what it registers in `on_project_open` is removed when that project closes
+  A plugin stays loaded when you switch projects; what it registers in `on_project_open` is removed when that project closes.
+  It hears `on_buffer_open` once for a file that stays open, not again each time you return
 - Host API: `ctx.log`, `ctx.commands.add`, `ctx.sidebar.add/show`, `ctx.workspace.*`,
   `ctx.files.*`, `ctx.process.run`, `ctx.diagnostics.*`, `ctx.hover.add`,
   `ctx.settings.*`, `ctx.menus.add`, `ctx.keybindings.add`, `ctx.status.*`,

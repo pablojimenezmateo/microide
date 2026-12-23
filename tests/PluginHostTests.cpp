@@ -4405,6 +4405,35 @@ return ide.plugin({
          "OnBufferSave must dispatch to a buffer_save subscriber");
 }
 
+void TestPluginHostABufferOpenNobodyListensToPostsNothing() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  const auto opening_a_buffer_wakes_the_worker = [](const std::string& hook) {
+    TemporaryDirectory temp_dir;
+    const std::filesystem::path config_home = temp_dir.path() / "config";
+    const std::filesystem::path project_root = temp_dir.path() / "project";
+    WriteFile(project_root / "README.md", "hook fixture\n");
+    WritePluginInit(config_home / "microide" / "plugins", "hooked",
+                    "local ide = require(\"microide\")\n"
+                    "return ide.plugin({ id = \"hooked\", " + hook + " = function() end })\n");
+    ScopedPluginConfigHomeEnv config_env(config_home);
+
+    microide::plugin::PluginThread worker;
+    PluginHost host;
+    host.SetCallbacks(MakePluginHostCallbacks());
+    Expect(host.Reload(project_root), "the plugin loads");
+    host.SetWorker(&worker);
+    host.OnBufferOpen(project_root / "README.md");
+    const bool woken = worker.started();
+    worker.Shutdown();
+    host.SetWorker(nullptr);
+    return woken;
+  };
+  Expect(opening_a_buffer_wakes_the_worker("on_buffer_open"), "a plugin with the hook is called on the worker");
+  Expect(!opening_a_buffer_wakes_the_worker("on_buffer_save"), "without the hook nothing is posted");
+}
+
 void TestPluginHostCursorSelectionInterestGate() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -4850,6 +4879,8 @@ void RegisterPluginHostTests(std::vector<TestCase>& tests) {
           TestPluginHostHoverProviderFailureFallsThrough);
   AddTest(tests, "PluginHost/ProcessEnvKeyWithEqualsRejected",
           TestPluginHostProcessEnvKeyWithEqualsRejected);
+  AddTest(tests, "PluginHost/ABufferOpenNobodyListensToPostsNothing",
+          TestPluginHostABufferOpenNobodyListensToPostsNothing);
   AddTest(tests, "PluginHost/CursorSelectionInterestGate",
           TestPluginHostCursorSelectionInterestGate);
 }

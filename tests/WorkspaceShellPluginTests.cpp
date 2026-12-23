@@ -6640,7 +6640,7 @@ return ide.plugin({
          "switching projects after a synchronous run_async should not surface errors");
 }
 
-void TestWorkspaceShellProjectSwitchDoesNotReplayPluginBufferOpenHooks() {
+void TestWorkspaceShellProjectSwitchAnnouncesOpenBuffersOnceToEachPluginLoad() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
 #endif
@@ -6669,7 +6669,7 @@ return ide.plugin({
 
   WorkspaceShell shell;
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_a, false, false),
-         "buffer-open replay fixture should open the first project");
+         "buffer-open fixture should open the first project");
   WorkspaceShellTestAccess::OpenFile(shell, source_a);
   Expect(!WorkspaceShellTestAccess::PluginMessages(shell).empty() &&
              WorkspaceShellTestAccess::PluginMessages(shell).back() ==
@@ -6677,15 +6677,24 @@ return ide.plugin({
          "opening a file should invoke the plugin buffer-open hook once");
 
   Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_b, false, false),
-         "buffer-open replay fixture should open the second project");
-  WorkspaceShellTestAccess::ClearPluginMessages(shell);
+         "buffer-open fixture should open the second project");
+  const auto heard_on_return = [&shell]() {
+    WorkspaceShellTestAccess::ClearPluginMessages(shell);
+    Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0, false),
+           "buffer-open fixture should switch back to the first project");
+    const auto& messages = WorkspaceShellTestAccess::PluginMessages(shell);
+    return std::count(messages.begin(), messages.end(), "buffer-open-log: open:src/main.js");
+  };
+  const auto first_return = heard_on_return();
+  Expect(first_return == 1,
+         "plugins loaded for another project hear once of the files that were already open: " +
+             DescribePluginState(shell));
 
-  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0, false),
-         "buffer-open replay fixture should switch back to the first project");
-  Expect(WorkspaceShellTestAccess::PluginMessages(shell).empty(),
-         ("switching back should restore open buffers without replaying plugin buffer-open hooks: " +
-          DescribePluginState(shell))
-             .c_str());
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 1, false),
+         "buffer-open fixture should switch to the second project");
+  const auto second_return = heard_on_return();
+  Expect(second_return == 0,
+         "plugins that already heard of the open files are not told again: " + DescribePluginState(shell));
 }
 
 void TestWorkspaceShellPluginSidebarPersistsAcrossProjectSwitches() {
@@ -8612,8 +8621,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellProblemsSidebarPersistsAcrossProjectSwitches);
   AddTest(tests, "WorkspaceShell/ProjectOpenRunsSynchronousPluginAsync",
           TestWorkspaceShellProjectOpenRunsSynchronousPluginAsync);
-  AddTest(tests, "WorkspaceShell/ProjectSwitchDoesNotReplayPluginBufferOpenHooks",
-          TestWorkspaceShellProjectSwitchDoesNotReplayPluginBufferOpenHooks);
+  AddTest(tests, "WorkspaceShell/ProjectSwitchAnnouncesOpenBuffersOnceToEachPluginLoad",
+          TestWorkspaceShellProjectSwitchAnnouncesOpenBuffersOnceToEachPluginLoad);
   AddTest(tests, "WorkspaceShell/PluginSidebarPersistsAcrossProjectSwitches",
           TestWorkspaceShellPluginSidebarPersistsAcrossProjectSwitches);
   AddTest(tests, "WorkspaceShell/ProjectReactivationDoesNotReloadPlugins",
