@@ -211,6 +211,26 @@ void TestOnlyThisFilesConflictStateRaisesTheIndexBanner() {
          "the resolve microide staged itself does not make the merge stale");
 }
 
+void TestAMergeHeadWrittenAfterTheConflictIsNoOtherMerge() {
+  GitMergeConflictFixture conflict = CreateBothModifiedConflictRepo();
+  const std::filesystem::path merge_head = conflict.root / ".git" / "MERGE_HEAD";
+  const std::filesystem::path not_yet = conflict.root / ".git" / "MERGE_HEAD.later";
+  std::filesystem::rename(merge_head, not_yet);
+  OpenConflictMerge open(std::move(conflict));
+  TestAccess::RefreshGitSidebar(open.shell);
+  Expect(SettleGitSidebarRefresh(open.shell), "a refresh between the conflict and its merge head settles");
+
+  std::filesystem::rename(not_yet, merge_head);
+  TestAccess::RefreshGitSidebar(open.shell);
+  Expect(SettleGitSidebarRefresh(open.shell), "the refresh after git wrote the merge head settles");
+  Expect(!open.BannerKind().has_value(), "git ending its own merge does not make the merge stale");
+
+  WriteFile(merge_head, ReadFile(open.fixture.root / ".git" / "refs" / "heads" / "main"));
+  TestAccess::RefreshGitSidebar(open.shell);
+  Expect(SettleGitSidebarRefresh(open.shell), "the refresh after another merge settles");
+  Expect(open.BannerKind() == EditorBannerState::Kind::MergeStaleIndex, "another merge head after that one does");
+}
+
 }
 
 void RegisterMergeStaleBannerTests(std::vector<TestCase>& tests) {
@@ -219,6 +239,8 @@ void RegisterMergeStaleBannerTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MergeStale/ReloadTakesTheResultFromDisk", TestReloadTakesTheResultFromDisk);
   AddTest(tests, "MergeStale/OnlyThisFilesConflictStateRaisesTheIndexBanner",
           TestOnlyThisFilesConflictStateRaisesTheIndexBanner);
+  AddTest(tests, "MergeStale/AMergeHeadWrittenAfterTheConflictIsNoOtherMerge",
+          TestAMergeHeadWrittenAfterTheConflictIsNoOtherMerge);
 }
 
 }

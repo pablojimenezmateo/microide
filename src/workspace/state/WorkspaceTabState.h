@@ -247,6 +247,10 @@ struct MergeIndexConflict {
   bool operator==(const MergeIndexConflict&) const = default;
 };
 
+inline bool IsTheSameConflictWithItsMergeHead(const MergeIndexConflict& expected, const MergeIndexConflict& current) {
+  return expected.conflicted && current.conflicted && expected.kind == current.kind && expected.merge_head.empty();
+}
+
 struct MergeTabState {
   editor::AsyncBufferWork pending_format_save;
   std::optional<StartedSave> save_writing;
