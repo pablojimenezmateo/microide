@@ -103,6 +103,9 @@ bool DebugSession::Start(const platform::ProcessLauncher& launcher,
   }
 
   SetState(State::Initializing);
+  if (!is_gdb_adapter_) {
+    SendLaunchRequest();
+  }
   return true;
 }
 

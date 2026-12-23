@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Python debugging with debugpy starts; the session waited forever for an
+  adapter that waited for the launch request.
+
 - A snippet with a brace in the default of a variable keeps its text after that
   variable.
 

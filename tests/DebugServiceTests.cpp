@@ -190,13 +190,32 @@ void TestDebugSessionRunsWithoutConfigurationDoneSupport() {
   manager.ShutdownAll();
 }
 
+void TestAnAdapterThatWaitsForTheLaunchIsLaunched() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+
+  DapManager manager;
+  manager.RegisterAdapter("debugpy", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "debugpy"));
+  CapturedSession captured;
+  LaunchConfig config;
+  config.type = "debugpy";
+  config.request = "launch";
+  Expect(manager.StartSession(config, MakeCallbacks(captured)), "session should start");
+  Expect(PollUntil(manager, [&]() { return captured.got_terminated_event; }),
+         "an adapter that announces itself only after the launch request gets that request");
+  Expect(SawState(captured, DebugSession::State::Running), "the session runs once it is configured");
+  Expect(!captured.terminated_failed, "the program runs to its end");
+  manager.ShutdownAll();
+}
+
 void TestDebugSessionLaunchHandshakeOrder() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "config_done"));
+  manager.RegisterAdapter("gdb", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "config_done"));
 
   CapturedSession captured;
   DebugSession::Callbacks callbacks = MakeCallbacks(captured);
@@ -221,7 +240,7 @@ void TestDebugSessionLaunchHandshakeOrder() {
       };
 
   LaunchConfig config;
-  config.type = "mock";
+  config.type = "gdb";
   config.request = "launch";
   Expect(manager.StartSession(config, std::move(callbacks)), "session should start");
 
@@ -3515,6 +3534,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestDebugSessionDrivesLaunchLifecycleWithConfigurationDone);
   AddTest(tests, "DebugService/SessionRunsWithoutConfigurationDoneSupport",
           TestDebugSessionRunsWithoutConfigurationDoneSupport);
+  AddTest(tests, "DebugService/AnAdapterThatWaitsForTheLaunchIsLaunched",
+          TestAnAdapterThatWaitsForTheLaunchIsLaunched);
   AddTest(tests, "DebugService/SessionLaunchHandshakeOrder",
           TestDebugSessionLaunchHandshakeOrder);
   AddTest(tests, "DebugService/SessionResolvesStackOnStopAndStepsResume",
