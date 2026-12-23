@@ -2017,6 +2017,24 @@ void TestTerminalSessionEraseDisplayAppliesBackgroundColorErase() {
          "background on the erased rows (BCE)");
 }
 
+void TestTerminalSessionEraseToTheEndPaintsThePensBackground() {
+  const auto painted = [](const microide::terminal::TerminalLine& line) {
+    return line.cells.size() == 8 &&
+           std::ranges::all_of(line.cells, [](const auto& cell) { return cell.style.background.has_value(); });
+  };
+  microide::terminal::TerminalSession line_end;
+  TerminalSessionTestAccess::Reset(line_end, 4, 8);
+  TerminalSessionTestAccess::AppendOutput(line_end, "\x1b[44mab\x1b[K");
+  Expect(painted(line_end.SnapshotLines().front()), "erasing to the end of the line colours it to the last column");
+
+  microide::terminal::TerminalSession screen_end;
+  TerminalSessionTestAccess::Reset(screen_end, 4, 8);
+  TerminalSessionTestAccess::AppendOutput(screen_end, "\x1b[44mab\x1b[J");
+  const auto lines = screen_end.SnapshotLines();
+  Expect(lines.size() == 4 && std::ranges::all_of(lines, painted),
+         "erasing to the end of the screen colours every row below, written before or not");
+}
+
 void TestTerminalSessionScrollRegionAppliesBackgroundColorErase() {
   microide::terminal::TerminalSession session;
   ResetAlternateScreenFixture(session);
@@ -3463,6 +3481,8 @@ void RegisterTerminalSessionTests(std::vector<TestCase>& tests) {
           TestTerminalSessionInsertLinesClampsToHeight);
   AddTest(tests, "TerminalSession/InsertLineOutsideRegionIsNoOpOnAltScreen",
           TestTerminalSessionInsertLineOutsideRegionIsNoOpOnAltScreen);
+  AddTest(tests, "TerminalSession/EraseToTheEndPaintsThePensBackground",
+          TestTerminalSessionEraseToTheEndPaintsThePensBackground);
   AddTest(tests, "TerminalSession/ReportsPendingWrapColumnClamped",
           TestTerminalSessionReportsPendingWrapColumnClamped);
   AddTest(tests, "TerminalSession/ResizePreservesCustomTabStops",

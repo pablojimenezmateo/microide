@@ -339,8 +339,7 @@ void TerminalSession::DeleteCharactersLocked(std::size_t count) {
     line.cells.erase(line.cells.begin() + static_cast<std::ptrdiff_t>(cursor_column_),
                      line.cells.begin() + static_cast<std::ptrdiff_t>(erase_end));
   }
-  if ((current_style_.background.has_value() || current_style_.has(cell_attr::kInverse)) &&
-      columns_ > 0 && cursor_column_ < columns_) {
+  if (PenPaintsErasedCellsLocked() && columns_ > 0 && cursor_column_ < columns_) {
     const std::size_t vacated = std::min(count, columns_ - cursor_column_);
     ClearLineRangeLocked(line, columns_ - vacated, columns_);
   }

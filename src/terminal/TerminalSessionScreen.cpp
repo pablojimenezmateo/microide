@@ -415,17 +415,18 @@ void TerminalSession::EraseInLineLocked(int mode) {
     }
     case 0:
     default:
-      if (cursor_column_ < line.cells.size()) {
-        ClearLineRangeLocked(line, cursor_column_, line.cells.size());
-      }
+      ClearLineRangeLocked(line, cursor_column_,
+                           PenPaintsErasedCellsLocked() ? std::max(line.cells.size(), columns_) : line.cells.size());
       break;
   }
 }
 
+bool TerminalSession::PenPaintsErasedCellsLocked() const {
+  return current_style_.background.has_value() || current_style_.has(cell_attr::kInverse);
+}
+
 void TerminalSession::BlankLineToCurrentBackgroundLocked(TerminalLine& line) {
-  const bool erases_to_default_background =
-      !current_style_.background.has_value() && !current_style_.has(cell_attr::kInverse);
-  if (erases_to_default_background || columns_ == 0) {
+  if (!PenPaintsErasedCellsLocked() || columns_ == 0) {
     line = TerminalLine{};
     return;
   }
@@ -477,6 +478,10 @@ void TerminalSession::EraseInDisplayLocked(int mode) {
     case 0:
     default:
       EraseInLineLocked(0);
+      if (const std::size_t screen_end = PrimaryScreenTopLocked() + rows_;
+          PenPaintsErasedCellsLocked() && lines_.size() < screen_end) {
+        lines_.resize(screen_end);
+      }
       for (std::size_t row = cursor_row_ + 1; row < lines_.size(); ++row) {
         BlankLineToCurrentBackgroundLocked(lines_[row]);
       }
