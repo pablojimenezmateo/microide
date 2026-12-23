@@ -7250,6 +7250,13 @@ return ide.plugin({
       })
       ctx.log(ok and "applied" or "rejected")
     end)
+    ctx.commands.add("editops.one_unusable_edit", function()
+      local good = { start_line = 1, start_col = 1, end_line = 1, end_col = 6, text = "HELLO" }
+      for _, bad in ipairs({ { start_line = 2, start_col = 1, text = "X" }, "not an edit" }) do
+        local ok = ctx.editor.apply_edits({ edits = { good, bad } })
+        ctx.log(ok and "applied" or "rejected")
+      end
+    end)
     ctx.commands.add("editops.select_first_two", function()
       ctx.editor.set_selection({ start_line = 1, start_col = 1, end_line = 1, end_col = 3 })
     end)
@@ -7356,6 +7363,26 @@ void TestWorkspaceShellPluginApplyEditsSamePositionInsertsKeepArrayOrder() {
   Expect(editor.lines()[0] == ">HELLOlo",
          "overlapping plugin edits should be refused whole, got: " +
              std::string(editor.lines()[0]));
+}
+
+void TestWorkspaceShellPluginApplyEditsRefusesAListWithAnUnusableEdit() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+
+  WorkspaceShell shell;
+  RunEditPluginSetup(shell, config_home / "microide" / "plugins", project_root, project_root / "main.txt",
+                     "hello\nworld\n");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "editops.one_unusable_edit"),
+         "apply_edits command should dispatch");
+  Expect(WorkspaceShellTestAccess::ActiveEditor(shell).lines()[0] == "hello",
+         "the good edit does not apply without the one that has no end");
+  const std::vector<std::string>& messages = WorkspaceShellTestAccess::PluginMessages(shell);
+  Expect(std::ranges::count(messages, "editops: rejected") == 2, "and the plugin is told both times");
 }
 
 void TestWorkspaceShellPluginApplyEditsMultiEditAtomicUndo() {
@@ -8743,6 +8770,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellServerApplyEditResourceOpBatchIsAtomic);
   AddTest(tests, "WorkspaceShell/ServerApplyEditAppliesWholeOrNotAtAll",
           TestWorkspaceShellServerApplyEditAppliesWholeOrNotAtAll);
+  AddTest(tests, "WorkspaceShell/PluginApplyEditsRefusesAListWithAnUnusableEdit",
+          TestWorkspaceShellPluginApplyEditsRefusesAListWithAnUnusableEdit);
   AddTest(tests, "WorkspaceShell/ServerApplyEditHonorsDocumentVersions",
           TestWorkspaceShellServerApplyEditHonorsDocumentVersions);
   AddTest(tests, "WorkspaceShell/WorkspaceEditRejectsBeyondEofOpenBufferEdit",

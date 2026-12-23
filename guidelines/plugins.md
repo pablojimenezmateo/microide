@@ -177,7 +177,9 @@ ctx.editor.set_selection({ start_line = 3, start_col = 1, end_line = 3, end_col 
 The host applies edits highest-position-first so earlier offsets stay valid, then
 moves the caret / sets the selection. A named `path` must be an already-open
 editor buffer (v1 never edits files on disk, so undo stays coherent); an unopened
-path returns `(false, …)`. This is the primitive a code-action command handler
+path returns `(false, …)`. The list applies whole or not at all: an entry that is
+not a table, or lacks one of the four positions, returns `(false, …)` and changes
+nothing. This is the primitive a code-action command handler
 calls to apply a fix (ESLint `--fix`, a spell-check correction): the action's
 `command` runs, and its handler issues `ctx.editor.apply_edits`. Prefer this over
 `save_participants` for **ranged, undoable** edits — `save_participants` is a

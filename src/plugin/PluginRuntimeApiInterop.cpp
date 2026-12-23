@@ -41,6 +41,35 @@ void ReadOptionalPathField(lua_State* state,
   ReadOptionalPathField(state, current_project_root, &request->path);
 }
 
+const char* ReadEditList(lua_State* state, std::vector<PluginHost::EditRequest>* edits) {
+  if (lua_type(state, -1) != LUA_TTABLE) {
+    return nullptr;
+  }
+  constexpr lua_Integer kMaxApplyEdits = 100000;
+  const lua_Integer count = static_cast<lua_Integer>(lua_rawlen(state, -1));
+  if (count > kMaxApplyEdits) {
+    return "editor.apply_edits exceeds the maximum edit count";
+  }
+  for (lua_Integer i = 1; i <= count; ++i) {
+    lua_rawgeti(state, -1, i);
+    PluginHost::EditRequest edit;
+    if (lua_type(state, -1) == LUA_TTABLE) {
+      const int edit_index = lua_gettop(state);
+      edit.start_line = ReadIndexField(state, edit_index, "start_line");
+      edit.start_column = ReadIndexField(state, edit_index, "start_col");
+      edit.end_line = ReadIndexField(state, edit_index, "end_line");
+      edit.end_column = ReadIndexField(state, edit_index, "end_col");
+      lua_interop::ReadStringField(state, edit_index, "text", &edit.text);
+    }
+    lua_pop(state, 1);
+    if (edit.start_line == 0 || edit.start_column == 0 || edit.end_line == 0 || edit.end_column == 0) {
+      return "editor.apply_edits needs a 1-based start_line, start_col, end_line and end_col in every edit";
+    }
+    edits->push_back(std::move(edit));
+  }
+  return nullptr;
+}
+
 int PushEditResult(lua_State* state, bool applied, const char* fail_message) {
   if (applied) {
     lua_pushboolean(state, 1);
@@ -204,34 +233,7 @@ int LuaEditorApplyEdits(lua_State* state,
     ReadOptionalPathField(state, current_project_root, &request);
 
     lua_interop::GetFieldProtected(state, 1, "edits");
-    if (lua_type(state, -1) == LUA_TTABLE) {
-      constexpr lua_Integer kMaxApplyEdits = 100000;
-      const lua_Integer raw_count = static_cast<lua_Integer>(lua_rawlen(state, -1));
-      if (raw_count > kMaxApplyEdits) {
-        lua_pop(state, 1);
-        return PushEditResult(state, false,
-                              "editor.apply_edits exceeds the maximum edit count");
-      }
-      for (lua_Integer i = 1; i <= raw_count; ++i) {
-        lua_rawgeti(state, -1, i);
-        if (lua_type(state, -1) == LUA_TTABLE) {
-          const int edit_index = lua_gettop(state);
-          PluginHost::EditRequest edit;
-          edit.start_line = ReadIndexField(state, edit_index, "start_line");
-          edit.start_column = ReadIndexField(state, edit_index, "start_col");
-          edit.end_line = ReadIndexField(state, edit_index, "end_line");
-          edit.end_column = ReadIndexField(state, edit_index, "end_col");
-          lua_interop::ReadStringField(state, edit_index, "text", &edit.text);
-          if (edit.start_line == 0 || edit.start_column == 0 || edit.end_line == 0 ||
-              edit.end_column == 0) {
-            lua_pop(state, 1);
-            continue;
-          }
-          request.edits.push_back(std::move(edit));
-        }
-        lua_pop(state, 1);
-      }
-    }
+    const char* unusable_edits = ReadEditList(state, &request.edits);
     lua_pop(state, 1);
 
     lua_interop::GetFieldProtected(state, 1, "cursor");
@@ -255,7 +257,9 @@ int LuaEditorApplyEdits(lua_State* state,
     }
     lua_pop(state, 1);
 
-    if (request.edits.empty() && !request.has_cursor && !request.has_selection) {
+    if (unusable_edits != nullptr) {
+      fail_message = unusable_edits;
+    } else if (request.edits.empty() && !request.has_cursor && !request.has_selection) {
       fail_message = "editor.apply_edits requires edits, cursor, or selection";
     } else {
       applied = callbacks.apply_workspace_edit(plugin->id, request);

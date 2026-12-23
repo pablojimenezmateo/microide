@@ -19,6 +19,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- `ctx.editor.apply_edits` refuses a list with an unusable edit instead of applying the rest of it.
+
 - A merge notices when another program writes its result file, also when the file did not exist before.
 
 - A completion that deletes text no longer inserts its label instead.
