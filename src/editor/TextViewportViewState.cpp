@@ -575,7 +575,7 @@ std::size_t TextViewport::TextColumnAtVisualColumn(std::size_t line,
     return 0;
   }
   const LineLayoutFacts facts = CachedLineFacts(line);
-  if (facts.known ? facts.plain_ascii : PlainAsciiThroughColumn(line, visual_column)) {
+  if (facts.known ? facts.plain_ascii : PlainAsciiThroughColumn(line, visual_column + 1)) {
     return std::min(visual_column, document_->lines.LineLength(line));
   }
   if (facts.known && facts.tab_indented) {
