@@ -19,6 +19,10 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Expanding a row in a plugin's sidebar keeps the list on screen and the row
+  selected; the list went blank until the plugin answered and the first row was
+  selected.
+
 - Parameter hints highlight the right signature when an earlier plugin had none
   to show.
 

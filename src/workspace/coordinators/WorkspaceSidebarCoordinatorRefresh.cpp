@@ -442,15 +442,13 @@ bool SidebarCoordinator::RefreshPlugin() {
     RefreshHostView();
     return true;
   }
-  state_.sidebar.plugin.items.clear();
-  state_.sidebar.plugin.error.clear();
-  state_.sidebar.plugin.placeholder.clear();
-  state_.sidebar.plugin.selected_index = 0;
+  DropItemsOfAnotherView();
   if (state_.sidebar.view_id.empty() || FindBuiltinSidebarView(state_.sidebar.view_id) != nullptr) {
     return false;
   }
   if (plugin_runtime_.Host().FindSidebarProvider(state_.sidebar.view_id) == nullptr) {
     state_.sidebar.view_id = kDefaultSidebarViewId;
+    DropItemsOfAnotherView();
     if (state_.sidebar.visible) {
       operations_.request_frame();
     }
@@ -482,15 +480,8 @@ void SidebarCoordinator::ApplyPluginSidebarResult(
   if (state_.sidebar.view_id != request_view_id) {
     return;
   }
-  state_.sidebar.plugin.items.clear();
-  state_.sidebar.plugin.error.clear();
-  if (!ok) {
-    state_.sidebar.plugin.error = std::move(error_message);
-  } else {
-    state_.sidebar.plugin.items = std::move(items);
-  }
-  ClampSelectionToItemCount(state_.sidebar.plugin.items.size(),
-                            &state_.sidebar.plugin.selected_index);
+  state_.sidebar.plugin.error = ok ? std::string{} : std::move(error_message);
+  ReplaceItemsKeepingTheSelectedRow(ok ? std::move(items) : std::vector<plugin::PluginHost::SidebarItem>{});
   RecomputePluginSidebarPlaceholder();
   if (ok) {
     RevealSelectedPluginLine();
@@ -502,6 +493,7 @@ void SidebarCoordinator::ApplyPluginSidebarResult(
 
 bool SidebarCoordinator::RefreshOutline() {
   state_.sidebar.plugin.followed_caret_line = 0;
+  state_.sidebar.plugin.items_view_id = state_.sidebar.view_id;
   state_.sidebar.plugin.items.clear();
   state_.sidebar.plugin.error.clear();
   state_.sidebar.plugin.placeholder.clear();
@@ -527,34 +519,49 @@ bool SidebarCoordinator::RefreshOutline() {
   return true;
 }
 
+namespace {
+
+std::optional<std::size_t> RowWithId(const std::vector<plugin::PluginHost::SidebarItem>& items, std::string_view id) {
+  const auto row = std::ranges::find(items, id, &plugin::PluginHost::SidebarItem::id);
+  return id.empty() || row == items.end() ? std::nullopt
+                                          : std::optional(static_cast<std::size_t>(row - items.begin()));
+}
+
+}
+
+void SidebarCoordinator::DropItemsOfAnotherView() {
+  PluginSidebarState& plugin = state_.sidebar.plugin;
+  if (plugin.items_view_id == state_.sidebar.view_id) {
+    return;
+  }
+  plugin.items_view_id = state_.sidebar.view_id;
+  plugin.items.clear();
+  plugin.error.clear();
+  plugin.placeholder.clear();
+  plugin.selected_index = 0;
+}
+
+void SidebarCoordinator::ReplaceItemsKeepingTheSelectedRow(std::vector<plugin::PluginHost::SidebarItem> items) {
+  PluginSidebarState& plugin = state_.sidebar.plugin;
+  const std::string kept_row =
+      plugin.selected_index < plugin.items.size() ? std::move(plugin.items[plugin.selected_index].id) : std::string{};
+  plugin.items = std::move(items);
+  plugin.selected_index = RowWithId(plugin.items, kept_row).value_or(plugin.selected_index);
+  ClampSelectionToItemCount(plugin.items.size(), &plugin.selected_index);
+}
+
 void SidebarCoordinator::RefreshHostView(std::string_view select_row) {
   const SidebarMode mode = ActiveSidebarMode();
   if (!IsHostOwnedItemView(mode)) {
     return;
   }
   PluginSidebarState& plugin = state_.sidebar.plugin;
-  std::string kept_row;
-  const std::size_t kept_index = plugin.selected_index;
-  if (plugin.selected_index < plugin.items.size()) {
-    kept_row = std::move(plugin.items[plugin.selected_index].id);
-  }
-  plugin.items = operations_.host_view_rows ? operations_.host_view_rows(mode)
-                                            : std::vector<plugin::PluginHost::SidebarItem>{};
+  DropItemsOfAnotherView();
+  ReplaceItemsKeepingTheSelectedRow(operations_.host_view_rows ? operations_.host_view_rows(mode)
+                                                               : std::vector<plugin::PluginHost::SidebarItem>{});
   plugin.error.clear();
-  const auto row_with = [&](std::string_view id) {
-    return id.empty() ? plugin.items.end()
-                      : std::find_if(plugin.items.begin(), plugin.items.end(),
-                                     [&](const plugin::PluginHost::SidebarItem& item) { return item.id == id; });
-  };
-  auto selected = row_with(select_row);
-  const bool moved = selected != plugin.items.end();
-  if (!moved) {
-    selected = row_with(kept_row);
-  }
-  plugin.selected_index = selected != plugin.items.end() ? static_cast<std::size_t>(selected - plugin.items.begin())
-                          : plugin.items.empty()         ? 0
-                                                         : std::min(kept_index, plugin.items.size() - 1);
-  if (moved) {
+  if (const std::optional<std::size_t> asked_for = RowWithId(plugin.items, select_row)) {
+    plugin.selected_index = *asked_for;
     RevealSelectedPluginLine();
   }
   RecomputePluginSidebarPlaceholder();

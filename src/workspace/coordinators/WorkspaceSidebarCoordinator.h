@@ -187,6 +187,8 @@ class SidebarCoordinator {
   void ReportGitMessage(NotificationService::Tone tone, std::string message) const;
   SidebarMode ActiveSidebarMode() const;
   void RecomputePluginSidebarPlaceholder();
+  void ReplaceItemsKeepingTheSelectedRow(std::vector<plugin::PluginHost::SidebarItem> items);
+  void DropItemsOfAnotherView();
   void ScrollGitSectionToTop(GitSidebarEntry::Section section);
   struct GitListPlace {
     bool current_view = false;
