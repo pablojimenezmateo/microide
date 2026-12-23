@@ -181,11 +181,14 @@ bool DebugPaneRowIsActionable(const ProjectWorkspaceState& state, DebugPaneMode 
         return false;
       }
       const DebugBreakpointRowView& r = rows[row];
-      if (r.kind == DebugBreakpointRowView::Kind::ExceptionFilter) {
-        return true;
-      }
-      if (r.kind == DebugBreakpointRowView::Kind::Breakpoint) {
-        return !r.path.empty();
+      switch (r.kind) {
+        case DebugBreakpointRowView::Kind::Header:
+          return false;
+        case DebugBreakpointRowView::Kind::Breakpoint:
+          return !r.path.empty();
+        case DebugBreakpointRowView::Kind::ExceptionFilter:
+        case DebugBreakpointRowView::Kind::FunctionBreakpoint:
+          return true;
       }
       return false;
     }
