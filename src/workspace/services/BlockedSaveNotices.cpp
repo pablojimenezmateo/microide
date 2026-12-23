@@ -19,21 +19,12 @@ void BlockedSaveNotices::Publish(const Place& place,
   if (own_row) {
     const project::remote::MirrorStore::Blocked& save = blocked.front();
     shown_.push_back(save.path);
-    const std::string absolute = (place.root / save.path).string();
-    util::InvokeIfSet(operations.notify,
-                      NotificationService::Request{
-                          .tone = NotificationService::Tone::Error,
-                          .key = row_key(save.path),
-                          .message = "Cannot save " + save.path + " on " + place.host + ": " + save.reason +
-                                     place.where,
-                          .sticky = true,
-                          .actions = {
-                              NotificationAction{.label = "Retry", .id = ActionId::RemoteBlockedSave,
-                                                 .args = {absolute, "retry"}},
-                              NotificationAction{.label = "Replace on Host", .id = ActionId::RemoteBlockedSave,
-                                                 .args = {absolute, "replace"}},
-                          },
-                      });
+    util::InvokeIfSet(operations.notify, NotificationService::Request{
+                                             .tone = NotificationService::Tone::Error,
+                                             .key = row_key(save.path),
+                                             .message = BlockedSaveSentence(save.path, place.host, save.reason) + place.where,
+                                             .sticky = true,
+                                             .actions = BlockedSaveActions(place.root / save.path)});
   }
   if (blocked.size() >= 2) {
     util::InvokeIfSet(operations.notify,
@@ -53,6 +44,17 @@ void BlockedSaveNotices::Publish(const Place& place,
   } else {
     util::InvokeIfSet(operations.dismiss, summary_key);
   }
+}
+
+std::string BlockedSaveSentence(std::string_view path, std::string_view host, std::string_view reason) {
+  std::string text = "Cannot save ";
+  text.append(path).append(" on ").append(host).append(": ").append(reason);
+  return text;
+}
+
+std::vector<NotificationAction> BlockedSaveActions(const std::filesystem::path& file) {
+  return {NotificationAction{.label = "Retry", .id = ActionId::RemoteBlockedSave, .args = {file.string(), "retry"}},
+          NotificationAction{.label = "Replace on Host", .id = ActionId::RemoteBlockedSave, .args = {file.string(), "replace"}}};
 }
 
 std::string UnreadableOnHostSentence(std::size_t count, std::string_view host, std::string_view first,

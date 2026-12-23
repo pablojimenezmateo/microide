@@ -82,7 +82,7 @@ When a note changed both here and on the hub, microide SHALL merge the two from 
 - **THEN** `notes` ends with both lines on both machines
 
 ### Requirement: An overlap keeps both versions as two notes
-When both sides changed or removed the same lines differently, or the file is not text, the note SHALL take the hub's version and this machine's version SHALL be saved beside it as `<name> (conflict, <machine>, <day> <month>)`, with a number appended when that name is taken. The conflict copy SHALL sync as an ordinary note, its row SHALL show the attention mark until it is opened, and one notification SHALL name it. Sync SHALL NOT wait for an answer.
+When both sides changed or removed the same lines differently, or the file is not text, the note SHALL take the hub's version and this machine's version SHALL be saved beside it as `<name> (conflict, <machine>, <day> <month>)`, with a number appended when that name is taken. The conflict copy SHALL sync as an ordinary note, its row SHALL show the attention mark until it is opened, and a problem row and the notice SHALL name it. Sync SHALL NOT wait for an answer.
 
 #### Scenario: The same line changed twice
 - **WHEN** machine `laptop` and machine `desk` both rewrite the first line of `plan` offline, `desk` connects first, and `laptop` connects on 17 December
@@ -125,7 +125,7 @@ The first sync of a machine with a hub SHALL delete and overwrite nothing on eit
 - **THEN** both end with `ideas`, `plan`, `todo` and one conflict copy of `todo`, and nothing was deleted
 
 ### Requirement: A mass delete is held
-When one sync would remove from this machine more than a quarter of its notes and at least 20 of them, because they were removed on the hub, the removals SHALL be held, everything else SHALL sync, and one sticky notification SHALL say how many notes would be removed, with `Delete Them` and `Keep Them`. `Delete Them` SHALL apply the removals. `Keep Them` SHALL keep this machine's notes and put them back on the hub.
+When one sync would remove from this machine more than a quarter of its notes and at least 20 of them, because they were removed on the hub, the removals SHALL be held, everything else SHALL sync, and a problem row and a sticky notice SHALL say how many notes would be removed, with `Delete Them` and `Keep Them`. `Delete Them` SHALL apply the removals. `Keep Them` SHALL keep this machine's notes and put them back on the hub.
 
 #### Scenario: Notes removed on the hub
 - **WHEN** another machine, or someone on the host, removes 300 notes from the hub while this machine holds them
@@ -236,6 +236,19 @@ While `notes.sync_host` is set, the Notes place SHALL show one status line: `Syn
 #### Scenario: The hub refuses a save
 - **WHEN** the hub cannot write `plans.md` (its folder there is read-only) and the user saves it
 - **THEN** the save is not counted as waiting: the line adds `1 save refused`, a notice names `plans.md` and the hub's reason with `Retry` and `Replace on Host`, and a `Retry` after the folder is writable pushes it and closes the notice
+
+### Requirement: What needs the user is listed under the status line
+Each thing sync needs the user for SHALL be one row under the status line of the Notes place, which SHALL open and close like a folder while there is one: removals held, each save the hub refused, each unopened conflict copy, the notes the hub cannot read, and news (paths refused from the hub, a failed move to the trash, a sync state set aside, another hub). A row SHALL offer the actions of its problem in its context menu; Enter or a click on it SHALL do only what cannot lose a note (`Open Copy`, `Retry`). A row SHALL go when its problem is solved; news SHALL go when it is dismissed, when sync is turned off, or at a restart.
+
+One notice SHALL speak for all of them: with one problem it is that problem's sentence and actions, with more it is `Notes sync needs you: <n> things` with `Show`. It SHALL appear when a new problem arrives while the rows are not shown, SHALL come back after it was closed when another note or another kind of problem joins, SHALL NOT come back for a lower count or a new wording of what was told, and SHALL close when the rows are opened or no problem is left. `notes-sync-problems` SHALL show the rows, and the control channel's `ui` query SHALL list them.
+
+#### Scenario: Two things at once
+- **WHEN** the hub refuses a save and a note is kept twice while another sidebar place is shown
+- **THEN** one notice says `Notes sync needs you: 2 things`, and its `Show` opens the Notes place with both rows under the status line
+
+#### Scenario: Enter on held removals
+- **WHEN** the user presses Enter on the row that asks whether to remove 300 notes
+- **THEN** nothing is removed; `Delete Them` is in the row's menu
 
 ### Requirement: What the hub sends is untrusted
 Every path, name and content received from the hub SHALL be treated as untrusted. A listing that holds a path that is absolute or leaves the notes folder SHALL be refused whole: nothing of it SHALL be written, sync SHALL stop until the hub sends a listing without one, and the status line SHALL say why. A path that names the hidden sync folder SHALL be refused alone, reported once, and SHALL NOT be written. A damaged sync state SHALL be read up to the damage and the rest treated as never agreed.

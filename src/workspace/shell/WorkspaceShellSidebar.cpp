@@ -346,6 +346,31 @@ std::vector<OpenNoteSnapshot> SnapshotOpenNotes(std::span<const EditorGroup> gro
 
 }
 
+namespace {
+
+NotesSyncRows::Operations NotesSyncRowOperations(std::function<NotesSyncService&()> sync,
+                                                 std::function<void(const NotificationAction& action)> run_action) {
+  return {.line = [sync]() -> std::optional<NotesSyncLine> {
+            std::optional<NotesSyncService::Line> line = sync().StatusLine();
+            if (!line.has_value()) {
+              return std::nullopt;
+            }
+            using Status = plugin::PluginHost::SidebarItem::Status;
+            using State = NotesSyncService::Link::State;
+            const Status status = line->state == State::Synced    ? Status::Done
+                                  : line->state == State::Syncing ? Status::Working
+                                  : line->state == State::Offline ? Status::Idle
+                                                                  : Status::Error;
+            return NotesSyncLine{.text = std::move(line->text), .status = status};
+          },
+          .problems = [sync]() -> const std::vector<NotesSyncProblem>& { return sync().Problems(); },
+          .opened = [sync]() { sync().ProblemRowsOpened(); },
+          .run_action = std::move(run_action),
+          .sync_now = [sync]() { sync().SyncNow(); }};
+}
+
+}
+
 NotesService& WorkspaceShell::MakeNotesService() {
   if (glue_->notes_service != nullptr) {
     return *glue_->notes_service;
@@ -518,20 +543,11 @@ NotesService& WorkspaceShell::MakeNotesService() {
           .write_gate = [this]() -> project::FileWriteGate& { return MakeRemoteHostService().LocalProjectWriteGate(); },
           .sync_wrote = [this](const std::filesystem::path& path) { glue_->notes_sync->Wrote(path); },
           .sync_tree_ops = [this](std::vector<project::FileWriteGate::TreeOp> ops) { glue_->notes_sync->Applied(ops); },
-          .sync_line = [this]() -> std::optional<NotesSyncLine> {
-            const std::optional<NotesSyncService::Line> line = glue_->notes_sync->StatusLine();
-            if (!line.has_value()) {
-              return std::nullopt;
-            }
-            using Status = plugin::PluginHost::SidebarItem::Status;
-            using State = NotesSyncService::Link::State;
-            const Status status = line->state == State::Synced    ? Status::Done
-                                  : line->state == State::Syncing ? Status::Working
-                                  : line->state == State::Offline ? Status::Idle
-                                                                  : Status::Error;
-            return NotesSyncLine{.text = line->text, .status = status};
-          },
-          .sync_now = [this]() { glue_->notes_sync->SyncNow(); },
+          .sync_rows = NotesSyncRowOperations(
+              [this]() -> NotesSyncService& { return *glue_->notes_sync; },
+              [this](const NotificationAction& action) {
+                (void)ActionCoordinator(MakeActionContext()).Execute(action.id, action.args, ActionSource::Shortcut);
+              }),
           .sync_rescan = [this]() { glue_->notes_sync->Rescan(); },
           .sync_expect = [this](std::vector<std::filesystem::path> paths) {
             glue_->notes_sync->ExpectChanges(std::move(paths));

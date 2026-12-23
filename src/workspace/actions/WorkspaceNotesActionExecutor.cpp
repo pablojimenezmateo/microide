@@ -168,6 +168,14 @@ Outcome Open(const ActionCall& call, const std::filesystem::path& note) {
   return Outcome::Handled();
 }
 
+Outcome OpenNamedNoteOrCopy(const ActionCall& call) {
+  const NotesRowTarget row = call.context.NotesTarget();
+  if (call.args.empty() && row.kind == TreeContextTargetKind::NotesSyncCopy) {
+    return Open(call, row.path);
+  }
+  return OnTheNamedNote<Open>(call);
+}
+
 Outcome Snooze(const ActionCall& call, const std::filesystem::path& note) {
   (void)call.context.note_reminders().Snooze(note);
   return Outcome::Handled();
@@ -200,6 +208,35 @@ Outcome SettleHeldDeletes(const ActionCall& call) {
   return Outcome::Handled();
 }
 
+Outcome ShowProblems(const ActionCall& call) {
+  if (!call.context.notes_sync().On()) {
+    return Outcome::Rejected(std::string(kSyncIsOff));
+  }
+  call.context.notes().SyncRows().SetOpen(true);
+  const SidebarViewSpec* view = FindBuiltinSidebarView(SidebarMode::Notes);
+  return Outcome::HandledIf(
+      view != nullptr && call.context.ShowSidebarView(
+                             SidebarViewInfo{.id = view->id, .label = view->label, .mode = view->mode}, {},
+                             std::string(kNotesSyncLineRowId)),
+      "Cannot show the Notes place");
+}
+
+Outcome SettleSave(const ActionCall& call) {
+  const NotesRowTarget row = call.context.NotesTarget();
+  if (row.kind != TreeContextTargetKind::NotesSyncSave || call.args.empty()) {
+    return Outcome::Rejected("Select a refused save in the Notes place first");
+  }
+  NotesSyncService& sync = call.context.notes_sync();
+  return Outcome::HandledIf(sync.SettleBlockedSaves(call.args.size() == 2 ? sync.notes() : row.path, call.args[0] == "replace"),
+                            "That save is no longer refused");
+}
+
+Outcome DismissNews(const ActionCall& call) {
+  const NotesRowTarget row = call.context.NotesTarget();
+  return Outcome::HandledIf(row.kind == TreeContextTargetKind::NotesSyncNews && call.context.notes_sync().DismissNews(row.path),
+                            "Select news of the notes sync in the Notes place first");
+}
+
 constexpr ActionTable<ActionHandler> kHandlers = []() consteval {
   using Prompt = PromptSurfaceState::Action;
   ActionTable<ActionHandler> table;
@@ -215,13 +252,16 @@ constexpr ActionTable<ActionHandler> kHandlers = []() consteval {
   table.Assign(History, {Id::NoteHistory});
   table.Assign(RestoreVersion<NoteVersions::Restore::AsCopy>, {Id::RestoreNoteVersion});
   table.Assign(RestoreVersion<NoteVersions::Restore::Replace>, {Id::ReplaceNoteWithVersion});
-  table.Assign(OnTheNamedNote<Open>, {Id::OpenNote});
+  table.Assign(OpenNamedNoteOrCopy, {Id::OpenNote});
   table.Assign(OnTheNamedNote<Snooze>, {Id::SnoozeNoteReminder});
   table.Assign(OnTheNamedNote<Acknowledge>, {Id::AcknowledgeNoteReminder});
   table.Assign(Sync, {Id::SyncNotes});
   table.Assign(ShowWaiting, {Id::ShowWaitingNotes});
   table.Assign(SettleHeldDeletes<&NotesSyncService::ApproveHeldDeletes>, {Id::ApproveHeldNotes});
   table.Assign(SettleHeldDeletes<&NotesSyncService::KeepHeldDeletes>, {Id::KeepHeldNotes});
+  table.Assign(ShowProblems, {Id::ShowNotesSyncProblems});
+  table.Assign(SettleSave, {Id::SettleNoteSave});
+  table.Assign(DismissNews, {Id::DismissNotesSyncNews});
   return table;
 }();
 

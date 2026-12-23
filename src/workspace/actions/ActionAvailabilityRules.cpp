@@ -611,8 +611,9 @@ consteval void AddNotesRules(RuleTable& table) {
   table.Assign(NoteVersion, {Id::RestoreNoteVersion, Id::ReplaceNoteWithVersion});
   table.Assign(Note, {Id::RemindAboutNote, Id::NoteHistory});
   table.Assign(NoteReminder, {Id::RemoveNoteReminder});
-  table.Assign(Always, {Id::SnoozeNoteReminder, Id::AcknowledgeNoteReminder, Id::ApproveHeldNotes, Id::KeepHeldNotes});
-  table.Assign(NotesHub, {Id::SyncNotes, Id::ShowWaitingNotes});
+  table.Assign(Always, {Id::SnoozeNoteReminder, Id::AcknowledgeNoteReminder, Id::ApproveHeldNotes, Id::KeepHeldNotes,
+                        Id::SettleNoteSave, Id::DismissNotesSyncNews});
+  table.Assign(NotesHub, {Id::SyncNotes, Id::ShowWaitingNotes, Id::ShowNotesSyncProblems});
   table.Assign(NoteOrFolder, {Id::RenameNote, Id::DeleteNote, Id::MoveNote});
 }
 

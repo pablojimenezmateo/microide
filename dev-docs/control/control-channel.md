@@ -344,7 +344,7 @@ and closes the menu without running its action, so a sweep can click every row
 
 Beyond the elements, `ui` carries state no element does. `windowTitle` is the
 title the last prepared frame gave the window (`● file — project — microide`). While `notes.sync_host` is
-set, `notesSync` is `{state: synced|syncing|offline|stopped, text, waiting, reason}`: the Notes place's status line as
+set, `notesSync` is `{state: synced|syncing|offline|stopped, text, waiting, reason, problems: [{row, text}]}`: the Notes place's status line as
 shown and the saves and tree changes not yet on the hub (`offline` with `waiting` 0 is a link that never got
 through; `stopped` is a refusal or an error, and `text` says which). `reason` is the link's own reason, which
 the `offline` line does not show: the session's last error, or the user's Stop Server. While the Settings tab

@@ -36,6 +36,11 @@ enum class TreeContextTargetKind {
   NoteRow,
   NotesFolder,
   NotesBackground,
+  NotesSyncLine,
+  NotesSyncHeld,
+  NotesSyncSave,
+  NotesSyncCopy,
+  NotesSyncNews,
 };
 
 struct MenuItemSpec {

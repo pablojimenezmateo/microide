@@ -23,8 +23,8 @@ SDL_FRect PointerAnchor(const SDL_Event& event) {
                   1.0f);
 }
 
-std::optional<TreeContextTargetKind> NotesMenuTarget(SidebarMode mode, const plugin::PluginHost::SidebarItem& item) {
-  return mode == SidebarMode::Notes ? NotesTargetKindOf(item) : std::nullopt;
+std::optional<NotesRowTarget> NotesMenuTarget(SidebarMode mode, const plugin::PluginHost::SidebarItem& item) {
+  return mode == SidebarMode::Notes ? NotesTargetOfRow(item) : std::nullopt;
 }
 
 KeyboardAfterOpen KeyboardAfterAClick(const SDL_Event& event, bool on_the_selected_row) {
@@ -247,7 +247,7 @@ bool SidebarMouseCoordinator::OpenSelectionContextMenu(const WorkspaceLayout& la
         return false;
       }
       const auto list = operations_.compute_plugin_sidebar_list_layout(layout.sidebar, place.items.size());
-      services_.menus.OpenTreeContextMenu(*target, item.path, RowAnchor(list, static_cast<int>(place.selected_index)));
+      services_.menus.OpenTreeContextMenu(target->kind, target->path, RowAnchor(list, static_cast<int>(place.selected_index)));
       return true;
     }
     case SidebarMode::Tree: {
@@ -458,7 +458,7 @@ bool SidebarMouseCoordinator::HandlePluginButtonDown(const SDL_Event& event,
   } else if (event.button.button == SDL_BUTTON_RIGHT) {
     const auto& item = state_.sidebar.plugin.items[static_cast<std::size_t>(*item_index)];
     if (const auto target = NotesMenuTarget(operations_.active_sidebar_mode(), item)) {
-      services_.menus.OpenTreeContextMenu(*target, item.path, PointerAnchor(event));
+      services_.menus.OpenTreeContextMenu(target->kind, target->path, PointerAnchor(event));
     }
   }
   return true;

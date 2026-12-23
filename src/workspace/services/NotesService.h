@@ -24,6 +24,7 @@
 #include "workspace/notes/NotesPlaceTargets.h"
 #include "workspace/notes/NotesPlaceText.h"
 #include "workspace/notes/NotesSearch.h"
+#include "workspace/notes/NotesSyncRows.h"
 #include "workspace/notes/NoteVersions.h"
 #include "workspace/services/NotificationService.h"
 #include "workspace/state/WorkspaceMenuState.h"
@@ -103,8 +104,7 @@ class NotesService {
     std::function<project::FileWriteGate&()> write_gate;
     std::function<void(const std::filesystem::path& path)> sync_wrote;
     std::function<void(std::vector<project::FileWriteGate::TreeOp> ops)> sync_tree_ops;
-    std::function<std::optional<NotesSyncLine>()> sync_line;
-    std::function<void()> sync_now;
+    NotesSyncRows::Operations sync_rows;
     std::function<void()> sync_rescan;
     std::function<void(std::vector<std::filesystem::path> paths)> sync_expect;
     std::function<void(std::vector<std::filesystem::path> paths)> sync_settle;
@@ -129,6 +129,7 @@ class NotesService {
   [[nodiscard]] const NotesFolderListings& Listings() const { return listings_; }
   [[nodiscard]] NotesSearch& Search() { return search_; }
   [[nodiscard]] const NotesSearch& Search() const { return search_; }
+  [[nodiscard]] NotesSyncRows& SyncRows() { return sync_rows_; }
   [[nodiscard]] NoteVersions& Versions() { return versions_; }
   [[nodiscard]] bool Expanded(std::string_view folder) const;
   void Expand(std::string_view folder);
@@ -163,7 +164,6 @@ class NotesService {
  private:
   [[nodiscard]] bool HasProject() const;
   [[nodiscard]] NotesTreeState* TreeState() const;
-  [[nodiscard]] bool SyncWorks() const;
   void Dispatch(std::function<std::function<void()>()> job);
   bool RefuseWithoutAProject();
   void Changed(std::string_view select_row = {});
@@ -213,6 +213,7 @@ class NotesService {
   Io io_;
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
   std::vector<std::filesystem::path> in_flight_;
+  NotesSyncRows sync_rows_;
   NotesFolderListings listings_;
   NotesSearch search_;
   NoteVersions versions_;

@@ -16,6 +16,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
   list there was no way to make another one beside them. A right click on the
   empty area offers the same; a folder's own menu still creates inside it.
   `notes-new` and `notes-new-folder` take a folder, `/` for the top level.
+- **What notes sync needs from you is listed under its status line.** Held
+  removals, refused saves, conflict copies and the rest are rows of the Notes
+  place, with their actions in the context menu, and stay until they are solved.
+  One notice replaces the separate ones; with several problems it counts them and
+  its `Show`, or `notes-sync-problems`, opens the rows.
 - **Note History keeps your own saves too, by age.** Saving a note keeps the text
   it replaces, at most once every 10 minutes (`notes.history_interval_minutes`),
   with sync on or off; sync keeps every text it replaces. Versions stay 90 days

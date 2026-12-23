@@ -18,7 +18,7 @@ struct NotesRowTarget {
   bool empty_row = false;
 };
 
-[[nodiscard]] std::optional<TreeContextTargetKind> NotesTargetKindOf(const plugin::PluginHost::SidebarItem& row);
+[[nodiscard]] std::optional<NotesRowTarget> NotesTargetOfRow(const plugin::PluginHost::SidebarItem& row);
 [[nodiscard]] NotesRowTarget NotesTargetOf(const SidebarState& sidebar, const TreeContextMenuState& menu);
 [[nodiscard]] std::string NotesFolderForNew(const NotesRowTarget& target);
 [[nodiscard]] bool IsMovableNotesTarget(const NotesRowTarget& target);

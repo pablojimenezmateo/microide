@@ -1351,6 +1351,23 @@ util::JsonValue EditorPaneJson(std::size_t group_index, bool focused, const SDL_
   return util::JsonValue(std::move(entry));
 }
 
+util::JsonValue NotesSyncDetails(const NotesSyncService::Line& line, const std::vector<NotesSyncProblem>& problems) {
+  util::JsonObject sync;
+  sync["state"] = util::JsonValue(std::string(NotesSyncService::StateName(line.state)));
+  sync["text"] = util::JsonValue(line.text);
+  sync["waiting"] = util::JsonValue(static_cast<std::int64_t>(line.waiting));
+  sync["reason"] = util::JsonValue(line.reason);
+  util::JsonArray rows;
+  for (const NotesSyncProblem& problem : problems) {
+    util::JsonObject row;
+    row["row"] = util::JsonValue(NotesSyncProblemRowId(problem));
+    row["text"] = util::JsonValue(problem.message);
+    rows.push_back(util::JsonValue(std::move(row)));
+  }
+  sync["problems"] = util::JsonValue(std::move(rows));
+  return util::JsonValue(std::move(sync));
+}
+
 }
 
 void WorkspaceShell::ControlUiDetails(const WorkspaceLayout& layout, util::JsonObject& root) {
@@ -1362,12 +1379,7 @@ void WorkspaceShell::ControlUiDetails(const WorkspaceLayout& layout, util::JsonO
                       !git_repository_service_.IsRefreshing() && !git_repository_service_.CurrentSummary().stale);
   root["git"] = util::JsonValue(std::move(git));
   if (const std::optional<NotesSyncService::Line> line = glue_->notes_sync->StatusLine()) {
-    util::JsonObject sync;
-    sync["state"] = util::JsonValue(std::string(NotesSyncService::StateName(line->state)));
-    sync["text"] = util::JsonValue(line->text);
-    sync["waiting"] = util::JsonValue(static_cast<std::int64_t>(line->waiting));
-    sync["reason"] = util::JsonValue(line->reason);
-    root["notesSync"] = util::JsonValue(std::move(sync));
+    root["notesSync"] = NotesSyncDetails(*line, glue_->notes_sync->Problems());
   }
   if (RenderViewModelBuilder(context_).ToolTabSurface(layout, TabEntry::Kind::Settings).has_value()) {
     const SettingsOverlayRow* selected = settings_view_service_.SelectedSettingRow();

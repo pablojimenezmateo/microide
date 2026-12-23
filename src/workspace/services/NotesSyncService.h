@@ -17,19 +17,12 @@
 #include "project/FileWriteGate.h"
 #include "project/remote/NotesSyncLink.h"
 #include "util/StringUtil.h"
-#include "workspace/services/BlockedSaveNotices.h"
+#include "workspace/notes/NotesSyncProblems.h"
 #include "workspace/services/NotificationService.h"
 
 namespace microide::workspace {
 
 inline constexpr std::string_view kNotesSyncHostSetting = "notes.sync_host";
-inline constexpr std::string_view kNotesSyncHeldKey = "notes-sync:held";
-inline constexpr std::string_view kNotesSyncTrashKey = "notes-sync:trash";
-inline constexpr std::string_view kNotesSyncSetAsideKey = "notes-sync:set-aside";
-inline constexpr std::string_view kNotesSyncRefusedKey = "notes-sync:refused";
-inline constexpr std::string_view kNotesSyncOtherHubKey = "notes-sync:other-hub";
-inline constexpr std::string_view kNotesSyncUnreadableKey = "notes-sync:unreadable";
-inline constexpr std::string_view kNotesSyncCopyKeyPrefix = "notes-sync:copy:";
 inline constexpr std::string_view kNotesSyncRowId = "notes-sync:status";
 
 struct NotesSyncServiceTestAccess;
@@ -47,6 +40,8 @@ class NotesSyncService {
     std::function<void(std::function<void()> job)> after_pending_writes;
     std::function<void(NotificationService::Request request)> notify;
     std::function<void(std::string_view key)> dismiss;
+    std::function<bool(std::string_view key)> notice_shown;
+    std::function<bool()> problem_rows_shown;
     std::function<void(std::vector<std::filesystem::path> changed, std::vector<std::filesystem::path> removed)> pulled;
     std::function<void()> changed;
   };
@@ -92,6 +87,9 @@ class NotesSyncService {
   }
   [[nodiscard]] const std::filesystem::path& notes() const { return notes_; }
   [[nodiscard]] std::optional<Line> StatusLine() const;
+  [[nodiscard]] const std::vector<NotesSyncProblem>& Problems() const { return problems_; }
+  void ProblemRowsOpened();
+  bool DismissNews(const std::filesystem::path& target);
   [[nodiscard]] static std::string_view StateName(Link::State state);
   [[nodiscard]] static std::string LineText(const Link::Status& status, std::string_view host,
                                            std::string_view synced_at);
@@ -105,24 +103,13 @@ class NotesSyncService {
     std::mutex mutex;
     std::function<void(std::function<void()> on_shell_thread)> post;
   };
-  struct Shown {
-    std::size_t held = 0;
-    std::string trash_error;
-    std::string state_set_aside;
-    std::size_t refused = 0;
-    std::string other_hub_set_aside;
-    std::vector<Link::Blocked> blocked;
-    std::size_t unreadable = 0;
-  };
 
   void Stop();
-  void PublishBlocked(const std::vector<Link::Blocked>& blocked);
   [[nodiscard]] std::string SyncedAtLabel() const;
   [[nodiscard]] Link::Callbacks LinkCallbacks();
   void Refresh();
   void PostRefresh();
-  void Announce(const Link::Status& status);
-  void Show(std::string_view key, NotificationService::Tone tone, std::string message);
+  void FindProblems();
   void KeptTwice(const std::filesystem::path& note, const std::filesystem::path& copy);
 
   Operations operations_;
@@ -136,9 +123,10 @@ class NotesSyncService {
   std::shared_ptr<Link::Departure> previous_gone_;
   Link::Status status_;
   std::optional<std::int64_t> synced_at_;
-  std::set<std::filesystem::path> unseen_copies_;
-  Shown shown_;
-  BlockedSaveNotices blocked_notices_;
+  UnseenNoteCopies unseen_copies_;
+  std::vector<NotesSyncProblem> problems_;
+  std::vector<NotesSyncProblem> dismissed_news_;
+  NotesSyncNotice notice_;
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
   std::shared_ptr<Relay> relay_ = std::make_shared<Relay>();
   std::shared_ptr<std::atomic<bool>> refresh_posted_ = std::make_shared<std::atomic<bool>>(false);

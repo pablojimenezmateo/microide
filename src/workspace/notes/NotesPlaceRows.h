@@ -14,15 +14,9 @@
 namespace microide::workspace {
 
 inline constexpr std::string_view kNotesRootEmptyRowId = "notes:empty";
-inline constexpr std::string_view kNotesSyncLineRowId = "notes:sync";
 inline constexpr std::string_view kNotesFolderRowIdPrefix = "notes-folder:";
 
 [[nodiscard]] std::string NotesFolderRowId(std::string_view folder);
-
-struct NotesSyncLine {
-  std::string text;
-  plugin::PluginHost::SidebarItem::Status status = plugin::PluginHost::SidebarItem::Status::None;
-};
 
 struct NoteReminderMark {
   plugin::PluginHost::SidebarItem::Mark mark = plugin::PluginHost::SidebarItem::Mark::None;
