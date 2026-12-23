@@ -27,4 +27,8 @@ std::optional<std::filesystem::path> ResolveInTree(const std::filesystem::path& 
                                                    const std::filesystem::path& folder,
                                                    const std::filesystem::path& tree);
 
+std::optional<std::filesystem::path> ResolveMarkdownImagePath(std::string_view destination,
+                                                              const std::filesystem::path& document,
+                                                              const std::filesystem::path& tree);
+
 }

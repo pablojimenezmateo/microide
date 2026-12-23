@@ -34,6 +34,8 @@ std::string SafeMachineName(std::string_view machine) {
   return name.empty() ? std::string("this machine") : name;
 }
 
+}
+
 std::chrono::year_month_day LocalToday() {
   const std::time_t now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
   std::tm local{};
@@ -41,8 +43,6 @@ std::chrono::year_month_day LocalToday() {
   return std::chrono::year_month_day{std::chrono::year{local.tm_year + 1900},
                                      std::chrono::month{static_cast<unsigned>(local.tm_mon + 1)},
                                      std::chrono::day{static_cast<unsigned>(local.tm_mday)}};
-}
-
 }
 
 std::optional<std::string> MergeNoteTexts(const std::string& base, const std::string& local,
@@ -138,7 +138,8 @@ std::optional<std::string> HubRefusal(const remote::NamedRoot& hub, std::string_
   return std::nullopt;
 }
 
-remote::MirrorSyncEngine::Options NotesSyncOptions(std::string machine, std::filesystem::path notes_root) {
+remote::MirrorSyncEngine::Options NotesSyncOptions(std::string machine, std::filesystem::path notes_root,
+                                                   std::filesystem::path trash) {
   remote::MirrorSyncEngine::Options options;
   options.mass_delete_min_rows = kNotesMassDeleteMinRows;
   options.mass_delete_fraction = kNotesMassDeleteFraction;
@@ -147,6 +148,7 @@ remote::MirrorSyncEngine::Options NotesSyncOptions(std::string machine, std::fil
     return ConflictCopyName(path, machine, LocalToday(), attempt);
   };
   options.policy.trash_pulled_delete = [](std::string_view path) { return !IsInDotFolder(path); };
+  options.policy.trash = std::move(trash);
   options.policy.follow_host_renames = true;
   options.policy.unreadable_state_relinks = true;
   options.policy.before_replace = [root = std::move(notes_root)](std::string_view path,

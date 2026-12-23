@@ -15,6 +15,10 @@ class AppState : ViewModel() {
         private set
     private val terminals = HashMap<Screen, RetainedTerminal>()
     val links = HostLinks()
+    val notes = NotesPlace()
+
+    var shared: Shared? = null
+        private set
 
     val screen: Screen get() = stack.last()
     val canGoBack: Boolean get() = stack.size > 1
@@ -24,6 +28,18 @@ class AppState : ViewModel() {
     fun back() {
         if (canGoBack) moveTo(stack.dropLast(1))
     }
+
+    fun share(incoming: Shared) {
+        shared = incoming
+        moveTo(stack.filter { it != Screen.ShareTo } + Screen.ShareTo)
+    }
+
+    fun sharedInto(note: String) {
+        shared = null
+        replace(Screen.Note(note))
+    }
+
+    fun leave(path: String) = moveTo(stack.filterNot { it.isWithinNotes(path) })
 
     fun home() = moveTo(listOf(Screen.Hosts))
 
@@ -55,6 +71,7 @@ class AppState : ViewModel() {
 
     override fun onCleared() {
         links.closeAll()
+        notes.shutDown()
         terminals.values.forEach { TerminalNative.close(it.handle) }
         terminals.clear()
     }

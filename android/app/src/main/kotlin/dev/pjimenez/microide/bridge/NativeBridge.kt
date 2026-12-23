@@ -50,4 +50,50 @@ object NativeBridge {
     @JvmStatic external fun linkFolders(handle: Long): String
 
     @JvmStatic external fun keyCheck(hostsPath: String, keysDir: String, id: String, kind: String, key: SecretKey): String
+
+    @JvmStatic external fun notesOpen(filesDir: String, deviceName: String, handle: LongArray): String
+
+    @JvmStatic external fun notesLink(handle: Long, hostsPath: String, keysDir: String, key: SecretKey): String
+
+    @JvmStatic external fun notesClose(handle: Long)
+
+    @JvmStatic external fun notesWakeFd(handle: Long): Int
+
+    @JvmStatic external fun notesStatus(handle: Long): String
+
+    @JvmStatic external fun notesSync(handle: Long)
+
+    @JvmStatic external fun notesKeepHeldDeletes(handle: Long)
+
+    @JvmStatic external fun notesApproveHeldDeletes(handle: Long)
+
+    @JvmStatic external fun notesList(handle: Long, folder: String): String
+
+    @JvmStatic external fun notesFolders(handle: Long): String
+
+    @JvmStatic external fun notesFind(handle: Long, query: String): String
+
+    @JvmStatic external fun notesCreate(handle: Long, folder: String, name: String): String
+
+    @JvmStatic external fun notesCreateFolder(handle: Long, parent: String, name: String): String
+
+    @JvmStatic external fun notesRename(handle: Long, path: String, newName: String): String
+
+    @JvmStatic external fun notesMove(handle: Long, path: String, destination: String): String
+
+    @JvmStatic external fun notesDelete(handle: Long, path: String): String
+
+    @JvmStatic external fun notesDeleted(handle: Long): String
+
+    @JvmStatic external fun notesRestore(handle: Long, id: String): String
+
+    @JvmStatic external fun notesRead(handle: Long, path: String): String
+
+    @JvmStatic external fun notesAttach(handle: Long, note: String, source: String, name: String): String
+
+    @JvmStatic external fun notesAppend(handle: Long, path: String, text: String): String
+
+    @JvmStatic external fun notesSave(handle: Long, path: String, base: String, text: String): String
+
+    @JvmStatic external fun notesToggleTask(handle: Long, path: String, line: Int, shown: String): String
 }

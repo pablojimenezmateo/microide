@@ -296,6 +296,124 @@ def host_flows(device, sshd):
     device.tap("Back")
 
 
+def toggle_notes_hub(device):
+    device.tap("qa")
+    device.tap("Edit")
+    device.tap_below("Notes hub")
+    device.tap_below("Save")
+    device.wait("Edit")
+    device.tap("Back")
+    device.wait("Hosts")
+
+
+def wait_for_file(path, text, timeout=30):
+    deadline = time.monotonic() + timeout
+    while not path.exists() or path.read_text() != text:
+        if time.monotonic() > deadline:
+            raise Failure(f"{path} does not hold {text!r}")
+        time.sleep(0.2)
+
+
+def wait_until_gone(path, timeout=30):
+    deadline = time.monotonic() + timeout
+    while path.exists():
+        if time.monotonic() > deadline:
+            raise Failure(f"{path.name} is still on the hub after {timeout} s")
+        time.sleep(0.2)
+
+
+def notes_list_flows(device, hub):
+    log("notes: the list, a new note, rename, move, delete")
+    device.tap("New note")
+    device.fill(1, "draft")
+    device.tap("Create")
+    device.wait("draft")
+    wait_for_file(hub / "draft.md", "")
+
+    device.tap("draft")
+    device.tap("Manage")
+    device.tap("Rename")
+    device.fill(0, "idea")
+    device.tap("Rename")
+    device.tap("idea")
+    device.tap("Manage")
+    device.tap("Move")
+    device.tap("Work")
+    wait_for_file(hub / "Work/idea.md", "")
+
+    device.tap("Work")
+    device.tap("idea")
+    device.tap("Manage")
+    device.tap("Delete")
+    device.wait("plan")
+    wait_until_gone(hub / "Work/idea.md")
+    kept = device.shell(f"run-as {PACKAGE} ls files/recently-deleted/files")
+    if "idea.md" not in kept:
+        raise Failure(f"the deleted note is not in Recently deleted: {kept!r}")
+
+    log("notes: a deleted note is restored")
+    device.tap("Back")
+    device.tap("Deleted")
+    device.tap("Restore")
+    device.wait("Nothing was deleted in the last 30 days.")
+    wait_for_file(hub / "Work/idea.md", "")
+    device.tap("Back")
+    device.tap("Work")
+
+    log("notes: a task ticked on the phone reaches the hub")
+    (hub / "Work/list.md").write_text("- [ ] milk\n")
+    device.tap("list", timeout=60)
+    device.tap("milk")
+    wait_for_file(hub / "Work/list.md", "- [x] milk\n")
+
+    log("notes: an edit is saved while typing stops, and on leaving")
+    device.tap("Edit")
+    device.fill(0, "bread")
+    wait_for_file(hub / "Work/list.md", "bread")
+    device.tap("Back")
+    device.wait("bread")
+    device.tap("Back")
+    device.tap("Back")
+
+    log("notes: text shared from another app lands in the quick note")
+    device.shell(f"am start -W -n {PACKAGE}/.MainActivity -a android.intent.action.SEND -t text/plain"
+                 " --es android.intent.extra.TEXT shared-words")
+    device.tap("Add to the quick note")
+    device.wait("shared-words")
+    wait_for_file(hub / "notes.md", "shared-words\n")
+    device.tap("Back")
+
+
+def notes_flows(device, sshd):
+    log("notes: sync with the hub")
+    work = sshd.home / ".local/share/microide/notes/Work"
+    folder = sshd.home
+    for part in work.relative_to(sshd.home).parts:
+        folder = folder / part
+        folder.mkdir(mode=0o700, exist_ok=True)
+    (work / "plan.md").write_text("from the hub\n")
+    toggle_notes_hub(device)
+    device.tap("Notes")
+    device.tap("Synced with qa.", timeout=60)
+    held = device.shell(f"run-as {PACKAGE} cat files/notes/Work/plan.md")
+    if held.strip() != "from the hub":
+        raise Failure(f"the phone's copy of the hub's note is {held!r}")
+
+    log("notes: a note made on the phone reaches the hub")
+    device.shell(f"run-as {PACKAGE} sh -c 'echo from the phone > files/notes/phone.md'")
+    device.tap("Sync now")
+    wait_for_file(work.parent / "phone.md", "from the phone\n")
+    device.tap("Back")
+    notes_list_flows(device, work.parent)
+    device.tap("Back")
+
+    log("notes: no hub")
+    toggle_notes_hub(device)
+    device.tap("Notes")
+    device.wait("Not syncing: No host is the notes hub.")
+    device.tap("Back")
+
+
 def disconnect_hung_attempt(device, hung, flow):
     hung.pause()
     device.tap("Connect")
@@ -499,6 +617,9 @@ def main():
         make_keys(device)
         host_flows(device, sshd)
         window_flows(device)
+        device.tap("Back")
+        notes_flows(device, sshd)
+        device.tap("qa")
         connection_flows(device, sshd)
         jump_flows(device, sshd, jump)
         log("all flows passed")

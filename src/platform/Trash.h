@@ -1,7 +1,9 @@
 #pragma once
 
+#include <chrono>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace microide::platform {
 
@@ -11,8 +13,18 @@ struct TrashOperationResult {
   std::string error_message;
 };
 
+std::filesystem::path SystemTrashFolder();
 TrashOperationResult MovePathToTrash(const std::filesystem::path& path);
-TrashOperationResult MovePathToTrashAs(const std::filesystem::path& path, const std::filesystem::path& deleted_from);
+TrashOperationResult MovePathToTrashFolder(const std::filesystem::path& trash, const std::filesystem::path& path,
+                                           const std::filesystem::path& deleted_from);
+struct TrashedPath {
+  std::filesystem::path trashed;
+  std::filesystem::path deleted_from;
+  std::chrono::system_clock::time_point deleted_at;
+};
+std::vector<TrashedPath> ListTrashFolder(const std::filesystem::path& trash);
+[[nodiscard]] TrashOperationResult RestoreFromTrash(const TrashedPath& item, const std::filesystem::path& destination);
+void RemoveTrashedBefore(const std::filesystem::path& trash, std::chrono::system_clock::time_point cutoff);
 void ForgetTrashInfo(const std::filesystem::path& trashed_path);
 
 }

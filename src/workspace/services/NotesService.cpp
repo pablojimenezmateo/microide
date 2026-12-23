@@ -8,6 +8,7 @@
 #include <span>
 #include <utility>
 
+#include "project/NoteChanges.h"
 #include "project/NoteHistory.h"
 #include "util/InvokeIfSet.h"
 #include "util/Parse.h"
@@ -26,12 +27,6 @@ using TreeOp = project::FileWriteGate::TreeOp;
 namespace {
 
 constexpr std::string_view kNoDataDirectory = "Notes need a data directory: set XDG_DATA_HOME or HOME";
-
-void CarryHistory(const std::filesystem::path& root, const std::filesystem::path& from,
-                  const std::filesystem::path& to) {
-  (void)notes::MoveHistory(root, from.lexically_relative(root).generic_string(),
-                           to.lexically_relative(root).generic_string());
-}
 
 std::string NoteNameOf(const std::filesystem::path& note) { return note.stem().string(); }
 
@@ -384,18 +379,10 @@ NotesService::SyncSettle::SyncSettle(const NotesService& service, std::vector<st
 NotesService::SyncSettle::~SyncSettle() { util::InvokeIfSet(service_.operations_.sync_settle, std::move(paths_)); }
 
 void NotesService::SyncMovedNote(const notes::NoteMove& moved) const {
-  std::vector<TreeOp> ops{TreeOp{.kind = TreeOp::Kind::Rename, .path = moved.from, .new_path = moved.to}};
-  const std::filesystem::path source = notes::AttachmentsFolder(moved.from.parent_path());
-  for (const std::string& removed : moved.removed_from_source) {
-    ops.push_back(TreeOp{.kind = TreeOp::Kind::Delete, .path = source / removed});
-  }
-  SyncTreeOps(std::move(ops));
-  const std::filesystem::path target = notes::AttachmentsFolder(moved.to.parent_path());
-  for (const std::string& copied : moved.copied_attachments) {
-    SyncWrote(target / copied);
-  }
-  if (moved.rewrote_note) {
-    SyncWrote(moved.to);
+  notes::SyncedChanges changes = notes::ChangesOf(moved);
+  SyncTreeOps(std::move(changes.ops));
+  for (const std::filesystem::path& written : changes.written) {
+    SyncWrote(written);
   }
 }
 
@@ -427,7 +414,7 @@ NotesService::NameRefusal NotesService::Rename(const std::filesystem::path& path
       std::error_code error;
       const bool renamed = rename(path, target, &error);
       if (renamed) {
-        CarryHistory(root, path, target);
+        notes::CarryHistory(root, path, target);
       }
       return [this, renamed, error, path, target, folder, old_name, name]() {
         const SyncSettle settle(*this, {path, target});
@@ -478,7 +465,7 @@ NotesService::NameRefusal NotesService::Rename(const std::filesystem::path& path
     std::error_code error;
     const bool renamed = rename(from, to, &error);
     if (renamed) {
-      CarryHistory(root, from, to);
+      notes::CarryHistory(root, from, to);
     }
     return [this, renamed, error, from, to, parent, folder, renamed_folder, old_name, name]() {
       const SyncSettle settle(*this, {from, to});
@@ -561,39 +548,27 @@ void NotesService::DeleteNote(const std::filesystem::path& note) {
     }
     const std::vector<std::string> orphans =
         orphans_of && !unwritten.has_value() ? orphans_of(folder_path, note, texts) : std::vector<std::string>{};
-    platform::TrashOperationResult result =
-        unwritten.has_value() ? platform::TrashOperationResult{.ok = false, .error_message = *unwritten} : trash(note);
-    std::vector<std::string> kept;
-    std::vector<TreeOp> trashed;
-    if (result.ok) {
-      trashed.push_back(TreeOp{.kind = TreeOp::Kind::Trash, .path = note});
-      const std::filesystem::path attachments = notes::AttachmentsFolder(folder_path);
-      for (const std::string& orphan : orphans) {
-        if (trash(attachments / orphan).ok) {
-          trashed.push_back(TreeOp{.kind = TreeOp::Kind::Trash, .path = attachments / orphan});
-        } else {
-          kept.push_back(orphan);
-        }
-      }
-    }
-    return [this, result = std::move(result), note, folder, kept = std::move(kept), trashed = std::move(trashed),
-            unsaved = std::move(unsaved), folder_path]() mutable {
+    notes::TrashedNote trashed =
+        unwritten.has_value()
+            ? notes::TrashedNote{.result = {.ok = false, .resulting_path = {}, .error_message = *unwritten}}
+            : notes::TrashNoteWithAttachments(note, orphans, trash);
+    return [this, trashed = std::move(trashed), note, folder, unsaved = std::move(unsaved), folder_path]() mutable {
       const SyncSettle settle(*this, {note, notes::AttachmentsFolder(folder_path)});
       std::erase(in_flight_, note);
       const std::string name = NoteNameOf(note);
-      if (!result.ok) {
+      if (!trashed.result.ok) {
         Land(unsaved);
         Notify(NotificationService::Tone::Error,
-               "Could not move the note " + QuotedNoteName(name) + " to the trash: " + result.error_message);
+               "Could not move the note " + QuotedNoteName(name) + " to the trash: " + trashed.result.error_message);
         return;
       }
-      SyncTreeOps(std::move(trashed));
-      if (kept.empty()) {
+      SyncTreeOps(std::move(trashed.ops));
+      if (trashed.kept_attachments.empty()) {
         Notify(NotificationService::Tone::Info, "Moved " + QuotedNoteName(name) + " to the trash");
       } else {
         Notify(NotificationService::Tone::Warning,
-               "Could not move the attachment " + QuotedNoteName(kept.front()) + " of the note " + QuotedNoteName(name) +
-                   " to the trash");
+               "Could not move the attachment " + QuotedNoteName(trashed.kept_attachments.front()) + " of the note " +
+                   QuotedNoteName(name) + " to the trash");
       }
       if (FolderListing* const listed_here = listings_.Edit(folder)) {
         std::erase_if(listed_here->notes, [&name](const NoteEntry& entry) { return entry.name == name; });
@@ -711,7 +686,7 @@ void NotesService::MoveNote(const std::filesystem::path& note, std::string desti
     notes::NoteMoveResult result =
         move ? move(note, destination_path, texts) : notes::NoteMoveResult{.error = std::make_error_code(std::errc::io_error)};
     if (result.moved.has_value()) {
-      CarryHistory(root, result.moved->from, result.moved->to);
+      notes::CarryHistory(root, result.moved->from, result.moved->to);
     }
     return [this, result = std::move(result), note, source, destination, name, touched]() {
       const SyncSettle settle(*this, touched);
@@ -787,7 +762,7 @@ void NotesService::MoveFolder(const std::filesystem::path& folder_path, std::str
     std::error_code error;
     const bool moved = rename(from, to, &error);
     if (moved) {
-      CarryHistory(root, from, to);
+      notes::CarryHistory(root, from, to);
     }
     return [this, moved, error, from, to, folder, parent, destination, moved_folder, name]() {
       const SyncSettle settle(*this, {from, to});

@@ -103,7 +103,7 @@ void RunNotesSyncRuleFixtures() {
             "    std::lock_guard lock(mutex_);\n"
             "    refusal_ = reason;\n"
             "  }\n"
-            "  session_->Disconnect(std::move(reason));\n"
+            "  hub_->Disconnect();\n"
             "}\n");
   Expect(CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork(root).violations.empty() &&
              CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork(root).missing_targets.empty(),
@@ -115,11 +115,12 @@ void RunNotesSyncRuleFixtures() {
             "  if (const std::shared_ptr<Engine> engine = engine_) {\n"
             "    engine->engine->Flush();\n"
             "  }\n"
-            "  session_->Disconnect(std::move(reason));\n"
+            "  hub_ = config_.connect_hub(Listener());\n"
+            "  hub_->Disconnect();\n"
             "}\n");
-  Expect(CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork(root).violations.size() == 2,
-         "an engine flush and a session call under the mutex must both be flagged");
-  WriteFile(link, "void L::Refuse() { session_->Disconnect(); }\n");
+  Expect(CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork(root).violations.size() == 3,
+         "an engine flush, making the hub connection and a call on it under the mutex must each be flagged");
+  WriteFile(link, "void L::Refuse() { hub_->Disconnect(); }\n");
   Expect(!CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork(root).missing_targets.empty(),
          "a link that no longer locks must report a missing target");
 

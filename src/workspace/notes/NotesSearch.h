@@ -13,6 +13,7 @@
 
 #include "project/FileReadService.h"
 #include "project/FileWriteService.h"
+#include "project/NoteChanges.h"
 #include "project/NotesLibrary.h"
 #include "workspace/notes/NotesFolderListings.h"
 
@@ -44,12 +45,7 @@ class NotesSearch {
     std::function<void()> changed;
   };
 
-  struct Match {
-    std::string folder;
-    std::string name;
-    std::filesystem::file_time_type modified;
-    std::optional<std::string> line;
-  };
+  using Match = project::notes::TreeMatch;
   struct TreeEntry {
     bool folder = false;
     std::string path;

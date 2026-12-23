@@ -161,7 +161,7 @@ MirrorSyncEngine::MirrorSyncEngine(RemoteWorkspace& workspace, MirrorStore& stor
     std::error_code ignored;
     if (options_.policy.trash_pulled_delete) {
       for (const auto& left : std::filesystem::directory_iterator(SetAsideDirectory(), ignored)) {
-        (void)platform::MovePathToTrash(left.path());
+        (void)platform::MovePathToTrashFolder(options_.policy.trash, left.path(), left.path());
       }
     }
     std::filesystem::remove_all(SetAsideDirectory(), ignored);
@@ -2335,7 +2335,7 @@ void MirrorSyncEngine::DeleteNow(const std::vector<std::string>& paths, bool und
         }
         result = DeleteTreeEntry(store_.tree(), path, expect);
       } else if (result.ok() && moved && trash) {
-        const platform::TrashOperationResult trashed = platform::MovePathToTrashAs(aside, store_.tree() / path);
+        const auto trashed = platform::MovePathToTrashFolder(options_.policy.trash, aside, store_.tree() / path);
         if (!trashed.ok) {
           const bool back = RestoreTreeEntry(store_.tree(), path, aside).ok();
           NoteTrashFailure("cannot move " + path + " to the trash: " + trashed.error_message +

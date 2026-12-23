@@ -34,7 +34,7 @@ data class KeyCheck(
 
 class BridgeError(message: String) : Exception(message)
 
-class Bridge(filesDir: File, noBackupDir: File) {
+class Bridge(private val filesDir: File, noBackupDir: File) {
     private val hostsPath = File(filesDir, "hosts").path
     private val keysDir = File(noBackupDir, "keys").path
 
@@ -77,6 +77,16 @@ class Bridge(filesDir: File, noBackupDir: File) {
         val handle = LongArray(1)
         answer(NativeBridge.linkOpen(hostsPath, keysDir, id, keystore.key, handle))
         return HostLink(handle[0])
+    }
+
+    fun openNotes(deviceName: String): Notes {
+        val handle = LongArray(1)
+        answer(NativeBridge.notesOpen(filesDir.path, deviceName, handle))
+        return Notes(handle[0])
+    }
+
+    fun linkNotes(notes: Notes, keystore: NamedKey) {
+        answer(NativeBridge.notesLink(notes.handle, hostsPath, keysDir, keystore.key))
     }
 
     fun checkKey(id: String, kind: KeyKind, keystore: NamedKey): KeyCheck =

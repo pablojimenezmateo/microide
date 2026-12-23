@@ -1,43 +1,18 @@
 #include <jni.h>
 
 #include <cstdint>
-#include <span>
 #include <string>
 #include <vector>
 
+#include "mobile/JniText.h"
 #include "mobile/MobileBridge.h"
-#include "mobile/Utf16.h"
-#include "util/StringUtil.h"
 
 namespace {
 
+using microide::mobile::JavaString;
+using microide::mobile::Utf8;
+
 MiTerminal* Handle(jlong handle) { return reinterpret_cast<MiTerminal*>(static_cast<std::intptr_t>(handle)); }
-
-std::string Utf8(JNIEnv* env, jstring text) {
-  if (text == nullptr) {
-    return {};
-  }
-  std::vector<jchar> units(static_cast<std::size_t>(env->GetStringLength(text)));
-  env->GetStringRegion(text, 0, static_cast<jsize>(units.size()), units.data());
-  std::string out;
-  out.reserve(units.size());
-  for (std::size_t index = 0; index < units.size();) {
-    microide::util::AppendUtf8(out, microide::mobile::DecodeUtf16(std::span<const jchar>(units), index));
-  }
-  return out;
-}
-
-jstring JavaString(JNIEnv* env, char* utf8) {
-  std::vector<jchar> units;
-  if (utf8 != nullptr) {
-    microide::mobile::ForEachCodepoint(utf8, [&](char32_t codepoint) {
-      jchar encoded[2];
-      units.insert(units.end(), encoded, encoded + microide::mobile::EncodeUtf16(codepoint, encoded));
-    });
-  }
-  mi_free(utf8);
-  return env->NewString(units.data(), static_cast<jsize>(units.size()));
-}
 
 }
 

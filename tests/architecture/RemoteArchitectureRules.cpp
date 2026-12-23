@@ -142,8 +142,8 @@ RuleResult CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork(const std::filesyst
   }
   const std::string text = ReadRuleTarget(result, link);
   const std::vector<std::pair<std::size_t, std::size_t>> held = MutexScopes(text, BuildCodeMask(text));
-  static constexpr std::array<std::string_view, 11> kBlocking = {
-      "session_->",   "engine->engine->", "workspace_->",   "std::filesystem::", "MirrorStore",   "HubRecord(",
+  static constexpr std::array<std::string_view, 12> kBlocking = {
+      "hub_->",      "connect_hub(",   "engine->engine->", "workspace_->",   "std::filesystem::", "MirrorStore",   "HubRecord(",
       "callbacks_.",  "Changed()",        "worker_.",       "job()",             "PushWaiting(",
   };
   for (const std::string_view blocking : kBlocking) {
@@ -178,8 +178,9 @@ RuleResult CheckNotesSyncServiceReachesSyncOnlyThroughItsLink(const std::filesys
     }
     const std::string text = ReadRuleTarget(result, service);
     calls_the_link = calls_the_link || !FindCodeLiteralOccurrences(text, "link_->").empty();
-    static constexpr std::array<std::string_view, 6> kReaches = {
+    static constexpr std::array<std::string_view, 7> kReaches = {
         "WorkspaceShell", "MirrorSyncEngine", "MirrorStore", "RemoteWorkspace", "RemoteHostSession", "Flush",
+        "NotesHubConnection",
     };
     for (const std::string_view reach : kReaches) {
       for (const std::size_t at : FindCodeLiteralOccurrences(text, reach)) {

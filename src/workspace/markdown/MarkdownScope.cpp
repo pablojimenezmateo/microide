@@ -43,4 +43,14 @@ std::optional<std::filesystem::path> ResolveInTree(const std::filesystem::path& 
   return path;
 }
 
+std::optional<std::filesystem::path> ResolveMarkdownImagePath(std::string_view destination,
+                                                              const std::filesystem::path& document,
+                                                              const std::filesystem::path& tree) {
+  destination = destination.substr(0, destination.find_first_of("?#"));
+  if (destination.empty() || HasUriScheme(destination)) {
+    return std::nullopt;
+  }
+  return ResolveInTree(std::filesystem::path(std::string(destination)), document.parent_path(), tree);
+}
+
 }
