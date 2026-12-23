@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Breakpoints restored from a record that names a line or a file twice no longer
+  double up or go missing.
+
 - A plugin hook can edit an open file other than the active one, as documented.
 
 - `ctx.editor.apply_edits` refuses a list with an unusable edit instead of

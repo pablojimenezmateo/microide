@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <utility>
 
 #include "editor/EditTypes.h"
@@ -11,6 +12,14 @@
 namespace microide::editor {
 
 namespace {
+
+void KeepOneBreakpointPerLine(std::vector<Breakpoint>& breakpoints) {
+  std::stable_sort(breakpoints.begin(), breakpoints.end(),
+                   [](const Breakpoint& a, const Breakpoint& b) { return a.line < b.line; });
+  breakpoints.erase(std::unique(breakpoints.begin(), breakpoints.end(),
+                                [](const Breakpoint& a, const Breakpoint& b) { return a.line == b.line; }),
+                    breakpoints.end());
+}
 
 template <typename NextLine>
 bool MoveLines(std::vector<Breakpoint>& breakpoints, const NextLine& next_line) {
@@ -23,11 +32,7 @@ bool MoveLines(std::vector<Breakpoint>& breakpoints, const NextLine& next_line) 
   if (!changed) {
     return false;
   }
-  std::stable_sort(breakpoints.begin(), breakpoints.end(),
-                   [](const Breakpoint& a, const Breakpoint& b) { return a.line < b.line; });
-  breakpoints.erase(std::unique(breakpoints.begin(), breakpoints.end(),
-                                [](const Breakpoint& a, const Breakpoint& b) { return a.line == b.line; }),
-                    breakpoints.end());
+  KeepOneBreakpointPerLine(breakpoints);
   return true;
 }
 
@@ -437,19 +442,20 @@ std::vector<std::filesystem::path> BreakpointStore::RetargetPathPrefix(
 void BreakpointStore::ReplaceAll(std::vector<FileBreakpoints> files) {
   by_path_.clear();
   for (auto& file : files) {
-    const std::filesystem::path normalized = file.path.lexically_normal();
-    const std::string key = PathKey(normalized);
-    if (key.empty() || file.breakpoints.empty()) {
+    if (file.breakpoints.empty()) {
       continue;
     }
-    std::sort(file.breakpoints.begin(), file.breakpoints.end(),
-              [](const Breakpoint& lhs, const Breakpoint& rhs) { return lhs.line < rhs.line; });
+    std::vector<Breakpoint>* const breakpoints = EnsureFileEntry(file.path, nullptr);
+    if (breakpoints == nullptr) {
+      continue;
+    }
     for (Breakpoint& bp : file.breakpoints) {
       bp.verified = false;
       bp.adapter_id = 0;
       bp.verify_message.clear();
     }
-    by_path_[key] = FileBreakpoints{.path = normalized, .breakpoints = std::move(file.breakpoints)};
+    std::ranges::move(file.breakpoints, std::back_inserter(*breakpoints));
+    KeepOneBreakpointPerLine(*breakpoints);
   }
   revision_.Bump();
 }

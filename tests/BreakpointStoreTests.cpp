@@ -224,6 +224,20 @@ void TestBreakpointStoreReplaceAllResetsTransientState() {
          "ReplaceAll should drop persisted transient verification state");
 }
 
+void TestReplaceAllKeepsOneBreakpointPerLineOfEveryEntry() {
+  BreakpointStore store;
+  store.ReplaceAll({
+      {.path = "/tmp/x.py", .breakpoints = {Breakpoint{.line = 7}, Breakpoint{.line = 2}, Breakpoint{.line = 7}}},
+      {.path = "/tmp/dir/../x.py", .breakpoints = {Breakpoint{.line = 4}}},
+  });
+  const auto* breakpoints = store.FindByPath("/tmp/x.py");
+  Expect(breakpoints != nullptr && breakpoints->size() == 3 && (*breakpoints)[0].line == 2 &&
+             (*breakpoints)[1].line == 4 && (*breakpoints)[2].line == 7,
+         "two entries of one file join, and a line holds one breakpoint");
+  Expect(!store.Toggle("/tmp/x.py", 7) && !store.HasBreakpoint("/tmp/x.py", 7),
+         "so one toggle removes it");
+}
+
 void TestBreakpointStoreRevisionBumps() {
   BreakpointStore store;
   const std::uint64_t before = store.revision();
@@ -372,6 +386,8 @@ void RegisterBreakpointStoreTests(std::vector<TestCase>& tests) {
   AddTest(tests, "BreakpointStore/ToggleEnabled", TestBreakpointStoreToggleEnabled);
   AddTest(tests, "BreakpointStore/ReplaceAllResetsTransientState",
           TestBreakpointStoreReplaceAllResetsTransientState);
+  AddTest(tests, "BreakpointStore/ReplaceAllKeepsOneBreakpointPerLineOfEveryEntry",
+          TestReplaceAllKeepsOneBreakpointPerLineOfEveryEntry);
   AddTest(tests, "BreakpointStore/RevisionBumps", TestBreakpointStoreRevisionBumps);
 }
 
