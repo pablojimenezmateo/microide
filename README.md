@@ -118,8 +118,11 @@ for what is actually measured, and what is not.
   copy (`plan (conflict, laptop, 19 Dec).md`) beside the hub's version and says so. A note
   deleted on one machine goes to the others' trash; when the hub removes 20 or more notes, and
   more than a quarter of them, at once you are asked first. `Note History…` (`notes-history`)
-  opens any of the 16 versions sync last replaced, read-only, beside the note, with `Restore as a
-  Copy` and `Replace With This Version` (which keeps the note's current text as a version first). The hub is no
+  opens any earlier version of the note, read-only, beside it, with `Restore as a Copy` and `Replace
+  With This Version` (which keeps the note's current text as a version first). With or without sync, a
+  save keeps the text it replaces when the last version is 10 minutes old
+  (`notes.history_interval_minutes`), and sync keeps every text it replaces; versions stay 90 days
+  (`notes.history_days`; older ones go at the next start). The hub is no
   backup: back up its notes folder
 
 ### Markdown reading view

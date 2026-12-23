@@ -16,6 +16,7 @@
 
 #include "editor/WelcomeView.h"
 #include "plugin/PluginHost.h"
+#include "project/NoteHistoryGate.h"
 #include "project/ProjectId.h"
 #include "project/remote/RemoteServerClient.h"
 #include "project/ProjectLocality.h"
@@ -26,6 +27,7 @@
 #include "project/remote/RemoteHostSession.h"
 #include "project/remote/RemoteProtocol.h"
 #include "workspace/TerminalReuse.h"
+#include "workspace/registries/WorkspaceSettingsRegistry.h"
 #include "workspace/services/BlockedSaveNotices.h"
 #include "workspace/services/HostPaneRevival.h"
 #include "workspace/persistence/RoamingSession.h"
@@ -119,7 +121,7 @@ class RemoteHostService {
   std::optional<std::filesystem::path> PrepareRemoteFolder(std::string_view spec,
                                                            std::string* error);
   std::optional<project::ProjectLocality> LocalityFor(const project::ProjectId& id);
-  project::FileWriteGate& LocalProjectWriteGate() { return local_project_write_gate_; }
+  project::NoteHistoryGate& LocalProjectWriteGate() { return note_history_gate_; }
   void RouteWrites(const std::filesystem::path& tree, project::FileWriteGate& gate) {
     local_project_write_gate_.Register(tree, gate);
   }
@@ -359,6 +361,8 @@ class RemoteHostService {
   std::map<std::string, std::shared_ptr<project::remote::HostPortForwards>, std::less<>> forwards_;
   std::map<std::string, PortWatch, std::less<>> port_watches_;
   project::remote::MirrorRoutingWriteGate local_project_write_gate_;
+  project::NoteHistoryGate note_history_gate_{
+      local_project_write_gate_, std::chrono::minutes{ReadIntSetting(kNoteHistoryIntervalSetting, nullptr).value()}};
   std::string banner_line_;
   std::map<std::filesystem::path, Project> projects_;
   std::set<std::filesystem::path> removing_;

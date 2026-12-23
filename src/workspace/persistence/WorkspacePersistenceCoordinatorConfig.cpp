@@ -107,10 +107,10 @@ bool PersistenceCoordinator::ApplyUiScale(float scale,
   return true;
 }
 
-bool PersistenceCoordinator::RestoreUserConfig() {
+PersistenceCoordinator::UserConfigRead PersistenceCoordinator::RestoreUserConfig() {
   const std::filesystem::path config_path = operations_.user_config_path();
   if (config_path.empty() || operations_.persistence_service == nullptr) {
-    return false;
+    return UserConfigRead::Nothing;
   }
 
   PersistedUserConfigState state{
@@ -119,8 +119,9 @@ bool PersistenceCoordinator::RestoreUserConfig() {
       .disabled_keybinding_ids = {},
       .disabled_plugin_ids = {},
   };
-  if (!operations_.persistence_service->LoadUserConfig(config_path, &state)) {
-    return false;
+  bool beyond_doubt = false;
+  if (!operations_.persistence_service->LoadUserConfig(config_path, &state, &beyond_doubt)) {
+    return UserConfigRead::Nothing;
   }
 
   context_.user_settings.clear();
@@ -131,12 +132,11 @@ bool PersistenceCoordinator::RestoreUserConfig() {
     settings_layer::Upsert(context_.user_settings, id, std::move(value));
   }
 
-  const bool applied_scale = ApplyUiScale(state.ui_scale, false, false);
-  if (applied_scale) {
+  if (ApplyUiScale(state.ui_scale, false, false)) {
     settings_layer::Upsert(context_.user_settings, "ui.scale", SerializeSettingValue(ui_scale_));
   }
   settings_store_.Reindex();
-  return applied_scale;
+  return beyond_doubt ? UserConfigRead::Whole : UserConfigRead::Doubtful;
 }
 
 void PersistenceCoordinator::StripTransientSettings(

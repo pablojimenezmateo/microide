@@ -451,6 +451,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/NotesLibrary.cpp
   src/project/NoteHistory.cpp
   src/project/NoteChanges.cpp
+  src/project/NoteHistoryGate.cpp
   src/project/NotesSyncPolicy.cpp
   src/project/remote/NotesHubRecord.cpp
   src/project/remote/NotesHubConnection.cpp

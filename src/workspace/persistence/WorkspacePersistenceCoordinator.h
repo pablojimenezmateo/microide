@@ -62,7 +62,8 @@ class PersistenceCoordinator {
   void LoadThemes();
   void ReloadThemes();
   bool ApplyUiScale(float scale, bool persist, bool log_feedback);
-  bool RestoreUserConfig();
+  enum class UserConfigRead { Nothing, Doubtful, Whole };
+  UserConfigRead RestoreUserConfig();
   enum class SaveReason { Upkeep, SettingChanged };
   void SaveUserConfig(SaveReason reason = SaveReason::Upkeep) const;
   bool RestoreConfigState();

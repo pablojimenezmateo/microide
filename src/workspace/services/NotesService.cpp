@@ -62,7 +62,6 @@ NotesService::Io NotesService::LocalIo() {
       .list_folder_tree = notes::ListFolderTree,
       .read_note = [](const std::filesystem::path& note,
                       std::string& text) { return util::ReadFileForTextSearch(note, text); },
-      .keep_version = notes::KeepVersion,
   };
 }
 
@@ -88,7 +87,7 @@ NotesService::NotesService(project::FileWriteService& writes, project::FileReadS
                                   .read_note = io_.read_note,
                                                                     .changed = [this] { Changed(); }}),
       versions_(writes_, NoteVersions::Inputs{
-                             .keep_version = io_.keep_version,
+                             .write_gate = operations_.write_gate,
                              .notify = [this](NotificationService::Tone tone,
                                               std::string message) { Notify(tone, std::move(message)); },
                              .restored_copy = [this](const std::filesystem::path& note,
@@ -97,14 +96,12 @@ NotesService::NotesService(project::FileWriteService& writes, project::FileReadS
                              },
                              .replaced =
                                  [this](const std::filesystem::path& note) {
-                                   SyncWrote(note);
                                    util::InvokeIfSet(operations_.reload_note, note);
                                    Changed(note.string());
                                  },
                          }) {}
 
 void NotesService::ShowCreatedNote(const std::filesystem::path& note, const std::string& folder) {
-  SyncWrote(note);
   listings_.RecordCreatedNote(folder, note.stem().string());
   Expand(folder);
   listings_.WatchAgainIfPolling();
@@ -251,6 +248,7 @@ NotesService::NameRefusal NotesService::CreateNote(std::string_view folder, std:
                                                      util::DescribeWriteError(error));
         return;
       }
+      SyncWrote(note);
       ShowCreatedNote(note, folder);
     };
   });

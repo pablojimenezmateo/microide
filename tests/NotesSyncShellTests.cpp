@@ -23,6 +23,7 @@
 #include "workspace/services/NoteReminderService.h"
 #include "workspace/services/NotesService.h"
 #include "workspace/services/NotesSyncService.h"
+#include "workspace/services/RemoteHostService.h"
 
 #include <unistd.h>
 
@@ -345,9 +346,45 @@ void TestWithTheSettingEmptyNothingSyncs() {
   Expect(!fixture.Sync().StatusLine().has_value() && fixture.Row(kNotesSyncLineRowId) == nullptr,
          "the Notes place shows no sync line");
   Expect(Access::ControlUi(fixture.flow.shell)["notesSync"].IsNull(), "the ui query reports no sync");
-  Expect(!std::filesystem::exists(fixture.Notes() / notes::kSyncFolderName), "no sync state is kept");
+  Expect(!std::filesystem::exists(fixture.Notes() / notes::kSyncFolderName / "hub") &&
+             !std::filesystem::exists(fixture.Notes() / notes::kSyncFolderName / "state"),
+         "no sync state is kept");
   Expect(!std::filesystem::exists(fixture.hub / "plan.md"), "nothing reaches the hub");
   Expect(!Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync is refused while sync is off");
+}
+
+void TestASavedNoteKeepsItsOldTextWithSyncOff() {
+  SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
+  const auto kept = [&] { return notes::ListVersions(fixture.Notes(), "plan.md"); };
+  const std::filesystem::path plan = fixture.Notes() / "plan.md";
+  fixture.EditAndSave(plan, "one ");
+  Expect(kept().size() == 1 && ReadFile(kept().front().file) == "plan\n", "a save keeps the text it replaced");
+  fixture.EditAndSave(plan, "two ");
+  Expect(kept().size() == 1, "the next save, within 10 minutes, keeps nothing more");
+
+  Expect(notes::MoveHistory(fixture.Notes(), "plan.md", "elsewhere.md") &&
+             notes::KeepVersion(fixture.Notes(), "plan.md", "earlier", std::chrono::system_clock::now() - 3min),
+         "the last version is 3 minutes old");
+  Expect(Access::SetSettingValueTransient(fixture.flow.shell, "notes.history_interval_minutes", "2"), "every 2 minutes");
+  fixture.Settle();
+  fixture.EditAndSave(plan, "three ");
+  Expect(kept().size() == 2 && ReadFile(kept().front().file) == "two one plan\n", "the interval setting applies at once");
+
+  Expect(notes::KeepVersion(fixture.Notes(), "other.md", "forty days old",
+                            std::chrono::system_clock::now() - std::chrono::days{40}) &&
+             Access::SetSettingValueTransient(fixture.flow.shell, "notes.history_days", "30"),
+         "a shorter age is chosen");
+  fixture.Settle();
+  Access::DrainProjectBackgroundExecutor(fixture.flow.shell);
+  Expect(notes::ListVersions(fixture.Notes(), "other.md").size() == 1, "which removes nothing before the next start");
+
+  project::FileWriteGate& gate = Access::RemoteHosts(fixture.flow.shell).LocalProjectWriteGate();
+  for (const std::string_view no_note : {".reminders/plan.md", "attachments/readme.md", "attachments/plan.png"}) {
+    WriteFile(fixture.Notes() / no_note, "before");
+    Expect(gate.WriteText(fixture.Notes() / no_note, "after", project::WriteExpectation::Anything()).ok &&
+               notes::ListVersions(fixture.Notes(), no_note).empty(),
+           std::string(no_note) + " is no note and has no history");
+  }
 }
 
 void TestTheFirstLinkFetchesEachHubNoteOnceWhileTheNotesPlaceWatches() {
@@ -1423,6 +1460,7 @@ void RegisterNotesSyncShellTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncShell/SyncTurnedOffAndOnWaitsForTheOldLinkInsteadOfBeingRefusedByIt",
           TestSyncTurnedOffAndOnWaitsForTheOldLinkInsteadOfBeingRefusedByIt);
   AddTest(tests, "NotesSyncShell/WithTheSettingEmptyNothingSyncs", TestWithTheSettingEmptyNothingSyncs);
+  AddTest(tests, "NotesSyncShell/ASavedNoteKeepsItsOldTextWithSyncOff", TestASavedNoteKeepsItsOldTextWithSyncOff);
   AddTest(tests, "NotesSyncShell/SettingTheHubLinksAndSaysSo", TestSettingTheHubLinksAndSaysSo);
   AddTest(tests, "NotesSyncShell/TheFirstLinkFetchesEachHubNoteOnceWhileTheNotesPlaceWatches",
           TestTheFirstLinkFetchesEachHubNoteOnceWhileTheNotesPlaceWatches);

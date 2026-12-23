@@ -23,6 +23,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -324,6 +325,27 @@ void WorkspaceShell::SetGitOutgoingBaseChoice(OutgoingBaseChoice choice) {
   ConsumeGitSidebarRefresh();
 }
 
+namespace {
+
+std::vector<OpenNoteSnapshot> SnapshotOpenNotes(std::span<const EditorGroup> groups,
+                                                const std::function<bool(const std::filesystem::path&)>& wanted) {
+  std::vector<OpenNoteSnapshot> texts;
+  for (const EditorGroup& group : groups) {
+    for (const TabEntry& tab : group.open_tabs) {
+      if (!tab.editor_state.has_value() || tab.editor_state->content_pending() ||
+          !wanted(tab.editor_state->viewport.path())) {
+        continue;
+      }
+      const editor::TextViewport& viewport = tab.editor_state->viewport;
+      texts.push_back(OpenNoteSnapshot{.path = viewport.path(),
+                                       .serialize = [snapshot = viewport.SnapshotText()]() { return snapshot.Serialize(); }});
+    }
+  }
+  return texts;
+}
+
+}
+
 NotesService& WorkspaceShell::MakeNotesService() {
   if (glue_->notes_service != nullptr) {
     return *glue_->notes_service;
@@ -368,22 +390,7 @@ NotesService& WorkspaceShell::MakeNotesService() {
               },
           .open_note_texts =
               [this](const std::function<bool(const std::filesystem::path&)>& wanted) {
-                std::vector<OpenNoteSnapshot> texts;
-                for (const EditorGroup& group : context_.current_project_state.editor_groups) {
-                  for (const TabEntry& tab : group.open_tabs) {
-                    if (!tab.editor_state.has_value() || tab.editor_state->content_pending()) {
-                      continue;
-                    }
-                    const editor::TextViewport& viewport = tab.editor_state->viewport;
-                    if (!wanted(viewport.path())) {
-                      continue;
-                    }
-                    texts.push_back(OpenNoteSnapshot{
-                        .path = viewport.path(),
-                        .serialize = [snapshot = viewport.SnapshotText()]() { return snapshot.Serialize(); }});
-                  }
-                }
-                return texts;
+                return SnapshotOpenNotes(context_.current_project_state.editor_groups, wanted);
               },
           .unsaved_note_writes =
               [this](const std::function<bool(const std::filesystem::path&)>& wanted) {
@@ -508,6 +515,7 @@ NotesService& WorkspaceShell::MakeNotesService() {
                     .kind = project::ProjectFileChangeKind::Modified, .absolute_path = note});
                 ApplyProjectChangeBatch(batch);
               },
+          .write_gate = [this]() -> project::FileWriteGate& { return MakeRemoteHostService().LocalProjectWriteGate(); },
           .sync_wrote = [this](const std::filesystem::path& path) { glue_->notes_sync->Wrote(path); },
           .sync_tree_ops = [this](std::vector<project::FileWriteGate::TreeOp> ops) { glue_->notes_sync->Applied(ops); },
           .sync_line = [this]() -> std::optional<NotesSyncLine> {

@@ -31,6 +31,7 @@ class LifecycleCoordinator {
     std::function<void()> reset_startup_state;
     std::function<void()> initialize_project_search_runtime;
     std::function<void()> register_wake_events;
+    std::function<void()> user_settings_read;
     std::function<void()> apply_startup_setting_overrides;
     std::function<void(bool)> reset_project_scoped_state;
     std::function<bool()> skip_workspace_session_restore;

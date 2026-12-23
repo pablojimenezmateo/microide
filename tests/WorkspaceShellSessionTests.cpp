@@ -13,6 +13,8 @@
 #include "render/BuiltinThemeText.h"
 #include "persistence/PersistedRecord.h"
 #include "persistence/PersistedRecordWriter.h"
+#include "project/NoteHistory.h"
+#include "project/NotesLibrary.h"
 #include "workspace/render/DiffDividerGeometry.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
@@ -3297,6 +3299,115 @@ void LaunchInSafeMode(WorkspaceShell& shell, const std::filesystem::path& root) 
   Expect(shell.Initialize(root), "a safe-mode launch");
 }
 
+enum class ConfigDamage { None, Primary, PrimaryAndBackup, PrimaryGone, PrimaryGoneAndBackup };
+enum class EarlierStart { None, AfterTheDamage, AfterTheDamageWhoseFileIsGone };
+
+struct HistoryStart {
+  std::string_view what;
+  std::optional<std::string> stored_days;
+  bool old_version_stays = true;
+  ConfigDamage damage = ConfigDamage::None;
+  bool safe_mode = false;
+  std::optional<std::string> set_days;
+  EarlierStart earlier = EarlierStart::None;
+};
+
+void ExpectHistoryAfterAStart(const HistoryStart& start) {
+  namespace notes = project::notes;
+  TemporaryDirectory temp_dir;
+  ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
+  ScopedEnvVar scoped_data("XDG_DATA_HOME", (temp_dir.path() / "data").string());
+  ScopedAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home", temp_dir.path() / "xdg-config-home");
+  const std::filesystem::path root = notes::NotesRoot();
+  Expect(notes::KeepVersion(root, "plan.md", "old", std::chrono::system_clock::now() - std::chrono::days{100}),
+         "a version 100 days old");
+  std::filesystem::path config;
+  {
+    WorkspaceShell writer;
+    config = platform::ResolveAppDirectory(platform::UserDirectoryKind::Config, "microide") / "config";
+    WorkspaceShellTestAccess::SaveUserConfig(writer);
+    WorkspaceShellTestAccess::FlushPendingStateWrites(writer);
+    if (start.stored_days.has_value()) {
+      WorkspaceShellTestAccess::SetRawUserSetting(writer, "notes.history_days", *start.stored_days);
+    }
+    WorkspaceShellTestAccess::SetRawUserSetting(writer, "editor.tab_size", "3");
+    WorkspaceShellTestAccess::SaveUserConfig(writer);
+    WorkspaceShellTestAccess::FlushPendingStateWrites(writer);
+  }
+  const std::filesystem::path backup = persistence::PersistedRecordWriter::BackupPathFor(config);
+  Expect(std::filesystem::exists(config) && std::filesystem::exists(backup), "the config and its backup are on disk");
+  if (start.damage == ConfigDamage::PrimaryGone || start.damage == ConfigDamage::PrimaryGoneAndBackup) {
+    std::filesystem::remove(config);
+  } else if (start.damage != ConfigDamage::None) {
+    WriteFile(config, "not a config");
+  }
+  if (start.damage == ConfigDamage::PrimaryAndBackup || start.damage == ConfigDamage::PrimaryGoneAndBackup) {
+    WriteFile(backup, "nor this");
+  }
+  if (start.earlier != EarlierStart::None) {
+    WorkspaceShell earlier;
+    WorkspaceShellTestAccess::SetWindowSize(earlier, 1280, 720);
+    Expect(earlier.Initialize({}), "an earlier shell starts");
+    WorkspaceShellTestAccess::SaveUserConfig(earlier);
+    WorkspaceShellTestAccess::FlushPendingStateWrites(earlier);
+    WorkspaceShellTestAccess::DrainProjectBackgroundExecutor(earlier);
+    earlier.Shutdown();
+    Expect(std::filesystem::exists(config), "which writes the config again");
+  }
+  if (start.earlier == EarlierStart::AfterTheDamageWhoseFileIsGone) {
+    std::vector<std::filesystem::path> damaged;
+    for (const auto& entry : std::filesystem::directory_iterator(config.parent_path())) {
+      if (entry.path().filename().string().find(".damaged-") != std::string::npos) {
+        damaged.push_back(entry.path());
+      }
+    }
+    Expect(!damaged.empty(), "the damaged config was set aside");
+    for (const std::filesystem::path& file : damaged) {
+      std::filesystem::remove(file);
+    }
+  }
+  WorkspaceShell shell;
+  workspace::WorkspaceStartupOptions options;
+  options.safe_mode = start.safe_mode;
+  if (start.set_days.has_value()) {
+    options.setting_overrides.emplace_back("notes.history_days", *start.set_days);
+  }
+  shell.SetStartupOptions(std::move(options));
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  const auto release_background = WorkspaceShellTestAccess::HoldProjectBackgroundExecutor(shell);
+  Expect(shell.Initialize({}), "the shell starts while its background worker is busy");
+  release_background->set_value();
+  WorkspaceShellTestAccess::ApplyLiveSettings(shell);
+  WorkspaceShellTestAccess::DrainProjectBackgroundExecutor(shell);
+  Expect(notes::ListVersions(root, "plan.md").size() == (start.old_version_stays ? 1U : 0U),
+         std::string(start.what) + (start.old_version_stays ? ": the old version stays" : ": the old version goes"));
+}
+
+void TestAStartDropsOldNoteVersionsOnlyByAnAgeItReallyRead() {
+  ExpectHistoryAfterAStart({.what = "no age chosen", .stored_days = {}, .old_version_stays = false});
+  ExpectHistoryAfterAStart({.what = "99 days", .stored_days = "99", .old_version_stays = false});
+  ExpectHistoryAfterAStart({.what = "3650 days", .stored_days = "3650"});
+  ExpectHistoryAfterAStart({.what = "an age that is no number", .stored_days = "36x0"});
+  ExpectHistoryAfterAStart(
+      {.what = "an unreadable config", .stored_days = "3650", .damage = ConfigDamage::PrimaryAndBackup});
+  ExpectHistoryAfterAStart({.what = "an older backup", .stored_days = "3650", .damage = ConfigDamage::Primary});
+  for (const ConfigDamage damage : {ConfigDamage::Primary, ConfigDamage::PrimaryAndBackup, ConfigDamage::PrimaryGoneAndBackup}) {
+    ExpectHistoryAfterAStart({.what = "the start after a damaged config",
+                              .stored_days = "3650",
+                              .damage = damage,
+                              .earlier = EarlierStart::AfterTheDamage});
+  }
+  ExpectHistoryAfterAStart({.what = "a start after the user removed the damaged config",
+                            .stored_days = "3650",
+                            .old_version_stays = false,
+                            .damage = ConfigDamage::PrimaryAndBackup,
+                            .earlier = EarlierStart::AfterTheDamageWhoseFileIsGone});
+  ExpectHistoryAfterAStart({.what = "only the backup left", .stored_days = "3650", .damage = ConfigDamage::PrimaryGone});
+  ExpectHistoryAfterAStart({.what = "safe mode, 3650 days", .stored_days = "3650", .safe_mode = true});
+  ExpectHistoryAfterAStart({.what = "safe mode, no age chosen", .stored_days = {}, .safe_mode = true});
+  ExpectHistoryAfterAStart({.what = "--set 1 for this run", .stored_days = "3650", .set_days = "1"});
+}
+
 void TestSafeModeLeavesWhatWasStoredForTheNextLaunch() {
   const LaunchWithSessionRestoreOff launch;
   {
@@ -5618,6 +5729,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellADiffsUnsavedTextWithNoProjectComesBackAtAFirstLaunch);
   AddTest(tests, "WorkspaceShell/ADiffsUnsavedTextWithNoProjectOutlivesAProjectOpenedOverIt",
           TestWorkspaceShellADiffsUnsavedTextWithNoProjectOutlivesAProjectOpenedOverIt);
+  AddTest(tests, "WorkspaceShell/AStartDropsOldNoteVersionsOnlyByAnAgeItReallyRead",
+          TestAStartDropsOldNoteVersionsOnlyByAnAgeItReallyRead);
   AddTest(tests, "WorkspaceShell/SafeModeLeavesWhatWasStoredForTheNextLaunch",
           TestSafeModeLeavesWhatWasStoredForTheNextLaunch);
   AddTest(tests, "WorkspaceShell/SafeModeLeavesTheUnsavedTextOfNoProject",

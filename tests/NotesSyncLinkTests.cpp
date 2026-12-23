@@ -80,6 +80,12 @@ struct LinkedMachine : FakeSshHost {
     return WaitUntil([&]() { return link->status().state == state; }, timeout);
   }
 
+  void LinkAndClose() {
+    Start(Config());
+    Expect(Reaches(NotesSyncLink::State::Synced), "the notes are linked to the hub");
+    link.reset();
+  }
+
   bool Linked() const { return std::filesystem::is_directory(notes / project::notes::kSyncFolderName); }
 
   std::filesystem::path SyncFolder() const { return notes / project::notes::kSyncFolderName; }
@@ -494,6 +500,7 @@ void TestARefusedLinkTakesOverWhenTheHolderCloses() {
 
 void TestATakeOverWithTheHubUnreachableStillCountsWhatWaits() {
   LinkedMachine machine;
+  machine.LinkAndClose();
   auto first_window = std::make_unique<project::remote::MirrorLock>(machine.SyncFolder());
   std::string error;
   Expect(first_window->Take(&error) == project::remote::MirrorLock::Result::Held, "the first window holds: " + error);
@@ -551,6 +558,7 @@ class LockThatLeavesNoTouch {
 
 void TestALinkThatSyncsKeepsItsEngineWhenTheLockFileIsTouched() {
   LinkedMachine machine;
+  machine.LinkAndClose();
   LockThatLeavesNoTouch first_window(machine.SyncFolder() / "lock");
   const CounterDelta jobs(util::PerfCounterId::NotesSyncLinkJobs);
   std::atomic<std::thread::id> worker;

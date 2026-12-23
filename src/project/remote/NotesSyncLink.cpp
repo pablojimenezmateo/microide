@@ -257,7 +257,7 @@ std::shared_ptr<NotesSyncLink::Engine> NotesSyncLink::OpenEngine(std::string* er
 
 void NotesSyncLink::OpenIfLinked() {
   std::error_code linked_error;
-  if (!std::filesystem::is_directory(config_.notes / notes::kSyncFolderName, linked_error)) {
+  if (!std::filesystem::exists(HubRecordPath(config_.notes), linked_error)) {
     return;
   }
   bool opened = false;
