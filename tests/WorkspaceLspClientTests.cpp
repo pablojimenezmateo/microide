@@ -2288,6 +2288,11 @@ while True:
                 "range": {"start": {"line": 0, "character": 0},
                           "end": {"line": 0, "character": 0}},
                 "newText": "import beta\n"}]},
+            {"label": "remove it", "insertText": "unused", "textEdit": {
+                "range": {"start": {"line": 1, "character": 2},
+                          "end": {"line": 1, "character": 5}},
+                "newText": ""}},
+            {"label": "zeta", "insertText": ""},
         ]}})
     elif method == "shutdown":
         write_message({"jsonrpc": "2.0", "id": msg["id"], "result": None})
@@ -2315,7 +2320,7 @@ while True:
   }
 
   Expect(received.has_value(), "completion result should be delivered");
-  Expect(received->size() == 2, "both completion items should parse");
+  Expect(received->size() == 4, "every completion item should parse");
   Expect((*received)[0].label == "alpha" && (*received)[0].insert_text == "alpha" &&
              (*received)[0].detail == "int",
          "plain item fields parse (moved out of the JSON)");
@@ -2332,6 +2337,9 @@ while True:
              (*received)[1].additional_text_edits[0].first.start.line == 0 &&
              (*received)[1].additional_text_edits[0].second == "import beta\n",
          "additionalTextEdits parse with their range and text");
+  Expect((*received)[2].label == "remove it" && (*received)[2].insert_text.empty(),
+         "an empty textEdit.newText deletes its range, it does not insert " + (*received)[2].insert_text);
+  Expect((*received)[3].insert_text == "zeta", "an item that says nothing of its text inserts its label");
   client.Shutdown();
 }
 

@@ -101,16 +101,17 @@ void LspClient::RequestCompletionAsync(std::string uri, Position pos, Completion
           ci.filter_text = take(item, "filterText");
           ci.insert_text_format = static_cast<int>(item["insertTextFormat"].AsInt(1));
           ci.keeps_own_indentation = item["insertTextMode"].AsInt(kLspInsertTextIndented) == kLspInsertTextAsIs;
+          bool says_what_to_insert = false;
           if (util::JsonValue* text_edit = item.MutableAt("textEdit")) {
             if (text_edit->HasKey("range")) {
               ci.replace_range = lsp_protocol::ParseRange((*text_edit)["range"]);
             } else if (text_edit->HasKey("replace")) {
               ci.replace_range = lsp_protocol::ParseRange((*text_edit)["replace"]);
             }
-            std::string new_text = take(*text_edit, "newText");
-            if (!new_text.empty()) ci.insert_text = std::move(new_text);
+            says_what_to_insert = (*text_edit)["newText"].IsString();
+            if (says_what_to_insert) ci.insert_text = take(*text_edit, "newText");
           }
-          if (ci.insert_text.empty()) ci.insert_text = ci.label;
+          if (!says_what_to_insert && ci.insert_text.empty()) ci.insert_text = ci.label;
           ci.additional_text_edits = lsp_protocol::ParseTextEdits(item["additionalTextEdits"]);
           items.push_back(std::move(ci));
         }

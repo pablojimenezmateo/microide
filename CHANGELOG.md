@@ -19,6 +19,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- A completion that deletes text no longer inserts its label instead.
+
 - A language server's rename, quick fix or edit applies whole or not at all: a very large one is no longer cut short, and one with a part that cannot be applied changes nothing.
 
 - Undo and redo while a save is being written no longer leave the saved file marked as unsaved.
