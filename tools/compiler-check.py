@@ -9,12 +9,18 @@ build recorded, and says what those would.
 The sources are the ones named, or with --since every one that is, or includes, a file
 changed since a commit; that needs a build which has compiled them once.
 
+What compiled is remembered by content -- the compiler, the flags and every file the
+source reads -- beside the main checkout's builds, for every worktree: a source whose
+every file is the same again is not compiled again.
+
 Usage: python3 tools/compiler-check.py [--with clang|gcc-13] [--build DIR] [--since REF | SOURCE...]
        python3 tools/compiler-check.py --selftest
 """
 
 import argparse
 import concurrent.futures
+import functools
+import hashlib
 import json
 import os
 import pathlib
@@ -22,6 +28,8 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
+import zlib
 
 WITH_A_VALUE = {"-o", "-MF", "-MT", "-MQ"}
 NOT_FOR_A_FRONT_END = ("-fmodule-mapper=", "-fdeps-", "-fmodules-ts", "-MD", "-MMD", "-c", "-Werror")
@@ -101,13 +109,84 @@ def changed_since(ref, build):
     return list(sources)
 
 
+def shared_builds():
+    """The main checkout's build directory, which every worktree shares."""
+    common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True,
+                            text=True, check=True).stdout.strip()
+    return pathlib.Path(common).parent / "build"
+
+
+@functools.lru_cache(maxsize=None)
+def content_of(path):
+    """What a file holds, as a short hash; None when it is not there."""
+    try:
+        return hashlib.blake2b(pathlib.Path(path).read_bytes(), digest_size=16).hexdigest()
+    except OSError:
+        return None
+
+
+class Passes:
+    """What compiled before. For each compiler, set of flags and source: the files the
+    source read, and for each time it compiled one hash of all their contents. Paths
+    inside the worktree are kept relative to it, so a pass counts in every worktree.
+
+    >>> import tempfile
+    >>> with tempfile.TemporaryDirectory() as scratch:
+    ...     tree = pathlib.Path(scratch)
+    ...     header, source = tree / "a.h", tree / "a.cpp"
+    ...     _ = header.write_text("one"), source.write_text("source")
+    ...     passes = Passes(tree / "passes", tree)
+    ...     before = passes.has(["cc", str(source)])
+    ...     passes.add(["cc", str(source)], [str(source), str(header)])
+    ...     same, other_flags = passes.has(["cc", str(source)]), passes.has(["cc", "-O2", str(source)])
+    ...     _ = header.write_text("two"), content_of.cache_clear()
+    ...     changed = passes.has(["cc", str(source)])
+    ...     _ = header.write_text("one"), content_of.cache_clear()
+    ...     (before, same, other_flags, changed, passes.has(["cc", str(source)]))
+    (False, True, False, False, True)
+    """
+
+    KEPT = 40
+
+    def __init__(self, directory, worktree):
+        self.directory, self.worktree = directory, str(worktree)
+        directory.mkdir(parents=True, exist_ok=True)
+
+    def _record(self, command):
+        named = "\0".join(command).replace(self.worktree, "<worktree>")
+        return self.directory / hashlib.blake2b(named.encode(), digest_size=16).hexdigest()
+
+    def _read(self, record):
+        try:
+            files, _, passed = zlib.decompress(record.read_bytes()).decode().partition("\n\n")
+        except (OSError, zlib.error):
+            return [], []
+        return files.split("\n"), passed.split("\n")
+
+    def _contents(self, files):
+        contents = [f"{name} {content_of(name.replace('<worktree>', self.worktree, 1))}" for name in files]
+        return hashlib.blake2b("\n".join(contents).encode(), digest_size=16).hexdigest()
+
+    def has(self, command):
+        files, passed = self._read(self._record(command))
+        return bool(files) and self._contents(files) in passed
+
+    def add(self, command, files):
+        record = self._record(command)
+        files = sorted({os.path.normpath(name).replace(self.worktree, "<worktree>", 1) for name in files})
+        known, passed = self._read(record)
+        passed = passed if known == files else []
+        text = "\n".join(files) + "\n\n" + "\n".join([self._contents(files), *passed][:self.KEPT])
+        fresh = record.with_name(f"{record.name}.{os.getpid()}")
+        fresh.write_bytes(zlib.compress(text.encode()))
+        fresh.replace(record)
+
+
 def gcc_13():
     """The machine's own, or one unpacked beside the main checkout's builds; nothing is installed."""
     if installed := shutil.which("g++-13"):
         return installed
-    common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True,
-                            text=True, check=True).stdout.strip()
-    kept = pathlib.Path(common).parent / "build" / "gcc-13"
+    kept = shared_builds() / "gcc-13"
     compiler = kept / "usr" / "bin" / "x86_64-linux-gnu-g++-13"
     if not compiler.exists():
         fresh = kept.with_name(f"gcc-13.{os.getpid()}")
@@ -165,16 +244,33 @@ def main():
     known = [source for source in sources if source not in unknown]
     compiler = compiler_command(args.compiler)
 
+    version = subprocess.run([compiler[0], "--version"], capture_output=True, text=True, check=True).stdout
+    worktree = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                              check=True).stdout.strip()
+    passes = Passes(shared_builds() / "compiler-check", worktree)
+
     def check(source):
+        """What the compiler said, or None for a source it need not read again."""
         entry = commands[source.resolve()]
-        return subprocess.run([*compiler, *front_end_arguments(entry["command"]), "-fsyntax-only"],
-                              cwd=entry["directory"], capture_output=True, text=True)
+        command = [*compiler, *front_end_arguments(entry["command"]), "-fsyntax-only"]
+        identity = [version, entry["directory"], *command]
+        if passes.has(identity):
+            return None
+        with tempfile.NamedTemporaryFile(suffix=".d") as listed:
+            result = subprocess.run([*command, "-MD", "-MF", listed.name], cwd=entry["directory"], capture_output=True,
+                                    text=True)
+            if result.returncode == 0:
+                [files] = read_together(pathlib.Path(listed.name).read_text())
+                passes.add(identity, [os.path.join(entry["directory"], name) for name in files])
+        return result
 
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-        failed = [result for result in pool.map(check, known) if result.returncode != 0]
+        results = list(pool.map(check, known))
+    failed = [result for result in results if result is not None and result.returncode != 0]
     for result in failed:
         print(result.stderr, end="")
-    print(f"{args.compiler}: {len(known) - len(failed)} of {len(sources)} sources compile")
+    print(f"{args.compiler}: {len(known) - len(failed)} of {len(sources)} sources compile"
+          f" ({results.count(None)} had compiled before, unchanged)")
     return 1 if failed or unknown else 0
 
 
