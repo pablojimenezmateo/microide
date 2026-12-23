@@ -35,10 +35,16 @@ class RemotePeer {
   using NotificationHandler = std::function<void(std::uint64_t id, const util::JsonValue& params)>;
   using ContentHandler = std::function<void(FrameType type, std::uint64_t handle, std::string bytes)>;
 
+  struct TeardownLimits {
+    std::chrono::milliseconds stall{500};
+    std::chrono::milliseconds total{5000};
+  };
+
   struct Options {
     RemoteFrameTransport::Options transport;
     bool send_pings = false;
     LinkHeartbeat::Config heartbeat;
+    TeardownLimits teardown;
   };
 
   RemotePeer() = default;
@@ -64,7 +70,7 @@ class RemotePeer {
   bool Flush(std::chrono::milliseconds stall, std::chrono::milliseconds limit) {
     return transport_.Flush(stall, limit);
   }
-  bool FlushForTeardown() { return Flush(std::chrono::milliseconds(500), std::chrono::seconds(5)); }
+  bool FlushForTeardown() { return Flush(teardown_.stall, teardown_.total); }
 
   std::uint64_t Request(std::string_view method, const util::JsonValue& params, Lane lane,
                         ResponseHandler handler);
@@ -106,6 +112,7 @@ class RemotePeer {
 
   RemoteFrameTransport transport_;
   bool send_pings_ = false;
+  TeardownLimits teardown_;
   std::chrono::steady_clock::time_point epoch_ = std::chrono::steady_clock::now();
   std::atomic<std::chrono::steady_clock::rep> last_heard_since_epoch_{0};
 

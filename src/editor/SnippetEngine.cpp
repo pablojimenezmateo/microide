@@ -53,14 +53,39 @@ class SnippetBodyParser {
       : body_(body), resolver_(resolver), out_(out) {}
 
   bool Parse() {
-    std::size_t pos = 0;
-    if (!ParseSequence(pos, false, SnippetParseResult::kNoParent, 0)) {
+    if (!ParseBody()) {
       return false;
+    }
+    if (!defaults_.empty()) {
+      out_ = SnippetParseResult{};
+      unknown_variables_.clear();
+      pass_ = Pass::FillMirrors;
+      if (!ParseBody()) {
+        return false;
+      }
     }
     return RenumberUnknownVariables();
   }
 
  private:
+  enum class Pass { CollectDefaults, FillMirrors };
+
+  struct TabDefault {
+    std::size_t at = 0;
+    bool is_choice = false;
+  };
+
+  bool ParseBody() {
+    std::size_t pos = 0;
+    return ParseSequence(pos, false, SnippetParseResult::kNoParent, 0);
+  }
+
+  void CollectDefault(int tab, TabDefault found) {
+    if (pass_ == Pass::CollectDefaults && !stepping_over_) {
+      defaults_.try_emplace(tab, found);
+    }
+  }
+
   bool ParseSequence(std::size_t& pos, bool nested, std::size_t parent, std::size_t depth) {
     while (pos < body_.size()) {
       const char c = body_[pos];
@@ -98,7 +123,7 @@ class SnippetBodyParser {
         return false;
       }
       pos = j;
-      return AddTabStop(tab, parent);
+      return AddTabStop(tab, parent, depth);
     }
     if (j < body_.size() && IsVariableStart(body_[j])) {
       const std::string_view name = ReadVariableName(j);
@@ -116,7 +141,7 @@ class SnippetBodyParser {
       }
       if (j < body_.size() && body_[j] == '}') {
         pos = j + 1;
-        return AddTabStop(tab, parent);
+        return AddTabStop(tab, parent, depth);
       }
       if (j < body_.size() && body_[j] == '|') {
         pos = j;
@@ -133,7 +158,7 @@ class SnippetBodyParser {
       if (j < body_.size() && body_[j] == '/') {
         pos = j;
         SkipToClosingBrace(pos);
-        return AddTabStop(tab, parent);
+        return AddTabStop(tab, parent, depth);
       }
       return LiteralDollar(pos);
     }
@@ -207,18 +232,22 @@ class SnippetBodyParser {
     if (depth >= kMaxNestingDepth) {
       return false;
     }
+    CollectDefault(tab, TabDefault{.at = pos});
     const std::size_t index = out_.occurrences.size();
     if (!PushOccurrence(tab, parent)) {
       return false;
     }
+    open_tabs_.push_back(tab);
     if (!ParseSequence(pos, true, index, depth + 1)) {
       return false;
     }
+    open_tabs_.pop_back();
     out_.occurrences[index].end_off = out_.expanded.size();
     return true;
   }
 
   bool ParseChoice(std::size_t& pos, int tab, std::size_t parent) {
+    CollectDefault(tab, TabDefault{.at = pos, .is_choice = true});
     std::size_t j = pos + 1;
     std::vector<std::string> choices;
     while (j < body_.size()) {
@@ -265,13 +294,27 @@ class SnippetBodyParser {
     return true;
   }
 
-  bool AddTabStop(int tab, std::size_t parent) {
-    return PushOccurrence(tab, parent);
+  bool AddTabStop(int tab, std::size_t parent, std::size_t depth) {
+    const auto found = defaults_.find(tab);
+    if (pass_ != Pass::FillMirrors || stepping_over_ || found == defaults_.end() ||
+        std::ranges::find(open_tabs_, tab) != open_tabs_.end()) {
+      return PushOccurrence(tab, parent);
+    }
+    std::size_t at = found->second.at;
+    return found->second.is_choice ? ParseChoice(at, tab, parent) : ParsePlaceholder(at, tab, parent, depth);
+  }
+
+  const std::optional<std::string>& ResolveVariable(std::string_view name) {
+    const auto [entry, added] = variable_values_.try_emplace(name.data() - body_.data());
+    if (added && resolver_) {
+      entry->second = resolver_(name);
+    }
+    return entry->second;
   }
 
   bool AddVariable(std::string_view name, std::optional<std::size_t> default_at, std::size_t& pos,
                    std::size_t parent, std::size_t depth) {
-    const std::optional<std::string> value = resolver_ ? resolver_(name) : std::nullopt;
+    const std::optional<std::string>& value = ResolveVariable(name);
     if (value.has_value() && !value->empty()) {
       if (!AppendText(*value)) {
         return false;
@@ -319,9 +362,11 @@ class SnippetBodyParser {
     const std::size_t text_size = out_.expanded.size();
     const std::size_t occurrence_count = out_.occurrences.size();
     const std::size_t unknown_count = unknown_variables_.size();
+    const bool was_stepping_over = std::exchange(stepping_over_, true);
     if (!ParseSequence(pos, true, SnippetParseResult::kNoParent, depth + 1)) {
       return false;
     }
+    stepping_over_ = was_stepping_over;
     out_.expanded.resize(text_size);
     out_.occurrences.resize(occurrence_count);
     unknown_variables_.resize(unknown_count);
@@ -381,6 +426,11 @@ class SnippetBodyParser {
   const SnippetVariableResolver& resolver_;
   SnippetParseResult& out_;
   std::vector<std::string> unknown_variables_;
+  std::unordered_map<std::ptrdiff_t, std::optional<std::string>> variable_values_;
+  std::unordered_map<int, TabDefault> defaults_;
+  std::vector<int> open_tabs_;
+  Pass pass_ = Pass::CollectDefaults;
+  bool stepping_over_ = false;
 };
 
 }

@@ -2,6 +2,8 @@
 
 #include "editor/BreakpointStore.h"
 #include "editor/EditTypes.h"
+#include "editor/ShapingActions.h"
+#include "editor/TextViewport.h"
 
 #include <filesystem>
 #include <string>
@@ -365,6 +367,42 @@ void TestBreakpointStoreShiftDeletedLineSlidesToEditEnd() {
          "the breakpoint below the delete shifts up by the removed line count");
 }
 
+void TestBreakpointsInsideAnIndentedBlockStayOnTheirLines() {
+  const std::filesystem::path path = "/tmp/project/main.py";
+  editor::TextViewport viewport;
+  viewport.LoadContent("a\nb\nc\nd\ne\nf\n", path);
+  BreakpointStore store;
+  for (const std::size_t line : {1, 2, 3, 5}) {
+    store.Toggle(path, line);
+  }
+  const auto expect_in_place = [&](const std::string& after) {
+    const AppliedEdit* edit = viewport.LatestAppliedEdit();
+    Expect(edit != nullptr, after + " is one edit");
+    Expect(!store.ShiftForAppliedEdit(path, *edit), after + " moves no line, so no breakpoint");
+    const auto* breakpoints = store.FindByPath(path);
+    Expect(breakpoints != nullptr && breakpoints->size() == 4, after + " keeps every breakpoint");
+  };
+  viewport.MoveCursorTo(0, 0);
+  viewport.MoveCursorTo(4, 1, true);
+  Expect(editor::IndentSelection(viewport), "the block is indented");
+  expect_in_place("indenting a block");
+  Expect(viewport.Undo(), "and undone");
+  expect_in_place("undoing it");
+}
+
+void TestBreakpointsInsideAShrunkBlockStayInsideIt() {
+  BreakpointStore store;
+  const std::filesystem::path path = "/tmp/project/main.py";
+  store.Toggle(path, 5);
+  store.Toggle(path, 8);
+  store.Toggle(path, 10);
+  Expect(store.ShiftForAppliedEdit(path, MakeEdit(4, 0, 9, 3, "one\ntwo\nthree")), "six lines become three");
+  const auto* breakpoints = store.FindByPath(path);
+  Expect(breakpoints != nullptr && breakpoints->size() == 3 && (*breakpoints)[0].line == 5 &&
+             (*breakpoints)[1].line == 6 && (*breakpoints)[2].line == 7,
+         "a line the block still has keeps its breakpoint, one past its end goes to its last line");
+}
+
 void TestBreakpointStoreShiftCollisionDedupes() {
   BreakpointStore store;
   const std::filesystem::path path = "/tmp/project/main.py";
@@ -412,6 +450,9 @@ void RegisterBreakpointStoreTests(std::vector<TestCase>& tests) {
   AddTest(tests, "BreakpointStore/ApplyBreakpointEvent", TestBreakpointStoreApplyBreakpointEvent);
   AddTest(tests, "BreakpointStore/EventForeignIdDoesNotClobberBoundBreakpoint",
           TestBreakpointStoreEventForeignIdDoesNotClobberBoundBreakpoint);
+  AddTest(tests, "BreakpointStore/InsideAnIndentedBlockStayOnTheirLines",
+          TestBreakpointsInsideAnIndentedBlockStayOnTheirLines);
+  AddTest(tests, "BreakpointStore/InsideAShrunkBlockStayInsideIt", TestBreakpointsInsideAShrunkBlockStayInsideIt);
   AddTest(tests, "BreakpointStore/ToggleEnabled", TestBreakpointStoreToggleEnabled);
   AddTest(tests, "BreakpointStore/ReplaceAllResetsTransientState",
           TestBreakpointStoreReplaceAllResetsTransientState);

@@ -363,6 +363,47 @@ void TestSnippetTypedPlaceholderTextSurvivesUndoThenRedo() {
   }
 }
 
+void TestSnippetABareTabStopShowsTheDefaultOfItsTab() {
+  const auto expanded = [](std::string_view body) { return ParseSnippetBody(body).expanded; };
+  const auto expect = [&](std::string_view body, std::string_view wanted) {
+    const std::string got = expanded(body);
+    Expect(got == wanted, "'" + std::string(body) + "' expands to '" + got + "'");
+  };
+  expect("for (int ${1:i} = 0; $1 < ${2:n}; ++${1})", "for (int i = 0; i < n; ++i)");
+  expect("$1 ${1:late}", "late late");
+  expect("${1|one,two|} $1", "one one");
+  expect("${1:a ${2:b}} $1 $2", "a b a b b");
+  expect("${1:a$1} $1", "a a");
+  expect("${1:a$2} ${2:b$1}", "ab ba");
+  expect("${1:first} ${1:second} $1", "first second first");
+
+  int resolved = 0;
+  const auto counting = [&](std::string_view) { return std::optional<std::string>(std::to_string(++resolved)); };
+  Expect(ParseSnippetBody("${1:$RANDOM} $1", counting).expanded == "1 1", "a mirror holds the same value of a variable");
+
+  TextViewport viewport;
+  viewport.LoadContent("", "/tmp/snippet.cpp");
+  SnippetSessionState session;
+  viewport.BeginUndoGroup();
+  Expect(ExpandSnippetAtSelection(viewport, session, {{0, 0}, {0, 0}}, "${1:pre ${2:in}} $1 $2$0"), "expands");
+  Expect(SnippetNavigateTab(viewport, session, false), "the inner placeholder is next");
+  Expect(SnippetTryInsertText(viewport, session, "x"), "typing replaces it");
+  Expect(viewport.lines()[0] == "pre x pre x x",
+         "in every copy of the default, got '" + viewport.lines()[0] + "'");
+  CommitSnippetSession(viewport, session);
+}
+
+void TestSnippetMirrorsInAnUnusedDefaultAreNotFilled() {
+  std::string body;
+  for (int tab = 1; tab < 30; ++tab) {
+    const std::string next = "$" + std::to_string(tab + 1);
+    body += "${" + std::to_string(tab) + ":${FILE:" + next + next + "}}";
+  }
+  const auto parsed = ParseSnippetBody(
+      body, [](std::string_view) { return std::optional<std::string>("f"); });
+  Expect(!parsed.rejected && parsed.expanded == std::string(29, 'f'), "each default is the variable's value");
+}
+
 void TestSnippetEngineIgnoresInsertWhenSessionInactive() {
   TextViewport viewport;
   viewport.LoadContent("ok", "/tmp/snippet.cpp");
@@ -877,6 +918,10 @@ void RegisterEditorSnippetTests(std::vector<TestCase>& tests) {
           TestSnippetTypedPlaceholderTextSurvivesUndoThenRedo);
   AddTest(tests, "EditorSnippet/InsertIgnoredWhenSessionInactive",
           TestSnippetEngineIgnoresInsertWhenSessionInactive);
+  AddTest(tests, "EditorSnippet/ABareTabStopShowsTheDefaultOfItsTab",
+          TestSnippetABareTabStopShowsTheDefaultOfItsTab);
+  AddTest(tests, "EditorSnippet/MirrorsInAnUnusedDefaultAreNotFilled",
+          TestSnippetMirrorsInAnUnusedDefaultAreNotFilled);
   AddTest(tests, "EditorSnippet/ParseFallbackDollarLiteral", TestSnippetParseFallbackLeavesDollarLiteral);
   AddTest(tests, "EditorSnippet/Utf8BackspaceDeletesWholeCodepoint",
           TestSnippetUtf8BackspaceDeletesWholeCodepoint);

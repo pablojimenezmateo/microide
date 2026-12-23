@@ -5087,6 +5087,18 @@ void TestTextViewportOccurrenceSeedSpanNoWordInWhitespace() {
          "caret positioned in whitespace should not yield a seed span");
 }
 
+void TestACaretMovedOntoAnAccentedLetterLandsAfterItsAccent() {
+  TextViewport viewport;
+  viewport.LoadContent("abc\ne\xCC\x81x\n", "/tmp/accent.txt");
+  viewport.MoveCursorTo(0, 1);
+  viewport.MoveCursorVertical(1);
+  Expect(viewport.cursor_line() == 1 && viewport.cursor_column() == 3,
+         "the caret is after the letter and its accent, at column " + std::to_string(viewport.cursor_column()));
+  const std::size_t measured_width = viewport.LogicalLineVisualWidth(1);
+  Expect(measured_width == 2 && viewport.TextColumnAtVisualColumn(1, 1) == 3,
+         "and a measured line answers the same");
+}
+
 void TestTextLayoutVisualColumnFromLayoutClippedMatchesWalk() {
   using microide::editor::TextLayout;
   const std::string line = "ab\tcd\tef";
@@ -7174,6 +7186,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportOccurrenceSeedSpanRejectsMultiLineSelection);
   AddTest(tests, "TextViewport/OccurrenceSeedSpanNoWordInWhitespace",
           TestTextViewportOccurrenceSeedSpanNoWordInWhitespace);
+  AddTest(tests, "TextViewport/ACaretMovedOntoAnAccentedLetterLandsAfterItsAccent",
+          TestACaretMovedOntoAnAccentedLetterLandsAfterItsAccent);
   AddTest(tests, "TextLayout/VisualColumnFromLayoutClippedMatchesWalk",
           TestTextLayoutVisualColumnFromLayoutClippedMatchesWalk);
   AddTest(tests, "TextLayout/LineVisualColumnMapMatchesWalk",

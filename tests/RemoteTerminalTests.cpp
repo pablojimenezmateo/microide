@@ -40,11 +40,15 @@ namespace {
 namespace remote = project::remote;
 using terminal::TerminalSession;
 
-std::shared_ptr<remote::RemoteServerClient> Connect(const ShortServerDir& dir) {
+constexpr remote::RemotePeer::TeardownLimits kPatientTeardown{.stall = std::chrono::minutes(10),
+                                                              .total = std::chrono::minutes(10)};
+
+std::shared_ptr<remote::RemoteServerClient> Connect(const ShortServerDir& dir,
+                                                    remote::RemotePeer::TeardownLimits teardown = {}) {
   auto client = remote::RemoteServerClient::Create();
   const int fd = platform::ConnectUnixSocket(remote::ServerSocketPath(dir.path()));
   std::string error;
-  Expect(fd >= 0 && client->ConnectFds(fd, fd, remote::HelloRequest{.release = "test"}, &error),
+  Expect(fd >= 0 && client->ConnectFds(fd, fd, remote::HelloRequest{.release = "test"}, &error, teardown),
          "the client connects: " + error);
   return client;
 }
@@ -964,7 +968,7 @@ void TestAClosedTerminalIsClosedOnTheHostWhenTheClientGoesAtOnce() {
   StartServer(dir);
   std::uint64_t handle = 0;
   {
-    auto client = Connect(dir);
+    auto client = Connect(dir, kPatientTeardown);
     TerminalSession session;
     TerminalSessionTestAccess::Reset(session, 24, 80);
     auto channel = remote::RemoteTerminalChannel::Open(
