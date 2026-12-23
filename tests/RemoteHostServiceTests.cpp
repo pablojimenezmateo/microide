@@ -2148,7 +2148,8 @@ void ReopenRightAfterClosingWithAnUnsentSave(bool connected) {
   Expect(WaitUntil(
              [&] {
                Pump(shell);
-               return std::filesystem::exists(mirror / "main.c") && ReadFile(mirror / "main.c") == "int x;\n";
+               return MirrorIsSynced(shell) && std::filesystem::exists(mirror / "main.c") &&
+                      ReadFile(mirror / "main.c") == "int x;\n";
              },
              std::chrono::seconds(30), std::chrono::milliseconds(10)),
          "its mirror fills");
@@ -2307,11 +2308,13 @@ void TestASaveRightBeforeOrAfterAProjectClosesReachesTheHost() {
   Expect(WaitUntil(
              [&] {
                Pump(shell);
-               return std::filesystem::exists(mirrored) && ReadFile(mirrored) == "int x;\n";
+               return MirrorIsSynced(shell) && std::filesystem::exists(mirrored) && ReadFile(mirrored) == "int x;\n";
              },
              std::chrono::seconds(30), std::chrono::milliseconds(10)),
          "its mirror fills");
   WorkspaceShellTestAccess::OpenFile(shell, mirrored);
+  Expect(WorkspaceShellTestAccess::ActiveEditor(shell).path() == mirrored,
+         [&] { return "the file opens: " + WhatTheShellSaid(shell); });
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 4);
   WorkspaceShellTestAccess::ActiveEditor(shell).DeleteForward();
   WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("y");
