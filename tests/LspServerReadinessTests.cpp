@@ -424,6 +424,53 @@ return ide.plugin({
 #endif
 }
 
+void TestEachProjectsServersAreConfinedToItsOwnFolder() {
+#if MICROIDE_HAS_LUA_PLUGINS
+  TemporaryDirectory folder;
+  const std::filesystem::path config_home = folder.path() / "config";
+  WritePluginInit(config_home / "microide" / "plugins", "tools", R"lua(local ide = require("microide")
+return ide.plugin({
+  id = "tools",
+  capabilities = { process = { exec = true } },
+  setup = function(ctx)
+    ctx.lsp.add({ id = "tools.server", language_id = "python", command = { "cat" } })
+    ctx.debug.add({ id = "tools.adapter", type = "tools", command = { "cat" } })
+  end
+})
+)lua");
+  const std::vector<std::filesystem::path> projects = {folder.path() / "one", folder.path() / "two"};
+  ScopedPluginConfigHomeEnv scoped_config_home(config_home);
+  WorkspaceShell shell;
+  const auto expect_own_folder_only = [&](std::size_t shown, const std::string& when) {
+    const platform::SubprocessSandbox* const server =
+        WorkspaceShellTestAccess::LspManagerForTesting(shell).ServerSandboxForTesting("python");
+    const platform::SubprocessSandbox* const adapter =
+        WorkspaceShellTestAccess::DapManagerForTesting(shell).AdapterSandboxForTesting("tools");
+    for (const platform::SubprocessSandbox* const sandbox : {server, adapter}) {
+      const std::string what = std::string(sandbox == server ? "the server " : "the debug adapter ") + when;
+      Expect(sandbox != nullptr && sandbox->enabled, what + " is registered with a sandbox");
+      for (const auto& roots : {sandbox->read_roots, sandbox->write_roots}) {
+        Expect(std::ranges::count(roots, projects[shown]) == 1, what + " reaches its own project once");
+        Expect(std::ranges::count(roots, projects[1 - shown]) == 0, what + " never reaches the other project");
+      }
+    }
+  };
+  for (const std::filesystem::path& project : projects) {
+    WriteFile(project / "main.py", "value = 1\n");
+    Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project, false, false), "the project opens");
+  }
+  expect_own_folder_only(1, "of a project just opened");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0), "back to the first project");
+  expect_own_folder_only(0, "of a project shown again");
+
+  WorkspaceShellTestAccess::TogglePluginEnabled(shell, "tools");
+  WorkspaceShellTestAccess::TogglePluginEnabled(shell, "tools");
+  expect_own_folder_only(0, "of a plugin switched on again");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 1), "to the second project");
+  expect_own_folder_only(1, "of a plugin switched on again in the other project");
+#endif
+}
+
 void TestAnEagerServerStaysOffWithTheMasterSwitch() {
 #if MICROIDE_HAS_LUA_PLUGINS
   TemporaryDirectory folder;
@@ -474,6 +521,8 @@ void RegisterLspServerReadinessTests(std::vector<TestCase>& tests) {
   AddTest(tests, "LspServerReadiness/AServerIsBusyUntilItsLastTaskEnds", TestAServerIsBusyUntilItsLastTaskEnds);
   AddTest(tests, "LspServerReadiness/AServerThatAsksForTheTextOfASaveGetsIt",
           TestAServerThatAsksForTheTextOfASaveGetsIt);
+  AddTest(tests, "LspServerReadiness/EachProjectsServersAreConfinedToItsOwnFolder",
+          TestEachProjectsServersAreConfinedToItsOwnFolder);
   AddTest(tests, "LspServerReadiness/APluginToggledInAnotherProjectChangesTheServersOfThisOne",
           TestAPluginToggledInAnotherProjectChangesTheServersOfThisOne);
   AddTest(tests, "LspServerReadiness/AnEagerServerStaysOffWithTheMasterSwitch",

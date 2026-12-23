@@ -73,6 +73,7 @@ class DapManager {
   DebugSession* SessionById(int id);
   std::size_t SessionCount() const { return sessions_.size(); }
   std::size_t PendingRequestCount() const;
+  const platform::SubprocessSandbox* AdapterSandboxForTesting(const std::string& type) const;
   std::map<std::string, std::size_t> PendingRequestsByAdapter() const;
   void WakeForQueuedCallbacks() const;
   void SetSessionAttention(int id, bool attention);

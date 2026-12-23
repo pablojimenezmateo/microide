@@ -347,6 +347,11 @@ void LspManager::InstallTestClientForTesting(const std::string& language_id,
   InstallTestClientForTesting(std::vector<std::string>{language_id}, std::move(client));
 }
 
+const platform::SubprocessSandbox* LspManager::ServerSandboxForTesting(const std::string& language_id) const {
+  const ServerEntry* entry = ResolveEntry(language_id);
+  return entry != nullptr ? &entry->sandbox : nullptr;
+}
+
 bool LspManager::InstallTestClientIntoExistingForTesting(const std::string& language_id,
                                                          std::unique_ptr<LspClient> client) {
   ServerEntry* entry = ResolveEntry(language_id);

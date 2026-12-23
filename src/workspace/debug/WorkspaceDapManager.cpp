@@ -164,6 +164,11 @@ void DapManager::SetActiveSession(int id) {
   }
 }
 
+const platform::SubprocessSandbox* DapManager::AdapterSandboxForTesting(const std::string& type) const {
+  const auto it = adapters_.find(type);
+  return it != adapters_.end() ? &it->second.sandbox : nullptr;
+}
+
 std::size_t DapManager::PendingRequestCount() const {
   std::size_t count = 0;
   for (const SessionEntry& entry : sessions_) {
