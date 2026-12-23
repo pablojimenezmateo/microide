@@ -17,6 +17,7 @@
 #include "render/ScopedRenderClip.h"
 #include "render/Theme.h"
 #include "util/PerformanceTrace.h"
+#include "workspace/render/DiffDividerGeometry.h"
 #include "workspace/render/CompareMergeRender.h"
 #include "workspace/git/MergeResolverContext.h"
 #include "workspace/render/DiffOverviewMarkers.h"
@@ -65,6 +66,18 @@ SDL_Color MergeMarkerColor(const render::Theme& theme,
     case compare::MergeChoice::Base:
     default:
       return theme.diff_deleted;
+  }
+}
+
+void PaintMergeDividers(SDL_Renderer* renderer, const render::Theme& theme, const SDL_FRect& rect, float content_height,
+                        const MergeSurfaceLayout& surface, const DiffSurfacePaint& paint) {
+  const float divider_top = DiffDividerTop(rect, surface.header_y);
+  const float divider_height = std::max(0.0f, content_height - (divider_top - rect.y));
+  for (const auto& [column_x, dragged] : {std::pair{surface.center_x, paint.left_divider_dragged},
+                                          std::pair{surface.right_x, paint.right_divider_dragged}}) {
+    render::FillHairline(renderer,
+                         MakeRect(column_x - surface.divider_width * 0.5f, divider_top, 1.0f, divider_height),
+                         dragged ? theme.accent : theme.border);
   }
 }
 
@@ -328,23 +341,15 @@ void WorkspaceShell::RenderMergeSurface(SDL_Renderer* renderer,
 
   render::FillHairline(renderer, MakeRect(rect.x, surface.rows_y - 6.0f, content_width, 1.0f),
                  theme_.border);
-  render::FillHairline(renderer,
-                 MakeRect(surface.center_x - surface.divider_width * 0.5f, rect.y, 1.0f, content_height),
-                 paint.left_divider_dragged ? theme_.accent : theme_.border);
-  render::FillHairline(renderer,
-                 MakeRect(surface.right_x - surface.divider_width * 0.5f, rect.y, 1.0f, content_height),
-                 paint.right_divider_dragged ? theme_.accent : theme_.border);
-
+  PaintMergeDividers(renderer, theme_, rect, content_height, surface, paint);
   }
-  editor_text_renderer_.DrawString(renderer, surface.left_x + surface.gutter_width, surface.header_y,
-                            theme_.text_secondary,
-                            TruncateLabelView(merge_tab->incoming_label, surface.left_width - 8.0f));
-  editor_text_renderer_.DrawString(renderer, surface.center_x + surface.gutter_width, surface.header_y,
-                            theme_.text_secondary,
-                            TruncateLabelView(merge_tab->result_label, surface.center_width - 8.0f));
-  editor_text_renderer_.DrawString(renderer, surface.right_x + surface.gutter_width, surface.header_y,
-                            theme_.text_secondary,
-                            TruncateLabelView(merge_tab->current_label, surface.right_width - 8.0f));
+  const auto draw_title = [&](float column_x, float width, std::string_view label) {
+    editor_text_renderer_.DrawString(renderer, column_x + surface.gutter_width, surface.header_y,
+                                     theme_.text_secondary, TruncateLabelView(label, width - 8.0f));
+  };
+  draw_title(surface.left_x, surface.left_width, merge_tab->incoming_label);
+  draw_title(surface.center_x, surface.center_width, merge_tab->result_label);
+  draw_title(surface.right_x, surface.right_width, merge_tab->current_label);
 
   {
   util::PerformanceTrace::Scope side_rows_scope("WorkspaceShell::RenderMergeSurface::SideRows");

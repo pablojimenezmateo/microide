@@ -2716,6 +2716,40 @@ void TestTheMergeSidesIndentATabAsTheResultDoes() {
              std::to_string(spaced));
 }
 
+void TestTheMergeDividersLeaveTheHeaderAlone() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  WriteFile(fixture.root / "base.txt", "zero\none\n");
+  WriteFile(fixture.root / "incoming.txt", "zero\none incoming\n");
+  WriteFile(fixture.root / "current.txt", "zero\none current\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "current.txt"),
+         "the merge editor opens");
+  fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+  const auto button = fixture.ElementRect("button:merge/merge-toggle-base");
+  Expect(button.has_value(), "the toolbar shows Toggle Base");
+  if (!button.has_value()) {
+    return;
+  }
+  const float header_bottom = button->y + button->h;
+  std::vector<microide::render::RecordedDraw> draws;
+  {
+    const microide::render::DrawRecorder recorder(draws, true);
+    TestAccess::RenderFrameWithRenderer(fixture.shell, fixture.canvas.renderer());
+  }
+  for (const std::string name : {"divider:merge/0", "divider:merge/1"}) {
+    const auto grab = fixture.ElementRect(name);
+    Expect(grab.has_value() && grab->y >= header_bottom, name + " is grabbed below the toolbar");
+    if (!grab.has_value()) {
+      return;
+    }
+    const auto line = std::find_if(draws.begin(), draws.end(), [&](const microide::render::RecordedDraw& draw) {
+      return draw.extent.w <= 2.0f && draw.extent.h > 100.0f && draw.extent.x >= grab->x &&
+             draw.extent.x < grab->x + grab->w;
+    });
+    Expect(line != draws.end() && line->extent.y >= header_bottom, name + " is drawn below the toolbar");
+  }
+}
+
 void TestTheMergePanesScrollToTheEndOfTheLongestSide() {
   FlowFixture fixture("notes.txt", "notes\n");
   std::string added;
@@ -13421,6 +13455,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/ASettledFrameDerivesNoDamage", TestASettledFrameDerivesNoDamage);
   AddTest(tests, "QaFlowRegression/AMergeResultsRowsFollowItsLineNumberColumn",
           TestAMergeResultsRowsFollowItsLineNumberColumn);
+  AddTest(tests, "QaFlowRegression/TheMergeDividersLeaveTheHeaderAlone", TestTheMergeDividersLeaveTheHeaderAlone);
   AddTest(tests, "QaFlowRegression/ARowsKeyFollowsTheWidthOfItsCharacters", TestARowsKeyFollowsTheWidthOfItsCharacters);
   AddTest(tests, "QaFlowRegression/ANoteTabsCloseSlotFollowsEveryWriteTransition",
           TestANoteTabsCloseSlotFollowsEveryWriteTransition);

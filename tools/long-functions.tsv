@@ -8,7 +8,7 @@ src/workspace/registries/WorkspaceMenuRegistry.cpp	WorkspaceMenuSpecs	321
 src/compare/CompareModel.cpp	BuildCompareModelProfiledInto	302
 src/workspace/coordinators/WorkspaceKeyInputCoordinator.cpp	WorkspaceShell::MakeKeyInputCoordinator	299
 src/editor/TextViewportMultiCaret.cpp	TextViewport::ApplyMultiCaretEdit	296
-src/workspace/render/WorkspaceShellRenderMerge.cpp	WorkspaceShell::RenderMergeSurface	292
+src/workspace/render/WorkspaceShellRenderMerge.cpp	WorkspaceShell::RenderMergeSurface	285
 src/workspace/shell/WorkspaceShellTerminalTabs.cpp	WorkspaceShell::MakeRemoteHostService	282
 src/workspace/render/WorkspaceShellRenderCompare.cpp	WorkspaceShell::PaintCompareRightSide	231
 src/workspace/render/WorkspaceShellRenderCompare.cpp	WorkspaceShell::RenderCompareSurface	224
