@@ -253,7 +253,28 @@ TextViewport::VisualHit TextViewport::ResolveVisualHit(int visual_row, int visua
   };
 }
 
+void TextViewport::AddCaretAtVisualHit(int visual_row, int visual_col) {
+  SyncCaretsIfDocumentChangedElsewhere();
+  if (document_->lines.empty()) {
+    return;
+  }
+  document_->undo_history.NotifyCursorMoved();
+  const SecondaryCaret previous{
+      .position = TextPosition{cursor_line_, cursor_column_},
+      .preferred_column = preferred_column_,
+      .selection_anchor = selection_anchor_,
+      .wrap_affinity = EffectiveCaretAffinity(),
+  };
+  const VisualHit hit = ResolveVisualHit(visual_row, visual_col);
+  selection_anchor_.reset();
+  PlacePrimaryCaret(hit.position.line, hit.position.column, false, hit.affinity);
+  secondary_carets_.push_back(previous);
+  DedupeSecondaryCaretsAgainstPrimary();
+  EnsureCursorVisible();
+}
+
 void TextViewport::MoveCursorToVisualHit(int visual_row, int visual_col, bool extend_selection) {
+  SyncCaretsIfDocumentChangedElsewhere();
   if (document_->lines.empty()) {
     return;
   }
@@ -268,6 +289,7 @@ void TextViewport::MoveCursorToVisualHit(int visual_row, int visual_col, bool ex
   for (SecondaryCaret& caret : secondary_carets_) {
     caret.preferred_column = PreferredColumnForCaret(caret.position, caret.wrap_affinity);
   }
+  MergeOverlappingCaretRanges();
   EnsureCursorVisible();
 }
 

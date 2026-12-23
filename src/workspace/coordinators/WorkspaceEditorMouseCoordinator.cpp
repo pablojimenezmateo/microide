@@ -401,13 +401,7 @@ bool EditorMouseCoordinator::HandleButtonDown(const SDL_Event& event,
     interaction_state_.editor_box_anchor_column = anchor.column;
   } else if (alt_left_click) {
     if (!viewport->RemoveSecondaryCaretAt(editor::TextPosition{hit.line, hit.column})) {
-      const std::optional<editor::SelectionRange> previous = viewport->selection_range();
-      viewport->MoveCursorToVisualHit(visual_row, hit_column, false);
-      if (previous.has_value()) {
-        viewport->AddSecondaryCaretWithRange(*previous);
-      } else {
-        viewport->AddSecondaryCaret(anchor.line, anchor.column);
-      }
+      viewport->AddCaretAtVisualHit(visual_row, hit_column);
     }
   } else {
     util::PerformanceTrace::Scope move_scope(

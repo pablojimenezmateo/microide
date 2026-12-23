@@ -387,6 +387,7 @@ class TextViewport {
   };
   VisualHit ResolveVisualHit(int visual_row, int visual_col) const;
   void MoveCursorToVisualHit(int visual_row, int visual_col, bool extend_selection = false);
+  void AddCaretAtVisualHit(int visual_row, int visual_col);
   int VisualRowCount() const;
   std::size_t visual_line_count() const;
   std::size_t visual_scroll_line() const { return scroll_line_; }

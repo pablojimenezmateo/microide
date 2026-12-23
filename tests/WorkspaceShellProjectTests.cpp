@@ -6572,6 +6572,57 @@ void TestWorkspaceShellAltClickAddsSecondaryCaret() {
          "Alt+left click should move the primary caret to the clicked column");
 }
 
+struct CaretMouseFixture {
+  TemporaryDirectory temp_dir;
+  WorkspaceShell shell;
+
+  CaretMouseFixture() {
+    const std::filesystem::path root = temp_dir.path() / "project";
+    WriteFile(root / "main.txt", "word one\nword two\nword three\n");
+    WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+    WorkspaceShellTestAccess::OpenSingleEditorTab(shell, root / "main.txt");
+    WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+    WorkspaceShellTestAccess::RenderFrame(shell);
+  }
+
+  editor::TextViewport& Viewport() { return WorkspaceShellTestAccess::ActiveEditor(shell); }
+
+  SDL_FPoint At(std::size_t line, std::size_t column) {
+    const auto metrics = WorkspaceShellTestAccess::ActiveEditorMetrics(shell);
+    return {metrics.text_x + WorkspaceShellTestAccess::TextCharWidth(shell) * static_cast<float>(column),
+            metrics.first_line_y + metrics.line_height * (static_cast<float>(line) + 0.5f)};
+  }
+};
+
+void TestWorkspaceShellAltClickKeepsEverySelection() {
+  CaretMouseFixture fixture;
+  editor::TextViewport& viewport = fixture.Viewport();
+  viewport.MoveCursorTo(0, 0);
+  viewport.MoveCursorTo(0, 4, true);
+  viewport.AddSecondaryCaretWithRange({{1, 0}, {1, 4}});
+
+  const ScopedHeldModifiers alt(fixture.shell, SDL_KMOD_ALT);
+  const SDL_FPoint click = fixture.At(2, 10);
+  Expect(SendMouseDown(fixture.shell, click.x, click.y, SDL_BUTTON_LEFT), "Alt+click is handled");
+  viewport.InsertText("X");
+  Expect(viewport.SerializeDocumentText() == "X one\nX two\nword threeX\n",
+         "typing replaces both selected words and inserts at the new caret, got: " +
+             viewport.SerializeDocumentText());
+}
+
+void TestWorkspaceShellShiftClickOverACaretBecomesOneSelection() {
+  CaretMouseFixture fixture;
+  editor::TextViewport& viewport = fixture.Viewport();
+  viewport.MoveCursorTo(0, 8);
+  viewport.AddSecondaryCaret(0, 5);
+
+  const ScopedHeldModifiers shift(fixture.shell, SDL_KMOD_SHIFT);
+  const SDL_FPoint click = fixture.At(0, 0);
+  Expect(SendMouseDown(fixture.shell, click.x, click.y, SDL_BUTTON_LEFT), "Shift+click is handled");
+  Expect(viewport.SelectedText() == "word one", "the click selects the line: " + viewport.SelectedText());
+  Expect(!viewport.has_multiple_carets(), "a caret inside the extended selection is part of it");
+}
+
 void TestWorkspaceShellAltClickKeepsTheExistingSelection() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -10041,6 +10092,9 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellEditorDragSelectionTracksPointer);
   AddTest(tests, "WorkspaceShell/AltClickAddsSecondaryCaret",
           TestWorkspaceShellAltClickAddsSecondaryCaret);
+  AddTest(tests, "WorkspaceShell/AltClickKeepsEverySelection", TestWorkspaceShellAltClickKeepsEverySelection);
+  AddTest(tests, "WorkspaceShell/ShiftClickOverACaretBecomesOneSelection",
+          TestWorkspaceShellShiftClickOverACaretBecomesOneSelection);
   AddTest(tests, "WorkspaceShell/AltClickKeepsTheExistingSelection",
           TestWorkspaceShellAltClickKeepsTheExistingSelection);
   AddTest(tests, "WorkspaceShell/ShiftAltClickAddsColumnCarets",

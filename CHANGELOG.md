@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Alt+click keeps the selections of all carets**, and Shift+click over another
+  caret makes one selection.
+
 - **Combining accents are drawn on the last visible letter**, and lines of
   stacked marks fill the row.
 
