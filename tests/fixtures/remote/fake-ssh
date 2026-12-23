@@ -25,9 +25,13 @@
 # leaves that connection behind (a line in "$ctl.strays"). Killing the process
 # unfreezes the path: its socket then refuses, and a new master replaces it.
 #
+# FAKE_SSH_HOLD names a file: while it exists, the server's replies to `attach` stop
+# after FAKE_SSH_HOLD_AFTER bytes, and "$FAKE_SSH_HOLD.reached" says they did.
+#
 # `-O forward|cancel -L spec` adds or removes the line `spec` in "$ctl.forwards"
 # (a forward needs the master; an identical second forward succeeds and adds
 # nothing, as OpenSSH's mux does).
+fixtures=$(dirname "$0")
 ctl=
 log=
 batch=no
@@ -123,4 +127,9 @@ unset XDG_DATA_HOME XDG_STATE_HOME XDG_CONFIG_HOME XDG_CACHE_HOME
 # sshd starts a session in the account's passwd home, which need not be $HOME
 # (sshd's SetEnv, a login script, a container): FAKE_SSH_CWD stands for it.
 cd "${FAKE_SSH_CWD:-$HOME}" || exit 255
+if [ -n "$FAKE_SSH_HOLD" ] && [ -e "$FAKE_SSH_HOLD" ]; then
+  case "$*" in
+    *attach*) exec "$fixtures/hold-replies" "$FAKE_SSH_HOLD" "$FAKE_SSH_HOLD_AFTER" sh -c "$*" ;;
+  esac
+fi
 exec sh -c "$*"

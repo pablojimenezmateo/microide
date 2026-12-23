@@ -414,35 +414,52 @@ std::size_t CountPulledNotes(const std::filesystem::path& notes_root) {
   return pulled;
 }
 
+constexpr std::size_t kNotesOfAHeldPull = 300;
+constexpr std::size_t kRepliesOfAHeldPull = 5 * 1024 * 1024;
+
+std::string LastPulledNote() { return "n99.md"; }
+
+template <typename MidPull>
+bool HoldingTheFirstPull(FlowFixture& flow, const FakeSshHost& host, const std::filesystem::path& notes_root,
+                         MidPull&& mid_pull) {
+  const bool held = FlowEventually(
+      flow, [&] { return host.RepliesAreHeld() && CountPulledNotes(notes_root) > 0; }, 120s);
+  if (held && CountPulledNotes(notes_root) < kNotesOfAHeldPull) {
+    mid_pull();
+    host.ReleaseReplies();
+    return true;
+  }
+  host.ReleaseReplies();
+  return false;
+}
+
 void TestTheLineSaysSyncingUntilTheFirstPullHasLanded() {
-  constexpr std::size_t kNotes = 600;
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "local.md", "local\n"); });
-  WriteSizableHubNotes(fixture.hub, kNotes);
+  WriteSizableHubNotes(fixture.hub, kNotesOfAHeldPull);
+  fixture.host.HoldRepliesAfter(kRepliesOfAHeldPull);
+  fixture.PointSshAt(fixture.host.SshArgv());
   fixture.Link();
-  bool asked_mid_pull = false;
+  Expect(HoldingTheFirstPull(fixture.flow, fixture.host, fixture.Notes(),
+                             [&] {
+                               Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"),
+                                      "notes-sync runs mid-pull");
+                             }),
+         "the pull is held half done, with a sync asked then");
   std::size_t not_syncing_mid_pull = 0;
   std::string first_wrong_line;
   Expect(fixture.Eventually(
              [&] {
                const std::size_t pulled = CountPulledNotes(fixture.Notes());
                const std::optional<NotesSyncService::Line> line = fixture.Sync().StatusLine();
-               if (pulled > 0 && pulled < kNotes) {
-                 if (!asked_mid_pull) {
-                   asked_mid_pull = true;
-                   Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs mid-pull");
-                 }
-                 if (!line.has_value() || line->state != State::Syncing) {
-                   if (not_syncing_mid_pull++ == 0) {
-                     first_wrong_line = std::to_string(pulled) + " of " + std::to_string(kNotes) + ": " +
-                                        fixture.LineText();
-                   }
-                 }
+               if (pulled < kNotesOfAHeldPull && (!line.has_value() || line->state != State::Syncing) &&
+                   not_syncing_mid_pull++ == 0) {
+                 first_wrong_line = std::to_string(pulled) + " of " + std::to_string(kNotesOfAHeldPull) + ": " +
+                                    fixture.LineText();
                }
-               return pulled == kNotes && line.has_value() && line->state == State::Synced;
+               return pulled == kNotesOfAHeldPull && line.has_value() && line->state == State::Synced;
              },
              120s),
          [&] { return "the first link lands every note and says Synced: " + fixture.LineText(); });
-  Expect(asked_mid_pull, "the pull was seen half done, with a sync asked then");
   Expect(not_syncing_mid_pull == 0, [&] {
     return "the line says Syncing while the first pull lands: " + std::to_string(not_syncing_mid_pull) +
            " polls said otherwise, first at " + first_wrong_line;
@@ -739,15 +756,15 @@ void TestAReminderSeenElsewhereWhileThisMachineWasOffDoesNotRingAtLaunch() {
 }
 
 void TestTheLaunchHoldLastsUntilTheFirstPullHasLanded() {
-  constexpr std::size_t kNotes = 600;
   LaunchedSync sync;
   const std::filesystem::path& hub = sync.hub;
-  WriteSizableHubNotes(hub, kNotes);
+  WriteSizableHubNotes(hub, kNotesOfAHeldPull);
+  sync.host.HoldRepliesAfter(kRepliesOfAHeldPull);
   WriteFile(notes::NotesRoot() / "plan.md", "plan\n");
   Expect(notes::StoreReminderFile(project::LocalFileWriteGate(), notes::NotesRoot(), "plan.md",
                                   notes::ReminderRecord{.due = sync.now - 60, .changed = sync.now - 120}),
          "an overdue reminder is on disk before the start");
-  const std::string late_note = "n" + std::to_string(kNotes - 1) + ".md";
+  const std::string late_note = LastPulledNote();
   Expect(sync.RemindLater(notes::NotesRoot(), late_note) && sync.RemindLater(hub, late_note),
          "a reminder of a hub note not pulled yet is here and on the hub, so the launch holds an orphan sweep");
   const std::filesystem::path late_here = LaunchedSync::ReminderOf(notes::NotesRoot(), late_note);
@@ -755,32 +772,29 @@ void TestTheLaunchHoldLastsUntilTheFirstPullHasLanded() {
   FlowFixture flow("main.c", "int main;\n", sync.WithSync());
   const std::string key = workspace::NoteReminderService::NotificationKey("plan.md");
   std::size_t reminder_gone = 0;
-  bool asked_mid_pull = false;
+  Expect(HoldingTheFirstPull(flow, sync.host, notes::NotesRoot(),
+                             [&] {
+                               Expect(Access::ExecuteCommandLine(flow.shell, "notes-sync"), "notes-sync runs mid-pull");
+                             }),
+         "the pull is held half done, with a sync asked then");
   std::size_t released_mid_pull = 0;
   std::size_t first_release = 0;
   Expect(FlowEventually(
              flow,
              [&] {
                const std::size_t pulled = CountPulledNotes(notes::NotesRoot());
-               if (pulled > 0 && pulled < kNotes) {
-                 if (!asked_mid_pull) {
-                   asked_mid_pull = true;
-                   Expect(Access::ExecuteCommandLine(flow.shell, "notes-sync"), "notes-sync runs mid-pull");
-                 }
-                 if (!Access::NotesSync(flow.shell).FirstOutcomePending(sync.hub_host) || EverRang(flow, key)) {
-                   if (released_mid_pull++ == 0) {
-                     first_release = pulled;
-                   }
-                 }
+               if (pulled < kNotesOfAHeldPull &&
+                   (!Access::NotesSync(flow.shell).FirstOutcomePending(sync.hub_host) || EverRang(flow, key)) &&
+                   released_mid_pull++ == 0) {
+                 first_release = pulled;
                }
                if (!std::filesystem::exists(late_here) || !std::filesystem::exists(late_on_hub)) {
                  ++reminder_gone;
                }
-               return pulled == kNotes && EverRang(flow, key);
+               return pulled == kNotesOfAHeldPull && EverRang(flow, key);
              },
              120s),
          "the first pull lands every note, then the held reminder rings");
-  Expect(asked_mid_pull, "the pull was seen half done, with a sync asked then");
   SettleFlow(flow);
   Expect(reminder_gone == 0 && std::filesystem::exists(late_here) && std::filesystem::exists(late_on_hub),
          "the orphan sweep deletes no reminder of a note still to land, here or on the hub: gone in " +
@@ -789,7 +803,7 @@ void TestTheLaunchHoldLastsUntilTheFirstPullHasLanded() {
              " hub=" + std::to_string(std::filesystem::exists(late_on_hub)));
   Expect(released_mid_pull == 0, [&] {
     return "the launch hold lasts until the first pull has landed: released at " + std::to_string(first_release) +
-           " of " + std::to_string(kNotes) + " notes";
+           " of " + std::to_string(kNotesOfAHeldPull) + " notes";
   });
 }
 
@@ -808,36 +822,34 @@ pid_t HubServerPid(const FakeSshHost& host) {
 }
 
 void TestAHubLostDuringTheFirstPullDeletesNoReminderOfANoteStillToLand() {
-  constexpr std::size_t kNotes = 600;
   LaunchedSync sync;
   const std::filesystem::path& hub = sync.hub;
-  WriteSizableHubNotes(hub, kNotes);
-  const std::string late_note = "n" + std::to_string(kNotes - 1) + ".md";
+  WriteSizableHubNotes(hub, kNotesOfAHeldPull);
+  sync.host.HoldRepliesAfter(kRepliesOfAHeldPull);
+  const std::string late_note = LastPulledNote();
   Expect(sync.RemindLater(notes::NotesRoot(), late_note) && sync.RemindLater(hub, late_note),
          "a reminder of a hub note not pulled yet is here and on the hub, so the launch holds an orphan sweep");
   const std::filesystem::path late_here = LaunchedSync::ReminderOf(notes::NotesRoot(), late_note);
   const std::filesystem::path late_on_hub = LaunchedSync::ReminderOf(hub, late_note);
   FlowFixture flow("main.c", "int main;\n", sync.WithSync());
-  bool cut = false;
+  Expect(HoldingTheFirstPull(flow, sync.host, notes::NotesRoot(),
+                             [&] {
+                               const pid_t server = HubServerPid(sync.host);
+                               Expect(server > 0 && ::kill(server, SIGKILL) == 0, "the hub's server is killed");
+                             }),
+         "the hub is lost while its first pull is held half done");
   std::size_t reminder_gone = 0;
   Expect(FlowEventually(
              flow,
              [&] {
                const std::size_t pulled = CountPulledNotes(notes::NotesRoot());
-               if (!cut && pulled >= 60 && pulled < kNotes) {
-                 if (const pid_t server = HubServerPid(sync.host); server > 0) {
-                   ::kill(server, SIGKILL);
-                   cut = true;
-                 }
-               }
                if (!std::filesystem::exists(late_here) || !std::filesystem::exists(late_on_hub)) {
                  ++reminder_gone;
                }
-               return pulled == kNotes && Access::NotesSync(flow.shell).Synced();
+               return pulled == kNotesOfAHeldPull && Access::NotesSync(flow.shell).Synced();
              },
              180s),
          [&] { return "the link comes back and lands every note: " + std::to_string(CountPulledNotes(notes::NotesRoot())); });
-  Expect(cut, "the hub's server was killed mid-pull");
   SettleFlow(flow);
   Expect(reminder_gone == 0 && std::filesystem::exists(late_here) && std::filesystem::exists(late_on_hub),
          "a lost link deletes no reminder of a note still to land: gone in " + std::to_string(reminder_gone) +
@@ -846,10 +858,10 @@ void TestAHubLostDuringTheFirstPullDeletesNoReminderOfANoteStillToLand() {
 }
 
 void TestAHubNoteWhoseFetchFailsKeepsItsReminder() {
-  constexpr std::size_t kNotes = 600;
   LaunchedSync sync;
   const std::filesystem::path& hub = sync.hub;
-  WriteSizableHubNotes(hub, kNotes);
+  WriteSizableHubNotes(hub, kNotesOfAHeldPull);
+  sync.host.HoldRepliesAfter(kRepliesOfAHeldPull);
   WriteFile(hub / "zz.md", "listed, then unreadable\n");
   Expect(sync.RemindLater(notes::NotesRoot(), "zz.md") && sync.RemindLater(hub, "zz.md") &&
              sync.RemindLater(notes::NotesRoot(), "gone.md"),
@@ -858,20 +870,17 @@ void TestAHubNoteWhoseFetchFailsKeepsItsReminder() {
   const std::filesystem::path kept_on_hub = LaunchedSync::ReminderOf(hub, "zz.md");
   const std::filesystem::path gone_here = LaunchedSync::ReminderOf(notes::NotesRoot(), "gone.md");
   FlowFixture flow("main.c", "int main;\n", sync.WithSync());
-  bool locked_mid_pull = false;
+  Expect(HoldingTheFirstPull(flow, sync.host, notes::NotesRoot(),
+                             [&] { std::filesystem::permissions(hub / "zz.md", std::filesystem::perms::none); }),
+         "the hub note was listed, then made unreadable while the pull is held");
   const bool swept = FlowEventually(
       flow,
       [&] {
-        const std::size_t pulled = CountPulledNotes(notes::NotesRoot());
-        if (!locked_mid_pull && pulled > 0 && pulled < kNotes) {
-          std::filesystem::permissions(hub / "zz.md", std::filesystem::perms::none);
-          locked_mid_pull = true;
-        }
-        return pulled == kNotes && Access::NotesSync(flow.shell).Synced() && !std::filesystem::exists(gone_here);
+        return CountPulledNotes(notes::NotesRoot()) == kNotesOfAHeldPull &&
+               Access::NotesSync(flow.shell).Synced() && !std::filesystem::exists(gone_here);
       },
       120s);
   std::filesystem::permissions(hub / "zz.md", std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
-  Expect(locked_mid_pull, "the hub note was listed, then made unreadable while the pull ran");
   Expect(swept, "the first sync settles and the sweep removes the reminder of a note that is nowhere");
   Expect(!std::filesystem::exists(notes::NotesRoot() / "zz.md"), "the note the hub could not serve is not here");
   SettleFlow(flow);
@@ -915,10 +924,10 @@ void TestAHubNoteTheHubCannotReadKeepsItsReminder() {
 }
 
 void TestAnOrphanSweepWhoseLinkClosesDeletesNothingAndWaitsForTheNextSync() {
-  constexpr std::size_t kNotes = 600;
   LaunchedSync sync;
   const std::filesystem::path& hub = sync.hub;
-  WriteSizableHubNotes(hub, kNotes);
+  WriteSizableHubNotes(hub, kNotesOfAHeldPull);
+  sync.host.HoldRepliesAfter(kRepliesOfAHeldPull);
   WriteFile(hub / "zz.md", "listed, then unreadable\n");
   Expect(sync.RemindLater(notes::NotesRoot(), "zz.md") && sync.RemindLater(hub, "zz.md"),
          "a reminder of a hub note is here and on the hub");
@@ -926,16 +935,14 @@ void TestAnOrphanSweepWhoseLinkClosesDeletesNothingAndWaitsForTheNextSync() {
   const std::filesystem::path kept_on_hub = LaunchedSync::ReminderOf(hub, "zz.md");
   const std::filesystem::path gone_here = LaunchedSync::ReminderOf(notes::NotesRoot(), "gone.md");
   FlowFixture flow("main.c", "int main;\n", sync.WithSync());
-  bool locked = false;
+  Expect(HoldingTheFirstPull(flow, sync.host, notes::NotesRoot(),
+                             [&] { std::filesystem::permissions(hub / "zz.md", std::filesystem::perms::none); }),
+         "zz.md was listed, then made unreadable while the pull is held");
   Expect(FlowEventually(
              flow,
              [&] {
-               const std::size_t pulled = CountPulledNotes(notes::NotesRoot());
-               if (!locked && pulled > 0 && pulled < kNotes) {
-                 std::filesystem::permissions(hub / "zz.md", std::filesystem::perms::none);
-                 locked = true;
-               }
-               return locked && pulled == kNotes && Access::NotesSync(flow.shell).Synced() &&
+               return CountPulledNotes(notes::NotesRoot()) == kNotesOfAHeldPull &&
+                      Access::NotesSync(flow.shell).Synced() &&
                       !Access::NoteReminderSync(flow.shell).HoldsOrphanSweep();
              },
              120s),
