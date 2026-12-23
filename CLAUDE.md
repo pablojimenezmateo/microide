@@ -120,7 +120,7 @@ python3 tools/check-changed.py [--filter WORD]   # after an edit: clang, scanner
   "who uses this". `tools/compiler-check.py [--with gcc-13] FILE...` says what
   clang-build would, or the older gcc that CI builds with (the `gcc-13` lane).
 - The sessions share the computer: a lane takes one of its two places and half the
-  cores, and says whom it waits for; a landing takes both. Run any other heavy
+  cores, and says whom it waits for; a landing takes both, one lane at a time. Run any other heavy
   command as `tools/with-place.py COMMAND`.
 - A red lane ends with what failed and the log line (`tools/failure-summary.py LOG`).
 - Tests are deterministic: wait for a condition or inject the clock, never sleep.
