@@ -461,6 +461,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/FileReadService.cpp
   src/project/FileWriteService.cpp
   src/project/FileWriteGate.cpp
+  src/project/WriteExpectation.cpp
   src/project/GitBlameParser.cpp
   src/project/GitBlameService.cpp
   src/project/GitBranchOperations.cpp
@@ -1998,6 +1999,7 @@ if(MICROIDE_FUZZ)
     src/editor/RuntimeSyntaxRegistry.cpp
     src/editor/SmartSelect.cpp
     src/editor/WordBoundary.cpp
+    src/project/WriteExpectation.cpp
     src/util/ContentHash.cpp
     src/util/DurableFile.cpp
     src/util/Log.cpp
@@ -2494,6 +2496,7 @@ add_executable(microide_diff_bench
   src/editor/TextLayoutCache.cpp
   src/editor/WordBoundary.cpp
   src/project/FileWriteGate.cpp
+  src/project/WriteExpectation.cpp
   src/project/LocalTreeOps.cpp
   src/platform/FsOps.cpp
   src/platform/Trash.cpp
