@@ -23,7 +23,8 @@ class DebugWatchModel : public DebugValueTreePane {
   void RemoveExpression(std::size_t index);
 
   void BeginEvaluation();
-  void ApplyEvaluate(std::size_t index, const dap_protocol::DapEvaluateResult& result);
+  [[nodiscard]] std::vector<DebugValueTree::ChildFetch> ApplyEvaluate(
+      std::size_t index, const dap_protocol::DapEvaluateResult& result);
 
   bool NeedsPlaceholderRebuild() const { return needs_placeholder_rebuild_; }
 

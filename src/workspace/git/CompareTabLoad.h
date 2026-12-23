@@ -46,6 +46,7 @@ struct CompareTabLoadResult {
   compare::CompareBuildOptions built_options;
   std::size_t left_line_count = 0;
   std::optional<ReviewFileList> review_files;
+  std::string review_error;
 };
 
 TabEntry MakeCompareStandIn(CompareTabState state);

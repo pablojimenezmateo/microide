@@ -18,7 +18,7 @@ supports_config_done = mode in ("config_done", "stop", "pause", "pause_silent_th
                                 "restart", "threads", "exception", "die", "thread_event",
                                 "function", "reverse", "reverse_late", "stale_stack",
                                 "relocate", "partial_continue", "stop_no_thread", "reject_resume",
-                                "gdb15_wedged")
+                                "gdb15_wedged", "no_code")
 # `reject_resume`: after the stop, reject the resume request (continue/next/...) so
 # the host must undo its optimistic Running flip and restore the stopped view.
 reject_resume = (mode == "reject_resume")
@@ -49,7 +49,8 @@ thread_started = False
 reverse_late = (mode == "reverse_late")
 stop_on_config = mode in ("stop", "variables", "evaluate", "restart", "threads", "exception",
                           "thread_event", "function", "reverse", "reverse_late", "stale_stack",
-                          "partial_continue", "stop_no_thread", "reject_resume", "relocate")
+                          "partial_continue", "stop_no_thread", "reject_resume", "relocate",
+                          "no_code")
 # `stale_stack`: hold the first stackTrace response until a resume arrives, then
 # flush it late so the host must drop the stale stopped view (session Running).
 stale_stack = (mode == "stale_stack")
@@ -196,7 +197,10 @@ while True:
         reqs = args.get("breakpoints", [])
         verified = []
         for i, bp in enumerate(reqs):
-            verified.append({"id": i + 1, "verified": True, "line": bp.get("line", 0)})
+            if mode == "no_code":
+                verified.append({"id": i + 1, "verified": False, "message": "no code here"})
+            else:
+                verified.append({"id": i + 1, "verified": True, "line": bp.get("line", 0)})
         if relocate_mode and reqs:
             # A non-conformant adapter appends an EXTRA result with no matching
             # request, at the LAST requested line. The host must DROP it, not apply

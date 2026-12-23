@@ -46,6 +46,8 @@ using microide::workspace::DebugWatchModel;
 using microide::workspace::LaunchConfig;
 namespace codec = microide::workspace::dap_protocol;
 
+constexpr int kSession = 1;
+
 std::vector<std::string> GdbFlavoredAdapterCommand(const std::filesystem::path& server_path,
                                                    const std::string& mode) {
   return {"python3", server_path.string(), mode, "gdb"};
@@ -1012,7 +1014,7 @@ void TestDebugSessionWatchEvaluate() {
   session->RequestEvaluate(watch.Expressions()[0], frame_id, "watch",
                            [&](bool ok, codec::DapEvaluateResult result) {
                              if (ok) {
-                               watch.ApplyEvaluate(0, result);
+                               (void)watch.ApplyEvaluate(0, result);
                              }
                              resolved = true;
                            });
@@ -1585,9 +1587,9 @@ void TestDebugWatchModelBehavior() {
   Expect(model.Rows()[0].editable && !model.Rows()[0].has_children,
          "an unevaluated scalar root is editable and not yet expandable");
 
-  model.ApplyEvaluate(
+  (void)model.ApplyEvaluate(
       0, codec::DapEvaluateResult{.result = "42", .type = "int", .variables_reference = 0});
-  model.ApplyEvaluate(
+  (void)model.ApplyEvaluate(
       1, codec::DapEvaluateResult{.result = "{...}", .type = "Obj", .variables_reference = 900});
   Expect(model.Rows()[0].display_value == "42", "a scalar result folds onto its root");
   Expect(model.Rows()[1].has_children, "a structured result makes the root expandable");
@@ -1617,7 +1619,7 @@ void TestDebugWatchModelBehavior() {
   model.SetExpressions({"a", "b"});
   Expect(model.Expressions().size() == 2 && model.Rows().size() == 2,
          "SetExpressions rebuilds one root per restored expression");
-  model.ApplyEvaluate(0, codec::DapEvaluateResult{.result = "1"});
+  (void)model.ApplyEvaluate(0, codec::DapEvaluateResult{.result = "1"});
   model.ClearResults();
   Expect(model.Expressions().size() == 2, "ClearResults keeps the persistent expression list");
   Expect(model.Rows().size() == 2 && model.Rows()[0].display_value.empty(),
@@ -1632,19 +1634,19 @@ void TestDebugWatchModelPlaceholderRebuildFreshness() {
   Expect(!model.NeedsPlaceholderRebuild(),
          "adding an expression rebuilds placeholders, leaving the tree pristine");
 
-  model.ApplyEvaluate(0, codec::DapEvaluateResult{.result = "42"});
+  (void)model.ApplyEvaluate(0, codec::DapEvaluateResult{.result = "42"});
   Expect(model.NeedsPlaceholderRebuild(),
          "folding a value in marks the tree dirty for the next evaluation pass");
 
   model.BeginEvaluation();
   Expect(!model.NeedsPlaceholderRebuild(), "BeginEvaluation clears the dirty flag");
 
-  model.ApplyEvaluate(0, codec::DapEvaluateResult{.result = "43"});
+  (void)model.ApplyEvaluate(0, codec::DapEvaluateResult{.result = "43"});
   model.EditExpression(0, "x + 1");
   Expect(!model.NeedsPlaceholderRebuild(),
          "editing rebuilds placeholders and clears the dirty flag");
 
-  model.ApplyEvaluate(0, codec::DapEvaluateResult{.result = "44"});
+  (void)model.ApplyEvaluate(0, codec::DapEvaluateResult{.result = "44"});
   model.ClearResults();
   Expect(!model.NeedsPlaceholderRebuild(), "ClearResults leaves a pristine tree");
 }
@@ -1681,10 +1683,30 @@ void TestDebugWatchModelCapsExpressions() {
   Expect(model.Expressions()[0].size() == 4096, "an over-long expression is truncated");
 }
 
+void TestAnOpenWatchIsOpenAgainAtTheNextStop() {
+  DebugWatchModel model;
+  model.AddExpression("obj");
+  (void)model.ApplyEvaluate(0, {.result = "{...}", .type = "Obj", .variables_reference = 900});
+  Expect(model.ToggleRow(0).reference == 900, "the watch is opened");
+  (void)model.ApplyVariables(900, {codec::DapVariable{.name = "inner", .value = "7"}}, 0);
+  Expect(model.Rows().size() == 2, "and shows its member");
+
+  model.ClearResults();
+  (void)model.ApplyEvaluate(0, {.result = "{...}", .type = "Obj", .variables_reference = 950});
+  Expect(model.Rows()[0].expanded, "the next stop evaluates it again and it is still open");
+  (void)model.ApplyVariables(950, {codec::DapVariable{.name = "inner", .value = "8"}}, 0);
+  Expect(model.Rows().size() == 2 && model.Rows()[1].display_value == "8", "with the new member");
+
+  (void)model.ToggleRow(0);
+  model.ClearResults();
+  (void)model.ApplyEvaluate(0, {.result = "{...}", .type = "Obj", .variables_reference = 990});
+  Expect(!model.Rows()[0].expanded, "a watch that was closed stays closed");
+}
+
 void TestDebugWatchNestedChildCascadeFetchIsReturned() {
   DebugWatchModel model;
   model.AddExpression("obj");
-  model.ApplyEvaluate(
+  (void)model.ApplyEvaluate(
       0, codec::DapEvaluateResult{.result = "{...}", .type = "Obj", .variables_reference = 900});
 
   Expect(model.ToggleRow(0).reference == 900, "expanding obj returns its fetch reference");
@@ -1866,7 +1888,7 @@ void TestDebugBreakpointsModelPendingIsNotFailed() {
   store.Set(path, 7);
   editor::FunctionBreakpointStore function_store;
 
-  store.ApplyVerification(path, {
+  store.ApplyVerification(kSession, path, {
                                     editor::VerifiedBreakpoint{
                                         .id = 1, .verified = false, .line = 3,
                                         .message = "pending"},
@@ -2228,8 +2250,54 @@ void TestASessionThatEndsByItselfLeavesNoVerification() {
   Expect(WaitUntil([&]() { return manager.SessionCount() == 0; },
              kAdapterHangCeiling, std::chrono::milliseconds(5), [&]() { service.ConsumeDapCallbacks(); }),
          "the program runs to its end");
-  Expect((*store.FindByPath(file))[0].adapter_id == 0 && !(*store.FindByPath(file))[0].verified,
+  Expect(!(*store.FindByPath(file))[0].answers.answered(),
          "no breakpoint keeps an answer of the adapter that is gone");
+}
+
+void TestEachSessionAnswersForABreakpointOnItsOwn() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+  microide::workspace::WorkspaceContext context;
+  context.current_project_state.root = temp_dir.path();
+  editor::BreakpointStore& store = context.current_project_state.breakpoint_store;
+  const std::filesystem::path file = temp_dir.path() / "main.py";
+  store.Set(file, 3);
+  microide::workspace::DebugService service;
+  service.Configure(context, {});
+  DapManager& manager = service.CurrentDapManager();
+  manager.RegisterAdapter("runs_it", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
+  manager.RegisterAdapter("has_no_code", platform::LocalProcessLauncher(),
+                          MockAdapterCommand(server_path, "no_code"));
+  const auto start_and_stop = [&](const char* type) {
+    LaunchConfig config;
+    config.type = type;
+    config.request = "launch";
+    Expect(service.StartDebugging(config), "the session starts");
+    const int id = manager.ActiveSessionId();
+    Expect(PollUntil(manager,
+                     [&]() {
+                       const DebugSession* session = manager.SessionById(id);
+                       return session != nullptr && session->CurrentState() == DebugSession::State::Stopped;
+                     }),
+           "the program stops");
+    return id;
+  };
+  const int runs_it = start_and_stop("runs_it");
+  Expect((*store.FindByPath(file))[0].answers.verified(), "the first session places the breakpoint");
+  (void)start_and_stop("has_no_code");
+  Expect((*store.FindByPath(file))[0].answers.verified(),
+         "a session that has no code there does not take back what the first one placed");
+
+  service.FocusSession(runs_it);
+  service.StopDebugging();
+  Expect(WaitUntil([&]() { return manager.SessionCount() == 1; }, kAdapterHangCeiling,
+                   std::chrono::milliseconds(5), [&]() { service.ConsumeDapCallbacks(); }),
+         "the first session ends");
+  Expect(!(*store.FindByPath(file))[0].answers.verified() &&
+             (*store.FindByPath(file))[0].answers.message() == "no code here",
+         "and only the answer of the one that is left stands");
+  service.StopAllDebugging();
 }
 
 void TestDebugValueTreeLoadsTheChildrenOfAValueSetInPlace() {
@@ -2260,7 +2328,7 @@ void TestDebugWatchAsksForNoMoreChildrenThanTheValueHas() {
   const auto json = [](std::string_view text) { return *util::ParseJson(text); };
   DebugWatchModel watch;
   watch.AddExpression("point");
-  watch.ApplyEvaluate(0, codec::ParseEvaluateResult(json(
+  (void)watch.ApplyEvaluate(0, codec::ParseEvaluateResult(json(
                              R"({"result":"{...}","variablesReference":7,"namedVariables":3})")));
   const DebugValueTree::ChildFetch members = watch.ToggleRow(0);
   Expect(members.reference == 7 && members.count == 3,
@@ -2672,6 +2740,81 @@ void TestAFullPageThatComesAgainIsNotAnotherPage() {
          "an adapter that pages adds its last values");
 }
 
+struct StubbedSession {
+  using Answer = microide::workspace::DapClient::ResponseCallback;
+
+  StubbedSession() {
+    auto stub = std::make_unique<microide::workspace::DapClient>();
+    stub->EnableTestStubMode();
+    stub->SetTestRequestHandler([this](const std::string& command, const util::JsonValue&, Answer answer) {
+      sent.emplace_back(command, std::move(answer));
+    });
+    client = stub.get();
+    session = std::make_unique<DebugSession>(std::move(stub));
+    session->SetCallbacks(MakeCallbacks(captured));
+    Expect(session->Start(platform::LocalProcessLauncher(), {"adapter"}, LaunchConfig{}, {}), "the session starts");
+  }
+
+  void Event(const char* event, std::string_view body) {
+    client->InjectTestEvent(event, *util::ParseJson(body));
+    session->DrainCallbacks();
+  }
+
+  void StopAtThreadOne() { Event("stopped", R"({"reason":"breakpoint","threadId":1})"); }
+
+  std::size_t SentCount(std::string_view command) const {
+    return static_cast<std::size_t>(
+        std::ranges::count_if(sent, [&](const auto& request) { return request.first == command; }));
+  }
+
+  void AnswerLast(std::string_view command, const codec::DapResponse& response) {
+    const auto request =
+        std::find_if(sent.rbegin(), sent.rend(), [&](const auto& candidate) { return candidate.first == command; });
+    Expect(request != sent.rend() && request->second != nullptr, std::string(command) + " was sent");
+    request->second(response);
+    session->DrainCallbacks();
+  }
+
+  std::vector<std::pair<std::string, Answer>> sent;
+  CapturedSession captured;
+  microide::workspace::DapClient* client = nullptr;
+  std::unique_ptr<DebugSession> session;
+};
+
+void TestARejectedRestartLeavesTheProgramStopped() {
+  StubbedSession stub;
+  stub.client->ApplyCapabilitiesUpdate(*util::ParseJson(R"({"supportsRestartRequest":true})"));
+  stub.StopAtThreadOne();
+  const std::size_t stacks_before = stub.SentCount("stackTrace");
+  stub.session->Restart();
+  Expect(stub.session->CurrentState() == DebugSession::State::Running, "a restart runs the program");
+  stub.AnswerLast("restart", {.success = false, .message = "cannot restart"});
+  Expect(stub.session->CurrentState() == DebugSession::State::Stopped,
+         "a restart the adapter refused leaves the program where it stopped");
+  Expect(stub.SentCount("stackTrace") == stacks_before + 1, "and its stack is shown again");
+}
+
+void TestAResumeWithoutAnAnswerLeavesTheProgramRunning() {
+  StubbedSession stub;
+  stub.StopAtThreadOne();
+  stub.session->Continue();
+  stub.AnswerLast("continue", {.success = false, .answered = false});
+  Expect(stub.session->CurrentState() == DebugSession::State::Running,
+         "an adapter that has not answered yet did not say that the program is stopped");
+  stub.StopAtThreadOne();
+  Expect(stub.session->CurrentState() == DebugSession::State::Stopped, "the next stop is shown");
+}
+
+void TestAResumeThatNamesNoThreadLeavesTheProgramStopped() {
+  StubbedSession stub;
+  stub.Event("stopped", R"({"reason":"breakpoint"})");
+  stub.session->Continue();
+  stub.AnswerLast("threads", {.success = false, .message = "no threads"});
+  Expect(stub.SentCount("continue") == 0, "there is no thread to continue");
+  Expect(stub.session->CurrentState() == DebugSession::State::Stopped,
+         "a program that was not told to go on is still stopped");
+}
+
 void TestAHoverIsNeverSentAsADebuggerCommand() {
   auto client = std::make_unique<microide::workspace::DapClient>();
   client->EnableTestStubMode();
@@ -2932,7 +3075,7 @@ void TestDebugSessionFunctionBreakpointsSentOnLaunch() {
           results.push_back(editor::VerifiedFunctionBreakpoint{
               .id = bp.id, .verified = bp.verified, .message = bp.message});
         }
-        fn_store.ApplyVerification(names, results);
+        fn_store.ApplyVerification(kSession, names, results);
       };
 
   LaunchConfig config;
@@ -2956,7 +3099,7 @@ void TestDebugSessionFunctionBreakpointsSentOnLaunch() {
          "setFunctionBreakpoints + configurationDone are both on the wire");
   Expect(set_bp < set_fn && set_fn < config_done,
          "setFunctionBreakpoints lands after setBreakpoints and before configurationDone");
-  Expect(fn_store.All().size() == 2 && fn_store.All()[0].verified && fn_store.All()[1].verified,
+  Expect(fn_store.All().size() == 2 && fn_store.All()[0].answers.verified() && fn_store.All()[1].answers.verified(),
          "verification reflects back onto both function breakpoints");
   manager.ShutdownAll();
 }
@@ -3008,24 +3151,26 @@ void TestFunctionBreakpointStoreBehavior() {
       editor::VerifiedFunctionBreakpoint{.id = 7, .verified = false, .message = "pending"},
       editor::VerifiedFunctionBreakpoint{.id = 8, .verified = true},
   };
-  store.ApplyVerification(requested, results);
-  Expect(store.All()[0].name == "main" && store.All()[0].verified && store.All()[0].adapter_id == 8,
+  store.ApplyVerification(kSession, requested, results);
+  Expect(store.All()[0].name == "main" && store.All()[0].answers.verified() && store.All()[0].answers.IdFrom(kSession) == 8,
          "main (requested second) verifies true with its adapter id");
-  Expect(store.All()[1].name == "helper" && !store.All()[1].verified &&
-             store.All()[1].verify_message == "pending",
+  Expect(store.All()[1].name == "helper" && !store.All()[1].answers.verified() &&
+             store.All()[1].answers.message() == "pending",
          "helper (requested first) reflects its pending reason");
 
-  store.ResetVerification();
-  Expect(!store.All()[0].verified && store.All()[0].adapter_id == 0,
-         "ResetVerification drops transient adapter state");
+  store.ForgetSession(kSession);
+  Expect(!store.All()[0].answers.verified() && store.All()[0].answers.IdFrom(kSession) == 0,
+         "ForgetSession drops transient adapter state");
   store.Remove(0);
   Expect(store.Count() == 1 && store.All()[0].name == "helper", "Remove drops the right row");
 }
 
 void TestFunctionBreakpointStoreReplaceAllDedupes() {
   editor::FunctionBreakpointStore store;
+  editor::AdapterAnswers answered;
+  answered.Put({.session_id = kSession, .id = 9, .verified = true});
   std::vector<editor::FunctionBreakpoint> restored = {
-      editor::FunctionBreakpoint{.name = "main", .verified = true, .adapter_id = 9},
+      editor::FunctionBreakpoint{.name = "main", .answers = answered},
       editor::FunctionBreakpoint{.name = ""},
       editor::FunctionBreakpoint{.name = "helper"},
       editor::FunctionBreakpoint{.name = "main"},
@@ -3037,7 +3182,7 @@ void TestFunctionBreakpointStoreReplaceAllDedupes() {
   Expect(store.All()[0].name == "main" && store.All()[1].name == "helper" &&
              store.All()[2].name == "tail",
          "surviving names keep first-seen order");
-  Expect(!store.All()[0].verified && store.All()[0].adapter_id == 0,
+  Expect(!store.All()[0].answers.verified() && store.All()[0].answers.IdFrom(kSession) == 0,
          "ReplaceAll drops persisted transient verification state");
 }
 
@@ -3054,7 +3199,7 @@ void TestFunctionBreakpointStoreApplyVerificationManyNames() {
       editor::VerifiedFunctionBreakpoint{.id = 33, .verified = false, .message = "no code"},
       editor::VerifiedFunctionBreakpoint{.id = 44, .verified = true},
   };
-  store.ApplyVerification(requested, results);
+  store.ApplyVerification(kSession, requested, results);
   const auto find = [&](const std::string& name) -> const editor::FunctionBreakpoint* {
     for (const auto& bp : store.All()) {
       if (bp.name == name) {
@@ -3063,11 +3208,11 @@ void TestFunctionBreakpointStoreApplyVerificationManyNames() {
     }
     return nullptr;
   };
-  Expect(find("fn_1999")->verified && find("fn_1999")->adapter_id == 11, "last name verifies");
-  Expect(find("fn_0")->verified && find("fn_0")->adapter_id == 22, "first name verifies");
-  Expect(!find("fn_1000")->verified && find("fn_1000")->verify_message == "no code",
+  Expect(find("fn_1999")->answers.verified() && find("fn_1999")->answers.IdFrom(kSession) == 11, "last name verifies");
+  Expect(find("fn_0")->answers.verified() && find("fn_0")->answers.IdFrom(kSession) == 22, "first name verifies");
+  Expect(!find("fn_1000")->answers.verified() && find("fn_1000")->answers.message() == "no code",
          "middle name reflects rejection");
-  Expect(find("fn_500")->adapter_id == 0, "unrelated rows stay untouched");
+  Expect(find("fn_500")->answers.IdFrom(kSession) == 0, "unrelated rows stay untouched");
 }
 
 bool GdbDapAvailable() {
@@ -3139,11 +3284,11 @@ void TestGdbRealFunctionBreakpointsE2E() {
           results.push_back(editor::VerifiedFunctionBreakpoint{
               .id = bp.id, .verified = bp.verified, .message = bp.message});
         }
-        fn_store.ApplyVerification(names, results);
+        fn_store.ApplyVerification(kSession, names, results);
       };
   callbacks.on_breakpoint_changed = [&fn_store](const std::filesystem::path&,
                                                 const codec::DapBreakpoint& bp) {
-    fn_store.ApplyBreakpointEvent(editor::VerifiedFunctionBreakpoint{
+    fn_store.ApplyBreakpointEvent(kSession, editor::VerifiedFunctionBreakpoint{
         .id = bp.id, .verified = bp.verified, .message = bp.message});
   };
 
@@ -3156,7 +3301,7 @@ void TestGdbRealFunctionBreakpointsE2E() {
       !captured.last_frames.empty() &&
       captured.last_frames[0].name.find("add") != std::string::npos;
   Expect(PollUntil(manager,
-                   [&]() { return !fn_store.All().empty() && fn_store.All()[0].verified; }),
+                   [&]() { return !fn_store.All().empty() && fn_store.All()[0].answers.verified(); }),
          "the function breakpoint verifies against real gdb while stopped at main");
 
   bool stopped_in_add = stopped_at_add_directly;
@@ -3214,9 +3359,9 @@ void TestDebugServiceBreakpointVerificationStaysAtRequestedLine() {
     }
     Expect(first != nullptr,
            "the relocated breakpoint stays at the user's requested line 9, not the adapter line");
-    Expect(first != nullptr && first->verified && first->adapter_id == 1,
+    Expect(first != nullptr && first->answers.verified() && first->answers.IdFrom(kSession) == 1,
            "the requested-line breakpoint verifies with its own adapter id across response+event");
-    Expect(second != nullptr && second->verified && second->adapter_id == 2,
+    Expect(second != nullptr && second->answers.verified() && second->answers.IdFrom(kSession) == 2,
            "an extra non-requested result must not clobber the second breakpoint's adapter id");
   }
 
@@ -3370,6 +3515,15 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestAnAdapterThatIgnoresPagesHasNothingMoreToShow);
   AddTest(tests, "DebugService/AFullPageThatComesAgainIsNotAnotherPage", TestAFullPageThatComesAgainIsNotAnotherPage);
   AddTest(tests, "DebugSession/AHoverIsNeverSentAsADebuggerCommand", TestAHoverIsNeverSentAsADebuggerCommand);
+  AddTest(tests, "DebugService/AnOpenWatchIsOpenAgainAtTheNextStop", TestAnOpenWatchIsOpenAgainAtTheNextStop);
+  AddTest(tests, "DebugSession/ARejectedRestartLeavesTheProgramStopped",
+          TestARejectedRestartLeavesTheProgramStopped);
+  AddTest(tests, "DebugSession/AResumeWithoutAnAnswerLeavesTheProgramRunning",
+          TestAResumeWithoutAnAnswerLeavesTheProgramRunning);
+  AddTest(tests, "DebugSession/AResumeThatNamesNoThreadLeavesTheProgramStopped",
+          TestAResumeThatNamesNoThreadLeavesTheProgramStopped);
+  AddTest(tests, "DebugService/EachSessionAnswersForABreakpointOnItsOwn",
+          TestEachSessionAnswersForABreakpointOnItsOwn);
   AddTest(tests, "DebugService/TwoProjectsNumberTheirDebugSessionsApart",
           TestTwoProjectsNumberTheirDebugSessionsApart);
   AddTest(tests, "DebugService/SessionPausesAThreadAnnouncedByEvent",

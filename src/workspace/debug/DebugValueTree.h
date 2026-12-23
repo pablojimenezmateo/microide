@@ -90,8 +90,9 @@ class DebugValueTree {
 
   void ApplySetVariable(std::uint32_t node_id, const dap_protocol::DapSetVariableResult& result);
 
-  void SetNodeValue(std::uint32_t node_id, std::string value, std::string type,
-                    int variables_reference, dap_protocol::DapChildCount children = {});
+  [[nodiscard]] std::vector<ChildFetch> SetNodeValue(std::uint32_t node_id, std::string value, std::string type,
+                                                     int variables_reference,
+                                                     dap_protocol::DapChildCount children = {});
 
   const std::vector<DebugVariableRowView>& Rows() const { return rows_; }
   bool Empty() const { return rows_.empty(); }

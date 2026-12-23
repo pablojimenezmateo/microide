@@ -644,7 +644,7 @@ util::JsonValue ControlChannelService::BuildBreakpoints() const {
       util::JsonObject breakpoint_object;
       breakpoint_object["line"] = util::JsonValue(static_cast<std::int64_t>(breakpoint.line + 1));
       breakpoint_object["enabled"] = util::JsonValue(breakpoint.enabled);
-      breakpoint_object["verified"] = util::JsonValue(breakpoint.verified);
+      breakpoint_object["verified"] = util::JsonValue(breakpoint.answers.verified());
       if (breakpoint.condition) {
         breakpoint_object["condition"] = util::JsonValue(*breakpoint.condition);
       }
@@ -675,15 +675,15 @@ util::JsonValue ControlChannelService::BuildFunctionBreakpoints() const {
     util::JsonObject object;
     object["name"] = util::JsonValue(fn.name);
     object["enabled"] = util::JsonValue(fn.enabled);
-    object["verified"] = util::JsonValue(fn.verified);
+    object["verified"] = util::JsonValue(fn.answers.verified());
     if (fn.condition) {
       object["condition"] = util::JsonValue(*fn.condition);
     }
     if (fn.hit_condition) {
       object["hitCondition"] = util::JsonValue(*fn.hit_condition);
     }
-    if (!fn.verify_message.empty()) {
-      object["message"] = util::JsonValue(fn.verify_message);
+    if (!fn.answers.message().empty()) {
+      object["message"] = util::JsonValue(std::string(fn.answers.message()));
     }
     breakpoints.push_back(util::JsonValue(std::move(object)));
   }

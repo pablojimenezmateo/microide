@@ -58,6 +58,11 @@ def send(message):
 def answer(message, result):
     send({"jsonrpc": "2.0", "id": message["id"], "result": result})
 
+def progress(token, kind, title):
+    send({"jsonrpc": "2.0", "method": "$/progress",
+          "params": {"token": token, "value": {"kind": kind, "title": title}}})
+
+opened = 0
 published = [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 5}},
               "message": "cannot find name", "severity": 1, "code": 2304, "source": "ts",
               "data": {"fix": [1, "import"]}}]
@@ -71,12 +76,24 @@ while True:
         os.read(gate, 1)
         capabilities = {providers[m][0]: providers[m][1] for m in offered}
         capabilities["textDocumentSync"] = 1
+        if "saves with text" in sys.argv[3:]:
+            capabilities["textDocumentSync"] = {"openClose": True, "change": 1, "save": {"includeText": True}}
         answer(message, {"capabilities": capabilities})
         continue
     if method == "workspace/symbol" and message["params"]["query"] == "crash":
         os._exit(1)
     document = message.get("params") or {}
     log.write(method + " " + document.get("textDocument", {}).get("uri", "") + "\n")
+    if method == "textDocument/didSave" and "text" in document:
+        log.write("saved " + json.dumps(document["text"]) + " " + document["textDocument"]["uri"] + "\n")
+    if method == "textDocument/didOpen" and "two tasks" in sys.argv[3:]:
+        opened += 1
+        if opened == 1:
+            progress("index", "begin", "Indexing")
+            progress(7, "begin", "Checking")
+            progress("index", "end", "")
+        else:
+            progress(7, "end", "")
     if method == "textDocument/didOpen" and "diagnostics" in sys.argv[3:]:
         send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
               "params": {"uri": document["textDocument"]["uri"], "diagnostics": published}})
@@ -342,6 +359,71 @@ void TestAProjectInTheBackgroundFollowsASwitch() {
   Expect(!has_hint(), "hints switched off elsewhere are gone here too");
 }
 
+void TestAServerIsBusyUntilItsLastTaskEnds() {
+  using State = LspClient::ReadinessSnapshot::State;
+  PythonProject project({"two tasks"});
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(project.shell, project.first), "the first file opens");
+  project.server.AnswerInitialize();
+  Expect(project.Pump([&] { return project.ServerIsReady(); }), "the server becomes ready");
+  project.LetEverythingSentArrive();
+  const LspClient::ReadinessSnapshot busy = project.Manager().FindStartedServer("python")->GetReadinessSnapshot();
+  Expect(busy.state == State::Indexing && busy.message == "Checking",
+         "one of two tasks ended, and the other still runs: " + busy.message);
+
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(project.shell, project.second), "the second file opens");
+  project.LetEverythingSentArrive();
+  Expect(project.Manager().FindStartedServer("python")->GetReadinessSnapshot().state == State::Ready,
+         "the server is ready when both have ended");
+}
+
+void TestAServerThatAsksForTheTextOfASaveGetsIt() {
+  PythonProject project({"saves with text"});
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(project.shell, project.first), "the file opens");
+  project.server.AnswerInitialize();
+  Expect(project.Pump([&] { return project.ServerIsReady(); }), "the server becomes ready");
+  project.LetEverythingSentArrive();
+  WorkspaceShellTestAccess::ActiveEditor(project.shell).InsertText("# ");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(project.shell, "save"), "the file is saved");
+  project.LetEverythingSentArrive();
+  Expect(project.server.Received("textDocument/didSave", project.first) == 1, "the server is told of the save");
+  Expect(project.server.Received(R"(saved "# first = 1\n")", project.first) == 1, "with the text it asked for");
+}
+
+void TestAPluginToggledInAnotherProjectChangesTheServersOfThisOne() {
+#if MICROIDE_HAS_LUA_PLUGINS
+  TemporaryDirectory folder;
+  const std::filesystem::path config_home = folder.path() / "config";
+  WritePluginInit(config_home / "microide" / "plugins", "pylsp", R"lua(local ide = require("microide")
+return ide.plugin({
+  id = "pylsp",
+  capabilities = { process = { exec = true } },
+  setup = function(ctx)
+    ctx.lsp.add({ id = "pylsp.server", language_id = "python", command = { "cat" } })
+  end
+})
+)lua");
+  WriteFile(folder.path() / "one" / "main.py", "value = 1\n");
+  WriteFile(folder.path() / "two" / "other.py", "other = 2\n");
+  ScopedPluginConfigHomeEnv scoped_config_home(config_home);
+  WorkspaceShell shell;
+  const auto knows_the_server = [&] {
+    return WorkspaceShellTestAccess::LspManagerForTesting(shell).HasServer("python");
+  };
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, folder.path() / "one", false, false), "one opens");
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, folder.path() / "two", false, false), "two opens");
+  Expect(knows_the_server(), "the plugin serves two");
+  WorkspaceShellTestAccess::TogglePluginEnabled(shell, "pylsp");
+  Expect(!knows_the_server(), "a plugin switched off serves two no more");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0), "back to one");
+  Expect(!knows_the_server(), "nor one, which was in the background");
+
+  WorkspaceShellTestAccess::TogglePluginEnabled(shell, "pylsp");
+  Expect(knows_the_server(), "switched on again, it serves one");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 1), "to two");
+  Expect(knows_the_server(), "and two");
+#endif
+}
+
 void TestAnEagerServerStaysOffWithTheMasterSwitch() {
 #if MICROIDE_HAS_LUA_PLUGINS
   TemporaryDirectory folder;
@@ -389,6 +471,11 @@ void RegisterLspServerReadinessTests(std::vector<TestCase>& tests) {
           TestAnOverlaySwitchedOnAgainReachesEveryOpenFile);
   AddTest(tests, "LspServerReadiness/AProjectInTheBackgroundFollowsASwitch",
           TestAProjectInTheBackgroundFollowsASwitch);
+  AddTest(tests, "LspServerReadiness/AServerIsBusyUntilItsLastTaskEnds", TestAServerIsBusyUntilItsLastTaskEnds);
+  AddTest(tests, "LspServerReadiness/AServerThatAsksForTheTextOfASaveGetsIt",
+          TestAServerThatAsksForTheTextOfASaveGetsIt);
+  AddTest(tests, "LspServerReadiness/APluginToggledInAnotherProjectChangesTheServersOfThisOne",
+          TestAPluginToggledInAnotherProjectChangesTheServersOfThisOne);
   AddTest(tests, "LspServerReadiness/AnEagerServerStaysOffWithTheMasterSwitch",
           TestAnEagerServerStaysOffWithTheMasterSwitch);
 }

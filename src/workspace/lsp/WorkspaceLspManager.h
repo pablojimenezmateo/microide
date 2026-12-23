@@ -1,5 +1,6 @@
 #pragma once
 
+#include "workspace/lsp/RetiredLspClients.h"
 #include "workspace/lsp/ServerStartBudget.h"
 #include "workspace/lsp/WorkspaceLspClient.h"
 
@@ -92,7 +93,7 @@ class LspManager {
   Uint32 wake_event_type_ = 0;
   std::unordered_map<std::string, ServerEntry> servers_;
   std::unordered_map<std::string, std::string> alias_;
-  std::vector<std::unique_ptr<LspClient>> retiring_clients_;
+  RetiredLspClients retiring_clients_;
 
   ServerEntry* ResolveEntry(const std::string& language_id);
   const ServerEntry* ResolveEntry(const std::string& language_id) const;
@@ -100,9 +101,6 @@ class LspManager {
   void ServeLanguages(const std::vector<std::string>& language_ids, const std::string& key);
   void Retire(ServerEntry& entry);
   void StopServers();
-  std::vector<std::unique_ptr<LspClient>> TakeRetiringClients();
-  enum class RetiredCallbacks { Leave, Deliver };
-  void CollectRetiredClients(RetiredCallbacks callbacks = RetiredCallbacks::Leave);
 };
 
 }

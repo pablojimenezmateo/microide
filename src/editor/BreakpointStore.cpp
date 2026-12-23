@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <utility>
 
 #include "editor/EditTypes.h"
@@ -11,6 +12,14 @@
 namespace microide::editor {
 
 namespace {
+
+void KeepOneBreakpointPerLine(std::vector<Breakpoint>& breakpoints) {
+  std::stable_sort(breakpoints.begin(), breakpoints.end(),
+                   [](const Breakpoint& a, const Breakpoint& b) { return a.line < b.line; });
+  breakpoints.erase(std::unique(breakpoints.begin(), breakpoints.end(),
+                                [](const Breakpoint& a, const Breakpoint& b) { return a.line == b.line; }),
+                    breakpoints.end());
+}
 
 template <typename NextLine>
 bool MoveLines(std::vector<Breakpoint>& breakpoints, const NextLine& next_line) {
@@ -23,11 +32,7 @@ bool MoveLines(std::vector<Breakpoint>& breakpoints, const NextLine& next_line) 
   if (!changed) {
     return false;
   }
-  std::stable_sort(breakpoints.begin(), breakpoints.end(),
-                   [](const Breakpoint& a, const Breakpoint& b) { return a.line < b.line; });
-  breakpoints.erase(std::unique(breakpoints.begin(), breakpoints.end(),
-                                [](const Breakpoint& a, const Breakpoint& b) { return a.line == b.line; }),
-                    breakpoints.end());
+  KeepOneBreakpointPerLine(breakpoints);
   return true;
 }
 
@@ -261,7 +266,7 @@ void BreakpointStore::FillSortedFileViews(std::vector<FileBreakpointsView>* out)
             });
 }
 
-void BreakpointStore::ApplyVerification(const std::filesystem::path& path,
+void BreakpointStore::ApplyVerification(int session_id, const std::filesystem::path& path,
                                         const std::vector<VerifiedBreakpoint>& results) {
   std::vector<Breakpoint>* breakpoints = MutableForKey(PathKey(path));
   if (breakpoints == nullptr) {
@@ -276,21 +281,20 @@ void BreakpointStore::ApplyVerification(const std::filesystem::path& path,
     if (it == breakpoints->end()) {
       continue;
     }
-    it->verified = result.verified;
-    it->adapter_id = result.id;
-    it->verify_message = result.message;
+    it->answers.Put(
+        {.session_id = session_id, .id = result.id, .verified = result.verified, .message = result.message});
   }
   revision_.Bump();
 }
 
-void BreakpointStore::ApplyBreakpointEvent(const std::filesystem::path& path,
+void BreakpointStore::ApplyBreakpointEvent(int session_id, const std::filesystem::path& path,
                                            const VerifiedBreakpoint& result) {
-  auto apply_in = [&result](std::vector<Breakpoint>& breakpoints) -> bool {
+  auto apply_in = [session_id, &result](std::vector<Breakpoint>& breakpoints) -> bool {
     Breakpoint* target = nullptr;
     if (result.id != 0) {
       const auto it = std::find_if(breakpoints.begin(), breakpoints.end(),
-                                   [&result](const Breakpoint& bp) {
-                                     return bp.adapter_id == result.id;
+                                   [&](const Breakpoint& bp) {
+                                     return bp.answers.IdFrom(session_id) == result.id;
                                    });
       if (it != breakpoints.end()) {
         target = &(*it);
@@ -299,8 +303,8 @@ void BreakpointStore::ApplyBreakpointEvent(const std::filesystem::path& path,
     if (target == nullptr && result.line > 0) {
       const std::size_t line = static_cast<std::size_t>(result.line - 1);
       const auto it = std::find_if(breakpoints.begin(), breakpoints.end(),
-                                   [line](const Breakpoint& bp) {
-                                     return bp.line == line && bp.adapter_id == 0;
+                                   [&](const Breakpoint& bp) {
+                                     return bp.line == line && bp.answers.IdFrom(session_id) == 0;
                                    });
       if (it != breakpoints.end()) {
         target = &(*it);
@@ -309,11 +313,9 @@ void BreakpointStore::ApplyBreakpointEvent(const std::filesystem::path& path,
     if (target == nullptr) {
       return false;
     }
-    target->verified = result.verified;
-    if (result.id != 0) {
-      target->adapter_id = result.id;
-    }
-    target->verify_message = result.message;
+    const int id = result.id != 0 ? result.id : target->answers.IdFrom(session_id);
+    target->answers.Put(
+        {.session_id = session_id, .id = id, .verified = result.verified, .message = result.message});
     return true;
   };
 
@@ -336,16 +338,11 @@ void BreakpointStore::ApplyBreakpointEvent(const std::filesystem::path& path,
   }
 }
 
-void BreakpointStore::ResetVerification() {
+void BreakpointStore::ForgetSession(int session_id) {
   bool changed = false;
   for (auto& [key, entry] : by_path_) {
     for (Breakpoint& bp : entry.breakpoints) {
-      if (bp.verified || bp.adapter_id != 0 || !bp.verify_message.empty()) {
-        bp.verified = false;
-        bp.adapter_id = 0;
-        bp.verify_message.clear();
-        changed = true;
-      }
+      changed = bp.answers.Forget(session_id) || changed;
     }
   }
   if (changed) {
@@ -437,19 +434,18 @@ std::vector<std::filesystem::path> BreakpointStore::RetargetPathPrefix(
 void BreakpointStore::ReplaceAll(std::vector<FileBreakpoints> files) {
   by_path_.clear();
   for (auto& file : files) {
-    const std::filesystem::path normalized = file.path.lexically_normal();
-    const std::string key = PathKey(normalized);
-    if (key.empty() || file.breakpoints.empty()) {
+    if (file.breakpoints.empty()) {
       continue;
     }
-    std::sort(file.breakpoints.begin(), file.breakpoints.end(),
-              [](const Breakpoint& lhs, const Breakpoint& rhs) { return lhs.line < rhs.line; });
-    for (Breakpoint& bp : file.breakpoints) {
-      bp.verified = false;
-      bp.adapter_id = 0;
-      bp.verify_message.clear();
+    std::vector<Breakpoint>* const breakpoints = EnsureFileEntry(file.path, nullptr);
+    if (breakpoints == nullptr) {
+      continue;
     }
-    by_path_[key] = FileBreakpoints{.path = normalized, .breakpoints = std::move(file.breakpoints)};
+    for (Breakpoint& bp : file.breakpoints) {
+      bp.answers = {};
+    }
+    std::ranges::move(file.breakpoints, std::back_inserter(*breakpoints));
+    KeepOneBreakpointPerLine(*breakpoints);
   }
   revision_.Bump();
 }

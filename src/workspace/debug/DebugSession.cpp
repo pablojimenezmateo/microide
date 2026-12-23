@@ -451,6 +451,7 @@ void DebugSession::RequestThreads(
       "threads", util::JsonValue(nullptr),
       [this, callback = std::move(callback)](const dap_protocol::DapResponse& response) {
         if (!response.success) {
+          callback({});
           return;
         }
         std::vector<dap_protocol::DapThread> threads = dap_protocol::ParseThreads(response.body);
@@ -468,7 +469,7 @@ void DebugSession::RefreshThreadList() {
   }
   const std::uint64_t epoch = stop_epoch_;
   RequestThreads([this, epoch](std::vector<dap_protocol::DapThread> threads) {
-    if (epoch != stop_epoch_ || state_ != State::Stopped) {
+    if (epoch != stop_epoch_ || state_ != State::Stopped || threads.empty()) {
       return;
     }
     util::InvokeIfSet(callbacks_.on_threads, threads);

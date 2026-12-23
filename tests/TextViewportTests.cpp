@@ -2471,6 +2471,27 @@ void TestTextViewportSoftWrapCaretOnFoldHiddenLineEscapesInOneStep() {
          "own wrapped rows");
 }
 
+void TestATabSizeChangeKeepsTheTopLineOfAWrappedView() {
+  std::string text;
+  for (int line = 0; line < 200; ++line) {
+    text += "\t\t\tsome words on a line that wraps\n";
+  }
+  for (const std::size_t caret_line : {std::size_t{0}, std::size_t{103}}) {
+    TextViewport viewport;
+    viewport.LoadContent(text, "/tmp/tabs.txt");
+    viewport.SetSoftWrap(true);
+    viewport.SetTabSize(8);
+    viewport.SetViewportSize(20, 30);
+    viewport.MoveCursorTo(caret_line, 0);
+    viewport.SetScrollLine(viewport.VisualRowForLine(100));
+    Expect(viewport.VisualRowLineIndex(viewport.scroll_line()) == 100, "line 100 is at the top");
+    viewport.SetTabSize(2);
+    Expect(viewport.VisualRowLineIndex(viewport.scroll_line()) == 100,
+           "and stays there when the lines wrap in fewer rows, not line " +
+               std::to_string(viewport.VisualRowLineIndex(viewport.scroll_line())));
+  }
+}
+
 void TestTextViewportSoftWrapPageMovesByVisibleRows() {
   TextViewport viewport;
   viewport.LoadContent("abcdefghijklmnopqrst\nABCDEFGH12345678\nxyz\n", "/tmp/soft-wrap-page.txt");
@@ -6897,6 +6918,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportSoftWrapCaretOnFoldHiddenLineEscapesInOneStep);
   AddTest(tests, "TextViewport/SoftWrapPageMovesByVisibleRows",
           TestTextViewportSoftWrapPageMovesByVisibleRows);
+  AddTest(tests, "TextViewport/ATabSizeChangeKeepsTheTopLineOfAWrappedView",
+          TestATabSizeChangeKeepsTheTopLineOfAWrappedView);
   AddTest(tests, "TextViewport/ShiftPageExtendsSelection",
           TestTextViewportShiftPageExtendsSelection);
   AddTest(tests, "TextViewport/SoftWrapMovesSecondaryCaretsByVisibleRows",

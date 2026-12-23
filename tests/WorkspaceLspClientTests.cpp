@@ -1091,6 +1091,21 @@ void TestLspManagerGivesALanguageBackWhenItsServerIsRemoved() {
   Expect(manager.FindStartedServer("cpp") == both, "and serves the language the removed server had taken");
 }
 
+void TestLspManagerDeliversTheLastAnswersOfARemovedServer() {
+  microide::workspace::LspManager manager;
+  auto client = std::make_unique<LspClient>();
+  client->EnableTestStubMode();
+  bool answered = false;
+  client->RequestWorkspaceSymbolAsync("x", [&answered](const auto&) { answered = true; });
+  client->Shutdown();
+  manager.InstallTestClientForTesting("python", std::move(client));
+  manager.BeginShutdownServersNotIn({});
+  Expect(!answered, "removing a server runs no callback");
+  manager.DrainCallbacks();
+  Expect(answered, "the next drain tells whoever waits for the server");
+  Expect(!manager.PendingRequestsByServer().contains("retiring"), "and then the server is gone");
+}
+
 void TestLspManagerSharesOneSubprocessAcrossLanguageIds() {
   microide::workspace::LspManager manager;
 
@@ -2010,11 +2025,11 @@ void TestLspClientRejectsChangeAndSaveForUnopenedDocument() {
   client.EnableTestStubMode();
   const std::string uri = "file:///tmp/never-opened.py";
   Expect(!client.DidChange(uri, "x"), "didChange for an unopened document is rejected");
-  Expect(!client.DidSave(uri), "didSave for an unopened document is rejected");
+  Expect(!client.DidSave(uri, [] { return std::string{}; }), "didSave for an unopened document is rejected");
 
   Expect(client.DidOpen(uri, "python", "x"), "didOpen enqueues");
   Expect(client.DidChange(uri, "y"), "didChange after didOpen is accepted");
-  Expect(client.DidSave(uri), "didSave after didOpen is accepted");
+  Expect(client.DidSave(uri, [] { return std::string{}; }), "didSave after didOpen is accepted");
 }
 
 void TestLspClientDidOpenCloseCommitAfterSuccess() {
@@ -2879,6 +2894,8 @@ void RegisterWorkspaceLspClientTests(std::vector<TestCase>& tests) {
           TestLspManagerRestartsAServerWhoseSandboxChanged);
   AddTest(tests, "WorkspaceLspClient/LspManagerGivesALanguageBackWhenItsServerIsRemoved",
           TestLspManagerGivesALanguageBackWhenItsServerIsRemoved);
+  AddTest(tests, "WorkspaceLspClient/LspManagerDeliversTheLastAnswersOfARemovedServer",
+          TestLspManagerDeliversTheLastAnswersOfARemovedServer);
   AddTest(tests, "WorkspaceLspClient/SkipsOversizedFrameAndResyncs",
           TestWorkspaceLspClientSkipsOversizedFrameAndResyncs);
   AddTest(tests, "WorkspaceLspClient/DispatchesPreInitializeFrames",

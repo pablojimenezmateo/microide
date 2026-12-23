@@ -16,28 +16,52 @@
 
 namespace microide::workspace {
 
-void LspClient::Impl::SetProgressReadiness(const util::JsonValue& value) {
+namespace {
+
+constexpr std::size_t kMaxRunningTasks = 256;
+
+std::string ProgressTokenKey(const util::JsonValue& token) {
+  return token.IsInt() ? "#" + std::to_string(token.AsInt()) : "$" + token.AsString();
+}
+
+}
+
+void LspClient::Impl::SetProgressReadiness(const util::JsonValue& params) {
+  const util::JsonValue& value = params["value"];
   const std::string& kind = value["kind"].AsString();
   const std::string& title = value["title"].AsString();
   const std::string& message = value["message"].AsString();
   const int percentage = value["percentage"].AsInt(0);
+  const std::string token = ProgressTokenKey(params["token"]);
 
   {
     std::lock_guard lock(mutex);
-    if (kind == "end") {
-      readiness_snapshot.state = initialized.load(std::memory_order_acquire)
-                                     ? LspClient::ReadinessSnapshot::State::Ready
-                                     : LspClient::ReadinessSnapshot::State::Starting;
-      readiness_snapshot.message.clear();
-      readiness_snapshot.indexed_count = 0;
-    } else {
-      readiness_snapshot.state = LspClient::ReadinessSnapshot::State::Indexing;
-      readiness_snapshot.message = !message.empty() ? message : title;
-      readiness_snapshot.indexed_count = std::max({ExtractIndexedCount(message),
-                                                   ExtractIndexedCount(title), percentage});
+    std::erase_if(running_tasks, [&token](const RunningTask& task) { return task.token == token; });
+    if (kind != "end") {
+      if (running_tasks.size() >= kMaxRunningTasks) {
+        running_tasks.erase(running_tasks.begin());
+      }
+      running_tasks.push_back(
+          {.token = token,
+           .message = !message.empty() ? message : title,
+           .indexed_count = std::max({ExtractIndexedCount(message), ExtractIndexedCount(title), percentage})});
     }
+    ShowRunningTasks();
   }
   TraceLifecycle("progress", kind.empty() ? "report" : kind);
+}
+
+void LspClient::Impl::ShowRunningTasks() {
+  using State = LspClient::ReadinessSnapshot::State;
+  if (running_tasks.empty()) {
+    readiness_snapshot.state = initialized.load(std::memory_order_acquire) ? State::Ready : State::Starting;
+    readiness_snapshot.message.clear();
+    readiness_snapshot.indexed_count = 0;
+    return;
+  }
+  readiness_snapshot.state = State::Indexing;
+  readiness_snapshot.message = running_tasks.back().message;
+  readiness_snapshot.indexed_count = running_tasks.back().indexed_count;
 }
 
 namespace {
@@ -236,6 +260,7 @@ void LspClient::Impl::ApplyServerCapabilities(const util::JsonValue& server_caps
     sync_kind = sync["change"].AsInt(1);
   }
   supports_incremental_sync.store(sync_kind == 2, std::memory_order_release);
+  saves_with_text.store(sync["save"]["includeText"].AsBool(false), std::memory_order_release);
 
   completion_triggers.Store(server_caps["completionProvider"]["triggerCharacters"]);
   signature_help_triggers.Store(server_caps["signatureHelpProvider"]["triggerCharacters"]);

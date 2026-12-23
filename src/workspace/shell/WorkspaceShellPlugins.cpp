@@ -177,6 +177,8 @@ void WorkspaceShell::RebuildPhase3Registries(bool reconcile_language_servers) {
     });
   }
   if (reconcile_language_servers) {
+    context_.current_project_state.plugin_load_of_servers = plugin_runtime_.LoadGeneration();
+    const std::filesystem::path& root = context_.current_project_state.root;
     const bool servers_enabled = LspMasterEnabled([this](std::string_view id) { return GetSettingValue(id); });
     for (const auto& language_server : host.ContributedLanguageServers()) {
       if (language_server.command.empty() || language_server.language_ids.empty()) {
@@ -187,20 +189,18 @@ void WorkspaceShell::RebuildPhase3Registries(bool reconcile_language_servers) {
       }
       const platform::ProcessLauncher& launcher = context_.current_project_state.launcher();
       project::ClangdCommandPlan plan = project::PlanClangdCommand(
-          platform::ExpandWorkspaceFolder(language_server.command,
-                                          context_.current_project_state.root, launcher),
-          context_.current_project_state.root, launcher);
+          platform::ExpandWorkspaceFolder(language_server.command, root, launcher), root, launcher);
       if (!plan.note.empty()) {
         SDL_Log("%s", plan.note.c_str());
       }
       std::vector<std::string> command = std::move(plan.command);
       CurrentLspManager().RegisterServer(language_server.language_ids,
                                          context_.current_project_state.launcher(), command,
-                                         FileUriForPath(context_.current_project_state.root),
-                                         context_.current_project_state.root.generic_string(),
+                                         FileUriForPath(root), root.generic_string(),
                                          language_server.eager_start && servers_enabled,
                                          language_server.initialization_options,
-                                         language_server.settings, language_server.sandbox);
+                                         language_server.settings,
+                                         platform::WithWritableRoot(language_server.sandbox, root));
     }
     CurrentLspManager().BeginShutdownServersNotIn(active_language_servers);
 
@@ -212,9 +212,8 @@ void WorkspaceShell::RebuildPhase3Registries(bool reconcile_language_servers) {
       active_debug_adapter_types.insert(adapter.type);
       CurrentDapManager().RegisterAdapter(
           adapter.type, context_.current_project_state.launcher(),
-          platform::ExpandWorkspaceFolder(adapter.command, context_.current_project_state.root,
-                                          context_.current_project_state.launcher()),
-          adapter.sandbox);
+          platform::ExpandWorkspaceFolder(adapter.command, root, context_.current_project_state.launcher()),
+          platform::WithWritableRoot(adapter.sandbox, root));
     }
     CurrentDapManager().RetainAdaptersIn(active_debug_adapter_types);
 
@@ -422,7 +421,8 @@ void WorkspaceShell::RefreshPluginSurfacesForReactivation() {
     if (entered != context_.current_project_state.root) {
       return;
     }
-    RebuildPhase3Registries(false);
+    RebuildPhase3Registries(context_.current_project_state.plugin_load_of_servers !=
+                            plugin_runtime_.LoadGeneration());
     RebuildPhase4Registries();
     RebuildPresentationRegistries();
     RefreshPluginEditorEventInterest();
@@ -587,7 +587,7 @@ void WorkspaceShell::NotifyPluginBufferSave(const std::filesystem::path& path) {
                               std::move(diagnostics));
       });
   EnsureLspDocumentOpen(*viewport, *client, language_id);
-  client->DidSave(FileUriForPath(normalized_path));
+  client->DidSave(FileUriForPath(normalized_path), [viewport] { return viewport->SerializeText(); });
   lsp_service_.RequestOverlays(*viewport, *client);
 }
 

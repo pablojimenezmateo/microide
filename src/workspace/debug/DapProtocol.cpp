@@ -197,6 +197,10 @@ JsonValue MakeRequest(int seq, const std::string& command, JsonValue arguments) 
   return JsonValue(std::move(req));
 }
 
+JsonValue MakeNoAnswer() {
+  return MakeResponse(0, kNoAnswerSeq, std::string{}, false, "debug adapter did not respond", JsonValue(nullptr));
+}
+
 JsonValue MakeResponse(int seq, int request_seq, const std::string& command, bool success,
                        const std::string& message, JsonValue body) {
   JsonObject resp;
@@ -218,6 +222,7 @@ JsonValue MakeResponse(int seq, int request_seq, const std::string& command, boo
 DapResponse ParseResponse(const JsonValue& msg) {
   DapResponse response;
   response.success = msg["success"].AsBool(false);
+  response.answered = msg["request_seq"].AsInt(kNoAnswerSeq) != kNoAnswerSeq;
   response.command = AsString(msg["command"]);
   response.message = AsString(msg["message"]);
   response.body = msg["body"];

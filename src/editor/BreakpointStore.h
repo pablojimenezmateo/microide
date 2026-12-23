@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "editor/AdapterAnswers.h"
 #include "util/TransparentStringHash.h"
 #include "util/Revision.h"
 
@@ -25,9 +26,7 @@ struct Breakpoint {
   std::optional<std::string> hit_condition;
   std::optional<std::string> log_message;
 
-  bool verified = false;
-  int adapter_id = 0;
-  std::string verify_message;
+  AdapterAnswers answers;
 
   bool operator==(const Breakpoint& other) const {
     return line == other.line && enabled == other.enabled && condition == other.condition &&
@@ -76,10 +75,10 @@ class BreakpointStore {
   };
   void FillSortedFileViews(std::vector<FileBreakpointsView>* out) const;
 
-  void ApplyVerification(const std::filesystem::path& path,
+  void ApplyVerification(int session_id, const std::filesystem::path& path,
                          const std::vector<VerifiedBreakpoint>& results);
-  void ApplyBreakpointEvent(const std::filesystem::path& path, const VerifiedBreakpoint& result);
-  void ResetVerification();
+  void ApplyBreakpointEvent(int session_id, const std::filesystem::path& path, const VerifiedBreakpoint& result);
+  void ForgetSession(int session_id);
 
   bool ShiftForAppliedEdit(const std::filesystem::path& path, const AppliedEdit& edit);
   bool FollowReload(const std::filesystem::path& path, const ReloadLineMap& lines);

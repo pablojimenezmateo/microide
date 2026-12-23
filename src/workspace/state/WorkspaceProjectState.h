@@ -870,6 +870,7 @@ struct ProjectWorkspaceState {
   [[nodiscard]] project::FileWriteGate& write_gate() const { return *locality.write_gate; }
   bool initialized = false;
   std::uint64_t plugin_load_applied = 0;
+  std::uint64_t plugin_load_of_servers = 0;
   bool restore_persistence_on_activate = false;
   bool root_missing = false;
   bool stored_records_unread = false;

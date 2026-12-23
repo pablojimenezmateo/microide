@@ -10,28 +10,40 @@
 
 namespace microide::workspace {
 
+void DebugSession::ShowStillStopped() {
+  if (state_ != State::Running) {
+    return;
+  }
+  SetState(State::Stopped);
+  Reactivate();
+}
+
+DapClient::ResponseCallback DebugSession::StopAgainIfRefused() {
+  return [this](const dap_protocol::DapResponse& response) {
+    if (!response.success && response.answered) {
+      ShowStillStopped();
+    }
+  };
+}
+
 void DebugSession::SendResumeRequest(const char* command) {
   if (state_ != State::Stopped) {
     return;
   }
-  auto on_response = [this](const dap_protocol::DapResponse& response) {
-    if (response.success || state_ != State::Running) {
-      return;
-    }
-    SetState(State::Stopped);
-    RequestStackTrace(last_stop_);
-  };
+  util::InvokeIfSet(callbacks_.on_resumed);
+  SetState(State::Running);
+  const DapClient::ResponseCallback on_response = StopAgainIfRefused();
   if (stopped_thread_id_.has_value()) {
     client_->SendRequestAsync(command, dap_protocol::MakeThreadIdArguments(*stopped_thread_id_), on_response);
   } else {
     RequestThreads([this, command, on_response](std::vector<dap_protocol::DapThread> threads) {
-      if (!threads.empty()) {
-        client_->SendRequestAsync(command, dap_protocol::MakeThreadIdArguments(threads.front().id), on_response);
+      if (threads.empty()) {
+        ShowStillStopped();
+        return;
       }
+      client_->SendRequestAsync(command, dap_protocol::MakeThreadIdArguments(threads.front().id), on_response);
     });
   }
-  util::InvokeIfSet(callbacks_.on_resumed);
-  SetState(State::Running);
 }
 
 void DebugSession::Continue() { SendResumeRequest("continue"); }
@@ -90,11 +102,13 @@ void DebugSession::Restart() {
   if (!config_.arguments.IsNull()) {
     args["arguments"] = config_.arguments;
   }
-  client_->SendRequestAsync("restart", util::JsonValue(std::move(args)), {});
+  DapClient::ResponseCallback on_response;
   if (state_ == State::Stopped) {
     util::InvokeIfSet(callbacks_.on_resumed);
     SetState(State::Running);
+    on_response = StopAgainIfRefused();
   }
+  client_->SendRequestAsync("restart", util::JsonValue(std::move(args)), std::move(on_response));
 }
 
 }

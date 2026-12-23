@@ -323,7 +323,7 @@ void TestAnEditedDebugValueIsAnInputInEitherSection() {
   SeedCallStack(shell, source, 3);
   SeedVariables(shell, 4);
   WorkspaceShellTestAccess::AddDebugWatchExpressionForTest(shell, "total");
-  WorkspaceShellTestAccess::DebugWatch(shell).ApplyEvaluate(0, dap::DapEvaluateResult{.result = "7", .type = "int"});
+  (void)WorkspaceShellTestAccess::DebugWatch(shell).ApplyEvaluate(0, dap::DapEvaluateResult{.result = "7", .type = "int"});
 
   WorkspaceShellTestAccess::FocusDebugPaneWatch(shell);
   ExpectAnEditedValueTakesTheKeyboardAndThePointer(shell, canvas, WorkspaceShellTestAccess::DebugWatch(shell), 0,

@@ -57,6 +57,7 @@ void DebugService::ConsumeDapCallbacks() {
   const std::vector<PrunedSession> removed = manager.PruneTerminated();
   if (!removed.empty()) {
     for (const PrunedSession& pruned : removed) {
+      ForgetBreakpointAnswers(pruned.id);
       if (pruned.failed) {
         if (!pruned.error.empty()) {
           AppendConsoleLine(pruned.id, pruned.console_label, "[debug] " + pruned.error);
@@ -66,10 +67,7 @@ void DebugService::ConsumeDapCallbacks() {
         ended_console_ids_.push_back(pruned.id);
       }
     }
-    if (manager.SessionCount() == 0) {
-      ResetAdapterBreakpointState();
-      SyncBreakpointsPanel();
-    }
+    SyncBreakpointsPanel();
     if (manager.ActiveSessionId() != active_before) {
       ClearTransientDebugViews();
       if (DebugSession* active = manager.ActiveSession(); active != nullptr) {
@@ -120,11 +118,8 @@ bool DebugService::StartDebugging(const LaunchConfig& config, const std::string&
 
 void DebugService::StopDebugging() {
   DapManager& manager = CurrentDapManager();
-  const bool last_session = manager.SessionCount() <= 1;
   manager.StopActiveSession();
-  if (last_session) {
-    ResetAdapterBreakpointState();
-  }
+  ForgetBreakpointAnswers(manager.ActiveSessionId());
   SyncBreakpointsPanel();
   ClearTransientDebugViews();
   SyncSessionsPanel();
@@ -136,7 +131,9 @@ void DebugService::StopAllDebugging() {
     return;
   }
   manager.BeginShutdownAll();
-  ResetAdapterBreakpointState();
+  for (const DapSessionInfo& session : manager.Sessions()) {
+    ForgetBreakpointAnswers(session.id);
+  }
   SyncBreakpointsPanel();
   ClearTransientDebugViews();
   SyncSessionsPanel();
@@ -152,8 +149,7 @@ void DebugService::Restart() {
     ClearTransientDebugViews();
     return;
   }
-  CurrentProjectState().breakpoint_store.ResetVerification();
-  CurrentProjectState().function_breakpoint_store.ResetVerification();
+  ForgetBreakpointAnswers(CurrentDapManager().ActiveSessionId());
   ClearTransientDebugViews();
   const LaunchConfig config = session->Config();
   const std::string cwd = session->WorkingDirectory();
@@ -209,9 +205,9 @@ void DebugService::SwitchSession(int index) {
   }
 }
 
-void DebugService::ResetAdapterBreakpointState() {
-  CurrentProjectState().breakpoint_store.ResetVerification();
-  CurrentProjectState().function_breakpoint_store.ResetVerification();
+void DebugService::ForgetBreakpointAnswers(int session_id) {
+  CurrentProjectState().breakpoint_store.ForgetSession(session_id);
+  CurrentProjectState().function_breakpoint_store.ForgetSession(session_id);
 }
 
 void DebugService::SyncSessionsPanel() {

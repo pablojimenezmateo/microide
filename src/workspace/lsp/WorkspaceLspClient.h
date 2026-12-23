@@ -347,7 +347,7 @@ class LspClient {
                             Range changed_range,
                             const std::string& new_text);
 
-  bool DidSave(const std::string& uri);
+  bool DidSave(const std::string& uri, const std::function<std::string()>& saved_text);
 
   bool DidClose(const std::string& uri);
 

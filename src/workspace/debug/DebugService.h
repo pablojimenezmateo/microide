@@ -144,6 +144,7 @@ class DebugService {
   ProjectWorkspaceState& CurrentProjectState();
   const ProjectWorkspaceState& CurrentProjectState() const;
   DebugSession::Callbacks BuildSessionCallbacks(int session_id, std::string session_label);
+  void WireBreakpointCallbacks(int session_id, DebugSession::Callbacks& callbacks);
   bool IsActiveSession(int session_id) const;
   int LaunchSession(const LaunchConfig& config, const std::string& cwd, bool replace);
   template <typename Model>
@@ -160,7 +161,7 @@ class DebugService {
   void ResendFunctionBreakpointsAndSync();
   void ResendExceptionFiltersAndSync();
   void ClearTransientDebugViews();
-  void ResetAdapterBreakpointState();
+  void ForgetBreakpointAnswers(int session_id);
   void TellEverySession(const std::function<void(DebugSession&)>& tell);
   void AppendConsoleLine(int session_id, const std::string& label, const std::string& text);
 

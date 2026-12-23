@@ -72,14 +72,14 @@ void DebugWatchModel::BeginEvaluation() {
   needs_placeholder_rebuild_ = false;
 }
 
-void DebugWatchModel::ApplyEvaluate(std::size_t index,
-                                    const dap_protocol::DapEvaluateResult& result) {
+std::vector<DebugValueTree::ChildFetch> DebugWatchModel::ApplyEvaluate(
+    std::size_t index, const dap_protocol::DapEvaluateResult& result) {
   if (index >= expression_root_ids_.size()) {
-    return;
+    return {};
   }
-  tree_.SetNodeValue(expression_root_ids_[index], result.result, result.type,
-                     result.variables_reference, dap_protocol::ChildCountOf(result));
   needs_placeholder_rebuild_ = true;
+  return tree_.SetNodeValue(expression_root_ids_[index], result.result, result.type,
+                            result.variables_reference, dap_protocol::ChildCountOf(result));
 }
 
 std::optional<std::size_t> DebugWatchModel::ExpressionIndexForRow(std::size_t row_index) const {

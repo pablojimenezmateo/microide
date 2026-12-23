@@ -40,11 +40,16 @@ class LspFileWatchRegistry {
   std::size_t PatternCountForTesting() const;
 
  private:
+  struct Pattern {
+    std::string glob;
+    bool absolute = false;
+    int kind = kLspWatchKindAll;
+  };
   struct Registration {
     std::string id;
-    std::vector<std::string> relative_patterns;
-    std::vector<std::string> absolute_patterns;
-    int kind = kLspWatchKindAll;
+    std::vector<Pattern> patterns;
+
+    void AddPatterns(std::vector<std::string> globs, bool absolute, int kind);
   };
 
   std::vector<Registration> registrations_;

@@ -57,7 +57,7 @@ void FunctionBreakpointStore::SetHitCondition(std::size_t index,
 }
 
 void FunctionBreakpointStore::ApplyVerification(
-    const std::vector<std::string>& requested_names,
+    int session_id, const std::vector<std::string>& requested_names,
     const std::vector<VerifiedFunctionBreakpoint>& results) {
   const std::size_t count = std::min(requested_names.size(), results.size());
   std::unordered_map<std::string_view, FunctionBreakpoint*> by_name;
@@ -70,40 +70,35 @@ void FunctionBreakpointStore::ApplyVerification(
     if (it == by_name.end()) {
       continue;
     }
-    FunctionBreakpoint& bp = *it->second;
-    bp.verified = results[i].verified;
-    bp.adapter_id = results[i].id;
-    bp.verify_message = results[i].message;
+    it->second->answers.Put({.session_id = session_id,
+                             .id = results[i].id,
+                             .verified = results[i].verified,
+                             .message = results[i].message});
   }
   revision_.Bump();
 }
 
-bool FunctionBreakpointStore::ApplyBreakpointEvent(const VerifiedFunctionBreakpoint& result) {
+bool FunctionBreakpointStore::ApplyBreakpointEvent(int session_id, const VerifiedFunctionBreakpoint& result) {
   if (result.id == 0) {
     return false;
   }
   const auto it = std::find_if(breakpoints_.begin(), breakpoints_.end(),
-                               [&result](const FunctionBreakpoint& bp) {
-                                 return bp.adapter_id == result.id;
+                               [&](const FunctionBreakpoint& bp) {
+                                 return bp.answers.IdFrom(session_id) == result.id;
                                });
   if (it == breakpoints_.end()) {
     return false;
   }
-  it->verified = result.verified;
-  it->verify_message = result.message;
+  it->answers.Put(
+      {.session_id = session_id, .id = result.id, .verified = result.verified, .message = result.message});
   revision_.Bump();
   return true;
 }
 
-void FunctionBreakpointStore::ResetVerification() {
+void FunctionBreakpointStore::ForgetSession(int session_id) {
   bool changed = false;
   for (FunctionBreakpoint& bp : breakpoints_) {
-    if (bp.verified || bp.adapter_id != 0 || !bp.verify_message.empty()) {
-      bp.verified = false;
-      bp.adapter_id = 0;
-      bp.verify_message.clear();
-      changed = true;
-    }
+    changed = bp.answers.Forget(session_id) || changed;
   }
   if (changed) {
     revision_.Bump();
@@ -119,9 +114,7 @@ void FunctionBreakpointStore::ReplaceAll(std::vector<FunctionBreakpoint> breakpo
     if (bp.name.empty() || seen.count(std::string_view(bp.name)) != 0) {
       continue;
     }
-    bp.verified = false;
-    bp.adapter_id = 0;
-    bp.verify_message.clear();
+    bp.answers = {};
     breakpoints_.push_back(std::move(bp));
     seen.insert(std::string_view(breakpoints_.back().name));
   }

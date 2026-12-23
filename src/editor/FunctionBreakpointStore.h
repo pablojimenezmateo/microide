@@ -5,6 +5,8 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+#include "editor/AdapterAnswers.h"
 #include "util/Revision.h"
 
 namespace microide::editor {
@@ -15,9 +17,7 @@ struct FunctionBreakpoint {
   std::optional<std::string> condition;
   std::optional<std::string> hit_condition;
 
-  bool verified = false;
-  int adapter_id = 0;
-  std::string verify_message;
+  AdapterAnswers answers;
 
   bool operator==(const FunctionBreakpoint& other) const {
     return name == other.name && enabled == other.enabled && condition == other.condition &&
@@ -44,10 +44,10 @@ class FunctionBreakpointStore {
   const std::vector<FunctionBreakpoint>& All() const { return breakpoints_; }
   bool HasName(const std::string& name) const;
 
-  void ApplyVerification(const std::vector<std::string>& requested_names,
+  void ApplyVerification(int session_id, const std::vector<std::string>& requested_names,
                          const std::vector<VerifiedFunctionBreakpoint>& results);
-  bool ApplyBreakpointEvent(const VerifiedFunctionBreakpoint& result);
-  void ResetVerification();
+  bool ApplyBreakpointEvent(int session_id, const VerifiedFunctionBreakpoint& result);
+  void ForgetSession(int session_id);
 
   void ReplaceAll(std::vector<FunctionBreakpoint> breakpoints);
 

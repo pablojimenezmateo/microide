@@ -166,12 +166,17 @@ DebugSession::Callbacks DebugService::BuildSessionCallbacks(int session_id,
     }
     util::InvokeIfSet(operations_.request_frame);
   };
+  WireBreakpointCallbacks(session_id, callbacks);
+  return callbacks;
+}
+
+void DebugService::WireBreakpointCallbacks(int session_id, DebugSession::Callbacks& callbacks) {
   callbacks.breakpoint_provider = [this]() {
     return CurrentProjectState().breakpoint_store.SnapshotAll();
   };
   callbacks.on_breakpoints_verified =
-      [this](const std::filesystem::path& path, const std::vector<int>& requested_lines,
-             const std::vector<dap_protocol::DapBreakpoint>& breakpoints) {
+      [this, session_id](const std::filesystem::path& path, const std::vector<int>& requested_lines,
+                         const std::vector<dap_protocol::DapBreakpoint>& breakpoints) {
         std::vector<editor::VerifiedBreakpoint> results;
         results.reserve(breakpoints.size());
         for (std::size_t i = 0; i < breakpoints.size(); ++i) {
@@ -186,14 +191,15 @@ DebugSession::Callbacks DebugService::BuildSessionCallbacks(int session_id,
               .message = breakpoint.message,
           });
         }
-        CurrentProjectState().breakpoint_store.ApplyVerification(path, results);
+        CurrentProjectState().breakpoint_store.ApplyVerification(session_id, path, results);
         SyncBreakpointsPanel();
         util::InvokeIfSet(operations_.request_frame);
       };
-  callbacks.on_breakpoint_changed = [this](const std::filesystem::path& path,
-                                           const dap_protocol::DapBreakpoint& breakpoint) {
+  callbacks.on_breakpoint_changed = [this, session_id](const std::filesystem::path& path,
+                                                       const dap_protocol::DapBreakpoint& breakpoint) {
     const bool claimed_by_function_bp =
         CurrentProjectState().function_breakpoint_store.ApplyBreakpointEvent(
+            session_id,
             editor::VerifiedFunctionBreakpoint{
                 .id = breakpoint.id,
                 .verified = breakpoint.verified,
@@ -201,12 +207,13 @@ DebugSession::Callbacks DebugService::BuildSessionCallbacks(int session_id,
             });
     if (!claimed_by_function_bp) {
       CurrentProjectState().breakpoint_store.ApplyBreakpointEvent(
-          path, editor::VerifiedBreakpoint{
-                    .id = breakpoint.id,
-                    .verified = breakpoint.verified,
-                    .line = breakpoint.line,
-                    .message = breakpoint.message,
-                });
+          session_id, path,
+          editor::VerifiedBreakpoint{
+              .id = breakpoint.id,
+              .verified = breakpoint.verified,
+              .line = breakpoint.line,
+              .message = breakpoint.message,
+          });
     }
     SyncBreakpointsPanel();
     util::InvokeIfSet(operations_.request_frame);
@@ -215,8 +222,8 @@ DebugSession::Callbacks DebugService::BuildSessionCallbacks(int session_id,
     return CurrentProjectState().function_breakpoint_store.All();
   };
   callbacks.on_function_breakpoints_verified =
-      [this](const std::vector<std::string>& requested_names,
-             const std::vector<dap_protocol::DapBreakpoint>& breakpoints) {
+      [this, session_id](const std::vector<std::string>& requested_names,
+                         const std::vector<dap_protocol::DapBreakpoint>& breakpoints) {
         std::vector<editor::VerifiedFunctionBreakpoint> results;
         results.reserve(std::min(breakpoints.size(), requested_names.size()));
         for (std::size_t i = 0; i < breakpoints.size() && i < requested_names.size(); ++i) {
@@ -226,7 +233,8 @@ DebugSession::Callbacks DebugService::BuildSessionCallbacks(int session_id,
               .message = breakpoints[i].message,
           });
         }
-        CurrentProjectState().function_breakpoint_store.ApplyVerification(requested_names, results);
+        CurrentProjectState().function_breakpoint_store.ApplyVerification(session_id, requested_names,
+                                                                          results);
         SyncBreakpointsPanel();
         util::InvokeIfSet(operations_.request_frame);
       };
@@ -244,7 +252,6 @@ DebugSession::Callbacks DebugService::BuildSessionCallbacks(int session_id,
     }
     return requests;
   };
-  return callbacks;
 }
 
 void DebugService::ClearTransientDebugViews() {

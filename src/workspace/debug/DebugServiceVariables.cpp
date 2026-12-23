@@ -168,7 +168,10 @@ void DebugService::EvaluateWatches(int frame_id) {
               return;
             }
             if (ok) {
-              CurrentProjectState().debug_watch.ApplyEvaluate(i, result);
+              for (const DebugValueTree::ChildFetch& fetch :
+                   CurrentProjectState().debug_watch.ApplyEvaluate(i, result)) {
+                FetchWatchChildren(fetch.reference, fetch.start, fetch.count);
+              }
             }
             util::InvokeIfSet(operations_.request_frame);
           });

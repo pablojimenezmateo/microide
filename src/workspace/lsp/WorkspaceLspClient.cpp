@@ -256,20 +256,31 @@ bool LspClient::DidChangeIncremental(const std::string& uri,
   return impl_->supports_incremental_sync && impl_->SendDidChange(uri, changed_range, new_text);
 }
 
-bool LspClient::DidSave(const std::string& uri) {
-  using namespace util;
+bool LspClient::DidSave(const std::string& uri, const std::function<std::string()>& saved_text) {
   {
     std::lock_guard lock(impl_->mutex);
     if (!impl_->document_versions.contains(uri)) {
       return false;
     }
   }
-  JsonObject text_doc;
-  text_doc["uri"] = JsonValue(uri);
-  JsonObject params;
-  params["textDocument"] = JsonValue(std::move(text_doc));
-  return impl_->SendMessageAfterInitialize(
-      impl_->MakeNotification("textDocument/didSave", JsonValue(std::move(params))));
+  const bool may_want_text = !IsInitialized() || impl_->saves_with_text.load(std::memory_order_acquire);
+  std::string text = may_want_text ? saved_text() : std::string{};
+  const std::size_t approx_bytes = text.size();
+  return impl_->SendMessageBuilderAfterInitialize(
+      [impl = impl_.get(), uri, text = std::move(text)]() mutable {
+        using namespace util;
+        JsonObject text_doc;
+        text_doc["uri"] = JsonValue(uri);
+        JsonObject params;
+        params["textDocument"] = JsonValue(std::move(text_doc));
+        if (impl->saves_with_text.load(std::memory_order_acquire)) {
+          util::ReplaceInvalidUtf8Bytes(text);
+          params["text"] = JsonValue(std::move(text));
+        }
+        return impl->SerializeMessage(
+            impl->MakeNotification("textDocument/didSave", JsonValue(std::move(params))));
+      },
+      approx_bytes);
 }
 
 bool LspClient::WantsWatchedFiles() const {

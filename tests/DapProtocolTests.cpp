@@ -179,6 +179,7 @@ void TestDapProtocolParsesResponse() {
   Expect(ok.command == "stackTrace", "parsed command");
   Expect(ok.body["totalFrames"].AsInt() == 3, "parsed body");
 
+  Expect(!codec::ParseResponse(codec::MakeNoAnswer()).answered, "a request that timed out has no answer");
   const codec::DapResponse err = codec::ParseResponse(
       Json(R"({"type":"response","request_seq":9,"success":false,"message":"boom"})"));
   Expect(!err.success && err.message == "boom", "parsed error message");

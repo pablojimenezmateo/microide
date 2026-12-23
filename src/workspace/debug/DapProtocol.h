@@ -38,6 +38,7 @@ struct DapCapabilities {
 
 struct DapResponse {
   bool success = false;
+  bool answered = true;
   std::string command;
   std::string message;
   util::JsonValue body;
@@ -190,6 +191,9 @@ util::JsonValue MakeEvaluateArguments(const std::string& expression, int frame_i
 util::JsonValue MakeRequest(int seq, const std::string& command, util::JsonValue arguments);
 util::JsonValue MakeResponse(int seq, int request_seq, const std::string& command, bool success,
                              const std::string& message, util::JsonValue body);
+
+inline constexpr int kNoAnswerSeq = 0;
+util::JsonValue MakeNoAnswer();
 
 DapResponse ParseResponse(const util::JsonValue& msg);
 DapCapabilities ParseCapabilities(const util::JsonValue& body);

@@ -218,6 +218,14 @@ SandboxSupport ProbeSandboxSupport() {
   return support;
 }
 
+SubprocessSandbox WithWritableRoot(SubprocessSandbox sandbox, const std::filesystem::path& root) {
+  if (!root.empty()) {
+    sandbox.read_roots.push_back(root);
+    sandbox.write_roots.push_back(root);
+  }
+  return sandbox;
+}
+
 void AllowUserGitConfiguration(SubprocessSandbox& sandbox) {
   const char* home = std::getenv("HOME");
   if (home != nullptr && home[0] != '\0') {

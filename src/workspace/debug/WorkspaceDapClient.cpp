@@ -27,6 +27,9 @@ bool DapClient::Start(const platform::ProcessLauncher& launcher,
   impl_->last_error.clear();
   impl_->adapter_id = adapter_id;
 
+  if (impl_->test_stub_mode.load(std::memory_order_acquire)) {
+    return true;
+  }
   impl_->SetPathTranslator(HostPathTranslator(launcher));
   if (!launcher.StartAsync(impl_->proc, command, cwd, sandbox)) {
     impl_->last_error = "failed to start debug adapter process";

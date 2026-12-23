@@ -360,40 +360,31 @@ bool TextViewport::TrySkipOverClose(char ch) {
   return true;
 }
 
-bool TextViewport::MaybeDedentOnClose(char ch) {
-  if (!language_contract_view().smart_indent_enabled) {
-    return false;
+std::optional<SelectionRange> TextViewport::DedentOnCloseRange(char ch, TextPosition caret) const {
+  if (!language_contract_view().smart_indent_enabled || !DedentOnCloseTokenMatches(language_contract_view(), ch) ||
+      caret.line >= document_->lines.size()) {
+    return std::nullopt;
   }
+  const std::size_t line_length = document_->lines.LineLength(caret.line);
+  const std::string unit = IndentUnit();
+  if (caret.column != line_length || line_length < unit.size()) {
+    return std::nullopt;
+  }
+  const std::size_t unit_start = line_length - unit.size();
+  std::string scratch;
+  if (document_->lines.LineWindow(caret.line, unit_start, unit.size(), scratch) != unit ||
+      !LineIsIndentOnly(document_->lines.LineView(caret.line))) {
+    return std::nullopt;
+  }
+  return SelectionRange{TextPosition{caret.line, unit_start}, caret};
+}
+
+bool TextViewport::MaybeDedentOnClose(char ch) {
   if (has_selection()) {
     return false;
   }
-  if (!DedentOnCloseTokenMatches(language_contract_view(), ch)) {
-    return false;
-  }
-  if (cursor_line_ >= document_->lines.size()) {
-    return false;
-  }
-  const std::size_t line_length = document_->lines.LineLength(cursor_line_);
-  if (cursor_column_ != line_length) {
-    return false;
-  }
-  const std::string unit = IndentUnit();
-  if (line_length < unit.size()) {
-    return false;
-  }
-  std::string scratch;
-  if (document_->lines.LineWindow(cursor_line_, line_length - unit.size(), unit.size(), scratch) !=
-      unit) {
-    return false;
-  }
-  if (!LineIsIndentOnly(document_->lines.LineView(cursor_line_))) {
-    return false;
-  }
-  const SelectionRange erase_range = SelectionRange{
-      TextPosition{cursor_line_, line_length - unit.size()},
-      TextPosition{cursor_line_, line_length},
-  };
-  return ApplyRangeEdit(erase_range, "", true);
+  const std::optional<SelectionRange> indent = DedentOnCloseRange(ch, TextPosition{cursor_line_, cursor_column_});
+  return indent.has_value() && ApplyRangeEdit(*indent, "", true);
 }
 
 std::optional<TextViewport::NewlineBraceSplit> TextViewport::ComputeNewlineBraceSplit(
@@ -405,6 +396,11 @@ std::optional<TextViewport::NewlineBraceSplit> TextViewport::ComputeNewlineBrace
     return std::nullopt;
   }
   if (!CaretSitsInsideAutoClosedPair(line, column)) {
+    return std::nullopt;
+  }
+  const CaretNeighborhood at = ReadCaretNeighborhood(line, column);
+  const bool between_quotes = at.prev == at.next;
+  if (between_quotes) {
     return std::nullopt;
   }
   const std::string base_indent = AutoIndentForNewline(line, column);
@@ -646,7 +642,10 @@ bool TextViewport::TryMultiCaretPairInsert(char ch) {
       }
     }
 
-    const SelectionRange removed{TextPosition{line, column}, TextPosition{line, column}};
+    const TextPosition caret{line, column};
+    const bool alone_on_line = slot_index == 0 || slot_sort_end(slots[slot_index - 1]).line != line;
+    const SelectionRange removed =
+        (alone_on_line ? DedentOnCloseRange(ch, caret) : std::nullopt).value_or(SelectionRange{caret, caret});
     const std::optional<HistoryEntry> entry = BuildRangeHistoryEntry(removed, replacement);
     if (!entry.has_value()) {
       sites[slot_index] = detail::MultiCaretRemapSite{.landed = TextPosition{line, column}};
@@ -691,11 +690,7 @@ bool TextViewport::TryMultiCaretPairInsert(char ch) {
 
   cursor_line_ = primary_after.line;
   cursor_column_ = primary_after.column;
-  if (new_primary_anchor.has_value()) {
-    selection_anchor_ = *new_primary_anchor;
-  } else {
-    selection_anchor_.reset();
-  }
+  selection_anchor_ = new_primary_anchor;
   secondary_carets_ = std::move(new_secondaries);
   DedupeSecondaryCaretsAgainstPrimary();
   preferred_column_ = PreferredColumnForCaret(TextPosition{cursor_line_, cursor_column_});

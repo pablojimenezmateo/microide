@@ -19,6 +19,52 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- A watch opened in the debugger stays open when the program stops again.
+
+- A plugin command with more than 4096 arguments is refused instead of running
+  without the last ones.
+
+- Changing the tab size no longer moves a scrolled view with soft wrap to other
+  lines.
+
+- A closing brace typed with several carets dedents each of their lines, as it
+  does with one caret.
+
+- Enter between a pair of quotes adds one line instead of an indented block.
+
+- Language servers are told only of the kinds of file change each of their
+  watchers asks for.
+
+- Requests to a language server that is being stopped are always answered, and
+  an answer that stops another server no longer corrupts the list of stopped
+  ones.
+
+- Switching a plugin on or off also changes the language servers and debug
+  adapters of the other open projects, when they are shown again.
+
+- Language servers that ask for the text of a saved file receive it.
+
+- A language server that runs several tasks at once is shown as ready only when
+  the last one has ended.
+
+- With two debug sessions, a breakpoint that one of them placed is no longer
+  shown as unverified because the other has no such code.
+
+- When Git cannot list the files of a review, its diff says so instead of
+  looking like a review of one file.
+
+- When a debug adapter refuses to restart a stopped program, its stack is shown
+  again instead of a program that seems to run.
+
+- Continue in a program whose threads the debug adapter cannot list leaves it
+  shown as stopped, instead of as running for good.
+
+- When a debug adapter takes more than six seconds to answer Continue or a step,
+  the program is no longer shown as stopped at the old line.
+
+- Breakpoints restored from a record that names a line or a file twice no longer
+  double up or go missing.
+
 - A plugin hook can edit an open file other than the active one, as documented.
 
 - `ctx.editor.apply_edits` refuses a list with an unusable edit instead of
