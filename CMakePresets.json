@@ -41,6 +41,8 @@
       "binaryDir": "${sourceDir}/build/microide-asan",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS_DEBUG": "-g1",
+        "CMAKE_CXX_FLAGS_DEBUG": "-g1",
         "MICROIDE_WARNINGS_AS_ERRORS": "OFF",
         "MICROIDE_BUILD_BENCHMARKS": "OFF",
         "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
@@ -57,6 +59,8 @@
       "binaryDir": "${sourceDir}/build/microide-ubsan",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS_DEBUG": "-g1",
+        "CMAKE_CXX_FLAGS_DEBUG": "-g1",
         "MICROIDE_WARNINGS_AS_ERRORS": "OFF",
         "MICROIDE_BUILD_BENCHMARKS": "OFF",
         "CMAKE_C_FLAGS": "-fsanitize=undefined -fno-omit-frame-pointer",
@@ -73,6 +77,8 @@
       "binaryDir": "${sourceDir}/build/microide-tsan",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS_DEBUG": "-g1",
+        "CMAKE_CXX_FLAGS_DEBUG": "-g1",
         "MICROIDE_WARNINGS_AS_ERRORS": "OFF",
         "MICROIDE_BUILD_BENCHMARKS": "OFF",
         "CMAKE_C_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",

@@ -229,7 +229,7 @@ void StopHostServer(const FakeSshHost& host) {
 void TestARemoteProjectOpensWithItsTerminal() {
   ScopedAppHomes homes;
   FakeSshHost host;
-  host.master_delay = "2";
+  host.HoldMaster();
   const std::filesystem::path host_root = host.home / "src" / "opens";
   WriteFile(host_root / "a.txt", "a\n");
   WorkspaceShell shell;
@@ -251,6 +251,7 @@ void TestARemoteProjectOpensWithItsTerminal() {
          "a pending tab is not an exited one: nothing to relaunch");
   second.SendBytes("echo TYPED-WHILE-PENDING\n");
 
+  host.LetMasterConnect();
   Expect(PumpUntil(shell, [&] { return first.running() && second.running(); }),
          [&] { return "both start once the link is Ready:\n" + ScreenText(first); });
   Expect(WorkspaceShellTestAccess::TerminalTabCount(shell) == 2, "no tab added or removed");
@@ -282,7 +283,7 @@ void TestARemoteProjectOpensWithItsTerminal() {
 void TestAHostTerminalStartsAtItsPanesSize() {
   ScopedAppHomes homes;
   FakeSshHost host;
-  host.master_delay = "1";
+  host.HoldMaster();
   const std::filesystem::path host_root = host.home / "src" / "sized";
   WriteFile(host_root / "a.txt", "a\n");
   const std::filesystem::path local_root = host.home.parent_path() / "local-sized";
@@ -308,6 +309,7 @@ void TestAHostTerminalStartsAtItsPanesSize() {
          "the remote project's waiting terminal is sized to its pane, though the local project's terminal took the "
          "same panel, tab index and pane count: " + std::to_string(rows) + "x" + std::to_string(columns));
 
+  host.LetMasterConnect();
   Expect(PumpUntil(shell, [&] { return first.running(); }), [&] { return "the link comes up:\n" + ScreenText(first); });
   WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
   first.SendBytes("stty size\n");
@@ -410,7 +412,7 @@ void TestHostTerminalsSurviveQuitAndReattach() {
 void TestABackgroundStartedHostTerminalIsRecordedAtQuit() {
   ScopedAppHomes homes;
   FakeSshHost host;
-  host.master_delay = "2";
+  host.HoldMaster();
   const std::filesystem::path first_root = host.home / "src" / "front";
   const std::filesystem::path second_root = host.home / "src" / "back";
   WriteFile(first_root / "a.txt", "a\n");
@@ -428,6 +430,7 @@ void TestABackgroundStartedHostTerminalIsRecordedAtQuit() {
            "its terminal is pending: the link is still connecting");
     Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, open_first),
            "switched away from while connecting: its session is written now, pending pane and all");
+    host.LetMasterConnect();
     TerminalSession& front = WorkspaceShellTestAccess::TerminalTabSession(shell, 0);
     Expect(PumpUntil(shell, [&] { return front.running() && front.host_identity().handle != 0; }),
            "the front project's terminal starts");

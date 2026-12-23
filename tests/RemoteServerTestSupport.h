@@ -159,7 +159,6 @@ struct FakeSshHost {
   ShortServerDir dir;
   std::filesystem::path home = dir.scratch() / "h";
   std::filesystem::path login_dir;
-  std::string master_delay;
   std::size_t replies_held_after = 0;
   std::filesystem::path hold_file = dir.scratch() / "hold";
   std::filesystem::path shim = TestRoot() / "fixtures" /
@@ -190,6 +189,9 @@ struct FakeSshHost {
     return path;
   }
 
+  void HoldMaster() const { WriteFile(home / ".hold-master", ""); }
+  void LetMasterConnect() const { std::filesystem::remove(home / ".hold-master"); }
+
   std::filesystem::path MakeNotesHub() const { return MakeInHome(".local/share/microide/notes"); }
 
   void HoldRepliesAfter(std::size_t bytes) {
@@ -209,9 +211,6 @@ struct FakeSshHost {
     }
     if (needs_auth) {
       argv.push_back("FAKE_SSH_NEEDS_AUTH=1");
-    }
-    if (!master_delay.empty()) {
-      argv.push_back("FAKE_SSH_MASTER_DELAY=" + master_delay);
     }
     if (replies_held_after > 0) {
       argv.push_back("FAKE_SSH_HOLD=" + hold_file.string());

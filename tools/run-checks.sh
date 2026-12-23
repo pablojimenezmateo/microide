@@ -576,7 +576,7 @@ check_clang_build() {
     set -o pipefail
     configure_and_build() {
       cmake -S . -B '"$build_dir"' -G Ninja \
-        -DCMAKE_BUILD_TYPE=Debug \
+        -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS_DEBUG=-g1 -DCMAKE_CXX_FLAGS_DEBUG=-g1 \
         -DCMAKE_C_COMPILER=clang \
         -DCMAKE_CXX_COMPILER=clang++ \
         -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
@@ -707,7 +707,7 @@ check_coverage() {
   run_logged "$log" bash -c '
     set -e
     cmake -S . -B '"$build_dir"' -G Ninja \
-      -DCMAKE_BUILD_TYPE=Debug \
+      -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS_DEBUG=-g1 -DCMAKE_CXX_FLAGS_DEBUG=-g1 \
       -DCMAKE_C_COMPILER=clang \
       -DCMAKE_CXX_COMPILER=clang++ \
       -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
