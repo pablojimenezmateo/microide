@@ -3043,6 +3043,35 @@ void TestATabSizeChangeLeavesAViewScrolledAwayFromItsCaret() {
          "the view stays at the top, not at row " + std::to_string(viewport.scroll_line()));
 }
 
+void TestAnUndoneCaretKeepsItsColumnAfterWrapWasTurnedOff() {
+  TextViewport viewport;
+  viewport.LoadContent(std::string(60, 'a') + "\n" + std::string(60, 'b') + "\n", "/tmp/undo-column.txt");
+  viewport.SetViewportSize(20, 20);
+  viewport.SetSoftWrap(true);
+  viewport.MoveCursorTo(0, 45);
+  viewport.InsertText("x");
+  viewport.SetSoftWrap(false);
+  Expect(viewport.Undo(), "the letter is undone");
+  Expect(viewport.cursor_column() == 45, "the caret is back where it typed");
+  viewport.MoveCursorVertical(1);
+  Expect(viewport.cursor_line() == 1 && viewport.cursor_column() == 45,
+         "Down keeps the caret's column, not " + std::to_string(viewport.cursor_column()));
+}
+
+void TestAnUndoneCaretKeepsItsColumnAfterTheTabSizeChanged() {
+  TextViewport viewport;
+  viewport.LoadContent("\twords\n\twords\n", "/tmp/undo-tab-column.txt");
+  viewport.SetViewportSize(20, 60);
+  viewport.SetTabSize(8);
+  viewport.MoveCursorTo(0, 3);
+  viewport.InsertText("x");
+  viewport.SetTabSize(2);
+  Expect(viewport.Undo(), "the letter is undone");
+  viewport.MoveCursorVertical(1);
+  Expect(viewport.cursor_line() == 1 && viewport.cursor_column() == 3,
+         "Down keeps the caret's column, not " + std::to_string(viewport.cursor_column()));
+}
+
 void TestTextViewportSoftWrapHangingIndentAlignsContinuationRows() {
   TextViewport viewport;
   viewport.LoadContent("    aaaa bbbb cccc dddd eeee\n",
@@ -7129,6 +7158,10 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestAVisibleCaretStaysVisibleWhenWrapIsTurnedOnAtTheTop);
   AddTest(tests, "TextViewport/ATabSizeChangeLeavesAViewScrolledAwayFromItsCaret",
           TestATabSizeChangeLeavesAViewScrolledAwayFromItsCaret);
+  AddTest(tests, "TextViewport/AnUndoneCaretKeepsItsColumnAfterWrapWasTurnedOff",
+          TestAnUndoneCaretKeepsItsColumnAfterWrapWasTurnedOff);
+  AddTest(tests, "TextViewport/AnUndoneCaretKeepsItsColumnAfterTheTabSizeChanged",
+          TestAnUndoneCaretKeepsItsColumnAfterTheTabSizeChanged);
   AddTest(tests, "TextViewport/SoftWrapHangingIndentAlignsContinuationRows",
           TestTextViewportSoftWrapHangingIndentAlignsContinuationRows);
   AddTest(tests, "TextViewport/SoftWrapRowsReuseTheVisibleLineCache",
