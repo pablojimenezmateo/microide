@@ -2672,6 +2672,58 @@ void TestAFullPageThatComesAgainIsNotAnotherPage() {
          "an adapter that pages adds its last values");
 }
 
+struct StubbedSession {
+  using Answer = microide::workspace::DapClient::ResponseCallback;
+
+  StubbedSession() {
+    auto stub = std::make_unique<microide::workspace::DapClient>();
+    stub->EnableTestStubMode();
+    stub->SetTestRequestHandler([this](const std::string& command, const util::JsonValue&, Answer answer) {
+      sent.emplace_back(command, std::move(answer));
+    });
+    client = stub.get();
+    session = std::make_unique<DebugSession>(std::move(stub));
+    session->SetCallbacks(MakeCallbacks(captured));
+    Expect(session->Start(platform::LocalProcessLauncher(), {"adapter"}, LaunchConfig{}, {}), "the session starts");
+  }
+
+  void Event(const char* event, std::string_view body) {
+    client->InjectTestEvent(event, *util::ParseJson(body));
+    session->DrainCallbacks();
+  }
+
+  void StopAtThreadOne() { Event("stopped", R"({"reason":"breakpoint","threadId":1})"); }
+
+  std::size_t SentCount(std::string_view command) const {
+    return static_cast<std::size_t>(
+        std::ranges::count_if(sent, [&](const auto& request) { return request.first == command; }));
+  }
+
+  void AnswerLast(std::string_view command, const codec::DapResponse& response) {
+    const auto request =
+        std::find_if(sent.rbegin(), sent.rend(), [&](const auto& candidate) { return candidate.first == command; });
+    Expect(request != sent.rend() && request->second != nullptr, std::string(command) + " was sent");
+    request->second(response);
+    session->DrainCallbacks();
+  }
+
+  std::vector<std::pair<std::string, Answer>> sent;
+  CapturedSession captured;
+  microide::workspace::DapClient* client = nullptr;
+  std::unique_ptr<DebugSession> session;
+};
+
+void TestAResumeWithoutAnAnswerLeavesTheProgramRunning() {
+  StubbedSession stub;
+  stub.StopAtThreadOne();
+  stub.session->Continue();
+  stub.AnswerLast("continue", {.success = false, .answered = false});
+  Expect(stub.session->CurrentState() == DebugSession::State::Running,
+         "an adapter that has not answered yet did not say that the program is stopped");
+  stub.StopAtThreadOne();
+  Expect(stub.session->CurrentState() == DebugSession::State::Stopped, "the next stop is shown");
+}
+
 void TestAHoverIsNeverSentAsADebuggerCommand() {
   auto client = std::make_unique<microide::workspace::DapClient>();
   client->EnableTestStubMode();
@@ -3370,6 +3422,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestAnAdapterThatIgnoresPagesHasNothingMoreToShow);
   AddTest(tests, "DebugService/AFullPageThatComesAgainIsNotAnotherPage", TestAFullPageThatComesAgainIsNotAnotherPage);
   AddTest(tests, "DebugSession/AHoverIsNeverSentAsADebuggerCommand", TestAHoverIsNeverSentAsADebuggerCommand);
+  AddTest(tests, "DebugSession/AResumeWithoutAnAnswerLeavesTheProgramRunning",
+          TestAResumeWithoutAnAnswerLeavesTheProgramRunning);
   AddTest(tests, "DebugService/TwoProjectsNumberTheirDebugSessionsApart",
           TestTwoProjectsNumberTheirDebugSessionsApart);
   AddTest(tests, "DebugService/SessionPausesAThreadAnnouncedByEvent",

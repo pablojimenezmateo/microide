@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- When a debug adapter takes more than six seconds to answer Continue or a step,
+  the program is no longer shown as stopped at the old line.
+
 - Breakpoints restored from a record that names a line or a file twice no longer
   double up or go missing.
 

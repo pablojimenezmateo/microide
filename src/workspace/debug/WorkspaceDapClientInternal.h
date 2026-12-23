@@ -237,8 +237,7 @@ struct DapClient::Impl : StdioJsonRpcClientTransport<DapClient::Impl> {
     const std::size_t failed = pending_requests.Sweep(only_expired, now, [&](int seq, auto entry) {
       util::DebugTrace::Note("dap", only_expired ? "request-timeout seq" : "adapter-gone seq",
                              static_cast<long long>(seq));
-      util::JsonValue envelope = dap_protocol::MakeResponse(
-          0, 0, std::string{}, false, "debug adapter did not respond", util::JsonValue(nullptr));
+      util::JsonValue envelope = dap_protocol::MakeNoAnswer();
       main_mailbox.PostWithoutWake([cb = std::move(entry.callback),
                                     envelope = std::move(envelope)]() mutable { cb(std::move(envelope)); });
     });
@@ -280,8 +279,10 @@ struct DapClient::Impl : StdioJsonRpcClientTransport<DapClient::Impl> {
     ResponseCallback bridge = [this, command,
                                response_handler = std::move(response_handler)](
                                   const dap_protocol::DapResponse& response) {
-      util::JsonValue envelope = dap_protocol::MakeResponse(0, 0, command, response.success,
-                                                            response.message, response.body);
+      util::JsonValue envelope =
+          response.answered
+              ? dap_protocol::MakeResponse(1, 1, command, response.success, response.message, response.body)
+              : dap_protocol::MakeNoAnswer();
       auto handler_copy = response_handler;
       main_mailbox.Post(
           [handler_copy = std::move(handler_copy), envelope = std::move(envelope)]() mutable {

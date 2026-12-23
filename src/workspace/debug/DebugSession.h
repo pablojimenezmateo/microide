@@ -132,6 +132,8 @@ class DebugSession {
   void ResolveFocusThreadForStop(std::uint64_t epoch);
   void RefreshThreadList();
   void SendResumeRequest(const char* command);
+  void ShowStillStopped();
+  [[nodiscard]] DapClient::ResponseCallback StopAgainIfRefused();
   void SendLaunchRequest();
   void SendAllBreakpoints();
   void SendBreakpointsForFile(const editor::BreakpointStore::FileBreakpoints& file);
