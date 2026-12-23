@@ -70,14 +70,14 @@ def main():
 
         failed, attempted = doctest.testmod()
         return 1 if failed or not attempted else 0
-    for name in sys.argv[1:]:
-        failures = failures_of(pathlib.Path(name).read_text(errors="replace").splitlines())
-        if not failures:
-            print(f"{name}: no known kind of failure found; read its end")
+    logs = {name: failures_of(pathlib.Path(name).read_text(errors="replace").splitlines()) for name in sys.argv[1:]}
+    for name, failures in logs.items():
         for number, text in failures[:MOST_SHOWN]:
             print(f"{name}:{number}: {text}")
         if len(failures) > MOST_SHOWN:
             print(f"{name}: and {len(failures) - MOST_SHOWN} more")
+    if not any(logs.values()):
+        print("no known kind of failure found; read the end of " + ", ".join(logs))
     return 0
 
 
