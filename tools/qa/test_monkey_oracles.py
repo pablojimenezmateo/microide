@@ -4866,6 +4866,36 @@ class RequestsSettleTests(unittest.TestCase):
                              [("dap-settle", "1 debug-adapter request(s) still in flight 10 s after the "
                                              "chaos server's last reply was due")])
 
+    @staticmethod
+    def adapter_status(held, oldest_ms):
+        return {"dapRequestsInFlight": held, "dapPendingByAdapter": {"qachaos": held},
+                "dapOldestPendingMs": {"qachaos": oldest_ms} if held else {}}
+
+    def test_requests_that_follow_one_another_past_the_wait_are_no_finding(self):
+        following = [self.adapter_status(1, age_ms) for _ in range(8) for age_ms in range(0, 2000, 20)]
+        self.assertGreater(len(following) * 0.02, monkey_oracles.SETTLE_S)
+        clock = _FakeClock()
+        with clock.patch(), mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 1.0):
+            self.assertEqual(self.oracle(following + [self.adapter_status(0, 0)],
+                                         make=monkey_oracles.dap_settle).check(), [])
+        self.assertAlmostEqual(sum(clock.slept), len(following) * 0.02, delta=0.03)
+
+    def test_a_request_that_only_grows_older_is_a_finding(self):
+        clock = _FakeClock()
+        with clock.patch(), mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 1.0):
+            found = self.oracle([self.adapter_status(1, 20 * n) for n in range(2000)],
+                                make=monkey_oracles.dap_settle).check()
+        self.assertEqual([rule for rule, _ in found], ["dap-settle"])
+        self.assertAlmostEqual(sum(clock.slept), monkey_oracles.SETTLE_S, delta=0.03)
+
+    def test_requests_that_never_stop_following_one_another_are_a_finding(self):
+        clock = _FakeClock()
+        with clock.patch(), mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 1.0):
+            found = self.oracle([self.adapter_status(1, 20 * (n % 50)) for n in range(9000)],
+                                make=monkey_oracles.dap_settle).check()
+        self.assertEqual([rule for rule, _ in found], ["dap-settle"])
+        self.assertAlmostEqual(sum(clock.slept), monkey_oracles.SETTLE_CHAIN_S, delta=0.03)
+
     def test_the_wait_is_the_longest_chaos_reply_and_a_margin(self):
         self.assertEqual(monkey_oracles.CHAOS_LONGEST_S, 2.0)
         self.assertEqual(monkey_oracles.SETTLE_S, 10.0)

@@ -77,6 +77,11 @@ std::size_t DapClient::PendingRequestCount() const {
   return impl_->pending_requests.size() + static_cast<std::size_t>(impl_->main_mailbox.PendingCount());
 }
 
+std::optional<std::chrono::steady_clock::time_point> DapClient::OldestPendingRequestSentAt() const {
+  std::lock_guard lock(impl_->mutex);
+  return impl_->pending_requests.OldestSentAt();
+}
+
 bool DapClient::SendRequestAsync(const std::string& command, util::JsonValue arguments,
                                  ResponseCallback callback) {
   if (!callback) {

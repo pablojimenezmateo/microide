@@ -7,9 +7,11 @@
 
 #include <SDL3/SDL.h>
 
+#include <chrono>
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -50,6 +52,7 @@ class DapClient {
 
   bool HasPendingRequests() const;
   std::size_t PendingRequestCount() const;
+  std::optional<std::chrono::steady_clock::time_point> OldestPendingRequestSentAt() const;
   void WakeIfCallbacksQueued() const;
 
   bool SendRequestAsync(const std::string& command, util::JsonValue arguments,

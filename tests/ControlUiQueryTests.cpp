@@ -496,6 +496,8 @@ void TestStatusQueryCountsOutstandingLspRequests() {
          "status should report no outstanding debug-adapter request without a debug session");
   Expect(status["dapPendingByAdapter"].IsObject() && status["dapPendingByAdapter"].AsObject().empty(),
          "status should hold no adapter's requests without a debug session");
+  Expect(status["dapOldestPendingMs"].IsObject() && status["dapOldestPendingMs"].AsObject().empty(),
+         "nor the age of one");
 }
 
 void TestStatusQueryCountsWhatEachServerStillHolds() {

@@ -508,7 +508,10 @@ by server -- `{"c": 2, "qachaos": 0}`, keyed by a language server's first langua
 id (`retiring` for servers being shut down) and by a debug adapter's type -- counting
 a request until its answer, failure or timeout has been delivered on the main thread.
 tools/qa's settle rule judges only the chaos servers' entries: a real server such as
-clangd can hold a request for a file it is stuck on far past any wait. All four are
+clangd can hold a request for a file it is stuck on far past any wait.
+`dapOldestPendingMs` is the age of each adapter's oldest unanswered request, absent
+when it has none: it tells one request that is stuck from a chain of them, where each
+answer leads to the next (threads, frames, scopes, variables). All five are
 the current project's; a project in the background keeps its servers' answers queued
 until it is in front again, when they ask for their wake once more (the one they
 pushed was taken by the front project's drain).

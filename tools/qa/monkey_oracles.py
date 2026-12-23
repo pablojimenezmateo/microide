@@ -853,6 +853,9 @@ LSP_ANSWER_WAIT_S = 3.0
 # the right one after a malformed first), and what RequestsSettle allows past it.
 CHAOS_LONGEST_S = 2.0
 SETTLE_S = CHAOS_LONGEST_S + 8.0
+# How long one answer may keep leading to the next request before that is itself
+# the finding (a stop asks for threads, then frames, scopes and variables).
+SETTLE_CHAIN_S = 6 * SETTLE_S
 # The key both chaos servers have in the status query's per-server counts: the
 # language server's first language id, the debug adapter's type.
 CHAOS_SERVER = "qachaos"
@@ -902,16 +905,27 @@ class RequestsSettle:
     of those than every server together still holds is an answer the host
     dropped without telling its asker, whichever server it was for. An app that
     does not answer is Liveness's to report. A binary from before the
-    per-server counts is judged on its total, as it used to be."""
+    per-server counts is judged on its total, as it used to be.
+
+    The answer to one debug-adapter request leads to the next, so something can
+    be held all through the wait with nothing lost (soak 3264dac3c130: a launch
+    checked right after it was asked for). `oldest_field` names the age of each
+    server's oldest request: the wait starts again when that age drops or the
+    count changes, up to SETTLE_CHAIN_S."""
 
     def __init__(self, app: Any, field: str, by_server: str, server: str, rule: str,
-                 begun_field: str | None = None) -> None:
+                 begun_field: str | None = None, oldest_field: str | None = None) -> None:
         self.app = app
         self.field = field
         self.by_server = by_server
         self.server = server
         self.rule = rule
         self.begun_field = begun_field
+        self.oldest_field = oldest_field
+
+    def _oldest_ms(self, status: dict[str, Any]) -> int:
+        ages = status.get(self.oldest_field) if self.oldest_field is not None else None
+        return int(ages.get(CHAOS_SERVER) or 0) if isinstance(ages, dict) else 0
 
     def _unsettled(self, status: dict[str, Any]) -> tuple[int, int]:
         """(requests to the chaos server still held, requests begun that no
@@ -926,12 +940,20 @@ class RequestsSettle:
         return held, max(0, begun - sum(int(n or 0) for n in counts.values()))
 
     def check(self) -> list[tuple[str, str]]:
-        deadline = time.monotonic() + SETTLE_S * q.SLOW_FACTOR
+        started = time.monotonic()
+        deadline = started + SETTLE_S * q.SLOW_FACTOR
+        last_deadline = started + SETTLE_CHAIN_S * q.SLOW_FACTOR
+        last_held = last_oldest = None
         while True:
             try:
-                held, dropped = self._unsettled(self.app.query("status"))
+                status = self.app.query("status")
             except q.QaFailure:
                 return []
+            held, dropped = self._unsettled(status)
+            oldest = self._oldest_ms(status)
+            if last_held is not None and self.oldest_field in status and (held != last_held or oldest < last_oldest):
+                deadline = min(time.monotonic() + SETTLE_S * q.SLOW_FACTOR, last_deadline)
+            last_held, last_oldest = held, oldest
             if (held == 0 and dropped == 0) or _past(deadline):
                 break
             time.sleep(0.02)
@@ -951,7 +973,8 @@ def lsp_settle(app: Any) -> RequestsSettle:
 
 
 def dap_settle(app: Any) -> RequestsSettle:
-    return RequestsSettle(app, "dapRequestsInFlight", "dapPendingByAdapter", "debug-adapter", "dap-settle")
+    return RequestsSettle(app, "dapRequestsInFlight", "dapPendingByAdapter", "debug-adapter", "dap-settle",
+                          oldest_field="dapOldestPendingMs")
 
 
 class UndoAlgebra:

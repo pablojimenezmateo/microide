@@ -24,6 +24,20 @@ void TestEachEntryIsClaimedOnce() {
   Expect(table.empty(), "nothing is left");
 }
 
+void TestTheOldestEntryIsTheOneSentFirst() {
+  Table table;
+  Expect(!table.OldestSentAt().has_value(), "an empty table has no oldest request");
+  const auto before = Table::Clock::now();
+  table.Add(1, [] { return 1; }, milliseconds(1000));
+  const auto first = table.OldestSentAt();
+  Expect(first.has_value() && *first >= before, "a request is as old as its sending");
+  table.Add(2, [] { return 2; }, milliseconds(1000));
+  Expect(table.OldestSentAt() == first, "a later request does not hide the first");
+  const auto second = table.Take(1).has_value() ? table.OldestSentAt() : std::nullopt;
+  Expect(second.has_value() && *second >= *first, "once it is answered the next is the oldest");
+  Expect(table.Remove(2) && !table.OldestSentAt().has_value(), "and then there is none");
+}
+
 void TestSweepFailsOnlyExpiredUnlessThePeerIsGone() {
   Table table;
   table.Add(1, [] { return 1; }, milliseconds(0));
@@ -43,6 +57,7 @@ void TestSweepFailsOnlyExpiredUnlessThePeerIsGone() {
 
 void RegisterPendingRequestTableTests(std::vector<TestCase>& tests) {
   AddTest(tests, "PendingRequestTable/EachEntryIsClaimedOnce", TestEachEntryIsClaimedOnce);
+  AddTest(tests, "PendingRequestTable/TheOldestEntryIsTheOneSentFirst", TestTheOldestEntryIsTheOneSentFirst);
   AddTest(tests, "PendingRequestTable/SweepFailsOnlyExpiredUnlessThePeerIsGone",
           TestSweepFailsOnlyExpiredUnlessThePeerIsGone);
 }
