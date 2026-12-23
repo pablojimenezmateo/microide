@@ -76,32 +76,26 @@ void ResetGhostText(ProjectWorkspaceState& state) {
 }
 
 template <typename Callback>
-void ForEachOpenEditableBuffer(const ProjectWorkspaceState& state, Callback&& callback) {
+void ForEachLoadedEditableBuffer(const ProjectWorkspaceState& state, Callback&& callback) {
   for (const auto& group : state.editor_groups) {
     for (const auto& tab : group.open_tabs) {
       if (tab.kind == TabEntry::Kind::Editor && tab.editor_state.has_value()) {
         const auto& view = *tab.editor_state;
-        const std::filesystem::path path =
-            (view.content_pending() ? view.restore.path : view.viewport.path()).lexically_normal();
-        if (!path.empty()) {
-          if (view.content_pending()) {
-            callback(path, nullptr);
-          } else {
-            callback(path, &view.viewport);
-          }
+        if (!view.content_pending() && !view.viewport.path().empty()) {
+          callback(view.viewport.path().lexically_normal(), view.viewport);
         }
         continue;
       }
       if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value() &&
           tab.compare->right_editable && !tab.compare->right_viewport.path().empty()) {
         callback(util::NormalizedPath(tab.compare->right_viewport.path()),
-                 &tab.compare->right_viewport);
+                 tab.compare->right_viewport);
         continue;
       }
       if (tab.kind == TabEntry::Kind::Merge && tab.merge.has_value() &&
           !tab.merge->result_viewport.path().empty()) {
         callback(util::NormalizedPath(tab.merge->result_viewport.path()),
-                 &tab.merge->result_viewport);
+                 tab.merge->result_viewport);
       }
     }
   }
@@ -392,7 +386,7 @@ void WorkspaceShell::ConsumeReloadResult(PluginReloadRequest request, bool clean
     util::StartupTrace::Scope open_buffers_scope("NotifyPluginsAboutOpenBuffers");
     util::PerformanceTrace::Scope perf_open_buffers_scope(
         "WorkspaceShell::ReloadPluginsForCurrentProject::NotifyPluginsAboutOpenBuffers");
-    NotifyPluginsAboutOpenBuffers(request.replay_buffer_opens, request.open_lsp_documents);
+    NotifyPluginsAboutOpenBuffers(request.open_lsp_documents);
     if (const editor::TextViewport* active = ActiveEditableViewport();
         active != nullptr && !active->path().empty()) {
       NotifyLspBufferOpen(active->path());
@@ -439,7 +433,7 @@ void WorkspaceShell::RefreshPluginSurfacesForReactivation() {
     ReloadPluginsForCurrentProject(PluginReloadRequest{.open_lsp_documents = true});
   } else if (std::exchange(project.plugin_load_applied, plugin_runtime_.LoadGeneration()) !=
              plugin_runtime_.LoadGeneration()) {
-    NotifyPluginsAboutOpenBuffers(true, false);
+    NotifyPluginsAboutOpenBuffers(false);
   }
   MakeSidebarService().RefreshHostSections();
   if (ActiveSidebarMode() == SidebarMode::Git) {
@@ -507,41 +501,39 @@ std::string WorkspaceShell::PluginRuntimeReloadSummary() const {
   return plugin_runtime_.ReloadSummary();
 }
 
-void WorkspaceShell::NotifyPluginsAboutOpenBuffers(bool replay_plugin_buffer_opens,
-                                                   bool open_lsp_documents) {
+void WorkspaceShell::NotifyPluginsAboutOpenBuffers(bool open_lsp_documents) {
   if (!plugin_runtime_.enabled()) {
     return;
   }
   std::set<std::filesystem::path> opened_paths;
-  ForEachOpenEditableBuffer(context_.current_project_state,
-                            [&](const std::filesystem::path& path,
-                                const editor::TextViewport* viewport) {
-                              if (!opened_paths.insert(path).second) {
-                                return;
-                              }
-                              if (replay_plugin_buffer_opens) {
+  ForEachLoadedEditableBuffer(context_.current_project_state,
+                              [&](const std::filesystem::path& path, const editor::TextViewport& viewport) {
+                                if (!opened_paths.insert(path).second) {
+                                  return;
+                                }
                                 plugin_runtime_.Host().OnBufferOpen(path);
-                              }
-                              if (viewport == nullptr || !open_lsp_documents) {
-                                return;
-                              }
-                              std::string language_id;
-                              LspClient* client = LspClientForViewport(*viewport, &language_id);
-                              if (client != nullptr) {
-                                EnsureLspDocumentOpen(*viewport, *client, language_id);
-                              }
-                            });
+                                if (!open_lsp_documents) {
+                                  return;
+                                }
+                                std::string language_id;
+                                LspClient* client = LspClientForViewport(viewport, &language_id);
+                                if (client != nullptr) {
+                                  EnsureLspDocumentOpen(viewport, *client, language_id);
+                                }
+                              });
+}
+
+void WorkspaceShell::AnnounceBufferToPlugins(const std::filesystem::path& path) {
+  const std::filesystem::path normalized_path = util::NormalizedPath(path);
+  if (plugin_runtime_.enabled() && !normalized_path.empty() &&
+      context_.current_project_state.plugin_load_applied == plugin_runtime_.LoadGeneration()) {
+    plugin_runtime_.Host().OnBufferOpen(normalized_path);
+  }
 }
 
 void WorkspaceShell::NotifyPluginBufferOpen(const std::filesystem::path& path) {
-  const std::filesystem::path normalized_path = util::NormalizedPath(path);
-  if (!plugin_runtime_.enabled() && normalized_path.empty()) {
-    return;
-  }
-  if (plugin_runtime_.enabled() && !normalized_path.empty()) {
-    plugin_runtime_.Host().OnBufferOpen(normalized_path);
-  }
-  NotifyLspBufferOpen(normalized_path);
+  AnnounceBufferToPlugins(path);
+  NotifyLspBufferOpen(path);
 }
 
 void WorkspaceShell::NotifyLspBufferOpen(const std::filesystem::path& path) {

@@ -375,8 +375,7 @@
   void RequestAutomaticGitSidebarRefresh();
   void InvalidateRuntimeSyntaxStateCaches(std::span<const std::string_view> changed_languages);
   std::string PluginRuntimeReloadSummary() const;
-  void NotifyPluginsAboutOpenBuffers(bool replay_plugin_buffer_opens = true,
-                                     bool open_lsp_documents = true);
+  void NotifyPluginsAboutOpenBuffers(bool open_lsp_documents);
   SavePreparation PrepareEditorViewportForSave(const std::filesystem::path& path,
                                                editor::TextViewport& viewport,
                                                std::string* error_message,
@@ -391,6 +390,7 @@
   bool OpenVirtualDocumentInNewTab(std::string_view uri);
   void ReloadVirtualDocumentTabs(std::string_view uri);
   bool IsReadOnlyVirtualDocument(const std::filesystem::path& path) const;
+  void AnnounceBufferToPlugins(const std::filesystem::path& path);
   void NotifyPluginBufferOpen(const std::filesystem::path& path);
   void NotifyLspBufferOpen(const std::filesystem::path& path);
   void NotifyPluginBufferSave(const std::filesystem::path& path);

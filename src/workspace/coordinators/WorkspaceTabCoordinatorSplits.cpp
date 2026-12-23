@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 
+#include "util/InvokeIfSet.h"
 #include "util/Parse.h"
 #include "util/PerformanceTrace.h"
 #include "util/StringUtil.h"
@@ -25,39 +26,44 @@ bool TabCoordinator::RestoreEditorTab(TabEntry::EditorTabState& editor_state) {
   if (editor_state.content == TabEntry::EditorTabState::Content::Failed) {
     return false;
   }
-  editor::TextViewport view;
-  std::uint64_t read_id = 0;
-  if (!LoadRestoreView(editor_state.restore, view, read_id)) {
+  std::optional<RestoredView> restored = LoadRestoreView(editor_state.restore);
+  if (!restored.has_value()) {
     return false;
   }
-  editor_state.viewport = std::move(view);
-  if (read_id != 0) {
-    editor_state.content = EditorTabState::Content::Loading;
-    editor_state.pending_load.Arm(read_id, editor_state.viewport.content_revision());
-  } else {
-    editor_state.content = EditorTabState::Content::Ready;
-  }
+  editor_state.viewport = std::move(restored->view);
+  SettleRestoredView(editor_state, *restored);
   return true;
 }
 
-bool TabCoordinator::LoadRestoreView(const DeferredTabHandle& restore, editor::TextViewport& view,
-                                     std::uint64_t& read_id) {
-  read_id = 0;
-  if (restore.path.empty()) {
-    return false;
+void TabCoordinator::SettleRestoredView(EditorTabState& editor_state, const RestoredView& restored) {
+  if (restored.read_id != 0) {
+    editor_state.content = EditorTabState::Content::Loading;
+    editor_state.pending_load.Arm(restored.read_id, editor_state.viewport.content_revision());
+    return;
   }
+  editor_state.content = EditorTabState::Content::Ready;
+  if (restored.first_view_of_file) {
+    util::InvokeIfSet(operations_.announce_buffer_to_plugins, editor_state.viewport.path());
+  }
+}
+
+std::optional<TabCoordinator::RestoredView> TabCoordinator::LoadRestoreView(const DeferredTabHandle& restore) {
+  if (restore.path.empty()) {
+    return std::nullopt;
+  }
+  RestoredView restored{.first_view_of_file = FindOpenEditorViewOfPath(restore.path.lexically_normal()) == nullptr};
   if (ShouldOpenOffThread(restore.path)) {
-    read_id = BeginOffThreadOpen(restore.path, view);
-    if (read_id != 0) {
-      return true;
+    restored.read_id = BeginOffThreadOpen(restore.path, restored.view);
+    if (restored.read_id != 0) {
+      return restored;
     }
   }
   util::PerformanceTrace::Scope open_scope("TabCoordinator::RestoreEditorTab::OpenFile");
-  if (!OpenEditorViewForPath(restore.path, view)) {
-    return false;
+  if (!OpenEditorViewForPath(restore.path, restored.view)) {
+    return std::nullopt;
   }
-  restore.ApplyViewStateTo(view);
-  return true;
+  restore.ApplyViewStateTo(restored.view);
+  return restored;
 }
 
 bool TabCoordinator::RevealInActiveEditor(const CaretReveal& reveal) {
@@ -138,9 +144,8 @@ bool TabCoordinator::LoadEditorTabForActivation(TabEntry& tab) {
   if (handle.path.empty()) {
     return false;
   }
-  editor::TextViewport view;
-  std::uint64_t read_id = 0;
-  if (!LoadRestoreView(handle, view, read_id)) {
+  const std::optional<RestoredView> restored = LoadRestoreView(handle);
+  if (!restored.has_value()) {
     const std::filesystem::path path = handle.path;
     editor::TextViewport stand_in;
     stand_in.LoadContent("", path);
@@ -156,12 +161,9 @@ bool TabCoordinator::LoadEditorTabForActivation(TabEntry& tab) {
     return false;
   }
   tab.deferred_handle.reset();
-  tab.editor_state = operations_.make_editor_tab_state(view);
+  tab.editor_state = operations_.make_editor_tab_state(restored->view);
   tab.editor_state->restore = std::move(handle);
-  if (read_id != 0) {
-    tab.editor_state->content = EditorTabState::Content::Loading;
-    tab.editor_state->pending_load.Arm(read_id, tab.editor_state->viewport.content_revision());
-  }
+  SettleRestoredView(*tab.editor_state, *restored);
   tab.path = operations_.editor_view_path(*tab.editor_state);
   tab.title = TabTitleForPath(tab.path, tab.untitled_number);
   return true;

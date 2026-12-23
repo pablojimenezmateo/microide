@@ -370,11 +370,7 @@ bool WorkspaceShell::InitializeCurrentProject(const project::ProjectId& id,
     {
       util::PerformanceTrace::Scope scope(
           "WorkspaceShell::InitializeCurrentProject::ReloadPluginsForCurrentProject");
-      ReloadPluginsForCurrentProject(PluginReloadRequest{
-          .syntax_definitions = false,
-          .replay_buffer_opens = false,
-          .open_lsp_documents = true,
-      });
+      ReloadPluginsForCurrentProject(PluginReloadRequest{.syntax_definitions = false, .open_lsp_documents = true});
     }
     return true;
   }
@@ -432,11 +428,7 @@ bool WorkspaceShell::InitializeCurrentProject(const project::ProjectId& id,
   {
     util::PerformanceTrace::Scope scope(
         "WorkspaceShell::InitializeCurrentProject::ReloadPluginsForCurrentProject");
-    ReloadPluginsForCurrentProject(PluginReloadRequest{
-        .syntax_definitions = true,
-        .replay_buffer_opens = false,
-        .open_lsp_documents = false,
-    });
+    ReloadPluginsForCurrentProject();
   }
   return true;
 }

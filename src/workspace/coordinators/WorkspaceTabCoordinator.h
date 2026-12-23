@@ -31,6 +31,7 @@ class TabCoordinator {
     std::function<void(const std::filesystem::path&)> invalidate_editor_blame_path;
     std::function<void(const std::filesystem::path&)> notify_plugin_buffer_save;
     std::function<void(const std::filesystem::path&)> notify_plugin_buffer_open;
+    std::function<void(const std::filesystem::path&)> announce_buffer_to_plugins;
     std::function<void(const std::filesystem::path&)> notify_lsp_buffer_close;
     std::function<void(const editor::TextViewport&, std::size_t, std::size_t)>
         notify_lsp_buffer_reloaded;
@@ -195,8 +196,13 @@ class TabCoordinator {
 
  private:
   bool RestoreEditorTab(TabEntry::EditorTabState& editor_state);
-  bool LoadRestoreView(const DeferredTabHandle& restore, editor::TextViewport& view,
-                       std::uint64_t& read_id);
+  struct RestoredView {
+    editor::TextViewport view;
+    std::uint64_t read_id = 0;
+    bool first_view_of_file = false;
+  };
+  std::optional<RestoredView> LoadRestoreView(const DeferredTabHandle& restore);
+  void SettleRestoredView(EditorTabState& editor_state, const RestoredView& restored);
   bool EnsureEditorTabLoaded(TabEntry& tab);
   bool LoadEditorTabForActivation(TabEntry& tab);
   void HydrateGroupActiveTab(EditorGroup& group);

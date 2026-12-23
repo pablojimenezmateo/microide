@@ -46,6 +46,14 @@ bool FileIsBigEnoughToAnnounceTheRead(const std::filesystem::path& path) {
   return !error && size >= kAnnounceReadAboveBytes;
 }
 
+NotificationService::Request SaveFailureNotification(const std::filesystem::path& path, std::string_view reason) {
+  return {
+      .tone = NotificationService::Tone::Error,
+      .key = project::notes::IsNote(path) ? TabCoordinator::NoteWriteFailureKey(path) : std::string(),
+      .message = TabCoordinator::SaveFailureMessage(path, reason),
+  };
+}
+
 }
 
 TabCoordinator WorkspaceShell::MakeTabCoordinator() {
@@ -60,6 +68,8 @@ TabCoordinator WorkspaceShell::MakeTabCoordinator() {
               [this](const std::filesystem::path& path) { NotifyPluginBufferSave(path); },
           .notify_plugin_buffer_open =
               [this](const std::filesystem::path& path) { NotifyPluginBufferOpen(path); },
+          .announce_buffer_to_plugins =
+              [this](const std::filesystem::path& path) { AnnounceBufferToPlugins(path); },
           .notify_lsp_buffer_close =
               [this](const std::filesystem::path& path) {
                 NotifyLspBufferClose(path);
@@ -121,11 +131,7 @@ TabCoordinator WorkspaceShell::MakeTabCoordinator() {
               },
           .notify_save_failed =
               [this](const std::filesystem::path& path, std::string_view reason) {
-                Notify(NotificationService::Request{
-                    .tone = NotificationService::Tone::Error,
-                    .key = project::notes::IsNote(path) ? TabCoordinator::NoteWriteFailureKey(path) : std::string(),
-                    .message = TabCoordinator::SaveFailureMessage(path, reason),
-                });
+                Notify(SaveFailureNotification(path, reason));
               },
           .note_write_recovered =
               [this](const std::filesystem::path& path) {

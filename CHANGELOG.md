@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Plugins hear of every restored file, once its text is there.** Some were
+  never announced, others before they were read.
+
 - **"Show more" in the variables stops** with a debugger that always answers with
   the whole list; it kept adding the same values.
 

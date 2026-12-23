@@ -6697,6 +6697,55 @@ return ide.plugin({
          "plugins that already heard of the open files are not told again: " + DescribePluginState(shell));
 }
 
+void TestWorkspaceShellARestoredFileIsAnnouncedOnceItsTextIsThere() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path project = temp_dir.path() / "project";
+  const std::filesystem::path other_project = temp_dir.path() / "other-project";
+  const std::filesystem::path hidden = project / "hidden.js";
+  const std::filesystem::path shown = project / "shown.js";
+  WriteFile(other_project / "README.md", "another project\n");
+  WriteFile(hidden, "1;\n");
+  WriteFile(shown, "2;\n");
+  WritePluginInit(config_home / "microide" / "plugins", "buffer-open-log",
+                  R"(return require("microide").plugin({
+  id = "buffer-open-log",
+  on_buffer_open = function(ctx, buffer) ctx.log("open:" .. buffer.relative_path) end
+})
+)");
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+  ScopedEnvVar scoped_state_home("XDG_STATE_HOME", (temp_dir.path() / "state").string());
+  {
+    WorkspaceShell shell;
+    Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project, false, false), "the project opens");
+    Expect(WorkspaceShellTestAccess::OpenFileInNewTab(shell, hidden), "a first file opens");
+    Expect(WorkspaceShellTestAccess::OpenFileInNewTab(shell, shown), "a second file opens over it");
+    WorkspaceShellTestAccess::SaveSessionState(shell);
+  }
+
+  for (const bool plugins_loaded_before : {false, true}) {
+    WorkspaceShell shell;
+    if (plugins_loaded_before) {
+      Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, other_project, false, false),
+             "another project loads the plugins first");
+    }
+    const auto times_heard = [&shell](const std::string& file) {
+      const auto& messages = WorkspaceShellTestAccess::PluginMessages(shell);
+      return std::count(messages.begin(), messages.end(), "buffer-open-log: open:" + file);
+    };
+    Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project, true, false), "the session is restored");
+    Expect(times_heard("shown.js") == 1,
+           "plugins hear once of the file on screen: " + DescribePluginState(shell));
+    Expect(times_heard("hidden.js") == 0,
+           "and not yet of a tab whose text was not read: " + DescribePluginState(shell));
+    WorkspaceShellTestAccess::OpenFile(shell, hidden);
+    Expect(times_heard("hidden.js") == 1, "which they hear of when it is shown: " + DescribePluginState(shell));
+  }
+}
+
 void TestWorkspaceShellPluginSidebarPersistsAcrossProjectSwitches() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -8621,6 +8670,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellProblemsSidebarPersistsAcrossProjectSwitches);
   AddTest(tests, "WorkspaceShell/ProjectOpenRunsSynchronousPluginAsync",
           TestWorkspaceShellProjectOpenRunsSynchronousPluginAsync);
+  AddTest(tests, "WorkspaceShell/ARestoredFileIsAnnouncedOnceItsTextIsThere",
+          TestWorkspaceShellARestoredFileIsAnnouncedOnceItsTextIsThere);
   AddTest(tests, "WorkspaceShell/ProjectSwitchAnnouncesOpenBuffersOnceToEachPluginLoad",
           TestWorkspaceShellProjectSwitchAnnouncesOpenBuffersOnceToEachPluginLoad);
   AddTest(tests, "WorkspaceShell/PluginSidebarPersistsAcrossProjectSwitches",
