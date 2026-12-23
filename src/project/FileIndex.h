@@ -38,6 +38,12 @@ struct InitialBuildRecord {
   std::size_t last_file_count = 0;
 };
 
+enum class ScanLanding {
+  Applied,
+  Superseded,
+  Stale,
+};
+
 class FileIndex {
  public:
   enum class RootPopulationMode {
@@ -61,6 +67,9 @@ class FileIndex {
                                             const std::vector<std::string>& exclude_globs,
                                             ProjectFileScanStatus* out_status = nullptr);
   void ReplaceScannedFiles(std::vector<ProjectFile> files, ProjectFileScanStatus status);
+  [[nodiscard]] std::uint64_t BeginScan();
+  [[nodiscard]] ScanLanding FinishScan(std::uint64_t scan, std::vector<ProjectFile> files,
+                                       ProjectFileScanStatus status);
   void SetFollowOutOfRootSymlinks(bool follow) {
     follow_out_of_root_symlinks_.store(follow, std::memory_order_relaxed);
   }
@@ -108,6 +117,14 @@ class FileIndex {
     }
   };
   enum class ChangedPart { Nothing, Metadata, Paths };
+  struct ScanInProgress {
+    std::uint64_t id = 0;
+    bool stale = false;
+    std::vector<BatchOp> ops_since;
+  };
+  void RecordForScanLocked(const std::vector<BatchOp>& ops);
+  void MarkScanStaleLocked();
+  ChangedPart ApplyOpsLocked(std::vector<BatchOp>& ops);
   ChangedPart ApplySegmentLocked(std::vector<BatchOp*>& segment);
   void NoteChangedLocked(ChangedPart part);
   static bool LessProjectPath(const ProjectFile& lhs, const std::filesystem::path& rhs);
@@ -129,6 +146,8 @@ class FileIndex {
   SharedPendingPaths pending_;
   std::uint64_t version_ = 0;
   std::uint64_t paths_version_ = 0;
+  std::uint64_t last_scan_id_ = 0;
+  std::optional<ScanInProgress> scan_in_progress_;
   InitialBuildRecord initial_builds_;
   mutable CacheBucket exclude_hidden_cache_;
   mutable CacheBucket include_hidden_cache_;
