@@ -1,0 +1,257 @@
+#include "TestSupport.h"
+
+#include "workspace/FileUri.h"
+#include "workspace/lsp/WorkspaceLspClient.h"
+#include "workspace/lsp/WorkspaceLspManager.h"
+#include "workspace/shell/WorkspaceShellTestAccess.h"
+
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace microide::tests {
+namespace {
+
+using microide::workspace::LspClient;
+using microide::workspace::WorkspaceShell;
+using WorkspaceShellTestAccess = microide::workspace::WorkspaceShell::TestAccess;
+
+constexpr std::string_view kGatedServer = R"py(import json
+import os
+import sys
+
+gate = os.open(sys.argv[1], os.O_RDONLY)
+log = open(sys.argv[2], "a", buffering=1)
+providers = {
+    "textDocument/semanticTokens/full": ("semanticTokensProvider", {"legend": {"tokenTypes": ["type"], "tokenModifiers": []}, "full": True}, {"data": []}),
+    "textDocument/inlayHint": ("inlayHintProvider", True, []),
+    "textDocument/codeLens": ("codeLensProvider", {}, []),
+}
+offered = [method for method in providers if providers[method][0] in sys.argv[3:]]
+
+def read_message():
+    length = 0
+    while True:
+        line = sys.stdin.buffer.readline()
+        if not line:
+            return None
+        if line == b"\r\n":
+            break
+        if line.lower().startswith(b"content-length:"):
+            length = int(line.split(b":", 1)[1])
+    return json.loads(sys.stdin.buffer.read(length))
+
+def answer(message, result):
+    data = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}).encode()
+    sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(data) + data)
+    sys.stdout.buffer.flush()
+
+while True:
+    message = read_message()
+    if message is None or message["method"] == "exit":
+        break
+    method = message["method"]
+    if method == "initialize":
+        os.read(gate, 1)
+        capabilities = {providers[m][0]: providers[m][1] for m in offered}
+        capabilities["textDocumentSync"] = 1
+        answer(message, {"capabilities": capabilities})
+        continue
+    if method == "workspace/symbol" and message["params"]["query"] == "crash":
+        os._exit(1)
+    document = message.get("params") or {}
+    log.write(method + " " + document.get("textDocument", {}).get("uri", "") + "\n")
+    if "id" in message:
+        answer(message, providers[method][2] if method in providers else [])
+)py";
+
+const std::vector<std::string> kOverlayMethods = {"textDocument/semanticTokens/full", "textDocument/inlayHint",
+                                                  "textDocument/codeLens"};
+
+class GatedServer {
+ public:
+  explicit GatedServer(const std::filesystem::path& folder)
+      : script_(folder / "server.py"), gate_(folder / "gate"), log_(folder / "log") {
+    WriteFile(script_, std::string(kGatedServer));
+    WriteFile(log_, "");
+    Expect(::mkfifo(gate_.c_str(), 0600) == 0, "the gate exists");
+    gate_fd_ = ::open(gate_.c_str(), O_RDWR | O_CLOEXEC);
+    Expect(gate_fd_ >= 0, "the gate opens");
+  }
+  ~GatedServer() { ::close(gate_fd_); }
+  GatedServer(const GatedServer&) = delete;
+  GatedServer& operator=(const GatedServer&) = delete;
+
+  std::vector<std::string> Command(const std::vector<std::string>& providers) const {
+    std::vector<std::string> command = {"python3", script_.string(), gate_.string(), log_.string()};
+    command.insert(command.end(), providers.begin(), providers.end());
+    return command;
+  }
+
+  void AnswerInitialize() const { Expect(::write(gate_fd_, "x", 1) == 1, "the gate takes one pass"); }
+
+  std::size_t Received(const std::string& method, const std::filesystem::path& file) const {
+    const std::string wanted = method + " " + workspace::FileUriForPath(file);
+    std::ifstream log(log_);
+    std::size_t count = 0;
+    for (std::string line; std::getline(log, line);) {
+      count += line == wanted ? 1 : 0;
+    }
+    return count;
+  }
+
+ private:
+  std::filesystem::path script_;
+  std::filesystem::path gate_;
+  std::filesystem::path log_;
+  int gate_fd_ = -1;
+};
+
+struct PythonProject {
+  TemporaryDirectory folder;
+  std::filesystem::path root = folder.path() / "proj";
+  std::filesystem::path first = root / "first.py";
+  std::filesystem::path second = root / "second.py";
+  GatedServer server{folder.path()};
+  WorkspaceShell shell;
+
+  explicit PythonProject(const std::vector<std::string>& providers) {
+    WriteFile(first, "first = 1\n");
+    WriteFile(second, "second = 2\n");
+    Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+    Manager().RegisterServer({"python"}, platform::LocalProcessLauncher(), server.Command(providers),
+                             workspace::FileUriForPath(root), root.string(), false);
+  }
+
+  workspace::LspManager& Manager() { return WorkspaceShellTestAccess::LspManagerForTesting(shell); }
+
+  template <typename Predicate>
+  bool Pump(Predicate&& ready) {
+    return WaitUntil([&ready] { return ready(); }, std::chrono::seconds(20), std::chrono::milliseconds(1),
+                     [this] { WorkspaceShellTestAccess::ConsumeLspCallbacks(shell); });
+  }
+
+  bool ServerIsReady() {
+    LspClient* const client = Manager().FindStartedServer("python");
+    return client != nullptr && client->IsInitialized();
+  }
+
+  void LetEverythingSentArrive() {
+    for (int round = 0; round < 2; ++round) {
+      bool answered = false;
+      Manager().FindStartedServer("python")->RequestWorkspaceSymbolAsync(
+          "sync", [&answered](const auto&) { answered = true; });
+      Expect(Pump([&answered] { return answered; }), "the server answers after what it was sent before");
+      WorkspaceShellTestAccess::OnFramePresented(shell);
+    }
+  }
+
+  void ExpectOverlaysAskedOnce(const std::filesystem::path& file, std::size_t times, const std::string& when) {
+    for (const std::string& method : kOverlayMethods) {
+      const std::size_t received = server.Received(method, file);
+      Expect(received == times, when + ": " + method + " for " + file.filename().string() + " came " +
+                                    std::to_string(received) + " times, not " + std::to_string(times));
+    }
+  }
+};
+
+const std::vector<std::string> kAllProviders = {"semanticTokensProvider", "inlayHintProvider", "codeLensProvider"};
+
+void TestFilesOpenedBeforeTheServerIsReadyGetTheirOverlays() {
+  PythonProject project(kAllProviders);
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(project.shell, project.first), "the first file opens");
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(project.shell, project.second), "the second file opens");
+  WorkspaceShellTestAccess::OnFramePresented(project.shell);
+  Expect(!project.ServerIsReady(), "the server has not answered initialize");
+
+  project.server.AnswerInitialize();
+  Expect(project.Pump([&] { return project.ServerIsReady(); }), "the server becomes ready");
+  project.LetEverythingSentArrive();
+  for (const std::filesystem::path& file : {project.first, project.second}) {
+    Expect(project.server.Received("textDocument/didOpen", file) == 1, "the server is told of the file once");
+    project.ExpectOverlaysAskedOnce(file, 1, "after initialize");
+  }
+}
+
+void TestARestartedServerGetsTheShownFileAndItsOverlays() {
+  PythonProject project(kAllProviders);
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(project.shell, project.first), "the file opens");
+  project.server.AnswerInitialize();
+  Expect(project.Pump([&] { return project.ServerIsReady(); }), "the server becomes ready");
+  project.LetEverythingSentArrive();
+
+  LspClient* const crashing = project.Manager().FindStartedServer("python");
+  crashing->RequestWorkspaceSymbolAsync("crash", [](const auto&) {});
+  Expect(project.Pump([&] { return project.Manager().FindStartedServer("python") == nullptr; }),
+         "the server is gone");
+  Expect(project.Pump([&] {
+           WorkspaceShellTestAccess::OnFramePresented(project.shell);
+           return project.Manager().FindStartedServer("python") != nullptr;
+         }),
+         "a new server starts for the shown file");
+  WorkspaceShellTestAccess::OnFramePresented(project.shell);
+
+  project.server.AnswerInitialize();
+  Expect(project.Pump([&] { return project.ServerIsReady(); }), "the new server becomes ready");
+  project.LetEverythingSentArrive();
+  Expect(project.server.Received("textDocument/didOpen", project.first) == 2, "each server is told of the file once");
+  project.ExpectOverlaysAskedOnce(project.first, 2, "after the restart");
+}
+
+void TestAServerIsNotAskedForOverlaysItDoesNotOffer() {
+  PythonProject project({"inlayHintProvider"});
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(project.shell, project.first), "the file opens");
+  project.server.AnswerInitialize();
+  Expect(project.Pump([&] { return project.ServerIsReady(); }), "the server becomes ready");
+  project.LetEverythingSentArrive();
+  Expect(project.server.Received("textDocument/inlayHint", project.first) == 1, "the offered overlay is asked for");
+  Expect(project.server.Received("textDocument/semanticTokens/full", project.first) == 0 &&
+             project.server.Received("textDocument/codeLens", project.first) == 0,
+         "the others are not");
+}
+
+void TestARefusedDidOpenIsSentWithALaterFrame() {
+  TemporaryDirectory folder;
+  const std::filesystem::path root = folder.path() / "proj";
+  const std::filesystem::path file = root / "main.py";
+  WriteFile(file, "value = 1\n");
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  auto stub = std::make_unique<LspClient>();
+  LspClient* const client = stub.get();
+  client->EnableTestStubMode();
+  client->SetMaxQueuedBytesForTesting(0);
+  WorkspaceShellTestAccess::LspManagerForTesting(shell).InstallTestClientForTesting("python", std::move(stub));
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(shell, file), "the file opens");
+  WorkspaceShellTestAccess::OnFramePresented(shell);
+  const std::string uri = workspace::FileUriForPath(file);
+  Expect(!client->HasOpenDocument(uri), "a full queue refuses the file");
+
+  client->SetMaxQueuedBytesForTesting(1 << 20);
+  WorkspaceShellTestAccess::OnFramePresented(shell);
+  Expect(client->HasOpenDocument(uri), "the server is told of the file once its queue has room");
+}
+
+}
+
+void RegisterLspServerReadinessTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "LspServerReadiness/FilesOpenedBeforeTheServerIsReadyGetTheirOverlays",
+          TestFilesOpenedBeforeTheServerIsReadyGetTheirOverlays);
+  AddTest(tests, "LspServerReadiness/ARestartedServerGetsTheShownFileAndItsOverlays",
+          TestARestartedServerGetsTheShownFileAndItsOverlays);
+  AddTest(tests, "LspServerReadiness/AServerIsNotAskedForOverlaysItDoesNotOffer",
+          TestAServerIsNotAskedForOverlaysItDoesNotOffer);
+  AddTest(tests, "LspServerReadiness/ARefusedDidOpenIsSentWithALaterFrame",
+          TestARefusedDidOpenIsSentWithALaterFrame);
+}
+
+}

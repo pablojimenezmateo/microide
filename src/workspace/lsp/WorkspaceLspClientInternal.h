@@ -156,6 +156,7 @@ struct LspClient::Impl : StdioJsonRpcClientTransport<LspClient::Impl> {
 
   std::unordered_map<std::string, int> document_versions;
   std::unordered_map<std::string, int> retired_document_versions;
+  std::unordered_map<std::string, std::function<void()>> once_initialized;
   int next_id = 1;
   std::string root_uri;
   std::filesystem::path root_path;
@@ -215,6 +216,7 @@ struct LspClient::Impl : StdioJsonRpcClientTransport<LspClient::Impl> {
     std::lock_guard lock(mutex);
     document_versions.clear();
     retired_document_versions.clear();
+    once_initialized.clear();
     shutdown_response_received = false;
     shutdown_request_id = 0;
     readiness_snapshot = LspClient::ReadinessSnapshot{};
@@ -332,6 +334,7 @@ struct LspClient::Impl : StdioJsonRpcClientTransport<LspClient::Impl> {
   }
 
   void DoInitializeBlocking();
+  void PostActionsAwaitingInitialize();
   void ApplyServerCapabilities(const util::JsonValue& server_caps);
 
   void DoShutdown();

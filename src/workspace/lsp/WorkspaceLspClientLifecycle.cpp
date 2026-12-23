@@ -410,6 +410,7 @@ void LspClient::Impl::DoInitializeBlocking() {
     IoMain();
   });
   Wake();
+  PostActionsAwaitingInitialize();
 
   bool is_indexing = false;
   {
@@ -423,6 +424,22 @@ void LspClient::Impl::DoInitializeBlocking() {
   }
   initializing.store(false, std::memory_order_release);
   TraceLifecycle("initialized", is_indexing ? "indexing" : "ready");
+}
+
+void LspClient::Impl::PostActionsAwaitingInitialize() {
+  std::unordered_map<std::string, std::function<void()>> actions;
+  {
+    std::lock_guard lock(mutex);
+    actions.swap(once_initialized);
+  }
+  if (actions.empty()) {
+    return;
+  }
+  main_mailbox.Post([actions = std::move(actions)] {
+    for (const auto& [key, action] : actions) {
+      action();
+    }
+  });
 }
 
 void LspClient::Impl::DoShutdown() {

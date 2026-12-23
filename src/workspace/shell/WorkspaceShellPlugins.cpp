@@ -585,9 +585,7 @@ void WorkspaceShell::NotifyPluginBufferSave(const std::filesystem::path& path) {
       });
   EnsureLspDocumentOpen(*viewport, *client, language_id);
   client->DidSave(FileUriForPath(normalized_path));
-  lsp_service_.RequestLspSemanticTokens(*viewport, *client);
-  lsp_service_.RequestLspInlayHints(*viewport, *client);
-  lsp_service_.RequestLspCodeLenses(*viewport, *client);
+  lsp_service_.RequestOverlays(*viewport, *client);
 }
 
 void WorkspaceShell::NotifyLspBufferClose(const std::filesystem::path& path) {

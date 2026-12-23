@@ -91,6 +91,11 @@ class LspService {
   void PublishLspDiagnostics(ProjectWorkspaceState& state, std::string uri,
                              lsp_encoding::PositionEncoding encoding,
                              std::vector<LspClient::Diagnostic> diagnostics);
+  void RequestOverlays(const editor::TextViewport& viewport, LspClient& client);
+
+  void RequestOverlaysOnceReady(const std::filesystem::path& path, LspClient& client,
+                                std::string_view language_id, const std::string& uri);
+
   void RequestLspSemanticTokens(const editor::TextViewport& viewport, LspClient& client);
   void PublishLspSemanticTokens(ProjectWorkspaceState& state, std::string uri,
                                 std::uint64_t request_generation,
@@ -176,7 +181,7 @@ class LspService {
   struct ShownDocument {
     const void* document = nullptr;
     std::filesystem::path path;
-    const LspClient* client = nullptr;
+    std::uint64_t server_start = 0;
   };
   ShownDocument opened_shown_document_;
 

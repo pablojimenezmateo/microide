@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Semantic colours, inlay hints and code lenses appear in the files open at
+  startup** and after a language server restarts, without an edit.
+
 - **Snippets of several lines are indented like the line they start on.**
 
 - **Line commands keep a closed fold whole** when the selection ends on it; its

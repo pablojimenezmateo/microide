@@ -306,6 +306,10 @@ class LspClient {
 
   bool IsInitialized() const;
 
+  std::uint64_t start_number() const { return start_number_; }
+
+  void RunOnceInitialized(std::string key, std::function<void()> action);
+
   bool SupportsIncrementalSync() const;
 
   std::string ServerPositionEncoding() const;
@@ -490,6 +494,7 @@ class LspClient {
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
+  const std::uint64_t start_number_;
 };
 
 }

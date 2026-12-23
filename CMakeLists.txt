@@ -1391,6 +1391,7 @@ add_executable(microide_tests
   tests/ControlChannelServiceTests.cpp
   tests/WorkspaceShellControlSettingsTests.cpp
   tests/WorkspaceShellLspSettingsTests.cpp
+  tests/LspServerReadinessTests.cpp
   tests/CompareReviewTests.cpp
   tests/BranchReviewStateTests.cpp
   tests/PatchApplyTests.cpp

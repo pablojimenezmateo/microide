@@ -9,7 +9,16 @@
 
 namespace microide::workspace {
 
-LspClient::LspClient() : impl_(std::make_unique<Impl>()) {}
+namespace {
+
+std::uint64_t NextStartNumber() {
+  static std::atomic<std::uint64_t> last{0};
+  return ++last;
+}
+
+}
+
+LspClient::LspClient() : impl_(std::make_unique<Impl>()), start_number_(NextStartNumber()) {}
 
 LspClient::~LspClient() {
   Shutdown();
@@ -64,6 +73,17 @@ bool LspClient::IsRunning() const { return impl_->PeerRunning(); }
 
 bool LspClient::IsInitialized() const {
   return impl_->initialized.load(std::memory_order_acquire);
+}
+
+void LspClient::RunOnceInitialized(std::string key, std::function<void()> action) {
+  {
+    std::lock_guard lock(impl_->mutex);
+    if (!impl_->initialized.load(std::memory_order_acquire)) {
+      impl_->once_initialized.insert_or_assign(std::move(key), std::move(action));
+      return;
+    }
+  }
+  action();
 }
 
 bool LspClient::SupportsIncrementalSync() const {

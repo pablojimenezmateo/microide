@@ -489,9 +489,33 @@ void LspService::EnsureLspDocumentOpen(const editor::TextViewport& viewport, Lsp
   }
   const bool sent = client.DidOpen(uri, std::string(language_id), viewport.SerializeText());
   synced_documents_[uri] = {.content_revision = viewport.content_revision(), .server_has_it = sent};
+  if (!sent) {
+    return;
+  }
+  if (client.IsInitialized()) {
+    RequestOverlays(viewport, client);
+    return;
+  }
+  RequestOverlaysOnceReady(viewport.path(), client, language_id, uri);
+}
+
+void LspService::RequestOverlays(const editor::TextViewport& viewport, LspClient& client) {
   RequestLspSemanticTokens(viewport, client);
   RequestLspInlayHints(viewport, client);
   RequestLspCodeLenses(viewport, client);
+}
+
+void LspService::RequestOverlaysOnceReady(const std::filesystem::path& path, LspClient& client,
+                                          std::string_view language_id, const std::string& uri) {
+  client.RunOnceInitialized(uri, [this, path, language_id = std::string(language_id), &client] {
+    if (CurrentLspManager().FindStartedServer(language_id) != &client) {
+      return;
+    }
+    const editor::TextViewport* const viewport = FindOpenEditorViewport(CurrentProjectState(), path);
+    if (viewport != nullptr) {
+      RequestOverlays(*viewport, client);
+    }
+  });
 }
 
 void LspService::OpenShownDocument() {
@@ -503,12 +527,17 @@ void LspService::OpenShownDocument() {
   std::string language_id;
   LspClient* const client = LspClientForViewport(*viewport, &language_id);
   if (client == nullptr ||
-      (opened_shown_document_.client == client && opened_shown_document_.document == viewport->document_identity() &&
+      (opened_shown_document_.server_start == client->start_number() &&
+       opened_shown_document_.document == viewport->document_identity() &&
        opened_shown_document_.path == viewport->path())) {
     return;
   }
   EnsureLspDocumentOpen(*viewport, *client, language_id);
-  opened_shown_document_ = {.document = viewport->document_identity(), .path = viewport->path(), .client = client};
+  if (client->HasOpenDocument(FileUriForPath(viewport->path()))) {
+    opened_shown_document_ = {.document = viewport->document_identity(),
+                              .path = viewport->path(),
+                              .server_start = client->start_number()};
+  }
 }
 
 void LspService::PublishLspDiagnostics(ProjectWorkspaceState& state, std::string uri,
@@ -1122,9 +1151,7 @@ void LspService::SyncLspForBufferChange(const editor::TextViewport& viewport,
         .server_has_it = target->client->DidChange(target->uri, viewport.SerializeText())};
   }
   if (!viewport.dirty()) {
-    RequestLspSemanticTokens(viewport, *target->client);
-    RequestLspInlayHints(viewport, *target->client);
-    RequestLspCodeLenses(viewport, *target->client);
+    RequestOverlays(viewport, *target->client);
   }
 }
 
@@ -1223,9 +1250,7 @@ void LspService::SyncLspForActiveEditableLastChange() {
   }
 
   if (!viewport->dirty()) {
-    RequestLspSemanticTokens(*viewport, *client);
-    RequestLspInlayHints(*viewport, *client);
-    RequestLspCodeLenses(*viewport, *client);
+    RequestOverlays(*viewport, *client);
   }
 }
 

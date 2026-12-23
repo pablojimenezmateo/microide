@@ -193,6 +193,7 @@ void RegisterControlSpecTests(std::vector<TestCase>& tests);
 void RegisterControlChannelServiceTests(std::vector<TestCase>& tests);
 void RegisterWorkspaceShellControlSettingsTests(std::vector<TestCase>& tests);
 void RegisterWorkspaceShellLspSettingsTests(std::vector<TestCase>& tests);
+void RegisterLspServerReadinessTests(std::vector<TestCase>& tests);
 void RegisterArchitectureInvariantsTests(std::vector<TestCase>& tests);
 void RegisterSingleLineEditorTests(std::vector<TestCase>& tests);
 void RegisterSingleLineEditorParityTests(std::vector<TestCase>& tests);
@@ -330,6 +331,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterControlChannelServiceTests(tests);
   RegisterWorkspaceShellControlSettingsTests(tests);
   RegisterWorkspaceShellLspSettingsTests(tests);
+  RegisterLspServerReadinessTests(tests);
   RegisterArchitectureInvariantsTests(tests);
   RegisterEditorGroupStateTests(tests);
   RegisterSingleLineEditorTests(tests);
