@@ -21,7 +21,8 @@ class NoteEditor(
 ) {
     val content = TextFieldState()
     private val order = Mutex()
-    private var base = ""
+    private var base by mutableStateOf("")
+    private var attaching = 0
 
     var isLoaded by mutableStateOf(false)
         private set
@@ -31,17 +32,19 @@ class NoteEditor(
         private set
 
     private val text: String get() = content.text.toString()
+    val hasUnsaved: Boolean get() = isLoaded && text != base
+    val isAttaching: Boolean get() = attaching > 0
 
     fun refresh(): Job = scope.launch {
         order.withLock {
-            if (isLoaded && text != base) {
+            if (hasUnsaved) {
                 return@withLock
             }
             when (val note = read()) {
                 null -> Unit
                 is Loaded.Failed -> problem = note.message
                 is Loaded.Ready -> {
-                    if (!isLoaded || text == base) {
+                    if (!hasUnsaved) {
                         show(note.value)
                     }
                     isLoaded = true
@@ -54,7 +57,7 @@ class NoteEditor(
     fun save(): Job = scope.launch {
         order.withLock {
             val sent = text
-            if (!isLoaded || sent == base) {
+            if (!hasUnsaved) {
                 return@withLock
             }
             when (val done = write(base, sent)) {
@@ -76,7 +79,32 @@ class NoteEditor(
         }
     }
 
-    fun insert(paragraph: String) = content.edit {
+    fun attach(store: suspend () -> Loaded<String>?): Job {
+        attaching++
+        return scope.launch {
+            try {
+                if (!isLoaded) {
+                    refresh().join()
+                }
+                if (isLoaded) {
+                    insertStored(store())
+                }
+            } finally {
+                attaching--
+            }
+        }
+    }
+
+    private suspend fun insertStored(link: Loaded<String>?) = when (link) {
+        null -> report("The notes are not open yet.")
+        is Loaded.Failed -> report(link.message)
+        is Loaded.Ready -> {
+            insert(link.value)
+            save().join()
+        }
+    }
+
+    private fun insert(paragraph: String) = content.edit {
         val shaped = insertParagraph(toString(), selection.min, selection.max, paragraph)
         replace(0, length, shaped.text)
         selection = TextRange(shaped.start)

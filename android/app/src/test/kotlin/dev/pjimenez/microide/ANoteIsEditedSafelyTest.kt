@@ -4,6 +4,7 @@ import dev.pjimenez.microide.bridge.SavedNote
 import dev.pjimenez.microide.ui.LinePrefix
 import dev.pjimenez.microide.ui.Loaded
 import dev.pjimenez.microide.ui.NoteEditor
+import dev.pjimenez.microide.ui.NoteEditors
 import dev.pjimenez.microide.ui.Shaped
 import dev.pjimenez.microide.ui.insertParagraph
 import dev.pjimenez.microide.ui.toggleLinePrefix
@@ -12,14 +13,21 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ANoteIsEditedSafelyTest {
     private var disk = "first"
     private val writes = mutableListOf<Pair<String, String>>()
     private var answer: suspend (String) -> Loaded<SavedNote> = { Loaded.Ready(SavedNote(it, "")) }
-    private val editor = NoteEditor(
-        "n.md",
+    private val editors = NoteEditors { path -> newEditor(path) }
+    private val editor = newEditor("n.md")
+
+    private fun newEditor(path: String) = NoteEditor(
+        path,
         CoroutineScope(Dispatchers.Unconfined),
         read = { Loaded.Ready(disk) },
         write = { base, text ->
@@ -111,5 +119,46 @@ class ANoteIsEditedSafelyTest {
         assertEquals(Shaped("a\n\nP\n\n", 6, 6), insertParagraph("a", 1, 1, "P"))
         assertEquals(Shaped("P\n\n", 3, 3), insertParagraph("", 0, 0, "P"))
         assertEquals("a\n\nP\n\nb", insertParagraph("a\n\n\n\nb", 3, 3, "P").text)
+    }
+
+    @Test
+    fun aNoteThatCouldNotBeSavedIsKeptWhileAnotherIsOpened() {
+        val refused = editors.open("n.md")
+        refused.refresh()
+        answer = { Loaded.Failed("full") }
+        refused.content.edit { replace(0, length, "mine") }
+        refused.save()
+        editors.open("other.md")
+        assertEquals(listOf(refused), editors.refused)
+        assertSame(refused, editors.open("n.md"))
+        assertEquals("mine", refused.content.text.toString())
+
+        answer = { Loaded.Ready(SavedNote(it, "")) }
+        refused.save()
+        assertEquals(emptyList<NoteEditor>(), editors.refused)
+        editors.open("third.md")
+        assertNotSame("a saved one is let go", refused, editors.open("n.md"))
+    }
+
+    @Test
+    fun aPictureStoredAfterTheEditorIsLeftIsStillLinkedAndSaved() {
+        val left = editors.open("n.md")
+        left.refresh()
+        val stored = CompletableDeferred<Loaded<String>>()
+        left.attach { stored.await() }
+        left.save()
+        editors.open("other.md")
+        assertSame(left, editors.open("n.md"))
+        stored.complete(Loaded.Ready("![p](attachments/p.jpg)"))
+        assertEquals("first" to left.content.text.toString(), writes.last())
+        assertTrue(writes.last().second.contains("![p](attachments/p.jpg)"))
+        assertFalse(left.isAttaching)
+    }
+
+    @Test
+    fun aPictureForANoteThatIsNotLoadedYetWaitsForItsText() {
+        editor.attach { Loaded.Ready("P") }
+        assertEquals("P\n\nfirst", editor.content.text.toString())
+        assertEquals(listOf("first" to "P\n\nfirst"), writes)
     }
 }
