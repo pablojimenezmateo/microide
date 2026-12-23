@@ -63,7 +63,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -974,7 +974,7 @@ VERIFY_JOB = JobType("verify", 0, "default", timeout=3600 + 600, matrix=False)
 def start_check(sig: str, state: dict[str, Any]) -> Job:
     out = RUNS / f"check-{sig}"
     out.mkdir(parents=True, exist_ok=True)
-    command = [sys.executable, str(HERE / "soak.py"), "check", sig]
+    command = [sys.executable, str(HERE / "soak.py"), "check", sig, "--yield-to-pause"]
     with open(out / "driver.log", "wb") as log:
         proc = subprocess.Popen(command, cwd=REPO, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     return Job(CHECK_JOB, 0, out, command, f"check/{sig}", time.time(), proc, state.get("built_sha", ""), "")
@@ -1084,13 +1084,14 @@ def hunt_replay(bundle: Path) -> Path | None:
 def start_hunt(sig: str, state: dict[str, Any]) -> Job:
     out = RUNS / f"hunt-{sig}"
     out.mkdir(parents=True, exist_ok=True)
-    command = [sys.executable, str(HERE / "soak.py"), "hunt", sig]
+    command = [sys.executable, str(HERE / "soak.py"), "hunt", sig, "--yield-to-pause"]
     with open(out / "driver.log", "wb") as log:
         proc = subprocess.Popen(command, cwd=REPO, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     return Job(HUNT_JOB, 0, out, command, f"hunt/{sig}", time.time(), proc, state.get("built_sha", ""), "")
 
 
-def hunt_finding(sig: str, state: dict[str, Any], log, runs: int = HUNT_RUNS, mode: str = "chaos") -> bool:
+def hunt_finding(sig: str, state: dict[str, Any], log, runs: int = HUNT_RUNS, mode: str = "chaos",
+                 yields: bool = False) -> bool:
     """Replays `sig` up to `runs` times, paced and recorded, on the current
     default build; keeps the first replay that shows it as a sighting of the
     bundle, trace and all. True when one did."""
@@ -1105,6 +1106,8 @@ def hunt_finding(sig: str, state: dict[str, Any], log, runs: int = HUNT_RUNS, mo
     scratch = RUNS / f"hunt-{sig}"
     command: list[str] = []
     for attempt in range(1, runs + 1):
+        if yields and PAUSE.exists():
+            raise ReplaysPaused
         out = scratch / f"attempt-{attempt}"
         shutil.rmtree(out, ignore_errors=True)
         command = ["nice", "-n", "19", "ionice", "-c3", sys.executable, str(driver / "tools" / "qa" / "run.py"),
@@ -1155,7 +1158,7 @@ def hunt_finding(sig: str, state: dict[str, Any], log, runs: int = HUNT_RUNS, mo
 def start_verify(sig: str, state: dict[str, Any]) -> Job:
     out = RUNS / f"verify-{sig}"
     out.mkdir(parents=True, exist_ok=True)
-    command = [sys.executable, str(HERE / "soak.py"), "verify", sig]
+    command = [sys.executable, str(HERE / "soak.py"), "verify", sig, "--yield-to-pause"]
     with open(out / "driver.log", "wb") as log:
         proc = subprocess.Popen(command, cwd=REPO, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     return Job(VERIFY_JOB, 0, out, command, f"verify/{sig}", time.time(), proc, state.get("built_sha", ""), "")
@@ -1342,6 +1345,8 @@ def reap_job(job: Job, state: dict[str, Any], log, timed_out: bool = False) -> N
     if job.type is CHECK_JOB or job.type is VERIFY_JOB or job.type is HUNT_JOB:
         tail = (job.out / "driver.log").read_text(errors="replace")[-400:] if (job.out / "driver.log").exists() else ""
         log(f"  {job.cell} done: {tail.strip().splitlines()[-1] if tail.strip() else ''}")
+        if job.proc.returncode == PAUSED_EXIT and job.type.name in REPLAY_QUEUES:
+            state.setdefault(REPLAY_QUEUES[job.type.name], []).insert(0, job.cell.split("/", 1)[1])
         shutil.rmtree(job.out, ignore_errors=True)
         return
     elapsed = time.time() - job.started
@@ -1879,7 +1884,8 @@ def check_binary(meta: dict[str, Any], state: dict[str, Any]) -> tuple[str | Non
     return None, ""
 
 
-def check_finding(sig: str, state: dict[str, Any], log, runs: int | None = None, jobs: int = 3) -> None:
+def check_finding(sig: str, state: dict[str, Any], log, runs: int | None = None, jobs: int = 3,
+                  yields: bool = False) -> None:
     """Replays a new finding three times for its rate; minimizes a deterministic
     one. Runs as a job of the runner (it holds three displays at once). By hand
     (`check SIG --runs N --jobs J`) a rare finding gets as many replays, as wide,
@@ -1897,11 +1903,9 @@ def check_finding(sig: str, state: dict[str, Any], log, runs: int | None = None,
         log(f"  {sig}: no {meta.get('build', 'default')} binary to replay it with; left unmeasured")
         return
     env = {**os.environ, **pace_env(meta.get("slow", 1), meta.get("build", "default"))}
-    minimize = [sys.executable, str(driver_root(state) / "tools" / "soak" / "minimize.py"), str(replay),
-                "--signature", sig, "--binary", binary, "--out", str(bundle)]
+    minimize = minimize_command(state, replay, sig, binary, bundle)
     runs = runs or check_runs(meta["finding"])
-    result = run_replays(["nice", "-n", "19", *minimize, "--check-only", "--runs", str(runs), "--jobs", str(jobs)],
-                         timeout=5400, env=env)
+    result = run_check_replays(minimize, runs, jobs, timeout=5400, env=env, yields=yields)
     stdout, stderr = (result.stdout, result.stderr) if result else ("", "it timed out")
     report: dict[str, Any] = {}
     for line in stdout.splitlines():
@@ -1931,7 +1935,7 @@ def check_finding(sig: str, state: dict[str, Any], log, runs: int | None = None,
         # Bounded, and preempted by a pause: a minimize ran for hours (its budget
         # started after its first replays) and `pause` waited for it, so lanes and
         # timing slots waited too. Stopped, it keeps the smallest replay it found.
-        result = run_replays(["nice", "-n", "19", *minimize, "--jobs", "4",
+        result = run_replays([*minimize, "--jobs", "4",
                               "--time-budget", str(MINIMIZE_BUDGET_S), "--stop-file", str(PAUSE)],
                              timeout=MINIMIZE_BUDGET_S + 900, env=env)
         for line in (result.stdout if result else "").splitlines():
@@ -2161,16 +2165,44 @@ def run_replays(command: list[str], timeout: float = REPLAY_TIMEOUT_SECONDS,
     return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
 
 
-def recheck_one(entry: ld.Entry, good: dict[str, Any], state: dict[str, Any], log) -> None:
+class ReplaysPaused(Exception):
+    """A pause ended a check's replays: there is no verdict, and it runs again."""
+
+
+# What minimize.py ends with then (its STOPPED_EXIT), and so do `soak.py check`,
+# `verify` and `hunt`. reap_job queues a check or a verification again; a hunt
+# books nothing and is picked again by itself.
+PAUSED_EXIT = 3
+REPLAY_QUEUES = {"check": "pending_checks", "verify": "pending_verifies"}
+
+
+def minimize_command(state: dict[str, Any], replay: Path, sig: str, binary: str, out: Path) -> list[str]:
+    return ["nice", "-n", "19", sys.executable, str(driver_root(state) / "tools" / "soak" / "minimize.py"),
+            str(replay), "--signature", sig, "--binary", binary, "--out", str(out)]
+
+
+def run_check_replays(minimize: list[str], runs: int, jobs: int = 3, timeout: float = REPLAY_TIMEOUT_SECONDS,
+                      env: dict[str, str] | None = None, yields: bool = False) -> subprocess.CompletedProcess | None:
+    """How often a replay shows its finding (`--check-only`); None at `timeout`,
+    and with `yields` -- a job of the runner's; one started by hand runs under a
+    pause -- ReplaysPaused when a pause ended it. `pause --wait` waits for every running
+    job, and a verification of 24 replays kept a landing from starting for the
+    better part of an hour (1418fdfa513f, 2026-12-23)."""
+    result = run_replays([*minimize, "--check-only", "--runs", str(runs), "--jobs", str(jobs),
+                           *(["--stop-file", str(PAUSE)] if yields else [])], timeout=timeout, env=env)
+    if result is not None and result.returncode == PAUSED_EXIT:
+        raise ReplaysPaused
+    return result
+
+
+def recheck_one(entry: ld.Entry, good: dict[str, Any], state: dict[str, Any], log, yields: bool = False) -> None:
     """Replays an open finding on `good`: gone -> closed (a later sighting
     reopens it, and the bundle keeps its replays), still there -> rechecked."""
     bundle = FINDINGS / entry.sig
     replay = bundle / "minimal.json" if (bundle / "minimal.json").exists() else bundle / "replay.json"
     runs = verify_runs(entry.rate or 1.0)
-    result = run_replays(["nice", "-n", "19", sys.executable, str(driver_root(state) / "tools/soak/minimize.py"),
-                          str(replay), "--signature", entry.sig, "--binary", good["binary"],
-                          "--check-only", "--runs", str(runs), "--jobs", "3",
-                          "--out", str(bundle / "verify")])
+    result = run_check_replays(minimize_command(state, replay, entry.sig, good["binary"], bundle / "verify"), runs,
+                               yields=yields)
     if result is None:
         ledger().append(entry.sig, "rechecked", on=good["sha"], rate=None, note="its replays timed out")
         log(f"re-check of {entry.sig}: its replays timed out; left open")
@@ -2201,7 +2233,7 @@ def recheck_one(entry: ld.Entry, good: dict[str, Any], state: dict[str, Any], lo
         log(f"re-checked {entry.sig}: still there on {good['sha'][:10]} ({rate:.0%})")
 
 
-def verify_one(sig: str, state: dict[str, Any], log) -> None:
+def verify_one(sig: str, state: dict[str, Any], log, yields: bool = False) -> None:
     """Replays one fixed signature on the current default build (its minimal
     replay, else the full one) and books the verdict."""
     match = next(((entry, good) for entry, good in fixes_to_verify(state) if entry.sig == sig), None)
@@ -2209,7 +2241,7 @@ def verify_one(sig: str, state: dict[str, Any], log) -> None:
         entry = ledger().entries().get(sig)
         good = state.get("good", {}).get("default")
         if entry is not None and good and entry.status in ("new", "reopened") and entry.replay_reproduces:
-            recheck_one(entry, good, state, log)
+            recheck_one(entry, good, state, log, yields)
             return
         log(f"{sig}: not a fixed signature the current build contains; nothing to verify")
         return
@@ -2221,10 +2253,8 @@ def verify_one(sig: str, state: dict[str, Any], log) -> None:
         return
     # As often as its rate needs (verify_runs); --check-only tries the default
     # pace and then the recorded one, so a paced finding is replayed paced.
-    result = run_replays(["nice", "-n", "19", sys.executable, str(driver_root(state) / "tools/soak/minimize.py"),
-                          str(replay), "--signature", entry.sig, "--binary", good["binary"],
-                          "--check-only", "--runs", str(verify_runs(entry.rate or 1.0)), "--jobs", "3",
-                          "--out", str(bundle / "verify")])
+    result = run_check_replays(minimize_command(state, replay, entry.sig, good["binary"], bundle / "verify"),
+                               verify_runs(entry.rate or 1.0), yields=yields)
     if result is None:
         ledger().append(entry.sig, "rechecked", on=good["sha"], rate=None, note="its verify replays timed out")
         log(f"verify of {entry.sig}: its replays timed out on {good['sha'][:10]}; not retried on this build")
@@ -3435,14 +3465,22 @@ def cmd_ledger(args: argparse.Namespace) -> int:
     return 0
 
 
+def unless_paused(replay: Callable[[], Any]) -> int:
+    try:
+        outcome = replay()
+    except ReplaysPaused:
+        print("ended by a pause, without a verdict; it runs again after it")
+        return PAUSED_EXIT
+    return 1 if outcome is False else 0
+
+
 def cmd_check(args: argparse.Namespace) -> int:
-    check_finding(args.sig, load_state(), print, runs=args.runs, jobs=args.jobs)
-    return 0
+    return unless_paused(lambda: check_finding(args.sig, load_state(), print, runs=args.runs, jobs=args.jobs,
+                                              yields=args.yield_to_pause))
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
-    verify_one(args.sig, load_state(), print)
-    return 0
+    return unless_paused(lambda: verify_one(args.sig, load_state(), print, yields=args.yield_to_pause))
 
 
 def cmd_coverage(args: argparse.Namespace) -> int:
@@ -3480,7 +3518,8 @@ def cmd_hunt(args: argparse.Namespace) -> int:
         for entry in hunt_candidates(ledger().entries().values()):
             print(f"{entry.sig} {priority_tag(entry):10} x{entry.count:<4} hunts {hunts_made(entry)}  {entry.label[:100]}")
         return 0
-    return 0 if hunt_finding(args.sig, load_state(), print, runs=args.runs, mode=args.rr) else 1
+    return unless_paused(lambda: hunt_finding(args.sig, load_state(), print, runs=args.runs, mode=args.rr,
+                                             yields=args.yield_to_pause))
 
 
 def cmd_build(args: argparse.Namespace) -> int:
@@ -3549,6 +3588,9 @@ def main() -> int:
     hunt.add_argument("--runs", type=int, default=HUNT_RUNS)
     hunt.add_argument("--rr", default="chaos", choices=(*recording.RR_MODES, "off"),
                       help="rr mode (default chaos: randomized scheduling), or off")
+    for replays in (check, verify, hunt):
+        replays.add_argument("--yield-to-pause", action="store_true",
+                             help="end without a verdict when the runner is paused (the runner's own jobs)")
     coverage = sub.add_parser("coverage", help="the soak's source coverage: refresh code-coverage.md, or list "
                                                "the functions of some sources no job ever called")
     coverage.add_argument("--functions", nargs="+", metavar="SOURCE", help="paths under the repository (src/...)")

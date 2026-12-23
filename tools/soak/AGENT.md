@@ -17,7 +17,9 @@ only, a failing-first test for every fix, one commit per fix, and a TD entry in
    every core: `tools/soak/soak.py pause "fixing" --wait 3600` stops new jobs and
    builds and returns once the running ones have ended (a check's minimize stops
    at its next replay on seeing `PAUSE`, keeping the smallest replay it found, so
-   it no longer holds the pause for hours). Replays, `rr` recordings
+   it no longer holds the pause for hours. The runner's checks and verifications
+   end the same way, without a verdict, and are queued again; a hunt ends after the
+   attempt it is in; one you start by hand runs on). Replays, `rr` recordings
    and lanes then have the machine to themselves -- under a full soak the
    remote lanes time out and a replay's timing is not the user's. When the
    phase's fixes are pushed (or handed over), `soak.py resume` gives the

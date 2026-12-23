@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import json
+import math
 import signal
 import sys
 import tempfile
@@ -37,6 +38,10 @@ sys.path.insert(0, str(QA))
 import app_bundle  # noqa: E402
 import microide_qa as q  # noqa: E402
 import run as qa_run  # noqa: E402
+
+# What a stop file ends the process with: no replays to judge, ask again later.
+STOPPED_EXIT = 3
+
 
 class Budget:
     """When a minimize stops: `seconds` after it started -- its first full
@@ -103,6 +108,10 @@ def with_passive_rows(record: dict, actions: list[dict]) -> list[dict]:
     return rows
 
 
+# A replay the budget ended, or kept from starting: it says nothing.
+_CUT_SHORT = {"hit": None, "ran": False, "path": {}, "others": []}
+
+
 class Tester:
     def __init__(self, record: dict, signature: str, binary: Path, scratch: Path, jobs: int,
                  budget: Budget | None = None):
@@ -145,7 +154,7 @@ class Tester:
     def _run(self, actions: list[dict]) -> bool | None:
         return self.run_detailed(actions)["hit"]
 
-    def _stopping(self) -> bool:
+    def stopping(self) -> bool:
         return self.budget is not None and self.budget.spent() is not None
 
     def run_detailed(self, actions: list[dict]) -> dict:
@@ -157,7 +166,7 @@ class Tester:
         try:
             app, signatures = qa_run.replay_record(self.record, self.binary, out,
                                                    actions=with_passive_rows(self.record, actions),
-                                                   check=self.check_each, stop=self._stopping)
+                                                   check=self.check_each, stop=self.stopping)
             if not self.kind:
                 self.learn_kind(signatures)
             return {"hit": any(entry.get("signature") == self.signature for entry in signatures),
@@ -168,7 +177,7 @@ class Tester:
         except q.ReplayStopped:
             # Ended between actions by the budget: unknown, as a candidate the
             # stop kept from starting is (test_many).
-            return {"hit": None, "ran": False, "path": {}, "others": []}
+            return dict(_CUT_SHORT)
         except Exception as error:  # noqa: BLE001 - a candidate that breaks the driver does not reproduce
             print(f"    candidate failed to run: {type(error).__name__}: {error}", flush=True)
             return {"hit": False, "ran": False, "error": f"{type(error).__name__}: {error}"[:300],
@@ -183,7 +192,7 @@ class Tester:
         def run(candidate: list[int]) -> bool | None:
             # Checked as each replay starts, not per batch: a stop waits for the
             # replays in flight only.
-            if self.budget is not None and self.budget.spent():
+            if self.stopping():
                 return None
             return self._run(indices_to_actions(candidate))
 
@@ -350,12 +359,15 @@ def ddmin(tester: Tester, actions: list[dict], max_tests: int, budget: Budget,
 
 
 def reproduction_report(record: dict, signature: str, binary: Path, scratch: Path, runs: int,
-                        jobs: int) -> dict:
-    """`runs` replays of the record, summed up (summarize_runs)."""
-    tester = Tester(record, signature, binary, scratch, jobs)
+                        jobs: int, budget: Budget | None = None) -> dict:
+    """`runs` replays of the record, summed up (summarize_runs). Once `budget`
+    is spent the replays left do nothing and the sum means nothing: a caller
+    that gives one looks at its `reason` first."""
+    tester = Tester(record, signature, binary, scratch, jobs, budget)
     actions = actions_of(record)
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(jobs, runs))) as pool:
-        results = list(pool.map(lambda _: tester.run_detailed(actions), range(runs)))
+        results = list(pool.map(lambda _: dict(_CUT_SHORT) if tester.stopping() else tester.run_detailed(actions),
+                                range(runs)))
     return summarize_runs(results)
 
 
@@ -392,25 +404,16 @@ def summarize_runs(results: list[dict]) -> dict:
             "others": sorted({other for r in results for other in r.get("others", [])})[:8]}
 
 
-def reproduction_rate(record: dict, signature: str, binary: Path, scratch: Path, runs: int, jobs: int) -> float:
-    return reproduction_report(record, signature, binary, scratch, runs, jobs)["rate"]
-
-
-def rate_and_pace(record: dict, signature: str, binary: Path, scratch: Path, runs: int,
-                  jobs: int) -> tuple[float, bool]:
-    report = report_and_pace(record, signature, binary, scratch, runs, jobs)
-    return report["rate"], report["paced"]
-
-
-def report_and_pace(record: dict, signature: str, binary: Path, scratch: Path, runs: int, jobs: int) -> dict:
+def report_and_pace(record: dict, signature: str, binary: Path, scratch: Path, runs: int, jobs: int,
+                    budget: Budget | None = None) -> dict:
     """The reproduction report at the replay's default pace, and, when that
     never shows the finding, at the run's recorded pace (q.replay `paced`): a
     race needs the run's timing, which settle-and-go replays lose -- most
     one-off findings measured 0% that way. `paced` says which it is."""
-    report = reproduction_report({**record, "paced": False}, signature, binary, scratch, runs, jobs)
+    report = reproduction_report({**record, "paced": False}, signature, binary, scratch, runs, jobs, budget)
     if report["rate"] > 0:
         return {**report, "paced": False}
-    paced = reproduction_report({**record, "paced": True}, signature, binary, scratch, runs, jobs)
+    paced = reproduction_report({**record, "paced": True}, signature, binary, scratch, runs, jobs, budget)
     if paced["rate"] > 0:
         return {**paced, "paced": True}
     # Neither showed it: both sets are the evidence of that.
@@ -460,7 +463,8 @@ def main() -> int:
     parser.add_argument("--time-budget", type=float, default=3600,
                         help="seconds from the start, the first full replay included")
     parser.add_argument("--stop-file", type=Path,
-                        help="stop (keeping the smallest replay so far) as soon as this file exists")
+                        help="stop (keeping the smallest replay so far; no rate with --check-only) as soon "
+                             "as this file exists")
     parser.add_argument("--check-only", action="store_true", help="print the reproduction rate and exit")
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--paced", action="store_true",
@@ -487,7 +491,14 @@ def main() -> int:
             args.signature = max(signatures, key=lambda entry: entry.get("actions", 0))["signature"]
             print(f"  signature: {args.signature}", flush=True)
         if args.check_only:
-            print(json.dumps(report_and_pace(record, args.signature, args.binary, scratch, args.runs, args.jobs)))
+            # No time budget: the caller's timeout bounds a check. A stop counts,
+            # and leaves no rate behind that could pass for a measured one.
+            stop = Budget(math.inf, args.stop_file)
+            report = report_and_pace(record, args.signature, args.binary, scratch, args.runs, args.jobs, stop)
+            if stop.reason is not None:
+                print(json.dumps({"stopped": stop.reason}))
+                return STOPPED_EXIT
+            print(json.dumps(report))
             return 0
         if args.paced:
             record = {**record, "paced": True}
@@ -495,7 +506,7 @@ def main() -> int:
         reproduced = tester.test_many([list(range(len(actions)))], lambda idx: [actions[i] for i in idx])[0]
         if reproduced is None:
             print(json.dumps({"reproduced": None, "actions": len(actions), "stopped": budget.spent()}))
-            return 3
+            return STOPPED_EXIT
         if not reproduced:
             print(json.dumps({"reproduced": False, "actions": len(actions)}))
             return 2
