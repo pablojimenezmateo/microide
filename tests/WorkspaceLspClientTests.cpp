@@ -16,6 +16,7 @@
 #include <thread>
 #include <vector>
 
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace microide::tests {
@@ -50,6 +51,34 @@ void TestWorkspaceLspManagerReportsAServerThatDiesAtStartup() {
   const std::string error = manager.LastServerError("qa");
   Expect(!error.empty() && error.find("[command: sh") != std::string::npos,
          "and the manager says why, naming the command: '" + error + "'");
+}
+
+void TestWorkspaceLspManagerAnswersTheRequestsOfAServerThatDied() {
+  TemporaryDirectory folder;
+  const std::filesystem::path end = folder.path() / "end";
+  Expect(::mkfifo(end.c_str(), 0600) == 0, "the pipe that ends the server is there");
+  workspace::LspManager manager;
+  manager.RegisterServer({"qa"}, platform::LocalProcessLauncher(), {"/bin/sh", "-c", "read line < " + end.string()},
+                         "file:///tmp", {}, false);
+  LspClient* const client = manager.GetServer("qa");
+  Expect(client != nullptr, "the server starts");
+  int answers = 0;
+  bool answered_by_the_server = true;
+  client->RequestHoverAsync("file:///tmp/a.qa", LspClient::Position{0, 0}, [&](LspResult<util::JsonValue> result) {
+    ++answers;
+    answered_by_the_server = result.answered();
+  });
+  WriteFile(end, "now\n");
+  Expect(WaitUntil([&] { return !manager.IsServerRunning("qa"); }, kServerProcessDeadline), "the server dies");
+  Expect(manager.GetServer("qa") == nullptr, "the next look finds it dead");
+  Expect(WaitUntil(
+             [&] {
+               manager.DrainCallbacks();
+               return answers > 0;
+             },
+             kServerProcessDeadline),
+         "whoever still waits for the dead server is told");
+  Expect(answers == 1 && !answered_by_the_server, "once, and that the server did not answer");
 }
 
 void TestServerStartBudgetComesBackWithTime() {
@@ -2743,6 +2772,8 @@ void RegisterWorkspaceLspClientTests(std::vector<TestCase>& tests) {
           TestWorkspaceLspClientSendsInvalidUtf8AsValidJson);
   AddTest(tests, "WorkspaceLspClient/DeclaresPublishDiagnostics",
           TestWorkspaceLspClientDeclaresPublishDiagnostics);
+  AddTest(tests, "WorkspaceLspManager/AnswersTheRequestsOfAServerThatDied",
+          TestWorkspaceLspManagerAnswersTheRequestsOfAServerThatDied);
   AddTest(tests, "WorkspaceLspManager/ServerStartBudgetComesBackWithTime", TestServerStartBudgetComesBackWithTime);
   AddTest(tests, "WorkspaceLspManager/StopsStartingAServerThatKeepsFailing",
           TestWorkspaceLspManagerStopsStartingAServerThatKeepsFailing);

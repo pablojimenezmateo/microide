@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- When a language server crashes, whatever was waiting for its answer is told at
+  once. The status bar could stay on "LSP: Working..." for half a minute.
+
 - A plugin status item added with `progress = -1` shows no progress bar, as the
   plugin guide says and as `ctx.status.update` already did; it showed an empty
   one.

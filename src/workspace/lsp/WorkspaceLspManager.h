@@ -98,6 +98,7 @@ class LspManager {
   const ServerEntry* ResolveEntry(const std::string& language_id) const;
   LspClient* EnsureStarted(ServerEntry& entry);
   void ServeLanguages(const std::vector<std::string>& language_ids, const std::string& key);
+  void Retire(ServerEntry& entry);
   void StopServers();
   std::vector<std::unique_ptr<LspClient>> TakeRetiringClients();
   enum class RetiredCallbacks { Leave, Deliver };

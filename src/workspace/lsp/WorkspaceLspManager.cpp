@@ -1,6 +1,8 @@
 #include "workspace/lsp/WorkspaceLspManager.h"
 
+#include <algorithm>
 #include <chrono>
+#include <iterator>
 #include <utility>
 
 #include "util/PerformanceCounters.h"
@@ -74,10 +76,7 @@ void LspManager::RegisterServer(const std::vector<std::string>& language_ids,
       }
       return;
     }
-    if (existing.client != nullptr) {
-      existing.client->BeginShutdown();
-      retiring_clients_.push_back(std::move(existing.client));
-    }
+    Retire(existing);
   }
   ServerEntry& entry = servers_[key];
   entry = ServerEntry{};
@@ -115,10 +114,7 @@ void LspManager::BeginShutdownServersNotIn(const std::unordered_set<std::string>
       ++it;
       continue;
     }
-    if (it->second.client != nullptr) {
-      it->second.client->BeginShutdown();
-      retiring_clients_.push_back(std::move(it->second.client));
-    }
+    Retire(it->second);
     it = servers_.erase(it);
   }
   for (auto alias_it = alias_.begin(); alias_it != alias_.end();) {
@@ -163,7 +159,7 @@ LspClient* LspManager::EnsureStarted(ServerEntry& entry) {
   if (entry.last_error.empty()) {
     entry.last_error = DeadServerError(entry.command, *entry.client);
   }
-  entry.client = nullptr;
+  Retire(entry);
   return nullptr;
 }
 
@@ -296,13 +292,16 @@ std::string LspManager::LastServerError(const std::string& language_id) const {
   return {};
 }
 
+void LspManager::Retire(ServerEntry& entry) {
+  if (entry.client != nullptr) {
+    entry.client->BeginShutdown();
+    retiring_clients_.push_back(std::move(entry.client));
+  }
+}
+
 void LspManager::StopServers() {
   for (auto& [_, entry] : servers_) {
-    if (entry.client) {
-      entry.client->BeginShutdown();
-      retiring_clients_.push_back(std::move(entry.client));
-    }
-    entry.client = nullptr;
+    Retire(entry);
     entry.test_install = false;
     entry.last_error.clear();
     entry.starts = {};
@@ -373,19 +372,11 @@ bool LspManager::InstallTestClientIntoExistingForTesting(const std::string& lang
 }
 
 void LspManager::CollectRetiredClients(RetiredCallbacks callbacks) {
-  auto write_it = retiring_clients_.begin();
-  for (auto read_it = retiring_clients_.begin(); read_it != retiring_clients_.end(); ++read_it) {
-    if (*read_it != nullptr && (callbacks == RetiredCallbacks::Deliver ? (*read_it)->DrainRetired()
-                                                                        : (*read_it)->IsShutdownComplete())) {
-      (*read_it)->Shutdown();
-      continue;
-    }
-    if (write_it != read_it) {
-      *write_it = std::move(*read_it);
-    }
-    ++write_it;
-  }
-  retiring_clients_.erase(write_it, retiring_clients_.end());
+  std::vector<std::unique_ptr<LspClient>> clients = TakeRetiringClients();
+  std::erase_if(clients, [callbacks](const std::unique_ptr<LspClient>& client) {
+    return callbacks == RetiredCallbacks::Deliver ? client->DrainRetired() : client->IsShutdownComplete();
+  });
+  std::ranges::move(clients, std::back_inserter(retiring_clients_));
 }
 
 }
