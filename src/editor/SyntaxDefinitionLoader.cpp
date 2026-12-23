@@ -30,6 +30,8 @@ using microide::plugin::LuaErrorString;
 constexpr std::size_t kMaxDefinitionsPerFile = 256;
 constexpr std::size_t kMaxStringArrayEntries = 4096;
 constexpr std::size_t kMaxRulesPerArray = 4096;
+constexpr int kMaxRuleDepth = 32;
+constexpr int kLuaSlotsPerRuleDepth = 4;
 constexpr int kSyntaxLoadInstructionBudget = 20'000'000;
 constexpr std::size_t kMaxDiscoveredSyntaxFiles = 8192;
 constexpr std::size_t kMaxTotalRuntimeDefinitions = 20000;
@@ -140,6 +142,7 @@ bool ReadStringField(lua_State* state,
 
 bool LoadRule(lua_State* state,
               int table_index,
+              int depth,
               const std::filesystem::path& source_path,
               RuntimeSyntaxRuleData* rule,
               std::string* error_message);
@@ -148,6 +151,7 @@ bool LoadRuleArray(lua_State* state,
                    int table_index,
                    const char* field_name,
                    bool required,
+                   int depth,
                    const std::filesystem::path& source_path,
                    std::vector<RuntimeSyntaxRuleData>* rules,
                    std::string* error_message) {
@@ -156,6 +160,12 @@ bool LoadRuleArray(lua_State* state,
   }
 
   rules->clear();
+  if (!lua_checkstack(state, kLuaSlotsPerRuleDepth)) {
+    if (error_message != nullptr) {
+      *error_message = "out of memory reading the rules in " + source_path.string();
+    }
+    return false;
+  }
   const int absolute_index = lua_absindex(state, table_index);
   lua_getfield(state, absolute_index, field_name);
   if (lua_isnil(state, -1)) {
@@ -175,6 +185,14 @@ bool LoadRuleArray(lua_State* state,
   }
 
   const std::size_t count = std::min<std::size_t>(lua_rawlen(state, -1), kMaxRulesPerArray);
+  if (count > 0 && depth > kMaxRuleDepth) {
+    if (error_message != nullptr) {
+      *error_message = "rules in " + source_path.string() + " are nested too deeply (at most " +
+                       std::to_string(kMaxRuleDepth) + " levels)";
+    }
+    lua_pop(state, 1);
+    return false;
+  }
   rules->reserve(count);
   for (std::size_t i = 1; i <= count; ++i) {
     lua_rawgeti(state, -1, static_cast<lua_Integer>(i));
@@ -187,7 +205,7 @@ bool LoadRuleArray(lua_State* state,
     }
 
     RuntimeSyntaxRuleData loaded_rule;
-    if (!LoadRule(state, -1, source_path, &loaded_rule, error_message)) {
+    if (!LoadRule(state, -1, depth, source_path, &loaded_rule, error_message)) {
       lua_pop(state, 2);
       return false;
     }
@@ -207,6 +225,7 @@ bool LoadRuleArray(lua_State* state,
 
 bool LoadRule(lua_State* state,
               int table_index,
+              int depth,
               const std::filesystem::path& source_path,
               RuntimeSyntaxRuleData* rule,
               std::string* error_message) {
@@ -258,7 +277,7 @@ bool LoadRule(lua_State* state,
     if (loaded_rule.limit_group_name.empty()) {
       loaded_rule.limit_group_name = loaded_rule.group_name;
     }
-    if (!LoadRuleArray(state, table_index, "rules", false, source_path, &loaded_rule.children,
+    if (!LoadRuleArray(state, table_index, "rules", false, depth + 1, source_path, &loaded_rule.children,
                        error_message)) {
       return false;
     }
@@ -287,7 +306,7 @@ bool LoadDefinition(lua_State* state,
                             &loaded_definition.header_patterns, error_message) ||
       !ReadStringArrayField(state, table_index, "signatures", false,
                             &loaded_definition.signature_patterns, error_message) ||
-      !LoadRuleArray(state, table_index, "rules", true, source_path, &loaded_definition.rules,
+      !LoadRuleArray(state, table_index, "rules", true, 1, source_path, &loaded_definition.rules,
                      error_message)) {
     return false;
   }

@@ -81,6 +81,50 @@ void TestHighlightPrefetchServiceDestructorDrainsWithoutShutdown() {
   Expect(true, "destroying the service with queued work must not crash or leak the worker");
 }
 
+void TestARuleThatListsItselfIsRefused() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory dir;
+  WriteFile(dir.path() / "a.lua", R"lua(
+local comment = { group = "comment", start = "/%*", ["end"] = "%*/" }
+comment.rules = { comment }
+return { filetype = "nested", files = { "%.nested$" }, rules = { comment } }
+)lua");
+  WriteFile(dir.path() / "b.lua", R"lua(
+return { filetype = "plain", files = { "%.plain$" }, rules = { { group = "comment", pattern = "#.*" } } }
+)lua");
+  std::vector<std::string> errors;
+  const auto definitions = runtime_syntax::LoadDefinitionsFromDirectories({dir.path()}, &errors);
+  Expect(errors.size() == 1 && errors.front().find("nested too deeply") != std::string::npos,
+         "the file whose rule lists itself is reported: " +
+             (errors.empty() ? std::string("no error") : errors.front()));
+  Expect(definitions.size() == 1 && definitions.front().filetype == "plain", "and the other file still loads");
+}
+
+void TestRulesNestAsDeepAsTheLimit() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory dir;
+  WriteFile(dir.path() / "deep.lua", R"lua(
+local rule = { group = "comment", pattern = "x" }
+for _ = 1, 31 do
+  rule = { group = "comment", start = "a", ["end"] = "b", rules = { rule } }
+end
+return { filetype = "deep", files = { "%.deep$" }, rules = { rule } }
+)lua");
+  std::vector<std::string> errors;
+  const auto definitions = runtime_syntax::LoadDefinitionsFromDirectories({dir.path()}, &errors);
+  Expect(errors.empty() && definitions.size() == 1,
+         "rules nested 32 deep load: " + (errors.empty() ? std::string("no error") : errors.front()));
+  std::size_t depth = 0;
+  for (const auto* rules = &definitions.front().rules; !rules->empty(); rules = &rules->front().children) {
+    ++depth;
+  }
+  Expect(depth == 32, "with every level kept: " + std::to_string(depth));
+}
+
 void TestDetectStateBoundsHeadCopyOnANewlineFreeBuffer() {
   runtime_syntax::EnsureInitialized();
   const std::vector<std::string> huge_single_line = {
@@ -115,6 +159,8 @@ void RegisterSyntaxDefinitionLoaderTests(std::vector<TestCase>& tests) {
           TestFingerprintTracksContentChanges);
   AddTest(tests, "SyntaxDefinitionLoader/CompileAndPrewarmDefinitionAreSafe",
           TestCompileAndPrewarmDefinitionAreSafe);
+  AddTest(tests, "SyntaxDefinitionLoader/ARuleThatListsItselfIsRefused", TestARuleThatListsItselfIsRefused);
+  AddTest(tests, "SyntaxDefinitionLoader/RulesNestAsDeepAsTheLimit", TestRulesNestAsDeepAsTheLimit);
   AddTest(tests, "SyntaxDefinitionLoader/DetectStateBoundsHeadCopyOnANewlineFreeBuffer",
           TestDetectStateBoundsHeadCopyOnANewlineFreeBuffer);
   AddTest(tests, "SyntaxDefinitionLoader/HighlightPrefetchServiceDestructorDrainsWithoutShutdown",
