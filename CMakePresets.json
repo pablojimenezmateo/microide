@@ -14,6 +14,8 @@
       "binaryDir": "${sourceDir}/build/microide-perf-make",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O2 -g1 -DNDEBUG",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O2 -g1 -DNDEBUG",
         "MICROIDE_WARNINGS_AS_ERRORS": "OFF",
         "MICROIDE_PERF_HARNESS_BUILD": "ON",
         "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON"
