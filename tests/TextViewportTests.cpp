@@ -2242,6 +2242,69 @@ void TestTextViewportSoftWrapMoveCursorVerticalUsesWrappedRows() {
          "moving back onto the short continuation row should clamp again while preserving the target column");
 }
 
+void ExpectSelectedUpwards(const TextViewport& viewport, const SelectionRange& range, const std::string& what) {
+  Expect(viewport.selection_range() == range, what + ": the same text stays selected");
+  Expect(viewport.cursor_line() == range.start.line && viewport.cursor_column() == range.start.column,
+         what + ": the caret stays at the start of a selection made upwards");
+}
+
+void TestTextViewportLineVerbsKeepTheCaretEndOfASelection() {
+  const auto select_c_up_to_b = [](TextViewport& viewport) {
+    viewport.LoadContent("aa\nbb\ncc\ndd\n", "/tmp/selected-upwards.txt");
+    viewport.MoveCursorTo(2, 1);
+    viewport.MoveCursorTo(1, 1, true);
+  };
+  TextViewport moved;
+  select_c_up_to_b(moved);
+  Expect(MoveLineUp(moved), "move line up dispatches");
+  ExpectSelectedUpwards(moved, SelectionRange{{0, 1}, {1, 1}}, "move line up");
+
+  TextViewport copied;
+  select_c_up_to_b(copied);
+  Expect(CopyLines(copied, true), "copy line down dispatches");
+  ExpectSelectedUpwards(copied, SelectionRange{{3, 1}, {4, 1}}, "copy line down");
+}
+
+void TestTextViewportLineVerbsKeepTheTextSelected() {
+  const auto selected = [](const TextViewport& viewport) {
+    const auto range = viewport.selection_range();
+    return range.has_value() ? viewport.TextInRange(*range) : std::string("(nothing)");
+  };
+  TextViewport copied;
+  copied.LoadContent("aa\nhello\nbb\n", "/tmp/copied-word.txt");
+  copied.MoveCursorTo(1, 1);
+  copied.MoveCursorTo(1, 4, true);
+  Expect(CopyLines(copied, true), "copy line down dispatches");
+  Expect(copied.selection_range() == SelectionRange{{2, 1}, {2, 4}},
+         "a selection inside one line lands on the same text of the copy, not across both lines");
+
+  TextViewport joined;
+  joined.LoadContent("one\n  two\nnext line\n", "/tmp/joined.txt");
+  joined.MoveCursorTo(0, 1);
+  joined.MoveCursorTo(1, 4, true);
+  Expect(JoinLinesAtCarets(joined), "join lines dispatches");
+  Expect(selected(joined) == "ne tw", "a join keeps the text selected: " + selected(joined));
+
+  TextViewport whole_lines;
+  whole_lines.LoadContent("aa\nbb\ncc\ndd\nee\nff\n", "/tmp/moved-lines.txt");
+  whole_lines.MoveCursorTo(0, 0);
+  const std::vector<SelectionRange> line_dd = {{{3, 0}, {4, 0}}};
+  whole_lines.SetSecondaryCaretsWithRanges(line_dd);
+  Expect(MoveLineDown(whole_lines), "move line down dispatches");
+  const auto carets = whole_lines.secondary_caret_ranges();
+  Expect(carets.size() == 1 && carets[0].selection_anchor == microide::editor::TextPosition{4, 0} &&
+             carets[0].position == microide::editor::TextPosition{5, 0},
+         "a second caret's whole-line selection moves with its line");
+
+  TextViewport stuck;
+  stuck.LoadContent("aa\nbb\ncc\n", "/tmp/stuck-line.txt");
+  stuck.MoveCursorTo(0, 0);
+  stuck.MoveCursorTo(0, 2, true);
+  stuck.AddSecondaryCaret(2, 0);
+  Expect(MoveLineUp(stuck), "the other caret's line moves");
+  Expect(selected(stuck) == "aa", "a selection whose line has nowhere to go stays: " + selected(stuck));
+}
+
 void TestTextViewportLineVerbsTreatACollapsedFoldAsOneLine() {
   const auto make = [](TextViewport& viewport, FoldingModel& folding_model) {
     viewport.LoadContent("a\n{\n  b\n}\nc\n", "/tmp/fold-line-verbs.c");
@@ -6738,6 +6801,9 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
   AddTest(tests, "TextViewport/AppliedEditRecordAnswersForOneStepOnly", TestAppliedEditRecordAnswersForOneStepOnly);
   AddTest(tests, "TextViewport/FormattedTextIsOneUndoStepAndKeepsHistory",
           TestFormattedTextIsOneUndoStepAndKeepsHistory);
+  AddTest(tests, "TextViewport/LineVerbsKeepTheTextSelected", TestTextViewportLineVerbsKeepTheTextSelected);
+  AddTest(tests, "TextViewport/LineVerbsKeepTheCaretEndOfASelection",
+          TestTextViewportLineVerbsKeepTheCaretEndOfASelection);
   AddTest(tests, "TextViewport/LineVerbsTreatACollapsedFoldAsOneLine",
           TestTextViewportLineVerbsTreatACollapsedFoldAsOneLine);
   AddTest(tests, "TextViewport/AnAppliedEditHoldsWholeCharacters", TestTextViewportAnAppliedEditHoldsWholeCharacters);

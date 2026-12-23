@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Moving, copying, joining, indenting, commenting and sorting lines keeps the
+  same text selected at every caret, with the caret at the end it was on.
+
 - Moving a line up or down past a collapsed fold passes the whole fold; the line
   used to land inside it, out of sight.
 

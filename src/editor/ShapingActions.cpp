@@ -404,100 +404,84 @@ bool ToggleBlockComment(TextViewport& viewport,
 
 namespace {
 
-struct LineMoveCaretSnapshot {
-  std::size_t primary_line = 0;
-  std::size_t primary_column = 0;
-  std::optional<SelectionRange> selection;
-  std::vector<SecondaryCaret> secondaries;
+struct CaretSpan {
+  TextPosition anchor;
+  TextPosition cursor;
 };
 
-LineMoveCaretSnapshot SnapshotCaretsForLineMove(const TextViewport& viewport) {
-  return LineMoveCaretSnapshot{
-      .primary_line = viewport.cursor_line(),
-      .primary_column = viewport.cursor_column(),
-      .selection = viewport.selection_range(),
-      .secondaries = viewport.secondary_caret_ranges(),
-  };
+struct CaretSnapshot {
+  CaretSpan primary;
+  std::vector<CaretSpan> secondaries;
+};
+
+CaretSnapshot SnapshotCarets(const TextViewport& viewport) {
+  const TextPosition cursor{viewport.cursor_line(), viewport.cursor_column()};
+  CaretSnapshot snapshot{.primary = {cursor, cursor}, .secondaries = {}};
+  if (const auto selection = viewport.selection_range()) {
+    snapshot.primary.anchor = cursor == selection->start ? selection->end : selection->start;
+  }
+  const std::span<const SecondaryCaret> secondaries = viewport.secondary_caret_range_view();
+  snapshot.secondaries.reserve(secondaries.size());
+  for (const SecondaryCaret& secondary : secondaries) {
+    snapshot.secondaries.push_back({secondary.selection_anchor.value_or(secondary.position), secondary.position});
+  }
+  return snapshot;
 }
 
-const LineRange* RegionContaining(std::span<const LineRange> regions,
-                                  std::size_t line,
-                                  bool include_exclusive_end = false) {
+const LineRange* RegionContaining(std::span<const LineRange> regions, std::size_t line) {
   auto it = std::upper_bound(regions.begin(), regions.end(), line,
                              [](std::size_t value, const LineRange& r) { return value < r.first; });
   if (it == regions.begin()) {
     return nullptr;
   }
   --it;
-  const std::size_t last = include_exclusive_end ? it->last + 1 : it->last;
-  return line <= last ? &*it : nullptr;
+  return line <= it->last ? &*it : nullptr;
 }
 
 template <typename Remap>
-void RestoreSecondaryCaretRanges(TextViewport& viewport,
-                                 const std::vector<SecondaryCaret>& secondaries,
-                                 Remap&& remap) {
+CaretSpan CarrySpan(const TextViewport& viewport, const CaretSpan& span, const Remap& remap) {
+  const bool upwards = PositionBefore(span.cursor, span.anchor);
+  const TextPosition start = upwards ? span.cursor : span.anchor;
+  const TextPosition end = upwards ? span.anchor : span.cursor;
+  const bool ends_with_whole_line = end.line > start.line && end.column == 0;
+  const TextPosition new_start = remap(start);
+  TextPosition new_end =
+      ends_with_whole_line ? TextPosition{remap(TextPosition{end.line - 1, 0}).line + 1, 0} : remap(end);
+  if (new_end.line >= viewport.line_count()) {
+    new_end = TextPosition{viewport.line_count() - 1, viewport.lines().LineLength(viewport.line_count() - 1)};
+  }
+  return upwards ? CaretSpan{new_end, new_start} : CaretSpan{new_start, new_end};
+}
+
+template <typename Remap>
+void RestoreCarets(TextViewport& viewport, const CaretSnapshot& snapshot, const Remap& remap) {
+  viewport.ClearSecondaryCarets();
+  const CaretSpan primary = CarrySpan(viewport, snapshot.primary, remap);
+  viewport.MoveCursorTo(primary.anchor.line, primary.anchor.column);
+  if (primary.cursor != primary.anchor) {
+    viewport.MoveCursorTo(primary.cursor.line, primary.cursor.column, true);
+  }
   std::vector<SelectionRange> ranges;
-  ranges.reserve(secondaries.size());
-  for (const SecondaryCaret& secondary : secondaries) {
-    const TextPosition cursor = remap(secondary.position);
-    const TextPosition anchor =
-        secondary.selection_anchor.has_value() ? remap(*secondary.selection_anchor) : cursor;
-    ranges.push_back(SelectionRange{anchor, cursor});
+  ranges.reserve(snapshot.secondaries.size());
+  for (const CaretSpan& secondary : snapshot.secondaries) {
+    const CaretSpan carried = CarrySpan(viewport, secondary, remap);
+    ranges.push_back(SelectionRange{carried.anchor, carried.cursor});
   }
   viewport.SetSecondaryCaretsWithRanges(ranges);
 }
 
-template <typename ShiftFn, typename ShiftBoundaryFn>
-void RestoreCaretsAfterLineTransform(TextViewport& viewport,
-                                     const LineMoveCaretSnapshot& snapshot,
-                                     std::span<const LineRange> regions,
-                                     ShiftFn&& shift,
-                                     ShiftBoundaryFn&& shift_boundary) {
-  viewport.ClearSecondaryCarets();
-  const LineRange* selection_region =
-      snapshot.selection.has_value()
-          ? RegionContaining(regions, snapshot.selection->start.line)
-          : nullptr;
-  const bool selection_covers_block =
-      selection_region != nullptr &&
-      (snapshot.selection->end.line <= selection_region->last ||
-       (snapshot.selection->end.line == selection_region->last + 1 &&
-        snapshot.selection->end.column == 0));
-  if (selection_covers_block) {
-    viewport.MoveCursorTo(shift(snapshot.selection->start.line),
-                          snapshot.selection->start.column);
-    std::size_t end_line = shift_boundary(snapshot.selection->end.line);
-    std::size_t end_column = snapshot.selection->end.column;
-    const std::size_t last_line = viewport.line_count() == 0 ? 0 : viewport.line_count() - 1;
-    if (end_line > last_line) {
-      end_line = last_line;
-      end_column = viewport.lines().LineLength(last_line);
-    }
-    viewport.MoveCursorTo(end_line, end_column, true);
-  } else {
-    viewport.MoveCursorTo(shift(snapshot.primary_line), snapshot.primary_column);
-  }
-
-  RestoreSecondaryCaretRanges(viewport, snapshot.secondaries, [&](const TextPosition& pos) {
-    return TextPosition{shift(pos.line), pos.column};
-  });
-}
-
 void RestoreCaretsAfterLineMove(TextViewport& viewport,
-                                const LineMoveCaretSnapshot& snapshot,
+                                const CaretSnapshot& snapshot,
                                 std::span<const LineRange> moved,
                                 std::span<const LineRange> passed,
                                 bool downward) {
-  const auto shift_with = [&](const LineRange* region, std::size_t line) -> std::size_t {
-    if (region == nullptr) return line;
+  RestoreCarets(viewport, snapshot, [&](TextPosition position) {
+    const LineRange* region = RegionContaining(moved, position.line);
+    if (region == nullptr) return position;
     const std::size_t distance = passed[static_cast<std::size_t>(region - moved.data())].line_count();
-    return downward ? line + distance : line - std::min(line, distance);
-  };
-  RestoreCaretsAfterLineTransform(
-      viewport, snapshot, moved,
-      [&](std::size_t line) { return shift_with(RegionContaining(moved, line), line); },
-      [&](std::size_t line) { return shift_with(RegionContaining(moved, line, true), line); });
+    position.line = downward ? position.line + distance : position.line - std::min(position.line, distance);
+    return position;
+  });
 }
 
 LineRange VisibleBlockBeside(const TextViewport& viewport, LineRange range, bool downward) {
@@ -528,7 +512,7 @@ bool MoveLines(TextViewport& viewport, bool downward) {
     passed.push_back(VisibleBlockBeside(viewport, range, downward));
   }
 
-  const LineMoveCaretSnapshot snapshot = SnapshotCaretsForLineMove(viewport);
+  const CaretSnapshot snapshot = SnapshotCarets(viewport);
   viewport.BeginUndoGroup();
   bool changed = false;
   for (std::size_t i = 0; i < regions.size(); ++i) {
@@ -544,6 +528,11 @@ bool MoveLines(TextViewport& viewport, bool downward) {
   viewport.EndUndoGroup();
   return true;
 }
+
+struct JoinedPiece {
+  std::size_t column = 0;
+  std::size_t indent = 0;
+};
 
 }
 
@@ -561,21 +550,22 @@ bool JoinLinesAtCarets(TextViewport& viewport) {
   std::erase_if(regions, [](const LineRange& region) { return region.first >= region.last; });
   if (regions.empty()) return false;
 
-  const LineMoveCaretSnapshot snapshot = SnapshotCaretsForLineMove(viewport);
+  const CaretSnapshot snapshot = SnapshotCarets(viewport);
   viewport.BeginUndoGroup();
   bool changed = false;
-  for (auto region = regions.rbegin(); region != regions.rend(); ++region) {
+  std::vector<std::vector<JoinedPiece>> pieces(regions.size());
+  for (std::size_t index = regions.size(); index-- > 0;) {
+    const LineRange* region = &regions[index];
     std::string joined(lines.LineView(region->first));
+    pieces[index].push_back(JoinedPiece{});
     for (std::size_t line = region->first + 1; line <= region->last; ++line) {
       const std::string_view text = lines.LineView(line);
       const std::size_t content = LeadingWhitespaceCount(text);
       const std::string_view trimmed = text.substr(content);
-      if (trimmed.empty()) {
-        continue;
-      }
-      if (!joined.empty() && joined.back() != ' ' && joined.back() != '\t') {
+      if (!trimmed.empty() && !joined.empty() && joined.back() != ' ' && joined.back() != '\t') {
         joined.push_back(' ');
       }
+      pieces[index].push_back(JoinedPiece{.column = joined.size(), .indent = content});
       joined.append(trimmed);
     }
     LineBlob replacement;
@@ -589,23 +579,19 @@ bool JoinLinesAtCarets(TextViewport& viewport) {
     return false;
   }
 
-  const auto shift_by = [&](std::size_t line) -> std::size_t {
+  RestoreCarets(viewport, snapshot, [&](const TextPosition& position) {
     std::size_t removed = 0;
-    for (const LineRange& region : regions) {
-      if (region.last < line) {
-        removed += region.line_count() - 1;
-        continue;
+    for (std::size_t index = 0; index < regions.size() && regions[index].first <= position.line; ++index) {
+      const LineRange& region = regions[index];
+      if (position.line <= region.last) {
+        const JoinedPiece& piece = pieces[index][position.line - region.first];
+        return TextPosition{region.first - removed,
+                            piece.column + position.column - std::min(position.column, piece.indent)};
       }
-      if (region.first <= line) {
-        return region.first - std::min(region.first, removed);
-      }
-      break;
+      removed += region.line_count() - 1;
     }
-    return line - std::min(line, removed);
-  };
-  RestoreCaretsAfterLineTransform(
-      viewport, snapshot, regions, shift_by,
-      [&](std::size_t line) { return line == 0 ? line : shift_by(line - 1) + 1; });
+    return TextPosition{position.line - removed, position.column};
+  });
   viewport.EndUndoGroup();
   return true;
 }
@@ -620,7 +606,7 @@ bool CopyLines(TextViewport& viewport, bool downward) {
   const TextBuffer& lines = viewport.lines();
   if (regions.empty() || lines.size() == 0) return false;
 
-  const LineMoveCaretSnapshot snapshot = SnapshotCaretsForLineMove(viewport);
+  const CaretSnapshot snapshot = SnapshotCarets(viewport);
   viewport.BeginUndoGroup();
   bool changed = false;
   for (auto region = regions.rbegin(); region != regions.rend(); ++region) {
@@ -636,25 +622,20 @@ bool CopyLines(TextViewport& viewport, bool downward) {
     return false;
   }
 
-  const auto shift_by = [&](std::size_t line, bool include_own_region) -> std::size_t {
+  RestoreCarets(viewport, snapshot, [&](TextPosition position) {
     std::size_t offset = 0;
     for (const LineRange& region : regions) {
-      if (region.last < line) {
-        offset += region.line_count();
-        continue;
-      }
-      if (include_own_region && downward && region.first <= line) {
+      const bool below = region.last < position.line;
+      if (below || (downward && region.first <= position.line)) {
         offset += region.line_count();
       }
-      break;
+      if (!below) {
+        break;
+      }
     }
-    return line + offset;
-  };
-  RestoreCaretsAfterLineTransform(
-      viewport, snapshot, regions,
-      [&](std::size_t line) { return shift_by(line, true); },
-      [&](std::size_t line) { return shift_by(line == 0 ? line : line - 1, true) +
-                                     (line == 0 ? 0 : 1); });
+    position.line += offset;
+    return position;
+  });
   viewport.EndUndoGroup();
   return true;
 }
@@ -801,35 +782,17 @@ struct RegionColumnDeltas {
 };
 
 void RestoreCaretsAfterIndentEdit(TextViewport& viewport,
-                                  const LineMoveCaretSnapshot& snapshot,
+                                  const CaretSnapshot& snapshot,
                                   std::span<const LineRange> regions,
                                   const RegionColumnDeltas& deltas) {
-  const auto shift_col = [&](std::size_t line, std::size_t column) -> std::size_t {
+  RestoreCarets(viewport, snapshot, [&](TextPosition position) {
     const std::ptrdiff_t shifted =
-        static_cast<std::ptrdiff_t>(column) + deltas.For(regions, line);
-    std::size_t result = shifted < 0 ? 0 : static_cast<std::size_t>(shifted);
-    if (line < viewport.line_count()) {
-      result = std::min(result, viewport.lines().LineLength(line));
+        static_cast<std::ptrdiff_t>(position.column) + deltas.For(regions, position.line);
+    position.column = shifted < 0 ? 0 : static_cast<std::size_t>(shifted);
+    if (position.line < viewport.line_count()) {
+      position.column = std::min(position.column, viewport.lines().LineLength(position.line));
     }
-    return result;
-  };
-
-  viewport.ClearSecondaryCarets();
-  if (snapshot.selection.has_value()) {
-    const SelectionRange& selection = *snapshot.selection;
-    const bool caret_at_start =
-        snapshot.primary_line == selection.start.line && snapshot.primary_column == selection.start.column;
-    const TextPosition& anchor = caret_at_start ? selection.end : selection.start;
-    const TextPosition& caret = caret_at_start ? selection.start : selection.end;
-    viewport.MoveCursorTo(anchor.line, shift_col(anchor.line, anchor.column));
-    viewport.MoveCursorTo(caret.line, shift_col(caret.line, caret.column), true);
-  } else {
-    viewport.MoveCursorTo(snapshot.primary_line,
-                          shift_col(snapshot.primary_line, snapshot.primary_column));
-  }
-
-  RestoreSecondaryCaretRanges(viewport, snapshot.secondaries, [&](const TextPosition& pos) {
-    return TextPosition{pos.line, shift_col(pos.line, pos.column)};
+    return position;
   });
 }
 
@@ -839,7 +802,7 @@ bool ReindentRegions(TextViewport& viewport, Transform&& transform) {
   if (regions.empty()) return false;
   const TextBuffer& lines = viewport.lines();
 
-  const LineMoveCaretSnapshot snapshot = SnapshotCaretsForLineMove(viewport);
+  const CaretSnapshot snapshot = SnapshotCarets(viewport);
 
   RegionColumnDeltas deltas;
   std::size_t total_lines = 0;
@@ -887,7 +850,7 @@ bool ToggleLineComment(TextViewport& viewport, std::string_view line_marker) {
   const TextBuffer& lines = viewport.lines();
   const bool had_selection = viewport.has_selection();
   const bool multi = viewport.has_multiple_carets();
-  const LineMoveCaretSnapshot snapshot = SnapshotCaretsForLineMove(viewport);
+  const CaretSnapshot snapshot = SnapshotCarets(viewport);
   RegionColumnDeltas deltas;
   std::size_t total_lines = 0;
   for (const LineRange& range : ranges) {
@@ -1206,7 +1169,7 @@ bool SortLines(TextViewport& viewport, bool ascending) {
 
   const bool had_selection = viewport.has_selection();
   const bool multi = viewport.has_multiple_carets();
-  const LineMoveCaretSnapshot snapshot = SnapshotCaretsForLineMove(viewport);
+  const CaretSnapshot snapshot = SnapshotCarets(viewport);
   const auto restore = [&] {
     if (multi || !had_selection) {
       RegionColumnDeltas no_deltas;
@@ -1258,7 +1221,7 @@ bool AnyCaretLineIsATask(const TextViewport& viewport) {
 
 bool ToggleTasks(TextViewport& viewport) {
   const std::vector<LineRange> ranges = ResolveLineRanges(viewport);
-  const LineMoveCaretSnapshot snapshot = SnapshotCaretsForLineMove(viewport);
+  const CaretSnapshot snapshot = SnapshotCarets(viewport);
   bool changed = false;
   viewport.BeginUndoGroup();
   for (const LineRange& range : ranges) {
