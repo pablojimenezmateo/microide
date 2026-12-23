@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- The highlighted bracket pair follows a change of language and highlighting
+  that arrives late.
+
 - Collapsed folds stay on their function after edits in several places, and
   deleting a collapsed function no longer collapses the one above it.
 

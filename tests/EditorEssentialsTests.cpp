@@ -5,6 +5,8 @@
 #include <set>
 
 #include "editor/BracketScanner.h"
+#include "editor/EditorViewRenderer.h"
+#include "editor/HighlightPrefetch.h"
 #include "editor/FoldingModel.h"
 #include "editor/IndentDetect.h"
 #include "editor/IndentGuides.h"
@@ -49,6 +51,43 @@ void TestBracketScannerForwardMatch() {
          "open should be at line 0 col 7");
   Expect(match->close_line == 2 && match->close_column == 0,
          "close should be at line 2 col 0");
+}
+
+bool SamePair(const std::optional<editor::BracketMatchPair>& a, const std::optional<editor::BracketMatchPair>& b) {
+  return a.has_value() == b.has_value() &&
+         (!a.has_value() || (a->open_line == b->open_line && a->open_column == b->open_column &&
+                             a->close_line == b->close_line && a->close_column == b->close_column));
+}
+
+void TestTheShownBracketPairFollowsTheLanguage() {
+  TextViewport viewport;
+  viewport.LoadContent("f( // )\n);\n", "/tmp/bracket-language.txt");
+  viewport.MoveCursorTo(0, 1);
+  const editor::EditorViewRenderer renderer;
+  const auto as_text = renderer.BracketMatch(viewport);
+  Expect(as_text.has_value() && as_text->close_line == 0, "plain text has no comments, so the first ')' closes");
+  viewport.SetLanguageOverride("c++");
+  const auto as_code = renderer.BracketMatch(viewport);
+  Expect(as_code.has_value() && as_code->close_line == 1, "in C++ the ')' in the comment does not close");
+}
+
+void TestTheShownBracketPairFollowsTheHighlightBackfill() {
+  std::string text = "/*\n";
+  for (int line = 0; line < 4000; ++line) {
+    text += "call(x);\n";
+  }
+  text += "*/\n";
+  TextViewport viewport;
+  viewport.LoadContent(text, "/tmp/bracket-backfill.cpp");
+  viewport.MoveCursorTo(3000, 4);
+  const editor::EditorViewRenderer renderer;
+  Expect(renderer.BracketMatch(viewport).has_value(), "far down, the comment around the line is not known yet");
+  while (const auto request = viewport.TakeHighlightCheckpointBackfillRequest()) {
+    viewport.InstallHighlightCheckpoints(editor::ComputeHighlightCheckpoints(*request));
+  }
+  const auto fresh = editor::FindBracketMatch(viewport, 3000, 4);
+  Expect(!fresh.has_value(), "once it is known, brackets in the comment have no pair");
+  Expect(SamePair(renderer.BracketMatch(viewport), fresh), "and the pair that was shown goes");
 }
 
 void TestBracketScannerBackwardMatch() {
@@ -2289,6 +2328,9 @@ void TestBracketScannerAgreesWithStackReference() {
 }
 
 void RegisterEditorEssentialsTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "BracketScanner/TheShownPairFollowsTheLanguage", TestTheShownBracketPairFollowsTheLanguage);
+  AddTest(tests, "BracketScanner/TheShownPairFollowsTheHighlightBackfill",
+          TestTheShownBracketPairFollowsTheHighlightBackfill);
   AddTest(tests, "EditorEssentials/IndentGuides/BracketScannerAgreesWithStackReference",
           TestBracketScannerAgreesWithStackReference);
   AddTest(tests, "EditorEssentials/IndentGuides/DepthIsBoundedOnPathologicalIndent",

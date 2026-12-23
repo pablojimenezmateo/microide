@@ -209,34 +209,25 @@ EditorViewMetrics EditorViewRenderer::ComputeMetrics(const render::TextRenderer&
 
 std::optional<BracketMatchPair> EditorViewRenderer::BracketMatch(const TextViewport& viewport) const {
   std::optional<BracketMatchPair> bracket_match_pair;
-  const std::size_t caret_line = viewport.cursor_line();
-  const std::size_t caret_column = viewport.cursor_column();
-  const std::uint64_t content_revision = viewport.content_revision();
+  const BracketMatchKey key = BracketMatchKey::Of(viewport);
   auto cache_it = std::find_if(
       bracket_match_cache_entries_.begin(), bracket_match_cache_entries_.end(),
       [&](const BracketMatchCacheEntry& entry) {
-        return entry.viewport == &viewport && entry.content_revision == content_revision &&
-               entry.caret_line == caret_line && entry.caret_column == caret_column;
+        return entry.viewport == &viewport && entry.memo.key == key;
       });
   if (cache_it != bracket_match_cache_entries_.end()) {
-    bracket_match_pair = cache_it->pair;
+    bracket_match_pair = cache_it->memo.pair;
     ++bracket_match_cache_hits_;
     if (cache_it != bracket_match_cache_entries_.begin()) {
       std::iter_swap(bracket_match_cache_entries_.begin(), cache_it);
     }
   } else {
     util::PerformanceTrace::Scope match_scope("EditorViewRenderer::Render::BracketMatch");
-    bracket_match_pair = FindBracketMatch(viewport, caret_line, caret_column);
+    const BracketMatchCacheEntry updated_entry{.viewport = &viewport, .memo = BracketMatchMemo::Of(viewport)};
+    bracket_match_pair = updated_entry.memo.pair;
     auto same_viewport_it = std::find_if(
         bracket_match_cache_entries_.begin(), bracket_match_cache_entries_.end(),
         [&](const BracketMatchCacheEntry& entry) { return entry.viewport == &viewport; });
-    BracketMatchCacheEntry updated_entry{
-        .viewport = &viewport,
-        .content_revision = content_revision,
-        .caret_line = caret_line,
-        .caret_column = caret_column,
-        .pair = bracket_match_pair,
-    };
     if (same_viewport_it != bracket_match_cache_entries_.end()) {
       *same_viewport_it = updated_entry;
       if (same_viewport_it != bracket_match_cache_entries_.begin()) {

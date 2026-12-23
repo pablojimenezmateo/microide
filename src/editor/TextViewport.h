@@ -328,6 +328,7 @@ class TextViewport {
     return document_ != nullptr &&
            caret_navigation_content_revision_ != document_->content_revision;
   }
+  std::uint64_t highlight_generation() const { return highlight_cache_generation_; }
   std::uint64_t syntax_revision() const {
     return document_ != nullptr ? document_->syntax_revision : 0;
   }

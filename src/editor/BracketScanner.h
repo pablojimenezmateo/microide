@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -15,6 +16,24 @@ struct BracketMatchPair {
   std::size_t close_line = 0;
   std::size_t close_column = 0;
   bool caret_at_opener = false;
+};
+
+struct BracketMatchKey {
+  std::uint64_t content_revision = 0;
+  std::uint64_t syntax_revision = 0;
+  std::uint64_t highlight_generation = 0;
+  std::size_t caret_line = 0;
+  std::size_t caret_column = 0;
+
+  static BracketMatchKey Of(const TextViewport& viewport);
+  bool operator==(const BracketMatchKey&) const = default;
+};
+
+struct BracketMatchMemo {
+  BracketMatchKey key;
+  std::optional<BracketMatchPair> pair;
+
+  static BracketMatchMemo Of(const TextViewport& viewport);
 };
 
 struct BracketDescriptor {

@@ -88,19 +88,10 @@ std::optional<editor::BracketMatchPair> CompareBracketMatch(CompareTabState& com
     return std::nullopt;
   }
   const editor::TextViewport& right = compare.right_viewport;
-  const std::uint64_t content_revision = right.content_revision();
-  const std::size_t caret_line = right.cursor_line();
-  const std::size_t caret_column = right.cursor_column();
-  if (compare.bracket_match_valid && compare.bracket_match_content_revision == content_revision &&
-      compare.bracket_match_caret_line == caret_line && compare.bracket_match_caret_column == caret_column) {
-    return compare.bracket_match_pair;
+  if (!compare.bracket_match.has_value() || compare.bracket_match->key != editor::BracketMatchKey::Of(right)) {
+    compare.bracket_match = editor::BracketMatchMemo::Of(right);
   }
-  compare.bracket_match_pair = editor::FindBracketMatch(right, caret_line, caret_column);
-  compare.bracket_match_content_revision = content_revision;
-  compare.bracket_match_caret_line = caret_line;
-  compare.bracket_match_caret_column = caret_column;
-  compare.bracket_match_valid = true;
-  return compare.bracket_match_pair;
+  return compare.bracket_match->pair;
 }
 
 void AppendCompareRowUnits(const CompareTabState& compare, const CompareRowGeometry& geometry,
