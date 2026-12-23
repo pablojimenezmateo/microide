@@ -178,6 +178,16 @@ DebugValueTree::ChildFetch DebugValueTree::ToggleRow(std::size_t row_index) {
   return fetch;
 }
 
+bool DebugValueTree::RepeatsLoadedChildren(const Node& parent,
+                                           const std::vector<dap_protocol::DapVariable>& page) const {
+  return !page.empty() && page.size() <= parent.children.size() &&
+         std::equal(page.begin(), page.end(), parent.children.begin(),
+                    [this](const dap_protocol::DapVariable& variable, std::uint32_t child_id) {
+                      const Node* const child = FindNode(child_id);
+                      return child != nullptr && child->name == variable.name;
+                    });
+}
+
 std::vector<DebugValueTree::ChildFetch> DebugValueTree::ApplyVariables(
     int variables_reference, const std::vector<dap_protocol::DapVariable>& variables, int start) {
   util::DebugTrace::Note("locals", "apply-variables ref", static_cast<long long>(variables_reference),
@@ -197,6 +207,10 @@ std::vector<DebugValueTree::ChildFetch> DebugValueTree::ApplyVariables(
     }
     parent->children.clear();
     parent->loaded_count = 0;
+  } else if (!parent->total_known && RepeatsLoadedChildren(*parent, variables)) {
+    parent->more_available = false;
+    Rebuild();
+    return {};
   }
   const std::uint32_t parent_id = parent->id;
   const int parent_total = parent->total_count;

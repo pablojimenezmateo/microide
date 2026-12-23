@@ -2640,6 +2640,38 @@ void TestAnAdapterThatIgnoresPagesHasNothingMoreToShow() {
   Expect(model.Rows().size() == all.size() + 1, "every child has its row, and there is no row to ask for more");
 }
 
+void TestAFullPageThatComesAgainIsNotAnotherPage() {
+  constexpr int kPage = DebugValueTree::kChildPageSize;
+  const auto page = [](int first, int count) {
+    std::vector<codec::DapVariable> variables;
+    for (int i = first; i < first + count; ++i) {
+      variables.push_back(codec::DapVariable{.name = "[" + std::to_string(i) + "]", .value = "0"});
+    }
+    return variables;
+  };
+  const auto open_with_a_full_page = [&] {
+    DebugValueTree tree;
+    tree.AddRoot("list", "[...]", "list", 7, false);
+    tree.Rebuild();
+    (void)tree.ToggleRow(0);
+    (void)tree.ApplyVariables(7, page(0, kPage), 0);
+    Expect(tree.Rows().back().is_show_more, "a full page of an unknown number may have a next one");
+    Expect(tree.ToggleRow(tree.Rows().size() - 1).start == kPage, "the next page is asked for");
+    return tree;
+  };
+
+  DebugValueTree repeating = open_with_a_full_page();
+  (void)repeating.ApplyVariables(7, page(0, kPage), kPage);
+  Expect(repeating.Rows().size() == kPage + 1 && !repeating.Rows().back().is_show_more,
+         "an adapter that answers with the first page again has no more values, got " +
+             std::to_string(repeating.Rows().size()) + " rows");
+
+  DebugValueTree paging = open_with_a_full_page();
+  (void)paging.ApplyVariables(7, page(kPage, 5), kPage);
+  Expect(paging.Rows().size() == kPage + 6 && !paging.Rows().back().is_show_more,
+         "an adapter that pages adds its last values");
+}
+
 void TestAHoverIsNeverSentAsADebuggerCommand() {
   auto client = std::make_unique<microide::workspace::DapClient>();
   client->EnableTestStubMode();
@@ -3336,6 +3368,7 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestDebugConsoleOutlivesItsSessionUntilTheNext);
   AddTest(tests, "DebugService/AnAdapterThatIgnoresPagesHasNothingMoreToShow",
           TestAnAdapterThatIgnoresPagesHasNothingMoreToShow);
+  AddTest(tests, "DebugService/AFullPageThatComesAgainIsNotAnotherPage", TestAFullPageThatComesAgainIsNotAnotherPage);
   AddTest(tests, "DebugSession/AHoverIsNeverSentAsADebuggerCommand", TestAHoverIsNeverSentAsADebuggerCommand);
   AddTest(tests, "DebugService/TwoProjectsNumberTheirDebugSessionsApart",
           TestTwoProjectsNumberTheirDebugSessionsApart);

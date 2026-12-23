@@ -52,6 +52,45 @@ void TestWorkspaceLspManagerReportsAServerThatDiesAtStartup() {
          "and the manager says why, naming the command: '" + error + "'");
 }
 
+void TestServerStartBudgetComesBackWithTime() {
+  using workspace::ServerStartBudget;
+  ServerStartBudget budget;
+  const ServerStartBudget::TimePoint first{std::chrono::hours{1}};
+  for (std::size_t start = 0; start < ServerStartBudget::kStarts; ++start) {
+    Expect(budget.Take(first + std::chrono::seconds(start)), "a server may start a few times in a row");
+  }
+  Expect(!budget.Take(first + ServerStartBudget::kWindow - std::chrono::seconds(1)), "and then has to wait");
+  Expect(budget.Take(first + ServerStartBudget::kWindow), "until its first start is long enough ago");
+  Expect(!budget.Take(first + ServerStartBudget::kWindow), "which frees one start, not all of them");
+}
+
+void TestWorkspaceLspManagerStopsStartingAServerThatKeepsFailing() {
+  ScriptedProcessLauncher launcher;
+  launcher.refuses_to_start = true;
+  workspace::LspManager manager;
+  const auto register_server = [&](const std::string& program) {
+    manager.RegisterServer({"qa"}, launcher, {program}, "file:///tmp", {}, false);
+  };
+  const auto starts_during_many_frames = [&] {
+    const std::size_t before = launcher.async_starts;
+    for (int frame = 0; frame < 100; ++frame) {
+      Expect(manager.GetServer("qa") == nullptr, "a server that cannot start is not there");
+    }
+    return launcher.async_starts - before;
+  };
+
+  register_server("missing-server");
+  const std::size_t starts = starts_during_many_frames();
+  Expect(starts > 0 && starts <= 10, "a hundred frames start it a few times, not " + std::to_string(starts));
+  Expect(!manager.LastServerError("qa").empty(), "and the reason stays");
+  Expect(starts_during_many_frames() == 0, "later frames leave it alone");
+
+  register_server("other-server");
+  Expect(starts_during_many_frames() > 0, "a changed command is tried");
+  (void)manager.StopServersAndTakeClients();
+  Expect(starts_during_many_frames() > 0, "and so is a server that was switched off and on");
+}
+
 void TestWorkspaceLspClientDeclaresPublishDiagnostics() {
   TemporaryDirectory temp_dir;
   const auto capabilities_path = temp_dir.path() / "capabilities.json";
@@ -855,6 +894,8 @@ while True:
   const std::string init_text = ReadFile(init_marker);
   Expect(init_text.find("snippetSupport") != std::string::npos,
          "initialize should advertise completion snippetSupport");
+  Expect(init_text.find("insertTextModeSupport") != std::string::npos,
+         "initialize should say which insert text modes a completion may ask for");
   Expect(init_text.find("--background-index") != std::string::npos,
          "initialize should forward plugin initializationOptions");
   Expect(init_text.find("workspaceFolders") != std::string::npos,
@@ -2176,7 +2217,7 @@ while True:
                        "result": {"capabilities": {"completionProvider": {}}}})
     elif method == "textDocument/completion":
         write_message({"jsonrpc": "2.0", "id": msg["id"], "result": {"items": [
-            {"label": "alpha", "detail": "int", "insertText": "alpha", "kind": 6},
+            {"label": "alpha", "detail": "int", "insertText": "alpha", "kind": 6, "insertTextMode": 1},
             {"label": "beta", "textEdit": {
                 "range": {"start": {"line": 1, "character": 2},
                           "end": {"line": 1, "character": 5}},
@@ -2223,6 +2264,8 @@ while True:
              (*received)[1].replace_range->end.character == 5,
          "textEdit.range becomes the authoritative replace range");
   Expect((*received)[0].additional_text_edits.empty(), "no additionalTextEdits parses as none");
+  Expect((*received)[0].keeps_own_indentation && !(*received)[1].keeps_own_indentation,
+         "insertTextMode asIs keeps the text as the server wrote it, no mode indents it");
   Expect((*received)[1].additional_text_edits.size() == 1 &&
              (*received)[1].additional_text_edits[0].first.start.line == 0 &&
              (*received)[1].additional_text_edits[0].second == "import beta\n",
@@ -2700,6 +2743,9 @@ void RegisterWorkspaceLspClientTests(std::vector<TestCase>& tests) {
           TestWorkspaceLspClientSendsInvalidUtf8AsValidJson);
   AddTest(tests, "WorkspaceLspClient/DeclaresPublishDiagnostics",
           TestWorkspaceLspClientDeclaresPublishDiagnostics);
+  AddTest(tests, "WorkspaceLspManager/ServerStartBudgetComesBackWithTime", TestServerStartBudgetComesBackWithTime);
+  AddTest(tests, "WorkspaceLspManager/StopsStartingAServerThatKeepsFailing",
+          TestWorkspaceLspManagerStopsStartingAServerThatKeepsFailing);
   AddTest(tests, "WorkspaceLspManager/ReportsAServerThatDiesAtStartup",
           TestWorkspaceLspManagerReportsAServerThatDiesAtStartup);
   AddTest(tests, "WorkspaceLspClient/TimeoutReportsTimeoutOutcome",

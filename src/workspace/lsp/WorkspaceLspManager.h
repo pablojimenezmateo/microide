@@ -1,5 +1,6 @@
 #pragma once
 
+#include "workspace/lsp/ServerStartBudget.h"
 #include "workspace/lsp/WorkspaceLspClient.h"
 
 #include <SDL3/SDL.h>
@@ -84,6 +85,7 @@ class LspManager {
     util::JsonValue settings;
     platform::SubprocessSandbox sandbox;
     std::unique_ptr<LspClient> client;
+    ServerStartBudget starts;
     bool test_install = false;
   };
 

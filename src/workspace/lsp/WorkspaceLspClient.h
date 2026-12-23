@@ -105,6 +105,9 @@ struct LspResult {
   bool timed_out() const { return outcome == LspRequestOutcome::kTimeout; }
 };
 
+constexpr int kLspInsertTextAsIs = 1;
+constexpr int kLspInsertTextIndented = 2;
+
 class LspClient {
  public:
   using ReadinessSnapshot = LspReadinessSnapshot;
@@ -143,6 +146,7 @@ class LspClient {
     std::string sort_text;
     std::string filter_text;
     int insert_text_format = 1;
+    bool keeps_own_indentation = false;
     std::optional<Range> replace_range;
     std::vector<std::pair<Range, std::string>> additional_text_edits;
   };

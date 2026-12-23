@@ -828,9 +828,10 @@ static void ApplyChoiceForTab(TextViewport& viewport,
   StampSessionRevision(viewport, session);
 }
 
-static std::string IndentedUnderLineOf(const TextViewport& viewport, TextPosition at,
-                                       std::string_view body) {
-  if (body.find('\n') == std::string_view::npos || at.line >= viewport.line_count()) {
+std::string IndentInsertedText(const TextViewport& viewport, TextPosition at, std::string_view body,
+                               InsertedIndentation indentation) {
+  if (indentation == InsertedIndentation::AsWritten || body.find('\n') == std::string_view::npos ||
+      at.line >= viewport.line_count()) {
     return std::string(body);
   }
   const std::string_view before = viewport.lines().LineView(at.line).substr(0, at.column);
@@ -863,11 +864,12 @@ static std::string IndentedUnderLineOf(const TextViewport& viewport, TextPositio
 bool ExpandSnippetAtSelection(TextViewport& viewport,
                               SnippetSessionState& session,
                               const SelectionRange& trigger_range,
-                              std::string_view snippet_body) {
+                              std::string_view snippet_body,
+                              InsertedIndentation indentation) {
   session.Reset(&viewport);
 
   const SelectionRange trigger = TextViewport::NormalizeRange(trigger_range);
-  const std::string body = IndentedUnderLineOf(viewport, trigger.start, snippet_body);
+  const std::string body = IndentInsertedText(viewport, trigger.start, snippet_body, indentation);
   const SnippetParseResult parsed =
       ParseSnippetBody(body, [&](std::string_view name) {
         return ResolveEditorSnippetVariable(viewport, trigger, name);

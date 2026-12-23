@@ -19,6 +19,16 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **A language server that cannot run is not started over and over.** One that is
+  missing or crashes was started again on almost every frame; now it gets five
+  starts in three minutes.
+
+- **"Show more" in the variables also stops when a debugger answers with the same
+  full page again.**
+
+- **A completion of several lines is indented like the line it is accepted on**,
+  unless the language server says it indented the text itself.
+
 - **Plugins use your settings from the start.** The path set for clangd, the
   TypeScript and .NET servers or Prettier was ignored until plugins were
   reloaded.

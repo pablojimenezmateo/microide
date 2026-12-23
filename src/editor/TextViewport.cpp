@@ -565,13 +565,8 @@ std::size_t TextViewport::MaxVisualWidthInSpan(std::size_t lo, std::size_t hi) c
       longest = std::max(longest, facts.visual_columns);
       continue;
     }
-    const std::string_view text = document_->lines.LineView(line);
-    const std::size_t tabs = util::LeadingByteRun(text, '\t');
-    const std::size_t width =
-        util::FirstNonAsciiOrByte(text.substr(tabs), '\t') == std::string_view::npos
-            ? tabs * tab_size_ + (line_length - tabs)
-            : TextLayout::VisualColumnForTextColumn(text, line_length, tab_size_);
-    longest = std::max(longest, width);
+    longest = std::max(longest, TextLayout::VisualColumnForTextColumn(document_->lines.LineView(line),
+                                                                      line_length, tab_size_));
   }
   return longest;
 }
@@ -621,19 +616,6 @@ void TextViewport::BoxColumnsOnLine(std::size_t line, std::size_t anchor_visual_
     return;
   }
   const std::string_view text = document_->lines.LineView(line);
-  const std::size_t line_length = text.size();
-  const std::size_t reach = std::min(std::max(anchor_visual_column, caret_visual_column), line_length);
-  const std::size_t tabs = util::LeadingByteRun(text.substr(0, reach), '\t');
-  if (util::FirstNonAsciiOrByte(text.substr(tabs, reach - tabs), '\t') == std::string_view::npos) {
-    if (tabs == 0) {
-      *anchor_column = std::min(anchor_visual_column, line_length);
-      *caret_column = std::min(caret_visual_column, line_length);
-    } else {
-      *anchor_column = TabIndentedTextColumn(anchor_visual_column, tabs, tab_size_, line_length);
-      *caret_column = TabIndentedTextColumn(caret_visual_column, tabs, tab_size_, line_length);
-    }
-    return;
-  }
   *anchor_column = TextLayout::TextColumnForVisualColumn(text, anchor_visual_column, tab_size_);
   *caret_column = TextLayout::TextColumnForVisualColumn(text, caret_visual_column, tab_size_);
 }

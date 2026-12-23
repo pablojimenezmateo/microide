@@ -333,6 +333,7 @@ struct CompletionSessionItem {
   std::string documentation;
   std::string insert_text;
   bool is_snippet = false;
+  bool keeps_own_indentation = false;
   std::optional<editor::SelectionRange> replacement_range;
   std::vector<CompletionAdditionalEdit> additional_edits;
   CompletionKind kind = CompletionKind::Other;

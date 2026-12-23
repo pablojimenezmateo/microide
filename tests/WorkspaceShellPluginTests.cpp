@@ -2775,6 +2775,50 @@ return ide.plugin({
          "one undo step removes both the import line and the insertion");
 }
 
+void TestWorkspaceShellACompletionOfSeveralLinesIsIndented() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path project = temp_dir.path() / "proj";
+  const std::filesystem::path file = project / "main.py";
+  WriteFile(file, "def f():\n    ve\n");
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project, false, false), "the project opens");
+
+  workspace::LspClient::CompletionItem offered;
+  auto stub = std::make_unique<workspace::LspClient>();
+  stub->EnableTestStubMode();
+  stub->SetTestCompletionHandler([&offered](std::string, workspace::LspClient::Position,
+                                            workspace::LspClient::CompletionCallback cb) {
+    cb(workspace::LspClient::CompletionList{{offered}});
+  });
+  WorkspaceShellTestAccess::LspManagerForTesting(shell).InstallTestClientForTesting("python", std::move(stub));
+  WorkspaceShellTestAccess::OpenFile(shell, file);
+  auto& editor = WorkspaceShellTestAccess::ActiveEditor(shell);
+  editor.SetSoftTabs(true);
+  editor.SetIndentWidth(4);
+  const std::string before = editor.SerializeDocumentText();
+
+  const auto accept = [&](std::string text, bool snippet, bool keeps_own_indentation) {
+    offered = {};
+    offered.label = "verify";
+    offered.insert_text = std::move(text);
+    offered.insert_text_format = snippet ? 2 : 1;
+    offered.keeps_own_indentation = keeps_own_indentation;
+    editor.MoveCursorTo(1, 6);
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "completion"), "completions are asked for");
+    WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
+    Expect(WorkspaceShellTestAccess::ApplySelectedCompletion(shell), "the completion applies");
+    const std::string after = editor.SerializeDocumentText();
+    Expect(editor.Undo() && editor.SerializeDocumentText() == before, "one undo takes it back");
+    return after;
+  };
+  const std::string indented = "def f():\n    if x:\n        pass\n";
+  const std::string as_sent = "def f():\n    if x:\n\tpass\n";
+  Expect(accept("if x:\n\tpass", false, false) == indented, "plain text stands under the line it starts on");
+  Expect(accept("if x:\n\tpass", false, true) == as_sent, "plain text the server indented itself stays");
+  Expect(accept("if ${1:x}:\n\tpass", true, false) == indented, "so does a snippet's text");
+  Expect(accept("if ${1:x}:\n\tpass", true, true) == as_sent, "and a snippet the server indented itself");
+}
+
 void TestWorkspaceShellRenameOfDirtyFileWaitsForTheFormatterNotTheWindow() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -8581,6 +8625,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellCompletionMergesPluginAndLspSources);
   AddTest(tests, "WorkspaceShell/CompletionAppliesAdditionalTextEdits",
           TestWorkspaceShellCompletionAppliesAdditionalTextEdits);
+  AddTest(tests, "WorkspaceShell/ACompletionOfSeveralLinesIsIndented",
+          TestWorkspaceShellACompletionOfSeveralLinesIsIndented);
   AddTest(tests, "WorkspaceShell/RenameOfDirtyFileWaitsForTheFormatterNotTheWindow",
           TestWorkspaceShellRenameOfDirtyFileWaitsForTheFormatterNotTheWindow);
   AddTest(tests, "WorkspaceShell/CompletionNarrowsLocallyWithOneRequestPerWord",
