@@ -117,8 +117,7 @@ class DiffTabCoordinator {
                            CompareTabLoadResult& result);
 
  private:
-  bool LoadsOffThread() const;
-  bool AddCompareTab(TabEntry tab, bool load_off_thread, TabOpening opening = TabOpening::Foreground);
+  bool AddCompareTab(TabEntry tab, TabOpening opening = TabOpening::Foreground);
   void ActivateCompareTab(std::size_t index, bool dismiss_overlay);
   void ActivateMergeTab(std::size_t index);
   void RefreshExistingCompareTab(std::size_t index,

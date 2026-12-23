@@ -35,7 +35,7 @@ RuleResult CheckWorkspaceGitCallsRatchetDown(const std::filesystem::path& repo_r
 RuleResult CheckWorkspaceGitCallsRatchetDownAtCap(const std::filesystem::path& repo_root, std::size_t cap);
 std::size_t CountShellThreadGitCalls(const std::filesystem::path& repo_root, std::vector<Violation>* where);
 
-inline constexpr std::size_t kMaxShellThreadGitCalls = 25;
+inline constexpr std::size_t kMaxShellThreadGitCalls = 20;
 
 void RunExecutorPostThenFutureGetRuleFixtures();
 void RunServiceDirectionRuleFixtures();
