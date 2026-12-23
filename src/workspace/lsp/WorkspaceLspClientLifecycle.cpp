@@ -11,6 +11,8 @@
 
 #include "util/StartupTrace.h"
 #include "util/ThreadName.h"
+#include "workspace/lsp/ColouredSemanticTypes.h"
+#include "workspace/lsp/LspProtocol.h"
 
 namespace microide::workspace {
 
@@ -120,7 +122,12 @@ JsonObject TextDocumentClientCapabilities() {
     requests["full"] = JsonValue(true);
     semantic_tokens_caps["requests"] = JsonValue(std::move(requests));
     semantic_tokens_caps["formats"] = StringArray({"relative"});
-    semantic_tokens_caps["tokenTypes"] = JsonValue(JsonArray{});
+    JsonArray token_types;
+    token_types.reserve(kColouredSemanticTypes.size());
+    for (const ColouredSemanticType& type : kColouredSemanticTypes) {
+      token_types.push_back(JsonValue(std::string(type.name)));
+    }
+    semantic_tokens_caps["tokenTypes"] = JsonValue(std::move(token_types));
     semantic_tokens_caps["tokenModifiers"] = JsonValue(JsonArray{});
   }
 
@@ -146,6 +153,7 @@ JsonObject TextDocumentClientCapabilities() {
     JsonObject publish_diagnostics_caps;
     publish_diagnostics_caps["versionSupport"] = JsonValue(true);
     publish_diagnostics_caps["codeActionsInline"] = JsonValue(true);
+    publish_diagnostics_caps["dataSupport"] = JsonValue(true);
     text_document_caps["publishDiagnostics"] = JsonValue(std::move(publish_diagnostics_caps));
   }
   text_document_caps["inlayHint"] = JsonValue(StaticRegistration());
@@ -204,14 +212,7 @@ JsonValue InitializeParams(const std::string& root_uri, const JsonValue& initial
   init_params["clientInfo"] = JsonValue(std::move(client_info));
   init_params["rootUri"] = JsonValue(root_uri);
   if (!root_uri.empty()) {
-    JsonObject folder;
-    folder["uri"] = JsonValue(root_uri);
-    const auto slash = root_uri.find_last_of('/');
-    folder["name"] =
-        JsonValue(slash == std::string::npos ? root_uri : root_uri.substr(slash + 1));
-    JsonArray folders;
-    folders.push_back(JsonValue(std::move(folder)));
-    init_params["workspaceFolders"] = JsonValue(std::move(folders));
+    init_params["workspaceFolders"] = lsp_protocol::MakeWorkspaceFolders(root_uri);
   }
   if (!initialization_options.IsNull()) {
     init_params["initializationOptions"] = initialization_options;

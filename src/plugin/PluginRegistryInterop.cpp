@@ -345,6 +345,13 @@ bool RegisterStatusItem(
   return true;
 }
 
+std::optional<float> StatusProgress(double value) {
+  if (!std::isfinite(value)) {
+    return std::nullopt;
+  }
+  return value < 0.0 ? -1.0f : std::clamp(static_cast<float>(value), 0.0f, 1.0f);
+}
+
 bool ExtractStatusItemUpdate(lua_State* state,
                              const runtime_types::PluginInstance* plugin,
                              std::string_view id,
@@ -379,10 +386,9 @@ bool ExtractStatusItemUpdate(lua_State* state,
   lua_pop(state, 1);
   lua_interop::GetFieldProtected(state, 2, "progress");
   if (lua_isnumber(state, -1)) {
-    const double value = lua_tonumber(state, -1);
-    if (std::isfinite(value)) {
+    if (const std::optional<float> progress = StatusProgress(lua_tonumber(state, -1))) {
       out->has_progress = true;
-      out->progress = value < 0.0 ? -1.0f : std::clamp(static_cast<float>(value), 0.0f, 1.0f);
+      out->progress = *progress;
     }
   }
   lua_pop(state, 1);

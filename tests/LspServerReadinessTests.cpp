@@ -50,10 +50,17 @@ def read_message():
             length = int(line.split(b":", 1)[1])
     return json.loads(sys.stdin.buffer.read(length))
 
-def answer(message, result):
-    data = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}).encode()
+def send(message):
+    data = json.dumps(message).encode()
     sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(data) + data)
     sys.stdout.buffer.flush()
+
+def answer(message, result):
+    send({"jsonrpc": "2.0", "id": message["id"], "result": result})
+
+published = [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 5}},
+              "message": "cannot find name", "severity": 1, "code": 2304, "source": "ts",
+              "data": {"fix": [1, "import"]}}]
 
 while True:
     message = read_message()
@@ -70,7 +77,13 @@ while True:
         os._exit(1)
     document = message.get("params") or {}
     log.write(method + " " + document.get("textDocument", {}).get("uri", "") + "\n")
-    if "id" in message:
+    if method == "textDocument/didOpen" and "diagnostics" in sys.argv[3:]:
+        send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
+              "params": {"uri": document["textDocument"]["uri"], "diagnostics": published}})
+    if method == "textDocument/codeAction":
+        answer(message, [{"title": "same" if document["context"]["diagnostics"] == published
+                          else json.dumps(document["context"]["diagnostics"])}])
+    elif "id" in message:
         answer(message, providers[method][2] if method in providers else [])
 )py";
 
@@ -241,6 +254,19 @@ void TestARefusedDidOpenIsSentWithALaterFrame() {
   Expect(client->HasOpenDocument(uri), "the server is told of the file once its queue has room");
 }
 
+void TestAQuickFixRequestReturnsTheDiagnosticAsTheServerSentIt() {
+  PythonProject project({"diagnostics"});
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(project.shell, project.first), "the file opens");
+  project.server.AnswerInitialize();
+  Expect(project.Pump([&] { return project.ServerIsReady(); }), "the server becomes ready");
+  project.LetEverythingSentArrive();
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(project.shell, "code-actions"), "the code actions are asked for");
+  const auto& items = WorkspaceShellTestAccess::CodeActionSession(project.shell).items;
+  Expect(project.Pump([&items] { return !items.empty(); }), "the server answers");
+  Expect(items.front().title == "same",
+         "the server finds its code, source and data in the diagnostic again, got " + items.front().title);
+}
+
 void SwitchSetting(WorkspaceShell& shell, std::string_view id, bool on) {
   Expect(WorkspaceShellTestAccess::SetSettingValue(shell, id, on ? "true" : "false"), "the setting is written");
   WorkspaceShellTestAccess::ApplyLiveSettings(shell);
@@ -356,6 +382,8 @@ void RegisterLspServerReadinessTests(std::vector<TestCase>& tests) {
           TestAServerIsNotAskedForOverlaysItDoesNotOffer);
   AddTest(tests, "LspServerReadiness/ARefusedDidOpenIsSentWithALaterFrame",
           TestARefusedDidOpenIsSentWithALaterFrame);
+  AddTest(tests, "LspServerReadiness/AQuickFixRequestReturnsTheDiagnosticAsTheServerSentIt",
+          TestAQuickFixRequestReturnsTheDiagnosticAsTheServerSentIt);
   AddTest(tests, "LspServerReadiness/TheMasterSwitchBringsTheServerBack", TestTheMasterSwitchBringsTheServerBack);
   AddTest(tests, "LspServerReadiness/AnOverlaySwitchedOnAgainReachesEveryOpenFile",
           TestAnOverlaySwitchedOnAgainReachesEveryOpenFile);

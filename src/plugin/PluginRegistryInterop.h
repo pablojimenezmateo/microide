@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -63,6 +64,8 @@ bool RegisterStatusItem(const runtime_types::PluginInstance* plugin,
                         std::unordered_map<std::string, PluginHost::ContributedStatusItem>* status_items,
                         std::vector<PluginHost::ContributedStatusItem>* status_item_order,
                         std::string* error_message);
+
+std::optional<float> StatusProgress(double value);
 
 struct StatusItemUpdate {
   std::string full_id;

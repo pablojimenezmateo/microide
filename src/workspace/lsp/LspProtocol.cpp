@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <utility>
 
 #include "util/StringUtil.h"
@@ -66,6 +67,20 @@ std::vector<LspClient::Location> ParseLocations(const JsonValue& result) {
   return locations;
 }
 
+namespace {
+
+std::shared_ptr<const JsonValue> FieldsOnlyTheServerReads(const JsonValue& diagnostic) {
+  JsonObject fields;
+  for (const char* const key : {"code", "source", "data"}) {
+    if (const JsonValue& value = diagnostic[key]; !value.IsNull()) {
+      fields[key] = value;
+    }
+  }
+  return fields.empty() ? nullptr : std::make_shared<const JsonValue>(std::move(fields));
+}
+
+}
+
 LspClient::Diagnostic ParseDiagnostic(const JsonValue& value) {
   LspClient::Diagnostic diagnostic;
   diagnostic.range = ParseRange(value["range"]);
@@ -74,8 +89,7 @@ LspClient::Diagnostic ParseDiagnostic(const JsonValue& value) {
     const int raw = JsonIntInRange(value["severity"], 1);
     diagnostic.severity = (raw >= 1 && raw <= 4) ? raw : 1;
   }
-  const JsonValue& code = value["code"];
-  diagnostic.code = code.IsInt() ? std::to_string(code.AsInt()) : code.AsString();
+  diagnostic.server_fields = FieldsOnlyTheServerReads(value);
   const JsonValue& code_actions = value["codeActions"];
   diagnostic.has_fix = code_actions.IsArray() && !code_actions.AsArray().empty();
   return diagnostic;
@@ -736,14 +750,23 @@ JsonValue MakeRange(const LspClient::Range& range) {
 }
 
 JsonValue MakeDiagnostic(const LspClient::Diagnostic& diagnostic) {
-  JsonObject object;
+  JsonObject object = diagnostic.server_fields == nullptr ? JsonObject{} : diagnostic.server_fields->AsObject();
   object["range"] = MakeRange(diagnostic.range);
   object["message"] = JsonValue(diagnostic.message);
   object["severity"] = JsonValue(static_cast<std::int64_t>(diagnostic.severity));
-  if (!diagnostic.code.empty()) {
-    object["code"] = JsonValue(diagnostic.code);
-  }
   return JsonValue(std::move(object));
+}
+
+JsonValue MakeWorkspaceFolders(const std::string& root_uri) {
+  if (root_uri.empty()) {
+    return JsonValue(nullptr);
+  }
+  JsonObject folder;
+  folder["uri"] = JsonValue(root_uri);
+  folder["name"] = JsonValue(root_uri.substr(root_uri.find_last_of('/') + 1));
+  util::JsonArray folders;
+  folders.push_back(JsonValue(std::move(folder)));
+  return JsonValue(std::move(folders));
 }
 
 JsonValue MakeTextDocumentIdentifier(const std::string& uri) {

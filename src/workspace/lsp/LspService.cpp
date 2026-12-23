@@ -25,6 +25,7 @@
 #include "util/PerformanceTrace.h"
 #include "util/StringUtil.h"
 #include "workspace/FileUri.h"
+#include "workspace/lsp/ColouredSemanticTypes.h"
 #include "workspace/lsp/LspClientTrace.h"
 #include "workspace/lsp/LspFeatureFlags.h"
 #include "workspace/lsp/LspPositionEncoding.h"
@@ -56,22 +57,6 @@ const editor::TextViewport* FindOpenEditorViewport(const ProjectWorkspaceState& 
 bool StillLoading(const ProjectWorkspaceState& state, const editor::TextViewport& viewport) {
   const EditorTabState* const shown = state.focused_group().active_editor();
   return shown != nullptr && &shown->viewport == &viewport && shown->content_pending();
-}
-
-editor::SyntaxTokenKind SyntaxKindForSemanticType(std::string_view type) {
-  if (type == "keyword" || type == "modifier") return editor::SyntaxTokenKind::Keyword;
-  if (type == "type" || type == "class" || type == "struct" || type == "interface" ||
-      type == "enum" || type == "typeParameter" || type == "namespace" ||
-      type == "concept") {
-    return editor::SyntaxTokenKind::Type;
-  }
-  if (type == "string") return editor::SyntaxTokenKind::String;
-  if (type == "comment") return editor::SyntaxTokenKind::Comment;
-  if (type == "number") return editor::SyntaxTokenKind::Number;
-  if (type == "macro") return editor::SyntaxTokenKind::Preprocessor;
-  if (type == "operator") return editor::SyntaxTokenKind::Operator;
-  if (type == "enumMember") return editor::SyntaxTokenKind::Constant;
-  return editor::SyntaxTokenKind::Plain;
 }
 
 editor::DiagnosticSeverity DiagnosticSeverityFromLsp(int severity) {
@@ -580,6 +565,7 @@ void LspService::PublishLspDiagnostics(ProjectWorkspaceState& state, std::string
         .severity = DiagnosticSeverityFromLsp(diagnostic.severity),
         .message = std::move(diagnostic.message),
         .has_fix = diagnostic.has_fix,
+        .server_fields = std::move(diagnostic.server_fields),
     });
   }
 

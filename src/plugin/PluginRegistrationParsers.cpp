@@ -4,10 +4,10 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <optional>
 
 #include "plugin/PluginLuaInterop.h"
+#include "plugin/PluginRegistryInterop.h"
 #include "util/ErrorOut.h"
 
 namespace microide::plugin::registration_parsers {
@@ -364,10 +364,7 @@ bool ParseStatusItemRegistration(lua_State* state,
   float progress = -1.0f;
   lua_interop::GetFieldProtected(state, table_index, "progress");
   if (lua_isnumber(state, -1)) {
-    const double raw = lua_tonumber(state, -1);
-    if (std::isfinite(raw)) {
-      progress = std::clamp(static_cast<float>(raw), 0.0f, 1.0f);
-    }
+    progress = registry_interop::StatusProgress(lua_tonumber(state, -1)).value_or(progress);
   }
   lua_pop(state, 1);
   out->contributed = PluginHost::ContributedStatusItem{

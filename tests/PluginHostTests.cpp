@@ -3325,6 +3325,33 @@ return ide.plugin({
          "a refused over-budget write must not create the file");
 }
 
+void TestPluginHostStatusItemWithoutProgressHasNoBar() {
+#if MICROIDE_HAS_LUA_PLUGINS
+  TemporaryDirectory folder;
+  const std::filesystem::path config_home = folder.path() / "config";
+  const std::filesystem::path project_root = folder.path() / "project";
+  WriteFile(project_root / "README.md", "status\n");
+  WritePluginInit(config_home / "microide" / "plugins", "status", R"lua(local ide = require("microide")
+return ide.plugin({
+  id = "status",
+  setup = function(ctx)
+    ctx.status.add({ id = "none", text = "none", progress = -1 })
+    ctx.status.add({ id = "half", text = "half", progress = 0.5 })
+    ctx.status.add({ id = "over", text = "over", progress = 7 })
+  end,
+})
+)lua");
+  ScopedPluginConfigHomeEnv config_env(config_home);
+  PluginHost host;
+  host.SetCallbacks(MakePluginHostCallbacks());
+  Expect(host.Reload(project_root), "the status plugin loads");
+  const auto& items = host.ContributedStatusItems();
+  Expect(items.size() == 3, "all three items are there");
+  Expect(items[0].progress < 0.0f, "a progress below zero is no bar, as in an update");
+  Expect(items[1].progress == 0.5f && items[2].progress == 1.0f, "others lie between zero and one");
+#endif
+}
+
 void TestPluginHostLanguageServerSandboxResolved() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -4774,6 +4801,7 @@ void RegisterPluginHostTests(std::vector<TestCase>& tests) {
   AddTest(tests, "PluginHost/BufferLifecycleInterestGate",
           TestPluginHostBufferLifecycleInterestGate);
   AddTest(tests, "PluginHost/FilesystemSandbox", TestPluginHostFilesystemSandbox);
+  AddTest(tests, "PluginHost/StatusItemWithoutProgressHasNoBar", TestPluginHostStatusItemWithoutProgressHasNoBar);
   AddTest(tests, "PluginHost/LanguageServerSandboxResolved",
           TestPluginHostLanguageServerSandboxResolved);
   AddTest(tests, "PluginHost/ProcessAndContributionCapabilities",

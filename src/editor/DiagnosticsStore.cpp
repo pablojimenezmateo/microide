@@ -116,6 +116,7 @@ std::vector<PublishedDiagnostic> CollectPublishedDiagnostics(std::string_view ow
         .severity = diagnostic.severity,
         .message = std::move(diagnostic.message),
         .has_fix = diagnostic.has_fix,
+        .server_fields = std::move(diagnostic.server_fields),
     });
   }
   return published;

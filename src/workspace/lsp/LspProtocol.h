@@ -58,6 +58,7 @@ std::vector<LspClient::CallHierarchyCall> ParseCallHierarchyCalls(const util::Js
 util::JsonValue MakePosition(const LspClient::Position& position);
 util::JsonValue MakeRange(const LspClient::Range& range);
 util::JsonValue MakeDiagnostic(const LspClient::Diagnostic& diagnostic);
+util::JsonValue MakeWorkspaceFolders(const std::string& root_uri);
 util::JsonValue MakeTextDocumentIdentifier(const std::string& uri);
 util::JsonValue MakeTextDocumentPositionParams(const std::string& uri,
                                                const LspClient::Position& position);
