@@ -55,14 +55,14 @@ RuleResult CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(const std::filesyste
   const std::string text = ReadRuleTarget(result, engine);
   const std::vector<std::pair<std::size_t, std::size_t>> held = MutexScopes(text, BuildCodeMask(text));
   const auto under_the_mutex = [&](std::size_t at) { return Inside(held, at); };
-  static constexpr std::array<std::string_view, 25> kBlocking = {
+  static constexpr std::array<std::string_view, 26> kBlocking = {
       "store_.CheckLocal(",     "store_.RecordLocal(",  "store_.Save",        "store_.WritePulledHint(",
       "store_.Load(",           "HashFileContent(",     "ReadTreeFile(",      "WriteTreeFile(",
       "CopyFileIntoTree(",      "DeleteTreeEntry(",     "SetAsideTreeEntry(", "RestoreTreeEntry(",
       "MakeTreeSymlink(",       "MakeTreeDirectory(",   "SyncTreeFilesystem(", "std::filesystem::",
       "ReadTextFile(",          "WriteTextFileAtomically(", "workspace_.",    "objects_.",
       "queue_.",                "callbacks_.",          "Changed()",          "PathLock(",
-      "store_.TakeLocalIfItIsTheHosts(",
+      "store_.TakeLocalIfItIsTheHosts(", "recently_deleted_.",
   };
   for (const std::string_view blocking : kBlocking) {
     for (const std::size_t at : FindCodeLiteralOccurrences(text, blocking)) {

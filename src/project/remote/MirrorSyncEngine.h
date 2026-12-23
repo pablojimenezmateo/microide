@@ -21,10 +21,12 @@
 #include "project/PendingPaths.h"
 #include "project/remote/FileVersionHistory.h"
 #include "project/remote/HostChangeList.h"
+#include "project/remote/HostRemovals.h"
 #include "project/remote/HostUnreadablePaths.h"
 #include "project/remote/MirrorObjects.h"
 #include "project/remote/MirrorPullSchedule.h"
 #include "project/remote/MirrorStore.h"
+#include "project/remote/RecentlyDeleted.h"
 #include "project/remote/RemoteWorkspace.h"
 #include "util/SerialWorkQueue.h"
 
@@ -177,17 +179,9 @@ class MirrorSyncEngine {
   void PersistNow();
 
  private:
-  struct SetAside {
-    std::string path;
-    std::filesystem::path aside;
-    MirrorStore::Entry entry;
-    std::chrono::steady_clock::time_point at;
-    bool trashed = false;
-  };
-
   struct Plan {
     std::vector<MirrorPullSchedule::Item> pulls;
-    std::vector<SetAside> restores;
+    std::vector<RecentlyDeleted::Item> restores;
     std::vector<std::string> deletes;
     std::vector<std::string> pushes;
     std::vector<std::pair<std::string, std::string>> links;
@@ -215,9 +209,6 @@ class MirrorSyncEngine {
   bool ForgetHostUnreadable(std::string_view path);
   void SaveIfUnsaved();
   void ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t manifest_id);
-  void NoteRemovedOnHost(const std::string& path, std::uint64_t manifest_id);
-  [[nodiscard]] bool RemovedOnHostAsOf(std::string_view path, std::uint64_t manifest_id) const;
-  void ForgetRemovalsListedBefore(std::uint64_t manifest_id);
   void ReconcileListedFile(const std::string& path, MirrorStore::Entry& entry, bool listed_before,
                            const MirrorStore::RemoteContent& listed_as, Plan& plan);
   enum class HostHeld { AsListed, ThePushToo };
@@ -239,10 +230,8 @@ class MirrorSyncEngine {
   void StreamPriorityPull(std::string path, std::function<void()> done);
   void PushNow(const std::string& path);
   void DeleteNow(const std::vector<std::string>& paths, bool undoable);
-  void RestoreNow(std::vector<SetAside> restores);
-  void TrashWhatCannotGoBack(const SetAside& item);
-  void ExpireSetAside(bool all);
-  std::filesystem::path SetAsideDirectory() const { return store_.meta() / "recently-deleted"; }
+  void RestoreNow(std::vector<RecentlyDeleted::Item> restores);
+  void TrashWhatCannotGoBack(const RecentlyDeleted::Item& item);
   std::filesystem::path IncomingDirectory() const { return store_.meta() / "incoming"; }
   std::filesystem::path NextIncomingFile();
   void ReconcileMissingPulls(const std::vector<std::string>& paths);
@@ -295,14 +284,13 @@ class MirrorSyncEngine {
   std::set<std::string, std::less<>> held_deletes_;
   std::chrono::steady_clock::time_point held_at_{};
   std::optional<std::chrono::steady_clock::time_point> repository_moved_at_;
-  std::deque<SetAside> set_aside_;
-  std::uint64_t set_aside_serial_ = 0;
+  RecentlyDeleted recently_deleted_{store_.meta() / "recently-deleted"};
   HostChangeList host_changes_;
   FileVersionHistory history_;
   bool history_unsaved_ = false;
   bool state_save_queued_ = false;
   MirrorPullSchedule pulls_;
-  std::map<std::string, std::uint64_t, std::less<>> removed_on_host_;
+  HostRemovals removed_on_host_;
   HostUnreadablePaths host_unreadable_;
   bool rescan_owed_ = false;
   std::atomic<std::size_t> host_changes_queued_{0};

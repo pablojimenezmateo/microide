@@ -157,13 +157,9 @@ MirrorSyncEngine::MirrorSyncEngine(RemoteWorkspace& workspace, MirrorStore& stor
     PublishTallyLocked();
   }
   queue_.Post([this]() {
+    recently_deleted_.ClearLeftovers(options_.policy.trash_pulled_delete ? RecentlyDeleted::Leftovers::Trash
+                                                                         : RecentlyDeleted::Leftovers::Erase);
     std::error_code ignored;
-    if (options_.policy.trash_pulled_delete) {
-      for (const auto& left : std::filesystem::directory_iterator(SetAsideDirectory(), ignored)) {
-        (void)platform::MovePathToTrash(left.path());
-      }
-    }
-    std::filesystem::remove_all(SetAsideDirectory(), ignored);
     std::filesystem::remove_all(IncomingDirectory(), ignored);
     if (const std::optional<std::string> saved = util::ReadTextFile(store_.meta() / "history")) {
       FileVersionHistory loaded = FileVersionHistory::Decode(*saved);
@@ -277,7 +273,7 @@ MirrorSyncEngine::~MirrorSyncEngine() {
   }
   queue_.Shutdown();
   SaveIfUnsaved();
-  ExpireSetAside(true);
+  recently_deleted_.ExpireAll();
 }
 
 void MirrorSyncEngine::Changed() { util::InvokeIfSet(callbacks_.changed); }
@@ -574,7 +570,7 @@ bool MirrorSyncEngine::TreeOpNow(const LocalTreeOp& op) {
     affected.push_back(it->first);
   }
   if (result.status == Status::Ok) {
-    NoteRemovedOnHost(op.path, result.manifest_id);
+    removed_on_host_.Note(op.path, result.manifest_id);
     for (const std::string& path : affected) {
       MirrorStore::Entry moved = EntryAt(path);
       EraseEntry(path);
@@ -840,7 +836,7 @@ void MirrorSyncEngine::ResolveNow(const std::string& path, Resolution resolution
       return;
     }
     if (!local_exists) {
-      NoteRemovedOnHost(path, result.manifest_id);
+      removed_on_host_.Note(path, result.manifest_id);
       EraseEntry(path);
       return;
     }
@@ -1170,7 +1166,7 @@ void MirrorSyncEngine::Journal() {
 }
 
 void MirrorSyncEngine::ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t manifest_id) {
-  if (RemovedOnHostAsOf(row.path, manifest_id)) {
+  if (removed_on_host_.RemovedAsOf(row.path, manifest_id)) {
     TraceMirror("host-row", row.path, store_.Find(row.path),
                 std::format("skipped: removed here as of manifest {}", manifest_id));
     return;
@@ -1222,30 +1218,6 @@ void MirrorSyncEngine::ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t m
       break;
   }
   PutEntry(path, std::move(entry));
-}
-
-void MirrorSyncEngine::NoteRemovedOnHost(const std::string& path, std::uint64_t manifest_id) {
-  std::uint64_t& newest = removed_on_host_[path];
-  newest = std::max(newest, manifest_id);
-}
-
-bool MirrorSyncEngine::RemovedOnHostAsOf(std::string_view path, std::uint64_t manifest_id) const {
-  for (std::string_view prefix = path; !removed_on_host_.empty();) {
-    if (const auto found = removed_on_host_.find(prefix);
-        found != removed_on_host_.end() && manifest_id <= found->second) {
-      return true;
-    }
-    const std::size_t slash = prefix.rfind('/');
-    if (slash == std::string_view::npos) {
-      return false;
-    }
-    prefix = prefix.substr(0, slash);
-  }
-  return false;
-}
-
-void MirrorSyncEngine::ForgetRemovalsListedBefore(std::uint64_t manifest_id) {
-  std::erase_if(removed_on_host_, [manifest_id](const auto& removal) { return removal.second < manifest_id; });
 }
 
 void MirrorSyncEngine::ReconcileListedFile(const std::string& path, MirrorStore::Entry& entry,
@@ -1356,9 +1328,9 @@ void MirrorSyncEngine::ReconcileDelete(const std::string& path, Plan& plan, Host
 }
 
 void MirrorSyncEngine::HoldMassDelete(Plan& plan, std::size_t previously_remote) {
-  ExpireSetAside(false);
+  recently_deleted_.ExpireBefore(std::chrono::steady_clock::now() - kSameCheckout);
   if (!InBranchEvent()) {
-    const std::size_t window = set_aside_.size();
+    const std::size_t window = recently_deleted_.size();
     const std::size_t removing = plan.deletes.size() + window;
     const double share = options_.mass_delete_fraction * static_cast<double>(previously_remote + window);
     if (!plan.deletes.empty() && removing >= options_.mass_delete_min_rows &&
@@ -1366,8 +1338,7 @@ void MirrorSyncEngine::HoldMassDelete(Plan& plan, std::size_t previously_remote)
       held_deletes_.insert(plan.deletes.begin(), plan.deletes.end());
       held_at_ = std::chrono::steady_clock::now();
       plan.deletes.clear();
-      std::move(set_aside_.begin(), set_aside_.end(), std::back_inserter(plan.restores));
-      set_aside_.clear();
+      plan.restores = recently_deleted_.TakeAll();
     }
   }
   PublishHeldDeletes();
@@ -1376,17 +1347,6 @@ void MirrorSyncEngine::HoldMassDelete(Plan& plan, std::size_t previously_remote)
 void MirrorSyncEngine::PublishHeldDeletes() {
   std::lock_guard lock(mutex_);
   status_.held_deletes = held_deletes_.size();
-}
-
-void MirrorSyncEngine::ExpireSetAside(bool all) {
-  const auto cutoff = std::chrono::steady_clock::now() - kSameCheckout;
-  while (!set_aside_.empty() && (all || set_aside_.front().at < cutoff)) {
-    std::error_code ignored;
-    if (!set_aside_.front().trashed) {
-      std::filesystem::remove_all(set_aside_.front().aside, ignored);
-    }
-    set_aside_.pop_front();
-  }
 }
 
 void MirrorSyncEngine::OnRepositoryMoved(Plan& plan) {
@@ -1498,7 +1458,7 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
                 .held = held_deletes_.size(),
                 .branch_event = InBranchEvent()});
   store_.set_manifest_id(manifest->id);
-  ForgetRemovalsListedBefore(manifest->id);
+  removed_on_host_.ForgetListedBefore(manifest->id);
   SetError({});
   ListPending();
   Save();
@@ -1667,7 +1627,7 @@ void MirrorSyncEngine::ApplyWatchDelta(RemoteWorkspace::WatchDelta delta) {
                   .held = held_deletes_.size(),
                   .branch_event = InBranchEvent()});
     store_.set_manifest_id(delta.manifest_id);
-    ForgetRemovalsListedBefore(delta.manifest_id);
+    removed_on_host_.ForgetListedBefore(delta.manifest_id);
     ListPending();
     Save();
     Changed();
@@ -2194,7 +2154,7 @@ bool MirrorSyncEngine::DeleteTreeNow(const std::string& path) {
   }
   const auto note_removed_files = [&]() {
     for (const std::string& file : removed) {
-      NoteRemovedOnHost(file, removed_as_of);
+      removed_on_host_.Note(file, removed_as_of);
     }
   };
   if (unreachable || !directory) {
@@ -2215,7 +2175,7 @@ bool MirrorSyncEngine::DeleteTreeNow(const std::string& path) {
       SetError(result.error);
     }
     if (dir == path && result.status == Status::Ok) {
-      NoteRemovedOnHost(path, std::max(removed_as_of, result.manifest_id));
+      removed_on_host_.Note(path, std::max(removed_as_of, result.manifest_id));
       return true;
     }
   }
@@ -2228,7 +2188,6 @@ void MirrorSyncEngine::DeleteNow(const std::vector<std::string>& paths, bool und
     return;
   }
   std::vector<std::string> removed;
-  bool aside_directory_made = false;
   for (const std::string& path : paths) {
     const bool trash = options_.policy.trash_pulled_delete && options_.policy.trash_pulled_delete(path);
     std::lock_guard path_lock(store_.PathLock(path));
@@ -2240,12 +2199,7 @@ void MirrorSyncEngine::DeleteNow(const std::vector<std::string>& paths, bool und
                                                        : Precondition::Anything();
     FileOpResult result;
     if (undoable || trash) {
-      if (!aside_directory_made) {
-        std::error_code ignored;
-        std::filesystem::create_directories(SetAsideDirectory(), ignored);
-        aside_directory_made = true;
-      }
-      std::filesystem::path aside = SetAsideDirectory() / std::to_string(++set_aside_serial_);
+      std::filesystem::path aside = recently_deleted_.NextPlace();
       bool moved = false;
       result = SetAsideTreeEntry(store_.tree(), path, expect, aside, &moved);
       if (result.status == FileOpResult::Status::Error) {
@@ -2265,11 +2219,11 @@ void MirrorSyncEngine::DeleteNow(const std::vector<std::string>& paths, bool und
         aside = trashed.resulting_path;
       }
       if (result.ok() && moved && undoable) {
-        set_aside_.push_back(SetAside{.path = path,
-                                      .aside = std::move(aside),
-                                      .entry = *held,
-                                      .at = std::chrono::steady_clock::now(),
-                                      .trashed = trash});
+        recently_deleted_.Keep({.path = path,
+                               .aside = std::move(aside),
+                               .entry = *held,
+                               .at = std::chrono::steady_clock::now(),
+                               .trashed = trash});
       }
     } else {
       result = DeleteTreeEntry(store_.tree(), path, expect);
@@ -2289,12 +2243,12 @@ void MirrorSyncEngine::DeleteNow(const std::vector<std::string>& paths, bool und
   }
 }
 
-void MirrorSyncEngine::RestoreNow(std::vector<SetAside> restores) {
+void MirrorSyncEngine::RestoreNow(std::vector<RecentlyDeleted::Item> restores) {
   if (restores.empty()) {
     return;
   }
   std::vector<std::string> restored;
-  for (SetAside& item : restores) {
+  for (RecentlyDeleted::Item& item : restores) {
     std::lock_guard path_lock(store_.PathLock(item.path));
     const MirrorStore::Entry* const now = store_.Find(item.path);
     if (now == nullptr && RestoreTreeEntry(store_.tree(), item.path, item.aside).ok()) {
@@ -2310,8 +2264,7 @@ void MirrorSyncEngine::RestoreNow(std::vector<SetAside> restores) {
       continue;
     }
     if (now != nullptr && now->has_remote) {
-      std::error_code ignored;
-      std::filesystem::remove_all(item.aside, ignored);
+      item.Erase();
       continue;
     }
     TrashWhatCannotGoBack(item);
@@ -2324,7 +2277,7 @@ void MirrorSyncEngine::RestoreNow(std::vector<SetAside> restores) {
   }
 }
 
-void MirrorSyncEngine::TrashWhatCannotGoBack(const SetAside& item) {
+void MirrorSyncEngine::TrashWhatCannotGoBack(const RecentlyDeleted::Item& item) {
   const platform::TrashOperationResult trashed =
       platform::MovePathToTrashAs(item.aside, store_.tree() / item.path);
   SetError("the host deleted " + item.path + " and it cannot be put back here; " +
@@ -2641,7 +2594,7 @@ bool MirrorSyncEngine::RenameOnHostFirst(const std::string& path, const MirrorSt
   if (renamed.status != RemoteWorkspace::WriteResult::Status::Ok) {
     return false;
   }
-  NoteRemovedOnHost(entry.renamed_from, renamed.manifest_id);
+  removed_on_host_.Note(entry.renamed_from, renamed.manifest_id);
   MirrorStore::Entry moved = entry;
   moved.renamed_from.clear();
   PutEntry(path, std::move(moved));
