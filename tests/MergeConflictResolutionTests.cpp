@@ -58,6 +58,7 @@ void TestDeleteConflictStageFailureRestoresFile() {
   harness.merge_tab.file_conflict.text_hunks_available = true;
   harness.merge_tab.result_viewport.LoadContent("", {}, harness.merge_tab.result_line_ending);
   harness.merge_tab.output_path = result_path;
+  harness.merge_tab.disk_result_tick = microide::util::FileModificationTick(result_path);
 
   CompareInteractionCoordinator coordinator(harness.state,
                                             harness.MakeOperations(false));
@@ -81,6 +82,7 @@ void TestDeleteConflictStageSuccessRemovesFile() {
   harness.merge_tab.file_conflict.text_hunks_available = true;
   harness.merge_tab.result_viewport.LoadContent("", {}, harness.merge_tab.result_line_ending);
   harness.merge_tab.output_path = result_path;
+  harness.merge_tab.disk_result_tick = microide::util::FileModificationTick(result_path);
 
   CompareInteractionCoordinator coordinator(harness.state,
                                             harness.MakeOperations(true));

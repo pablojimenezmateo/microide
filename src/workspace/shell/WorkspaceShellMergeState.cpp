@@ -346,6 +346,7 @@ std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildMergeTabFromBuffers
     std::size_t selected_hunk,
     bool persistable) const {
   const std::filesystem::path normalized_output = output_path.lexically_normal();
+  const std::optional<std::uint64_t> output_tick = util::FileModificationTick(normalized_output);
   const std::optional<std::string> output_text =
       normalized_output.empty() ? std::nullopt : util::ReadTextFile(normalized_output);
 
@@ -380,6 +381,7 @@ std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildMergeTabFromBuffers
       merge_tab.model.current_lines.size(),
       editor::SyntaxHighlighter::InitialState(normalized_output, merge_tab.model.current_lines));
   merge_tab.persisted_output_baseline = output_text;
+  merge_tab.disk_result_tick = output_tick;
   merge_tab.selected_hunk = selected_hunk;
   merge_tab.scroll_row = 0;
   merge_tab.result_viewport.SetPath(merge_tab.output_path);
@@ -503,16 +505,6 @@ void WorkspaceShell::FinalizeGitMergeTab(MergeTabState& merge_tab,
     }
   }
   merge_tab.remaining_conflicted_files = remaining_files;
-  std::error_code output_exists_error;
-  if (!merge_tab.output_path.empty() &&
-      std::filesystem::exists(merge_tab.output_path, output_exists_error) && !output_exists_error) {
-    std::error_code error;
-    const auto tick = std::filesystem::last_write_time(merge_tab.output_path, error);
-    if (!error) {
-      merge_tab.disk_result_tick =
-          static_cast<std::uint64_t>(tick.time_since_epoch().count());
-    }
-  }
 }
 
 }

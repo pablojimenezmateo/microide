@@ -60,8 +60,7 @@ bool MergeResultChangedOnDisk(const MergeTabState& merge_tab) {
     return false;
   }
   const std::optional<std::uint64_t> disk_tick = util::FileModificationTick(merge_tab.output_path);
-  if (!disk_tick.has_value() || !merge_tab.disk_result_tick.has_value() ||
-      *disk_tick == *merge_tab.disk_result_tick) {
+  if (!disk_tick.has_value() || disk_tick == merge_tab.disk_result_tick) {
     return false;
   }
   if (!merge_tab.persisted_output_baseline.has_value()) {

@@ -173,6 +173,37 @@ void TestWorkspaceShellRealMergeOutputEditDropsResolution() {
   Expect(!after.marked_resolved, "a real external edit un-marks the resolution");
 }
 
+void TestWorkspaceShellMergeNoticesTheFirstOutsideWriteOfItsResult() {
+  for (const bool result_exists : {true, false}) {
+    TemporaryDirectory temp_dir;
+    const std::filesystem::path root = temp_dir.path() / "project";
+    const std::filesystem::path base = root / "base.cpp";
+    const std::filesystem::path incoming = root / "incoming.cpp";
+    const std::filesystem::path current = root / "current.cpp";
+    const std::filesystem::path result = root / "result.cpp";
+    WriteFile(base, "base line\n");
+    WriteFile(incoming, "incoming line\n");
+    WriteFile(current, "current line\n");
+    if (result_exists) {
+      WriteFile(result, "current line\n");
+      std::filesystem::last_write_time(result, std::filesystem::file_time_type::clock::now() - std::chrono::hours(1));
+    }
+
+    WorkspaceShell shell;
+    WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+    WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+    Expect(WorkspaceShellTestAccess::OpenMergeEditor(shell, base, incoming, current, result), "the merge opens");
+    WorkspaceShellTestAccess::InvalidateMergeTabsForPath(shell, result);
+    Expect(!WorkspaceShellTestAccess::ActiveMerge(shell).external_result_stale, "nothing changed yet");
+
+    WriteFile(result, "written by another program\n");
+    WorkspaceShellTestAccess::InvalidateMergeTabsForPath(shell, result);
+    Expect(WorkspaceShellTestAccess::ActiveMerge(shell).external_result_stale,
+           std::string("the merge says that its result changed on disk, when the file ") +
+               (result_exists ? "was there at the start" : "was not there at the start"));
+  }
+}
+
 void TestWorkspaceShellWorkingTreeCompareOpensOnFirstChange() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -3969,6 +4000,8 @@ void RegisterWorkspaceShellCompareTests(std::vector<TestCase>& tests) {
           TestCompareCollapsedBarButtonsHoldTheirLabelsAtAZoomedFont);
   AddTest(tests, "WorkspaceShell/IdenticalMergeOutputRewriteKeepsResolution",
           TestWorkspaceShellIdenticalMergeOutputRewriteKeepsResolution);
+  AddTest(tests, "WorkspaceShell/MergeNoticesTheFirstOutsideWriteOfItsResult",
+          TestWorkspaceShellMergeNoticesTheFirstOutsideWriteOfItsResult);
   AddTest(tests, "WorkspaceShell/RealMergeOutputEditDropsResolution",
           TestWorkspaceShellRealMergeOutputEditDropsResolution);
   AddTest(tests, "WorkspaceShell/CompareSyntaxReachesDeepCollapsedRows",
