@@ -98,6 +98,11 @@ void TaskExecutor::NotifyIfIdleLocked() {
   }
 }
 
+bool TaskExecutor::IsIdle() const {
+  std::lock_guard lock(mutex_);
+  return IdleLocked();
+}
+
 void TaskExecutor::WaitForIdle() {
   std::unique_lock lock(mutex_);
   idle_cv_.wait(lock, [&]() { return IdleLocked(); });

@@ -624,6 +624,13 @@ WorkspaceShell::IdleWaitState WorkspaceShell::CurrentIdleWaitState() {
     constexpr Uint32 kDegradedPollMs = 64;
     wait_ms = wait_ms.has_value() ? std::min(*wait_ms, kDegradedPollMs) : kDegradedPollMs;
   }
+  if (control_channel_service_.HasIdleWaiters() &&
+      (file_io_.HasWorkInFlight() || save_formatter_service_.HasWorkInFlight() ||
+       util::GetBackgroundTaskCount() > 0)) {
+    in_flight = true;
+    constexpr Uint32 kBackgroundWorkPollMs = 4;
+    wait_ms = wait_ms.has_value() ? std::min(*wait_ms, kBackgroundWorkPollMs) : kBackgroundWorkPollMs;
+  }
   release_idle_waiters();
   if (wait_ms.has_value()) {
     return IdleWaitState{

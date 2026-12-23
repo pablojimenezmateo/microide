@@ -55,6 +55,14 @@
   static bool IsControlChannelRunning(const WorkspaceShell& shell) {
     return shell.control_channel_service_.IsRunning();
   }
+  static bool IdleWaiterWaits(const WorkspaceShell& shell) {
+    return shell.control_channel_service_.HasIdleWaiters();
+  }
+  static void BeginGather(WorkspaceShell& shell, std::function<void()> gather, std::function<void()> apply) {
+    shell.file_io_.gathers.Begin(shell.context_.current_project_state.root,
+                                 [gather = std::move(gather)](const util::CancellationToken&) { gather(); },
+                                 std::move(apply));
+  }
   static void ConsumeControlCallbacks(WorkspaceShell& shell) { shell.ConsumeControlCallbacks(); }
   static ControlChannelService::CommandOutcome ExecuteControlCommand(
       WorkspaceShell& shell, const std::string& command_line) {

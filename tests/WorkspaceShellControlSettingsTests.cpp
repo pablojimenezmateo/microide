@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <future>
 #include <optional>
 #include <string>
 #include <vector>
@@ -324,6 +325,57 @@ bool CommandIsSafeToFuzz(const std::string& command) {
                       [&](const std::string& prefix) { return command.starts_with(prefix); });
 }
 
+void TestAnIdleWaitIsNotAnsweredWhileBackgroundWorkRuns() {
+  EnsureDummySdlVideoInitialized();
+  TemporaryDirectory temp;
+  ScopedAppHomes homes(temp.path() / "state", temp.path() / "config");
+  std::filesystem::create_directories(temp.path() / "run");
+  ScopedEnvVar xdg_runtime("XDG_RUNTIME_DIR", (temp.path() / "run").string());
+  WorkspaceShell shell;
+  shell.Initialize({});
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "set-setting control.enabled true"),
+         "the control channel is enabled");
+  const int fd = ConnectControlSocket(temp.path() / "run" / "microide" / (std::to_string(::getpid()) + ".sock"));
+  Expect(fd >= 0, "a client connects to the control socket");
+
+  std::promise<void> release;
+  bool applied = false;
+  WorkspaceShellTestAccess::BeginGather(
+      shell, [released = release.get_future().share()] { released.wait(); }, [&applied] { applied = true; });
+  const std::string wait = "{\"id\":7,\"query\":\"idle\",\"args\":{\"wait\":true}}\n";
+  Expect(::send(fd, wait.data(), wait.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(wait.size()), "the wait is sent");
+  Expect(WaitUntil(
+             [&] {
+               WorkspaceShellTestAccess::ConsumeControlCallbacks(shell);
+               return WorkspaceShellTestAccess::IdleWaiterWaits(shell);
+             },
+             std::chrono::seconds(10), std::chrono::milliseconds(1)),
+         "the app takes the wait");
+
+  const auto turn = [&] {
+    SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+    (void)shell.ConsumePendingRenderInvalidation();
+    return shell.CurrentIdleWaitState();
+  };
+  const WorkspaceShell::IdleWaitState busy = turn();
+  Expect(WorkspaceShellTestAccess::IdleWaiterWaits(shell), "a gather in flight holds the answer back");
+  Expect(busy.hint == WorkspaceShell::IdleHint::CaretOnly && busy.caret_remaining_ms <= 4,
+         "and the loop looks again soon, whether or not the gather wakes it");
+  release.set_value();
+  WorkspaceShellTestAccess::WaitForGathersLeavingTheirResults(shell);
+  (void)turn();
+  Expect(WorkspaceShellTestAccess::IdleWaiterWaits(shell), "so does a result not yet applied");
+  WorkspaceShellTestAccess::ApplyGatherResults(shell);
+  Expect(applied && WaitUntil(
+                        [&] {
+                          (void)turn();
+                          return !WorkspaceShellTestAccess::IdleWaiterWaits(shell);
+                        },
+                        std::chrono::seconds(10), std::chrono::milliseconds(1)),
+         "with the result applied and the rest settled the wait is answered");
+  ::close(fd);
+}
+
 void TestEveryControlLineGetsOneReplyInOrder() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -532,6 +584,8 @@ void TestControlCommandRepeatsTheSameRejectionMessage() {
 void RegisterWorkspaceShellControlSettingsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShellControlSettings/EveryControlLineGetsOneReplyInOrder",
           TestEveryControlLineGetsOneReplyInOrder);
+  AddTest(tests, "WorkspaceShell/AnIdleWaitIsNotAnsweredWhileBackgroundWorkRuns",
+          TestAnIdleWaitIsNotAnsweredWhileBackgroundWorkRuns);
   AddTest(tests, "WorkspaceShellControlSettings/ControlCommandRepeatsTheSameRejectionMessage",
           TestControlCommandRepeatsTheSameRejectionMessage);
   AddTest(tests, "WorkspaceShellControlSettings/ForceStartedControlChannelSurvivesSettingChange",

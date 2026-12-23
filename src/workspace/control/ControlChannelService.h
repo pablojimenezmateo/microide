@@ -114,6 +114,7 @@ class ControlChannelService {
 
   void ConsumeControlCallbacks();
   void ReleaseIdleWaiters();
+  [[nodiscard]] bool HasIdleWaiters() const { return !idle_waiters_.empty(); }
 
   void OnDebugStopBegan(const std::string& reason, int thread_id);
   void OnDebugStopped();

@@ -31,6 +31,8 @@ class BackgroundGatherService {
 
   [[nodiscard]] bool HasCompletions() const { return mailbox_.PendingCount() > 0; }
 
+  [[nodiscard]] bool HasWorkInFlight() const { return !executor_.IsIdle() || HasCompletions(); }
+
   void WaitForGathersForTesting() { executor_.WaitForIdle(); }
 
   void SettleForTesting() {

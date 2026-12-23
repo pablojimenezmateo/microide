@@ -29,6 +29,8 @@ class FileWriteService {
 
   [[nodiscard]] bool HasCompletions() const { return mailbox_.PendingCount() > 0; }
 
+  [[nodiscard]] bool HasWorkInFlight() const { return PendingCount() > 0 || HasCompletions(); }
+
   [[nodiscard]] int PendingCount() const { return pending_.load(std::memory_order_acquire); }
 
   void Flush();

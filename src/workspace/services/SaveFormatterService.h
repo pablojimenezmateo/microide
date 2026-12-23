@@ -55,6 +55,8 @@ class SaveFormatterService {
 
   void FlushPendingRuns();
 
+  [[nodiscard]] bool HasWorkInFlight() const { return PendingCount() > 0 || mailbox_.PendingCount() > 0; }
+
   int PendingCount() const { return pending_.load(std::memory_order_acquire); }
 
  private:

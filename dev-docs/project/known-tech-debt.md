@@ -224,18 +224,6 @@ public header (the escape parser's states and `Consume*Locked` steps, the
 host-mirror state the 2026-11 ledger already named), then set the cap at the
 result and keep it there.
 
-### TD-2026-12-16-473 — `idle wait` answers while a git gather or a file read is still in flight.
-
-`WorkspaceShell::CurrentIdleWaitState` counts DAP work, unsettled persistence
-writes, owed wakes and a degraded wake registration as in flight, but not the
-gathers on `file_io_.gathers` or the reads on the file readers. A driver that
-sends `review-branch` and then `idle {"wait": true}` gets its answer before the
-review's gather lands and reads a state with no review tabs yet (seen while
-measuring soak 7ff52075dc30). The fix: count in-flight gathers and reads
-(`BackgroundGatherService` would need a "has work in flight" query), add a
-test, and run the full qa lane on it, since every flow leans on that query.
-Report any flow that was relying on the early answer.
-
 ### TD-2026-12-19-476 — an overwriting tree op is still two steps on a filesystem with neither hard links nor `RENAME_EXCHANGE`.
 
 An overwriting rename or create (`ApplyLocalTreeOps`, used by the file tree, path

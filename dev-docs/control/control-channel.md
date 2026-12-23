@@ -238,8 +238,11 @@ block with no event queued and no redraw owed (`WorkspaceShell::CurrentIdleWaitS
 releases the waiters) -- rather than when it is read. A driver that sent input
 waits on it instead of guessing from a quiet log; the QA driver's `settle_quiet`
 does (a blinking caret still counts as idle). Without `wait` it answers at once,
-`{idle: false}`: an app serving a query is busy serving it. Work still running
-off the main thread (a file read, a language server) is not waited for.
+`{idle: false}`: an app serving a query is busy serving it. Its own background
+work holds the answer back until its results are applied: git gathers, file reads
+and writes, compare builds, save formatters, searches and project background tasks.
+A language server, a debug adapter's program and a timer that has not run out (a
+hover delay, a fading toast) do not.
 With `"verify": true` beside `wait`, the app first asks itself for a prepared
 frame: nothing is repainted unless the frame derives damage, but with the redraw
 verifier on (`MICROIDE_QA_VERIFY_REDRAW=1`) a frame that derives none still has

@@ -65,6 +65,8 @@ class FileReadService {
 
   void CancelAllAndFlush();
 
+  [[nodiscard]] bool HasWorkInFlight() const { return PendingCount() > 0 || HasCompletions(); }
+
   [[nodiscard]] int PendingCount() const { return pending_.load(std::memory_order_acquire); }
 
   [[nodiscard]] std::uint64_t PostedCount() const {

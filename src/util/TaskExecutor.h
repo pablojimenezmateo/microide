@@ -55,6 +55,7 @@ class TaskExecutor {
   void Submit(std::string coalesce_key, Task task);
   void CancelAll();
   void WaitForIdle();
+  [[nodiscard]] bool IsIdle() const;
 
  private:
   void StartWorkersLocked();
@@ -70,7 +71,7 @@ class TaskExecutor {
   void WorkerMain(std::size_t slot);
   void RequestShutdown();
 
-  std::mutex mutex_;
+  mutable std::mutex mutex_;
   std::condition_variable cv_;
   std::condition_variable idle_cv_;
   std::deque<TaskEntry> pending_;
