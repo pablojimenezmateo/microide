@@ -1201,7 +1201,15 @@ void TestAMergedAwayVersionOpensBesideTheNote() {
   Expect(Access::OpenFileInNewTab(fixture.flow.shell, fixture.Notes() / "plan.md"), "plan opens");
   Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-history"), "notes-history runs");
   Expect(fixture.Eventually([&] { return Access::QuickPick(fixture.flow.shell).title == "Note History"; }),
-         "the kept versions are listed");
+         [&] {
+           std::string seen = "the kept versions are listed; kept: " +
+                              std::to_string(notes::ListVersions(fixture.Notes(), "plan.md").size()) + ", " +
+                              fixture.LineText();
+           for (const NotificationService::Notification& row : Access::ActiveNotifications(fixture.flow.shell)) {
+             seen += "\n" + row.message;
+           }
+           return seen;
+         });
   const std::vector<QuickPickItem>& items = Access::QuickPick(fixture.flow.shell).items;
   Expect(items.size() == 1 && items.front().value.starts_with("notes-history "),
          "the version from before the merge is the one listed: " + std::to_string(items.size()));

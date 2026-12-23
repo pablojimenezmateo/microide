@@ -85,6 +85,8 @@ class MirrorStore {
   const std::string& meta_in_tree() const { return meta_in_tree_; }
   std::filesystem::path state_path() const { return meta_ / "state"; }
   std::filesystem::path state_log_path() const { return meta_ / "state.log"; }
+  std::filesystem::path replaced_versions_path() const { return meta_ / "replaced-versions"; }
+  void FreeTheHistoryFolderName() const;
   std::filesystem::path staging() const { return meta_ / "staging"; }
 
   struct PendingTreeOp {

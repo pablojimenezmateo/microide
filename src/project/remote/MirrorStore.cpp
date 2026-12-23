@@ -492,6 +492,14 @@ void MirrorStore::FindUnrecordedFiles() {
   SweepTree(&entries_, &unrecorded_);
 }
 
+void MirrorStore::FreeTheHistoryFolderName() const {
+  std::error_code ignored;
+  const std::filesystem::path former = meta_ / "history";
+  if (std::filesystem::is_regular_file(std::filesystem::symlink_status(former, ignored))) {
+    std::filesystem::rename(former, replaced_versions_path(), ignored);
+  }
+}
+
 std::optional<std::filesystem::path> MirrorStore::SetStateAside(AsideReason reason, std::string* error) const {
   const std::string_view label = reason == AsideReason::Damaged ? "damaged-" : "other-hub-";
   const std::filesystem::path aside = meta_ / (std::string(label) + persistence::AsideStamp());

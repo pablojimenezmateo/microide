@@ -24,6 +24,11 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Note History keeps the text a sync replaces again.** Once a sync had replaced
+  a reminder or a picture, or had to merge a note, a file of the sync took the
+  name of the folder the versions are kept in, and no earlier version of any note
+  was kept on that machine from then on.
+
 - Typing or moving with many carets on one very long line no longer freezes the window when the
   line holds a tab or a letter outside ASCII; the whole line was measured again for every caret.
 

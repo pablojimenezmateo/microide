@@ -345,6 +345,35 @@ void TestChangesToDifferentParagraphsMerge() {
          "the desk keeps its text from before the pull: " + std::to_string(desk_kept.size()));
 }
 
+void ExpectDeskKeepsThePulledOverPlan(RemindedPlan& both, std::string_view after) {
+  both.laptop.Write("plan.md", "changed\n");
+  both.laptop.Sync();
+  both.desk.Sync();
+  Expect(both.desk.Has("plan.md", "changed\n"), "the desk pulls the change");
+  const std::vector<notes::NoteVersion> kept = notes::ListVersions(both.desk.session.notes, "plan.md");
+  Expect(kept.size() == 1 && ReadFile(kept.front().file) == "plan\n",
+         "the text the pull replaced is kept " + std::string(after) + ": " + std::to_string(kept.size()));
+}
+
+void TestAPulledReminderDoesNotEndNoteHistory() {
+  RemindedPlan both;
+  both.laptop.Write(kPlanReminder, Reminder({.due = 5'000'000'600, .changed = 200}));
+  both.laptop.Sync();
+  both.desk.Sync();
+  both.desk.session.engine->PersistNow().get();
+  Expect(HoldsReminder(both.desk.session.Note(kPlanReminder), 200), "the desk pulls the reminder");
+  ExpectDeskKeepsThePulledOverPlan(both, "after the engine saved what it replaced");
+}
+
+void TestTheEnginesOldHistoryFileMakesRoomForNoteHistory() {
+  RemindedPlan both;
+  both.desk.session.engine.reset();
+  std::filesystem::remove_all(notes::HistoryRoot(both.desk.session.notes));
+  WriteFile(notes::HistoryRoot(both.desk.session.notes), "");
+  both.desk.Link();
+  ExpectDeskKeepsThePulledOverPlan(both, "where a file of the engine had the folder's name");
+}
+
 void TestAMergeAfterAMergeStartsFromTheMergedText() {
   Machine laptop("laptop");
   laptop.Write("plan.md", "first\nmiddle\nlast\n");
@@ -725,6 +754,9 @@ void RegisterNotesSyncTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSync/ARelinkOverNotesTheHubHoldsWritesNothingToIt", TestARelinkOverNotesTheHubHoldsWritesNothingToIt);
   AddTest(tests, "NotesSync/ADamagedTableIsSetAsideAndRelinks", TestADamagedTableIsSetAsideAndRelinks);
   AddTest(tests, "NotesSync/ChangesToDifferentParagraphsMerge", TestChangesToDifferentParagraphsMerge);
+  AddTest(tests, "NotesSync/APulledReminderDoesNotEndNoteHistory", TestAPulledReminderDoesNotEndNoteHistory);
+  AddTest(tests, "NotesSync/TheEnginesOldHistoryFileMakesRoomForNoteHistory",
+          TestTheEnginesOldHistoryFileMakesRoomForNoteHistory);
   AddTest(tests, "NotesSync/AMergeAfterAMergeStartsFromTheMergedText", TestAMergeAfterAMergeStartsFromTheMergedText);
   AddTest(tests, "NotesSync/TheQuickNoteAppendedOnTwoMachines", TestTheQuickNoteAppendedOnTwoMachines);
   AddTest(tests, "NotesSync/TheSameLineChangedTwiceKeepsBoth", TestTheSameLineChangedTwiceKeepsBoth);

@@ -162,7 +162,8 @@ MirrorSyncEngine::MirrorSyncEngine(RemoteWorkspace& workspace, MirrorStore& stor
     }
     std::error_code ignored;
     std::filesystem::remove_all(IncomingDirectory(), ignored);
-    if (const std::optional<std::string> saved = util::ReadTextFile(store_.meta() / "history")) {
+    store_.FreeTheHistoryFolderName();
+    if (const std::optional<std::string> saved = util::ReadTextFile(store_.replaced_versions_path())) {
       FileVersionHistory loaded = FileVersionHistory::Decode(*saved);
       std::lock_guard lock(mutex_);
       history_ = std::move(loaded);
@@ -1137,7 +1138,7 @@ void MirrorSyncEngine::SaveNow() {
     SetError(std::move(error));
   }
   if (history_unsaved_ &&
-      util::WriteTextFileAtomically(store_.meta() / "history", history_.Encode(), nullptr,
+      util::WriteTextFileAtomically(store_.replaced_versions_path(), history_.Encode(), nullptr,
                                     util::WriteTarget::Replace, store_.staging())) {
     history_unsaved_ = false;
   }
