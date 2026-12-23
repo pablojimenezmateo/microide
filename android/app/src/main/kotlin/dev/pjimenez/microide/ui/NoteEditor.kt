@@ -34,6 +34,13 @@ class NoteEditor(
     private val text: String get() = content.text.toString()
     val hasUnsaved: Boolean get() = isLoaded && text != base
     val isAttaching: Boolean get() = attaching > 0
+    val unsaved: UnsavedText? get() = if (hasUnsaved) UnsavedText(path, base, text) else null
+
+    fun restore(unsaved: UnsavedText) {
+        show(unsaved.text)
+        base = unsaved.base
+        isLoaded = true
+    }
 
     fun refresh(): Job = scope.launch {
         order.withLock {

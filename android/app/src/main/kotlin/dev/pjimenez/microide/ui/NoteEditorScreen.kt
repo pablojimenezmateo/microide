@@ -49,7 +49,9 @@ fun NoteEditorScreen(notes: NotesPlace, editor: NoteEditor) {
     DisposableEffect(editor) { onDispose { editor.save() } }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = GapL)) {
-            editor.problem?.let { Line(it, Tone.Error) }
+            if (editor.problem != null) {
+                RefusedSave(notes.editors, editor)
+            }
             editor.copy?.let { copy ->
                 Line("This note changed elsewhere in the same place. Your text is kept in “${entryName(copy, folder = false)}”.", Tone.Warning)
                 TextAction("OK") { editor.forgetCopy() }

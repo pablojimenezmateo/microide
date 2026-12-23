@@ -1,21 +1,30 @@
 package dev.pjimenez.microide.ui
 
+import android.os.Bundle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import dev.pjimenez.microide.bridge.TerminalNative
 import dev.pjimenez.microide.ui.terminal.RetainedTerminal
 
 enum class Ending { No, Asked, Refused }
 
-class AppState : ViewModel() {
+private const val UNSAVED_NOTES = "unsaved-notes"
+
+class AppState(saved: SavedStateHandle = SavedStateHandle()) : ViewModel() {
     private var stack: List<Screen> by mutableStateOf(listOf(Screen.Hosts))
     var ending: Ending by mutableStateOf(Ending.No)
         private set
     private val terminals = HashMap<Screen, RetainedTerminal>()
     val links = HostLinks()
     val notes = NotesPlace()
+
+    init {
+        saved.get<Bundle>(UNSAVED_NOTES)?.let { notes.editors.restore(it.unsavedTexts()) }
+        saved.setSavedStateProvider(UNSAVED_NOTES) { notes.editors.unsaved().toBundle() }
+    }
 
     var shared: Shared? = null
         private set

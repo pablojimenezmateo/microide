@@ -51,6 +51,7 @@ class NotesPlace {
                     notes = opened.value
                     wake = WakeWatch(opened.value.wakeFd) { readNews(opened.value) }
                     changed++
+                    editors.saveAll()
                     relink(link)
                 }
             }

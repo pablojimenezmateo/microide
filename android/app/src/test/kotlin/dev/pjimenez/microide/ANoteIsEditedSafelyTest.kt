@@ -5,7 +5,9 @@ import dev.pjimenez.microide.ui.LinePrefix
 import dev.pjimenez.microide.ui.Loaded
 import dev.pjimenez.microide.ui.NoteEditor
 import dev.pjimenez.microide.ui.NoteEditors
+import dev.pjimenez.microide.ui.MAX_KEPT_CHARACTERS
 import dev.pjimenez.microide.ui.Shaped
+import dev.pjimenez.microide.ui.UnsavedText
 import dev.pjimenez.microide.ui.insertParagraph
 import dev.pjimenez.microide.ui.toggleLinePrefix
 import dev.pjimenez.microide.ui.wrapSelection
@@ -160,5 +162,43 @@ class ANoteIsEditedSafelyTest {
         editor.attach { Loaded.Ready("P") }
         assertEquals("P\n\nfirst", editor.content.text.toString())
         assertEquals(listOf("first" to "P\n\nfirst"), writes)
+    }
+
+    private fun refuse(path: String, text: String): NoteEditor {
+        answer = { Loaded.Failed("full") }
+        return editors.open(path).also {
+            it.refresh()
+            it.content.edit { replace(0, length, text) }
+            it.save()
+        }
+    }
+
+    @Test
+    fun unsavedTextComesBackAndIsSavedFromTheTextItBeganFrom() {
+        refuse("n.md", "mine")
+        val kept = editors.unsaved()
+        assertEquals(listOf(UnsavedText("n.md", "first", "mine")), kept)
+
+        writes.clear()
+        disk = "changed meanwhile"
+        answer = { Loaded.Ready(SavedNote("merged", "")) }
+        val afterwards = NoteEditors { path -> newEditor(path) }
+        afterwards.restore(kept)
+        val restored = afterwards.open("n.md")
+        restored.refresh()
+        assertEquals("mine", restored.content.text.toString())
+        afterwards.saveAll()
+        assertEquals(listOf("first" to "mine"), writes)
+        assertEquals("merged", restored.content.text.toString())
+        assertEquals(emptyList<UnsavedText>(), afterwards.unsaved())
+    }
+
+    @Test
+    fun aTextTooLongToKeepIsKnownBeforeTheAppEnds() {
+        val long = refuse("long.md", "x".repeat(MAX_KEPT_CHARACTERS))
+        val short = refuse("short.md", "mine")
+        assertFalse(editors.outlivesTheApp(long))
+        assertTrue(editors.outlivesTheApp(short))
+        assertEquals(listOf("short.md"), editors.unsaved().map { it.path })
     }
 }
