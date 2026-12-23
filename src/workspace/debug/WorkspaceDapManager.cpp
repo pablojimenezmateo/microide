@@ -269,16 +269,18 @@ bool DapManager::ReapExitedSessions() {
   bool changed = false;
   for (SessionEntry& entry : sessions_) {
     DebugSession& session = *entry.session;
+    if (!session.Client().IsGoneAndHeard()) {
+      continue;
+    }
+    session.DrainCallbacks();
     const DebugSession::State state = session.CurrentState();
     const bool terminal =
         state == DebugSession::State::Terminated || state == DebugSession::State::Failed;
     if (state == DebugSession::State::Inactive || terminal) {
       continue;
     }
-    if (!session.Client().IsRunning()) {
-      session.NotifyProcessExited();
-      changed = true;
-    }
+    session.NotifyProcessExited();
+    changed = true;
   }
   return changed;
 }
@@ -290,7 +292,7 @@ std::vector<PrunedSession> DapManager::PruneTerminated() {
     const DebugSession::State state = session.CurrentState();
     const bool terminal =
         state == DebugSession::State::Terminated || state == DebugSession::State::Failed;
-    if (terminal && !session.Client().IsRunning()) {
+    if (terminal && session.Client().IsGoneAndHeard()) {
       const bool was_active = it->id == active_session_id_;
       const std::string& name = session.Config().name;
       removed.push_back(PrunedSession{

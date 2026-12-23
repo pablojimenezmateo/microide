@@ -218,6 +218,48 @@ void TestAnAdapterThatWaitsForTheLaunchIsLaunched() {
   manager.ShutdownAll();
 }
 
+void TestAnAdapterThatEndsAndExitsIsHeardToTheEnd() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+
+  DapManager manager;
+  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "last_words"));
+  CapturedSession captured;
+  DebugSession::Callbacks callbacks = MakeCallbacks(captured);
+  bool asked = false;
+  bool all_queued = false;
+  callbacks.on_output = [&](const codec::DapOutputEvent& output) {
+    captured.output += output.output;
+    if (std::exchange(asked, true)) {
+      return;
+    }
+    DebugSession& session = *manager.ActiveSession();
+    session.RequestEvaluate("bye", -1, "repl", {});
+    constexpr std::size_t kOutputTerminatedAndFailedEvaluate = 3;
+    all_queued = WaitUntil(
+        [&]() {
+          return !session.Client().IsRunning() &&
+                 session.Client().PendingRequestCount() >= kOutputTerminatedAndFailedEvaluate;
+        },
+        kAdapterHangCeiling, std::chrono::milliseconds(5));
+  };
+  LaunchConfig config;
+  config.type = "mock";
+  config.request = "launch";
+  Expect(manager.StartSession(config, std::move(callbacks)), "session should start");
+  Expect(PollUntil(manager,
+                   [&]() {
+                     manager.ReapExitedSessions();
+                     return captured.got_terminated_callback;
+                   }),
+         "the session ends");
+  Expect(all_queued, "the adapter had exited with its last messages still queued");
+  Expect(!captured.terminated_failed, "an adapter that announced the end did not fail");
+  Expect(captured.output.find("last words") != std::string::npos, "its last output is shown");
+  manager.ShutdownAll();
+}
+
 void TestDebugSessionLaunchHandshakeOrder() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
@@ -3120,7 +3162,8 @@ void TestDebugSessionReconciledWhenAdapterDiesSilently() {
              before->CurrentState() != DebugSession::State::Failed,
          "the dead-but-unreconciled session is still non-terminal");
 
-  Expect(manager.ReapExitedSessions(), "ReapExitedSessions should transition the dead session");
+  Expect(PollUntil(manager, [&]() { return manager.ReapExitedSessions(); }),
+         "ReapExitedSessions should transition the dead session");
   const DebugSession* after = manager.ActiveSession();
   Expect(after != nullptr && after->CurrentState() == DebugSession::State::Failed,
          "a silently-dead adapter session becomes Failed");
@@ -3588,6 +3631,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestAnAdapterWithoutFiltersLeavesTheDefaultsToTheNextOne);
   AddTest(tests, "DebugService/AnAdapterThatWaitsForTheLaunchIsLaunched",
           TestAnAdapterThatWaitsForTheLaunchIsLaunched);
+  AddTest(tests, "DebugService/AnAdapterThatEndsAndExitsIsHeardToTheEnd",
+          TestAnAdapterThatEndsAndExitsIsHeardToTheEnd);
   AddTest(tests, "DebugService/TheSelectedBreakpointRowFollowsItsBreakpoint",
           TestTheSelectedBreakpointRowFollowsItsBreakpoint);
   AddTest(tests, "DebugService/SessionLaunchHandshakeOrder",

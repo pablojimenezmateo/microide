@@ -43,6 +43,8 @@ bool DapClient::Start(const platform::ProcessLauncher& launcher,
 
 bool DapClient::IsRunning() const { return impl_->PeerRunning(); }
 
+bool DapClient::IsGoneAndHeard() const { return impl_->PeerGoneAndHeard(); }
+
 bool DapClient::IsInitializing() const {
   return impl_->initializing.load(std::memory_order_acquire);
 }

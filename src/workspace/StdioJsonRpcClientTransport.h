@@ -58,6 +58,7 @@ class StdioJsonRpcClientTransport {
   JsonRpcMessageFramer framer_;
   std::thread io_thread;
   std::atomic<bool> stop_io{false};
+  std::atomic<bool> reading_output{false};
   util::WakePipe wake_pipe_;
   int cached_stdout_fd_ = -1;
   HostPathTranslator path_translator_;
@@ -284,6 +285,7 @@ class StdioJsonRpcClientTransport {
     shutting_down.store(false, std::memory_order_release);
     process_shutdown_started.store(false, std::memory_order_release);
     stop_init.store(false);
+    reading_output.store(true, std::memory_order_release);
     init_thread = std::thread([this]() {
       util::NameCurrentThread("rpc-initialize");
       derived().DoInitializeBlocking();
@@ -295,6 +297,8 @@ class StdioJsonRpcClientTransport {
     derived().FailPendingRequests(false);
     ClearDeferredMessages();
     initializing.store(false, std::memory_order_release);
+    reading_output.store(false, std::memory_order_release);
+    derived().WakeMainThread();
   }
 
   void BeginShutdown() {
@@ -364,6 +368,8 @@ class StdioJsonRpcClientTransport {
     return test_stub_mode.load(std::memory_order_acquire) || proc.IsRunning();
   }
 
+  bool PeerGoneAndHeard() { return !reading_output.load(std::memory_order_acquire) && !PeerRunning(); }
+
   bool IsShutdownComplete() const {
     return shutdown_started.load(std::memory_order_acquire) &&
            shutdown_complete.load(std::memory_order_acquire);
@@ -404,11 +410,13 @@ class StdioJsonRpcClientTransport {
       if (stop_io.load(std::memory_order_acquire)) {
         break;
       }
-      if (!WaitStdoutReadableOrWritable(1000)) {
+      const bool quiet = !WaitStdoutReadableOrWritable(1000);
+      const bool peer_was_gone = quiet && !proc.IsRunning();
+      if (quiet && !peer_was_gone) {
         continue;
       }
       auto chunk = proc.Read(4096, read_timeout);
-      if (!chunk) {
+      if (!chunk || (peer_was_gone && chunk->empty())) {
         break;
       }
       if (!chunk->empty()) {
@@ -421,11 +429,15 @@ class StdioJsonRpcClientTransport {
     }
     ParseBufferedMessages();
     DrainOutbound();
-    if (!shutting_down.load(std::memory_order_acquire)) {
+    const bool ended_by_itself = !shutting_down.load(std::memory_order_acquire);
+    if (ended_by_itself) {
       derived().FailPendingRequests(false);
-      derived().WakeMainThread();
     }
     stop_io.store(true, std::memory_order_release);
+    reading_output.store(false, std::memory_order_release);
+    if (ended_by_itself) {
+      derived().WakeMainThread();
+    }
   }
 
  private:

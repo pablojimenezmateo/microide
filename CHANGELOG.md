@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- The last output of a debugged program is shown, and a normal end is not
+  reported as an unexpected exit, when the debugger exits right after it.
+
 - A plugin surface anchored inside a collapsed fold no longer leaves an empty
   gap.
 
