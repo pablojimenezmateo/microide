@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 #include "parity/LoopbackLocality.h"
+#include "support/LocalLauncherWrapper.h"
 
 #include "platform/ProcessLauncher.h"
 
@@ -18,7 +19,6 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
-#include <thread>
 
 #include <unistd.h>
 
@@ -1296,6 +1296,25 @@ void TestGitBulkBlobLookupMatchesSingleReads() {
          "a cache built for another root reads as a miss");
 }
 
+class LetsGoOfTheLockAfterARefusal final : public LocalLauncherWrapper {
+ public:
+  explicit LetsGoOfTheLockAfterARefusal(std::filesystem::path lock) : lock_(std::move(lock)) {}
+
+  platform::SubprocessResult Run(std::vector<std::string> argv, platform::SubprocessOptions options) const override {
+    platform::SubprocessResult result = local().Run(std::move(argv), std::move(options));
+    if ((result.stdout_text + result.stderr_text).find("index.lock") != std::string::npos &&
+        std::filesystem::remove(lock_)) {
+      ++refusals_;
+    }
+    return result;
+  }
+  int refusals() const { return refusals_; }
+
+ private:
+  std::filesystem::path lock_;
+  mutable int refusals_ = 0;
+};
+
 void TestAStageThatMeetsAHeldIndexLockSaysWhatGitSaid() {
   TemporaryDirectory temp_dir;
   const auto repo_path = temp_dir.path() / "repo";
@@ -1311,12 +1330,9 @@ void TestAStageThatMeetsAHeldIndexLockSaysWhatGitSaid() {
              held.reason.find("File exists") != std::string::npos && !held.reason.starts_with("fatal:"),
          "a stage the lock refuses says git's own words: '" + held.reason + "'");
 
-  std::thread releaser([&] {
-    std::this_thread::sleep_for(std::chrono::milliseconds(40));
-    std::filesystem::remove(lock);
-  });
-  const auto retried = GitStagePath(repo_path, launcher, repo_path / "a.txt");
-  releaser.join();
+  const LetsGoOfTheLockAfterARefusal briefly_locked(lock);
+  const auto retried = GitStagePath(repo_path, briefly_locked, repo_path / "a.txt");
+  Expect(briefly_locked.refusals() == 1, "the lock refused the first stage");
   Expect(retried.ok, "a lock another git process lets go of within the wait is retried once: '" + retried.reason + "'");
   const auto entries = RequireWorkingTreeEntries(repo_path);
   Expect(entries.size() == 1 && entries[0].staged, "and the file is staged");
