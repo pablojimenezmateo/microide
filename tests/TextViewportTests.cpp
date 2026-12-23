@@ -3012,6 +3012,37 @@ void TestTextViewportSoftWrapToggleReanchorsScroll() {
          "and turning it back on re-derives the same anchor in wrapped-row space");
 }
 
+void TestAVisibleCaretStaysVisibleWhenWrapIsTurnedOnAtTheTop() {
+  std::string text;
+  for (int line = 0; line < 40; ++line) {
+    text += std::string(60, 'a') + "\n";
+  }
+  TextViewport viewport;
+  viewport.LoadContent(text, "/tmp/wrap-at-the-top.txt");
+  viewport.SetViewportSize(20, 20);
+  viewport.MoveCursorTo(15, 0);
+  Expect(viewport.scroll_line() == 0, "the caret is visible with the first line at the top");
+  viewport.SetSoftWrap(true);
+  Expect(viewport.cursor_visual_row() < viewport.scroll_line() + 20,
+         "the caret is on row " + std::to_string(viewport.cursor_visual_row()) + " and the view starts at " +
+             std::to_string(viewport.scroll_line()));
+}
+
+void TestATabSizeChangeLeavesAViewScrolledAwayFromItsCaret() {
+  std::string text;
+  for (int line = 0; line < 200; ++line) {
+    text += "\twords\n";
+  }
+  TextViewport viewport;
+  viewport.LoadContent(text, "/tmp/tabs-at-the-top.txt");
+  viewport.SetViewportSize(20, 60);
+  viewport.MoveCursorTo(150, 0);
+  viewport.SetScrollLine(0);
+  viewport.SetTabSize(2);
+  Expect(viewport.scroll_line() == 0,
+         "the view stays at the top, not at row " + std::to_string(viewport.scroll_line()));
+}
+
 void TestTextViewportSoftWrapHangingIndentAlignsContinuationRows() {
   TextViewport viewport;
   viewport.LoadContent("    aaaa bbbb cccc dddd eeee\n",
@@ -7094,6 +7125,10 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportSoftWrapHardBreaksInsideLongWords);
   AddTest(tests, "TextViewport/SoftWrapVerticalMotionFollowsNonUniformRows",
           TestTextViewportSoftWrapVerticalMotionFollowsNonUniformRows);
+  AddTest(tests, "TextViewport/AVisibleCaretStaysVisibleWhenWrapIsTurnedOnAtTheTop",
+          TestAVisibleCaretStaysVisibleWhenWrapIsTurnedOnAtTheTop);
+  AddTest(tests, "TextViewport/ATabSizeChangeLeavesAViewScrolledAwayFromItsCaret",
+          TestATabSizeChangeLeavesAViewScrolledAwayFromItsCaret);
   AddTest(tests, "TextViewport/SoftWrapHangingIndentAlignsContinuationRows",
           TestTextViewportSoftWrapHangingIndentAlignsContinuationRows);
   AddTest(tests, "TextViewport/SoftWrapRowsReuseTheVisibleLineCache",

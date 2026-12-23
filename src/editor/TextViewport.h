@@ -710,7 +710,7 @@ class TextViewport {
     bool caret_was_visible = false;
   };
   std::optional<ScrolledView> CaptureScrolledView() const;
-  void KeepTopLineAfterRewrap(const std::optional<ScrolledView>& before);
+  void KeepViewAfterRewrap(const std::optional<ScrolledView>& before);
 
   bool TryAutoCloseInsert(char ch);
   bool TrySurroundInsert(char ch);
