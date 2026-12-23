@@ -19,6 +19,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Typing in a merge result that reaches 1,000 (or 10,000) lines no longer leaves the rows above
+  drawn at their old place: the line-number columns get wider then, and every row is repainted.
 - The file finder keeps the selected row on its file when files are created or
   deleted while it is open; it went back to the first row.
 

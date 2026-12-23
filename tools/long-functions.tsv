@@ -25,15 +25,14 @@ src/workspace/HoverTooltipSurface.cpp	WorkspaceShell::HoveredTooltip	198
 src/workspace/shell/WorkspaceShellBootstrapper.cpp	WorkspaceShell::Bootstrapper::BuildEventDispatcher	193
 src/terminal/TerminalSessionCsi.cpp	TerminalSession::HandleEscapeSequenceLocked	193
 src/workspace/coordinators/WorkspaceKeyInputCoordinatorEditor.cpp	KeyInputCoordinator::HandleDefaultEditorKeyDown	191
-src/workspace/render/WorkspaceShellRenderFrame.cpp	WorkspaceShell::PrepareTextPaneUnits	189
 src/workspace/coordinators/WorkspaceSidebarCoordinator.cpp	WorkspaceShell::MakeSidebarCoordinator	188
 src/project/PatchGenerator.cpp	BuildUnifiedPatch	187
 src/workspace/render/WorkspaceShellRenderChrome.cpp	WorkspaceShell::RenderWindowChrome	186
 src/workspace/control/ControlUiShellSources.cpp	WorkspaceShell::ControlUiSidebar	185
+src/workspace/render/WorkspaceShellRenderFrame.cpp	WorkspaceShell::PrepareTextPaneUnits	182
 src/workspace/shell/WorkspaceShellBootstrapper.cpp	WorkspaceShell::Bootstrapper::WirePluginRuntime	181
 src/server/WorkspaceTree.cpp	WorkspaceTree::RowsFor	181
 src/terminal/TerminalSessionHost.cpp	TerminalSession::ApplyHostFrame	180
-src/workspace/render/EditorRowUnits.cpp	AppendEditorRowUnits	180
 src/workspace/shell/WorkspaceShellRedraw.cpp	WorkspaceShell::HandleScheduledWakeSources	178
 src/project/ProjectSearchService.cpp	RunProjectSearch	174
 src/workspace/coordinators/WorkspaceMergeMouseCoordinator.cpp	MergeMouseCoordinator::HandleButtonDown	173

@@ -4128,6 +4128,31 @@ void TestAMatchCaseFindHighlightsOnlyWhatItMatches() {
   Expect(matched_elsewhere == unmatched, "with Match Case, the find does not highlight 'Cat' on the second line");
 }
 
+void TestAMergeResultsRowsFollowItsLineNumberColumn() {
+  FlowFixture fixture("plain.txt", "one\n", [](const std::filesystem::path& root) {
+    std::string lines;
+    for (int line = 0; line < 996; ++line) {
+      lines += "line\n";
+    }
+    WriteFile(root / "base.txt", "first\n" + lines);
+    WriteFile(root / "incoming.txt", "theirs\n" + lines);
+    WriteFile(root / "current.txt", "ours\n" + lines);
+  });
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "current.txt"),
+         "the merge opens");
+  workspace::RenderInvalidation full;
+  full.full = true;
+  fixture.ExpectFresh(full, "the merge");
+  for (int row = 0; row < 6; ++row) {
+    fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_DOWN)}), "the caret below the first rows");
+  }
+  for (int line = 0; line < 6; ++line) {
+    fixture.ExpectFresh(DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_RETURN)}),
+                        "a line added where the line numbers get one more digit");
+  }
+}
+
 struct EditorFontFit {
   int font_size = 0;
   float scale = 1.0f;
@@ -13394,6 +13419,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/TheOverviewRulerFollowsRowsThatShiftWithoutChangingTheirCount",
           TestTheOverviewRulerFollowsRowsThatShiftWithoutChangingTheirCount);
   AddTest(tests, "QaFlowRegression/ASettledFrameDerivesNoDamage", TestASettledFrameDerivesNoDamage);
+  AddTest(tests, "QaFlowRegression/AMergeResultsRowsFollowItsLineNumberColumn",
+          TestAMergeResultsRowsFollowItsLineNumberColumn);
   AddTest(tests, "QaFlowRegression/ARowsKeyFollowsTheWidthOfItsCharacters", TestARowsKeyFollowsTheWidthOfItsCharacters);
   AddTest(tests, "QaFlowRegression/ANoteTabsCloseSlotFollowsEveryWriteTransition",
           TestANoteTabsCloseSlotFollowsEveryWriteTransition);
