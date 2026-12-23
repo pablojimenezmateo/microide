@@ -2724,6 +2724,16 @@ void TestAResumeWithoutAnAnswerLeavesTheProgramRunning() {
   Expect(stub.session->CurrentState() == DebugSession::State::Stopped, "the next stop is shown");
 }
 
+void TestAResumeThatNamesNoThreadLeavesTheProgramStopped() {
+  StubbedSession stub;
+  stub.Event("stopped", R"({"reason":"breakpoint"})");
+  stub.session->Continue();
+  stub.AnswerLast("threads", {.success = false, .message = "no threads"});
+  Expect(stub.SentCount("continue") == 0, "there is no thread to continue");
+  Expect(stub.session->CurrentState() == DebugSession::State::Stopped,
+         "a program that was not told to go on is still stopped");
+}
+
 void TestAHoverIsNeverSentAsADebuggerCommand() {
   auto client = std::make_unique<microide::workspace::DapClient>();
   client->EnableTestStubMode();
@@ -3424,6 +3434,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DebugSession/AHoverIsNeverSentAsADebuggerCommand", TestAHoverIsNeverSentAsADebuggerCommand);
   AddTest(tests, "DebugSession/AResumeWithoutAnAnswerLeavesTheProgramRunning",
           TestAResumeWithoutAnAnswerLeavesTheProgramRunning);
+  AddTest(tests, "DebugSession/AResumeThatNamesNoThreadLeavesTheProgramStopped",
+          TestAResumeThatNamesNoThreadLeavesTheProgramStopped);
   AddTest(tests, "DebugService/TwoProjectsNumberTheirDebugSessionsApart",
           TestTwoProjectsNumberTheirDebugSessionsApart);
   AddTest(tests, "DebugService/SessionPausesAThreadAnnouncedByEvent",

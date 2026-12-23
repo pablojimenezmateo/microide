@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Continue in a program whose threads the debug adapter cannot list leaves it
+  shown as stopped, instead of as running for good.
+
 - When a debug adapter takes more than six seconds to answer Continue or a step,
   the program is no longer shown as stopped at the old line.
 

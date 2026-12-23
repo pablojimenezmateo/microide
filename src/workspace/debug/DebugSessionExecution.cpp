@@ -37,9 +37,11 @@ void DebugSession::SendResumeRequest(const char* command) {
     client_->SendRequestAsync(command, dap_protocol::MakeThreadIdArguments(*stopped_thread_id_), on_response);
   } else {
     RequestThreads([this, command, on_response](std::vector<dap_protocol::DapThread> threads) {
-      if (!threads.empty()) {
-        client_->SendRequestAsync(command, dap_protocol::MakeThreadIdArguments(threads.front().id), on_response);
+      if (threads.empty()) {
+        ShowStillStopped();
+        return;
       }
+      client_->SendRequestAsync(command, dap_protocol::MakeThreadIdArguments(threads.front().id), on_response);
     });
   }
 }
