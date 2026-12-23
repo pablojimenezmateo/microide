@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <format>
 #include <system_error>
 #include <utility>
 
@@ -13,6 +14,8 @@
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteServerCommand.h"
 #include "project/remote/RemoteServerPaths.h"
+#include "project/remote/RemoteTrace.h"
+#include "util/Log.h"
 #include "util/Parse.h"
 #include "util/Sha256.h"
 #include "util/TextFileIO.h"
@@ -348,9 +351,10 @@ RemoteHostSession::~RemoteHostSession() {
   }
 }
 
-void RemoteHostSession::LinkDied() {
+void RemoteHostSession::LinkDied(std::string_view reason) {
   {
     std::lock_guard lock(mutex_);
+    link_loss_reason_ = reason;
     if (pending_ != Wake::None) {
       return;
     }
@@ -392,6 +396,10 @@ void RemoteHostSession::Report(State state, std::string message, std::string err
                 .message = std::move(message),
                 .error = std::move(error),
                 .install_failed = install_failed};
+  if (RemoteTraceEnabled()) {
+    util::Log(std::format("microide remote-session: state={} message=\"{}\" error=\"{}\"", static_cast<int>(state),
+                          status.message, status.error));
+  }
   {
     std::lock_guard lock(mutex_);
     if (state == State::Ready) {
@@ -626,10 +634,10 @@ std::shared_ptr<RemoteServerClient> RemoteHostSession::StartServer(bool* not_ins
                                                                    bool* incompatible,
                                                                    std::string* error) {
   auto client = RemoteServerClient::Create();
-  client->SetClosedHandler([signal = link_signal_](std::string_view) {
+  client->SetClosedHandler([signal = link_signal_](std::string_view reason) {
     std::lock_guard lock(signal->mutex);
     if (signal->session != nullptr) {
-      signal->session->LinkDied();
+      signal->session->LinkDied(reason);
     }
   });
   if (client->ConnectCommand(RemoteArgv(AttachCommand()),
@@ -851,7 +859,12 @@ bool RemoteHostSession::LinkAlive() const {
 }
 
 void RemoteHostSession::ReconnectUntilReady() {
-  Report(State::Reconnecting, "reconnecting to " + config_.target.Display());
+  std::string reason;
+  {
+    std::lock_guard lock(mutex_);
+    reason = std::exchange(link_loss_reason_, std::string());
+  }
+  Report(State::Reconnecting, "reconnecting to " + config_.target.Display(), std::move(reason));
   if (!Attempt(true)) {
     RetryUntilReady(config_.min_backoff);
   }

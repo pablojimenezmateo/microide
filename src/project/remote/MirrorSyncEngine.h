@@ -25,6 +25,7 @@
 #include "project/remote/HostUnreadablePaths.h"
 #include "project/remote/MirrorObjects.h"
 #include "project/remote/MirrorLock.h"
+#include "project/remote/MirrorPullSchedule.h"
 #include "project/remote/MirrorStore.h"
 #include "project/remote/RemoteWorkspace.h"
 #include "util/SerialWorkQueue.h"
@@ -179,13 +180,6 @@ class MirrorSyncEngine {
   [[nodiscard]] std::future<void> PersistNow();
 
  private:
-  struct PullItem {
-    std::string path;
-    std::uint64_t size = 0;
-    std::optional<util::ContentHash> base;
-    std::optional<util::ContentHash> want;
-  };
-
   struct SetAside {
     std::string path;
     std::filesystem::path aside;
@@ -195,7 +189,7 @@ class MirrorSyncEngine {
   };
 
   struct Plan {
-    std::vector<PullItem> pulls;
+    std::vector<MirrorPullSchedule::Item> pulls;
     std::vector<SetAside> restores;
     std::vector<std::string> deletes;
     std::vector<std::string> pushes;
@@ -237,38 +231,14 @@ class MirrorSyncEngine {
   void Execute(Plan plan, std::function<void()> on_done);
   bool DeleteTreeNow(const std::string& path);
   void SavePulled();
-  struct PullPipeline {
-    std::deque<std::vector<PullItem>> batches;
-    std::size_t in_flight = 0;
-    bool large_in_flight = false;
-    bool drained = false;
-    std::size_t deferred = 0;
-    std::function<void()> on_drained;
-  };
-  struct DeferredPull {
-    std::shared_ptr<PullPipeline> pipeline;
-    PullItem item;
-  };
-  struct PullClaim {
-    std::optional<util::ContentHash> want;
-    std::vector<DeferredPull> deferring;
-  };
-  using PullClaims = std::vector<std::pair<std::string, std::optional<util::ContentHash>>>;
-  struct PullBatch {
-    std::vector<std::string> paths;
-    std::vector<std::optional<util::ContentHash>> bases;
-    PullClaims claims;
-  };
-  [[nodiscard]] static PullBatch TakePullBatch(PullPipeline& pipeline);
-  void LaunchPulls(const std::shared_ptr<PullPipeline>& pipeline);
-  enum class PullEnd { Answered, Failed };
-  void ReleasePulls(const PullClaims& claims, PullEnd end);
-  void QueueBatches(PullPipeline& pipeline, std::vector<PullItem> pulls) const;
+  [[nodiscard]] bool StillWanted(const MirrorPullSchedule::Item& item) const;
+  void LaunchPulls(const MirrorPullSchedule::RunPtr& run);
+  void ReleasePulls(const MirrorPullSchedule::Claims& claims, MirrorPullSchedule::End end);
   void ApplyFetched(std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects,
-                    const std::string& error, std::uint64_t issued_epoch, const PullClaims& planned = {});
+                    const std::string& error, std::uint64_t issued_epoch, const MirrorPullSchedule::Claims& planned = {});
   void BeginExternalWork();
   void EndExternalWork();
-  void PullNow(std::vector<PullItem> items, Lane lane);
+  void PullNow(std::vector<MirrorPullSchedule::Item> items, Lane lane);
   void StreamPriorityPull(std::string path, std::function<void()> done);
   void PushNow(const std::string& path);
   void DeleteNow(const std::vector<std::string>& paths, bool undoable);
@@ -314,7 +284,7 @@ class MirrorSyncEngine {
   RemoteWorkspace& workspace_;
   MirrorStore& store_;
   MirrorObjects objects_;
-  std::vector<RemoteWorkspace::FetchedObject> FillFromStore(std::vector<PullItem>& items);
+  std::vector<RemoteWorkspace::FetchedObject> FillFromStore(std::vector<MirrorPullSchedule::Item>& items);
   void SweepObjects();
   Options options_;
   Callbacks callbacks_;
@@ -333,8 +303,7 @@ class MirrorSyncEngine {
   FileVersionHistory history_;
   bool history_unsaved_ = false;
   bool state_save_queued_ = false;
-  std::size_t pull_pipelines_ = 0;
-  std::map<std::string, PullClaim, std::less<>> pulls_underway_;
+  MirrorPullSchedule pulls_;
   std::map<std::string, std::uint64_t, std::less<>> removed_on_host_;
   HostUnreadablePaths host_unreadable_;
   bool rescan_owed_ = false;
@@ -359,8 +328,8 @@ class MirrorSyncEngine {
     MirrorSyncEngine* engine;
   };
   std::shared_ptr<Alive> alive_;
-  static void PullsArrived(const std::shared_ptr<Alive>& alive, std::shared_ptr<PullPipeline> pipeline,
-                           std::uint64_t epoch, PullClaims claims,
+  static void PullsArrived(const std::shared_ptr<Alive>& alive, MirrorPullSchedule::RunPtr run,
+                           std::uint64_t epoch, MirrorPullSchedule::Claims claims,
                            std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects, std::string error);
 
   std::mutex idle_mutex_;

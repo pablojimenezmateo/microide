@@ -347,6 +347,7 @@ std::chrono::milliseconds RemotePeer::HandleTick() {
   std::chrono::milliseconds next{0};
   {
     std::lock_guard lock(mutex_);
+    heartbeat_.OnHeard(std::chrono::duration_cast<std::chrono::milliseconds>(last_heard() - epoch_).count());
     stamp = heartbeat_.Tick(now_ms);
     dead = heartbeat_.dead();
     next = std::chrono::milliseconds(heartbeat_.NextTickDelayMs(now_ms));

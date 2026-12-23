@@ -8,6 +8,7 @@
 #include "editor/LanguageContractView.h"
 #include "editor/ShapingActions.h"
 #include "editor/TextViewport.h"
+#include "support/CounterDelta.h"
 
 namespace microide::tests {
 namespace {
@@ -620,6 +621,16 @@ FoldingModel::ComputeOptions CStyleFoldOptions() {
   options.use_indent_source = true;
   options.tab_size = 4;
   return options;
+}
+
+void TestTurningSoftWrapOnWrapsTheFileOnce() {
+  TextViewport viewport;
+  viewport.LoadContent("head\naaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbb\ntail\n", "/tmp/ec-wrap-once.txt");
+  viewport.SetViewportSize(20, 8);
+  const CounterDelta rebuilds(util::PerfCounterId::EditorEnsureWrappedRowLayoutsRebuilds);
+  viewport.SetSoftWrap(true);
+  Expect(viewport.VisualRowForLine(2) > 2, "the long line wraps");
+  Expect(rebuilds() == 1, "the rows are laid out once, not " + std::to_string(rebuilds()) + " times");
 }
 
 void TestCollapsedFoldRemovesEveryWrappedRowOfItsBody() {
@@ -1525,6 +1536,7 @@ void TestTabKeyOnAMixedCaretSetWithHardTabs() {
 }
 
 void RegisterEditorEdgeCaseTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "EditorEdgeCase/TurningSoftWrapOnWrapsTheFileOnce", TestTurningSoftWrapOnWrapsTheFileOnce);
   AddTest(tests, "EditorEdgeCase/TabKeyOnAMixedCaretSetIndentsPerCursor",
           TestTabKeyOnAMixedCaretSetIndentsPerCursor);
   AddTest(tests, "EditorEdgeCase/TabKeyOnALargeMixedCaretSetStaysCorrect",

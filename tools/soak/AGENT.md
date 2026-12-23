@@ -101,6 +101,7 @@ only, a failing-first test for every fix, one commit per fix, and a TD entry in
    sync-engine decision about the path -- local writes, pushes and the host's
    answers, host rows and deletes, Retry and Replace on Host, with the entry's
    state after each (`diff-<file>.sync.txt`, from `MICROIDE_TRACE_MIRROR_SYNC`),
+   why each link to the host ended (`microide remote-session:` lines in the log),
    and what each outside-world step did to the host's files -- `+` came, `-`
    went, `~` changed, with what changed `between steps` (the host's server
    applying a push) -- in `host-steps.txt`: the sync trace says what the mirror
@@ -221,6 +222,14 @@ The run stamps its state after every step and a replay compares its own:
    the restore. The default build carries debug info for this. No recording
    yet: the finding recurs (its rate is in `status`), and the first recorded
    sighting is kept -- or make one now, step 2.
+   When a child of the app matters (ssh, a language server), start with how the
+   processes ended: `rr ps TRACE` lists them all with their exit codes, and
+   `-9` with no `kill` in `rr dump TRACE` means something outside the recording
+   killed it -- look at the tools that ran beside it before the app. Attach to
+   the app itself with `rr replay -p PID`: at an event number rr may pick a
+   child. A replay ends early if a system library changed since the recording;
+   bind-mount the old one over it in a mount namespace of the replay
+   (`unshare -m`).
 2. **A hunt.** `tools/soak/soak.py hunt SIG` replays the finding at the run's
    recorded pace under rr's chaos mode, up to `--runs` times, and keeps the
    first replay that shows it as a sighting of the bundle, trace and all. The

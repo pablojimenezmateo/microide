@@ -32,6 +32,12 @@ std::int64_t LinkHeartbeat::NextTickDelayMs(std::int64_t now_ms) const {
   return due > now_ms ? due - now_ms : 0;
 }
 
+void LinkHeartbeat::OnHeard(std::int64_t heard_ms) {
+  if (last_sent_ms_.has_value() && heard_ms >= *last_sent_ms_) {
+    outstanding_ = 0;
+  }
+}
+
 void LinkHeartbeat::OnPong(std::int64_t sent_ms, std::int64_t now_ms) {
   if (dead_ || !last_sent_ms_.has_value() || sent_ms < first_sent_ms_ ||
       sent_ms > *last_sent_ms_ || now_ms < sent_ms) {
