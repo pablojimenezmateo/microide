@@ -316,6 +316,35 @@ void TestAProjectInTheBackgroundFollowsASwitch() {
   Expect(!has_hint(), "hints switched off elsewhere are gone here too");
 }
 
+void TestAnEagerServerStaysOffWithTheMasterSwitch() {
+#if MICROIDE_HAS_LUA_PLUGINS
+  TemporaryDirectory folder;
+  const std::filesystem::path config_home = folder.path() / "config";
+  WritePluginInit(config_home / "microide" / "plugins", "eager", R"lua(local ide = require("microide")
+return ide.plugin({
+  id = "eager",
+  capabilities = { process = { exec = true } },
+  setup = function(ctx)
+    ctx.lsp.add({ id = "eager.server", language_id = "python", command = { "cat" }, eager_start = true })
+  end
+})
+)lua");
+  WriteFile(folder.path() / "one" / "main.py", "value = 1\n");
+  WriteFile(folder.path() / "two" / "other.py", "other = 2\n");
+  ScopedPluginConfigHomeEnv scoped_config_home(config_home);
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, folder.path() / "one", false, false), "one opens");
+  Expect(WorkspaceShellTestAccess::LspManagerForTesting(shell).FindStartedServer("python") != nullptr,
+         "an eager server starts with its project");
+
+  SwitchSetting(shell, "lsp.enabled", false);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, folder.path() / "two", false, false), "two opens");
+  Expect(WorkspaceShellTestAccess::LspManagerForTesting(shell).HasServer("python"), "the server is known in two");
+  Expect(WorkspaceShellTestAccess::LspManagerForTesting(shell).FindStartedServer("python") == nullptr,
+         "no server starts while language servers are off");
+#endif
+}
+
 }
 
 void RegisterLspServerReadinessTests(std::vector<TestCase>& tests) {
@@ -332,6 +361,8 @@ void RegisterLspServerReadinessTests(std::vector<TestCase>& tests) {
           TestAnOverlaySwitchedOnAgainReachesEveryOpenFile);
   AddTest(tests, "LspServerReadiness/AProjectInTheBackgroundFollowsASwitch",
           TestAProjectInTheBackgroundFollowsASwitch);
+  AddTest(tests, "LspServerReadiness/AnEagerServerStaysOffWithTheMasterSwitch",
+          TestAnEagerServerStaysOffWithTheMasterSwitch);
 }
 
 }

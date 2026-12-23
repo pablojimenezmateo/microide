@@ -1,3 +1,4 @@
+#include "workspace/lsp/LspFeatureFlags.h"
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/WorkspaceCommandParsing.h"
 #include "workspace/services/RemoteHostService.h"
@@ -176,6 +177,7 @@ void WorkspaceShell::RebuildPhase3Registries(bool reconcile_language_servers) {
     });
   }
   if (reconcile_language_servers) {
+    const bool servers_enabled = LspMasterEnabled([this](std::string_view id) { return GetSettingValue(id); });
     for (const auto& language_server : host.ContributedLanguageServers()) {
       if (language_server.command.empty() || language_server.language_ids.empty()) {
         continue;
@@ -196,7 +198,7 @@ void WorkspaceShell::RebuildPhase3Registries(bool reconcile_language_servers) {
                                          context_.current_project_state.launcher(), command,
                                          FileUriForPath(context_.current_project_state.root),
                                          context_.current_project_state.root.generic_string(),
-                                         language_server.eager_start,
+                                         language_server.eager_start && servers_enabled,
                                          language_server.initialization_options,
                                          language_server.settings, language_server.sandbox);
     }
