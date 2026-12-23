@@ -9246,35 +9246,19 @@ void TestWorkspaceShellForcedIndexRefreshDoesNotDropABatchThatLandedDuringTheSca
   Expect(WorkspaceShellTestAccess::QuiesceFileIndexWatcherForTesting(shell),
          "the live watcher is quiesced");
 
-  const std::uint64_t version_at_dispatch =
-      WorkspaceShellTestAccess::ProjectFileIndexVersion(shell);
-  std::vector<project::ProjectFile> scanned_without_injected =
-      project::FileIndex::ScanFiles(root, false, {}, nullptr);
+  WriteFile(root / "unwatched.txt", "only a scan finds it\n");
+  WorkspaceShellTestAccess::ScanForFileIndexRefresh(shell);
 
   const std::filesystem::path relative_injected = std::filesystem::path("src/injected.cpp");
   WriteFile(root / relative_injected, "needle\n");
-  (void)WorkspaceShellTestAccess::ApplyFileIndexBatchForTesting(
-      shell, BuildInjectedCreateBatch(root, relative_injected));
-  Expect(WorkspaceShellTestAccess::ProjectFileIndexContains(shell, relative_injected),
-         "the batch must put the injected entry in the index to begin with");
-  Expect(WorkspaceShellTestAccess::ProjectFileIndexVersion(shell) != version_at_dispatch,
-         "a batch that changed the index must move its version, or the guard has "
-         "nothing to compare");
-
-  WorkspaceShellTestAccess::ApplyForcedFileIndexRefreshForTesting(
-      shell, root, std::move(scanned_without_injected), version_at_dispatch);
+  Expect(WorkspaceShellTestAccess::ApplyFileIndexBatchForTesting(
+             shell, BuildInjectedCreateBatch(root, relative_injected)),
+         "a batch lands while the scan is out");
+  WorkspaceShellTestAccess::LandFileIndexRefresh(shell);
   Expect(WorkspaceShellTestAccess::ProjectFileIndexContains(shell, relative_injected),
          "a rescan that predates a watcher batch must not delete what the batch added");
-
-  WriteFile(root / "second.txt", "second\n");
-  const std::uint64_t current_version =
-      WorkspaceShellTestAccess::ProjectFileIndexVersion(shell);
-  WorkspaceShellTestAccess::ApplyForcedFileIndexRefreshForTesting(
-      shell, root, project::FileIndex::ScanFiles(root, false, {}, nullptr), current_version);
-  Expect(WorkspaceShellTestAccess::ProjectFileIndexContains(shell, "second.txt"),
-         "an up-to-date rescan must still be applied");
-  Expect(WorkspaceShellTestAccess::ProjectFileIndexContains(shell, relative_injected),
-         "and it still sees the injected file, which is on disk");
+  Expect(WorkspaceShellTestAccess::ProjectFileIndexContains(shell, "unwatched.txt"),
+         "and the batch must not throw away what the scan found");
 }
 
 void TestWorkspaceShellSearchRerunOnAFileChangeKeepsTheListAndSelection() {

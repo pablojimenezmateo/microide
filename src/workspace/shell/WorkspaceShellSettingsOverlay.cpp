@@ -352,8 +352,8 @@ void WorkspaceShell::ApplyLiveSettings() {
     context_.current_project_state.directory_tree.SetExcludeGlobs(globs);
     context_.current_project_state.file_index.SetExcludeGlobs(globs);
     context_.current_project_state.directory_tree.Refresh();
-    RequestFileIndexRefresh();
     StartFileIndexWatcherForCurrentProject();
+    RequestFileIndexRefresh();
     RequestPreparedFrame();
   }
 

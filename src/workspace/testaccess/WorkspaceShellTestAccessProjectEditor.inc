@@ -44,13 +44,15 @@
     ran_future.wait();
   }
 
-  static void ForceFileIndexRefreshAndDrain(WorkspaceShell& shell) {
+  static void ScanForFileIndexRefresh(WorkspaceShell& shell) {
     shell.RequestFileIndexRefresh();
-    std::promise<void> ran;
-    std::future<void> ran_future = ran.get_future();
-    shell.project_background_executor_.Post([&ran]() { ran.set_value(); });
-    ran_future.wait();
-    shell.file_index_refresh_mailbox_.Drain();
+    DrainProjectBackgroundExecutor(shell);
+  }
+  static void LandFileIndexRefresh(WorkspaceShell& shell) { shell.file_index_refresh_mailbox_.Drain(); }
+
+  static void ForceFileIndexRefreshAndDrain(WorkspaceShell& shell) {
+    ScanForFileIndexRefresh(shell);
+    LandFileIndexRefresh(shell);
   }
 
   static void OpenSingleEditorTab(WorkspaceShell& shell, const std::filesystem::path& path) {
@@ -988,13 +990,6 @@
         project::ProjectFileScanMode::IncludeHidden,
         [&](const std::filesystem::path& path) { paths.push_back(path.generic_string()); });
     return paths;
-  }
-  static void ApplyForcedFileIndexRefreshForTesting(WorkspaceShell& shell,
-                                                    const std::filesystem::path& root,
-                                                    std::vector<project::ProjectFile> files,
-                                                    std::uint64_t index_version_at_dispatch) {
-    shell.ApplyForcedFileIndexRefresh(root, std::move(files), project::ProjectFileScanStatus{},
-                                      index_version_at_dispatch);
   }
   static bool ProjectFileIndexContains(const WorkspaceShell& shell,
                                        const std::filesystem::path& relative_path) {
