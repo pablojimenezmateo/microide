@@ -66,6 +66,31 @@ notes::SyncedChanges EverythingIn(const std::filesystem::path& folder) {
 
 constexpr std::string_view kGone = "It is not there any more.";
 
+std::string WithParagraph(std::string note, std::string_view text) {
+  while (!note.empty() && !note.ends_with("\n\n")) {
+    note.push_back('\n');
+  }
+  note.append(text);
+  if (!note.ends_with('\n')) {
+    note.push_back('\n');
+  }
+  return note;
+}
+
+PhoneNotes::Problem ProblemOf(const std::filesystem::path& note, const NoteRewrite& rewrite) {
+  switch (rewrite.outcome) {
+    case NoteRewrite::Outcome::Saved:
+      return std::nullopt;
+    case NoteRewrite::Outcome::Declined:
+      return "The note changed. Try again.";
+    case NoteRewrite::Outcome::Unreadable:
+      return "The note on this phone could not be read.";
+    case NoteRewrite::Outcome::Failed:
+      break;
+  }
+  return CouldNot("save", false, note.stem().string(), rewrite.error);
+}
+
 }
 
 class PhoneNotes::Change {
@@ -437,28 +462,9 @@ PhoneNotes::Problem PhoneNotes::Append(std::string_view path, std::string_view t
   if (!notes::NoteFolderOf(note, root_).has_value()) {
     return std::string(kGone);
   }
-  const Change change(*this, {note});
-  std::error_code error;
-  if (!notes::CreateNoteExclusive(note, &error) && error != std::errc::file_exists) {
-    return CouldNot("create", false, note.stem().string(), error);
-  }
-  std::optional<std::string> longer = util::ReadTextFile(note);
-  if (!longer.has_value()) {
-    return "The note on this phone could not be read.";
-  }
-  while (!longer->empty() && !longer->ends_with("\n\n")) {
-    longer->push_back('\n');
-  }
-  longer->append(text);
-  if (!longer->ends_with('\n')) {
-    longer->push_back('\n');
-  }
-  error.clear();
-  if (!util::WriteTextFileAtomically(note, *longer, &error)) {
-    return CouldNot("save", false, note.stem().string(), error);
-  }
-  change.Report({.ops = {}, .written = {note}});
-  return std::nullopt;
+  return ProblemOf(note, Rewrite(note, [text](const std::optional<std::string>& current) {
+                     return std::optional(WithParagraph(current.value_or(std::string()), text));
+                   }));
 }
 
 PhoneNotes::Saved PhoneNotes::Save(std::string_view path, const std::string& base, const std::string& text) {
@@ -466,29 +472,24 @@ PhoneNotes::Saved PhoneNotes::Save(std::string_view path, const std::string& bas
   if (!notes::NoteFolderOf(note, root_).has_value()) {
     return {.problem = std::string(kGone), .text = {}, .copy = {}};
   }
-  const Change change(*this, {note});
-  std::error_code error;
-  const std::filesystem::file_type on_disk = std::filesystem::symlink_status(note, error).type();
-  std::optional<std::string> current = util::ReadTextFile(note);
-  if (!current.has_value() && on_disk != std::filesystem::file_type::not_found) {
-    return {.problem = "The note on this phone could not be read.", .text = {}, .copy = {}};
+  std::string clashing;
+  NoteRewrite saved = Rewrite(note, [&](const std::optional<std::string>& current) -> std::optional<std::string> {
+    if (!current.has_value() || *current == base || *current == text) {
+      return text;
+    }
+    std::optional<std::string> merged = notes::MergeNoteTexts(base, text, *current);
+    if (!merged.has_value()) {
+      clashing = *current;
+    }
+    return merged;
+  });
+  if (saved.outcome == NoteRewrite::Outcome::Declined) {
+    return KeepAsCopy(note, text, std::move(clashing));
   }
-  std::optional<std::string> result = text;
-  if (current.has_value() && *current != base && *current != text) {
-    result = notes::MergeNoteTexts(base, text, *current);
+  if (Problem problem = ProblemOf(note, saved)) {
+    return {.problem = std::move(problem), .text = {}, .copy = {}};
   }
-  if (!result.has_value()) {
-    return KeepAsCopy(note, text, std::move(*current));
-  }
-  if (current == result) {
-    return {.problem = {}, .text = std::move(*result), .copy = {}};
-  }
-  std::filesystem::create_directories(note.parent_path(), error);
-  if (!util::WriteTextFileAtomically(note, *result, &error)) {
-    return {.problem = CouldNot("save", false, note.stem().string(), error), .text = {}, .copy = {}};
-  }
-  change.Report({.ops = {}, .written = {note}});
-  return {.problem = {}, .text = std::move(*result), .copy = {}};
+  return {.problem = {}, .text = std::move(saved.text), .copy = {}};
 }
 
 PhoneNotes::Saved PhoneNotes::KeepAsCopy(const std::filesystem::path& note, const std::string& text,
@@ -497,12 +498,14 @@ PhoneNotes::Saved PhoneNotes::KeepAsCopy(const std::filesystem::path& note, cons
   std::error_code error;
   for (int attempt = 1; attempt <= kMaxCopyNames; ++attempt) {
     std::string name = notes::ConflictCopyName(path, machine_name_, notes::LocalToday(), attempt);
-    const std::filesystem::path copy = root_ / name;
-    const Change change(*this, {copy});
-    if (util::WriteTextFileAtomically(copy, text, &error, util::WriteTarget::CreateNew)) {
-      change.Report({.ops = {}, .written = {copy}});
+    const project::FileWriteGate::Result written =
+        WithGate([&](project::FileWriteGate& gate) {
+          return gate.WriteText(root_ / name, text, project::WriteExpectation::NoFile());
+        });
+    if (written.ok) {
       return {.problem = {}, .text = std::move(current), .copy = std::move(name)};
     }
+    error = written.error;
     if (error != std::errc::file_exists) {
       break;
     }
@@ -515,18 +518,13 @@ PhoneNotes::Problem PhoneNotes::ToggleTask(std::string_view path, std::uint32_t 
   if (!note.has_value() || note->folder) {
     return std::string(kGone);
   }
-  const Change change(*this, {note->path});
-  const std::optional<std::string> text = util::ReadTextFile(note->path);
-  const std::optional<std::string> toggled = text.has_value() ? WithTaskToggled(*text, line, shown) : std::nullopt;
-  if (!toggled.has_value()) {
-    return "The note changed. Try again.";
-  }
-  std::error_code error;
-  if (!util::WriteTextFileAtomically(note->path, *toggled, &error)) {
-    return CouldNot("save", false, note->name, error);
-  }
-  change.Report({.ops = {}, .written = {note->path}});
-  return std::nullopt;
+  return ProblemOf(note->path, Rewrite(note->path, [&](const std::optional<std::string>& current) {
+                     return current.has_value() ? WithTaskToggled(*current, line, shown) : std::nullopt;
+                   }));
+}
+
+NoteRewrite PhoneNotes::Rewrite(const std::filesystem::path& note, const NoteEdit& edit) const {
+  return WithGate([&](project::FileWriteGate& gate) { return RewriteNote(gate, note, edit); });
 }
 
 }

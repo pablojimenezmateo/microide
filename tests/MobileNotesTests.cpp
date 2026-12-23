@@ -4,14 +4,18 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "mobile/MobileBridge.h"
+#include "mobile/NoteRewrite.h"
 #include "platform/Trash.h"
+#include "project/FileWriteGate.h"
 #include "support/PhoneFixture.h"
 #include "util/JsonValue.h"
 
@@ -493,6 +497,42 @@ void TestASharedTextAndPictureLandInANote() {
   ExpectRefused(Call(mi_notes_append(files.notes, "../x.md", "t")), "It is not there any more.");
 }
 
+mobile::NoteRewrite AddLineWhile(const fs::path& note, const std::function<void(int)>& meanwhile) {
+  int reads = 0;
+  return mobile::RewriteNote(project::LocalFileWriteGate(), note, [&](const std::optional<std::string>& current) {
+    meanwhile(++reads);
+    return std::optional(current.value_or("") + "mine\n");
+  });
+}
+
+void TestAChangeThatArrivesWhileANoteIsWrittenIsKept() {
+  const Files files;
+  const fs::path note = files.root / "n.md";
+  WriteFile(note, "- [ ] a\n");
+  const mobile::NoteRewrite pulled = AddLineWhile(note, [&](int read) {
+    if (read == 1) {
+      WriteFile(note, "- [x] a\n");
+    }
+  });
+  Expect(pulled.outcome == mobile::NoteRewrite::Outcome::Saved && ReadFile(note) == "- [x] a\nmine\n",
+         "a change of the same length is read again: " + ReadFile(note));
+
+  const fs::path made = files.root / "Work" / "made.md";
+  const mobile::NoteRewrite created = AddLineWhile(made, [&](int read) {
+    if (read == 1) {
+      WriteFile(made, "theirs\n");
+    }
+  });
+  Expect(created.outcome == mobile::NoteRewrite::Outcome::Saved && ReadFile(made) == "theirs\nmine\n",
+         "and so is a note made meanwhile: " + ReadFile(made));
+
+  const mobile::NoteRewrite endless =
+      AddLineWhile(note, [&](int read) { WriteFile(note, std::to_string(read) + "\n"); });
+  Expect(endless.outcome == mobile::NoteRewrite::Outcome::Failed && endless.error == project::ChangedUnseenError() &&
+             ReadFile(note) != endless.text,
+         "a note that never holds still is left alone");
+}
+
 void TestChangesMadeInTheAppReachTheHub() {
   PhoneNotes phone;
   phone.ChooseHub();
@@ -540,6 +580,8 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileNotes/ARestoredFolderKeepsItsWholeName", TestARestoredFolderKeepsItsWholeName);
   AddTest(tests, "MobileNotes/DeletedNotesAreKeptForThirtyDays", TestDeletedNotesAreKeptForThirtyDays);
   AddTest(tests, "MobileNotes/ASharedTextAndPictureLandInANote", TestASharedTextAndPictureLandInANote);
+  AddTest(tests, "MobileNotes/AChangeThatArrivesWhileANoteIsWrittenIsKept",
+          TestAChangeThatArrivesWhileANoteIsWrittenIsKept);
   AddTest(tests, "MobileNotes/ChangesMadeInTheAppReachTheHub", TestChangesMadeInTheAppReachTheHub);
 }
 

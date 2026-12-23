@@ -135,6 +135,7 @@ set(MICROIDE_MOBILE_SOURCES
   src/mobile/LinkTerminalHost.cpp
   src/mobile/MobileBridge.cpp
   src/mobile/NotesBridge.cpp
+  src/mobile/NoteRewrite.cpp
   src/mobile/NoteView.cpp
   src/mobile/PhoneNotes.cpp
   src/mobile/RecordedTerminalHost.cpp
