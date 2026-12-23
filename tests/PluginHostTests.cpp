@@ -6,10 +6,12 @@
 #include "project/FileWriteGate.h"
 #include "plugin/PluginInstallRoot.h"
 #include "plugin/PluginThread.h"
+#include "plugin/LuaError.h"
 #include "plugin/LuaRuntime.h"
 #include "plugin/PluginDecorationInterop.h"
 #include "plugin/PluginDiagnosticsInterop.h"
 #include "plugin/PluginLuaInterop.h"
+#include "plugin/PluginProcessInterop.h"
 #include "plugin/PluginContributionLimits.h"
 #include "editor/RuntimeSyntaxRegistry.h"
 #include "support/TestPaths.h"
@@ -774,6 +776,44 @@ void TestPluginHostOneCallWaitsForItsToolsOnlySoLong() {
     Expect(lua_tointeger(state, -1) == 0, "and has no time left once they took it all");
     lua_settop(state, 0);
   }
+#endif
+}
+
+#if MICROIDE_HAS_LUA_PLUGINS
+int RunToolInTheTemporaryDirectory(lua_State* state) {
+  static const std::filesystem::path directory = std::filesystem::temp_directory_path();
+  static const microide::plugin::PluginCapabilities capabilities{.process_exec = true};
+  const int results = microide::plugin::process_interop::LuaProcessRun(
+      state, microide::plugin::PluginFsContext{directory, directory, capabilities,
+                                               microide::platform::LocalProcessLauncher(),
+                                               microide::project::LocalFileWriteGate()});
+  return results == microide::plugin::lua_error_util::kPendingError ? lua_error(state) : results;
+}
+#endif
+
+void TestPluginHostAToolThatNeverEndsTakesTheRestOfTheCallsWait() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#else
+  std::string error;
+  const auto runtime = microide::plugin::LuaRuntime::Create(&error);
+  Expect(runtime != nullptr, "the runtime is created");
+  runtime->set_call_budget(std::chrono::minutes(1));
+  runtime->set_host_wait_budget(std::chrono::milliseconds(50));
+  lua_State* state = runtime->state();
+  lua_register(state, "run", &RunToolInTheTemporaryDirectory);
+  Expect(luaL_loadstring(state,
+                         "local first = run({'sleep', 'infinity'})\n"
+                         "local allowed, refusal = pcall(run, {'true'})\n"
+                         "return first.ok, allowed, refusal") == LUA_OK,
+         "the chunk compiles");
+  Expect(runtime->PCall(0, 3, &error), "the call itself completes: " + error);
+  Expect(lua_toboolean(state, -3) == 0, "the tool that never ends is stopped");
+  Expect(lua_toboolean(state, -2) == 0, "the same call may not start another tool");
+  Expect(lua_isstring(state, -1) != 0 &&
+             std::string(lua_tostring(state, -1)) == microide::plugin::LuaRuntime::kHostWaitMessage,
+         "and is told why");
+  lua_settop(state, 0);
 #endif
 }
 
@@ -4766,6 +4806,8 @@ void RegisterPluginHostTests(std::vector<TestCase>& tests) {
   AddTest(tests, "PluginHost/PluginsUseIsolatedLuaStates",
           TestPluginHostPluginsUseIsolatedLuaStates);
   AddTest(tests, "PluginHost/OneCallWaitsForItsToolsOnlySoLong", TestPluginHostOneCallWaitsForItsToolsOnlySoLong);
+  AddTest(tests, "PluginHost/AToolThatNeverEndsTakesTheRestOfTheCallsWait",
+          TestPluginHostAToolThatNeverEndsTakesTheRestOfTheCallsWait);
   AddTest(tests, "PluginHost/WatchdogAbortsRunawayCall",
           TestPluginHostWatchdogAbortsRunawayCall);
   AddTest(tests, "PluginHost/MemoryBudgetAbortsRunawayAllocation",
