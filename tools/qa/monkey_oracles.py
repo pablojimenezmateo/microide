@@ -2339,10 +2339,18 @@ class RemoteConvergence:
             # Those files differ on purpose until the user chooses.
             self.outcomes["blocked"] += 1
             return []
-        deadline = time.monotonic() + self.AGREE_SECONDS * q.SLOW_FACTOR
+        agree_seconds = self.AGREE_SECONDS * q.SLOW_FACTOR
+        deadline = time.monotonic() + agree_seconds
+        fewest = None
         while True:
             host, mirror = remote_host.content_set(self.host_root, self.mirror)
             diff = self.differing(host, mirror)
+            if fewest is None or len(diff) < fewest:
+                # Still coming together: the host's watch hands a wide tree over in
+                # parts of a few hundred files, and between two of them the project
+                # owes nothing (soak d72bb34fe05d: 11635 of 20000 were there).
+                fewest = len(diff)
+                deadline = time.monotonic() + agree_seconds
             if not diff or _past(deadline):
                 break
             time.sleep(0.5)

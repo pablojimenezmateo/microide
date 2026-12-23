@@ -1784,6 +1784,21 @@ class RemoteConvergenceTests(unittest.TestCase):
         self.assertTrue(found[0].endswith("(state syncing, 600 pending, 0 unsent)"), found)
         self.assertEqual(oracle.outcomes["unsettled"], 1)
 
+    def test_trees_still_coming_together_are_waited_for(self):
+        host = {name: "1" for name in "abcd"}
+        arriving = tuple((host, {name: "1" for name in "abcd"[:here]}) for here in range(5))
+        oracle, _, found = self.check([self.SETTLED], trees=arriving)
+        self.assertEqual(found, [], "a watch hands a wide tree over in parts, with nothing pending between two")
+        self.assertEqual(oracle.outcomes["agreed:4"], 1)
+
+    def test_trees_that_stop_coming_together_are_a_finding(self):
+        host = {name: "1" for name in "abcd"}
+        for name in host:
+            (self.host / name).write_text(name)
+        oracle, _, found = self.check([self.SETTLED], trees=((host, {}), (host, {"a": "1", "b": "1"})))
+        self.assertEqual(found, ["the settled mirror and the host differ in 2 file(s); c is only on the host"])
+        self.assertEqual(self.slept, [0.5, 0.5], "one window after the last file that came")
+
     def test_owed_counts_what_is_left_to_fetch_and_push(self):
         owed = monkey_oracles.RemoteConvergence.owed
         self.assertEqual(owed({"filesPending": 3, "unsentPushes": 4}), 7)
