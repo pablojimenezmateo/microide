@@ -410,9 +410,12 @@ def flow_tree_drag(app: q.App) -> None:
     panel = app.ui()["surfaces"]["bottomPanel"]
     x0, y0 = center("b c.txt")
     app.drag(x0, y0, panel[0] + panel[2] / 2, panel[1] + panel[3] / 2, steps=10)
-    app.wait_until(lambda: "b c.txt'" in app.query("terminal-output").get("text", ""), 5.0,
-                   "the quoted path typed into the terminal")
-    app.expect("b c.txt'" in app.query("terminal-output").get("text", ""),
+
+    def typed() -> str:
+        return app.query("terminal-output").get("text", "").replace("\n", "")
+
+    app.wait_until(lambda: "b c.txt'" in typed(), 5.0, "the quoted path typed into the terminal")
+    app.expect("b c.txt'" in typed(),
                "a drop on the terminal types the file's quoted path")
     app.key("ctrl+u")  # leave the shell's line empty
     dismiss(app)
