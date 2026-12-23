@@ -18,9 +18,11 @@
 #include "util/Parse.h"
 
 #include <spawn.h>
+#include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <mutex>
@@ -31,6 +33,7 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -360,18 +363,15 @@ struct Client {
 };
 
 std::optional<pid_t> DaemonPid(const Layout& layout) {
-  const auto status = platform::RunSubprocess(
-      {ServerBinary(), "status", "--socket-dir", layout.socket_dir.string(), "--json"},
-      platform::SubprocessOptions{.timeout_ms = 10000});
-  const std::string& text = status.stdout_text;
-  const std::size_t at = text.find("\"pid\":");
-  if (at == std::string::npos) {
+  const int fd = platform::ConnectUnixSocket(remote::ServerSocketPath(layout.socket_dir));
+  if (fd < 0) {
     return std::nullopt;
   }
-  std::size_t begin = text.find_first_of("0123456789", at);
-  std::size_t end = text.find_first_not_of("0123456789", begin);
-  const auto pid = util::ParseInt64(std::string_view(text).substr(begin, end - begin));
-  return pid.has_value() && *pid > 0 ? std::optional<pid_t>(static_cast<pid_t>(*pid)) : std::nullopt;
+  ucred peer{};
+  socklen_t size = sizeof(peer);
+  const bool known = ::getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &size) == 0;
+  ::close(fd);
+  return known && peer.pid > 0 ? std::optional<pid_t>(peer.pid) : std::nullopt;
 }
 
 void WaitUntilTheDaemonIsGone(const Layout& layout, pid_t pid) {
@@ -518,9 +518,12 @@ Outcome RunInProcess(Scenario scenario, Fault fault, std::size_t step, const Tim
                      fault == Fault::DropLink, timing);
   std::size_t disk_steps = 0;
   {
-    const CountDiskSteps count;
+    std::optional<CountDiskSteps> count;
+    if (fault == Fault::None) {
+      count.emplace();
+    }
     ApplyOperation(scenario, client, layout);
-    disk_steps = count.counted();
+    disk_steps = count.has_value() ? count->counted() : 0;
   }
   const bool fired = client.relay().Disarm();
   return Outcome{.fired = fired,
@@ -630,7 +633,27 @@ void RecoverAndCheck(Scenario scenario, Fault fault, const Outcome& outcome, con
   Expect(mirror == expected, label + ": the mirror holds exactly " + Describe(expected) + state + after_first_sync);
 }
 
-Outcome RunCell(Scenario scenario, Fault fault, std::size_t step, const Timing& timing,
+class Daemon {
+ public:
+  Daemon() { StartServer(dir_); }
+
+  Layout NextCell() {
+    std::error_code error;
+    std::filesystem::remove_all(Cell(), error);
+    ++cell_;
+    const Layout layout{.socket_dir = dir_.path(), .host = Cell() / "h", .mirror = Cell() / "m"};
+    std::filesystem::create_directories(layout.host);
+    return layout;
+  }
+
+ private:
+  std::filesystem::path Cell() const { return dir_.scratch() / ("c" + std::to_string(cell_)); }
+
+  ShortServerDir dir_;
+  std::size_t cell_ = 0;
+};
+
+Outcome RunCell(Daemon& daemon, Scenario scenario, Fault fault, std::size_t step, const Timing& timing,
                 std::chrono::milliseconds one_way,
                 std::chrono::milliseconds helper_stall = std::chrono::milliseconds(0)) {
   const std::string label = std::string(Name(scenario)) + ", " + Name(fault) +
@@ -639,10 +662,7 @@ Outcome RunCell(Scenario scenario, Fault fault, std::size_t step, const Timing& 
                                  ? " at disk step " + std::to_string(step)
                                  : " at step " + std::to_string(step) + ", " + Name(timing)) +
                             (one_way.count() != 0 ? ", slow link" : "");
-  ShortServerDir dir;
-  StartServer(dir);
-  const Layout layout{.socket_dir = dir.path(), .host = dir.scratch() / "h", .mirror = dir.scratch() / "m"};
-  std::filesystem::create_directories(layout.host);
+  const Layout layout = daemon.NextCell();
   Prepare(scenario, layout);
   Client client;
   Outcome outcome;
@@ -665,31 +685,61 @@ struct Part {
   bool Holds(std::size_t cell) const { return cell % count == index; }
 };
 
+struct FrameFault {
+  std::size_t step = 0;
+  Timing timing;
+};
+
+std::size_t CountFired(Scenario scenario, Fault fault, std::chrono::milliseconds one_way,
+                       std::span<const FrameFault> cells) {
+  constexpr std::size_t kCellsAtOnceOnASlowLink = 4;
+  const std::size_t workers = one_way.count() != 0 ? std::min(cells.size(), kCellsAtOnceOnASlowLink) : 1;
+  std::atomic<std::size_t> next{0};
+  std::vector<std::future<std::size_t>> running;
+  for (std::size_t worker = 0; worker < workers; ++worker) {
+    running.push_back(std::async(std::launch::async, [&] {
+      Daemon daemon;
+      std::size_t fired = 0;
+      for (std::size_t cell = next.fetch_add(1); cell < cells.size(); cell = next.fetch_add(1)) {
+        fired += RunCell(daemon, scenario, fault, cells[cell].step, cells[cell].timing, one_way).fired ? 1 : 0;
+      }
+      return fired;
+    }));
+  }
+  std::size_t fired = 0;
+  for (std::future<std::size_t>& worker : running) {
+    fired += worker.get();
+  }
+  return fired;
+}
+
 void RunMatrix(Scenario scenario, Fault fault, std::chrono::milliseconds one_way, Part part) {
-  const std::size_t steps = RunCell(scenario, Fault::None, 0, std::nullopt, one_way).counted;
+  const std::size_t steps = [&] {
+    Daemon daemon;
+    return RunCell(daemon, scenario, Fault::None, 0, std::nullopt, one_way).counted;
+  }();
   Expect(steps > 0, std::string(Name(scenario)) + ": the operation exchanges frames");
   if (std::getenv("MICROIDE_FAULT_MATRIX_VERBOSE") != nullptr) {
     std::fprintf(stderr, "[fault matrix] %s, %s%s: %zu steps\n", Name(scenario), Name(fault),
                  one_way.count() != 0 ? ", slow link" : "", steps);
   }
+  std::vector<FrameFault> cells;
   std::size_t cell = 0;
-  std::size_t cells = 0;
-  std::size_t fired = 0;
   for (std::size_t step = 0; step < steps; ++step) {
     for (const Timing& timing : kTimings) {
-      if (!part.Holds(cell++)) {
-        continue;
+      if (part.Holds(cell++)) {
+        cells.push_back(FrameFault{.step = step, .timing = timing});
       }
-      ++cells;
-      fired += RunCell(scenario, fault, step, timing, one_way).fired ? 1 : 0;
     }
   }
-  Expect(fired * 2 >= cells, std::string(Name(scenario)) + ", " + Name(fault) + ": only " +
-                                     std::to_string(fired) + " of " + std::to_string(cells) + " faults fired");
+  const std::size_t fired = CountFired(scenario, fault, one_way, cells);
+  Expect(fired * 2 >= cells.size(), std::string(Name(scenario)) + ", " + Name(fault) + ": only " +
+                                     std::to_string(fired) + " of " + std::to_string(cells.size()) + " faults fired");
 }
 
 void RunDiskMatrix(Scenario scenario, Fault fault, Part part) {
-  const std::size_t steps = RunCell(scenario, Fault::None, 0, std::nullopt, std::chrono::milliseconds(0)).disk_steps;
+  Daemon daemon;
+  const std::size_t steps = RunCell(daemon, scenario, Fault::None, 0, std::nullopt, std::chrono::milliseconds(0)).disk_steps;
   Expect(steps > 0, std::string(Name(scenario)) + ": the operation writes to disk");
   if (std::getenv("MICROIDE_FAULT_MATRIX_VERBOSE") != nullptr) {
     std::fprintf(stderr, "[fault matrix] %s, disk: %zu steps\n", Name(scenario), steps);
@@ -701,7 +751,7 @@ void RunDiskMatrix(Scenario scenario, Fault fault, Part part) {
       continue;
     }
     ++cells;
-    fired += RunCell(scenario, fault, step, std::nullopt, std::chrono::milliseconds(0)).fired ? 1 : 0;
+    fired += RunCell(daemon, scenario, fault, step, std::nullopt, std::chrono::milliseconds(0)).fired ? 1 : 0;
   }
   Expect(fired * 2 >= cells, std::string(Name(scenario)) + ", disk: only " + std::to_string(fired) + " of " +
                                  std::to_string(cells) + " crashes fired");
@@ -712,7 +762,8 @@ constexpr int kSlowOneWayMs = 30;
 void TestTheHeartbeatIsNotAStep() {
   const std::chrono::milliseconds past_the_first_ping(
       remote::LinkHeartbeat::Config{}.interval_ms / 4 + 250);
-  const Outcome outcome = RunCell(Scenario::PushCreate, Fault::KillClient, 0, std::nullopt,
+  Daemon daemon;
+  const Outcome outcome = RunCell(daemon, Scenario::PushCreate, Fault::KillClient, 0, std::nullopt,
                                   std::chrono::milliseconds(kSlowOneWayMs), past_the_first_ping);
   Expect(outcome.fired, "the fault still fires, on the operation's first frame");
 }
