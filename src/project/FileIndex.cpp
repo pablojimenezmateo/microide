@@ -195,63 +195,6 @@ void FileIndex::ReplaceScannedFiles(std::vector<ProjectFile> files, ProjectFileS
   EnsureFresh(ProjectFileScanMode::ExcludeHidden);
 }
 
-bool FileIndex::ReplaceScannedFilesReportingChanges(
-    std::vector<ProjectFile> files, ProjectFileScanStatus status,
-    std::vector<platform::IndexUpdateBatch::Change>* out_changes) {
-  {
-    std::unique_lock lock(files_mutex_);
-    ChangedPart changed = ChangedPart::Nothing;
-    const auto append_upsert = [&](const ProjectFile& file, ChangedPart part) {
-      changed = std::max(changed, part);
-      if (out_changes == nullptr) {
-        return;
-      }
-      platform::IndexUpdateBatch::Change change;
-      change.kind = platform::IndexUpdateBatch::Kind::CreatedOrModified;
-      change.entry.relative_path = file.relative_path;
-      change.entry.mtime = file.mtime;
-      change.entry.size = file.size;
-      out_changes->push_back(std::move(change));
-    };
-    std::size_t previous_index = 0;
-    std::size_t scanned_index = 0;
-    while (previous_index < files_.size() || scanned_index < files.size()) {
-      if (scanned_index == files.size() ||
-          (previous_index < files_.size() &&
-           LessProjectFile(files_[previous_index], files[scanned_index]))) {
-        changed = ChangedPart::Paths;
-        if (out_changes != nullptr) {
-          platform::IndexUpdateBatch::Change change;
-          change.kind = platform::IndexUpdateBatch::Kind::Deleted;
-          change.entry.relative_path = files_[previous_index].relative_path;
-          out_changes->push_back(std::move(change));
-        }
-        ++previous_index;
-        continue;
-      }
-      if (previous_index == files_.size() ||
-          LessProjectFile(files[scanned_index], files_[previous_index])) {
-        append_upsert(files[scanned_index], ChangedPart::Paths);
-        ++scanned_index;
-        continue;
-      }
-      if (files[scanned_index] != files_[previous_index]) {
-        append_upsert(files[scanned_index], ChangedPart::Metadata);
-      }
-      ++previous_index;
-      ++scanned_index;
-    }
-    if (changed == ChangedPart::Nothing && status == scan_status_) {
-      return false;
-    }
-    files_ = std::move(files);
-    scan_status_ = status;
-    NoteChangedLocked(std::max(changed, ChangedPart::Metadata));
-  }
-  EnsureFresh(ProjectFileScanMode::ExcludeHidden);
-  return true;
-}
-
 void FileIndex::Refresh() {
   std::filesystem::path root;
   std::vector<std::string> excludes;

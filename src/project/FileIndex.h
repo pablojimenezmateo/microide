@@ -61,9 +61,6 @@ class FileIndex {
                                             const std::vector<std::string>& exclude_globs,
                                             ProjectFileScanStatus* out_status = nullptr);
   void ReplaceScannedFiles(std::vector<ProjectFile> files, ProjectFileScanStatus status);
-  bool ReplaceScannedFilesReportingChanges(
-      std::vector<ProjectFile> files, ProjectFileScanStatus status,
-      std::vector<platform::IndexUpdateBatch::Change>* out_changes);
   void SetFollowOutOfRootSymlinks(bool follow) {
     follow_out_of_root_symlinks_.store(follow, std::memory_order_relaxed);
   }
