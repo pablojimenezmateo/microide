@@ -101,6 +101,22 @@ def select_scenarios(patterns: list[str]) -> list[str]:
     return chosen
 
 
+# Seconds in the qa lane of 2026-12-23. The suite ends with its last flow, so the
+# long ones start first; any other flow is short and keeps the registry's order.
+LONG_FLOWS = {
+    "settings-filter": 89, "commands-run-*": 88, "menu-clicks-compact-*": 63, "sweeps-matrix-*-keys": 59, "keys": 48,
+    "menu-clicks-*": 45, "sweeps-matrix-*": 39, "menus": 37, "editor-toggles": 36, "context-menus": 34,
+    "scrollbars": 32, "settings-sweep-*": 25,
+}
+
+
+def longest_first(names: list[str]) -> list[str]:
+    """The names with the known long flows ahead, the longest one first."""
+    def seconds(name: str) -> int:
+        return max((cost for pattern, cost in LONG_FLOWS.items() if fnmatch.fnmatchcase(name, pattern)), default=0)
+    return sorted(names, key=seconds, reverse=True)
+
+
 def run_scenario(name: str, args: argparse.Namespace,
                  out: Path | None = None) -> tuple[str, list[str], int, set[str], dict]:
     """One scenario on its own Xvfb, fixture and XDG tree. Returns its report
@@ -158,7 +174,7 @@ def command_coverage(app: q.App) -> dict:
 # Scenarios that run every command once to see it does not crash or misreport,
 # and check nothing a command DOES: a command only they drive is a gap all the
 # same, and the ledger lists those apart.
-SMOKE_SCENARIOS = frozenset({"commands-run"})
+SMOKE_SCENARIOS = frozenset(name for name in s.SCENARIOS if name.startswith("commands-run-"))
 # Input, not actions: `key` and `pointer` press what they name and leave the
 # receipt to what ran (ActionCoordinator), so they are never counted.
 UNCOUNTED_COMMANDS = frozenset({"key", "pointer"})
@@ -239,7 +255,7 @@ def cmd_suite(args: argparse.Namespace) -> int:
     records: dict[str, dict] = {}
     lock = threading.Lock()
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        futures = [pool.submit(run_scenario, name, args) for name in names]
+        futures = [pool.submit(run_scenario, name, args) for name in longest_first(names)]
         for future in concurrent.futures.as_completed(futures):
             name, lines, found, kinds, coverage = future.result()
             records[name] = coverage

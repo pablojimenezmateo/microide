@@ -6,10 +6,11 @@ non-default setting to show. The sweep takes the catalogue from the `settings`
 query -- id, type, scope, range, enum values, current value -- so a setting added
 to the registry is swept the day it lands, with nothing to update here.
 
-Three flows: `settings-sweep` sets every setting to every value it can take
-through `set-setting` (the deterministic path a `--set` or a control spec uses)
-and checks the value reads back, the Settings overlay shows it, the app survives
-and every frame is clean, plus a receipt for each setting with a cheap observable;
+The flows: `settings-sweep-N` set every setting of their part to every value it
+can take through `set-setting` (the deterministic path a `--set` or a control spec
+uses) and check the value reads back, the app survives and every frame is clean,
+plus a receipt for each setting with a cheap observable; `settings-filter` finds
+every setting in the Settings tab by its id, with its value;
 `settings-controls` drives each kind of row control with the pointer (checkbox,
 stepper at its bounds, segmented enum, text value, the font picker, the filter);
 `settings-persist` writes a batch of user- and project-scope values and reads
@@ -22,7 +23,7 @@ import re
 from typing import Callable
 
 import microide_qa as q
-from flows_common import close_tool_tab, dismiss, open_file, settings_tab_active, step
+from flows_common import close_tool_tab, dismiss, one_flow_each, open_file, settings_tab_active, step
 
 # Settings the sweep leaves alone, and why: a value here changes what the harness
 # itself stands on, or spawns something.
@@ -185,16 +186,18 @@ RECEIPTS: dict[tuple[str, str], tuple[str, Callable[[q.App], object]]] = {
 }
 
 
-def flow_settings_sweep(app: q.App) -> None:
-    """Every setting to every value it can take, each read back and shown."""
+SWEEP_PARTS = 3
+
+
+def flow_settings_sweep(app: q.App, part: int) -> None:
+    """One part of the settings, each to every value it can take and read back."""
     open_file(app, "src/scheduler.cpp")
     app.send("open", "src/main.cpp")
     app.key("ctrl+grave")
     app.wait_until(lambda: app.ui()["panel"]["visible"], 5.0, "the terminal panel")
     app.send("focus", "editor")
-    rows = _catalogue(app)
     swept = 0
-    for row in rows:
+    for row in _catalogue(app)[part::SWEEP_PARTS]:
         setting, kind = row["id"], row["type"]
         if setting in SKIP or row.get("plugin"):
             continue
@@ -234,13 +237,16 @@ def flow_settings_sweep(app: q.App) -> None:
             app.send("set-setting", setting, row["default"])
             app.settle(0.1)
     print(f"settings-sweep: {swept} values set", flush=True)
-    app.expect(swept > 120, f"the sweep set the catalogue ({swept} values)")
+    app.expect(swept > 120 // SWEEP_PARTS, f"the sweep set the catalogue ({swept} values)")
     app.send("focus", "editor")
     leftovers = [(r["id"], r["value"]) for r in app.query("settings")
                  if r["id"] not in SKIP and not r.get("plugin") and not _same_value(r["type"], r["value"], r["default"])]
     app.expect(not leftovers, f"every setting is back at its default after the sweep ({leftovers})")
 
-    # The overlay paints the current value of every row: filter for each id.
+
+def flow_settings_filter(app: q.App) -> None:
+    """Settings shows every row with its current value when filtered by its id."""
+    rows = _catalogue(app)
     app.key("ctrl+comma")
     app.wait_for("field:settings/filter", 3.0)
     for row in rows:
@@ -512,7 +518,8 @@ def flow_color_theme_pick(app: q.App) -> None:
 
 FLOWS: dict[str, Callable[[q.App], None]] = {
     "color-theme-pick": flow_color_theme_pick,
-    "settings-sweep": flow_settings_sweep,
+    **one_flow_each("settings-sweep", flow_settings_sweep, {str(part + 1): (part,) for part in range(SWEEP_PARTS)}),
+    "settings-filter": flow_settings_filter,
     "settings-controls": flow_settings_controls,
     "settings-persist": flow_settings_persist,
 }

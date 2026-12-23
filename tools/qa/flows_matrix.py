@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import Callable
 
 import microide_qa as q
-from flows_common import dismiss, step
+from flows_common import dismiss, one_flow_each, step
 from flows_context_menus import scenario_context_menus
 from flows_keys import scenario_keys
 
@@ -51,16 +51,17 @@ def _apply(app: q.App, name: str, settings: tuple[tuple[str, str], ...],
     step(app, f"layout {name}", 0.4)
 
 
-def scenario_sweeps_matrix(app: q.App) -> None:
-    """`keys` and `context-menus` once per non-default layout."""
-    for name, settings, commands in MATRIX:
-        _apply(app, name, settings, commands)
-        scenario_keys(app)
-        dismiss(app)
-        scenario_context_menus(app)
-        dismiss(app)
+def scenario_sweeps_matrix(app: q.App, sweep: Callable[[q.App], None], name: str,
+                           settings: tuple[tuple[str, str], ...], commands: tuple[tuple[str, ...], ...]) -> None:
+    """`keys` or `context-menus` in one non-default layout."""
+    _apply(app, name, settings, commands)
+    sweep(app)
+    dismiss(app)
     _apply(app, "default", _layout(), (("colorscheme", "default"),))
 
 
-FLOWS: dict[str, Callable[[q.App], None]] = {"sweeps-matrix": scenario_sweeps_matrix}
-ENV: dict[str, dict[str, str]] = {"sweeps-matrix": {"MICROIDE_QA_ACTION_DRY_RUN": "1"}}
+_SWEEPS = {"keys": scenario_keys, "context-menus": scenario_context_menus}
+FLOWS: dict[str, Callable[[q.App], None]] = one_flow_each("sweeps-matrix", scenario_sweeps_matrix, {
+    f"{layout[0].split(',')[0].replace(' ', '-')}-{sweep}": (_SWEEPS[sweep], *layout)
+    for layout in MATRIX for sweep in _SWEEPS})
+ENV: dict[str, dict[str, str]] = {name: {"MICROIDE_QA_ACTION_DRY_RUN": "1"} for name in FLOWS}

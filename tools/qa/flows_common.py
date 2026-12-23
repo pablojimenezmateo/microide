@@ -11,6 +11,7 @@ from __future__ import annotations
 import subprocess
 import time
 from pathlib import Path
+from typing import Callable
 
 import microide_qa as q
 
@@ -277,3 +278,15 @@ def choose_from_context_menu_by_keys(app: q.App, label: str) -> bool:
     app.expect(False, f"Down reaches {label!r} in the context menu")
     app.key("Escape")
     return False
+
+
+def one_flow_each(prefix: str, flow: Callable[..., None], cases: dict[str, tuple]) -> dict[str, Callable[[q.App], None]]:
+    """`<prefix>-<case>` for every case of a flow that walks several, each an app of
+    its own that runs beside the others: one flow over nine menus took 361 s, and
+    the whole suite waited for it. The arguments follow the app."""
+    def of(arguments: tuple) -> Callable[[q.App], None]:
+        def run(app: q.App) -> None:
+            flow(app, *arguments)
+        run.__doc__ = flow.__doc__
+        return run
+    return {f"{prefix}-{case}": of(arguments) for case, arguments in cases.items()}

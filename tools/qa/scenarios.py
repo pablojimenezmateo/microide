@@ -18,6 +18,7 @@ import time
 from typing import Callable
 
 import microide_qa as q
+from flows_common import one_flow_each
 
 FOCUSES = ("editor", "sidebar", "panel")
 
@@ -140,64 +141,60 @@ def _click_rows(app: q.App, where: str, reopen: Callable[[], None], owner_prefix
         _escape_everything(app)
 
 
-def scenario_menu_clicks(app: q.App) -> None:
-    """Click every row of every menu with the pointer, in each layout, and check
-    the click ran that row (the `ui` receipt) and not a surface beneath the menu.
-    The app runs with MICROIDE_QA_MENU_DRY_RUN=1 (SCENARIO_ENV), so a row records
-    its run and closes the menu without quitting, closing the project or opening a
-    native picker."""
+def scenario_menu_clicks(app: q.App, layout: str, settings: tuple[tuple[str, str], ...], view: str) -> None:
+    """Click every row of every menu with the pointer, in one layout and sidebar
+    view, and check the click ran that row (the `ui` receipt) and not a surface
+    beneath the menu. The app runs with MICROIDE_QA_MENU_DRY_RUN=1 (SCENARIO_ENV),
+    so a row records its run and closes the menu without quitting, closing the
+    project or opening a native picker."""
     _open_source(app)
-    for layout, settings, views in MENU_CLICK_LAYOUTS:
-        for key, value in settings:
-            reply = app.send("set-setting", key, value)
-            app.expect(bool(reply.get("ok")), f"{layout}: set-setting {key} {value} ({reply})")
-        app.settle(0.3)
-        app.check(f"layout {layout}")
-        for view in views:
-            if not any(e["name"] == f"sidebar-view:{view}" for e in app.elements("sidebar-view")):
-                app.expect(False, f"{layout}: no {view} view button ({[e['name'] for e in app.elements('sidebar-view')]})")
-                continue
-            app.click_named(f"sidebar-view:{view}")
-            app.settle(0.2)
-            menus = [e["name"] for e in app.elements("menu")]
-            for menu in menus:
-                label = menu.split(":", 1)[1]
-                _click_rows(app, f"{layout}, {view} view, {label}",
-                            lambda: (app.click_named(menu), app.settle(0.15)),
-                            f"menu-item:{label}/")
-            # The menus the bar could not fit sit behind its chevron (every menu, in
-            # compact mode): open the popup, pick the menu, then sweep its rows the
-            # same way. A layout with neither menus nor a chevron swept nothing and
-            # passed, which is what the compact layout did until 2026-10-20.
-            chevron = any(e["name"] == "button:menu-bar/more" for e in app.elements("button"))
-            app.expect(menus or chevron, f"{layout}: the menu bar shows its menus or a chevron to them")
-            if chevron:
-                app.click_named("button:menu-bar/more")
-                app.settle(0.2)
-                app.check(f"{layout}: open the menu chevron")
-                app.expect(app.ui()["menu"]["overflow"], f"{layout}: the chevron opens the overflow popup")
-                folded = [e["label"] for e in app.elements("menu-item", prefix="menu-item:more/")]
-                app.key("Escape")
-                app.settle(0.1)
-                app.expect(len(folded) + len(menus) >= 8, f"{layout}: every menu is reachable ({menus} + {folded})")
-                for label in folded:
-                    def reopen(label: str = label) -> None:
-                        app.click_named("button:menu-bar/more")
-                        app.settle(0.15)
-                        app.click_named(f"menu-item:more/{label}")
-                        app.settle(0.15)
-                    reopen()
-                    app.expect(app.ui()["menu"]["menu"] == label, f"{layout}: the popup's {label} row opens that menu")
-                    app.key("Escape")
-                    app.settle(0.1)
-                    _click_rows(app, f"{layout}, {view} view, {label} (via chevron)", reopen, f"menu-item:{label}/")
-            # The sidebar's views menu, anchored on its button over the tree.
-            if any(e["name"] == "button:sidebar/more" for e in app.elements("button")):
-                _click_rows(app, f"{layout}, {view} view, sidebar views menu",
-                            lambda: (app.click_named("button:sidebar/more"), app.settle(0.15)),
-                            "menu-item:")
-        app.click_named("sidebar-view:tree")
+    for key, value in settings:
+        reply = app.send("set-setting", key, value)
+        app.expect(bool(reply.get("ok")), f"{layout}: set-setting {key} {value} ({reply})")
+    app.settle(0.3)
+    app.check(f"layout {layout}")
+    if not any(e["name"] == f"sidebar-view:{view}" for e in app.elements("sidebar-view")):
+        app.expect(False, f"{layout}: no {view} view button ({[e['name'] for e in app.elements('sidebar-view')]})")
+        return
+    app.click_named(f"sidebar-view:{view}")
+    app.settle(0.2)
+    menus = [e["name"] for e in app.elements("menu")]
+    for menu in menus:
+        label = menu.split(":", 1)[1]
+        _click_rows(app, f"{layout}, {view} view, {label}",
+                    lambda: (app.click_named(menu), app.settle(0.15)),
+                    f"menu-item:{label}/")
+    # The menus the bar could not fit sit behind its chevron (every menu, in
+    # compact mode): open the popup, pick the menu, then sweep its rows the
+    # same way. A layout with neither menus nor a chevron swept nothing and
+    # passed, which is what the compact layout did until 2026-10-20.
+    chevron = any(e["name"] == "button:menu-bar/more" for e in app.elements("button"))
+    app.expect(menus or chevron, f"{layout}: the menu bar shows its menus or a chevron to them")
+    if chevron:
+        app.click_named("button:menu-bar/more")
         app.settle(0.2)
+        app.check(f"{layout}: open the menu chevron")
+        app.expect(app.ui()["menu"]["overflow"], f"{layout}: the chevron opens the overflow popup")
+        folded = [e["label"] for e in app.elements("menu-item", prefix="menu-item:more/")]
+        app.key("Escape")
+        app.settle(0.1)
+        app.expect(len(folded) + len(menus) >= 8, f"{layout}: every menu is reachable ({menus} + {folded})")
+        for label in folded:
+            def reopen(label: str = label) -> None:
+                app.click_named("button:menu-bar/more")
+                app.settle(0.15)
+                app.click_named(f"menu-item:more/{label}")
+                app.settle(0.15)
+            reopen()
+            app.expect(app.ui()["menu"]["menu"] == label, f"{layout}: the popup's {label} row opens that menu")
+            app.key("Escape")
+            app.settle(0.1)
+            _click_rows(app, f"{layout}, {view} view, {label} (via chevron)", reopen, f"menu-item:{label}/")
+    # The sidebar's views menu, anchored on its button over the tree.
+    if any(e["name"] == "button:sidebar/more" for e in app.elements("button")):
+        _click_rows(app, f"{layout}, {view} view, sidebar views menu",
+                    lambda: (app.click_named("button:sidebar/more"), app.settle(0.15)),
+                    "menu-item:")
 
 
 def scenario_overlays(app: q.App) -> None:
@@ -416,9 +413,13 @@ if _on_disk != set(FLOW_MODULES):
     raise ImportError(f"scenarios.FLOW_MODULES and tools/qa/flows_*.py disagree: "
                       f"unlisted {sorted(_on_disk - set(FLOW_MODULES))}, missing {sorted(set(FLOW_MODULES) - _on_disk)}")
 
+_MENU_CLICKS = one_flow_each("menu-clicks", scenario_menu_clicks, {
+    f"{layout.split(',')[0].replace(' ', '-')}-{view}": (layout, settings, view)
+    for layout, settings, views in MENU_CLICK_LAYOUTS for view in views})
+
 SCENARIOS: dict[str, Callable[[q.App], None]] = {
     "menus": scenario_menus,
-    "menu-clicks": scenario_menu_clicks,
+    **_MENU_CLICKS,
     "overlays": scenario_overlays,
     "overlay-backdrop": scenario_overlay_backdrop,
     "sidebar-views": scenario_sidebar_views,
@@ -429,7 +430,7 @@ SCENARIOS: dict[str, Callable[[q.App], None]] = {
     "scrolling": scenario_scrolling,
 }
 SCENARIO_PLUGINS: dict[str, tuple[str, ...]] = {}
-SCENARIO_ENV: dict[str, dict[str, str]] = {"menu-clicks": {"MICROIDE_QA_MENU_DRY_RUN": "1"}}
+SCENARIO_ENV: dict[str, dict[str, str]] = {name: {"MICROIDE_QA_MENU_DRY_RUN": "1"} for name in _MENU_CLICKS}
 
 def _redefined_top_level_names(path: Path) -> list[str]:
     """Functions or classes a module defines twice at its top level: the second

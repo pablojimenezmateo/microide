@@ -4,7 +4,7 @@ The menu and key sweeps run with a dry-run switch (a row or a chord records the
 action it would run), so the actions themselves -- GlobalActionExecutor -- ran at
 27 % in the coverage build (TD-2026-10-18-364). This runs each command of the
 `commands` query once, bare (no arguments: the argument-taking ones answer with
-their usage, which is a path too), in three places a person is: a source file,
+their usage, which is a path too), in three places a person is, a flow each: a source file,
 a diff, and no project at all. After each the app must answer, its frames must
 match a full repaint, and Escape must leave it unmodal.
 """
@@ -57,13 +57,15 @@ def _sweep(app: q.App, where: str, names: list[str], restore: Callable[[], None]
     app.expect(ran > len(names) // 3, f"{where}: commands run bare ({ran} of {len(names)})")
 
 
-def flow_commands_run(app: q.App) -> None:
-    """Each command once, for real, from a source file, from a diff, and with no
-    project open."""
+def _bare_commands(app: q.App) -> list[str]:
     names = [c["command"] for c in app.query("commands")
              if not c.get("plugin") and c["command"] not in SKIP and c["command"] != LAST]
     app.expect(len(names) > 150, f"the commands query lists the commands ({len(names)})")
+    return names
 
+
+def flow_commands_from_a_source_file(app: q.App) -> None:
+    """Each command once, for real, from a source file."""
     def source() -> None:
         app.send("open", "src/scheduler.cpp")
         app.send("focus", "editor")
@@ -71,26 +73,27 @@ def flow_commands_run(app: q.App) -> None:
     source()
     app.wait_until(lambda: (app.active_tab() or {}).get("title") == "scheduler.cpp", 5.0, "scheduler.cpp")
     step(app, "a source file", 0.3)
-    _sweep(app, "source file", names, source)
-    if not app.alive():
-        return
+    _sweep(app, "source file", _bare_commands(app), source)
 
-    app.send("review-commit", "HEAD")
+
+def flow_commands_from_a_diff(app: q.App) -> None:
+    """Each command once, for real, from a diff."""
+    def diff() -> None:
+        app.send("review-commit", "HEAD")
+        app.send("focus", "editor")
+
+    diff()
     if app.wait_until(lambda: q.loaded_diff(app.active_tab()), 8.0, "a diff tab"):
         step(app, "a diff", 0.3)
+        _sweep(app, "diff", _bare_commands(app), diff)
 
-        def diff() -> None:
-            app.send("review-commit", "HEAD")
-            app.send("focus", "editor")
 
-        _sweep(app, "diff", names, diff)
-    if not app.alive():
-        return
-
+def flow_commands_without_a_project(app: q.App) -> None:
+    """Each command once, for real, with no project open."""
     reply = app.send_line(LAST)
     app.expect(bool(reply.get("ok")), f"project-close runs ({reply})")
     step(app, "no project", 0.5)
-    _sweep(app, "no project", names)
+    _sweep(app, "no project", _bare_commands(app))
     if app.alive():
         app.wait_until(lambda: bool(app.query("status")), 30.0, "a status answer at the end")
 
@@ -147,4 +150,6 @@ def flow_argument_pickers(app: q.App) -> None:
     dismiss(app)
 
 
-FLOWS: dict[str, Callable[[q.App], None]] = {"commands-run": flow_commands_run, "argument-pickers": flow_argument_pickers}
+FLOWS: dict[str, Callable[[q.App], None]] = {
+    "commands-run-source": flow_commands_from_a_source_file, "commands-run-diff": flow_commands_from_a_diff,
+    "commands-run-no-project": flow_commands_without_a_project, "argument-pickers": flow_argument_pickers}
