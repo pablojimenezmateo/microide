@@ -314,6 +314,7 @@ bool TextViewport::ApplyHistoryStep(bool redo) {
   }
   ClampCaretSetToDocument();
   DedupeSecondaryCaretsAgainstPrimary();
+  preferred_columns_stale_ = true;
   {
     util::PerformanceTrace::Scope scope(redo ? "TextViewport::Redo::BuildAppliedEdit"
                                              : "TextViewport::Undo::BuildAppliedEdit");

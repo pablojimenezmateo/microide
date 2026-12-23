@@ -108,7 +108,8 @@ void TextViewport::ReloadPreservingViewState(std::string_view text) {
 }
 
 std::optional<TextViewport::ScrolledView> TextViewport::CaptureScrolledView() const {
-  if (document_ == nullptr || scroll_line_ == 0) {
+  const bool caret_at_start = cursor_line_ == 0 && cursor_column_ == 0;
+  if (document_ == nullptr || (scroll_line_ == 0 && caret_at_start)) {
     return std::nullopt;
   }
   const std::size_t caret_row = CursorVisualRow();
@@ -116,11 +117,14 @@ std::optional<TextViewport::ScrolledView> TextViewport::CaptureScrolledView() co
                       .caret_was_visible = caret_row >= scroll_line_ && caret_row < scroll_line_ + visible_lines_};
 }
 
-void TextViewport::KeepTopLineAfterRewrap(const std::optional<ScrolledView>& before) {
+void TextViewport::KeepViewAfterRewrap(const std::optional<ScrolledView>& before) {
   if (before.has_value()) {
     scroll_line_ = VisualRowForLine(before->top_line);
   }
   ClampScrollState();
+  if (before.has_value() && before->caret_was_visible) {
+    EnsureCursorVisible();
+  }
 }
 
 void TextViewport::SetTabSize(std::size_t tab_size) {
@@ -135,10 +139,7 @@ void TextViewport::SetTabSize(std::size_t tab_size) {
     InvalidateDerivedCaches(InvalidationReason::LayoutShape, 0);
   }
   RefreshPreferredColumns();
-  KeepTopLineAfterRewrap(before);
-  if (!before.has_value() || before->caret_was_visible) {
-    EnsureCursorVisible();
-  }
+  KeepViewAfterRewrap(before);
 }
 
 void TextViewport::SetIndentWidth(std::size_t indent_width) {
@@ -170,10 +171,7 @@ void TextViewport::SetSoftWrap(bool soft_wrap) {
     caret.wrap_affinity = WrapRowAffinity::kNextRow;
   }
   RefreshPreferredColumns();
-  KeepTopLineAfterRewrap(before);
-  if (before.has_value() && before->caret_was_visible) {
-    EnsureCursorVisible();
-  }
+  KeepViewAfterRewrap(before);
 }
 
 void TextViewport::RevealCaret() {
