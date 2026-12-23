@@ -1150,6 +1150,24 @@ void TestDebugHoverModelBehavior() {
          "Clear resets to Empty and bumps the generation");
 }
 
+void TestDebugVariablesSelectionStaysOnItsValueWhenChildrenArrive() {
+  namespace codec = microide::workspace::dap_protocol;
+  microide::workspace::DebugVariablesModel model;
+  (void)model.ApplyScopes({codec::DapScope{.name = "Arguments", .variables_reference = 1000},
+                           codec::DapScope{.name = "Globals", .variables_reference = 2000}});
+  Expect(model.ToggleRow(0).reference == 1000, "Arguments asks for its children");
+  model.SetSelectedRow(2);
+  Expect(model.Rows()[2].display_name == "Globals", "Globals is selected below the loading row");
+
+  (void)model.ApplyVariables(1000,
+                             {codec::DapVariable{.name = "x", .value = "1", .variables_reference = 0},
+                              codec::DapVariable{.name = "y", .value = "2", .variables_reference = 0},
+                              codec::DapVariable{.name = "z", .value = "3", .variables_reference = 0}},
+                             0);
+  Expect(model.Rows()[model.SelectedRow()].display_name == "Globals",
+         "the children that arrived above it do not take its selection");
+}
+
 void TestDebugVariablesModelTreeBehavior() {
   DebugVariablesModel model;
   model.BeginFrame(7);
@@ -3589,6 +3607,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DebugService/SessionSetVariableGatedOnCapability",
           TestDebugSessionSetVariableGatedOnCapability);
   AddTest(tests, "DebugService/VariablesModelTreeBehavior", TestDebugVariablesModelTreeBehavior);
+  AddTest(tests, "DebugService/VariablesSelectionStaysOnItsValueWhenChildrenArrive",
+          TestDebugVariablesSelectionStaysOnItsValueWhenChildrenArrive);
   AddTest(tests, "DebugService/VariablesModelExpansionIsPerSibling",
           TestDebugVariablesModelExpansionIsPerSiblingNotByNameOnly);
   AddTest(tests, "DebugService/VariablesShowMoreClearsOnEmptyOverReportedPage",

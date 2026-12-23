@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- The selected variable in the debugger stays selected when the values above it
+  are loaded.
+
 - Expanding a row in a plugin's sidebar keeps the list on screen and the row
   selected; the list went blank until the plugin answered and the first row was
   selected.
