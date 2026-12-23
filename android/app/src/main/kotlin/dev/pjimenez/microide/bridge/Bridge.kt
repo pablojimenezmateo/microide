@@ -17,7 +17,11 @@ data class Host(
     val jump: Endpoint? = null,
     val notesHub: Boolean = false,
     val commands: List<String> = emptyList(),
-)
+) {
+    private fun hops(): List<Endpoint?> = listOf(target, jump).map { it?.copy(pinnedKey = "") }
+
+    fun isReachedLike(other: Host): Boolean = hops() == other.hops()
+}
 
 data class SavedKey(val publicKey: String, val keystoreKey: String)
 

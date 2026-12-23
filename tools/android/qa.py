@@ -466,6 +466,13 @@ def disconnect_hung_attempt(device, hung, flow):
     hung.start()
 
 
+def save_user(device, user):
+    device.tap("Edit")
+    device.fill(3, user)
+    device.tap_below("Save")
+    device.wait("Edit")
+
+
 def connection_flows(device, sshd):
     log("connection: connect")
     device.wait("Not connected.")
@@ -475,6 +482,14 @@ def connection_flows(device, sshd):
     device.back()
     device.wait("Connected.")
     device.tap("qa")
+
+    log("connection: a host edited to be reached another way is not shown as connected")
+    save_user(device, "someone")
+    device.wait("Not connected.")
+    save_user(device, getpass.getuser())
+    device.tap("Connect")
+    device.unlock_if_asked()
+    device.wait("Connected.", timeout=60)
 
     log("connection: a drop while the host does not answer")
     sshd.pause()
