@@ -617,6 +617,32 @@ void TestAGapFillsWhenTheClientScrollbackIsFull() {
   }
 }
 
+void TestAnOutageOnTheAlternateScreenLeavesTheHistoryItsOwnLines() {
+  Mirror mirror(3, 20);
+  mirror.channel->history_source = &mirror.host;
+  mirror.Write("before\r\n");
+  Expect(mirror.Sync(), "sync");
+  mirror.Write("\x1b[?1049hfull screen");
+  Expect(mirror.Sync(), "a full-screen program starts");
+  TerminalSessionTestAccess::SetDetachGrace(mirror.client, std::chrono::milliseconds(0));
+  mirror.client.HostEnded(terminal::HostEnd::LinkLost, "no route");
+  mirror.Write("!");
+  Expect(mirror.Sync(), "the link returns under it");
+  Expect(LineText(mirror.client.SnapshotLines().front()).find("was unreachable for") != std::string::npos,
+         "the outage is told above the program's screen");
+  mirror.Write("\x1b[?1049l");
+  Expect(mirror.Sync(), "the program ends");
+  mirror.ExpectSame("after the program");
+
+  for (int i = 0; i < 30; ++i) {
+    mirror.Write("flood " + std::to_string(i) + "\r\n");
+  }
+  Expect(mirror.Sync(0), "the scrolled lines are withheld");
+  mirror.client.RequestHostGapFill(0, mirror.client.SnapshotLines().size());
+  Expect(mirror.channel->history_requests == 1, "the rule asks for them");
+  mirror.ExpectSame("the lines fetched are the ones withheld");
+}
+
 void TestAGapTheHostNoLongerHoldsIsAskedForOnce() {
   Mirror mirror(3, 20);
   mirror.client.SetMaxScrollbackLines(5000);
@@ -1000,6 +1026,8 @@ void RegisterTerminalHostTests(std::vector<TestCase>& tests) {
           TestCreditWindowWithholdsScrollbackAsOneCountedGap);
   AddTest(tests, "TerminalHost/AGapRuleOnScreenFillsWithTheHostLinesItWithheld",
           TestAGapRuleOnScreenFillsWithTheHostLinesItWithheld);
+  AddTest(tests, "TerminalHost/AnOutageOnTheAlternateScreenLeavesTheHistoryItsOwnLines",
+          TestAnOutageOnTheAlternateScreenLeavesTheHistoryItsOwnLines);
   AddTest(tests, "TerminalHost/AGapTheHostNoLongerHoldsIsAskedForOnce",
           TestAGapTheHostNoLongerHoldsIsAskedForOnce);
   AddTest(tests, "TerminalHost/AGrowingScreenTakesBackHostLinesFromAGapRule",

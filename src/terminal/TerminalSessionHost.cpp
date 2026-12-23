@@ -105,7 +105,9 @@ bool HostDetachedAt(const TerminalHostMode& host, std::chrono::steady_clock::tim
 void InsertHostRule(std::deque<TerminalLine>& lines, TerminalHostMode& host,
                     std::uint64_t trim_total, std::size_t& cursor_row, TerminalLine line) {
   const std::size_t at = lines.size() - std::min(host.screen_lines, lines.size());
-  host.history.AddGap(trim_total + at, 0);
+  if (!host.alternate) {
+    host.history.AddGap(trim_total + at, 0);
+  }
   lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at), std::move(line));
   ++cursor_row;
 }

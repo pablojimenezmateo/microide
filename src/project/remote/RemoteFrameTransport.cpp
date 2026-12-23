@@ -235,6 +235,7 @@ void RemoteFrameTransport::Run() {
                                               : (fds[write_index].revents &
                                                  (POLLOUT | POLLERR | POLLHUP)) != 0);
     if ((write_ready || HasWritable()) && !FlushWrites()) {
+      (void)ReadAvailable();
       Close("write to the peer failed");
       return;
     }

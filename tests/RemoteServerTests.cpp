@@ -39,11 +39,13 @@
 #include <vector>
 
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <linux/inet_diag.h>
 #include <linux/netlink.h>
 #include <linux/sock_diag.h>
 #include <netinet/tcp.h>
 #include <netinet/in.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -380,6 +382,58 @@ void TestAttachStartsOnDemandAndTheServerIdlesOut() {
   Expect(WaitUntil([&]() { return ::access(remote::ServerSocketPath(dir).c_str(), F_OK) != 0; },
                    std::chrono::seconds(10)),
          "the on-demand server idles out and removes its socket");
+}
+
+void TestAttachDeliversWhatAClientThatStoppedReadingSaid() {
+  ShortTempDir temp;
+  const std::filesystem::path dir = temp.path() / "s";
+  std::filesystem::create_directories(dir);
+  std::filesystem::permissions(dir, std::filesystem::perms::owner_all);
+  std::string error;
+  const int listener = platform::ListenUnixSocket(remote::ServerSocketPath(dir), &error);
+  Expect(listener >= 0, "a stand-in for the server listens: " + error);
+  platform::AsyncSubprocess attach;
+  Expect(attach.Start({ServerBinary(), "attach", "--socket-dir", dir.string()}), "attach starts");
+  int server = -1;
+  Expect(WaitUntil([&] { return (server = ::accept4(listener, nullptr, nullptr, SOCK_CLOEXEC | SOCK_NONBLOCK)) >= 0; },
+                   std::chrono::seconds(20)),
+         "and connects");
+
+  const std::string output(64 * 1024, 'o');
+  const auto keep_sending = [&] {
+    while (::send(server, output.data(), output.size(), MSG_NOSIGNAL) > 0) {
+    }
+  };
+  const int pipe_bytes = ::fcntl(attach.stdout_fd(), F_GETPIPE_SZ);
+  Expect(WaitUntil(
+             [&] {
+               keep_sending();
+               int unread = 0;
+               return ::ioctl(attach.stdout_fd(), FIONREAD, &unread) == 0 && unread >= pipe_bytes;
+             },
+             std::chrono::seconds(20)),
+         "the server sends more than the client, which reads nothing, has room for");
+
+  Expect(attach.Write("close it"), "the client says its last words");
+  attach.CloseStdin();
+  std::string heard;
+  bool ended = false;
+  Expect(WaitUntil(
+             [&] {
+               keep_sending();
+               char buffer[256];
+               const ssize_t n = ::recv(server, buffer, sizeof(buffer), 0);
+               if (n > 0) {
+                 heard.append(buffer, static_cast<std::size_t>(n));
+               }
+               ended = ended || n == 0;
+               return ended;
+             },
+             std::chrono::seconds(20)),
+         "the server hears that the client is done");
+  Expect(heard == "close it", "after what it said last: '" + heard + "'");
+  ::close(server);
+  ::close(listener);
 }
 
 void TestAnOnDemandServerWaitsForItsFirstClient() {
@@ -1436,6 +1490,8 @@ void RegisterRemoteServerTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteServer/PollingStatusDoesNotKeepAnOnDemandServerAlive",
           TestPollingStatusDoesNotKeepAnOnDemandServerAlive);
   AddTest(tests, "RemoteServer/AnOnDemandServerWaitsForItsFirstClient", TestAnOnDemandServerWaitsForItsFirstClient);
+  AddTest(tests, "RemoteServer/AttachDeliversWhatAClientThatStoppedReadingSaid",
+          TestAttachDeliversWhatAClientThatStoppedReadingSaid);
   AddTest(tests, "RemoteServer/AttachStartsOnDemandAndTheServerIdlesOut",
           TestAttachStartsOnDemandAndTheServerIdlesOut);
   AddTest(tests, "RemoteServer/EphemeralPortRangeIsTheHosts", TestEphemeralPortRangeIsTheHosts);
