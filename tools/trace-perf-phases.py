@@ -52,6 +52,8 @@ import re
 import subprocess
 import sys
 
+import lto_addr2line
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 BASELINES = REPO / "tests" / "perf" / "baselines"
 DEFAULT_BINARY = REPO / "build" / "microide-perf-trace" / "microide" / "microide_perf"
@@ -117,9 +119,7 @@ def phases_from_baselines(scenario_filter: str | None) -> list[tuple[str, str, f
     return out
 
 
-# addr2line on an LTO binary costs seconds per invocation, and the same offsets
-# recur across phases (every stack ends in the same harness frames). Without this
-# the sweep spent most of its wall time re-resolving addresses it had already seen.
+# The same offsets recur across phases: every stack ends in the same harness frames.
 _RESOLVE_CACHE: dict[str, list[str]] = {}
 
 
@@ -133,31 +133,10 @@ def demangle(names: list[str]) -> list[str]:
 
 
 def resolve_offsets(binary: pathlib.Path, offsets: list[str]) -> dict[str, list[str]]:
-    """addr2line every module-relative offset INTO `binary`, memoized across phases."""
-    unknown = [o for o in offsets if o not in _RESOLVE_CACHE]
-    if unknown:
-        proc = subprocess.run(
-            ["addr2line", "-e", str(binary), "-f", "-C", "-p", *unknown],
-            capture_output=True, text=True, check=False,
-        )
-        resolved = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
-        # One line per offset without -i; with an inline chain addr2line emits the
-        # chain on continuation lines, which -p prefixes with "(inlined by)".
-        current: list[str] = []
-        index = 0
-        for line in resolved:
-            if line.startswith("(inlined by)") and current:
-                current.append(line)
-                continue
-            if current and index < len(unknown):
-                _RESOLVE_CACHE[unknown[index]] = current
-                index += 1
-            current = [line]
-        if current and index < len(unknown):
-            _RESOLVE_CACHE[unknown[index]] = current
-        for offset in unknown:
-            _RESOLVE_CACHE.setdefault(offset, [])
-    return {offset: _RESOLVE_CACHE.get(offset, []) for offset in offsets}
+    """Every module-relative offset INTO `binary`, memoized across phases."""
+    unknown = sorted(set(offsets) - _RESOLVE_CACHE.keys())
+    _RESOLVE_CACHE.update(lto_addr2line.resolve(binary, unknown))
+    return {offset: _RESOLVE_CACHE[offset] for offset in offsets}
 
 
 def shorten(line: str) -> str:

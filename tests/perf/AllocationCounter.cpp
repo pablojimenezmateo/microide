@@ -244,7 +244,7 @@ void Allocations::DumpTracedAllocationSites() {
                  kTraceBuckets);
   }
   std::fprintf(stderr,
-               "[alloctrace] resolve with: addr2line -e <binary> -f -C -p <address>...\n");
+               "[alloctrace] resolve with: llvm-addr2line -e <binary> -f -C -p <address>...\n");
   const std::size_t limit = std::min<std::size_t>(used, g_trace_site_limit);
   for (std::size_t i = 0; i < limit; ++i) {
     const TraceBucket& bucket = g_trace_table[order[i]];

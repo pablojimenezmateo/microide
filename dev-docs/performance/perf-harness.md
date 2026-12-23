@@ -833,8 +833,9 @@ MICROIDE_PERF_ALLOC_TRACE=1:1000000 \
 MICROIDE_PERF_ALLOC_TRACE_PHASE=mouse_selection_drag \
   ./build/microide-perf-make/microide/microide_perf \
     --scenarios=editor_mouse_selection_drag --iterations=3
-# resolve the frames (-i matters; everything interesting is inlined):
-addr2line -e ./build/microide-perf-make/microide/microide_perf -f -C -p -i 0x330e2c
+# resolve the frames (-i matters; everything interesting is inlined). LLVM's tool: GNU
+# addr2line 2.46 gives no line for the first address of a run on an LTO binary.
+llvm-addr2line -e ./build/microide-perf-make/microide/microide_perf -f -C -p -i 0x330e2c
 ```
 
 **Ignore the gate verdict on a run this short.** A low `--iterations` is right for

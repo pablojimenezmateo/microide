@@ -7,7 +7,7 @@ product function that allocates none. A doubling of the thing that gate is named
 after could not have moved it out of tolerance: green, and blind.
 
 This walks every phase in `tests/perf/baselines/*.json`, runs it under the
-allocation-site tracer, resolves each site's stack with addr2line, and buckets
+allocation-site tracer, resolves each site's stack, and buckets
 the site by whether the innermost frame that lands in this repository is under
 `src/` (product) or under `tests/` (scaffolding). A site whose stack LTO
 flattened into the harness's own `Measure` frame is reported as unattributed
@@ -38,12 +38,16 @@ import subprocess
 import sys
 from pathlib import Path
 
+import lto_addr2line
+
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_BINARY = REPO / "build" / "microide-perf-make" / "microide" / "microide_perf"
 
 SITE_HEADER = re.compile(r"^\[alloctrace\] #(\d+): (\d+) allocations, (\d+) bytes$")
 TOTAL_HEADER = re.compile(r"^\[alloctrace\] (\d+) allocations in \[")
-FRAME = re.compile(r"\(\+0x([0-9a-f]+)\)\[0x[0-9a-f]+\]$")
+# The binary's own frames: an offset in libc means nothing in it. glibc puts a space
+# before the bracket on some systems, and without it no frame matched at all.
+FRAME = re.compile(r"(?:^|/)microide_perf\(\+0x([0-9a-f]+)\) ?\[0x[0-9a-f]+\]$")
 
 # The tracer's own operator new frame and the harness plumbing that arms it are
 # neither product nor scaffolding-under-test; they are the instrument.
@@ -63,54 +67,26 @@ BOUNDARY_SYMBOLS = (
 )
 
 
-class Addr2Line:
-    """Batched, cached addr2line. Offsets are static, so one cache spans the run."""
+class Resolver:
+    """What each offset is, asked once in a run of the audit."""
 
     def __init__(self, binary: Path) -> None:
         self.binary = binary
         self.cache: dict[str, list[tuple[str, str]]] = {}
 
     def resolve(self, offsets: list[str]) -> None:
-        missing = [o for o in offsets if o not in self.cache]
-        if not missing:
-            return
-        # addr2line -i emits a variable number of lines per address, so ask one
-        # address at a time would be correct but slow; instead use a sentinel
-        # address between batches. Simpler and still fast: chunk and re-run with
-        # -i per address only where the batch is ambiguous. In practice the
-        # ambiguity is unavoidable, so resolve one address per invocation but
-        # keep them all in one process via a single call per chunk of one.
-        for offset in missing:
-            out = subprocess.run(
-                ["addr2line", "-e", str(self.binary), "-f", "-C", "-p", "-i", "0x" + offset],
-                capture_output=True,
-                text=True,
-                check=False,
-            ).stdout
-            self.cache[offset] = _parse_addr2line(out)
+        missing = sorted(set(offsets) - self.cache.keys())
+        for address, chain in lto_addr2line.resolve(self.binary, ["0x" + offset for offset in missing]).items():
+            self.cache[address.removeprefix("0x")] = [_function_and_file(line) for line in chain]
 
 
-def _parse_addr2line(text: str) -> list[tuple[str, str]]:
-    """(function, file) pairs, innermost inline frame first."""
-    entries: list[tuple[str, str]] = []
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        if line.startswith("(inlined by) "):
-            line = line[len("(inlined by) ") :]
-        # `-p` formats as "<func> at <file>:<line>"; the function name itself can
-        # contain " at " inside template arguments, so split from the right.
-        head, sep, tail = line.rpartition(" at ")
-        if not sep:
-            entries.append((line, ""))
-            continue
-        path = tail.rsplit(":", 1)[0]
-        entries.append((head, path))
-    return entries
+def _function_and_file(line: str) -> tuple[str, str]:
+    # A function's name can hold " at " in its template arguments: split from the right.
+    function, separator, where = line.rpartition(" at ")
+    return (function, where.rsplit(":", 1)[0]) if separator else (line, "")
 
 
-def classify(stack: list[str], resolver: Addr2Line) -> tuple[str, str]:
+def classify(stack: list[str], resolver: Resolver) -> tuple[str, str]:
     """(bucket, attribution) for one captured stack.
 
     bucket is 'product' | 'scaffolding' | 'unattributed'; attribution is the
@@ -212,7 +188,7 @@ def phases_from_baselines(baselines: Path) -> list[tuple[str, str]]:
 
 
 def audit_phase(binary: Path, scenario: str, phase: str, iterations: int,
-                resolver: Addr2Line, timeout: int) -> dict:
+                resolver: Resolver, timeout: int) -> dict:
     env = dict(os.environ)
     env["MICROIDE_PERF_ALLOC_TRACE"] = "1:100000000"
     env["MICROIDE_PERF_ALLOC_TRACE_PHASE"] = phase
@@ -237,6 +213,8 @@ def audit_phase(binary: Path, scenario: str, phase: str, iterations: int,
         return {"scenario": scenario, "phase": phase, "total": 0, "classified": 0,
                 "scaffolding": 0, "product": 0, "unattributed": 0, "share": 0.0, "top": []}
 
+    if not any(stack for _count, _size, stack in sites):
+        return {"scenario": scenario, "phase": phase, "error": "no frame of the binary in any stack"}
     buckets = {"product": 0, "scaffolding": 0, "unattributed": 0}
     attributed: dict[tuple[str, str], int] = {}
     for count, _size, stack in sites:
@@ -295,7 +273,7 @@ def main() -> int:
         print("no phases matched", file=sys.stderr)
         return 2
 
-    resolver = Addr2Line(args.binary)
+    resolver = Resolver(args.binary)
     results = []
     for index, (scenario, phase) in enumerate(pairs, start=1):
         print(f"[{index}/{len(pairs)}] {phase} [{scenario}]", file=sys.stderr, flush=True)
