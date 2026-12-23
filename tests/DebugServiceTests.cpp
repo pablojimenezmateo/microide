@@ -260,6 +260,29 @@ void TestAnAdapterThatEndsAndExitsIsHeardToTheEnd() {
   manager.ShutdownAll();
 }
 
+void TestAnAdapterThatFailsToStartSaysWhy() {
+  for (const char* const type : {"mock", "gdb"}) {
+    DapManager manager;
+    manager.RegisterAdapter(type, platform::LocalProcessLauncher(), {"sh", "-c", "read -r header; exit 3"});
+    CapturedSession captured;
+    LaunchConfig config;
+    config.type = type;
+    config.request = "launch";
+    Expect(manager.StartSession(config, MakeCallbacks(captured)), "session should start");
+    Expect(PollUntil(manager,
+                     [&]() {
+                       manager.ReapExitedSessions();
+                       return captured.got_terminated_callback;
+                     }),
+           "the session ends");
+    Expect(captured.terminated_failed, "an adapter that exits before it answers has failed");
+    Expect(captured.terminated_reason.find("initialize response") != std::string::npos,
+           "the reason names what the adapter left unanswered, not only that it is gone: " +
+               captured.terminated_reason);
+    manager.ShutdownAll();
+  }
+}
+
 void TestDebugSessionLaunchHandshakeOrder() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
@@ -3633,6 +3656,7 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestAnAdapterThatWaitsForTheLaunchIsLaunched);
   AddTest(tests, "DebugService/AnAdapterThatEndsAndExitsIsHeardToTheEnd",
           TestAnAdapterThatEndsAndExitsIsHeardToTheEnd);
+  AddTest(tests, "DebugService/AnAdapterThatFailsToStartSaysWhy", TestAnAdapterThatFailsToStartSaysWhy);
   AddTest(tests, "DebugService/TheSelectedBreakpointRowFollowsItsBreakpoint",
           TestTheSelectedBreakpointRowFollowsItsBreakpoint);
   AddTest(tests, "DebugService/SessionLaunchHandshakeOrder",

@@ -19,6 +19,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- When a debugger fails to start, the message says why.
+
 - The last output of a debugged program is shown, and a normal end is not
   reported as an unexpected exit, when the debugger exits right after it.
 

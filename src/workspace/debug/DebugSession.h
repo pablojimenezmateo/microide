@@ -140,6 +140,7 @@ class DebugSession {
   void SendFunctionBreakpoints();
   void SendExceptionFilters();
   void SendConfigurationDone();
+  std::string WhyAdapterIsGone() const;
   void TransitionToTerminal(State terminal_state, std::string reason);
   void SendDebuggerValueLimits();
   void SetState(State state);
