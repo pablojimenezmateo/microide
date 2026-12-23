@@ -3,7 +3,6 @@ tests/ApplicationTests.cpp	3
 tests/ControlSocketServerTests.cpp	2
 tests/FileIndexWatcherTests.cpp	3
 tests/FileWriteGateTests.cpp	2
-tests/GitServiceTests.cpp	1
 tests/MirrorFaultMatrixTests.cpp	1
 tests/MobileSshTests.cpp	3
 tests/MobileTerminalTests.cpp	1

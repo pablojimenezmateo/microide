@@ -340,13 +340,17 @@ void TestPerFrameCacheInvalidationKeysRenderPaths() {
     renderer.Render(canvas.renderer(), text_renderer, theme, viewport, rect, false, "",
                     std::nullopt, std::nullopt, {}, nullptr,
                     true);
-    Expect(renderer.bracket_match_cache_misses() == 1,
-           "SyntaxConfig bump must not invalidate the content-keyed bracket-match cache");
+    Expect(renderer.bracket_match_cache_misses() == 2,
+           "a change of the highlighting must invalidate the bracket-match cache: it decides which brackets count");
+    renderer.Render(canvas.renderer(), text_renderer, theme, viewport, rect, false, "",
+                    std::nullopt, std::nullopt, {}, nullptr,
+                    true);
+    Expect(renderer.bracket_match_cache_misses() == 2, "an unchanged frame keeps the bracket match");
     viewport.InsertCharacter('z');
     renderer.Render(canvas.renderer(), text_renderer, theme, viewport, rect, false, "",
                     std::nullopt, std::nullopt, {}, nullptr,
                     true);
-    Expect(renderer.bracket_match_cache_misses() == 2,
+    Expect(renderer.bracket_match_cache_misses() == 3,
            "ContentEdit must invalidate the bracket-match cache");
   }
 
