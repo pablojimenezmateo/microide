@@ -10,6 +10,7 @@
 #include <signal.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -21,8 +22,10 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <iterator>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -33,7 +36,9 @@
 #include "mobile/AuthorizedKeys.h"
 #include "mobile/HostsRecord.h"
 #include "mobile/HostsStore.h"
+#include "mobile/LinkTerminalHost.h"
 #include "mobile/MobileBridge.h"
+#include "mobile/MobileLink.h"
 #include "mobile/SecretBytes.h"
 #include "mobile/SshLink.h"
 #include "project/remote/RemoteStreamLink.h"
@@ -437,19 +442,22 @@ void TestTheLinkStopsAtAChangedHostKeyUntilAskedAgain() {
   Expect(fixture.Pin(id, "target", old_key)["ok"].AsBool(), "a key is pinned");
   const mobile::SecretBytes key = fixture.UnwrappedKey("terminal");
   LinkStateLog log;
-  project::remote::RemoteStreamLink link(LinkTo(fixture, id, key), log.Listener());
+  project::remote::RemoteStreamLink::Config retries_at_once = LinkTo(fixture, id, key);
+  retries_at_once.min_backoff = retries_at_once.max_backoff = std::chrono::milliseconds(0);
+  project::remote::RemoteStreamLink link(std::move(retries_at_once), log.Listener());
   link.Connect();
   Expect(WaitForLinkState(log, LinkState::Refused),
          [&] { return "a changed host key stops the link:\n" + log.Describe(); });
   Expect(link.status().message == "The host's key is not the pinned one", "saying why: " + link.status().message);
-  std::this_thread::sleep_for(std::chrono::milliseconds(400));
-  Expect(log.Count(LinkState::Connecting) == 1 && fixture.target().AcceptedLogins() == 0,
-         "without trying again and without logging in");
+  Expect(link.status().retry_in == std::chrono::milliseconds{} && fixture.target().AcceptedLogins() == 0,
+         "without planning to try again and without logging in");
   Expect(Call(mi_hosts_forget_key(fixture.hosts().c_str(), id.c_str(), "target"))["ok"].AsBool() &&
              fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(),
          "the user forgets the old key and trusts the new one");
   link.Connect();
   Expect(WaitForLinkState(log, LinkState::Ready), [&] { return "asked again, the link is ready:\n" + log.Describe(); });
+  Expect(log.Count(LinkState::Connecting) == 2,
+         [&] { return "it tried once for each time it was asked:\n" + log.Describe(); });
 }
 
 class BridgeLink {
@@ -516,7 +524,12 @@ void TestTheBridgeLinkWakesTheAppWithEachState() {
   Expect(link.opened()["ok"].AsBool(), "an unlocked terminal key opens the link: " + link.opened()["error"].AsString());
   Expect(link.WaitFor("ready")["state"].AsString() == "ready",
          [&] { return "it wakes the app until it is ready:\n" + link.Describe(); });
-  Expect(!link.Woken(std::chrono::milliseconds(500)), "and then it stays quiet: nothing to poll");
+  int late_wakes = 0;
+  while (late_wakes < 2 && link.Woken(std::chrono::milliseconds(500))) {
+    ++late_wakes;
+    (void)Call(mi_link_status(link.get()));
+  }
+  Expect(late_wakes < 2, "and then it stays quiet, once the wake for ready itself is read: nothing to poll");
   const JsonValue listed = Call(mi_link_terminals(link.get()));
   Expect(listed["ok"].AsBool() && listed["terminals"].IsArray() && listed["terminals"].AsArray().empty() &&
              listed["complete"].AsBool(),
@@ -549,11 +562,7 @@ class PhoneTerminal {
 
   std::string Screen() {
     phone::FrameInto(get(), model_);
-    std::string text;
-    for (std::int32_t row = 0; row < model_.header[mobile::frame::kRows]; ++row) {
-      text += model_.RowText(row) + "\n";
-    }
-    return text;
+    return model_.ScreenText();
   }
 
   bool Shows(std::string_view text) {
@@ -633,56 +642,101 @@ std::size_t Occurrences(const std::string& text, std::string_view needle) {
   return count;
 }
 
-struct AttachedPhone {
-  explicit AttachedPhone(Fixture& fixture)
+struct LinkedPhone {
+  explicit LinkedPhone(Fixture& fixture)
       : id(fixture.AddHost(false)),
         pinned(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool()),
         link(fixture, id),
         ready(link.WaitFor("ready")["state"].AsString() == "ready"),
-        shell(fixture),
-        terminal(mi_terminal_attach(link.get(), static_cast<long long>(shell.session.host_identity().handle), 30, 100)) {
-    Expect(pinned && ready && terminal.get() != nullptr, [&] { return "the phone attaches to the desktop's shell:\n" + link.Describe(); });
+        shell(fixture) {
+    Expect(pinned && ready, [&] { return "the phone reaches the host of the desktop's shell:\n" + link.Describe(); });
   }
-  ~AttachedPhone() {
+  ~LinkedPhone() {
     shell.session.LeaveHost(terminal::HostLeave::Detach);
   }
-  AttachedPhone(const AttachedPhone&) = delete;
-  AttachedPhone& operator=(const AttachedPhone&) = delete;
+  LinkedPhone(const LinkedPhone&) = delete;
+  LinkedPhone& operator=(const LinkedPhone&) = delete;
 
   std::string id;
   bool pinned;
   BridgeLink link;
   bool ready;
   DesktopShell shell;
+};
+
+struct AttachedPhone : LinkedPhone {
+  explicit AttachedPhone(Fixture& fixture)
+      : LinkedPhone(fixture),
+        terminal(mi_terminal_attach(link.get(), static_cast<long long>(shell.session.host_identity().handle), 30, 100)) {
+    Expect(terminal.get() != nullptr, "the phone attaches to the desktop's shell");
+  }
+
   PhoneTerminal terminal;
+};
+
+class ShellGate {
+ public:
+  explicit ShellGate(fs::path path) : path_(std::move(path)) {
+    Expect(::mkfifo(path_.c_str(), 0600) == 0, "a fifo the shell waits at");
+  }
+  std::string WaitCommand() const { return "read go < '" + path_.string() + "'"; }
+  bool Open() const {
+    util::UniqueFd gate;
+    return WaitUntil(
+               [&] {
+                 gate = util::UniqueFd(::open(path_.c_str(), O_WRONLY | O_NONBLOCK | O_CLOEXEC));
+                 return gate.IsValid();
+               },
+               std::chrono::seconds(20)) &&
+           ::write(gate.Get(), "go\n", 3) == 3;
+  }
+
+ private:
+  fs::path path_;
 };
 
 void TestALongDropReattachesWithTheOutputInBetweenAndDropsWhatWasTyped() {
   Fixture fixture;
-  AttachedPhone phone(fixture);
-  mi_terminal_commit_text(phone.terminal.get(), "for i in 1 2 3 4 5 6 7 8; do echo tick-$i; sleep 0.5; done; echo loop-$((6*7))\n");
-  Expect(phone.terminal.Shows("tick-1"), [&] { return "the loop starts:\n" + phone.terminal.Screen(); });
+  TemporaryDirectory dir;
+  const ShellGate gate(dir.path() / "gate");
+  const fs::path printed = dir.path() / "printed";
+  LinkedPhone linked(fixture);
+  const mobile::LinkTerminalHost host(linked.link.get()->link->connection());
+  phone::WatchedScreen phone(30, 100);
+  Expect(phone.screen.Open(host, {.attach = terminal::ListedTerminal{linked.shell.session.host_identity()}}),
+         "the phone attaches to the desktop's shell");
+  const auto host_status = [&] { return phone.screen.session().host_status(); };
+  const auto shown = [&] { return phone.model.ScreenText(); };
+
+  phone.screen.CommitText("echo tick-$((0+1)); " + gate.WaitCommand() +
+                          "; for i in 2 3 4 5 6 7 8; do echo tick-$i; done; echo loop-$((6*7)); : > '" +
+                          printed.string() + "'\n");
+  Expect(phone.Shows("tick-1\n"), [&] { return "the shell prints its first line:\n" + shown(); });
   auto paused = fixture.target().Pause();
   fixture.target().DropConnections();
-  Expect(phone.link.WaitFor("reconnecting")["state"].AsString() == "reconnecting",
-         [&] { return "the link says it is reconnecting:\n" + phone.link.Describe(); });
-  mi_terminal_commit_text(phone.terminal.get(), "echo early-$((1+2))\n");
-  std::this_thread::sleep_for(terminal::kHostDetachGrace * 2);
-  mi_terminal_commit_text(phone.terminal.get(), "echo late-$((2+2))\n");
+  Expect(WaitUntil([&] { return host_status().link_down; }, std::chrono::seconds(30)), "the terminal knows of the drop");
+  phone.screen.CommitText("echo early-$((1+2))\n");
+  Expect(gate.Open() && WaitUntil([&] { return fs::exists(printed); }, std::chrono::seconds(30)),
+         "the shell prints the rest during the drop");
+  Expect(WaitUntil([&] { return host_status().detached; }, std::chrono::seconds(30)), "the drop outlasts the grace");
+  phone.screen.CommitText("echo late-$((2+2))\n");
+  phone.Frame();
+  Expect(shown().find("tick-2\n") == std::string::npos, "none of it can have arrived yet");
   paused.reset();
-  Expect(phone.terminal.Shows("loop-42"), [&] { return "it reattaches by itself and the loop's end arrives:\n" + phone.terminal.Screen(); });
-  mi_terminal_commit_text(phone.terminal.get(), "echo after-$((4+4))\n");
-  Expect(phone.terminal.Shows("after-8"), [&] { return "typing works again:\n" + phone.terminal.Screen(); });
-  const std::string text = phone.terminal.Screen();
+  Expect(phone.Shows("loop-42\n"), [&] { return "it reattaches by itself and the output in between arrives:\n" + shown(); });
+  phone.screen.CommitText("echo after-$((4+4))\n");
+  Expect(phone.Shows("after-8\n"), [&] { return "typing works again:\n" + shown(); });
+  const std::string text = shown();
   for (int tick = 1; tick <= 8; ++tick) {
     Expect(Occurrences(text, "tick-" + std::to_string(tick) + "\n") == 1,
            "each line printed during the drop arrives once, tick-" + std::to_string(tick) + ":\n" + text);
   }
   Expect(text.find("early-3") == std::string::npos && text.find("late-4") == std::string::npos,
          "nothing typed during a drop longer than the grace runs, early or late:\n" + text);
-  Expect(text.find("the host was unreachable for ") != std::string::npos &&
+  Expect(text.find("was unreachable for ") != std::string::npos &&
              text.find("what you typed meanwhile was not sent]") != std::string::npos,
          "and a line at the drop's end says so:\n" + text);
+  phone.screen.Detach();
 }
 
 void TestClosingATerminalOnThePhoneEndsItForTheDesktopToo() {
@@ -760,6 +814,14 @@ void TestABridgeLinkToAnUnreachableHostSaysWhenItTriesAgain() {
          [&] { return "an unreachable host is offline, with why and when it tries again:\n" + link.Describe(); });
 }
 
+std::set<std::string> Threads() {
+  std::set<std::string> threads;
+  for (const fs::directory_entry& entry : fs::directory_iterator("/proc/self/task")) {
+    threads.insert(entry.path().filename().string());
+  }
+  return threads;
+}
+
 void TestAnOpenThatRunsOutOfTimeLeavesNothingRunning() {
   Fixture fixture;
   const LatencyProxy slow_jump(fixture.jump().port(), std::chrono::milliseconds(80));
@@ -768,14 +830,14 @@ void TestAnOpenThatRunsOutOfTimeLeavesNothingRunning() {
              fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(),
          "both keys are pinned");
   const mobile::SecretBytes key = fixture.UnwrappedKey("terminal");
+  const std::set<std::string> before = Threads();
   const auto started = std::chrono::steady_clock::now();
   auto opened = mobile::OpenExecStream(SavedHost(fixture, id), key, "true", std::chrono::milliseconds(200),
                                        std::make_shared<project::remote::StreamCancel>());
   const auto took = std::chrono::steady_clock::now() - started;
   Expect(std::holds_alternative<mobile::SshFailure>(opened), "a jump slower than the whole budget fails the open");
   Expect(took < std::chrono::seconds(1), "within the budget: " + Millis(took));
-  opened = mobile::SshFailure{};
-  std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+  Expect(WaitUntil([&] { return std::ranges::includes(before, Threads()); }, std::chrono::seconds(20)), "no thread of the attempt is left");
 }
 
 std::unique_ptr<mobile::SshStream> OpenPinnedStream(Fixture& fixture, const std::string& id, bool through_jump,

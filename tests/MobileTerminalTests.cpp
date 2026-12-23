@@ -16,7 +16,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
 
 #include "mobile/MobileBridge.h"
@@ -58,6 +57,12 @@ void Settle(MiTerminal* terminal, Model& model) {
     FrameInto(terminal, model);
   }
   FrameInto(terminal, model);
+}
+
+bool CursorReaches(MiTerminal* terminal, Model& model, std::int32_t row) {
+  return PumpUntil(terminal, model, [row](const Model& m) {
+    return m.header[frame::kCursorShown] == 1 && m.header[frame::kCursorRow] == row;
+  });
 }
 
 constexpr std::string_view kProgramReady = "ready:";
@@ -152,7 +157,7 @@ void TestAnIdleTerminalNeitherWakesNorRedraws() {
     return;
   }
   Model model;
-  PumpUntil(terminal.get(), model, [](const Model& m) { return m.AnyRowContains("ready"); });
+  Expect(CursorReaches(terminal.get(), model, 1), "the line arrives whole");
   Settle(terminal.get(), model);
   Expect(!WokenWithin(terminal.get(), std::chrono::milliseconds(500)), "nothing wakes an idle terminal");
   Expect(mi_terminal_frame(terminal.get()) == 0, "and a frame asked for anyway reports no change");
@@ -171,31 +176,29 @@ void TestABellBurstIsOneBellUntilItGoesQuiet() {
 
 void TestABellMarksOneFrameAndOnlyThatOne() {
   TemporaryDirectory dir;
-  const Terminal terminal = OpenRecording(dir, "ding\x07\x07\x07\r\n");
-  if (terminal == nullptr) {
-    Expect(false, "the recording opens");
-    return;
-  }
-  Model model;
-  PumpUntil(terminal.get(), model, [](const Model& m) { return m.AnyRowContains("ding"); });
-  Settle(terminal.get(), model);
-  Expect(model.bells == 1, [&] { return "three bells in one burst mark one frame, not " + std::to_string(model.bells); });
-  Expect(mi_terminal_frame(terminal.get()) == 0, "and the frame after it reports no change");
-
-  const auto typed_bell = [&] {
-    const std::int32_t row = model.header[frame::kCursorRow];
-    mi_terminal_commit_text(terminal.get(), "\x07\n");
-    Expect(PumpUntil(terminal.get(), model, [row](const Model& m) { return m.header[frame::kCursorRow] == row + 2; }),
-           "cat prints the typed bell back");
+  WriteFile(dir.path() / "session.rec", "ding\x07\x07\x07\r\n");
+  const mobile::RecordedTerminalHost host(dir.path() / "session.rec", "/bin/sh", "exec cat", kPrefetchLines);
+  WatchedScreen phone(kRows, kColumns);
+  Expect(phone.screen.Open(host, {}), "the terminal opens");
+  auto now = std::chrono::steady_clock::time_point{} + std::chrono::hours(1);
+  const auto cursor_reaches = [&](std::int32_t row) {
+    return phone.Reaches([row](const Model& m) { return m.header[frame::kCursorRow] == row; }, [&] { return now; });
   };
-  std::this_thread::sleep_for(mobile::BellBurst::kQuiet * 2);
-  typed_bell();
-  Expect(model.bells == 2, "a bell after a quiet spell marks a frame again");
-  const auto burst_marked = model.bell_frame_started;
-  typed_bell();
-  if (std::chrono::steady_clock::now() - burst_marked < mobile::BellBurst::kQuiet) {
-    Expect(model.bells == 2, "a bell in a later frame, inside the quiet time, is the same burst");
-  }
+  Expect(cursor_reaches(1), "the recording arrives");
+  Expect(phone.model.bells == 1,
+         [&] { return "three bells in one burst mark one frame, not " + std::to_string(phone.model.bells); });
+
+  const auto type_a_bell = [&] {
+    const std::int32_t row = phone.model.header[frame::kCursorRow];
+    phone.screen.CommitText("\x07\n");
+    Expect(cursor_reaches(row + 2), "cat prints the typed bell back");
+  };
+  now += mobile::BellBurst::kQuiet;
+  type_a_bell();
+  Expect(phone.model.bells == 2, "a bell after a quiet spell marks a frame again");
+  now += mobile::BellBurst::kQuiet / 2;
+  type_a_bell();
+  Expect(phone.model.bells == 2, "a bell in a later frame, inside the quiet time, is the same burst");
 }
 
 void TestTypingDamagesOnlyTheRowItChanges() {
@@ -206,8 +209,7 @@ void TestTypingDamagesOnlyTheRowItChanges() {
     return;
   }
   Model model;
-  PumpUntil(terminal.get(), model, [](const Model& m) { return m.AnyRowContains("two"); });
-  Settle(terminal.get(), model);
+  Expect(CursorReaches(terminal.get(), model, 2), "both lines arrive");
   mi_terminal_commit_text(terminal.get(), "x");
   Expect(PumpUntil(terminal.get(), model, [](const Model& m) { return m.RowText(2) == "x"; }),
          [&] { return "the echo reaches row 2, which reads [" + model.RowText(2) + "]"; });
@@ -223,7 +225,6 @@ void TestKeysAndPasteReachTheHost() {
     return;
   }
   Model model;
-  Settle(terminal.get(), model);
   mi_terminal_commit_text(terminal.get(), "abc");
   mi_terminal_key(terminal.get(), kKeycodeEnter, 0, 0, 0);
   Expect(PumpUntil(terminal.get(), model,
@@ -400,9 +401,9 @@ void TestReadingScrollbackStaysOnItsLinesAsOutputArrives() {
   Expect(output >= 0, "the program's output is open");
   Model model;
   Expect(WriteAll(output, NumberedLines(1, 2400)), "the first lines are written");
-  Expect(PumpUntil(terminal.get(), model, [](const Model& m) { return m.AnyRowContains("line 2400"); }),
+  Expect(PumpUntil(terminal.get(), model,
+                   [](const Model& m) { return m.RowText(kRows - 2) == "line 2400" && m.RowText(kRows - 1).empty(); }),
          "the first lines arrive");
-  Settle(terminal.get(), model);
   const std::int32_t lines_before = model.header[frame::kLineCount];
   mi_terminal_scroll(terminal.get(), 30);
   FrameInto(terminal.get(), model);
@@ -412,13 +413,11 @@ void TestReadingScrollbackStaysOnItsLinesAsOutputArrives() {
   const std::string selected = SelectedText(terminal.get());
 
   Expect(WriteAll(output, NumberedLines(2401, 2800)), "more lines are written");
-  const bool settled = PumpUntil(terminal.get(), model, [&](const Model& m) {
-    return m.header[frame::kLineCount] < lines_before;
-  });
-  Settle(terminal.get(), model);
-  Expect(settled, "the scrollback cap trimmed the oldest lines");
+  Expect(PumpUntil(terminal.get(), model, [](const Model& m) { return m.header[frame::kScrollBack] == 30 + 400; }),
+         [&] { return "the view is now 400 lines further from the end, not at " +
+                      std::to_string(model.header[frame::kScrollBack]); });
+  Expect(model.header[frame::kLineCount] < lines_before, "the scrollback cap trimmed the oldest lines");
   Expect(model.RowText(0) == top, "the view stays on [" + top + "], not [" + model.RowText(0) + "]");
-  Expect(model.header[frame::kScrollBack] > 30, "the view is now further from the end");
   Expect(SelectedText(terminal.get()) == selected,
          "the selection stays on its word [" + selected + "], not [" + SelectedText(terminal.get()) + "]");
 
@@ -456,34 +455,21 @@ class HostThatNeverAnswersAResize final : public mobile::TerminalOnlyLauncher {
   mobile::RecordedTerminalHost host_;
 };
 
-void FrameInto(mobile::TerminalScreen& screen, Model& model) {
-  if (screen.Frame()) {
-    Apply(screen.ops().data(), reinterpret_cast<const unsigned short*>(screen.text().data()), model);
-  }
-}
-
 void TestAViewThatGrowsWhileReadingHistoryIsFilled() {
   TemporaryDirectory dir;
   WriteFile(dir.path() / "session.rec", NumberedLines(200));
   const HostThatNeverAnswersAResize host(dir.path() / "session.rec");
-  mobile::TerminalScreen screen(kRows, kColumns);
-  Expect(screen.Open(host, {}), "the terminal opens");
-  Model model;
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-  while (!model.AnyRowContains("line 200") && std::chrono::steady_clock::now() < deadline) {
-    pollfd wake{.fd = screen.wake_fd(), .events = POLLIN, .revents = 0};
-    ::poll(&wake, 1, 50);
-    FrameInto(screen, model);
-  }
-  Expect(model.AnyRowContains("line 200"), "the last line arrives");
-  screen.Scroll(100);
-  FrameInto(screen, model);
-  const std::string top = model.RowText(0);
-  screen.Resize(kRows * 2, kColumns);
-  FrameInto(screen, model);
-  Expect(model.RowText(0) == top, "the view stays on [" + top + "], not [" + model.RowText(0) + "]");
+  WatchedScreen phone(kRows, kColumns);
+  Expect(phone.screen.Open(host, {}), "the terminal opens");
+  Expect(phone.Shows("line 200\n"), "the last line arrives");
+  phone.screen.Scroll(100);
+  phone.Frame();
+  const std::string top = phone.model.RowText(0);
+  phone.screen.Resize(kRows * 2, kColumns);
+  phone.Frame();
+  Expect(phone.model.RowText(0) == top, "the view stays on [" + top + "], not [" + phone.model.RowText(0) + "]");
   for (int row = 0; row < kRows * 2; ++row) {
-    Expect(model.RowText(row).starts_with("line "), "row " + std::to_string(row) + " of the taller view is filled");
+    Expect(phone.model.RowText(row).starts_with("line "), "row " + std::to_string(row) + " of the taller view is filled");
   }
 }
 
@@ -534,8 +520,9 @@ void TestTheFramePathAllocatesNothing() {
     return;
   }
   Model model;
-  PumpUntil(terminal.get(), model, [](const Model& m) { return m.AnyRowContains("under"); });
-  Settle(terminal.get(), model);
+  Expect(PumpUntil(terminal.get(), model,
+                   [](const Model& m) { return m.RowText(kRows - 2).starts_with("red") && m.RowText(kRows - 1).empty(); }),
+         "the last line arrives");
   const auto cycle = [&] {
     mi_terminal_scroll(terminal.get(), 2);
     Expect(mi_terminal_frame(terminal.get()) == 1, "scrolling changes the frame");

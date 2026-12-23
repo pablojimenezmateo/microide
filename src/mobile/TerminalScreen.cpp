@@ -202,7 +202,7 @@ bool BellBurst::Starts(std::chrono::steady_clock::time_point now) {
   return starts;
 }
 
-bool TerminalScreen::Frame() {
+bool TerminalScreen::Frame(std::chrono::steady_clock::time_point now) {
   DrainWake();
   (void)session_.ConsumeWakeEvent();
   FollowRowSpace();
@@ -225,7 +225,7 @@ bool TerminalScreen::Frame() {
   const bool rows_may_change = every_row_ || lines_changed || selection_changed_;
   selection_changed_ = false;
   text_used_ = 0;
-  const bool bell = session_.ConsumeBell() && bell_burst_.Starts(std::chrono::steady_clock::now());
+  const bool bell = session_.ConsumeBell() && bell_burst_.Starts(now);
   const bool header_changed = WriteHeader(cursor, first_row, line_count, bell);
   ops_used_ = frame::kHeaderInts;
   std::size_t damaged = 0;

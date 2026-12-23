@@ -64,7 +64,7 @@ class TerminalScreen {
   void Repaint() { every_row_ = true; }
   void Scroll(std::ptrdiff_t rows_toward_older);
 
-  bool Frame();
+  bool Frame(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
   std::span<std::int32_t> ops() { return ops_; }
   std::span<char16_t> text() { return text_; }
 
