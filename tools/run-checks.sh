@@ -842,11 +842,32 @@ check_perf_gate() {
 # and which seed does that changes with every change to what the monkey can do.
 QA_MONKEY_MIN_LOGICAL="${MICROIDE_QA_MONKEY_MIN_LOGICAL:-800x500}"
 
+# Commands that run beside the lane's main one: `beside LOG COMMAND...` starts one,
+# `gather` waits for them all, prints what each said and fails if any did.
+beside() {
+  local log="$1"; shift
+  "$@" > "$log" 2>&1 &
+  BESIDE_PIDS+=("$!") BESIDE_LOGS+=("$log")
+}
+
+gather() {
+  local index status=0
+  for index in "${!BESIDE_PIDS[@]}"; do
+    wait "${BESIDE_PIDS[$index]}" || status=1
+    cat "${BESIDE_LOGS[$index]}"
+  done
+  BESIDE_PIDS=() BESIDE_LOGS=()
+  return $status
+}
+export -f beside gather
+
 check_qa_driver() {
-  run_logged "${LOG_DIR}/microide-qa-driver.log" python3 -m unittest discover -s tools/qa -p "test_*.py"
+  local rc=0
+  run_logged "${LOG_DIR}/microide-qa-driver.log" python3 -m unittest discover -s tools/qa -p "test_*.py" || rc=1
   # The soak runner's own decisions (what it runs, what it drains for, what it
   # keeps on disk): nothing else exercises them before the service does.
-  run_logged "${LOG_DIR}/microide-soak-driver.log" python3 -m unittest discover -s tools/soak -p "test_*.py"
+  run_logged "${LOG_DIR}/microide-soak-driver.log" python3 -m unittest discover -s tools/soak -p "test_*.py" || rc=1
+  return $rc
 }
 
 check_mutation() {
@@ -871,15 +892,18 @@ check_qa() {
       fi
     done
     rm -rf '"$out"'
-    locked_build build bash -c "cmake -S . -B build >/dev/null && cmake --build build --target microide -j'"$JOBS"'"
-    status=0
+    mkdir -p '"$out"'
     # The driver unit tests gate the lane: unchecked under this `bash -c`
     # without -e, a failing one used to print FAILED and leave the lane green.
-    python3 -m unittest discover -s tools/qa -p "test_*.py" || status=1
-    python3 -m unittest discover -s tools/soak -p "test_*.py" || status=1
+    # They need no app, so they run while it builds.
+    beside '"$out"'/qa-driver.log python3 -m unittest discover -s tools/qa -p "test_*.py"
+    beside '"$out"'/soak-driver.log python3 -m unittest discover -s tools/soak -p "test_*.py"
+    locked_build build bash -c "cmake -S . -B build >/dev/null && cmake --build build --target microide -j'"$JOBS"'"
+    status=0
+    beside '"$out"'/monkey.log python3 tools/qa/run.py --out '"$out"'/monkey monkey --seed 1 --steps '"$steps"' \
+      --min-logical '"$QA_MONKEY_MIN_LOGICAL"'
     python3 tools/qa/run.py --out '"$out"'/suite suite --jobs '"$qa_jobs"' || status=1
-    python3 tools/qa/run.py --out '"$out"'/monkey monkey --seed 1 --steps '"$steps"' \
-      --min-logical '"$QA_MONKEY_MIN_LOGICAL"' || status=1
+    gather || status=1
     exit $status
   '
   local rc=$?

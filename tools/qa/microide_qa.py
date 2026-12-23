@@ -274,8 +274,6 @@ def device_size(width: int, height: int) -> tuple[int, int]:
     """The window size, in X pixels, that holds `width` x `height` layout units."""
     return round(width * UI_SCALE), round(height * UI_SCALE)
 
-# SDL's defaults (SDL_HINT_MOUSE_DOUBLE_CLICK_TIME / _RADIUS), with margin.
-DOUBLE_CLICK_SECONDS = 0.55
 
 # The window system a run drives: "x11" (Xvfb + xdotool, the default) or
 # "wayland" (a headless weston; input goes through the control channel's `pointer`
@@ -356,6 +354,11 @@ def chord_for_key_command(chord: str) -> str:
         mods.append("shift")
         key = key.lower()
     return "+".join([m.lower().replace("control", "ctrl").replace("super", "meta") for m in mods] + [key])
+# The app under test folds presses this close in time into one double click (SDL's
+# hint, SDL's own default is 500 ms), so a separate press near the last one waits
+# half as long; with margin. SDL's default radius, with margin.
+DOUBLE_CLICK_MS = round(250 * SLOW_FACTOR)
+DOUBLE_CLICK_SECONDS = DOUBLE_CLICK_MS / 1000 + 0.03
 DOUBLE_CLICK_RADIUS = 40
 
 
@@ -898,6 +901,7 @@ class App:
             # stale frames here; a finding copies the ones it names.
             "MICROIDE_QA_STALE_DUMP_DIR": str(work / "stale"),
             "SDL_AUDIODRIVER": "dummy",
+            "SDL_MOUSE_DOUBLE_CLICK_TIME": str(DOUBLE_CLICK_MS),
         })
         for key, value in SANITIZER_ENV.items():
             env.setdefault(key, value)
@@ -2714,8 +2718,18 @@ class App:
 
     # ---- observation -----------------------------------------------------
 
+    # A wait this long is for a timer (a hover delay, a toast that fades) or for
+    # another program (a language server), which the app's idle answer leaves out.
+    TIMED_WAIT_S = 0.5
+
     def settle(self, seconds: float = 0.25) -> None:
-        time.sleep(seconds)
+        """Waits until the app has done what the last input asked for, `seconds` at
+        most: its answer comes when no event, frame, git gather, file read or other
+        background task is left. From TIMED_WAIT_S on, the time itself passes."""
+        if seconds >= self.TIMED_WAIT_S:
+            time.sleep(seconds)
+        else:
+            self.settle_quiet(most=seconds)
 
     def settle_quiet(self, most: float = 0.25, quiet: float = 0.03, least: float = 0.005) -> float:
         """Waits until the app's log has been still for `quiet` seconds -- the

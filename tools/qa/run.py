@@ -104,9 +104,9 @@ def select_scenarios(patterns: list[str]) -> list[str]:
 # Seconds in the qa lane of 2026-12-23. The suite ends with its last flow, so the
 # long ones start first; any other flow is short and keeps the registry's order.
 LONG_FLOWS = {
-    "settings-filter": 89, "commands-run-*": 88, "menu-clicks-compact-*": 63, "sweeps-matrix-*-keys": 59, "keys": 48,
+    "commands-run-*": 88, "menu-clicks-compact-*": 63, "sweeps-matrix-*-keys": 59, "keys": 48,
     "menu-clicks-*": 45, "sweeps-matrix-*": 39, "menus": 37, "editor-toggles": 36, "context-menus": 34,
-    "scrollbars": 32, "settings-sweep-*": 25,
+    "scrollbars": 32, "settings-filter-*": 30, "settings-sweep-*": 25,
 }
 
 

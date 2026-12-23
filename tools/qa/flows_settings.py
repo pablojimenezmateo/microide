@@ -9,7 +9,7 @@ to the registry is swept the day it lands, with nothing to update here.
 The flows: `settings-sweep-N` set every setting of their part to every value it
 can take through `set-setting` (the deterministic path a `--set` or a control spec
 uses) and check the value reads back, the app survives and every frame is clean,
-plus a receipt for each setting with a cheap observable; `settings-filter` finds
+plus a receipt for each setting with a cheap observable; `settings-filter-N` finds
 every setting in the Settings tab by its id, with its value;
 `settings-controls` drives each kind of row control with the pointer (checkbox,
 stepper at its bounds, segmented enum, text value, the font picker, the filter);
@@ -187,6 +187,7 @@ RECEIPTS: dict[tuple[str, str], tuple[str, Callable[[q.App], object]]] = {
 
 
 SWEEP_PARTS = 3
+FILTER_PARTS = 3
 
 
 def flow_settings_sweep(app: q.App, part: int) -> None:
@@ -244,9 +245,10 @@ def flow_settings_sweep(app: q.App, part: int) -> None:
     app.expect(not leftovers, f"every setting is back at its default after the sweep ({leftovers})")
 
 
-def flow_settings_filter(app: q.App) -> None:
-    """Settings shows every row with its current value when filtered by its id."""
-    rows = _catalogue(app)
+def flow_settings_filter(app: q.App, part: int) -> None:
+    """Settings shows every row with its current value when filtered by its id; one
+    part of the catalogue per flow, all of it across the parts."""
+    rows = _catalogue(app)[part::FILTER_PARTS]
     app.key("ctrl+comma")
     app.wait_for("field:settings/filter", 3.0)
     for row in rows:
@@ -261,7 +263,7 @@ def flow_settings_filter(app: q.App) -> None:
             continue
         app.expect(_display_matches(row, str(element.get("label", ""))),
                    f"the {row['id']} row shows its value ({element.get('label')!r} for {row['value']!r})")
-    app.check("every row filtered")
+    app.check(f"part {part + 1} of the rows filtered")
     app.key("Escape")
     step(app, "Escape in Settings", 0.3)
     app.expect(settings_tab_active(app) and not app.field_text("field:settings/filter"),
@@ -519,7 +521,7 @@ def flow_color_theme_pick(app: q.App) -> None:
 FLOWS: dict[str, Callable[[q.App], None]] = {
     "color-theme-pick": flow_color_theme_pick,
     **one_flow_each("settings-sweep", flow_settings_sweep, {str(part + 1): (part,) for part in range(SWEEP_PARTS)}),
-    "settings-filter": flow_settings_filter,
+    **one_flow_each("settings-filter", flow_settings_filter, {str(part + 1): (part,) for part in range(FILTER_PARTS)}),
     "settings-controls": flow_settings_controls,
     "settings-persist": flow_settings_persist,
 }
