@@ -12,9 +12,7 @@ bool AppendSegment(const render::TextRenderer& text_renderer,
                    EolDecorationSegment::Kind kind,
                    std::uint32_t index,
                    std::string_view text,
-                   float y,
-                   float line_height,
-                   float right_limit,
+                   const EolDecorationRow& row,
                    float inter_gap,
                    float* x_cursor,
                    std::vector<EolDecorationSegment>& out) {
@@ -25,14 +23,16 @@ bool AppendSegment(const render::TextRenderer& text_renderer,
   if (width <= 0.0f) {
     return true;
   }
-  if (*x_cursor + width > right_limit) {
+  if (*x_cursor + width > row.right_limit) {
     return false;
   }
-  out.push_back(EolDecorationSegment{
-      .kind = kind,
-      .index = index,
-      .rect = SDL_FRect{*x_cursor, y, width, line_height},
-  });
+  if (*x_cursor >= row.text_x) {
+    out.push_back(EolDecorationSegment{
+        .kind = kind,
+        .index = index,
+        .rect = SDL_FRect{*x_cursor, row.y, width, row.line_height},
+    });
+  }
   *x_cursor += width + inter_gap;
   return true;
 }
@@ -42,10 +42,7 @@ bool AppendSegment(const render::TextRenderer& text_renderer,
 void BuildEolDecorationSegments(const render::TextRenderer& text_renderer,
                                 std::span<const InlineTextDecoration> inline_texts,
                                 std::span<const CodeLensDecoration> code_lenses,
-                                float anchor_x,
-                                float y,
-                                float line_height,
-                                float right_limit,
+                                const EolDecorationRow& row,
                                 std::vector<EolDecorationSegment>& out) {
   out.clear();
   if (inline_texts.empty() && code_lenses.empty()) {
@@ -53,12 +50,13 @@ void BuildEolDecorationSegments(const render::TextRenderer& text_renderer,
   }
   const float char_width = std::max(1.0f, text_renderer.CharWidth());
   const float inter_gap = kEolInterSegmentGapColumns * char_width;
-  float x_cursor = anchor_x + kEolGapColumns * char_width;
+  float x_cursor =
+      row.text_x +
+      (static_cast<float>(row.line_cells) - static_cast<float>(row.first_visible_cell) + kEolGapColumns) * char_width;
 
   for (std::size_t i = 0; i < code_lenses.size(); ++i) {
     if (!AppendSegment(text_renderer, EolDecorationSegment::Kind::CodeLens,
-                       static_cast<std::uint32_t>(i), code_lenses[i].text, y, line_height,
-                       right_limit, inter_gap, &x_cursor, out)) {
+                       static_cast<std::uint32_t>(i), code_lenses[i].text, row, inter_gap, &x_cursor, out)) {
       return;
     }
   }
@@ -67,8 +65,7 @@ void BuildEolDecorationSegments(const render::TextRenderer& text_renderer,
       continue;
     }
     if (!AppendSegment(text_renderer, EolDecorationSegment::Kind::InlineText,
-                       static_cast<std::uint32_t>(i), inline_texts[i].text, y, line_height,
-                       right_limit, inter_gap, &x_cursor, out)) {
+                       static_cast<std::uint32_t>(i), inline_texts[i].text, row, inter_gap, &x_cursor, out)) {
       return;
     }
   }

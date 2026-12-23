@@ -14,6 +14,7 @@ namespace {
 
 using microide::editor::BuildEolDecorationSegments;
 using microide::editor::CodeLensDecoration;
+using microide::editor::EolDecorationRow;
 using microide::editor::EolDecorationSegment;
 using microide::editor::InlineTextDecoration;
 using microide::editor::kInlineTextEndOfLine;
@@ -27,6 +28,10 @@ constexpr float kLineHeight = 16.0f;
 constexpr float kWideRightLimit = 100000.0f;
 
 bool NearlyEqual(float a, float b) { return std::fabs(a - b) < 0.01f; }
+
+EolDecorationRow RowUpTo(float right_limit) {
+  return EolDecorationRow{.text_x = kAnchorX, .y = kRowY, .line_height = kLineHeight, .right_limit = right_limit};
+}
 
 InlineTextDecoration EolText(std::string text) {
   InlineTextDecoration inl;
@@ -46,8 +51,7 @@ void TestEmptyInputProducesNoSegments() {
   render::TextRenderer text_renderer;
   std::vector<EolDecorationSegment> out;
   out.push_back(EolDecorationSegment{});
-  BuildEolDecorationSegments(text_renderer, {}, {}, kAnchorX, kRowY, kLineHeight, kWideRightLimit,
-                             out);
+  BuildEolDecorationSegments(text_renderer, {}, {}, RowUpTo(kWideRightLimit), out);
   Expect(out.empty(), "no decorations should yield no segments and clear the scratch buffer");
 }
 
@@ -57,8 +61,7 @@ void TestCodeLensesPrecedeInlineTextLeftToRight() {
   const std::vector<InlineTextDecoration> texts{EolText("blame")};
 
   std::vector<EolDecorationSegment> out;
-  BuildEolDecorationSegments(text_renderer, texts, lenses, kAnchorX, kRowY, kLineHeight,
-                             kWideRightLimit, out);
+  BuildEolDecorationSegments(text_renderer, texts, lenses, RowUpTo(kWideRightLimit), out);
 
   Expect(out.size() == 2, "one lens and one inline text should produce two segments");
 
@@ -84,8 +87,7 @@ void TestMidLineInlineTextIsExcluded() {
   const std::vector<InlineTextDecoration> texts{mid, EolText("eol")};
 
   std::vector<EolDecorationSegment> out;
-  BuildEolDecorationSegments(text_renderer, texts, {}, kAnchorX, kRowY, kLineHeight, kWideRightLimit,
-                             out);
+  BuildEolDecorationSegments(text_renderer, texts, {}, RowUpTo(kWideRightLimit), out);
 
   Expect(out.size() == 1, "only the end-of-line inline text is laid out (mid-line is deferred)");
   Expect(out[0].kind == EolDecorationSegment::Kind::InlineText, "the surviving segment is inline text");
@@ -99,8 +101,7 @@ void TestRightLimitDropsOverflowAndEverythingAfter() {
   const float right_limit = first_x + 24.0f + 4.0f;
 
   std::vector<EolDecorationSegment> out;
-  BuildEolDecorationSegments(text_renderer, {}, lenses, kAnchorX, kRowY, kLineHeight, right_limit,
-                             out);
+  BuildEolDecorationSegments(text_renderer, {}, lenses, RowUpTo(right_limit), out);
 
   Expect(out.size() == 1, "a segment that overflows the right limit drops it and all after it");
   Expect(out[0].index == 0, "the one fitting segment is the first lens");
@@ -112,8 +113,7 @@ void TestEmptyTextSkippedWithoutConsumingBudget() {
                                                Lens("Debug", "debug")};
 
   std::vector<EolDecorationSegment> out;
-  BuildEolDecorationSegments(text_renderer, {}, lenses, kAnchorX, kRowY, kLineHeight, kWideRightLimit,
-                             out);
+  BuildEolDecorationSegments(text_renderer, {}, lenses, RowUpTo(kWideRightLimit), out);
 
   Expect(out.size() == 2, "the empty-text lens is skipped, leaving two segments");
   Expect(out[0].index == 0 && out[1].index == 2, "indices skip the empty lens at position 1");

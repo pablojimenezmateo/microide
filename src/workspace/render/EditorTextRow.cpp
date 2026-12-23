@@ -54,7 +54,7 @@ EditorTextRow PlaceEditorTextRow(const render::TextRenderer& text_renderer, cons
   } else if (decorations != nullptr) {
     editor::BuildInlayRowSpans(decorations->InlineTextsForLine(static_cast<std::uint32_t>(row.line)),
                                &viewport.VisibleLineLayoutRef(row.line), nullptr, row.first_column, placed.visual_end,
-                               text_renderer, row.char_width, row.hints, nullptr);
+                               text_renderer, row.char_width, row.hints);
   }
   return row;
 }

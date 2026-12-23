@@ -463,13 +463,10 @@ void TestInlayHintsShiftRunsAndDrawGlyph() {
   inline_texts.push_back(hint);
 
   std::vector<editor::InlayCellSpan> spans;
-  std::size_t total_cells = 0;
-  editor::BuildInlayRowSpans(inline_texts, &layout, nullptr, 0, 40, text_renderer, char_width, spans,
-                             &total_cells);
+  editor::BuildInlayRowSpans(inline_texts, &layout, nullptr, 0, 40, text_renderer, char_width, spans);
   Expect(spans.size() == 1, "one mid-line hint span");
   Expect(spans.front().anchor_visual_column == 5, "anchor at visual column 5");
   Expect(spans.front().cell_width == 4, "\" i32\" occupies 4 cells");
-  Expect(total_cells == 4, "total line phantom cells");
 
   std::vector<editor::TextStyleDecoration> text_styles;
   editor::TextStyleDecoration ul;
@@ -536,9 +533,7 @@ void TestAnUnderlineAcrossAnInlayHintReachesItsLastCharacter() {
   inline_texts.front().anchor_column = 5;
   inline_texts.front().text = " i32";
   std::vector<editor::InlayCellSpan> spans;
-  std::size_t total_cells = 0;
-  editor::BuildInlayRowSpans(inline_texts, &layout, nullptr, 0, 40, text_renderer, char_width, spans,
-                             &total_cells);
+  editor::BuildInlayRowSpans(inline_texts, &layout, nullptr, 0, 40, text_renderer, char_width, spans);
 
   const auto underline_of = [&](std::uint32_t start, std::uint32_t end) {
     std::vector<editor::TextStyleDecoration> text_styles(1);

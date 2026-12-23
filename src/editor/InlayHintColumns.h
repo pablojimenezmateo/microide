@@ -39,16 +39,12 @@ class InlayRowDisplacement {
 std::size_t InlayHintCellWidth(const render::TextRenderer& text_renderer, std::string_view text,
                                float char_width);
 
-std::size_t InlayLineTotalCells(std::span<const InlineTextDecoration> inline_texts,
-                                const render::TextRenderer& text_renderer, float char_width);
-
 void BuildInlayRowSpans(std::span<const InlineTextDecoration> inline_texts,
                         const LayoutLine* layout,
                         const TextLayout::LineVisualColumnMap* visual_map,
                         std::size_t row_visual_start, std::size_t row_visual_end,
                         const render::TextRenderer& text_renderer, float char_width,
-                        std::vector<InlayCellSpan>& out_spans,
-                        std::size_t* out_total_line_cells);
+                        std::vector<InlayCellSpan>& out_spans);
 
 std::size_t RealVisualColumnForDisplayColumn(
     std::span<const InlineTextDecoration> inline_texts, const LayoutLine* layout,

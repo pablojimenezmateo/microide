@@ -5982,6 +5982,55 @@ void TestACodeLensClickFocusesItsPane() {
          "the lens's command runs with the lens's own file in front");
 }
 
+void TestACodeLensScrollsWithItsLine() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  std::string text = std::string(400, 'a') + "\nint x;\n";
+  editor::PluginDecorationData lenses;
+  lenses.code_lenses.push_back(editor::CodeLensDecoration{.line = 1, .text = "near", .command = "refs.show"});
+  for (std::uint32_t line = 2; line < 20; ++line) {
+    text += std::string(line * 10, 'b') + "\n";
+    lenses.code_lenses.push_back(
+        editor::CodeLensDecoration{.line = line, .text = "far" + std::to_string(line), .command = "refs.show"});
+  }
+  FlowFixture fixture("main.c", text);
+  Expect(TestAccess::CurrentProjectState(fixture.shell).EnsurePluginPresentation().decorations.ReplaceForOwnerFile(
+             "lens-test", fixture.file, std::move(lenses)),
+         "the lenses are published");
+  editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+  const auto show_from = [&](std::size_t column) {
+    viewport.SetHorizontalScroll(column);
+    TestAccess::NoteLayoutInputsChanged(fixture.shell);
+    fixture.PinCaret();
+    fixture.shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+    (void)fixture.shell.ConsumePendingRenderInvalidation();
+    Expect(viewport.horizontal_scroll() == column, "the view shows the text from that column");
+  };
+  const auto last_far_lens = [&] {
+    std::uint32_t last = 0;
+    for (std::uint32_t line = 2; line < 20; ++line) {
+      if (fixture.ElementRect("button:lens/far" + std::to_string(line)).has_value()) {
+        last = line;
+      }
+    }
+    return last;
+  };
+  show_from(0);
+  const std::optional<SDL_FRect> near_at_start = fixture.ElementRect("button:lens/near");
+  const std::uint32_t last_at_start = last_far_lens();
+  Expect(near_at_start.has_value() && last_at_start > 2 && last_at_start < 19,
+         "the pane shows the ends of the shorter lines only: " + std::to_string(last_at_start));
+  show_from(3);
+  const std::optional<SDL_FRect> near_scrolled = fixture.ElementRect("button:lens/near");
+  Expect(near_scrolled.has_value() && near_scrolled->x < near_at_start->x - 1.0f,
+         "the lens moves left with its line: from " + std::to_string(near_at_start->x) + " to " +
+             std::to_string(near_scrolled.has_value() ? near_scrolled->x : -1.0f));
+  show_from(40);
+  Expect(last_far_lens() > last_at_start, "a longer line's lens comes into view with its end");
+  Expect(!fixture.ElementRect("button:lens/near").has_value(), "and the short line's lens leaves with its line");
+}
+
 void TestACodeLensStaysInsideItsPane() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -13358,6 +13407,7 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/TheStepToolbarFloatsOnlyWhileThePaneIsClosed",
           TestTheStepToolbarFloatsOnlyWhileThePaneIsClosed);
   AddTest(tests, "QaFlowRegression/ACodeLensClickFocusesItsPane", TestACodeLensClickFocusesItsPane);
+  AddTest(tests, "QaFlowRegression/ACodeLensScrollsWithItsLine", TestACodeLensScrollsWithItsLine);
   AddTest(tests, "QaFlowRegression/ACodeLensStaysInsideItsPane", TestACodeLensStaysInsideItsPane);
   AddTest(tests, "QaFlowRegression/TheMergeEditorsColumnsPaintInsideThemselves", TestTheMergeEditorsColumnsPaintInsideThemselves);
   AddTest(tests, "QaFlowRegression/AMergesMoreActionsButtonIsRepaintedAsItsMenuOpensAndCloses",

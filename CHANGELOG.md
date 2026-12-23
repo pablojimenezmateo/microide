@@ -19,6 +19,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Code lenses move with their line** when the editor scrolls sideways.
+
 - **Language servers are told of edits in whole characters**; a change from é to
   è could be sent as half of one.
 

@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -18,13 +19,19 @@ struct EolDecorationSegment {
   SDL_FRect rect{};
 };
 
+struct EolDecorationRow {
+  float text_x = 0.0f;
+  std::size_t line_cells = 0;
+  std::size_t first_visible_cell = 0;
+  float y = 0.0f;
+  float line_height = 0.0f;
+  float right_limit = 0.0f;
+};
+
 void BuildEolDecorationSegments(const render::TextRenderer& text_renderer,
                                 std::span<const InlineTextDecoration> inline_texts,
                                 std::span<const CodeLensDecoration> code_lenses,
-                                float anchor_x,
-                                float y,
-                                float line_height,
-                                float right_limit,
+                                const EolDecorationRow& row,
                                 std::vector<EolDecorationSegment>& out);
 
 }

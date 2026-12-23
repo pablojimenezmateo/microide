@@ -20,34 +20,19 @@ std::size_t InlayHintCellWidth(const render::TextRenderer& text_renderer, std::s
   return std::clamp<std::size_t>(cells, 1, kMaxInlayHintCells);
 }
 
-std::size_t InlayLineTotalCells(std::span<const InlineTextDecoration> inline_texts,
-                                const render::TextRenderer& text_renderer, float char_width) {
-  std::size_t total = 0;
-  for (const InlineTextDecoration& inl : inline_texts) {
-    if (inl.anchor_column == kInlineTextEndOfLine) {
-      continue;
-    }
-    total = util::SaturatingAdd(total, InlayHintCellWidth(text_renderer, inl.text, char_width));
-  }
-  return total;
-}
-
 void BuildInlayRowSpans(std::span<const InlineTextDecoration> inline_texts,
                         const LayoutLine* layout,
                         const TextLayout::LineVisualColumnMap* visual_map,
                         std::size_t row_visual_start, std::size_t row_visual_end,
                         const render::TextRenderer& text_renderer, float char_width,
-                        std::vector<InlayCellSpan>& out_spans,
-                        std::size_t* out_total_line_cells) {
+                        std::vector<InlayCellSpan>& out_spans) {
   out_spans.clear();
-  std::size_t total = 0;
   for (std::size_t i = 0; i < inline_texts.size(); ++i) {
     const InlineTextDecoration& inl = inline_texts[i];
     if (inl.anchor_column == kInlineTextEndOfLine) {
       continue;
     }
     const std::size_t width = InlayHintCellWidth(text_renderer, inl.text, char_width);
-    total = util::SaturatingAdd(total, width);
     const std::size_t vcol = TextLayout::ResolveVisualColumn(layout, visual_map, row_visual_start,
                                                              row_visual_end, inl.anchor_column);
     if (vcol < row_visual_start || vcol > row_visual_end) {
@@ -61,9 +46,6 @@ void BuildInlayRowSpans(std::span<const InlineTextDecoration> inline_texts,
                    [](const InlayCellSpan& a, const InlayCellSpan& b) {
                      return a.anchor_visual_column < b.anchor_visual_column;
                    });
-  if (out_total_line_cells != nullptr) {
-    *out_total_line_cells = total;
-  }
 }
 
 std::size_t RealVisualColumnForDisplayColumn(
@@ -76,7 +58,7 @@ std::size_t RealVisualColumnForDisplayColumn(
   }
   thread_local std::vector<InlayCellSpan> spans;
   BuildInlayRowSpans(inline_texts, layout, visual_map, row_visual_start, row_visual_end,
-                     text_renderer, char_width, spans, nullptr);
+                     text_renderer, char_width, spans);
   if (spans.empty()) {
     return display_visual_column;
   }

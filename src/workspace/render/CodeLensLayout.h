@@ -33,12 +33,16 @@ void ForEachLineCodeLens(const render::TextRenderer& text_renderer,
   const std::size_t line_cells =
       viewport.soft_wrap() ? viewport.LogicalLineVisualWidth(row.line)
                            : viewport.VisibleLineLayoutRef(row.line).visual_columns +
-                                 editor::InlayLineTotalCells(inline_texts, text_renderer, row.char_width);
-  const float anchor_x = row.text_x + static_cast<float>(line_cells) * row.char_width;
-  const float right_limit = pane.x + pane.w - 12.0f;
+                                 editor::InlayRowDisplacement(row.hints).TotalInsertedCells();
   segments_scratch.clear();
-  editor::BuildEolDecorationSegments(text_renderer, inline_texts, code_lenses, anchor_x, row.top, row.line_height,
-                                     right_limit, segments_scratch);
+  editor::BuildEolDecorationSegments(text_renderer, inline_texts, code_lenses,
+                                     editor::EolDecorationRow{.text_x = row.text_x,
+                                                              .line_cells = line_cells,
+                                                              .first_visible_cell = row.first_column,
+                                                              .y = row.top,
+                                                              .line_height = row.line_height,
+                                                              .right_limit = pane.x + pane.w - 12.0f},
+                                     segments_scratch);
   for (const editor::EolDecorationSegment& segment : segments_scratch) {
     if (segment.kind != editor::EolDecorationSegment::Kind::CodeLens ||
         !code_lenses[segment.index].activatable()) {

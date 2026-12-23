@@ -650,13 +650,11 @@ void EditorViewRenderer::RunRows(SDL_Renderer* renderer, const RowsArgs& args,
         metrics.text_x + static_cast<float>(row_meta.indent) * char_width_px;
     std::span<const InlineTextDecoration> row_inline_texts;
     InlayRowDisplacement row_inlay;
-    std::size_t row_inlay_total_cells = 0;
     if (plugin_decorations != nullptr && !soft_wrap) {
       row_inline_texts =
           plugin_decorations->InlineTextsForLine(static_cast<std::uint32_t>(line_index));
       BuildInlayRowSpans(row_inline_texts, &row_layout, nullptr, row_visual_origin,
-                         row_meta.visual_end, text_renderer, char_width_px, inlay_span_scratch_,
-                         &row_inlay_total_cells);
+                         row_meta.visual_end, text_renderer, char_width_px, inlay_span_scratch_);
       row_inlay = InlayRowDisplacement(inlay_span_scratch_);
     }
     const auto inlay_shift_px = [&](std::size_t absolute_visual) -> float {
@@ -1079,12 +1077,14 @@ void EditorViewRenderer::RunRows(SDL_Renderer* renderer, const RowsArgs& args,
       if (!inline_texts.empty() || !code_lenses.empty()) {
         const std::size_t full_line_visual_columns =
             soft_wrap ? viewport.LogicalLineVisualWidth(line_index) : row_layout.visual_columns;
-        const float anchor_x =
-            metrics.text_x +
-            static_cast<float>(full_line_visual_columns + row_inlay_total_cells) * char_width_px;
-        const float right_limit = rect.x + rect.w - 12.0f;
-        BuildEolDecorationSegments(text_renderer, inline_texts, code_lenses, anchor_x, y,
-                                   metrics.line_height, right_limit, eol_decoration_scratch_);
+        BuildEolDecorationSegments(text_renderer, inline_texts, code_lenses,
+                                   EolDecorationRow{.text_x = metrics.text_x,
+                                                    .line_cells = full_line_visual_columns + row_inlay.TotalInsertedCells(),
+                                                    .first_visible_cell = row_visual_origin,
+                                                    .y = y,
+                                                    .line_height = metrics.line_height,
+                                                    .right_limit = rect.x + rect.w - 12.0f},
+                                   eol_decoration_scratch_);
         for (const EolDecorationSegment& seg : eol_decoration_scratch_) {
           if (seg.kind == EolDecorationSegment::Kind::CodeLens) {
             record.trailing_texts.push_back(EditorRowRecord::TrailingText{
