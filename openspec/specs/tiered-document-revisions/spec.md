@@ -86,8 +86,10 @@ Required minimum tier sets:
 - `highlight_cache_`, `line_highlight_states_`, `highlight_checkpoints_` →
   `content_revision`, `syntax_revision`.
 - `cached_max_visual_columns_` → `content_revision`, `layout_shape_revision`.
-- `EditorViewRenderer::bracket_match_cache_` → `content_revision`,
-  `layout_shape_revision`.
+- `EditorViewRenderer::bracket_match_cache_` and the compare view's bracket
+  match (`BracketMatchKey`) → `content_revision`, `syntax_revision`, and the
+  viewport's highlight generation, with the caret: strings and comments decide
+  which brackets count.
 - `EditorViewRenderer::indent_guides_cache_` → `content_revision`,
   `layout_shape_revision`.
 - Per-line view-model cache key in `EditorViewRenderer` → `content_revision`,
@@ -103,6 +105,11 @@ Required minimum tier sets:
 - **WHEN** a test changes the color theme with reason `SyntaxConfig`
 - **THEN** the next call to `EnsureWrappedRowLayouts` SHALL return the
   pre-existing layouts without rebuilding
+
+#### Scenario: A syntax change finds the bracket pair again
+- **WHEN** a test changes the highlighting with reason `SyntaxConfig`
+- **THEN** the next frame SHALL scan for the pair again, and a frame after it
+  without a change SHALL use the remembered pair
 
 #### Scenario: Soft-wrap toggle does not invalidate the highlight cache
 - **WHEN** a test toggles soft wrap with reason `LayoutShape`
