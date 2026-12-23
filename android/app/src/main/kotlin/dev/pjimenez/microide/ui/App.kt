@@ -151,8 +151,9 @@ fun App(state: AppState, bridge: Bridge, keys: KeyRing, device: String, unlock: 
                 is Screen.Note -> NoteScreen(state.notes, current.path)
                 is Screen.NoteEditor -> NoteEditorScreen(state.notes, state.notes.editors.open(current.path))
                 is Screen.NotesEntry -> NotesEntryScreen(state.notes, current.path, current.folder, onGone = { state.leave(current.path) })
-                is Screen.EditHost -> EditHostScreen(bridge, current.id, onDone = {
+                is Screen.EditHost -> EditHostScreen(bridge, current.id, onDone = { moved ->
                     state.notes.relink(linkNotes)
+                    if (moved) current.id?.let { state.links.close(it) }
                     state.back()
                 }, onRemoved = {
                     state.notes.relink(linkNotes)

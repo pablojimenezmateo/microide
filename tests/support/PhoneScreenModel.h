@@ -89,11 +89,7 @@ inline std::string Utf8(const unsigned short* text, std::int32_t offset, std::in
   return out;
 }
 
-inline void Apply(MiTerminal* terminal, Model& model) {
-  std::size_t op_count = 0;
-  std::size_t text_count = 0;
-  const int* ops = mi_terminal_ops(terminal, &op_count);
-  const unsigned short* text = mi_terminal_text(terminal, &text_count);
+inline void Apply(const int* ops, const unsigned short* text, Model& model) {
   std::copy(ops, ops + frame::kHeaderInts, model.header.begin());
   if ((ops[frame::kFlags] & frame::kEveryRow) != 0) {
     model.rows.clear();
@@ -124,6 +120,13 @@ inline void Apply(MiTerminal* terminal, Model& model) {
   }
   ++model.frames;
   model.bells += ops[frame::kBell] != 0 ? 1 : 0;
+}
+
+inline void Apply(MiTerminal* terminal, Model& model) {
+  std::size_t op_count = 0;
+  std::size_t text_count = 0;
+  const int* ops = mi_terminal_ops(terminal, &op_count);
+  Apply(ops, mi_terminal_text(terminal, &text_count), model);
 }
 
 inline bool FrameInto(MiTerminal* terminal, Model& model) {

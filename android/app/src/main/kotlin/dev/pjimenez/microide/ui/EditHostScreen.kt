@@ -77,7 +77,7 @@ fun editTarget(id: String?, hosts: () -> List<Host>): EditTarget {
 }
 
 @Composable
-fun EditHostScreen(bridge: Bridge, id: String?, onDone: () -> Unit, onRemoved: () -> Unit) {
+fun EditHostScreen(bridge: Bridge, id: String?, onDone: (moved: Boolean) -> Unit, onRemoved: () -> Unit) {
     var generation by rememberSaveable { mutableIntStateOf(0) }
     when (val target = remember(generation) { editTarget(id) { bridge.hosts() } }) {
         is EditTarget.Failed -> Page { Line(target.message, Tone.Error) }
@@ -153,7 +153,7 @@ private fun PinnedKeys(host: Host, forget: (Hop, String) -> Unit) {
 }
 
 @Composable
-private fun HostEditor(bridge: Bridge, host: Host?, onChanged: () -> Unit, onDone: () -> Unit, onRemoved: () -> Unit) {
+private fun HostEditor(bridge: Bridge, host: Host?, onChanged: () -> Unit, onDone: (moved: Boolean) -> Unit, onRemoved: () -> Unit) {
     val fields = rememberHostFields(host)
     var problem by rememberSaveable { mutableStateOf("") }
     var notice by rememberSaveable { mutableStateOf("") }
@@ -178,8 +178,9 @@ private fun HostEditor(bridge: Bridge, host: Host?, onChanged: () -> Unit, onDon
         }
         PrimaryAction("Save") {
             attempt({ problem = it }) {
-                bridge.putHost(fields.host(host?.id.orEmpty()))
-                onDone()
+                val edited = fields.host(host?.id.orEmpty())
+                bridge.putHost(edited)
+                onDone(host != null && !host.isReachedLike(edited))
             }
         }
         if (host != null) {

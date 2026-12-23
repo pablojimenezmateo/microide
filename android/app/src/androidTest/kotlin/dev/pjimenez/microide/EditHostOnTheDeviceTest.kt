@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.pjimenez.microide.bridge.Bridge
@@ -68,6 +69,21 @@ class EditHostOnTheDeviceTest {
         compose.onNodeWithText("host key $PINNED").assertDoesNotExist()
         compose.onNodeWithText("The host key is forgotten", substring = true).assertExists()
         assertEquals("", bridge.hosts().single().target.pinnedKey)
+    }
+
+    @Test
+    fun savingSaysWhetherTheHostIsReachedAnotherWay() {
+        val id = bridge.putHost(Host(name = "build", target = Endpoint("10.0.2.2", 22301, "dev")))
+        bridge.pin(id, Hop.Target, PINNED)
+        val saved = mutableListOf<Boolean>()
+        compose.setContent { MicroideTheme { EditHostScreen(bridge, id, onDone = { saved += it }, onRemoved = {}) } }
+
+        field(0).performTextReplacement("renamed")
+        compose.onNodeWithText("Save").performScrollTo().performClick()
+        field(1).performTextReplacement("10.0.2.3")
+        compose.onNodeWithText("Save").performScrollTo().performClick()
+
+        compose.runOnIdle { assertEquals(listOf(false, true), saved) }
     }
 
     private fun field(index: Int) = compose.onAllNodes(hasSetTextAction())[index]
