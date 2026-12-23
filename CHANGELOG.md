@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Scrolling back in a pager that keeps the main screen (`less -X`) moves the
+  text down instead of overwriting the top line.
+
 - The highlighted bracket pair follows a change of language and highlighting
   that arrives late.
 

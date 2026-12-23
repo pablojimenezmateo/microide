@@ -157,8 +157,9 @@ void TestTerminalSessionPrimaryReverseIndexDoesNotClimbScrollback() {
   Expect(after.size() == 6, "reverse index at the top must not resize the buffer");
   Expect(LineText(after[1]) == "P1",
          "reverse index must not climb into and overwrite scrollback (was P1 -> X1)");
-  Expect(LineText(after[2]) == "X2",
-         "reverse index should pin the cursor at the visible top row");
+  Expect(LineText(after[2]) == "X", "reverse index at the top opens a blank row there");
+  Expect(LineText(after[3]) == "P2" && LineText(after[5]) == "P4",
+         "and moves the rows of the screen down, as a pager scrolling back expects");
 }
 
 void TestTerminalSessionInsertLineRespectsScrollRegion() {

@@ -287,26 +287,12 @@ void TerminalSession::FullResetLocked() {
 }
 
 void TerminalSession::ReverseIndexLocked() {
-  if (use_alternate_screen_) {
-    const std::size_t scroll_region_top = ActiveScrollRegionTopLocked();
-    const std::size_t scroll_region_bottom = ActiveScrollRegionBottomLocked();
-    if (cursor_row_ == scroll_region_top) {
-      ScrollRegionLocked(scroll_region_top, scroll_region_bottom, 1, ScrollDirection::Down);
-    } else if (cursor_row_ > 0) {
-      --cursor_row_;
-    }
-  } else if (HasCustomScrollRegionLocked()) {
-    const std::size_t screen_top = PrimaryScreenTopLocked();
-    const std::size_t rel_top = ActiveScrollRegionTopLocked();
-    const std::size_t rel_bottom = ActiveScrollRegionBottomLocked();
-    if (cursor_row_ == screen_top + rel_top) {
-      ScrollRegionLocked(rel_top, rel_bottom, 1, ScrollDirection::Down);
-    } else if (cursor_row_ > screen_top) {
-      --cursor_row_;
-    }
-  } else {
-    const std::size_t floor_row = PrimaryScreenTopLocked();
-    cursor_row_ = cursor_row_ > floor_row ? cursor_row_ - 1 : floor_row;
+  const std::size_t screen_top = PrimaryScreenTopLocked();
+  const std::size_t region_top = ActiveScrollRegionTopLocked();
+  if (cursor_row_ == screen_top + region_top) {
+    ScrollRegionLocked(region_top, ActiveScrollRegionBottomLocked(), 1, ScrollDirection::Down);
+  } else if (cursor_row_ > screen_top) {
+    --cursor_row_;
   }
 }
 
