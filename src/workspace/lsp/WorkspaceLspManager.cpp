@@ -1,5 +1,6 @@
 #include "workspace/lsp/WorkspaceLspManager.h"
 
+#include <chrono>
 #include <utility>
 
 #include "util/PerformanceCounters.h"
@@ -135,6 +136,9 @@ LspClient* LspManager::EnsureStarted(ServerEntry& entry) {
     return entry.client.get();
   }
   if (entry.client == nullptr) {
+    if (!entry.starts.Take(std::chrono::steady_clock::now())) {
+      return nullptr;
+    }
     util::StartupTrace::Scope trace_scope("LspManager::GetServer::InitializeServer");
     entry.last_error.clear();
     entry.client = std::make_unique<LspClient>();
@@ -301,6 +305,7 @@ void LspManager::StopServers() {
     entry.client = nullptr;
     entry.test_install = false;
     entry.last_error.clear();
+    entry.starts = {};
   }
 }
 

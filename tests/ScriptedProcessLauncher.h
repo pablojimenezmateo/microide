@@ -67,11 +67,13 @@ class ScriptedProcessLauncher final : public platform::ProcessLauncher {
   }
   bool StartAsync(platform::AsyncSubprocess& process, const std::vector<std::string>& argv,
                   const std::filesystem::path& cwd, const platform::SubprocessSandbox& sandbox) const override {
+    ++async_starts;
     return !refuses_to_start && ProcessLauncher::StartAsync(process, argv, cwd, sandbox);
   }
   bool is_local() const override { return local; }
   std::string_view description() const override { return "scripted"; }
 
+  mutable std::size_t async_starts = 0;
   bool local = true;
   bool refuses_to_start = false;
 
