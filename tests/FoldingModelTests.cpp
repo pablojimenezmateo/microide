@@ -327,6 +327,42 @@ void TestForwardResolveCapDefersAVeryLongFold() {
          "once the closer is within reach the fold resolves as an ancestor of the window");
 }
 
+void TestAVeryLongFoldStaysCollapsedWhenAVisibleLineChanges() {
+  const std::size_t body = FoldingModel::kMaxForwardResolveLines * 2;
+  std::vector<std::string> lines(body, "  int v = 0;");
+  lines.insert(lines.begin(), "namespace n {");
+  lines.push_back("}");
+  lines.push_back("int tail = 0;");
+  const std::size_t closer = body + 1;
+
+  const auto options = DefaultCStyleOptions();
+  FoldingModel model;
+  model.Refresh(lines, options, 0, 40, 0, LineEditSpan{});
+  model.ResolveAllFolds(lines);
+  Expect(model.CollapseAllResolved() && model.IsCollapsedAtOpener(0) && model.IsLineHidden(closer),
+         "folding everything should collapse a fold longer than the forward cap");
+
+  lines.back() = "int tail = 1;";
+  LineEditSpan tail_edit;
+  tail_edit.NoteSplice(lines.size() - 1, 1, 1);
+  model.Refresh(lines, options, 0, lines.size() - 1, 0, tail_edit);
+  Expect(model.IsCollapsedAtOpener(0), "an edit below a very long fold must leave it collapsed");
+
+  lines.front() = "namespace renamed {";
+  LineEditSpan opener_edit;
+  opener_edit.NoteSplice(0, 1, 1);
+  model.Refresh(lines, options, 0, 0, 0, opener_edit);
+  Expect(model.IsCollapsedAtOpener(0) && model.IsLineHidden(closer),
+         "a window that ends before the closer must not open the fold");
+  const auto fold = model.FoldStartingAt(0);
+  Expect(fold.has_value() && fold->closer_line == closer,
+         "and its gutter mark still has the range to toggle");
+
+  lines.front() = "namespace renamed";
+  model.Refresh(lines, options, 0, 0, 0, opener_edit);
+  Expect(!model.IsCollapsedAtOpener(0), "a fold whose bracket is gone opens");
+}
+
 void TestToggleFoldHidesInteriorLines() {
   const std::vector<std::string> lines = {
       "void f() {",
@@ -1018,6 +1054,8 @@ void RegisterFoldingModelTests(std::vector<TestCase>& tests) {
           TestEnsureFoldsResolvesVisibleOpenerWithDistantCloser);
   AddTest(tests, "EditorFolding/VisibleRange/DistantCloserResolvesWithoutScrolling",
           TestDistantCloserResolvesWithoutScrollingToIt);
+  AddTest(tests, "EditorFolding/VisibleRange/AVeryLongFoldStaysCollapsedWhenAVisibleLineChanges",
+          TestAVeryLongFoldStaysCollapsedWhenAVisibleLineChanges);
   AddTest(tests, "EditorFolding/VisibleRange/ForwardResolveCapDefersVeryLongFold",
           TestForwardResolveCapDefersAVeryLongFold);
   AddTest(tests, "EditorFolding/IndexedLookup/CollapsedBeforeAndAfterViewportDoNotHideViewport",

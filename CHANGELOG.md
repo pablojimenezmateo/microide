@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- A collapsed fold of more than 8192 lines stays collapsed when a visible line
+  changes.
+
 - A plugin that offers several commands for a language server needs each of
   them, and not `sh`, in its list of allowed programs.
 

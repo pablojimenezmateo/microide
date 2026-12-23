@@ -878,6 +878,8 @@ bool FoldingModel::Refresh(LineSpan lines, const ComputeOptions& options, std::s
   }
   if (line >= line_count) {
     FlushIndentsAtEof(walk_, &range_scratch_, window_last);
+  } else {
+    AppendCollapsedRangesStillOpen(window_last);
   }
 
   FinishRanges();
@@ -900,6 +902,26 @@ bool FoldingModel::ResolveAllFolds(LineSpan lines, const TextViewport* syntax_vi
   options.use_indent_source = indent_source_enabled_;
   options.tab_size = line_indent_tab_size_ == 0 ? 4 : line_indent_tab_size_;
   return Refresh(lines, options, 0, kAllLines, 0, LineEditSpan{}, syntax_viewport);
+}
+
+bool FoldingModel::IsStillOpenInWalk(const FoldRange& range) const {
+  const auto holds_opener = [&range](const auto& stack) {
+    const auto line_of = [](const auto& entry) { return entry.line; };
+    const auto at = std::ranges::lower_bound(stack, range.opener_line, {}, line_of);
+    return at != stack.end() && at->line == range.opener_line;
+  };
+  return range.source == FoldSource::Bracket ? holds_opener(walk_.brackets) : holds_opener(walk_.indents);
+}
+
+void FoldingModel::AppendCollapsedRangesStillOpen(std::size_t opener_limit) {
+  for (const FoldRange& range : collapsed_) {
+    if (range.opener_line > opener_limit) {
+      return;
+    }
+    if (IsStillOpenInWalk(range)) {
+      range_scratch_.push_back(range);
+    }
+  }
 }
 
 void FoldingModel::FinishRanges() {
