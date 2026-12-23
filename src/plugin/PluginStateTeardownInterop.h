@@ -1,9 +1,11 @@
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "plugin/PluginHost.h"
@@ -60,6 +62,17 @@ struct ContributionLists {
 
 void UnregisterContributionsForState(lua_State* state, const runtime_types::PluginInstance* plugin,
                                      const ContributionLists& lists);
+
+struct ContributionMarks {
+  std::vector<std::size_t> list_sizes;
+  std::unordered_set<std::string> commands;
+  std::unordered_set<std::string> sidebars;
+  std::unordered_set<std::string> hovers;
+  std::unordered_set<std::string> status_items;
+};
+
+ContributionMarks MarkContributions(const ContributionLists& lists);
+void RemoveContributionsSince(const ContributionMarks& marks, const ContributionLists& lists);
 #endif
 
 }

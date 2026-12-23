@@ -79,6 +79,11 @@ void WorkspacePluginRuntime::ReloadAsync(const std::filesystem::path& project_ro
   changed_syntax_languages_.clear();
   changed_syntax_language_views_.clear();
   const std::uint64_t generation = ++syntax_reload_generation_;
+  plugins_loaded_ = false;
+  on_complete = [this, deliver = std::move(on_complete)](bool clean_reload) {
+    plugins_loaded_ = true;
+    deliver(clean_reload);
+  };
   plugin_host_.ReloadAsync(
       project_root, locality, [this, project_root, reload_syntax_definitions, generation,
                      on_complete = std::move(on_complete)](bool clean_reload) mutable {
@@ -236,10 +241,20 @@ std::string WorkspacePluginRuntime::ReloadSummary() const {
   return summary;
 }
 
-void WorkspacePluginRuntime::ShutdownHost() {
+void WorkspacePluginRuntime::LeaveProject() {
   plugin_thread_.Drain();
-  plugin_host_.Shutdown();
+  plugin_host_.CloseProject();
   plugin_thread_.ClearMainThreadActions();
+}
+
+bool WorkspacePluginRuntime::EnterProject(const std::filesystem::path& project_root,
+                                          const plugin::PluginHost::ProjectLocality& locality,
+                                          std::function<void()> on_entered) {
+  if (!plugins_loaded_) {
+    return false;
+  }
+  plugin_host_.OpenProject(project_root, locality, std::move(on_entered));
+  return true;
 }
 
 void WorkspacePluginRuntime::Shutdown() {
@@ -248,6 +263,7 @@ void WorkspacePluginRuntime::Shutdown() {
   asset_monitor_.SetWakeChannel(0);
   asset_monitor_.Reset();
   plugin_host_.Shutdown();
+  plugins_loaded_ = false;
   runtime_syntax_plugin_definition_count_ = 0;
   runtime_syntax_errors_.clear();
   syntax_definitions_changed_ = false;

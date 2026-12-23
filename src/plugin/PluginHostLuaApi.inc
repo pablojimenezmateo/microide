@@ -1120,49 +1120,59 @@
     state_teardown_interop::DestroyPluginState(plugin);
   }
 
+  state_teardown_interop::ContributionLists AllContributions() {
+    return state_teardown_interop::ContributionLists{
+        .commands = &commands,
+        .command_names = &command_names,
+        .sidebars = &sidebars,
+        .sidebar_providers = &sidebar_providers,
+        .hovers = &hovers,
+        .hover_provider_order = &hover_provider_order,
+        .menu_entries = &menu_entries,
+        .keybindings = &keybindings,
+        .settings = &settings,
+        .status_items = &status_items,
+        .status_item_order = &status_item_order,
+        .formatters = &formatters,
+        .save_participants = &save_participants,
+        .virtual_documents = &virtual_documents,
+        .save_participant_runtimes = &save_participant_runtimes,
+        .completions = &completions,
+        .completion_runtimes = &completion_runtimes,
+        .code_actions = &code_actions,
+        .code_action_runtimes = &code_action_runtimes,
+        .language_query_runtimes = &language_query_runtimes,
+        .language_servers = &language_servers,
+        .debug_adapters = &debug_adapters,
+        .launch_configs = &launch_configs,
+        .tasks = &tasks,
+        .tools = &tools,
+        .test_providers = &test_providers,
+        .test_provider_runtimes = &test_provider_runtimes,
+        .scm_providers = &scm_providers,
+        .scm_provider_runtimes = &scm_provider_runtimes,
+        .annotation_providers = &annotation_providers,
+        .annotation_provider_runtimes = &annotation_provider_runtimes,
+        .auth_providers = &auth_providers,
+        .auth_provider_runtimes = &auth_provider_runtimes,
+        .bracket_sets = &bracket_sets,
+        .comment_markers = &comment_markers,
+        .indent_rules = &indent_rules,
+        .snippets = &snippets,
+        .file_icon_themes = &file_icon_themes,
+    };
+  }
+
   void UnregisterContributionsForState(lua_State* state, const PluginInstance* plugin) {
-    state_teardown_interop::UnregisterContributionsForState(
-        state, plugin,
-        state_teardown_interop::ContributionLists{
-            .commands = &commands,
-            .command_names = &command_names,
-            .sidebars = &sidebars,
-            .sidebar_providers = &sidebar_providers,
-            .hovers = &hovers,
-            .hover_provider_order = &hover_provider_order,
-            .menu_entries = &menu_entries,
-            .keybindings = &keybindings,
-            .settings = &settings,
-            .status_items = &status_items,
-            .status_item_order = &status_item_order,
-            .formatters = &formatters,
-            .save_participants = &save_participants,
-            .virtual_documents = &virtual_documents,
-            .save_participant_runtimes = &save_participant_runtimes,
-            .completions = &completions,
-            .completion_runtimes = &completion_runtimes,
-            .code_actions = &code_actions,
-            .code_action_runtimes = &code_action_runtimes,
-            .language_query_runtimes = &language_query_runtimes,
-            .language_servers = &language_servers,
-            .debug_adapters = &debug_adapters,
-            .launch_configs = &launch_configs,
-            .tasks = &tasks,
-            .tools = &tools,
-            .test_providers = &test_providers,
-            .test_provider_runtimes = &test_provider_runtimes,
-            .scm_providers = &scm_providers,
-            .scm_provider_runtimes = &scm_provider_runtimes,
-            .annotation_providers = &annotation_providers,
-            .annotation_provider_runtimes = &annotation_provider_runtimes,
-            .auth_providers = &auth_providers,
-            .auth_provider_runtimes = &auth_provider_runtimes,
-            .bracket_sets = &bracket_sets,
-            .comment_markers = &comment_markers,
-            .indent_rules = &indent_rules,
-            .snippets = &snippets,
-            .file_icon_themes = &file_icon_themes,
-        });
+    state_teardown_interop::UnregisterContributionsForState(state, plugin, AllContributions());
+    RebuildContributionIdIndexes();
+  }
+
+  void ForgetContributionsOfTheVisit() {
+    if (plugins.empty()) {
+      return;
+    }
+    state_teardown_interop::RemoveContributionsSince(setup_contributions, AllContributions());
     RebuildContributionIdIndexes();
   }
 

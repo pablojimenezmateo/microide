@@ -3984,6 +3984,134 @@ return ide.plugin({
   host.Shutdown();
 }
 
+std::string ProjectLoggerPlugin() {
+  return R"(local ide = require("microide")
+return ide.plugin({
+  id = "logger",
+  setup = function(ctx)
+    ctx.log("setup")
+    ctx.commands.add("logger.root", function(ctx) ctx.log("root " .. (ctx.workspace.project_root() or "none")) end)
+  end,
+  on_project_open = function(ctx, project) ctx.log("open " .. project.name) end,
+  on_project_close = function(ctx, project) ctx.log("close " .. project.name) end,
+})
+)";
+}
+
+void TestPluginHostChangesItsProjectWithoutReloading() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path first = temp_dir.path() / "first";
+  const std::filesystem::path second = temp_dir.path() / "second";
+  WritePluginInit(config_home / "microide" / "plugins", "logger", ProjectLoggerPlugin());
+  ScopedPluginConfigHomeEnv config_env(config_home);
+
+  PluginHost host;
+  host.SetCallbacks(MakePluginHostCallbacks());
+  Expect(host.Reload(first), "the plugin loads");
+  host.CloseProject();
+  bool opened = false;
+  host.OpenProject(second, {}, [&]() { opened = true; });
+  Expect(opened, "the second project opens");
+  std::string error;
+  Expect(host.ExecuteCommand("logger.root", {}, &error), "its command still runs");
+  const std::vector<std::string> expected = {"logger: setup", "logger: open first", "logger: close first",
+                                             "logger: open second",
+                                             "logger: root " + second.lexically_normal().generic_string()};
+  Expect(host.Messages() == expected, "the loaded plugin closes one project and opens the other");
+}
+
+void TestPluginHostRegistrationsOfAProjectVisitEndWithIt() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path first = temp_dir.path() / "first";
+  const std::filesystem::path second = temp_dir.path() / "second";
+  WritePluginInit(config_home / "microide" / "plugins", "visitor", R"(local ide = require("microide")
+return ide.plugin({
+  id = "visitor",
+  capabilities = { process = { exec = true } },
+  setup = function(ctx)
+    ctx.status.add({ id = "state", text = "idle" })
+    ctx.commands.add("visitor.start", function() ctx.status.update("state", { text = "busy" }) end)
+  end,
+  on_project_open = function(ctx, project)
+    ctx.commands.add("visitor." .. project.name, function(ctx) ctx.log("in " .. project.name) end)
+    ctx.sidebar.add({ id = "visitor-" .. project.name, label = project.name, snapshot = function() return {} end })
+    ctx.status.add({ id = "project", text = project.name })
+    ctx.tasks.add({ id = "build", label = project.name, command = {"make"} })
+  end,
+})
+)");
+  ScopedPluginConfigHomeEnv config_env(config_home);
+
+  PluginHost host;
+  host.SetCallbacks(MakePluginHostCallbacks());
+  Expect(host.Reload(first), "the plugin loads");
+  std::string error;
+  Expect(host.ExecuteCommand("visitor.start", {}, &error), "the plugin starts");
+  const auto expect_visit = [&](const std::string& here, const std::string& elsewhere) {
+    Expect(host.Errors().empty(), "opening a project registers without an error");
+    Expect(host.ExecuteCommand("visitor." + here, {}, &error), "the command of " + here + " runs");
+    Expect(!host.HasCommand("visitor." + elsewhere), "the command of " + elsewhere + " is gone");
+    const auto sidebars = host.SidebarProviders();
+    Expect(sidebars.size() == 1 && sidebars.front().label == here, "only the sidebar of " + here + " is there");
+    const auto status = host.ContributedStatusItems();
+    Expect(status.size() == 2 && status[0].text == "busy" && status[1].text == here,
+           "the status item of " + here + " follows the plugin's own, which kept its text");
+    const auto tasks = host.ContributedTasks();
+    Expect(tasks.size() == 1 && tasks.front().label == here, "only the task of " + here + " is there");
+  };
+  expect_visit("first", "second");
+  for (const auto& [here, elsewhere] : {std::pair{second, first}, std::pair{first, second}}) {
+    host.CloseProject();
+    Expect(!host.HasCommand("visitor.first") && !host.HasCommand("visitor.second"), "closing a project ends its visit");
+    host.OpenProject(here, {}, [] {});
+    expect_visit(here.filename().string(), elsewhere.filename().string());
+  }
+}
+
+void TestPluginRuntimeEntersAProjectOnlyWithLoadedPlugins() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  WritePluginInit(config_home / "microide" / "plugins", "logger", ProjectLoggerPlugin());
+  ScopedPluginConfigHomeEnv config_env(config_home);
+
+  workspace::WorkspacePluginRuntime runtime;
+  runtime.Host().SetCallbacks(MakePluginHostCallbacks());
+  runtime.Thread().SetWakeChannel(0);
+  runtime.Host().SetWorker(&runtime.Thread());
+  bool loaded = false;
+  const auto load = [&]() { runtime.ReloadAsync(project_root, {}, false, [&](bool) { loaded = true; }); };
+
+  load();
+  runtime.LeaveProject();
+  Expect(!loaded && !runtime.EnterProject(project_root, {}, [] {}),
+         "a load cut short by leaving has to be started again");
+
+  load();
+  Expect(WaitUntil([&]() { return loaded; }, std::chrono::seconds(30), std::chrono::milliseconds(1),
+                   [&]() { runtime.DrainPluginThreadActions(); }),
+         "the plugins load");
+  runtime.LeaveProject();
+  bool entered = false;
+  Expect(runtime.EnterProject(project_root, {}, [&]() { entered = true; }), "loaded plugins take the project they left");
+  Expect(WaitUntil([&]() { return entered; }, std::chrono::seconds(30), std::chrono::milliseconds(1),
+                   [&]() { runtime.DrainPluginThreadActions(); }),
+         "and open it");
+  Expect(runtime.Host().HasCommand("logger.root"), "with their commands");
+  runtime.Shutdown();
+}
+
 void TestPluginHostReloadAsyncPublishesOnDrain() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -4616,6 +4744,11 @@ void RegisterPluginHostTests(std::vector<TestCase>& tests) {
           TestPluginHostQueryHoverAsyncSkipsWorkerWithNoProvider);
   AddTest(tests, "PluginHost/ExecuteCommandAsyncDeliversThroughWorker",
           TestPluginHostExecuteCommandAsyncDeliversThroughWorker);
+  AddTest(tests, "PluginHost/ChangesItsProjectWithoutReloading", TestPluginHostChangesItsProjectWithoutReloading);
+  AddTest(tests, "PluginHost/RegistrationsOfAProjectVisitEndWithIt",
+          TestPluginHostRegistrationsOfAProjectVisitEndWithIt);
+  AddTest(tests, "PluginHost/RuntimeEntersAProjectOnlyWithLoadedPlugins",
+          TestPluginRuntimeEntersAProjectOnlyWithLoadedPlugins);
   AddTest(tests, "PluginHost/ReloadKeepsTheDisabledListItWasAskedWith",
           TestPluginHostReloadKeepsTheDisabledListItWasAskedWith);
   AddTest(tests, "PluginHost/ReloadAsyncPublishesOnDrain",

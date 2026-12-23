@@ -646,7 +646,6 @@ set(MICROIDE_CORE_SOURCES
   src/plugin/PluginPathInterop.cpp
   src/plugin/PluginLanguageProviderQueryInterop.cpp
   src/plugin/PluginProcessInterop.cpp
-  src/plugin/PluginProjectLifecycleInterop.cpp
   src/plugin/PluginProviderQueryInterop.cpp
   src/plugin/PluginRuntimeApiInterop.cpp
   src/plugin/PluginRegistryInterop.cpp

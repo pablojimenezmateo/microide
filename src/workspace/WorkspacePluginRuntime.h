@@ -59,7 +59,10 @@ class WorkspacePluginRuntime {
     return off_thread_syntax_load_count_.load(std::memory_order_relaxed);
   }
 
-  void ShutdownHost();
+  void LeaveProject();
+  [[nodiscard]] bool EnterProject(const std::filesystem::path& project_root,
+                                  const plugin::PluginHost::ProjectLocality& locality,
+                                  std::function<void()> on_entered);
   void Shutdown();
 
   std::shared_ptr<const plugin::LiveBufferText> LiveBufferText(const editor::TextViewport& viewport) {
@@ -100,6 +103,7 @@ class WorkspacePluginRuntime {
   std::uint64_t syntax_source_fingerprint_ = 0;
   editor::runtime_syntax::SyntaxSourceFingerprint syntax_fingerprint_cache_;
   std::uint64_t syntax_reload_generation_ = 0;
+  bool plugins_loaded_ = false;
   std::atomic<std::uint64_t> off_thread_syntax_load_count_{0};
   std::shared_ptr<const plugin::LiveBufferText> live_text_;
   std::uint64_t live_text_revision_ = 0;

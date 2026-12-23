@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Plugins keep working after switching back to an open project.** Their
+  commands, sidebars and hooks were dead there until the plugins were reloaded.
+
 - **Two projects on one host no longer rescan its ports on every change.** Each
   file that changed in either of them asked the host again which ports it listens
   on. Each connection now asks once.

@@ -47,7 +47,6 @@
 #include "plugin/PluginProviderQueryInterop.h"
 #include "plugin/PluginRegistrationParsers.h"
 #include "plugin/PluginRegistryInterop.h"
-#include "plugin/PluginProjectLifecycleInterop.h"
 #include "plugin/PluginRuntimeApiInterop.h"
 #include "plugin/PluginSidebarHoverInterop.h"
 #include "plugin/PluginStateTeardownInterop.h"
@@ -275,53 +274,72 @@ struct PluginHost::Impl {
     }
   }
 
+  void AdoptProject(const PluginHostSnapshot& snapshot) {
+    current_project_root = snapshot.project_root;
+    current_project_launcher = snapshot.project_launcher;
+    current_project_write_gate = snapshot.project_write_gate;
+  }
+
 #if MICROIDE_HAS_LUA_PLUGINS
   void RunReloadLoad(const PluginHostSnapshot& snapshot,
                      const std::vector<std::filesystem::path>& plugin_roots) {
     g_exec.in_reload = true;
     TearDownPlugins();
     disabled_plugin_meta.clear();
-    current_project_root = snapshot.project_root;
-    current_project_launcher = snapshot.project_launcher;
-    current_project_write_gate = snapshot.project_write_gate;
+    AdoptProject(snapshot);
     for (const auto& plugin_root : plugin_roots) {
       std::string error_message;
       if (!LoadPluginRoot(plugin_root, snapshot.disabled_plugins, &error_message) && !error_message.empty()) {
         RecordError(std::move(error_message));
       }
     }
-    if (!current_project_root.empty()) {
-      project_lifecycle_interop::DispatchProjectOpenCallbacks(
-          &plugins, [this](runtime_types::PluginInstance* plugin, int callback_ref,
-                           const char* callback_name) {
-            CallProjectCallback(plugin, callback_ref, callback_name);
-          });
+    setup_contributions = state_teardown_interop::MarkContributions(AllContributions());
+    DispatchProjectCallbacks(&PluginInstance::on_project_open_ref, "on_project_open");
+  }
+
+  void RunProjectOpen(const PluginHostSnapshot& snapshot) {
+    g_exec.in_reload = true;
+    AdoptProject(snapshot);
+    DispatchProjectCallbacks(&PluginInstance::on_project_open_ref, "on_project_open");
+  }
+
+  void DispatchProjectCallbacks(int PluginInstance::*callback_ref, const char* callback_name) {
+    for (PluginInstance& plugin : plugins) {
+      CallProjectCallback(&plugin, plugin.*callback_ref, callback_name);
     }
+  }
+
+  void RunOnWorkerThenPublish(PluginHostSnapshot snapshot, std::function<void(const PluginHostSnapshot&)> run,
+                              std::function<void()> on_published) {
+    worker_->EnsureStarted();
+    worker_->Post([this, snapshot = std::move(snapshot), run = std::move(run),
+                   on_published = std::move(on_published)]() mutable {
+      ExecuteWithContext(&snapshot, false, true, [&]() { run(snapshot); });
+      auto built = std::make_shared<ContributionSnapshot>(BuildContributionSnapshot());
+      worker_->PostToMain([this, built, on_published = std::move(on_published)]() {
+        PublishKeepingSummary(std::move(*built));
+        on_published();
+      });
+    });
   }
 
   void ReloadDetached(PluginHostSnapshot snapshot,
                       std::vector<std::filesystem::path> plugin_roots,
                       std::function<void(bool)> on_complete) {
-    worker_->EnsureStarted();
-    worker_->Post([this, snapshot = std::move(snapshot),
-                   plugin_roots = std::move(plugin_roots),
-                   on_complete = std::move(on_complete)]() mutable {
-      ExecuteWithContext(&snapshot, false, true,
-                         [&]() { RunReloadLoad(snapshot, plugin_roots); });
-      auto built = std::make_shared<ContributionSnapshot>(BuildContributionSnapshot());
-      const std::size_t plugin_count = plugins.size();
-      const std::size_t command_count = commands.size();
-      const std::size_t sidebar_count = sidebars.size();
-      const std::size_t hover_count = hover_provider_order.size();
-      worker_->PostToMain([this, built, plugin_count, command_count, sidebar_count, hover_count,
-                           on_complete = std::move(on_complete)]() mutable {
-        published_ = std::move(*built);
-        published_.reload_summary = FormatReloadSummary(plugin_count, command_count, sidebar_count,
-                                                        hover_count, errors.size());
-        ++status_view_revision;
-        on_complete(errors.empty());
-      });
-    });
+    auto hover_count = std::make_shared<std::size_t>(0);
+    RunOnWorkerThenPublish(
+        std::move(snapshot),
+        [this, plugin_roots = std::move(plugin_roots), hover_count](const PluginHostSnapshot& reload) {
+          RunReloadLoad(reload, plugin_roots);
+          *hover_count = hover_provider_order.size();
+        },
+        [this, hover_count, on_complete = std::move(on_complete)]() {
+          const auto plugin_count = std::ranges::count_if(published_.loaded_plugins, &PluginHost::LoadedPlugin::enabled);
+          published_.reload_summary =
+              FormatReloadSummary(static_cast<std::size_t>(plugin_count), published_.command_names.size(),
+                                  published_.sidebar_providers.size(), *hover_count, errors.size());
+          on_complete(errors.empty());
+        });
   }
 #endif
 
@@ -420,6 +438,7 @@ struct PluginHost::Impl {
   bool startup_plugins_enabled = true;
 #if MICROIDE_HAS_LUA_PLUGINS
   PluginInstance* active_plugin = nullptr;
+  state_teardown_interop::ContributionMarks setup_contributions;
 #endif
 
   [[nodiscard]] bool enabled() const {
@@ -550,6 +569,12 @@ struct PluginHost::Impl {
     snapshot.project_root = current_project_root;
     snapshot.reload_summary = reload_summary;
     return snapshot;
+  }
+
+  void PublishKeepingSummary(ContributionSnapshot built) {
+    built.reload_summary = std::move(published_.reload_summary);
+    published_ = std::move(built);
+    ++status_view_revision;
   }
 
   void PublishContributionSnapshot() {

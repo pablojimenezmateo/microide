@@ -41,7 +41,7 @@ ProjectCatalogCoordinator::Operations ProjectCatalogService::BuildCoordinatorOpe
       .save_config_state = [this]() { operations_.save_config_state(); },
       .save_session_state = [this]() { operations_.save_session_state(); },
       .save_workspace_session = [this]() { operations_.save_workspace_session(); },
-      .shutdown_plugin_host = [this]() { operations_.shutdown_plugin_host(); },
+      .leave_plugin_project = [this]() { operations_.leave_plugin_project(); },
       .reset_project_catalog_to_welcome_state =
           [this]() { operations_.reset_project_catalog_to_welcome_state(); },
       .ensure_active_project_visible = [this]() { operations_.ensure_active_project_visible(); },

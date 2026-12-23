@@ -6769,19 +6769,12 @@ return ide.plugin({
 
   Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0, false),
          "plugin project-switch fixture should switch back to the first project");
-  if (WorkspaceShellTestAccess::SidebarMode(shell) == WorkspaceShell::SidebarMode::Plugin) {
-    Expect(WorkspaceShellTestAccess::SidebarViewId(shell) == "session-sidebar",
-           "switching back should restore the first project's plugin sidebar view id");
-    Expect(WorkspaceShellTestAccess::PluginSidebarItems(shell).size() == 1 &&
-               WorkspaceShellTestAccess::PluginSidebarItems(shell).front().label ==
-                   "Alpha bookmark",
-           "switching back should restore the first project's plugin sidebar items");
-  } else {
-    Expect(WorkspaceShellTestAccess::SidebarMode(shell) == WorkspaceShell::SidebarMode::Tree,
-           "switching back should keep a valid sidebar mode when plugin sidebars are not reactivated");
-    Expect(WorkspaceShellTestAccess::SidebarViewId(shell) == "tree",
-           "switching back without plugin sidebar reactivation should fall back to the default view");
-  }
+  Expect(WorkspaceShellTestAccess::SidebarMode(shell) == WorkspaceShell::SidebarMode::Plugin &&
+             WorkspaceShellTestAccess::SidebarViewId(shell) == "session-sidebar",
+         "switching back shows the first project's plugin sidebar again");
+  Expect(WorkspaceShellTestAccess::PluginSidebarItems(shell).size() == 1 &&
+             WorkspaceShellTestAccess::PluginSidebarItems(shell).front().label == "Alpha bookmark",
+         "switching back restores the first project's plugin sidebar items");
 }
 
 void TestWorkspaceShellProjectReactivationDoesNotReloadPlugins() {
@@ -6804,6 +6797,36 @@ void TestWorkspaceShellProjectReactivationDoesNotReloadPlugins() {
   Expect(WorkspaceShellTestAccess::ReloadPluginsInvocationCount(shell) == 0,
          "reactivating an already-initialised project state must not invoke "
          "ReloadPluginsForCurrentProject");
+}
+
+void TestWorkspaceShellPluginCommandsSurviveAProjectSwitch() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path project_a = temp_dir.path() / "project-a";
+  const std::filesystem::path project_b = temp_dir.path() / "project-b";
+  WriteFile(project_a / "README.md", "alpha\n");
+  WriteFile(project_b / "README.md", "beta\n");
+  WritePluginInit(config_home / "microide" / "plugins", "switcher",
+                  R"(local ide = require("microide")
+return ide.plugin({
+  id = "switcher",
+  setup = function(ctx) ctx.commands.add("switcher.run", function() end) end,
+})
+)");
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_a, false, false), "the first project opens");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "switcher.run"), "the plugin's command runs");
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_b, false, false), "the second project opens");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "switcher.run"),
+         "the plugin's command runs in a newly opened project");
+  Expect(WorkspaceShellTestAccess::SwitchProject(shell, 0, false), "the first project is shown again");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "switcher.run"),
+         "the plugin's command still runs after switching back");
 }
 
 void TestWorkspaceShellProjectReactivationKeepsLanguageServerWarm() {
@@ -8595,6 +8618,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellPluginSidebarPersistsAcrossProjectSwitches);
   AddTest(tests, "WorkspaceShell/ProjectReactivationDoesNotReloadPlugins",
           TestWorkspaceShellProjectReactivationDoesNotReloadPlugins);
+  AddTest(tests, "WorkspaceShell/PluginCommandsSurviveAProjectSwitch",
+          TestWorkspaceShellPluginCommandsSurviveAProjectSwitch);
   AddTest(tests, "WorkspaceShell/ProjectReactivationKeepsLanguageServerWarm",
           TestWorkspaceShellProjectReactivationKeepsLanguageServerWarm);
   AddTest(tests, "WorkspaceShell/OpensDocumentInLspOnFileOpen",

@@ -482,6 +482,9 @@ class PluginHost {
                    std::function<void(bool)> on_complete) {
     ReloadAsync(project_root, ProjectLocality{}, std::move(on_complete));
   }
+  void CloseProject();
+  void OpenProject(const std::filesystem::path& project_root, const ProjectLocality& locality,
+                   std::function<void()> on_opened);
   void Shutdown();
   void OnBufferOpen(const std::filesystem::path& path);
   void OnBufferSave(const std::filesystem::path& path);

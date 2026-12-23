@@ -76,6 +76,38 @@ void PluginHost::ReloadAsync(const std::filesystem::path& project_root,
 #endif
 }
 
+void PluginHost::CloseProject() {
+#if MICROIDE_HAS_LUA_PLUGINS
+  impl_->DispatchProjectCallbacks(&runtime_types::PluginInstance::on_project_close_ref, "on_project_close");
+  if (impl_->published_.status_item_order.size() == impl_->status_item_order.size()) {
+    impl_->status_item_order = impl_->published_.status_item_order;
+  }
+  impl_->ForgetContributionsOfTheVisit();
+#endif
+  impl_->AdoptProject(PluginHostSnapshot{});
+  impl_->PublishKeepingSummary(impl_->BuildContributionSnapshot());
+}
+
+void PluginHost::OpenProject(const std::filesystem::path& project_root, const ProjectLocality& locality,
+                             std::function<void()> on_opened) {
+  PluginHostSnapshot snapshot = impl_->CaptureReloadSnapshot(project_root, locality);
+  impl_->published_.project_root = snapshot.project_root;
+#if MICROIDE_HAS_LUA_PLUGINS
+  if (impl_->worker_ != nullptr && !impl_->plugins.empty()) {
+    impl_->RunOnWorkerThenPublish(
+        std::move(snapshot),
+        [impl = impl_.get()](const PluginHostSnapshot& project) { impl->RunProjectOpen(project); },
+        std::move(on_opened));
+    return;
+  }
+  impl_->ExecuteWithContext(&snapshot, true, true, [&]() { impl_->RunProjectOpen(snapshot); });
+  impl_->PublishKeepingSummary(impl_->BuildContributionSnapshot());
+#else
+  impl_->AdoptProject(snapshot);
+#endif
+  on_opened();
+}
+
 void PluginHost::Shutdown() {
   if (!impl_->enabled()) {
     lifecycle_reset_interop::ShutdownForDisabledRuntime(

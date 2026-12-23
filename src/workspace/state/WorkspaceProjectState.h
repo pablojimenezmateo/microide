@@ -858,6 +858,7 @@ struct ProjectWorkspaceState {
   [[nodiscard]] std::shared_ptr<const platform::ProcessLauncher> shared_launcher() const { return locality.launcher; }
   [[nodiscard]] project::FileWriteGate& write_gate() const { return *locality.write_gate; }
   bool initialized = false;
+  bool plugin_contributions_applied = false;
   bool restore_persistence_on_activate = false;
   bool root_missing = false;
   bool stored_records_unread = false;

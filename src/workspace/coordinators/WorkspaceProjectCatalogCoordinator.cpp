@@ -133,8 +133,8 @@ void ProjectCatalogCoordinator::PersistActiveEntry() {
         *context_.project_catalog.entries[context_.project_catalog.active_index]);
   }
   {
-    util::PerformanceTrace::Scope scope("ProjectCatalogCoordinator::ShutdownPluginHost");
-    operations_.shutdown_plugin_host();
+    util::PerformanceTrace::Scope scope("ProjectCatalogCoordinator::LeavePluginProject");
+    operations_.leave_plugin_project();
   }
 }
 

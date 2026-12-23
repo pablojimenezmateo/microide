@@ -334,6 +334,7 @@ bool WorkspaceShell::ReloadPluginsForCurrentProject(PluginReloadRequest request)
 
 void WorkspaceShell::ConsumeReloadResult(PluginReloadRequest request, bool clean_reload) {
   (void)clean_reload;
+  context_.current_project_state.plugin_contributions_applied = true;
   {
     util::StartupTrace::Scope registry_scope("RebuildRegistries");
     util::PerformanceTrace::Scope perf_registry_scope(
@@ -419,12 +420,23 @@ void WorkspaceShell::ConsumeReloadResult(PluginReloadRequest request, bool clean
 void WorkspaceShell::RefreshPluginSurfacesForReactivation() {
   util::PerformanceTrace::Scope perf_scope(
       "WorkspaceShell::RefreshPluginSurfacesForReactivation");
-  RebuildPhase3Registries(false);
-  RebuildPhase4Registries();
-  RebuildPresentationRegistries();
-  RefreshPluginEditorEventInterest();
-  NormalizeSidebarViewSelection();
-  MakeSidebarService().RefreshPlugin();
+  const ProjectWorkspaceState& project = context_.current_project_state;
+  const auto refresh_plugin_surfaces = [this, entered = project.root]() {
+    if (entered != context_.current_project_state.root) {
+      return;
+    }
+    RebuildPhase3Registries(false);
+    RebuildPhase4Registries();
+    RebuildPresentationRegistries();
+    RefreshPluginEditorEventInterest();
+    NormalizeSidebarViewSelection();
+    MakeSidebarService().RefreshPlugin();
+    RequestPreparedFrame();
+  };
+  if (!project.plugin_contributions_applied ||
+      !plugin_runtime_.EnterProject(project.root, project.locality, refresh_plugin_surfaces)) {
+    ReloadPluginsForCurrentProject(PluginReloadRequest{.open_lsp_documents = true});
+  }
   MakeSidebarService().RefreshHostSections();
   if (ActiveSidebarMode() == SidebarMode::Git) {
     RefreshGitSidebar();

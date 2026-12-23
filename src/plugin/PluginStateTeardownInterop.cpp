@@ -3,6 +3,7 @@
 #if MICROIDE_HAS_LUA_PLUGINS
 
 #include <algorithm>
+#include <cstddef>
 
 #include "plugin/PluginRegistryInterop.h"
 #include "util/InvokeIfSet.h"
@@ -47,146 +48,149 @@ void DestroyPluginState(runtime_types::PluginInstance* plugin) {
 
 namespace {
 
-template <typename Contribution>
-void EraseOwnedBy(std::vector<Contribution>& contributions, const std::string& plugin_id) {
-  std::erase_if(contributions,
-                [&](const Contribution& entry) { return entry.plugin_id == plugin_id; });
-}
-
-void UnrefIfSet(lua_State* state, int ref) {
+void Unref(lua_State* state, int ref) {
   if (ref != LUA_NOREF && ref != LUA_REFNIL) {
     luaL_unref(state, LUA_REGISTRYINDEX, ref);
   }
+}
+
+template <typename Entry>
+void ReleaseRefs(const Entry& entry) {
+  if constexpr (requires { entry.function_ref; }) {
+    Unref(entry.state, entry.function_ref);
+  }
+  if constexpr (requires { entry.provide_ref; }) {
+    Unref(entry.state, entry.provide_ref);
+  }
+  if constexpr (requires { entry.snapshot_ref; }) {
+    Unref(entry.state, entry.snapshot_ref);
+  }
+  if constexpr (requires { entry.confirm_ref; }) {
+    Unref(entry.state, entry.confirm_ref);
+    Unref(entry.state, entry.toggle_ref);
+  }
+  if constexpr (requires { entry.discover_ref; }) {
+    Unref(entry.state, entry.discover_ref);
+    Unref(entry.state, entry.run_ref);
+  }
+  if constexpr (requires { entry.login_ref; }) {
+    Unref(entry.state, entry.login_ref);
+    Unref(entry.state, entry.refresh_ref);
+    Unref(entry.state, entry.logout_ref);
+  }
+}
+
+template <typename Visit>
+void ForEachOrderedList(const ContributionLists& lists, Visit&& visit) {
+  visit(*lists.menu_entries);
+  visit(*lists.keybindings);
+  visit(*lists.settings);
+  visit(*lists.status_item_order);
+  visit(*lists.formatters);
+  visit(*lists.save_participants);
+  visit(*lists.virtual_documents);
+  visit(*lists.save_participant_runtimes);
+  visit(*lists.completions);
+  visit(*lists.completion_runtimes);
+  visit(*lists.code_actions);
+  visit(*lists.code_action_runtimes);
+  visit(*lists.language_query_runtimes);
+  visit(*lists.language_servers);
+  visit(*lists.debug_adapters);
+  visit(*lists.launch_configs);
+  visit(*lists.tasks);
+  visit(*lists.tools);
+  visit(*lists.test_providers);
+  visit(*lists.test_provider_runtimes);
+  visit(*lists.scm_providers);
+  visit(*lists.scm_provider_runtimes);
+  visit(*lists.annotation_providers);
+  visit(*lists.annotation_provider_runtimes);
+  visit(*lists.auth_providers);
+  visit(*lists.auth_provider_runtimes);
+  visit(*lists.bracket_sets);
+  visit(*lists.comment_markers);
+  visit(*lists.indent_rules);
+  visit(*lists.snippets);
+  visit(*lists.file_icon_themes);
+}
+
+template <typename Entries, typename Gone>
+void EraseReleasing(Entries& entries, Gone&& gone) {
+  std::erase_if(entries, [&](const auto& entry) {
+    if (!gone(entry)) {
+      return false;
+    }
+    if constexpr (requires { entry.second; }) {
+      ReleaseRefs(entry.second);
+    } else {
+      ReleaseRefs(entry);
+    }
+    return true;
+  });
+}
+
+void RebuildNameLists(const ContributionLists& lists) {
+  registry_interop::RebuildCommandNames(*lists.commands, lists.command_names);
+  registry_interop::RebuildSidebarProviders(*lists.sidebars, lists.sidebar_providers);
+  std::erase_if(*lists.hover_provider_order, [&](const std::string& id) { return !lists.hovers->contains(id); });
+}
+
+template <typename Entries>
+std::unordered_set<std::string> KeysOf(const Entries& entries) {
+  std::unordered_set<std::string> keys;
+  for (const auto& entry : entries) {
+    keys.insert(entry.first);
+  }
+  return keys;
 }
 
 }
 
 void UnregisterContributionsForState(lua_State* state, const runtime_types::PluginInstance* plugin,
                                      const ContributionLists& lists) {
-  std::erase_if(*lists.commands, [&](const auto& entry) {
-    if (entry.second.state != state) {
-      return false;
-    }
-    luaL_unref(state, LUA_REGISTRYINDEX, entry.second.function_ref);
-    return true;
-  });
-  registry_interop::RebuildCommandNames(*lists.commands, lists.command_names);
-
-  std::erase_if(*lists.sidebars, [&](const auto& entry) {
-    if (entry.second.state != state) {
-      return false;
-    }
-    luaL_unref(state, LUA_REGISTRYINDEX, entry.second.snapshot_ref);
-    UnrefIfSet(state, entry.second.confirm_ref);
-    UnrefIfSet(state, entry.second.toggle_ref);
-    return true;
-  });
-  registry_interop::RebuildSidebarProviders(*lists.sidebars, lists.sidebar_providers);
-
-  std::erase_if(*lists.hovers, [&](const auto& entry) {
-    if (entry.second.state != state) {
-      return false;
-    }
-    luaL_unref(state, LUA_REGISTRYINDEX, entry.second.provide_ref);
-    return true;
-  });
-  lists.hover_provider_order->erase(
-      std::remove_if(lists.hover_provider_order->begin(), lists.hover_provider_order->end(),
-                     [&](std::string_view id) { return !lists.hovers->contains(std::string(id)); }),
-      lists.hover_provider_order->end());
-
+  const auto of_state = [state](const auto& entry) { return entry.second.state == state; };
+  EraseReleasing(*lists.commands, of_state);
+  EraseReleasing(*lists.sidebars, of_state);
+  EraseReleasing(*lists.hovers, of_state);
+  RebuildNameLists(lists);
   if (plugin == nullptr) {
     return;
   }
   const std::string plugin_id = plugin->id;
-  EraseOwnedBy(*lists.menu_entries, plugin_id);
-  EraseOwnedBy(*lists.keybindings, plugin_id);
-  EraseOwnedBy(*lists.settings, plugin_id);
-  std::erase_if(*lists.status_items,
-                [&](const auto& entry) { return entry.second.plugin_id == plugin_id; });
-  EraseOwnedBy(*lists.status_item_order, plugin_id);
-  EraseOwnedBy(*lists.formatters, plugin_id);
-  EraseOwnedBy(*lists.save_participants, plugin_id);
-  EraseOwnedBy(*lists.virtual_documents, plugin_id);
-  std::erase_if(*lists.save_participant_runtimes, [&](const auto& entry) {
-    if (entry.plugin_id != plugin_id) {
-      return false;
-    }
-    luaL_unref(state, LUA_REGISTRYINDEX, entry.function_ref);
-    return true;
+  EraseReleasing(*lists.status_items, [&](const auto& entry) { return entry.second.plugin_id == plugin_id; });
+  ForEachOrderedList(lists, [&](auto& entries) {
+    EraseReleasing(entries, [&](const auto& entry) { return entry.plugin_id == plugin_id; });
   });
-  EraseOwnedBy(*lists.completions, plugin_id);
-  std::erase_if(*lists.completion_runtimes, [&](const auto& entry) {
-    if (entry.plugin_id != plugin_id) {
-      return false;
-    }
-    luaL_unref(state, LUA_REGISTRYINDEX, entry.provide_ref);
-    return true;
+}
+
+ContributionMarks MarkContributions(const ContributionLists& lists) {
+  ContributionMarks marks{
+      .list_sizes = {},
+      .commands = KeysOf(*lists.commands),
+      .sidebars = KeysOf(*lists.sidebars),
+      .hovers = KeysOf(*lists.hovers),
+      .status_items = KeysOf(*lists.status_items),
+  };
+  ForEachOrderedList(lists, [&](const auto& entries) { marks.list_sizes.push_back(entries.size()); });
+  return marks;
+}
+
+void RemoveContributionsSince(const ContributionMarks& marks, const ContributionLists& lists) {
+  const auto not_in = [](const std::unordered_set<std::string>& keys) {
+    return [&keys](const auto& entry) { return !keys.contains(entry.first); };
+  };
+  EraseReleasing(*lists.commands, not_in(marks.commands));
+  EraseReleasing(*lists.sidebars, not_in(marks.sidebars));
+  EraseReleasing(*lists.hovers, not_in(marks.hovers));
+  EraseReleasing(*lists.status_items, not_in(marks.status_items));
+  RebuildNameLists(lists);
+  std::size_t list = 0;
+  ForEachOrderedList(lists, [&](auto& entries) {
+    const auto first_removed = entries.begin() + static_cast<std::ptrdiff_t>(marks.list_sizes[list++]);
+    std::for_each(first_removed, entries.end(), [](const auto& entry) { ReleaseRefs(entry); });
+    entries.erase(first_removed, entries.end());
   });
-  EraseOwnedBy(*lists.code_actions, plugin_id);
-  std::erase_if(*lists.code_action_runtimes, [&](const auto& entry) {
-    if (entry.plugin_id != plugin_id) {
-      return false;
-    }
-    luaL_unref(state, LUA_REGISTRYINDEX, entry.provide_ref);
-    return true;
-  });
-  std::erase_if(*lists.language_query_runtimes, [&](const auto& entry) {
-    if (entry.plugin_id != plugin_id) {
-      return false;
-    }
-    luaL_unref(state, LUA_REGISTRYINDEX, entry.provide_ref);
-    return true;
-  });
-  EraseOwnedBy(*lists.language_servers, plugin_id);
-  EraseOwnedBy(*lists.debug_adapters, plugin_id);
-  EraseOwnedBy(*lists.launch_configs, plugin_id);
-  EraseOwnedBy(*lists.tasks, plugin_id);
-  EraseOwnedBy(*lists.tools, plugin_id);
-  EraseOwnedBy(*lists.test_providers, plugin_id);
-  std::erase_if(*lists.test_provider_runtimes, [&](const auto& entry) {
-    if (entry.plugin_id != plugin_id) {
-      return false;
-    }
-    UnrefIfSet(state, entry.discover_ref);
-    UnrefIfSet(state, entry.run_ref);
-    return true;
-  });
-  EraseOwnedBy(*lists.scm_providers, plugin_id);
-  std::erase_if(*lists.scm_provider_runtimes, [&](const auto& entry) {
-    if (entry.plugin_id != plugin_id) {
-      return false;
-    }
-    UnrefIfSet(state, entry.snapshot_ref);
-    return true;
-  });
-  EraseOwnedBy(*lists.annotation_providers, plugin_id);
-  std::erase_if(*lists.annotation_provider_runtimes, [&](const auto& entry) {
-    if (entry.plugin_id != plugin_id) {
-      return false;
-    }
-    UnrefIfSet(state, entry.provide_ref);
-    return true;
-  });
-  EraseOwnedBy(*lists.auth_providers, plugin_id);
-  std::erase_if(*lists.auth_provider_runtimes, [&](const auto& entry) {
-    if (entry.plugin_id != plugin_id) {
-      return false;
-    }
-    UnrefIfSet(state, entry.login_ref);
-    UnrefIfSet(state, entry.refresh_ref);
-    UnrefIfSet(state, entry.logout_ref);
-    return true;
-  });
-  EraseOwnedBy(*lists.bracket_sets, plugin_id);
-  EraseOwnedBy(*lists.comment_markers, plugin_id);
-  EraseOwnedBy(*lists.indent_rules, plugin_id);
-  EraseOwnedBy(*lists.snippets, plugin_id);
-  lists.file_icon_themes->erase(std::remove_if(lists.file_icon_themes->begin(), lists.file_icon_themes->end(),
-                                         [&](const PluginHost::ContributedFileIconTheme& e) {
-                                           return e.plugin_id == plugin_id;
-                                         }),
-                          lists.file_icon_themes->end());
 }
 
 }

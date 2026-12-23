@@ -119,7 +119,7 @@ ProjectCatalogService& WorkspaceShell::MakeProjectCatalogService() {
           .save_session_state = [this]() { MakePersistenceCoordinator().SaveSessionState(); },
           .save_workspace_session =
               [this]() { MakePersistenceCoordinator().SaveWorkspaceSession(); },
-          .shutdown_plugin_host = [this]() { plugin_runtime_.ShutdownHost(); },
+          .leave_plugin_project = [this]() { plugin_runtime_.LeaveProject(); },
           .reset_project_catalog_to_welcome_state =
               [this]() { ResetProjectCatalogToWelcomeState(); },
           .ensure_active_project_visible = [this]() { tab_strip_chrome_.EnsureActiveProjectVisible(); },

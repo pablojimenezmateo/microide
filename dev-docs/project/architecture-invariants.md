@@ -186,7 +186,12 @@ Policy invariants (no automated lint, but reviewers will reject):
   host-owned and service-backed. Menu overflow, status-bar actions, Settings, Keyboard
   Shortcuts and About must route through action/service state and `RenderViewModelBuilder`, not plugin-owned
   rendering or render-TU product logic.
-- Project reactivation paths do not reload plugins. Reactivation refresh uses
+- Project reactivation paths do not reload plugins. Leaving a project closes it in the
+  loaded plugin host (`WorkspacePluginRuntime::LeaveProject`: the worker is drained and
+  `on_project_close` runs) and coming back opens it there (`EnterProject`); shutting the
+  host down instead left every plugin dead after a switch back. What a plugin registers
+  during `on_project_open` is removed when the project closes (`setup_contributions`). Only a load that was cut
+  short by leaving is started again. Reactivation refresh uses
   `refresh_plugin_surfaces_for_reactivation` and must not call
   `ReloadPluginsForCurrentProject`. (Now hard-linted for the ProjectCatalogService flow by
   `CheckReactivationDoesNotReloadPlugins`, with a loud-missing-target vacuity guard.)
