@@ -307,6 +307,8 @@ std::vector<DebugValueTree::ChildFetch> DebugValueTree::SetNodeValue(std::uint32
 }
 
 void DebugValueTree::Rebuild() {
+  const std::optional<DebugVariableRowView> selected =
+      selected_row_ < rows_.size() ? std::optional(std::move(rows_[selected_row_])) : std::nullopt;
   rows_.clear();
   for (const std::uint32_t root : roots_) {
     FlattenInto(root, 0);
@@ -318,6 +320,15 @@ void DebugValueTree::Rebuild() {
     truncated_row.depth = 0;
     truncated_row.is_placeholder = true;
     rows_.push_back(std::move(truncated_row));
+  }
+  if (selected.has_value() && selected->node_id != 0) {
+    const auto same_row = std::ranges::find_if(rows_, [&selected](const DebugVariableRowView& row) {
+      return row.node_id == selected->node_id && row.is_show_more == selected->is_show_more &&
+             row.is_placeholder == selected->is_placeholder;
+    });
+    if (same_row != rows_.end()) {
+      selected_row_ = static_cast<std::size_t>(same_row - rows_.begin());
+    }
   }
   if (selected_row_ >= rows_.size()) {
     selected_row_ = rows_.empty() ? 0 : rows_.size() - 1;

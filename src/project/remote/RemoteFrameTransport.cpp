@@ -127,19 +127,20 @@ void RemoteFrameTransport::Stop() {
   closed_.store(true, std::memory_order_release);
 }
 
+bool FlushPatience::RunsOut(std::size_t unwritten, Clock::time_point now) {
+  if (unwritten < lowest_) {
+    lowest_ = unwritten;
+    stalled_at_ = now + stall_;
+  }
+  return now >= stalled_at_ || now >= limit_at_;
+}
+
 bool RemoteFrameTransport::Flush(std::chrono::milliseconds stall, std::chrono::milliseconds limit) {
-  const auto start = std::chrono::steady_clock::now();
-  auto stalled_at = start + stall;
-  std::size_t lowest = unwritten_.load(std::memory_order_acquire);
+  std::size_t unwritten = unwritten_.load(std::memory_order_acquire);
+  FlushPatience patience(stall, limit, unwritten, std::chrono::steady_clock::now());
   wake_.Wake();
-  for (std::size_t unwritten = lowest; unwritten > 0;
-       unwritten = unwritten_.load(std::memory_order_acquire)) {
-    const auto now = std::chrono::steady_clock::now();
-    if (unwritten < lowest) {
-      lowest = unwritten;
-      stalled_at = now + stall;
-    }
-    if (closed() || now >= stalled_at || now >= start + limit) {
+  for (; unwritten > 0; unwritten = unwritten_.load(std::memory_order_acquire)) {
+    if (closed() || patience.RunsOut(unwritten, std::chrono::steady_clock::now())) {
       return false;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(1));

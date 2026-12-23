@@ -216,6 +216,7 @@ class LspService {
   std::size_t document_highlight_request_column_ = 0;
   bool document_highlight_request_valid_ = false;
 
+  bool ClearDocumentHighlights(ProjectWorkspaceState& state);
   bool ClearAllLspOverlays(ProjectWorkspaceState& state);
 
   void ShowRequestsInFlight();

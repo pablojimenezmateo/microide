@@ -159,11 +159,7 @@ struct CompareTabState {
   std::vector<std::uint32_t> left_line_rows;
   std::vector<std::uint32_t> right_line_rows;
   bool token_windows_stale = true;
-  std::uint64_t bracket_match_content_revision = 0;
-  std::size_t bracket_match_caret_line = 0;
-  std::size_t bracket_match_caret_column = 0;
-  std::optional<editor::BracketMatchPair> bracket_match_pair;
-  bool bracket_match_valid = false;
+  std::optional<editor::BracketMatchMemo> bracket_match;
 
   CompareVisibleLayoutCache visible_layouts;
   bool syntax_highlighting_enabled = true;

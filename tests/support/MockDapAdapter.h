@@ -18,7 +18,14 @@ supports_config_done = mode in ("config_done", "stop", "pause", "pause_silent_th
                                 "restart", "threads", "exception", "die", "thread_event",
                                 "function", "reverse", "reverse_late", "stale_stack",
                                 "relocate", "partial_continue", "stop_no_thread", "reject_resume",
-                                "gdb15_wedged", "no_code")
+                                "gdb15_wedged", "no_code", "debugpy", "last_words")
+# `last_words`: says it is ready once configured; asked to evaluate, it leaves the
+# request unanswered, writes its last output, announces the end and exits at once.
+last_words = (mode == "last_words")
+# `debugpy`: `initialized` is announced only once `launch` has arrived, and `launch`
+# is answered only after configurationDone.
+debugpy_mode = (mode == "debugpy")
+debugpy_launch = None
 # `reject_resume`: after the stop, reject the resume request (continue/next/...) so
 # the host must undo its optimistic Running flip and restore the stopped view.
 reject_resume = (mode == "reject_resume")
@@ -55,7 +62,7 @@ stop_on_config = mode in ("stop", "variables", "evaluate", "restart", "threads",
 # flush it late so the host must drop the stale stopped view (session Running).
 stale_stack = (mode == "stale_stack")
 deferred_stack_req = None
-running_no_stop = mode in ("pause", "pause_silent_threads", "silent_terminate", "die")  # stay running (die: then exit silently)
+running_no_stop = mode in ("pause", "pause_silent_threads", "silent_terminate", "die", "last_words")
 # `silent_terminate`: a wedged adapter -- `terminate` is never answered (gdb under
 # load stopped answering everything after launch). The host's stop must still end it.
 silent_terminate = (mode == "silent_terminate")
@@ -190,7 +197,8 @@ while True:
                  "supportsCondition": True},
             ]
         respond(msg, caps)
-        event("initialized")
+        if not debugpy_mode:
+            event("initialized")
     elif command == "setBreakpoints":
         args = msg.get("arguments", {})
         src = args.get("source", {}).get("path", "")
@@ -213,6 +221,9 @@ while True:
             event("breakpoint", {"reason": "changed", "breakpoint": {
                 "id": 1, "verified": True, "line": reqs[0].get("line", 0) + 5,
                 "source": {"path": src}}})
+    elif command in ("launch", "attach") and debugpy_mode:
+        debugpy_launch = msg
+        event("initialized")
     elif command in ("launch", "attach"):
         respond(msg, {})
         if not supports_config_done:
@@ -238,6 +249,8 @@ while True:
             threading.Thread(target=watch_wedged_child, daemon=True).start()
             continue
         respond(msg, {})
+        if debugpy_launch is not None:
+            respond(debugpy_launch, {})
         if stop_on_config:
             # Echo the received command order (as finish_launch does) so stop-based
             # tests can assert handshake ordering too.
@@ -260,6 +273,8 @@ while True:
             sys.exit(0)
         elif running_no_stop:
             # stay running; the test will issue a pause
+            if last_words:
+                event("output", {"category": "stdout", "output": "ready\n"})
             if silent_threads:
                 running = True
                 event("thread", {"reason": "started", "threadId": 1})
@@ -326,6 +341,10 @@ while True:
     elif command == "setVariable":
         args = msg.get("arguments", {})
         respond(msg, {"value": args.get("value", ""), "type": "int", "variablesReference": 0})
+    elif command == "evaluate" and last_words:
+        event("output", {"category": "stdout", "output": "last words\n"})
+        event("terminated")
+        break
     elif command == "evaluate":
         args = msg.get("arguments", {})
         # Echo the expression + frame so the test can assert both reached the wire.

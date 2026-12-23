@@ -157,8 +157,9 @@ void TestTerminalSessionPrimaryReverseIndexDoesNotClimbScrollback() {
   Expect(after.size() == 6, "reverse index at the top must not resize the buffer");
   Expect(LineText(after[1]) == "P1",
          "reverse index must not climb into and overwrite scrollback (was P1 -> X1)");
-  Expect(LineText(after[2]) == "X2",
-         "reverse index should pin the cursor at the visible top row");
+  Expect(LineText(after[2]) == "X", "reverse index at the top opens a blank row there");
+  Expect(LineText(after[3]) == "P2" && LineText(after[5]) == "P4",
+         "and moves the rows of the screen down, as a pager scrolling back expects");
 }
 
 void TestTerminalSessionInsertLineRespectsScrollRegion() {
@@ -2016,6 +2017,37 @@ void TestTerminalSessionEraseDisplayAppliesBackgroundColorErase() {
          "background on the erased rows (BCE)");
 }
 
+void TestTerminalSessionEraseToTheEndPaintsThePensBackground() {
+  const auto painted = [](const microide::terminal::TerminalLine& line) {
+    return line.cells.size() == 8 &&
+           std::ranges::all_of(line.cells, [](const auto& cell) { return cell.style.background.has_value(); });
+  };
+  microide::terminal::TerminalSession line_end;
+  TerminalSessionTestAccess::Reset(line_end, 4, 8);
+  TerminalSessionTestAccess::AppendOutput(line_end, "\x1b[44mab\x1b[K");
+  Expect(painted(line_end.SnapshotLines().front()), "erasing to the end of the line colours it to the last column");
+
+  microide::terminal::TerminalSession screen_end;
+  TerminalSessionTestAccess::Reset(screen_end, 4, 8);
+  TerminalSessionTestAccess::AppendOutput(screen_end, "\x1b[44mab\x1b[J");
+  const auto lines = screen_end.SnapshotLines();
+  Expect(lines.size() == 4 && std::ranges::all_of(lines, painted),
+         "erasing to the end of the screen colours every row below, written before or not");
+}
+
+void TestTerminalSessionErasedCellsCarryNoLines() {
+  for (const std::string_view erase : {"\x1b[K", "\x1b[1K", "\x1b[2K", "\x1b[2X", "\x1b[2@"}) {
+    microide::terminal::TerminalSession session;
+    TerminalSessionTestAccess::Reset(session, 4, 8);
+    TerminalSessionTestAccess::AppendOutput(session, "abcdef\x1b[1;3H\x1b[4;9m" + std::string(erase));
+    const auto lines = session.SnapshotLines();
+    for (const auto& cell : lines.front().cells) {
+      Expect(cell.DisplayText() != " " || (!cell.style.underline() && !cell.style.strikethrough()),
+             "an erased cell is blank, not an underlined or struck space: " + std::string(erase.substr(1)));
+    }
+  }
+}
+
 void TestTerminalSessionScrollRegionAppliesBackgroundColorErase() {
   microide::terminal::TerminalSession session;
   ResetAlternateScreenFixture(session);
@@ -2271,6 +2303,19 @@ void TestTerminalSessionPendingWrapColumnActsAsLastColumn() {
     ExpectLineText(lines, 0, "abcdefgh", "SGR between the last glyph and the next keeps the wrap");
     ExpectLineText(lines, 1, "X", "so the next glyph still wraps to the next row");
   }
+}
+
+void TestTerminalSessionQueriesAndSavesKeepThePendingWrap() {
+  const auto after = [](std::string_view output) {
+    microide::terminal::TerminalSession session;
+    TerminalSessionTestAccess::Reset(session, 4, 8);
+    TerminalSessionTestAccess::AppendOutput(session, "abcdefgh" + std::string(output));
+    const auto lines = session.SnapshotLines();
+    return LineText(lines[0]) + "|" + (lines.size() > 1 ? LineText(lines[1]) : std::string());
+  };
+  Expect(after("\x1b[6nX") == "abcdefgh|X", "asking where the cursor is does not move it: " + after("\x1b[6nX"));
+  Expect(after("\x1b" "7X") == "abcdefgh|X", "saving the cursor does not move it: " + after("\x1b" "7X"));
+  Expect(after("\x1b[2b") == "abcdefgh|hh", "a repeated glyph wraps as a written one does: " + after("\x1b[2b"));
 }
 
 void TestTerminalSessionEraseWholeLineDoesNotOvergrowAtPendingWrap() {
@@ -2809,6 +2854,18 @@ void TestTerminalSessionProcessExitMarkerLeavesAlternateScreen() {
          "appending the marker onto (and evicting) the alt grid");
 }
 
+void TestTerminalSessionProcessExitMarkerIsPlainText() {
+  microide::terminal::TerminalSession session;
+  TerminalSessionTestAccess::Reset(session, 4, 80);
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b(0\x1b[8;31;44mqqq");
+  TerminalSessionTestAccess::EmitProcessExitMarker(session);
+  const auto lines = session.SnapshotLines();
+  Expect(LineText(lines[1]).starts_with("[process exited"), "the marker is not drawn in the line-drawing characters");
+  const auto& style = lines[1].cells.front().style;
+  Expect(style.attrs == 0 && !style.foreground.has_value() && !style.background.has_value(),
+         "nor in the colours the program died with");
+}
+
 void TestTerminalSessionAShellThatExitsSaysEnterStartsANewOne() {
   const auto exit_line = [](std::string_view command) {
     microide::terminal::TerminalSession session;
@@ -2963,6 +3020,29 @@ void TestTerminalSessionResizeReexpandsSavedScrollRegion() {
   TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049l");
   Expect(TerminalSessionTestAccess::ScrollRegionBottom(session) == 5,
          "the restored primary region re-expands to the new full height (row 5)");
+}
+
+void TestTerminalSessionAFullScreenProgramResizedReturnsToThePrompt() {
+  {
+    microide::terminal::TerminalSession session;
+    TerminalSessionTestAccess::Reset(session, 4, 8);
+    TerminalSessionTestAccess::AppendOutput(session, "P0\r\nP1\r\nP2\r\nP3\r\nP4\r\nP5\r\nP6\r\nP7\r\nP8\r\nP9");
+    TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049h");
+    session.Resize(8, 8);
+    TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049lX");
+    const auto lines = session.SnapshotLines();
+    ExpectLineText(lines, 9, "P9X", "a taller pane leaves the cursor on its line, below the earlier output");
+    ExpectLineText(lines, 5, "P5", "and writes over none of it");
+  }
+  {
+    microide::terminal::TerminalSession session;
+    TerminalSessionTestAccess::Reset(session, 8, 8);
+    TerminalSessionTestAccess::AppendOutput(session, "\x1b[H\x1b[2J$ \x1b[?1049h");
+    session.Resize(3, 8);
+    TerminalSessionTestAccess::AppendOutput(session, "\x1b[?1049lX");
+    ExpectLineText(session.SnapshotLines(), 0, "$ X", "a shorter pane leaves the cursor on its line");
+    Expect(session.LineCount() == 3, "and that line on the screen, not above it");
+  }
 }
 
 void TestTerminalSessionRestoreClampsOversizedCursorRow() {
@@ -3462,6 +3542,14 @@ void RegisterTerminalSessionTests(std::vector<TestCase>& tests) {
           TestTerminalSessionInsertLinesClampsToHeight);
   AddTest(tests, "TerminalSession/InsertLineOutsideRegionIsNoOpOnAltScreen",
           TestTerminalSessionInsertLineOutsideRegionIsNoOpOnAltScreen);
+  AddTest(tests, "TerminalSession/EraseToTheEndPaintsThePensBackground",
+          TestTerminalSessionEraseToTheEndPaintsThePensBackground);
+  AddTest(tests, "TerminalSession/ErasedCellsCarryNoLines", TestTerminalSessionErasedCellsCarryNoLines);
+  AddTest(tests, "TerminalSession/AFullScreenProgramResizedReturnsToThePrompt",
+          TestTerminalSessionAFullScreenProgramResizedReturnsToThePrompt);
+  AddTest(tests, "TerminalSession/ProcessExitMarkerIsPlainText", TestTerminalSessionProcessExitMarkerIsPlainText);
+  AddTest(tests, "TerminalSession/QueriesAndSavesKeepThePendingWrap",
+          TestTerminalSessionQueriesAndSavesKeepThePendingWrap);
   AddTest(tests, "TerminalSession/ReportsPendingWrapColumnClamped",
           TestTerminalSessionReportsPendingWrapColumnClamped);
   AddTest(tests, "TerminalSession/ResizePreservesCustomTabStops",

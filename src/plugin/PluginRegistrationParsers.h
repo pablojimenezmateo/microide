@@ -68,6 +68,7 @@ struct SaveParticipantRegistration {
 };
 
 struct LanguageServerRegistration {
+  std::vector<std::vector<std::string>> candidate_commands;
   PluginHost::ContributedLanguageServer contributed;
 };
 

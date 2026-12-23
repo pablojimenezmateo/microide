@@ -23,6 +23,8 @@ namespace microide::terminal {
 
 namespace {
 
+bool KeepsThePendingWrap(char final) { return std::string_view("bcghlnqrs").find(final) != std::string_view::npos; }
+
 std::string CursorPositionReport(bool private_form, std::size_t cursor_row,
                                  std::size_t cursor_column, std::size_t origin_row,
                                  std::size_t columns) {
@@ -100,17 +102,8 @@ void TerminalSession::HandleEscapeSequenceLocked(std::string_view sequence) {
     return;
   }
 
-  switch (final) {
-    case 'c':
-    case 'q':
-    case 'g':
-    case 'r':
-    case 'h':
-    case 'l':
-      break;
-    default:
-      ClampPendingWrapColumn(cursor_column_, columns_);
-      break;
+  if (!KeepsThePendingWrap(final)) {
+    ClampPendingWrapColumn(cursor_column_, columns_);
   }
   if (final == 'p' && intermediate == '!') {
     SoftResetLocked();
@@ -180,7 +173,7 @@ void TerminalSession::HandleEscapeSequenceLocked(std::string_view sequence) {
       EnsureCursorLineExistsLocked();
       auto& line = lines_[cursor_row_];
       ResizeLineLocked(line, cursor_column_ + 1);
-      detail::InsertBlankCells(line, cursor_column_, count_param(), columns_, current_style_);
+      detail::InsertBlankCells(line, cursor_column_, count_param(), columns_, ErasedStyleLocked());
       return;
     }
     case 'I':
@@ -339,8 +332,7 @@ void TerminalSession::DeleteCharactersLocked(std::size_t count) {
     line.cells.erase(line.cells.begin() + static_cast<std::ptrdiff_t>(cursor_column_),
                      line.cells.begin() + static_cast<std::ptrdiff_t>(erase_end));
   }
-  if ((current_style_.background.has_value() || current_style_.has(cell_attr::kInverse)) &&
-      columns_ > 0 && cursor_column_ < columns_) {
+  if (PenPaintsErasedCellsLocked() && columns_ > 0 && cursor_column_ < columns_) {
     const std::size_t vacated = std::min(count, columns_ - cursor_column_);
     ClearLineRangeLocked(line, columns_ - vacated, columns_);
   }

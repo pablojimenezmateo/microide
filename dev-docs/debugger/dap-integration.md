@@ -616,12 +616,16 @@ Files added:
 
 Key decisions (locked):
 
-- **Handshake order: `setBreakpoints` → `launch` → `configurationDone`.** On the
-  `initialized` event `DebugSession` sends one `setBreakpoints` per file (plus
-  function breakpoints and exception filters), then the launch/attach request,
-  then `configurationDone` — unconditionally, with no capability branch. Two
-  adapter generations pull in opposite directions and only this order satisfies
-  both:
+- **Handshake order: `launch` goes out as soon as the adapter has answered
+  `initialize`; gdb alone gets it after its breakpoints.** On the `initialized`
+  event `DebugSession` sends one `setBreakpoints` per file (plus function
+  breakpoints and exception filters), then `configurationDone`. An adapter may
+  announce `initialized` only once it holds the launch request — debugpy does —
+  so waiting for the event before launching leaves both sides waiting.
+
+  gdb announces `initialized` right after `initialize`, and gets
+  `setBreakpoints` → `launch` → `configurationDone`. Two of its generations pull
+  in opposite directions and only this order satisfies both:
 
   * **gdb 17.x** *rejects a `configurationDone` that arrives with no launch
     pending* — its DAP raises `"launch or attach not specified"` and then never
@@ -636,11 +640,11 @@ Key decisions (locked):
     normally, having stopped nowhere. `Breakpoint 1 at …` arrives in the console
     *after* the `terminated` event, which is the tell.
 
-  Sending breakpoints first satisfies both, and adapters with no configuration
-  phase (which also run on `launch`) get the order they need for free. All
-  requests ride the client's single ordered stream, so send order is delivery
-  order. Pinned by `DebugService/SessionLaunchHandshakeOrder`, which asserts both
-  halves against a mock that enforces the gdb 17.x rejection rule.
+  Sending breakpoints first satisfies both. All requests ride the client's
+  single ordered stream, so send order is delivery order. Pinned by
+  `DebugService/SessionLaunchHandshakeOrder`, which asserts both halves against a
+  mock that enforces the gdb 17.x rejection rule, and by
+  `DebugService/AnAdapterThatWaitsForTheLaunchIsLaunched` for every other adapter.
 - **`setBreakpoints` fires in stream order, not awaited.** The single ordered
   `DapClient` stream guarantees the adapter receives requests in send order (the
   DAP handshake requires send-order, not response-order); verification reflects back

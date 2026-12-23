@@ -49,6 +49,15 @@ void DropBlankTailStrandingCursor(std::deque<TerminalLine>& lines,
   }
 }
 
+void FitPrimaryScreen(std::deque<TerminalLine>& lines, std::size_t old_rows, std::size_t rows, std::size_t cursor_row,
+                      std::size_t& saved_cursor_row) {
+  const auto screen_top = [&lines](std::size_t height) { return lines.size() - std::min(lines.size(), height); };
+  const std::size_t saved_line = screen_top(old_rows) + saved_cursor_row;
+  DropBlankTailStrandingCursor(lines, rows, cursor_row);
+  const std::size_t top = screen_top(rows);
+  saved_cursor_row = std::min(saved_line - std::min(saved_line, top), rows - 1);
+}
+
 bool g_use_placeholder_terminals_for_testing = false;
 
 using platform::DefaultShellPath;
@@ -258,11 +267,8 @@ void TerminalSession::Resize(std::size_t rows, std::size_t columns) {
         alternate_screen_.scroll_region_bottom = rows_ - 1;
       }
     }
-    if (rows_ > 0) {
+    if (use_alternate_screen_) {
       saved_cursor_row_ = std::min(saved_cursor_row_, rows_ - 1);
-      primary_screen_.saved_cursor_row = std::min(primary_screen_.saved_cursor_row, rows_ - 1);
-    }
-    if (use_alternate_screen_ && rows_ > 0) {
       cursor_row_ = std::min(cursor_row_, rows_ - 1);
     }
     if (columns_ > 0) {
@@ -290,8 +296,11 @@ void TerminalSession::Resize(std::size_t rows, std::size_t columns) {
       lines_.resize(std::max<std::size_t>(1, rows_));
     }
     EnsureCursorLineExistsLocked();
-    if (!use_alternate_screen_) {
-      DropBlankTailStrandingCursor(lines_, rows_, cursor_row_);
+    if (use_alternate_screen_) {
+      FitPrimaryScreen(primary_screen_.lines, old_rows, rows_, primary_screen_.cursor_row,
+                       primary_screen_.saved_cursor_row);
+    } else {
+      FitPrimaryScreen(lines_, old_rows, rows_, cursor_row_, saved_cursor_row_);
     }
     TrimScrollbackLocked();
     AdvanceSnapshotGenerationLocked();

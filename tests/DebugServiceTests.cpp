@@ -190,13 +190,106 @@ void TestDebugSessionRunsWithoutConfigurationDoneSupport() {
   manager.ShutdownAll();
 }
 
+void TestAnAdapterWithoutFiltersLeavesTheDefaultsToTheNextOne() {
+  microide::workspace::DebugBreakpointsModel model;
+  Expect(!model.SetAdvertisedFilters({}), "an adapter without exception filters enables none");
+  Expect(!model.Seeded(), "no defaults have been taken yet");
+  Expect(model.SetAdvertisedFilters({{.filter = "uncaught", .label = "Uncaught", .default_enabled = true}}),
+         "the first adapter that has filters gives their defaults");
+  Expect(model.IsEnabled("uncaught"), "a filter that is on by default is on");
+}
+
+void TestAnAdapterThatWaitsForTheLaunchIsLaunched() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+
+  DapManager manager;
+  manager.RegisterAdapter("debugpy", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "debugpy"));
+  CapturedSession captured;
+  LaunchConfig config;
+  config.type = "debugpy";
+  config.request = "launch";
+  Expect(manager.StartSession(config, MakeCallbacks(captured)), "session should start");
+  Expect(PollUntil(manager, [&]() { return captured.got_terminated_event; }),
+         "an adapter that announces itself only after the launch request gets that request");
+  Expect(SawState(captured, DebugSession::State::Running), "the session runs once it is configured");
+  Expect(!captured.terminated_failed, "the program runs to its end");
+  manager.ShutdownAll();
+}
+
+void TestAnAdapterThatEndsAndExitsIsHeardToTheEnd() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+
+  DapManager manager;
+  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "last_words"));
+  CapturedSession captured;
+  DebugSession::Callbacks callbacks = MakeCallbacks(captured);
+  bool asked = false;
+  bool all_queued = false;
+  callbacks.on_output = [&](const codec::DapOutputEvent& output) {
+    captured.output += output.output;
+    if (std::exchange(asked, true)) {
+      return;
+    }
+    DebugSession& session = *manager.ActiveSession();
+    session.RequestEvaluate("bye", -1, "repl", {});
+    constexpr std::size_t kOutputTerminatedAndFailedEvaluate = 3;
+    all_queued = WaitUntil(
+        [&]() {
+          return !session.Client().IsRunning() &&
+                 session.Client().PendingRequestCount() >= kOutputTerminatedAndFailedEvaluate;
+        },
+        kAdapterHangCeiling, std::chrono::milliseconds(5));
+  };
+  LaunchConfig config;
+  config.type = "mock";
+  config.request = "launch";
+  Expect(manager.StartSession(config, std::move(callbacks)), "session should start");
+  Expect(PollUntil(manager,
+                   [&]() {
+                     manager.ReapExitedSessions();
+                     return captured.got_terminated_callback;
+                   }),
+         "the session ends");
+  Expect(all_queued, "the adapter had exited with its last messages still queued");
+  Expect(!captured.terminated_failed, "an adapter that announced the end did not fail");
+  Expect(captured.output.find("last words") != std::string::npos, "its last output is shown");
+  manager.ShutdownAll();
+}
+
+void TestAnAdapterThatFailsToStartSaysWhy() {
+  for (const char* const type : {"mock", "gdb"}) {
+    DapManager manager;
+    manager.RegisterAdapter(type, platform::LocalProcessLauncher(), {"sh", "-c", "read -r header; exit 3"});
+    CapturedSession captured;
+    LaunchConfig config;
+    config.type = type;
+    config.request = "launch";
+    Expect(manager.StartSession(config, MakeCallbacks(captured)), "session should start");
+    Expect(PollUntil(manager,
+                     [&]() {
+                       manager.ReapExitedSessions();
+                       return captured.got_terminated_callback;
+                     }),
+           "the session ends");
+    Expect(captured.terminated_failed, "an adapter that exits before it answers has failed");
+    Expect(captured.terminated_reason.find("initialize response") != std::string::npos,
+           "the reason names what the adapter left unanswered, not only that it is gone: " +
+               captured.terminated_reason);
+    manager.ShutdownAll();
+  }
+}
+
 void TestDebugSessionLaunchHandshakeOrder() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "config_done"));
+  manager.RegisterAdapter("gdb", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "config_done"));
 
   CapturedSession captured;
   DebugSession::Callbacks callbacks = MakeCallbacks(captured);
@@ -221,7 +314,7 @@ void TestDebugSessionLaunchHandshakeOrder() {
       };
 
   LaunchConfig config;
-  config.type = "mock";
+  config.type = "gdb";
   config.request = "launch";
   Expect(manager.StartSession(config, std::move(callbacks)), "session should start");
 
@@ -448,6 +541,47 @@ void TestDebugSessionPauseInterruptsAGdbStillStartingTheProgram() {
   Expect(PollUntil(manager, [&]() { return captured.stop_count >= 1; }),
          "Pause stops a program whose gdb is still inside configurationDone");
   manager.ShutdownAll();
+}
+
+void TestTheSelectedBreakpointRowFollowsItsBreakpoint() {
+  microide::workspace::WorkspaceContext context;
+  microide::workspace::ProjectWorkspaceState& state = context.current_project_state;
+  microide::workspace::DebugService service;
+  service.Configure(context, microide::workspace::DebugService::Operations{});
+  auto& store = state.breakpoint_store;
+  store.Set("/p/main.cpp", 4);
+  store.Set("/p/main.cpp", 5);
+  service.SyncBreakpointsPanel();
+  int& selected = state.debug_pane.breakpoints_selected_row;
+  const auto selected_row = [&]() -> const microide::workspace::DebugBreakpointRowView& {
+    return state.debug_breakpoints_panel.Rows().at(static_cast<std::size_t>(selected));
+  };
+  selected = 2;
+  Expect(selected_row().display == "main.cpp:6", "the second breakpoint is selected");
+
+  store.Toggle("/p/alpha.cpp", 0);
+  service.ResendBreakpointsForFile("/p/alpha.cpp");
+  Expect(selected_row().display == "main.cpp:6", "a breakpoint set above it does not take its selection");
+
+  state.debug_breakpoints_panel.SetAdvertisedFilters({codec::DapExceptionFilter{.filter = "throw", .label = "Throw"}});
+  service.SyncBreakpointsPanel();
+  Expect(selected_row().display == "main.cpp:6", "nor do the exception filters of a session that starts");
+
+  Expect(service.ShiftBreakpointsForAppliedEdit(
+             "/p/main.cpp", microide::editor::AppliedEdit{.range_before = {{0, 0}, {0, 0}},
+                                                          .replacement_text = "\n",
+                                                          .removed_on_end_line = {}}),
+         "a line inserted at the top moves both breakpoints");
+  Expect(selected_row().display == "main.cpp:7", "the selection moves with its line, not to the one now on line 6");
+
+  service.FollowBreakpointsThroughRename("/p/main.cpp", "/p/aardvark.cpp");
+  Expect(selected_row().display == "aardvark.cpp:7", "nor does a rename that sorts the file elsewhere lose it");
+
+  store.Remove("/p/alpha.cpp", 0);
+  store.Remove("/p/aardvark.cpp", 6);
+  service.ResendBreakpointsForFile("/p/aardvark.cpp");
+  Expect(state.debug_breakpoints_panel.Rows().size() == 4 && selected == 3,
+         "a removed row hands the selection to a row that is there");
 }
 
 void TestDebugServiceStopAllDoesNotWaitOnAWedgedGdb() {
@@ -1148,6 +1282,24 @@ void TestDebugHoverModelBehavior() {
   Expect(hover.status == DebugHoverModel::Status::Empty &&
              hover.Classify(1, "x") == DebugHoverModel::Lookup::Miss,
          "Clear resets to Empty and bumps the generation");
+}
+
+void TestDebugVariablesSelectionStaysOnItsValueWhenChildrenArrive() {
+  namespace codec = microide::workspace::dap_protocol;
+  microide::workspace::DebugVariablesModel model;
+  (void)model.ApplyScopes({codec::DapScope{.name = "Arguments", .variables_reference = 1000},
+                           codec::DapScope{.name = "Globals", .variables_reference = 2000}});
+  Expect(model.ToggleRow(0).reference == 1000, "Arguments asks for its children");
+  model.SetSelectedRow(2);
+  Expect(model.Rows()[2].display_name == "Globals", "Globals is selected below the loading row");
+
+  (void)model.ApplyVariables(1000,
+                             {codec::DapVariable{.name = "x", .value = "1", .variables_reference = 0},
+                              codec::DapVariable{.name = "y", .value = "2", .variables_reference = 0},
+                              codec::DapVariable{.name = "z", .value = "3", .variables_reference = 0}},
+                             0);
+  Expect(model.Rows()[model.SelectedRow()].display_name == "Globals",
+         "the children that arrived above it do not take its selection");
 }
 
 void TestDebugVariablesModelTreeBehavior() {
@@ -3033,7 +3185,8 @@ void TestDebugSessionReconciledWhenAdapterDiesSilently() {
              before->CurrentState() != DebugSession::State::Failed,
          "the dead-but-unreconciled session is still non-terminal");
 
-  Expect(manager.ReapExitedSessions(), "ReapExitedSessions should transition the dead session");
+  Expect(PollUntil(manager, [&]() { return manager.ReapExitedSessions(); }),
+         "ReapExitedSessions should transition the dead session");
   const DebugSession* after = manager.ActiveSession();
   Expect(after != nullptr && after->CurrentState() == DebugSession::State::Failed,
          "a silently-dead adapter session becomes Failed");
@@ -3497,6 +3650,15 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
           TestDebugSessionDrivesLaunchLifecycleWithConfigurationDone);
   AddTest(tests, "DebugService/SessionRunsWithoutConfigurationDoneSupport",
           TestDebugSessionRunsWithoutConfigurationDoneSupport);
+  AddTest(tests, "DebugService/AnAdapterWithoutFiltersLeavesTheDefaultsToTheNextOne",
+          TestAnAdapterWithoutFiltersLeavesTheDefaultsToTheNextOne);
+  AddTest(tests, "DebugService/AnAdapterThatWaitsForTheLaunchIsLaunched",
+          TestAnAdapterThatWaitsForTheLaunchIsLaunched);
+  AddTest(tests, "DebugService/AnAdapterThatEndsAndExitsIsHeardToTheEnd",
+          TestAnAdapterThatEndsAndExitsIsHeardToTheEnd);
+  AddTest(tests, "DebugService/AnAdapterThatFailsToStartSaysWhy", TestAnAdapterThatFailsToStartSaysWhy);
+  AddTest(tests, "DebugService/TheSelectedBreakpointRowFollowsItsBreakpoint",
+          TestTheSelectedBreakpointRowFollowsItsBreakpoint);
   AddTest(tests, "DebugService/SessionLaunchHandshakeOrder",
           TestDebugSessionLaunchHandshakeOrder);
   AddTest(tests, "DebugService/SessionResolvesStackOnStopAndStepsResume",
@@ -3589,6 +3751,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DebugService/SessionSetVariableGatedOnCapability",
           TestDebugSessionSetVariableGatedOnCapability);
   AddTest(tests, "DebugService/VariablesModelTreeBehavior", TestDebugVariablesModelTreeBehavior);
+  AddTest(tests, "DebugService/VariablesSelectionStaysOnItsValueWhenChildrenArrive",
+          TestDebugVariablesSelectionStaysOnItsValueWhenChildrenArrive);
   AddTest(tests, "DebugService/VariablesModelExpansionIsPerSibling",
           TestDebugVariablesModelExpansionIsPerSiblingNotByNameOnly);
   AddTest(tests, "DebugService/VariablesShowMoreClearsOnEmptyOverReportedPage",

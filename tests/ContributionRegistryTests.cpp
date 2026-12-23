@@ -1426,6 +1426,38 @@ return ide.plugin({
          "unmatched language should yield no plugin definitions");
 }
 
+void TestASilentSignatureProviderLeavesNoIndexBehind() {
+#if MICROIDE_HAS_LUA_PLUGINS
+  TemporaryDirectory temp;
+  WriteFile(temp.path() / "config" / "microide" / "plugins" / "lang" / "init.lua", R"lua(
+local ide = require("microide")
+return ide.plugin({
+  id = "lang",
+  setup = function(ctx)
+    ctx.signature_help.add({
+      id = "silent", language_id = "lua",
+      provide = function() return { active_signature = 1, signatures = {} } end,
+    })
+    ctx.signature_help.add({
+      id = "speaking", language_id = "lua",
+      provide = function() return { signatures = { { label = "first()" }, { label = "second()" } } } end,
+    })
+  end,
+})
+)lua");
+  PluginHost host;
+  ScopedPluginConfigHomeEnv config_home(temp.path() / "config");
+  host.Reload(temp.path() / "project");
+
+  PluginHost::SignatureHelpResult help;
+  std::string error;
+  Expect(host.QuerySignatureHelp("lua", temp.path() / "project" / "main.lua", 1, 1, &help, &error),
+         "the second provider answers");
+  Expect(help.signatures.size() == 2 && help.active_signature == 0,
+         "with its own active signature, not the one of a provider that had none to show");
+#endif
+}
+
 void TestPluginDocumentSymbolsBoundedAgainstAdversarialArray() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -1609,6 +1641,8 @@ void RegisterContributionRegistryTests(std::vector<TestCase>& tests) {
   AddTest(tests, "SettingsRegistry/SnapshotCacheInvalidation",
           TestPluginSettingsSnapshotCacheInvalidation);
   AddTest(tests, "SidebarRegistry/PluginTreeToggle", TestPluginTreeSidebarToggle);
+  AddTest(tests, "LanguageProviders/ASilentSignatureProviderLeavesNoIndexBehind",
+          TestASilentSignatureProviderLeavesNoIndexBehind);
   AddTest(tests, "LanguageProviders/PluginQueries", TestPluginLanguageProviders);
   AddTest(tests, "LanguageProviders/DocumentSymbolsBoundedAgainstAdversarialArray",
           TestPluginDocumentSymbolsBoundedAgainstAdversarialArray);

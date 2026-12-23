@@ -282,8 +282,12 @@ class FoldingModel {
   void FlushIndentsAtEof(WalkState& state, std::vector<FoldRange>* out,
                          std::size_t emit_opener_limit) const;
 
+  bool IsStillOpenInWalk(const FoldRange& range) const;
+  void AppendCollapsedRangesStillOpen(std::size_t opener_limit);
   void FinishRanges();
   void ShiftCollapsedRanges(const LineEditSpan& edit_span, std::size_t line_count);
+  bool ShiftCollapsedPast(const LineSplice& splice);
+  bool KeepCollapsedInside(std::size_t line_count);
   void RevalidateCollapsedInWindow();
   void EnsureCollapsedIndex() const;
   void BumpCollapseRevision();

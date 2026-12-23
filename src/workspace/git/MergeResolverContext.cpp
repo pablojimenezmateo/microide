@@ -42,10 +42,6 @@ std::string IncomingRefLabel(const project::GitRepositoryState& repository_state
   if (!repository_state.pending_merge_head.empty()) {
     return repository_state.pending_merge_head.substr(0, 7);
   }
-  if (repository_state.operation_state == project::GitOperationStateKind::Rebase ||
-      repository_state.operation_state == project::GitOperationStateKind::CherryPick) {
-    return "upstream";
-  }
   return "incoming";
 }
 

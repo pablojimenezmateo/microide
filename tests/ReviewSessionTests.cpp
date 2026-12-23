@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
 #include "WorkspaceShellEventHelpers.h"
+#include "support/LocalLauncherWrapper.h"
 #include "support/RetainedRedraw.h"
 #include "support/SoftwareCanvas.h"
 
@@ -507,22 +508,13 @@ void TestWorktreePickListsTheTreesAndOpensTheChosenOne() {
          "choosing a tree opens it as the project: " + TestAccess::ProjectRoot(shell).string());
 }
 
-class GatedGitLauncher final : public platform::ProcessLauncher {
+class GatedGitLauncher final : public LocalLauncherWrapper {
  public:
   static constexpr auto kGiveUpAfter = std::chrono::seconds(5);
 
   GatedGitLauncher(std::string held_subcommand, std::shared_ptr<std::atomic<int>> runs)
       : held_subcommand_(std::move(held_subcommand)), runs_(std::move(runs)) {}
 
-  std::vector<std::string> ResolveArgv(std::vector<std::string> argv) const override {
-    return local().ResolveArgv(std::move(argv));
-  }
-  std::filesystem::path ResolveWorkingDirectory(std::filesystem::path cwd) const override {
-    return local().ResolveWorkingDirectory(std::move(cwd));
-  }
-  std::filesystem::path LocalPathFromHost(std::filesystem::path host_path) const override {
-    return local().LocalPathFromHost(std::move(host_path));
-  }
   platform::SubprocessResult Run(std::vector<std::string> argv, platform::SubprocessOptions options) const override {
     runs_->fetch_add(1);
     if (std::find(argv.begin(), argv.end(), held_subcommand_) != argv.end()) {
@@ -535,9 +527,6 @@ class GatedGitLauncher final : public platform::ProcessLauncher {
     }
     return local().Run(std::move(argv), std::move(options));
   }
-  bool is_local() const override { return true; }
-  std::string_view description() const override { return "local (one git call held)"; }
-
   bool WaitUntilHeld() const {
     std::unique_lock lock(mutex_);
     return changed_.wait_for(lock, kGiveUpAfter, [this] { return held_; });
@@ -553,7 +542,6 @@ class GatedGitLauncher final : public platform::ProcessLauncher {
   }
 
  private:
-  static const platform::ProcessLauncher& local() { return platform::LocalProcessLauncher(); }
   std::string held_subcommand_;
   std::shared_ptr<std::atomic<int>> runs_;
   mutable std::mutex mutex_;

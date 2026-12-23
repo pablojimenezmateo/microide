@@ -4,6 +4,7 @@
 
 #include <vector>
 
+#include "editor/FoldingModel.h"
 #include "editor/PluginDecorationStore.h"
 #include "editor/PluginSurfaceStore.h"
 #include "editor/TextViewport.h"
@@ -67,6 +68,34 @@ void TestResolveRowAccountsForSurfaceGap() {
   Expect(gap.hit.row == 2 && gap.hit.in_gap, "a click in the inert inset gap is reported in_gap");
 }
 
+void TestASurfaceInsideACollapsedFoldHasNoGap() {
+  const char* path = "/tmp/inset_folded.txt";
+  TextViewport viewport;
+  viewport.LoadContent("f() {\n  a\n  b\n}\nl4\nl5\nl6\nl7\n", path);
+  viewport.SetViewportSize(5, 8);
+  editor::FoldingModel folding;
+  editor::FoldingModel::ComputeOptions fold_options;
+  fold_options.bracket_pairs = {{'{', '}'}};
+  fold_options.tab_size = 4;
+  Expect(folding.Compute(viewport.lines().Snapshot(), fold_options), "folds compute");
+  Expect(folding.Collapse(0) && folding.IsLineHidden(1), "the block is collapsed over line 1");
+  viewport.SetFoldingModel(&folding);
+  PluginSurfaceStore surfaces;
+  PluginDecorationStore decorations;
+  std::vector<editor::RowGap> gaps;
+  std::vector<editor::RowGapContent> contents;
+  const InsetGapOptions options{.inline_surfaces = true};
+
+  surfaces.ReplaceForOwnerSurface("p", "s", AnchoredInset(path, 1, 20.0f));
+  editor::BuildRowGapsForWindow(surfaces, decorations, viewport, 5, options, gaps, contents);
+  Expect(gaps.empty() && contents.empty(), "a surface on a hidden line does not move under a visible one");
+
+  surfaces.ReplaceForOwnerSurface("p", "s", AnchoredInset(path, 4, 20.0f));
+  editor::BuildRowGapsForWindow(surfaces, decorations, viewport, 5, options, gaps, contents);
+  Expect(gaps.size() == 1 && gaps.front().visual_row == viewport.VisualRowForLine(4),
+         "a surface on a visible line below the fold keeps its gap");
+}
+
 void TestAboveLensGapAndClick() {
   const char* path = "/tmp/inset_lens.txt";
   TextViewport viewport = MakeViewport(path);
@@ -99,6 +128,8 @@ void RegisterEditorInsetLayoutTests(std::vector<TestCase>& tests) {
           TestResolveRowIgnoresGapsWhenDisabled);
   AddTest(tests, "EditorInsetLayout/ResolveRowAccountsForSurfaceGap",
           TestResolveRowAccountsForSurfaceGap);
+  AddTest(tests, "EditorInsetLayout/ASurfaceInsideACollapsedFoldHasNoGap",
+          TestASurfaceInsideACollapsedFoldHasNoGap);
   AddTest(tests, "EditorInsetLayout/AboveLensGapAndClick", TestAboveLensGapAndClick);
 }
 

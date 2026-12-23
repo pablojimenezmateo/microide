@@ -128,8 +128,9 @@ void TextViewport::InsertTab() {
   }
 
   const std::size_t safe_indent_width = std::max<std::size_t>(1, indent_width_);
-  const std::size_t visual_column = cursor_visual_column();
-  const std::size_t remainder = visual_column % safe_indent_width;
+  const std::optional<SelectionRange> replaced = selection_range();
+  const TextPosition at = replaced.has_value() ? replaced->start : TextPosition{cursor_line_, cursor_column_};
+  const std::size_t remainder = VisualColumnAt(at.line, at.column) % safe_indent_width;
   const std::size_t spaces =
       remainder == 0 ? safe_indent_width : safe_indent_width - remainder;
   InsertText(std::string(std::max<std::size_t>(1, spaces), ' '));
@@ -405,8 +406,7 @@ void TextViewport::CommitLineRangeEdit(std::size_t first_changed_line,
   document_->undo_history.ClearRedo();
   RefreshEncoding();
   InvalidateLayoutCaches();
-  preferred_column_ = PreferredColumnForCaret(TextPosition{cursor_line_, cursor_column_});
-  AssignPreferredColumns(secondary_carets_);
+  RefreshPreferredColumns();
   EnsureCursorVisible();
   const ViewState after_state = CaptureViewState();
   PushHistoryEntry(HistoryEntry{
@@ -661,9 +661,7 @@ void TextViewport::ApplyHistoryEntry(const HistoryEntry& entry, bool forward) {
       }
     }
     RestoreViewState(forward ? entry.after_state : entry.before_state);
-    if (!multi_site_edit_) {
-      EnsureCursorVisible();
-    }
+    SettleCaretAfterEdit();
     return;
   }
 
@@ -703,9 +701,17 @@ void TextViewport::ApplyHistoryEntry(const HistoryEntry& entry, bool forward) {
   UpdateWrappedRowsAfterEdit(start_line, removed_count, inserted_count,
                              entry.is_inline ? entry.start_column
                                              : TextLayoutCache::kNoEditColumn);
-  if (!multi_site_edit_) {
-    EnsureCursorVisible();
+  SettleCaretAfterEdit();
+}
+
+void TextViewport::SettleCaretAfterEdit() {
+  if (multi_site_edit_) {
+    return;
   }
+  if (soft_wrap_) {
+    preferred_column_ = PreferredColumnForCaret(TextPosition{cursor_line_, cursor_column_});
+  }
+  EnsureCursorVisible();
 }
 
 std::optional<TextViewport::HistoryEntry> TextViewport::BuildRangeHistoryEntry(

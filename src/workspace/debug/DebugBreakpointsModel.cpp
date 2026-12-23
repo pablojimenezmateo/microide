@@ -23,6 +23,11 @@ bool Contains(const std::vector<std::string>& ids, const std::string& id) {
   return std::find(ids.begin(), ids.end(), id) != ids.end();
 }
 
+bool ShowsTheSameThing(const DebugBreakpointRowView& a, const DebugBreakpointRowView& b) {
+  return a.kind == b.kind && a.breakpoint_id == b.breakpoint_id && a.function_name == b.function_name &&
+         a.filter_id == b.filter_id && (a.kind != DebugBreakpointRowView::Kind::Header || a.display == b.display);
+}
+
 }
 
 void DebugBreakpointsModel::SetEnabledFilterIds(std::vector<std::string> ids, bool seeded) {
@@ -33,7 +38,7 @@ void DebugBreakpointsModel::SetEnabledFilterIds(std::vector<std::string> ids, bo
 bool DebugBreakpointsModel::SetAdvertisedFilters(
     const std::vector<dap_protocol::DapExceptionFilter>& filters) {
   advertised_ = filters;
-  if (seeded_) {
+  if (seeded_ || advertised_.empty()) {
     return false;
   }
   seeded_ = true;
@@ -115,6 +120,21 @@ std::vector<std::pair<std::string, std::string>> DebugBreakpointsModel::EnabledF
     options.emplace_back(filter.filter, condition);
   }
   return options;
+}
+
+int DebugBreakpointsModel::RebuildFollowingRow(int row, const editor::BreakpointStore& breakpoints,
+                                               const editor::FunctionBreakpointStore& function_breakpoints) {
+  const bool on_a_row = row >= 0 && static_cast<std::size_t>(row) < rows_.size();
+  const std::optional<DebugBreakpointRowView> followed =
+      on_a_row ? std::optional(rows_[static_cast<std::size_t>(row)]) : std::nullopt;
+  Rebuild(breakpoints, function_breakpoints);
+  if (!followed.has_value()) {
+    return row;
+  }
+  const auto same = std::ranges::find_if(
+      rows_, [&followed](const DebugBreakpointRowView& candidate) { return ShowsTheSameThing(candidate, *followed); });
+  return same != rows_.end() ? static_cast<int>(same - rows_.begin())
+                             : std::clamp(row, 0, std::max(0, static_cast<int>(rows_.size()) - 1));
 }
 
 void DebugBreakpointsModel::Rebuild(
@@ -221,6 +241,7 @@ void DebugBreakpointsModel::Rebuild(
           row.path = *file.path;
         }
         row.line = breakpoint.line;
+        row.breakpoint_id = breakpoint.id;
       }
     }
   }

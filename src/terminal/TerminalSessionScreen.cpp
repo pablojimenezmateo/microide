@@ -35,8 +35,8 @@ void TerminalSession::SaveCursorLocked() {
   const std::size_t screen_top = PrimaryScreenTopLocked();
   saved_cursor_row_ = std::min(cursor_row_ > screen_top ? cursor_row_ - screen_top : 0,
                                std::max<std::size_t>(1, rows_) - 1);
-  ClampPendingWrapColumn(cursor_column_, columns_);
   saved_cursor_column_ = cursor_column_;
+  ClampPendingWrapColumn(saved_cursor_column_, columns_);
   saved_style_ = current_style_;
   saved_underline_color_ = pen_underline_color_;
   saved_origin_mode_ = origin_mode_;
@@ -303,7 +303,7 @@ void TerminalSession::PutGlyphLocked(std::string_view glyph) {
   EnsureCursorLineExistsLocked();
   auto& line = lines_[cursor_row_];
   if (insert_mode_) {
-    detail::InsertBlankCells(line, cursor_column_, advance, columns_, current_style_);
+    detail::InsertBlankCells(line, cursor_column_, advance, columns_, ErasedStyleLocked());
   }
   ResizeLineLocked(line, cursor_column_ + advance);
   BreakWideGlyphPairForWriteLocked(line, cursor_column_, advance);
@@ -377,11 +377,11 @@ void TerminalSession::BreakWideGlyphPairForWriteLocked(TerminalLine& line, std::
     return;
   }
   if (line.cells[start].style.wide_trailing() && start > 0) {
-    line.cells[start - 1] = MakeAsciiTerminalCell(' ', current_style_);
+    line.cells[start - 1] = MakeAsciiTerminalCell(' ', ErasedStyleLocked());
   }
   const std::size_t last = start + advance - 1;
   if (last + 1 < line.cells.size() && line.cells[last + 1].style.wide_trailing()) {
-    line.cells[last + 1] = MakeAsciiTerminalCell(' ', current_style_);
+    line.cells[last + 1] = MakeAsciiTerminalCell(' ', ErasedStyleLocked());
   }
 }
 
@@ -393,7 +393,7 @@ void TerminalSession::ClearLineRangeLocked(TerminalLine& line, std::size_t start
   ResizeLineLocked(line, end);
   BreakWideGlyphPairForWriteLocked(line, start, end - start);
   for (std::size_t i = start; i < end; ++i) {
-    line.cells[i] = MakeAsciiTerminalCell(' ', current_style_);
+    line.cells[i] = MakeAsciiTerminalCell(' ', ErasedStyleLocked());
   }
 }
 
@@ -415,21 +415,28 @@ void TerminalSession::EraseInLineLocked(int mode) {
     }
     case 0:
     default:
-      if (cursor_column_ < line.cells.size()) {
-        ClearLineRangeLocked(line, cursor_column_, line.cells.size());
-      }
+      ClearLineRangeLocked(line, cursor_column_,
+                           PenPaintsErasedCellsLocked() ? std::max(line.cells.size(), columns_) : line.cells.size());
       break;
   }
 }
 
+bool TerminalSession::PenPaintsErasedCellsLocked() const {
+  return current_style_.background.has_value() || current_style_.has(cell_attr::kInverse);
+}
+
+TerminalStyle TerminalSession::ErasedStyleLocked() const {
+  TerminalStyle style = current_style_;
+  style.attrs &= cell_attr::kInverse;
+  return style;
+}
+
 void TerminalSession::BlankLineToCurrentBackgroundLocked(TerminalLine& line) {
-  const bool erases_to_default_background =
-      !current_style_.background.has_value() && !current_style_.has(cell_attr::kInverse);
-  if (erases_to_default_background || columns_ == 0) {
+  if (!PenPaintsErasedCellsLocked() || columns_ == 0) {
     line = TerminalLine{};
     return;
   }
-  line.cells.assign(columns_, MakeAsciiTerminalCell(' ', current_style_));
+  line.cells.assign(columns_, MakeAsciiTerminalCell(' ', ErasedStyleLocked()));
 }
 
 void TerminalSession::EraseInDisplayLocked(int mode) {
@@ -477,6 +484,10 @@ void TerminalSession::EraseInDisplayLocked(int mode) {
     case 0:
     default:
       EraseInLineLocked(0);
+      if (const std::size_t screen_end = PrimaryScreenTopLocked() + rows_;
+          PenPaintsErasedCellsLocked() && lines_.size() < screen_end) {
+        lines_.resize(screen_end);
+      }
       for (std::size_t row = cursor_row_ + 1; row < lines_.size(); ++row) {
         BlankLineToCurrentBackgroundLocked(lines_[row]);
       }

@@ -500,20 +500,14 @@
             return false;
           }
           if (!contribution_interop::RegisterLanguageServer(
-                  state, plugin->id, &host->language_servers, &host->language_server_ids,
-                  error_message)) {
+                  state, plugin->id,
+                  [plugin](const std::vector<std::string>& command) {
+                    return CommandAllowed(plugin->capabilities, command);
+                  },
+                  &host->language_servers, &host->language_server_ids, error_message)) {
             return false;
           }
-          if (!host->language_servers.empty() &&
-              !CommandAllowed(plugin->capabilities, host->language_servers.back().command)) {
-            host->language_server_ids.erase(host->language_servers.back().id);
-            host->language_servers.pop_back();
-            *error_message = "language server program not in capabilities.process.allow";
-            return false;
-          }
-          if (!host->language_servers.empty()) {
-            host->language_servers.back().sandbox = MakeContributionSandbox(plugin);
-          }
+          host->language_servers.back().sandbox = MakeContributionSandbox(plugin);
           return true;
         });
   }

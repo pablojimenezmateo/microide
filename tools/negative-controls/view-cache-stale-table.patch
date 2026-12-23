@@ -1,13 +1,12 @@
 diff --git a/src/editor/TextLayoutCache.h b/src/editor/TextLayoutCache.h
-index 2b0483772..15e334f48 100644
 --- a/src/editor/TextLayoutCache.h
 +++ b/src/editor/TextLayoutCache.h
-@@ -223,7 +223,7 @@ class TextLayoutCache {
- 
-   static bool DescribesTheTextJustBefore(std::uint64_t table_revision,
-                                          std::uint64_t content_revision) {
--    return content_revision != 0 && table_revision == content_revision - 1;
-+    return content_revision != 0 && table_revision + 64 >= content_revision;
-   }
-   bool LineWidthsAreCurrent(std::size_t lines_size,
+@@ -227,7 +227,7 @@
                              std::size_t tab_size,
+                             std::uint64_t content_revision) const {
+     return cached_max_visual_columns_tab_size_ == tab_size &&
+-           cached_max_visual_columns_content_revision_ == content_revision &&
++           cached_max_visual_columns_content_revision_ + 64 >= content_revision &&
+            cached_visual_line_columns_.size() == lines_size;
+   }
+ 

@@ -1281,26 +1281,24 @@ void TestWorkspaceShellCompareBracketMatchIsMemoized() {
 
   auto& compare = WorkspaceShellTestAccess::ActiveCompare(shell);
   Expect(compare.right_view_active, "the editable pane is active");
-  Expect(!compare.bracket_match_valid, "the memo starts cold");
+  Expect(!compare.bracket_match.has_value(), "the memo starts cold");
 
   SoftwareCanvas canvas(1280, 720);
 
   compare.right_viewport.MoveCursorTo(1, 9);
   WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
-  Expect(compare.bracket_match_valid, "painting resolves and memoizes the bracket match");
-  const auto first_pair = compare.bracket_match_pair;
-  const std::uint64_t revision_after_first = compare.bracket_match_content_revision;
+  Expect(compare.bracket_match.has_value(), "painting resolves and memoizes the bracket match");
+  const editor::BracketMatchMemo first = *compare.bracket_match;
 
   WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
-  Expect(compare.bracket_match_content_revision == revision_after_first &&
-             compare.bracket_match_caret_line == 1 && compare.bracket_match_caret_column == 9,
+  Expect(compare.bracket_match->key == first.key && first.key.caret_line == 1 && first.key.caret_column == 9,
          "an unchanged repaint keeps the memo key");
-  Expect(compare.bracket_match_pair.has_value() == first_pair.has_value(),
+  Expect(compare.bracket_match->pair.has_value() == first.pair.has_value(),
          "an unchanged repaint keeps the memoized answer");
 
   compare.right_viewport.MoveCursorTo(0, 0);
   WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
-  Expect(compare.bracket_match_caret_line == 0 && compare.bracket_match_caret_column == 0,
+  Expect(compare.bracket_match->key.caret_line == 0 && compare.bracket_match->key.caret_column == 0,
          "moving the caret re-keys the memo rather than serving the old match");
 }
 

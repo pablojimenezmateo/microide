@@ -1349,6 +1349,22 @@ void TestMultiCaretTabReplacesSingleLineSelectionsFromTheirStart() {
          std::string("the primary lands after its padding, collapsed: ") + CaretDump(viewport));
 }
 
+void TestTabReplacesASelectionFromItsStartWhicheverEndHoldsTheCaret() {
+  const auto after_tab = [](std::size_t anchor, std::size_t caret) {
+    TextViewport viewport;
+    viewport.LoadContent("abcdef\n", "/tmp/ec-tab-selection.txt");
+    viewport.SetViewportSize(10, 40);
+    viewport.SetSoftTabs(true);
+    viewport.SetIndentWidth(4);
+    viewport.MoveCursorTo(0, anchor);
+    viewport.MoveCursorTo(0, caret, true);
+    viewport.InsertTab();
+    return JoinLines(viewport);
+  };
+  Expect(after_tab(3, 1) == "a   def\n", "selected leftwards, column 1 pads to the stop: " + after_tab(3, 1));
+  Expect(after_tab(1, 3) == "a   def\n", "selected rightwards, column 1 pads the same: " + after_tab(1, 3));
+}
+
 void TestTabKeyClassifierIndentsWholeLineAndSecondarySelections() {
   using microide::editor::ClassifyTabKey;
   using microide::editor::TabKeyIntent;
@@ -1671,6 +1687,8 @@ void RegisterEditorEdgeCaseTests(std::vector<TestCase>& tests) {
           TestTouchingReversedSelectionAtThePrimaryCaretSurvives);
   AddTest(tests, "EditorEdgeCase/MultiCaretTabAtASharedPositionPadsBothSites",
           TestMultiCaretTabAtASharedPositionPadsBothSites);
+  AddTest(tests, "EditorEdgeCase/TabReplacesASelectionFromItsStartWhicheverEndHoldsTheCaret",
+          TestTabReplacesASelectionFromItsStartWhicheverEndHoldsTheCaret);
   AddTest(tests, "EditorEdgeCase/MultiCaretTabReplacesSingleLineSelectionsFromTheirStart",
           TestMultiCaretTabReplacesSingleLineSelectionsFromTheirStart);
   AddTest(tests, "EditorEdgeCase/TabKeyClassifierIndentsWholeLineAndSecondarySelections",

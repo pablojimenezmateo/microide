@@ -229,6 +229,8 @@ class TerminalSession {
                                         std::size_t advance);
   void ResizeLineLocked(TerminalLine& line, std::size_t size);
   void ClearLineRangeLocked(TerminalLine& line, std::size_t start, std::size_t end);
+  bool PenPaintsErasedCellsLocked() const;
+  TerminalStyle ErasedStyleLocked() const;
   void BlankLineToCurrentBackgroundLocked(TerminalLine& line);
   void EraseInLineLocked(int mode);
   void EraseInDisplayLocked(int mode);

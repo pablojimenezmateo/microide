@@ -239,6 +239,7 @@ struct TestsSidebarState {
 
 struct PluginSidebarState {
   std::vector<plugin::PluginHost::SidebarItem> items;
+  std::string items_view_id;
   std::string error;
   std::size_t selected_index = 0;
   std::string placeholder;

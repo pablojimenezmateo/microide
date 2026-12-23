@@ -1698,6 +1698,59 @@ return ide.plugin({
          "plugin sidebar confirm should be able to open files at the requested location");
 }
 
+void TestWorkspaceShellPluginSidebarKeepsItsRowWhenItIsRefreshed() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  WriteFile(project_root / "README.md", "root\n");
+  WritePluginInit(config_home / "microide" / "plugins", "folders", R"(local ide = require("microide")
+return ide.plugin({
+  id = "folders",
+  setup = function(ctx)
+    local open = {}
+    ctx.sidebar.add({
+      id = "folders",
+      label = "Folders",
+      snapshot = function()
+        local rows = {}
+        for _, name in ipairs({ "one", "two", "three" }) do
+          rows[#rows + 1] = { id = name, label = name, collapsible = true, collapsed = not open[name] }
+          if open[name] then rows[#rows + 1] = { id = name .. "/file", label = "file", depth = 1 } end
+        end
+        return rows
+      end,
+      on_toggle = function(item)
+        open[item.id] = not open[item.id]
+        open.one = true
+      end,
+    })
+    ctx.sidebar.add({
+      id = "other",
+      label = "Other",
+      snapshot = function() return { { label = "a" }, { label = "b" }, { label = "c" }, { label = "d" } } end,
+    })
+  end
+})
+)");
+  ScopedPluginConfigHomeEnv scoped_plugin_config_home(config_home);
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, project_root, false, false), "the project opens");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show folders"), "the folders show");
+  WorkspaceShellTestAccess::SetPluginSidebarSelectedIndex(shell, 1);
+
+  Expect(WorkspaceShellTestAccess::TogglePluginSidebarItem(shell), "the second folder opens");
+  const auto& items = WorkspaceShellTestAccess::PluginSidebarItems(shell);
+  Expect(items.size() == 5, "with a row above it that was not there before");
+  const std::size_t selected = WorkspaceShellTestAccess::PluginSidebarSelectedIndex(shell);
+  Expect(selected < items.size() && items[selected].id == "two", "and it stays the selected row");
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show other"), "another plugin view shows");
+  Expect(WorkspaceShellTestAccess::PluginSidebarSelectedIndex(shell) == 0, "from its own first row");
+}
+
 void TestWorkspaceShellSignatureHelpPopupFromPluginProvider() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -8711,6 +8764,8 @@ void RegisterWorkspaceShellPluginTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellPluginWatcherReloadsChangedCommands);
   AddTest(tests, "WorkspaceShell/PluginWatcherReloadsRuntimeSyntaxHighlighting",
           TestWorkspaceShellPluginWatcherReloadsRuntimeSyntaxHighlighting);
+  AddTest(tests, "WorkspaceShell/PluginSidebarKeepsItsRowWhenItIsRefreshed",
+          TestWorkspaceShellPluginSidebarKeepsItsRowWhenItIsRefreshed);
   AddTest(tests, "WorkspaceShell/PluginSidebarOpensItems",
           TestWorkspaceShellPluginSidebarOpensItems);
   AddTest(tests, "WorkspaceShell/SignatureHelpPopupFromPluginProvider",

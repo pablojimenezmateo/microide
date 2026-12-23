@@ -238,10 +238,7 @@ class EditorViewRenderer {
 
   struct BracketMatchCacheEntry {
     const TextViewport* viewport = nullptr;
-    std::uint64_t content_revision = 0;
-    std::size_t caret_line = 0;
-    std::size_t caret_column = 0;
-    std::optional<BracketMatchPair> pair;
+    BracketMatchMemo memo;
   };
   static constexpr std::size_t kBracketMatchCacheLimit = 12;
   mutable std::vector<BracketMatchCacheEntry> bracket_match_cache_entries_;

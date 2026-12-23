@@ -184,7 +184,6 @@ bool QuerySignatureHelp(
     return false;
   }
   result->signatures.clear();
-  result->active_signature = 0;
   for (const auto& provider : runtimes) {
     if (provider.kind != runtime_types::LanguageQueryKind::SignatureHelp ||
         provider.language_id != language_id) {
@@ -201,6 +200,7 @@ bool QuerySignatureHelp(
       lua_interop::AppendProviderFailure(error_message, "signature help", provider.id, call_error);
       continue;
     }
+    result->active_signature = 0;
     if (lua_istable(state, -1)) {
       lua_interop::GetFieldProtected(state, -1, "active_signature");
       if (lua_isinteger(state, -1)) {

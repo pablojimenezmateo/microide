@@ -103,6 +103,9 @@ bool DebugSession::Start(const platform::ProcessLauncher& launcher,
   }
 
   SetState(State::Initializing);
+  if (!is_gdb_adapter_) {
+    SendLaunchRequest();
+  }
   return true;
 }
 
@@ -114,6 +117,11 @@ void DebugSession::SendLaunchRequest() {
   const std::string verb = config_.IsAttach() ? "attach" : "launch";
   client_->SendRequestAsync(verb, config_.arguments,
                             [this, verb](const dap_protocol::DapResponse& response) {
+                              if (!response.success && !response.answered && !client_->IsInitialized()) {
+                                TransitionToTerminal(State::Failed, WhyAdapterIsGone());
+                                client_->BeginShutdown();
+                                return;
+                              }
                               if (!response.success) {
                                 TransitionToTerminal(
                                     State::Failed,
@@ -295,8 +303,7 @@ void DebugSession::NotifyProcessExited() {
   if (stop_requested_) {
     TransitionToTerminal(State::Terminated, {});
   } else {
-    TransitionToTerminal(State::Failed,
-                         last_error_.empty() ? "debug adapter exited unexpectedly" : std::string());
+    TransitionToTerminal(State::Failed, last_error_.empty() ? WhyAdapterIsGone() : std::string());
   }
   if (!client_->IsShuttingDown()) {
     client_->BeginShutdown();
@@ -507,6 +514,11 @@ void DebugSession::SetState(State state) {
   }
   state_ = state;
   util::InvokeIfSet(callbacks_.on_state_changed, state_);
+}
+
+std::string DebugSession::WhyAdapterIsGone() const {
+  const std::string reason = client_->LastError();
+  return reason.empty() ? "debug adapter exited unexpectedly" : reason;
 }
 
 void DebugSession::TransitionToTerminal(State terminal_state, std::string reason) {

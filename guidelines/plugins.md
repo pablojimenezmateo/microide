@@ -52,7 +52,8 @@ Plugins may contribute capabilities such as:
   the host starts the first whose program exists **where the server runs and when
   it starts** (a program with a `/` must be executable, a leading `~/` is that
   machine's home, a bare name is looked up on PATH), and with none writes the hint
-  to the LSP log and stops. Resolve nothing in `setup` against the open project
+  to the LSP log and stops. A non-empty `process.allow` must name the program of
+  every entry. Resolve nothing in `setup` against the open project
   (`ctx.files.exists`, `ctx.workspace.project_root()`): that is the editor's side,
   not the host's, and a remote project's server runs on the host. Never fall back
   to fetching a server (`npx --yes ...`): say what to install.

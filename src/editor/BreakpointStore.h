@@ -27,6 +27,7 @@ struct Breakpoint {
   std::optional<std::string> log_message;
 
   AdapterAnswers answers;
+  std::uint64_t id = 0;
 
   bool operator==(const Breakpoint& other) const {
     return line == other.line && enabled == other.enabled && condition == other.condition &&
@@ -94,6 +95,7 @@ class BreakpointStore {
                         std::size_t line,
                         std::optional<std::string> Breakpoint::*field,
                         std::optional<std::string> value);
+  Breakpoint MakeBreakpoint(std::size_t line) { return Breakpoint{.line = line, .id = ++last_id_}; }
   static std::string PathKey(const std::filesystem::path& path);
   static std::string_view PathKeyView(const std::filesystem::path& path, std::string& scratch);
   std::vector<Breakpoint>* MutableForKey(const std::string& key);
@@ -103,6 +105,7 @@ class BreakpointStore {
 
   std::unordered_map<std::string, FileBreakpoints, util::TransparentStringHash, std::equal_to<>>
       by_path_;
+  std::uint64_t last_id_ = 0;
   util::Revision revision_;
 };
 

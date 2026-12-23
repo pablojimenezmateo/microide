@@ -13,6 +13,7 @@
 #include "workspace/WorkspaceUiText.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
+#include <algorithm>
 #include <array>
 #include <string>
 #include <vector>
@@ -727,10 +728,29 @@ void TestGutterMarkersClearLineNumbers() {
   }
 }
 
+void TestEveryBreakpointRowAClickActsOnIsActionable() {
+  ProjectWorkspaceState state;
+  Expect(state.function_breakpoint_store.Add("main"), "a function breakpoint");
+  state.breakpoint_store.Set("/repo/main.cpp", 4, true);
+  state.debug_breakpoints_panel.SetAdvertisedFilters({{.filter = "raised", .label = "Raised"}});
+  state.debug_breakpoints_panel.Rebuild(state.breakpoint_store, state.function_breakpoint_store);
+  const std::vector<DebugBreakpointRowView>& rows = state.debug_breakpoints_panel.Rows();
+  std::array<int, 4> seen{};
+  for (std::size_t row = 0; row < rows.size(); ++row) {
+    ++seen[static_cast<std::size_t>(rows[row].kind)];
+    Expect(workspace::DebugPaneRowIsActionable(state, DebugPaneMode::Breakpoints, row) ==
+               (rows[row].kind != DebugBreakpointRowView::Kind::Header),
+           "a click acts on every row but a heading: " + rows[row].display);
+  }
+  Expect(std::ranges::count(seen, 0) == 0, "every kind of row is in the list");
+}
+
 }
 
 void RegisterDebugPaneTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DebugPane/Registry", TestDebugPaneRegistry);
+  AddTest(tests, "DebugPane/EveryBreakpointRowAClickActsOnIsActionable",
+          TestEveryBreakpointRowAClickActsOnIsActionable);
   AddTest(tests, "DebugPane/ServiceShowAndToggle", TestDebugPaneServiceShowAndToggle);
   AddTest(tests, "DebugPane/ServiceOpenOnStop", TestDebugPaneServiceOpenOnStop);
   AddTest(tests, "DebugPane/ServiceClose", TestDebugPaneServiceClose);

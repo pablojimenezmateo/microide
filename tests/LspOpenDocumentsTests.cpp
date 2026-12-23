@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "WorkspaceShellEventHelpers.h"
 
 #include "util/JsonValue.h"
 #include "workspace/FileUri.h"
@@ -116,6 +117,40 @@ void TestAFileIsOpenedOnTheServerOnlyOnceItIsLoaded() {
   Expect(server.HasOpenDocument(uri), "the loaded file is");
 }
 
+void TestHighlightsTurnedOnAgainAreAskedForAgain() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  MarkdownServerProject project;
+  const std::filesystem::path file = project.Write("words.md", "word word\n");
+  project.Open();
+  workspace::LspClient& server = project.StartServer();
+  std::vector<workspace::LspClient::DocumentHighlightCallback> asked;
+  server.SetTestDocumentHighlightHandler(
+      [&asked](std::string, workspace::LspClient::Position, workspace::LspClient::DocumentHighlightCallback answer) {
+        asked.push_back(std::move(answer));
+      });
+  Access::OpenFile(project.shell, file);
+  Access::FlushPendingFileReads(project.shell);
+  const auto present = [&project] {
+    Access::OnFramePresented(project.shell);
+    Access::ConsumeLspCallbacks(project.shell);
+  };
+  Expect(SendKeyDown(project.shell, SDLK_RIGHT, SDL_KMOD_NONE), "the caret moves into the word");
+  present();
+  Expect(asked.size() == 1, "the word under the caret is asked for once");
+
+  Expect(Access::SetSettingValue(project.shell, "lsp.document_highlight.enabled", "false"), "highlights go off");
+  asked.front()(std::vector<workspace::LspClient::DocumentHighlight>{
+      {.range = {.start = {.line = 0, .character = 0}, .end = {.line = 0, .character = 4}}, .kind = 1}});
+  present();
+  Expect(asked.size() == 1, "nothing is asked while they are off");
+
+  Expect(Access::SetSettingValue(project.shell, "lsp.document_highlight.enabled", "true"), "highlights go on");
+  present();
+  Expect(asked.size() == 2, "the same word is asked for again, not left as the answer that came while they were off");
+}
+
 void TestAServerEditOfAFileOpenInADiffChangesItsBufferOnly() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -161,6 +196,8 @@ void RegisterLspOpenDocumentsTests(std::vector<TestCase>& tests) {
           TestTheTabInFrontIsOpenedOnTheServerAfterItsFrame);
   AddTest(tests, "LspOpenDocuments/AFileIsOpenedOnTheServerOnlyOnceItIsLoaded",
           TestAFileIsOpenedOnTheServerOnlyOnceItIsLoaded);
+  AddTest(tests, "LspOpenDocuments/HighlightsTurnedOnAgainAreAskedForAgain",
+          TestHighlightsTurnedOnAgainAreAskedForAgain);
   AddTest(tests, "LspOpenDocuments/AServerEditOfAFileOpenInADiffChangesItsBufferOnly",
           TestAServerEditOfAFileOpenInADiffChangesItsBufferOnly);
 }

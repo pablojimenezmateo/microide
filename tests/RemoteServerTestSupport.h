@@ -160,6 +160,8 @@ struct FakeSshHost {
   std::filesystem::path home = dir.scratch() / "h";
   std::filesystem::path login_dir;
   std::string master_delay;
+  std::size_t replies_held_after = 0;
+  std::filesystem::path hold_file = dir.scratch() / "hold";
   std::filesystem::path shim = TestRoot() / "fixtures" /
                                "remote" / "fake-ssh";
 
@@ -190,6 +192,16 @@ struct FakeSshHost {
 
   std::filesystem::path MakeNotesHub() const { return MakeInHome(".local/share/microide/notes"); }
 
+  void HoldRepliesAfter(std::size_t bytes) {
+    replies_held_after = bytes;
+    std::ofstream{hold_file};
+    Expect(std::filesystem::exists(hold_file), "the host's replies are held");
+  }
+  bool RepliesAreHeld() const {
+    return std::filesystem::exists(hold_file) && std::filesystem::exists(hold_file.string() + ".reached");
+  }
+  void ReleaseReplies() const { std::filesystem::remove(hold_file); }
+
   std::vector<std::string> SshArgv(bool needs_auth = false) const {
     std::vector<std::string> argv = {"env", "FAKE_SSH_HOME=" + home.string()};
     if (!login_dir.empty()) {
@@ -200,6 +212,10 @@ struct FakeSshHost {
     }
     if (!master_delay.empty()) {
       argv.push_back("FAKE_SSH_MASTER_DELAY=" + master_delay);
+    }
+    if (replies_held_after > 0) {
+      argv.push_back("FAKE_SSH_HOLD=" + hold_file.string());
+      argv.push_back("FAKE_SSH_HOLD_AFTER=" + std::to_string(replies_held_after));
     }
     argv.push_back(shim.string());
     return argv;

@@ -38,6 +38,7 @@ void TextViewport::SetViewportSize(std::size_t visible_lines, std::size_t visibl
       if (reanchor) {
         scroll_line_ = VisualRowForLine(anchor_line);
       }
+      preferred_columns_stale_ = true;
     }
   }
   ClampScrollState();
@@ -74,8 +75,11 @@ void TextViewport::ApplyRestoredViewState(std::size_t cursor_line,
                                           std::size_t horizontal_scroll,
                                           const std::optional<SelectionRange>& selection) {
   if (selection.has_value()) {
-    MoveCursorTo(selection->start.line, selection->start.column);
-    MoveCursorTo(selection->end.line, selection->end.column, true);
+    const bool caret_at_start = TextPosition{cursor_line, cursor_column} == selection->start;
+    const TextPosition& anchor = caret_at_start ? selection->end : selection->start;
+    const TextPosition& caret = caret_at_start ? selection->start : selection->end;
+    MoveCursorTo(anchor.line, anchor.column);
+    MoveCursorTo(caret.line, caret.column, true);
   } else {
     MoveCursorTo(cursor_line, cursor_column);
   }
@@ -130,8 +134,7 @@ void TextViewport::SetTabSize(std::size_t tab_size) {
   if (document_ != nullptr) {
     InvalidateDerivedCaches(InvalidationReason::LayoutShape, 0);
   }
-  preferred_column_ = PreferredColumnForCaret(TextPosition{cursor_line_, cursor_column_});
-  AssignPreferredColumns(secondary_carets_);
+  RefreshPreferredColumns();
   KeepTopLineAfterRewrap(before);
   if (!before.has_value() || before->caret_was_visible) {
     EnsureCursorVisible();
@@ -163,11 +166,10 @@ void TextViewport::SetSoftWrap(bool soft_wrap) {
     InvalidateDerivedCaches(InvalidationReason::LayoutShape, 0);
   }
   caret_wrap_affinity_ = WrapRowAffinity::kNextRow;
-  preferred_column_ = PreferredColumnForCaret(TextPosition{cursor_line_, cursor_column_});
   for (SecondaryCaret& caret : secondary_carets_) {
     caret.wrap_affinity = WrapRowAffinity::kNextRow;
   }
-  AssignPreferredColumns(secondary_carets_);
+  RefreshPreferredColumns();
   KeepTopLineAfterRewrap(before);
   if (before.has_value() && before->caret_was_visible) {
     EnsureCursorVisible();
@@ -755,6 +757,13 @@ std::size_t TextViewport::PreferredColumnAtVisual(const TextPosition& caret,
   }
   const WrappedRowLayout row = WrappedRowAt(CaretVisualRow(caret, affinity, caret_visual));
   return row.indent + (caret_visual >= row.visual_start ? caret_visual - row.visual_start : 0);
+}
+
+void TextViewport::RefreshPreferredColumns() {
+  preferred_column_ =
+      PreferredColumnForCaret(TextPosition{cursor_line_, cursor_column_}, EffectiveCaretAffinity());
+  AssignPreferredColumns(secondary_carets_);
+  preferred_columns_stale_ = false;
 }
 
 void TextViewport::AssignPreferredColumns(std::span<SecondaryCaret> carets) const {

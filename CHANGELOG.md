@@ -32,6 +32,85 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - Typing or moving with many carets on one very long line no longer freezes the window when the
   line holds a tab or a letter outside ASCII; the whole line was measured again for every caret.
 
+- The line that says a terminal program exited is always plain text.
+
+- Resizing the terminal while a full-screen program runs no longer moves the
+  prompt into older output.
+
+- Erased text in the terminal leaves no underline or strikethrough.
+
+- Coloured status lines in the terminal reach the right edge.
+
+- Scrolling back in a pager that keeps the main screen (`less -X`) moves the
+  text down instead of overwriting the top line.
+
+- The highlighted bracket pair follows a change of language and highlighting
+  that arrives late.
+
+- Collapsed folds stay on their function after edits in several places, and
+  deleting a collapsed function no longer collapses the one above it.
+
+- In a wrapped line, moving down after typing keeps the column of the caret.
+
+- When a debugger fails to start, the message says why.
+
+- The last output of a debugged program is shown, and a normal end is not
+  reported as an unexpected exit, when the debugger exits right after it.
+
+- A plugin surface anchored inside a collapsed fold no longer leaves an empty
+  gap.
+
+- A collapsed fold of more than 8192 lines stays collapsed when a visible line
+  changes.
+
+- A plugin that offers several commands for a language server needs each of
+  them, and not `sh`, in its list of allowed programs.
+
+- The selected breakpoint in the debugger stays selected when rows are added or
+  removed above it, and when its line moves or its file is renamed.
+
+- The exception breakpoints a debugger turns on by default are on, also after a
+  session with a debugger that has none.
+
+- Python debugging with debugpy starts; the session waited forever for an
+  adapter that waited for the launch request.
+
+- A snippet with a brace in the default of a variable keeps its text after that
+  variable.
+
+- A regex match that includes the line break is marked on empty lines and with
+  soft wrap on.
+
+- Tab over a selection inserts the spaces up to the next tab stop from where the
+  selection starts, whichever end holds the caret.
+
+- With soft wrap on, up and down keep the column of the caret after the pane
+  changed its width.
+
+- Formatting a file keeps the caret at the start of a selection made upwards.
+
+- Moving, copying, joining, indenting, commenting and sorting lines keeps the
+  same text selected at every caret, with the caret at the end it was on.
+
+- Moving a line up or down past a collapsed fold passes the whole fold; the line
+  used to land inside it, out of sight.
+
+- In the merge view of a rebase or cherry-pick, the side with the commit being
+  applied is no longer labelled "upstream".
+
+- Highlights of the symbol under the caret come back as soon as the setting is
+  turned on again, and none appear while it is off.
+
+- The selected variable in the debugger stays selected when the values above it
+  are loaded.
+
+- Expanding a row in a plugin's sidebar keeps the list on screen and the row
+  selected; the list went blank until the plugin answered and the first row was
+  selected.
+
+- Parameter hints highlight the right signature when an earlier plugin had none
+  to show.
+
 - Refreshing the project's files, or changing which ones are excluded, takes
   effect while a build or another program keeps writing files; the scan was
   thrown away and started again without end, with one core busy.

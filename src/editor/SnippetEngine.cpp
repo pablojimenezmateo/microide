@@ -276,11 +276,11 @@ class SnippetBodyParser {
       if (!AppendText(*value)) {
         return false;
       }
-      if (default_at.has_value()) {
-        pos = *default_at;
-        SkipToClosingBrace(pos);
+      if (!default_at.has_value()) {
+        return true;
       }
-      return true;
+      pos = *default_at;
+      return StepOverDefault(pos, depth);
     }
     if (value.has_value()) {
       if (!default_at.has_value()) {
@@ -309,6 +309,22 @@ class SnippetBodyParser {
       return false;
     }
     out_.occurrences[index].end_off = out_.expanded.size();
+    return true;
+  }
+
+  bool StepOverDefault(std::size_t& pos, std::size_t depth) {
+    if (depth >= kMaxNestingDepth) {
+      return false;
+    }
+    const std::size_t text_size = out_.expanded.size();
+    const std::size_t occurrence_count = out_.occurrences.size();
+    const std::size_t unknown_count = unknown_variables_.size();
+    if (!ParseSequence(pos, true, SnippetParseResult::kNoParent, depth + 1)) {
+      return false;
+    }
+    out_.expanded.resize(text_size);
+    out_.occurrences.resize(occurrence_count);
+    unknown_variables_.resize(unknown_count);
     return true;
   }
 

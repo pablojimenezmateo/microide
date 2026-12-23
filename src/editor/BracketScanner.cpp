@@ -262,4 +262,19 @@ std::optional<BracketMatchPair> FindBracketMatch(const TextViewport& viewport,
                                   max_lines_each_side, &viewport);
 }
 
+BracketMatchKey BracketMatchKey::Of(const TextViewport& viewport) {
+  return BracketMatchKey{.content_revision = viewport.content_revision(),
+                         .syntax_revision = viewport.syntax_revision(),
+                         .highlight_generation = viewport.highlight_generation(),
+                         .caret_line = viewport.cursor_line(),
+                         .caret_column = viewport.cursor_column()};
+}
+
+BracketMatchMemo BracketMatchMemo::Of(const TextViewport& viewport) {
+  BracketMatchMemo memo;
+  memo.pair = FindBracketMatch(viewport, viewport.cursor_line(), viewport.cursor_column());
+  memo.key = BracketMatchKey::Of(viewport);
+  return memo;
+}
+
 }

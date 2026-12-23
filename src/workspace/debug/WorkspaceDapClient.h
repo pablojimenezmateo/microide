@@ -37,6 +37,7 @@ class DapClient {
              const std::string& cwd = {}, const platform::SubprocessSandbox& sandbox = {});
 
   bool IsRunning() const;
+  bool IsGoneAndHeard() const;
 
   bool IsInitializing() const;
 

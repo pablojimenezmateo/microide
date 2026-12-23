@@ -9,6 +9,7 @@
 #include "editor/WordBoundary.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "util/PerformanceCounters.h"
 #include "util/PerformanceTrace.h"
@@ -859,12 +860,7 @@ bool TextViewport::DeleteCurrentLine() {
     LineBlob before_lines =
         document_->lines.SliceLinesBlob(before_lines_start, before_lines_end);
     const ViewState before_state = CaptureViewState();
-    for (auto it = lines_to_delete.rbegin(); it != lines_to_delete.rend(); ++it) {
-      document_->lines.EraseLine(*it);
-    }
-    if (document_->lines.empty()) {
-      document_->lines.PushBackLine("");
-    }
+    EraseLines(lines_to_delete);
     const auto deleted_above =
         std::ranges::lower_bound(lines_to_delete, cursor_line_) - lines_to_delete.begin();
     cursor_line_ = std::min(cursor_line_ - static_cast<std::size_t>(deleted_above),
@@ -876,7 +872,6 @@ bool TextViewport::DeleteCurrentLine() {
     document_->placeholder = false;
     document_->dirty = true;
     RefreshEncoding();
-    InvalidateDerivedCaches(InvalidationReason::ContentEdit, 0);
     InvalidateVisualColumnCache();
     EnsureCursorVisible();
     const std::ptrdiff_t line_delta = static_cast<std::ptrdiff_t>(document_->lines.size()) -
@@ -922,6 +917,25 @@ bool TextViewport::DeleteCurrentLine() {
                             .end = TextPosition{last, document_->lines.LineLength(last)},
                         },
                         "", true);
+}
+
+void TextViewport::EraseLines(std::span<const std::size_t> ascending_lines) {
+  for (std::size_t end = ascending_lines.size(); end > 0;) {
+    std::size_t begin = end - 1;
+    while (begin > 0 && ascending_lines[begin - 1] + 1 == ascending_lines[begin]) {
+      --begin;
+    }
+    const std::size_t first = ascending_lines[begin];
+    const std::size_t count = end - begin;
+    document_->lines.ReplaceLineRange(first, count, LineBlob{});
+    InvalidateDerivedCaches(InvalidationReason::ContentEdit, first,
+                            ContentSplice{.removed = count, .inserted = 0});
+    end = begin;
+  }
+  if (document_->lines.empty()) {
+    document_->lines.PushBackLine("");
+    InvalidateDerivedCaches(InvalidationReason::ContentEdit, 0);
+  }
 }
 
 void TextViewport::ClearSelection() {
@@ -1282,9 +1296,7 @@ void TextViewport::InvalidateDerivedCaches(InvalidationReason reason, std::size_
 }
 
 LineEditSpan TextViewport::ConsumeFoldEditSpan() {
-  const LineEditSpan span = fold_edit_span_;
-  fold_edit_span_.Clear();
-  return span;
+  return std::exchange(fold_edit_span_, LineEditSpan{});
 }
 
 void TextViewport::InvalidateVisualColumnCache() { layout_cache_.InvalidateAll(); }
