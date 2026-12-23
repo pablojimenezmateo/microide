@@ -19,6 +19,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Combining accents are drawn on the last visible letter**, and lines of
+  stacked marks fill the row.
+
 - **Breakpoints follow a file or folder that is renamed**, with their
   conditions.
 

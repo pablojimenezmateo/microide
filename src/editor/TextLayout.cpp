@@ -9,6 +9,8 @@ namespace microide::editor {
 
 namespace {
 
+constexpr std::size_t kLongestUtf8Sequence = 4;
+
 std::size_t FirstNonPlainAsciiByte(std::string_view text) {
   return util::FirstNonAsciiOrByte(text, '\t');
 }
@@ -191,7 +193,7 @@ void TextLayout::BuildVisibleLineInto(std::string_view line,
                                   start_byte);
     }
   }
-  BuildVisibleLineWindowInto(
+  (void)BuildVisibleLineWindowInto(
       VisibleLineWindow{
           .bytes = line.substr(std::min(start_byte, line.size())),
           .start_byte = start_byte,
@@ -202,7 +204,7 @@ void TextLayout::BuildVisibleLineInto(std::string_view line,
                       .known = true});
 }
 
-void TextLayout::BuildVisibleLineWindowInto(const VisibleLineWindow& window,
+bool TextLayout::BuildVisibleLineWindowInto(const VisibleLineWindow& window,
                                             std::size_t horizontal_scroll,
                                             std::size_t visible_columns,
                                             std::size_t tab_size,
@@ -216,7 +218,7 @@ void TextLayout::BuildVisibleLineWindowInto(const VisibleLineWindow& window,
   result.visual_columns = facts.visual_columns;
 
   if (visible_columns == 0) {
-    return;
+    return true;
   }
 
   result.text_offsets.reserve(visible_columns);
@@ -225,11 +227,16 @@ void TextLayout::BuildVisibleLineWindowInto(const VisibleLineWindow& window,
 
   const std::string_view bytes = window.bytes;
   const std::size_t base = window.start_byte;
+  const bool reaches_line_end = base + bytes.size() >= window.line_length;
+  const std::size_t row_end = horizontal_scroll + visible_columns;
   std::size_t visual_column = base;
   std::size_t last_glyph_next_byte = std::string_view::npos;
   std::size_t last_glyph_text_end = 0;
   std::size_t last_glyph_cell = 0;
   for (std::size_t j = 0; j < bytes.size();) {
+    if (!reaches_line_end && bytes.size() - j < kLongestUtf8Sequence) {
+      return false;
+    }
     const char character = bytes[j];
     std::size_t next_text = j;
     const std::size_t next_visual =
@@ -250,12 +257,16 @@ void TextLayout::BuildVisibleLineWindowInto(const VisibleLineWindow& window,
       continue;
     }
 
+    if (visual_column >= row_end) {
+      return true;
+    }
+
     for (std::size_t cell = 0; cell < width; ++cell) {
       const std::size_t absolute_cell = visual_column + cell;
       if (absolute_cell < horizontal_scroll) {
         continue;
       }
-      if (absolute_cell >= horizontal_scroll + visible_columns) {
+      if (absolute_cell >= row_end) {
         break;
       }
       result.text_offsets.push_back(result.text.size());
@@ -274,10 +285,8 @@ void TextLayout::BuildVisibleLineWindowInto(const VisibleLineWindow& window,
 
     visual_column = next_visual;
     j = next_text;
-    if (visual_column >= horizontal_scroll + visible_columns) {
-      break;
-    }
   }
+  return reaches_line_end;
 }
 
 std::size_t TextLayout::VisualColumnFromLayoutClipped(const LayoutLine& layout,

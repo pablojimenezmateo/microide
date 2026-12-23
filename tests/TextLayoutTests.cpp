@@ -560,7 +560,8 @@ void TestBuildVisibleLineWindowMatchesWholeLineBuild() {
             .start_byte = start_byte,
             .line_length = line.size(),
         };
-        TextLayout::BuildVisibleLineWindowInto(window, scroll, columns, kTabSize, windowed, facts);
+        Expect(TextLayout::BuildVisibleLineWindowInto(window, scroll, columns, kTabSize, windowed, facts),
+               "the first window holds the whole row");
         Expect(same(windowed, expected),
                "the windowed build must match the whole-line build (line of " +
                    std::to_string(line.size()) + " bytes, scroll " + std::to_string(scroll) +
@@ -570,6 +571,28 @@ void TestBuildVisibleLineWindowMatchesWholeLineBuild() {
   }
 }
 
+}
+
+void TestVisibleLineKeepsTheMarksOfItsLastCell() {
+  const LayoutLine row = TextLayout::BuildVisibleLine("cafe\xCC\x81 noir", 0, 4, kTabSize);
+  Expect(row.text == "cafe\xCC\x81" && row.source_columns.size() == 4,
+         "the accent of the last visible letter is drawn with it");
+}
+
+void TestVisibleLineOfStackedMarksFillsTheRow() {
+  constexpr std::size_t kColumns = 80;
+  std::string line;
+  for (int i = 0; i < 200; ++i) {
+    line += "\xE0\xB8\x97\xE0\xB8\xB5\xE0\xB9\x88";
+  }
+  microide::editor::TextBuffer buffer;
+  buffer.ResetFromText(line);
+  const microide::editor::TextLayoutCache cache;
+  const LayoutLine& row =
+      cache.VisibleLineLayoutRefCached(microide::editor::LineSpan(buffer), 0, 0, kColumns, kTabSize, 1,
+                                       TextLayout::MeasureLineFacts(line, kTabSize));
+  Expect(row.source_columns.size() == kColumns && row.text == line.substr(0, kColumns * 9),
+         "a line of nine-byte cells fills the row, got " + std::to_string(row.source_columns.size()) + " cells");
 }
 
 void TestTextLayoutCachePlainPrefixMemoSurvivesAnEdit() {
@@ -973,6 +996,8 @@ void TestMeasureLineFactsRecordsTabIndentation() {
 }
 
 void RegisterTextLayoutTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "TextLayout/VisibleLineKeepsTheMarksOfItsLastCell", TestVisibleLineKeepsTheMarksOfItsLastCell);
+  AddTest(tests, "TextLayout/VisibleLineOfStackedMarksFillsTheRow", TestVisibleLineOfStackedMarksFillsTheRow);
   AddTest(tests, "TextLayout/WrapColumnsKeepAHugeDocumentsRowsWithinBudget",
           TestWrapColumnsKeepAHugeDocumentsRowsWithinBudget);
   AddTest(tests, "TextLayout/SoftWrapTypingKeepsThePlainPrefixMemo",

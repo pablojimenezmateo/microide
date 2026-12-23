@@ -169,35 +169,31 @@ const LayoutLine& TextLayoutCache::VisibleLineLayoutRefCached(LineSpan lines,
            "line layout facts claim plain ASCII for a line that is not");
   }
 #endif
-  TextLayout::VisibleLineWindow window;
-  bool windowed = false;
-  if (facts.known) {
-    const std::size_t line_length = lines.LineLength(line_index);
-    const std::size_t probe = std::min(horizontal_scroll, line_length);
-    const std::size_t plain_prefix_end =
-        facts.plain_ascii ? line_length
-                          : PlainAsciiPrefixEnd(lines, line_index, probe, content_revision);
-    const std::size_t start_byte = TextLayout::ComputeVisibleLineWindowStart(
-        horizontal_scroll, line_length, plain_prefix_end);
-    const std::size_t want =
-        TextLayout::VisibleLineWindowBytes(start_byte, horizontal_scroll, visible_columns);
-    if (want <= kMaxLineWindowBytes) {
-      window = TextLayout::VisibleLineWindow{
-          .bytes = lines.LineWindow(line_index, start_byte, want, line_window_scratch_),
-          .start_byte = start_byte,
-          .line_length = line_length,
-      };
-      windowed = true;
-    }
-  }
   const auto build_into = [&](LayoutLine& out) {
-    if (windowed) {
-      TextLayout::BuildVisibleLineWindowInto(window, horizontal_scroll, visible_columns, tab_size,
-                                             out, facts);
-    } else {
-      TextLayout::BuildVisibleLineInto(lines[line_index], horizontal_scroll, visible_columns,
-                                       tab_size, out, facts);
+    if (facts.known) {
+      const std::size_t line_length = lines.LineLength(line_index);
+      const std::size_t probe = std::min(horizontal_scroll, line_length);
+      const std::size_t plain_prefix_end =
+          facts.plain_ascii ? line_length
+                            : PlainAsciiPrefixEnd(lines, line_index, probe, content_revision);
+      const std::size_t start_byte = TextLayout::ComputeVisibleLineWindowStart(
+          horizontal_scroll, line_length, plain_prefix_end);
+      for (std::size_t want =
+               TextLayout::VisibleLineWindowBytes(start_byte, horizontal_scroll, visible_columns);
+           want <= kMaxLineWindowBytes; want *= 2) {
+        const TextLayout::VisibleLineWindow window{
+            .bytes = lines.LineWindow(line_index, start_byte, want, line_window_scratch_),
+            .start_byte = start_byte,
+            .line_length = line_length,
+        };
+        if (TextLayout::BuildVisibleLineWindowInto(window, horizontal_scroll, visible_columns,
+                                                   tab_size, out, facts)) {
+          return;
+        }
+      }
     }
+    TextLayout::BuildVisibleLineInto(lines[line_index], horizontal_scroll, visible_columns, tab_size,
+                                     out, facts);
   };
   const auto reuse_node = [&](auto node) -> const LayoutLine& {
     build_into(node.mapped().layout);

@@ -73,12 +73,12 @@ class TextLayout {
     return (reach + visible_columns) * 4 + 4;
   }
 
-  static void BuildVisibleLineWindowInto(const VisibleLineWindow& window,
-                                         std::size_t horizontal_scroll,
-                                         std::size_t visible_columns,
-                                         std::size_t tab_size,
-                                         LayoutLine& out,
-                                         LineLayoutFacts facts);
+  [[nodiscard]] static bool BuildVisibleLineWindowInto(const VisibleLineWindow& window,
+                                                       std::size_t horizontal_scroll,
+                                                       std::size_t visible_columns,
+                                                       std::size_t tab_size,
+                                                       LayoutLine& out,
+                                                       LineLayoutFacts facts);
   static LayoutLine BuildVisibleLine(std::string_view line,
                                      std::size_t horizontal_scroll,
                                      std::size_t visible_columns,
