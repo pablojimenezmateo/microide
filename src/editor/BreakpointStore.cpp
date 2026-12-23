@@ -383,7 +383,7 @@ bool BreakpointStore::ShiftForAppliedEdit(const std::filesystem::path& path,
           const std::ptrdiff_t shifted = static_cast<std::ptrdiff_t>(line) + delta;
           return shifted < 0 ? std::size_t{0} : static_cast<std::size_t>(shifted);
         }
-        return new_end_line;
+        return line == e ? new_end_line : std::min(line, new_end_line);
       })) {
     return false;
   }
