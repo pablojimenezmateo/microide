@@ -2010,11 +2010,11 @@ void TestLspClientRejectsChangeAndSaveForUnopenedDocument() {
   client.EnableTestStubMode();
   const std::string uri = "file:///tmp/never-opened.py";
   Expect(!client.DidChange(uri, "x"), "didChange for an unopened document is rejected");
-  Expect(!client.DidSave(uri), "didSave for an unopened document is rejected");
+  Expect(!client.DidSave(uri, [] { return std::string{}; }), "didSave for an unopened document is rejected");
 
   Expect(client.DidOpen(uri, "python", "x"), "didOpen enqueues");
   Expect(client.DidChange(uri, "y"), "didChange after didOpen is accepted");
-  Expect(client.DidSave(uri), "didSave after didOpen is accepted");
+  Expect(client.DidSave(uri, [] { return std::string{}; }), "didSave after didOpen is accepted");
 }
 
 void TestLspClientDidOpenCloseCommitAfterSuccess() {

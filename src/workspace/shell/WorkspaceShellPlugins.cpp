@@ -587,7 +587,7 @@ void WorkspaceShell::NotifyPluginBufferSave(const std::filesystem::path& path) {
                               std::move(diagnostics));
       });
   EnsureLspDocumentOpen(*viewport, *client, language_id);
-  client->DidSave(FileUriForPath(normalized_path));
+  client->DidSave(FileUriForPath(normalized_path), [viewport] { return viewport->SerializeText(); });
   lsp_service_.RequestOverlays(*viewport, *client);
 }
 

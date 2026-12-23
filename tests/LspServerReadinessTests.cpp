@@ -76,12 +76,16 @@ while True:
         os.read(gate, 1)
         capabilities = {providers[m][0]: providers[m][1] for m in offered}
         capabilities["textDocumentSync"] = 1
+        if "saves with text" in sys.argv[3:]:
+            capabilities["textDocumentSync"] = {"openClose": True, "change": 1, "save": {"includeText": True}}
         answer(message, {"capabilities": capabilities})
         continue
     if method == "workspace/symbol" and message["params"]["query"] == "crash":
         os._exit(1)
     document = message.get("params") or {}
     log.write(method + " " + document.get("textDocument", {}).get("uri", "") + "\n")
+    if method == "textDocument/didSave" and "text" in document:
+        log.write("saved " + json.dumps(document["text"]) + " " + document["textDocument"]["uri"] + "\n")
     if method == "textDocument/didOpen" and "two tasks" in sys.argv[3:]:
         opened += 1
         if opened == 1:
@@ -372,6 +376,19 @@ void TestAServerIsBusyUntilItsLastTaskEnds() {
          "the server is ready when both have ended");
 }
 
+void TestAServerThatAsksForTheTextOfASaveGetsIt() {
+  PythonProject project({"saves with text"});
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(project.shell, project.first), "the file opens");
+  project.server.AnswerInitialize();
+  Expect(project.Pump([&] { return project.ServerIsReady(); }), "the server becomes ready");
+  project.LetEverythingSentArrive();
+  WorkspaceShellTestAccess::ActiveEditor(project.shell).InsertText("# ");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(project.shell, "save"), "the file is saved");
+  project.LetEverythingSentArrive();
+  Expect(project.server.Received("textDocument/didSave", project.first) == 1, "the server is told of the save");
+  Expect(project.server.Received(R"(saved "# first = 1\n")", project.first) == 1, "with the text it asked for");
+}
+
 void TestAnEagerServerStaysOffWithTheMasterSwitch() {
 #if MICROIDE_HAS_LUA_PLUGINS
   TemporaryDirectory folder;
@@ -420,6 +437,8 @@ void RegisterLspServerReadinessTests(std::vector<TestCase>& tests) {
   AddTest(tests, "LspServerReadiness/AProjectInTheBackgroundFollowsASwitch",
           TestAProjectInTheBackgroundFollowsASwitch);
   AddTest(tests, "LspServerReadiness/AServerIsBusyUntilItsLastTaskEnds", TestAServerIsBusyUntilItsLastTaskEnds);
+  AddTest(tests, "LspServerReadiness/AServerThatAsksForTheTextOfASaveGetsIt",
+          TestAServerThatAsksForTheTextOfASaveGetsIt);
   AddTest(tests, "LspServerReadiness/AnEagerServerStaysOffWithTheMasterSwitch",
           TestAnEagerServerStaysOffWithTheMasterSwitch);
 }

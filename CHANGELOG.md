@@ -19,6 +19,8 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- Language servers that ask for the text of a saved file receive it.
+
 - A language server that runs several tasks at once is shown as ready only when
   the last one has ended.
 

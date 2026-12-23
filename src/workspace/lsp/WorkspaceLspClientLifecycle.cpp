@@ -260,6 +260,7 @@ void LspClient::Impl::ApplyServerCapabilities(const util::JsonValue& server_caps
     sync_kind = sync["change"].AsInt(1);
   }
   supports_incremental_sync.store(sync_kind == 2, std::memory_order_release);
+  saves_with_text.store(sync["save"]["includeText"].AsBool(false), std::memory_order_release);
 
   completion_triggers.Store(server_caps["completionProvider"]["triggerCharacters"]);
   signature_help_triggers.Store(server_caps["signatureHelpProvider"]["triggerCharacters"]);

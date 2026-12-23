@@ -172,6 +172,7 @@ struct LspClient::Impl : StdioJsonRpcClientTransport<LspClient::Impl> {
   };
   std::vector<RunningTask> running_tasks;
   std::atomic<bool> supports_incremental_sync{false};
+  std::atomic<bool> saves_with_text{false};
 
   void SetLastError(std::string message) {
     std::lock_guard lock(mutex);
@@ -228,6 +229,7 @@ struct LspClient::Impl : StdioJsonRpcClientTransport<LspClient::Impl> {
     readiness_snapshot = LspClient::ReadinessSnapshot{};
     running_tasks.clear();
     supports_incremental_sync.store(false, std::memory_order_release);
+    saves_with_text.store(false, std::memory_order_release);
   }
 
   static int ExtractIndexedCount(std::string_view text) {
