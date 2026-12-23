@@ -15,7 +15,6 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.WindowInsets
-import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import dev.pjimenez.microide.bridge.TerminalFrame
@@ -34,6 +33,7 @@ class TerminalView(
     private val onBell: () -> Unit,
 ) : View(context) {
     private val painter = TerminalPainter(typeface)
+    private val hardwareKeys = HardwareKeys()
     private val minTextSize = sp(8f)
     private val maxTextSize = sp(32f)
     private val handle = terminal.handle
@@ -276,27 +276,23 @@ class TerminalView(
             InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN or
             EditorInfo.IME_ACTION_NONE
-        return object : BaseInputConnection(this, false) {
-            override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
-                sendText(text.toString())
-                return true
-            }
-
-            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-                repeat(beforeLength) { TerminalNative.key(handle, KeyEvent.KEYCODE_DEL, 0, 0, 0) }
-                repeat(afterLength) { TerminalNative.key(handle, KeyEvent.KEYCODE_FORWARD_DEL, 0, 0, 0) }
-                pullFrame()
-                return true
-            }
-        }
+        return TerminalInputConnection(this)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        val plainMeta = event.metaState and (KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK or KeyEvent.META_META_MASK).inv()
-        if (TerminalNative.key(handle, keyCode, event.metaState, event.getUnicodeChar(plainMeta), event.getUnicodeChar(0))) {
-            pullFrame()
-            return true
+        if (KeyEvent.isModifierKey(keyCode)) {
+            return super.onKeyDown(keyCode, event)
         }
-        return super.onKeyDown(keyCode, event)
+        when (val action = hardwareKeys.press(event.metaState, event::getUnicodeChar)) {
+            KeyAction.AccentHeld -> Unit
+            is KeyAction.Text -> sendText(action.text)
+            is KeyAction.Press -> {
+                if (!TerminalNative.key(handle, keyCode, action.metaState, action.character, action.base)) {
+                    return super.onKeyDown(keyCode, event)
+                }
+                pullFrame()
+            }
+        }
+        return true
     }
 }
