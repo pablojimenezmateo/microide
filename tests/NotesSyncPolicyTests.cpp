@@ -6,6 +6,7 @@
 #include "project/NoteReminderFiles.h"
 #include "project/NotesSyncPolicy.h"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <random>
@@ -315,6 +316,33 @@ void TestARefusedSaveKeepsNoVersion() {
          "and keeps the text it replaced");
 }
 
+void TestAHistoryMoveOntoAnotherHistoryLosesNoVersion() {
+  TemporaryDirectory root;
+  Expect(notes::KeepVersion(root.path(), "plan.md", "mine", AtMinute(1)) &&
+             notes::KeepVersion(root.path(), "old.md", "theirs", AtMinute(1)),
+         "two notes have a version of the same instant");
+  Expect(notes::MoveHistory(root.path(), "plan.md", "old.md"), "one moves onto the other's name");
+  std::vector<std::string> texts;
+  for (const notes::NoteVersion& version : notes::ListVersions(root.path(), "old.md")) {
+    texts.push_back(ReadFile(version.file));
+  }
+  std::ranges::sort(texts);
+  Expect(texts == std::vector<std::string>{"mine", "theirs"}, "both versions are listed");
+  Expect(!std::filesystem::exists(notes::HistoryRoot(root.path()) / "plan.md"), "and nothing is left under the old name");
+}
+
+void TestAVersionThatCannotMoveStaysWhereItIs() {
+  TemporaryDirectory root;
+  Expect(notes::KeepVersion(root.path(), "Work/plan.md", "stuck", AtMinute(1)) &&
+             notes::KeepVersion(root.path(), "Work/ideas.md", "moves", AtMinute(1)),
+         "two notes of a folder have a version");
+  WriteFile(notes::HistoryRoot(root.path()) / "Archive" / "plan.md", "a file where the versions of plan would go");
+  Expect(!notes::MoveHistory(root.path(), "Work", "Archive"), "the move says that it is not complete");
+  Expect(notes::ListVersions(root.path(), "Archive/ideas.md").size() == 1, "what can move does");
+  const std::vector<notes::NoteVersion> stayed = notes::ListVersions(root.path(), "Work/plan.md");
+  Expect(stayed.size() == 1 && ReadFile(stayed.front().file) == "stuck", "and what cannot is not deleted");
+}
+
 }
 
 void RegisterNotesSyncPolicyTests(std::vector<TestCase>& tests) {
@@ -335,6 +363,9 @@ void RegisterNotesSyncPolicyTests(std::vector<TestCase>& tests) {
           TestASaveKeepsTheOldTextAtMostOncePerInterval);
   AddTest(tests, "NotesSyncPolicy/HistoryFollowsANoteOrFolderMove", TestHistoryFollowsANoteOrFolderMove);
   AddTest(tests, "NotesSyncPolicy/ARefusedSaveKeepsNoVersion", TestARefusedSaveKeepsNoVersion);
+  AddTest(tests, "NotesSyncPolicy/AHistoryMoveOntoAnotherHistoryLosesNoVersion",
+          TestAHistoryMoveOntoAnotherHistoryLosesNoVersion);
+  AddTest(tests, "NotesSyncPolicy/AVersionThatCannotMoveStaysWhereItIs", TestAVersionThatCannotMoveStaysWhereItIs);
   AddTest(tests, "NotesSyncPolicy/ARestoredCopyIsNamedAfterItsNote", TestARestoredCopyIsNamedAfterItsNote);
   AddTest(tests, "NotesSyncPolicy/AVersionOutsideTheHistoryNamesNoNote", TestAVersionOutsideTheHistoryNamesNoNote);
 }

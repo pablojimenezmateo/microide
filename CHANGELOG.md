@@ -24,6 +24,10 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **Renaming or moving a note loses none of its versions.** Where the new name had
+  versions of its own, one of two replaced in the same instant was deleted, and so
+  was a version that could not be moved.
+
 - A plugin hook can edit an open file other than the active one, as documented.
 
 - `ctx.editor.apply_edits` refuses a list with an unusable edit instead of

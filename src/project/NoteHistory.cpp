@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <ctime>
+#include <ranges>
 #include <system_error>
 
+#include "platform/FsOps.h"
 #include "project/NotesLibrary.h"
 #include "project/remote/RemoteManifest.h"
 #include "util/Parse.h"
@@ -35,6 +37,44 @@ std::int64_t NewestVersion(const std::filesystem::path& folder) {
   return newest;
 }
 
+std::filesystem::path VersionFile(const std::filesystem::path& folder, std::int64_t replaced_ns) {
+  return folder / (std::to_string(replaced_ns) + std::string(kVersionExtension));
+}
+
+bool MoveVersion(const std::filesystem::path& version, const std::filesystem::path& folder) {
+  std::error_code error;
+  std::filesystem::create_directories(folder, error);
+  std::optional<std::int64_t> ns = ReplacedAt(version);
+  if (error || !ns.has_value()) {
+    return false;
+  }
+  while (!platform::MovePathNoOverwrite(version, VersionFile(folder, *ns))) {
+    if (!std::filesystem::exists(VersionFile(folder, *ns), error)) {
+      return false;
+    }
+    ++*ns;
+  }
+  return true;
+}
+
+bool MergeHistory(const std::filesystem::path& source, const std::filesystem::path& target) {
+  std::vector<std::filesystem::path> versions;
+  std::vector<std::filesystem::path> folders{source};
+  std::error_code error;
+  for (std::filesystem::recursive_directory_iterator it(source, error), end; !error && it != end; it.increment(error)) {
+    std::error_code kind;
+    (it->is_directory(kind) ? folders : versions).push_back(it->path());
+  }
+  for (const std::filesystem::path& version : versions) {
+    (void)MoveVersion(version, target / version.parent_path().lexically_relative(source));
+  }
+  for (const std::filesystem::path& folder : folders | std::views::reverse) {
+    std::error_code still_holds_versions;
+    std::filesystem::remove(folder, still_holds_versions);
+  }
+  return !std::filesystem::exists(source, error) && !error;
+}
+
 }
 
 std::filesystem::path HistoryRoot(const std::filesystem::path& notes_root) {
@@ -54,7 +94,7 @@ bool KeepVersion(const std::filesystem::path& notes_root, std::string_view relat
   }
   std::int64_t ns = Nanoseconds(replaced);
   ns = std::max(ns, NewestVersion(folder) + 1);
-  return util::WriteTextFileAtomically(folder / (std::to_string(ns) + std::string(kVersionExtension)), text);
+  return util::WriteTextFileAtomically(VersionFile(folder, ns), text);
 }
 
 bool KeepVersionBeforeSave(const std::filesystem::path& notes_root, std::string_view relative, std::string_view saving,
@@ -107,25 +147,7 @@ bool MoveHistory(const std::filesystem::path& notes_root, std::string_view from,
   if (!error) {
     return true;
   }
-  error.clear();
-  std::vector<std::filesystem::path> versions;
-  for (std::filesystem::recursive_directory_iterator it(source, error), end; !error && it != end; it.increment(error)) {
-    if (it->is_regular_file(error)) {
-      versions.push_back(it->path());
-    }
-  }
-  bool all = !error;
-  for (const std::filesystem::path& version : versions) {
-    const std::filesystem::path moved = target / version.lexically_relative(source);
-    std::error_code step;
-    std::filesystem::create_directories(moved.parent_path(), step);
-    if (!step && !std::filesystem::exists(moved, step)) {
-      std::filesystem::rename(version, moved, step);
-    }
-    all = all && !step;
-  }
-  std::filesystem::remove_all(source, error);
-  return all && !error;
+  return MergeHistory(source, target);
 }
 
 std::vector<NoteVersion> ListVersions(const std::filesystem::path& notes_root, std::string_view relative) {
