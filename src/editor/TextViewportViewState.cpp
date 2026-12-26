@@ -452,9 +452,7 @@ void TextViewport::MoveCursorTo(std::size_t line, std::size_t column, bool exten
   const std::size_t clamped_column = TextLayout::ClampTextColumn(
       document_->lines.LineView(clamped_line), std::min(column, line_length));
   PlacePrimaryCaret(clamped_line, clamped_column);
-  for (SecondaryCaret& caret : secondary_carets_) {
-    caret.preferred_column = PreferredColumnForCaret(caret.position);
-  }
+  AssignPreferredColumns(secondary_carets_);
   MergeOverlappingCaretRanges();
   EnsureCursorVisible();
 }
