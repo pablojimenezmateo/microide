@@ -57,7 +57,7 @@ bool WorkspaceShell::HandleMouseMotion(const SDL_Event& event) {
     const float x = static_cast<float>(event.motion.x);
     const float y = static_cast<float>(event.motion.y);
     const NotificationsViewModel toasts =
-        RenderViewModelBuilder(context_).BuildNotifications(notification_service_, layout.status_bar, text_renderer_);
+        RenderViewModelBuilder(context_).BuildNotifications(notification_service_, layout.full, layout.status_bar, text_renderer_);
     const std::optional<NotificationHit> hit = NotificationHitAt(toasts, x, y);
     const bool changed = notification_service_.SetHovered(
         hit.has_value() ? std::optional<std::size_t>(hit->index) : std::nullopt,

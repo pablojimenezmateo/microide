@@ -270,7 +270,7 @@ std::optional<WorkspaceShell::CursorKind> WorkspaceShell::CursorKindOverModalsAn
     float x, float y, const WorkspaceLayout& layout) const {
   if (!notification_service_.Empty() &&
       NotificationHitAt(RenderViewModelBuilder(context_).BuildNotifications(
-                            notification_service_, layout.status_bar, text_renderer_),
+                            notification_service_, layout.full, layout.status_bar, text_renderer_),
                         x, y)
           .has_value()) {
     return CursorKind::Pointer;

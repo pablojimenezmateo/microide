@@ -59,7 +59,7 @@ bool WorkspaceShell::HandleMouseButtonDown(const SDL_Event& event) {
 
   if (event.button.button == SDL_BUTTON_LEFT && !notification_service_.Empty()) {
     const NotificationsViewModel toasts = RenderViewModelBuilder(context_).BuildNotifications(
-        notification_service_, layout.status_bar, text_renderer_);
+        notification_service_, layout.full, layout.status_bar, text_renderer_);
     if (const std::optional<NotificationHit> hit =
             NotificationHitAt(toasts, static_cast<float>(event.button.x),
                               static_cast<float>(event.button.y));

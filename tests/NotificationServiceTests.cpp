@@ -527,7 +527,8 @@ void TestToastActionsArePlainTextActions() {
   workspace::WorkspaceContext context;
   const auto frame = std::make_unique<workspace::PreparedFrameState>();
   frame->notification_toasts = workspace::RenderViewModelBuilder(context).BuildNotifications(
-      service, SDL_FRect{0.0f, static_cast<float>(kHeight) - 20.0f, static_cast<float>(kWidth), 20.0f}, text);
+      service, SDL_FRect{0.0f, 0.0f, static_cast<float>(kWidth), static_cast<float>(kHeight)},
+      SDL_FRect{0.0f, static_cast<float>(kHeight) - 20.0f, static_cast<float>(kWidth), 20.0f}, text);
   Expect(frame->notification_toasts.entries.size() == 1 && frame->notification_toasts.entries[0].buttons.size() == 3,
          "the toast lays out its three actions");
   workspace::PaintNotificationToasts(canvas.renderer(), *frame, theme, text);
@@ -553,6 +554,60 @@ void TestToastActionsArePlainTextActions() {
     Expect(any_pixel(button.rect, [](SDL_Color p) { return p.b > 160 && p.r == 0 && p.g == 0; }),
            "every toast action is a plain text action in the accent: " + std::string(button.label));
   }
+}
+
+void TestTheToastStackStaysInsideTheWindow() {
+  EnsureDummySdlVideoInitialized();
+  constexpr float kWidth = 712.0f;
+  constexpr float kHeight = 400.0f;
+  SoftwareCanvas canvas(static_cast<int>(kWidth), static_cast<int>(kHeight));
+  render::TextRenderer text;
+  text.EnsureInitialized(canvas.renderer(), 1.0f, 1.0f);
+  NotificationService service;
+  const std::string long_message =
+      "2 files on the host could not be read and are not in the mirror (qa-weird/long-line.txt: the host cannot "
+      "read it) and this goes on for long enough to wrap onto every line a toast may have";
+  for (std::size_t i = 0; i < NotificationService::MaxSticky(); ++i) {
+    Expect(service.Show(NotificationService::Request{.tone = NotificationService::Tone::Warning,
+                                                     .key = "sticky." + std::to_string(i),
+                                                     .message = long_message,
+                                                     .sticky = true,
+                                                     .actions = {NotificationService::Action{.label = "Retry"}}},
+                        0),
+           "a sticky toast posts");
+  }
+  for (std::size_t i = 0; i < NotificationService::MaxVisible(); ++i) {
+    Expect(service.Show(NotificationService::Tone::Info, long_message + " " + std::to_string(i), 0),
+           "a transient toast posts");
+  }
+  const std::size_t posted = service.Active().size();
+  Expect(posted == NotificationService::MaxSticky() + NotificationService::MaxVisible(), "every toast is active");
+  const SDL_FRect window{0.0f, 0.0f, kWidth, kHeight};
+  const SDL_FRect status_bar{0.0f, kHeight - 20.0f, kWidth, 20.0f};
+  const workspace::WorkspaceContext context;
+  const auto stack = [&] {
+    return workspace::RenderViewModelBuilder(context).BuildNotifications(service, window, status_bar, text);
+  };
+  const auto expect_inside = [&](const workspace::NotificationsViewModel& vm, const std::string& when) {
+    for (const workspace::NotificationEntryViewModel& entry : vm.entries) {
+      Expect(entry.layout.rect.y >= window.y && entry.layout.rect.y + entry.layout.rect.h <= status_bar.y,
+             when + ": toast " + std::to_string(entry.index) + " is inside the window, at y " +
+                 std::to_string(entry.layout.rect.y));
+    }
+  };
+  const workspace::NotificationsViewModel settled = stack();
+  expect_inside(settled, "unfocused");
+  Expect(!settled.entries.empty() && settled.entries.size() < posted && settled.entries[0].index == posted - 1,
+         "the newest toasts are the ones shown when not all fit: " + std::to_string(settled.entries.size()));
+  Expect(service.Focus(), "the newest toast takes the focus");
+  while (service.HandleFocusKey(NotificationService::FocusKey::Older).changed) {
+    const workspace::NotificationsViewModel vm = stack();
+    expect_inside(vm, "focus moving to older toasts");
+    Expect(std::any_of(vm.entries.begin(), vm.entries.end(),
+                       [](const workspace::NotificationEntryViewModel& entry) { return entry.focused; }),
+           "the focused toast is shown");
+  }
+  Expect(service.Active().front().focused, "the focus reached the oldest toast");
 }
 
 }
@@ -601,6 +656,7 @@ void RegisterNotificationServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotificationService/ToastWidthScalesWithWindow",
           TestNotificationToastWidthScalesWithWindow);
   AddTest(tests, "NotificationService/ToastActionsArePlainTextActions", TestToastActionsArePlainTextActions);
+  AddTest(tests, "NotificationService/TheToastStackStaysInsideTheWindow", TestTheToastStackStaysInsideTheWindow);
 }
 
 }

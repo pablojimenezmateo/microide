@@ -758,7 +758,7 @@
   static NotificationsViewModel NotificationsVm(WorkspaceShell& shell) {
     const WorkspaceLayout layout = CurrentLayout(shell);
     return RenderViewModelBuilder(shell.context_)
-        .BuildNotifications(shell.notification_service_, layout.status_bar, shell.text_renderer_);
+        .BuildNotifications(shell.notification_service_, layout.full, layout.status_bar, shell.text_renderer_);
   }
   static void ShowNotificationRequest(WorkspaceShell& shell, NotificationService::Request request,
                                       std::uint64_t now_ms = 0) {

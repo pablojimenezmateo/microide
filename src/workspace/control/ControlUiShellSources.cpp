@@ -973,7 +973,7 @@ void WorkspaceShell::ControlUiButtons(const WorkspaceLayout& layout, ControlUiEl
                           ComputeCompareSurfaceLayout(surface_rect, *compare_tab));
   }
   const NotificationsViewModel toasts =
-      RenderViewModelBuilder(context_).BuildNotifications(notification_service_, layout.status_bar, text_renderer_);
+      RenderViewModelBuilder(context_).BuildNotifications(notification_service_, layout.full, layout.status_bar, text_renderer_);
   for (const NotificationEntryViewModel& entry : toasts.entries) {
     AddControlUiElement(out, kNotification, std::to_string(entry.index), entry.layout.rect, std::string(entry.message));
     out.back().active = entry.focused;

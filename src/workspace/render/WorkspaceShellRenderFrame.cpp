@@ -2016,7 +2016,7 @@ void WorkspaceShell::ResolvePointerOccluder(FramePrepPass& pass) {
   frame_state_.pointer_occluder.reset();
   pass.toasts = notification_service_.Empty() ? NotificationsViewModel{}
                                               : RenderViewModelBuilder(context_).BuildNotifications(
-                                                    notification_service_, layout.status_bar, text_renderer_);
+                                                    notification_service_, layout.full, layout.status_bar, text_renderer_);
   const NotificationsViewModel& toasts = pass.toasts;
   std::optional<SDL_FRect> toast_under_pointer;
   if (last_mouse_position_valid_ && !context_.prompts.dirty_visible &&

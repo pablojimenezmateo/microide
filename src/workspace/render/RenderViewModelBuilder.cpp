@@ -1660,16 +1660,18 @@ HoverTargetsViewModel RenderViewModelBuilder::BuildHoverTargets(bool debug_hover
   };
 }
 
-NotificationsViewModel RenderViewModelBuilder::BuildNotifications(
-    const NotificationService& service,
-    const SDL_FRect& status_bar,
-    const render::TextRenderer& text_renderer) const {
+namespace {
+
+NotificationsViewModel StackNotificationsFrom(std::size_t newest_shown, const NotificationService& service,
+                                              const SDL_FRect& window, const SDL_FRect& status_bar,
+                                              const render::TextRenderer& text_renderer) {
   NotificationsViewModel vm;
   const auto& active = service.Active();
+  const float top = window.y + kNotificationToastMargin;
   const float line_height = text_renderer.LineHeight();
   const float budget = NotificationToastTextBudget(status_bar.w);
   float bottom = NotificationStackBottom(status_bar);
-  for (std::size_t stack_position = 0;
+  for (std::size_t stack_position = newest_shown;
        stack_position < active.size() && vm.entries.size() < vm.entries.capacity();
        ++stack_position) {
     const std::size_t index = active.size() - 1 - stack_position;
@@ -1721,6 +1723,9 @@ NotificationsViewModel RenderViewModelBuilder::BuildNotifications(
     }
     entry.layout = NotificationToastLayoutAt(status_bar, line_height, bottom, content_width,
                                              button_count > 0, entry.lines.size());
+    if (entry.layout.rect.y < top) {
+      break;
+    }
 
     float x = entry.layout.buttons.x + entry.layout.buttons.w - buttons_width;
     for (std::size_t i = 0; i < button_count; ++i) {
@@ -1739,6 +1744,28 @@ NotificationsViewModel RenderViewModelBuilder::BuildNotifications(
     vm.entries.push_back(entry);
   }
   return vm;
+}
+
+}
+
+NotificationsViewModel RenderViewModelBuilder::BuildNotifications(
+    const NotificationService& service,
+    const SDL_FRect& window,
+    const SDL_FRect& status_bar,
+    const render::TextRenderer& text_renderer) const {
+  NotificationsViewModel vm = StackNotificationsFrom(0, service, window, status_bar, text_renderer);
+  const auto& active = service.Active();
+  const auto focused =
+      std::find_if(active.begin(), active.end(), [](const NotificationService::Notification& n) { return n.focused; });
+  if (focused == active.end()) {
+    return vm;
+  }
+  const auto focused_index = static_cast<std::size_t>(focused - active.begin());
+  const bool shown =
+      std::any_of(vm.entries.begin(), vm.entries.end(),
+                  [focused_index](const NotificationEntryViewModel& entry) { return entry.index == focused_index; });
+  return shown ? vm
+               : StackNotificationsFrom(active.size() - 1 - focused_index, service, window, status_bar, text_renderer);
 }
 
 std::optional<NotificationHit> NotificationHitAt(const NotificationsViewModel& vm, float x,

@@ -837,6 +837,8 @@ GalleryCell ToastCell(std::string name, workspace::NotificationService::Request 
         const auto frame = std::make_unique<workspace::PreparedFrameState>();
         frame->notification_toasts = workspace::RenderViewModelBuilder(workspace_context)
                                          .BuildNotifications(service,
+                                                             SDL_FRect{cell.x + cell.w - kWindowWidth, 0.0f,
+                                                                       kWindowWidth, cell.y + cell.h},
                                                              SDL_FRect{cell.x + cell.w - kWindowWidth,
                                                                        cell.y + cell.h, kWindowWidth, 0.0f},
                                                              context.text);

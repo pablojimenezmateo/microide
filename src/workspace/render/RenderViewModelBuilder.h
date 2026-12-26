@@ -673,6 +673,7 @@ class RenderViewModelBuilder {
   StatusBarViewModel BuildStatusBar(const WorkspaceLayout& layout,
                                     const class StatusBarService& service) const;
   NotificationsViewModel BuildNotifications(const NotificationService& service,
+                                            const SDL_FRect& window,
                                             const SDL_FRect& status_bar,
                                             const render::TextRenderer& text_renderer) const;
   const editor::WelcomeViewModel& BuildWelcomeView(const WelcomeInputs& inputs) const;
