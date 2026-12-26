@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <deque>
+#include <ranges>
 #include <utility>
+#include <vector>
 
 #include "platform/ProcessLauncher.h"
 #include "terminal/TerminalHostScrollback.h"
@@ -112,6 +115,33 @@ void InsertHostRule(std::deque<TerminalLine>& lines, TerminalHostMode& host,
   ++cursor_row;
 }
 
+void TakeBackHostRows(std::deque<TerminalLine>& lines, TerminalHostHistory& history, std::uint64_t trim_total,
+                      std::uint64_t back) {
+  std::vector<TerminalLine> rules;
+  while (back > 0 && !lines.empty()) {
+    const std::uint64_t row = trim_total + lines.size() - 1;
+    if (!history.gaps.empty() && history.gaps.back().row == row) {
+      TerminalHostHistory::Gap& gap = history.gaps.back();
+      if (gap.count == 0) {
+        rules.push_back(std::move(lines.back()));
+      } else if (gap.count > back) {
+        gap.count -= back;
+        lines.back() = MakeStatusLine(GapText(gap), true);
+        break;
+      }
+      back -= gap.count;
+      history.gaps.pop_back();
+    } else {
+      --back;
+    }
+    lines.pop_back();
+  }
+  for (TerminalLine& rule : rules | std::views::reverse) {
+    history.AddGap(trim_total + lines.size(), 0);
+    lines.push_back(std::move(rule));
+  }
+}
+
 void ForgetHostRows(std::deque<TerminalLine>& lines, std::uint64_t& trim_total, TerminalHostMode& host,
                     std::uint64_t first_line) {
   lines.clear();
@@ -145,12 +175,35 @@ void EndHostOutage(std::deque<TerminalLine>& lines, TerminalHostMode& host, std:
   if (!host.outage.has_value()) {
     return;
   }
-  if (now - host.outage->lost_at >= host.detach_grace) {
+  const std::chrono::steady_clock::time_point ended = host.outage->link_back_at.value_or(now);
+  if (ended - host.outage->lost_at >= host.detach_grace) {
     const std::string label = host.channel != nullptr ? host.channel->host_label() : std::string();
     InsertHostRule(lines, host, trim_total, cursor_row,
-                   MakeStatusLine(OutageText(label, *host.outage, now - host.outage->last_heard), false));
+                   MakeStatusLine(OutageText(label, *host.outage, ended - host.outage->last_heard), false));
   }
   host.outage.reset();
+}
+
+void NoteLinkBack(TerminalHostMode& host, std::chrono::steady_clock::time_point now) {
+  if (!host.outage.has_value()) {
+    return;
+  }
+  if (now - host.outage->lost_at < host.detach_grace) {
+    host.outage.reset();
+    return;
+  }
+  host.outage->link_back_at = now;
+}
+
+void NoteLinkLost(TerminalHostMode& host, std::chrono::steady_clock::time_point now, std::string_view reason,
+                  std::optional<std::chrono::steady_clock::time_point> last_heard) {
+  host.link_down = true;
+  if (host.outage.has_value() && host.outage->link_back_at.has_value()) {
+    host.outage->link_back_at.reset();
+    return;
+  }
+  host.outage = TerminalHostOutage{
+      .lost_at = now, .last_heard = std::min(last_heard.value_or(now), now), .cause = std::string(reason)};
 }
 
 }
@@ -562,23 +615,7 @@ bool TerminalSession::ApplyHostFrame(TerminalHostFrame frame) {
         consistent = false;
       }
       if (frame.screen_top < frame.previous_top) {
-        std::uint64_t back = frame.previous_top - frame.screen_top;
-        while (back > 0 && !lines_.empty()) {
-          const std::uint64_t row = scrollback_trim_total_ + lines_.size() - 1;
-          if (!host_.history.gaps.empty() && host_.history.gaps.back().row == row) {
-            TerminalHostHistory::Gap& gap = host_.history.gaps.back();
-            if (gap.count > back) {
-              gap.count -= back;
-              lines_.back() = MakeStatusLine(GapText(gap), true);
-              break;
-            }
-            back -= gap.count;
-            host_.history.gaps.pop_back();
-          } else {
-            --back;
-          }
-          lines_.pop_back();
-        }
+        TakeBackHostRows(lines_, host_.history, scrollback_trim_total_, frame.previous_top - frame.screen_top);
       }
       std::uint64_t absolute = frame.previous_top;
       std::size_t next_line = 0;
@@ -634,7 +671,9 @@ bool TerminalSession::ApplyHostFrame(TerminalHostFrame frame) {
     }
     cursor_row_ = lines_.size() - host_.screen_lines + frame.cursor_row;
     cursor_column_ = frame.cursor_column;
-    EndHostOutage(lines_, host_, scrollback_trim_total_, cursor_row_, std::chrono::steady_clock::now());
+    if (consistent) {
+      EndHostOutage(lines_, host_, scrollback_trim_total_, cursor_row_, std::chrono::steady_clock::now());
+    }
     if (replaying) {
       host_.replay = TerminalHostReplay{.state = TerminalHostReplay::State::Applied,
                                         .before = replay_before,
@@ -711,9 +750,7 @@ void TerminalSession::HostEnded(HostEnd end, std::string_view reason,
     prediction_.WithdrawAndClear(PredictionViewLocked());
     switch (end) {
       case HostEnd::LinkLost:
-        host_.link_down = true;
-        host_.outage = TerminalHostOutage{
-            .lost_at = now, .last_heard = std::min(last_heard.value_or(now), now), .cause = std::string(reason)};
+        NoteLinkLost(host_, now, reason, last_heard);
         break;
       case HostEnd::OpenFailed:
         host_.link_down = true;
@@ -750,7 +787,7 @@ void TerminalSession::ReattachHost(std::shared_ptr<TerminalHostChannel> channel)
     host_.next_input_seq = 1;
     host_.replay = TerminalHostReplay{.state = TerminalHostReplay::State::Awaiting};
     running_ = host_.channel != nullptr;
-    EndHostOutage(lines_, host_, scrollback_trim_total_, cursor_row_, std::chrono::steady_clock::now());
+    NoteLinkBack(host_, std::chrono::steady_clock::now());
     host_.link_down = false;
     AdvanceSnapshotGenerationLocked();
   }

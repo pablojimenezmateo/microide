@@ -16,6 +16,7 @@
 
 #include "mobile/MobileBridge.h"
 #include "mobile/TerminalFrameLayout.h"
+#include "mobile/TerminalScreen.h"
 #include "mobile/Utf16.h"
 #include "util/StringUtil.h"
 
@@ -62,7 +63,6 @@ struct Model {
   std::map<std::int32_t, Row> rows;
   std::size_t frames = 0;
   std::size_t bells = 0;
-  std::chrono::steady_clock::time_point bell_frame_started{};
   std::size_t last_damaged = 0;
   std::string cursor_glyph;
 
@@ -73,6 +73,14 @@ struct Model {
 
   bool AnyRowContains(std::string_view needle) const {
     return std::ranges::any_of(rows, [&](const auto& entry) { return entry.second.Text().find(needle) != std::string::npos; });
+  }
+
+  std::string ScreenText() const {
+    std::string text;
+    for (std::int32_t row = 0; row < header[frame::kRows]; ++row) {
+      text += RowText(row) + "\n";
+    }
+    return text;
   }
 
   std::size_t RowsEqualTo(std::string_view text) const {
@@ -130,14 +138,10 @@ inline void Apply(MiTerminal* terminal, Model& model) {
 }
 
 inline bool FrameInto(MiTerminal* terminal, Model& model) {
-  const auto started = std::chrono::steady_clock::now();
   if (mi_terminal_frame(terminal) == 0) {
     return false;
   }
   Apply(terminal, model);
-  if (model.header[frame::kBell] != 0) {
-    model.bell_frame_started = started;
-  }
   return true;
 }
 
@@ -158,6 +162,39 @@ inline bool PumpUntil(MiTerminal* terminal, Model& model, const std::function<bo
   }
   return false;
 }
+
+class WatchedScreen {
+ public:
+  WatchedScreen(std::size_t rows, std::size_t columns) : screen(rows, columns) {}
+
+  void Frame(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now()) {
+    if (screen.Frame(now)) {
+      Apply(screen.ops().data(), reinterpret_cast<const unsigned short*>(screen.text().data()), model);
+    }
+  }
+
+  bool Reaches(const std::function<bool(const Model&)>& done,
+               const std::function<std::chrono::steady_clock::time_point()>& now = std::chrono::steady_clock::now,
+               std::chrono::milliseconds timeout = std::chrono::seconds(20)) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+      Frame(now());
+      if (done(model)) {
+        return true;
+      }
+      pollfd wake{.fd = screen.wake_fd(), .events = POLLIN, .revents = 0};
+      ::poll(&wake, 1, 50);
+    }
+    return false;
+  }
+
+  bool Shows(std::string_view text) {
+    return Reaches([&](const Model& shown) { return shown.ScreenText().find(text) != std::string::npos; });
+  }
+
+  mobile::TerminalScreen screen;
+  Model model;
+};
 
 struct Closer {
   void operator()(MiTerminal* terminal) const { mi_terminal_close(terminal); }
