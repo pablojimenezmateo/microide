@@ -419,19 +419,21 @@ void TestLinkDeathReconnectsAndTerminalsResume() {
 void TestAReconnectRequestDoesNotHideALinkThatDied() {
   FakeHost host;
   RemoteHostSession* live = nullptr;
-  std::atomic<int> ready_reports{0};
+  std::atomic<bool> first_ready_taken{false};
+  std::atomic<bool> first_link_failed{false};
   std::shared_ptr<remote::RemoteServerClient> first_client;
   RemoteHostSession session(host.Config(), [&](const RemoteHostSession::Status& status) {
-    if (status.state != State::Ready || ready_reports.fetch_add(1) != 0) {
+    if (status.state != State::Ready || first_ready_taken.exchange(true)) {
       return;
     }
     first_client = live->connection()->client();
     first_client->peer().Fail("simulated link death");
+    first_link_failed.store(true);
     live->Connect();
   });
   live = &session;
   session.Connect();
-  Expect(WaitUntil([&] { return ready_reports.load() >= 1; }, std::chrono::seconds(20)), "ready once");
+  Expect(WaitUntil([&] { return first_link_failed.load(); }, std::chrono::seconds(20)), "ready once");
   Expect(WaitUntil(
              [&] {
                const auto client = session.connection()->client();
