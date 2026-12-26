@@ -288,6 +288,25 @@ class Kill9OracleTests(unittest.TestCase):
                          ["the unsaved merge result for scheduler.cpp did not come back after a kill -9 "
                           "(another merge of the file holds another unsaved result)"])
 
+    def test_a_lone_merge_result_that_comes_back_changed_is_the_files_changed_buffer(self) -> None:
+        app = _RelaunchingApp()
+        path = "/p/b/scheduler.cpp"
+        app.docs[1] = [{"path": path, "dirty": True, "sha256": "result", "bytes": 669, "project": "/p/b",
+                        "title": "merge: scheduler.cpp", "surface": "merge"}]
+        relaunch = app.crash_and_relaunch
+
+        def restore(*args, **kwargs):
+            relaunch(*args, **kwargs)
+            app.docs[1] = [{"path": path, "dirty": True, "sha256": "other", "bytes": 70, "project": "/p/b",
+                            "title": "scheduler.cpp", "surface": "editor"}]
+        app.crash_and_relaunch = restore
+        oracle = monkey_oracles.DataOracle(app)
+        with mock.patch.object(monkey_oracles, "CRASH_SAFETY_QUIET_S", 0.0), \
+                mock.patch.object(monkey_oracles.time, "sleep", lambda _s: None):
+            found = [f[1] for f in oracle.kill9_and_check(random.Random(1), waited=True)]
+        self.assertEqual(found, ["the unsaved buffer scheduler.cpp came back after a kill -9 with different content "
+                                 "(669 -> 70 bytes)"])
+
     def test_a_result_on_the_file_is_not_the_result_beside_the_files_buffer(self) -> None:
         # The file's buffer came back holding the result's text: the result is
         # not back beside it, whatever the path's buffer says.
