@@ -495,6 +495,39 @@ void TestPendingRequestsAreAnsweredOnClose() {
          "nothing can be sent afterwards");
 }
 
+void TestADisconnectSendsWhatWasQueuedFirst() {
+  Pair pair;
+  std::atomic<bool> last_heard{false};
+  std::atomic<bool> host_closed{false};
+  remote::RemotePeer host;
+  host.OnNotification("last", [&](std::uint64_t, const util::JsonValue&) { last_heard = true; });
+  host.OnClosed([&](std::string_view) { host_closed = true; });
+  {
+    remote::RemotePeer client;
+    Expect(client.Start(pair.a, pair.a,
+                        {.teardown = {.stall = std::chrono::minutes(10), .total = std::chrono::minutes(10)}}),
+           "start");
+    const util::JsonValue filler(std::string(32 * 1024, '#'));
+    constexpr int kMoreThanTheSocketHolds = 256;
+    for (int i = 0; i < kMoreThanTheSocketHolds; ++i) {
+      client.Notify("filler", filler);
+    }
+    client.Notify("last", util::JsonValue(nullptr));
+    Expect(client.unwritten() > 0, "the host reads nothing yet, so part of the queue is still unsent");
+    std::atomic<bool> leaving{false};
+    std::thread user([&] {
+      leaving = true;
+      client.FailAfterFlush(remote::kUserDisconnectReason);
+    });
+    Expect(WaitUntil([&] { return leaving.load(); }), "the user disconnects");
+    Expect(host.Start(pair.b, pair.b, {}), "the host starts reading");
+    user.join();
+    Expect(client.closed(), "the client is disconnected");
+  }
+  Expect(WaitUntil([&] { return host_closed.load(); }), "the host sees the client go");
+  Expect(last_heard.load(), "and heard what the client had queued before the disconnect");
+}
+
 void TestARequestTheCloseTookIsCompletedOnce() {
   Pair pair;
   remote::RemotePeer client;
@@ -572,6 +605,7 @@ void RegisterRemotePeerTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemotePeer/ReleaseOrderingIsNumericAndRefusesTheUnparseable",
           TestReleaseOrderingIsNumericAndRefusesTheUnparseable);
   AddTest(tests, "RemotePeer/RequestsAndErrorsRoundTrip", TestRequestsAndErrorsRoundTrip);
+  AddTest(tests, "RemotePeer/ADisconnectSendsWhatWasQueuedFirst", TestADisconnectSendsWhatWasQueuedFirst);
   AddTest(tests, "RemotePeer/ARequestTheCloseTookIsCompletedOnce", TestARequestTheCloseTookIsCompletedOnce);
   AddTest(tests, "RemotePeer/MalformedBodyIsRejectedAndTheConnectionContinues",
           TestMalformedBodyIsRejectedAndTheConnectionContinues);

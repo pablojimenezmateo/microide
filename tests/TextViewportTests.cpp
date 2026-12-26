@@ -3102,6 +3102,23 @@ void TestAnUndoneCaretKeepsItsColumnAfterTheTabSizeChanged() {
          "Down keeps the caret's column, not " + std::to_string(viewport.cursor_column()));
 }
 
+void TestAPlacedCaretLeavesTheRowSideOfTheOthers() {
+  TextViewport viewport;
+  viewport.LoadContent(std::string(60, 'a') + "\n" + std::string(60, 'b') + "\n", "/tmp/row-side.txt");
+  viewport.SetViewportSize(20, 20);
+  viewport.SetSoftWrap(true);
+  viewport.MoveCursorTo(0, 0);
+  viewport.MoveCursorLineEnd();
+  const std::size_t row_end = viewport.cursor_column();
+  viewport.AddCaretAtVisualHit(3, 0);
+  viewport.MoveCursorTo(1, 5);
+  viewport.MoveCursorVertical(1);
+  const auto others = viewport.secondary_carets();
+  Expect(others.size() == 1 && others.front() == microide::editor::TextPosition{0, row_end * 2},
+         "the caret at the end of its row goes to the end of the next one, not to column " +
+             std::to_string(others.empty() ? 0 : others.front().column));
+}
+
 void TestTextViewportSoftWrapHangingIndentAlignsContinuationRows() {
   TextViewport viewport;
   viewport.LoadContent("    aaaa bbbb cccc dddd eeee\n",
@@ -7194,6 +7211,7 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestAnUndoneCaretKeepsItsColumnAfterWrapWasTurnedOff);
   AddTest(tests, "TextViewport/AnUndoneCaretKeepsItsColumnAfterTheTabSizeChanged",
           TestAnUndoneCaretKeepsItsColumnAfterTheTabSizeChanged);
+  AddTest(tests, "TextViewport/APlacedCaretLeavesTheRowSideOfTheOthers", TestAPlacedCaretLeavesTheRowSideOfTheOthers);
   AddTest(tests, "TextViewport/SoftWrapHangingIndentAlignsContinuationRows",
           TestTextViewportSoftWrapHangingIndentAlignsContinuationRows);
   AddTest(tests, "TextViewport/SoftWrapRowsReuseTheVisibleLineCache",

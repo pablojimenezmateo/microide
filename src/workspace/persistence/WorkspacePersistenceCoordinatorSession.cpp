@@ -87,6 +87,7 @@ void WriteViewState(const DeferredTabHandle& view, PersistedEditorTabState& out)
   out.scroll_line = view.scroll_line;
   out.horizontal_scroll = view.horizontal_scroll;
   out.collapsed_fold_openers = view.collapsed_fold_openers;
+  out.scroll_counts_folds = view.scroll_counts_folds;
 }
 
 }

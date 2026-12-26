@@ -562,7 +562,34 @@ std::optional<AppliedEdit> TextViewportUndoHistory::BuildAppliedEdit(const Entry
   if (before_lines.empty() || after_lines.empty()) {
     return std::nullopt;
   }
+  return AppliedEditForLines(entry.start_line, before_lines, after_lines);
+}
 
+std::vector<AppliedLineMove> TextViewportUndoHistory::BuildAppliedLineMoves(const Entry& entry, bool forward) {
+  std::vector<AppliedLineMove> moves;
+  if (entry.is_inline) {
+    return moves;
+  }
+  entry.ForEachPartInApplyOrder(forward, [&moves](std::size_t start, const LineBlob& removed, const LineBlob& inserted) {
+    if (removed.size() == inserted.size()) {
+      return;
+    }
+    if (removed.empty()) {
+      moves.push_back({.first_line = start,
+                       .last_line = start,
+                       .new_last_line = start + inserted.size(),
+                       .pushes_first_line_down = true});
+    } else if (inserted.empty()) {
+      moves.push_back({.first_line = start, .last_line = start + removed.size(), .new_last_line = start});
+    } else {
+      moves.push_back(LineMoveOf(AppliedEditForLines(start, removed, inserted)));
+    }
+  });
+  return moves;
+}
+
+AppliedEdit TextViewportUndoHistory::AppliedEditForLines(std::size_t start_line, const LineBlob& before_lines,
+                                                         const LineBlob& after_lines) {
   const std::string_view before_first = before_lines.front();
   const std::string_view after_first = after_lines.front();
   const std::size_t common_prefix = SharedPrefixOfWholeCharacters(before_first, after_first);
@@ -600,12 +627,12 @@ std::optional<AppliedEdit> TextViewportUndoHistory::BuildAppliedEdit(const Entry
           SelectionRange{
               .start =
                   TextPosition{
-                      .line = entry.start_line,
+                      .line = start_line,
                       .column = common_prefix,
                   },
               .end =
                   TextPosition{
-                      .line = entry.start_line + before_lines.size() - 1,
+                      .line = start_line + before_lines.size() - 1,
                       .column = end_column,
                   },
           },

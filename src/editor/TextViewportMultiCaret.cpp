@@ -144,6 +144,24 @@ bool TextViewport::ApplyMultiCaretDeleteForward(bool record_undo) {
   return ApplyMultiCaretEdit(MultiCaretEditKind::DeleteForward, "", record_undo);
 }
 
+void TextViewport::SetLastAppliedEditFromSites(const HistoryEntry& aggregate, std::size_t edited_sites,
+                                               std::span<const detail::MultiCaretRemapSite> sites_bottom_last,
+                                               std::uint64_t base_revision) {
+  if (!aggregate.is_multi_range() && edited_sites <= 1) {
+    SetLastAppliedEditFromEntry(aggregate, true, base_revision);
+    return;
+  }
+  ClearLastAppliedEdit();
+  for (std::size_t i = sites_bottom_last.size(); i-- > 0;) {
+    const detail::MultiCaretRemapSite& site = sites_bottom_last[i];
+    const AppliedLineMove move = LineMoveOfReplacing(site.removed, site.shape.inserted_newlines);
+    if (site.has_edit && !move.MovesNoLine()) {
+      last_applied_line_moves_.push_back(move);
+    }
+  }
+  last_applied_edit_revision_ = document_->content_revision;
+}
+
 bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view insert_text,
                                        bool record_undo,
                                        const std::vector<std::string>* per_caret_insert) {
@@ -447,11 +465,7 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
   for (const std::optional<PlannedCaretEdit>& plan : planned) {
     if (plan.has_value()) ++edited_region_count;
   }
-  if (!aggregate_entry.is_multi_range() && edited_region_count <= 1) {
-    SetLastAppliedEditFromEntry(aggregate_entry, true, edit_base_revision);
-  } else {
-    ClearLastAppliedEdit();
-  }
+  SetLastAppliedEditFromSites(aggregate_entry, edited_region_count, sites, edit_base_revision);
   if (record_undo) {
     PushHistoryEntry(std::move(aggregate_entry),
                      MultiCaretCoalesceHint(kind, insert_text));

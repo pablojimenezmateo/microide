@@ -457,8 +457,7 @@ void TestWorkspaceShellEditorBlameTracksStickyScrollYOffset() {
   WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 220);
   const std::size_t target_line = 88;
   WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(target_line, 0);
-  (void)WorkspaceShellTestAccess::ActiveEditorRenderMetrics(shell);
-  WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(target_line, 0);
+  WorkspaceShellTestAccess::ActiveEditor(shell).SetScrollLine(target_line - 2);
 
   const auto overlay = WaitForActiveEditorBlameOverlay(shell);
   Expect(overlay.has_value() && !overlay->lines.empty(),

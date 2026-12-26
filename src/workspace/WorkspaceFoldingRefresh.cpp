@@ -93,7 +93,8 @@ void CollapseRestoredFolds(TabEntry::EditorTabState& tab, editor::TextViewport& 
   }
   editor::FoldingModel& model = *tab.folding_model;
   model.ResolveAllFolds(viewport.lines(), &viewport);
-  const bool scroll_untouched = viewport.scroll_line() == tab.restore.scroll_line;
+  const bool scroll_counts_folds =
+      tab.restore.scroll_counts_folds && viewport.scroll_line() == tab.restore.scroll_line;
   for (const std::size_t opener : openers) {
     if (model.FoldStartingAt(opener).has_value()) {
       (void)model.Collapse(opener);
@@ -102,9 +103,11 @@ void CollapseRestoredFolds(TabEntry::EditorTabState& tab, editor::TextViewport& 
   openers.clear();
   tab.fold_reveal_last_caret = editor::TextPosition{viewport.cursor_line(), viewport.cursor_column()};
   tab.fold_reveal_last_secondary_count = viewport.secondary_caret_positions().size();
-  viewport.SetFoldingModel(model.HasFolds() ? &model : nullptr);
-  if (scroll_untouched) {
-    viewport.SetScrollLine(tab.restore.scroll_line);
+  const editor::FoldingModel* folds = model.HasFolds() ? &model : nullptr;
+  if (scroll_counts_folds) {
+    viewport.SetFoldingModel(folds);
+  } else {
+    viewport.SetFoldingModelKeepingTopLine(folds);
   }
 }
 

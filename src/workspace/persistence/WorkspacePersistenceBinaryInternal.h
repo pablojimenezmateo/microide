@@ -191,6 +191,7 @@ enum class EditorTabTag : std::uint16_t {
   UntitledNumber = 37,
   MergeConflictSpan = 38,
   CompareReviewKind = 39,
+  ScrollWithFoldsOpen = 40,
 };
 
 enum class WorkspaceSessionTag : std::uint16_t {
@@ -472,6 +473,10 @@ bool ReadStringRecord(EnumTag expected_tag,
                     [&](PrimitiveWriter& w) { return w.WriteU32(tab.untitled_number); }, out)) {
     return false;
   }
+  if (!tab.scroll_counts_folds &&
+      !AppendRecord(EditorTabTag::ScrollWithFoldsOpen, [](PrimitiveWriter& w) { return w.WriteBool(true); }, out)) {
+    return false;
+  }
   for (const std::size_t opener : tab.collapsed_fold_openers) {
     if (!AppendRecord(EditorTabTag::CollapsedFold,
                       [&](PrimitiveWriter& w) { return WriteSize(w, opener); }, out)) {
@@ -512,6 +517,28 @@ inline constexpr std::size_t kMaxSessionTabsPerGroup = 4096;
 inline constexpr std::uint32_t kMaxSessionUntitledNumber = 1'000'000;
 inline constexpr std::size_t kMaxSessionCollapsedFolds = kMaxPersistedCollapsedFolds;
 inline constexpr std::size_t kMaxSessionClosedEditors = kMaxPersistedClosedEditors;
+
+bool ReadDiskBaselineContent(PrimitiveReader& reader, PersistedEditorTabState* tab) {
+  std::uint64_t hash = 0;
+  std::uint64_t probe = 0;
+  if (!reader.ReadU64(&hash) || !reader.ReadU64(&probe) || reader.remaining() != 0) {
+    return false;
+  }
+  if (tab->disk_baseline.has_value()) {
+    tab->disk_baseline->content_hash = hash;
+    tab->disk_baseline->hash_probe = probe;
+  }
+  return true;
+}
+
+bool ReadScrollWithFoldsOpen(PrimitiveReader& reader, PersistedEditorTabState* tab) {
+  bool folds_open = false;
+  if (!reader.ReadBool(&folds_open) || reader.remaining() != 0) {
+    return false;
+  }
+  tab->scroll_counts_folds = !folds_open;
+  return true;
+}
 
 [[maybe_unused]] bool DecodeEditorTab(std::span<const std::byte> input, PersistedEditorTabState* tab) {
   if (tab == nullptr) {
@@ -556,18 +583,10 @@ inline constexpr std::size_t kMaxSessionClosedEditors = kMaxPersistedClosedEdito
             tab->disk_baseline = baseline;
             return true;
           }
-          case EditorTabTag::DiskBaselineContent: {
-            std::uint64_t hash = 0;
-            std::uint64_t probe = 0;
-            if (!reader.ReadU64(&hash) || !reader.ReadU64(&probe) || reader.remaining() != 0) {
-              return false;
-            }
-            if (tab->disk_baseline.has_value()) {
-              tab->disk_baseline->content_hash = hash;
-              tab->disk_baseline->hash_probe = probe;
-            }
-            return true;
-          }
+          case EditorTabTag::DiskBaselineContent:
+            return ReadDiskBaselineContent(reader, tab);
+          case EditorTabTag::ScrollWithFoldsOpen:
+            return ReadScrollWithFoldsOpen(reader, tab);
           case EditorTabTag::CollapsedFold: {
             std::size_t opener = 0;
             if (!ReadSize(reader, &opener) || reader.remaining() != 0) {

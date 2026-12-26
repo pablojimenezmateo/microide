@@ -647,7 +647,7 @@ std::shared_ptr<RemoteServerClient> RemoteHostSession::StartServer(bool* not_ins
                                           .settings = {.backfill_inflight_bytes =
                                                            config_.backfill_inflight_bytes,
                                                        .max_manifest_files = config_.max_manifest_files}},
-                             error, config_.heartbeat)) {
+                             error, config_.heartbeat, config_.teardown)) {
     return client;
   }
   *incompatible = client->incompatible();
@@ -924,7 +924,7 @@ void RemoteHostSession::Run() {
         const auto client = connection_->client();
         connection_->Replace(nullptr);
         if (client != nullptr) {
-          client->peer().Fail(kUserDisconnectReason);
+          client->peer().FailAfterFlush(kUserDisconnectReason);
         }
         std::string reason;
         {

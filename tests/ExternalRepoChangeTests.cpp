@@ -102,6 +102,100 @@ void TestWorkspaceShellAReloadKeepsTheCaretOnItsText() {
                                            std::to_string(reloaded.scroll_line()));
 }
 
+void TestWorkspaceShellAReloadLeavesAFoldableViewScrolledAwayFromItsCaret() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file_path = root / "funcs.cpp";
+  std::string text;
+  for (int function = 0; function < 60; ++function) {
+    text += "int f" + std::to_string(function) + "() {\n  return 1;\n}\n";
+  }
+  WriteFile(file_path, text);
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::RegisterLifecycleWakeEvents(shell);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  WorkspaceShellTestAccess::OpenSingleEditorTab(shell, file_path);
+  (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
+  Expect(WorkspaceShellTestAccess::EnsureActiveFoldingModelFresh(shell) != nullptr, "the file has folds");
+  editor::TextViewport& view = WorkspaceShellTestAccess::ActiveEditor(shell);
+  view.SetViewportSize(20, 80);
+  view.ApplyRestoredViewState(2, 0, 100, 0);
+  Expect(view.scroll_line() == 100, "the view is scrolled away from its caret");
+
+  WriteFile(file_path, text + "int last() {\n  return 2;\n}\n");
+  Expect(WaitForProjectReload(shell, std::chrono::seconds(1)), "the change reloads the clean buffer");
+  Expect(WorkspaceShellTestAccess::EnsureActiveFoldingModelFresh(shell) != nullptr, "the new text has folds");
+  const std::size_t top = WorkspaceShellTestAccess::ActiveEditor(shell).scroll_line();
+  Expect(top == 100, "the view stays on row 100 once the folds are back, not " + std::to_string(top));
+}
+
+std::string TopLineText(WorkspaceShell& shell) {
+  const editor::TextViewport& view = WorkspaceShellTestAccess::ActiveEditor(shell);
+  return std::string(view.lines().LineView(view.VisualRowLineIndex(view.scroll_line())));
+}
+
+void TestWorkspaceShellAReloadKeepsTheTopLineOfAWrappedView() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file_path = root / "notes.txt";
+  std::string text;
+  for (int line = 0; line < 40; ++line) {
+    text += "line" + std::to_string(line) + std::string(300, 'x') + "\n";
+  }
+  WriteFile(file_path, text);
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::RegisterLifecycleWakeEvents(shell);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  Expect(WorkspaceShellTestAccess::SetSettingValue(shell, "editor.wrap", "word"), "soft wrap is on");
+  WorkspaceShellTestAccess::OpenSingleEditorTab(shell, file_path);
+  (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
+  editor::TextViewport& view = WorkspaceShellTestAccess::ActiveEditor(shell);
+  view.SetViewportSize(20, 80);
+  const std::size_t top_row = view.VisualRowForLine(30);
+  Expect(top_row > 60, "the lines wrap");
+  view.ApplyRestoredViewState(0, 0, top_row, 0);
+
+  WriteFile(file_path, "added\n" + text);
+  Expect(WaitForProjectReload(shell, std::chrono::seconds(1)), "the change reloads the clean buffer");
+  const std::string top = TopLineText(shell).substr(0, 6);
+  Expect(top == "line30", "the view's top stays on line30, not on " + top);
+}
+
+void TestWorkspaceShellAReloadKeepsTheTopLineUnderCollapsedFolds() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path file_path = root / "funcs.cpp";
+  const auto functions = [](int first, int last) {
+    std::string text;
+    for (int function = first; function < last; ++function) {
+      text += "int f" + std::to_string(function) + "() {\n  return 1;\n}\n";
+    }
+    return text;
+  };
+  WriteFile(file_path, functions(0, 60));
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::RegisterLifecycleWakeEvents(shell);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  WorkspaceShellTestAccess::OpenSingleEditorTab(shell, file_path);
+  (void)WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
+  editor::FoldingModel* folds = WorkspaceShellTestAccess::EnsureActiveFoldingModelFresh(shell);
+  Expect(folds != nullptr && folds->Collapse(0) && folds->Collapse(3) && folds->Collapse(6), "three folds collapse");
+  editor::TextViewport& view = WorkspaceShellTestAccess::ActiveEditor(shell);
+  view.SetViewportSize(20, 80);
+  view.ApplyRestoredViewState(0, 0, view.VisualRowForLine(105), 0);
+  Expect(TopLineText(shell) == "int f35() {", "the view's top is f35");
+
+  WriteFile(file_path, functions(0, 34) + functions(100, 105) + functions(34, 60));
+  Expect(WaitForProjectReload(shell, std::chrono::seconds(1)), "the change reloads the clean buffer");
+  folds = WorkspaceShellTestAccess::EnsureActiveFoldingModelFresh(shell);
+  Expect(folds != nullptr && folds->IsCollapsedAtOpener(6), "the folds stay collapsed");
+  const std::string top = TopLineText(shell);
+  Expect(top == "int f35() {", "the view's top stays on f35, not on " + top);
+}
+
 void TestWorkspaceShellAReloadCarriesBreakpointsAndFoldsWithTheirText() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -1737,6 +1831,12 @@ void RegisterExternalRepoChangeTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ExternalRepoChange/ReloadsCleanBuffer",
           TestWorkspaceShellExternalChangeReloadsCleanBuffer);
   AddTest(tests, "ExternalRepoChange/AReloadKeepsTheCaretOnItsText", TestWorkspaceShellAReloadKeepsTheCaretOnItsText);
+  AddTest(tests, "ExternalRepoChange/AReloadLeavesAFoldableViewScrolledAwayFromItsCaret",
+          TestWorkspaceShellAReloadLeavesAFoldableViewScrolledAwayFromItsCaret);
+  AddTest(tests, "ExternalRepoChange/AReloadKeepsTheTopLineOfAWrappedView",
+          TestWorkspaceShellAReloadKeepsTheTopLineOfAWrappedView);
+  AddTest(tests, "ExternalRepoChange/AReloadKeepsTheTopLineUnderCollapsedFolds",
+          TestWorkspaceShellAReloadKeepsTheTopLineUnderCollapsedFolds);
   AddTest(tests, "ExternalRepoChange/AReloadCarriesBreakpointsAndFoldsWithTheirText",
           TestWorkspaceShellAReloadCarriesBreakpointsAndFoldsWithTheirText);
   AddTest(tests, "ExternalRepoChange/ReloadsAnOpenFileTheProjectDoesNotTrack",

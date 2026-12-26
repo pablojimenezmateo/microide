@@ -119,6 +119,7 @@ class TextViewportUndoHistory {
 
   static void ApplyEntryToBuffer(TextBuffer& lines, const Entry& entry, bool forward);
   static std::optional<AppliedEdit> BuildAppliedEdit(const Entry& entry, bool forward);
+  static std::vector<AppliedLineMove> BuildAppliedLineMoves(const Entry& entry, bool forward);
   static std::optional<AppliedEditLineSpan> BuildAppliedEditLineSpan(const Entry& entry,
                                                                      bool forward);
   static Entry BuildEntryForDocumentChange(LineBlob before_lines,
@@ -132,6 +133,8 @@ class TextViewportUndoHistory {
     std::vector<Entry> disjoint_entries;
   };
 
+  static AppliedEdit AppliedEditForLines(std::size_t start_line, const LineBlob& before_lines,
+                                         const LineBlob& after_lines);
   static bool CanMergeGroupEntry(const Entry& aggregate, const Entry& next);
   static Entry MergeGroupEntry(Entry aggregate, const Entry& next);
   static bool CanMergeInlineEntry(const Entry& aggregate, const Entry& next);

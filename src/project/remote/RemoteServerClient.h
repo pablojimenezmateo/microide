@@ -23,6 +23,12 @@
 
 namespace microide::project::remote {
 
+struct ClientTeardownLimits {
+  RemotePeer::TeardownLimits flush;
+  std::chrono::milliseconds command_grace{1000};
+  std::chrono::milliseconds command_kill{2000};
+};
+
 class RemoteServerClient {
  public:
   struct ProcessEvents {
@@ -48,9 +54,10 @@ class RemoteServerClient {
   RemoteServerClient& operator=(const RemoteServerClient&) = delete;
 
   bool ConnectCommand(const std::vector<std::string>& argv, const HelloRequest& hello,
-                      std::string* error, LinkHeartbeat::Config heartbeat = {});
+                      std::string* error, LinkHeartbeat::Config heartbeat = {},
+                      ClientTeardownLimits teardown = {});
   bool ConnectFds(int read_fd, int write_fd, const HelloRequest& hello, std::string* error,
-                  RemotePeer::TeardownLimits teardown = {});
+                  RemotePeer::TeardownLimits teardown = {}, LinkHeartbeat::Config heartbeat = {});
 
   bool connected() const { return connected_ && !peer_.closed(); }
   bool incompatible() const { return incompatible_; }
@@ -147,6 +154,7 @@ class RemoteServerClient {
   void DeliverTerminalFrame(std::uint64_t handle, std::string bytes);
 
   platform::AsyncSubprocess command_;
+  ClientTeardownLimits teardown_;
   int command_stderr_fd_ = -1;
   void AppendCommandStderr(std::string* error);
   RemotePeer peer_;

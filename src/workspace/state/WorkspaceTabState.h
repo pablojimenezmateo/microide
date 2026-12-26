@@ -326,6 +326,7 @@ struct DeferredTabHandle {
   std::size_t horizontal_scroll = 0;
   std::optional<editor::SelectionRange> selection;
   std::vector<std::size_t> collapsed_fold_openers;
+  bool scroll_counts_folds = true;
 
   void ApplyViewStateTo(editor::TextViewport& view) const {
     view.ApplyRestoredViewState(cursor_line, cursor_column, scroll_line, horizontal_scroll,
@@ -435,6 +436,7 @@ inline std::optional<DeferredTabHandle> EditorTabViewState(const TabEntry& tab) 
   };
   if (!editor.restore.collapsed_fold_openers.empty()) {
     handle.collapsed_fold_openers = editor.restore.collapsed_fold_openers;
+    handle.scroll_counts_folds = editor.restore.scroll_counts_folds;
   } else if (editor.folding_model != nullptr) {
     for (const editor::FoldRange& range : editor.folding_model->collapsed_ranges()) {
       handle.collapsed_fold_openers.push_back(range.opener_line);

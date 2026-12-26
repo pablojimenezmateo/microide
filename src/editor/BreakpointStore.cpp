@@ -352,31 +352,23 @@ void BreakpointStore::ForgetSession(int session_id) {
 
 bool BreakpointStore::ShiftForAppliedEdit(const std::filesystem::path& path,
                                           const AppliedEdit& edit) {
+  return ShiftForLineMove(path, LineMoveOf(edit));
+}
+
+bool BreakpointStore::ShiftForLineMove(const std::filesystem::path& path, const AppliedLineMove& move) {
   std::string key_scratch;
   const auto entry_it = by_path_.find(PathKeyView(path, key_scratch));
-  if (entry_it == by_path_.end() || entry_it->second.breakpoints.empty()) {
+  if (entry_it == by_path_.end() || entry_it->second.breakpoints.empty() || move.MovesNoLine()) {
     return false;
   }
-  TextPosition before_start = edit.range_before.start;
-  TextPosition before_end = edit.range_before.end;
-  if (before_end.line < before_start.line ||
-      (before_end.line == before_start.line && before_end.column < before_start.column)) {
-    std::swap(before_start, before_end);
-  }
-  const std::size_t s = before_start.line;
-  const std::size_t e = before_end.line;
-  const std::size_t newline_count = static_cast<std::size_t>(
-      std::count(edit.replacement_text.begin(), edit.replacement_text.end(), '\n'));
-  const std::size_t new_end_line = s + newline_count;
-  if (s == e && new_end_line == e) {
-    return false;
-  }
+  const std::size_t s = move.first_line;
+  const std::size_t e = move.last_line;
+  const std::size_t new_end_line = move.new_last_line;
   const std::ptrdiff_t delta =
       static_cast<std::ptrdiff_t>(new_end_line) - static_cast<std::ptrdiff_t>(e);
 
-  const bool pushes_its_line_down = s == e && before_start.column == 0 && before_end.column == 0;
   if (!MoveLines(entry_it->second.breakpoints, [&](std::size_t line) {
-        if (line < s || (line == s && !pushes_its_line_down)) {
+        if (line < s || (line == s && !move.pushes_first_line_down)) {
           return line;
         }
         if (line > e) {

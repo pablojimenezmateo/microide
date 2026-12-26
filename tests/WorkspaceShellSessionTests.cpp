@@ -1895,6 +1895,52 @@ void TestWorkspaceShellCaretMovedIntoCollapsedFoldRevealsIt() {
   Expect(!model->IsCollapsedAtOpener(0), "an edit inside the fold reveals it");
 }
 
+void TestWorkspaceShellAReloadedViewWithFoldsPendingKeepsItsTopLineAcrossSessions() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path source = root / "funcs.cpp";
+  const std::filesystem::path home = temp_dir.path() / "home";
+  std::filesystem::create_directories(home);
+  ScopedEnvVar scoped_home("HOME", home.string());
+  ScopedAppHomes scoped_app_homes(temp_dir.path() / "xdg-state-home", temp_dir.path() / "xdg-config-home");
+  const auto functions = [](int first, int last) {
+    std::string text;
+    for (int function = first; function < last; ++function) {
+      text += "int f" + std::to_string(function) + "() {\n  return 1;\n}\n";
+    }
+    return text;
+  };
+  WriteFile(source, functions(0, 60));
+  const auto top_line = [](WorkspaceShell& shell) {
+    const editor::TextViewport& view = WorkspaceShellTestAccess::ActiveEditor(shell);
+    return std::string(view.lines().LineView(view.VisualRowLineIndex(view.scroll_line())));
+  };
+
+  {
+    WorkspaceShell shell;
+    Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, true, false), "the project opens");
+    WorkspaceShellTestAccess::OpenSingleEditorTab(shell, source);
+    editor::FoldingModel* folds = WorkspaceShellTestAccess::EnsureActiveFoldingModelFresh(shell);
+    Expect(folds != nullptr && folds->Collapse(0) && folds->Collapse(3) && folds->Collapse(6), "three folds collapse");
+    editor::TextViewport& view = WorkspaceShellTestAccess::ActiveEditor(shell);
+    view.SetViewportSize(20, 80);
+    view.ApplyRestoredViewState(0, 0, view.VisualRowForLine(105), 0);
+    Expect(top_line(shell) == "int f35() {", "the view's top is f35");
+
+    WriteFile(source, functions(0, 34) + functions(100, 105) + functions(34, 60));
+    WorkspaceShellTestAccess::ReloadCleanEditorTabsForPath(shell, source);
+    Expect(top_line(shell) == "int f35() {", "the reload keeps it, with the folds still to collapse");
+    WorkspaceShellTestAccess::SaveSessionState(shell);
+  }
+
+  WorkspaceShell restored;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(restored, root, true, false), "the project reopens");
+  WorkspaceShellTestAccess::ActiveEditor(restored).SetViewportSize(20, 80);
+  editor::FoldingModel* folds = WorkspaceShellTestAccess::EnsureActiveFoldingModelFresh(restored);
+  Expect(folds != nullptr && folds->IsCollapsedAtOpener(6), "the folds come back collapsed");
+  Expect(top_line(restored) == "int f35() {", "and the view's top is still f35, not " + top_line(restored));
+}
+
 void TestWorkspaceShellRefreshKeepsAFoldWhoseOpenerSurvives() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -5914,6 +5960,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellReopenKeepsAFoldWhoseOpenerSurvives);
   AddTest(tests, "WorkspaceShell/CaretMovedIntoCollapsedFoldRevealsIt",
           TestWorkspaceShellCaretMovedIntoCollapsedFoldRevealsIt);
+  AddTest(tests, "WorkspaceShell/AReloadedViewWithFoldsPendingKeepsItsTopLineAcrossSessions",
+          TestWorkspaceShellAReloadedViewWithFoldsPendingKeepsItsTopLineAcrossSessions);
   AddTest(tests, "WorkspaceShell/RefreshKeepsAFoldWhoseOpenerSurvives",
           TestWorkspaceShellRefreshKeepsAFoldWhoseOpenerSurvives);
   AddTest(tests, "WorkspaceShell/EditorEditInvalidatesFoldingFingerprint",

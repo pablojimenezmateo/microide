@@ -289,11 +289,12 @@ EditorViewMetrics EditorViewRenderer::SizeViewportWithStickyBand(const render::T
                                                                  const SDL_FRect& rect,
                                                                  bool show_line_numbers,
                                                                  BandRowsAtScroll&& band_rows_at_scroll) {
+  const bool caret_brought_the_view_here = viewport.TakeCaretScrolledHere();
   const std::size_t columns_before = viewport.visible_columns();
   const std::size_t scroll_before = viewport.scroll_line();
   EditorViewMetrics metrics = ComputeMetrics(text_renderer, viewport, rect, 0, show_line_numbers);
   viewport.SetViewportSize(metrics.visible_rows, metrics.visible_columns);
-  const std::size_t wanted_scroll =
+  std::size_t wanted_scroll =
       viewport.soft_wrap() && viewport.visible_columns() != columns_before ? viewport.scroll_line() : scroll_before;
   const std::size_t pane_rows = metrics.visible_rows;
   const auto size_for = [&](std::size_t band) {
@@ -302,28 +303,38 @@ EditorViewMetrics EditorViewRenderer::SizeViewportWithStickyBand(const render::T
     viewport.SetScrollLine(wanted_scroll);
     return band_rows_at_scroll(static_cast<const TextViewport&>(viewport), pane_rows);
   };
-  std::array<std::size_t, 8> tried{};
-  std::size_t tried_count = 0;
-  std::size_t band = band_rows_at_scroll(static_cast<const TextViewport&>(viewport), pane_rows);
-  for (;;) {
-    const std::size_t settled = size_for(band);
-    if (settled == band) {
-      break;
-    }
-    tried[tried_count++] = band;
-    const auto tried_end = tried.begin() + static_cast<std::ptrdiff_t>(tried_count);
-    const auto cycle_start = std::find(tried.begin(), tried_end, settled);
-    if (cycle_start != tried_end || tried_count == tried.size()) {
-      const std::size_t smallest =
-          cycle_start != tried_end ? *std::min_element(cycle_start, tried_end)
-                                   : std::min(settled, *std::min_element(tried.begin(), tried_end));
-      if (smallest != band) {
-        (void)size_for(smallest);
+  const auto settle_band = [&] {
+    std::array<std::size_t, 8> tried{};
+    std::size_t tried_count = 0;
+    std::size_t band = band_rows_at_scroll(static_cast<const TextViewport&>(viewport), pane_rows);
+    for (;;) {
+      const std::size_t settled = size_for(band);
+      if (settled == band) {
+        break;
       }
-      break;
+      tried[tried_count++] = band;
+      const auto tried_end = tried.begin() + static_cast<std::ptrdiff_t>(tried_count);
+      const auto cycle_start = std::find(tried.begin(), tried_end, settled);
+      if (cycle_start != tried_end || tried_count == tried.size()) {
+        const std::size_t smallest =
+            cycle_start != tried_end ? *std::min_element(cycle_start, tried_end)
+                                     : std::min(settled, *std::min_element(tried.begin(), tried_end));
+        if (smallest != band) {
+          (void)size_for(smallest);
+        }
+        break;
+      }
+      band = settled;
     }
-    band = settled;
+  };
+  settle_band();
+  for (std::size_t reveals = 0; caret_brought_the_view_here && !viewport.CaretRowInView() && reveals < pane_rows;
+       ++reveals) {
+    viewport.RevealCaret();
+    wanted_scroll = viewport.scroll_line();
+    settle_band();
   }
+  (void)viewport.TakeCaretScrolledHere();
   viewport.SetStickyBandRows(metrics.sticky_scroll_rows);
   return metrics;
 }

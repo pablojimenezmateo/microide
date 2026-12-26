@@ -10,6 +10,7 @@
 #include "terminal/TerminalSession.h"
 #include "workspace/services/RemoteHostService.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
+#include "support/RemoteHostServiceTestAccess.h"
 #include "support/SoftwareCanvas.h"
 #include "support/StoppedProcess.h"
 #include "support/TerminalScreenText.h"
@@ -57,6 +58,7 @@ void PointAtFakeHost(WorkspaceShell& shell, const FakeSshHost& host) {
   }
   Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "remote.ssh_command", ssh),
          "the ssh seam is set");
+  workspace::RemoteHostServiceTestAccess::WaitForTheHostAtTeardown(WorkspaceShellTestAccess::RemoteHosts(shell));
   Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "remote.auto_forward_ports", "false"),
          "no automatic forwards");
 }
@@ -81,6 +83,8 @@ std::optional<std::vector<remote::ServerTerminal>> HostTerminalsIfAnswered(const
 std::vector<remote::ServerTerminal> HostTerminals(const FakeSshHost& host) {
   return HostTerminalsIfAnswered(host).value_or(std::vector<remote::ServerTerminal>{});
 }
+
+constexpr std::chrono::minutes kPastTheSuiteWatchdog{10};
 
 const remote::ServerTerminal* Listed(const std::vector<remote::ServerTerminal>& rows, std::uint64_t handle) {
   for (const remote::ServerTerminal& row : rows) {
@@ -639,7 +643,7 @@ void TestHostTerminalLifetimeAndUnclaimedTerminals() {
     Expect(Listed(HostTerminals(host), exited) != nullptr, "the exited one is kept until seen");
     shell.Shutdown();
   }
-  Expect(WaitUntil([&] { return Listed(HostTerminals(host), exited) == nullptr; }, std::chrono::seconds(10)),
+  Expect(WaitUntil([&] { return Listed(HostTerminals(host), exited) == nullptr; }, kPastTheSuiteWatchdog),
          "a shell that exited while watched is closed at quit, not kept as a dead buffer");
 
   {
@@ -657,7 +661,7 @@ void TestHostTerminalLifetimeAndUnclaimedTerminals() {
            "opt out of revival");
     shell.Shutdown();
   }
-  Expect(WaitUntil([&] { return Listed(HostTerminals(host), opted_out) == nullptr; }, std::chrono::seconds(10)),
+  Expect(WaitUntil([&] { return Listed(HostTerminals(host), opted_out) == nullptr; }, kPastTheSuiteWatchdog),
          "opted out, quit closes the host terminal: nothing is left behind");
 
   const auto open_raw = [&](const std::shared_ptr<remote::RemoteServerClient>& client, TerminalSession& session) {

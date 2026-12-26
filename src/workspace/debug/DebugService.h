@@ -141,6 +141,7 @@ class DebugService {
   void BeginTreeEdit(EditableTree tree, std::size_t row);
   void CommitTreeEdit(EditableTree tree);
   void CancelTreeEdit(EditableTree tree);
+  void NoteBreakpointsMoved(const std::filesystem::path& path);
   ProjectWorkspaceState& CurrentProjectState();
   const ProjectWorkspaceState& CurrentProjectState() const;
   DebugSession::Callbacks BuildSessionCallbacks(int session_id, std::string session_label);

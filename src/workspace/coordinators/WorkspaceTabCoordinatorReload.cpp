@@ -151,20 +151,21 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
   const std::size_t focused_index = state_.clamped_focused_group_index();
   std::vector<std::pair<std::size_t, std::size_t>> not_loaded;
   const auto install = [&](EditorTabState& editor_state, const editor::TextViewport& source,
-                           std::size_t cursor_line, std::size_t cursor_column,
-                           std::size_t scroll_line, std::size_t horizontal_scroll,
-                           bool active_in_focused_group,
-                           const std::optional<editor::SelectionRange>& selection,
-                           std::vector<std::size_t> collapsed_fold_openers) {
+                           DeferredTabHandle place, std::optional<std::size_t> top_line,
+                           bool active_in_focused_group) {
     editor::TextViewport restored_view = source;
     restored_view.SetViewportSize(editor_state.viewport.visible_lines(),
                                   editor_state.viewport.visible_columns());
-    restored_view.ApplyRestoredViewState(cursor_line, cursor_column, scroll_line, horizontal_scroll, selection);
+    if (top_line.has_value()) {
+      place.scroll_line = restored_view.VisualRowForLine(*top_line);
+      place.scroll_counts_folds = false;
+    }
+    place.ApplyViewStateTo(restored_view);
     editor_state.viewport = std::move(restored_view);
+    editor_state.restore = std::move(place);
     editor_state.GoToAwaitedPlace();
     editor_state.RememberViewState();
     editor_state.folding_model->Clear();
-    editor_state.restore.collapsed_fold_openers = std::move(collapsed_fold_openers);
     if (active_in_focused_group) {
       SyncActiveEditorTabMetadata();
       operations_.request_frame();
@@ -202,10 +203,10 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
       if (!first_map.has_value()) {
         first_map = lines;
       }
-      std::vector<std::size_t> collapsed_fold_openers;
+      DeferredTabHandle place;
       const auto keep_folded = [&](std::size_t opener_line) {
         if (const std::optional<std::size_t> opener = lines.Survivor(opener_line)) {
-          collapsed_fold_openers.push_back(*opener);
+          place.collapsed_fold_openers.push_back(*opener);
         }
       };
       for (const editor::FoldRange& fold : editor_state.folding_model->collapsed_ranges()) {
@@ -218,13 +219,15 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
         return editor::TextPosition{.line = lines.Map(position.line), .column = position.column};
       };
       const editor::TextPosition cursor = follow({.line = current_view.cursor_line(), .column = current_view.cursor_column()});
-      std::optional<editor::SelectionRange> selection;
+      place.cursor_line = cursor.line;
+      place.cursor_column = cursor.column;
+      place.horizontal_scroll = current_view.horizontal_scroll();
       if (current_view.selection_anchor().has_value() && current_view.selection_range().has_value()) {
-        selection = editor::SelectionRange{.start = follow(*current_view.selection_anchor()), .end = cursor};
+        place.selection = editor::SelectionRange{.start = follow(*current_view.selection_anchor()), .end = cursor};
       }
-      install(editor_state, reopened_view, cursor.line, cursor.column, lines.Map(current_view.scroll_line()),
-              current_view.horizontal_scroll(), is_focused_group && i == group.active_tab_index, selection,
-              std::move(collapsed_fold_openers));
+      const std::size_t top_line = lines.Map(current_view.VisualRowLineIndex(current_view.scroll_line()));
+      install(editor_state, reopened_view, std::move(place), top_line,
+              is_focused_group && i == group.active_tab_index);
     }
   }
 
@@ -234,10 +237,8 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
     for (const auto& [g, i] : not_loaded) {
       EditorGroup& group = state_.editor_groups[g];
       EditorTabState& editor_state = *group.open_tabs[i].editor_state;
-      const auto restore = editor_state.restore;
-      install(editor_state, source, restore.cursor_line, restore.cursor_column, restore.scroll_line,
-              restore.horizontal_scroll, g == focused_index && i == group.active_tab_index, std::nullopt,
-              restore.collapsed_fold_openers);
+      install(editor_state, source, editor_state.restore, std::nullopt,
+              g == focused_index && i == group.active_tab_index);
       reloaded_any = true;
     }
   }

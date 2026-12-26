@@ -71,6 +71,10 @@ class RemotePeer {
     return transport_.Flush(stall, limit);
   }
   bool FlushForTeardown() { return Flush(teardown_.stall, teardown_.total); }
+  void FailAfterFlush(std::string_view reason) {
+    (void)FlushForTeardown();
+    Fail(reason);
+  }
 
   std::uint64_t Request(std::string_view method, const util::JsonValue& params, Lane lane,
                         ResponseHandler handler);

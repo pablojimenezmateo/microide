@@ -9,6 +9,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "editor/CaretNeighborhood.h"
@@ -31,6 +32,10 @@
 #include "util/TextFileIO.h"
 
 namespace microide::editor {
+
+namespace detail {
+struct MultiCaretRemapSite;
+}
 
 struct TextViewportCacheStats {
   std::size_t visible_line_queries = 0;
@@ -192,6 +197,10 @@ class TextViewport {
   void SetUntitledBuffer();
   void SetViewportSize(std::size_t visible_lines, std::size_t visible_columns);
   void RevealCaret();
+  bool CaretRowInView() const;
+  bool TakeCaretScrolledHere() {
+    return std::exchange(caret_scrolled_to_, kNoCaretScroll) == scroll_line_;
+  }
   void SetScrollLine(std::size_t scroll_line);
   void SetScrollExtent(std::size_t rows, std::size_t columns);
   void ReconcileCaretsWithDocument() { SyncCaretsIfDocumentChangedElsewhere(); }
@@ -217,6 +226,7 @@ class TextViewport {
   void SetOwnSoftWrap(std::optional<bool> own) { own_soft_wrap_ = own; }
   const std::optional<bool>& own_soft_wrap() const { return own_soft_wrap_; }
   void SetFoldingModel(const FoldingModel* folding_model);
+  void SetFoldingModelKeepingTopLine(const FoldingModel* folding_model);
   bool soft_wrap() const { return soft_wrap_; }
   void MoveCursorVertical(int delta, bool extend_selection = false);
   void MoveCursorHorizontal(int delta, bool extend_selection = false);
@@ -483,6 +493,11 @@ class TextViewport {
                ? &*last_applied_edit_
                : nullptr;
   }
+  std::span<const AppliedLineMove> LatestAppliedLineMoves() const {
+    return document_ != nullptr && last_applied_edit_revision_ == document_->content_revision
+               ? std::span<const AppliedLineMove>(last_applied_line_moves_)
+               : std::span<const AppliedLineMove>();
+  }
   const AppliedEdit* AppliedEditFromRevision(std::uint64_t base_revision) const {
     if (!last_applied_edit_.has_value() || document_ == nullptr ||
         last_applied_edit_base_revision_ != base_revision ||
@@ -537,10 +552,17 @@ class TextViewport {
     last_applied_edit_ = TextViewportUndoHistory::BuildAppliedEdit(entry, forward);
     last_applied_edit_line_span_ = TextViewportUndoHistory::BuildAppliedEditLineSpan(entry, forward);
     last_applied_edit_base_revision_ = base_revision;
+    last_applied_line_moves_ = last_applied_edit_.has_value()
+                                   ? std::vector<AppliedLineMove>()
+                                   : TextViewportUndoHistory::BuildAppliedLineMoves(entry, forward);
     last_applied_edit_revision_ = document_ != nullptr ? document_->content_revision : 0;
   }
+  void SetLastAppliedEditFromSites(const HistoryEntry& aggregate, std::size_t edited_sites,
+                                   std::span<const detail::MultiCaretRemapSite> sites_bottom_last,
+                                   std::uint64_t base_revision);
   void ClearLastAppliedEdit() {
     last_applied_edit_.reset();
+    last_applied_line_moves_.clear();
     last_applied_edit_line_span_.reset();
     last_applied_edit_base_revision_ = 0;
     last_applied_edit_revision_ = 0;
@@ -855,6 +877,8 @@ class TextViewport {
   std::size_t scroll_extent_columns_ = 0;
   std::size_t visible_lines_ = 1;
   std::size_t sticky_band_rows_ = 0;
+  static constexpr std::size_t kNoCaretScroll = static_cast<std::size_t>(-1);
+  std::size_t caret_scrolled_to_ = kNoCaretScroll;
   static constexpr std::size_t kNoPendingCenter = static_cast<std::size_t>(-1);
   std::size_t pending_center_line_ = kNoPendingCenter;
   std::size_t visible_columns_ = 80;
@@ -925,6 +949,7 @@ class TextViewport {
   std::uint64_t last_applied_edit_base_revision_ = 0;
   std::uint64_t last_applied_edit_revision_ = 0;
   std::optional<AppliedEditLineSpan> last_applied_edit_line_span_;
+  std::vector<AppliedLineMove> last_applied_line_moves_;
   std::uint64_t undo_group_base_revision_ = 0;
   detail::NotTransferred<bool> multi_site_edit_;
   std::vector<WrapSplice> pending_wrap_splices_;

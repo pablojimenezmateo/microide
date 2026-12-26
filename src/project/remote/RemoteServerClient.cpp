@@ -78,7 +78,8 @@ RemoteServerClient::~RemoteServerClient() {
   (void)peer_.FlushForTeardown();
   peer_.Stop();
   if (command_.IsRunning()) {
-    command_.Finish(1000, 2000);
+    command_.Finish(static_cast<int>(teardown_.command_grace.count()),
+                    static_cast<int>(teardown_.command_kill.count()));
   }
   if (command_stderr_fd_ >= 0) {
     ::close(command_stderr_fd_);
@@ -87,7 +88,8 @@ RemoteServerClient::~RemoteServerClient() {
 
 bool RemoteServerClient::ConnectCommand(const std::vector<std::string>& argv,
                                         const HelloRequest& hello, std::string* error,
-                                        LinkHeartbeat::Config heartbeat) {
+                                        LinkHeartbeat::Config heartbeat, ClientTeardownLimits teardown) {
+  teardown_ = teardown;
   if (command_stderr_fd_ < 0) {
     command_stderr_fd_ = ::memfd_create("microide-remote-stderr", MFD_CLOEXEC | MFD_ALLOW_SEALING);
   }
@@ -98,6 +100,7 @@ bool RemoteServerClient::ConnectCommand(const std::vector<std::string>& argv,
   RemotePeer::Options options;
   options.send_pings = true;
   options.heartbeat = heartbeat;
+  options.teardown = teardown.flush;
   options.transport.owns_fds = false;
   InstallRouting();
   if (!peer_.Start(command_.stdout_fd(), command_.stdin_fd(), options)) {
@@ -148,9 +151,11 @@ std::optional<int> RemoteServerClient::command_exit_code(std::chrono::millisecon
 }
 
 bool RemoteServerClient::ConnectFds(int read_fd, int write_fd, const HelloRequest& hello,
-                                    std::string* error, RemotePeer::TeardownLimits teardown) {
+                                    std::string* error, RemotePeer::TeardownLimits teardown,
+                                    LinkHeartbeat::Config heartbeat) {
   RemotePeer::Options options;
   options.send_pings = true;
+  options.heartbeat = heartbeat;
   options.teardown = teardown;
   InstallRouting();
   if (!peer_.Start(read_fd, write_fd, options)) {

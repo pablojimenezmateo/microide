@@ -17,6 +17,7 @@
 namespace microide::editor {
 
 struct AppliedEdit;
+struct AppliedLineMove;
 class ReloadLineMap;
 
 struct Breakpoint {
@@ -82,6 +83,7 @@ class BreakpointStore {
   void ForgetSession(int session_id);
 
   bool ShiftForAppliedEdit(const std::filesystem::path& path, const AppliedEdit& edit);
+  bool ShiftForLineMove(const std::filesystem::path& path, const AppliedLineMove& move);
   bool FollowReload(const std::filesystem::path& path, const ReloadLineMap& lines);
   std::vector<std::filesystem::path> RetargetPathPrefix(const std::filesystem::path& old_prefix,
                                                         const std::filesystem::path& new_prefix);
