@@ -86,7 +86,7 @@ needs `notes-folders-and-sync` phase 2 landed, phase 6 needs its phase 3.
 
 ## 5. Notes (after desktop notes sync has landed)
 
-- [ ] 5.1 Storage and the phone's seams: Recently deleted, machine id, machine name
+- [x] 5.1 Storage and the phone's seams: Recently deleted, machine id, machine name. Storage, the Recently deleted folder and the link without a machine id came with 5.2 and 5.6. Added here: the bridge test of a delete that arrives from the hub (listed with its folder and day, restored at its path), and a device without a name is called by its model instead of syncing under an empty machine name
 - [x] 5.2 Sync over a background-scope link; status line; the mass delete hold; conflict copies
 - [x] 5.3 The tree, the filter, folders (new, rename, move, delete)
 - [x] 5.4 The rendered view, tickable checkboxes, images from attachments

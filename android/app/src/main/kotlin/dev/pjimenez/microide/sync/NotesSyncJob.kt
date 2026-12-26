@@ -6,6 +6,7 @@ import dev.pjimenez.microide.bridge.Bridge
 import dev.pjimenez.microide.bridge.KeyKind
 import dev.pjimenez.microide.bridge.KeyRing
 import dev.pjimenez.microide.bridge.Notes
+import dev.pjimenez.microide.deviceName
 import dev.pjimenez.microide.ui.NotesPlace
 
 class NotesSyncJob : JobService() {

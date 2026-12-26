@@ -15,7 +15,6 @@ import androidx.lifecycle.ViewModelProvider
 import dev.pjimenez.microide.bridge.Bridge
 import dev.pjimenez.microide.bridge.KeyRing
 import dev.pjimenez.microide.sync.PeriodicSync
-import dev.pjimenez.microide.sync.deviceName
 import dev.pjimenez.microide.ui.App
 import dev.pjimenez.microide.ui.AppState
 import dev.pjimenez.microide.ui.sharedFrom

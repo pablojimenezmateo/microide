@@ -7,8 +7,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.os.Build
-import android.provider.Settings
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.edit
 import dev.pjimenez.microide.bridge.Bridge
@@ -30,9 +28,6 @@ fun scheduleStep(wanted: Boolean, scheduled: Boolean): ScheduleStep =
     }
 
 fun countsAsWifi(overWifi: Boolean, metered: Boolean): Boolean = overWifi && !metered
-
-fun deviceName(context: Context): String =
-    Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
 
 object PeriodicSync {
     const val JOB_ID = 1

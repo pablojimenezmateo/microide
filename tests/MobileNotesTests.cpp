@@ -270,6 +270,36 @@ void TestAWaitingAttachmentSyncsWhenTheAppIsOpened() {
          [&] { return "with the app open they sync on any network:\n" + phone.Describe(); });
 }
 
+void TestANoteDeletedOnTheHubIsRecentlyDeletedAndComesBack() {
+  PhoneNotes phone;
+  phone.ChooseHub();
+  WriteFile(phone.hub / "Work" / "plan.md", "plan\n");
+  WriteFile(phone.hub / "Work" / "other.md", "other\n");
+  Expect(phone.Open()["ok"].AsBool() && phone.Synced(), [&] { return "the phone syncs:\n" + phone.Describe(); });
+  const auto before = std::chrono::system_clock::now() - std::chrono::minutes(1);
+  fs::remove(phone.hub / "Work" / "plan.md");
+  mi_notes_sync(phone.get());
+  Expect(phone.Wait([&](const JsonValue&) { return !fs::exists(phone.notes() / "Work" / "plan.md"); }),
+         [&] { return "the hub's delete reaches the phone:\n" + phone.Describe(); });
+  const JsonValue listed = Call(mi_notes_deleted(phone.get()));
+  const auto& deleted = listed["deleted"].AsArray();
+  Expect(deleted.size() == 1, "the note is in Recently deleted: " + util::SerializeJson(listed));
+  if (deleted.size() != 1) {
+    return;
+  }
+  Expect(deleted[0]["name"].AsString() == "plan" && deleted[0]["folder"].AsString() == "Work" &&
+             !deleted[0]["is_folder"].AsBool(),
+         "with its name and the folder it was in: " + util::SerializeJson(listed));
+  Expect(deleted[0]["deleted_ms"].AsInt() >=
+             std::chrono::duration_cast<std::chrono::milliseconds>(before.time_since_epoch()).count(),
+         "and the day it was deleted");
+  Expect(Call(mi_notes_restore(phone.get(), deleted[0]["id"].AsString().c_str()))["ok"].AsBool(), "it is restored");
+  Expect(ReadFile(phone.notes() / "Work" / "plan.md") == "plan\n", "at its path, with its text");
+  Expect(phone.Wait([&](const JsonValue&) { return fs::exists(phone.hub / "Work" / "plan.md"); }),
+         [&] { return "and it returns to the hub:\n" + phone.Describe(); });
+  Expect(ReadFile(phone.hub / "Work" / "other.md") == "other\n", "the folder's other note was never touched");
+}
+
 void TestAHeldMassDeleteIsDoneWhenTheUserAgrees() {
   PhoneNotes phone;
   WithHeldDeletes(phone);
@@ -684,6 +714,8 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileNotes/InTheBackgroundOnWifiALargeAttachmentSyncs", [] { TestALargeAttachmentSyncs(true, true); });
   AddTest(tests, "MobileNotes/WithTheAppOpenALargeAttachmentSyncsOffWifi", [] { TestALargeAttachmentSyncs(false, false); });
   AddTest(tests, "MobileNotes/AWaitingAttachmentSyncsWhenTheAppIsOpened", TestAWaitingAttachmentSyncsWhenTheAppIsOpened);
+  AddTest(tests, "MobileNotes/ANoteDeletedOnTheHubIsRecentlyDeletedAndComesBack",
+          TestANoteDeletedOnTheHubIsRecentlyDeletedAndComesBack);
   AddTest(tests, "MobileNotes/AHeldMassDeleteIsDoneWhenTheUserAgrees", TestAHeldMassDeleteIsDoneWhenTheUserAgrees);
   AddTest(tests, "MobileNotes/AHeldMassDeleteIsUndoneWhenTheUserKeepsTheNotes",
           TestAHeldMassDeleteIsUndoneWhenTheUserKeepsTheNotes);
