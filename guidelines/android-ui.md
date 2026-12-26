@@ -94,7 +94,8 @@ radio buttons and text fields are not used.
 | `ListRow` | a row that opens something, with a divider under it; at least `TouchHeight` high, its content centred | a row that only shows | idle, pressed |
 | `Page` | a scrolling column with the page's inset and gaps | a lazy list, which sets `GapL` itself | one |
 | `CopyAction` | Copy beside a `CodeBlock` | anything else | as `TextAction` |
-| `AskFirst` | a destructive action: its label ends in "…", and it asks before acting | an action that can be undone by doing it again | the action; the question with its confirm and Keep |
+| `Question` | a question that is already open, asked by the app's state: the question, an optional problem line in the error tone, the confirm answer and Keep | a question a screen builds from a `Line` and two actions | the question; with a problem |
+| `AskFirst` | a destructive action: its label ends in "…", and it asks before acting | an action that can be undone by doing it again | the action; its `Question` |
 
 ## Rules
 
@@ -111,6 +112,22 @@ radio buttons and text fields are not used.
 - A touch target is at least `TouchHeight` high: every control that is tapped
   declares `heightIn(min = TouchHeight)`.
 
+## Open points
+
+Known places where the app does not follow the rules above, left as they are until
+decided:
+
+- A note's Delete acts without a question: the Undo that follows covers it.
+- The key row's armed and locked modifiers are told apart by two fills of its own,
+  not by `TextToggle`'s one neutral fill.
+- A bullet in a note is the typed character "•", not a drawn mark.
+- A table's header row in a note is bold, a weight no type role has.
+- The roles carry the stock letter spacing (0.5, 0.25 and 0.4 sp) on a monospace
+  font.
+- Three pairs are under 4.5:1 in the theme files: in the light theme `text_muted` on
+  `window_background` (4.17) and on `row_highlight` (4.20), and `text_disabled` on
+  `window_background` in both themes (2.75 light, 3.92 dark).
+
 ## Checks
 
 Unit tests in `android/app/src/test/kotlin/dev/pjimenez/microide/`, run by
@@ -124,6 +141,8 @@ Unit tests in `android/app/src/test/kotlin/dev/pjimenez/microide/`, run by
   counted against `rawSizesAllowed`, which only goes down. It is 0.
 - `CodeInANoteIsToldApartByItsFillTest`: an inline code run sits on `surfaceRaised`
   and no run of a note brings a font.
+- `QuestionsAreAskedByOneControlTest`: no source outside `ui/theme` gives a Keep
+  answer of its own; a question is `Question` or `AskFirst`.
 - `ControlsAreTouchTargetsTest`: every control of `Controls.kt` that is clicked,
   toggled or selected declares the `TouchHeight` minimum.
 - `MarksAreDrawnNotTypedTest`: none of the desktop's mark characters

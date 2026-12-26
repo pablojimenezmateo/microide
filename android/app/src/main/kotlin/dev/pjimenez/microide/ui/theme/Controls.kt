@@ -266,18 +266,31 @@ fun CopyAction(what: String, text: String) {
 }
 
 @Composable
+fun Question(question: String, confirm: String, problem: String? = null, onConfirm: () -> Unit, onKeep: () -> Unit) {
+    Line(question)
+    if (problem != null) {
+        Line(problem, Tone.Error)
+    }
+    Row {
+        TextAction(confirm, onClick = onConfirm)
+        TextAction("Keep", onClick = onKeep)
+    }
+}
+
+@Composable
 fun AskFirst(label: String, question: String, confirm: String, onConfirm: () -> Unit) {
     var asking by remember { mutableStateOf(false) }
     if (!asking) {
         TextAction("$label…") { asking = true }
         return
     }
-    Line(question)
-    Row {
-        TextAction(confirm) {
+    Question(
+        question,
+        confirm,
+        onConfirm = {
             asking = false
             onConfirm()
-        }
-        TextAction("Keep") { asking = false }
-    }
+        },
+        onKeep = { asking = false },
+    )
 }

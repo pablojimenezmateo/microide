@@ -259,7 +259,7 @@ list. With the setting off no link and no service exist.
 - **Sync.** `MirrorSyncEngine` with the notes policy, over a background-scope link
   to the hub host. Same outcomes as a PC: union on first link, silent merges,
   conflict copies named with the device's name, edit beats delete, the mass
-  delete hold (shown in the app with Keep Them and Delete Them).
+  delete hold (shown in the app as a question with Delete them and Keep).
 - **The seams a phone answers differently.** The trash is an in-app folder with
   the original path and date, shown as Recently deleted and emptied after 30
   days, when the notes open. A restored note brings back the deleted attachments
