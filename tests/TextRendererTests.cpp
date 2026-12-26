@@ -3719,9 +3719,53 @@ void TestAStickyBandThatCannotSettleTakesItsSmallerSize() {
          "a band that holds is kept");
 }
 
+void TestACaretMoveThatGrowsTheStickyBandKeepsTheCaretInView() {
+  microide::render::TextRenderer text_renderer;
+  TextRendererTestAccess::SetBackend(text_renderer, std::make_unique<CountingTextBackend>());
+  std::string text;
+  for (int line = 0; line < 60; ++line) {
+    text += "line " + std::to_string(line) + "\n";
+  }
+  const auto pane_of_rows = [&](float rows) { return SDL_FRect{0.0f, 0.0f, 400.0f, 12.0f + rows * text_renderer.LineHeight()}; };
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent(text, "/tmp/sticky-band-caret.cpp");
+  const auto size = [&](float rows) {
+    return microide::editor::EditorViewRenderer::SizeViewportWithStickyBand(
+        text_renderer, viewport, pane_of_rows(rows), true,
+        [](const microide::editor::TextViewport& view, std::size_t) -> std::size_t {
+          return view.scroll_line() >= 10 ? 4 : 0;
+        });
+  };
+  const auto caret_in_view = [&] {
+    const std::size_t row = viewport.cursor_visual_row();
+    return row >= viewport.scroll_line() && row < viewport.scroll_line() + viewport.visible_lines();
+  };
+  Expect(size(6.0f).visible_rows == 6, "above the band's scopes the pane shows its six rows");
+
+  viewport.MoveCursorTo(20, 0);
+  Expect(viewport.scroll_line() == 18, "the move scrolls the six rows to the caret");
+  const auto metrics = size(6.0f);
+  Expect(metrics.sticky_scroll_rows == 4 && metrics.visible_rows == 2, "the band takes four rows there");
+  Expect(caret_in_view(), "and the caret that brought the view there is still in it, not under row " +
+                              std::to_string(viewport.scroll_line() + viewport.visible_lines()));
+
+  viewport.SetScrollLine(30);
+  (void)size(6.0f);
+  Expect(viewport.scroll_line() == 30 && !caret_in_view(), "a view scrolled away from its caret stays there");
+
+  viewport.MoveCursorTo(5, 0);
+  (void)size(6.0f);
+  const std::size_t scroll = viewport.scroll_line();
+  Expect(caret_in_view() && viewport.cursor_visual_row() > scroll, "a move back shows the caret under the top row");
+  (void)size(1.0f);
+  Expect(viewport.scroll_line() == scroll && !caret_in_view(), "a pane made shorter afterwards does not move the view");
+}
+
 }
 
 void RegisterTextRendererTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "TextRenderer/ACaretMoveThatGrowsTheStickyBandKeepsTheCaretInView",
+          TestACaretMoveThatGrowsTheStickyBandKeepsTheCaretInView);
   AddTest(tests, "TextRenderer/TheTestBinaryMeasuresTextInTheFontTheAppShips",
           TestTheTestBinaryMeasuresTextInTheFontTheAppShips);
   AddTest(tests, "TextRenderer clip-stable line keeps its pixels under a clip",

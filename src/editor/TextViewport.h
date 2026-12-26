@@ -9,6 +9,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "editor/CaretNeighborhood.h"
@@ -192,6 +193,10 @@ class TextViewport {
   void SetUntitledBuffer();
   void SetViewportSize(std::size_t visible_lines, std::size_t visible_columns);
   void RevealCaret();
+  bool CaretRowInView() const;
+  bool TakeCaretScrolledHere() {
+    return std::exchange(caret_scrolled_to_, kNoCaretScroll) == scroll_line_;
+  }
   void SetScrollLine(std::size_t scroll_line);
   void SetScrollExtent(std::size_t rows, std::size_t columns);
   void ReconcileCaretsWithDocument() { SyncCaretsIfDocumentChangedElsewhere(); }
@@ -874,6 +879,8 @@ class TextViewport {
   std::size_t scroll_extent_columns_ = 0;
   std::size_t visible_lines_ = 1;
   std::size_t sticky_band_rows_ = 0;
+  static constexpr std::size_t kNoCaretScroll = static_cast<std::size_t>(-1);
+  std::size_t caret_scrolled_to_ = kNoCaretScroll;
   static constexpr std::size_t kNoPendingCenter = static_cast<std::size_t>(-1);
   std::size_t pending_center_line_ = kNoPendingCenter;
   std::size_t visible_columns_ = 80;

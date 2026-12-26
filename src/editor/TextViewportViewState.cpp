@@ -112,9 +112,12 @@ std::optional<TextViewport::ScrolledView> TextViewport::CaptureScrolledView() co
   if (document_ == nullptr || (scroll_line_ == 0 && caret_at_start)) {
     return std::nullopt;
   }
+  return ScrolledView{.top_line = VisualRowLineIndex(scroll_line_), .caret_was_visible = CaretRowInView()};
+}
+
+bool TextViewport::CaretRowInView() const {
   const std::size_t caret_row = CursorVisualRow();
-  return ScrolledView{.top_line = VisualRowLineIndex(scroll_line_),
-                      .caret_was_visible = caret_row >= scroll_line_ && caret_row < scroll_line_ + visible_lines_};
+  return caret_row >= scroll_line_ && caret_row < scroll_line_ + visible_lines_;
 }
 
 void TextViewport::KeepViewAfterRewrap(const std::optional<ScrolledView>& before) {
@@ -709,6 +712,7 @@ void TextViewport::EnsureCursorVisible() {
 
   if (soft_wrap_) {
     ClampScrollState();
+    caret_scrolled_to_ = scroll_line_;
     return;
   }
 
@@ -729,6 +733,7 @@ void TextViewport::EnsureCursorVisible() {
   }
 
   ClampScrollState();
+  caret_scrolled_to_ = scroll_line_;
 }
 
 std::size_t TextViewport::CursorVisualRow() const {
