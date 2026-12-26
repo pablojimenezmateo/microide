@@ -2413,6 +2413,11 @@ whose frame did not fit), and a line written before it was lost with them. For t
 same reason `TakeBackHostRows` keeps the lines the client wrote itself above the
 screen when a taller screen takes rows back from the scrollback; it used to pop
 them with the host's rows. A link lost again before any frame is the same outage.
+A reset frame that comes later (`ForgetHostRows`) keeps them too: the rows the
+client wrote are the `count == 0` entries of `TerminalHostHistory::gaps`, taken out
+of the primary rows (the stash, while a full-screen program runs) before the host's
+rows are dropped and put back first, so older history fetched afterwards goes above
+them. A rule that stands for host lines not received goes with the rows it counted.
 
 **Revised (2026-11-02): unclaimed terminals are reopened, not offered.** A host
 terminal of the project's root that no tab claims and no client is attached to
