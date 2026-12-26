@@ -27,6 +27,7 @@ struct NotesSyncProblem {
     UnreadableOnHub,
     RefusedHubPaths,
     TrashFailed,
+    VersionNotKept,
     StateSetAside,
     OtherHub,
   };

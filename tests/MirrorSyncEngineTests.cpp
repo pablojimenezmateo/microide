@@ -2193,6 +2193,37 @@ void TestMirrorKeepLocalRestoresAFileTheHostMovedAway() {
   Expect(session.engine->StateOf("changes/x/design.md") == ContentState::Current, "it is current");
 }
 
+void TestMirrorASettlementForTheHostWaitsUntilAVersionIsKept() {
+  MirrorSession session;
+  WriteFile(session.host / "plan.md", "base\n");
+  std::atomic<bool> history_works{false};
+  remote::MirrorSyncEngine::Options options;
+  options.policy.settle_conflict = [](const remote::MirrorSyncEngine::ConflictSides&) {
+    return remote::MirrorSyncEngine::Settlement{.kind = remote::MirrorSyncEngine::Settlement::Kind::TakeHost, .merged = {}};
+  };
+  options.policy.before_replace = [&history_works](std::string_view, const std::filesystem::path&) {
+    return history_works.load() ? std::string() : std::string("no room");
+  };
+  session.Connect(options);
+  session.Sync();
+  WriteFile(session.Tree("plan.md"), "written here\n");
+  WriteFile(session.host / "plan.md", "written on the host\n");
+  session.Sync();
+  session.engine->Flush();
+  const auto waiting = session.engine->status();
+  Expect(ReadFile(session.Tree("plan.md")) == "written here\n" &&
+             session.engine->Conflicts() == std::vector<std::string>{"plan.md"},
+         "the text here stays, still a conflict, while no version of it can be kept");
+  Expect(waiting.unkept_versions == 1 && waiting.unkept_version_error == "plan.md: no room",
+         "and the failure is told: " + waiting.unkept_version_error);
+  history_works = true;
+  session.Sync();
+  session.engine->Flush();
+  Expect(ReadFile(session.Tree("plan.md")) == "written on the host\n" && session.engine->Conflicts().empty() &&
+             session.engine->status().unkept_versions == 0,
+         "once a version is kept the host's text is taken and nothing is left to tell");
+}
+
 void TestMirrorTakeRemoteFollowsAFileTheHostMovedAway() {
   MirrorSession session;
   WriteFile(session.host / "changes/x/design.md", "base\n");
@@ -3370,6 +3401,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/RecordsWatchedPullsBeforeAQuit", TestMirrorRecordsWatchedPullsBeforeAQuit);
   AddTest(tests, "MirrorSyncEngine/KeepLocalRestoresAFileTheHostMovedAway",
           TestMirrorKeepLocalRestoresAFileTheHostMovedAway);
+  AddTest(tests, "MirrorSyncEngine/ASettlementForTheHostWaitsUntilAVersionIsKept",
+          TestMirrorASettlementForTheHostWaitsUntilAVersionIsKept);
   AddTest(tests, "MirrorSyncEngine/TakeRemoteFollowsAFileTheHostMovedAway",
           TestMirrorTakeRemoteFollowsAFileTheHostMovedAway);
   AddTest(tests, "MirrorSyncEngine/ASaveIntoADirectoryTheHostMovedAwayIsAConflict",

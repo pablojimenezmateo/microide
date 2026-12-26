@@ -98,6 +98,10 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - Breakpoints restored from a record that names a line or a file twice no longer
   double up or go missing.
 
+- **Sync replaces a note only when its text is kept in Note History.** Where the
+  version could not be written, the note was replaced all the same and nothing
+  said so; now it stays, a row counts the notes that wait, and a merge keeps a
+  conflict copy instead.
 - **Every note that sync cannot move to the trash is told**, not only the first
   one: after that was dismissed, later failures stayed silent until the notes
   were linked again.

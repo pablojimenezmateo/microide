@@ -671,6 +671,8 @@ NotesSyncLink::Status NotesSyncLink::status() const {
     out.first_unreadable = synced.first_unreadable;
     out.trash_failures = synced.trash_failures;
     out.trash_error = synced.trash_error;
+    out.unkept_versions = synced.unkept_versions;
+    out.unkept_version_error = synced.unkept_version_error;
     out.state_set_aside = synced.state_set_aside;
   }
   out.waiting = synced.dirty + synced.tree_ops_waiting +

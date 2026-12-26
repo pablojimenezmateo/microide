@@ -80,6 +80,8 @@ class NotesSyncLink {
     std::string first_unreadable;
     std::size_t trash_failures = 0;
     std::string trash_error;
+    std::size_t unkept_versions = 0;
+    std::string unkept_version_error;
     std::string state_set_aside;
     std::string other_hub_set_aside;
   };

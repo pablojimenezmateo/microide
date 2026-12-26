@@ -10,11 +10,16 @@
 
 namespace microide::project::remote {
 
-class TrashFailures {
+class PathFailures {
  public:
-  void Note(const std::string& path, const std::string& why) {
+  PathFailures(std::string_view before_path, std::string_view after_path)
+      : before_path_(before_path), after_path_(after_path) {}
+
+  void Note(std::string_view path, std::string_view why) {
     std::lock_guard lock(mutex_);
-    failures_.try_emplace(path, "cannot move " + path + " to the trash: " + why);
+    if (failures_.find(path) == failures_.end()) {
+      failures_.emplace(path, before_path_ + std::string(path) + after_path_ + std::string(why));
+    }
   }
 
   void Forget(std::string_view path) {
@@ -30,6 +35,8 @@ class TrashFailures {
   }
 
  private:
+  std::string before_path_;
+  std::string after_path_;
   mutable std::mutex mutex_;
   std::map<std::string, std::string, std::less<>> failures_;
 };

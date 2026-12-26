@@ -138,6 +138,9 @@ void MirrorSyncEngine::LoadStore(MirrorHandover previous) {
 
 void MirrorSyncEngine::PutEntry(std::string_view path, MirrorStore::Entry entry) {
   const bool settle = entry.conflict && options_.policy.settle_conflict;
+  if (!entry.conflict && entry.base == std::optional(entry.remote.hash)) {
+    unkept_versions_.Forget(path);
+  }
   {
     std::lock_guard lock(mutex_);
     store_.Put(path, std::move(entry));
@@ -149,6 +152,8 @@ void MirrorSyncEngine::PutEntry(std::string_view path, MirrorStore::Entry entry)
 }
 
 void MirrorSyncEngine::EraseEntry(std::string_view path) {
+  trash_failures_.Forget(path);
+  unkept_versions_.Forget(path);
   std::lock_guard lock(mutex_);
   if (store_.Erase(path)) {
     PublishTallyLocked();
@@ -698,15 +703,20 @@ std::vector<MirrorStore::Conflict> MirrorSyncEngine::ConflictDetails() const {
   return conflicts;
 }
 
-void MirrorSyncEngine::KeepReplaced(std::string_view path, const Precondition& expect) const {
-  if (options_.policy.before_replace && expect.kind == Precondition::Kind::Hash) {
-    options_.policy.before_replace(path, store_.tree() / std::filesystem::path(std::string(path)));
+bool MirrorSyncEngine::KeepReplaced(std::string_view path, const Precondition& expect) {
+  if (!options_.policy.before_replace || expect.kind != Precondition::Kind::Hash) {
+    return true;
   }
+  const std::string error = options_.policy.before_replace(path, store_.tree() / std::filesystem::path(path));
+  if (!error.empty()) {
+    unkept_versions_.Note(path, error);
+  }
+  return error.empty();
 }
 
 void MirrorSyncEngine::ResolveNow(const std::string& path, Resolution resolution,
                                   const std::optional<util::ContentHash>& expect_host,
-                                  const Precondition& expect_local) {
+                                  const Precondition& expect_local, Replaced replaced) {
   using Status = RemoteWorkspace::WriteResult::Status;
   std::lock_guard path_lock(store_.PathLock(path));
   const MirrorStore::Entry* held = store_.Find(path);
@@ -795,8 +805,8 @@ void MirrorSyncEngine::ResolveNow(const std::string& path, Resolution resolution
     return;
   }
   const std::uint32_t mode = entry.has_remote && entry.remote.mode != 0 ? entry.remote.mode : 0644;
-  if (!object.missing) {
-    KeepReplaced(path, expect_local);
+  if (!object.missing && !KeepReplaced(path, expect_local) && replaced == Replaced::KeepsAVersion) {
+    return;
   }
   const FileOpResult written =
       object.missing ? DeleteTreeEntry(store_.tree(), path, expect_local)
@@ -953,6 +963,7 @@ MirrorSyncEngine::Status MirrorSyncEngine::status() const {
     status.host_changed_files = host_changes_.files();
   }
   std::tie(status.trash_failures, status.trash_error) = trash_failures_.CountAndFirst();
+  std::tie(status.unkept_versions, status.unkept_version_error) = unkept_versions_.CountAndFirst();
   status.syncing = status.syncing || sync_requested_.load(std::memory_order_acquire);
   status.applying_host_changes = host_changes_queued_.load(std::memory_order_acquire) > 0;
   return status;
@@ -1856,7 +1867,10 @@ void MirrorSyncEngine::ApplyFetched(std::optional<std::vector<RemoteWorkspace::F
       ++status_.pulled_as_delta;
     }
     std::uint64_t size = object.content.size();
-    KeepReplaced(object.path, expect);
+    if (!KeepReplaced(object.path, expect)) {
+      TraceMirror("pull-skipped", object.path, &entry, "no version of it could be kept");
+      continue;
+    }
     FileOpResult result;
     if (!object.staged_file.empty()) {
       std::error_code ignored;
@@ -2130,7 +2144,6 @@ void MirrorSyncEngine::DeleteNow(const std::vector<std::string>& paths, bool und
     }
     if (result.ok()) {
       EraseEntry(path);
-      trash_failures_.Forget(path);
       removed.push_back(path);
     } else if (result.status == FileOpResult::Status::Conflict) {
       MirrorStore::Entry entry = *held;
@@ -2306,11 +2319,17 @@ void MirrorSyncEngine::SettleConflict(const std::string& path) {
         ResolveNow(path, Resolution::KeepLocal, object.hash);
         break;
       case Kind::Merged:
-        if (!sides.local.has_value() || !WriteMerged(path, util::HashContent(*sides.local), settlement.merged)) {
+        if (!sides.local.has_value()) {
           return;
         }
-        ResolveNow(path, Resolution::KeepLocal, object.hash);
-        break;
+        if (KeepReplaced(path, local_as_read)) {
+          if (WriteMerged(path, util::HashContent(*sides.local), settlement.merged)) {
+            ResolveNow(path, Resolution::KeepLocal, object.hash);
+            break;
+          }
+          return;
+        }
+        [[fallthrough]];
       case Kind::KeepBoth: {
         if (!sides.local.has_value()) {
           return;
@@ -2319,7 +2338,7 @@ void MirrorSyncEngine::SettleConflict(const std::string& path) {
         if (!copy.has_value()) {
           return;
         }
-        ResolveNow(path, Resolution::TakeRemote, std::nullopt, local_as_read);
+        ResolveNow(path, Resolution::TakeRemote, std::nullopt, local_as_read, Replaced::IsKeptAsACopy);
         if (callbacks_.kept_twice) {
           callbacks_.kept_twice(path, *copy);
         }
@@ -2337,7 +2356,6 @@ bool MirrorSyncEngine::WriteMerged(const std::string& path, const util::ContentH
     const MirrorStore::Entry* held = store_.Find(path);
     const std::uint32_t mode =
         held != nullptr && held->has_remote && held->remote.mode != 0 ? held->remote.mode : 0644;
-    KeepReplaced(path, Precondition::Of(local));
     written = WriteTreeFile(store_.tree(), path, merged, Precondition::Of(local), mode, std::nullopt,
                             Durability::Synced, store_.staging());
   }

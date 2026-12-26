@@ -138,6 +138,25 @@ std::optional<std::string> HubRefusal(const remote::NamedRoot& hub, std::string_
   return std::nullopt;
 }
 
+namespace {
+
+std::string KeepReplacedVersion(const std::filesystem::path& notes_root, std::string_view relative,
+                                const std::filesystem::path& file) {
+  std::error_code error;
+  if (!std::filesystem::exists(file, error) && !error) {
+    return {};
+  }
+  const std::optional<std::string> text = util::ReadTextFile(file);
+  if (!text.has_value()) {
+    return "cannot read it";
+  }
+  return KeepVersion(notes_root, relative, *text, std::chrono::system_clock::now())
+             ? std::string()
+             : "cannot write in " + HistoryRoot(notes_root).string();
+}
+
+}
+
 remote::MirrorSyncEngine::Options NotesSyncOptions(std::string machine, std::filesystem::path notes_root,
                                                    std::filesystem::path trash) {
   remote::MirrorSyncEngine::Options options;
@@ -153,12 +172,8 @@ remote::MirrorSyncEngine::Options NotesSyncOptions(std::string machine, std::fil
   options.policy.unreadable_state_relinks = true;
   options.policy.before_replace = [root = std::move(notes_root)](std::string_view path,
                                                                   const std::filesystem::path& file) {
-    if (!IsNoteFileName(file.filename().string()) || IsInDotFolder(path)) {
-      return;
-    }
-    if (const std::optional<std::string> text = util::ReadTextFile(file)) {
-      (void)KeepVersion(root, path, *text, std::chrono::system_clock::now());
-    }
+    return IsNoteFileName(file.filename().string()) && !IsInDotFolder(path) ? KeepReplacedVersion(root, path, file)
+                                                                             : std::string();
   };
   return options;
 }

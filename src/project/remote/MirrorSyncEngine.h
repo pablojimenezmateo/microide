@@ -32,7 +32,7 @@
 #include "project/remote/MirrorStore.h"
 #include "project/remote/RecentlyDeleted.h"
 #include "project/remote/RemoteWorkspace.h"
-#include "project/remote/TrashFailures.h"
+#include "project/remote/PathFailures.h"
 #include "util/SerialWorkQueue.h"
 
 namespace microide::project::remote {
@@ -59,7 +59,7 @@ class MirrorSyncEngine {
     std::filesystem::path trash;
     bool follow_host_renames = false;
     bool unreadable_state_relinks = false;
-    std::function<void(std::string_view path, const std::filesystem::path& file)> before_replace;
+    std::function<std::string(std::string_view path, const std::filesystem::path& file)> before_replace;
   };
 
   struct Options {
@@ -104,6 +104,8 @@ class MirrorSyncEngine {
     std::string state_set_aside;
     std::size_t trash_failures = 0;
     std::string trash_error;
+    std::size_t unkept_versions = 0;
+    std::string unkept_version_error;
     std::size_t refused_host_paths = 0;
     std::string first_refused_host_path;
     std::size_t pulled_as_delta = 0;
@@ -264,10 +266,11 @@ class MirrorSyncEngine {
   [[nodiscard]] bool CoveredByPendingTreeOp(std::string_view path, bool as_source) const;
   [[nodiscard]] UntrackedFiles TakeUntrackedLocalFiles();
   void AdoptUntrackedLocalFiles(UntrackedFiles untracked);
-  void KeepReplaced(std::string_view path, const Precondition& expect) const;
-  void ResolveNow(const std::string& path, Resolution resolution,
-                  const std::optional<util::ContentHash>& expect_host,
-                  const Precondition& expect_local = Precondition::Anything());
+  [[nodiscard]] bool KeepReplaced(std::string_view path, const Precondition& expect);
+  enum class Replaced { KeepsAVersion, IsKeptAsACopy };
+  void ResolveNow(const std::string& path, Resolution resolution, const std::optional<util::ContentHash>& expect_host,
+                  const Precondition& expect_local = Precondition::Anything(),
+                  Replaced replaced = Replaced::KeepsAVersion);
   std::optional<RemoteWorkspace::FetchedObject> FetchCurrent(const std::string& path, std::string* error);
   std::optional<std::filesystem::path> WriteCopy(std::string_view subdir, const std::string& path,
                                                  std::string_view bytes, std::string* error);
@@ -303,7 +306,8 @@ class MirrorSyncEngine {
   MirrorPullSchedule pulls_;
   HostRemovals removed_on_host_;
   HostUnreadablePaths host_unreadable_;
-  TrashFailures trash_failures_;
+  PathFailures trash_failures_{"cannot move ", " to the trash: "};
+  PathFailures unkept_versions_{"", ": "};
   bool rescan_owed_ = false;
   std::atomic<std::size_t> host_changes_queued_{0};
   std::atomic<bool> sync_requested_{false};

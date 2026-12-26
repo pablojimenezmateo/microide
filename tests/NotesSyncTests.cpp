@@ -345,6 +345,53 @@ void TestChangesToDifferentParagraphsMerge() {
          "the desk keeps its text from before the pull: " + std::to_string(desk_kept.size()));
 }
 
+std::filesystem::path WhereHistoryOf(const Machine& machine, std::string_view note) {
+  return notes::HistoryRoot(machine.session.notes) / std::filesystem::path(note);
+}
+
+void TestAPullThatCannotKeepAVersionLeavesTheNote() {
+  Machine laptop("laptop");
+  laptop.Write("plan.md", "plan\n");
+  laptop.Write("other.md", "other\n");
+  laptop.Link();
+  Machine desk("desk", laptop);
+  desk.Link();
+  WriteFile(WhereHistoryOf(desk, "plan.md"), "a file where the versions of plan should be");
+  laptop.Saved("plan.md", "plan, edited on laptop\n");
+  laptop.Saved("other.md", "other, edited on laptop\n");
+  desk.Sync();
+  Expect(desk.Has("plan.md", "plan\n"), "the note is not replaced while its text cannot be kept: " + desk.Text("plan.md"));
+  Expect(desk.Has("other.md", "other, edited on laptop\n"), "another note is updated");
+  const std::string told = desk.Status().unkept_version_error;
+  Expect(desk.Status().unkept_versions == 1 && told.starts_with("plan.md: "), "and the failure names the note: " + told);
+  desk.Sync();
+  Expect(desk.Has("plan.md", "plan\n") && desk.Status().unkept_versions == 1 && desk.Status().unkept_version_error == told,
+         "the next sync tries again and tells the same once");
+  std::filesystem::remove(WhereHistoryOf(desk, "plan.md"));
+  desk.Sync();
+  const std::vector<notes::NoteVersion> kept = notes::ListVersions(desk.session.notes, "plan.md");
+  Expect(desk.Has("plan.md", "plan, edited on laptop\n") && kept.size() == 1 && ReadFile(kept.front().file) == "plan\n",
+         "once Note History can be written the note is updated and its old text kept");
+  Expect(desk.Status().unkept_versions == 0 && desk.Status().conflicts == 0, "and nothing is left to tell");
+}
+
+void TestAMergeThatCannotKeepAVersionKeepsBoth() {
+  Machine laptop("laptop");
+  laptop.Write("plan.md", "first\nmiddle\nlast\n");
+  laptop.Link();
+  Machine desk("desk", laptop);
+  desk.Link();
+  WriteFile(WhereHistoryOf(laptop, "plan.md"), "a file where the versions of plan should be");
+  laptop.Write("plan.md", "FIRST\nmiddle\nlast\n");
+  desk.Saved("plan.md", "first\nmiddle\nLAST\n");
+  laptop.Sync();
+  Expect(laptop.Has("plan.md", "first\nmiddle\nLAST\n"), "plan holds the hub's text, not a merge: " + laptop.Text("plan.md"));
+  Expect(laptop.kept_twice.size() == 1 && ConflictCopies(laptop.session.notes, "laptop").size() == 1 &&
+             laptop.Has(laptop.kept_twice.front().second, "FIRST\nmiddle\nlast\n"),
+         "and one copy holds the laptop's text: " + std::to_string(laptop.kept_twice.size()));
+  Expect(laptop.Status().unkept_versions == 0 && laptop.Status().conflicts == 0, "so nothing waits and nothing is told");
+}
+
 void TestAMergeAfterAMergeStartsFromTheMergedText() {
   Machine laptop("laptop");
   laptop.Write("plan.md", "first\nmiddle\nlast\n");
@@ -743,6 +790,8 @@ void RegisterNotesSyncTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSync/EditedHereDeletedThere", TestEditedHereDeletedThere);
   AddTest(tests, "NotesSync/APulledDeleteGoesToTheTrash", TestAPulledDeleteGoesToTheTrash);
   AddTest(tests, "NotesSync/WithNoTrashAPulledDeleteStays", TestWithNoTrashAPulledDeleteStays);
+  AddTest(tests, "NotesSync/APullThatCannotKeepAVersionLeavesTheNote", TestAPullThatCannotKeepAVersionLeavesTheNote);
+  AddTest(tests, "NotesSync/AMergeThatCannotKeepAVersionKeepsBoth", TestAMergeThatCannotKeepAVersionKeepsBoth);
   AddTest(tests, "NotesSync/AMassDeleteIsHeldAndKeepThemPutsThemBack", [] { TestAMassDeleteIsHeldAtTwentyNotes(true); });
   AddTest(tests, "NotesSync/AMassDeleteIsHeldAndDeleteThemTrashesThem", [] { TestAMassDeleteIsHeldAtTwentyNotes(false); });
   AddTest(tests, "NotesSync/NineteenRemovalsAreNotHeld", TestNineteenRemovalsAreNotHeld);

@@ -33,6 +33,7 @@ constexpr std::array kKinds = {
     KindSpec{Kind::UnreadableOnHub, "unreadable", Tone::Warning, false, false, TreeContextTargetKind::NotesSyncLine},
     KindSpec{Kind::RefusedHubPaths, "refused", Tone::Warning, false, true, TreeContextTargetKind::NotesSyncNews},
     KindSpec{Kind::TrashFailed, "trash", Tone::Error, false, true, TreeContextTargetKind::NotesSyncNews},
+    KindSpec{Kind::VersionNotKept, "version", Tone::Error, false, true, TreeContextTargetKind::NotesSyncNews},
     KindSpec{Kind::StateSetAside, "set-aside", Tone::Warning, false, true, TreeContextTargetKind::NotesSyncNews},
     KindSpec{Kind::OtherHub, "other-hub", Tone::Info, false, true, TreeContextTargetKind::NotesSyncNews},
 };
@@ -100,6 +101,15 @@ std::vector<NotesSyncProblem> NotesSyncProblemsOf(const project::remote::NotesSy
                         .message = project::remote::FormatCount(status.trash_failures, "note", "notes") +
                                    " removed on the hub could not be moved to the trash here: " + status.trash_error,
                         .notes = status.trash_failures});
+  }
+  if (status.unkept_versions != 0) {
+    problems.push_back({.kind = Kind::VersionNotKept,
+                        .target = SpecOf(Kind::VersionNotKept).name,
+                        .message = project::remote::FormatCount(status.unkept_versions, "note", "notes") +
+                                   (status.unkept_versions == 1 ? " was" : " were") +
+                                   " not updated from the hub, because Note History could not keep the text here: " +
+                                   status.unkept_version_error,
+                        .notes = status.unkept_versions});
   }
   if (!status.state_set_aside.empty()) {
     problems.push_back({.kind = Kind::StateSetAside,
