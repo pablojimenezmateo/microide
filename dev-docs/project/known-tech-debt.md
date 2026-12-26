@@ -201,22 +201,6 @@ public header (the escape parser's states and `Consume*Locked` steps, the
 host-mirror state the 2026-11 ledger already named), then set the cap at the
 result and keep it there.
 
-### TD-2026-12-19-476 — an overwriting tree op is still two steps on a filesystem with neither hard links nor `RENAME_EXCHANGE`.
-
-An overwriting rename or create (`ApplyLocalTreeOps`, used by the file tree, path
-mutations, LSP workspace edits and a remote project's mirror) keeps the old file
-for the batch's undo by a hard link and replaces it in one `rename(2)`; where
-links are refused it swaps the new one in with `renameat2(RENAME_EXCHANGE)`. On a
-filesystem that supports neither (exFAT, some FUSE filesystems) it still sets the
-destination aside under its staging name (`.<name>.microide-staging.<pid>.<seq>`)
-first and then moves the new one in: a kill between the two renames leaves the
-destination missing, its old bytes only under the staging name, until someone
-renames it back. The fix would be a third tier: copy the old file aside, one copy
-of the file on those filesystems only, then replace in one `rename(2)`; the test
-is `LocalWriteFaultMatrix/EveryCrashPointOfAnOverwritingTreeOpLeavesTheOldOrTheNewTree`
-with both the link and the exchange refused by fault points. Not done because no
-supported setup needs it yet (feature minimalism, 2026-12-19).
-
 ### TD-2026-12-20-478 — a hung name lookup holds a phone's connection attempt past its budget and its cancel.
 
 The phone's ssh opener (`src/mobile/SshLink.cpp`, `ConnectSocket`) resolves the

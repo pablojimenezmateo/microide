@@ -342,9 +342,14 @@ overwritten file is kept for the batch's undo by a hard link and replaced in one
 `rename(2)`. Where links are refused (SELinux on Android, a filesystem without
 them; the fault point `fail=EPERM:tree-op.linking-aside#0` refuses every one), it
 is swapped in by `renameat2(RENAME_EXCHANGE)` as a folder is, and a kill after
-the swap leaves the old one under the source's name, nothing lost. Only where the
-exchange is unsupported too is the destination set aside first, with a moment in
-which it is missing.
+the swap leaves the old one under the source's name, nothing lost. Where the
+exchange is unsupported too (exFAT, some FUSE filesystems; the fault point
+`tree-op.exchanging` refuses it), an overwritten file is copied aside, one copy of
+that file, and replaced in one `rename(2)` all the same. Only a folder replaced
+over a folder on such a filesystem is still set aside first, with a moment in
+which the destination is missing and the old folder is whole under its staging
+name: no filesystem call replaces a folder that holds files, so there is nothing
+to copy it for.
 
 | writer | entry | kill at every step | injected write failure |
 | --- | --- | --- | --- |
@@ -352,7 +357,7 @@ which it is missing.
 | replace-in-project | `RunProjectReplace` -> `WriteText` per file | the save matrix (same path) | `WorkspaceShell/AReplaceAllThatCannotWriteOneFileKeepsItAndSaysWhich` |
 | merge output, its backup restore | `WorkspaceCompareInteractionCoordinator` -> `WriteText`, `ApplyTreeOp` | the save matrix (same path) | the save matrix (same path); no merge-specific row test |
 | plugin `files.write_text` | `PluginWorkspaceInterop` -> `WriteGateFor(path).WriteText` | the save matrix (same path) | the save matrix (same path) |
-| sidebar create / rename / move / delete / trash, path mutations | `WorkspaceSidebarCoordinatorActions`, `WorkspacePathMutationCoordinator` -> `ApplyTreeOp(s)` | `LocalWriteFaultMatrix/EveryCrashPointOfAnOverwritingTreeOpLeavesTheOldOrTheNewTree` (with hard links and with them refused); rollback: `Project/ATreeBatchIsAllOrNothing`, `Project/AFailedBatchUndoesItsOverwrites` (both ways) | the batch's own rollback (a failed op undoes the batch) |
+| sidebar create / rename / move / delete / trash, path mutations | `WorkspaceSidebarCoordinatorActions`, `WorkspacePathMutationCoordinator` -> `ApplyTreeOp(s)` | `LocalWriteFaultMatrix/EveryCrashPointOfAnOverwritingTreeOpLeavesTheOldOrTheNewTree` (with hard links, with them refused, and with the exchange refused too); rollback: `Project/ATreeBatchIsAllOrNothing`, `Project/AFailedBatchUndoesItsOverwrites` (all three ways) | the batch's own rollback (a failed op undoes the batch) |
 | LSP workspace edits (rename, code actions, resource ops) | `WorkspaceEditService` -> open buffers, then `ApplyTreeOps` and saves | the tree-op and save matrices | the tree-op rollback |
 | session, settings, recents, debug state | `PersistedRecordWriter` -> `DurableFile` | the monkey's kill -9 (the session restore oracle) | not held: a full disk under these has no row to show (TD-2026-11-16-452 item 3) |
 | remote mirror | `MirrorWriteGate`, `MirrorStore`, `TreeFiles` | `MirrorFaultMatrix/*` (kill, power cut at each disk step) | `MirrorFaultMatrix/*` |

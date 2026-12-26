@@ -20,6 +20,7 @@
 #include "project/LocalTreeOps.h"
 #include "util/CrashPoint.h"
 #include "util/CrashPointControl.h"
+#include "util/DurableFile.h"
 #include "util/Parse.h"
 #include "util/TextFileIO.h"
 
@@ -30,11 +31,14 @@ namespace {
 constexpr std::string_view kHelperFlag = "--local-write-fault-client";
 
 constexpr std::string_view kLinksRefused = "+links-refused";
+constexpr std::string_view kExchangeRefused = "+exchange-refused";
 constexpr std::string_view kLinkingAsideSite = "tree-op.linking-aside";
+constexpr std::string_view kExchangingSite = "tree-op.exchanging";
 
 std::atomic<std::size_t> g_steps{0};
 std::atomic<std::size_t> g_kill_at{std::numeric_limits<std::size_t>::max()};
 std::atomic<bool> g_refuse_links{false};
+std::atomic<bool> g_refuse_exchange{false};
 std::atomic<std::size_t> g_links_refused{0};
 
 int KillAtStep(const char* site, std::string_view ) {
@@ -44,6 +48,9 @@ int KillAtStep(const char* site, std::string_view ) {
   if (g_refuse_links.load() && std::string_view(site) == kLinkingAsideSite) {
     g_links_refused.fetch_add(1);
     return EPERM;
+  }
+  if (g_refuse_exchange.load() && std::string_view(site) == kExchangingSite) {
+    return EINVAL;
   }
   return 0;
 }
@@ -259,7 +266,23 @@ std::optional<std::string> ContentAt(const std::filesystem::path& path) {
   return ReadAll(path);
 }
 
-std::string TreeStateProblem(const std::filesystem::path& dir, std::string_view mode, bool links_refused) {
+struct Refused {
+  bool links = false;
+  bool exchange = false;
+};
+
+bool OldFolderIsSetAside(const std::filesystem::path& dir) {
+  for (const auto& entry : std::filesystem::directory_iterator(dir)) {
+    if (util::IsTemporaryStagingFilename(entry.path().filename().string()) &&
+        ContentAt(entry.path() / "inner.txt") == "old inner\n" &&
+        ContentAt(entry.path() / "only-old.txt").has_value()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::string TreeStateProblem(const std::filesystem::path& dir, std::string_view mode, Refused refused) {
   if (mode == "tree-rename-dir") {
     const auto at_to = ContentAt(dir / "to" / "inner.txt");
     const auto at_from = ContentAt(dir / "from" / "inner.txt");
@@ -267,12 +290,16 @@ std::string TreeStateProblem(const std::filesystem::path& dir, std::string_view 
                            at_from == "moved in\n";
     const bool new_state = at_to == "moved in\n" && !ContentAt(dir / "to" / "only-old.txt").has_value() &&
                            !std::filesystem::exists(dir / "from");
-    const bool swapped = at_to == "moved in\n" && !ContentAt(dir / "to" / "only-old.txt").has_value() &&
-                         at_from == "old inner\n" && ContentAt(dir / "from" / "only-old.txt").has_value();
-    return old_state || new_state || swapped
+    const bool swapped = !refused.exchange && at_to == "moved in\n" &&
+                         !ContentAt(dir / "to" / "only-old.txt").has_value() && at_from == "old inner\n" &&
+                         ContentAt(dir / "from" / "only-old.txt").has_value();
+    const bool set_aside = refused.exchange && !std::filesystem::exists(dir / "to") && at_from == "moved in\n" &&
+                           OldFolderIsSetAside(dir);
+    return old_state || new_state || swapped || set_aside
                ? std::string()
-               : "the folder is neither the old one, the moved one, nor the moved one with the old one under "
-                 "the source's name";
+               : "the folder is neither the old one, the moved one, the moved one with the old one under the "
+                 "source's name, nor (no exchange: no filesystem call replaces a folder that holds files) the "
+                 "old one whole under its staging name";
   }
   const auto at_to = ContentAt(dir / "to.txt");
   if (mode == "tree-create-over") {
@@ -282,20 +309,23 @@ std::string TreeStateProblem(const std::filesystem::path& dir, std::string_view 
   const auto at_from = ContentAt(dir / "from.txt");
   const bool old_state = at_to == "the overwritten file\n" && at_from == "the renamed file\n";
   const bool new_state = at_to == "the renamed file\n" && !at_from.has_value();
-  const bool swapped = links_refused && at_to == "the renamed file\n" && at_from == "the overwritten file\n";
+  const bool swapped = refused.links && !refused.exchange && at_to == "the renamed file\n" &&
+                       at_from == "the overwritten file\n";
   return old_state || new_state || swapped
              ? std::string()
-             : "neither the old pair, the renamed file, nor (links refused) the renamed file with the old one under "
-               "the source's name";
+             : "neither the old pair, the renamed file, nor (links refused, exchanged) the renamed file with the "
+               "old one under the source's name";
 }
 
 void TestEveryCrashPointOfAnOverwritingTreeOpLeavesTheOldOrTheNewTree() {
-  for (const bool links_refused : {false, true}) {
+  for (const Refused refused : {Refused{}, Refused{.links = true}, Refused{.links = true, .exchange = true}}) {
     for (const TreeCase& c : std::vector<TreeCase>{{"rename a file over a file", "tree-rename-file"},
                                                    {"rename a folder over a folder", "tree-rename-dir"},
                                                    {"create a file over a file", "tree-create-over"}}) {
-      const std::string name = c.name + (links_refused ? " (hard links refused)" : "");
-      const std::string mode = c.mode + (links_refused ? std::string(kLinksRefused) : std::string());
+      const std::string name = c.name + (refused.links ? " (hard links refused)" : "") +
+                               (refused.exchange ? " (exchange refused)" : "");
+      const std::string mode = c.mode + (refused.links ? std::string(kLinksRefused) : std::string()) +
+                               (refused.exchange ? std::string(kExchangeRefused) : std::string());
       TemporaryDirectory temp;
       const std::filesystem::path dir = temp.path() / "project";
       const std::filesystem::path unused = temp.path() / "unused";
@@ -304,16 +334,16 @@ void TestEveryCrashPointOfAnOverwritingTreeOpLeavesTheOldOrTheNewTree() {
       const HelperRun clean = RunHelper(dir, unused, mode, std::numeric_limits<std::size_t>::max());
       Expect(clean.exit_code == 0 && clean.steps > 0,
              name + ": an undisturbed op succeeds and passes crash points (" + std::to_string(clean.steps) + ")");
-      Expect(TreeStateProblem(dir, c.mode, links_refused).empty(),
+      Expect(TreeStateProblem(dir, c.mode, refused).empty(),
              name + ": an undisturbed op leaves the new tree:" + DescribeTree(dir));
       const bool links_a_file = c.mode != "tree-rename-dir";
-      Expect((clean.links_refused > 0) == (links_refused && links_a_file),
+      Expect((clean.links_refused > 0) == (refused.links && links_a_file),
              name + ": hard links were refused " + std::to_string(clean.links_refused) + " times");
       for (std::size_t step = 0; step < clean.steps; ++step) {
         SetUpTree(dir, c.mode);
         const HelperRun run = RunHelper(dir, unused, mode, step);
         Expect(run.killed, name + ": the helper is killed at step " + std::to_string(step));
-        const std::string problem = TreeStateProblem(dir, c.mode, links_refused);
+        const std::string problem = TreeStateProblem(dir, c.mode, refused);
         Expect(problem.empty(), name + ": a kill at step " + std::to_string(step) + " of " +
                                     std::to_string(clean.steps) + " left " + problem + ":" + DescribeTree(dir));
       }
@@ -339,10 +369,9 @@ int RunLocalWriteFaultClient(int argc, char** argv) {
   g_kill_at.store(*kill_at);
   util::SetCrashPointHook(&KillAtStep);
   if (mode.starts_with("tree-")) {
-    const bool refuse_links = mode.ends_with(kLinksRefused);
-    g_refuse_links.store(refuse_links);
-    const bool applied =
-        ApplyTreeMode(target, refuse_links ? mode.substr(0, mode.size() - kLinksRefused.size()) : mode);
+    g_refuse_links.store(mode.find(kLinksRefused) != std::string_view::npos);
+    g_refuse_exchange.store(mode.find(kExchangeRefused) != std::string_view::npos);
+    const bool applied = ApplyTreeMode(target, mode.substr(0, mode.find('+')));
     util::SetCrashPointHook(nullptr);
     std::printf("%zu\n%zu\n", g_steps.load(), g_links_refused.load());
     std::fflush(stdout);
