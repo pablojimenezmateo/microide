@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +54,7 @@ import dev.pjimenez.microide.ui.theme.Line
 import dev.pjimenez.microide.ui.theme.LocalPalette
 import dev.pjimenez.microide.ui.theme.Palette
 import dev.pjimenez.microide.ui.theme.Tone
+import dev.pjimenez.microide.ui.theme.Type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -142,20 +142,19 @@ private fun Marker(block: NoteBlock, onToggle: (NoteBlock) -> Unit, content: @Co
 @Composable
 private fun Block(block: NoteBlock) {
     val palette = LocalPalette.current
-    val body = MaterialTheme.typography.bodyLarge
     when (block.kind) {
         BlockKind.Paragraph -> Text(
             block.lines.annotated(palette),
             color = if (block.quote > 0) palette.textSecondary else palette.textPrimary,
-            style = body,
+            style = Type.Body,
         )
         BlockKind.Heading -> Text(
             block.lines.annotated(palette),
             color = palette.textPrimary,
             style = when (block.level) {
-                1 -> MaterialTheme.typography.headlineSmall
-                2 -> MaterialTheme.typography.titleLarge
-                else -> MaterialTheme.typography.titleMedium
+                1 -> Type.Heading1
+                2 -> Type.Heading2
+                else -> Type.Body
             },
         )
         BlockKind.Code, BlockKind.FrontMatter -> Text(
@@ -164,7 +163,7 @@ private fun Block(block: NoteBlock) {
             color = palette.textPrimary,
             fontFamily = FontFamily.Monospace,
             softWrap = false,
-            style = MaterialTheme.typography.bodyMedium,
+            style = Type.Caption,
         )
         BlockKind.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(palette.border))
         BlockKind.Table -> Table(block)

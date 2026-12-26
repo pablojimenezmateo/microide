@@ -2,7 +2,6 @@ package dev.pjimenez.microide.ui
 
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -15,6 +14,7 @@ import dev.pjimenez.microide.ui.theme.LocalPalette
 import dev.pjimenez.microide.ui.theme.Page
 import dev.pjimenez.microide.ui.theme.TextAction
 import dev.pjimenez.microide.ui.theme.Tone
+import dev.pjimenez.microide.ui.theme.Type
 
 fun Endpoint.label(): String = "$user@$address" + if (port != 22) ":$port" else ""
 
@@ -42,7 +42,7 @@ fun HostsScreen(bridge: Bridge, links: HostLinks, onOpen: (String) -> Unit, onAd
     LazyColumn {
         items(hosts, key = Host::id) { host ->
             ListRow(onClick = { onOpen(host.id) }) {
-                Text(host.title(), color = palette.textPrimary, style = MaterialTheme.typography.titleMedium)
+                Text(host.title(), color = palette.textPrimary, style = Type.Body)
                 Line(host.route(), Tone.Muted)
                 links.status(host.id)?.let { status ->
                     val (text, tone) = status.headline()

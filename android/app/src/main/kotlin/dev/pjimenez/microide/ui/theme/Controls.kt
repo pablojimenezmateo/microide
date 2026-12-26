@@ -28,7 +28,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -84,7 +83,7 @@ fun Header(title: String, back: (() -> Unit)?, actions: @Composable RowScope.() 
         Text(
             title,
             color = palette.chromeText,
-            style = MaterialTheme.typography.titleMedium,
+            style = Type.Body,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(horizontal = GapM).semantics { heading() },
@@ -176,13 +175,13 @@ fun Field(label: String, state: TextFieldState, keyboard: KeyboardType = Keyboar
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     Column(verticalArrangement = Arrangement.spacedBy(GapS)) {
-        Text(label, color = palette.textSecondary, style = MaterialTheme.typography.labelLarge)
+        Text(label, color = palette.textSecondary, style = Type.Caption)
         BasicTextField(
             state = state,
             lineLimits = if (multiline) TextFieldLineLimits.MultiLine(maxHeightInLines = 8) else TextFieldLineLimits.SingleLine,
             interactionSource = source,
             keyboardOptions = KeyboardOptions(keyboardType = keyboard),
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.textPrimary),
+            textStyle = Type.Body.copy(color = palette.textPrimary),
             cursorBrush = SolidColor(palette.accent),
             modifier = Modifier
                 .fillMaxWidth()
@@ -199,7 +198,7 @@ fun Line(text: String, tone: Tone = Tone.Default, small: Boolean = false) {
     Text(
         text,
         color = LocalPalette.current.tone(tone),
-        style = if (small) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+        style = if (small) Type.Small else Type.Caption,
     )
 }
 
@@ -208,7 +207,7 @@ fun SectionTitle(text: String) {
     Text(
         text,
         color = LocalPalette.current.textSecondary,
-        style = MaterialTheme.typography.titleSmall,
+        style = Type.Caption,
         modifier = Modifier.padding(top = GapM).semantics { heading() },
     )
 }
@@ -222,7 +221,7 @@ fun CodeBlock(text: String) {
         Text(
             text,
             color = palette.textPrimary,
-            style = MaterialTheme.typography.bodySmall.copy(textIndent = TextIndent(restLine = HangingIndent)),
+            style = Type.Small.copy(textIndent = TextIndent(restLine = HangingIndent)),
             modifier = Modifier.fillMaxWidth().background(palette.surfaceBackground).padding(GapM),
         )
     }

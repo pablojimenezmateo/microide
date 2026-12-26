@@ -8,7 +8,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +30,7 @@ import dev.pjimenez.microide.ui.theme.LocalPalette
 import dev.pjimenez.microide.ui.theme.PrimaryAction
 import dev.pjimenez.microide.ui.theme.TextAction
 import dev.pjimenez.microide.ui.theme.Tone
+import dev.pjimenez.microide.ui.theme.Type
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -125,7 +125,7 @@ fun NotesList(
 @Composable
 fun NoteRow(row: NotesRow, onClick: () -> Unit) {
     ListRow(onClick = onClick) {
-        Text(row.title, color = LocalPalette.current.textPrimary, style = MaterialTheme.typography.titleMedium)
+        Text(row.title, color = LocalPalette.current.textPrimary, style = Type.Body)
         if (row.line.isNotEmpty()) {
             Line(row.line)
         }
