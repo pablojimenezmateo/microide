@@ -7,9 +7,11 @@
 #include "terminal/TerminalHostWire.h"
 #include "terminal/TerminalSession.h"
 
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace microide::tests {
@@ -923,6 +925,122 @@ void TestNothingIsPredictedWhereThePositionIsUnknown() {
   }
 }
 
+
+constexpr std::string_view kOutageStart = "[the host was unreachable for ";
+constexpr std::string_view kOutageEnd = ": it stopped answering; what you typed meanwhile was not sent]";
+
+std::string TextOf(const TerminalSession& session) {
+  std::string text;
+  for (const TerminalLine& line : session.SnapshotLines()) {
+    text += LineText(line) + "\n";
+  }
+  return text;
+}
+
+bool ShowsTheOutageOnce(const TerminalSession& session) {
+  const std::string text = TextOf(session);
+  const std::size_t start = text.find(kOutageStart);
+  const std::size_t end = text.find(kOutageEnd);
+  return start != std::string::npos && start == text.rfind(kOutageStart) && end != std::string::npos && start < end &&
+         text.find('\n', start) > end;
+}
+
+void LoseTheLinkPastTheGraceAndType(Mirror& mirror) {
+  TerminalSessionTestAccess::SetDetachGrace(mirror.client, std::chrono::milliseconds(0));
+  mirror.client.HostEnded(terminal::HostEnd::LinkLost, "it stopped answering", std::chrono::steady_clock::now());
+  mirror.client.PasteText("typed");
+}
+
+void ReattachFrom(Mirror& mirror, const std::optional<TerminalSession::HostResumePoint>& resume) {
+  mirror.client.ReattachHost(mirror.channel);
+  if (resume.has_value()) {
+    mirror.builder.Resume(resume->screen_top, resume->alternate);
+  } else {
+    mirror.builder.Reset();
+  }
+}
+
+void WriteNumberedLines(Mirror& mirror, int count) {
+  for (int i = 0; i < count; ++i) {
+    mirror.Write("line " + std::to_string(i) + "\r\n");
+  }
+}
+
+void TestAnOutageLineOutlivesTheWholeScreenSentToAViewThatHadNone() {
+  Mirror mirror(4, 100);
+  WriteNumberedLines(mirror, 2);
+  LoseTheLinkPastTheGraceAndType(mirror);
+  const auto resume = mirror.client.host_resume_point();
+  Expect(!resume.has_value(), "a view that never got a frame has no point to resume from");
+  ReattachFrom(mirror, resume);
+  Expect(mirror.Sync() && mirror.frame.has(TerminalHostFrame::kReset), "so the host sends the whole screen");
+  Expect(ShowsTheOutageOnce(mirror.client), "and the outage's line is there after it:\n" + TextOf(mirror.client));
+  Expect(TextOf(mirror.client).find("line 1\n") != std::string::npos, "with the host's lines");
+}
+
+void TestAnOutageLineOutlivesAScreenThatGrewMeanwhile() {
+  Mirror mirror(4, 100);
+  WriteNumberedLines(mirror, 12);
+  Expect(mirror.Sync(), "sync");
+  LoseTheLinkPastTheGraceAndType(mirror);
+  const auto resume = mirror.client.host_resume_point();
+  mirror.client.Resize(8, 100);
+  mirror.host.Resize(8, 100);
+  ReattachFrom(mirror, resume);
+  Expect(mirror.Sync() && resume.has_value() && mirror.frame.screen_top < resume->screen_top,
+         "the taller screen starts above the point the view resumes from");
+  Expect(ShowsTheOutageOnce(mirror.client), "and the outage's line is there after it:\n" + TextOf(mirror.client));
+  mirror.Write("after\r\n");
+  Expect(mirror.Sync(), "the next frame fits");
+  Expect(ShowsTheOutageOnce(mirror.client) && TextOf(mirror.client).find("after\n") != std::string::npos,
+         "and leaves the line where it is:\n" + TextOf(mirror.client));
+}
+
+void TestAScreenThatGrowsLaterLeavesTheOutageLineAboveIt() {
+  Mirror mirror(4, 100);
+  WriteNumberedLines(mirror, 12);
+  Expect(mirror.Sync(), "sync");
+  LoseTheLinkPastTheGraceAndType(mirror);
+  ReattachFrom(mirror, mirror.client.host_resume_point());
+  Expect(mirror.Sync() && ShowsTheOutageOnce(mirror.client), "the line is written on return");
+  mirror.client.Resize(8, 100);
+  mirror.host.Resize(8, 100);
+  Expect(mirror.Sync(), "the taller screen takes rows back from the scrollback");
+  const std::vector<TerminalLine> lines = mirror.client.SnapshotLines();
+  Expect(ShowsTheOutageOnce(mirror.client) && lines.size() > 8 &&
+             LineText(lines[lines.size() - 9]).starts_with(kOutageStart),
+         "and the line is the row above it:\n" + TextOf(mirror.client));
+  Expect(lines.size() > 8 && LineText(lines[lines.size() - 8]) == "line 5", "over the host's own rows");
+}
+
+void TestAnOutageLineOutlivesAFrameThatDoesNotFit() {
+  Mirror mirror(4, 100);
+  WriteNumberedLines(mirror, 12);
+  Expect(mirror.Sync(), "sync");
+  LoseTheLinkPastTheGraceAndType(mirror);
+  mirror.client.ReattachHost(mirror.channel);
+  mirror.builder.Resume(0, false);
+  Expect(!mirror.Sync(), "a frame that continues another screen does not fit");
+  mirror.builder.Reset();
+  Expect(mirror.Sync(), "the whole screen asked for instead does");
+  Expect(ShowsTheOutageOnce(mirror.client), "and the outage's line is there after it:\n" + TextOf(mirror.client));
+}
+
+void TestALinkLostAgainBeforeAnyFrameIsOneOutage() {
+  Mirror mirror(4, 100);
+  WriteNumberedLines(mirror, 2);
+  Expect(mirror.Sync(), "sync");
+  LoseTheLinkPastTheGraceAndType(mirror);
+  const auto resume = mirror.client.host_resume_point();
+  mirror.client.ReattachHost(mirror.channel);
+  mirror.client.HostEnded(terminal::HostEnd::LinkLost, "the connection closed", std::chrono::steady_clock::now());
+  Expect(mirror.client.host_status().detached, "the view is still without its host");
+  Expect(TextOf(mirror.client).find("unreachable") == std::string::npos, "and nothing is written before the host answers");
+  ReattachFrom(mirror, resume);
+  Expect(mirror.Sync(), "the host's frame arrives");
+  Expect(ShowsTheOutageOnce(mirror.client), "one line for the whole time, with what was typed in it:\n" + TextOf(mirror.client));
+}
+
 class HostThatAnswersBeforeItReturns final : public platform::ProcessLauncher, public terminal::HostTerminalSource {
  public:
   std::vector<std::string> ResolveArgv(std::vector<std::string> argv) const override { return argv; }
@@ -1015,6 +1133,14 @@ void RegisterTerminalHostTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TerminalHost/NotificationAndLinksReachTheClient",
           TestHostNotificationAndLinksReachTheClient);
   AddTest(tests, "TerminalHost/UnderlineColourReachesTheClient", TestHostUnderlineColourReachesTheClient);
+  AddTest(tests, "TerminalHost/AnOutageLineOutlivesTheWholeScreenSentToAViewThatHadNone",
+          TestAnOutageLineOutlivesTheWholeScreenSentToAViewThatHadNone);
+  AddTest(tests, "TerminalHost/AnOutageLineOutlivesAScreenThatGrewMeanwhile",
+          TestAnOutageLineOutlivesAScreenThatGrewMeanwhile);
+  AddTest(tests, "TerminalHost/AScreenThatGrowsLaterLeavesTheOutageLineAboveIt",
+          TestAScreenThatGrowsLaterLeavesTheOutageLineAboveIt);
+  AddTest(tests, "TerminalHost/AnOutageLineOutlivesAFrameThatDoesNotFit", TestAnOutageLineOutlivesAFrameThatDoesNotFit);
+  AddTest(tests, "TerminalHost/ALinkLostAgainBeforeAnyFrameIsOneOutage", TestALinkLostAgainBeforeAnyFrameIsOneOutage);
   AddTest(tests, "TerminalHost/ATerminalTheHostRefusedAtOnceIsNotRunning",
           TestATerminalTheHostRefusedAtOnceIsNotRunning);
   AddTest(tests, "TerminalHost/ModeChangeDuringABurstLeavesTheConfirmedScreenExact",

@@ -243,6 +243,14 @@ A host terminal whose link drops SHALL be detached only once the link has been d
 - **WHEN** the link stops answering for a minute while the user keeps typing
 - **THEN** the tab reads detached from the grace's end, one notice says typing is off, nothing typed during the outage is sent, and on return one line says the host was unreachable for 1 min, that it stopped answering, and that what was typed was not sent
 
+#### Scenario: The host's first frame on return rewrites the view's rows
+- **WHEN** a detached terminal's link returns and the host's first frame replaces the view's rows: the whole screen for a view that had none or whose frame did not fit, or a screen that starts above the point the view resumed from
+- **THEN** the outage's line is written once that frame is applied, above the screen, with the duration counted to the link's return, and a link lost again before any frame arrived is the same outage with one line
+
+#### Scenario: The screen takes rows back from the scrollback
+- **WHEN** a later frame's screen starts above the previous one, as after the view grows taller
+- **THEN** a line the client wrote itself (the outage's line, the reattach mark) stays, directly above the screen, and only the host's rows move into the screen
+
 #### Scenario: The terminal is gone on return
 - **WHEN** a detached terminal's server restarted while the link was down
 - **THEN** the outage's line comes first, then the line saying the shell ended and Enter starts a new one

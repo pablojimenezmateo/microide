@@ -2395,7 +2395,14 @@ outage. The scrollback gets one line when the outage ends, not when it starts:
 meanwhile was not sent]"*, the cause mapped from the transport's reason
 (`kLinkDeadReason`, `kUserDisconnectReason`, anything else is "the connection
 closed"). A terminal that does not come back gets that line, then the shell-ended
-line.
+line. The line is written when the host's first frame that fits has been applied,
+not when the link returns (`TerminalHostOutage::link_back_at` keeps the moment and
+the decision): that frame may replace every row of the view (a view that never had
+a screen attaches without a resume point and gets a reset frame, and so does a view
+whose frame did not fit), and a line written before it was lost with them. For the
+same reason `TakeBackHostRows` keeps the lines the client wrote itself above the
+screen when a taller screen takes rows back from the scrollback; it used to pop
+them with the host's rows. A link lost again before any frame is the same outage.
 
 **Revised (2026-11-02): unclaimed terminals are reopened, not offered.** A host
 terminal of the project's root that no tab claims and no client is attached to

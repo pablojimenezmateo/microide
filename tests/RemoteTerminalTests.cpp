@@ -1416,18 +1416,16 @@ void TestABlipLeavesTheTerminalAsItWas() {
 }
 
 void TestAnOutageCountsFromTheHostsLastAnswer() {
-  TerminalSession session;
-  TerminalSessionTestAccess::Reset(session, 6, 60);
+  Mirror mirror(6, 60);
+  TerminalSession& session = mirror.client;
   TerminalSessionTestAccess::SetDetachGrace(session, std::chrono::milliseconds(0));
-  const auto channel = std::make_shared<RecordingChannel>();
-  TerminalSessionTestAccess::EnterHostMode(session, channel);
   session.HostEnded(terminal::HostEnd::LinkLost, "it stopped answering",
                     std::chrono::steady_clock::now() - std::chrono::seconds(18));
-  session.ReattachHost(channel);
+  session.ReattachHost(mirror.channel);
+  Expect(mirror.Sync(), "the host's screen arrives");
   const std::string text = ScreenText(session);
   Expect(text.find("[the host was unreachable for 18 s: it stopped answering]") != std::string::npos,
          "an outage found 8 s after the host's last answer is counted from that answer:\n" + text);
-  session.Stop();
 }
 
 void TestALongOutageDropsTypingAndSaysSoAtItsEnd() {
