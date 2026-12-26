@@ -1704,9 +1704,6 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
   }
   if (focused && find_shown) {
     pane_key.Add(std::string_view(buffer_search.query.text())).Add(buffer_search.HighlightsItsMatchList());
-    if (buffer_search.HighlightsItsMatchList()) {
-      pane_key.Add(buffer_search.matches_revision);
-    }
   }
   const std::span<const editor::PublishedDiagnostic> diagnostics = paint.diagnostics;
   const EditorRowKeyInputs inputs{
@@ -1727,6 +1724,7 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
       .indent_guides = paint.indent_guides,
       .fold_marks = paint.view_model.fold_gutter_marks,
       .active_search_match = focused ? ActiveBufferSearchMatch() : std::nullopt,
+      .explicit_search_matches = paint.explicit_search_matches,
       .find_scope = paint.find_scope,
       .blame = paint.blame,
   };

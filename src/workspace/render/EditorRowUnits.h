@@ -41,6 +41,7 @@ struct EditorRowKeyInputs {
   bool indent_guides = false;
   std::span<const editor::FoldGutterMark> fold_marks;
   std::optional<editor::SelectionRange> active_search_match;
+  std::span<const editor::SelectionRange> explicit_search_matches;
   std::optional<editor::SelectionRange> find_scope;
   const editor::EditorBlameOverlay* blame = nullptr;
   std::span<const std::pair<std::size_t, std::uint64_t>> extra_line_keys;

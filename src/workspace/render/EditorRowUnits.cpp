@@ -181,6 +181,16 @@ void FoldLineStatesIntoRows(const EditorRowKeyInputs& inputs, std::span<const Ro
     ForRangeLines(by_line, *inputs.active_search_match,
                   [&](std::size_t row, std::uint64_t from, std::uint64_t to) { fold_into(row, 0xF1, from, to); });
   }
+  if (!inputs.explicit_search_matches.empty() && !by_line.empty()) {
+    const std::span<const editor::SelectionRange> matches = inputs.explicit_search_matches;
+    const auto first_shown = std::partition_point(matches.begin(), matches.end(), [&](const editor::SelectionRange& m) {
+      return m.start.line < by_line.front().line;
+    });
+    for (auto match = first_shown; match != matches.end() && match->start.line <= by_line.back().line; ++match) {
+      ForRangeLines(by_line, *match,
+                    [&](std::size_t row, std::uint64_t from, std::uint64_t to) { fold_into(row, 0xF2, from, to); });
+    }
+  }
   if (inputs.find_scope.has_value()) {
     ForRangeLines(by_line, *inputs.find_scope,
                   [&](std::size_t row, std::uint64_t from, std::uint64_t to) { fold_into(row, 0xF5, from, to); });

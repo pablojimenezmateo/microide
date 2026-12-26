@@ -4608,6 +4608,41 @@ void TestSwitchingBetweenLookAlikeFilesRepaintsOnlyWhatDiffers() {
          "a file with the same text, caret and scroll repaints nothing in the pane");
 }
 
+void TestOpeningLookAlikeFilesUnderAFindWithOptionsRepaintsOnlyWhatDiffers() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("one.txt", "file 1\n");
+  constexpr int kFiles = 4;
+  for (int i = 0; i < kFiles; ++i) {
+    WriteFile(fixture.root / ("f" + std::to_string(i) + ".txt"), "file " + std::to_string(i) + "\n");
+  }
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "search file"), "the find widget opens");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "opening the find widget");
+  const workspace::FindWidgetLayout fw = TestAccess::FindWidgetControls(fixture.shell, false);
+  const auto& find = TestAccess::CurrentProjectState(fixture.shell).overlay.workflow.buffer_search;
+  for (std::size_t index = 0; index < fw.toggle_count && !find.HighlightsItsMatchList(); ++index) {
+    (void)fixture.Click(fw.toggle_buttons[index]);
+  }
+  Expect(find.HighlightsItsMatchList() && !find.matches.empty(),
+         "a find option is on and the find highlights its own match list");
+  TestAccess::OpenFileInNewTab(fixture.shell, fixture.root / "f0.txt");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the first file in front");
+  const SDL_FRect pane = TestAccess::GroupEditorSurfaceRect(fixture.shell, 0);
+  const SDL_FRect below_the_rows{pane.x, pane.y + pane.h * 0.5f, pane.w, pane.h * 0.25f};
+  for (int i = 1; i < kFiles; ++i) {
+    TestAccess::OpenFileInNewTab(fixture.shell, fixture.root / ("f" + std::to_string(i) + ".txt"));
+    const workspace::RenderInvalidation damage = FrameDamage(fixture.shell, fixture.canvas, fixture.width,
+                                                             fixture.height,
+                                                             fixture.shell.ConsumePendingRenderInvalidation());
+    const std::string what = "file " + std::to_string(i) + " opened under the find widget";
+    Expect(find.HighlightsItsMatchList() && !find.matches.empty(), what + " is searched with the same options");
+    Expect(!damage.full && !AnyRectIntersects(damage.rects, below_the_rows),
+           what + " repaints nothing below the rows: every file leaves the same empty pane there");
+    fixture.ExpectFresh(damage, what);
+  }
+}
+
 void TestARowChangingUnderTheFindWidgetIsAChangedDrawOfItsFrame() {
   FlowFixture fixture("one.txt", std::string(240, 'a') + "\n");
   WriteFile(fixture.root / "two.txt", std::string(240, 'b') + "\n");
@@ -13525,6 +13560,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/AMergeResultsRowsFollowItsLineNumberColumn",
           TestAMergeResultsRowsFollowItsLineNumberColumn);
   AddTest(tests, "QaFlowRegression/TheMergeDividersLeaveTheHeaderAlone", TestTheMergeDividersLeaveTheHeaderAlone);
+  AddTest(tests, "QaFlowRegression/OpeningLookAlikeFilesUnderAFindWithOptionsRepaintsOnlyWhatDiffers",
+          TestOpeningLookAlikeFilesUnderAFindWithOptionsRepaintsOnlyWhatDiffers);
   AddTest(tests, "QaFlowRegression/ASearchStatusChangingPastItsCutDamagesNothing",
           TestASearchStatusChangingPastItsCutDamagesNothing);
   AddTest(tests, "QaFlowRegression/AMergeSurfaceTooShortForItsPanesReportsNoDividers",
