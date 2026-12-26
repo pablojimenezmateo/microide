@@ -2088,7 +2088,7 @@ void WorkspaceShell::PreparePanelSurfaces(FramePrepPass& pass) {
   PrepareOutputBodySurface(pass);
   PrepareTerminalChromeSurface(pass);
   PrepareTerminalGridSurface(pass);
-  PrepareNotificationToastsFrame(frame_state_, renderer, toasts, theme_,
+  PrepareNotificationToastsFrame(frame_state_, renderer, toasts, theme_, text_renderer_,
                                  [this](const SDL_FRect& rect) { RequestRedrawRect(rect); });
   PrepareDebugPaneSurface(pass);
 }
