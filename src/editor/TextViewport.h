@@ -552,14 +552,15 @@ class TextViewport {
     last_applied_edit_ = TextViewportUndoHistory::BuildAppliedEdit(entry, forward);
     last_applied_edit_line_span_ = TextViewportUndoHistory::BuildAppliedEditLineSpan(entry, forward);
     last_applied_edit_base_revision_ = base_revision;
-    last_applied_line_moves_ = last_applied_edit_.has_value()
+    last_applied_line_moves_ = last_applied_edit_.has_value() && entry.site_line_moves.empty()
                                    ? std::vector<AppliedLineMove>()
-                                   : TextViewportUndoHistory::BuildAppliedLineMoves(entry, forward);
+                                   : TextViewportUndoHistory::LineMovesOf(entry, forward);
     last_applied_edit_revision_ = document_ != nullptr ? document_->content_revision : 0;
   }
-  void SetLastAppliedEditFromSites(const HistoryEntry& aggregate, std::size_t edited_sites,
-                                   std::span<const detail::MultiCaretRemapSite> sites_bottom_last,
-                                   std::uint64_t base_revision);
+  static ReversibleLineMoves LineMovesOfSites(std::span<const detail::MultiCaretRemapSite> sites_bottom_last);
+  void RecordLineMovesOfSites(HistoryEntry& aggregate, std::size_t edited_sites,
+                              std::span<const detail::MultiCaretRemapSite> sites_bottom_last,
+                              std::uint64_t base_revision);
   void ClearLastAppliedEdit() {
     last_applied_edit_.reset();
     last_applied_line_moves_.clear();

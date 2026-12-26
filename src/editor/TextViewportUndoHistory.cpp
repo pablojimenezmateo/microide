@@ -108,6 +108,7 @@ void TextViewportUndoHistory::RecordEntry(Entry entry, CoalesceHint hint) {
   }
 
   active_run_kind_ = CoalesceKind::None;
+  entry.site_line_moves = {};
   std::vector<DisjointPart> parts = std::exchange(entry.extra_parts, {});
   while (!parts.empty()) {
     RecordInOpenGroups(Entry{
@@ -320,6 +321,7 @@ bool TextViewportUndoHistory::TryCoalesceWithTop(const Entry& next, CoalesceHint
     if (!CanMergeSameShapeMultiRange(top, next)) {
       return false;
     }
+    JoinSiteLineMoves(top, next);
     MergeSameShapeMultiRange(top, next);
     top.byte_size = EntryContentBytes(top);
     active_run_last_space_ = hint.changed_is_space;
@@ -340,6 +342,7 @@ bool TextViewportUndoHistory::TryCoalesceWithTop(const Entry& next, CoalesceHint
     return false;
   }
   const ViewState run_start_state = top.before_state;
+  JoinSiteLineMoves(top, next);
   Entry merged = MergeGroupEntry(std::move(top), next);
   merged.before_state = run_start_state;
   merged.after_state = next.after_state;
@@ -563,6 +566,26 @@ std::optional<AppliedEdit> TextViewportUndoHistory::BuildAppliedEdit(const Entry
     return std::nullopt;
   }
   return AppliedEditForLines(entry.start_line, before_lines, after_lines);
+}
+
+std::vector<AppliedLineMove> TextViewportUndoHistory::LineMovesOf(const Entry& entry, bool forward) {
+  if (!entry.site_line_moves.empty()) {
+    return entry.site_line_moves.In(forward);
+  }
+  if (const std::optional<AppliedEdit> edit = BuildAppliedEdit(entry, forward); edit.has_value()) {
+    const AppliedLineMove move = LineMoveOf(*edit);
+    return move.MovesNoLine() ? std::vector<AppliedLineMove>() : std::vector<AppliedLineMove>{move};
+  }
+  return BuildAppliedLineMoves(entry, forward);
+}
+
+void TextViewportUndoHistory::JoinSiteLineMoves(Entry& earlier, const Entry& later) {
+  if (earlier.site_line_moves.empty() && later.site_line_moves.empty()) {
+    return;
+  }
+  ReversibleLineMoves joined{.forward = LineMovesOf(earlier, true), .backward = LineMovesOf(earlier, false)};
+  joined.AppendLater(ReversibleLineMoves{.forward = LineMovesOf(later, true), .backward = LineMovesOf(later, false)});
+  earlier.site_line_moves = std::move(joined);
 }
 
 std::vector<AppliedLineMove> TextViewportUndoHistory::BuildAppliedLineMoves(const Entry& entry, bool forward) {
@@ -809,6 +832,8 @@ std::size_t EntryBytes(const TextViewportUndoHistory::Entry& entry) {
   }
   bytes += ViewStateBytes(entry.before_state);
   bytes += ViewStateBytes(entry.after_state);
+  bytes += (entry.site_line_moves.forward.capacity() + entry.site_line_moves.backward.capacity()) *
+           sizeof(AppliedLineMove);
   return bytes;
 }
 
