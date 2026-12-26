@@ -181,6 +181,29 @@ void StoreEachUnsavedBufferOnce(PersistedProjectSessionState& session) {
   }
 }
 
+struct UnkeptText {
+  const editor::TextViewport* view = nullptr;
+  const MergeTabState* merge = nullptr;
+};
+
+std::vector<UnkeptText> UnsavedDiffSidesOf(const ProjectWorkspaceState& state) {
+  std::vector<UnkeptText> sides;
+  for (const EditorGroup& group : state.editor_groups) {
+    for (const TabEntry& tab : group.open_tabs) {
+      const bool unkept_merge = tab.kind == TabEntry::Kind::Merge && tab.merge.has_value() && !tab.merge->persistable &&
+                                !tab.merge->output_path.empty();
+      if (tab.kind != TabEntry::Kind::Compare && !unkept_merge) {
+        continue;
+      }
+      const editor::TextViewport* side = unkept_merge ? &tab.merge->result_viewport : UnsavedCompareSide(tab);
+      if (side != nullptr && side->dirty() && !side->path().empty() && FitsDirtySnapshotBudget(*side)) {
+        sides.push_back(UnkeptText{.view = side, .merge = unkept_merge ? &*tab.merge : nullptr});
+      }
+    }
+  }
+  return sides;
+}
+
 }
 
 void PersistenceCoordinator::SaveSessionState() {
@@ -201,24 +224,7 @@ void PersistenceCoordinator::SaveSessionState() {
     persisted_session.terminal_layout = operations_.capture_terminal_layout();
   }
 
-  struct UnkeptText {
-    const editor::TextViewport* view = nullptr;
-    const MergeTabState* merge = nullptr;
-  };
-  std::vector<UnkeptText> unsaved_diff_sides;
-  for (const EditorGroup& group : state.editor_groups) {
-    for (const TabEntry& tab : group.open_tabs) {
-      const bool unkept_merge = tab.kind == TabEntry::Kind::Merge && tab.merge.has_value() && !tab.merge->persistable &&
-                                !tab.merge->output_path.empty();
-      if (tab.kind != TabEntry::Kind::Compare && !unkept_merge) {
-        continue;
-      }
-      const editor::TextViewport* side = unkept_merge ? &tab.merge->result_viewport : UnsavedCompareSide(tab);
-      if (side != nullptr && side->dirty() && !side->path().empty() && FitsDirtySnapshotBudget(*side)) {
-        unsaved_diff_sides.push_back(UnkeptText{.view = side, .merge = unkept_merge ? &*tab.merge : nullptr});
-      }
-    }
-  }
+  const std::vector<UnkeptText> unsaved_diff_sides = UnsavedDiffSidesOf(state);
   const auto stage_unkept = [](const UnkeptText& text, const std::filesystem::path& path,
                                PersistedEditorTabState& record) {
     StageDirtyBuffer(*text.view, path, record);
