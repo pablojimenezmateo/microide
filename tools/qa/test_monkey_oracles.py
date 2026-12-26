@@ -248,6 +248,69 @@ class Kill9OracleTests(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         self.assertIn("the unsaved merge result for scheduler.cpp did not come back", found[0])
 
+    def _two_merge_results_for_one_file(self, back: tuple) -> list:
+        """Two merges of one conflict, each with its own typed result and no
+        unsaved buffer of the file. `back` is what the relaunch restores: (the
+        sha on the file, the sha in an Untitled tab or None)."""
+        app = _RelaunchingApp()
+        path = "/p/b/scheduler.cpp"
+        app.docs[1] = [{"path": path, "dirty": True, "sha256": "left", "bytes": 656, "project": "/p/b",
+                        "title": "merge: scheduler.cpp", "surface": "merge"},
+                       {"path": path, "dirty": True, "sha256": "right", "bytes": 658, "project": "/p/b",
+                        "title": "merge: scheduler.cpp", "surface": "merge"}]
+        relaunch = app.crash_and_relaunch
+
+        def restore(*args, **kwargs):
+            relaunch(*args, **kwargs)
+            on_the_file, untitled = back
+            app.docs[1] = [{"path": path, "dirty": True, "sha256": on_the_file, "bytes": 656, "project": "/p/b",
+                            "title": "scheduler.cpp", "surface": "editor"}]
+            if untitled is not None:
+                app.docs[1].append({"path": "", "dirty": True, "sha256": untitled, "bytes": 658,
+                                    "project": "/p/b", "title": "Untitled-1", "surface": "editor"})
+        app.crash_and_relaunch = restore
+        oracle = monkey_oracles.DataOracle(app)
+        with mock.patch.object(monkey_oracles, "CRASH_SAFETY_QUIET_S", 0.0), \
+                mock.patch.object(monkey_oracles.time, "sleep", lambda _s: None):
+            return [f[1] for f in oracle.kill9_and_check(random.Random(1), waited=True)]
+
+    def test_two_merge_results_for_one_file_come_back_one_on_the_file_one_untitled(self) -> None:
+        # Soak 02922e8eed90 again: both results were keyed by the one path, and
+        # the one that came back Untitled read as the file's with other content.
+        self.assertEqual(self._two_merge_results_for_one_file(("left", "right")), [])
+        self.assertEqual(self._two_merge_results_for_one_file(("right", "left")), [])
+
+    def test_a_merge_result_lost_to_another_merge_of_its_file_is_reported(self) -> None:
+        self.assertEqual(self._two_merge_results_for_one_file(("left", None)),
+                         ["the unsaved merge result for scheduler.cpp did not come back after a kill -9 "
+                          "(another merge of the file holds another unsaved result)"])
+        self.assertEqual(self._two_merge_results_for_one_file(("left", "left")),
+                         ["the unsaved merge result for scheduler.cpp did not come back after a kill -9 "
+                          "(another merge of the file holds another unsaved result)"])
+
+    def test_a_result_on_the_file_is_not_the_result_beside_the_files_buffer(self) -> None:
+        # The file's buffer came back holding the result's text: the result is
+        # not back beside it, whatever the path's buffer says.
+        app = _RelaunchingApp()
+        path = "/p/b/scheduler.cpp"
+        app.docs[1] = [{"path": path, "dirty": True, "sha256": "file", "bytes": 910, "project": "/p/b",
+                        "title": "scheduler.cpp", "surface": "editor"},
+                       {"path": path, "dirty": True, "sha256": "result", "bytes": 669, "project": "/p/b",
+                        "title": "merge: scheduler.cpp", "surface": "merge"}]
+        relaunch = app.crash_and_relaunch
+
+        def restore(*args, **kwargs):
+            relaunch(*args, **kwargs)
+            app.docs[1] = [{"path": path, "dirty": True, "sha256": "result", "bytes": 669, "project": "/p/b",
+                            "title": "scheduler.cpp", "surface": "editor"}]
+        app.crash_and_relaunch = restore
+        oracle = monkey_oracles.DataOracle(app)
+        with mock.patch.object(monkey_oracles, "CRASH_SAFETY_QUIET_S", 0.0), \
+                mock.patch.object(monkey_oracles.time, "sleep", lambda _s: None):
+            found = [f[1] for f in oracle.kill9_and_check(random.Random(1), waited=True)]
+        self.assertIn("the unsaved merge result for scheduler.cpp did not come back after a kill -9 "
+                      "(its file's own buffer holds other unsaved text)", found)
+
     def _merge_result_its_autosave_wrote_last(self, also_unsaved: tuple = ()) -> list:
         """The autosave wrote the file's own buffer, then the merge result,
         before the kill; `also_unsaved` are buffers the relaunch loses."""

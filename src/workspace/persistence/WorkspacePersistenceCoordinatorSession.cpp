@@ -247,6 +247,16 @@ void PersistenceCoordinator::SaveSessionState() {
     }
     return false;
   };
+  const auto result_takes_the_files_path = [&unsaved_diff_sides, &file_buffer_is_unsaved](
+                                               const UnkeptText& result, const std::filesystem::path& path) {
+    if (file_buffer_is_unsaved(path)) {
+      return false;
+    }
+    const auto first = std::ranges::find_if(unsaved_diff_sides, [&path](const UnkeptText& text) {
+      return text.merge != nullptr && util::SameAsNormalizedPath(text.view->path(), path);
+    });
+    return first != unsaved_diff_sides.end() && first->view->SharesDocumentWith(*result.view);
+  };
   std::vector<const editor::TextViewport*> stood_in;
 
   for (auto& group : state.editor_groups) {
@@ -268,7 +278,7 @@ void PersistenceCoordinator::SaveSessionState() {
             std::none_of(stood_in.begin(), stood_in.end(),
                          [side](const editor::TextViewport* other) { return other->SharesDocumentWith(*side); })) {
           const std::filesystem::path path = side->path().lexically_normal();
-          if (unkept->merge != nullptr && file_buffer_is_unsaved(path)) {
+          if (unkept->merge != nullptr && !result_takes_the_files_path(*unkept, path)) {
             persisted_tab.emplace();
             persisted_tab->kind = "editor";
             StageDirtyBuffer(*side, {}, *persisted_tab);
@@ -298,7 +308,8 @@ void PersistenceCoordinator::SaveSessionState() {
               staged = &text;
             }
           }
-          if (staged != nullptr && (staged->merge == nullptr || !file_buffer_is_unsaved(persisted_tab->path))) {
+          if (staged != nullptr &&
+              (staged->merge == nullptr || result_takes_the_files_path(*staged, persisted_tab->path))) {
             stage_unkept(*staged, persisted_tab->path, *persisted_tab);
           }
         }

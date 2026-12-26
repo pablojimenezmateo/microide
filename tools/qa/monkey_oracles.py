@@ -188,6 +188,16 @@ def _result_beside_its_files_buffer(doc: dict[str, Any], docs: list[dict[str, An
         for other in docs)
 
 
+def _result_beside_another_result(doc: dict[str, Any], docs: list[dict[str, Any]]) -> bool:
+    """Whether `doc` is a merge's unsaved result for a file another merge (the
+    same conflict, opened in a second pane) holds its own unsaved result for.
+    The session keeps one of them on the file and brings every other back in an
+    Untitled tab: one path, several texts, and one buffer per path."""
+    return doc.get("surface") == "merge" and any(
+        other is not doc and other.get("surface") == "merge" and other.get("dirty") and
+        _doc_key(other) == _doc_key(doc) for other in docs)
+
+
 class DataOracle:
     """The data-loss oracle. Stateless between checks except for the snapshot a
     kill -9 compares against."""
@@ -630,9 +640,12 @@ class DataOracle:
             by_key = {_doc_key(d): d for d in after}
             for doc in dirty:
                 key = doc.get("path") or doc.get("title")
-                if _result_beside_its_files_buffer(doc, dirty):
+                beside_the_buffer = _result_beside_its_files_buffer(doc, dirty)
+                if beside_the_buffer or _result_beside_another_result(doc, dirty):
                     # Not the file's text until it is kept: it comes back in an
-                    # Untitled tab, and the file's own buffer on the file.
+                    # Untitled tab, and the file's own buffer on the file. With
+                    # no unsaved buffer of the file, one of several merges'
+                    # results comes back on the file and the others Untitled.
                     # Unless a save before the kill kept it: the killed process
                     # logged writing the result and its file holds it (an
                     # autosave writes both buffers, the last one stays; soak
@@ -641,11 +654,14 @@ class DataOracle:
                             str(doc.get("sha256")).startswith(sha):
                         continue
                     shas = {doc.get("sha256"), *newer.get(_doc_key(doc), ())}
-                    if not any(not d.get("path") and d.get("dirty") and d.get("sha256") in shas and
-                               d.get("project") == doc.get("project") for d in after):
+                    if not any(d.get("dirty") and d.get("sha256") in shas and
+                               d.get("project") == doc.get("project") and
+                               (not d.get("path") or (not beside_the_buffer and _doc_key(d) == _doc_key(doc)))
+                               for d in after):
+                        beside = "its file's own buffer holds other unsaved text" if beside_the_buffer else \
+                            "another merge of the file holds another unsaved result"
                         out.append(("data", f"the unsaved merge result for {Path(str(key)).name} did not come back "
-                                            f"after a kill -9 (its file's own buffer holds other unsaved text)"
-                                            f"{killed_at}"))
+                                            f"after a kill -9 ({beside}){killed_at}"))
                     continue
                 back = by_key.get(_doc_key(doc))
                 if back is None and doc.get("path") and doc.get("sha256") and \

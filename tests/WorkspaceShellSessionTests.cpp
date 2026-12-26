@@ -4398,6 +4398,72 @@ void TestWorkspaceShellRestoreSessionKeepsAConflictResultBesideTheFilesUnsavedBu
   Expect(held["ok"].AsBool(), "the workspace's own rules hold: " + util::SerializeJson(held));
 }
 
+void TestWorkspaceShellRestoreSessionKeepsTheResultsOfTwoMergesOfOneConflict() {
+  const microide::tests::GitMergeConflictFixture fixture = microide::tests::CreateBothModifiedConflictRepo();
+  const std::filesystem::path home = fixture.root.parent_path() / "session-home-two-merges";
+  std::filesystem::create_directories(home / "home");
+  std::filesystem::create_directories(home / "state");
+  std::filesystem::create_directories(home / "config");
+  ScopedEnvVar scoped_home("HOME", (home / "home").string());
+  ScopedAppHomes scoped_app_homes(home / "state", home / "config");
+  const std::filesystem::path other = fixture.root / "other.txt";
+  WriteFile(other, "other\n");
+  std::vector<std::string> results;
+  {
+    WorkspaceShell shell;
+    WorkspaceShellTestAccess::SetProjectRoot(shell, fixture.root);
+    WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+    WorkspaceShellTestAccess::OpenFile(shell, other);
+    Expect(WorkspaceShellTestAccess::SplitEditorGroup(
+               shell, microide::workspace::EditorSplitOrientation::Vertical),
+           "a second pane");
+    for (std::size_t pane = 0; pane < 2; ++pane) {
+      WorkspaceShellTestAccess::FocusEditorGroup(shell, pane);
+      Expect(WorkspaceShellTestAccess::OpenGitConflictMerge(shell, fixture.output), "the conflict's merge opens");
+      WorkspaceShellTestAccess::FlushPendingFileReads(shell);
+      auto& merge = WorkspaceShellTestAccess::ActiveMerge(shell);
+      merge.result_viewport.MoveCursorTo(0, 0);
+      Expect(WorkspaceShellTestAccess::HandleTextInput(shell, pane == 0 ? "typed in the left pane\n"
+                                                                         : "typed in the right pane, longer\n"),
+             "typing into the result");
+      results.push_back(merge.result_viewport.SerializeDocumentText());
+    }
+    Expect(results[0] != results[1], "two merges of one conflict, each with its own unsaved result");
+    WorkspaceShellTestAccess::FlushSessionStateForCrashSafety(shell);
+  }
+  WorkspaceShell restored;
+  WorkspaceShellTestAccess::SetProjectRoot(restored, fixture.root);
+  WorkspaceShellTestAccess::SetWindowSize(restored, 1280, 720);
+  Expect(WorkspaceShellTestAccess::RestoreSessionState(restored), "restore after the crash");
+  WorkspaceShellTestAccess::ActivateCurrentTabAfterStateLoad(restored);
+  std::size_t on_the_file = 0;
+  std::vector<bool> back(results.size(), false);
+  std::string seen;
+  for (std::size_t pane = 0; pane < WorkspaceShellTestAccess::CurrentProjectState(restored).editor_groups.size();
+       ++pane) {
+    WorkspaceShellTestAccess::FocusEditorGroup(restored, pane);
+    for (std::size_t i = 0; i < WorkspaceShellTestAccess::FocusedGroupOpenTabCount(restored); ++i) {
+      WorkspaceShellTestAccess::ActivateTab(restored, i);
+      const editor::TextViewport& view = WorkspaceShellTestAccess::ActiveEditor(restored);
+      const std::string text = view.SerializeDocumentText();
+      if (!view.dirty()) {
+        continue;
+      }
+      seen += " [" + view.path().filename().string() + "] " + text;
+      on_the_file += view.path() == fixture.output ? 1 : 0;
+      for (std::size_t r = 0; r < results.size(); ++r) {
+        back[r] = back[r] || text == results[r];
+      }
+    }
+  }
+  Expect(back[0] && back[1],
+         "both typed results come back (soak 02922e8eed90: both were written as the file's unsaved text, and the "
+         "restore, one buffer per file, gave the first one's 656 bytes for the second one's 658):" + seen);
+  Expect(on_the_file == 1, "one of them on the file, the other in an Untitled tab:" + seen);
+  const util::JsonValue held = WorkspaceShellTestAccess::ControlQuery(restored, "invariants");
+  Expect(held["ok"].AsBool(), "the workspace's own rules hold: " + util::SerializeJson(held));
+}
+
 void TestWorkspaceShellMergeChoicePreservesManualEditsAroundConflicts() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -5864,6 +5930,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellSavingASettingKeepsACommitDraftNotShownYet);
   AddTest(tests, "WorkspaceShell/RestoreSessionKeepsATypedMergeResultWhoseFilesAreGone",
           TestWorkspaceShellRestoreSessionKeepsATypedMergeResultWhoseFilesAreGone);
+  AddTest(tests, "WorkspaceShell/RestoreSessionKeepsTheResultsOfTwoMergesOfOneConflict",
+          TestWorkspaceShellRestoreSessionKeepsTheResultsOfTwoMergesOfOneConflict);
   AddTest(tests, "WorkspaceShell/RestoreSessionKeepsATypedMergeResult",
           TestWorkspaceShellRestoreSessionKeepsATypedMergeResult);
   AddTest(tests, "WorkspaceShell/MergeChoicePreservesManualEditsAroundConflicts",
