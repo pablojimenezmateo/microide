@@ -1177,7 +1177,7 @@ void MirrorSyncEngine::ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t m
     return;
   }
   const MirrorStore::RemoteContent listed_as = entry.remote;
-  if (synced_once_ && row.kind == ManifestEntryKind::File) {
+  if (synced_once_ && row.kind == ManifestEntryKind::File && !IsAnUnansweredPush(entry, row.hash)) {
     const std::optional<util::ContentHash> host_held =
         listed_before && entry.remote.kind == ManifestEntryKind::File ? std::optional(entry.remote.hash)
         : entry.local_only                                             ? entry.base

@@ -37,9 +37,12 @@ void HostHolds(MirrorStore::Entry& entry, const RemoteWorkspace::WriteResult& re
 
 }
 
+bool IsAnUnansweredPush(const MirrorStore::Entry& entry, const util::ContentHash& listed) {
+  return !entry.conflict && std::ranges::find(entry.unacknowledged, listed) != entry.unacknowledged.end();
+}
+
 void AgreeOnAPushTheHostHolds(MirrorStore::Entry& entry) {
-  if (!entry.conflict &&
-      std::ranges::find(entry.unacknowledged, entry.remote.hash) != entry.unacknowledged.end()) {
+  if (IsAnUnansweredPush(entry, entry.remote.hash)) {
     entry.base = entry.remote.hash;
     entry.local_known = false;
     entry.unacknowledged.clear();

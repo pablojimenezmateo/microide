@@ -23,6 +23,7 @@ struct MirrorPush {
   [[nodiscard]] MirrorStore::Entry EntryWhileUnanswered() const;
 };
 
+[[nodiscard]] bool IsAnUnansweredPush(const MirrorStore::Entry& entry, const util::ContentHash& listed);
 void AgreeOnAPushTheHostHolds(MirrorStore::Entry& entry);
 
 struct PushLimits {

@@ -843,6 +843,22 @@ void TestMirrorABatchCutByALostLinkLeavesNoConflict() {
          "an edit made over an unanswered push lands without a conflict");
 }
 
+void TestMirrorABatchCutByALostLinkIsNotListedAsTheHostsChange() {
+  FolderPushedToAStoppedHost pushed;
+  MirrorSession& session = pushed.session;
+  session.client->peer().Fail("the link dropped mid-batch");
+  session.engine->Flush();
+  for (std::size_t index = 0; index < 9; ++index) {
+    WriteFile(session.host / FolderPushedToAStoppedHost::Path(index), FolderPushedToAStoppedHost::Text(index));
+  }
+  session.client = session.StartServer();
+  session.connection->Replace(session.client);
+  session.Sync();
+  pushed.ExpectOnTheHostExcept({});
+  const std::size_t listed = session.engine->HostChanges().size();
+  Expect(listed == 0, "what this side pushed is not told as the host's change: " + std::to_string(listed));
+}
+
 std::atomic<std::size_t> g_state_writes{0};
 
 int CountStateWrites(const char* site, std::string_view) {
@@ -3216,6 +3232,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorAnEditMadeWhileItsBatchIsOutIsPushedAgain);
   AddTest(tests, "MirrorSyncEngine/ABatchCutByALostLinkLeavesNoConflict",
           TestMirrorABatchCutByALostLinkLeavesNoConflict);
+  AddTest(tests, "MirrorSyncEngine/ABatchCutByALostLinkIsNotListedAsTheHostsChange",
+          TestMirrorABatchCutByALostLinkIsNotListedAsTheHostsChange);
   AddTest(tests, "MirrorSyncEngine/ABatchCostsTheSameStateWritesHoweverManyFilesItHolds",
           TestMirrorABatchCostsTheSameStateWritesHoweverManyFilesItHolds);
   AddTest(tests, "MirrorSyncEngine/PushBatchesKeepTheirBounds",
