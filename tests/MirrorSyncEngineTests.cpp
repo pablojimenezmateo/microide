@@ -2943,6 +2943,45 @@ void TestMirrorAFileThatCannotBePutBackGoesToTheTrash() {
          "the deleted file whose name was taken is in the desktop trash");
 }
 
+void TestMirrorATransferThatWaitsIsLeftUntilItMayGo() {
+  MirrorSession session;
+  WriteFile(session.host / "small.txt", "tiny\n");
+  WriteFile(session.host / "big.bin", std::string(64, 'h'));
+  std::atomic<bool> waits{true};
+  remote::MirrorSyncEngine::Options options;
+  options.transfer_waits = [&waits](std::uint64_t bytes) { return waits.load() && bytes > 32; };
+  session.Connect(options);
+  session.Sync();
+  Expect(ReadFile(session.Tree("small.txt")) == "tiny\n", "a file under the limit is pulled");
+  Expect(!std::filesystem::exists(session.Tree("big.bin")), "a file over the limit is not pulled while it waits");
+  Expect(session.engine->status().error.empty() && !session.engine->status().Busy(),
+         "a pull that waits is no error and leaves the engine idle: " + session.engine->status().error);
+
+  WriteFile(session.Tree("small.txt"), "edited here\n");
+  session.engine->NotifyLocalWrite("small.txt");
+  WriteFile(session.Tree("mine.bin"), std::string(64, 'm'));
+  session.engine->RescanLocalAndSync();
+  session.Settle();
+  Expect(ReadFile(session.host / "small.txt") == "edited here\n", "an edit under the limit is pushed");
+  Expect(!std::filesystem::exists(session.host / "mine.bin"), "a file over the limit is not pushed while it waits");
+  auto status = session.engine->status();
+  Expect(status.pushes_held == 1 && status.dirty == 1,
+         "the push that waits is counted as held: " + std::to_string(status.pushes_held) + " of " +
+             std::to_string(status.dirty));
+  session.Sync();
+  Expect(!std::filesystem::exists(session.host / "mine.bin") && !std::filesystem::exists(session.Tree("big.bin")),
+         "another sync under the same rule moves neither");
+  Expect(session.engine->status().pushes_held == 1, "and counts the held push once");
+
+  waits = false;
+  session.Sync();
+  session.Settle();
+  Expect(ReadFile(session.Tree("big.bin")) == std::string(64, 'h'), "once it may go, the held pull arrives");
+  Expect(ReadFile(session.host / "mine.bin") == std::string(64, 'm'), "and the held push reaches the host");
+  status = session.engine->status();
+  Expect(status.pushes_held == 0 && status.dirty == 0, "nothing is held any more");
+}
+
 void TestMirrorAPullOfAFileTheHostDeletedDropsTheRow() {
   MirrorSession session;
   WriteFile(session.host / "a.txt", "a\n");
@@ -3437,6 +3476,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/ASyncThatFailsDoesNotWalkTheTreeAgain",
           TestMirrorASyncThatFailsDoesNotWalkTheTreeAgain);
   AddTest(tests, "MirrorSyncEngine/WriteGateReachesTheHost", TestMirrorWriteGateReachesTheHost);
+  AddTest(tests, "MirrorSyncEngine/ATransferThatWaitsIsLeftUntilItMayGo",
+          TestMirrorATransferThatWaitsIsLeftUntilItMayGo);
   AddTest(tests, "MirrorSyncEngine/TreeOpsMadeOfflineReplay", TestMirrorTreeOpsMadeOfflineReplay);
   AddTest(tests, "MirrorSyncEngine/FollowsTheHostWatch", TestMirrorFollowsTheHostWatch);
   AddTest(tests, "MirrorSyncEngine/IsBusyWhileAWatchedDeleteApplies", TestMirrorIsBusyWhileAWatchedDeleteApplies);

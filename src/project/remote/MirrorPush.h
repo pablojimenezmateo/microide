@@ -26,6 +26,8 @@ struct MirrorPush {
 [[nodiscard]] bool IsAnUnansweredPush(const MirrorStore::Entry& entry, const util::ContentHash& listed);
 void AgreeOnAPushTheHostHolds(MirrorStore::Entry& entry);
 
+[[nodiscard]] std::uint64_t SizeHere(const std::filesystem::path& file);
+
 struct PushLimits {
   std::size_t files = 64;
   std::uint64_t bytes = 1024 * 1024;

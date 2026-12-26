@@ -225,8 +225,10 @@ std::shared_ptr<NotesSyncLink::Engine> NotesSyncLink::OpenEngine(std::string* er
   if (!engine->store.EnsureDirectories(error)) {
     return nullptr;
   }
+  MirrorSyncEngine::Options options = notes::NotesSyncOptions(config_.machine_name, config_.notes, config_.trash);
+  options.transfer_waits = config_.transfer_waits;
   engine->engine = std::make_unique<MirrorSyncEngine>(
-      *workspace_, engine->store, notes::NotesSyncOptions(config_.machine_name, config_.notes, config_.trash),
+      *workspace_, engine->store, std::move(options),
       MirrorSyncEngine::Callbacks{
           .changed = [this]() { OnEngineChanged(); },
           .materialized =
@@ -691,7 +693,7 @@ NotesSyncLink::Status NotesSyncLink::status() const {
       out.state = State::Stopped;
       out.reason = synced.error;
     } else {
-      out.state = out.waiting == 0 ? State::Synced : State::Syncing;
+      out.state = out.waiting <= synced.pushes_held ? State::Synced : State::Syncing;
     }
   } else if (hub == NotesHubConnection::State::Connecting) {
     out.state = State::Syncing;

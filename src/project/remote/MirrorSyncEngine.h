@@ -72,6 +72,7 @@ class MirrorSyncEngine {
     PushLimits push_limits;
     std::uint64_t max_file_bytes = RemoteWorkspace::kMaxStreamedObjectBytes;
     std::uint64_t object_store_budget = std::uint64_t{2} << 30;
+    std::function<bool(std::uint64_t bytes)> transfer_waits;
   };
 
   enum class ContentState {
@@ -102,6 +103,7 @@ class MirrorSyncEngine {
     std::size_t unreadable = 0;
     std::string first_unreadable;
     std::size_t dirty_until_host_reads = 0;
+    std::size_t pushes_held = 0;
     std::string state_set_aside;
     std::size_t trash_failures = 0;
     std::string trash_error;
@@ -211,7 +213,7 @@ class MirrorSyncEngine {
   void PutEntry(std::string_view path, MirrorStore::Entry entry);
   void EraseEntry(std::string_view path);
   void PublishTallyLocked();
-  void PublishEditsHeldUntilTheHostReadsLocked();
+  void PublishHeldPushesLocked();
   void PublishHeldDeletes();
   void SetError(std::string error);
   void SetSyncing(bool syncing);
@@ -244,6 +246,9 @@ class MirrorSyncEngine {
   void PushAll(std::vector<std::string> paths);
   void PushBatch(const std::vector<std::string>& paths);
   [[nodiscard]] std::optional<MirrorPush> ReadPush(const std::string& path);
+  [[nodiscard]] bool TransferWaits(std::uint64_t bytes) const;
+  [[nodiscard]] bool PushWaits(const std::string& path);
+  void PlanPull(Plan& plan, MirrorPullSchedule::Item item) const;
   void RecordUnanswered(const std::vector<MirrorPush>& batch);
   void DeleteNow(const std::vector<std::string>& paths, bool undoable);
   void RestoreNow(std::vector<RecentlyDeleted::Item> restores);
@@ -308,6 +313,7 @@ class MirrorSyncEngine {
   MirrorPullSchedule pulls_;
   HostRemovals removed_on_host_;
   HostUnreadablePaths host_unreadable_;
+  std::set<std::string, std::less<>> pushes_held_;
   PathFailures trash_failures_{"cannot move ", " to the trash: "};
   PathFailures unkept_versions_{"", ": "};
   bool rescan_owed_ = false;

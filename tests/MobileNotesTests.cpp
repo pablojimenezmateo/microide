@@ -56,6 +56,16 @@ class PhoneNotes {
     }
     return Link();
   }
+  JsonValue OpenUnder(bool in_background, bool on_wifi) {
+    if (JsonValue opened = OpenFiles(); !opened["ok"].AsBool()) {
+      return opened;
+    }
+    mi_notes_sync_under(notes_, in_background ? 1 : 0, on_wifi ? 1 : 0);
+    return Link();
+  }
+  bool SyncedButForWhatWaits() {
+    return Wait([](const JsonValue& now) { return now["sync"]["state"].AsString() == "synced"; });
+  }
   JsonValue Link() {
     return Call(mi_notes_link(notes_, fixture.hosts().c_str(), fixture.keys().c_str(), XorTransform,
                               &fixture.wrapper()));
@@ -195,6 +205,69 @@ PhoneNotes& WithHeldDeletes(PhoneNotes& phone) {
          [&] { return "a mass deletion is held:\n" + phone.Describe(); });
   Expect(fs::exists(phone.notes() / "note0.md"), "and the notes stay until the user answers");
   return phone;
+}
+
+constexpr std::size_t kFiveMegabytes = std::size_t{5} * 1024 * 1024;
+
+struct LargeAttachments {
+  explicit LargeAttachments(const PhoneNotes& phone)
+      : on_hub(phone.hub / "attachments" / "from-hub.bin"),
+        on_phone(phone.notes() / "attachments" / "from-phone.bin"),
+        to_phone(phone.notes() / "attachments" / "from-hub.bin"),
+        to_hub(phone.hub / "attachments" / "from-phone.bin") {
+    WriteFile(on_hub, std::string(kFiveMegabytes + 1, 'h'));
+    WriteFile(on_phone, std::string(kFiveMegabytes + 1, 'p'));
+  }
+  bool NeitherMoved() const { return !fs::exists(to_phone) && !fs::exists(to_hub); }
+  bool BothMoved() const {
+    std::error_code error;
+    return fs::file_size(to_phone, error) == kFiveMegabytes + 1 && fs::file_size(to_hub, error) == kFiveMegabytes + 1;
+  }
+
+  fs::path on_hub;
+  fs::path on_phone;
+  fs::path to_phone;
+  fs::path to_hub;
+};
+
+void TestInTheBackgroundOffWifiALargeAttachmentWaitsForWifi() {
+  PhoneNotes phone;
+  phone.ChooseHub();
+  const LargeAttachments large(phone);
+  WriteFile(phone.hub / "attachments" / "at-the-limit.bin", std::string(kFiveMegabytes, 'l'));
+  WriteFile(phone.hub / "briefing.md", "written overnight\n");
+  WriteFile(phone.notes() / "phone.md", "from the phone\n");
+  Expect(phone.OpenUnder(true, false)["ok"].AsBool() && phone.SyncedButForWhatWaits(),
+         [&] { return "the phone syncs in the background:\n" + phone.Describe(); });
+  Expect(ReadFile(phone.notes() / "briefing.md") == "written overnight\n" &&
+             ReadFile(phone.hub / "phone.md") == "from the phone\n",
+         "notes sync both ways on any network");
+  Expect(fs::exists(phone.notes() / "attachments" / "at-the-limit.bin"), "an attachment of 5 MB syncs on any network");
+  Expect(large.NeitherMoved(), "an attachment over 5 MB waits, to the phone and from it");
+
+  mi_notes_sync_under(phone.get(), 1, 1);
+  Expect(phone.Wait([&](const JsonValue&) { return large.BothMoved(); }),
+         [&] { return "on Wi-Fi the attachments that waited sync:\n" + phone.Describe(); });
+}
+
+void TestALargeAttachmentSyncs(bool in_background, bool on_wifi) {
+  PhoneNotes phone;
+  phone.ChooseHub();
+  const LargeAttachments large(phone);
+  Expect(phone.OpenUnder(in_background, on_wifi)["ok"].AsBool() && phone.Synced(),
+         [&] { return "the phone syncs:\n" + phone.Describe(); });
+  Expect(large.BothMoved(), "an attachment over 5 MB syncs both ways");
+}
+
+void TestAWaitingAttachmentSyncsWhenTheAppIsOpened() {
+  PhoneNotes phone;
+  phone.ChooseHub();
+  const LargeAttachments large(phone);
+  Expect(phone.OpenUnder(true, false)["ok"].AsBool() && phone.SyncedButForWhatWaits() && large.NeitherMoved(),
+         [&] { return "the attachments wait in the background:\n" + phone.Describe(); });
+  mi_notes_sync_under(phone.get(), 0, 0);
+  Expect(phone.Wait([&](const JsonValue&) { return large.BothMoved(); }),
+         [&] { return "with the app open they sync on any network:\n" + phone.Describe(); });
 }
 
 void TestAHeldMassDeleteIsDoneWhenTheUserAgrees() {
@@ -606,6 +679,11 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
           TestTheSameLinesChangedOnBothSidesAreKeptTwice);
   AddTest(tests, "MobileNotes/ANoteWhoseTextCannotBeKeptIsLeftAndToldUntilItCan",
           TestANoteWhoseTextCannotBeKeptIsLeftAndToldUntilItCan);
+  AddTest(tests, "MobileNotes/InTheBackgroundOffWifiALargeAttachmentWaitsForWifi",
+          TestInTheBackgroundOffWifiALargeAttachmentWaitsForWifi);
+  AddTest(tests, "MobileNotes/InTheBackgroundOnWifiALargeAttachmentSyncs", [] { TestALargeAttachmentSyncs(true, true); });
+  AddTest(tests, "MobileNotes/WithTheAppOpenALargeAttachmentSyncsOffWifi", [] { TestALargeAttachmentSyncs(false, false); });
+  AddTest(tests, "MobileNotes/AWaitingAttachmentSyncsWhenTheAppIsOpened", TestAWaitingAttachmentSyncsWhenTheAppIsOpened);
   AddTest(tests, "MobileNotes/AHeldMassDeleteIsDoneWhenTheUserAgrees", TestAHeldMassDeleteIsDoneWhenTheUserAgrees);
   AddTest(tests, "MobileNotes/AHeldMassDeleteIsUndoneWhenTheUserKeepsTheNotes",
           TestAHeldMassDeleteIsUndoneWhenTheUserKeepsTheNotes);

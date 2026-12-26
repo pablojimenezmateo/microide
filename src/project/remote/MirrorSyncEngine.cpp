@@ -169,13 +169,15 @@ void MirrorSyncEngine::PublishTallyLocked() {
   status_.dirty = tally.dirty;
   status_.conflicts = tally.conflicts;
   status_.blocked = tally.blocked;
-  PublishEditsHeldUntilTheHostReadsLocked();
+  PublishHeldPushesLocked();
 }
 
-void MirrorSyncEngine::PublishEditsHeldUntilTheHostReadsLocked() {
+void MirrorSyncEngine::PublishHeldPushesLocked() {
   std::size_t held = 0;
   host_unreadable_.ForEach([this, &held](const std::string& path) { held += store_.WaitsToPush(path) ? 1 : 0; });
   status_.dirty_until_host_reads = held;
+  status_.pushes_held = static_cast<std::size_t>(
+      std::ranges::count_if(pushes_held_, [this](const std::string& path) { return store_.WaitsToPush(path); }));
 }
 
 void MirrorSyncEngine::SetError(std::string error) {
@@ -1189,13 +1191,13 @@ void MirrorSyncEngine::ReconcileListedFile(const std::string& path, MirrorStore:
     entry.base.reset();
     entry.local_known = false;
     if (entry.remote.size <= options_.max_file_bytes) {
-      plan.pulls.push_back(MirrorPullSchedule::Item{
-          .path = path, .size = entry.remote.size, .base = {}, .want = entry.remote.hash});
+      PlanPull(plan, MirrorPullSchedule::Item{
+                         .path = path, .size = entry.remote.size, .base = {}, .want = entry.remote.hash});
     }
   } else if (local == LocalState::MatchesBase) {
     if (host_moved) {
-      plan.pulls.push_back(MirrorPullSchedule::Item{
-          .path = path, .size = entry.remote.size, .base = entry.base, .want = entry.remote.hash});
+      PlanPull(plan, MirrorPullSchedule::Item{
+                         .path = path, .size = entry.remote.size, .base = entry.base, .want = entry.remote.hash});
     }
   } else if (store_.TakeLocalIfItIsTheHosts(path, entry)) {
     return;
@@ -1354,7 +1356,7 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
     status_.unreadable = 0;
     status_.first_unreadable.clear();
     host_unreadable_.StartListing();
-    PublishEditsHeldUntilTheHostReadsLocked();
+    PublishHeldPushesLocked();
   }
   std::vector<std::string> acknowledged;
   std::set<std::string, std::less<>> pushed_before_this_manifest;
@@ -1763,7 +1765,7 @@ void MirrorSyncEngine::NoteHostUnreadable(const std::string& path) {
   {
     std::lock_guard lock(mutex_);
     added = host_unreadable_.Note(path);
-    PublishEditsHeldUntilTheHostReadsLocked();
+    PublishHeldPushesLocked();
   }
   if (added) {
     NoteUnreadable(path, "the host cannot read it");
@@ -1788,7 +1790,7 @@ bool MirrorSyncEngine::ForgetHostUnreadable(std::string_view path) {
   std::lock_guard lock(mutex_);
   const bool forgotten = host_unreadable_.Forget(path);
   if (forgotten) {
-    PublishEditsHeldUntilTheHostReadsLocked();
+    PublishHeldPushesLocked();
   }
   return forgotten;
 }
@@ -1933,10 +1935,38 @@ void MirrorSyncEngine::PushAll(std::vector<std::string> paths) {
   }
 }
 
+bool MirrorSyncEngine::TransferWaits(std::uint64_t bytes) const {
+  return options_.transfer_waits && options_.transfer_waits(bytes);
+}
+
+void MirrorSyncEngine::PlanPull(Plan& plan, MirrorPullSchedule::Item item) const {
+  if (TransferWaits(item.size)) {
+    TraceMirror("pull-waits", item.path, store_.Find(item.path), "the transfer rule holds it");
+    return;
+  }
+  plan.pulls.push_back(std::move(item));
+}
+
+bool MirrorSyncEngine::PushWaits(const std::string& path) {
+  if (!options_.transfer_waits) {
+    return false;
+  }
+  const bool waits = options_.transfer_waits(SizeHere(store_.tree() / path));
+  std::lock_guard lock(mutex_);
+  if (waits ? pushes_held_.insert(path).second : pushes_held_.erase(path) != 0) {
+    PublishHeldPushesLocked();
+  }
+  return waits;
+}
+
 std::optional<MirrorPush> MirrorSyncEngine::ReadPush(const std::string& path) {
   std::lock_guard path_lock(store_.PathLock(path));
   const MirrorStore::Entry* held = store_.Find(path);
   if (held == nullptr || !held->push_pending) {
+    return std::nullopt;
+  }
+  if (PushWaits(path)) {
+    TraceMirror("push-waits", path, held, "the transfer rule holds it");
     return std::nullopt;
   }
   MirrorPush push{.path = path, .entry = *held, .content = {}, .sent = {}};

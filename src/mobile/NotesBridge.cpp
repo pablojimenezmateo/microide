@@ -161,6 +161,10 @@ char* mi_notes_status(MiNotes* notes) {
 
 void mi_notes_sync(MiNotes* notes) { OnLink(notes, &PhoneNotes::Link::SyncNow); }
 
+void mi_notes_sync_under(MiNotes* notes, int in_background, int on_wifi) {
+  notes->phone.SyncUnder(PhoneNotes::SyncConditions{.in_background = in_background != 0, .on_wifi = on_wifi != 0});
+}
+
 void mi_notes_keep_held_deletes(MiNotes* notes) { OnLink(notes, &PhoneNotes::Link::KeepHeldDeletes); }
 
 void mi_notes_approve_held_deletes(MiNotes* notes) { OnLink(notes, &PhoneNotes::Link::ApproveHeldDeletes); }

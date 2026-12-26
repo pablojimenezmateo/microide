@@ -50,6 +50,7 @@ MI_EXPORT void mi_notes_close(MiNotes* notes);
 MI_EXPORT int mi_notes_wake_fd(MiNotes* notes);
 MI_EXPORT char* mi_notes_status(MiNotes* notes);
 MI_EXPORT void mi_notes_sync(MiNotes* notes);
+MI_EXPORT void mi_notes_sync_under(MiNotes* notes, int in_background, int on_wifi);
 MI_EXPORT void mi_notes_keep_held_deletes(MiNotes* notes);
 MI_EXPORT void mi_notes_approve_held_deletes(MiNotes* notes);
 MI_EXPORT char* mi_notes_list(MiNotes* notes, const char* folder);

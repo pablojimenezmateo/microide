@@ -136,6 +136,15 @@ PhoneNotes::Problem PhoneNotes::Prepare() const {
   return error ? Problem("The notes folder could not be made: " + error.message()) : std::nullopt;
 }
 
+void PhoneNotes::SyncUnder(SyncConditions conditions) {
+  const bool waits = conditions.in_background && !conditions.on_wifi;
+  if (large_transfers_wait_.exchange(waits) && !waits) {
+    if (const std::shared_ptr<Link> link = this->link()) {
+      link->SyncNow();
+    }
+  }
+}
+
 void PhoneNotes::SyncWith(Hub hub) {
   StopSync();
   auto link = std::make_shared<Link>(
@@ -143,7 +152,12 @@ void PhoneNotes::SyncWith(Hub hub) {
                    .connect_hub = std::move(hub.connect),
                    .notes = root_,
                    .trash = trash_,
-                   .machine_name = machine_name_},
+                   .machine_name = machine_name_,
+                   .machine_id = {},
+                   .transfer_waits =
+                       [this](std::uint64_t bytes) {
+                         return large_transfers_wait_.load() && bytes > kBackgroundBytesOffWifi;
+                       }},
       Link::Callbacks{.changed = changed_,
                       .materialized =
                           [this](const std::vector<std::string>&) {
