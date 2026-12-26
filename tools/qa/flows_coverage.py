@@ -17,7 +17,7 @@ from typing import Callable
 import microide_qa as q
 from flows_common import (close_tool_tab, dismiss, expect_cursors, expect_text, open_file, read, read_if_there,
                           step)
-from flows_lsp_debug import _lsp_ready, _require, _state
+from flows_lsp_debug import _hover, _lsp_ready, _require, _state
 
 
 def palette(app: q.App, query: str, label: str | None = None) -> bool:
@@ -381,8 +381,11 @@ def flow_lsp_more(app: q.App) -> None:
     app.expect(app.cursors()[0][0] == 2, f"Alt+F8 goes to the problem ({app.cursors()})")
 
     # clangd indexes open files (compile_flags.txt has no project index): open
-    # the caller first, so incoming calls can find main.
+    # the caller first, so incoming calls can find main. Opening is not indexing:
+    # clangd answers a hover in main.cpp only once it has parsed the file, and it
+    # indexes the file before it answers. Asked earlier, it finds no caller.
     open_file(app, "src/main.cpp")
+    app.expect(_hover(app, 6, 27, 30.0) is not None, "clangd answers a hover in main.cpp")  # scheduler
     open_file(app, "src/scheduler.cpp")
     app.click_text(12, 17)  # `run` in `int Scheduler::run()`
     if palette(app, "show call hierarchy"):
