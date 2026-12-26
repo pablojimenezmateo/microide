@@ -4661,6 +4661,49 @@ void TestNewLinesAtTheEndOfAFileDamageNothingBelowTheLastRow() {
   }
 }
 
+void TestTheVerifierIsToldOfEverySurfaceThatCoversDamage() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("one.txt", "alpha 1\n");
+  constexpr int kFiles = 14;
+  for (int i = 0; i < kFiles; ++i) {
+    WriteFile(fixture.root / ("f" + std::to_string(i) + ".txt"), "alpha " + std::to_string(i) + "\n");
+  }
+  Expect(TestAccess::ExecuteControlCommand(fixture.shell, "split-down").ok, "a second group under the first");
+  for (int i = 0; i < kFiles / 2; ++i) {
+    TestAccess::OpenFileInNewTab(fixture.shell, fixture.root / ("f" + std::to_string(i) + ".txt"));
+  }
+  Expect(TestAccess::ExecuteControlCommand(fixture.shell, "search alpha").ok, "the find card opens");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the find card over the lower group");
+  const SDL_FRect card = TestAccess::ActiveOverlayRect(fixture.shell);
+  Expect(fixture.shell.FloatingChromeRects(workspace::FloatingSurfaces::Popups).empty(),
+         "the card is no popup: the pointer's occluder does not take it");
+  Expect(AnyRectIntersects(fixture.shell.FloatingChromeRects(workspace::FloatingSurfaces::EverythingOpaque), card),
+         "the card is one of the opaque surfaces the verifier is told of");
+  for (int i = kFiles / 2; i < kFiles; ++i) {
+    TestAccess::OpenFileInNewTab(fixture.shell, fixture.root / ("f" + std::to_string(i) + ".txt"));
+    const workspace::RenderInvalidation damage = FrameDamage(fixture.shell, fixture.canvas, fixture.width,
+                                                             fixture.height,
+                                                             fixture.shell.ConsumePendingRenderInvalidation());
+    const std::string what = "tab " + std::to_string(i) + " opened under the find card";
+    fixture.ExpectFresh(damage, what);
+    Expect(AnyRectIntersects(damage.rects, card),
+           what + " damages what the card covers: the pixels shown there say nothing of that damage");
+    Expect(AnyRectIntersects(fixture.shell.FloatingChromeRects(workspace::FloatingSurfaces::EverythingOpaque), card),
+           what + " and the card is still named to the verifier");
+  }
+
+  FlowFixture toasted("one.txt", "alpha 1\n");
+  TestAccess::Notify(toasted.shell, workspace::NotificationService::Tone::Info, "first");
+  TestAccess::Notify(toasted.shell, workspace::NotificationService::Tone::Info, "second");
+  toasted.ExpectFresh(workspace::RenderInvalidation{.full = true}, "two toasts");
+  const auto with_toasts = toasted.shell.FloatingChromeRects(workspace::FloatingSurfaces::EverythingOpaque);
+  Expect(AnyRectIntersects(with_toasts, TestAccess::NotificationToastRect(toasted.shell, 0)) &&
+             AnyRectIntersects(with_toasts, TestAccess::NotificationToastRect(toasted.shell, 1)),
+         "the toasts are opaque surfaces too");
+}
+
 void TestOpeningLookAlikeFilesUnderAFindWithOptionsRepaintsOnlyWhatDiffers() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -13617,6 +13660,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestNewLinesAtTheEndOfAFileDamageNothingBelowTheLastRow);
   AddTest(tests, "QaFlowRegression/OpeningATabDamagesNoChromeThatDidNotChange",
           TestOpeningATabDamagesNoChromeThatDidNotChange);
+  AddTest(tests, "QaFlowRegression/TheVerifierIsToldOfEverySurfaceThatCoversDamage",
+          TestTheVerifierIsToldOfEverySurfaceThatCoversDamage);
   AddTest(tests, "QaFlowRegression/OpeningLookAlikeFilesUnderAFindWithOptionsRepaintsOnlyWhatDiffers",
           TestOpeningLookAlikeFilesUnderAFindWithOptionsRepaintsOnlyWhatDiffers);
   AddTest(tests, "QaFlowRegression/ASearchStatusChangingPastItsCutDamagesNothing",

@@ -106,7 +106,7 @@
   bool ConsumePostRenderSettleFrame();
   void RequestActiveHighlightPrefetch();
   void OnFramePresented();
-  util::InlineVector<SDL_FRect, 6> FloatingChromeRects() const;
+  util::InlineVector<SDL_FRect, 8> FloatingChromeRects(FloatingSurfaces which) const;
   RenderInvalidation ConsumePendingRenderInvalidation();
   void RequestQuit(bool forced = false);
   bool ConsumeQuitRequested();
