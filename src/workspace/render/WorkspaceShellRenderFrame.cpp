@@ -1924,6 +1924,10 @@ void WorkspaceShell::PrepareTabStripUnits(FramePrepPass& pass) {
   WorkspaceLayout& layout = pass.layout;
   const auto chrome_unit = [&pass](const std::optional<SDL_FRect>& rect, std::uint64_t key,
                                    ChromePainter painter) { pass.ChromeUnit(rect, key, painter); };
+  static_assert(static_cast<std::size_t>(DerivedSurface::EditorTabs7) -
+                        static_cast<std::size_t>(DerivedSurface::EditorTabs0) + 1 ==
+                    kMaxEditorGroups,
+                "one derived surface for the tabs of each editor group");
   const EditorGroupRectsLayout group_rects = ComputeEditorGroupRectsForState(layout);
   const std::size_t focused = project_state.clamped_focused_group_index();
   PreparedFrameState::WindowChromePaint& chrome = frame_state_.window_chrome;
@@ -1988,21 +1992,25 @@ void WorkspaceShell::PrepareTabStripUnits(FramePrepPass& pass) {
       band.Add(chrome.groups[gi].breadcrumb_text_x);
     }
     chrome_unit(present ? std::optional<SDL_FRect>(group_rects.groups[gi].tab_strip) : std::nullopt, strip.value(), ChromePainter::WindowChrome);
+    const auto tabs_surface =
+        static_cast<DerivedSurface>(static_cast<std::size_t>(DerivedSurface::EditorTabs0) + gi);
+    std::vector<DerivedDamage::Unit>& tab_units = frame_state_.derived_damage.Begin(tabs_surface);
     if (present) {
       const SDL_FRect& strip_rect = group_rects.groups[gi].tab_strip;
       for (const PreparedFrameState::PanelTabPaint& tab : strip_paint.tabs) {
         SDL_FRect shown{};
         if (SDL_GetRectIntersectionFloat(&tab.rect, &strip_rect, &shown)) {
-          chrome_unit(shown,
-                      PaintFingerprint()
-                          .Add(FingerprintOf(tab, 0))
-                          .Add(gi == focused)
-                          .Add(group_rects.groups.size())
-                          .value(),
-                      ChromePainter::WindowChrome);
+          tab_units.push_back({shown, PaintFingerprint()
+                                          .Add(FingerprintOf(tab, 0))
+                                          .Add(gi == focused)
+                                          .Add(group_rects.groups.size())
+                                          .value()});
+          (*pass.extents)[PaintPass::WindowChrome].Add(shown);
         }
       }
     }
+    frame_state_.derived_damage.Commit(
+        tabs_surface, [this](const SDL_FRect& rect) { RequestRedrawRect(rect); }, DerivedDamage::Coalesce::Apart);
     chrome_unit(present ? std::optional<SDL_FRect>(group_rects.groups[gi].breadcrumb) : std::nullopt, band.value(), ChromePainter::WindowChrome);
   }
 }

@@ -29,6 +29,8 @@ enum class DerivedSurface : std::uint8_t {
   DebugPane,
   EditorPane0,
   EditorPane7 = EditorPane0 + 7,
+  EditorTabs0,
+  EditorTabs7 = EditorTabs0 + 7,
   GitPanel,
   SidebarTree,
   SidebarList,

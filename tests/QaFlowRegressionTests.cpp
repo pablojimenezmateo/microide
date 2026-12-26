@@ -4608,6 +4608,32 @@ void TestSwitchingBetweenLookAlikeFilesRepaintsOnlyWhatDiffers() {
          "a file with the same text, caret and scroll repaints nothing in the pane");
 }
 
+void TestOpeningATabDamagesNoChromeThatDidNotChange() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("one.txt", "file 1\n");
+  constexpr int kFiles = 4;
+  for (int i = 0; i < kFiles; ++i) {
+    WriteFile(fixture.root / ("f" + std::to_string(i) + ".txt"), "file " + std::to_string(i) + "\n");
+  }
+  TestAccess::OpenFileInNewTab(fixture.shell, fixture.root / "f0.txt");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the first file in front");
+  const SDL_FRect menu_bar = TestAccess::CurrentLayout(fixture.shell).menu_bar;
+  Expect(TestAccess::MenuBarItemRect(fixture.shell, "File").has_value(), "the menu bar shows its menus");
+  for (int i = 1; i < kFiles; ++i) {
+    TestAccess::OpenFileInNewTab(fixture.shell, fixture.root / ("f" + std::to_string(i) + ".txt"));
+    const workspace::RenderInvalidation damage = FrameDamage(fixture.shell, fixture.canvas, fixture.width,
+                                                             fixture.height,
+                                                             fixture.shell.ConsumePendingRenderInvalidation());
+    const std::string what = "tab " + std::to_string(i) + " opened";
+    Expect(!damage.full, what + " is a partial frame");
+    Expect(!AnyRectIntersects(damage.rects, menu_bar),
+           what + " repaints nothing of the menu bar: one more tab changes none of its menus");
+    fixture.ExpectFresh(damage, what);
+  }
+}
+
 void TestOpeningLookAlikeFilesUnderAFindWithOptionsRepaintsOnlyWhatDiffers() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -13560,6 +13586,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/AMergeResultsRowsFollowItsLineNumberColumn",
           TestAMergeResultsRowsFollowItsLineNumberColumn);
   AddTest(tests, "QaFlowRegression/TheMergeDividersLeaveTheHeaderAlone", TestTheMergeDividersLeaveTheHeaderAlone);
+  AddTest(tests, "QaFlowRegression/OpeningATabDamagesNoChromeThatDidNotChange",
+          TestOpeningATabDamagesNoChromeThatDidNotChange);
   AddTest(tests, "QaFlowRegression/OpeningLookAlikeFilesUnderAFindWithOptionsRepaintsOnlyWhatDiffers",
           TestOpeningLookAlikeFilesUnderAFindWithOptionsRepaintsOnlyWhatDiffers);
   AddTest(tests, "QaFlowRegression/ASearchStatusChangingPastItsCutDamagesNothing",
