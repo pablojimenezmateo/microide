@@ -2391,6 +2391,18 @@ terminal's tab reads `<label> · detached`, its title in the secondary colour
 (`TerminalSession::host_detached`, `BottomPanelTabModel::detached`), and the badge
 goes on reattach.
 
+**One rule for a client that ends (2026-12-27).** Whoever drops a link sends what
+is queued on it first (`RemotePeer::FlushForTeardown`): a disconnect and a closed
+project on their own threads (`FailAfterFlush`), a quit in `~RemoteHostSession`,
+which used to stop the link at once and lost a `term/close` the link had not carried
+yet. The flush gives up when the link carried nothing for `TeardownLimits::stall`
+(500 ms) or after `total` (5 s). A quit is on the shell thread, so
+`RemoteHostService::SettleForQuit` hands every session the quit's one deadline
+(`EndBy`, 2 s from the quit, the budget the mirror saves wait under) and the flush
+gives up at whichever comes first. A terminal whose close was not carried stays on
+the host with no client; the next connect reopens it as an unclaimed terminal and
+its row says so.
+
 **Revised (2026-12-14): an outage is shown at its end, and only a long one.** A
 blip (the link back within `kHostDetachGrace`, 2 s) changes nothing: no badge, no
 line, and keys typed during it are held and sent on return. Past the grace the tab

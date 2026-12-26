@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 #include "RemoteServerTestSupport.h"
 #include "TerminalSessionTestAccess.h"
+#include "support/HostTerminalList.h"
 #include "support/DelayRelay.h"
 #include "support/SocketPair.h"
 #include "support/TerminalHostMirror.h"
@@ -76,15 +77,6 @@ std::vector<remote::ServerTerminal> ListedTerminals(const ShortServerDir& dir) {
   Expect(status.has_value() && status->terminals.has_value(), "server/status lists terminals: " + error);
   return status.has_value() && status->terminals.has_value() ? status->terminals->rows
                                                              : std::vector<remote::ServerTerminal>{};
-}
-
-const remote::ServerTerminal* Listed(const std::vector<remote::ServerTerminal>& rows, std::uint64_t handle) {
-  for (const remote::ServerTerminal& row : rows) {
-    if (row.handle == handle) {
-      return &row;
-    }
-  }
-  return nullptr;
 }
 
 bool WaitForText(const TerminalSession& session, std::string_view needle) {

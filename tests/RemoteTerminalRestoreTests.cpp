@@ -10,6 +10,7 @@
 #include "terminal/TerminalSession.h"
 #include "workspace/services/RemoteHostService.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
+#include "support/HostTerminalList.h"
 #include "support/RemoteHostServiceTestAccess.h"
 #include "support/SoftwareCanvas.h"
 #include "support/StoppedProcess.h"
@@ -63,37 +64,7 @@ void PointAtFakeHost(WorkspaceShell& shell, const FakeSshHost& host) {
          "no automatic forwards");
 }
 
-std::optional<std::vector<remote::ServerTerminal>> HostTerminalsIfAnswered(const FakeSshHost& host) {
-  const int fd = platform::ConnectUnixSocket(remote::ServerSocketPath(host.server_dir()));
-  if (fd < 0) {
-    return std::nullopt;
-  }
-  auto client = remote::RemoteServerClient::Create();
-  std::string error;
-  if (!client->ConnectFds(fd, fd, remote::HelloRequest{.release = "test"}, &error)) {
-    return std::nullopt;
-  }
-  const std::optional<remote::ServerStatus> status = client->Status(&error);
-  if (!status.has_value()) {
-    return std::nullopt;
-  }
-  return status->terminals.has_value() ? status->terminals->rows : std::vector<remote::ServerTerminal>{};
-}
-
-std::vector<remote::ServerTerminal> HostTerminals(const FakeSshHost& host) {
-  return HostTerminalsIfAnswered(host).value_or(std::vector<remote::ServerTerminal>{});
-}
-
 constexpr std::chrono::minutes kPastTheSuiteWatchdog{10};
-
-const remote::ServerTerminal* Listed(const std::vector<remote::ServerTerminal>& rows, std::uint64_t handle) {
-  for (const remote::ServerTerminal& row : rows) {
-    if (row.handle == handle) {
-      return &row;
-    }
-  }
-  return nullptr;
-}
 
 const workspace::NotificationService::Notification* RowContaining(WorkspaceShell& shell,
                                                                    std::string_view text) {
@@ -773,6 +744,56 @@ void TestHostTerminalLifetimeAndUnclaimedTerminals() {
   held.Stop();
 }
 
+void TestATerminalWhoseCloseNeverArrivedIsReopenedAtTheNextConnect() {
+  ScopedAppHomes homes;
+  FakeSshHost host;
+  const std::filesystem::path root = host.home / "src" / "unsent";
+  WriteFile(root / "a.txt", "a\n");
+  const std::string target = Target("fake-unsent");
+  {
+    WorkspaceShell shell;
+    PointAtFakeHost(shell, host);
+    Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + root.string()),
+           "the remote project opens, which starts the host's server");
+    Expect(PumpUntil(shell, [&] { return WorkspaceShellTestAccess::TerminalTabSession(shell, 0).running(); }),
+           "its terminal starts");
+    Expect(WorkspaceShellTestAccess::SetSettingValueTransient(shell, "terminal.restore_sessions", "false"),
+           "and is closed at the quit");
+    shell.Shutdown();
+  }
+  std::uint64_t unsent = 0;
+  {
+    const auto client = ConnectRawClient(host, root);
+    TerminalSession session;
+    const auto channel = OpenRawHostTerminal(client, root, session);
+    unsent = channel->handle();
+    client->peer().Stop();
+    channel->Leave(terminal::HostLeave::End);
+  }
+  Expect(WaitUntil(
+             [&] {
+               const auto rows = HostTerminals(host);
+               const remote::ServerTerminal* row = Listed(rows, unsent);
+               return row != nullptr && row->clients == 0;
+             },
+             kPastTheSuiteWatchdog),
+         "a terminal whose close the link never carried stays on the host with no client");
+
+  WorkspaceShell shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + root.string()), "reopen");
+  Expect(PumpUntil(shell,
+                   [&] { return RowContaining(shell, "1 terminal left running with no tab, reopened") != nullptr; },
+                   std::chrono::seconds(15)),
+         "the next connect says the terminal was left running and is reopened");
+  bool in_a_tab = false;
+  for (std::size_t i = 0; i < WorkspaceShellTestAccess::TerminalTabCount(shell); ++i) {
+    in_a_tab = in_a_tab || WorkspaceShellTestAccess::TerminalTabSession(shell, i).host_identity().handle == unsent;
+  }
+  Expect(in_a_tab, "in a tab, where the user can close it again");
+  shell.Shutdown();
+}
+
 void TestAHostTerminalOpenedFromTheHostViewGoesToItsOwnProject() {
   ScopedAppHomes homes;
   FakeSshHost host;
@@ -1231,6 +1252,8 @@ void RegisterRemoteTerminalRestoreTests(std::vector<TestCase>& tests) {
           TestATerminalOpenedWhileTheLinkIsDownStartsAfterACoalescedReconnect);
   AddTest(tests, "RemoteTerminalRestore/HostTerminalLifetimeAndUnclaimedTerminals",
           TestHostTerminalLifetimeAndUnclaimedTerminals);
+  AddTest(tests, "RemoteTerminalRestore/ATerminalWhoseCloseNeverArrivedIsReopenedAtTheNextConnect",
+          TestATerminalWhoseCloseNeverArrivedIsReopenedAtTheNextConnect);
   AddTest(tests, "RemoteTerminalRestore/AHostTerminalArmsTheCrashSafetyFlush", TestAHostTerminalArmsTheCrashSafetyFlush);
   AddTest(tests, "RemoteTerminalRestore/AHostTerminalOpenedFromTheHostViewGoesToItsOwnProject",
           TestAHostTerminalOpenedFromTheHostViewGoesToItsOwnProject);

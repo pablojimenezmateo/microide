@@ -139,7 +139,7 @@ void LifecycleCoordinator::Shutdown() {
   services_.persistence.SaveWorkspaceSession();
   services_.recents.FlushPendingSave();
   services_.persistence_store.FlushPendingWrites();
-  services_.remote_hosts.PersistMirrors();
+  services_.remote_hosts.SettleForQuit();
   operations_.shutdown_project_search_runtime();
   services_.control_channel.Stop();
   operations_.stop_debug_sessions();

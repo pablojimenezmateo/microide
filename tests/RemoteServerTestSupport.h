@@ -161,6 +161,7 @@ struct FakeSshHost {
   std::filesystem::path login_dir;
   std::size_t replies_held_after = 0;
   std::filesystem::path hold_file = dir.scratch() / "hold";
+  std::filesystem::path requests_hold_file;
   std::filesystem::path shim = TestRoot() / "fixtures" /
                                "remote" / "fake-ssh";
 
@@ -204,6 +205,13 @@ struct FakeSshHost {
   }
   void ReleaseReplies() const { std::filesystem::remove(hold_file); }
 
+  void GateRequests() { requests_hold_file = dir.scratch() / "hold-requests"; }
+  void HoldRequests() const {
+    std::ofstream{requests_hold_file};
+    Expect(std::filesystem::exists(requests_hold_file), "the host stops reading");
+  }
+  void ReleaseRequests() const { std::filesystem::remove(requests_hold_file); }
+
   std::vector<std::string> SshArgv(bool needs_auth = false) const {
     std::vector<std::string> argv = {"env", "FAKE_SSH_HOME=" + home.string()};
     if (!login_dir.empty()) {
@@ -215,6 +223,9 @@ struct FakeSshHost {
     if (replies_held_after > 0) {
       argv.push_back("FAKE_SSH_HOLD=" + hold_file.string());
       argv.push_back("FAKE_SSH_HOLD_AFTER=" + std::to_string(replies_held_after));
+    }
+    if (!requests_hold_file.empty()) {
+      argv.push_back("FAKE_SSH_HOLD_REQUESTS=" + requests_hold_file.string());
     }
     argv.push_back(shim.string());
     return argv;

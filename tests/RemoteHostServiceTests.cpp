@@ -2235,14 +2235,14 @@ void TestOnlyQuittingWaitsForAHeldTableSaveAndOnlyItsBudget() {
              },
              std::chrono::seconds(30), std::chrono::milliseconds(10)),
          "its mirror fills");
-  WorkspaceShellTestAccess::RemoteHosts(shell).PersistMirrors();
+  WorkspaceShellTestAccess::RemoteHosts(shell).SettleForQuit();
 
   const std::filesystem::path meta = mirror.parent_path() / "meta";
   PipeNobodyReads held_save(meta / "state.log");
   workspace::RemoteHostService& hosts = WorkspaceShellTestAccess::RemoteHosts(shell);
   const auto quit_gives_up = [&] {
     workspace::RemoteHostServiceTestAccess::SetQuitBudget(hosts, std::chrono::milliseconds(1));
-    hosts.PersistMirrors();
+    hosts.SettleForQuit();
     workspace::RemoteHostServiceTestAccess::SetQuitBudget(hosts, std::chrono::hours(1));
   };
   WorkspaceShellTestAccess::OpenFile(shell, mirror / "f0.c");
@@ -2343,7 +2343,7 @@ void TestQuittingRightAfterAProjectClosedWaitsForItsTable() {
          "its mirror fills");
   WorkspaceShellTestAccess::CloseProject(shell, 0);
   workspace::RemoteHostServiceTestAccess::SetQuitBudget(WorkspaceShellTestAccess::RemoteHosts(shell), std::chrono::hours(1));
-  WorkspaceShellTestAccess::RemoteHosts(shell).PersistMirrors();
+  WorkspaceShellTestAccess::RemoteHosts(shell).SettleForQuit();
   project::remote::MirrorLock lock(mirror.parent_path() / "meta");
   std::string error;
   Expect(lock.Take(&error) == project::remote::MirrorLock::Result::Held,

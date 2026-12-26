@@ -112,6 +112,7 @@ class RemoteHostSession {
 
   void Connect();
   void Disconnect(std::string reason = {});
+  void EndBy(std::chrono::steady_clock::time_point give_up_at);
   Status status() const;
   const Config& config() const { return config_; }
   const std::shared_ptr<RemoteConnection>& connection() const { return connection_; }
@@ -177,6 +178,7 @@ class RemoteHostSession {
   std::condition_variable wake_;
   Wake pending_ = Wake::None;
   std::string disconnect_reason_;
+  std::optional<std::chrono::steady_clock::time_point> give_up_at_;
   std::string link_loss_reason_;
   Status status_;
   std::optional<NamedRoot> named_root_;

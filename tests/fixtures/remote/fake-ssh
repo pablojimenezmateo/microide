@@ -30,6 +30,9 @@
 # FAKE_SSH_HOLD names a file: while it exists, the server's replies to `attach` stop
 # after FAKE_SSH_HOLD_AFTER bytes, and "$FAKE_SSH_HOLD.reached" says they did.
 #
+# FAKE_SSH_HOLD_REQUESTS names a file: while it exists, `attach` reads nothing of what
+# the client sends (a link that carries nothing towards the host).
+#
 # `-O forward|cancel -L spec` adds or removes the line `spec` in "$ctl.forwards"
 # (a forward needs the master; an identical second forward succeeds and adds
 # nothing, as OpenSSH's mux does).
@@ -132,6 +135,11 @@ cd "${FAKE_SSH_CWD:-$HOME}" || exit 255
 if [ -n "$FAKE_SSH_HOLD" ] && [ -e "$FAKE_SSH_HOLD" ]; then
   case "$*" in
     *attach*) exec "$fixtures/hold-replies" "$FAKE_SSH_HOLD" "$FAKE_SSH_HOLD_AFTER" sh -c "$*" ;;
+  esac
+fi
+if [ -n "$FAKE_SSH_HOLD_REQUESTS" ]; then
+  case "$*" in
+    *attach*) exec "$fixtures/hold-requests" "$FAKE_SSH_HOLD_REQUESTS" sh -c "$*" ;;
   esac
 fi
 exec sh -c "$*"
