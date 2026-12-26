@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
 #include "TerminalSessionTestAccess.h"
+#include "workspace/render/SearchSidebarPaint.h"
 #include "workspace/SettingFlags.h"
 #include "workspace/render/CompareReviewControls.h"
 
@@ -2748,6 +2749,45 @@ void TestTheMergeDividersLeaveTheHeaderAlone() {
     });
     Expect(line != draws.end() && line->extent.y >= header_bottom, name + " is drawn below the toolbar");
   }
+}
+
+void TestASearchStatusChangingPastItsCutDamagesNothing() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(400, 300);
+  microide::render::TextRenderer text;
+  text.EnsureInitialized(canvas.renderer(), 1.0f, 1.0f);
+  const microide::render::Theme theme = microide::render::MakeDefaultTheme();
+  const auto frame = std::make_unique<microide::workspace::PreparedFrameState>();
+  std::vector<SDL_FRect> damaged;
+  const SDL_FRect status_rect{50.0f, 214.0f, 100.0f, text.LineHeight()};
+  const auto prepare = [&](std::string_view status) {
+    damaged.clear();
+    microide::workspace::PrepareSearchSidebarFrame(
+        *frame, microide::workspace::SearchSidebarInputs{
+                    .renderer = canvas.renderer(),
+                    .visible = true,
+                    .status_rect = status_rect,
+                    .status = status,
+                    .theme = &theme,
+                    .text_renderer = &text,
+                    .pointer_over = [](const SDL_FRect&) { return false; },
+                    .damage = [&damaged](const SDL_FRect& rect) { damaged.push_back(rect); },
+                });
+  };
+  const std::string first = "Searching the project: 120 matches in 14 of 9000 files";
+  const std::string second = "Searching the project: 121 matches in 15 of 9000 files";
+  Expect(text.TruncateToWidth(first, status_rect.w) == text.TruncateToWidth(second, status_rect.w) &&
+             text.TruncateToWidth(first, status_rect.w) != first,
+         "the two status lines are cut to the same text in a 100 px sidebar");
+  prepare(first);
+  prepare(second);
+  Expect(damaged.empty(), "a status line whose drawn text did not change damages nothing: " +
+                              std::to_string(damaged.size()) + " rect(s)");
+  prepare("Done");
+  Expect(damaged.size() == 1 && damaged[0].y == status_rect.y, "a status line whose drawn text changed is damaged");
 }
 
 void TestAMergeSurfaceTooShortForItsPanesReportsNoDividers() {
@@ -13485,6 +13525,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/AMergeResultsRowsFollowItsLineNumberColumn",
           TestAMergeResultsRowsFollowItsLineNumberColumn);
   AddTest(tests, "QaFlowRegression/TheMergeDividersLeaveTheHeaderAlone", TestTheMergeDividersLeaveTheHeaderAlone);
+  AddTest(tests, "QaFlowRegression/ASearchStatusChangingPastItsCutDamagesNothing",
+          TestASearchStatusChangingPastItsCutDamagesNothing);
   AddTest(tests, "QaFlowRegression/AMergeSurfaceTooShortForItsPanesReportsNoDividers",
           TestAMergeSurfaceTooShortForItsPanesReportsNoDividers);
   AddTest(tests, "QaFlowRegression/ARowsKeyFollowsTheWidthOfItsCharacters", TestARowsKeyFollowsTheWidthOfItsCharacters);

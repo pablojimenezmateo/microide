@@ -136,7 +136,9 @@ void PrepareSearchSidebarFrame(PreparedFrameState& frame, const SearchSidebarInp
             : 0;
     const bool empty = inputs.line_map.empty();
 
-    std::size_t text_size = inputs.status.size();
+    const std::string_view fitted_status =
+        inputs.text_renderer->TruncateToWidthEphemeralView(inputs.status, inputs.status_rect.w);
+    std::size_t text_size = fitted_status.size();
     for (const SearchSidebarFieldInputs& field : inputs.fields) {
       text_size += field.text.size();
     }
@@ -158,6 +160,8 @@ void PrepareSearchSidebarFrame(PreparedFrameState& frame, const SearchSidebarInp
       panel.text.append(text);
       return std::string_view(panel.text).substr(at, text.size());
     };
+    panel.status_rect = inputs.status_rect;
+    panel.status = own(fitted_status);
     const auto append_number = [&panel](std::size_t value) {
       char digits[24];
       const auto end = std::to_chars(digits, digits + sizeof digits, value).ptr;
@@ -182,8 +186,6 @@ void PrepareSearchSidebarFrame(PreparedFrameState& frame, const SearchSidebarInp
       button.hovered = button.rect.w > 0.0f && button.rect.h > 0.0f && inputs.pointer_over(button.rect);
       panel.buttons[index] = button;
     }
-    panel.status_rect = inputs.status_rect;
-    panel.status = own(inputs.status);
     for (std::size_t offset = 0; offset < shown_lines; ++offset) {
       const RowSource source = SourceOfLine(inputs, first_line + offset);
       if (source.result == nullptr) {
@@ -283,8 +285,7 @@ void PaintSearchSidebar(SDL_Renderer* renderer, const PreparedFrameState& frame,
   if (!panel.status.empty() && panel.status_rect.w > 0.0f && panel.status_rect.h > 0.0f) {
     const render::PaintElement element(renderer, panel.status_rect, "search-status");
     DrawTextOn(text_renderer, renderer, panel.status_rect.x, panel.status_rect.y, theme.text_muted,
-               theme.surface_background,
-               text_renderer.TruncateToWidthEphemeralView(panel.status, panel.status_rect.w));
+               theme.surface_background, panel.status);
   }
   for (const SearchSidebarRowPaint& row : panel.rows) {
     const render::PaintElement element(renderer, row.rect, "search-row");
