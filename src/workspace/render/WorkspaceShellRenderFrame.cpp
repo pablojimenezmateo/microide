@@ -971,13 +971,14 @@ void WorkspaceShell::PrepareEditorPaneMetrics(FramePrepPass& pass) {
       frame_state_.pane_metrics[pane.group_index] = metrics;
       frame_state_.pane_metrics_valid[pane.group_index] = true;
       if (pane.active && GroupActiveEditorTab(group) != nullptr) {
-        editor_blame_overlay_service_.SetVisibleOverlay(
-            blame_inline && !viewport->is_placeholder()
-                ? editor_blame_overlay_service_.EditorOverlayForFrame(
-                      prepared_frame_id_, project_state.root, editor_text_renderer_, git_blame_service_, *viewport,
-                      pane.rect, 520.0f, sticky_rows, line_numbers)
-                : std::nullopt,
-            *viewport);
+        if (blame_inline && !viewport->is_placeholder()) {
+          (void)editor_blame_overlay_service_.EditorOverlayForFrame(
+              prepared_frame_id_, project_state.root, editor_text_renderer_, git_blame_service_, *viewport, pane.rect,
+              520.0f, sticky_rows, line_numbers);
+          editor_blame_overlay_service_.ShowFrameOverlay(*viewport);
+        } else {
+          editor_blame_overlay_service_.ShowNoOverlay(*viewport);
+        }
       }
     }
   }
@@ -1402,7 +1403,7 @@ void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanes
     diff_paint.blame = editor_blame_overlay_service_.EditorOverlayForFrame(
         prepared_frame_id_, project_state.root, editor_text_renderer_, git_blame_service_, merge.result_viewport,
         interaction.result.rect, 280.0f, 0, LineNumbersEnabled());
-    editor_blame_overlay_service_.SetVisibleOverlay(diff_paint.blame);
+    editor_blame_overlay_service_.ShowFrameOverlay();
   }
   if (!merge.result_viewport.path().empty() && !merge.result_viewport.dirty()) {
     if (const auto* published = project_state.diagnostics_store.FindByPathKey(merge.result_viewport.path_key())) {
