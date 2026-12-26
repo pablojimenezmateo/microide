@@ -16,7 +16,13 @@ class ScreensUseTheTypeScaleTest {
     private val theme = File(sources, "ui/theme")
     private val outsideTheTheme = sources.walkTopDown().filter { it.extension == "kt" && !it.startsWith(theme) }.toList()
 
-    private val ownTypeChoices = listOf(Regex("""\bMaterialTheme\s*\.\s*typography\b"""), Regex("""\.sp\b"""), Regex("""\bTextStyle\s*\("""))
+    private val ownTypeChoices = listOf(
+        Regex("""\bMaterialTheme\s*\.\s*typography\b"""),
+        Regex("""\.sp\b"""),
+        Regex("""\bTextStyle\s*\("""),
+        Regex("""\bFontFamily\b"""),
+        Regex("""\bfontFamily\s*="""),
+    )
 
     @Test
     fun theSourcesAreFound() {
@@ -29,7 +35,7 @@ class ScreensUseTheTypeScaleTest {
             file.readLines().withIndex().filter { (_, line) -> ownTypeChoices.any { it.containsMatchIn(line) } }
                 .map { (at, line) -> "${file.relativeTo(sources)}:${at + 1}: ${line.trim()}" }
         }
-        assertEquals("text takes one of the five roles of ui/theme/Type.kt (Type.Body and the others)", emptyList<String>(), found)
+        assertEquals("text takes one of the five roles of ui/theme/Type.kt (Type.Body and the others) and names no font of its own", emptyList<String>(), found)
     }
 
     @Test

@@ -51,8 +51,12 @@ Hierarchy is size and colour only. `Type.kt` owns five roles:
 | `Type.Small` | 12 / 16 | 0.4 | a small `Line`, `CodeBlock` |
 
 `TypeScale.asTypography` maps every Material slot onto these five, so a stock piece
-cannot bring a sixth size. A `Text` with no style is `Type.Body`. Strong and
-emphasised runs inside a note's text are the note's own markup, not chrome.
+cannot bring a sixth size. A `Text` with no style is `Type.Body`. No source outside
+`ui/theme` names a font family: the app's font is a monospace, so code in a note is
+told apart by its fill, not by its font. A code block and front matter are
+`Type.Caption` on `surfaceRaised`, unwrapped; an inline code run is the surrounding
+text on `surfaceRaised`. Strong and emphasised runs inside a note's text are the
+note's own markup, not chrome.
 
 ### Sizes
 
@@ -114,10 +118,12 @@ Unit tests in `android/app/src/test/kotlin/dev/pjimenez/microide/`, run by
 
 - `ScreensUseThePaletteTest`: no screen names a colour or a stock Material control.
 - `ScreensUseTheTypeScaleTest`: outside `ui/theme` nothing names
-  `MaterialTheme.typography`, a `TextStyle` of its own or an `.sp` size; the scale is
+  `MaterialTheme.typography`, a `TextStyle` of its own, a font family or an `.sp` size; the scale is
   the five sizes above in one font and weight; every Material slot is one of the five.
 - `ScreensUseTheSizeTokensTest`: sizes written as numbers outside `ui/theme` are
   counted against `rawSizesAllowed`, which only goes down. It is 0.
+- `CodeInANoteIsToldApartByItsFillTest`: an inline code run sits on `surfaceRaised`
+  and no run of a note brings a font.
 - `ControlsAreTouchTargetsTest`: every control of `Controls.kt` that is clicked,
   toggled or selected declares the `TouchHeight` minimum.
 - `MarksAreDrawnNotTypedTest`: none of the desktop's mark characters

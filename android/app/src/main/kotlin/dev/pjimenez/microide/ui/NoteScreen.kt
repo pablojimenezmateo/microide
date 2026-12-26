@@ -37,7 +37,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -165,7 +164,6 @@ private fun Block(block: NoteBlock) {
             block.lines.annotated(palette),
             Modifier.fillMaxWidth().background(palette.surfaceRaised).horizontalScroll(rememberScrollState()).padding(GapM),
             color = palette.textPrimary,
-            fontFamily = FontFamily.Monospace,
             softWrap = false,
             style = Type.Caption,
         )
@@ -218,13 +216,13 @@ fun List<List<NoteRun>>.annotated(palette: Palette): AnnotatedString = buildAnno
             append('\n')
         }
         line.forEach { run ->
-            val style = SpanStyle(
+            val plain = SpanStyle(
                 fontWeight = if (run.strong) FontWeight.Bold else null,
                 fontStyle = if (run.emphasis) FontStyle.Italic else null,
-                fontFamily = if (run.code) FontFamily.Monospace else null,
                 textDecoration = if (run.strike) TextDecoration.LineThrough else null,
             )
-            withStyle(if (run.link.isEmpty()) style else style.copy(color = palette.accent)) {
+            val filled = if (run.code) plain.copy(background = palette.surfaceRaised) else plain
+            withStyle(if (run.link.isEmpty()) filled else filled.copy(color = palette.accent)) {
                 if (opensOutside(run.link)) {
                     withLink(LinkAnnotation.Url(run.link)) { append(run.text) }
                 } else {
