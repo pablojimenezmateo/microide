@@ -501,6 +501,48 @@ void TestMirrorAnEditToAFileTheHostCannotReadWaitsUntilItCan() {
          "readable again, the next sync pushes the edit");
 }
 
+void TestMirrorCountsAnEditHeldUntilTheHostReadsApartFromASaveItCanSend() {
+  MirrorSession session;
+  WriteFile(session.host / "secret.txt", "first\n");
+  WriteFile(session.host / "locked.txt", "never edited here\n");
+  WriteFile(session.host / "ok.txt", "ok\n");
+  session.Connect();
+  session.Sync();
+  if (!MadeUnreadable(session.host / "secret.txt") || !MadeUnreadable(session.host / "locked.txt")) {
+    return;
+  }
+  WriteFile(session.Tree("secret.txt"), "edited here\n");
+  session.engine->RescanLocalAndSync();
+  session.engine->Flush();
+  session.Settle();
+  const auto held = session.engine->status();
+  Expect(held.unreadable == 2 && held.dirty == 1 && held.dirty_until_host_reads == 1,
+         "of two files the host cannot read, the one edited here is an unsent save that waits for the host to read "
+         "it (soak 464a40fee2bd: such a project owes nothing it can send, and its status could not say so): " +
+             std::to_string(held.unreadable) + " unreadable, " + std::to_string(held.dirty) + " unsent, " +
+             std::to_string(held.dirty_until_host_reads) + " of them held");
+
+  std::filesystem::permissions(session.host / "secret.txt", std::filesystem::perms::owner_all);
+  session.engine->RescanLocalAndSync();
+  session.engine->Flush();
+  Expect(WaitFor([&]() { return ReadFile(session.host / "secret.txt") == "edited here\n"; }, std::chrono::seconds(10)),
+         "readable again, the edit is pushed");
+  session.Settle();
+  const auto sent = session.engine->status();
+  Expect(sent.dirty == 0 && sent.dirty_until_host_reads == 0,
+         "and nothing is held: " + std::to_string(sent.dirty) + " unsent, " +
+             std::to_string(sent.dirty_until_host_reads) + " held");
+
+  session.connection->Close("the link is gone");
+  WriteFile(session.Tree("ok.txt"), "edited with no link\n");
+  session.engine->NotifyLocalWrite("ok.txt");
+  session.engine->Flush();
+  const auto unsent = session.engine->status();
+  Expect(unsent.dirty == 1 && unsent.dirty_until_host_reads == 0,
+         "a save that waits for the link is unsent and not held for the host to read: " +
+             std::to_string(unsent.dirty) + " unsent, " + std::to_string(unsent.dirty_until_host_reads) + " held");
+}
+
 void TestMirrorCarriesNonUtf8Names() {
   MirrorSession session;
   const std::string name("caf\xe9.txt");
@@ -3094,6 +3136,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorAHostFileUnreadableFromTheStartIsListedButNotPulled);
   AddTest(tests, "MirrorSyncEngine/AnEditToAFileTheHostCannotReadWaitsUntilItCan",
           TestMirrorAnEditToAFileTheHostCannotReadWaitsUntilItCan);
+  AddTest(tests, "MirrorSyncEngine/CountsAnEditHeldUntilTheHostReadsApartFromASaveItCanSend",
+          TestMirrorCountsAnEditHeldUntilTheHostReadsApartFromASaveItCanSend);
   AddTest(tests, "MirrorSyncEngine/PullsLargeFilesLast", TestMirrorPullsLargeFilesLast);
   AddTest(tests, "MirrorSyncEngine/WhatComesFromOutsideReachesTheHost", TestMirrorWhatComesFromOutsideReachesTheHost);
   AddTest(tests, "MirrorSyncEngine/ASyncFetchesWhatAnotherOneFailedToFetch",

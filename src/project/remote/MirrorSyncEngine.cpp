@@ -19,6 +19,7 @@
 #include <utility>
 
 #include "platform/Trash.h"
+#include "project/remote/MirrorSyncTrace.h"
 #include "project/remote/RemoteTrace.h"
 #include "project/remote/TreeFiles.h"
 #include "util/InvokeIfSet.h"
@@ -28,79 +29,8 @@ namespace {
 
 using LocalState = MirrorStore::LocalState;
 
-std::string_view HashPrefix(const std::optional<util::ContentHash>& hash, std::string& scratch) {
-  scratch = hash.has_value() ? hash->Hex().substr(0, 12) : "-";
-  return scratch;
-}
-
-void TraceMirror(std::string_view event, std::string_view path, const MirrorStore::Entry* entry,
-                 std::string_view detail = {}) {
-  if (!RemoteTraceEnabled()) {
-    return;
-  }
-  if (entry == nullptr) {
-    util::Log(std::format("microide mirror-sync: {} path={} entry=none {}", event, path, detail));
-    return;
-  }
-  std::string base;
-  std::string remote;
-  util::Log(std::format(
-      "microide mirror-sync: {} path={} base={} remote={} has_remote={} local_only={} push_pending={} "
-      "conflict={} blocked={} pushed_manifest={} {}",
-      event, path, HashPrefix(entry->base, base),
-      HashPrefix(entry->has_remote ? std::optional(entry->remote.hash) : std::nullopt, remote),
-      entry->has_remote ? 1 : 0, entry->local_only ? 1 : 0, entry->push_pending ? 1 : 0, entry->conflict ? 1 : 0,
-      entry->blocked.empty() ? "-" : "\"" + entry->blocked + "\"", entry->pushed_manifest, detail));
-}
-
-struct ListingTrace {
-  std::string_view event;
-  std::uint64_t manifest = 0;
-  std::uint64_t stored_manifest = 0;
-  std::size_t rows = 0;
-  std::size_t gone = 0;
-  std::size_t pulls = 0;
-  std::size_t deletes = 0;
-  std::size_t restores = 0;
-  std::size_t held = 0;
-  bool branch_event = false;
-};
-
-void TraceListing(const ListingTrace& trace) {
-  if (!RemoteTraceEnabled()) {
-    return;
-  }
-  util::Log(std::format(
-      "microide mirror-sync: {} manifest={} stored_manifest={} rows={} gone={} pulls={} deletes={} restores={} "
-      "held={} branch_event={}",
-      trace.event, trace.manifest, trace.stored_manifest, trace.rows, trace.gone, trace.pulls, trace.deletes,
-      trace.restores, trace.held, trace.branch_event ? 1 : 0));
-}
-
 bool UsersState(const MirrorStore::Entry& entry) {
   return entry.push_pending || entry.conflict || entry.local_only || !entry.blocked.empty();
-}
-
-std::string PullOutcome(const FileOpResult& result, const util::ContentHash& fetched) {
-  if (!RemoteTraceEnabled()) {
-    return {};
-  }
-  std::string hash;
-  std::string current;
-  return std::format("status={} fetched={} here={} error=\"{}\"",
-                     result.ok() ? "ok" : result.status == FileOpResult::Status::Conflict ? "conflict" : "error",
-                     HashPrefix(fetched, hash), HashPrefix(result.current, current), result.error);
-}
-
-std::string WriteOutcome(const RemoteWorkspace::WriteResult& result) {
-  using Status = RemoteWorkspace::WriteResult::Status;
-  std::string hash;
-  return std::format("status={} hash={} unreachable={} may_have_applied={} refused={} manifest={} error=\"{}\"",
-                     result.status == Status::Ok         ? "ok"
-                     : result.status == Status::Conflict ? "conflict"
-                                                         : "error",
-                     HashPrefix(result.hash, hash), result.unreachable ? 1 : 0, result.may_have_applied ? 1 : 0,
-                     result.blocked ? 1 : 0, result.manifest_id, result.error);
 }
 
 constexpr std::uint64_t kMaxPushBytes = 256u * 1024 * 1024;
@@ -233,6 +163,13 @@ void MirrorSyncEngine::PublishTallyLocked() {
   status_.dirty = tally.dirty;
   status_.conflicts = tally.conflicts;
   status_.blocked = tally.blocked;
+  PublishEditsHeldUntilTheHostReadsLocked();
+}
+
+void MirrorSyncEngine::PublishEditsHeldUntilTheHostReadsLocked() {
+  std::size_t held = 0;
+  host_unreadable_.ForEach([this, &held](const std::string& path) { held += store_.WaitsToPush(path) ? 1 : 0; });
+  status_.dirty_until_host_reads = held;
 }
 
 void MirrorSyncEngine::SetError(std::string error) {
@@ -1402,6 +1339,7 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
     status_.unreadable = 0;
     status_.first_unreadable.clear();
     host_unreadable_.StartListing();
+    PublishEditsHeldUntilTheHostReadsLocked();
   }
   std::vector<std::string> acknowledged;
   std::set<std::string, std::less<>> pushed_before_this_manifest;
@@ -1810,6 +1748,7 @@ void MirrorSyncEngine::NoteHostUnreadable(const std::string& path) {
   {
     std::lock_guard lock(mutex_);
     added = host_unreadable_.Note(path);
+    PublishEditsHeldUntilTheHostReadsLocked();
   }
   if (added) {
     NoteUnreadable(path, "the host cannot read it");
@@ -1832,7 +1771,11 @@ void MirrorSyncEngine::HoldAnEditHereWhileTheHostCannotRead(const std::string& p
 
 bool MirrorSyncEngine::ForgetHostUnreadable(std::string_view path) {
   std::lock_guard lock(mutex_);
-  return host_unreadable_.Forget(path);
+  const bool forgotten = host_unreadable_.Forget(path);
+  if (forgotten) {
+    PublishEditsHeldUntilTheHostReadsLocked();
+  }
+  return forgotten;
 }
 
 void MirrorSyncEngine::NoteUnreadable(const std::string& path, std::string_view reason) {

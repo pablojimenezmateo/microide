@@ -2497,6 +2497,8 @@ void TestOpenFolderOnHostEditsTheHostTree() {
     Expect(remote["state"].AsString() == "ready" && remote["files"].AsInt() == 1 &&
                remote["filesPending"].AsInt() == 0 && remote["unsentPushes"].AsInt() == 0,
            "status.remote is ready with everything pulled: " + remote["state"].AsString());
+    Expect(remote["unsentUntilHostReads"].AsInt(-1) == 0,
+           "and says how many unsent saves wait for the host to read their file: none");
     const util::JsonValue projects = WorkspaceShellTestAccess::ExecuteControlQuery(shell, "projects");
     bool marked = false;
     for (const util::JsonValue& project : projects.AsArray()) {

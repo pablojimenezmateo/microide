@@ -521,8 +521,10 @@ until it is in front again, when they ask for their wake once more (the one they
 pushed was taken by the front project's drain).
 
 **Remote projects.** For a remote active project `status` carries
-`remote: {host, hostRoot, state, message, error?, files, filesPending, unsentPushes, conflicts,
-blocked, heldDeletes, reviewRead}` (`message`: the session's own line for its state, such as
+`remote: {host, hostRoot, state, message, error?, files, filesPending, unsentPushes,
+unsentUntilHostReads, conflicts, blocked, heldDeletes, reviewRead}` (`unsentUntilHostReads`: those of
+`unsentPushes` that are edits to a file the host lists as unreadable -- they wait, untried, until a
+listing says the host can read it, so a project with only these owes nothing it can send; `message`: the session's own line for its state, such as
 `offline: retrying in 4 s`, which it reports as each wait between tries begins; `error`: why the last connection attempt failed,
 present only while it is set, e.g. a Reconnect whose ssh or server start failed; `blocked`: saves the host refused for the path itself --
 not a regular file there, permission -- which no reconnect sends; each has a row

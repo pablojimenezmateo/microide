@@ -1834,6 +1834,24 @@ class RemoteConvergenceTests(unittest.TestCase):
         self.assertIn(b"push refused", oracle.evidence["remote-status.json"])
         self.assertEqual(oracle.outcomes["unsettled"], 1)
 
+    def test_an_edit_that_waits_for_the_host_to_read_its_file_does_not_hold_the_project(self):
+        # Soak 464a40fee2bd: the monkey typed into a file made mode 000 on the host
+        # and saved. That save waits, untried, until the host can read the file.
+        held = {"state": "ready", "filesPending": 0, "unsentPushes": 1, "unsentUntilHostReads": 1}
+        oracle, _, found = self.check([held])
+        self.assertEqual(found, [])
+        self.assertEqual(oracle.outcomes["agreed:0"], 1)
+        self.assertEqual(self.slept, [])
+
+    def test_a_save_the_project_can_send_beside_a_held_one_is_still_unsettled(self):
+        stuck = {"state": "ready", "filesPending": 0, "unsentPushes": 2, "unsentUntilHostReads": 1}
+        oracle, _, found = self.check([stuck])
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].endswith("(state ready, 0 pending, 2 unsent)"), found)
+        self.assertEqual(oracle.outcomes["unsettled"], 1)
+        _, _, found = self.check([{"state": "ready", "filesPending": 0, "unsentPushes": 1}])
+        self.assertEqual(len(found), 1, "a status that names no held edit owes every unsent save")
+
     def test_a_project_still_fetching_a_wide_tree_is_waited_for(self):
         fetching = [{"state": "syncing", "filesPending": owed, "unsentPushes": 0} for owed in (900, 600, 300, 1)]
         oracle, _, found = self.check([*fetching, self.SETTLED])

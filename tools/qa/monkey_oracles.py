@@ -2261,9 +2261,24 @@ class RemoteConvergence:
         return status.get("remote") or {}
 
     @staticmethod
-    def settled(remote: dict[str, Any]) -> bool:
+    def sendable(remote: dict[str, Any]) -> int:
+        """The unsent saves the project can send. An edit to a file the host lists
+        as unreadable is unsent too, and waits untried until a listing says the
+        host can read it (`unsentUntilHostReads`): a project with only those owes
+        nothing it can do (soak 464a40fee2bd, 74 sightings of "0 pending, 1
+        unsent" after the monkey typed into a file made mode 000 on the host).
+
+        >>> RemoteConvergence.sendable({"unsentPushes": 3, "unsentUntilHostReads": 1})
+        2
+        >>> RemoteConvergence.sendable({"unsentPushes": 1}), RemoteConvergence.sendable({})
+        (1, 0)
+        """
+        return (remote.get("unsentPushes") or 0) - (remote.get("unsentUntilHostReads") or 0)
+
+    @classmethod
+    def settled(cls, remote: dict[str, Any]) -> bool:
         return (remote.get("state") == "ready" and not remote.get("filesPending")
-                and not remote.get("unsentPushes"))
+                and not cls.sendable(remote))
 
     @staticmethod
     def owed(remote: dict[str, Any]) -> int | None:

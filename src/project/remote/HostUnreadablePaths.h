@@ -21,6 +21,13 @@ class HostUnreadablePaths {
 
   [[nodiscard]] bool Contains(std::string_view path) const { return current_.contains(path); }
 
+  template <typename Visit>
+  void ForEach(Visit&& visit) const {
+    for (const std::string& path : current_) {
+      visit(path);
+    }
+  }
+
  private:
   using Paths = std::set<std::string, std::less<>>;
 
