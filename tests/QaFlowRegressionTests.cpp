@@ -2750,6 +2750,31 @@ void TestTheMergeDividersLeaveTheHeaderAlone() {
   }
 }
 
+void TestAMergeSurfaceTooShortForItsPanesReportsNoDividers() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  WriteFile(fixture.root / "base.txt", "zero\none\n");
+  WriteFile(fixture.root / "incoming.txt", "zero\none incoming\n");
+  WriteFile(fixture.root / "current.txt", "zero\none current\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "current.txt"),
+         "the merge editor opens");
+  bool gone = false;
+  for (int height = FlowFixture::kHeight; height >= 60; height -= 6) {
+    TestAccess::SetWindowSize(fixture.shell, FlowFixture::kWidth, height);
+    TestAccess::NoteLayoutInputsChanged(fixture.shell);
+    SoftwareCanvas canvas(FlowFixture::kWidth, height);
+    fixture.shell.Render(canvas.renderer(), FlowFixture::kWidth, height);
+    for (const std::string name : {"divider:merge/0", "divider:merge/1"}) {
+      const auto grab = fixture.ElementRect(name);
+      gone = gone || !grab.has_value();
+      Expect(!grab.has_value() || (grab->w > 0.0f && grab->h > 0.0f && grab->y + grab->h <= static_cast<float>(height)),
+             name + " in a window " + std::to_string(height) + " high has an area inside the window" +
+                 (grab.has_value() ? ": y " + std::to_string(grab->y) + " h " + std::to_string(grab->h) : ""));
+    }
+  }
+  Expect(gone, "a window too short for the merge panes shows no dividers");
+}
+
 void TestTheMergePanesScrollToTheEndOfTheLongestSide() {
   FlowFixture fixture("notes.txt", "notes\n");
   std::string added;
@@ -13460,6 +13485,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/AMergeResultsRowsFollowItsLineNumberColumn",
           TestAMergeResultsRowsFollowItsLineNumberColumn);
   AddTest(tests, "QaFlowRegression/TheMergeDividersLeaveTheHeaderAlone", TestTheMergeDividersLeaveTheHeaderAlone);
+  AddTest(tests, "QaFlowRegression/AMergeSurfaceTooShortForItsPanesReportsNoDividers",
+          TestAMergeSurfaceTooShortForItsPanesReportsNoDividers);
   AddTest(tests, "QaFlowRegression/ARowsKeyFollowsTheWidthOfItsCharacters", TestARowsKeyFollowsTheWidthOfItsCharacters);
   AddTest(tests, "QaFlowRegression/ANoteTabsCloseSlotFollowsEveryWriteTransition",
           TestANoteTabsCloseSlotFollowsEveryWriteTransition);

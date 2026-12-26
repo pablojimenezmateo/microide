@@ -772,7 +772,9 @@ void AppendCompareControls(ControlUiElements& out, render::TextRenderer& text_re
                            const CompareTabState& compare_tab, const SDL_FRect& surface_rect,
                            const CompareSurfaceLayout& surface) {
   using namespace control_ui_kind;
-  AddControlUiElement(out, kDivider, "compare", CompareDividerHitRect(surface_rect, surface));
+  if (const SDL_FRect divider = CompareDividerHitRect(surface_rect, surface); UiRectHasArea(divider)) {
+    AddControlUiElement(out, kDivider, "compare", divider);
+  }
   const auto compare_scroll = ComputeCompareScrollLayout(surface_rect, surface, compare_tab);
   if (compare_scroll.vertical_scrollbar.has_value()) {
     AddControlUiScrollbar(out, "compare", *compare_scroll.vertical_scrollbar);
@@ -917,7 +919,9 @@ void WorkspaceShell::ControlUiButtons(const WorkspaceLayout& layout, ControlUiEl
     AddToolbarControlUiElements(out, "merge/", header.toolbar, header.Items());
     const auto dividers = MergeDividerHitRects(surface_rect, surface);
     for (std::size_t i = 0; i < dividers.size(); ++i) {
-      AddControlUiElement(out, kDivider, "merge/" + std::to_string(i), dividers[i]);
+      if (UiRectHasArea(dividers[i])) {
+        AddControlUiElement(out, kDivider, "merge/" + std::to_string(i), dividers[i]);
+      }
     }
     const auto merge_scroll = ComputeMergeScrollLayout(surface_rect, surface, *merge_tab);
     if (merge_scroll.vertical_scrollbar.has_value()) {
