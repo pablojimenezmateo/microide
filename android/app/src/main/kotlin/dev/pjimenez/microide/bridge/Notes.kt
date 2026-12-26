@@ -21,6 +21,8 @@ data class NotesStatus(
     val heldDeletes: Int = 0,
     val blocked: List<BlockedNote> = emptyList(),
     val trashError: String = "",
+    val unkeptVersions: Int = 0,
+    val unkeptVersionError: String = "",
     val unreadable: Int = 0,
     val firstUnreadable: String = "",
     val refusedHubPaths: Int = 0,

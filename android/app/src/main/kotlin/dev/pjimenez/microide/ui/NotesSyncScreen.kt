@@ -29,6 +29,9 @@ fun NotesStatus.warnings(): List<String> = buildList {
     blocked.forEach { add("${noteName(it.path)} could not be saved on $hub: ${sentence(it.reason)}") }
     if (unreadable > 0) add("$hub could not read ${count(unreadable, "note", "notes")}, such as $firstUnreadable.")
     if (trashError.isNotEmpty()) add("A note removed on the hub could not be moved to Recently deleted: ${sentence(trashError)}")
+    if (unkeptVersions > 0) {
+        add("${count(unkeptVersions, "note was", "notes were")} not updated from the hub, because the text here could not be kept first: ${sentence(unkeptVersionError)}")
+    }
     if (refusedHubPaths > 0) {
         add("The hub listed ${count(refusedHubPaths, "file", "files")} inside its sync folder, such as $firstRefusedHubPath; nothing of them was written here.")
     }

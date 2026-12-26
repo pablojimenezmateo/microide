@@ -38,6 +38,19 @@ class TheNotesStatusSaysWhatHappensTest {
     }
 
     @Test
+    fun aNoteThatWasNotUpdatedIsCountedWithTheReason() {
+        val reason = "plan.md: cannot write in /data/notes/.history"
+        assertEquals(
+            listOf("1 note was not updated from the hub, because the text here could not be kept first: $reason."),
+            NotesStatus(NotesState.Synced, "desk", unkeptVersions = 1, unkeptVersionError = reason).warnings(),
+        )
+        assertEquals(
+            listOf("3 notes were not updated from the hub, because the text here could not be kept first: $reason."),
+            NotesStatus(NotesState.Synced, "desk", unkeptVersions = 3, unkeptVersionError = reason).warnings(),
+        )
+    }
+
+    @Test
     fun aHeldDeletionAndACopyAreAskedAndToldLikeOnTheDesktop() {
         assertEquals("The hub removed 40 notes at once. Remove them here too?", heldDeletesQuestion(40))
         assertEquals(

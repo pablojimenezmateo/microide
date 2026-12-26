@@ -185,7 +185,7 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - **Sync replaces a note only when its text is kept in Note History.** Where the
   version could not be written, the note was replaced all the same and nothing
   said so; now it stays, a row counts the notes that wait, and a merge keeps a
-  conflict copy instead.
+  conflict copy instead. The phone's sync status counts them too.
 - **Every note that sync cannot move to the trash is told**, not only the first
   one: after that was dismissed, later failures stayed silent until the notes
   were linked again.

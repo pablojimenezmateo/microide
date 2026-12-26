@@ -65,6 +65,8 @@ JsonObject StatusJson(const std::string& hub, const PhoneNotes::Link::Status& st
                     {"waiting", static_cast<std::int64_t>(status.waiting)},
                     {"held_deletes", static_cast<std::int64_t>(status.held_deletes)},
                     {"trash_error", status.trash_error},
+                    {"unkept_versions", static_cast<std::int64_t>(status.unkept_versions)},
+                    {"unkept_version_error", status.unkept_version_error},
                     {"unreadable", static_cast<std::int64_t>(status.unreadable)},
                     {"first_unreadable", status.first_unreadable},
                     {"refused_hub_paths", static_cast<std::int64_t>(status.refused_hub_paths)},

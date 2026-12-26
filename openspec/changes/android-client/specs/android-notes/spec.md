@@ -14,6 +14,10 @@ The phone SHALL sync its notes with the hub through the same engine and policy a
 - **WHEN** a PC changes one paragraph and the phone, offline, changes another, and both sync
 - **THEN** both machines hold one note with both changes and no conflict copy
 
+#### Scenario: The phone cannot keep the text a sync would replace
+- **WHEN** the hub changed a note and the phone cannot write the version that keeps the note's text
+- **THEN** the note keeps its text on the phone, the sync status says `1 note was not updated from the hub` with the reason, and once the version can be written the next sync updates the note and the line goes
+
 ### Requirement: Notes sync when it matters and about hourly while closed
 Sync SHALL run when the app opens, after an edit settles, on the user's request, and live while the app is open. With periodic sync on it SHALL also run about hourly while the app is closed, on any network; in the background an attachment over 5 MB SHALL wait for Wi-Fi.
 

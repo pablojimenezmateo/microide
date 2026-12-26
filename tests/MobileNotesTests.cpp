@@ -15,6 +15,7 @@
 #include "mobile/MobileBridge.h"
 #include "mobile/NoteRewrite.h"
 #include "platform/Trash.h"
+#include "project/NoteHistory.h"
 #include "project/FileWriteGate.h"
 #include "support/PhoneFixture.h"
 #include "util/JsonValue.h"
@@ -151,6 +152,32 @@ void TestTheSameLinesChangedOnBothSidesAreKeptTwice() {
   Expect(phone.Synced(), [&] { return "the phone settles:\n" + phone.Describe(); });
   Expect(ReadFile(phone.notes() / "a.md") == "the hub's\n", "the note holds the hub's text");
   Expect(ReadFile(phone.notes() / kept["copy"].AsString()) == "the phone's\n", "the copy holds the phone's");
+}
+
+void TestANoteWhoseTextCannotBeKeptIsLeftAndToldUntilItCan() {
+  PhoneNotes phone;
+  phone.ChooseHub();
+  WriteFile(phone.hub / "plan.md", "plan\n");
+  Expect(phone.Open()["ok"].AsBool() && phone.Synced(), [&] { return "the phone syncs:\n" + phone.Describe(); });
+  Expect(phone.status["sync"]["unkept_versions"].IsInt() && phone.status["sync"]["unkept_versions"].AsInt() == 0 &&
+             phone.status["sync"]["unkept_version_error"].AsString().empty(),
+         [&] { return "a healthy link has no note it could not keep:\n" + phone.Describe(); });
+  const fs::path versions = project::notes::HistoryRoot(phone.notes()) / "plan.md";
+  WriteFile(versions, "a file where the versions of plan should be");
+  WriteFile(phone.hub / "plan.md", "plan, edited on the hub\n");
+  mi_notes_sync(phone.get());
+  Expect(phone.Wait([](const JsonValue& now) { return now["sync"]["unkept_versions"].AsInt() == 1; }),
+         [&] { return "the note that was not updated is counted:\n" + phone.Describe(); });
+  const std::string told = phone.status["sync"]["unkept_version_error"].AsString();
+  Expect(told.starts_with("plan.md: "), "with the note and the reason: " + told);
+  Expect(ReadFile(phone.notes() / "plan.md") == "plan\n", "and the note is left as it is");
+  fs::remove(versions);
+  mi_notes_sync(phone.get());
+  Expect(phone.Wait([&](const JsonValue& now) {
+    return now["sync"]["unkept_versions"].AsInt() == 0 && now["sync"]["unkept_version_error"].AsString().empty() &&
+           ReadFile(phone.notes() / "plan.md") == "plan, edited on the hub\n";
+  }),
+         [&] { return "once its text can be kept the note is updated and nothing is told:\n" + phone.Describe(); });
 }
 
 PhoneNotes& WithHeldDeletes(PhoneNotes& phone) {
@@ -577,6 +604,8 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileNotes/NotesSyncBothWaysOverTheBackgroundKey", TestNotesSyncBothWaysOverTheBackgroundKey);
   AddTest(tests, "MobileNotes/TheSameLinesChangedOnBothSidesAreKeptTwice",
           TestTheSameLinesChangedOnBothSidesAreKeptTwice);
+  AddTest(tests, "MobileNotes/ANoteWhoseTextCannotBeKeptIsLeftAndToldUntilItCan",
+          TestANoteWhoseTextCannotBeKeptIsLeftAndToldUntilItCan);
   AddTest(tests, "MobileNotes/AHeldMassDeleteIsDoneWhenTheUserAgrees", TestAHeldMassDeleteIsDoneWhenTheUserAgrees);
   AddTest(tests, "MobileNotes/AHeldMassDeleteIsUndoneWhenTheUserKeepsTheNotes",
           TestAHeldMassDeleteIsUndoneWhenTheUserKeepsTheNotes);
