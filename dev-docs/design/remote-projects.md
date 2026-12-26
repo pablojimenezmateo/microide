@@ -414,7 +414,7 @@ Constraints that scope every decision:
 | The heavy subsystems are **pipe-shaped** | `project/GitCommandUtil.h` (`ReadGitCommandOutput`), `platform/AsyncSubprocess.h` | Prefixing an argv with `ssh -S <ctl> <host> --` makes git, LSP and DAP remote with no protocol work. |
 | `StdioJsonRpcClientTransport` is a generic, hardened stdio JSON-RPC client — framing, bounded queues, wedged-peer teardown, poll-based I/O thread, perf counters — and `JsonRpcMessageFraming` is the shared codec | `workspace/StdioJsonRpcClientTransport.h`, `workspace/JsonRpcMessageFraming.h` | The transport's *behaviour* is reused — bounded queues, wedged-peer teardown, the poll-based I/O thread, the perf counters — while its codec is not: § 6.4 carries content rather than requests and uses binary frames. The split matters, because the hardened part is the thread and queue discipline, not `Content-Length`. |
 | The terminal is **not** argv-shaped: it `execl`s `shell_path -i` or `shell_path -lc <cmd>` on a local pty | `platform/TerminalBackend.cpp`, `TerminalStartRequest` | `terminal.shell = "ssh host"` fails (`-i` is ssh's identity flag). The remote terminal is a launch-path change, not a setting. § 6.5. |
-| Path ↔ URI conversion funnels through `FileUriForPath` / `PathFromFileUri` (12 caller files; all but one are LSP and DAP — `WorkspaceToolDownloader` decodes a download URL, not a workspace URI) | `workspace/FileUri.h` | The single place where the editor's (mirror) paths meet a process that runs on the server. One mapper, injected there, translates both directions. |
+| Path ↔ URI conversion funnels through `FileUriForPath` / `PathFromFileUri` (its callers are LSP and DAP) | `workspace/FileUri.h` | The single place where the editor's (mirror) paths meet a process that runs on the server. One mapper, injected there, translates both directions. |
 | Project identity is `std::filesystem::path` everywhere (`project_roots`, `recent_project_roots`, the per-project state directory name in `WorkspaceProjectPresentation.cpp`, breakpoints keyed by file) | `services/ProjectCatalogService.h`, `persistence/WorkspacePersistenceFormat.h`, `WorkspaceProjectPresentation.cpp:38` | The mirror `tree/` is still the filesystem root every I/O site sees, so those ~170 `.root` uses in `src/workspace` stay paths. What *names* the project becomes a `ProjectId` (Groundwork G8), and the persisted format changes deliberately. § 6.8. |
 | Git deliberately reads `.git` directly in places (`ReadPendingMergeHeadId`, `ResolveGitDirectory`, `GitRepositoryMetadataTracker`, `StatusBarModelService::read_head_branch`) | `src/project/Git*`, `services/StatusBarModelService.h` | `.git` is not mirrored (§ 6.2), so these need a data source: the server pushes `git/metadata`. They must not read the mirror's (absent) `.git` and conclude "not a repo". |
 | Project search reads real bytes off disk per candidate (`ReadFileForTextSearch(absolute_root / relative_path, buffer)`) with no content-version check | `project/ProjectSearchService.cpp:382` | Search over a mirror whose content is behind the host does not degrade, it **lies**: it reports matches from bytes the host no longer has and misses matches in bytes it has not pulled. With agents writing continuously that is the normal case, not the edge case, and there is no in-band signal that the answer is wrong. This single fact is why remote search runs on the server (§ 6.11) rather than over the mirror. |
@@ -1346,9 +1346,10 @@ manifest hash. So:
   HOST's copy of a file) and matches local after. What it cannot reach is a path
   inside a server's ARGV (TD-2026-10-07-322).
 
-  **One of those 12 files is not a project path.**
-  `WorkspaceToolDownloader.cpp:49` calls `PathFromFileUri` on a download **URL**,
-  not on a workspace URI, and routing it through the mapper would map a path that
+  **Not every `FileUri` caller holds a project path.** When this was written one
+  of those 12 files, `WorkspaceToolDownloader.cpp` (deleted since: nothing but its
+  own tests called it), ran `PathFromFileUri` on a download **URL**, not on a
+  workspace URI, and routing it through the mapper would have mapped a path that
   never belonged to either machine. "Inject the mapper at every `FileUri` caller"
   is therefore the wrong instruction, and the kind that passes review: the mapper
   belongs at the LSP and DAP protocol seams specifically, and `FileUri.h` stays a
