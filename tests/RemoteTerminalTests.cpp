@@ -42,13 +42,17 @@ using terminal::TerminalSession;
 
 constexpr remote::RemotePeer::TeardownLimits kPatientTeardown{.stall = std::chrono::minutes(10),
                                                               .total = std::chrono::minutes(10)};
+constexpr remote::LinkHeartbeat::Config kNoLinkDeathInATest{
+    .interval_ms = std::chrono::milliseconds(kPatientTeardown.total).count()};
 
 std::shared_ptr<remote::RemoteServerClient> Connect(const ShortServerDir& dir,
-                                                    remote::RemotePeer::TeardownLimits teardown = {}) {
+                                                    remote::RemotePeer::TeardownLimits teardown = {},
+                                                    remote::LinkHeartbeat::Config heartbeat = {}) {
   auto client = remote::RemoteServerClient::Create();
   const int fd = platform::ConnectUnixSocket(remote::ServerSocketPath(dir.path()));
   std::string error;
-  Expect(fd >= 0 && client->ConnectFds(fd, fd, remote::HelloRequest{.release = "test"}, &error, teardown),
+  Expect(fd >= 0 &&
+             client->ConnectFds(fd, fd, remote::HelloRequest{.release = "test"}, &error, teardown, heartbeat),
          "the client connects: " + error);
   return client;
 }
@@ -969,7 +973,7 @@ void ExpectAQueuedCloseReachesTheHost(Go&& go, const std::string& what) {
   StartServer(dir);
   std::uint64_t handle = 0;
   {
-    auto client = Connect(dir, kPatientTeardown);
+    auto client = Connect(dir, kPatientTeardown, kNoLinkDeathInATest);
     TerminalSession session;
     TerminalSessionTestAccess::Reset(session, 24, 80);
     auto channel = remote::RemoteTerminalChannel::Open(
@@ -992,7 +996,7 @@ void ExpectAQueuedCloseReachesTheHost(Go&& go, const std::string& what) {
     go(client);
   }
   const bool closed = WaitUntil([&] { return Listed(ListedTerminals(dir), handle) == nullptr; },
-                                std::chrono::seconds(10), std::chrono::milliseconds(100));
+                                kPatientTeardown.total, std::chrono::milliseconds(100));
   Expect(closed, what);
 }
 

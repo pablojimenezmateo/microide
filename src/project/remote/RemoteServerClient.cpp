@@ -151,9 +151,11 @@ std::optional<int> RemoteServerClient::command_exit_code(std::chrono::millisecon
 }
 
 bool RemoteServerClient::ConnectFds(int read_fd, int write_fd, const HelloRequest& hello,
-                                    std::string* error, RemotePeer::TeardownLimits teardown) {
+                                    std::string* error, RemotePeer::TeardownLimits teardown,
+                                    LinkHeartbeat::Config heartbeat) {
   RemotePeer::Options options;
   options.send_pings = true;
+  options.heartbeat = heartbeat;
   options.teardown = teardown;
   InstallRouting();
   if (!peer_.Start(read_fd, write_fd, options)) {
