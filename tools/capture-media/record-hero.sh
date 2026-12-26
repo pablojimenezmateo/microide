@@ -33,7 +33,18 @@ RAW_DEBUG="$CM_WORK/hero-debug.mkv"
 RAW_CONTROL="$CM_WORK/hero-control.mkv"
 
 # --- terminal helpers: type a command, run it, let output settle -------------
-term_focus() { cm_send focus panel; cm_settle 0.3; }
+# The bottom panel keeps the content that last opened in it: after the debugger
+# beat that is the debug console, and `focus panel` would type into it. Toggling
+# the terminal from the editor always ends on the focused terminal; the query
+# stops the run when it did not, so a caption can never name a panel that is not
+# on screen.
+term_focus() {
+  cm_send focus editor
+  cm_send term-toggle
+  cm_settle 0.3
+  [[ "$(cm_query ui)" =~ \"content\":\ *\"terminal\" ]] \
+    || cm_die "the bottom panel does not show the terminal"
+}
 run_cmd() { # run_cmd "<text>" [settle]
   cm_type "$1"; cm_key Return; cm_settle "${2:-1.2}"
 }

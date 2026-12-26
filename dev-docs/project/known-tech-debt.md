@@ -168,14 +168,6 @@ every file in scope is placed. Or refuse to send a file whose diff is older than
 the worktree and say so. Harness: `ACommentWhoseCodeChangedStaysWhereItIsSent`
 with the tab closed before the outside edit.
 
-### TD-2026-12-15-471 — the hero video's last caption names the control channel over a debug console.
-
-The hero video (`tools/capture-media/record-hero.sh`) ends on "JSONL control
-channel for agents" while its bottom panel shows the debug console ("[debug]
-session ended"), not a shell running `microide control-send` as `shot-control`
-does. The fix: the video's control scene runs `control-send` in the terminal
-panel before that caption shows; then re-capture the video.
-
 ### TD-2026-12-16-472 — the TerminalSession.h size cap guards nothing: every feature that touched the header raised it.
 
 `CheckTerminalSessionHeaderSize` (`tests/architecture/TerminalArchitectureRules.cpp`)

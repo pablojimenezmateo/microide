@@ -51,6 +51,10 @@ Files live in `tools/capture-media/`:
   stitched hero trailer (editor → search → terminal → diff → merge → debugger →
   control channel). The post-process step preserves the full frame, adds
   bottom-right labels, concatenates the beats, and encodes MP4 + WebM + poster.
+  A beat that types into the terminal calls `term_focus`, which shows the
+  terminal in the bottom panel and stops the run when the panel shows anything
+  else: the panel keeps the debug console after the debugger beat, and `focus
+  panel` alone typed the control beat's commands into it.
 
 ### Why these tools
 
