@@ -262,12 +262,12 @@ class PollStopSignal {
 
 struct FilterSpec {
   std::vector<std::string> exclude_globs;
-  std::function<bool(std::string_view relative)> tracked_files;
+  std::function<bool(std::string_view relative, PathType type)> tracked;
 
   project::ProjectTraversalFilter Make(const std::filesystem::path& root) const {
     project::ProjectTraversalFilter filter(root, exclude_globs);
-    if (tracked_files) {
-      filter.IncludeTrackedFiles(tracked_files);
+    if (tracked) {
+      filter.IncludeTracked(tracked);
     }
     return filter;
   }
@@ -417,6 +417,8 @@ struct FileIndexWatcher::Impl {
   std::atomic<bool> stop_native_setup{false};
   std::atomic<bool> setup_done{false};
   bool native_active = false;
+  std::mutex walk_requests_mutex;
+  std::vector<std::filesystem::path> walk_requests;
 
   bool poll_mode = false;
   bool force_poll = false;
@@ -469,6 +471,8 @@ struct FileIndexWatcher::Impl {
     wd_to_path.clear();
     unborn_repositories.clear();
     unborn_repositories_deleted.clear();
+    std::lock_guard lock(walk_requests_mutex);
+    walk_requests.clear();
   }
 
   void StopPoll() {
@@ -671,7 +675,11 @@ struct FileIndexWatcher::Impl {
       }
 
       if ((poll_fds[1].revents & (POLLIN | POLLHUP)) != 0) {
-        return;
+        if (stop_native_setup.load(std::memory_order_acquire) || !TakeWakeByte()) {
+          return;
+        }
+        WalkRequestedDirectories();
+        continue;
       }
       if ((poll_fds[0].revents & (POLLIN | POLLHUP)) == 0) {
         continue;
@@ -693,6 +701,48 @@ struct FileIndexWatcher::Impl {
       if (cycle.ignore_rules_changed) {
         ResyncTree();
       }
+    }
+  }
+
+  bool TakeWakeByte() {
+    char byte = 0;
+    ssize_t taken = 0;
+    while ((taken = read(control_pipe[0], &byte, 1)) < 0 && errno == EINTR) {
+    }
+    return taken == 1;
+  }
+
+  void RequestWalkOf(std::vector<std::filesystem::path> relative_directories) {
+    if (!native_active || relative_directories.empty()) {
+      return;
+    }
+    {
+      std::lock_guard lock(walk_requests_mutex);
+      for (std::filesystem::path& relative : relative_directories) {
+        walk_requests.push_back(util::NormalizedPath(root / relative));
+      }
+    }
+    const char byte = 0;
+    while (write(control_pipe[1], &byte, 1) < 0 && errno == EINTR) {
+    }
+  }
+
+  void WalkRequestedDirectories() {
+    std::vector<std::filesystem::path> requested;
+    {
+      std::lock_guard lock(walk_requests_mutex);
+      requested.swap(walk_requests);
+    }
+    project::ProjectTraversalFilter filter = filter_spec.Make(root);
+    IndexUpdateBatch batch;
+    for (const std::filesystem::path& directory : requested) {
+      bool truncated = false;
+      WalkSubtree(directory, &filter, &batch.changes, &truncated);
+      batch.truncated = batch.truncated || truncated;
+    }
+    DropWatchesTheFilterSkips(filter);
+    if ((!batch.changes.empty() || batch.truncated) && callback) {
+      callback(std::move(batch));
     }
   }
 
@@ -938,8 +988,12 @@ void FileIndexWatcher::SetExcludeGlobs(std::vector<std::string> globs) {
   impl_->filter_spec.exclude_globs = std::move(globs);
 }
 
-void FileIndexWatcher::SetTrackedFiles(std::function<bool(std::string_view relative)> tracked) {
-  impl_->filter_spec.tracked_files = std::move(tracked);
+void FileIndexWatcher::SetTracked(std::function<bool(std::string_view relative, PathType type)> tracked) {
+  impl_->filter_spec.tracked = std::move(tracked);
+}
+
+void FileIndexWatcher::WalkTrackedDirectories(std::vector<std::filesystem::path> relative_directories) {
+  impl_->RequestWalkOf(std::move(relative_directories));
 }
 
 void FileIndexWatcher::SetEntryBudget(std::size_t max_entries) {

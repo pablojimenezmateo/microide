@@ -8,6 +8,7 @@
 #include <thread>
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -473,79 +474,137 @@ void TestWorkspaceTreeAdmitsASubmoduleCheckedOutAfterItWasListed() {
          "and its own repository is asked about what changes inside it afterwards");
 }
 
-struct PolledScript {
-  TemporaryDirectory temp;
-  std::filesystem::path root = temp.path() / "repo";
-  std::filesystem::path script = root / "build/gen.sh";
+struct WatchReports {
   std::mutex mutex;
-  int reports = 0;
-  std::unique_ptr<WorkspaceTree> tree;
-  std::unique_ptr<server::WorkspaceWatch> watch;
+  std::vector<std::string> touched;
+  std::vector<std::string> deleted_directories;
+  int relists = 0;
 
-  explicit PolledScript(std::chrono::milliseconds poll_interval) {
-    InitializeGitRepo(root);
-    WriteFile(root / "src/a.c", "a");
-    WriteFile(script, "echo one\n");
-    CommitAll(root, "init", "tracked build script");
-    tree = std::make_unique<WorkspaceTree>(root);
-    std::string error;
-    const auto manifest = tree->BuildManifest(&error);
-    Expect(manifest.has_value() && Find(*manifest, "build/gen.sh") != nullptr,
-           "the tracked build script is content: " + error);
-    Expect(tree->UnwatchedMembers() == std::vector<std::string>{"build/gen.sh"},
-           "and the only member the watch's filter hides");
-    watch = std::make_unique<server::WorkspaceWatch>(
-        root,
-        server::WorkspaceWatch::Options{.quiet = std::chrono::milliseconds(10),
-                                        .max_delay = std::chrono::milliseconds(50),
-                                        .poll_interval = poll_interval},
-        [this](WorkspaceTree::Changes changes) {
-          std::lock_guard lock(mutex);
-          reports += static_cast<int>(std::ranges::count(changes.touched, "build/gen.sh"));
-        });
+  std::function<void(WorkspaceTree::Changes)> Collect() {
+    return [this](WorkspaceTree::Changes changes) {
+      std::lock_guard lock(mutex);
+      relists += changes.full ? 1 : 0;
+      touched.insert(touched.end(), changes.touched.begin(), changes.touched.end());
+      deleted_directories.insert(deleted_directories.end(), changes.deleted_directories.begin(),
+                                 changes.deleted_directories.end());
+    };
   }
 
-  int Reports() {
+  int Count(std::string_view path) {
     std::lock_guard lock(mutex);
-    return reports;
+    return static_cast<int>(std::ranges::count(touched, path));
+  }
+
+  bool DeletedDirectory(std::string_view path) {
+    std::lock_guard lock(mutex);
+    return std::ranges::find(deleted_directories, path) != deleted_directories.end();
+  }
+
+  int Relists() {
+    std::lock_guard lock(mutex);
+    return relists;
+  }
+
+  bool WaitForCount(std::string_view path, int count) {
+    return WaitUntil([&] { return Count(path) >= count; }, std::chrono::seconds(30));
   }
 };
 
-void TestWorkspaceWatchPollsTrackedFilesItsFilterPrunes() {
-  PolledScript polled(std::chrono::milliseconds(20));
-  polled.watch->SetPolledPaths(polled.tree->UnwatchedMembers());
-  Expect(WaitUntil([&] { return polled.Reports() == 1; }, std::chrono::seconds(30)),
-         "a file newly polled is reported once: it may have changed since it was listed");
-  WriteFile(polled.script, "echo two, longer\n");
-  Expect(WaitUntil([&] { return polled.Reports() == 2; }, std::chrono::seconds(30)),
-         "the change to the polled file is reported");
+constexpr server::WorkspaceWatch::Options kQuickWatch{.quiet = std::chrono::milliseconds(10),
+                                                       .max_delay = std::chrono::milliseconds(50)};
+
+void TestWorkspaceWatchFollowsEveryMemberOfALargeSkippedTree() {
+  TemporaryDirectory temp;
+  const std::filesystem::path root = temp.path() / "repo";
+  InitializeGitRepo(root);
+  WriteFile(root / "src/a.c", "a");
+  constexpr int kMembers = 4200;
+  const auto member = [](int index) {
+    std::string digits = std::to_string(index);
+    return "out/gen_" + std::string(4 - digits.size(), '0') + digits + ".txt";
+  };
+  for (int index = 0; index < kMembers; ++index) {
+    WriteFile(root / member(index), "one\n");
+  }
+  CommitAll(root, "init", "a committed output tree");
+  WorkspaceTree tree(root);
+  std::string error;
+  const auto manifest = tree.BuildManifest(&error);
+  const std::string last = member(kMembers - 1);
+  Expect(manifest.has_value() && Find(*manifest, last) != nullptr,
+         "every file of the committed output tree is content: " + error);
+
+  WatchReports reports;
+  server::WorkspaceWatch watch(root, kQuickWatch, reports.Collect());
+  watch.FollowMembersOf(tree);
+  Expect(reports.WaitForCount(member(0), 1), "the first member is followed");
+  const int before = reports.Count(last);
+  WriteFile(root / last, "two, longer\n");
+  Expect(reports.WaitForCount(last, before + 1),
+         "a host edit to the last of 4,200 members under a skipped directory is reported: no member is "
+         "dropped at a cap");
 }
 
-void TestWorkspaceWatchKeepsAPolledChangeAcrossARelisting() {
-  PolledScript polled(std::chrono::milliseconds(500));
-  polled.watch->SetPolledPaths(polled.tree->UnwatchedMembers());
-  WaitUntil([&] { return polled.Reports() == 1; }, std::chrono::seconds(5));
-  const int before = polled.Reports();
-  WriteFile(polled.script, "echo two, longer\n");
-  polled.watch->SetPolledPaths(polled.tree->UnwatchedMembers());
-  Expect(WaitUntil([&] { return polled.Reports() > before; }, std::chrono::seconds(30)),
-         "a change made before the listing is not taken for the file's old state");
-}
+void TestWorkspaceWatchFollowsTrackedFilesInDirectoriesItsFilterSkips() {
+  TemporaryDirectory temp;
+  const std::filesystem::path root = temp.path() / "repo";
+  InitializeGitRepo(root);
+  WriteFile(root / "src/a.c", "a");
+  WriteFile(root / "build/gen.sh", "echo one\n");
+  WriteFile(root / "build/deep/inner/tool.sh", "echo one\n");
+  CommitAll(root, "init", "tracked build scripts");
+  WorkspaceTree tree(root);
+  std::string error;
+  const auto manifest = tree.BuildManifest(&error);
+  Expect(manifest.has_value() && Find(*manifest, "build/gen.sh") != nullptr,
+         "the tracked build script is content: " + error);
+  const WorkspaceTree::FilteredMembers filtered = tree.MembersTheTraversalFilterDrops();
+  Expect(filtered.in_skipped_directories == std::vector<std::string>{"build/deep/inner/tool.sh", "build/gen.sh"},
+         "the members under a directory the watch's filter skips");
+  Expect(filtered.skipped_directories == std::vector<std::string>{"build", "build/deep", "build/deep/inner"},
+         "and every skipped directory on the way to one");
 
-void TestWorkspaceWatchPollsWhileOtherFilesKeepChanging() {
-  PolledScript polled(std::chrono::milliseconds(300));
-  polled.watch->SetPolledPaths(polled.tree->UnwatchedMembers());
-  WaitUntil([&] { return polled.Reports() == 1; }, std::chrono::seconds(5));
-  const int before = polled.Reports();
-  WriteFile(polled.script, "echo two, longer\n");
-  int written = 0;
-  Expect(WaitUntil(
-             [&] {
-               WriteFile(polled.root / "src/a.c", std::to_string(++written));
-               return polled.Reports() > before;
-             },
-             std::chrono::seconds(30), std::chrono::milliseconds(10)),
-         "a busy project's polled files are still polled");
+  WatchReports reports;
+  server::WorkspaceWatch watch(root, kQuickWatch, reports.Collect());
+  watch.FollowMembersOf(tree);
+  Expect(reports.WaitForCount("build/gen.sh", 1) && reports.WaitForCount("build/deep/inner/tool.sh", 1),
+         "a member newly followed is reported once its directory is watched: it may have changed since it "
+         "was listed");
+
+  WriteFile(root / "build/out.o", "an object file git does not track\n");
+  WriteFile(root / "build/deep/inner/tool.sh", "echo two, longer\n");
+  WriteFile(root / "build/gen.sh", "echo two, longer\n");
+  Expect(reports.WaitForCount("build/gen.sh", 2) && reports.WaitForCount("build/deep/inner/tool.sh", 2),
+         "a host edit to a tracked file under a skipped directory is reported by its event");
+  Expect(reports.Count("build/out.o") == 0, "and an untracked file beside it is not");
+
+  WriteFile(root / "build/late/added.sh", "echo late\n");
+  Expect(RunGitCommand(root, {"add", "build/late/added.sh"}) == 0, "git tracks a file in a new skipped directory");
+  const auto updated = tree.UpdateManifest(WorkspaceTree::Changes{.repository_changed = true}, &error);
+  Expect(updated.has_value() && Find(*updated, "build/late/added.sh") != nullptr,
+         "the member tracked later is content: " + error);
+  watch.FollowMembersOf(tree);
+  Expect(reports.WaitForCount("build/late/added.sh", 1), "and is followed from then on");
+  WriteFile(root / "build/late/added.sh", "echo late, edited\n");
+  Expect(reports.WaitForCount("build/late/added.sh", 2), "so its next edit is reported");
+
+  std::filesystem::rename(root / "build/deep", root / "build/moved");
+  Expect(WaitUntil([&] { return reports.DeletedDirectory("build/deep"); }, std::chrono::seconds(30)),
+         "a skipped directory moved away takes its members with it, and the watch says so");
+  const auto relisted = tree.UpdateManifest(WorkspaceTree::Changes{.full = true}, &error);
+  Expect(relisted.has_value() && Find(*relisted, "build/deep/inner/tool.sh") == nullptr,
+         "the relist drops the member that is gone: " + error);
+  Expect(std::ranges::binary_search(tree.MembersTheTraversalFilterDrops().in_skipped_directories,
+                                    "build/deep/inner/tool.sh"),
+         "git still tracks it, so the tree still names it for the watch");
+  watch.FollowMembersOf(tree);
+  const int relists = reports.Relists();
+  std::filesystem::rename(root / "build/moved", root / "build/deep");
+  Expect(WaitUntil([&] { return reports.Relists() > relists; }, std::chrono::seconds(30)),
+         "the directory coming back asks for a relist, though no relist since has seen its member on disk");
+  const auto restored = tree.UpdateManifest(WorkspaceTree::Changes{.full = true}, &error);
+  Expect(restored.has_value() && Find(*restored, "build/deep/inner/tool.sh") != nullptr,
+         "and that relist lists it again: " + error);
 }
 
 void TestWorkspaceWatchReportsTrackedFilesItsFilterIgnores() {
@@ -565,9 +624,11 @@ void TestWorkspaceWatchReportsTrackedFilesItsFilterIgnores() {
   const ManifestRow* before = manifest.has_value() ? Find(*manifest, "corpus/kept.md") : nullptr;
   Expect(before != nullptr, "a tracked file that .gitignore matches is content: " + error);
   const util::ContentHash base = before != nullptr ? before->hash : util::ContentHash{};
-  Expect(tree.IgnoredMembers() == std::vector<std::string>{"corpus/kept.md"},
+  const WorkspaceTree::FilteredMembers filtered = tree.MembersTheTraversalFilterDrops();
+  Expect(filtered.ignored == std::vector<std::string>{"corpus/kept.md"},
          "and the one member the watch's ignore filter would drop");
-  Expect(tree.UnwatchedMembers().empty(), "its directory is watched, so nothing is polled for it");
+  Expect(filtered.in_skipped_directories.empty() && filtered.skipped_directories.empty(),
+         "its directory is watched already");
 
   std::mutex mutex;
   std::vector<std::string> touched;
@@ -776,12 +837,10 @@ void RegisterWorkspaceTreeTests(std::vector<TestCase>& tests) {
           TestWorkspaceWatchTheStartupListingAsksForARelist);
   AddTest(tests, "WorkspaceWatch/AGitignoreEditAsksForARelist",
           TestWorkspaceWatchAGitignoreEditAsksForARelist);
-  AddTest(tests, "WorkspaceWatch/PollsTrackedFilesItsFilterPrunes",
-          TestWorkspaceWatchPollsTrackedFilesItsFilterPrunes);
-  AddTest(tests, "WorkspaceTree/WatchKeepsAPolledChangeAcrossARelisting",
-          TestWorkspaceWatchKeepsAPolledChangeAcrossARelisting);
-  AddTest(tests, "WorkspaceTree/WatchPollsWhileOtherFilesKeepChanging",
-          TestWorkspaceWatchPollsWhileOtherFilesKeepChanging);
+  AddTest(tests, "WorkspaceWatch/FollowsTrackedFilesInDirectoriesItsFilterSkips",
+          TestWorkspaceWatchFollowsTrackedFilesInDirectoriesItsFilterSkips);
+  AddTest(tests, "WorkspaceWatch/FollowsEveryMemberOfALargeSkippedTree",
+          TestWorkspaceWatchFollowsEveryMemberOfALargeSkippedTree);
   AddTest(tests, "WorkspaceTree/ListsAgainAfterAFailedUpdate", TestWorkspaceTreeListsAgainAfterAFailedUpdate);
   AddTest(tests, "WorkspaceWatch/ARepositoryMadeInAFolderRelistsItsFilesOutOfTheContentSet",
           TestWorkspaceWatchARepositoryMadeInAFolderRelistsItsFilesOutOfTheContentSet);

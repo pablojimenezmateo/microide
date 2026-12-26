@@ -267,7 +267,9 @@ this document's § 7, what a user still missed:
 - **Host picker**: Tab in the host prompt and `remote-open` complete from the
   hosts in use and `~/.ssh/config` (with `Include`).
 - **Freshness fixes**: a tracked file under a directory the watch prunes (`build/`)
-  is polled; opening a stale or absent file pulls it first (§ 7.3), a large one
+  is followed by its events: the server watches that directory, and each skipped
+  directory on the way to it, for as long as it holds a tracked member, and lets
+  through only the events of tracked files (no poll, no cap); opening a stale or absent file pulls it first (§ 7.3), a large one
   streamed beside the backfill instead of behind it.
 - **Status segment** (§ 7.4): first-sync progress and unsent saves.
 - **Pending rows** (§ 7.3): the engine publishes its absent paths as an immutable
