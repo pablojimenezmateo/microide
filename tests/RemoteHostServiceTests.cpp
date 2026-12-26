@@ -26,6 +26,7 @@
 #include "project/remote/RemoteProject.h"
 #include "support/CounterDelta.h"
 #include "support/MirrorSession.h"
+#include "support/RemoteHostServiceTestAccess.h"
 #include "support/RetainedRedraw.h"
 #include "support/JoinArgv.h"
 #include "support/ScopedOpenFileLimit.h"
@@ -56,14 +57,6 @@
 #include <unistd.h>
 
 namespace microide::workspace {
-struct RemoteHostServiceTestAccess {
-  static void SetQuitBudget(RemoteHostService& hosts, std::chrono::milliseconds budget) { hosts.quit_budget_ = budget; }
-  static void WaitForSshWithoutEnd(RemoteHostService& hosts) {
-    hosts.session_defaults_.master_probe_timeout = std::chrono::hours(1);
-    hosts.session_defaults_.master_check_timeout = std::chrono::hours(1);
-    hosts.session_defaults_.master_start_timeout = std::chrono::hours(1);
-  }
-};
 struct AssistServiceTestAccess {
   static void NavigateToLspLocation(AssistService& assist, const LspClient::Location& location) {
     assist.navigation().NavigateToLspLocation(location, lsp_encoding::PositionEncoding::Utf16);
