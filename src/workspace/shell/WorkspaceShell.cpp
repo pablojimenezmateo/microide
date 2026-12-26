@@ -71,6 +71,7 @@ void WorkspaceShell::SetStartupOptions(WorkspaceStartupOptions options) {
 }
 
 WorkspaceShell::~WorkspaceShell() {
+  StopFileIndexWatcher();
   glue_->note_reminder_alarm.reset();
   glue_->notes_service.reset();
   glue_->notes_sync.reset();

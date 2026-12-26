@@ -1,4 +1,5 @@
 #include "TestRunner.h"
+#include "util/BackgroundTaskCounter.h"
 #include "workspace/NativeDialogTestMode.h"
 #include "workspace/render/RowKeyVerification.h"
 #include "TestSupport.h"
@@ -461,6 +462,10 @@ int main(int argc, char** argv) {
     microide::workspace::SetRowKeyVerification(std::getenv("MICROIDE_TEST_NO_ROW_KEY_CHECK") == nullptr);
   };
   config.after_each_test = []() -> std::optional<std::string> {
+    if (const int counted = microide::util::GetBackgroundTaskCount(); counted != 0) {
+      return "the test left " + std::to_string(counted) +
+             " background task(s) counted: the count is the app's, and an idle wait is never answered while it is not zero";
+    }
     const std::vector<microide::workspace::StaleRowKey> stale = microide::workspace::TakeStaleRowKeys();
     if (stale.empty()) {
       return std::nullopt;

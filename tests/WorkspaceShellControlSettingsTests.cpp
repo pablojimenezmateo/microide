@@ -1,4 +1,5 @@
 #include "TestSupport.h"
+#include "util/BackgroundTaskCounter.h"
 #include "TestSupportSdl.h"
 #include "support/SoftwareCanvas.h"
 
@@ -376,6 +377,27 @@ void TestAnIdleWaitIsNotAnsweredWhileBackgroundWorkRuns() {
   ::close(fd);
 }
 
+void TestAShellClosedWhileItsFileIndexIsBuiltLeavesNoBackgroundTaskCounted() {
+  EnsureDummySdlVideoInitialized();
+  TemporaryDirectory temp;
+  ScopedAppHomes homes(temp.path() / "state", temp.path() / "config");
+  const std::filesystem::path root = temp.path() / "project";
+  constexpr int kFolders = 40;
+  constexpr int kFilesPerFolder = 50;
+  for (int folder = 0; folder < kFolders; ++folder) {
+    for (int file = 0; file < kFilesPerFolder; ++file) {
+      WriteFile(root / ("d" + std::to_string(folder)) / ("f" + std::to_string(file) + ".txt"), "x\n");
+    }
+  }
+  Expect(util::GetBackgroundTaskCount() == 0, "nothing is counted before the shell exists");
+  {
+    WorkspaceShell shell;
+    Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
+  }
+  Expect(util::GetBackgroundTaskCount() == 0,
+         "a shell that is gone counts no background task, whether or not its file index had been built");
+}
+
 void TestEveryControlLineGetsOneReplyInOrder() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -586,6 +608,8 @@ void RegisterWorkspaceShellControlSettingsTests(std::vector<TestCase>& tests) {
           TestEveryControlLineGetsOneReplyInOrder);
   AddTest(tests, "WorkspaceShell/AnIdleWaitIsNotAnsweredWhileBackgroundWorkRuns",
           TestAnIdleWaitIsNotAnsweredWhileBackgroundWorkRuns);
+  AddTest(tests, "WorkspaceShell/AShellClosedWhileItsFileIndexIsBuiltLeavesNoBackgroundTaskCounted",
+          TestAShellClosedWhileItsFileIndexIsBuiltLeavesNoBackgroundTaskCounted);
   AddTest(tests, "WorkspaceShellControlSettings/ControlCommandRepeatsTheSameRejectionMessage",
           TestControlCommandRepeatsTheSameRejectionMessage);
   AddTest(tests, "WorkspaceShellControlSettings/ForceStartedControlChannelSurvivesSettingChange",
