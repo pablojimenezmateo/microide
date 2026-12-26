@@ -16,35 +16,66 @@
 #include "project/remote/RemoteServerClient.h"
 #include "util/ByteCodec.h"
 #include "util/ErrorOut.h"
+#include "util/InvokeIfSet.h"
 #include "util/PerformanceCounters.h"
 
 namespace microide::project::remote {
 namespace {
 
 template <typename Result, typename Start>
-Result Await(Start&& start, const std::shared_ptr<RemoteConnection>& connection,
-             std::chrono::milliseconds timeout, Result on_timeout) {
+std::vector<Result> AwaitAll(std::size_t count, Start&& start, const std::shared_ptr<RemoteServerClient>& asked,
+                             std::chrono::milliseconds longest_silence, const Result& unanswered) {
   struct Wait {
     std::mutex mutex;
     std::condition_variable cv;
-    std::optional<Result> result;
+    std::vector<std::optional<Result>> results;
+    std::size_t answered = 0;
   };
   auto wait = std::make_shared<Wait>();
-  const std::shared_ptr<RemoteServerClient> asked = connection->client();
-  const std::uint64_t id = start([wait](Result result) {
-    std::lock_guard lock(wait->mutex);
-    wait->result = std::move(result);
-    wait->cv.notify_all();
-  });
+  wait->results.resize(count);
+  std::vector<std::uint64_t> ids;
+  ids.reserve(count);
+  for (std::size_t index = 0; index < count; ++index) {
+    ids.push_back(start(index, [wait, index](Result result) {
+      std::lock_guard lock(wait->mutex);
+      wait->results[index] = std::move(result);
+      ++wait->answered;
+      wait->cv.notify_all();
+    }));
+  }
   std::unique_lock lock(wait->mutex);
-  if (!wait->cv.wait_for(lock, timeout, [&] { return wait->result.has_value(); })) {
-    lock.unlock();
+  for (std::size_t seen = wait->answered; seen < count; seen = wait->answered) {
+    if (!wait->cv.wait_for(lock, longest_silence, [&] { return wait->answered != seen; })) {
+      break;
+    }
+  }
+  std::vector<Result> results;
+  std::vector<std::uint64_t> late;
+  results.reserve(count);
+  for (std::size_t index = 0; index < count; ++index) {
+    if (wait->results[index].has_value()) {
+      results.push_back(std::move(*wait->results[index]));
+    } else {
+      results.push_back(unanswered);
+      late.push_back(ids[index]);
+    }
+  }
+  lock.unlock();
+  for (const std::uint64_t id : late) {
     if (asked != nullptr && id != 0) {
       asked->peer().Cancel(id);
     }
-    return on_timeout;
   }
-  return std::move(*wait->result);
+  return results;
+}
+
+template <typename Result, typename Start>
+Result Await(Start&& start, const std::shared_ptr<RemoteConnection>& connection,
+             std::chrono::milliseconds timeout, Result on_timeout) {
+  return std::move(AwaitAll<Result>(
+                       1, [&](std::size_t, std::function<void(Result)> finish) { return start(std::move(finish)); },
+                       connection->client(), timeout, on_timeout)
+                       .front());
 }
 
 template <typename Start>
@@ -473,22 +504,17 @@ std::optional<std::vector<RemoteWorkspace::FetchedObject>> RemoteWorkspace::Read
       connection_, timeout, error);
 }
 
-std::uint64_t RemoteWorkspace::WriteFile(std::string path, std::string_view content,
-                                         const Precondition& expect,
-                                         std::optional<std::uint32_t> mode, Lane lane,
-                                         WriteDone done) {
+namespace {
+
+std::uint64_t SendWrite(RemoteServerClient& client, const RemoteWorkspace::FileWrite& write, Lane lane,
+                        RemoteWorkspace::WriteDone done) {
   util::JsonObject params;
-  params["path"] = util::JsonValue(std::move(path));
-  params["expect"] = ToJson(expect);
-  if (mode.has_value()) {
-    params["mode"] = util::JsonValue(static_cast<std::int64_t>(*mode));
+  params["path"] = util::JsonValue(write.path);
+  params["expect"] = ToJson(write.expect);
+  if (write.mode.has_value()) {
+    params["mode"] = util::JsonValue(static_cast<std::int64_t>(*write.mode));
   }
-  const std::shared_ptr<RemoteServerClient> client = Client();
-  if (!client) {
-    done(WriteResult{.error = kNotConnected, .unreachable = true});
-    return 0;
-  }
-  RemotePeer& peer = client->peer();
+  RemotePeer& peer = client.peer();
   const std::uint64_t id = peer.Request(
       method::kFileWrite, util::JsonValue(std::move(params)), lane,
       [done](std::optional<util::JsonValue> result, std::optional<RemotePeer::RpcError> error) {
@@ -496,14 +522,16 @@ std::uint64_t RemoteWorkspace::WriteFile(std::string path, std::string_view cont
       },
       [&](std::uint64_t allocated) {
         constexpr std::size_t kChunk = RemoteFrameTransport::kMaxBulkChunkBytes;
-        for (std::size_t offset = 0; offset < content.size(); offset += kChunk) {
-          peer.SendContent(FrameType::WriteData, allocated, content.substr(offset, kChunk), lane);
+        for (std::size_t offset = 0; offset < write.content.size(); offset += kChunk) {
+          peer.SendContent(FrameType::WriteData, allocated, write.content.substr(offset, kChunk), lane);
         }
       });
   if (id == 0) {
-    done(WriteResult{.error = "not connected", .unreachable = true});
+    done(RemoteWorkspace::WriteResult{.error = "not connected", .unreachable = true});
   }
   return id;
+}
+
 }
 
 void RemoteWorkspace::UploadFile(std::string name, std::string_view content, UploadDone done) {
@@ -635,19 +663,30 @@ void RemoteWorkspace::GetState(std::string key, StateGetDone done) {
   }
 }
 
-RemoteWorkspace::WriteResult RemoteWorkspace::WriteFileSync(std::string path,
-                                                            std::string_view content,
+std::vector<RemoteWorkspace::WriteResult> RemoteWorkspace::WriteFilesSync(const std::vector<FileWrite>& writes,
+                                                                          const std::function<void()>& before_sending,
+                                                                          std::chrono::milliseconds longest_silence) {
+  util::AddPerformanceCounter(util::PerfCounterId::RemoteFileWrites, writes.size());
+  const std::shared_ptr<RemoteServerClient> client = Client();
+  if (client == nullptr || !client->connected()) {
+    return std::vector<WriteResult>(writes.size(), WriteResult{.error = kNotConnected, .unreachable = true});
+  }
+  util::InvokeIfSet(before_sending);
+  const Lane lane = writes.size() > 1 ? Lane::Bulk : Lane::Interactive;
+  return AwaitAll<WriteResult>(
+      writes.size(),
+      [&](std::size_t index, WriteDone finish) { return SendWrite(*client, writes[index], lane, std::move(finish)); },
+      client, longest_silence,
+      WriteResult{.error = "timed out waiting for file/write", .unreachable = true, .may_have_applied = true});
+}
+
+RemoteWorkspace::WriteResult RemoteWorkspace::WriteFileSync(std::string path, std::string_view content,
                                                             const Precondition& expect,
                                                             std::optional<std::uint32_t> mode,
                                                             std::chrono::milliseconds timeout) {
-  util::AddPerformanceCounter(util::PerfCounterId::RemoteFileWrites);
-  return Await<WriteResult>(
-      [&](WriteDone finish) {
-        return WriteFile(std::move(path), content, expect, mode, Lane::Interactive,
-                         std::move(finish));
-      },
-      connection_, timeout,
-      WriteResult{.error = "timed out waiting for file/write", .unreachable = true, .may_have_applied = true});
+  return std::move(
+      WriteFilesSync({FileWrite{.path = std::move(path), .content = content, .expect = expect, .mode = mode}}, {}, timeout)
+          .front());
 }
 
 std::uint64_t RemoteWorkspace::ApplyTreeOp(TreeOp op, std::string path, std::string to,

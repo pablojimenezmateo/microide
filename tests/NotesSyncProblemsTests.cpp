@@ -34,7 +34,10 @@ LinkStatus EverythingWrong() {
   status.first_unreadable = "zz.md";
   status.refused_hub_paths = 3;
   status.first_refused_hub_path = ".sync/state";
+  status.trash_failures = 1;
   status.trash_error = "no trash";
+  status.unkept_versions = 2;
+  status.unkept_version_error = "plan.md: cannot write";
   status.state_set_aside = "/notes/.sync/state.broken";
   status.other_hub_set_aside = "/notes/.sync/state.other";
   return status;
@@ -48,10 +51,10 @@ std::vector<NotesSyncProblem> ProblemsOf(const LinkStatus& status, const UnseenN
 
 void TestEveryProblemIsOneRowUnderTheOpenLine() {
   const std::vector<NotesSyncProblem> problems = ProblemsOf(EverythingWrong(), kCopies);
-  Expect(problems.size() == 9, "two refused saves, one copy and the six single facts are nine problems");
+  Expect(problems.size() == 10, "two refused saves, one copy and the seven single facts are ten problems");
   std::vector<SidebarItem> rows;
   workspace::AppendNotesSyncRows(rows, {.text = "Synced"}, problems, true);
-  Expect(rows.size() == 10 && rows.front().id == kNotesSyncLineRowId && rows.front().collapsible && !rows.front().collapsed,
+  Expect(rows.size() == 11 && rows.front().id == kNotesSyncLineRowId && rows.front().collapsible && !rows.front().collapsed,
          "the line opens onto one row per problem");
   for (std::size_t index = 0; index < problems.size(); ++index) {
     const SidebarItem& row = rows[index + 1];
@@ -83,6 +86,51 @@ void TestEnterDoesOnlyWhatCannotLoseANote() {
     const std::string wanted = problem.kind == Kind::BlockedSave ? "Retry" : problem.kind == Kind::ConflictCopy ? "Open Copy" : "";
     Expect(label == wanted, "Enter on \"" + problem.message + "\" does \"" + label + "\"");
   }
+}
+
+void TestNotesNotUpdatedForWantOfAVersionAreOneCountedRow() {
+  LinkStatus status;
+  status.unkept_versions = 1;
+  status.unkept_version_error = "plan.md: cannot write in /notes/.sync/history";
+  const std::vector<NotesSyncProblem> one = ProblemsOf(status);
+  Expect(one.size() == 1 && one.front().kind == Kind::VersionNotKept && one.front().notes == 1 &&
+             workspace::IsNews(one.front().kind) &&
+             one.front().message == "1 note was not updated from the hub, because Note History could not keep the text "
+                                    "here: plan.md: cannot write in /notes/.sync/history",
+         "one note is one row of news: " + (one.empty() ? std::string() : one.front().message));
+  status.unkept_versions = 3;
+  const std::vector<NotesSyncProblem> three = ProblemsOf(status);
+  Expect(three.size() == 1 && three.front().notes == 3 && three.front().message.starts_with("3 notes were not updated") &&
+             three.front().target == one.front().target && !workspace::IsCovered(three.front(), one) &&
+             workspace::IsCovered(one.front(), three),
+         "more notes are the same row with a higher count, which is news again after a dismissal");
+}
+
+std::size_t LeftOf(workspace::DismissedNews& dismissed, const LinkStatus& status) {
+  std::vector<NotesSyncProblem> problems = ProblemsOf(status);
+  dismissed.TakeFrom(problems);
+  return problems.size();
+}
+
+void TestDismissedNewsComesBackOnlyWithMoreOfIt() {
+  LinkStatus status;
+  status.trash_failures = 2;
+  status.trash_error = "a.md";
+  workspace::DismissedNews dismissed;
+  dismissed.Dismiss(ProblemsOf(status).front());
+  Expect(LeftOf(dismissed, status) == 0, "dismissed news is gone");
+  status.trash_failures = 1;
+  status.trash_error = "b.md";
+  Expect(LeftOf(dismissed, status) == 0, "and stays gone while less of it is left");
+  status.trash_failures = 2;
+  Expect(LeftOf(dismissed, status) == 1, "one more failure is news again");
+  dismissed.Dismiss(ProblemsOf(status).front());
+  Expect(LeftOf(dismissed, {}) == 0 && LeftOf(dismissed, status) == 1, "so is a failure after all were settled");
+  LinkStatus aside;
+  aside.state_set_aside = "/notes/.sync/state.1";
+  dismissed.Dismiss(ProblemsOf(aside).front());
+  aside.state_set_aside = "/notes/.sync/state.2";
+  Expect(LeftOf(dismissed, aside) == 1, "and so is another state set aside");
 }
 
 struct NoticeBoard {
@@ -180,6 +228,9 @@ void RegisterNotesSyncProblemsTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncProblems/EveryProblemIsOneRowUnderTheOpenLine", TestEveryProblemIsOneRowUnderTheOpenLine);
   AddTest(tests, "NotesSyncProblems/WithNothingWrongTheLineIsAPlainRow", TestWithNothingWrongTheLineIsAPlainRow);
   AddTest(tests, "NotesSyncProblems/EnterDoesOnlyWhatCannotLoseANote", TestEnterDoesOnlyWhatCannotLoseANote);
+  AddTest(tests, "NotesSyncProblems/DismissedNewsComesBackOnlyWithMoreOfIt", TestDismissedNewsComesBackOnlyWithMoreOfIt);
+  AddTest(tests, "NotesSyncProblems/NotesNotUpdatedForWantOfAVersionAreOneCountedRow",
+          TestNotesNotUpdatedForWantOfAVersionAreOneCountedRow);
   AddTest(tests, "NotesSyncProblems/OneProblemIsItsOwnNoticeAndSeveralAreCounted",
           TestOneProblemIsItsOwnNoticeAndSeveralAreCounted);
   AddTest(tests, "NotesSyncProblems/AClosedNoticeComesBackOnlyForANewProblem", TestAClosedNoticeComesBackOnlyForANewProblem);

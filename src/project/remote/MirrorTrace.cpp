@@ -1,4 +1,4 @@
-#include "project/remote/MirrorSyncTrace.h"
+#include "project/remote/MirrorTrace.h"
 
 #include <format>
 

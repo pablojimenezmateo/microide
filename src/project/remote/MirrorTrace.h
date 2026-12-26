@@ -13,6 +13,11 @@
 
 namespace microide::project::remote {
 
+std::string_view HashPrefix(const std::optional<util::ContentHash>& hash, std::string& scratch);
+
+void TraceMirror(std::string_view event, std::string_view path, const MirrorStore::Entry* entry,
+                 std::string_view detail = {});
+
 struct ListingTrace {
   std::string_view event;
   std::uint64_t manifest = 0;
@@ -26,11 +31,9 @@ struct ListingTrace {
   bool branch_event = false;
 };
 
-std::string_view HashPrefix(const std::optional<util::ContentHash>& hash, std::string& scratch);
-void TraceMirror(std::string_view event, std::string_view path, const MirrorStore::Entry* entry,
-                 std::string_view detail = {});
 void TraceListing(const ListingTrace& trace);
-std::string PullOutcome(const FileOpResult& result, const util::ContentHash& fetched);
-std::string WriteOutcome(const RemoteWorkspace::WriteResult& result);
+
+[[nodiscard]] std::string PullOutcome(const FileOpResult& result, const util::ContentHash& fetched);
+[[nodiscard]] std::string WriteOutcome(const RemoteWorkspace::WriteResult& result);
 
 }

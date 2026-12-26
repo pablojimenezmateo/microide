@@ -61,7 +61,7 @@ using Files = std::map<std::string, std::string>;
 constexpr std::string_view kHelperFlag = "--mirror-fault-client";
 
 enum class Scenario {
-  PushEdit, PushCreate, PushLarge, PushRename, PushDelete, Replay, Pull, PullLarge, WatchPull, KeepLocal, TakeRemote
+  PushEdit, PushCreate, PushFolder, PushLarge, PushRename, PushDelete, Replay, Pull, PullLarge, WatchPull, KeepLocal, TakeRemote
 };
 enum class Fault { None, KillClient, KillClientAtDiskStep, PowerCutAtDiskStep, KillServer, DropLink };
 
@@ -186,6 +186,7 @@ const char* Name(Scenario scenario) {
   switch (scenario) {
     case Scenario::PushEdit: return "push an edit";
     case Scenario::PushCreate: return "push a new file";
+    case Scenario::PushFolder: return "push a folder of new files";
     case Scenario::PushLarge: return "push a large new file";
     case Scenario::PushRename: return "push a rename";
     case Scenario::PushDelete: return "push a delete";
@@ -240,10 +241,15 @@ remote::MirrorSyncEngine::Options EngineOptions() {
   return options;
 }
 
+constexpr const char* kEditedAfterTheFault = "new/2.txt";
+
 Files Expected(Scenario scenario) {
   switch (scenario) {
     case Scenario::PushEdit: return {{"a.txt", "local\n"}, {"b.txt", "base\n"}};
     case Scenario::PushCreate: return {{"a.txt", "base\n"}, {"b.txt", "base\n"}, {"n.txt", "local\n"}};
+    case Scenario::PushFolder:
+      return {{"a.txt", "base\n"}, {"b.txt", "base\n"}, {"new/1.txt", "local 1\n"}, {kEditedAfterTheFault, "later\n"},
+              {"new/3.txt", "local 3\n"}};
     case Scenario::PushLarge: return {{"a.txt", "base\n"}, {"b.txt", "base\n"}, {"big.bin", Large('L')}};
     case Scenario::PushRename: return {{"r.txt", "base\n"}, {"b.txt", "base\n"}};
     case Scenario::PushDelete: return {{"a.txt", "base\n"}};
@@ -420,6 +426,17 @@ void ApplyOperation(Scenario scenario, Client& client, const Layout& layout) {
     case Scenario::PushCreate:
       Expect(gate.WriteText(client.Tree("n.txt"), "local\n", project::WriteExpectation::Anything()).ok, "the new file lands");
       break;
+    case Scenario::PushFolder: {
+      using LocalTreeOp = remote::MirrorSyncEngine::LocalTreeOp;
+      std::vector<LocalTreeOp> created;
+      for (const std::string name : {"1", "2", "3"}) {
+        const std::string path = "new/" + name + ".txt";
+        WriteFile(client.Tree(path), "local " + name + "\n");
+        created.push_back(LocalTreeOp{.kind = LocalTreeOp::Kind::CreateFile, .path = path, .new_path = {}});
+      }
+      client.engine->NotifyLocalTreeOps(std::move(created));
+      break;
+    }
     case Scenario::PushLarge:
       Expect(gate.WriteText(client.Tree("big.bin"), Large('L'), project::WriteExpectation::Anything()).ok, "the large file lands");
       break;
@@ -576,6 +593,9 @@ void RecoverAndCheck(Scenario scenario, Fault fault, const Outcome& outcome, con
         platform::RunSubprocess({ServerBinary(), "start", "--socket-dir", layout.socket_dir.string()},
                                 platform::SubprocessOptions{.timeout_ms = 20000});
     Expect(restarted.success(), label + ": the daemon restarts: " + restarted.stderr_text);
+  }
+  if (scenario == Scenario::PushFolder) {
+    WriteFile(layout.mirror / "tree" / kEditedAfterTheFault, "later\n");
   }
   if (fault == Fault::KillClient || fault == Fault::KillClientAtDiskStep || fault == Fault::PowerCutAtDiskStep ||
       client.engine == nullptr) {
@@ -854,6 +874,7 @@ void RegisterMirrorFaultMatrixTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorFaultMatrix/TheHeartbeatIsNotAStep", TestTheHeartbeatIsNotAStep);
   AddScenario(tests, "PushEdit", Scenario::PushEdit);
   AddScenario(tests, "PushCreate", Scenario::PushCreate);
+  AddScenario(tests, "PushFolder", Scenario::PushFolder, 2);
   AddScenario(tests, "PushLarge", Scenario::PushLarge, 3);
   AddScenario(tests, "PushRename", Scenario::PushRename);
   AddScenario(tests, "PushDelete", Scenario::PushDelete);

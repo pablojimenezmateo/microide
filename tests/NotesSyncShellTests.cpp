@@ -92,6 +92,8 @@ using namespace std::chrono_literals;
 struct Homes {
   explicit Homes(const std::optional<std::filesystem::path>& data = std::nullopt)
       : data_home{"XDG_DATA_HOME", data.value_or(dir.path() / "data").string()} {}
+  std::filesystem::path data_home_path() const { return std::getenv("XDG_DATA_HOME"); }
+
   TemporaryDirectory dir;
   ScopedEnvVar data_home;
   ScopedAppHomes app_homes{dir.path() / "state", dir.path() / "config"};
@@ -1474,6 +1476,57 @@ void TestANoteTheHubRefusesIsReportedAndRetried() {
          [&] { return "the retried save reaches the hub and the notice goes: " + fixture.LineText(); });
 }
 
+void TestASecondNoteThatCannotGoToTheTrashIsToldAfterTheFirstWasDismissed() {
+  SyncFixture fixture([](const std::filesystem::path& notes) {
+    for (const char* name : {"a.md", "b.md", "c.md", "d.md", "e.md"}) {
+      WriteFile(notes / name, "note\n");
+    }
+  });
+  WriteFile(fixture.homes.data_home_path() / "Trash", "a file where the trash should be");
+  fixture.Link();
+  Expect(fixture.Reaches(State::Synced) && fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "e.md"); }),
+         [&] { return "linked: " + fixture.LineText(); });
+  const auto told_after_removing = [&fixture](const char* note, const char* count) {
+    std::filesystem::remove(fixture.hub / note);
+    Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
+    Expect(fixture.Eventually([&] {
+      const NotificationService::Notification* toast = fixture.Toast(workspace::kNotesSyncNoticeKey);
+      return toast != nullptr && toast->message.starts_with(count);
+    }),
+           [&] { return std::string("a notice says ") + count; });
+    Expect(std::filesystem::exists(fixture.Notes() / note), "the note stays here");
+  };
+  told_after_removing("a.md", "1 note ");
+  Expect(fixture.Sync().DismissNews(fixture.Sync().Problems().front().target), "the first failure is dismissed");
+  Expect(fixture.Sync().Problems().empty() && fixture.Toast(workspace::kNotesSyncNoticeKey) == nullptr,
+         "it is gone, row and notice");
+  told_after_removing("b.md", "2 notes ");
+}
+
+void TestANoteWhoseTextCannotBeKeptIsToldAndNotReplaced() {
+  SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
+  fixture.Link();
+  Expect(fixture.Reaches(State::Synced) && fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); }),
+         [&] { return "linked: " + fixture.LineText(); });
+  const std::filesystem::path where_versions_go = notes::HistoryRoot(fixture.Notes()) / "plan.md";
+  WriteFile(where_versions_go, "a file where the versions of plan should be");
+  WriteFile(fixture.hub / "plan.md", "plan, edited on the hub\n");
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
+  Expect(fixture.Eventually([&] {
+    const NotificationService::Notification* toast = fixture.Toast(workspace::kNotesSyncNoticeKey);
+    return toast != nullptr && toast->message.starts_with("1 note was not updated from the hub");
+  }),
+         [&] { return "a notice says the note was not updated: " + ReadFile(fixture.Notes() / "plan.md"); });
+  Expect(ReadFile(fixture.Notes() / "plan.md") == "plan\n", "the note keeps its text");
+  std::filesystem::remove(where_versions_go);
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs again");
+  Expect(fixture.Eventually([&] {
+    return ReadFile(fixture.Notes() / "plan.md") == "plan, edited on the hub\n" && fixture.Sync().Problems().empty() &&
+           fixture.Toast(workspace::kNotesSyncNoticeKey) == nullptr;
+  }),
+         [&] { return "once Note History can be written the note is updated and the notice goes: " + fixture.LineText(); });
+}
+
 void TestNewsOfTheSyncStaysUntilItIsDismissed() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
   fixture.ShowPlace();
@@ -1582,6 +1635,10 @@ void RegisterNotesSyncShellTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncShell/ANoteTheHubRefusesIsReportedAndRetried", TestANoteTheHubRefusesIsReportedAndRetried);
   AddTest(tests, "NotesSyncShell/TheSyncedLineSaysWhenItLastSettledAndWhatWasRefused",
           TestTheSyncedLineSaysWhenItLastSettledAndWhatWasRefused);
+  AddTest(tests, "NotesSyncShell/ASecondNoteThatCannotGoToTheTrashIsToldAfterTheFirstWasDismissed",
+          TestASecondNoteThatCannotGoToTheTrashIsToldAfterTheFirstWasDismissed);
+  AddTest(tests, "NotesSyncShell/ANoteWhoseTextCannotBeKeptIsToldAndNotReplaced",
+          TestANoteWhoseTextCannotBeKeptIsToldAndNotReplaced);
   AddTest(tests, "NotesSyncShell/NewsOfTheSyncStaysUntilItIsDismissed", TestNewsOfTheSyncStaysUntilItIsDismissed);
   AddTest(tests, "NotesSyncShell/ANoteTheHubCannotReadIsReportedUntilItCanBeRead",
           TestANoteTheHubCannotReadIsReportedUntilItCanBeRead);

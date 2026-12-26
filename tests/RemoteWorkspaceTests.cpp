@@ -260,6 +260,41 @@ void TestWriteAndTreeOpsAreCompareAndSwap() {
          "a delete on its base removes the file");
 }
 
+void TestWritesGoOnTheLinkThatWasReadBeforeTheyWereAnnounced() {
+  TemporaryDirectory temp;
+  const std::filesystem::path first_root = temp.path() / "first";
+  const std::filesystem::path second_root = temp.path() / "second";
+  std::filesystem::create_directories(first_root);
+  std::filesystem::create_directories(second_root);
+  WorkspaceSession first(first_root);
+  WorkspaceSession second(second_root);
+  const auto connection = std::make_shared<remote::RemoteConnection>(nullptr);
+  remote::RemoteWorkspace workspace(connection);
+  using FileWrite = remote::RemoteWorkspace::FileWrite;
+  const std::vector<FileWrite> writes = {
+      FileWrite{.path = "a.txt", .content = "a", .expect = remote::Precondition::NotThere(), .mode = std::nullopt},
+      FileWrite{.path = "b.txt", .content = "b", .expect = remote::Precondition::NotThere(), .mode = std::nullopt}};
+  std::size_t announced = 0;
+  const auto unsent = workspace.WriteFilesSync(writes, [&] {
+    ++announced;
+    connection->Replace(first.client);
+  });
+  Expect(announced == 0 && unsent.size() == 2 && unsent[0].unreachable && !unsent[0].may_have_applied &&
+             unsent[1].unreachable && !unsent[1].may_have_applied,
+         "with no link nothing is announced and nothing may have been written");
+  Expect(!std::filesystem::exists(first_root / "a.txt"), "and nothing was sent");
+  connection->Replace(first.client);
+  const auto sent = workspace.WriteFilesSync(writes, [&] {
+    ++announced;
+    connection->Replace(second.client);
+  });
+  using Status = remote::RemoteWorkspace::WriteResult::Status;
+  Expect(announced == 1 && sent[0].status == Status::Ok && sent[1].status == Status::Ok &&
+             ReadFile(first_root / "a.txt") == "a" && ReadFile(first_root / "b.txt") == "b" &&
+             !std::filesystem::exists(second_root / "a.txt"),
+         "what was announced goes on the link that was read, also when another link arrives meanwhile");
+}
+
 void TestAWriteOrTreeOpAnswerWithoutAManifestIsAnError() {
   SocketPair pair = MakeSocketPair();
   remote::RemotePeer server;
@@ -396,6 +431,8 @@ void RegisterRemoteWorkspaceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteWorkspace/ManifestFailureIsAnErrorNotAnEmptyTree",
           TestManifestFailureIsAnErrorNotAnEmptyTree);
   AddTest(tests, "RemoteWorkspace/ManifestNeedsAWorkspace", TestManifestNeedsAWorkspace);
+  AddTest(tests, "RemoteWorkspace/WritesGoOnTheLinkThatWasReadBeforeTheyWereAnnounced",
+          TestWritesGoOnTheLinkThatWasReadBeforeTheyWereAnnounced);
   AddTest(tests, "RemoteWorkspace/AWriteOrTreeOpAnswerWithoutAManifestIsAnError",
           TestAWriteOrTreeOpAnswerWithoutAManifestIsAnError);
   AddTest(tests, "RemoteWorkspace/ObjectFetchServesVerifiedBytes", TestObjectFetchServesVerifiedBytes);

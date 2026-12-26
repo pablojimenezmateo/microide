@@ -99,8 +99,15 @@ A note deleted on one side and changed on the other since the last agreed versio
 - **WHEN** machine A deletes `plan` offline, machine B edits `plan`, and both connect
 - **THEN** `plan` exists on both machines with B's text
 
+### Requirement: A note is replaced only when its text is kept
+Before sync replaces a note's text here with the hub's or with a merge, the text SHALL be kept in Note History. When it cannot be kept, a pull SHALL leave the note as it is and try again at the next sync, and a merge SHALL instead keep both: the hub's text in the note and this machine's in a conflict copy. Each note left this way SHALL be counted in one news row, which SHALL stop counting it when the note is updated or gone.
+
+#### Scenario: Note History cannot be written
+- **WHEN** the hub holds a newer `plan` and this machine cannot write a version of its own `plan`
+- **THEN** `plan` keeps its text here, news says `1 note was not updated from the hub` with the reason, and once Note History can be written the next sync updates `plan`, keeps the old text as a version and the news goes
+
 ### Requirement: A pulled delete goes to the trash
-A note, attachment or folder that a pull removes SHALL be moved to this machine's desktop trash, not unlinked, and an open tab of it SHALL close as it does when the note is deleted here. When the trash is unavailable the file SHALL stay, and the failure SHALL be reported once.
+A note, attachment or folder that a pull removes SHALL be moved to this machine's desktop trash, not unlinked, and an open tab of it SHALL close as it does when the note is deleted here. When the trash is unavailable the file SHALL stay, and the failure SHALL be reported once for each note; it SHALL stop counting when the note has gone or the hub holds it again.
 
 #### Scenario: A note deleted on another machine
 - **WHEN** machine A deletes `plan` and machine B, where `plan` is unchanged and open, pulls
@@ -212,6 +219,13 @@ Only one microide window SHALL sync a notes folder at a time. A second window on
 - **WHEN** the first window quits or crashes
 - **THEN** the second window starts syncing, with no `Retry`
 
+### Requirement: Many notes are pushed in batches
+A sync that has several notes to push SHALL send up to 64 of them, or 1 MiB of text, before it waits for an answer; a larger note goes alone. Each note SHALL keep its own precondition and its own answer: one that conflicts or is refused SHALL NOT hold back the others, and a note SHALL count as pushed only when its own answer has arrived. What a batch is about to send SHALL be recorded on disk before the first note of it is sent, so that neither a lost link nor the end of the process turns a note the hub already took into a conflict.
+
+#### Scenario: microide is killed in the middle of a batch
+- **WHEN** the hub has taken 9 of 20 notes, microide is killed before an answer arrives, one of the 9 is edited here, and microide starts again
+- **THEN** all 20 notes are on the hub, the edited one with its edit, and there is no conflict copy
+
 ### Requirement: Sync never blocks the window
 No sync work SHALL run on the thread that paints and handles input. A hub that is slow, unreachable or refusing SHALL NOT delay typing, saving, opening a note or quitting; quitting SHALL wait at most 2 seconds for pushes in flight and leave the rest recorded.
 
@@ -238,13 +252,17 @@ While `notes.sync_host` is set, the Notes place SHALL show one status line: `Syn
 - **THEN** the save is not counted as waiting: the line adds `1 save refused`, a notice names `plans.md` and the hub's reason with `Retry` and `Replace on Host`, and a `Retry` after the folder is writable pushes it and closes the notice
 
 ### Requirement: What needs the user is listed under the status line
-Each thing sync needs the user for SHALL be one row under the status line of the Notes place, which SHALL open and close like a folder while there is one: removals held, each save the hub refused, each unopened conflict copy, the notes the hub cannot read, and news (paths refused from the hub, a failed move to the trash, a sync state set aside, another hub). A row SHALL offer the actions of its problem in its context menu; Enter or a click on it SHALL do only what cannot lose a note (`Open Copy`, `Retry`). A row SHALL go when its problem is solved; news SHALL go when it is dismissed, when sync is turned off, or at a restart.
+Each thing sync needs the user for SHALL be one row under the status line of the Notes place, which SHALL open and close like a folder while there is one: removals held, each save the hub refused, each unopened conflict copy, the notes the hub cannot read, and news (paths refused from the hub, a failed move to the trash, notes not updated because their text could not be kept, a sync state set aside, another hub). A row SHALL offer the actions of its problem in its context menu; Enter or a click on it SHALL do only what cannot lose a note (`Open Copy`, `Retry`). A row SHALL go when its problem is solved; news SHALL go when it is dismissed, when sync is turned off, or at a restart, and dismissed news SHALL come back only when there is more of it than was dismissed, or after all of it was settled.
 
 One notice SHALL speak for all of them: with one problem it is that problem's sentence and actions, with more it is `Notes sync needs you: <n> things` with `Show`. It SHALL appear when a new problem arrives while the rows are not shown, SHALL come back after it was closed when another note or another kind of problem joins, SHALL NOT come back for a lower count or a new wording of what was told, and SHALL close when the rows are opened or no problem is left. `notes-sync-problems` SHALL show the rows, and the control channel's `ui` query SHALL list them.
 
 #### Scenario: Two things at once
 - **WHEN** the hub refuses a save and a note is kept twice while another sidebar place is shown
 - **THEN** one notice says `Notes sync needs you: 2 things`, and its `Show` opens the Notes place with both rows under the status line
+
+#### Scenario: A second note that cannot go to the trash
+- **WHEN** the user dismissed the news that one note could not be moved to the trash, and then a second one cannot be moved
+- **THEN** the row and the notice are back and speak of 2 notes
 
 #### Scenario: Enter on held removals
 - **WHEN** the user presses Enter on the row that asks whether to remove 300 notes

@@ -21,6 +21,9 @@ project (see [README](README.md)); versions track meaningful shipped work.
   place, with their actions in the context menu, and stay until they are solved.
   One notice replaces the separate ones; with several problems it counts them and
   its `Show`, or `notes-sync-problems`, opens the rows.
+- **The first sync of many notes no longer waits for the hub once per note.** Up
+  to 64 notes, or 1 MiB, are sent together; each is still checked and answered on
+  its own. New files in a remote project go the same way.
 - **Note History keeps your own saves too, by age.** Saving a note keeps the text
   it replaces, at most once every 10 minutes (`notes.history_interval_minutes`),
   with sync on or off; sync keeps every text it replaces. Versions stay 90 days
@@ -179,6 +182,13 @@ project (see [README](README.md)); versions track meaningful shipped work.
 - Breakpoints restored from a record that names a line or a file twice no longer
   double up or go missing.
 
+- **Sync replaces a note only when its text is kept in Note History.** Where the
+  version could not be written, the note was replaced all the same and nothing
+  said so; now it stays, a row counts the notes that wait, and a merge keeps a
+  conflict copy instead.
+- **Every note that sync cannot move to the trash is told**, not only the first
+  one: after that was dismissed, later failures stayed silent until the notes
+  were linked again.
 - **Renaming or moving a note loses none of its versions.** Where the new name had
   versions of its own, one of two replaced in the same instant was deleted, and so
   was a version that could not be moved.

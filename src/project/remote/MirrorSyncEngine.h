@@ -28,9 +28,11 @@
 #include "project/remote/MirrorObjects.h"
 #include "project/remote/MirrorLock.h"
 #include "project/remote/MirrorPullSchedule.h"
+#include "project/remote/MirrorPush.h"
 #include "project/remote/MirrorStore.h"
 #include "project/remote/RecentlyDeleted.h"
 #include "project/remote/RemoteWorkspace.h"
+#include "project/remote/PathFailures.h"
 #include "util/SerialWorkQueue.h"
 
 namespace microide::project::remote {
@@ -57,7 +59,7 @@ class MirrorSyncEngine {
     std::filesystem::path trash;
     bool follow_host_renames = false;
     bool unreadable_state_relinks = false;
-    std::function<void(std::string_view path, const std::filesystem::path& file)> before_replace;
+    std::function<std::string(std::string_view path, const std::filesystem::path& file)> before_replace;
   };
 
   struct Options {
@@ -67,6 +69,7 @@ class MirrorSyncEngine {
     std::size_t pull_batch_files = 64;
     std::uint64_t pull_batch_bytes = 1024 * 1024;
     std::uint64_t large_file_bytes = 8 * 1024 * 1024;
+    PushLimits push_limits;
     std::uint64_t max_file_bytes = RemoteWorkspace::kMaxStreamedObjectBytes;
     std::uint64_t object_store_budget = std::uint64_t{2} << 30;
   };
@@ -100,7 +103,10 @@ class MirrorSyncEngine {
     std::string first_unreadable;
     std::size_t dirty_until_host_reads = 0;
     std::string state_set_aside;
+    std::size_t trash_failures = 0;
     std::string trash_error;
+    std::size_t unkept_versions = 0;
+    std::string unkept_version_error;
     std::size_t refused_host_paths = 0;
     std::string first_refused_host_path;
     std::size_t pulled_as_delta = 0;
@@ -235,7 +241,10 @@ class MirrorSyncEngine {
   void EndExternalWork();
   void PullNow(std::vector<MirrorPullSchedule::Item> items, Lane lane);
   void StreamPriorityPull(std::string path, std::function<void()> done);
-  void PushNow(const std::string& path);
+  void PushAll(std::vector<std::string> paths);
+  void PushBatch(const std::vector<std::string>& paths);
+  [[nodiscard]] std::optional<MirrorPush> ReadPush(const std::string& path);
+  void RecordUnanswered(const std::vector<MirrorPush>& batch);
   void DeleteNow(const std::vector<std::string>& paths, bool undoable);
   void RestoreNow(std::vector<RecentlyDeleted::Item> restores);
   void TrashWhatCannotGoBack(const RecentlyDeleted::Item& item);
@@ -250,7 +259,6 @@ class MirrorSyncEngine {
   void CarryToHostRename(const std::string& from, const std::string& to);
   bool RenameOnHostFirst(const std::string& path, const MirrorStore::Entry& entry);
   bool FollowedAHostRename(const std::string& path);
-  void NoteTrashFailure(std::string error);
   void SettleConflicts();
   void SettleConflict(const std::string& path);
   bool WriteMerged(const std::string& path, const util::ContentHash& local, const std::string& merged);
@@ -260,10 +268,11 @@ class MirrorSyncEngine {
   [[nodiscard]] bool CoveredByPendingTreeOp(std::string_view path, bool as_source) const;
   [[nodiscard]] UntrackedFiles TakeUntrackedLocalFiles();
   void AdoptUntrackedLocalFiles(UntrackedFiles untracked);
-  void KeepReplaced(std::string_view path, const Precondition& expect) const;
-  void ResolveNow(const std::string& path, Resolution resolution,
-                  const std::optional<util::ContentHash>& expect_host,
-                  const Precondition& expect_local = Precondition::Anything());
+  [[nodiscard]] bool KeepReplaced(std::string_view path, const Precondition& expect);
+  enum class Replaced { KeepsAVersion, IsKeptAsACopy };
+  void ResolveNow(const std::string& path, Resolution resolution, const std::optional<util::ContentHash>& expect_host,
+                  const Precondition& expect_local = Precondition::Anything(),
+                  Replaced replaced = Replaced::KeepsAVersion);
   std::optional<RemoteWorkspace::FetchedObject> FetchCurrent(const std::string& path, std::string* error);
   std::optional<std::filesystem::path> WriteCopy(std::string_view subdir, const std::string& path,
                                                  std::string_view bytes, std::string* error);
@@ -299,6 +308,8 @@ class MirrorSyncEngine {
   MirrorPullSchedule pulls_;
   HostRemovals removed_on_host_;
   HostUnreadablePaths host_unreadable_;
+  PathFailures trash_failures_{"cannot move ", " to the trash: "};
+  PathFailures unkept_versions_{"", ": "};
   bool rescan_owed_ = false;
   std::atomic<std::size_t> host_changes_queued_{0};
   std::atomic<bool> sync_requested_{false};
