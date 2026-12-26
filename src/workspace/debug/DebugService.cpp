@@ -54,6 +54,9 @@ void DebugService::ConsumeDapCallbacks() {
   const int active_before = manager.ActiveSessionId();
   manager.DrainCallbacks();
   manager.ReapExitedSessions();
+  if (const std::optional<DapManager::PendingReplacement> next = manager.TakeReadyReplacement(); next.has_value()) {
+    LaunchSession(next->config, next->cwd);
+  }
   const std::vector<PrunedSession> removed = manager.PruneTerminated();
   if (!removed.empty()) {
     for (const PrunedSession& pruned : removed) {
@@ -87,7 +90,7 @@ bool DebugService::IsActiveSession(int session_id) const {
   return CurrentDapManager().ActiveSessionId() == session_id;
 }
 
-int DebugService::LaunchSession(const LaunchConfig& unexpanded, const std::string& cwd, bool replace) {
+int DebugService::LaunchSession(const LaunchConfig& unexpanded, const std::string& cwd) {
   LaunchConfig config = unexpanded;
   ExpandLaunchVariables(config.arguments, cwd);
   CurrentProjectState().debug_variables.BeginSession();
@@ -101,9 +104,7 @@ int DebugService::LaunchSession(const LaunchConfig& unexpanded, const std::strin
   DapManager& manager = CurrentDapManager();
   manager.SetNextSessionId(next_session_id_);
   auto factory = [this, label](int id) { return BuildSessionCallbacks(id, label); };
-  const int id =
-      replace ? manager.ReplaceActiveSession(config, factory, cwd)
-              : manager.StartSession(config, factory, cwd);
+  const int id = manager.StartSession(config, factory, cwd);
   if (id != 0) {
     next_session_id_ = id + 1;
     util::InvokeIfSet(operations_.show_debug_console, id, label);
@@ -113,7 +114,7 @@ int DebugService::LaunchSession(const LaunchConfig& unexpanded, const std::strin
 }
 
 bool DebugService::StartDebugging(const LaunchConfig& config, const std::string& cwd) {
-  return LaunchSession(config, cwd, false) != 0;
+  return LaunchSession(config, cwd) != 0;
 }
 
 void DebugService::StopDebugging() {
@@ -153,7 +154,8 @@ void DebugService::Restart() {
   ClearTransientDebugViews();
   const LaunchConfig config = session->Config();
   const std::string cwd = session->WorkingDirectory();
-  LaunchSession(config, cwd, true);
+  CurrentDapManager().ReplaceActiveSessionWhenItEnds(config, cwd);
+  SyncSessionsPanel();
 }
 
 void DebugService::FocusSession(int session_id) {

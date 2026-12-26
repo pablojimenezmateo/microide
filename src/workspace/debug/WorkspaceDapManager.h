@@ -7,6 +7,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -61,11 +62,13 @@ class DapManager {
                    const std::string& cwd = {});
   int StartSession(const LaunchConfig& config, DebugSession::Callbacks callbacks,
                    const std::string& cwd = {});
-  int ReplaceActiveSession(const LaunchConfig& config,
-                           std::function<DebugSession::Callbacks(int id)> make_callbacks,
-                           const std::string& cwd = {});
-  int ReplaceActiveSession(const LaunchConfig& config, DebugSession::Callbacks callbacks,
-                           const std::string& cwd = {});
+  struct PendingReplacement {
+    LaunchConfig config;
+    std::string cwd;
+  };
+  void ReplaceActiveSessionWhenItEnds(const LaunchConfig& config, const std::string& cwd);
+  std::optional<PendingReplacement> TakeReadyReplacement();
+  std::size_t RetiringSessionCount() const { return retiring_.size(); }
 
   DebugSession* ActiveSession();
   const DebugSession* ActiveSession() const;
@@ -106,11 +109,13 @@ class DapManager {
   };
 
   std::size_t ActiveIndex() const;
-  void ClearActiveEntry();
+  void RetireActiveEntry();
 
   Uint32 wake_event_type_ = 0;
   std::unordered_map<std::string, AdapterEntry> adapters_;
   std::vector<SessionEntry> sessions_;
+  std::vector<std::unique_ptr<DebugSession>> retiring_;
+  std::optional<PendingReplacement> pending_replacement_;
   int active_session_id_ = 0;
   int next_session_id_ = 1;
   std::string last_error_;

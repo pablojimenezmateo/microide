@@ -146,7 +146,7 @@ class DebugService {
   DebugSession::Callbacks BuildSessionCallbacks(int session_id, std::string session_label);
   void WireBreakpointCallbacks(int session_id, DebugSession::Callbacks& callbacks);
   bool IsActiveSession(int session_id) const;
-  int LaunchSession(const LaunchConfig& config, const std::string& cwd, bool replace);
+  int LaunchSession(const LaunchConfig& config, const std::string& cwd);
   template <typename Model>
   void FetchTreeChildrenPage(Model ProjectWorkspaceState::*model_member,
                              util::Generation& generation,

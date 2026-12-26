@@ -1004,8 +1004,12 @@ Three additive features (multi-session deferred to Phase 8). Files added:
   advertises `supportsRestartRequest` (re-arming the `configurationDone` guard so a
   re-emitted `initialized` re-installs breakpoints) and optimistically resumes.
 - `DebugService::Restart()` uses that path when supported, else **terminates +
-  relaunches** with the remembered `LaunchConfig`/cwd (`StartSession` blocks on the
-  prior session's shutdown, so it is a clean synchronous relaunch).
+  relaunches** with the remembered `LaunchConfig`/cwd. The shell thread never waits
+  for the old adapter: `DapManager::ReplaceActiveSessionWhenItEnds` retires the
+  session (its client shuts down on its own thread, which can take seconds when the
+  adapter ignores `disconnect`), and `ConsumeDapCallbacks` starts the replacement
+  (`TakeReadyReplacement`) on the wake the finished shutdown posts. Stop and Stop
+  All cancel a relaunch that has not started.
 - Wired end-to-end via the established command pattern (registry / availability /
   keybinding / executor / context op / shell forwarder), gated on `debug.enabled`
   + an active session.

@@ -125,17 +125,16 @@ int DapManager::StartSession(const LaunchConfig& config, DebugSession::Callbacks
       config, [cb = std::move(callbacks)](int) mutable { return std::move(cb); }, cwd);
 }
 
-int DapManager::ReplaceActiveSession(const LaunchConfig& config,
-                                     std::function<DebugSession::Callbacks(int id)> make_callbacks,
-                                     const std::string& cwd) {
-  ClearActiveEntry();
-  return StartSession(config, std::move(make_callbacks), cwd);
+void DapManager::ReplaceActiveSessionWhenItEnds(const LaunchConfig& config, const std::string& cwd) {
+  RetireActiveEntry();
+  pending_replacement_ = PendingReplacement{.config = config, .cwd = cwd};
 }
 
-int DapManager::ReplaceActiveSession(const LaunchConfig& config, DebugSession::Callbacks callbacks,
-                                     const std::string& cwd) {
-  ClearActiveEntry();
-  return StartSession(config, std::move(callbacks), cwd);
+std::optional<DapManager::PendingReplacement> DapManager::TakeReadyReplacement() {
+  if (!retiring_.empty()) {
+    return std::nullopt;
+  }
+  return std::exchange(pending_replacement_, std::nullopt);
 }
 
 std::size_t DapManager::ActiveIndex() const {
@@ -249,23 +248,30 @@ std::string DapManager::SessionLabel(int id) const {
 }
 
 void DapManager::StopActiveSession() {
+  pending_replacement_.reset();
   if (DebugSession* session = ActiveSession(); session != nullptr) {
     session->RequestStop();
   }
 }
 
-void DapManager::ClearActiveEntry() {
+void DapManager::RetireActiveEntry() {
   const std::size_t index = ActiveIndex();
   if (index >= sessions_.size()) {
     return;
   }
   sessions_[index].session->RequestStop();
+  std::unique_ptr<DebugSession> retired = std::move(sessions_[index].session);
   sessions_.erase(sessions_.begin() + static_cast<std::ptrdiff_t>(index));
   active_session_id_ = sessions_.empty() ? 0 : sessions_.back().id;
+  retired->Client().BeginShutdown();
+  retiring_.push_back(std::move(retired));
 }
 
 
 bool DapManager::ReapExitedSessions() {
+  std::erase_if(retiring_, [](const std::unique_ptr<DebugSession>& retired) {
+    return retired->Client().IsShutdownComplete();
+  });
   bool changed = false;
   for (SessionEntry& entry : sessions_) {
     DebugSession& session = *entry.session;
@@ -319,6 +325,7 @@ void DapManager::DrainCallbacks() {
 }
 
 void DapManager::BeginShutdownAll() {
+  pending_replacement_.reset();
   for (SessionEntry& entry : sessions_) {
     entry.session->RequestStop();
   }
@@ -327,6 +334,7 @@ void DapManager::BeginShutdownAll() {
 void DapManager::ShutdownAll() {
   BeginShutdownAll();
   sessions_.clear();
+  retiring_.clear();
   active_session_id_ = 0;
 }
 

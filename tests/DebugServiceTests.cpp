@@ -2377,8 +2377,11 @@ void TestRestartRelaunchesTheActiveSessionsProgram() {
 
   service.FocusSession(first);
   service.Restart();
+  Expect(WaitUntil([&]() { return manager.SessionCount() == 2; }, kAdapterHangCeiling,
+                   std::chrono::milliseconds(5), [&]() { service.ConsumeDapCallbacks(); }),
+         "the relaunch starts once the restarted session's adapter is gone");
   const DebugSession* restarted = manager.ActiveSession();
-  Expect(restarted != nullptr && restarted->Config().name == "first",
+  Expect(restarted != nullptr && restarted->Config().name == "first" && manager.ActiveSessionId() != first,
          "a restart launches the program of the session it restarts");
   const DebugSession* other = manager.SessionById(second);
   Expect(other != nullptr && other->Config().name == "second", "and leaves the other session alone");
@@ -2567,27 +2570,72 @@ void TestDebugManagerMultipleConcurrentSessions() {
   manager.ShutdownAll();
 }
 
-void TestDebugManagerReplaceActiveSession() {
+void TestARestartByRelaunchWaitsForTheOldAdapterOffTheShellThread() {
+  TemporaryDirectory temp_dir;
+  const auto server_path = temp_dir.path() / "adapter.py";
+  WriteFile(server_path, std::string(MockAdapterSource()));
+
+  microide::workspace::WorkspaceContext context;
+  context.current_project_state.root = temp_dir.path();
+  microide::workspace::DebugService service;
+  service.Configure(context, microide::workspace::DebugService::Operations{});
+  DapManager& manager = service.CurrentDapManager();
+  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
+
+  LaunchConfig config;
+  config.name = "x";
+  config.type = "mock";
+  config.request = "launch";
+  Expect(service.StartDebugging(config), "the first session starts");
+  const int first = manager.ActiveSessionId();
+  const auto pump = [&service]() { service.ConsumeDapCallbacks(); };
+  Expect(WaitUntil(
+             [&]() {
+               const DebugSession* session = manager.ActiveSession();
+               return session != nullptr && session->CurrentState() == DebugSession::State::Stopped;
+             },
+             kAdapterHangCeiling, std::chrono::milliseconds(5), pump),
+         "the first session stops at its breakpoint");
+  Expect(!manager.ActiveSession()->Client().Capabilities().supports_restart_request,
+         "the adapter has no restart request, so a restart is a relaunch");
+
+  service.Restart();
+  Expect(manager.SessionCount() == 0 && manager.RetiringSessionCount() == 1,
+         "the restart returns with the old adapter still ending: nothing waited for it");
+
+  Expect(WaitUntil([&]() { return manager.SessionCount() == 1; }, kAdapterHangCeiling,
+                   std::chrono::milliseconds(5), pump),
+         "the replacement starts once the old adapter is gone");
+  Expect(manager.RetiringSessionCount() == 0, "the old session is released by then");
+  Expect(manager.ActiveSessionId() != 0 && manager.ActiveSessionId() != first,
+         "the replacement is the active session under a fresh id");
+  manager.ShutdownAll();
+}
+
+void TestAStopCancelsARestartThatHasNotRelaunchedYet() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
   manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "config_done"));
-
-  CapturedSession cap1;
+  CapturedSession captured;
   LaunchConfig config;
   config.name = "x";
   config.type = "mock";
   config.request = "launch";
-  const int id1 = manager.StartSession(config, MakeCallbacks(cap1));
-  Expect(id1 != 0 && manager.SessionCount() == 1, "the first session starts");
+  Expect(manager.StartSession(config, MakeCallbacks(captured)) != 0, "the session starts");
 
-  CapturedSession cap2;
-  const int id2 = manager.ReplaceActiveSession(config, MakeCallbacks(cap2));
-  Expect(id2 != 0 && id2 != id1, "the replacement gets a fresh id");
-  Expect(manager.SessionCount() == 1, "replace keeps a single session (no second row)");
-  Expect(manager.ActiveSessionId() == id2, "the replacement is the active session");
+  manager.ReplaceActiveSessionWhenItEnds(config, {});
+  Expect(!manager.TakeReadyReplacement().has_value(), "no replacement is ready while the old session is ending");
+  manager.StopActiveSession();
+  Expect(PollUntil(manager,
+                   [&]() {
+                     manager.ReapExitedSessions();
+                     return manager.RetiringSessionCount() == 0;
+                   }),
+         "the old session ends");
+  Expect(!manager.TakeReadyReplacement().has_value(), "a stop asked meanwhile leaves nothing to relaunch");
   manager.ShutdownAll();
 }
 
@@ -3801,8 +3849,10 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DebugService/DebugWatchAsksForNoMoreChildrenThanTheValueHas",
           TestDebugWatchAsksForNoMoreChildrenThanTheValueHas);
   AddTest(tests, "DebugService/ADestroyedManagerCallsNobodyBack", TestADestroyedManagerCallsNobodyBack);
-  AddTest(tests, "DebugService/ManagerReplaceActiveSession",
-          TestDebugManagerReplaceActiveSession);
+  AddTest(tests, "DebugService/ARestartByRelaunchWaitsForTheOldAdapterOffTheShellThread",
+          TestARestartByRelaunchWaitsForTheOldAdapterOffTheShellThread);
+  AddTest(tests, "DebugService/AStopCancelsARestartThatHasNotRelaunchedYet",
+          TestAStopCancelsARestartThatHasNotRelaunchedYet);
 }
 
 }
