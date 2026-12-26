@@ -444,7 +444,8 @@ class Builder {
       row.image_slot = slot_index;
       row.image_width = width;
       row.image_height = height;
-      for (std::uint32_t s = 0; s < (wrapped_.RowCount() > 0 ? wrapped_.row_ends[0] : 0); ++s) {
+      const bool holds_a_line = wrapped_.RowCount() > 0 && wrapped_.row_heights[0] <= row.height;
+      for (std::uint32_t s = 0; s < (holds_a_line ? wrapped_.row_ends[0] : 0); ++s) {
         MarkdownSpan span = wrapped_.spans[s];
         span.x += left_;
         layout_.spans.push_back(span);

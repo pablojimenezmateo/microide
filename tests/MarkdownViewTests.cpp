@@ -1061,10 +1061,11 @@ struct ImageFixture {
   SoftwareCanvas canvas{kWidth, kHeight};
   std::filesystem::path doc = f.root / "images.md";
 
-  ImageFixture() {
+  explicit ImageFixture(const std::string& text = "# Images\n\n![wide shot](wide.png)\n\n![small](small.png)\n") {
     WritePng(f.root / "wide.png", SolidPng(1600, 200, {220, 30, 30, 255}));
     WritePng(f.root / "small.png", SolidPng(64, 32, {30, 200, 30, 255}));
-    WriteFile(doc, "# Images\n\n![wide shot](wide.png)\n\n![small](small.png)\n");
+    WritePng(f.root / "flat.png", SolidPng(64, 3, {30, 30, 220, 255}));
+    WriteFile(doc, text);
     WorkspaceShellTestAccess::SetWindowSize(f.shell, kWidth, kHeight);
     WorkspaceShellTestAccess::OpenFile(f.shell, doc);
     Expect(f.Toggle(), "the view opens");
@@ -1146,6 +1147,34 @@ void TestImagesAreDrawnAtTheirWidthAfterAPlaceholder() {
              std::to_string(p.View().content.x + wide_row.left) + " w " + std::to_string(wide_row.image_width));
   Expect(green.g > 180 && green.r < 60, "the small image fills its 64 px box");
   Expect(!(past.g > 180 && past.r < 60), "and stops there");
+}
+
+void TestAnImageShorterThanALineHasNoTextPlaceholder() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  ImageFixture p("# Images\n\n![flat strip](flat.png)\n");
+  const auto resident = [&] {
+    const std::vector<std::size_t> rows = p.ImageRows();
+    return rows.size() == 1 && p.View().textures[rows[0] - p.View().first_row] != nullptr;
+  };
+  (void)p.PrepareUntil(resident);
+  const MarkdownLayout& layout = *p.View().layout;
+  const auto& flat = layout.rows[p.ImageRows()[0]];
+  Expect(flat.height == 3.0f && flat.height < layout.metrics.ui.line, "a 3 px image has a 3 px row");
+  WorkspaceShellTestAccess::RasterCache(p.f.shell).Clear();
+  (void)p.PrepareUntil([] { return true; });
+  Expect(!resident(), "the evicted image is drawn as its placeholder");
+  const bool was_recording = render::PaintOverrunRecordingEnabled();
+  render::SetPaintOverrunRecording(true);
+  (void)render::TakePaintOverruns();
+  p.f.shell.Render(p.canvas.renderer(), ImageFixture::kWidth, ImageFixture::kHeight);
+  (void)p.f.shell.ConsumePendingRenderInvalidation();
+  render::SetPaintOverrunRecording(was_recording);
+  ExpectNoOverrun(render::TakePaintOverruns(), "the placeholder of an image shorter than a line");
+  const MarkdownLayout& shown = *p.View().layout;
+  Expect(RowText(shown, shown.rows[p.ImageRows()[0]]).empty(),
+         "a row shorter than a line of text carries no alternative text");
 }
 
 void TestAnEditedImageIsPickedUp() {
@@ -1519,6 +1548,8 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/AViewWithoutItsSourceIsDropped", TestAViewWithoutItsSourceIsDropped);
   AddTest(tests, "MarkdownView/ImagesAreClassified", TestImagesAreClassified);
   AddTest(tests, "MarkdownView/ImagesAreDrawnAtTheirWidthAfterAPlaceholder", TestImagesAreDrawnAtTheirWidthAfterAPlaceholder);
+  AddTest(tests, "MarkdownView/AnImageShorterThanALineHasNoTextPlaceholder",
+          TestAnImageShorterThanALineHasNoTextPlaceholder);
   AddTest(tests, "MarkdownView/AnEditedImageIsPickedUp", TestAnEditedImageIsPickedUp);
   AddTest(tests, "MarkdownView/HoveringALinkShowsWhereItGoes", TestHoveringALinkShowsWhereItGoes);
   AddTest(tests, "MarkdownView/ClickingALinkOpensWhatItPointsAt", TestClickingALinkOpensWhatItPointsAt);
