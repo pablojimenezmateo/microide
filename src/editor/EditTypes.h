@@ -98,10 +98,8 @@ struct AppliedLineMove {
   bool MovesNoLine() const { return first_line == last_line && new_last_line == last_line; }
 };
 
-inline AppliedLineMove LineMoveOf(const AppliedEdit& edit) {
-  const SelectionRange before = OrderedRange(edit.range_before);
-  const auto inserted_breaks = static_cast<std::size_t>(
-      std::count(edit.replacement_text.begin(), edit.replacement_text.end(), '\n'));
+inline AppliedLineMove LineMoveOfReplacing(const SelectionRange& removed, std::size_t inserted_breaks) {
+  const SelectionRange before = OrderedRange(removed);
   return AppliedLineMove{
       .first_line = before.start.line,
       .last_line = before.end.line,
@@ -109,6 +107,12 @@ inline AppliedLineMove LineMoveOf(const AppliedEdit& edit) {
       .pushes_first_line_down =
           before.start.line == before.end.line && before.start.column == 0 && before.end.column == 0,
   };
+}
+
+inline AppliedLineMove LineMoveOf(const AppliedEdit& edit) {
+  return LineMoveOfReplacing(edit.range_before,
+                             static_cast<std::size_t>(std::count(edit.replacement_text.begin(),
+                                                                 edit.replacement_text.end(), '\n')));
 }
 
 struct AppliedEditLineSpan {

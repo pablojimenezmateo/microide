@@ -630,6 +630,42 @@ void TestBreakpointsFollowAMultiCaretEditAndItsUndo() {
          "a split line keeps its breakpoint and the lines under it move, got " + lines());
 }
 
+void TestBreakpointsFollowCaretsOnNeighbouringLines() {
+  microide::workspace::WorkspaceContext context;
+  microide::workspace::DebugService service;
+  service.Configure(context, microide::workspace::DebugService::Operations{});
+  auto& store = context.current_project_state.breakpoint_store;
+  const std::filesystem::path path = "/p/main.cpp";
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent("l0\nabcd\nefgh\nl3", path);
+  store.Set(path, 1);
+  store.Set(path, 2);
+  const auto lines = [&] {
+    std::string joined;
+    for (const microide::editor::Breakpoint& breakpoint : *store.FindByPath(path)) {
+      joined += (joined.empty() ? "" : ",") + std::to_string(breakpoint.line);
+    }
+    return joined;
+  };
+  (void)service.ShiftBreakpointsForViewportEdit(viewport);
+
+  viewport.MoveCursorTo(1, 0);
+  viewport.SetSecondaryCarets({{2, 0}});
+  viewport.InsertNewline();
+  Expect(viewport.lines().size() == 6 && viewport.lines()[2] == "abcd" && viewport.lines()[4] == "efgh",
+         "each caret pushes its line down");
+  Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == "2,4",
+         "each breakpoint goes down with its line, got " + lines());
+
+  viewport.MoveCursorTo(2, 2);
+  viewport.SetSecondaryCarets({{4, 2}});
+  viewport.InsertNewline();
+  Expect(viewport.lines().size() == 8 && viewport.lines()[3] == "cd" && viewport.lines()[5] == "ef",
+         "each caret splits its line");
+  Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == "2,5",
+         "each breakpoint stays on the first half of its line, got " + lines());
+}
+
 void TestDebugServiceStopAllDoesNotWaitOnAWedgedGdb() {
   TemporaryDirectory temp_dir;
   const auto server_path = temp_dir.path() / "adapter.py";
@@ -3705,6 +3741,7 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DebugService/AnAdapterThatFailsToStartSaysWhy", TestAnAdapterThatFailsToStartSaysWhy);
   AddTest(tests, "DebugService/TheSelectedBreakpointRowFollowsItsBreakpoint",
           TestTheSelectedBreakpointRowFollowsItsBreakpoint);
+  AddTest(tests, "DebugService/BreakpointsFollowCaretsOnNeighbouringLines", TestBreakpointsFollowCaretsOnNeighbouringLines);
   AddTest(tests, "DebugService/BreakpointsFollowAMultiCaretEditAndItsUndo",
           TestBreakpointsFollowAMultiCaretEditAndItsUndo);
   AddTest(tests, "DebugService/SessionLaunchHandshakeOrder",
