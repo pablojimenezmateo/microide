@@ -29,4 +29,14 @@ if ! IFS= read -r display <"$work/display" || [[ -z "$display" ]]; then
   exit 1
 fi
 
-env -u WAYLAND_DISPLAY DISPLAY=":$display" SDL_VIDEO_DRIVER=x11 "$@"
+# Xvfb has no GPU, so Vulkan here is the software driver when it is installed. A
+# hardware driver that offers itself on this display anyway is not what the run
+# is about: NVIDIA 595.112 did (2026-12-25) and crashed the TSan build of the
+# Vulkan probe in a thread of its own that the sanitizer never saw start.
+software_vulkan=/usr/share/vulkan/icd.d/lvp_icd.json
+vulkan=()
+if [[ -z "${VK_DRIVER_FILES:-}" && -r "$software_vulkan" ]]; then
+  vulkan=(VK_DRIVER_FILES="$software_vulkan")
+fi
+
+env -u WAYLAND_DISPLAY DISPLAY=":$display" SDL_VIDEO_DRIVER=x11 "${vulkan[@]}" "$@"
