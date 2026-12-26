@@ -30,6 +30,7 @@ struct EditorRowKeyInputs {
   SDL_FRect pane_rect{};
   editor::EditorViewMetrics metrics{};
   std::uint64_t pane_key = 0;
+  std::uint64_t margin_key = 0;
   const editor::FileDecorations* decorations = nullptr;
   bool rows_have_gaps = false;
   std::span<const std::size_t> sticky_lines;

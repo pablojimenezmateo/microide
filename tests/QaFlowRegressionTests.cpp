@@ -4634,6 +4634,33 @@ void TestOpeningATabDamagesNoChromeThatDidNotChange() {
   }
 }
 
+void TestNewLinesAtTheEndOfAFileDamageNothingBelowTheLastRow() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  std::string content;
+  for (int i = 1; i <= 40; ++i) {
+    content += "line " + std::to_string(i) + "\n";
+  }
+  FlowFixture fixture("lines.txt", content, 700, 303);
+  (void)DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_END, SDL_KMOD_CTRL)});
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the caret at the end of the file");
+  for (int i = 0; i < 6; ++i) {
+    SDL_FlushRenderer(fixture.canvas.renderer());
+    SDL_Surface* before = SDL_DuplicateSurface(fixture.canvas.surface());
+    workspace::RenderInvalidation damage = DispatchEvents(fixture.shell, {KeyDownEvent(SDLK_RETURN)});
+    damage.Merge(FrameDamage(fixture.shell, fixture.canvas, fixture.width, fixture.height, {}));
+    const std::string what = "new line " + std::to_string(i);
+    Expect(!damage.full, what + " is a partial frame");
+    fixture.ExpectFresh(damage, what);
+    SDL_FlushRenderer(fixture.canvas.renderer());
+    const std::vector<SDL_FRect> same = RectsWhosePixelsStayed(before, fixture.canvas.surface(), damage.rects);
+    Expect(same.empty(), what + " scrolls the rows and repaints nothing that looks the same after, the blank "
+                                "margin under the last row included: " + DescribeRects(same));
+    SDL_DestroySurface(before);
+  }
+}
+
 void TestOpeningLookAlikeFilesUnderAFindWithOptionsRepaintsOnlyWhatDiffers() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -13586,6 +13613,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/AMergeResultsRowsFollowItsLineNumberColumn",
           TestAMergeResultsRowsFollowItsLineNumberColumn);
   AddTest(tests, "QaFlowRegression/TheMergeDividersLeaveTheHeaderAlone", TestTheMergeDividersLeaveTheHeaderAlone);
+  AddTest(tests, "QaFlowRegression/NewLinesAtTheEndOfAFileDamageNothingBelowTheLastRow",
+          TestNewLinesAtTheEndOfAFileDamageNothingBelowTheLastRow);
   AddTest(tests, "QaFlowRegression/OpeningATabDamagesNoChromeThatDidNotChange",
           TestOpeningATabDamagesNoChromeThatDidNotChange);
   AddTest(tests, "QaFlowRegression/OpeningLookAlikeFilesUnderAFindWithOptionsRepaintsOnlyWhatDiffers",

@@ -247,6 +247,7 @@ void AppendEditorRowUnits(const EditorRowKeyInputs& inputs, std::vector<std::uin
   const editor::TextViewport& viewport = *inputs.viewport;
   const editor::EditorViewMetrics& metrics = inputs.metrics;
   const std::uint64_t pane_key = KeyOfPaneLayout(inputs.pane_key, metrics);
+  const std::uint64_t margin_key = KeyOfPaneLayout(inputs.margin_key, metrics);
   thread_local std::vector<RowRef> rows;
   rows.clear();
 
@@ -295,7 +296,7 @@ void AppendEditorRowUnits(const EditorRowKeyInputs& inputs, std::vector<std::uin
   if (head_bottom > inputs.pane_rect.y) {
     units.push_back({SDL_FRect{inputs.pane_rect.x, inputs.pane_rect.y, inputs.pane_rect.w,
                                head_bottom - inputs.pane_rect.y},
-                     Mix(pane_key, 0x4EAD)});
+                     Mix(margin_key, 0x4EAD)});
   }
   if (sticky_band) {
     units.push_back({SDL_FRect{inputs.pane_rect.x, metrics.sticky_band_top_y, inputs.pane_rect.w, band_height},
@@ -317,7 +318,7 @@ void AppendEditorRowUnits(const EditorRowKeyInputs& inputs, std::vector<std::uin
     units.push_back({SDL_FRect{inputs.pane_rect.x, top, inputs.pane_rect.w, std::max(0.0f, height)}, row_keys[row]});
   }
   const float tail_top = metrics.first_line_y + static_cast<float>(row_keys.size()) * metrics.line_height;
-  std::uint64_t tail = Mix(pane_key, 0x7A11);
+  std::uint64_t tail = Mix(margin_key, 0x7A11);
   if (scroll + row_keys.size() >= visual_count) {
     const std::size_t past_last = rows.empty() ? 0 : rows.back().line + 1;
     for (const auto& [line, hash] : inputs.extra_line_keys) {

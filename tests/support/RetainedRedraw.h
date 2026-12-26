@@ -10,6 +10,8 @@
 #include <functional>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <span>
 #include <string>
 #include <vector>
 #include <initializer_list>
@@ -177,6 +179,37 @@ inline render::PixelDiffResult PaintAndDiffWithFullRepaint(
   }
   SDL_DestroySurface(retained);
   return diff;
+}
+
+inline std::vector<SDL_FRect> RectsWhosePixelsStayed(SDL_Surface* before, SDL_Surface* after,
+                                                     std::span<const SDL_FRect> rects) {
+  std::vector<SDL_FRect> same;
+  for (const SDL_FRect& rect : rects) {
+    const int left = std::max(0, static_cast<int>(std::floor(rect.x)));
+    const int top = std::max(0, static_cast<int>(std::floor(rect.y)));
+    const int right = std::min(before->w, static_cast<int>(std::ceil(rect.x + rect.w)));
+    const int bottom = std::min(before->h, static_cast<int>(std::ceil(rect.y + rect.h)));
+    bool differs = false;
+    for (int y = top; y < bottom && !differs && left < right; ++y) {
+      const auto* a = static_cast<const std::uint8_t*>(before->pixels) + y * before->pitch + left * 4;
+      const auto* b = static_cast<const std::uint8_t*>(after->pixels) + y * after->pitch + left * 4;
+      differs = std::memcmp(a, b, static_cast<std::size_t>(right - left) * 4) != 0;
+    }
+    if (!differs) {
+      same.push_back(rect);
+    }
+  }
+  return same;
+}
+
+inline std::string DescribeRects(std::span<const SDL_FRect> rects) {
+  std::string text;
+  for (const SDL_FRect& rect : rects) {
+    text += (text.empty() ? "" : "; ") + std::to_string(static_cast<int>(rect.x)) + "," +
+            std::to_string(static_cast<int>(rect.y)) + " " + std::to_string(static_cast<int>(rect.w)) + "x" +
+            std::to_string(static_cast<int>(rect.h));
+  }
+  return text;
 }
 
 inline std::string DescribePixelDiff(const render::PixelDiffResult& diff) {

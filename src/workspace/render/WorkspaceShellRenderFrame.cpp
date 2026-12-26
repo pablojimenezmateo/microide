@@ -1490,6 +1490,7 @@ void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanes
                                           .pane_rect = interaction.result.rect,
                                           .metrics = interaction.result.metrics,
                                           .pane_key = surface_key.value(),
+                                          .margin_key = surface_key.value(),
                                           .caret_drawn = focused && prepared_frame_draw_editor_caret_,
                                           .diagnostics = result_diagnostics,
                                           .bracket_pair = diff_paint.bracket_match ? editor_view_renderer_.BracketMatch(
@@ -1633,10 +1634,10 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
   const editor::EditorViewMetrics& metrics = frame_state_.pane_metrics[gi];
   const editor::FoldingModel* folds = setting("editor.fold.enabled", true) ? GroupFoldingModelPtr(group) : nullptr;
   const editor::FileDecorations* decorations = DrawnEditorDecorations(project_state, *viewport);
+  PaintFingerprint margin_key;
+  margin_key.Add(settings.value()).Add(pane.rect).Add(focused);
   PaintFingerprint pane_key;
-  pane_key.Add(settings.value())
-      .Add(pane.rect)
-      .Add(focused)
+  pane_key.Add(margin_key.value())
       .Add(viewport->scroll_line())
       .Add(viewport->horizontal_scroll());
   AddViewportLayout(pane_key, *viewport)
@@ -1711,6 +1712,7 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
       .pane_rect = pane.rect,
       .metrics = metrics,
       .pane_key = pane_key.value(),
+      .margin_key = margin_key.value(),
       .decorations = decorations,
       .rows_have_gaps = !paint.view_model.row_gaps.empty(),
       .sticky_lines = paint.view_model.sticky_lines,
