@@ -239,6 +239,7 @@ same change when an invariant moves.
 - `guidelines/architecture.md`: handbook summary of subsystem boundaries
 - `guidelines/host-services.md`: service and integration rules
 - `guidelines/ui-shell.md`: shell composition and render-path rules
+- `guidelines/android-ui.md`: the Android app's design system: colour roles, type roles, size tokens, the control catalogue and its checks
 - `guidelines/cpp.md`: C++ ownership and implementation guidance
 - `guidelines/plugins.md`: plugin extension rules and boundaries
 - `guidelines/performance.md`: profiling and performance expectations
