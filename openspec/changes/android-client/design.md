@@ -284,9 +284,27 @@ list. With the setting off no link and no service exist.
   tree. A delete moves the note, and the attachments only it used, to Recently
   deleted.
 - **When.** On opening the app, after an edit settles, on pull-to-refresh, live
-  while the app is open (the hub's watch), and about hourly while closed through
-  WorkManager on any network. An attachment over 5 MB waits for Wi-Fi in the
-  background and syncs on any network while the app is open.
+  while the app is open (the hub's watch), and about hourly while closed on any
+  network. An attachment over 5 MB waits for Wi-Fi in the background and syncs
+  on any network while the app is open.
+- **While closed.** The platform's `JobScheduler` runs one periodic job (an
+  hour, any network, kept over a reboot); the app has no service of its own for
+  it, holds no wake lock and adds no library. The job is scheduled only while
+  the setting is on, a host is the notes hub and the background key exists, so
+  a phone that cannot sync is never woken; the app checks this each time it
+  leaves the screen and the job checks it again when it starts. A run links the
+  notes afresh, waits until the link is no longer syncing, and ends; with the
+  app on screen it does nothing, since the sync is live. The notes of a process
+  that is still alive are used rather than opened twice, and a run of its own
+  gives way when the app is opened.
+- **The 5 MB rule.** The sync engine takes one option, `transfer_waits(bytes)`:
+  a pull that waits is not planned and a push that waits is not read, from the
+  sizes it already holds, so the rule costs no request. The phone tells the
+  bridge two facts (`mi_notes_sync_under`: in the background or not, on Wi-Fi
+  or not) and the bridge holds the limit. Wi-Fi means the Wi-Fi transport and
+  not metered: a hotspot marked metered counts as mobile data. The size is the
+  file's, whatever its kind. What waited goes at the next sync that may carry
+  it; leaving the background or reaching Wi-Fi starts one.
 - **Reading and editing.** The tree as on the desktop (folders by name, notes
   newest first), a filter over the whole tree. A note opens rendered; task
   checkboxes can be ticked there. Edit shows the text with a small toolbar; it

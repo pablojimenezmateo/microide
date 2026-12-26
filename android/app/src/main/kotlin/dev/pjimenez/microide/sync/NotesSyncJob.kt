@@ -1,0 +1,49 @@
+package dev.pjimenez.microide.sync
+
+import android.app.job.JobParameters
+import android.app.job.JobService
+import dev.pjimenez.microide.bridge.Bridge
+import dev.pjimenez.microide.bridge.KeyKind
+import dev.pjimenez.microide.bridge.KeyRing
+import dev.pjimenez.microide.bridge.Notes
+import dev.pjimenez.microide.ui.NotesPlace
+
+class NotesSyncJob : JobService() {
+    private var own: NotesPlace? = null
+    private var borrowed: NotesPlace? = null
+
+    override fun onStartJob(params: JobParameters): Boolean {
+        val bridge = Bridge(filesDir, noBackupFilesDir)
+        if (!PeriodicSync.reconcile(this, bridge)) {
+            return false
+        }
+        val shared = NotesPlace.open
+        if (shared?.isShown == true) {
+            return false
+        }
+        val place = shared ?: NotesPlace().also { own = it }
+        borrowed = shared
+        val keys = KeyRing(bridge)
+        val device = deviceName(this)
+        place.syncInBackground(
+            PeriodicSync.onWifi(this, params.network),
+            open = { bridge.openNotes(device) },
+            link = { notes: Notes -> bridge.linkNotes(notes, keys.keystoreKey(KeyKind.Background)) },
+        ) {
+            release()
+            jobFinished(params, false)
+        }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean {
+        borrowed?.forgetBackgroundSync()
+        release()
+        return false
+    }
+
+    private fun release() {
+        borrowed = null
+        own?.also { own = null }?.shutDown()
+    }
+}
