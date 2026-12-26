@@ -1768,7 +1768,7 @@ class RemoteConvergenceTests(unittest.TestCase):
         self.mirror.mkdir()
         self.host.mkdir()
 
-    def check(self, statuses, trees=(({}, {}),), alive=True):
+    def check(self, statuses, trees=(({}, {}),), alive=True, slow=0.0001, end_by=None):
         """`statuses`: the status query's `remote` answers in turn (the last repeats);
         a dict with "elsewhere" stands for another project in front. `trees`: the
         (host, mirror) content sets in turn (the last repeats)."""
@@ -1798,6 +1798,7 @@ class RemoteConvergenceTests(unittest.TestCase):
         fake_host.content_set.side_effect = content_set
         oracle = self.oracle or monkey_oracles.RemoteConvergence(app, self.mirror, self.host, "remote-open host:/root")
         oracle.app = app
+        oracle.end_by = end_by
         self.slept = []
         # A clock that moves only when the oracle sleeps: with the real one a slow
         # runner passed the shrunk deadline before the poll after a reconnect, and
@@ -1808,7 +1809,7 @@ class RemoteConvergenceTests(unittest.TestCase):
             self.slept.append(seconds)
             clock[0] += seconds
         with mock.patch.dict(sys.modules, {"remote_host": fake_host}), \
-                mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 0.0001), \
+                mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", slow), \
                 mock.patch.object(monkey_oracles.time, "monotonic", lambda: clock[0]), \
                 mock.patch.object(monkey_oracles.time, "sleep", sleep):
             found = oracle.check()
@@ -1857,6 +1858,57 @@ class RemoteConvergenceTests(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertTrue(found[0].endswith("(state disconnected, 0 pending, 0 unsent)"), found)
         app.send_line.assert_called_once_with("remote-reconnect", record=False)
+
+    STUCK = {"state": "syncing", "filesPending": 3, "unsentPushes": 0}
+
+    def test_a_wait_the_jobs_end_cuts_short_is_no_verdict(self):
+        # Soak a4d46bd5fdb4: the last check of a run waited its whole window past
+        # the job's hard timeout, and the job was killed with no result.
+        oracle, _, found = self.check([self.STUCK], slow=1.0, end_by=2.0)
+        self.assertEqual(found, [], "two seconds are not the 90 the verdict is about")
+        self.assertEqual(self.slept, [0.5] * 4, "it waited to the job's end and no longer")
+        self.assertEqual(oracle.outcomes["out-of-time"], 1)
+        self.assertEqual(oracle.outcomes["unsettled"], 0)
+        self.assertEqual(oracle.evidence, {})
+
+    def test_a_whole_window_inside_the_job_still_gives_its_verdict(self):
+        oracle, _, found = self.check([self.STUCK], slow=1.0, end_by=1000.0)
+        self.assertEqual(len(found), 1)
+        self.assertIn("did not settle within 90 s", found[0])
+        self.assertEqual(len(self.slept), 180)
+        self.assertEqual(oracle.outcomes["out-of-time"], 0)
+
+    def test_progress_and_a_reconnect_do_not_wait_past_the_jobs_end(self):
+        moving = [{"state": "syncing", "filesPending": owed, "unsentPushes": 0} for owed in range(900, 0, -1)]
+        _, _, found = self.check(moving, slow=1.0, end_by=2.0)
+        self.assertEqual((found, self.slept), ([], [0.5] * 4), "each step of progress renews the window")
+        _, app, found = self.check([{"state": "disconnected"}], slow=1.0, end_by=2.0)
+        self.assertEqual((found, self.slept), ([], [0.5] * 4), "and so does asking it back")
+        app.send_line.assert_called_once_with("remote-reconnect", record=False)
+
+    def test_a_project_elsewhere_at_the_jobs_end_is_no_verdict(self):
+        oracle, _, found = self.check([{"elsewhere": True}], slow=1.0, end_by=2.0)
+        self.assertEqual(found, [])
+        self.assertEqual((oracle.outcomes["out-of-time"], oracle.outcomes["elsewhere"]), (1, 0))
+
+    def test_trees_still_differing_at_the_jobs_end_are_no_verdict(self):
+        trees = [({"a": "1"}, {"a": "2"})]
+        oracle, _, found = self.check([self.SETTLED], trees=trees, slow=1.0, end_by=2.0)
+        self.assertEqual(found, [], "two seconds are not the 15 the trees have to agree in")
+        self.assertEqual(self.slept, [0.5] * 4)
+        self.assertEqual((oracle.outcomes["out-of-time"], oracle.outcomes["differed"]), (1, 0))
+        oracle, _, found = self.check([self.SETTLED], trees=trees, slow=1.0, end_by=1000.0)
+        self.assertEqual(len(found), 1, "with its whole wait inside the job the difference is reported")
+        self.assertEqual((oracle.outcomes["out-of-time"], oracle.outcomes["differed"]), (0, 1))
+
+    def test_agreeing_trees_at_the_jobs_end_agree(self):
+        oracle, _, found = self.check([self.SETTLED], slow=1.0, end_by=0.0)
+        self.assertEqual(found, [])
+        self.assertEqual((oracle.outcomes["out-of-time"], oracle.outcomes["agreed:0"]), (0, 1))
+
+    def test_the_window_a_run_keeps_for_its_last_check(self):
+        with mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 5.0):
+            self.assertEqual(monkey_oracles.RemoteConvergence.window_seconds(), 525.0)
 
     def test_a_project_that_never_settles_says_where_it_stopped(self):
         oracle, _, found = self.check([{"state": "syncing", "filesPending": 3, "unsentPushes": 1}])

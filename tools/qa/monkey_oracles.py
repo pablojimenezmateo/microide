@@ -2246,6 +2246,27 @@ class RemoteConvergence:
         # How each check ended, for the run's summary: an oracle that only ever
         # skipped (another project in front, a conflict open) checked nothing.
         self.outcomes: collections.Counter[str] = collections.Counter()
+        # The monotonic time every wait of a check ends by, when the run has one
+        # (the job's hard timeout less what the run needs to finish). A wait it
+        # cuts short is no verdict: "did not settle" is said of a whole window.
+        self.end_by: float | None = None
+
+    @classmethod
+    def window_seconds(cls) -> float:
+        """The longest a check waits when nothing moves: the run keeps this much
+        of its job for the last one."""
+        return (cls.SETTLE_SECONDS + cls.AGREE_SECONDS) * q.SLOW_FACTOR
+
+    def _wait_end(self, seconds: float) -> float:
+        """The end of a wait of `seconds` from now, and no later than `end_by`."""
+        end = time.monotonic() + seconds
+        return end if self.end_by is None else min(end, self.end_by)
+
+    def _out_of_time(self) -> bool:
+        if self.end_by is None or not _past(self.end_by):
+            return False
+        self.outcomes["out-of-time"] += 1
+        return True
 
     def _remote(self) -> dict[str, Any]:
         """The status query's `remote`, which describes the ACTIVE project: with
@@ -2335,7 +2356,7 @@ class RemoteConvergence:
         # 90 s made "did not settle" a finding of the recorded and the
         # sanitizer cells for a project that was settling.
         settle_seconds = self.SETTLE_SECONDS * q.SLOW_FACTOR
-        deadline = time.monotonic() + settle_seconds
+        deadline = self._wait_end(settle_seconds)
         remote = self._remote()
         if remote.get("elsewhere"):
             # Not a verdict to skip: reopening it is a path of its own (the
@@ -2365,7 +2386,7 @@ class RemoteConvergence:
                     self.app.send_line("remote-reconnect", record=False)
                 except q.QaFailure:
                     pass
-                deadline = time.monotonic() + settle_seconds
+                deadline = self._wait_end(settle_seconds)
             if self.settled(remote) or _past(deadline):
                 break
             time.sleep(0.5)
@@ -2375,7 +2396,12 @@ class RemoteConvergence:
                 # Still moving: a wide tree takes minutes to fetch on a slow build,
                 # and what the deadline catches is a project that stopped.
                 least_owed = owed
-                deadline = time.monotonic() + settle_seconds
+                deadline = self._wait_end(settle_seconds)
+        if (remote.get("elsewhere") or not self.settled(remote)) and self._out_of_time():
+            # The job ends: the wait was cut short of its window (soak a4d46bd5fdb4
+            # waited the whole 450 s past the job's hard timeout, was killed, and
+            # the job had no result at all).
+            return []
         if remote.get("elsewhere"):
             self.outcomes["elsewhere"] += 1
             return [("remote", f"the remote project is not in front {settle_seconds:.0f} s after "
@@ -2404,7 +2430,7 @@ class RemoteConvergence:
             self.outcomes["blocked"] += 1
             return []
         agree_seconds = self.AGREE_SECONDS * q.SLOW_FACTOR
-        deadline = time.monotonic() + agree_seconds
+        deadline = self._wait_end(agree_seconds)
         fewest = None
         while True:
             host, mirror = remote_host.content_set(self.host_root, self.mirror)
@@ -2414,12 +2440,14 @@ class RemoteConvergence:
                 # parts of a few hundred files, and between two of them the project
                 # owes nothing (soak d72bb34fe05d: 11635 of 20000 were there).
                 fewest = len(diff)
-                deadline = time.monotonic() + agree_seconds
+                deadline = self._wait_end(agree_seconds)
             if not diff or _past(deadline):
                 break
             time.sleep(0.5)
         if not diff:
             self.outcomes[f"agreed:{len(host)}"] += 1
+            return []
+        if self._out_of_time():
             return []
         remote = self._remote()
         if remote.get("conflicts") or remote.get("heldDeletes") or remote.get("blocked") or \

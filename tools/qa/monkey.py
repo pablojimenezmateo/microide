@@ -977,6 +977,18 @@ COMMAND_PROFILES = ("commands", "editor")
 ALL_PROFILES = tuple(PROFILES) + COMMAND_PROFILES
 
 
+def step_budget(time_budget: float | None, job_left: float, reserve: float) -> float | None:
+    """The seconds a run's steps may take: the caller's `time_budget`, and no
+    more than what the job has left before it is killed less the `reserve` the
+    end of the run needs.
+
+    >>> step_budget(1440.0, 1790.0, 625.0), step_budget(300.0, 1790.0, 625.0), step_budget(None, 1790.0, 625.0)
+    (1165.0, 300.0, 1165.0)
+    """
+    inside = job_left - reserve
+    return inside if time_budget is None else min(time_budget, inside)
+
+
 class Monkey:
     # What each outside-world step did to a remote project's host; None for a
     # local project.
@@ -2368,11 +2380,31 @@ class Monkey:
             self._report(label, [("data", f"the app left {len(left)} save temporaries of its own "
                                           f"(pid {pid}) behind while idle: {left[0].name}")])
 
+    # What a run needs after its last oracle to write its result and stop the
+    # app, before the job's hard timeout (stretched like every wait).
+    FINISH_SECONDS = 20.0
+
+    def _budget_inside_the_job(self, time_budget: float | None, now: float) -> float | None:
+        """The step budget of a run whose job is killed at `q.JOB_DEADLINE`: the
+        steps end early enough for the final oracles to have their whole waits,
+        and the convergence oracle's waits end by then whenever it runs. The
+        soak's budget was 0.8 of the timeout and the last convergence check's
+        window 450 s of an 1800 s job (soak a4d46bd5fdb4)."""
+        if q.JOB_DEADLINE is None:
+            return time_budget
+        finish = self.FINISH_SECONDS * q.SLOW_FACTOR
+        reserve = finish
+        if self.converge is not None:
+            self.converge.end_by = q.JOB_DEADLINE - finish
+            reserve += self.converge.window_seconds()
+        return step_budget(time_budget, q.JOB_DEADLINE - now, reserve)
+
     def run(self, steps: int, settle: float = 0.12, corpus_probability: float = 0.5,
             time_budget: float | None = None) -> bool:
         """Runs `steps` actions (or until `time_budget` seconds, or max_findings
         distinct findings). Returns True when clean."""
         started = time.monotonic()
+        time_budget = self._budget_inside_the_job(time_budget, started)
         self.app.press_guard = self._press_lands_on_forbidden
         self.app.activation_guard = self._activation_chooses_forbidden
         self.resources.sample()
