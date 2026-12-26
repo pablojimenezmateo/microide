@@ -963,7 +963,8 @@ void TestADetachedTerminalHoldsAnOnDemandServer() {
          "exited while detached, attached to nobody, under no workspace");
 }
 
-void TestAClosedTerminalIsClosedOnTheHostWhenTheClientGoesAtOnce() {
+template <typename Go>
+void ExpectAQueuedCloseReachesTheHost(Go&& go, const std::string& what) {
   ShortServerDir dir;
   StartServer(dir);
   std::uint64_t handle = 0;
@@ -988,10 +989,24 @@ void TestAClosedTerminalIsClosedOnTheHostWhenTheClientGoesAtOnce() {
     }
     channel->Leave(terminal::HostLeave::EndIfLast);
     TerminalSessionTestAccess::EnterHostMode(session, nullptr);
+    go(client);
   }
   const bool closed = WaitUntil([&] { return Listed(ListedTerminals(dir), handle) == nullptr; },
                                 std::chrono::seconds(10), std::chrono::milliseconds(100));
-  Expect(closed, "the close queued before the client went reached the host");
+  Expect(closed, what);
+}
+
+void TestAClosedTerminalIsClosedOnTheHostWhenTheClientGoesAtOnce() {
+  ExpectAQueuedCloseReachesTheHost([](const std::shared_ptr<remote::RemoteServerClient>&) {},
+                                   "the close queued before the client went reached the host");
+}
+
+void TestAClosedTerminalIsClosedOnTheHostWhenTheConnectionIsClosedAtOnce() {
+  ExpectAQueuedCloseReachesTheHost(
+      [](const std::shared_ptr<remote::RemoteServerClient>& client) {
+        remote::RemoteConnection(client).Close(remote::kUserDisconnectReason);
+      },
+      "the close queued before the user disconnected reached the host");
 }
 
 void TestADetachThatKeepsTheConnectionReleasesTheTerminal() {
@@ -1667,6 +1682,8 @@ void RegisterRemoteTerminalTests(std::vector<TestCase>& tests) {
           TestInputTypedBeforeTheOpenSurvivesAnImmediateDetach);
   AddTest(tests, "RemoteTerminal/AClosedTerminalIsClosedOnTheHostWhenTheClientGoesAtOnce",
           TestAClosedTerminalIsClosedOnTheHostWhenTheClientGoesAtOnce);
+  AddTest(tests, "RemoteTerminal/AClosedTerminalIsClosedOnTheHostWhenTheConnectionIsClosedAtOnce",
+          TestAClosedTerminalIsClosedOnTheHostWhenTheConnectionIsClosedAtOnce);
   AddTest(tests, "RemoteTerminal/ADetachedHostTerminalIsReattachedByIdentity",
           TestADetachedHostTerminalIsReattachedByIdentity);
   AddTest(tests, "RemoteTerminal/APendingHostTerminalStartsOnceConnected",

@@ -924,7 +924,7 @@ void RemoteHostSession::Run() {
         const auto client = connection_->client();
         connection_->Replace(nullptr);
         if (client != nullptr) {
-          client->peer().Fail(kUserDisconnectReason);
+          client->peer().FailAfterFlush(kUserDisconnectReason);
         }
         std::string reason;
         {
