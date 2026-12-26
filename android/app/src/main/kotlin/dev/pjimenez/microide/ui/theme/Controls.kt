@@ -236,9 +236,10 @@ fun ListRow(onClick: () -> Unit, content: @Composable () -> Unit) {
     val palette = LocalPalette.current
     val source = remember { MutableInteractionSource() }
     Column(
-        verticalArrangement = Arrangement.spacedBy(GapS),
+        verticalArrangement = Arrangement.spacedBy(GapS, Alignment.CenterVertically),
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = TouchHeight)
             .background(if (pressed(source)) palette.rowHighlight else Color.Transparent)
             .clickable(source, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = GapL, vertical = GapM + GapS),

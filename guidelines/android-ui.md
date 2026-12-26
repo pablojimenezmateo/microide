@@ -87,7 +87,7 @@ radio buttons and text fields are not used.
 | `Line` | a sentence of status or explanation, in a tone | a heading; an action | regular (`Type.Caption`) or small (`Type.Small`) |
 | `SectionTitle` | the name of a group of rows or lines | the screen's title | one |
 | `CodeBlock` | text to read or copy exactly (a key, a command) | code inside a note, which the note draws | one; its text can be selected |
-| `ListRow` | a row that opens something, with a divider under it | a row that only shows | idle, pressed |
+| `ListRow` | a row that opens something, with a divider under it; at least `TouchHeight` high, its content centred | a row that only shows | idle, pressed |
 | `Page` | a scrolling column with the page's inset and gaps | a lazy list, which sets `GapL` itself | one |
 | `CopyAction` | Copy beside a `CodeBlock` | anything else | as `TextAction` |
 | `AskFirst` | a destructive action: its label ends in "…", and it asks before acting | an action that can be undone by doing it again | the action; the question with its confirm and Keep |
@@ -104,7 +104,8 @@ radio buttons and text fields are not used.
 - A mark is a drawn glyph, never a typed character: draw it on a `Canvas` of
   `GlyphSize` with `GlyphStroke`, as the key row draws its arrows and its keyboard.
   The "…" of a label is text.
-- A touch target is at least `TouchHeight` high.
+- A touch target is at least `TouchHeight` high: every control that is tapped
+  declares `heightIn(min = TouchHeight)`.
 
 ## Checks
 
@@ -117,5 +118,7 @@ Unit tests in `android/app/src/test/kotlin/dev/pjimenez/microide/`, run by
   the five sizes above in one font and weight; every Material slot is one of the five.
 - `ScreensUseTheSizeTokensTest`: sizes written as numbers outside `ui/theme` are
   counted against `rawSizesAllowed`, which only goes down. It is 0.
+- `ControlsAreTouchTargetsTest`: every control of `Controls.kt` that is clicked,
+  toggled or selected declares the `TouchHeight` minimum.
 - `MarksAreDrawnNotTypedTest`: none of the desktop's mark characters
   (`CheckMarksAreDrawnNotTyped`) stands in a source of the `ui` package.
