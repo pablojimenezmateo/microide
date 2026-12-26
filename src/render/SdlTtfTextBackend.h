@@ -96,6 +96,8 @@ class SdlTtfTextBackend final : public TextRendererBackend {
   static std::filesystem::path LocateFontFile();
   static std::vector<std::filesystem::path> FontSearchRoots();
   bool OpenFaceForStyle();
+  enum class FaceOpen : std::uint8_t { Unchanged, Changed, Failed };
+  FaceOpen UseRegularFace(const std::filesystem::path& regular);
   static std::vector<std::filesystem::path> LocateFallbackFontFiles(
       const std::filesystem::path& primary_font);
   void CloseFonts();

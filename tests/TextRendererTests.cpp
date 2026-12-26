@@ -1317,6 +1317,30 @@ void TestSdlTtfSetFontFamilyResilientToUnresolved() {
          "empty family resolves to the current default and reports no change");
 }
 
+void TestSdlTtfAnUnknownFamilyIsTheDefaultFontWhateverWasOpen() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(320, 160);
+  microide::render::TextRenderer renderer;
+  renderer.EnsureInitialized(canvas.renderer());
+  Expect(renderer.BackendName() == "sdl3_ttf", "the unknown-family test should exercise the SDL_ttf backend");
+  renderer.SetFontPointSize(20.0f);
+  const float default_line = renderer.LineHeight();
+  const float default_width = renderer.CharWidth();
+  Expect(renderer.SetFontFamily("DejaVu Sans Mono"), "a family other than the default opens");
+  Expect(renderer.LineHeight() != default_line || renderer.CharWidth() != default_width,
+         "and its metrics are not the default font's");
+  Expect(renderer.SetFontFamily("this-font-does-not-exist-zzz"),
+         "a family that does not exist replaces the family that was open");
+  Expect(renderer.LineHeight() == default_line && renderer.CharWidth() == default_width,
+         "with the default font: line " + std::to_string(renderer.LineHeight()) + " for " +
+             std::to_string(default_line));
+  const microide::render::TextRenderer& bold = renderer.Face(microide::util::FontStyle::Bold);
+  Expect(bold.LineHeight() == default_line,
+         "and a styled face made afterwards is a face of the same font: bold line " +
+             std::to_string(bold.LineHeight()) + " for " + std::to_string(default_line));
+  renderer.SetFontFamily("");
+}
+
 void TestSdlTtfAFragmentOfAFamilyNameIsNoFamily() {
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 160);
@@ -3896,6 +3920,8 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
   AddTest(tests,
           "TextRenderer SDL_ttf SetFontFamily resilient to unresolved family",
           TestSdlTtfSetFontFamilyResilientToUnresolved);
+  AddTest(tests, "TextRenderer SDL_ttf an unknown family is the default font whatever was open",
+          TestSdlTtfAnUnknownFamilyIsTheDefaultFontWhateverWasOpen);
   AddTest(tests, "TextRenderer SDL_ttf a fragment of a family name is no family",
           TestSdlTtfAFragmentOfAFamilyNameIsNoFamily);
   AddTest(tests, "TextRenderer SDL_ttf styled faces resolve to the family's files or synthesize",

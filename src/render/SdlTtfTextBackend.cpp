@@ -217,24 +217,28 @@ bool SdlTtfTextBackend::SetFontFamily(std::string_view family) {
     return false;
   }
   requested_font_family_ = std::string(family);
-  const std::filesystem::path resolved = ResolveFamilyToFile(family);
-  if (resolved.empty()) {
-    SDL_Log("microide text: font family \"%.*s\" not found; keeping current font",
-            static_cast<int>(family.size()), family.data());
-    return false;
+  const std::filesystem::path named = ResolveFamilyToFile(family);
+  FaceOpen opened = named.empty() ? FaceOpen::Failed : UseRegularFace(named);
+  if (opened == FaceOpen::Failed) {
+    SDL_Log("microide text: font family \"%.*s\" %s; using the default font", static_cast<int>(family.size()),
+            family.data(), named.empty() ? "not found" : "could not be opened");
+    const std::filesystem::path fallback = LocateFontFile();
+    opened = fallback.empty() ? FaceOpen::Failed : UseRegularFace(fallback);
   }
-  if (resolved == regular_font_path_ && font_ != nullptr) {
-    return false;
+  return opened == FaceOpen::Changed;
+}
+
+SdlTtfTextBackend::FaceOpen SdlTtfTextBackend::UseRegularFace(const std::filesystem::path& regular) {
+  if (regular == regular_font_path_ && font_ != nullptr) {
+    return FaceOpen::Unchanged;
   }
   const std::filesystem::path previous_regular = regular_font_path_;
-  regular_font_path_ = resolved;
+  regular_font_path_ = regular;
   if (!OpenFaceForStyle()) {
     regular_font_path_ = previous_regular;
-    SDL_Log("microide text: failed to open font family \"%.*s\" (%s); keeping current font",
-            static_cast<int>(family.size()), family.data(), resolved.string().c_str());
-    return false;
+    return FaceOpen::Failed;
   }
-  return true;
+  return FaceOpen::Changed;
 }
 
 bool SdlTtfTextBackend::SetFontStyle(util::FontStyle style) {
