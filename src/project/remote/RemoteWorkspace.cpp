@@ -16,6 +16,7 @@
 #include "project/remote/RemoteServerClient.h"
 #include "util/ByteCodec.h"
 #include "util/ErrorOut.h"
+#include "util/InvokeIfSet.h"
 #include "util/PerformanceCounters.h"
 
 namespace microide::project::remote {
@@ -503,22 +504,17 @@ std::optional<std::vector<RemoteWorkspace::FetchedObject>> RemoteWorkspace::Read
       connection_, timeout, error);
 }
 
-std::uint64_t RemoteWorkspace::WriteFile(std::string path, std::string_view content,
-                                         const Precondition& expect,
-                                         std::optional<std::uint32_t> mode, Lane lane,
-                                         WriteDone done) {
+namespace {
+
+std::uint64_t SendWrite(RemoteServerClient& client, const RemoteWorkspace::FileWrite& write, Lane lane,
+                        RemoteWorkspace::WriteDone done) {
   util::JsonObject params;
-  params["path"] = util::JsonValue(std::move(path));
-  params["expect"] = ToJson(expect);
-  if (mode.has_value()) {
-    params["mode"] = util::JsonValue(static_cast<std::int64_t>(*mode));
+  params["path"] = util::JsonValue(write.path);
+  params["expect"] = ToJson(write.expect);
+  if (write.mode.has_value()) {
+    params["mode"] = util::JsonValue(static_cast<std::int64_t>(*write.mode));
   }
-  const std::shared_ptr<RemoteServerClient> client = Client();
-  if (!client) {
-    done(WriteResult{.error = kNotConnected, .unreachable = true});
-    return 0;
-  }
-  RemotePeer& peer = client->peer();
+  RemotePeer& peer = client.peer();
   const std::uint64_t id = peer.Request(
       method::kFileWrite, util::JsonValue(std::move(params)), lane,
       [done](std::optional<util::JsonValue> result, std::optional<RemotePeer::RpcError> error) {
@@ -526,14 +522,16 @@ std::uint64_t RemoteWorkspace::WriteFile(std::string path, std::string_view cont
       },
       [&](std::uint64_t allocated) {
         constexpr std::size_t kChunk = RemoteFrameTransport::kMaxBulkChunkBytes;
-        for (std::size_t offset = 0; offset < content.size(); offset += kChunk) {
-          peer.SendContent(FrameType::WriteData, allocated, content.substr(offset, kChunk), lane);
+        for (std::size_t offset = 0; offset < write.content.size(); offset += kChunk) {
+          peer.SendContent(FrameType::WriteData, allocated, write.content.substr(offset, kChunk), lane);
         }
       });
   if (id == 0) {
-    done(WriteResult{.error = "not connected", .unreachable = true});
+    done(RemoteWorkspace::WriteResult{.error = "not connected", .unreachable = true});
   }
   return id;
+}
+
 }
 
 void RemoteWorkspace::UploadFile(std::string name, std::string_view content, UploadDone done) {
@@ -665,22 +663,20 @@ void RemoteWorkspace::GetState(std::string key, StateGetDone done) {
   }
 }
 
-bool RemoteWorkspace::Connected() const {
-  const std::shared_ptr<RemoteServerClient> client = Client();
-  return client != nullptr && client->connected();
-}
-
 std::vector<RemoteWorkspace::WriteResult> RemoteWorkspace::WriteFilesSync(const std::vector<FileWrite>& writes,
+                                                                          const std::function<void()>& before_sending,
                                                                           std::chrono::milliseconds longest_silence) {
   util::AddPerformanceCounter(util::PerfCounterId::RemoteFileWrites, writes.size());
+  const std::shared_ptr<RemoteServerClient> client = Client();
+  if (client == nullptr || !client->connected()) {
+    return std::vector<WriteResult>(writes.size(), WriteResult{.error = kNotConnected, .unreachable = true});
+  }
+  util::InvokeIfSet(before_sending);
   const Lane lane = writes.size() > 1 ? Lane::Bulk : Lane::Interactive;
   return AwaitAll<WriteResult>(
       writes.size(),
-      [&](std::size_t index, WriteDone finish) {
-        const FileWrite& write = writes[index];
-        return WriteFile(write.path, write.content, write.expect, write.mode, lane, std::move(finish));
-      },
-      Client(), longest_silence,
+      [&](std::size_t index, WriteDone finish) { return SendWrite(*client, writes[index], lane, std::move(finish)); },
+      client, longest_silence,
       WriteResult{.error = "timed out waiting for file/write", .unreachable = true, .may_have_applied = true});
 }
 
@@ -689,7 +685,7 @@ RemoteWorkspace::WriteResult RemoteWorkspace::WriteFileSync(std::string path, st
                                                             std::optional<std::uint32_t> mode,
                                                             std::chrono::milliseconds timeout) {
   return std::move(
-      WriteFilesSync({FileWrite{.path = std::move(path), .content = content, .expect = expect, .mode = mode}}, timeout)
+      WriteFilesSync({FileWrite{.path = std::move(path), .content = content, .expect = expect, .mode = mode}}, {}, timeout)
           .front());
 }
 

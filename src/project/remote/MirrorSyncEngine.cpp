@@ -438,7 +438,7 @@ void MirrorSyncEngine::NotifyLocalWrite(std::string path) {
     Save();
     ListPending();
     Changed();
-    PushNow(path);
+    PushBatch({path});
   });
 }
 
@@ -524,7 +524,7 @@ bool MirrorSyncEngine::TreeOpNow(const LocalTreeOp& op) {
     return true;
   }
   if (op.kind == LocalTreeOp::Kind::CreateFile) {
-    PushNow(op.path);
+    PushBatch({op.path});
     return true;
   }
   if (op.kind == LocalTreeOp::Kind::CreateDirectory) {
@@ -745,7 +745,7 @@ void MirrorSyncEngine::RetryBlocked(std::string path) {
     PutEntry(path, std::move(entry));
     ListPending();
     Changed();
-    PushNow(path);
+    PushBatch({path});
   });
 }
 
@@ -1966,8 +1966,6 @@ void MirrorSyncEngine::ApplyFetched(std::optional<std::vector<RemoteWorkspace::F
   Changed();
 }
 
-void MirrorSyncEngine::PushNow(const std::string& path) { PushBatch({path}); }
-
 void MirrorSyncEngine::PushAll(std::vector<std::string> paths) {
   for (const std::vector<std::string>& batch : PushBatches(std::move(paths), store_.tree(), options_.push_limits)) {
     PushBatch(batch);
@@ -2018,10 +2016,11 @@ void MirrorSyncEngine::PushBatch(const std::vector<std::string>& paths) {
   if (batch.empty()) {
     return;
   }
-  if (batch.size() > 1 && workspace_.Connected()) {
-    RecordUnanswered(batch);
-  }
-  const std::vector<RemoteWorkspace::WriteResult> results = workspace_.WriteFilesSync(writes);
+  const std::vector<RemoteWorkspace::WriteResult> results = workspace_.WriteFilesSync(writes, [&] {
+    if (batch.size() > 1) {
+      RecordUnanswered(batch);
+    }
+  });
   for (std::size_t index = 0; index < batch.size(); ++index) {
     MirrorPush& push = batch[index];
     PushSettled settled = SettlePush(push, results[index], store_, objects_);
@@ -2031,7 +2030,7 @@ void MirrorSyncEngine::PushBatch(const std::vector<std::string>& paths) {
     TraceMirror("push", push.path, &push.entry, WriteOutcome(results[index]));
     PutEntry(push.path, std::move(push.entry));
     if (settled.push_again) {
-      queue_.Post([this, path = push.path]() { PushNow(path); });
+      queue_.Post([this, path = push.path]() { PushBatch({path}); });
     }
   }
   ListPending();
@@ -2451,7 +2450,7 @@ std::optional<std::string> MirrorSyncEngine::KeepLocalCopy(const std::string& pa
     PutEntry(copy, std::move(entry));
     Save();
     util::InvokeIfSet(callbacks_.materialized, std::vector<std::string>{copy});
-    queue_.Post([this, copy]() { PushNow(copy); });
+    queue_.Post([this, copy]() { PushBatch({copy}); });
     return copy;
   }
   SetError("no free name for a conflict copy of " + path);

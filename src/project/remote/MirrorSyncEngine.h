@@ -235,7 +235,6 @@ class MirrorSyncEngine {
   void EndExternalWork();
   void PullNow(std::vector<MirrorPullSchedule::Item> items, Lane lane);
   void StreamPriorityPull(std::string path, std::function<void()> done);
-  void PushNow(const std::string& path);
   void PushAll(std::vector<std::string> paths);
   void PushBatch(const std::vector<std::string>& paths);
   [[nodiscard]] std::optional<MirrorPush> ReadPush(const std::string& path);

@@ -86,8 +86,6 @@ class RemoteWorkspace {
     std::uint64_t manifest_id = 0;
   };
   using WriteDone = std::function<void(WriteResult result)>;
-  std::uint64_t WriteFile(std::string path, std::string_view content, const Precondition& expect,
-                          std::optional<std::uint32_t> mode, Lane lane, WriteDone done);
   using UploadDone = std::function<void(std::optional<std::string> host_path, std::string error)>;
   void UploadFile(std::string name, std::string_view content, UploadDone done);
   using StatePutDone = std::function<void(std::string error)>;
@@ -103,9 +101,9 @@ class RemoteWorkspace {
     Precondition expect;
     std::optional<std::uint32_t> mode;
   };
-  [[nodiscard]] bool Connected() const;
   [[nodiscard]] std::vector<WriteResult> WriteFilesSync(
-      const std::vector<FileWrite>& writes, std::chrono::milliseconds longest_silence = std::chrono::seconds(120));
+      const std::vector<FileWrite>& writes, const std::function<void()>& before_sending = {},
+      std::chrono::milliseconds longest_silence = std::chrono::seconds(120));
   WriteResult WriteFileSync(std::string path, std::string_view content, const Precondition& expect,
                             std::optional<std::uint32_t> mode = std::nullopt,
                             std::chrono::milliseconds timeout = std::chrono::seconds(120));
