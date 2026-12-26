@@ -98,6 +98,7 @@ class MirrorSyncEngine {
     std::uint64_t listing_failures = 0;
     std::size_t unreadable = 0;
     std::string first_unreadable;
+    std::size_t dirty_until_host_reads = 0;
     std::string state_set_aside;
     std::string trash_error;
     std::size_t refused_host_paths = 0;
@@ -204,6 +205,7 @@ class MirrorSyncEngine {
   void PutEntry(std::string_view path, MirrorStore::Entry entry);
   void EraseEntry(std::string_view path);
   void PublishTallyLocked();
+  void PublishEditsHeldUntilTheHostReadsLocked();
   void PublishHeldDeletes();
   void SetError(std::string error);
   void SetSyncing(bool syncing);

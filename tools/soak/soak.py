@@ -947,7 +947,12 @@ def start_job(job_type: JobType, state: dict[str, Any], rng: random.Random) -> J
            "PYTHONUNBUFFERED": "1",
            # The driver's Python stack on the SIGABRT the timeout sends it before
            # the kill (reap_timed_out): where it was stuck.
-           "PYTHONFAULTHANDLER": "1"}
+           "PYTHONFAULTHANDLER": "1",
+           # When the job is killed: the driver ends its steps and its last
+           # oracles inside it. The budget below is 0.8 of the timeout from the
+           # first step, and a convergence check that waits its whole window
+           # (450 s recorded in chaos mode) ran past the rest (a4d46bd5fdb4).
+           "MQA_JOB_TIMEOUT_S": str(job_type.timeout)}
     env.pop("MQA_RR", None)
     if record:
         env["MQA_RR"] = record

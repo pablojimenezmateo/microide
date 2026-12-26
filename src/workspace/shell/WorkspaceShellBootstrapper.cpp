@@ -1005,6 +1005,7 @@ void WorkspaceShell::Bootstrapper::WireControlChannel() const {
                     .files = count(sync.files),
                     .files_pending = count(std::min(sync.absent + sync.stale, sync.files)),
                     .unsent_pushes = count(sync.dirty),
+                    .unsent_until_host_reads = count(sync.dirty_until_host_reads),
                     .conflicts = count(sync.conflicts),
                     .blocked = count(sync.blocked),
                     .held_deletes = count(sync.held_deletes),

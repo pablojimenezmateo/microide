@@ -292,6 +292,23 @@ SLOW_FACTOR = float(os.environ.get("MQA_SLOW_FACTOR", "1"))
 # waits like a release one and runs its own loops 5 to 20 times slower. Only the
 # time a thing spent computing is divided by it (FrameLatency).
 COMPUTE_FACTOR = float(os.environ.get("MQA_COMPUTE_FACTOR", "1"))
+
+
+def job_deadline(timeout_s: str | None, now: float) -> float | None:
+    """When whoever started this run kills it, on the monotonic clock:
+    MQA_JOB_TIMEOUT_S seconds after it started (the soak's hard timeout for the
+    job). None: nobody will.
+
+    >>> job_deadline("1800", 5.0), job_deadline(None, 5.0), job_deadline("", 5.0)
+    (1805.0, None, None)
+    """
+    return now + float(timeout_s) if timeout_s else None
+
+
+# A run that knows its deadline ends its steps and its last oracles before it
+# (the monkey's `_budget_inside_the_job`); one killed mid-oracle leaves no result,
+# and its job is filed as a dead job in place of what the oracle was about to say.
+JOB_DEADLINE = job_deadline(os.environ.get("MQA_JOB_TIMEOUT_S"), time.monotonic())
 # The git view's elements: their rows move whenever a git refresh lands.
 GIT_VIEW_ELEMENTS = ("row:git/", "button:git/", "field:git/")
 # Integer output scale for the Wayland backend: 2 is a HiDPI screen.

@@ -248,6 +248,88 @@ class Kill9OracleTests(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         self.assertIn("the unsaved merge result for scheduler.cpp did not come back", found[0])
 
+    def _two_merge_results_for_one_file(self, back: tuple) -> list:
+        """Two merges of one conflict, each with its own typed result and no
+        unsaved buffer of the file. `back` is what the relaunch restores: (the
+        sha on the file, the sha in an Untitled tab or None)."""
+        app = _RelaunchingApp()
+        path = "/p/b/scheduler.cpp"
+        app.docs[1] = [{"path": path, "dirty": True, "sha256": "left", "bytes": 656, "project": "/p/b",
+                        "title": "merge: scheduler.cpp", "surface": "merge"},
+                       {"path": path, "dirty": True, "sha256": "right", "bytes": 658, "project": "/p/b",
+                        "title": "merge: scheduler.cpp", "surface": "merge"}]
+        relaunch = app.crash_and_relaunch
+
+        def restore(*args, **kwargs):
+            relaunch(*args, **kwargs)
+            on_the_file, untitled = back
+            app.docs[1] = [{"path": path, "dirty": True, "sha256": on_the_file, "bytes": 656, "project": "/p/b",
+                            "title": "scheduler.cpp", "surface": "editor"}]
+            if untitled is not None:
+                app.docs[1].append({"path": "", "dirty": True, "sha256": untitled, "bytes": 658,
+                                    "project": "/p/b", "title": "Untitled-1", "surface": "editor"})
+        app.crash_and_relaunch = restore
+        oracle = monkey_oracles.DataOracle(app)
+        with mock.patch.object(monkey_oracles, "CRASH_SAFETY_QUIET_S", 0.0), \
+                mock.patch.object(monkey_oracles.time, "sleep", lambda _s: None):
+            return [f[1] for f in oracle.kill9_and_check(random.Random(1), waited=True)]
+
+    def test_two_merge_results_for_one_file_come_back_one_on_the_file_one_untitled(self) -> None:
+        # Soak 02922e8eed90 again: both results were keyed by the one path, and
+        # the one that came back Untitled read as the file's with other content.
+        self.assertEqual(self._two_merge_results_for_one_file(("left", "right")), [])
+        self.assertEqual(self._two_merge_results_for_one_file(("right", "left")), [])
+
+    def test_a_merge_result_lost_to_another_merge_of_its_file_is_reported(self) -> None:
+        self.assertEqual(self._two_merge_results_for_one_file(("left", None)),
+                         ["the unsaved merge result for scheduler.cpp did not come back after a kill -9 "
+                          "(another merge of the file holds another unsaved result)"])
+        self.assertEqual(self._two_merge_results_for_one_file(("left", "left")),
+                         ["the unsaved merge result for scheduler.cpp did not come back after a kill -9 "
+                          "(another merge of the file holds another unsaved result)"])
+
+    def test_a_lone_merge_result_that_comes_back_changed_is_the_files_changed_buffer(self) -> None:
+        app = _RelaunchingApp()
+        path = "/p/b/scheduler.cpp"
+        app.docs[1] = [{"path": path, "dirty": True, "sha256": "result", "bytes": 669, "project": "/p/b",
+                        "title": "merge: scheduler.cpp", "surface": "merge"}]
+        relaunch = app.crash_and_relaunch
+
+        def restore(*args, **kwargs):
+            relaunch(*args, **kwargs)
+            app.docs[1] = [{"path": path, "dirty": True, "sha256": "other", "bytes": 70, "project": "/p/b",
+                            "title": "scheduler.cpp", "surface": "editor"}]
+        app.crash_and_relaunch = restore
+        oracle = monkey_oracles.DataOracle(app)
+        with mock.patch.object(monkey_oracles, "CRASH_SAFETY_QUIET_S", 0.0), \
+                mock.patch.object(monkey_oracles.time, "sleep", lambda _s: None):
+            found = [f[1] for f in oracle.kill9_and_check(random.Random(1), waited=True)]
+        self.assertEqual(found, ["the unsaved buffer scheduler.cpp came back after a kill -9 with different content "
+                                 "(669 -> 70 bytes)"])
+
+    def test_a_result_on_the_file_is_not_the_result_beside_the_files_buffer(self) -> None:
+        # The file's buffer came back holding the result's text: the result is
+        # not back beside it, whatever the path's buffer says.
+        app = _RelaunchingApp()
+        path = "/p/b/scheduler.cpp"
+        app.docs[1] = [{"path": path, "dirty": True, "sha256": "file", "bytes": 910, "project": "/p/b",
+                        "title": "scheduler.cpp", "surface": "editor"},
+                       {"path": path, "dirty": True, "sha256": "result", "bytes": 669, "project": "/p/b",
+                        "title": "merge: scheduler.cpp", "surface": "merge"}]
+        relaunch = app.crash_and_relaunch
+
+        def restore(*args, **kwargs):
+            relaunch(*args, **kwargs)
+            app.docs[1] = [{"path": path, "dirty": True, "sha256": "result", "bytes": 669, "project": "/p/b",
+                            "title": "scheduler.cpp", "surface": "editor"}]
+        app.crash_and_relaunch = restore
+        oracle = monkey_oracles.DataOracle(app)
+        with mock.patch.object(monkey_oracles, "CRASH_SAFETY_QUIET_S", 0.0), \
+                mock.patch.object(monkey_oracles.time, "sleep", lambda _s: None):
+            found = [f[1] for f in oracle.kill9_and_check(random.Random(1), waited=True)]
+        self.assertIn("the unsaved merge result for scheduler.cpp did not come back after a kill -9 "
+                      "(its file's own buffer holds other unsaved text)", found)
+
     def _merge_result_its_autosave_wrote_last(self, also_unsaved: tuple = ()) -> list:
         """The autosave wrote the file's own buffer, then the merge result,
         before the kill; `also_unsaved` are buffers the relaunch loses."""
@@ -1686,7 +1768,7 @@ class RemoteConvergenceTests(unittest.TestCase):
         self.mirror.mkdir()
         self.host.mkdir()
 
-    def check(self, statuses, trees=(({}, {}),), alive=True):
+    def check(self, statuses, trees=(({}, {}),), alive=True, slow=0.0001, end_by=None):
         """`statuses`: the status query's `remote` answers in turn (the last repeats);
         a dict with "elsewhere" stands for another project in front. `trees`: the
         (host, mirror) content sets in turn (the last repeats)."""
@@ -1716,6 +1798,7 @@ class RemoteConvergenceTests(unittest.TestCase):
         fake_host.content_set.side_effect = content_set
         oracle = self.oracle or monkey_oracles.RemoteConvergence(app, self.mirror, self.host, "remote-open host:/root")
         oracle.app = app
+        oracle.end_by = end_by
         self.slept = []
         # A clock that moves only when the oracle sleeps: with the real one a slow
         # runner passed the shrunk deadline before the poll after a reconnect, and
@@ -1726,7 +1809,7 @@ class RemoteConvergenceTests(unittest.TestCase):
             self.slept.append(seconds)
             clock[0] += seconds
         with mock.patch.dict(sys.modules, {"remote_host": fake_host}), \
-                mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 0.0001), \
+                mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", slow), \
                 mock.patch.object(monkey_oracles.time, "monotonic", lambda: clock[0]), \
                 mock.patch.object(monkey_oracles.time, "sleep", sleep):
             found = oracle.check()
@@ -1762,6 +1845,71 @@ class RemoteConvergenceTests(unittest.TestCase):
         self.assertEqual(found, [])
         app.send_line.assert_called_once_with("remote-reconnect", record=False)
 
+    def test_a_disconnect_that_takes_effect_during_the_wait_is_reconnected(self):
+        # Soak 7c931807f648: the run's remote-disconnect met a session that was
+        # reconnecting, and the project went "disconnected" after the first look.
+        _, app, found = self.check([{"state": "reconnecting"}, {"state": "disconnected"}, self.SETTLED])
+        self.assertEqual(found, [])
+        app.send_line.assert_called_once_with("remote-reconnect", record=False)
+        self.assertEqual(self.slept, [0.5, 0.5], "asked back, it has a whole wait to come back in")
+
+    def test_a_project_that_stays_disconnected_is_asked_back_once_and_reported(self):
+        _, app, found = self.check([{"state": "disconnected", "filesPending": 0, "unsentPushes": 0}])
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].endswith("(state disconnected, 0 pending, 0 unsent)"), found)
+        app.send_line.assert_called_once_with("remote-reconnect", record=False)
+
+    STUCK = {"state": "syncing", "filesPending": 3, "unsentPushes": 0}
+
+    def test_a_wait_the_jobs_end_cuts_short_is_no_verdict(self):
+        # Soak a4d46bd5fdb4: the last check of a run waited its whole window past
+        # the job's hard timeout, and the job was killed with no result.
+        oracle, _, found = self.check([self.STUCK], slow=1.0, end_by=2.0)
+        self.assertEqual(found, [], "two seconds are not the 90 the verdict is about")
+        self.assertEqual(self.slept, [0.5] * 4, "it waited to the job's end and no longer")
+        self.assertEqual(oracle.outcomes["out-of-time"], 1)
+        self.assertEqual(oracle.outcomes["unsettled"], 0)
+        self.assertEqual(oracle.evidence, {})
+
+    def test_a_whole_window_inside_the_job_still_gives_its_verdict(self):
+        oracle, _, found = self.check([self.STUCK], slow=1.0, end_by=1000.0)
+        self.assertEqual(len(found), 1)
+        self.assertIn("did not settle within 90 s", found[0])
+        self.assertEqual(len(self.slept), 180)
+        self.assertEqual(oracle.outcomes["out-of-time"], 0)
+
+    def test_progress_and_a_reconnect_do_not_wait_past_the_jobs_end(self):
+        moving = [{"state": "syncing", "filesPending": owed, "unsentPushes": 0} for owed in range(900, 0, -1)]
+        _, _, found = self.check(moving, slow=1.0, end_by=2.0)
+        self.assertEqual((found, self.slept), ([], [0.5] * 4), "each step of progress renews the window")
+        _, app, found = self.check([{"state": "disconnected"}], slow=1.0, end_by=2.0)
+        self.assertEqual((found, self.slept), ([], [0.5] * 4), "and so does asking it back")
+        app.send_line.assert_called_once_with("remote-reconnect", record=False)
+
+    def test_a_project_elsewhere_at_the_jobs_end_is_no_verdict(self):
+        oracle, _, found = self.check([{"elsewhere": True}], slow=1.0, end_by=2.0)
+        self.assertEqual(found, [])
+        self.assertEqual((oracle.outcomes["out-of-time"], oracle.outcomes["elsewhere"]), (1, 0))
+
+    def test_trees_still_differing_at_the_jobs_end_are_no_verdict(self):
+        trees = [({"a": "1"}, {"a": "2"})]
+        oracle, _, found = self.check([self.SETTLED], trees=trees, slow=1.0, end_by=2.0)
+        self.assertEqual(found, [], "two seconds are not the 15 the trees have to agree in")
+        self.assertEqual(self.slept, [0.5] * 4)
+        self.assertEqual((oracle.outcomes["out-of-time"], oracle.outcomes["differed"]), (1, 0))
+        oracle, _, found = self.check([self.SETTLED], trees=trees, slow=1.0, end_by=1000.0)
+        self.assertEqual(len(found), 1, "with its whole wait inside the job the difference is reported")
+        self.assertEqual((oracle.outcomes["out-of-time"], oracle.outcomes["differed"]), (0, 1))
+
+    def test_agreeing_trees_at_the_jobs_end_agree(self):
+        oracle, _, found = self.check([self.SETTLED], slow=1.0, end_by=0.0)
+        self.assertEqual(found, [])
+        self.assertEqual((oracle.outcomes["out-of-time"], oracle.outcomes["agreed:0"]), (0, 1))
+
+    def test_the_window_a_run_keeps_for_its_last_check(self):
+        with mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 5.0):
+            self.assertEqual(monkey_oracles.RemoteConvergence.window_seconds(), 525.0)
+
     def test_a_project_that_never_settles_says_where_it_stopped(self):
         oracle, _, found = self.check([{"state": "syncing", "filesPending": 3, "unsentPushes": 1}])
         self.assertEqual(len(found), 1)
@@ -1770,6 +1918,24 @@ class RemoteConvergenceTests(unittest.TestCase):
         self.assertEqual(self.slept, [0.5], "what it owed at the start is no progress: one window, not two")
         self.assertIn(b"push refused", oracle.evidence["remote-status.json"])
         self.assertEqual(oracle.outcomes["unsettled"], 1)
+
+    def test_an_edit_that_waits_for_the_host_to_read_its_file_does_not_hold_the_project(self):
+        # Soak 464a40fee2bd: the monkey typed into a file made mode 000 on the host
+        # and saved. That save waits, untried, until the host can read the file.
+        held = {"state": "ready", "filesPending": 0, "unsentPushes": 1, "unsentUntilHostReads": 1}
+        oracle, _, found = self.check([held])
+        self.assertEqual(found, [])
+        self.assertEqual(oracle.outcomes["agreed:0"], 1)
+        self.assertEqual(self.slept, [])
+
+    def test_a_save_the_project_can_send_beside_a_held_one_is_still_unsettled(self):
+        stuck = {"state": "ready", "filesPending": 0, "unsentPushes": 2, "unsentUntilHostReads": 1}
+        oracle, _, found = self.check([stuck])
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].endswith("(state ready, 0 pending, 2 unsent)"), found)
+        self.assertEqual(oracle.outcomes["unsettled"], 1)
+        _, _, found = self.check([{"state": "ready", "filesPending": 0, "unsentPushes": 1}])
+        self.assertEqual(len(found), 1, "a status that names no held edit owes every unsent save")
 
     def test_a_project_still_fetching_a_wide_tree_is_waited_for(self):
         fetching = [{"state": "syncing", "filesPending": owed, "unsentPushes": 0} for owed in (900, 600, 300, 1)]

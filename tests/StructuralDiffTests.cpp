@@ -272,6 +272,21 @@ void TestATabTypedIntoARunOfSymbolsMarksNoTokenNovel() {
   }
 }
 
+void TestADeletedLineOfBlanksMarksNoTokenNovel() {
+  for (const std::string blanks : {"\v\f", "\f\v", " \v\t", "\v"}) {
+    for (const auto& model : {Build("x\n" + blanks + "\ny\n", "x\ny\n"), Build("x\ny\n", "x\n" + blanks + "\ny\n"),
+                              Build("x\n" + blanks + "a\ny\n", "x\na\ny\n")}) {
+      for (const auto& row : model.rows) {
+        Expect(row.left_changed_spans.empty() && row.right_changed_spans.empty(),
+               "a vertical tab is space to the lexer, so a line of nothing else holds no token to mark (soak "
+               "96055d2c8eec): left " +
+                   std::to_string(Novel(row.left_text, row.left_changed_spans).size()) + " bytes, right " +
+                   std::to_string(Novel(row.right_text, row.right_changed_spans).size()) + " bytes");
+      }
+    }
+  }
+}
+
 void TestAHunkBelowAnOpenStringSaysItStartsInsideIt() {
   const auto open = Build("a\nkeep\nb\n", "`a\nkeep\n    b`\n", compare::GenericDiffSyntax());
   Expect(open.hunks.size() == 2 && !open.hunks[0].enters_inside_literal && open.hunks[1].enters_inside_literal,
@@ -877,6 +892,8 @@ void RegisterStructuralDiffTests(std::vector<TestCase>& tests) {
           TestATabTypedIntoARunOfSymbolsMarksNoTokenNovel);
   AddTest(tests, "StructuralDiff/AHunkBelowAnOpenStringSaysItStartsInsideIt",
           TestAHunkBelowAnOpenStringSaysItStartsInsideIt);
+  AddTest(tests, "StructuralDiff/ADeletedLineOfBlanksMarksNoTokenNovel",
+          TestADeletedLineOfBlanksMarksNoTokenNovel);
   AddTest(tests, "StructuralDiff/ReindentedCommentIsLayoutOnly",
           TestReindentedCommentIsLayoutOnly);
   AddTest(tests, "StructuralDiff/ANonAsciiSymbolIsNotPartOfAWord", TestANonAsciiSymbolIsNotPartOfAWord);

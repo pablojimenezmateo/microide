@@ -188,6 +188,16 @@ def _result_beside_its_files_buffer(doc: dict[str, Any], docs: list[dict[str, An
         for other in docs)
 
 
+def _result_beside_another_result(doc: dict[str, Any], docs: list[dict[str, Any]]) -> bool:
+    """Whether `doc` is a merge's unsaved result for a file another merge (the
+    same conflict, opened in a second pane) holds its own unsaved result for.
+    The session keeps one of them on the file and brings every other back in an
+    Untitled tab: one path, several texts, and one buffer per path."""
+    return doc.get("surface") == "merge" and any(
+        other is not doc and other.get("surface") == "merge" and other.get("dirty") and
+        _doc_key(other) == _doc_key(doc) for other in docs)
+
+
 class DataOracle:
     """The data-loss oracle. Stateless between checks except for the snapshot a
     kill -9 compares against."""
@@ -630,9 +640,12 @@ class DataOracle:
             by_key = {_doc_key(d): d for d in after}
             for doc in dirty:
                 key = doc.get("path") or doc.get("title")
-                if _result_beside_its_files_buffer(doc, dirty):
+                beside_the_buffer = _result_beside_its_files_buffer(doc, dirty)
+                if beside_the_buffer or _result_beside_another_result(doc, dirty):
                     # Not the file's text until it is kept: it comes back in an
-                    # Untitled tab, and the file's own buffer on the file.
+                    # Untitled tab, and the file's own buffer on the file. With
+                    # no unsaved buffer of the file, one of several merges'
+                    # results comes back on the file and the others Untitled.
                     # Unless a save before the kill kept it: the killed process
                     # logged writing the result and its file holds it (an
                     # autosave writes both buffers, the last one stays; soak
@@ -641,11 +654,14 @@ class DataOracle:
                             str(doc.get("sha256")).startswith(sha):
                         continue
                     shas = {doc.get("sha256"), *newer.get(_doc_key(doc), ())}
-                    if not any(not d.get("path") and d.get("dirty") and d.get("sha256") in shas and
-                               d.get("project") == doc.get("project") for d in after):
+                    if not any(d.get("dirty") and d.get("sha256") in shas and
+                               d.get("project") == doc.get("project") and
+                               (not d.get("path") or (not beside_the_buffer and _doc_key(d) == _doc_key(doc)))
+                               for d in after):
+                        beside = "its file's own buffer holds other unsaved text" if beside_the_buffer else \
+                            "another merge of the file holds another unsaved result"
                         out.append(("data", f"the unsaved merge result for {Path(str(key)).name} did not come back "
-                                            f"after a kill -9 (its file's own buffer holds other unsaved text)"
-                                            f"{killed_at}"))
+                                            f"after a kill -9 ({beside}){killed_at}"))
                     continue
                 back = by_key.get(_doc_key(doc))
                 if back is None and doc.get("path") and doc.get("sha256") and \
@@ -2230,6 +2246,27 @@ class RemoteConvergence:
         # How each check ended, for the run's summary: an oracle that only ever
         # skipped (another project in front, a conflict open) checked nothing.
         self.outcomes: collections.Counter[str] = collections.Counter()
+        # The monotonic time every wait of a check ends by, when the run has one
+        # (the job's hard timeout less what the run needs to finish). A wait it
+        # cuts short is no verdict: "did not settle" is said of a whole window.
+        self.end_by: float | None = None
+
+    @classmethod
+    def window_seconds(cls) -> float:
+        """The longest a check waits when nothing moves: the run keeps this much
+        of its job for the last one."""
+        return (cls.SETTLE_SECONDS + cls.AGREE_SECONDS) * q.SLOW_FACTOR
+
+    def _wait_end(self, seconds: float) -> float:
+        """The end of a wait of `seconds` from now, and no later than `end_by`."""
+        end = time.monotonic() + seconds
+        return end if self.end_by is None else min(end, self.end_by)
+
+    def _out_of_time(self) -> bool:
+        if self.end_by is None or not _past(self.end_by):
+            return False
+        self.outcomes["out-of-time"] += 1
+        return True
 
     def _remote(self) -> dict[str, Any]:
         """The status query's `remote`, which describes the ACTIVE project: with
@@ -2245,9 +2282,24 @@ class RemoteConvergence:
         return status.get("remote") or {}
 
     @staticmethod
-    def settled(remote: dict[str, Any]) -> bool:
+    def sendable(remote: dict[str, Any]) -> int:
+        """The unsent saves the project can send. An edit to a file the host lists
+        as unreadable is unsent too, and waits untried until a listing says the
+        host can read it (`unsentUntilHostReads`): a project with only those owes
+        nothing it can do (soak 464a40fee2bd, 74 sightings of "0 pending, 1
+        unsent" after the monkey typed into a file made mode 000 on the host).
+
+        >>> RemoteConvergence.sendable({"unsentPushes": 3, "unsentUntilHostReads": 1})
+        2
+        >>> RemoteConvergence.sendable({"unsentPushes": 1}), RemoteConvergence.sendable({})
+        (1, 0)
+        """
+        return (remote.get("unsentPushes") or 0) - (remote.get("unsentUntilHostReads") or 0)
+
+    @classmethod
+    def settled(cls, remote: dict[str, Any]) -> bool:
         return (remote.get("state") == "ready" and not remote.get("filesPending")
-                and not remote.get("unsentPushes"))
+                and not cls.sendable(remote))
 
     @staticmethod
     def owed(remote: dict[str, Any]) -> int | None:
@@ -2304,7 +2356,7 @@ class RemoteConvergence:
         # 90 s made "did not settle" a finding of the recorded and the
         # sanitizer cells for a project that was settling.
         settle_seconds = self.SETTLE_SECONDS * q.SLOW_FACTOR
-        deadline = time.monotonic() + settle_seconds
+        deadline = self._wait_end(settle_seconds)
         remote = self._remote()
         if remote.get("elsewhere"):
             # Not a verdict to skip: reopening it is a path of its own (the
@@ -2317,16 +2369,26 @@ class RemoteConvergence:
             except q.QaFailure:
                 pass
             remote = self._remote()
-        if remote.get("state") == "disconnected":
-            # The run disconnected on purpose (remote-disconnect, a menu row): the
-            # comparison is owed once it is back, so the oracle asks for that. A
-            # replay of the oracle sends it again; it is not recorded twice.
-            try:
-                self.app.send_line("remote-reconnect", record=False)
-            except q.QaFailure:
-                pass
+        asked_back = False
         least_owed = self.owed(remote)
-        while not self.settled(remote) and not _past(deadline):
+        while True:
+            if remote.get("state") == "disconnected" and not asked_back:
+                # The run disconnected on purpose (remote-disconnect, a menu row): the
+                # comparison is owed once it is back, so the oracle asks for that. A
+                # replay of the oracle sends it again; it is not recorded twice.
+                # Whenever the project says so, not only at the first look: a
+                # disconnect asked for while the session was reconnecting takes
+                # effect once that attempt has ended (soak 7c931807f648: two seconds
+                # later, after this check had read "reconnecting", and the project
+                # then stayed disconnected for the whole wait).
+                asked_back = True
+                try:
+                    self.app.send_line("remote-reconnect", record=False)
+                except q.QaFailure:
+                    pass
+                deadline = self._wait_end(settle_seconds)
+            if self.settled(remote) or _past(deadline):
+                break
             time.sleep(0.5)
             remote = self._remote()
             owed = self.owed(remote)
@@ -2334,7 +2396,12 @@ class RemoteConvergence:
                 # Still moving: a wide tree takes minutes to fetch on a slow build,
                 # and what the deadline catches is a project that stopped.
                 least_owed = owed
-                deadline = time.monotonic() + settle_seconds
+                deadline = self._wait_end(settle_seconds)
+        if (remote.get("elsewhere") or not self.settled(remote)) and self._out_of_time():
+            # The job ends: the wait was cut short of its window (soak a4d46bd5fdb4
+            # waited the whole 450 s past the job's hard timeout, was killed, and
+            # the job had no result at all).
+            return []
         if remote.get("elsewhere"):
             self.outcomes["elsewhere"] += 1
             return [("remote", f"the remote project is not in front {settle_seconds:.0f} s after "
@@ -2363,7 +2430,7 @@ class RemoteConvergence:
             self.outcomes["blocked"] += 1
             return []
         agree_seconds = self.AGREE_SECONDS * q.SLOW_FACTOR
-        deadline = time.monotonic() + agree_seconds
+        deadline = self._wait_end(agree_seconds)
         fewest = None
         while True:
             host, mirror = remote_host.content_set(self.host_root, self.mirror)
@@ -2373,12 +2440,14 @@ class RemoteConvergence:
                 # parts of a few hundred files, and between two of them the project
                 # owes nothing (soak d72bb34fe05d: 11635 of 20000 were there).
                 fewest = len(diff)
-                deadline = time.monotonic() + agree_seconds
+                deadline = self._wait_end(agree_seconds)
             if not diff or _past(deadline):
                 break
             time.sleep(0.5)
         if not diff:
             self.outcomes[f"agreed:{len(host)}"] += 1
+            return []
+        if self._out_of_time():
             return []
         remote = self._remote()
         if remote.get("conflicts") or remote.get("heldDeletes") or remote.get("blocked") or \

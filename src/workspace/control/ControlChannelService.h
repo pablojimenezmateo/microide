@@ -38,6 +38,7 @@ struct ControlRemoteProjectInfo {
   std::int64_t files = 0;
   std::int64_t files_pending = 0;
   std::int64_t unsent_pushes = 0;
+  std::int64_t unsent_until_host_reads = 0;
   std::int64_t conflicts = 0;
   std::int64_t blocked = 0;
   std::int64_t held_deletes = 0;

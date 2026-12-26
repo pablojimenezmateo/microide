@@ -602,6 +602,16 @@ host notices when the link drops.
   against the last manifest: paths that joined are stat'ed and hashed, rows that
   left are dropped, every other row is kept as it is (no full re-stat, no cache
   rewrite). Soak d873c7f8f536 / cf7d5083ef32.
+  **And so is a repository inside the tree**: `git init`, a clone or a `git
+  worktree add` in a folder takes the folder's files out of the set (git lists a
+  nested repository as one row), and deleting its `.git` puts them back. The
+  watcher ignores what is inside any `.git`, but it reports the marker itself as
+  a change of structure, which relists: a `.git` file at once, a `.git` directory
+  when it holds a repository by git's own rule (`HEAD`, `objects/`, `refs/`), and
+  either when it goes. `git init` makes the directory before those, so a `.git`
+  directory that is not a repository yet gets one inotify watch on itself, dropped
+  the moment it is one (or is deleted): a repository costs no watch and no wake
+  for anything git does inside it later. Soak 4399652f0e70.
 - **A tree too large to mirror fails loudly, it does not truncate.** Every number
   in this document is this repository: 4,258 files, 26.4 MiB. `remote.max_file_bytes`
   caps a single file, and the primitives underneath already carry limits of their

@@ -119,6 +119,19 @@ bool ShouldSkipWatchedDirectory(std::string_view directory_native,
   return filter != nullptr && !filter->Includes(directory_native, platform::PathType::Directory);
 }
 
+constexpr std::string_view kGitMarkerName = ".git";
+
+bool IsNestedGitMarker(const std::filesystem::path& path, const std::filesystem::path& root) {
+  return path.filename() == kGitMarkerName && path.parent_path() != root;
+}
+
+bool HoldsARepository(const std::filesystem::path& git_directory) {
+  std::error_code error;
+  return std::filesystem::exists(std::filesystem::symlink_status(git_directory / "HEAD", error)) &&
+         std::filesystem::is_directory(git_directory / "objects", error) &&
+         std::filesystem::is_directory(git_directory / "refs", error);
+}
+
 bool TryBuildTrackedRelativePath(const std::filesystem::path& absolute_path,
                                  const std::filesystem::path& root,
                                  std::filesystem::path& relative_path) {
@@ -146,6 +159,7 @@ void WalkTrackedTree(const std::filesystem::path& walk_root,
                      project::ProjectTraversalFilter* filter,
                      const std::atomic<bool>* stop_requested,
                      const DirectoryVisitor& on_directory,
+                     const DirectoryVisitor& on_skipped_directory,
                      const TrackedFileVisitor& on_file) {
   bool files_wanted = true;
   (void) platform::WalkDirectoryTree(
@@ -158,6 +172,9 @@ void WalkTrackedTree(const std::filesystem::path& walk_root,
             return platform::WalkAction::Continue;
           }
           if (ShouldSkipWatchedDirectory(entry.path, filter)) {
+            if (on_skipped_directory) {
+              on_skipped_directory(entry.path);
+            }
             return platform::WalkAction::Prune;
           }
           if (on_directory) {
@@ -192,9 +209,10 @@ bool CollectTrackedCreations(const std::filesystem::path& walk_root,
                              std::size_t max_entries,
                              const std::atomic<bool>* stop_requested,
                              std::vector<IndexUpdateBatch::Change>* changes,
-                             const DirectoryVisitor& on_directory = {}) {
+                             const DirectoryVisitor& on_directory = {},
+                             const DirectoryVisitor& on_skipped_directory = {}) {
   bool truncated = false;
-  WalkTrackedTree(walk_root, index_root, filter, stop_requested, on_directory,
+  WalkTrackedTree(walk_root, index_root, filter, stop_requested, on_directory, on_skipped_directory,
                   [&](const std::filesystem::path& absolute, std::filesystem::path relative) {
                     if (changes->size() >= max_entries) {
                       truncated = true;
@@ -270,7 +288,7 @@ detail::FileIndexSnapshot BuildPollSnapshot(const std::filesystem::path& root,
           std::hash<std::string_view>{}(directory) * 0x9E3779B9ull + 0x632BE59Bull;
     };
   }
-  WalkTrackedTree(root, root, &filter, nullptr, sign_directory,
+  WalkTrackedTree(root, root, &filter, nullptr, sign_directory, {},
                   [&result](const std::filesystem::path& absolute, std::filesystem::path relative) {
                     const std::optional<FileMetadata> metadata = ReadFileMetadata(absolute);
                     result[std::move(relative)] = {
@@ -392,6 +410,8 @@ struct FileIndexWatcher::Impl {
   int control_pipe[2] = {-1, -1};
   std::map<int, std::filesystem::path> wd_to_path;
   std::set<int> rebound_watches;
+  std::map<int, std::filesystem::path> unborn_repositories;
+  std::set<std::filesystem::path> unborn_repositories_deleted;
   std::thread worker;
   std::thread setup_thread;
   std::atomic<bool> stop_native_setup{false};
@@ -447,6 +467,8 @@ struct FileIndexWatcher::Impl {
     inotify_fd = -1;
     util::PerformanceTrace::Scope scope("watch::StopNative::ClearWatchMap");
     wd_to_path.clear();
+    unborn_repositories.clear();
+    unborn_repositories_deleted.clear();
   }
 
   void StopPoll() {
@@ -461,7 +483,37 @@ struct FileIndexWatcher::Impl {
                                                  IN_MOVE_SELF | IN_MOVED_FROM | IN_MOVED_TO |
                                                  IN_CLOSE_WRITE | IN_ATTRIB;
 
+  static constexpr std::uint32_t kUnbornRepositoryMask =
+      IN_CREATE | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR;
+
   static constexpr std::size_t kMaxIndexWatchEntries = 100000;
+
+  bool FollowUntilItHoldsARepository(const std::filesystem::path& git_directory) {
+    if (HoldsARepository(git_directory)) {
+      return true;
+    }
+    const int wd = inotify_add_watch(inotify_fd, git_directory.c_str(), kUnbornRepositoryMask);
+    if (wd < 0) {
+      return false;
+    }
+    if (HoldsARepository(git_directory)) {
+      inotify_rm_watch(inotify_fd, wd);
+      return true;
+    }
+    unborn_repositories[wd] = git_directory;
+    return false;
+  }
+
+  bool StopFollowingUnbornRepository(const std::filesystem::path& git_directory) {
+    const auto unborn = std::ranges::find_if(
+        unborn_repositories, [&git_directory](const auto& watch) { return watch.second == git_directory; });
+    if (unborn == unborn_repositories.end()) {
+      return false;
+    }
+    inotify_rm_watch(inotify_fd, unborn->first);
+    unborn_repositories.erase(unborn);
+    return true;
+  }
 
   bool AddSingleWatch(const std::filesystem::path& dir,
                       project::ProjectTraversalFilter* filter, bool& out_added) {
@@ -514,10 +566,17 @@ struct FileIndexWatcher::Impl {
       wd_to_path[sub_wd] = std::move(subdir);
     };
 
+    const DirectoryVisitor follow_unborn_repository = [this](std::string_view skipped_text) {
+      const std::filesystem::path skipped = util::NormalizedPath(std::filesystem::path(skipped_text));
+      if (IsNestedGitMarker(skipped, root)) {
+        (void)FollowUntilItHoldsARepository(skipped);
+      }
+    };
+
     if (changes != nullptr) {
       const bool truncated = CollectTrackedCreations(dir, root, filter, entry_budget,
                                                      &stop_native_setup, changes,
-                                                     register_watch);
+                                                     register_watch, follow_unborn_repository);
       if (files_truncated != nullptr) {
         *files_truncated = truncated;
       }
@@ -526,7 +585,7 @@ struct FileIndexWatcher::Impl {
 
     std::vector<IndexUpdateBatch::Change> discarded;
     CollectTrackedCreations(dir, root, filter, 0, &stop_native_setup,
-                            &discarded, register_watch);
+                            &discarded, register_watch, follow_unborn_repository);
     return watches_ok;
   }
 
@@ -666,6 +725,10 @@ struct FileIndexWatcher::Impl {
       cycle.overflow_detected = true;
       return;
     }
+    if (const auto unborn = unborn_repositories.find(ev.wd); unborn != unborn_repositories.end()) {
+      HandleUnbornRepositoryEvent(ev, unborn->second, cycle);
+      return;
+    }
     const auto it = wd_to_path.find(ev.wd);
     if (it == wd_to_path.end()) {
       return;
@@ -685,8 +748,42 @@ struct FileIndexWatcher::Impl {
     }
   }
 
+  void HandleUnbornRepositoryEvent(const struct inotify_event& ev, std::filesystem::path git_directory,
+                                   DrainCycle& cycle) {
+    if ((ev.mask & (IN_IGNORED | IN_DELETE_SELF | IN_MOVE_SELF)) != 0) {
+      if ((ev.mask & IN_DELETE_SELF) != 0) {
+        unborn_repositories_deleted.insert(git_directory);
+      }
+      if ((ev.mask & IN_MOVE_SELF) != 0) {
+        inotify_rm_watch(inotify_fd, ev.wd);
+      }
+      unborn_repositories.erase(ev.wd);
+    } else if (HoldsARepository(git_directory)) {
+      inotify_rm_watch(inotify_fd, ev.wd);
+      unborn_repositories.erase(ev.wd);
+      cycle.structure_changed = true;
+    }
+  }
+
+  void HandleNestedGitMarkerEvent(const struct inotify_event& ev, const std::filesystem::path& marker,
+                                  DrainCycle& cycle) {
+    const bool deleted_unborn = unborn_repositories_deleted.erase(marker) != 0;
+    if ((ev.mask & (IN_DELETE | IN_MOVED_FROM)) != 0) {
+      const bool was_unborn = StopFollowingUnbornRepository(marker) || deleted_unborn;
+      cycle.structure_changed = cycle.structure_changed || !was_unborn;
+    } else if ((ev.mask & IN_ISDIR) == 0) {
+      cycle.structure_changed = true;
+    } else if ((ev.mask & (IN_CREATE | IN_MOVED_TO)) != 0) {
+      cycle.structure_changed = FollowUntilItHoldsARepository(marker) || cycle.structure_changed;
+    }
+  }
+
   void HandleEntryEvent(const struct inotify_event& ev, const std::filesystem::path& abs_path,
                         DrainCycle& cycle) {
+    if (IsNestedGitMarker(abs_path, root)) {
+      HandleNestedGitMarkerEvent(ev, abs_path, cycle);
+      return;
+    }
     const bool is_dir = (ev.mask & IN_ISDIR) != 0;
     if (!is_dir) {
       if (abs_path.filename() == project::kIgnoreFileName) {

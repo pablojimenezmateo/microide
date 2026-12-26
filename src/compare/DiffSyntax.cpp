@@ -44,10 +44,6 @@ std::size_t WordTokenEnd(std::string_view text, std::size_t column) {
   return column;
 }
 
-bool IsSpaceByte(unsigned char byte) {
-  return byte == ' ' || byte == '\t' || byte == '\r' || byte == '\f' || byte == '\v';
-}
-
 bool StartsWithAt(std::string_view line, std::size_t column, std::string_view prefix) {
   return !prefix.empty() && line.size() - column >= prefix.size() &&
          line.compare(column, prefix.size(), prefix) == 0;

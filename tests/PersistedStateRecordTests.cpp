@@ -1757,7 +1757,29 @@ void TestPersistedStateRetiredNotesSectionsTagIsIgnored() {
          "a session holding the old collapsed-section bits decodes and expands nothing");
 }
 
+void TestASessionBufferLineCostsNoMoreThanTheBudgetCountsForIt() {
+  const auto encoded_bytes = [](std::size_t lines) {
+    PersistedEditorTabState tab;
+    tab.kind = "editor";
+    tab.path = "/tmp/project/lines.txt";
+    tab.dirty_snapshot = true;
+    tab.buffer = microide::editor::DocumentSnapshot::FromText(std::string(lines - 1, '\n'), lines);
+    PersistedProjectSessionState session;
+    session.groups.push_back(PersistedEditorGroupState{.tabs = {tab}, .active_tab_index = 0});
+    std::vector<std::byte> record;
+    Expect(EncodeProjectSessionRecord(session, &record), "encode");
+    return record.size();
+  };
+  constexpr std::size_t kLines = 5000;
+  const std::size_t per_line = (encoded_bytes(kLines + 1) - encoded_bytes(1)) / kLines;
+  Expect(per_line > 0 && per_line <= microide::workspace::kSessionBufferLineRecordBytes,
+         "the session's budget for unsaved text counts at least what a line's record takes, so a budget that "
+         "fits is a record under the limit: a line costs " + std::to_string(per_line));
+}
+
 void RegisterPersistedStateRecordTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "PersistedStateRecord/ASessionBufferLineCostsNoMoreThanTheBudgetCountsForIt",
+          TestASessionBufferLineCostsNoMoreThanTheBudgetCountsForIt);
   AddTest(tests, "PersistedStateRecord/NotesExpandedFoldersAreUntrusted",
           TestPersistedStateNotesExpandedFoldersAreUntrusted);
   AddTest(tests, "PersistedStateRecord/RetiredNotesSectionsTagIsIgnored",

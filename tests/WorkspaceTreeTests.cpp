@@ -627,6 +627,54 @@ void TestWorkspaceWatchTheStartupListingAsksForARelist() {
          "before its directories were watched is in no event, only in a relist after they are");
 }
 
+void TestWorkspaceWatchARepositoryMadeInAFolderRelistsItsFilesOutOfTheContentSet() {
+  TemporaryDirectory temp;
+  const std::filesystem::path root = temp.path() / "repo";
+  WriteFile(root / "tracked.c", "t");
+  WriteFile(root / "sub/a.txt", "a");
+  WriteFile(root / "sub/b.txt", "b");
+  Expect(RunGitCommand(root, {"init", "-q"}) == 0 && RunGitCommand(root, {"add", "tracked.c"}) == 0,
+         "the served folder is a repository with an untracked folder");
+
+  WorkspaceTree tree(root);
+  std::mutex mutex;
+  int relists = 0;
+  server::WorkspaceWatch watch(root,
+                               server::WorkspaceWatch::Options{.quiet = std::chrono::milliseconds(10),
+                                                               .max_delay = std::chrono::milliseconds(50)},
+                               [&](WorkspaceTree::Changes changes) {
+                                 std::lock_guard lock(mutex);
+                                 relists += changes.full ? 1 : 0;
+                               });
+  const auto relisted = [&](int count) {
+    return WaitUntil(
+        [&] {
+          std::lock_guard lock(mutex);
+          return relists >= count;
+        },
+        std::chrono::seconds(10), std::chrono::milliseconds(10));
+  };
+  const auto listed = [&](std::string_view path) {
+    std::string error;
+    const std::optional<WorkspaceTree::Manifest> manifest = tree.UpdateManifest({.full = true}, &error);
+    Expect(manifest.has_value(), "the tree lists: " + error);
+    return manifest.has_value() && Find(*manifest, path) != nullptr;
+  };
+  Expect(relisted(1), "the watch's first listing");
+  Expect(listed("sub/a.txt") && listed("sub/b.txt"), "the untracked folder's files are content");
+
+  Expect(RunGitCommand(root / "sub", {"init", "-q"}) == 0, "git init in the folder");
+  Expect(relisted(2),
+         "a repository made in a folder of the served tree asks for a relist (soak 4399652f0e70: the watch said "
+         "nothing, and the host kept listing the folder's files for 19 s)");
+  Expect(!listed("sub/a.txt") && !listed("sub/b.txt") && listed("sub"),
+         "and the relist lists the folder as git does, one row for the nested repository");
+
+  std::filesystem::remove_all(root / "sub/.git");
+  Expect(relisted(3), "the repository deleted asks for a relist too");
+  Expect(listed("sub/a.txt") && listed("sub/b.txt"), "and its files are content again");
+}
+
 void TestWorkspaceWatchAGitignoreEditAsksForARelist() {
   TemporaryDirectory temp;
   const std::filesystem::path root = temp.path() / "repo";
@@ -735,6 +783,8 @@ void RegisterWorkspaceTreeTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceTree/WatchPollsWhileOtherFilesKeepChanging",
           TestWorkspaceWatchPollsWhileOtherFilesKeepChanging);
   AddTest(tests, "WorkspaceTree/ListsAgainAfterAFailedUpdate", TestWorkspaceTreeListsAgainAfterAFailedUpdate);
+  AddTest(tests, "WorkspaceWatch/ARepositoryMadeInAFolderRelistsItsFilesOutOfTheContentSet",
+          TestWorkspaceWatchARepositoryMadeInAFolderRelistsItsFilesOutOfTheContentSet);
   AddTest(tests, "WorkspaceWatch/ReportsTrackedFilesItsFilterIgnores",
           TestWorkspaceWatchReportsTrackedFilesItsFilterIgnores);
 }

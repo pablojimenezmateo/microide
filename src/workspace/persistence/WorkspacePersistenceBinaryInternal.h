@@ -507,8 +507,6 @@ bool ReadStringRecord(EnumTag expected_tag,
   return true;
 }
 
-inline constexpr std::size_t kMaxSessionBufferLines = 4'000'000;
-inline constexpr std::size_t kMaxSessionBufferBytes = 64u * 1024 * 1024;
 inline constexpr std::size_t kMaxSessionMergeHunkChoices = 200'000;
 inline constexpr std::size_t kMaxSessionTabsPerGroup = 4096;
 inline constexpr std::uint32_t kMaxSessionUntitledNumber = 1'000'000;

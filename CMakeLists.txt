@@ -519,6 +519,7 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/remote/MirrorPullSchedule.cpp
   src/project/remote/RecentlyDeleted.cpp
   src/project/remote/MirrorSyncEngine.cpp
+  src/project/remote/MirrorSyncTrace.cpp
   src/project/remote/MirrorRoutingWriteGate.cpp
   src/project/remote/MirrorWriteGate.cpp
   src/project/remote/RemoteManifest.cpp
@@ -931,6 +932,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/WorkspacePluginAssetMonitor.cpp
   src/workspace/WorkspacePluginRuntime.cpp
   src/workspace/persistence/WorkspacePersistenceCoordinatorConfig.cpp
+  src/workspace/persistence/SessionTextBudget.cpp
   src/workspace/persistence/WorkspacePersistenceCoordinatorSession.cpp
   src/workspace/persistence/WorkspacePersistenceCoordinatorSessionRestore.cpp
   src/workspace/persistence/WorkspacePersistenceCoordinatorDebug.cpp

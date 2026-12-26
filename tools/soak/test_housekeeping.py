@@ -284,6 +284,8 @@ class BinaryPruneTests(unittest.TestCase):
         env = popen.call_args.kwargs["env"]
         self.assertEqual((env["PYTHONUNBUFFERED"], env["PYTHONFAULTHANDLER"]), ("1", "1"),
                          "driver.log keeps what was printed before a kill, and the abort's stack")
+        self.assertEqual(env["MQA_JOB_TIMEOUT_S"], str(job_type.timeout),
+                         "the driver is told when its job is killed, and ends its last oracles before")
         current = {"default": {"sha": "c" * 40, "binary": str(soak.SOAK / "bin" / "default" / "cccccccccccc" / "microide")}}
         soak.prune_binaries(current)
         self.assertTrue(used.exists(), "a job is running it")

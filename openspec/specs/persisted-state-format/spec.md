@@ -66,6 +66,18 @@ A record larger than the reader accepts SHALL NOT be written: the file already s
 - **WHEN** the encoded session is larger than the reader's limit
 - **THEN** the write SHALL fail before it touches the stored session, and the user SHALL be told that unsaved edits are not protected against a crash
 
+### Requirement: A session's unsaved text has one budget
+
+The unsaved texts a session carries SHALL fit one budget, three quarters of the reader's record limit, counted as each text's bytes plus the record overhead of its lines, so that no number of unsaved buffers makes the session a record the writer refuses. A text over the reader's limits for one buffer (64 MB, 4,000,000 lines) SHALL be left out. Of the others the save SHALL keep the smallest first and leave out those that no longer fit; a buffer shown by several tabs counts once. A record whose text is left out SHALL be written as a record of a saved file. The user SHALL be told, in one notification that names the tabs, which texts are left out, again when that set changes, and the notification SHALL end when every text is kept. A quit SHALL ask about unsaved text while any is left out.
+
+#### Scenario: More unsaved text than the session holds
+- **WHEN** several unsaved buffers each fit the limit for one buffer and together exceed the session's budget
+- **THEN** the session SHALL be written with the smaller texts, the largest SHALL be left out and named to the user, and the write SHALL NOT fail
+
+#### Scenario: The text is saved
+- **WHEN** a left-out text is saved to its file
+- **THEN** the notification SHALL be dismissed
+
 ### Requirement: Every unsaved file buffer is staged in the session
 
 A project session SHALL carry the unsaved text of every loaded file buffer, whichever kind of tab holds it: an editor tab's record, and a compare tab's record for its editable side. The crash-safety flush SHALL arm for an edit to any such buffer.
@@ -81,6 +93,10 @@ A project session SHALL carry the unsaved text of every loaded file buffer, whic
 #### Scenario: One file in a diff and in an editor tab
 - **WHEN** the session holds the same unsaved file in an editor record and in a compare record
 - **THEN** the restore SHALL give both tabs one shared buffer
+
+#### Scenario: One buffer in several records
+- **WHEN** several editor or compare records of a session name the same unsaved buffer (the same path, or the same untitled number)
+- **THEN** every such record SHALL be marked as an unsaved snapshot, only the first in record order SHALL carry the buffer lines, and the restore SHALL give all of them the buffer the first one carries
 
 ### Requirement: Unsaved text comes back whether or not the session is restored
 
