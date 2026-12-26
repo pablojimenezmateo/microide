@@ -305,25 +305,6 @@ same id is one switch.
 
 To fix it, keep the choice per adapter type, in the panel and in the persisted record.
 
-### TD-2026-12-26-484 — a repository made inside a folder of a remote project is not noticed by the host's watch.
-
-Soak 4399652f0e70. `git init` (or a clone) in an untracked folder of a served project
-takes the folder's files out of the content set: `git ls-files --others` reports a nested
-repository as one row and does not descend it. The server did not relist: the watch's
-filter ignores `.git/` at every depth (`IgnoreMatcher`'s built-in rules), so
-`FileIndexWatcher` reports nothing when `<folder>/.git` appears, and
-`WorkspaceTree::UpdateManifestLocked` relists only for a `.gitignore`, the root's own
-`.git/` or a moved root repository. The folder's 20 files stayed in the manifest and in
-the mirror for 19 s, until a `git status` moved the root's index and that relisted. The
-same holds when the nested repository is deleted (its files are content again).
-
-A fix has two halves. The watch has to report that a nested git directory became valid or
-went away: `git init` makes `.git`, then `refs`, `HEAD` and `objects` last, and nothing
-inside an ignored directory is watched, so reporting the `mkdir` of `.git` alone relists
-before git calls the folder a repository whenever init is slower than the watch's quiet
-period. And `UpdateManifestLocked` has to relist the members for such a change, unless the
-folder is a gitlink it already follows (`unpopulated_gitlinks_`, `submodule_roots_`).
-
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and

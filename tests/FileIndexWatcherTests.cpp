@@ -524,6 +524,118 @@ void TestFileIndexWatcherIgnoresGitMetadataUpdates() {
   watcher.Unwatch();
 }
 
+struct StructureBatches {
+  std::mutex mutex;
+  std::condition_variable cv;
+  bool initial = false;
+  int structure_changes = 0;
+  std::set<std::string> files;
+
+  void Follow(FileIndexWatcher& watcher) {
+    watcher.SetCallback([this](IndexUpdateBatch batch) {
+      std::lock_guard lock(mutex);
+      initial = initial || batch.is_initial;
+      structure_changes += !batch.is_initial && batch.tree_structure_changed ? 1 : 0;
+      for (const auto& change : batch.changes) {
+        if (change.kind == IndexUpdateBatch::Kind::CreatedOrModified) {
+          files.insert(change.entry.relative_path.generic_string());
+        }
+      }
+      cv.notify_all();
+    });
+  }
+
+  bool SeesFile(const std::string& path) {
+    return WaitFor(mutex, cv, [&] { return files.contains(path); }, std::chrono::milliseconds(5000));
+  }
+
+  bool SeesStructureChanges(int count) {
+    return WaitFor(mutex, cv, [&] { return structure_changes >= count; }, std::chrono::milliseconds(5000));
+  }
+
+  int StructureChanges() {
+    std::lock_guard lock(mutex);
+    return structure_changes;
+  }
+};
+
+void MakeGitDirectoryARepository(const std::filesystem::path& git_directory) {
+  std::filesystem::create_directories(git_directory / "refs");
+  std::filesystem::create_directories(git_directory / "objects");
+  WriteFile(git_directory / "HEAD.lock", "ref: refs/heads/main\n");
+  std::filesystem::rename(git_directory / "HEAD.lock", git_directory / "HEAD");
+}
+
+void TestFileIndexWatcherReportsANestedRepositoryWhenItBecomesOneAndWhenItGoes() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "nested_repository";
+  WriteFile(root / "sub/a.txt", "a\n");
+  WriteFile(root / "tree/b.txt", "b\n");
+
+  StructureBatches seen;
+  FileIndexWatcher watcher;
+  seen.Follow(watcher);
+  Expect(watcher.Watch(root), "watches");
+  Expect(WaitFor(seen.mutex, seen.cv, [&] { return seen.initial; }, std::chrono::milliseconds(5000)),
+         "the initial batch");
+  if (!watcher.IsNative()) {
+    return;
+  }
+
+  std::filesystem::create_directories(root / "sub/.git");
+  WriteFile(root / "sub/after-mkdir.txt", "m\n");
+  Expect(seen.SeesFile("sub/after-mkdir.txt"), "the watcher read past the mkdir of sub/.git");
+  Expect(seen.StructureChanges() == 0,
+         "a .git directory that holds no repository yet changes no membership: git init makes the directory "
+         "first, and a relist then would still find the folder's files content");
+
+  MakeGitDirectoryARepository(root / "sub/.git");
+  Expect(seen.SeesStructureChanges(1),
+         "the folder became a repository (HEAD, objects and refs are there): its files left the content set, "
+         "and that is a change of structure (soak 4399652f0e70: nothing was reported, and the files stayed "
+         "listed for 19 s)");
+
+  WriteFile(root / "sub/.git/index", "i\n");
+  std::filesystem::create_directories(root / "sub/.git/objects/ab");
+  WriteFile(root / "sub/after-born.txt", "m\n");
+  Expect(seen.SeesFile("sub/after-born.txt"), "the watcher read past the writes inside the repository");
+  Expect(seen.StructureChanges() == 1, "what happens inside a repository's .git stays unwatched and unreported");
+
+  std::filesystem::remove_all(root / "sub/.git");
+  Expect(seen.SeesStructureChanges(2), "the repository went, and its folder's files are content again");
+
+  WriteFile(root / "tree/.git", "gitdir: ../sub/.git/worktrees/tree\n");
+  Expect(seen.SeesStructureChanges(3),
+         "a .git file (a worktree's, a submodule's) makes its folder a repository at once");
+  watcher.Unwatch();
+}
+
+void TestFileIndexWatcherFollowsARepositoryThatWasUnbornWhenTheWatchStarted() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "unborn_at_start";
+  WriteFile(root / "sub/a.txt", "a\n");
+  std::filesystem::create_directories(root / "sub/.git");
+  std::filesystem::create_directories(root / "moved/.git");
+
+  StructureBatches seen;
+  FileIndexWatcher watcher;
+  seen.Follow(watcher);
+  Expect(watcher.Watch(root), "watches");
+  Expect(WaitFor(seen.mutex, seen.cv, [&] { return seen.initial; }, std::chrono::milliseconds(5000)),
+         "the initial batch");
+  if (!watcher.IsNative()) {
+    return;
+  }
+  MakeGitDirectoryARepository(root / "sub/.git");
+  Expect(seen.SeesStructureChanges(1), "a .git directory found unborn by the first walk is followed until it is one");
+
+  std::filesystem::remove_all(root / "moved/.git");
+  WriteFile(root / "moved/after.txt", "m\n");
+  Expect(seen.SeesFile("moved/after.txt"), "the watcher read past the removal");
+  Expect(seen.StructureChanges() == 1, "a .git directory that never held a repository goes without a relist");
+  watcher.Unwatch();
+}
+
 void TestFileIndexWatcherDetectsDeletedFile() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "watch_delete";
@@ -1049,6 +1161,10 @@ void RegisterFileIndexWatcherTests(std::vector<TestCase>& tests) {
           TestFileIndexWatcherASymlinkLoopDoesNotRelabelTheRoot);
   AddTest(tests, "FileIndexWatcher/ReportsADanglingLinkMadeInAWatchedDirectory",
           TestFileIndexWatcherReportsADanglingLinkMadeInAWatchedDirectory);
+  AddTest(tests, "FileIndexWatcher/ReportsANestedRepositoryWhenItBecomesOneAndWhenItGoes",
+          TestFileIndexWatcherReportsANestedRepositoryWhenItBecomesOneAndWhenItGoes);
+  AddTest(tests, "FileIndexWatcher/FollowsARepositoryThatWasUnbornWhenTheWatchStarted",
+          TestFileIndexWatcherFollowsARepositoryThatWasUnbornWhenTheWatchStarted);
   AddTest(tests, "FileIndexWatcher/HonorsUserExcludeGlobs",
           TestFileIndexWatcherHonorsUserExcludeGlobs);
   AddTest(tests, "FileIndexWatcher/InitialBatchRespectsEntryBudget",

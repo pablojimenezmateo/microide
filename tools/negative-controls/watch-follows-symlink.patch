@@ -1,8 +1,8 @@
 diff --git a/src/platform/FileIndexWatcher.cpp b/src/platform/FileIndexWatcher.cpp
-index 184691584..8c31f817d 100644
+index 4cb78a8f3..6ed996243 100644
 --- a/src/platform/FileIndexWatcher.cpp
 +++ b/src/platform/FileIndexWatcher.cpp
-@@ -154,9 +154,6 @@ void WalkTrackedTree(const std::filesystem::path& walk_root,
+@@ -168,9 +168,6 @@ void WalkTrackedTree(const std::filesystem::path& walk_root,
            return platform::WalkAction::Stop;
          }
          if (entry.type == platform::PathType::Directory) {
@@ -10,5 +10,5 @@ index 184691584..8c31f817d 100644
 -            return platform::WalkAction::Continue;
 -          }
            if (ShouldSkipWatchedDirectory(entry.path, filter)) {
-             return platform::WalkAction::Prune;
-           }
+             if (on_skipped_directory) {
+               on_skipped_directory(entry.path);
