@@ -82,6 +82,10 @@ A project session SHALL carry the unsaved text of every loaded file buffer, whic
 - **WHEN** the session holds the same unsaved file in an editor record and in a compare record
 - **THEN** the restore SHALL give both tabs one shared buffer
 
+#### Scenario: One buffer in several records
+- **WHEN** several editor or compare records of a session name the same unsaved buffer (the same path, or the same untitled number)
+- **THEN** every such record SHALL be marked as an unsaved snapshot, only the first in record order SHALL carry the buffer lines, and the restore SHALL give all of them the buffer the first one carries
+
 ### Requirement: Unsaved text comes back whether or not the session is restored
 
 `session.restore_on_launch` SHALL decide only whether a launch reopens the last run's projects, tabs and layout. With it off, a launch SHALL still restore the session of every project of the last run that holds unsaved text, and of the window with no project when that holds unsaved text; a project opened without restoring its session SHALL still restore it when it holds unsaved text, and SHALL apply its stored project settings. Safe mode restores nothing, and SHALL NOT write a record it did not read: the workspace session, the session of the window with no project, and the settings, session and debug state of a project it opened without restoring. A project whose session the user restores during a safe-mode run is saved as in any other run. A quit that would lose unsaved text because its project's session is not written SHALL ask first.

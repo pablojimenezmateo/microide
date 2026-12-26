@@ -2841,6 +2841,67 @@ void TestWorkspaceShellRestoreSessionRejoinsTheSplitPanesOfAnUntitledBuffer() {
          "both panes come back on ONE buffer, as they were before the kill");
 }
 
+void TestWorkspaceShellSessionStoresTheUnsavedTextOfASplitBufferOnce() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path source = root / "notes.txt";
+  WriteFile(source, "saved\n");
+  const std::filesystem::path xdg_state_home = temp_dir.path() / "xdg-state-home";
+  const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
+  std::filesystem::create_directories(temp_dir.path() / "home");
+  ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  {
+    WorkspaceShell shell;
+    WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+    WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+    WorkspaceShellTestAccess::OpenFile(shell, source);
+    WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
+    Expect(WorkspaceShellTestAccess::HandleTextInput(shell, "unsaved "), "an unsaved edit");
+    Expect(WorkspaceShellTestAccess::SplitEditorGroup(
+               shell, microide::workspace::EditorSplitOrientation::Vertical),
+           "a second pane on the same buffer");
+    Expect(WorkspaceShellTestAccess::SplitEditorGroup(
+               shell, microide::workspace::EditorSplitOrientation::Vertical),
+           "and a third");
+    WorkspaceShellTestAccess::FlushSessionStateForCrashSafety(shell);
+  }
+  {
+    microide::workspace::PersistenceService persistence;
+    microide::workspace::PersistedProjectSessionState session;
+    Expect(persistence.LoadProjectSession(microide::workspace::ProjectStateDirectory(root) / "session", &session) &&
+               session.groups.size() == 3,
+           "the session holds the three panes");
+    std::size_t records_with_unsaved_text = 0;
+    std::size_t records_of_the_unsaved_buffer = 0;
+    for (const auto& group : session.groups) {
+      for (const auto& tab : group.tabs) {
+        records_of_the_unsaved_buffer += tab.dirty_snapshot ? 1 : 0;
+        records_with_unsaved_text += tab.buffer.empty() ? 0 : 1;
+      }
+    }
+    Expect(records_of_the_unsaved_buffer == 3, "every pane's record says its buffer is unsaved");
+    Expect(records_with_unsaved_text == 1,
+           "the unsaved text is stored once, not once per pane that shows it (soak 81f89cebe325: three panes on "
+           "two 50 MB buffers were a session over the record limit, and no unsaved text was kept at all), got " +
+               std::to_string(records_with_unsaved_text) + " copies");
+  }
+  WorkspaceShell restored;
+  WorkspaceShellTestAccess::SetProjectRoot(restored, root);
+  WorkspaceShellTestAccess::SetWindowSize(restored, 1280, 720);
+  Expect(WorkspaceShellTestAccess::RestoreSessionState(restored), "restore succeeds");
+  WorkspaceShellTestAccess::ActivateCurrentTabAfterStateLoad(restored);
+  WorkspaceShellTestAccess::FocusEditorGroup(restored, 0);
+  const auto& first = WorkspaceShellTestAccess::ActiveEditor(restored);
+  for (std::size_t pane = 0; pane < 3; ++pane) {
+    WorkspaceShellTestAccess::FocusEditorGroup(restored, pane);
+    const auto& shown = WorkspaceShellTestAccess::ActiveEditor(restored);
+    Expect(shown.dirty() && shown.lines().LineView(0) == "unsaved saved" && shown.SharesDocumentWith(first),
+           "pane " + std::to_string(pane) + " comes back on the one unsaved buffer, got " +
+               std::string(shown.lines().LineView(0)));
+  }
+}
+
 void TestWorkspaceShellAFileOpenedThroughALinkJoinsTheBufferItsTargetHolds() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "repo";
@@ -5721,6 +5782,8 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellRestoreSessionKeepsUnsavedEditsMadeOnlyInADiff);
   AddTest(tests, "WorkspaceShell/RestoreSessionKeepsUnsavedEditsMadeInAFileCompare",
           TestWorkspaceShellRestoreSessionKeepsUnsavedEditsMadeInAFileCompare);
+  AddTest(tests, "WorkspaceShell/SessionStoresTheUnsavedTextOfASplitBufferOnce",
+          TestWorkspaceShellSessionStoresTheUnsavedTextOfASplitBufferOnce);
   AddTest(tests, "WorkspaceShell/RestoreSessionKeepsADiffsUnsavedTextWhenTheDiffIsGone",
           TestWorkspaceShellRestoreSessionKeepsADiffsUnsavedTextWhenTheDiffIsGone);
   AddTest(tests, "WorkspaceShell/ADiffsUnsavedTextWithNoProjectComesBackAfterACrash",

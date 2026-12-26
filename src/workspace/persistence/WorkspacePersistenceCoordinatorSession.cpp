@@ -155,6 +155,34 @@ PersistedProjectSessionState SessionLayoutOf(const ProjectWorkspaceState& state)
 
 }
 
+namespace {
+
+bool RestoresThroughTheSharedDirtyView(const PersistedEditorTabState& tab) {
+  return tab.dirty_snapshot && (tab.kind == "editor" || tab.kind == "compare") &&
+         (!tab.path.empty() || tab.untitled_number != 0);
+}
+
+void StoreEachUnsavedBufferOnce(PersistedProjectSessionState& session) {
+  std::vector<const PersistedEditorTabState*> holders;
+  for (PersistedEditorGroupState& group : session.groups) {
+    for (PersistedEditorTabState& tab : group.tabs) {
+      if (!RestoresThroughTheSharedDirtyView(tab)) {
+        continue;
+      }
+      const bool held = std::ranges::any_of(holders, [&tab](const PersistedEditorTabState* holder) {
+        return holder->path == tab.path && holder->untitled_number == tab.untitled_number;
+      });
+      if (held) {
+        tab.buffer = {};
+      } else {
+        holders.push_back(&tab);
+      }
+    }
+  }
+}
+
+}
+
 void PersistenceCoordinator::SaveSessionState() {
   operations_.sync_active_editor_tab();
 
@@ -296,6 +324,7 @@ void PersistenceCoordinator::SaveSessionState() {
     persisted_session.closed_editors.push_back(std::move(persisted_closed));
   }
 
+  StoreEachUnsavedBufferOnce(persisted_session);
   util::InvokeIfSet(operations_.session_saved, persisted_session);
   operations_.persistence_service->SaveProjectSession(session_path, std::move(persisted_session));
   state.host_terminals_unrecorded = false;
