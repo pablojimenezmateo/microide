@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -56,6 +57,7 @@ import dev.pjimenez.microide.ui.theme.LocalPalette
 import dev.pjimenez.microide.ui.theme.MarkSize
 import dev.pjimenez.microide.ui.theme.Palette
 import dev.pjimenez.microide.ui.theme.Tone
+import dev.pjimenez.microide.ui.theme.TouchHeight
 import dev.pjimenez.microide.ui.theme.Type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -126,11 +128,15 @@ private fun Marker(block: NoteBlock, onToggle: (NoteBlock) -> Unit, content: @Co
         }
         BlockMarker.TaskOpen, BlockMarker.TaskDone -> {
             val isDone = block.marker == BlockMarker.TaskDone
+            val line = with(LocalDensity.current) { Type.Body.lineHeight.toDp() }
             Row(
-                Modifier.fillMaxWidth().toggleable(isDone, role = Role.Checkbox) { onToggle(block) }.padding(vertical = GapM),
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = TouchHeight)
+                    .toggleable(isDone, role = Role.Checkbox) { onToggle(block) }
+                    .padding(vertical = (TouchHeight - line) / 2),
                 horizontalArrangement = Arrangement.spacedBy(GapM),
             ) {
-                val line = with(LocalDensity.current) { Type.Body.lineHeight.toDp() }
                 Box(Modifier.padding(top = (line - MarkSize) / 2).size(MarkSize).border(Hairline, palette.textMuted).padding(GapS)) {
                     if (isDone) {
                         Box(Modifier.fillMaxSize().background(palette.accent))

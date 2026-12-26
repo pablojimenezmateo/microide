@@ -6,7 +6,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ControlsAreTouchTargetsTest {
-    private val controls = File("src/main/kotlin/dev/pjimenez/microide/ui/theme/Controls.kt").readText()
+    private val ui = File("src/main/kotlin/dev/pjimenez/microide/ui")
+    private val controls = File(ui, "theme/Controls.kt").readText()
+    private val sources = ui.walkTopDown().filter { it.extension == "kt" }.toList()
     private val tapped = Regex("""\.(clickable|toggleable|selectable)\s*\(""")
     private val tall = Regex("""\.heightIn\s*\(\s*min\s*=\s*TouchHeight\s*\)""")
 
@@ -34,7 +36,13 @@ class ControlsAreTouchTargetsTest {
     }
 
     @Test
-    fun everyTappedControlIsAtLeastATouchHigh() {
-        assertEquals("a control that is tapped declares heightIn(min = TouchHeight)", emptyList<String>(), shortTargets(controls))
+    fun theSourcesAreFound() {
+        assertTrue("the app's screens are where this test looks", sources.size >= 20)
+    }
+
+    @Test
+    fun everythingTappedIsAtLeastATouchHigh() {
+        val found = sources.flatMap { file -> shortTargets(file.readText()).map { "${file.relativeTo(ui)}: $it" } }
+        assertEquals("what is tapped declares heightIn(min = TouchHeight), or is a control of ui/theme that does", emptyList<String>(), found)
     }
 }

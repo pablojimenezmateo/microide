@@ -109,8 +109,9 @@ radio buttons and text fields are not used.
 - A mark is a drawn glyph, never a typed character: draw it on a `Canvas` of
   `GlyphSize` with `GlyphStroke`, as the key row draws its arrows and its keyboard.
   The "…" of a label is text.
-- A touch target is at least `TouchHeight` high: every control that is tapped
-  declares `heightIn(min = TouchHeight)`.
+- A touch target is at least `TouchHeight` high: whatever is tapped declares
+  `heightIn(min = TouchHeight)`, in `Controls.kt` or on a screen (a note's task
+  row).
 
 ## Open points
 
@@ -143,7 +144,7 @@ Unit tests in `android/app/src/test/kotlin/dev/pjimenez/microide/`, run by
   and no run of a note brings a font.
 - `QuestionsAreAskedByOneControlTest`: no source outside `ui/theme` gives a Keep
   answer of its own; a question is `Question` or `AskFirst`.
-- `ControlsAreTouchTargetsTest`: every control of `Controls.kt` that is clicked,
-  toggled or selected declares the `TouchHeight` minimum.
+- `ControlsAreTouchTargetsTest`: whatever a `ui` source makes clicked, toggled or
+  selected declares the `TouchHeight` minimum.
 - `MarksAreDrawnNotTypedTest`: none of the desktop's mark characters
   (`CheckMarksAreDrawnNotTyped`) stands in a source of the `ui` package.
