@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.text.style.TextIndent
@@ -60,7 +61,10 @@ val GapS = 4.dp
 val GapM = 8.dp
 val GapL = 16.dp
 val AccentBar = 2.dp
-private val Hairline = 1.dp
+val Hairline = 1.dp
+val MarkSize = 18.dp
+val GlyphSize = DpSize(22.dp, 16.dp)
+val GlyphStroke = 1.5.dp
 
 @Composable
 private fun pressed(source: MutableInteractionSource): Boolean = source.collectIsPressedAsState().value

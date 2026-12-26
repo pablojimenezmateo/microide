@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -43,15 +44,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.dp
 import dev.pjimenez.microide.bridge.BlockKind
 import dev.pjimenez.microide.bridge.BlockMarker
 import dev.pjimenez.microide.bridge.NoteBlock
 import dev.pjimenez.microide.bridge.NoteRun
 import dev.pjimenez.microide.ui.theme.GapL
 import dev.pjimenez.microide.ui.theme.GapM
+import dev.pjimenez.microide.ui.theme.GapS
+import dev.pjimenez.microide.ui.theme.Hairline
 import dev.pjimenez.microide.ui.theme.Line
 import dev.pjimenez.microide.ui.theme.LocalPalette
+import dev.pjimenez.microide.ui.theme.MarkSize
 import dev.pjimenez.microide.ui.theme.Palette
 import dev.pjimenez.microide.ui.theme.Tone
 import dev.pjimenez.microide.ui.theme.Type
@@ -117,7 +120,7 @@ fun NoteBlocks(blocks: List<NoteBlock>, onToggle: (NoteBlock) -> Unit) {
 private fun Marker(block: NoteBlock, onToggle: (NoteBlock) -> Unit, content: @Composable () -> Unit) {
     val palette = LocalPalette.current
     when (block.marker) {
-        BlockMarker.None -> Column(Modifier.padding(start = if (block.indent > 0) GapL else 0.dp)) { content() }
+        BlockMarker.None -> Column(if (block.indent > 0) Modifier.padding(start = GapL) else Modifier) { content() }
         BlockMarker.Bullet, BlockMarker.Ordered -> Row(horizontalArrangement = Arrangement.spacedBy(GapM)) {
             Text(if (block.marker == BlockMarker.Bullet) "•" else "${block.ordinal}.", color = palette.textMuted)
             content()
@@ -128,7 +131,8 @@ private fun Marker(block: NoteBlock, onToggle: (NoteBlock) -> Unit, content: @Co
                 Modifier.fillMaxWidth().toggleable(isDone, role = Role.Checkbox) { onToggle(block) }.padding(vertical = GapM),
                 horizontalArrangement = Arrangement.spacedBy(GapM),
             ) {
-                Box(Modifier.padding(top = 3.dp).size(18.dp).border(1.dp, palette.textMuted).padding(4.dp)) {
+                val line = with(LocalDensity.current) { Type.Body.lineHeight.toDp() }
+                Box(Modifier.padding(top = (line - MarkSize) / 2).size(MarkSize).border(Hairline, palette.textMuted).padding(GapS)) {
                     if (isDone) {
                         Box(Modifier.fillMaxSize().background(palette.accent))
                     }
@@ -165,7 +169,7 @@ private fun Block(block: NoteBlock) {
             softWrap = false,
             style = Type.Caption,
         )
-        BlockKind.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(palette.border))
+        BlockKind.Rule -> Box(Modifier.fillMaxWidth().height(Hairline).background(palette.border))
         BlockKind.Table -> Table(block)
         BlockKind.Image -> Picture(block)
     }
@@ -174,7 +178,7 @@ private fun Block(block: NoteBlock) {
 @Composable
 private fun Table(block: NoteBlock) {
     val palette = LocalPalette.current
-    Column(Modifier.border(1.dp, palette.border)) {
+    Column(Modifier.border(Hairline, palette.border)) {
         block.lines.chunked(block.aligns.size.coerceAtLeast(1)).forEachIndexed { at, cells ->
             Row(Modifier.fillMaxWidth()) {
                 cells.forEachIndexed { column, cell ->
