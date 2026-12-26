@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <source_location>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,7 +35,8 @@ class ReviewSessionCoordinator {
     std::function<void(std::vector<std::size_t>)> request_close_tabs;
     std::function<bool(std::size_t)> tab_is_dirty;
     std::function<void(std::size_t)> activate_tab;
-    std::function<void(std::function<void(const util::CancellationToken&)> gather, std::function<void()> apply)>
+    std::function<void(std::function<void(const util::CancellationToken&)> gather, std::function<void()> apply,
+                       std::source_location begun_at)>
         run_off_shell_thread;
     std::function<void(ReviewOpenOutcome)> report_outcome;
   };
@@ -63,7 +65,8 @@ class ReviewSessionCoordinator {
                        const std::function<std::optional<std::filesystem::path>(const TabEntry&)>& scoped_path_of);
 
   ReviewOpenOutcome Dispatch(std::function<void(const util::CancellationToken&)> gather,
-                             std::function<ReviewOpenOutcome(ReviewSessionCoordinator&)> apply);
+                             std::function<ReviewOpenOutcome(ReviewSessionCoordinator&)> apply,
+                             std::source_location begun_at = std::source_location::current());
 
   ProjectWorkspaceState& state_;
   CompareMergeService compare_merge_;

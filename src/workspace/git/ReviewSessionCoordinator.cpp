@@ -185,7 +185,7 @@ ReviewOpenOutcome ReviewSessionCoordinator::RunReviewSession(
 
 ReviewOpenOutcome ReviewSessionCoordinator::Dispatch(
     std::function<void(const util::CancellationToken&)> gather,
-    std::function<ReviewOpenOutcome(ReviewSessionCoordinator&)> apply) {
+    std::function<ReviewOpenOutcome(ReviewSessionCoordinator&)> apply, std::source_location begun_at) {
   if (!operations_.run_off_shell_thread) {
     gather(util::CancellationToken{});
     return apply(*this);
@@ -197,7 +197,8 @@ ReviewOpenOutcome ReviewSessionCoordinator::Dispatch(
         ReviewSessionCoordinator coordinator(*state, compare_merge, operations);
         ReviewOpenOutcome outcome = apply(coordinator);
         util::InvokeIfSet(operations.report_outcome, std::move(outcome));
-      });
+      },
+      begun_at);
   return ReviewOpenOutcome{.ok = true, .message = {}, .pending = true};
 }
 

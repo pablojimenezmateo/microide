@@ -860,7 +860,8 @@ bool WorkspaceActionContext::OpenWorktreePick() {
         (void)services_.quick_pick.DeliverItems(
             QuickPickKind::RunCommand,
             BuildWorktreePickItems(*worktrees, current_root, open_command, target_prefix));
-      });
+      },
+      std::source_location::current());
   return true;
 }
 
@@ -886,7 +887,8 @@ bool WorkspaceActionContext::OpenCommitPick() {
         }
         (void)services_.quick_pick.DeliverItems(
             QuickPickKind::RunCommand, BuildCommitPickItems(*commits));
-      });
+      },
+      std::source_location::current());
   return true;
 }
 

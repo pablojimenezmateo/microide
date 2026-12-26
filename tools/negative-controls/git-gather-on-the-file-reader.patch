@@ -1,26 +1,27 @@
+diff --git a/src/workspace/actions/WorkspaceActionServicesContextFactory.cpp b/src/workspace/actions/WorkspaceActionServicesContextFactory.cpp
+index 9b02464e2..7150f6f70 100644
 --- a/src/workspace/actions/WorkspaceActionServicesContextFactory.cpp
 +++ b/src/workspace/actions/WorkspaceActionServicesContextFactory.cpp
-@@ -287,11 +287,18 @@
+@@ -348,9 +348,19 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
    const auto run_off_shell_thread = [this](project::BackgroundGatherService::Gather gather,
-                                            std::function<void()> apply) {
+                                            std::function<void()> apply, std::source_location begun_at) {
      const std::filesystem::path root = context_.current_project_state.root;
--    file_io_.gathers.Begin(root, std::move(gather), [this, root, apply = std::move(apply)]() {
--      if (context_.current_project_state.root == root) {
--        apply();
--        EndModalOverlayThatLostFocus(context_.current_project_state, [this] { DismissOverlay(); });
--      }
+-    file_io_.gathers.Begin(root, std::move(gather),
+-                           AppliedWhileItsProjectIsCurrent(context_, root, std::move(apply), [this] { DismissOverlay(); }),
+-                           begun_at);
++    (void)begun_at;
 +    (void)file_io_.reads.Begin({
 +        .path = root,
 +        .on_worker = [gather = std::move(gather)](std::string&) { gather(util::CancellationToken{}); },
 +        .on_complete =
-+            [this, root, apply = std::move(apply)](project::FileReadService::Completion completion) {
-+              if (completion.status != project::FileReadService::Status::Cancelled &&
-+                  context_.current_project_state.root == root) {
-+                apply();
-+                EndModalOverlayThatLostFocus(context_.current_project_state, [this] { DismissOverlay(); });
++            [applied = AppliedWhileItsProjectIsCurrent(context_, root, std::move(apply), [this] { DismissOverlay(); })](
++                project::FileReadService::Completion completion) {
++              if (completion.status != project::FileReadService::Status::Cancelled) {
++                applied();
 +              }
 +            },
 +        .read_path = false,
-     });
++    });
    };
    const auto make_review = [this, run_off_shell_thread]() {
+     return ReviewSessionCoordinator(

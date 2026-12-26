@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <source_location>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -121,7 +122,8 @@ class WorkspaceActionContext {
     std::function<bool(std::string*)> discover_tests_for_active_buffer;
     std::function<bool(const std::vector<std::string>&, std::string*)> run_tests;
     std::function<bool(std::string*)> run_all_discovered_tests;
-    std::function<void(std::function<void(const util::CancellationToken&)> gather, std::function<void()> apply)>
+    std::function<void(std::function<void(const util::CancellationToken&)> gather, std::function<void()> apply,
+                       std::source_location begun_at)>
         run_off_shell_thread;
     std::function<ReviewOpenOutcome()> open_conflict_review;
     std::function<ReviewOpenOutcome(const std::string&)> open_branch_review;

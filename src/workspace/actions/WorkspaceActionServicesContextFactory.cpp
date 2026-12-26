@@ -41,6 +41,18 @@ namespace microide::workspace {
 
 namespace {
 
+std::function<void()> AppliedWhileItsProjectIsCurrent(WorkspaceContext& context, std::filesystem::path root,
+                                                      std::function<void()> apply,
+                                                      std::function<void()> dismiss_overlay) {
+  return [&context, root = std::move(root), apply = std::move(apply),
+          dismiss_overlay = std::move(dismiss_overlay)]() {
+    if (context.current_project_state.root == root) {
+      apply();
+      EndModalOverlayThatLostFocus(context.current_project_state, dismiss_overlay);
+    }
+  };
+}
+
 QuickPickState::View ViewToReturnTo(const editor::TextViewport& viewport) {
   return {.path = viewport.path(),
           .line = viewport.cursor_line(),
@@ -334,14 +346,11 @@ WorkspaceActionContext& WorkspaceShell::MakeActionContext() {
     ShowOutputChannel(channel_id);
   };
   const auto run_off_shell_thread = [this](project::BackgroundGatherService::Gather gather,
-                                           std::function<void()> apply) {
+                                           std::function<void()> apply, std::source_location begun_at) {
     const std::filesystem::path root = context_.current_project_state.root;
-    file_io_.gathers.Begin(root, std::move(gather), [this, root, apply = std::move(apply)]() {
-      if (context_.current_project_state.root == root) {
-        apply();
-        EndModalOverlayThatLostFocus(context_.current_project_state, [this] { DismissOverlay(); });
-      }
-    });
+    file_io_.gathers.Begin(root, std::move(gather),
+                           AppliedWhileItsProjectIsCurrent(context_, root, std::move(apply), [this] { DismissOverlay(); }),
+                           begun_at);
   };
   const auto make_review = [this, run_off_shell_thread]() {
     return ReviewSessionCoordinator(

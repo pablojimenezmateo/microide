@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <source_location>
 
 #include "util/MainThreadMailbox.h"
 #include "util/TaskExecutor.h"
@@ -21,7 +22,8 @@ class BackgroundGatherService {
 
   void SetWakeChannel(util::WakeChannel channel) { mailbox_.SetWakeChannel(channel); }
 
-  void Begin(const std::filesystem::path& project_root, Gather gather, Apply apply);
+  void Begin(const std::filesystem::path& project_root, Gather gather, Apply apply,
+             std::source_location begun_at = std::source_location::current());
 
   void Cancel(const std::filesystem::path& project_root);
 
