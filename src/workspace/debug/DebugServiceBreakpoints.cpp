@@ -132,9 +132,13 @@ bool DebugService::ShiftBreakpointsForAppliedEdit(const std::filesystem::path& p
   if (!CurrentProjectState().breakpoint_store.ShiftForAppliedEdit(path, edit)) {
     return false;
   }
+  NoteBreakpointsMoved(path);
+  return true;
+}
+
+void DebugService::NoteBreakpointsMoved(const std::filesystem::path& path) {
   SyncBreakpointsPanel();
   ResendBreakpointsForFile(path);
-  return true;
 }
 
 bool DebugService::FollowBreakpointsThroughReload(const std::filesystem::path& path,
@@ -142,8 +146,7 @@ bool DebugService::FollowBreakpointsThroughReload(const std::filesystem::path& p
   if (path.empty() || !CurrentProjectState().breakpoint_store.FollowReload(path, lines)) {
     return false;
   }
-  SyncBreakpointsPanel();
-  ResendBreakpointsForFile(path);
+  NoteBreakpointsMoved(path);
   return true;
 }
 
@@ -176,7 +179,17 @@ bool DebugService::ShiftBreakpointsForViewportEdit(const editor::TextViewport& v
   if (edit == nullptr) {
     edit = viewport.LatestAppliedEdit();
   }
-  return edit != nullptr && ShiftBreakpointsForAppliedEdit(path, *edit);
+  if (edit != nullptr) {
+    return ShiftBreakpointsForAppliedEdit(path, *edit);
+  }
+  bool moved = false;
+  for (const editor::AppliedLineMove& move : viewport.LatestAppliedLineMoves()) {
+    moved = CurrentProjectState().breakpoint_store.ShiftForLineMove(path, move) || moved;
+  }
+  if (moved) {
+    NoteBreakpointsMoved(path);
+  }
+  return moved;
 }
 
 void DebugService::SyncBreakpointsPanel() {

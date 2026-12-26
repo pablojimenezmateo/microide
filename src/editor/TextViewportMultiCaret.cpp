@@ -447,11 +447,7 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
   for (const std::optional<PlannedCaretEdit>& plan : planned) {
     if (plan.has_value()) ++edited_region_count;
   }
-  if (!aggregate_entry.is_multi_range() && edited_region_count <= 1) {
-    SetLastAppliedEditFromEntry(aggregate_entry, true, edit_base_revision);
-  } else {
-    ClearLastAppliedEdit();
-  }
+  SetLastAppliedEditFromSites(aggregate_entry, edited_region_count, edit_base_revision);
   if (record_undo) {
     PushHistoryEntry(std::move(aggregate_entry),
                      MultiCaretCoalesceHint(kind, insert_text));

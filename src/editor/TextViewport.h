@@ -484,6 +484,11 @@ class TextViewport {
                ? &*last_applied_edit_
                : nullptr;
   }
+  std::span<const AppliedLineMove> LatestAppliedLineMoves() const {
+    return document_ != nullptr && last_applied_edit_revision_ == document_->content_revision
+               ? std::span<const AppliedLineMove>(last_applied_line_moves_)
+               : std::span<const AppliedLineMove>();
+  }
   const AppliedEdit* AppliedEditFromRevision(std::uint64_t base_revision) const {
     if (!last_applied_edit_.has_value() || document_ == nullptr ||
         last_applied_edit_base_revision_ != base_revision ||
@@ -538,10 +543,29 @@ class TextViewport {
     last_applied_edit_ = TextViewportUndoHistory::BuildAppliedEdit(entry, forward);
     last_applied_edit_line_span_ = TextViewportUndoHistory::BuildAppliedEditLineSpan(entry, forward);
     last_applied_edit_base_revision_ = base_revision;
+    if (last_applied_edit_.has_value()) {
+      last_applied_line_moves_.clear();
+      last_applied_edit_revision_ = document_ != nullptr ? document_->content_revision : 0;
+    } else {
+      SetLastAppliedLineMovesFromEntry(entry, forward);
+    }
+  }
+  void SetLastAppliedLineMovesFromEntry(const HistoryEntry& entry, bool forward) {
+    last_applied_line_moves_ = TextViewportUndoHistory::BuildAppliedLineMoves(entry, forward);
     last_applied_edit_revision_ = document_ != nullptr ? document_->content_revision : 0;
+  }
+  void SetLastAppliedEditFromSites(const HistoryEntry& aggregate, std::size_t edited_sites,
+                                   std::uint64_t base_revision) {
+    if (!aggregate.is_multi_range() && edited_sites <= 1) {
+      SetLastAppliedEditFromEntry(aggregate, true, base_revision);
+      return;
+    }
+    ClearLastAppliedEdit();
+    SetLastAppliedLineMovesFromEntry(aggregate, true);
   }
   void ClearLastAppliedEdit() {
     last_applied_edit_.reset();
+    last_applied_line_moves_.clear();
     last_applied_edit_line_span_.reset();
     last_applied_edit_base_revision_ = 0;
     last_applied_edit_revision_ = 0;
@@ -920,6 +944,7 @@ class TextViewport {
   std::uint64_t last_applied_edit_base_revision_ = 0;
   std::uint64_t last_applied_edit_revision_ = 0;
   std::optional<AppliedEditLineSpan> last_applied_edit_line_span_;
+  std::vector<AppliedLineMove> last_applied_line_moves_;
   std::uint64_t undo_group_base_revision_ = 0;
   detail::NotTransferred<bool> multi_site_edit_;
   std::vector<WrapSplice> pending_wrap_splices_;

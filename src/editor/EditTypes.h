@@ -89,6 +89,28 @@ inline TextPosition MapPositionThroughEdit(const TextPosition& position, const A
   return TextPosition{position.line - before_end.line + new_end.line, position.column};
 }
 
+struct AppliedLineMove {
+  std::size_t first_line = 0;
+  std::size_t last_line = 0;
+  std::size_t new_last_line = 0;
+  bool pushes_first_line_down = false;
+
+  bool MovesNoLine() const { return first_line == last_line && new_last_line == last_line; }
+};
+
+inline AppliedLineMove LineMoveOf(const AppliedEdit& edit) {
+  const SelectionRange before = OrderedRange(edit.range_before);
+  const auto inserted_breaks = static_cast<std::size_t>(
+      std::count(edit.replacement_text.begin(), edit.replacement_text.end(), '\n'));
+  return AppliedLineMove{
+      .first_line = before.start.line,
+      .last_line = before.end.line,
+      .new_last_line = before.start.line + inserted_breaks,
+      .pushes_first_line_down =
+          before.start.line == before.end.line && before.start.column == 0 && before.end.column == 0,
+  };
+}
+
 struct AppliedEditLineSpan {
   std::size_t old_start = 0;
   std::size_t old_end = 0;

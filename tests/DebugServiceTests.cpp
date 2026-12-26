@@ -4,6 +4,7 @@
 
 #include "editor/BreakpointStore.h"
 #include "editor/FunctionBreakpointStore.h"
+#include "editor/TextViewport.h"
 #include "util/JsonValue.h"
 #include "util/Waker.h"
 #include "workspace/debug/DapProtocol.h"
@@ -582,6 +583,51 @@ void TestTheSelectedBreakpointRowFollowsItsBreakpoint() {
   service.ResendBreakpointsForFile("/p/aardvark.cpp");
   Expect(state.debug_breakpoints_panel.Rows().size() == 4 && selected == 3,
          "a removed row hands the selection to a row that is there");
+}
+
+void TestBreakpointsFollowAMultiCaretEditAndItsUndo() {
+  microide::workspace::WorkspaceContext context;
+  microide::workspace::DebugService service;
+  service.Configure(context, microide::workspace::DebugService::Operations{});
+  auto& store = context.current_project_state.breakpoint_store;
+  const std::filesystem::path path = "/p/main.cpp";
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent("l0\nl1\nl2\nl3\nl4\nl5", path);
+  for (const std::size_t line : {1, 2, 4}) {
+    store.Set(path, line);
+  }
+  const auto lines = [&] {
+    std::string joined;
+    for (const microide::editor::Breakpoint& breakpoint : *store.FindByPath(path)) {
+      joined += (joined.empty() ? "" : ",") + std::to_string(breakpoint.line);
+    }
+    return joined;
+  };
+  Expect(!service.ShiftBreakpointsForViewportEdit(viewport), "an unedited buffer moves no breakpoint");
+
+  viewport.MoveCursorTo(1, 0);
+  viewport.SetSecondaryCarets({{3, 0}});
+  viewport.InsertNewline();
+  Expect(viewport.lines().size() == 8 && viewport.lines()[2] == "l1" && viewport.lines()[5] == "l3",
+         "both carets push their line down");
+  Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == "2,3,6",
+         "the breakpoints follow their lines through an edit at two carets, got " + lines());
+
+  Expect(viewport.Undo(), "the edit is undone");
+  Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == "1,2,4",
+         "and come back with its undo, got " + lines());
+
+  Expect(viewport.Redo(), "the edit is redone");
+  Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == "2,3,6",
+         "and go again with its redo, got " + lines());
+
+  viewport.MoveCursorTo(2, 1);
+  viewport.SetSecondaryCarets({{5, 1}});
+  viewport.InsertNewline();
+  Expect(viewport.lines().size() == 10 && viewport.lines()[3] == "1" && viewport.lines()[7] == "3",
+         "both carets split their line");
+  Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == "2,4,8",
+         "a split line keeps its breakpoint and the lines under it move, got " + lines());
 }
 
 void TestDebugServiceStopAllDoesNotWaitOnAWedgedGdb() {
@@ -3659,6 +3705,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DebugService/AnAdapterThatFailsToStartSaysWhy", TestAnAdapterThatFailsToStartSaysWhy);
   AddTest(tests, "DebugService/TheSelectedBreakpointRowFollowsItsBreakpoint",
           TestTheSelectedBreakpointRowFollowsItsBreakpoint);
+  AddTest(tests, "DebugService/BreakpointsFollowAMultiCaretEditAndItsUndo",
+          TestBreakpointsFollowAMultiCaretEditAndItsUndo);
   AddTest(tests, "DebugService/SessionLaunchHandshakeOrder",
           TestDebugSessionLaunchHandshakeOrder);
   AddTest(tests, "DebugService/SessionResolvesStackOnStopAndStepsResume",
