@@ -20,30 +20,6 @@ namespace microide::workspace {
 
 namespace {
 
-std::size_t& MaxDirtySnapshotBytesStorage() {
-  static std::size_t bytes = 64u * 1024 * 1024;
-  return bytes;
-}
-
-std::size_t MaxDirtySnapshotBytes() { return MaxDirtySnapshotBytesStorage(); }
-
-bool FitsDirtySnapshotBudget(const editor::TextViewport& view) {
-  constexpr std::size_t kMaxPersistedBufferLines = 4'000'000;
-  const std::size_t max_buffer_bytes = MaxDirtySnapshotBytes();
-  const editor::LineSpan span = view.lines();
-  if (span.size() > kMaxPersistedBufferLines) {
-    return false;
-  }
-  std::size_t total_bytes = 0;
-  for (std::size_t i = 0; i < span.size(); ++i) {
-    total_bytes += span[i].size() + 1;
-    if (total_bytes > max_buffer_bytes) {
-      return false;
-    }
-  }
-  return true;
-}
-
 void StageDirtyBuffer(const editor::TextViewport& view, const std::filesystem::path& normalized_path,
                       PersistedEditorTabState& out) {
   out.dirty_snapshot = true;
@@ -79,12 +55,13 @@ std::optional<PersistedEditorTabState::DiskBaseline> MergeResultDiskBaseline(con
   return baseline;
 }
 
-void StageTypedMergeResult(const MergeTabState& merge, PersistedEditorTabState& out) {
+void StageTypedMergeResult(const MergeTabState& merge, const SessionTextBudget& budget,
+                           PersistedEditorTabState& out) {
   const editor::TextViewport& result = merge.result_viewport;
   if (!result.dirty() || merge.output_path.empty()) {
     return;
   }
-  if (!FitsDirtySnapshotBudget(result)) {
+  if (!budget.Keeps(result)) {
     result.TraceBufferIo("session-stage-skipped-over-budget");
     return;
   }
@@ -112,10 +89,6 @@ void WriteViewState(const DeferredTabHandle& view, PersistedEditorTabState& out)
   out.collapsed_fold_openers = view.collapsed_fold_openers;
 }
 
-}
-
-void PersistenceCoordinator::SetMaxDirtySnapshotBytesForTesting(std::size_t bytes) {
-  MaxDirtySnapshotBytesStorage() = bytes == 0 ? 64u * 1024 * 1024 : bytes;
 }
 
 namespace {
@@ -186,7 +159,7 @@ struct UnkeptText {
   const MergeTabState* merge = nullptr;
 };
 
-std::vector<UnkeptText> UnsavedDiffSidesOf(const ProjectWorkspaceState& state) {
+std::vector<UnkeptText> UnsavedDiffSidesOf(const ProjectWorkspaceState& state, const SessionTextBudget& budget) {
   std::vector<UnkeptText> sides;
   for (const EditorGroup& group : state.editor_groups) {
     for (const TabEntry& tab : group.open_tabs) {
@@ -196,7 +169,7 @@ std::vector<UnkeptText> UnsavedDiffSidesOf(const ProjectWorkspaceState& state) {
         continue;
       }
       const editor::TextViewport* side = unkept_merge ? &tab.merge->result_viewport : UnsavedCompareSide(tab);
-      if (side != nullptr && side->dirty() && !side->path().empty() && FitsDirtySnapshotBudget(*side)) {
+      if (side != nullptr && side->dirty() && !side->path().empty() && budget.Keeps(*side)) {
         sides.push_back(UnkeptText{.view = side, .merge = unkept_merge ? &*tab.merge : nullptr});
       }
     }
@@ -224,7 +197,8 @@ void PersistenceCoordinator::SaveSessionState() {
     persisted_session.terminal_layout = operations_.capture_terminal_layout();
   }
 
-  const std::vector<UnkeptText> unsaved_diff_sides = UnsavedDiffSidesOf(state);
+  const SessionTextBudget budget(state);
+  const std::vector<UnkeptText> unsaved_diff_sides = UnsavedDiffSidesOf(state, budget);
   const auto stage_unkept = [](const UnkeptText& text, const std::filesystem::path& path,
                                PersistedEditorTabState& record) {
     StageDirtyBuffer(*text.view, path, record);
@@ -272,7 +246,8 @@ void PersistenceCoordinator::SaveSessionState() {
       std::optional<PersistedEditorTabState> persisted_tab;
       if (tab.kind == TabEntry::Kind::Compare || tab.kind == TabEntry::Kind::Merge) {
         persisted_tab =
-            tab.kind == TabEntry::Kind::Compare ? BuildPersistedCompareTabState(tab) : BuildPersistedMergeTabState(tab);
+            tab.kind == TabEntry::Kind::Compare ? BuildPersistedCompareTabState(tab, budget)
+                                                : BuildPersistedMergeTabState(tab, budget);
         const editor::TextViewport* side =
             persisted_tab.has_value()                ? nullptr
             : tab.kind == TabEntry::Kind::Compare    ? UnsavedCompareSide(tab)
@@ -305,7 +280,7 @@ void PersistenceCoordinator::SaveSessionState() {
         persisted_tab.emplace();
         persisted_tab->kind = TabKindName(tab.kind);
       } else {
-        persisted_tab = BuildPersistedEditorTabState(tab_index, tab);
+        persisted_tab = BuildPersistedEditorTabState(tab, budget);
         if (persisted_tab.has_value() && !persisted_tab->dirty_snapshot && !persisted_tab->path.empty()) {
           const UnkeptText* staged = nullptr;
           for (const UnkeptText& text : unsaved_diff_sides) {
@@ -346,6 +321,10 @@ void PersistenceCoordinator::SaveSessionState() {
   operations_.persistence_service->SaveProjectSession(session_path, std::move(persisted_session));
   state.host_terminals_unrecorded = false;
   SaveDebugState();
+  if (std::string notice = budget.LeftOutNotice(); notice != text_left_out_notice_) {
+    text_left_out_notice_ = notice;
+    util::InvokeIfSet(operations_.tell_unsaved_text_left_out, std::move(notice));
+  }
 }
 
 bool PersistenceCoordinator::SessionKeepsUnsavedText(const ProjectWorkspaceState& state) const {
@@ -356,10 +335,11 @@ bool PersistenceCoordinator::SessionKeepsUnsavedText(const ProjectWorkspaceState
       operations_.persistence_service->WriteFailing(session_path)) {
     return false;
   }
-  return std::ranges::all_of(state.editor_groups, [](const EditorGroup& group) {
-    return std::ranges::all_of(group.open_tabs, [](const TabEntry& tab) {
+  const SessionTextBudget budget(state);
+  return std::ranges::all_of(state.editor_groups, [&budget](const EditorGroup& group) {
+    return std::ranges::all_of(group.open_tabs, [&budget](const TabEntry& tab) {
       const editor::TextViewport* view = TabCountsAsUnsaved(tab) ? SavedViewOf(tab) : nullptr;
-      return view == nullptr || FitsDirtySnapshotBudget(*view);
+      return view == nullptr || budget.Keeps(*view);
     });
   });
 }
@@ -386,8 +366,7 @@ bool PersistenceCoordinator::SaveTerminalLayout(const std::filesystem::path& roo
 }
 
 std::optional<PersistedEditorTabState>
-PersistenceCoordinator::BuildPersistedCompareTabState(
-    const TabEntry& tab) const {
+PersistenceCoordinator::BuildPersistedCompareTabState(const TabEntry& tab, const SessionTextBudget& budget) const {
   if (tab.kind != TabEntry::Kind::Compare || !tab.compare.has_value() ||
       !tab.compare->persistable) {
     return std::nullopt;
@@ -411,7 +390,7 @@ PersistenceCoordinator::BuildPersistedCompareTabState(
       compare::WorkingTreeStagingViewLabel(tab.compare->staging_view);
   persisted_tab.compare_review_kind = std::string(compare::ReviewKindLabel(tab.compare->review_kind));
   if (const editor::TextViewport* right = UnsavedCompareSide(tab); right != nullptr && !right->path().empty()) {
-    if (FitsDirtySnapshotBudget(*right)) {
+    if (budget.Keeps(*right)) {
       persisted_tab.path = right->path().lexically_normal();
       StageDirtyBuffer(*right, persisted_tab.path, persisted_tab);
     } else {
@@ -422,8 +401,7 @@ PersistenceCoordinator::BuildPersistedCompareTabState(
 }
 
 std::optional<PersistedEditorTabState>
-PersistenceCoordinator::BuildPersistedMergeTabState(
-    const TabEntry& tab) const {
+PersistenceCoordinator::BuildPersistedMergeTabState(const TabEntry& tab, const SessionTextBudget& budget) const {
   if (tab.kind != TabEntry::Kind::Merge || !tab.merge.has_value() ||
       !tab.merge->persistable) {
     return std::nullopt;
@@ -448,13 +426,12 @@ PersistenceCoordinator::BuildPersistedMergeTabState(
   for (std::size_t i = 0; i < bounded; ++i) {
     persisted_tab.merge_hunk_choices.emplace_back(compare::MergeChoiceLabel(hunks[i].choice));
   }
-  StageTypedMergeResult(*tab.merge, persisted_tab);
+  StageTypedMergeResult(*tab.merge, budget, persisted_tab);
   return persisted_tab;
 }
 
 std::optional<PersistedEditorTabState>
-PersistenceCoordinator::BuildPersistedEditorTabState(std::size_t ,
-                                                     TabEntry& tab) {
+PersistenceCoordinator::BuildPersistedEditorTabState(TabEntry& tab, const SessionTextBudget& budget) {
   if (tab.kind != TabEntry::Kind::Editor) {
     return std::nullopt;
   }
@@ -480,7 +457,7 @@ PersistenceCoordinator::BuildPersistedEditorTabState(std::size_t ,
       util::PathTextNeedsNormalizing(source_path.native()) ? source_path.lexically_normal()
                                                            : source_path;
   const bool dirty_snapshot = !editor_state.content_pending() && persisted_viewport->dirty();
-  const bool persist_dirty = dirty_snapshot && FitsDirtySnapshotBudget(*persisted_viewport);
+  const bool persist_dirty = dirty_snapshot && budget.Keeps(*persisted_viewport);
   if (normalized_path.empty() && !persist_dirty) {
     return std::nullopt;
   }

@@ -392,9 +392,10 @@ void TestAQuitAsksWhenTheSessionCouldNotBeRead() {
 void TestAQuitAsksWhenAnUnsavedTextIsTooLargeForTheSession() {
   struct SnapshotLimit {
     explicit SnapshotLimit(std::size_t bytes) {
-      workspace::PersistenceCoordinator::SetMaxDirtySnapshotBytesForTesting(bytes);
+      workspace::SessionTextBudget::SetLimitsForTesting(
+          workspace::SessionTextBudget::Limits{.buffer_bytes = bytes, .total_bytes = 1024});
     }
-    ~SnapshotLimit() { workspace::PersistenceCoordinator::SetMaxDirtySnapshotBytesForTesting(0); }
+    ~SnapshotLimit() { workspace::SessionTextBudget::SetLimitsForTesting(std::nullopt); }
   };
   const AppHomes homes;
   WorkspaceShell shell;

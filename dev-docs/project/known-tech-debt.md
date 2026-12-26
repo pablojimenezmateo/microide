@@ -305,20 +305,6 @@ same id is one switch.
 
 To fix it, keep the choice per adapter type, in the panel and in the persisted record.
 
-### TD-2026-12-26-483 — a session's unsaved buffers have a budget each and none together.
-
-A session stores an unsaved buffer of up to 64 MB (`MaxDirtySnapshotBytes`) and a persisted
-record holds 256 MB (`kMaxPersistedFileBytes`). Since soak 81f89cebe325 a buffer shown in
-several panes is stored once, but four or five different unsaved buffers near the 64 MB
-limit are still one record over the limit: the write fails as "too-large", and then none
-of the project's unsaved text is protected, the small buffers' included.
-`SessionKeepsUnsavedText` judges each buffer alone, so until the first failed write the
-quit does not ask either.
-
-To fix it, give the save one budget for all the buffers of a record (their bytes plus the
-per-line record overhead), leave out the buffers that do not fit as an over-budget buffer
-is left out today, and make `SessionKeepsUnsavedText` answer from the same plan.
-
 ### TD-2026-12-26-484 — a repository made inside a folder of a remote project is not noticed by the host's watch.
 
 Soak 4399652f0e70. `git init` (or a clone) in an untracked folder of a served project

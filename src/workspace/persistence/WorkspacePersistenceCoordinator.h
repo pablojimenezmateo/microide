@@ -9,6 +9,7 @@
 
 #include "workspace/services/ThemeService.h"
 #include "workspace/persistence/PersistenceService.h"
+#include "workspace/persistence/SessionTextBudget.h"
 #include "workspace/persistence/SettingsStore.h"
 #include "workspace/WorkspaceContext.h"
 #include "workspace/persistence/WorkspacePersistenceFormat.h"
@@ -45,6 +46,7 @@ class PersistenceCoordinator {
     std::function<void(const PersistedProjectSessionState&)> session_saved;
     std::function<bool()> workspace_session_unread;
     std::function<void(std::string)> notify_setting_not_saved;
+    std::function<void(std::string)> tell_unsaved_text_left_out;
     std::function<std::vector<std::string>()> host_view_collapsed;
     std::function<void(const std::vector<std::string>&)> restore_host_view_collapsed;
   };
@@ -80,7 +82,6 @@ class PersistenceCoordinator {
   bool RestoreWorkspaceSession(StoredWorkspace restore = StoredWorkspace::EveryProject);
   void SaveWorkspaceSession() const;
 
-  static void SetMaxDirtySnapshotBytesForTesting(std::size_t bytes);
 
  private:
   std::filesystem::path SessionStatePath() const;
@@ -109,13 +110,11 @@ class PersistenceCoordinator {
                                           const std::filesystem::path& root);
   void RestoreTypedMergeResult(const PersistedEditorTabState& persisted_tab,
                                const std::filesystem::path& output_path, MergeTabState& merge);
-  std::optional<PersistedEditorTabState> BuildPersistedCompareTabState(
-      const TabEntry& tab) const;
-  std::optional<PersistedEditorTabState> BuildPersistedMergeTabState(
-      const TabEntry& tab) const;
-  std::optional<PersistedEditorTabState> BuildPersistedEditorTabState(
-      std::size_t tab_index,
-      TabEntry& tab);
+  std::optional<PersistedEditorTabState> BuildPersistedCompareTabState(const TabEntry& tab,
+                                                                       const SessionTextBudget& budget) const;
+  std::optional<PersistedEditorTabState> BuildPersistedMergeTabState(const TabEntry& tab,
+                                                                     const SessionTextBudget& budget) const;
+  std::optional<PersistedEditorTabState> BuildPersistedEditorTabState(TabEntry& tab, const SessionTextBudget& budget);
 
   ProjectWorkspaceState& CurrentProjectState();
   const ProjectWorkspaceState& CurrentProjectState() const;
@@ -130,6 +129,7 @@ class PersistenceCoordinator {
   float& ui_scale_;
   SettingsStore& settings_store_;
   Operations operations_;
+  std::string text_left_out_notice_;
 };
 
 }

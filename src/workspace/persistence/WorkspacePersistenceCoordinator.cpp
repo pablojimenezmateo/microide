@@ -100,6 +100,19 @@ PersistenceCoordinator& WorkspaceShell::MakePersistenceCoordinator() {
                                                     .key = std::string(kSettingNotSavedNotificationKey),
                                                     .message = std::move(message)});
               },
+          .tell_unsaved_text_left_out =
+              [this](std::string notice) {
+                if (notice.empty()) {
+                  if (notification_service_.DismissKey(kUnsavedTextLeftOutNotificationKey)) {
+                    RequestPreparedFrame();
+                  }
+                  return;
+                }
+                Notify(NotificationService::Request{.tone = NotificationService::Tone::Warning,
+                                                    .key = std::string(kUnsavedTextLeftOutNotificationKey),
+                                                    .message = std::move(notice),
+                                                    .sticky = true});
+              },
           .host_view_collapsed =
               [this]() {
                 return glue_->remote_host_service != nullptr

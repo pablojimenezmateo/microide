@@ -25,6 +25,9 @@ namespace microide::workspace {
 
 inline constexpr std::size_t kMaxPersistedClosedEditors = 64;
 inline constexpr std::size_t kMaxPersistedCollapsedFolds = 100'000;
+inline constexpr std::size_t kMaxSessionBufferLines = 4'000'000;
+inline constexpr std::size_t kMaxSessionBufferBytes = 64u * 1024 * 1024;
+inline constexpr std::size_t kSessionBufferLineRecordBytes = 16;
 inline constexpr std::size_t kMaxPersistedMergeConflictSpans = 200'000;
 
 struct PersistedMergeConflictSpan {

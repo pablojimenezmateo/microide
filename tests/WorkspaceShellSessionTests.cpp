@@ -2433,11 +2433,111 @@ void TestWorkspaceShellRestoreSessionPreservesDirtyEditorBufferContent() {
          "dirty editor-session restore should preserve the scroll position");
 }
 
+struct ScopedSessionTextLimits {
+  explicit ScopedSessionTextLimits(microide::workspace::SessionTextBudget::Limits limits) {
+    microide::workspace::SessionTextBudget::SetLimitsForTesting(limits);
+  }
+  ~ScopedSessionTextLimits() { microide::workspace::SessionTextBudget::SetLimitsForTesting(std::nullopt); }
+  ScopedSessionTextLimits(const ScopedSessionTextLimits&) = delete;
+  ScopedSessionTextLimits& operator=(const ScopedSessionTextLimits&) = delete;
+};
+
+std::string UnsavedTextLeftOutNotice(WorkspaceShell& shell) {
+  for (const auto& notification : WorkspaceShellTestAccess::ActiveNotifications(shell)) {
+    if (notification.message.starts_with("Unsaved text too large to protect against a crash")) {
+      return notification.message;
+    }
+  }
+  return {};
+}
+
+void TestWorkspaceShellSessionKeepsTheUnsavedTextsThatFitItTogether() {
+  const ScopedSessionTextLimits limits({.buffer_bytes = 4096, .total_bytes = 300});
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path small = root / "small.txt";
+  const std::filesystem::path middle = root / "middle.txt";
+  const std::filesystem::path large = root / "large.txt";
+  WriteFile(small, "saved\n");
+  WriteFile(middle, "saved\n");
+  WriteFile(large, "saved\n");
+  const std::filesystem::path xdg_state_home = temp_dir.path() / "xdg-state-home";
+  const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
+  std::filesystem::create_directories(temp_dir.path() / "home");
+  ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  const auto type_into = [](WorkspaceShell& shell, const std::filesystem::path& file, std::size_t bytes) {
+    WorkspaceShellTestAccess::OpenFile(shell, file);
+    WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
+    Expect(WorkspaceShellTestAccess::HandleTextInput(shell, std::string(bytes, 'x')), "an unsaved edit");
+  };
+  {
+    WorkspaceShell shell;
+    WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+    WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+    type_into(shell, large, 200);
+    type_into(shell, small, 20);
+    WorkspaceShellTestAccess::FlushSessionStateForCrashSafety(shell);
+    Expect(UnsavedTextLeftOutNotice(shell).empty(), "two texts that fit the session together need no notice");
+    type_into(shell, middle, 150);
+    WorkspaceShellTestAccess::FlushSessionStateForCrashSafety(shell);
+    Expect(UnsavedTextLeftOutNotice(shell) ==
+               "Unsaved text too large to protect against a crash: large.txt. Save to keep it.",
+           "the user is told which text the session leaves out, got: " + UnsavedTextLeftOutNotice(shell));
+    shell.RequestQuit();
+    Expect(WorkspaceShellTestAccess::DirtyPromptVisible(shell) && !shell.ConsumeQuitRequested(),
+           "and a quit asks, since the session does not keep every text");
+    Expect(shell.HandleEvent(KeyDownEvent(SDLK_ESCAPE)).handled, "Escape stays in the editor");
+  }
+  microide::workspace::PersistenceService persistence;
+  microide::workspace::PersistedProjectSessionState session;
+  Expect(persistence.LoadProjectSession(microide::workspace::ProjectStateDirectory(root) / "session", &session),
+         "the session was written (three unsaved texts with a budget each and none together were one record over "
+         "the limit: the write failed and none of them was kept)");
+  std::vector<std::string> kept;
+  for (const auto& group : session.groups) {
+    for (const auto& tab : group.tabs) {
+      if (tab.dirty_snapshot) {
+        kept.push_back(tab.path.filename().string());
+      }
+    }
+  }
+  std::ranges::sort(kept);
+  Expect(kept == std::vector<std::string>{"middle.txt", "small.txt"},
+         "the smaller texts are kept and the largest is left out, so the most files are protected; kept " +
+             std::to_string(kept.size()));
+}
+
+void TestWorkspaceShellSessionTextNoticeEndsWhenEveryTextFits() {
+  const ScopedSessionTextLimits limits({.buffer_bytes = 4096, .total_bytes = 300});
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path small = root / "small.txt";
+  const std::filesystem::path large = root / "large.txt";
+  WriteFile(small, "saved\n");
+  WriteFile(large, "saved\n");
+  const std::filesystem::path xdg_state_home = temp_dir.path() / "xdg-state-home";
+  const std::filesystem::path xdg_config_home = temp_dir.path() / "xdg-config-home";
+  std::filesystem::create_directories(temp_dir.path() / "home");
+  ScopedEnvVar scoped_home("HOME", (temp_dir.path() / "home").string());
+  ScopedAppHomes scoped_app_homes(xdg_state_home, xdg_config_home);
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::OpenFile(shell, small);
+  Expect(WorkspaceShellTestAccess::HandleTextInput(shell, std::string(20, 'x')), "an unsaved edit");
+  WorkspaceShellTestAccess::OpenFile(shell, large);
+  Expect(WorkspaceShellTestAccess::HandleTextInput(shell, std::string(400, 'x')), "an unsaved edit over the total");
+  WorkspaceShellTestAccess::FlushSessionStateForCrashSafety(shell);
+  Expect(!UnsavedTextLeftOutNotice(shell).empty(), "the text over the total is named");
+  Expect(WorkspaceShellTestAccess::SaveTab(shell, 1), "the large file is saved");
+  WorkspaceShellTestAccess::FlushSessionStateForCrashSafety(shell);
+  Expect(UnsavedTextLeftOutNotice(shell).empty(), "saved, nothing is left out and the notice is gone");
+  shell.Shutdown();
+}
+
 void TestWorkspaceShellSessionSaveOmitsOverBudgetDirtySnapshot() {
-  struct BudgetGuard {
-    BudgetGuard() { PersistenceCoordinator::SetMaxDirtySnapshotBytesForTesting(8); }
-    ~BudgetGuard() { PersistenceCoordinator::SetMaxDirtySnapshotBytesForTesting(0); }
-  } budget_guard;
+  const ScopedSessionTextLimits limits({.buffer_bytes = 8, .total_bytes = 1024});
 
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -5850,6 +5950,10 @@ void RegisterWorkspaceShellSessionTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellRestoreSessionKeepsUnsavedEditsMadeInAFileCompare);
   AddTest(tests, "WorkspaceShell/SessionStoresTheUnsavedTextOfASplitBufferOnce",
           TestWorkspaceShellSessionStoresTheUnsavedTextOfASplitBufferOnce);
+  AddTest(tests, "WorkspaceShell/SessionKeepsTheUnsavedTextsThatFitItTogether",
+          TestWorkspaceShellSessionKeepsTheUnsavedTextsThatFitItTogether);
+  AddTest(tests, "WorkspaceShell/SessionTextNoticeEndsWhenEveryTextFits",
+          TestWorkspaceShellSessionTextNoticeEndsWhenEveryTextFits);
   AddTest(tests, "WorkspaceShell/RestoreSessionKeepsADiffsUnsavedTextWhenTheDiffIsGone",
           TestWorkspaceShellRestoreSessionKeepsADiffsUnsavedTextWhenTheDiffIsGone);
   AddTest(tests, "WorkspaceShell/ADiffsUnsavedTextWithNoProjectComesBackAfterACrash",
