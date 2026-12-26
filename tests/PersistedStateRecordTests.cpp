@@ -604,6 +604,7 @@ void TestPersistedStateProjectSessionRoundTripsFoldsAndClosedEditors() {
   PersistedEditorTabState tab;
   tab.path = "/work/a.c";
   tab.collapsed_fold_openers = {3, 40, 41};
+  tab.scroll_counts_folds = false;
   group.tabs.push_back(tab);
   session.groups.push_back(group);
   PersistedEditorTabState closed;
@@ -619,6 +620,9 @@ void TestPersistedStateProjectSessionRoundTripsFoldsAndClosedEditors() {
   Expect(decoded.groups.size() == 1 && decoded.groups[0].tabs.size() == 1 &&
              decoded.groups[0].tabs[0].collapsed_fold_openers == std::vector<std::size_t>{3, 40, 41},
          "a tab's folds round-trip");
+  Expect(!decoded.groups[0].tabs[0].scroll_counts_folds && decoded.closed_editors.size() == 1 &&
+             decoded.closed_editors[0].scroll_counts_folds,
+         "a scroll row taken with the folds still open says so, and only that one");
   Expect(decoded.closed_editors.size() == 1 && decoded.closed_editors[0].path == "/work/b.c" &&
              decoded.closed_editors[0].cursor_line == 7 && decoded.closed_editors[0].scroll_line == 5 &&
              decoded.closed_editors[0].collapsed_fold_openers == std::vector<std::size_t>{1},

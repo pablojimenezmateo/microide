@@ -56,6 +56,7 @@ DeferredTabHandle ReadViewState(const PersistedEditorTabState& tab, std::filesys
       .horizontal_scroll = tab.horizontal_scroll,
       .selection = std::nullopt,
       .collapsed_fold_openers = tab.collapsed_fold_openers,
+      .scroll_counts_folds = tab.scroll_counts_folds,
   };
 }
 

@@ -333,6 +333,13 @@ A project session SHALL record an open Keyboard Shortcuts tab in its group and p
 - **WHEN** a saved session names a Keyboard Shortcuts tab in two records
 - **THEN** restore SHALL rebuild the first and skip the second
 
+### Requirement: An editor tab's scroll row says whether it counts its collapsed folds
+An editor tab's record, and a recently closed editor's, SHALL carry the scroll row together with the folds to collapse again. A row taken while those folds were still open (a view reloaded from disk whose folds have not been collapsed again yet) SHALL be marked with a `ScrollWithFoldsOpen` record; a record without the mark holds a row that counts the folds as collapsed. On restore, a marked row SHALL keep the line it shows on top when the folds collapse, and an unmarked row SHALL be kept as the row.
+
+#### Scenario: A view reloaded with folds pending is saved and restored
+- **WHEN** a view with collapsed folds above its top line is reloaded from disk, the session is saved before its folds are collapsed again, and the session is restored
+- **THEN** the folds SHALL come back collapsed and the view SHALL show the same line on top as before the save
+
 ### Requirement: A reading view tab persists in the session
 A project session SHALL record an open reading view tab, with its group, its position and the path of its document, under a record tag of its own and with no buffer fields. Restore SHALL rebuild it as the reading view of that document, SHALL keep at most one per document, and SHALL drop a record whose document has no source tab in the restored session.
 
