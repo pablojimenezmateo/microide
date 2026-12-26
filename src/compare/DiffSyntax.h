@@ -53,6 +53,10 @@ struct DiffLexState {
 
 const std::shared_ptr<const DiffSyntax>& GenericDiffSyntax();
 
+constexpr bool IsSpaceByte(unsigned char byte) {
+  return byte == ' ' || byte == '\t' || byte == '\r' || byte == '\f' || byte == '\v';
+}
+
 inline constexpr std::uint32_t kNoDiffNode = std::numeric_limits<std::uint32_t>::max();
 
 enum class DiffTokenKind : std::uint8_t {

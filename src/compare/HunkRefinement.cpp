@@ -10,8 +10,6 @@ namespace microide::compare {
 
 namespace {
 
-bool IsBlank(char byte) { return byte == ' ' || byte == '\t' || byte == '\r' || byte == '\f'; }
-
 bool IsWordByte(unsigned char byte) {
   return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') ||
          (byte >= '0' && byte <= '9') || byte == '_' || byte >= 0x80;
@@ -65,10 +63,10 @@ void ResetSpans(std::vector<std::vector<CompareTextSpan>>& spans, std::size_t li
 
 void AddSpan(std::vector<CompareTextSpan>& spans, std::string_view line, std::size_t start,
              std::size_t end) {
-  while (start < end && IsBlank(line[start])) {
+  while (start < end && IsSpaceByte(static_cast<unsigned char>(line[start]))) {
     ++start;
   }
-  while (end > start && IsBlank(line[end - 1])) {
+  while (end > start && IsSpaceByte(static_cast<unsigned char>(line[end - 1]))) {
     --end;
   }
   if (start < end) {
@@ -89,7 +87,8 @@ void NormalizeSpans(std::vector<CompareTextSpan>& spans, std::string_view line) 
     const bool joins =
         next.start <= last.end ||
         std::all_of(line.begin() + static_cast<std::ptrdiff_t>(last.end),
-                    line.begin() + static_cast<std::ptrdiff_t>(next.start), IsBlank);
+                    line.begin() + static_cast<std::ptrdiff_t>(next.start),
+                    [](char byte) { return IsSpaceByte(static_cast<unsigned char>(byte)); });
     if (joins) {
       last.end = std::max(last.end, next.end);
     } else {
@@ -135,7 +134,7 @@ void SplitWords(std::string_view text, std::vector<std::string_view>& words) {
   std::size_t index = 0;
   while (index < text.size()) {
     const auto byte = static_cast<unsigned char>(text[index]);
-    if (IsBlank(static_cast<char>(byte)) || byte == '\n') {
+    if (IsSpaceByte(byte) || byte == '\n') {
       ++index;
       continue;
     }
