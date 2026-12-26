@@ -2348,16 +2348,26 @@ class RemoteConvergence:
             except q.QaFailure:
                 pass
             remote = self._remote()
-        if remote.get("state") == "disconnected":
-            # The run disconnected on purpose (remote-disconnect, a menu row): the
-            # comparison is owed once it is back, so the oracle asks for that. A
-            # replay of the oracle sends it again; it is not recorded twice.
-            try:
-                self.app.send_line("remote-reconnect", record=False)
-            except q.QaFailure:
-                pass
+        asked_back = False
         least_owed = self.owed(remote)
-        while not self.settled(remote) and not _past(deadline):
+        while True:
+            if remote.get("state") == "disconnected" and not asked_back:
+                # The run disconnected on purpose (remote-disconnect, a menu row): the
+                # comparison is owed once it is back, so the oracle asks for that. A
+                # replay of the oracle sends it again; it is not recorded twice.
+                # Whenever the project says so, not only at the first look: a
+                # disconnect asked for while the session was reconnecting takes
+                # effect once that attempt has ended (soak 7c931807f648: two seconds
+                # later, after this check had read "reconnecting", and the project
+                # then stayed disconnected for the whole wait).
+                asked_back = True
+                try:
+                    self.app.send_line("remote-reconnect", record=False)
+                except q.QaFailure:
+                    pass
+                deadline = time.monotonic() + settle_seconds
+            if self.settled(remote) or _past(deadline):
+                break
             time.sleep(0.5)
             remote = self._remote()
             owed = self.owed(remote)

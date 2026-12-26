@@ -1825,6 +1825,20 @@ class RemoteConvergenceTests(unittest.TestCase):
         self.assertEqual(found, [])
         app.send_line.assert_called_once_with("remote-reconnect", record=False)
 
+    def test_a_disconnect_that_takes_effect_during_the_wait_is_reconnected(self):
+        # Soak 7c931807f648: the run's remote-disconnect met a session that was
+        # reconnecting, and the project went "disconnected" after the first look.
+        _, app, found = self.check([{"state": "reconnecting"}, {"state": "disconnected"}, self.SETTLED])
+        self.assertEqual(found, [])
+        app.send_line.assert_called_once_with("remote-reconnect", record=False)
+        self.assertEqual(self.slept, [0.5, 0.5], "asked back, it has a whole wait to come back in")
+
+    def test_a_project_that_stays_disconnected_is_asked_back_once_and_reported(self):
+        _, app, found = self.check([{"state": "disconnected", "filesPending": 0, "unsentPushes": 0}])
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].endswith("(state disconnected, 0 pending, 0 unsent)"), found)
+        app.send_line.assert_called_once_with("remote-reconnect", record=False)
+
     def test_a_project_that_never_settles_says_where_it_stopped(self):
         oracle, _, found = self.check([{"state": "syncing", "filesPending": 3, "unsentPushes": 1}])
         self.assertEqual(len(found), 1)
