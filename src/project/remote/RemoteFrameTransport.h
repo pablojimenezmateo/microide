@@ -98,7 +98,8 @@ class RemoteFrameTransport {
   void HandleAck(std::string_view payload);
   void RetargetBulkWindow();
   std::optional<double> BandwidthSample(std::uint64_t acked, std::uint64_t received_us, bool sender_was_waiting);
-  void QueueAck();
+  bool AckIsDue() const { return bulk_bytes_received_ > bulk_bytes_received_acked_; }
+  void WriteAckNext();
   bool HasWritable();
 
   int read_fd_ = -1;
