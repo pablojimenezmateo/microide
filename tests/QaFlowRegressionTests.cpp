@@ -11759,6 +11759,39 @@ void TestTheHoveredTerminalLinkIsTheOneUnderAStillPointer() {
   Expect(TestAccess::TerminalHoveredLink(fixture.shell).has_value(), "the link now under the pointer is");
 }
 
+void TestTheBlockCaretKeepsItsCellsLook() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("caret.txt", "text\n");
+  TestAccess::EnsureTerminalTab(fixture.shell);
+  auto& session = TestAccess::ActiveTerminalSession(fixture.shell);
+  const auto caret_cell = [&](std::string_view output) {
+    TerminalSessionTestAccess::Reset(session, 4, 80);
+    TerminalSessionTestAccess::AppendOutput(session, output);
+    TestAccess::NoteLayoutInputsChanged(fixture.shell);
+    TestAccess::SetFocusPanel(fixture.shell);
+    fixture.PinCaret();
+    fixture.shell.Render(fixture.canvas.renderer(), fixture.width, fixture.height);
+    (void)fixture.shell.ConsumePendingRenderInvalidation();
+    const SDL_FPoint cell = TestAccess::TerminalCellPoint(fixture.shell, 0, 0);
+    std::vector<std::uint8_t> greens;
+    for (int y = static_cast<int>(cell.y) - 6; y < static_cast<int>(cell.y) + 6; ++y) {
+      for (int x = static_cast<int>(cell.x); x < static_cast<int>(cell.x) + 6; ++x) {
+        greens.push_back(fixture.canvas.PixelAt(x, y).g);
+      }
+    }
+    return greens;
+  };
+  const auto uniform = [](const std::vector<std::uint8_t>& cell) {
+    return std::all_of(cell.begin(), cell.end(), [&](std::uint8_t value) { return value == cell.front(); });
+  };
+  const std::vector<std::uint8_t> shown = caret_cell("M\x1b[D");
+  Expect(!uniform(shown), "fixture: the letter under the block caret is drawn");
+  Expect(uniform(caret_cell("\x1b[8mM\x1b[0m\x1b[D")), "a concealed letter stays concealed under the caret");
+  Expect(caret_cell("\x1b[1mM\x1b[0m\x1b[D") != shown, "a bold letter stays bold under the caret");
+}
+
 void TestAHoveredTerminalLinkRepaintsItsRow() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -14145,6 +14178,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestATerminalRowCutByAShortPanelStaysInsideItsElement);
   AddTest(tests, "QaFlowRegression/TheHoveredTerminalLinkIsTheOneUnderAStillPointer",
           TestTheHoveredTerminalLinkIsTheOneUnderAStillPointer);
+  AddTest(tests, "QaFlowRegression/TheBlockCaretKeepsItsCellsLook",
+          TestTheBlockCaretKeepsItsCellsLook);
   AddTest(tests, "QaFlowRegression/AHoveredTerminalLinkRepaintsItsRow", TestAHoveredTerminalLinkRepaintsItsRow);
   AddTest(tests, "QaFlowRegression/ATerminalsEchoRepaintsItsRowNotItsPane",
           TestATerminalsEchoRepaintsItsRowNotItsPane);

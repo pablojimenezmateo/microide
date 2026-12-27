@@ -203,10 +203,11 @@ void PrepareTerminalGridFrame(PreparedFrameState& frame, const TerminalGridInput
         if (caret.style == TerminalCaretPaint::Style::Solid && caret.shape == terminal::TerminalCursorShape::Block &&
             pane.cursor.row >= pane.first_row && pane.cursor.row - pane.first_row < pane.lines.size()) {
           const terminal::TerminalLine& line = pane.lines[pane.cursor.row - pane.first_row];
-          if (pane.cursor.column < line.cells.size() && !line.cells[pane.cursor.column].DisplayText().empty()) {
+          if (pane.cursor.column < line.cells.size() && !line.cells[pane.cursor.column].style.hidden() &&
+              !line.cells[pane.cursor.column].DisplayText().empty()) {
             caret.glyph = &line.cells[pane.cursor.column];
             if (caret.glyph->length > 1 && inputs.terminal_text != nullptr) {
-              bounds.w = std::max(bounds.w, inputs.terminal_text->MeasureWidth(caret.glyph->DisplayText()));
+              bounds.w = std::max(bounds.w, inputs.terminal_text->Face(terminal::FaceOf(*caret.glyph)).MeasureWidth(caret.glyph->DisplayText()));
             }
           }
         }
@@ -329,9 +330,11 @@ void PaintTerminalGridCaret(SDL_Renderer* renderer, const PreparedFrameState& fr
   }
   FillRect(renderer, shape_rect, theme.terminal_cursor);
   if (caret.glyph != nullptr) {
-    terminal_text.DrawString(renderer, caret.cell.x, caret.cell.y + 1.0f,
-                             render::ToSdlColor(terminal::ResolveTerminalCellColors(caret.glyph->style, PanePalette(pane, theme)).background),
-                             caret.glyph->DisplayText());
+    const terminal::TerminalPaintPalette palette = PanePalette(pane, theme);
+    terminal_text.Face(terminal::FaceOf(*caret.glyph))
+        .DrawString(renderer, caret.cell.x, caret.cell.y + 1.0f,
+                    render::ToSdlColor(terminal::ResolveTerminalCellColors(caret.glyph->style, palette).background),
+                    caret.glyph->DisplayText());
   }
 }
 

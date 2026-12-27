@@ -169,10 +169,7 @@ void PlanTerminalRow(const TerminalLine& line,
       continue;
     }
     const util::Rgba8 color = cells[column].foreground;
-    const auto face_of = [&](std::size_t index) {
-      const TerminalStyle& style = line.cells[index].style;
-      return util::FontStyleFor(style.bold(), style.italic());
-    };
+    const auto face_of = [&](std::size_t index) { return FaceOf(line.cells[index]); };
     const util::FontStyle face = face_of(column);
     std::size_t end = column + 1;
     if (!is_wide_lead(column)) {

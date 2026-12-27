@@ -59,6 +59,10 @@ TerminalRowEmphasis TerminalRowSelectionEmphasis(const std::optional<TerminalSel
 
 inline constexpr float kTerminalEmphasisMinimumContrast = 4.5f;
 
+inline util::FontStyle FaceOf(const TerminalCell& cell) {
+  return util::FontStyleFor(cell.style.bold(), cell.style.italic());
+}
+
 struct TerminalRowPaintPlan {
   struct Fill {
     std::size_t begin = 0;
