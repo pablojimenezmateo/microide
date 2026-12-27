@@ -414,7 +414,7 @@ void WorkspaceShell::Shutdown() {
 
 void WorkspaceShell::RequestQuit(bool forced) {
   MakeEditorTabService().WriteModifiedNotes();
-  SettleTabIoBeforeTeardown(save_formatter_service_, file_io_, context_.current_project_state.root);
+  SettleTabIoBeforeLeavingAProject(save_formatter_service_, file_io_, context_.current_project_state.root);
   if (forced && context_.prompts.dirty_visible) {
     DismissDirtyPrompt(false);
   }

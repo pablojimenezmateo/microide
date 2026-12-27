@@ -305,24 +305,6 @@ same id is one switch.
 
 To fix it, keep the choice per adapter type, in the panel and in the persisted record.
 
-### TD-2026-12-27-483 — closing a project waits on the shell thread for a file read in flight.
-
-`WorkspaceShell::CloseProject` and the quit path call `SettleTabIoBeforeTeardown`, which
-ends in `FileReadService::FlushPendingReads()`: the shell thread sleeps until the one
-reader thread is idle. A read that is slow -- a 50 MB file, a disk under load -- is that
-long a freeze of the window. Soak 049ca74b0cee's second sighting is this wait: 2.64 s
-blocked in `TaskExecutor::WaitForIdle` under `CloseProject`, reached from a dirty
-prompt's save continuation. Its first sighting was the machine (page faults on the
-binary's own code), and the liveness oracle no longer files that kind.
-
-The reads are cancelled first (`CancelAll`), so no completion lands on a project that is
-gone; the wait that remains is for the reader thread to leave the read it is in, which
-no flag interrupts, and the `on_worker` step that runs there. The flush is deliberate
-(`architecture-invariants.md`: close flushes only true file reads). To drop the wait,
-whatever an `on_worker` step touches has to be owned by the task itself, so that a
-project can be torn down while the reader finishes a read nobody wants. That moves the
-invariant, so it is a decision before it is a patch.
-
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and

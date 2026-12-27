@@ -65,6 +65,7 @@ const std::vector<NamedRule>& WorkspaceArchitectureRuleList() {
       {"CheckCoordinatorOperationsAreCalled", CheckCoordinatorOperationsAreCalled},
       {"CheckRedrawHooksAreRequestFrame", CheckRedrawHooksAreRequestFrame},
       {"CheckGitGathersRunOnTheGatherWorker", CheckGitGathersRunOnTheGatherWorker},
+      {"CheckReadWorkerStepsOwnWhatTheyTouch", CheckReadWorkerStepsOwnWhatTheyTouch},
       {"CheckFactoryHooksDoNotForwardToServices", CheckFactoryHooksDoNotForwardToServices},
       {"CheckWorkspaceGitCallsRatchetDown", CheckWorkspaceGitCallsRatchetDown},
       {"CheckRenderTuDoesNotMaterializeStrings", CheckRenderTuDoesNotMaterializeStrings},
