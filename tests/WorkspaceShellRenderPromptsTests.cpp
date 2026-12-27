@@ -76,7 +76,6 @@ void TestPromptSurfacePaintsEveryAction() {
       {Action::DiscardGitEntry, Kind::Confirm},
       {Action::DiscardPatchPreview, Kind::Confirm},
       {Action::SetGitOutgoingBaseRef, Kind::TextInput},
-      {Action::OpenExternalUrl, Kind::Confirm},
       {Action::ConfirmCommitAmend, Kind::Confirm},
       {Action::ConfirmCommitNoVerify, Kind::Confirm},
       {Action::ConfirmCommitWarnings, Kind::Confirm},
@@ -178,9 +177,9 @@ void TestPromptsPaintAtDegenerateWindowSizes() {
       WorkspaceShellTestAccess::SetWindowSize(shell, width, height);
 
       WorkspaceShellTestAccess::OpenPromptSurfaceForTest(
-          shell, PromptSurfaceState::Action::OpenExternalUrl,
+          shell, PromptSurfaceState::Action::DiscardGitChanges,
           PromptSurfaceState::Kind::Confirm, source,
-          "https://example.invalid/long/enough/to/need/truncating");
+          "a/path/long/enough/to/need/truncating/in/this/window.txt");
       WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
 
       WorkspaceShellTestAccess::OpenPromptSurfaceForTest(

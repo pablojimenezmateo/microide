@@ -202,8 +202,6 @@ std::string_view WorkspaceShell::PromptSurfaceTitle() const {
       return "Discard Patch";
     case PromptSurfaceState::Action::SetGitOutgoingBaseRef:
       return "Outgoing Base Ref";
-    case PromptSurfaceState::Action::OpenExternalUrl:
-      return "Open External Link";
     case PromptSurfaceState::Action::ConfirmCommitAmend:
       return "Amend Commit";
     case PromptSurfaceState::Action::ConfirmCommitNoVerify:
@@ -280,8 +278,6 @@ std::string WorkspaceShell::PromptSurfaceMessage() const {
                  : context_.prompts.surface.detail;
     case PromptSurfaceState::Action::SetGitOutgoingBaseRef:
       return "Compare outgoing files against this ref.";
-    case PromptSurfaceState::Action::OpenExternalUrl:
-      return "Open " + context_.prompts.surface.detail + " in your browser?";
     case PromptSurfaceState::Action::ConfirmCommitAmend:
     case PromptSurfaceState::Action::ConfirmCommitNoVerify:
     case PromptSurfaceState::Action::ConfirmCommitWarnings:
@@ -333,7 +329,6 @@ std::string WorkspaceShell::PromptSurfaceMessage() const {
 std::string_view WorkspaceShell::PromptSurfaceDetail() const {
   switch (context_.prompts.surface.action) {
     case PromptSurfaceState::Action::SetGitOutgoingBaseRef:
-    case PromptSurfaceState::Action::OpenExternalUrl:
     case PromptSurfaceState::Action::RenameSymbol:
     case PromptSurfaceState::Action::NewNote:
     case PromptSurfaceState::Action::NewNoteFolder:
@@ -400,8 +395,6 @@ std::array<std::string_view, 2> WorkspaceShell::PromptSurfaceActionLabels() cons
       return {"Discard", "Cancel"};
     case PromptSurfaceState::Action::SetGitOutgoingBaseRef:
       return {"Use Ref", "Cancel"};
-    case PromptSurfaceState::Action::OpenExternalUrl:
-      return {"Open Link", "Cancel"};
     case PromptSurfaceState::Action::ConfirmCommitAmend:
       return {"Amend", "Cancel"};
     case PromptSurfaceState::Action::ConfirmCommitNoVerify:
@@ -516,13 +509,6 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
   const Action action = context_.prompts.surface.action;
   if (action == Action::About) {
     (void)WriteClipboardText(VersionInfoText(CurrentAboutFacts(ui_scale_, startup_options_)));
-    MakePromptSurfaceService().DismissPromptSurface(true);
-    return;
-  }
-  if (action == Action::OpenExternalUrl) {
-    const std::string url = context_.prompts.surface.detail;
-    const bool opened = !url.empty() && OpenExternalUrl(url);
-    (void)opened;
     MakePromptSurfaceService().DismissPromptSurface(true);
     return;
   }

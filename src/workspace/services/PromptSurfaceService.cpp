@@ -242,13 +242,4 @@ void PromptSurfaceService::SetServerStopBody(std::string body) {
   operations_.request_frame();
 }
 
-void PromptSurfaceService::OpenExternalUrlPrompt(std::string url) {
-  if (url.empty()) {
-    return;
-  }
-
-  OpenPromptSurface(PromptSurfaceState::Action::OpenExternalUrl, PromptSurfaceState::Kind::Confirm, {}, {});
-  prompts_.surface.detail = std::move(url);
-}
-
 }
