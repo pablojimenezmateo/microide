@@ -28,15 +28,8 @@ ReloadLineMap ReloadLineMap::Between(const TextBuffer& before, const TextBuffer&
   map.before_size_ = before.size();
   map.after_size_ = after.size();
   const std::size_t common = std::min(map.before_size_, map.after_size_);
-  std::size_t prefix = 0;
-  while (prefix < common && before.LineView(prefix) == after.LineView(prefix)) {
-    ++prefix;
-  }
-  std::size_t suffix = 0;
-  while (suffix < common - prefix &&
-         before.LineView(map.before_size_ - 1 - suffix) == after.LineView(map.after_size_ - 1 - suffix)) {
-    ++suffix;
-  }
+  const std::size_t prefix = before.CommonPrefixLines(after);
+  const std::size_t suffix = before.CommonSuffixLines(after, common - prefix);
   map.unchanged_prefix_ = prefix;
   if (prefix > 0) {
     map.runs_.push_back(Run{.before = 0, .after = 0, .length = prefix});

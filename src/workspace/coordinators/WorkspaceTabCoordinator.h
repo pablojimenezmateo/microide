@@ -62,6 +62,7 @@ class TabCoordinator {
     std::function<void(const std::filesystem::path&)> note_write_recovered;
     std::function<bool(const std::filesystem::path&)> note_mutation_in_flight;
     std::function<std::uint64_t(const std::filesystem::path&)> begin_async_file_read;
+    std::function<void(const std::filesystem::path&)> begin_async_reload;
     std::function<void(std::uint64_t)> cancel_async_file_read;
     std::function<void(std::uint64_t tab_id, bool saved)> settle_save;
     std::function<void(const std::filesystem::path&)> recheck_disk_after_save;
@@ -106,14 +107,15 @@ class TabCoordinator {
   using EchoGuard = EditorReloadEchoGuard;
   bool ReloadCleanEditorTabsForPath(const std::filesystem::path& path,
                                     EchoGuard echo_guard = EchoGuard::Check,
-                                    std::vector<std::filesystem::path>* reloaded_paths = nullptr);
+                                    std::vector<std::filesystem::path>* reloaded_paths = nullptr,
+                                    editor::TextViewport* loaded = nullptr);
   void ReloadEditorTabsForPathFromDisk(const std::filesystem::path& path);
   void NoteDiskChangedUnderEditsForPath(const std::filesystem::path& path);
   bool NoteMissedDiskChangeUnderEdits(const std::filesystem::path& path);
   bool RevertEditorTabsForPath(const std::filesystem::path& path);
   bool ReopenEditor(DeferredTabHandle view);
   bool ReloadEditorTabsForPath(const std::filesystem::path& path, bool clean_only,
-                               EchoGuard echo_guard = EchoGuard::Check);
+                               EchoGuard echo_guard = EchoGuard::Check, editor::TextViewport* loaded = nullptr);
   bool KeepEditorTabsForPath(const std::filesystem::path& path);
   bool DiskSignatureMatchesOpenView(const std::filesystem::path& path) const;
 
@@ -139,6 +141,7 @@ class TabCoordinator {
   bool OpenEditorViewForPath(const std::filesystem::path& path, editor::TextViewport& view) const;
   [[nodiscard]] std::filesystem::path PathOfOpenFile(const std::filesystem::path& path) const;
   static constexpr std::uintmax_t kAsyncOpenThresholdBytes = 4ull * 1024 * 1024;
+  [[nodiscard]] static bool IsReadOffThread(const std::filesystem::path& normalized_path);
   [[nodiscard]] bool ShouldOpenOffThread(const std::filesystem::path& normalized_path) const;
   [[nodiscard]] std::uint64_t BeginOffThreadOpen(const std::filesystem::path& normalized_path,
                                                  editor::TextViewport& view) const;

@@ -70,6 +70,9 @@ class PieceTree {
   void PushBackLine(const std::string& value);
 
   std::size_t ByteSize() const noexcept { return TreeLength(root_); }
+  bool SameTextAs(const PieceTree& other) const;
+  std::size_t CommonPrefixLines(const PieceTree& other) const;
+  std::size_t CommonSuffixLines(const PieceTree& other, std::size_t max_lines) const;
 
   void AppendWholeText(std::string& out) const {
     const std::uint32_t bytes = TreeLength(root_);
@@ -205,6 +208,7 @@ class PieceTree {
   void ReplaceLineRangeFrom(std::size_t start, std::size_t removed, const Lines& inserted);
   std::string_view TryViewRange(std::uint32_t pos, std::uint32_t length, bool& ok) const;
   std::string_view PieceFrom(std::uint32_t pos) const;
+  bool SameBytes(std::uint32_t pos, const PieceTree& other, std::uint32_t other_pos, std::uint32_t length) const;
 
   std::uint32_t LineStartByteMemoized(std::size_t line) const;
 

@@ -358,7 +358,15 @@
   void RefreshProjectFileViews();
   void ApplyExternalFileChange(const std::filesystem::path& normalized_path,
                                std::set<std::filesystem::path>& dirty_external_paths,
-                               std::set<std::filesystem::path>& refresh_compare_paths);
+                               std::set<std::filesystem::path>& refresh_compare_paths,
+                               editor::TextViewport* loaded = nullptr);
+  void ApplyExternalFileChangeNow(const std::filesystem::path& normalized_path, editor::TextViewport* loaded = nullptr);
+  std::uint64_t BeginEditorFileRead(
+      const std::filesystem::path& path,
+      std::function<void(project::FileReadService::Completion, editor::TextViewport)> landed);
+  void BeginLargeFileReload(const std::filesystem::path& path);
+  enum class LargeReload { Reading, ReadingAndChangedAgain };
+  std::map<std::filesystem::path, LargeReload> pending_large_reloads_;
   void BeginExternalChangeConfirm(const std::filesystem::path& normalized_path);
   void ApplyExternalChangeConfirm(const std::filesystem::path& normalized_path, bool read_ok,
                                   const std::optional<std::uint64_t>& digest,
