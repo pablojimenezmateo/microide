@@ -3656,6 +3656,25 @@ void TestAWordMuchWiderThanTheLineCostsItsLinesNotItsLengthSquared() {
   });
 }
 
+void TestTextStartingWithASpaceBeforeALongWordWrapsWithoutAnEmptyLine() {
+  microide::render::TextRenderer renderer;
+  const float max_width = renderer.MeasureWidth(std::string(5, 'x'));
+  std::vector<std::string> lines;
+  renderer.ForEachWrappedLine(" " + std::string(12, 'x'), max_width, {}, [&](std::string_view line) {
+    lines.emplace_back(line);
+    return true;
+  });
+  std::string joined;
+  bool any_empty = false;
+  for (const std::string& line : lines) {
+    any_empty = any_empty || line.empty();
+    joined += line;
+  }
+  Expect(!any_empty, "no line of the wrap is empty: " + std::to_string(lines.size()) + " lines, the first of " +
+                         std::to_string(lines.empty() ? 0 : lines.front().size()) + " bytes");
+  Expect(joined == std::string(12, 'x'), "and the word is all there: " + joined);
+}
+
 void TestAFactThatFitsALineIsNotBrokenAcrossTwo() {
   microide::render::TextRenderer renderer;
   const auto lines_of = [&](std::string_view text, float max_width) {
@@ -3865,6 +3884,8 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
           TestTheFittingPrefixIsTheLongestPrefixThatFits);
   AddTest(tests, "TextRenderer/AWordMuchWiderThanTheLineCostsItsLinesNotItsLengthSquared",
           TestAWordMuchWiderThanTheLineCostsItsLinesNotItsLengthSquared);
+  AddTest(tests, "TextRenderer/TextStartingWithASpaceBeforeALongWordWrapsWithoutAnEmptyLine",
+          TestTextStartingWithASpaceBeforeALongWordWrapsWithoutAnEmptyLine);
   AddTest(tests, "TextRenderer/AFactThatFitsALineIsNotBrokenAcrossTwo", TestAFactThatFitsALineIsNotBrokenAcrossTwo);
   AddTest(tests, "TextRenderer/TruncateToWidthEphemeralViewIsInvalidatedByNextCall",
           TestTruncateToWidthEphemeralViewIsInvalidatedByNextCall);

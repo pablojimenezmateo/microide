@@ -77,7 +77,7 @@ class TextRenderer {
       }
       const std::string_view candidate = text.substr(line_start, word_end - line_start);
       if (line_start != word_start && MeasureWidth(candidate) > max_width) {
-        if (!emit(text.substr(line_start, line_end - line_start))) {
+        if (line_end > line_start && !emit(text.substr(line_start, line_end - line_start))) {
           return;
         }
         line_start = word_start;
