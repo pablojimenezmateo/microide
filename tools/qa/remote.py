@@ -86,6 +86,18 @@ What it checks, each as the user would see it, with the measured latencies:
   L  relaunch on the mirror     the project reconnects from its record and a save pushes
   M  project search             a file the host just created is found over the mirror
   N  tree operations            a new file, a rename and a delete reach the host
+  TF folders in the sidebar     a folder copied, moved, renamed and deleted with the
+                                files in it by the tree's own keys: each lands on the
+                                host whole, and both trees are equal after every one
+  TG output outruns the link   a host terminal prints 60000 lines at once; scrolled up,
+                                what the link left out is fetched, no line is shown
+                                twice or out of order, and no gap stays in view
+  TH tools on the host         a save runs the plugin's formatter on the host's file; a
+                                language server started there answers again after the
+                                link was cut and came back
+  TS the server's own table    `microide-server status` on the host lists the project,
+                                each of its terminals once with its pid, folder and
+                                clients, and the shells that ended as exited
   R  the Remote menu            the host's segment opens it above itself; the verbs are
                                 live; the arrows walk them; Enter runs Show Status
   O  a mouse-owning TUI         a program on the host that owns the mouse (flows_cursor's
@@ -177,7 +189,7 @@ REPO = Path(__file__).resolve().parents[2]
 COST_GROUPS = ("W", "X", "WN", "WL")
 # Every other group, each playable on its own (run.py REMOTE_FLOWS_PROFILE).
 FLOW_GROUPS = ("B", "C", "D", "D2", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "NC", "O", "P", "Q", "R", "S",
-               "T", "U", "V", "Y", "Z", "ZN")
+               "T", "TF", "TG", "TH", "TS", "U", "V", "Y", "Z", "ZN")
 EDIT_FILE = "LICENSE"  # the agents never touch it (not a source extension)
 
 
@@ -943,6 +955,183 @@ class Suite:
         app.send("set-setting", "chrome.project_tabs.hide_when_single", "true")
         self.close_all_terminals()
         app.check("V")
+
+    # ---- group TS: the table `microide-server status` prints --------------
+    def status_table(self) -> str:
+        return self.host.ssh('"$HOME/.local/share/microide/server/microide-server" status')
+
+    def run_status_table(self) -> None:
+        app, root = self.app, self.host.root
+        self.close_all_terminals()
+        for line in (f"cd {root}", f"cd {root}/src 2>/dev/null || cd {root}", "sleep 1000"):
+            self.new_terminal(line)
+        self.all_started()
+        rows, dt = wait_for(lambda: (lambda ts: ts if len(ts) == 3 and all(int(t.get("pid", 0)) > 0 for t in ts)
+                                     else None)(self.host_terminals()), 30, 0.3)
+        self.record("TS.three-terminals", rows is not None, f"{dt:.1f}s {self.host_terminals()}")
+        if rows is None:
+            return
+        table = self.status_table().splitlines()
+        header = next((line for line in table if line.startswith(root)), "")
+        self.record("TS.first-line-is-the-server", bool(table) and table[0].startswith("microide-server ")
+                    and f"pid {self.host_status().get('pid')} " in table[0] + " ", f"{table[:1]}")
+        self.record("TS.project-is-open", bool(header) and "not open" not in header, f"{table}")
+        listed = [[line for line in table if line.startswith(f"    terminal #{t['handle']} ")
+                   or line.startswith(f"    terminal #{t['handle']}\t")] for t in rows]
+        self.record("TS.each-terminal-once-with-its-pid",
+                    all(len(lines) == 1 and re.search(rf"\bpid {t['pid']}\b", lines[0]) and "1 client" in lines[0]
+                        for t, lines in zip(rows, listed)), f"{rows} {table}")
+        app.send("project-close"); app.settle(0.5)
+        kept, dt = wait_for(lambda: (lambda text: text if text.count("0 clients") == 3 else None)(self.status_table()),
+                            15, 0.5)
+        self.record("TS.a-closed-project's-terminals-have-no-client", kept is not None,
+                    f"{dt:.1f}s {self.status_table()}")
+        app.send("remote-open", f"{self.host.name}:{root}")
+        self.wait_ready(120)
+        self.all_started()
+        self.close_all_terminals()
+        ended, dt = wait_for(lambda: "terminal #" not in self.status_table() or None, 15, 0.5)
+        self.record("TS.closed-terminals-are-gone", bool(ended), f"{dt:.1f}s {self.status_table()}")
+        app.check("TS")
+
+    # ---- group TG: a terminal that prints faster than the link carries ----
+    def run_output_outruns_link(self) -> None:
+        app, mark, last = self.app, f"QA-TG-{self.token}", 60000
+        self.close_all_terminals()
+        app.send("set-setting", "terminal.scrollback_lines", str(last + 2000))
+        self.new_terminal(f"seq 1 {last} | sed 's/^/{mark}-/'")
+        done, dt = wait_for(lambda: f"{mark}-{last}" in self.term_text(0), 60, 0.3)
+        self.record("TG.the-end-arrives", bool(done), f"{dt:.1f}s")
+
+        def numbers() -> list[int]:
+            text = app.query("terminal-output", {"tab": 0, "pane": 0, "lines": last + 2000}).get("text", "")
+            return [int(n) for n in re.findall(rf"^{mark}-(\d+)$", text, re.MULTILINE)]
+        held = numbers()
+        self.info("TG.held-before-scrolling", f"{len(held)} of {last} lines")
+        self.record("TG.in-order", held == sorted(set(held)), f"{len(held)} rows, {len(set(held))} different")
+        term = app.ui().get("terminal")
+        if not term:
+            self.record("TG.terminal-geometry", False, "no terminal in the ui query")
+            return
+        x, y, w, h = term["rect"]
+
+        def all_of_it() -> list[int] | None:
+            app.wheel(x + w / 2, y + h / 2, -400)
+            rows = numbers()
+            return rows if len(rows) >= last else None
+        rows, dt = wait_for(all_of_it, 120, 0.1)
+        self.record("TG.scrolling-up-fetches-the-rest", rows == list(range(1, last + 1)),
+                    f"{dt:.1f}s {len(numbers())} rows")
+        app.screenshot("TG-top")
+        app.send("set-setting", "terminal.scrollback_lines", "2000")
+        self.close_all_terminals()
+        app.check("TG")
+
+    # ---- group TF: folders in a remote project's sidebar ------------------
+    def run_folder_operations(self) -> None:
+        app, host, base = self.app, self.host, f"tf-{self.token}"
+        files = {"a.txt": "alpha", "deep/b.txt": "beta", "deep/er/c.txt": "gamma"}
+        made = " && ".join(f"mkdir -p $(dirname {rel}) && echo {text} > {rel}" for rel, text in files.items())
+        host.ssh(f"mkdir -p {host.root}/{base}/box {host.root}/{base}/dest && cd {host.root}/{base} && "
+                 f"echo keep > dest/keep.txt && cd box && {made}")
+        self.mirror_has(f"{base}/box/deep/er/c.txt", "gamma", 30)
+        self.mirror_has(f"{base}/dest/keep.txt", "keep", 30)
+        app.send("open", f"{base}/dest/keep.txt"); app.settle(0.5)
+        app.send("sidebar-show", "tree"); app.send("focus", "sidebar")
+
+        def select(name: str) -> bool:
+            row = app.wait_for(f"row:tree/{name}", 5.0)
+            if row is None:
+                return False
+            app.click(*app.center(row)); app.settle(0.2)
+            return True
+
+        def landed(what: str, there: dict[str, str], gone: tuple[str, ...] = ()) -> None:
+            def equal() -> bool | None:
+                on_host = host.tree_hashes()
+                names = {rel for rel in on_host if rel.startswith(f"{base}/")}
+                wanted = {f"{base}/{rel}" for rel in there}
+                if names != wanted or any(rel.startswith(f"{base}/{old}/") for rel in names for old in gone):
+                    return None
+                return not self.trees_equal()[2] or None
+            ok, dt = wait_for(equal, 30, 0.5)
+            text = all(host.file(f"{base}/{rel}").strip() == body for rel, body in there.items()) if ok else False
+            left = [old for old in gone if host.ssh(f"test -e {host.root}/{base}/{old} && echo there").strip()]
+            self.record(f"TF.{what}", bool(ok) and text and not left,
+                        f"{dt:.1f}s left={left} differ={sorted(self.trees_equal()[2])[:8]} remote={self.remote()}")
+
+        def under(folder: str) -> dict[str, str]:
+            return {f"{folder}/{rel}": text for rel, text in files.items()}
+        keep = {"dest/keep.txt": "keep"}
+        select("box"); app.key("ctrl+c"); app.key("ctrl+v")
+        landed("copy-beside-itself", {**keep, **under("box"), **under("box copy")})
+        select("box copy"); app.key("ctrl+x"); select("dest"); app.key("ctrl+v")
+        landed("move-into-a-folder", {**keep, **under("box"), **under("dest/box copy")}, ("box copy",))
+        select("box"); app.key("F2"); app.settle(0.4)
+        app.key("ctrl+a"); app.type("crate\n")
+        landed("rename", {**keep, **under("crate"), **under("dest/box copy")}, ("box",))
+        select("dest"); app.key("Delete"); app.settle(0.4); app.key("Return")
+        landed("delete", under("crate"), ("dest",))
+        self.record("TF.nothing-waits", self.remote().get("conflicts") == 0 and self.remote().get("unsentPushes") == 0,
+                    f"{self.remote()}")
+        app.check("TF")
+
+    # ---- group TH: a formatter and a language server on the host ----------
+    def load_plugin(self, source: Path, label: str) -> None:
+        """Installs a plugin into the app's own (isolated) config and reloads."""
+        app = self.app
+        plugins = Path(app.env["XDG_CONFIG_HOME"]) / "microide" / "plugins"
+        plugins.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(source, plugins / source.name, dirs_exist_ok=True)
+        app.settle(0.5)
+        before = max((n.get("seq", 0) for n in self.recent_notifs()), default=0)
+        reply = app.send("plugins-reload")
+        # The reload runs on the plugin worker; its summary arrives as a toast. From
+        # `recent`, by posting number, like F's reconnecting row: a toast gone before
+        # the next poll answers is only ever seen there (the qa-remote slow-link run
+        # at 01b6c3be7 missed it once in 10 s).
+        toast, dt = wait_for(lambda: next((n["message"] for n in self.recent_notifs()
+                                           if n.get("seq", 0) > before and re.search(r"Loaded \d+ plugin", n["message"])),
+                                          None), 10, 0.25)
+        self.record(label, toast is not None, f"{reply} toast={toast!r} after {dt:.1f}s")
+        app.settle(1.0)
+
+    def run_tools_on_host(self) -> None:
+        app, host, tok = self.app, self.host, self.token
+        self.load_plugin(REPO / "tools" / "qa" / "plugins" / "qa-save", "TH.save-plugin-loaded")
+        self.load_plugin(REPO / "plugins" / "cpp-lsp", "TH.cpp-lsp-plugin-loaded")
+        app.send("set-setting", "editor.format_on_save", "true")
+        rel = f"qa/th-{tok}.qasave"
+        host.ssh(f"mkdir -p {host.root}/qa && echo 'keep qa-todo' > {host.root}/{rel}")
+        self.mirror_has(rel, "keep", 30)
+        app.send("open", rel); app.settle(0.5)
+        self.type_line("typed"); app.send("save")
+        ok, dt = wait_for(lambda: host.file(rel) == "TYPED\nKEEP QA-DONE\n" or None, 30, 0.3)
+        self.record("TH.formatted-on-save", bool(ok) and app.text() == "TYPED\nKEEP QA-DONE\n",
+                    f"{dt:.1f}s host={host.file(rel)!r} buffer={app.text()!r}")
+
+        source = f"qa/th-{tok}.c"
+        host.ssh(f"printf 'static int helper(int x) {{\n  return x + 1;\n}}\n\nint main(void) {{\n"
+                 f"  return helper(41);\n}}\n' > {host.root}/{source}")
+        self.mirror_has(source, "helper(41)", 30)
+
+        def goes_to_definition(name: str) -> None:
+            app.send("open", source)
+            app.send("goto", "6:12")
+            app.send("goto-definition")
+            tab, dt = wait_for(lambda: (lambda t: t if t and t["cursorLine"] == 1 else None)(self.active_tab()), 30, 0.3)
+            self.record(name, tab is not None, f"{dt:.1f}s tab={tab or self.active_tab()}")
+        goes_to_definition("TH.definition-on-the-host")
+        self.inject("link")
+        wait_for(lambda: self.remote().get("state") != "ready" or None, 10, 0.05)
+        msg, _, ready = self.wait_ready(60)
+        self.record("TH.link-came-back", ready, msg)
+        goes_to_definition("TH.definition-after-the-link-was-cut")
+        self.type_line("int added;")
+        app.send("save")
+        ok, dt = wait_for(lambda: "int added;" in host.file(source) or None, 30, 0.3)
+        self.record("TH.edit-after-the-link-was-cut-lands", bool(ok), f"{dt:.1f}s")
+        app.check("TH")
 
     # ---- group S: what follows the user between machines and over time ----
     def left_session(self) -> tuple[str, str]:
@@ -2340,22 +2529,7 @@ class Suite:
 
         if self.runs("H"):
             # The bundled cpp-lsp plugin registers clangd; the isolated config starts empty.
-            plugins = Path(app.env["XDG_CONFIG_HOME"]) / "microide" / "plugins"
-            plugins.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(REPO / "plugins" / "cpp-lsp", plugins / "cpp-lsp", dirs_exist_ok=True)
-            app.settle(0.5)
-            before = max((n.get("seq", 0) for n in self.recent_notifs()), default=0)
-            reply = app.send("plugins-reload")
-            # The reload runs on the plugin worker; its summary arrives as a toast.
-            # From `recent`, by posting number, like F's reconnecting row: a toast
-            # gone before the next poll answers is only ever seen there (the
-            # qa-remote slow-link run at 01b6c3be7 missed it once in 10 s).
-            toast, dt = wait_for(lambda: next((n["message"] for n in self.recent_notifs()
-                                               if n.get("seq", 0) > before and "Loaded 1 plugin" in n["message"]),
-                                              None), 10, 0.25)
-            self.record("H.cpp-lsp-plugin-loaded", toast is not None,
-                        f"{reply} toast={toast!r} after {dt:.1f}s")
-            app.settle(1.0)
+            self.load_plugin(REPO / "plugins" / "cpp-lsp", "H.cpp-lsp-plugin-loaded")
             host.ssh(f"mkdir -p {host.root}/qa && printf 'static int helper(int x) {{\\n  return x + 1;\\n}}\\n"
                      f"\\nint main(void) {{\\n  return helper(41);\\n}}\\n' > {host.root}/qa/qa_gd.c")
             ok, dt = self.mirror_has("qa/qa_gd.c", "helper(41)", 20)
@@ -2496,6 +2670,14 @@ class Suite:
             app.check("N")
         if self.runs("Y"):
             self.run_tree_conflicts()
+        if self.runs("TF"):
+            self.run_folder_operations()
+        if self.runs("TH"):
+            self.run_tools_on_host()
+        if self.runs("TS"):
+            self.run_status_table()
+        if self.runs("TG"):
+            self.run_output_outruns_link()
         if self.runs("T"):
             self.run_terminal_restore()
         if self.runs("V"):
