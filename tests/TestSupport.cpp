@@ -186,6 +186,17 @@ void Await(const std::function<bool()>& met, std::string_view what) {
   SetAwaited({});
 }
 
+void Await(const std::function<bool()>& met, const std::function<std::string()>& describe) {
+  constexpr int kPollsBetweenDescriptions = 200;
+  for (int polls = 0; !met(); ++polls) {
+    if (polls % kPollsBetweenDescriptions == 0) {
+      SetAwaited(describe());
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  SetAwaited({});
+}
+
 std::string WhatTheTestAwaits() {
   std::lock_guard lock(g_awaited_mutex);
   return g_awaited;

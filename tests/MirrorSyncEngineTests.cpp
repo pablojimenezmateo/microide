@@ -3117,9 +3117,11 @@ class HeldGate final : public project::FileWriteGate {
  public:
   std::promise<void> entered;
   std::promise<void> let_go;
+  std::atomic_bool left{false};
   Result WriteText(const std::filesystem::path&, std::string_view, const project::WriteExpectation&, Signature) override {
     entered.set_value();
     let_go.get_future().wait();
+    left.store(true);
     Result result;
     result.ok = true;
     return result;
@@ -3142,13 +3144,17 @@ void TestMirrorRoutingChangesHandsWithoutWaitingForAWriter() {
   project::remote::MirrorRoutingWriteGate::AwaitWriters await_writers = router.Unregister(mirror);
   router.Register(mirror, reopened);
   const bool new_gate_writes = router.WriteText(mirror / "b.c", "x", project::WriteExpectation::Anything()).ok && reopened.written.size() == 1;
-  std::future<void> writers_done = std::async(std::launch::async, std::move(await_writers));
-  const bool waited = writers_done.wait_for(std::chrono::milliseconds(200)) == std::future_status::timeout;
+  std::promise<void> about_to_wait;
+  std::future<bool> writer_had_left = std::async(std::launch::async, [&] {
+    about_to_wait.set_value();
+    await_writers();
+    return closing.left.load();
+  });
+  about_to_wait.get_future().wait();
   closing.let_go.set_value();
   Expect(new_gate_writes, "the reopened project's gate takes the next write meanwhile");
-  Expect(waited, "the old gate is not given up while its writer is in it");
+  Expect(writer_had_left.get(), "the old gate is given up only once its writer has left it");
   Expect(writer.get(), "the write under way finishes through the old gate");
-  writers_done.get();
 }
 
 void TestMirrorAHostChangeDoesNotRewriteTheWholeState() {

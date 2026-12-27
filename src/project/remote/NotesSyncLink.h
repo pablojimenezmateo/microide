@@ -57,11 +57,13 @@ class NotesSyncLink {
    public:
     void Mark();
     [[nodiscard]] bool AwaitUnless(const std::stop_token& stop);
+    [[nodiscard]] bool Awaited() const;
 
    private:
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
     std::condition_variable_any departed_;
     bool gone_ = false;
+    bool awaited_ = false;
   };
 
   using Blocked = MirrorStore::Blocked;

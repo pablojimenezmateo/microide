@@ -121,7 +121,13 @@ void NotesSyncLink::Departure::Mark() {
 
 bool NotesSyncLink::Departure::AwaitUnless(const std::stop_token& stop) {
   std::unique_lock lock(mutex_);
+  awaited_ = true;
   return departed_.wait(lock, stop, [this] { return gone_; });
+}
+
+bool NotesSyncLink::Departure::Awaited() const {
+  std::lock_guard lock(mutex_);
+  return awaited_;
 }
 
 NotesSyncLink::~NotesSyncLink() {

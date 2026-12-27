@@ -64,6 +64,7 @@ class CpuTimingWindow {
 };
 
 void Await(const std::function<bool()>& met, std::string_view what);
+void Await(const std::function<bool()>& met, const std::function<std::string()>& describe);
 std::string WhatTheTestAwaits();
 
 bool WaitUntil(const std::function<bool()>& predicate,

@@ -109,24 +109,25 @@ void SettleFlow(FlowFixture& flow) {
   Access::SettleFileWrites(flow.shell);
 }
 
-bool FlowEventually(FlowFixture& flow, const std::function<bool()>& predicate,
-                    std::chrono::milliseconds timeout = 20s) {
-  return WaitUntil(
+template <typename What>
+void FlowEventually(FlowFixture& flow, const std::function<bool()>& predicate, What&& what) {
+  Await(
       [&] {
         SettleFlow(flow);
         return predicate();
       },
-      timeout);
+      std::forward<What>(what));
 }
 
-bool FlowReaches(FlowFixture& flow, State state, std::chrono::milliseconds timeout = 30s) {
-  return FlowEventually(
+template <typename What>
+void FlowReaches(FlowFixture& flow, State state, What&& what) {
+  FlowEventually(
       flow,
       [&] {
         const std::optional<NotesSyncService::Line> line = Access::NotesSync(flow.shell).StatusLine();
         return line.has_value() && line->state == state;
       },
-      timeout);
+      std::forward<What>(what));
 }
 
 bool IsSyncedLine(std::string_view line, std::string_view hub) {
@@ -192,9 +193,13 @@ struct SyncFixture {
   }
 
   void Settle() { SettleFlow(flow); }
-  bool Reaches(State state, std::chrono::milliseconds timeout = 30s) { return FlowReaches(flow, state, timeout); }
-  bool Eventually(const std::function<bool()>& predicate, std::chrono::milliseconds timeout = 20s) {
-    return FlowEventually(flow, predicate, timeout);
+  template <typename What>
+  void Reaches(State state, What&& what) {
+    FlowReaches(flow, state, std::forward<What>(what));
+  }
+  template <typename What>
+  void Eventually(const std::function<bool()>& predicate, What&& what) {
+    FlowEventually(flow, predicate, std::forward<What>(what));
   }
 
   std::string LineText() {
@@ -260,10 +265,10 @@ void TestASecondWindowSaysWhyItDoesNotSyncAndKeepsItsNotesUsable() {
   std::string error;
   Expect(other_window.Take(&error) == project::remote::MirrorLock::Result::Held, "another window holds: " + error);
   fixture.Link();
-  Expect(fixture.Eventually([&] {
+  fixture.Eventually([&] {
     return fixture.LineText() == "Offline \xC2\xB7 Another microide window syncs these notes.";
-  }),
-         [&] { return "the line names the other window: " + fixture.LineText(); });
+  },
+      [&] { return "the line names the other window: " + fixture.LineText(); });
   fixture.EditAndSave(fixture.Notes() / "plan.md", "edited ");
   Expect(ReadFile(fixture.Notes() / "plan.md") == "edited plan\n", "the note saves on disk");
   Expect(fixture.LineText() == "Offline \xC2\xB7 Another microide window syncs these notes.",
@@ -280,7 +285,7 @@ void TestAFirstLinkListsTheShownPlaceWhenItSettlesNotPerBatch() {
   fixture.ShowPlace();
   const CounterDelta listings(util::PerfCounterId::NotesFolderListings);
   fixture.Link();
-  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
+  fixture.Reaches(State::Synced, [&] { return "linked: " + fixture.LineText(); });
   const auto all_shown = [&] {
     for (std::size_t index = 0; index < kNotes; ++index) {
       if (fixture.Row((fixture.Notes() / ("hub" + std::to_string(index) + ".md")).string()) == nullptr) {
@@ -289,7 +294,7 @@ void TestAFirstLinkListsTheShownPlaceWhenItSettlesNotPerBatch() {
     }
     return true;
   };
-  Expect(fixture.Eventually(all_shown), "every pulled note shows once the sync settles");
+  fixture.Eventually(all_shown, "every pulled note shows once the sync settles");
   Expect(listings() <= 5,
          [&] { return "the place listed when it settled, not per batch: " + std::to_string(listings()); });
 }
@@ -341,24 +346,20 @@ void TestSyncTurnedOffAndOnWaitsForTheOldLinkInsteadOfBeingRefusedByIt() {
     shell_thread.Drain();
     return sync.StatusLine();
   };
-  const auto reaches = [&](State state) {
-    return WaitUntil([&] { return line().has_value() && line()->state == state; }, 30s);
+  const auto reaches = [&](State state, std::string_view what) {
+    Await([&] { return line().has_value() && line()->state == state; }, what);
   };
   sync.Apply("dev@fake-host", "");
-  Expect(reaches(State::Synced), "the first link syncs");
+  reaches(State::Synced, "the first link syncs");
   sync.Apply("", "");
   sync.Apply("dev@fake-host", "");
-  bool refused = false;
-  (void)WaitUntil(
-      [&] {
-        const std::optional<NotesSyncService::Line> now = line();
-        refused = refused || (now.has_value() && now->reason == NotesSyncService::Link::kSyncedElsewhere);
-        return false;
-      },
-      1500ms);
-  Expect(!refused, "the new link waits for the old one it replaces, not refused by its lock");
+  Expect(retiring.size() == 1, "the old link is handed over to be retired");
+  Await([&] { return retiring.front()->Gone()->Awaited(); }, "the new link waits for the old one to be gone");
+  const std::optional<NotesSyncService::Line> waiting = line();
+  Expect(!waiting.has_value() || waiting->reason != NotesSyncService::Link::kSyncedElsewhere,
+         "the new link waits for the old one it replaces, not refused by its lock");
   retiring.clear();
-  Expect(reaches(State::Synced), "and syncs once the old one is gone");
+  reaches(State::Synced, "and syncs once the old one is gone");
 }
 
 void TestWithTheSettingEmptyNothingSyncs() {
@@ -418,8 +419,8 @@ void TestTheFirstLinkFetchesEachHubNoteOnceWhileTheNotesPlaceWatches() {
     WriteFile(fixture.hub / ("n" + std::to_string(i) + ".md"), "note " + std::to_string(i) + "\n");
   }
   fixture.ShowPlace();
-  Expect(fixture.Eventually([&] { return Access::Notes(fixture.flow.shell).Listings().WatchesNatively(); }),
-         "the shown place watches the notes folder natively before the link starts, so pulled files wake it");
+  fixture.Eventually([&] { return Access::Notes(fixture.flow.shell).Listings().WatchesNatively(); },
+      "the shown place watches the notes folder natively before the link starts, so pulled files wake it");
   const CounterDelta reads_counted(util::PerfCounterId::RemoteFileReads);
   const CounterDelta bytes_counted(util::PerfCounterId::RemoteBytesReceived);
   const CounterDelta walks_counted(util::PerfCounterId::RemoteMirrorTreeWalks);
@@ -427,13 +428,12 @@ void TestTheFirstLinkFetchesEachHubNoteOnceWhileTheNotesPlaceWatches() {
   const CounterDelta rescans_counted(util::PerfCounterId::RemoteLocalRescans);
   const CounterDelta stats_counted(util::PerfCounterId::RemoteLocalRescanStats);
   fixture.Link();
-  Expect(fixture.Eventually(
+  fixture.Eventually(
              [&] {
                return fixture.Sync().StatusLine().has_value() && fixture.Sync().StatusLine()->state == State::Synced &&
                       std::filesystem::exists(fixture.Notes() / ("n" + std::to_string(kNotes - 1) + ".md"));
              },
-             120s),
-         [&] { return "the first link pulls every hub note: " + fixture.LineText(); });
+      [&] { return "the first link pulls every hub note: " + fixture.LineText(); });
   const std::uint64_t reads = reads_counted();
   const std::uint64_t bytes = bytes_counted();
   const std::uint64_t walks = walks_counted();
@@ -483,9 +483,9 @@ std::string LastPulledNote() { return "n99.md"; }
 template <typename MidPull>
 bool HoldingTheFirstPull(FlowFixture& flow, const FakeSshHost& host, const std::filesystem::path& notes_root,
                          MidPull&& mid_pull) {
-  const bool held = FlowEventually(
-      flow, [&] { return host.RepliesAreHeld() && CountPulledNotes(notes_root) > 0; }, 120s);
-  if (held && CountPulledNotes(notes_root) < kNotesOfAHeldPull) {
+  FlowEventually(flow, [&] { return host.RepliesAreHeld() && CountPulledNotes(notes_root) > 0; },
+                 "the first pull is held part way");
+  if (CountPulledNotes(notes_root) < kNotesOfAHeldPull) {
     mid_pull();
     host.ReleaseReplies();
     return true;
@@ -508,7 +508,7 @@ void TestTheLineSaysSyncingUntilTheFirstPullHasLanded() {
          "the pull is held half done, with a sync asked then");
   std::size_t not_syncing_mid_pull = 0;
   std::string first_wrong_line;
-  Expect(fixture.Eventually(
+  fixture.Eventually(
              [&] {
                const std::size_t pulled = CountPulledNotes(fixture.Notes());
                const std::optional<NotesSyncService::Line> line = fixture.Sync().StatusLine();
@@ -519,8 +519,7 @@ void TestTheLineSaysSyncingUntilTheFirstPullHasLanded() {
                }
                return pulled == kNotesOfAHeldPull && line.has_value() && line->state == State::Synced;
              },
-             120s),
-         [&] { return "the first link lands every note and says Synced: " + fixture.LineText(); });
+      [&] { return "the first link lands every note and says Synced: " + fixture.LineText(); });
   Expect(not_syncing_mid_pull == 0, [&] {
     return "the line says Syncing while the first pull lands: " + std::to_string(not_syncing_mid_pull) +
            " polls said otherwise, first at " + first_wrong_line;
@@ -532,18 +531,18 @@ void TestSettingTheHubLinksAndSaysSo() {
   WriteFile(fixture.hub / "todo.md", "todo\n");
   fixture.ShowPlace();
   fixture.Link();
-  Expect(fixture.Reaches(State::Synced), [&] { return "the link reaches Synced: " + fixture.LineText(); });
+  fixture.Reaches(State::Synced, [&] { return "the link reaches Synced: " + fixture.LineText(); });
   Expect(IsSyncedLine(fixture.LineText(), fixture.hub_name), [&] { return "the line: " + fixture.LineText(); });
-  Expect(fixture.Eventually([&] {
+  fixture.Eventually([&] {
            return std::filesystem::exists(fixture.hub / "Work" / "plan.md") &&
                   std::filesystem::exists(fixture.Notes() / "todo.md");
-         }),
-         "each side gets the other's note");
-  Expect(fixture.Eventually([&] {
+         },
+      "each side gets the other's note");
+  fixture.Eventually([&] {
            const plugin::PluginHost::SidebarItem* row = fixture.Row(kNotesSyncLineRowId);
            return row != nullptr && row->label == fixture.LineText() && row->status == Status::Done;
-         }),
-         "the Notes place shows the line");
+         },
+      "the Notes place shows the line");
   fixture.SetHub("");
   Expect(!fixture.Sync().Linked() && !fixture.Sync().StatusLine().has_value(), "emptying the setting unlinks");
 }
@@ -552,11 +551,13 @@ void TestTheLinkFollowsAChangedSshCommand() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
   fixture.PointSshAt({"false"});
   fixture.Link();
-  Expect(fixture.Reaches(State::Offline), [&] { return "with ssh failing the link is offline: " + fixture.LineText(); });
+  fixture.Reaches(State::Offline,
+      [&] { return "with ssh failing the link is offline: " + fixture.LineText(); });
   fixture.PointSshAt(fixture.host.SshArgv());
-  Expect(fixture.Reaches(State::Synced),
-         [&] { return "the link connects with the ssh command set after it was made: " + fixture.LineText(); });
-  Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); }), "the note reaches the hub");
+  fixture.Reaches(State::Synced,
+      [&] { return "the link connects with the ssh command set after it was made: " + fixture.LineText(); });
+  fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); },
+      "the note reaches the hub");
 }
 
 void TestASshCommandChangedTwiceDuringAnAttemptLeavesOneLink() {
@@ -578,17 +579,19 @@ void TestASshCommandChangedTwiceDuringAnAttemptLeavesOneLink() {
   const std::string working = wrapper("working", "exec " + JoinArgv(fixture.host.SshArgv()) + " \"$@\"");
   fixture.PointSshAt({slow});
   fixture.Link();
-  Expect(fixture.Eventually([&] { return calls("slow") > 0; }), "the first link's attempt is under way");
+  fixture.Eventually([&] { return calls("slow") > 0; }, "the first link's attempt is under way");
   std::vector<std::weak_ptr<NotesSyncService::Link>> earlier = {fixture.CurrentLink()};
   fixture.PointSshAt({failing});
   earlier.push_back(fixture.CurrentLink());
   fixture.PointSshAt({working});
-  Expect(fixture.Reaches(State::Synced), [&] { return "the link made last connects: " + fixture.LineText(); });
-  Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); }), "the note reaches the hub");
+  fixture.Reaches(State::Synced,
+      [&] { return "the link made last connects: " + fixture.LineText(); });
+  fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); },
+      "the note reaches the hub");
   Expect(earlier[0].lock() != fixture.CurrentLink().lock() && earlier[1].lock() != fixture.CurrentLink().lock(),
          "each ssh command made its own link");
-  Expect(fixture.Eventually([&] { return earlier[0].expired() && earlier[1].expired(); }),
-         "no link made with an earlier ssh command is left to try again");
+  fixture.Eventually([&] { return earlier[0].expired() && earlier[1].expired(); },
+      "no link made with an earlier ssh command is left to try again");
 }
 
 void TestAFailedFirstConnectIsRetried() {
@@ -602,27 +605,30 @@ void TestAFailedFirstConnectIsRetried() {
   std::filesystem::permissions(ssh, std::filesystem::perms::owner_all);
   fixture.PointSshAt({ssh.string()});
   fixture.Link();
-  Expect(fixture.Reaches(State::Offline), [&] { return "with the hub unreachable the link is offline: " + fixture.LineText(); });
+  fixture.Reaches(State::Offline,
+      [&] { return "with the hub unreachable the link is offline: " + fixture.LineText(); });
   std::filesystem::remove(unreachable);
-  Expect(fixture.Reaches(State::Synced),
-         [&] { return "once the hub is reachable the link connects by itself: " + fixture.LineText(); });
-  Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); }), "the note reaches the hub");
+  fixture.Reaches(State::Synced,
+      [&] { return "once the hub is reachable the link connects by itself: " + fixture.LineText(); });
+  fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); },
+      "the note reaches the hub");
 }
 
 void TestASaveWaitsUntilTheWindowLosesFocus() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
   fixture.LinkHoldingSaves();
-  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
-  Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); }), "plan is on the hub");
+  fixture.Reaches(State::Synced, [&] { return "linked: " + fixture.LineText(); });
+  fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); },
+      "plan is on the hub");
   fixture.EditAndSave(fixture.Notes() / "plan.md", "edited ");
-  Expect(fixture.Eventually([&] { return fixture.Sync().WaitingChanges().size() == 1; }), "the save is waiting");
+  fixture.Eventually([&] { return fixture.Sync().WaitingChanges().size() == 1; }, "the save is waiting");
   WriteFile(fixture.hub / "from-hub.md", "hub\n");
-  Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.Notes() / "from-hub.md"); }),
-         "the link pulls a change of the hub meanwhile");
+  fixture.Eventually([&] { return std::filesystem::exists(fixture.Notes() / "from-hub.md"); },
+      "the link pulls a change of the hub meanwhile");
   Expect(ReadFile(fixture.hub / "plan.md") == "plan\n", "the save waits for the push delay");
   Expect(SendWindowFocus(fixture.flow.shell, false), "the window loses focus");
-  Expect(fixture.Eventually([&] { return ReadFile(fixture.hub / "plan.md") == "edited plan\n"; }, 10s),
-         "losing focus pushes the save at once");
+  fixture.Eventually([&] { return ReadFile(fixture.hub / "plan.md") == "edited plan\n"; },
+      "losing focus pushes the save at once");
 }
 
 void TestTheWaitingNotesAreNamedAsTheLineCountsThem() {
@@ -631,13 +637,14 @@ void TestTheWaitingNotesAreNamedAsTheLineCountsThem() {
     WriteFile(notes / "Work" / "todo.md", "todo\n");
   });
   fixture.LinkHoldingSaves();
-  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
-  Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "Work" / "todo.md"); }), "todo is on the hub");
+  fixture.Reaches(State::Synced, [&] { return "linked: " + fixture.LineText(); });
+  fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "Work" / "todo.md"); },
+      "todo is on the hub");
   fixture.EditAndSave(fixture.Notes() / "Work" / "todo.md", "edited ");
   fixture.Settle();
   Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync-waiting"), "notes-sync-waiting runs");
-  Expect(fixture.Eventually([&] { return Access::QuickPick(fixture.flow.shell).title == "Waiting to Sync"; }),
-         "the waiting changes are listed");
+  fixture.Eventually([&] { return Access::QuickPick(fixture.flow.shell).title == "Waiting to Sync"; },
+      "the waiting changes are listed");
   const std::vector<QuickPickItem>& items = Access::QuickPick(fixture.flow.shell).items;
   const std::optional<NotesSyncService::Line> line = Access::NotesSync(fixture.flow.shell).StatusLine();
   Expect(line.has_value() && line->waiting == items.size(),
@@ -649,9 +656,10 @@ void TestTheWaitingNotesAreNamedAsTheLineCountsThem() {
          "the save waiting for the push delay is named with its folder and opens the note: " +
              (items.empty() ? std::string("none") : items.front().secondary_label));
   Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
-  Expect(fixture.Eventually([&] { return ReadFile(fixture.hub / "Work" / "todo.md") == "edited todo\n"; }), "the save is pushed");
-  Expect(fixture.Eventually([&] { return Access::NotesSync(fixture.flow.shell).WaitingChanges().empty(); }),
-         "and nothing waits any more");
+  fixture.Eventually([&] { return ReadFile(fixture.hub / "Work" / "todo.md") == "edited todo\n"; },
+      "the save is pushed");
+  fixture.Eventually([&] { return Access::NotesSync(fixture.flow.shell).WaitingChanges().empty(); },
+      "and nothing waits any more");
 }
 
 void TestAPulledChangeReachesOpenTabs() {
@@ -661,22 +669,23 @@ void TestAPulledChangeReachesOpenTabs() {
     WriteFile(notes / "gone.md", "gone\n");
   });
   fixture.Link();
-  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
-  Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "gone.md"); }), "the notes reach the hub");
+  fixture.Reaches(State::Synced, [&] { return "linked: " + fixture.LineText(); });
+  fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "gone.md"); },
+      "the notes reach the hub");
 
   Expect(Access::OpenFileInNewTab(fixture.flow.shell, fixture.Notes() / "plan.md"), "plan opens");
   fixture.Settle();
   WriteFile(fixture.hub / "plan.md", "plan from the hub\n");
-  Expect(fixture.Eventually([&] { return fixture.EditorText() == "plan from the hub\n"; }),
-         [&] { return "a clean tab shows the pulled text: " + fixture.EditorText(); });
+  fixture.Eventually([&] { return fixture.EditorText() == "plan from the hub\n"; },
+      [&] { return "a clean tab shows the pulled text: " + fixture.EditorText(); });
 
   Expect(Access::OpenFileInNewTab(fixture.flow.shell, fixture.Notes() / "draft.md"), "draft opens");
   fixture.Settle();
   Access::ActiveEditor(fixture.flow.shell).MoveCursorTo(0, 0);
   Expect(Access::HandleTextInput(fixture.flow.shell, "unsaved "), "the draft gets unsaved typing");
   WriteFile(fixture.hub / "draft.md", "draft from the hub\n");
-  Expect(fixture.Eventually([&] { return ReadFile(fixture.Notes() / "draft.md") == "draft from the hub\n"; }),
-         "the pull lands on disk");
+  fixture.Eventually([&] { return ReadFile(fixture.Notes() / "draft.md") == "draft from the hub\n"; },
+      "the pull lands on disk");
   fixture.Settle();
   Expect(fixture.EditorText() == "unsaved draft\n", "a dirty tab keeps its typing");
 
@@ -689,28 +698,28 @@ void TestAPulledChangeReachesOpenTabs() {
              tab.editor_state->viewport.path().filename() == std::filesystem::path("gone.md");
     });
   };
-  Expect(fixture.Eventually([&] { return !open_on_gone(); }), "a pulled delete closes the clean tab");
+  fixture.Eventually([&] { return !open_on_gone(); }, "a pulled delete closes the clean tab");
   Expect(!std::filesystem::exists(fixture.Notes() / "gone.md"), "the note left this machine's notes");
 }
 
 void TestANoteCreatedByAnotherProgramTravelsAtNotesSync() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
   fixture.Link();
-  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
+  fixture.Reaches(State::Synced, [&] { return "linked: " + fixture.LineText(); });
   WriteFile(fixture.Notes() / "Work" / "imported.md", "imported\n");
   WriteFile(fixture.Notes() / "plan.md", "plan\nedited outside\n");
   Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
-  Expect(fixture.Eventually([&] {
+  fixture.Eventually([&] {
            return Holds(fixture.hub / "Work" / "imported.md", "imported\n") &&
                   Holds(fixture.hub / "plan.md", "plan\nedited outside\n");
-         }),
-         "a note another program created while the link ran reaches the hub at notes-sync, as an edit does");
+         },
+      "a note another program created while the link ran reaches the hub at notes-sync, as an edit does");
 }
 
 void TestAReminderTravelsBothWays() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
   fixture.Link();
-  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
+  fixture.Reaches(State::Synced, [&] { return "linked: " + fixture.LineText(); });
   workspace::NoteReminderService& reminders = Access::NoteReminders(fixture.flow.shell);
   const std::filesystem::path plan = fixture.Notes() / "plan.md";
   const std::filesystem::path on_hub = fixture.hub / notes::ReminderFilePath("plan.md");
@@ -718,26 +727,26 @@ void TestAReminderTravelsBothWays() {
 
   std::filesystem::create_directories(on_hub.parent_path());
   WriteFile(on_hub, notes::EncodeReminderFile({.due = later, .changed = reminders.Now()}));
-  Expect(fixture.Eventually([&] { return reminders.Find(plan) != nullptr && reminders.Find(plan)->due == later; }),
-         "a reminder set on another machine is pending here after the pull");
+  fixture.Eventually([&] { return reminders.Find(plan) != nullptr && reminders.Find(plan)->due == later; },
+      "a reminder set on another machine is pending here after the pull");
 
   WriteFile(on_hub, notes::EncodeReminderFile({.due = 0, .unseen = true, .changed = reminders.Now()}));
-  Expect(fixture.Eventually([&] { return fixture.Toast("note.reminder:plan.md") != nullptr; }),
-         "a reminder that rang on another machine first rings here");
+  fixture.Eventually([&] { return fixture.Toast("note.reminder:plan.md") != nullptr; },
+      "a reminder that rang on another machine first rings here");
   Expect(reminders.UnseenCount() == 1, "and waits to be seen");
 
   std::filesystem::remove(on_hub);
-  Expect(fixture.Eventually([&] { return reminders.Find(plan) == nullptr && fixture.Toast("note.reminder:") == nullptr; }),
-         "seen on the other machine, its toast closes and its mark goes here");
+  fixture.Eventually([&] { return reminders.Find(plan) == nullptr && fixture.Toast("note.reminder:") == nullptr; },
+      "seen on the other machine, its toast closes and its mark goes here");
   Expect(!std::filesystem::exists(fixture.Notes() / notes::ReminderFilePath("plan.md")), "its file left this machine");
 
   Expect(reminders.Remind(plan, "2h").empty(), "a reminder is set here");
   const std::int64_t due = reminders.Find(plan)->due;
-  Expect(fixture.Eventually([&] {
+  fixture.Eventually([&] {
            const std::optional<notes::ReminderRecord> record = notes::ReadReminderFile(on_hub);
            return record.has_value() && record->due == due;
-         }),
-         "a reminder set here reaches the hub");
+         },
+      "a reminder set here reaches the hub");
 }
 
 bool EverRang(const FlowFixture& flow, std::string_view key) {
@@ -784,18 +793,18 @@ void TestAReminderSeenElsewhereWhileThisMachineWasOffDoesNotRingAtLaunch() {
   std::int64_t due = 0;
   {
     FlowFixture first("main.c", "int main;\n", sync.WithSync());
-    Expect(FlowReaches(first, State::Synced), "the first run links");
+    FlowReaches(first, State::Synced, "the first run links");
     workspace::NoteReminderService& reminders = Access::NoteReminders(first.shell);
     workspace::NoteReminderServiceTestAccess::LiveInThePast(reminders, 2h);
     due = reminders.Now() + 3600;
     Expect(reminders.Set(plan, {.due = due}), "a reminder is set for an hour later, by a clock two hours behind");
     Expect(Access::ExecuteCommandLine(first.shell, "notes-sync"), "notes-sync runs");
-    Expect(FlowEventually(first,
+    FlowEventually(first,
                           [&] {
                             const std::optional<notes::ReminderRecord> record = notes::ReadReminderFile(on_hub);
                             return record.has_value() && record->due == due;
-                          }),
-           "the reminder reaches the hub");
+                          },
+        "the reminder reaches the hub");
     Expect(!EverRang(first, key) && reminders.Now() < due, "the first run quits before the reminder is due");
     first.shell.Shutdown();
   }
@@ -803,14 +812,14 @@ void TestAReminderSeenElsewhereWhileThisMachineWasOffDoesNotRingAtLaunch() {
   Expect(WallClockSeconds() > due, "the reminder came due while this machine was off");
 
   FlowFixture second("main.c", "int main;\n", sync.WithSync());
-  Expect(FlowReaches(second, State::Synced), "the next run links");
+  FlowReaches(second, State::Synced, "the next run links");
   workspace::NoteReminderService& reminders = Access::NoteReminders(second.shell);
-  Expect(FlowEventually(second,
+  FlowEventually(second,
                         [&] {
                           return reminders.Find(plan) == nullptr &&
                                  !std::filesystem::exists(notes::NotesRoot() / notes::ReminderFilePath("plan.md"));
-                        }),
-         "the reminder seen on another machine while this one was off is gone here once it synced");
+                        },
+      "the reminder seen on another machine while this one was off is gone here once it synced");
   SettleFlow(second);
   Expect(!EverRang(second, key) && reminders.UnseenCount() == 0 && !reminders.HoldsLaunchRings(),
          "and it never rang at launch, though it was overdue when this machine started");
@@ -840,7 +849,7 @@ void TestTheLaunchHoldLastsUntilTheFirstPullHasLanded() {
          "the pull is held half done, with a sync asked then");
   std::size_t released_mid_pull = 0;
   std::size_t first_release = 0;
-  Expect(FlowEventually(
+  FlowEventually(
              flow,
              [&] {
                const std::size_t pulled = CountPulledNotes(notes::NotesRoot());
@@ -854,8 +863,7 @@ void TestTheLaunchHoldLastsUntilTheFirstPullHasLanded() {
                }
                return pulled == kNotesOfAHeldPull && EverRang(flow, key);
              },
-             120s),
-         "the first pull lands every note, then the held reminder rings");
+      "the first pull lands every note, then the held reminder rings");
   SettleFlow(flow);
   Expect(reminder_gone == 0 && std::filesystem::exists(late_here) && std::filesystem::exists(late_on_hub),
          "the orphan sweep deletes no reminder of a note still to land, here or on the hub: gone in " +
@@ -900,7 +908,7 @@ void TestAHubLostDuringTheFirstPullDeletesNoReminderOfANoteStillToLand() {
                              }),
          "the hub is lost while its first pull is held half done");
   std::size_t reminder_gone = 0;
-  Expect(FlowEventually(
+  FlowEventually(
              flow,
              [&] {
                const std::size_t pulled = CountPulledNotes(notes::NotesRoot());
@@ -909,8 +917,7 @@ void TestAHubLostDuringTheFirstPullDeletesNoReminderOfANoteStillToLand() {
                }
                return pulled == kNotesOfAHeldPull && Access::NotesSync(flow.shell).Synced();
              },
-             180s),
-         [&] { return "the link comes back and lands every note: " + std::to_string(CountPulledNotes(notes::NotesRoot())); });
+      [&] { return "the link comes back and lands every note: " + std::to_string(CountPulledNotes(notes::NotesRoot())); });
   SettleFlow(flow);
   Expect(reminder_gone == 0 && std::filesystem::exists(late_here) && std::filesystem::exists(late_on_hub),
          "a lost link deletes no reminder of a note still to land: gone in " + std::to_string(reminder_gone) +
@@ -934,15 +941,14 @@ void TestAHubNoteWhoseFetchFailsKeepsItsReminder() {
   Expect(HoldingTheFirstPull(flow, sync.host, notes::NotesRoot(),
                              [&] { std::filesystem::permissions(hub / "zz.md", std::filesystem::perms::none); }),
          "the hub note was listed, then made unreadable while the pull is held");
-  const bool swept = FlowEventually(
+  FlowEventually(
       flow,
       [&] {
         return CountPulledNotes(notes::NotesRoot()) == kNotesOfAHeldPull &&
                Access::NotesSync(flow.shell).Synced() && !std::filesystem::exists(gone_here);
       },
-      120s);
+      "the first sync settles and the sweep removes the reminder of a note that is nowhere");
   std::filesystem::permissions(hub / "zz.md", std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
-  Expect(swept, "the first sync settles and the sweep removes the reminder of a note that is nowhere");
   Expect(!std::filesystem::exists(notes::NotesRoot() / "zz.md"), "the note the hub could not serve is not here");
   SettleFlow(flow);
   Expect(std::filesystem::exists(kept_here) && std::filesystem::exists(kept_on_hub),
@@ -967,18 +973,17 @@ void TestAHubNoteTheHubCannotReadKeepsItsReminder() {
   const std::filesystem::path kept_on_hub = LaunchedSync::ReminderOf(hub, "zz.md");
   const std::filesystem::path gone_here = LaunchedSync::ReminderOf(notes::NotesRoot(), "gone.md");
   FlowFixture flow("main.c", "int main;\n", sync.WithSync());
-  const bool swept = FlowEventually(
+  FlowEventually(
       flow,
       [&] {
         return std::filesystem::exists(notes::NotesRoot() / "plain.md") && Access::NotesSync(flow.shell).Synced() &&
                !std::filesystem::exists(gone_here);
       },
-      60s);
+      "the first sync settles and the sweep removes the reminder of a note that is nowhere");
   SettleFlow(flow);
   const bool here = std::filesystem::exists(kept_here);
   const bool on_hub = std::filesystem::exists(kept_on_hub);
   std::filesystem::permissions(hub / "zz.md", std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
-  Expect(swept, "the first sync settles and the sweep removes the reminder of a note that is nowhere");
   Expect(!std::filesystem::exists(notes::NotesRoot() / "zz.md"), "the note the hub cannot read is not here");
   Expect(here && on_hub, "the reminder of a note the hub lists but cannot read stays here and on the hub: here=" +
                              std::to_string(here) + " hub=" + std::to_string(on_hub));
@@ -999,15 +1004,14 @@ void TestAnOrphanSweepWhoseLinkClosesDeletesNothingAndWaitsForTheNextSync() {
   Expect(HoldingTheFirstPull(flow, sync.host, notes::NotesRoot(),
                              [&] { std::filesystem::permissions(hub / "zz.md", std::filesystem::perms::none); }),
          "zz.md was listed, then made unreadable while the pull is held");
-  Expect(FlowEventually(
+  FlowEventually(
              flow,
              [&] {
                return CountPulledNotes(notes::NotesRoot()) == kNotesOfAHeldPull &&
                       Access::NotesSync(flow.shell).Synced() &&
                       !Access::NoteReminderSync(flow.shell).HoldsOrphanSweep();
              },
-             120s),
-         "the first link settles with zz.md listed but not landed, and the launch's sweep has run");
+      "the first link settles with zz.md listed but not landed, and the launch's sweep has run");
   SettleFlow(flow);
   Expect(std::filesystem::exists(kept_here), "the launch's sweep keeps the reminder of the listed note");
 
@@ -1017,8 +1021,8 @@ void TestAnOrphanSweepWhoseLinkClosesDeletesNothingAndWaitsForTheNextSync() {
   Access::NoteReminderSync(flow.shell).SweepOrphans();
   Expect(Access::SetSettingValueTransient(flow.shell, "notes.sync_host", "") && !Access::NotesSync(flow.shell).Linked(),
          "sync is turned off, closing the link, before the sweep's read is answered");
-  Expect(FlowEventually(flow, [&] { return Access::NoteReminderSync(flow.shell).HoldsOrphanSweep(); }, 30s),
-         "the sweep answered after the link closed knows nothing of the hub and is held again");
+  FlowEventually(flow, [&] { return Access::NoteReminderSync(flow.shell).HoldsOrphanSweep(); },
+      "the sweep answered after the link closed knows nothing of the hub and is held again");
   SettleFlow(flow);
   Expect(std::filesystem::exists(kept_here) && std::filesystem::exists(kept_on_hub) && std::filesystem::exists(gone_here),
          "a sweep that cannot ask the hub deletes nothing: zz here=" + std::to_string(std::filesystem::exists(kept_here)) +
@@ -1029,7 +1033,7 @@ void TestAnOrphanSweepWhoseLinkClosesDeletesNothingAndWaitsForTheNextSync() {
   const CounterDelta relisted(util::PerfCounterId::RemoteManifestFetches);
   Expect(Access::SetSettingValueTransient(flow.shell, "notes.sync_host", sync.hub_host), "sync is turned on again");
   std::size_t synced_before_a_listing = 0;
-  const bool swept = FlowEventually(
+  FlowEventually(
       flow,
       [&] {
         const bool synced = Access::NotesSync(flow.shell).Synced();
@@ -1038,10 +1042,9 @@ void TestAnOrphanSweepWhoseLinkClosesDeletesNothingAndWaitsForTheNextSync() {
         }
         return synced && !std::filesystem::exists(gone_here);
       },
-      120s);
+      "after the next Synced the held sweep runs and removes the reminder of a note that is nowhere");
   Expect(synced_before_a_listing == 0, "the new link is not Synced before its engine has listed the hub: " +
                                            std::to_string(synced_before_a_listing) + " polls");
-  Expect(swept, "after the next Synced the held sweep runs and removes the reminder of a note that is nowhere");
   SettleFlow(flow);
   Expect(std::filesystem::exists(kept_here) && std::filesystem::exists(kept_on_hub),
          "the reminder of the hub's note stays here and on the hub");
@@ -1061,8 +1064,8 @@ void TestWithTheHubUnreachableAnOverdueReminderRingsAtLaunch() {
            "sync is on and its hub cannot be reached");
   });
   const std::string key = workspace::NoteReminderService::NotificationKey("plan.md");
-  Expect(FlowEventually(flow, [&] { return EverRang(flow, key); }),
-         "with the hub out of reach the overdue reminder rings once the link has failed");
+  FlowEventually(flow, [&] { return EverRang(flow, key); },
+      "with the hub out of reach the overdue reminder rings once the link has failed");
   const std::optional<NotesSyncService::Line> line = Access::NotesSync(flow.shell).StatusLine();
   Expect(line.has_value() && line->state != State::Syncing, "the link has reached an outcome");
   Expect(std::ranges::count_if(Access::RecentNotifications(flow.shell),
@@ -1091,12 +1094,12 @@ void TestWithSyncOnAnOrphanedReminderWaitsForTheFirstSync() {
                                                 "dev@unreachable-" + std::to_string(::getpid())),
            "sync is on and its hub cannot be reached");
   });
-  Expect(FlowEventually(flow,
+  FlowEventually(flow,
                         [&] {
                           const std::optional<NotesSyncService::Line> line = Access::NotesSync(flow.shell).StatusLine();
                           return line.has_value() && line->state == State::Offline;
-                        }),
-         "the link fails");
+                        },
+      "the link fails");
   SettleFlow(flow);
   Expect(std::filesystem::exists(orphan), "the orphan is kept until a sync has said whether its note exists");
 }
@@ -1107,15 +1110,16 @@ void TestOfflineSaysHowManyChangesWait() {
     WriteFile(notes / "two.md", "two\n");
   });
   fixture.Link();
-  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
+  fixture.Reaches(State::Synced, [&] { return "linked: " + fixture.LineText(); });
   fixture.SetHub("");
   fixture.PointSshAt({"false"});
   fixture.Link();
-  Expect(fixture.Reaches(State::Offline), [&] { return "an unreachable hub is offline: " + fixture.LineText(); });
+  fixture.Reaches(State::Offline,
+      [&] { return "an unreachable hub is offline: " + fixture.LineText(); });
   fixture.EditAndSave(fixture.Notes() / "one.md", "edited ");
   fixture.EditAndSave(fixture.Notes() / "two.md", "edited ");
-  Expect(fixture.Eventually([&] { return fixture.LineText() == "Offline \xC2\xB7 2 changes waiting"; }),
-         [&] { return "the line counts the waiting changes: " + fixture.LineText(); });
+  fixture.Eventually([&] { return fixture.LineText() == "Offline \xC2\xB7 2 changes waiting"; },
+      [&] { return "the line counts the waiting changes: " + fixture.LineText(); });
   const util::JsonValue ui = Access::ControlUi(fixture.flow.shell);
   Expect(ui["notesSync"]["state"].AsString() == "offline" && ui["notesSync"]["waiting"].AsInt(-1) == 2 &&
              ui["notesSync"]["text"].AsString() == fixture.LineText(),
@@ -1124,11 +1128,11 @@ void TestOfflineSaysHowManyChangesWait() {
   fixture.SetHub("");
   fixture.PointSshAt(fixture.host.SshArgv());
   fixture.Link();
-  Expect(fixture.Reaches(State::Synced), [&] { return "the hub is back: " + fixture.LineText(); });
-  Expect(fixture.Eventually([&] {
+  fixture.Reaches(State::Synced, [&] { return "the hub is back: " + fixture.LineText(); });
+  fixture.Eventually([&] {
            return ReadFile(fixture.hub / "one.md") == "edited one\n" && ReadFile(fixture.hub / "two.md") == "edited two\n";
-         }),
-         "both waiting changes reach the hub");
+         },
+      "both waiting changes reach the hub");
 }
 
 void TestAMassDeleteOnTheHubAsks() {
@@ -1139,14 +1143,15 @@ void TestAMassDeleteOnTheHubAsks() {
     }
   });
   fixture.Link();
-  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
-  Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "n23.md"); }), "the notes reach the hub");
+  fixture.Reaches(State::Synced, [&] { return "linked: " + fixture.LineText(); });
+  fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "n23.md"); },
+      "the notes reach the hub");
   for (int index = 0; index < 20; ++index) {
     std::filesystem::remove(fixture.hub / ("n" + std::to_string(index) + ".md"));
   }
   Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
-  Expect(fixture.Eventually([&] { return fixture.Toast(workspace::kNotesSyncNoticeKey) != nullptr; }),
-         "the held removal asks");
+  fixture.Eventually([&] { return fixture.Toast(workspace::kNotesSyncNoticeKey) != nullptr; },
+      "the held removal asks");
   const NotificationService::Notification* toast = fixture.Toast(workspace::kNotesSyncNoticeKey);
   Expect(toast != nullptr && toast->sticky && toast->actions.size() == 2 && toast->actions[0].label == "Delete Them" &&
              toast->actions[1].label == "Keep Them",
@@ -1162,7 +1167,7 @@ void TestAMassDeleteOnTheHubAsks() {
   fixture.EnterOn(held);
   Expect(std::filesystem::exists(fixture.Notes() / "n0.md"), "nothing is removed by Enter on the row");
   Expect(Access::ExecuteAction(fixture.flow.shell, workspace::ActionId::KeepHeldNotes, {}), "Keep Them runs");
-  Expect(fixture.Eventually([&] { return fixture.Row(held) == nullptr; }), "the question goes away");
+  fixture.Eventually([&] { return fixture.Row(held) == nullptr; }, "the question goes away");
   Expect(std::filesystem::exists(fixture.Notes() / "n0.md") && std::filesystem::exists(fixture.Notes() / "n19.md"),
          "the notes stay here");
 }
@@ -1170,8 +1175,9 @@ void TestAMassDeleteOnTheHubAsks() {
 void TestAConflictCopyIsAnnouncedAndMarked() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "a\nb\nc\n"); });
   fixture.Link();
-  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
-  Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); }), "plan is on the hub");
+  fixture.Reaches(State::Synced, [&] { return "linked: " + fixture.LineText(); });
+  fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); },
+      "plan is on the hub");
   fixture.SetHub("");
   WriteFile(fixture.Notes() / "plan.md", "a\nb here\nc\n");
   WriteFile(fixture.hub / "plan.md", "a\nb there\nc\n");
@@ -1185,18 +1191,18 @@ void TestAConflictCopyIsAnnouncedAndMarked() {
     }
     return std::nullopt;
   };
-  Expect(fixture.Eventually([&] { return copy().has_value(); }), "a conflict copy is kept");
-  Expect(fixture.Eventually([&] {
+  fixture.Eventually([&] { return copy().has_value(); }, "a conflict copy is kept");
+  fixture.Eventually([&] {
            return ReadFile(fixture.Notes() / "plan.md") == "a\nb there\nc\n" && ReadFile(*copy()) == "a\nb here\nc\n";
-         }),
-         "the note takes the hub's text and the copy keeps this machine's");
-  Expect(fixture.Eventually([&] { return fixture.Toast(workspace::kNotesSyncNoticeKey) != nullptr; }),
-         "the copy is announced");
-  Expect(fixture.Eventually([&] {
+         },
+      "the note takes the hub's text and the copy keeps this machine's");
+  fixture.Eventually([&] { return fixture.Toast(workspace::kNotesSyncNoticeKey) != nullptr; },
+      "the copy is announced");
+  fixture.Eventually([&] {
            const plugin::PluginHost::SidebarItem* row = fixture.Row(copy()->string());
            return row != nullptr && row->mark == Mark::Attention;
-         }),
-         "the copy's row wants attention");
+         },
+      "the copy's row wants attention");
   fixture.EnterOn(kNotesSyncLineRowId);
   const std::string row = fixture.ProblemRow(NotesSyncProblem::Kind::ConflictCopy, *copy());
   Expect(fixture.Toast(workspace::kNotesSyncNoticeKey) == nullptr, "opening the sync line closes the notice");
@@ -1221,9 +1227,9 @@ void TestReplacingANoteOpenWithUnsavedEditsKeepsTheEdits() {
   Expect(Access::ExecuteCommandLine(fixture.flow.shell,
                                     "notes-history-replace " + workspace::QuoteCommandArg(kept.front().file.string())),
          "notes-history-replace runs");
-  Expect(fixture.Eventually([&] { return ReadFile(plan) == "kept\n"; }), "the note's file holds the version");
-  Expect(fixture.Eventually([&] { return Access::HasExternalChangeBanner(fixture.flow.shell, plan); }),
-         "the tab with unsaved edits says its file changed on disk");
+  fixture.Eventually([&] { return ReadFile(plan) == "kept\n"; }, "the note's file holds the version");
+  fixture.Eventually([&] { return Access::HasExternalChangeBanner(fixture.flow.shell, plan); },
+      "the tab with unsaved edits says its file changed on disk");
   Expect(fixture.EditorText() == "unsaved on disk\n", "the unsaved edit is still in the tab: " + fixture.EditorText());
   const std::vector<notes::NoteVersion> after = notes::ListVersions(fixture.Notes(), "plan.md");
   Expect(after.size() == 2 && ReadFile(after.front().file) == "on disk\n",
@@ -1233,18 +1239,19 @@ void TestReplacingANoteOpenWithUnsavedEditsKeepsTheEdits() {
 void TestAMergedAwayVersionOpensBesideTheNote() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "a\nb\nc\n"); });
   fixture.Link();
-  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
-  Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); }), "plan is on the hub");
+  fixture.Reaches(State::Synced, [&] { return "linked: " + fixture.LineText(); });
+  fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); },
+      "plan is on the hub");
   fixture.SetHub("");
   WriteFile(fixture.Notes() / "plan.md", "A here\nb\nc\n");
   WriteFile(fixture.hub / "plan.md", "a\nb\nC there\n");
   fixture.Link();
-  Expect(fixture.Eventually([&] { return ReadFile(fixture.Notes() / "plan.md") == "A here\nb\nC there\n"; }),
-         "the two changes merge");
+  fixture.Eventually([&] { return ReadFile(fixture.Notes() / "plan.md") == "A here\nb\nC there\n"; },
+      "the two changes merge");
   Expect(Access::OpenFileInNewTab(fixture.flow.shell, fixture.Notes() / "plan.md"), "plan opens");
   Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-history"), "notes-history runs");
-  Expect(fixture.Eventually([&] { return Access::QuickPick(fixture.flow.shell).title == "Note History"; }),
-         [&] {
+  fixture.Eventually([&] { return Access::QuickPick(fixture.flow.shell).title == "Note History"; },
+      [&] {
            std::string seen = "the kept versions are listed; kept: " +
                               std::to_string(notes::ListVersions(fixture.Notes(), "plan.md").size()) + ", " +
                               fixture.LineText();
@@ -1268,7 +1275,7 @@ void TestAMergedAwayVersionOpensBesideTheNote() {
     }
     return nullptr;
   };
-  Expect(fixture.Eventually([&] { return comparison() != nullptr; }), "a comparison opens");
+  fixture.Eventually([&] { return comparison() != nullptr; }, "a comparison opens");
   const workspace::CompareTabState& compare = *comparison()->compare;
   Expect(compare.left_content != nullptr && *compare.left_content == "A here\nb\nc\n",
          "the left side is the text from before the merge");
@@ -1286,14 +1293,14 @@ void TestNamingThisMachineAsTheHubIsRefused() {
   Expect(fixture.Notes() == fixture.hub, "this machine's notes are the hub's");
   fixture.ShowPlace();
   fixture.Link();
-  Expect(fixture.Reaches(State::Stopped), [&] { return "the link stops: " + fixture.LineText(); });
+  fixture.Reaches(State::Stopped, [&] { return "the link stops: " + fixture.LineText(); });
   Expect(fixture.LineText() == "This machine is the hub: its notes are the hub's notes.",
          [&] { return "the line says why: " + fixture.LineText(); });
-  Expect(fixture.Eventually([&] {
+  fixture.Eventually([&] {
            const plugin::PluginHost::SidebarItem* row = fixture.Row(kNotesSyncLineRowId);
            return row != nullptr && row->status == Status::Error;
-         }),
-         "the Notes place shows the refusal");
+         },
+      "the Notes place shows the refusal");
   Expect(!std::filesystem::exists(fixture.Notes() / notes::kSyncFolderName) &&
              ReadFile(fixture.Notes() / "plan.md") == "plan\n",
          "nothing is written");
@@ -1318,13 +1325,13 @@ void TestFoldersOfTheOldLayoutAreOrdinaryFoldersLeftAsTheyAre() {
              fixture.Row(NotesFolderRowId("projects")) != nullptr,
          "they are ordinary top-level folders of the tree");
   fixture.Link();
-  Expect(fixture.Reaches(State::Synced), [&] { return "the link syncs: " + fixture.LineText(); });
-  Expect(fixture.Eventually([&] {
+  fixture.Reaches(State::Synced, [&] { return "the link syncs: " + fixture.LineText(); });
+  fixture.Eventually([&] {
            return Holds(fixture.Notes() / hub_files[0], "from the hub\n") &&
                   Holds(fixture.Notes() / hub_files[1], "todo\n") && Holds(fixture.hub / here_files[0], "idea\n") &&
                   Holds(fixture.hub / here_files[1], "plan\n");
-         }),
-         "their notes sync both ways under the same paths, as any folder's do");
+         },
+      "their notes sync both ways under the same paths, as any folder's do");
   fixture.Settle();
   Expect(StampsOf(fixture.Notes(), here_files) == here_before && StampsOf(fixture.hub, hub_files) == hub_before,
          "and the sync leaves every one of them where it was, byte for byte and unwritten");
@@ -1333,36 +1340,36 @@ void TestFoldersOfTheOldLayoutAreOrdinaryFoldersLeftAsTheyAre() {
 void TestWithThePlaceShownAHubChangeIsPulledWithoutAListing() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
   fixture.ShowPlace();
-  Expect(fixture.Eventually([&] { return Access::Notes(fixture.flow.shell).Listings().WatchesNatively(); }),
-         "the shown place watches the notes folder natively");
+  fixture.Eventually([&] { return Access::Notes(fixture.flow.shell).Listings().WatchesNatively(); },
+      "the shown place watches the notes folder natively");
   fixture.Link();
-  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
+  fixture.Reaches(State::Synced, [&] { return "linked: " + fixture.LineText(); });
   fixture.Settle();
   const CounterDelta manifests_counted(util::PerfCounterId::RemoteManifestFetches);
   WriteFile(fixture.hub / "plan.md", "plan, changed on the hub\n");
   WriteFile(fixture.hub / "fresh.md", "made on the hub\n");
-  Expect(fixture.Eventually([&] {
+  fixture.Eventually([&] {
            return Holds(fixture.Notes() / "plan.md", "plan, changed on the hub\n") &&
                   Holds(fixture.Notes() / "fresh.md", "made on the hub\n");
-         }),
-         "the hub's changes are pulled while the place is shown");
-  Expect(fixture.Eventually([&] {
+         },
+      "the hub's changes are pulled while the place is shown");
+  fixture.Eventually([&] {
            return std::ranges::any_of(Access::PluginSidebarItems(fixture.flow.shell),
                                       [](const auto& item) { return item.label == "fresh"; });
-         }),
-         "the place woke on the pulled files");
+         },
+      "the place woke on the pulled files");
   WriteFile(fixture.hub / "later.md", "made after the place woke\n");
-  Expect(fixture.Eventually([&] { return Holds(fixture.Notes() / "later.md", "made after the place woke\n"); }),
-         "the link has worked through that wake");
+  fixture.Eventually([&] { return Holds(fixture.Notes() / "later.md", "made after the place woke\n"); },
+      "the link has worked through that wake");
   const std::uint64_t manifests = manifests_counted();
   Expect(manifests == 0, "the hub's watch brought the changes and the place's wake on the pulled files lists nothing: " +
                              std::to_string(manifests) + " listings");
   const CounterDelta listed(util::PerfCounterId::RemoteManifestFetches);
   Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
-  Expect(fixture.Eventually([&] {
+  fixture.Eventually([&] {
            return listed() > 0;
-         }),
-         "notes-sync lists the hub even with nothing changed here");
+         },
+      "notes-sync lists the hub even with nothing changed here");
   fixture.Settle();
   Expect(listed() == 1,
          "notes-sync lists once");
@@ -1371,45 +1378,46 @@ void TestWithThePlaceShownAHubChangeIsPulledWithoutAListing() {
 void TestWithThePlaceShownANoteMadeOrEditedOutsideReachesTheHub() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
   fixture.ShowPlace();
-  Expect(fixture.Eventually([&] { return Access::Notes(fixture.flow.shell).Listings().WatchesNatively(); }),
-         "the shown place watches the notes folder natively");
+  fixture.Eventually([&] { return Access::Notes(fixture.flow.shell).Listings().WatchesNatively(); },
+      "the shown place watches the notes folder natively");
   fixture.Link();
-  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
+  fixture.Reaches(State::Synced, [&] { return "linked: " + fixture.LineText(); });
   fixture.Settle();
   WriteFile(fixture.Notes() / "Work" / "outside.md", "made by another program\n");
-  Expect(fixture.Eventually([&] { return Holds(fixture.hub / "Work" / "outside.md", "made by another program\n"); }),
-         "a note another program makes while the place is shown reaches the hub");
+  fixture.Eventually([&] { return Holds(fixture.hub / "Work" / "outside.md", "made by another program\n"); },
+      "a note another program makes while the place is shown reaches the hub");
   WriteFile(fixture.Notes() / "plan.md", "plan, edited by another program\n");
-  Expect(fixture.Eventually([&] { return Holds(fixture.hub / "plan.md", "plan, edited by another program\n"); }),
-         "an edit another program makes while the place is shown reaches the hub");
+  fixture.Eventually([&] { return Holds(fixture.hub / "plan.md", "plan, edited by another program\n"); },
+      "an edit another program makes while the place is shown reaches the hub");
 }
 
 void TestSyncKeepsNoWatchOfItsOwn() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
   fixture.Link();
-  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
+  fixture.Reaches(State::Synced, [&] { return "linked: " + fixture.LineText(); });
   Expect(Access::Notes(fixture.flow.shell).Listings().WatchedFolders().empty(), "with the Notes place hidden nothing is watched");
   fixture.ShowPlace();
-  Expect(fixture.Eventually([&] { return !Access::Notes(fixture.flow.shell).Listings().WatchedFolders().empty(); }),
-         "the shown place watches its folders");
+  fixture.Eventually([&] { return !Access::Notes(fixture.flow.shell).Listings().WatchedFolders().empty(); },
+      "the shown place watches its folders");
   WriteFile(fixture.Notes() / "plan.md", "plan, written by another program\n");
-  Expect(fixture.Eventually([&] { return ReadFile(fixture.hub / "plan.md") == "plan, written by another program\n"; }),
-         "the place's watch report pushes an edit made outside");
+  fixture.Eventually([&] { return ReadFile(fixture.hub / "plan.md") == "plan, written by another program\n"; },
+      "the place's watch report pushes an edit made outside");
   Expect(Access::ExecuteCommandLine(fixture.flow.shell, "sidebar-show tree"), "the tree shows");
   fixture.Settle();
   Expect(Access::Notes(fixture.flow.shell).Listings().WatchedFolders().empty(), "hiding the place leaves no watch for sync");
   WriteFile(fixture.Notes() / "plan.md", "plan, edited while hidden\n");
   Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
-  Expect(fixture.Eventually([&] { return ReadFile(fixture.hub / "plan.md") == "plan, edited while hidden\n"; }),
-         "notes-sync pushes it");
+  fixture.Eventually([&] { return ReadFile(fixture.hub / "plan.md") == "plan, edited while hidden\n"; },
+      "notes-sync pushes it");
 }
 
 
 void TestQuittingPushesWhatWaits() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
   fixture.LinkHoldingSaves();
-  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
-  Expect(fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); }), "plan is on the hub");
+  fixture.Reaches(State::Synced, [&] { return "linked: " + fixture.LineText(); });
+  fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); },
+      "plan is on the hub");
   fixture.EditAndSave(fixture.Notes() / "plan.md", "edited ");
   Expect(ReadFile(fixture.hub / "plan.md") == "plan\n", "the save waits for the push delay");
   fixture.flow.shell.Shutdown();
@@ -1443,8 +1451,9 @@ void TestANoteTheHubRefusesIsReportedAndRetried() {
   WriteFile(fixture.hub / "locked" / "plan.md", "plan\n");
   fixture.Link();
   const std::filesystem::path note = fixture.Notes() / "locked" / "plan.md";
-  Expect(fixture.Reaches(State::Synced) && fixture.Eventually([&] { return std::filesystem::exists(note); }),
-         [&] { return "the hub note is here: " + fixture.LineText(); });
+  fixture.Reaches(State::Synced, [&] { return "the hub note is here: " + fixture.LineText(); });
+  fixture.Eventually([&] { return std::filesystem::exists(note); },
+                     [&] { return "the hub note is here: " + fixture.LineText(); });
   const std::filesystem::path locked = fixture.hub / "locked";
   const RestorePermissions restore(locked, std::filesystem::perms::owner_all);
   std::filesystem::permissions(locked, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
@@ -1453,8 +1462,8 @@ void TestANoteTheHubRefusesIsReportedAndRetried() {
   }
   fixture.EditAndSave(note, "edited ");
   const std::string key(workspace::kNotesSyncNoticeKey);
-  Expect(fixture.Eventually([&] { return fixture.Toast(key) != nullptr; }, 30s),
-         [&] { return "the save the hub refused is reported, not left waiting: " + fixture.LineText(); });
+  fixture.Eventually([&] { return fixture.Toast(key) != nullptr; },
+      [&] { return "the save the hub refused is reported, not left waiting: " + fixture.LineText(); });
   const NotificationService::Notification* toast = fixture.Toast(key);
   Expect(toast != nullptr && toast->message.find("locked/plan.md") != std::string::npos &&
              HasAction(*toast, "Retry") && HasAction(*toast, "Replace on Host"),
@@ -1467,13 +1476,12 @@ void TestANoteTheHubRefusesIsReportedAndRetried() {
   fixture.Select(fixture.ProblemRow(NotesSyncProblem::Kind::BlockedSave, note));
   Expect(Access::ExecuteAction(fixture.flow.shell, workspace::ActionId::SettleNoteSave, {"retry"}),
          "the row's Retry is taken for the note it names");
-  Expect(fixture.Eventually(
+  fixture.Eventually(
              [&] {
                return ReadFile(locked / "plan.md") == "edited plan\n" && fixture.Toast(key) == nullptr &&
                       fixture.LineText().find("refused") == std::string::npos;
              },
-             30s),
-         [&] { return "the retried save reaches the hub and the notice goes: " + fixture.LineText(); });
+      [&] { return "the retried save reaches the hub and the notice goes: " + fixture.LineText(); });
 }
 
 void TestASecondNoteThatCannotGoToTheTrashIsToldAfterTheFirstWasDismissed() {
@@ -1484,16 +1492,17 @@ void TestASecondNoteThatCannotGoToTheTrashIsToldAfterTheFirstWasDismissed() {
   });
   WriteFile(fixture.homes.data_home_path() / "Trash", "a file where the trash should be");
   fixture.Link();
-  Expect(fixture.Reaches(State::Synced) && fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "e.md"); }),
-         [&] { return "linked: " + fixture.LineText(); });
+  fixture.Reaches(State::Synced, [&] { return "linked: " + fixture.LineText(); });
+  fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "e.md"); },
+                     [&] { return "linked: " + fixture.LineText(); });
   const auto told_after_removing = [&fixture](const char* note, const char* count) {
     std::filesystem::remove(fixture.hub / note);
     Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
-    Expect(fixture.Eventually([&] {
+    fixture.Eventually([&] {
       const NotificationService::Notification* toast = fixture.Toast(workspace::kNotesSyncNoticeKey);
       return toast != nullptr && toast->message.starts_with(count);
-    }),
-           [&] { return std::string("a notice says ") + count; });
+    },
+        [&] { return std::string("a notice says ") + count; });
     Expect(std::filesystem::exists(fixture.Notes() / note), "the note stays here");
   };
   told_after_removing("a.md", "1 note ");
@@ -1506,40 +1515,41 @@ void TestASecondNoteThatCannotGoToTheTrashIsToldAfterTheFirstWasDismissed() {
 void TestANoteWhoseTextCannotBeKeptIsToldAndNotReplaced() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
   fixture.Link();
-  Expect(fixture.Reaches(State::Synced) && fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); }),
-         [&] { return "linked: " + fixture.LineText(); });
+  fixture.Reaches(State::Synced, [&] { return "linked: " + fixture.LineText(); });
+  fixture.Eventually([&] { return std::filesystem::exists(fixture.hub / "plan.md"); },
+                     [&] { return "linked: " + fixture.LineText(); });
   const std::filesystem::path where_versions_go = notes::HistoryRoot(fixture.Notes()) / "plan.md";
   WriteFile(where_versions_go, "a file where the versions of plan should be");
   WriteFile(fixture.hub / "plan.md", "plan, edited on the hub\n");
   Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
-  Expect(fixture.Eventually([&] {
+  fixture.Eventually([&] {
     const NotificationService::Notification* toast = fixture.Toast(workspace::kNotesSyncNoticeKey);
     return toast != nullptr && toast->message.starts_with("1 note was not updated from the hub");
-  }),
-         [&] { return "a notice says the note was not updated: " + ReadFile(fixture.Notes() / "plan.md"); });
+  },
+      [&] { return "a notice says the note was not updated: " + ReadFile(fixture.Notes() / "plan.md"); });
   Expect(ReadFile(fixture.Notes() / "plan.md") == "plan\n", "the note keeps its text");
   std::filesystem::remove(where_versions_go);
   Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs again");
-  Expect(fixture.Eventually([&] {
+  fixture.Eventually([&] {
     return ReadFile(fixture.Notes() / "plan.md") == "plan, edited on the hub\n" && fixture.Sync().Problems().empty() &&
            fixture.Toast(workspace::kNotesSyncNoticeKey) == nullptr;
-  }),
-         [&] { return "once Note History can be written the note is updated and the notice goes: " + fixture.LineText(); });
+  },
+      [&] { return "once Note History can be written the note is updated and the notice goes: " + fixture.LineText(); });
 }
 
 void TestNewsOfTheSyncStaysUntilItIsDismissed() {
   SyncFixture fixture([](const std::filesystem::path& notes) { WriteFile(notes / "plan.md", "plan\n"); });
   fixture.ShowPlace();
   fixture.Link();
-  Expect(fixture.Reaches(State::Synced), [&] { return "linked: " + fixture.LineText(); });
+  fixture.Reaches(State::Synced, [&] { return "linked: " + fixture.LineText(); });
   fixture.SetHub("");
   const std::string other = project::remote::EncodeHubRecord({.machine_id = "another-machine", .path = "/elsewhere"});
   Expect(persistence::PersistedRecordWriter::WriteFile(fixture.Notes() / notes::kSyncFolderName / "hub",
                                                        std::as_bytes(std::span(other)), 0),
          "the notes were last linked with another hub");
   fixture.Link();
-  Expect(fixture.Reaches(State::Synced), [&] { return "linked again: " + fixture.LineText(); });
-  Expect(fixture.Eventually([&] { return fixture.Sync().Problems().size() == 1; }), "the other hub is news");
+  fixture.Reaches(State::Synced, [&] { return "linked again: " + fixture.LineText(); });
+  fixture.Eventually([&] { return fixture.Sync().Problems().size() == 1; }, "the other hub is news");
   const std::string news = NotesSyncProblemRowId(fixture.Sync().Problems().front());
   fixture.EnterOn(kNotesSyncLineRowId);
   fixture.EnterOn(news);
@@ -1549,7 +1559,8 @@ void TestNewsOfTheSyncStaysUntilItIsDismissed() {
   fixture.Settle();
   Expect(fixture.Row(news) == nullptr, "a dismissed row goes");
   Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
-  Expect(fixture.Reaches(State::Synced) && fixture.Sync().Problems().empty(), "the next sync does not bring it back");
+  fixture.Reaches(State::Synced, "the next sync settles");
+  Expect(fixture.Sync().Problems().empty(), "the next sync does not bring it back");
 }
 
 void TestANoteTheHubCannotReadIsReportedUntilItCanBeRead() {
@@ -1563,11 +1574,11 @@ void TestANoteTheHubCannotReadIsReportedUntilItCanBeRead() {
     return;
   }
   fixture.Link();
-  Expect(fixture.Reaches(State::Synced) &&
-             fixture.Eventually([&] { return std::filesystem::exists(fixture.Notes() / "plain.md"); }),
-         [&] { return "the readable note arrives: " + fixture.LineText(); });
-  Expect(fixture.Eventually([&] { return fixture.Toast(workspace::kNotesSyncNoticeKey) != nullptr; }),
-         "a hub note the hub cannot read is reported");
+  fixture.Reaches(State::Synced, [&] { return "the readable note arrives: " + fixture.LineText(); });
+  fixture.Eventually([&] { return std::filesystem::exists(fixture.Notes() / "plain.md"); },
+                     [&] { return "the readable note arrives: " + fixture.LineText(); });
+  fixture.Eventually([&] { return fixture.Toast(workspace::kNotesSyncNoticeKey) != nullptr; },
+      "a hub note the hub cannot read is reported");
   const NotificationService::Notification* toast = fixture.Toast(workspace::kNotesSyncNoticeKey);
   Expect(toast != nullptr && toast->message.find("zz.md") != std::string::npos &&
              toast->message.find("1 file") != std::string::npos,
@@ -1575,11 +1586,11 @@ void TestANoteTheHubCannotReadIsReportedUntilItCanBeRead() {
   std::filesystem::permissions(fixture.hub / "zz.md",
                                std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
   Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-sync"), "notes-sync runs");
-  Expect(fixture.Eventually([&] {
+  fixture.Eventually([&] {
     return std::filesystem::exists(fixture.Notes() / "zz.md") &&
            fixture.Toast(workspace::kNotesSyncNoticeKey) == nullptr;
-  }),
-         "once the hub can read it the note arrives and the notice goes");
+  },
+      "once the hub can read it the note arrives and the notice goes");
 }
 
 void RegisterNotesSyncShellTests(std::vector<TestCase>& tests) {
