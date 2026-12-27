@@ -1282,6 +1282,7 @@
     const auto layout = shell.CurrentWorkspaceLayout();
     return layout.has_value() ? shell.DebugPaneSections(*layout) : DebugPaneSectionsLayout{};
   }
+  static const CardPaint& TextInputMarks(const WorkspaceShell& shell) { return shell.frame_state_.text_input_marks; }
   static const PreparedFrameState::GitPanelPaint& GitPanel(const WorkspaceShell& shell) {
     return shell.frame_state_.git_panel;
   }

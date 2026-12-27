@@ -11,12 +11,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "editor/DiagnosticsRender.h"
+#include "editor/SingleLineEditor.h"
 #include "render/DevicePixelSnap.h"
 #include "util/StringUtil.h"
 #include "workspace/WorkspaceTextSearch.h"
@@ -54,6 +57,48 @@ bool UsesSharedSingleLineCaret(TextInputSurface surface) {
       return false;
   }
   return false;
+}
+
+editor::SingleLineEditor CompositionWithCaret(const TextCompositionState& composition) {
+  const std::size_t total = util::Utf8CodepointCount(composition.text);
+  const std::size_t first =
+      composition.start < 0 ? total : std::min<std::size_t>(static_cast<std::size_t>(composition.start), total);
+  const std::size_t last =
+      composition.length <= 0 ? first : std::min(total, first + static_cast<std::size_t>(composition.length));
+  editor::SingleLineEditor typed(composition.text);
+  typed.SetCaret(util::Utf8ByteOffsetForCodepointCount(composition.text, first));
+  typed.ExtendSelectionTo(util::Utf8ByteOffsetForCodepointCount(composition.text, last));
+  return typed;
+}
+
+void LayOutComposition(const render::TextRenderer& text, const render::Theme& theme, const TextInputVisual& visual,
+                       const TextCompositionState& composition, CardPaint& marks) {
+  const bool in_field = UsesSharedSingleLineCaret(visual.surface);
+  const float room = in_field ? visual.area.w : std::numeric_limits<float>::max();
+  const SingleLineViewMetrics view =
+      workspace::ComputeSingleLineViewMetrics(text, CompositionWithCaret(composition), "", room);
+  const std::string_view shown = view.displayed_text;
+  const float width = text.MeasureWidth(shown);
+  const float left =
+      in_field ? std::max(visual.area.x, std::min(visual.cursor_x, visual.area.x + room - width)) : visual.cursor_x;
+  const float top = visual.text_y - 1.0f;
+  marks.Fill(MakeRect(left, top, width, std::max(text.LineHeight(), visual.area.h)), visual.background);
+  const auto [selected_from, selected_to] = view.selection_bytes.value_or(std::pair<std::size_t, std::size_t>{});
+  const float selected_x = left + text.MeasureWidth(shown.substr(0, selected_from));
+  const float selected_width = text.MeasureWidth(shown.substr(selected_from, selected_to - selected_from));
+  if (selected_from < selected_to) {
+    marks.Fill(MakeRect(selected_x, top, selected_width, text.LineHeight()), theme.selection_fill);
+  }
+  const auto run = [&](float x, SDL_Color color, std::string_view piece) {
+    if (!piece.empty()) {
+      marks.TextOver(x, visual.text_y, color, piece);
+    }
+  };
+  run(left, theme.accent, shown.substr(0, selected_from));
+  run(selected_x, theme.text_primary, shown.substr(selected_from, selected_to - selected_from));
+  run(selected_x + selected_width, theme.accent, shown.substr(selected_to));
+  marks.Fill(MakeRect(left, visual.text_y + text.LineHeight() - 1.0f, width, 1.0f), theme.accent);
+  marks.Fill(MakeRect(left + view.cursor_x, top, 1.5f, text.LineHeight()), theme.accent);
 }
 
 }
@@ -277,49 +322,9 @@ void WorkspaceShell::LayOutTextInputMarks(const std::optional<TextInputVisual>& 
       }
     }
   }
-  const TextCompositionState& composition_state = context_.text_input.composition;
-  if (!composition_state.text.empty() && composition_state.surface == visual->surface) {
-    const std::string_view composition = composition_state.text;
-    const std::size_t total_codepoints = util::Utf8CodepointCount(composition);
-    const std::size_t selection_start_codepoints =
-        composition_state.start < 0
-            ? total_codepoints
-            : std::min<std::size_t>(static_cast<std::size_t>(composition_state.start), total_codepoints);
-    const std::size_t selection_end_codepoints =
-        composition_state.length <= 0
-            ? selection_start_codepoints
-            : std::min(total_codepoints,
-                       selection_start_codepoints + static_cast<std::size_t>(composition_state.length));
-    const std::size_t selection_start = util::Utf8ByteOffsetForCodepointCount(composition, selection_start_codepoints);
-    const std::size_t selection_end = util::Utf8ByteOffsetForCodepointCount(composition, selection_end_codepoints);
-    const std::string_view prefix = composition.substr(0, selection_start);
-    const std::string_view selected = composition.substr(selection_start, selection_end - selection_start);
-    const std::string_view suffix = composition.substr(selection_end);
-    const float prefix_width = text_renderer_.MeasureWidth(prefix);
-    const float selected_width = text_renderer_.MeasureWidth(selected);
-    const float total_width = text_renderer_.MeasureWidth(composition);
-    const float line_y = visual->cursor_y != 0.0f ? visual->cursor_y : visual->text_y;
-    if (!selected.empty()) {
-      marks.Fill(MakeRect(visual->cursor_x + prefix_width, line_y - 1.0f, selected_width, text_renderer_.LineHeight()),
-                 theme_.selection_fill);
-    }
-    float segment_x = visual->cursor_x;
-    if (!prefix.empty()) {
-      marks.TextOver(segment_x, line_y, theme_.accent, prefix);
-      segment_x += prefix_width;
-    }
-    if (!selected.empty()) {
-      marks.TextOver(segment_x, line_y, theme_.text_primary, selected);
-      segment_x += selected_width;
-    }
-    if (!suffix.empty()) {
-      marks.TextOver(segment_x, line_y, theme_.accent, suffix);
-    }
-    marks.Fill(MakeRect(visual->cursor_x, visual->text_y + text_renderer_.LineHeight() - 1.0f, total_width, 1.0f),
-               theme_.accent);
-    marks.Fill(MakeRect(visual->cursor_x + prefix_width + selected_width, visual->text_y - 1.0f, 1.5f,
-                        text_renderer_.LineHeight()),
-               theme_.accent);
+  const TextCompositionState& composition = context_.text_input.composition;
+  if (!composition.text.empty() && composition.surface == visual->surface) {
+    LayOutComposition(text_renderer_, theme_, *visual, composition, marks);
   }
   marks.FitOverlayToContents(text_renderer_);
 }
@@ -333,7 +338,7 @@ void WorkspaceShell::LayOutTextInputCaret(const std::optional<TextInputVisual>& 
   }
   caret.OpenOverlay(SDL_FRect{});
   caret.Fill(MakeRect(render::SnapToDevicePixel(visual->cursor_x, presentation_scale_x_),
-                      (visual->cursor_y != 0.0f ? visual->cursor_y : visual->text_y) - 1.0f, 1.5f,
+                      visual->text_y - 1.0f, 1.5f,
                       text_renderer_.LineHeight()),
              theme_.cursor);
   caret.FitOverlayToContents(text_renderer_);

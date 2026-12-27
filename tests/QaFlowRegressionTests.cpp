@@ -5146,6 +5146,35 @@ void TestAnImePreeditRepaintsAsItChanges() {
   fixture.ExpectFresh(preedit("", 0), "the preedit ending");
 }
 
+void TestAnImePreeditCoversTheTextItStandsOver() {
+  FlowFixture fixture("ime.cpp", "int alpha = 1;\n");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "search alphabetical"), "the find widget opens");
+  SendKeyDown(fixture.shell, SDLK_HOME, SDL_KMOD_NONE);
+  const auto preedit = [&](const std::string& text) {
+    SDL_Event event{};
+    event.type = SDL_EVENT_TEXT_EDITING;
+    event.edit.text = text.c_str();
+    event.edit.start = static_cast<Sint32>(text.size());
+    fixture.ExpectFresh(DispatchEvents(fixture.shell, {event}), "a preedit of " + std::to_string(text.size()));
+  };
+  preedit("kata");
+  const std::optional<SDL_FRect> area = TestAccess::ActiveTextInputArea(fixture.shell);
+  Expect(area.has_value(), "the field takes text");
+  const float width = 4.0f * TestAccess::TextCharWidth(fixture.shell);
+  const SDL_Color ground = TestAccess::PaintTheme(fixture.shell).surface_background;
+  const auto& marks = TestAccess::TextInputMarks(fixture.shell);
+  Expect(std::any_of(marks.fills.begin(), marks.fills.end(), [&](const auto& fill) {
+           return fill.color.r == ground.r && fill.color.g == ground.g && fill.color.b == ground.b &&
+                  fill.rect.x <= area->x + 0.5f && fill.rect.x + fill.rect.w >= area->x + width - 0.5f;
+         }),
+         "the field's text under the preedit is covered, not drawn over");
+  preedit(std::string(200, 'k'));
+  const SDL_FRect painted = TestAccess::TextInputMarks(fixture.shell).rect;
+  Expect(painted.x >= area->x - 1.0f && painted.x + painted.w <= area->x + area->w + 2.0f,
+         "a preedit longer than the field stays in it: " + std::to_string(painted.x) + "+" +
+             std::to_string(painted.w));
+}
+
 void TestThePanelHeaderRepaintsWhatChangedWithNoDamageRequest() {
   FlowFixture fixture("notes.txt", "one\ntwo\n");
   TestAccess::EnsureTerminalTab(fixture.shell);
@@ -14391,6 +14420,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/AnEditUnderAPlainFindDamagesOnlyItsRow", TestAnEditUnderAPlainFindDamagesOnlyItsRow);
   AddTest(tests, "QaFlowRegression/AMatchCaseFindHighlightsOnlyWhatItMatches",
           TestAMatchCaseFindHighlightsOnlyWhatItMatches);
+  AddTest(tests, "QaFlowRegression/AnImePreeditCoversTheTextItStandsOver",
+          TestAnImePreeditCoversTheTextItStandsOver);
   AddTest(tests, "QaFlowRegression/AnImePreeditRepaintsAsItChanges", TestAnImePreeditRepaintsAsItChanges);
   AddTest(tests, "QaFlowRegression/ADiagnosticInAnotherFileRepaintsNoEditorPane",
           TestADiagnosticInAnotherFileRepaintsNoEditorPane);
