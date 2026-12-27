@@ -1564,6 +1564,32 @@ void TestTabKeyOnAMixedCaretSetKeepsAReversedSelectionReversed() {
              describe());
 }
 
+void TestToggleLineCommentKeepsACaretLeftOfTheMarkerInPlace() {
+  TextViewport viewport;
+  viewport.SetViewportSize(20, 200);
+  viewport.LoadContent("  x = 1\n", "/tmp/ec-comment-caret.cpp");
+  viewport.MoveCursorTo(0, 1);
+  Expect(microide::editor::ToggleLineComment(viewport, "//"), "fixture: the toggle comments the line");
+  Expect(viewport.lines()[0] == "  // x = 1",
+         "fixture: the marker goes after the indentation, got: '" + viewport.lines()[0] + "'");
+  Expect(viewport.cursor_line() == 0 && viewport.cursor_column() == 1,
+         "a caret left of the inserted marker stays at column 1, got column " +
+             std::to_string(viewport.cursor_column()));
+}
+
+void TestToggleLineCommentOffKeepsACaretLeftOfTheMarkerInPlace() {
+  TextViewport viewport;
+  viewport.SetViewportSize(20, 200);
+  viewport.LoadContent("  // x = 1\n", "/tmp/ec-uncomment-caret.cpp");
+  viewport.MoveCursorTo(0, 1);
+  Expect(microide::editor::ToggleLineComment(viewport, "//"), "fixture: the toggle uncomments the line");
+  Expect(viewport.lines()[0] == "  x = 1",
+         "fixture: the marker and its space are removed, got: '" + viewport.lines()[0] + "'");
+  Expect(viewport.cursor_line() == 0 && viewport.cursor_column() == 1,
+         "a caret left of the removed marker stays at column 1, got column " +
+             std::to_string(viewport.cursor_column()));
+}
+
 void TestTabKeyOnAMixedCaretSetWithHardTabs() {
   TextViewport viewport;
   viewport.SetViewportSize(20, 200);
@@ -1595,6 +1621,10 @@ void RegisterEditorEdgeCaseTests(std::vector<TestCase>& tests) {
           TestTabKeyOnAMixedCaretSetIndentsASharedLineOnce);
   AddTest(tests, "EditorEdgeCase/TabKeyOnAMixedCaretSetKeepsAReversedSelectionReversed",
           TestTabKeyOnAMixedCaretSetKeepsAReversedSelectionReversed);
+  AddTest(tests, "EditorEdgeCase/ToggleLineCommentKeepsACaretLeftOfTheMarkerInPlace",
+          TestToggleLineCommentKeepsACaretLeftOfTheMarkerInPlace);
+  AddTest(tests, "EditorEdgeCase/ToggleLineCommentOffKeepsACaretLeftOfTheMarkerInPlace",
+          TestToggleLineCommentOffKeepsACaretLeftOfTheMarkerInPlace);
   AddTest(tests, "EditorEdgeCase/TabKeyOnAMixedCaretSetWithHardTabs",
           TestTabKeyOnAMixedCaretSetWithHardTabs);
   AddTest(tests, "EditorEdgeCase/CollapsedFoldRemovesEveryWrappedRowOfItsBody",
