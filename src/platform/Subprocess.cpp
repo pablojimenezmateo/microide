@@ -502,8 +502,13 @@ int StartDetachedProcess(const std::vector<std::string>& argv) {
   if (!devnull.IsValid()) {
     return errno;
   }
+  int exec_error_pipe[2] = {-1, -1};
+  if (!util::MakeCloexecPipe(exec_error_pipe)) {
+    return errno;
+  }
+  const UniqueFd exec_error_reader(exec_error_pipe[0]);
+  UniqueFd exec_error_writer(exec_error_pipe[1]);
   std::vector<char*> raw_argv = RawArguments(argv);
-  volatile int exec_error = 0;
   const pid_t pid = StartChildSharingMemory([&] {
     setsid();
     for (const int stream : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) {
@@ -512,12 +517,19 @@ int StartDetachedProcess(const std::vector<std::string>& argv) {
     RestoreDefaultSignalsInChild();
     RestoreInheritedOpenFileLimitInChild();
     execvp(raw_argv[0], raw_argv.data());
-    exec_error = errno;
+    const int failure = errno;
+    (void)!write(exec_error_writer.Get(), &failure, sizeof(failure));
   });
   if (pid < 0) {
     return errno;
   }
-  if (exec_error != 0) {
+  exec_error_writer.Reset();
+  int exec_error = 0;
+  ssize_t reported = 0;
+  do {
+    reported = read(exec_error_reader.Get(), &exec_error, sizeof(exec_error));
+  } while (reported < 0 && errno == EINTR);
+  if (reported == static_cast<ssize_t>(sizeof(exec_error))) {
     (void)ReapChild(pid);
     return exec_error;
   }
