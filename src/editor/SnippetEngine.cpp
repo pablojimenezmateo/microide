@@ -623,13 +623,14 @@ static void FocusTabStop(TextViewport& viewport, SnippetSessionState& session, i
   FocusTabRange(viewport, it->second.front());
 }
 
+static bool IsSingleLine(const SelectionRange& r) {
+  return r.start.line == r.end.line;
+}
+
 static const SelectionRange* RangeContaining(const std::vector<SelectionRange>& ranges,
                                              const TextPosition& p) {
   for (const auto& r : ranges) {
-    if (r.start.line != r.end.line) {
-      continue;
-    }
-    if (p.line != r.start.line) {
+    if (!IsSingleLine(r) || p.line != r.start.line) {
       continue;
     }
     if (p.column >= r.start.column && p.column <= r.end.column) {
@@ -656,14 +657,14 @@ static const SnippetNestedLink* ParentLinkOf(const SnippetSessionState& session,
   return nullptr;
 }
 
-static bool IsNestedInsideTab(const SnippetSessionState& session, int tab, std::size_t index,
-                              int ancestor_tab) {
+static bool IsNestedInsideAnEditableMirror(const SnippetSessionState& session, int tab, std::size_t index,
+                                          int edited_tab, const std::vector<SelectionRange>& mirrors) {
   for (std::size_t hops = 0; hops <= session.nested_links.size(); ++hops) {
     const SnippetNestedLink* link = ParentLinkOf(session, tab, index);
     if (link == nullptr) {
       return false;
     }
-    if (link->parent_tab == ancestor_tab) {
+    if (link->parent_tab == edited_tab && IsSingleLine(mirrors[link->parent_index])) {
       return true;
     }
     tab = link->parent_tab;
@@ -676,13 +677,20 @@ constexpr std::size_t kDroppedRange = static_cast<std::size_t>(-1);
 
 using RangeRemap = std::unordered_map<int, std::vector<std::size_t>>;
 
-static RangeRemap RemapWithoutRangesNestedInTab(const SnippetSessionState& session, int edited_tab) {
+static RangeRemap RemapWithoutRangesNestedInEditableMirrors(const SnippetSessionState& session,
+                                                            int edited_tab) {
   RangeRemap remap;
+  const auto mirrors = session.ranges_by_tab.find(edited_tab);
+  if (session.nested_links.empty() || mirrors == session.ranges_by_tab.end()) {
+    return remap;
+  }
   for (const auto& [tab, ranges] : session.ranges_by_tab) {
     std::vector<std::size_t> new_index(ranges.size());
     std::size_t kept = 0;
     for (std::size_t i = 0; i < ranges.size(); ++i) {
-      new_index[i] = IsNestedInsideTab(session, tab, i, edited_tab) ? kDroppedRange : kept++;
+      new_index[i] = IsNestedInsideAnEditableMirror(session, tab, i, edited_tab, mirrors->second)
+                         ? kDroppedRange
+                         : kept++;
     }
     if (kept != ranges.size()) {
       remap.emplace(tab, std::move(new_index));
@@ -725,8 +733,11 @@ static void ForgetTab(SnippetSessionState& session, int tab) {
   }
 }
 
-static void DropPlaceholdersNestedInTab(SnippetSessionState& session, int edited_tab) {
-  const RangeRemap remap = RemapWithoutRangesNestedInTab(session, edited_tab);
+static RangeRemap DropPlaceholdersNestedInEditableMirrors(SnippetSessionState& session, int edited_tab) {
+  const RangeRemap remap = RemapWithoutRangesNestedInEditableMirrors(session, edited_tab);
+  if (remap.empty()) {
+    return remap;
+  }
   RelinkKeptRanges(session, remap);
   for (const auto& [tab, new_index] : remap) {
     auto& ranges = session.ranges_by_tab[tab];
@@ -741,6 +752,7 @@ static void DropPlaceholdersNestedInTab(SnippetSessionState& session, int edited
       ForgetTab(session, tab);
     }
   }
+  return remap;
 }
 
 static void ApplyBatchedMirrorShifts(SnippetSessionState& session, int edited_tab,
@@ -756,7 +768,6 @@ static void ApplyBatchedMirrorShifts(SnippetSessionState& session, int edited_ta
   };
   std::vector<AncestorAdjust> ancestor_adjust;
   if (!session.nested_links.empty()) {
-    DropPlaceholdersNestedInTab(session, edited_tab);
     for (const AppliedMirrorEdit& e : edits) {
       int tab = edited_tab;
       std::size_t index = e.range_index;
@@ -874,10 +885,13 @@ static void StampSessionRevision(const TextViewport& viewport, SnippetSessionSta
   session.tracked_content_revision = viewport.content_revision();
 }
 
-static std::vector<std::size_t> MirrorIndicesBottomUp(const std::vector<SelectionRange>& ranges) {
-  std::vector<std::size_t> order(ranges.size());
-  for (std::size_t i = 0; i < order.size(); ++i) {
-    order[i] = i;
+static std::vector<std::size_t> EditableMirrorsBottomUp(const std::vector<SelectionRange>& ranges) {
+  std::vector<std::size_t> order;
+  order.reserve(ranges.size());
+  for (std::size_t i = 0; i < ranges.size(); ++i) {
+    if (IsSingleLine(ranges[i])) {
+      order.push_back(i);
+    }
   }
   std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
     const auto& ra = ranges[a];
@@ -894,8 +908,9 @@ static void ApplyChoiceForTab(TextViewport& viewport,
                               SnippetSessionState& session,
                               int tab,
                               const std::string& text) {
+  DropPlaceholdersNestedInEditableMirrors(session, tab);
   auto& ranges = session.ranges_by_tab[tab];
-  const std::vector<std::size_t> order = MirrorIndicesBottomUp(ranges);
+  const std::vector<std::size_t> order = EditableMirrorsBottomUp(ranges);
   std::vector<AppliedMirrorEdit> edits;
   edits.reserve(order.size());
   for (std::size_t idx : order) {
@@ -1147,7 +1162,7 @@ static std::optional<MirrorEditTarget> FocusedMirrorTarget(const TextViewport& v
     }
     for (std::size_t i = 0; i < ranges.size(); ++i) {
       const SelectionRange& r = ranges[i];
-      if (r.start.line != r.end.line || selection->start.line != r.start.line) {
+      if (!IsSingleLine(r) || selection->start.line != r.start.line) {
         continue;
       }
       if (selection->start.column >= r.start.column && selection->end.column <= r.end.column) {
@@ -1160,7 +1175,7 @@ static std::optional<MirrorEditTarget> FocusedMirrorTarget(const TextViewport& v
   const TextPosition caret{viewport.cursor_line(), viewport.cursor_column()};
   for (std::size_t i = 0; i < ranges.size(); ++i) {
     const SelectionRange& r = ranges[i];
-    if (r.start.line != r.end.line || caret.line != r.start.line) {
+    if (!IsSingleLine(r) || caret.line != r.start.line) {
       continue;
     }
     if (caret.column >= r.start.column && caret.column <= r.end.column) {
@@ -1173,8 +1188,10 @@ static std::optional<MirrorEditTarget> FocusedMirrorTarget(const TextViewport& v
 
 static void ReplaceInMirrors(TextViewport& viewport, SnippetSessionState& session, int tab,
                              const MirrorEditTarget& target, std::string_view text) {
+  const std::size_t target_index =
+      RemappedIndex(DropPlaceholdersNestedInEditableMirrors(session, tab), tab, target.mirror_index);
   auto& ranges = session.ranges_by_tab[tab];
-  const std::vector<std::size_t> order = MirrorIndicesBottomUp(ranges);
+  const std::vector<std::size_t> order = EditableMirrorsBottomUp(ranges);
   std::vector<AppliedMirrorEdit> edits;
   edits.reserve(order.size());
   for (std::size_t idx : order) {
@@ -1191,7 +1208,7 @@ static void ReplaceInMirrors(TextViewport& viewport, SnippetSessionState& sessio
     edits.push_back(AppliedMirrorEdit{idx, r.start.line, end_col, delta});
   }
   ApplyBatchedMirrorShifts(session, tab, edits);
-  const SelectionRange& edited = ranges[target.mirror_index];
+  const SelectionRange& edited = ranges[target_index];
   viewport.ClearSelection();
   viewport.MoveCursorTo(edited.start.line,
                         std::min(edited.start.column + target.rel_start + text.size(),

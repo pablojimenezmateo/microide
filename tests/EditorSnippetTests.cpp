@@ -201,6 +201,34 @@ void TestSnippetTypingOverAPlaceholderDropsEveryLevelNestedInIt() {
              DescribeSnippetTab(session, 2) + ", tab 3: " + DescribeSnippetTab(session, 3));
 }
 
+void TestSnippetTypingOverAPlaceholderLeavesItsMultiLineMirrorInPlace() {
+  TextViewport viewport;
+  SnippetSessionState session;
+  Expect(ExpandSnippetInAnEmptyDocument(viewport, session, "${1:x} ${1:y\nz}"),
+         "fixture: the snippet expands");
+  Expect(SnippetBufferText(viewport) == "x y\\nz",
+         "fixture: the expansion is 'x y' / 'z', got: " + SnippetBufferText(viewport));
+  Expect(SnippetTryInsertText(viewport, session, "!"), "fixture: typing over the first stop is taken");
+  Expect(viewport.lines()[0].starts_with("! "),
+         "the typed text replaces the first placeholder and the space after it stays, got: " +
+             SnippetBufferText(viewport));
+}
+
+void TestSnippetTypingInANestedMirrorLeavesTheFirstLineOfItsMultiLineParentAlone() {
+  TextViewport viewport;
+  SnippetSessionState session;
+  Expect(ExpandSnippetInAnEmptyDocument(viewport, session, "${1:a\n${2:b $1}}"),
+         "fixture: the snippet expands");
+  Expect(SnippetBufferText(viewport) == "a\\nb ",
+         "fixture: the expansion is 'a' / 'b ', got: " + SnippetBufferText(viewport));
+  viewport.ClearSelection();
+  viewport.MoveCursorTo(1, 2);
+  const bool taken = SnippetTryInsertText(viewport, session, "x");
+  Expect(viewport.lines()[0] == "a",
+         std::string("typing at (1,2) leaves the first line alone (the snippet ") +
+             (taken ? "took" : "declined") + " the text), got: " + SnippetBufferText(viewport));
+}
+
 void TestSnippetLinesTakeTheIndentationOfTheTriggerLine() {
   constexpr std::string_view kBody = "if (${1:ready}) {\n\t$0\n}\n\ndone();";
   struct Case {
@@ -1037,6 +1065,10 @@ void RegisterEditorSnippetTests(std::vector<TestCase>& tests) {
           TestSnippetTypingOverAPlaceholderDropsTheStopsNestedInItAndKeepsTheirMirrorsOutside);
   AddTest(tests, "EditorSnippet/TypingOverAPlaceholderDropsEveryLevelNestedInIt",
           TestSnippetTypingOverAPlaceholderDropsEveryLevelNestedInIt);
+  AddTest(tests, "EditorSnippet/TypingOverAPlaceholderLeavesItsMultiLineMirrorInPlace",
+          TestSnippetTypingOverAPlaceholderLeavesItsMultiLineMirrorInPlace);
+  AddTest(tests, "EditorSnippet/TypingInANestedMirrorLeavesTheFirstLineOfItsMultiLineParentAlone",
+          TestSnippetTypingInANestedMirrorLeavesTheFirstLineOfItsMultiLineParentAlone);
   AddTest(tests, "EditorSnippet/ParseRejectsHugeTabId", TestSnippetParseRejectsHugeTabId);
   AddTest(tests, "EditorSnippet/ParseRejectsTooManyPlaceholders",
           TestSnippetParseRejectsTooManyPlaceholders);
