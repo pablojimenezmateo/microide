@@ -122,16 +122,6 @@ inline void FillRectsInDrawColor(SDL_Renderer* renderer, const SDL_FRect* rects,
   SDL_RenderFillRects(renderer, rects, count);
 }
 
-inline void OutlineRectInDrawColor(SDL_Renderer* renderer, const SDL_FRect& rect) {
-  if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
-    recorder->RectInDrawColor(renderer, DrawRecorder::Op::Outline, rect);
-    return;
-  }
-  NotePaint(renderer, rect);
-  const HairlineRing ring = HairlineRingOf(renderer, rect);
-  SDL_RenderFillRects(renderer, ring.edges.data(), ring.count);
-}
-
 template <typename PointOf>
 inline SDL_FRect BoundsOf(int count, PointOf&& point_of) {
   if (count <= 0) {
