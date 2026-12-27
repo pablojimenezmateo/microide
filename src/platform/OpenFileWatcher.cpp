@@ -92,11 +92,11 @@ bool OpenFileWatcher::StartLocked() {
 void OpenFileWatcher::SetFiles(std::uint64_t signature,
                                const std::vector<std::filesystem::path>& files) {
   std::lock_guard lock(mutex_);
-  signature_.store(signature, std::memory_order_release);
-  if (files.empty() && inotify_fd_ < 0) {
+  if ((!files.empty() || inotify_fd_ >= 0) && !StartLocked()) {
     return;
   }
-  if (!StartLocked()) {
+  signature_.store(signature, std::memory_order_release);
+  if (inotify_fd_ < 0) {
     return;
   }
   EntriesByWatch next;
