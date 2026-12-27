@@ -71,6 +71,9 @@ Its confirmed defects are fixed (2026-12-27) except these, each read in the code
   the encoded bytes are not kept.
 - `MeasureWidth` of more than 8192 continuation bytes in a row, and an arc drawn with a colour that
   has an alpha (`GlyphPen.h`), whose segments overlap.
+- Work done again in each frame that is prepared, in proportion to what a list holds and not to what
+  it shows: `SidebarListWrapKey` reads every row of a wrapped sidebar list, `LayOutGitList` indexes
+  every changed file, and the merge's frame sorts the lines of all conflicts. None was measured slow.
 - Long functions: `RenderMergeSurface` (305 lines), `RenderCompareSurface` (245),
   `PaintCompareRightSide` (233), `ActiveEditorHoverPopupLayout` (210) and `RenderWindowChrome` (200).
 
