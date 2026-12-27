@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "util/StringUtil.h"
+#include "util/TextSeparators.h"
 
 namespace microide::compare {
 
@@ -14,7 +15,7 @@ namespace {
 void AppendMetadataSummary(const CompareSemanticFileMetadata& semantic, std::string& out) {
   const auto separate = [&out] {
     if (!out.empty()) {
-      out += " · ";
+      out += util::kFactSeparator;
     }
   };
   switch (semantic.file_kind) {
@@ -26,7 +27,7 @@ void AppendMetadataSummary(const CompareSemanticFileMetadata& semantic, std::str
       if (semantic.submodule_pointer_changed) {
         out += " (";
         out += semantic.old_submodule_oid;
-        out += " -> ";
+        out += util::kDirectionArrow;
         out += semantic.new_submodule_oid;
         out += ')';
       }
@@ -39,14 +40,14 @@ void AppendMetadataSummary(const CompareSemanticFileMetadata& semantic, std::str
     separate();
     out += "Renamed ";
     out += semantic.old_path.generic_string();
-    out += " -> ";
+    out += util::kDirectionArrow;
     out += semantic.new_path.generic_string();
   }
   if (semantic.mode_changed) {
     separate();
     out += "Mode ";
     out += semantic.old_executable ? "executable" : "non-executable";
-    out += " -> ";
+    out += util::kDirectionArrow;
     out += semantic.new_executable ? "executable" : "non-executable";
   }
   if (semantic.line_ending_only) {
