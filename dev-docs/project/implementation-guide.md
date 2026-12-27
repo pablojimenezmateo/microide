@@ -99,7 +99,11 @@ The current SDL shell already includes:
   `.reminders/<note path>` in the notes folder (kernel `project/NoteReminderFiles`: a structured
   record of due, repeat, unseen and the wall-clock change time; a ring's change time is the time it
   was due, so two machines that ring write the same bytes), written or deleted on the write queue
-  through the routed notes gate so sync carries it. Start-up reads the folder on the write queue
+  through the routed notes gate so sync carries it. A ring is claimed before it is shown
+  (`ClaimReminderRings`, on the write queue): under a `flock` on `.sync/reminders.lock` held for
+  the swap alone, the due record on disk is replaced by the rung one, and a window that finds
+  another record there takes it and stays silent, so several windows on one notes folder ring
+  once. `FileWriteService::Flush` finishes the writes its continuations begin. Start-up reads the folder on the write queue
   (at most 256 files, each untrusted on its own) and converts the old user-level `reminders` record
   once. A pulled reminder file reaches `NoteReminderService::Pulled` from the sync's `pulled` hook,
   which re-arms, rings a ring that came first from elsewhere, or closes the toast. A reminder file

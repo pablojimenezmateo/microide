@@ -220,16 +220,6 @@ together with the budget and a socket registered with the cancel, and
 `android_res_cancel` drops the query. Its cost is a second, Android-only resolver
 path that the desktop tests cannot reach.
 
-### TD-2026-12-20-480 — two windows on one notes folder both ring its reminders.
-
-Each window runs a `NoteReminderService` over the same `<notes>/.reminders/`, so
-an overdue reminder shows a toast in both, and both write the reminder file on seen
-or snooze. Every write replaces the whole file and carries its change time, so the
-later change wins: nothing is lost or corrupted, but the user sees two toasts. The
-sync lock (`<notes>/.sync/lock`) does not gate ringing. A fix would let only
-the window that holds the notes lock ring, or take a sibling lock on
-`.reminders/`; left until a second window on one notes folder is a real use.
-
 ### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 2475 code lines and does three jobs.
 
 Notes sync grew the engine from 2131 to 2773 lines. It decides what to do with each

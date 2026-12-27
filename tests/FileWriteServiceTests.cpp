@@ -53,6 +53,22 @@ void TestAContinuationWaitsForTheDrain() {
   Expect(service.DrainCompletions() == 1 && applied, "which applies it at the drain");
 }
 
+void TestAFlushAlsoFinishesTheWritesItsContinuationsBegin() {
+  FileWriteService service;
+  std::vector<int> finished;
+  service.Begin([&]() -> FileWriteService::Continuation {
+    return [&] {
+      finished.push_back(1);
+      service.Begin([&]() -> FileWriteService::Continuation {
+        return [&] { finished.push_back(2); };
+      });
+    };
+  });
+  service.Flush();
+  Expect(finished == std::vector<int>({1, 2}) && !service.HasWorkInFlight(),
+         "a write begun by a continuation is finished by the same flush");
+}
+
 void TestTearingTheServiceDownWaitsForEveryWrite() {
   std::atomic<int> written{0};
   {
@@ -74,6 +90,8 @@ void RegisterFileWriteServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "FileWriteService/WritesRunInOrderAndFinishOnTheCallersThread",
           TestWritesRunInTheOrderTheyWereAskedForAndFinishOnTheCallersThread);
   AddTest(tests, "FileWriteService/AContinuationWaitsForTheDrain", TestAContinuationWaitsForTheDrain);
+  AddTest(tests, "FileWriteService/AFlushAlsoFinishesTheWritesItsContinuationsBegin",
+          TestAFlushAlsoFinishesTheWritesItsContinuationsBegin);
   AddTest(tests, "FileWriteService/TearingTheServiceDownWaitsForEveryWrite",
           TestTearingTheServiceDownWaitsForEveryWrite);
 }
