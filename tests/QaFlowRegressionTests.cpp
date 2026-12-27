@@ -11662,6 +11662,31 @@ void TestTheDebugDockOpensAndClosesFromAFrame() {
   run("debug-pane-toggle", "the dock closing again");
 }
 
+void TestTheHoveredTerminalLinkIsTheOneUnderAStillPointer() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("link.txt", "text\n");
+  TestAccess::EnsureTerminalTab(fixture.shell);
+  auto& session = TestAccess::ActiveTerminalSession(fixture.shell);
+  TerminalSessionTestAccess::Reset(session, 4, 80);
+  TerminalSessionTestAccess::AppendOutput(session, "go to https://example.com/x now");
+  TestAccess::NoteLayoutInputsChanged(fixture.shell);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "a terminal with a link");
+  const SDL_FPoint url = TestAccess::TerminalCellPoint(fixture.shell, 0, 12);
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(url.x, url.y)}), "the pointer onto the link");
+  Expect(TestAccess::TerminalHoveredLink(fixture.shell).has_value(), "the link is hovered");
+  const auto prints = [&](std::string_view output, const std::string& what) {
+    TerminalSessionTestAccess::AppendOutput(session, output);
+    TestAccess::ConsumeTerminalSessionUpdates(fixture.shell);
+    fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), what);
+  };
+  prints("\x1b[2J\x1b[Hplain text, no link in it", "the screen cleared under a still pointer");
+  Expect(!TestAccess::TerminalHoveredLink(fixture.shell).has_value(), "the link that was cleared is not underlined");
+  prints("\x1b[2J\x1b[Hsee https://example.com/y", "another link printed under a still pointer");
+  Expect(TestAccess::TerminalHoveredLink(fixture.shell).has_value(), "the link now under the pointer is");
+}
+
 void TestAHoveredTerminalLinkRepaintsItsRow() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -14046,6 +14071,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestARemoteProjectTabsTooltipSaysTheConnectionsState);
   AddTest(tests, "QaFlowRegression/ATerminalRowCutByAShortPanelStaysInsideItsElement",
           TestATerminalRowCutByAShortPanelStaysInsideItsElement);
+  AddTest(tests, "QaFlowRegression/TheHoveredTerminalLinkIsTheOneUnderAStillPointer",
+          TestTheHoveredTerminalLinkIsTheOneUnderAStillPointer);
   AddTest(tests, "QaFlowRegression/AHoveredTerminalLinkRepaintsItsRow", TestAHoveredTerminalLinkRepaintsItsRow);
   AddTest(tests, "QaFlowRegression/ATerminalsEchoRepaintsItsRowNotItsPane",
           TestATerminalsEchoRepaintsItsRowNotItsPane);

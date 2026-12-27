@@ -469,6 +469,7 @@ void WorkspaceShell::PrepareTerminalPanesForFrame(TerminalTabState& tab,
                                                   const TerminalPaneRectsLayout& rects,
                                                   float panel_height) {
   RebaseActiveTerminalRowSpace();
+  bool rows_changed = false;
   for (std::size_t pane_index = 0; pane_index < tab.panes.size() && pane_index < rects.panes.size();
        ++pane_index) {
     TerminalPaneState* pane = tab.panes[pane_index].get();
@@ -494,6 +495,7 @@ void WorkspaceShell::PrepareTerminalPanesForFrame(TerminalTabState& tab,
     if (pane->session.SnapshotLineRangeIfChanged(first_row, visible_rows, previous_generation,
                                                  &pane->visible_lines_snapshot, &pane->frame_cursor)) {
       KeyTerminalGridRows(pane->visible_lines_snapshot.lines, pane->visible_row_keys);
+      rows_changed = true;
     }
     {
       terminal::TerminalCursorSnapshot& cursor = pane->frame_cursor;
@@ -512,6 +514,11 @@ void WorkspaceShell::PrepareTerminalPanesForFrame(TerminalTabState& tab,
     }
     pane->frame_selection = selection;
     pane->frame_selection_live = context_.current_project_state.surface.focus == FocusTarget::Panel;
+  }
+  if (rows_changed && context_.interaction_state.drag_target == DragTarget::None) {
+    const bool pointer_over_panes = last_mouse_position_valid_ && !MenuSurfaceCapturingMouse();
+    (void)TerminalPanelService::HoverLink(
+        tab, pointer_over_panes ? TerminalLinkAtPoint(last_mouse_x_, last_mouse_y_) : std::nullopt);
   }
 }
 

@@ -93,6 +93,8 @@ class TerminalPanelService {
   static bool HasHostOpenInFlight(const ProjectWorkspaceState& state);
   static bool CanRelaunch(const TerminalPaneState& pane);
 
+  static bool HoverLink(TerminalTabState& tab, const std::optional<TerminalLinkHit>& link);
+
   static bool HasUnseenTerminalActivity(const ProjectWorkspaceState& state);
   static std::optional<std::chrono::milliseconds> HostDetachDelay(const ProjectWorkspaceState& current,
                                                                   const ProjectCatalogState& catalog);
