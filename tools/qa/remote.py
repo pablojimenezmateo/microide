@@ -2403,8 +2403,9 @@ class Suite:
         if self.runs("R"):
             self.run_remote_menu()
 
-        if self.runs("B"):
+        if any([self.runs(group) for group in ("B", "C", "D", "D2", "E")]):
             app.send("open", EDIT_FILE); app.settle(0.5)
+        if self.runs("B"):
             tab = self.active_tab()
             self.record("B.open-tab", bool(tab and tab["path"].endswith(EDIT_FILE)), f"tab={tab}")
             self.type_line(f"QA-SAVE-{tok}"); reply = app.send("save")
@@ -2648,13 +2649,16 @@ class Suite:
                 app.send("type", f"qa remote commit {tok}")
                 if confirm is not None:
                     app.click(*app.center(confirm))
-                # An untracked file the earlier groups left on the host (Q's second
-                # conflict file) asks before committing without it.
-                anyway = app.wait_for("button:prompt/Commit Anyway", 3.0)
-                if anyway is not None:
-                    app.click(*app.center(anyway))
-                head, dt = wait_for(lambda: (lambda o: o if f"qa remote commit {tok}" in o else None)(
-                    host.ssh(f"cd {host.root} && git log --oneline -1")), 30, 0.5)
+
+                def committed() -> str | None:
+                    """The host's new commit. An untracked file an earlier group left
+                    there (Q's second conflict file) asks before committing without it."""
+                    anyway = app.element("button:prompt/Commit Anyway")
+                    if anyway is not None:
+                        app.click(*app.center(anyway))
+                    line = host.ssh(f"cd {host.root} && git log --oneline -1")
+                    return line if f"qa remote commit {tok}" in line else None
+                head, dt = wait_for(committed, 30, 0.5)
                 self.record("K.commit-on-host", head is not None, f"{dt:.1f}s head={head!r}")
             app.check("K")
         if self.runs("M"):
