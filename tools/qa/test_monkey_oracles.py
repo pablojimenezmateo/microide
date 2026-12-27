@@ -208,12 +208,13 @@ class Kill9OracleTests(unittest.TestCase):
         app = _RelaunchingApp()
         app.active = 0  # the dirty buffer is in the background project
         oracle = monkey_oracles.DataOracle(app)
-        started = time.monotonic()
+        clock = _FaultClock(mock.Mock())
         with mock.patch.object(monkey_oracles, "CRASH_SAFETY_QUIET_S", 0.0), \
-                mock.patch.object(monkey_oracles.time, "sleep", lambda _s: None):
+                mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
+                mock.patch.object(monkey_oracles.time, "sleep", clock.sleep):
             found = oracle.kill9_and_check(random.Random(1), waited=True)
         self.assertEqual(found, [], found)
-        self.assertLess(time.monotonic() - started, 3.0, "no wait for a buffer the lap has not loaded")
+        self.assertLess(clock.now, 3.0, "no wait for a buffer the lap has not loaded")
 
     def _merge_result_beside_the_files_buffer(self, result_back: bool) -> list:
         """A merge's typed result and the file's own unsaved buffer (a diff's
