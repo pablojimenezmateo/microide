@@ -37,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -179,7 +181,7 @@ fun Field(label: String, state: TextFieldState, keyboard: KeyboardType = Keyboar
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     Column(verticalArrangement = Arrangement.spacedBy(GapS)) {
-        Text(label, color = palette.textSecondary, style = Type.Caption)
+        Text(label, color = palette.textSecondary, style = Type.Caption, modifier = Modifier.clearAndSetSemantics {})
         BasicTextField(
             state = state,
             lineLimits = if (multiline) TextFieldLineLimits.MultiLine(maxHeightInLines = 8) else TextFieldLineLimits.SingleLine,
@@ -190,6 +192,7 @@ fun Field(label: String, state: TextFieldState, keyboard: KeyboardType = Keyboar
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = TouchHeight)
+                .semantics { contentDescription = label }
                 .background(palette.surfaceBackground)
                 .border(Hairline, if (focused) palette.accent else palette.border)
                 .padding(horizontal = GapM, vertical = GapL - GapS),

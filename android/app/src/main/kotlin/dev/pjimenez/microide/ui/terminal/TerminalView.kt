@@ -23,6 +23,8 @@ import java.nio.ByteOrder
 import kotlin.math.floor
 import kotlin.math.max
 
+const val TERMINAL_DESCRIPTION = "Terminal"
+
 @SuppressLint("ViewConstructor")
 class TerminalView(
     context: Context,
@@ -51,6 +53,7 @@ class TerminalView(
 
     init {
         terminal.hold()
+        contentDescription = TERMINAL_DESCRIPTION
         isFocusable = true
         isFocusableInTouchMode = true
         if (terminal.textSize == 0f) {

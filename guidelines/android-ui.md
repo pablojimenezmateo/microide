@@ -112,6 +112,10 @@ radio buttons and text fields are not used.
 - A touch target is at least `TouchHeight` high: whatever is tapped declares
   `heightIn(min = TouchHeight)`, in `Controls.kt` or on a screen (a note's task
   row).
+- A control says what it is to a screen reader. One with a text label says it by
+  that text. A text field takes its label as its `contentDescription` (`Field`
+  does, and keeps the label's own text out of the reading so it is said once), a
+  key of the key row its name, and the terminal's view "Terminal".
 
 ## Open points
 
@@ -147,5 +151,7 @@ Unit tests in `android/app/src/test/kotlin/dev/pjimenez/microide/`, run by
 - `ControlsAreTouchTargetsTest`: whatever a `ui` source makes clicked, toggled or
   selected, or takes presses for itself (`pointerInput`, as the key row does),
   declares the `TouchHeight` minimum.
+- `ControlsSayWhatTheyAreTest`: a text field, whatever takes presses through
+  `pointerInput`, and a `View` of the app's own set a `contentDescription`.
 - `MarksAreDrawnNotTypedTest`: none of the desktop's mark characters
   (`CheckMarksAreDrawnNotTyped`) stands in a source of the `ui` package.
