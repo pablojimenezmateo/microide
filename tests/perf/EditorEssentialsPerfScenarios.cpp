@@ -783,6 +783,7 @@ void RunEditorWrappedInlayHints(ScenarioContext& context) {
   static constexpr std::string_view kScenario = "editor_wrapped_inlay_hints";
   static constexpr std::size_t kLines = 10000;
   static constexpr int kFrames = 32;
+  static int runs = 0;
   const auto require = [](bool held, const std::string& what) {
     if (!held) {
       throw std::runtime_error(std::string(kScenario) + ": " + what);
@@ -790,7 +791,7 @@ void RunEditorWrappedInlayHints(ScenarioContext& context) {
   };
   std::error_code ec;
   const std::filesystem::path file =
-      std::filesystem::temp_directory_path(ec) / ("microide_perf_" + std::string(kScenario)) / "hints.txt";
+      std::filesystem::temp_directory_path(ec) / ("microide_perf_" + std::string(kScenario)) / ("hints_" + std::to_string(++runs) + ".txt");
   std::filesystem::create_directories(file.parent_path(), ec);
   {
     std::ofstream out(file, std::ios::binary | std::ios::trunc);

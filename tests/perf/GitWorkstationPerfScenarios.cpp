@@ -422,14 +422,23 @@ void RunCompareTypeInBigComparison(ScenarioContext& context) {
     throw std::runtime_error("compare_type_in_big_comparison: the small project did not open");
   }
   const std::string text = LinesOfABigFile(kFileBytes);
+  static int runs = 0;
+  const std::filesystem::path copy = std::filesystem::temp_directory_path() / "microide_perf_big_comparison" /
+                                     ("copy_" + std::to_string(++runs) + ".txt");
+  std::filesystem::create_directories(copy.parent_path());
+  std::ofstream(copy, std::ios::binary) << text;
   if (!TA::OpenPlainComparison(
           context.Shell(),
           workspace::CompareInput{.content = compare::MakeCompareText(text), .label = "left", .path = {}, .editable = false},
-          workspace::CompareInput{.content = compare::MakeCompareText(text), .label = "right", .path = {}, .editable = true})) {
+          workspace::CompareInput{.content = compare::MakeCompareText(text), .label = "right", .path = copy, .editable = true})) {
     throw std::runtime_error("compare_type_in_big_comparison: compare open failed");
   }
   context.PumpFrames(2);
   RequireBuiltComparison(context, "opening");
+  if (!TA::ActiveCompare(context.Shell()).right_editable) {
+    throw std::runtime_error("compare_type_in_big_comparison: the right side cannot be typed in");
+  }
+  TA::ActiveCompare(context.Shell()).right_view_active = true;
 
   constexpr auto kSerialized = util::PerfCounterId::EditorDocumentSerializedBytes;
   constexpr int kKeystrokes = 4;
@@ -454,6 +463,7 @@ void RunCompareTypeInBigComparison(ScenarioContext& context) {
     throw std::runtime_error("compare_type_in_big_comparison: the comparison was not rebuilt for every keystroke: " +
                              std::to_string(everywhere) + " bytes serialized in all");
   }
+  std::filesystem::remove_all(copy.parent_path());
 }
 
 void RunCommitOpenWithLargeStagedSet(ScenarioContext& context) {
