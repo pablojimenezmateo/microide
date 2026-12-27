@@ -98,6 +98,7 @@ class PhoneNotes {
     std::string copy;
   };
   [[nodiscard]] Saved Save(std::string_view path, const std::string& base, const std::string& text);
+  [[nodiscard]] bool WasSaved(std::string_view path, std::string_view base, std::string_view text) const;
   [[nodiscard]] Problem ToggleTask(std::string_view path, std::uint32_t line, std::string_view shown);
 
  private:

@@ -165,6 +165,7 @@ class NotesPlace {
             scope,
             read = { editor -> read { it.read(editor.path).text } },
             write = { editor, base, text -> read { if (editor.isGone) SavedNote(text, "") else it.save(editor.path, base, text) } },
+            wasSaved = { editor, kept -> read { it.wasSaved(editor.path, kept.base, kept.text) } },
             onSaved = { changed++ },
         )
     }

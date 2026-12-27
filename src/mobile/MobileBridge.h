@@ -90,6 +90,7 @@ MI_EXPORT char* mi_notes_read(MiNotes* notes, MiText path);
 MI_EXPORT char* mi_notes_attach(MiNotes* notes, MiText note, MiText source, MiText name);
 MI_EXPORT char* mi_notes_append(MiNotes* notes, MiText path, MiText text);
 MI_EXPORT char* mi_notes_save(MiNotes* notes, MiText path, MiText base, MiText text);
+MI_EXPORT int mi_notes_was_saved(MiNotes* notes, MiText path, MiText base, MiText text);
 MI_EXPORT char* mi_notes_toggle_task(MiNotes* notes, MiText path, int line, MiText shown);
 
 MI_EXPORT void mi_free(char* text);

@@ -19,6 +19,7 @@ class NoteEditor(
     private val scope: CoroutineScope,
     private val read: suspend (NoteEditor) -> Loaded<String>?,
     private val write: suspend (NoteEditor, base: String, text: String) -> Loaded<SavedNote>?,
+    private val wasSaved: suspend (NoteEditor, UnsavedText) -> Loaded<Boolean>?,
     private val onSaved: () -> Unit,
 ) {
     var path by mutableStateOf(path)
@@ -29,7 +30,7 @@ class NoteEditor(
     private val order = Mutex()
     private var base by mutableStateOf("")
     private var attaching = 0
-    private var isRestored = false
+    private var restored: UnsavedText? = null
 
     var isLoaded by mutableStateOf(false)
         private set
@@ -51,34 +52,41 @@ class NoteEditor(
         show(unsaved.text)
         base = unsaved.base
         isLoaded = true
-        isRestored = true
+        restored = unsaved
     }
 
     fun refresh(): Job = scope.launch {
         order.withLock {
-            if (hasUnsaved) {
-                return@withLock
+            if (!hasUnsaved) {
+                showWhatIsOnDisk()
             }
-            when (val note = read(this@NoteEditor)) {
-                null -> Unit
-                is Loaded.Failed -> problem = note.message
-                is Loaded.Ready -> {
-                    if (!hasUnsaved) {
-                        show(note.value)
-                    }
-                    isLoaded = true
-                    problem = null
+        }
+    }
+
+    private suspend fun showWhatIsOnDisk() {
+        when (val note = read(this)) {
+            null -> Unit
+            is Loaded.Failed -> problem = note.message
+            is Loaded.Ready -> {
+                if (!hasUnsaved) {
+                    show(note.value)
                 }
+                isLoaded = true
+                problem = null
             }
         }
     }
 
     fun save(): Job = scope.launch {
         order.withLock {
-            val sent = text
-            if (!hasUnsaved || wasSavedBeforeTheAppEnded(sent)) {
+            if (!hasUnsaved || !knowsWhatWasSaved()) {
                 return@withLock
             }
+            if (!hasUnsaved) {
+                showWhatIsOnDisk()
+                return@withLock
+            }
+            val sent = text
             when (val done = write(this@NoteEditor, base, sent)) {
                 null -> Unit
                 is Loaded.Failed -> problem = done.message
@@ -98,13 +106,14 @@ class NoteEditor(
         }
     }
 
-    private suspend fun wasSavedBeforeTheAppEnded(sent: String): Boolean {
-        if (!isRestored) {
-            return false
+    private suspend fun knowsWhatWasSaved(): Boolean {
+        val kept = restored ?: return true
+        val landed = wasSaved(this, kept) ?: return false
+        restored = null
+        if (landed == Loaded.Ready(true)) {
+            base = kept.text
         }
-        val onDisk = read(this) ?: return true
-        isRestored = false
-        return (onDisk is Loaded.Ready && onDisk.value == sent).also { if (it) base = sent }
+        return true
     }
 
     fun attach(store: suspend () -> Loaded<String>?): Job {

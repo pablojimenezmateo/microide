@@ -413,6 +413,13 @@ JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesSa
                                    edited_text));
 }
 
+JNIEXPORT jboolean JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesWasSaved(
+    JNIEnv* env, jclass, jlong handle, jstring path, jstring base, jstring text) {
+  const std::string base_text = Utf8(env, base);
+  const std::string kept_text = Utf8(env, text);
+  return mi_notes_was_saved(NotesHandle(handle), Utf8(env, path), base_text, kept_text) != 0 ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesDeleted(JNIEnv* env, jclass, jlong handle) {
   return Answer(env, mi_notes_deleted(NotesHandle(handle)));
 }
