@@ -60,12 +60,10 @@ render::Theme& OracleTheme() {
 DecoratedTextFill ResolveRangeFillLayout(const LayoutLine& layout, std::size_t row_start,
                                          std::size_t row_end, float char_width, std::size_t start_col,
                                          std::size_t end_col, SDL_Color color, bool* emitted) {
-  const std::size_t start_visual =
-      TextLayout::VisualColumnFromLayoutClipped(layout, row_start, row_end, start_col);
-  const std::size_t end_visual =
-      TextLayout::VisualColumnFromLayoutClipped(layout, row_start, row_end, end_col);
-  const std::size_t visible_start = std::max(start_visual, row_start);
-  const std::size_t visible_end = std::min(end_visual, row_end);
+  const std::size_t visible_start =
+      TextLayout::RowColumnFromLayout(layout, row_start, row_end, start_col).visual;
+  const std::size_t visible_end =
+      TextLayout::RowColumnFromLayout(layout, row_start, row_end, end_col).visual;
   *emitted = visible_end > visible_start;
   return DecoratedTextFill{
       .rect = SDL_FRect{kTextX + static_cast<float>(visible_start - row_start) * char_width,
@@ -78,11 +76,10 @@ DecoratedTextFill ResolveRangeFillLayout(const LayoutLine& layout, std::size_t r
 DecoratedTextFill ResolveSingleCellLayout(const LayoutLine& layout, std::size_t row_start,
                                           std::size_t row_end, float char_width, std::size_t col,
                                           SDL_Color color, bool* emitted) {
-  const std::size_t cell_visual =
-      TextLayout::VisualColumnFromLayoutClipped(layout, row_start, row_end, col);
-  *emitted = cell_visual >= row_start && cell_visual < row_end;
+  const TextLayout::RowColumn cell = TextLayout::RowColumnFromLayout(layout, row_start, row_end, col);
+  *emitted = cell.on_row() && cell.visual < row_end;
   return DecoratedTextFill{
-      .rect = SDL_FRect{kTextX + static_cast<float>(cell_visual - row_start) * char_width,
+      .rect = SDL_FRect{kTextX + static_cast<float>(cell.visual - row_start) * char_width,
                         kRowY - 1.0f, char_width, kLineHeight},
       .color = color,
   };

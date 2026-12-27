@@ -5295,48 +5295,75 @@ void TestACaretMovedOntoAnAccentedLetterLandsAfterItsAccent() {
          "and a measured line answers the same");
 }
 
-void TestTextLayoutVisualColumnFromLayoutClippedMatchesWalk() {
+void TestTextLayoutRowColumnFromLayoutMatchesWalk() {
   using microide::editor::TextLayout;
   const std::string line = "ab\tcd\tef";
   const std::size_t tab_size = 4;
+  const std::size_t walked_end = TextLayout::VisualColumnForTextColumn(line, line.size(), tab_size);
 
   {
-    const auto layout = TextLayout::BuildVisibleLine(line, 0,
-                                                      80, tab_size);
+    const auto layout = TextLayout::BuildVisibleLine(line, 0, 80, tab_size);
     for (std::size_t c = 0; c <= line.size(); ++c) {
       const std::size_t walked = TextLayout::VisualColumnForTextColumn(line, c, tab_size);
-      const std::size_t clipped = TextLayout::VisualColumnFromLayoutClipped(
-          layout, 0, 80, c);
-      Expect(clipped == walked,
-             "VisualColumnFromLayoutClipped must match VisualColumnForTextColumn inside the row");
+      const TextLayout::RowColumn placed = TextLayout::RowColumnFromLayout(layout, 0, 80, c);
+      Expect(placed.on_row() && placed.visual == walked,
+             "RowColumnFromLayout must match VisualColumnForTextColumn inside the row; column " +
+                 std::to_string(c) + " at " + std::to_string(placed.visual));
     }
   }
 
   {
-    const std::size_t horizontal_scroll = 4;
-    const std::size_t visible_columns = 8;
-    const auto layout = TextLayout::BuildVisibleLine(line, horizontal_scroll, visible_columns,
-                                                      tab_size);
-    const std::size_t row_start = horizontal_scroll;
-    const std::size_t row_end = horizontal_scroll + visible_columns;
+    const std::size_t row_start = 4;
+    const std::size_t row_end = 12;
+    const auto layout = TextLayout::BuildVisibleLine(line, row_start, row_end - row_start, tab_size);
 
-    const std::size_t before = TextLayout::VisualColumnFromLayoutClipped(layout, row_start,
-                                                                          row_end, 0);
-    Expect(before <= row_start,
-           "source columns before the row window must return <= row_start (clip sentinel)");
-    Expect(std::max<std::size_t>(before, row_start) == row_start,
-           "clipping via std::max with row_start must produce row_start");
+    const TextLayout::RowColumn before = TextLayout::RowColumnFromLayout(layout, row_start, row_end, 0);
+    Expect(before.side == TextLayout::RowSide::kLeft && before.visual == row_start,
+           "a source column before the row's first cell is left of the row, at its start");
 
-    const std::size_t at_end = TextLayout::VisualColumnFromLayoutClipped(
-        layout, row_start, row_end, line.size());
-    const std::size_t past_end = TextLayout::VisualColumnFromLayoutClipped(
-        layout, row_start, row_end, line.size() + 5);
-    Expect(at_end == past_end,
-           "source columns at/past line end must return the same end-of-line visual column");
-    const std::size_t walked_end =
-        TextLayout::VisualColumnForTextColumn(line, line.size(), tab_size);
-    Expect(at_end == walked_end || at_end >= row_end,
-           "end-of-line helper result must agree with the legacy walk or clip beyond row_end");
+    const TextLayout::RowColumn at_end =
+        TextLayout::RowColumnFromLayout(layout, row_start, row_end, line.size());
+    const TextLayout::RowColumn past_end =
+        TextLayout::RowColumnFromLayout(layout, row_start, row_end, line.size() + 5);
+    Expect(at_end.on_row() && at_end.visual == walked_end,
+           "the end of a line that ends on the row is on the row, at the line's width; at " +
+               std::to_string(at_end.visual));
+    Expect(past_end == at_end, "a source column past the end of the line is the end of the line");
+  }
+
+  {
+    const std::size_t row_end = 5;
+    const auto layout = TextLayout::BuildVisibleLine(line, 0, row_end, tab_size);
+
+    const TextLayout::RowColumn next_stop = TextLayout::RowColumnFromLayout(layout, 0, row_end, 4);
+    Expect(next_stop.on_row() && next_stop.visual == row_end,
+           "the caret stop after the row's last cell is on the row, at its end; at " +
+               std::to_string(next_stop.visual));
+    for (std::size_t c = 5; c <= line.size() + 1; ++c) {
+      const TextLayout::RowColumn beyond = TextLayout::RowColumnFromLayout(layout, 0, row_end, c);
+      Expect(beyond.side == TextLayout::RowSide::kRight && beyond.visual == row_end,
+             "a source column the row does not reach is right of the row, never on it; column " +
+                 std::to_string(c));
+    }
+  }
+
+  {
+    const std::size_t row_start = walked_end;
+    const std::size_t row_end = walked_end + 8;
+    const auto layout = TextLayout::BuildVisibleLine(line, row_start, row_end - row_start, tab_size);
+    Expect(layout.source_columns.empty(), "fixture: a row that starts at the end of the line shows no cell");
+    const TextLayout::RowColumn line_end =
+        TextLayout::RowColumnFromLayout(layout, row_start, row_end, line.size());
+    Expect(line_end.on_row() && line_end.visual == row_start,
+           "the end of the line is on a row that starts there, though the row shows no cell");
+    Expect(TextLayout::RowColumnFromLayout(layout, row_start, row_end, 1).side == TextLayout::RowSide::kLeft,
+           "a column of the text scrolled out is left of that row");
+  }
+
+  {
+    const auto layout = TextLayout::BuildVisibleLine("", 0, 8, tab_size);
+    const TextLayout::RowColumn only_stop = TextLayout::RowColumnFromLayout(layout, 0, 8, 0);
+    Expect(only_stop.on_row() && only_stop.visual == 0, "the one caret stop of an empty line is on its row");
   }
 }
 
@@ -7052,6 +7079,229 @@ void TestSerializingADocumentJoinsItsLinesWithItsLineEnding() {
   }
 }
 
+void TestTextViewportRevealingAnUnmovedCaretDoesNotScroll() {
+  for (const std::size_t visible : {std::size_t{2}, std::size_t{3}, std::size_t{4}, std::size_t{5},
+                                    std::size_t{6}, std::size_t{7}}) {
+    std::string content;
+    for (int line = 0; line < 30; ++line) {
+      content += "l\n";
+    }
+    TextViewport viewport;
+    viewport.LoadContent(content, "/tmp/reveal-idempotent.txt");
+    viewport.SetViewportSize(visible, 80);
+    viewport.MoveCursorTo(10, 0);
+    const std::string where = "with " + std::to_string(visible) + " visible lines: ";
+    Expect(viewport.cursor_line() == 10, where + "the caret is on line 10");
+    const std::size_t first = viewport.scroll_line();
+    viewport.RevealCaret();
+    Expect(viewport.scroll_line() == first,
+           where + "revealing a caret that did not move scrolls from " + std::to_string(first) + " to " +
+               std::to_string(viewport.scroll_line()));
+    viewport.RevealCaret();
+    Expect(viewport.scroll_line() == first,
+           where + "revealing it a second time scrolls from " + std::to_string(first) + " to " +
+               std::to_string(viewport.scroll_line()));
+  }
+}
+
+void TestTextViewportSoftWrapUpLeavesARowBelowOneEndingInATab() {
+  TextViewport viewport;
+  viewport.LoadContent("abcde\tfghijklmn", "/tmp/soft-wrap-tab-row-up.txt");
+  viewport.SetViewportSize(10, 8);
+  viewport.SetSoftWrap(true);
+  viewport.MoveCursorTo(0, 13);
+  Expect(viewport.cursor_visual_row() == 1,
+         "the caret starts on the second wrapped row, not row " +
+             std::to_string(viewport.cursor_visual_row()));
+
+  viewport.MoveCursorVertical(-1);
+  Expect(viewport.cursor_visual_row() == 0,
+         "Up from the row below a row ending in a tab reaches that row, not row " +
+             std::to_string(viewport.cursor_visual_row()) + " column " +
+             std::to_string(viewport.cursor_column()));
+}
+
+void TestTextViewportSoftWrapClickOnARowEndingInATabStaysOnThatRow() {
+  TextViewport viewport;
+  viewport.LoadContent("abcde\tfghijklmn", "/tmp/soft-wrap-tab-row-click.txt");
+  viewport.SetViewportSize(10, 8);
+  viewport.SetSoftWrap(true);
+  viewport.MoveCursorTo(0, 13);
+  Expect(viewport.cursor_visual_row() == 1,
+         "the caret starts on the second wrapped row, not row " +
+             std::to_string(viewport.cursor_visual_row()));
+
+  viewport.MoveCursorToVisualHit(0, 7);
+  Expect(viewport.cursor_line() == 0 && viewport.cursor_visual_row() == 0,
+         "a click inside the tab that ends the first row leaves the caret on that row, not row " +
+             std::to_string(viewport.cursor_visual_row()) + " column " +
+             std::to_string(viewport.cursor_column()));
+}
+
+void TestTextViewportShrinkSelectionAfterAnEditStaysInTheDocument() {
+  TextViewport viewport;
+  viewport.LoadContent("  foo bar  \nz", "/tmp/shrink-after-edit.txt");
+  viewport.MoveCursorTo(0, 3);
+  const SelectionRange whole_line{{0, 0}, {1, 0}};
+  std::size_t expansions = 0;
+  for (; expansions < 3; ++expansions) {
+    Expect(viewport.ExpandSelection(), "expansion " + std::to_string(expansions + 1) + " applies");
+  }
+  while (viewport.selection_range() != std::optional<SelectionRange>(whole_line) && expansions < 8 &&
+         viewport.ExpandSelection()) {
+    ++expansions;
+  }
+  Expect(viewport.selection_range() == std::optional<SelectionRange>(whole_line),
+         "the selection reaches the whole first line after " + std::to_string(expansions) + " expansions");
+  Expect(expansions == 3, "the whole line is the third expansion, not number " + std::to_string(expansions));
+
+  Expect(viewport.ReplaceAllRanges({SelectionRange{{0, 2}, {0, 9}}}, "x").value_or(0) == 1,
+         "the replacement applies");
+  Expect(viewport.lines().LineView(0) == "  x  ", "the first line is shortened");
+
+  const bool shrunk = viewport.ShrinkSelection();
+  const auto inside = [&viewport](const TextPosition& position) {
+    return position.line < viewport.line_count() &&
+           position.column <= viewport.lines().LineLength(position.line);
+  };
+  const TextPosition caret{viewport.cursor_line(), viewport.cursor_column()};
+  const std::optional<TextPosition> anchor = viewport.selection_anchor();
+  Expect(!shrunk || inside(caret),
+         "a shrink after an edit leaves the caret in the document, not at " + std::to_string(caret.line) +
+             ":" + std::to_string(caret.column));
+  Expect(!shrunk || !anchor.has_value() || inside(*anchor),
+         "a shrink after an edit leaves the anchor in the document" +
+             (anchor.has_value()
+                  ? ", not at " + std::to_string(anchor->line) + ":" + std::to_string(anchor->column)
+                  : std::string()));
+  Expect(!shrunk || viewport.CaretBoundsFault().empty(),
+         "a shrink after an edit leaves no caret fault: " + viewport.CaretBoundsFault());
+}
+
+void TestTextViewportCurrentLineForClipboardOfALaggingPaneStaysInTheDocument() {
+  TextViewport pane_a;
+  pane_a.LoadContent("a\nb\nc", "/tmp/lagging-clipboard-line.txt");
+  pane_a.MoveCursorTo(2, 0);
+  TextViewport pane_b = pane_a;
+  Expect(pane_a.SharesDocumentWith(pane_b), "the two panes share one document");
+  Expect(pane_b.ReplaceRange(SelectionRange{{0, 1}, {2, 1}}, ""), "the other pane's delete applies");
+  Expect(pane_a.line_count() == 1 && pane_a.lines().LineView(0) == "a", "the document is one line");
+  Expect(pane_a.CaretsLagDocument(), "this pane's caret lags the document");
+
+  if (pane_a.line_count() != 1) {
+    return;
+  }
+  const std::string copied = pane_a.CurrentLineTextForClipboard();
+  Expect(copied == "a\n", "a lagging pane copies the line its caret is clamped to, not \"" + copied + "\"");
+}
+
+void TestTextViewportOccurrenceSeedOfALaggingPaneStaysInTheDocument() {
+  TextViewport pane_a;
+  pane_a.LoadContent("a\nb\nc", "/tmp/lagging-occurrence-seed.txt");
+  pane_a.MoveCursorTo(2, 0);
+  TextViewport pane_b = pane_a;
+  Expect(pane_a.SharesDocumentWith(pane_b), "the two panes share one document");
+  Expect(pane_b.ReplaceRange(SelectionRange{{0, 1}, {2, 1}}, ""), "the other pane's delete applies");
+  Expect(pane_a.line_count() == 1 && pane_a.lines().LineView(0) == "a", "the document is one line");
+  Expect(pane_a.CaretsLagDocument(), "this pane's caret lags the document");
+
+  if (pane_a.line_count() != 1) {
+    return;
+  }
+  const std::optional<SelectionRange> seed = pane_a.OccurrenceSeedSpanForHighlight();
+  Expect(!seed.has_value() ||
+             (seed->start.line == 0 && seed->end.line == 0 && seed->start.column <= seed->end.column &&
+              seed->end.column <= pane_a.lines().LineLength(0)),
+         "a lagging pane's occurrence seed is inside the document" +
+             (seed.has_value() ? ", not on line " + std::to_string(seed->start.line) + " columns " +
+                                     std::to_string(seed->start.column) + "-" +
+                                     std::to_string(seed->end.column)
+                               : std::string()));
+}
+
+void TestTextViewportAPathChangeRehighlightsInTheNewLanguage() {
+  ScopedRuntimeSyntaxRegistryReset syntax_reset;
+  microide::editor::runtime_syntax::ReloadDefinitions({});
+
+  TextViewport viewport;
+  viewport.LoadContent("// note\n", "/tmp/hl-rename.py");
+  const std::vector<SyntaxTokenKind> as_python = viewport.HighlightedLineTokens(0);
+  viewport.SetPath("/tmp/hl-rename.cpp");
+
+  TextViewport fresh;
+  fresh.LoadContent("// note\n", "/tmp/hl-rename.cpp");
+  Expect(viewport.language_id() == "c++",
+         "the renamed buffer is C++, not \"" + viewport.language_id() + "\"");
+  Expect(fresh.language_id() == "c++", "the fresh buffer is C++, not \"" + fresh.language_id() + "\"");
+  const std::vector<SyntaxTokenKind> expected = fresh.HighlightedLineTokens(0);
+  Expect(expected != as_python, "the line is coloured differently as Python and as C++");
+  Expect(std::all_of(expected.begin(), expected.end(),
+                     [](SyntaxTokenKind kind) { return kind == SyntaxTokenKind::Comment; }) &&
+             !expected.empty(),
+         "the line is a comment in C++");
+  Expect(viewport.HighlightedLineTokens(0) == expected,
+         "a buffer whose path changed is highlighted in its new language");
+}
+
+void TestTextViewportAHeadLineEditThatChangesTheLanguageRehighlights() {
+  ScopedRuntimeSyntaxRegistryReset syntax_reset;
+  microide::editor::runtime_syntax::ReloadDefinitions({});
+
+  TextViewport viewport;
+  viewport.LoadContent("int a;\nint b;\n", "/tmp/hl-sig.h");
+  const std::string language_before = viewport.language_id();
+  (void)viewport.HighlightedLineTokens(0);
+  viewport.MoveCursorTo(1, 0);
+  viewport.InsertText("class ");
+  Expect(viewport.lines().LineView(1) == "class int b;", "the edit lands on the second line");
+
+  TextViewport fresh;
+  fresh.LoadContent("int a;\nclass int b;\n", "/tmp/hl-sig.h");
+  Expect(viewport.language_id() == fresh.language_id(),
+         "the edited buffer is \"" + viewport.language_id() + "\" and a fresh one is \"" +
+             fresh.language_id() + "\"");
+  Expect(fresh.language_id() != language_before,
+         "the edit changes the detected language from \"" + language_before + "\", fresh is \"" +
+             fresh.language_id() + "\"");
+  const std::vector<SyntaxTokenKind> expected = fresh.HighlightedLineTokens(1);
+  TextViewport before_language;
+  before_language.LoadContent("int a;\nclass int b;\n", "/tmp/hl-sig.h");
+  before_language.SetLanguageOverride(language_before);
+  Expect(before_language.HighlightedLineTokens(1) != expected,
+         "the line is coloured differently in \"" + language_before + "\" and \"" + fresh.language_id() +
+             "\"");
+  Expect(viewport.HighlightedLineTokens(1) == expected,
+         "an edit to a head line that changes the language rehighlights in the new language");
+}
+
+void TestTextViewportReplaceAllWithALoneCarriageReturnKeepsTheCaretInTheDocument() {
+  TextViewport viewport;
+  viewport.LoadContent("ab c", "/tmp/replace-all-lone-cr.txt");
+  viewport.MoveCursorTo(0, 4);
+  Expect(viewport.ReplaceAllRanges({SelectionRange{{0, 1}, {0, 2}}}, "X\rY").value_or(0) == 1,
+         "the replacement applies");
+
+  const std::string caret =
+      std::to_string(viewport.cursor_line()) + ":" + std::to_string(viewport.cursor_column());
+  Expect(viewport.cursor_line() < viewport.line_count() &&
+             viewport.cursor_column() <= viewport.lines().LineLength(viewport.cursor_line()),
+         "the caret is inside the document, not at " + caret + " of " +
+             std::to_string(viewport.line_count()) + " lines");
+  Expect(viewport.line_count() != 2 || (viewport.cursor_line() == 1 && viewport.cursor_column() == 3),
+         "a caret after the replaced text follows it onto the new line's end, not " + caret);
+  Expect(viewport.CaretBoundsFault().empty(), "no caret fault: " + viewport.CaretBoundsFault());
+}
+
+void TestTextViewportReplaceAllOnAPlaceholderMakesItARealBuffer() {
+  TextViewport viewport;
+  viewport.SetPlaceholderText("abc");
+  Expect(viewport.is_placeholder(), "the buffer starts as a placeholder");
+  Expect(viewport.ReplaceAllRanges({SelectionRange{{0, 0}, {0, 1}}}, "x").value_or(0) == 1,
+         "the placeholder accepts the replacement");
+  Expect(viewport.lines().LineView(0) == "xbc", "the replacement changed the text");
+  Expect(!viewport.is_placeholder(), "an edited buffer is no longer a placeholder");
+}
+
 void RegisterTextViewportTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TextViewport/SerializingADocumentJoinsItsLinesWithItsLineEnding",
           TestSerializingADocumentJoinsItsLinesWithItsLineEnding);
@@ -7396,8 +7646,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportOccurrenceSeedSpanNoWordInWhitespace);
   AddTest(tests, "TextViewport/ACaretMovedOntoAnAccentedLetterLandsAfterItsAccent",
           TestACaretMovedOntoAnAccentedLetterLandsAfterItsAccent);
-  AddTest(tests, "TextLayout/VisualColumnFromLayoutClippedMatchesWalk",
-          TestTextLayoutVisualColumnFromLayoutClippedMatchesWalk);
+  AddTest(tests, "TextLayout/RowColumnFromLayoutMatchesWalk",
+          TestTextLayoutRowColumnFromLayoutMatchesWalk);
   AddTest(tests, "TextLayout/LineVisualColumnMapMatchesWalk",
           TestTextLayoutLineVisualColumnMapMatchesWalk);
   AddTest(tests, "TextViewport/SecondaryCaretPositionsCacheStability",
@@ -7530,6 +7780,26 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportCenterLinePutsTheLineMidViewportAndClamps);
   AddTest(tests, "TextViewport/EmptyLineDeleteIsNotTreatedAsNoOp",
           TestTextViewportEmptyLineDeleteIsNotTreatedAsNoOp);
+  AddTest(tests, "TextViewport/RevealingAnUnmovedCaretDoesNotScroll",
+          TestTextViewportRevealingAnUnmovedCaretDoesNotScroll);
+  AddTest(tests, "TextViewport/SoftWrapUpLeavesARowBelowOneEndingInATab",
+          TestTextViewportSoftWrapUpLeavesARowBelowOneEndingInATab);
+  AddTest(tests, "TextViewport/SoftWrapClickOnARowEndingInATabStaysOnThatRow",
+          TestTextViewportSoftWrapClickOnARowEndingInATabStaysOnThatRow);
+  AddTest(tests, "TextViewport/ShrinkSelectionAfterAnEditStaysInTheDocument",
+          TestTextViewportShrinkSelectionAfterAnEditStaysInTheDocument);
+  AddTest(tests, "TextViewport/CurrentLineForClipboardOfALaggingPaneStaysInTheDocument",
+          TestTextViewportCurrentLineForClipboardOfALaggingPaneStaysInTheDocument);
+  AddTest(tests, "TextViewport/OccurrenceSeedOfALaggingPaneStaysInTheDocument",
+          TestTextViewportOccurrenceSeedOfALaggingPaneStaysInTheDocument);
+  AddTest(tests, "TextViewport/APathChangeRehighlightsInTheNewLanguage",
+          TestTextViewportAPathChangeRehighlightsInTheNewLanguage);
+  AddTest(tests, "TextViewport/AHeadLineEditThatChangesTheLanguageRehighlights",
+          TestTextViewportAHeadLineEditThatChangesTheLanguageRehighlights);
+  AddTest(tests, "TextViewport/ReplaceAllWithALoneCarriageReturnKeepsTheCaretInTheDocument",
+          TestTextViewportReplaceAllWithALoneCarriageReturnKeepsTheCaretInTheDocument);
+  AddTest(tests, "TextViewport/ReplaceAllOnAPlaceholderMakesItARealBuffer",
+          TestTextViewportReplaceAllOnAPlaceholderMakesItARealBuffer);
 }
 
 }

@@ -133,11 +133,17 @@ class TextViewportUndoHistory {
   struct UndoGroupFrame {
     ViewState state;
     std::vector<Entry> disjoint_entries;
+    ReversibleLineMoves line_moves;
+    bool tracks_line_moves = false;
   };
 
   static AppliedEdit AppliedEditForLines(std::size_t start_line, const LineBlob& before_lines,
                                          const LineBlob& after_lines);
   static void JoinSiteLineMoves(Entry& earlier, const Entry& later);
+  static ReversibleLineMoves LineMovesOfDisjoint(const std::vector<Entry>& entries);
+  static void AppendPartLineMove(std::vector<AppliedLineMove>& moves, std::size_t start, const LineBlob& removed,
+                                 const LineBlob& inserted);
+  void TrackLineMovesInOpenGroups(const Entry& entry);
   static bool CanMergeGroupEntry(const Entry& aggregate, const Entry& next);
   static Entry MergeGroupEntry(Entry aggregate, const Entry& next);
   static bool CanMergeInlineEntry(const Entry& aggregate, const Entry& next);

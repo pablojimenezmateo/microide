@@ -386,6 +386,7 @@ class TextViewport {
     std::size_t column = 0;
   };
   LineCaret CaretForLine(std::size_t line_index) const;
+  LineCaret CaretAtVisualColumn(std::size_t caret_visual) const;
 
   const LayoutLine& VisibleLineLayoutRef(std::size_t line_index) const;
   bool VisibleLineLruIsConsistentForTesting() const {
@@ -398,6 +399,8 @@ class TextViewport {
   const LayoutLine& VisibleWrappedRowLayoutRef(std::size_t visual_row_index) const;
   LineCaret CaretForWrappedRow(std::size_t visual_row_index,
                                std::size_t cursor_visual_row) const;
+  LineCaret CaretOnWrappedRow(std::size_t visual_row_index, const TextPosition& caret,
+                              WrapRowAffinity affinity, std::size_t caret_visual) const;
 
   LayoutLine VisibleWrappedRowLayout(std::size_t visual_row_index) const;
   LayoutLine VisibleWrappedRowLayout(std::size_t visual_row_index,
@@ -841,9 +844,11 @@ class TextViewport {
   std::size_t CaretVisualRow(const TextPosition& caret,
                              WrapRowAffinity affinity,
                              std::optional<std::size_t> caret_visual) const;
+  LineCaret CaretOnOwnWrappedRow(std::size_t visual_row_index, std::size_t caret_line,
+                                 std::size_t caret_visual) const;
   std::size_t ResolveSoftWrapCursorColumnForTargetRow(std::size_t preferred_column,
                                                       std::size_t target_row) const;
-  WrapRowAffinity AffinityForRowLanding(std::size_t row_index, std::size_t visual_column) const;
+  WrapRowAffinity AffinityForRowLanding(std::size_t row_index, const TextPosition& landed) const;
   struct ViewLineBounds {
     std::size_t first = 0;
     std::size_t last = 0;
@@ -944,6 +949,7 @@ class TextViewport {
   mutable bool last_highlight_state_exact_ = true;
   mutable std::uint64_t highlight_state_content_revision_ = 0;
   mutable std::uint64_t highlight_state_syntax_revision_ = 0;
+  mutable std::uint64_t initial_highlight_state_head_revision_ = 0;
   mutable std::size_t highlight_queries_ = 0;
   mutable std::size_t highlight_hits_ = 0;
   mutable std::size_t highlight_state_advances_ = 0;
@@ -951,6 +957,8 @@ class TextViewport {
   std::optional<TextPosition> selection_anchor_;
   mutable bool caret_bounds_reported_ = false;
   std::vector<SelectionRange> expand_selection_history_;
+  std::uint64_t expand_selection_history_revision_ = 0;
+  bool ExpandSelectionHistoryEndsAt(const SelectionRange& current) const;
   std::optional<AppliedEdit> last_applied_edit_;
   std::uint64_t last_applied_edit_base_revision_ = 0;
   std::uint64_t last_applied_edit_revision_ = 0;

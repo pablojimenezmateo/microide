@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include <SDL3/SDL.h>
 
@@ -242,6 +243,56 @@ void TestSingleLineEditorCaretSnapsToUtf8Boundary() {
          "a selection anchor inside a multibyte scalar snaps to a boundary");
 }
 
+std::string HexBytes(std::string_view text) {
+  static constexpr char kDigits[] = "0123456789abcdef";
+  std::string out;
+  for (const char c : text) {
+    const auto byte = static_cast<unsigned char>(c);
+    out.push_back(kDigits[byte >> 4]);
+    out.push_back(kDigits[byte & 0x0F]);
+    out.push_back(' ');
+  }
+  return out;
+}
+
+void TestSingleLineEditorMoveRightStepsOverAStrayContinuationByte() {
+  editor::SingleLineEditor editor(std::string("10\xB0" "C"));
+  Expect(editor.text() == "10\xB0" "C",
+         "fixture: the invalid byte is kept as given, got bytes: " + HexBytes(editor.text()));
+  editor.SetCaret(1);
+  Expect(editor.caret() == 1,
+         "fixture: the caret starts at 1, got " + std::to_string(editor.caret()));
+  const bool moved = editor.MoveRight();
+  Expect(editor.caret() > 1,
+         std::string("move-right from 1 passes the stray byte (it returned ") +
+             (moved ? "true" : "false") + "), caret at " + std::to_string(editor.caret()));
+}
+
+void TestSingleLineEditorMoveRightFromTheStartPassesAStrayContinuationByte() {
+  editor::SingleLineEditor editor(std::string("a\x80" "b"));
+  Expect(editor.text() == "a\x80" "b",
+         "fixture: the invalid byte is kept as given, got bytes: " + HexBytes(editor.text()));
+  editor.SetCaret(0);
+  Expect(editor.caret() == 0,
+         "fixture: the caret starts at 0, got " + std::to_string(editor.caret()));
+  const bool moved = editor.MoveRight();
+  Expect(editor.caret() > 0,
+         std::string("move-right from 0 leaves the start (it returned ") +
+             (moved ? "true" : "false") + "), caret at " + std::to_string(editor.caret()));
+}
+
+void TestSingleLineEditorTypingAfterADeleteBesideAStrayByteStaysAfterTheCaret() {
+  editor::SingleLineEditor editor(std::string("10\xB0" "C"));
+  editor.SetCaret(1);
+  Expect(editor.caret() == 1,
+         "fixture: the caret starts at 1, got " + std::to_string(editor.caret()));
+  (void)editor.DeleteForward();
+  (void)editor.Insert("x");
+  Expect(!editor.text().empty() && editor.text()[0] == '1',
+         "text typed at caret 1 never lands before the first character, got bytes: " +
+             HexBytes(editor.text()) + "caret at " + std::to_string(editor.caret()));
+}
+
 void TestSingleLineEditorSupportsWordMotionAndDeletion() {
   editor::SingleLineEditor editor("foo bar baz");
 
@@ -350,6 +401,12 @@ void RegisterSingleLineEditorTests(std::vector<TestCase>& tests) {
           TestSingleLineEditorSupportsSnapshotAndAppend);
   AddTest(tests, "SingleLineEditor/CaretSnapsToUtf8Boundary",
           TestSingleLineEditorCaretSnapsToUtf8Boundary);
+  AddTest(tests, "SingleLineEditor/MoveRightStepsOverAStrayContinuationByte",
+          TestSingleLineEditorMoveRightStepsOverAStrayContinuationByte);
+  AddTest(tests, "SingleLineEditor/MoveRightFromTheStartPassesAStrayContinuationByte",
+          TestSingleLineEditorMoveRightFromTheStartPassesAStrayContinuationByte);
+  AddTest(tests, "SingleLineEditor/TypingAfterADeleteBesideAStrayByteStaysAfterTheCaret",
+          TestSingleLineEditorTypingAfterADeleteBesideAStrayByteStaysAfterTheCaret);
   AddTest(tests, "SingleLineEditor/SelectsWordAtOffset",
           TestSingleLineEditorSelectsWordAtOffset);
   AddTest(tests, "SingleLineEditor/SupportsWordMotionAndDeletion",

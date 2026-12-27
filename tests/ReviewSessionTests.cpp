@@ -519,13 +519,17 @@ class GatedGitLauncher final : public LocalLauncherWrapper {
     runs_->fetch_add(1);
     if (std::find(argv.begin(), argv.end(), held_subcommand_) != argv.end()) {
       std::unique_lock lock(mutex_);
-      if (!held_) {
+      if (armed_ && !held_) {
         held_ = true;
         changed_.notify_all();
         gave_up_ = !changed_.wait_for(lock, kGiveUpAfter, [this] { return released_; });
       }
     }
     return local().Run(std::move(argv), std::move(options));
+  }
+  void HoldFromNowOn(bool armed) const {
+    const std::lock_guard lock(mutex_);
+    armed_ = armed;
   }
   bool WaitUntilHeld() const {
     std::unique_lock lock(mutex_);
@@ -546,6 +550,7 @@ class GatedGitLauncher final : public LocalLauncherWrapper {
   std::shared_ptr<std::atomic<int>> runs_;
   mutable std::mutex mutex_;
   mutable std::condition_variable changed_;
+  mutable bool armed_ = true;
   mutable bool held_ = false;
   mutable bool released_ = false;
   mutable bool gave_up_ = false;
@@ -1447,7 +1452,8 @@ struct LongAndExtraReview {
 
 enum class ProjectWatch { Off, On };
 
-void OpenLongAndExtraReview(LongAndExtraReview& review, ProjectWatch watch = ProjectWatch::Off) {
+void OpenLongAndExtraReview(LongAndExtraReview& review, ProjectWatch watch = ProjectWatch::Off,
+                            const platform::ProcessLauncher* launcher = nullptr) {
   review.repo_path = review.temp_dir.path() / "repo";
   WriteFile(review.repo_path / "extra.cpp", NumberedLines("e", 12));
   WriteFile(review.repo_path / "long.cpp", NumberedLines("l", 20));
@@ -1458,7 +1464,11 @@ void OpenLongAndExtraReview(LongAndExtraReview& review, ProjectWatch watch = Pro
   WriteFile(review.repo_path / "long.cpp",
             WithLine(WithLine(WithLine(NumberedLines("l", 20), "l3", "L3"), "l9", "L9"), "l15", "L15"));
   CommitAll(review.repo_path, "feature edits", "feature commit");
-  if (watch == ProjectWatch::On) {
+  if (launcher != nullptr) {
+    Expect(TestAccess::OpenProjectTabWithLocality(
+               review.shell, review.repo_path, project::ProjectLocality{.launcher = project::BorrowLauncher(*launcher)}),
+           "the project opens on the given launcher");
+  } else if (watch == ProjectWatch::On) {
     TestAccess::RegisterLifecycleWakeEvents(review.shell);
     Expect(TestAccess::OpenProjectTab(review.shell, review.repo_path, false, false), "the project opens");
   } else {
@@ -1686,6 +1696,100 @@ void TestACommentWhoseCodeChangedStaysWhereItIsSent() {
   }
 }
 
+void CloseEveryDiffTab(WorkspaceShell& shell) {
+  for (std::size_t tab = TestAccess::OpenTabs(shell).size(); tab-- > 0;) {
+    if (TestAccess::OpenTabs(shell)[tab].kind == TabEntry::Kind::Compare) {
+      TestAccess::CloseTab(shell, tab);
+    }
+  }
+}
+
+void TestACommentOnAFileWithNoDiffOpenIsSentWithItsLineNow() {
+  LongAndExtraReview review;
+  OpenLongAndExtraReview(review);
+  WorkspaceShell& shell = review.shell;
+  Expect(TestAccess::ExecuteCommandLine(shell, "diff-next-file"), "on to long.cpp");
+  TestAccess::SettleCompareLoads(shell);
+  CommentOnRightLine(shell, 9, "Why L9?");
+  const std::size_t long_tab = TestAccess::ActiveTabIndex(shell);
+  TestAccess::CloseTab(shell, long_tab);
+  const std::string reviewed = WithLine(WithLine(WithLine(NumberedLines("l", 20), "l3", "L3"), "l9", "L9"), "l15", "L15");
+  WriteFile(review.repo_path / "long.cpp", "header 1\nheader 2\nheader 3\n" + reviewed);
+
+  std::string copied = "nothing copied";
+  TestAccess::SetClipboardTextWriter(shell, [&](std::string_view text) {
+    copied = std::string(text);
+    return true;
+  });
+  Expect(TestAccess::ExecuteCommandLine(shell, "copy-review-comments"), "the command is taken at once");
+  Expect(!TestAccess::ExecuteCommandLine(shell, "copy-review-comments"),
+         "a second one while the first is placing its comments is refused");
+  TestAccess::FlushPendingFileReads(shell);
+  Expect(copied == "long.cpp:12: Why L9?",
+         "the comment is sent with the line its code is on now, its diff never opened again: " + copied);
+  Expect(!TestAccess::ExecuteCommandLine(shell, "copy-review-comments"), "and it is sent: nothing is left to copy");
+}
+
+void TestAChangeCommentThatMovedIsSentWhereItIsAndStaysThere() {
+  LongAndExtraReview review;
+  OpenLongAndExtraReview(review);
+  WorkspaceShell& shell = review.shell;
+  Expect(TestAccess::ExecuteCommandLine(shell, "diff-next-file"), "on to long.cpp");
+  TestAccess::SettleCompareLoads(shell);
+  microide::workspace::CompareTabState* tab = TestAccess::ActiveCompareOrNull(shell);
+  Expect(tab != nullptr, "long.cpp is in front");
+  PutReviewCaretOnRightLine(*tab, 9);
+  Expect(TestAccess::ExecuteCommandLine(shell, "branch-review-comment Why this change?"),
+         "a comment is taken on the change of line 9");
+  Expect(WhereTheCommentIsDrawn(shell, "Why this change?") == "under line 9, Comment: ",
+         "it is drawn under its change: " + WhereTheCommentIsDrawn(shell, "Why this change?"));
+
+  const std::string reviewed = WithLine(WithLine(WithLine(NumberedLines("l", 20), "l3", "L3"), "l9", "L9"), "l15", "L15");
+  const std::string moved = "header 1\nheader 2\nheader 3\n" + reviewed;
+  RerunTheReviewOnLong(review, moved);
+  Expect(WhereTheCommentIsDrawn(shell, "Why this change?") == "under line 12, Comment: ",
+         "three lines added above: it is drawn under its change, three lines down: " +
+             WhereTheCommentIsDrawn(shell, "Why this change?"));
+  RerunTheReviewOnLong(review, moved + "tail\n");
+  Expect(WhereTheCommentIsDrawn(shell, "Why this change?") == "under line 12, Comment: ",
+         "and it is still there after the diff is loaded again: " +
+             WhereTheCommentIsDrawn(shell, "Why this change?"));
+  const std::string sent = CopiedReviewComments(shell);
+  Expect(sent == "long.cpp:12: Why this change?", "it is sent with the line its change is on now: " + sent);
+}
+
+void TestClosingTheProjectWhileCommentsArePlacedSendsNothing() {
+  const auto runs = std::make_shared<std::atomic<int>>(0);
+  const GatedGitLauncher gate("cat-file", runs);
+  gate.HoldFromNowOn(false);
+  LongAndExtraReview review;
+  OpenLongAndExtraReview(review, ProjectWatch::Off, &gate);
+  WorkspaceShell& shell = review.shell;
+  CommentOnRightLine(shell, 2, "Why E2?");
+  Expect(TestAccess::ExecuteCommandLine(shell, "diff-next-file"), "on to long.cpp");
+  TestAccess::SettleCompareLoads(shell);
+  CommentOnRightLine(shell, 9, "Why L9?");
+  CloseEveryDiffTab(shell);
+  TestAccess::FlushPendingFileReads(shell);
+
+  std::string copied = "nothing copied";
+  TestAccess::SetClipboardTextWriter(shell, [&](std::string_view text) {
+    copied = std::string(text);
+    return true;
+  });
+  gate.HoldFromNowOn(true);
+  Expect(TestAccess::ExecuteCommandLine(shell, "copy-review-comments"), "the command is taken");
+  Expect(gate.WaitUntilHeld(), "the first file's diff is being read from git");
+  const int runs_when_closed = runs->load();
+  TestAccess::CloseProject(shell, 0);
+  Expect(!gate.GaveUp(), "closing the project did not wait for the git call in flight");
+  gate.Release();
+  TestAccess::FlushPendingFileReads(shell);
+  Expect(runs->load() == runs_when_closed,
+         "the second file's diff was never read: " + std::to_string(runs->load() - runs_when_closed));
+  Expect(copied == "nothing copied", "and nothing was copied: " + copied);
+}
+
 void TestARestoredReviewTabCarriesItsMarkUnopened() {
   TemporaryDirectory homes;
   const std::filesystem::path home = homes.path() / "home";
@@ -1835,6 +1939,12 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ReviewSession/ARestoredReviewTabCarriesItsMarkUnopened", TestARestoredReviewTabCarriesItsMarkUnopened);
   AddTest(tests, "ReviewSession/ACommentWhoseCodeChangedStaysWhereItIsSent",
           TestACommentWhoseCodeChangedStaysWhereItIsSent);
+  AddTest(tests, "ReviewSession/ACommentOnAFileWithNoDiffOpenIsSentWithItsLineNow",
+          TestACommentOnAFileWithNoDiffOpenIsSentWithItsLineNow);
+  AddTest(tests, "ReviewSession/AChangeCommentThatMovedIsSentWhereItIsAndStaysThere",
+          TestAChangeCommentThatMovedIsSentWhereItIsAndStaysThere);
+  AddTest(tests, "ReviewSession/ClosingTheProjectWhileCommentsArePlacedSendsNothing",
+          TestClosingTheProjectWhileCommentsArePlacedSendsNothing);
   AddTest(tests, "ReviewSession/AnOutsideEditUnmarksAReviewedFileOnEverySurfaceAtOnce",
           TestAnOutsideEditUnmarksAReviewedFileOnEverySurfaceAtOnce);
   AddTest(tests, "ReviewSession/AChangesRowOfAReviewFileShowsTheReviewsTab",

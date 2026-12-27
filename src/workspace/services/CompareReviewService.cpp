@@ -7,6 +7,7 @@
 #include "compare/BranchReviewStateTypes.h"
 #include "util/StringUtil.h"
 #include "workspace/git/BranchReviewStateBridge.h"
+#include "workspace/git/CompareTabLoad.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/persistence/WorkspacePersistenceCoordinator.h"
 #include "workspace/services/RemoteHostService.h"
@@ -446,16 +447,124 @@ std::size_t CompareReviewService::CommentCount(const std::filesystem::path& scop
   return ReviewCommentCount(state_, ActiveTab(), scope);
 }
 
-void CompareReviewService::MarkCommentsSent(const std::filesystem::path& scope) {
-  const std::optional<compare::BranchReviewTargetIdentity> target = ExportTarget();
-  if (target.has_value() && state_.branch_review.MarkNotesSent(*target, scope) > 0) {
-    MarksChanged();
-  }
+struct CompareReviewService::CommentPlacement {
+  compare::BranchReviewTargetIdentity target;
+  std::shared_ptr<const platform::ProcessLauncher> launcher;
+  std::vector<CompareTabLoadRequest> requests;
+  std::vector<CompareTabLoadResult> loaded;
+};
+
+namespace {
+
+std::string NoUnsentComments(const std::filesystem::path& scope) {
+  return "No unsent review comments" + (scope.empty() ? std::string() : " under " + scope.filename().string());
 }
 
-std::string CompareReviewService::CommentsAsReferences(const std::filesystem::path& scope) const {
+const CompareTabState* LoadedReviewTabOf(const ProjectWorkspaceState& state,
+                                         const compare::BranchReviewTargetIdentity& target,
+                                         const std::filesystem::path& normalized_path) {
+  for (const EditorGroup& group : state.editor_groups) {
+    for (const TabEntry& tab : group.open_tabs) {
+      if (tab.compare.has_value() && !tab.compare->load_pending && CompareTabTakesReviewMarks(*tab.compare) &&
+          tab.compare->branch_target == target &&
+          compare::NormalizeReviewPath(target.repository_root, tab.compare->path) == normalized_path) {
+        return &*tab.compare;
+      }
+    }
+  }
+  return nullptr;
+}
+
+}
+
+std::shared_ptr<CompareReviewService::CommentPlacement> CompareReviewService::PlacementOwedBeforeSending(
+    const compare::BranchReviewTargetIdentity& target, const std::filesystem::path& scope,
+    const SendOperations& send) {
+  auto placement = std::make_shared<CommentPlacement>();
+  placement->target = target;
+  placement->launcher = state_.shared_launcher();
+  for (const std::filesystem::path& path : state_.branch_review.PathsOfNotesToPlace(target, scope)) {
+    if (const CompareTabState* shown = LoadedReviewTabOf(state_, target, path)) {
+      state_.branch_review.PlaceNotes({.target = target, .path = shown->path, .model = &shown->model});
+      continue;
+    }
+    const std::filesystem::path absolute = (target.repository_root / path).lexically_normal();
+    placement->requests.push_back(CompareTabLoadRequest{
+        .path = absolute,
+        .root = state_.root,
+        .launcher = placement->launcher.get(),
+        .left_ref = target.base_commit,
+        .right_ref = target.head_commit,
+        .build_options = {.syntax = send.diff_syntax_of_path ? send.diff_syntax_of_path(absolute) : nullptr},
+    });
+  }
+  return placement->requests.empty() || placement->launcher == nullptr ? nullptr : placement;
+}
+
+std::string CompareReviewService::PlaceLoadedComments(const CommentPlacement& placement) {
+  for (std::size_t file = 0; file < placement.requests.size(); ++file) {
+    if (file >= placement.loaded.size() || !placement.loaded[file].model_built) {
+      return "Review comments not sent: the diff of " + placement.requests[file].path.filename().string() +
+             " could not be read";
+    }
+  }
+  for (std::size_t file = 0; file < placement.requests.size(); ++file) {
+    state_.branch_review.PlaceNotes(
+        {.target = placement.target, .path = placement.requests[file].path, .model = &placement.loaded[file].model});
+  }
+  return {};
+}
+
+std::string CompareReviewService::DeliverComments(const compare::BranchReviewTargetIdentity& target,
+                                                  const std::filesystem::path& scope, const SendOperations& send) {
+  std::string notes = state_.branch_review.NotesAsReferences(target, scope);
+  if (notes.empty()) {
+    return NoUnsentComments(scope);
+  }
+  std::string refusal = send.deliver(std::move(notes));
+  if (refusal.empty()) {
+    (void)state_.branch_review.MarkNotesSent(target, scope);
+  }
+  MarksChanged();
+  return refusal;
+}
+
+std::string CompareReviewService::SendComments(const std::filesystem::path& scope, SendOperations send) {
   const std::optional<compare::BranchReviewTargetIdentity> target = ExportTarget();
-  return target.has_value() ? state_.branch_review.NotesAsReferences(*target, scope) : std::string();
+  if (!target.has_value() || state_.branch_review.NoteCount(*target, scope) == 0) {
+    return NoUnsentComments(scope);
+  }
+  if (!placement_in_flight_.expired()) {
+    return "Review comments are already being sent";
+  }
+  std::shared_ptr<CommentPlacement> placement =
+      send.run_off_shell_thread ? PlacementOwedBeforeSending(*target, scope, send) : nullptr;
+  if (placement == nullptr) {
+    return DeliverComments(*target, scope, send);
+  }
+  placement_in_flight_ = placement;
+  const auto run_off_shell_thread = send.run_off_shell_thread;
+  run_off_shell_thread(
+      [placement](const util::CancellationToken& cancel) {
+        for (const CompareTabLoadRequest& request : placement->requests) {
+          if (cancel.IsCancellationRequested()) {
+            return;
+          }
+          RunCompareTabLoad(request, placement->loaded.emplace_back());
+        }
+      },
+      [this, placement, scope, send = std::move(send)]() {
+        placement_in_flight_.reset();
+        std::string refusal = PlaceLoadedComments(*placement);
+        if (refusal.empty()) {
+          refusal = DeliverComments(placement->target, scope, send);
+        }
+        if (!refusal.empty()) {
+          util::InvokeIfSet(send.report, std::move(refusal));
+        }
+      },
+      std::source_location::current());
+  return {};
 }
 
 CompareReviewService& WorkspaceShell::MakeCompareReviewService() {

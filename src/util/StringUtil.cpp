@@ -293,7 +293,11 @@ std::size_t NextUtf8Boundary(std::string_view text, std::size_t offset) {
   if (offset >= text.size()) {
     return text.size();
   }
-  return std::min(text.size(), offset + Utf8SequenceLength(text, offset));
+  std::size_t next = std::min(text.size(), offset + Utf8SequenceLength(text, offset));
+  while (next < text.size() && IsUtf8ContinuationByte(static_cast<unsigned char>(text[next]))) {
+    ++next;
+  }
+  return next;
 }
 
 std::size_t Utf8ByteBudgetPrefixLength(std::string_view text, std::size_t max_bytes) {

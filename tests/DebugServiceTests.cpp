@@ -755,6 +755,55 @@ void TestBreakpointsFollowTheUndoOfCaretsOnNeighbouringLines() {
          "the breakpoint stays on the first of the lines that were joined, got " + lines());
 }
 
+void TestBreakpointsFollowTheUndoOfCaretsInsideAnUndoGroup() {
+  struct Case {
+    const char* what;
+    bool an_edit_first;
+    const char* done;
+  };
+  for (const Case& c : {Case{"alone in its group", false, "2,4,5"}, Case{"after another edit of its group", true, "3,5,6"}}) {
+    microide::workspace::WorkspaceContext context;
+    microide::workspace::DebugService service;
+    service.Configure(context, microide::workspace::DebugService::Operations{});
+    auto& store = context.current_project_state.breakpoint_store;
+    const std::filesystem::path path = "/p/main.cpp";
+    microide::editor::TextViewport viewport;
+    viewport.LoadContent("l0\nabcd\nefgh\nl3", path);
+    store.Set(path, 1);
+    store.Set(path, 2);
+    store.Set(path, 3);
+    const auto lines = [&] {
+      std::string joined;
+      for (const microide::editor::Breakpoint& breakpoint : *store.FindByPath(path)) {
+        joined += (joined.empty() ? "" : ",") + std::to_string(breakpoint.line);
+      }
+      return joined;
+    };
+    (void)service.ShiftBreakpointsForViewportEdit(viewport);
+
+    viewport.BeginUndoGroup();
+    std::size_t first_caret_line = 1;
+    if (c.an_edit_first) {
+      viewport.MoveCursorTo(0, 2);
+      viewport.InsertNewline();
+      first_caret_line = 2;
+    }
+    viewport.MoveCursorTo(first_caret_line, 0);
+    viewport.SetSecondaryCarets({{first_caret_line + 1, 0}});
+    viewport.InsertNewline();
+    viewport.EndUndoGroup();
+    const std::string what = std::string("an edit at two carets ") + c.what + ": ";
+    Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == c.done,
+           what + "each breakpoint goes down with its line, got " + lines());
+    Expect(viewport.Undo() && viewport.lines().size() == 4, what + "the group is undone in one step");
+    Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == "1,2,3",
+           what + "each breakpoint comes back up with its line, got " + lines());
+    Expect(viewport.Redo(), what + "the group is redone");
+    Expect(service.ShiftBreakpointsForViewportEdit(viewport) && lines() == c.done,
+           what + "each breakpoint goes down again with its line, got " + lines());
+  }
+}
+
 void TestBreakpointsFollowTheUndoOfDeletesAtCaretsOnNeighbouringLines() {
   microide::workspace::WorkspaceContext context;
   microide::workspace::DebugService service;
@@ -3917,6 +3966,8 @@ void RegisterDebugServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "DebugService/BreakpointsFollowCaretsOnNeighbouringLines", TestBreakpointsFollowCaretsOnNeighbouringLines);
   AddTest(tests, "DebugService/BreakpointsFollowTheUndoOfCaretsOnNeighbouringLines",
           TestBreakpointsFollowTheUndoOfCaretsOnNeighbouringLines);
+  AddTest(tests, "DebugService/BreakpointsFollowTheUndoOfCaretsInsideAnUndoGroup",
+          TestBreakpointsFollowTheUndoOfCaretsInsideAnUndoGroup);
   AddTest(tests, "DebugService/BreakpointsFollowTheUndoOfDeletesAtCaretsOnNeighbouringLines",
           TestBreakpointsFollowTheUndoOfDeletesAtCaretsOnNeighbouringLines);
   AddTest(tests, "DebugService/BreakpointsFollowAMultiCaretEditAndItsUndo",

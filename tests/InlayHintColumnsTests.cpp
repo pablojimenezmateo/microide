@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <limits>
+#include <string>
 #include <vector>
 
 namespace microide::tests {
@@ -11,6 +12,9 @@ namespace {
 
 using microide::editor::InlayCellSpan;
 using microide::editor::InlayRowDisplacement;
+using microide::editor::InlineTextDecoration;
+using microide::editor::LayoutLine;
+using microide::editor::TextLayout;
 
 constexpr std::size_t kNoAnchor = std::numeric_limits<std::size_t>::max();
 
@@ -85,6 +89,54 @@ void TestInverseSnapsInsidePhantomRegionToAnchor() {
   Expect(d.VisualColumnForDisplayColumn(8) == 5, "the next glyph follows");
 }
 
+void TestAHintAnchoredRightOfTheVisibleWindowHasNoSpan() {
+  const std::string line(40, 'x');
+  const LayoutLine layout = TextLayout::BuildVisibleLine(line, 0, 10, 4);
+  Expect(!layout.source_columns.empty() && layout.source_columns.back() < 30,
+         "fixture: the layout stops left of the hint's anchor; cells " +
+             std::to_string(layout.source_columns.size()));
+  const std::vector<InlineTextDecoration> hints{{.line = 0, .anchor_column = 30, .text = ": int"}};
+  const microide::render::TextRenderer text_renderer;
+  std::vector<InlayCellSpan> spans;
+  microide::editor::BuildInlayRowSpans(hints, &layout, nullptr, 0, 10, text_renderer, 1.0f, spans);
+  Expect(spans.empty(),
+         "a hint anchored right of the visible window has no span on the row; spans " +
+             std::to_string(spans.size()) + ", first anchor " +
+             (spans.empty() ? std::string("none") : std::to_string(spans.front().anchor_visual_column)));
+}
+
+void TestAHintAnchoredInsideTheVisibleWindowKeepsItsSpan() {
+  const std::string line(40, 'x');
+  const LayoutLine layout = TextLayout::BuildVisibleLine(line, 0, 10, 4);
+  const std::vector<InlineTextDecoration> hints{{.line = 0, .anchor_column = 4, .text = ": int"}};
+  const microide::render::TextRenderer text_renderer;
+  std::vector<InlayCellSpan> spans;
+  microide::editor::BuildInlayRowSpans(hints, &layout, nullptr, 0, 10, text_renderer, 1.0f, spans);
+  Expect(spans.size() == 1 && spans.front().anchor_visual_column == 4,
+         "a hint anchored inside the visible window keeps its span at its column; spans " +
+             std::to_string(spans.size()));
+}
+
+void TestAHintAnchoredAtTheVisibleEndOfALineKeepsItsSpan() {
+  const std::string line(6, 'x');
+  const LayoutLine layout = TextLayout::BuildVisibleLine(line, 0, 10, 4);
+  const std::vector<InlineTextDecoration> hints{{.line = 0, .anchor_column = 6, .text = ": int"}};
+  const microide::render::TextRenderer text_renderer;
+  std::vector<InlayCellSpan> spans;
+  microide::editor::BuildInlayRowSpans(hints, &layout, nullptr, 0, 10, text_renderer, 1.0f, spans);
+  Expect(spans.size() == 1 && spans.front().anchor_visual_column == 6,
+         "a hint anchored at the end of a line whose end is visible keeps its span there; spans " +
+             std::to_string(spans.size()));
+
+  const std::string full_line(10, 'x');
+  const LayoutLine full_layout = TextLayout::BuildVisibleLine(full_line, 0, 10, 4);
+  const std::vector<InlineTextDecoration> end_hints{{.line = 0, .anchor_column = 10, .text = ": int"}};
+  microide::editor::BuildInlayRowSpans(end_hints, &full_layout, nullptr, 0, 10, text_renderer, 1.0f, spans);
+  Expect(spans.size() == 1 && spans.front().anchor_visual_column == 10,
+         "a hint at the end of a line that ends at the window's edge keeps its span there; spans " +
+             std::to_string(spans.size()));
+}
+
 }
 
 void TestDisplacementAccumulatorsSaturate() {
@@ -114,6 +166,12 @@ void RegisterInlayHintColumnsTests(std::vector<TestCase>& tests) {
           TestInverseRoundTripsRealColumns);
   AddTest(tests, "InlayHintColumns/InverseSnapsInsidePhantomRegionToAnchor",
           TestInverseSnapsInsidePhantomRegionToAnchor);
+  AddTest(tests, "InlayHintColumns/AHintAnchoredRightOfTheVisibleWindowHasNoSpan",
+          TestAHintAnchoredRightOfTheVisibleWindowHasNoSpan);
+  AddTest(tests, "InlayHintColumns/AHintAnchoredInsideTheVisibleWindowKeepsItsSpan",
+          TestAHintAnchoredInsideTheVisibleWindowKeepsItsSpan);
+  AddTest(tests, "InlayHintColumns/AHintAnchoredAtTheVisibleEndOfALineKeepsItsSpan",
+          TestAHintAnchoredAtTheVisibleEndOfALineKeepsItsSpan);
 }
 
 }

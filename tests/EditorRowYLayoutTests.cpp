@@ -3,6 +3,7 @@
 #include "editor/EditorRowYLayout.h"
 
 #include <cmath>
+#include <string>
 #include <vector>
 
 namespace microide::tests {
@@ -10,6 +11,7 @@ namespace {
 
 using microide::editor::EditorRowYLayout;
 using microide::editor::RowGap;
+using microide::editor::RowGapPlacement;
 
 bool Near(float a, float b) { return std::fabs(a - b) < 0.001f; }
 
@@ -59,12 +61,28 @@ void TestHitTestDistinguishesGap() {
   Expect(hit.row == 1 && !hit.in_gap, "a click past the gap maps to the following row");
 }
 
+void TestHitTestCoversEveryGapBelowOneRow() {
+  const std::vector<RowGap> gaps{
+      RowGap{.visual_row = 0, .height = 10.0f, .placement = RowGapPlacement::Below},
+      RowGap{.visual_row = 0, .height = 20.0f, .placement = RowGapPlacement::Below},
+  };
+  const EditorRowYLayout layout(0.0f, 10.0f, 0, gaps);
+  Expect(Near(layout.RowTop(1), 40.0f),
+         "fixture: both gaps push row 1 down; row 1 top " + std::to_string(layout.RowTop(1)));
+
+  const EditorRowYLayout::HitResult hit = layout.HitTest(25.0f, 2);
+  Expect(hit.row == 0 && hit.in_gap,
+         "a click in the second gap below a row is in that row's gap; row " + std::to_string(hit.row) +
+             ", in_gap " + std::to_string(hit.in_gap));
+}
+
 }
 
 void RegisterEditorRowYLayoutTests(std::vector<TestCase>& tests) {
   AddTest(tests, "EditorRowYLayout/NoGapsMatchesLegacyFormula", TestNoGapsMatchesLegacyFormula);
   AddTest(tests, "EditorRowYLayout/GapShiftsRowsBelowIt", TestGapShiftsRowsBelowIt);
   AddTest(tests, "EditorRowYLayout/HitTestDistinguishesGap", TestHitTestDistinguishesGap);
+  AddTest(tests, "EditorRowYLayout/HitTestCoversEveryGapBelowOneRow", TestHitTestCoversEveryGapBelowOneRow);
 }
 
 }

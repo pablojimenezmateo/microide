@@ -578,7 +578,9 @@ void TestHostProcessSurvivesAReconnectAndEndsOnDisconnect() {
 
 constexpr remote::ClientTeardownLimits kWaitsForTheHost{
     .flush = {.stall = std::chrono::minutes(10), .total = std::chrono::minutes(10)},
-    .command_grace = std::chrono::milliseconds(1)};
+    .command_grace = std::chrono::minutes(10)};
+constexpr remote::ClientTeardownLimits kWaitsForTheHostButNotForItsCommand{
+    .flush = kWaitsForTheHost.flush, .command_grace = std::chrono::milliseconds(1)};
 
 struct SessionWithAQueuedClose {
   FakeHost host;
@@ -587,10 +589,10 @@ struct SessionWithAQueuedClose {
   terminal::TerminalSession terminal;
   std::uint64_t handle = 0;
 
-  SessionWithAQueuedClose() {
+  explicit SessionWithAQueuedClose(const remote::ClientTeardownLimits& limits) {
     host.GateRequests();
     RemoteHostSession::Config config = host.Config();
-    config.teardown = kWaitsForTheHost;
+    config.teardown = limits;
     config.heartbeat.interval_ms = std::chrono::milliseconds(kWaitsForTheHost.flush.total).count();
     session = std::make_unique<RemoteHostSession>(std::move(config), log.Listener());
     session->Connect();
@@ -636,7 +638,7 @@ struct SessionWithAQueuedClose {
 };
 
 void TestASessionThatEndsSendsWhatWasQueuedFirst() {
-  SessionWithAQueuedClose queued;
+  SessionWithAQueuedClose queued(kWaitsForTheHost);
   std::atomic<bool> ending{false};
   std::thread quit([&] {
     ending = true;
@@ -650,7 +652,7 @@ void TestASessionThatEndsSendsWhatWasQueuedFirst() {
 }
 
 void TestASessionThatEndsAtAQuitGivesUpWhenTheQuitDoes() {
-  SessionWithAQueuedClose queued;
+  SessionWithAQueuedClose queued(kWaitsForTheHostButNotForItsCommand);
   queued.session->EndBy(std::chrono::steady_clock::now());
   queued.session.reset();
   Expect(queued.WaitForTheHostToSeeTheClientGo() == SessionWithAQueuedClose::Close::Lost,

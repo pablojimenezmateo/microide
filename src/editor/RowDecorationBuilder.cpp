@@ -11,9 +11,9 @@ namespace microide::editor {
 
 namespace {
 
-std::size_t ResolveVisualColumn(const RowDecorationInput& in, std::size_t column) {
-  return TextLayout::ResolveVisualColumn(in.layout, in.visual_map, in.row_visual_start,
-                                         in.row_visual_end, column);
+TextLayout::RowColumn ResolveRowColumn(const RowDecorationInput& in, std::size_t column) {
+  return TextLayout::ResolveRowColumn(in.layout, in.visual_map, in.row_visual_start,
+                                      in.row_visual_end, column);
 }
 
 std::size_t DisplayColumn(const RowDecorationInput& in, std::size_t absolute_visual) {
@@ -23,13 +23,13 @@ std::size_t DisplayColumn(const RowDecorationInput& in, std::size_t absolute_vis
 
 void AppendColumnFill(DecoratedTextRow& row, const RowDecorationInput& in, const RowFillSpan& span) {
   if (span.geometry == RowFillSpan::Geometry::kSingleCell) {
-    const std::size_t cell_visual = ResolveVisualColumn(in, span.start_column);
-    if (cell_visual < in.row_visual_start || cell_visual >= in.row_visual_end) {
+    const TextLayout::RowColumn cell = ResolveRowColumn(in, span.start_column);
+    if (!cell.on_row() || cell.visual >= in.row_visual_end) {
       return;
     }
     row.fills.push_back(DecoratedTextFill{
         .rect = SDL_FRect{
-            in.text_x + static_cast<float>(DisplayColumn(in, cell_visual)) * in.char_width,
+            in.text_x + static_cast<float>(DisplayColumn(in, cell.visual)) * in.char_width,
             in.y - 1.0f,
             in.char_width,
             in.line_height,
@@ -39,10 +39,8 @@ void AppendColumnFill(DecoratedTextRow& row, const RowDecorationInput& in, const
     return;
   }
 
-  const std::size_t start_visual = ResolveVisualColumn(in, span.start_column);
-  const std::size_t end_visual = ResolveVisualColumn(in, span.end_column);
-  const std::size_t visible_start = std::max(start_visual, in.row_visual_start);
-  const std::size_t visible_end = std::min(end_visual, in.row_visual_end);
+  const std::size_t visible_start = ResolveRowColumn(in, span.start_column).visual;
+  const std::size_t visible_end = ResolveRowColumn(in, span.end_column).visual;
   if (visible_end <= visible_start) {
     return;
   }
@@ -132,10 +130,8 @@ void AppendTextStyleUnderlinesGrid(DecoratedTextRow& row, const RowDecorationInp
     if (end_col <= start_col) {
       continue;
     }
-    const std::size_t start_visual = ResolveVisualColumn(in, start_col);
-    const std::size_t end_visual = ResolveVisualColumn(in, end_col);
-    const std::size_t visible_start = std::max(start_visual, in.row_visual_start);
-    const std::size_t visible_end = std::min(end_visual, in.row_visual_end);
+    const std::size_t visible_start = ResolveRowColumn(in, start_col).visual;
+    const std::size_t visible_end = ResolveRowColumn(in, end_col).visual;
     if (visible_end <= visible_start) {
       continue;
     }

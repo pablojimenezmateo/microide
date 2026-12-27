@@ -3,6 +3,7 @@
 #include <utility>
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -16,6 +17,8 @@ struct LayoutLine {
   std::vector<std::size_t> source_columns;
   std::vector<std::size_t> text_offsets;
   std::size_t visual_columns = 0;
+  std::size_t end_source_column = 0;
+  std::size_t end_visual_column = 0;
   std::size_t caret_column = 0;
   bool caret_visible = false;
 };
@@ -99,16 +102,38 @@ class TextLayout {
     std::size_t line_visual_width_ = 0;
   };
 
-  static std::size_t VisualColumnFromLayoutClipped(const LayoutLine& layout,
-                                                   std::size_t row_start_visual,
-                                                   std::size_t row_end_visual,
-                                                   std::size_t source_column);
+  enum class RowSide : std::uint8_t { kLeft, kOnRow, kRight };
 
-  static std::size_t ResolveVisualColumn(const LayoutLine* layout,
-                                         const LineVisualColumnMap* visual_map,
-                                         std::size_t row_visual_start,
-                                         std::size_t row_visual_end,
-                                         std::size_t source_column);
+  struct RowColumn {
+    RowSide side = RowSide::kOnRow;
+    std::size_t visual = 0;
+
+    bool on_row() const { return side == RowSide::kOnRow; }
+    bool operator==(const RowColumn&) const = default;
+  };
+
+  static constexpr RowColumn PlaceOnRow(std::size_t visual_column,
+                                        std::size_t row_visual_start,
+                                        std::size_t row_visual_end) {
+    if (visual_column < row_visual_start) {
+      return RowColumn{RowSide::kLeft, row_visual_start};
+    }
+    if (visual_column > row_visual_end) {
+      return RowColumn{RowSide::kRight, row_visual_end};
+    }
+    return RowColumn{RowSide::kOnRow, visual_column};
+  }
+
+  static RowColumn RowColumnFromLayout(const LayoutLine& layout,
+                                       std::size_t row_visual_start,
+                                       std::size_t row_visual_end,
+                                       std::size_t source_column);
+
+  static RowColumn ResolveRowColumn(const LayoutLine* layout,
+                                    const LineVisualColumnMap* visual_map,
+                                    std::size_t row_visual_start,
+                                    std::size_t row_visual_end,
+                                    std::size_t source_column);
 
   static std::size_t AdvanceVisualColumn(std::size_t visual_column,
                                          char character,

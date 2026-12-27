@@ -1051,12 +1051,26 @@ bool WorkspaceActionContext::ActiveTabIsBranchReview() const {
   return tab != nullptr && CompareTabTakesReviewMarks(*tab);
 }
 
-std::string WorkspaceActionContext::ReviewComments(const std::filesystem::path& scope) const {
-  return services_.compare_review.CommentsAsReferences(scope);
-}
-
-void WorkspaceActionContext::MarkReviewCommentsSent(const std::filesystem::path& scope) {
-  services_.compare_review.MarkCommentsSent(scope);
+std::string WorkspaceActionContext::SendReviewComments(const std::filesystem::path& scope, ReviewCommentsTo to) {
+  return services_.compare_review.SendComments(
+      scope, CompareReviewService::SendOperations{
+                 .run_off_shell_thread = operations_.run_off_shell_thread,
+                 .diff_syntax_of_path = operations_.diff_syntax_of_path,
+                 .deliver =
+                     [this, to](std::string text) -> std::string {
+                       if (to == ReviewCommentsTo::Clipboard) {
+                         return WriteClipboardText(text) ? std::string() : "Could not copy the review comments";
+                       }
+                       return TypeIntoActiveTerminal(std::move(text)) ? std::string()
+                                                                      : "No terminal is running to take the notes";
+                     },
+                 .report =
+                     [this](std::string refusal) {
+                       if (operations_.notify) {
+                         operations_.notify(NotificationService::Tone::Warning, std::move(refusal));
+                       }
+                     },
+             });
 }
 
 std::filesystem::path WorkspaceActionContext::ReviewCommentMenuScope() const {

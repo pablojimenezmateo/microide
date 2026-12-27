@@ -182,10 +182,24 @@ std::optional<SelectionRange> RangeOverSurroundingMarkers(const TextViewport& vi
 
 namespace {
 
+struct LineColumnChange {
+  std::size_t at = 0;
+  std::ptrdiff_t delta = 0;
+
+  std::size_t Carry(std::size_t column) const {
+    if (column < at) {
+      return column;
+    }
+    return static_cast<std::size_t>(
+        std::max(static_cast<std::ptrdiff_t>(at), static_cast<std::ptrdiff_t>(column) + delta));
+  }
+};
+
 bool BuildToggledCommentRegion(const TextBuffer& lines,
                                LineRange range,
                                std::string_view marker,
-                               LineBlob* updated) {
+                               LineBlob* updated,
+                               std::vector<LineColumnChange>* changes) {
   bool all_commented = true;
   bool any_non_blank = false;
   std::size_t min_indent = std::string::npos;
@@ -211,6 +225,7 @@ bool BuildToggledCommentRegion(const TextBuffer& lines,
     const std::string_view line = lines.LineView(i);
     if (LineIsEmptyOrWhitespace(line)) {
       updated->push_back(line);
+      changes->push_back({});
       continue;
     }
     if (all_commented) {
@@ -218,9 +233,11 @@ bool BuildToggledCommentRegion(const TextBuffer& lines,
       std::size_t pos = lead + marker.size();
       if (pos < line.size() && line[pos] == ' ') ++pos;
       updated->push_joined(line.substr(0, lead), line.substr(pos));
+      changes->push_back({.at = lead, .delta = -static_cast<std::ptrdiff_t>(pos - lead)});
     } else {
       updated->push_joined(line.substr(0, min_indent), marker, std::string_view(" "),
                            line.substr(min_indent));
+      changes->push_back({.at = min_indent, .delta = static_cast<std::ptrdiff_t>(marker.size() + 1)});
     }
   }
   return true;
@@ -454,20 +471,32 @@ CaretSpan CarrySpan(const TextViewport& viewport, const CaretSpan& span, const R
 }
 
 template <typename Remap>
-void RestoreCarets(TextViewport& viewport, const CaretSnapshot& snapshot, const Remap& remap) {
+CaretSnapshot CarryCarets(const TextViewport& viewport, const CaretSnapshot& snapshot, const Remap& remap) {
+  CaretSnapshot carried{.primary = CarrySpan(viewport, snapshot.primary, remap), .secondaries = {}};
+  carried.secondaries.reserve(snapshot.secondaries.size());
+  for (const CaretSpan& secondary : snapshot.secondaries) {
+    carried.secondaries.push_back(CarrySpan(viewport, secondary, remap));
+  }
+  return carried;
+}
+
+void PlaceCarets(TextViewport& viewport, const CaretSnapshot& carets) {
   viewport.ClearSecondaryCarets();
-  const CaretSpan primary = CarrySpan(viewport, snapshot.primary, remap);
-  viewport.MoveCursorTo(primary.anchor.line, primary.anchor.column);
-  if (primary.cursor != primary.anchor) {
-    viewport.MoveCursorTo(primary.cursor.line, primary.cursor.column, true);
+  viewport.MoveCursorTo(carets.primary.anchor.line, carets.primary.anchor.column);
+  if (carets.primary.cursor != carets.primary.anchor) {
+    viewport.MoveCursorTo(carets.primary.cursor.line, carets.primary.cursor.column, true);
   }
   std::vector<SelectionRange> ranges;
-  ranges.reserve(snapshot.secondaries.size());
-  for (const CaretSpan& secondary : snapshot.secondaries) {
-    const CaretSpan carried = CarrySpan(viewport, secondary, remap);
-    ranges.push_back(SelectionRange{carried.anchor, carried.cursor});
+  ranges.reserve(carets.secondaries.size());
+  for (const CaretSpan& secondary : carets.secondaries) {
+    ranges.push_back(SelectionRange{secondary.anchor, secondary.cursor});
   }
   viewport.SetSecondaryCaretsWithRanges(ranges);
+}
+
+template <typename Remap>
+void RestoreCarets(TextViewport& viewport, const CaretSnapshot& snapshot, const Remap& remap) {
+  PlaceCarets(viewport, CarryCarets(viewport, snapshot, remap));
 }
 
 void RestoreCaretsAfterLineMove(TextViewport& viewport,
@@ -766,18 +795,18 @@ void RestoreSelectionAcrossLines(TextViewport& viewport,
 }
 
 struct RegionColumnDeltas {
-  std::vector<std::ptrdiff_t> flat;
+  std::vector<LineColumnChange> flat;
   std::vector<std::size_t> region_offset;
 
   void BeginRegion() { region_offset.push_back(flat.size()); }
 
-  std::ptrdiff_t For(std::span<const LineRange> regions, std::size_t line) const {
+  LineColumnChange For(std::span<const LineRange> regions, std::size_t line) const {
     const LineRange* region = RegionContaining(regions, line);
-    if (region == nullptr) return 0;
+    if (region == nullptr) return {};
     const std::size_t index = static_cast<std::size_t>(region - regions.data());
-    if (index >= region_offset.size()) return 0;
+    if (index >= region_offset.size()) return {};
     const std::size_t slot = region_offset[index] + (line - region->first);
-    return slot < flat.size() ? flat[slot] : 0;
+    return slot < flat.size() ? flat[slot] : LineColumnChange{};
   }
 };
 
@@ -786,9 +815,7 @@ void RestoreCaretsAfterIndentEdit(TextViewport& viewport,
                                   std::span<const LineRange> regions,
                                   const RegionColumnDeltas& deltas) {
   RestoreCarets(viewport, snapshot, [&](TextPosition position) {
-    const std::ptrdiff_t shifted =
-        static_cast<std::ptrdiff_t>(position.column) + deltas.For(regions, position.line);
-    position.column = shifted < 0 ? 0 : static_cast<std::size_t>(shifted);
+    position.column = deltas.For(regions, position.line).Carry(position.column);
     if (position.line < viewport.line_count()) {
       position.column = std::min(position.column, viewport.lines().LineLength(position.line));
     }
@@ -824,7 +851,7 @@ bool ReindentRegions(TextViewport& viewport, Transform&& transform) {
     for (std::size_t i = region.first; i <= region.last; ++i) {
       out.clear();
       const std::ptrdiff_t delta = transform(lines.LineView(i), &out);
-      deltas.flat.push_back(delta);
+      deltas.flat.push_back({.at = 0, .delta = delta});
       region_changed |= delta != 0;
       updated.push_back(out);
     }
@@ -864,16 +891,9 @@ bool ToggleLineComment(TextViewport& viewport, std::string_view line_marker) {
   if (grouped) viewport.BeginUndoGroup();
   for (const LineRange& range : ranges) {
     deltas.BeginRegion();
-    if (!BuildToggledCommentRegion(lines, range, line_marker, &updated)) {
-      for (std::size_t i = range.first; i <= range.last; ++i) deltas.flat.push_back(0);
+    if (!BuildToggledCommentRegion(lines, range, line_marker, &updated, &deltas.flat)) {
+      for (std::size_t i = range.first; i <= range.last; ++i) deltas.flat.push_back({});
       continue;
-    }
-    for (std::size_t i = range.first; i <= range.last; ++i) {
-      const std::size_t offset = i - range.first;
-      deltas.flat.push_back(offset < updated.size()
-                                ? static_cast<std::ptrdiff_t>(updated[offset].size()) -
-                                      static_cast<std::ptrdiff_t>(lines.LineLength(i))
-                                : 0);
     }
     changed |= viewport.ReplaceLines(range.first, range.last + 1, std::move(updated),
                                      true);
@@ -963,6 +983,20 @@ std::vector<TabKeySite> CollectTabKeySites(const TextViewport& viewport) {
   sites.reserve(viewport.secondary_caret_range_view().size() + 1);
   ForEachTabKeySite(viewport, [&](const TabKeySite& site) { sites.push_back(site); });
   return sites;
+}
+
+CaretSnapshot CaretsCollapsedAtPointSites(const TextViewport& viewport, std::span<const TabKeySite> sites) {
+  CaretSnapshot carets = SnapshotCarets(viewport);
+  const auto collapse = [](const TabKeySite& site, CaretSpan& span) {
+    if (!site.block) {
+      span = CaretSpan{site.range.end, site.range.end};
+    }
+  };
+  collapse(sites.front(), carets.primary);
+  for (std::size_t i = 0; i < carets.secondaries.size(); ++i) {
+    collapse(sites[i + 1], carets.secondaries[i]);
+  }
+  return carets;
 }
 
 }
@@ -1078,16 +1112,7 @@ bool ApplyMixedTabKey(TextViewport& viewport) {
     return position;
   };
 
-  std::vector<SelectionRange> final_ranges;
-  final_ranges.reserve(sites.size());
-  for (const TabKeySite& site : sites) {
-    if (site.block) {
-      final_ranges.push_back(SelectionRange{remap(site.range.start), remap(site.range.end)});
-      continue;
-    }
-    const TextPosition caret = remap(site.range.end);
-    final_ranges.push_back(SelectionRange{caret, caret});
-  }
+  const CaretSnapshot carets_after = CarryCarets(viewport, CaretsCollapsedAtPointSites(viewport, sites), remap);
 
   std::reverse(edits.begin(), edits.end());
 
@@ -1102,15 +1127,7 @@ bool ApplyMixedTabKey(TextViewport& viewport) {
     return false;
   }
 
-  const SelectionRange& primary = final_ranges.front();
-  viewport.MoveCursorTo(primary.start.line, primary.start.column, false);
-  if (primary.end != primary.start) {
-    viewport.MoveCursorTo(primary.end.line, primary.end.column, true);
-  }
-  if (final_ranges.size() > 1) {
-    viewport.SetSecondaryCaretsWithRanges(
-        std::span<const SelectionRange>(final_ranges).subspan(1));
-  }
+  PlaceCarets(viewport, carets_after);
   viewport.EndUndoGroup();
   return true;
 }
@@ -1175,7 +1192,7 @@ bool SortLines(TextViewport& viewport, bool ascending) {
       RegionColumnDeltas no_deltas;
       for (const LineRange& region : regions) {
         no_deltas.BeginRegion();
-        for (std::size_t i = region.first; i <= region.last; ++i) no_deltas.flat.push_back(0);
+        for (std::size_t i = region.first; i <= region.last; ++i) no_deltas.flat.push_back({});
       }
       RestoreCaretsAfterIndentEdit(viewport, snapshot, regions, no_deltas);
     } else {

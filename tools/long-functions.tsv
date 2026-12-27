@@ -1,9 +1,9 @@
 # Functions of src over the limit of tools/function-size-check.py: path, name, lines, and `table` for one long initializer.
 src/workspace/registries/WorkspaceKeybindingRegistry.cpp	BuiltinKeybindingSpecs	1532	table
 src/workspace/registries/WorkspaceSettingsRegistry.cpp	BuiltinSettingSpecs	1380	table
-src/editor/EditorViewRenderer.cpp	EditorViewRenderer::RunRows	636
-src/workspace/registries/WorkspaceCommandRegistry.cpp	WorkspaceCommandSpecs	588	table
-src/workspace/actions/WorkspaceActionServicesContextFactory.cpp	WorkspaceShell::MakeActionContext	385
+src/editor/EditorViewRenderer.cpp	EditorViewRenderer::RunRows	612
+src/workspace/registries/WorkspaceCommandRegistry.cpp	WorkspaceCommandSpecs	585	table
+src/workspace/actions/WorkspaceActionServicesContextFactory.cpp	WorkspaceShell::MakeActionContext	387
 src/workspace/registries/WorkspaceMenuRegistry.cpp	WorkspaceMenuSpecs	321
 src/compare/CompareModel.cpp	BuildCompareModelProfiledInto	302
 src/workspace/coordinators/WorkspaceKeyInputCoordinator.cpp	WorkspaceShell::MakeKeyInputCoordinator	299
@@ -25,7 +25,7 @@ src/workspace/shell/WorkspaceShellBootstrapper.cpp	WorkspaceShell::Bootstrapper:
 src/workspace/coordinators/WorkspaceKeyInputCoordinatorEditor.cpp	KeyInputCoordinator::HandleDefaultEditorKeyDown	191
 src/workspace/coordinators/WorkspaceSidebarCoordinator.cpp	WorkspaceShell::MakeSidebarCoordinator	188
 src/project/PatchGenerator.cpp	BuildUnifiedPatch	187
-src/workspace/shell/WorkspaceShellSidebar.cpp	WorkspaceShell::MakeNotesService	186
+src/workspace/shell/WorkspaceShellSidebar.cpp	WorkspaceShell::MakeNotesService	191
 src/workspace/render/WorkspaceShellRenderChrome.cpp	WorkspaceShell::RenderWindowChrome	186
 src/workspace/control/ControlUiShellSources.cpp	WorkspaceShell::ControlUiSidebar	185
 src/terminal/TerminalSessionCsi.cpp	TerminalSession::HandleEscapeSequenceLocked	184

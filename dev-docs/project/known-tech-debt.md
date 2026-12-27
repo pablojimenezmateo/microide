@@ -89,22 +89,6 @@ The count comes down by surface: one surface per change, its layout, hit test an
 paint together, checked on screen (`tools/run-checks.sh qa`, and the media
 regenerated where a screenshot shows it), the cap lowered to the new count.
 
-### TD-2026-12-15-470 — sending review comments uses the place each comment had when its diff last loaded.
-
-`NotesAsReferences` reads each comment's stored change and lines. A comment's
-place is written back only when its file's diff is placed again (a load, a
-reload, a rerun of the review). A file changed outside the IDE whose diff has
-not been reloaded since sends its old line. In the normal loop this does not
-show: an open review tab reloads on the file change, and the review's files are
-all open. It does show for a file past the review's tab cap, or after its tab
-was closed.
-
-The fix: place a file's comments against its current diff before sending, off
-the shell thread through the git reader (`CompareTabLoad`'s path), and send once
-every file in scope is placed. Or refuse to send a file whose diff is older than
-the worktree and say so. Harness: `ACommentWhoseCodeChangedStaysWhereItIsSent`
-with the tab closed before the outside edit.
-
 ### TD-2026-12-20-478 — a hung name lookup holds a phone's connection attempt past its budget and its cancel.
 
 The phone's ssh opener (`src/mobile/SshLink.cpp`, `ConnectSocket`) resolves the

@@ -33,12 +33,12 @@ void BuildInlayRowSpans(std::span<const InlineTextDecoration> inline_texts,
       continue;
     }
     const std::size_t width = InlayHintCellWidth(text_renderer, inl.text, char_width);
-    const std::size_t vcol = TextLayout::ResolveVisualColumn(layout, visual_map, row_visual_start,
-                                                             row_visual_end, inl.anchor_column);
-    if (vcol < row_visual_start || vcol > row_visual_end) {
+    const TextLayout::RowColumn anchor = TextLayout::ResolveRowColumn(
+        layout, visual_map, row_visual_start, row_visual_end, inl.anchor_column);
+    if (!anchor.on_row()) {
       continue;
     }
-    out_spans.push_back(InlayCellSpan{.anchor_visual_column = vcol - row_visual_start,
+    out_spans.push_back(InlayCellSpan{.anchor_visual_column = anchor.visual - row_visual_start,
                                       .cell_width = width,
                                       .source_index = i});
   }
