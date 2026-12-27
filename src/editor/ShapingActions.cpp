@@ -454,20 +454,32 @@ CaretSpan CarrySpan(const TextViewport& viewport, const CaretSpan& span, const R
 }
 
 template <typename Remap>
-void RestoreCarets(TextViewport& viewport, const CaretSnapshot& snapshot, const Remap& remap) {
+CaretSnapshot CarryCarets(const TextViewport& viewport, const CaretSnapshot& snapshot, const Remap& remap) {
+  CaretSnapshot carried{.primary = CarrySpan(viewport, snapshot.primary, remap), .secondaries = {}};
+  carried.secondaries.reserve(snapshot.secondaries.size());
+  for (const CaretSpan& secondary : snapshot.secondaries) {
+    carried.secondaries.push_back(CarrySpan(viewport, secondary, remap));
+  }
+  return carried;
+}
+
+void PlaceCarets(TextViewport& viewport, const CaretSnapshot& carets) {
   viewport.ClearSecondaryCarets();
-  const CaretSpan primary = CarrySpan(viewport, snapshot.primary, remap);
-  viewport.MoveCursorTo(primary.anchor.line, primary.anchor.column);
-  if (primary.cursor != primary.anchor) {
-    viewport.MoveCursorTo(primary.cursor.line, primary.cursor.column, true);
+  viewport.MoveCursorTo(carets.primary.anchor.line, carets.primary.anchor.column);
+  if (carets.primary.cursor != carets.primary.anchor) {
+    viewport.MoveCursorTo(carets.primary.cursor.line, carets.primary.cursor.column, true);
   }
   std::vector<SelectionRange> ranges;
-  ranges.reserve(snapshot.secondaries.size());
-  for (const CaretSpan& secondary : snapshot.secondaries) {
-    const CaretSpan carried = CarrySpan(viewport, secondary, remap);
-    ranges.push_back(SelectionRange{carried.anchor, carried.cursor});
+  ranges.reserve(carets.secondaries.size());
+  for (const CaretSpan& secondary : carets.secondaries) {
+    ranges.push_back(SelectionRange{secondary.anchor, secondary.cursor});
   }
   viewport.SetSecondaryCaretsWithRanges(ranges);
+}
+
+template <typename Remap>
+void RestoreCarets(TextViewport& viewport, const CaretSnapshot& snapshot, const Remap& remap) {
+  PlaceCarets(viewport, CarryCarets(viewport, snapshot, remap));
 }
 
 void RestoreCaretsAfterLineMove(TextViewport& viewport,
@@ -965,6 +977,20 @@ std::vector<TabKeySite> CollectTabKeySites(const TextViewport& viewport) {
   return sites;
 }
 
+CaretSnapshot CaretsCollapsedAtPointSites(const TextViewport& viewport, std::span<const TabKeySite> sites) {
+  CaretSnapshot carets = SnapshotCarets(viewport);
+  const auto collapse = [](const TabKeySite& site, CaretSpan& span) {
+    if (!site.block) {
+      span = CaretSpan{site.range.end, site.range.end};
+    }
+  };
+  collapse(sites.front(), carets.primary);
+  for (std::size_t i = 0; i < carets.secondaries.size(); ++i) {
+    collapse(sites[i + 1], carets.secondaries[i]);
+  }
+  return carets;
+}
+
 }
 
 TabKeyIntent ClassifyTabKey(const TextViewport& viewport, bool shift_held) {
@@ -1078,16 +1104,7 @@ bool ApplyMixedTabKey(TextViewport& viewport) {
     return position;
   };
 
-  std::vector<SelectionRange> final_ranges;
-  final_ranges.reserve(sites.size());
-  for (const TabKeySite& site : sites) {
-    if (site.block) {
-      final_ranges.push_back(SelectionRange{remap(site.range.start), remap(site.range.end)});
-      continue;
-    }
-    const TextPosition caret = remap(site.range.end);
-    final_ranges.push_back(SelectionRange{caret, caret});
-  }
+  const CaretSnapshot carets_after = CarryCarets(viewport, CaretsCollapsedAtPointSites(viewport, sites), remap);
 
   std::reverse(edits.begin(), edits.end());
 
@@ -1102,15 +1119,7 @@ bool ApplyMixedTabKey(TextViewport& viewport) {
     return false;
   }
 
-  const SelectionRange& primary = final_ranges.front();
-  viewport.MoveCursorTo(primary.start.line, primary.start.column, false);
-  if (primary.end != primary.start) {
-    viewport.MoveCursorTo(primary.end.line, primary.end.column, true);
-  }
-  if (final_ranges.size() > 1) {
-    viewport.SetSecondaryCaretsWithRanges(
-        std::span<const SelectionRange>(final_ranges).subspan(1));
-  }
+  PlaceCarets(viewport, carets_after);
   viewport.EndUndoGroup();
   return true;
 }
