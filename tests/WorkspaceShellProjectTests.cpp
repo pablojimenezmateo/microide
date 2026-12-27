@@ -8549,6 +8549,12 @@ workspace::TabEntry EditorTabOfEmptyLines(std::size_t lines) {
   return tab;
 }
 
+void RunEveryPostedJob(project::ProjectBackgroundExecutor& executor) {
+  std::promise<void> reached;
+  executor.Post([&reached]() { reached.set_value(); });
+  reached.get_future().wait();
+}
+
 void TestClosedContentOverThePoolsKeepLimitIsUnmappedOnTheWorker() {
   if (!util::LargeBlockPool::Serves(util::LargeBlockPool::kMinBlockBytes)) {
     return;
@@ -8567,14 +8573,14 @@ void TestClosedContentOverThePoolsKeepLimitIsUnmappedOnTheWorker() {
   Expect(unmapped() == before,
          "the closing thread unmaps no block: " + std::to_string(unmapped() - before));
   worker_may_run.set_value();
-  executor.Drain();
+  RunEveryPostedJob(executor);
   Expect(unmapped() > before, "the worker does, once it owns the closed content");
 
   (void)util::LargeBlockPool::Process().ReleaseKeptBlocks();
   const std::size_t megabytes_of_lines = util::FreedHeapTally::kReleaseAfterBytes + 1024 * 1024;
   workspace::TabEntry megabytes = EditorTabOfEmptyLines(megabytes_of_lines);
   workspace::ReleaseClosedContent(tally, executor, megabytes);
-  executor.Drain();
+  RunEveryPostedJob(executor);
   const util::LargeBlockPool::Stats after = util::LargeBlockPool::Process().stats();
   Expect(after.kept_blocks == 0 && after.kept_bytes == 0,
          "the worker lets go of the content before it releases what the pool keeps: " +
