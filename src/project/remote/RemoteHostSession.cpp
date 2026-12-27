@@ -372,7 +372,7 @@ void RemoteHostSession::LinkDied(std::string_view reason) {
 void RemoteHostSession::Connect() {
   {
     std::lock_guard lock(mutex_);
-    if (pending_ == Wake::Stop) {
+    if (pending_ == Wake::Stop || AttemptServesConnect()) {
       return;
     }
     pending_ = Wake::Connect;
@@ -691,7 +691,19 @@ bool RemoteHostSession::Install(std::string* error) {
   return true;
 }
 
+bool RemoteHostSession::AttemptServesConnect() const {
+  return attempting_ && status_.state != State::NeedsAuth &&
+         (pending_ == Wake::None || pending_ == Wake::LinkDied);
+}
+
 bool RemoteHostSession::Attempt(bool reconnecting) {
+  const bool up = BringUp(reconnecting);
+  std::lock_guard lock(mutex_);
+  attempting_ = false;
+  return up;
+}
+
+bool RemoteHostSession::BringUp(bool reconnecting) {
   if (!config_.server_socket_dir.empty() && !ValidSocketDir(config_.server_socket_dir)) {
     Report(State::Disconnected, {},
            "remote.server_socket_dir must be an absolute path of letters, digits, '.', '_', '-' "
@@ -905,6 +917,7 @@ void RemoteHostSession::Run() {
       std::unique_lock lock(mutex_);
       wake_.wait(lock, [this] { return pending_ != Wake::None; });
       wake = std::exchange(pending_, Wake::None);
+      attempting_ = wake == Wake::Connect && status_.state != State::Ready;
       if (wake == Wake::Stop) {
         pending_ = Wake::Stop;
         return;

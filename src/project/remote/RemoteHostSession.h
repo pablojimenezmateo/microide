@@ -137,6 +137,8 @@ class RemoteHostSession {
 
   void Run();
   bool Attempt(bool reconnecting);
+  bool BringUp(bool reconnecting);
+  bool AttemptServesConnect() const;
   enum class MasterCheck : std::uint8_t { Answered, Absent, Hung };
   MasterCheck CheckMaster();
   bool MasterAlive() { return CheckMaster() == MasterCheck::Answered; }
@@ -180,6 +182,7 @@ class RemoteHostSession {
   mutable std::mutex mutex_;
   std::condition_variable wake_;
   Wake pending_ = Wake::None;
+  bool attempting_ = false;
   std::string disconnect_reason_;
   std::optional<std::chrono::steady_clock::time_point> give_up_at_;
   std::string link_loss_reason_;

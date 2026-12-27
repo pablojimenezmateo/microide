@@ -433,6 +433,28 @@ void TestLinkDeathReconnectsAndTerminalsResume() {
   terminal.Stop();
 }
 
+void TestAConnectAskedForDuringTheFirstAttemptIsThatAttempt() {
+  FakeHost host;
+  StateLog log;
+  const std::filesystem::path attempts = host.home / "attempts";
+  const std::filesystem::path held = host.home / "held";
+  WriteFile(held, "");
+  RemoteHostSession::Config config = host.Config();
+  config.ssh = {"sh", "-c",
+                "case \"$*\" in *-fN*) echo tried >> \"$0/attempts\"; "
+                "while [ -e \"$0/held\" ]; do sleep 0.01; done;; esac; exit 255",
+                host.home.string()};
+  RemoteHostSession session(config, log.Listener());
+  session.Connect();
+  Await([&] { return std::filesystem::exists(attempts); }, "ssh is started");
+  session.Connect();
+  std::filesystem::remove(held);
+  Await([&] { return !log.Error().empty(); }, "the attempt fails");
+  session.Disconnect("asked to stop");
+  Await([&] { return session.status().message == "asked to stop"; }, "the session settles");
+  Expect(ReadFile(attempts) == "tried\n", "one attempt, not a second for the same wish:\n" + ReadFile(attempts));
+}
+
 void TestReconnectPauses() {
   using namespace std::chrono_literals;
   remote::ReconnectPace pace(1s, 30s);
@@ -900,6 +922,8 @@ void RegisterRemoteHostSessionTests(std::vector<TestCase>& tests) {
           TestAFrozenMasterTheSessionDidNotRecordIsLeftAlone);
   AddTest(tests, "RemoteHostSession/LinkDeathReconnectsAndTerminalsResume",
           TestLinkDeathReconnectsAndTerminalsResume);
+  AddTest(tests, "RemoteHostSession/AConnectAskedForDuringTheFirstAttemptIsThatAttempt",
+          TestAConnectAskedForDuringTheFirstAttemptIsThatAttempt);
   AddTest(tests, "RemoteHostSession/ReconnectPauses", TestReconnectPauses);
   AddTest(tests, "RemoteHostSession/AServerThatRefusesTheHelloIsNotWaitedForToExit",
           TestAServerThatRefusesTheHelloIsNotWaitedForToExit);
