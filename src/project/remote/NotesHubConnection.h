@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -9,7 +10,6 @@
 #include "project/remote/RemoteConnection.h"
 #include "project/remote/RemoteHostSession.h"
 #include "project/remote/RemoteProtocol.h"
-#include "project/remote/RemoteStreamLink.h"
 
 namespace microide::project::remote {
 
@@ -29,9 +29,10 @@ class NotesHubConnection {
   [[nodiscard]] virtual const std::shared_ptr<RemoteConnection>& connection() const = 0;
 };
 
+inline constexpr std::chrono::milliseconds kMostTimeBetweenHubTries{60000};
+
 using NotesHubConnector = std::function<std::unique_ptr<NotesHubConnection>(NotesHubConnection::Listener)>;
 
 [[nodiscard]] NotesHubConnector NotesHubOverHostSession(RemoteHostSession::Config config);
-[[nodiscard]] NotesHubConnector NotesHubOverStream(RemoteStreamLink::Config config);
 
 }
