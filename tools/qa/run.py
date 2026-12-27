@@ -147,11 +147,21 @@ def run_scenario(name: str, args: argparse.Namespace,
 # the log, a crash); on a sanitizer, recorded or coverage build they judge code
 # no random walk reaches (a cold start from a spec, a debug session's steps).
 FLOWS_PROFILE = "flows"
+# The profile that plays the scenarios of the binary's command-line modes, all
+# of them every time: what the soak runs as its `cli` job. Minutes of a
+# coverage build reach what no window-driving walk starts a process for.
+CLI_PROFILE = "cli"
+CLI_SCENARIOS = tuple(name for name in s.SCENARIOS if name.startswith("cli-"))
+SCENARIO_PROFILES = (FLOWS_PROFILE, CLI_PROFILE)
 
 
-def flow_names(seed: int, count: int, backend: str | None = None) -> list[str]:
-    """The scenarios a flows run of `seed` plays, in order: `count` of those the
-    backend supports, drawn without repeats.
+def flow_names(seed: int, count: int, backend: str | None = None, profile: str = FLOWS_PROFILE) -> list[str]:
+    """The scenarios a run of `seed` plays, in order: for the flows profile
+    `count` of those the backend supports, drawn without repeats; for the cli
+    profile its own, whatever the seed.
+
+    >>> flow_names(3, 1, profile=CLI_PROFILE) == list(CLI_SCENARIOS) == flow_names(4, 9, profile=CLI_PROFILE) != []
+    True
 
     >>> flow_names(7, 3) == flow_names(7, 3), len(flow_names(7, 3)), len(set(flow_names(7, 5)))
     (True, 3, 5)
@@ -160,13 +170,15 @@ def flow_names(seed: int, count: int, backend: str | None = None) -> list[str]:
     >>> sorted(set(s.SCENARIOS) - set(flow_names(1, 10**6, "wayland"))) == sorted(s.UNSUPPORTED["wayland"])
     True
     """
+    if profile == CLI_PROFILE:
+        return list(CLI_SCENARIOS)
     unsupported = s.UNSUPPORTED.get(q.BACKEND if backend is None else backend, {})
     names = [name for name in s.SCENARIOS if name not in unsupported]
     return random.Random(seed).sample(names, min(count, len(names)))
 
 
 def play_scenario(name: str, binary: Path, shots: Path, fixtures: Path, signatures: dict[str, dict],
-                  step: int) -> tuple[q.App, dict]:
+                  step: int, profile: str = FLOWS_PROFILE) -> tuple[q.App, dict]:
     """One scenario on its own display, fixture and XDG tree, its findings booked
     into `signatures` as a monkey run books its own (fnd.book). A scenario that
     cannot finish is a finding of it, with the evidence of any other."""
@@ -175,7 +187,7 @@ def play_scenario(name: str, binary: Path, shots: Path, fixtures: Path, signatur
     plugins = s.SCENARIO_PLUGINS.get(name, ())
     with q.App.launch(project=project, binary=binary, shots=shots, extra_env=env, plugins=plugins) as app:
         app.replay_header = {"fixture": "taskflow", "scenario": name, "env": env, "plugins": list(plugins),
-                             "profile": FLOWS_PROFILE}
+                             "profile": profile}
         app.check("start")
         try:
             s.SCENARIOS[name](app)
@@ -198,7 +210,7 @@ def cmd_flows(args: argparse.Namespace) -> int:
     start, _, end = args.seeds.partition("-") if args.seeds else (str(args.seed), "", "")
     seeds = range(int(start), int(end or start) + 1)
     failures = 0
-    print(f"monkey: profile {FLOWS_PROFILE}, seeds {seeds.start}-{seeds.stop - 1}, {args.steps} scenario(s) "
+    print(f"monkey: profile {args.profile}, seeds {seeds.start}-{seeds.stop - 1}, {args.steps} scenario(s) "
           f"-> {args.out}")
     for seed in seeds:
         seed_dir = args.out / f"seed-{seed}"
@@ -207,12 +219,12 @@ def cmd_flows(args: argparse.Namespace) -> int:
         signatures: dict[str, dict] = {}
         played: list[str] = []
         commands: dict[str, int] = {}
-        for name in flow_names(seed, args.steps):
+        for name in flow_names(seed, args.steps, profile=args.profile):
             if deadline is not None and time.monotonic() > deadline:
                 break
             before = len(signatures)
             _, coverage = play_scenario(name, args.binary, seed_dir / name, args.out / "fixtures", signatures,
-                                        len(played))
+                                        len(played), profile=args.profile)
             played.append(name)
             for command, count in (coverage.get("commands") or {}).items():
                 commands[command] = commands.get(command, 0) + count
@@ -220,9 +232,9 @@ def cmd_flows(args: argparse.Namespace) -> int:
             for entry in list(signatures.values())[before:]:
                 print(f"        {entry['signature']}  {entry['label']}")
             q.finish_recordings(seed_dir / name / "rr", keep=len(signatures) > before)
-        summary = {"seed": seed, "profile": FLOWS_PROFILE, "steps": len(played), "states": 0, "new_states": 0,
+        summary = {"seed": seed, "profile": args.profile, "steps": len(played), "states": 0, "new_states": 0,
                    "new_transitions": 0, "relaunches": 0, "commands": commands,
-                   "header": {"fixture": "taskflow", "profile": FLOWS_PROFILE, "seed": seed, "scenarios": played},
+                   "header": {"fixture": "taskflow", "profile": args.profile, "seed": seed, "scenarios": played},
                    "findings": list(signatures.values()), "resources": {}}
         (seed_dir / "findings.json").write_text(json.dumps(summary, indent=1))
         failures += 1 if signatures else 0
@@ -433,7 +445,7 @@ def open_remote(app: q.App, host: rh.LoopbackHost, timeout: float = 120.0) -> Pa
 
 
 def cmd_monkey(args: argparse.Namespace) -> int:
-    if args.profile == FLOWS_PROFILE:
+    if args.profile in SCENARIO_PROFILES:
         return cmd_flows(args)
     start, _, end = args.seeds.partition("-") if args.seeds else (str(args.seed), "", "")
     seeds = range(int(start), int(end or start) + 1)
@@ -701,7 +713,7 @@ def main() -> int:
     monkey.add_argument("--seeds", help="a range like 1-8 (overrides --seed)")
     monkey.add_argument("--steps", type=int, default=300)
     monkey.add_argument("--rounds", type=int, help="commands per seed (commands/editor profiles)")
-    monkey.add_argument("--profile", choices=(*m.ALL_PROFILES, FLOWS_PROFILE), default="default")
+    monkey.add_argument("--profile", choices=(*m.ALL_PROFILES, *SCENARIO_PROFILES), default="default")
     monkey.add_argument("--size", default="1440x900", help="window (and screen) size, WxH")
     monkey.add_argument("--min-logical", metavar="WxH",
                         help="keep the window at least this many layout units (pixels / ui.scale): a "
