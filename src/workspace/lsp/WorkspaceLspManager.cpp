@@ -49,7 +49,7 @@ void LspManager::ServeLanguages(const std::vector<std::string>& language_ids, co
 }
 
 void LspManager::RegisterServer(const std::vector<std::string>& language_ids,
-                                const platform::ProcessLauncher& launcher,
+                                std::shared_ptr<const platform::ProcessLauncher> launcher,
                                 const std::vector<std::string>& command,
                                 const std::string& root_uri,
                                 const std::string& cwd,
@@ -64,7 +64,7 @@ void LspManager::RegisterServer(const std::vector<std::string>& language_ids,
   auto it = servers_.find(key);
   if (it != servers_.end()) {
     ServerEntry& existing = it->second;
-    if (existing.language_ids == language_ids && existing.launcher == &launcher &&
+    if (existing.language_ids == language_ids && existing.launcher == launcher &&
         existing.command == command &&
         existing.root_uri == root_uri && existing.cwd == cwd &&
         existing.initialization_options == initialization_options &&
@@ -80,7 +80,7 @@ void LspManager::RegisterServer(const std::vector<std::string>& language_ids,
   ServerEntry& entry = servers_[key];
   entry = ServerEntry{};
   entry.language_ids = language_ids;
-  entry.launcher = &launcher;
+  entry.launcher = std::move(launcher);
   entry.command = command;
   entry.root_uri = root_uri;
   entry.cwd = cwd;
@@ -140,7 +140,7 @@ LspClient* LspManager::EnsureStarted(ServerEntry& entry) {
     entry.client->SetWakeChannel(wake_event_type_);
     const std::string& label =
         entry.language_ids.empty() ? std::string() : entry.language_ids.front();
-    if (!entry.client->Start(*entry.launcher, entry.command, entry.root_uri, label, entry.cwd,
+    if (!entry.client->Start(entry.launcher, entry.command, entry.root_uri, label, entry.cwd,
                              entry.initialization_options, entry.settings, entry.sandbox)) {
       entry.last_error = entry.client->LastError();
       if (entry.last_error.empty()) {

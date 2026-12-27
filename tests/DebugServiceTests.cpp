@@ -129,7 +129,7 @@ void TestDebugSessionDrivesLaunchLifecycleWithConfigurationDone() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "config_done"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "config_done"));
   Expect(manager.HasAdapter("mock"), "adapter should be registered");
 
   CapturedSession captured;
@@ -169,7 +169,7 @@ void TestDebugSessionRunsWithoutConfigurationDoneSupport() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "no_config_done"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "no_config_done"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -240,7 +240,7 @@ void TestAnAdapterThatWaitsForTheLaunchIsLaunched() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("debugpy", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "debugpy"));
+  manager.RegisterAdapter("debugpy", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "debugpy"));
   CapturedSession captured;
   LaunchConfig config;
   config.type = "debugpy";
@@ -259,7 +259,7 @@ void TestAnAdapterThatEndsAndExitsIsHeardToTheEnd() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "last_words"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "last_words"));
   CapturedSession captured;
   DebugSession::Callbacks callbacks = MakeCallbacks(captured);
   bool asked = false;
@@ -298,7 +298,7 @@ void TestAnAdapterThatEndsAndExitsIsHeardToTheEnd() {
 void TestAnAdapterThatFailsToStartSaysWhy() {
   for (const char* const type : {"mock", "gdb"}) {
     DapManager manager;
-    manager.RegisterAdapter(type, platform::LocalProcessLauncher(), {"sh", "-c", "read -r header; exit 3"});
+    manager.RegisterAdapter(type, platform::SharedLocalProcessLauncher(), {"sh", "-c", "read -r header; exit 3"});
     CapturedSession captured;
     LaunchConfig config;
     config.type = type;
@@ -324,7 +324,7 @@ void TestDebugSessionLaunchHandshakeOrder() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("gdb", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "config_done"));
+  manager.RegisterAdapter("gdb", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "config_done"));
 
   CapturedSession captured;
   DebugSession::Callbacks callbacks = MakeCallbacks(captured);
@@ -394,7 +394,7 @@ void TestDebugSessionResolvesStackOnStopAndStepsResume() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -450,7 +450,7 @@ void TestDebugSessionDropsStaleStackResolvedAfterResume() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stale_stack"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "stale_stack"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -493,7 +493,7 @@ void TestDebugSessionRejectedResumeRestoresStoppedView() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "reject_resume"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "reject_resume"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -526,7 +526,7 @@ void TestDebugSessionPauseFromRunning() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "pause"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "pause"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -556,7 +556,7 @@ void TestDebugSessionPauseInterruptsAGdbStillStartingTheProgram() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(),
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(),
                           GdbFlavoredAdapterCommand(server_path, "gdb15_wedged"));
   CapturedSession captured;
   LaunchConfig config;
@@ -852,7 +852,7 @@ void TestDebugServiceStopAllDoesNotWaitOnAWedgedGdb() {
   microide::workspace::DebugService service;
   service.Configure(context, microide::workspace::DebugService::Operations{});
   DapManager& manager = service.CurrentDapManager();
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(),
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(),
                           GdbFlavoredAdapterCommand(server_path, "gdb15_wedged"));
   LaunchConfig config;
   config.name = "session";
@@ -889,7 +889,7 @@ void TestDebugSessionPausesAThreadAnnouncedByEvent() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(),
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(),
                           MockAdapterCommand(server_path, "pause_silent_threads"));
   CapturedSession captured;
   LaunchConfig config;
@@ -915,7 +915,7 @@ void TestDebugSessionForgetsAPauseTheProgramStoppedBefore() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(),
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(),
                           MockAdapterCommand(server_path, "pause_silent_threads"));
   CapturedSession captured;
   LaunchConfig config;
@@ -965,7 +965,7 @@ void TestDapManagerCountsTheRequestsStillInFlight() {
 
   DapManager manager;
   Expect(manager.PendingRequestCount() == 0, "no session has no request in flight");
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(),
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(),
                           MockAdapterCommand(server_path, "pause_silent_threads"));
   CapturedSession captured;
   LaunchConfig config;
@@ -1013,7 +1013,7 @@ void TestDapManagerWakesForAnAnswerLeftInItsMailbox() {
   };
   DapManager manager;
   manager.SetWakeChannel(kAdapterWake);
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "pause"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "pause"));
   CapturedSession captured;
   LaunchConfig config;
   config.type = "mock";
@@ -1060,7 +1060,7 @@ void TestTeardownEndsALaunchedDebuggeeAndSparesAnAttachedOne() {
   for (const std::string request : {"launch", "attach"}) {
     std::filesystem::remove(record);
     DapManager manager;
-    manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "pause"));
+    manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "pause"));
     CapturedSession captured;
     LaunchConfig config;
     config.type = "mock";
@@ -1087,7 +1087,7 @@ void TestAStopTheAdapterDoesNotAnswerEndsTheSession() {
   const auto server_path = temp_dir.path() / "adapter.py";
   WriteFile(server_path, std::string(MockAdapterSource()));
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(),
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(),
                           MockAdapterCommand(server_path, "silent_terminate"));
   CapturedSession captured;
   LaunchConfig config;
@@ -1117,7 +1117,7 @@ void TestDebugSessionReverseStepAndContinue() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "reverse"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "reverse"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -1154,7 +1154,7 @@ void TestDebugSessionReverseGatedOnCapability() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -1187,7 +1187,7 @@ void TestDebugSessionReverseEnabledByLateCapabilitiesEvent() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "reverse_late"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "reverse_late"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -1229,7 +1229,7 @@ void TestDebugSessionVariablesTreeAndSetVariable() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "variables"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "variables"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -1313,7 +1313,7 @@ void TestDebugSessionSetVariableGatedOnCapability() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -1341,7 +1341,7 @@ void TestDebugSessionEvaluateHover() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "evaluate"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "evaluate"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -1388,7 +1388,7 @@ void TestDebugSessionWatchEvaluate() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "evaluate"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "evaluate"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -1426,7 +1426,7 @@ void TestDebugSessionReplEvaluate() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "evaluate"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "evaluate"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -1486,7 +1486,7 @@ void TestDebugSessionHoverFallsBackToReplWithoutCapability() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -1939,7 +1939,7 @@ void TestGdbAdapterClampsValueFormatting() {
 
   {
     DapManager manager;
-    manager.RegisterAdapter("gdb-mock", platform::LocalProcessLauncher(), GdbFlavoredAdapterCommand(server_path, "no_config_done"));
+    manager.RegisterAdapter("gdb-mock", platform::SharedLocalProcessLauncher(), GdbFlavoredAdapterCommand(server_path, "no_config_done"));
     CapturedSession captured;
     LaunchConfig config;
     config.type = "gdb-mock";
@@ -1968,7 +1968,7 @@ void TestGdbAdapterClampsValueFormatting() {
 
   {
     DapManager manager;
-    manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "no_config_done"));
+    manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "no_config_done"));
     CapturedSession captured;
     LaunchConfig config;
     config.type = "mock";
@@ -2152,7 +2152,7 @@ void TestDebugSessionRestartViaRestartRequest() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "restart"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "restart"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -2180,7 +2180,7 @@ void TestDebugSessionRestartNoOpWithoutCapability() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -2206,7 +2206,7 @@ void TestDebugSessionThreadsCachedAndSwitch() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "threads"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "threads"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -2237,7 +2237,7 @@ void TestDebugSessionThreadEventRefreshesThreadList() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "thread_event"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "thread_event"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -2258,7 +2258,7 @@ void TestDebugSessionExceptionFiltersSentOnLaunchAndToggle() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "exception"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "exception"));
 
   CapturedSession captured;
   DebugSession::Callbacks callbacks = MakeCallbacks(captured);
@@ -2471,8 +2471,8 @@ void TestSummarizeCommandForErrorRedactsArgs() {
 
 void TestDebugManagerRetainAdaptersDropsStaleTypes() {
   DapManager manager;
-  manager.RegisterAdapter("a", platform::LocalProcessLauncher(), {"true"});
-  manager.RegisterAdapter("b", platform::LocalProcessLauncher(), {"true"});
+  manager.RegisterAdapter("a", platform::SharedLocalProcessLauncher(), {"true"});
+  manager.RegisterAdapter("b", platform::SharedLocalProcessLauncher(), {"true"});
   Expect(manager.HasAdapter("a") && manager.HasAdapter("b"), "both adapters should register");
   manager.RetainAdaptersIn({"b"});
   Expect(!manager.HasAdapter("a"), "stale adapter 'a' should be dropped on reconcile");
@@ -2481,7 +2481,7 @@ void TestDebugManagerRetainAdaptersDropsStaleTypes() {
 
 void TestDebugManagerAdapterDetailsCarryCommand() {
   DapManager manager;
-  manager.RegisterAdapter("gdb", platform::LocalProcessLauncher(), {"gdb", "--interpreter=dap"});
+  manager.RegisterAdapter("gdb", platform::SharedLocalProcessLauncher(), {"gdb", "--interpreter=dap"});
   const std::vector<DapManager::AdapterInfo> details = manager.AdapterDetails();
   Expect(details.size() == 1, "one adapter should be reported");
   Expect(details[0].type == "gdb", "adapter type should be carried");
@@ -2532,8 +2532,8 @@ void TestASessionThatFailsToStartLeavesTheActiveOneActive() {
   ScriptedProcessLauncher unreachable;
   unreachable.refuses_to_start = true;
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
-  manager.RegisterAdapter("broken", unreachable, {"adapter"});
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
+  manager.RegisterAdapter("broken", project::BorrowLauncher(unreachable), {"adapter"});
   LaunchConfig config;
   config.type = "mock";
   config.request = "launch";
@@ -2553,7 +2553,7 @@ void TestASecondStopEndsASessionWhoseProgramIgnoresTheFirst() {
   WriteFile(server_path, std::string(MockAdapterSource()));
   CapturedSession captured;
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(),
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(),
                           MockAdapterCommand(server_path, "silent_terminate"));
   LaunchConfig config;
   config.type = "mock";
@@ -2585,7 +2585,7 @@ void TestABreakpointChangeReachesEverySession() {
                                        consoles[id] += output.output;
                                      }});
   DapManager& manager = service.CurrentDapManager();
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "function"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "function"));
   LaunchConfig config;
   config.type = "mock";
   config.request = "launch";
@@ -2615,7 +2615,7 @@ void TestRestartRelaunchesTheActiveSessionsProgram() {
   microide::workspace::DebugService service;
   service.Configure(context, {});
   DapManager& manager = service.CurrentDapManager();
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
   LaunchConfig config;
   config.type = "mock";
   config.request = "launch";
@@ -2656,7 +2656,7 @@ void TestASessionThatEndsByItselfLeavesNoVerification() {
   microide::workspace::DebugService service;
   service.Configure(context, {});
   DapManager& manager = service.CurrentDapManager();
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "config_done"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "config_done"));
   LaunchConfig config;
   config.type = "mock";
   config.request = "launch";
@@ -2680,8 +2680,8 @@ void TestEachSessionAnswersForABreakpointOnItsOwn() {
   microide::workspace::DebugService service;
   service.Configure(context, {});
   DapManager& manager = service.CurrentDapManager();
-  manager.RegisterAdapter("runs_it", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
-  manager.RegisterAdapter("has_no_code", platform::LocalProcessLauncher(),
+  manager.RegisterAdapter("runs_it", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
+  manager.RegisterAdapter("has_no_code", platform::SharedLocalProcessLauncher(),
                           MockAdapterCommand(server_path, "no_code"));
   const auto start_and_stop = [&](const char* type) {
     LaunchConfig config;
@@ -2767,7 +2767,7 @@ void TestDebugManagerMultipleConcurrentSessions() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
 
   CapturedSession cap_a;
   CapturedSession cap_b;
@@ -2836,7 +2836,7 @@ void TestARestartByRelaunchWaitsForTheOldAdapterOffTheShellThread() {
   microide::workspace::DebugService service;
   service.Configure(context, microide::workspace::DebugService::Operations{});
   DapManager& manager = service.CurrentDapManager();
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
 
   LaunchConfig config;
   config.name = "x";
@@ -2874,7 +2874,7 @@ void TestAStopCancelsARestartThatHasNotRelaunchedYet() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "config_done"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "config_done"));
   CapturedSession captured;
   LaunchConfig config;
   config.name = "x";
@@ -2905,7 +2905,7 @@ void TestADestroyedManagerCallsNobodyBack() {
   CapturedSession cap;
   {
     DapManager manager;
-    manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
+    manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
     LaunchConfig config;
     config.type = "mock";
     config.request = "launch";
@@ -2928,7 +2928,7 @@ void TestDebugManagerStopAllSessions() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
 
   CapturedSession cap_a;
   CapturedSession cap_b;
@@ -2995,7 +2995,7 @@ void TestDebugServiceTwoPhaseStopReporting() {
                 cap.order_resolved = ++cap.tick;
               },
       });
-  service.CurrentDapManager().RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
+  service.CurrentDapManager().RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
 
   LaunchConfig config;
   config.name = "session";
@@ -3037,7 +3037,7 @@ void TestDebugServiceBackgroundStopDoesNotBroadcast() {
   service.Configure(context, microide::workspace::DebugService::Operations{
                                  .notify_stop_began = [&](const std::string&, int) { ++began; },
                                  .notify_stop_resolved = [&]() {}});
-  service.CurrentDapManager().RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
+  service.CurrentDapManager().RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "stop"));
 
   DapManager& manager = service.CurrentDapManager();
   LaunchConfig config;
@@ -3097,7 +3097,7 @@ void TestDebugConsoleOutlivesItsSessionUntilTheNext() {
                                        console += output.output;
                                      },
                                  .remove_debug_console = [&](int id) { removed.push_back(id); }});
-  service.CurrentDapManager().RegisterAdapter("mock", platform::LocalProcessLauncher(),
+  service.CurrentDapManager().RegisterAdapter("mock", platform::SharedLocalProcessLauncher(),
                                               MockAdapterCommand(server_path, "config_done"));
   LaunchConfig config;
   config.type = "mock";
@@ -3132,7 +3132,7 @@ void TestTwoProjectsNumberTheirDebugSessionsApart() {
   config.type = "mock";
   config.request = "launch";
   const auto start_session = [&]() {
-    service.CurrentDapManager().RegisterAdapter("mock", platform::LocalProcessLauncher(),
+    service.CurrentDapManager().RegisterAdapter("mock", platform::SharedLocalProcessLauncher(),
                                                 MockAdapterCommand(server_path, "config_done"));
     Expect(service.StartDebugging(config), "the session starts");
     return service.ActiveSessionId();
@@ -3211,7 +3211,7 @@ struct StubbedSession {
     client = stub.get();
     session = std::make_unique<DebugSession>(std::move(stub));
     session->SetCallbacks(MakeCallbacks(captured));
-    Expect(session->Start(platform::LocalProcessLauncher(), {"adapter"}, LaunchConfig{}, {}), "the session starts");
+    Expect(session->Start(platform::SharedLocalProcessLauncher(), {"adapter"}, LaunchConfig{}, {}), "the session starts");
   }
 
   void Event(const char* event, std::string_view body) {
@@ -3468,7 +3468,7 @@ void TestDebugSessionReconciledWhenAdapterDiesSilently() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "die"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "die"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -3513,7 +3513,7 @@ void TestDebugSessionFunctionBreakpointsSentOnLaunch() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "function"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "function"));
 
   editor::FunctionBreakpointStore fn_store;
   fn_store.Add("add");
@@ -3570,7 +3570,7 @@ void TestDebugSessionExceptionFilterConditionsSent() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "exception"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "exception"));
 
   CapturedSession captured;
   DebugSession::Callbacks callbacks = MakeCallbacks(captured);
@@ -3718,7 +3718,7 @@ void TestGdbRealFunctionBreakpointsE2E() {
   }
 
   DapManager manager;
-  manager.RegisterAdapter("gdb", platform::LocalProcessLauncher(), std::vector<std::string>{"gdb", "--interpreter=dap"});
+  manager.RegisterAdapter("gdb", platform::SharedLocalProcessLauncher(), std::vector<std::string>{"gdb", "--interpreter=dap"});
 
   editor::FunctionBreakpointStore fn_store;
   fn_store.Add("add");
@@ -3792,7 +3792,7 @@ void TestDebugServiceBreakpointVerificationStaysAtRequestedLine() {
 
   microide::workspace::DebugService service;
   service.Configure(context, microide::workspace::DebugService::Operations{});
-  service.CurrentDapManager().RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "relocate"));
+  service.CurrentDapManager().RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "relocate"));
 
   LaunchConfig config;
   config.name = "session";
@@ -3834,7 +3834,7 @@ void TestDebugSessionPartialContinueDoesNotResume() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "partial_continue"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "partial_continue"));
 
   CapturedSession captured;
   LaunchConfig config;
@@ -3862,7 +3862,7 @@ void TestDebugSessionStopWithoutThreadIdResolvesThread() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapManager manager;
-  manager.RegisterAdapter("mock", platform::LocalProcessLauncher(), MockAdapterCommand(server_path, "stop_no_thread"));
+  manager.RegisterAdapter("mock", platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, "stop_no_thread"));
 
   CapturedSession captured;
   LaunchConfig config;

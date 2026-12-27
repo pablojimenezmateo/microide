@@ -220,7 +220,8 @@ void WorkspaceShell::ClearDiagnosticsForPath(const std::filesystem::path& path) 
 
 void WorkspaceShell::ApplyExternalFileChange(const std::filesystem::path& normalized_path,
                                              std::set<std::filesystem::path>& dirty_external_paths,
-                                             std::set<std::filesystem::path>& refresh_compare_paths) {
+                                             std::set<std::filesystem::path>& refresh_compare_paths,
+                                             editor::TextViewport* loaded) {
   EditorTabService& editor_tabs = MakeEditorTabService();
   InvalidateEditorBlamePath(normalized_path);
   InvalidateMergeTabsForPath(normalized_path);
@@ -234,7 +235,7 @@ void WorkspaceShell::ApplyExternalFileChange(const std::filesystem::path& normal
   }
   std::vector<std::filesystem::path> reloaded_paths;
   if (editor_tabs.ReloadCleanEditorTabsForPath(normalized_path, EditorReloadEchoGuard::AlreadyResolved,
-                                               &reloaded_paths)) {
+                                               &reloaded_paths, loaded)) {
     if (!under_edits && !reloaded_paths.empty()) {
       status_bar_model_service_.PostMessage(ReloadedFromDiskMessage(reloaded_paths), StatusTone::Default,
                                             SDL_GetTicks());
@@ -283,9 +284,14 @@ void WorkspaceShell::ApplyExternalChangeConfirm(const std::filesystem::path& nor
       MakeEditorTabService().ExternalChangeIsOwnEcho(normalized_path, *digest, read_signature)) {
     return;
   }
+  ApplyExternalFileChangeNow(normalized_path);
+}
+
+void WorkspaceShell::ApplyExternalFileChangeNow(const std::filesystem::path& normalized_path,
+                                                editor::TextViewport* loaded) {
   std::set<std::filesystem::path> dirty_external_paths;
   std::set<std::filesystem::path> refresh_compare_paths;
-  ApplyExternalFileChange(normalized_path, dirty_external_paths, refresh_compare_paths);
+  ApplyExternalFileChange(normalized_path, dirty_external_paths, refresh_compare_paths, loaded);
   for (const std::filesystem::path& path : refresh_compare_paths) {
     MarkCompareTabsStaleForPath(path);
   }

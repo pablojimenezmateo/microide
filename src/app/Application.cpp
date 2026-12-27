@@ -674,6 +674,9 @@ workspace::WorkspaceShell::EventResult Application::HandleEvent(const SDL_Event&
                     : "microide render: device reset (the renderer recreated its device; repainting)");
       scene_texture_.Destroy();
       redraw_verifier_.Destroy();
+      if (event.type == SDL_EVENT_RENDER_DEVICE_RESET) {
+        workspace_shell_.DropRenderDeviceTextures();
+      }
       presentation_state_dirty_ = true;
       return HandledWithFullRedraw();
     case SDL_EVENT_RENDER_DEVICE_LOST:

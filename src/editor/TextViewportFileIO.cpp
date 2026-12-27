@@ -394,6 +394,7 @@ bool TextViewport::ApplyWrittenSave(const PreparedSave& prepared, WrittenSave wr
     const ViewState pre_normalize_view = CaptureViewState();
     ReplaceLines(0, document_->lines.size(), std::move(*written.normalized), true);
     RestoreViewState(pre_normalize_view);
+    ScrollToPlace(pre_normalize_view.top);
     ClampCaretSetToDocument();
     PruneCoincidentSecondaryCarets();
     ClampScrollState();
@@ -471,16 +472,10 @@ bool TextViewport::HoldsSameFileContentAs(const TextViewport& other) const {
   if (mine.line_ending != theirs.line_ending ||
       mine.mixed_line_endings != theirs.mixed_line_endings || mine.utf8_bom != theirs.utf8_bom ||
       !(mine.encoding == theirs.encoding ||
-        (utf8_family(mine.encoding) && utf8_family(theirs.encoding))) ||
-      mine.lines.size() != theirs.lines.size()) {
+        (utf8_family(mine.encoding) && utf8_family(theirs.encoding)))) {
     return false;
   }
-  for (std::size_t line = 0; line < mine.lines.size(); ++line) {
-    if (mine.lines.LineView(line) != theirs.lines.LineView(line)) {
-      return false;
-    }
-  }
-  return true;
+  return mine.lines.SameTextAs(theirs.lines);
 }
 
 void TextViewport::AdoptDiskBaselineOf(const TextViewport& other) {

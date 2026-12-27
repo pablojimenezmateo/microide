@@ -166,7 +166,7 @@
                                                      std::string_view text,
                                                      float max_width,
                                                      std::size_t max_lines) {
-    return shell.WrapEditorHoverPopupText(text, max_width, max_lines);
+    return WrapEditorHoverPopupText(shell.text_renderer_, text, max_width, max_lines);
   }
   static const LiveDockState& LiveDock(const WorkspaceShell& shell) { return shell.context_.live_dock; }
   static bool LiveDockExpanded(const WorkspaceShell& shell) { return LiveDockService::Expanded(shell.context_); }

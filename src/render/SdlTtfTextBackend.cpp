@@ -497,6 +497,10 @@ void SdlTtfTextBackend::DrawPiece(StringTextureCache& cache, float x, float y, S
 void SdlTtfTextBackend::ClearGlyphAtlases() {
   ascii_atlas_.reset();
   cluster_atlas_.reset();
+  DropTextures();
+}
+
+void SdlTtfTextBackend::DropTextures() {
   if (atlas_texture_ != nullptr) {
     SDL_DestroyTexture(atlas_texture_);
     atlas_texture_ = nullptr;

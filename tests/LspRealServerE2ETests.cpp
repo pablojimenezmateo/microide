@@ -2,6 +2,7 @@
 #include "parity/LoopbackLocality.h"
 #include "project/remote/RemoteProcessLauncher.h"
 
+#include "project/ProjectLocality.h"
 #include "util/JsonValue.h"
 #include "workspace/FileUri.h"
 #include "workspace/lsp/WorkspaceLspClient.h"
@@ -81,7 +82,7 @@ void TestLspRealServerClangdDrivesFullFeatureSet() {
 
   LspClient client;
   const bool started =
-      client.Start(platform::LocalProcessLauncher(), {clangd, "--log=error", "--background-index=false"}, root_uri, "cpp",
+      client.Start(platform::SharedLocalProcessLauncher(), {clangd, "--log=error", "--background-index=false"}, root_uri, "cpp",
                    root.string());
   Expect(started, "clangd should start");
 
@@ -171,7 +172,7 @@ ClangdDefinitionResult RunClangdDefinition(const std::string& clangd,
                                            const std::string& main_text) {
   ClangdDefinitionResult result;
   LspClient client;
-  if (!client.Start(launcher, {clangd, "--log=error", "--background-index=false"},
+  if (!client.Start(project::BorrowLauncher(launcher), {clangd, "--log=error", "--background-index=false"},
                     workspace::FileUriForPath(root), "cpp", root.string())) {
     return result;
   }

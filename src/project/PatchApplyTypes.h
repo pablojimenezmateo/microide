@@ -12,7 +12,6 @@
 #include "compare/CompareReviewTypes.h"
 #include "compare/CompareSemanticMetadata.h"
 #include "project/GitRepositoryState.h"
-#include "project/ProjectLocality.h"
 
 namespace microide::project {
 
@@ -68,7 +67,7 @@ struct PatchApplyRequest {
   PatchOperationKind operation = PatchOperationKind::StageHunk;
   PatchApplyTarget target{};
   compare::CompareModel model{};
-  std::shared_ptr<const platform::ProcessLauncher> launcher = BorrowLauncher(platform::LocalProcessLauncher());
+  std::shared_ptr<const platform::ProcessLauncher> launcher = platform::SharedLocalProcessLauncher();
 };
 
 struct PatchApplyPreview {

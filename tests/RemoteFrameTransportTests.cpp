@@ -18,6 +18,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -525,6 +526,39 @@ void TestFlushWaitsForQueuedFrames() {
   ::close(pair.b);
 }
 
+long TimesThisThreadSlept() {
+  rusage usage{};
+  Expect(::getrusage(RUSAGE_THREAD, &usage) == 0, "this thread's usage");
+  return usage.ru_nvcsw;
+}
+
+void TestAFlushSleepsWhileThePeerReadsNothing() {
+  SocketPair pair;
+  Inbox inbox;
+  RemoteFrameTransport transport;
+  Expect(transport.Start(pair.a, pair.a, inbox.Callbacks()), "start");
+  Expect(transport.Send(FrameType::ProcStdout, Lane::Interactive, 1, std::string(4 * 1024 * 1024, 'f')), "queued");
+  const long before = TimesThisThreadSlept();
+  Expect(!transport.Flush(std::chrono::milliseconds(100), std::chrono::seconds(10)), "nobody reads, so it gives up");
+  const long slept = TimesThisThreadSlept() - before;
+  Expect(slept < 20, "it wakes for bytes written and for its deadline, not to look again: " + std::to_string(slept));
+  transport.Stop();
+  ::close(pair.b);
+}
+
+void TestAFlushEndsWhenTheLinkCloses() {
+  SocketPair pair;
+  Inbox inbox;
+  RemoteFrameTransport transport;
+  Expect(transport.Start(pair.a, pair.a, inbox.Callbacks()), "start");
+  Expect(transport.Send(FrameType::ProcStdout, Lane::Interactive, 1, std::string(4 * 1024 * 1024, 'f')), "queued");
+  std::jthread closer([&] { transport.Fail("ended"); });
+  Expect(!transport.Flush(std::chrono::hours(1), std::chrono::hours(1)), "a closed link has nothing to wait for");
+  closer.join();
+  transport.Stop();
+  ::close(pair.b);
+}
+
 void TestAPeerThatOnlyWritesIsOwedOneAck() {
   SocketPair pair;
   Inbox inbox;
@@ -618,6 +652,9 @@ void RegisterRemoteFrameTransportTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteFrameTransport/WhatAPeerSentBeforeItLeftIsHeard", TestWhatAPeerSentBeforeItLeftIsHeard);
   AddTest(tests, "RemoteFrameTransport/WedgedPeerIsTornDown", TestWedgedPeerIsTornDown);
   AddTest(tests, "RemoteFrameTransport/FlushWaitsForQueuedFrames", TestFlushWaitsForQueuedFrames);
+  AddTest(tests, "RemoteFrameTransport/AFlushSleepsWhileThePeerReadsNothing",
+          TestAFlushSleepsWhileThePeerReadsNothing);
+  AddTest(tests, "RemoteFrameTransport/AFlushEndsWhenTheLinkCloses", TestAFlushEndsWhenTheLinkCloses);
   AddTest(tests, "RemoteFrameTransport/APeerThatOnlyWritesIsOwedOneAck", TestAPeerThatOnlyWritesIsOwedOneAck);
   AddTest(tests, "RemoteFrameTransport/AFlushWaitsForASlowReaderUpToItsLimit",
           TestAFlushWaitsForASlowReaderUpToItsLimit);

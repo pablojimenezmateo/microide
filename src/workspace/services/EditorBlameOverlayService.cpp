@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "project/GitCommandUtil.h"
+#include "project/ProjectLocality.h"
 
 namespace microide::workspace {
 namespace {

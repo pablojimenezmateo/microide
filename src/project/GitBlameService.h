@@ -9,7 +9,6 @@
 #include <vector>
 
 #include "platform/ProcessLauncher.h"
-#include "project/ProjectLocality.h"
 #include "util/Waker.h"
 
 namespace microide::tests {
@@ -31,7 +30,7 @@ struct GitBlameAttribution {
 std::vector<GitBlameAttribution> ParseGitBlameIncrementalOutput(std::string_view output);
 
 struct GitBlameRequest {
-  std::shared_ptr<const platform::ProcessLauncher> launcher = BorrowLauncher(platform::LocalProcessLauncher());
+  std::shared_ptr<const platform::ProcessLauncher> launcher = platform::SharedLocalProcessLauncher();
   std::filesystem::path root;
   std::filesystem::path absolute_path;
   std::size_t visible_start_line = 0;

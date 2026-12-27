@@ -275,6 +275,7 @@ void WorkspaceShell::ResetProjectScopedState(bool show_welcome) {
   git_metadata_tracker_.Reset();
   last_applied_project_change_generation_ = 0;
   pending_external_change_confirms_.clear();
+  pending_large_reloads_.clear();
   file_io_.reads.CancelAll();
   file_io_.compare_builds.CancelAll();
   file_io_.writes.Flush();

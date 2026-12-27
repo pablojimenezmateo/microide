@@ -131,13 +131,29 @@ void TextViewport::KeepViewAfterRewrap(const std::optional<ScrolledView>& before
   }
 }
 
+TextViewport::RowPlace TextViewport::PlaceOfRow(std::size_t visual_row) const {
+  const WrappedRowLayout row = WrappedRowAt(visual_row);
+  return RowPlace{.line = row.line_index, .visual_start = row.visual_start};
+}
+
+TextViewport::RowPlace TextViewport::TopPlaceForHistory() const {
+  if (const std::optional<RowPlace> top = TopRowPlace()) {
+    return *top;
+  }
+  EnsureWrappedRowLayouts();
+  return PlaceOfRow(scroll_line_);
+}
+
+void TextViewport::ScrollToPlace(const RowPlace& place) {
+  scroll_line_ = VisualRowAtPlace(place);
+}
+
 std::optional<TextViewport::RowPlace> TextViewport::TopRowPlace() const {
   const std::uint64_t held = layout_cache_.wrapped_rows_content_revision();
   if (held == 0) {
     return std::nullopt;
   }
-  const WrappedRowLayout top = WrappedRowAt(scroll_line_);
-  RowPlace place{.line = top.line_index, .visual_start = top.visual_start};
+  RowPlace place = PlaceOfRow(scroll_line_);
   if (held == document_->content_revision) {
     return place;
   }
@@ -175,7 +191,7 @@ void TextViewport::SetRowInsets(std::shared_ptr<const RowInsets> insets) {
   if (!top.has_value()) {
     return;
   }
-  scroll_line_ = VisualRowAtPlace(*top);
+  ScrollToPlace(*top);
   ClampScrollState();
   if (caret_was_visible && !CaretRowInView()) {
     EnsureCursorVisible();

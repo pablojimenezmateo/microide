@@ -575,7 +575,7 @@ TextViewport::ViewState TextViewport::CaptureViewStateImpl(bool with_secondary_c
       .cursor_line = cursor_line_,
       .cursor_column = cursor_column_,
       .preferred_column = preferred_column_,
-      .scroll_line = scroll_line_,
+      .top = TopPlaceForHistory(),
       .horizontal_scroll = horizontal_scroll_,
       .selection_anchor = selection_anchor_,
       .secondary_carets = {},
@@ -605,7 +605,6 @@ void TextViewport::RestoreViewState(const ViewState& state) {
   cursor_line_ = state.cursor_line;
   cursor_column_ = state.cursor_column;
   preferred_column_ = state.preferred_column;
-  scroll_line_ = state.scroll_line;
   horizontal_scroll_ = state.horizontal_scroll;
   selection_anchor_ = state.selection_anchor;
   secondary_carets_ = state.secondary_carets;
@@ -652,6 +651,7 @@ void TextViewport::ApplyHistoryEntry(const HistoryEntry& entry, bool forward) {
     SettleDeferredLineWidth();
   }
 
+  const ViewState& state = forward ? entry.after_state : entry.before_state;
   if (entry.is_multi_range()) {
     {
       util::PerformanceTrace::Scope scope("TextViewport::ApplyHistoryEntry::ApplyEntryToBuffer");
@@ -673,7 +673,8 @@ void TextViewport::ApplyHistoryEntry(const HistoryEntry& entry, bool forward) {
         document_->lines.PushBackLine("");
       }
     }
-    RestoreViewState(forward ? entry.after_state : entry.before_state);
+    RestoreViewState(state);
+    ScrollToPlace(state.top);
     SettleCaretAfterEdit();
     return;
   }
@@ -694,7 +695,7 @@ void TextViewport::ApplyHistoryEntry(const HistoryEntry& entry, bool forward) {
     TraceBufferIo(forward ? "redo-eol" : "undo-eol");
   }
 
-  RestoreViewState(forward ? entry.after_state : entry.before_state);
+  RestoreViewState(state);
   if (entry.is_inline) {
     UpgradeEncodingForInsertedText(forward ? entry.inserted_text : entry.removed_text);
   } else {
@@ -714,6 +715,7 @@ void TextViewport::ApplyHistoryEntry(const HistoryEntry& entry, bool forward) {
   UpdateWrappedRowsAfterEdit(start_line, removed_count, inserted_count,
                              entry.is_inline ? entry.start_column
                                              : TextLayoutCache::kNoEditColumn);
+  ScrollToPlace(state.top);
   SettleCaretAfterEdit();
 }
 

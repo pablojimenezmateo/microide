@@ -3,8 +3,10 @@
 #include "project/GitMetadataSource.h"
 
 #include "ScriptedProcessLauncher.h"
+#include "parity/LoopbackLocality.h"
 
 #include "platform/ProcessLauncher.h"
+#include "project/ProjectLocality.h"
 #include "project/CommitWorkflowChecks.h"
 #include "project/GitBlameService.h"
 #include "project/GitBranchOperations.h"
@@ -416,7 +418,7 @@ void TestLanguageServerStartsThroughTheProjectsLauncher() {
   ScriptedProcessLauncher launcher;
   {
     workspace::LspManager manager;
-    manager.RegisterServer({"scripted"}, launcher, {"true"}, "file:///tmp", {},
+    manager.RegisterServer({"scripted"}, project::BorrowLauncher(launcher), {"true"}, "file:///tmp", {},
                            true);
   }
   Expect(!launcher.resolved_argvs.empty() && launcher.resolved_argvs.front().front() == "true",
@@ -427,18 +429,34 @@ void TestLanguageServerStartsThroughTheProjectsLauncher() {
   ScriptedProcessLauncher second;
   {
     workspace::LspManager manager;
-    manager.RegisterServer({"scripted"}, first, {"true"}, "file:///tmp", {}, true);
-    manager.RegisterServer({"scripted"}, second, {"true"}, "file:///tmp", {}, true);
+    manager.RegisterServer({"scripted"}, project::BorrowLauncher(first), {"true"}, "file:///tmp", {}, true);
+    manager.RegisterServer({"scripted"}, project::BorrowLauncher(second), {"true"}, "file:///tmp", {}, true);
   }
   Expect(!second.resolved_argvs.empty(),
          "a re-registration that changes only the launcher restarts the server on it");
+}
+
+void TestARetiredLanguageServerKeepsTheLauncherOfItsClosedProject() {
+  auto launcher = std::make_shared<parity::LoopbackProcessLauncher>(parity::LoopbackPathMap("/m/project", "/h/project"));
+  const std::weak_ptr<const platform::ProcessLauncher> watched = launcher;
+  std::vector<std::unique_ptr<workspace::LspClient>> retired;
+  {
+    workspace::LspManager manager;
+    manager.RegisterServer({"qa"}, std::move(launcher), {"/bin/cat"}, "file:///m/project", {}, true);
+    retired = manager.BeginShutdownAllAndTakeClients();
+  }
+  Expect(retired.size() == 1, "the closed project's server is still ending");
+  Expect(!watched.expired(), "and maps the paths of what it still says through the project's launcher");
+  retired.front()->Shutdown();
+  retired.clear();
+  Expect(watched.expired(), "which goes when the server has ended");
 }
 
 void TestDebugAdapterStartsThroughTheProjectsLauncher() {
   ScriptedProcessLauncher launcher;
   {
     workspace::DapManager manager;
-    manager.RegisterAdapter("scripted", launcher, {"true"});
+    manager.RegisterAdapter("scripted", project::BorrowLauncher(launcher), {"true"});
     workspace::LaunchConfig config;
     config.type = "scripted";
     config.request = "launch";
@@ -481,6 +499,8 @@ void RegisterProcessLauncherTests(std::vector<TestCase>& tests) {
           TestBlameRunsThroughTheRequestsLauncher);
   AddTest(tests, "ProcessLauncher/LanguageServerStartsThroughTheProjectsLauncher",
           TestLanguageServerStartsThroughTheProjectsLauncher);
+  AddTest(tests, "ProcessLauncher/ARetiredLanguageServerKeepsTheLauncherOfItsClosedProject",
+          TestARetiredLanguageServerKeepsTheLauncherOfItsClosedProject);
   AddTest(tests, "ProcessLauncher/DebugAdapterStartsThroughTheProjectsLauncher",
           TestDebugAdapterStartsThroughTheProjectsLauncher);
 }

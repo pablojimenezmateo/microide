@@ -120,7 +120,7 @@ void TestWorkspaceDapClientInitializeHandshakeReportsCapabilities() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapClient client;
-  const bool started = client.Start(platform::LocalProcessLauncher(), MockAdapterCommand(server_path, marker_path), "mock");
+  const bool started = client.Start(platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, marker_path), "mock");
   Expect(started, "mock adapter should start");
   Expect(WaitForInitialized(client), "client should complete the initialize handshake");
 
@@ -138,7 +138,7 @@ void TestWorkspaceDapClientCorrelatesResponsesBySeq() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapClient client;
-  Expect(client.Start(platform::LocalProcessLauncher(), MockAdapterCommand(server_path, marker_path), "mock"),
+  Expect(client.Start(platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, marker_path), "mock"),
          "mock adapter should start");
   Expect(WaitForInitialized(client), "client should initialize");
 
@@ -179,7 +179,7 @@ void TestWorkspaceDapClientDispatchesEventsOnMainThread() {
       stopped_reason = codec::ParseStoppedEvent(body).reason;
     }
   });
-  Expect(client.Start(platform::LocalProcessLauncher(), MockAdapterCommand(server_path, marker_path), "mock"),
+  Expect(client.Start(platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, marker_path), "mock"),
          "mock adapter should start");
   Expect(WaitForInitialized(client), "client should initialize");
 
@@ -201,7 +201,7 @@ void TestWorkspaceDapClientReportsAdapterThatExitsBeforeInitialize() {
   WriteFile(server_path, std::string("import sys\nsys.exit(3)\n"));
 
   DapClient client;
-  Expect(client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string()}, "mock"),
+  Expect(client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string()}, "mock"),
          "client should launch the adapter process");
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
   while (std::chrono::steady_clock::now() < deadline) {
@@ -257,7 +257,7 @@ while sys.stdin.buffer.readline():
 )py"));
 
   DapClient client;
-  Expect(client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string()}, "mock"),
+  Expect(client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string()}, "mock"),
          "client should launch the flooding adapter");
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
   while (std::chrono::steady_clock::now() < deadline) {
@@ -280,7 +280,7 @@ void TestWorkspaceDapClientShutdownSendsDisconnect() {
   WriteFile(server_path, std::string(MockAdapterSource()));
 
   DapClient client;
-  Expect(client.Start(platform::LocalProcessLauncher(), MockAdapterCommand(server_path, marker_path), "mock"),
+  Expect(client.Start(platform::SharedLocalProcessLauncher(), MockAdapterCommand(server_path, marker_path), "mock"),
          "mock adapter should start");
   Expect(WaitForInitialized(client), "client should initialize");
   client.Shutdown();
@@ -348,7 +348,7 @@ time.sleep(0.3)
 )py"));
 
   DapClient client;
-  Expect(client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string()}, "mock"),
+  Expect(client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string()}, "mock"),
          "stall adapter should start");
 
   std::atomic<bool> responded{false};
@@ -424,7 +424,7 @@ while True:
 )py"));
 
   DapClient client;
-  Expect(client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string()}, "mock"),
+  Expect(client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string()}, "mock"),
          "flood adapter should start");
   Expect(WaitForInitialized(client, 10000),
          "a burst of pre-initialize events must not exhaust the init budget and kill "
@@ -495,7 +495,7 @@ while True:
       caps_when_initialized = client.Capabilities().supports_configuration_done_request;
     }
   });
-  Expect(client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string()}, "mock"),
+  Expect(client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string()}, "mock"),
          "reorder adapter should start");
   Expect(WaitForInitialized(client, 10000),
          "client should initialize despite the reordered messages");
@@ -625,7 +625,7 @@ while True:
         order.push_back(body["n"].AsInt());
       }
     });
-    Expect(client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string(), std::to_string(seed)},
+    Expect(client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string(), std::to_string(seed)},
                         "mock"),
            "the scripted adapter starts");
     Expect(WaitForInitialized(client, 5000), "the adapter initializes");

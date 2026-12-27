@@ -47,6 +47,7 @@ class TextRendererBackend {
     (void) scale_x;
     (void) scale_y;
   }
+  virtual void DropTextures() {}
   virtual void SetFontPointSize(float points) { (void) points; }
   virtual bool SetFontFamily(std::string_view family) {
     (void) family;

@@ -137,8 +137,8 @@ class RemoteServer {
   void NoteWrittenPath(ServedTree& tree, std::uint64_t connection_id, std::string path);
   std::shared_ptr<ServedTree> TreeOf(const Connection& connection);
   bool RequestLive(std::uint64_t connection_id, std::uint64_t request_id);
-  bool AwaitSendRoom(std::uint64_t connection_id, std::uint64_t request_id,
-                     const std::atomic<bool>& closing);
+  bool AwaitSendRoom(std::uint64_t connection_id, std::uint64_t request_id);
+  std::shared_ptr<Connection> OpenConnectionLocked(std::uint64_t connection_id) const;
   void WithPeer(std::uint64_t connection_id, const std::function<void(remote::RemotePeer&)>& use);
   void InstallHandlers(Connection& connection);
   void HandleHello(Connection& connection, std::uint64_t id, const util::JsonValue& params);
@@ -164,7 +164,7 @@ class RemoteServer {
 
   std::mutex mutex_;
   std::uint64_t next_connection_id_ = 1;
-  std::vector<std::unique_ptr<Connection>> connections_;
+  std::vector<std::shared_ptr<Connection>> connections_;
   std::map<std::string, Workspace> workspaces_;
   std::chrono::steady_clock::time_point idle_since_ = std::chrono::steady_clock::now();
   std::atomic<bool> served_any_{false};

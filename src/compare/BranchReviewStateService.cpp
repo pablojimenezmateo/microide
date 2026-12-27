@@ -384,7 +384,7 @@ void BranchReviewStateService::MarkHunkReviewed(const BranchReviewTargetIdentity
       .identity = normalized,
       .reviewed_at_unix_ms = NowUnixMs(),
   });
-  PruneTarget(*target_state);
+  PruneTarget(*target_state, &normalized.path);
 }
 
 void BranchReviewStateService::UnmarkHunk(const BranchReviewTargetIdentity& target,

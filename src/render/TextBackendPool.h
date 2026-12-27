@@ -33,8 +33,9 @@ class TextBackendPool {
   TextBackendPool& operator=(const TextBackendPool&) = delete;
 
   void Bind(SDL_Renderer* renderer, float scale_x, float scale_y);
+  void DropTextures();
   bool bound() const { return bound_; }
-  std::uint64_t ScaleEpoch() const { return scale_epoch_; }
+  std::uint64_t TextureEpoch() const { return texture_epoch_; }
 
   bool Acquire(const FontRequest& font, std::shared_ptr<TextRendererBackend>& held);
 
@@ -54,7 +55,7 @@ class TextBackendPool {
   SDL_Renderer* renderer_ = nullptr;
   float scale_x_ = 1.0f;
   float scale_y_ = 1.0f;
-  std::uint64_t scale_epoch_ = 0;
+  std::uint64_t texture_epoch_ = 0;
   bool bound_ = false;
 };
 

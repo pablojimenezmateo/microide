@@ -183,20 +183,21 @@ void RemoteServer::AbandonEdits(std::uint64_t client, std::uint64_t handle) {
 
 void RemoteServer::WithPeer(std::uint64_t connection_id,
                             const std::function<void(remote::RemotePeer&)>& use) {
-  if (connection_id == 0) {
-    return;
-  }
   std::lock_guard lock(mutex_);
-  for (const auto& connection : connections_) {
-    if (connection->id == connection_id && !connection->closed) {
-      use(connection->peer);
-      return;
-    }
+  if (const std::shared_ptr<Connection> connection = OpenConnectionLocked(connection_id)) {
+    use(connection->peer);
   }
 }
 
+std::shared_ptr<RemoteServer::Connection> RemoteServer::OpenConnectionLocked(std::uint64_t connection_id) const {
+  const auto found = std::ranges::find_if(connections_, [&](const auto& connection) {
+    return connection->id == connection_id && !connection->closed;
+  });
+  return found == connections_.end() ? nullptr : *found;
+}
+
 RemoteServer::~RemoteServer() {
-  std::vector<std::unique_ptr<Connection>> connections;
+  std::vector<std::shared_ptr<Connection>> connections;
   {
     std::lock_guard lock(mutex_);
     connections.swap(connections_);
@@ -226,7 +227,7 @@ void RemoteServer::RequestShutdown() {
 }
 
 RemoteServer::Connection& RemoteServer::Accept(int read_fd, int write_fd) {
-  auto connection = std::make_unique<Connection>();
+  auto connection = std::make_shared<Connection>();
   Connection& ref = *connection;
   {
     std::lock_guard lock(mutex_);
@@ -1071,7 +1072,7 @@ void RemoteServer::DropPortSubscriber(std::uint64_t connection_id) {
 }
 
 bool RemoteServer::ReapClosed() {
-  std::vector<std::unique_ptr<Connection>> dead;
+  std::vector<std::shared_ptr<Connection>> dead;
   bool open = false;
   {
     std::lock_guard lock(mutex_);

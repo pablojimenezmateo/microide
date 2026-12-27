@@ -260,7 +260,7 @@ void SurfaceTextureCache::EvictToBudget() {
   }
 }
 
-void SurfaceTextureCache::Clear() {
+void SurfaceTextureCache::DropTextures() {
   for (auto& [hash, entry] : entries_) {
     if (entry.texture != nullptr) {
       SDL_DestroyTexture(entry.texture);
@@ -272,11 +272,15 @@ void SurfaceTextureCache::Clear() {
   entries_.clear();
   lru_.clear();
   lru_pos_.clear();
+  vram_bytes_ = 0;
+}
+
+void SurfaceTextureCache::Clear() {
+  DropTextures();
   in_flight_or_failed_.clear();
   texture_create_failures_.clear();
   failed_hash_order_.clear();
   awaiting_upload_sizes_.clear();
-  vram_bytes_ = 0;
 }
 
 }

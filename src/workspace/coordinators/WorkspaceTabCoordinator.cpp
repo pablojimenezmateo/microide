@@ -320,6 +320,10 @@ bool TabCoordinator::ShouldOpenOffThread(const std::filesystem::path& normalized
   if (FindOpenEditorViewOfPath(normalized_path) != nullptr) {
     return false;
   }
+  return IsReadOffThread(normalized_path);
+}
+
+bool TabCoordinator::IsReadOffThread(const std::filesystem::path& normalized_path) {
   std::error_code error;
   const std::uintmax_t size = std::filesystem::file_size(normalized_path, error);
   return !error && size >= kAsyncOpenThresholdBytes;

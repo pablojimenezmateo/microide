@@ -31,6 +31,11 @@ class TextBuffer {
 
   std::size_t LineCount() const noexcept { return tree_.LineCount(); }
   std::size_t ByteSize() const noexcept { return tree_.ByteSize(); }
+  bool SameTextAs(const TextBuffer& other) const { return tree_.SameTextAs(other.tree_); }
+  std::size_t CommonPrefixLines(const TextBuffer& other) const { return tree_.CommonPrefixLines(other.tree_); }
+  std::size_t CommonSuffixLines(const TextBuffer& other, std::size_t max_lines) const {
+    return tree_.CommonSuffixLines(other.tree_, max_lines);
+  }
   std::size_t size() const noexcept { return tree_.LineCount(); }
   bool empty() const noexcept { return tree_.Empty(); }
 

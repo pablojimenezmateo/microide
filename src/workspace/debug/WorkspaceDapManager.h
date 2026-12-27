@@ -42,7 +42,7 @@ class DapManager {
 
   void SetWakeChannel(Uint32 event_type);
 
-  void RegisterAdapter(const std::string& type, const platform::ProcessLauncher& launcher,
+  void RegisterAdapter(const std::string& type, std::shared_ptr<const platform::ProcessLauncher> launcher,
                        const std::vector<std::string>& command,
                        const platform::SubprocessSandbox& sandbox = {});
   void RetainAdaptersIn(const std::unordered_set<std::string>& types);
@@ -98,7 +98,7 @@ class DapManager {
 
  private:
   struct AdapterEntry {
-    const platform::ProcessLauncher* launcher = &platform::LocalProcessLauncher();
+    std::shared_ptr<const platform::ProcessLauncher> launcher = platform::SharedLocalProcessLauncher();
     std::vector<std::string> command;
     platform::SubprocessSandbox sandbox;
   };

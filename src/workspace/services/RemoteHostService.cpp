@@ -70,11 +70,6 @@ std::size_t SettingSize(const std::optional<std::string>& value) {
 
 constexpr std::string_view kSignInTerminalLabelPrefix = "ssh \xc2\xb7 ";
 
-std::shared_ptr<const platform::ProcessLauncher> LocalLauncher() {
-  return std::shared_ptr<const platform::ProcessLauncher>(&platform::LocalProcessLauncher(),
-                                                          [](const platform::ProcessLauncher*) {});
-}
-
 }
 
 RemoteHostService::RemoteHostService(Operations operations) : operations_(std::move(operations)) {
@@ -1532,7 +1527,7 @@ bool RemoteHostService::ResolveMerged(const std::filesystem::path& path) {
 }
 
 bool RemoteHostService::OpenLocalTerminal() {
-  return operations_.open_terminal && operations_.open_terminal(LocalLauncher(), "local \xc2\xb7 ", {}, TerminalReuse::OpenNew);
+  return operations_.open_terminal && operations_.open_terminal(platform::SharedLocalProcessLauncher(), "local \xc2\xb7 ", {}, TerminalReuse::OpenNew);
 }
 
 void RemoteHostService::ProjectClosed(const std::filesystem::path& root) {
@@ -1561,7 +1556,7 @@ void RemoteHostService::ProjectClosed(const std::filesystem::path& root) {
 
 bool RemoteHostService::ShowSignInTerminalFor(const remote::RemoteHostSession& session) {
   return operations_.open_terminal &&
-         operations_.open_terminal(LocalLauncher(), std::string(kSignInTerminalLabelPrefix), session.SshCommandText(),
+         operations_.open_terminal(platform::SharedLocalProcessLauncher(), std::string(kSignInTerminalLabelPrefix), session.SshCommandText(),
                                    TerminalReuse::FocusRunning);
 }
 

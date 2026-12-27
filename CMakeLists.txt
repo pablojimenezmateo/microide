@@ -830,6 +830,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/render/WorkspaceShellRenderChrome.cpp
   src/workspace/render/WorkspaceShellRenderStatusBar.cpp
   src/workspace/render/NotificationToastPaint.cpp
+  src/workspace/render/EditorHoverCardLayout.cpp
   src/workspace/render/HoverCardPaint.cpp
   src/workspace/render/WorkspaceShellRenderSettingsOverlay.cpp
   src/workspace/render/WorkspaceShellRenderTextInput.cpp

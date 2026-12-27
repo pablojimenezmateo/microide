@@ -158,7 +158,7 @@ struct PythonProject {
     WriteFile(first, "first = 1\n");
     WriteFile(second, "second = 2\n");
     Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false), "the project opens");
-    Manager().RegisterServer({"python"}, platform::LocalProcessLauncher(), server.Command(providers),
+    Manager().RegisterServer({"python"}, platform::SharedLocalProcessLauncher(), server.Command(providers),
                              workspace::FileUriForPath(root), root.string(), false);
   }
 

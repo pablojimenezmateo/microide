@@ -216,6 +216,7 @@ std::vector<std::filesystem::path> PrefetchSet(const std::filesystem::path& root
 
 struct Gathered {
   std::optional<ReviewFileList> targets;
+  std::vector<std::filesystem::path> prefetched_paths;
   project::GitRevisionBlobCache prefetched;
   std::string ref;
   std::string label;
@@ -248,7 +249,8 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenConflictReview() {
           }
         }
         ReviewFileList targets(std::move(conflicted));
-        gathered->prefetched.Prefetch(root, *launcher, {":1", ":2", ":3"}, PrefetchSet(root, targets));
+        gathered->prefetched_paths = PrefetchSet(root, targets);
+        gathered->prefetched.Prefetch(root, *launcher, {":1", ":2", ":3"}, gathered->prefetched_paths);
         gathered->targets = std::move(targets);
       },
       [gathered](ReviewSessionCoordinator& self) -> ReviewOpenOutcome {
@@ -269,7 +271,10 @@ ReviewOpenOutcome ReviewSessionCoordinator::OpenConflictReview() {
               return std::nullopt;
             },
             [&self, gathered](const std::filesystem::path& path) {
-              return self.compare_merge_.diff_tabs().OpenGitConflictMerge(path, &gathered->prefetched);
+              DiffTabCoordinator& diff_tabs = self.compare_merge_.diff_tabs();
+              return std::ranges::find(gathered->prefetched_paths, path) != gathered->prefetched_paths.end()
+                         ? diff_tabs.OpenGitConflictMerge(path, gathered->prefetched)
+                         : diff_tabs.RequestGitConflictMerge(path);
             });
       });
 }
