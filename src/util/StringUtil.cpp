@@ -214,6 +214,29 @@ std::size_t GridCellCount(std::string_view text) {
   return cells;
 }
 
+namespace {
+
+bool MarkAt(std::string_view text, std::size_t offset) {
+  return offset < text.size() && static_cast<unsigned char>(text[offset]) >= 0x80 &&
+         GridCellWidth(DecodeUtf8Codepoint(text.substr(offset, Utf8SequenceLength(text, offset)))) == 0;
+}
+
+}
+
+std::size_t Utf8PastMarks(std::string_view text, std::size_t offset) {
+  while (MarkAt(text, offset)) {
+    offset += Utf8SequenceLength(text, offset);
+  }
+  return offset;
+}
+
+std::size_t Utf8LetterOfMarks(std::string_view text, std::size_t offset) {
+  while (offset > 0 && MarkAt(text, offset)) {
+    offset = PreviousUtf8Boundary(text, offset);
+  }
+  return offset;
+}
+
 std::size_t Utf8SequenceLength(std::string_view text, std::size_t offset) {
   if (offset >= text.size()) {
     return 0;

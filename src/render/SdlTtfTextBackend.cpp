@@ -434,6 +434,9 @@ std::size_t SdlTtfTextBackend::PieceBytes(std::string_view text) const {
   while (cut > 0 && continues_a_code_point(cut)) {
     --cut;
   }
+  if (const std::size_t before_letter = util::Utf8LetterOfMarks(text, cut); before_letter > 0) {
+    return before_letter;
+  }
   if (cut > 0) {
     return cut;
   }
@@ -592,29 +595,15 @@ SurfacePtr SdlTtfTextBackend::BuildGridCompositeSurface(std::string_view text,
 
   util::PerformanceTrace::Scope blit_scope("render::TextBackend::CompositeGlyphBlits");
   std::size_t cell = 0;
-  for (std::size_t offset = 0; offset < text.size();) {
+  for (std::size_t offset = util::Utf8PastMarks(text, 0); offset < text.size();) {
     const std::size_t base_length =
         static_cast<unsigned char>(text[offset]) < 0x80 ? 1 : util::Utf8SequenceLength(text, offset);
     const char32_t base =
         base_length == 1 && static_cast<unsigned char>(text[offset]) < 0x80
             ? static_cast<char32_t>(static_cast<unsigned char>(text[offset]))
             : util::DecodeUtf8Codepoint(text.substr(offset, base_length));
-    std::size_t width = util::GridCellWidth(base);
-    std::size_t end = offset + base_length;
-    while (end < text.size()) {
-      const std::size_t mark_length =
-          static_cast<unsigned char>(text[end]) < 0x80 ? 1 : util::Utf8SequenceLength(text, end);
-      if (mark_length == 1 && static_cast<unsigned char>(text[end]) < 0x80) {
-        break;
-      }
-      if (util::GridCellWidth(util::DecodeUtf8Codepoint(text.substr(end, mark_length))) != 0) {
-        break;
-      }
-      end += mark_length;
-    }
-    if (width == 0) {
-      width = 1;
-    }
+    const std::size_t width = util::GridCellWidth(base);
+    const std::size_t end = util::Utf8PastMarks(text, offset + base_length);
     const std::string_view cluster = text.substr(offset, end - offset);
     const int dst_x = static_cast<int>(std::lround(static_cast<float>(cell) * cell_width_px));
     std::size_t blank_after = 0;
@@ -626,7 +615,9 @@ SurfacePtr SdlTtfTextBackend::BuildGridCompositeSurface(std::string_view text,
         dst_x;
     const bool ascii_cell = cluster.size() == 1 && base >= 0x20 && base <= 0x7E;
     if (!ascii_cell) {
-      EnsureCodepointCovered(base);
+      for (std::size_t at = 0; at < cluster.size(); at += util::Utf8SequenceLength(cluster, at)) {
+        EnsureCodepointCovered(util::DecodeUtf8Codepoint(cluster.substr(at, util::Utf8SequenceLength(cluster, at))));
+      }
     }
     if (ascii_cell && base == ' ') {
     } else if (ascii_cell && atlas_ok && ascii_atlas_ != nullptr &&

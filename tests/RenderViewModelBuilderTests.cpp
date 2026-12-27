@@ -2247,6 +2247,24 @@ void TestFittingTailStartMeasuresOnlyWhatCanShow() {
          "the tail starts on a character boundary, at " + std::to_string(wide_start));
 }
 
+void TestAFieldsTextNeverStartsWithALoneCombiningMark() {
+  const auto measure = [](std::string_view text) {
+    return static_cast<float>(microide::util::GridCellCount(text)) * 7.0f;
+  };
+  const std::string text = "abcde\xCC\x81" "fg";
+  for (const float width : {14.0f, 15.0f, 20.0f}) {
+    const std::size_t start = workspace::FittingTailStart(text, width, measure);
+    Expect(text.substr(start) == "fg", "the tail keeps a mark with its letter or leaves both: " + text.substr(start));
+  }
+  render::TextRenderer renderer;
+  editor::SingleLineEditor field;
+  field.SetText(text);
+  field.MoveEnd();
+  const float cell = renderer.CharWidth();
+  Expect(workspace::ComputeSingleLineViewMetrics(renderer, field, "", 2.5f * cell).displayed_text == "fg",
+         "and so does the window around the caret");
+}
+
 void TestSingleLineViewMetricsCaretWindow() {
   using microide::workspace::ComputeSingleLineViewMetrics;
   TextRenderer text_renderer;
@@ -2664,6 +2682,8 @@ void RegisterRenderViewModelBuilderTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RenderViewModelBuilder/SidebarSurfaceResolvesPluginViews", TestSidebarSurfaceResolvesPluginViews);
   AddTest(tests, "RenderViewModelBuilder/SingleLineViewMetricsCaretWindow",
           TestSingleLineViewMetricsCaretWindow);
+  AddTest(tests, "RenderViewModelBuilder/AFieldsTextNeverStartsWithALoneCombiningMark",
+          TestAFieldsTextNeverStartsWithALoneCombiningMark);
   AddTest(tests, "RenderViewModelBuilder/FittingTailStartMeasuresOnlyWhatCanShow", TestFittingTailStartMeasuresOnlyWhatCanShow);
   AddTest(tests, "RenderViewModelBuilder/SettingsOverlayCategoryIndexIsRebuiltPerFilter",
           TestSettingsOverlayCategoryIndexIsRebuiltPerFilter);

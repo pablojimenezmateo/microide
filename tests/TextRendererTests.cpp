@@ -664,6 +664,38 @@ std::string LetterWithAMark(std::size_t index) {
                      static_cast<char>(0x80 | (mark & 0x3F))};
 }
 
+void TestSdlTtfALeadingCombiningMarkTakesNoCell() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(160, 40);
+  auto backend = microide::render::SdlTtfTextBackend::Create(canvas.renderer());
+  Expect(backend != nullptr, "the real SDL_ttf backend builds");
+  microide::render::StringTextureCache cache;
+  Expect(PixelsOfADrawnString(canvas, *backend, cache, 0.0f, "\xCC\x81" "abc") ==
+             PixelsOfADrawnString(canvas, *backend, cache, 0.0f, "abc"),
+         "a mark with no letter before it is left out, and the letters keep their cells");
+  std::string line(8191, 'a');
+  line += "\xCC\x81" "xyz";
+  const float seam = backend->MeasureWidth(std::string_view(line).substr(0, 8188));
+  Expect(PixelsOfADrawnString(canvas, *backend, cache, -seam, line) ==
+             PixelsOfADrawnString(canvas, *backend, cache, 0.0f, "aaa\xCC\x81" "xyz"),
+         "a long line is never cut between a letter and its mark");
+}
+
+void TestSdlTtfACombiningMarkIsLookedForInTheSystemFonts() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(160, 40);
+  auto backend = microide::render::SdlTtfTextBackend::Create(canvas.renderer());
+  Expect(backend != nullptr, "the real SDL_ttf backend builds");
+  microide::render::StringTextureCache cache;
+  (void)PixelsOfADrawnString(canvas, *backend, cache, 0.0f, "\xD7\x90");
+  const auto queries = [] {
+    return microide::util::ReadPerformanceCounter(microide::util::PerfCounterId::RenderFontFallbackQueries);
+  };
+  const std::uint64_t before = queries();
+  (void)PixelsOfADrawnString(canvas, *backend, cache, 0.0f, "\xD7\x90\xF3\xA0\x87\xAF");
+  Expect(queries() > before, "a mark no open face has is asked for, as a letter is");
+}
+
 void TestSdlTtfClustersPastTheAtlasAreDrawnAndNoFrameRasterizesThemOneByOne() {
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(600, 40);
@@ -1209,6 +1241,20 @@ void TestAPathTooLongIsShortenedInTheMiddle() {
              shown.find("projects") == std::string::npos,
          "a long path keeps its start and its end around the ellipsis: " + shown);
   Expect(renderer.MeasureWidth(shown) <= renderer.MeasureWidth("/srv/wor\xe2\x80\xa6" "askflow"), "and it fits");
+}
+
+void TestAPathShortenedInTheMiddleKeepsItsAccentsOnTheirLetters() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(320, 120);
+  microide::render::TextRenderer renderer;
+  renderer.EnsureInitialized(canvas.renderer());
+  const std::string path = "/srv/work/projects/cafe\xCC\x81.txt";
+  for (std::size_t cells = 2; cells < 24; ++cells) {
+    const std::string shown(
+        renderer.TruncateMiddleEphemeralView(path, static_cast<float>(cells) * renderer.CharWidth()));
+    Expect(shown.find("\xe2\x80\xa6\xCC\x81") == std::string::npos,
+           "at " + std::to_string(cells) + " cells no accent sits on the ellipsis: " + shown);
+  }
 }
 
 void TestSdlTtfTextureCacheLruProtectsARepeatedlyDrawnString() {
@@ -4267,6 +4313,10 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
           TestTheTestBinaryMeasuresTextInTheFontTheAppShips);
   AddTest(tests, "TextRenderer clip-stable line keeps its pixels under a clip",
           TestClipStableLineKeepsItsPixelsUnderAClip);
+  AddTest(tests, "TextRenderer/SdlTtfALeadingCombiningMarkTakesNoCell",
+          TestSdlTtfALeadingCombiningMarkTakesNoCell);
+  AddTest(tests, "TextRenderer/SdlTtfACombiningMarkIsLookedForInTheSystemFonts",
+          TestSdlTtfACombiningMarkIsLookedForInTheSystemFonts);
   AddTest(tests, "TextRenderer/AGlyphNoFallbackHasIsFoundWithFontconfig", TestAGlyphNoFallbackHasIsFoundWithFontconfig);
   AddTest(tests, "TextRenderer/AFallbackQueryIsAskedOncePerCodepoint", TestAFallbackQueryIsAskedOncePerCodepoint);
   AddTest(tests, "TextRenderer/FontSizeSetBeforeInitializeIsKept", TestSdlTtfFontSizeSetBeforeInitializeIsKept);
@@ -4447,6 +4497,8 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TextRenderer/ALineOfFactsDropsWholeFactsFromItsEnd", TestALineOfFactsDropsWholeFactsFromItsEnd);
   AddTest(tests, "TextRenderer/InsertingAKeyTheFullCacheAlreadyHoldsReplacesItsEntry",
           TestInsertingAKeyTheFullCacheAlreadyHoldsReplacesItsEntry);
+  AddTest(tests, "TextRenderer/APathShortenedInTheMiddleKeepsItsAccentsOnTheirLetters",
+          TestAPathShortenedInTheMiddleKeepsItsAccentsOnTheirLetters);
   AddTest(tests, "TextRenderer/APathTooLongIsShortenedInTheMiddle", TestAPathTooLongIsShortenedInTheMiddle);
   AddTest(tests,
           "TextRenderer SDL_ttf texture cache LRU protects a repeatedly drawn string",
