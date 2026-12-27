@@ -155,6 +155,7 @@ class ControlChannelService {
   util::JsonValue BuildNotifications(bool recent) const;
   util::JsonValue BuildOutput(const util::JsonValue& args) const;
   util::JsonValue BuildNoteClock(const util::JsonValue& args, bool* ok, std::string* error) const;
+  static util::JsonValue BuildCrashPoints(const util::JsonValue& args, bool* ok, std::string* error);
   util::JsonValue BuildKeybindings() const;
   util::JsonValue BuildSettings() const;
   util::JsonValue BuildEditor() const;
