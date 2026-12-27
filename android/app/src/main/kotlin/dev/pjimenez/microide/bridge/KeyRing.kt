@@ -1,18 +1,31 @@
 package dev.pjimenez.microide.bridge
 
+enum class KeyState { NotMade, Lost, Made }
+
+fun keyStates(saved: Map<KeyKind, SavedKey?>, isUsable: (String) -> Boolean): Map<KeyKind, KeyState> =
+    saved.mapValues { (_, key) ->
+        when {
+            key == null -> KeyState.NotMade
+            isUsable(key.keystoreKey) -> KeyState.Made
+            else -> KeyState.Lost
+        }
+    }
+
 class KeyRing(private val bridge: Bridge) {
-    fun saved(): Map<KeyKind, SavedKey?> = bridge.savedKeys()
+    fun states(): Map<KeyKind, KeyState> = keyStates(saved()) { KeystoreKeys.usable(it) != null }
+
+    private fun saved(): Map<KeyKind, SavedKey?> = bridge.savedKeys()
 
     fun keystoreKey(kind: KeyKind): NamedKey =
-        KeystoreKeys.existing(savedKey(kind).keystoreKey)
-            ?: throw BridgeError("The phone's keystore lost the ${kind.wire} key; make the keys again")
+        KeystoreKeys.usable(savedKey(kind).keystoreKey)
+            ?: throw BridgeError("The phone's keystore lost the ${kind.wire} key; make it again on the Keys page")
 
     private fun savedKey(kind: KeyKind): SavedKey = saved()[kind] ?: throw BridgeError("The ${kind.wire} key has not been made")
 
-    fun missing(): List<KeyKind> = saved().filterValues { it == null }.keys.toList()
+    fun missing(): List<KeyKind> = states().filterValues { it != KeyState.Made }.keys.toList()
 
     fun prepare(kind: KeyKind, windowSeconds: Int = KeystoreKeys.DEFAULT_WINDOW_SECONDS): NamedKey =
-        KeystoreKeys.nameFor(kind, windowSeconds).let { KeystoreKeys.existing(it) ?: KeystoreKeys.create(it) }
+        KeystoreKeys.nameFor(kind, windowSeconds).let { KeystoreKeys.usable(it) ?: KeystoreKeys.create(it) }
 
     fun create(kind: KeyKind, keystore: NamedKey) {
         try {

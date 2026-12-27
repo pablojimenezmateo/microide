@@ -60,7 +60,7 @@ class BridgeOnTheDeviceTest {
     fun theWrappedKeyUnwrapsInTheBridgeAndReachesTheNetwork() {
         makeBackgroundKey()
         val id = bridge.putHost(Host(name = "nowhere", target = Endpoint("127.0.0.1", 9, "nobody")))
-        val check = runBlocking { bridge.checkKey(id, KeyKind.Background, KeystoreKeys.existing(keystoreName)!!) }
+        val check = runBlocking { bridge.checkKey(id, KeyKind.Background, KeystoreKeys.usable(keystoreName)!!) }
         assertEquals("the key unwrapped and the link was tried: ${check.message}", "unreachable", check.outcome)
     }
 

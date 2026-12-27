@@ -1,6 +1,7 @@
 package dev.pjimenez.microide.bridge
 
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.UserNotAuthenticatedException
 import java.security.KeyStore
@@ -28,7 +29,12 @@ object KeystoreKeys {
         name.takeIf { it.startsWith(TERMINAL_PREFIX) }?.removePrefix(TERMINAL_PREFIX)?.toIntOrNull()?.takeIf { it in WINDOWS_SECONDS }
             ?: throw BridgeError("The terminal key's keystore entry $name names no unlock window: pick one to set it again")
 
-    fun existing(name: String): NamedKey? = (store().getKey(name, null) as? SecretKey)?.let { NamedKey(name, it) }
+    fun usable(name: String): NamedKey? =
+        try {
+            (store().getKey(name, null) as? SecretKey)?.let { NamedKey(name, it) }?.also { needsUnlock(it) }
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            null
+        }
 
     fun create(name: String): NamedKey {
         val spec = KeyGenParameterSpec.Builder(name, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
