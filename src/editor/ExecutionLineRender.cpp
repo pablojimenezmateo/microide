@@ -9,20 +9,12 @@
 
 namespace microide::editor {
 
-SDL_FRect ExecutionLineGutterMarkerRect(float gutter_x, float y, float ,
-                                        float line_height) {
-  const float side = std::clamp(line_height * 0.55f, 6.0f, kGutterMarkerMaxExtent);
-  const float x = gutter_x + kGutterMarkerInset;
-  const float top = y + std::max(0.0f, (line_height - side) * 0.5f);
-  return SDL_FRect{x, top, side, side};
-}
-
 void DrawExecutionLineGutterMarker(SDL_Renderer* renderer, const render::Theme& theme,
                                    float gutter_x, float y, float gutter_width, float line_height) {
   if (renderer == nullptr || gutter_width <= 0.0f || line_height <= 0.0f) {
     return;
   }
-  const SDL_FRect bounds = ExecutionLineGutterMarkerRect(gutter_x, y, gutter_width, line_height);
+  const SDL_FRect bounds = GutterMarkerRect(gutter_x, y, line_height);
   const SDL_Color color = theme.debug_execution_arrow;
   render::SetDrawColor(renderer, color);
 

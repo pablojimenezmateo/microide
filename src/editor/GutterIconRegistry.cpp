@@ -125,20 +125,12 @@ std::optional<GutterIconShape> GutterIconRegistry::ResolveShape(std::string_view
   return std::nullopt;
 }
 
-SDL_FRect GutterIconRegistry::MarkerRect(float gutter_x, float y, float ,
-                                         float line_height) {
-  const float diameter = std::clamp(line_height * 0.55f, 6.0f, kGutterMarkerMaxExtent);
-  const float x = gutter_x + kGutterMarkerInset;
-  const float top = y + std::max(0.0f, (line_height - diameter) * 0.5f);
-  return SDL_FRect{x, top, diameter, diameter};
-}
-
 void GutterIconRegistry::Draw(SDL_Renderer* renderer, GutterIconShape shape, SDL_Color color,
                               float gutter_x, float y, float gutter_width, float line_height) {
   if (renderer == nullptr || gutter_width <= 0.0f || line_height <= 0.0f || color.a == 0) {
     return;
   }
-  const SDL_FRect bounds = MarkerRect(gutter_x, y, gutter_width, line_height);
+  const SDL_FRect bounds = GutterMarkerRect(gutter_x, y, line_height);
   const float radius = bounds.w * 0.5f;
   const float cx = bounds.x + radius;
   const float cy = bounds.y + radius;
