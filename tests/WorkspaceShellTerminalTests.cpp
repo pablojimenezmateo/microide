@@ -2186,6 +2186,28 @@ void TestATerminalsSixteenColoursFollowTheTheme() {
   };
   Expect(after.size() == written.size() && std::equal(after.begin(), after.end(), written.begin(), same_cells),
          "and the switch rewrote no cell");
+
+  const auto pin_caret = [&] { WorkspaceShellTestAccess::HoldCaretLit(shell); };
+  pin_caret();
+  shell.Render(canvas.renderer(), kWidth, kHeight);
+  (void)shell.ConsumePendingRenderInvalidation();
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "colorscheme " + std::string(render::kDefaultThemeId)),
+         "the default theme applies");
+  pin_caret();
+  const workspace::RenderInvalidation switched = shell.ConsumePendingRenderInvalidation();
+  Expect(switched.frame && !switched.HasDamage(), "a switch asks for a frame and names no rect of its own");
+  PaintInvalidation(shell, canvas, kWidth, kHeight, switched);
+  pin_caret();
+  const workspace::RenderInvalidation left = FrameDamage(shell, canvas, kWidth, kHeight, {});
+  std::string queued;
+  for (const SDL_FRect& rect : left.rects) {
+    queued += " " + std::to_string(static_cast<int>(rect.x)) + "," + std::to_string(static_cast<int>(rect.y)) + " " +
+              std::to_string(static_cast<int>(rect.w)) + "x" + std::to_string(static_cast<int>(rect.h));
+  }
+  Expect(!left.HasDamage(), std::string("the frame after the one that paints a theme switch derives no damage:") +
+                                (left.full ? " full" : "") + queued);
+  const render::PixelDiffResult diff = PaintAndDiffWithFullRepaint(shell, canvas, kWidth, kHeight, {}, pin_caret);
+  Expect(diff.count == 0, "and that one frame painted the whole switch: " + DescribePixelDiff(diff));
 }
 
 void TestWorkspaceShellTerminalLinkUnderlineTakesTheLinksColour() {

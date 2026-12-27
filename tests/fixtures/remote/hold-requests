@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Runs a command and passes the client's bytes on to it, except while the file
+HOLD exists: then it reads nothing, so the client's link fills and carries
+nothing (a host that stopped reading). The command's output is not touched, and
+a command that ends is not waited on: its exit status is passed on at once.
+
+usage: hold-requests HOLD COMMAND-ARGV...
+"""
+import os
+import select
+import subprocess
+import sys
+import time
+
+
+def write_all(fd, data):
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view):]
+
+
+def main():
+    hold = sys.argv[1]
+    command = subprocess.Popen(sys.argv[2:], stdin=subprocess.PIPE, bufsize=0)
+    requests = command.stdin.fileno()
+    while command.poll() is None:
+        if os.path.exists(hold):
+            time.sleep(0.01)
+            continue
+        if not select.select([0], [], [], 0.01)[0]:
+            continue
+        data = os.read(0, 65536)
+        if not data:
+            break
+        try:
+            write_all(requests, data)
+        except BrokenPipeError:
+            break
+    command.stdin.close()
+    sys.exit(command.wait() & 0xFF)
+
+
+if __name__ == "__main__":
+    main()

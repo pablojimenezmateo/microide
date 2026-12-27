@@ -1,5 +1,8 @@
 #include "TestSupport.h"
 
+#include "TerminalSessionTestAccess.h"
+#include "perf/AllocationCounter.h"
+
 #include "render/Theme.h"
 #include "workspace/services/LayoutModeService.h"
 #include "workspace/services/TabStripService.h"
@@ -8,6 +11,7 @@
 #include "workspace/WorkspaceTabStripChrome.h"
 #include "workspace/state/WorkspaceProjectState.h"
 
+#include <array>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -191,6 +195,79 @@ void TestBottomPanelTabsCacheInvalidatesOnOpenIdChange() {
   const auto after = service.BuildBottomPanelTabs(state, channels);
   Expect(after.size() == 2, "opening a second channel misses the cache and rebuilds");
   Expect(after[1].output_channel_id == "test", "the newly opened channel appears");
+}
+
+void TestATerminalTitleChangeReusesTheTabListsBuffers() {
+  TabStripService service;
+  ProjectWorkspaceState state;
+  for (int tab = 0; tab < 3; ++tab) {
+    auto pane = std::make_unique<microide::workspace::TerminalPaneState>();
+    TerminalSessionTestAccess::Reset(pane->session, 24, 80);
+    state.terminal_tabs.push_back(microide::workspace::MakeTerminalTab(std::move(pane)));
+  }
+  state.panel.content = PanelContentKind::Terminal;
+  state.active_terminal_tab_index = 0;
+  microide::terminal::TerminalSession& session = state.terminal_tabs[0]->active()->session;
+  const std::vector<ChannelInfo> channels;
+  const SDL_FRect header{0.0f, 700.0f, 1200.0f, 26.0f};
+  const TabStripService::MeasureWidthFn measure = [](std::string_view text) {
+    return static_cast<float>(text.size()) * 8.0f;
+  };
+  const std::array<std::string, 2> spinner = {"\x1b]2;  | Fix the parser of the build log \x07",
+                                              "\x1b]2;  / Fix the parser of the build log \x07"};
+  const auto change = [&](std::size_t step) -> const std::vector<microide::workspace::VisibleStripTab>& {
+    TerminalSessionTestAccess::AppendOutput(session, spinner[step % spinner.size()]);
+    return service.ComputeVisibleBottomPanelTabs(state, header, microide::workspace::LayoutMode::Regular, measure,
+                                                 channels);
+  };
+  Expect(change(0).size() == 3 && change(0)[0].display_title == "| Fix the parser of the build log",
+         "the tab reads the title the program set, trimmed");
+  Expect(change(1)[0].display_title == "/ Fix the parser of the build log", "and the next one");
+#if MICROIDE_PERF_HARNESS_BUILD
+  const perf::AllocationSnapshot before_titles = perf::Allocations::Snapshot();
+  for (std::size_t step = 0; step < 10; ++step) {
+    TerminalSessionTestAccess::AppendOutput(session, spinner[step % spinner.size()]);
+  }
+  const std::int64_t title_allocations = perf::Allocations::DeltaSince(before_titles).allocations;
+  Expect(title_allocations == 0, "a title of the length of the last one is written into the session's own buffer, " +
+                                     std::to_string(title_allocations) + " allocations over 10 changes");
+  const perf::AllocationSnapshot before_tabs = perf::Allocations::Snapshot();
+  for (std::size_t step = 0; step < 10; ++step) {
+    (void)change(step);
+  }
+  const std::int64_t tab_allocations = perf::Allocations::DeltaSince(before_tabs).allocations;
+  Expect(tab_allocations == 0, "a changed title patches the tab list where it is, " +
+                                   std::to_string(tab_allocations) + " allocations over 10 changes");
+  const perf::AllocationSnapshot before_settled = perf::Allocations::Snapshot();
+  for (int frame = 0; frame < 10; ++frame) {
+    (void)service.ComputeVisibleBottomPanelTabs(state, header, microide::workspace::LayoutMode::Regular, measure,
+                                                channels);
+  }
+  const std::int64_t settled_allocations = perf::Allocations::DeltaSince(before_settled).allocations;
+  Expect(settled_allocations == 0, "an unchanged tab list is read without a copy of a title, " +
+                                       std::to_string(settled_allocations) + " allocations over 10 frames");
+#endif
+  const auto& tabs = change(0);
+  Expect(tabs.size() == 3 && tabs[0].display_title == "| Fix the parser of the build log" &&
+             tabs[0].tooltip_label == tabs[0].display_title && tabs[0].active && !tabs[1].active,
+         "the patched list reads the newest title and keeps its other fields");
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b]2;ok\x07");
+  const auto& shorter = service.ComputeVisibleBottomPanelTabs(state, header, microide::workspace::LayoutMode::Regular,
+                                                              measure, channels);
+  Expect(shorter[0].display_title == "ok" && shorter[0].rect.w < 220.0f,
+         "a shorter title leaves nothing of the longer one and lays the tab out again");
+  state.terminal_tabs.pop_back();
+  state.panel.output.open_channel_ids = {"build"};
+  const std::vector<ChannelInfo> with_output = {{"build", "Build"}};
+  const auto& reshaped = service.ComputeVisibleBottomPanelTabs(
+      state, header, microide::workspace::LayoutMode::Regular, measure, with_output);
+  Expect(reshaped.size() == 3 && reshaped[2].display_title == "Build" &&
+             reshaped[2].panel_kind == BottomPanelTabKind::Output && reshaped[1].panel_kind == BottomPanelTabKind::Terminal,
+         "a list of another shape takes nothing over from the tabs it replaces");
+  const auto& model = service.BuildBottomPanelTabs(state, with_output);
+  Expect(model.size() == 3 && model[2].output_channel_id == "build" && model[2].terminal_index == 0 &&
+             !model[2].attention && model[2].failed_exit_code == 0 && !model[2].detached && model[1].output_channel_id.empty(),
+         "and a slot that held a terminal holds only the output tab's fields");
 }
 
 void TestAPanelTabLeavesItsLabelTheRoomItIsPaintedIn() {
@@ -525,6 +602,8 @@ void RegisterTabStripServiceTests(std::vector<TestCase>& tests) {
           TestProjectStripCacheMissesOnDirtyFlip);
   AddTest(tests, "TabStripService/ProjectStripCacheMissesOnGeometryEpochAndLayoutMode",
           TestProjectStripCacheMissesOnGeometryEpochAndLayoutMode);
+  AddTest(tests, "TabStripService/ATerminalTitleChangeReusesTheTabListsBuffers",
+          TestATerminalTitleChangeReusesTheTabListsBuffers);
   AddTest(tests, "TabStripService/BottomPanelTabsCacheReusesOnUnchangedState",
           TestBottomPanelTabsCacheReusesOnUnchangedState);
   AddTest(tests, "TabStripService/BottomPanelTabsCacheInvalidatesOnLabelChange",

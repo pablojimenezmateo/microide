@@ -117,7 +117,7 @@ void MatchTokenRangeFlat(const DiffSyntaxTree& lhs, std::uint32_t lhs_begin, std
   for (std::uint32_t index = rhs_begin; index < rhs_end; ++index) {
     scratch.flat_rhs.push_back(rhs.tokens[index].text);
   }
-  const std::vector<DiffOp> ops = BuildLineDiffOps(scratch.flat_lhs, scratch.flat_rhs);
+  const DiffOps ops = BuildLineDiffOps(scratch.flat_lhs, scratch.flat_rhs);
   std::uint32_t left = lhs_begin;
   std::uint32_t right = rhs_begin;
   for (const DiffOp& op : ops) {

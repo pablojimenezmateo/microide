@@ -30,75 +30,62 @@ bool ShowsTheSameThing(const DebugBreakpointRowView& a, const DebugBreakpointRow
 
 }
 
-void DebugBreakpointsModel::SetEnabledFilterIds(std::vector<std::string> ids, bool seeded) {
-  enabled_filter_ids_ = std::move(ids);
-  seeded_ = seeded;
+const ExceptionFilterChoice& DebugBreakpointsModel::ChoiceOf(std::string_view adapter) const {
+  static const ExceptionFilterChoice kUnset;
+  const auto choice = choices_.find(adapter);
+  return choice != choices_.end() ? choice->second : kUnset;
 }
 
-bool DebugBreakpointsModel::SetAdvertisedFilters(
-    const std::vector<dap_protocol::DapExceptionFilter>& filters) {
+bool DebugBreakpointsModel::Advertises(const std::string& filter_id) const {
+  return std::ranges::any_of(advertised_,
+                             [&](const dap_protocol::DapExceptionFilter& f) { return f.filter == filter_id; });
+}
+
+bool DebugBreakpointsModel::SetAdvertisedFilters(std::string_view adapter,
+                                                 const std::vector<dap_protocol::DapExceptionFilter>& filters) {
   advertised_ = filters;
-  if (seeded_ || advertised_.empty()) {
+  shown_adapter_ = adapter;
+  if (advertised_.empty() || ChoiceOf(adapter).seeded) {
     return false;
   }
-  seeded_ = true;
+  ExceptionFilterChoice& choice = choices_[shown_adapter_];
+  choice.seeded = true;
   std::vector<std::string> defaults;
   for (const dap_protocol::DapExceptionFilter& filter : advertised_) {
     if (filter.default_enabled) {
       defaults.push_back(filter.filter);
     }
   }
-  const bool changed = defaults != enabled_filter_ids_;
-  enabled_filter_ids_ = std::move(defaults);
+  const bool changed = defaults != choice.enabled;
+  choice.enabled = std::move(defaults);
   return changed;
 }
 
 bool DebugBreakpointsModel::ToggleFilter(const std::string& filter_id) {
-  const bool advertised =
-      std::any_of(advertised_.begin(), advertised_.end(),
-                  [&](const dap_protocol::DapExceptionFilter& f) { return f.filter == filter_id; });
-  if (!advertised) {
+  if (!Advertises(filter_id)) {
     return false;
   }
-  auto it = std::find(enabled_filter_ids_.begin(), enabled_filter_ids_.end(), filter_id);
-  if (it != enabled_filter_ids_.end()) {
-    enabled_filter_ids_.erase(it);
-  } else {
-    enabled_filter_ids_.push_back(filter_id);
+  std::vector<std::string>& enabled = choices_[shown_adapter_].enabled;
+  if (std::erase(enabled, filter_id) == 0) {
+    enabled.push_back(filter_id);
   }
   return true;
 }
 
 bool DebugBreakpointsModel::IsEnabled(const std::string& filter_id) const {
-  return Contains(enabled_filter_ids_, filter_id);
-}
-
-std::vector<std::string> DebugBreakpointsModel::EnabledAdvertisedIds() const {
-  std::vector<std::string> ids;
-  for (const dap_protocol::DapExceptionFilter& filter : advertised_) {
-    if (Contains(enabled_filter_ids_, filter.filter)) {
-      ids.push_back(filter.filter);
-    }
-  }
-  return ids;
-}
-
-void DebugBreakpointsModel::SetFilterConditions(std::map<std::string, std::string> conditions) {
-  filter_conditions_ = std::move(conditions);
+  return Contains(ChoiceOf(shown_adapter_).enabled, filter_id);
 }
 
 bool DebugBreakpointsModel::SetFilterCondition(const std::string& filter_id,
                                                std::optional<std::string> condition) {
-  const bool advertised =
-      std::any_of(advertised_.begin(), advertised_.end(),
-                  [&](const dap_protocol::DapExceptionFilter& f) { return f.filter == filter_id; });
-  if (!advertised) {
+  if (!Advertises(filter_id)) {
     return false;
   }
   if (!condition || condition->empty()) {
-    return filter_conditions_.erase(filter_id) > 0;
+    const auto choice = choices_.find(shown_adapter_);
+    return choice != choices_.end() && choice->second.conditions.erase(filter_id) > 0;
   }
-  auto [it, inserted] = filter_conditions_.try_emplace(filter_id, *condition);
+  auto [it, inserted] = choices_[shown_adapter_].conditions.try_emplace(filter_id, *condition);
   if (!inserted) {
     if (it->second == *condition) {
       return false;
@@ -108,16 +95,14 @@ bool DebugBreakpointsModel::SetFilterCondition(const std::string& filter_id,
   return true;
 }
 
-std::vector<std::pair<std::string, std::string>> DebugBreakpointsModel::EnabledFilterOptions()
-    const {
+std::vector<std::pair<std::string, std::string>> DebugBreakpointsModel::EnabledFilterOptions(
+    std::string_view adapter) const {
+  const ExceptionFilterChoice& choice = ChoiceOf(adapter);
   std::vector<std::pair<std::string, std::string>> options;
-  for (const dap_protocol::DapExceptionFilter& filter : advertised_) {
-    if (!Contains(enabled_filter_ids_, filter.filter)) {
-      continue;
-    }
-    const auto it = filter_conditions_.find(filter.filter);
-    const std::string condition = it != filter_conditions_.end() ? it->second : std::string{};
-    options.emplace_back(filter.filter, condition);
+  options.reserve(choice.enabled.size());
+  for (const std::string& filter_id : choice.enabled) {
+    const auto condition = choice.conditions.find(filter_id);
+    options.emplace_back(filter_id, condition != choice.conditions.end() ? condition->second : std::string{});
   }
   return options;
 }
@@ -166,6 +151,7 @@ void DebugBreakpointsModel::Rebuild(
   const auto clear_path = [](DebugBreakpointRowView& row) { row.path.clear(); };
 
   if (!advertised_.empty()) {
+    const ExceptionFilterChoice& choice = ChoiceOf(shown_adapter_);
     DebugBreakpointRowView& header = next_row();
     clear_path(header);
     header.kind = DebugBreakpointRowView::Kind::Header;
@@ -177,9 +163,9 @@ void DebugBreakpointsModel::Rebuild(
       row.display = filter.label;
       row.filter_id = filter.filter;
       row.supports_condition = filter.supports_condition;
-      row.enabled = Contains(enabled_filter_ids_, filter.filter);
-      if (const auto it = filter_conditions_.find(filter.filter);
-          it != filter_conditions_.end() && !it->second.empty()) {
+      row.enabled = Contains(choice.enabled, filter.filter);
+      if (const auto it = choice.conditions.find(filter.filter);
+          it != choice.conditions.end() && !it->second.empty()) {
         row.secondary = "when ";
         row.secondary += it->second;
       }

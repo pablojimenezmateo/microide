@@ -125,6 +125,7 @@ class WorkspaceActionContext {
     std::function<void(std::function<void(const util::CancellationToken&)> gather, std::function<void()> apply,
                        std::source_location begun_at)>
         run_off_shell_thread;
+    std::function<std::shared_ptr<const compare::DiffSyntax>(const std::filesystem::path&)> diff_syntax_of_path;
     std::function<ReviewOpenOutcome()> open_conflict_review;
     std::function<ReviewOpenOutcome(const std::string&)> open_branch_review;
     std::function<ReviewOpenOutcome(const std::string&)> open_commit_review;
@@ -387,8 +388,7 @@ class WorkspaceActionContext {
   bool RunAllDiscoveredTests(std::string* error_message);
   bool ActiveTabIsCompare() const;
   bool ActiveTabIsBranchReview() const;
-  std::string ReviewComments(const std::filesystem::path& scope) const;
-  void MarkReviewCommentsSent(const std::filesystem::path& scope);
+  [[nodiscard]] std::string SendReviewComments(const std::filesystem::path& scope, ReviewCommentsTo to);
   std::filesystem::path ReviewCommentMenuScope() const;
   bool ActiveTabIsMerge() const;
   void OpenBufferSearch(std::string query);

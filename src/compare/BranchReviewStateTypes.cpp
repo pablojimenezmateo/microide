@@ -181,11 +181,40 @@ int BranchReviewNoteFirstLine(const BranchReviewNote& note) {
     return 0;
   }
   const BranchReviewHunkIdentity& hunk = *note.hunk_identity;
+  if (hunk.ChangeIsGone()) {
+    return hunk.new_start;
+  }
   if (note.lines.has_value()) {
     const int start = note.lines->side == BranchReviewLineSide::New ? hunk.new_start : hunk.old_start;
     return start + note.lines->first_offset;
   }
   return hunk.new_count > 0 ? hunk.new_start : hunk.old_start;
+}
+
+BranchReviewPlaceOfGoneChange PlaceOfGoneChange(const CompareModel& model, const BranchReviewHunkIdentity& stored) {
+  BranchReviewPlaceOfGoneChange place;
+  int last_new_line = 1;
+  for (std::size_t row = 0; row < model.rows.size(); ++row) {
+    const CompareRow& compare_row = model.rows[row];
+    if (compare_row.left_line > stored.old_start) {
+      break;
+    }
+    if (compare_row.right_line > 0) {
+      last_new_line = compare_row.right_line;
+    }
+    if (compare_row.left_line > 0) {
+      place.row = row;
+      place.new_line = last_new_line;
+    }
+  }
+  return place;
+}
+
+BranchReviewHunkIdentity GoneChangeAt(BranchReviewHunkIdentity stored, int new_line) {
+  stored.old_count = 0;
+  stored.new_count = 0;
+  stored.new_start = new_line;
+  return stored;
 }
 
 std::string BranchReviewLineRangeText(int first, int count) {

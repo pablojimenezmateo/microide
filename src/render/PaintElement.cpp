@@ -132,8 +132,11 @@ void PaintPassScope::Check(SDL_Renderer* renderer, const SDL_FRect& logical) con
 
 PaintElement::PaintElement(SDL_Renderer* renderer, const SDL_FRect& rect, std::string_view name,
                            std::optional<SDL_Color> opaque_background)
-    : logical_(rect), snapped_(SnapToDevicePixels(renderer, rect)), name_(name), parent_(t_innermost) {
-  clip_.emplace(renderer, snapped_);
+    : logical_(rect),
+      snapped_(SnapToDevicePixels(renderer, rect)),
+      name_(name),
+      parent_(t_innermost),
+      clip_(renderer, snapped_) {
   t_innermost = this;
   if (opaque_background.has_value()) {
     FillRect(renderer, rect, *opaque_background);
@@ -142,7 +145,6 @@ PaintElement::PaintElement(SDL_Renderer* renderer, const SDL_FRect& rect, std::s
 
 PaintElement::~PaintElement() {
   t_innermost = parent_;
-  clip_.reset();
 }
 
 }

@@ -3,7 +3,9 @@
 #include <memory>
 #include <optional>
 
+#include "util/HeapUsage.h"
 #include "workspace/actions/WorkspaceActionAvailability.h"
+#include "workspace/services/NoteClock.h"
 
 namespace microide::platform {
 class WallClockAlarm;
@@ -66,6 +68,7 @@ struct ShellGlueCache {
   std::unique_ptr<NoteReminderSyncService> note_reminder_sync;
   std::unique_ptr<NotesSyncService> notes_sync;
   std::unique_ptr<platform::WallClockAlarm> note_reminder_alarm;
+  NoteClock note_clock;
   std::unique_ptr<MarkdownViewService> markdown_view_service;
   std::unique_ptr<ProjectCatalogService> project_catalog_service;
   std::unique_ptr<DebugPaneService> debug_pane_service;
@@ -75,6 +78,8 @@ struct ShellGlueCache {
   std::unique_ptr<DebugPaneMouseCoordinator> debug_pane_mouse_coordinator;
   std::unique_ptr<CommandLineCoordinator> command_line_coordinator;
   std::unique_ptr<LifecycleCoordinator> lifecycle_coordinator;
+
+  util::FreedHeapTally closed_tab_heap;
 
   ShellGlueCache();
   ~ShellGlueCache();

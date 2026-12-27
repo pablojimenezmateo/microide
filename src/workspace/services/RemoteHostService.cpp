@@ -12,6 +12,7 @@
 #include "project/remote/RemoteServerClient.h"
 #include "platform/AppDirectories.h"
 #include "platform/RuntimePaths.h"
+#include "platform/Trash.h"
 #include "project/remote/RemoteProcessLauncher.h"
 #include "project/remote/RemoteProject.h"
 #include "project/remote/RemoteWorkspace.h"
@@ -197,6 +198,7 @@ RemoteHostService::Project* RemoteHostService::OpenProject(const remote::RemoteH
     config.engine.max_file_bytes = std::min(static_cast<std::uint64_t>(*max_mib) << 20,
                                             remote::RemoteWorkspace::kMaxStreamedObjectBytes);
   }
+  config.engine.policy.trash = platform::SystemTrashFolder();
   config.predecessor = closer_.HandoverOf(tree);
   config.git_status_changed = [this, tree]() {
     mailbox_.PostLatest("remote-git:" + tree.string(), [this, tree]() {
@@ -1608,11 +1610,12 @@ void RemoteHostService::Disconnect(std::string_view host, std::string_view reaso
   }
 }
 
-void RemoteHostService::PersistMirrors() {
+void RemoteHostService::SettleForQuit() {
   const auto deadline = std::chrono::steady_clock::now() + quit_budget_;
   std::vector<std::future<void>> saves;
   for (auto& [tree, project] : projects_) {
     (void)tree;
+    project.project->session().EndBy(deadline);
     saves.push_back(project.project->engine().PersistNow());
   }
   for (const std::future<void>& save : saves) {

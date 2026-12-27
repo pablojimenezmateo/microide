@@ -1,13 +1,13 @@
 # Functions of src over the limit of tools/function-size-check.py: path, name, lines, and `table` for one long initializer.
 src/workspace/registries/WorkspaceKeybindingRegistry.cpp	BuiltinKeybindingSpecs	1532	table
 src/workspace/registries/WorkspaceSettingsRegistry.cpp	BuiltinSettingSpecs	1380	table
-src/editor/EditorViewRenderer.cpp	EditorViewRenderer::RunRows	654
+src/editor/EditorViewRenderer.cpp	EditorViewRenderer::RunRows	612
 src/workspace/registries/WorkspaceCommandRegistry.cpp	WorkspaceCommandSpecs	585	table
-src/workspace/actions/WorkspaceActionServicesContextFactory.cpp	WorkspaceShell::MakeActionContext	388
+src/workspace/actions/WorkspaceActionServicesContextFactory.cpp	WorkspaceShell::MakeActionContext	387
 src/workspace/registries/WorkspaceMenuRegistry.cpp	WorkspaceMenuSpecs	321
 src/compare/CompareModel.cpp	BuildCompareModelProfiledInto	302
 src/workspace/coordinators/WorkspaceKeyInputCoordinator.cpp	WorkspaceShell::MakeKeyInputCoordinator	299
-src/editor/TextViewportMultiCaret.cpp	TextViewport::ApplyMultiCaretEdit	296
+src/editor/TextViewportMultiCaret.cpp	TextViewport::ApplyMultiCaretEdit	292
 src/workspace/render/WorkspaceShellRenderMerge.cpp	WorkspaceShell::RenderMergeSurface	285
 src/workspace/shell/WorkspaceShellTerminalTabs.cpp	WorkspaceShell::MakeRemoteHostService	282
 src/workspace/render/WorkspaceShellRenderCompare.cpp	WorkspaceShell::PaintCompareRightSide	231
@@ -21,34 +21,32 @@ src/workspace/render/WorkspaceShellHoverPopup.cpp	WorkspaceShell::ActiveEditorHo
 src/workspace/control/ControlProtocol.cpp	ControlChannelHelpText	202
 src/workspace/shell/WorkspaceShellCompareMerge.cpp	WorkspaceShell::MakeDiffTabCoordinator	199
 src/workspace/HoverTooltipSurface.cpp	WorkspaceShell::HoveredTooltip	198
-src/workspace/shell/WorkspaceShellSidebar.cpp	WorkspaceShell::MakeNotesService	195
 src/workspace/shell/WorkspaceShellBootstrapper.cpp	WorkspaceShell::Bootstrapper::BuildEventDispatcher	193
-src/terminal/TerminalSessionCsi.cpp	TerminalSession::HandleEscapeSequenceLocked	193
 src/workspace/coordinators/WorkspaceKeyInputCoordinatorEditor.cpp	KeyInputCoordinator::HandleDefaultEditorKeyDown	191
 src/workspace/coordinators/WorkspaceSidebarCoordinator.cpp	WorkspaceShell::MakeSidebarCoordinator	188
 src/project/PatchGenerator.cpp	BuildUnifiedPatch	187
+src/workspace/shell/WorkspaceShellSidebar.cpp	WorkspaceShell::MakeNotesService	191
 src/workspace/render/WorkspaceShellRenderChrome.cpp	WorkspaceShell::RenderWindowChrome	186
 src/workspace/control/ControlUiShellSources.cpp	WorkspaceShell::ControlUiSidebar	185
-src/workspace/render/WorkspaceShellRenderFrame.cpp	WorkspaceShell::PrepareTextPaneUnits	182
+src/terminal/TerminalSessionCsi.cpp	TerminalSession::HandleEscapeSequenceLocked	184
 src/workspace/shell/WorkspaceShellBootstrapper.cpp	WorkspaceShell::Bootstrapper::WirePluginRuntime	181
 src/server/WorkspaceTree.cpp	WorkspaceTree::RowsFor	181
-src/terminal/TerminalSessionHost.cpp	TerminalSession::ApplyHostFrame	180
 src/workspace/shell/WorkspaceShellRedraw.cpp	WorkspaceShell::HandleScheduledWakeSources	178
 src/project/ProjectSearchService.cpp	RunProjectSearch	174
 src/workspace/coordinators/WorkspaceMergeMouseCoordinator.cpp	MergeMouseCoordinator::HandleButtonDown	173
 src/workspace/render/WorkspaceShellRenderFrame.cpp	WorkspaceShell::PrepareHoverFrame	170
 src/workspace/control/ControlSpec.cpp	ParseControlSpec	168
-src/workspace/persistence/WorkspacePersistenceBinaryInternal.h	DecodeEditorTab	166
+src/workspace/render/WorkspaceShellRenderFrame.cpp	WorkspaceShell::PrepareTextPaneUnits	166
+src/terminal/TerminalSessionHost.cpp	TerminalSession::ApplyHostFrame	166
 src/workspace/control/ControlUiQuery.cpp	ControlUiQuery::Build	165
 src/workspace/shell/WorkspaceShellSidebarMouse.cpp	WorkspaceShell::MakeSidebarMouseCoordinator	162
 src/workspace/coordinators/WorkspaceTabMouseCoordinator.cpp	TabMouseCoordinator::HandleButtonDown	162
-src/workspace/control/ControlChannelService.cpp	ControlChannelService::HandleQuery	161
 src/workspace/render/WorkspaceShellRenderFrame.cpp	WorkspaceShell::PrepareFrameCompletions	160
+src/workspace/persistence/WorkspacePersistenceBinaryInternal.h	DecodeEditorTab	158
 src/workspace/coordinators/WorkspaceTabCoordinatorShellBridge.cpp	WorkspaceShell::MakeTabCoordinator	158
 src/workspace/shell/WorkspaceShellTerminalTabs.cpp	WorkspaceShell::ConsumeTerminalSessionUpdates	158
 src/workspace/coordinators/WorkspaceKeyInputCoordinator.cpp	KeyInputCoordinator::DispatchKeyDown	158
 src/plugin/PluginHostCallbacks.cpp	PluginHost::Impl::BuildRoutedCallbacks	157
 src/workspace/shell/WorkspaceShellPrompts.cpp	WorkspaceShell::ConfirmPromptSurface	156
 src/workspace/coordinators/WorkspaceKeyInputCoordinatorSurfaces.cpp	KeyInputCoordinator::HandleOverlayKeyDown	156
-src/compare/ComparePresentationModel.cpp	BuildComparePresentationModelInto	153
 src/terminal/TerminalHostWire.cpp	DecodeTerminalHostFrame	153

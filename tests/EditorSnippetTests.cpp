@@ -104,6 +104,147 @@ void TestSnippetSimpleExpansion() {
   Expect(session.active, "placeholder session should be active before final stop");
 }
 
+std::string SnippetBufferText(const TextViewport& viewport) {
+  std::string out;
+  for (std::size_t i = 0; i < viewport.lines().size(); ++i) {
+    if (i != 0) {
+      out += "\\n";
+    }
+    out += viewport.lines()[i];
+  }
+  return out;
+}
+
+std::string DescribeSnippetRange(const SelectionRange& range) {
+  return "(" + std::to_string(range.start.line) + "," + std::to_string(range.start.column) + ")-(" +
+         std::to_string(range.end.line) + "," + std::to_string(range.end.column) + ")";
+}
+
+std::string DescribeSnippetTab(const SnippetSessionState& session, int tab) {
+  const auto found = session.ranges_by_tab.find(tab);
+  if (found == session.ranges_by_tab.end()) {
+    return "none";
+  }
+  std::string out = std::to_string(found->second.size()) + " range(s)";
+  for (const SelectionRange& range : found->second) {
+    out += " " + DescribeSnippetRange(range);
+  }
+  return out;
+}
+
+bool ExpandSnippetInAnEmptyDocument(TextViewport& viewport, SnippetSessionState& session,
+                                    std::string_view body) {
+  viewport.LoadContent("", "/tmp/snippet.cpp");
+  viewport.BeginUndoGroup();
+  return ExpandSnippetAtSelection(viewport, session, SelectionRange{{0, 0}, {0, 0}}, body);
+}
+
+void TestSnippetMultiLinePlaceholderKeepsItsEndColumnWhenAnEarlierStopGrows() {
+  TextViewport viewport;
+  SnippetSessionState session;
+  Expect(ExpandSnippetInAnEmptyDocument(viewport, session, "$1 ${2:foo\nbar}baz"),
+         "fixture: the snippet expands");
+  Expect(SnippetBufferText(viewport) == " foo\\nbarbaz",
+         "fixture: the expansion is ' foo' / 'barbaz', got: " + SnippetBufferText(viewport));
+  const auto before = session.ranges_by_tab.find(2);
+  Expect(before != session.ranges_by_tab.end() && before->second.size() == 1 &&
+             before->second[0].start == TextPosition{0, 1} &&
+             before->second[0].end == TextPosition{1, 3},
+         "fixture: tab 2 spans (0,1)-(1,3), got: " + DescribeSnippetTab(session, 2));
+
+  Expect(SnippetTryInsertText(viewport, session, "a"), "fixture: typing at the first stop is taken");
+  Expect(SnippetBufferText(viewport) == "a foo\\nbarbaz",
+         "fixture: the typed text lands at the first stop, got: " + SnippetBufferText(viewport));
+  const auto after = session.ranges_by_tab.find(2);
+  Expect(after != session.ranges_by_tab.end() && after->second.size() == 1 &&
+             after->second[0].start == TextPosition{0, 2} &&
+             after->second[0].end == TextPosition{1, 3},
+         "tab 2 starts one column later and still ends at (1,3), got: " +
+             DescribeSnippetTab(session, 2));
+
+  Expect(SnippetNavigateTab(viewport, session, false), "fixture: Tab goes to the second stop");
+  Expect(viewport.SelectedText() == "foo\nbar",
+         "the second stop selects its whole placeholder, got: '" + viewport.SelectedText() + "'");
+}
+
+void TestSnippetTypingOverAPlaceholderDropsTheStopsNestedInItAndKeepsTheirMirrorsOutside() {
+  TextViewport viewport;
+  SnippetSessionState session;
+  Expect(ExpandSnippetInAnEmptyDocument(viewport, session, "$3 ${1:a ${2:b ${3:c}}}$0"),
+         "fixture: the snippet expands");
+  Expect(SnippetBufferText(viewport) == "c a b c",
+         "fixture: the expansion is 'c a b c', got: " + SnippetBufferText(viewport));
+  Expect(SnippetTryInsertText(viewport, session, "x"), "fixture: typing over the first stop is taken");
+  Expect(SnippetBufferText(viewport) == "c x",
+         "fixture: the typed text replaces the placeholder, got: " + SnippetBufferText(viewport));
+  Expect(session.ranges_by_tab.count(2) == 0,
+         "tab 2 was inside the replaced placeholder and is gone, got: " +
+             DescribeSnippetTab(session, 2));
+  const auto outer = session.ranges_by_tab.find(3);
+  Expect(outer != session.ranges_by_tab.end() && outer->second.size() == 1,
+         "tab 3 keeps only its mirror outside the replaced placeholder, got: " +
+             DescribeSnippetTab(session, 3));
+}
+
+void TestSnippetTypingOverAPlaceholderDropsEveryLevelNestedInIt() {
+  TextViewport viewport;
+  SnippetSessionState session;
+  Expect(ExpandSnippetInAnEmptyDocument(viewport, session, "${1:a ${2:b ${3:c}}}$0"),
+         "fixture: the snippet expands");
+  Expect(SnippetBufferText(viewport) == "a b c",
+         "fixture: the expansion is 'a b c', got: " + SnippetBufferText(viewport));
+  Expect(SnippetTryInsertText(viewport, session, "x"), "fixture: typing over the first stop is taken");
+  Expect(SnippetBufferText(viewport) == "x",
+         "fixture: the typed text replaces the placeholder, got: " + SnippetBufferText(viewport));
+  Expect(session.ranges_by_tab.count(2) == 0 && session.ranges_by_tab.count(3) == 0,
+         "tabs 2 and 3 were inside the replaced placeholder and are gone, got tab 2: " +
+             DescribeSnippetTab(session, 2) + ", tab 3: " + DescribeSnippetTab(session, 3));
+}
+
+void TestSnippetTypingOverAPlaceholderLeavesItsMultiLineMirrorInPlace() {
+  TextViewport viewport;
+  SnippetSessionState session;
+  Expect(ExpandSnippetInAnEmptyDocument(viewport, session, "${1:x} ${1:y\nz}"),
+         "fixture: the snippet expands");
+  Expect(SnippetBufferText(viewport) == "x y\\nz",
+         "fixture: the expansion is 'x y' / 'z', got: " + SnippetBufferText(viewport));
+  Expect(SnippetTryInsertText(viewport, session, "!"), "fixture: typing over the first stop is taken");
+  Expect(viewport.lines()[0].starts_with("! "),
+         "the typed text replaces the first placeholder and the space after it stays, got: " +
+             SnippetBufferText(viewport));
+}
+
+void TestSnippetTypingInANestedMirrorLeavesTheFirstLineOfItsMultiLineParentAlone() {
+  TextViewport viewport;
+  SnippetSessionState session;
+  Expect(ExpandSnippetInAnEmptyDocument(viewport, session, "${1:a\n${2:b $1}}"),
+         "fixture: the snippet expands");
+  Expect(SnippetBufferText(viewport) == "a\\nb ",
+         "fixture: the expansion is 'a' / 'b ', got: " + SnippetBufferText(viewport));
+  viewport.ClearSelection();
+  viewport.MoveCursorTo(1, 2);
+  const bool taken = SnippetTryInsertText(viewport, session, "x");
+  Expect(viewport.lines()[0] == "a",
+         std::string("typing at (1,2) leaves the first line alone (the snippet ") +
+             (taken ? "took" : "declined") + " the text), got: " + SnippetBufferText(viewport));
+}
+
+void TestSnippetZeroWidthStopBeforeTheEditedOneStaysWhereItIs() {
+  TextViewport viewport;
+  SnippetSessionState session;
+  Expect(ExpandSnippetInAnEmptyDocument(viewport, session, "$2$1"), "fixture: the snippet expands");
+  Expect(SnippetBufferText(viewport).empty(),
+         "fixture: two bare stops expand to nothing, got: " + SnippetBufferText(viewport));
+  Expect(SnippetTryInsertText(viewport, session, "a"), "fixture: typing at the first stop is taken");
+  Expect(SnippetBufferText(viewport) == "a",
+         "fixture: the first stop holds 'a', got: " + SnippetBufferText(viewport));
+  Expect(SnippetNavigateTab(viewport, session, false), "fixture: Tab goes to the second stop");
+  Expect(SnippetTryInsertText(viewport, session, "b"),
+         "fixture: typing at the second stop is taken, tab 2: " + DescribeSnippetTab(session, 2));
+  Expect(SnippetBufferText(viewport) == "ba",
+         "the second stop is written before the first, got: " + SnippetBufferText(viewport));
+}
+
 void TestSnippetLinesTakeTheIndentationOfTheTriggerLine() {
   constexpr std::string_view kBody = "if (${1:ready}) {\n\t$0\n}\n\ndone();";
   struct Case {
@@ -934,6 +1075,18 @@ void RegisterEditorSnippetTests(std::vector<TestCase>& tests) {
   AddTest(tests, "EditorSnippet/ParseBareTabStopReadsAllDigits",
           TestSnippetParseBareTabStopReadsAllDigits);
   AddTest(tests, "EditorSnippet/ABodyThatIsNoSnippetIsInsertedAsItIs", TestABodyThatIsNoSnippetIsInsertedAsItIs);
+  AddTest(tests, "EditorSnippet/MultiLinePlaceholderKeepsItsEndColumnWhenAnEarlierStopGrows",
+          TestSnippetMultiLinePlaceholderKeepsItsEndColumnWhenAnEarlierStopGrows);
+  AddTest(tests, "EditorSnippet/TypingOverAPlaceholderDropsTheStopsNestedInItAndKeepsTheirMirrorsOutside",
+          TestSnippetTypingOverAPlaceholderDropsTheStopsNestedInItAndKeepsTheirMirrorsOutside);
+  AddTest(tests, "EditorSnippet/TypingOverAPlaceholderDropsEveryLevelNestedInIt",
+          TestSnippetTypingOverAPlaceholderDropsEveryLevelNestedInIt);
+  AddTest(tests, "EditorSnippet/TypingOverAPlaceholderLeavesItsMultiLineMirrorInPlace",
+          TestSnippetTypingOverAPlaceholderLeavesItsMultiLineMirrorInPlace);
+  AddTest(tests, "EditorSnippet/TypingInANestedMirrorLeavesTheFirstLineOfItsMultiLineParentAlone",
+          TestSnippetTypingInANestedMirrorLeavesTheFirstLineOfItsMultiLineParentAlone);
+  AddTest(tests, "EditorSnippet/ZeroWidthStopBeforeTheEditedOneStaysWhereItIs",
+          TestSnippetZeroWidthStopBeforeTheEditedOneStaysWhereItIs);
   AddTest(tests, "EditorSnippet/ParseRejectsHugeTabId", TestSnippetParseRejectsHugeTabId);
   AddTest(tests, "EditorSnippet/ParseRejectsTooManyPlaceholders",
           TestSnippetParseRejectsTooManyPlaceholders);

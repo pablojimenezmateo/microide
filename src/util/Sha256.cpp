@@ -2,8 +2,6 @@
 
 #include <array>
 #include <cstring>
-#include <fstream>
-#include <system_error>
 
 namespace microide::util {
 
@@ -140,33 +138,6 @@ std::string Sha256Hex(std::span<const std::byte> data) {
 std::string Sha256Hex(std::string_view data) {
   Sha256 hasher;
   hasher.Update(data);
-  return hasher.FinishHex();
-}
-
-std::optional<std::string> Sha256FileHex(const std::filesystem::path& path) {
-  std::error_code status_error;
-  const std::filesystem::file_status status = std::filesystem::status(path, status_error);
-  if (status_error || !std::filesystem::is_regular_file(status)) {
-    return std::nullopt;
-  }
-
-  std::ifstream file(path, std::ios::binary);
-  if (!file) {
-    return std::nullopt;
-  }
-  Sha256 hasher;
-  std::array<char, 64 * 1024> chunk;
-  while (file) {
-    file.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
-    const std::streamsize got = file.gcount();
-    if (got > 0) {
-      hasher.Update(std::span<const std::byte>(reinterpret_cast<const std::byte*>(chunk.data()),
-                                               static_cast<std::size_t>(got)));
-    }
-  }
-  if (file.bad()) {
-    return std::nullopt;
-  }
   return hasher.FinishHex();
 }
 

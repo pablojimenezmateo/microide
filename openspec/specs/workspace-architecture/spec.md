@@ -259,3 +259,13 @@ Remote client components SHALL live in `src/project/remote/` (codec, `RemoteServ
 - **WHEN** a file under `src/server/` includes, directly or transitively, an SDL header or a header outside the kernel source list
 - **THEN** the architecture lint fails naming the include chain
 
+### Requirement: Closing a project does not wait for its file reads
+Closing or leaving a project SHALL cancel that project's file reads and git gathers without waiting for the worker threads that run them, and SHALL wait only for a save in flight. A read cancelled this way SHALL be reported to its owner as cancelled before the project's state is torn down, and a result the reader produces afterwards SHALL reach nobody. A read's worker step SHALL own everything it touches (values and shared ownership; no `this`, reference or address of shell or project state).
+
+#### Scenario: A read held on the reader thread does not hold up the close
+- **WHEN** a project is closed, or a quit is asked for, while the reader thread is inside a read's worker step
+- **THEN** the call returns without waiting for that step, every pending read's owner has been told it was cancelled exactly once, and nothing is applied when the step later finishes
+
+#### Scenario: A worker step that borrows fails the lint
+- **WHEN** an `on_worker` step under `src/workspace` captures `this`, a reference or an address, or the compare load request holds its launcher as a raw pointer
+- **THEN** `CheckReadWorkerStepsOwnWhatTheyTouch` fails naming the site

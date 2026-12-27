@@ -16,13 +16,20 @@ using namespace detail;
 
 namespace {
 
-std::uint64_t FingerprintOf(const NotificationEntryViewModel& entry, std::uint64_t style) {
+std::string_view FittedToastLine(const render::TextRenderer& text_renderer, std::string_view line,
+                                 const NotificationToastLayout& toast) {
+  return text_renderer.TruncateToWidthEphemeralView(line, toast.text.w);
+}
+
+std::uint64_t FingerprintOf(const NotificationEntryViewModel& entry, const render::TextRenderer& text_renderer,
+                            std::uint64_t style) {
   const auto& [index, tone, message, lines, progress, layout, buttons, focused] = entry;
   const auto& [rect, accent, text, button_row, progress_track] = layout;
+  (void)message;
   PaintFingerprint fingerprint;
-  fingerprint.Add(index).Add(tone).Add(message).Add(lines.size());
+  fingerprint.Add(index).Add(tone).Add(lines.size());
   for (const std::string_view line : lines) {
-    fingerprint.Add(line);
+    fingerprint.Add(FittedToastLine(text_renderer, line, layout));
   }
   fingerprint.Add(progress.has_value()).Add(progress.value_or(0.0f));
   fingerprint.Add(rect).Add(accent).Add(text).Add(button_row).Add(progress_track);
@@ -50,6 +57,7 @@ SDL_Color ToneAccent(const render::Theme& theme, NotificationService::Tone tone)
 
 void PrepareNotificationToastsFrame(PreparedFrameState& frame, SDL_Renderer* renderer,
                                     const NotificationsViewModel& toasts, const render::Theme& theme,
+                                    const render::TextRenderer& text_renderer,
                                     const std::function<void(const SDL_FRect&)>& damage) {
   frame.notification_toasts = toasts;
   std::vector<DerivedDamage::Unit>& units = frame.derived_damage.Begin(DerivedSurface::NotificationToasts);
@@ -66,7 +74,7 @@ void PrepareNotificationToastsFrame(PreparedFrameState& frame, SDL_Renderer* ren
                                   .value();
   for (const NotificationEntryViewModel& entry : frame.notification_toasts.entries) {
     units.push_back(DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(renderer, entry.layout.rect),
-                                        .fingerprint = FingerprintOf(entry, style)});
+                                        .fingerprint = FingerprintOf(entry, text_renderer, style)});
   }
   frame.derived_damage.Commit(DerivedSurface::NotificationToasts, damage);
 }
@@ -90,7 +98,7 @@ void PaintNotificationToasts(SDL_Renderer* renderer, const PreparedFrameState& f
                                   toast.text.y + kNotificationToastPadding + line_height * static_cast<float>(line),
                                   toast.text.w, line_height};
         DrawVCenteredTextOn(text_renderer, renderer, line_rect, 0.0f, theme.text_primary, theme.overlay_background,
-                            text_renderer.TruncateToWidthEphemeralView(entry.lines[line], toast.text.w));
+                            FittedToastLine(text_renderer, entry.lines[line], toast));
       }
     }
 

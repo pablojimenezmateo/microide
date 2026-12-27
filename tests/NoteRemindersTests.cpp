@@ -6,12 +6,15 @@
 #include "project/NoteReminderFiles.h"
 #include "project/NoteReminders.h"
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <latch>
 #include <optional>
 #include <ctime>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace microide::tests {
@@ -391,6 +394,64 @@ void TestAtMost256ReminderFilesAreRead() {
   Expect(folder.reminders.size() == notes::kMaxReminderFiles, "at most 256 reminder files are read");
 }
 
+void TestOneClaimOfADueReminderWins() {
+  TemporaryDirectory root;
+  const std::filesystem::path notes_root = root.path();
+  project::FileWriteGate& gate = project::LocalFileWriteGate();
+  WriteFile(notes_root / "plan.md", "plan\n");
+  const notes::ReminderRecord due{.due = 100, .repeat = std::nullopt, .unseen = false, .changed = 50};
+  const notes::ReminderRecord rung = notes::RungReminder(due, 150);
+  Expect(rung.unseen && rung.due == 0 && rung.changed == due.due, "a rung one-time reminder is unseen and no longer due");
+  Expect(notes::ClaimReminderRings(gate, notes_root, {}).empty() &&
+             !std::filesystem::exists(notes_root / ".sync" / "reminders.lock"),
+         "nothing to claim takes no lock");
+  Expect(notes::StoreReminderFile(gate, notes_root, "plan.md", due), "the reminder is on disk");
+  const std::vector<notes::ReminderRingClaim> claim = {{.note = "plan.md", .expected = due, .rung = rung}};
+  const std::filesystem::path file = notes_root / notes::ReminderFilePath("plan.md");
+
+  const std::vector<notes::ReminderRingOutcome> first = notes::ClaimReminderRings(gate, notes_root, claim);
+  Expect(first.size() == 1 && first[0].won && first[0].on_disk == rung && notes::ReadReminderFile(file) == rung,
+         "the first claim wins and the rung reminder is what the file holds");
+  const std::vector<notes::ReminderRingOutcome> second = notes::ClaimReminderRings(gate, notes_root, claim);
+  Expect(second.size() == 1 && !second[0].won && second[0].on_disk == rung,
+         "a second claim of the same ring loses and is told what the file holds");
+
+  Expect(notes::StoreReminderFile(gate, notes_root, "plan.md", std::nullopt), "the reminder is removed");
+  const std::vector<notes::ReminderRingOutcome> gone = notes::ClaimReminderRings(gate, notes_root, claim);
+  Expect(gone.size() == 1 && !gone[0].won && !gone[0].on_disk.has_value() && !std::filesystem::exists(file),
+         "a claim of a reminder removed meanwhile loses and writes nothing");
+}
+
+void TestClaimsRacingFromManyThreadsRingOnce() {
+  TemporaryDirectory root;
+  const std::filesystem::path notes_root = root.path();
+  project::FileWriteGate& gate = project::LocalFileWriteGate();
+  WriteFile(notes_root / "plan.md", "plan\n");
+  const notes::ReminderRecord due{.due = 100, .repeat = std::nullopt, .unseen = false, .changed = 50};
+  constexpr int kWindows = 8;
+  for (int round = 0; round < 20; ++round) {
+    Expect(notes::StoreReminderFile(gate, notes_root, "plan.md", due), "the reminder is due again");
+    std::latch start(1);
+    std::atomic<int> won{0};
+    {
+      std::vector<std::jthread> windows;
+      for (int window = 0; window < kWindows; ++window) {
+        windows.emplace_back([&] {
+          const std::vector<notes::ReminderRingClaim> claim = {
+              {.note = "plan.md", .expected = due, .rung = notes::RungReminder(due, 150)}};
+          start.wait();
+          for (const notes::ReminderRingOutcome& outcome : notes::ClaimReminderRings(gate, notes_root, claim)) {
+            won.fetch_add(outcome.won ? 1 : 0);
+          }
+        });
+      }
+      start.count_down();
+    }
+    Expect(won.load() == 1, "of " + std::to_string(kWindows) + " claims at once exactly one wins, not " +
+                                std::to_string(won.load()));
+  }
+}
+
 void RegisterNoteRemindersTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NoteReminders/ClockTimesAndDays", TestClockTimesAndDays);
   AddTest(tests, "NoteReminders/Durations", TestDurations);
@@ -406,6 +467,8 @@ void RegisterNoteRemindersTests(std::vector<TestCase>& tests) {
   AddTest(tests, "PersistedState/AReminderFileNeedsItsDueAndChangeTimes", TestAReminderFileNeedsItsDueAndChangeTimes);
   AddTest(tests, "PersistedState/ReminderFilesAreReadOneByOne", TestReminderFilesAreReadOneByOne);
   AddTest(tests, "PersistedState/AtMost256ReminderFilesAreRead", TestAtMost256ReminderFilesAreRead);
+  AddTest(tests, "NoteReminders/OneClaimOfADueReminderWins", TestOneClaimOfADueReminderWins);
+  AddTest(tests, "NoteReminders/ClaimsRacingFromManyThreadsRingOnce", TestClaimsRacingFromManyThreadsRingOnce);
 }
 
 }

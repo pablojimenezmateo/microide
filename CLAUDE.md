@@ -153,7 +153,8 @@ Shell and coordinators
 - The shell is a thin orchestrator: `WorkspaceShell.h` <= 400 and `WorkspaceShell.cpp` <= 600 code lines, `WorkspaceShellMembers.inc` under a cap that ratchets DOWN (read it from the test, never from memory), companion TUs capped at 45. New behavior lands on a service. `CheckShellFileSize`, `CheckWorkspaceShellCompanionTuCount`
 - `Make*Service()`/`Make*Coordinator()` results are bound by reference and never captured by value into a lambda. `CheckShellGlueIsBoundByReference`, `CheckFactoryResultsAreNotCapturedByValue`
 - No `platform::RunSubprocess` and no synchronous subprocess wait in workspace code; dispatch through `ProjectBackgroundExecutor`. `CheckNoSynchronousSubprocessInWorkspace`, `CheckNoSynchronousSubprocessWaitInWorkspace`
-- A git gather (`run_off_shell_thread`) runs on `file_io_.gathers`, never on a file reader: closing or leaving a project cancels that project's gathers without waiting, and close flushes only true file reads. `CheckGitGathersRunOnTheGatherWorker`
+- A git gather (`run_off_shell_thread`) runs on `file_io_.gathers`, never on a file reader: closing or leaving a project cancels that project's gathers without waiting. `CheckGitGathersRunOnTheGatherWorker`
+- Closing or leaving a project cancels its file reads and waits for none: a read's `on_worker` step captures values and shared pointers only (no `this`, reference or address; a launcher as `shared_launcher()`), and only a save in flight is waited for. `CheckReadWorkerStepsOwnWhatTheyTouch`
 - `project::` git entry points called from `src/workspace` outside the git worker units are counted against a cap that ratchets DOWN; a diff reads git through `git/CompareTabLoad` on the reader thread. `CheckWorkspaceGitCallsRatchetDown`
 - Overlays hide through `DismissOverlay` / `HideOverlay(state)`, never a bare `overlay.visible = false`. `CheckOverlayDismissalIsCentralized`
 - A coordinator calls the services it uses through a `Services` struct of references, not through one-line `Make*` hooks that only forward to a service; the count of such hooks ratchets DOWN (read the cap from the test). A hook stays only as a test seam a test actually fakes. `CheckFactoryHooksDoNotForwardToServices`
@@ -189,6 +190,7 @@ Persistence, files and processes
 - Git availability is three states (`GitAvailability{Unknown, Repository, NotARepository}`), never a bool. Reviewer.
 - A remote project's mirror never runs on the shell thread: the engine's queue loads the table (`LoadStore`), is its one writer (`PutEntry` / `EraseEntry`, a copy of the entry in between), and holds `mutex_` over no file, host, queue or callback call. `CheckRemoteProjectLoadsItsMirrorOnTheEngine`, `CheckMirrorEngineHoldsItsMutexOverNoBlockingWork`
 - Notes sync reaches the hub only through `NotesSyncLink`'s worker: `NotesSyncService` is built from operations and names no shell, engine, store, workspace or session, and the link holds its `mutex_` over no session, engine, file or callback call. `CheckNotesSyncServiceReachesSyncOnlyThroughItsLink`, `CheckNotesSyncLinkHoldsItsMutexOverNoBlockingWork`
+- The notes units that run on workers (the notes kernel in `src/project`, the sync link and engine) are handed the notes root and the trash folder and read no environment: no `NotesRoot()`, `getenv`, `SystemTrashFolder` or `MovePathToTrash` there beyond the listed resolves. `CheckWorkerRunNotesUnitsReadNoEnvironment` (worker lambdas in `src/workspace`: reviewer)
 - Numeric tokens parse through `util/Parse.h`; no `try`/`catch` around `std::sto*`. `CheckThrowingStoParsers`
 - LSP `didOpen`/`didChange` are never sent synchronously on the tab-activation path. `CheckLspDidOpenIsNonBlocking`
 
@@ -204,6 +206,7 @@ User-visible text
 
 Design system (vocabulary and component catalog: `guidelines/ui-shell.md` § Design system)
 - UI sizes are the tokens of `workspace/UiMetrics.h`, or expressions of them; a named literal size elsewhere in `src/workspace` counts against a cap that ratchets DOWN (read it from the test). `CheckChromeSizeConstantsRatchetDown`
+- A spacing written inline is a gap token or a sum of them; an inline `8`, `12`, `14`, `16` or `18` operand in `src/workspace` counts against a cap that ratchets DOWN (read it from the test). `CheckInlineSpacingRatchetsDown`
 - Colours are `render::Theme` roles, and a state colour is a tone through `render/TonePaint.h`; `SDL_Color` literals in `src/workspace` are capped. `CheckChromeColorLiteralsRatchetDown`
 - A mark is a drawn glyph, never a typed character: none of `◆ ◐ ● ○ ◌ ✓ ✕ × ■ ▸ ▾ ⌄ ⌃ ‹ ↑ ↓ ⋯ ⇅` in a `src/workspace` string literal (exempt: `control/` protocol text, `WindowTitleText.h`). `CheckMarksAreDrawnNotTyped`
 - A text action is the one filled primary of its surface (`DrawPrimaryAction`) or a plain text action (`DrawTextAction`), a toggle shows "on" as a neutral fill (`DrawTextToggle`), and nothing is a bordered box: the bordered style is deleted and no site may draw one again. `CheckNoBorderedButtons`

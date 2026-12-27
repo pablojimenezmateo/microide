@@ -267,7 +267,9 @@ this document's § 7, what a user still missed:
 - **Host picker**: Tab in the host prompt and `remote-open` complete from the
   hosts in use and `~/.ssh/config` (with `Include`).
 - **Freshness fixes**: a tracked file under a directory the watch prunes (`build/`)
-  is polled; opening a stale or absent file pulls it first (§ 7.3), a large one
+  is followed by its events: the server watches that directory, and each skipped
+  directory on the way to it, for as long as it holds a tracked member, and lets
+  through only the events of tracked files (no poll, no cap); opening a stale or absent file pulls it first (§ 7.3), a large one
   streamed beside the backfill instead of behind it.
 - **Status segment** (§ 7.4): first-sync progress and unsent saves.
 - **Pending rows** (§ 7.3): the engine publishes its absent paths as an immutable
@@ -414,7 +416,7 @@ Constraints that scope every decision:
 | The heavy subsystems are **pipe-shaped** | `project/GitCommandUtil.h` (`ReadGitCommandOutput`), `platform/AsyncSubprocess.h` | Prefixing an argv with `ssh -S <ctl> <host> --` makes git, LSP and DAP remote with no protocol work. |
 | `StdioJsonRpcClientTransport` is a generic, hardened stdio JSON-RPC client — framing, bounded queues, wedged-peer teardown, poll-based I/O thread, perf counters — and `JsonRpcMessageFraming` is the shared codec | `workspace/StdioJsonRpcClientTransport.h`, `workspace/JsonRpcMessageFraming.h` | The transport's *behaviour* is reused — bounded queues, wedged-peer teardown, the poll-based I/O thread, the perf counters — while its codec is not: § 6.4 carries content rather than requests and uses binary frames. The split matters, because the hardened part is the thread and queue discipline, not `Content-Length`. |
 | The terminal is **not** argv-shaped: it `execl`s `shell_path -i` or `shell_path -lc <cmd>` on a local pty | `platform/TerminalBackend.cpp`, `TerminalStartRequest` | `terminal.shell = "ssh host"` fails (`-i` is ssh's identity flag). The remote terminal is a launch-path change, not a setting. § 6.5. |
-| Path ↔ URI conversion funnels through `FileUriForPath` / `PathFromFileUri` (12 caller files; all but one are LSP and DAP — `WorkspaceToolDownloader` decodes a download URL, not a workspace URI) | `workspace/FileUri.h` | The single place where the editor's (mirror) paths meet a process that runs on the server. One mapper, injected there, translates both directions. |
+| Path ↔ URI conversion funnels through `FileUriForPath` / `PathFromFileUri` (its callers are LSP and DAP) | `workspace/FileUri.h` | The single place where the editor's (mirror) paths meet a process that runs on the server. One mapper, injected there, translates both directions. |
 | Project identity is `std::filesystem::path` everywhere (`project_roots`, `recent_project_roots`, the per-project state directory name in `WorkspaceProjectPresentation.cpp`, breakpoints keyed by file) | `services/ProjectCatalogService.h`, `persistence/WorkspacePersistenceFormat.h`, `WorkspaceProjectPresentation.cpp:38` | The mirror `tree/` is still the filesystem root every I/O site sees, so those ~170 `.root` uses in `src/workspace` stay paths. What *names* the project becomes a `ProjectId` (Groundwork G8), and the persisted format changes deliberately. § 6.8. |
 | Git deliberately reads `.git` directly in places (`ReadPendingMergeHeadId`, `ResolveGitDirectory`, `GitRepositoryMetadataTracker`, `StatusBarModelService::read_head_branch`) | `src/project/Git*`, `services/StatusBarModelService.h` | `.git` is not mirrored (§ 6.2), so these need a data source: the server pushes `git/metadata`. They must not read the mirror's (absent) `.git` and conclude "not a repo". |
 | Project search reads real bytes off disk per candidate (`ReadFileForTextSearch(absolute_root / relative_path, buffer)`) with no content-version check | `project/ProjectSearchService.cpp:382` | Search over a mirror whose content is behind the host does not degrade, it **lies**: it reports matches from bytes the host no longer has and misses matches in bytes it has not pulled. With agents writing continuously that is the normal case, not the edge case, and there is no in-band signal that the answer is wrong. This single fact is why remote search runs on the server (§ 6.11) rather than over the mirror. |
@@ -1357,9 +1359,10 @@ manifest hash. So:
   HOST's copy of a file) and matches local after. What it cannot reach is a path
   inside a server's ARGV (TD-2026-10-07-322).
 
-  **One of those 12 files is not a project path.**
-  `WorkspaceToolDownloader.cpp:49` calls `PathFromFileUri` on a download **URL**,
-  not on a workspace URI, and routing it through the mapper would map a path that
+  **Not every `FileUri` caller holds a project path.** When this was written one
+  of those 12 files, `WorkspaceToolDownloader.cpp` (deleted since: nothing but its
+  own tests called it), ran `PathFromFileUri` on a download **URL**, not on a
+  workspace URI, and routing it through the mapper would have mapped a path that
   never belonged to either machine. "Inject the mapper at every `FileUri` caller"
   is therefore the wrong instruction, and the kind that passes review: the mapper
   belongs at the LSP and DAP protocol seams specifically, and `FileUri.h` stays a
@@ -2402,6 +2405,18 @@ terminal's tab reads `<label> · detached`, its title in the secondary colour
 (`TerminalSession::host_detached`, `BottomPanelTabModel::detached`), and the badge
 goes on reattach.
 
+**One rule for a client that ends (2026-12-27).** Whoever drops a link sends what
+is queued on it first (`RemotePeer::FlushForTeardown`): a disconnect and a closed
+project on their own threads (`FailAfterFlush`), a quit in `~RemoteHostSession`,
+which used to stop the link at once and lost a `term/close` the link had not carried
+yet. The flush gives up when the link carried nothing for `TeardownLimits::stall`
+(500 ms) or after `total` (5 s). A quit is on the shell thread, so
+`RemoteHostService::SettleForQuit` hands every session the quit's one deadline
+(`EndBy`, 2 s from the quit, the budget the mirror saves wait under) and the flush
+gives up at whichever comes first. A terminal whose close was not carried stays on
+the host with no client; the next connect reopens it as an unclaimed terminal and
+its row says so.
+
 **Revised (2026-12-14): an outage is shown at its end, and only a long one.** A
 blip (the link back within `kHostDetachGrace`, 2 s) changes nothing: no badge, no
 line, and keys typed during it are held and sent on return. Past the grace the tab
@@ -2424,6 +2439,11 @@ whose frame did not fit), and a line written before it was lost with them. For t
 same reason `TakeBackHostRows` keeps the lines the client wrote itself above the
 screen when a taller screen takes rows back from the scrollback; it used to pop
 them with the host's rows. A link lost again before any frame is the same outage.
+A reset frame that comes later (`ForgetHostRows`) keeps them too: the rows the
+client wrote are the `count == 0` entries of `TerminalHostHistory::gaps`, taken out
+of the primary rows (the stash, while a full-screen program runs) before the host's
+rows are dropped and put back first, so older history fetched afterwards goes above
+them. A rule that stands for host lines not received goes with the rows it counted.
 
 **Revised (2026-11-02): unclaimed terminals are reopened, not offered.** A host
 terminal of the project's root that no tab claims and no client is attached to

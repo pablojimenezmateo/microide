@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <cctype>
@@ -548,7 +549,9 @@ struct GitBlameService::Impl {
     }
     ++generation->second;
     file_caches.erase(file_key);
-    published.erase(file_key);
+    if (published.erase(file_key) > 0) {
+      NotePublishedChangedLocked();
+    }
     latest_request_keys.erase(file_key);
     RemovePendingRequestsForFileLocked(file_key);
   }
@@ -559,6 +562,7 @@ struct GitBlameService::Impl {
       ++clear_generation;
       file_caches.clear();
       published.clear();
+      NotePublishedChangedLocked();
       ready_results.clear();
       file_generations.clear();
       latest_request_keys.clear();
@@ -600,7 +604,14 @@ struct GitBlameService::Impl {
       changed = true;
     }
     ready_results.clear();
+    if (changed) {
+      NotePublishedChangedLocked();
+    }
     return changed;
+  }
+
+  void NotePublishedChangedLocked() {
+    published_revision.fetch_add(1, std::memory_order_relaxed);
   }
 
   bool HasReadyResults() const {
@@ -883,6 +894,7 @@ struct GitBlameService::Impl {
   std::string active_request_key;
   std::unordered_map<std::string, FileCache> file_caches;
   std::unordered_map<std::string, PublishedFile> published;
+  std::atomic<std::uint64_t> published_revision{0};
   std::vector<ReadyResult> ready_results;
   std::unordered_map<std::string, std::uint64_t, util::TransparentStringHash, std::equal_to<>>
       file_generations;
@@ -916,6 +928,10 @@ GitBlameSnapshot GitBlameService::Snapshot(const GitBlameRequest& request) const
     return {};
   }
   return impl_->Snapshot(request);
+}
+
+std::uint64_t GitBlameService::PublishedRevision() const {
+  return impl_ == nullptr ? 0 : impl_->published_revision.load(std::memory_order_relaxed);
 }
 
 bool GitBlameService::ApplyReadyResults() {

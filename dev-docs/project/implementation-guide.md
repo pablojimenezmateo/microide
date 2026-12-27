@@ -76,7 +76,12 @@ The current SDL shell already includes:
   note's move with the attachments only it uses (shared ones copied, a clash renamed, the link
   rewrite reported to the caller); `NotesService` lists, creates, opens, renames, deletes and attaches on the
   serial write queue, so a note's rename or delete is ordered with its autosaves, and no file
-  call outside it is allowed (`CheckNotesFileOperationsGoThroughNotesService`). A tab is a note by
+  call outside it is allowed (`CheckNotesFileOperationsGoThroughNotesService`). The toast of a
+  delete offers Undo (`workspace/notes/NoteDeleteUndo`): the delete remembers what the trash
+  returned for that one operation and the reminders it removed, and Undo moves them back on the
+  write queue (`notes::RestoreTrashed`, over `platform::RestoreFromTrash`) and reports ordinary
+  writes to sync. Only the toast's action reaches it and the next delete replaces it; there is
+  no list of deleted notes on the desktop. A tab is a note by
   its path (`TabIsNote`): it autosaves whatever `editor.autosave` says, is written as typed, and
   counts as unsaved (`TabCountsAsUnsaved`) only after a failed write; the raw
   `TabEntryIsDirty` still drives autosave and reload-if-clean. The language server and blame skip
@@ -99,7 +104,11 @@ The current SDL shell already includes:
   `.reminders/<note path>` in the notes folder (kernel `project/NoteReminderFiles`: a structured
   record of due, repeat, unseen and the wall-clock change time; a ring's change time is the time it
   was due, so two machines that ring write the same bytes), written or deleted on the write queue
-  through the routed notes gate so sync carries it. Start-up reads the folder on the write queue
+  through the routed notes gate so sync carries it. A ring is claimed before it is shown
+  (`ClaimReminderRings`, on the write queue): under a `flock` on `.sync/reminders.lock` held for
+  the swap alone, the due record on disk is replaced by the rung one, and a window that finds
+  another record there takes it and stays silent, so several windows on one notes folder ring
+  once. `FileWriteService::Flush` finishes the writes its continuations begin. Start-up reads the folder on the write queue
   (at most 256 files, each untrusted on its own) and converts the old user-level `reminders` record
   once. A pulled reminder file reaches `NoteReminderService::Pulled` from the sync's `pulled` hook,
   which re-arms, rings a ring that came first from elsewhere, or closes the toast. A reminder file

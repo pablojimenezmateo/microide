@@ -60,14 +60,16 @@ void PersistenceCoordinator::SaveDebugState() {
   }
   persisted.selected_launch_config_index = state.selected_launch_config_index;
   persisted.watch_expressions = state.debug_watch.Expressions();
-  persisted.enabled_exception_filters = state.debug_breakpoints_panel.EnabledFilterIds();
-  persisted.exception_filters_seeded = state.debug_breakpoints_panel.Seeded();
-  persisted.exception_filter_conditions = state.debug_breakpoints_panel.FilterConditions();
+  for (const auto& [adapter, choice] : state.debug_breakpoints_panel.FilterChoicesByAdapter()) {
+    if (!choice.IsUnset()) {
+      persisted.exception_filter_choices.push_back(PersistedExceptionFilterChoice{
+          .adapter = adapter, .enabled = choice.enabled, .seeded = choice.seeded, .conditions = choice.conditions});
+    }
+  }
 
   if (persisted.files.empty() && persisted.launch_configs.empty() &&
-      persisted.watch_expressions.empty() && persisted.enabled_exception_filters.empty() &&
-      persisted.function_breakpoints.empty() && persisted.exception_filter_conditions.empty() &&
-      !persisted.exception_filters_seeded) {
+      persisted.watch_expressions.empty() && persisted.function_breakpoints.empty() &&
+      persisted.exception_filter_choices.empty()) {
     operations_.persistence_service->DeleteState(debug_path);
     return;
   }
@@ -138,10 +140,12 @@ void PersistenceCoordinator::RestoreDebugState() {
     state.selected_launch_config_index = persisted.selected_launch_config_index;
   }
   state.debug_watch.SetExpressions(std::move(persisted.watch_expressions));
-  state.debug_breakpoints_panel.SetEnabledFilterIds(std::move(persisted.enabled_exception_filters),
-                                                    persisted.exception_filters_seeded);
-  state.debug_breakpoints_panel.SetFilterConditions(
-      std::move(persisted.exception_filter_conditions));
+  DebugBreakpointsModel::FilterChoices choices;
+  for (PersistedExceptionFilterChoice& choice : persisted.exception_filter_choices) {
+    choices[std::move(choice.adapter)] = ExceptionFilterChoice{
+        .enabled = std::move(choice.enabled), .conditions = std::move(choice.conditions), .seeded = choice.seeded};
+  }
+  state.debug_breakpoints_panel.SetFilterChoices(std::move(choices));
   state.debug_breakpoints_panel.Rebuild(state.breakpoint_store, state.function_breakpoint_store);
 }
 

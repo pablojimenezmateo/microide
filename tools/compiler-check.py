@@ -106,7 +106,16 @@ def changed_since(ref, build):
         changed = {os.path.relpath(name, tree) for name in names} | {os.path.abspath(name) for name in names}
         for source in sources_that_read(changed, recorded_objects(tree)):
             sources[(tree / source).resolve()] = None
-    return list(sources)
+    return still_there(sources)
+
+
+def still_there(sources):
+    """Without the sources a build tree still records and the change deleted.
+
+    >>> still_there([pathlib.Path(__file__), pathlib.Path(__file__).with_name("deleted-by-the-change.cpp")]) == [pathlib.Path(__file__)]
+    True
+    """
+    return [source for source in sources if source.exists()]
 
 
 def android_only(text):

@@ -1324,6 +1324,22 @@ class LivenessTests(unittest.TestCase):
         self.assertEqual(oracle.starved, 1)
         self.assertEqual(oracle.reported, set(), "a starved answer leaves its subject open")
 
+    def test_a_wait_for_the_binarys_own_pages_is_counted_not_filed(self):
+        faults = ("   8 x wchan=folio_wait_bit_common syscall=-1 0x7fff4364a298\n"
+                  "   1 x wchan=0 syscall=running")
+        oracle = self.oracle(self.app(seconds=8.26, sched=(0.15, 0.01), waits=faults))
+        self.assertEqual(oracle.check(), [])
+        self.assertEqual(oracle.starved, 1)
+        self.assertEqual(oracle.reported, set(), "an answer the disk held back leaves its subject open")
+        computing = self.oracle(self.app(seconds=8.26, sched=(6.0, 0.01), waits=faults))
+        self.assertEqual(len(computing.check()), 1, "a main thread that computed is the app's own time")
+        for held in ("   7 x wchan=futex_do_wait syscall=202 0x7ffe71d93dc8\n   2 x wchan=hrtimer_nanosleep syscall=230 0x0",
+                     "   5 x wchan=folio_wait_bit_common syscall=0 0x11\n   1 x wchan=folio_wait_bit_common syscall=-1 0x7",
+                     "   3 x wchan=0 syscall=-1 0x7ffc", ""):
+            blocked = self.oracle(self.app(seconds=8.26, sched=(0.15, 0.01), waits=held))
+            self.assertEqual(len(blocked.check()), 1, f"a wait inside a system call is filed: {held!r}")
+            self.assertEqual(blocked.starved, 0)
+
     def test_a_wait_on_starved_helper_threads_is_counted_not_filed(self):
         oracle = self.oracle(self.app(seconds=4.0, sched=(0.5, 0.5), helpers=(2.5, 4.0)))
         self.assertEqual(oracle.check(), [])
@@ -5702,6 +5718,1516 @@ class IdleWindowTests(IdleOracleCheckTests):
                                    _past=mock.Mock(side_effect=[False, True]))[1]
         self.assertEqual(painted(30), [], "15 frames a second against 20 x the slow factor")
         self.assertEqual(painted(90), [("idle", "the app painted 45 frames a second while it was idle (budget 20)")])
+
+
+ORIGINAL = bytes(range(64)) * 4
+
+
+class _StateRecordApp:
+    """An app that does what PersistenceService does, or one thing wrong."""
+
+    def __init__(self, work: Path, wrong: str = "") -> None:
+        self.work = work
+        self.project = Path("/somewhere/taskflow")
+        self.wrong = wrong
+        self.rows: list[dict] = []
+        self.starts = 0
+        self.running = True
+        self.dirty = False
+        self.leaving = 0
+        self.modal: str | None = None
+        self.keys: list[str] = []
+        project = work / "state" / "microide" / "projects" / "taskflow-1"
+        other = work / "state" / "microide" / "projects" / "another-0"
+        project.mkdir(parents=True)
+        other.mkdir()
+        for record in (work / "state" / "microide" / "recents", project / "session", project / "config"):
+            record.write_bytes(ORIGINAL)
+        (other / "session").write_bytes(b"another project's, which this launch never reads")
+
+    def alive(self) -> bool:
+        return self.running
+
+    def query(self, what, args=None):
+        assert what == "notifications"
+        return list(self.rows)
+
+    def send(self, *words: str, record: bool = True):
+        assert words == ("quit",) and record is False, "the row of the fault redoes its quits in a replay"
+        if self.dirty and self.wrong != "hangs at quit":
+            self.modal = "unsaved-prompt"
+        elif self.wrong == "quits slowly":
+            self.leaving = 3
+        elif self.wrong != "hangs at quit":
+            self.running = False
+        return {"ok": True}
+
+    def ui(self):
+        if self.leaving:
+            self.leaving -= 1
+            self.running = self.leaving > 0
+            raise monkey_oracles.q.QaFailure("busy leaving")
+        return {"modal": self.modal}
+
+    def send_line(self, line: str, record: bool = True, **_):
+        assert record is False and self.modal == "unsaved-prompt"
+        if self.wrong == "takes no keys":
+            raise monkey_oracles.q.QaFailure("no answer")
+        self.keys.append(line)
+        if self.keys[-2:] == ["key right", "key return"]:
+            self.dirty = False
+            self.leaving = 2
+        return {"ok": True}
+
+    def restart(self, between=None, record: bool = True) -> None:
+        assert record is False, "the row of the fault redoes its restarts in a replay"
+        assert not (self.running and self.dirty), "this quit asks about unsaved text, and nobody answers"
+        self.running = False
+        self.modal, self.leaving = None, 0
+        if self.wrong == "writes over" and self.starts == 1:
+            for record in (self.work / "state" / "microide").rglob("*"):
+                if record.is_file() and not os.access(record, os.R_OK):
+                    record.chmod(0o600)
+                    record.write_bytes(b"a newer session")
+                    record.chmod(0)
+        if between is not None:
+            between()
+        self.starts += 1
+        self.rows = []
+        if self.wrong == "does not start" or (self.wrong == "does not start again" and self.starts == 2):
+            return
+        self.running = True
+        for role, (pattern, name) in monkey_oracles.STATE_FAULT_RECORDS.items():
+            for record in sorted((self.work / "state" / "microide").glob(pattern.format(project="taskflow"))):
+                self._load(record, name)
+
+    def _load(self, record: Path, name: str) -> None:
+        if self.wrong == "says nothing":
+            return
+        if not os.access(record, os.R_OK):
+            self.dirty = self.wrong in ("restores older text", "takes no keys")
+            self.rows.append({"message": f"Could not read {name}. Nothing is saved over what is stored until it "
+                                         f"can be read. {record}: permission denied."})
+            return
+        data = record.read_bytes()
+        if data == ORIGINAL:
+            if self.wrong == "still reported" and self.starts == 2:
+                self.rows.append({"message": f"Could not read {name}. {record}: permission denied."})
+            return
+        if self.wrong == "format unknown":
+            self.rows.append({"message": f"Could not read {name}. {record}: written in a format this version "
+                                         "does not know."})
+            return
+        aside = Path(str(record) + ".damaged-20261227-010203")
+        if self.wrong != "names no file":
+            record.rename(aside)
+            if self.wrong == "keeps other bytes":
+                aside.write_bytes(b"tidied")
+        self.rows.append({"message": f"Found damage in {name}; starting without what it held. "
+                                     f"The damaged file is kept as {aside}."})
+
+
+class StateLoadFaultTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        for name in ("NOTICE_SECONDS",):
+            patch = mock.patch.object(monkey_oracles.StateLoadFault, name, 0.0)
+            patch.start()
+            self.addCleanup(patch.stop)
+        clock = _FaultClock(type("World", (), {"tick": lambda self, now: None})())
+        for name, fake in (("sleep", clock.sleep), ("monotonic", clock.monotonic)):
+            patch = mock.patch.object(monkey_oracles.time, name, fake)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def judge(self, kind: str, role: str, wrong: str = ""):
+        work = Path(self.tmp.name) / f"{kind}-{role}-{wrong.replace(' ', '-')}"
+        app = _StateRecordApp(work, wrong)
+        oracle = monkey_oracles.StateLoadFault(app)
+        return oracle.run(kind, role), oracle, app
+
+    def test_an_app_that_keeps_its_word_is_clean_for_every_fault_of_every_record(self) -> None:
+        for kind in monkey_oracles.STATE_FAULT_KINDS:
+            for role in monkey_oracles.STATE_FAULT_RECORDS:
+                found, oracle, app = self.judge(kind, role)
+                self.assertEqual(found, [], f"{kind} {role}")
+                self.assertEqual(dict(oracle.outcomes), {kind: 1})
+                self.assertEqual(app.starts, 2 if kind == "unreadable" else 1)
+                record = oracle.record(role)
+                if kind == "unreadable":
+                    self.assertEqual(record.read_bytes(), ORIGINAL, "and the record is readable again after")
+
+    def test_damage_read_as_an_unknown_format_is_clean_when_the_record_is_left_alone(self) -> None:
+        self.assertEqual(self.judge("corrupt", "recents", "format unknown")[0], [])
+
+    def test_a_start_that_says_nothing_is_reported(self) -> None:
+        for kind in monkey_oracles.STATE_FAULT_KINDS:
+            found, _, _ = self.judge(kind, "project-session", "says nothing")
+            self.assertEqual([k for k, _ in found], ["data"], kind)
+            self.assertIn("said nothing of it: the project session", found[0][1])
+
+    def test_an_app_that_does_not_start_is_reported(self) -> None:
+        found, _, _ = self.judge("short", "recents", "does not start")
+        self.assertIn("did not start with a damaged state record", found[0][1])
+
+    def test_a_notice_that_names_no_kept_file_is_reported(self) -> None:
+        found, _, _ = self.judge("corrupt", "project-settings", "names no file")
+        self.assertIn("names no file that exists", found[0][1])
+
+    def test_a_kept_file_without_the_damaged_bytes_is_reported(self) -> None:
+        found, _, _ = self.judge("short", "recents", "keeps other bytes")
+        self.assertIn("does not hold the damaged bytes", found[0][1])
+
+    def test_an_unreadable_record_written_over_is_reported(self) -> None:
+        found, _, app = self.judge("unreadable", "project-session", "writes over")
+        self.assertIn("was written over", found[0][1])
+
+    def test_a_record_still_reported_once_readable_is_reported(self) -> None:
+        found, _, _ = self.judge("unreadable", "recents", "still reported")
+        self.assertIn("can be read again is still reported", found[0][1])
+
+    def test_a_run_with_no_such_record_judges_nothing_and_says_so(self) -> None:
+        work = Path(self.tmp.name) / "none"
+        app = _StateRecordApp(work)
+        (work / "state" / "microide" / "recents").unlink()
+        oracle = monkey_oracles.StateLoadFault(app)
+        self.assertEqual(oracle.run("corrupt", "recents"), [])
+        self.assertEqual(dict(oracle.outcomes), {"no record": 1})
+
+    def test_every_verdict_is_a_data_finding_that_names_the_record_and_the_fault(self) -> None:
+        for kind, role, wrong, said, named in (
+                ("short", "recents", "does not start", "did not start with a damaged state record",
+                 "the recent projects and files (short: recents)"),
+                ("corrupt", "project-settings", "names no file", "names no file that exists",
+                 "the project settings (corrupt: config)"),
+                ("short", "recents", "keeps other bytes", "does not hold the damaged bytes",
+                 "the recent projects and files (short: recents)"),
+                ("unreadable", "project-session", "writes over", "was written over",
+                 "the project session (unreadable: session)"),
+                ("unreadable", "recents", "still reported", "can be read again is still reported",
+                 "the recent projects and files (unreadable: recents)"),
+                ("unreadable", "recents", "does not start again", "did not start once its state record could be read",
+                 "the recent projects and files (unreadable: recents)"),
+                ("unreadable", "recents", "says nothing", "it could not read said nothing of it",
+                 "the recent projects and files (unreadable: recents)")):
+            found, oracle, _ = self.judge(kind, role, wrong)
+            self.assertEqual([k for k, _ in found], ["data"], wrong)
+            self.assertIn(said, found[0][1])
+            self.assertIn(named, found[0][1])
+            if kind == "unreadable" and wrong != "writes over":
+                self.assertEqual(oracle.record(role).stat().st_mode & 0o777, 0o600, wrong)
+
+    def test_older_unsaved_text_the_start_brought_back_is_discarded_at_the_quit_that_asks(self) -> None:
+        found, oracle, app = self.judge("unreadable", "project-session", "restores older text")
+        self.assertEqual(found, [])
+        self.assertEqual(dict(oracle.outcomes), {"unreadable": 1, "asked before the quit": 1})
+        self.assertEqual(app.keys, ["key right", "key return"], "Discard, once")
+        self.assertEqual(app.starts, 2)
+
+    def test_every_quit_that_asks_is_counted_and_a_slow_quit_is_waited_for_unasked(self) -> None:
+        app = _StateRecordApp(Path(self.tmp.name) / "asks-twice", "restores older text")
+        oracle = monkey_oracles.StateLoadFault(app)
+        self.assertEqual((oracle.run("unreadable", "recents"), oracle.run("unreadable", "recents")), ([], []))
+        self.assertEqual(dict(oracle.outcomes), {"unreadable": 2, "asked before the quit": 2})
+        self.assertEqual(app.keys, ["key right", "key return"] * 2, "answered once each, however long the quit takes")
+        found, oracle, app = self.judge("unreadable", "recents", "quits slowly")
+        self.assertEqual((found, app.keys, dict(oracle.outcomes)), ([], [], {"unreadable": 1}))
+
+    def test_a_prompt_that_takes_no_answer_is_an_app_that_did_not_quit(self) -> None:
+        found, oracle, app = self.judge("unreadable", "recents", "takes no keys")
+        self.assertEqual([kind for kind, _ in found], ["expect"])
+        self.assertEqual(dict(oracle.outcomes), {"unreadable": 1, "asked before the quit": 1})
+
+    def test_an_app_that_neither_quits_nor_asks_is_reported_and_its_record_given_back(self) -> None:
+        clock = [0.0]
+
+        def sleep(seconds):
+            clock[0] += 1.0
+        with mock.patch.object(monkey_oracles.StateLoadFault, "QUIT_SECONDS", 15.0), \
+                mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 2.0), \
+                mock.patch.object(monkey_oracles.time, "monotonic", lambda: clock[0]), \
+                mock.patch.object(monkey_oracles.time, "sleep", sleep):
+            found, oracle, app = self.judge("unreadable", "recents", "hangs at quit")
+        self.assertEqual(found, [("expect", "an app that could not read a state record neither quit nor asked: "
+                                            "the recent projects and files (unreadable: recents)")])
+        self.assertEqual(clock[0], 30.0, "a slow run's wait")
+        self.assertEqual(oracle.record("recents").stat().st_mode & 0o777, 0o600)
+
+    def test_the_outcomes_count_every_fault(self) -> None:
+        app = _StateRecordApp(Path(self.tmp.name) / "twice")
+        oracle = monkey_oracles.StateLoadFault(app)
+        for _ in range(2):
+            app.work.joinpath("state", "microide", "recents").write_bytes(ORIGINAL)
+            self.assertEqual(oracle.run("unreadable", "recents"), [])
+        app.work.joinpath("state", "microide", "recents").unlink()
+        for _ in range(2):
+            self.assertEqual(oracle.run("short", "recents"), [])
+        self.assertEqual(dict(oracle.outcomes), {"unreadable": 2, "no record": 2})
+
+    def test_the_damage_done_is_exactly_what_each_fault_is(self) -> None:
+        record = Path(self.tmp.name) / "record"
+        data = bytes(range(41))
+        record.write_bytes(data)
+        self.assertEqual(monkey_oracles.damage_state_record(record, "corrupt"),
+                         bytes(byte ^ 0x5A for byte in data[:16]) + data[16:])
+        self.assertEqual(record.read_bytes()[:17], bytes(byte ^ 0x5A for byte in data[:16]) + data[16:17])
+        record.write_bytes(data)
+        self.assertEqual(monkey_oracles.damage_state_record(record, "short"), data[:20])
+        self.assertEqual(record.read_bytes(), data[:20])
+        self.assertEqual(monkey_oracles.damage_state_record(record, "unreadable"), data[:20])
+        self.assertEqual(record.stat().st_mode & 0o777, 0)
+        record.chmod(0o600)
+        with self.assertRaisesRegex(ValueError, "melted"):
+            monkey_oracles.damage_state_record(record, "melted")
+
+    def test_a_record_is_found_without_a_project_and_a_notice_without_text_is_empty(self) -> None:
+        app = _StateRecordApp(Path(self.tmp.name) / "bare")
+        app.project = None
+        oracle = monkey_oracles.StateLoadFault(app)
+        self.assertEqual(oracle.record("recents").name, "recents")
+        nameless = app.work / "state" / "microide" / "projects" / "-7"
+        nameless.mkdir()
+        (nameless / "session").write_bytes(ORIGINAL)
+        self.assertEqual(oracle.record("project-session"), nameless / "session")
+        app.rows = [{"message": None}, {"message": "said"}, {}]
+        self.assertEqual(oracle._notices(), ["", "said", ""])
+        self.assertEqual(monkey_oracles._notice_texts(app), ["", "said", ""])
+
+    def test_a_notice_is_waited_for_as_long_as_a_slow_run_allows_and_no_longer(self) -> None:
+        clock = [0.0]
+        asked = []
+
+        class Late:
+            def __init__(self, at):
+                self.at = at
+
+            def query(self, what, args=None):
+                asked.append(clock[0])
+                return [{"message": "Found damage in x; kept"}] if clock[0] >= self.at else []
+
+        def sleep(seconds):
+            clock[0] += seconds * 10
+        with mock.patch.object(monkey_oracles.StateLoadFault, "NOTICE_SECONDS", 10.0), \
+                mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 2.0), \
+                mock.patch.object(monkey_oracles.time, "monotonic", lambda: clock[0]), \
+                mock.patch.object(monkey_oracles.time, "sleep", sleep):
+            self.assertEqual(monkey_oracles.StateLoadFault(Late(20.0))._notice("Found damage in x"),
+                             "Found damage in x; kept")
+            clock[0] = 0.0
+            del asked[:]
+            self.assertIsNone(monkey_oracles.StateLoadFault(Late(1e9))._notice("Found damage in x"))
+            self.assertEqual(asked, [float(second) for second in range(21)])
+
+    def test_a_record_read_back_keeps_its_mode_and_one_that_is_gone_is_a_finding(self) -> None:
+        app = _StateRecordApp(Path(self.tmp.name) / "modes")
+        oracle = monkey_oracles.StateLoadFault(app)
+        record = oracle.record("recents")
+        for mode in (0, 0o640):
+            record.chmod(mode)
+            self.assertEqual(oracle._left_alone("WHAT", record, ORIGINAL), [])
+            self.assertEqual(record.stat().st_mode & 0o777, mode)
+        record.chmod(0o600)
+        record.unlink()
+        found = oracle._left_alone("WHAT", record, ORIGINAL)
+        self.assertEqual([k for k, _ in found], ["data"])
+        self.assertIn("could not read is gone: WHAT; ", found[0][1])
+
+    def test_damage_the_app_could_not_tell_and_wrote_over_names_the_record(self) -> None:
+        app = _StateRecordApp(Path(self.tmp.name) / "untold")
+        oracle = monkey_oracles.StateLoadFault(app)
+        record = oracle.record("recents")
+        app.rows = [{"message": "Could not read the list. unknown format."}]
+        found = oracle._judge_damaged("WHAT", "the list", record, b"what the fault left")
+        self.assertEqual([k for k, _ in found], ["data"])
+        self.assertIn("was written over: WHAT; 19 bytes before", found[0][1])
+        app.rows = [{"message": "Found damage in the list; starting without what it held."}]
+        found = oracle._judge_damaged("WHAT", "the list", record, ORIGINAL)
+        self.assertEqual([k for k, _ in found], ["data"])
+        self.assertIn("names no file that exists: WHAT", found[0][1])
+
+    def test_the_second_start_is_given_a_slow_runs_time_to_speak(self) -> None:
+        slept = []
+        with mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 3.0), \
+                mock.patch.object(monkey_oracles.time, "sleep", slept.append):
+            self.assertEqual(self.judge("unreadable", "recents")[0], [])
+        self.assertIn(3.0, slept)
+        self.assertEqual([seconds for seconds in slept if seconds not in (3.0, 0.1)], [])
+
+    def test_only_the_launched_projects_record_is_damaged(self) -> None:
+        _, oracle, app = self.judge("corrupt", "project-session")
+        other = app.work / "state" / "microide" / "projects" / "another-0" / "session"
+        self.assertEqual(other.read_bytes(), b"another project's, which this launch never reads")
+        twin = app.work / "state" / "microide" / "projects" / "taskflow-2"
+        twin.mkdir()
+        (twin / "config").write_bytes(ORIGINAL)
+        self.assertIsNone(oracle.record("project-settings"), "two projects of one folder name: neither is picked")
+        self.assertEqual(oracle.run("short", "project-settings"), [])
+        self.assertEqual(oracle.outcomes["no record"], 1)
+
+    def test_an_unreadable_record_is_readable_again_whatever_the_verdict(self) -> None:
+        for wrong in ("says nothing", "does not start", "writes over"):
+            _, _, app = self.judge("unreadable", "recents", wrong)
+            records = [path for path in (app.work / "state").rglob("*") if path.is_file()]
+            self.assertEqual([path.name for path in records if not os.access(path, os.R_OK)], [], wrong)
+            self.assertEqual(len(records), 4, wrong)
+
+
+class _FaultClock:
+    """time.monotonic and time.sleep of the oracles' module: a sleep moves the
+    clock, and tells the fake world that time passed."""
+
+    def __init__(self, world) -> None:
+        self.now = 0.0
+        self.world = world
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        self.world.tick(self.now)
+
+
+class _StallWorld:
+    def __init__(self, mirror: Path, wrong: str = "", state: str = "ready") -> None:
+        self.mirror = mirror
+        self.wrong = wrong
+        self.state = state
+        self.pids = [11]
+        self.faults: list[str] = []
+        self.stalled_at: float | None = None
+        self.resumed_at: float | None = None
+        self.now = 0.0
+        self.running = True
+        self.project_root = str(mirror)
+        self.notices_after = 6.0
+
+    def alive(self) -> bool:
+        return self.running
+
+    def query(self, what, args=None):
+        assert what == "status"
+        return {"projectRoot": self.project_root, "remote": {"state": self.state}}
+
+    def server_pids(self):
+        return list(self.pids)
+
+    def fault(self, kind: str) -> int:
+        self.faults.append(kind)
+        if kind == "stall":
+            self.stalled_at = self.now
+        if kind == "resume":
+            self.resumed_at = self.now
+        return 1
+
+    def tick(self, now: float) -> None:
+        self.now = now
+        if self.stalled_at is None or self.wrong == "never notices":
+            return
+        if self.wrong == "app dies" and now - self.stalled_at >= 1.0:
+            self.running = False
+        if now - self.stalled_at >= self.notices_after and 12 not in self.pids:
+            if self.wrong == "new session only":
+                self.pids.append(12)
+            else:
+                self.state = "reconnecting"
+        if now - self.stalled_at >= self.notices_after + 1.0 and self.state == "reconnecting":
+            self.pids.append(12)
+            self.state = "ready"
+
+
+class HostStallTest(unittest.TestCase):
+    def judge(self, wrong: str = "", state: str = "ready", elsewhere: bool = False, pids=None, slow: float = 1.0,
+              runs: int = 1, notices_after: float = 6.0):
+        mirror = Path("/mirror/taskflow")
+        world = _StallWorld(mirror, wrong, state)
+        world.notices_after = notices_after
+        if elsewhere:
+            world.project_root = "/another"
+        if pids is not None:
+            world.pids = pids
+        clock = _FaultClock(world)
+        with mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
+                mock.patch.object(monkey_oracles.time, "sleep", clock.sleep), \
+                mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", slow):
+            oracle = monkey_oracles.HostStall(world, world, mirror)
+            for _ in range(runs):
+                found = oracle.run()
+                world.stalled_at = None
+                if world.wrong != "app dies":
+                    world.state, world.pids = state, [11] if pids is None else pids
+        return found, dict(oracle.outcomes), world, clock
+
+    def test_a_slow_run_gives_the_app_as_much_longer_to_notice(self) -> None:
+        found, outcomes, world, _ = self.judge(slow=2.0, notices_after=45.0)
+        self.assertEqual((found, outcomes), ([], {"noticed": 1}))
+        found, outcomes, world, _ = self.judge("never notices", slow=2.0)
+        self.assertIn("answered nothing for 60 s", found[0][1])
+        self.assertGreaterEqual(world.resumed_at, 60.0)
+
+    def test_the_outcomes_count_every_stall(self) -> None:
+        for kwargs, outcome in (({}, "noticed"), ({"wrong": "never notices"}, "unnoticed"),
+                                ({"wrong": "app dies"}, "app died"), ({"state": "reconnecting"}, "not connected"),
+                                ({"pids": []}, "no server")):
+            self.assertEqual(self.judge(runs=2, **kwargs)[1], {outcome: 2}, outcome)
+
+    def test_an_app_that_reconnects_is_clean_and_the_host_is_set_going_again(self) -> None:
+        found, outcomes, world, clock = self.judge()
+        self.assertEqual((found, outcomes), ([], {"noticed": 1}))
+        self.assertEqual(world.faults, ["stall", "resume"])
+        self.assertLess(world.resumed_at, 7.0, "it resumes as soon as the app has noticed")
+
+    def test_a_new_session_counts_as_noticing_when_no_look_caught_the_state(self) -> None:
+        found, outcomes, _, _ = self.judge("new session only")
+        self.assertEqual((found, outcomes), ([], {"noticed": 1}))
+
+    def test_a_project_that_goes_on_saying_connected_is_reported_and_the_host_resumed(self) -> None:
+        found, outcomes, world, clock = self.judge("never notices")
+        self.assertEqual(outcomes, {"unnoticed": 1})
+        self.assertEqual(found, [("remote", "the host answered nothing for 30 s and the project went on "
+                                            "saying it is connected")])
+        self.assertEqual(world.faults, ["stall", "resume"])
+        self.assertGreaterEqual(world.resumed_at, 30.0)
+
+    def test_it_stalls_nothing_when_the_project_is_not_connected_or_not_in_front(self) -> None:
+        for kwargs, outcome in (({"state": "reconnecting"}, "not connected"), ({"elsewhere": True}, "not connected"),
+                                ({"pids": []}, "no server")):
+            found, outcomes, world, _ = self.judge(**kwargs)
+            self.assertEqual((found, outcomes, world.faults), ([], {outcome: 1}, []), kwargs)
+
+    def test_an_app_that_died_is_another_oracles_and_the_host_is_resumed(self) -> None:
+        found, outcomes, world, _ = self.judge("app dies")
+        self.assertEqual((found, outcomes, world.faults), ([], {"app died": 1}, ["stall", "resume"]))
+
+
+class _RefuseWorld:
+    """The app and its mirror engine: a save writes the mirror and tries the
+    host; a refused one is blocked and told, and tried again when the host's
+    directory changes."""
+
+    def __init__(self, root: Path, wrong: str = "") -> None:
+        self.wrong = wrong
+        self.mirror = root / "mirror"
+        self.host = root / "host"
+        for side in (self.mirror, self.host):
+            (side / "src").mkdir(parents=True)
+            (side / "src" / "main.cpp").write_text("int main() {}\n")
+        (self.host / "src" / "main.cpp").chmod(0o640)
+        (self.host / "src").chmod(0o750)
+        self.lines: list[str] = []
+        self.rows: list[dict] = []
+        self.blocked = 0
+        self.unsent = 0
+        self.conflicts = 0
+        self.state = "ready"
+        self.typed = ""
+        self.opened: Path | None = None
+        self.pending: Path | None = None
+        self.running = True
+        self.modes_at_save: tuple[str, str] | None = None
+        self.now = 0.0
+        self.tells_after = 0.0
+        self.takes_after = 0.0
+        self.refused_at: float | None = None
+        self.freed_at: float | None = None
+
+    def alive(self) -> bool:
+        return self.running
+
+    def query(self, what, args=None):
+        if what == "notifications":
+            return list(self.rows)
+        return {"projectRoot": str(self.mirror), "remote": {
+            "state": self.state, "blocked": self.blocked, "unsentPushes": self.unsent, "filesPending": 0,
+            "conflicts": self.conflicts}}
+
+    def send_line(self, line: str, record: bool = True, **_):
+        assert record is False, "the fault's own lines are not recorded: a replay makes them again"
+        self.lines.append(line)
+        verb, _, rest = line.partition(" ")
+        if verb == "open":
+            self.opened = Path(rest.strip("'\""))
+        elif verb == "type":
+            if self.wrong in ("cannot type", "dies typing"):
+                self.running = self.wrong == "cannot type"
+                raise monkey_oracles.q.QaFailure("no answer")
+            self.typed = rest
+        elif verb == "save":
+            self._save()
+        elif verb == "remote-blocked" and self.wrong != "retry does nothing":
+            self._push()
+        return {"ok": True}
+
+    def _marker(self) -> str:
+        return self.typed.strip("'\"").replace("\\n", "")
+
+    def _save(self) -> None:
+        name = self.opened.relative_to(self.mirror)
+        target = self.host / name
+        self.modes_at_save = (oct(target.stat().st_mode & 0o777), oct(target.parent.stat().st_mode & 0o777))
+        if self.wrong != "loses the text":
+            target = self.mirror / name
+            target.write_text(self._marker() + "\n" + target.read_text())
+        self.pending = name
+        self._push()
+
+    def _push(self) -> None:
+        if self.pending is None:
+            return
+        target = self.host / self.pending
+        if not os.access(target.parent, os.W_OK):
+            if self.refused_at is None:
+                self.refused_at = self.now
+            if self.now - self.refused_at < self.tells_after:
+                return
+            if self.wrong == "writes the host anyway":
+                target.parent.chmod(0o750)
+                target.chmod(0o640)
+                target.write_text("forced\n")
+                target.chmod(0o444)
+                target.parent.chmod(0o555)
+            if self.wrong != "counts nothing":
+                self.blocked = 1
+            if self.wrong == "says nothing":
+                self.rows = [{"message": None}]
+            else:
+                self.rows = [{"message": f"Cannot save {self.pending} on qa-local: cannot create a temporary "
+                                         f"file for {self.pending}: Permission denied in taskflow"}]
+            return
+        if self.freed_at is None:
+            self.freed_at = self.now
+        if self.now - self.freed_at < self.takes_after:
+            return
+        target.write_text((self.mirror / self.pending).read_text())
+        if self.wrong != "stays blocked":
+            self.blocked = 0
+        self.pending = None
+
+    def tick(self, now: float) -> None:
+        self.now = now
+        if self.wrong not in ("retry does nothing", "sent only by retry"):
+            self._push()
+
+
+class PushRefusedTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def judge(self, wrong: str = "", slow: float = 1.0, runs: int = 1, tells_after: float = 0.0,
+              takes_after: float = 0.0):
+        world = _RefuseWorld(Path(tempfile.mkdtemp(dir=self.tmp.name)), wrong)
+        world.tells_after, world.takes_after = tells_after, takes_after
+        clock = _FaultClock(world)
+        with mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
+                mock.patch.object(monkey_oracles.time, "sleep", clock.sleep), \
+                mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", slow):
+            oracle = monkey_oracles.PushRefused(world, world.mirror, world.host)
+            for run in range(runs):
+                found = oracle.run("src/main.cpp", f"// refused by the host {4 + run}")
+                world.blocked, world.pending, world.rows = 0, None, []
+                world.refused_at = world.freed_at = None
+                (world.host / "src" / "main.cpp").write_bytes((world.mirror / "src" / "main.cpp").read_bytes())
+        host_file = world.host / "src" / "main.cpp"
+        self.assertEqual((oct(host_file.stat().st_mode & 0o777), oct(host_file.parent.stat().st_mode & 0o777)),
+                         ("0o640", "0o750"),
+                         "the host is given back as it was, whatever the verdict")
+        return found, dict(oracle.outcomes), world
+
+    def test_an_app_that_tells_keeps_and_sends_later_is_clean(self) -> None:
+        found, outcomes, world = self.judge()
+        self.assertEqual((found, outcomes), ([], {"refused and sent": 1}))
+        arrived = (world.host / "src" / "main.cpp").read_text()
+        self.assertTrue(arrived.startswith("// refused by the host 4\n") and arrived.endswith("int main() {}\n"))
+        self.assertEqual(world.lines[:1], [f"open {monkey_oracles.q.quote_arg(str(world.mirror / 'src/main.cpp'))}"])
+        self.assertEqual([line.split(" ")[0] for line in world.lines], ["open", "goto", "type", "save"])
+
+    def test_the_host_refuses_as_a_read_only_file_in_a_read_only_directory(self) -> None:
+        self.assertEqual(self.judge()[2].modes_at_save, ("0o444", "0o555"))
+
+    def test_a_slow_run_gives_the_app_as_much_longer_to_tell_and_to_send(self) -> None:
+        limit = monkey_oracles.PushRefused.TOLD_SECONDS
+        found, outcomes, world = self.judge(slow=2.0, tells_after=1.5 * limit)
+        self.assertEqual((found, outcomes), ([], {"refused and sent": 1}))
+        self.assertEqual(self.judge(slow=2.0, tells_after=2.5 * limit)[1], {"not told": 1})
+        limit = monkey_oracles.PushRefused.ARRIVE_SECONDS
+        found, outcomes, world = self.judge(slow=2.0, takes_after=1.5 * limit)
+        self.assertEqual((found, outcomes), ([], {"refused and sent": 1}))
+        self.assertNotIn("remote-blocked", " ".join(world.lines), "it arrived by itself, within the slow run's time")
+
+    def test_the_outcomes_count_every_refusal(self) -> None:
+        for wrong, outcome in (("", "refused and sent"), ("says nothing", "not told"), ("cannot type", "not typed"),
+                               ("retry does nothing", "not sent after"), ("loses the text", "text lost"),
+                               ("writes the host anyway", "host changed")):
+            self.assertEqual(self.judge(wrong, runs=2)[1], {outcome: 2}, outcome)
+        world = _RefuseWorld(Path(tempfile.mkdtemp(dir=self.tmp.name)))
+        world.unsent = 1
+        oracle = monkey_oracles.PushRefused(world, world.mirror, world.host)
+        oracle.run("src/main.cpp", "m")
+        oracle.run("src/main.cpp", "m")
+        self.assertEqual(dict(oracle.outcomes), {"not settled": 2})
+
+    def test_every_verdict_about_the_host_is_a_remote_finding(self) -> None:
+        for wrong, said in (("says nothing", "was not reported: src/main.cpp (1 blocked; the notifications: [''])"),
+                            ("counts nothing", "was not reported: src/main.cpp (0 blocked; the notifications: ['Cannot"),
+                            ("cannot type", "a save the host refuses could not be made: no answer"),
+                            ("retry does nothing", "was not sent once the host took it: src/main.cpp (1 blocked)"),
+                            ("writes the host anyway", "the host's file changed under a save it refused")):
+            found = self.judge(wrong)[0]
+            self.assertEqual([kind for kind, _ in found], ["remote"], wrong)
+            self.assertIn(said, found[0][1])
+
+    def test_an_app_that_died_while_typing_is_another_oracles(self) -> None:
+        found, outcomes, _ = self.judge("dies typing")
+        self.assertEqual((found, outcomes), ([], {"not typed": 1}))
+
+    def test_a_save_sent_only_by_retry_is_clean(self) -> None:
+        found, outcomes, world = self.judge("sent only by retry")
+        self.assertEqual((found, outcomes), ([], {"refused and sent": 1}))
+        self.assertEqual(world.lines[-1], f"remote-blocked {monkey_oracles.q.quote_arg(str(world.mirror))} retry")
+
+    def test_a_refusal_nobody_is_told_of_is_reported(self) -> None:
+        for wrong in ("says nothing", "counts nothing"):
+            found, outcomes, _ = self.judge(wrong)
+            self.assertEqual(outcomes, {"not told": 1}, wrong)
+            self.assertIn("a save the host refused was not reported: src/main.cpp", found[0][1])
+
+    def test_text_that_is_not_in_the_mirror_is_reported_as_lost(self) -> None:
+        found, outcomes, _ = self.judge("loses the text")
+        self.assertEqual(outcomes, {"text lost": 1})
+        self.assertEqual(found[0][0], "data")
+
+    def test_a_host_file_changed_under_the_refusal_is_reported(self) -> None:
+        found, outcomes, _ = self.judge("writes the host anyway")
+        self.assertEqual(outcomes, {"host changed": 1})
+        self.assertIn("the host's file changed under a save it refused", found[0][1])
+
+    def test_a_save_never_sent_once_the_host_takes_it_is_reported(self) -> None:
+        found, outcomes, world = self.judge("retry does nothing")
+        self.assertEqual(outcomes, {"not sent after": 1})
+        self.assertIn("was not sent once the host took it: src/main.cpp (1 blocked)", found[0][1])
+
+    def test_a_save_that_arrived_and_is_still_counted_blocked_is_reported(self) -> None:
+        found, outcomes, _ = self.judge("stays blocked")
+        self.assertEqual(outcomes, {"not sent after": 1})
+        self.assertIn("(1 blocked)", found[0][1])
+
+    def test_it_refuses_nothing_over_a_project_with_work_or_questions_open(self) -> None:
+        for field in ("unsent", "blocked", "conflicts"):
+            world = _RefuseWorld(Path(tempfile.mkdtemp(dir=self.tmp.name)))
+            setattr(world, field, 1)
+            oracle = monkey_oracles.PushRefused(world, world.mirror, world.host)
+            self.assertEqual((oracle.run("src/main.cpp", "m"), dict(oracle.outcomes), world.lines),
+                             ([], {"not settled": 1}, []), field)
+
+    def test_a_line_the_app_does_not_answer_is_reported_and_the_host_given_back(self) -> None:
+        found, outcomes, _ = self.judge("cannot type")
+        self.assertEqual(outcomes, {"not typed": 1})
+        self.assertIn("could not be made", found[0][1])
+
+    def test_the_candidate_is_a_text_file_both_sides_hold_alike(self) -> None:
+        world = _RefuseWorld(Path(tempfile.mkdtemp(dir=self.tmp.name)))
+        oracle = monkey_oracles.PushRefused(world, world.mirror, world.host)
+        (world.host / "only-host.txt").write_text("x")
+        for side in (world.host, world.mirror):
+            (side / "binary.bin").write_bytes(b"\xff\xfe\x00")
+            (side / "differs.txt").write_text(side.name)
+            (side / "same.txt").write_text("same")
+            (side / "link.txt").symlink_to("same.txt")
+        self.assertEqual(oracle.candidate(["missing", "only-host.txt", "binary.bin", "differs.txt", "src",
+                                           "link.txt", "same.txt", "src/main.cpp"]), "same.txt")
+        self.assertIsNone(oracle.candidate(["missing", "binary.bin"]))
+
+
+class _SelfAccountApp:
+    def __init__(self) -> None:
+        self.surface = {
+            "commands": ["save", "split-right"], "focusTargets": ["editor", "overlay"],
+            "sidebarViews": ["tree"], "panelContents": ["terminal"], "overlayModes": ["file-finder"],
+            "tabKinds": ["editor", "settings"],
+            "menus": {"File": [{"label": "Save", "command": "save"}, {"label": "Go", "submenu": "Go"}], "Go": []},
+            "contextMenus": {"file": [{"label": "Open"}, {"label": "Split Right", "command": "split-right"}]}}
+        self.state = {"focus": "overlay", "sidebar": {"view": "tree", "visible": True},
+                      "panel": {"content": "terminal", "visible": True},
+                      "overlay": {"mode": "file-finder", "visible": True}}
+        self.tabs = [{"kind": "editor"}, {"kind": "settings"}]
+        first = {"document": 0, "path": "/p/a", "textBytes": 10, "undoHistory": 4, "layoutCache": 7,
+                 "highlightTokens": 1, "highlightStates": 2, "caretCaches": 3, "diff": 0}
+        again = {**first, "textBytes": 0, "undoHistory": 0}
+        other = {**first, "document": 1, "path": "/p/b", "diff": 50}
+        self.memory = {"views": [first, again, other], "totals": {
+            "documents": 2, "textBytes": 20, "undoHistory": 8, "layoutCache": 21, "highlightTokens": 3,
+            "highlightStates": 6, "caretCaches": 9, "diff": 50}}
+        self.fails = False
+
+    def ui(self):
+        return self.state
+
+    def query(self, what, args=None):
+        if self.fails:
+            raise monkey_oracles.q.QaFailure("no answer")
+        return {"surface": self.surface, "tabs": self.tabs, "memory": self.memory}[what]
+
+
+class SelfAccountTest(unittest.TestCase):
+    def judge(self, change=None):
+        app = _SelfAccountApp()
+        if change:
+            change(app)
+        oracle = monkey_oracles.SelfAccount(app)
+        return [detail for kind, detail in oracle.check() if kind == "state"], dict(oracle.outcomes)
+
+    def test_an_app_whose_accounts_agree_is_clean(self) -> None:
+        self.assertEqual(self.judge(), ([], {"agreed": 1}))
+
+    def test_the_outcomes_count_every_check_and_every_one_unanswered(self) -> None:
+        app = _SelfAccountApp()
+        oracle = monkey_oracles.SelfAccount(app)
+        self.assertEqual((oracle.check(), oracle.check()), ([], []))
+        app.surface["commands"].remove("save")
+        oracle.check()
+        oracle.check()
+
+        def unanswered(what, args=None):
+            raise monkey_oracles.q.QaFailure("no answer")
+        app.query = unanswered
+        self.assertEqual((oracle.check(), oracle.check()), ([], []))
+        self.assertEqual(dict(oracle.outcomes), {"agreed": 2, "disagreed": 2, "no answer": 2})
+
+    def test_a_memory_total_that_is_absent_counts_as_nothing(self) -> None:
+        self.assertEqual(monkey_oracles.SelfAccount.memory_findings({"views": [], "totals": {}}), [])
+        found = monkey_oracles.SelfAccount.memory_findings(
+            {"views": [{"document": 1, "path": "/p/a", "textBytes": 3}], "totals": {"documents": 1, "textBytes": 4}})
+        self.assertEqual(found, ["the memory account's total textBytes is 4 and its rows add up to 3"])
+
+    def test_what_is_hidden_need_not_be_listed(self) -> None:
+        def hide(app):
+            for part, field in (("sidebar", "view"), ("panel", "content"), ("overlay", "mode")):
+                app.state[part] = {field: "something-else", "visible": False}
+            app.state["focus"] = None
+            app.tabs = [{"kind": ""}]
+        self.assertEqual(self.judge(hide), ([], {"agreed": 1}))
+
+    def test_each_thing_shown_and_not_listed_is_reported(self) -> None:
+        for inventory, name in (("focusTargets", "overlay"), ("sidebarViews", "tree"), ("panelContents", "terminal"),
+                                ("overlayModes", "file-finder"), ("tabKinds", "settings")):
+            found, outcomes = self.judge(lambda app: app.surface[inventory].remove(name))
+            self.assertEqual(found, [f"the app shows a {name} the surface inventory's {inventory} does not list"])
+            self.assertEqual(outcomes, {"disagreed": 1})
+        found, _ = self.judge(lambda app: app.surface.pop("tabKinds"))
+        self.assertEqual(len(found), 2, "an inventory without the list names nothing")
+
+    def test_a_menu_row_for_a_command_or_submenu_the_inventory_lacks_is_reported(self) -> None:
+        found, _ = self.judge(lambda app: app.surface["commands"].remove("save"))
+        self.assertEqual(found, ["the surface inventory's menu File runs save, which is not one of its commands"])
+        found, _ = self.judge(lambda app: app.surface["commands"].remove("split-right"))
+        self.assertEqual(found, ["the surface inventory's context menu file runs split-right, "
+                                 "which is not one of its commands"])
+        found, _ = self.judge(lambda app: app.surface["menus"].pop("Go"))
+        self.assertEqual(found, ["the surface inventory's menu File opens a submenu Go it does not list"])
+
+    def test_every_total_is_held_against_its_rows(self) -> None:
+        for field in monkey_oracles.SelfAccount.BYTE_FIELDS:
+            def off(app, field=field):
+                app.memory["totals"][field] += 1
+            found, _ = self.judge(off)
+            self.assertEqual(len(found), 1, field)
+            self.assertIn(f"total {field} is", found[0])
+        found, _ = self.judge(lambda app: app.memory["totals"].pop("diff"))
+        self.assertEqual(found, ["the memory account's total diff is None and its rows add up to 50"])
+
+    def test_a_buffer_counted_for_each_of_its_views_is_reported(self) -> None:
+        for field in ("textBytes", "undoHistory"):
+            def twice(app, field=field):
+                app.memory["views"][1][field] = 5
+                app.memory["totals"][field] += 5
+            found, _ = self.judge(twice)
+            self.assertEqual(found, [f"the memory account counts {field} of /p/a again for a second view of the "
+                                     "same buffer (5 bytes)"])
+
+    def test_the_document_count_is_the_number_of_distinct_buffers(self) -> None:
+        def three(app):
+            app.memory["totals"]["documents"] = 3
+        self.assertEqual(self.judge(three)[0], ["the memory account's totals say 3 documents and its rows show 2"])
+
+    def test_an_app_that_does_not_answer_is_another_oracles(self) -> None:
+        def silent(app):
+            app.fails = True
+        self.assertEqual(self.judge(silent), ([], {"no answer": 1}))
+
+
+class _ReminderApp:
+    """The reminder service and its clock: a move ahead rings what is due by
+    then, each ring is a notice, and a recurring reminder moves to its next
+    time."""
+
+    def __init__(self, wrong: str = "") -> None:
+        self.wrong = wrong
+        self.now = 1000
+        self.ahead = 0
+        self.reminders = [{"note": "work/plan.md", "due": 1060, "unseen": False},
+                          {"note": "daily.md", "due": 1060, "unseen": False, "every": 86400},
+                          {"note": "later.md", "due": 5000, "unseen": False},
+                          {"note": "held.md", "due": 900, "unseen": False},
+                          {"note": "done.md", "due": 0, "unseen": True}]
+        self.rows: list[dict] = []
+        self.asked: list = []
+
+    def query(self, what, args=None):
+        if self.wrong == "does not answer":
+            raise monkey_oracles.q.QaFailure("no answer")
+        if what == "notifications":
+            return list(self.rows)
+        assert what == "note-clock"
+        self.asked.append(args)
+        before = self.now
+        self.now += (args or {}).get("advance", 0) + 1
+        self.ahead += (args or {}).get("advance", 0)
+        for reminder in self.reminders:
+            due = reminder["due"]
+            if self.wrong == "rings everything" and due > self.now and args:
+                due = self.now
+            if not before < due <= self.now or self.wrong == "rings nothing":
+                continue
+            reminder["unseen"] = True
+            reminder["due"] = due + reminder["every"] if "every" in reminder else 0
+            if self.wrong == "stays due" and "every" in reminder:
+                reminder["due"] = due
+            if self.wrong != "tells nobody":
+                self.rows.append({"message": f"Reminder: {reminder['note'].rsplit('/', 1)[-1][:-3]}"})
+        if self.wrong == "forgets one" and args:
+            self.reminders = self.reminders[1:]
+        return {"now": self.now, "aheadSeconds": self.ahead,
+                "reminders": [{k: v for k, v in r.items() if k != "every"} for r in self.reminders]}
+
+
+class ReminderClockTest(unittest.TestCase):
+    def judge(self, wrong: str = "", change=None):
+        app = _ReminderApp(wrong)
+        if change:
+            change(app)
+        clock = _FaultClock(type("World", (), {"tick": lambda self, now: None})())
+        with mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
+                mock.patch.object(monkey_oracles.time, "sleep", clock.sleep), \
+                mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 1.0):
+            oracle = monkey_oracles.ReminderClock(app)
+            found = oracle.run()
+        return [detail for kind, detail in found if kind == "state"], dict(oracle.outcomes), app
+
+    def test_the_clock_moves_to_the_earliest_pending_reminder_and_what_is_due_rings(self) -> None:
+        found, outcomes, app = self.judge()
+        self.assertEqual((found, outcomes), ([], {"rang:2": 1}))
+        self.assertEqual(app.asked, [None, {"advance": 59}], "to the earliest time still ahead, held ones aside")
+
+    def test_a_reminder_due_this_very_second_or_without_a_time_is_not_pending(self) -> None:
+        def due_now(app):
+            app.reminders = [{"note": "now.md", "due": 1000, "unseen": False}]
+        self.assertEqual(self.judge(change=due_now)[1], {"nothing pending": 1})
+
+        class Bare:
+            def query(self, what, args=None):
+                return {"now": 0, "reminders": [{"note": "x.md"}]}
+        oracle = monkey_oracles.ReminderClock(Bare())
+        self.assertEqual((oracle.run(), oracle.run()), ([], []))
+        self.assertEqual(dict(oracle.outcomes), {"nothing pending": 2})
+
+    def test_the_outcomes_count_every_move_of_the_clock(self) -> None:
+        app = _ReminderApp()
+        clock = _FaultClock(type("World", (), {"tick": lambda self, now: None})())
+        with mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
+                mock.patch.object(monkey_oracles.time, "sleep", clock.sleep), \
+                mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 1.0):
+            oracle = monkey_oracles.ReminderClock(app)
+            oracle.run()
+            app.reminders.append({"note": "next.md", "due": app.now + 30, "unseen": False})
+            oracle.run()
+            app.reminders.append({"note": "third.md", "due": app.now + 30, "unseen": False})
+            app.wrong = "rings nothing"
+            oracle.run()
+            app.reminders.append({"note": "fourth.md", "due": app.now + 30, "unseen": False})
+            oracle.run()
+            app.wrong = "does not answer"
+            oracle.run()
+            oracle.run()
+        self.assertEqual(dict(oracle.outcomes), {"rang:2": 1, "rang:1": 1, "disagreed": 2, "no answer": 2})
+
+    def test_a_notice_is_waited_for_as_long_as_a_slow_run_allows(self) -> None:
+        class Late:
+            def __init__(self, clock, at):
+                self.clock, self.at = clock, at
+
+            def query(self, what, args=None):
+                return [{"message": None}, {"message": "Reminder: plan"}] if self.clock.now >= self.at else []
+        for at, told in ((1.5 * monkey_oracles.ReminderClock.TOLD_SECONDS, True),
+                         (2.5 * monkey_oracles.ReminderClock.TOLD_SECONDS, False)):
+            clock = _FaultClock(type("World", (), {"tick": lambda self, now: None})())
+            with mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
+                    mock.patch.object(monkey_oracles.time, "sleep", clock.sleep), \
+                    mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 2.0):
+                self.assertEqual(monkey_oracles.ReminderClock(Late(clock, at))._told("Reminder: plan"), told)
+
+    def test_the_edges_of_what_has_rung(self) -> None:
+        judge = monkey_oracles.ReminderClock.judge
+
+        def row(due=None, unseen=False):
+            return {"note": "n.md", "unseen": unseen, **({} if due is None else {"due": due})}
+        self.assertEqual(judge({"now": 0, "reminders": [row()]}, {"now": 5, "reminders": [row(0, True)]}), ([], []),
+                         "a reminder without a time was not due")
+        self.assertEqual(judge({"now": 10, "reminders": [row(10)]}, {"now": 20, "reminders": [row(10)]}), ([], []),
+                         "one due at the second the clock stood at is the launch hold's")
+        self.assertEqual(judge({"now": 10, "reminders": [row(20)]}, {"now": 20, "reminders": [row(0, True)]}),
+                         ([], ["n.md"]), "one due at the second the clock reached has rung")
+        self.assertEqual(judge({"now": 10, "reminders": [row(20)]}, {"now": 20, "reminders": [row(unseen=True)]}),
+                         ([], ["n.md"]), "a rung reminder with no next time")
+        wrong, rung = judge({"now": 10, "reminders": [row(15)]}, {"now": 20, "reminders": [row(20, True)]})
+        self.assertEqual((len(wrong), rung), (1, []), "a next time that is already here is not a next time")
+        self.assertEqual(judge({"now": 10, "reminders": [row(10)]}, {"now": 10, "reminders": [row(10, True)]}),
+                         ([], []), "a clock that did not move judges nothing")
+        wrong, _ = judge({"now": 10, "reminders": [row(90)]}, {"now": 20, "reminders": [row(95)]})
+        self.assertEqual(wrong, ["the reminder of n.md is due at 90 and at 20 it has rung or moved (due 95, unseen False)"])
+
+    def test_with_nothing_pending_the_clock_is_left_alone(self) -> None:
+        def none_pending(app):
+            app.reminders = [r for r in app.reminders if r["due"] <= app.now]
+        found, outcomes, app = self.judge(change=none_pending)
+        self.assertEqual((found, outcomes, app.asked), ([], {"nothing pending": 1}, [None]))
+
+    def test_a_reminder_that_does_not_ring_is_reported(self) -> None:
+        found, outcomes, _ = self.judge("rings nothing")
+        self.assertEqual(outcomes, {"disagreed": 1})
+        self.assertEqual(found, [
+            "the reminder of work/plan.md was due at 1060 and at 1061 it has not rung (due 1060, unseen False)",
+            "the reminder of daily.md was due at 1060 and at 1061 it has not rung (due 1060, unseen False)"])
+
+    def test_a_recurring_reminder_left_due_is_reported(self) -> None:
+        found, _, _ = self.judge("stays due")
+        self.assertEqual(found, ["the reminder of daily.md was due at 1060 and at 1061 it has not rung "
+                                 "(due 1060, unseen True)"])
+
+    def test_a_reminder_rung_before_its_time_is_reported(self) -> None:
+        found, _, _ = self.judge("rings everything")
+        self.assertEqual(found, ["the reminder of later.md is due at 5000 and at 1061 it has rung or moved "
+                                 "(due 0, unseen True)"])
+
+    def test_a_ring_no_notice_names_is_reported(self) -> None:
+        found, _, _ = self.judge("tells nobody")
+        self.assertEqual(found, ["the reminder of work/plan.md rang and no notice names the note",
+                                 "the reminder of daily.md rang and no notice names the note"])
+
+    def test_a_reminder_gone_after_the_move_is_reported(self) -> None:
+        found, _, _ = self.judge("forgets one")
+        self.assertEqual(found, ["the reminder of work/plan.md is gone after the clock moved"])
+
+    def test_an_app_that_does_not_answer_is_another_oracles(self) -> None:
+        self.assertEqual(self.judge("does not answer")[:2], ([], {"no answer": 1}))
+
+
+class _NotesWorld:
+    """Two notes folders and a sync between them: each tick it copies what
+    differs both ways (the newer wins by a counter), unless told to be wrong."""
+
+    def __init__(self, root: Path, wrong: str = "") -> None:
+        self.wrong = wrong
+        self.hub = root / "hub"
+        self.local = root / "local"
+        for side in (self.hub, self.local):
+            (side / ".sync").mkdir(parents=True)
+            (side / ".sync" / "table").write_text(side.name)
+            (side / "plan.md").write_text("plan\n")
+        (self.hub / "Hub 1").mkdir()
+        (self.hub / "Hub 1" / "inside.md").write_text("from the hub\n")
+        (self.local / "mine.md").write_text("from here\n")
+        self.state = "syncing"
+        self.waiting = 2
+        self.problems: list = []
+        self.running = True
+        self.linked = True
+        self.ticks = 0
+        self.lines: list[str] = []
+
+    def alive(self) -> bool:
+        return self.running
+
+    def send_line(self, line: str, record: bool = True, **_):
+        assert record is False, "the oracle's own line is not recorded: a replay's check sends it again"
+        if self.wrong == "takes no line":
+            raise monkey_oracles.q.QaFailure("no answer")
+        self.lines.append(line)
+        if self.wrong in ("syncs again after", "waits again after"):
+            self.ticks, self.state, self.waiting = 2, "syncing", 2
+        return {"ok": True}
+
+    def ui(self):
+        if self.wrong == "does not answer":
+            raise monkey_oracles.q.QaFailure("no answer")
+        if not self.linked:
+            return {}
+        return {"notesSync": {"state": self.state, "waiting": self.waiting, "problems": self.problems,
+                              "text": "Syncing"}}
+
+    def tick(self, now: float) -> None:
+        self.ticks += 1
+        if self.wrong in ("never settles", "stopped"):
+            return
+        if self.ticks == 2 and self.wrong != "says synced early":
+            self._copy()
+        if self.ticks >= 3 or self.wrong == "says synced early":
+            self.state, self.waiting = "synced", 0
+        if self.wrong == "syncs again after" and self.ticks >= 6:
+            self.state = "syncing"
+        if self.wrong == "waits again after" and self.ticks >= 6:
+            self.waiting = 1
+        if self.wrong == "asks after" and self.ticks >= 6:
+            self.problems = [{"row": "held"}]
+
+    def _copy(self) -> None:
+        if self.wrong == "one way only" or not self.lines or set(self.lines) != {"notes-sync"}:
+            pairs = [(self.hub, self.local)]
+        else:
+            pairs = [(self.hub, self.local), (self.local, self.hub)]
+        for source, target in pairs:
+            for path in source.rglob("*.md"):
+                rel = path.relative_to(source)
+                if rel.parts[0] == ".sync" or (self.wrong == "loses a folder" and len(rel.parts) > 1):
+                    continue
+                (target / rel).parent.mkdir(parents=True, exist_ok=True)
+                (target / rel).write_text(path.read_text())
+
+
+class NotesConvergenceTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def judge(self, wrong: str = "", change=None, end_by=None, checks: int = 1, slow: float = 1.0):
+        world = _NotesWorld(Path(tempfile.mkdtemp(dir=self.tmp.name)), wrong)
+        if change:
+            change(world)
+        clock = _FaultClock(world)
+        with mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
+                mock.patch.object(monkey_oracles.time, "sleep", clock.sleep), \
+                mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", slow):
+            oracle = monkey_oracles.NotesConvergence(world, world.hub, world.local)
+            oracle.end_by = end_by
+            for _ in range(checks):
+                found = oracle.check()
+                if end_by is not None:
+                    oracle.end_by = clock.now + end_by
+        return found, dict(oracle.outcomes), oracle, clock
+
+    def test_folders_that_end_alike_are_clean_and_the_syncs_own_folder_is_not_compared(self) -> None:
+        found, outcomes, oracle, _ = self.judge()
+        self.assertEqual((found, outcomes), ([], {"agreed:3": 1}))
+        self.assertEqual(oracle.app.lines, ["notes-sync"], "a note written here by another program travels when "
+                                                           "a sync is asked for: asked once, before judging")
+        self.assertEqual(sorted(monkey_oracles.notes_tree(oracle.hub)), ["Hub 1/inside.md", "mine.md", "plan.md"])
+        self.assertEqual(monkey_oracles.notes_tree(Path(self.tmp.name) / "missing"), {})
+
+    def test_the_second_clients_changes_are_exactly_what_each_says(self) -> None:
+        hub = Path(tempfile.mkdtemp(dir=self.tmp.name)) / "deep" / "notes"
+        change = monkey_oracles.apply_to_notes_hub
+        self.assertEqual(monkey_oracles.NOTES_HUB_OPS, ("create", "rewrite", "append", "delete", "folder", "rename"))
+        for op in ("rewrite", "append", "delete", "rename"):
+            self.assertEqual(change(hub, op, 1), f"nothing to {op}")
+        self.assertEqual(change(hub, "create", 1), "created hub-1.md")
+        self.assertEqual((hub / "hub-1.md").read_text(), "# From the hub 1\nwritten on another machine\n")
+        self.assertEqual(change(hub, "folder", 2), "created Hub 2/inside-2.md")
+        self.assertEqual(change(hub, "folder", 2), "created Hub 2/inside-2.md", "the folder may be there already")
+        self.assertEqual((hub / "Hub 2" / "inside-2.md").read_text(), "# Inside 2\nfrom the other machine\n")
+        (hub / ".sync").mkdir()
+        (hub / ".sync" / "state.md").write_text("the hub's own")
+        (hub / "not-a-note.txt").write_text("left alone")
+        (hub / "folder.md").mkdir()
+        self.assertEqual(change(hub, "append", 3), "appended to hub-1.md", "by the counter among the notes, sorted")
+        self.assertEqual((hub / "hub-1.md").read_text(),
+                         "# From the hub 1\nwritten on another machine\nadded by the other machine 3\n")
+        self.assertEqual(change(hub, "rewrite", 4), "rewrote Hub 2/inside-2.md")
+        self.assertEqual((hub / "Hub 2" / "inside-2.md").read_text(), "# Rewritten 4\nby the other machine\n")
+        self.assertEqual(change(hub, "rename", 5), "renamed hub-1.md to hub-1-moved-5.md")
+        self.assertEqual(change(hub, "rename", 4), "renamed Hub 2/inside-2.md to Hub 2/inside-2-moved-4.md")
+        self.assertEqual(sorted(path.relative_to(hub).as_posix() for path in hub.rglob("*") if path.is_file()),
+                         [".sync/state.md", "Hub 2/inside-2-moved-4.md", "hub-1-moved-5.md", "not-a-note.txt"])
+        self.assertEqual(change(hub, "delete", 6), "deleted Hub 2/inside-2-moved-4.md")
+        self.assertEqual(change(hub, "delete", 7), "deleted hub-1-moved-5.md")
+        self.assertEqual(change(hub, "delete", 8), "nothing to delete")
+        self.assertEqual((hub / ".sync" / "state.md").read_text(), "the hub's own")
+        with self.assertRaisesRegex(ValueError, "unknown notes hub change 'burn'"):
+            change(hub, "create", 9) and change(hub, "burn", 9)
+
+    def test_a_note_that_cannot_be_read_is_in_the_tree_as_such(self) -> None:
+        root = Path(tempfile.mkdtemp(dir=self.tmp.name))
+        (root / "kept.md").write_text("x")
+        with mock.patch.object(monkey_oracles, "_sha256_file", lambda path: None):
+            self.assertEqual(monkey_oracles.notes_tree(root), {"kept.md": "unreadable"})
+
+    def test_a_new_oracle_has_no_evidence_and_no_end_and_a_slow_run_waits_longer(self) -> None:
+        oracle = monkey_oracles.NotesConvergence(mock.Mock(), Path("/hub"), Path("/local"))
+        self.assertEqual((oracle.evidence, oracle.end_by, dict(oracle.outcomes)), ({}, None, {}))
+        with mock.patch.object(monkey_oracles.time, "monotonic", lambda: 100.0), \
+                mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 2.0):
+            self.assertEqual(oracle._wait_end(10.0), 120.0)
+            oracle.end_by = 110.0
+            self.assertEqual(oracle._wait_end(10.0), 110.0)
+            oracle.end_by = 130.0
+            self.assertEqual(oracle._wait_end(10.0), 120.0)
+
+    def test_the_outcomes_count_every_check(self) -> None:
+        def stopped(world):
+            world.state = "stopped"
+
+        def unlinked(world):
+            world.linked = False
+        for wrong, change, end_by, outcome in (
+                ("", None, None, "agreed:3"), ("one way only", None, None, "differ"),
+                ("never settles", None, None, "unsettled"), ("never settles", None, 5.0, "out-of-time"),
+                ("stopped", stopped, None, "asked the user"), ("", unlinked, None, "unlinked"),
+                ("takes no line", None, None, "unlinked")):
+            self.assertEqual(self.judge(wrong, change=change, end_by=end_by, checks=2)[1], {outcome: 2}, outcome)
+
+    def test_it_compares_only_once_the_sync_says_synced_with_nothing_waiting(self) -> None:
+        def waiting(world):
+            world.wrong = "says synced early"
+            world.waiting = 1
+            world.state = "synced"
+        found, outcomes, _, _ = self.judge(change=waiting)
+        self.assertEqual(outcomes, {"differ": 1}, "synced with a note waiting is not yet synced; once it says "
+                                                  "none is, the folders are compared")
+
+    def test_a_change_on_one_side_only_is_reported_with_which_side_has_it(self) -> None:
+        found, outcomes, oracle, _ = self.judge("one way only")
+        self.assertEqual(outcomes, {"differ": 1})
+        self.assertEqual(found, [("remote", "the notes are synced and the hub's differ from this machine's in "
+                                            "1 file(s): mine.md (only on this machine)")])
+        self.assertIn("notes-trees.json", oracle.evidence)
+        found, _, _, _ = self.judge("loses a folder")
+        self.assertIn("Hub 1/inside.md (only on the hub)", found[0][1])
+
+    def test_a_note_with_different_text_on_each_side_is_reported(self) -> None:
+        def edit(world):
+            world.wrong = "says synced early"
+            (world.local / "plan.md").write_text("edited here\n")
+            (world.local / "mine.md").unlink()
+            (world.hub / "Hub 1" / "inside.md").unlink()
+        found, _, _, _ = self.judge(change=edit)
+        self.assertEqual(found[0][1], "the notes are synced and the hub's differ from this machine's in 1 file(s): "
+                                      "plan.md (differs)")
+
+    def test_a_sync_that_never_settles_is_reported_after_the_whole_window(self) -> None:
+        found, outcomes, oracle, clock = self.judge("never settles")
+        self.assertEqual(outcomes, {"unsettled": 1})
+        self.assertEqual(found, [("remote", "the notes did not sync within 90 s (state syncing, 2 waiting: Syncing)")])
+        self.assertGreaterEqual(clock.now, 90.0)
+        self.assertIn("notes-sync.json", oracle.evidence)
+
+    def test_only_synced_with_nothing_waiting_is_settled(self) -> None:
+        def syncing_with_none_waiting(world):
+            world.waiting = 0
+
+        def synced_with_one_waiting(world):
+            world.state, world.waiting = "synced", 1
+        found, outcomes, _, _ = self.judge("never settles", change=syncing_with_none_waiting)
+        self.assertEqual(outcomes, {"unsettled": 1})
+        found, outcomes, oracle, _ = self.judge("never settles", change=synced_with_one_waiting, slow=2.0)
+        self.assertEqual(found, [("remote", "the notes did not sync within 180 s (state synced, 1 waiting: Syncing)")])
+        self.assertEqual(oracle.evidence, {"notes-sync.json": json.dumps(
+            {"state": "synced", "waiting": 1, "problems": [], "text": "Syncing"}, indent=1).encode()})
+
+    def test_the_evidence_of_a_difference_is_both_trees_and_the_message_names_four_files(self) -> None:
+        def many(world):
+            world.wrong = "says synced early"
+            for name in "abcdef":
+                (world.local / f"{name}.md").write_text(name)
+            (world.local / "mine.md").unlink()
+            (world.hub / "Hub 1" / "inside.md").unlink()
+        found, _, oracle, _ = self.judge(change=many)
+        self.assertEqual(found, [("remote", "the notes are synced and the hub's differ from this machine's in "
+                                            "6 file(s): a.md (only on this machine), b.md (only on this machine), "
+                                            "c.md (only on this machine), d.md (only on this machine)")])
+        hub, local = monkey_oracles.notes_tree(oracle.hub), monkey_oracles.notes_tree(oracle.local)
+        self.assertEqual(oracle.evidence, {"notes-trees.json": json.dumps(
+            {"hub": hub, "local": local}, indent=1, sort_keys=True).encode()})
+        self.assertLess(list(local).index("plan.md"), len(local), "the trees are not empty")
+        oracle.app.running = False
+        self.assertEqual((oracle.check(), oracle.evidence), ([], {}), "evidence is of the last check only")
+
+    def test_a_sync_with_more_to_do_after_the_difference_is_not_a_verdict(self) -> None:
+        for wrong in ("syncs again after", "waits again after", "asks after"):
+            def start(world, wrong=wrong):
+                world.wrong = wrong
+                (world.local / "new.md").write_text("typed meanwhile\n")
+                world.ticks = 2
+            found, outcomes, _, _ = self.judge(change=start, checks=2)
+            self.assertEqual((found, outcomes.get("moved on")), ([], 2 if wrong != "asks after" else 1), wrong)
+
+    def test_a_wait_the_job_cut_short_is_no_verdict(self) -> None:
+        found, outcomes, _, _ = self.judge("never settles", end_by=5.0)
+        self.assertEqual((found, outcomes), ([], {"out-of-time": 1}))
+
+    def test_a_sync_that_asked_the_user_is_not_compared(self) -> None:
+        def stopped(world):
+            world.state = "stopped"
+        def problem(world):
+            world.problems = [{"row": "held", "text": "2 notes are held"}]
+        for change in (stopped, problem):
+            found, outcomes, oracle, _ = self.judge("stopped", change=change)
+            self.assertEqual((found, outcomes), ([], {"asked the user": 1}))
+            self.assertEqual(oracle.app.lines, [], "a sync that waits for the user is not set going again")
+
+    def test_notes_that_are_not_linked_or_an_app_that_is_gone_judge_nothing(self) -> None:
+        def unlinked(world):
+            world.linked = False
+        def dead(world):
+            world.running = False
+        self.assertEqual(self.judge(change=unlinked)[:2], ([], {"unlinked": 1}))
+        self.assertEqual(self.judge("does not answer")[:2], ([], {"unlinked": 1}))
+        self.assertEqual(self.judge("takes no line")[:2], ([], {"unlinked": 1}))
+        self.assertEqual(self.judge(change=dead)[:2], ([], {}))
+
+    def test_folders_that_differ_while_the_sync_went_on_are_not_a_verdict(self) -> None:
+        def start(world):
+            world.wrong = "syncs again after"
+            (world.local / "new.md").write_text("typed meanwhile\n")
+            world.ticks = 2
+        found, outcomes, _, _ = self.judge(change=start)
+        self.assertEqual((found, outcomes), ([], {"moved on": 1}))
+
+
+class _ColdStartApp:
+    """An app that starts from a control spec as the product does, or one thing
+    wrong; a plain start forgets the spec's settings."""
+
+    def __init__(self, work: Path, wrong: str = "") -> None:
+        self.work = work
+        self.project = work / "project"
+        self.wrong = wrong
+        self._extra_args = ["--size", "800x600"]
+        self.log_path = work / "app.log"
+        self.log_path.write_text("")
+        self.values = {"editor.tab_size": "4", "editor.wrap": "off"}
+        self.saved = dict(self.values)
+        self.breakpoints: dict = {}
+        self.functions: dict = {}
+        self.tabs: list[str] = []
+        self.running = True
+        self.starts: list[list[str]] = []
+
+    def alive(self) -> bool:
+        return self.running
+
+    def query(self, what, args=None):
+        if self.wrong == "does not answer":
+            raise monkey_oracles.q.QaFailure("no answer")
+        if what == "settings":
+            return [{"id": key, "value": value} for key, value in self.values.items()]
+        if what == "tabs":
+            return [{"kind": "settings"}, {"path": None}] + [{"path": path} for path in self.tabs]
+        if what == "function-breakpoints":
+            return list(self.functions.values())
+        assert what == "breakpoints", what
+        files: dict = {}
+        for (file, line), row in self.breakpoints.items():
+            files.setdefault(file, []).append({"line": line, **row})
+        return [{"file": file, "breakpoints": rows} for file, rows in files.items()]
+
+    def restart(self, between=None, record: bool = True) -> None:
+        assert record is False, "the row of the cold start redoes its restarts in a replay"
+        self.starts.append(list(self._extra_args))
+        self.values = dict(self.saved)
+        if self.wrong == "does not start":
+            self.running = False
+            return
+        if "--control-spec" not in self._extra_args:
+            return
+        spec = json.loads(Path(self._extra_args[-1]).read_text())
+        lines = []
+
+        def say(command: str, ok: bool = True) -> None:
+            if self.wrong == "answers nothing for commands" and command in spec.get("commands", []):
+                return
+            row = {"ok": ok, "applied": command}
+            if not ok and self.wrong != "refuses without a reason":
+                row["error"] = "unknown"
+            lines.append(json.dumps(row))
+        for key, value in spec.get("settings", {}).items():
+            known = key in self.values or self.wrong == "takes any setting"
+            if known and self.wrong != "ignores settings":
+                self.values[key] = value
+            if known and self.wrong == "keeps settings":
+                self.saved[key] = value
+            say(f"set-setting {key} {value}", known)
+        for want in spec.get("breakpoints", []):
+            row = {"enabled": want.get("enabled", True), "verified": False}
+            for option in ("condition", "hitCondition", "logMessage"):
+                if option in want and not (self.wrong == "drops conditions" and option == "condition"):
+                    row[option] = want[option]
+            if self.wrong != "sets no breakpoints":
+                self.breakpoints[(str(self.project / want["file"]), want["line"])] = row
+        for want in spec.get("functionBreakpoints", []):
+            enabled = want.get("enabled", True) or self.wrong == "enables every function breakpoint"
+            row = {"name": want["name"], "enabled": enabled, "verified": False}
+            if "condition" in want:
+                row["condition"] = want["condition"]
+            if not (self.wrong == "forgets a function breakpoint" and want["name"] != "main"):
+                self.functions[want["name"]] = row
+        for name in spec.get("open", []):
+            if self.wrong != "opens nothing":
+                self.tabs.append(str(self.project / name))
+        for command in spec.get("commands", []):
+            say(command, command != "no-such-command")
+        self.log_path.write_bytes(b"starting \xff\n{not json \"applied\"\n" + "\n".join(lines).encode()
+                                  + b"\n{\"ok\":true,\"event\":\"not an applied line\"}\n")
+
+
+class ColdStartSpecTest(unittest.TestCase):
+    SPEC = {"settings": {"editor.tab_size": "8", "editor.wrap": "word", "no.such_setting": "1"},
+            "open": ["src/main.cpp", "README.md"],
+            "breakpoints": [{"file": "src/main.cpp", "line": 5, "condition": "argc > 1", "hitCondition": "3",
+                             "logMessage": "at {argc}"},
+                            {"file": "src/main.cpp", "line": 7, "enabled": False}],
+            "functionBreakpoints": [{"name": "main"}, {"name": "run_1", "condition": "x > 0", "enabled": False}],
+            "commands": ["sidebar-show git", "no-such-command"]}
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def judge(self, wrong: str = ""):
+        app = _ColdStartApp(Path(tempfile.mkdtemp(dir=self.tmp.name)), wrong)
+        oracle = monkey_oracles.ColdStartSpec(app)
+        found = oracle.run(json.loads(json.dumps(self.SPEC)))
+        return [detail for kind, detail in found if kind == "state"], dict(oracle.outcomes), app
+
+    def test_a_start_that_applies_the_spec_is_clean_and_the_app_is_left_on_a_plain_start(self) -> None:
+        found, outcomes, app = self.judge()
+        self.assertEqual((found, outcomes), ([], {"applied": 1}))
+        self.assertEqual(app.starts[0][:2] + app.starts[0][2:4], ["--size", "800x600", "--control", "--control-spec"])
+        self.assertEqual(app.starts[1], ["--size", "800x600"], "the second start is a plain one")
+        self.assertEqual(app._extra_args, ["--size", "800x600"])
+        self.assertEqual(json.loads(Path(app.starts[0][-1]).read_text()), self.SPEC)
+
+    def test_each_way_of_not_applying_the_spec_is_reported(self) -> None:
+        for wrong, said in (
+                ("ignores settings", "a control spec set editor.tab_size to 8 and it is '4'"),
+                ("takes any setting", "a control spec's setting the app does not have was taken: no.such_setting"),
+                ("keeps settings", "a control spec's setting outlived its start: editor.tab_size is '8', was '4'"),
+                ("answers nothing for commands", "a control spec's entry was not answered: sidebar-show git"),
+                ("refuses without a reason", "was answered without a verdict or a reason"),
+                ("sets no breakpoints", "a control spec's breakpoint is not set: src/main.cpp:5"),
+                ("drops conditions", "a control spec's breakpoint src/main.cpp:5 is "),
+                ("forgets a function breakpoint", "a control spec's function breakpoint is not set: run_1"),
+                ("enables every function breakpoint", "a control spec's function breakpoint run_1 is "),
+                ("opens nothing", "a control spec's file is not open: src/main.cpp")):
+            found, outcomes, _ = self.judge(wrong)
+            self.assertEqual(outcomes, {"disagreed": 1}, wrong)
+            self.assertTrue(any(said in detail for detail in found), f"{wrong}: {found}")
+
+    def test_a_disabled_breakpoint_left_enabled_is_reported(self) -> None:
+        found = monkey_oracles.ColdStartSpec.judge(
+            {"breakpoints": [{"file": "a.c", "line": 2, "enabled": False}]}, Path("/p"), {}, set(), {},
+            [{"file": "/p/a.c", "breakpoints": [{"line": 2, "enabled": True}]}], [], [])
+        self.assertEqual(len(found), 1)
+        self.assertIn("a.c:2 is {'line': 2, 'enabled': True}", found[0])
+
+    def test_the_answers_are_read_from_the_apps_output_whatever_else_is_in_it(self) -> None:
+        app = _ColdStartApp(Path(tempfile.mkdtemp(dir=self.tmp.name)))
+        oracle = monkey_oracles.ColdStartSpec(app)
+        app.log_path.write_bytes(b'noise \xff "applied"\n{broken "applied"\n{"ok":true,"applied":"save"}\n'
+                                 b'{"ok":false,"kind":"applied"}\n{"ok":true,"event":"x"}\n')
+        self.assertEqual(oracle._applied(), {"save": {"ok": True, "applied": "save"},
+                                             "": {"ok": False, "kind": "applied"}})
+        app.log_path = None
+        self.assertEqual(oracle._applied(), {})
+
+    def test_the_spec_is_written_in_the_runs_folder_under_its_own_name(self) -> None:
+        _, _, app = self.judge()
+        self.assertEqual(Path(app.starts[0][-1]), app.work / "cold-start-spec.json")
+
+    def test_a_spec_without_settings_is_judged_and_the_outcomes_count(self) -> None:
+        app = _ColdStartApp(Path(tempfile.mkdtemp(dir=self.tmp.name)))
+        oracle = monkey_oracles.ColdStartSpec(app)
+        self.assertEqual((oracle.run({"open": ["a.txt"]}), oracle.run({})), ([], []))
+        app.wrong = "opens nothing"
+        oracle.run({"open": ["b.txt"]})
+        oracle.run({"open": ["b.txt"]})
+        app.wrong = "does not start"
+        oracle.run({})
+        app.running = True
+        oracle.run({})
+        app.running, app.wrong = True, "does not answer"
+        oracle.run({})
+        oracle.run({})
+        self.assertEqual(dict(oracle.outcomes), {"applied": 2, "disagreed": 2, "did not start": 2, "no answer": 2})
+
+    def test_every_unanswered_setting_is_reported_and_a_file_without_breakpoints_is_none(self) -> None:
+        found = monkey_oracles.ColdStartSpec.judge(
+            {"settings": {"a.one": "1", "b.two": "2"}, "breakpoints": [{"file": "a.c", "line": 2}]}, Path("/p"), {},
+            {"a.one", "b.two"}, {}, [{"file": "/p/a.c"}], [], [])
+        self.assertEqual(found, ["a control spec's entry was not answered: set-setting a.one 1",
+                                 "a control spec's entry was not answered: set-setting b.two 2",
+                                 "a control spec's breakpoint is not set: a.c:2"])
+
+    def test_the_spec_is_drawn_from_exactly_these_choices(self) -> None:
+        class Scripted:
+            def __init__(self, chances, pick):
+                self.chances, self.pick, self.calls = list(chances), pick, []
+
+            def random(self):
+                return self.chances.pop(0)
+
+            def choice(self, options):
+                self.calls.append(("choice", options))
+                return options[self.pick % len(options)]
+
+            def randint(self, low, high):
+                self.calls.append(("randint", low, high))
+                return high if self.pick else low
+
+            def sample(self, population, count):
+                self.calls.append(("sample", list(population), count))
+                return list(population)[:count]
+        files = ["src/", "a.c", "", "b.c", "c.c"]
+        bare = Scripted([0.5, 0.8, 0.6], 0)
+        self.assertEqual(monkey_oracles.cold_start_spec(bare, files), {
+            "settings": {"editor.tab_size": "2", "no.such_setting": "1"}, "open": ["a.c"],
+            "commands": ["sidebar-show git", "no-such-command"]})
+        self.assertEqual(bare.calls, [("choice", ("2", "3", "8")), ("randint", 1, 2),
+                                      ("sample", ["a.c", "b.c", "c.c"], 1),
+                                      ("choice", ("sidebar-show git", "sidebar-show search", "toggle-terminal"))])
+        full = Scripted([0.49, 0.79, 0.59], 5)
+        options = ({}, {"condition": "argc > 1"}, {"hitCondition": "3"}, {"logMessage": "at {argc}"},
+                   {"enabled": False}, {"condition": "n == 2", "hitCondition": "2", "logMessage": "n"})
+        self.assertEqual(monkey_oracles.cold_start_spec(full, files), {
+            "settings": {"editor.tab_size": "8", "no.such_setting": "1", "editor.wrap": "off"},
+            "open": ["a.c", "b.c"], "commands": ["toggle-terminal", "no-such-command"],
+            "breakpoints": [{"file": "c.c", "line": 9, "condition": "n == 2", "hitCondition": "2",
+                             "logMessage": "n"}] * 3,
+            "functionBreakpoints": [{"name": "main"}, {"name": "run_9", "condition": "x > 0", "enabled": False}]})
+        self.assertEqual(full.calls[4:], [("choice", ("word", "off")), ("randint", 1, 3)]
+                         + [("choice", ["a.c", "b.c", "c.c"]), ("randint", 1, 9), ("choice", options)] * 3
+                         + [("randint", 1, 9)])
+
+    def test_an_app_that_does_not_start_or_answer(self) -> None:
+        found, outcomes, _ = self.judge("does not start")
+        self.assertEqual((found, outcomes), (["the app did not start from a control spec"], {"did not start": 1}))
+        self.assertEqual(self.judge("does not answer")[:2], ([], {"no answer": 1}))
+
+    def test_the_spec_drawn_names_the_projects_files_and_every_section_sooner_or_later(self) -> None:
+        sections = set()
+        options = set()
+        for seed in range(80):
+            spec = monkey_oracles.cold_start_spec(random.Random(seed), ["src/main.cpp", "README.md", ""])
+            self.assertEqual(spec, monkey_oracles.cold_start_spec(random.Random(seed), ["src/main.cpp", "README.md", ""]))
+            sections |= set(spec)
+            self.assertLessEqual(set(spec["open"]), {"src/main.cpp", "README.md"})
+            self.assertIn("no-such-command", spec["commands"])
+            self.assertIn("no.such_setting", spec["settings"])
+            for row in spec.get("breakpoints", []):
+                options |= set(row)
+                self.assertIn(row["file"], ("src/main.cpp", "README.md"))
+        self.assertEqual(sections, {"settings", "open", "commands", "breakpoints", "functionBreakpoints"})
+        self.assertEqual(options, {"file", "line", "condition", "hitCondition", "logMessage", "enabled"})
+        self.assertEqual(monkey_oracles.cold_start_spec(random.Random(1), [])["open"], ["README.md"])
 
 
 if __name__ == "__main__":

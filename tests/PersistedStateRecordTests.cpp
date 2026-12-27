@@ -39,6 +39,7 @@ using microide::workspace::EncodeWorkspaceSessionRecord;
 using microide::workspace::PersistedBreakpoint;
 using microide::workspace::PersistedDebugState;
 using microide::workspace::PersistedEditorGroupState;
+using microide::workspace::PersistedExceptionFilterChoice;
 using microide::workspace::PersistedEditorTabState;
 using microide::workspace::PersistedFileBreakpoints;
 using microide::workspace::PersistedFunctionBreakpoint;
@@ -1378,12 +1379,12 @@ void TestPersistedStateDebugStateRoundTrip() {
   });
   state.selected_launch_config_index = 0;
   state.watch_expressions = {"i", "arr[i]", "node->next"};
-  state.enabled_exception_filters = {"raised", "uncaught"};
-  state.exception_filters_seeded = true;
+  state.exception_filter_choices.push_back(PersistedExceptionFilterChoice{
+      .adapter = "debugpy", .enabled = {"raised", "uncaught"}, .seeded = true, .conditions = {{"uncaught", "x == 2"}}});
+  state.exception_filter_choices.push_back(PersistedExceptionFilterChoice{.adapter = "cppdbg", .enabled = {"uncaught"}});
   state.function_breakpoints.push_back(PersistedFunctionBreakpoint{.name = "main"});
   state.function_breakpoints.push_back(PersistedFunctionBreakpoint{
       .name = "compute", .enabled = false, .condition = std::string("n > 0")});
-  state.exception_filter_conditions = {{"throw", "x == 2"}};
 
   std::vector<std::byte> encoded;
   Expect(EncodeDebugStateRecord(state, &encoded), "debug state should encode");
@@ -1397,17 +1398,19 @@ void TestPersistedStateDebugStateRoundTrip() {
              decoded.function_breakpoints[1].condition.has_value() &&
              *decoded.function_breakpoints[1].condition == "n > 0",
          "function breakpoints round-trip in order with their fields");
-  Expect(decoded.exception_filter_conditions.size() == 1 &&
-             decoded.exception_filter_conditions.at("throw") == "x == 2",
-         "per-filter exception conditions round-trip");
   Expect(decoded.watch_expressions.size() == 3 && decoded.watch_expressions[0] == "i" &&
              decoded.watch_expressions[2] == "node->next",
          "watch expressions round-trip in order");
-  Expect(decoded.enabled_exception_filters.size() == 2 &&
-             decoded.enabled_exception_filters[0] == "raised" &&
-             decoded.enabled_exception_filters[1] == "uncaught",
-         "enabled exception filters round-trip in order (Phase 7)");
-  Expect(decoded.exception_filters_seeded, "the seeded flag round-trips (Phase 7)");
+  Expect(decoded.exception_filter_choices.size() == 2, "each adapter's exception filters round-trip");
+  const PersistedExceptionFilterChoice& first_choice = decoded.exception_filter_choices[0];
+  Expect(first_choice.adapter == "debugpy" && first_choice.seeded &&
+             first_choice.enabled == std::vector<std::string>{"raised", "uncaught"} &&
+             first_choice.conditions.size() == 1 && first_choice.conditions.at("uncaught") == "x == 2",
+         "the first with its filters in order, its conditions and that its defaults were taken");
+  const PersistedExceptionFilterChoice& second_choice = decoded.exception_filter_choices[1];
+  Expect(second_choice.adapter == "cppdbg" && !second_choice.seeded &&
+             second_choice.enabled == std::vector<std::string>{"uncaught"} && second_choice.conditions.empty(),
+         "the second apart from it, the same filter id included");
   Expect(decoded.files.size() == 2, "two breakpoint files should round-trip");
   Expect(decoded.files[0].path == std::filesystem::path("/proj/main.py"), "file path round-trips");
   Expect(decoded.files[0].breakpoints.size() == 2, "two breakpoints on first file");
@@ -1426,6 +1429,35 @@ void TestPersistedStateDebugStateRoundTrip() {
   Expect(decoded.selected_launch_config_index == 0, "selected index round-trips");
 }
 
+void TestTheSharedExceptionFilterRecordsAreSkipped() {
+  PersistedDebugState state;
+  PersistedFileBreakpoints file;
+  file.path = "/proj/main.py";
+  file.breakpoints.push_back(PersistedBreakpoint{.line = 3, .enabled = true});
+  state.files.push_back(std::move(file));
+  std::vector<std::byte> record;
+  Expect(EncodeDebugStateRecord(state, &record), "a debug state encodes");
+
+  constexpr std::uint16_t kSharedFilterTag = 6;
+  constexpr std::uint16_t kSharedSeededTag = 7;
+  constexpr std::uint16_t kSharedConditionTag = 9;
+  std::vector<std::byte> filter;
+  microide::persistence::PrimitiveWriter filter_writer(&filter);
+  Expect(filter_writer.WriteString("uncaught"), "the filter id of the record all adapters shared");
+  std::vector<std::byte> seeded;
+  microide::persistence::PrimitiveWriter seeded_writer(&seeded);
+  Expect(seeded_writer.WriteBool(true), "its seeded flag");
+  Expect(microide::persistence::AppendTaggedRecord(kSharedFilterTag, filter, &record) &&
+             microide::persistence::AppendTaggedRecord(kSharedSeededTag, seeded, &record) &&
+             microide::persistence::AppendTaggedRecord(kSharedConditionTag, filter, &record),
+         "a file written before the choice was kept per adapter");
+
+  PersistedDebugState decoded;
+  Expect(DecodeDebugStateRecord(record, &decoded), "it still loads");
+  Expect(decoded.exception_filter_choices.empty(), "no adapter inherits the shared choice: each takes its defaults");
+  Expect(decoded.files.size() == 1 && decoded.files[0].breakpoints.size() == 1, "and the breakpoints are kept");
+}
+
 void TestPersistedStateDebugStateBackwardCompatNoWatch() {
   PersistedDebugState state;
   PersistedFileBreakpoints file;
@@ -1440,8 +1472,7 @@ void TestPersistedStateDebugStateBackwardCompatNoWatch() {
   PersistedDebugState decoded;
   Expect(DecodeDebugStateRecord(encoded, &decoded), "a record without watch tags should decode");
   Expect(decoded.watch_expressions.empty(), "missing watch tags default to an empty list");
-  Expect(decoded.enabled_exception_filters.empty() && !decoded.exception_filters_seeded,
-         "missing exception-filter tags default to empty/unseeded (Phase 7 additive)");
+  Expect(decoded.exception_filter_choices.empty(), "missing exception-filter records mean no adapter has a choice");
   Expect(decoded.files.size() == 1 && decoded.files[0].breakpoints.size() == 1 &&
              decoded.files[0].breakpoints[0].line == 3,
          "breakpoints survive a watch-free record");
@@ -1844,6 +1875,7 @@ void RegisterPersistedStateRecordTests(std::vector<TestCase>& tests) {
   AddTest(tests, "PersistedStateRecord/DebugStateRoundTrip", TestPersistedStateDebugStateRoundTrip);
   AddTest(tests, "PersistedStateRecord/DebugStateBackwardCompatNoWatch",
           TestPersistedStateDebugStateBackwardCompatNoWatch);
+  AddTest(tests, "PersistedStateRecord/TheSharedExceptionFilterRecordsAreSkipped", TestTheSharedExceptionFilterRecordsAreSkipped);
   AddTest(tests, "PersistedStateRecord/DebugStateSpecialCharacters",
           TestPersistedStateDebugStateSpecialCharacters);
   AddTest(tests, "PersistedStateRecord/DebugStateRequiresSchema",

@@ -76,7 +76,7 @@ SDL_FRect CompareCollapsedContextBlockRect(const SDL_FRect& editor_surface,
   const float right_reserved = show_vertical_scrollbar ? kWorkspaceDiffScrollbarReserve : 0.0f;
   const float content_width = std::max(0.0f, editor_surface.w - right_reserved);
   const float row_y = rows_y + static_cast<float>(visible_row) * line_height - 1.0f;
-  return MakeRect(editor_surface.x + 4.0f, row_y, std::max(0.0f, content_width - 8.0f), line_height);
+  return MakeRect(editor_surface.x + ui::kGapS, row_y, std::max(0.0f, content_width - 2.0f * ui::kGapS), line_height);
 }
 
 }

@@ -5,7 +5,6 @@
 
 #include "editor/EditTypes.h"
 #include "editor/FoldingModel.h"
-#include "editor/WrappedCaretRow.h"
 #include "editor/TextViewport.h"
 
 namespace microide::tests {
@@ -13,7 +12,6 @@ namespace {
 
 using microide::editor::FoldingModel;
 using microide::editor::WrapRowAffinity;
-using microide::editor::WrappedRowPaintsCaret;
 using microide::editor::TextPosition;
 using microide::editor::TextViewport;
 
@@ -252,54 +250,52 @@ void TestWrapWalkSkipsACollapsedFoldOneRowPerPress() {
 }
 
 void TestExactlyOneWrappedRowPaintsEachCaretColumn() {
-  struct Row {
-    std::size_t start;
-    std::size_t end;
-    bool first;
-    bool last;
+  TextViewport viewport;
+  viewport.LoadContent(std::string(24, 'x') + "\nshort\n", "/tmp/wrap-caret-row.txt");
+  viewport.SetViewportSize(6, 8);
+  viewport.SetSoftWrap(true);
+  const std::size_t rows = viewport.visual_line_count();
+  Expect(rows == 5, "fixture: the long line takes three rows of eight; rows " + std::to_string(rows));
+
+  const auto painting_rows = [&](std::size_t column, WrapRowAffinity affinity) {
+    std::vector<std::size_t> painting;
+    for (std::size_t row = 0; row < rows; ++row) {
+      const TextViewport::LineCaret caret =
+          viewport.CaretOnWrappedRow(row, TextPosition{0, column}, affinity, column);
+      if (caret.visible) {
+        painting.push_back(row);
+        Expect(caret.column == column - viewport.WrappedVisualRowLayout(row).visual_start,
+               "the caret is painted at its distance from the start of its row; column " +
+                   std::to_string(column) + " at " + std::to_string(caret.column));
+      }
+    }
+    return painting;
   };
-  const std::vector<Row> rows = {{0, 8, true, false}, {8, 16, false, false},
-                                 {16, 24, false, true}};
 
   for (const WrapRowAffinity affinity :
        {WrapRowAffinity::kNextRow, WrapRowAffinity::kPreviousRow}) {
     for (std::size_t column = 0; column <= 24; ++column) {
-      int claimed = 0;
-      for (const Row& row : rows) {
-        if (WrappedRowPaintsCaret(column, row.start, row.end, row.first, row.last, affinity)) {
-          ++claimed;
-        }
-      }
-      Expect(claimed == 1,
+      Expect(painting_rows(column, affinity).size() == 1,
              "column " + std::to_string(column) + " with affinity " +
                  (affinity == WrapRowAffinity::kNextRow ? "next" : "previous") +
-                 " is claimed by " + std::to_string(claimed) +
+                 " is claimed by " + std::to_string(painting_rows(column, affinity).size()) +
                  " rows; exactly one row must paint each caret");
     }
   }
 
-  Expect(!WrappedRowPaintsCaret(8, 0, 8, true, false, WrapRowAffinity::kNextRow),
-         "a boundary caret preferring the NEXT row is not painted at the previous "
-         "row's trailing edge");
-  Expect(WrappedRowPaintsCaret(8, 8, 16, false, false, WrapRowAffinity::kNextRow),
-         "it is painted at the leading edge of the row that begins there");
-  Expect(WrappedRowPaintsCaret(8, 0, 8, true, false, WrapRowAffinity::kPreviousRow),
-         "a boundary caret preferring the PREVIOUS row is painted at its trailing edge");
-  Expect(!WrappedRowPaintsCaret(8, 8, 16, false, false, WrapRowAffinity::kPreviousRow),
-         "and not again at the start of the row below");
-
+  Expect(painting_rows(8, WrapRowAffinity::kNextRow) == std::vector<std::size_t>{1},
+         "a boundary caret preferring the NEXT row is painted at the leading edge of the row "
+         "that begins there, not at the previous row's trailing edge");
+  Expect(painting_rows(8, WrapRowAffinity::kPreviousRow) == std::vector<std::size_t>{0},
+         "a boundary caret preferring the PREVIOUS row is painted at its trailing edge, and not "
+         "again at the start of the row below");
   for (const WrapRowAffinity affinity :
        {WrapRowAffinity::kNextRow, WrapRowAffinity::kPreviousRow}) {
-    Expect(WrappedRowPaintsCaret(24, 16, 24, false, true, affinity),
+    Expect(painting_rows(24, affinity) == std::vector<std::size_t>{2},
            "the end of a wrapped line is painted on the line's last row");
+    Expect(painting_rows(0, affinity) == std::vector<std::size_t>{0},
+           "column 0 of a wrapped line is painted on its first row");
   }
-
-  Expect(WrappedRowPaintsCaret(0, 0, 5, true, true, WrapRowAffinity::kNextRow),
-         "column 0 of an unwrapped line");
-  Expect(WrappedRowPaintsCaret(5, 0, 5, true, true, WrapRowAffinity::kNextRow),
-         "the end of an unwrapped line");
-  Expect(!WrappedRowPaintsCaret(6, 0, 5, true, true, WrapRowAffinity::kNextRow),
-         "past the end of an unwrapped line");
 }
 
 void TestWrappedRowsPartitionEachLine() {

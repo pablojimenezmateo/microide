@@ -47,7 +47,6 @@ ACCEPTED_DUPLICATES = {
     "kMaxPooledBuffers": "terminal line pool vs surface token window; unrelated pools",
     "kHighBits": "SWAR masks, independently obvious",
     "kLowOnes": "same",
-    "kFileScheme": "the literal \"file://\" in two unrelated parsers",
     "kMaxHoverBytes": "plugin vs LSP hover ceilings, deliberately equal but separately owned",
     "kMaxSignatures": "same",
     "kMaxQueuedBytes": "DAP and LSP client queues, separately tuned",

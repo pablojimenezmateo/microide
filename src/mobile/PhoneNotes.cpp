@@ -50,19 +50,6 @@ std::optional<std::filesystem::path> FreePlace(const std::filesystem::path& want
   }
 }
 
-notes::SyncedChanges EverythingIn(const std::filesystem::path& folder) {
-  notes::SyncedChanges all{.ops = {TreeOp{.kind = TreeOp::Kind::CreateDirectory, .path = folder}}, .written = {}};
-  std::error_code error;
-  for (std::filesystem::recursive_directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
-    if (it->is_directory(error)) {
-      all.ops.push_back(TreeOp{.kind = TreeOp::Kind::CreateDirectory, .path = it->path()});
-    } else {
-      all.written.push_back(it->path());
-    }
-  }
-  return all;
-}
-
 constexpr std::string_view kGone = "It is not there any more.";
 
 std::string WithParagraph(std::string note, std::string_view text) {
@@ -419,7 +406,7 @@ PhoneNotes::Problem PhoneNotes::Restore(std::string_view id) {
   if (!restored.ok) {
     return "Could not restore the " + Noun(is_folder) + " " + notes::QuotedNoteName(name) + ": " + restored.error_message;
   }
-  notes::SyncedChanges done = is_folder ? EverythingIn(place) : notes::SyncedChanges{.ops = {}, .written = {place}};
+  notes::SyncedChanges done = is_folder ? notes::EverythingIn(place) : notes::SyncedChanges{.ops = {}, .written = {place}};
   if (!is_folder) {
     RestoreAttachments(place, done);
   }

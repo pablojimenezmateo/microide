@@ -25,6 +25,7 @@
 #include "workspace/notes/NotesPlaceText.h"
 #include "workspace/notes/NotesSearch.h"
 #include "workspace/notes/NotesSyncRows.h"
+#include "workspace/notes/NoteDeleteUndo.h"
 #include "workspace/notes/NoteVersions.h"
 #include "workspace/services/NotificationService.h"
 #include "workspace/state/WorkspaceMenuState.h"
@@ -93,7 +94,8 @@ class NotesService {
     std::function<void(const std::filesystem::path& note, KeyboardAfterOpen keyboard)> open_note;
     std::function<void(const std::filesystem::path& note)> place_caret_at_end;
     std::function<void(const std::filesystem::path& from, const std::filesystem::path& to)> follow_rename;
-    std::function<void(const std::filesystem::path& path)> close_deleted;
+    std::function<std::vector<project::notes::ReminderFile>(const std::filesystem::path& path)> close_deleted;
+    std::function<void(std::vector<project::notes::ReminderFile> reminders)> restore_reminders;
     std::function<void(const std::filesystem::path& note,
                        std::span<const std::pair<std::string, std::string>> renamed_attachments)>
         rewrite_links;
@@ -131,6 +133,7 @@ class NotesService {
   [[nodiscard]] const NotesSearch& Search() const { return search_; }
   [[nodiscard]] NotesSyncRows& SyncRows() { return sync_rows_; }
   [[nodiscard]] NoteVersions& Versions() { return versions_; }
+  [[nodiscard]] NoteDeleteUndo& DeleteUndo() { return delete_undo_; }
   [[nodiscard]] bool Expanded(std::string_view folder) const;
   void Expand(std::string_view folder);
   bool RevealNote(const std::filesystem::path& note);
@@ -171,7 +174,8 @@ class NotesService {
   void SyncWrote(const std::filesystem::path& path) const;
   void ShowCreatedNote(const std::filesystem::path& note, const std::string& folder);
   void SyncTreeOps(std::vector<project::FileWriteGate::TreeOp> ops) const;
-  void SyncMovedNote(const project::notes::NoteMove& moved) const;
+  void SyncChanges(project::notes::SyncedChanges changes) const;
+  [[nodiscard]] std::vector<project::notes::ReminderFile> CloseDeleted(const std::filesystem::path& path) const;
   void ExpectSync(std::vector<std::filesystem::path> paths) const;
 
   class SyncSettle {
@@ -217,6 +221,7 @@ class NotesService {
   NotesFolderListings listings_;
   NotesSearch search_;
   NoteVersions versions_;
+  NoteDeleteUndo delete_undo_;
 };
 
 }

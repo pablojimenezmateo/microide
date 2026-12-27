@@ -106,7 +106,6 @@ class DiagnosticsStore {
   bool IsPathKeyTruncated(std::string_view path_key) const;
   bool HasTruncatedFile() const { return truncated_file_count_ > 0; }
   std::vector<PublishedDiagnostic> SnapshotAll() const;
-  std::vector<PublishedDiagnostic> SnapshotForOwner(std::string_view owner) const;
   std::size_t ErrorCount() const { return error_count_; }
   std::size_t WarningCount() const { return warning_count_; }
   std::size_t InfoCount() const { return info_count_; }

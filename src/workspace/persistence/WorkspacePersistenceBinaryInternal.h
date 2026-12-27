@@ -220,10 +220,18 @@ enum class DebugStateTag : std::uint16_t {
   LaunchConfig = 3,
   SelectedLaunchConfigIndex = 4,
   WatchExpression = 5,
-  ExceptionFilter = 6,
-  ExceptionFiltersSeeded = 7,
+  RetiredExceptionFilter = 6,
+  RetiredExceptionFiltersSeeded = 7,
   FunctionBreakpoint = 8,
-  ExceptionFilterCondition = 9,
+  RetiredExceptionFilterCondition = 9,
+  ExceptionFilterChoice = 10,
+};
+
+enum class ExceptionFilterChoiceTag : std::uint16_t {
+  Adapter = 1,
+  EnabledFilter = 2,
+  Seeded = 3,
+  Condition = 4,
 };
 
 enum class FunctionBreakpointTag : std::uint16_t {

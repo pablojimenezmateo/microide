@@ -47,6 +47,22 @@ MicroIDE SHALL offer the notes of a review as text, one line per note ordered by
 - **WHEN** the user has noted hunks in a review, switches to an editor tab, and opens the Git menu
 - **THEN** Copy Review Comments SHALL be enabled, show the note count, and copy that review's notes
 
+#### Scenario: A comment is placed against the file as it is before it is sent
+- **WHEN** a comment was written on line 9 of a file, the file's diff tab is closed, three lines are added above the comment's line outside the IDE, and the user runs `copy-review-comments`
+- **THEN** the command SHALL return at once, the file's diff SHALL be read off the shell thread (no tab is opened), the comment's place SHALL be written back, and the clipboard SHALL then receive `path:12: text`; a file whose diff tab is open and loaded SHALL be placed from that tab without a read, and when every file is, the text SHALL be delivered before the command returns
+
+#### Scenario: Sending while comments are being placed
+- **WHEN** the user runs a send command again while an earlier one is still reading diffs
+- **THEN** the second SHALL be refused with "Review comments are already being sent" and the first SHALL finish as it would have
+
+#### Scenario: A send that cannot finish says so and sends nothing
+- **WHEN** a file's diff cannot be read, or no terminal is running by the time the comments are placed
+- **THEN** nothing SHALL be sent or stamped sent, and a notification SHALL say why ("Review comments not sent: the diff of <file> could not be read", "No terminal is running to take the notes")
+
+#### Scenario: Leaving the project drops a send in flight
+- **WHEN** the project is closed or another is opened over it while diffs are being read for a send
+- **THEN** the read in flight SHALL NOT be waited for, no further file SHALL be read, and nothing SHALL be sent or stamped sent
+
 #### Scenario: A sent comment is not sent again
 - **WHEN** the user copies a review's two comments, copies again, then edits one comment and copies a third time
 - **THEN** the first copy takes both, the second takes none and says "No unsent review comments", and the third takes only the edited comment, while the other's row reads "Comment · sent" in the muted colour
@@ -98,11 +114,15 @@ MicroIDE SHALL allow optional local notes attached to reviewed files or hunks. N
 
 #### Scenario: A note follows a hunk whose lines moved
 - **WHEN** an edit elsewhere in the file moves a hunk's lines without changing its content
-- **THEN** the hunk's note SHALL show under the hunk at its new position
+- **THEN** the hunk's note SHALL show under the hunk at its new position, and that position SHALL be written back to the note (its lines, not the text it was written on, so a hunk whose content changed still reads "code changed"): the note SHALL be sent with the hunk's lines as they are now
 
 #### Scenario: A note whose hunk is gone is detached, not hidden
 - **WHEN** no hunk of the file's diff matches a hunk note by position, by content, or by the lines of the base it covers
-- **THEN** the note SHALL show at the top of the file's diff with its line, SHALL remain editable and deletable there, and SHALL be counted and exported with the review's other notes
+- **THEN** the note SHALL show reading "Comment (change gone)" under the line of the diff where its change was (the base line its change started at, followed through the current diff; at the top of the diff when the change was above the first base line or the file is binary), with the new-side line there as its line; it SHALL remain editable and deletable there, and SHALL be counted and exported with the review's other notes
+
+#### Scenario: A comment whose change is gone is sent with the line where the change was
+- **WHEN** a comment is written on an added line, the addition is deleted, three lines are added above it, and the review is run again
+- **THEN** the comment SHALL be drawn under the line its addition followed, three lines further down than before, Copy Review Comments SHALL name that line (`path:15: text`), and unchanged lines that would be hidden around it SHALL be shown
 
 ### Requirement: Marking A File Reviewed Marks Its Hunks In One Pass
 Marking or unmarking a whole file SHALL record or remove every hunk of the file's diff and the file's own mark in a single pass over the review state (no per-hunk re-resolve of the file), and each hunk SHALL keep an entry of its own so a later edit shows as changed on the hunk it touched.

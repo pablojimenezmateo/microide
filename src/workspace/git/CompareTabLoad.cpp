@@ -189,8 +189,8 @@ void MarkCompareModelBuilt(CompareTabState& compare_tab, const compare::CompareB
   compare_tab.derived_ignore_whitespace = built.ignore_whitespace;
   compare_tab.derived_syntax = built.syntax;
   compare_tab.derived_fingerprint_valid = true;
-  const auto index_side = [&](std::vector<std::uint32_t>& line_rows, int compare::CompareRow::* line) {
-    const std::vector<compare::CompareRow>& rows = compare_tab.model.rows;
+  const auto index_side = [&](util::LargeVector<std::uint32_t>& line_rows, int compare::CompareRow::* line) {
+    const util::LargeVector<compare::CompareRow>& rows = compare_tab.model.rows;
     std::size_t line_count = 0;
     for (std::size_t row = rows.size(); row-- > 0;) {
       if (rows[row].*line > 0) {

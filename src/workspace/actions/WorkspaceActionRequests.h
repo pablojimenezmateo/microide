@@ -60,6 +60,8 @@ struct CompareFilesRequest {
 std::optional<CompareFilesRequest> BuildCompareFilesRequest(
     const std::vector<std::string>& args, const std::filesystem::path& project_root);
 
+enum class ReviewCommentsTo { Clipboard, Terminal };
+
 struct ReviewOpenOutcome {
   bool ok = false;
   std::string message;

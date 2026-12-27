@@ -5,6 +5,7 @@
 #include <unordered_map>
 
 #include "compare/DiffSyntax.h"
+#include "editor/RuntimeSyntaxRegistry.h"
 #include "plugin/PluginHost.h"
 #include "util/PerformanceCounters.h"
 #include "util/StringUtil.h"
@@ -462,6 +463,11 @@ LanguageContractView WorkspaceLanguageContract::ResolveView(std::string_view lan
   view.language_id = language_id;
   view.contract = Find(language_id);
   return view;
+}
+
+std::shared_ptr<const compare::DiffSyntax> WorkspaceLanguageContract::ResolveDiffSyntaxOfPath(
+    const std::filesystem::path& path) const {
+  return ResolveDiffSyntax(editor::runtime_syntax::DetectFiletype(path));
 }
 
 std::shared_ptr<const compare::DiffSyntax> WorkspaceLanguageContract::ResolveDiffSyntax(

@@ -57,6 +57,7 @@ class TextViewportUndoHistory {
     LineBlob before_lines;
     LineBlob after_lines;
     std::vector<DisjointPart> extra_parts;
+    ReversibleLineMoves site_line_moves;
     std::optional<util::LineEnding> line_ending_before;
     std::optional<util::LineEnding> line_ending_after;
     bool mixed_line_endings_before = false;
@@ -120,6 +121,7 @@ class TextViewportUndoHistory {
   static void ApplyEntryToBuffer(TextBuffer& lines, const Entry& entry, bool forward);
   static std::optional<AppliedEdit> BuildAppliedEdit(const Entry& entry, bool forward);
   static std::vector<AppliedLineMove> BuildAppliedLineMoves(const Entry& entry, bool forward);
+  static std::vector<AppliedLineMove> LineMovesOf(const Entry& entry, bool forward);
   static std::optional<AppliedEditLineSpan> BuildAppliedEditLineSpan(const Entry& entry,
                                                                      bool forward);
   static Entry BuildEntryForDocumentChange(LineBlob before_lines,
@@ -131,10 +133,17 @@ class TextViewportUndoHistory {
   struct UndoGroupFrame {
     ViewState state;
     std::vector<Entry> disjoint_entries;
+    ReversibleLineMoves line_moves;
+    bool tracks_line_moves = false;
   };
 
   static AppliedEdit AppliedEditForLines(std::size_t start_line, const LineBlob& before_lines,
                                          const LineBlob& after_lines);
+  static void JoinSiteLineMoves(Entry& earlier, const Entry& later);
+  static ReversibleLineMoves LineMovesOfDisjoint(const std::vector<Entry>& entries);
+  static void AppendPartLineMove(std::vector<AppliedLineMove>& moves, std::size_t start, const LineBlob& removed,
+                                 const LineBlob& inserted);
+  void TrackLineMovesInOpenGroups(const Entry& entry);
   static bool CanMergeGroupEntry(const Entry& aggregate, const Entry& next);
   static Entry MergeGroupEntry(Entry aggregate, const Entry& next);
   static bool CanMergeInlineEntry(const Entry& aggregate, const Entry& next);

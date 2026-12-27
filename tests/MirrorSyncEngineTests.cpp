@@ -3024,6 +3024,53 @@ void TestMirrorHoldsAMassDeleteSplitAcrossBatches() {
   Expect(session.engine->status().held_deletes == 0, "and nothing is held after the approval");
 }
 
+void TestMirrorDeletesOlderThanTheWindowDoNotCountTowardAHold() {
+  MirrorSession session;
+  for (int i = 0; i < 150; ++i) {
+    WriteFile(session.host / ("f" + std::to_string(i)), "x" + std::to_string(i));
+  }
+  session.Connect();
+  session.Sync();
+  for (int i = 0; i < 15; ++i) {
+    std::filesystem::remove(session.host / ("f" + std::to_string(i)));
+  }
+  session.Sync();
+  Expect(!std::filesystem::exists(session.Tree("f0")) && session.engine->status().held_deletes == 0,
+         "fifteen deletes are under the threshold: applied");
+  session.hold_clock.Advance(remote::HeldDeletes::kSameCheckout + std::chrono::seconds(1));
+  for (int i = 15; i < 140; ++i) {
+    std::filesystem::remove(session.host / ("f" + std::to_string(i)));
+  }
+  session.Sync();
+  Expect(session.engine->status().held_deletes == 125,
+         [&] { return "the 125 that followed more than ten seconds later are held alone: " +
+             std::to_string(session.engine->status().held_deletes); });
+  Expect(!std::filesystem::exists(session.Tree("f0")) && ReadFile(session.Tree("f15")) == "x15",
+         "the fifteen stay deleted and the held ones stay");
+}
+
+void TestMirrorDeletesWithinTheWindowCountTowardAHoldHoweverLongTheyTook() {
+  MirrorSession session;
+  for (int i = 0; i < 150; ++i) {
+    WriteFile(session.host / ("f" + std::to_string(i)), "x" + std::to_string(i));
+  }
+  session.Connect();
+  session.Sync();
+  for (int i = 0; i < 15; ++i) {
+    std::filesystem::remove(session.host / ("f" + std::to_string(i)));
+  }
+  session.Sync();
+  Expect(!std::filesystem::exists(session.Tree("f0")), "fifteen deletes are under the threshold: applied");
+  session.hold_clock.Advance(remote::HeldDeletes::kSameCheckout);
+  for (int i = 15; i < 140; ++i) {
+    std::filesystem::remove(session.host / ("f" + std::to_string(i)));
+  }
+  session.Sync();
+  Expect(session.engine->status().held_deletes == 140 && ReadFile(session.Tree("f0")) == "x0",
+         [&] { return "all 140 are held and the fifteen are back: " +
+             std::to_string(session.engine->status().held_deletes); });
+}
+
 void TestMirrorAFileThatCannotBePutBackGoesToTheTrash() {
   const DesktopTrash trash;
   MirrorSession session;
@@ -3305,15 +3352,22 @@ void TestMirrorRoutingChangesHandsWithoutWaitingForAWriter() {
 
 void TestMirrorAHostChangeDoesNotRewriteTheWholeState() {
   MirrorSession session;
+  const auto an_hour_ago = std::filesystem::file_time_type::clock::now() - std::chrono::hours(1);
+  const auto write_on_host_an_hour_ago = [&](const std::string& name, const std::string& text) {
+    WriteFile(session.host / name, text);
+    std::filesystem::last_write_time(session.host / name, an_hour_ago);
+  };
   for (int i = 0; i < 300; ++i) {
-    WriteFile(session.host / ("src/f" + std::to_string(i) + ".c"), "int f" + std::to_string(i) + ";\n");
+    write_on_host_an_hour_ago("src/f" + std::to_string(i) + ".c", "int f" + std::to_string(i) + ";\n");
   }
   session.Connect();
   session.Sync();
   Expect(session.engine->status().absent == 0, "the first sync fetches all 300");
+  Expect(session.store->Find("src/f0.c")->local_known && session.store->Find("src/f299.c")->local_known,
+         "and trusts each at once, so no later sync has their signatures to record");
   const std::string state = ReadFile(session.store->state_path());
 
-  WriteFile(session.host / "src/f7.c", "int changed;\n");
+  write_on_host_an_hour_ago("src/f7.c", "int changed;\n");
   session.Sync();
   Expect(ReadFile(session.Tree("src/f7.c")) == "int changed;\n", "the change is pulled");
   Expect(ReadFile(session.store->state_path()) == state,
@@ -3493,6 +3547,10 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorAPullOfAFileTheHostDeletedDropsTheRow);
   AddTest(tests, "MirrorSyncEngine/FollowsABranchSwitchThatDeletesMostFiles",
           TestMirrorFollowsABranchSwitchThatDeletesMostFiles);
+  AddTest(tests, "MirrorSyncEngine/DeletesOlderThanTheWindowDoNotCountTowardAHold",
+          TestMirrorDeletesOlderThanTheWindowDoNotCountTowardAHold);
+  AddTest(tests, "MirrorSyncEngine/DeletesWithinTheWindowCountTowardAHoldHoweverLongTheyTook",
+          TestMirrorDeletesWithinTheWindowCountTowardAHoldHoweverLongTheyTook);
   AddTest(tests, "MirrorSyncEngine/HoldsAMassDeleteTheRepositoryDidNotExplain",
           TestMirrorHoldsAMassDeleteTheRepositoryDidNotExplain);
   AddTest(tests, "MirrorSyncEngine/RecordsChangedOnHost", TestMirrorRecordsChangedOnHost);

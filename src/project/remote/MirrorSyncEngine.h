@@ -22,6 +22,7 @@
 #include "project/PendingPaths.h"
 #include "project/remote/FileVersionHistory.h"
 #include "project/remote/HeldTransfers.h"
+#include "project/remote/HeldDeletes.h"
 #include "project/remote/HostChangeList.h"
 #include "project/remote/HostRemovals.h"
 #include "project/remote/HostUnreadablePaths.h"
@@ -30,6 +31,10 @@
 #include "project/remote/MirrorLock.h"
 #include "project/remote/MirrorPullSchedule.h"
 #include "project/remote/MirrorPush.h"
+#include "project/remote/MirrorConflictSettler.h"
+#include "project/remote/MirrorDeleter.h"
+#include "project/remote/MirrorPusher.h"
+#include "project/remote/MirrorReconcile.h"
 #include "project/remote/MirrorStore.h"
 #include "project/remote/RecentlyDeleted.h"
 #include "project/remote/RemoteWorkspace.h"
@@ -40,18 +45,8 @@ namespace microide::project::remote {
 
 class MirrorSyncEngine {
  public:
-  struct ConflictSides {
-    std::string path;
-    std::optional<std::string> base;
-    std::optional<std::string> local;
-    std::optional<std::string> host;
-  };
-
-  struct Settlement {
-    enum class Kind { Park, Merged, KeepBoth, KeepLocal, TakeHost };
-    Kind kind = Kind::Park;
-    std::string merged;
-  };
+  using ConflictSides = remote::ConflictSides;
+  using Settlement = remote::Settlement;
 
   struct Policy {
     std::function<Settlement(const ConflictSides& sides)> settle_conflict;
@@ -74,6 +69,7 @@ class MirrorSyncEngine {
     std::uint64_t max_file_bytes = RemoteWorkspace::kMaxStreamedObjectBytes;
     std::uint64_t object_store_budget = std::uint64_t{2} << 30;
     std::function<bool(std::uint64_t bytes)> transfer_waits;
+    std::function<HeldDeletes::TimePoint()> hold_clock = [] { return std::chrono::steady_clock::now(); };
   };
 
   enum class ContentState {
@@ -194,14 +190,7 @@ class MirrorSyncEngine {
   [[nodiscard]] std::future<void> PersistNow();
 
  private:
-  struct Plan {
-    std::vector<MirrorPullSchedule::Item> pulls;
-    std::vector<RecentlyDeleted::Item> restores;
-    std::vector<std::string> deletes;
-    std::vector<std::string> pushes;
-    std::vector<std::pair<std::string, std::string>> links;
-    std::vector<std::string> directories;
-  };
+  using Plan = MirrorPlan;
 
   using UntrackedFiles = std::vector<std::pair<std::string, std::filesystem::path>>;
   void SyncNow(std::optional<UntrackedFiles> swept = std::nullopt);
@@ -221,19 +210,16 @@ class MirrorSyncEngine {
   void PostHostChange(std::function<void()> apply);
   void NoteUnreadable(const std::string& path, std::string_view reason);
   void NoteHostUnreadable(const std::string& path);
-  void HoldAnEditHereWhileTheHostCannotRead(const std::string& path);
   bool ForgetHostUnreadable(std::string_view path);
   void SaveIfUnsaved();
   void ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t manifest_id);
-  void ReconcileListedFile(const std::string& path, MirrorStore::Entry& entry, bool listed_before,
-                           const MirrorStore::RemoteContent& listed_as, Plan& plan);
-  enum class HostHeld { AsListed, ThePushToo };
   void ReconcileDelete(const std::string& path, Plan& plan, HostHeld host_held);
+  [[nodiscard]] ReconcileInputs InputsOfReconcile() const;
+  void WriteReconciled(const std::string& path, Reconciled reconciled);
   void HoldMassDelete(Plan& plan, std::size_t previously_remote);
   void OnRepositoryMoved(Plan& plan);
   bool InBranchEvent() const;
   void Execute(Plan plan, std::function<void()> on_done);
-  bool DeleteTreeNow(const std::string& path);
   void SavePulled();
   [[nodiscard]] bool StillWanted(const MirrorPullSchedule::Item& item) const;
   void LaunchPulls(const MirrorPullSchedule::RunPtr& run);
@@ -244,28 +230,16 @@ class MirrorSyncEngine {
   void EndExternalWork();
   void PullNow(std::vector<MirrorPullSchedule::Item> items, Lane lane);
   void StreamPriorityPull(std::string path, std::function<void()> done);
-  void PushAll(std::vector<std::string> paths);
-  void PushBatch(const std::vector<std::string>& paths);
-  [[nodiscard]] std::optional<MirrorPush> ReadPush(const std::string& path);
-  void RecordUnanswered(const std::vector<MirrorPush>& batch);
-  void DeleteNow(const std::vector<std::string>& paths, bool undoable);
-  void RestoreNow(std::vector<RecentlyDeleted::Item> restores);
-  void TrashWhatCannotGoBack(const RecentlyDeleted::Item& item);
   std::filesystem::path IncomingDirectory() const { return store_.meta() / "incoming"; }
   std::filesystem::path NextIncomingFile();
   void ReconcileMissingPulls(const std::vector<std::string>& paths);
   bool RefusesHostPath(std::string_view path) const;
   void DropRefusedHostPaths(std::vector<ManifestRow>& rows, std::vector<std::string>* deleted);
-  using RemovedByBase = std::map<util::ContentHash, std::vector<std::string>>;
-  RemovedByBase RemovedFromHost(const std::vector<ManifestRow>& rows, const std::vector<std::string>* deleted) const;
   void FollowHostRenames(const std::vector<ManifestRow>& rows, const RemovedByBase& gone);
   void CarryToHostRename(const std::string& from, const std::string& to);
   bool RenameOnHostFirst(const std::string& path, const MirrorStore::Entry& entry);
   bool FollowedAHostRename(const std::string& path);
   void SettleConflicts();
-  void SettleConflict(const std::string& path);
-  bool WriteMerged(const std::string& path, const util::ContentHash& local, const std::string& merged);
-  std::optional<std::string> KeepLocalCopy(const std::string& path, const std::string& bytes);
   bool TreeOpNow(const LocalTreeOp& op);
   void DrainTreeOps();
   [[nodiscard]] bool CoveredByPendingTreeOp(std::string_view path, bool as_source) const;
@@ -294,15 +268,15 @@ class MirrorSyncEngine {
   void SweepObjects();
   Options options_;
   Callbacks callbacks_;
+  MirrorPusher pusher_;
+  MirrorConflictSettler settler_;
 
   [[nodiscard]] bool SaveWaits(const std::string& path) const;
 
   mutable std::mutex mutex_;
   Status status_;
   LocalChangesUnderway local_changes_underway_;
-  std::set<std::string, std::less<>> held_deletes_;
-  std::chrono::steady_clock::time_point held_at_{};
-  std::optional<std::chrono::steady_clock::time_point> repository_moved_at_;
+  HeldDeletes held_deletes_;
   RecentlyDeleted recently_deleted_{store_.meta() / "recently-deleted"};
   HostChangeList host_changes_;
   FileVersionHistory history_;
@@ -313,6 +287,7 @@ class MirrorSyncEngine {
   HostUnreadablePaths host_unreadable_;
   HeldTransfers held_transfers_{options_.transfer_waits};
   PathFailures trash_failures_{"cannot move ", " to the trash: "};
+  MirrorDeleter deleter_;
   PathFailures unkept_versions_{"", ": "};
   bool rescan_owed_ = false;
   std::atomic<std::size_t> host_changes_queued_{0};

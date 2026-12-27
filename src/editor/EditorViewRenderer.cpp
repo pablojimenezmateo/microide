@@ -1,7 +1,5 @@
 #include "editor/EditorViewRenderer.h"
 
-#include "editor/WrappedCaretRow.h"
-
 #include <algorithm>
 #include <limits>
 #include <optional>
@@ -58,6 +56,20 @@ void AppendSelectionFills(const std::optional<SelectionRange>& primary,
 }
 
 const DecoratedTextGridRenderer kDecoratedRowRenderer;
+
+TextViewport::LineCaret SecondaryCaretOnRow(const TextViewport& viewport, const LayoutLine& row_layout,
+                                            std::size_t visual_row_index, std::size_t row_visual_start,
+                                            std::size_t row_visual_end,
+                                            const TextViewportUndoHistory::SecondaryCaret& caret) {
+  const TextLayout::RowColumn at =
+      TextLayout::RowColumnFromLayout(row_layout, row_visual_start, row_visual_end, caret.position.column);
+  if (!at.on_row()) {
+    return {};
+  }
+  return viewport.soft_wrap()
+             ? viewport.CaretOnWrappedRow(visual_row_index, caret.position, caret.wrap_affinity, at.visual)
+             : viewport.CaretAtVisualColumn(at.visual);
+}
 
 template <typename RowCanShowSpan>
 std::optional<SDL_Color> AppendExplicitMatchFills(std::span<const SelectionRange> matches,
@@ -1021,10 +1033,12 @@ void EditorViewRenderer::RunRows(SDL_Renderer* renderer, const RowsArgs& args,
       std::copy(line_number_buf, end, number.digits.begin());
     }
 
+    const auto caret_x_at = [&](std::size_t row_column) -> float {
+      return row_text_x + static_cast<float>(row_column) * char_width_px +
+             inlay_shift_px(row_visual_origin + row_column);
+    };
     if (draw_caret && selected && row_caret.visible) {
-      const float caret_x = row_text_x + static_cast<float>(row_caret.column) * char_width_px +
-                            inlay_shift_px(row_visual_origin + row_caret.column);
-      record.caret_x = caret_x;
+      record.caret_x = caret_x_at(row_caret.column);
       if (view_model != nullptr && view_model->ghost_text_tail.has_value() &&
           view_model->ghost_text_tail->visual_row == visual_row_index) {
         record.ghost_text = view_model->ghost_text_tail->text;
@@ -1036,42 +1050,16 @@ void EditorViewRenderer::RunRows(SDL_Renderer* renderer, const RowsArgs& args,
              secondary_carets[secondary_caret_index].position.line < line_index) {
         ++secondary_caret_index;
       }
-      bool row_is_line_first = true;
-      bool row_is_line_last = true;
-      if (soft_wrap && secondary_caret_index < secondary_carets.size() &&
-          secondary_carets[secondary_caret_index].position.line == line_index) {
-        row_is_line_first = row_meta.visual_start == 0;
-        row_is_line_last =
-            visual_row_index + 1 >= viewport.visual_line_count() ||
-            viewport.WrappedVisualRowLayout(visual_row_index + 1).line_index != line_index;
-      }
       for (std::size_t idx = secondary_caret_index;
            idx < secondary_carets.size() &&
            secondary_carets[idx].position.line == line_index;
            ++idx) {
-        const std::size_t row_start_visual_sc = row_visual_origin;
-        const std::size_t row_end_visual_sc = row_meta.visual_end;
-        const std::size_t visual_column = TextLayout::VisualColumnFromLayoutClipped(
-            row_layout, row_start_visual_sc, row_end_visual_sc,
-            secondary_carets[idx].position.column);
-        if (soft_wrap) {
-          if (!WrappedRowPaintsCaret(visual_column, row_start_visual_sc, row_end_visual_sc,
-                                     row_is_line_first, row_is_line_last,
-                                     secondary_carets[idx].wrap_affinity)) {
-            continue;
-          }
-        } else {
-          const bool caret_hits_last_column = visual_column == row_end_visual_sc &&
-                                              row_end_visual_sc == row_layout.visual_columns;
-          if (visual_column < row_start_visual_sc ||
-              (visual_column >= row_end_visual_sc && !caret_hits_last_column)) {
-            continue;
-          }
+        const TextViewport::LineCaret shown =
+            SecondaryCaretOnRow(viewport, row_layout, visual_row_index, row_visual_origin,
+                                row_meta.visual_end, secondary_carets[idx]);
+        if (shown.visible) {
+          record.secondary_caret_xs.push_back(caret_x_at(shown.column));
         }
-        const float caret_x =
-            row_text_x + static_cast<float>(visual_column - row_start_visual_sc) * char_width_px +
-            inlay_shift_px(visual_column);
-        record.secondary_caret_xs.push_back(caret_x);
       }
     }
 

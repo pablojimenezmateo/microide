@@ -494,39 +494,71 @@ util::JsonValue ControlChannelService::HandleQuery(const std::string& verb,
                                       options);
   }
   if (verb == "crash-points") {
-    if (args.IsObject() && args.HasKey("arm")) {
-      std::string why;
-      if (!util::CrashPointControl::Arm(args["arm"].AsString(), &why)) {
-        *ok = false;
-        *error = "crash-points: " + why;
-        return util::JsonValue(nullptr);
-      }
-    } else if (args.IsObject() && args.HasKey("disarm") && args["disarm"].AsBool(false)) {
-      util::CrashPointControl::Disarm();
-    }
-    const util::CrashPointControl::Snapshot snapshot = util::CrashPointControl::Read();
-    util::JsonObject result;
-    result["installed"] = util::JsonValue(snapshot.installed);
-    result["armed"] = util::JsonValue(snapshot.armed);
-    result["armedMatches"] = util::JsonValue(static_cast<std::int64_t>(snapshot.armed_matches));
-    util::JsonArray sites;
-    for (const util::CrashPointControl::SitePasses& site : snapshot.sites) {
-      util::JsonObject entry;
-      entry["site"] = util::JsonValue(site.site);
-      entry["passes"] = util::JsonValue(static_cast<std::int64_t>(site.passes));
-      util::JsonObject files;
-      for (const auto& [name, count] : site.files) {
-        files[name] = util::JsonValue(static_cast<std::int64_t>(count));
-      }
-      entry["files"] = util::JsonValue(std::move(files));
-      sites.push_back(util::JsonValue(std::move(entry)));
-    }
-    result["sites"] = util::JsonValue(std::move(sites));
-    return util::JsonValue(std::move(result));
+    return BuildCrashPoints(args, ok, error);
+  }
+  if (verb == "note-clock") {
+    return BuildNoteClock(args, ok, error);
   }
   *ok = false;
   *error = "unknown query \"" + verb + "\"";
   return util::JsonValue(nullptr);
+}
+
+util::JsonValue ControlChannelService::BuildCrashPoints(const util::JsonValue& args, bool* ok,
+                                                        std::string* error) {
+  if (args.IsObject() && args.HasKey("arm")) {
+    std::string why;
+    if (!util::CrashPointControl::Arm(args["arm"].AsString(), &why)) {
+      *ok = false;
+      *error = "crash-points: " + why;
+      return util::JsonValue(nullptr);
+    }
+  } else if (args.IsObject() && args.HasKey("disarm") && args["disarm"].AsBool(false)) {
+    util::CrashPointControl::Disarm();
+  }
+  const util::CrashPointControl::Snapshot snapshot = util::CrashPointControl::Read();
+  util::JsonObject result;
+  result["installed"] = util::JsonValue(snapshot.installed);
+  result["armed"] = util::JsonValue(snapshot.armed);
+  result["armedMatches"] = util::JsonValue(static_cast<std::int64_t>(snapshot.armed_matches));
+  util::JsonArray sites;
+  for (const util::CrashPointControl::SitePasses& site : snapshot.sites) {
+    util::JsonObject entry;
+    entry["site"] = util::JsonValue(site.site);
+    entry["passes"] = util::JsonValue(static_cast<std::int64_t>(site.passes));
+    util::JsonObject files;
+    for (const auto& [name, count] : site.files) {
+      files[name] = util::JsonValue(static_cast<std::int64_t>(count));
+    }
+    entry["files"] = util::JsonValue(std::move(files));
+    sites.push_back(util::JsonValue(std::move(entry)));
+  }
+  result["sites"] = util::JsonValue(std::move(sites));
+  return util::JsonValue(std::move(result));
+}
+
+util::JsonValue ControlChannelService::BuildNoteClock(const util::JsonValue& args, bool* ok,
+                                                      std::string* error) const {
+  const std::int64_t advance = args.IsObject() && args.HasKey("advance") ? args["advance"].AsInt(-1) : 0;
+  if (advance < 0 || advance > kMaxNoteClockAdvanceSeconds || !operations_.note_clock) {
+    *ok = false;
+    *error = "note-clock: advance is a number of seconds from 0 to " + std::to_string(kMaxNoteClockAdvanceSeconds);
+    return util::JsonValue(nullptr);
+  }
+  const ControlNoteClock clock = operations_.note_clock(advance);
+  util::JsonArray reminders;
+  for (const ControlNoteClock::Reminder& reminder : clock.reminders) {
+    util::JsonObject row;
+    row["note"] = util::JsonValue(reminder.note);
+    row["due"] = util::JsonValue(reminder.due);
+    row["unseen"] = util::JsonValue(reminder.unseen);
+    reminders.push_back(util::JsonValue(std::move(row)));
+  }
+  util::JsonObject result;
+  result["now"] = util::JsonValue(clock.now);
+  result["aheadSeconds"] = util::JsonValue(clock.ahead_seconds);
+  result["reminders"] = util::JsonValue(std::move(reminders));
+  return util::JsonValue(std::move(result));
 }
 
 util::JsonValue ControlChannelService::BuildOutput(const util::JsonValue& args) const {

@@ -324,8 +324,8 @@ void WorkspaceShell::QueueEditorHoverRefresh() {
       last_mouse_position_valid_ || context_.interaction_state.caret_hover.active;
 }
 
-util::InlineVector<SDL_FRect, 6> WorkspaceShell::FloatingChromeRects() const {
-  util::InlineVector<SDL_FRect, 6> rects;
+util::InlineVector<SDL_FRect, 8> WorkspaceShell::FloatingChromeRects(FloatingSurfaces which) const {
+  util::InlineVector<SDL_FRect, 8> rects;
   const auto layout = CurrentWorkspaceLayout();
   if (!layout.has_value()) {
     return rects;
@@ -352,6 +352,28 @@ util::InlineVector<SDL_FRect, 6> WorkspaceShell::FloatingChromeRects() const {
     if (const auto tree_menu_rect = ComputeTreeContextMenuRect(); tree_menu_rect.has_value()) {
       rects.push_back(*tree_menu_rect);
     }
+  }
+  if (which == FloatingSurfaces::Popups) {
+    return rects;
+  }
+  if (context_.current_project_state.overlay.visible) {
+    rects.push_back(ComputeOverlayRect(layout->overlay_anchor));
+  }
+  if (context_.prompts.dirty_visible) {
+    rects.push_back(ComputeDirtyPromptRect(layout->full));
+  } else if (context_.prompts.surface_visible) {
+    rects.push_back(PromptGeometry(*layout).dialog);
+  }
+  std::optional<SDL_FRect> toasts;
+  for (const NotificationEntryViewModel& entry : frame_state_.notification_toasts.entries) {
+    if (!toasts.has_value()) {
+      toasts = entry.layout.rect;
+    } else {
+      SDL_GetRectUnionFloat(&*toasts, &entry.layout.rect, &*toasts);
+    }
+  }
+  if (toasts.has_value()) {
+    rects.push_back(*toasts);
   }
   return rects;
 }
@@ -713,7 +735,10 @@ bool WorkspaceShell::ReloadProjectIfFilesChanged() {
         static_cast<unsigned long long>(ready->generation));
   }
 
-  ApplyProjectChangeBatch(*ready);
+  const bool file_views_refreshed = ApplyProjectChangeBatch(*ready);
+  if (index_metadata_pending && !file_views_refreshed) {
+    RefreshProjectFileViews();
+  }
   if (glue_->markdown_view_service != nullptr) {
     std::vector<std::filesystem::path> changed;
     changed.reserve(ready->file_changes.size());

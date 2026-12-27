@@ -275,6 +275,11 @@ Two measures, both in `soak.py health`:
   area in the dark is a missing profile; a dark function inside a covered file
   is usually a state the monkey cannot get into -- say why in the monkey, or
   build the way in.
+  A file no job can execute by design -- a command-line mode that exits before
+  the window -- is written down in `tools/soak/code-exclusions.toml` with why
+  and what covers it instead; the report sets those apart and gives the figure
+  with and without them, and names an exclusion a job does reach as one to
+  delete. Code nothing uses is deleted, not excluded.
 
 When a fix lands for something the soak found late or by luck, ask what would
 have found it sooner and add that: an invariant to `ControlInvariantsQuery.cpp`

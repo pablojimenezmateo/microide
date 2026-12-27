@@ -118,6 +118,64 @@ void TestNoReminderStartsNoAlarm() {
   Expect(fixture.Reminders().Empty(), "clearing the only reminder empties the table");
 }
 
+util::JsonValue NoteClockMovedAhead(ReminderFixture& fixture, std::int64_t seconds) {
+  util::JsonObject args;
+  args["advance"] = util::JsonValue(seconds);
+  return Access::ControlQueryWithArgs(fixture.flow.shell, "note-clock", util::JsonValue(std::move(args)));
+}
+
+void TestTheNoteClockMovedAheadRingsWhatIsDueByThen() {
+  ReminderFixture fixture;
+  fixture.ShowPlace();
+  fixture.SelectPlan();
+  const std::int64_t set_at = fixture.Now();
+  Expect(Access::ExecuteCommandLine(fixture.flow.shell, "notes-remind 2h"), "notes-remind with a time runs");
+  const util::JsonValue before = Access::ControlQuery(fixture.flow.shell, "note-clock");
+  Expect(before["aheadSeconds"].AsInt(-1) == 0 && before["reminders"].AsArray().size() == 1,
+         "the note clock starts at the wall clock and lists the one reminder");
+  const std::int64_t due = before["reminders"].AsArray()[0]["due"].AsInt();
+  Expect(before["reminders"].AsArray()[0]["note"].AsString() == "plan.md" && due >= set_at + 2 * 60 * 60 &&
+             !before["reminders"].AsArray()[0]["unseen"].AsBool(true),
+         "the reminder is the note's, due in two hours and not rung");
+
+  const util::JsonValue early = NoteClockMovedAhead(fixture, 60 * 60);
+  fixture.Settle();
+  Expect(early["aheadSeconds"].AsInt() == 60 * 60 && early["now"].AsInt() >= set_at + 60 * 60 &&
+             fixture.Now() >= set_at + 60 * 60,
+         "an hour ahead, the service reads the moved clock");
+  Expect(fixture.Toast() == nullptr && early["reminders"].AsArray()[0]["due"].AsInt() == due,
+         "and a reminder not due by then does not ring");
+
+  const util::JsonValue late = NoteClockMovedAhead(fixture, due - fixture.Now());
+  fixture.Settle();
+  Expect(fixture.Toast() != nullptr && fixture.Toast()->message == "Reminder: plan",
+         "moved to the minute it is due, it rings as it does when its time comes, not as overdue");
+  Expect(late["reminders"].AsArray()[0]["unseen"].AsBool() && late["reminders"].AsArray()[0]["due"].AsInt(-1) == 0,
+         "and the query's answer shows it rung");
+
+  std::string error;
+  util::JsonObject back;
+  back["advance"] = util::JsonValue(std::int64_t{-5});
+  bool ok = true;
+  (void)Access::ControlQueryAnswer(fixture.flow.shell, "note-clock", util::JsonValue(std::move(back)), &ok, &error);
+  Expect(!ok && error.starts_with("note-clock: advance is a number of seconds from 0"),
+         [&] { return "the clock does not move back: " + error; });
+  Expect(Access::ControlQuery(fixture.flow.shell, "note-clock")["aheadSeconds"].AsInt() == late["aheadSeconds"].AsInt(),
+         "and a refused move leaves it where it was");
+}
+
+void TestTheAlarmIsSetOnTheWallClockWhateverTheNoteClockSays() {
+  workspace::NoteClock clock;
+  Expect(clock.WallTimeOf(1000) == std::optional<std::int64_t>(1000) && !clock.WallTimeOf(std::nullopt).has_value(),
+         "unmoved, a due time is its own wall time, and no due time is none");
+  const std::int64_t wall = workspace::NoteClock::WallNow();
+  clock.ahead_seconds = 90;
+  Expect(clock.Now() >= wall + 90, "the note clock runs ahead of the wall clock by what it was moved");
+  Expect(clock.WallTimeOf(clock.Now() + 30) >= std::optional<std::int64_t>(wall + 30) &&
+             clock.WallTimeOf(1000) == std::optional<std::int64_t>(910),
+         "what is due in 30 s of the note clock is 30 s away on the wall clock the alarm waits on");
+}
+
 void TestTheRowMenuOffersRemindersAboveRename() {
   ReminderFixture fixture;
   fixture.ShowPlace();
@@ -481,14 +539,15 @@ void TestARowsMenuActsOnItsRowWhereverTheKeyboardIs() {
 }
 
 void TestThePaletteActsOnWhatHadTheKeyboard() {
-  TwoNotesFixture from_place;
-  from_place.Run("focus sidebar");
-  from_place.Run("command-palette");
-  Expect(!Access::IsActionEnabled(from_place.flow.shell, ActionId::RemoveNoteReminder), "own has no reminder yet");
-  Expect(from_place.Reminders().Remind(from_place.Own(), "2h").empty(), "own is reminded");
-  Expect(Access::IsActionEnabled(from_place.flow.shell, ActionId::RemoveNoteReminder),
-         "the palette opened from the place offers what the selected row can do");
-
+  {
+    TwoNotesFixture from_place;
+    from_place.Run("focus sidebar");
+    from_place.Run("command-palette");
+    Expect(!Access::IsActionEnabled(from_place.flow.shell, ActionId::RemoveNoteReminder), "own has no reminder yet");
+    Expect(from_place.Reminders().Remind(from_place.Own(), "2h").empty(), "own is reminded");
+    Expect(Access::IsActionEnabled(from_place.flow.shell, ActionId::RemoveNoteReminder),
+           "the palette opened from the place offers what the selected row can do");
+  }
   TwoNotesFixture from_editor;
   Expect(from_editor.Reminders().Remind(from_editor.Own(), "2h").empty(), "own is reminded");
   from_editor.Run("focus editor");
@@ -558,6 +617,10 @@ void TestDeletingWithNoNoteInSightIsRefused() {
 void RegisterNoteRemindersShellTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NoteRemindersShell/NoReminderStartsNoAlarm", TestNoReminderStartsNoAlarm);
   AddTest(tests, "NoteRemindersShell/TheRowMenuOffersRemindersAboveRename", TestTheRowMenuOffersRemindersAboveRename);
+  AddTest(tests, "NoteRemindersShell/TheNoteClockMovedAheadRingsWhatIsDueByThen",
+          TestTheNoteClockMovedAheadRingsWhatIsDueByThen);
+  AddTest(tests, "NoteRemindersShell/TheAlarmIsSetOnTheWallClockWhateverTheNoteClockSays",
+          TestTheAlarmIsSetOnTheWallClockWhateverTheNoteClockSays);
   AddTest(tests, "NoteRemindersShell/ARowShowsItsReminder", TestARowShowsItsReminder);
   AddTest(tests, "NoteRemindersShell/ThePromptPreviewsAndRefuses", TestThePromptPreviewsAndRefuses);
   AddTest(tests, "NoteRemindersShell/FiringMarksTheNoteAndOpeningClearsIt", TestFiringMarksTheNoteAndOpeningClearsIt);
