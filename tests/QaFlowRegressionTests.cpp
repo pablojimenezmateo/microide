@@ -9305,6 +9305,62 @@ void TestLeavingTheCommitSubjectFieldRepaintsItsCaret() {
   expect_fresh(click, "a click lower in the sidebar, and the diff it opened once loaded");
 }
 
+void TestALongCommitBodyLineIsReadableToItsEnd() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("notes.txt", "base\n");
+  InitializeGitRepo(fixture.root);
+  CommitAll(fixture.root, "base", "base");
+  WriteFile(fixture.file, "changed\n");
+  RequireGitCommandSuccess(fixture.root, {"add", "notes.txt"}, "git add notes.txt");
+  WorkspaceShell shell;
+  Expect(TestAccess::OpenProjectTab(shell, fixture.root, false, false), "the repository opens");
+  TestAccess::SetWindowSize(shell, FlowFixture::kWidth, FlowFixture::kHeight);
+  TestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 1), "the git view lists the change");
+  Expect(TestAccess::ExecuteCommandLine(shell, "git-commit"), "the commit form opens");
+  const auto render = [&] {
+    TestAccess::HoldCaretLit(shell);
+    shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+    (void)shell.ConsumePendingRenderInvalidation();
+  };
+  render();
+  const SDL_FRect field = TestAccess::GitPanel(shell).body.frame;
+  Expect(field.w > 0.0f, "the form has a body field");
+  (void)DispatchEvents(shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, field.x + 10.0f, field.y + 8.0f),
+                               MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, field.x + 10.0f, field.y + 8.0f)});
+  std::string typed;
+  for (int word = 0; word < 12; ++word) {
+    typed += "word" + std::string(1, static_cast<char>('a' + word)) + " ";
+  }
+  typed += "end";
+  (void)DispatchEvents(shell, {TextInputEvent(typed.c_str())});
+  render();
+  const auto shown = [&] {
+    std::string text;
+    for (const auto& line : TestAccess::GitPanel(shell).body.lines) {
+      text += line.text;
+    }
+    return text;
+  };
+  Expect(shown() == typed, "every character typed is laid out: " + shown());
+  Expect(TestAccess::GitPanel(shell).body.lines.size() > 1, "over as many rows as it needs");
+  const SDL_FRect at_end = TestAccess::GitPanel(shell).caret;
+  Expect(at_end.x < field.x + field.w - 4.0f, "the caret stands after the last character, not at the field's edge");
+  SendKeyDown(shell, SDLK_LEFT, SDL_KMOD_NONE);
+  render();
+  const SDL_FRect before = TestAccess::GitPanel(shell).caret;
+  Expect(before.x < at_end.x && before.y == at_end.y, "and moves when Left is pressed");
+  const SDL_FRect first = TestAccess::GitPanel(shell).body.lines.front().selection;
+  Expect(first.w == 0.0f, "nothing is selected");
+  (void)DispatchEvents(shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, field.x + 7.0f, before.y + 4.0f),
+                               MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, field.x + 7.0f, before.y + 4.0f)});
+  render();
+  const SDL_FRect clicked = TestAccess::GitPanel(shell).caret;
+  Expect(clicked.y == before.y && clicked.x < before.x, "a click on a continuation row puts the caret there");
+}
+
 void TestACommitBodySelectionStaysInsideItsField() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -14076,6 +14132,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestAKeyInAMenuUnderARestingPointerRepaintsTheRows);
   AddTest(tests, "QaFlowRegression/LeavingTheCommitSubjectFieldRepaintsItsCaret",
           TestLeavingTheCommitSubjectFieldRepaintsItsCaret);
+  AddTest(tests, "QaFlowRegression/ALongCommitBodyLineIsReadableToItsEnd",
+          TestALongCommitBodyLineIsReadableToItsEnd);
   AddTest(tests, "QaFlowRegression/ACommitBodySelectionStaysInsideItsField",
           TestACommitBodySelectionStaysInsideItsField);
   AddTest(tests, "QaFlowRegression/APanelTabSaysWhatItShows", TestAPanelTabSaysWhatItShows);

@@ -127,6 +127,7 @@ struct GitPanelTextPaint {
 };
 struct GitPanelFieldLine {
   float y = 0.0f;
+  float indent = 0.0f;
   std::string_view text;
   SDL_FRect selection{};
 };
@@ -1223,8 +1224,8 @@ inline std::uint64_t FingerprintOf(const GitPanelFieldPaint& field, std::uint64_
   fingerprint.Add(frame).Add(focused).Add(text_x).Add(text_width).Add(placeholder).Add(placeholder_y);
   fingerprint.Add(lines.size());
   for (const GitPanelFieldLine& line : lines) {
-    const auto& [y, text, selection] = line;
-    fingerprint.Add(y).Add(text).Add(selection);
+    const auto& [y, indent, text, selection] = line;
+    fingerprint.Add(y).Add(indent).Add(text).Add(selection);
   }
   return fingerprint.Add(style).value();
 }

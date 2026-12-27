@@ -125,14 +125,15 @@ void WorkspaceShell::PrepareCommitBodyViewportForFrame(const SDL_FRect& sidebar_
   const std::size_t rows = static_cast<std::size_t>(FitCommitWorkflowBodyRows(
       CommitWorkflowTop(sidebar_rect), sidebar_rect.y + sidebar_rect.h,
       text_renderer_.LineHeight(), workflow.checks.size(), !workflow.status_message.empty()));
+  workflow.body.SetSoftWrap(true);
   workflow.body.SetViewportSize(rows,
                                 static_cast<std::size_t>(std::max(1.0f, avail_w / char_width)));
   std::size_t scroll = workflow.body.scroll_line();
-  const std::size_t caret_line = workflow.body.cursor_line();
-  if (caret_line < scroll) {
-    scroll = caret_line;
-  } else if (caret_line >= scroll + rows) {
-    scroll = caret_line - rows + 1;
+  const std::size_t caret_row = workflow.body.cursor_visual_row();
+  if (caret_row < scroll) {
+    scroll = caret_row;
+  } else if (caret_row >= scroll + rows) {
+    scroll = caret_row - rows + 1;
   }
   workflow.body.SetScrollLine(scroll);
 }

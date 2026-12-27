@@ -72,6 +72,44 @@ void LayOutMessageField(PreparedFrameState::GitPanelPaint& head, const GitPanelI
   }
 }
 
+void LayOutBodyRows(PreparedFrameState::GitPanelPaint& head, const render::TextRenderer& tr,
+                    const editor::TextViewport& body, int body_rows, float top_y, bool focused) {
+  GitPanelFieldPaint& field = head.body;
+  const float line_height = tr.LineHeight();
+  const std::optional<editor::SelectionRange> selection = body.selection_range();
+  const std::size_t caret_row = body.cursor_visual_row();
+  for (int shown = 0; shown < body_rows; ++shown) {
+    const std::size_t visual_row = body.scroll_line() + static_cast<std::size_t>(shown);
+    if (visual_row >= body.visual_line_count()) {
+      return;
+    }
+    const auto placed = body.WrappedVisualRowLayout(visual_row);
+    const std::size_t first = body.TextColumnAtVisualColumn(placed.line_index, placed.visual_start);
+    const std::size_t last = body.TextColumnAtVisualColumn(placed.line_index, placed.visual_end);
+    const std::string_view text = body.lines().LineView(placed.line_index).substr(first, last - first);
+    const float indent = static_cast<float>(placed.indent) * tr.CharWidth();
+    const float row_y = top_y + static_cast<float>(shown) * line_height;
+    const auto x_of = [&](std::size_t column) {
+      return field.text_x + indent + tr.MeasureWidth(text.substr(0, std::clamp(column, first, last) - first));
+    };
+    SDL_FRect selected{};
+    if (selection.has_value() && placed.line_index >= selection->start.line &&
+        placed.line_index <= selection->end.line) {
+      const float left = x_of(placed.line_index == selection->start.line ? selection->start.column : first);
+      const float right = std::min(x_of(placed.line_index == selection->end.line ? selection->end.column : last),
+                                   field.text_x + field.text_width);
+      if (right > left) {
+        selected = MakeRect(left, row_y - 1.0f, right - left, line_height);
+      }
+    }
+    field.lines.push_back(GitPanelFieldLine{.y = row_y, .indent = indent, .text = text, .selection = selected});
+    if (focused && visual_row == caret_row) {
+      head.caret = MakeRect(std::min(x_of(body.cursor_column()), field.frame.x + field.frame.w - 2.0f), row_y - 1.0f,
+                            1.0f, line_height);
+    }
+  }
+}
+
 void LayOutCommitDraft(PreparedFrameState::GitPanelPaint& head, const GitPanelInputs& inputs, float top) {
   const CommitWorkflowState& workflow = *inputs.workflow;
   const render::TextRenderer& tr = *inputs.text_renderer;
@@ -107,42 +145,11 @@ void LayOutCommitDraft(PreparedFrameState::GitPanelPaint& head, const GitPanelIn
     const float top_y = field.frame.y + 3.0f;
     const editor::TextViewport& body = workflow.body;
     const editor::TextBuffer& body_lines = body.lines();
-    const std::size_t line_count = body_lines.size();
-    if (line_count == 1 && body_lines.LineView(0).empty() && !body_focused) {
+    if (body_lines.size() == 1 && body_lines.LineView(0).empty() && !body_focused) {
       field.placeholder = "<optional>";
       field.placeholder_y = top_y;
     } else {
-      const std::size_t scroll = body.scroll_line();
-      const std::optional<editor::SelectionRange> selection = body.selection_range();
-      for (int row = 0; row < body_rows; ++row) {
-        const std::size_t index = scroll + static_cast<std::size_t>(row);
-        if (index >= line_count) {
-          break;
-        }
-        const std::string_view text = body_lines.LineView(index);
-        const float row_y = top_y + static_cast<float>(row) * line_height;
-        SDL_FRect selected{};
-        if (selection.has_value() && index >= selection->start.line && index <= selection->end.line) {
-          const std::size_t from = index == selection->start.line ? selection->start.column : 0;
-          const std::size_t to =
-              index == selection->end.line ? std::min(selection->end.column, text.size()) : text.size();
-          if (from < to && from <= text.size()) {
-            const float left = field.text_x + tr.MeasureWidth(text.substr(0, from));
-            const float right = std::min(left + tr.MeasureWidth(text.substr(from, to - from)),
-                                         field.text_x + field.text_width);
-            if (right > left) {
-              selected = MakeRect(left, row_y - 1.0f, right - left, line_height);
-            }
-          }
-        }
-        field.lines.push_back(GitPanelFieldLine{.y = row_y, .text = text, .selection = selected});
-        if (body_focused && index == body.cursor_line()) {
-          const std::size_t column = std::min(body.cursor_column(), text.size());
-          const float caret_x =
-              std::min(field.text_x + tr.MeasureWidth(text.substr(0, column)), field.frame.x + field.frame.w - 2.0f);
-          head.caret = MakeRect(caret_x, row_y - 1.0f, 1.0f, line_height);
-        }
-      }
+      LayOutBodyRows(head, tr, body, body_rows, top_y, body_focused);
     }
   }
 
@@ -175,8 +182,8 @@ void PaintField(SDL_Renderer* renderer, const GitPanelFieldPaint& field, const r
     if (line.selection.w > 0.0f) {
       FillRect(renderer, line.selection, theme.selection_fill);
     }
-    DrawTextOn(tr, renderer, field.text_x, line.y, theme.text_primary, theme.surface_background,
-               tr.TruncateToWidthEphemeralView(line.text, field.text_width));
+    DrawTextOn(tr, renderer, field.text_x + line.indent, line.y, theme.text_primary, theme.surface_background,
+               tr.TruncateToWidthEphemeralView(line.text, field.text_width - line.indent));
   }
 }
 

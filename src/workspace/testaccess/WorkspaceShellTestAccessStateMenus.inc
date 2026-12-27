@@ -1282,6 +1282,9 @@
     const auto layout = shell.CurrentWorkspaceLayout();
     return layout.has_value() ? shell.DebugPaneSections(*layout) : DebugPaneSectionsLayout{};
   }
+  static const PreparedFrameState::GitPanelPaint& GitPanel(const WorkspaceShell& shell) {
+    return shell.frame_state_.git_panel;
+  }
   static std::size_t DiffPaneDiagnosticCount(const WorkspaceShell& shell, std::size_t group) {
     return shell.frame_state_.diff_surface_paint[group].diagnostics.size();
   }

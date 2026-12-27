@@ -320,16 +320,10 @@ bool WorkspaceShell::HandleSingleLineInputMouseDown(const SDL_Event& event,
     const float char_width = std::max(1.0f, text_renderer_.CharWidth());
     const float text_x = workflow.body_field_rect.x + 6.0f;
     const float top_y = workflow.body_field_rect.y + 3.0f;
-    const std::size_t line_count = body.line_count();
     const int row = static_cast<int>((static_cast<float>(event.button.y) - top_y) / line_height);
-    const std::size_t line =
-        line_count == 0
-            ? 0
-            : std::min(line_count - 1,
-                       body.scroll_line() + static_cast<std::size_t>(std::max(0, row)));
-    const std::size_t visual_col = static_cast<std::size_t>(
-        std::max(0.0f, (static_cast<float>(event.button.x) - text_x) / char_width) + 0.5f);
-    body.MoveCursorToVisualColumn(line, visual_col, false);
+    const int column =
+        static_cast<int>(std::max(0.0f, (static_cast<float>(event.button.x) - text_x) / char_width) + 0.5f);
+    body.MoveCursorToVisualHit(static_cast<int>(body.scroll_line()) + std::max(0, row), column);
     if (event.button.clicks >= 3) {
       body.SelectLineAtCursor();
     } else if (event.button.clicks == 2) {
