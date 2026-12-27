@@ -7100,6 +7100,30 @@ void TestTextViewportOccurrenceSeedOfALaggingPaneStaysInTheDocument() {
                                : std::string()));
 }
 
+void TestTextViewportAPathChangeRehighlightsInTheNewLanguage() {
+  ScopedRuntimeSyntaxRegistryReset syntax_reset;
+  microide::editor::runtime_syntax::ReloadDefinitions({});
+
+  TextViewport viewport;
+  viewport.LoadContent("// note\n", "/tmp/hl-rename.py");
+  const std::vector<SyntaxTokenKind> as_python = viewport.HighlightedLineTokens(0);
+  viewport.SetPath("/tmp/hl-rename.cpp");
+
+  TextViewport fresh;
+  fresh.LoadContent("// note\n", "/tmp/hl-rename.cpp");
+  Expect(viewport.language_id() == "c++",
+         "the renamed buffer is C++, not \"" + viewport.language_id() + "\"");
+  Expect(fresh.language_id() == "c++", "the fresh buffer is C++, not \"" + fresh.language_id() + "\"");
+  const std::vector<SyntaxTokenKind> expected = fresh.HighlightedLineTokens(0);
+  Expect(expected != as_python, "the line is coloured differently as Python and as C++");
+  Expect(std::all_of(expected.begin(), expected.end(),
+                     [](SyntaxTokenKind kind) { return kind == SyntaxTokenKind::Comment; }) &&
+             !expected.empty(),
+         "the line is a comment in C++");
+  Expect(viewport.HighlightedLineTokens(0) == expected,
+         "a buffer whose path changed is highlighted in its new language");
+}
+
 void RegisterTextViewportTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TextViewport/SerializingADocumentJoinsItsLinesWithItsLineEnding",
           TestSerializingADocumentJoinsItsLinesWithItsLineEnding);
@@ -7587,6 +7611,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportCurrentLineForClipboardOfALaggingPaneStaysInTheDocument);
   AddTest(tests, "TextViewport/OccurrenceSeedOfALaggingPaneStaysInTheDocument",
           TestTextViewportOccurrenceSeedOfALaggingPaneStaysInTheDocument);
+  AddTest(tests, "TextViewport/APathChangeRehighlightsInTheNewLanguage",
+          TestTextViewportAPathChangeRehighlightsInTheNewLanguage);
 }
 
 }

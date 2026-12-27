@@ -1137,6 +1137,9 @@ void TextViewport::SelectRangeForExpansion(const SelectionRange& range) {
 }
 
 void TextViewport::SetDocumentPath(const std::filesystem::path& path) {
+  if (document_->path != path) {
+    ++document_->syntax_revision;
+  }
   document_->path = path;
   document_->path_key = NormalizedPathKey(path);
   document_->real_path.clear();
