@@ -1,5 +1,6 @@
 package dev.pjimenez.microide
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RenderNode
@@ -31,7 +32,7 @@ import org.junit.runner.RunWith
 
 private const val END = "|"
 
-private class DrawnWords : Canvas() {
+private class DrawnWords : Canvas(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)) {
     val words = ArrayList<String>()
 
     override fun isHardwareAccelerated(): Boolean = true
