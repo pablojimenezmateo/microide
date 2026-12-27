@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Callable
 
 import microide_qa as q
-from flows_common import (git, open_conflict, open_file, read, read_if_there, step, terminal_tabs,
+from flows_common import (git, messages, open_conflict, open_file, read, read_if_there, step, terminal_tabs,
                           write)
 
 
@@ -435,6 +435,71 @@ def flow_save_pipeline(app: q.App) -> None:
                    f"the buffer to show what was saved, clean ({app.buffer().get('text')!r})")
 
 
+def flow_save_formatter_fails(app: q.App) -> None:
+    """A formatter that fails keeps nothing from the disk: the save writes the
+    text as typed, a row says which formatter failed and its first words, and
+    its Show Output opens the rest. Save As, which waits for the formatter,
+    does the same, and formats once the formatter works again."""
+    broken = app.work / "run" / "qa-bad-format"
+    broken.touch()
+    open_file(app, "notes/fails.qasave", "keep\n")
+    app.click_text(1, 1)
+    app.type("x")
+    app.key("ctrl+s")
+    app.wait_until(lambda: read(app, "notes/fails.qasave") == "xkeep\n", 5.0, "the text to be saved as typed")
+    row = "Formatter 'qa-upper' failed; saved unformatted — qa: cannot format"
+    app.wait_until(lambda: row in messages(app), 5.0, f"a row saying the formatter failed ({messages(app)})")
+    app.expect(not app.buffer().get("dirty"), "the buffer is saved")
+    step(app, "the formatter failed", 0.2)
+    app.click_named("button:notification/Show Output")
+    app.wait_until(lambda: "qa: line 7" in str(app.query("output", {"channel": "formatter"})), 3.0,
+                   "Show Output to show everything it said")
+    step(app, "its output", 0.2)
+
+    app.send("focus", "editor")
+    assert app.project is not None
+    app.send("save-as", str(app.project / "notes" / "as.qasave"))
+    app.wait_until(lambda: read_if_there(app, "notes/as.qasave") == "xkeep\n", 8.0, "Save As to write it unformatted")
+    broken.unlink()
+    app.send("save-as", str(app.project / "notes" / "formatted.qasave"))
+    app.wait_until(lambda: read_if_there(app, "notes/formatted.qasave") == "XKEEP\n", 8.0, "Save As to format it")
+    app.wait_until(lambda: app.text() == "XKEEP\n" and not app.buffer().get("dirty"), 5.0, "and the buffer to show that")
+    step(app, "saved as", 0.2)
+
+
+def flow_terminal_hyperlinks(app: q.App) -> None:
+    """An OSC 8 hyperlink is a link wherever its text is, on the row it starts
+    and on the one it wraps onto: a click opens the file it names, not the text
+    it shows; a link to another machine's file opens nothing."""
+    assert app.project is not None
+    _focus_terminal(app)
+    link = "\\033]8;;{}\\033\\\\{}\\033]8;;\\033\\\\"
+    here = link.format(f"file://{app.project}/README.md", "the readme of it")
+    away = link.format("file://another-host/etc/hosts", "away")
+    app.type(f"clear; printf '{away}\\n'; printf \"%$(( $(tput cols) - 8 ))s\" ''; printf '{here}\\n'\n")
+
+    def lines() -> list[str]:
+        return app.query("terminal-output").get("text", "").split("\n")
+
+    def row_ending(text: str) -> int | None:
+        return next((i for i, line in enumerate(lines()) if line.endswith(text)), None)
+    if not app.wait_until(lambda: row_ending("the read") is not None and row_ending("away") is not None, 5.0,
+                          f"the links on screen ({lines()})"):
+        return
+    row = row_ending("the read") or 0
+    app.click(*app.terminal_point(row_ending("away") or 0, 1))
+    step(app, "a link to elsewhere", 0.3)
+    app.expect(not any(t.get("title") == "hosts" for t in app.query("tabs")), "another host's file is not opened here")
+    for where, column in ((row, len(lines()[row]) - 2), (row + 1, 2)):
+        app.wait_until(lambda: (app.active_tab() or {}).get("title") != "README.md", 3.0, "another tab in front")
+        app.click(*app.terminal_point(where, column))
+        app.wait_until(lambda: (app.active_tab() or {}).get("title") == "README.md", 5.0,
+                       "a click on the hyperlink to open its file")
+        step(app, "a hyperlink clicked", 0.3)
+        app.key("ctrl+w")
+        app.send("focus", "panel")
+
+
 def flow_save_disk_full(app: q.App) -> None:
     """A full disk at each durable-write step of a save (the `crash-points`
     query's fail=ENOSPC rule): the save fails, the file keeps its bytes, the
@@ -466,7 +531,7 @@ def flow_save_disk_full(app: q.App) -> None:
                        f"the next save, with room, writes the edit ({read(app, 'notes/full.txt')!r})")
 
 
-PLUGINS: dict[str, tuple[str, ...]] = {"save-pipeline": ("qa-save",)}
+PLUGINS: dict[str, tuple[str, ...]] = {"save-pipeline": ("qa-save",), "save-formatter-fails": ("qa-save",)}
 
 
 def flow_compare_mouse(app: q.App) -> None:
@@ -570,6 +635,8 @@ def flow_compare_mouse(app: q.App) -> None:
 
 
 FLOWS: dict[str, Callable[[q.App], None]] = {
+    "save-formatter-fails": flow_save_formatter_fails,
+    "terminal-hyperlinks": flow_terminal_hyperlinks,
     "terminal-programs": flow_terminal_programs,
     "terminal-escapes": flow_terminal_escapes,
     "unsaved-continuations": flow_unsaved_continuations,

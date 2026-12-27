@@ -15,6 +15,7 @@ from typing import Callable
 import microide_qa as q
 from flows_common import dismiss, git, git_run, open_conflict, open_file, read, read_if_there, step, write
 from flows_coverage import palette
+from flows_scrollbars import drag_thumb
 
 BASE = "".join(f"line {i}\n" for i in range(1, 31))
 
@@ -666,7 +667,206 @@ def flow_diff_moved_code(app: q.App) -> None:
                f"the moved function is drawn as moved where it left and where it landed ({tab})")
 
 
+def _shown_sides(app: q.App) -> tuple[str, str, int]:
+    """What the diff in front shows: each side's text put back together from its
+    rows, and how many rows it calls unchanged."""
+    diff = app.query("compare")
+    rows = diff.get("rows") or []
+    left, right = ("".join(f"{row[f'{side}Text']}\n" for row in rows if row.get(f"{side}Line", 0) > 0)
+                   for side in ("left", "right"))
+    return left, right, sum(row.get("kind") == "unchanged" for row in rows)
+
+
+def flow_diff_large_files(app: q.App) -> None:
+    """Two large files with no line of their own in common -- a log and its next
+    version, and two unrelated ones -- and two shell scripts whose here-documents
+    differ: the diff shows every line of both files once, in order, and as many
+    unchanged rows as the edits left."""
+    repeated = [f"value {i % 40}" for i in range(1600)]
+    edited = repeated[:300] + ["inserted"] * 3 + repeated[300:900] + repeated[905:] + ["at the end"]
+    script = "cat <<'EOF' | sort\n  $not a variable\nEOF\ncat <<-WORD\n\t'open quote\n\tWORD\necho done\n"
+    cases = (("the next version of a log", repeated, edited, len(repeated) - 5),
+             ("unrelated files", repeated + ["same"] * 2, [f"other {i % 40}" for i in range(1500)] + ["same"] * 2, 2),
+             ("here-documents", script.splitlines(), script.replace("not a", "still no").splitlines(), 6))
+    for number, (what, before, after, unchanged) in enumerate(cases):
+        left, right = ("".join(f"{line}\n" for line in lines) for lines in (before, after))
+        names = [f"notes/{number}-{side}.sh" for side in ("before", "after")]
+        for name, text in zip(names, (left, right)):
+            write(app, name, text)
+        app.send("compare-files", *names)
+        if not app.wait_until(lambda: q.loaded_diff(_diff_tab(app)) and _shown_sides(app)[:2] == (left, right), 10.0,
+                              f"the diff of {what} to show both files whole"):
+            return
+        app.expect(_shown_sides(app)[2] == unchanged, f"{what}: what did not change is called unchanged",
+                   f"{_shown_sides(app)[2]} rows, not {unchanged}")
+        app.key("ctrl+End")
+        step(app, what, 0.3)
+        app.key("ctrl+w")
+
+
+def _merge_files(app: q.App) -> dict[str, str]:
+    """A merge's four files (base, remote, local, output), long and wide enough
+    to scroll both ways, with a conflict at the top and one near the end."""
+    base = [f"line {i}" + (" wide" * 80 if i == 30 else "") for i in range(1, 121)]
+    sides = {}
+    for side in ("base", "remote", "local"):
+        lines = list(base)
+        for at in (2, 110):
+            lines[at] += f" {side}" if side != "base" else ""
+        sides[side] = "\n".join(lines) + "\n"
+    for side, text in sides.items():
+        write(app, f"merge/{side}.txt", text)
+    write(app, "merge/out.txt", sides["local"])
+    return sides
+
+
+def _open_merge(app: q.App) -> bool:
+    assert app.project is not None
+    _merge_files(app)
+    app.send("merge", *(str(app.project / "merge" / f"{name}.txt") for name in ("base", "remote", "local", "out")))
+    if not app.wait_until(lambda: _diff_tab(app).get("kind") == "merge", 8.0, "a merge tab"):
+        return False
+    step(app, "merge tab", 0.4)
+    return True
+
+
+def _merge_result(app: q.App) -> list[str]:
+    """The merge's result, line by line, once it has an edit (`documents`)."""
+    assert app.project is not None
+    path = str(app.project / "merge" / "out.txt")
+    held = [doc for doc in app.query("documents", {"content": path}) if "contentHex" in doc]
+    return bytes.fromhex(held[0]["contentHex"]).decode().split("\n") if held else []
+
+
+def _thumb(app: q.App, name: str) -> float:
+    bar = app.element(f"scrollbar:{name}") or {}
+    return bar.get("thumb", [0, 0])[0 if name.endswith("/h") else 1]
+
+
+def flow_merge_result_mouse(app: q.App) -> None:
+    """The merge's result pane by mouse: its scrollbars by a click in the track
+    and a drag of the thumb, a click that puts the caret where it is, a
+    double-click that takes a word, a drag that selects across lines, a
+    middle-click that pastes the selection; and a click on a side's conflict
+    selects it."""
+    open_file(app, "README.md")
+    line_height = app.pane()["lineHeight"]
+    if not _open_merge(app):
+        return
+    middle = (app.center(app.element("divider:merge/0"))[0] + app.center(app.element("divider:merge/1"))[0]) / 2
+    _, top, _, height = app.ui()["surfaces"]["editorSurface"]
+    y = top + height * 0.6
+
+    def typed_line(mark: str) -> int:
+        """Types `mark` at the caret and says which line it landed on, from 1."""
+        app.type(mark)
+        app.wait_until(lambda: any(mark in line for line in _merge_result(app)), 3.0, f"{mark} in the result")
+        return next((n for n, line in enumerate(_merge_result(app), 1) if mark in line), 0)
+
+    app.click(middle, y)
+    near = typed_line("QTOP")
+    x, bar_y, w, h = app.element("scrollbar:merge")["rect"]
+    app.click(x + w / 2, bar_y + h - 4)
+    app.wait_until(lambda: _thumb(app, "merge") > bar_y, 3.0, "a click in the track to scroll")
+    drag_thumb(app, "merge", to_end=True)
+    app.click(middle, y)
+    far = typed_line("QEND")
+    app.expect(near < 60 < far, "a click lands on the line shown there, at the top and at the end", f"{near}, {far}")
+    drag_thumb(app, "merge/h", to_end=True)
+    app.expect(_thumb(app, "merge/h") > x * 0.1, "the horizontal thumb scrolls sideways")
+    drag_thumb(app, "merge/h", to_end=False)
+    drag_thumb(app, "merge", to_end=False)
+    step(app, "scrolled by its bars", 0.2)
+
+    before = _merge_result(app)
+    app.click(middle, y, clicks=2)
+    app.type("WORD")
+    app.wait_until(lambda: _merge_result(app) != before, 3.0, "a double-click's word to be typed over")
+    changed = [(a, b) for a, b in zip(before, _merge_result(app)) if a != b]
+    app.expect(len(changed) == 1 and "WORD" in changed[0][1], "a double-click takes one word of one line", f"{changed}")
+    lines = len(_merge_result(app))
+    app.drag(middle, y, middle, y - 4 * line_height)
+    app.type("X")
+    app.wait_until(lambda: len(_merge_result(app)) < lines - 1, 3.0, "a drag's selection across lines to be typed over")
+    app.key("ctrl+z")
+    app.click(middle, y, clicks=2)
+    app.click(middle, y - 6 * line_height, button=2)
+    app.settle(0.2)
+    step(app, "selected and pasted", 0.2)
+
+    for conflict, to_end in ((2, True), (1, False)):
+        drag_thumb(app, "merge", to_end=to_end)
+        accept = app.wait_for(f"button:merge/{conflict - 1}/accept-incoming", 3.0)
+        if accept is None:
+            continue
+        ax, ay, _, _ = accept["rect"]
+        app.click(app.ui()["surfaces"]["editorSurface"][0] + 60, ay + 4)
+        app.wait_until(lambda: _diff_tab(app).get("selectedConflict") == conflict, 3.0,
+                       f"a click on conflict {conflict}'s side to select it")
+    step(app, "conflicts selected", 0.2)
+
+
+def flow_merge_crash(app: q.App) -> None:
+    """Killed with a merge half done -- one conflict resolved, the result typed
+    in -- the merge comes back as it was: the same text unsaved in its result,
+    the same conflicts open, the file untouched; Save then writes it."""
+    if not _open_merge(app):
+        return
+    on_disk = read(app, "merge/out.txt")
+    app.click_named("button:merge/0/accept-incoming")
+    step(app, "one side taken", 0.2)
+    app.key("ctrl+Home")
+    app.type("typed by hand\n")
+    app.wait_until(lambda: _merge_result(app)[:1] == ["typed by hand"], 3.0, "the typed line in the result")
+    before, open_before = _merge_result(app), _diff_tab(app).get("unresolved")
+    app.wait_until(lambda: app.query("persistence").get("staged"), 8.0, "the session to be written")
+    app.crash_and_relaunch()
+    if not app.wait_until(lambda: _diff_tab(app).get("kind") == "merge", 8.0, "the merge to come back"):
+        return
+    app.expect(_merge_result(app) == before, "the result comes back as it was typed", f"{_merge_result(app)[:4]}")
+    app.expect(_diff_tab(app).get("unresolved") == open_before == 1, "with the conflict that was open",
+               f"{open_before}, {_diff_tab(app)}")
+    app.expect(read(app, "merge/out.txt") == on_disk, "and the file as it was on disk")
+    app.click_named("button:merge/save")
+    app.wait_until(lambda: read(app, "merge/out.txt").split("\n") == before, 5.0, "Save to write what was restored")
+    step(app, "restored and saved", 0.3)
+
+
+def flow_merge_deleted_file(app: q.App) -> None:
+    """A file one side deleted and the other changed: taking the deletion and
+    marking it resolved deletes the file and stages that; the merge has no
+    conflict left."""
+    assert app.project is not None
+    write(app, "notes/doomed.txt", "one\ntwo\n")
+    git(app, "add", "notes/doomed.txt")
+    git(app, "commit", "-q", "-m", "qa: a file")
+    git(app, "checkout", "-q", "-b", "qa-deletes")
+    git(app, "rm", "-q", "notes/doomed.txt")
+    git(app, "commit", "-q", "-m", "qa: delete it")
+    git(app, "checkout", "-q", "-")
+    write(app, "notes/doomed.txt", "one\ntwo changed\n")
+    git(app, "commit", "-q", "-am", "qa: change it")
+    app.expect(git_run(app, "merge", "qa-deletes").returncode != 0, "the merge conflicts")
+    app.send("git-refresh")
+    app.send("review-conflicts")
+    if not app.wait_until(lambda: _diff_tab(app).get("kind") == "merge", 8.0, "a merge tab"):
+        return
+    step(app, "deleted against changed", 0.3)
+    app.click_named("button:merge/0/accept-incoming")
+    app.send("merge-mark-resolved")
+    app.wait_until(lambda: _diff_tab(app).get("status") == "Marked resolved (deleted).", 5.0,
+                   f"the deletion to be the resolution ({_diff_tab(app).get('status')!r})")
+    app.expect(not (app.project / "notes" / "doomed.txt").exists(), "the file is deleted")
+    app.expect(git(app, "ls-files", "-u") == "" and git(app, "ls-files", "notes/doomed.txt") == "",
+               "and git has no conflict left for it", git(app, "status", "--short"))
+    step(app, "resolved by deletion", 0.3)
+
+
 FLOWS: dict[str, Callable[[q.App], None]] = {
+    "diff-large-files": flow_diff_large_files,
+    "merge-result-mouse": flow_merge_result_mouse,
+    "merge-crash": flow_merge_crash,
+    "merge-deleted-file": flow_merge_deleted_file,
     "merge-commands": flow_merge_commands,
     "merge-panes": flow_merge_panes,
     "diff-hunk-keys": flow_diff_hunk_keys,

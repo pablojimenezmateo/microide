@@ -179,6 +179,35 @@ def flow_multi_cursor(app: q.App) -> None:
                f"deleting a box removes the column (got {app.text()!r})")
 
 
+def flow_multi_caret_shared_lines(app: q.App) -> None:
+    """Carets that share a line each take their own tab stop, in turn; Delete
+    Line at carets on several lines takes those lines and only those, once per
+    line however many carets are on it; one undo brings each back."""
+    text = "ab cd\nef\ngh ij\nkl\n"
+    open_file(app, "notes/shared.txt", text)
+    app.send("set-setting", "editor.tab_size", "4")
+
+    def carets(*places: tuple[int, int]) -> None:
+        app.key("Escape")
+        app.click_text(*places[0])
+        for place in places[1:]:
+            app.click_text(*place, modifiers=("alt",))
+        app.expect(len(app.cursors()) == len(places), f"{len(places)} carets", f"{app.cursors()}")
+
+    carets((1, 1), (1, 4), (3, 4))
+    app.key("Tab")
+    expect_text(app, "    ab  cd\nef\ngh  ij\nkl\n", "each caret goes to its next tab stop")
+    step(app, "Tab at carets on one line", 0.2)
+    app.key("ctrl+z")
+    expect_text(app, text, "one undo takes the tabs back")
+    carets((1, 1), (1, 4), (3, 2))
+    app.key("ctrl+shift+k")
+    expect_text(app, "ef\nkl\n", "Delete Line takes the carets' lines")
+    step(app, "Delete Line at three carets", 0.2)
+    app.key("ctrl+z")
+    expect_text(app, text, "one undo brings them back")
+
+
 def flow_line_operations(app: q.App) -> None:
     """Move, duplicate, delete, insert, indent, comment lines (VS Code chords)."""
     open_file(app, "src/lines.cpp", "int a;\nint b;\nint c;\n")
@@ -612,6 +641,7 @@ def flow_foreign_clipboard(app: q.App) -> None:
 
 
 FLOWS: dict[str, Callable[[q.App], None]] = {
+    "multi-caret-shared-lines": flow_multi_caret_shared_lines,
     "edit-type-save": flow_type_and_save,
     "edit-multi-caret-lines": flow_multi_caret_lines,
     "edit-selection-clipboard": flow_selection_and_clipboard,

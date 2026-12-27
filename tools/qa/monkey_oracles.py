@@ -875,7 +875,8 @@ class DataOracle:
 # tools/qa/plugins): qa-api at every callback the host makes, from zero again after
 # a relaunch, so an open clean tab of its count changes across every kill (soak
 # 4c7360b2d930).
-PLUGIN_WRITTEN_FILES = frozenset({"qa-api-seen.txt", "qa-api-process.txt", "qa-broken-errors.txt"})
+PLUGIN_WRITTEN_FILES = frozenset({"qa-api-seen.txt", "qa-api-process.txt", "qa-broken-errors.txt",
+                                  "qa-language-env.txt"})
 
 
 def _project_relative(app: q.App, path: str) -> str:

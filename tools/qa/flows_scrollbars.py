@@ -27,7 +27,7 @@ def _bar(app: q.App, name: str, timeout: float = 3.0) -> dict[str, Any] | None:
         app.settle(0.1)
 
 
-def _drag_thumb(app: q.App, name: str, to_end: bool) -> bool:
+def drag_thumb(app: q.App, name: str, to_end: bool) -> bool:
     """Drags `name`'s thumb to the end (or the start) of its track."""
     bar = _bar(app, name)
     if bar is None or "thumb" not in bar:
@@ -77,17 +77,17 @@ def flow_scrollbars(app: q.App) -> None:
         app.wait_until(lambda: _first_line(app) > 1, 3.0, "a click in the track to scroll")
         step(app, "click the track below the thumb", 0.3)
         app.expect(_first_line(app) > 1, f"a click below the thumb scrolls down (first line {_first_line(app)})")
-        _drag_thumb(app, "editor/0", to_end=True)
+        drag_thumb(app, "editor/0", to_end=True)
         app.expect(_last_line(app) >= 399, f"the thumb at the end shows the last line (last {_last_line(app)})")
-        _drag_thumb(app, "editor/0", to_end=False)
+        drag_thumb(app, "editor/0", to_end=False)
         app.expect(_first_line(app) == 1, f"the thumb at the start shows the first line (first {_first_line(app)})")
         app.expect(app.cursors()[:1] == [(1, 1)], f"scrolling moves the view, not the caret ({app.cursors()[:1]})")
 
     if app.expect(_bar(app, "editor/0/h") is not None, "a wide line gives a horizontal scrollbar"):
-        _drag_thumb(app, "editor/0/h", to_end=True)
+        drag_thumb(app, "editor/0/h", to_end=True)
         column = _editor(app).get("scrollColumn", 0)
         app.expect(column > 0, f"the horizontal thumb dragged right scrolls sideways (column {column})")
-        _drag_thumb(app, "editor/0/h", to_end=False)
+        drag_thumb(app, "editor/0/h", to_end=False)
         column = _editor(app).get("scrollColumn", 0)
         app.expect(column == 0, f"and dragged back shows column 1 again (column {column})")
 
@@ -100,10 +100,10 @@ def flow_scrollbars(app: q.App) -> None:
             rows = app.elements("row")
             return rows[0]["name"] if rows else ""
         top = first_row()
-        _drag_thumb(app, "sidebar", to_end=True)
+        drag_thumb(app, "sidebar", to_end=True)
         bottom = first_row()
         app.expect(bottom != top, f"the tree's thumb at the end scrolls the rows ({top} -> {bottom})")
-        _drag_thumb(app, "sidebar", to_end=False)
+        drag_thumb(app, "sidebar", to_end=False)
         app.expect(first_row() == top, f"and back at the start shows the first row ({first_row()})")
 
     # The terminal's scrollback.
@@ -118,9 +118,9 @@ def flow_scrollbars(app: q.App) -> None:
         def first_row() -> int:
             return (app.ui().get("terminal") or {}).get("firstRow", -1)
         live = first_row()
-        _drag_thumb(app, "terminal/0", to_end=False)
+        drag_thumb(app, "terminal/0", to_end=False)
         app.expect(first_row() == 0, f"the thumb at the start shows the scrollback's top (row {first_row()})")
-        _drag_thumb(app, "terminal/0", to_end=True)
+        drag_thumb(app, "terminal/0", to_end=True)
         app.expect(first_row() == live, f"and at the end the live screen again (row {first_row()}, was {live})")
 
     # The command palette's list.
@@ -131,9 +131,9 @@ def flow_scrollbars(app: q.App) -> None:
             rows = app.elements("overlay-row")
             return rows[0]["name"] if rows else ""
         top = first_item()
-        _drag_thumb(app, "overlay", to_end=True)
+        drag_thumb(app, "overlay", to_end=True)
         app.expect(first_item() != top, f"the palette's thumb at the end scrolls the list ({top} -> {first_item()})")
-        _drag_thumb(app, "overlay", to_end=False)
+        drag_thumb(app, "overlay", to_end=False)
         app.expect(first_item() == top, f"and back at the start shows the first command ({first_item()})")
     dismiss(app)
 
@@ -144,9 +144,9 @@ def flow_scrollbars(app: q.App) -> None:
             rows = app.elements("setting")
             return rows[0]["name"] if rows else ""
         top = first_setting()
-        _drag_thumb(app, "settings", to_end=True)
+        drag_thumb(app, "settings", to_end=True)
         app.expect(first_setting() != top, f"the Settings thumb at the end scrolls the rows ({top} -> {first_setting()})")
-        _drag_thumb(app, "settings", to_end=False)
+        drag_thumb(app, "settings", to_end=False)
         app.expect(first_setting() == top, f"and back at the start shows the first row ({first_setting()})")
     close_tool_tab(app)
     app.check("scrollbars")
