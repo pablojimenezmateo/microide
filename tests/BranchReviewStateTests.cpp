@@ -674,6 +674,34 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                             "its twin above, never reviewed, takes no mark from it");
                    }});
 
+  tests.push_back({"BranchReviewState/UnmarkingOneHunkOfAVeryLargeFileKeepsTheOthersReviewed",
+                   [] {
+                     const BranchReviewTargetIdentity target = MakeBranchReviewTargetIdentity("/repo", "base", "HEAD");
+                     const std::size_t hunks = BranchReviewStateService::kMaxHunkEntriesPerTarget + 76;
+                     std::string base;
+                     std::string head;
+                     for (std::size_t i = 0; i < hunks; ++i) {
+                       base += "line " + std::to_string(i) + "\nkeep a " + std::to_string(i) + "\nkeep b\n";
+                       head += "LINE " + std::to_string(i) + "\nkeep a " + std::to_string(i) + "\nkeep b\n";
+                     }
+                     const auto model = BuildCompareModel(base, head);
+                     Expect(model.hunks.size() == hunks, "the fixture has more hunks than the cap");
+                     const std::filesystem::path path("big.cpp");
+                     BranchReviewStateService service;
+                     service.SetFileReviewed(target, path, model, true);
+                     service.SetHunkReviewed(target, path, model, 5, false);
+                     std::vector<microide::compare::BranchReviewHunkMarker> markers;
+                     service.ResolveHunkMarkers(BranchReviewStateQueryInput{.target = target, .path = path, .model = &model},
+                                                &markers);
+                     std::size_t reviewed = 0;
+                     for (const auto& marker : markers) {
+                       reviewed += marker.status == BranchReviewMarkerStatus::Reviewed ? 1 : 0;
+                     }
+                     Expect(markers.size() == hunks && reviewed == hunks - 1,
+                            "every hunk but the one unmarked is still reviewed: " + std::to_string(reviewed) + " of " +
+                                std::to_string(hunks));
+                   }});
+
   tests.push_back({"BranchReviewState/NoteRoundTrip",
                    [] {
                      const BranchReviewTargetIdentity target =

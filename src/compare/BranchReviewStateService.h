@@ -109,7 +109,7 @@ class BranchReviewStateService {
   static std::uint64_t NowUnixMs();
   BranchReviewTargetState* FindMutableTarget(const BranchReviewTargetIdentity& target);
   void TouchTarget(BranchReviewTargetState& target_state);
-  void PruneTarget(BranchReviewTargetState& target_state);
+  void PruneTarget(BranchReviewTargetState& target_state, const std::filesystem::path* path_being_marked = nullptr);
 
   std::vector<BranchReviewTargetState> targets_;
   std::uint64_t revision_ = 0;
