@@ -22,7 +22,7 @@ struct AddressesFree {
 };
 
 constexpr std::chrono::milliseconds kNextAddressAfter{250};
-constexpr std::string_view kTimedOut = "Timed out connecting";
+constexpr std::string_view kDialTimedOut = "Timed out connecting";
 
 using Clock = std::chrono::steady_clock;
 
@@ -89,7 +89,7 @@ std::optional<DialedSocket> DialFirstReachable(const addrinfo* addresses,
   while (addresses != nullptr || !trying.empty()) {
     const Clock::time_point now = Clock::now();
     if (cancel->cancelled() || now >= deadline) {
-      *error = cancel->cancelled() ? kDialCancelled : kTimedOut;
+      *error = cancel->cancelled() ? kDialCancelled : kDialTimedOut;
       return std::nullopt;
     }
     if (addresses != nullptr && (trying.empty() || now >= next_at)) {
