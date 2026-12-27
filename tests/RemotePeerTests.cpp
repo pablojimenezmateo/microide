@@ -508,7 +508,7 @@ void TestAStreamWaitsForRoomUntilItsReaderCancels() {
            "the client's frame is written");
   };
   client_sends(remote::FrameType::Request, 7, R"({"method":"stream","params":null})");
-  Expect(WaitUntil([&] { return asked.load() == 7; }), "the host has the request");
+  Await([&] { return asked.load() == 7; }, "the host has the request");
   Expect(host.AwaitSendRoom(7, 0), "with nothing queued there is room");
   Expect(host.SendContent(remote::FrameType::ObjectData, 7, std::string(4 * 1024 * 1024, 'o')), "queued");
   Expect(host.unwritten() > 0, "the client reads nothing, so part of it is unsent");
@@ -521,7 +521,8 @@ void TestAStreamWaitsForRoomUntilItsReaderCancels() {
   Expect(host.AwaitSendRoom(7, 8 * 1024 * 1024), "less than the limit is unsent, so there is room");
   Expect(!ended.load(), "the stream with a lower limit still waits");
   client_sends(remote::FrameType::Notification, 0, R"({"method":"op/cancel","params":{"id":7}})");
-  Expect(WaitUntil([&] { return ended.load(); }) && !room.load(), "a cancel ends the wait");
+  stream.join();
+  Expect(!room.load(), "a cancel ends the wait");
   host.Stop();
   ::close(pair.b);
 }
