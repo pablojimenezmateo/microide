@@ -621,15 +621,15 @@ static void FocusTabStop(TextViewport& viewport, SnippetSessionState& session, i
   if (it == session.ranges_by_tab.end() || it->second.empty()) {
     return;
   }
-  FocusTabRange(viewport, it->second.front());
+  FocusTabRange(viewport, it->second.front().Range());
 }
 
-static bool IsSingleLine(const SelectionRange& r) {
+static bool IsSingleLine(const SnippetStopRange& r) {
   return r.start.line == r.end.line;
 }
 
-static const SelectionRange* RangeContaining(const std::vector<SnippetStopRange>& ranges,
-                                             const TextPosition& p) {
+static const SnippetStopRange* RangeContaining(const std::vector<SnippetStopRange>& ranges,
+                                               const TextPosition& p) {
   for (const auto& r : ranges) {
     if (!IsSingleLine(r) || p.line != r.start.line) {
       continue;
@@ -913,8 +913,8 @@ static void ApplyChoiceForTab(TextViewport& viewport,
   std::vector<AppliedMirrorEdit> edits;
   edits.reserve(order.size());
   for (std::size_t idx : order) {
-    const SelectionRange r = ranges[idx];
-    viewport.ReplaceRange(r, text);
+    const SnippetStopRange r = ranges[idx];
+    viewport.ReplaceRange(r.Range(), text);
     const std::ptrdiff_t delta = static_cast<std::ptrdiff_t>(text.size()) -
                                  (static_cast<std::ptrdiff_t>(r.end.column) -
                                   static_cast<std::ptrdiff_t>(r.start.column));
@@ -1003,7 +1003,7 @@ bool ExpandSnippetAtSelection(TextViewport& viewport,
     const TextPosition b = PositionAfterOffsetInExpanded(trigger.start, parsed.expanded, occ.end_off);
     auto& ranges = session.ranges_by_tab[occ.tab_stop];
     slot_index[i] = ranges.size();
-    ranges.push_back(SnippetStopRange{SelectionRange{a, b}, i});
+    ranges.push_back(SnippetStopRange{.start = a, .end = b, .body_order = i});
     if (!occ.choices.empty()) {
       session.choices_by_tab[occ.tab_stop] = occ.choices;
       session.choice_index_by_tab[occ.tab_stop] = 0;
@@ -1160,7 +1160,7 @@ static std::optional<MirrorEditTarget> FocusedMirrorTarget(const TextViewport& v
       return std::nullopt;
     }
     for (std::size_t i = 0; i < ranges.size(); ++i) {
-      const SelectionRange& r = ranges[i];
+      const SnippetStopRange& r = ranges[i];
       if (!IsSingleLine(r) || selection->start.line != r.start.line) {
         continue;
       }
@@ -1173,7 +1173,7 @@ static std::optional<MirrorEditTarget> FocusedMirrorTarget(const TextViewport& v
   }
   const TextPosition caret{viewport.cursor_line(), viewport.cursor_column()};
   for (std::size_t i = 0; i < ranges.size(); ++i) {
-    const SelectionRange& r = ranges[i];
+    const SnippetStopRange& r = ranges[i];
     if (!IsSingleLine(r) || caret.line != r.start.line) {
       continue;
     }
@@ -1194,7 +1194,7 @@ static void ReplaceInMirrors(TextViewport& viewport, SnippetSessionState& sessio
   std::vector<AppliedMirrorEdit> edits;
   edits.reserve(order.size());
   for (std::size_t idx : order) {
-    const SelectionRange r = ranges[idx];
+    const SnippetStopRange r = ranges[idx];
     const std::size_t start_col = std::min(r.start.column + target.rel_start, r.end.column);
     const std::size_t end_col = std::min(r.start.column + target.rel_end, r.end.column);
     if (start_col == end_col && text.empty()) {
@@ -1207,7 +1207,7 @@ static void ReplaceInMirrors(TextViewport& viewport, SnippetSessionState& sessio
     edits.push_back(AppliedMirrorEdit{idx, r.start.line, end_col, delta});
   }
   ApplyBatchedMirrorShifts(session, tab, edits);
-  const SelectionRange& edited = ranges[target_index];
+  const SnippetStopRange& edited = ranges[target_index];
   viewport.ClearSelection();
   viewport.MoveCursorTo(edited.start.line,
                         std::min(edited.start.column + target.rel_start + text.size(),
@@ -1265,7 +1265,7 @@ bool SnippetTryBackspace(TextViewport& viewport, SnippetSessionState& session) {
     if (target->rel_start == 0) {
       return false;
     }
-    const SelectionRange& r = (*ranges)[target->mirror_index];
+    const SnippetStopRange& r = (*ranges)[target->mirror_index];
     const std::string& caret_line = viewport.lines()[r.start.line];
     target->rel_start =
         util::PreviousUtf8Boundary(caret_line, r.start.column + target->rel_end) - r.start.column;
@@ -1285,7 +1285,7 @@ bool SnippetTryDeleteForward(TextViewport& viewport, SnippetSessionState& sessio
     return false;
   }
   if (target->rel_start == target->rel_end) {
-    const SelectionRange& r = (*ranges)[target->mirror_index];
+    const SnippetStopRange& r = (*ranges)[target->mirror_index];
     if (r.start.column + target->rel_start >= r.end.column) {
       return false;
     }
