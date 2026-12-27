@@ -508,6 +508,18 @@ probe's two timings are printed (`scaling: <probe> N: t, 2N: t`), so a run's log
 holds the curves. A probe whose setup is refused is skipped: this oracle measures
 time, the others own correctness.
 
+**Flows** (the `flows` profile: `run.py monkey --profile flows --seed N --steps
+20`): each step is one whole scenario of the suite on a fresh app, drawn by the
+seed without repeats, with the scenario's own expectations as its oracle beside
+the ones every launch has (the redraw verifier, the log, a crash). It is the
+soak's `flows` job, and one of the profiles its coverage job draws: the
+scenarios compose sequences no random walk does (a cold start from a
+`--control-spec`, a debug session stepped through, a note's reminder), and the
+soak plays them under its sanitizer, recorded and coverage builds. A seed
+leaves the summary a monkey seed leaves, a finding's `replay.json` names its
+`scenario`, and a replay of such a record plays the scenario again
+(`run.replay_scenario`); the minimiser keeps it whole.
+
 **Findings** are recorded and the run goes on (`--stop-at-first` for the old
 behaviour); a crash relaunches on the same profile, which exercises session
 restore. They are deduplicated per run by signature (`findings.py`: the kind, the

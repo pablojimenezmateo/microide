@@ -2575,43 +2575,7 @@ class Monkey:
             self._dedupe(before)
 
     def _dedupe(self, since: int) -> None:
-        """Drops findings since index `since` whose signature this run has seen,
-        counting them; the first of each keeps its evidence directory. One
-        report's findings share a directory, so a repeated one gives it up only
-        when no first sighting is in it: removed under a new finding, the kill
-        report then wrote into nothing and the job died with every finding it
-        had (soak 66baa621cacb)."""
-        kept = self.app.findings[:since]
-        given_up: set[Path] = set()
-        ui = self.app.last_ui or {}
-        for finding in self.app.findings[since:]:
-            context = fnd.paint_context(finding.detail, ui.get("surfaces"), ui.get("elements"))
-            # A crash is keyed on the stack the app printed on its way down
-            # (App.crash_stack, resolved): "microide exited (-6)" was one
-            # signature for every assertion and segfault of an unsanitized build.
-            log_text = self.app.log_tail() if finding.kind in ("crash", "log") else ""
-            if finding.kind == "crash" and self.app.crash_stack:
-                log_text = self.app.crash_stack + "\n" + log_text
-            signature = fnd.signature(finding.kind, finding.detail, log_text, context)
-            entry = self.signatures.get(signature)
-            evidence = Path(finding.screenshot).parent if finding.screenshot else None
-            if entry is not None:
-                entry["count"] += 1
-                if evidence is not None and evidence.name.startswith("finding-"):
-                    given_up.add(evidence)
-                continue
-            self.signatures[signature] = {
-                "signature": signature, "kind": finding.kind, "detail": finding.detail[:2000],
-                "label": fnd.describe(finding.kind, finding.detail, context), "count": 1,
-                "step": self.step_index, "evidence": str(evidence or ""), "state": self.state,
-                "actions": len(self.app.actions),
-            }
-            kept.append(finding)
-        self.app.findings[:] = kept
-        held = {entry.get("evidence") for entry in self.signatures.values()}
-        for evidence in given_up:
-            if str(evidence) not in held:
-                shutil.rmtree(evidence, ignore_errors=True)
+        fnd.book(self.app, since, self.signatures, step=self.step_index, state=self.state)
 
     # ---- driving -------------------------------------------------------------------
 
