@@ -425,13 +425,17 @@ def refused_save_flow(device, work):
     device.shell(f"run-as {PACKAGE} chmod 700 files/notes/Work")
     device.shell(f"run-as {PACKAGE} sh -c 'echo theirs > files/notes/Work/kept.md'")
     device.shell(f"am start -W -n {PACKAGE}/.MainActivity")
-    device.wait("Hosts")
+    device.wait_start("This note changed elsewhere in the same place.")
+    device.wait("theirs")
     wait_for_file(work / "kept.md", "theirs\n", timeout=60)
     deadline = time.monotonic() + 60
     while [copy.read_text() for copy in work.glob("kept (conflict*.md")] != ["mine"]:
         if time.monotonic() > deadline:
             raise Failure(f"the text typed before the app ended is not kept: {sorted(work.iterdir())}")
         time.sleep(0.2)
+    for _ in ("the folder", "the notes", "the hosts"):
+        device.tap("Back")
+    device.wait("Hosts")
 
 
 def notes_flows(device, sshd, pc):
