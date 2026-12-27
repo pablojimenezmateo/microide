@@ -109,6 +109,14 @@ class ANoteIsEditedSafelyTest {
     }
 
     @Test
+    fun italicIsAddedToBoldNotTakenFromIt() {
+        assertEquals(Shaped("***x***", 3, 4), wrapSelection("**x**", 2, 3, "*"))
+        assertEquals(Shaped("**x**", 2, 3), wrapSelection("***x***", 3, 4, "*"))
+        assertEquals(Shaped("*x*", 1, 2), wrapSelection("***x***", 3, 4, "**"))
+        assertEquals(Shaped("x", 0, 1), wrapSelection("*x*", 1, 2, "*"))
+    }
+
+    @Test
     fun aLineBecomesATaskAListItemAHeadingAndPlainAgain() {
         assertEquals(Shaped("a\n- [ ] milk", 12, 12), toggleLinePrefix("a\nmilk", 6, 6, LinePrefix.Task))
         assertEquals("a\n- milk", toggleLinePrefix("a\n- [x] milk", 12, 12, LinePrefix.Bullet).text)
