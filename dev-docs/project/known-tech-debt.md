@@ -23,28 +23,6 @@ TD-462 (won't-do) and TD-463 (resolved) moved on 2026-12-09 to
 TD-459, 474, 475 and 479 (resolved) moved on 2026-12-22 to
 `guidelines/tech-debt/archive/2026-12-22-resolved-debt-ledger.md`.
 
-### TD-2026-12-05-460 — on CI's qa-asan, Go to File's index of a freshly opened big project can stay empty.
-
-The `big-repo` QA scenario (a `--shared` clone of this repository opened with
-`project-open`) failed on qa-deep run 47526024237 (main at b5b430e88), first try and
-retry: the tree listed `src` at once, but Go to File found nothing for 50 s, and the
-overlay's index said `{files: 0, version: 2, truncated: false, scansSuperseded: 0}`.
-The scenario's own comment records two earlier CI failures of the same shape; the
-three runs before it on main passed it in 4-7 s, and the same commit's ASan build
-passes it locally in 14 s. Version 2 is the deferred `SetRoot` plus one applied
-initial batch, so an initial batch with no created files was applied -- the native
-setup walk (`watch::NativeSetupWalk`, 2.3 s into the run in the log) listed nothing,
-or a walk stopped part-way (`stop_native_setup`, which publishes nothing) was
-followed by one that did. The app log has no `FileIndexWatcher` warning (watch
-exhaustion keeps listing files anyway: `CollectTrackedCreations` collects whether or
-not a watch was added). Since the commit after this entry, the overlay's index dump also carries the
-index's own file count (`indexFiles`; `files` is the finder's cache), how many
-initial batches the index applied since its root was set (`initialBuilds`) and how
-many files the last one listed (`lastInitialFiles`), and the watcher starts so far
-(`watcherStarts`): `initialBuilds: 0` is a walk that never published (stopped, or a
-restarted watcher's generation guard dropped it); `initialBuilds >= 1,
-lastInitialFiles: 0` is a walk that listed nothing. Read those at the next sighting.
-
 ### TD-2026-12-09-461 — after work on huge files the allocator keeps a gigabyte the editor has freed.
 
 Soak 141660795954 (editing, 2a79282e5): a run over 50 MB files and diffs of them
@@ -71,82 +49,45 @@ ends. Not decided, because each remedy costs speed, which ranks first:
 Measure both on the huge-diff scenario before choosing; the `status` query's
 `heap.free` is the figure to bring down.
 
-### TD-2026-12-11-464 — spacing written as a bare number in an expression is not on the token grid yet.
+### TD-2026-12-11-464 — 103 spacings written as a bare number in an expression are off the token grid.
 
-The design-system pass (openspec `workspace-chrome-redesign`, task 4A.4) moved every
-named spacing constant in `src/workspace` onto the four gap tokens of
-`workspace/UiMetrics.h`, and `CheckChromeSizeConstantsRatchetDown` counts the named
-literal sizes that are left. It does not see a size written inline: about 150
-expressions such as `rect.w - 8.0f` or `x + 12.0f` remain, most of them in
-`render/WorkspaceShellRenderSettingsOverlay.cpp`, `render/WorkspaceShellHoverPopup.cpp`,
-`render/WorkspaceShellRenderPrimitives.h`, `services/TabStripService.cpp` and the
-compare and merge render units.
+`CheckInlineSpacingRatchetsDown` counts an `8`, `12`, `14`, `16` or `18` float
+literal used as the operand of `+`, `-` or `*` in `src/workspace` and holds the
+count at its cap, 103 (`kMaxInlineOffGridSpacings`); the rule's violation list names
+every site. The ones that were an on-grid inset counted twice are gone and changed
+no pixel: a text field's text width (`TextFieldTextWidth`, nine fields), and the
+status-bar hover, the editor's inline-control hover and the compare row rect
+(`2.0f * ui::kGapS` / `kGapM`).
 
-Find them with
-`grep -rnE "[-+*] *(8|12|14|16|18)\.0f\b" src/workspace`. Each is a judgment (a gap
-becomes `kGapM` or `kGapL`; a glyph's own extent is not a gap and stays), so they
-were not swept mechanically. The surfaces that `workspace-surfaces-redesign`
-rebuilds (settings, hover cards, tabs, pickers, dialogs) take theirs with them; what
-is left after that change is this entry's work, together with a rule that counts a
-bare off-grid literal in a layout or render unit.
+What is left moves pixels when it moves, and each is a judgment the 4A.4 policy
+states only in general ("each 8 and 12 becomes 6 or 10, each 16 becomes 10 or a
+sum of tokens; a glyph's own extent is not a gap and stays"):
 
-### TD-2026-12-12-465 — the inline blame line is rebuilt, with copies, on every prepared frame.
+- compare and merge geometry, 25 sites in eight files (`shell/WorkspaceShellCompare.cpp`,
+  `shell/WorkspaceShellMerge.cpp`, `render/WorkspaceShellRenderCompare.cpp`,
+  `render/WorkspaceShellRenderMerge.cpp`, `WorkspaceLayoutMergeAndChrome.cpp`, the
+  two mouse coordinators, `services/EditorBlameOverlayService.cpp`): the pane inset
+  of 8, the 8 under the header row and the 16 that is both insets are one layout
+  written in three places (layout, hit test, paint). They move together, behind
+  named constants in one header, or not at all;
+- the menu bar and its popups, 16 (`shell/WorkspaceShellMenu.cpp`,
+  `render/WorkspaceShellRenderPrimitives.h` `WindowDragRegion`, `MenuPopupPaint.cpp`,
+  `WorkspaceLayout.cpp`): the bar's edge inset of 8 against the content inset of 10;
+- the tab strips, 9 (`services/TabStripService.cpp`): the 8 and 12 before the
+  overflow and new-tab buttons;
+- the settings overlay, 16 (`render/WorkspaceShellRenderSettingsOverlay.cpp`,
+  `render/RenderViewModelBuilder.h`, `RenderViewModelBuilderSettings.cpp`): row text
+  at 12, the footer at 14, the empty label at 18 -- `workspace-surfaces-redesign`
+  rebuilt this surface and kept them;
+- the debug pane's columns, 5; the hover popup's buttons, 4 (`+ 18.0f` is the
+  button's padding around its label); the picker rows, 7 (`OverlayPaint.cpp`,
+  `RenderViewModelBuilder.cpp`); the prompt dialog's 16 inset, 3; and eighteen
+  single ones, some of which are a glyph's extent and only need a name
+  (`DrawCheckGlyph`, the fold hit strip of 18, the drag ghost's offset of 14).
 
-`EditorBlameOverlayService::EditorOverlayForFrame` caches per prepared frame only.
-With `editor.blame.inline.enabled` on (the default) and the active file tracked by
-git, every frame that prepares the editor (a caret blink, a keystroke, a hover)
-copies a `GitBlameSnapshot` out of `GitBlameService::Snapshot` (four strings per
-line), rebuilds the caret line's `EditorBlameLine` (a truncated text, the commit,
-author and summary copied again, a formatted date) and copies the whole overlay
-into `SetVisibleOverlay`. `GitBlameService::Request` itself is allocation-free in
-steady state (thread-local key scratch, a validation skip).
-
-The fix: `GitBlameService` publishes a revision bumped whenever a file cache
-changes (a result applied, an invalidation, a clear), and the overlay service keys
-its overlay on that revision, the request window, the caret lines, the pane rect
-and the metrics generation, rebuilding only when one moves; `SetVisibleOverlay`
-takes the cached overlay by reference. Measure first with a perf scenario that
-opens a tracked file with blame on and blinks the caret; there is none today (the
-harness fixtures are not git repositories, so `BlameableBuffer` rejects them).
-
-### TD-2026-12-15-467 — a theme switch paints the whole window twice.
-
-After `colorscheme <name>` (or `toggle-theme`) the frame that applies the switch
-repaints the whole window, and leaves a second whole-window damage rect queued, so
-the next frame repaints all of it again. Measured on main at 55f740059 and with the
-terminal palette batch alike, at 1280x720: the switch and its two frames take
-0.2-0.4 ms on the test canvas, the same with an empty terminal and with 100,001
-lines of coloured scrollback (no cell is touched; only what is on screen paints).
-It only happens on a switch, so it costs one frame per switch and nothing at idle.
-
-The fix: find who queues the second rect. Break on `RenderInvalidation::Add` for a
-window-sized rect during the frame after `ApplyColorscheme`. The likely source is
-a surface whose fingerprint reads the theme only when its prepared snapshot is
-rebuilt one frame late. Then make the switch derive its damage in the one frame.
-`ATerminalsSixteenColoursFollowTheTheme` is the harness to extend: render, consume
-the invalidation, and expect none left.
-
-### TD-2026-12-15-468 — a terminal title change makes 22 small allocations of our own.
-
-A program that animates its terminal title (an agent's spinner, ten times a
-second) costs, per title change, measured with heaptrack over 400 changes against
-none on a plain terminal tab (the harness's own strings reused):
-- 9: the bottom panel's tab list is rebuilt, every tab's label string and the
-  vectors, for one changed title (`TabStripService::ComputeVisibleBottomPanelTabs`
-  / `BuildBottomPanelTabs`);
-- 4: `TerminalSession::Title()` returns a copy of the title each time it is read;
-- 2: the OSC parse (`SanitizeOscTitle`) builds a new string;
-- the rest is the git metadata poll that lands in those frames, and the frame's
-  damage bookkeeping.
-The perf counter's 49.5 per change in `ATitleThatChangesTenTimesASecondRepaintsOnlyItsRow`
-also counts that test's own strings and vectors. SDL's draw queue is not counted
-(about 90 mallocs per change in the software renderer the tests use).
-
-A title change of unchanged length could reuse its buffers: `Title()` copying into
-a caller's buffer or handing a view under the lock (4), the tab list patched in
-place by tab rather than rebuilt (9), and the sanitize writing into the session's
-existing title (2). Not worth doing until terminal title churn shows in a profile.
-
+The count comes down by surface: one surface per change, its layout, hit test and
+paint together, checked on screen (`tools/run-checks.sh qa`, and the media
+regenerated where a screenshot shows it), the cap lowered to the new count.
 
 ### TD-2026-12-15-470 — sending review comments uses the place each comment had when its diff last loaded.
 
@@ -163,14 +104,6 @@ the shell thread through the git reader (`CompareTabLoad`'s path), and send once
 every file in scope is placed. Or refuse to send a file whose diff is older than
 the worktree and say so. Harness: `ACommentWhoseCodeChangedStaysWhereItIsSent`
 with the tab closed before the outside edit.
-
-### TD-2026-12-15-471 — the hero video's last caption names the control channel over a debug console.
-
-The hero video (`tools/capture-media/record-hero.sh`) ends on "JSONL control
-channel for agents" while its bottom panel shows the debug console ("[debug]
-session ended"), not a shell running `microide control-send` as `shot-control`
-does. The fix: the video's control scene runs `control-send` in the terminal
-panel before that caption shows; then re-capture the video.
 
 ### TD-2026-12-20-478 — a hung name lookup holds a phone's connection attempt past its budget and its cancel.
 

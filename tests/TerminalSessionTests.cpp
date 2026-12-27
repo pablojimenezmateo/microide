@@ -625,6 +625,26 @@ void TestTerminalSessionOscTitleStUpdatesTitle() {
          "OSC title sequences terminated by ST should update the terminal label");
 }
 
+void TestTerminalSessionOscTitleIsSanitizedWhereItIsKept() {
+  microide::terminal::TerminalSession session;
+  TerminalSessionTestAccess::Reset(session, 24, 80);
+  TerminalSessionTestAccess::SetLaunchCommand(session, "bash");
+
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b]2;   a long title with \x01\x7f control bytes   \x07");
+  Expect(session.Title() == "a long title with  control bytes",
+         "control bytes are dropped and the spaces around the title trimmed, got '" + session.Title() + "'");
+
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b]2; ok \x07");
+  Expect(session.Title() == "ok", "a shorter title keeps nothing of the longer one, got '" + session.Title() + "'");
+
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b]2;" + std::string(4, ' ') + std::string(300, 'x') + "\x07");
+  Expect(session.Title() == std::string(252, 'x'),
+         "a title is cut at 256 bytes before it is trimmed, got " + std::to_string(session.Title().size()));
+
+  TerminalSessionTestAccess::AppendOutput(session, "\x1b]2;    \x07");
+  Expect(session.Title() == "bash", "a title of spaces alone restores the launch label");
+}
+
 void TestTerminalSessionEmptyOscTitleRestoresTheLaunchTitle() {
   microide::terminal::TerminalSession session;
   TerminalSessionTestAccess::Reset(session, 24, 80);
@@ -3439,6 +3459,8 @@ void RegisterTerminalSessionTests(std::vector<TestCase>& tests) {
           TestTerminalSessionOscTitleBellUpdatesTitle);
   AddTest(tests, "TerminalSession/OscTitleStUpdatesTitle",
           TestTerminalSessionOscTitleStUpdatesTitle);
+  AddTest(tests, "TerminalSession/OscTitleIsSanitizedWhereItIsKept",
+          TestTerminalSessionOscTitleIsSanitizedWhereItIsKept);
   AddTest(tests, "TerminalSession/EmptyOscTitleRestoresTheLaunchTitle",
           TestTerminalSessionEmptyOscTitleRestoresTheLaunchTitle);
   AddTest(tests, "TerminalSession/Osc52ClipboardBellQueuesClipboardText",

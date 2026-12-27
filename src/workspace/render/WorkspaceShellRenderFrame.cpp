@@ -1,5 +1,6 @@
 #include "render/SurfacePrimitives.h"
 #include "workspace/coordinators/EditorPointerHit.h"
+#include "workspace/TextFieldMetrics.h"
 #include "workspace/markdown/MarkdownViewFrame.h"
 #include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/UiMetrics.h"
@@ -821,7 +822,7 @@ void WorkspaceShell::PrepareFrameCompletions(FramePrepPass& pass) {
     if (find_vm.search_focused) {
       terminal_find_service_.SetDisplayText(
           ComputeSingleLineViewMetrics(terminal_find_service_.query(), "",
-                                       std::max(1.0f, find_vm.fw.search_field.w - 12.0f))
+                                       TextFieldTextWidth(find_vm.fw.search_field.w))
               .displayed_text);
       find_vm.search_display_text = terminal_find_service_.display_text();
     }
@@ -971,13 +972,14 @@ void WorkspaceShell::PrepareEditorPaneMetrics(FramePrepPass& pass) {
       frame_state_.pane_metrics[pane.group_index] = metrics;
       frame_state_.pane_metrics_valid[pane.group_index] = true;
       if (pane.active && GroupActiveEditorTab(group) != nullptr) {
-        editor_blame_overlay_service_.SetVisibleOverlay(
-            blame_inline && !viewport->is_placeholder()
-                ? editor_blame_overlay_service_.EditorOverlayForFrame(
-                      prepared_frame_id_, project_state.root, editor_text_renderer_, git_blame_service_, *viewport,
-                      pane.rect, 520.0f, sticky_rows, line_numbers)
-                : std::nullopt,
-            *viewport);
+        if (blame_inline && !viewport->is_placeholder()) {
+          (void)editor_blame_overlay_service_.EditorOverlayForFrame(
+              prepared_frame_id_, project_state.root, editor_text_renderer_, git_blame_service_, *viewport, pane.rect,
+              520.0f, sticky_rows, line_numbers);
+          editor_blame_overlay_service_.ShowFrameOverlay(*viewport);
+        } else {
+          editor_blame_overlay_service_.ShowNoOverlay(*viewport);
+        }
       }
     }
   }
@@ -1402,7 +1404,7 @@ void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanes
     diff_paint.blame = editor_blame_overlay_service_.EditorOverlayForFrame(
         prepared_frame_id_, project_state.root, editor_text_renderer_, git_blame_service_, merge.result_viewport,
         interaction.result.rect, 280.0f, 0, LineNumbersEnabled());
-    editor_blame_overlay_service_.SetVisibleOverlay(diff_paint.blame);
+    editor_blame_overlay_service_.ShowFrameOverlay();
   }
   if (!merge.result_viewport.path().empty() && !merge.result_viewport.dirty()) {
     if (const auto* published = project_state.diagnostics_store.FindByPathKey(merge.result_viewport.path_key())) {
@@ -2866,7 +2868,7 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
         rect = HoveredInteractiveRect(layout, last_mouse_x_, last_mouse_y_);
       }
       if (rect.has_value() && PointerOver(*rect)) {
-        hover_rect = MakeRect(rect->x - 6.0f, rect->y - 1.0f, rect->w + 12.0f, rect->h + 2.0f);
+        hover_rect = MakeRect(rect->x - ui::kGapM, rect->y - 1.0f, rect->w + 2.0f * ui::kGapM, rect->h + 2.0f);
       }
     }
     std::optional<SDL_FRect> tooltip_rect;

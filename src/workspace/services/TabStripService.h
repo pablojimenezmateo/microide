@@ -266,6 +266,10 @@ class TabStripService {
     std::size_t active_terminal_tab_index = 0;
     int tab_scroll_index = 0;
     std::vector<VisibleStripTab> tabs;
+    std::vector<float> widths;
+    std::vector<std::string> display_titles;
+    std::vector<std::string> tooltip_labels;
+    std::vector<std::size_t> model_indices;
     bool valid = false;
   };
   mutable VisibleBottomPanelTabsCache visible_bottom_panel_tabs_cache_;

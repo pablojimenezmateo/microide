@@ -1,3 +1,4 @@
+#include "workspace/WorkspaceUiText.h"
 #include "workspace/state/WorkspaceAgentState.h"
 #include "workspace/services/TabStripService.h"
 
@@ -500,31 +501,37 @@ bool TerminalsAreMixed(const ProjectWorkspaceState& state) {
 
 constexpr std::string_view kDetachedSuffix = " \xc2\xb7 detached";
 
-std::string TerminalLabelPrefix(const ProjectWorkspaceState& state, const TerminalPaneState& pane,
-                                bool mixed) {
+void AppendTerminalLabelPrefix(std::string& label, const ProjectWorkspaceState& state, const TerminalPaneState& pane,
+                               bool mixed) {
   if (!pane.label_prefix.empty() || !mixed) {
-    return pane.label_prefix;
+    label.append(pane.label_prefix);
+    return;
   }
   if (!pane.session.is_host_terminal()) {
-    return "local \xc2\xb7 ";
+    label.append("local").append(kFactSeparator);
+    return;
   }
   std::string_view host = state.launcher().description();
   if (host.rfind("ssh ", 0) == 0) {
     host.remove_prefix(4);
   }
-  return std::string(host) + " \xc2\xb7 ";
+  label.append(host).append(kFactSeparator);
+}
+
+void AssignTerminalTabLabel(std::string& label, const ProjectWorkspaceState& state, const TerminalTabState& tab,
+                            const TerminalPaneState& pane, bool mixed) {
+  label.clear();
+  AppendTerminalLabelPrefix(label, state, pane, mixed);
+  tab.VisitTitle([&label](std::string_view title) { label.append(title.empty() ? std::string_view("Terminal") : title); });
+  if (pane.session.host_status().detached) {
+    label.append(kDetachedSuffix);
+  }
 }
 
 std::string TerminalTabLabel(const ProjectWorkspaceState& state, const TerminalTabState& tab,
                              const TerminalPaneState& pane, bool mixed) {
-  std::string label = tab.Title();
-  if (label.empty()) {
-    label = "Terminal";
-  }
-  label.insert(0, TerminalLabelPrefix(state, pane, mixed));
-  if (pane.session.host_status().detached) {
-    label += kDetachedSuffix;
-  }
+  std::string label;
+  AssignTerminalTabLabel(label, state, tab, pane, mixed);
   return label;
 }
 
@@ -550,7 +557,9 @@ float TerminalTabWidth(const std::function<float(std::string_view)>& measure_wid
 }
 
 std::string TerminalPaneLabelPrefix(const ProjectWorkspaceState& state, const TerminalPaneState& pane) {
-  return TerminalLabelPrefix(state, pane, TerminalsAreMixed(state));
+  std::string prefix;
+  AppendTerminalLabelPrefix(prefix, state, pane, TerminalsAreMixed(state));
+  return prefix;
 }
 
 std::string TerminalTitleLabel(const ProjectWorkspaceState& state, const TerminalTabState& tab,
@@ -580,7 +589,7 @@ std::uint64_t TabStripService::ComputeBottomPanelTabsFingerprint(
     }
     hash = HashMix(hash, std::uint64_t{1});
     const TerminalPaneState* pane = terminal_tab->active();
-    hash = HashMix(hash, std::string_view{terminal_tab->Title()});
+    hash = terminal_tab->VisitTitle([hash](std::string_view title) { return HashMix(hash, title); });
     hash = HashMix(hash, pane != nullptr ? static_cast<std::uint64_t>(pane->session.failed_exit_code())
                                          : std::uint64_t{0});
     hash = HashMix(hash, pane != nullptr ? std::string_view{pane->label_prefix} : std::string_view{});
@@ -621,8 +630,23 @@ const std::vector<BottomPanelTabModel>& TabStripService::BuildBottomPanelTabs(
     return bottom_panel_tabs_cache_.tabs;
   }
 
-  std::vector<BottomPanelTabModel> tabs;
-  tabs.reserve(state.terminal_tabs.size() + state.panel.output.open_channel_ids.size() + 1);
+  std::vector<BottomPanelTabModel>& tabs = bottom_panel_tabs_cache_.tabs;
+  std::size_t count = 0;
+  const auto next_tab = [&tabs, &count](BottomPanelTabKind kind) -> BottomPanelTabModel& {
+    if (count == tabs.size()) {
+      tabs.emplace_back();
+    }
+    BottomPanelTabModel& tab = tabs[count++];
+    tab.kind = kind;
+    tab.terminal_index = 0;
+    tab.output_channel_id.clear();
+    tab.surface_owner.clear();
+    tab.surface_id.clear();
+    tab.attention = false;
+    tab.failed_exit_code = 0;
+    tab.detached = false;
+    return tab;
+  };
   const bool mixed = TerminalsAreMixed(state);
 
   for (std::size_t i = 0; i < state.terminal_tabs.size(); ++i) {
@@ -632,45 +656,32 @@ const std::vector<BottomPanelTabModel>& TabStripService::BuildBottomPanelTabs(
       continue;
     }
 
-    std::string label = TerminalTabLabel(state, *terminal_tab, *pane, mixed);
-    const bool detached = pane->session.host_status().detached;
-    tabs.push_back(BottomPanelTabModel{
-        .kind = BottomPanelTabKind::Terminal,
-        .terminal_index = i,
-        .output_channel_id = {},
-        .label = label,
-        .tooltip_label = label,
-        .attention = TerminalTabMarksAttention(*terminal_tab),
-        .failed_exit_code = pane->session.failed_exit_code(),
-        .detached = detached,
-    });
+    BottomPanelTabModel& tab = next_tab(BottomPanelTabKind::Terminal);
+    tab.terminal_index = i;
+    AssignTerminalTabLabel(tab.label, state, *terminal_tab, *pane, mixed);
+    tab.tooltip_label.assign(tab.label);
+    tab.attention = TerminalTabMarksAttention(*terminal_tab);
+    tab.failed_exit_code = pane->session.failed_exit_code();
+    tab.detached = pane->session.host_status().detached;
   }
 
-  std::vector<std::string> output_channel_ids = state.panel.output.open_channel_ids;
-  if (state.panel.content == PanelContentKind::Output && !state.panel.output.channel_id.empty() &&
-      std::find(output_channel_ids.begin(), output_channel_ids.end(), state.panel.output.channel_id) ==
-          output_channel_ids.end()) {
-    output_channel_ids.push_back(state.panel.output.channel_id);
-  }
-
-  for (const std::string& channel_id : output_channel_ids) {
+  const auto add_output_tab = [&](const std::string& channel_id) {
     if (channel_id.empty()) {
-      continue;
+      return;
     }
-    std::string label = channel_id;
-    for (const auto& channel : channels) {
-      if (channel.id == channel_id) {
-        label = channel.label.empty() ? channel.id : channel.label;
-        break;
-      }
-    }
-    tabs.push_back(BottomPanelTabModel{
-        .kind = BottomPanelTabKind::Output,
-        .terminal_index = 0,
-        .output_channel_id = channel_id,
-        .label = label,
-        .tooltip_label = label,
-    });
+    BottomPanelTabModel& tab = next_tab(BottomPanelTabKind::Output);
+    tab.output_channel_id.assign(channel_id);
+    const auto channel = std::ranges::find(channels, channel_id, &WorkspaceOutputChannels::ChannelInfo::id);
+    tab.label.assign(channel == channels.end() || channel->label.empty() ? channel_id : channel->label);
+    tab.tooltip_label.assign(tab.label);
+  };
+  const std::vector<std::string>& open_channel_ids = state.panel.output.open_channel_ids;
+  for (const std::string& channel_id : open_channel_ids) {
+    add_output_tab(channel_id);
+  }
+  if (state.panel.content == PanelContentKind::Output &&
+      std::ranges::find(open_channel_ids, state.panel.output.channel_id) == open_channel_ids.end()) {
+    add_output_tab(state.panel.output.channel_id);
   }
 
   if (const auto* pres = state.plugin_presentation_if_present()) {
@@ -678,21 +689,16 @@ const std::vector<BottomPanelTabModel>& TabStripService::BuildBottomPanelTabs(
       if (ref.content == nullptr || ref.content->preview != editor::SurfacePreviewSlot::Bottom) {
         continue;
       }
-      std::string label = ref.content->title.empty() ? ref.surface_id : ref.content->title;
-      tabs.push_back(BottomPanelTabModel{
-          .kind = BottomPanelTabKind::PluginSurface,
-          .terminal_index = 0,
-          .output_channel_id = {},
-          .surface_owner = ref.owner,
-          .surface_id = ref.surface_id,
-          .label = label,
-          .tooltip_label = label,
-      });
+      BottomPanelTabModel& tab = next_tab(BottomPanelTabKind::PluginSurface);
+      tab.surface_owner.assign(ref.owner);
+      tab.surface_id.assign(ref.surface_id);
+      tab.label.assign(ref.content->title.empty() ? ref.surface_id : ref.content->title);
+      tab.tooltip_label.assign(tab.label);
     }
   }
+  tabs.resize(count);
 
   bottom_panel_tabs_cache_.fingerprint = fingerprint;
-  bottom_panel_tabs_cache_.tabs = std::move(tabs);
   bottom_panel_tabs_cache_.valid = true;
   visible_bottom_panel_tabs_cache_.valid = false;
   return bottom_panel_tabs_cache_.tabs;
@@ -722,24 +728,23 @@ const std::vector<VisibleStripTab>& TabStripService::ComputeVisibleBottomPanelTa
     return cache.tabs;
   }
 
-  std::vector<float> widths;
-  std::vector<std::string> display_titles;
-  std::vector<std::string> tooltip_labels;
-  std::vector<std::size_t> model_indices;
-  widths.reserve(tabs.size());
-  display_titles.reserve(tabs.size());
-  tooltip_labels.reserve(tabs.size());
-  model_indices.reserve(tabs.size());
+  std::vector<float>& widths = cache.widths;
+  std::vector<std::string>& display_titles = cache.display_titles;
+  std::vector<std::string>& tooltip_labels = cache.tooltip_labels;
+  std::vector<std::size_t>& model_indices = cache.model_indices;
+  widths.resize(tabs.size());
+  display_titles.resize(tabs.size());
+  tooltip_labels.resize(tabs.size());
+  model_indices.resize(tabs.size());
   std::size_t active_model_index = std::numeric_limits<std::size_t>::max();
   const std::size_t first_output = OutputGroupStart(tabs);
   for (std::size_t i = 0; i < tabs.size(); ++i) {
-    model_indices.push_back(i);
-    display_titles.push_back(tabs[i].label);
-    tooltip_labels.push_back(tabs[i].tooltip_label);
+    model_indices[i] = i;
+    display_titles[i].assign(tabs[i].label);
+    tooltip_labels[i].assign(tabs[i].tooltip_label);
     const bool output = tabs[i].kind == BottomPanelTabKind::Output;
-    widths.push_back(
-        TerminalTabWidth(measure_width, display_titles.back(), tabs[i].attention, tabs[i].failed_exit_code) +
-        (output ? kStripTabLeadingGlyphAdvance : 0.0f) + (i == first_output ? kStripGroupDividerCell : 0.0f));
+    widths[i] = TerminalTabWidth(measure_width, display_titles[i], tabs[i].attention, tabs[i].failed_exit_code) +
+                (output ? kStripTabLeadingGlyphAdvance : 0.0f) + (i == first_output ? kStripGroupDividerCell : 0.0f);
 
     if (state.panel.content == PanelContentKind::Terminal &&
         tabs[i].kind == BottomPanelTabKind::Terminal &&
@@ -851,7 +856,7 @@ bool TabStripService::BottomPanelTabIsTerminal(
     const ProjectWorkspaceState& state,
     std::size_t model_index,
     std::span<const WorkspaceOutputChannels::ChannelInfo> channels) const {
-  const std::vector<BottomPanelTabModel> tabs = BuildBottomPanelTabs(state, channels);
+  const std::vector<BottomPanelTabModel>& tabs = BuildBottomPanelTabs(state, channels);
   return model_index < tabs.size() && tabs[model_index].kind == BottomPanelTabKind::Terminal;
 }
 

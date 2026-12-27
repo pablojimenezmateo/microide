@@ -7,25 +7,21 @@
 
 namespace microide::terminal {
 
-std::string SanitizeOscTitle(std::string_view text) {
-  std::string sanitized;
-  sanitized.reserve(std::min<std::size_t>(text.size(), 256));
+void AssignSanitizedOscTitle(std::string& title, std::string_view text) {
+  constexpr std::size_t kMaxOscTitleBytes = 256;
+  title.clear();
   for (unsigned char character : text) {
     if (character < 0x20 || character == 0x7f) {
       continue;
     }
-    sanitized.push_back(static_cast<char>(character));
-    if (sanitized.size() >= 256) {
+    title.push_back(static_cast<char>(character));
+    if (title.size() >= kMaxOscTitleBytes) {
       break;
     }
   }
-
-  const std::size_t first = sanitized.find_first_not_of(' ');
-  if (first == std::string::npos) {
-    return {};
-  }
-  const std::size_t last = sanitized.find_last_not_of(' ');
-  return sanitized.substr(first, last - first + 1);
+  const std::size_t last = title.find_last_not_of(' ');
+  title.erase(last == std::string::npos ? 0 : last + 1);
+  title.erase(0, title.find_first_not_of(' '));
 }
 
 std::optional<std::string> DecodeOsc52ClipboardPayload(std::string_view osc_body) {

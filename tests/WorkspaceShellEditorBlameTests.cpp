@@ -4,6 +4,7 @@
 #include "support/RetainedRedraw.h"
 #include "support/SoftwareCanvas.h"
 #include "util/JsonValue.h"
+#include "util/PerformanceCounters.h"
 #include "workspace/shell/WorkspaceShellTestAccess.h"
 
 #include <algorithm>
@@ -102,6 +103,65 @@ void TestWorkspaceShellEditorBlameIsFixedForAPreparedFrame() {
   SDL_DestroySurface(first);
   Expect(diff.identical(), "two renders of one prepared frame should paint the same blame; " +
                                DescribePixelDiff(diff));
+}
+
+void TestWorkspaceShellEditorBlameOverlayIsRebuiltOnlyWhenItsInputsMove() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  EnsureDummySdlVideoInitialized();
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "repo";
+  const std::filesystem::path source = root / "src" / "main.cpp";
+  WriteFile(source, "int alpha() {\n  return 1;\n}\nint beta() {\n  return 2;\n}\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "Add editor blame fixture", "editor blame fixture");
+
+  static constexpr int kWidth = 1280;
+  static constexpr int kHeight = 720;
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::OpenFile(shell, source);
+  WorkspaceShellTestAccess::SetWindowSize(shell, kWidth, kHeight);
+  WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(2, 0);
+  Expect(WaitForActiveEditorBlameOverlay(shell, 1).has_value(), "the blame should load");
+
+  SoftwareCanvas canvas(kWidth, kHeight);
+  const auto shown_line = [&]() -> std::optional<std::size_t> {
+    const auto& overlay = WorkspaceShellTestAccess::VisibleBlameOverlay(shell);
+    return overlay.has_value() && overlay->lines.size() == 1 ? std::make_optional(overlay->lines[0].line_index)
+                                                             : std::nullopt;
+  };
+  const auto snapshots_over_frames = [&](int frames) {
+    const std::uint64_t before = util::ReadPerformanceCounter(util::PerfCounterId::GitBlameQueries);
+    for (int frame = 0; frame < frames; ++frame) {
+      shell.Render(canvas.renderer(), kWidth, kHeight);
+    }
+    return util::ReadPerformanceCounter(util::PerfCounterId::GitBlameQueries) - before;
+  };
+  shell.Render(canvas.renderer(), kWidth, kHeight);
+  Expect(shown_line() == std::optional<std::size_t>(2), "the first frame should show the caret line's blame");
+
+  const std::uint64_t settled = snapshots_over_frames(8);
+  Expect(settled == 0, "frames that move none of the overlay's inputs should not read the blame again, read " +
+                           std::to_string(settled) + " times");
+  Expect(shown_line() == std::optional<std::size_t>(2), "the settled frames should keep the blame line");
+
+  WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(4, 0);
+  const std::uint64_t after_caret_move = snapshots_over_frames(3);
+  Expect(after_caret_move == 1, "a caret move should rebuild the overlay once, read " +
+                                    std::to_string(after_caret_move) + " times");
+  Expect(shown_line() == std::optional<std::size_t>(4), "the blame should follow the caret");
+
+  WorkspaceShellTestAccess::SetWindowSize(shell, kWidth - 200, kHeight);
+  SoftwareCanvas narrow(kWidth - 200, kHeight);
+  shell.Render(narrow.renderer(), kWidth - 200, kHeight);
+  const auto fresh = WorkspaceShellTestAccess::ActiveEditorBlameOverlay(shell);
+  const auto& resized = WorkspaceShellTestAccess::VisibleBlameOverlay(shell);
+  Expect(fresh.has_value() && resized.has_value() && fresh->lines.size() == 1 && resized->lines.size() == 1 &&
+             resized->lines[0].text == fresh->lines[0].text && resized->lines[0].rect.x == fresh->lines[0].rect.x &&
+             resized->lines[0].rect.w == fresh->lines[0].rect.w,
+         "after a resize the shown overlay should be the one a fresh build gives");
 }
 
 void TestWorkspaceShellEditorBlameCardGoesWhenThePointerLeaves() {
@@ -710,6 +770,8 @@ void RegisterWorkspaceShellEditorBlameTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellEditorBlameCardGoesWhenItsLineIsEdited);
   AddTest(tests, "WorkspaceShell/EveryRenderOfAFramePaintsThePreparedHoverCard",
           TestWorkspaceShellEveryRenderOfAFramePaintsThePreparedHoverCard);
+  AddTest(tests, "WorkspaceShell/EditorBlameOverlayIsRebuiltOnlyWhenItsInputsMove",
+          TestWorkspaceShellEditorBlameOverlayIsRebuiltOnlyWhenItsInputsMove);
   AddTest(tests, "WorkspaceShell/EditorBlameIsFixedForAPreparedFrame",
           TestWorkspaceShellEditorBlameIsFixedForAPreparedFrame);
   AddTest(tests, "WorkspaceShell/EditorBlameLoadsForCleanTrackedFile",

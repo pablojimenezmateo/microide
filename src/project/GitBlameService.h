@@ -69,6 +69,7 @@ class GitBlameService {
   void SetWakeChannel(util::WakeChannel channel);
   void Request(const GitBlameRequest& request);
   GitBlameSnapshot Snapshot(const GitBlameRequest& request) const;
+  std::uint64_t PublishedRevision() const;
   bool ApplyReadyResults();
   void InvalidatePath(const std::filesystem::path& root,
                       const std::filesystem::path& absolute_path);

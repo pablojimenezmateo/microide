@@ -356,7 +356,7 @@
   void RefreshPluginSurfacesForReactivation();
   bool ReloadPluginsIfPluginAssetsChanged(bool force_check);
   bool ReloadProjectIfFilesChanged();
-  void ApplyProjectChangeBatch(const project::ProjectChangeBatch& batch);
+  bool ApplyProjectChangeBatch(const project::ProjectChangeBatch& batch);
   void RefreshProjectFileViews();
   void ApplyExternalFileChange(const std::filesystem::path& normalized_path,
                                std::set<std::filesystem::path>& dirty_external_paths,

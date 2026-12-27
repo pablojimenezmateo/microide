@@ -17,10 +17,12 @@ constexpr std::size_t kCaretBlameRadius = 0;
 constexpr std::size_t kInlineBlameGapColumns = 8;
 constexpr std::size_t kMinimumCodeColumnsWithBlame = 24;
 
-void AssignPathIfChanged(std::filesystem::path& target, const std::filesystem::path& source) {
-  if (target != source) {
-    target = source;
+bool AssignPathIfChanged(std::filesystem::path& target, const std::filesystem::path& source) {
+  if (target == source) {
+    return false;
   }
+  target = source;
+  return true;
 }
 
 std::string FormatBlameDate(std::int64_t author_time) {
@@ -62,22 +64,27 @@ bool BlameableBuffer(const std::filesystem::path& project_root,
          project::internal::AbsoluteToRelativePathRef(project_root, viewport.path()).has_value();
 }
 
-void FillBlameRequest(project::GitBlameRequest& request,
+bool FillBlameRequest(project::GitBlameRequest& request,
                       const platform::ProcessLauncher* launcher,
                       const std::filesystem::path& project_root,
                       const editor::TextViewport& viewport,
                       std::size_t visible_start_line,
                       std::size_t visible_line_count,
                       CaretLines caret) {
-  request.launcher = launcher;
-  AssignPathIfChanged(request.root, project_root);
-  AssignPathIfChanged(request.absolute_path, viewport.path());
+  const bool launcher_changed = std::exchange(request.launcher, launcher) != launcher;
+  const bool root_changed = AssignPathIfChanged(request.root, project_root);
+  const bool path_changed = AssignPathIfChanged(request.absolute_path, viewport.path());
   request.visible_start_line = visible_start_line;
   request.visible_line_count = visible_line_count;
   request.total_line_count = viewport.line_count();
   request.dirty = viewport.dirty();
   request.result_start_line = caret.start;
   request.result_line_count = caret.end - caret.start + 1;
+  return launcher_changed || root_changed || path_changed;
+}
+
+std::uint64_t MixAnchor(std::uint64_t seed, std::uint64_t value) {
+  return (seed ^ value) * 1099511628211ull;
 }
 
 void AppendBlameLine(editor::EditorBlameOverlay& overlay,
@@ -130,7 +137,7 @@ bool EditorBlameOverlayService::FitsPane(render::TextRenderer& text_renderer,
   return metrics.visible_columns >= kMinimumCodeColumnsWithBlame;
 }
 
-std::optional<editor::EditorBlameOverlay> EditorBlameOverlayService::BuildEditorOverlay(
+std::optional<EditorBlameOverlayService::EditorPlacement> EditorBlameOverlayService::PlaceEditorRequest(
     const std::filesystem::path& project_root,
     render::TextRenderer& text_renderer,
     project::GitBlameService& git_blame_service,
@@ -149,24 +156,55 @@ std::optional<editor::EditorBlameOverlay> EditorBlameOverlayService::BuildEditor
   viewport.SetViewportSize(metrics.visible_rows, metrics.visible_columns);
   const std::size_t visible_start_line = viewport.VisualRowLineIndex(viewport.scroll_line());
   const CaretLines caret = CaretBlameLines(viewport);
-  FillBlameRequest(editor_request_, ProjectLauncher(), project_root, viewport, visible_start_line,
-                   metrics.visible_rows, caret);
-
+  const bool file_changed = FillBlameRequest(editor_request_, ProjectLauncher(), project_root, viewport,
+                                             visible_start_line, metrics.visible_rows, caret);
   git_blame_service.Request(editor_request_);
+
+  std::uint64_t anchors = 14695981039346656037ull;
+  for (std::size_t line = caret.start; line <= caret.end; ++line) {
+    anchors = MixAnchor(anchors, viewport.VisualRowForLine(line));
+    anchors = MixAnchor(anchors, viewport.VisibleLineLayoutRef(line).visual_columns);
+  }
+  return EditorPlacement{
+      .metrics = metrics,
+      .file_changed = file_changed,
+      .key = EditorOverlayKey{.viewport = &viewport,
+                              .published_revision = git_blame_service.PublishedRevision(),
+                              .font_generation = text_renderer.MetricsGeneration(),
+                              .char_width = std::max(1.0f, text_renderer.CharWidth()),
+                              .right_limit = rect.x + rect.w - 12.0f,
+                              .text_x = metrics.text_x,
+                              .first_line_y = metrics.first_line_y,
+                              .line_height = metrics.line_height,
+                              .visible_rows = metrics.visible_rows,
+                              .visible_start_line = visible_start_line,
+                              .scroll_line = viewport.scroll_line(),
+                              .total_line_count = viewport.line_count(),
+                              .caret_start = caret.start,
+                              .caret_end = caret.end,
+                              .anchors = anchors},
+  };
+}
+
+std::optional<editor::EditorBlameOverlay> EditorBlameOverlayService::OverlayAtPlacement(
+    const EditorPlacement& placement,
+    render::TextRenderer& text_renderer,
+    const project::GitBlameService& git_blame_service,
+    const editor::TextViewport& viewport) const {
   const project::GitBlameSnapshot snapshot = git_blame_service.Snapshot(editor_request_);
   if (!snapshot.eligible && !snapshot.loading) {
     return std::nullopt;
   }
 
-  const float char_width = std::max(1.0f, text_renderer.CharWidth());
-  const float inline_gap = static_cast<float>(kInlineBlameGapColumns) * char_width;
-  const float right_limit = rect.x + rect.w - 12.0f;
+  const EditorOverlayKey& key = placement.key;
+  const editor::EditorViewMetrics& metrics = placement.metrics;
+  const float inline_gap = static_cast<float>(kInlineBlameGapColumns) * key.char_width;
 
   editor::EditorBlameOverlay overlay;
   overlay.visible = true;
   overlay.lines.reserve(snapshot.lines.size());
   for (const auto& line : snapshot.lines) {
-    if (line.line < caret.start || line.line > caret.end || line.line < visible_start_line) {
+    if (line.line < key.caret_start || line.line > key.caret_end || line.line < key.visible_start_line) {
       continue;
     }
     const std::size_t visual_row = viewport.VisualRowForLine(line.line);
@@ -177,12 +215,28 @@ std::optional<editor::EditorBlameOverlay> EditorBlameOverlayService::BuildEditor
     if (row >= metrics.visible_rows) {
       continue;
     }
-    const editor::LayoutLine layout = viewport.VisibleLineLayout(line.line);
+    const std::size_t visual_columns = viewport.VisibleLineLayoutRef(line.line).visual_columns;
     const float y = metrics.first_line_y + static_cast<float>(row) * metrics.line_height;
-    const float x = metrics.text_x + static_cast<float>(layout.visual_columns) * char_width + inline_gap;
-    AppendBlameLine(overlay, text_renderer, line, x, y, metrics.line_height, right_limit);
+    const float x = metrics.text_x + static_cast<float>(visual_columns) * key.char_width + inline_gap;
+    AppendBlameLine(overlay, text_renderer, line, x, y, metrics.line_height, key.right_limit);
   }
   return overlay;
+}
+
+std::optional<editor::EditorBlameOverlay> EditorBlameOverlayService::BuildEditorOverlay(
+    const std::filesystem::path& project_root,
+    render::TextRenderer& text_renderer,
+    project::GitBlameService& git_blame_service,
+    editor::TextViewport& viewport,
+    const SDL_FRect& rect,
+    float minimum_pane_width,
+    std::size_t sticky_scroll_rows,
+    bool show_line_numbers) const {
+  const std::optional<EditorPlacement> placement =
+      PlaceEditorRequest(project_root, text_renderer, git_blame_service, viewport, rect, minimum_pane_width,
+                         sticky_scroll_rows, show_line_numbers);
+  return placement.has_value() ? OverlayAtPlacement(*placement, text_renderer, git_blame_service, viewport)
+                               : std::nullopt;
 }
 
 std::optional<editor::EditorBlameOverlay> EditorBlameOverlayService::BuildCompareOverlay(
@@ -253,18 +307,31 @@ const std::optional<editor::EditorBlameOverlay>& EditorBlameOverlayService::Edit
                           &viewport == frame_overlay_viewport_ && rect.x == frame_overlay_rect_.x &&
                           rect.y == frame_overlay_rect_.y && rect.w == frame_overlay_rect_.w &&
                           rect.h == frame_overlay_rect_.h;
-  if (!same_frame) {
-    frame_overlay_ = BuildEditorOverlay(project_root, text_renderer, git_blame_service, viewport, rect,
-                                        minimum_pane_width, sticky_scroll_rows, show_line_numbers);
-    frame_overlay_frame_id_ = frame_id;
-    frame_overlay_viewport_ = &viewport;
-    frame_overlay_rect_ = rect;
+  if (same_frame) {
+    return frame_overlay_;
   }
+  frame_overlay_frame_id_ = frame_id;
+  frame_overlay_viewport_ = &viewport;
+  frame_overlay_rect_ = rect;
+  const std::optional<EditorPlacement> placement =
+      PlaceEditorRequest(project_root, text_renderer, git_blame_service, viewport, rect, minimum_pane_width,
+                         sticky_scroll_rows, show_line_numbers);
+  if (!placement.has_value()) {
+    frame_overlay_.reset();
+    return frame_overlay_;
+  }
+  const bool shows_lines = frame_overlay_.has_value() && !frame_overlay_->lines.empty();
+  if (shows_lines && !placement->file_changed && placement->key == frame_overlay_key_) {
+    return frame_overlay_;
+  }
+  frame_overlay_ = OverlayAtPlacement(*placement, text_renderer, git_blame_service, viewport);
+  frame_overlay_key_ = placement->key;
   return frame_overlay_;
 }
 
 void EditorBlameOverlayService::SetVisibleOverlay(std::optional<editor::EditorBlameOverlay> overlay) {
-  visible_overlay_ = std::move(overlay);
+  owned_overlay_ = std::move(overlay);
+  shows_frame_overlay_ = false;
   visible_source_.reset();
 }
 
@@ -277,9 +344,19 @@ EditorBlameOverlayService::OverlaySource EditorBlameOverlayService::SourceOf(
                        .content_revision = viewport.content_revision()};
 }
 
-void EditorBlameOverlayService::SetVisibleOverlay(std::optional<editor::EditorBlameOverlay> overlay,
-                                                  const editor::TextViewport& source) {
-  visible_overlay_ = std::move(overlay);
+void EditorBlameOverlayService::ShowFrameOverlay() {
+  owned_overlay_.reset();
+  shows_frame_overlay_ = true;
+  visible_source_.reset();
+}
+
+void EditorBlameOverlayService::ShowFrameOverlay(const editor::TextViewport& source) {
+  ShowFrameOverlay();
+  visible_source_ = SourceOf(source);
+}
+
+void EditorBlameOverlayService::ShowNoOverlay(const editor::TextViewport& source) {
+  ClearVisibleOverlay();
   visible_source_ = SourceOf(source);
 }
 
@@ -288,40 +365,42 @@ void EditorBlameOverlayService::ForgetVisibleOverlayIfStale(const editor::TextVi
     return;
   }
   if (active == nullptr || !(SourceOf(*active) == *visible_source_)) {
-    visible_overlay_.reset();
-    visible_source_.reset();
+    ClearVisibleOverlay();
   }
 }
 
 void EditorBlameOverlayService::ClearVisibleOverlay() {
-  visible_overlay_.reset();
+  owned_overlay_.reset();
+  shows_frame_overlay_ = false;
   visible_source_.reset();
 }
 
 const editor::EditorBlameLine* EditorBlameOverlayService::VisibleLine(std::size_t line_index) const {
-  if (!visible_overlay_.has_value() || !visible_overlay_->visible) {
+  const std::optional<editor::EditorBlameOverlay>& overlay = VisibleOverlay();
+  if (!overlay.has_value() || !overlay->visible) {
     return nullptr;
   }
 
-  const auto it = std::find_if(visible_overlay_->lines.begin(),
-                               visible_overlay_->lines.end(),
+  const auto it = std::find_if(overlay->lines.begin(),
+                               overlay->lines.end(),
                                [&](const editor::EditorBlameLine& line) {
                                  return line.line_index == line_index;
                                });
-  return it == visible_overlay_->lines.end() ? nullptr : &*it;
+  return it == overlay->lines.end() ? nullptr : &*it;
 }
 
 const editor::EditorBlameLine* EditorBlameOverlayService::LineAtPosition(float x, float y) const {
-  if (!visible_overlay_.has_value() || !visible_overlay_->visible) {
+  const std::optional<editor::EditorBlameOverlay>& overlay = VisibleOverlay();
+  if (!overlay.has_value() || !overlay->visible) {
     return nullptr;
   }
 
-  const auto it = std::find_if(visible_overlay_->lines.begin(),
-                               visible_overlay_->lines.end(),
+  const auto it = std::find_if(overlay->lines.begin(),
+                               overlay->lines.end(),
                                [&](const editor::EditorBlameLine& line) {
                                  return Contains(line.rect, x, y);
                                });
-  return it == visible_overlay_->lines.end() ? nullptr : &*it;
+  return it == overlay->lines.end() ? nullptr : &*it;
 }
 
 }
