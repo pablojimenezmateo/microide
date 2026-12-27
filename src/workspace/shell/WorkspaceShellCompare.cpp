@@ -154,6 +154,7 @@ std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildCompareTabEntry(
   rebuilt->compare->right_ref = compare_tab.right_ref;
   rebuilt->compare->left_path = left_source_path;
   rebuilt->compare->right_path = right_source_path;
+  rebuilt->compare->divider_fraction = compare_tab.divider_fraction;
   rebuilt->compare->scroll_row = compare_tab.scroll_row;
   rebuilt->compare->horizontal_scroll = compare_tab.horizontal_scroll;
   rebuilt->compare->build_options.ignore_whitespace = compare_tab.build_options.ignore_whitespace;
