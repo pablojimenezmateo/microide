@@ -2,6 +2,7 @@
 
 #include "util/RegexUtil.h"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -149,6 +150,55 @@ void TestRegexUtilFindNextRegexMatchInLine() {
          "the anchored-alternative recovery should surface the non-empty `foo` match");
 }
 
+std::vector<std::pair<std::size_t, std::size_t>> FindAll(const microide::util::CompiledRegex& regex,
+                                                         std::string_view text) {
+  std::vector<std::pair<std::size_t, std::size_t>> found;
+  auto match_data = regex.CreateMatchData();
+  std::size_t from = 0, start = 0, end = 0;
+  while (microide::util::FindNextRegexMatchInLine(regex, text, &from, &match_data, &start, &end)) {
+    found.emplace_back(start, end);
+  }
+  return found;
+}
+
+microide::util::CompiledRegex SearchRegex(std::string_view pattern) {
+  return {pattern, microide::util::SearchRegexCompileOptions(pattern, true), {},
+          microide::util::AsciiTwin::Build};
+}
+
+void TestAnEmptyMatchHidesNoMatchAfterIt() {
+#ifndef PCRE2_MATCH_INVALID_UTF
+  return;
+#endif
+  const std::string text = "foo\xFF a\xFF" "a";
+  Expect(FindAll(SearchRegex("a|"), text) == std::vector<std::pair<std::size_t, std::size_t>>{{5, 6}, {7, 8}},
+         "each `a` is found, beside a byte that is no character too");
+}
+
+void TestReplacingEmptyMatchesReplacesEachPlaceOnce() {
+  const auto replaced = [](std::string_view pattern, std::string_view text, std::string_view replacement) {
+    std::string out;
+    const int count = SearchRegex(pattern).SubstituteInto(text, replacement, out);
+    return std::to_string(count) + ":" + out;
+  };
+  Expect(replaced("x*", "axb", "-") == "4:-a--b-", "before a, x, after x, after b: " + replaced("x*", "axb", "-"));
+  Expect(replaced("x*", "\u00e9x", "-") == "3:-\u00e9--", "a character of two bytes is not cut");
+  Expect(replaced("(?m)^", "a\n\nb", "> ") == "3:> a\n> \n> b", "the start of every line");
+}
+
+void TestAPatternThatMatchesNothingWalksALargeFileOnce() {
+  std::string text = "\U0001F600";
+  while (text.size() < 1'000'000) {
+    text += "plain words here\n";
+  }
+  const microide::util::CompiledRegex regex = SearchRegex("x*");
+  const CpuTimingWindow timing;
+  Expect(FindAll(regex, text).empty(), "fixture: no x in the text");
+  std::string out;
+  Expect(regex.SubstituteInto(text, "", out) > 900'000 && out == text, "fixture: an empty match at every character");
+  Expect(timing.Within(timing.Elapsed(), std::chrono::seconds(20)), "no empty match reads the rest of the file again");
+}
+
 void TestRegexUtilSearchMatchesWholeCharacters() {
   using microide::util::AsciiTwin;
   using microide::util::CompiledRegex;
@@ -292,6 +342,11 @@ void TestRegexUtilEmptyMatchAdvanceStepsWholeCharacters() {
 void RegisterRegexUtilTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RegexUtil/EmptyMatchAdvanceStepsWholeCharacters",
           TestRegexUtilEmptyMatchAdvanceStepsWholeCharacters);
+  AddTest(tests, "RegexUtil/AnEmptyMatchHidesNoMatchAfterIt", TestAnEmptyMatchHidesNoMatchAfterIt);
+  AddTest(tests, "RegexUtil/ReplacingEmptyMatchesReplacesEachPlaceOnce",
+          TestReplacingEmptyMatchesReplacesEachPlaceOnce);
+  AddTest(tests, "RegexUtil/APatternThatMatchesNothingWalksALargeFileOnce",
+          TestAPatternThatMatchesNothingWalksALargeFileOnce);
   AddTest(tests, "RegexUtil/SubstituteIntoCaptureGroups",
           TestRegexUtilSubstituteIntoCaptureGroups);
   AddTest(tests, "RegexUtil/SubstituteIntoCaselessAndEscapes",

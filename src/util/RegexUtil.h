@@ -207,60 +207,76 @@ class CompiledRegex {
     return true;
   }
 
+  struct Walk {
+    std::size_t from = 0;
+    std::uint32_t options = 0;
+    RegexMatchRange found;
+  };
+
+  int MatchNext(std::string_view text, RegexMatchData& match_data, Walk& walk,
+                RegexSubject subject = RegexSubject::Unknown) const {
+    const int rc = Match(text, walk.from, match_data, walk.options, subject);
+    if (rc < 0) {
+      return rc;
+    }
+    if (!CaptureRange(match_data, text.size(), &walk.found)) {
+      return PCRE2_ERROR_BADOFFSET;
+    }
+    walk.from = walk.found.end;
+    walk.options = walk.found.start == walk.found.end ? PCRE2_NOTEMPTY_ATSTART : 0u;
+    return rc;
+  }
+
   enum class SubstituteVerdict { Replace, Keep, Stop };
   using SubstituteFilter = std::function<SubstituteVerdict(std::size_t match_start, std::size_t match_end)>;
 
-  int SubstituteInto(std::string_view subject,
+  int SubstituteInto(std::string_view text,
                      std::string_view replacement,
                      std::string& out,
                      std::size_t search_from = 0,
                      const SubstituteFilter& filter = nullptr) const {
-    if (!valid() || search_from > subject.size()) {
+    if (!valid() || search_from > text.size()) {
       return PCRE2_ERROR_BADOPTION;
     }
-    std::shared_ptr<pcre2_match_context> context = match_context_;
-    if (filter) {
-      context.reset(pcre2_match_context_copy(match_context_.get()), pcre2_match_context_free);
-      if (context == nullptr) {
-        return PCRE2_ERROR_NOMEMORY;
-      }
-      pcre2_set_substitute_callout(
-          context.get(),
-          [](pcre2_substitute_callout_block* block, void* data) {
-            switch ((*static_cast<const SubstituteFilter*>(data))(block->ovector[0], block->ovector[1])) {
-              case SubstituteVerdict::Replace:
-                return 0;
-              case SubstituteVerdict::Keep:
-                return 1;
-              case SubstituteVerdict::Stop:
-                break;
-            }
-            return -1;
-          },
-          const_cast<SubstituteFilter*>(&filter));
-    }
-    thread_local std::vector<PCRE2_UCHAR> buffer(256);
-    const uint32_t options = PCRE2_SUBSTITUTE_GLOBAL | PCRE2_SUBSTITUTE_EXTENDED |
-                             PCRE2_SUBSTITUTE_OVERFLOW_LENGTH;
-    pcre2_code* code =
-        ascii_code_ != nullptr && IsAllAscii(subject) ? ascii_code_.get() : code_.get();
+    RegexMatchData match_data = CreateMatchData();
+    const RegexSubject subject = IsAllAscii(text) ? RegexSubject::Ascii : RegexSubject::Unknown;
+    const std::size_t out_begin = out.size();
+    const auto fail = [&](int rc) {
+      out.resize(out_begin);
+      return rc;
+    };
+    Walk walk{.from = search_from};
+    std::size_t copied_to = 0;
+    int replaced = 0;
     for (;;) {
-      PCRE2_SIZE out_length = buffer.size();
-      const int rc = pcre2_substitute(
-          code, reinterpret_cast<PCRE2_SPTR>(subject.data()), subject.size(),
-          search_from, options, nullptr, context.get(),
-          reinterpret_cast<PCRE2_SPTR>(replacement.data()), replacement.size(), buffer.data(),
-          &out_length);
-      if (rc == PCRE2_ERROR_NOMEMORY) {
-        buffer.resize(std::max<std::size_t>(out_length, buffer.size() * 2));
-        continue;
+      const Walk asked = walk;
+      const int rc = MatchNext(text, match_data, walk, subject);
+      if (rc == PCRE2_ERROR_NOMATCH) {
+        break;
       }
       if (rc < 0) {
-        return rc;
+        return fail(rc);
       }
-      out.append(reinterpret_cast<const char*>(buffer.data()), out_length);
-      return rc;
+      const SubstituteVerdict verdict =
+          filter ? filter(walk.found.start, walk.found.end) : SubstituteVerdict::Replace;
+      if (verdict == SubstituteVerdict::Stop) {
+        break;
+      }
+      if (verdict == SubstituteVerdict::Keep) {
+        continue;
+      }
+      if (walk.found.start < copied_to) {
+        return fail(PCRE2_ERROR_BADSUBSPATTERN);
+      }
+      out.append(text, copied_to, walk.found.start - copied_to);
+      if (const int expanded = AppendReplacement(text, asked, replacement, match_data, subject, out); expanded < 0) {
+        return fail(expanded);
+      }
+      copied_to = walk.found.end;
+      ++replaced;
     }
+    out.append(text, copied_to);
+    return replaced;
   }
 
   std::optional<std::string> ExpandMatchAt(std::string_view subject,
@@ -291,6 +307,30 @@ class CompiledRegex {
   }
 
  private:
+  int AppendReplacement(std::string_view text, const Walk& asked, std::string_view replacement,
+                        const RegexMatchData& match_data, RegexSubject subject, std::string& out) const {
+    const pcre2_code* code =
+        subject == RegexSubject::Ascii && ascii_code_ != nullptr ? ascii_code_.get() : code_.get();
+    const std::uint32_t options = asked.options | PCRE2_SUBSTITUTE_MATCHED | PCRE2_SUBSTITUTE_EXTENDED |
+                                  PCRE2_SUBSTITUTE_REPLACEMENT_ONLY | PCRE2_SUBSTITUTE_OVERFLOW_LENGTH;
+    thread_local std::vector<PCRE2_UCHAR> buffer(256);
+    for (;;) {
+      PCRE2_SIZE length = buffer.size();
+      const int rc = pcre2_substitute(code, reinterpret_cast<PCRE2_SPTR>(text.data()), text.size(), asked.from,
+                                      options, match_data.get(), match_context_.get(),
+                                      reinterpret_cast<PCRE2_SPTR>(replacement.data()), replacement.size(),
+                                      buffer.data(), &length);
+      if (rc == PCRE2_ERROR_NOMEMORY) {
+        buffer.resize(std::max<std::size_t>(length, buffer.size() * 2));
+        continue;
+      }
+      if (rc >= 0) {
+        out.append(reinterpret_cast<const char*>(buffer.data()), length);
+      }
+      return rc;
+    }
+  }
+
   bool utf_mode_ = false;
   bool jit_fast_path_ = false;
   bool ascii_jit_ = false;
@@ -317,49 +357,24 @@ inline bool FindNextRegexMatchInLine(const CompiledRegex& pattern,
   }
 
   std::size_t iterations = 0;
-  while (*search_from <= line.size()) {
+  CompiledRegex::Walk walk{.from = *search_from};
+  while (walk.from <= line.size()) {
     if (cancel != nullptr && (++iterations % kRegexMatchCancelPollInterval) == 0 &&
         cancel->load(std::memory_order_relaxed)) {
       return false;
     }
-    const int rc = pattern.Match(line, *search_from, *match_data, 0, subject);
-    if (rc == PCRE2_ERROR_NOMATCH) {
-      return false;
-    }
-    if (rc < 0) {
-      return false;
-    }
-
-    RegexMatchRange range;
-    if (!pattern.CaptureRange(*match_data, line.size(), &range)) {
-      return false;
-    }
-    if (range.start == range.end) {
-      const int anchored_rc =
-          pattern.Match(line, range.start, *match_data, PCRE2_NOTEMPTY_ATSTART | PCRE2_ANCHORED,
-                        subject);
-      RegexMatchRange anchored;
-      if (anchored_rc >= 0 && pattern.CaptureRange(*match_data, line.size(), &anchored) &&
-          anchored.start != anchored.end) {
-        *match_start = anchored.start;
-        *match_end = anchored.end;
-        *search_from = anchored.end;
-        return true;
-      }
-      if (range.end >= line.size()) {
+    if (const int rc = pattern.MatchNext(line, *match_data, walk, subject); rc < 0) {
+      if (rc == PCRE2_ERROR_NOMATCH) {
         *search_from = line.size() + 1;
-      } else if (pattern.utf_mode()) {
-        *search_from = NextUtf8Boundary(line, range.end);
-      } else {
-        *search_from = range.end + 1;
       }
-      continue;
+      return false;
     }
-
-    *match_start = range.start;
-    *match_end = range.end;
-    *search_from = range.end;
-    return true;
+    *search_from = walk.from;
+    if (walk.found.start != walk.found.end) {
+      *match_start = walk.found.start;
+      *match_end = walk.found.end;
+      return true;
+    }
   }
 
   return false;
