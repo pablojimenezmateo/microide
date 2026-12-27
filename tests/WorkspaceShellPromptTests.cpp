@@ -141,6 +141,33 @@ void TestWorkspaceShellARefusedTreePasteToastsOnce() {
   Expect(toasts == 1, "the refusal is shown once, not " + std::to_string(toasts) + " times");
 }
 
+void TestWorkspaceShellAFolderPastedOnItselfIsCopiedBesideIt() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  std::filesystem::create_directories(root / "dir" / "inner");
+  WriteFile(root / "dir" / "inner" / "a.txt", "a\n");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
+  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
+  WorkspaceShellTestAccess::ShowTreeSidebar(shell);
+  WorkspaceShellTestAccess::SetFocusSidebar(shell);
+  const auto press = [&](SDL_Keycode key) { return SendKeyDown(shell, key, SDL_KMOD_CTRL); };
+  const auto select = [&](const std::filesystem::path& path) {
+    WorkspaceShellTestAccess::RefreshProjectFiles(shell);
+    Expect(WorkspaceShellTestAccess::SelectTreePath(shell, path), path.string() + " should be selectable");
+  };
+  select(root / "dir");
+  Expect(press(SDLK_C) && press(SDLK_V), "the folder is copied and pasted with itself selected");
+  Expect(ReadFile(root / "dir copy" / "inner" / "a.txt") == "a\n", "its copy, contents and all, is beside it");
+  select(root / "dir");
+  Expect(press(SDLK_V) && ReadFile(root / "dir copy 2" / "inner" / "a.txt") == "a\n",
+         "a second paste takes the next free name");
+  select(root / "dir" / "inner");
+  (void)press(SDLK_V);
+  Expect(!std::filesystem::exists(root / "dir" / "inner" / "dir"), "a folder is still not copied into itself");
+}
+
 void TestWorkspaceShellRenamePromptSavesDirtyTabs() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -1782,6 +1809,8 @@ void RegisterWorkspaceShellPromptTests(std::vector<TestCase>& tests) {
   AddTest(tests, "WorkspaceShell/RenamePromptSavesDirtyTabs",
           TestWorkspaceShellRenamePromptSavesDirtyTabs);
   AddTest(tests, "WorkspaceShell/TreeClipboardCopiesAndMoves", TestWorkspaceShellTreeClipboardCopiesAndMoves);
+  AddTest(tests, "WorkspaceShell/AFolderPastedOnItselfIsCopiedBesideIt",
+          TestWorkspaceShellAFolderPastedOnItselfIsCopiedBesideIt);
   AddTest(tests, "WorkspaceShell/ARefusedTreePasteToastsOnce", TestWorkspaceShellARefusedTreePasteToastsOnce);
   AddTest(tests, "WorkspaceShell/PromptCancelButtonDoesNotExecuteAction",
           TestWorkspaceShellPromptCancelButtonDoesNotExecuteAction);

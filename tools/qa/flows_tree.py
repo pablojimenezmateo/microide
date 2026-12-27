@@ -448,7 +448,7 @@ def flow_tree_dotdot_folder(app: q.App) -> None:
 
     # Copy the folder (the click that expanded it selected it; another would fold
     # it), paste it on its own ..cache child: refused, with the reason. Pasted on
-    # `dd` itself it would be refused before the fix too, so the target matters.
+    # `dd` itself it is copied beside it, so the target matters.
     app.key("ctrl+c")
     if not _select(app, "..cache"):
         return

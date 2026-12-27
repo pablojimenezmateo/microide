@@ -497,7 +497,9 @@ std::string WorkspaceActionContext::PasteTreeClipboard(const std::filesystem::pa
     return "Nothing to paste: cut or copy a file in the tree first";
   }
   const SidebarState::TreeClipboard clipboard = *state_.sidebar.tree_clipboard;
-  std::string refusal = operations_.paste_tree_path ? operations_.paste_tree_path(clipboard.path, clipboard.cut, directory)
+  const bool copied_folder_is_selected = !clipboard.cut && directory.lexically_normal() == clipboard.path;
+  const std::filesystem::path into = copied_folder_is_selected ? clipboard.path.parent_path() : directory;
+  std::string refusal = operations_.paste_tree_path ? operations_.paste_tree_path(clipboard.path, clipboard.cut, into)
                                                     : std::string("Paste is unavailable");
   if (refusal.empty() && clipboard.cut) {
     state_.sidebar.tree_clipboard.reset();
