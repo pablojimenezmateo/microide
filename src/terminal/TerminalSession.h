@@ -7,6 +7,7 @@
 #include "terminal/TerminalCell.h"
 #include "terminal/TerminalHoverAffordance.h"
 #include "terminal/TerminalCellExtraTable.h"
+#include "terminal/TerminalEscapeScan.h"
 #include "terminal/TerminalHostChannel.h"
 #include "terminal/TerminalHostHistory.h"
 #include "terminal/TerminalHostMode.h"
@@ -174,26 +175,10 @@ class TerminalSession {
 
  private:
   std::string_view TitleLocked() const;
-  enum class EscapeMode {
-    None,
-    AfterEscape,
-    Csi,
-    Osc,
-    Intermediate,
-    StringPayload,
-  };
+  struct OutputScanner;
 
   void AppendOutputLocked(std::string_view data);
   void EmitProcessExitMarkerLocked();
-  void AbandonEscapeSequenceLocked();
-  void EnterEscapeModeLocked(EscapeMode mode);
-  void ConsumeGroundByteLocked(unsigned char byte);
-  void ConsumeUtf8ByteLocked(unsigned char byte);
-  void ConsumeAfterEscapeByteLocked(unsigned char byte);
-  void ConsumeIntermediateByteLocked(unsigned char byte);
-  void ConsumeCsiByteLocked(unsigned char byte);
-  enum class ControlStringByte { Consumed, Reprocess };
-  ControlStringByte ConsumeControlStringByteLocked(unsigned char byte);
   void FullResetLocked();
   void ReverseIndexLocked();
   void HandleEscapeSequenceLocked(std::string_view sequence);
@@ -275,14 +260,12 @@ class TerminalSession {
   TerminalColor pen_underline_color_;
   std::uint16_t current_extra_ = 0;
   TerminalCellExtraTable extras_;
-  std::string escape_sequence_buffer_;
+  TerminalEscapeScan escape_;
   util::WakeChannel wake_channel_ = 0;
   int child_pid_ = -1;
   bool running_ = false;
   bool stop_requested_ = false;
   mutable bool wake_event_pending_ = false;
-  EscapeMode escape_mode_ = EscapeMode::None;
-  bool osc_escape_pending_ = false;
   bool oversized_osc52_dropped_ = false;
   bool pending_bell_ = false;
   std::optional<Notification> pending_notification_;
@@ -315,7 +298,6 @@ class TerminalSession {
   TerminalTabStops tab_stops_;
   std::filesystem::path reported_working_directory_;
   std::optional<std::string> pending_clipboard_text_;
-  std::string pending_utf8_sequence_;
   std::size_t rows_ = 24;
   std::size_t columns_ = 80;
   std::size_t max_scrollback_lines_ = 2000;

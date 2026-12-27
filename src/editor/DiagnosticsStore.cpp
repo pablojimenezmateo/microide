@@ -449,19 +449,4 @@ std::vector<PublishedDiagnostic> DiagnosticsStore::SnapshotAll() const {
   return diagnostics;
 }
 
-std::vector<PublishedDiagnostic> DiagnosticsStore::SnapshotForOwner(std::string_view owner) const {
-  const auto owner_it = diagnostics_by_owner_.find(owner);
-  if (owner_it == diagnostics_by_owner_.end()) {
-    return {};
-  }
-
-  std::vector<PublishedDiagnostic> diagnostics;
-  for (const auto& entry : owner_it->second) {
-    diagnostics.insert(diagnostics.end(), entry.second.diagnostics.begin(),
-                       entry.second.diagnostics.end());
-  }
-  SortDiagnostics(&diagnostics);
-  return diagnostics;
-}
-
 }

@@ -166,6 +166,26 @@ Deleting a note SHALL move its file to the desktop trash, close its tab in every
 - **WHEN** moving the note to the trash fails
 - **THEN** the file and its tab are unchanged and a notification gives the reason
 
+
+### Requirement: A delete can be undone while its notification shows
+The notification of a deleted note or folder SHALL offer `Undo`. Undo SHALL move what that delete put in the desktop trash back to where it was: the note with the attachments deleted with it, or the folder with everything in it, and the reminders the delete removed. It SHALL NOT reopen the tabs the delete closed. For notes sync the restore SHALL be an ordinary local change, so a delete that already reached the hub comes back as the same note on every machine, never as a conflict copy. Undo SHALL be refused, with the reason and with nothing moved, when a note or folder has that name again or when the item is no longer in the trash. The offer SHALL end with the notification or with the next delete; there SHALL be no list of deleted notes on the desktop, and an older delete is restored from the desktop trash. Only that notification SHALL reach Undo, and nothing SHALL run, be watched or be written to disk for the offer.
+
+#### Scenario: Undo right after a delete
+- **WHEN** the user deletes `plan`, which links `attachments/sketch.png` and has a reminder, and chooses `Undo` on `Moved “plan” to the trash`
+- **THEN** `plan.md` and `sketch.png` are back in their folder, the reminder is pending again, the row is selected, and the notification reads `Put back “plan”`
+
+#### Scenario: The delete had synced
+- **WHEN** the delete of `plan` reached the hub and another machine before the user chose `Undo`
+- **THEN** after the next sync both machines and the hub hold `plan` with its text, and no conflict copy exists
+
+#### Scenario: The name is taken again
+- **WHEN** a note named `plan` was created in that folder before the user chose `Undo`
+- **THEN** the new note is untouched, the deleted one stays in the trash, and the notification reads `Could not put back “plan”: that name is taken again`
+
+#### Scenario: A second delete
+- **WHEN** the user deletes `plan` and then `other`
+- **THEN** only the delete of `other` can be undone
+
 ### Requirement: Renaming a note renames its file
 Renaming a note SHALL rename its file within its folder, keep its text and its unwritten edits, and re-point every open tab of it. Links to the note in other notes SHALL NOT be rewritten.
 

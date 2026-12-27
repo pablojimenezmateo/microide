@@ -413,32 +413,6 @@ std::optional<std::string> StoreStaged(const std::filesystem::path& attachments_
   return abandon(ErrnoCode(EEXIST));
 }
 
-bool CopyRegularFileDurably(const std::filesystem::path& source, const std::filesystem::path& staging,
-                            std::error_code* error) {
-  const util::UniqueFd in(::open(source.c_str(), O_RDONLY | O_CLOEXEC));
-  if (!in.IsValid()) {
-    return Fail(error, ErrnoCode(errno));
-  }
-  struct stat info {};
-  if (::fstat(in.Get(), &info) != 0) {
-    return Fail(error, ErrnoCode(errno));
-  }
-  if (!S_ISREG(info.st_mode)) {
-    return Fail(error, ErrnoCode(S_ISDIR(info.st_mode) ? EISDIR : EINVAL));
-  }
-  util::UniqueFd out(::open(staging.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0644));
-  if (!out.IsValid()) {
-    return Fail(error, ErrnoCode(errno));
-  }
-  if (!util::CopyDescriptorContents(in.Get(), out.Get(), error)) {
-    return false;
-  }
-  if (::fsync(out.Get()) != 0 || ::close(out.Release()) != 0) {
-    return Fail(error, ErrnoCode(errno));
-  }
-  return true;
-}
-
 }
 
 const std::filesystem::path& NotesRoot() {
@@ -877,8 +851,8 @@ std::vector<std::string> CollectAttachmentLinks(std::string_view note_text) {
   return names;
 }
 
-platform::TrashOperationResult TrashNote(const std::filesystem::path& note_path) {
-  return platform::MovePathToTrash(note_path);
+platform::TrashOperationResult TrashNote(const std::filesystem::path& trash, const std::filesystem::path& note_path) {
+  return platform::MovePathToTrashFolder(trash, note_path, note_path);
 }
 
 bool DiscardAttachment(const std::filesystem::path& stored) {
@@ -1072,7 +1046,7 @@ std::optional<std::string> StoreAttachment(const std::filesystem::path& attachme
   return StoreStaged(
       attachments_folder, desired_name,
       [&source](const std::filesystem::path& staging, std::error_code* why) {
-        return CopyRegularFileDurably(source, staging, why);
+        return util::CopyRegularFileDurably(source, staging, why);
       },
       error);
 }

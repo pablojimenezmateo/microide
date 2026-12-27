@@ -19,6 +19,10 @@ struct NoteVersion {
 std::filesystem::path HistoryRoot(const std::filesystem::path& notes_root);
 [[nodiscard]] bool KeepVersion(const std::filesystem::path& notes_root, std::string_view relative, std::string_view text,
                                std::chrono::system_clock::time_point replaced);
+enum class KeptVersion { Kept, NoteUnreadable, HistoryUnwritable };
+[[nodiscard]] KeptVersion KeepVersionOfFile(const std::filesystem::path& notes_root, std::string_view relative,
+                                            const std::filesystem::path& file,
+                                            std::chrono::system_clock::time_point replaced);
 bool KeepVersionBeforeSave(const std::filesystem::path& notes_root, std::string_view relative, std::string_view saving,
                            std::chrono::system_clock::time_point now, std::chrono::minutes interval);
 std::size_t DropVersionsOlderThan(const std::filesystem::path& notes_root, std::chrono::system_clock::time_point oldest);

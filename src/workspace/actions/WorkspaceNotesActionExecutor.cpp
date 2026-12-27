@@ -186,6 +186,11 @@ Outcome Acknowledge(const ActionCall& call, const std::filesystem::path& note) {
   return Outcome::Handled();
 }
 
+Outcome UndoDelete(const ActionCall& call) {
+  call.context.notes().DeleteUndo().Undo(call.args.empty() ? std::string_view() : std::string_view(call.args.front()));
+  return Outcome::Handled();
+}
+
 Outcome Sync(const ActionCall& call) {
   if (!call.context.notes_sync().On()) {
     return Outcome::Rejected(std::string(kSyncIsOff));
@@ -246,6 +251,7 @@ constexpr ActionTable<ActionHandler> kHandlers = []() consteval {
   table.Assign(GoToNote, {Id::GoToNote});
   table.Assign(Rename, {Id::RenameNote});
   table.Assign(Delete, {Id::DeleteNote});
+  table.Assign(UndoDelete, {Id::UndoNoteDelete});
   table.Assign(WithNotes<Move>, {Id::MoveNote});
   table.Assign(OnTheNote<Remind>, {Id::RemindAboutNote});
   table.Assign(OnTheNote<RemoveReminder>, {Id::RemoveNoteReminder});

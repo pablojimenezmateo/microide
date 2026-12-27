@@ -14,7 +14,12 @@
 #include "util/Parse.h"
 #include "util/StringUtil.h"
 #include "util/TextFileIO.h"
+#include "TerminalSessionTestAccess.h"
+#include "project/remote/RemoteProtocol.h"
+#include "project/remote/RemoteTerminalChannel.h"
+#include "support/HostTerminalList.h"
 #include "support/TerminalScreenText.h"
+#include "util/JsonValue.h"
 #include "support/TestPaths.h"
 
 #include <atomic>
@@ -571,6 +576,89 @@ void TestHostProcessSurvivesAReconnectAndEndsOnDisconnect() {
          "a Disconnect ends it");
 }
 
+constexpr remote::ClientTeardownLimits kWaitsForTheHost{
+    .flush = {.stall = std::chrono::minutes(10), .total = std::chrono::minutes(10)},
+    .command_grace = std::chrono::minutes(10)};
+constexpr remote::ClientTeardownLimits kWaitsForTheHostButNotForItsCommand{
+    .flush = kWaitsForTheHost.flush, .command_grace = std::chrono::milliseconds(1)};
+
+struct SessionWithAQueuedClose {
+  FakeHost host;
+  StateLog log;
+  std::unique_ptr<RemoteHostSession> session;
+  terminal::TerminalSession terminal;
+  std::uint64_t handle = 0;
+
+  explicit SessionWithAQueuedClose(const remote::ClientTeardownLimits& limits) {
+    host.GateRequests();
+    RemoteHostSession::Config config = host.Config();
+    config.teardown = limits;
+    config.heartbeat.interval_ms = std::chrono::milliseconds(kWaitsForTheHost.flush.total).count();
+    session = std::make_unique<RemoteHostSession>(std::move(config), log.Listener());
+    session->Connect();
+    Expect(WaitForState(*session, State::Ready), "ready: " + log.Error());
+    const auto client = session->connection()->client();
+    TerminalSessionTestAccess::Reset(terminal, 24, 80);
+    const auto channel = remote::RemoteTerminalChannel::Open(
+        client, terminal::HostTerminalSource::OpenRequest{.shell = {"sh"}}, terminal,
+        [](const std::filesystem::path& path) { return path; });
+    Expect(channel != nullptr, "a host terminal opens");
+    TerminalSessionTestAccess::EnterHostMode(terminal, channel);
+    Expect(WaitUntil([&] { return channel->handle() != 0; }, std::chrono::seconds(20)), "it is answered");
+    handle = channel->handle();
+
+    host.HoldRequests();
+    constexpr int kMoreThanTheLinkHolds = 40000;
+    util::JsonObject ack;
+    ack["handle"] = util::JsonValue(static_cast<std::int64_t>(handle));
+    ack["bytes"] = util::JsonValue(static_cast<std::int64_t>(0));
+    const util::JsonValue params(std::move(ack));
+    for (int i = 0; i < kMoreThanTheLinkHolds; ++i) {
+      client->peer().Notify(remote::method::kTermAck, params);
+    }
+    channel->Leave(terminal::HostLeave::End);
+    TerminalSessionTestAccess::EnterHostMode(terminal, nullptr);
+    Expect(client->peer().unwritten() > 0, "the host reads nothing, so the close of the terminal is still queued");
+  }
+
+  enum class Close { Arrived, Lost };
+  Close WaitForTheHostToSeeTheClientGo() const {
+    Close result = Close::Lost;
+    const bool seen = WaitUntil(
+        [&] {
+          const auto rows = HostTerminals(host);
+          const remote::ServerTerminal* row = Listed(rows, handle);
+          result = row == nullptr ? Close::Arrived : Close::Lost;
+          return row == nullptr || row->clients == 0;
+        },
+        kWaitsForTheHost.flush.total, std::chrono::milliseconds(20));
+    Expect(seen, "the host sees the client go");
+    return result;
+  }
+};
+
+void TestASessionThatEndsSendsWhatWasQueuedFirst() {
+  SessionWithAQueuedClose queued(kWaitsForTheHost);
+  std::atomic<bool> ending{false};
+  std::thread quit([&] {
+    ending = true;
+    queued.session.reset();
+  });
+  Expect(WaitUntil([&] { return ending.load(); }), "the session ends, as at a quit");
+  queued.host.ReleaseRequests();
+  quit.join();
+  Expect(queued.WaitForTheHostToSeeTheClientGo() == SessionWithAQueuedClose::Close::Arrived,
+         "the terminal closed before the session ended is closed on the host");
+}
+
+void TestASessionThatEndsAtAQuitGivesUpWhenTheQuitDoes() {
+  SessionWithAQueuedClose queued(kWaitsForTheHostButNotForItsCommand);
+  queued.session->EndBy(std::chrono::steady_clock::now());
+  queued.session.reset();
+  Expect(queued.WaitForTheHostToSeeTheClientGo() == SessionWithAQueuedClose::Close::Lost,
+         "a link that carried nothing until the quit's deadline leaves the terminal on the host, with no client");
+}
+
 void TestABrokenServerCommandFailsFastWithAReason() {
   FakeHost host;
   StateLog log;
@@ -703,6 +791,10 @@ void RegisterRemoteHostSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteHostSession/PortForwardsRideTheMasterAndSurviveANewOne",
           TestPortForwardsRideTheMasterAndSurviveANewOne);
   AddTest(tests, "RemoteHostSession/PortForwardsAreTheHosts", TestPortForwardsAreTheHosts);
+  AddTest(tests, "RemoteHostSession/ASessionThatEndsSendsWhatWasQueuedFirst",
+          TestASessionThatEndsSendsWhatWasQueuedFirst);
+  AddTest(tests, "RemoteHostSession/ASessionThatEndsAtAQuitGivesUpWhenTheQuitDoes",
+          TestASessionThatEndsAtAQuitGivesUpWhenTheQuitDoes);
   AddTest(tests, "RemoteHostSession/ABrokenServerCommandFailsFastWithAReason",
           TestABrokenServerCommandFailsFastWithAReason);
 }

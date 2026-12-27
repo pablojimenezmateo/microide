@@ -91,8 +91,8 @@ void DebugService::ProjectStop(const dap_protocol::DapStoppedEvent& stop,
   util::InvokeIfSet(operations_.notify_stop_resolved);
 }
 
-DebugSession::Callbacks DebugService::BuildSessionCallbacks(int session_id,
-                                                            std::string session_label) {
+DebugSession::Callbacks DebugService::BuildSessionCallbacks(int session_id, std::string session_label,
+                                                            const std::string& adapter_type) {
   DebugSession::Callbacks callbacks;
   callbacks.on_output = [this, session_id, session_label](
                             const dap_protocol::DapOutputEvent& output) {
@@ -166,11 +166,12 @@ DebugSession::Callbacks DebugService::BuildSessionCallbacks(int session_id,
     }
     util::InvokeIfSet(operations_.request_frame);
   };
-  WireBreakpointCallbacks(session_id, callbacks);
+  WireBreakpointCallbacks(session_id, adapter_type, callbacks);
   return callbacks;
 }
 
-void DebugService::WireBreakpointCallbacks(int session_id, DebugSession::Callbacks& callbacks) {
+void DebugService::WireBreakpointCallbacks(int session_id, const std::string& adapter_type,
+                                           DebugSession::Callbacks& callbacks) {
   callbacks.breakpoint_provider = [this]() {
     return CurrentProjectState().breakpoint_store.SnapshotAll();
   };
@@ -239,15 +240,15 @@ void DebugService::WireBreakpointCallbacks(int session_id, DebugSession::Callbac
         util::InvokeIfSet(operations_.request_frame);
       };
   callbacks.on_exception_filters_available =
-      [this](const std::vector<dap_protocol::DapExceptionFilter>& filters) {
-        CurrentProjectState().debug_breakpoints_panel.SetAdvertisedFilters(filters);
+      [this, adapter_type](const std::vector<dap_protocol::DapExceptionFilter>& filters) {
+        CurrentProjectState().debug_breakpoints_panel.SetAdvertisedFilters(adapter_type, filters);
         SyncBreakpointsPanel();
         util::InvokeIfSet(operations_.request_frame);
       };
-  callbacks.exception_filter_provider = [this]() {
+  callbacks.exception_filter_provider = [this, adapter_type]() {
     std::vector<ExceptionFilterRequest> requests;
     for (const auto& [id, condition] :
-         CurrentProjectState().debug_breakpoints_panel.EnabledFilterOptions()) {
+         CurrentProjectState().debug_breakpoints_panel.EnabledFilterOptions(adapter_type)) {
       requests.push_back(ExceptionFilterRequest{.id = id, .condition = condition});
     }
     return requests;

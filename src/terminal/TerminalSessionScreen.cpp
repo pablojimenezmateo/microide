@@ -79,7 +79,7 @@ void TerminalSession::RestoreSavedScreenLocked() {
     lines_ = std::move(screen.lines);
   }
   rows_id_ = NextTerminalRowsId();
-  pending_utf8_sequence_.clear();
+  escape_.pending_utf8.clear();
   if (use_alternate_screen_) {
     lines_.resize(std::max<std::size_t>(1, rows_));
   }
@@ -111,7 +111,7 @@ void TerminalSession::ResetScreenLocked(bool fill_rows) {
   lines_.assign(fill_rows ? std::max<std::size_t>(1, rows_) : 1, TerminalLine{});
   rows_id_ = NextTerminalRowsId();
   pointer_ = {};
-  pending_utf8_sequence_.clear();
+  escape_.pending_utf8.clear();
   cursor_row_ = 0;
   cursor_column_ = 0;
   saved_cursor_row_ = 0;
@@ -511,10 +511,7 @@ void TerminalSession::ResetEmulationStateLocked() {
   pen_underline_color_.reset();
   current_extra_ = 0;
   extras_.Clear();
-  escape_sequence_buffer_.clear();
-  pending_utf8_sequence_.clear();
-  escape_mode_ = EscapeMode::None;
-  osc_escape_pending_ = false;
+  escape_.Reset();
   pending_clipboard_text_.reset();
 
   use_alternate_screen_ = false;

@@ -9,7 +9,6 @@
 namespace microide::tests {
 namespace {
 
-using microide::util::Sha256FileHex;
 using microide::util::Sha256Hex;
 
 void TestSha256KnownAnswers() {
@@ -34,30 +33,11 @@ void TestSha256MultiBlockAndBoundary() {
   Expect(Sha256Hex(block64).size() == 64, "a 64-byte input hashes to a 64-hex-char digest");
 }
 
-void TestSha256FileMatchesInMemory() {
-  TemporaryDirectory temp_dir;
-  const std::filesystem::path path = temp_dir.path() / "payload.bin";
-  const std::string content = "the quick brown fox\n\0binary\x01\x02 tail";
-  const std::string content_with_nul(content.data(), content.size());
-  WriteFile(path, content_with_nul);
-
-  const std::optional<std::string> file_digest = Sha256FileHex(path);
-  Expect(file_digest.has_value(), "hashing a regular file succeeds");
-  Expect(*file_digest == Sha256Hex(content_with_nul),
-         "the file digest matches the in-memory digest of the same bytes");
-
-  Expect(!Sha256FileHex(temp_dir.path()).has_value(),
-         "hashing a directory path returns nullopt");
-  Expect(!Sha256FileHex(temp_dir.path() / "does_not_exist").has_value(),
-         "hashing a missing file returns nullopt");
-}
-
 }
 
 void RegisterSha256Tests(std::vector<TestCase>& tests) {
   AddTest(tests, "Sha256/KnownAnswers", TestSha256KnownAnswers);
   AddTest(tests, "Sha256/MultiBlockAndBoundary", TestSha256MultiBlockAndBoundary);
-  AddTest(tests, "Sha256/FileMatchesInMemory", TestSha256FileMatchesInMemory);
 }
 
 }

@@ -443,6 +443,18 @@ def pin_binaries(binary: Path, scratch: Path) -> Path:
     return app_bundle.copy_bundle(binary, scratch)
 
 
+def scenario_kept_whole(record: dict, out: Path, tests: int) -> dict | None:
+    """The report of a minimize whose record is a scenario of the suite (the
+    soak's flows job), with minimal.json written; None for any other record. A
+    scenario is replayed whole (run.replay_scenario): every subset of its
+    recorded inputs replays as the same scenario, so none is a smaller replay."""
+    if not record.get("scenario"):
+        return None
+    count = len(actions_of(record))
+    (out / "minimal.json").write_text(json.dumps(record, indent=1))
+    return {"reproduced": True, "actions": count, "from": count, "tests": tests, "stopped": None}
+
+
 def exit_on_sigterm() -> None:
     """A SIGTERM ends the process through its finally blocks, which remove the
     scratch: a timeout's kill skipped them and left the app bundle and every
@@ -510,6 +522,9 @@ def main() -> int:
         if not reproduced:
             print(json.dumps({"reproduced": False, "actions": len(actions)}))
             return 2
+        if (whole := scenario_kept_whole(record, out, tester.tests)) is not None:
+            print(json.dumps(whole))
+            return 0
         tester.try_skipping_checks(actions)
 
         def save(kept: list[int], stopped: str | None = None) -> None:

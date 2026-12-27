@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -11,6 +12,7 @@
 #include "compare/CompareReviewTypes.h"
 #include "editor/TextViewport.h"
 #include "platform/ProcessLauncher.h"
+#include "project/ProjectLocality.h"
 #include "workspace/state/ReviewFileList.h"
 #include "workspace/state/WorkspaceTabState.h"
 
@@ -19,7 +21,7 @@ namespace microide::workspace {
 struct CompareTabLoadRequest {
   std::filesystem::path path;
   std::filesystem::path root;
-  const platform::ProcessLauncher* launcher = &platform::LocalProcessLauncher();
+  std::shared_ptr<const platform::ProcessLauncher> launcher = project::BorrowLauncher(platform::LocalProcessLauncher());
   std::filesystem::path left_path;
   std::string left_ref;
   compare::CompareTextBuffer left_held;

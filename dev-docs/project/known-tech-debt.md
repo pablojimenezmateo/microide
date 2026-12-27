@@ -63,90 +63,6 @@ The count comes down by surface: one surface per change, its layout, hit test an
 paint together, checked on screen (`tools/run-checks.sh qa`, and the media
 regenerated where a screenshot shows it), the cap lowered to the new count.
 
-### TD-2026-12-14-466 — the host server's poll of members under skipped directories is cut at 4,096 paths without a word.
-
-The host server watches a remote project with inotify, but not inside a directory
-its traversal filter skips: one `.gitignore` excludes, or one of the default skip
-names (`build/`, `bin/`, `obj/`, `out/`, `dist/`, `target/`, `node_modules/`,
-`.cache/`, ...). A file git tracks under such a directory is stat-polled every two
-seconds instead (`WorkspaceTree::UnwatchedMembers`, `WorkspaceWatch::SetPolledPaths`).
-`SetPolledPaths` keeps the first `kMaxPolledPaths` (4,096) of them and drops the
-rest: their host edits never reach the mirror, and nothing says so. The project
-reads Ready, nothing pending, no conflict row -- the same silent divergence the
-J fix (tracked files the ignore rules match in watched directories, now followed
-by their events) removed for the other case.
-
-This repository polls one such member. A project that tracks a vendored tree or a
-committed `bin/`, `out/` or `dist/` crosses the cap, and the poll's cost grows with
-the list well before it does (the poll version of the J fix cost 0.23-0.26 % idle
-CPU for 3,092 paths, against a 0.2 % budget).
-
-The fix is open: either watch a skipped directory that holds tracked members (its
-events then pass the tracked-file predicate the J fix added, at no idle cost), or,
-if the watch must stay off it, the server reports the cut and the client shows it.
-Measure the member count on a large real repository first.
-
-### TD-2026-12-15-469 — a line comment whose change is gone shows at the top of the diff with its stored line.
-
-A line comment finds its change by position, by text, or by the base lines the
-change covers (batch R, "a comment whose code changed stays visible"). When none
-of the three finds a change, as when the agent deletes every line of an addition
-the comment was on, the comment is detached: it shows at the top of the file's
-diff as "line N: text", editable and deletable, and is sent with N, its stored
-new-side line. After lines were added above it, N names different code.
-
-The fix: place a detached line comment at the place its change was, by mapping
-its stored base line (`old_start`) through the current model's rows to the
-new-side line there. Draw it under that row and send it with that line. A line
-comment would then need an anchor that is not a hunk. `ResolveLineNotes` and the
-presentation's line-note anchors are where it goes, and
-`ReviewSession/ACommentWhoseCodeChangedStaysWhereItIsSent` is the harness: add an
-addition-deleted case.
-
-### TD-2026-12-15-470 — sending review comments uses the place each comment had when its diff last loaded.
-
-`NotesAsReferences` reads each comment's stored change and lines. A comment's
-place is written back only when its file's diff is placed again (a load, a
-reload, a rerun of the review). A file changed outside the IDE whose diff has
-not been reloaded since sends its old line. In the normal loop this does not
-show: an open review tab reloads on the file change, and the review's files are
-all open. It does show for a file past the review's tab cap, or after its tab
-was closed.
-
-The fix: place a file's comments against its current diff before sending, off
-the shell thread through the git reader (`CompareTabLoad`'s path), and send once
-every file in scope is placed. Or refuse to send a file whose diff is older than
-the worktree and say so. Harness: `ACommentWhoseCodeChangedStaysWhereItIsSent`
-with the tab closed before the outside edit.
-
-### TD-2026-12-16-472 — the TerminalSession.h size cap guards nothing: every feature that touched the header raised it.
-
-`CheckTerminalSessionHeaderSize` (`tests/architecture/TerminalArchitectureRules.cpp`)
-caps `src/terminal/TerminalSession.h` at a code-line count, and each feature
-that added a member raised it by what it added: 300 in the ledger's day, then
-307, 309, 311, 314, ... 335, and 337 for the terminal start failure
-(`start_failure()`). A cap that moves with every change bounds nothing. The
-fix is what the rule's own message says: move the internal helpers out of the
-public header (the escape parser's states and `Consume*Locked` steps, the
-host-mirror state the 2026-11 ledger already named), then set the cap at the
-result and keep it there.
-
-### TD-2026-12-19-476 — an overwriting tree op is still two steps on a filesystem with neither hard links nor `RENAME_EXCHANGE`.
-
-An overwriting rename or create (`ApplyLocalTreeOps`, used by the file tree, path
-mutations, LSP workspace edits and a remote project's mirror) keeps the old file
-for the batch's undo by a hard link and replaces it in one `rename(2)`; where
-links are refused it swaps the new one in with `renameat2(RENAME_EXCHANGE)`. On a
-filesystem that supports neither (exFAT, some FUSE filesystems) it still sets the
-destination aside under its staging name (`.<name>.microide-staging.<pid>.<seq>`)
-first and then moves the new one in: a kill between the two renames leaves the
-destination missing, its old bytes only under the staging name, until someone
-renames it back. The fix would be a third tier: copy the old file aside, one copy
-of the file on those filesystems only, then replace in one `rename(2)`; the test
-is `LocalWriteFaultMatrix/EveryCrashPointOfAnOverwritingTreeOpLeavesTheOldOrTheNewTree`
-with both the link and the exchange refused by fault points. Not done because no
-supported setup needs it yet (feature minimalism, 2026-12-19).
-
 ### TD-2026-12-20-478 — a hung name lookup holds a phone's connection attempt past its budget and its cancel.
 
 The phone's ssh opener (`src/mobile/SshLink.cpp`, `ConnectSocket`) resolves the
@@ -166,17 +82,7 @@ together with the budget and a socket registered with the cancel, and
 `android_res_cancel` drops the query. Its cost is a second, Android-only resolver
 path that the desktop tests cannot reach.
 
-### TD-2026-12-20-480 — two windows on one notes folder both ring its reminders.
-
-Each window runs a `NoteReminderService` over the same `<notes>/.reminders/`, so
-an overdue reminder shows a toast in both, and both write the reminder file on seen
-or snooze. Every write replaces the whole file and carries its change time, so the
-later change wins: nothing is lost or corrupted, but the user sees two toasts. The
-sync lock (`<notes>/.sync/lock`) does not gate ringing. A fix would let only
-the window that holds the notes lock ring, or take a sibling lock on
-`.reminders/`; left until a second window on one notes folder is a real use.
-
-### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 2475 code lines and does three jobs.
+### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 1824 code lines and does three jobs.
 
 Notes sync grew the engine from 2131 to 2773 lines. It decides what to do with each
 listed row, executes the pulls, pushes, deletes and tree ops on the host, and owns
@@ -187,30 +93,105 @@ Done (2026-12-23): which paths are on their way, the batches and who waits for w
 are `MirrorPullSchedule`, which calls no host and has tests of its own. The removal
 record is `HostRemovals`, and the copies set aside after a delete are `RecentlyDeleted`.
 
-The cut: the reconcile/plan step becomes a unit that reads a snapshot of the
-table and returns a `Plan`. That step is `ReconcileRow`, `ReconcileListedFile`,
-`ReconcileDelete`, `HoldMassDelete`, `ApplyWatchDelta`, `ReconcileMissingPulls`
-and the rename following (`FollowHostRenames` … `RenameOnHostFirst`). It does no host call,
-so it can be tested without a fake peer. The engine keeps execution (`Execute`,
-`PullNow`, `ApplyFetched`, `PushNow`, `DeleteTreeNow`, `DeleteNow`, `TreeOpNow`,
-`RestoreNow`), the queue and the table's one writer (the mutex invariant
-`CheckMirrorEngineHoldsItsMutexOverNoBlockingWork` stays on the engine).
+Done (2026-12-27): what a listed row and a path the host no longer lists mean for one
+entry is `MirrorReconcile` (`ReconcileListedRow`, `ReconcileUnlisted`). It reads the
+entry the table holds and the file here, and returns the entry to write or erase, the
+change on the host to record and what it adds to the `MirrorPlan`. It calls no host and
+no engine, and `MirrorReconcileTests` test it with a store alone. The engine applies
+each result at once (`WriteReconciled`), so it is still the table's one writer and a
+later row of the same pass sees an earlier row's write.
 
-The split is not move-only. The reconcile step reads the table and the removal
-record, and writes the table itself through `PutEntry`. Splitting it out means a
-snapshot going in and the entries to write coming back in the `Plan`. It
-was left out of notes-folders-and-sync (2026-12-20) so the remote flows that series
-passed stay valid.
+Done (2026-12-27, second step): the rest of what a pass decides. Which host change is a
+rename is `HostRenamesAmong` over `RemovedFromHost`: the renames are steps the unit
+returns and the engine carries (`CarryToHostRename`: the file move, the table writes)
+before the rows are decided. Steps were chosen over an overlay of the unit's own writes
+because they need no state at all: a carried rename is in the table when the rows read
+it, and an overlay would be a second table to keep equal to the first. What a full
+listing answers and no longer names is `AgainstListing`, what a delta removes is
+`UnlistedByDelta`, and a row the host cannot read is `ReconcileUnreadableRow`. The
+mass-delete rule is `HeldDeletes`: the held paths, when they were held and when the
+repository moved, with the time passed in; it reads `RecentlyDeleted` and the plan.
 
-### TD-2026-12-23-482 — the exception filters of the breakpoints panel are shared by all adapters.
+Settled (2026-12-27): the engine drives the pass, row by row, and that is the design, not
+a remainder. One function from a snapshot to a list of every write was measured for a
+first listing of 50,000 files (a counting harness over `ReconcileListedRow` and
+`MirrorStore::Put`, the two built the same way). The listing's rows hold 8.4 MB. Today's
+loop peaks 30.5 MB over its start, all of it the table and the pulls it plans. The list
+peaks at 49.3 MB with its size reserved and 54.6 MB without, so it costs 18.8 to 24.0 MB
+more at the peak, two to three times the listing itself, and 20 to 50 % more bytes
+allocated (the count of allocations is the same). A row reads only its own path, so the
+loop loses nothing by writing each result at once. Do not buffer the writes.
 
-Which filters are on, and whether an adapter's defaults were taken over, is one record
-per project (`enabled_exception_filters`, `exception_filters_seeded`). The defaults of the
-first adapter that announces filters are used; a second adapter in the same project, for
-another language, starts with its own default filters off, and a filter both know by the
-same id is one switch.
+Done (2026-12-27, third step): sending is `MirrorPusher` (read what waits, write the
+batch to the host, record the answer through `SettlePush`). It reaches the table only
+through the engine's writer (`MirrorPusher::Engine`: `put_entry`, `save`, `push_later`
+…), so the engine is still the one writer and its mutex invariant is unchanged.
 
-To fix it, keep the choice per adapter type, in the panel and in the persisted record.
+Done (2026-12-27, fourth step): the deletes are `MirrorDeleter` (`DeleteTreeOnHost`: a
+tree removed here, sent to the host file by file and then its folders; `DeleteHere`: what
+the host removed, set aside or moved to the trash; `Restore`: a held delete's files put
+back). It is handed the ledgers it records in (`RecentlyDeleted`, `HeldDeletes`,
+`HostRemovals`, the trash failures) and the engine's writer (`put_entry`, `erase_entry`),
+and both rules name it: it writes no table entry itself and reads no environment.
+
+Done (2026-12-27, fifth step): settling one conflict is `MirrorConflictSettler` (`Settle`:
+read the three sides, ask the policy, then take the host's, keep this machine's, write
+the merge or keep both with a named copy). `ConflictSides` and `Settlement` are its
+types. It is handed the engine's writer and what the engine still owns of a settlement:
+the resolution (`take_host`, `keep_local`, `take_host_keeping_the_copy`), the kept
+version and the rename carrying. The engine keeps the loop over the conflicts
+(`SettleConflicts`), which reads them under its mutex.
+
+What is left, at 1824 lines where the size rules hold other units to 800 or 900, is execution: `Execute`,
+`PullNow`, `ApplyFetched`, `TreeOpNow`, `ReconcileMissingPulls`, `ResolveNow` with
+`KeepReplaced`, and the rename carrying (`CarryToHostRename` … `RenameOnHostFirst`).
+The pulls (`PullNow`, `ApplyFetched`, `LaunchPulls`, `PullsArrived`, about 350 lines) are
+the next cut and the hardest: they are where the queue, the schedule and the table meet.
+Each can leave the way sending did, as a unit that is handed the engine's writer. The
+engine keeps the queue, the pass and the table's one writer
+(`CheckMirrorEngineHoldsItsMutexOverNoBlockingWork` stays on the engine).
+
+### TD-2026-12-27-485 — what the soak still does not reach on purpose.
+
+Left from the 2026-12-27 coverage round (`tools/qa/README.md` names what was added):
+
+- **Older rows of a host terminal** (`TerminalSessionHostHistory.cpp`: `RequestOlderHostHistory`,
+  `PrependHostHistory`, `FillHostGap`). They run when a terminal on the host holds more rows than
+  the attach sent (500 by default) and the user scrolls to its top. The `remote` profile opens host
+  terminals but never does the three steps in a row. Needed: a remote step that prints a few
+  thousand numbered lines, cuts the link, and scrolls to the top after the reattach, with an oracle
+  that the first line printed is reached (the host kept it) and no row is shown twice.
+- **A pull cut mid-transfer.** The link cut and server kill of the `remote` profile land between
+  operations far more often than inside one. A fault that stops the host's server (`SIGSTOP`, as
+  `HostStall` does) once a large file's transfer has started, then kills it, would aim at
+  `MirrorSyncEngine::ApplyFetched`'s partial paths; `RemoteConvergence` already judges the result.
+- **A second notes client that speaks the sync protocol.** `apply_to_notes_hub` writes the hub's
+  files as another machine's sync would leave them; it does not hold a session, so the hub's
+  per-client state (`NotesHubRecord`, the tombstone and conflict-copy paths of `NotesSyncPolicy`
+  that need two tables) is reached only by `remote.py`'s NC group in the qa-remote lane. Needed: a
+  second headless app (`--control`) with its own notes folder linked to the same hub.
+
+### TD-2026-12-27-484 — product functions that only tests call.
+
+The soak's function coverage (2026-12-27, `tools/soak/codecov.py`) lists these as never
+called, and no code under `src/` calls them: each is reached only through a test or the
+test access. The first three are how eleven tests each find a rect the product computes
+another way, so those tests check geometry the app does not use.
+
+| function | lines | tests that use it |
+| --- | --- | --- |
+| `WorkspaceShell::CurrentEditorLineRangeRect` (`shell/WorkspaceShellRedraw.cpp`) | 53 | 11 uses through `ActiveEditorLineRangeRect` |
+| `WorkspaceShell::CurrentMergeConflictRect` (`shell/WorkspaceShellMerge.cpp`) | 50 | 2, one test of `WorkspaceShellSessionTests.cpp` |
+| `TabStripService::ComputeVisibleTerminalTabs` (`services/TabStripService.cpp`) | 39 | 11 uses through `TerminalTabRect` / `ActiveTerminalTabRect`, with a header height of its own (28) |
+| `PluginHost::QueryDefinition`, `QueryReferences`, the synchronous ones (`plugin/PluginHostPublicApi.inc`) | 40 | 5; the app asks through the `Async` pair |
+| `SidebarViews` (`registries/WorkspaceSidebarRegistry.cpp`) | 21 | 2; the app lists through `OrderedSidebarViews` / `RailSidebarViews` |
+| `TerminalSelectionContainsCell` (`terminal/TerminalSelection.cpp`) | 16 | 7 |
+| `DocumentSnapshot::FromLines` (`editor/DocumentSnapshot.cpp`) | 15 | 3, as a fixture builder |
+
+To fix it, move each test to what the product reads (the prepared frame's rects, the
+strip's own cache, the asynchronous query) and delete the function; `FromLines` moves to
+the tests' support. `util::Sha256FileHex` and `DiagnosticsStore::SnapshotForOwner`, which
+had only a test of themselves, were deleted on 2026-12-27.
 
 ### TD-2026-12-27-486 — the text a big file is read into stays in the main heap after its tab closes.
 

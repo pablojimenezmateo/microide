@@ -28,7 +28,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,6 +41,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.text.style.TextIndent
@@ -61,7 +61,10 @@ val GapS = 4.dp
 val GapM = 8.dp
 val GapL = 16.dp
 val AccentBar = 2.dp
-private val Hairline = 1.dp
+val Hairline = 1.dp
+val MarkSize = 18.dp
+val GlyphSize = DpSize(22.dp, 16.dp)
+val GlyphStroke = 1.5.dp
 
 @Composable
 private fun pressed(source: MutableInteractionSource): Boolean = source.collectIsPressedAsState().value
@@ -84,7 +87,7 @@ fun Header(title: String, back: (() -> Unit)?, actions: @Composable RowScope.() 
         Text(
             title,
             color = palette.chromeText,
-            style = MaterialTheme.typography.titleMedium,
+            style = Type.Body,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(horizontal = GapM).semantics { heading() },
@@ -176,13 +179,13 @@ fun Field(label: String, state: TextFieldState, keyboard: KeyboardType = Keyboar
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     Column(verticalArrangement = Arrangement.spacedBy(GapS)) {
-        Text(label, color = palette.textSecondary, style = MaterialTheme.typography.labelLarge)
+        Text(label, color = palette.textSecondary, style = Type.Caption)
         BasicTextField(
             state = state,
             lineLimits = if (multiline) TextFieldLineLimits.MultiLine(maxHeightInLines = 8) else TextFieldLineLimits.SingleLine,
             interactionSource = source,
             keyboardOptions = KeyboardOptions(keyboardType = keyboard),
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.textPrimary),
+            textStyle = Type.Body.copy(color = palette.textPrimary),
             cursorBrush = SolidColor(palette.accent),
             modifier = Modifier
                 .fillMaxWidth()
@@ -199,7 +202,7 @@ fun Line(text: String, tone: Tone = Tone.Default, small: Boolean = false) {
     Text(
         text,
         color = LocalPalette.current.tone(tone),
-        style = if (small) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+        style = if (small) Type.Small else Type.Caption,
     )
 }
 
@@ -208,7 +211,7 @@ fun SectionTitle(text: String) {
     Text(
         text,
         color = LocalPalette.current.textSecondary,
-        style = MaterialTheme.typography.titleSmall,
+        style = Type.Caption,
         modifier = Modifier.padding(top = GapM).semantics { heading() },
     )
 }
@@ -222,7 +225,7 @@ fun CodeBlock(text: String) {
         Text(
             text,
             color = palette.textPrimary,
-            style = MaterialTheme.typography.bodySmall.copy(textIndent = TextIndent(restLine = HangingIndent)),
+            style = Type.Small.copy(textIndent = TextIndent(restLine = HangingIndent)),
             modifier = Modifier.fillMaxWidth().background(palette.surfaceBackground).padding(GapM),
         )
     }
@@ -233,9 +236,10 @@ fun ListRow(onClick: () -> Unit, content: @Composable () -> Unit) {
     val palette = LocalPalette.current
     val source = remember { MutableInteractionSource() }
     Column(
-        verticalArrangement = Arrangement.spacedBy(GapS),
+        verticalArrangement = Arrangement.spacedBy(GapS, Alignment.CenterVertically),
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = TouchHeight)
             .background(if (pressed(source)) palette.rowHighlight else Color.Transparent)
             .clickable(source, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = GapL, vertical = GapM + GapS),
@@ -262,18 +266,31 @@ fun CopyAction(what: String, text: String) {
 }
 
 @Composable
+fun Question(question: String, confirm: String, problem: String? = null, onConfirm: () -> Unit, onKeep: () -> Unit) {
+    Line(question)
+    if (problem != null) {
+        Line(problem, Tone.Error)
+    }
+    Row {
+        TextAction(confirm, onClick = onConfirm)
+        TextAction("Keep", onClick = onKeep)
+    }
+}
+
+@Composable
 fun AskFirst(label: String, question: String, confirm: String, onConfirm: () -> Unit) {
     var asking by remember { mutableStateOf(false) }
     if (!asking) {
         TextAction("$label…") { asking = true }
         return
     }
-    Line(question)
-    Row {
-        TextAction(confirm) {
+    Question(
+        question,
+        confirm,
+        onConfirm = {
             asking = false
             onConfirm()
-        }
-        TextAction("Keep") { asking = false }
-    }
+        },
+        onKeep = { asking = false },
+    )
 }

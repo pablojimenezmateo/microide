@@ -58,11 +58,14 @@ import contextlib
 import json
 import os
 import random
+import re
 import shutil
+import struct
 import subprocess
 import sys
 import threading
 import time
+import zlib
 from pathlib import Path
 from typing import Any, Callable
 
@@ -249,6 +252,40 @@ TERMINAL_ALERTS = [
     "printf '\\033]7501;state=clear\\007'",
 ]
 TERMINAL_LINES += [alert + "\n" for alert in TERMINAL_ALERTS]
+# What a full-screen program does to the screen, which no shell line above does:
+# lines inserted and deleted inside scroll margins, the screen scrolled both
+# ways, characters erased, inserted, deleted and repeated, the caret's shape,
+# the cursor position asked for (the answer read, or it would be typed at the
+# prompt), a tab stop set and cleared, the pointer's shape named (OSC 22), and
+# the 256-colour palette beside direct colour.
+# Not one of these handlers had run in 637 coverage jobs.
+TERMINAL_SCREEN = [
+    "printf '\\033[2;8r\\033[5;1Hmargins\\033[3L\\033[2M\\033[2S\\033[1T\\033[r\\033[9;1H'",
+    "printf 'abcdef\\033[4D\\033[2X\\033[2@\\033[1P\\n=\\033[30b\\n'",
+    "for s in 1 2 3 4 5 6 0; do printf '\\033[%s q' $s; sleep 0.05; done",
+    "printf '\\033[6n'; read -rs -t 1 -d R at; printf '\\033[?6n'; read -rs -t 1 -d R at; echo",
+    "printf '\\033[3g\\033[1;9H\\033H\\033[1;1H\\tx\\033[g\\n'",
+    "printf '\\033[5;40r\\033[?6h\\033[1;1Horigin\\033[?6l\\033[r\\n'",
+    "for n in pointer text wait nosuch ''; do printf '\\033]22;%s\\007' \"$n\"; sleep 0.05; done",
+    "printf '\\033[?25l'; sleep 0.2; printf '\\033[?25h\\033[?7l%0.sx' $(seq 1 300); printf '\\033[?7h\\n'",
+    "for i in 0 9 16 100 231 232 255 256; do printf '\\033[38;5;%sm#\\033[48;5;%sm \\033[0m' $i $i; done; "
+    "printf '\\033[38;2;10;200;30mtrue colour\\033[0m\\n'",
+    # The kitty keyboard protocol as a full-screen program uses it: flags
+    # pushed, asked for (the answer read), set, added to and taken from, and
+    # popped -- once more than were pushed, and 20 pushes against the stack's
+    # depth. The keys the run types meanwhile are encoded by those flags.
+    "printf '\\033[>1u\\033[?u'; read -rs -t 1 -d u at; printf '\\033[=5;1u\\033[=2;2u\\033[=1;3u'; "
+    "sleep 0.3; printf '\\033[<u\\033[<3u\\n'",
+    "for i in $(seq 1 20); do printf '\\033[>%su' $i; done; sleep 0.3; printf '\\033[<20u\\033[?u'; "
+    "read -rs -t 1 -d u at; echo",
+]
+TERMINAL_LINES += [line + "\n" for line in TERMINAL_SCREEN]
+# A program that asks for the mouse: each reporting mode with each encoding, held
+# for as long as `cat` reads (MOUSE_HOLD_S), then given back. What the pointer
+# does over the terminal meanwhile goes to the program as escape sequences
+# (TerminalMouseEncoder) and not to the selection -- terminal_action sends some.
+MOUSE_HOLD_S = 2
+TERMINAL_MOUSE_MODES = ["1000", "1002", "1003", "1000;1006", "1002;1006", "1003;1006", "1003;1015", "1000;1005", "9"]
 
 
 def project_files(root: Path) -> list[str]:
@@ -427,6 +464,254 @@ def seed_weird_files(project: Path) -> list[str]:
         except OSError:
             pass
     return [f"{WEIRD_DIR}/{name}" for name in WEIRD_OPENABLE]
+
+
+# ---- content a parser of the app reads, under qa-content/ ---------------------------
+
+_HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{6,8}\b")
+
+CONTENT_DIR = "qa-content"
+EDITORCONFIG = """\
+# Read for every file under this folder (project/EditorConfig.cpp).
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+max_line_length = 100
+
+[*.{md,markdown}]
+trim_trailing_whitespace = false
+max_line_length = off
+
+[ec-tabs.txt]
+indent_style = tab
+indent_size = tab
+tab_width = 8
+
+[ec-{1..3}.txt]
+indent_size = 2
+end_of_line = crlf
+
+[ec-{08..11}.txt]
+indent_size = 3
+insert_final_newline = false
+
+[ec-{-2..1}.txt]
+indent_size = 7
+
+[{Makefile,*.mk,ec-[!a-m]*.txt}]
+indent_style = tab
+
+[sub/**.txt]
+indent_size = 6
+charset = latin1
+end_of_line = cr
+
+[ec-bad.txt]
+indent_size = many
+tab_width = -3
+insert_final_newline = perhaps
+end_of_line = sideways
+unknown_property = 1
+= no key
+no equals sign
+"""
+EDITORCONFIG_NESTED = """\
+; Not a root: merged over the folder above (EditorConfigProperties::MergeOver).
+[*.txt]
+indent_size = 5
+trim_trailing_whitespace = false
+
+[ec-{a,b,{c,d}}.txt]
+indent_style = tab
+
+[unclosed-{a,b.txt]
+indent_size = 9
+"""
+MARKDOWN_BLOCKS = """\
+---
+title: every block the markdown view lays out
+tags: [qa, soak]
+---
+
+# Heading one
+
+Setext heading
+--------------
+
+A paragraph with *emphasis*, **strong**, `code with [a link](x) inside`, ~~struck~~ text,
+a [relative link](../README.md), an [anchor](#heading-one), a [missing one](nowhere.md),
+a [folder](../src), a [program](../taskflow), <https://example.com/auto>, a bare
+https://example.com/path_(with)_parens. and src/main.cpp:12 beside ../include/scheduler.hpp:3:4.
+
+- [ ] an open task
+- [x] a done task
+  - [ ] a nested one
+- a plain item
+  continued on the next line
+
+1. first
+2. second
+   1. nested ordered
+10) another marker
+
+> a quote
+> > nested, with `code`
+> - and a list
+
+| left | centre | right |
+|:-----|:------:|------:|
+| a    | **b**  | `c`   |
+| a longer cell | | 3 |
+| a row | with | too | many | cells |
+
+```cpp
+int main() { return 0; }
+```
+
+~~~
+a tilde fence
+```
+still inside
+~~~
+
+    an indented code block
+
+***
+
+![an image](missing.png "title")
+
+![a picture that is there](picture.png) and ![one in a folder](sub/wide.png "wide") beside
+![a file cut short](cut-short.png), ![a header with no picture](header-only.png),
+![one too large to draw](huge.png), ![text named as a picture](ec-tabs.txt) and
+![one on the web](https://example.com/badge.svg).
+
+<details><summary>html</summary>raw</details>
+
+Term
+: a definition-looking line
+
+[reference]: https://example.com "a reference definition"
+
+```
+an unclosed fence
+"""
+MARKDOWN_FILE = "blocks.md"
+CONTENT_OPENABLE = [MARKDOWN_FILE, "ec-tabs.txt", "ec-2.txt", "ec-09.txt", "ec-0.txt", "ec-zed.txt", "ec-bad.txt",
+                    "sub/ec-a.txt", "sub/ec-d.txt", "sub/deeper/plain.txt", "Makefile"]
+
+
+def png_bytes(width: int, height: int, declared: tuple[int, int] | None = None) -> bytes:
+    """A PNG of one colour, `width` x `height`; `declared` is the size its
+    header claims when that is not the truth.
+
+    >>> data = png_bytes(3, 2)
+    >>> data[1:4], struct.unpack(">II", data[16:24]), data[-8:-4]
+    (b'PNG', (3, 2), b'IEND')
+    >>> struct.unpack(">II", png_bytes(1, 1, declared=(70000, 9))[16:24])
+    (70000, 9)
+    """
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    rows = b"".join(b"\x00" + bytes([40, 120, 200]) * width for _ in range(height))
+    header = struct.pack(">IIBBBBB", *(declared or (width, height)), 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+def seed_markdown_images(root: Path) -> None:
+    """The pictures MARKDOWN_BLOCKS names: two that draw, one cut short in its
+    pixels, one that is a header and nothing else, and one whose header claims
+    a size no texture has."""
+    whole = png_bytes(320, 120)
+    (root / "picture.png").write_bytes(whole)
+    (root / "sub" / "wide.png").write_bytes(png_bytes(1600, 40))
+    (root / "cut-short.png").write_bytes(whole[:len(whole) // 2])
+    (root / "header-only.png").write_bytes(whole[:33])
+    (root / "huge.png").write_bytes(png_bytes(1, 1, declared=(70000, 70000)))
+
+
+def seed_content_files(project: Path) -> None:
+    """The files of CONTENT_OPENABLE with the two .editorconfig files that govern
+    them: every glob form a section may have (braces, nested braces, numeric
+    ranges with and without leading zeros and below zero, a negated class, `**`),
+    every property with a value it takes and one it refuses, and a markdown file
+    with each block and link kind. Confined to their own folder, so the project's
+    other files keep the settings every earlier run had."""
+    root = project / CONTENT_DIR
+    (root / "sub" / "deeper").mkdir(parents=True, exist_ok=True)
+    (root / ".editorconfig").write_text(EDITORCONFIG)
+    (root / "sub" / ".editorconfig").write_text(EDITORCONFIG_NESTED)
+    (root / MARKDOWN_FILE).write_text(MARKDOWN_BLOCKS)
+    seed_markdown_images(root)
+    for name in CONTENT_OPENABLE:
+        path = root / name
+        if not path.exists():
+            path.write_bytes(b"first   \n\tsecond\n        third \t\nno newline at the end")
+
+
+# What tools/qa/plugins' QA plugins act on (PROFILE_PLUGINS): a language each
+# claims by extension, and C++ for the snippets.
+PLUGIN_FILES = {
+    "notes.qaapi": "line one\nline two\nline three\nline four\n",
+    "other.qaapi": "other one\nother two\n",
+    "qa-plugins/pipe.qasave": "keep qa-todo here\nand qa-todo there\n",
+    "qa-plugins/main.qalsp": "qa_name = 1\nuse qa_name\n",
+    "qa-plugins/other.qalsp": "use qa_name\nuse qa_name\n",
+    "qa-plugins/old.qalsp": "old\n",
+    "qa-plugins/snip.cpp": "#include <vector>\n\nint snip() {\n\n\n\n  return 0;\n}\n",
+}
+SNIPPET_FILE = "qa-plugins/snip.cpp"
+# tools/qa/plugins/qa-snippets: a prefix each, and one no snippet has.
+SNIPPET_PREFIXES = ("fori", "mirr", "pick", "nest", "vars", "qs_", "zzz")
+# What a hand does inside a snippet session, as key presses ("type:" is typed).
+SNIPPET_STEPS: dict[str, tuple[str, ...]] = {
+    "next": ("Tab",), "previous": ("shift+Tab",), "through": ("Tab", "Tab", "Tab", "Tab"),
+    "type": ("type:total",), "erase": ("BackSpace",), "erase-forward": ("Delete",),
+    "retype": ("type:ab", "BackSpace", "BackSpace", "BackSpace"), "choice": ("Down", "Return"),
+    "choice-back": ("shift+Tab", "Up"), "leave": ("Escape",), "caret-out": ("Home",), "caret-in": ("Left", "Right"),
+    "line-away": ("Up", "Up"), "undo": ("ctrl+z",), "redo": ("ctrl+shift+z",), "newline": ("Return",),
+    "nested": ("Tab", "type:x", "shift+Tab", "type:y"),
+}
+# What a person answers "Remind me about this note" with (project/NoteReminders.cpp
+# ParseReminderWhen): relative, a day and a time, repeating, and what is refused
+# -- empty, unreadable, a date that does not exist, a time already past.
+REMINDER_WHENS = ("in 1 minute", "in 2 minutes", "in 3 hours", "tomorrow", "tomorrow at 9", "today at 23:59",
+                  "friday 8:30", "every day at 9", "daily", "weekdays", "every weekday at 7:15", "every monday",
+                  "every 2 days", "2031-02-28 10:00", "2031-02-30", "2001-01-01", "in 0 minutes", "25:61",
+                  "", "soon", "every", "in minutes")
+
+
+USER_THEMES = ("qa-fine", "qa-low", "qa-half", "qa-bad")
+
+
+def seed_user_themes(folder: Path) -> None:
+    """Theme files of the user's own, in the app's themes folder: one that passes
+    the contrast check (render/ThemeGate.cpp runs on a user's file only), one
+    whose every colour is the same grey and fails each pair, one cut short and
+    one that is no theme. Made from the bundled files, so they follow the format."""
+    bundled = q.REPO / "assets" / "themes"
+    folder.mkdir(parents=True, exist_ok=True)
+    fine = (bundled / "dark-contrast.theme").read_text()
+    light = (bundled / "light.theme").read_text()
+    grey = "".join(line if line.startswith("#") else _HEX_COLOUR.sub("#7f7f7f", line)
+                   for line in light.splitlines(keepends=True))
+    (folder / "qa-fine.theme").write_text(fine)
+    (folder / "qa-low.theme").write_text(grey)
+    (folder / "qa-half.theme").write_text("".join(fine.splitlines(keepends=True)[:24]))
+    (folder / "qa-bad.theme").write_text("qa-bad Sideways\nwindow_background #zzzzzz\nno_such_role #000000\n")
+
+
+def seed_plugin_files(project: Path) -> None:
+    for name, text in PLUGIN_FILES.items():
+        path = project / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.exists():
+            path.write_text(text)
 
 
 # ---- the outside world ----------------------------------------------------------
@@ -631,6 +916,10 @@ def apply_external(project: Path, op: str, target: str, counter: int) -> None:
         if op == "compile-flags":
             # What clangd needs to resolve the fixture's includes (flows_lsp_debug._lsp_ready).
             (project / "compile_flags.txt").write_text("-Iinclude\n-std=c++17\n")
+        elif op == "qa-content":
+            seed_content_files(project)
+        elif op == "plugin-files":
+            seed_plugin_files(project)
         elif op == "chaos-file":
             # A file for tools/qa/plugins/qa-chaos-lsp's server (CHAOS_FILES slots).
             folder = project / "qa-chaos"
@@ -884,10 +1173,10 @@ def xdotool_chord(chord: str) -> str | None:
 PROFILES: dict[str, dict[str, float]] = {
     "default": {"element": 28, "text": 8, "chord": 12, "command": 7, "type": 10, "burst": 5, "drag": 4,
                 "wheel": 4, "point": 3, "setting": 3, "window": 2, "terminal": 2, "file": 3,
-                "external": 2, "kill9": 0.4, "ime": 1.5, "project": 0.6},
+                "external": 2, "kill9": 0.4, "ime": 1.5, "project": 0.6, "content": 1.5},
     # Editing: text, keys, typing and saves; the data-loss oracles get the most to check.
     "editing": {"element": 8, "text": 20, "chord": 20, "type": 22, "burst": 10, "command": 6, "file": 4,
-                "wheel": 3, "external": 3, "kill9": 0.6, "setting": 2, "ime": 4},
+                "wheel": 3, "external": 3, "kill9": 0.6, "setting": 2, "ime": 4, "content": 3},
     # Layout and painting: splits, drags, resizes, zoom and fractional scales (W7).
     "layout": {"element": 20, "drag": 12, "window": 8, "setting": 10, "wheel": 8, "command": 8,
                "chord": 8, "text": 6, "type": 4, "point": 4, "burst": 4},
@@ -912,12 +1201,12 @@ PROFILES: dict[str, dict[str, float]] = {
     # profiles kill three times in 1500 steps; the restore that loses a buffer
     # was the soak's largest severe family on a budget of a few kills a day.
     "crash": {"type": 22, "text": 8, "chord": 12, "file": 8, "command": 5, "element": 8, "burst": 4,
-              "external": 3, "setting": 2, "kill9": 8, "diskfull": 3},
+              "external": 3, "setting": 2, "kill9": 8, "diskfull": 3, "statefault": 2, "coldstart": 1},
     # The Lua plugin host: the bundled data-only plugins loaded, their commands
     # run, their surfaces (a panel tab, inline insets, lenses, highlights) under
     # the pointer and the keys, and the host reloaded under all of it.
-    "plugins": {"plugin": 14, "element": 18, "type": 10, "text": 8, "chord": 10, "command": 6, "wheel": 4,
-                "setting": 4, "window": 3, "burst": 3, "file": 3, "kill9": 0.4},
+    "plugins": {"plugin": 14, "snippet": 8, "element": 18, "type": 10, "text": 8, "chord": 10, "command": 6,
+                "wheel": 4, "setting": 4, "window": 3, "burst": 3, "file": 3, "kill9": 0.4},
     # Diffs: structural refinement over generated code, typed into on the editable side
     # -- and killed there: text typed only into a diff was staged nowhere, and no
     # profile both typed into one and killed (TD-2026-11-19-453).
@@ -935,7 +1224,11 @@ PROFILE_PLUGINS: dict[str, tuple[str, ...]] = {
     "tooling": ("cpp-lsp", "gdb-dap", "todo-highlight", "eol-annotations", "language-tools", "qa-tests",
                 "qa-chaos-lsp", "qa-chaos-dap"),
     # Self-contained: no network, no tool to install (prettier and eslint run npx).
-    "plugins": ("surface-preview", "presentation-demo", "todo-highlight", "eol-annotations", "language-tools"),
+    # And tools/qa's own: every provider and event (qa-api), snippets, the save
+    # pipeline, a scripted language server whose edits reach other files (qa-lsp),
+    # and registrations the host refuses (qa-broken).
+    "plugins": ("surface-preview", "presentation-demo", "todo-highlight", "eol-annotations", "language-tools",
+                "qa-api", "qa-snippets", "qa-save", "qa-lsp", "qa-broken"),
 }
 # Settings the plugin source flips: what plugin content is laid out and where.
 PLUGIN_SETTINGS = ("plugins.inline_surfaces", "plugins.code_lens_above")
@@ -972,6 +1265,13 @@ INVARIANT_EVERY = 5
 # wait for the flush, the relaunch, the restore); three unless the profile is
 # about that.
 PROFILE_RELAUNCHES = {"crash": 12}
+# The remote faults with an oracle of their own, beside remote_host.FAULTS: the
+# host stops answering (mo.HostStall), the host refuses a save (mo.PushRefused).
+JUDGED_REMOTE_FAULTS = ("stall", "refuse")
+# What follows a reminder the run set: the note clock moved to it (mo.ReminderClock).
+NOTE_CLOCK_FOLLOW_UP = "@note-clock"
+# Where a machine keeps its notes, under its home: the hub's, on the run's host.
+NOTES_UNDER_HOME = Path(".local") / "share" / "microide" / "notes"
 DEFAULT_RELAUNCHES = 3
 COMMAND_PROFILES = ("commands", "editor")
 ALL_PROFILES = tuple(PROFILES) + COMMAND_PROFILES
@@ -993,6 +1293,7 @@ class Monkey:
     # What each outside-world step did to a remote project's host; None for a
     # local project.
     host_journal: rh.HostJournal | None = None
+    notes_converge: mo.NotesConvergence | None = None
 
     def __init__(self, app: q.App, seed: int, profile: str = "default", project: Path | None = None,
                  coverage: mm.Coverage | None = None, corpus: mm.Corpus | None = None,
@@ -1043,13 +1344,20 @@ class Monkey:
             "external": self.external_action, "kill9": self.kill9_action, "diff": self.diff_action,
             "tooling": self.tooling_action, "remote": self.remote_action, "plugin": self.plugin_action,
             "scale": self.scale_action, "diskfull": self.diskfull_action, "ime": self.ime_action,
-            "project": self.project_action,
+            "project": self.project_action, "content": self.content_action, "snippet": self.snippet_action,
+            "statefault": self.statefault_action, "coldstart": self.coldstart_action,
         }
         self._plugin_commands: list[str] | None = None
+        self._content_ready = False
+        self._plugin_files_ready = False
         self._tooling_ready = False
         self.data = mo.DataOracle(app)
         self.undo = mo.UndoAlgebra(app, random.Random(seed ^ 0x0DD))
         self._ime_buffer: dict[str, Any] | None = None
+        self.state_faults = mo.StateLoadFault(app)
+        self.self_account = mo.SelfAccount(app)
+        self.reminder_clock = mo.ReminderClock(app)
+        self.cold_start = mo.ColdStartSpec(app)
         self.resources = mo.ResourceOracle(app)
         self.liveness = mo.Liveness(app)
         self.frames = mo.FrameLatency(app)
@@ -1060,6 +1368,18 @@ class Monkey:
         self.dap_settle = mo.dap_settle(app)
         self.converge = mo.RemoteConvergence(app, project, host.root, host.open_line()) \
             if host is not None and project is not None else None
+        remote = host is not None and project is not None
+        self.host_stall = mo.HostStall(app, host, project) if remote else None
+        self.push_refused = mo.PushRefused(app, project, host.root) if remote else None
+        self.notes_converge = None
+        self.notes_hub_steps: list[str] = []
+        if remote:
+            # The app's notes linked to the run's host as their hub: the second
+            # client's changes arrive there (remote_action), and both folders
+            # are compared whenever the project's trees are.
+            self.notes_converge = mo.NotesConvergence(app, host.home / NOTES_UNDER_HOME,
+                                                      Path(app.work) / "data" / "microide" / "notes")
+            app.send_line(f"set-setting notes.sync_host {host.name}", record=False)
         self.new_states = 0
         self.new_transitions = 0
         # The state after each step, stamped on the run's actions: what a replay
@@ -1314,12 +1634,24 @@ class Monkey:
             command = mixed_command(self.rng, self.files)
         elif follow_up := self._command_follow_up:
             self._command_follow_up = None
+            if follow_up == NOTE_CLOCK_FOLLOW_UP:
+                self.app.record_external({"external": "note-clock"})
+                self._report(f"the note clock moved at step {self.step_index}", self.reminder_clock.run())
+                return "cmd:note-clock"
+            if follow_up.startswith("notes-remind"):
+                # Its time comes next, by the clock moved to it rather than waited for.
+                self._command_follow_up = NOTE_CLOCK_FOLLOW_UP
             command = follow_up
         else:
             _, verb = self._pick([(f"cmd:{v}", v) for v in self._command_list()])
             command = mixed_command(self.rng, self.files + self.weird, [verb])
             if verb == "review-branch":
                 self._command_follow_up = "branch-review-comment " + q.quote_arg(self.rng.choice(REVIEW_NOTES))
+            elif verb == "notes-remind":
+                # A random argument is refused before a time is read; a note in
+                # front first, or there is nothing to be reminded about.
+                command = "quick-note"
+                self._command_follow_up = ("notes-remind " + self.rng.choice(REMINDER_WHENS)).strip()
         self.app.send_line(command)
         return f"cmd:{command.split(' ', 1)[0]}"
 
@@ -1601,9 +1933,41 @@ class Monkey:
             self.app.foreign_clipboard_image(self.rng.choice(xc.IMAGE_KINDS))
             self.app.key("ctrl+shift+v")
             return "terminal:paste-image"
+        if roll < 0.25:
+            return self._terminal_mouse()
         _, line = self._pick([(f"terminal:{line[:12]}", line) for line in TERMINAL_LINES])
         self.app.type(line)
         return "terminal:line"
+
+    def _terminal_mouse(self) -> str:
+        """A program holding the mouse (TERMINAL_MOUSE_MODES) while the pointer
+        moves, presses, drags and scrolls over the terminal: reports to the
+        program, in the encoding it asked for, with the modifiers held."""
+        mode = self.rng.choice(TERMINAL_MOUSE_MODES)
+        off = "l\\033[?".join(mode.split(";"))
+        self.app.type(f"printf '\\033[?{mode}h'; timeout {MOUSE_HOLD_S} cat >/dev/null; printf '\\033[?{off}l'\n")
+        panel = (self._ui().get("surfaces") or {}).get("bottomPanel")
+        if not panel or panel[2] < 40 or panel[3] < 40:
+            return f"terminal:mouse-{mode}"
+        forbidden = self._forbidden_rects(self._ui())
+
+        def point() -> tuple[int, int]:
+            return (int(panel[0] + self.rng.uniform(0.1, 0.9) * panel[2]),
+                    int(panel[1] + self.rng.uniform(0.4, 0.9) * panel[3]))
+        for _ in range(self.rng.randint(2, 5)):
+            x, y = point()
+            if self._inside(forbidden, x, y):
+                continue
+            kind = self.rng.choice(("move", "click", "right", "wheel", "drag", "shift-wheel"))
+            if kind == "move":
+                self.app.move(x, y)
+            elif kind in ("click", "right"):
+                self.app.click(x, y, button=1 if kind == "click" else 3)
+            elif kind == "drag":
+                self.app.drag(x, y, *point(), steps=3)
+            else:
+                self.app.wheel(x, y, self.rng.choice([-3, -1, 1, 3]), ("shift",) if kind == "shift-wheel" else ())
+        return f"terminal:mouse-{mode}"
 
     def file_action(self) -> str:
         files = self.weird or self.files
@@ -1880,6 +2244,26 @@ class Monkey:
                                          if c.get("command") and c.get("plugin")]
             except (q.QaFailure, TypeError):
                 self._plugin_commands = []
+        if self.project is not None and (not self._plugin_files_ready or self.rng.random() < 0.15):
+            # A file one of the QA plugins claims, in front: its providers, save
+            # participants and language server answer for that file alone.
+            self._seed_plugin_files()
+            name = self.rng.choice(sorted(PLUGIN_FILES))
+            self.app.send_line(f"open {q.quote_arg(str(self.project / name))}")
+            if name.endswith(".qalsp"):
+                # On the symbol the scripted server knows, then a request whose
+                # answer is a workspace edit: a rename reaching the file that
+                # is not open (it asks first; the prompt is the next steps'),
+                # a code action that creates and renames files.
+                self.app.send_line("goto 2:6")
+                request = self.rng.choice((f"rename-symbol qa_name{self.counter % 3}", "code-actions",
+                                           "find-references", "goto-definition", ""))
+                if request:
+                    self.app.send_line(request)
+                if request == "code-actions":
+                    self.app.key("Return")
+                return f"plugin:qalsp-{request.split(' ', 1)[0]}"
+            return f"plugin:open-{Path(name).suffix}"
         roll = self.rng.random()
         if roll < 0.08 or not self._plugin_commands:
             self.app.send_line("plugins-reload")
@@ -1893,6 +2277,76 @@ class Monkey:
         self.app.send_line(command)
         return f"plugin:{command}"
 
+    def _seed_plugin_files(self) -> None:
+        if self._plugin_files_ready or self.project is None:
+            return
+        self._plugin_files_ready = True
+        self._seed("plugin-files")
+
+    def _seed(self, op: str) -> None:
+        """A seeding step of the outside world, recorded so a replay makes the same."""
+        self.counter += 1
+        self.app.record_external({"external": op, "target": "", "counter": self.counter})
+        self._apply_to_world(op, "", self.counter)
+
+    def snippet_action(self) -> str:
+        """A snippet session (editor/SnippetEngine.cpp; the snippets are
+        tools/qa/plugins/qa-snippets'): started by a prefix and Tab or from the
+        Insert Snippet list, then walked -- Tab and Shift+Tab between the tab
+        stops, typing and erasing in a mirrored one, a choice stepped through,
+        the caret taken out of the stop, Escape. A profile without that plugin
+        has no snippets, and the same keys are plain editing."""
+        if self.project is None:
+            return self.command_action()
+        if not self._plugin_files_ready or self.rng.random() < 0.3:
+            self._seed_plugin_files()
+            self.app.send_line(f"open {q.quote_arg(str(self.project / SNIPPET_FILE))}")
+            self.app.send_line(f"goto {self.rng.randint(4, 6)}")
+            prefix = self.rng.choice(SNIPPET_PREFIXES)
+            if self.rng.random() < 0.3:
+                self.app.send_line("insert-snippet")
+                self.app.type(prefix[:2])
+                self.app.key("Return")
+                return "snippet:list"
+            self.app.type(prefix)
+            self.app.key("Tab")
+            return f"snippet:expand-{prefix}"
+        kind, keys = self._pick([(f"snippet:{name}", (name, keys)) for name, keys in SNIPPET_STEPS.items()])[1]
+        for key in keys:
+            if key.startswith("type:"):
+                self.app.type(key[5:])
+            else:
+                self.app.key(key)
+        return f"snippet:{kind}"
+
+    def content_action(self) -> str:
+        """One of the files under qa-content/ in front (seed_content_files): its
+        .editorconfig read and applied, a save through what that asks for, the
+        markdown file turned to its laid-out view and back, a task ticked. Or one
+        of the user's own themes (seed_user_themes)."""
+        if self.project is None:
+            return self.command_action()
+        if not self._content_ready:
+            self._content_ready = True
+            self._seed("qa-content")
+            self._seed("user-themes")
+            self.app.send_line("theme-reload")
+        if self.rng.random() < 0.12:
+            # A theme of the user's own: listed, chosen, refused, reloaded.
+            command = self.rng.choice(("theme-reload", "colorscheme list",
+                                       *(f"colorscheme {name}" for name in USER_THEMES)))
+            self.app.send_line(command)
+            return f"content:theme:{command.split()[-1]}"
+        name = MARKDOWN_FILE if self.rng.random() < 0.3 else self.rng.choice(CONTENT_OPENABLE)
+        self.app.send_line(f"open {q.quote_arg(str(self.project / CONTENT_DIR / name))}")
+        if name.endswith(".md"):
+            follow = self.rng.choice(("markdown-view-toggle", "toggle-task", f"goto {self.rng.randint(1, 70)}"))
+        else:
+            follow = self.rng.choice(("save", "type " + q.quote_arg("\tx  "), "format-document", ""))
+        if follow:
+            self.app.send_line(follow)
+        return f"content:{Path(name).suffix or name}:{follow.split(' ', 1)[0]}"
+
     def remote_action(self) -> str:
         """The connection under a remote project: the link cut or the host's server
         killed (recorded, so a replay cuts it at the same point), or one of the
@@ -1901,11 +2355,30 @@ class Monkey:
         if self.host is None:
             return self.command_action()
         if self.rng.random() < 0.3:
-            kind = self.rng.choice(rh.FAULTS)
+            kind = self.rng.choice(rh.FAULTS + JUDGED_REMOTE_FAULTS)
             self.counter += 1
-            self.app.record_external({"external": "remote-fault", "target": kind, "counter": self.counter})
-            self.host.fault(kind)
+            target = kind
+            if kind == "refuse":
+                name = self.push_refused.candidate(self.files)
+                if name is None:
+                    return "remote:fault-refuse-nothing"
+                target = f"refuse:{name}"
+            self.app.record_external({"external": "remote-fault", "target": target, "counter": self.counter})
+            self._remote_fault(target, self.counter)
             return f"remote:fault-{kind}"
+        if self.notes_converge is not None and self.rng.random() < 0.2:
+            # The second client of the notes hub changes a note there, and now
+            # and then this machine edits one of its own or asks for a sync.
+            self.counter += 1
+            op = self.rng.choice(mo.NOTES_HUB_OPS)
+            self.app.record_external({"external": "notes-hub", "target": op, "counter": self.counter})
+            self._note_host_step(mo.apply_to_notes_hub(self.notes_converge.hub, op, self.counter))
+            follow = self.rng.choice(("", "", "notes-sync", "quick-note"))
+            if follow:
+                self.app.send_line(follow)
+            if follow == "quick-note":
+                self.app.type(self.rng.choice(("# Mine\n", "a line of this machine\n", "- [ ] a task\n")))
+            return f"remote:notes-{op}"
         roll = self.rng.random()
         if roll < 0.08:
             # Another machine left its open files on the host; this one connects
@@ -1941,6 +2414,9 @@ class Monkey:
         if op in NOTE_EXTERNAL_OPS:
             apply_note_external(self.app.work / "data" / "microide" / "notes", op, counter)
             return
+        if op == "user-themes":
+            seed_user_themes(self.app.work / "config" / "microide" / "themes")
+            return
 
         def apply() -> None:
             apply_external(self.world, op, target, counter)
@@ -1971,6 +2447,34 @@ class Monkey:
         if found and self.host_journal is not None:
             evidence = {**evidence, "host-steps.txt": self.host_journal.text().encode()}
         self._report_with_evidence(label, found, evidence)
+        if self.notes_converge is not None:
+            found = self.notes_converge.check()
+            evidence = self.notes_converge.evidence
+            self.notes_converge.evidence = {}
+            if found:
+                evidence = {**evidence, "notes-hub-steps.txt": ("\n".join(self.notes_hub_steps) + "\n").encode()}
+            self._report_with_evidence(label, found, evidence)
+
+    def _note_host_step(self, what: str) -> None:
+        """What the second client did to the hub's notes, for a finding's evidence."""
+        self.notes_hub_steps.append(f"step {self.step_index}: {what}")
+
+    def _remote_fault(self, target: str, counter: int) -> None:
+        """One fault of the connection, as a run makes it and a replay makes it
+        again. A cut link and a killed server are only made (the convergence
+        oracle judges what followed); a host that stops answering and a save
+        it refuses are judged here (mo.HostStall, mo.PushRefused), and the
+        trees compared once the fault is over."""
+        kind, _, name = target.partition(":")
+        if kind == "stall":
+            self._report(f"the host stopped answering at step {self.step_index}", self.host_stall.run())
+            self._report_converged(f"after the host answered again at step {self.step_index}")
+        elif kind == "refuse":
+            if name:
+                self._report(f"the host refused a save at step {self.step_index}",
+                             self.push_refused.run(name, f"// refused by the host {counter}"))
+        else:
+            self.host.fault(kind)
 
     def _check_converged(self, label: str) -> None:
         if self.converge is None:
@@ -2041,6 +2545,52 @@ class Monkey:
         self.app.record_external({"external": "diskfull", "target": rule})
         self._report(f"disk full at step {self.step_index}", self._fail_save(rule))
         return "diskfull"
+
+    def statefault_action(self) -> str:
+        """A state record found damaged, cut short or unreadable at the next
+        start (mo.StateLoadFault): the app is quit as a person quits it, the
+        record changed while it is down, and the start judged. Only with nothing
+        unsaved -- a quit then asks nothing, and no text lives in the session
+        alone. Recorded as an external row, so a replay damages the same record
+        the same way at the same point."""
+        if self.relaunches >= self.max_relaunches:
+            return self.type_action()
+
+        if not self._quit_asks_nothing():
+            return "statefault:unsaved"
+        self.relaunches += 1
+        kind = self.rng.choice(mo.STATE_FAULT_KINDS)
+        role = self.rng.choice(sorted(mo.STATE_FAULT_RECORDS))
+        self.app.record_external({"external": "state-fault", "target": f"{kind}:{role}"})
+        self._report(f"state record {kind} at step {self.step_index}", self.state_faults.run(kind, role))
+        self.state = "relaunched"
+        return f"statefault:{kind}-{role}"
+
+    def coldstart_action(self) -> str:
+        """A cold start from a control spec (mo.ColdStartSpec), with nothing
+        unsaved. The spec is in the recorded row, so a replay starts on the
+        same one."""
+        if self.relaunches >= self.max_relaunches:
+            return self.type_action()
+        if not self._quit_asks_nothing():
+            return "coldstart:unsaved"
+        self.relaunches += 1
+        spec = mo.cold_start_spec(self.rng, [name for name in self.files
+                                             if self.project is not None and (self.project / name).is_file()])
+        self.app.record_external({"external": "cold-start", "target": json.dumps(spec, sort_keys=True)})
+        self._report(f"a cold start from a control spec at step {self.step_index}", self.cold_start.run(spec))
+        self.state = "relaunched"
+        return "coldstart:spec"
+
+    def _quit_asks_nothing(self) -> bool:
+        """Whether a quit ends the app without a question: nothing unsaved,
+        after a save of everything if need be, and no question already open
+        (a prompt in front holds the quit until it is answered)."""
+        def unsaved() -> bool:
+            return any(doc.get("dirty") for doc in self.data.documents(all_projects=True))
+        if unsaved():
+            self.app.send_line("save-all")
+        return not unsaved() and not self.app.ui().get("modal")
 
     def _state_write_notice(self) -> str | None:
         for row in self.app.query("notifications"):
@@ -2161,11 +2711,24 @@ class Monkey:
             target = row.get("target", "")
             replayed = self._fail_session_flush(target) if "@session " in target else self._fail_save(target)
             self._report("disk full (replayed)", replayed)
+        elif row.get("external") == "state-fault":
+            kind, _, role = row.get("target", "").partition(":")
+            if kind in mo.STATE_FAULT_KINDS and role in mo.STATE_FAULT_RECORDS:
+                self._report("state record fault (replayed)", self.state_faults.run(kind, role))
+        elif row.get("external") == "cold-start":
+            self._report("a cold start from a control spec (replayed)",
+                         self.cold_start.run(json.loads(row.get("target") or "{}")))
+        elif row.get("external") == "notes-hub":
+            if self.notes_converge is not None:
+                self._note_host_step(mo.apply_to_notes_hub(self.notes_converge.hub, row.get("target", ""),
+                                                           int(row.get("counter", 0))))
+        elif row.get("external") == "note-clock":
+            self._report("the note clock moved (replayed)", self.reminder_clock.run())
         elif row.get("external") == "slowread":
             self._hold_next_read(row.get("target", ""))
         elif row.get("external") == "remote-fault":
             if self.host is not None:
-                self.host.fault(row.get("target", ""))
+                self._remote_fault(row.get("target", ""), int(row.get("counter", 0)))
         elif row.get("external") == "remote-roam":
             if self.host is not None:
                 self.host.leave_session(self.files, int(row.get("counter", 0)))
@@ -2195,43 +2758,7 @@ class Monkey:
             self._dedupe(before)
 
     def _dedupe(self, since: int) -> None:
-        """Drops findings since index `since` whose signature this run has seen,
-        counting them; the first of each keeps its evidence directory. One
-        report's findings share a directory, so a repeated one gives it up only
-        when no first sighting is in it: removed under a new finding, the kill
-        report then wrote into nothing and the job died with every finding it
-        had (soak 66baa621cacb)."""
-        kept = self.app.findings[:since]
-        given_up: set[Path] = set()
-        ui = self.app.last_ui or {}
-        for finding in self.app.findings[since:]:
-            context = fnd.paint_context(finding.detail, ui.get("surfaces"), ui.get("elements"))
-            # A crash is keyed on the stack the app printed on its way down
-            # (App.crash_stack, resolved): "microide exited (-6)" was one
-            # signature for every assertion and segfault of an unsanitized build.
-            log_text = self.app.log_tail() if finding.kind in ("crash", "log") else ""
-            if finding.kind == "crash" and self.app.crash_stack:
-                log_text = self.app.crash_stack + "\n" + log_text
-            signature = fnd.signature(finding.kind, finding.detail, log_text, context)
-            entry = self.signatures.get(signature)
-            evidence = Path(finding.screenshot).parent if finding.screenshot else None
-            if entry is not None:
-                entry["count"] += 1
-                if evidence is not None and evidence.name.startswith("finding-"):
-                    given_up.add(evidence)
-                continue
-            self.signatures[signature] = {
-                "signature": signature, "kind": finding.kind, "detail": finding.detail[:2000],
-                "label": fnd.describe(finding.kind, finding.detail, context), "count": 1,
-                "step": self.step_index, "evidence": str(evidence or ""), "state": self.state,
-                "actions": len(self.app.actions),
-            }
-            kept.append(finding)
-        self.app.findings[:] = kept
-        held = {entry.get("evidence") for entry in self.signatures.values()}
-        for evidence in given_up:
-            if str(evidence) not in held:
-                shutil.rmtree(evidence, ignore_errors=True)
+        fnd.book(self.app, since, self.signatures, step=self.step_index, state=self.state)
 
     # ---- driving -------------------------------------------------------------------
 
@@ -2370,6 +2897,7 @@ class Monkey:
         label = "end of run"
         self._report_with_evidence(label, self.invariants.check(deep=True), self.invariants.evidence)
         self._report_data(label, self.data.check_clean())
+        self._report(label, self.self_account.check())
         if self.converge is not None:
             self._report_converged(label)
         self._report_with_evidence(label, self.resources.check(), self.resources.evidence)
@@ -2396,6 +2924,8 @@ class Monkey:
         reserve = finish
         if self.converge is not None:
             self.converge.end_by = q.JOB_DEADLINE - finish
+            if self.notes_converge is not None:
+                self.notes_converge.end_by = self.converge.end_by
             reserve += self.converge.window_seconds()
         return step_budget(time_budget, q.JOB_DEADLINE - now, reserve)
 
@@ -2481,5 +3011,10 @@ class Monkey:
                 # boundaries by how they ended, invariant checks answered, and
                 # slow answers put down to a starved machine instead of filed.
                 "kill_points": dict(self.data.point_outcomes), "invariant_checks": self.invariants.checks,
-                "starved": self.liveness.starved,
-                **({"converge": dict(self.converge.outcomes)} if self.converge is not None else {})}
+                "starved": self.liveness.starved, "state_faults": dict(self.state_faults.outcomes),
+                "self_account": dict(self.self_account.outcomes),
+                "reminder_clock": dict(self.reminder_clock.outcomes),
+                "cold_start": dict(self.cold_start.outcomes),
+                **({"converge": dict(self.converge.outcomes), "host_stall": dict(self.host_stall.outcomes),
+                    "push_refused": dict(self.push_refused.outcomes),
+                    "notes_converge": dict(self.notes_converge.outcomes)} if self.converge is not None else {})}

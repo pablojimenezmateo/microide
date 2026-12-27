@@ -17,6 +17,7 @@
 #include "editor/WelcomeView.h"
 #include "plugin/PluginHost.h"
 #include "project/NoteHistoryGate.h"
+#include "project/NotesLibrary.h"
 #include "project/ProjectId.h"
 #include "project/remote/RemoteServerClient.h"
 #include "project/ProjectLocality.h"
@@ -193,7 +194,7 @@ class RemoteHostService {
   bool ShowSignInTerminal(std::string_view host);
   bool AwaitsSignIn(std::string_view host = {}) const;
   void Disconnect(std::string_view host = {}, std::string_view reason = {});
-  void PersistMirrors();
+  void SettleForQuit();
   bool StopServer(std::string_view host, bool restart);
   std::optional<ServerStopRequest> ServerStop(std::string_view host, bool restart) const;
   std::optional<ServerEnds> LiveServerEnds(std::string_view host) const;
@@ -362,7 +363,8 @@ class RemoteHostService {
   std::map<std::string, PortWatch, std::less<>> port_watches_;
   project::remote::MirrorRoutingWriteGate local_project_write_gate_;
   project::NoteHistoryGate note_history_gate_{
-      local_project_write_gate_, std::chrono::minutes{ReadIntSetting(kNoteHistoryIntervalSetting, nullptr).value()}};
+      local_project_write_gate_, project::notes::NotesRoot(),
+      std::chrono::minutes{ReadIntSetting(kNoteHistoryIntervalSetting, nullptr).value()}};
   std::string banner_line_;
   std::map<std::filesystem::path, Project> projects_;
   std::set<std::filesystem::path> removing_;

@@ -373,6 +373,43 @@ std::size_t CountPixelDifferencesInRect(SDL_Surface* lhs,
   return differences;
 }
 
+std::size_t PixelsOfColour(const SoftwareCanvas& canvas, SDL_FRect area, SDL_Color colour) {
+  std::size_t count = 0;
+  for (int y = static_cast<int>(area.y); y < static_cast<int>(area.y + area.h); ++y) {
+    for (int x = static_cast<int>(area.x); x < static_cast<int>(area.x + area.w); ++x) {
+      const SDL_Color pixel = canvas.PixelAt(x, y);
+      count += pixel.r == colour.r && pixel.g == colour.g && pixel.b == colour.b ? 1 : 0;
+    }
+  }
+  return count;
+}
+
+void TestTheFallbackBackendDrawsItsFixedCellsWithoutAFont() {
+  microide::render::DebugTextBackend backend;
+  Expect(std::string_view(backend.Name()) == "debug", "the backend without a font names itself");
+  Expect(backend.MeasureWidth("abc") == 3.0f * backend.CharWidth() &&
+             backend.MeasureWidthIfCheap("abc") == std::optional<float>(backend.MeasureWidth("abc")),
+         "it measures a cell per character, and that is always cheap");
+
+  SoftwareCanvas canvas{64, 32};
+  SDL_SetRenderDrawColor(canvas.renderer(), 0, 0, 0, 255);
+  SDL_RenderClear(canvas.renderer());
+  microide::render::StringTextureCache cache;
+  const SDL_Color red{255, 0, 0, 255};
+  const SDL_FRect whole{0.0f, 0.0f, 64.0f, 32.0f};
+  backend.DrawString(canvas.renderer(), cache, 8.0f, 8.0f, red, "");
+  backend.DrawString(nullptr, cache, 8.0f, 8.0f, red, "HH");
+  Expect(PixelsOfColour(canvas, whole, red) == 0, "an empty string or no renderer draws nothing");
+
+  backend.DrawString(canvas.renderer(), cache, 8.0f, 8.0f, red, "HH");
+  const SDL_FRect cells{8.0f, 8.0f, 2.0f * backend.CharWidth(), 8.0f};
+  const std::size_t inside = PixelsOfColour(canvas, cells, red);
+  Expect(inside > 0, "two characters are drawn in the colour asked for");
+  Expect(PixelsOfColour(canvas, whole, red) == inside, "and only inside the two cells they were given");
+  const SDL_FRect first_cell{8.0f, 8.0f, backend.CharWidth(), 8.0f};
+  Expect(PixelsOfColour(canvas, first_cell, red) * 2 == inside, "each in a cell of the width it measures");
+}
+
 void TestTheTestBinaryMeasuresTextInTheFontTheAppShips() {
   std::error_code ec;
   const std::filesystem::path beside = std::filesystem::read_symlink("/proc/self/exe", ec).parent_path() / "assets";
@@ -1862,6 +1899,162 @@ void TestEditorViewRendererFillsEveryCaretsSelection() {
   Expect(one_selection > 0, "the primary selection is filled");
   viewport.AddSecondaryCaretWithRange({.start = {1, 6}, .end = {1, 10}});
   Expect(selected_pixels() == 2 * one_selection, "a second caret's equal selection is filled like the first");
+}
+
+std::vector<microide::editor::EditorRowRecordFingerprint> FingerprintEditorRowsWithCarets(
+    const microide::render::TextRenderer& text_renderer,
+    const microide::render::Theme& theme,
+    microide::editor::TextViewport& viewport,
+    const SDL_FRect& rect) {
+  const std::optional<microide::editor::SelectionRange> no_range;
+  const std::optional<microide::editor::EditorBlameOverlay> no_blame;
+  const microide::editor::EditorViewRenderer renderer;
+  std::vector<microide::editor::EditorRowRecordFingerprint> rows;
+  renderer.FingerprintRows(
+      microide::editor::EditorViewRenderer::RowsArgs{
+          .text_renderer = text_renderer,
+          .theme = theme,
+          .viewport = viewport,
+          .rect = rect,
+          .draw_caret = true,
+          .active_search_match = no_range,
+          .blame_overlay = no_blame,
+          .find_scope = no_range,
+      },
+      rows);
+  return rows;
+}
+
+std::string CaretPartText(const std::vector<microide::editor::EditorRowRecordFingerprint>& rows, std::size_t row) {
+  return std::to_string(rows[row].parts[microide::editor::EditorRowRecordFingerprint::kCarets]);
+}
+
+void TestEditorViewRendererPaintsASecondaryCaretOnAnEmptyLine() {
+  using Fingerprint = microide::editor::EditorRowRecordFingerprint;
+  EnsureDummySdlVideoInitialized();
+  microide::render::TextRenderer text_renderer;
+  TextRendererTestAccess::SetBackend(text_renderer, std::make_unique<CountingTextBackend>());
+  const microide::render::Theme theme = microide::render::MakeDefaultTheme();
+
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent("ab\n\nab\n", "/tmp/editor-empty-line-caret.txt");
+  viewport.MoveCursorTo(0, 0);
+  const SDL_FRect rect{0.0f, 0.0f, 220.0f, 120.0f};
+  const auto metrics = microide::editor::EditorViewRenderer::ComputeMetrics(text_renderer, viewport, rect);
+  viewport.SetViewportSize(metrics.visible_rows, metrics.visible_columns);
+
+  const std::vector<Fingerprint> before = FingerprintEditorRowsWithCarets(text_renderer, theme, viewport, rect);
+  viewport.AddSecondaryCaret(1, 0);
+  const std::vector<Fingerprint> after = FingerprintEditorRowsWithCarets(text_renderer, theme, viewport, rect);
+
+  Expect(viewport.secondary_carets().size() == 1 &&
+             viewport.secondary_carets().front() == microide::editor::TextPosition{1, 0},
+         "fixture: one secondary caret sits on the empty line; carets: " +
+             std::to_string(viewport.secondary_carets().size()));
+  Expect(before.size() >= 3 && after.size() == before.size(),
+         "fixture: the three text rows are fingerprinted; before " + std::to_string(before.size()) + ", after " +
+             std::to_string(after.size()));
+  if (before.size() < 3 || after.size() != before.size()) {
+    return;
+  }
+  Expect(after[0].parts[Fingerprint::kCarets] == before[0].parts[Fingerprint::kCarets],
+         "fixture: the primary caret's row is unchanged; before " + CaretPartText(before, 0) + ", after " +
+             CaretPartText(after, 0));
+  Expect(after[1].parts[Fingerprint::kCarets] != before[1].parts[Fingerprint::kCarets],
+         "a secondary caret on an empty line is painted on its row; caret part before " + CaretPartText(before, 1) +
+             ", after " + CaretPartText(after, 1));
+}
+
+void TestEditorViewRendererPaintsASecondaryCaretAtTheEndOfALineScrolledOutOfView() {
+  using Fingerprint = microide::editor::EditorRowRecordFingerprint;
+  EnsureDummySdlVideoInitialized();
+  microide::render::TextRenderer text_renderer;
+  TextRendererTestAccess::SetBackend(text_renderer, std::make_unique<CountingTextBackend>());
+  const microide::render::Theme theme = microide::render::MakeDefaultTheme();
+
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent("abc\n" + std::string(1000, 'x') + "\n", "/tmp/editor-scrolled-line-end-caret.txt");
+  viewport.MoveCursorTo(1, 6);
+  const SDL_FRect rect{0.0f, 0.0f, 220.0f, 120.0f};
+  const auto metrics = microide::editor::EditorViewRenderer::ComputeMetrics(text_renderer, viewport, rect);
+  viewport.SetViewportSize(metrics.visible_rows, metrics.visible_columns);
+  viewport.SetHorizontalScroll(3);
+  Expect(viewport.horizontal_scroll() == 3,
+         "fixture: the view is scrolled three columns right; scroll " +
+             std::to_string(viewport.horizontal_scroll()));
+
+  const std::vector<Fingerprint> before = FingerprintEditorRowsWithCarets(text_renderer, theme, viewport, rect);
+  viewport.AddSecondaryCaret(0, 3);
+  const std::vector<Fingerprint> after = FingerprintEditorRowsWithCarets(text_renderer, theme, viewport, rect);
+
+  Expect(viewport.horizontal_scroll() == 3,
+         "fixture: adding the caret keeps the scroll; scroll " + std::to_string(viewport.horizontal_scroll()));
+  Expect(viewport.secondary_carets().size() == 1 &&
+             viewport.secondary_carets().front() == microide::editor::TextPosition{0, 3},
+         "fixture: one secondary caret sits at the end of the short line; carets: " +
+             std::to_string(viewport.secondary_carets().size()));
+  Expect(before.size() >= 2 && after.size() == before.size(),
+         "fixture: both text rows are fingerprinted; before " + std::to_string(before.size()) + ", after " +
+             std::to_string(after.size()));
+  if (before.size() < 2 || after.size() != before.size()) {
+    return;
+  }
+  Expect(after[0].parts[Fingerprint::kCarets] != before[0].parts[Fingerprint::kCarets],
+         "a secondary caret at the end of a line whose text is scrolled out is painted at the left edge; caret part "
+         "before " +
+             CaretPartText(before, 0) + ", after " + CaretPartText(after, 0));
+}
+
+void TestEditorViewRendererPaintsAPreviousRowSecondaryCaretOnOneWrappedRow() {
+  using Fingerprint = microide::editor::EditorRowRecordFingerprint;
+  EnsureDummySdlVideoInitialized();
+  microide::render::TextRenderer text_renderer;
+  TextRendererTestAccess::SetBackend(text_renderer, std::make_unique<CountingTextBackend>());
+  const microide::render::Theme theme = microide::render::MakeDefaultTheme();
+
+  microide::editor::TextViewport viewport;
+  viewport.LoadContent("abcdefghijklmnopqrstuvwxyz\nz", "/tmp/editor-wrap-secondary-caret.cpp");
+  viewport.SetSoftWrap(true);
+  const SDL_FRect rect{0.0f, 0.0f, 84.0f, 120.0f};
+  const auto metrics = microide::editor::EditorViewRenderer::ComputeMetrics(text_renderer, viewport, rect);
+  viewport.SetViewportSize(metrics.visible_rows, metrics.visible_columns);
+  Expect(metrics.visible_columns == 8,
+         "fixture: the pane is eight columns wide; columns " + std::to_string(metrics.visible_columns));
+
+  viewport.MoveCursorTo(1, 0);
+  viewport.MoveCursorLineEnd(false);
+  const std::vector<Fingerprint> plain = FingerprintEditorRowsWithCarets(text_renderer, theme, viewport, rect);
+
+  viewport.MoveCursorTo(1, 0);
+  viewport.AddSecondaryCaret(0, 10);
+  viewport.MoveCursorLineEnd(false);
+  const auto secondaries = viewport.secondary_caret_range_view();
+  Expect(secondaries.size() == 1, "fixture: one secondary caret; carets: " + std::to_string(secondaries.size()));
+  if (secondaries.size() != 1) {
+    return;
+  }
+  Expect(secondaries[0].position.line == 0 && secondaries[0].position.column == 16,
+         "fixture: End puts the secondary caret at the end of its wrapped row; column " +
+             std::to_string(secondaries[0].position.column));
+  Expect(secondaries[0].wrap_affinity == microide::editor::WrapRowAffinity::kPreviousRow,
+         "fixture: the secondary caret belongs to the row that ends at it");
+  const std::vector<Fingerprint> with = FingerprintEditorRowsWithCarets(text_renderer, theme, viewport, rect);
+
+  Expect(plain.size() >= 5 && with.size() == plain.size(),
+         "fixture: the five wrapped rows are fingerprinted; plain " + std::to_string(plain.size()) + ", with " +
+             std::to_string(with.size()));
+  if (plain.size() < 5 || with.size() != plain.size()) {
+    return;
+  }
+  Expect(with[1].parts[Fingerprint::kCarets] != plain[1].parts[Fingerprint::kCarets],
+         "the secondary caret is painted at the end of the row it belongs to; caret part plain " +
+             CaretPartText(plain, 1) + ", with " + CaretPartText(with, 1));
+  Expect(with[0].parts[Fingerprint::kCarets] == plain[0].parts[Fingerprint::kCarets],
+         "a secondary caret at the end of the second wrapped row is not painted on the first; caret part plain " +
+             CaretPartText(plain, 0) + ", with " + CaretPartText(with, 0));
+  Expect(with[2].parts[Fingerprint::kCarets] == plain[2].parts[Fingerprint::kCarets],
+         "a secondary caret that belongs to the previous row is not painted on the next; caret part plain " +
+             CaretPartText(plain, 2) + ", with " + CaretPartText(with, 2));
 }
 
 void TestEditorViewRendererClipsWrappedSelectionsPerRow() {
@@ -3843,7 +4036,7 @@ void TestACaretMoveThatGrowsTheStickyBandKeepsTheCaretInView() {
   Expect(size(6.0f).visible_rows == 6, "above the band's scopes the pane shows its six rows");
 
   viewport.MoveCursorTo(20, 0);
-  Expect(viewport.scroll_line() == 18, "the move scrolls the six rows to the caret");
+  Expect(viewport.scroll_line() == 17, "the move scrolls the six rows to the caret");
   const auto metrics = size(6.0f);
   Expect(metrics.sticky_scroll_rows == 4 && metrics.visible_rows == 2, "the band takes four rows there");
   Expect(caret_in_view(), "and the caret that brought the view there is still in it, not under row " +
@@ -3855,8 +4048,11 @@ void TestACaretMoveThatGrowsTheStickyBandKeepsTheCaretInView() {
 
   viewport.MoveCursorTo(5, 0);
   (void)size(6.0f);
+  Expect(caret_in_view(), "a move back shows the caret");
+  viewport.MoveCursorTo(6, 0);
+  (void)size(6.0f);
   const std::size_t scroll = viewport.scroll_line();
-  Expect(caret_in_view() && viewport.cursor_visual_row() > scroll, "a move back shows the caret under the top row");
+  Expect(caret_in_view() && viewport.cursor_visual_row() > scroll, "and a move down leaves it under the top row");
   (void)size(1.0f);
   Expect(viewport.scroll_line() == scroll && !caret_in_view(), "a pane made shorter afterwards does not move the view");
 }
@@ -3866,6 +4062,8 @@ void TestACaretMoveThatGrowsTheStickyBandKeepsTheCaretInView() {
 void RegisterTextRendererTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TextRenderer/ACaretMoveThatGrowsTheStickyBandKeepsTheCaretInView",
           TestACaretMoveThatGrowsTheStickyBandKeepsTheCaretInView);
+  AddTest(tests, "TextRenderer/TheFallbackBackendDrawsItsFixedCellsWithoutAFont",
+          TestTheFallbackBackendDrawsItsFixedCellsWithoutAFont);
   AddTest(tests, "TextRenderer/TheTestBinaryMeasuresTextInTheFontTheAppShips",
           TestTheTestBinaryMeasuresTextInTheFontTheAppShips);
   AddTest(tests, "TextRenderer clip-stable line keeps its pixels under a clip",
@@ -3914,6 +4112,12 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
           TestEditorViewRendererAdvancesPastWrappedEmptyLines);
   AddTest(tests, "TextRenderer editor view fills every caret's selection",
           TestEditorViewRendererFillsEveryCaretsSelection);
+  AddTest(tests, "TextRenderer editor view paints a secondary caret on an empty line",
+          TestEditorViewRendererPaintsASecondaryCaretOnAnEmptyLine);
+  AddTest(tests, "TextRenderer editor view paints a secondary caret at the end of a line scrolled out of view",
+          TestEditorViewRendererPaintsASecondaryCaretAtTheEndOfALineScrolledOutOfView);
+  AddTest(tests, "TextRenderer editor view paints a previous-row secondary caret on one wrapped row",
+          TestEditorViewRendererPaintsAPreviousRowSecondaryCaretOnOneWrappedRow);
   AddTest(tests,
           "TextRenderer editor view clips wrapped selections per row",
           TestEditorViewRendererClipsWrappedSelectionsPerRow);

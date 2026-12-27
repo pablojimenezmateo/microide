@@ -1369,6 +1369,10 @@
     std::string error;
     return shell.control_channel_service_.AnswerQuery(verb, args, &ok, &error);
   }
+  static util::JsonValue ControlQueryAnswer(WorkspaceShell& shell, const std::string& verb,
+                                            const util::JsonValue& args, bool* ok, std::string* error) {
+    return shell.control_channel_service_.AnswerQuery(verb, args, ok, error);
+  }
   static util::JsonValue ControlQueryWithError(WorkspaceShell& shell, const std::string& verb,
                                                std::string* error) {
     bool ok = false;

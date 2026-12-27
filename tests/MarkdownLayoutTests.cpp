@@ -127,6 +127,23 @@ void TestAPaneNarrowerThanItsIndentStillLaysOut() {
   Expect(!layout->rows.empty() && !layout->spans.empty(), "a quote and list deeper than a one-cell pane still lay out");
 }
 
+void TestATableRowIsAsTallAsTheTallestFaceInIt() {
+  MarkdownLayoutMetrics metrics = Metrics(80);
+  metrics.code.line = 2.0f * metrics.ui.line;
+  const auto layout = LayOutMarkdown(Parse("| plain | `code` |\n|--|--|\n| plain | plain |\n| `code` | plain |\n"),
+                                     metrics, {});
+  Expect(layout->rows.size() == 3, "a header and two body rows");
+  Expect(layout->rows[0].height == metrics.code.line && layout->rows[2].height == metrics.code.line,
+         "a row with a code span is as tall as the code face's line, whichever cell holds it: " +
+             std::to_string(layout->rows[0].height) + ", " + std::to_string(layout->rows[2].height));
+  Expect(layout->rows[1].height == metrics.ui.line, "a row of plain cells keeps the text face's line");
+  Expect(layout->rows[1].y == layout->rows[0].y + layout->rows[0].height &&
+             layout->rows[2].y == layout->rows[1].y + layout->rows[1].height,
+         "and the rows below start where the taller one ends");
+  const auto paragraph = LayOutMarkdown(Parse("plain `code`\n"), metrics, {});
+  Expect(paragraph->rows[0].height == layout->rows[0].height, "as a paragraph's row with a code span is");
+}
+
 void TestTableSharesThePane() {
   const auto doc = Parse("| a | b | c |\n|:--|--:|:-:|\n| " + std::string(120, 'x') + " | " + std::string(40, 'y') +
                          " | " + std::string(40, 'z') + " |\n");
@@ -256,6 +273,7 @@ void RegisterMarkdownLayoutTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownLayout/SourceLinesMapToRowsAndLinksHit", TestSourceLinesMapToRowsAndLinksHit);
   AddTest(tests, "MarkdownLayout/ImagesLayOutBySlot", TestImagesLayOutBySlot);
   AddTest(tests, "MarkdownLayout/TooLargeIsOneRow", TestTooLargeIsOneRow);
+  AddTest(tests, "MarkdownLayout/ATableRowIsAsTallAsTheTallestFaceInIt", TestATableRowIsAsTallAsTheTallestFaceInIt);
 }
 
 }

@@ -200,7 +200,9 @@ void TextViewport::EnsureInitialHighlightState() const {
     initial_highlight_state_.reset();
     return;
   }
-  if (initial_highlight_state_.has_value() && highlight_state_syntax_revision_ == document_->syntax_revision) {
+  const bool syntax_unchanged = highlight_state_syntax_revision_ == document_->syntax_revision;
+  if (initial_highlight_state_.has_value() && syntax_unchanged &&
+      initial_highlight_state_head_revision_ == document_->head_content_revision) {
     return;
   }
   util::PerformanceTrace::ScopeLabel perf_label("TextViewport::EnsureInitialHighlightState");
@@ -208,10 +210,19 @@ void TextViewport::EnsureInitialHighlightState() const {
     perf_label.Field("path", document_->path);
   }
   util::PerformanceTrace::Scope perf_scope(perf_label.View());
-  initial_highlight_state_ =
+  const SyntaxState detected =
       document_->language_override.empty()
           ? SyntaxHighlighter::InitialState(document_->path, document_->lines)
           : runtime_syntax::StateForFiletype(document_->language_override);
+  const bool head_edit_changed_the_language =
+      initial_highlight_state_.has_value() && syntax_unchanged && !(*initial_highlight_state_ == detected);
+  initial_highlight_state_ = detected;
+  initial_highlight_state_head_revision_ = document_->head_content_revision;
+  if (head_edit_changed_the_language) {
+    DropHighlightTokenCache();
+    line_highlight_states_valid_through_ = 0;
+    highlight_checkpoints_valid_through_ = 0;
+  }
 }
 
 void TextViewport::StoreLineHighlightState(std::size_t line, const SyntaxState& state) const {

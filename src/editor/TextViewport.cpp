@@ -99,7 +99,10 @@ TextViewport::LineCaret TextViewport::CaretForLine(std::size_t line_index) const
   if (line_index != cursor_line_ || line_index >= document_->lines.size()) {
     return {};
   }
-  const std::size_t caret_visual = VisualColumnAt(line_index, cursor_column_);
+  return CaretAtVisualColumn(VisualColumnAt(line_index, cursor_column_));
+}
+
+TextViewport::LineCaret TextViewport::CaretAtVisualColumn(std::size_t caret_visual) const {
   if (caret_visual >= horizontal_scroll_ &&
       caret_visual <= horizontal_scroll_ + visible_columns_) {
     return LineCaret{true, caret_visual - horizontal_scroll_};
@@ -203,14 +206,32 @@ TextViewport::LineCaret TextViewport::CaretForWrappedRow(std::size_t visual_row_
   if (!soft_wrap_) {
     return CaretForLine(visual_row_index);
   }
-  if (visual_row_index != cursor_visual_row || visual_row_index >= WrappedRowCount()) {
+  if (visual_row_index != cursor_visual_row) {
+    return {};
+  }
+  return CaretOnOwnWrappedRow(visual_row_index, cursor_line_, cursor_visual_column());
+}
+
+TextViewport::LineCaret TextViewport::CaretOnWrappedRow(std::size_t visual_row_index,
+                                                        const TextPosition& caret,
+                                                        WrapRowAffinity affinity,
+                                                        std::size_t caret_visual) const {
+  if (visual_row_index != CaretVisualRow(caret, affinity, caret_visual)) {
+    return {};
+  }
+  return CaretOnOwnWrappedRow(visual_row_index, caret.line, caret_visual);
+}
+
+TextViewport::LineCaret TextViewport::CaretOnOwnWrappedRow(std::size_t visual_row_index,
+                                                           std::size_t caret_line,
+                                                           std::size_t caret_visual) const {
+  if (visual_row_index >= WrappedRowCount()) {
     return {};
   }
   const WrappedRowLayout row = WrappedRowAt(visual_row_index);
-  if (row.line_index != cursor_line_) {
+  if (row.line_index != caret_line) {
     return {};
   }
-  const std::size_t caret_visual = cursor_visual_column();
   return LineCaret{true,
                    caret_visual >= row.visual_start ? caret_visual - row.visual_start : 0};
 }
@@ -244,13 +265,10 @@ TextViewport::VisualHit TextViewport::ResolveVisualHit(int visual_row, int visua
   const std::size_t local = hit_col > layout.indent ? hit_col - layout.indent : 0;
   const std::size_t clamped_local = std::min<std::size_t>(local, width);
   const std::size_t target_visual = layout.visual_start + clamped_local;
+  const TextPosition landed{layout.line_index, TextColumnAtVisualColumn(layout.line_index, target_visual)};
   return VisualHit{
-      .position =
-          LogicalPosition{
-              .line = layout.line_index,
-              .column = TextColumnAtVisualColumn(layout.line_index, target_visual),
-          },
-      .affinity = AffinityForRowLanding(clamped_row, target_visual),
+      .position = LogicalPosition{.line = landed.line, .column = landed.column},
+      .affinity = AffinityForRowLanding(clamped_row, landed),
   };
 }
 
@@ -823,10 +841,11 @@ std::string TextViewport::CurrentLineTextForClipboard() const {
     return {};
   }
 
-  const std::size_t last = CollapsedFoldEndAt(cursor_line_);
+  const std::size_t first = ClampedToDocument(TextPosition{cursor_line_, cursor_column_}).line;
+  const std::size_t last = CollapsedFoldEndAt(first);
   std::string text;
-  text.reserve(document_->lines.LineLength(cursor_line_) + 1);
-  for (std::size_t line = cursor_line_; line <= last; ++line) {
+  text.reserve(document_->lines.LineLength(first) + 1);
+  for (std::size_t line = first; line <= last; ++line) {
     text += document_->lines.LineView(line);
     text.push_back('\n');
   }
@@ -1073,23 +1092,27 @@ bool TextViewport::ExpandSelection() {
   if (!next.has_value()) {
     return false;
   }
-  const bool continues = !expand_selection_history_.empty() &&
-                         expand_selection_history_.back().start == current.start &&
-                         expand_selection_history_.back().end == current.end;
-  if (!continues) {
+  if (!ExpandSelectionHistoryEndsAt(current)) {
     expand_selection_history_.assign(1, current);
+    expand_selection_history_revision_ = document_->content_revision;
   }
   expand_selection_history_.push_back(*next);
   SelectRangeForExpansion(*next);
   return true;
 }
 
+bool TextViewport::ExpandSelectionHistoryEndsAt(const SelectionRange& current) const {
+  return !expand_selection_history_.empty() &&
+         expand_selection_history_revision_ == document_->content_revision &&
+         expand_selection_history_.back().start == current.start &&
+         expand_selection_history_.back().end == current.end;
+}
+
 bool TextViewport::ShrinkSelection() {
   SyncCaretsIfDocumentChangedElsewhere();
   const TextPosition caret{cursor_line_, cursor_column_};
   const SelectionRange current = selection_range().value_or(SelectionRange{caret, caret});
-  if (expand_selection_history_.size() < 2 || !(expand_selection_history_.back().start == current.start) ||
-      !(expand_selection_history_.back().end == current.end)) {
+  if (expand_selection_history_.size() < 2 || !ExpandSelectionHistoryEndsAt(current)) {
     expand_selection_history_.clear();
     return false;
   }
@@ -1114,6 +1137,9 @@ void TextViewport::SelectRangeForExpansion(const SelectionRange& range) {
 }
 
 void TextViewport::SetDocumentPath(const std::filesystem::path& path) {
+  if (document_->path != path) {
+    ++document_->syntax_revision;
+  }
   document_->path = path;
   document_->path_key = NormalizedPathKey(path);
   document_->real_path.clear();
@@ -1193,6 +1219,11 @@ void TextViewport::InvalidateDerivedCaches(InvalidationReason reason, std::size_
   if (reason == InvalidationReason::ContentEdit) {
     const bool carets_followed_the_document = !CaretsLagDocument();
     ++document_->content_revision;
+    document_->splice_log.Note(
+        document_->content_revision,
+        splice.has_value() ? std::optional<DocumentLineSplice>(DocumentLineSplice{
+                                 .start_line = start_line, .removed_count = splice->removed, .inserted_count = splice->inserted})
+                           : std::nullopt);
     if (carets_followed_the_document) {
       carets_synced_content_revision_ = document_->content_revision;
     }
@@ -1448,7 +1479,40 @@ void TextViewport::ApplyWrapSplice(const WrapSplice& splice) {
                                            document_->content_revision, splice.edit_column);
 }
 
+bool TextViewport::OwesItsOwnLayoutSplices() const {
+  return multi_site_edit_ || !pending_wrap_splices_.empty() || deferred_line_width_.has_value();
+}
+
+void TextViewport::FollowSharedDocumentLineWidths() const {
+  const std::uint64_t held = layout_cache_.line_widths_content_revision();
+  if (OwesItsOwnLayoutSplices() || held == 0 || held == document_->content_revision) {
+    return;
+  }
+  if (const std::optional<DocumentLineSplice> splice =
+          document_->splice_log.Covering(held, document_->content_revision)) {
+    layout_cache_.UpdateVisualColumnCacheAfterEdit(splice->start_line, splice->removed_count,
+                                                   splice->inserted_count, document_->lines, tab_size_, held,
+                                                   document_->content_revision, InlineLineSplice{});
+  }
+}
+
+void TextViewport::FollowSharedDocumentWrappedRows() const {
+  const std::uint64_t held = layout_cache_.wrapped_rows_content_revision();
+  if (OwesItsOwnLayoutSplices() || !soft_wrap_ || held == 0 || held == document_->content_revision) {
+    return;
+  }
+  if (const std::optional<DocumentLineSplice> splice =
+          document_->splice_log.Covering(held, document_->content_revision)) {
+    (void)layout_cache_.UpdateWrappedRowsAfterEdit(splice->start_line, splice->removed_count,
+                                                   splice->inserted_count, document_->lines, tab_size_,
+                                                   wrap_columns(), soft_wrap_, folding_model_,
+                                                   document_->layout_shape_revision, held,
+                                                   document_->content_revision, TextLayoutCache::kNoEditColumn);
+  }
+}
+
 std::size_t TextViewport::MaxVisualColumns() const {
+  FollowSharedDocumentLineWidths();
   return layout_cache_.MaxVisualColumns(document_->lines, tab_size_, document_->content_revision);
 }
 
@@ -1465,6 +1529,7 @@ void TextViewport::EnsureWrappedRowLayouts() const {
   if (!document_) {
     return;
   }
+  FollowSharedDocumentWrappedRows();
   layout_cache_.EnsureWrappedRowLayouts(document_->lines, tab_size_, wrap_columns(), soft_wrap_,
                                         folding_model_, document_->layout_shape_revision,
                                         document_->content_revision);

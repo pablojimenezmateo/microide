@@ -115,6 +115,33 @@ inline AppliedLineMove LineMoveOf(const AppliedEdit& edit) {
                                                                  edit.replacement_text.end(), '\n')));
 }
 
+struct ReversibleLineMoves {
+  std::vector<AppliedLineMove> forward;
+  std::vector<AppliedLineMove> backward;
+
+  bool empty() const { return forward.empty() && backward.empty(); }
+  const std::vector<AppliedLineMove>& In(bool forward_direction) const {
+    return forward_direction ? forward : backward;
+  }
+  void AppendEdit(const SelectionRange& removed, std::size_t inserted_breaks, std::size_t last_inserted_columns) {
+    const SelectionRange before = OrderedRange(removed);
+    const TextPosition inserted_end{before.start.line + inserted_breaks,
+                                    inserted_breaks == 0 ? before.start.column + last_inserted_columns
+                                                         : last_inserted_columns};
+    const AppliedLineMove done = LineMoveOfReplacing(before, inserted_breaks);
+    if (done.MovesNoLine()) {
+      return;
+    }
+    forward.push_back(done);
+    backward.insert(backward.begin(),
+                    LineMoveOfReplacing(SelectionRange{before.start, inserted_end}, before.end.line - before.start.line));
+  }
+  void AppendLater(const ReversibleLineMoves& later) {
+    forward.insert(forward.end(), later.forward.begin(), later.forward.end());
+    backward.insert(backward.begin(), later.backward.begin(), later.backward.end());
+  }
+};
+
 struct AppliedEditLineSpan {
   std::size_t old_start = 0;
   std::size_t old_end = 0;

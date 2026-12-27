@@ -3,24 +3,26 @@
 
 #include <algorithm>
 #include <functional>
+#include <iterator>
+#include <string>
 #include <string_view>
+#include <vector>
 #include <utility>
-
-#include <sys/stat.h>
 
 namespace microide::server {
 
 WorkspaceWatch::WorkspaceWatch(std::filesystem::path root, Options options,
                                std::function<void(WorkspaceTree::Changes)> changed)
-    : options_(options), changed_(std::move(changed)), root_(root) {
+    : options_(options), changed_(std::move(changed)) {
   thread_ = std::thread([this]() {
     util::NameCurrentThread("srv-watch");
     Run();
   });
   watcher_.SetCallback([this](platform::IndexUpdateBatch batch) { OnBatch(std::move(batch)); });
-  watcher_.SetTrackedFiles([this](std::string_view relative) {
-    std::lock_guard lock(ignored_mutex_);
-    return std::binary_search(ignored_members_.begin(), ignored_members_.end(), relative, std::less<>{});
+  watcher_.SetTracked([this](std::string_view relative, platform::PathType type) {
+    std::lock_guard lock(followed_mutex_);
+    return std::ranges::binary_search(
+        type == platform::PathType::Directory ? followed_directories_ : followed_files_, relative, std::less<>{});
   });
   (void)watcher_.Watch(root);
 }
@@ -57,78 +59,68 @@ void WorkspaceWatch::OnBatch(platform::IndexUpdateBatch batch) {
   cv_.notify_all();
 }
 
-WorkspaceWatch::Polled WorkspaceWatch::StatPolled(const std::filesystem::path& root, std::string path) {
-  Polled polled;
-  struct stat info {};
-  if (::lstat((root / path).c_str(), &info) == 0) {
-    polled.size = static_cast<std::int64_t>(info.st_size);
-    polled.mtime_ns = static_cast<std::int64_t>(info.st_mtim.tv_sec) * 1'000'000'000 + info.st_mtim.tv_nsec;
-    polled.ctime_ns = static_cast<std::int64_t>(info.st_ctim.tv_sec) * 1'000'000'000 + info.st_ctim.tv_nsec;
+namespace {
+
+std::string_view ParentDirectory(std::string_view path) {
+  const std::size_t slash = path.rfind('/');
+  return slash == std::string_view::npos ? std::string_view() : path.substr(0, slash);
+}
+
+std::vector<std::filesystem::path> DirectoriesToWalkFor(const std::vector<std::string>& newly_followed_members,
+                                                        const std::vector<std::string>& newly_followed_directories) {
+  const auto newly_followed = [&](std::string_view directory) {
+    return !directory.empty() && std::ranges::binary_search(newly_followed_directories, directory, std::less<>{});
+  };
+  std::vector<std::string_view> tops;
+  for (const std::string& member : newly_followed_members) {
+    std::string_view top = ParentDirectory(member);
+    while (newly_followed(ParentDirectory(top))) {
+      top = ParentDirectory(top);
+    }
+    tops.push_back(top);
   }
-  polled.path = std::move(path);
-  return polled;
+  std::ranges::sort(tops);
+  const auto [first_duplicate, end] = std::ranges::unique(tops);
+  tops.erase(first_duplicate, end);
+  std::vector<std::filesystem::path> directories;
+  for (const std::string_view top : tops) {
+    bool covered = false;
+    for (std::string_view above = ParentDirectory(top); !above.empty() && !covered; above = ParentDirectory(above)) {
+      covered = std::ranges::binary_search(tops, above);
+    }
+    if (!covered) {
+      directories.emplace_back(top);
+    }
+  }
+  return directories;
+}
+
 }
 
 void WorkspaceWatch::FollowMembersOf(const WorkspaceTree& tree) {
-  SetPolledPaths(tree.UnwatchedMembers());
-  std::vector<std::string> ignored = tree.IgnoredMembers();
-  std::sort(ignored.begin(), ignored.end());
-  std::lock_guard lock(ignored_mutex_);
-  ignored_members_ = std::move(ignored);
-}
-
-void WorkspaceWatch::SetPolledPaths(std::vector<std::string> relative_paths) {
-  if (relative_paths.size() > kMaxPolledPaths) {
-    relative_paths.resize(kMaxPolledPaths);
-  }
-  std::sort(relative_paths.begin(), relative_paths.end());
+  WorkspaceTree::FilteredMembers filtered = tree.MembersTheTraversalFilterDrops();
+  std::vector<std::string> files;
+  files.reserve(filtered.ignored.size() + filtered.in_skipped_directories.size());
+  std::ranges::merge(filtered.ignored, filtered.in_skipped_directories, std::back_inserter(files));
+  std::vector<std::string> newly_followed_members;
+  std::vector<std::string> newly_followed_directories;
   {
-    std::lock_guard lock(mutex_);
-    std::vector<Polled> polled;
-    polled.reserve(relative_paths.size());
-    for (std::string& path : relative_paths) {
-      const auto followed = std::ranges::lower_bound(polled_, path, {}, &Polled::path);
-      if (followed != polled_.end() && followed->path == path) {
-        polled.push_back(*followed);
-        continue;
-      }
-      pending_.touched.push_back(path);
-      has_pending_ = true;
-      polled.push_back(StatPolled(root_, std::move(path)));
-    }
-    polled_ = std::move(polled);
+    std::lock_guard lock(followed_mutex_);
+    std::ranges::set_difference(filtered.in_skipped_directories, members_in_skipped_directories_,
+                                std::back_inserter(newly_followed_members));
+    std::ranges::set_difference(filtered.skipped_directories, followed_directories_,
+                                std::back_inserter(newly_followed_directories));
+    followed_files_ = std::move(files);
+    followed_directories_ = std::move(filtered.skipped_directories);
+    members_in_skipped_directories_ = std::move(filtered.in_skipped_directories);
   }
-  cv_.notify_all();
-}
-
-void WorkspaceWatch::PollLocked() {
-  bool any = false;
-  for (Polled& polled : polled_) {
-    Polled now = StatPolled(root_, polled.path);
-    if (!(now == polled)) {
-      pending_.touched.push_back(polled.path);
-      polled = std::move(now);
-      any = true;
-    }
-  }
-  has_pending_ = has_pending_ || any;
+  watcher_.WalkTrackedDirectories(DirectoriesToWalkFor(newly_followed_members, newly_followed_directories));
 }
 
 void WorkspaceWatch::Run() {
   std::unique_lock lock(mutex_);
-  auto next_poll = std::chrono::steady_clock::now() + options_.poll_interval;
-  const auto poll = [&] {
-    PollLocked();
-    next_poll = std::chrono::steady_clock::now() + options_.poll_interval;
-  };
   while (!stop_) {
-    while (!stop_ && !has_pending_) {
-      if (polled_.empty()) {
-        cv_.wait(lock, [this] { return stop_ || has_pending_ || !polled_.empty(); });
-      } else if (!cv_.wait_until(lock, next_poll, [this] { return stop_ || has_pending_; })) {
-        poll();
-      }
-    }
+    cv_.wait(lock, [this] { return stop_ || has_pending_; });
     if (stop_) {
       return;
     }
@@ -144,9 +136,6 @@ void WorkspaceWatch::Run() {
     }
     if (stop_) {
       return;
-    }
-    if (std::chrono::steady_clock::now() >= next_poll) {
-      poll();
     }
     WorkspaceTree::Changes changes = std::exchange(pending_, {});
     has_pending_ = false;

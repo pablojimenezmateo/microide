@@ -216,6 +216,8 @@ bool TextLayout::BuildVisibleLineWindowInto(const VisibleLineWindow& window,
   result.caret_column = 0;
   result.caret_visible = false;
   result.visual_columns = facts.visual_columns;
+  result.end_source_column = window.line_length;
+  result.end_visual_column = facts.visual_columns;
 
   if (visible_columns == 0) {
     return true;
@@ -258,6 +260,8 @@ bool TextLayout::BuildVisibleLineWindowInto(const VisibleLineWindow& window,
     }
 
     if (visual_column >= row_end) {
+      result.end_source_column = base + j;
+      result.end_visual_column = visual_column;
       return true;
     }
 
@@ -289,37 +293,37 @@ bool TextLayout::BuildVisibleLineWindowInto(const VisibleLineWindow& window,
   return reaches_line_end;
 }
 
-std::size_t TextLayout::VisualColumnFromLayoutClipped(const LayoutLine& layout,
-                                                       std::size_t row_start_visual,
-                                                       std::size_t row_end_visual,
-                                                       std::size_t source_column) {
-  if (layout.source_columns.empty()) {
-    return row_end_visual + 1;
-  }
+TextLayout::RowColumn TextLayout::RowColumnFromLayout(const LayoutLine& layout,
+                                                      std::size_t row_visual_start,
+                                                      std::size_t row_visual_end,
+                                                      std::size_t source_column) {
   const auto& sc = layout.source_columns;
+  const std::size_t first_shown = sc.empty() ? layout.end_source_column : sc.front();
+  if (source_column < first_shown) {
+    return RowColumn{RowSide::kLeft, row_visual_start};
+  }
   const auto it = std::lower_bound(sc.begin(), sc.end(), source_column);
-  if (it == sc.end()) {
-    return row_start_visual + sc.size();
+  if (it != sc.end()) {
+    return PlaceOnRow(row_visual_start + static_cast<std::size_t>(it - sc.begin()), row_visual_start,
+                      row_visual_end);
   }
-  if (it == sc.begin() && *it > source_column) {
-    return row_start_visual > 0 ? row_start_visual - 1 : 0;
+  const bool line_ends_on_row = layout.end_visual_column >= layout.visual_columns;
+  if (source_column > layout.end_source_column && !line_ends_on_row) {
+    return RowColumn{RowSide::kRight, row_visual_end};
   }
-  const std::size_t cell_index = static_cast<std::size_t>(it - sc.begin());
-  return row_start_visual + cell_index;
+  return PlaceOnRow(layout.end_visual_column, row_visual_start, row_visual_end);
 }
 
-std::size_t TextLayout::ResolveVisualColumn(const LayoutLine* layout,
-                                            const LineVisualColumnMap* visual_map,
-                                            std::size_t row_visual_start,
-                                            std::size_t row_visual_end,
-                                            std::size_t source_column) {
+TextLayout::RowColumn TextLayout::ResolveRowColumn(const LayoutLine* layout,
+                                                   const LineVisualColumnMap* visual_map,
+                                                   std::size_t row_visual_start,
+                                                   std::size_t row_visual_end,
+                                                   std::size_t source_column) {
   if (layout != nullptr) {
-    return VisualColumnFromLayoutClipped(*layout, row_visual_start, row_visual_end, source_column);
+    return RowColumnFromLayout(*layout, row_visual_start, row_visual_end, source_column);
   }
-  if (visual_map != nullptr) {
-    return visual_map->VisualColumnFor(source_column);
-  }
-  return source_column;
+  return PlaceOnRow(visual_map != nullptr ? visual_map->VisualColumnFor(source_column) : source_column,
+                    row_visual_start, row_visual_end);
 }
 
 TextLayout::ByteRange TextLayout::IdentifierRangeAt(std::string_view line,

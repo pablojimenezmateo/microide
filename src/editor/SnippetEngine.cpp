@@ -7,6 +7,7 @@
 #include <optional>
 #include <random>
 #include <set>
+#include <tuple>
 #include <utility>
 
 #include "util/StringUtil.h"
@@ -623,13 +624,14 @@ static void FocusTabStop(TextViewport& viewport, SnippetSessionState& session, i
   FocusTabRange(viewport, it->second.front());
 }
 
-static const SelectionRange* RangeContaining(const std::vector<SelectionRange>& ranges,
+static bool IsSingleLine(const SelectionRange& r) {
+  return r.start.line == r.end.line;
+}
+
+static const SelectionRange* RangeContaining(const std::vector<SnippetStopRange>& ranges,
                                              const TextPosition& p) {
   for (const auto& r : ranges) {
-    if (r.start.line != r.end.line) {
-      continue;
-    }
-    if (p.line != r.start.line) {
+    if (!IsSingleLine(r) || p.line != r.start.line) {
       continue;
     }
     if (p.column >= r.start.column && p.column <= r.end.column) {
@@ -656,14 +658,14 @@ static const SnippetNestedLink* ParentLinkOf(const SnippetSessionState& session,
   return nullptr;
 }
 
-static bool IsNestedInsideTab(const SnippetSessionState& session, int tab, std::size_t index,
-                              int ancestor_tab) {
+static bool IsNestedInsideAnEditableMirror(const SnippetSessionState& session, int tab, std::size_t index,
+                                          int edited_tab, const std::vector<SnippetStopRange>& mirrors) {
   for (std::size_t hops = 0; hops <= session.nested_links.size(); ++hops) {
     const SnippetNestedLink* link = ParentLinkOf(session, tab, index);
     if (link == nullptr) {
       return false;
     }
-    if (link->parent_tab == ancestor_tab) {
+    if (link->parent_tab == edited_tab && IsSingleLine(mirrors[link->parent_index])) {
       return true;
     }
     tab = link->parent_tab;
@@ -672,60 +674,179 @@ static bool IsNestedInsideTab(const SnippetSessionState& session, int tab, std::
   return false;
 }
 
-static void DropPlaceholdersNestedInTab(SnippetSessionState& session, int edited_tab) {
-  std::vector<int> emptied_tabs;
-  for (auto& [tab, ranges] : session.ranges_by_tab) {
-    std::vector<std::size_t> new_index(ranges.size(), 0);
+constexpr std::size_t kDroppedRange = static_cast<std::size_t>(-1);
+
+using RangeRemap = std::unordered_map<int, std::vector<std::size_t>>;
+
+static RangeRemap RemapWithoutRangesNestedInEditableMirrors(const SnippetSessionState& session,
+                                                            int edited_tab) {
+  RangeRemap remap;
+  const auto mirrors = session.ranges_by_tab.find(edited_tab);
+  if (session.nested_links.empty() || mirrors == session.ranges_by_tab.end()) {
+    return remap;
+  }
+  for (const auto& [tab, ranges] : session.ranges_by_tab) {
+    std::vector<std::size_t> new_index(ranges.size());
     std::size_t kept = 0;
     for (std::size_t i = 0; i < ranges.size(); ++i) {
-      if (IsNestedInsideTab(session, tab, i, edited_tab)) {
-        new_index[i] = static_cast<std::size_t>(-1);
-        continue;
-      }
-      new_index[i] = kept;
-      ranges[kept++] = ranges[i];
+      new_index[i] = IsNestedInsideAnEditableMirror(session, tab, i, edited_tab, mirrors->second)
+                         ? kDroppedRange
+                         : kept++;
     }
-    if (kept == ranges.size()) {
-      continue;
+    if (kept != ranges.size()) {
+      remap.emplace(tab, std::move(new_index));
     }
-    ranges.resize(kept);
-    std::vector<SnippetNestedLink> links;
-    links.reserve(session.nested_links.size());
-    for (SnippetNestedLink link : session.nested_links) {
-      if (link.tab == tab) {
-        if (new_index[link.index] == static_cast<std::size_t>(-1)) {
-          continue;
-        }
-        link.index = new_index[link.index];
-      }
-      if (link.parent_tab == tab) {
-        if (new_index[link.parent_index] == static_cast<std::size_t>(-1)) {
-          continue;
-        }
-        link.parent_index = new_index[link.parent_index];
-      }
+  }
+  return remap;
+}
+
+static std::size_t RemappedIndex(const RangeRemap& remap, int tab, std::size_t index) {
+  const auto found = remap.find(tab);
+  return found == remap.end() ? index : found->second[index];
+}
+
+static void RelinkKeptRanges(SnippetSessionState& session, const RangeRemap& remap) {
+  std::vector<SnippetNestedLink> links;
+  links.reserve(session.nested_links.size());
+  for (SnippetNestedLink link : session.nested_links) {
+    link.index = RemappedIndex(remap, link.tab, link.index);
+    link.parent_index = RemappedIndex(remap, link.parent_tab, link.parent_index);
+    if (link.index != kDroppedRange && link.parent_index != kDroppedRange) {
       links.push_back(link);
     }
-    session.nested_links = std::move(links);
+  }
+  session.nested_links = std::move(links);
+}
+
+static void ForgetTab(SnippetSessionState& session, int tab) {
+  session.ranges_by_tab.erase(tab);
+  session.choices_by_tab.erase(tab);
+  session.choice_index_by_tab.erase(tab);
+  for (std::size_t i = 0; i < session.navigate_order.size();) {
+    if (session.navigate_order[i] != tab) {
+      ++i;
+      continue;
+    }
+    session.navigate_order.erase(session.navigate_order.begin() + static_cast<std::ptrdiff_t>(i));
+    if (i < session.navigate_index) {
+      --session.navigate_index;
+    }
+  }
+}
+
+static RangeRemap DropPlaceholdersNestedInEditableMirrors(SnippetSessionState& session, int edited_tab) {
+  const RangeRemap remap = RemapWithoutRangesNestedInEditableMirrors(session, edited_tab);
+  if (remap.empty()) {
+    return remap;
+  }
+  RelinkKeptRanges(session, remap);
+  for (const auto& [tab, new_index] : remap) {
+    auto& ranges = session.ranges_by_tab[tab];
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < new_index.size(); ++i) {
+      if (new_index[i] != kDroppedRange) {
+        ranges[kept++] = ranges[i];
+      }
+    }
+    ranges.resize(kept);
     if (kept == 0) {
-      emptied_tabs.push_back(tab);
+      ForgetTab(session, tab);
     }
   }
-  for (const int tab : emptied_tabs) {
-    session.ranges_by_tab.erase(tab);
-    session.choices_by_tab.erase(tab);
-    session.choice_index_by_tab.erase(tab);
-    for (std::size_t i = 0; i < session.navigate_order.size();) {
-      if (session.navigate_order[i] != tab) {
-        ++i;
-        continue;
+  return remap;
+}
+
+struct AncestorGrowth {
+  int tab = 0;
+  std::size_t index = 0;
+  std::ptrdiff_t end_extra = 0;
+};
+
+static AncestorGrowth& GrowthOf(std::vector<AncestorGrowth>& growths, int tab, std::size_t index) {
+  for (AncestorGrowth& growth : growths) {
+    if (growth.tab == tab && growth.index == index) {
+      return growth;
+    }
+  }
+  growths.push_back(AncestorGrowth{.tab = tab, .index = index});
+  return growths.back();
+}
+
+static std::vector<AncestorGrowth> GrowthOfTheAncestors(const SnippetSessionState& session, int edited_tab,
+                                                        const std::vector<AppliedMirrorEdit>& edits) {
+  std::vector<AncestorGrowth> growths;
+  if (session.nested_links.empty()) {
+    return growths;
+  }
+  for (const AppliedMirrorEdit& e : edits) {
+    int tab = edited_tab;
+    std::size_t index = e.range_index;
+    for (std::size_t hops = 0; hops <= session.nested_links.size(); ++hops) {
+      const SnippetNestedLink* link = ParentLinkOf(session, tab, index);
+      if (link == nullptr) {
+        break;
       }
-      session.navigate_order.erase(session.navigate_order.begin() + static_cast<std::ptrdiff_t>(i));
-      if (i < session.navigate_index) {
-        --session.navigate_index;
+      tab = link->parent_tab;
+      index = link->parent_index;
+      const auto it = session.ranges_by_tab.find(tab);
+      if (it == session.ranges_by_tab.end() || index >= it->second.size()) {
+        break;
+      }
+      AncestorGrowth& growth = GrowthOf(growths, tab, index);
+      if (e.line == it->second[index].end.line) {
+        growth.end_extra += e.delta;
       }
     }
   }
+  return growths;
+}
+
+struct MirrorShiftEvent {
+  std::size_t line = 0;
+  std::size_t origin_col = 0;
+  std::size_t body_order = 0;
+  std::ptrdiff_t shift = 0;
+
+  std::tuple<std::size_t, std::size_t, std::size_t> Place() const {
+    return {line, origin_col, body_order};
+  }
+};
+
+static std::vector<MirrorShiftEvent> ShiftEventsInTextOrder(const std::vector<SnippetStopRange>& edited,
+                                                            const std::vector<AppliedMirrorEdit>& edits) {
+  std::vector<MirrorShiftEvent> events;
+  events.reserve(edits.size());
+  for (const AppliedMirrorEdit& e : edits) {
+    events.push_back(MirrorShiftEvent{.line = e.line,
+                                      .origin_col = e.origin_col,
+                                      .body_order = edited[e.range_index].body_order,
+                                      .shift = e.delta});
+  }
+  std::sort(events.begin(), events.end(),
+            [](const MirrorShiftEvent& a, const MirrorShiftEvent& b) { return a.Place() < b.Place(); });
+  for (std::size_t i = 1; i < events.size(); ++i) {
+    if (events[i].line == events[i - 1].line) {
+      events[i].shift += events[i - 1].shift;
+    }
+  }
+  return events;
+}
+
+static std::ptrdiff_t ShiftOfTheStartOf(const SnippetStopRange& r, const std::vector<MirrorShiftEvent>& events) {
+  const auto after = std::lower_bound(
+      events.begin(), events.end(), std::tuple{r.start.line, r.start.column, r.body_order},
+      [](const MirrorShiftEvent& e, const std::tuple<std::size_t, std::size_t, std::size_t>& place) {
+        return e.Place() < place;
+      });
+  if (after == events.begin()) {
+    return 0;
+  }
+  const MirrorShiftEvent& last_before = *(after - 1);
+  return last_before.line == r.start.line ? last_before.shift : 0;
+}
+
+static void ShiftColumn(std::size_t& column, std::ptrdiff_t delta) {
+  column = static_cast<std::size_t>(std::max<std::ptrdiff_t>(0, static_cast<std::ptrdiff_t>(column) + delta));
 }
 
 static void ApplyBatchedMirrorShifts(SnippetSessionState& session, int edited_tab,
@@ -733,123 +854,28 @@ static void ApplyBatchedMirrorShifts(SnippetSessionState& session, int edited_ta
   if (edits.empty()) {
     return;
   }
-  struct AncestorAdjust {
-    int tab = 0;
-    std::size_t index = 0;
-    std::ptrdiff_t end_extra = 0;
-    std::ptrdiff_t start_exclude = 0;
-  };
-  std::vector<AncestorAdjust> ancestor_adjust;
-  if (!session.nested_links.empty()) {
-    DropPlaceholdersNestedInTab(session, edited_tab);
-    for (const AppliedMirrorEdit& e : edits) {
-      int tab = edited_tab;
-      std::size_t index = e.range_index;
-      for (std::size_t hops = 0; hops <= session.nested_links.size(); ++hops) {
-        const SnippetNestedLink* link = ParentLinkOf(session, tab, index);
-        if (link == nullptr) {
-          break;
-        }
-        tab = link->parent_tab;
-        index = link->parent_index;
-        const auto it = session.ranges_by_tab.find(tab);
-        if (it == session.ranges_by_tab.end() || index >= it->second.size()) {
-          break;
-        }
-        const SelectionRange& ancestor = it->second[index];
-        AncestorAdjust* adjust = nullptr;
-        for (AncestorAdjust& a : ancestor_adjust) {
-          if (a.tab == tab && a.index == index) {
-            adjust = &a;
-          }
-        }
-        if (adjust == nullptr) {
-          ancestor_adjust.push_back(AncestorAdjust{.tab = tab, .index = index});
-          adjust = &ancestor_adjust.back();
-        }
-        if (e.line == ancestor.end.line) {
-          adjust->end_extra += e.delta;
-        }
-        if (e.line == ancestor.start.line && e.origin_col == ancestor.start.column) {
-          adjust->start_exclude += e.delta;
-        }
-      }
-    }
-  }
-  struct ShiftEvent {
-    std::size_t line = 0;
-    std::size_t origin_col = 0;
-    std::ptrdiff_t shift = 0;
-  };
-  std::vector<ShiftEvent> events;
-  events.reserve(edits.size());
+  const std::vector<SnippetStopRange>& edited = session.ranges_by_tab[edited_tab];
+  const std::vector<AncestorGrowth> growths = GrowthOfTheAncestors(session, edited_tab, edits);
+  const std::vector<MirrorShiftEvent> events = ShiftEventsInTextOrder(edited, edits);
+  std::vector<std::ptrdiff_t> own_delta(edited.size(), 0);
   for (const AppliedMirrorEdit& e : edits) {
-    events.push_back(ShiftEvent{.line = e.line, .origin_col = e.origin_col, .shift = e.delta});
+    own_delta[e.range_index] = e.delta;
   }
-  std::sort(events.begin(), events.end(), [](const ShiftEvent& a, const ShiftEvent& b) {
-    return a.line != b.line ? a.line < b.line : a.origin_col < b.origin_col;
-  });
-  for (std::size_t i = 0; i < events.size();) {
-    std::ptrdiff_t acc = 0;
-    std::size_t j = i;
-    while (j < events.size() && events[j].line == events[i].line) {
-      acc += events[j].shift;
-      events[j].shift = acc;
-      ++j;
-    }
-    i = j;
-  }
-  const auto shift_at = [&](std::size_t line, std::size_t col) -> std::ptrdiff_t {
-    const auto it = std::upper_bound(
-        events.begin(), events.end(), std::pair<std::size_t, std::size_t>{line, col},
-        [](const std::pair<std::size_t, std::size_t>& value, const ShiftEvent& e) {
-          return value.first != e.line ? value.first < e.line : value.second < e.origin_col;
-        });
-    if (it == events.begin()) {
-      return 0;
-    }
-    const ShiftEvent& last_at_or_left = *(it - 1);
-    return last_at_or_left.line == line ? last_at_or_left.shift : 0;
-  };
-  struct OwnEdit {
-    std::size_t origin_col = 0;
-    std::ptrdiff_t delta = 0;
-    bool present = false;
-  };
-  std::size_t max_range_index = 0;
-  for (const AppliedMirrorEdit& e : edits) {
-    max_range_index = std::max(max_range_index, e.range_index);
-  }
-  std::vector<OwnEdit> own_edit(max_range_index + 1);
-  for (const AppliedMirrorEdit& e : edits) {
-    own_edit[e.range_index] = OwnEdit{.origin_col = e.origin_col, .delta = e.delta,
-                                      .present = true};
-  }
-  const auto shift_column = [](std::size_t& column, std::ptrdiff_t delta) {
-    column = static_cast<std::size_t>(
-        std::max<std::ptrdiff_t>(0, static_cast<std::ptrdiff_t>(column) + delta));
-  };
   for (auto& [tab, vec] : session.ranges_by_tab) {
     for (std::size_t j = 0; j < vec.size(); ++j) {
-      SelectionRange& r = vec[j];
-      std::ptrdiff_t start_shift = shift_at(r.start.line, r.start.column);
-      std::ptrdiff_t own_delta = 0;
-      if (tab == edited_tab && j < own_edit.size() && own_edit[j].present) {
-        const OwnEdit& own = own_edit[j];
-        own_delta = own.delta;
-        if (own.origin_col <= r.start.column) {
-          start_shift -= own.delta;
+      SnippetStopRange& r = vec[j];
+      const std::ptrdiff_t start_shift = ShiftOfTheStartOf(r, events);
+      std::ptrdiff_t end_shift = IsSingleLine(r) ? start_shift : 0;
+      if (tab == edited_tab) {
+        end_shift += own_delta[j];
+      }
+      for (const AncestorGrowth& growth : growths) {
+        if (growth.tab == tab && growth.index == j) {
+          end_shift += growth.end_extra;
         }
       }
-      std::ptrdiff_t end_extra = 0;
-      for (const AncestorAdjust& a : ancestor_adjust) {
-        if (a.tab == tab && a.index == j) {
-          start_shift -= a.start_exclude;
-          end_extra = a.end_extra;
-        }
-      }
-      shift_column(r.start.column, start_shift);
-      shift_column(r.end.column, start_shift + own_delta + end_extra);
+      ShiftColumn(r.start.column, start_shift);
+      ShiftColumn(r.end.column, end_shift);
     }
   }
 }
@@ -858,10 +884,13 @@ static void StampSessionRevision(const TextViewport& viewport, SnippetSessionSta
   session.tracked_content_revision = viewport.content_revision();
 }
 
-static std::vector<std::size_t> MirrorIndicesBottomUp(const std::vector<SelectionRange>& ranges) {
-  std::vector<std::size_t> order(ranges.size());
-  for (std::size_t i = 0; i < order.size(); ++i) {
-    order[i] = i;
+static std::vector<std::size_t> EditableMirrorsBottomUp(const std::vector<SnippetStopRange>& ranges) {
+  std::vector<std::size_t> order;
+  order.reserve(ranges.size());
+  for (std::size_t i = 0; i < ranges.size(); ++i) {
+    if (IsSingleLine(ranges[i])) {
+      order.push_back(i);
+    }
   }
   std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
     const auto& ra = ranges[a];
@@ -878,8 +907,9 @@ static void ApplyChoiceForTab(TextViewport& viewport,
                               SnippetSessionState& session,
                               int tab,
                               const std::string& text) {
+  DropPlaceholdersNestedInEditableMirrors(session, tab);
   auto& ranges = session.ranges_by_tab[tab];
-  const std::vector<std::size_t> order = MirrorIndicesBottomUp(ranges);
+  const std::vector<std::size_t> order = EditableMirrorsBottomUp(ranges);
   std::vector<AppliedMirrorEdit> edits;
   edits.reserve(order.size());
   for (std::size_t idx : order) {
@@ -973,7 +1003,7 @@ bool ExpandSnippetAtSelection(TextViewport& viewport,
     const TextPosition b = PositionAfterOffsetInExpanded(trigger.start, parsed.expanded, occ.end_off);
     auto& ranges = session.ranges_by_tab[occ.tab_stop];
     slot_index[i] = ranges.size();
-    ranges.push_back(SelectionRange{a, b});
+    ranges.push_back(SnippetStopRange{SelectionRange{a, b}, i});
     if (!occ.choices.empty()) {
       session.choices_by_tab[occ.tab_stop] = occ.choices;
       session.choice_index_by_tab[occ.tab_stop] = 0;
@@ -1124,14 +1154,14 @@ struct MirrorEditTarget {
 };
 
 static std::optional<MirrorEditTarget> FocusedMirrorTarget(const TextViewport& viewport,
-                                                           const std::vector<SelectionRange>& ranges) {
+                                                           const std::vector<SnippetStopRange>& ranges) {
   if (const std::optional<SelectionRange> selection = viewport.selection_range()) {
     if (selection->start.line != selection->end.line) {
       return std::nullopt;
     }
     for (std::size_t i = 0; i < ranges.size(); ++i) {
       const SelectionRange& r = ranges[i];
-      if (r.start.line != r.end.line || selection->start.line != r.start.line) {
+      if (!IsSingleLine(r) || selection->start.line != r.start.line) {
         continue;
       }
       if (selection->start.column >= r.start.column && selection->end.column <= r.end.column) {
@@ -1144,7 +1174,7 @@ static std::optional<MirrorEditTarget> FocusedMirrorTarget(const TextViewport& v
   const TextPosition caret{viewport.cursor_line(), viewport.cursor_column()};
   for (std::size_t i = 0; i < ranges.size(); ++i) {
     const SelectionRange& r = ranges[i];
-    if (r.start.line != r.end.line || caret.line != r.start.line) {
+    if (!IsSingleLine(r) || caret.line != r.start.line) {
       continue;
     }
     if (caret.column >= r.start.column && caret.column <= r.end.column) {
@@ -1157,8 +1187,10 @@ static std::optional<MirrorEditTarget> FocusedMirrorTarget(const TextViewport& v
 
 static void ReplaceInMirrors(TextViewport& viewport, SnippetSessionState& session, int tab,
                              const MirrorEditTarget& target, std::string_view text) {
+  const std::size_t target_index =
+      RemappedIndex(DropPlaceholdersNestedInEditableMirrors(session, tab), tab, target.mirror_index);
   auto& ranges = session.ranges_by_tab[tab];
-  const std::vector<std::size_t> order = MirrorIndicesBottomUp(ranges);
+  const std::vector<std::size_t> order = EditableMirrorsBottomUp(ranges);
   std::vector<AppliedMirrorEdit> edits;
   edits.reserve(order.size());
   for (std::size_t idx : order) {
@@ -1175,7 +1207,7 @@ static void ReplaceInMirrors(TextViewport& viewport, SnippetSessionState& sessio
     edits.push_back(AppliedMirrorEdit{idx, r.start.line, end_col, delta});
   }
   ApplyBatchedMirrorShifts(session, tab, edits);
-  const SelectionRange& edited = ranges[target.mirror_index];
+  const SelectionRange& edited = ranges[target_index];
   viewport.ClearSelection();
   viewport.MoveCursorTo(edited.start.line,
                         std::min(edited.start.column + target.rel_start + text.size(),
@@ -1184,7 +1216,7 @@ static void ReplaceInMirrors(TextViewport& viewport, SnippetSessionState& sessio
   StampSessionRevision(viewport, session);
 }
 
-static std::vector<SelectionRange>* FocusedTabRanges(SnippetSessionState& session, int* tab_out) {
+static std::vector<SnippetStopRange>* FocusedTabRanges(SnippetSessionState& session, int* tab_out) {
   if (!session.active || session.navigate_index >= session.navigate_order.size()) {
     return nullptr;
   }
@@ -1207,7 +1239,7 @@ bool SnippetTryInsertText(TextViewport& viewport, SnippetSessionState& session, 
     return false;
   }
   int tab = 0;
-  const std::vector<SelectionRange>* ranges = FocusedTabRanges(session, &tab);
+  const std::vector<SnippetStopRange>* ranges = FocusedTabRanges(session, &tab);
   if (ranges == nullptr) {
     return false;
   }
@@ -1221,7 +1253,7 @@ bool SnippetTryInsertText(TextViewport& viewport, SnippetSessionState& session, 
 
 bool SnippetTryBackspace(TextViewport& viewport, SnippetSessionState& session) {
   int tab = 0;
-  const std::vector<SelectionRange>* ranges = FocusedTabRanges(session, &tab);
+  const std::vector<SnippetStopRange>* ranges = FocusedTabRanges(session, &tab);
   if (ranges == nullptr) {
     return false;
   }
@@ -1244,7 +1276,7 @@ bool SnippetTryBackspace(TextViewport& viewport, SnippetSessionState& session) {
 
 bool SnippetTryDeleteForward(TextViewport& viewport, SnippetSessionState& session) {
   int tab = 0;
-  const std::vector<SelectionRange>* ranges = FocusedTabRanges(session, &tab);
+  const std::vector<SnippetStopRange>* ranges = FocusedTabRanges(session, &tab);
   if (ranges == nullptr) {
     return false;
   }

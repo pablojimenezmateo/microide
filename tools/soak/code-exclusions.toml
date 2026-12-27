@@ -1,0 +1,16 @@
+# Files of src/ that no soak job can execute, by design (tools/soak/codecov.py).
+# Each says why and what covers it instead; both are required. The report sets
+# these apart ("Excluded by design") and gives the figure with and without them.
+# An exclusion a job does reach is reported as one to delete: this file cannot
+# hide code the soak executes, only name code it cannot.
+#
+# What does NOT belong here: code a new action, fixture or profile could reach
+# (that is the gap list's work), and code nothing uses (that is deleted).
+
+[exclude."workspace/ManPage.cpp"]
+reason = "`microide control-man` prints the control channel's man page and exits in main(), before a window or a control channel exists: a job drives a running window"
+covered_by = "tests/ControlProtocolTests.cpp (ControlProtocol/ManPageMatchesGenerator holds the rendered page against the committed one)"
+
+[exclude."render/DebugTextBackend.cpp"]
+reason = "the text backend the app falls back to when SDL_ttf cannot open the font it ships with: a soak app always has its font, and one without draws 8-pixel debug cells no oracle could read"
+covered_by = "tests/TextRendererTests.cpp (TextRenderer/TheFallbackBackendDrawsItsFixedCellsWithoutAFont)"

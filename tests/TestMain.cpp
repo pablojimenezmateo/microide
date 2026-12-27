@@ -210,7 +210,6 @@ void RegisterBackgroundTaskCounterTests(std::vector<TestCase>& tests);
 void RegisterFileWriteGateTests(std::vector<TestCase>& tests);
 void RegisterSaveFormatterPipelineTests(std::vector<TestCase>& tests);
 void RegisterProcessLauncherTests(std::vector<TestCase>& tests);
-void RegisterWorkspaceToolDownloaderTests(std::vector<TestCase>& tests);
 void RegisterEditorEssentialsTests(std::vector<TestCase>& tests);
 void RegisterEditorWordMotionTests(std::vector<TestCase>& tests);
 void RegisterTextViewportMultiCaretReferenceTests(std::vector<TestCase>& tests);
@@ -430,7 +429,6 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterExternalRepoChangeTests(tests);
   RegisterProjectChangeRedrawTests(tests);
   RegisterScopedRenderClipTests(tests);
-  RegisterWorkspaceToolDownloaderTests(tests);
   RegisterEditorEssentialsTests(tests);
   RegisterEditorWordMotionTests(tests);
   RegisterTextViewportMultiCaretReferenceTests(tests);

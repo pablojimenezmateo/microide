@@ -293,8 +293,10 @@ void TestDeleteTrashesTheNoteAndSelectsTheNextRow() {
   Expect(fixture.SelectedRow() == "alpha", "and the next row is selected");
   const auto& toasts = Access::ActiveNotifications(fixture.flow.shell);
   Expect(toasts.size() == 1 && toasts.front().tone == workspace::NotificationService::Tone::Info &&
-             toasts.front().message == "Moved \u201cplan\u201d to the trash" && toasts.front().actions.empty(),
-         "one toast says where the note went, with no action");
+             toasts.front().message == "Moved \u201cplan\u201d to the trash" && toasts.front().actions.size() == 1 &&
+             toasts.front().actions.front().label == "Undo" &&
+             toasts.front().actions.front().id == ActionId::UndoNoteDelete,
+         "one toast says where the note went and offers Undo");
 }
 
 void TestDeletingTheOpenNoteKeepsTheKeyboardInTheList() {

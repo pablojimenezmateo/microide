@@ -344,7 +344,7 @@ void TestWrapCountsWideGlyphsAsTwoCells() {
          "the break falls before the glyph that would not fit whole");
 }
 
-void TestResolveVisualColumnMatchesTextLayout() {
+void TestResolveRowColumnMatchesTextLayout() {
   for (const char* row : kRows) {
     const std::string_view line(row);
     const std::size_t width = TextLayout::VisualColumnForTextColumn(line, line.size(), kTabSize);
@@ -355,12 +355,14 @@ void TestResolveVisualColumnMatchesTextLayout() {
         continue;
       }
       const std::size_t direct = TextLayout::VisualColumnForTextColumn(line, c, kTabSize);
-      const std::size_t via_layout = TextLayout::ResolveVisualColumn(&layout, nullptr, 0, width, c);
-      const std::size_t via_map = TextLayout::ResolveVisualColumn(nullptr, &map, 0, width, c);
-      const std::size_t identity = TextLayout::ResolveVisualColumn(nullptr, nullptr, 0, width, c);
-      Expect(via_layout == direct, "layout-path inlay column matches text layout");
-      Expect(via_map == direct, "visual-map-path inlay column matches text layout");
-      Expect(identity == c, "identity path returns the source column unchanged");
+      const TextLayout::RowColumn expected{TextLayout::RowSide::kOnRow, direct};
+      Expect(TextLayout::ResolveRowColumn(&layout, nullptr, 0, width, c) == expected,
+             "layout-path inlay column matches text layout");
+      Expect(TextLayout::ResolveRowColumn(nullptr, &map, 0, width, c) == expected,
+             "visual-map-path inlay column matches text layout");
+      Expect(TextLayout::ResolveRowColumn(nullptr, nullptr, 0, line.size(), c) ==
+                 TextLayout::RowColumn{TextLayout::RowSide::kOnRow, c},
+             "identity path returns the source column unchanged");
     }
   }
 }
@@ -1042,8 +1044,8 @@ void RegisterTextLayoutTests(std::vector<TestCase>& tests) {
           TestWrapOfOneCellPerByteRunsMatchesTheCellByCellWalk);
   AddTest(tests, "TextLayout/WrapCountsWideGlyphsAsTwoCells",
           TestWrapCountsWideGlyphsAsTwoCells);
-  AddTest(tests, "TextLayout/ResolveVisualColumnMatchesTextLayout",
-          TestResolveVisualColumnMatchesTextLayout);
+  AddTest(tests, "TextLayout/ResolveRowColumnMatchesTextLayout",
+          TestResolveRowColumnMatchesTextLayout);
 }
 
 }

@@ -144,7 +144,8 @@ struct OpenNoteText {
                                                            const std::filesystem::path& deleted_note,
                                                            std::span<const OpenNoteText> open_notes);
 
-[[nodiscard]] platform::TrashOperationResult TrashNote(const std::filesystem::path& note_path);
+[[nodiscard]] platform::TrashOperationResult TrashNote(const std::filesystem::path& trash,
+                                                       const std::filesystem::path& note_path);
 [[nodiscard]] bool DiscardAttachment(const std::filesystem::path& stored);
 
 [[nodiscard]] bool CreateNoteExclusive(const std::filesystem::path& note_path, std::error_code* error = nullptr);
