@@ -13,6 +13,7 @@ convergence oracle reads both trees without an ssh round trip.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -378,7 +379,7 @@ class LoopbackHost:
         # `microide-server stop` returns once the server has the request, not once
         # it has exited: killed before it returns from its listener, a coverage
         # build's server never writes its profile (the soak saw 1% of src/server).
-        self._wait_gone(str(self.home / ".local" / "share" / "microide" / "server"), SERVER_EXIT_WAIT_S)
+        self._wait_gone(self.server_pids, SERVER_EXIT_WAIT_S)
         self._kill_matching(str(self.state))
         shutil.rmtree(self.scratch, ignore_errors=True)
 
@@ -426,11 +427,10 @@ class LoopbackHost:
             # does -- but the app's own does too (its remote.ssh_command setting),
             # so only a process that IS ssh.
             return self._kill_matching(str(self.ssh_config), program="ssh")
-        server = str(self.home / ".local" / "share" / "microide" / "server")
         if kind == "server":
-            return self._kill_matching(server)
+            return self._signal(self.server_pids(), signal.SIGKILL)
         if kind in HELD_FAULTS:
-            return self._signal_matching(server, HELD_FAULTS[kind])
+            return self._signal(self.server_pids(), HELD_FAULTS[kind])
         return 0
 
     @staticmethod
@@ -453,13 +453,26 @@ class LoopbackHost:
         return found
 
     def server_pids(self) -> list[int]:
-        """The host's server processes of this run: one per attached session."""
-        return self._matching(str(self.home / ".local" / "share" / "microide" / "server"))
+        """The host's server processes of this run: the server itself and an
+        `attach` per session. By the program each runs, not its command line: an
+        `attach` starts the server as /proc/self/exe, which names no install."""
+        return self._running(self.home / ".local" / "share" / "microide" / "server")
 
     @staticmethod
-    def _signal_matching(needle: str, signal_number: int, program: str | None = None) -> int:
+    def _running(folder: Path) -> list[int]:
+        """The processes whose program is a file under `folder`."""
+        found = []
+        for entry in Path("/proc").iterdir():
+            if entry.name.isdigit():
+                with contextlib.suppress(OSError):
+                    if os.readlink(entry / "exe").startswith(f"{folder}/"):
+                        found.append(int(entry.name))
+        return sorted(found)
+
+    @staticmethod
+    def _signal(pids: list[int], signal_number: int) -> int:
         signalled = 0
-        for pid in LoopbackHost._matching(needle, program):
+        for pid in pids:
             try:
                 os.kill(pid, signal_number)
                 signalled += 1
@@ -469,13 +482,13 @@ class LoopbackHost:
 
     @staticmethod
     def _kill_matching(needle: str, program: str | None = None) -> int:
-        return LoopbackHost._signal_matching(needle, signal.SIGKILL, program)
+        return LoopbackHost._signal(LoopbackHost._matching(needle, program), signal.SIGKILL)
 
     @staticmethod
-    def _wait_gone(needle: str, timeout_s: float) -> bool:
-        """Whether every process naming `needle` has exited within `timeout_s`."""
+    def _wait_gone(running: Callable[[], list[int]], timeout_s: float) -> bool:
+        """Whether every process `running` names has exited within `timeout_s`."""
         deadline = time.monotonic() + timeout_s
-        while LoopbackHost._matching(needle):
+        while running():
             if time.monotonic() >= deadline:
                 return False
             time.sleep(0.05)

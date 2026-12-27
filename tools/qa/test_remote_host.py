@@ -4,6 +4,8 @@ and its convergence oracle's verdicts (monkey_oracles.RemoteConvergence)."""
 from __future__ import annotations
 
 import os
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -258,20 +260,53 @@ class WaitGoneTests(unittest.TestCase):
     def test_it_returns_once_the_process_has_exited(self):
         looks = iter([[7], [7], []])
         slept: list[float] = []
-        with mock.patch.object(rh.LoopbackHost, "_matching", staticmethod(lambda _needle: next(looks))), \
-                mock.patch.object(rh.time, "sleep", slept.append):
-            self.assertTrue(rh.LoopbackHost._wait_gone("a process", 5.0))
+        with mock.patch.object(rh.time, "sleep", slept.append):
+            self.assertTrue(rh.LoopbackHost._wait_gone(lambda: next(looks), 5.0))
         self.assertEqual(len(slept), 2, "one wait a look that still finds it, and none after")
 
     def test_it_gives_up_at_the_deadline_without_killing(self):
         proc, needle = self._sleeper(30)
-        self.assertFalse(rh.LoopbackHost._wait_gone(needle, 0.2))
+        self.assertFalse(rh.LoopbackHost._wait_gone(lambda: rh.LoopbackHost._matching(needle), 0.2))
         self.assertIsNone(proc.poll(), "the process still runs: stop() kills what is left")
 
     def test_matching_skips_this_process_and_filters_by_program(self):
         proc, needle = self._sleeper(30)
         self.assertEqual(rh.LoopbackHost._matching(needle), [proc.pid])
         self.assertEqual(rh.LoopbackHost._matching(needle, program="no-such-program"), [])
+
+
+class ServerPidsTests(unittest.TestCase):
+    """The host's server runs as /proc/self/exe with a socket directory beside
+    the install, so its command line names no part of the install: `stop` then
+    waited for nothing and killed it before it wrote its coverage profile, and
+    the faults that kill or stall the server reached only its `attach`es."""
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.host = rh.LoopbackHost.__new__(rh.LoopbackHost)
+        self.host.home = Path(scratch.name).resolve() / "hosthome"
+        install = self.host.home / ".local" / "share" / "microide" / "server"
+        install.mkdir(parents=True)
+        self.program = install / "microide-server"
+        shutil.copy2(shutil.which("bash"), self.program)
+
+    def _start(self, program: str, argv: list[str]) -> subprocess.Popen:
+        proc = subprocess.Popen(argv, executable=program, stdin=subprocess.PIPE)  # reads its input until it is killed
+        self.addCleanup(proc.stdin.close)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.kill)
+        return proc
+
+    def test_the_server_is_found_by_the_program_it_runs(self) -> None:
+        server = self._start(str(self.program), ["/proc/self/exe"])
+        self._start(shutil.which("bash"), [str(self.program)])
+        self.assertEqual(self.host.server_pids(), [server.pid])
+
+    def test_a_server_fault_kills_it(self) -> None:
+        server = self._start(str(self.program), ["/proc/self/exe"])
+        self.assertEqual(self.host.fault("server"), 1)
+        self.assertEqual(server.wait(), -signal.SIGKILL)
 
 if __name__ == "__main__":
     unittest.main()

@@ -218,7 +218,7 @@ class LoopbackStallTest(unittest.TestCase):
         host = rh.LoopbackHost.__new__(rh.LoopbackHost)
         host.home = Path("/hosthome")
         signalled: list[tuple[int, int]] = []
-        with mock.patch.object(rh.LoopbackHost, "_matching", staticmethod(lambda needle, program=None: [5, 6])), \
+        with mock.patch.object(rh.LoopbackHost, "_running", staticmethod(lambda folder: [5, 6])), \
                 mock.patch.object(rh.os, "kill", lambda pid, number: signalled.append((pid, number))):
             self.assertEqual(host.server_pids(), [5, 6])
             self.assertEqual(host.fault("stall"), 2)
