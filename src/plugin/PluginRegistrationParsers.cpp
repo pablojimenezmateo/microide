@@ -7,6 +7,7 @@
 #include <optional>
 
 #include "plugin/PluginLuaInterop.h"
+#include "plugin/PluginPathInterop.h"
 #include "plugin/PluginRegistryInterop.h"
 #include "util/ErrorOut.h"
 
@@ -382,7 +383,7 @@ bool ParseVirtualDocumentRegistration(lua_State* state,
     return util::Fail(error_message, "virtual document id must not contain a NUL byte");
   }
   out->contributed = PluginHost::ContributedVirtualDocument{
-      .uri = "virtual://" + plugin_id + "/" + *id_opt,
+      .uri = std::string(path_interop::kVirtualDocumentScheme) + plugin_id + "/" + *id_opt,
       .language_id = ReadStringField(state, table_index, "language_id").value_or(std::string{}),
       .content = ReadStringField(state, table_index, "content").value_or(std::string{}),
       .editable = lua_interop::ReadBoolField(state, table_index, "editable"),

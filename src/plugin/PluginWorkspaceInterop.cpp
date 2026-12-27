@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <system_error>
 
 #include "plugin/PluginPathInterop.h"
@@ -92,14 +93,18 @@ int LuaWorkspaceOpenFile(lua_State* state,
     lua_pushboolean(state, 0);
     return 1;
   }
+  const bool virtual_document =
+      std::string_view(raw_path).starts_with(path_interop::kVirtualDocumentScheme);
   const std::filesystem::path path =
-      ResolveRuntimePath(current_project_root, std::filesystem::path(raw_path));
+      virtual_document ? std::filesystem::path(raw_path)
+                       : ResolveRuntimePath(current_project_root, std::filesystem::path(raw_path));
   if (path.empty()) {
     lua_pushboolean(state, 0);
     return 1;
   }
   lua_pushboolean(state, callbacks.open_file(PluginHost::OpenFileRequest{
                               .path = path,
+                              .virtual_document = virtual_document,
                               .line = line > 0 ? static_cast<std::size_t>(line) : 0,
                               .column = column > 0 ? static_cast<std::size_t>(column) : 0,
                           })

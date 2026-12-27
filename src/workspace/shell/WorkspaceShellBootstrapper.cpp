@@ -82,14 +82,6 @@ namespace microide::workspace {
 
 namespace {
 
-bool IsVirtualDocumentUri(std::string_view text) {
-  return text.starts_with("virtual://");
-}
-
-}
-
-namespace {
-
 bool InputTraceEnabled() { return util::trace_flags::kInput; }
 
 void TraceTypedEvent(const SDL_Event& event, FocusTarget before, FocusTarget after, bool handled) {
@@ -1319,15 +1311,14 @@ void WorkspaceShell::Bootstrapper::WirePluginRuntime() const {
       .open_file =
           [shell, report_plugin_error](const plugin::PluginHost::OpenFileRequest& request) {
             const std::filesystem::path normalized_path = util::NormalizedPath(request.path);
-            const std::string requested = request.path.generic_string();
-            const bool is_virtual = IsVirtualDocumentUri(requested);
-            const bool opened = is_virtual ? shell->OpenVirtualDocumentInNewTab(requested)
-                                           : shell->OpenFileInNewTab(normalized_path);
+            const std::string requested = request.path.string();
+            const bool opened = request.virtual_document
+                                    ? shell->OpenVirtualDocumentInNewTab(requested)
+                                    : shell->OpenFileInNewTab(normalized_path);
             if (!opened) {
               const std::string reason =
-                  is_virtual
-                      ? "open_file: no virtual document is registered for '" + requested +
-                            "' (no plugin API contributes virtual documents yet)"
+                  request.virtual_document
+                      ? "open_file: no virtual document is registered for '" + requested + "'"
                       : "open_file: could not open '" + normalized_path.generic_string() + "'";
               report_plugin_error(reason);
               return false;

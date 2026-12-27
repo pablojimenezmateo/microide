@@ -34,6 +34,7 @@ class PluginHost {
  public:
   struct OpenFileRequest {
     std::filesystem::path path;
+    bool virtual_document = false;
     std::size_t line = 0;
     std::size_t column = 0;
   };

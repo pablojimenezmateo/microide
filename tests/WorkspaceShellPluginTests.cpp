@@ -920,6 +920,8 @@ return ide.plugin({
       content = "from the plugin",
       editable = false,
     })
+    ctx.commands.add("vdocs.open", function() ctx.workspace.open_file("virtual://vdocs/notes.md", 1, 6) end)
+    ctx.commands.add("vdocs.missing", function() ctx.workspace.open_file("virtual://vdocs/none.md") end)
   end
 })
 )");
@@ -939,6 +941,21 @@ return ide.plugin({
          "the opened tab should hold the content the plugin contributed");
   Expect(!WorkspaceShellTestAccess::HandleTextInput(shell, "edit"),
          "a non-editable contributed document stays read-only");
+
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "vdocs.open"),
+         "a plugin command should open its own virtual document");
+  WorkspaceShellTestAccess::DrainPluginThreadActions(shell);
+  Expect(WorkspaceShellTestAccess::ActiveEditor(shell).cursor_column() == 5,
+         "at the column it asked for");
+  Expect(WorkspaceShellTestAccess::PluginErrors(shell).empty(), DescribePluginState(shell).c_str());
+
+  (void)WorkspaceShellTestAccess::ExecuteCommandLine(shell, "vdocs.missing");
+  WorkspaceShellTestAccess::DrainPluginThreadActions(shell);
+  const std::vector<std::string>* errors =
+      WorkspaceShellTestAccess::OutputChannelEntries(shell, "plugins.error");
+  Expect(errors != nullptr && errors->size() == 1 &&
+             errors->front() == "open_file: no virtual document is registered for 'virtual://vdocs/none.md'",
+         "a document no plugin registered should be named in the refusal");
 }
 
 void TestWorkspaceShellVirtualDocumentsOpenAndRefresh() {
