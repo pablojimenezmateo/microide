@@ -220,7 +220,7 @@ together with the budget and a socket registered with the cancel, and
 `android_res_cancel` drops the query. Its cost is a second, Android-only resolver
 path that the desktop tests cannot reach.
 
-### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 1930 code lines and does three jobs.
+### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 1824 code lines and does three jobs.
 
 Notes sync grew the engine from 2131 to 2773 lines. It decides what to do with each
 listed row, executes the pulls, pushes, deletes and tree ops on the host, and owns
@@ -272,11 +272,21 @@ back). It is handed the ledgers it records in (`RecentlyDeleted`, `HeldDeletes`,
 `HostRemovals`, the trash failures) and the engine's writer (`put_entry`, `erase_entry`),
 and both rules name it: it writes no table entry itself and reads no environment.
 
-What is left is execution and conflict settling: `Execute`, `PullNow`, `ApplyFetched`,
-`TreeOpNow`, `ReconcileMissingPulls`, the rename carrying (`CarryToHostRename` …
-`RenameOnHostFirst`) and `SettleConflicts` / `SettleConflict` (about 190 lines, the
-largest). Each can leave the way sending did, as a unit that is handed the engine's
-writer. The engine keeps the queue, the pass and the table's one writer
+Done (2026-12-27, fifth step): settling one conflict is `MirrorConflictSettler` (`Settle`:
+read the three sides, ask the policy, then take the host's, keep this machine's, write
+the merge or keep both with a named copy). `ConflictSides` and `Settlement` are its
+types. It is handed the engine's writer and what the engine still owns of a settlement:
+the resolution (`take_host`, `keep_local`, `take_host_keeping_the_copy`), the kept
+version and the rename carrying. The engine keeps the loop over the conflicts
+(`SettleConflicts`), which reads them under its mutex.
+
+What is left, at 1824 lines where the size rules hold other units to 800 or 900, is execution: `Execute`,
+`PullNow`, `ApplyFetched`, `TreeOpNow`, `ReconcileMissingPulls`, `ResolveNow` with
+`KeepReplaced`, and the rename carrying (`CarryToHostRename` … `RenameOnHostFirst`).
+The pulls (`PullNow`, `ApplyFetched`, `LaunchPulls`, `PullsArrived`, about 350 lines) are
+the next cut and the hardest: they are where the queue, the schedule and the table meet.
+Each can leave the way sending did, as a unit that is handed the engine's writer. The
+engine keeps the queue, the pass and the table's one writer
 (`CheckMirrorEngineHoldsItsMutexOverNoBlockingWork` stays on the engine).
 
 ### TD-2026-12-23-482 — the exception filters of the breakpoints panel are shared by all adapters.

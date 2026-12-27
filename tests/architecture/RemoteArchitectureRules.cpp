@@ -100,8 +100,9 @@ RuleResult CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(const std::filesyste
         .message = "MirrorSyncEngine.cpp no longer locks mutex_ or no longer writes the table through "
                    "store_.Put / store_.Erase / store_.Adopt; the rule scans nothing"});
   }
-  static constexpr std::array<std::string_view, 2> kUnitsHandedTheWriter = {"src/project/remote/MirrorPusher.cpp",
-                                                                            "src/project/remote/MirrorDeleter.cpp"};
+  static constexpr std::array<std::string_view, 3> kUnitsHandedTheWriter = {
+      "src/project/remote/MirrorPusher.cpp", "src/project/remote/MirrorDeleter.cpp",
+      "src/project/remote/MirrorConflictSettler.cpp"};
   for (const std::string_view unit : kUnitsHandedTheWriter) {
     const std::filesystem::path unit_path = repo_root / unit;
     if (!RequireRuleTarget(result, unit_path)) {
@@ -331,7 +332,7 @@ RuleResult CheckWorkerRunNotesUnitsReadNoEnvironment(const std::filesystem::path
   RuleResult result;
   result.label = "the notes units that run on workers are handed their folders and read no environment";
   result.hard_fail = true;
-  static constexpr std::array<std::string_view, 14> kWorkerRunUnits = {
+  static constexpr std::array<std::string_view, 15> kWorkerRunUnits = {
       "src/project/NoteChanges.cpp",           "src/project/NoteHistory.cpp",
       "src/project/NoteHistoryGate.cpp",       "src/project/NoteReminderFiles.cpp",
       "src/project/NoteReminders.cpp",         "src/project/NotesLibrary.cpp",
@@ -339,6 +340,7 @@ RuleResult CheckWorkerRunNotesUnitsReadNoEnvironment(const std::filesystem::path
       "src/project/remote/NotesHubConnection.cpp", "src/project/remote/NotesHubRecord.cpp",
       "src/project/remote/MirrorSyncEngine.cpp",   "src/project/remote/MirrorPusher.cpp",
       "src/project/remote/RecentlyDeleted.cpp",    "src/project/remote/MirrorDeleter.cpp",
+      "src/project/remote/MirrorConflictSettler.cpp",
   };
   static constexpr std::array<std::string_view, 7> kEnvironmentReads = {
       "getenv(",               "NotesRoot()",          "SystemTrashFolder(", "MovePathToTrash(",

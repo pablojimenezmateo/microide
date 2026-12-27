@@ -20,7 +20,8 @@ void RunMirrorEngineMutexRuleFixtures() {
          "a tree without the engine must report a missing target");
 
   const std::vector<std::filesystem::path> units = {root / "src/project/remote/MirrorPusher.cpp",
-                                                    root / "src/project/remote/MirrorDeleter.cpp"};
+                                                    root / "src/project/remote/MirrorDeleter.cpp",
+                                                    root / "src/project/remote/MirrorConflictSettler.cpp"};
   const std::string through_the_writer =
       "void U::Record() { engine_.put_entry(path, entry); engine_.erase_entry(gone); objects_.Put(hash, content); }\n";
   for (const std::filesystem::path& unit : units) {
@@ -223,7 +224,8 @@ void RunWorkerRunNotesUnitsRuleFixtures() {
         "src/project/NoteReminderFiles.cpp", "src/project/NoteReminders.cpp", "src/project/NotesSyncPolicy.cpp",
         "src/project/remote/NotesSyncLink.cpp", "src/project/remote/NotesHubConnection.cpp",
         "src/project/remote/NotesHubRecord.cpp", "src/project/remote/MirrorPusher.cpp",
-        "src/project/remote/RecentlyDeleted.cpp", "src/project/remote/MirrorDeleter.cpp"}) {
+        "src/project/remote/RecentlyDeleted.cpp", "src/project/remote/MirrorDeleter.cpp",
+        "src/project/remote/MirrorConflictSettler.cpp"}) {
     WriteFile(root / unit, "void F(const P& root, const P& path) { (void)notes::IsNote(path, root); }\n");
   }
   const auto library = root / "src/project/NotesLibrary.cpp";

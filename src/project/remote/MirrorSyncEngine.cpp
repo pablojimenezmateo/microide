@@ -29,8 +29,6 @@ namespace {
 
 using LocalState = MirrorStore::LocalState;
 
-constexpr int kMaxSettleAttempts = 3;
-constexpr int kMaxConflictCopyNames = 100;
 
 std::optional<std::vector<RemoteWorkspace::FetchedObject>> SingleFetchedBatch(
     RemoteWorkspace::FetchedObject object, const std::string& error) {
@@ -65,6 +63,37 @@ MirrorSyncEngine::MirrorSyncEngine(RemoteWorkspace& workspace, MirrorStore& stor
                       [this](std::string path) {
                         queue_.Post([this, path = std::move(path)]() { pusher_.PushBatch({path}); });
                       }}),
+      settler_(workspace_, store_, objects_,
+               MirrorConflictSettler::Policy{.settle_conflict = options_.policy.settle_conflict,
+                                             .name_conflict_copy = options_.policy.name_conflict_copy},
+               MirrorConflictSettler::Engine{
+                   .put_entry = [this](std::string_view path, MirrorStore::Entry entry) { PutEntry(path, std::move(entry)); },
+                   .erase_entry = [this](std::string_view path) { EraseEntry(path); },
+                   .set_error = [this](std::string error) { SetError(std::move(error)); },
+                   .save = [this]() { Save(); },
+                   .push_later =
+                       [this](std::string path) {
+                         queue_.Post([this, path = std::move(path)]() { pusher_.PushBatch({path}); });
+                       },
+                   .take_host =
+                       [this](const std::string& path, const Precondition& local_as_read) {
+                         ResolveNow(path, Resolution::TakeRemote, std::nullopt, local_as_read);
+                       },
+                   .take_host_keeping_the_copy =
+                       [this](const std::string& path, const Precondition& local_as_read) {
+                         ResolveNow(path, Resolution::TakeRemote, std::nullopt, local_as_read, Replaced::IsKeptAsACopy);
+                       },
+                   .keep_local =
+                       [this](const std::string& path, const std::optional<util::ContentHash>& host) {
+                         ResolveNow(path, Resolution::KeepLocal, host);
+                       },
+                   .keep_replaced = [this](std::string_view path, const Precondition& expect) { return KeepReplaced(path, expect); },
+                   .rename_on_host_first =
+                       [this](const std::string& path, const MirrorStore::Entry& entry) { return RenameOnHostFirst(path, entry); },
+                   .followed_a_host_rename = [this](const std::string& path) { return FollowedAHostRename(path); },
+                   .refuses_host_path = [this](std::string_view path) { return RefusesHostPath(path); },
+                   .materialized = callbacks_.materialized,
+                   .kept_twice = callbacks_.kept_twice}),
       pulls_(MirrorPullSchedule::Limits{.batch_files = options_.pull_batch_files,
                                         .batch_bytes = options_.pull_batch_bytes,
                                         .large_file_bytes = options_.large_file_bytes}),
@@ -1826,151 +1855,12 @@ void MirrorSyncEngine::SettleConflicts() {
     return;
   }
   for (const std::string& path : paths) {
-    SettleConflict(path);
+    settler_.Settle(path);
   }
   ListPending();
   Save();
   Changed();
 }
-
-void MirrorSyncEngine::SettleConflict(const std::string& path) {
-  using Kind = Settlement::Kind;
-  for (int attempt = 0; attempt < kMaxSettleAttempts; ++attempt) {
-    const MirrorStore::Entry* held = store_.Find(path);
-    if (held == nullptr || !held->conflict) {
-      return;
-    }
-    ConflictSides sides{.path = path, .base = {}, .local = {}, .host = {}};
-    if (held->base.has_value()) {
-      sides.base = objects_.Get(*held->base);
-    }
-    std::string local;
-    const FileOpResult read = ReadTreeFile(store_.tree(), path, kMaxPushBytes,
-                                           [&](std::string_view chunk) { local.append(chunk); });
-    if (read.status == FileOpResult::Status::Error) {
-      SetError(read.error);
-      return;
-    }
-    if (read.ok()) {
-      sides.local = std::move(local);
-    }
-    std::string error;
-    std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects =
-        workspace_.FetchObjectsSync({path}, Lane::Interactive, &error);
-    if (!objects.has_value() || objects->size() != 1) {
-      SetError(error.empty() ? "the host did not send " + path : error);
-      return;
-    }
-    RemoteWorkspace::FetchedObject& object = objects->front();
-    if (!object.missing && !object.hash.has_value()) {
-      SetError(object.error);
-      return;
-    }
-    if (!object.missing) {
-      sides.host = std::move(object.content);
-    } else if (!held->renamed_from.empty() ? RenameOnHostFirst(path, *held) : FollowedAHostRename(path)) {
-      continue;
-    }
-    if (!sides.local.has_value() && !sides.host.has_value()) {
-      EraseEntry(path);
-      return;
-    }
-    const Precondition local_as_read =
-        sides.local.has_value() ? Precondition::Of(util::HashContent(*sides.local)) : Precondition::NotThere();
-    const Settlement settlement = options_.policy.settle_conflict(sides);
-    switch (settlement.kind) {
-      case Kind::Park:
-        return;
-      case Kind::TakeHost:
-        ResolveNow(path, Resolution::TakeRemote, std::nullopt, local_as_read);
-        break;
-      case Kind::KeepLocal:
-        ResolveNow(path, Resolution::KeepLocal, object.hash);
-        break;
-      case Kind::Merged:
-        if (!sides.local.has_value()) {
-          return;
-        }
-        if (KeepReplaced(path, local_as_read)) {
-          if (WriteMerged(path, util::HashContent(*sides.local), settlement.merged)) {
-            ResolveNow(path, Resolution::KeepLocal, object.hash);
-            break;
-          }
-          return;
-        }
-        [[fallthrough]];
-      case Kind::KeepBoth: {
-        if (!sides.local.has_value()) {
-          return;
-        }
-        const std::optional<std::string> copy = KeepLocalCopy(path, *sides.local);
-        if (!copy.has_value()) {
-          return;
-        }
-        ResolveNow(path, Resolution::TakeRemote, std::nullopt, local_as_read, Replaced::IsKeptAsACopy);
-        if (callbacks_.kept_twice) {
-          callbacks_.kept_twice(path, *copy);
-        }
-        break;
-      }
-    }
-  }
-}
-
-bool MirrorSyncEngine::WriteMerged(const std::string& path, const util::ContentHash& local,
-                                   const std::string& merged) {
-  FileOpResult written;
-  {
-    std::lock_guard path_lock(store_.PathLock(path));
-    const MirrorStore::Entry* held = store_.Find(path);
-    const std::uint32_t mode =
-        held != nullptr && held->has_remote && held->remote.mode != 0 ? held->remote.mode : 0644;
-    written = WriteTreeFile(store_.tree(), path, merged, Precondition::Of(local), mode, std::nullopt,
-                            Durability::Synced, store_.staging());
-  }
-  if (!written.ok()) {
-    if (written.status == FileOpResult::Status::Error) {
-      SetError(written.error);
-    }
-    return false;
-  }
-  util::InvokeIfSet(callbacks_.materialized, std::vector<std::string>{path});
-  return true;
-}
-
-std::optional<std::string> MirrorSyncEngine::KeepLocalCopy(const std::string& path, const std::string& bytes) {
-  if (!options_.policy.name_conflict_copy) {
-    return std::nullopt;
-  }
-  for (int attempt = 1; attempt <= kMaxConflictCopyNames; ++attempt) {
-    std::string copy = options_.policy.name_conflict_copy(path, attempt);
-    if (!IsSafeRelativePath(copy) || RefusesHostPath(copy)) {
-      return std::nullopt;
-    }
-    if (store_.Find(copy) != nullptr) {
-      continue;
-    }
-    const FileOpResult written = WriteTreeFile(store_.tree(), copy, bytes, Precondition::NotThere(), 0644,
-                                               std::nullopt, Durability::Synced, store_.staging());
-    if (written.status == FileOpResult::Status::Conflict) {
-      continue;
-    }
-    if (!written.ok()) {
-      SetError(written.error);
-      return std::nullopt;
-    }
-    MirrorStore::Entry entry;
-    entry.push_pending = true;
-    PutEntry(copy, std::move(entry));
-    Save();
-    util::InvokeIfSet(callbacks_.materialized, std::vector<std::string>{copy});
-    queue_.Post([this, copy]() { pusher_.PushBatch({copy}); });
-    return copy;
-  }
-  SetError("no free name for a conflict copy of " + path);
-  return std::nullopt;
-}
-
 
 void MirrorSyncEngine::FollowHostRenames(const std::vector<ManifestRow>& rows, const RemovedByBase& gone) {
   for (const HostRename& rename : HostRenamesAmong(store_, rows, gone)) {

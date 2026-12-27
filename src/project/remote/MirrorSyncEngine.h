@@ -30,6 +30,7 @@
 #include "project/remote/MirrorLock.h"
 #include "project/remote/MirrorPullSchedule.h"
 #include "project/remote/MirrorPush.h"
+#include "project/remote/MirrorConflictSettler.h"
 #include "project/remote/MirrorDeleter.h"
 #include "project/remote/MirrorPusher.h"
 #include "project/remote/MirrorReconcile.h"
@@ -43,18 +44,8 @@ namespace microide::project::remote {
 
 class MirrorSyncEngine {
  public:
-  struct ConflictSides {
-    std::string path;
-    std::optional<std::string> base;
-    std::optional<std::string> local;
-    std::optional<std::string> host;
-  };
-
-  struct Settlement {
-    enum class Kind { Park, Merged, KeepBoth, KeepLocal, TakeHost };
-    Kind kind = Kind::Park;
-    std::string merged;
-  };
+  using ConflictSides = remote::ConflictSides;
+  using Settlement = remote::Settlement;
 
   struct Policy {
     std::function<Settlement(const ConflictSides& sides)> settle_conflict;
@@ -246,9 +237,6 @@ class MirrorSyncEngine {
   bool RenameOnHostFirst(const std::string& path, const MirrorStore::Entry& entry);
   bool FollowedAHostRename(const std::string& path);
   void SettleConflicts();
-  void SettleConflict(const std::string& path);
-  bool WriteMerged(const std::string& path, const util::ContentHash& local, const std::string& merged);
-  std::optional<std::string> KeepLocalCopy(const std::string& path, const std::string& bytes);
   bool TreeOpNow(const LocalTreeOp& op);
   void DrainTreeOps();
   [[nodiscard]] bool CoveredByPendingTreeOp(std::string_view path, bool as_source) const;
@@ -278,6 +266,7 @@ class MirrorSyncEngine {
   Options options_;
   Callbacks callbacks_;
   MirrorPusher pusher_;
+  MirrorConflictSettler settler_;
 
   [[nodiscard]] bool SaveWaits(const std::string& path) const;
 
