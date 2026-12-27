@@ -211,21 +211,6 @@ To fix it, read a file into a buffer from `util::LargeBlockPool` (`CompareText` 
 owns one: the left side can keep it as read) and make line endings canonical in place, so
 a load allocates no second copy of the file.
 
-### TD-2026-12-27-488 — Tab with one caret inside a list marker and one after it differs from the two tabs one by one.
-
-On `- one` with carets at columns 1 and 2, Tab gives `   - one`; a Tab at each caret in
-turn gives `  -  one` in either order. The nest of the caret after the marker is planned
-as a replacement of the whole prefix (`TextViewport::ListNestRange`: columns 0 to the
-content's start), and the other caret's insertion lies inside that range; the multi-caret
-edit applies its sites from the last to the first in the columns of the unedited line
-(`ApplyMultiCaretEdit`, `ResolveMultiCaretRemapSites`) and has no rule for a site inside
-another site's range.
-
-To fix it, plan the nest as what it changes (the indent inserted at column 0, the ordinal
-of an ordered item replaced) with the caret landing after the marker. That needs a site
-whose caret is not at the end of its own edit: the sites are ordered by caret, the edits
-then are not, and the remap shifts a caret only by the edits of the sites before it.
-
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and

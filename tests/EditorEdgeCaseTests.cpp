@@ -1,7 +1,10 @@
 #include "TestSupport.h"
 
+#include <algorithm>
 #include <optional>
+#include <random>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "editor/FoldingModel.h"
@@ -522,6 +525,158 @@ void TestEveryCaretNestsItsOwnItem() {
          "each caret after a marker nests its item, any other caret inserts its spaces: " + JoinLines(viewport));
   viewport.Undo();
   Expect(JoinLines(viewport) == "- a\n2. b\nplain\n", "in one undo step: " + JoinLines(viewport));
+}
+
+struct TabbedCarets {
+  std::string text;
+  std::vector<TextPosition> carets;
+};
+
+std::vector<TextPosition> SortedDistinct(std::vector<TextPosition> carets) {
+  std::sort(carets.begin(), carets.end(), [](const TextPosition& a, const TextPosition& b) {
+    return a.line != b.line ? a.line < b.line : a.column < b.column;
+  });
+  carets.erase(std::unique(carets.begin(), carets.end()), carets.end());
+  return carets;
+}
+
+TextViewport ListViewport(std::string_view content, bool soft_tabs, std::size_t indent_width) {
+  TextViewport viewport;
+  viewport.LoadContent(std::string(content), "/tmp/ec-list-tab-carets.md");
+  viewport.SetViewportSize(10, 40);
+  viewport.SetLanguageContractView(MarkdownLists());
+  viewport.SetSoftTabs(soft_tabs);
+  viewport.SetIndentWidth(indent_width);
+  return viewport;
+}
+
+TabbedCarets TabAtEveryCaretAtOnce(std::string_view content, const std::vector<TextPosition>& carets, bool soft_tabs,
+                                   std::size_t indent_width) {
+  TextViewport viewport = ListViewport(content, soft_tabs, indent_width);
+  viewport.MoveCursorTo(carets.front().line, carets.front().column);
+  viewport.SetSecondaryCarets(std::vector<TextPosition>(carets.begin() + 1, carets.end()));
+  viewport.InsertTab();
+  std::vector<TextPosition> after = viewport.secondary_carets();
+  after.push_back(TextPosition{viewport.cursor_line(), viewport.cursor_column()});
+  return TabbedCarets{JoinLines(viewport), SortedDistinct(std::move(after))};
+}
+
+std::size_t ColumnFollowingItsText(std::size_t column, std::string_view prefix, std::string_view nested_prefix,
+                                   std::size_t step) {
+  if (column == 0) {
+    return 0;
+  }
+  const std::string_view moved = nested_prefix.substr(step);
+  std::size_t head = 0;
+  while (head < prefix.size() && head < moved.size() && prefix[head] == moved[head]) {
+    ++head;
+  }
+  std::size_t tail = 0;
+  while (head + tail < prefix.size() && head + tail < moved.size() &&
+         prefix[prefix.size() - tail - 1] == moved[moved.size() - tail - 1]) {
+    ++tail;
+  }
+  if (column <= head) {
+    return step + column;
+  }
+  const std::size_t changed_to = prefix.size() - tail;
+  const std::size_t nested_changed_to = moved.size() - tail;
+  return step + (column >= changed_to ? nested_changed_to + (column - changed_to) : nested_changed_to);
+}
+
+TabbedCarets TabCaretByCaretFromTheBottomUp(std::string_view content, std::vector<TextPosition> pending,
+                                            bool soft_tabs, std::size_t indent_width) {
+  TextViewport viewport = ListViewport(content, soft_tabs, indent_width);
+  const std::size_t step = soft_tabs ? indent_width : 1;
+  pending = SortedDistinct(std::move(pending));
+  std::vector<TextPosition> done;
+  while (!pending.empty()) {
+    const TextPosition caret = pending.back();
+    pending.pop_back();
+    const std::string before = viewport.lines()[caret.line];
+    viewport.SetSecondaryCarets({});
+    viewport.MoveCursorTo(caret.line, caret.column);
+    viewport.InsertTab();
+    const std::string after = viewport.lines()[caret.line];
+    const TextPosition landed{viewport.cursor_line(), viewport.cursor_column()};
+    const bool nested = after.compare(0, caret.column, before, 0, caret.column) != 0;
+    for (TextPosition& earlier : pending) {
+      if (nested && earlier.line == caret.line) {
+        earlier.column = ColumnFollowingItsText(earlier.column, std::string_view(before).substr(0, caret.column),
+                                                std::string_view(after).substr(0, landed.column), step);
+      }
+    }
+    pending = SortedDistinct(std::move(pending));
+    for (TextPosition& later : done) {
+      if (later.line == caret.line) {
+        later.column += after.size() - before.size();
+      }
+    }
+    done.push_back(landed);
+  }
+  return TabbedCarets{JoinLines(viewport), SortedDistinct(std::move(done))};
+}
+
+std::string Describe(const TabbedCarets& tabbed) {
+  std::string out = "'" + tabbed.text + "'";
+  for (const TextPosition& caret : tabbed.carets) {
+    out += " (" + std::to_string(caret.line) + "," + std::to_string(caret.column) + ")";
+  }
+  return out;
+}
+
+void TestACaretInsideAListMarkerAndOneAfterItTabLikeOneAfterTheOther() {
+  const std::vector<TextPosition> carets{{0, 1}, {0, 2}};
+  const TabbedCarets at_once = TabAtEveryCaretAtOnce("- one", carets, true, 2);
+  const TabbedCarets in_turn = TabCaretByCaretFromTheBottomUp("- one", carets, true, 2);
+  Expect(in_turn.text == "  -  one", "fixture: the item nests and the marker gains a space: " + Describe(in_turn));
+  Expect(at_once.text == in_turn.text && at_once.carets == in_turn.carets,
+         "Tab at both carets is Tab at each from the bottom up: " + Describe(at_once) + " against " +
+             Describe(in_turn));
+  const std::vector<TextPosition> in_the_ordinal{{1, 0}, {1, 1}, {1, 2}, {1, 4}};
+  const std::string_view renumbered = "1. a\n12. b";
+  const TabbedCarets ordinal_at_once = TabAtEveryCaretAtOnce(renumbered, in_the_ordinal, true, 4);
+  const TabbedCarets ordinal_in_turn = TabCaretByCaretFromTheBottomUp(renumbered, in_the_ordinal, true, 4);
+  Expect(ordinal_at_once.text == ordinal_in_turn.text && ordinal_at_once.carets == ordinal_in_turn.carets,
+         "also with carets inside an ordinal the nesting renumbers: " + Describe(ordinal_at_once) + " against " +
+             Describe(ordinal_in_turn));
+}
+
+void TestTabAtRandomCaretsOnListLinesIsTabCaretByCaretFromTheBottomUp() {
+  const std::vector<std::string_view> lines{"- one",      "  * deep",  "3. three", "12. twelve", "- [ ] task",
+                                            "plain text", "\t- tabbed", "1. a",     "123. big",   "",
+                                            "  7) seven", "+ plus",     "-  wide"};
+  std::mt19937 rng(20261227u);
+  const auto below = [&rng](std::size_t bound) { return static_cast<std::size_t>(rng() % bound); };
+  for (int round = 0; round < 3000; ++round) {
+    std::vector<std::string_view> document(2 + below(4));
+    std::string content;
+    for (std::size_t i = 0; i < document.size(); ++i) {
+      document[i] = lines[below(lines.size())];
+      content += (i == 0 ? "" : "\n");
+      content += document[i];
+    }
+    std::vector<TextPosition> carets(2 + below(5));
+    for (TextPosition& caret : carets) {
+      caret.line = below(document.size());
+      caret.column = below(document[caret.line].size() + 1);
+    }
+    carets = SortedDistinct(std::move(carets));
+    if (carets.size() < 2) {
+      continue;
+    }
+    const bool soft_tabs = below(4) != 0;
+    const std::size_t indent_width = below(2) == 0 ? 2 : 4;
+    const TabbedCarets at_once = TabAtEveryCaretAtOnce(content, carets, soft_tabs, indent_width);
+    const TabbedCarets in_turn = TabCaretByCaretFromTheBottomUp(content, carets, soft_tabs, indent_width);
+    if (at_once.text != in_turn.text || at_once.carets != in_turn.carets) {
+      Expect(false, "round " + std::to_string(round) + (soft_tabs ? " soft " : " hard ") +
+                        std::to_string(indent_width) + " '" + content + "' carets " +
+                        Describe(TabbedCarets{"", carets}) + ": at once " + Describe(at_once) + ", in turn " +
+                        Describe(in_turn));
+      return;
+    }
+  }
 }
 
 void TestListsContinueOnlyWhereTheLanguageAsksAndSmartIndentIsOn() {
@@ -1678,6 +1833,10 @@ void RegisterEditorEdgeCaseTests(std::vector<TestCase>& tests) {
           TestAMovedNumberedItemTakesTheNumberAfterItsSiblingAtTheNewLevel);
   AddTest(tests, "EditorEdgeCase/UnnestingIsOneUndoStep", TestUnnestingIsOneUndoStep);
   AddTest(tests, "EditorEdgeCase/EveryCaretNestsItsOwnItem", TestEveryCaretNestsItsOwnItem);
+  AddTest(tests, "EditorEdgeCase/ACaretInsideAListMarkerAndOneAfterItTabLikeOneAfterTheOther",
+          TestACaretInsideAListMarkerAndOneAfterItTabLikeOneAfterTheOther);
+  AddTest(tests, "EditorEdgeCase/TabAtRandomCaretsOnListLinesIsTabCaretByCaretFromTheBottomUp",
+          TestTabAtRandomCaretsOnListLinesIsTabCaretByCaretFromTheBottomUp);
   AddTest(tests, "EditorEdgeCase/ListsContinueOnlyWhereTheLanguageAsksAndSmartIndentIsOn",
           TestListsContinueOnlyWhereTheLanguageAsksAndSmartIndentIsOn);
   AddTest(tests, "EditorEdgeCase/MultiCaretBackspaceMergesAnErasedPairWithTheCaretAfterIt",

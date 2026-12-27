@@ -740,6 +740,9 @@ class TextViewport {
   static CoalesceHint MultiCaretCoalesceHint(MultiCaretEditKind kind, std::string_view text);
   bool MultiCaretSelectionsOverlap() const;
   bool ApplyMultiCaretSoftTab(bool record_undo);
+  bool TabsNestListItems(MultiCaretEditKind kind, std::string_view insert_text) const;
+  std::string TabLineCaretsInTurn(std::size_t line, std::string text, std::vector<std::size_t>& columns,
+                                  bool soft_tab) const;
   bool ApplyMultiCaretBackspace(bool record_undo);
   bool ApplyMultiCaretDeleteForward(bool record_undo);
   bool ApplyRangeEdit(const SelectionRange& range, std::string_view replacement, bool record_undo,
@@ -784,6 +787,7 @@ class TextViewport {
   std::optional<SelectionRange> ListContinuationRange(std::size_t line, std::size_t column,
                                                       std::string& text) const;
   std::optional<SelectionRange> ListNestRange(std::size_t line, std::size_t column, std::string& text) const;
+  std::string ListIndentStep() const;
   bool InInsertionSuppressedScope(std::size_t line, std::size_t column) const;
   bool TryMultiCaretPairInsert(char ch);
   void InvalidateDerivedCaches(InvalidationReason reason);
