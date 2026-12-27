@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
 
+#include "render/DevicePixelSnap.h"
 #include "render/DrawRecorder.h"
 #include "render/PaintElement.h"
 #include "render/RendererInfo.h"
@@ -68,7 +70,13 @@ inline void RenderClipStableLine(SDL_Renderer* renderer, float x1, float y1, flo
   }
   std::array<SDL_FPoint, 64> batch{};
   std::size_t used = 0;
-  ForEachLinePixel(static_cast<int>(x1), static_cast<int>(y1), static_cast<int>(x2), static_cast<int>(y2),
+  if (!std::isfinite(x1) || !std::isfinite(y1) || !std::isfinite(x2) || !std::isfinite(y2)) {
+    return;
+  }
+  const auto pixel_of = [](float coordinate) {
+    return static_cast<int>(std::floor(std::clamp(coordinate, -kSnapCoordinateLimit, kSnapCoordinateLimit)));
+  };
+  ForEachLinePixel(pixel_of(x1), pixel_of(y1), pixel_of(x2), pixel_of(y2),
                    [&](int x, int y) {
                      batch[used++] = SDL_FPoint{static_cast<float>(x), static_cast<float>(y)};
                      if (used == batch.size()) {

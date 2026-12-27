@@ -419,6 +419,31 @@ void TestSnapToDevicePixelsKeepsARectFarOutsideInRange() {
              std::to_string(huge.h));
 }
 
+void TestAClipStableLineAboveTheCanvasPaintsNoRowOfIt() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(40, 20);
+  SDL_Renderer* renderer = canvas.renderer();
+  SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+  SDL_RenderClear(renderer);
+  SDL_SetRenderDrawColor(renderer, 255, 0, 0, 255);
+  render::RenderClipStableLine(renderer, 2.0f, -0.5f, 30.0f, -0.5f);
+  render::RenderClipStableLine(renderer, -0.5f, 2.0f, -0.5f, 15.0f);
+  render::RenderClipStableLine(renderer, 3.0f, 5.5f, 9.0f, 5.5f);
+  int on_first_row = 0;
+  int on_first_column = 0;
+  for (int x = 0; x < 40; ++x) {
+    on_first_row += canvas.PixelAt(x, 0).r == 255 ? 1 : 0;
+  }
+  for (int y = 0; y < 20; ++y) {
+    on_first_column += canvas.PixelAt(0, y).r == 255 ? 1 : 0;
+  }
+  Expect(on_first_row == 0, "a line half a pixel above the canvas is on row -1, not row 0: " +
+                                std::to_string(on_first_row) + " pixel(s)");
+  Expect(on_first_column == 0, "a line half a pixel left of the canvas is on column -1, not column 0: " +
+                                   std::to_string(on_first_column) + " pixel(s)");
+  Expect(canvas.PixelAt(3, 5).r == 255 && canvas.PixelAt(9, 5).r == 255, "a line inside is on the row it starts in");
+}
+
 void TestAPaintElementClipsAndReportsADrawPastItsRect() {
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(100, 60);
@@ -545,6 +570,8 @@ void RegisterScopedRenderClipTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ScopedRenderClip/NarrowsToTheOuterClip", TestNarrowsToTheOuterClip);
   AddTest(tests, "ScopedRenderClip/SnapToDevicePixelsKeepsARectFarOutsideInRange",
           TestSnapToDevicePixelsKeepsARectFarOutsideInRange);
+  AddTest(tests, "ScopedRenderClip/AClipStableLineAboveTheCanvasPaintsNoRowOfIt",
+          TestAClipStableLineAboveTheCanvasPaintsNoRowOfIt);
   AddTest(tests, "ScopedRenderClip/NarrowsInDevicePixelsAtAFractionalScale",
           TestNarrowsInDevicePixelsAtAFractionalScale);
   AddTest(tests, "ScopedRenderClip/PartialAndFullFramesClipASurfaceAlikeAtWideGrids",
