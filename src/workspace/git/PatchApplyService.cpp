@@ -44,6 +44,14 @@ bool IsWorkingTreePatchTarget(const CompareTabState& compare_tab) {
          compare_tab.right_ref == "WORKTREE";
 }
 
+bool LeftSideIsHead(const CompareTabState& compare_tab) {
+  return compare_tab.commit_hash.empty() || compare_tab.commit_hash == "HEAD";
+}
+
+bool StagesFromItsOwnPatch(const CompareTabState& compare_tab) {
+  return compare_tab.staging_view != compare::WorkingTreeStagingView::Combined || LeftSideIsHead(compare_tab);
+}
+
 std::size_t ModelRowFromSelectionLine(const CompareTabState& compare_tab, std::size_t line) {
   return CompareTabModelRowForRightLine(compare_tab, line);
 }
@@ -74,10 +82,12 @@ bool PatchApplyService::CanApplyPatchToCompareTab(const CompareTabState& compare
   switch (operation) {
     case PatchOperationKind::StageHunk:
     case PatchOperationKind::StageSelectedLines:
-      return compare_tab.staging_view != compare::WorkingTreeStagingView::Staged;
+      return compare_tab.staging_view != compare::WorkingTreeStagingView::Staged &&
+             StagesFromItsOwnPatch(compare_tab);
     case PatchOperationKind::UnstageHunk:
     case PatchOperationKind::UnstageSelectedLines:
-      return compare_tab.staging_view != compare::WorkingTreeStagingView::Unstaged;
+      return compare_tab.staging_view != compare::WorkingTreeStagingView::Unstaged &&
+             StagesFromItsOwnPatch(compare_tab);
     case PatchOperationKind::DiscardHunk:
     case PatchOperationKind::DiscardSelectedLines:
       return true;

@@ -28,6 +28,10 @@ MicroIDE SHALL support staging and unstaging at file, hunk, and selected-line gr
 - **WHEN** the user selects staged changed lines and invokes unstage
 - **THEN** MicroIDE SHALL reverse the selected staged patch from the index without modifying unrelated worktree changes
 
+#### Scenario: The diff's base is not HEAD
+- **WHEN** a working-tree diff compares against a base other than HEAD or the index, as a branch review does
+- **THEN** MicroIDE SHALL NOT offer to stage or unstage its hunks or lines, because their line numbers are the base's and not HEAD's, and SHALL still offer to discard them
+
 ### Requirement: Discard Operations Require Preview And Confirmation
 Discard hunk and discard selected-line operations SHALL show the reverse patch or an equivalent exact preview before modifying the worktree. Confirmation SHALL be required for every discard operation.
 
