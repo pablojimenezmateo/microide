@@ -3,6 +3,7 @@
 #include "platform/FileIndexWatcher.h"
 #include "project/FileIndex.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -99,6 +100,47 @@ struct WatcherContractFixture {
     return true;
   }
 };
+
+void TestADirectoryMovedBeforeItsNewParentIsWatchedStaysWatched() {
+  TemporaryDirectory temp;
+  const fs::path root = temp.path() / "root";
+  WriteFile(root / "a" / "deep" / "f.txt", "f\n");
+  platform::FileIndexWatcher watcher;
+  std::mutex mutex;
+  std::vector<std::string> seen;
+  bool moved = false;
+  watcher.SetCallback([&](platform::IndexUpdateBatch batch) {
+    if (batch.is_initial && !moved) {
+      moved = true;
+      fs::create_directories(root / "new");
+      fs::rename(root / "a", root / "new" / "a");
+    }
+    std::lock_guard<std::mutex> lock(mutex);
+    for (const platform::IndexUpdateBatch::Change& change : batch.changes) {
+      seen.push_back((change.recursive ? "gone " : "") + change.entry.relative_path.generic_string());
+    }
+  });
+  const auto saw = [&](const std::string& what) {
+    return WaitUntil(
+        [&] {
+          std::lock_guard<std::mutex> lock(mutex);
+          return std::find(seen.begin(), seen.end(), what) != seen.end();
+        },
+        std::chrono::seconds(5), std::chrono::milliseconds(5), [] {});
+  };
+  Expect(watcher.Watch(root), "the watcher starts");
+  Expect(saw("gone a"), "the move is reported");
+  WriteFile(root / "settled.txt", "s\n");
+  Expect(saw("settled.txt"), "and everything the move queued has been handled");
+  WriteFile(root / "new" / "a" / "x.txt", "x\n");
+  WriteFile(root / "new" / "a" / "deep" / "y.txt", "y\n");
+  WriteFile(root / "marker.txt", "m\n");
+  Expect(saw("marker.txt"), "the root is watched");
+  std::lock_guard<std::mutex> lock(mutex);
+  Expect(std::find(seen.begin(), seen.end(), "new/a/x.txt") != seen.end(),
+         "a directory moved into one that was not watched yet is still watched");
+  Expect(std::find(seen.begin(), seen.end(), "new/a/deep/y.txt") != seen.end(), "and so is what it holds");
+}
 
 void RunWatcherContract(bool force_poll) {
   WatcherContractFixture fixture(force_poll);
@@ -261,6 +303,8 @@ void TestFileIndexWatcherContractPollBackend() {
 }
 
 void RegisterFileIndexWatcherContractTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "FileIndexWatcherContract/ADirectoryMovedBeforeItsNewParentIsWatchedStaysWatched",
+          TestADirectoryMovedBeforeItsNewParentIsWatchedStaysWatched);
   AddTest(tests, "FileIndexWatcherContract/NativeBackend",
           TestFileIndexWatcherContractNativeBackend);
   AddTest(tests, "FileIndexWatcherContract/PollBackend",
