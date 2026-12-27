@@ -231,7 +231,7 @@ def flow_cli_modes(app: q.App) -> None:
     for said in _run(app, CliMode("control-list", ("control-list",), 0, "out", instance_listed)):
         app.expect(False, said)
 
-    app.send("set-setting", "editor.word_wrap", "true")
+    app.send("set-setting", "editor.caret_blink.enabled", "false")
     record = app.work / "config" / "microide" / "config"
     app.wait_until(record.is_file, 10.0, "the settings record to be written")
     for said in _run(app, CliMode("dump-state of the settings", ("dump-state", str(record)), 0, "out", dump_shape)):
