@@ -25,7 +25,7 @@ class DiffTabCoordinator {
     std::function<void(bool)> dismiss_overlay;
     std::function<void()> request_frame;
     std::function<std::optional<TabEntry>(const std::filesystem::path&, const CompareTabState&,
-                                          CompareTabLoadResult*)>
+                                          CompareTabLoadResult&)>
         rebuild_compare_tab_entry;
     std::function<std::optional<TabEntry>(const std::filesystem::path&,
                                           const std::string&,
@@ -121,9 +121,7 @@ class DiffTabCoordinator {
   bool AddCompareTab(TabEntry tab, TabOpening opening = TabOpening::Foreground);
   void ActivateCompareTab(std::size_t index, bool dismiss_overlay);
   void ActivateMergeTab(std::size_t index);
-  void RefreshExistingCompareTab(std::size_t index,
-                                 const std::filesystem::path& normalized_path,
-                                 bool only_when_clean);
+  void RefreshExistingCompareTab(std::size_t index, bool only_when_clean);
 
   ProjectWorkspaceState& state_;
   Operations operations_;

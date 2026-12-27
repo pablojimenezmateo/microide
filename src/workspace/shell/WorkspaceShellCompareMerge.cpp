@@ -32,7 +32,7 @@ DiffTabCoordinator WorkspaceShell::MakeDiffTabCoordinator() {
           .request_frame = [this]() { RequestPreparedFrame(); },
           .rebuild_compare_tab_entry =
               [this](const std::filesystem::path& path, const CompareTabState& compare_state,
-                     CompareTabLoadResult* loaded) {
+                     CompareTabLoadResult& loaded) {
                 return BuildCompareTabEntry(path, compare_state, loaded);
               },
           .build_compare_tab_from_buffers =

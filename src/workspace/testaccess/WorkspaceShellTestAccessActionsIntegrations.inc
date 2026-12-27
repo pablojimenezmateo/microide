@@ -397,6 +397,14 @@
                                          const microide::project::ProjectLocality& locality) {
     return shell.OpenProjectTab(project_root, false, false, locality);
   }
+  static void ApplyProjectChangeBatch(WorkspaceShell& shell, const project::ProjectChangeBatch& batch) {
+    (void)shell.ApplyProjectChangeBatch(batch);
+  }
+  static std::string MovePathInto(WorkspaceShell& shell, const std::filesystem::path& path,
+                                  const std::filesystem::path& directory) {
+    return shell.MakePathMutationCoordinator(shell.MakeEditorTabService(), shell.MakePromptSurfaceService())
+        .PastePath(path, true, directory);
+  }
   static void ReloadCleanEditorTabsForPath(WorkspaceShell& shell,
                                            const std::filesystem::path& path) {
     shell.ReloadCleanEditorTabsForPath(path,
@@ -474,6 +482,13 @@
   static void DeliverCancelledCompareRefresh(WorkspaceShell& shell, std::uint64_t id) {
     microide::workspace::CompareTabLoadResult empty;
     (void)shell.MakeDiffTabCoordinator().ApplyCompareTabRefresh(id, true, empty);
+  }
+  static void DeliverFailedCompareRefresh(WorkspaceShell& shell, std::uint64_t id) {
+    microide::workspace::CompareTabLoadResult unread;
+    (void)shell.MakeDiffTabCoordinator().ApplyCompareTabRefresh(id, false, unread);
+  }
+  static bool ShowFileInOpenReview(WorkspaceShell& shell, const std::filesystem::path& path) {
+    return shell.MakeDiffTabCoordinator().ShowFileInOpenReview(path);
   }
   static bool OpenGitConflictMerge(WorkspaceShell& shell, const std::filesystem::path& path) {
     return shell.OpenGitConflictMerge(path);

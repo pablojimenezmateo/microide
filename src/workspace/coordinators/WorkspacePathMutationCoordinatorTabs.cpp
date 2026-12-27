@@ -45,27 +45,12 @@ PathMutationCoordinator::RetargetSpecialTabForRename(TabEntry& tab,
       tab.path = compare.path;
       tab.title = compare.title;
     };
-    if (compare.load_pending) {
-      retarget_in_place();
-      return TabRetargetOutcome::Retargeted;
-    }
     const bool keep_unsaved = preserve_unsaved_state && compare.right_editable && compare.right_viewport.dirty();
-    if (!keep_unsaved && CompareRefreshReadsGit(compare)) {
-      retarget_in_place();
-      compare.refresh_owed = true;
-      return TabRetargetOutcome::Retargeted;
-    }
     retarget_in_place();
-    auto rebuilt = operations_.build_compare_tab_entry(compare.path, compare);
-    if (!rebuilt.has_value() || !rebuilt->compare.has_value()) {
+    if (compare.plain_compare) {
       return keep_unsaved ? TabRetargetOutcome::Retargeted : TabRetargetOutcome::MustClose;
     }
-    if (keep_unsaved) {
-      rebuilt->compare->right_editable = compare.right_editable;
-      rebuilt->compare->right_view_active = compare.right_view_active;
-      rebuilt->compare->persistable = compare.persistable;
-    }
-    ReplaceRebuiltTab(tab, std::move(*rebuilt));
+    compare.refresh_owed = !compare.load_pending;
     return TabRetargetOutcome::Retargeted;
   }
 

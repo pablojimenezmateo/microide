@@ -274,10 +274,6 @@ PathMutationCoordinator WorkspaceShell::MakePathMutationCoordinator(EditorTabSer
           .apply_detected_indent_on_open =
               [this](editor::TextViewport& viewport) { ApplyDetectedIndentOnOpen(viewport); },
           .sync_active_editor_tab_metadata = [this]() { SyncActiveEditorTabMetadata(); },
-          .build_compare_tab_entry =
-              [this](const std::filesystem::path& path, const CompareTabState& compare_state) {
-                return BuildCompareTabEntry(path, compare_state);
-              },
           .build_merge_tab_entry =
               [this](const std::filesystem::path& base_path,
                      const std::filesystem::path& incoming_path,
