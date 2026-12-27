@@ -7124,6 +7124,32 @@ void TestTextViewportAPathChangeRehighlightsInTheNewLanguage() {
          "a buffer whose path changed is highlighted in its new language");
 }
 
+void TestTextViewportTypingInTheHeadDetectsTheHighlightLanguageOnlyWhereTheTextDecidesIt() {
+  ScopedRuntimeSyntaxRegistryReset syntax_reset;
+  microide::editor::runtime_syntax::ReloadDefinitions({});
+  struct Case {
+    const char* path;
+    std::uint64_t detections_for_eight_keys;
+  };
+  for (const Case& c : {Case{"/tmp/hl-count.cpp", 0}, Case{"/tmp/hl-count.h", 8}}) {
+    TextViewport viewport;
+    viewport.LoadContent("int a;\nint b;\n", c.path);
+    (void)viewport.HighlightedLineTokens(1);
+    const std::uint64_t before =
+        util::ReadPerformanceCounter(util::PerfCounterId::EditorInitialHighlightStateDetections);
+    viewport.MoveCursorTo(1, 0);
+    for (int key = 0; key < 8; ++key) {
+      viewport.InsertText("x");
+      (void)viewport.HighlightedLineTokens(1);
+    }
+    const std::uint64_t detections =
+        util::ReadPerformanceCounter(util::PerfCounterId::EditorInitialHighlightStateDetections) - before;
+    Expect(detections == c.detections_for_eight_keys,
+           std::string(c.path) + ": eight keys in the head detect the language " + std::to_string(detections) +
+               " times, expected " + std::to_string(c.detections_for_eight_keys));
+  }
+}
+
 void TestTextViewportAHeadLineEditThatChangesTheLanguageRehighlights() {
   ScopedRuntimeSyntaxRegistryReset syntax_reset;
   microide::editor::runtime_syntax::ReloadDefinitions({});
@@ -7672,6 +7698,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportOccurrenceSeedOfALaggingPaneStaysInTheDocument);
   AddTest(tests, "TextViewport/APathChangeRehighlightsInTheNewLanguage",
           TestTextViewportAPathChangeRehighlightsInTheNewLanguage);
+  AddTest(tests, "TextViewport/TypingInTheHeadDetectsTheHighlightLanguageOnlyWhereTheTextDecidesIt",
+          TestTextViewportTypingInTheHeadDetectsTheHighlightLanguageOnlyWhereTheTextDecidesIt);
   AddTest(tests, "TextViewport/AHeadLineEditThatChangesTheLanguageRehighlights",
           TestTextViewportAHeadLineEditThatChangesTheLanguageRehighlights);
   AddTest(tests, "TextViewport/ReplaceAllWithALoneCarriageReturnKeepsTheCaretInTheDocument",

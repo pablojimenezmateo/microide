@@ -183,6 +183,7 @@ namespace microide::util {
         \
         \
   X(EditorFiletypeSignatureScans, "editor.filetype_signature_scans")                            \
+  X(EditorInitialHighlightStateDetections, "editor.initial_highlight_state_detections")         \
   X(LanguageContractViewQueries, "language_contract.view_queries")                              \
   X(LanguageContractViewBuilds, "language_contract.view_builds")                                \
   X(TerminalSnapshotLineRangeIfChangedCalls, "terminal.snapshot_line_range_if_changed_calls")   \

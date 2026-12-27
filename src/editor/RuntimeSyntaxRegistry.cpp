@@ -1162,11 +1162,14 @@ std::size_t RegistryRevision() {
   return MutableRegistryRevision().load(std::memory_order_acquire);
 }
 
-SyntaxState DetectState(const std::filesystem::path& path, LineSpan lines) {
+SyntaxState DetectState(const std::filesystem::path& path, LineSpan lines, bool* content_consulted) {
   util::PerformanceTrace::Scope perf_scope("RuntimeSyntaxRegistry::DetectState");
+  if (content_consulted != nullptr) {
+    *content_consulted = false;
+  }
   const Registry& registry = GetRegistry();
   return SyntaxState{
-      .definition_id = DetectDefinitionId(registry, path, &lines, {}),
+      .definition_id = DetectDefinitionId(registry, path, &lines, {}, content_consulted),
   };
 }
 

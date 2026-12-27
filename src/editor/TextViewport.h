@@ -945,6 +945,7 @@ class TextViewport {
   mutable std::uint64_t highlight_state_content_revision_ = 0;
   mutable std::uint64_t highlight_state_syntax_revision_ = 0;
   mutable std::uint64_t initial_highlight_state_head_revision_ = 0;
+  mutable bool initial_highlight_state_reads_the_head_ = false;
   mutable std::size_t highlight_queries_ = 0;
   mutable std::size_t highlight_hits_ = 0;
   mutable std::size_t highlight_state_advances_ = 0;
