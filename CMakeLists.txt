@@ -706,6 +706,7 @@ set(MICROIDE_CORE_SOURCES
   src/render/PluginDisplayList.cpp
   src/render/PluginDisplayListRenderer.cpp
   src/render/RasterDecode.cpp
+  src/render/RasterSources.cpp
   src/render/SurfaceTextureCache.cpp
   src/workspace/shell/WorkspaceShellCompare.cpp
   src/workspace/shell/WorkspaceShellCompareMerge.cpp

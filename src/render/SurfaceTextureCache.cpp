@@ -1,6 +1,8 @@
 #include "render/SurfaceTextureCache.h"
 
 #include <cstring>
+#include <ranges>
+#include <span>
 #include <utility>
 
 #include "project/ProjectBackgroundExecutor.h"
@@ -19,7 +21,7 @@ SurfaceTextureCache::Decoded DecodeEncoded(std::uint64_t hash,
   return out;
 }
 
-SurfaceTextureCache::Decoded WrapRgba8(std::uint64_t hash, std::vector<std::byte> bytes,
+SurfaceTextureCache::Decoded WrapRgba8(std::uint64_t hash, const std::vector<std::byte>& bytes,
                                        int declared_w, int declared_h) {
   SurfaceTextureCache::Decoded out;
   out.hash = hash;
@@ -45,10 +47,12 @@ SurfaceTextureCache::Decoded WrapRgba8(std::uint64_t hash, std::vector<std::byte
 SurfaceTextureCache::SurfaceTextureCache(project::ProjectBackgroundExecutor& executor,
                                          std::size_t vram_budget_bytes,
                                          std::size_t pending_decoded_budget_bytes,
-                                         std::size_t in_flight_encoded_budget_bytes)
+                                         std::size_t in_flight_encoded_budget_bytes,
+                                         std::size_t kept_source_budget_bytes)
     : executor_(executor),
       sink_(std::make_shared<DecodeSink>()),
-      vram_budget_bytes_(vram_budget_bytes) {
+      vram_budget_bytes_(vram_budget_bytes),
+      sources_(kept_source_budget_bytes) {
   sink_->budget_bytes = pending_decoded_budget_bytes;
   sink_->encoded_budget_bytes = in_flight_encoded_budget_bytes;
 }
@@ -56,16 +60,24 @@ SurfaceTextureCache::SurfaceTextureCache(project::ProjectBackgroundExecutor& exe
 SurfaceTextureCache::~SurfaceTextureCache() { Clear(); }
 
 void SurfaceTextureCache::Request(std::uint64_t hash, RasterFormat format,
-                                  std::vector<std::byte> bytes, int declared_w, int declared_h) {
-  if (hash == 0) {
+                                  std::vector<std::byte> bytes, int declared_w, int declared_h, Source source) {
+  if (hash == 0 || in_flight_or_failed_.contains(hash)) {
     return;
   }
-  if (entries_.find(hash) != entries_.end() ||
-      in_flight_or_failed_.find(hash) != in_flight_or_failed_.end()) {
-    return;
+  const RasterSource published{.format = format,
+                               .bytes = std::make_shared<const std::vector<std::byte>>(std::move(bytes)),
+                               .declared_w = declared_w,
+                               .declared_h = declared_h};
+  if (source == Source::Kept) {
+    sources_.Keep(hash, published);
   }
+  if (!entries_.contains(hash)) {
+    Decode(hash, published, kEvictsAny);
+  }
+}
 
-  const std::size_t encoded_size = bytes.size();
+void SurfaceTextureCache::Decode(std::uint64_t hash, const RasterSource& source, std::uint64_t evicts_shown_before) {
+  const std::size_t encoded_size = source.bytes->size();
   {
     std::lock_guard<std::mutex> lock(sink_->mutex);
     if (encoded_size > sink_->encoded_budget_bytes - sink_->in_flight_encoded_bytes) {
@@ -73,14 +85,12 @@ void SurfaceTextureCache::Request(std::uint64_t hash, RasterFormat format,
     }
     sink_->in_flight_encoded_bytes += encoded_size;
   }
-  in_flight_or_failed_.emplace(hash, true);
+  in_flight_or_failed_.emplace(hash, evicts_shown_before);
 
-  std::shared_ptr<DecodeSink> sink = sink_;
-  executor_.Post([sink = std::move(sink), hash, format, bytes = std::move(bytes), declared_w,
-                  declared_h, encoded_size]() mutable {
-    Decoded decoded = format == RasterFormat::Png
-                          ? DecodeEncoded(hash, bytes)
-                          : WrapRgba8(hash, std::move(bytes), declared_w, declared_h);
+  executor_.Post([sink = sink_, hash, source, encoded_size] {
+    Decoded decoded = source.format == RasterFormat::Png
+                          ? DecodeEncoded(hash, *source.bytes)
+                          : WrapRgba8(hash, *source.bytes, source.declared_w, source.declared_h);
     util::WakeChannel wake = 0;
     {
       std::lock_guard<std::mutex> lock(sink->mutex);
@@ -154,6 +164,7 @@ SDL_Texture* SurfaceTextureCache::CreateFilledTexture(SDL_Renderer* renderer, co
 }
 
 void SurfaceTextureCache::Upload(SDL_Renderer* renderer) {
+  ++frame_;
   std::vector<Decoded> ready;
   {
     std::lock_guard<std::mutex> lock(sink_->mutex);
@@ -182,6 +193,15 @@ void SurfaceTextureCache::Upload(SDL_Renderer* renderer) {
       continue;
     }
 
+    const std::uint64_t evicts_shown_before = pending->second;
+    Entry entry{.width = decoded.width,
+                .height = decoded.height,
+                .shown_in_frame = evicts_shown_before == kEvictsAny ? frame_ : evicts_shown_before};
+    if (evicts_shown_before != kEvictsAny && !CanMakeRoom(entry.bytes(), evicts_shown_before)) {
+      in_flight_or_failed_.erase(pending);
+      continue;
+    }
+
     SDL_Texture* const texture = CreateFilledTexture(renderer, decoded);
     if (texture == nullptr) {
       constexpr int kMaxTextureCreateRetries = 3;
@@ -194,10 +214,9 @@ void SurfaceTextureCache::Upload(SDL_Renderer* renderer) {
     }
     texture_create_failures_.erase(decoded.hash);
     in_flight_or_failed_.erase(pending);
-    Entry entry{texture, decoded.width, decoded.height};
+    entry.texture = texture;
     entries_[decoded.hash] = entry;
-    vram_bytes_ += static_cast<std::size_t>(decoded.width) *
-                   static_cast<std::size_t>(decoded.height) * 4;
+    vram_bytes_ += entry.bytes();
     lru_.push_front(decoded.hash);
     lru_pos_[decoded.hash] = lru_.begin();
     ++residency_generation_;
@@ -217,9 +236,15 @@ std::size_t SurfaceTextureCache::in_flight_encoded_bytes() const {
 
 const SurfaceTextureCache::Entry* SurfaceTextureCache::Lookup(std::uint64_t hash) {
   const auto it = entries_.find(hash);
+  sources_.NoteShown(hash);
   if (it == entries_.end()) {
+    if (const RasterSource* const source = sources_.Find(hash);
+        source != nullptr && !in_flight_or_failed_.contains(hash)) {
+      Decode(hash, *source, frame_);
+    }
     return nullptr;
   }
+  it->second.shown_in_frame = frame_;
   const auto pos = lru_pos_.find(hash);
   if (pos != lru_pos_.end()) {
     lru_.erase(pos->second);
@@ -230,6 +255,7 @@ const SurfaceTextureCache::Entry* SurfaceTextureCache::Lookup(std::uint64_t hash
 }
 
 void SurfaceTextureCache::RetainBoundedFailureMarker(std::uint64_t hash) {
+  sources_.Drop(hash);
   failed_hash_order_.push_back(hash);
   while (failed_hash_order_.size() > kMaxFailedHashes) {
     const std::uint64_t oldest = failed_hash_order_.front();
@@ -239,6 +265,18 @@ void SurfaceTextureCache::RetainBoundedFailureMarker(std::uint64_t hash) {
       texture_create_failures_.erase(oldest);
     }
   }
+}
+
+bool SurfaceTextureCache::CanMakeRoom(std::size_t bytes, std::uint64_t shown_before) const {
+  std::size_t kept = vram_bytes_;
+  for (const std::uint64_t hash : std::views::reverse(lru_)) {
+    const Entry& oldest = entries_.at(hash);
+    if (kept + bytes <= vram_budget_bytes_ || oldest.shown_in_frame >= shown_before) {
+      break;
+    }
+    kept -= oldest.bytes();
+  }
+  return kept == 0 || kept + bytes <= vram_budget_bytes_;
 }
 
 void SurfaceTextureCache::EvictToBudget() {
@@ -251,8 +289,7 @@ void SurfaceTextureCache::EvictToBudget() {
       if (it->second.texture != nullptr) {
         SDL_DestroyTexture(it->second.texture);
       }
-      vram_bytes_ -= static_cast<std::size_t>(it->second.width) *
-                     static_cast<std::size_t>(it->second.height) * 4;
+      vram_bytes_ -= it->second.bytes();
       entries_.erase(it);
       ++residency_generation_;
     }
@@ -277,6 +314,7 @@ void SurfaceTextureCache::DropTextures() {
 
 void SurfaceTextureCache::Clear() {
   DropTextures();
+  sources_.Clear();
   in_flight_or_failed_.clear();
   texture_create_failures_.clear();
   failed_hash_order_.clear();

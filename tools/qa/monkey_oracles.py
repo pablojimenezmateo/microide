@@ -134,6 +134,18 @@ def _buffer_key(doc: dict[str, Any]) -> tuple[tuple[str, str], bool]:
     return _doc_key(doc), doc.get("surface") == "merge"
 
 
+def _by_buffer(docs: list[dict[str, Any]]) -> dict[tuple[tuple[tuple[str, str], bool], int], dict[str, Any]]:
+    """One listing's buffers, each under its own key: two merges of one file,
+    in two panes, are two texts, told apart by their order in the listing."""
+    seen: collections.Counter[tuple[tuple[str, str], bool]] = collections.Counter()
+    buffers = {}
+    for doc in docs:
+        key = _buffer_key(doc)
+        buffers[key, seen[key]] = doc
+        seen[key] += 1
+    return buffers
+
+
 def _back_of(doc: dict[str, Any], docs: list[dict[str, Any]]) -> dict[str, Any] | None:
     """What `doc` came back as among `docs`: itself, or, for a merge's result
     whose merge is not kept, its file's buffer."""
@@ -602,9 +614,9 @@ class DataOracle:
             died, after_trigger, saved_path = self._kill_at(point)
             for doc in after_trigger:
                 newer[_doc_key(doc)].add(str(doc.get("sha256")))
-            was = {_buffer_key(doc): doc.get("sha256") for doc in before}
-            touched = {str(doc["path"]) for doc in after_trigger
-                       if doc.get("path") and was.get(_buffer_key(doc)) != doc.get("sha256")}
+            was = {key: doc.get("sha256") for key, doc in _by_buffer(before).items()}
+            touched = {str(doc["path"]) for key, doc in _by_buffer(after_trigger).items()
+                       if doc.get("path") and was.get(key) != doc.get("sha256")}
             if saved_path is not None:
                 touched.add(saved_path)
             killed_at = f" (killed at {point.partition('|')[0].split(':', 1)[-1]})" if died else ""
@@ -632,10 +644,8 @@ class DataOracle:
         # what the one it left had).
         saving = self._load_restored_projects(dirty)
         after = self._wait_restored(dirty) if saving is not None else restored  # pragma: no mutate
-        by_first = {_buffer_key(d): d for d in restored}
         lapped = after
-        after = [by_first.get(_buffer_key(d), d) for d in after] + \
-                [d for d in restored if _buffer_key(d) not in {_buffer_key(a) for a in after}]
+        after = list({**_by_buffer(lapped), **_by_buffer(restored)}.values())
         self.last_kill = {"before": before, "after": after, "staging": self.last_staging}
         # The files a dirty buffer was saved to before the kill, by the file they
         # resolve to: back clean, and its file holds what it came back with. An

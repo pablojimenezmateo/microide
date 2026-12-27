@@ -1436,7 +1436,7 @@ void WorkspaceShell::Bootstrapper::WirePluginRuntime() const {
                 hash,
                 format == 0 ? render::SurfaceTextureCache::RasterFormat::Png
                             : render::SurfaceTextureCache::RasterFormat::Rgba8,
-                std::move(bytes), width, height);
+                std::move(bytes), width, height, render::SurfaceTextureCache::Source::Kept);
           },
       .apply_workspace_edit =
           [shell](std::string_view ,
