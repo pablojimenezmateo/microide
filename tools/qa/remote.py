@@ -165,35 +165,43 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import microide_qa as q  # noqa: E402
 from thread_cost import SAMPLE_SCRIPT, IdleCost, idle_cost_over, local_sample, parse_sample  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
-# An ssh client config for the host (tools/qa/local-sshd.sh writes one for a
-# loopback-only sshd); the suite's own ssh/scp and the app's ssh both read it.
-SSH_CONFIG = os.environ.get("MQA_SSH_CONFIG")
-# Where the suite's own checks reach the host, when not the way the editor does:
-# against `qa-slow` (the loopback host behind a delayed link) the checks go over
-# `qa-local`, the same host undelayed, so a measured latency is the editor's and
-# not a fresh ssh handshake's six round trips on the slow link.
-CHECK_HOST = os.environ.get("MQA_REMOTE_CHECK_HOST")
-
-
-def ssh_cmd(*args: str) -> list[str]:
-    return ["ssh", "-o", "BatchMode=yes", *(["-F", SSH_CONFIG] if SSH_CONFIG else []), *args]
+# The groups that hold budgets on an app nothing disturbs, or move thousands of
+# files: a run beside others (the soak's `remote-flows` job) leaves them out.
+COST_GROUPS = ("W", "X", "WN", "WL")
+# Every other group, each playable on its own (run.py REMOTE_FLOWS_PROFILE).
+FLOW_GROUPS = ("B", "C", "D", "D2", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "NC", "O", "P", "Q", "R", "S",
+               "T", "U", "V", "Y", "Z", "ZN")
 EDIT_FILE = "LICENSE"  # the agents never touch it (not a source extension)
 
 
 class Host:
-    def __init__(self, name: str, root: str, base: str | None):
+    """The host and its repository. `ssh_config`: an ssh client config that names
+    it (tools/qa/local-sshd.sh writes one), read by the suite's own ssh and by the
+    app's. `check_name`: where the suite's own checks reach it when not the way
+    the editor does -- against `qa-slow` (the loopback host behind a delayed link)
+    they go over `qa-local`, the same host undelayed, so a measured latency is the
+    editor's and not a fresh ssh handshake's six round trips on the slow link."""
+
+    def __init__(self, name: str, root: str, base: str | None, ssh_config: str | None = None,
+                 check_name: str = ""):
         self.name, self.root = name, root
+        self.ssh_config, self.check_name = ssh_config, check_name or name
         self.base = base or self.ssh(f"git -C {root} rev-parse HEAD").strip()
         self.agents = ""
 
+    def ssh_command(self, cmd: str) -> list[str]:
+        config = ["-F", self.ssh_config] if self.ssh_config else []
+        return ["ssh", "-o", "BatchMode=yes", *config, self.check_name, cmd]
+
     def ssh(self, cmd: str, timeout: float = 120) -> str:
-        return subprocess.run(ssh_cmd(CHECK_HOST or self.name, cmd), capture_output=True,
+        return subprocess.run(self.ssh_command(cmd), capture_output=True,
                               text=True, timeout=timeout).stdout
 
     def file(self, rel: str) -> str:
@@ -212,7 +220,7 @@ class Host:
         self.agents = self.ssh("mktemp -d /tmp/mqa-agents.XXXXXX").strip() + "/agents.py"
         # Over the ssh connection itself, not scp: scp speaks SFTP, which a minimal
         # sshd (tools/qa/local-sshd.sh) does not serve.
-        subprocess.run(ssh_cmd(CHECK_HOST or self.name, f"cat > {self.agents}"), check=True,
+        subprocess.run(self.ssh_command(f"cat > {self.agents}"), check=True,
                        input=Path(__file__).with_name("agents.py").read_text(), text=True)
 
 
@@ -336,7 +344,7 @@ class Suite:
         self.results.append((name, "PASS" if ok else "FAIL", detail))
         print(f"[{'PASS' if ok else 'FAIL'}] {self.elapsed()} {name}: {detail}", flush=True)
         if not ok:
-            self.app.expect(False, name + ": " + detail)
+            self.app.expect(False, name, detail)
 
     def run_command(self, app: q.App, *words: str) -> None:
         """Sends a command that must run; a refusal fails here, not as a timeout later."""
@@ -1011,7 +1019,7 @@ class Suite:
         other = json.loads(text)
         other["client"] = "qa-other-machine"
         other["files"][0]["line"] += 2
-        subprocess.run(ssh_cmd(CHECK_HOST or host.name, f"cat > '{path}'"), check=True, input=json.dumps(other),
+        subprocess.run(host.ssh_command(f"cat > '{path}'"), check=True, input=json.dumps(other),
                        text=True)
         app.send("remote-disconnect")
         app.send("remote-reconnect")
@@ -1203,7 +1211,7 @@ class Suite:
     def link_down_marker(self) -> Path | None:
         """The file that holds the loopback link down (tools/qa/local-sshd.sh's
         `Match ... exec`), or None against a real host, which has no such switch."""
-        return Path(SSH_CONFIG).parent / "link-down" if SSH_CONFIG else None
+        return Path(self.host.ssh_config).parent / "link-down" if self.host.ssh_config else None
 
     def run_link_death(self) -> None:
         """F: the ssh link dies under an open project. A link the editor rebuilds on
@@ -2117,7 +2125,7 @@ class Suite:
             host.install_agents()
 
         def churn():
-            out = subprocess.run(ssh_cmd(CHECK_HOST or host.name, f"python3 {host.agents} churn {host.root} 4 15"),
+            out = subprocess.run(host.ssh_command(f"python3 {host.agents} churn {host.root} 4 15"),
                                  capture_output=True, text=True, timeout=120).stdout
             # The client's share includes catching up after the agents stop.
             wait_for(lambda: not self.trees_equal()[2], 60, 1.0)
@@ -2137,6 +2145,17 @@ class Suite:
             return f"(6.9 MB of output; done={bool(got)})"
         self.measure_live("terminal-flood", flood, quiet_first=True)
         self.close_all_terminals()
+
+    # ---- group L: the project opened again by the next launch ---------------------
+    def run_relaunch(self) -> None:
+        self.app.settle(1.0)
+        msg, dt, ok = self.wait_ready(120)
+        self.record("L.relaunch-reconnects", ok, f"{msg} after {dt:.1f}s")
+        self.app.send("open", EDIT_FILE); self.app.settle(0.5)
+        self.type_line(f"QA-RELAUNCH-{self.token}"); self.app.send("save")
+        ok, dt = self.host_has(f"QA-RELAUNCH-{self.token}", 30)
+        self.record("L.save-after-relaunch", bool(ok), f"{dt:.2f}s")
+        self.app.check("L")
 
     def run_all(self) -> None:
         app, host, tok = self.app, self.host, self.token
@@ -2363,7 +2382,7 @@ class Suite:
             app.send("open", EDIT_FILE); app.settle(0.5)
             app.send("split-right", "README.md"); app.settle(0.5)  # a second pane repaints too
             app.send("focus-group-left"); app.settle(0.2)
-            churn = subprocess.Popen(ssh_cmd(CHECK_HOST or host.name, f"python3 {host.agents} churn {host.root} 4 25"),
+            churn = subprocess.Popen(host.ssh_command(f"python3 {host.agents} churn {host.root} 4 25"),
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             saves, latencies = 0, []
             for i in range(8):
@@ -2570,6 +2589,66 @@ class Suite:
         self.info("notifications-at-end", str([(n["key"], n["message"]) for n in self.notifs()]))
 
 
+class Played(NamedTuple):
+    results: list[tuple[str, str, str]]
+    apps: list[q.App]
+
+    def findings(self) -> list[q.Finding]:
+        return [finding for app in self.apps for finding in app.findings]
+
+
+def play(host: Host, selection: Selection, out: Path, server: str, binary: Path | None = None,
+         keep_home: bool = True, header: dict | None = None) -> Played:
+    """The selected groups against `host`, whose repository is reset before and
+    after. `keep_home`: the app keeps the caller's HOME, which a real host's ssh
+    keys need. `header`: what a finding's replay record says of the run."""
+    print("host reset:", host.reset())
+    fixture = q.make_fixture(out / "fixture")
+    env = {"MICROIDE_SERVER_BINARY": server}
+    # The redraw verifier renders every partial frame twice and allocates a full
+    # frame's pixels each time: on by default (stale paint is a finding here too),
+    # but it inflates every memory figure W and X report -- ~9 MB of the heap's free
+    # list after a first sync. MQA_REMOTE_MEASURE=1 turns it off for a memory read.
+    if os.environ.get("MQA_REMOTE_MEASURE") == "1":
+        env["MICROIDE_QA_VERIFY_REDRAW"] = "0"
+    ssh_args = ["--set", "remote.ssh_command", f"ssh -F {host.ssh_config}"] if host.ssh_config else []
+    launch = dict(binary=binary, keep_home=keep_home, extra_args=ssh_args)
+    played = Played([], [])
+    # The mirror must survive the first app's exit for L: its data is kept outside
+    # the work tree the app's exit removes.
+    homes = out / "homes"
+    lasting = {}
+    if selection.runs("L"):
+        for name in ("data", "config", "state"):
+            (homes / name).mkdir(parents=True, exist_ok=True)
+            lasting[f"XDG_{name.upper()}_HOME"] = str(homes / name)
+    try:
+        with q.App.launch(project=fixture, shots=out / "shots", extra_env={**env, **lasting}, **launch) as app:
+            app.replay_header = dict(header or {})
+            played.apps.append(app)
+            suite = Suite(app, host, selection)
+            # Its own homes (App.launch makes a work dir per instance): its own
+            # mirror and connection to the same host server.
+            suite.second_app = dict(project=fixture, shots=out / "shots-second", extra_env=env, **launch)
+            suite.run_all()
+            played.results.extend(suite.results)
+        if selection.runs("L") and suite.mirror is not None:
+            with q.App.launch(project=suite.mirror, shots=out / "shots", extra_env={**env, **lasting},
+                              **launch) as again:
+                again.replay_header = dict(header or {})
+                played.apps.append(again)
+                relaunched = Suite(again, host, selection)
+                relaunched.mirror = suite.mirror
+                relaunched.run_relaunch()
+                played.results.extend(relaunched.results)
+    finally:
+        shutil.rmtree(homes, ignore_errors=True)
+        print("host reset:", host.reset())
+        if host.agents:
+            host.ssh(f"rm -rf {os.path.dirname(host.agents)}")
+    return played
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("scenarios", nargs="*", help="letters to run (default: all)")
@@ -2589,11 +2668,12 @@ def main() -> int:
     if not Path(server).exists():
         print(f"no static server at {server} (tools/build-server.sh x86_64, or set MICROIDE_SERVER_BINARY)")
         return 1
+    check_name = os.environ.get("MQA_REMOTE_CHECK_HOST") or args.host
     # One suite per host repository at a time: each run resets the host's repo and
     # edits it, so two at once -- a second lane, a bisect beside a lane -- failed
     # each other's checks with files "deleted on the host" mid-scenario. Keyed by
     # the machine the repo is on (qa-slow is qa-local behind a delay) and the root.
-    lock_key = hashlib.sha256(f"{CHECK_HOST or args.host}:{args.root}".encode()).hexdigest()[:16]
+    lock_key = hashlib.sha256(f"{check_name}:{args.root}".encode()).hexdigest()[:16]
     lock_dir = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "microide-qa"
     lock_dir.mkdir(parents=True, exist_ok=True)
     host_lock = open(lock_dir / f"remote-suite-{lock_key}.lock", "w")  # held until exit
@@ -2602,60 +2682,16 @@ def main() -> int:
     except BlockingIOError:
         print(f"another remote suite is using {args.host}:{args.root}; waiting for it", flush=True)
         fcntl.flock(host_lock, fcntl.LOCK_EX)
-    host = Host(args.host, args.root, args.base)
-    print("host reset:", host.reset())
-    fixture = q.make_fixture(out / "fixture")
-    env = {"MICROIDE_SERVER_BINARY": server}
-    # The redraw verifier renders every partial frame twice and allocates a full
-    # frame's pixels each time: on by default (stale paint is a finding here too),
-    # but it inflates every memory figure W and X report -- ~9 MB of the heap's free
-    # list after a first sync. MQA_REMOTE_MEASURE=1 turns it off for a memory read.
-    if os.environ.get("MQA_REMOTE_MEASURE") == "1":
-        env["MICROIDE_QA_VERIFY_REDRAW"] = "0"
-    ssh_args = ["--set", "remote.ssh_command", f"ssh -F {SSH_CONFIG}"] if SSH_CONFIG else []
-    results: list[tuple[str, str, str]] = []
-    findings: list[q.Finding] = []
-    mirror: Path | None = None
-    work: Path | None = None
+    host = Host(args.host, args.root, args.base, os.environ.get("MQA_SSH_CONFIG"), check_name)
     selection = Selection(set(args.scenarios), set(args.excluded))
-    try:
-        with q.App.launch(project=fixture, shots=out / "shots", keep_home=True, extra_env=env,
-                          extra_args=ssh_args) as app:
-            suite = Suite(app, host, selection)
-            # Its own homes (App.launch makes a work dir per instance): its own
-            # mirror and connection to the same host server.
-            suite.second_app = dict(project=fixture, shots=out / "shots-second", keep_home=True,
-                                    extra_env=env, extra_args=ssh_args)
-            suite.run_all()
-            results, mirror, work = suite.results, suite.mirror, app.work
-            findings += app.findings
-            # The mirror must survive the first app's exit for L: keep its work dir.
-            os.environ["MQA_KEEP_WORK"] = "1"
-        if selection.runs("L") and mirror is not None:
-            same_dirs = {k: str(work / k.split("_")[1].lower()) for k in
-                         ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME")}
-            with q.App.launch(project=mirror, shots=out / "shots", keep_home=True,
-                              extra_env={**env, **same_dirs}, extra_args=ssh_args) as app2:
-                suite2 = Suite(app2, host, selection); suite2.mirror = mirror
-                app2.settle(1.0); msg, dt, ok = suite2.wait_ready(120)
-                suite2.record("L.relaunch-reconnects", ok, f"{msg} after {dt:.1f}s")
-                app2.send("open", EDIT_FILE); app2.settle(0.5)
-                suite2.type_line(f"QA-RELAUNCH-{suite2.token}"); app2.send("save")
-                ok, dt = suite2.host_has(f"QA-RELAUNCH-{suite2.token}", 30)
-                suite2.record("L.save-after-relaunch", bool(ok), f"{dt:.2f}s")
-                app2.check("L"); results += suite2.results; findings += app2.findings
-    finally:
-        if work is not None and os.environ.get("MQA_KEEP_WORK") == "1" and not findings:
-            shutil.rmtree(work, ignore_errors=True)
-        print("host reset:", host.reset())
-        if host.agents:
-            host.ssh(f"rm -rf {os.path.dirname(host.agents)}")
+    played = play(host, selection, out, server)
+    findings = played.findings()
     print("\n==== RESULTS")
-    for name, status, detail in results:
+    for name, status, detail in played.results:
         print(f"{status:5} {name}: {detail[:240]}")
     for name in selection.never_asked():
         print(f"no scenario group is called {name}")
-    failed = [r for r in results if r[1] == "FAIL"]
+    failed = [r for r in played.results if r[1] == "FAIL"]
     print(f"==== {len(failed)} failed, {len([f for f in findings if f.kind != 'expect'])} oracle findings; "
           f"output in {out}")
     for finding in findings:

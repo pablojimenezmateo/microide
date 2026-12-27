@@ -510,6 +510,8 @@ class JobType:
     env: tuple[tuple[str, str], ...] = ()  # the QA driver's environment for this job (a backend)
 
 
+# The profiles that drive a clone of the soak's worktree, not the small fixture.
+REPOSITORY_PROFILES = ("commands", "editor", "remote-flows")
 # A job type whose profile is drawn afresh for each job (job_profile).
 ANY_PROFILE = "*"
 
@@ -544,6 +546,11 @@ JobType("window-manager", 2, "default", "layout", env=(("MQA_WM", "openbox"),)),
     # debug session's steps, a note's reminder -- sequences no random walk
     # composes, here under every build the coverage job draws this profile for.
     JobType("flows", 4, "default", "flows", steps=20, timeout=3600, matrix=False),
+    # The remote suite's groups, six a job, each on a loopback host and an app of
+    # its own (run.py play_remote_group): a language server and a formatter on the
+    # host, a commit there, a session handed over. They ran in the qa-remote lane
+    # alone, on no sanitizer and no coverage build.
+    JobType("remote-flows", 3, "default", "remote-flows", steps=6, timeout=3600, project="repo", matrix=False),
     # The binary's command-line modes (run.py CLI_PROFILE): the reference, the
     # manual page, the record dump and each refused command line, judged by exit
     # code and the shape of the text. Minutes long, and the only job that starts
@@ -949,7 +956,7 @@ def start_job(job_type: JobType, state: dict[str, Any], rng: random.Random) -> J
     command = ["nice", "-n", "19", "ionice", "-c3", *build.prefix, sys.executable, str(qa),
                "--binary", entry["binary"], "--out", str(out), "monkey", "--profile", profile,
                "--seed", str(seed), "--steps", str(job_type.steps), "--time-budget", str(job_type.timeout * 0.8)]
-    if profile in ("commands", "editor"):
+    if profile in REPOSITORY_PROFILES:
         command += ["--rounds", str(job_type.steps), "--project", str(WORKTREE)]
     else:
         command += ["--size", f"{size[0]}x{size[1]}", "--coverage", str(COVERAGE), "--corpus", str(CORPUS)]

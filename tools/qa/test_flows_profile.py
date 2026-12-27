@@ -1,7 +1,9 @@
 """The flows profile: scenarios of the suite played as a soak job, their findings
 booked and replayed as a monkey run's."""
 import argparse
+import contextlib
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +11,7 @@ from unittest import mock
 
 import findings as fnd
 import microide_qa as q
+import remote
 import run
 import scenarios as s
 
@@ -27,7 +30,7 @@ class _App:
 
 
 def _args(out: Path, steps: int, budget: float | None = None, profile: str = run.FLOWS_PROFILE) -> argparse.Namespace:
-    return argparse.Namespace(profile=profile, seeds="", seed=5, steps=steps, out=out,
+    return argparse.Namespace(profile=profile, seeds="", seed=5, steps=steps, out=out, project=None,
                               binary=Path("/nonexistent/microide"), time_budget=budget)
 
 
@@ -64,7 +67,7 @@ class FlowsRunTest(unittest.TestCase):
         played: list[str] = []
         self.profiles: set[str] = set()
 
-        def play(name, binary, shots, fixtures, signatures, step, profile):
+        def play(name, binary, shots, fixtures, signatures, step, profile, repository):
             played.append(name)
             self.profiles.add(profile)
             found = [q.Finding("expect", f"{name}: it did not")] if name in failing else []
@@ -114,17 +117,61 @@ class FlowsRunTest(unittest.TestCase):
                          (run.CLI_PROFILE, run.CLI_PROFILE, {run.CLI_PROFILE}))
 
 
+class RemoteGroupTest(unittest.TestCase):
+    def play(self, name: str, repository: Path, group_findings: list[list[q.Finding]]):
+        self.calls: list[tuple] = []
+        apps = [_App(found) for found in group_findings]
+
+        @contextlib.contextmanager
+        def host(project, binary, out):
+            self.calls.append(("host", project, out.name))
+            yield (argparse.Namespace(name="qa-local", root=Path("/host/project"), ssh_config=Path("/s/ssh_config")),
+                   [], {"MICROIDE_SERVER_BINARY": "/b/microide-server"})
+            self.calls.append(("stopped",))
+
+        def suite(where, selection, out, server, binary, keep_home, header):
+            self.calls.append(("play", where.name, where.root, where.ssh_config, server, keep_home,
+                               selection.runs(name.removeprefix(run.REMOTE_GROUP)), selection.runs("other"), header))
+            return remote.Played([], apps)
+        signatures: dict[str, dict] = {}
+        with mock.patch.object(run, "fixture", lambda kind, scratch: Path("/copy/of") / Path(kind).name), \
+                mock.patch.object(run, "remote_project", host), mock.patch.object(remote, "play", suite), \
+                mock.patch.object(remote.Host, "ssh", lambda *a, **k: "base\n"):
+            app, coverage = run.play_scenario(name, Path("/b/microide"), Path("/out/shots"), Path("/out/fixtures"),
+                                              signatures, 3, repository=repository)
+        self.assertIs(app, apps[-1])
+        self.assertEqual(coverage, {})
+        return signatures
+
+    def test_a_group_plays_alone_on_a_host_with_a_copy_of_the_repository(self) -> None:
+        signatures = self.play("remote:Y", Path("/work/repo"), [[q.Finding("expect", "Y.kept")],
+                                                                [q.Finding("expect", "Y.again")]])
+        header = {"fixture": "/work/repo", "scenario": "remote:Y", "profile": run.REMOTE_FLOWS_PROFILE}
+        self.assertEqual(self.calls, [
+            ("host", Path("/copy/of/repo"), "shots"),
+            ("play", "qa-local", "/host/project", "/s/ssh_config", "/b/microide-server", False, True, False, header),
+            ("stopped",)])
+        self.assertEqual(sorted((e["detail"], e["state"], e["step"]) for e in signatures.values()),
+                         [("Y.again", "remote:Y", 3), ("Y.kept", "remote:Y", 3)])
+
+    def test_every_group_the_suite_has_is_a_flow_or_a_cost_group(self) -> None:
+        source = Path(remote.__file__).read_text()
+        asked = set(re.findall(r'(?:self|selection)\.runs\("(\w+)"\)', source))
+        self.assertEqual(set(remote.FLOW_GROUPS) | set(remote.COST_GROUPS), asked)
+        self.assertFalse(set(remote.FLOW_GROUPS) & set(remote.COST_GROUPS))
+
+
 class ScenarioReplayTest(unittest.TestCase):
     def test_a_record_of_a_scenario_is_replayed_by_playing_it(self) -> None:
         calls = []
 
-        def play(name, binary, shots, fixtures, signatures, step):
+        def play(name, binary, shots, fixtures, signatures, step, repository):
             calls.append((name, shots.name, fixtures.name))
             app = _App([q.Finding("expect", "it did not")])
             fnd.book(app, 0, signatures, step=step, state=name)
             return app, {}
         with mock.patch.object(run, "play_scenario", play):
-            app, signatures = run.replay_record({"scenario": "control-spec", "actions": [{"key": "x"}]},
+            app, signatures = run.replay_record({"scenario": "control-spec", "fixture": "taskflow", "actions": [{"key": "x"}]},
                                                 Path("/nonexistent/microide"), Path("/nonexistent/out"))
         self.assertEqual(calls, [("control-spec", "replay", "fixtures")])
         self.assertEqual([entry["state"] for entry in signatures], ["control-spec"])
@@ -132,7 +179,7 @@ class ScenarioReplayTest(unittest.TestCase):
         self.assertEqual(app.divergence.summary()["verdict"], "unknown")
 
     def test_the_monkey_mode_hands_the_scenario_profiles_to_the_flows_runner(self) -> None:
-        for profile in (run.FLOWS_PROFILE, run.CLI_PROFILE):
+        for profile in run.SCENARIO_PROFILES:
             with mock.patch.object(run, "cmd_flows", return_value=7) as flows:
                 self.assertEqual(run.cmd_monkey(argparse.Namespace(profile=profile)), 7)
             flows.assert_called_once()

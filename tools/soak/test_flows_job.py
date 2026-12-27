@@ -52,6 +52,27 @@ class CliJobTests(unittest.TestCase):
         self.assertIn(self.job.profile, drawn)
 
 
+class RemoteFlowsJobTests(unittest.TestCase):
+    def setUp(self):
+        self.soak = load_soak()
+        self.job = next(j for j in self.soak.JOB_TYPES if j.name == "remote-flows")
+
+    def test_its_profile_is_the_one_the_driver_plays_the_remote_groups_for(self):
+        driver = (HERE.parent / "qa" / "run.py").read_text()
+        self.assertEqual(re.search(r'^REMOTE_FLOWS_PROFILE = "([^"]+)"', driver, re.M).group(1), self.job.profile)
+        self.assertFalse(self.job.matrix)
+
+    def test_its_host_holds_a_clone_of_the_repository(self):
+        self.assertEqual(self.job.project, "repo")
+        self.assertEqual({j.profile for j in self.soak.JOB_TYPES if j.project == "repo"},
+                         set(self.soak.REPOSITORY_PROFILES))
+
+    def test_the_coverage_job_draws_it(self):
+        coverage = next(j for j in self.soak.JOB_TYPES if j.name == "coverage")
+        drawn = {self.soak.job_profile(coverage, random.Random(seed)) for seed in range(2000)}
+        self.assertIn(self.job.profile, drawn)
+
+
 class ScenarioMinimizeTests(unittest.TestCase):
     def test_a_scenario_record_is_kept_whole(self):
         record = {"scenario": "control-spec", "actions": [{"key": "a"}, {"key": "b"}]}

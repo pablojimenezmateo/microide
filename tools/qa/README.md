@@ -677,7 +677,10 @@ scenarios compose sequences no random walk does (a cold start from a
 soak plays them under its sanitizer, recorded and coverage builds. A seed
 leaves the summary a monkey seed leaves, a finding's `replay.json` names its
 `scenario`, and a replay of such a record plays the scenario again
-(`run.replay_scenario`); the minimiser keeps it whole.
+(`run.replay_scenario`); the minimiser keeps it whole. `--profile remote-flows`
+does the same with the groups of the remote suite (`remote.FLOW_GROUPS`: all but
+the ones that hold CPU and memory budgets), each on a loopback host with a clone
+of the repository.
 
 **Findings** are recorded and the run goes on (`--stop-at-first` for the old
 behaviour); a crash relaunches on the same profile, which exercises session

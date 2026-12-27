@@ -3503,9 +3503,11 @@ class App:
             log.seek(max(0, size - max_bytes))
             return log.read().decode("utf-8", "replace")
 
-    def expect(self, condition: bool, message: str) -> bool:
+    def expect(self, condition: bool, message: str, detail: str = "") -> bool:
         """Records a finding when `condition` is false; returns the condition, so a
         flow can gate its next steps on it (`if not app.expect(...): return`).
+        `detail`: what differs from run to run (figures, states, file lists); it is
+        kept with the evidence and is no part of what the finding is known by.
         Beside the screenshot go the last actions and the app log's tail (frames,
         and every key and text event with the focus that took it): an expectation
         that fails only on a CI runner had nothing else to read."""
@@ -3521,7 +3523,7 @@ class App:
                     dap = self.work / "dap.log"
                     dap_tail = dap.read_bytes()[-24 * 1024:].decode("utf-8", "replace") if dap.exists() else ""
                     (Path(shot).parent / "expect.txt").write_text(
-                        f"{message}\n\n--- the last actions\n{recent}\n\n--- the app log's tail\n{self.log_tail()}"
+                        f"{message}\n{detail}\n--- the last actions\n{recent}\n\n--- the app log's tail\n{self.log_tail()}"
                         + (f"\n\n--- the debug adapter's traffic (tail)\n{dap_tail}" if dap_tail else ""))
             finding.screenshot = shot
             self.findings.append(finding)

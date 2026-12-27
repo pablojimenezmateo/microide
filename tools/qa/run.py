@@ -44,6 +44,7 @@ import monkey as m  # noqa: E402
 import scenarios as s  # noqa: E402
 import invariants as inv  # noqa: E402
 import monkey_model as mm  # noqa: E402
+import remote as rs  # noqa: E402
 import remote_host as rh  # noqa: E402
 
 # A fatal signal in the driver itself prints every thread's Python stack: CI's qa
@@ -152,17 +153,25 @@ FLOWS_PROFILE = "flows"
 # coverage build reach what no window-driving walk starts a process for.
 CLI_PROFILE = "cli"
 CLI_SCENARIOS = tuple(name for name in s.SCENARIOS if name.startswith("cli-"))
-SCENARIO_PROFILES = (FLOWS_PROFILE, CLI_PROFILE)
+# The profile that plays the groups of the remote suite (remote.py), each on a
+# loopback host and an app of its own: what the soak runs as its `remote-flows`
+# job. A clangd on the host, a session handed over, a commit there: what the
+# `remote` profile's walk has no steps for.
+REMOTE_FLOWS_PROFILE = "remote-flows"
+REMOTE_GROUP = "remote:"
+SCENARIO_PROFILES = (FLOWS_PROFILE, CLI_PROFILE, REMOTE_FLOWS_PROFILE)
 
 
 def flow_names(seed: int, count: int, backend: str | None = None, profile: str = FLOWS_PROFILE) -> list[str]:
     """The scenarios a run of `seed` plays, in order: for the flows profile
-    `count` of those the backend supports, drawn without repeats; for the cli
-    profile its own, whatever the seed.
+    `count` of those the backend supports, drawn without repeats; for the
+    remote-flows profile `count` groups of the remote suite; for the cli profile
+    its own, whatever the seed.
 
     >>> flow_names(3, 1, profile=CLI_PROFILE) == list(CLI_SCENARIOS) == flow_names(4, 9, profile=CLI_PROFILE) != []
     True
-
+    >>> sorted(flow_names(3, 99, profile=REMOTE_FLOWS_PROFILE)) == sorted(REMOTE_GROUP + g for g in rs.FLOW_GROUPS)
+    True
     >>> flow_names(7, 3) == flow_names(7, 3), len(flow_names(7, 3)), len(set(flow_names(7, 5)))
     (True, 3, 5)
     >>> flow_names(1, 10**6) == flow_names(1, 10**6 + 1) and set(flow_names(1, 10**6)) <= set(s.SCENARIOS)
@@ -172,16 +181,22 @@ def flow_names(seed: int, count: int, backend: str | None = None, profile: str =
     """
     if profile == CLI_PROFILE:
         return list(CLI_SCENARIOS)
-    unsupported = s.UNSUPPORTED.get(q.BACKEND if backend is None else backend, {})
-    names = [name for name in s.SCENARIOS if name not in unsupported]
+    if profile == REMOTE_FLOWS_PROFILE:
+        names = [REMOTE_GROUP + group for group in rs.FLOW_GROUPS]
+    else:
+        unsupported = s.UNSUPPORTED.get(q.BACKEND if backend is None else backend, {})
+        names = [name for name in s.SCENARIOS if name not in unsupported]
     return random.Random(seed).sample(names, min(count, len(names)))
 
 
 def play_scenario(name: str, binary: Path, shots: Path, fixtures: Path, signatures: dict[str, dict],
-                  step: int, profile: str = FLOWS_PROFILE) -> tuple[q.App, dict]:
+                  step: int, profile: str = FLOWS_PROFILE, repository: Path = q.REPO) -> tuple[q.App, dict]:
     """One scenario on its own display, fixture and XDG tree, its findings booked
     into `signatures` as a monkey run books its own (fnd.book). A scenario that
-    cannot finish is a finding of it, with the evidence of any other."""
+    cannot finish is a finding of it, with the evidence of any other. A group of
+    the remote suite plays on a host that holds a clone of `repository`."""
+    if name.startswith(REMOTE_GROUP):
+        return play_remote_group(name, binary, shots, fixtures, signatures, step, repository)
     project = fixture("taskflow", fixtures)
     env = s.SCENARIO_ENV.get(name, {})
     plugins = s.SCENARIO_PLUGINS.get(name, ())
@@ -201,6 +216,20 @@ def play_scenario(name: str, binary: Path, shots: Path, fixtures: Path, signatur
         if app.findings:
             app.save_run_logs(shots / "run-logs")
         return app, command_coverage(app)
+
+
+def play_remote_group(name: str, binary: Path, shots: Path, fixtures: Path, signatures: dict[str, dict],
+                      step: int, repository: Path) -> tuple[q.App, dict]:
+    """A group of the remote suite against a loopback host of its own."""
+    project = fixture(str(repository), fixtures)
+    header = {"fixture": str(repository), "scenario": name, "profile": REMOTE_FLOWS_PROFILE}
+    with remote_project(project, binary, shots) as (host, _, env):
+        played = rs.play(rs.Host(host.name, str(host.root), None, str(host.ssh_config)),
+                             rs.Selection({name.removeprefix(REMOTE_GROUP)}, set()), shots,
+                             env["MICROIDE_SERVER_BINARY"], binary, keep_home=False, header=header)
+    for app in played.apps:
+        fnd.book(app, 0, signatures, step=step, state=name)
+    return played.apps[-1], {}
 
 
 def cmd_flows(args: argparse.Namespace) -> int:
@@ -224,7 +253,7 @@ def cmd_flows(args: argparse.Namespace) -> int:
                 break
             before = len(signatures)
             _, coverage = play_scenario(name, args.binary, seed_dir / name, args.out / "fixtures", signatures,
-                                        len(played), profile=args.profile)
+                                        len(played), profile=args.profile, repository=args.project or q.REPO)
             played.append(name)
             for command, count in (coverage.get("commands") or {}).items():
                 commands[command] = commands.get(command, 0) + count
@@ -247,7 +276,8 @@ def replay_scenario(record: dict, binary: Path, out: Path) -> tuple[q.App, list[
     """A flows finding's replay: its scenario again, from the start. The record's
     actions are the scenario's own inputs, which only the scenario can pace."""
     signatures: dict[str, dict] = {}
-    app, _ = play_scenario(record["scenario"], binary, out / "replay", out / "fixtures", signatures, 0)
+    app, _ = play_scenario(record["scenario"], binary, out / "replay", out / "fixtures", signatures, 0,
+                           repository=Path(record["fixture"]))
     app.replay_completed = True
     app.divergence = mm.Divergence()
     return app, list(signatures.values())
@@ -672,9 +702,8 @@ def replay_verdict(name: str, signatures: list[dict]) -> tuple[str, int]:
 
 
 def cmd_remote(args: argparse.Namespace) -> int:
-    import remote  # noqa: E402
-    sys.argv = [str(Path(remote.__file__)), *args.names]
-    return remote.main()
+    sys.argv = [str(Path(rs.__file__)), *args.names]
+    return rs.main()
 
 
 def cmd_invariants(args: argparse.Namespace) -> int:
