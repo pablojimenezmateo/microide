@@ -8,6 +8,7 @@
 #include "platform/FsOps.h"
 #include "project/NotesLibrary.h"
 #include "project/remote/RemoteManifest.h"
+#include "util/DurableFile.h"
 #include "util/Parse.h"
 #include "util/TextFileIO.h"
 
@@ -81,20 +82,47 @@ std::filesystem::path HistoryRoot(const std::filesystem::path& notes_root) {
   return notes_root / std::string(kSyncFolderName) / "history";
 }
 
-bool KeepVersion(const std::filesystem::path& notes_root, std::string_view relative, std::string_view text,
-                 std::chrono::system_clock::time_point replaced) {
+namespace {
+
+std::optional<std::filesystem::path> NewVersionFile(const std::filesystem::path& notes_root, std::string_view relative,
+                                                    std::chrono::system_clock::time_point replaced) {
   if (!remote::IsSafeRelativePath(relative)) {
-    return false;
+    return std::nullopt;
   }
   const std::filesystem::path folder = HistoryRoot(notes_root) / std::filesystem::path(std::string(relative));
   std::error_code error;
   std::filesystem::create_directories(folder, error);
   if (error) {
-    return false;
+    return std::nullopt;
   }
-  std::int64_t ns = Nanoseconds(replaced);
-  ns = std::max(ns, NewestVersion(folder) + 1);
-  return util::WriteTextFileAtomically(VersionFile(folder, ns), text);
+  return VersionFile(folder, std::max(Nanoseconds(replaced), NewestVersion(folder) + 1));
+}
+
+}
+
+bool KeepVersion(const std::filesystem::path& notes_root, std::string_view relative, std::string_view text,
+                 std::chrono::system_clock::time_point replaced) {
+  const std::optional<std::filesystem::path> version = NewVersionFile(notes_root, relative, replaced);
+  return version.has_value() && util::WriteTextFileAtomically(*version, text);
+}
+
+KeptVersion KeepVersionOfFile(const std::filesystem::path& notes_root, std::string_view relative,
+                              const std::filesystem::path& file, std::chrono::system_clock::time_point replaced) {
+  const util::UniqueFd note = util::OpenRegularFileForReading(file);
+  if (!note.IsValid()) {
+    return KeptVersion::NoteUnreadable;
+  }
+  const std::optional<std::filesystem::path> version = NewVersionFile(notes_root, relative, replaced);
+  if (!version.has_value()) {
+    return KeptVersion::HistoryUnwritable;
+  }
+  const std::filesystem::path staging = util::UniqueTemporaryPath(*version);
+  if (util::CopyOpenFileDurably(note.Get(), staging) && util::RenameNoReplace(staging, *version)) {
+    return KeptVersion::Kept;
+  }
+  std::error_code ignored;
+  std::filesystem::remove(staging, ignored);
+  return KeptVersion::HistoryUnwritable;
 }
 
 bool KeepVersionBeforeSave(const std::filesystem::path& notes_root, std::string_view relative, std::string_view saving,

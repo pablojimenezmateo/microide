@@ -1,5 +1,4 @@
 #include "project/NotesSyncPolicy.h"
-#include "util/TextFileIO.h"
 #include "project/NotesLibrary.h"
 #include "project/NoteHistory.h"
 #include "project/NoteReminderFiles.h"
@@ -146,13 +145,15 @@ std::string KeepReplacedVersion(const std::filesystem::path& notes_root, std::st
   if (!std::filesystem::exists(file, error) && !error) {
     return {};
   }
-  const std::optional<std::string> text = util::ReadTextFile(file);
-  if (!text.has_value()) {
-    return "cannot read it";
+  switch (KeepVersionOfFile(notes_root, relative, file, std::chrono::system_clock::now())) {
+    case KeptVersion::Kept:
+      return {};
+    case KeptVersion::NoteUnreadable:
+      return "cannot read it";
+    case KeptVersion::HistoryUnwritable:
+      break;
   }
-  return KeepVersion(notes_root, relative, *text, std::chrono::system_clock::now())
-             ? std::string()
-             : "cannot write in " + HistoryRoot(notes_root).string();
+  return "cannot write in " + HistoryRoot(notes_root).string();
 }
 
 }

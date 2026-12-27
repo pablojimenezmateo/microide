@@ -32,6 +32,10 @@ project (see [README](README.md)); versions track meaningful shipped work.
 
 ### Fixed
 
+- **A very large note syncs again.** Since sync began keeping the text it
+  replaces, a note over 512 MiB was never updated from the hub and was reported
+  as "cannot read it": the version was read as editor text, which has that
+  limit. The version is now a copy of the note's bytes, of any size or encoding.
 - **Note History keeps the text a sync replaces again.** Once a sync had replaced
   a reminder or a picture, or had to merge a note, a file of the sync took the
   name of the folder the versions are kept in, and no earlier version of any note
