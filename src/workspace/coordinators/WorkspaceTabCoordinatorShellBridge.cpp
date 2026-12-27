@@ -381,9 +381,9 @@ void WorkspaceShell::BeginLargeFileReload(const std::filesystem::path& path) {
     pending->second = LargeReload::ReadingAndChangedAgain;
     return;
   }
-  const auto shown_revision = [this](const std::filesystem::path& file) {
+  const auto shown_revision = [this](const std::filesystem::path& file) -> std::optional<std::uint64_t> {
     const editor::TextViewport* live = LiveBufferViewOfPath(context_.current_project_state.editor_groups, file);
-    return live != nullptr ? live->content_revision() : 0;
+    return live != nullptr ? std::optional(live->content_revision()) : std::nullopt;
   };
   const std::uint64_t id = BeginEditorFileRead(
       path, [this, shown_revision, asked_at = shown_revision(path)](
@@ -395,7 +395,7 @@ void WorkspaceShell::BeginLargeFileReload(const std::filesystem::path& path) {
         }
         const bool read = completion.ok() && loaded.path() == completion.path;
         if (read) {
-          const bool edited_since = shown_revision(completion.path) != asked_at;
+          const bool edited_since = asked_at.has_value() && shown_revision(completion.path) != asked_at;
           ApplyExternalFileChangeNow(completion.path, edited_since ? nullptr : &loaded);
         }
         if (read || pending.mapped() == LargeReload::ReadingAndChangedAgain) {
