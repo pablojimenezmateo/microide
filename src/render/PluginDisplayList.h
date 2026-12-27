@@ -37,6 +37,7 @@ inline constexpr std::size_t kMaxDisplayOps = 1u << 16;
 inline constexpr std::size_t kMaxDisplayPoints = 1u << 18;
 inline constexpr std::size_t kMaxDisplayTextBytes = 1u << 20;
 inline constexpr std::size_t kMaxDisplayImages = 256;
+inline constexpr float kMaxDisplayCoordinate = 1'000'000.0f;
 
 struct PluginDisplayList {
   std::vector<DisplayOp> ops;

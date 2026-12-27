@@ -2,13 +2,18 @@
 #include "editor/TextViewportInternal.h"
 
 #include <algorithm>
+#include <iterator>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "editor/MarkdownListItem.h"
 #include "editor/TextLayout.h"
+#include "util/StringUtil.h"
 
 namespace microide::editor {
 
@@ -23,6 +28,7 @@ struct PlannedCaretEdit {
 struct MultiCaretSite {
   TextPosition position;
   std::optional<SelectionRange> selection;
+  bool edit_only = false;
 };
 
 std::optional<SelectionRange> NormalizedSelection(const TextPosition& caret,
@@ -42,6 +48,107 @@ bool RemovesOnly(const std::optional<PlannedCaretEdit>& plan) {
 
 bool RangesOverlap(const SelectionRange& lhs, const SelectionRange& rhs) {
   return detail::PositionLess(lhs.start, rhs.end) && detail::PositionLess(rhs.start, lhs.end);
+}
+
+struct ListNestParts {
+  std::size_t step = 0;
+  std::size_t changed_from = 0;
+  std::size_t changed_to = 0;
+  std::size_t changed_size = 0;
+
+  static ListNestParts Of(std::string_view prefix, std::string_view nested_prefix, std::size_t step) {
+    const std::string_view moved = nested_prefix.substr(step);
+    const std::size_t head = util::CommonPrefixBytes(prefix, moved);
+    const std::size_t tail = util::CommonSuffixBytes(prefix.substr(head), moved.substr(head));
+    return ListNestParts{.step = step,
+                         .changed_from = head,
+                         .changed_to = prefix.size() - tail,
+                         .changed_size = moved.size() - tail - head};
+  }
+
+  std::size_t Moved(std::size_t column) const {
+    if (column == 0) {
+      return 0;
+    }
+    if (column <= changed_from) {
+      return step + column;
+    }
+    return step + changed_from + changed_size + (column >= changed_to ? column - changed_to : 0);
+  }
+};
+
+std::string SoftTabText(std::size_t visual_column, std::size_t indent_width) {
+  const std::size_t width = std::max<std::size_t>(1, indent_width);
+  return std::string(width - visual_column % width, ' ');
+}
+
+PlannedCaretEdit InsertionAt(std::size_t line, std::size_t column, std::string text) {
+  const TextPosition at{line, column};
+  return PlannedCaretEdit{SelectionRange{at, at}, std::move(text), std::nullopt};
+}
+
+PlannedCaretEdit ChangedMiddle(std::size_t line, std::string_view before, std::string_view after) {
+  const std::size_t head = util::CommonPrefixBytes(before, after);
+  const std::size_t tail = util::CommonSuffixBytes(before.substr(head), after.substr(head));
+  return PlannedCaretEdit{SelectionRange{TextPosition{line, head}, TextPosition{line, before.size() - tail}},
+                          std::string(after.substr(head, after.size() - tail - head)), std::nullopt};
+}
+
+TextPosition SiteStart(const MultiCaretSite& site) {
+  return site.selection.has_value() ? site.selection->start : site.position;
+}
+
+TextPosition SiteEnd(const MultiCaretSite& site) {
+  return site.selection.has_value() ? site.selection->end : site.position;
+}
+
+std::size_t BareCaretsAloneOnTheirLine(std::span<const MultiCaretSite> carets, std::size_t first) {
+  if (carets[first].selection.has_value()) {
+    return 1;
+  }
+  const std::size_t line = carets[first].position.line;
+  std::size_t end = first;
+  while (end < carets.size() && !carets[end].selection.has_value() && carets[end].position.line == line) {
+    ++end;
+  }
+  const bool shares_before = first > 0 && SiteEnd(carets[first - 1]).line == line;
+  const bool shares_after = end < carets.size() && SiteStart(carets[end]).line == line;
+  return shares_before || shares_after ? 1 : end - first;
+}
+
+template <typename LineText, typename TabInTurn>
+void TabLinesOfSeveralBareCaretsInTurn(std::vector<MultiCaretSite>& carets,
+                                       std::vector<std::optional<PlannedCaretEdit>>& planned,
+                                       const LineText& line_text, const TabInTurn& tab_in_turn) {
+  std::vector<MultiCaretSite> in_turn_carets;
+  std::vector<std::optional<PlannedCaretEdit>> in_turn_plans;
+  for (std::size_t first = 0; first < carets.size();) {
+    const std::size_t together = BareCaretsAloneOnTheirLine(carets, first);
+    if (together < 2) {
+      in_turn_carets.push_back(carets[first]);
+      in_turn_plans.push_back(std::move(planned[first]));
+      ++first;
+      continue;
+    }
+    const std::size_t line = carets[first].position.line;
+    const std::string before = line_text(line);
+    std::vector<std::size_t> columns;
+    for (std::size_t site = first; site < first + together; ++site) {
+      columns.push_back(TextLayout::ClampTextColumn(before, carets[site].position.column));
+    }
+    const std::string after = tab_in_turn(line, before, columns);
+    for (std::size_t site = first; site < first + together; ++site) {
+      in_turn_carets.push_back(carets[site]);
+      in_turn_plans.push_back(InsertionAt(line, columns[site - first], {}));
+    }
+    PlannedCaretEdit edit = ChangedMiddle(line, before, after);
+    in_turn_carets.push_back(
+        MultiCaretSite{.position = edit.removed.start, .selection = std::nullopt, .edit_only = true});
+    in_turn_plans.push_back(std::move(edit));
+    first += together;
+  }
+  carets = std::move(in_turn_carets);
+  planned = std::move(in_turn_plans);
 }
 
 template <typename IsPrimary>
@@ -168,6 +275,52 @@ void TextViewport::RecordLineMovesOfSites(HistoryEntry& aggregate, std::size_t e
   last_applied_edit_revision_ = document_->content_revision;
 }
 
+bool TextViewport::TabsNestListItems(MultiCaretEditKind kind, std::string_view insert_text) const {
+  const LanguageContractView& contract = language_contract_view();
+  return contract.smart_indent_enabled && contract.continues_lists &&
+         (kind == MultiCaretEditKind::SoftTab || (kind == MultiCaretEditKind::Insert && insert_text == "\t"));
+}
+
+std::string TextViewport::TabLineCaretsInTurn(std::size_t line, std::string text, std::vector<std::size_t>& columns,
+                                              bool soft_tab) const {
+  const std::string step = ListIndentStep();
+  const auto line_at = [&](std::size_t at) {
+    return at == line ? std::string_view(text) : std::string_view(document_->lines[at]);
+  };
+  bool joins_the_caret_after = false;
+  for (std::size_t caret = columns.size(); caret-- > 0;) {
+    const bool joined = joins_the_caret_after;
+    joins_the_caret_after = caret > 0 && columns[caret - 1] == columns[caret];
+    if (joined) {
+      columns[caret] = columns[caret + 1];
+      continue;
+    }
+    const std::size_t column = columns[caret];
+    std::size_t landed = 0;
+    if (const std::optional<MarkdownListPrefix> nest = NestMarkdownListItem(line_at, line, column, step)) {
+      const ListNestParts parts =
+          ListNestParts::Of(std::string_view(text).substr(0, nest->replace_to), nest->text, step.size());
+      for (std::size_t earlier = 0; earlier < caret; ++earlier) {
+        columns[earlier] = parts.Moved(columns[earlier]);
+      }
+      landed = nest->text.size();
+      text.replace(0, nest->replace_to, nest->text);
+    } else {
+      const std::string tab =
+          soft_tab ? SoftTabText(TextLayout::VisualColumnForTextColumn(text, column, tab_size_), indent_width_)
+                   : std::string("\t");
+      landed = column + tab.size();
+      text.insert(column, tab);
+    }
+    const std::size_t grown = landed - column;
+    for (std::size_t later = caret + 1; later < columns.size(); ++later) {
+      columns[later] += grown;
+    }
+    columns[caret] = landed;
+  }
+  return text;
+}
+
 bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view insert_text,
                                        bool record_undo,
                                        const std::vector<std::string>* per_caret_insert) {
@@ -188,22 +341,16 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
   }
   const TextPosition primary_caret{cursor_line_, cursor_column_};
   carets.push_back({primary_caret, NormalizedSelection(primary_caret, selection_anchor_)});
-  const auto site_start = [](const MultiCaretSite& site) {
-    return site.selection.has_value() ? site.selection->start : site.position;
-  };
-  const auto site_end = [](const MultiCaretSite& site) {
-    return site.selection.has_value() ? site.selection->end : site.position;
-  };
   std::sort(carets.begin(), carets.end(), [&](const MultiCaretSite& lhs, const MultiCaretSite& rhs) {
-    const TextPosition lhs_start = site_start(lhs);
-    const TextPosition rhs_start = site_start(rhs);
+    const TextPosition lhs_start = SiteStart(lhs);
+    const TextPosition rhs_start = SiteStart(rhs);
     if (detail::PositionLess(lhs_start, rhs_start)) {
       return true;
     }
     if (detail::PositionLess(rhs_start, lhs_start)) {
       return false;
     }
-    return detail::PositionLess(site_end(lhs), site_end(rhs));
+    return detail::PositionLess(SiteEnd(lhs), SiteEnd(rhs));
   });
   carets.erase(std::unique(carets.begin(), carets.end(),
                            [](const MultiCaretSite& lhs, const MultiCaretSite& rhs) {
@@ -232,11 +379,8 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
     return position;
   };
 
-  const std::size_t safe_indent_width = std::max<std::size_t>(1, indent_width_);
   const auto soft_tab_at = [&](std::size_t line, std::size_t column) {
-    const std::size_t visual_column = VisualColumnAt(line, column);
-    const std::size_t remainder = visual_column % safe_indent_width;
-    return std::string(remainder == 0 ? safe_indent_width : safe_indent_width - remainder, ' ');
+    return SoftTabText(VisualColumnAt(line, column), indent_width_);
   };
 
   const auto plan_list_nest = [&](std::size_t line, std::size_t column) -> std::optional<PlannedCaretEdit> {
@@ -374,13 +518,21 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
   const std::optional<SelectionRange> primary_selection =
       NormalizedSelection(primary_before, selection_anchor_);
   const auto is_primary = [&](const MultiCaretSite& site) {
-    if (!(site.position == primary_before) || site.selection.has_value() != primary_selection.has_value()) {
+    if (site.edit_only || !(site.position == primary_before) ||
+        site.selection.has_value() != primary_selection.has_value()) {
       return false;
     }
     return !site.selection.has_value() ||
            (site.selection->start == primary_selection->start && site.selection->end == primary_selection->end);
   };
   MergeOverlappingRemovals(carets, planned, is_primary);
+  if (TabsNestListItems(kind, insert_text)) {
+    TabLinesOfSeveralBareCaretsInTurn(
+        carets, planned, [&](std::size_t line) { return std::string(document_->lines[line]); },
+        [&](std::size_t line, const std::string& before, std::vector<std::size_t>& columns) {
+          return TabLineCaretsInTurn(line, before, columns, kind == MultiCaretEditKind::SoftTab);
+        });
+  }
 
   detail::DisjointEditCapture capture(document_->lines);
   {
@@ -448,7 +600,7 @@ bool TextViewport::ApplyMultiCaretEdit(MultiCaretEditKind kind, std::string_view
   for (std::size_t i = 0; i < sites.size(); ++i) {
     if (i == primary_index) {
       primary_after = sites[i].landed;
-    } else {
+    } else if (!carets[i].edit_only) {
       updated_secondary_carets.push_back(sites[i].landed);
     }
   }

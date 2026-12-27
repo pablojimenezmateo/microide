@@ -72,7 +72,8 @@ std::optional<CompareSideTexts> ReadCompareSides(const std::filesystem::path& ro
     const std::optional<bool> exists =
         left_loaded ? loaded->built_options.left_exists : compare_tab.build_options.left_exists;
     sides.left_exists = exists.value_or(false);
-    sides.left = sides.left_exists ? *(left_loaded ? loaded->left : compare_tab.left_content) : std::string();
+    sides.left = sides.left_exists ? std::string((left_loaded ? loaded->left : compare_tab.left_content)->view())
+                                   : std::string();
   } else if (!read_commit(left_path, compare_tab.commit_hash, sides.left, sides.left_exists)) {
     return std::nullopt;
   }
@@ -565,7 +566,9 @@ void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab)
   if (model_stale) {
     util::PerformanceTrace::Scope rebuild_scope(
         "WorkspaceShell::RefreshCompareTabDerivedState::RebuildModel");
-    std::string right_content = compare_tab.right_viewport.SerializeDocumentText(right_line_ending);
+    compare::CompareTextBuffer right_text =
+        PooledCompareText(compare_tab.right_viewport.SnapshotDocumentText(right_line_ending));
+    const std::string_view right_content = *right_text;
     const bool windows_describe_model =
         !compare_tab.token_windows_stale && compare_tab.derived_fingerprint_valid &&
         compare_tab.derived_syntax == compare_tab.build_options.syntax;
@@ -574,7 +577,7 @@ void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab)
             ? std::numeric_limits<std::size_t>::max()
             : 0;
     if (windows_describe_model) {
-      const std::string& before = *compare_tab.model.right_source;
+      const std::string_view before = *compare_tab.model.right_source;
       const std::size_t shared = util::CommonPrefixBytes(before, right_content);
       right_first_changed_line =
           shared == before.size() && shared == right_content.size()
@@ -583,8 +586,7 @@ void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab)
                                                     right_content.begin() + static_cast<std::ptrdiff_t>(shared), '\n'));
     }
     compare::BuildCompareModelInto(compare_tab.model, compare_tab.left_content,
-                                   compare::MakeCompareText(std::move(right_content)),
-                                   compare_tab.build_options);
+                                   std::move(right_text), compare_tab.build_options);
     const std::size_t left_line_count =
         compare_tab.derived_fingerprint_valid &&
                 compare_tab.derived_left_content == compare_tab.left_content

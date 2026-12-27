@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
+#include "render/ClipStableLine.h"
 #include "render/DevicePixelSnap.h"
 #include "render/PaintElement.h"
 #include "render/SurfacePrimitives.h"
@@ -7,6 +8,10 @@
 #include "support/SoftwareCanvas.h"
 #include "workspace/render/PreparedFrameState.h"
 
+#include <algorithm>
+#include <cstdlib>
+#include <random>
+#include <utility>
 #include <string>
 #include <cmath>
 #include <vector>
@@ -404,6 +409,115 @@ void TestSnapToDevicePixelsIsWholeIdempotentAndKeepsEmptyEmpty() {
              std::to_string(thumb.y + thumb.h) + ", track " + std::to_string(track.y + track.h) + ")");
 }
 
+void TestSnapToDevicePixelsKeepsARectFarOutsideInRange() {
+  constexpr int kLimit = 1 << 24;
+  const SDL_Rect far_right = render::SnapToDevicePixels(SDL_FRect{1.0e30f, -1.0e30f, 10.0f, 10.0f}, SDL_FPoint{1.0f, 1.0f});
+  Expect(far_right.x > 0 && far_right.x <= kLimit && far_right.y < 0 && far_right.y >= -kLimit && far_right.w >= 1 &&
+             far_right.h >= 1,
+         "a rect far outside snaps to the edge of the snappable range, on its own side: " +
+             std::to_string(far_right.x) + "," + std::to_string(far_right.y) + " " + std::to_string(far_right.w) +
+             "x" + std::to_string(far_right.h));
+  const SDL_Rect huge = render::SnapToDevicePixels(SDL_FRect{-5.0f, -5.0f, 1.0e30f, 3.0e9f}, SDL_FPoint{1.25f, 1.25f});
+  Expect(huge.x <= -5 && huge.y <= -5 && huge.w > 0 && huge.w <= 2 * kLimit && huge.h > 0 && huge.h <= 2 * kLimit,
+         "a rect of a huge size keeps its near edge and ends inside the range: " + std::to_string(huge.w) + "x" +
+             std::to_string(huge.h));
+}
+
+void TestAClipStableLineAboveTheCanvasPaintsNoRowOfIt() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(40, 20);
+  SDL_Renderer* renderer = canvas.renderer();
+  SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+  SDL_RenderClear(renderer);
+  SDL_SetRenderDrawColor(renderer, 255, 0, 0, 255);
+  render::RenderClipStableLine(renderer, 2.0f, -0.5f, 30.0f, -0.5f);
+  render::RenderClipStableLine(renderer, -0.5f, 2.0f, -0.5f, 15.0f);
+  render::RenderClipStableLine(renderer, 3.0f, 5.5f, 9.0f, 5.5f);
+  int on_first_row = 0;
+  int on_first_column = 0;
+  for (int x = 0; x < 40; ++x) {
+    on_first_row += canvas.PixelAt(x, 0).r == 255 ? 1 : 0;
+  }
+  for (int y = 0; y < 20; ++y) {
+    on_first_column += canvas.PixelAt(0, y).r == 255 ? 1 : 0;
+  }
+  Expect(on_first_row == 0, "a line half a pixel above the canvas is on row -1, not row 0: " +
+                                std::to_string(on_first_row) + " pixel(s)");
+  Expect(on_first_column == 0, "a line half a pixel left of the canvas is on column -1, not column 0: " +
+                                   std::to_string(on_first_column) + " pixel(s)");
+  Expect(canvas.PixelAt(3, 5).r == 255 && canvas.PixelAt(9, 5).r == 255, "a line inside is on the row it starts in");
+}
+
+void TestALineIsWalkedOnlyAcrossTheBoundsAndKeepsItsPixels() {
+  std::mt19937 rng(20261228u);
+  const auto between = [&rng](int low, int high) {
+    return low + static_cast<int>(rng() % static_cast<unsigned>(high - low + 1));
+  };
+  for (int round = 0; round < 2000; ++round) {
+    const SDL_Rect bounds{between(-20, 20), between(-20, 20), between(0, 60), between(0, 60)};
+    const int x1 = between(-300, 300);
+    const int y1 = between(-300, 300);
+    const int x2 = between(-300, 300);
+    const int y2 = between(-300, 300);
+    const bool x_major = std::abs(x2 - x1) >= std::abs(y2 - y1);
+    const auto in_the_band = [&](int x, int y) {
+      return x_major ? x >= bounds.x && x < bounds.x + bounds.w : y >= bounds.y && y < bounds.y + bounds.h;
+    };
+    std::vector<std::pair<int, int>> whole;
+    render::ForEachLinePixel(x1, y1, x2, y2, [&](int x, int y) {
+      if (in_the_band(x, y)) {
+        whole.emplace_back(x, y);
+      }
+    });
+    std::vector<std::pair<int, int>> across;
+    const render::LineSteps steps = render::LineStepsAcross(x1, y1, x2, y2, bounds);
+    render::ForEachLinePixel(x1, y1, x2, y2, steps, [&](int x, int y) { across.emplace_back(x, y); });
+    if (across != whole || steps.count > std::max(bounds.w, bounds.h)) {
+      Expect(false, "round " + std::to_string(round) + ": the walk across the bounds visits " +
+                        std::to_string(across.size()) + " pixels, the whole line has " + std::to_string(whole.size()) +
+                        " there");
+      return;
+    }
+  }
+}
+
+void TestAClipStableLineFarLongerThanTheCanvasWalksOnlyTheCanvas() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(40, 20);
+  SDL_Renderer* renderer = canvas.renderer();
+  const int far = 1'000'000;
+  const render::LineSteps steps = render::LineStepsAcross(-far, -far / 3, far, far / 3 + 17, SDL_Rect{0, 0, 40, 20});
+  Expect(steps.count <= 40, "a line of two million pixels is walked for the canvas's forty columns: " +
+                                std::to_string(steps.count));
+  SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+  SDL_RenderClear(renderer);
+  SDL_SetRenderDrawColor(renderer, 255, 0, 0, 255);
+  render::RenderClipStableLine(renderer, static_cast<float>(-far), static_cast<float>(-far / 3),
+                               static_cast<float>(far), static_cast<float>(far / 3 + 17));
+  int lit = 0;
+  int expected = 0;
+  bool same = true;
+  render::ForEachLinePixel(-far, -far / 3, far, far / 3 + 17, [&](int x, int y) {
+    if (x >= 0 && x < 40 && y >= 0 && y < 20) {
+      ++expected;
+      same = same && canvas.PixelAt(x, y).r == 255;
+    }
+  });
+  for (int y = 0; y < 20; ++y) {
+    for (int x = 0; x < 40; ++x) {
+      lit += canvas.PixelAt(x, y).r == 255 ? 1 : 0;
+    }
+  }
+  Expect(expected > 0 && same && lit == expected,
+         "and it lights the pixels the whole line has on the canvas: " + std::to_string(lit) + " of " +
+             std::to_string(expected));
+  const SDL_Rect clip{10, 0, 5, 20};
+  SDL_SetRenderClipRect(renderer, &clip);
+  Expect(render::LineStepsAcross(-far, 3, far, 3, render::DrawableBounds(renderer)).count == 5,
+         "under a clip it is walked for the clip's columns");
+  SDL_SetRenderClipRect(renderer, nullptr);
+}
+
 void TestAPaintElementClipsAndReportsADrawPastItsRect() {
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(100, 60);
@@ -528,6 +642,14 @@ void TestAPassIsHeldToTheDevicePixelsItsExtentSnapsTo() {
 
 void RegisterScopedRenderClipTests(std::vector<TestCase>& tests) {
   AddTest(tests, "ScopedRenderClip/NarrowsToTheOuterClip", TestNarrowsToTheOuterClip);
+  AddTest(tests, "ScopedRenderClip/SnapToDevicePixelsKeepsARectFarOutsideInRange",
+          TestSnapToDevicePixelsKeepsARectFarOutsideInRange);
+  AddTest(tests, "ScopedRenderClip/AClipStableLineAboveTheCanvasPaintsNoRowOfIt",
+          TestAClipStableLineAboveTheCanvasPaintsNoRowOfIt);
+  AddTest(tests, "ScopedRenderClip/ALineIsWalkedOnlyAcrossTheBoundsAndKeepsItsPixels",
+          TestALineIsWalkedOnlyAcrossTheBoundsAndKeepsItsPixels);
+  AddTest(tests, "ScopedRenderClip/AClipStableLineFarLongerThanTheCanvasWalksOnlyTheCanvas",
+          TestAClipStableLineFarLongerThanTheCanvasWalksOnlyTheCanvas);
   AddTest(tests, "ScopedRenderClip/NarrowsInDevicePixelsAtAFractionalScale",
           TestNarrowsInDevicePixelsAtAFractionalScale);
   AddTest(tests, "ScopedRenderClip/PartialAndFullFramesClipASurfaceAlikeAtWideGrids",

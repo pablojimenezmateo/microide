@@ -402,7 +402,6 @@ bool TextLayoutCache::UpdateWrappedRowsAfterEdit(
 
   const std::size_t wrap_columns = std::max<std::size_t>(1, visible_columns);
   const std::size_t total_rows = wrapped_row_layouts_.size();
-  (void)edit_column;
   const std::size_t first_row =
       start_line < old_line_count ? wrapped_line_row_offsets_[start_line] : total_rows;
   const std::size_t removed_end_line = start_line + removed_count;
@@ -451,7 +450,6 @@ bool TextLayoutCache::UpdateWrappedRowsAfterEdit(
         lines.LineWindow(start_line, 0, std::min(line_length, wrap_columns + 1),
                          wrapped_row_tail_scratch_),
         tab_size, wrap_columns);
-    inserted_offsets.push_back(0);
     TextLayout::WrapLineSegmentsFrom(
         lines.LineWindow(start_line, resume_byte, line_length - resume_byte,
                          wrapped_row_tail_scratch_),

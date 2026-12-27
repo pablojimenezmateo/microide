@@ -193,35 +193,6 @@ strip's own cache, the asynchronous query) and delete the function; `FromLines` 
 the tests' support. `util::Sha256FileHex` and `DiagnosticsStore::SnapshotForOwner`, which
 had only a test of themselves, were deleted on 2026-12-27.
 
-### TD-2026-12-27-486 — the text of a big document stays in the main heap after its tab closes.
-
-A document's tables are `util::LargeVector`s and go back to the system when content
-closes (`guidelines/performance.md` § Memory The Allocator Keeps). Its text is not: a
-`std::string` of 2 to 32 MB is a chunk of the main arena once glibc's mmap threshold has
-risen, and a freed one below the top of the heap stays resident. A round of diffs of 50,
-16, 8, 4 and 2 MB files, closed, leaves 273 to 311 MB resident where the process started
-at 168 MB (704 to 723 MB before the pool; 176 to 203 MB with the `malloc_trim` the pool
-replaced, which could hold the shell thread past a frame). 350 MB of such strings are
-allocated per round, by site: `TextViewport::SerializeDocumentText` from
-`DiffTabCoordinator::StartCompareModelBuild` (220 MB: the whole right side again for
-every rebuild after an edit), `util::ReadClassified`, `ReadFileCompareInput`, and
-`CanonicalizeLineEndingsToLf` in `TextViewport::LoadContent`.
-
-To fix it, give content text one owning type whose buffer comes from
-`util::LargeBlockPool` (a `basic_string` with `LargeBlockAllocator`), from the file read
-through `compare::CompareTextBuffer` and the serialized document, with no copy at a
-boundary; a rebuild that serializes only what changed would remove most of the volume.
-
-### TD-2026-12-27-487 — closing a huge diff frees its buffers on the shell thread.
-
-The tab's content is destroyed inside the close: the buffers over 32 MB are unmapped by
-the `free` that the shell thread makes. On a 50 MB diff the longest such call is 7.4 ms
-(median of 20 closes, 10.7 ms worst, on a loaded machine) and the calls over 0.2 ms sum
-to 15 ms (26 ms worst); it was 46 ms before the tables moved to the pool.
-
-To fix it, move the closed tab's content out of the tab and destroy it on the media
-executor, before the pool's release that the close already posts there.
-
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and

@@ -1,3 +1,4 @@
+#include "compare/CompareModel.h"
 #include "workspace/notes/NoteVersions.h"
 
 #include <chrono>
@@ -63,7 +64,7 @@ void NoteVersions::Read(const std::filesystem::path& version, std::function<void
     std::optional<std::string> replaced = util::ReadTextFile(version);
     if (current.has_value() && replaced.has_value()) {
       const std::optional<std::int64_t> ns = util::ParseInt64(version.stem().string());
-      texts = Texts{.replaced = CompareInput{.content = std::move(*replaced),
+      texts = Texts{.replaced = CompareInput{.content = compare::MakeCompareText(std::move(*replaced)),
                                              .label = note.filename().string() + std::string(kFactSeparator) +
                                                       notes::VersionLabel(ns.value_or(0)),
                                              .path = version,

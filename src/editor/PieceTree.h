@@ -2,6 +2,7 @@
 
 #include "editor/DocumentSnapshot.h"
 #include "editor/LineBlob.h"
+#include "util/OwnedText.h"
 #include "util/LargeBlockPool.h"
 
 #include <algorithm>
@@ -24,7 +25,8 @@ class PieceTree {
 
   void Reset(const std::vector<std::string>& lines);
 
-  void ResetFromText(std::string content);
+  void ResetFromText(util::OwnedText content);
+  void ResetFromText(std::string content) { ResetFromText(util::OwnedText(std::move(content))); }
 
   std::size_t LineCount() const noexcept { return line_count_; }
   bool Empty() const noexcept { return line_count_ == 0; }
@@ -212,7 +214,7 @@ class PieceTree {
     walk_valid_ = false;
   }
 
-  std::shared_ptr<const std::string> original_;
+  std::shared_ptr<const util::OwnedText> original_;
   util::LargeVector<std::uint32_t> original_newlines_;
   std::vector<AddChunk> add_chunks_;
   std::size_t add_total_bytes_ = 0;

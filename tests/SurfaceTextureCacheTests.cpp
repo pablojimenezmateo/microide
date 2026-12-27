@@ -8,6 +8,7 @@
 #include "render/SurfaceTextureCache.h"
 #include "util/Waker.h"
 
+#include <future>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -269,6 +270,20 @@ void TestUploadWithNoRendererDoesNotPermanentlySuppressTheImage() {
   executor.Shutdown();
 }
 
+void TestASizeTakenAfterItsDecodeWasDroppedIsNotKept() {
+  ProjectBackgroundExecutor executor;
+  SurfaceTextureCache cache(executor, SurfaceTextureCache::kDefaultVramBudgetBytes, 1);
+  constexpr std::uint64_t kHash = 9100;
+  cache.Request(kHash, SurfaceTextureCache::RasterFormat::Rgba8, std::vector<std::byte>(16, std::byte{0x40}), 2, 2);
+  std::promise<void> decoded;
+  executor.Post([&decoded]() { decoded.set_value(); });
+  decoded.get_future().wait();
+  cache.Upload(nullptr);
+  Expect(cache.TakeDecodedSizes().size() == 1, "fixture: the decode over the pending budget still reports its size");
+  Expect(!cache.DecodedSize(kHash).has_value(),
+         "a size taken after the upload dropped its decode waits for no upload and is not kept");
+}
+
 void TestDecodeReportsTheEncodedSizeAndWakes() {
   ProjectBackgroundExecutor executor;
   SurfaceTextureCache cache(executor);
@@ -324,6 +339,8 @@ void RegisterSurfaceTextureCacheTests(std::vector<TestCase>& tests) {
           TestAPngWhoseChunkClaimsMoreThanTheInputIsRejected);
   AddTest(tests, "SurfaceTextureCache/VramBudgetEvictsLeastRecentlyUsed",
           TestVramBudgetEvictsLeastRecentlyUsed);
+  AddTest(tests, "SurfaceTextureCache/ASizeTakenAfterItsDecodeWasDroppedIsNotKept",
+          TestASizeTakenAfterItsDecodeWasDroppedIsNotKept);
   AddTest(tests, "SurfaceTextureCache/UploadWithNoRendererDoesNotPermanentlySuppressTheImage",
           TestUploadWithNoRendererDoesNotPermanentlySuppressTheImage);
   AddTest(tests, "SurfaceTextureCache/FailedHashSetIsBounded", TestFailedHashSetIsBounded);
