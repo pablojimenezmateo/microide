@@ -36,7 +36,7 @@ void RemoteConnection::Close(std::string_view reason) {
     last = client_;
   }
   if (last != nullptr) {
-    last->peer().FailAfterFlush(reason);
+    last->Disconnect(reason);
   }
 }
 

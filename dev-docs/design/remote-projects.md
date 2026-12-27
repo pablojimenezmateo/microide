@@ -2399,7 +2399,12 @@ yet. The flush gives up when the link carried nothing for `TeardownLimits::stall
 (500 ms) or after `total` (5 s). A quit is on the shell thread, so
 `RemoteHostService::SettleForQuit` hands every session the quit's one deadline
 (`EndBy`, 2 s from the quit, the budget the mirror saves wait under) and the flush
-gives up at whichever comes first. A terminal whose close was not carried stays on
+gives up at whichever comes first. What the flush wrote is then in the ssh command's
+pipe, not on the host, so the wait for the command to end is part of the same end
+and under the same deadline (`RemoteServerClient::EndBy` / `Disconnect`, one time
+point for the flush and for `AsyncSubprocess::FinishBy`); the fixed 1 s the command
+used to get is gone. A flush that gave up, or a link that was already down, ends the
+command at once. A terminal whose close was not carried stays on
 the host with no client; the next connect reopens it as an unclaimed terminal and
 its row says so.
 

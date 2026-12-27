@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -46,7 +47,7 @@ class AsyncSubprocess {
 
   void Shutdown(int timeout_ms = 3000);
 
-  void Finish(int grace_ms, int kill_timeout_ms = 3000);
+  void FinishBy(std::chrono::steady_clock::time_point give_up_at, int kill_timeout_ms = 3000);
 
   int pid() const;
 
