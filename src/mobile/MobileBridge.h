@@ -109,6 +109,7 @@ MI_EXPORT void mi_terminal_set_palette(MiTerminal* terminal, const unsigned int*
 MI_EXPORT void mi_terminal_resize(MiTerminal* terminal, int rows, int columns);
 MI_EXPORT void mi_terminal_repaint(MiTerminal* terminal);
 MI_EXPORT void mi_terminal_scroll(MiTerminal* terminal, int rows_toward_older);
+MI_EXPORT void mi_terminal_follow_output(MiTerminal* terminal);
 MI_EXPORT int mi_terminal_frame(MiTerminal* terminal);
 MI_EXPORT int* mi_terminal_ops(MiTerminal* terminal, size_t* count);
 MI_EXPORT unsigned short* mi_terminal_text(MiTerminal* terminal, size_t* count);

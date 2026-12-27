@@ -122,6 +122,8 @@ void mi_terminal_repaint(MiTerminal* terminal) { terminal->screen.Repaint(); }
 
 void mi_terminal_scroll(MiTerminal* terminal, int rows_toward_older) { terminal->screen.Scroll(rows_toward_older); }
 
+void mi_terminal_follow_output(MiTerminal* terminal) { terminal->screen.FollowTail(); }
+
 int mi_terminal_frame(MiTerminal* terminal) { return terminal->screen.Frame() ? 1 : 0; }
 
 int* mi_terminal_ops(MiTerminal* terminal, size_t* count) {
