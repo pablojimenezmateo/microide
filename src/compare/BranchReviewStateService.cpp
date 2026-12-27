@@ -71,6 +71,27 @@ ModelHunkIndex BuildModelHunkIndex(const CompareModel& model) {
   return index;
 }
 
+template <typename Accepts>
+std::optional<std::size_t> NearestHunkOfTheSameContent(const ModelHunkIndex& index,
+                                                       const BranchReviewHunkIdentity& identity,
+                                                       const Accepts& accepts) {
+  std::optional<std::size_t> nearest;
+  int nearest_distance = 0;
+  for (std::size_t hunk = 0; hunk < index.keys.size(); ++hunk) {
+    const BranchReviewHunkContentKey& key = index.keys[hunk];
+    if (!SameContent(key, identity) || !accepts(hunk)) {
+      continue;
+    }
+    const int distance =
+        std::min(std::abs(key.old_start - identity.old_start), std::abs(key.new_start - identity.new_start));
+    if (!nearest.has_value() || distance < nearest_distance) {
+      nearest = hunk;
+      nearest_distance = distance;
+    }
+  }
+  return nearest;
+}
+
 struct NotePlacement {
   std::size_t hunk = 0;
   bool outdated = false;
@@ -97,11 +118,9 @@ std::optional<NotePlacement> PlaceNote(const ModelHunkIndex& index, const Branch
       it != index.by_position.end()) {
     return NotePlacement{.hunk = it->second, .outdated = !ContentKeysEqual(index.keys[it->second], identity)};
   }
-  for (std::size_t hunk = 0; hunk < index.keys.size(); ++hunk) {
-    const BranchReviewHunkContentKey& key = index.keys[hunk];
-    if (SameContent(key, identity)) {
-      return NotePlacement{.hunk = hunk, .outdated = false};
-    }
+  if (const auto same = NearestHunkOfTheSameContent(index, identity, [](std::size_t) { return true; });
+      same.has_value()) {
+    return NotePlacement{.hunk = *same, .outdated = false};
   }
   std::optional<NotePlacement> nearest;
   int most_shared = 0;
@@ -170,13 +189,10 @@ HunkMarkMatch MatchHunkMarks(const BranchReviewTargetState& target_state, const 
   }
   for (const std::size_t entry : elsewhere) {
     const BranchReviewHunkIdentity& identity = target_state.reviewed_hunks[entry].identity;
-    for (std::size_t hunk = 0; hunk < index.keys.size(); ++hunk) {
-      const BranchReviewHunkContentKey& key = index.keys[hunk];
-      if (match.entry_of_hunk[hunk] == HunkMarkMatch::kNoEntry && SameContent(key, identity)) {
-        match.entry_of_hunk[hunk] = entry;
-        match.moved[hunk] = true;
-        break;
-      }
+    const auto free = [&match](std::size_t hunk) { return match.entry_of_hunk[hunk] == HunkMarkMatch::kNoEntry; };
+    if (const auto hunk = NearestHunkOfTheSameContent(index, identity, free); hunk.has_value()) {
+      match.entry_of_hunk[*hunk] = entry;
+      match.moved[*hunk] = true;
     }
   }
   return match;

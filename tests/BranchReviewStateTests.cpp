@@ -654,6 +654,28 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                             "the active target keeps its marks however long ago it was last used");
                    }});
 
+  tests.push_back({"BranchReviewState/AMarkOnTheLaterOfTwoEqualHunksFollowsThatHunk",
+                   [] {
+                     const BranchReviewTargetIdentity target = MakeBranchReviewTargetIdentity("/repo", "base", "HEAD", 1);
+                     const std::string base = "x\nA\ny\nz\nq\nA\nw\n";
+                     const std::string head = "x\nB\ny\nz\nq\nB\nw\n";
+                     const auto before = BuildCompareModel(base, head);
+                     Expect(before.hunks.size() == 2, "the fixture has two hunks of the same content");
+                     const std::filesystem::path path("f.cpp");
+                     BranchReviewStateService service;
+                     service.SetHunkReviewed(target, path, before, 1, true);
+                     const auto after = BuildCompareModel(base, "new\n" + head);
+                     Expect(after.hunks.size() == 3, "a line added at the top is a third hunk");
+                     const auto status = [&](int hunk) {
+                       return HunkStatusOf(service, BranchReviewStateQueryInput{.target = target, .path = path,
+                                                                                .model = &after,
+                                                                                .selected_hunk_index = hunk});
+                     };
+                     Expect(status(2) == BranchReviewMarkerStatus::Reviewed, "the reviewed hunk stays reviewed where it moved");
+                     Expect(status(1) == BranchReviewMarkerStatus::Unreviewed,
+                            "its twin above, never reviewed, takes no mark from it");
+                   }});
+
   tests.push_back({"BranchReviewState/NoteRoundTrip",
                    [] {
                      const BranchReviewTargetIdentity target =
