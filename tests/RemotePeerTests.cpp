@@ -212,6 +212,16 @@ void TestMinimumProtocolVersionIsADeliberateChoice() {
          "terminals) -- say so in CHANGELOG.md, then update this pin");
 }
 
+void TestAGitCommandCountsAsAMutationByWhatItsFormDoes() {
+  using remote::IsGitMutation;
+  Expect(!IsGitMutation({"git", "config", "--get", "branch.main.remote"}), "reading a setting");
+  Expect(IsGitMutation({"git", "config", "branch.main.remote", "origin"}), "writing a setting");
+  Expect(IsGitMutation({"git", "config", "--unset", "branch.main.remote"}), "removing a setting");
+  Expect(!IsGitMutation({"git", "-C", "/w", "worktree", "list", "--porcelain"}), "listing the worktrees");
+  Expect(IsGitMutation({"git", "worktree", "add", "../other"}), "adding a worktree");
+  Expect(IsGitMutation({"git", "config"}), "a form that is not named is not known to be a read");
+}
+
 void TestReleaseOrderingIsNumericAndRefusesTheUnparseable() {
   Expect(remote::ReleaseIsOlder("2.12.0", "2.13.0"), "a minor bump is newer");
   Expect(remote::ReleaseIsOlder("2.9.0", "2.10.0"), "numerically, not as text");
@@ -664,6 +674,8 @@ void RegisterRemotePeerTests(std::vector<TestCase>& tests) {
           TestAPhoneSaysWhichSideIsTooOldAndWhatToUpdate);
   AddTest(tests, "RemotePeer/MinimumProtocolVersionIsADeliberateChoice",
           TestMinimumProtocolVersionIsADeliberateChoice);
+  AddTest(tests, "RemotePeer/AGitCommandCountsAsAMutationByWhatItsFormDoes",
+          TestAGitCommandCountsAsAMutationByWhatItsFormDoes);
   AddTest(tests, "RemotePeer/ReleaseOrderingIsNumericAndRefusesTheUnparseable",
           TestReleaseOrderingIsNumericAndRefusesTheUnparseable);
   AddTest(tests, "RemotePeer/RequestsAndErrorsRoundTrip", TestRequestsAndErrorsRoundTrip);

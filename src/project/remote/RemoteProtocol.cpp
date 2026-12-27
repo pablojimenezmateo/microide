@@ -712,6 +712,8 @@ bool IsGitMutation(const std::vector<std::string>& argv) {
       "show-ref", "describe",  "name-rev",  "check-ignore", "check-attr", "grep",
       "shortlog", "version",   "var",       "count-objects", "diff-tree", "diff-index",
       "diff-files"};
+  static constexpr std::pair<std::string_view, std::string_view> kReadOnlyForms[] = {
+      {"config", "--get"}, {"worktree", "list"}};
   for (std::size_t i = 1; i < argv.size(); ++i) {
     const std::string& arg = argv[i];
     if (arg == "-C" || arg == "-c" || arg == "--git-dir" || arg == "--work-tree" ||
@@ -722,7 +724,10 @@ bool IsGitMutation(const std::vector<std::string>& argv) {
     if (!arg.empty() && arg.front() == '-') {
       continue;
     }
-    return std::find(std::begin(kReadOnly), std::end(kReadOnly), arg) == std::end(kReadOnly);
+    const std::string_view form = i + 1 < argv.size() ? std::string_view(argv[i + 1]) : std::string_view{};
+    return std::find(std::begin(kReadOnly), std::end(kReadOnly), arg) == std::end(kReadOnly) &&
+           std::find(std::begin(kReadOnlyForms), std::end(kReadOnlyForms),
+                     std::pair<std::string_view, std::string_view>(arg, form)) == std::end(kReadOnlyForms);
   }
   return false;
 }

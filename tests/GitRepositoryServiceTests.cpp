@@ -11,6 +11,9 @@
 #include <type_traits>
 #include <vector>
 
+#include "project/GitWorktrees.h"
+#include "project/remote/RemoteProtocol.h"
+#include "support/LocalLauncherWrapper.h"
 #include "util/BackgroundTaskCounter.h"
 #include "project/ProjectBackgroundExecutor.h"
 #include "workspace/git/AutomaticGitRefreshPacer.h"
@@ -26,6 +29,47 @@ using microide::workspace::GitSidebarEntry;
 using microide::workspace::GitSidebarRefreshScope;
 using microide::workspace::GitSidebarState;
 using microide::workspace::OutgoingBaseChoice;
+
+class RecordingLauncher final : public LocalLauncherWrapper {
+ public:
+  platform::SubprocessResult Run(std::vector<std::string> argv,
+                                 platform::SubprocessOptions options) const override {
+    commands.push_back(argv);
+    return local().Run(std::move(argv), std::move(options));
+  }
+  mutable std::vector<std::vector<std::string>> commands;
+};
+
+void TestNoCommandOfARefreshCountsAsAGitMutation() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path repo_path = temp_dir.path() / "repo";
+  InitializeGitRepo(repo_path);
+  WriteFile(repo_path / "seed.txt", "seed\n");
+  CommitAll(repo_path, "base", "base");
+  RequireGitCommandSuccess(repo_path, {"config", "branch.main.gh-merge-base", "main"}, "a base of its own");
+
+  const RecordingLauncher launcher;
+  ProjectBackgroundExecutor executor;
+  GitRepositoryService service(executor);
+  service.RunRefreshSynchronouslyForTesting(repo_path, launcher, GitSidebarRefreshScope::Full,
+                                            OutgoingBaseChoice{}, true);
+  (void)project::ListGitWorktrees(repo_path, launcher);
+
+  const auto ran = [&](std::string_view word) {
+    return std::any_of(launcher.commands.begin(), launcher.commands.end(), [&](const auto& argv) {
+      return std::find(argv.begin(), argv.end(), word) != argv.end();
+    });
+  };
+  Expect(ran("status") && ran("config") && ran("diff") && ran("worktree"), "the refresh read all it shows");
+  for (const std::vector<std::string>& argv : launcher.commands) {
+    std::string line;
+    for (const std::string& word : argv) {
+      line += word + ' ';
+    }
+    Expect(!project::remote::IsGitMutation(argv),
+           "a read that counts as a change makes the host push a status, which starts the next refresh: " + line);
+  }
+}
 
 void TestRefreshMarksFileDirectoryConflict() {
   TemporaryDirectory temp_dir;
@@ -686,6 +730,8 @@ void TestAutomaticGitRefreshPacerKeepsWhatItTurnsAway() {
 }
 
 void RegisterGitRepositoryServiceTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "GitRepositoryService/NoCommandOfARefreshCountsAsAGitMutation",
+          TestNoCommandOfARefreshCountsAsAGitMutation);
   AddTest(tests, "GitRepositoryService/OutgoingFilesGitCannotListAreAnError",
           TestOutgoingFilesGitCannotListAreAnError);
   AddTest(tests, "GitRepositoryService/AutomaticRefreshPacerKeepsWhatItTurnsAway",
