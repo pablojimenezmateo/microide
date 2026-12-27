@@ -1,4 +1,5 @@
 #include "workspace/shell/WorkspaceShell.h"
+#include "workspace/TextFieldMetrics.h"
 
 #include <algorithm>
 
@@ -119,7 +120,7 @@ void WorkspaceShell::PrepareCommitBodyViewportForFrame(const SDL_FRect& sidebar_
     return;
   }
   const float field_w = std::max(0.0f, sidebar_rect.w - kCommitWorkflowFieldInset * 2.0f);
-  const float avail_w = std::max(1.0f, field_w - 12.0f);
+  const float avail_w = TextFieldTextWidth(field_w);
   const float char_width = std::max(1.0f, text_renderer_.CharWidth());
   const std::size_t rows = static_cast<std::size_t>(FitCommitWorkflowBodyRows(
       CommitWorkflowTop(sidebar_rect), sidebar_rect.y + sidebar_rect.h,

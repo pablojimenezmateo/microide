@@ -1,4 +1,5 @@
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
+#include "workspace/TextFieldMetrics.h"
 
 #include <algorithm>
 #include <charconv>
@@ -83,7 +84,7 @@ RowSource SourceOfLine(const SearchSidebarInputs& inputs, std::size_t line) {
 void PaintField(SDL_Renderer* renderer, const SearchSidebarFieldPaint& field, const render::Theme& theme,
                 const render::TextRenderer& tr) {
   DrawTextFieldFrame(renderer, theme, field.rect, field.focused);
-  const float available = std::max(1.0f, field.rect.w - 12.0f);
+  const float available = TextFieldTextWidth(field.rect.w);
   if (field.text.empty()) {
     return;
   }

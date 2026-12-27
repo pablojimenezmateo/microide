@@ -1,4 +1,5 @@
 #include "workspace/render/StatusBarPaint.h"
+#include "workspace/UiMetrics.h"
 
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
@@ -20,7 +21,7 @@ using namespace detail;
 namespace {
 
 SDL_FRect StatusBarHoverRect(const SDL_FRect& row) {
-  return MakeRect(row.x - 4.0f, row.y, row.w + 8.0f, row.h);
+  return MakeRect(row.x - ui::kGapS, row.y, row.w + 2.0f * ui::kGapS, row.h);
 }
 
 void DrawStatusGlyph(SDL_Renderer* renderer, StatusGlyph glyph, const SDL_FRect& rect, SDL_Color color) {

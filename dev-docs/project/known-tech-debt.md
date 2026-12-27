@@ -49,24 +49,45 @@ ends. Not decided, because each remedy costs speed, which ranks first:
 Measure both on the huge-diff scenario before choosing; the `status` query's
 `heap.free` is the figure to bring down.
 
-### TD-2026-12-11-464 — spacing written as a bare number in an expression is not on the token grid yet.
+### TD-2026-12-11-464 — 103 spacings written as a bare number in an expression are off the token grid.
 
-The design-system pass (openspec `workspace-chrome-redesign`, task 4A.4) moved every
-named spacing constant in `src/workspace` onto the four gap tokens of
-`workspace/UiMetrics.h`, and `CheckChromeSizeConstantsRatchetDown` counts the named
-literal sizes that are left. It does not see a size written inline: about 150
-expressions such as `rect.w - 8.0f` or `x + 12.0f` remain, most of them in
-`render/WorkspaceShellRenderSettingsOverlay.cpp`, `render/WorkspaceShellHoverPopup.cpp`,
-`render/WorkspaceShellRenderPrimitives.h`, `services/TabStripService.cpp` and the
-compare and merge render units.
+`CheckInlineSpacingRatchetsDown` counts an `8`, `12`, `14`, `16` or `18` float
+literal used as the operand of `+`, `-` or `*` in `src/workspace` and holds the
+count at its cap, 103 (`kMaxInlineOffGridSpacings`); the rule's violation list names
+every site. The ones that were an on-grid inset counted twice are gone and changed
+no pixel: a text field's text width (`TextFieldTextWidth`, nine fields), and the
+status-bar hover, the editor's inline-control hover and the compare row rect
+(`2.0f * ui::kGapS` / `kGapM`).
 
-Find them with
-`grep -rnE "[-+*] *(8|12|14|16|18)\.0f\b" src/workspace`. Each is a judgment (a gap
-becomes `kGapM` or `kGapL`; a glyph's own extent is not a gap and stays), so they
-were not swept mechanically. The surfaces that `workspace-surfaces-redesign`
-rebuilds (settings, hover cards, tabs, pickers, dialogs) take theirs with them; what
-is left after that change is this entry's work, together with a rule that counts a
-bare off-grid literal in a layout or render unit.
+What is left moves pixels when it moves, and each is a judgment the 4A.4 policy
+states only in general ("each 8 and 12 becomes 6 or 10, each 16 becomes 10 or a
+sum of tokens; a glyph's own extent is not a gap and stays"):
+
+- compare and merge geometry, 25 sites in eight files (`shell/WorkspaceShellCompare.cpp`,
+  `shell/WorkspaceShellMerge.cpp`, `render/WorkspaceShellRenderCompare.cpp`,
+  `render/WorkspaceShellRenderMerge.cpp`, `WorkspaceLayoutMergeAndChrome.cpp`, the
+  two mouse coordinators, `services/EditorBlameOverlayService.cpp`): the pane inset
+  of 8, the 8 under the header row and the 16 that is both insets are one layout
+  written in three places (layout, hit test, paint). They move together, behind
+  named constants in one header, or not at all;
+- the menu bar and its popups, 16 (`shell/WorkspaceShellMenu.cpp`,
+  `render/WorkspaceShellRenderPrimitives.h` `WindowDragRegion`, `MenuPopupPaint.cpp`,
+  `WorkspaceLayout.cpp`): the bar's edge inset of 8 against the content inset of 10;
+- the tab strips, 9 (`services/TabStripService.cpp`): the 8 and 12 before the
+  overflow and new-tab buttons;
+- the settings overlay, 16 (`render/WorkspaceShellRenderSettingsOverlay.cpp`,
+  `render/RenderViewModelBuilder.h`, `RenderViewModelBuilderSettings.cpp`): row text
+  at 12, the footer at 14, the empty label at 18 -- `workspace-surfaces-redesign`
+  rebuilt this surface and kept them;
+- the debug pane's columns, 5; the hover popup's buttons, 4 (`+ 18.0f` is the
+  button's padding around its label); the picker rows, 7 (`OverlayPaint.cpp`,
+  `RenderViewModelBuilder.cpp`); the prompt dialog's 16 inset, 3; and eighteen
+  single ones, some of which are a glyph's extent and only need a name
+  (`DrawCheckGlyph`, the fold hit strip of 18, the drag ghost's offset of 14).
+
+The count comes down by surface: one surface per change, its layout, hit test and
+paint together, checked on screen (`tools/run-checks.sh qa`, and the media
+regenerated where a screenshot shows it), the cap lowered to the new count.
 
 ### TD-2026-12-14-466 — the host server's poll of members under skipped directories is cut at 4,096 paths without a word.
 

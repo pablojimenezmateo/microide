@@ -61,7 +61,12 @@ tokens.
   thickness) stays a named constant in its layout unit and counts against
   `CheckChromeSizeConstantsRatchetDown`. Adding one fails the rule: use a token, an
   expression of tokens, or remove another.
-- Sizes written inline in an expression are not counted yet (TD-2026-12-11-464).
+- A spacing written inline in an expression is a gap token or a sum of them, and an
+  inset on both sides is twice its token (`w - 2.0f * ui::kGapS`). A text field's
+  text is inset `kTextFieldTextInset` and as wide as `TextFieldTextWidth`
+  (`workspace/TextFieldMetrics.h`). The inline `8`, `12`, `14`, `16` and `18` that
+  are left count against `CheckInlineSpacingRatchetsDown` (TD-2026-12-11-464 lists
+  them).
 
 ### Colours and tones
 

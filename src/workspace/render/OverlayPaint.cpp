@@ -1,4 +1,5 @@
 #include "workspace/render/OverlayPaint.h"
+#include "workspace/TextFieldMetrics.h"
 
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
@@ -179,7 +180,7 @@ void PaintFindWidget(SDL_Renderer* renderer, const OverlayFindWidgetViewModel& f
       return;
     }
     const float text_y = field.y + std::floor((field.h - text_renderer.LineHeight()) * 0.5f);
-    DrawSingleLineTextTail(text_renderer, renderer, field.x + 6.0f, text_y, std::max(1.0f, field.w - 12.0f),
+    DrawSingleLineTextTail(text_renderer, renderer, field.x + kTextFieldTextInset, text_y, TextFieldTextWidth(field.w),
                            focused ? theme.text_primary : theme.text_secondary, text);
   };
   const auto glyph_button = [&](const SDL_FRect& rect, ToolbarGlyph glyph, bool enabled, bool hovered) {

@@ -1,5 +1,6 @@
 #include "render/SurfacePrimitives.h"
 #include "workspace/coordinators/EditorPointerHit.h"
+#include "workspace/TextFieldMetrics.h"
 #include "workspace/markdown/MarkdownViewFrame.h"
 #include "workspace/markdown/MarkdownViewService.h"
 #include "workspace/UiMetrics.h"
@@ -821,7 +822,7 @@ void WorkspaceShell::PrepareFrameCompletions(FramePrepPass& pass) {
     if (find_vm.search_focused) {
       terminal_find_service_.SetDisplayText(
           ComputeSingleLineViewMetrics(terminal_find_service_.query(), "",
-                                       std::max(1.0f, find_vm.fw.search_field.w - 12.0f))
+                                       TextFieldTextWidth(find_vm.fw.search_field.w))
               .displayed_text);
       find_vm.search_display_text = terminal_find_service_.display_text();
     }
@@ -2880,7 +2881,7 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
         rect = HoveredInteractiveRect(layout, last_mouse_x_, last_mouse_y_);
       }
       if (rect.has_value() && PointerOver(*rect)) {
-        hover_rect = MakeRect(rect->x - 6.0f, rect->y - 1.0f, rect->w + 12.0f, rect->h + 2.0f);
+        hover_rect = MakeRect(rect->x - ui::kGapM, rect->y - 1.0f, rect->w + 2.0f * ui::kGapM, rect->h + 2.0f);
       }
     }
     std::optional<SDL_FRect> tooltip_rect;
