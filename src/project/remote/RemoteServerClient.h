@@ -73,7 +73,7 @@ class RemoteServerClient {
 
   Spawned Spawn(const std::vector<std::string>& argv, const std::filesystem::path& host_cwd,
                 const std::vector<std::pair<std::string, std::optional<std::string>>>& env,
-                bool keep_on_detach, ProcessEvents events);
+                bool keep_on_detach, ProcessEvents events, std::chrono::milliseconds timeout = std::chrono::seconds(30));
   void RegisterProcess(std::uint64_t handle, ProcessEvents events);
   bool AttachProcess(std::uint64_t handle, std::uint64_t stdout_offset,
                      std::uint64_t stderr_offset, std::string* error);
@@ -138,7 +138,8 @@ class RemoteServerClient {
   std::optional<util::JsonValue> Call(std::string_view method, const util::JsonValue& params,
                                       std::string* error,
                                       std::chrono::milliseconds timeout = std::chrono::seconds(30),
-                                      std::int64_t* error_code = nullptr);
+                                      std::int64_t* error_code = nullptr,
+                                      std::function<void(const util::JsonValue&)> answered_late = {});
 
  private:
   RemoteServerClient() = default;
@@ -151,6 +152,7 @@ class RemoteServerClient {
 
   void InstallRouting();
   void EndSpawn();
+  void EndUnclaimedProcess(std::int64_t handle);
   void EndTerminalRequest();
   bool Handshake(const HelloRequest& hello, std::string* error);
   void Deliver(std::uint64_t handle, FrameType type, std::string bytes);
