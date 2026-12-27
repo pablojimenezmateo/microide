@@ -1,6 +1,5 @@
 package dev.pjimenez.microide.ui
 
-import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,17 +62,5 @@ fun NewTerminalScreen(bridge: Bridge, links: HostLinks, id: String, onStart: (fo
                 }
             }
         }
-    }
-}
-
-@Composable
-fun EndQuestion(name: String, refused: Boolean, onEnd: () -> Unit, onKeep: () -> Unit) {
-    Line(endQuestion(name))
-    if (refused) {
-        Line(CANNOT_END, Tone.Error)
-    }
-    Row {
-        TextAction("End") { onEnd() }
-        TextAction("Keep") { onKeep() }
     }
 }

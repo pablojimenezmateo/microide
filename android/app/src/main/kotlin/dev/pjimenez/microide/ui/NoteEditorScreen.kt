@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +24,7 @@ import dev.pjimenez.microide.ui.theme.Line
 import dev.pjimenez.microide.ui.theme.LocalPalette
 import dev.pjimenez.microide.ui.theme.TextAction
 import dev.pjimenez.microide.ui.theme.Tone
+import dev.pjimenez.microide.ui.theme.Type
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
@@ -67,7 +67,7 @@ fun NoteEditorScreen(notes: NotesPlace, editor: NoteEditor) {
             BasicTextField(
                 state = editor.content,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = GapL, vertical = GapM),
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.textPrimary),
+                textStyle = Type.Body.copy(color = palette.textPrimary),
                 cursorBrush = SolidColor(palette.accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )

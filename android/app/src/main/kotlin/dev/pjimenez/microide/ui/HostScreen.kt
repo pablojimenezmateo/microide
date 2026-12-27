@@ -1,7 +1,6 @@
 package dev.pjimenez.microide.ui
 
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +28,7 @@ import dev.pjimenez.microide.ui.theme.PrimaryAction
 import dev.pjimenez.microide.ui.theme.SectionTitle
 import dev.pjimenez.microide.ui.theme.TextAction
 import dev.pjimenez.microide.ui.theme.Tone
+import dev.pjimenez.microide.ui.theme.Type
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -78,7 +78,7 @@ fun HostScreen(
             Line("This host is gone.", Tone.Muted)
             return@Page
         }
-        Text(host.title(), color = LocalPalette.current.textPrimary, style = MaterialTheme.typography.titleLarge)
+        Text(host.title(), color = LocalPalette.current.textPrimary, style = Type.Heading2)
         Line(host.route(), Tone.Muted)
         HostConnection(bridge, keys, links, id, unlock)
         HostTerminalList(links, id, onTerminal, onNewTerminal)

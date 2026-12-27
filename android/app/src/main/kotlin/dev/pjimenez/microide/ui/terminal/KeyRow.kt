@@ -36,9 +36,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import dev.pjimenez.microide.bridge.TerminalNative
 import dev.pjimenez.microide.ui.theme.GapM
+import dev.pjimenez.microide.ui.theme.GlyphSize
+import dev.pjimenez.microide.ui.theme.GlyphStroke
 import dev.pjimenez.microide.ui.theme.LocalPalette
 import dev.pjimenez.microide.ui.theme.TouchHeight
 import kotlinx.coroutines.coroutineScope
@@ -222,12 +223,12 @@ private fun IconKey(
 ) {
     val palette = LocalPalette.current
     KeyBox(description, Color.Transparent, onTap, onRepeat) {
-        Canvas(Modifier.size(width = 22.dp, height = 16.dp)) { draw(palette.accent) }
+        Canvas(Modifier.size(GlyphSize)) { draw(palette.accent) }
     }
 }
 
 private fun DrawScope.drawArrow(color: Color, degrees: Float) {
-    val stroke = 1.5.dp.toPx()
+    val stroke = GlyphStroke.toPx()
     rotate(degrees) {
         val tipX = center.x + size.height * 0.25f
         val backX = center.x - size.height * 0.15f
@@ -237,7 +238,7 @@ private fun DrawScope.drawArrow(color: Color, degrees: Float) {
 }
 
 private fun DrawScope.drawKeyboard(color: Color, shown: Boolean) {
-    val stroke = 1.5.dp.toPx()
+    val stroke = GlyphStroke.toPx()
     val body = Size(size.width, size.height * 0.62f)
     drawRect(color, topLeft = Offset.Zero, size = body, style = Stroke(stroke))
     val dot = stroke

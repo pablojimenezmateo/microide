@@ -259,7 +259,7 @@ list. With the setting off no link and no service exist.
 - **Sync.** `MirrorSyncEngine` with the notes policy, over a background-scope link
   to the hub host. Same outcomes as a PC: union on first link, silent merges,
   conflict copies named with the device's name, edit beats delete, the mass
-  delete hold (shown in the app with Keep Them and Delete Them).
+  delete hold (shown in the app as a question with Delete them and Keep).
 - **The seams a phone answers differently.** The trash is an in-app folder with
   the original path and date, shown as Recently deleted and emptied after 30
   days, when the notes open. A restored note brings back the deleted attachments
@@ -742,21 +742,16 @@ use-after-free the jump's timing decides). The app runs the hop itself instead:
 
 ## The look
 
-The app reads as microide, not as stock Material. Its colours are the desktop's
-theme roles: a Gradle task reads `assets/themes/dark-soft.theme` (the desktop's
-default) and `light.theme` and generates the app's two palettes and the window
-background resource, so a theme edit on the desktop reaches the app at its next
-build and the colours exist in one place. The app follows the system's dark or
-light setting. `ui/theme/` maps the roles onto Material's scheme for the few stock
-pieces left (text selection, the keyboard's cursor) and draws the controls the way
-the desktop does: one filled primary action per surface (`DrawPrimaryAction`'s
-accent fill, its pressed fill the desktop's hover blend), plain text actions in the
-accent, a toggle as a neutral fill under primary ink, the pick-one control with the
-accent bar under the chosen segment, a field as a `border` hairline that turns
-`accent` with focus, square corners. A destructive action is a plain action whose
-label ends in "…" and asks first. Touch targets are 48 dp; the desktop's sizes are
-for a pointer. A unit test fails any screen that names a colour or a stock Material
-control.
+The app reads as microide, not as stock Material, and follows the desktop's design
+system with sizes for a finger. `guidelines/android-ui.md` is its catalogue: the
+colour roles and how a Gradle task generates them from the desktop's themes
+(`assets/themes/dark-soft.theme`, the desktop's default, and `light.theme`), the
+tones, the five type roles, the size tokens, every control of `ui/theme/` with its
+states, the rules (one filled primary action per surface, plain text actions, a
+toggle as a neutral fill, the accent bar for the chosen one only, square corners, a
+destructive action that ends in "…" and asks first, drawn marks, 48 dp touch
+targets) and the unit tests that hold them. The app follows the system's dark or
+light setting.
 
 The chrome font is the desktop's one font, JetBrains Mono Regular from
 `assets/fonts`, packaged as an asset with its SIL OFL 1.1 text (`OFL.txt`, which
