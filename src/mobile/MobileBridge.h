@@ -37,6 +37,7 @@ MI_EXPORT char* mi_keys_create(MiText keys_dir, MiText kind, MiText keystore_key
                                void* wrap_context);
 MI_EXPORT char* mi_keys_rewrap(MiText keys_dir, MiText kind, MiTransform unwrap, void* unwrap_context,
                                MiText new_keystore_key, MiTransform wrap, void* wrap_context);
+MI_EXPORT char* mi_keys_forget(MiText keys_dir, MiText kind);
 MI_EXPORT char* mi_keys_list(MiText keys_dir);
 MI_EXPORT char* mi_authorized_keys(MiText keys_dir, MiText device_name);
 MI_EXPORT char* mi_jump_authorized_keys(MiText hosts_path, MiText keys_dir, MiText host_id,

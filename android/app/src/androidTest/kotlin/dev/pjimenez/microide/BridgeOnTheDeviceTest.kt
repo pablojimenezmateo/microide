@@ -74,6 +74,13 @@ class BridgeOnTheDeviceTest {
     }
 
     @Test
+    fun aForgottenKeyIsNotMade() {
+        makeBackgroundKey()
+        bridge.forgetSavedKey(KeyKind.Background)
+        assertEquals(null, bridge.savedKeys()[KeyKind.Background])
+    }
+
+    @Test
     fun aNameWithAnEmojiComesBackAsItWasTyped() {
         val name = "desk 🌱 Büro 日本"
         bridge.putHost(Host(name = name, target = Endpoint("127.0.0.1", 9, "nobody")))

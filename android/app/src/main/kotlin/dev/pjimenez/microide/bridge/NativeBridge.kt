@@ -27,6 +27,8 @@ object NativeBridge {
         newKey: SecretKey,
     ): String
 
+    @JvmStatic external fun keysForget(keysDir: String, kind: String): String
+
     @JvmStatic external fun keysList(keysDir: String): String
 
     @JvmStatic external fun authorizedKeys(keysDir: String, deviceName: String): String

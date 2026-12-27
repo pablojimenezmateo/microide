@@ -27,6 +27,11 @@ class KeyRing(private val bridge: Bridge) {
     fun prepare(kind: KeyKind, windowSeconds: Int = KeystoreKeys.DEFAULT_WINDOW_SECONDS): NamedKey =
         KeystoreKeys.nameFor(kind, windowSeconds).let { KeystoreKeys.usable(it) ?: KeystoreKeys.create(it) }
 
+    fun startOver(kind: KeyKind): NamedKey {
+        bridge.forgetSavedKey(kind)
+        return prepare(kind)
+    }
+
     fun create(kind: KeyKind, keystore: NamedKey) {
         try {
             bridge.createKey(kind, keystore)

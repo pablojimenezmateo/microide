@@ -65,7 +65,7 @@ fun KeysScreen(keys: KeyRing, unlock: suspend () -> Boolean) {
                 scope.launch {
                     problem = attempt({ it }) {
                         for (kind in offScreen { keys.missing() }) {
-                            val keystore = offScreen { keys.prepare(kind) }
+                            val keystore = offScreen { keys.startOver(kind) }
                             if (KeystoreKeys.needsUnlock(keystore) && !unlock()) {
                                 return@attempt "The terminal key is made once you unlock the phone."
                             }

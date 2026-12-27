@@ -67,6 +67,10 @@ class Bridge(private val filesDir: File, noBackupDir: File) {
         answer(NativeBridge.keysCreate(keysDir, kind.wire, keystore.name, keystore.key))
     }
 
+    fun forgetSavedKey(kind: KeyKind) {
+        answer(NativeBridge.keysForget(keysDir, kind.wire))
+    }
+
     fun rewrapKey(kind: KeyKind, old: NamedKey, new: NamedKey) {
         answer(NativeBridge.keysRewrap(keysDir, kind.wire, old.key, new.name, new.key))
     }

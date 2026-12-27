@@ -460,6 +460,24 @@ void TestANewUnlockWindowRewrapsTheSameKey() {
   Expect(fixture.Check(id)["ready"].AsBool(), "and it still reaches the server");
 }
 
+void TestAForgottenKeyIsNotMadeUntilItIsMadeAgain() {
+  Fixture fixture;
+  const std::string keys = fixture.keys();
+  const std::string before = Call(mi_keys_list(keys.c_str()))["terminal"]["public_key"].AsString();
+  const JsonValue forgotten = Call(mi_keys_forget(keys.c_str(), "terminal"));
+  Expect(forgotten["ok"].AsBool(), "the key is forgotten: " + forgotten["error"].AsString());
+  const JsonValue listed = Call(mi_keys_list(keys.c_str()));
+  Expect(listed["terminal"].IsNull() && !listed["background"].IsNull(), "it alone counts as not made");
+  Expect(!Call(mi_authorized_keys(keys.c_str(), "test phone"))["ok"].AsBool(),
+         "and no host is told to let its public half in");
+  Expect(Call(mi_keys_forget(keys.c_str(), "terminal"))["ok"].AsBool(), "a key that is not there is forgotten already");
+  Expect(!Call(mi_keys_forget(keys.c_str(), "../terminal"))["ok"].AsBool(), "only the two kinds are keys");
+  Expect(Call(mi_keys_create(keys.c_str(), "terminal", "microide.terminal", XorTransform, &fixture.wrapper()))["ok"].AsBool(),
+         "it is made again");
+  const std::string after = Call(mi_keys_list(keys.c_str()))["terminal"]["public_key"].AsString();
+  Expect(!after.empty() && after != before, "as a new key");
+}
+
 void TestAKeyTheHostDoesNotKnowIsRefused() {
   Fixture fixture;
   const std::string id = fixture.AddHost(false);
@@ -1587,6 +1605,7 @@ void RegisterMobileSshTests(std::vector<TestCase>& tests) {
           TestDestroyingAStreamWhoseHostDoesNotReadReturns);
   AddTest(tests, "MobileSsh/TheBackgroundKeyRunsOnlyTheForcedCommand", TestTheBackgroundKeyRunsOnlyTheForcedCommand);
   AddTest(tests, "MobileSsh/AKeyCheckReportsTheScopeTheHostEnforces", TestAKeyCheckReportsTheScopeTheHostEnforces);
+  AddTest(tests, "MobileSsh/AForgottenKeyIsNotMadeUntilItIsMadeAgain", TestAForgottenKeyIsNotMadeUntilItIsMadeAgain);
   AddTest(tests, "MobileSsh/ANewUnlockWindowRewrapsTheSameKey", TestANewUnlockWindowRewrapsTheSameKey);
   AddTest(tests, "MobileSsh/AKeyTheHostDoesNotKnowIsRefused", TestAKeyTheHostDoesNotKnowIsRefused);
   AddTest(tests, "MobileSsh/AHostWithNoServerIsReportedAsSuch", TestAHostWithNoServerIsReportedAsSuch);
