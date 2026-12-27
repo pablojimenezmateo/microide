@@ -155,7 +155,7 @@ void AddReplacedWords(std::span<const std::string_view> left_lines,
                       const DiffToken& rhs, HunkRefinement& out, RefineScratch& scratch) {
   SplitWords(lhs.text, scratch.words_lhs);
   SplitWords(rhs.text, scratch.words_rhs);
-  const std::vector<DiffOp> ops = BuildLineDiffOps(scratch.words_lhs, scratch.words_rhs);
+  const DiffOps ops = BuildLineDiffOps(scratch.words_lhs, scratch.words_rhs);
   for (const DiffOp& op : ops) {
     if (op.kind == DiffOpKind::Delete) {
       AddRange(left_lines, lhs.line, op.text.data(), op.text.data() + op.text.size(),

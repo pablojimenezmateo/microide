@@ -2,6 +2,7 @@
 
 #include "editor/DocumentSnapshot.h"
 #include "editor/LineBlob.h"
+#include "util/LargeBlockPool.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -118,7 +119,7 @@ class PieceTree {
     std::shared_ptr<char[]> bytes;
     std::uint32_t size = 0;
     std::uint32_t capacity = 0;
-    std::vector<std::uint32_t> newlines;
+    util::LargeVector<std::uint32_t> newlines;
   };
 
   struct TailWritable {
@@ -145,7 +146,7 @@ class PieceTree {
     const AddChunk& chunk = add_chunks_[buffer - 1];
     return std::string_view(chunk.bytes.get(), chunk.size);
   }
-  const std::vector<std::uint32_t>& NewlinesOf(BufferId buffer) const {
+  const util::LargeVector<std::uint32_t>& NewlinesOf(BufferId buffer) const {
     return buffer == kOriginal ? original_newlines_ : add_chunks_[buffer - 1].newlines;
   }
   std::uint32_t CountNewlines(BufferId buffer, std::uint32_t from, std::uint32_t to) const;
@@ -212,12 +213,12 @@ class PieceTree {
   }
 
   std::shared_ptr<const std::string> original_;
-  std::vector<std::uint32_t> original_newlines_;
+  util::LargeVector<std::uint32_t> original_newlines_;
   std::vector<AddChunk> add_chunks_;
   std::size_t add_total_bytes_ = 0;
   TailWritable tail_writable_;
 
-  std::vector<Node> nodes_;
+  util::LargeVector<Node> nodes_;
   std::vector<NodeId> free_list_;
   NodeId root_ = kNull;
   std::size_t line_count_ = 0;

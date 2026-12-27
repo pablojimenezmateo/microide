@@ -101,34 +101,74 @@ self-time table would have been wasted work.
 
 ## Memory The Allocator Keeps
 
-glibc's malloc does not return a freed chunk below the top of its heap, and its mmap
-threshold rises to 32 MB with the first big buffers freed, so after work on a huge
-file the buffers of later ones live in the heap and stay resident when they are
-freed. Closing content hands it back: `TabCoordinator` reports the bytes of a
-closed tab, `util::FreedHeapTally` adds them up, and at 4 MB the shell posts one
-`util::ReleaseFreedHeap()` (`malloc_trim`) to a background executor
-(`services/ClosedTabHeapRelease.h`); closing a project counts its open tabs the
-same way. Nothing runs while nothing closes.
+glibc's malloc does not return a freed chunk below the top of its heap, its mmap
+threshold rises to 32 MB with the first big buffers freed, and a worker thread's
+arena keeps its 64 MB heaps. After work on a huge file the tables of later ones
+therefore live in the heaps and stay resident when they are freed: after one 50 MB
+diff the compare-build thread's arena held 65.6 MB with 27 KB in use.
 
-Measured 2026-12-27 on three rounds of opening and closing diffs of 50, 16, 8, 4
-and 2 MB files (five typed characters and five undos in each), resident set after
-each round's close, page faults per round:
+The containers that hold megabytes per document do not allocate there. A
+`util::LargeVector` (`util/LargeBlockPool.h`) takes every buffer of 256 KB or more
+from `util::LargeBlockPool`: a mapping of its own, in size classes of an eighth per
+doubling. A released block of up to 32 MB is kept and serves the next request of
+its class, so work in progress maps nothing new and faults no page twice; a larger
+block is unmapped at once, as malloc's own mappings are. The diff's ops and rows,
+the line tables of the compare build, `FlatDedupSet`, the compare tab's line-row
+tables, `SurfaceTokenWindow` and the piece tree's nodes and newline tables are
+`LargeVector`s. Under a sanitizer the pool serves nothing and they are plain
+vectors.
+
+Closing content hands the kept blocks back: `TabCoordinator` reports the bytes of
+a closed tab, `util::FreedHeapTally` adds them up, and at 4 MB the shell posts one
+`LargeBlockPool::ReleaseKeptBlocks()` to a background executor
+(`services/ClosedTabHeapRelease.h`); closing a project counts its open tabs the
+same way. The release takes the list under the pool's mutex and unmaps outside it
+(`madvise(MADV_DONTNEED)` first, so the pages go under the shared mapping lock and
+the `munmap` that follows has nothing to zap). No allocator lock is held over any
+of it. Nothing runs while nothing closes.
+
+It replaced a `malloc_trim` on that executor, which holds each arena's lock for
+its whole walk: a shell-thread allocation or free that needs the arena waits.
+Measured 2026-12-27, 20 closes of a 50 MB diff per arm, each followed by typing
+into the next tab, an `LD_PRELOAD` shim timing every allocator call of the shell
+thread (ms, median / worst; the machine was loaded, so judge the difference):
+
+| | pool release | `malloc_trim` | no release |
+| --- | --- | --- | --- |
+| release work on the worker | 20.2 / 37.5 | 8.2 / 18.6 | - |
+| longest shell-thread allocator call overlapping it | 0 / 2.1 | 5.2 / 8.8 | - |
+| longest shell-thread allocator call in the close | 7.4 / 10.7 | 9.6 / 17.0 | 8.7 / 10.9 |
+| shell-thread allocator calls over 0.2 ms in the close, summed | 15.1 / 26.0 | 54.3 / 93.2 | 46.1 / 61.1 |
+| resident after the close (MB) | 171 / 175 | 168 / 198 | 235 / 293 |
+
+The trim's wait grows with the heap it walks (539 MB took about 50 ms of kernel
+time in one call from gdb), so it could pass a frame; the pool's release cannot
+make the shell thread wait on a lock. The shell thread's own frees in the close
+are cheaper too: a pooled block goes onto a list where a heap chunk of that size
+was unmapped in place.
+
+Three rounds of opening and closing diffs of 50, 16, 8, 4 and 2 MB files (five
+typed characters and five undos in each), resident set after each round's close
+(168 MB at start), page faults per round:
 
 | | resident after close | minor faults per round |
 | --- | --- | --- |
-| before | 704 / 723 / 723 MB | 910k / 707k / 702k |
-| the release after a close | 176 / 195 / 203 MB | 915k / 836k / 833k |
+| no release | 704 / 723 / 723 MB | 910k / 707k / 702k |
+| the pool and its release | 273 / 309 / 311 MB | 871k / 801k / 793k |
+| `malloc_trim` after a close instead | 176 / 195 / 203 MB | 915k / 836k / 833k |
 | fixed `M_MMAP_THRESHOLD` of 1 MB instead | 192 / 192 / 192 MB | 1735k / 1686k / 1613k |
 | fixed `M_MMAP_THRESHOLD` of 4 MB instead | 289 / 331 / 364 MB | 1634k / 1338k / 1290k |
 
-The fixed threshold was rejected: every buffer above it is a fresh mapping, a
-million more page faults per round while the files are open and worked on, where
-the release costs the faults of the pages that are used again. The release holds
-each arena's lock while it walks it: 539 MB went back in about 50 ms of kernel time
-(one `malloc_trim` called from gdb, 91 ms on the wall on a loaded machine), during
-which a main-thread allocation that needs the arena waits. That is once per close
-of megabytes of content. The `status` query's `heap.free` does not fall with it
-(a released chunk is still a free chunk); the resident set is the figure.
+The fixed thresholds were rejected: every buffer above one is a fresh mapping, up
+to a million more page faults per round while the files are open and worked on.
+What the pool leaves against the trim is in the main arena: the text buffers of
+the 2 to 16 MB files (`std::string`s under the risen mmap threshold: the document
+serialized for each rebuild, the file as read, its line endings made canonical),
+350 MB of them allocated per round; TD-2026-12-27-483. The `status` query's
+`heap.free` shows what the main arena holds.
+
+The perf harness counts `operator new` calls; a pooled buffer is not one, so a
+scenario's allocation count no longer includes its buffers of 256 KB and more.
 
 ## Reading A Measurement
 

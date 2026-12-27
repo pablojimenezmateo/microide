@@ -156,8 +156,8 @@ struct CompareTabState {
   DiffWrapLayout wrap_layout;
   SurfaceTokenWindow left_token_window;
   SurfaceTokenWindow right_token_window;
-  std::vector<std::uint32_t> left_line_rows;
-  std::vector<std::uint32_t> right_line_rows;
+  util::LargeVector<std::uint32_t> left_line_rows;
+  util::LargeVector<std::uint32_t> right_line_rows;
   bool token_windows_stale = true;
   std::optional<editor::BracketMatchMemo> bracket_match;
 

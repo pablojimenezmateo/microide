@@ -4,6 +4,7 @@
 
 #include "project/ProjectBackgroundExecutor.h"
 #include "util/HeapUsage.h"
+#include "util/LargeBlockPool.h"
 #include "workspace/state/WorkspaceProjectState.h"
 #include "workspace/state/WorkspaceTabState.h"
 
@@ -35,7 +36,7 @@ inline std::uint64_t OpenTabContentBytes(const ProjectWorkspaceState& state) {
 inline void ReleaseHeapAfterClosedContent(util::FreedHeapTally& tally, project::ProjectBackgroundExecutor& executor,
                                           std::uint64_t closed_bytes) {
   if (tally.NoteFreed(closed_bytes)) {
-    executor.Post([]() { util::ReleaseFreedHeap(); });
+    executor.Post([]() { (void)util::LargeBlockPool::Process().ReleaseKeptBlocks(); });
   }
 }
 

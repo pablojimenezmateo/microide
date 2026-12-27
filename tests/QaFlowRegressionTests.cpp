@@ -12604,8 +12604,8 @@ void SettleCompare(FlowFixture& fixture) {
 std::size_t ExpectCompareTokensOfAFreshWalk(FlowFixture& fixture, const std::string& what,
                                             bool caret_row_on_screen = true, std::size_t at_least = 20) {
   workspace::CompareTabState& tab = TestAccess::ActiveCompare(fixture.shell);
-  const std::vector<compare::CompareRow>& rows = tab.model.rows;
-  const auto walk = [&](const std::vector<std::uint32_t>& line_rows, bool left, editor::SyntaxState state) {
+  const util::LargeVector<compare::CompareRow>& rows = tab.model.rows;
+  const auto walk = [&](std::span<const std::uint32_t> line_rows, bool left, editor::SyntaxState state) {
     std::vector<std::vector<editor::SyntaxTokenKind>> tokens(line_rows.size());
     for (std::size_t line = 0; line < line_rows.size(); ++line) {
       const compare::CompareRow& row = rows[line_rows[line]];

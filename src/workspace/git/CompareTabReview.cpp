@@ -660,8 +660,8 @@ std::size_t CompareTabModelRowForRightLine(const CompareTabState& compare_tab,
   }
 
   const int target_line = static_cast<int>(right_line_index + 1);
-  const std::vector<compare::CompareRow>& rows = compare_tab.model.rows;
-  const std::vector<std::uint32_t>& line_rows = compare_tab.right_line_rows;
+  const util::LargeVector<compare::CompareRow>& rows = compare_tab.model.rows;
+  const util::LargeVector<std::uint32_t>& line_rows = compare_tab.right_line_rows;
   const bool index_describes_rows =
       !line_rows.empty() && line_rows.back() < rows.size() &&
       rows[line_rows.back()].right_line == static_cast<int>(line_rows.size());
