@@ -1269,13 +1269,11 @@ void TestGitBulkBlobLookupMatchesSingleReads() {
   cache.Prefetch(repo_path, platform::LocalProcessLauncher(), revisions, absolute);
   for (const std::string& revision : revisions) {
     for (const std::filesystem::path& path : absolute) {
-      const auto prefetched = ReadGitFileAtCommit(repo_path, platform::LocalProcessLauncher(), path,
-                                                  revision, &cache);
-      const auto direct = ReadGitFileAtCommit(repo_path, platform::LocalProcessLauncher(), path,
-                                              revision, nullptr);
-      Expect(prefetched.has_value() == direct.has_value(),
+      const auto* const prefetched = cache.Find(repo_path, revision, path);
+      const auto direct = ReadGitFileAtCommit(repo_path, platform::LocalProcessLauncher(), path, revision);
+      Expect((prefetched != nullptr) == direct.has_value(),
              "the prefetched read must agree with the direct read on reachability");
-      Expect(!prefetched.has_value() ||
+      Expect(prefetched == nullptr ||
                  (prefetched->exists == direct->exists &&
                   prefetched->content == direct->content &&
                   prefetched->truncated == direct->truncated),
@@ -1283,15 +1281,16 @@ void TestGitBulkBlobLookupMatchesSingleReads() {
     }
   }
 
-  GitRevisionBlobCache unrelated;
-  unrelated.Prefetch(repo_path, platform::LocalProcessLauncher(), {"HEAD"}, {repo_path / "b.txt"});
-  const auto miss = ReadGitFileAtCommit(repo_path, platform::LocalProcessLauncher(),
-                                        repo_path / "a.txt", "HEAD~1", &unrelated);
-  const auto miss_direct = ReadGitFileAtCommit(repo_path, platform::LocalProcessLauncher(),
-                                               repo_path / "a.txt", "HEAD~1", nullptr);
-  Expect(miss.has_value() && miss_direct.has_value() && miss->content == miss_direct->content,
-         "a cache miss falls back to the single read");
+  const std::filesystem::path two_lines = repo_path / "two\nlines.txt";
+  WriteFile(two_lines, "a name the batch cannot ask for\n");
+  CommitAll(repo_path, "third", "third");
+  GitRevisionBlobCache named_over_two_lines;
+  named_over_two_lines.Prefetch(repo_path, platform::LocalProcessLauncher(), {"HEAD"}, {two_lines});
+  const auto* const held = named_over_two_lines.Find(repo_path, "HEAD", two_lines);
+  Expect(held != nullptr && held->content == "a name the batch cannot ask for\n",
+         "what the batch cannot answer is read one by one, before anyone asks the cache");
 
+  Expect(cache.Find(repo_path, "HEAD~2", repo_path / "a.txt") == nullptr, "what was not asked for is a miss");
   Expect(cache.Find(repo_path / "elsewhere", "HEAD", repo_path / "a.txt") == nullptr,
          "a cache built for another root reads as a miss");
 }

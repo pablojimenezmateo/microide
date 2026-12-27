@@ -305,7 +305,7 @@ bool DiffTabCoordinator::ReloadActiveMerge() {
   }
   MergeTabState& merge = *held;
   if (merge.follows_index) {
-    return OpenGitConflictMerge(std::filesystem::path(merge.output_path), nullptr, MergeEdits::Discard);
+    return RequestGitConflictMerge(std::filesystem::path(merge.output_path), MergeEdits::Discard);
   }
   auto rebuilt = operations_.build_merge_tab_entry(merge.base_path, merge.incoming_path, merge.current_path,
                                                    merge.output_path);
@@ -687,35 +687,41 @@ bool DiffTabCoordinator::OpenBranchHeadComparison(
   return AddCompareTab(std::move(*compare_tab), opening);
 }
 
-bool DiffTabCoordinator::OpenGitConflictMerge(const std::filesystem::path& path,
-                                              const project::GitRevisionBlobCache* prefetched, MergeEdits edits) {
-  const std::filesystem::path normalized_path = util::NormalizedPath(path);
-  if (const auto existing_index = FindOpenMergeTabIndex(normalized_path);
-      edits == MergeEdits::Keep && existing_index.has_value() &&
-      state_.focused_group().open_tabs[*existing_index].merge.has_value() &&
-      state_.focused_group().open_tabs[*existing_index].merge->result_viewport.dirty()) {
-    operations_.sync_active_editor_tab();
-    ActivateMergeTab(*existing_index);
-    return true;
-  }
-
-  if (prefetched == nullptr && operations_.begin_git_conflict_prefetch) {
-    operations_.begin_git_conflict_prefetch(normalized_path, edits == MergeEdits::Discard);
-    return true;
-  }
-
-  const auto base_content =
-      project::ReadGitFileAtCommit(state_.root, state_.launcher(), normalized_path, ":1", prefetched);
-  const auto current_content =
-      project::ReadGitFileAtCommit(state_.root, state_.launcher(), normalized_path, ":2", prefetched);
-  const auto incoming_content =
-      project::ReadGitFileAtCommit(state_.root, state_.launcher(), normalized_path, ":3", prefetched);
-  if (!current_content.has_value() || !incoming_content.has_value() ||
-      current_content->truncated || incoming_content->truncated ||
-      (base_content.has_value() && base_content->truncated)) {
+bool DiffTabCoordinator::ShowMergeWithUnsavedEdits(const std::filesystem::path& path) {
+  const auto existing_index = FindOpenMergeTabIndex(path);
+  if (!existing_index.has_value() ||
+      !state_.focused_group().open_tabs[*existing_index].merge->result_viewport.dirty()) {
     return false;
   }
-  const compare::MergeSidesPresent sides_present{.base = base_content.has_value() && base_content->exists,
+  operations_.sync_active_editor_tab();
+  ActivateMergeTab(*existing_index);
+  return true;
+}
+
+  operations_.begin_git_conflict_prefetch(normalized_path, edits == MergeEdits::Discard);
+  return true;
+}
+bool DiffTabCoordinator::RequestGitConflictMerge(const std::filesystem::path& path, MergeEdits edits) {
+  const std::filesystem::path normalized_path = util::NormalizedPath(path);
+  if (edits == MergeEdits::Keep && ShowMergeWithUnsavedEdits(normalized_path)) {
+    return true;
+  }
+
+bool DiffTabCoordinator::OpenGitConflictMerge(const std::filesystem::path& path,
+                                              const project::GitRevisionBlobCache& stages, MergeEdits edits) {
+  const std::filesystem::path normalized_path = util::NormalizedPath(path);
+  if (edits == MergeEdits::Keep && ShowMergeWithUnsavedEdits(normalized_path)) {
+    return true;
+  }
+
+  const project::GitFileContentAtCommit* const base_content = stages.Find(state_.root, ":1", normalized_path);
+  const project::GitFileContentAtCommit* const current_content = stages.Find(state_.root, ":2", normalized_path);
+  const project::GitFileContentAtCommit* const incoming_content = stages.Find(state_.root, ":3", normalized_path);
+  if (current_content == nullptr || incoming_content == nullptr || current_content->truncated ||
+      incoming_content->truncated || (base_content != nullptr && base_content->truncated)) {
+    return false;
+  }
+  const compare::MergeSidesPresent sides_present{.base = base_content != nullptr && base_content->exists,
                                                  .incoming = incoming_content->exists,
                                                  .current = current_content->exists};
   if (!sides_present.base && !sides_present.incoming && !sides_present.current) {

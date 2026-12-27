@@ -101,8 +101,8 @@ class DiffTabCoordinator {
     Keep,
     Discard,
   };
-  bool OpenGitConflictMerge(const std::filesystem::path& path,
-                            const project::GitRevisionBlobCache* prefetched = nullptr,
+  bool RequestGitConflictMerge(const std::filesystem::path& path, MergeEdits edits = MergeEdits::Keep);
+  bool OpenGitConflictMerge(const std::filesystem::path& path, const project::GitRevisionBlobCache& stages,
                             MergeEdits edits = MergeEdits::Keep);
   bool ReloadActiveMerge();
   void KeepActiveMergeEdits();
@@ -118,6 +118,7 @@ class DiffTabCoordinator {
                            CompareTabLoadResult& result);
 
  private:
+  bool ShowMergeWithUnsavedEdits(const std::filesystem::path& path);
   bool AddCompareTab(TabEntry tab, TabOpening opening = TabOpening::Foreground);
   void ActivateCompareTab(std::size_t index, bool dismiss_overlay);
   void ActivateMergeTab(std::size_t index);

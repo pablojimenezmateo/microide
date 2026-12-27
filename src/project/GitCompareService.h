@@ -63,8 +63,7 @@ std::optional<GitFileContentAtCommit> ReadGitFileAtCommit(
     const std::filesystem::path& root,
     const platform::ProcessLauncher& launcher,
     const std::filesystem::path& absolute_path,
-    const std::string& hash,
-    const GitRevisionBlobCache* prefetched = nullptr);
+    const std::string& hash);
 
 struct GitBranchReference {
   std::string ref;

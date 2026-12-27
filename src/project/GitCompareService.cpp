@@ -186,6 +186,11 @@ std::string BlobCacheKey(const std::string& revision, const std::filesystem::pat
   return key;
 }
 
+void CountDiffLoad(const std::string& content) {
+  util::AddPerformanceCounter(util::PerfCounterId::GitDiffLoads);
+  util::AddPerformanceCounter(util::PerfCounterId::GitDiffBytesRead, content.size());
+}
+
 }
 
 void GitRevisionBlobCache::Prefetch(const std::filesystem::path& root,
@@ -230,9 +235,13 @@ void GitRevisionBlobCache::Prefetch(const std::filesystem::path& root,
   for (std::size_t i = 0; i < answers.size(); ++i) {
     std::optional<GitRepository::BlobLookup>& answer = answers[i];
     if (!answer.has_value()) {
-      continue;
+      answer = ReadGitFileAtCommit(root, launcher, *request_paths[i], *request_revisions[i]);
+    } else if (answer->exists) {
+      CountDiffLoad(answer->content);
     }
-    entries_.emplace(BlobCacheKey(*request_revisions[i], *request_paths[i]), std::move(*answer));
+    if (answer.has_value()) {
+      entries_.emplace(BlobCacheKey(*request_revisions[i], *request_paths[i]), std::move(*answer));
+    }
   }
 }
 
@@ -257,21 +266,9 @@ bool IsFullGitObjectId(std::string_view ref) {
 std::optional<GitFileContentAtCommit> ReadGitFileAtCommit(const std::filesystem::path& root,
                                                           const platform::ProcessLauncher& launcher,
                                                           const std::filesystem::path& absolute_path,
-                                                          const std::string& hash,
-                                                          const GitRevisionBlobCache* prefetched) {
+                                                          const std::string& hash) {
   if (root.empty() || absolute_path.empty() || hash.empty()) {
     return std::nullopt;
-  }
-
-  if (prefetched != nullptr) {
-    if (const GitFileContentAtCommit* hit = prefetched->Find(root, hash, absolute_path);
-        hit != nullptr) {
-      if (hit->exists) {
-        util::AddPerformanceCounter(util::PerfCounterId::GitDiffLoads);
-        util::AddPerformanceCounter(util::PerfCounterId::GitDiffBytesRead, hit->content.size());
-      }
-      return *hit;
-    }
   }
 
   const GitRepository repo(root, launcher);
@@ -296,8 +293,7 @@ std::optional<GitFileContentAtCommit> ReadGitFileAtCommit(const std::filesystem:
   if (!blob.has_value()) {
     return std::nullopt;
   }
-  util::AddPerformanceCounter(util::PerfCounterId::GitDiffLoads);
-  util::AddPerformanceCounter(util::PerfCounterId::GitDiffBytesRead, blob->content.size());
+  CountDiffLoad(blob->content);
   return GitFileContentAtCommit{
       .exists = true, .content = std::move(blob->content), .truncated = blob->truncated};
 }
