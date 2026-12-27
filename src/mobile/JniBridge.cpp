@@ -22,6 +22,8 @@ MiNotes* NotesHandle(jlong handle) { return reinterpret_cast<MiNotes*>(static_ca
 
 MiLink* LinkHandle(jlong handle) { return reinterpret_cast<MiLink*>(static_cast<std::intptr_t>(handle)); }
 
+MiNoteText NoteText(const std::string& text) { return MiNoteText{.bytes = text.data(), .size = text.size()}; }
+
 jstring Answer(JNIEnv* env, char* json) {
   if (json == nullptr) {
     return env->NewStringUTF("{\"ok\":false,\"error\":\"out of memory\"}");
@@ -365,14 +367,16 @@ JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesRe
 
 JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesToggleTask(JNIEnv* env, jclass, jlong handle,
                                                                                     jstring path, jint line, jstring shown) {
-  return Answer(env, mi_notes_toggle_task(NotesHandle(handle), Utf8(env, path).c_str(), line,
-                                          Utf8(env, shown).c_str()));
+  const std::string shown_line = Utf8(env, shown);
+  return Answer(env, mi_notes_toggle_task(NotesHandle(handle), Utf8(env, path).c_str(), line, NoteText(shown_line)));
 }
 
 JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesSave(JNIEnv* env, jclass, jlong handle,
                                                                                     jstring path, jstring base, jstring text) {
-  return Answer(env, mi_notes_save(NotesHandle(handle), Utf8(env, path).c_str(), Utf8(env, base).c_str(),
-                                   Utf8(env, text).c_str()));
+  const std::string base_text = Utf8(env, base);
+  const std::string edited_text = Utf8(env, text);
+  return Answer(env, mi_notes_save(NotesHandle(handle), Utf8(env, path).c_str(), NoteText(base_text),
+                                   NoteText(edited_text)));
 }
 
 JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesDeleted(JNIEnv* env, jclass, jlong handle) {
@@ -392,7 +396,8 @@ JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesAt
 
 JNIEXPORT jstring JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesAppend(JNIEnv* env, jclass, jlong handle,
                                                                                     jstring path, jstring text) {
-  return Answer(env, mi_notes_append(NotesHandle(handle), Utf8(env, path).c_str(), Utf8(env, text).c_str()));
+  const std::string added_text = Utf8(env, text);
+  return Answer(env, mi_notes_append(NotesHandle(handle), Utf8(env, path).c_str(), NoteText(added_text)));
 }
 
 }

@@ -388,6 +388,8 @@ void TestAHeldMassDeleteIsUndoneWhenTheUserKeepsTheNotes() {
   Expect(fs::exists(phone.notes() / "note0.md"), "and stay on the phone");
 }
 
+MiNoteText Bytes(std::string_view text) { return MiNoteText{.bytes = text.data(), .size = text.size()}; }
+
 struct Files {
   TemporaryDirectory dir;
   MiNotes* notes = nullptr;
@@ -528,7 +530,7 @@ void TestATaskIsTickedOnlyWhereItStillIs() {
   const std::string head = "[a] first\r\n\r\n> - [ ] quoted [x]\r\n1. [X] done\r\n";
   WriteFile(note, head + "```\n- [ ] code\n```\n");
   const auto toggle = [&](int line, const char* shown) {
-    return Call(mi_notes_toggle_task(files.notes, "n.md", line, shown));
+    return Call(mi_notes_toggle_task(files.notes, "n.md", line, Bytes(shown)));
   };
   ExpectDone(toggle(2, "> - [ ] quoted [x]"), "a quoted task is ticked");
   ExpectDone(toggle(3, "1. [X] done"), "a numbered task is unticked");
@@ -543,7 +545,7 @@ void TestASaveMergesWhatChangedMeanwhile() {
   Files files;
   const fs::path note = files.root / "n.md";
   const auto save = [&](const char* base, const char* text) {
-    return Call(mi_notes_save(files.notes, "n.md", base, text));
+    return Call(mi_notes_save(files.notes, "n.md", Bytes(base), Bytes(text)));
   };
   WriteFile(note, "one\ntwo\nthree\n");
   Expect(save("one\ntwo\nthree\n", "ONE\ntwo\nthree\n")["text"].AsString() == "ONE\ntwo\nthree\n", "a plain save");
@@ -554,7 +556,7 @@ void TestASaveMergesWhatChangedMeanwhile() {
   fs::remove(note);
   ExpectDone(save("ONE!\ntwo\nTHREE\n", "still mine\n"), "a note removed meanwhile is written again");
   Expect(ReadFile(note) == "still mine\n", "with the text being edited");
-  Expect(!Call(mi_notes_save(files.notes, "../x.md", "", "x"))["ok"].AsBool() && !fs::exists(files.dir.path() / "x.md"),
+  Expect(!Call(mi_notes_save(files.notes, "../x.md", Bytes(""), Bytes("x")))["ok"].AsBool() && !fs::exists(files.dir.path() / "x.md"),
          "nothing outside the notes is written");
 }
 
@@ -564,16 +566,33 @@ void TestANoteWithBytesThatAreNotTextIsSavedWhereItWasEdited() {
   WriteFile(note, "caf\xE9\nsecond\n");
   const std::string shown = mobile::ShownText(Call(mi_notes_read(files.notes, "n.md"))["text"].AsString());
   Expect(shown == "caf\xEF\xBF\xBD\nsecond\n", "the byte that is no text is shown as the replacement character");
-  JsonValue saved = Call(mi_notes_save(files.notes, "n.md", shown.c_str(), "caf\xEF\xBF\xBD\nSECOND\n"));
+  JsonValue saved = Call(mi_notes_save(files.notes, "n.md", Bytes(shown), Bytes("caf\xEF\xBF\xBD\nSECOND\n")));
   Expect(saved["copy"].AsString().empty() && ReadFile(note) == "caf\xE9\nSECOND\n",
          "an edit elsewhere keeps the line as it is on disk: " + util::SerializeJson(saved));
   const std::string again = mobile::ShownText(saved["text"].AsString());
-  saved = Call(mi_notes_save(files.notes, "n.md", again.c_str(), "caf\xC3\xA9\nSECOND\n"));
+  saved = Call(mi_notes_save(files.notes, "n.md", Bytes(again), Bytes("caf\xC3\xA9\nSECOND\n")));
   Expect(saved["copy"].AsString().empty() && ReadFile(note) == "caf\xC3\xA9\nSECOND\n",
          "an edit of that line is saved, not kept as a conflict: " + util::SerializeJson(saved));
   WriteFile(note, "- [ ] caf\xE9\n");
-  ExpectDone(Call(mi_notes_toggle_task(files.notes, "n.md", 0, "- [ ] caf\xEF\xBF\xBD")), "its task is ticked");
+  ExpectDone(Call(mi_notes_toggle_task(files.notes, "n.md", 0, Bytes("- [ ] caf\xEF\xBF\xBD"))), "its task is ticked");
   Expect(ReadFile(note) == "- [x] caf\xE9\n", "and only the box changes");
+}
+
+void TestANoteWithANulByteIsSavedWhole() {
+  Files files;
+  const fs::path note = files.root / "n.md";
+  using namespace std::string_literals;
+  WriteFile(note, "a\0b\nsecond\n- [ ] c\0d\n"s);
+  const std::string shown = Call(mi_notes_read(files.notes, "n.md"))["text"].AsString();
+  Expect(shown == "a\0b\nsecond\n- [ ] c\0d\n"s, "the note is read with its NUL bytes");
+  const std::string edited = "a\0b\nSECOND\n- [ ] c\0d\n"s;
+  const JsonValue saved = Call(mi_notes_save(files.notes, "n.md", Bytes(shown), Bytes(edited)));
+  Expect(saved["copy"].AsString().empty() && ReadFile(note) == edited,
+         "the text after a NUL byte is saved: " + util::SerializeJson(saved));
+  const std::string task = "- [ ] c\0d"s;
+  ExpectDone(Call(mi_notes_toggle_task(files.notes, "n.md", 2, Bytes(task))), "a task with one is ticked");
+  ExpectDone(Call(mi_notes_append(files.notes, "n.md", Bytes(task))), "and text with one is added");
+  Expect(ReadFile(note) == "a\0b\nSECOND\n- [x] c\0d\n\n- [ ] c\0d\n"s, "whole");
 }
 
 void TestAnEditOfShownTextChangesOnlyTheBytesItTouched() {
@@ -599,7 +618,7 @@ void TestASaveThatClashesKeepsBothTexts() {
   std::vector<std::string> copies;
   for (const char* mine : {"mine\n", "mine too\n"}) {
     WriteFile(note, "theirs\n");
-    const JsonValue saved = Call(mi_notes_save(files.notes, "Work/n.md", "first\n", mine));
+    const JsonValue saved = Call(mi_notes_save(files.notes, "Work/n.md", Bytes("first\n"), Bytes(mine)));
     Expect(saved["text"].AsString() == "theirs\n" && ReadFile(note) == "theirs\n",
            "the note holds the other text: " + util::SerializeJson(saved));
     copies.push_back(saved["copy"].AsString());
@@ -720,12 +739,12 @@ void TestASharedTextAndPictureLandInANote() {
   const auto attach = [&](const char* note, const char* name) {
     return Call(mi_notes_attach(files.notes, note, (files.dir.path() / "incoming").c_str(), name));
   };
-  ExpectDone(Call(mi_notes_append(files.notes, "notes.md", "first")), "the quick note is made when it is missing");
+  ExpectDone(Call(mi_notes_append(files.notes, "notes.md", Bytes("first"))), "the quick note is made when it is missing");
   const JsonValue first = attach("notes.md", "my photo.png");
   const JsonValue second = attach("notes.md", "my photo.png");
   ExpectDone(first, "a picture is stored");
   ExpectDone(second, "and another of the same name");
-  ExpectDone(Call(mi_notes_append(files.notes, "notes.md", first["link"].AsString().c_str())), "its link is added");
+  ExpectDone(Call(mi_notes_append(files.notes, "notes.md", Bytes(first["link"].AsString()))), "its link is added");
   Expect(ReadFile(files.root / "notes.md") == "first\n\n" + first["link"].AsString() + "\n",
          "each in its own paragraph: " + ReadFile(files.root / "notes.md"));
   Expect(first["link"].AsString() != second["link"].AsString() &&
@@ -739,7 +758,7 @@ void TestASharedTextAndPictureLandInANote() {
   Expect(!fs::exists(files.dir.path() / "escaped.png") && !fs::exists(files.root / "escaped.png"),
          "only among the attachments");
   ExpectRefused(attach("../x.md", "a.png"), "It is not there any more.");
-  ExpectRefused(Call(mi_notes_append(files.notes, "../x.md", "t")), "It is not there any more.");
+  ExpectRefused(Call(mi_notes_append(files.notes, "../x.md", Bytes("t"))), "It is not there any more.");
 }
 
 mobile::NoteRewrite AddLineWhile(const fs::path& note, const std::function<void(int)>& meanwhile) {
@@ -832,6 +851,7 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
           TestANoteWithBytesThatAreNotTextIsSavedWhereItWasEdited);
   AddTest(tests, "MobileNotes/AnEditOfShownTextChangesOnlyTheBytesItTouched",
           TestAnEditOfShownTextChangesOnlyTheBytesItTouched);
+  AddTest(tests, "MobileNotes/ANoteWithANulByteIsSavedWhole", TestANoteWithANulByteIsSavedWhole);
   AddTest(tests, "MobileNotes/ASaveThatClashesKeepsBothTexts", TestASaveThatClashesKeepsBothTexts);
   AddTest(tests, "MobileNotes/ADeletedNoteComesBackWithItsAttachments", TestADeletedNoteComesBackWithItsAttachments);
   AddTest(tests, "MobileNotes/ARestoredNoteDoesNotReplaceAnother", TestARestoredNoteDoesNotReplaceAnother);

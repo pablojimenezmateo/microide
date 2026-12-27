@@ -50,6 +50,10 @@ std::int64_t UnixMillis(std::filesystem::file_time_type time) {
       std::chrono::file_clock::to_sys(time)));
 }
 
+std::string_view NoteText(MiNoteText text) {
+  return text.bytes != nullptr ? std::string_view(text.bytes, text.size) : std::string_view();
+}
+
 char* Outcome(const PhoneNotes::Problem& problem) {
   return problem.has_value() ? mobile::Refuse(*problem) : mobile::Done();
 }
@@ -252,20 +256,20 @@ char* mi_notes_attach(MiNotes* notes, const char* note, const char* source, cons
   return mobile::Done(JsonObject{{"link", std::move(attached.link)}});
 }
 
-char* mi_notes_append(MiNotes* notes, const char* path, const char* text) {
-  return Outcome(notes->phone.Append(Text(path), Text(text)));
+char* mi_notes_append(MiNotes* notes, const char* path, MiNoteText text) {
+  return Outcome(notes->phone.Append(Text(path), NoteText(text)));
 }
 
-char* mi_notes_save(MiNotes* notes, const char* path, const char* base, const char* text) {
-  PhoneNotes::Saved saved = notes->phone.Save(Text(path), std::string(Text(base)), std::string(Text(text)));
+char* mi_notes_save(MiNotes* notes, const char* path, MiNoteText base, MiNoteText text) {
+  PhoneNotes::Saved saved = notes->phone.Save(Text(path), std::string(NoteText(base)), std::string(NoteText(text)));
   if (saved.problem.has_value()) {
     return mobile::Refuse(*saved.problem);
   }
   return mobile::Done(JsonObject{{"text", std::move(saved.text)}, {"copy", std::move(saved.copy)}});
 }
 
-char* mi_notes_toggle_task(MiNotes* notes, const char* path, int line, const char* shown) {
-  return Outcome(notes->phone.ToggleTask(Text(path), static_cast<std::uint32_t>(line), Text(shown)));
+char* mi_notes_toggle_task(MiNotes* notes, const char* path, int line, MiNoteText shown) {
+  return Outcome(notes->phone.ToggleTask(Text(path), static_cast<std::uint32_t>(line), NoteText(shown)));
 }
 
 }
