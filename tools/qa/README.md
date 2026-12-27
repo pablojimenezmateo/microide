@@ -538,10 +538,11 @@ opened and closed again and its mirror removed (`remote-remove-mirror`). The
 mirror must go and the host's folder stay as it was; with a save the host never
 got, the app must first refuse, say so and keep the text (its loss is a data
 finding), and remove it only when asked again with `discard`. The conflict and
-the history work by the pointer, so they are left while a question, an overlay
-or a menu is in front. All are made on the
+the history work by the pointer and the refused save types, so they are left
+while a question, an overlay or a menu is in front, which would take the click
+or the text. All are made on the
 real host, not at fault points in the app, and all are recorded
-(`{"external": "remote-fault", "target": "stall" | "refuse:<file>" | "pullcut" | "conflict:<way>:<file>" | "history" | "mirror:<how>"}`).
+(`{"external": "remote-fault", "target": "stall" | "refuse:<file>" | "pullcut" | "conflict:<way>:<file>" | "history" | "mirror:<how>" | "notesclient"}`).
 
 **The outside world refuses** (`refusal`, in the `world` profile; recorded as
 `{"external": "refusal", "target": "control-socket" | "commit-hook"}`). The

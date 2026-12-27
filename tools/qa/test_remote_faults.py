@@ -179,11 +179,15 @@ class RemoteFaultActionTest(unittest.TestCase):
             monkey.app.shown = front
             monkey.host_history.outcomes = {"something was in front": 0}
             monkey.conflict_rows.outcomes = {"something was in front": 0}
+            monkey.push_refused.outcomes = {"something was in front": 0}
             for _ in range(2):
                 monkey.replay_external({"external": "remote-fault", "target": "history", "counter": 16})
                 monkey.replay_external({"external": "remote-fault", "target": "conflict:local:src/main.cpp",
                                         "counter": 17})
-            self.assertEqual((monkey.host_history.ran, monkey.conflict_rows.ran), ([], []), front)
+                monkey.replay_external({"external": "remote-fault", "target": "refuse:src/main.cpp", "counter": 18})
+            self.assertEqual((monkey.host_history.ran, monkey.conflict_rows.ran, monkey.push_refused.ran),
+                             ([], [], []), front)
+            self.assertEqual(monkey.push_refused.outcomes, {"something was in front": 2}, "typed text goes there too")
             self.assertEqual((monkey.host_history.outcomes, monkey.conflict_rows.outcomes),
                              ({"something was in front": 2}, {"something was in front": 2}))
             self.assertEqual({entry[0] for entry in monkey.log}, {"row"},

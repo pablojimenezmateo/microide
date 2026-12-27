@@ -6308,6 +6308,9 @@ class _RefuseWorld:
                 self.running = self.wrong == "cannot type"
                 raise monkey_oracles.q.QaFailure("no answer")
             self.typed = rest
+        elif verb == "save" and self.wrong == "keeps older edits":
+            return {"ok": False, "error": "Not saved: main.cpp changed on disk since it was opened. Compare, "
+                                          "Reload or Overwrite in the banner above it"}
         elif verb == "save":
             self._save()
         elif verb == "remote-blocked" and self.wrong != "retry does nothing":
@@ -6345,6 +6348,9 @@ class _RefuseWorld:
                 target.write_text("forced\n")
                 target.chmod(0o444)
                 target.parent.chmod(0o555)
+            if self.wrong == "meets a change":
+                self.conflicts = 1
+                return
             if self.wrong != "counts nothing":
                 self.blocked = 1
             if self.wrong == "says nothing":
@@ -6385,7 +6391,7 @@ class PushRefusedTest(unittest.TestCase):
             for run in range(runs):
                 found = oracle.run("src/main.cpp", f"// refused by the host {4 + run}")
                 world.evidence = oracle.evidence
-                world.blocked, world.pending, world.rows = 0, None, []
+                world.blocked, world.conflicts, world.pending, world.rows = 0, 0, None, []
                 world.refused_at = world.freed_at = None
                 (world.host / "src" / "main.cpp").write_bytes((world.mirror / "src" / "main.cpp").read_bytes())
         host_file = world.host / "src" / "main.cpp"
@@ -6418,7 +6424,8 @@ class PushRefusedTest(unittest.TestCase):
     def test_the_outcomes_count_every_refusal(self) -> None:
         for wrong, outcome in (("", "refused and sent"), ("says nothing", "not told"), ("cannot type", "not typed"),
                                ("retry does nothing", "not sent after"), ("loses the text", "text lost"),
-                               ("writes the host anyway", "host changed")):
+                               ("writes the host anyway", "host changed"),
+                               ("meets a change", "became a conflict")):
             self.assertEqual(self.judge(wrong, runs=2)[1], {outcome: 2}, outcome)
         world = _RefuseWorld(Path(tempfile.mkdtemp(dir=self.tmp.name)))
         world.unsent = 1
@@ -6452,6 +6459,19 @@ class PushRefusedTest(unittest.TestCase):
             self.assertEqual(outcomes, {"not told": 1}, wrong)
             self.assertIn("a save the host refused was not reported: src/main.cpp", found[0][1])
 
+    def test_a_save_that_meets_a_change_of_the_host_is_a_conflict_and_not_judged(self) -> None:
+        found, outcomes, world = self.judge("meets a change")
+        self.assertEqual((found, outcomes), ([], {"became a conflict": 1}))
+        self.assertEqual([line.split(" ")[0] for line in world.lines], ["open", "goto", "type", "save"],
+                         "nothing is retried")
+
+    def test_a_file_the_hosts_own_programs_may_not_write_is_left(self) -> None:
+        world = _RefuseWorld(Path(tempfile.mkdtemp(dir=self.tmp.name)))
+        oracle = monkey_oracles.PushRefused(world, world.mirror, world.host)
+        self.assertEqual(oracle.candidate(["src/main.cpp"]), "src/main.cpp")
+        (world.host / "src" / "main.cpp").chmod(0o444)
+        self.assertIsNone(oracle.candidate(["src/main.cpp"]))
+
     def test_text_that_is_not_in_the_mirror_is_reported_as_lost(self) -> None:
         found, outcomes, world = self.judge("loses the text")
         self.assertEqual(outcomes, {"text lost": 1})
@@ -6471,8 +6491,23 @@ class PushRefusedTest(unittest.TestCase):
         self.assertEqual(said["now"], {**front, "buffer": {"kind": "editor", "dirty": False, "text": text}})
         self.assertEqual(said["remote"]["blocked"], 1)
         self.assertTrue(said["notifications"][0].startswith("Cannot save src/main.cpp on "))
-        self.assertEqual(self.judge("writes the host anyway")[2].evidence, {}, "another verdict keeps none")
+        self.assertTrue(world.evidence["refused-save.json"].startswith(b'{\n "replies"'), "readable as it is")
+        oracle = monkey_oracles.PushRefused(world, world.mirror, world.host)
+        world.wrong, world.blocked, world.pending, world.rows = "", 0, None, []
+        world.refused_at = world.freed_at = None
+        clock = _FaultClock(world)
+        with mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
+                mock.patch.object(monkey_oracles.time, "sleep", clock.sleep):
+            self.assertEqual((oracle.run("src/main.cpp", "// a later one"), oracle.evidence), ([], {}))
+        self.assertEqual(sorted(self.judge("writes the host anyway")[2].evidence),
+                         ["refused-mirror-file", "refused-save.json"], "any other verdict keeps it too")
         self.assertEqual(self.judge()[2].evidence, {})
+
+    def test_a_save_the_app_puts_to_the_user_first_never_reached_the_host(self) -> None:
+        # Soak round 3, seed 66: older unsaved edits, then Take Remote rewrote the file under them.
+        found, outcomes, world = self.judge("keeps older edits", runs=2)
+        self.assertEqual((found, outcomes, world.evidence), ([], {"changed on disk first": 2}, {}))
+        self.assertNotIn("remote-blocked", " ".join(world.lines))
 
     def test_a_host_file_changed_under_the_refusal_is_reported(self) -> None:
         found, outcomes, _ = self.judge("writes the host anyway")

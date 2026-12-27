@@ -2879,8 +2879,13 @@ class PushRefused:
     notice, and the project counts it blocked); the text is in the mirror --
     what was typed is not lost; the host's file is what it was; and once the
     host takes writes again the save arrives, by itself or at the latest by
-    the row's Retry."""
+    the row's Retry.
 
+    A file with older unsaved edits that changed on disk under them is not
+    saved at all: the app says so and asks in a banner which text to keep. No
+    save reaches the host then, so there is no refusal to judge."""
+
+    CHANGED_UNDER_EDITS = "changed on disk since it was opened"
     TOLD_SECONDS = 30.0
     ARRIVE_SECONDS = 30.0
 
@@ -2889,7 +2894,7 @@ class PushRefused:
         self.mirror = mirror
         self.host_root = host_root
         self.outcomes: collections.Counter[str] = collections.Counter()
-        # Of the last text found missing: where it was typed and what each side
+        # Of the last finding: where the text was typed and what each side
         # holds (_keep_evidence).
         self.evidence: dict[str, bytes] = {}
 
@@ -2912,11 +2917,12 @@ class PushRefused:
                 "ui": {key: shown.get(key) for key in ("focus", "modal", "prompt", "overlay", "menu")}}
 
     def candidate(self, files: list[str]) -> str | None:
-        """The first of `files` both sides hold alike as a regular file of text."""
+        """The first of `files` both sides hold alike as a regular file of text,
+        that the host's own programs may write."""
         for name in files:
             host, mirror = self.host_root / name, self.mirror / name
             try:
-                if host.is_symlink() or not host.is_file():
+                if host.is_symlink() or not host.is_file() or not os.access(host, os.W_OK):
                     continue
                 data = host.read_bytes()
                 if data != mirror.read_bytes():
@@ -2936,7 +2942,6 @@ class PushRefused:
             return []
         host_file = self.host_root / name
         before = host_file.read_bytes()
-        lost = self.outcomes["text lost"]
         modes = (host_file.stat().st_mode & 0o7777, host_file.parent.stat().st_mode & 0o7777)
         host_file.chmod(0o444)
         host_file.parent.chmod(0o555)
@@ -2945,8 +2950,11 @@ class PushRefused:
                 f"open {q.quote_arg(str(self.mirror / name))}", "goto 1:1", "type " + q.quote_arg(marker + "\n"))}
             typed = self._in_front()
             replies["save"] = self.app.send_line("save", record=False)
+            if self.CHANGED_UNDER_EDITS in str(replies["save"].get("error")):
+                self.outcomes["changed on disk first"] += 1
+                return []
             found = self._refused(name, marker, host_file, before)
-            if self.outcomes["text lost"] > lost:
+            if found:
                 self._keep_evidence(name, typed, replies)
         except q.QaFailure as error:
             self.outcomes["not typed"] += 1
@@ -2954,7 +2962,7 @@ class PushRefused:
         finally:
             host_file.parent.chmod(modes[1])
             host_file.chmod(modes[0])
-        if found or not self.app.alive():
+        if found or not self.app.alive() or self._remote().get("conflicts"):
             return found
         if not self._arrived(host_file, marker):
             self.outcomes["not sent after"] += 1
@@ -2966,6 +2974,11 @@ class PushRefused:
     def _refused(self, name: str, marker: str, host_file: Path, before: bytes) -> list[tuple[str, str]]:
         end = time.monotonic() + self.TOLD_SECONDS * q.SLOW_FACTOR
         while True:
+            if self._remote().get("conflicts"):
+                # The host's file had changed and the project did not know yet:
+                # the save is a conflict the user is asked about, not a refusal.
+                self.outcomes["became a conflict"] += 1
+                return []
             notices = _notice_texts(self.app)
             told = any(message.startswith(f"Cannot save {name} on ") for message in notices)
             if told and self._remote().get("blocked"):

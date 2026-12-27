@@ -2698,19 +2698,19 @@ class Monkey:
             self._report(f"the host stopped answering at step {self.step_index}", self.host_stall.run())
             self._report_converged(f"after the host answered again at step {self.step_index}")
         elif kind == "refuse":
-            if name:
+            if name and self._input_reaches_the_window(self.push_refused):
                 found = self.push_refused.run(name, f"// refused by the host {counter}")
                 self._report_with_evidence(f"the host refused a save at step {self.step_index}", found,
                                            self.push_refused.evidence)
                 self.push_refused.evidence = {}
         elif kind == "conflict":
             how, _, name = name.partition(":")
-            if name and how in mo.CONFLICT_WAYS and self._pointer_reaches_the_window(self.conflict_rows):
+            if name and how in mo.CONFLICT_WAYS and self._input_reaches_the_window(self.conflict_rows):
                 self._report(f"a conflict was settled by its rows at step {self.step_index}",
                              self.conflict_rows.run(name, how, f"// changed on both sides {counter}"))
                 self._report_converged(f"after a conflict settled by its rows at step {self.step_index}")
         elif kind == "history":
-            if self._pointer_reaches_the_window(self.host_history):
+            if self._input_reaches_the_window(self.host_history):
                 self._report(f"a host terminal's history was paged back at step {self.step_index}",
                              self.host_history.run(counter))
         elif kind == "mirror":
@@ -2723,10 +2723,13 @@ class Monkey:
         else:
             self.host.fault(kind)
 
-    def _pointer_reaches_the_window(self, oracle: Any) -> bool:
-        """Whether a click or a wheel turn would reach a row or a terminal: a
-        question, an overlay or an open menu in front takes the first of them,
-        so an oracle that works by the pointer counts the turn and leaves it."""
+    def _input_reaches_the_window(self, oracle: Any) -> bool:
+        """Whether a click, a wheel turn or typed text would reach the row, the
+        terminal or the editor it is meant for: a question, an overlay or an open
+        menu in front takes the first of them, so an oracle that works by the
+        pointer or types counts the turn and leaves it. (An open Rename Symbol
+        prompt took the line of a refused save, and the save sent an older edit:
+        "the text ... is not in the mirror", and nothing was lost.)"""
         shown = self.app.ui()
         menu, overlay = shown.get("menu") or {}, shown.get("overlay") or {}
         if not (shown.get("modal") or overlay.get("visible") or menu.get("open") or menu.get("contextMenu") or
@@ -2840,7 +2843,7 @@ class Monkey:
         if kind == "control-socket":
             self._report(f"the control socket was deleted at step {self.step_index}", self.control_socket_gone.run())
         elif kind == "commit-hook" and self.refused_commit is not None and \
-                self._pointer_reaches_the_window(self.refused_commit):
+                self._input_reaches_the_window(self.refused_commit):
             self._report(f"a hook refused a commit at step {self.step_index}", self.refused_commit.run(counter))
 
     def coldstart_action(self) -> str:
