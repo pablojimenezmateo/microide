@@ -55,7 +55,7 @@ int RunMirrorFaultClient(int argc, char** argv);
 namespace {
 
 namespace remote = project::remote;
-using Resolution = remote::MirrorSyncEngine::Resolution;
+using Resolution = remote::Resolution;
 using TreeOp = project::FileWriteGate::TreeOp;
 using Files = std::map<std::string, std::string>;
 
@@ -429,7 +429,7 @@ void ApplyOperation(Scenario scenario, Client& client, const Layout& layout) {
       Expect(gate.WriteText(client.Tree("n.txt"), "local\n", project::WriteExpectation::Anything()).ok, "the new file lands");
       break;
     case Scenario::PushFolder: {
-      using LocalTreeOp = remote::MirrorSyncEngine::LocalTreeOp;
+      using LocalTreeOp = remote::LocalTreeOp;
       std::vector<LocalTreeOp> created;
       for (const std::string name : {"1", "2", "3"}) {
         const std::string path = "new/" + name + ".txt";
@@ -456,8 +456,8 @@ void ApplyOperation(Scenario scenario, Client& client, const Layout& layout) {
     case Scenario::WatchPull: {
       ChangeHost(layout.host);
       const Files expected = Expected(Scenario::WatchPull);
-      (void)WaitUntil([&] { return ReadTree(layout.mirror / "tree") == expected || client.relay().fired(); },
-                      std::chrono::seconds(10), std::chrono::milliseconds(5));
+      Await([&] { return ReadTree(layout.mirror / "tree") == expected || client.relay().fired(); },
+            "the watched change is pulled, or the fault fires");
       break;
     }
     case Scenario::KeepLocal:
@@ -551,9 +551,11 @@ Outcome RunInProcess(Scenario scenario, Fault fault, std::size_t step, const Tim
                  .killed_server = fired ? daemon : 0};
 }
 
+enum class AfterAHeartbeat : std::uint8_t { No, Yes };
+
 Outcome RunCrashingClient(Scenario scenario, std::size_t step, const Timing& timing,
                           std::chrono::milliseconds one_way, const Layout& layout, Fault fault,
-                          std::chrono::milliseconds stall) {
+                          AfterAHeartbeat after_a_heartbeat) {
   const std::vector<std::string> args = {"/proc/self/exe",
                                          std::string(kHelperFlag),
                                          fault == Fault::PowerCutAtDiskStep     ? "power"
@@ -566,7 +568,7 @@ Outcome RunCrashingClient(Scenario scenario, std::size_t step, const Timing& tim
                                          layout.socket_dir.string(),
                                          layout.host.string(),
                                          layout.mirror.string(),
-                                         std::to_string(stall.count())};
+                                         after_a_heartbeat == AfterAHeartbeat::Yes ? "1" : "0"};
   std::vector<char*> argv;
   for (const std::string& arg : args) {
     argv.push_back(const_cast<char*>(arg.c_str()));
@@ -677,7 +679,7 @@ class Daemon {
 
 Outcome RunCell(Daemon& daemon, Scenario scenario, Fault fault, std::size_t step, const Timing& timing,
                 std::chrono::milliseconds one_way,
-                std::chrono::milliseconds helper_stall = std::chrono::milliseconds(0)) {
+                AfterAHeartbeat after_a_heartbeat = AfterAHeartbeat::No) {
   const std::string label = std::string(Name(scenario)) + ", " + Name(fault) +
                             (fault == Fault::None ? std::string()
                              : fault == Fault::KillClientAtDiskStep || fault == Fault::PowerCutAtDiskStep
@@ -689,7 +691,7 @@ Outcome RunCell(Daemon& daemon, Scenario scenario, Fault fault, std::size_t step
   Client client;
   Outcome outcome;
   if (fault == Fault::KillClient || fault == Fault::KillClientAtDiskStep || fault == Fault::PowerCutAtDiskStep) {
-    outcome = RunCrashingClient(scenario, step, timing, one_way, layout, fault, helper_stall);
+    outcome = RunCrashingClient(scenario, step, timing, one_way, layout, fault, after_a_heartbeat);
     if (fault == Fault::PowerCutAtDiskStep && outcome.fired) {
       ApplyPowerCut(PowerLogDir(layout));
     }
@@ -782,11 +784,9 @@ void RunDiskMatrix(Scenario scenario, Fault fault, Part part) {
 constexpr int kSlowOneWayMs = 30;
 
 void TestTheHeartbeatIsNotAStep() {
-  const std::chrono::milliseconds past_the_first_ping(
-      remote::LinkHeartbeat::Config{}.interval_ms / 4 + 250);
   Daemon daemon;
   const Outcome outcome = RunCell(daemon, Scenario::PushCreate, Fault::KillClient, 0, std::nullopt,
-                                  std::chrono::milliseconds(kSlowOneWayMs), past_the_first_ping);
+                                  std::chrono::milliseconds(kSlowOneWayMs), AfterAHeartbeat::Yes);
   Expect(outcome.fired, "the fault still fires, on the operation's first frame");
 }
 
@@ -839,9 +839,9 @@ int RunMirrorFaultClient(int argc, char** argv) {
     const auto step = util::ParseSize(argv[4]);
     const auto after_us = util::ParseInt64(argv[5]);
     const auto one_way = util::ParseInt(argv[6]);
-    const auto stall_ms = util::ParseInt(argv[10]);
+    const auto after_a_heartbeat = util::ParseInt(argv[10]);
     if ((mode != "frame" && mode != "disk" && mode != "power") || !scenario.has_value() || !step.has_value() ||
-        !after_us.has_value() || !one_way.has_value() || !stall_ms.has_value() || *stall_ms < 0) {
+        !after_us.has_value() || !one_way.has_value() || !after_a_heartbeat.has_value()) {
       return 2;
     }
     const Layout layout{.socket_dir = argv[7], .host = argv[8], .mirror = argv[9]};
@@ -853,7 +853,9 @@ int RunMirrorFaultClient(int argc, char** argv) {
     }
     if (mode == "frame") {
       client.relay().Arm(*step, [] { ::raise(SIGKILL); }, false, timing);
-      std::this_thread::sleep_for(std::chrono::milliseconds(*stall_ms));
+      if (*after_a_heartbeat != 0) {
+        Await([&] { return client.relay().heartbeats_since_armed() > 0; }, "a heartbeat crosses the armed relay");
+      }
       ApplyOperation(static_cast<Scenario>(*scenario), client, layout);
     } else {
       if (mode == "power") {

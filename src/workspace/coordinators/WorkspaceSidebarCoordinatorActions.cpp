@@ -552,7 +552,7 @@ bool SidebarCoordinator::DiscardAllGitEntries() {
   std::size_t trash_failures = 0;
   for (const auto& untracked : untracked_paths) {
     if (!state_.write_gate()
-             .ApplyTreeOp({.kind = project::FileWriteGate::TreeOp::Kind::Trash, .path = untracked})
+             .ApplyTreeOp(project::MoveToTrash(untracked))
              .ok) {
       ++trash_failures;
     }
@@ -666,8 +666,7 @@ bool SidebarCoordinator::DiscardGitEntry(const std::size_t entry_index,
         return false;
       }
     }
-    if (const project::FileWriteGate::TreeResult trashed = state_.write_gate().ApplyTreeOp(
-            {.kind = project::FileWriteGate::TreeOp::Kind::Trash, .path = entry->path});
+    if (const project::FileWriteGate::TreeResult trashed = state_.write_gate().ApplyTreeOp(project::MoveToTrash(entry->path));
         !trashed.ok) {
       ReportGitOperationFailure("discard", *entry,
                                 trashed.error_message.empty() ? "it could not be moved to the trash"

@@ -78,13 +78,13 @@ struct LinkedMachine : FakeSshHost {
     link->Start();
   }
 
-  bool Reaches(NotesSyncLink::State state, std::chrono::milliseconds timeout = 20s) const {
-    return WaitUntil([&]() { return link->status().state == state; }, timeout);
+  void Reaches(NotesSyncLink::State state, std::string_view what) const {
+    Await([&]() { return link->status().state == state; }, what);
   }
 
   void LinkAndClose() {
     Start(Config());
-    Expect(Reaches(NotesSyncLink::State::Synced), "the notes are linked to the hub");
+    Reaches(NotesSyncLink::State::Synced, "the notes are linked to the hub");
     link.reset();
   }
 
@@ -120,10 +120,10 @@ void TestLinkingPushesTheMachinesNotes() {
   LinkedMachine machine;
   WriteFile(machine.notes / "Work" / "plan.md", "plan\n");
   machine.Start(machine.Config());
-  Expect(machine.Reaches(NotesSyncLink::State::Synced), "the link reaches Synced");
+  machine.Reaches(NotesSyncLink::State::Synced, "the link reaches Synced");
   Expect(machine.Linked(), "the first link makes the sync state");
-  Expect(WaitUntil([&]() { return std::filesystem::exists(machine.hub / "Work" / "plan.md"); }, 10s),
-         "the machine's note reaches the hub");
+  Await([&]() { return std::filesystem::exists(machine.hub / "Work" / "plan.md"); },
+        "the machine's note reaches the hub");
   Expect(machine.changes.load() > 0, "the link reported its changes");
 }
 
@@ -155,8 +155,8 @@ struct PhoneLink {
     link->Start();
   }
 
-  bool Reaches(NotesSyncLink::State state) const {
-    return WaitUntil([&] { return link->status().state == state; }, 20s);
+  void Reaches(NotesSyncLink::State state, const std::function<std::string()>& describe) const {
+    Await([&] { return link->status().state == state; }, describe);
   }
   std::string Describe() const {
     const NotesSyncLink::Status status = link->status();
@@ -174,17 +174,18 @@ void TestAPhoneSyncsNotesOverItsBackgroundLink() {
   WriteFile(phone.hub / "b.md", "b\n");
   WriteFile(phone.notes / "phone.md", "from the phone\n");
   phone.Start();
-  Expect(phone.Reaches(NotesSyncLink::State::Synced), [&] { return "the phone syncs: " + phone.Describe(); });
+  phone.Reaches(NotesSyncLink::State::Synced,
+      [&] { return "the phone syncs: " + phone.Describe(); });
   Expect(ReadFile(phone.notes / "Work" / "plan.md") == "plan\n", "the hub's note is on the phone");
   Expect(ReadFile(phone.hub / "phone.md") == "from the phone\n", "the phone's note is on the hub");
   Expect(phone.link->gate().WriteText(phone.notes / "a.md", "a, edited on the phone\n",
                                       project::WriteExpectation::Anything()).ok, "an edit is saved");
-  Expect(WaitUntil([&] { return ReadFile(phone.hub / "a.md") == "a, edited on the phone\n"; }, 10s),
-         [&] { return "the edit reaches the hub: " + phone.Describe(); });
+  Await([&] { return ReadFile(phone.hub / "a.md") == "a, edited on the phone\n"; },
+        [&] { return "the edit reaches the hub: " + phone.Describe(); });
 
   std::filesystem::remove(phone.hub / "Work" / "plan.md");
-  Expect(WaitUntil([&] { return std::filesystem::exists(phone.trash / "files" / "plan.md"); }, 20s),
-         [&] { return "a note deleted on the hub moves to the folder the phone named: " + phone.Describe(); });
+  Await([&] { return std::filesystem::exists(phone.trash / "files" / "plan.md"); },
+        [&] { return "a note deleted on the hub moves to the folder the phone named: " + phone.Describe(); });
   Expect(!std::filesystem::exists(phone.notes / "Work" / "plan.md"), "it leaves the phone's notes");
   Expect(ReadFile(phone.trash / "info" / "plan.md.trashinfo").find("Path=" + (phone.notes / "Work" / "plan.md").string()) !=
              std::string::npos,
@@ -196,7 +197,8 @@ void TestAHostWithNoServerNeedsTheUser() {
   PhoneLink phone;
   std::filesystem::create_symlink("/bin/sh", MakeOwnerOnlyDirectories(phone.host.fake.home, "bin") / "sh");
   phone.Start();
-  Expect(phone.Reaches(NotesSyncLink::State::Stopped), [&] { return "the link stops: " + phone.Describe(); });
+  phone.Reaches(NotesSyncLink::State::Stopped,
+      [&] { return "the link stops: " + phone.Describe(); });
   Expect(phone.link->status().reason.find("has no microide server") != std::string::npos,
          [&] { return "the reason says what is missing: " + phone.Describe(); });
 }
@@ -207,7 +209,7 @@ void TestNamingThisMachineAsTheHubWritesNothing() {
   NotesSyncLink::Config config = machine.Config();
   config.notes = machine.hub;
   machine.Start(std::move(config));
-  Expect(machine.Reaches(NotesSyncLink::State::Stopped), "the link stops");
+  machine.Reaches(NotesSyncLink::State::Stopped, "the link stops");
   Expect(machine.link->status().reason == "This machine is the hub: its notes are the hub's notes.",
          "the reason says this machine is the hub: " + machine.link->status().reason);
   Expect(!std::filesystem::exists(machine.hub / project::notes::kSyncFolderName), "no sync state is made");
@@ -217,14 +219,14 @@ void TestNamingThisMachineAsTheHubWritesNothing() {
 void TestASaveWaitsForThePushDelay() {
   LinkedMachine machine;
   machine.Start(machine.Config());
-  Expect(machine.Reaches(NotesSyncLink::State::Synced), "the link reaches Synced");
+  machine.Reaches(NotesSyncLink::State::Synced, "the link reaches Synced");
   const auto saved = std::chrono::steady_clock::now();
   Expect(machine.link->gate().WriteText(machine.notes / "draft.md", "draft\n", project::WriteExpectation::Anything()).ok, "the save lands");
-  Expect(WaitUntil([&]() { return std::filesystem::exists(machine.hub / "draft.md"); }, 10s),
-         "the save reaches the hub");
+  Await([&]() { return std::filesystem::exists(machine.hub / "draft.md"); },
+        "the save reaches the hub");
   Expect(std::chrono::steady_clock::now() - saved >= 300ms, "not before the push delay");
-  Expect(machine.Reaches(NotesSyncLink::State::Synced) && machine.link->status().waiting == 0,
-         "nothing waits once pushed");
+  machine.Reaches(NotesSyncLink::State::Synced, "the link is synced once pushed");
+  Expect(machine.link->status().waiting == 0, "nothing waits once pushed");
 }
 
 void TestPushingWaitingSavesSkipsTheDelay() {
@@ -232,13 +234,13 @@ void TestPushingWaitingSavesSkipsTheDelay() {
   NotesSyncLink::Config config = machine.Config();
   config.push_delay = 1h;
   machine.Start(std::move(config));
-  Expect(machine.Reaches(NotesSyncLink::State::Synced), "the link reaches Synced");
+  machine.Reaches(NotesSyncLink::State::Synced, "the link reaches Synced");
   Expect(machine.link->gate().WriteText(machine.notes / "draft.md", "draft\n", project::WriteExpectation::Anything()).ok, "the save lands");
   Expect(ReadFile(machine.notes / "draft.md") == "draft\n", "the note is on disk at once");
   Expect(machine.link->status().waiting == 1, "the save waits to be pushed");
   machine.link->PushWaiting();
-  Expect(WaitUntil([&]() { return std::filesystem::exists(machine.hub / "draft.md"); }, 10s),
-         "a focus loss pushes the save now");
+  Await([&]() { return std::filesystem::exists(machine.hub / "draft.md"); },
+        "a focus loss pushes the save now");
 }
 
 void TestARescanLeavesASaveToItsPushDelay() {
@@ -247,24 +249,24 @@ void TestARescanLeavesASaveToItsPushDelay() {
   NotesSyncLink::Config config = machine.Config();
   config.push_delay = 1h;
   machine.Start(std::move(config));
-  Expect(machine.Reaches(NotesSyncLink::State::Synced), "the link reaches Synced");
+  machine.Reaches(NotesSyncLink::State::Synced, "the link reaches Synced");
   for (const char* name : {"plan.md", "draft.md"}) {
     Expect(machine.link->gate().WriteText(machine.notes / name, "saved\n", project::WriteExpectation::Anything()).ok,
            "a save lands");
   }
   WriteFile(machine.notes / "z-outside.md", "written by another program\n");
   machine.link->Rescan();
-  Expect(WaitUntil([&]() { return std::filesystem::exists(machine.hub / "z-outside.md"); }, 20s),
-         "a rescan pushes what another program wrote");
+  Await([&]() { return std::filesystem::exists(machine.hub / "z-outside.md"); },
+        "a rescan pushes what another program wrote");
   Expect(ReadFile(machine.hub / "plan.md") == "plan\n", "an edited note still waits for the push delay");
   Expect(!std::filesystem::exists(machine.hub / "draft.md"), "and so does a new one");
-  Expect(WaitUntil([&]() { return machine.link->status().waiting == 2; }, 20s),
-         [&] { return "both are counted as waiting: " + std::to_string(machine.link->status().waiting); });
+  Await([&]() { return machine.link->status().waiting == 2; },
+        [&] { return "both are counted as waiting: " + std::to_string(machine.link->status().waiting); });
 
   machine.link->PushWaiting();
-  Expect(WaitUntil([&]() { return ReadFile(machine.hub / "plan.md") == "saved\n" &&
-                                  std::filesystem::exists(machine.hub / "draft.md"); }, 20s),
-         "both are pushed once the delay ends");
+  Await([&]() { return ReadFile(machine.hub / "plan.md") == "saved\n" &&
+                                  std::filesystem::exists(machine.hub / "draft.md"); },
+        "both are pushed once the delay ends");
 }
 
 void TestARescanRightAfterADeleteDoesNotBringTheNoteBack() {
@@ -274,9 +276,8 @@ void TestARescanRightAfterADeleteDoesNotBringTheNoteBack() {
     WriteFile(machine.notes / ("n" + std::to_string(index) + ".md"), "note\n");
   }
   machine.Start(machine.Config());
-  Expect(machine.Reaches(NotesSyncLink::State::Synced) &&
-             WaitUntil([&]() { return std::filesystem::exists(machine.hub / "n11.md"); }, 10s),
-         "the notes are on the hub");
+  machine.Reaches(NotesSyncLink::State::Synced, "the link syncs");
+  Await([&]() { return std::filesystem::exists(machine.hub / "n11.md"); }, "the notes are on the hub");
   for (int index = 0; index < kNotes; ++index) {
     const std::filesystem::path note = machine.notes / ("n" + std::to_string(index) + ".md");
     machine.link->ExpectChanges({note});
@@ -289,15 +290,15 @@ void TestARescanRightAfterADeleteDoesNotBringTheNoteBack() {
     machine.link->SettleChanges({note});
     machine.link->Rescan();
   }
-  Expect(WaitUntil([&]() {
+  Await([&]() {
            for (int index = 0; index < kNotes; ++index) {
              if (std::filesystem::exists(machine.hub / ("n" + std::to_string(index) + ".md"))) {
                return false;
              }
            }
            return machine.link->status().state == NotesSyncLink::State::Synced;
-         }, 20s),
-         [&] {
+         },
+        [&] {
            std::string left;
            for (int index = 0; index < kNotes; ++index) {
              const std::string name = "n" + std::to_string(index) + ".md";
@@ -322,27 +323,26 @@ void TestARescanRightAfterADeleteDoesNotBringTheNoteBack() {
 void TestQuittingOnADeadLinkKeepsWhatWaits() {
   LinkedMachine machine;
   machine.Start(machine.Config());
-  Expect(machine.Reaches(NotesSyncLink::State::Synced), "the first link succeeds");
+  machine.Reaches(NotesSyncLink::State::Synced, "the first link succeeds");
   machine.link.reset();
   remote::RemoteHostSession::Config unreachable = machine.Session();
   unreachable.ssh = {"false"};
   NotesSyncLink::Config dead = machine.Config(std::move(unreachable));
   dead.quit_budget = 1h;
   machine.Start(std::move(dead));
-  Expect(machine.Reaches(NotesSyncLink::State::Offline), "an unreachable hub is offline");
+  machine.Reaches(NotesSyncLink::State::Offline, "an unreachable hub is offline");
   for (const char* name : {"one.md", "two.md", "three.md"}) {
     Expect(machine.link->gate().WriteText(machine.notes / name, "text\n", project::WriteExpectation::Anything()).ok, "a save lands offline");
   }
-  Expect(WaitUntil([&]() { return machine.link->status().waiting == 3; }, 5s),
-         [&] { return "three changes wait: " + std::to_string(machine.link->status().waiting); });
+  Await([&]() { return machine.link->status().waiting == 3; },
+        [&] { return "three changes wait: " + std::to_string(machine.link->status().waiting); });
   machine.link.reset();
   machine.Start(machine.Config());
-  Expect(WaitUntil([&]() {
+  Await([&]() {
            return std::filesystem::exists(machine.hub / "one.md") && std::filesystem::exists(machine.hub / "two.md") &&
                   std::filesystem::exists(machine.hub / "three.md");
          },
-                   20s),
-         "the waiting changes reach the hub after the next start");
+        "the waiting changes reach the hub after the next start");
 }
 
 void TestQuittingWithAPushStuckOnASilentHubKeepsToTheBudget() {
@@ -352,7 +352,7 @@ void TestQuittingWithAPushStuckOnASilentHubKeepsToTheBudget() {
   NotesSyncLink::Config config = machine.Config(std::move(patient));
   config.quit_budget = 1ms;
   machine.Start(std::move(config));
-  Expect(machine.Reaches(NotesSyncLink::State::Synced), "the first link succeeds");
+  machine.Reaches(NotesSyncLink::State::Synced, "the first link succeeds");
   const int fd = platform::ConnectUnixSocket(remote::ServerSocketPath(machine.server_dir()));
   auto client = remote::RemoteServerClient::Create();
   std::string error;
@@ -365,7 +365,8 @@ void TestQuittingWithAPushStuckOnASilentHubKeepsToTheBudget() {
   const CounterDelta sent(util::PerfCounterId::RemoteFramesSent);
   Expect(machine.link->gate().WriteText(machine.notes / "late.md", "text\n", project::WriteExpectation::Anything()).ok, "a save lands here");
   machine.link->PushWaiting();
-  Expect(WaitUntil([&]() { return sent() > 0; }, 10s), "the push is on its way");
+  Await([&]() { return sent() > 0; },
+        "the push is on its way");
   machine.link->Quit();
   const NotesSyncLink::Status quit = machine.link->status();
   Expect(quit.state == NotesSyncLink::State::Syncing && quit.waiting == 1,
@@ -383,14 +384,14 @@ void TestAHubThatNeverAnswersEndsTheFirstOutcomeAtTheMasterTimeout() {
   session.ssh = {ssh.string()};
   session.master_start_timeout = 1s;
   machine.Start(machine.Config(std::move(session)));
-  Expect(machine.Reaches(NotesSyncLink::State::Offline),
-         "a hub whose ssh never answers leaves Syncing once the master's start times out");
+  machine.Reaches(NotesSyncLink::State::Offline,
+      "a hub whose ssh never answers leaves Syncing once the master's start times out");
 }
 
 void TestANoteCreatedWhileTheHubWasUnreachableTravelsAtTheConnect() {
   LinkedMachine machine;
   machine.Start(machine.Config());
-  Expect(machine.Reaches(NotesSyncLink::State::Synced), "the first link succeeds");
+  machine.Reaches(NotesSyncLink::State::Synced, "the first link succeeds");
   machine.link.reset();
   const std::filesystem::path unreachable = machine.local.path() / "unreachable";
   const std::filesystem::path ssh = machine.local.path() / "ssh";
@@ -401,23 +402,24 @@ void TestANoteCreatedWhileTheHubWasUnreachableTravelsAtTheConnect() {
   remote::RemoteHostSession::Config session = machine.Session();
   session.ssh = {ssh.string()};
   machine.Start(machine.Config(std::move(session)));
-  Expect(machine.Reaches(NotesSyncLink::State::Offline), "the hub cannot be reached at the start");
+  machine.Reaches(NotesSyncLink::State::Offline, "the hub cannot be reached at the start");
   WriteFile(machine.notes / "imported.md", "written by another program\n");
   std::filesystem::remove(unreachable);
-  Expect(WaitUntil([&]() { return std::filesystem::exists(machine.hub / "imported.md"); }, 20s),
-         "a note another program created while the hub was unreachable reaches it when the link connects");
+  Await([&]() { return std::filesystem::exists(machine.hub / "imported.md"); },
+        "a note another program created while the hub was unreachable reaches it when the link connects");
 }
 
 void TestLinkingWithAnotherHubSetsTheOldStateAside() {
   LinkedMachine machine;
   WriteFile(machine.notes / "plan.md", "plan\n");
   machine.Start(machine.Config());
-  Expect(machine.Reaches(NotesSyncLink::State::Synced), "the first hub links");
-  Expect(WaitUntil([&]() { return std::filesystem::exists(machine.hub / "plan.md"); }, 10s), "plan reaches hub A");
+  machine.Reaches(NotesSyncLink::State::Synced, "the first hub links");
+  Await([&]() { return std::filesystem::exists(machine.hub / "plan.md"); },
+        "plan reaches hub A");
   machine.link.reset();
   machine.Start(machine.Config());
-  Expect(machine.Reaches(NotesSyncLink::State::Synced) && machine.link->status().other_hub_set_aside.empty(),
-         "the same hub again sets nothing aside");
+  machine.Reaches(NotesSyncLink::State::Synced, "the same hub links again");
+  Expect(machine.link->status().other_hub_set_aside.empty(), "the same hub again sets nothing aside");
   machine.link.reset();
 
   FakeSshHost other;
@@ -426,13 +428,38 @@ void TestLinkingWithAnotherHubSetsTheOldStateAside() {
   session.ssh = other.SshArgv();
   session.control_dir = other.dir.scratch() / "c";
   machine.Start(machine.Config(std::move(session)));
-  Expect(machine.Reaches(NotesSyncLink::State::Synced), "the second hub links");
+  machine.Reaches(NotesSyncLink::State::Synced, "the second hub links");
   const std::string aside = machine.link->status().other_hub_set_aside;
   Expect(aside.find("other-hub-") != std::string::npos && std::filesystem::is_directory(aside),
          "the first hub's state is set aside: " + aside);
   Expect(ReadFile(machine.notes / "plan.md") == "plan\n", "the note stays here");
-  Expect(WaitUntil([&]() { return std::filesystem::exists(other_hub / "plan.md"); }, 10s),
-         "the note reaches the second hub as new");
+  Await([&]() { return std::filesystem::exists(other_hub / "plan.md"); },
+        "the note reaches the second hub as new");
+}
+
+void TestAnotherHubSetsAsideAStateThatCouldNotBeOpenedBefore() {
+  LinkedMachine machine;
+  WriteFile(machine.notes / "plan.md", "plan\n");
+  machine.LinkAndClose();
+  const std::filesystem::path staging = machine.SyncFolder() / "staging";
+  std::filesystem::remove_all(staging);
+  WriteFile(staging, "in the way\n");
+
+  FakeSshHost other;
+  const std::filesystem::path other_hub = other.MakeNotesHub();
+  remote::RemoteHostSession::Config session = machine.Session();
+  session.ssh = other.SshArgv();
+  session.control_dir = other.dir.scratch() / "c";
+  machine.Start(machine.Config(std::move(session)));
+  machine.Reaches(NotesSyncLink::State::Stopped, "the sync folder cannot be used");
+  std::filesystem::remove(staging);
+  machine.link->SyncNow();
+  machine.Reaches(NotesSyncLink::State::Synced, "Sync now links the second hub");
+  const std::string aside = machine.link->status().other_hub_set_aside;
+  Expect(aside.find("other-hub-") != std::string::npos && std::filesystem::is_directory(aside),
+         "the first hub's state is not used against the second's: '" + aside + "'");
+  Expect(ReadFile(machine.notes / "plan.md") == "plan\n", "the note stays here");
+  Await([&]() { return std::filesystem::exists(other_hub / "plan.md"); }, "the note reaches the second hub as new");
 }
 
 void TestAPathOutsideTheRootIsNamed() {
@@ -473,8 +500,8 @@ void TestASecondWindowOnTheSameNotesStartsNoEngineAndWritesNothing() {
   WriteFile(machine.notes / "plan.md", "plan\n");
   const std::map<std::string, FileStamp> before = StampsUnder(machine.SyncFolder());
   machine.Start(machine.Config());
-  Expect(WaitUntil([&]() { return machine.Refused(); }, 10s),
-         [&] { return "the second window is Offline because another syncs: " + machine.link->status().reason; });
+  Await([&]() { return machine.Refused(); },
+        [&] { return "the second window is Offline because another syncs: " + machine.link->status().reason; });
   Expect(!machine.link->HubLists("plan.md").has_value(), "it started no engine");
   Expect(machine.link->gate().WriteText(machine.notes / "draft.md", "draft\n", project::WriteExpectation::Anything()).ok &&
              ReadFile(machine.notes / "draft.md") == "draft\n",
@@ -515,8 +542,8 @@ void TestALinkThatQuitsStartsNoWatchOnTheSyncLock() {
                                                    g_link_is_quitting.wait(false);
                                                  }});
   machine.link->Start();
-  Expect(WaitUntil([&]() { return worker_is_held.load(); }, 10s),
-         "the worker reports the refusal, the watch it asked for still waiting behind it");
+  Await([&]() { return worker_is_held.load(); },
+        "the worker reports the refusal, the watch it asked for still waiting behind it");
   Expect(machine.Refused(), [&] { return "the second window is refused: " + machine.link->status().reason; });
   machine.link->Quit();
   util::SetCrashPointHook(nullptr);
@@ -529,8 +556,8 @@ void TestACopyKeptWhileTheLinkQuitsIsStillReported() {
   LinkedMachine machine;
   WriteFile(machine.notes / "plan.md", "a\nb\nc\n");
   machine.Start(machine.Config());
-  Expect(machine.Reaches(NotesSyncLink::State::Synced), "the notes are linked to the hub");
-  Expect(WaitUntil([&]() { return std::filesystem::exists(machine.hub / "plan.md"); }, 20s), "plan is on the hub");
+  machine.Reaches(NotesSyncLink::State::Synced, "the notes are linked to the hub");
+  Await([&]() { return std::filesystem::exists(machine.hub / "plan.md"); }, "plan is on the hub");
   machine.link.reset();
   WriteFile(machine.notes / "plan.md", "a\nb here\nc\n");
   WriteFile(machine.hub / "plan.md", "a\nb there\nc\n");
@@ -548,8 +575,8 @@ void TestACopyKeptWhileTheLinkQuitsIsStillReported() {
   callbacks.kept_twice = [&](const std::string&, const std::string&) { ++reported; };
   machine.link = std::make_unique<NotesSyncLink>(machine.Config(), std::move(callbacks));
   machine.link->Start();
-  Expect(WaitUntil([&]() { return copy_is_written.load(); }, 20s),
-         "the engine wrote the copy and is held before it says so");
+  Await([&]() { return copy_is_written.load(); },
+        "the engine wrote the copy and is held before it says so");
   machine.link->Quit();
   machine.link.reset();
   util::SetCrashPointHook(nullptr);
@@ -565,11 +592,13 @@ void TestARefusedLinkTakesOverWhenTheHolderCloses() {
   Expect(first_window->Take(&error) == project::remote::MirrorLock::Result::Held, "the first window holds: " + error);
   WriteFile(machine.notes / "plan.md", "plan\n");
   machine.Start(machine.Config());
-  Expect(WaitUntil([&]() { return machine.Refused(); }, 10s), "the second window is refused");
+  Await([&]() { return machine.Refused(); },
+        "the second window is refused");
   first_window.reset();
-  Expect(machine.Reaches(NotesSyncLink::State::Synced), "it syncs once the first window closes, with no Sync now");
-  Expect(WaitUntil([&]() { return std::filesystem::exists(machine.hub / "plan.md"); }, 10s),
-         "and its note reaches the hub");
+  machine.Reaches(NotesSyncLink::State::Synced,
+      "it syncs once the first window closes, with no Sync now");
+  Await([&]() { return std::filesystem::exists(machine.hub / "plan.md"); },
+        "and its note reaches the hub");
 }
 
 void TestATakeOverWithTheHubUnreachableStillCountsWhatWaits() {
@@ -581,13 +610,15 @@ void TestATakeOverWithTheHubUnreachableStillCountsWhatWaits() {
   remote::RemoteHostSession::Config session = machine.Session();
   session.ssh = {"false"};
   machine.Start(machine.Config(std::move(session)));
-  Expect(WaitUntil([&]() { return machine.Refused(); }, 10s), "the second window is refused");
+  Await([&]() { return machine.Refused(); },
+        "the second window is refused");
   first_window.reset();
-  Expect(WaitUntil([&]() { return !machine.link->status().held; }, 10s), "it takes the lock once the first closes");
-  Expect(machine.Reaches(NotesSyncLink::State::Offline), "and is offline, the hub being unreachable");
+  Await([&]() { return !machine.link->status().held; },
+        "it takes the lock once the first closes");
+  machine.Reaches(NotesSyncLink::State::Offline, "and is offline, the hub being unreachable");
   Expect(machine.link->gate().WriteText(machine.notes / "draft.md", "draft\n", project::WriteExpectation::Anything()).ok, "a save lands");
-  Expect(WaitUntil([&]() { return machine.link->status().waiting == 1; }, 10s),
-         [&] { return "its engine counts the save as waiting: " + std::to_string(machine.link->status().waiting); });
+  Await([&]() { return machine.link->status().waiting == 1; },
+        [&] { return "its engine counts the save as waiting: " + std::to_string(machine.link->status().waiting); });
 }
 
 void TestARefusedLinkActsOnlyWhenTheLockFileIsTouched() {
@@ -597,7 +628,8 @@ void TestARefusedLinkActsOnlyWhenTheLockFileIsTouched() {
   Expect(first_window.Take(&error) == project::remote::MirrorLock::Result::Held, "the first window holds: " + error);
   const CounterDelta jobs(util::PerfCounterId::NotesSyncLinkJobs);
   machine.Start(machine.Config());
-  Expect(WaitUntil([&]() { return machine.Refused() && jobs() > 0; }, 10s), "the second window is refused");
+  Await([&]() { return machine.Refused() && jobs() > 0; },
+        "the second window is refused");
   std::uint64_t touches = 0;
   const auto another_window_tries = [&] {
     ++touches;
@@ -606,11 +638,11 @@ void TestARefusedLinkActsOnlyWhenTheLockFileIsTouched() {
   };
   for (int round = 0; round < 20; ++round) {
     const std::uint64_t before = jobs();
-    Expect(WaitUntil([&]() {
+    Await([&]() {
              another_window_tries();
              return jobs() > before;
-           }, 10s),
-           "a touched lock file wakes the refused link");
+           },
+          "a touched lock file wakes the refused link");
   }
   machine.link->Quit();
   Expect(jobs() <= 1 + touches, "its own look at the lock never wakes it again: " + std::to_string(jobs()) +
@@ -648,12 +680,12 @@ void TestALinkThatSyncsKeepsItsEngineWhenTheLockFileIsTouched() {
                                                    }
                                                  }});
   machine.link->Start();
-  Expect(WaitUntil([&]() { return machine.Refused() && worker_changes >= 2; }, 10s),
-         "the second window is refused and watches the lock");
+  Await([&]() { return machine.Refused() && worker_changes >= 2; },
+        "the second window is refused and watches the lock");
   first_window.Release();
   Expect(machine.Refused(), "a lock let go without a touch wakes nobody");
   machine.link->SyncNow();
-  Expect(machine.Reaches(NotesSyncLink::State::Synced), "Sync now takes the free lock and syncs");
+  machine.Reaches(NotesSyncLink::State::Synced, "Sync now takes the free lock and syncs");
 
   const std::uint64_t before = jobs();
   {
@@ -661,11 +693,12 @@ void TestALinkThatSyncsKeepsItsEngineWhenTheLockFileIsTouched() {
     project::remote::MirrorLock third_window(machine.SyncFolder());
     Expect(third_window.Take(&error) == project::remote::MirrorLock::Result::HeldElsewhere, "a third window is refused");
   }
-  Expect(WaitUntil([&]() { return jobs() >= before + 2; }, 10s), "the touch makes the link look at the lock again");
+  Await([&]() { return jobs() >= before + 2; },
+        "the touch makes the link look at the lock again");
   for (const char* name : {"first.md", "second.md"}) {
     WriteFile(machine.hub / name, "from the hub\n");
-    Expect(WaitUntil([&]() { return std::filesystem::exists(machine.notes / name); }, 20s),
-           [&] { return "a later change on the hub still arrives: " + std::string(name); });
+    Await([&]() { return std::filesystem::exists(machine.notes / name); },
+          [&] { return "a later change on the hub still arrives: " + std::string(name); });
   }
   machine.link.reset();
 }
@@ -703,6 +736,8 @@ void RegisterNotesSyncLinkTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncLink/APhoneSyncsNotesOverItsBackgroundLink", TestAPhoneSyncsNotesOverItsBackgroundLink);
   AddTest(tests, "NotesSyncLink/AHostWithNoServerNeedsTheUser", TestAHostWithNoServerNeedsTheUser);
   AddTest(tests, "NotesSyncLink/APathOutsideTheRootIsNamed", TestAPathOutsideTheRootIsNamed);
+  AddTest(tests, "NotesSyncLink/AnotherHubSetsAsideAStateThatCouldNotBeOpenedBefore",
+          TestAnotherHubSetsAsideAStateThatCouldNotBeOpenedBefore);
   AddTest(tests, "NotesSyncLink/LinkingWithAnotherHubSetsTheOldStateAside",
           TestLinkingWithAnotherHubSetsTheOldStateAside);
 }

@@ -18,8 +18,8 @@
 namespace microide::terminal {
 
 struct TerminalHostRequests {
-  std::optional<std::string> open_url;
-  std::optional<TerminalHostEdit> edit;
+  std::vector<std::string> open_urls;
+  std::vector<TerminalHostEdit> edits;
 };
 
 struct TerminalHostOutage {

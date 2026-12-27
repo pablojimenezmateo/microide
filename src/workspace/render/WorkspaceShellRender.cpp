@@ -1,4 +1,5 @@
 #include "workspace/render/StatusBarPaint.h"
+#include "util/TraceFlags.h"
 #include "workspace/render/OverlayPaint.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 #include "workspace/render/NotificationToastPaint.h"
@@ -39,8 +40,7 @@ void WorkspaceShell::RenderClip(const FrameToken& frame_token,
     return;
   }
 
-  static const bool menu_hover_trace =
-      util::PerformanceTrace::FlagEnabled("MICROIDE_TRACE_MENU_HOVER");
+  const bool menu_hover_trace = util::trace_flags::kMenuHover;
   const Uint64 trace_start_ns =
       menu_hover_trace && frame_state_.menu_popups[static_cast<std::size_t>(MenuPopupSlot::Popup)].visible
           ? SDL_GetTicksNS()

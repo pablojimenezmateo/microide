@@ -188,8 +188,11 @@ class WatchedScreen {
     return false;
   }
 
-  bool Shows(std::string_view text) {
-    return Reaches([&](const Model& shown) { return shown.ScreenText().find(text) != std::string::npos; });
+  void AwaitShown(std::string_view text) {
+    Await([&] {
+      Frame();
+      return model.ScreenText().find(text) != std::string::npos;
+    }, [&] { return "the phone to show '" + std::string(text) + "':\n" + model.ScreenText(); });
   }
 
   mobile::TerminalScreen screen;

@@ -18,6 +18,7 @@
 #include "util/Log.h"
 #include "util/Parse.h"
 #include "util/Sha256.h"
+#include "util/StringUtil.h"
 #include "util/TextFileIO.h"
 #include "util/ThreadName.h"
 
@@ -69,7 +70,7 @@ std::string JoinForDisplay(const std::vector<std::string>& argv) {
     const bool plain = !arg.empty() && std::all_of(arg.begin(), arg.end(), [](char c) {
       return std::isalnum(static_cast<unsigned char>(c)) != 0 || std::string_view("@%_-+=:,./").find(c) != std::string_view::npos;
     });
-    out += plain ? arg : "'" + arg + "'";
+    out += plain ? arg : util::SingleQuotedForShell(arg);
   }
   return out;
 }

@@ -201,10 +201,6 @@ std::filesystem::path SystemTrashFolder() {
   return data_home.empty() ? std::filesystem::path() : data_home / "Trash";
 }
 
-TrashOperationResult MovePathToTrash(const std::filesystem::path& path) {
-  return MovePathToTrashFolder(SystemTrashFolder(), path, path);
-}
-
 TrashOperationResult MovePathToTrashFolder(const std::filesystem::path& trash, const std::filesystem::path& path,
                                            const std::filesystem::path& deleted_from) {
   if (trash.empty()) {

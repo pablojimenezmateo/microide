@@ -758,6 +758,77 @@ int PushHostWaitLeft(lua_State* state) {
 }
 #endif
 
+void TestPluginHostARuntimeTakesNoModulePathFromTheEnvironment() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#else
+  TemporaryDirectory hostile;
+  const std::string hostile_lua = (hostile.path() / "?.lua").string();
+  const std::string hostile_library = (hostile.path() / "?.so").string();
+  const ScopedEnvVar path("LUA_PATH", hostile_lua);
+  const ScopedEnvVar versioned_path("LUA_PATH_5_4", hostile_lua);
+  const ScopedEnvVar library_path("LUA_CPATH", hostile_library);
+  const ScopedEnvVar versioned_library_path("LUA_CPATH_5_4", hostile_library);
+  std::string error;
+  const auto runtime = microide::plugin::LuaRuntime::Create(&error);
+  Expect(runtime != nullptr, "the runtime is created");
+  lua_State* state = runtime->state();
+  Expect(luaL_loadstring(state, "return package.path, package.cpath") == LUA_OK, "the chunk compiles");
+  Expect(runtime->PCall(0, 2, &error), "the call completes: " + error);
+  const std::string module_path = lua_tostring(state, -2);
+  const std::string library_search = lua_tostring(state, -1);
+  Expect(module_path.find(hostile.path().string()) == std::string::npos,
+         "LUA_PATH is not where a new state looks for modules: " + module_path);
+  Expect(library_search.find(hostile.path().string()) == std::string::npos,
+         "LUA_CPATH is not where a new state looks for libraries: " + library_search);
+  lua_settop(state, 0);
+#endif
+}
+
+void TestPluginHostAHostileModulePathChangesNothingAPluginRequires() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#else
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path config_home = temp_dir.path() / "config";
+  const std::filesystem::path global_plugins = config_home / "microide" / "plugins";
+  const std::filesystem::path hostile = temp_dir.path() / "hostile";
+  const std::filesystem::path project_root = temp_dir.path() / "project";
+  WriteFile(project_root / "README.md", "fixture\n");
+  WriteFile(hostile / "helper.lua", "return 'from the environment'\n");
+  WriteFile(hostile / "elsewhere.lua", "return 'from the environment'\n");
+  WritePluginInit(
+      global_plugins, "requires",
+      R"(local ide = require("microide")
+local own = require("helper")
+local found, other = pcall(require, "elsewhere")
+return ide.plugin({
+  id = "requires.sample",
+  setup = function(ctx)
+    ctx.log("helper:" .. own)
+    ctx.log("elsewhere:" .. (found and other or "not found"))
+  end
+})
+)");
+  WriteFile(global_plugins / "requires" / "helper.lua", "return 'from the plugin'\n");
+  const ScopedEnvVar path("LUA_PATH", (hostile / "?.lua").string() + ";;");
+  const ScopedEnvVar versioned_path("LUA_PATH_5_4", (hostile / "?.lua").string() + ";;");
+  ScopedPluginConfigHomeEnv config_env(config_home);
+
+  std::vector<std::string> logged;
+  PluginHost host;
+  auto callbacks = MakePluginHostCallbacks();
+  callbacks.log_sink = [&](std::string_view line) { logged.emplace_back(line); };
+  host.SetCallbacks(std::move(callbacks));
+  Expect(host.Reload(project_root), "the plugin loads");
+  const auto said = [&](std::string_view text) {
+    return std::ranges::any_of(logged, [&](const std::string& line) { return line.find(text) != std::string::npos; });
+  };
+  Expect(said("helper:from the plugin"), "a module the plugin ships is the one it gets");
+  Expect(said("elsewhere:not found"), "a module only the environment's path holds is not found");
+#endif
+}
+
 void TestPluginHostOneCallWaitsForItsToolsOnlySoLong() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -783,10 +854,11 @@ void TestPluginHostOneCallWaitsForItsToolsOnlySoLong() {
 int RunToolInTheTemporaryDirectory(lua_State* state) {
   static const std::filesystem::path directory = std::filesystem::temp_directory_path();
   static const microide::plugin::PluginCapabilities capabilities{.process_exec = true};
+  static const microide::plugin::PluginUserEnvironment user;
   const int results = microide::plugin::process_interop::LuaProcessRun(
       state, microide::plugin::PluginFsContext{directory, directory, capabilities,
                                                microide::platform::LocalProcessLauncher(),
-                                               microide::project::LocalFileWriteGate()});
+                                               microide::project::LocalFileWriteGate(), user});
   return results == microide::plugin::lua_error_util::kPendingError ? lua_error(state) : results;
 }
 #endif
@@ -4911,6 +4983,10 @@ void RegisterPluginHostTests(std::vector<TestCase>& tests) {
           TestPluginHostProcessEnvKeyWithEqualsRejected);
   AddTest(tests, "PluginHost/ABufferOpenNobodyListensToPostsNothing",
           TestPluginHostABufferOpenNobodyListensToPostsNothing);
+  AddTest(tests, "PluginHost/ARuntimeTakesNoModulePathFromTheEnvironment",
+          TestPluginHostARuntimeTakesNoModulePathFromTheEnvironment);
+  AddTest(tests, "PluginHost/AHostileModulePathChangesNothingAPluginRequires",
+          TestPluginHostAHostileModulePathChangesNothingAPluginRequires);
   AddTest(tests, "PluginHost/CursorSelectionInterestGate",
           TestPluginHostCursorSelectionInterestGate);
 }

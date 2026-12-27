@@ -185,19 +185,7 @@ std::string QuoteCommandArg(std::string_view argument) {
   if (!CommandArgNeedsQuoting(argument)) {
     return std::string(argument);
   }
-
-  std::string quoted;
-  quoted.reserve(argument.size() + 2);
-  quoted.push_back('\'');
-  for (char c : argument) {
-    if (c == '\'') {
-      quoted += "'\\''";
-      continue;
-    }
-    quoted.push_back(c);
-  }
-  quoted.push_back('\'');
-  return quoted;
+  return util::SingleQuotedForShell(argument);
 }
 
 std::string FormatCommandCompletionToken(const CommandCompletionCandidate& candidate) {
@@ -299,19 +287,7 @@ std::string JoinShellCommandArguments(const std::vector<std::string>& args,
     const std::string& arg = args[i];
     const bool needs_quotes =
         arg.empty() || arg.find_first_of(" \t\n'\"") != std::string::npos;
-    if (!needs_quotes) {
-      joined += arg;
-      continue;
-    }
-    joined.push_back('\'');
-    for (const char c : arg) {
-      if (c == '\'') {
-        joined += "'\\''";
-      } else {
-        joined.push_back(c);
-      }
-    }
-    joined.push_back('\'');
+    joined += needs_quotes ? util::SingleQuotedForShell(arg) : arg;
   }
   return joined;
 }

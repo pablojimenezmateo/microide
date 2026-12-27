@@ -1,5 +1,6 @@
 #pragma once
 
+#include "util/TraceFlags.h"
 #include "workspace/PendingRequestTable.h"
 #include "workspace/debug/DapProtocol.h"
 #include "workspace/JsonRpcMessageFraming.h"
@@ -69,13 +70,7 @@ constexpr std::size_t kMaxDapMessageBytes = 64ull * 1024 * 1024;
 constexpr std::size_t kMaxDapReadBufferBytes = kMaxDapMessageBytes + (1ull * 1024 * 1024);
 constexpr std::size_t kMaxDapEarlyMessages = 10000;
 
-bool DapLifecycleTraceEnabled() {
-  static const bool enabled = []() {
-    const char* value = std::getenv("MICROIDE_TRACE_DAP_LIFECYCLE");
-    return value != nullptr && value[0] != '\0' && value[0] != '0';
-  }();
-  return enabled;
-}
+bool DapLifecycleTraceEnabled() { return util::trace_flags::kDapLifecycle; }
 
 void TraceDapLifecycle(std::string_view adapter_id, int pid, std::string_view phase,
                        std::string_view detail = {}) {

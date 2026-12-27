@@ -30,6 +30,7 @@
 #include <condition_variable>
 #include <map>
 #include <regex>
+#include <set>
 #include <ctime>
 #include <mutex>
 #include <optional>
@@ -1197,6 +1198,50 @@ void TestPortsSubscribePushesANewListener() {
   client->Signal(listener.handle, "KILL");
 }
 
+void TestASecondSubscriberDoesNotTakeAPortFromTheFirst() {
+  ShortTempDir temp;
+  const ScopedEnvVar no_sample_comes("MICROIDE_SERVER_SAMPLE_INTERVAL_MS", "86400000");
+  const std::filesystem::path dir = temp.path() / "s";
+  const auto started = RunServer({"start", "--socket-dir", dir.string(), "--idle-timeout-ms", "50"});
+  Expect(started.success(), "the server starts: " + started.stdout_text + started.stderr_text);
+  std::mutex mutex;
+  std::set<std::int64_t> pushed;
+  Client first;
+  Client second;
+  first.peer.OnNotification(remote::method::kPortsListening, [&](std::uint64_t, const util::JsonValue& params) {
+    std::lock_guard lock(mutex);
+    for (const util::JsonValue& port : params["ports"].AsArray()) {
+      pushed.insert(port.AsInt(0));
+    }
+  });
+  Expect(first.Connect(dir) && second.Connect(dir), "two clients connect");
+  for (Client* client : {&first, &second}) {
+    Expect(client->Ask(remote::method::kServerHello, Hello(temp.path().string())).has_value(), "hello");
+  }
+  const util::JsonValue nothing{util::JsonObject{}};
+  Expect(first.Ask(remote::method::kPortsSubscribe, nothing).has_value(), "the first subscribes");
+  const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  socklen_t length = sizeof(address);
+  Expect(fd >= 0 && ::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0 &&
+             ::listen(fd, 1) == 0 && ::getsockname(fd, reinterpret_cast<sockaddr*>(&address), &length) == 0,
+         "a program listens on the host between two samples");
+  Expect(second.Ask(remote::method::kPortsSubscribe, nothing).has_value(), "the second subscribes, and is told of it");
+  Expect(first.Ask(remote::method::kServerStatus, nothing).has_value(), "the first hears all sent to it before this");
+  {
+    std::lock_guard lock(mutex);
+    Expect(pushed.contains(ntohs(address.sin_port)),
+           "the listing taken for the second subscriber tells the first of the port, or no later sample would");
+  }
+  ::close(fd);
+  first.peer.Stop();
+  second.peer.Stop();
+  const auto stopped = RunServer({"stop", "--socket-dir", dir.string()});
+  Expect(stopped.success(), "stop: " + stopped.stdout_text + stopped.stderr_text);
+}
+
 void TestAPortTakenOverBetweenSamplesGetsItsOwner() {
   TemporaryDirectory root;
   auto client = remote::RemoteServerClient::Create();
@@ -1517,6 +1562,8 @@ void RegisterRemoteServerTests(std::vector<TestCase>& tests) {
           TestTheGitSamplerSleepsUntilTheRepositoryMoves);
   AddTest(tests, "RemoteServer/ListeningPortsSourcesAgreeOnTheLiveHost",
           TestListeningPortsSourcesAgreeOnTheLiveHost);
+  AddTest(tests, "RemoteServer/ASecondSubscriberDoesNotTakeAPortFromTheFirst",
+          TestASecondSubscriberDoesNotTakeAPortFromTheFirst);
   AddTest(tests, "RemoteServer/PortsSubscribePushesANewListener", TestPortsSubscribePushesANewListener);
   AddTest(tests, "RemoteServer/EveryServerLogLineStartsWithItsLocalTime", TestEveryServerLogLineStartsWithItsLocalTime);
   AddTest(tests, "RemoteServer/APortTakenOverBetweenSamplesGetsItsOwner",

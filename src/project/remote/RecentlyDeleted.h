@@ -42,8 +42,8 @@ class RecentlyDeleted {
     std::filesystem::path place;
     std::string failure;
   };
-  Trashed MoveToTrash(const std::filesystem::path& tree, std::string_view path, const Precondition& expect,
-                      const std::filesystem::path& trash);
+  Trashed SetAsideInTrash(const std::filesystem::path& tree, std::string_view path, const Precondition& expect,
+                          const std::filesystem::path& trash);
   void Keep(Item item) { items_.push_back(std::move(item)); }
   std::size_t size() const { return items_.size(); }
   void ExpireBefore(TimePoint cutoff);

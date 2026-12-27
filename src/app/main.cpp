@@ -7,7 +7,7 @@
 #include "platform/OpenFileLimit.h"
 #include "util/CrashPointControl.h"
 #include "util/DebugTrace.h"
-#include "util/TraceChannel.h"
+#include "util/PerformanceTrace.h"
 #include "workspace/control/ControlChannelService.h"
 #include "workspace/control/ControlClient.h"
 #include "workspace/control/ControlProtocol.h"
@@ -24,7 +24,7 @@
 #endif
 
 int main(int argc, char** argv) {
-  microide::util::MarkTracingMainThread();
+  microide::util::PerformanceTrace::StartOnMainThread();
   microide::util::EnsureStandardDescriptorsOpen();
   microide::platform::RaiseOpenFileLimit();
 

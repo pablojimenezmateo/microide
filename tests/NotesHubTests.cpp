@@ -154,7 +154,7 @@ void TestProgramsOnTheHubReachALinkedMachine() {
   WriteFile(session.hub / "Work" / "plan.md", "plan, rewritten on the host\n");
   std::filesystem::rename(session.hub / "Work" / "old.md", session.hub / "Work" / "renamed.md");
   std::filesystem::remove(session.hub / "gone.md");
-  const bool followed = WaitFor(
+  Await(
       [&] {
         session.engine->Flush();
         return Holds(session.notes / "Briefings" / "2026-12-18.md", "briefing\n") &&
@@ -163,9 +163,7 @@ void TestProgramsOnTheHubReachALinkedMachine() {
                !std::filesystem::exists(session.notes / "Work" / "old.md") &&
                !std::filesystem::exists(session.notes / "gone.md");
       },
-      std::chrono::seconds(10));
-  Expect(followed, "a write, a rewrite, a rename and a removal by a program on the host reach the machine "
-                   "with no sync requested");
+      "a write, a rewrite, a rename and a removal by a program on the host reach the machine with no sync requested");
 }
 
 }

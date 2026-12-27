@@ -70,6 +70,16 @@ std::string Component(std::string_view text) {
   return out.substr(0, 64);
 }
 
+std::string HostDirectoryName(std::string_view host) {
+  std::string name = Component(host);
+  if (host.size() > name.size()) {
+    constexpr std::size_t kHashDigits = 12;
+    name.resize(name.size() - kHashDigits - 1);
+    name += "-" + util::HashContent(host).Hex().substr(0, kHashDigits);
+  }
+  return name;
+}
+
 struct LocalStat {
   bool exists = false;
   bool regular = false;
@@ -284,7 +294,7 @@ std::filesystem::path MirrorStore::DefaultDirectory(std::string_view host,
   const std::string slug = Component(basename.empty() ? "root" : basename) + "-" +
                            util::HashContent(host_root).Hex().substr(0, 12);
   return platform::ResolveAppDirectory(platform::UserDirectoryKind::Data, "microide") / "remote" /
-         Component(host) / slug;
+         HostDirectoryName(host) / slug;
 }
 
 void MirrorStore::SweepTree(const std::map<std::string, Entry, std::less<>>* recorded,

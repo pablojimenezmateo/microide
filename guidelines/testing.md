@@ -127,6 +127,14 @@ red on otherwise-correct code.
 - The fixed waits left from before are recorded per file in `tools/fixed-waits.tsv` and
   only go down (`tools/fixed-wait-check.py`, a ctest). A sleep inside a loop that polls
   a condition is not one of them.
+- **A wait has no deadline.** `Await(condition, what)` polls until the condition holds;
+  when it never does, the runner's watchdog fails the test and names what was awaited
+  (pass a callable for `what` when the description needs the state at that moment). A
+  deadline (`WaitUntil`, `WaitFor`, `wait_for`, `wait_until`) is a guess at how slow the
+  machine may be. To assert that something does not happen, wait for something that
+  must happen after the point where it would have: a marker posted behind it on the
+  same queue or stream. The deadline waits left are recorded per file in
+  `tools/deadline-waits.tsv` and only go down; a file not listed there has none.
 - **Watcher backends share one contract suite** (`tests/FileIndexWatcherContractTests.cpp`,
   TD-2026-07-17-036): behavioral changes to `FileIndexWatcher` belong there, asserted
   through the `project::FileIndex` end state so they hold for every backend. Force the

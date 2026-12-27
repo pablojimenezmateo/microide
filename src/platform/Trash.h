@@ -15,7 +15,6 @@ struct TrashOperationResult {
 };
 
 std::filesystem::path SystemTrashFolder();
-TrashOperationResult MovePathToTrash(const std::filesystem::path& path);
 TrashOperationResult MovePathToTrashFolder(const std::filesystem::path& trash, const std::filesystem::path& path,
                                            const std::filesystem::path& deleted_from);
 [[nodiscard]] TrashOperationResult ReserveTrashPlace(const std::filesystem::path& trash,

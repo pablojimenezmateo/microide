@@ -295,6 +295,11 @@ void TestMirrorStoreDefaultDirectory() {
   Expect(a.filename().string().rfind("app-", 0) == 0, "the slug starts with the basename");
   const auto odd = MirrorStore::DefaultDirectory("../evil/host", "/x");
   Expect(odd.parent_path().filename() == ".._evil_host", "a host string is one safe component");
+  const std::string long_host = "ec2-user@ec2-203-0-113-125.ap-southeast-2.compute.amazonaws.com:";
+  const auto one = MirrorStore::DefaultDirectory(long_host + "2222", "/srv/app");
+  const auto other = MirrorStore::DefaultDirectory(long_host + "2223", "/srv/app");
+  Expect(one != other, "two hosts alike in all that fits a name do not share a mirror: " + one.string());
+  Expect(one.parent_path().filename().string().size() <= 64, "and the name still fits");
 }
 
 }

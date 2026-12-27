@@ -2,6 +2,7 @@
 #include "RemoteStreamLinkTestSupport.h"
 
 #include <arpa/inet.h>
+#include <atomic>
 #include <cerrno>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -24,7 +25,6 @@
 #include <mutex>
 #include <functional>
 #include <fstream>
-#include <future>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -529,11 +529,10 @@ void TestWhatATargetSaysWhileTheForwardIsConfirmedIsNotLost() {
     const std::size_t own_line = heard.find("\r\n");
     return own_line != std::string::npos && heard.size() > own_line + 2;
   };
-  const bool answered = WaitUntil(key_exchange_began, std::chrono::seconds(20));
+  Await(key_exchange_began,
+        "the target's greeting arrives with the answer that the forward is open, and the phone goes on to the key exchange");
   cancel->Cancel();
   opener.join();
-  Expect(answered,
-         "the target's greeting arrives with the answer that the forward is open, and the phone goes on to the key exchange");
 }
 
 mobile::Host SavedHost(const Fixture& fixture, const std::string& id) {
@@ -578,11 +577,11 @@ void TestTheLinkReattachesItsTerminalsAfterTheConnectionDrops() {
   const auto terminals = std::make_shared<ReattachLog>();
   link.connection()->Track(terminals, link.connection()->client());
   link.Connect();
-  Expect(WaitForLinkState(log, LinkState::Ready), [&] { return "the link reaches the server:\n" + log.Describe(); });
+  AwaitLinkState(log, LinkState::Ready, [&] { return "the link reaches the server:\n" + log.Describe(); });
   Expect(terminals->clients().size() == 1 && Answers(terminals->clients().front()), "and its client answers");
   fixture.target().DropConnections();
-  Expect(WaitUntil([&] { return terminals->clients().size() == 2; }, std::chrono::seconds(30)),
-         [&] { return "the link opens again after the connection drops:\n" + log.Describe(); });
+  Await([&] { return terminals->clients().size() == 2; },
+        [&] { return "the link opens again after the connection drops:\n" + log.Describe(); });
   const auto clients = terminals->clients();
   Expect(clients[1] != nullptr && clients[1] != clients[0] && Answers(clients[1]),
          "and its terminals are given the new client, which answers");
@@ -603,8 +602,7 @@ void TestTheLinkStopsAtAChangedHostKeyUntilAskedAgain() {
   retries_at_once.min_backoff = retries_at_once.max_backoff = std::chrono::milliseconds(0);
   project::remote::RemoteStreamLink link(std::move(retries_at_once), log.Listener());
   link.Connect();
-  Expect(WaitForLinkState(log, LinkState::Refused),
-         [&] { return "a changed host key stops the link:\n" + log.Describe(); });
+  AwaitLinkState(log, LinkState::Refused, [&] { return "a changed host key stops the link:\n" + log.Describe(); });
   Expect(link.status().message == "The host's key is not the pinned one", "saying why: " + link.status().message);
   Expect(link.status().retry_in == std::chrono::milliseconds{} && fixture.target().AcceptedLogins() == 0,
          "without planning to try again and without logging in");
@@ -612,7 +610,7 @@ void TestTheLinkStopsAtAChangedHostKeyUntilAskedAgain() {
              fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(),
          "the user forgets the old key and trusts the new one");
   link.Connect();
-  Expect(WaitForLinkState(log, LinkState::Ready), [&] { return "asked again, the link is ready:\n" + log.Describe(); });
+  AwaitLinkState(log, LinkState::Ready, [&] { return "asked again, the link is ready:\n" + log.Describe(); });
   Expect(log.Count(LinkState::Connecting) == 2,
          [&] { return "it tried once for each time it was asked:\n" + log.Describe(); });
 }
@@ -632,18 +630,18 @@ class BridgeLink {
   MiLink* get() const { return link_; }
   const std::vector<std::string>& seen() const { return seen_; }
 
-  JsonValue WaitFor(std::string_view state) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+  JsonValue AwaitState(std::string_view state) {
     JsonValue status;
-    while (std::chrono::steady_clock::now() < deadline) {
-      if (Woken(std::chrono::milliseconds(200))) {
+    Await([&] {
+      while (Woken(std::chrono::milliseconds(0))) {
         status = Call(mi_link_status(link_));
         seen_.push_back(status["state"].AsString() + ": " + status["message"].AsString());
         if (status["state"].AsString() == state) {
-          return status;
+          return true;
         }
       }
-    }
+      return false;
+    }, [&] { return "the link to be " + std::string(state) + ", after:\n" + Describe(); });
     return status;
   }
 
@@ -680,8 +678,7 @@ void TestTheBridgeLinkWakesTheAppWithEachState() {
   fixture.wrapper().locked = false;
   BridgeLink link(fixture, id);
   Expect(link.opened()["ok"].AsBool(), "an unlocked terminal key opens the link: " + link.opened()["error"].AsString());
-  Expect(link.WaitFor("ready")["state"].AsString() == "ready",
-         [&] { return "it wakes the app until it is ready:\n" + link.Describe(); });
+  (void)link.AwaitState("ready");
   int late_wakes = 0;
   while (late_wakes < 2 && link.Woken(std::chrono::milliseconds(500))) {
     ++late_wakes;
@@ -694,21 +691,20 @@ void TestTheBridgeLinkWakesTheAppWithEachState() {
          "the ready link lists the host's terminals, none yet: " + util::SerializeJson(listed));
   fixture.wrapper().locked = true;
   fixture.target().DropConnections();
-  const JsonValue lost = link.WaitFor("reconnecting");
+  const JsonValue lost = link.AwaitState("reconnecting");
   Expect(lost["message"].AsString() == "the peer closed the connection",
          [&] { return "a drop is reported with why:\n" + link.Describe(); });
-  Expect(link.WaitFor("ready")["state"].AsString() == "ready",
-         [&] { return "and it reconnects with the key it unlocked once, the window long gone:\n" + link.Describe(); });
+  (void)link.AwaitState("ready");
   mi_link_stop(link.get());
-  Expect(link.WaitFor("stopped")["state"].AsString() == "stopped", [&] { return "stopped:\n" + link.Describe(); });
+  (void)link.AwaitState("stopped");
   fs::remove(fixture.target().InstalledServer());
   mi_link_connect(link.get());
-  const JsonValue missing = link.WaitFor("no-server");
+  const JsonValue missing = link.AwaitState("no-server");
   Expect(missing["message"].AsString().find("from microide on a PC") != std::string::npos,
          [&] { return "a host without the server says what to do:\n" + link.Describe(); });
   Expect(Call(mi_hosts_remove(fixture.hosts().c_str(), id.c_str()))["ok"].AsBool(), "the host is removed");
   mi_link_connect(link.get());
-  Expect(link.WaitFor("refused")["message"].AsString() == "No such host",
+  Expect(link.AwaitState("refused")["message"].AsString() == "No such host",
          [&] { return "the next attempt reads the saved host again:\n" + link.Describe(); });
 }
 
@@ -723,8 +719,9 @@ class PhoneTerminal {
     return model_.ScreenText();
   }
 
-  bool Shows(std::string_view text) {
-    return WaitUntil([&] { return Screen().find(text) != std::string::npos; }, std::chrono::seconds(20));
+  void AwaitShown(std::string_view text) {
+    Await([&] { return Screen().find(text) != std::string::npos; },
+          [&] { return "the phone to show '" + std::string(text) + "':\n" + Screen(); });
   }
 
  private:
@@ -744,8 +741,8 @@ class DesktopShell {
            "a desktop reaches the server the phone started: " + error);
     session.Resize(10, 40);
     Expect(session.StartArgv(host_, "/", {}, {"sh"}), "the desktop opens a shell on the host");
-    Expect(WaitUntil([&] { return session.host_identity().handle != 0; }, std::chrono::seconds(10)),
-           "the host answers the open");
+    Await([&] { return session.host_identity().handle != 0; },
+          "the host answers the open");
   }
 
  private:
@@ -761,7 +758,7 @@ void TestThePhoneAttachesToAHostTerminalTakesItsSizeAndTypesIntoIt() {
   const std::string id = fixture.AddHost(false);
   Expect(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(), "the host's key is pinned");
   BridgeLink link(fixture, id);
-  Expect(link.WaitFor("ready")["state"].AsString() == "ready", [&] { return "the link is ready:\n" + link.Describe(); });
+  (void)link.AwaitState("ready");
 
   DesktopShell shell(fixture);
   terminal::TerminalSession& desktop = shell.session;
@@ -775,14 +772,12 @@ void TestThePhoneAttachesToAHostTerminalTakesItsSizeAndTypesIntoIt() {
 
   PhoneTerminal phone(mi_terminal_attach(link.get(), handle, 30, 100));
   Expect(phone.get() != nullptr, "the phone attaches to it");
-  Expect(WaitUntil([&] { return desktop.rows() == 30 && desktop.columns() == 100; }, std::chrono::seconds(10)),
-         "attaching claims the size: the desktop mirrors the phone's larger pane before anyone types");
+  Await([&] { return desktop.rows() == 30 && desktop.columns() == 100; },
+        "attaching claims the size: the desktop mirrors the phone's larger pane before anyone types");
   mi_terminal_commit_text(phone.get(), "echo phone-$((6*7)); stty size\n");
-  Expect(WaitUntil([&] { return ScreenText(desktop).find("phone-42") != std::string::npos; },
-                   std::chrono::seconds(15)),
-         [&] { return "what the phone types runs in the desktop's shell:\n" + ScreenText(desktop); });
-  Expect(phone.Shows("30 100"),
-         [&] { return "and the phone sees the output, at its own size:\n" + phone.Screen(); });
+  Await([&] { return ScreenText(desktop).find("phone-42") != std::string::npos; },
+        [&] { return "what the phone types runs in the desktop's shell:\n" + ScreenText(desktop); });
+  phone.AwaitShown("30 100");
   desktop.LeaveHost(terminal::HostLeave::Detach);
   phone = PhoneTerminal(nullptr);
   const JsonValue after = Call(mi_link_terminals(link.get(), Cancel().get()));
@@ -805,9 +800,8 @@ struct LinkedPhone {
       : id(fixture.AddHost(false)),
         pinned(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool()),
         link(fixture, id),
-        ready(link.WaitFor("ready")["state"].AsString() == "ready"),
         shell(fixture) {
-    Expect(pinned && ready, [&] { return "the phone reaches the host of the desktop's shell:\n" + link.Describe(); });
+    Expect(pinned, "the host's key is pinned");
   }
   ~LinkedPhone() {
     shell.session.LeaveHost(terminal::HostLeave::Detach);
@@ -818,7 +812,6 @@ struct LinkedPhone {
   std::string id;
   bool pinned;
   BridgeLink link;
-  bool ready;
   DesktopShell shell;
 };
 
@@ -838,15 +831,13 @@ class ShellGate {
     Expect(::mkfifo(path_.c_str(), 0600) == 0, "a fifo the shell waits at");
   }
   std::string WaitCommand() const { return "read go < '" + path_.string() + "'"; }
-  bool Open() const {
+  void Open() const {
     util::UniqueFd gate;
-    return WaitUntil(
-               [&] {
-                 gate = util::UniqueFd(::open(path_.c_str(), O_WRONLY | O_NONBLOCK | O_CLOEXEC));
-                 return gate.IsValid();
-               },
-               std::chrono::seconds(20)) &&
-           ::write(gate.Get(), "go\n", 3) == 3;
+    Await([&] {
+      gate = util::UniqueFd(::open(path_.c_str(), O_WRONLY | O_NONBLOCK | O_CLOEXEC));
+      return gate.IsValid();
+    }, "the shell to wait at the gate");
+    Expect(::write(gate.Get(), "go\n", 3) == 3, "the gate opens");
   }
 
  private:
@@ -869,21 +860,23 @@ void TestALongDropReattachesWithTheOutputInBetweenAndDropsWhatWasTyped() {
   phone.screen.CommitText("echo tick-$((0+1)); " + gate.WaitCommand() +
                           "; for i in 2 3 4 5 6 7 8; do echo tick-$i; done; echo loop-$((6*7)); : > '" +
                           printed.string() + "'\n");
-  Expect(phone.Shows("tick-1\n"), [&] { return "the shell prints its first line:\n" + shown(); });
+  phone.AwaitShown("tick-1\n");
   auto paused = fixture.target().Pause();
   fixture.target().DropConnections();
-  Expect(WaitUntil([&] { return host_status().link_down; }, std::chrono::seconds(30)), "the terminal knows of the drop");
+  Await([&] { return host_status().link_down; },
+        "the terminal knows of the drop");
   phone.screen.CommitText("echo early-$((1+2))\n");
-  Expect(gate.Open() && WaitUntil([&] { return fs::exists(printed); }, std::chrono::seconds(30)),
-         "the shell prints the rest during the drop");
-  Expect(WaitUntil([&] { return host_status().detached; }, std::chrono::seconds(30)), "the drop outlasts the grace");
+  gate.Open();
+  Await([&] { return fs::exists(printed); }, "the shell prints the rest during the drop");
+  Await([&] { return host_status().detached; },
+        "the drop outlasts the grace");
   phone.screen.CommitText("echo late-$((2+2))\n");
   phone.Frame();
   Expect(shown().find("tick-2\n") == std::string::npos, "none of it can have arrived yet");
   paused.reset();
-  Expect(phone.Shows("loop-42\n"), [&] { return "it reattaches by itself and the output in between arrives:\n" + shown(); });
+  phone.AwaitShown("loop-42\n");
   phone.screen.CommitText("echo after-$((4+4))\n");
-  Expect(phone.Shows("after-8\n"), [&] { return "typing works again:\n" + shown(); });
+  phone.AwaitShown("after-8\n");
   const std::string text = shown();
   for (int tick = 1; tick <= 8; ++tick) {
     Expect(Occurrences(text, "tick-" + std::to_string(tick) + "\n") == 1,
@@ -901,20 +894,18 @@ void TestClosingATerminalOnThePhoneEndsItForTheDesktopToo() {
   Fixture fixture;
   AttachedPhone phone(fixture);
   mi_terminal_commit_text(phone.terminal.get(), "echo ready-$((1+1))\n");
-  Expect(phone.terminal.Shows("ready-2"), [&] { return "the shell answers:\n" + phone.terminal.Screen(); });
+  phone.terminal.AwaitShown("ready-2");
   auto paused = fixture.target().Pause();
   fixture.target().DropConnections();
-  Expect(phone.link.WaitFor("reconnecting")["state"].AsString() == "reconnecting",
-         [&] { return "the link says it is reconnecting:\n" + phone.link.Describe(); });
+  (void)phone.link.AwaitState("reconnecting");
   Expect(mi_terminal_end(phone.terminal.get()) == 0, "a terminal is not ended while its host cannot be told");
   paused.reset();
-  Expect(phone.link.WaitFor("ready")["state"].AsString() == "ready", [&] { return "it reconnects:\n" + phone.link.Describe(); });
+  (void)phone.link.AwaitState("ready");
   mi_terminal_commit_text(phone.terminal.get(), "echo alive-$((2+2))\n");
-  Expect(phone.terminal.Shows("alive-4"),
-         [&] { return "and the refused end is not carried out later:\n" + phone.terminal.Screen(); });
+  phone.terminal.AwaitShown("alive-4");
   Expect(mi_terminal_end(phone.terminal.get()) == 1, "with the link back it ends");
-  Expect(WaitUntil([&] { return !phone.shell.session.running(); }, std::chrono::seconds(15)),
-         [&] { return "the phone's close ends the shell the desktop's tab shows:\n" + ScreenText(phone.shell.session); });
+  Await([&] { return !phone.shell.session.running(); },
+        [&] { return "the phone's close ends the shell the desktop's tab shows:\n" + ScreenText(phone.shell.session); });
   const JsonValue listed = Call(mi_link_terminals(phone.link.get(), Cancel().get()));
   const auto& rows = listed["terminals"].AsArray();
   Expect(listed["ok"].AsBool() && rows.size() == 1 && rows[0]["exited"].AsBool(),
@@ -933,8 +924,7 @@ void TestThePhoneStartsATerminalInAFolderOrAtHome() {
         mi_terminal_start(phone.link.get(), folder.c_str(), "echo at-$PWD-$((6*7)); sleep 600", 24, 200));
     Expect(started.get() != nullptr, "the phone starts a terminal");
     const std::string where = folder.empty() ? fixture.target().home().string() : folder;
-    Expect(started.Shows("at-" + where + "-42"),
-           [&] { return "its command runs in " + where + ":\n" + started.Screen(); });
+    started.AwaitShown("at-" + where + "-42");
     const JsonValue listed = Call(mi_link_terminals(phone.link.get(), Cancel().get()));
     const auto& rows = listed["terminals"].AsArray();
     Expect(std::count_if(rows.begin(), rows.end(), [&](const JsonValue& row) { return row["root"].AsString() == folder; }) == 1,
@@ -947,14 +937,13 @@ void TestABlipSendsWhatWasTypedOnceOrSaysItWasNotSent() {
   Fixture fixture;
   AttachedPhone phone(fixture);
   mi_terminal_commit_text(phone.terminal.get(), "echo ready-$((1+1))\n");
-  Expect(phone.terminal.Shows("ready-2"), [&] { return "the shell answers:\n" + phone.terminal.Screen(); });
+  phone.terminal.AwaitShown("ready-2");
   fixture.target().DropConnections();
-  Expect(phone.link.WaitFor("reconnecting")["state"].AsString() == "reconnecting",
-         [&] { return "the link says it is reconnecting:\n" + phone.link.Describe(); });
+  (void)phone.link.AwaitState("reconnecting");
   mi_terminal_commit_text(phone.terminal.get(), "echo blip-$((2*3))\n");
-  Expect(phone.link.WaitFor("ready")["state"].AsString() == "ready", [&] { return "it reconnects:\n" + phone.link.Describe(); });
+  (void)phone.link.AwaitState("ready");
   mi_terminal_commit_text(phone.terminal.get(), "echo after-$((4+4))\n");
-  Expect(phone.terminal.Shows("after-8"), [&] { return "typing works again:\n" + phone.terminal.Screen(); });
+  phone.terminal.AwaitShown("after-8");
   const std::string text = phone.terminal.Screen();
   const bool held_through = text.find("unreachable") == std::string::npos;
   Expect(Occurrences(text, "blip-6\n") == (held_through ? 1U : 0U),
@@ -967,7 +956,7 @@ void TestABridgeLinkToAnUnreachableHostSaysWhenItTriesAgain() {
   Fixture fixture;
   const std::string id = fixture.AddHost(false, FreeLoopbackPort());
   BridgeLink link(fixture, id);
-  const JsonValue offline = link.WaitFor("offline");
+  const JsonValue offline = link.AwaitState("offline");
   Expect(!offline["message"].AsString().empty() && offline["retry_in_ms"].AsInt() == 1000,
          [&] { return "an unreachable host is offline, with why and when it tries again:\n" + link.Describe(); });
 }
@@ -995,7 +984,8 @@ void TestAnOpenThatRunsOutOfTimeLeavesNothingRunning() {
   const auto took = std::chrono::steady_clock::now() - started;
   Expect(std::holds_alternative<mobile::SshFailure>(opened), "a jump slower than the whole budget fails the open");
   Expect(took < std::chrono::seconds(1), "within the budget: " + Millis(took));
-  Expect(WaitUntil([&] { return std::ranges::includes(before, Threads()); }, std::chrono::seconds(20)), "no thread of the attempt is left");
+  Await([&] { return std::ranges::includes(before, Threads()); },
+        "no thread of the attempt is left");
 }
 
 std::unique_ptr<mobile::SshStream> OpenPinnedStream(Fixture& fixture, const std::string& id, bool through_jump,
@@ -1073,6 +1063,19 @@ void TestAStreamWhoseReaderLeavesEndsWithoutASignal() {
   }
 }
 
+bool StopsMoving(const std::function<std::size_t()>& bytes) {
+  std::size_t last = 0;
+  int unchanged = 0;
+  return WaitUntil(
+      [&] {
+        const std::size_t now = bytes();
+        unchanged = now > 0 && now == last ? unchanged + 1 : 0;
+        last = now;
+        return unchanged == 2;
+      },
+      std::chrono::seconds(10), std::chrono::milliseconds(200));
+}
+
 void TestDestroyingAStreamNobodyReadsReturns() {
   for (const bool through_jump : {false, true}) {
     Fixture fixture;
@@ -1082,26 +1085,19 @@ void TestDestroyingAStreamNobodyReadsReturns() {
       return;
     }
     std::optional<util::UniqueFd> reader(std::in_place, stream->TakeFd());
-    int queued = -1;
-    Expect(WaitUntil(
-               [&] {
-                 int now = 0;
-                 const bool stable = ::ioctl(reader->Get(), FIONREAD, &now) == 0 && now > 0 && now == queued;
-                 queued = now;
-                 return stable;
-               },
-               std::chrono::seconds(5), std::chrono::milliseconds(200)),
+    Expect(StopsMoving([&] {
+             int queued = 0;
+             return ::ioctl(reader->Get(), FIONREAD, &queued) == 0 ? static_cast<std::size_t>(queued) : 0;
+           }),
            [&] { return Route(through_jump) + "the output fills the pair nobody reads"; });
-    std::promise<void> destroyed;
-    std::future<void> done = destroyed.get_future();
+    std::atomic<bool> destroyed = false;
     std::thread destroyer([&] {
       stream.reset();
-      destroyed.set_value();
+      destroyed = true;
     });
-    const bool returned = done.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
-    reader.reset();
+    Await([&] { return destroyed.load(); },
+          Route(through_jump) + "destroying a stream returns while its output still waits for a reader");
     destroyer.join();
-    Expect(returned, Route(through_jump) + "destroying a stream nobody reads returns within 2 s");
   }
 }
 
@@ -1117,27 +1113,18 @@ void TestDestroyingAStreamWhoseHostDoesNotReadReturns() {
     ::fcntl(writer->Get(), F_SETFL, ::fcntl(writer->Get(), F_GETFL) | O_NONBLOCK);
     const std::string block(32768, 'x');
     std::size_t taken = 0;
-    std::size_t before = 1;
-    Expect(WaitUntil(
-               [&] {
-                 const bool stalled = taken == before;
-                 before = taken;
-                 for (ssize_t n = 0; (n = ::send(writer->Get(), block.data(), block.size(), MSG_NOSIGNAL)) > 0;) {
-                   taken += static_cast<std::size_t>(n);
-                 }
-                 return stalled && taken == before;
-               },
-               std::chrono::seconds(10), std::chrono::milliseconds(200)),
+    Expect(StopsMoving([&] {
+             for (ssize_t n = 0; (n = ::send(writer->Get(), block.data(), block.size(), MSG_NOSIGNAL)) > 0;) {
+               taken += static_cast<std::size_t>(n);
+             }
+             return taken;
+           }),
            [&] { return Route(through_jump) + "the host that does not read stops taking: " + std::to_string(taken); });
-    std::promise<void> destroyed;
-    std::future<void> done = destroyed.get_future();
-    std::thread destroyer([&] {
-      stream.reset();
-      destroyed.set_value();
-    });
-    const bool returned = done.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
-    destroyer.join();
-    Expect(returned, Route(through_jump) + "destroying a stream whose host does not read returns within 2 s");
+    const auto left = std::chrono::steady_clock::now();
+    stream.reset();
+    const auto took = std::chrono::steady_clock::now() - left;
+    Expect(took < std::chrono::seconds(2),
+           Route(through_jump) + "destroying a stream whose host does not read returns within 2 s: " + Millis(took));
   }
 }
 
@@ -1226,11 +1213,11 @@ constexpr std::chrono::milliseconds kIntoTheHang{500};
 void ExpectALinkEndsAnAttemptTheHostNeverAnswers(Fixture& fixture, const std::string& id, const std::string& hole) {
   {
     BridgeLink link(fixture, id);
-    Expect(link.WaitFor("connecting")["state"].AsString() == "connecting", hole + ": the link starts to connect");
+    (void)link.AwaitState("connecting");
     Expect(!link.Woken(kIntoTheHang), [&] { return hole + ": and hangs:\n" + link.Describe(); });
     const auto stopped_at = std::chrono::steady_clock::now();
     mi_link_stop(link.get());
-    const JsonValue stopped = link.WaitFor("stopped");
+    const JsonValue stopped = link.AwaitState("stopped");
     const auto took = std::chrono::steady_clock::now() - stopped_at;
     Expect(stopped["state"].AsString() == "stopped" && took < kCancelBound,
            [&] { return hole + ": Stop ends the attempt at once, not after a timeout: " + Millis(took) + "\n" +
@@ -1238,7 +1225,7 @@ void ExpectALinkEndsAnAttemptTheHostNeverAnswers(Fixture& fixture, const std::st
     Expect(link.seen().size() == 2, [&] { return hole + ": with no failure reported:\n" + link.Describe(); });
   }
   std::optional<BridgeLink> link(std::in_place, fixture, id);
-  Expect(link->WaitFor("connecting")["state"].AsString() == "connecting", hole + ": a second link starts");
+  (void)link->AwaitState("connecting");
   Expect(!link->Woken(kIntoTheHang), hole + ": and hangs");
   const auto closed_at = std::chrono::steady_clock::now();
   link.reset();
@@ -1267,7 +1254,7 @@ void TestAnOpenThatIsCancelledSaysSo() {
   const mobile::SecretBytes key = fixture.UnwrappedKey("terminal");
   const auto cancel = std::make_shared<project::remote::StreamCancel>();
   std::thread canceller([&] {
-    (void)WaitUntil([&] { return !silent.heard().empty(); }, std::chrono::seconds(20));
+    Await([&] { return !silent.heard().empty(); }, "the open reaches the host");
     cancel->Cancel();
   });
   auto opened = mobile::OpenExecStream(SavedHost(fixture, id), key, "true", mobile::kOpenBudget, cancel);
@@ -1309,8 +1296,8 @@ class HostAskedWatch {
   HostAskedWatch(const HostAskedWatch&) = delete;
   HostAskedWatch& operator=(const HostAskedWatch&) = delete;
 
-  bool Wait() const {
-    return WaitUntil([] { return g_host_was_asked.load(); }, std::chrono::seconds(20));
+  void AwaitAsked(std::string_view what) const {
+    Await([] { return g_host_was_asked.load(); }, what);
   }
 };
 
@@ -1321,9 +1308,9 @@ struct PhoneOfAHostThatStopsAnswering {
       : proxy(fixture.target().port(), std::chrono::milliseconds(0)),
         id(fixture.AddHost(false, proxy.port())),
         pinned(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool()),
-        link(fixture, id),
-        ready(link.WaitFor("ready")["state"].AsString() == "ready") {
-    Expect(pinned && ready, [&] { return "the phone reaches the host:\n" + link.Describe(); });
+        link(fixture, id) {
+    Expect(pinned, "the host's key is pinned");
+    (void)link.AwaitState("ready");
     proxy.DeliverTogether(kNeverDelivered);
   }
 
@@ -1331,7 +1318,6 @@ struct PhoneOfAHostThatStopsAnswering {
   std::string id;
   bool pinned;
   BridgeLink link;
-  bool ready;
 };
 
 struct Answered {
@@ -1340,8 +1326,9 @@ struct Answered {
 };
 
 Answered AnswerWithin(std::future<JsonValue>& asked, std::chrono::milliseconds bound) {
-  const bool in_time = asked.wait_for(bound) == std::future_status::ready;
-  return Answered{.in_time = in_time, .answer = asked.get()};
+  const auto since = std::chrono::steady_clock::now();
+  JsonValue answer = asked.get();
+  return Answered{.in_time = std::chrono::steady_clock::now() - since < bound, .answer = std::move(answer)};
 }
 
 void ExpectLeavingEndsAQuestionTheHostDoesNotAnswer(Fixture& fixture, const std::string& what,
@@ -1351,7 +1338,7 @@ void ExpectLeavingEndsAQuestionTheHostDoesNotAnswer(Fixture& fixture, const std:
   const Cancel cancel;
   std::future<JsonValue> asking =
       std::async(std::launch::async, [&] { return Call(ask(phone.link.get(), cancel.get())); });
-  Expect(asked.Wait(), what + ": the host is asked");
+  asked.AwaitAsked(what + ": the host is asked");
   cancel.Now();
   const Answered answered = AnswerWithin(asking, kCancelBound);
   Expect(answered.in_time && !answered.answer["ok"].AsBool() && answered.answer["error"].AsString() == "cancelled",
@@ -1371,7 +1358,7 @@ void TestALinkClosedWhileItIsAskedAnswersTheQuestion() {
   const Cancel cancel;
   std::future<JsonValue> asking =
       std::async(std::launch::async, [&] { return Call(mi_link_terminals(phone.link.get(), cancel.get())); });
-  Expect(asked.Wait(), "the host is asked for its terminals");
+  asked.AwaitAsked("the host is asked for its terminals");
   const auto closed_at = std::chrono::steady_clock::now();
   phone.link.Close();
   const auto took = std::chrono::steady_clock::now() - closed_at;
@@ -1386,7 +1373,7 @@ void ExpectLeavingEndsAKeyCheck(Fixture& fixture, const std::string& id, const s
   const Cancel cancel;
   std::future<JsonValue> checking =
       std::async(std::launch::async, [&] { return fixture.Check(id, "terminal", cancel); });
-  Expect(WaitUntil(reached, std::chrono::seconds(20)), what + ": the check reaches the host");
+  Await(reached, what + ": the check reaches the host");
   cancel.Now();
   const Answered answered = AnswerWithin(checking, kCancelBound);
   Expect(answered.in_time && answered.answer["outcome"].AsString() == "failed" &&

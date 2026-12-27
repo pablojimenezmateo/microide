@@ -30,8 +30,10 @@ TraceState& State() {
 
 constexpr const char* kDefaultPath = "/tmp/microide-dap.log";
 
+const char* const kSinkNamedAtStartup = std::getenv("MICROIDE_DAP_LOG");
+
 std::string EnvSinkPath() {
-  const char* value = std::getenv("MICROIDE_DAP_LOG");
+  const char* value = kSinkNamedAtStartup;
   if (value == nullptr || value[0] == '\0') {
     return {};
   }

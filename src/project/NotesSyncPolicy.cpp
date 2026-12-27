@@ -15,7 +15,7 @@ namespace microide::project::notes {
 
 namespace {
 
-using Settlement = remote::MirrorSyncEngine::Settlement;
+using Settlement = remote::Settlement;
 
 constexpr std::array<std::string_view, 12> kMonths = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                                       "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
@@ -62,7 +62,7 @@ std::optional<std::string> MergeNoteTexts(const std::string& base, const std::st
   return compare::MergeResultText(model);
 }
 
-Settlement SettleReminderConflict(const remote::MirrorSyncEngine::ConflictSides& sides) {
+Settlement SettleReminderConflict(const remote::ConflictSides& sides) {
   const auto keep = [](bool local) {
     return Settlement{.kind = local ? Settlement::Kind::KeepLocal : Settlement::Kind::TakeHost, .merged = {}};
   };
@@ -84,7 +84,7 @@ Settlement SettleReminderConflict(const remote::MirrorSyncEngine::ConflictSides&
   return keep(local.has_value() == kept_over_a_removal);
 }
 
-Settlement SettleNoteConflict(const remote::MirrorSyncEngine::ConflictSides& sides) {
+Settlement SettleNoteConflict(const remote::ConflictSides& sides) {
   if (ReminderNoteOf(sides.path).has_value()) {
     return SettleReminderConflict(sides);
   }

@@ -346,7 +346,8 @@ void RemoteServer::InstallSearchHandlers(Connection& connection) {
                 }};
         completion = project::RunProjectSearch(
             served->tree.root(), query, options,
-            std::make_shared<const std::vector<std::string>>(std::move(*paths)), sink, cancel, token);
+            std::make_shared<const std::vector<std::string>>(std::move(*paths)), sink, cancel, token,
+            search_worker_cap_);
         sink.results({});
       }
       WithPeer(connection_id, [&](remote::RemotePeer& peer) {
@@ -819,7 +820,7 @@ void RemoteServer::HandleObjectFetch(Connection& connection, std::uint64_t id,
                                      const util::JsonValue& params) {
   const std::shared_ptr<ServedTree> served = TreeOf(connection);
   const util::JsonValue& objects = params["objects"];
-  if (!served || !objects.IsArray() || objects.AsArray().size() > 4096) {
+  if (!served || !objects.IsArray() || objects.AsArray().size() > remote::RemoteWorkspace::kMaxObjectsPerFetch) {
     ReplyInvalidParams(connection.peer, id, served != nullptr,
                        "objects must be an array of at most 4096");
     return;

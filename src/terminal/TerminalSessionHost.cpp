@@ -737,10 +737,10 @@ bool TerminalSession::ApplyHostFrame(TerminalHostFrame frame) {
       pending_clipboard_text_ = std::move(*frame.clipboard);
     }
     if (frame.open_url) {
-      host_.requests.open_url = std::move(*frame.open_url);
+      host_.requests.open_urls.push_back(std::move(*frame.open_url));
     }
     if (frame.edit) {
-      host_.requests.edit = std::move(*frame.edit);
+      host_.requests.edits.push_back(std::move(*frame.edit));
     }
     if (frame.notification) {
       pending_notification_ = Notification{.title = std::move(frame.notification->title),

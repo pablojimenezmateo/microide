@@ -326,7 +326,7 @@ void TestANewLinkStartsOnlyOnceTheOneBeforeItHasGone() {
   first_gone = in_use->Gone();
   std::thread linking_again([&] { phone.SyncWith(hub()); });
   const mobile::PhoneNotes::Link* first = in_use.get();
-  Expect(WaitUntil([&] { return phone.link().get() != first; }, kNotesBudget), "the notes let go of their first link");
+  Await([&] { return phone.link().get() != first; }, "the notes let go of their first link");
   in_use.reset();
   linking_again.join();
   Expect(gone_when_the_next_connected == 1,
