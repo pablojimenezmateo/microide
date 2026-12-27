@@ -1455,6 +1455,20 @@ void TestTextViewportTypedCharactersCoalesceIntoWordUndoSteps() {
          "redo should restore the second word run");
 }
 
+void TestTextViewportTypedNonAsciiCharactersCoalesceLikeAsciiOnes() {
+  TextViewport viewport;
+  viewport.LoadContent("", "/tmp/undo-coalesce-utf8.txt");
+  for (const char* typed : {"n", "a", "\xC3\xAF", "v", "e", " ", "\xC3\xA9", "t", "\xC3\xA9"}) {
+    viewport.InsertText(typed);
+  }
+  Expect(viewport.lines()[0] == "na\xC3\xAFve \xC3\xA9t\xC3\xA9", "fixture: the typed text");
+  Expect(viewport.Undo() && viewport.lines()[0] == "na\xC3\xAFve ",
+         "one undo removes the last word, accents included, got: " + std::string(viewport.lines()[0]));
+  Expect(viewport.Undo() && viewport.lines()[0].empty(),
+         "and the next one the first word, got: " + std::string(viewport.lines()[0]));
+  Expect(!viewport.Undo(), "two words are two undo steps");
+}
+
 void TestTextViewportCaretJumpBreaksTypingCoalesce() {
   TextViewport viewport;
   viewport.LoadContent("", "/tmp/undo-coalesce-break.txt");
@@ -7714,6 +7728,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportOccurrenceSeedOfALaggingPaneStaysInTheDocument);
   AddTest(tests, "TextViewport/APathChangeRehighlightsInTheNewLanguage",
           TestTextViewportAPathChangeRehighlightsInTheNewLanguage);
+  AddTest(tests, "TextViewport/TypedNonAsciiCharactersCoalesceLikeAsciiOnes",
+          TestTextViewportTypedNonAsciiCharactersCoalesceLikeAsciiOnes);
   AddTest(tests, "TextViewport/UndoingPastedBytesRestoresTheEncoding",
           TestTextViewportUndoingPastedBytesRestoresTheEncoding);
   AddTest(tests, "TextViewport/TypingInTheHeadDetectsTheHighlightLanguageOnlyWhereTheTextDecidesIt",
