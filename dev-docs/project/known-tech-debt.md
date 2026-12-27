@@ -23,28 +23,6 @@ TD-462 (won't-do) and TD-463 (resolved) moved on 2026-12-09 to
 TD-459, 474, 475 and 479 (resolved) moved on 2026-12-22 to
 `guidelines/tech-debt/archive/2026-12-22-resolved-debt-ledger.md`.
 
-### TD-2026-12-05-460 — on CI's qa-asan, Go to File's index of a freshly opened big project can stay empty.
-
-The `big-repo` QA scenario (a `--shared` clone of this repository opened with
-`project-open`) failed on qa-deep run 47526024237 (main at b5b430e88), first try and
-retry: the tree listed `src` at once, but Go to File found nothing for 50 s, and the
-overlay's index said `{files: 0, version: 2, truncated: false, scansSuperseded: 0}`.
-The scenario's own comment records two earlier CI failures of the same shape; the
-three runs before it on main passed it in 4-7 s, and the same commit's ASan build
-passes it locally in 14 s. Version 2 is the deferred `SetRoot` plus one applied
-initial batch, so an initial batch with no created files was applied -- the native
-setup walk (`watch::NativeSetupWalk`, 2.3 s into the run in the log) listed nothing,
-or a walk stopped part-way (`stop_native_setup`, which publishes nothing) was
-followed by one that did. The app log has no `FileIndexWatcher` warning (watch
-exhaustion keeps listing files anyway: `CollectTrackedCreations` collects whether or
-not a watch was added). Since the commit after this entry, the overlay's index dump also carries the
-index's own file count (`indexFiles`; `files` is the finder's cache), how many
-initial batches the index applied since its root was set (`initialBuilds`) and how
-many files the last one listed (`lastInitialFiles`), and the watcher starts so far
-(`watcherStarts`): `initialBuilds: 0` is a walk that never published (stopped, or a
-restarted watcher's generation guard dropped it); `initialBuilds >= 1,
-lastInitialFiles: 0` is a walk that listed nothing. Read those at the next sighting.
-
 ### TD-2026-12-09-461 — after work on huge files the allocator keeps a gigabyte the editor has freed.
 
 Soak 141660795954 (editing, 2a79282e5): a run over 50 MB files and diffs of them

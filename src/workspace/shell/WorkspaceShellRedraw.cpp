@@ -713,7 +713,10 @@ bool WorkspaceShell::ReloadProjectIfFilesChanged() {
         static_cast<unsigned long long>(ready->generation));
   }
 
-  ApplyProjectChangeBatch(*ready);
+  const bool file_views_refreshed = ApplyProjectChangeBatch(*ready);
+  if (index_metadata_pending && !file_views_refreshed) {
+    RefreshProjectFileViews();
+  }
   if (glue_->markdown_view_service != nullptr) {
     std::vector<std::filesystem::path> changed;
     changed.reserve(ready->file_changes.size());

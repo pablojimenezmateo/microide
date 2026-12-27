@@ -8486,6 +8486,46 @@ void TestWorkspaceShellAnOpenGoToFileListsWhatTheInitialIndexBrings() {
          "\"No matching files\" over 5000 indexed files until the next keystroke");
 }
 
+void TestWorkspaceShellAnIndexLandingBesideARepositoryChangeRefreshesGoToFile() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "README.md", "root\n");
+  InitializeGitRepo(root);
+  CommitAll(root, "Add the fixture", "fixture");
+
+  WorkspaceShell shell;
+  WorkspaceShellTestAccess::RegisterLifecycleWakeEvents(shell);
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false),
+         "the fixture should open the project");
+  Expect(WorkspaceShellTestAccess::SettleInitialFileIndex(shell), "the project's own initial index lands first");
+  Expect(WorkspaceShellTestAccess::QuiesceFileIndexWatcherForTesting(shell),
+         "the fixture's batches are the only ones");
+  WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
+  Expect(WorkspaceShellTestAccess::ExecuteFilesFromShortcut(shell), "Ctrl+P opens Go to File");
+  WorkspaceShellTestAccess::SetFileFinderQuery(shell, "RemoteHostSession.cpp");
+  Expect(WorkspaceShellTestAccess::FileFinderResultCount(shell) == 0, "nothing indexed matches yet");
+
+  WriteFile(root / "staged.txt", "staged\n");
+  Expect(RunGitCommand(root, {"add", "staged.txt"}) == 0, "the fixture stages a file, which rewrites the git index");
+  platform::IndexUpdateBatch initial;
+  initial.is_initial = true;
+  platform::IndexUpdateBatch::Change change;
+  change.kind = platform::IndexUpdateBatch::Kind::CreatedOrModified;
+  change.entry.relative_path = std::filesystem::path("src") / "remote" / "RemoteHostSession.cpp";
+  initial.changes.push_back(change);
+  change.entry.relative_path = "README.md";
+  initial.changes.push_back(change);
+  Expect(WorkspaceShellTestAccess::DispatchFileIndexWatcherBatchForTesting(shell, std::move(initial)),
+         "the fixture should have a file index watcher");
+
+  const std::uint64_t applied_before = WorkspaceShellTestAccess::LastAppliedProjectChangeGeneration(shell);
+  WorkspaceShellTestAccess::ReloadProjectIfFilesChanged(shell);
+  Expect(WorkspaceShellTestAccess::LastAppliedProjectChangeGeneration(shell) != applied_before,
+         "the reload that takes the index also applies the repository change it sampled");
+  Expect(WorkspaceShellTestAccess::FileFinderResultCount(shell) == 1,
+         "an index that lands in the reload that applies a repository-only change still refreshes Go to File");
+}
+
 void TestWorkspaceShellTruncatedIndexBatchNotifiesOnce() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -9859,6 +9899,8 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellTruncatedIndexBatchNotifiesOnce);
   AddTest(tests, "WorkspaceShell/AnOpenGoToFileListsWhatTheInitialIndexBrings",
           TestWorkspaceShellAnOpenGoToFileListsWhatTheInitialIndexBrings);
+  AddTest(tests, "WorkspaceShell/AnIndexLandingBesideARepositoryChangeRefreshesGoToFile",
+          TestWorkspaceShellAnIndexLandingBesideARepositoryChangeRefreshesGoToFile);
   AddTest(tests, "WorkspaceShell/AProjectWhoseFolderIsDeletedSaysSo", TestWorkspaceShellAProjectWhoseFolderIsDeletedSaysSo);
   AddTest(tests, "WorkspaceShell/ProjectWatcherIgnoresGitignoredDirectories",
           TestWorkspaceShellProjectWatcherIgnoresGitignoredDirectories);
