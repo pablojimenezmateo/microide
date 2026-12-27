@@ -207,7 +207,7 @@ bool NotesSyncLink::Closing() const {
 
 std::optional<bool> NotesSyncLink::HubLists(std::string_view path) const {
   const std::shared_ptr<Engine> engine = CurrentEngine();
-  if (engine == nullptr || !engine->engine->status().synced_once) {
+  if (engine == nullptr || !engine->engine->status().synced_once()) {
     return std::nullopt;
   }
   const MirrorSyncEngine::ContentState state = engine->engine->StateOf(path);
@@ -685,7 +685,7 @@ NotesSyncLink::Status NotesSyncLink::status() const {
     out.reason = std::move(held_offline);
     out.held = true;
   } else if (hub == NotesHubConnection::State::Ready) {
-    if (synced.Busy() || !synced.synced_once) {
+    if (synced.Busy() || !synced.synced_once()) {
       out.state = State::Syncing;
     } else if (!synced.error.empty()) {
       out.state = State::Stopped;

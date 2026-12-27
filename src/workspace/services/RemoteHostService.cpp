@@ -422,11 +422,11 @@ void RemoteHostService::ApplyProject(const std::filesystem::path& tree) {
                                 .args = {record.host}}});
       } else if (sync.unreadable > 0 && !sync.syncing) {
         row(Tone::Warning, UnreadableOnHostSentence(sync.unreadable, record.host, sync.first_unreadable, "the mirror"));
-      } else if (sync.syncing && !sync.synced_once) {
+      } else if (sync.syncing && !sync.synced_once()) {
         row(Tone::Info, "Syncing " + label + "… (" + std::to_string(sync.absent) + " files to fetch)");
       } else {
         dismiss();
-        if (sync.synced_once && !entry.announced_sync && operations_.notify) {
+        if (sync.synced_once() && !entry.announced_sync && operations_.notify) {
           entry.announced_sync = true;
           operations_.notify(NotificationService::Request{
               .tone = Tone::Info,
@@ -666,7 +666,7 @@ editor::WelcomeRemoteStatus RemoteHostService::StatusBlock(std::string_view host
     block.detail = sync.error;
   } else if (sync.held_deletes > 0) {
     stage(std::to_string(sync.held_deletes) + " deletes held", Stage::Attention);
-  } else if (!sync.synced_once) {
+  } else if (!sync.synced_once()) {
     stage("syncing " + std::to_string(sync.files - std::min(sync.absent, sync.files)) + " / " +
               std::to_string(sync.files) + " files",
           Stage::Active);
@@ -2538,7 +2538,7 @@ void RemoteHostService::PublishStatusSegment() {
     const remote::RemoteProjectRecord record = entry.project->record();
     connections.emplace_back(record.host, entry.status.state);
     const remote::MirrorSyncEngine::Status sync = entry.project->engine().status();
-    if (sync.syncing && !sync.synced_once) {
+    if (sync.syncing && !sync.synced_once()) {
       first_sync = true;
       sync_files += sync.files;
       sync_absent += sync.absent;

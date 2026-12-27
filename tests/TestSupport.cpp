@@ -166,6 +166,31 @@ std::string CpuTimingWindow::Describe() const {
          " ms of the thread's CPU";
 }
 
+namespace {
+
+std::mutex g_awaited_mutex;
+std::string g_awaited;
+
+void SetAwaited(std::string_view what) {
+  std::lock_guard lock(g_awaited_mutex);
+  g_awaited = what;
+}
+
+}
+
+void Await(const std::function<bool()>& met, std::string_view what) {
+  SetAwaited(what);
+  while (!met()) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  SetAwaited({});
+}
+
+std::string WhatTheTestAwaits() {
+  std::lock_guard lock(g_awaited_mutex);
+  return g_awaited;
+}
+
 bool WaitUntil(const std::function<bool()>& predicate,
                std::chrono::milliseconds timeout,
                std::chrono::milliseconds poll_interval,

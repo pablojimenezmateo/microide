@@ -49,7 +49,7 @@ void TestRemoteProjectOpensAMirrorOverSsh() {
   const bool synced = WaitUntil(
       [&] {
         project.engine().Flush();
-        return project.engine().status().synced_once;
+        return project.engine().status().synced_once();
       },
       std::chrono::seconds(20), std::chrono::milliseconds(20));
   Expect(synced, "it connects and syncs: " + project.engine().status().error + " / " +
@@ -113,7 +113,7 @@ void TestRemoteProjectReopensWithTheTableItSaved() {
     Expect(WaitUntil(
                [&] {
                  project.engine().Flush();
-                 return project.engine().status().synced_once;
+                 return project.engine().status().synced_once();
                },
                std::chrono::seconds(20), std::chrono::milliseconds(20)),
            [&] { return "it syncs: " + project.engine().status().error; });
@@ -144,7 +144,7 @@ void TestASecondWindowOpensTheMirrorOnlyOnceTheFirstCloses() {
   auto first = std::make_unique<remote::RemoteProject>(config, nullptr);
   std::string error;
   Expect(first->Open(&error), "the first window opens the project: " + error);
-  Expect(WaitUntil([&] { return first->engine().status().synced_once; }, std::chrono::seconds(20),
+  Expect(WaitUntil([&] { return first->engine().status().synced_once(); }, std::chrono::seconds(20),
                    std::chrono::milliseconds(10)),
          "and syncs");
   const std::filesystem::path in_flight = config.mirror_directory / "meta" / "incoming" / "pull-in-flight";
@@ -245,7 +245,7 @@ void TestReleasingTheMirrorKeepsASaveASilentHostNeverTook() {
   auto first = std::make_unique<remote::RemoteProject>(patient, nullptr);
   std::string error;
   Expect(first->Open(&error), "the project opens: " + error);
-  Expect(WaitUntil([&] { return first->engine().status().synced_once; }, std::chrono::seconds(20),
+  Expect(WaitUntil([&] { return first->engine().status().synced_once(); }, std::chrono::seconds(20),
                    std::chrono::milliseconds(10)),
          "and syncs");
   const std::optional<remote::ServerStatus> status = first->session().connection()->client()->Status(&error);
@@ -276,7 +276,7 @@ void TestAReopenTouchesTheTableOnlyOnceTheOldOwnerLetGo() {
   {
     remote::RemoteProject first(config, nullptr);
     Expect(first.Open(&error), "the project opens: " + error);
-    Expect(WaitUntil([&] { return first.engine().status().synced_once; }, std::chrono::seconds(20),
+    Expect(WaitUntil([&] { return first.engine().status().synced_once(); }, std::chrono::seconds(20),
                      std::chrono::milliseconds(10)),
            "and syncs");
   }
@@ -354,7 +354,7 @@ void TestRemoteProjectBenchFirstSync() {
     std::string error;
     Expect(project.Open(&error), "opens: " + error);
     const bool synced = WaitUntil(
-        [&] { return project.engine().status().synced_once; }, std::chrono::seconds(120),
+        [&] { return project.engine().status().synced_once(); }, std::chrono::seconds(120),
         std::chrono::milliseconds(2));
     Expect(synced, "synced: " + project.engine().status().error);
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start)

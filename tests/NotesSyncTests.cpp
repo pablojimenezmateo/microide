@@ -321,7 +321,7 @@ void TestADamagedTableIsSetAsideAndRelinks() {
   const remote::MirrorSyncEngine::Status status = laptop.Status();
   Expect(!status.state_set_aside.empty() && std::filesystem::exists(std::filesystem::path(status.state_set_aside) / "state"),
          "the damaged table is kept under a dated name and reported: " + status.state_set_aside);
-  Expect(status.error.empty() && status.synced_once, "and the machine links again: " + status.error);
+  Expect(status.error.empty() && status.synced_once(), "and the machine links again: " + status.error);
   Expect(laptop.Has("plan.md", "plan\n") && ConflictCopies(laptop.session.notes, "laptop").empty() &&
              status.conflicts == 0,
          "equal notes are agreed again with no copy");

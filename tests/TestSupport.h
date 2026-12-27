@@ -63,6 +63,9 @@ class CpuTimingWindow {
   std::chrono::nanoseconds start_{};
 };
 
+void Await(const std::function<bool()>& met, std::string_view what);
+std::string WhatTheTestAwaits();
+
 bool WaitUntil(const std::function<bool()>& predicate,
                std::chrono::milliseconds timeout = std::chrono::seconds(2),
                std::chrono::milliseconds poll_interval = std::chrono::milliseconds(5),

@@ -44,9 +44,6 @@ namespace microide::project::remote {
 
 class MirrorSyncEngine {
  public:
-  using ConflictSides = remote::ConflictSides;
-  using Settlement = remote::Settlement;
-
   struct Policy {
     std::function<Settlement(const ConflictSides& sides)> settle_conflict;
     std::function<std::string(std::string_view path, int attempt)> name_conflict_copy;
@@ -84,7 +81,7 @@ class MirrorSyncEngine {
   struct Status {
     bool syncing = false;
     bool applying_host_changes = false;
-    bool synced_once = false;
+    std::uint64_t passes_completed = 0;
     std::string error;
     std::size_t files = 0;
     std::size_t absent = 0;
@@ -111,6 +108,7 @@ class MirrorSyncEngine {
     std::size_t host_changed_files = 0;
     std::uint64_t pending_revision = 0;
 
+    bool synced_once() const { return passes_completed > 0; }
     bool Busy() const { return syncing || applying_host_changes; }
   };
 
@@ -291,7 +289,7 @@ class MirrorSyncEngine {
   std::atomic<bool> local_rescan_requested_{false};
   std::atomic<bool> loading_{false};
   bool store_failed_ = false;
-  bool synced_once_ = false;
+  std::uint64_t passes_completed_ = 0;
   bool state_save_deferred_ = false;
   std::chrono::steady_clock::time_point state_save_deferred_since_{};
   void SaveDeferredIfIdle();

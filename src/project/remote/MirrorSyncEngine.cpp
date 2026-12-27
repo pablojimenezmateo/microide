@@ -1179,7 +1179,7 @@ ReconcileInputs MirrorSyncEngine::InputsOfReconcile() const {
   return ReconcileInputs{
       .store = store_,
       .max_file_bytes = options_.max_file_bytes,
-      .synced_once = synced_once_,
+      .synced_once = passes_completed_ > 0,
       .change_underway = [this](const std::string& path) { return local_changes_underway_.Covers(path); },
       .save_waits = [this](const std::string& path) { return SaveWaits(path); }};
 }
@@ -1217,7 +1217,7 @@ bool MirrorSyncEngine::InBranchEvent() const { return held_deletes_.InBranchEven
 void MirrorSyncEngine::SetSyncing(bool syncing) {
   std::lock_guard lock(mutex_);
   status_.syncing = syncing;
-  status_.synced_once = synced_once_;
+  status_.passes_completed = passes_completed_;
 }
 
 void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
@@ -1233,7 +1233,7 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
   if (rescan_requested && !swept.has_value()) {
     store_.FindUnrecordedFiles();
   }
-  if (!synced_once_ || rescan_requested || swept.has_value()) {
+  if (passes_completed_ == 0 || rescan_requested || swept.has_value()) {
     AdoptUntrackedLocalFiles(swept.has_value() ? std::move(*swept) : TakeUntrackedLocalFiles());
   }
   DrainTreeOps();
@@ -1297,7 +1297,7 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
   Save();
   Changed();
   Execute(std::move(plan), [this]() {
-    synced_once_ = true;
+    ++passes_completed_;
     SetSyncing(false);
     ListPending();
     Save();

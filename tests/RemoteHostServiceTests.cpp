@@ -1885,7 +1885,7 @@ void TestProjectHomeStatusBlockFollowsTheConnection() {
              syncing.stages[2].text == "syncing 3 / 10 files" &&
              syncing.stages[2].state == Stage::Active,
          "a first sync's progress: '" + (syncing.stages.size() == 3 ? syncing.stages[2].text : std::string()) + "'");
-  sync.synced_once = true;
+  sync.passes_completed = 1;
   sync.absent = 0;
   sync.dirty = 2;
   const editor::WelcomeRemoteStatus synced = block(State::Ready);
@@ -3193,7 +3193,7 @@ void TestHeldMassDeleteIsAppliedFromItsRow() {
              [&] {
                Pump(shell);
                const auto snapshot = WorkspaceShellTestAccess::RemoteHosts(shell).SnapshotOf(mirror);
-               return snapshot.has_value() && snapshot->sync.synced_once && !snapshot->sync.syncing &&
+               return snapshot.has_value() && snapshot->sync.synced_once() && !snapshot->sync.syncing &&
                       snapshot->sync.absent == 0 && std::filesystem::exists(mirror / "gone" / "f139");
              },
              std::chrono::seconds(60), std::chrono::milliseconds(10)),
