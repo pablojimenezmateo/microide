@@ -27,7 +27,8 @@ class _Documents:
 
 
 class StateFaultActionTest(unittest.TestCase):
-    def monkey(self, seed: int, dirty: bool = False, saves_take: bool = True, relaunches: int = 0):
+    def monkey(self, seed: int, dirty: bool = False, saves_take: bool = True, relaunches: int = 0,
+               modal: str | None = None):
         import random
         import monkey as mk
         monkey = mk.Monkey.__new__(mk.Monkey)
@@ -51,6 +52,9 @@ class StateFaultActionTest(unittest.TestCase):
 
             def record_external(self, row):
                 monkey.sent.append(row)
+
+            def ui(self):
+                return {"modal": modal}
         monkey.app = App()
         return monkey
 
@@ -104,6 +108,14 @@ class StateFaultActionTest(unittest.TestCase):
         self.assertEqual(unsaved.coldstart_action(), "coldstart:unsaved")
         spent = self.monkey(4, relaunches=3)
         self.assertEqual(spent.coldstart_action(), "type:instead")
+
+    def test_with_a_question_already_open_the_app_is_not_quit(self) -> None:
+        # A prompt in front holds a quit until it is answered: the fault's quit
+        # timed out as "quit did not exit the app" (crash seed 61).
+        asked = self.monkey(4, modal="unsaved-prompt")
+        self.assertEqual(asked.statefault_action(), "statefault:unsaved")
+        self.assertEqual(asked.coldstart_action(), "coldstart:unsaved")
+        self.assertEqual((asked.sent, asked.relaunches), ([], 0))
 
     def test_a_replay_runs_the_recorded_fault_and_ignores_one_it_does_not_know(self) -> None:
         monkey = self.monkey(1)

@@ -2556,7 +2556,7 @@ class Monkey:
         if self.relaunches >= self.max_relaunches:
             return self.type_action()
 
-        if not self._nothing_unsaved():
+        if not self._quit_asks_nothing():
             return "statefault:unsaved"
         self.relaunches += 1
         kind = self.rng.choice(mo.STATE_FAULT_KINDS)
@@ -2572,7 +2572,7 @@ class Monkey:
         same one."""
         if self.relaunches >= self.max_relaunches:
             return self.type_action()
-        if not self._nothing_unsaved():
+        if not self._quit_asks_nothing():
             return "coldstart:unsaved"
         self.relaunches += 1
         spec = mo.cold_start_spec(self.rng, [name for name in self.files
@@ -2582,13 +2582,15 @@ class Monkey:
         self.state = "relaunched"
         return "coldstart:spec"
 
-    def _nothing_unsaved(self) -> bool:
-        """Whether a quit asks nothing, after a save of everything if need be."""
+    def _quit_asks_nothing(self) -> bool:
+        """Whether a quit ends the app without a question: nothing unsaved,
+        after a save of everything if need be, and no question already open
+        (a prompt in front holds the quit until it is answered)."""
         def unsaved() -> bool:
             return any(doc.get("dirty") for doc in self.data.documents(all_projects=True))
         if unsaved():
             self.app.send_line("save-all")
-        return not unsaved()
+        return not unsaved() and not self.app.ui().get("modal")
 
     def _state_write_notice(self) -> str | None:
         for row in self.app.query("notifications"):
