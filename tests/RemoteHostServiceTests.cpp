@@ -1701,7 +1701,7 @@ void TestTwoProjectsOnAHostSubscribeToItsPortsOnceEach() {
       const std::filesystem::path mirrored =
           project::ProjectId::ForRemote(fixture.target, file.parent_path().string()).IoRoot() / file.filename();
       WriteFile(file, text);
-      Expect(fixture.PumpUntil([&] { return ReadFile(mirrored) == text; }, std::chrono::seconds(30)),
+      Expect(fixture.PumpUntil([&] { return Holds(mirrored, text); }, std::chrono::seconds(30)),
              "a change on the host reaches its project");
     }
   }
