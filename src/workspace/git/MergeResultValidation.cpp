@@ -73,10 +73,12 @@ void RebaselineMergeResult(MergeTabState& merge_tab, std::optional<std::string> 
 }
 
 void SyncMergeResultDirtyWithBaseline(MergeTabState& merge_tab) {
-  merge_tab.result_viewport.SetDirty(
-      !merge_tab.persisted_output_baseline.has_value() ||
-      *merge_tab.persisted_output_baseline !=
-          merge_tab.result_viewport.SerializeDocumentText(merge_tab.result_line_ending));
+  if (!merge_tab.persisted_output_baseline.has_value()) {
+    merge_tab.result_viewport.SetDirty(ResolvedResultShouldExist(merge_tab));
+    return;
+  }
+  merge_tab.result_viewport.SetDirty(*merge_tab.persisted_output_baseline !=
+                                     merge_tab.result_viewport.SerializeDocumentText(merge_tab.result_line_ending));
 }
 
 std::optional<MergeValidationResult> StaleMergeIssue(const MergeTabState& merge_tab) {

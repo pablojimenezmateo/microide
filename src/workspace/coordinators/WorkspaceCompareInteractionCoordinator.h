@@ -41,6 +41,7 @@ class CompareInteractionCoordinator {
     std::function<void(CompareTabState&)> refresh_compare_tab_derived_state;
     std::function<bool()> save_active_merge_tab;
     std::function<bool(const std::filesystem::path&)> stage_merge_result_path;
+    std::function<std::string(compare::MergeChoice)> keep_whole_side_of_active_merge;
     std::function<void()> refresh_git_sidebar;
     std::function<void(const std::filesystem::path&)> request_compare_file_history;
     std::function<void(bool include_commits)> request_ref_list;

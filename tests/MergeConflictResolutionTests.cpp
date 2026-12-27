@@ -93,6 +93,46 @@ void TestDeleteConflictStageSuccessRemovesFile() {
          "a successful delete resolution marks the conflict resolved");
 }
 
+void TestAFileBothSidesDeletedIsSettledByMarkingItResolved() {
+  TemporaryDirectory temp_dir;
+  DeleteResolutionHarness harness;
+  harness.merge_tab.file_conflict = ClassifyMergeFileConflict(MergeConflictClassificationInput{
+      .base_exists = true, .incoming_exists = false, .current_exists = false, .base_content = "renamed twice\n"});
+  harness.merge_tab.result_viewport.LoadContent("", {}, harness.merge_tab.result_line_ending);
+  harness.merge_tab.output_path = temp_dir.path() / "renamed.txt";
+
+  microide::workspace::SyncMergeResultDirtyWithBaseline(harness.merge_tab);
+  Expect(!harness.merge_tab.result_viewport.dirty(), "a file that is gone on both sides has nothing to save");
+
+  CompareInteractionCoordinator coordinator(harness.state, harness.MakeOperations(true));
+  coordinator.MarkMergeResolved();
+  Expect(harness.merge_tab.marked_resolved, "marking it resolved settles it, not: " + harness.merge_tab.status_message);
+  Expect(!std::filesystem::exists(harness.merge_tab.output_path), "and writes no empty file in its place");
+}
+
+void TestAcceptingASideOfABinaryConflictKeepsThatWholeSide() {
+  DeleteResolutionHarness harness;
+  harness.merge_tab.file_conflict.kind = MergeFileConflictKind::Binary;
+  harness.merge_tab.file_conflict.text_hunks_available = false;
+  harness.merge_tab.conflicts.push_back(MergeTrackedConflict{.valid = true});
+  std::vector<MergeChoice> kept;
+  CompareInteractionCoordinator::Operations operations = harness.MakeOperations(true);
+  operations.keep_whole_side_of_active_merge = [&kept](MergeChoice side) {
+    kept.push_back(side);
+    return std::string();
+  };
+  CompareInteractionCoordinator coordinator(harness.state, std::move(operations));
+
+  for (const MergeChoice choice : {MergeChoice::Incoming, MergeChoice::Current, MergeChoice::Both, MergeChoice::Base}) {
+    coordinator.ApplyMergeChoice(choice);
+  }
+  Expect(kept == std::vector<MergeChoice>{MergeChoice::Incoming, MergeChoice::Current},
+         "each side of a binary file can be kept whole, and only a side");
+  harness.merge_tab.file_conflict.kind = MergeFileConflictKind::Submodule;
+  coordinator.ApplyMergeChoice(MergeChoice::Incoming);
+  Expect(kept.size() == 2, "a submodule's conflict is settled in the submodule");
+}
+
 void TestBothModifiedClassification() {
   const auto metadata = ClassifyMergeFileConflict(MergeConflictClassificationInput{
       .base_exists = true,
@@ -844,6 +884,10 @@ void RegisterMergeConflictResolutionTests(std::vector<TestCase>& tests) {
           TestDeleteConflictStageFailureRestoresFile);
   AddTest(tests, "MergeConflict/DeleteConflictStageSuccessRemovesFile",
           TestDeleteConflictStageSuccessRemovesFile);
+  AddTest(tests, "MergeConflict/AcceptingASideOfABinaryConflictKeepsThatWholeSide",
+          TestAcceptingASideOfABinaryConflictKeepsThatWholeSide);
+  AddTest(tests, "MergeConflict/AFileBothSidesDeletedIsSettledByMarkingItResolved",
+          TestAFileBothSidesDeletedIsSettledByMarkingItResolved);
   AddTest(tests, "MergeConflict/ExternalStaleClearedAfterSelfSave",
           TestExternalStaleClearedAfterSelfSave);
   AddTest(tests, "MergeConflict/MarkResolvedRefreshesDiskTick",

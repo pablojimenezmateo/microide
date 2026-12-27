@@ -867,10 +867,89 @@ def flow_merge_deleted_file(app: q.App) -> None:
     step(app, "resolved by deletion", 0.3)
 
 
+def flow_merge_kinds(app: q.App) -> None:
+    """One merge with every kind of file conflict git reports but a plain edit on both
+    sides: each opens, says what it is, and is settled with a whole side."""
+    assert app.project is not None
+
+    def put(name: str, content: bytes) -> None:
+        (app.project / name).write_bytes(content)
+
+    def text(name: str, second: str = "two") -> bytes:
+        return f"{name} one\n{name} {second}\n{name} three\n".encode()
+
+    for name in ("deleted-here", "deleted-there", "renamed", "endings"):
+        put(f"{name}.txt", text(name))
+    put("picture.bin", b"\0base")
+    git(app, "config", "core.autocrlf", "false")
+    git(app, "add", "-A")
+    git(app, "commit", "-q", "-m", "qa: kinds base")
+    git(app, "checkout", "-q", "-b", "qa-kinds")
+    put("deleted-here.txt", text("deleted-here", "changed"))
+    git(app, "rm", "-q", "deleted-there.txt")
+    git(app, "mv", "renamed.txt", "renamed-there.txt")
+    put("endings.txt", text("endings", "2").replace(b"\n", b"\r\n"))
+    put("picture.bin", b"\0there")
+    put("both.txt", b"added there\n")
+    git(app, "add", "-A")
+    git(app, "commit", "-q", "-m", "qa: kinds there")
+    git(app, "checkout", "-q", "-")
+    git(app, "rm", "-q", "deleted-here.txt")
+    put("deleted-there.txt", text("deleted-there", "changed"))
+    git(app, "mv", "renamed.txt", "renamed-here.txt")
+    put("endings.txt", text("endings", "2"))
+    put("picture.bin", b"\0here")
+    put("both.txt", b"added here\n")
+    git(app, "add", "-A")
+    git(app, "commit", "-q", "-m", "qa: kinds here")
+    app.expect(git_run(app, "merge", "qa-kinds").returncode != 0, "the merge conflicts")
+    app.send("git-refresh")
+    app.key("ctrl+shift+g")
+    app.wait_until(lambda: app.elements("row", prefix="row:git/renamed.txt"), 8.0, "the conflicts to be listed")
+    app.expect(git(app, "status", "--short").split("\n") == [
+        "AA both.txt", "DU deleted-here.txt", "UD deleted-there.txt", "UU endings.txt", "UU picture.bin",
+        "AU renamed-here.txt", "UA renamed-there.txt", "DD renamed.txt"], "git has one conflict of each kind", git(app, "status", "--short"))
+
+    def settle(name: str, side: str, wanted: bytes | None) -> None:
+        """Opens `name`'s conflict, takes `side` (nothing when "") and marks it resolved."""
+        app.click_named(f"row:git/{name}")
+        app.wait_until(lambda: _diff_tab(app).get("title") == f"merge: {name}", 5.0, f"the merge of {name}")
+        step(app, f"open {name}", 0.3)
+        if side:
+            app.click_named(f"button:merge/0/accept-{side}")
+        app.send("merge-mark-resolved")
+        app.wait_until(lambda: _diff_tab(app).get("markedResolved"), 5.0, f"{name} to be resolved ({_diff_tab(app).get('status')!r})")
+        app.expect(git(app, "ls-files", "-u", "--", name) == "", f"git has no conflict left for {name}")
+        path = app.project / name
+        app.expect((path.read_bytes() if path.exists() else None) == wanted, f"{name} is what was chosen",
+                   f"{path.read_bytes() if path.exists() else None!r}")
+
+    settle("both.txt", "incoming", b"added there\n")
+    settle("deleted-here.txt", "current", None)
+    settle("deleted-there.txt", "current", text("deleted-there", "changed"))
+    app.click_named("row:git/picture.bin")
+    app.wait_until(lambda: _diff_tab(app).get("title") == "merge: picture.bin", 5.0, "the merge of picture.bin")
+    app.send("merge-mark-resolved")
+    app.wait_until(lambda: "keep a whole side with Accept Local or Accept Remote" in _diff_tab(app).get("status", ""), 5.0,
+                   "a binary file to need a side")
+    app.click_named("button:merge/0/accept-incoming")
+    app.wait_until(lambda: git(app, "ls-files", "-u", "--", "picture.bin") == "", 8.0, "Accept Remote to settle the binary file")
+    app.expect((app.project / "picture.bin").read_bytes() == b"\0there", "with the remote side's bytes")
+    app.wait_until(lambda: _diff_tab(app).get("title") != "merge: picture.bin", 5.0, "its merge to close")
+    settle("renamed.txt", "", None)
+    settle("renamed-here.txt", "", text("renamed"))
+    settle("renamed-there.txt", "", text("renamed"))
+    settle("endings.txt", "", text("endings", "2"))
+    app.expect(git_run(app, "commit", "-q", "-m", "qa: merged").returncode == 0, "the merge can be committed",
+               git(app, "status", "--short"))
+    step(app, "every kind settled", 0.3)
+
+
 FLOWS: dict[str, Callable[[q.App], None]] = {
     "diff-large-files": flow_diff_large_files,
     "merge-result-mouse": flow_merge_result_mouse,
     "merge-crash": flow_merge_crash,
+    "merge-kinds": flow_merge_kinds,
     "merge-deleted-file": flow_merge_deleted_file,
     "merge-commands": flow_merge_commands,
     "merge-panes": flow_merge_panes,

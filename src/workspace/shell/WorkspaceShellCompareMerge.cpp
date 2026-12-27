@@ -336,6 +336,11 @@ CompareInteractionCoordinator WorkspaceShell::MakeCompareInteractionCoordinator(
                                              context_.current_project_state.launcher(), path)
                     .ok;
               },
+          .keep_whole_side_of_active_merge =
+              [this](compare::MergeChoice side) {
+                return DispatchGitOperationAction(
+                    side == compare::MergeChoice::Incoming ? ActionId::GitAcceptIncoming : ActionId::GitAcceptCurrent, {});
+              },
           .refresh_git_sidebar = [this]() { RefreshGitSidebar(); },
           .request_compare_file_history =
               [this](const std::filesystem::path& path) {
