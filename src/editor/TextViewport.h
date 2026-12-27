@@ -62,11 +62,7 @@ class TextViewport {
  public:
   using LineEnding = util::LineEnding;
 
-  enum class TextEncoding {
-    ASCII,
-    UTF8,
-    Bytes,
-  };
+  using TextEncoding = editor::TextEncoding;
 
   enum class InvalidationReason {
     ContentEdit,

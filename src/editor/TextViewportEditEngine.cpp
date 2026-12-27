@@ -576,6 +576,7 @@ TextViewport::ViewState TextViewport::CaptureViewStateImpl(bool with_secondary_c
       .secondary_carets = {},
       .placeholder = document_->placeholder,
       .dirty = document_->dirty,
+      .encoding = document_->encoding,
   };
   if (with_secondary_carets) {
     state.secondary_carets = secondary_carets_;
@@ -605,6 +606,7 @@ void TextViewport::RestoreViewState(const ViewState& state) {
   secondary_carets_ = state.secondary_carets;
   util::AddPerformanceCounter(util::PerfCounterId::EditorHistoryCaretCopies, state.secondary_carets.size());
   document_->placeholder = state.placeholder;
+  document_->encoding = state.encoding;
   document_->dirty = state.dirty;
 }
 

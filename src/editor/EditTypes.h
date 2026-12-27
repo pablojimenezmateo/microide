@@ -16,6 +16,12 @@ inline bool IsIdentifierByte(char c) {
 }
 
 
+enum class TextEncoding {
+  ASCII,
+  UTF8,
+  Bytes,
+};
+
 struct TextPosition {
   std::size_t line = 0;
   std::size_t column = 0;
