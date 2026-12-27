@@ -214,7 +214,7 @@ def gcc_13():
 
 def compiler_command(name):
     if name == "clang":
-        return ["clang++", "-Werror", "-Wno-unknown-warning-option"]
+        return ["clang++", "-Werror", "-Wno-unknown-warning-option", "-fno-sized-deallocation"]
     return [gcc_13(), "-w"]
 
 
