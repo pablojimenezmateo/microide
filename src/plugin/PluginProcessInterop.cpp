@@ -186,7 +186,7 @@ platform::SubprocessSandbox MakeSandbox(const PluginFsContext& fs) {
   };
   add_roots_for_level(fs.caps.fs_read, sandbox.read_roots);
   add_roots_for_level(fs.caps.fs_write, sandbox.write_roots);
-  platform::AllowUserGitConfiguration(sandbox);
+  platform::AllowUserGitConfiguration(sandbox, fs.user_environment.home, fs.user_environment.config_root);
   return sandbox;
 }
 

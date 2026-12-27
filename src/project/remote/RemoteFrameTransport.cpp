@@ -162,7 +162,7 @@ void RemoteFrameTransport::Close(std::string_view reason) {
 }
 
 bool RemoteFrameTransport::HasWritable() {
-  if (writing_offset_ < writing_.size()) {
+  if (writing_offset_ < writing_.size() || AckIsDue()) {
     return true;
   }
   std::lock_guard lock(queue_mutex_);
@@ -248,9 +248,12 @@ bool RemoteFrameTransport::FlushWrites() {
       writing_.clear();
       writing_offset_ = 0;
       std::lock_guard lock(queue_mutex_);
-      if (!interactive_.frames.empty()) {
+      if (AckIsDue()) {
+        WriteAckNext();
+      } else if (!interactive_.frames.empty()) {
         writing_ = std::move(interactive_.frames.front());
         interactive_.frames.pop_front();
+        queued_bytes_ -= std::min(queued_bytes_, writing_.size());
       } else if (!bulk_.frames.empty() &&
                  bulk_bytes_sent_ - bulk_bytes_acked_ <
                      bulk_window_.load(std::memory_order_relaxed)) {
@@ -259,13 +262,13 @@ bool RemoteFrameTransport::FlushWrites() {
         }
         writing_ = std::move(bulk_.frames.front());
         bulk_.frames.pop_front();
+        queued_bytes_ -= std::min(queued_bytes_, writing_.size());
         bulk_bytes_sent_ += bulk_.bulk_payload_bytes.front();
         bulk_.bulk_payload_bytes.pop_front();
         bulk_in_flight_.emplace_back(bulk_bytes_sent_, std::chrono::steady_clock::now());
       } else {
         return true;
       }
-      queued_bytes_ -= std::min(queued_bytes_, writing_.size());
       util::AddPerformanceCounter(util::PerfCounterId::RemoteFramesSent);
     }
     const ssize_t written =
@@ -341,21 +344,14 @@ bool RemoteFrameTransport::ReadAvailable() {
     Close("read from the peer failed");
     return false;
   }
-  if (bulk_bytes_received_ > bulk_bytes_received_acked_) {
-    QueueAck();
-  }
   return true;
 }
 
-void RemoteFrameTransport::QueueAck() {
-  std::string encoded;
-  (void)AppendFrame(encoded, FrameType::Ack, Lane::Interactive, 0,
+void RemoteFrameTransport::WriteAckNext() {
+  (void)AppendFrame(writing_, FrameType::Ack, Lane::Interactive, 0,
                     EncodeU64(bulk_bytes_received_) + EncodeU64(MicrosecondsSinceEpoch(bulk_received_at_)));
   bulk_bytes_received_acked_ = bulk_bytes_received_;
-  std::lock_guard lock(queue_mutex_);
-  queued_bytes_ += encoded.size();
-  unwritten_.fetch_add(encoded.size(), std::memory_order_acq_rel);
-  interactive_.frames.push_back(std::move(encoded));
+  unwritten_.fetch_add(writing_.size(), std::memory_order_acq_rel);
 }
 
 double RemoteFrameTransport::BulkWindowTarget(double bandwidth, std::chrono::steady_clock::duration base_rtt) {

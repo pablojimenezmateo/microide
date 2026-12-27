@@ -158,7 +158,7 @@ void MirrorDeleter::DeleteHere(const std::vector<std::string>& paths, bool undoa
       std::filesystem::path aside;
       bool moved = false;
       if (trash) {
-        RecentlyDeleted::Trashed trashed = recently_deleted_.MoveToTrash(store_.tree(), path, expect, policy_.trash);
+        RecentlyDeleted::Trashed trashed = recently_deleted_.SetAsideInTrash(store_.tree(), path, expect, policy_.trash);
         if (!trashed.failure.empty()) {
           trash_failures_.Note(path, trashed.failure);
           continue;

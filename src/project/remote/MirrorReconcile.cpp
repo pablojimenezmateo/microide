@@ -70,7 +70,7 @@ Reconciled Put(MirrorStore::Entry entry, std::optional<Reconciled::HostChanged> 
 
 }
 
-ListingDiff AgainstListing(const MirrorStore& store, const std::vector<ManifestRow>& rows, std::uint64_t manifest_id) {
+ListingDiff AgainstListing(const MirrorStore& store, const std::vector<ManifestRow>& rows) {
   ListingDiff diff;
   auto listed = rows.cbegin();
   for (const auto& [path, entry] : store.entries()) {
@@ -81,8 +81,8 @@ ListingDiff AgainstListing(const MirrorStore& store, const std::vector<ManifestR
       ++listed;
     }
     if (listed == rows.cend() || listed->path != path) {
-      const bool pushed_before = entry.pushed_manifest != 0 && manifest_id > entry.pushed_manifest;
-      diff.unlisted.push_back({.path = path, .host_held = pushed_before ? HostHeld::ThePushToo : HostHeld::AsListed});
+      diff.unlisted.push_back(
+          {.path = path, .host_held = entry.pushed_manifest != 0 ? HostHeld::ThePushToo : HostHeld::AsListed});
     }
   }
   return diff;

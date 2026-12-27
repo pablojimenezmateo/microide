@@ -88,6 +88,11 @@ class FaultRelay {
     after_ = after;
     fired_ = false;
     fault_ran_ = false;
+    heartbeats_ = 0;
+  }
+  std::size_t heartbeats_since_armed() const {
+    std::lock_guard lock(count_mutex_);
+    return heartbeats_;
   }
   std::size_t counted() const {
     std::lock_guard lock(count_mutex_);
@@ -157,7 +162,11 @@ class FaultRelay {
       return false;
     }
     std::lock_guard lock(count_mutex_);
-    return d.back->pings.erase(id) > 0;
+    if (d.back->pings.erase(id) == 0) {
+      return false;
+    }
+    heartbeats_ += armed_ ? 1 : 0;
+    return true;
   }
 
   Verdict Count(Direction& d, std::uint16_t type, std::uint64_t id, std::string_view payload) {
@@ -319,6 +328,7 @@ class FaultRelay {
   mutable std::mutex count_mutex_;
   bool armed_ = false;
   std::size_t counted_ = 0;
+  std::size_t heartbeats_ = 0;
   std::size_t step_ = std::numeric_limits<std::size_t>::max();
   std::function<void()> fault_;
   bool cut_on_fault_ = false;

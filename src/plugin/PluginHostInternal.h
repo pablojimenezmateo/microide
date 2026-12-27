@@ -92,6 +92,7 @@ struct PluginHost::Impl {
   std::filesystem::path current_project_root;
   const platform::ProcessLauncher* current_project_launcher = &platform::LocalProcessLauncher();
   project::FileWriteGate* current_project_write_gate = &project::LocalFileWriteGate();
+  PluginUserEnvironment user_environment;
 
   PluginThread* worker_ = nullptr;
 
@@ -284,13 +285,15 @@ struct PluginHost::Impl {
 #if MICROIDE_HAS_LUA_PLUGINS
   void RunReloadLoad(const PluginHostSnapshot& snapshot,
                      const std::vector<std::filesystem::path>& plugin_roots) {
+    user_environment = snapshot.user_environment;
     g_exec.in_reload = true;
     TearDownPlugins();
     disabled_plugin_meta.clear();
     AdoptProject(snapshot);
     for (const auto& plugin_root : plugin_roots) {
       std::string error_message;
-      if (!LoadPluginRoot(plugin_root, snapshot.disabled_plugins, &error_message) && !error_message.empty()) {
+      if (!LoadPluginRoot(plugin_root, user_environment.data_root, snapshot.disabled_plugins, &error_message) &&
+          !error_message.empty()) {
         RecordError(std::move(error_message));
       }
     }

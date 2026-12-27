@@ -17,6 +17,16 @@ namespace {
 constexpr std::size_t kMaxShellArgs = 256;
 constexpr std::size_t kMaxShellBytes = 64 * 1024;
 
+template <typename Request>
+std::optional<Request> TakeFirst(std::deque<Request>& requests) {
+  if (requests.empty()) {
+    return std::nullopt;
+  }
+  std::optional<Request> first = std::move(requests.front());
+  requests.pop_front();
+  return first;
+}
+
 }
 
 TerminalTable::TerminalTable(Sink sink, Limits limits) : sink_(std::move(sink)), limits_(limits) {
@@ -121,6 +131,11 @@ std::optional<TerminalTable::OpenRequest> TerminalTable::ParseOpen(const util::J
   return request;
 }
 
+TerminalTable::Client* TerminalTable::Terminal::LastTypedIn() {
+  const auto last = std::ranges::max_element(clients, {}, &Client::written_at);
+  return last == clients.end() ? nullptr : &*last;
+}
+
 TerminalTable::Client* TerminalTable::Terminal::FindClient(std::uint64_t connection) {
   for (Client& client : clients) {
     if (client.connection == connection) {
@@ -214,13 +229,11 @@ bool TerminalTable::RequestOpenUrl(std::uint64_t handle, std::string url) {
     if (it == terminals_.end() || it->second->clients.empty()) {
       return false;
     }
-    Client* target = &it->second->clients.front();
-    for (Client& client : it->second->clients) {
-      if (client.written_at > target->written_at) {
-        target = &client;
-      }
+    Client& target = *it->second->LastTypedIn();
+    if (target.open_urls.size() >= limits_.max_pending_requests) {
+      return false;
     }
-    target->open_url = std::move(url);
+    target.open_urls.push_back(std::move(url));
   }
   Notify();
   return true;
@@ -231,20 +244,15 @@ std::uint64_t TerminalTable::RequestEdit(std::uint64_t handle, terminal::Termina
   {
     std::lock_guard lock(mutex_);
     const auto it = terminals_.find(handle);
-    if (it == terminals_.end()) {
+    if (it == terminals_.end() || it->second->clients.empty()) {
       return 0;
     }
-    Client* target = nullptr;
-    for (Client& client : it->second->clients) {
-      if (target == nullptr || client.written_at > target->written_at) {
-        target = &client;
-      }
-    }
-    if (target == nullptr) {
+    Client& target = *it->second->LastTypedIn();
+    if (target.edits.size() >= limits_.max_pending_requests) {
       return 0;
     }
-    target->edit = std::move(edit);
-    connection = target->connection;
+    target.edits.push_back(std::move(edit));
+    connection = target.connection;
   }
   Notify();
   return connection;
@@ -265,7 +273,11 @@ std::optional<std::size_t> TerminalTable::Attach(std::uint64_t connection, std::
     if (client == nullptr) {
       client = &terminal.clients.emplace_back();
     }
-    *client = Client{.connection = connection, .rows = size.rows, .columns = size.columns};
+    *client = Client{.connection = connection,
+                     .rows = size.rows,
+                     .columns = size.columns,
+                     .open_urls = std::move(client->open_urls),
+                     .edits = std::move(client->edits)};
     if (resume.has_value()) {
       client->builder.Resume(resume->screen_top, resume->alternate);
     } else {
@@ -589,10 +601,8 @@ void TerminalTable::Run() {
       }
       frame.clipboard = std::move(client->clipboard);
       frame.notification = std::move(client->notification);
-      frame.open_url = std::move(client->open_url);
-      client->open_url.reset();
-      frame.edit = std::move(client->edit);
-      client->edit.reset();
+      frame.open_url = TakeFirst(client->open_urls);
+      frame.edit = TakeFirst(client->edits);
       client->bell = false;
       client->clipboard.reset();
       client->notification.reset();

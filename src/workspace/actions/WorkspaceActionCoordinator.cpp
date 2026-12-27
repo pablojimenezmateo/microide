@@ -1,6 +1,6 @@
 #include "workspace/actions/WorkspaceActionCoordinator.h"
 
-#include "util/PerformanceTrace.h"
+#include "util/TraceFlags.h"
 #include "workspace/actions/ActionHandler.h"
 #include "workspace/registries/WorkspaceCommandRegistry.h"
 
@@ -20,8 +20,7 @@ bool ActionCoordinator::Execute(ActionId id,
     context_.PrepareForAction(source);
     context_.NoteActionDispatched(id, source);
   }
-  static const bool qa_dry_run = util::PerformanceTrace::FlagEnabled("MICROIDE_QA_ACTION_DRY_RUN");
-  if (qa_dry_run && source != ActionSource::Command) {
+  if (util::trace_flags::kQaActionDryRun && source != ActionSource::Command) {
     return true;
   }
   if (!input) {

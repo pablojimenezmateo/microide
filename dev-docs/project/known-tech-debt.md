@@ -22,6 +22,8 @@ TD-462 (won't-do) and TD-463 (resolved) moved on 2026-12-09 to
 `guidelines/tech-debt/archive/2026-12-09-resolved-debt-ledger.md`.
 TD-459, 474, 475 and 479 (resolved) moved on 2026-12-22 to
 `guidelines/tech-debt/archive/2026-12-22-resolved-debt-ledger.md`.
+TD-464 and TD-481 (resolved) moved on 2026-12-27 to
+`guidelines/tech-debt/archive/2026-12-27-resolved-debt-ledger.md`.
 
 ### TD-2026-12-20-478 — a hung name lookup holds a phone's connection attempt past its budget and its cancel.
 
@@ -57,75 +59,6 @@ handed to the bridge), which is the parked thread that was rejected. The choice 
 the user's: fewer names with a real cancel, or every name with a pool thread held
 until the platform gives up (10 s measured).
 
-### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 1824 code lines and does three jobs.
-
-Notes sync grew the engine from 2131 to 2773 lines. It decides what to do with each
-listed row, executes the pulls, pushes, deletes and tree ops on the host, and owns
-conflicts, held deletes and the host-change history. `CheckSplitPendingFilesRatchetDown`
-caps it, so it cannot grow further. Lower the cap whenever the file shrinks.
-
-Done (2026-12-23): which paths are on their way, the batches and who waits for whom
-are `MirrorPullSchedule`, which calls no host and has tests of its own. The removal
-record is `HostRemovals`, and the copies set aside after a delete are `RecentlyDeleted`.
-
-Done (2026-12-27): what a listed row and a path the host no longer lists mean for one
-entry is `MirrorReconcile` (`ReconcileListedRow`, `ReconcileUnlisted`). It reads the
-entry the table holds and the file here, and returns the entry to write or erase, the
-change on the host to record and what it adds to the `MirrorPlan`. It calls no host and
-no engine, and `MirrorReconcileTests` test it with a store alone. The engine applies
-each result at once (`WriteReconciled`), so it is still the table's one writer and a
-later row of the same pass sees an earlier row's write.
-
-Done (2026-12-27, second step): the rest of what a pass decides. Which host change is a
-rename is `HostRenamesAmong` over `RemovedFromHost`: the renames are steps the unit
-returns and the engine carries (`CarryToHostRename`: the file move, the table writes)
-before the rows are decided. Steps were chosen over an overlay of the unit's own writes
-because they need no state at all: a carried rename is in the table when the rows read
-it, and an overlay would be a second table to keep equal to the first. What a full
-listing answers and no longer names is `AgainstListing`, what a delta removes is
-`UnlistedByDelta`, and a row the host cannot read is `ReconcileUnreadableRow`. The
-mass-delete rule is `HeldDeletes`: the held paths, when they were held and when the
-repository moved, with the time passed in; it reads `RecentlyDeleted` and the plan.
-
-Settled (2026-12-27): the engine drives the pass, row by row, and that is the design, not
-a remainder. One function from a snapshot to a list of every write was measured for a
-first listing of 50,000 files (a counting harness over `ReconcileListedRow` and
-`MirrorStore::Put`, the two built the same way). The listing's rows hold 8.4 MB. Today's
-loop peaks 30.5 MB over its start, all of it the table and the pulls it plans. The list
-peaks at 49.3 MB with its size reserved and 54.6 MB without, so it costs 18.8 to 24.0 MB
-more at the peak, two to three times the listing itself, and 20 to 50 % more bytes
-allocated (the count of allocations is the same). A row reads only its own path, so the
-loop loses nothing by writing each result at once. Do not buffer the writes.
-
-Done (2026-12-27, third step): sending is `MirrorPusher` (read what waits, write the
-batch to the host, record the answer through `SettlePush`). It reaches the table only
-through the engine's writer (`MirrorPusher::Engine`: `put_entry`, `save`, `push_later`
-…), so the engine is still the one writer and its mutex invariant is unchanged.
-
-Done (2026-12-27, fourth step): the deletes are `MirrorDeleter` (`DeleteTreeOnHost`: a
-tree removed here, sent to the host file by file and then its folders; `DeleteHere`: what
-the host removed, set aside or moved to the trash; `Restore`: a held delete's files put
-back). It is handed the ledgers it records in (`RecentlyDeleted`, `HeldDeletes`,
-`HostRemovals`, the trash failures) and the engine's writer (`put_entry`, `erase_entry`),
-and both rules name it: it writes no table entry itself and reads no environment.
-
-Done (2026-12-27, fifth step): settling one conflict is `MirrorConflictSettler` (`Settle`:
-read the three sides, ask the policy, then take the host's, keep this machine's, write
-the merge or keep both with a named copy). `ConflictSides` and `Settlement` are its
-types. It is handed the engine's writer and what the engine still owns of a settlement:
-the resolution (`take_host`, `keep_local`, `take_host_keeping_the_copy`), the kept
-version and the rename carrying. The engine keeps the loop over the conflicts
-(`SettleConflicts`), which reads them under its mutex.
-
-What is left, at 1824 lines where the size rules hold other units to 800 or 900, is execution: `Execute`,
-`PullNow`, `ApplyFetched`, `TreeOpNow`, `ReconcileMissingPulls`, `ResolveNow` with
-`KeepReplaced`, and the rename carrying (`CarryToHostRename` … `RenameOnHostFirst`).
-The pulls (`PullNow`, `ApplyFetched`, `LaunchPulls`, `PullsArrived`, about 350 lines) are
-the next cut and the hardest: they are where the queue, the schedule and the table meet.
-Each can leave the way sending did, as a unit that is handed the engine's writer. The
-engine keeps the queue, the pass and the table's one writer
-(`CheckMirrorEngineHoldsItsMutexOverNoBlockingWork` stays on the engine).
-
 ### TD-2026-12-27-485 — what the soak still does not reach on purpose.
 
 Left from the 2026-12-27 coverage rounds (`tools/qa/README.md` names what was added; the
@@ -142,6 +75,25 @@ history of a host terminal and a pull cut inside a file are now faults of the `r
   operation fails after an earlier one was made. `FileTreeOpsTests` rolls such batches back
   (`TestATreeBatchIsAllOrNothing` and the one with links and exchanges refused); no fault of the
   soak does.
+
+### TD-2026-12-27-489 — what the full read of `src/project/remote` and `src/server` left unfixed.
+
+Its three confirmed defects are fixed (2026-12-27): the accept loop that spun without a free
+descriptor, a refused cancel of a port forward reported as done, and `microide-edit` losing the
+old text to a write cut short.
+
+Reported by the reader, not checked by a second one:
+
+- with `follow_host_renames` (notes), a local-only file that the host ignores could be taken for a
+  rename when an identical new file appears on the host;
+- a `RemoteServerClient::Spawn` that times out leaves a host process nobody holds a handle to;
+- the output of an orphan past 4 MiB is dropped without a word;
+- `HashAt` and `RowsFor` guard only the last component of a path against symbolic links;
+- a mirror's folder maps `:` to `_`, so the hosts `h:22` and `h_22` share one;
+- `Flush` and `AwaitSendRoom` poll every millisecond;
+- the server's status table prints process arguments with their control characters;
+- `SafeRelativePath` repeats `IsSafeRelativePath`, and `MirrorTreeOps::TreeOpNow` has a Delete
+  branch nothing reaches.
 
 ## Guardrails — rejected experiments, do not retry
 

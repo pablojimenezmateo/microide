@@ -18,7 +18,7 @@ namespace microide::tests {
 namespace {
 
 namespace remote = project::remote;
-using Resolution = remote::MirrorSyncEngine::Resolution;
+using Resolution = remote::Resolution;
 using TreeOp = project::FileWriteGate::TreeOp;
 
 enum class LocalOp { None, Edit, Create, Delete, Rename, MoveDir, DeleteDir };

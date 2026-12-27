@@ -93,13 +93,11 @@ class ReattachLog final : public project::remote::Reattachable {
   std::vector<std::shared_ptr<project::remote::RemoteServerClient>> clients_;
 };
 
-inline bool WaitForLinkState(LinkStateLog& log, LinkState state) {
-  return WaitUntil(
-      [&] {
-        const std::vector<LinkState> states = log.States();
-        return !states.empty() && states.back() == state;
-      },
-      std::chrono::seconds(20), std::chrono::milliseconds(5));
+inline void AwaitLinkState(LinkStateLog& log, LinkState state, const std::function<std::string()>& describe) {
+  Await([&] {
+    const std::vector<LinkState> states = log.States();
+    return !states.empty() && states.back() == state;
+  }, describe);
 }
 
 inline bool Answers(const std::shared_ptr<project::remote::RemoteServerClient>& client) {

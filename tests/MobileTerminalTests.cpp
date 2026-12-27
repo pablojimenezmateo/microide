@@ -479,7 +479,7 @@ void TestAViewThatGrowsWhileReadingHistoryIsFilled() {
   const HostThatNeverAnswersAResize host(dir.path() / "session.rec");
   WatchedScreen phone(kRows, kColumns);
   Expect(phone.screen.Open(host, {}), "the terminal opens");
-  Expect(phone.Shows("line 200\n"), "the last line arrives");
+  phone.AwaitShown("line 200\n");
   phone.screen.Scroll(100);
   phone.Frame();
   const std::string top = phone.model.RowText(0);

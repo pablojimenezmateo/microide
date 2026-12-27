@@ -21,7 +21,6 @@ bool ProcessAllowlistEntryAccepted(std::string_view entry, std::size_t accepted_
 
 #include <system_error>
 
-#include "platform/AppDirectories.h"
 #include "plugin/LuaErrorMessage.h"
 #include "plugin/LuaRuntime.h"
 #include "plugin/PluginLuaInterop.h"
@@ -178,7 +177,8 @@ bool InitializeState(runtime_types::PluginInstance* plugin,
   return true;
 }
 
-bool LoadPluginDescriptor(runtime_types::PluginInstance* plugin, std::string* error_message) {
+bool LoadPluginDescriptor(runtime_types::PluginInstance* plugin, const std::filesystem::path& data_root,
+                          std::string* error_message) {
   if (plugin == nullptr || plugin->state == nullptr || !plugin->runtime) {
     return util::Fail(error_message, "plugin descriptor load requires an initialized plugin state");
   }
@@ -222,10 +222,9 @@ bool LoadPluginDescriptor(runtime_types::PluginInstance* plugin, std::string* er
     return false;
   }
 
-  plugin->data_dir = platform::ResolveAppDirectory(platform::UserDirectoryKind::Data, "microide") /
-                     "plugins" / plugin->id;
-  if (plugin->capabilities.fs_read == FsAccess::kProjectAndData ||
-      plugin->capabilities.fs_write == FsAccess::kProjectAndData) {
+  plugin->data_dir = data_root.empty() ? std::filesystem::path{} : data_root / plugin->id;
+  if (!plugin->data_dir.empty() && (plugin->capabilities.fs_read == FsAccess::kProjectAndData ||
+                                    plugin->capabilities.fs_write == FsAccess::kProjectAndData)) {
     std::error_code data_dir_error;
     std::filesystem::create_directories(plugin->data_dir, data_dir_error);
   }

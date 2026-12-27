@@ -521,6 +521,10 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/remote/MirrorPush.cpp
   src/project/remote/MirrorConflictSettler.cpp
   src/project/remote/MirrorDeleter.cpp
+  src/project/remote/HostCopies.cpp
+  src/project/remote/HostListing.cpp
+  src/project/remote/MirrorPuller.cpp
+  src/project/remote/MirrorTreeOps.cpp
   src/project/remote/MirrorPusher.cpp
   src/project/remote/MirrorReconcile.cpp
   src/project/remote/MirrorTrace.cpp
@@ -1749,6 +1753,7 @@ add_executable(microide_kernel_tests
   tests/FileVersionHistoryTests.cpp
   tests/MirrorStoreTests.cpp
   tests/HostRemovalsTests.cpp
+  tests/ServerResourceLimitTests.cpp
   tests/MirrorPullScheduleTests.cpp
   tests/MirrorReconcileTests.cpp
   tests/RecentlyDeletedTests.cpp
@@ -1769,6 +1774,7 @@ add_executable(microide_kernel_tests
   src/server/ListeningPorts.cpp
   src/server/ProcessActivity.cpp
   src/server/ProcessTable.cpp
+  src/server/TerminalTable.cpp
   src/server/WorkspaceTree.cpp
   src/server/WorkspaceWatch.cpp
   tests/RemoteFrameTransportTests.cpp
@@ -2128,6 +2134,17 @@ if(MICROIDE_FUZZ)
   )
   target_link_libraries(RemoteHelloDecodeFuzz PRIVATE microide_blake3)
   microide_configure_fuzz_target(RemoteHelloDecodeFuzz)
+
+  # A search's request comes from any client of the server, its results from the
+  # host: every result names a file under the project, its match inside its preview.
+  add_executable(RemoteSearchWireFuzz
+    src/project/remote/RemoteSearchWire.cpp
+    src/util/JsonValue.cpp
+    src/util/Parse.cpp
+    src/util/StringUtil.cpp
+    tests/fuzz/RemoteSearchWireFuzz.cpp
+  )
+  microide_configure_fuzz_target(RemoteSearchWireFuzz)
 
   # The notes link's record of its hub, read from the notes folder at every link.
   add_executable(NotesHubRecordFuzz

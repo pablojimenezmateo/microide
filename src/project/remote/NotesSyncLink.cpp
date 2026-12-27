@@ -123,7 +123,13 @@ void NotesSyncLink::Departure::Mark() {
 
 bool NotesSyncLink::Departure::AwaitUnless(const std::stop_token& stop) {
   std::unique_lock lock(mutex_);
+  awaited_ = true;
   return departed_.wait(lock, stop, [this] { return gone_; });
+}
+
+bool NotesSyncLink::Departure::Awaited() const {
+  std::lock_guard lock(mutex_);
+  return awaited_;
 }
 
 NotesSyncLink::~NotesSyncLink() {
@@ -210,7 +216,7 @@ bool NotesSyncLink::Closing() const {
 
 std::optional<bool> NotesSyncLink::HubLists(std::string_view path) const {
   const std::shared_ptr<Engine> engine = CurrentEngine();
-  if (engine == nullptr || !engine->engine->status().synced_once) {
+  if (engine == nullptr || !engine->engine->status().synced_once()) {
     return std::nullopt;
   }
   const MirrorSyncEngine::ContentState state = engine->engine->StateOf(path);
@@ -380,13 +386,15 @@ std::shared_ptr<NotesSyncLink::Engine> NotesSyncLink::EngineFor(const NamedRoot&
   const HubIdentity hub{.machine_id = named.machine_id, .path = named.path};
   const std::optional<HubIdentity> recorded = ReadHubRecord(config_.notes);
   std::shared_ptr<Engine> engine = CurrentEngine();
-  if (engine != nullptr && recorded.has_value() && *recorded != hub) {
+  if (recorded.has_value() && *recorded != hub) {
     {
       std::lock_guard lock(mutex_);
       engine_.reset();
     }
-    engine->engine->Flush();
-    engine.reset();
+    if (engine != nullptr) {
+      engine->engine->Flush();
+      engine.reset();
+    }
     MirrorStore previous(MirrorStore::UserTree{.tree = config_.notes, .meta = config_.notes / notes::kSyncFolderName});
     const std::optional<std::filesystem::path> aside = previous.SetStateAside(MirrorStore::AsideReason::OtherHub, error);
     if (!aside.has_value()) {
@@ -617,7 +625,7 @@ bool NotesSyncLink::SettleBlockedSaves(std::string_view relative, bool replace) 
     }
     any = true;
     if (replace) {
-      engine->engine->ResolveConflict(save.path, MirrorSyncEngine::Resolution::KeepLocal);
+      engine->engine->ResolveConflict(save.path, Resolution::KeepLocal);
     } else {
       engine->engine->RetryBlocked(save.path);
     }
@@ -692,7 +700,7 @@ NotesSyncLink::Status NotesSyncLink::status() const {
     out.reason = std::move(held_offline);
     out.held = true;
   } else if (hub == NotesHubConnection::State::Ready) {
-    if (synced.Busy() || !synced.synced_once) {
+    if (synced.Busy() || !synced.synced_once()) {
       out.state = State::Syncing;
     } else if (!synced.error.empty()) {
       out.state = State::Stopped;

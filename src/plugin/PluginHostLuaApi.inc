@@ -29,6 +29,10 @@
     static const std::filesystem::path kEmpty;
     return kEmpty;
   }
+  static const PluginUserEnvironment& NoUserEnvironment() {
+    static const PluginUserEnvironment kEmpty;
+    return kEmpty;
+  }
   static const PluginCapabilities& DenyAllCaps() {
     static const PluginCapabilities kDeny{
         .fs_read = FsAccess::kNone,
@@ -47,20 +51,19 @@
         plugin != nullptr ? plugin->capabilities : DenyAllCaps(),
         host != nullptr ? *host->current_project_launcher : platform::LocalProcessLauncher(),
         host != nullptr ? *host->current_project_write_gate : project::LocalFileWriteGate(),
+        host != nullptr ? host->user_environment : NoUserEnvironment(),
     };
   }
 
-  static platform::SubprocessSandbox MakeContributionSandbox(const PluginInstance* plugin) {
+  static platform::SubprocessSandbox MakeContributionSandbox(const PluginInstance* plugin,
+                                                             const PluginUserEnvironment& user) {
     platform::SubprocessSandbox sandbox;
     sandbox.enabled = true;
     sandbox.allow_network = plugin != nullptr ? plugin->capabilities.network : false;
     if (plugin != nullptr) {
       sandbox = platform::WithWritableRoot(std::move(sandbox), plugin->data_dir);
     }
-    const char* path_env = std::getenv("PATH");
-    const char* home = std::getenv("HOME");
-    platform::AllowUserToolchains(sandbox, path_env != nullptr ? path_env : "",
-                                  home != nullptr ? std::filesystem::path(home) : std::filesystem::path());
+    platform::AllowUserToolchains(sandbox, user.tool_path, user.home);
     return sandbox;
   }
 
@@ -483,7 +486,7 @@
                   &host->language_servers, &host->language_server_ids, error_message)) {
             return false;
           }
-          host->language_servers.back().sandbox = MakeContributionSandbox(plugin);
+          host->language_servers.back().sandbox = MakeContributionSandbox(plugin, host->user_environment);
           return true;
         });
   }
@@ -510,7 +513,7 @@
             return false;
           }
           if (!host->debug_adapters.empty()) {
-            host->debug_adapters.back().sandbox = MakeContributionSandbox(plugin);
+            host->debug_adapters.back().sandbox = MakeContributionSandbox(plugin, host->user_environment);
           }
           return true;
         });
@@ -1056,9 +1059,6 @@
     return lifecycle_load_interop::InitializeState(plugin, &LuaOpenMicroide, error_message);
   }
 
-  bool LoadPluginDescriptor(PluginInstance* plugin, std::string* error_message) {
-    return lifecycle_load_interop::LoadPluginDescriptor(plugin, error_message);
-  }
 
   bool CallSetup(PluginInstance* plugin, std::string* error_message) {
     return lifecycle_callback_interop::CallSetup(
@@ -1138,6 +1138,7 @@
   }
 
   bool LoadPluginRoot(const std::filesystem::path& plugin_root,
+                      const std::filesystem::path& data_root,
                       const std::vector<std::string>& disabled_ids,
                       std::string* error_message) {
     return lifecycle_callback_interop::LoadPluginRoot(
@@ -1145,8 +1146,8 @@
         [this](PluginInstance* plugin, std::string* init_error) {
           return InitializeState(plugin, init_error);
         },
-        [this](PluginInstance* plugin, std::string* descriptor_error) {
-          return LoadPluginDescriptor(plugin, descriptor_error);
+        [&data_root](PluginInstance* plugin, std::string* descriptor_error) {
+          return lifecycle_load_interop::LoadPluginDescriptor(plugin, data_root, descriptor_error);
         },
         [this](PluginInstance* plugin, std::string* setup_error) {
           return CallSetup(plugin, setup_error);

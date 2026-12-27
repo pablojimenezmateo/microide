@@ -1,13 +1,9 @@
 #pragma once
 
-#include "util/PerformanceTrace.h"
+#include "util/TraceFlags.h"
 
 namespace microide::workspace {
 
-inline bool TraceProjectEventsEnabled() {
-  static const bool enabled =
-      util::PerformanceTrace::FlagEnabled("MICROIDE_TRACE_PROJECT_EVENTS");
-  return enabled;
-}
+inline bool TraceProjectEventsEnabled() { return util::trace_flags::kProjectEvents; }
 
 }

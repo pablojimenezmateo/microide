@@ -1,3 +1,4 @@
+#include "server/ListenerGate.h"
 #include "server/RemoteServer.h"
 
 #include <algorithm>
@@ -63,12 +64,12 @@ std::vector<std::string> OfferedCapabilities(remote::LinkScope scope) {
           std::string(remote::method::kUploadCapability), std::string(remote::method::kStateCapability)};
 }
 
-std::optional<remote::NamedRoot> ResolveNamedRoot(std::string_view name, std::string* error) {
+std::optional<remote::NamedRoot> ResolveNamedRoot(std::string_view name, const std::filesystem::path& notes,
+                                                  std::string* error) {
   if (name != remote::kNotesRootName) {
     *error = "this host serves no root named " + std::string(name);
     return std::nullopt;
   }
-  const std::filesystem::path& notes = project::notes::NotesRoot();
   if (notes.empty()) {
     *error = "this host has no data directory for notes";
     return std::nullopt;
@@ -88,7 +89,7 @@ std::optional<remote::NamedRoot> ResolveNamedRoot(std::string_view name, std::st
 }
 
 RemoteServer::RemoteServer(Config config)
-    : config_(std::move(config)), epoch_(remote::MakeDaemonEpoch()) {
+    : config_(std::move(config)), notes_root_(project::notes::NotesRoot()), epoch_(remote::MakeDaemonEpoch()) {
   wake_.Open();
   processes_ = std::make_unique<ProcessTable>(ProcessTable::Sink{
       .content =
@@ -298,7 +299,7 @@ void RemoteServer::HandleHello(Connection& connection, std::uint64_t id, const u
   std::string root = hello->root;
   WorkspaceTree::Membership membership = WorkspaceTree::Membership::Project;
   if (!hello->named_root.empty()) {
-    named = ResolveNamedRoot(hello->named_root, &error);
+    named = ResolveNamedRoot(hello->named_root, notes_root_, &error);
     if (!named.has_value()) {
       connection.peer.ReplyError(id, remote::kErrorInvalidParams, error);
       return;
@@ -992,24 +993,28 @@ std::vector<OwnerRoot> RemoteServer::PortOwnerRoots() const {
 void RemoteServer::InstallPortHandlers(Connection& connection) {
   connection.peer.OnRequest(remote::method::kPortsSubscribe,
                             [this, &connection](std::uint64_t id, const util::JsonValue&) {
-                              const std::vector<Listener> listeners = ListeningSockets();
-                              std::map<std::uint16_t, std::string> roots =
-                                  AttributeListeners(listeners, PortOwnerRoots());
+                              std::lock_guard sampling(ports_sampling_);
+                              SamplePortsLocked();
+                              util::JsonValue listening;
                               {
                                 std::lock_guard lock(ports_mutex_);
                                 port_subscribers_.insert(connection.id);
-                                listeners_last_ = listeners;
-                                port_roots_ = roots;
+                                listening = PortsJson(listeners_last_, port_roots_);
                                 if (port_sampler_ == nullptr) {
                                   port_sampler_ = std::make_unique<PeriodicSampler>(
                                       "srv-ports", config_.sample_interval, [this]() { SamplePorts(); });
                                 }
                               }
-                              connection.peer.Reply(id, PortsJson(listeners, roots));
+                              connection.peer.Reply(id, listening);
                             });
 }
 
 void RemoteServer::SamplePorts() {
+  std::lock_guard sampling(ports_sampling_);
+  SamplePortsLocked();
+}
+
+void RemoteServer::SamplePortsLocked() {
   const std::vector<Listener> listeners = ListeningSockets();
   std::vector<Listener> changed;
   {
@@ -1056,9 +1061,11 @@ void RemoteServer::SamplePorts() {
 void RemoteServer::DropPortSubscriber(std::uint64_t connection_id) {
   std::unique_ptr<PeriodicSampler> stopped;
   {
-    std::lock_guard lock(ports_mutex_);
+    std::scoped_lock lock(ports_sampling_, ports_mutex_);
     if (port_subscribers_.erase(connection_id) > 0 && port_subscribers_.empty()) {
       stopped = std::move(port_sampler_);
+      listeners_last_.clear();
+      port_roots_.clear();
     }
   }
 }
@@ -1105,32 +1112,33 @@ bool RemoteServer::Idle() {
 int RemoteServer::RunListener(int listen_fd) {
   util::Log("listening on " + config_.socket_path.string() + " (epoch " + epoch_ +
             (config_.on_demand ? ", on demand)" : ", started by hand)"));
+  ListenerGate gate(listen_fd);
   while (!shutdown_.load(std::memory_order_acquire)) {
     const bool connected = ReapClosed();
     if (Idle()) {
       util::Log("idle with no clients and no workspaces: exiting");
       break;
     }
-    pollfd fds[2] = {{listen_fd, POLLIN, 0}, {wake_.read_fd(), POLLIN, 0}};
+    pollfd fds[2] = {gate.Watched(), {wake_.read_fd(), POLLIN, 0}};
     const int timeout_ms = config_.on_demand && !connected
                                ? static_cast<int>(std::min<std::int64_t>(
                                      config_.idle_timeout.count() + 1, 1000))
                                : -1;
-    if (::poll(fds, 2, timeout_ms) < 0 && errno != EINTR) {
+    if (::poll(fds, 2, gate.TimeoutMs(timeout_ms)) < 0 && errno != EINTR) {
       util::Log("poll failed");
       break;
     }
     if ((fds[1].revents & POLLIN) != 0) {
       wake_.Drain();
     }
-    if ((fds[0].revents & POLLIN) != 0) {
-      for (;;) {
-        const int client = ::accept4(listen_fd, nullptr, nullptr, SOCK_CLOEXEC);
-        if (client < 0) {
-          break;
-        }
+    if ((fds[0].revents & POLLIN) != 0 || gate.out_of_resources()) {
+      const bool was_out = gate.out_of_resources();
+      gate.AcceptWaiting([this](int client) {
         Connection& connection = Accept(client, client);
         util::Log("connection " + std::to_string(connection.id) + " accepted");
+      });
+      if (gate.out_of_resources() && !was_out) {
+        util::Log("no file descriptor or memory left for a waiting client");
       }
     }
   }

@@ -82,6 +82,10 @@ if [ "$op" = exit ]; then
 fi
 if [ "$op" = forward ] || [ "$op" = cancel ]; then
   [ -e "$ctl" ] || { echo "Control socket connect($ctl): No such file or directory" >&2; exit 255; }
+  if [ "$op" = cancel ] && [ -e "$ctl.refuses-cancel" ]; then
+    echo "mux_client_forward: forwarding request failed" >&2
+    exit 255
+  fi
   touch "$ctl.forwards"
   if [ "$op" = forward ]; then
     grep -qxF "$spec" "$ctl.forwards" || echo "$spec" >> "$ctl.forwards"
