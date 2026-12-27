@@ -566,6 +566,7 @@ using PerfCounterSnapshot = std::array<std::uint64_t, kPerfCounterCount>;
 namespace detail {
 
 inline constinit std::array<std::atomic<std::uint64_t>, kPerfCounterCount> g_perf_counters{};
+inline constinit thread_local std::array<std::uint64_t, kPerfCounterCount> t_perf_counters{};
 
 constexpr std::size_t PerfCounterIndex(PerfCounterId id) {
   const auto index = static_cast<std::size_t>(id);
@@ -577,6 +578,13 @@ constexpr std::size_t PerfCounterIndex(PerfCounterId id) {
 void ResetPerformanceCounters();
 inline void AddPerformanceCounter(PerfCounterId id, std::uint64_t delta = 1) {
   detail::g_perf_counters[detail::PerfCounterIndex(id)].fetch_add(delta, std::memory_order_relaxed);
+}
+inline void AddPerformanceCounterWithItsThread(PerfCounterId id, std::uint64_t delta) {
+  AddPerformanceCounter(id, delta);
+  detail::t_perf_counters[detail::PerfCounterIndex(id)] += delta;
+}
+inline std::uint64_t ReadPerformanceCounterOfThisThread(PerfCounterId id) {
+  return detail::t_perf_counters[detail::PerfCounterIndex(id)];
 }
 std::uint64_t ReadPerformanceCounter(PerfCounterId id);
 PerfCounterSnapshot CapturePerformanceCounters();

@@ -637,7 +637,7 @@ std::string TextViewport::SerializeDocumentText(std::optional<LineEnding> line_e
     document_->lines.AppendWholeText(newline_joined);
     util::AppendWithNewlinesAs(newline_joined, separator, text);
   }
-  util::AddPerformanceCounter(util::PerfCounterId::EditorDocumentSerializedBytes, text.size());
+  util::AddPerformanceCounterWithItsThread(util::PerfCounterId::EditorDocumentSerializedBytes, text.size());
   return text;
 }
 
@@ -783,7 +783,7 @@ TextViewport::TextEncoding TextViewport::DetectEncoding(LineSpan lines) {
 }
 
 void TextViewport::TextSnapshot::CountSerialized(std::size_t bytes) {
-  util::AddPerformanceCounter(util::PerfCounterId::EditorDocumentSerializedBytes, bytes);
+  util::AddPerformanceCounterWithItsThread(util::PerfCounterId::EditorDocumentSerializedBytes, bytes);
 }
 
 std::string TextViewport::TextSnapshot::Serialize() const {
