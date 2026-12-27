@@ -58,6 +58,7 @@ import contextlib
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -249,6 +250,32 @@ TERMINAL_ALERTS = [
     "printf '\\033]7501;state=clear\\007'",
 ]
 TERMINAL_LINES += [alert + "\n" for alert in TERMINAL_ALERTS]
+# What a full-screen program does to the screen, which no shell line above does:
+# lines inserted and deleted inside scroll margins, the screen scrolled both
+# ways, characters erased, inserted, deleted and repeated, the caret's shape,
+# the cursor position asked for (the answer read, or it would be typed at the
+# prompt), a tab stop set and cleared, the pointer's shape named (OSC 22), and
+# the 256-colour palette beside direct colour.
+# Not one of these handlers had run in 637 coverage jobs.
+TERMINAL_SCREEN = [
+    "printf '\\033[2;8r\\033[5;1Hmargins\\033[3L\\033[2M\\033[2S\\033[1T\\033[r\\033[9;1H'",
+    "printf 'abcdef\\033[4D\\033[2X\\033[2@\\033[1P\\n=\\033[30b\\n'",
+    "for s in 1 2 3 4 5 6 0; do printf '\\033[%s q' $s; sleep 0.05; done",
+    "printf '\\033[6n'; read -rs -t 1 -d R at; printf '\\033[?6n'; read -rs -t 1 -d R at; echo",
+    "printf '\\033[3g\\033[1;9H\\033H\\033[1;1H\\tx\\033[g\\n'",
+    "printf '\\033[5;40r\\033[?6h\\033[1;1Horigin\\033[?6l\\033[r\\n'",
+    "for n in pointer text wait nosuch ''; do printf '\\033]22;%s\\007' \"$n\"; sleep 0.05; done",
+    "printf '\\033[?25l'; sleep 0.2; printf '\\033[?25h\\033[?7l%0.sx' $(seq 1 300); printf '\\033[?7h\\n'",
+    "for i in 0 9 16 100 231 232 255 256; do printf '\\033[38;5;%sm#\\033[48;5;%sm \\033[0m' $i $i; done; "
+    "printf '\\033[38;2;10;200;30mtrue colour\\033[0m\\n'",
+]
+TERMINAL_LINES += [line + "\n" for line in TERMINAL_SCREEN]
+# A program that asks for the mouse: each reporting mode with each encoding, held
+# for as long as `cat` reads (MOUSE_HOLD_S), then given back. What the pointer
+# does over the terminal meanwhile goes to the program as escape sequences
+# (TerminalMouseEncoder) and not to the selection -- terminal_action sends some.
+MOUSE_HOLD_S = 2
+TERMINAL_MOUSE_MODES = ["1000", "1002", "1003", "1000;1006", "1002;1006", "1003;1006", "1003;1015", "1000;1005", "9"]
 
 
 def project_files(root: Path) -> list[str]:
@@ -427,6 +454,218 @@ def seed_weird_files(project: Path) -> list[str]:
         except OSError:
             pass
     return [f"{WEIRD_DIR}/{name}" for name in WEIRD_OPENABLE]
+
+
+# ---- content a parser of the app reads, under qa-content/ ---------------------------
+
+_HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{6,8}\b")
+
+CONTENT_DIR = "qa-content"
+EDITORCONFIG = """\
+# Read for every file under this folder (project/EditorConfig.cpp).
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+max_line_length = 100
+
+[*.{md,markdown}]
+trim_trailing_whitespace = false
+max_line_length = off
+
+[ec-tabs.txt]
+indent_style = tab
+indent_size = tab
+tab_width = 8
+
+[ec-{1..3}.txt]
+indent_size = 2
+end_of_line = crlf
+
+[ec-{08..11}.txt]
+indent_size = 3
+insert_final_newline = false
+
+[ec-{-2..1}.txt]
+indent_size = 7
+
+[{Makefile,*.mk,ec-[!a-m]*.txt}]
+indent_style = tab
+
+[sub/**.txt]
+indent_size = 6
+charset = latin1
+end_of_line = cr
+
+[ec-bad.txt]
+indent_size = many
+tab_width = -3
+insert_final_newline = perhaps
+end_of_line = sideways
+unknown_property = 1
+= no key
+no equals sign
+"""
+EDITORCONFIG_NESTED = """\
+; Not a root: merged over the folder above (EditorConfigProperties::MergeOver).
+[*.txt]
+indent_size = 5
+trim_trailing_whitespace = false
+
+[ec-{a,b,{c,d}}.txt]
+indent_style = tab
+
+[unclosed-{a,b.txt]
+indent_size = 9
+"""
+MARKDOWN_BLOCKS = """\
+---
+title: every block the markdown view lays out
+tags: [qa, soak]
+---
+
+# Heading one
+
+Setext heading
+--------------
+
+A paragraph with *emphasis*, **strong**, `code with [a link](x) inside`, ~~struck~~ text,
+a [relative link](../README.md), an [anchor](#heading-one), a [missing one](nowhere.md),
+a [folder](../src), a [program](../taskflow), <https://example.com/auto>, a bare
+https://example.com/path_(with)_parens. and src/main.cpp:12 beside ../include/scheduler.hpp:3:4.
+
+- [ ] an open task
+- [x] a done task
+  - [ ] a nested one
+- a plain item
+  continued on the next line
+
+1. first
+2. second
+   1. nested ordered
+10) another marker
+
+> a quote
+> > nested, with `code`
+> - and a list
+
+| left | centre | right |
+|:-----|:------:|------:|
+| a    | **b**  | `c`   |
+| a longer cell | | 3 |
+| a row | with | too | many | cells |
+
+```cpp
+int main() { return 0; }
+```
+
+~~~
+a tilde fence
+```
+still inside
+~~~
+
+    an indented code block
+
+***
+
+![an image](missing.png "title")
+
+<details><summary>html</summary>raw</details>
+
+Term
+: a definition-looking line
+
+[reference]: https://example.com "a reference definition"
+
+```
+an unclosed fence
+"""
+MARKDOWN_FILE = "blocks.md"
+CONTENT_OPENABLE = [MARKDOWN_FILE, "ec-tabs.txt", "ec-2.txt", "ec-09.txt", "ec-0.txt", "ec-zed.txt", "ec-bad.txt",
+                    "sub/ec-a.txt", "sub/ec-d.txt", "sub/deeper/plain.txt", "Makefile"]
+
+
+def seed_content_files(project: Path) -> None:
+    """The files of CONTENT_OPENABLE with the two .editorconfig files that govern
+    them: every glob form a section may have (braces, nested braces, numeric
+    ranges with and without leading zeros and below zero, a negated class, `**`),
+    every property with a value it takes and one it refuses, and a markdown file
+    with each block and link kind. Confined to their own folder, so the project's
+    other files keep the settings every earlier run had."""
+    root = project / CONTENT_DIR
+    (root / "sub" / "deeper").mkdir(parents=True, exist_ok=True)
+    (root / ".editorconfig").write_text(EDITORCONFIG)
+    (root / "sub" / ".editorconfig").write_text(EDITORCONFIG_NESTED)
+    (root / MARKDOWN_FILE).write_text(MARKDOWN_BLOCKS)
+    for name in CONTENT_OPENABLE:
+        path = root / name
+        if not path.exists():
+            path.write_bytes(b"first   \n\tsecond\n        third \t\nno newline at the end")
+
+
+# What tools/qa/plugins' QA plugins act on (PROFILE_PLUGINS): a language each
+# claims by extension, and C++ for the snippets.
+PLUGIN_FILES = {
+    "notes.qaapi": "line one\nline two\nline three\nline four\n",
+    "other.qaapi": "other one\nother two\n",
+    "qa-plugins/pipe.qasave": "keep qa-todo here\nand qa-todo there\n",
+    "qa-plugins/main.qalsp": "qa_name = 1\nuse qa_name\n",
+    "qa-plugins/other.qalsp": "use qa_name\nuse qa_name\n",
+    "qa-plugins/snip.cpp": "#include <vector>\n\nint snip() {\n\n\n\n  return 0;\n}\n",
+}
+SNIPPET_FILE = "qa-plugins/snip.cpp"
+# tools/qa/plugins/qa-snippets: a prefix each, and one no snippet has.
+SNIPPET_PREFIXES = ("fori", "mirr", "pick", "nest", "vars", "qs_", "zzz")
+# What a hand does inside a snippet session, as key presses ("type:" is typed).
+SNIPPET_STEPS: dict[str, tuple[str, ...]] = {
+    "next": ("Tab",), "previous": ("shift+Tab",), "through": ("Tab", "Tab", "Tab", "Tab"),
+    "type": ("type:total",), "erase": ("BackSpace",), "erase-forward": ("Delete",),
+    "retype": ("type:ab", "BackSpace", "BackSpace", "BackSpace"), "choice": ("Down", "Return"),
+    "choice-back": ("shift+Tab", "Up"), "leave": ("Escape",), "caret-out": ("Home",), "caret-in": ("Left", "Right"),
+    "line-away": ("Up", "Up"), "undo": ("ctrl+z",), "redo": ("ctrl+shift+z",), "newline": ("Return",),
+    "nested": ("Tab", "type:x", "shift+Tab", "type:y"),
+}
+# What a person answers "Remind me about this note" with (project/NoteReminders.cpp
+# ParseReminderWhen): relative, a day and a time, repeating, and what is refused
+# -- empty, unreadable, a date that does not exist, a time already past.
+REMINDER_WHENS = ("in 1 minute", "in 2 minutes", "in 3 hours", "tomorrow", "tomorrow at 9", "today at 23:59",
+                  "friday 8:30", "every day at 9", "daily", "weekdays", "every weekday at 7:15", "every monday",
+                  "every 2 days", "2031-02-28 10:00", "2031-02-30", "2001-01-01", "in 0 minutes", "25:61",
+                  "", "soon", "every", "in minutes")
+
+
+USER_THEMES = ("qa-fine", "qa-low", "qa-half", "qa-bad")
+
+
+def seed_user_themes(folder: Path) -> None:
+    """Theme files of the user's own, in the app's themes folder: one that passes
+    the contrast check (render/ThemeGate.cpp runs on a user's file only), one
+    whose every colour is the same grey and fails each pair, one cut short and
+    one that is no theme. Made from the bundled files, so they follow the format."""
+    bundled = q.REPO / "assets" / "themes"
+    folder.mkdir(parents=True, exist_ok=True)
+    fine = (bundled / "dark-contrast.theme").read_text()
+    light = (bundled / "light.theme").read_text()
+    grey = "".join(line if line.startswith("#") else _HEX_COLOUR.sub("#7f7f7f", line)
+                   for line in light.splitlines(keepends=True))
+    (folder / "qa-fine.theme").write_text(fine)
+    (folder / "qa-low.theme").write_text(grey)
+    (folder / "qa-half.theme").write_text("".join(fine.splitlines(keepends=True)[:24]))
+    (folder / "qa-bad.theme").write_text("qa-bad Sideways\nwindow_background #zzzzzz\nno_such_role #000000\n")
+
+
+def seed_plugin_files(project: Path) -> None:
+    for name, text in PLUGIN_FILES.items():
+        path = project / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.exists():
+            path.write_text(text)
 
 
 # ---- the outside world ----------------------------------------------------------
@@ -631,6 +870,10 @@ def apply_external(project: Path, op: str, target: str, counter: int) -> None:
         if op == "compile-flags":
             # What clangd needs to resolve the fixture's includes (flows_lsp_debug._lsp_ready).
             (project / "compile_flags.txt").write_text("-Iinclude\n-std=c++17\n")
+        elif op == "qa-content":
+            seed_content_files(project)
+        elif op == "plugin-files":
+            seed_plugin_files(project)
         elif op == "chaos-file":
             # A file for tools/qa/plugins/qa-chaos-lsp's server (CHAOS_FILES slots).
             folder = project / "qa-chaos"
@@ -884,10 +1127,10 @@ def xdotool_chord(chord: str) -> str | None:
 PROFILES: dict[str, dict[str, float]] = {
     "default": {"element": 28, "text": 8, "chord": 12, "command": 7, "type": 10, "burst": 5, "drag": 4,
                 "wheel": 4, "point": 3, "setting": 3, "window": 2, "terminal": 2, "file": 3,
-                "external": 2, "kill9": 0.4, "ime": 1.5, "project": 0.6},
+                "external": 2, "kill9": 0.4, "ime": 1.5, "project": 0.6, "content": 1.5},
     # Editing: text, keys, typing and saves; the data-loss oracles get the most to check.
     "editing": {"element": 8, "text": 20, "chord": 20, "type": 22, "burst": 10, "command": 6, "file": 4,
-                "wheel": 3, "external": 3, "kill9": 0.6, "setting": 2, "ime": 4},
+                "wheel": 3, "external": 3, "kill9": 0.6, "setting": 2, "ime": 4, "content": 3},
     # Layout and painting: splits, drags, resizes, zoom and fractional scales (W7).
     "layout": {"element": 20, "drag": 12, "window": 8, "setting": 10, "wheel": 8, "command": 8,
                "chord": 8, "text": 6, "type": 4, "point": 4, "burst": 4},
@@ -916,8 +1159,8 @@ PROFILES: dict[str, dict[str, float]] = {
     # The Lua plugin host: the bundled data-only plugins loaded, their commands
     # run, their surfaces (a panel tab, inline insets, lenses, highlights) under
     # the pointer and the keys, and the host reloaded under all of it.
-    "plugins": {"plugin": 14, "element": 18, "type": 10, "text": 8, "chord": 10, "command": 6, "wheel": 4,
-                "setting": 4, "window": 3, "burst": 3, "file": 3, "kill9": 0.4},
+    "plugins": {"plugin": 14, "snippet": 8, "element": 18, "type": 10, "text": 8, "chord": 10, "command": 6,
+                "wheel": 4, "setting": 4, "window": 3, "burst": 3, "file": 3, "kill9": 0.4},
     # Diffs: structural refinement over generated code, typed into on the editable side
     # -- and killed there: text typed only into a diff was staged nowhere, and no
     # profile both typed into one and killed (TD-2026-11-19-453).
@@ -935,7 +1178,11 @@ PROFILE_PLUGINS: dict[str, tuple[str, ...]] = {
     "tooling": ("cpp-lsp", "gdb-dap", "todo-highlight", "eol-annotations", "language-tools", "qa-tests",
                 "qa-chaos-lsp", "qa-chaos-dap"),
     # Self-contained: no network, no tool to install (prettier and eslint run npx).
-    "plugins": ("surface-preview", "presentation-demo", "todo-highlight", "eol-annotations", "language-tools"),
+    # And tools/qa's own: every provider and event (qa-api), snippets, the save
+    # pipeline, a scripted language server whose edits reach other files (qa-lsp),
+    # and registrations the host refuses (qa-broken).
+    "plugins": ("surface-preview", "presentation-demo", "todo-highlight", "eol-annotations", "language-tools",
+                "qa-api", "qa-snippets", "qa-save", "qa-lsp", "qa-broken"),
 }
 # Settings the plugin source flips: what plugin content is laid out and where.
 PLUGIN_SETTINGS = ("plugins.inline_surfaces", "plugins.code_lens_above")
@@ -1043,9 +1290,11 @@ class Monkey:
             "external": self.external_action, "kill9": self.kill9_action, "diff": self.diff_action,
             "tooling": self.tooling_action, "remote": self.remote_action, "plugin": self.plugin_action,
             "scale": self.scale_action, "diskfull": self.diskfull_action, "ime": self.ime_action,
-            "project": self.project_action,
+            "project": self.project_action, "content": self.content_action, "snippet": self.snippet_action,
         }
         self._plugin_commands: list[str] | None = None
+        self._content_ready = False
+        self._plugin_files_ready = False
         self._tooling_ready = False
         self.data = mo.DataOracle(app)
         self.undo = mo.UndoAlgebra(app, random.Random(seed ^ 0x0DD))
@@ -1320,6 +1569,11 @@ class Monkey:
             command = mixed_command(self.rng, self.files + self.weird, [verb])
             if verb == "review-branch":
                 self._command_follow_up = "branch-review-comment " + q.quote_arg(self.rng.choice(REVIEW_NOTES))
+            elif verb == "notes-remind":
+                # A random argument is refused before a time is read; a note in
+                # front first, or there is nothing to be reminded about.
+                command = "quick-note"
+                self._command_follow_up = ("notes-remind " + self.rng.choice(REMINDER_WHENS)).strip()
         self.app.send_line(command)
         return f"cmd:{command.split(' ', 1)[0]}"
 
@@ -1601,9 +1855,41 @@ class Monkey:
             self.app.foreign_clipboard_image(self.rng.choice(xc.IMAGE_KINDS))
             self.app.key("ctrl+shift+v")
             return "terminal:paste-image"
+        if roll < 0.25:
+            return self._terminal_mouse()
         _, line = self._pick([(f"terminal:{line[:12]}", line) for line in TERMINAL_LINES])
         self.app.type(line)
         return "terminal:line"
+
+    def _terminal_mouse(self) -> str:
+        """A program holding the mouse (TERMINAL_MOUSE_MODES) while the pointer
+        moves, presses, drags and scrolls over the terminal: reports to the
+        program, in the encoding it asked for, with the modifiers held."""
+        mode = self.rng.choice(TERMINAL_MOUSE_MODES)
+        off = "l\\033[?".join(mode.split(";"))
+        self.app.type(f"printf '\\033[?{mode}h'; timeout {MOUSE_HOLD_S} cat >/dev/null; printf '\\033[?{off}l'\n")
+        panel = (self._ui().get("surfaces") or {}).get("bottomPanel")
+        if not panel or panel[2] < 40 or panel[3] < 40:
+            return f"terminal:mouse-{mode}"
+        forbidden = self._forbidden_rects(self._ui())
+
+        def point() -> tuple[int, int]:
+            return (int(panel[0] + self.rng.uniform(0.1, 0.9) * panel[2]),
+                    int(panel[1] + self.rng.uniform(0.4, 0.9) * panel[3]))
+        for _ in range(self.rng.randint(2, 5)):
+            x, y = point()
+            if self._inside(forbidden, x, y):
+                continue
+            kind = self.rng.choice(("move", "click", "right", "wheel", "drag", "shift-wheel"))
+            if kind == "move":
+                self.app.move(x, y)
+            elif kind in ("click", "right"):
+                self.app.click(x, y, button=1 if kind == "click" else 3)
+            elif kind == "drag":
+                self.app.drag(x, y, *point(), steps=3)
+            else:
+                self.app.wheel(x, y, self.rng.choice([-3, -1, 1, 3]), ("shift",) if kind == "shift-wheel" else ())
+        return f"terminal:mouse-{mode}"
 
     def file_action(self) -> str:
         files = self.weird or self.files
@@ -1880,6 +2166,13 @@ class Monkey:
                                          if c.get("command") and c.get("plugin")]
             except (q.QaFailure, TypeError):
                 self._plugin_commands = []
+        if self.project is not None and (not self._plugin_files_ready or self.rng.random() < 0.15):
+            # A file one of the QA plugins claims, in front: its providers, save
+            # participants and language server answer for that file alone.
+            self._seed_plugin_files()
+            name = self.rng.choice(sorted(PLUGIN_FILES))
+            self.app.send_line(f"open {q.quote_arg(str(self.project / name))}")
+            return f"plugin:open-{Path(name).suffix}"
         roll = self.rng.random()
         if roll < 0.08 or not self._plugin_commands:
             self.app.send_line("plugins-reload")
@@ -1892,6 +2185,76 @@ class Monkey:
         _, command = self._pick([(f"plugin:{c}", c) for c in self._plugin_commands])
         self.app.send_line(command)
         return f"plugin:{command}"
+
+    def _seed_plugin_files(self) -> None:
+        if self._plugin_files_ready or self.project is None:
+            return
+        self._plugin_files_ready = True
+        self._seed("plugin-files")
+
+    def _seed(self, op: str) -> None:
+        """A seeding step of the outside world, recorded so a replay makes the same."""
+        self.counter += 1
+        self.app.record_external({"external": op, "target": "", "counter": self.counter})
+        self._apply_to_world(op, "", self.counter)
+
+    def snippet_action(self) -> str:
+        """A snippet session (editor/SnippetEngine.cpp; the snippets are
+        tools/qa/plugins/qa-snippets'): started by a prefix and Tab or from the
+        Insert Snippet list, then walked -- Tab and Shift+Tab between the tab
+        stops, typing and erasing in a mirrored one, a choice stepped through,
+        the caret taken out of the stop, Escape. A profile without that plugin
+        has no snippets, and the same keys are plain editing."""
+        if self.project is None:
+            return self.command_action()
+        if not self._plugin_files_ready or self.rng.random() < 0.3:
+            self._seed_plugin_files()
+            self.app.send_line(f"open {q.quote_arg(str(self.project / SNIPPET_FILE))}")
+            self.app.send_line(f"goto {self.rng.randint(4, 6)}")
+            prefix = self.rng.choice(SNIPPET_PREFIXES)
+            if self.rng.random() < 0.3:
+                self.app.send_line("insert-snippet")
+                self.app.type(prefix[:2])
+                self.app.key("Return")
+                return "snippet:list"
+            self.app.type(prefix)
+            self.app.key("Tab")
+            return f"snippet:expand-{prefix}"
+        kind, keys = self._pick([(f"snippet:{name}", (name, keys)) for name, keys in SNIPPET_STEPS.items()])[1]
+        for key in keys:
+            if key.startswith("type:"):
+                self.app.type(key[5:])
+            else:
+                self.app.key(key)
+        return f"snippet:{kind}"
+
+    def content_action(self) -> str:
+        """One of the files under qa-content/ in front (seed_content_files): its
+        .editorconfig read and applied, a save through what that asks for, the
+        markdown file turned to its laid-out view and back, a task ticked. Or one
+        of the user's own themes (seed_user_themes)."""
+        if self.project is None:
+            return self.command_action()
+        if not self._content_ready:
+            self._content_ready = True
+            self._seed("qa-content")
+            self._seed("user-themes")
+            self.app.send_line("theme-reload")
+        if self.rng.random() < 0.12:
+            # A theme of the user's own: listed, chosen, refused, reloaded.
+            command = self.rng.choice(("theme-reload", "colorscheme list",
+                                       *(f"colorscheme {name}" for name in USER_THEMES)))
+            self.app.send_line(command)
+            return f"content:theme:{command.split()[-1]}"
+        name = MARKDOWN_FILE if self.rng.random() < 0.3 else self.rng.choice(CONTENT_OPENABLE)
+        self.app.send_line(f"open {q.quote_arg(str(self.project / CONTENT_DIR / name))}")
+        if name.endswith(".md"):
+            follow = self.rng.choice(("markdown-view-toggle", "toggle-task", f"goto {self.rng.randint(1, 70)}"))
+        else:
+            follow = self.rng.choice(("save", "type " + q.quote_arg("\tx  "), "format-document", ""))
+        if follow:
+            self.app.send_line(follow)
+        return f"content:{Path(name).suffix or name}:{follow.split(' ', 1)[0]}"
 
     def remote_action(self) -> str:
         """The connection under a remote project: the link cut or the host's server
@@ -1940,6 +2303,9 @@ class Monkey:
         notes folder, which a remote project's notes live in too."""
         if op in NOTE_EXTERNAL_OPS:
             apply_note_external(self.app.work / "data" / "microide" / "notes", op, counter)
+            return
+        if op == "user-themes":
+            seed_user_themes(self.app.work / "config" / "microide" / "themes")
             return
 
         def apply() -> None:
