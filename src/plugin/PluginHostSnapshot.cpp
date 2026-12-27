@@ -36,7 +36,7 @@ PluginHostSnapshot PluginHost::Impl::CaptureReloadSnapshot(
   snapshot.project_root = project_root.empty() ? std::filesystem::path{} : project_root.lexically_normal();
   snapshot.project_launcher = locality.launcher.get();
   snapshot.project_write_gate = locality.write_gate;
-  snapshot.plugin_data_root = ResolveUserPluginDataRoot();
+  snapshot.user_environment = ReadPluginUserEnvironment();
   snapshot.disabled_plugins = disabled_plugins;
   if (raw_callbacks.stored_settings) {
     snapshot.settings = std::make_shared<const ResolvedPluginSettings>(raw_callbacks.stored_settings());

@@ -854,10 +854,11 @@ void TestPluginHostOneCallWaitsForItsToolsOnlySoLong() {
 int RunToolInTheTemporaryDirectory(lua_State* state) {
   static const std::filesystem::path directory = std::filesystem::temp_directory_path();
   static const microide::plugin::PluginCapabilities capabilities{.process_exec = true};
+  static const microide::plugin::PluginUserEnvironment user;
   const int results = microide::plugin::process_interop::LuaProcessRun(
       state, microide::plugin::PluginFsContext{directory, directory, capabilities,
                                                microide::platform::LocalProcessLauncher(),
-                                               microide::project::LocalFileWriteGate()});
+                                               microide::project::LocalFileWriteGate(), user});
   return results == microide::plugin::lua_error_util::kPendingError ? lua_error(state) : results;
 }
 #endif

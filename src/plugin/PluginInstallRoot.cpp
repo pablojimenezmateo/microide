@@ -1,5 +1,7 @@
 #include "plugin/PluginInstallRoot.h"
 
+#include <cstdlib>
+
 #include "platform/AppDirectories.h"
 
 namespace microide::plugin {
@@ -10,9 +12,14 @@ std::filesystem::path ResolveUserPluginInstallRoot() {
   return config_root.empty() ? std::filesystem::path{} : config_root / "plugins";
 }
 
-std::filesystem::path ResolveUserPluginDataRoot() {
+PluginUserEnvironment ReadPluginUserEnvironment() {
   const std::filesystem::path data_root = platform::ResolveAppDirectory(platform::UserDirectoryKind::Data, "microide");
-  return data_root.empty() ? std::filesystem::path{} : data_root / "plugins";
+  const char* home = std::getenv("HOME");
+  const char* tool_path = std::getenv("PATH");
+  return {.data_root = data_root.empty() ? std::filesystem::path{} : data_root / "plugins",
+          .home = home != nullptr ? home : "",
+          .config_root = platform::ResolveUserDirectory(platform::UserDirectoryKind::Config),
+          .tool_path = tool_path != nullptr ? tool_path : ""};
 }
 
 }
