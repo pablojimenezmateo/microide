@@ -38,7 +38,7 @@ class NotesSyncJob : JobService() {
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
-        borrowed?.forgetBackgroundSync()
+        borrowed?.stopBackgroundSync()
         release()
         return false
     }

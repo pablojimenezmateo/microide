@@ -109,6 +109,8 @@ class Notes internal constructor(internal val handle: Long) {
 
     fun sync() = NativeBridge.notesSync(handle)
 
+    fun unlink() = NativeBridge.notesUnlink(handle)
+
     fun syncUnder(conditions: SyncConditions) = NativeBridge.notesSyncUnder(handle, conditions.inBackground, conditions.onWifi)
 
     fun keepHeldDeletes() = NativeBridge.notesKeepHeldDeletes(handle)

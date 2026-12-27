@@ -3,6 +3,7 @@ package dev.pjimenez.microide.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Job
 
 const val MAX_KEPT_CHARACTERS = 50_000
 
@@ -39,5 +40,5 @@ class NoteEditors(private val make: (String) -> NoteEditor) {
         }
     }
 
-    fun saveAll() = kept.forEach { it.save() }
+    fun saveAll(): List<Job> = kept.map { it.save() }
 }

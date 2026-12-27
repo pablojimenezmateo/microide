@@ -46,6 +46,7 @@ typedef struct MiNotes MiNotes;
 MI_EXPORT char* mi_notes_open(const char* files_dir, const char* device_name, MiNotes** notes);
 MI_EXPORT char* mi_notes_link(MiNotes* notes, const char* hosts_path, const char* keys_dir,
                               MiTransform unwrap, void* unwrap_context);
+MI_EXPORT void mi_notes_unlink(MiNotes* notes);
 MI_EXPORT void mi_notes_close(MiNotes* notes);
 MI_EXPORT int mi_notes_wake_fd(MiNotes* notes);
 MI_EXPORT char* mi_notes_status(MiNotes* notes);

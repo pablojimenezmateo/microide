@@ -63,6 +63,7 @@ object NativeBridge {
 
     @JvmStatic external fun notesSync(handle: Long)
 
+    @JvmStatic external fun notesUnlink(handle: Long)
     @JvmStatic external fun notesSyncUnder(handle: Long, inBackground: Boolean, onWifi: Boolean)
 
     @JvmStatic external fun notesKeepHeldDeletes(handle: Long)

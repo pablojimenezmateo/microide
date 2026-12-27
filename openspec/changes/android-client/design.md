@@ -297,6 +297,14 @@ list. With the setting off no link and no service exist.
   app on screen it does nothing, since the sync is live. The notes of a process
   that is still alive are used rather than opened twice, and a run of its own
   gives way when the app is opened.
+- **Off the screen.** A stopped app holds no link. When the activity stops (not
+  for a rotation) the open editors save, the link is kept until it is no longer
+  syncing, and then it is ended (`mi_notes_unlink`): ending a link first sends
+  what still waits, within the link's quit budget. Back on the screen the notes
+  are linked again, which is the sync on opening the app. The hourly job of a
+  process that is still alive links the same notes for its run and ends the
+  link with it. So the only link a phone holds off the screen is the one a sync
+  in progress needs.
 - **The 5 MB rule.** The sync engine takes one option, `transfer_waits(bytes)`:
   a pull that waits is not planned and a push that waits is not read, from the
   sizes it already holds, so the rule costs no request. The phone tells the

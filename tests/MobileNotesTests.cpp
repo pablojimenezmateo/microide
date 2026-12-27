@@ -270,6 +270,18 @@ void TestAWaitingAttachmentSyncsWhenTheAppIsOpened() {
          [&] { return "with the app open they sync on any network:\n" + phone.Describe(); });
 }
 
+void TestUnlinkingEndsTheLinkAndLosesNoChange() {
+  PhoneNotes phone;
+  phone.ChooseHub();
+  Expect(phone.Open()["ok"].AsBool() && phone.Synced(), [&] { return "the phone syncs:\n" + phone.Describe(); });
+  Expect(Call(mi_notes_create(phone.get(), "", "left"))["ok"].AsBool(), "a note is made as the app is left");
+  mi_notes_unlink(phone.get());
+  Expect(Call(mi_notes_status(phone.get()))["sync"].IsNull(), "unlinked, the notes hold no link");
+  Expect(fs::exists(phone.notes() / "left.md"), "the note is here");
+  Expect(phone.Link()["ok"].AsBool() && phone.Wait([&](const JsonValue&) { return fs::exists(phone.hub / "left.md"); }),
+         [&] { return "and it is on the hub once the notes are linked again:\n" + phone.Describe(); });
+}
+
 void TestANoteDeletedOnTheHubIsRecentlyDeletedAndComesBack() {
   PhoneNotes phone;
   phone.ChooseHub();
@@ -714,6 +726,7 @@ void RegisterMobileNotesTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileNotes/InTheBackgroundOnWifiALargeAttachmentSyncs", [] { TestALargeAttachmentSyncs(true, true); });
   AddTest(tests, "MobileNotes/WithTheAppOpenALargeAttachmentSyncsOffWifi", [] { TestALargeAttachmentSyncs(false, false); });
   AddTest(tests, "MobileNotes/AWaitingAttachmentSyncsWhenTheAppIsOpened", TestAWaitingAttachmentSyncsWhenTheAppIsOpened);
+  AddTest(tests, "MobileNotes/UnlinkingEndsTheLinkAndLosesNoChange", TestUnlinkingEndsTheLinkAndLosesNoChange);
   AddTest(tests, "MobileNotes/ANoteDeletedOnTheHubIsRecentlyDeletedAndComesBack",
           TestANoteDeletedOnTheHubIsRecentlyDeletedAndComesBack);
   AddTest(tests, "MobileNotes/AHeldMassDeleteIsDoneWhenTheUserAgrees", TestAHeldMassDeleteIsDoneWhenTheUserAgrees);

@@ -189,11 +189,7 @@ def offline_flow(machines, device):
     machines.everywhere(written, "written offline\n")
 
 
-def closed_app_flow(machines, device, end_in_background, package):
-    log("two machines: a note written while the app is closed is there before it opens")
-    note = f"{FOLDER}/briefing.md"
-    end_in_background(device)
-    machines.pc.write(note, "written overnight\n")
+def run_periodic_sync(machines, device, package, note, app_is):
     hub_note = machines.hub / note
     deadline = time.monotonic() + 60
     while not hub_note.is_file():
@@ -202,7 +198,15 @@ def closed_app_flow(machines, device, end_in_background, package):
         time.sleep(0.3)
     ran = device.shell(f"cmd jobscheduler run -f {package} {SYNC_JOB}", check=False)
     if "Running job" not in ran:
-        raise Failure(f"the periodic sync is not scheduled with the app closed: {ran.strip()!r}")
+        raise Failure(f"the periodic sync is not scheduled with the app {app_is}: {ran.strip()!r}")
+
+
+def closed_app_flow(machines, device, end_in_background, package):
+    log("two machines: a note written while the app is closed is there before it opens")
+    note = f"{FOLDER}/briefing.md"
+    end_in_background(device)
+    machines.pc.write(note, "written overnight\n")
+    run_periodic_sync(machines, device, package, note, "closed")
     machines.everywhere(note, "written overnight\n")
     device.shell(f"am start -W -n {package}/.MainActivity")
     device.wait("Hosts")
@@ -211,6 +215,32 @@ def closed_app_flow(machines, device, end_in_background, package):
     device.wait("briefing")
     device.tap("Back")
     device.tap("Back")
+
+
+def await_background_links(sshd, wanted, what):
+    deadline = time.monotonic() + 60
+    while (found := sshd.background_links()) != wanted:
+        if time.monotonic() > deadline:
+            raise Failure(f"{what}: the hub has {found} background link(s) from the phone, not {wanted}")
+        time.sleep(0.3)
+
+
+def stopped_app_flow(machines, device, package):
+    log("two machines: off the screen the app holds no link, and its hourly sync links for the run only")
+    note = f"{FOLDER}/stopped.md"
+    sshd = machines.sshd
+    await_background_links(sshd, 1, "with the app on the screen")
+    device.shell("input keyevent KEYCODE_HOME")
+    await_background_links(sshd, 0, "with the app off the screen")
+    if not device.shell(f"pidof {package}", check=False).strip():
+        raise Failure("Android ended the app at once, so the flow would not see a stopped app")
+    machines.pc.write(note, "written while the app was stopped\n")
+    run_periodic_sync(machines, device, package, note, "stopped")
+    machines.everywhere(note, "written while the app was stopped\n")
+    await_background_links(sshd, 0, "after the run")
+    device.shell(f"am start -W -n {package}/.MainActivity")
+    device.wait("Hosts")
+    await_background_links(sshd, 1, "with the app back on the screen")
 
 
 def two_machine_flows(device, sshd, pc, package, end_in_background):
@@ -226,4 +256,5 @@ def two_machine_flows(device, sshd, pc, package, end_in_background):
     device.tap("Back")
     device.tap("Back")
     device.wait("Hosts")
+    stopped_app_flow(machines, device, package)
     closed_app_flow(machines, device, end_in_background, package)

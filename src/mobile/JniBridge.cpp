@@ -301,6 +301,10 @@ JNIEXPORT void JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesSync(
   mi_notes_sync(NotesHandle(handle));
 }
 
+JNIEXPORT void JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesUnlink(JNIEnv*, jclass, jlong handle) {
+  mi_notes_unlink(NotesHandle(handle));
+}
+
 JNIEXPORT void JNICALL Java_dev_pjimenez_microide_bridge_NativeBridge_notesSyncUnder(JNIEnv*, jclass, jlong handle,
                                                                                      jboolean in_background,
                                                                                      jboolean on_wifi) {

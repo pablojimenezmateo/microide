@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -34,6 +35,7 @@ class NotesPlace {
     private var closed = false
     @Volatile private var conditions = SyncConditions(inBackground = false, onWifi = false)
     private var backgroundSync: BackgroundSync? = null
+    private var link: ((Notes) -> Unit)? = null
     private var pulled by mutableLongStateOf(0)
     private var changed by mutableIntStateOf(0)
 
@@ -48,6 +50,8 @@ class NotesPlace {
     val revision: Pair<Long, Int> get() = pulled to changed
     var isShown = false
         private set
+    @Volatile var holdsLink = false
+        private set
 
     companion object {
         var open: NotesPlace? = null
@@ -55,6 +59,7 @@ class NotesPlace {
     }
 
     fun start(open: () -> Notes, link: (Notes) -> Unit) {
+        this.link = link
         if (notes != null || starting) {
             return
         }
@@ -84,10 +89,15 @@ class NotesPlace {
     }
 
     fun relink(link: (Notes) -> Unit) {
+        this.link = link
         val opened = notes ?: return
+        holdsLink = true
         scope.launch {
             val linked = withContext(worker) { load { link(opened) } }
             syncProblem = (linked as? Loaded.Failed)?.message
+            if (!isShown && backgroundSync == null) {
+                backgroundSync = BackgroundSync {}
+            }
             backgroundSync?.linked = true
             readNews(opened)
         }
@@ -97,11 +107,21 @@ class NotesPlace {
         isShown = true
         endBackgroundSync()
         syncUnder(SyncConditions(inBackground = false, onWifi = false))
+        if (linkStep(isShown, holdsLink, syncIsOver = false) == LinkStep.Relink) {
+            link?.also { relink(it) }
+        }
     }
 
     fun hide(onWifi: Boolean) {
         isShown = false
         syncUnder(SyncConditions(inBackground = true, onWifi))
+        val opened = notes ?: return
+        val saves = editors.saveAll()
+        backgroundSync = BackgroundSync {}.also { it.linked = true }
+        scope.launch {
+            saves.joinAll()
+            readNews(opened)
+        }
     }
 
     fun syncInBackground(onWifi: Boolean, open: () -> Notes, link: (Notes) -> Unit, done: () -> Unit) {
@@ -110,8 +130,17 @@ class NotesPlace {
         if (notes == null) start(open, link) else relink(link)
     }
 
-    fun forgetBackgroundSync() {
+    fun stopBackgroundSync() {
         backgroundSync = null
+        dropWhenHidden(syncIsOver = true)
+    }
+
+    private fun dropWhenHidden(syncIsOver: Boolean) {
+        val opened = notes ?: return
+        if (linkStep(isShown, holdsLink, syncIsOver) == LinkStep.Drop) {
+            holdsLink = false
+            executor.execute { opened.unlink() }
+        }
     }
 
     private fun syncUnder(next: SyncConditions) {
@@ -122,6 +151,7 @@ class NotesPlace {
 
     private fun endBackgroundSync() {
         backgroundSync?.also { backgroundSync = null }?.done?.invoke()
+        dropWhenHidden(syncIsOver = true)
     }
 
     suspend fun <T> read(ask: (Notes) -> T): Loaded<T>? {
@@ -209,6 +239,15 @@ class NotesPlace {
         }
     }
 }
+
+enum class LinkStep { Keep, Drop, Relink }
+
+fun linkStep(shown: Boolean, linked: Boolean, syncIsOver: Boolean): LinkStep =
+    when {
+        shown && !linked -> LinkStep.Relink
+        !shown && linked && syncIsOver -> LinkStep.Drop
+        else -> LinkStep.Keep
+    }
 
 class BackgroundSync(val done: () -> Unit) {
     var linked = false

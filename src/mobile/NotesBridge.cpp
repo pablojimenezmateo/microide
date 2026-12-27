@@ -139,6 +139,8 @@ char* mi_notes_link(MiNotes* notes, const char* hosts_path, const char* keys_dir
   return mobile::Done();
 }
 
+void mi_notes_unlink(MiNotes* notes) { notes->phone.StopSync(); }
+
 void mi_notes_close(MiNotes* notes) { delete notes; }
 
 int mi_notes_wake_fd(MiNotes* notes) { return notes->wake.read_fd(); }

@@ -124,6 +124,16 @@ class Sshd:
                 pending.append(child)
         return found
 
+    def background_links(self):
+        found = 0
+        for pid in self.sessions():
+            try:
+                arguments = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+            except OSError:
+                continue
+            found += arguments[:1] != [b"sh"] and b"--scope" in arguments and b"background" in arguments
+        return found
+
     def drop_connections(self):
         for pid in self.sessions():
             try:
