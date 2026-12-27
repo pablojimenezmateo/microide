@@ -1280,9 +1280,11 @@ void TestALinkEndsAnAttemptAHostBehindAJumpNeverAnswers() {
 }
 
 std::atomic<bool> g_host_was_asked{false};
+std::atomic<pthread_t> g_asking_thread{};
 
 int NoteTheHostWasAsked(const char* site, std::string_view) {
   if (std::string_view(site) == "link.asked") {
+    g_asking_thread = ::pthread_self();
     g_host_was_asked = true;
   }
   return 0;
@@ -1351,6 +1353,47 @@ void TestLeavingEndsAQuestionAHostDoesNotAnswer() {
   Fixture fixture;
   ExpectLeavingEndsAQuestionTheHostDoesNotAnswer(fixture, "the terminal list", &mi_link_terminals);
   ExpectLeavingEndsAQuestionTheHostDoesNotAnswer(fixture, "the folder list", &mi_link_folders);
+}
+
+std::atomic<int> g_signals_handled{0};
+
+class HandledSignal {
+ public:
+  HandledSignal() {
+    g_signals_handled = 0;
+    struct sigaction handled {};
+    handled.sa_handler = [](int) { ++g_signals_handled; };
+    ::sigaction(SIGUSR1, &handled, &saved_);
+  }
+  ~HandledSignal() { ::sigaction(SIGUSR1, &saved_, nullptr); }
+  HandledSignal(const HandledSignal&) = delete;
+  HandledSignal& operator=(const HandledSignal&) = delete;
+
+  void Interrupt(pthread_t thread, int times) const {
+    for (int sent = 1; sent <= times; ++sent) {
+      Expect(::pthread_kill(thread, SIGUSR1) == 0, "the thread is signalled");
+      Await([sent] { return g_signals_handled.load() >= sent; }, "the thread handles the signal and still runs");
+    }
+  }
+
+ private:
+  struct sigaction saved_ {};
+};
+
+void TestASignalDoesNotEndAQuestion() {
+  Fixture fixture;
+  PhoneOfAHostThatStopsAnswering phone(fixture);
+  const HostAskedWatch asked;
+  const HandledSignal signal;
+  const Cancel cancel;
+  std::future<JsonValue> asking =
+      std::async(std::launch::async, [&] { return Call(mi_link_terminals(phone.link.get(), cancel.get())); });
+  asked.AwaitAsked("the host is asked for its terminals");
+  signal.Interrupt(g_asking_thread, 20);
+  cancel.Now();
+  const JsonValue answer = asking.get();
+  Expect(answer["error"].AsString() == "cancelled",
+         "the question still waits after a signal: " + util::SerializeJson(answer));
 }
 
 void TestALinkClosedWhileItIsAskedAnswersTheQuestion() {
@@ -1446,6 +1489,7 @@ void RegisterMobileSshTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileSsh/WhatATargetSaysWhileTheForwardIsConfirmedIsNotLost",
           TestWhatATargetSaysWhileTheForwardIsConfirmedIsNotLost);
   AddTest(tests, "MobileSsh/LeavingEndsAQuestionAHostDoesNotAnswer", TestLeavingEndsAQuestionAHostDoesNotAnswer);
+  AddTest(tests, "MobileSsh/ASignalDoesNotEndAQuestion", TestASignalDoesNotEndAQuestion);
   AddTest(tests, "MobileSsh/ALinkClosedWhileItIsAskedAnswersTheQuestion",
           TestALinkClosedWhileItIsAskedAnswersTheQuestion);
   AddTest(tests, "MobileSsh/LeavingEndsAKeyCheckAHostDoesNotAnswer", TestLeavingEndsAKeyCheckAHostDoesNotAnswer);

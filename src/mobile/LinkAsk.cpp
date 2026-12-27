@@ -1,6 +1,5 @@
 #include "mobile/LinkAsk.h"
 
-#include <poll.h>
 #include <sys/eventfd.h>
 #include <unistd.h>
 
@@ -12,6 +11,7 @@
 #include "project/remote/RemotePeer.h"
 #include "project/remote/RemoteServerClient.h"
 #include "util/CrashPoint.h"
+#include "util/Poll.h"
 #include "util/PosixFd.h"
 
 namespace microide::mobile {
@@ -57,7 +57,7 @@ std::optional<util::JsonValue> AskHost(project::remote::RemoteServerClient& clie
   pollfd watched[2] = {{.fd = answer->readable_once_arrived.Get(), .events = POLLIN, .revents = 0},
                        {.fd = cancelled.fd(), .events = POLLIN, .revents = 0}};
   const auto budget = std::chrono::duration_cast<std::chrono::milliseconds>(kAskBudget);
-  (void)::poll(watched, 2, static_cast<int>(budget.count()));
+  (void)util::PollThroughSignals(watched, static_cast<int>(budget.count()));
   const std::lock_guard lock(answer->mutex);
   if (answer->arrived) {
     *error = std::move(answer->error);
