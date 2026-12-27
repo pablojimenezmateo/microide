@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
@@ -69,7 +70,8 @@ SnippetParseResult ParseSnippetBody(std::string_view body,
 
 std::optional<std::string> ResolveEditorSnippetVariable(const TextViewport& viewport,
                                                         const SelectionRange& trigger,
-                                                        std::string_view name);
+                                                        std::string_view name,
+                                                        const std::filesystem::path& project_root = {});
 
 TextPosition PositionAfterOffsetInExpanded(TextPosition trigger_start,
                                            std::string_view expanded_flat,
@@ -79,7 +81,8 @@ bool ExpandSnippetAtSelection(TextViewport& viewport,
                               SnippetSessionState& session,
                               const SelectionRange& trigger_range,
                               std::string_view snippet_body,
-                              InsertedIndentation indentation = InsertedIndentation::UnderTheLine);
+                              InsertedIndentation indentation = InsertedIndentation::UnderTheLine,
+                              const std::filesystem::path& project_root = {});
 
 void CommitSnippetSession(TextViewport& viewport, SnippetSessionState& session);
 

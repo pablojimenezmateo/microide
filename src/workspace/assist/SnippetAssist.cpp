@@ -82,7 +82,9 @@ bool SnippetAssist::TryPrefixExpansion(TabEntry::EditorTabState& tab,
 
   const AssistHost::EditSnapshot snapshot = AssistHost::CaptureEditSnapshot(viewport);
   viewport.BeginUndoGroup();
-  if (!editor::ExpandSnippetAtSelection(viewport, tab.snippet_session, range, match->body)) {
+  if (!editor::ExpandSnippetAtSelection(viewport, tab.snippet_session, range, match->body,
+                                        editor::InsertedIndentation::UnderTheLine,
+                                        host_.context().current_project_state.root)) {
     if (viewport.UndoGroupActive()) {
       viewport.EndUndoGroup();
     }
