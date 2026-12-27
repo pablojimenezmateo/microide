@@ -215,11 +215,100 @@ def flow_host_wrong_files(app: q.App) -> None:
     step(app, "a server that sends the wrong files")
 
 
+def flow_host_away_changes(app: q.App) -> None:
+    """What changed on both sides while the host was away: conflicts named and settled
+    each way, most of the files deleted there held until the user agrees, and what
+    nobody else touched simply crosses."""
+    with StandInHost(app) as host:
+        for number in range(130):
+            (host.root / f"n{number:03}.txt").write_text(f"file {number}\n")
+        for name in ("ours", "theirs", "gone-there", "gone-here"):
+            (host.root / f"{name}.txt").write_text("as it was\n")
+        host.open()
+        _works(app, host)
+        mirror = Path(app.query("status")["projectRoot"])
+        app.wait_until(lambda: (mirror / "n129.txt").exists() and (mirror / "theirs.txt").exists(), 15.0, "every file to be here")
+        app.send("remote-disconnect", host.name)
+        host.until("disconnected")
+
+        for name in ("ours", "theirs", "gone-there"):
+            (mirror / f"{name}.txt").write_text("written here\n")
+        for name in ("ours", "theirs", "gone-here"):
+            (host.root / f"{name}.txt").write_text("written there\n")
+        (host.root / "gone-there.txt").unlink()
+        (mirror / "gone-here.txt").unlink()
+        (host.root / "new-there.txt").write_text("new there\n")
+        for number in range(128):
+            (host.root / f"n{number:03}.txt").unlink()
+        app.expect(bool(app.send("remote-reconnect", host.name).get("ok")), "Reconnect is taken")
+        host.until("ready")
+        app.wait_until((mirror / "new-there.txt").exists, 20.0, "the new file to arrive")
+        app.wait_until(lambda: host.remote().get("conflicts") == 3 and host.remote().get("heldDeletes") == 128, 10.0,
+                       "three conflicts and the held deletes to be counted")
+        told = str(messages(app))
+        app.expect("would delete 128 files" in told and "3 files changed locally and on stand-in" in told, "the user is told of both", told)
+        app.expect((mirror / "n000.txt").exists(), "nothing is deleted unasked")
+        app.expect((host.root / "ours.txt").read_text() == "written there\n", "nothing is overwritten unasked")
+        app.expect((mirror / "gone-here.txt").read_text() == "written there\n", "a file deleted here and written there comes back")
+
+        def settle(name: str, side: str) -> None:
+            reply = app.send("remote-resolve", str(mirror / name), side)
+            app.expect(bool(reply.get("ok")), f"{name} is settled with {side}", f"{reply}")
+
+        settle("ours.txt", "local")
+        settle("theirs.txt", "remote")
+        settle("gone-there.txt", "local")
+        app.wait_until(lambda: host.remote().get("conflicts") == 0, 10.0, "no conflict to be left")
+        app.wait_until(lambda: (host.root / "ours.txt").read_text() == "written here\n"
+                       and (host.root / "gone-there.txt").exists(), 10.0, "the versions kept here to reach the host")
+        app.expect((mirror / "theirs.txt").read_text() == "written there\n", "the host's version is here")
+        app.expect(bool(app.send("remote-apply-deletes").get("ok")), "the deletes are agreed to")
+        app.wait_until(lambda: not (mirror / "n000.txt").exists() and host.remote().get("heldDeletes") == 0, 10.0,
+                       "the files deleted on the host to go")
+        app.expect((mirror / "n129.txt").exists(), "and only those")
+    step(app, "changes made while the host was away")
+
+
+def flow_host_damaged_mirror(app: q.App) -> None:
+    """The record of what a mirror holds, cut short or overwritten while the app was
+    not running: the project says so and touches nothing, and removing the mirror
+    starts it over from the host."""
+    with StandInHost(app) as host:
+        host.open()
+        _works(app, host)
+        mirror = Path(app.query("status")["projectRoot"])
+        meta = mirror.parent / "meta"
+        def harm(contents: Callable[[bytes], bytes]) -> Callable[[], None]:
+            def rewrite() -> None:
+                for record in (meta / "state", meta / "state.bak"):
+                    record.write_bytes(contents(record.read_bytes()))
+            return rewrite
+
+        for damage in (lambda whole: whole[:len(whole) // 2], lambda _: b"junk" * 40, lambda _: b""):
+            app.restart(between=harm(damage))
+            host.open()
+            app.wait_until(lambda: any(f"{meta / 'state'} is unreadable" in said for said in messages(app)), 15.0,
+                           "the unreadable record to be named")
+            app.expect((mirror / "main.txt").read_text() == "changed on the host\n", "the files here are as they were")
+            app.expect((host.root / "main.txt").read_text() == "changed on the host\n", "and those on the host")
+        app.send("project-close")
+        app.wait_until(lambda: not host.remote(), 10.0, "the project to close")
+        (host.root / "main.txt").write_text("from the host\n")
+        reply = app.send("remote-remove-mirror", str(mirror), "discard")
+        app.expect(bool(reply.get("ok")), "the mirror is removed", f"{reply}")
+        app.wait_until(lambda: not mirror.exists(), 10.0, "the mirror to be gone")
+        host.open()
+        _works(app, host)
+    step(app, "a damaged mirror")
+
+
 FLOWS: dict[str, Callable[[q.App], None]] = {
     "host-open-refused": flow_host_open_refused,
     "host-sign-in": flow_host_sign_in,
     "host-server-install": flow_host_server_install,
     "host-ssh-hangs": flow_host_ssh_hangs,
     "host-wrong-hello": flow_host_wrong_hello,
+    "host-away-changes": flow_host_away_changes,
+    "host-damaged-mirror": flow_host_damaged_mirror,
     "host-wrong-files": flow_host_wrong_files,
 }

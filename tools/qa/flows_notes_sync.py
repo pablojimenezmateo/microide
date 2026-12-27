@@ -122,7 +122,7 @@ def flow_notes_hub_problems(app: q.App) -> None:
         hub.choose(hub.problem("could not be moved to the trash here"), "Dismiss")
         hub.solved("could not be moved to the trash here")
 
-        versions = hub.here / ".sync" / "replaced-versions"
+        versions = hub.here / ".sync" / "history"
         versions.mkdir(exist_ok=True)
         versions.chmod(0o500)
         (hub.there / "plan.md").write_text("plan, changed there\n")
