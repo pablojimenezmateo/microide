@@ -494,6 +494,7 @@ for _module_name in FLOW_MODULES:
 # app keeps for its own paste -- SystemClipboard, TD-2026-10-19-366.) The suite
 # reports these as skipped, not as passed.
 UNSUPPORTED: dict[str, dict[str, str]] = {
-    "wayland": {name: "kiosk weston owns the window size" for name in ("wb-layouts", "resize-overlays")},
+    "wayland": {name: "kiosk weston owns the window size" for name in ("wb-layouts", "resize-overlays")}
+               | {"plugin-paint": "it reads pixels, and a headless weston gives no screen to read (App.grab)"},
 }
 
