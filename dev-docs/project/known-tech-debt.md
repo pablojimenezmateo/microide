@@ -305,6 +305,26 @@ same id is one switch.
 
 To fix it, keep the choice per adapter type, in the panel and in the persisted record.
 
+### TD-2026-12-27-485 — what the soak still does not reach on purpose.
+
+Left from the 2026-12-27 coverage round (`tools/qa/README.md` names what was added):
+
+- **Older rows of a host terminal** (`TerminalSessionHostHistory.cpp`: `RequestOlderHostHistory`,
+  `PrependHostHistory`, `FillHostGap`). They run when a terminal on the host holds more rows than
+  the attach sent (500 by default) and the user scrolls to its top. The `remote` profile opens host
+  terminals but never does the three steps in a row. Needed: a remote step that prints a few
+  thousand numbered lines, cuts the link, and scrolls to the top after the reattach, with an oracle
+  that the first line printed is reached (the host kept it) and no row is shown twice.
+- **A pull cut mid-transfer.** The link cut and server kill of the `remote` profile land between
+  operations far more often than inside one. A fault that stops the host's server (`SIGSTOP`, as
+  `HostStall` does) once a large file's transfer has started, then kills it, would aim at
+  `MirrorSyncEngine::ApplyFetched`'s partial paths; `RemoteConvergence` already judges the result.
+- **A second notes client that speaks the sync protocol.** `apply_to_notes_hub` writes the hub's
+  files as another machine's sync would leave them; it does not hold a session, so the hub's
+  per-client state (`NotesHubRecord`, the tombstone and conflict-copy paths of `NotesSyncPolicy`
+  that need two tables) is reached only by `remote.py`'s NC group in the qa-remote lane. Needed: a
+  second headless app (`--control`) with its own notes folder linked to the same hub.
+
 ### TD-2026-12-27-484 — product functions that only tests call.
 
 The soak's function coverage (2026-12-27, `tools/soak/codecov.py`) lists these as never
