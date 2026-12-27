@@ -360,14 +360,15 @@ bool SidebarMouseCoordinator::HandleGitButtonDown(const SDL_Event& event,
     services_.menus.OpenTreeContextMenu(TreeContextTargetKind::GitEntry, state_.sidebar.git.entries[state_.sidebar.git.selected_index].path, PointerAnchor(event));
     return true;
   }
-  const bool opened = operations_.dispatch_git_sidebar_action(GitSidebarActionId::DefaultView,
-                                                              state_.sidebar.git.selected_index);
+  const bool taken = operations_.dispatch_git_sidebar_action(GitSidebarActionId::DefaultView,
+                                                             state_.sidebar.git.selected_index);
+  const bool opened = taken && state_.surface.focus != FocusTarget::Sidebar;
   state_.surface.focus =
       !opened ? FocusTarget::Sidebar
       : KeyboardAfterAClick(event, on_the_selected_row) == KeyboardAfterOpen::MovesToTheEditor
           ? FocusTarget::Editor
           : FocusAfterASidebarClickOpens(state_, layout.sidebar_floats);
-  return opened;
+  return taken;
 }
 
 bool SidebarMouseCoordinator::HandleProblemsButtonDown(const SDL_Event& event,

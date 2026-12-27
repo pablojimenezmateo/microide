@@ -22,6 +22,7 @@ class _Judge:
 
     def run(self, *args):
         self.ran.append(args)
+        self.evidence = {"kept": b"by the judge"}
         return [("remote", "a verdict")]
 
 
@@ -39,10 +40,13 @@ class RemoteFaultActionTest(unittest.TestCase):
         monkey.pull_cut = _Judge()
         monkey.conflict_rows = _Judge()
         monkey.host_history = _Judge()
+        monkey.mirror_removal = _Judge()
+        monkey.second_notes_client = _Judge()
         monkey.notes_converge = type("Notes", (), {"hub": Path(tempfile.mkdtemp(prefix="hub-")) / "notes"})()
         monkey.notes_hub_steps = []
         monkey.log = []
         monkey._report = lambda label, found: monkey.log.append(("report", label, found))
+        monkey._report_with_evidence = lambda label, found, evidence: monkey.log.append(("report", label, found, evidence))
         monkey._report_converged = lambda label: monkey.log.append(("converged", label))
 
         class Host:
@@ -88,7 +92,7 @@ class RemoteFaultActionTest(unittest.TestCase):
     def test_every_fault_is_drawn_recorded_first_and_judged_or_made(self) -> None:
         seen = self.faults()
         self.assertEqual(sorted(key for key in seen if "fault" in key),
-                         ["remote:fault-conflict", "remote:fault-history", "remote:fault-link", "remote:fault-pullcut", "remote:fault-refuse", "remote:fault-server",
+                         ["remote:fault-conflict", "remote:fault-history", "remote:fault-link", "remote:fault-mirror", "remote:fault-notesclient", "remote:fault-pullcut", "remote:fault-refuse", "remote:fault-server",
                           "remote:fault-stall"])
         conflict = seen["remote:fault-conflict"]
         self.assertEqual(conflict[0][1]["target"].split(":")[0::2], ["conflict", "src/main.cpp"])
@@ -97,6 +101,13 @@ class RemoteFaultActionTest(unittest.TestCase):
         history = seen["remote:fault-history"]
         self.assertEqual(history[0], ("row", {"external": "remote-fault", "target": "history", "counter": 41}))
         self.assertEqual([entry[0] for entry in history[1:]], ["report"])
+        notes = seen["remote:fault-notesclient"]
+        self.assertEqual(notes[0], ("row", {"external": "remote-fault", "target": "notesclient", "counter": 41}))
+        self.assertEqual([entry[0] for entry in notes[1:]], ["report", "converged"])
+        self.assertEqual(notes[1][3], {"kept": b"by the judge"})
+        mirror = seen["remote:fault-mirror"]
+        self.assertIn(mirror[0][1]["target"], ("mirror:plain", "mirror:unsent"))
+        self.assertEqual([entry[0] for entry in mirror[1:]], ["report", "converged"])
         cut = seen["remote:fault-pullcut"]
         self.assertEqual(cut[0], ("row", {"external": "remote-fault", "target": "pullcut", "counter": 41}))
         self.assertEqual([entry[0] for entry in cut[1:]], ["report", "converged"])
@@ -110,12 +121,12 @@ class RemoteFaultActionTest(unittest.TestCase):
         refuse = seen["remote:fault-refuse"]
         self.assertEqual(refuse[0], ("row", {"external": "remote-fault", "target": "refuse:src/main.cpp",
                                              "counter": 41}))
-        self.assertEqual(refuse[1][2], [("remote", "a verdict")])
+        self.assertEqual(refuse[1][2:], ([("remote", "a verdict")], {"kept": b"by the judge"}))
 
     def test_the_second_client_changes_the_hubs_notes_recorded_first_and_replayed_alike(self) -> None:
         import monkey_oracles as mo
         seen = self.faults()
-        self.assertEqual(sorted(key for key in seen if "notes" in key),
+        self.assertEqual(sorted(key for key in seen if key.startswith("remote:notes-")),
                          sorted(f"remote:notes-{op}" for op in mo.NOTES_HUB_OPS))
         log = seen["remote:notes-create"]
         self.assertEqual(log[0], ("row", {"external": "notes-hub", "target": "create", "counter": 41}))
@@ -124,7 +135,7 @@ class RemoteFaultActionTest(unittest.TestCase):
         self.assertEqual([path.name for path in hub.iterdir()], ["hub-41.md"])
         self.assertEqual(monkey.notes_hub_steps, ["step 3: created hub-41.md"])
         for key, entries in seen.items():
-            if "notes" not in key:
+            if not key.startswith("remote:notes-"):
                 continue
             lines = [entry[1] for entry in entries if entry[0] == "line"]
             self.assertLessEqual(set(lines), {"notes-sync", "quick-note"}, key)
@@ -157,11 +168,26 @@ class RemoteFaultActionTest(unittest.TestCase):
         self.assertEqual(len(monkey.conflict_rows.ran), 1, "a row naming no file or no way settles nothing")
         monkey.replay_external({"external": "remote-fault", "target": "history", "counter": 16})
         self.assertEqual(monkey.host_history.ran, [(16,)], "the lines carry the fault's number")
+        monkey.replay_external({"external": "remote-fault", "target": "mirror:unsent", "counter": 19})
+        monkey.replay_external({"external": "remote-fault", "target": "mirror:sideways", "counter": 20})
+        self.assertEqual(monkey.mirror_removal.ran, [("unsent", 19)], "a row that names no way removes nothing")
         monkey.replay_external({"external": "remote-fault", "target": "pullcut", "counter": 13})
         self.assertEqual(monkey.pull_cut.ran, [(13,)], "the cut file is the one its counter names")
         self.assertEqual([entry[:2] for entry in monkey.log[-2:]],
                          [("report", "a pull was cut mid-transfer at step 3"),
                           ("converged", "after a pull cut mid-transfer at step 3")])
+
+    def test_the_second_notes_app_reaches_the_runs_host_with_homes_of_its_own(self) -> None:
+        import microide_qa as q
+        monkey = self.monkey(1)
+        monkey.host.launch_args = lambda: ["--set", "remote.ssh_command", "ssh -F here"]
+        monkey.app.binary, monkey.app.size = Path("/b/microide"), (800, 600)
+        monkey.app.env = {"MICROIDE_SERVER_BINARY": "/b/server", "XDG_DATA_HOME": "/the/runs/own"}
+        with mock.patch.object(q.App, "launch") as launch:
+            self.assertIs(monkey._second_app(), launch.return_value)
+        launch.assert_called_once_with(binary=Path("/b/microide"), size=(800, 600),
+                                       extra_args=["--set", "remote.ssh_command", "ssh -F here"],
+                                       extra_env={"MICROIDE_SERVER_BINARY": "/b/server"})
 
     def test_what_is_in_front_holds_the_faults_that_work_by_the_pointer(self) -> None:
         for front in ({"modal": "confirm"}, {"overlay": {"visible": True}}, {"menu": {"open": True}},
@@ -170,11 +196,15 @@ class RemoteFaultActionTest(unittest.TestCase):
             monkey.app.shown = front
             monkey.host_history.outcomes = {"something was in front": 0}
             monkey.conflict_rows.outcomes = {"something was in front": 0}
+            monkey.push_refused.outcomes = {"something was in front": 0}
             for _ in range(2):
                 monkey.replay_external({"external": "remote-fault", "target": "history", "counter": 16})
                 monkey.replay_external({"external": "remote-fault", "target": "conflict:local:src/main.cpp",
                                         "counter": 17})
-            self.assertEqual((monkey.host_history.ran, monkey.conflict_rows.ran), ([], []), front)
+                monkey.replay_external({"external": "remote-fault", "target": "refuse:src/main.cpp", "counter": 18})
+            self.assertEqual((monkey.host_history.ran, monkey.conflict_rows.ran, monkey.push_refused.ran),
+                             ([], [], []), front)
+            self.assertEqual(monkey.push_refused.outcomes, {"something was in front": 2}, "typed text goes there too")
             self.assertEqual((monkey.host_history.outcomes, monkey.conflict_rows.outcomes),
                              ({"something was in front": 2}, {"something was in front": 2}))
             self.assertEqual({entry[0] for entry in monkey.log}, {"row"},

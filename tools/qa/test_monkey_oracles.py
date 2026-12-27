@@ -10,6 +10,7 @@ import json
 import os
 import random
 import re
+import shlex
 import time
 import sys
 import shutil
@@ -22,6 +23,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import monkey_oracles  # noqa: E402
+from monkey import project_git  # noqa: E402
 
 
 class _RelaunchingApp:
@@ -6286,6 +6288,11 @@ class _RefuseWorld:
     def query(self, what, args=None):
         if what == "notifications":
             return list(self.rows)
+        if what == "ui":
+            return {"focus": "editor", "modal": None, "prompt": None, "overlay": {"visible": False},
+                    "menu": {"open": False}, "elements": ["not kept"]}
+        if what == "buffer":
+            return {"kind": "editor", "dirty": "save" not in self.lines, "text": self.typed}
         return {"projectRoot": str(self.mirror), "remote": {
             "state": self.state, "blocked": self.blocked, "unsentPushes": self.unsent, "filesPending": 0,
             "conflicts": self.conflicts}}
@@ -6301,11 +6308,17 @@ class _RefuseWorld:
                 self.running = self.wrong == "cannot type"
                 raise monkey_oracles.q.QaFailure("no answer")
             self.typed = rest
+        elif verb == "save" and self.wrong == "keeps older edits":
+            return {"ok": False, "error": "Not saved: main.cpp changed on disk since it was opened. Compare, "
+                                          "Reload or Overwrite in the banner above it"}
         elif verb == "save":
             self._save()
         elif verb == "remote-blocked" and self.wrong != "retry does nothing":
             self._push()
         return {"ok": True}
+
+    def active_tab(self):
+        return {"kind": "editor", "path": str(self.opened)}
 
     def _marker(self) -> str:
         return self.typed.strip("'\"").replace("\\n", "")
@@ -6335,6 +6348,9 @@ class _RefuseWorld:
                 target.write_text("forced\n")
                 target.chmod(0o444)
                 target.parent.chmod(0o555)
+            if self.wrong == "meets a change":
+                self.conflicts = 1
+                return
             if self.wrong != "counts nothing":
                 self.blocked = 1
             if self.wrong == "says nothing":
@@ -6374,7 +6390,8 @@ class PushRefusedTest(unittest.TestCase):
             oracle = monkey_oracles.PushRefused(world, world.mirror, world.host)
             for run in range(runs):
                 found = oracle.run("src/main.cpp", f"// refused by the host {4 + run}")
-                world.blocked, world.pending, world.rows = 0, None, []
+                world.evidence = oracle.evidence
+                world.blocked, world.conflicts, world.pending, world.rows = 0, 0, None, []
                 world.refused_at = world.freed_at = None
                 (world.host / "src" / "main.cpp").write_bytes((world.mirror / "src" / "main.cpp").read_bytes())
         host_file = world.host / "src" / "main.cpp"
@@ -6407,7 +6424,8 @@ class PushRefusedTest(unittest.TestCase):
     def test_the_outcomes_count_every_refusal(self) -> None:
         for wrong, outcome in (("", "refused and sent"), ("says nothing", "not told"), ("cannot type", "not typed"),
                                ("retry does nothing", "not sent after"), ("loses the text", "text lost"),
-                               ("writes the host anyway", "host changed")):
+                               ("writes the host anyway", "host changed"),
+                               ("meets a change", "became a conflict")):
             self.assertEqual(self.judge(wrong, runs=2)[1], {outcome: 2}, outcome)
         world = _RefuseWorld(Path(tempfile.mkdtemp(dir=self.tmp.name)))
         world.unsent = 1
@@ -6441,10 +6459,55 @@ class PushRefusedTest(unittest.TestCase):
             self.assertEqual(outcomes, {"not told": 1}, wrong)
             self.assertIn("a save the host refused was not reported: src/main.cpp", found[0][1])
 
+    def test_a_save_that_meets_a_change_of_the_host_is_a_conflict_and_not_judged(self) -> None:
+        found, outcomes, world = self.judge("meets a change")
+        self.assertEqual((found, outcomes), ([], {"became a conflict": 1}))
+        self.assertEqual([line.split(" ")[0] for line in world.lines], ["open", "goto", "type", "save"],
+                         "nothing is retried")
+
+    def test_a_file_the_hosts_own_programs_may_not_write_is_left(self) -> None:
+        world = _RefuseWorld(Path(tempfile.mkdtemp(dir=self.tmp.name)))
+        oracle = monkey_oracles.PushRefused(world, world.mirror, world.host)
+        self.assertEqual(oracle.candidate(["src/main.cpp"]), "src/main.cpp")
+        (world.host / "src" / "main.cpp").chmod(0o444)
+        self.assertIsNone(oracle.candidate(["src/main.cpp"]))
+
     def test_text_that_is_not_in_the_mirror_is_reported_as_lost(self) -> None:
-        found, outcomes, _ = self.judge("loses the text")
+        found, outcomes, world = self.judge("loses the text")
         self.assertEqual(outcomes, {"text lost": 1})
         self.assertEqual(found[0][0], "data")
+        self.assertEqual(sorted(world.evidence), ["refused-mirror-file", "refused-save.json"])
+        self.assertEqual(world.evidence["refused-mirror-file"], b"int main() {}\n")
+        said = json.loads(world.evidence["refused-save.json"])
+        opened = f"open {monkey_oracles.q.quote_arg(str(world.mirror / 'src/main.cpp'))}"
+        self.assertEqual(said["replies"], {line: {"ok": True} for line in (
+            opened, "goto 1:1", world.lines[2], "save")})
+        front = {"tab": {"kind": "editor", "path": str(world.mirror / "src/main.cpp")},
+                 "ui": {"focus": "editor", "modal": None, "prompt": None, "overlay": {"visible": False},
+                        "menu": {"open": False}}}
+        text = world.lines[2].partition(" ")[2]
+        self.assertEqual(said["typed"], {**front, "buffer": {"kind": "editor", "dirty": True, "text": text}},
+                         "before the save")
+        self.assertEqual(said["now"], {**front, "buffer": {"kind": "editor", "dirty": False, "text": text}})
+        self.assertEqual(said["remote"]["blocked"], 1)
+        self.assertTrue(said["notifications"][0].startswith("Cannot save src/main.cpp on "))
+        self.assertTrue(world.evidence["refused-save.json"].startswith(b'{\n "replies"'), "readable as it is")
+        oracle = monkey_oracles.PushRefused(world, world.mirror, world.host)
+        world.wrong, world.blocked, world.pending, world.rows = "", 0, None, []
+        world.refused_at = world.freed_at = None
+        clock = _FaultClock(world)
+        with mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
+                mock.patch.object(monkey_oracles.time, "sleep", clock.sleep):
+            self.assertEqual((oracle.run("src/main.cpp", "// a later one"), oracle.evidence), ([], {}))
+        self.assertEqual(sorted(self.judge("writes the host anyway")[2].evidence),
+                         ["refused-mirror-file", "refused-save.json"], "any other verdict keeps it too")
+        self.assertEqual(self.judge()[2].evidence, {})
+
+    def test_a_save_the_app_puts_to_the_user_first_never_reached_the_host(self) -> None:
+        # Soak round 3, seed 66: older unsaved edits, then Take Remote rewrote the file under them.
+        found, outcomes, world = self.judge("keeps older edits", runs=2)
+        self.assertEqual((found, outcomes, world.evidence), ([], {"changed on disk first": 2}, {}))
+        self.assertNotIn("remote-blocked", " ".join(world.lines))
 
     def test_a_host_file_changed_under_the_refusal_is_reported(self) -> None:
         found, outcomes, _ = self.judge("writes the host anyway")
@@ -6971,6 +7034,7 @@ class _HistoryWorld:
         self.wheeled_at: float | None = None
         self.tail = self.TAIL
         self.above = 0
+        self.tabs_before_it = 0
         self.running = True
 
     def alive(self) -> bool:
@@ -6981,6 +7045,8 @@ class _HistoryWorld:
             assert args == {"lines": 20000}
             if self.wrong == "terminal gone" and self.back_at is not None:
                 raise monkey_oracles.q.QaFailure("no terminal tabs")
+            if self.back_at is not None and self.tabs_before_it:
+                return {"text": "$ another terminal"}
             return {"text": "\n".join(["$ seq", *self.held, "$ "])}
         assert what == "status"
         return {"projectRoot": "/mirror", "remote": {"state": self.state, "filesPending": 0}}
@@ -7007,6 +7073,9 @@ class _HistoryWorld:
                 raise monkey_oracles.q.QaFailure("no host session")
             self.command = line
             self.printed_at = self.now
+        elif line == "term-next":
+            assert self.state == "ready", "the adopted terminal comes with the connection"
+            self.tabs_before_it -= 1
         elif line.startswith("pointer wheel "):
             assert line == "pointer wheel 400.0 500.0 -40", line
             if self.wheeled_at is None:
@@ -7078,6 +7147,14 @@ class HostHistoryTest(unittest.TestCase):
         self.assertEqual(len(world.lines[4:]), 3, "a wheel a page, and none once line 1 is there")
         self.assertIn("seq 1 1500 ", self.judge(lines=monkey_oracles.HOST_HISTORY_LINES)[2].lines[1])
 
+    def test_a_terminal_adopted_behind_the_one_in_front_is_brought_forward(self) -> None:
+        def change(world):
+            world.tabs_before_it = 2
+        found, outcomes, world = self.judge(change=change)
+        self.assertEqual((found, outcomes), ([], {"paged": 1}))
+        self.assertEqual(world.lines[4:6], ["term-next", "term-next"])
+        self.assertNotIn("term-next", world.lines[6:])
+
     def test_a_terminal_given_everything_at_once_is_clean_and_counted_apart(self) -> None:
         found, outcomes, world = self.judge("holds it all")
         self.assertEqual((found, outcomes), ([], {"held whole": 1}))
@@ -7101,7 +7178,7 @@ class HostHistoryTest(unittest.TestCase):
             self.assertEqual((found, outcomes), ([("remote", "a host terminal that printed 100 lines did not show its "
                                                              "last one again 60 s after the app was started "
                                                              "again")], {"tail not back": 1}), wrong)
-            self.assertEqual(world.lines[4:], [])
+            self.assertLessEqual(set(world.lines[4:]), {"term-next"}, "looked for, and nothing scrolled")
 
     def test_the_waits_are_as_long_as_a_slow_run_allows(self) -> None:
         def late(name, seconds):
@@ -8030,6 +8107,519 @@ class ColdStartSpecTest(unittest.TestCase):
         self.assertEqual(sections, {"settings", "open", "commands", "breakpoints", "functionBreakpoints"})
         self.assertEqual(options, {"file", "line", "condition", "hitCondition", "logMessage", "enabled"})
         self.assertEqual(monkey_oracles.cold_start_spec(random.Random(1), [])["open"], ["README.md"])
+
+
+class _SleptClock:
+    """Time that passes only while an oracle sleeps."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class _SleptTime(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.clock = _SleptClock()
+        for name in ("monotonic", "sleep"):
+            patch = mock.patch.object(monkey_oracles.time, name, getattr(self.clock, name))
+            patch.start()
+            self.addCleanup(patch.stop)
+
+
+MIRROR_SETTLED = {"state": "ready", "filesPending": 0}
+SECOND_FOLDER = {"notes.txt": "notes 5\n", "src/a.cpp": "int a5 = 0;\n"}
+
+
+def _refuse_unless(wanted: bool, what: str) -> None:
+    if not wanted:
+        raise AssertionError(what)
+
+
+class _MirrorWorld:
+    """An app with one remote project, that opens, closes and removes a second."""
+
+    def __init__(self, root: Path, wrong: str):
+        self.wrong = wrong
+        self.host = root / "host" / "fixture"
+        self.mirror = root / "mirrors" / "main"
+        self.second = root / "mirrors" / "second"
+        self.theirs = self.host.parent / "qa-mirror-5"
+        self.front, self.folder = self.mirror, self.host
+        self.connected, self.unsent = True, False
+        self.typed = ""
+        self.lines: list[str] = []
+        self.notices = ["the oldest notice", "an older notice", "another"]
+        self.host.mkdir(parents=True)
+        self.mirror.mkdir(parents=True)
+        (self.mirror / "notes.txt").write_text("the run's own\n")
+
+    def alive(self) -> bool:
+        return not self.wrong.startswith("dies") or not self.lines
+
+    def query(self, what: str, args=None):
+        if what == "notifications":
+            return [{"message": text} for text in self.notices]
+        _refuse_unless(what == "status", what)
+        closed = "project-close" in self.lines
+        if (self.wrong == "busy" and self.lines) or (self.wrong == "busy after the close" and closed):
+            raise monkey_oracles.q.QaFailure("no answer")
+        if self.wrong == "nothing in front after the close" and closed:
+            return {"projectRoot": None}
+        pending = {"filesPending": 1} if self.wrong == "never settles" and self.lines else {}
+        return {"projectRoot": str(self.front),
+                "remote": {**MIRROR_SETTLED, **pending, "hostRoot": str(self.folder)}}
+
+    def send_line(self, line: str, record: bool = True) -> None:
+        _refuse_unless(record is False, "an oracle's own lines are not recorded")
+        self.lines.append(line)
+        verb = line.split(" ", 1)[0]
+        if self.wrong in (f"refuses {verb}", f"dies refusing {verb}"):
+            raise monkey_oracles.q.QaFailure(f"{verb} refused")
+        if self.wrong in (f"ignores {verb}", "dies"):
+            return
+        if verb == "remote-open":
+            self._open(Path(line.rsplit(":", 1)[1]))
+        elif verb == "remote-disconnect":
+            self.connected = False
+        elif verb == "type":
+            self.typed = shlex.split(line)[1]
+        elif verb == "save":
+            notes = self.second / "notes.txt"
+            notes.write_text(self.typed + notes.read_text())
+            self.unsent = not self.connected
+        elif verb == "project-close":
+            self.front, self.folder = self.mirror, self.host
+        elif verb == "remote-remove-mirror":
+            _refuse_unless(shlex.split(line)[1] == str(self.second), line)
+            self._remove(line.endswith(" discard"))
+
+    def _open(self, folder: Path) -> None:
+        if folder == self.host:
+            self.front, self.folder = self.mirror, self.host
+            return
+        there = {str(path.relative_to(folder)): path.read_text() for path in folder.rglob("*") if path.is_file()}
+        _refuse_unless(there == SECOND_FOLDER, str(there))
+        shutil.copytree(folder, self.second)
+        if self.wrong == "sends nothing":
+            (self.second / "notes.txt").unlink()
+        self.front, self.folder = self.second, folder
+
+    def _remove(self, discard: bool) -> None:
+        if self.unsent and not discard and self.wrong != "loses":
+            if self.wrong != "silent":
+                self.notices.append(f"Kept the mirror of qa-local:{self.theirs}: 1 change")
+            return
+        shutil.rmtree(self.second)
+        if self.wrong == "deletes the host's":
+            shutil.rmtree(self.theirs)
+
+
+class MirrorRemovalTest(_SleptTime):
+    def judge(self, how: str, wrong: str = ""):
+        """The findings, the outcomes (each counted twice: once before) and the world."""
+        world = _MirrorWorld(self.root / f"{how}-{len(list(self.root.iterdir()))}", wrong)
+        oracle = monkey_oracles.MirrorRemoval(world, world.mirror, world.host, "qa-local")
+        with mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 2.0):
+            self.assertEqual(oracle.outcomes, collections.Counter())
+            before = collections.Counter(MIRROR_OUTCOMES)
+            oracle.outcomes = before.copy()
+            found = oracle.run(how, 5)
+        self.assertFalse(world.theirs.exists(), "the second folder is cleared away")
+        return found, dict(oracle.outcomes - before), world
+
+    def test_a_mirror_with_everything_sent_goes_and_the_hosts_folder_stays(self) -> None:
+        found, outcomes, world = self.judge("plain")
+        self.assertEqual((found, outcomes), ([], {"plain: removed": 1}))
+        self.assertFalse(world.second.exists())
+        self.assertEqual(world.lines, [f"remote-open qa-local:{world.theirs}", "project-close",
+                                       f"remote-remove-mirror {world.second}", "remote-reconnect",
+                                       f"remote-open qa-local:{world.host}"])
+        self.assertEqual(world.front, world.mirror, "the run's own project is in front again")
+
+    def test_an_unsent_save_is_kept_until_it_is_discarded(self) -> None:
+        found, outcomes, world = self.judge("unsent")
+        self.assertEqual((found, outcomes), ([], {"unsent: removed": 1}))
+        self.assertEqual(world.lines[1:-2], [
+            "remote-disconnect", f"open {world.second / 'notes.txt'}", "goto 1:1",
+            "type " + monkey_oracles.q.quote_arg("never sent 5 "), "save", "project-close",
+            f"remote-remove-mirror {world.second}", f"remote-remove-mirror {world.second} discard"])
+
+    def test_each_way_to_be_wrong_is_found(self) -> None:
+        for how, wrong, outcome, finding in (
+                ("unsent", "loses", "text lost", ("data", "a mirror was removed with a save in it that never reached "
+                                                          "the host, and nobody asked to discard it")),
+                ("unsent", "silent", "not told", ("remote", "120 s after a mirror with an unsent save was to be "
+                                                            "removed, no notice says it was kept")),
+                ("plain", "ignores remote-remove-mirror", "not removed",
+                 ("remote", "a closed project's mirror is still there 120 s after it was removed: ['another']")),
+                ("plain", "deletes the host's", "plain: removed",
+                 ("data", "removing a mirror changed the host's folder: ['notes.txt', 'src/a.cpp']")),
+                ("plain", "refuses remote-remove-mirror", "not made",
+                 ("remote", "a mirror could not be removed: remote-remove-mirror refused"))):
+            self.assertEqual(self.judge(how, wrong)[:2], ([finding], {outcome: 1}), wrong)
+
+    def test_what_never_came_about_is_counted_and_not_judged(self) -> None:
+        for how, wrong, outcome in (
+                ("plain", "ignores remote-open", "not opened"), ("plain", "busy", "not opened"),
+                ("plain", "never settles", "not opened"), ("plain", "sends nothing", "not opened"),
+                ("unsent", "ignores type", "not typed"), ("plain", "ignores project-close", "not closed"),
+                ("plain", "busy after the close", "not closed"),
+                ("plain", "nothing in front after the close", "not closed"),
+                ("plain", "dies", "not opened"), ("plain", "dies refusing remote-open", "not made"),
+                ("plain", "refuses remote-reconnect", "plain: removed")):
+            self.assertEqual(self.judge(how, wrong)[:2], ([], {outcome: 1}), wrong)
+
+    def test_an_unsettled_project_is_left(self) -> None:
+        with mock.patch.dict(MIRROR_SETTLED, {"filesPending": 2}):
+            found, outcomes, world = self.judge("plain")
+        self.assertEqual((found, outcomes, world.lines), ([], {"not settled": 1}, []))
+
+
+MIRROR_OUTCOMES = ("not settled", "not made", "not opened", "not typed", "not closed", "text lost", "not told",
+                   "not removed", "plain: removed", "unsent: removed")
+
+
+class _SocketWorld:
+    def __init__(self, path: Path | None, clock: _SleptClock, back_at: float | None, dies: bool):
+        self.path, self.clock, self.back_at, self.dies = path, clock, back_at, dies
+
+    def alive(self) -> bool:
+        return not self.dies
+
+    def control_socket_path(self) -> str | None:
+        return str(self.path) if self.path is not None else None
+
+    def _connect(self, path: str, timeout: float):
+        _refuse_unless(timeout == 1.0, "a connect to a hung app ends")
+        if self.back_at is not None and self.clock.now >= self.back_at:
+            Path(path).touch()
+        if not Path(path).exists():
+            raise FileNotFoundError(path)
+        return mock.Mock()
+
+
+class ControlSocketGoneTest(_SleptTime):
+    def judge(self, back_at: float | None, path: bool = True, dies: bool = False):
+        self.clock.now = 0.0
+        socket = self.root / "control.sock"
+        socket.touch()
+        oracle = monkey_oracles.ControlSocketGone(_SocketWorld(socket if path else None, self.clock, back_at, dies))
+        oracle.outcomes.update(("back", "not back", "no socket"))
+        with mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 2.0):
+            found = oracle.run()
+        return found, {name: count for name, count in oracle.outcomes.items() if count != 1}
+
+    def test_the_socket_is_listened_at_again_or_that_is_the_finding(self) -> None:
+        self.assertEqual(self.judge(2.0), ([], {"back": 2}))
+        self.assertEqual(self.judge(None), ([("state", "the control socket's file was deleted and 30 s later nothing "
+                                                       "listens at its path")], {"not back": 2}))
+        self.assertEqual(self.judge(None, dies=True), ([], {"not back": 2}), "a crash is found elsewhere")
+        self.assertEqual(self.judge(None, path=False), ([], {"no socket": 2}))
+
+
+class _CommitWorld:
+    """The Changes view over a real repository: Ctrl+Enter runs git commit."""
+
+    PLACES = {"button:git/commit": "pointer click 20.0 33.0", "field:git/subject": "pointer click 120.0 33.0",
+              "button:prompt/Commit Anyway": "pointer click 220.0 33.0"}
+
+    def __init__(self, project: Path, git, wrong: str):
+        self.project, self.git, self.wrong = project, git, wrong
+        self.shown = False
+        self.fields, self.asks = wrong == "field alone", False
+        self.lines: list[str] = []
+        self.notices = ["An older commit hook failed"]
+        self.looks_until_it_goes = 10**9 if wrong == "older stays" else 3
+        self.message = ""
+
+    def alive(self) -> bool:
+        return not self.wrong.startswith("dies") or self.lines[-1:] not in (["key ctrl+enter"], [self.message])
+
+    def elements(self, prefix: str = ""):
+        there = {"button:git/commit": self.shown and self.wrong not in ("no button", "field alone"),
+                 "field:git/subject": self.fields, "button:prompt/Commit Anyway": self.asks}
+        rows = [{"name": name, "rect": [10 + 100 * i, 30, 20, 6]} for i, name in enumerate(there)]
+        for row in rows:
+            if self.wrong == "disabled":
+                row["enabled"] = False
+        return [row for row in rows if there[row["name"]] and row["name"].startswith(prefix)]
+
+    def query(self, what: str, args=None):
+        if what == "status":
+            return {"projectRoot": "/elsewhere" if self.wrong == "elsewhere" else str(self.project)}
+        self.looks_until_it_goes -= 1
+        if self.looks_until_it_goes == 0:
+            self.notices.remove("An older commit hook failed")
+        return [{"message": text} for text in self.notices]
+
+    def send_line(self, line: str, record: bool = True) -> None:
+        _refuse_unless(record is False, "an oracle's own lines are not recorded")
+        self.lines.append(line)
+        if line.startswith("type "):
+            self.message = line
+            if self.wrong in ("refused", "dies refusing"):
+                raise monkey_oracles.q.QaFailure("no")
+        elif line == "git-refresh":
+            self.shown = "sidebar-show git" in self.lines
+        elif line == self.PLACES["button:git/commit"]:
+            self.fields = True
+        elif line == self.PLACES["button:prompt/Commit Anyway"]:
+            self.asks = False
+            self._commit()
+        elif line == "key ctrl+enter":
+            self.asks = self.wrong == "asks"
+            if not self.asks:
+                self._commit()
+
+    def _commit(self) -> None:
+        hook = self.project / ".git/hooks/pre-commit"
+        _refuse_unless(hook.stat().st_mode & 0o777 == 0o755, "a hook runs only when it may")
+        self.git("commit", "-q", "-m", "x", *(["--no-verify"] if self.wrong == "skips the hook" else []))
+        if self.wrong == "unstages":
+            self.git("reset", "-q")
+            hook.unlink()
+        _refuse_unless(self.notices == [], "a repeated notice is no new one")
+        self.notices.append({"silent": "Saved", "short": "Commit hook failed"}.get(
+            self.wrong, "pre-commit: qa refuses this"))
+
+
+class RefusedCommitTest(_SleptTime):
+    def judge(self, wrong: str = "", before=None):
+        """The findings, the outcomes (each counted twice: once before) and the world."""
+        project = self.root / f"p{len(list(self.root.iterdir()))}"
+        project.mkdir()
+        git = project_git(project)
+        git("init", "-q", "-b", "main")
+        (project / ".gitignore").write_text("*.txt\n")
+        git("add", ".gitignore")
+        git("commit", "-q", "-m", "first")
+        if before:
+            before(project, git)
+        world = _CommitWorld(project, git, wrong)
+        oracle = monkey_oracles.RefusedCommit(world, project, git)
+        self.assertEqual(oracle.outcomes, collections.Counter())
+        counted = collections.Counter(COMMIT_OUTCOMES)
+        oracle.outcomes = counted.copy()
+        with mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 2.0):
+            found = oracle.run(7)
+        return found, dict(oracle.outcomes - counted), world
+
+    def test_a_refused_commit_is_told_and_leaves_what_was_staged(self) -> None:
+        for wrong in ("", "asks", "short"):
+            found, outcomes, world = self.judge(wrong)
+            self.assertEqual((found, outcomes), ([], {"refused": 1}), wrong)
+            self.assertFalse((world.project / ".git/hooks/pre-commit").exists(), "the hook is taken away again")
+            self.assertEqual(world.git("log", "--format=%s"), "first")
+            self.assertEqual(world.lines, [
+                "sidebar-show git", "git-refresh", world.PLACES["button:git/commit"],
+                world.PLACES["field:git/subject"], 'type "qa: refused by the hook"', "key ctrl+enter",
+                *([world.PLACES["button:prompt/Commit Anyway"]] if wrong == "asks" else [])])
+
+    def test_each_way_to_be_wrong_is_found(self) -> None:
+        for wrong, outcome, finding in (
+                ("skips the hook", "committed", ("data", "a commit the pre-commit hook refuses was made")),
+                ("silent", "not told", ("state", "a commit the pre-commit hook refused: 40 s later no notice says so")),
+                ("unstages", "unstaged", ("data", "a commit the pre-commit hook refused left its file unstaged")),
+                ("refused", "not made", ("state", "a commit could not be made: no"))):
+            self.assertEqual(self.judge(wrong)[:2], ([finding], {outcome: 1}), wrong)
+
+    def test_what_never_came_about_is_counted_and_not_judged(self) -> None:
+        for wrong, outcome in (("no button", "no message field"), ("disabled", "no message field"),
+                               ("field alone", "no message field"), ("dies", "app died"),
+                               ("older stays", "an older notice stays"),
+                               ("elsewhere", "another project in front"), ("dies refusing", "not made")):
+            self.assertEqual(self.judge(wrong)[:2], ([], {outcome: 1}), wrong)
+
+    def test_a_project_with_its_own_hook_no_repository_or_a_conflict_is_left(self) -> None:
+        def own_hook(project: Path, git) -> None:
+            (project / ".git/hooks").mkdir(exist_ok=True)
+            (project / ".git/hooks/pre-commit").write_text("mine")
+
+        def conflict(project: Path, git) -> None:
+            for branch, text in (("other", "theirs"), ("main", "ours")):
+                git("switch", "-q", *(["-c"] if branch == "other" else []), branch)
+                (project / ".gitignore").write_text(text + "\n")
+                git("commit", "-q", "-am", text)
+            git("merge", "-q", "other")
+
+        for before in (own_hook, conflict, lambda project, git: shutil.rmtree(project / ".git")):
+            found, outcomes, world = self.judge(before=before)
+            self.assertEqual((found, outcomes, world.lines), ([], {"not a repository to commit in": 1}, []))
+            if before is own_hook:
+                self.assertEqual((world.project / ".git/hooks/pre-commit").read_text(), "mine")
+
+
+COMMIT_OUTCOMES = ("refused", "committed", "not told", "unstaged", "not made", "no message field", "app died",
+                   "an older notice stays", "another project in front", "not a repository to commit in")
+
+
+class _NotesMachine:
+    """One app linked to a hub's folder, with a table of what both last agreed on;
+    it syncs whenever it is looked at."""
+
+    def __init__(self, root: Path, hub: Path, wrong: str, second: bool):
+        self.work, self.hub, self.wrong, self.second = root, hub, wrong, second
+        self.notes = root / "data" / "microide" / "notes"
+        self.agreed: dict[str, str] = {}
+        self.linked = not second
+        self.opened: list[str] = []
+        self.lines: list[str] = []
+
+    def alive(self) -> bool:
+        return not (self.wrong.startswith("dies") and "notes-delete" in self.lines)
+
+    def ui(self):
+        if self.linked and self.wrong != "unsettled":
+            self._sync()
+        off = {"off by the state": {"state": "syncing", "waiting": 0}, "off by the count": {"state": "synced", "waiting": 1}}
+        return {"notesSync": off.get(self.wrong, {"state": "synced", "waiting": 0}) if self.linked and
+                self.wrong != "unsettled" else None}
+
+    def send_line(self, line: str, record: bool = True) -> None:
+        _refuse_unless(record is False, "an oracle's own lines are not recorded")
+        if self.wrong == "answers no more" and "notes-delete" in self.lines:
+            raise monkey_oracles.q.QaFailure("no answer")
+        self.lines.append(line)
+        words = shlex.split(line)
+        if words[:2] == ["set-setting", "notes.sync_host"]:
+            _refuse_unless(words[2] in ("", "qa-local"), line)
+            self.linked = bool(words[2])
+        elif words[0] == "open":
+            self.opened.append(Path(words[1]).name)
+        elif line == "notes-delete" and self.wrong in ("refuses the delete", "dies refusing", "answers no more"):
+            raise monkey_oracles.q.QaFailure("no")
+        elif line == "notes-delete" and self.wrong != "deletes nothing":
+            _refuse_unless(not self.linked, "the delete is made apart")
+            (self.notes / self.opened[-1]).unlink()
+        elif line != "notes-sync":
+            _refuse_unless(line == "notes-delete", line)
+
+    @staticmethod
+    def _held(folder: Path) -> dict[str, str]:
+        return {path.name: path.read_text() for path in folder.glob("*.md")}
+
+    def _put(self, name: str, text: str | None) -> None:
+        for folder in (self.hub, self.notes):
+            if text is None:
+                (folder / name).unlink(missing_ok=True)
+            else:
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / name).write_text(text)
+
+    def _sync(self) -> None:
+        hub, mine = self._held(self.hub), self._held(self.notes)
+        if self.wrong == "never links" and self.second:
+            return
+        for name in sorted(set(hub) | set(mine) | set(self.agreed)):
+            base, ours, theirs = self.agreed.get(name), mine.get(name), hub.get(name)
+            if ours == theirs or ours == base:
+                merged = theirs
+            elif theirs == base:
+                merged = ours
+            else:
+                merged = self._both_changed(name, base, ours, theirs)
+            self._put(name, merged)
+        self.agreed = self._held(self.notes)
+
+    def _both_changed(self, name: str, base: str | None, ours: str | None, theirs: str | None) -> str | None:
+        if ours is None or theirs is None:
+            return None if self.wrong in ("a delete wins", "loses two") else ours or theirs
+        if ours.startswith(base or "") and theirs.startswith(base or ""):
+            return theirs if self.wrong == "drops an append" else theirs + ours[len(base or ""):]
+        copy = name.replace(".md", " (conflict, qa).md")
+        if self.wrong == "keeps the copy here":
+            (self.notes / f".{copy}.txt").write_text(ours)
+        elif self.wrong not in ("keeps no copy", "loses two"):
+            self._put(copy, ours)
+        return theirs
+
+
+class SecondNotesClientTest(_SleptTime):
+    def judge(self, wrong: str = "", first: str = ""):
+        """The findings, what was counted beyond one of each before, and the oracle."""
+        root = self.root / f"n{len(list(self.root.iterdir()))}"
+        (root / "hub").mkdir(parents=True)
+        if self.has_notes:
+            (root / "first" / "data" / "microide" / "notes").mkdir(parents=True)
+        self.first = _NotesMachine(root / "first", root / "hub", first or wrong, False)
+        self.other = _NotesMachine(root / "other", root / "hub", wrong, True)
+
+        @contextlib.contextmanager
+        def launch():
+            if wrong == "does not start":
+                raise monkey_oracles.q.QaFailure("no window")
+            yield self.other
+        oracle = monkey_oracles.SecondNotesClient(self.first, root / "hub", self.first.notes, "qa-local", launch)
+        self.assertEqual((oracle.outcomes, oracle.evidence), (collections.Counter(), {}))
+        oracle.evidence = {"of an earlier run": b""}
+        counted = collections.Counter(("met", "apart", "text lost", "not made", "not settled", "not deleted"))
+        oracle.outcomes = counted.copy()
+        with mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", 2.0):
+            found = oracle.run(4)
+        self.assertTrue(self.first.linked or not self.first.alive() or wrong == "answers no more", "the run's app is linked again")
+        return found, dict(oracle.outcomes - counted), oracle
+
+    def test_notes_already_here_are_built_on(self) -> None:
+        self.has_notes = True
+        self.assertEqual(self.judge()[:2], ([], {"met": 1}))
+
+    has_notes = False
+
+    def test_two_machines_that_keep_everything_are_clean(self) -> None:
+        found, outcomes, oracle = self.judge()
+        self.assertEqual((found, outcomes, oracle.evidence), ([], {"met": 1}, {}))
+        self.assertEqual({path.name: path.read_text() for path in oracle.hub.iterdir()}, {
+            "two-4-appended.md": "both have this\nappended here\nappended there\n",
+            "two-4-edited.md": "both have this\nedited there\n",
+            "two-4-rewritten.md": "rewritten here\n",
+            "two-4-rewritten (conflict, qa).md": "rewritten there\n"})
+        self.assertEqual(self.first.opened, ["two-4-edited.md", "two-4-rewritten (conflict, qa).md"],
+                         "the copy is opened, so its problem row does not stop the run's later checks")
+
+    def test_each_way_to_be_wrong_is_found(self) -> None:
+        for wrong, outcome, finding, kept in (
+                ("drops an append", "text lost", ("data", "two machines changed the notes two-4-* apart and synced, and "
+                                                          "no note holds: appended there"), "notes-kept.txt"),
+                ("keeps no copy", "text lost", ("data", "two machines changed the notes two-4-* apart and synced, and no "
+                                                        "note holds: rewritten there"), "notes-kept.txt"),
+                ("a delete wins", "text lost", ("data", "two machines changed the notes two-4-* apart and synced, and no "
+                                                        "note holds: edited there"), "notes-kept.txt"),
+                ("keeps the copy here", "apart", ("remote", "180 s on, the notes differ after two machines changed them "
+                                                            "apart"), "notes-trees.json"),
+                ("never links", "apart", ("remote", "180 s on, the notes were never the same on two linked machines"),
+                 "notes-trees.json"),
+                ("loses two", "text lost", ("data", "two machines changed the notes two-4-* apart and synced, and no "
+                                                    "note holds: rewritten there, edited there"), "notes-kept.txt"),
+                ("answers no more", "not made", ("remote", "two machines could not share the notes: no"), None),
+                ("does not start", "not made", ("remote", "two machines could not share the notes: no window"), None),
+                ("refuses the delete", "not made", ("remote", "two machines could not share the notes: no"), None)):
+            found, outcomes, oracle = self.judge(wrong)
+            self.assertEqual((found, outcomes), ([finding], {outcome: 1}), wrong)
+            self.assertEqual(list(oracle.evidence), [kept] if kept else [], wrong)
+            if kept == "notes-trees.json":
+                trees = json.loads(oracle.evidence[kept])
+                self.assertEqual(trees, {"hub": monkey_oracles.notes_tree(oracle.hub),
+                                         "here": monkey_oracles.notes_tree(oracle.local),
+                                         "there": monkey_oracles.notes_tree(self.other.notes)})
+                self.assertIn("two-4-appended.md", trees["here"])
+                self.assertTrue(oracle.evidence[kept].startswith(b'{\n "here": {'), "readable as it is")
+            elif kept:
+                self.assertEqual(oracle.evidence[kept].decode(), "".join(
+                    path.read_text() for path in sorted(oracle.hub.iterdir())))
+
+    def test_what_never_came_about_is_counted_and_not_judged(self) -> None:
+        for wrong, first, outcome in (("", "unsettled", "not settled"), ("", "off by the state", "not settled"),
+                                      ("", "off by the count", "not settled"), ("", "deletes nothing", "not deleted"),
+                                      ("", "dies refusing", "not made")):
+            self.assertEqual(self.judge(wrong, first)[:2], ([], {outcome: 1}), first)
 
 
 if __name__ == "__main__":
