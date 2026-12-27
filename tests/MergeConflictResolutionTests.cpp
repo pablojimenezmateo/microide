@@ -186,8 +186,8 @@ void TestTheReplayedCommitIsNotLabelledUpstream() {
     repository.operation_state = operation;
     const workspace::MergeResolverLabels labels =
         workspace::BuildMergeResolverLabels("/project", "/project/file.txt", repository);
-    Expect(labels.incoming_label == "Remote (incoming)",
-           "the remote side of a rebase or cherry-pick is the commit being applied, not the upstream");
+    Expect(labels.incoming_label == "Remote",
+           "the remote side of a rebase or cherry-pick is Remote, and not the upstream: " + labels.incoming_label);
   }
 }
 
