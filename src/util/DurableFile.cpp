@@ -1,10 +1,12 @@
 #include "util/DurableFile.h"
 
 #include "util/CrashPoint.h"
+#include "util/StringUtil.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <climits>
 #include <chrono>
 #include <cerrno>
 #include <cstdint>
@@ -274,13 +276,9 @@ std::filesystem::path UniqueTemporaryPath(const std::filesystem::path& path) {
   static std::atomic<std::uint64_t> counter{0};
   const std::uint64_t seq = counter.fetch_add(1, std::memory_order_relaxed);
   const long long pid = static_cast<long long>(::getpid());
-  std::string name(".");
-  name += path.filename().string();
-  name += kTemporaryStagingMarker;
-  name += std::to_string(pid);
-  name += '.';
-  name += std::to_string(seq);
-  return path.parent_path() / name;
+  const std::string ending =
+      std::string(kTemporaryStagingMarker) + std::to_string(pid) + '.' + std::to_string(seq);
+  return path.parent_path() / FileNameWithin("." + path.filename().string(), ending, NAME_MAX);
 }
 
 bool TemporaryStagingIsAbandoned(std::string_view filename) {
