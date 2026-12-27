@@ -60,6 +60,8 @@ class RemoteWorkspace {
   static constexpr std::uint64_t kMaxBufferedObjectBytes = 64ull * 1024 * 1024;
   using FetchDone =
       std::function<void(std::optional<std::vector<FetchedObject>> objects, std::string error)>;
+  [[nodiscard]] static std::optional<std::vector<FetchedObject>> SingleFetchedBatch(FetchedObject object,
+                                                                                    const std::string& error);
   std::uint64_t FetchObjects(std::vector<std::string> paths, Lane lane, FetchDone done,
                              std::uint64_t max_bytes = 0,
                              std::vector<std::optional<util::ContentHash>> bases = {});

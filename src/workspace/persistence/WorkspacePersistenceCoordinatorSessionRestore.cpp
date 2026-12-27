@@ -1,5 +1,7 @@
 #include "compare/CompareReviewTypes.h"
 #include "workspace/persistence/WorkspacePersistenceCoordinator.h"
+
+#include "workspace/persistence/SessionPaths.h"
 #include "workspace/git/CompareTabLoad.h"
 #include "workspace/git/CompareTabReview.h"
 
@@ -58,17 +60,6 @@ DeferredTabHandle ReadViewState(const PersistedEditorTabState& tab, std::filesys
       .collapsed_fold_openers = tab.collapsed_fold_openers,
       .scroll_counts_folds = tab.scroll_counts_folds,
   };
-}
-
-std::filesystem::path ResolveSessionPath(const std::filesystem::path& root,
-                                         std::filesystem::path path) {
-  if (path.empty()) {
-    return path;
-  }
-  if (path.is_relative()) {
-    path = root / path;
-  }
-  return path.lexically_normal();
 }
 
 int ScrollRowFromSession(std::size_t row) {
@@ -244,7 +235,7 @@ bool PersistenceCoordinator::RestoreSessionState(StoredSession restore) {
       DebugPaneCollapsedSectionBits(CurrentProjectState().debug_pane);
   {
     util::PerformanceTrace::Scope scope("WorkspaceShell::RestoreSessionState::ParseSessionFile");
-    if (!operations_.persistence_service->LoadProjectSession(session_path, &persisted_session)) {
+    if (!operations_.persistence_service->LoadProjectSession(session_path, &persisted_session, CurrentProjectState().root)) {
       RestoreDebugState();
       return false;
     }

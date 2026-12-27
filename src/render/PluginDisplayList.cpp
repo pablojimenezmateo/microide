@@ -21,6 +21,14 @@ bool RectIsFinite(const SDL_FRect& rect) {
          std::isfinite(rect.h);
 }
 
+bool IsDrawable(float coordinate) {
+  return std::fabs(coordinate) <= kMaxDisplayCoordinate;
+}
+
+bool RectIsDrawable(const SDL_FRect& rect) {
+  return IsDrawable(rect.x) && IsDrawable(rect.y) && IsDrawable(rect.w) && IsDrawable(rect.h);
+}
+
 }
 
 bool ValidateDisplayList(const PluginDisplayList& list, std::string* error) {
@@ -45,17 +53,26 @@ bool ValidateDisplayList(const PluginDisplayList& list, std::string* error) {
     if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
       return fail("display list has a non-finite polyline point");
     }
+    if (!IsDrawable(point.x) || !IsDrawable(point.y)) {
+      return fail("display list has a polyline point beyond the drawable range");
+    }
   }
 
   if (!std::isfinite(list.content_width) || !std::isfinite(list.content_height) ||
       list.content_width < 0.0f || list.content_height < 0.0f) {
     return fail("display list has a non-finite or negative content dimension");
   }
+  if (!IsDrawable(list.content_width) || !IsDrawable(list.content_height)) {
+    return fail("display list has a content dimension beyond the drawable range");
+  }
 
   int clip_depth = 0;
   for (const DisplayOp& op : list.ops) {
     if (!RectIsFinite(op.rect)) {
       return fail("display list op has a non-finite rectangle");
+    }
+    if (!RectIsDrawable(op.rect)) {
+      return fail("display list op has a coordinate beyond the drawable range");
     }
     switch (op.op) {
       case DrawOp::Text: {

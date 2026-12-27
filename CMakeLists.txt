@@ -543,7 +543,6 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/remote/PortBaseline.cpp
   src/project/remote/RemoteServerClient.cpp
   src/project/remote/RemoteServerCommand.cpp
-  src/project/remote/RemoteStreamLink.cpp
   src/project/remote/RemoteConnection.cpp
   src/project/remote/RemoteHostSession.cpp
   src/project/remote/RemoteServerPaths.cpp
@@ -937,6 +936,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/git/AutomaticGitRefreshPacer.cpp
   src/workspace/git/GitRepositoryService.cpp
   src/workspace/git/PatchApplyService.cpp
+  src/workspace/persistence/EarlierCopyEdits.cpp
   src/workspace/persistence/PersistenceService.cpp
   src/workspace/persistence/RecordLoadNews.cpp
   src/workspace/persistence/RecentsService.cpp

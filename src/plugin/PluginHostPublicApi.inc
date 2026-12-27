@@ -956,59 +956,6 @@ std::vector<PluginHost::CodeActionCandidate> PluginHost::QueryCodeActions(
   return results;
 }
 
-std::vector<PluginHost::LocationResult> PluginHost::QueryDefinition(
-    std::string_view language_id,
-    const std::filesystem::path& path,
-    std::size_t line,
-    std::size_t column,
-    std::string* error_message) const {
-  util::ClearError(error_message);
-  std::vector<LocationResult> results;
-  if (!impl_->enabled()) {
-    return results;
-  }
-#if MICROIDE_HAS_LUA_PLUGINS
-  impl_->RunOnWorkerBlocking(impl_->CaptureSnapshot(), [&]() {
-    results = impl_->QueryLanguageLocations(runtime_types::LanguageQueryKind::Definition,
-                                            language_id, path, line, column, false, error_message);
-  });
-#else
-  (void)language_id;
-  (void)path;
-  (void)line;
-  (void)column;
-#endif
-  return results;
-}
-
-std::vector<PluginHost::LocationResult> PluginHost::QueryReferences(
-    std::string_view language_id,
-    const std::filesystem::path& path,
-    std::size_t line,
-    std::size_t column,
-    bool include_declaration,
-    std::string* error_message) const {
-  util::ClearError(error_message);
-  std::vector<LocationResult> results;
-  if (!impl_->enabled()) {
-    return results;
-  }
-#if MICROIDE_HAS_LUA_PLUGINS
-  impl_->RunOnWorkerBlocking(impl_->CaptureSnapshot(), [&]() {
-    results = impl_->QueryLanguageLocations(runtime_types::LanguageQueryKind::References,
-                                            language_id, path, line, column, include_declaration,
-                                            error_message);
-  });
-#else
-  (void)language_id;
-  (void)path;
-  (void)line;
-  (void)column;
-  (void)include_declaration;
-#endif
-  return results;
-}
-
 bool PluginHost::QuerySignatureHelp(std::string_view language_id,
                                     const std::filesystem::path& path,
                                     std::size_t line,

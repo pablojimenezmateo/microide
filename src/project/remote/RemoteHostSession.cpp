@@ -348,8 +348,7 @@ RemoteHostSession::~RemoteHostSession() {
   const auto client = connection_->client();
   connection_->Replace(nullptr);
   if (client != nullptr) {
-    (void)client->peer().FlushForTeardown(give_up_at_);
-    client->peer().Stop();
+    client->EndBy(give_up_at_);
   }
 }
 
@@ -931,7 +930,7 @@ void RemoteHostSession::Run() {
         const auto client = connection_->client();
         connection_->Replace(nullptr);
         if (client != nullptr) {
-          client->peer().FailAfterFlush(kUserDisconnectReason);
+          client->Disconnect(kUserDisconnectReason);
         }
         std::string reason;
         {

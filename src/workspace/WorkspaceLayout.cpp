@@ -414,18 +414,6 @@ std::size_t AdjacentEditorGroup(const EditorGroupRectsLayout& rects,
   return best;
 }
 
-std::optional<SDL_FRect> UnionOptionalRects(std::optional<SDL_FRect> lhs,
-                                            const SDL_FRect& rhs) {
-  if (!lhs.has_value()) {
-    return rhs;
-  }
-  const float x = std::min(lhs->x, rhs.x);
-  const float y = std::min(lhs->y, rhs.y);
-  const float right = std::max(lhs->x + lhs->w, rhs.x + rhs.w);
-  const float bottom = std::max(lhs->y + lhs->h, rhs.y + rhs.h);
-  return MakeRect(x, y, right - x, bottom - y);
-}
-
 namespace {
 constexpr float kSideSurfaceMinWidth = 120.0f;
 constexpr float kSidebarMinWidth = kSideSurfaceMinWidth + ui::kRailWidth;

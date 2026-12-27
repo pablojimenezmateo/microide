@@ -332,7 +332,15 @@ void TestASymbolRunKeepsTheBlankCellAfterIt() {
          "a symbol keeps one blank after it, not the whole tail");
 }
 
-void TestRowSelectionEmphasisMatchesContainsCell() {
+bool SelectionCoversCell(const terminal::TerminalSelectionBounds& selection, std::size_t row, std::size_t column) {
+  const terminal::TerminalSelectionPoint cell{row, column};
+  const auto at_or_after = [](const terminal::TerminalSelectionPoint& a, const terminal::TerminalSelectionPoint& b) {
+    return a.row > b.row || (a.row == b.row && a.column >= b.column);
+  };
+  return at_or_after(cell, selection.start) && !at_or_after(cell, selection.end);
+}
+
+void TestRowSelectionEmphasisCoversTheCellsBetweenTheEnds() {
   std::mt19937 rng(20261105);
   std::uniform_int_distribution<std::size_t> pick_row(0, 6);
   std::uniform_int_distribution<std::size_t> pick_column(0, 12);
@@ -344,9 +352,9 @@ void TestRowSelectionEmphasisMatchesContainsCell() {
       const terminal::TerminalRowEmphasis emphasis = terminal::TerminalRowSelectionEmphasis(bounds, row);
       for (std::size_t column = 0; column < 14; ++column) {
         const bool painted = column >= emphasis.selection_begin && column < emphasis.selection_end;
-        if (painted != terminal::TerminalSelectionContainsCell(*bounds, row, column)) {
+        if (painted != SelectionCoversCell(*bounds, row, column)) {
           Expect(false, "row " + std::to_string(row) + " column " + std::to_string(column) +
-                            " disagrees with terminal::TerminalSelectionContainsCell");
+                            " is painted against the order of the two ends");
           return;
         }
       }
@@ -378,8 +386,8 @@ void RegisterTerminalRowPlanTests(std::vector<TestCase>& tests) {
           TestAWideGlyphCutByThePanesEdgeIsNotDrawn);
   AddTest(tests, "TerminalRowPaint/FindMatchesWashAndSelectionOutranksThem",
           TestFindMatchesWashAndSelectionOutranksThem);
-  AddTest(tests, "TerminalRowPaint/RowSelectionEmphasisMatchesContainsCell",
-          TestRowSelectionEmphasisMatchesContainsCell);
+  AddTest(tests, "TerminalRowPaint/RowSelectionEmphasisCoversTheCellsBetweenTheEnds",
+          TestRowSelectionEmphasisCoversTheCellsBetweenTheEnds);
 }
 
 }

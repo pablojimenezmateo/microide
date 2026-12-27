@@ -15,6 +15,7 @@
 #include "workspace/WorkspaceTextSearch.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -22,7 +23,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
+#include <random>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -1457,6 +1460,20 @@ void TestTextViewportTypedCharactersCoalesceIntoWordUndoSteps() {
          "redo should restore the second word run");
 }
 
+void TestTextViewportTypedNonAsciiCharactersCoalesceLikeAsciiOnes() {
+  TextViewport viewport;
+  viewport.LoadContent("", "/tmp/undo-coalesce-utf8.txt");
+  for (const char* typed : {"n", "a", "\xC3\xAF", "v", "e", " ", "\xC3\xA9", "t", "\xC3\xA9"}) {
+    viewport.InsertText(typed);
+  }
+  Expect(viewport.lines()[0] == "na\xC3\xAFve \xC3\xA9t\xC3\xA9", "fixture: the typed text");
+  Expect(viewport.Undo() && viewport.lines()[0] == "na\xC3\xAFve ",
+         "one undo removes the last word, accents included, got: " + std::string(viewport.lines()[0]));
+  Expect(viewport.Undo() && viewport.lines()[0].empty(),
+         "and the next one the first word, got: " + std::string(viewport.lines()[0]));
+  Expect(!viewport.Undo(), "two words are two undo steps");
+}
+
 void TestTextViewportCaretJumpBreaksTypingCoalesce() {
   TextViewport viewport;
   viewport.LoadContent("", "/tmp/undo-coalesce-break.txt");
@@ -1916,8 +1933,10 @@ void TestTextViewportInlineEditUpgradesEncodingFromTheDeltaAlone() {
          "an in-line insert of a non-ASCII code point must raise the classification");
 
   Expect(viewport.Undo(), "undo must succeed");
-  Expect(viewport.encoding() == TextEncoding::UTF8,
-         "the incremental encoding refresh never downgrades");
+  Expect(viewport.encoding() == TextEncoding::ASCII, "the undo restores the encoding its entry recorded");
+  viewport.InsertText("\xC3\xA9");
+  viewport.Backspace();
+  Expect(viewport.encoding() == TextEncoding::UTF8, "a delete never downgrades: it does not rescan the document");
 
   TextViewport bytes_viewport;
   bytes_viewport.LoadContent("plain\n", "/tmp/inline-encoding-nul.txt");
@@ -7243,6 +7262,46 @@ void TestTextViewportAPathChangeRehighlightsInTheNewLanguage() {
          "a buffer whose path changed is highlighted in its new language");
 }
 
+void TestTextViewportUndoingPastedBytesRestoresTheEncoding() {
+  TextViewport viewport;
+  viewport.LoadContent("abc", "/p/x.txt");
+  Expect(viewport.EncodingLabel() == "UTF-8", "the buffer starts as UTF-8, not " + viewport.EncodingLabel());
+  viewport.InsertText("\x80\x81");
+  Expect(viewport.EncodingLabel() == "Bytes", "the paste makes the buffer bytes, not " + viewport.EncodingLabel());
+  Expect(viewport.Undo(), "the paste can be undone");
+  Expect(viewport.lines().LineView(0) == "abc", "the undo restores the text");
+  Expect(viewport.EncodingLabel() == "UTF-8",
+         "a buffer whose bytes were undone is UTF-8 again, not " + viewport.EncodingLabel());
+  Expect(viewport.Redo(), "the paste can be redone");
+  Expect(viewport.EncodingLabel() == "Bytes", "and redone it is bytes again, not " + viewport.EncodingLabel());
+}
+
+void TestTextViewportTypingInTheHeadDetectsTheHighlightLanguageOnlyWhereTheTextDecidesIt() {
+  ScopedRuntimeSyntaxRegistryReset syntax_reset;
+  microide::editor::runtime_syntax::ReloadDefinitions({});
+  struct Case {
+    const char* path;
+    std::uint64_t detections_for_eight_keys;
+  };
+  for (const Case& c : {Case{"/tmp/hl-count.cpp", 0}, Case{"/tmp/hl-count.h", 8}}) {
+    TextViewport viewport;
+    viewport.LoadContent("int a;\nint b;\n", c.path);
+    (void)viewport.HighlightedLineTokens(1);
+    const std::uint64_t before =
+        util::ReadPerformanceCounter(util::PerfCounterId::EditorInitialHighlightStateDetections);
+    viewport.MoveCursorTo(1, 0);
+    for (int key = 0; key < 8; ++key) {
+      viewport.InsertText("x");
+      (void)viewport.HighlightedLineTokens(1);
+    }
+    const std::uint64_t detections =
+        util::ReadPerformanceCounter(util::PerfCounterId::EditorInitialHighlightStateDetections) - before;
+    Expect(detections == c.detections_for_eight_keys,
+           std::string(c.path) + ": eight keys in the head detect the language " + std::to_string(detections) +
+               " times, expected " + std::to_string(c.detections_for_eight_keys));
+  }
+}
+
 void TestTextViewportAHeadLineEditThatChangesTheLanguageRehighlights() {
   ScopedRuntimeSyntaxRegistryReset syntax_reset;
   microide::editor::runtime_syntax::ReloadDefinitions({});
@@ -7302,7 +7361,52 @@ void TestTextViewportReplaceAllOnAPlaceholderMakesItARealBuffer() {
   Expect(!viewport.is_placeholder(), "an edited buffer is no longer a placeholder");
 }
 
+void TestPooledBytesClassifyAsTheSameBytesInAStringDo() {
+  using Classified = TextViewport::ClassifiedContent;
+  const auto pooled = [](std::string_view bytes) {
+    return TextViewport::ClassifyContent(microide::util::LargeVector<char>(bytes.begin(), bytes.end()));
+  };
+  const Classified known = pooled("\xEF\xBB\xBF" "a\r\nb\rc\n\r");
+  Expect(known.text == "a\nb\nc\n\n" && known.utf8_bom && known.mixed_line_endings && known.raw_size == 11,
+         "the mark is dropped and every line ending becomes a line feed, in the buffer: '" +
+             std::string(known.text.view()) + "'");
+  const std::array<std::string_view, 6> pieces{"\r\n", "\r", "\n", "word", "\xC3\xA9", ""};
+  std::mt19937 rng(20261228u);
+  for (int round = 0; round < 2000; ++round) {
+    std::string bytes = rng() % 4 == 0 ? "\xEF\xBB\xBF" : "";
+    for (std::size_t count = rng() % 12; count > 0; --count) {
+      bytes += pieces[rng() % pieces.size()];
+    }
+    const Classified from_string = TextViewport::ClassifyContent(std::string(bytes));
+    const Classified from_pool = pooled(bytes);
+    if (from_pool.text.view() != from_string.text.view() || from_pool.encoding != from_string.encoding ||
+        from_pool.line_ending != from_string.line_ending ||
+        from_pool.mixed_line_endings != from_string.mixed_line_endings ||
+        from_pool.utf8_bom != from_string.utf8_bom || from_pool.raw_content_hash != from_string.raw_content_hash ||
+        from_pool.raw_size != from_string.raw_size) {
+      Expect(false, "round " + std::to_string(round) + ": pooled bytes classify differently from a string");
+      return;
+    }
+    std::string expected;
+    const std::string_view body = std::string_view(bytes).substr(from_string.utf8_bom ? 3 : 0);
+    for (std::size_t at = 0; at < body.size(); ++at) {
+      if (body[at] == '\r') {
+        expected.push_back('\n');
+        at += at + 1 < body.size() && body[at + 1] == '\n' ? 1 : 0;
+      } else {
+        expected.push_back(body[at]);
+      }
+    }
+    if (from_pool.text.view() != expected) {
+      Expect(false, "round " + std::to_string(round) + ": the canonical text is wrong");
+      return;
+    }
+  }
+}
+
 void RegisterTextViewportTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "TextViewport/PooledBytesClassifyAsTheSameBytesInAStringDo",
+          TestPooledBytesClassifyAsTheSameBytesInAStringDo);
   AddTest(tests, "TextViewport/SerializingADocumentJoinsItsLinesWithItsLineEnding",
           TestSerializingADocumentJoinsItsLinesWithItsLineEnding);
   AddTest(tests, "TextViewportSave/TheSecondOfTwoQuickSavesIsNotRefusedForTheFirst",
@@ -7794,6 +7898,12 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportOccurrenceSeedOfALaggingPaneStaysInTheDocument);
   AddTest(tests, "TextViewport/APathChangeRehighlightsInTheNewLanguage",
           TestTextViewportAPathChangeRehighlightsInTheNewLanguage);
+  AddTest(tests, "TextViewport/TypedNonAsciiCharactersCoalesceLikeAsciiOnes",
+          TestTextViewportTypedNonAsciiCharactersCoalesceLikeAsciiOnes);
+  AddTest(tests, "TextViewport/UndoingPastedBytesRestoresTheEncoding",
+          TestTextViewportUndoingPastedBytesRestoresTheEncoding);
+  AddTest(tests, "TextViewport/TypingInTheHeadDetectsTheHighlightLanguageOnlyWhereTheTextDecidesIt",
+          TestTextViewportTypingInTheHeadDetectsTheHighlightLanguageOnlyWhereTheTextDecidesIt);
   AddTest(tests, "TextViewport/AHeadLineEditThatChangesTheLanguageRehighlights",
           TestTextViewportAHeadLineEditThatChangesTheLanguageRehighlights);
   AddTest(tests, "TextViewport/ReplaceAllWithALoneCarriageReturnKeepsTheCaretInTheDocument",

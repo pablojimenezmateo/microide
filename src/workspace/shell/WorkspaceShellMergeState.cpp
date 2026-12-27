@@ -85,6 +85,47 @@ struct ParsedGitConflictSegment {
   ParsedGitConflictBlock block;
 };
 
+bool SegmentsSpellASide(const std::vector<ParsedGitConflictSegment>& segments,
+                        std::vector<std::string> ParsedGitConflictBlock::* side,
+                        const std::vector<std::string_view>& side_lines) {
+  std::size_t at = 0;
+  for (const ParsedGitConflictSegment& segment : segments) {
+    const std::vector<std::string>& lines = segment.conflict ? segment.block.*side : segment.plain_lines;
+    if (lines.size() > side_lines.size() - at ||
+        !std::equal(lines.begin(), lines.end(), side_lines.begin() + static_cast<std::ptrdiff_t>(at))) {
+      return false;
+    }
+    at += lines.size();
+  }
+  return at == side_lines.size();
+}
+
+bool IsTheMergeGitWrote(const compare::MergeModel& model, const std::vector<ParsedGitConflictSegment>& segments) {
+  return SegmentsSpellASide(segments, &ParsedGitConflictBlock::current_lines, model.current_lines) &&
+         SegmentsSpellASide(segments, &ParsedGitConflictBlock::incoming_lines, model.incoming_lines);
+}
+
+void LeaveEveryConflictToResolve(const compare::MergeModel& model, ParsedGitConflictOutput& parsed) {
+  const auto append_base = [&](int first, int end) {
+    for (int line = first; line < end; ++line) {
+      parsed.result_lines.emplace_back(model.base_lines[static_cast<std::size_t>(line)]);
+    }
+  };
+  int base_line = 0;
+  for (const compare::MergeHunk& hunk : model.hunks) {
+    append_base(base_line, hunk.base_start);
+    std::vector<std::string> lines = compare::MergeChoiceLines(hunk, hunk.choice);
+    parsed.result_lines.insert(parsed.result_lines.end(), lines.begin(), lines.end());
+    if (hunk.conflict) {
+      parsed.conflict_lines.push_back(std::move(lines));
+      parsed.conflict_choices.push_back(hunk.choice);
+      parsed.conflict_resolved.push_back(0);
+    }
+    base_line = hunk.base_end;
+  }
+  append_base(base_line, static_cast<int>(model.base_lines.size()));
+}
+
 std::optional<ParsedGitConflictOutput> ParseGitConflictOutput(const compare::MergeModel& model,
                                                               std::string_view text) {
   bool saw_conflict_block = false;
@@ -160,7 +201,9 @@ std::optional<ParsedGitConflictOutput> ParseGitConflictOutput(const compare::Mer
 
   const std::size_t conflict_segment_count = std::count_if(
       segments.begin(), segments.end(), [](const auto& segment) { return segment.conflict; });
-  if (conflict_segment_count == conflict_hunks.size()) {
+  if (IsTheMergeGitWrote(model, segments)) {
+    LeaveEveryConflictToResolve(model, parsed);
+  } else if (conflict_segment_count == conflict_hunks.size()) {
     std::size_t conflict_segment_index = 0;
     for (const auto& segment : segments) {
       if (!segment.conflict) {

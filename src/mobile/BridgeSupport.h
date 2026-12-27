@@ -13,7 +13,7 @@
 
 namespace microide::mobile {
 
-std::string_view Text(const char* text);
+std::string_view Text(MiText text);
 char* Refuse(std::string_view message);
 char* Done(util::JsonObject fields = {});
 

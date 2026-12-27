@@ -4,6 +4,7 @@
 #include "support/MirrorSession.h"
 #include "support/StoppedProcess.h"
 
+#include "platform/Trash.h"
 #include "project/FileWriteGate.h"
 #include "project/remote/MirrorObjects.h"
 #include "project/remote/MirrorPush.h"
@@ -11,6 +12,7 @@
 #include "project/remote/MirrorStore.h"
 #include "project/remote/MirrorSyncEngine.h"
 #include "project/remote/MirrorWriteGate.h"
+#include "project/remote/RecentlyDeleted.h"
 #include "project/remote/RemoteConnection.h"
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteWorkspace.h"
@@ -22,6 +24,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <filesystem>
@@ -2541,6 +2544,110 @@ void TestMirrorMergesAConflictThreeWays() {
          "merged against the current version, the result reaches the host");
 }
 
+struct TrashedDeleteWatch {
+  std::filesystem::path trash;
+  std::filesystem::path waiting;
+  std::filesystem::path image;
+  std::filesystem::path trash_image;
+  bool no_direct_move = false;
+  std::atomic<int> set_aside{0};
+  std::atomic<bool> waited_beside_the_tree{false};
+  std::atomic<bool> listed_when_it_left{false};
+};
+
+TrashedDeleteWatch* g_trashed_delete = nullptr;
+
+bool TrashHolds(const std::filesystem::path& trash, const std::filesystem::path& deleted_from) {
+  const std::vector<platform::TrashedPath> items = platform::ListTrashFolder(trash);
+  return items.size() == 1 && items.front().deleted_from == deleted_from &&
+         items.front().trashed.filename() == deleted_from.filename();
+}
+
+int WatchATrashedDelete(const char* site, std::string_view what) {
+  TrashedDeleteWatch& watch = *g_trashed_delete;
+  const std::string_view name(site);
+  const bool into_trash = what.starts_with(watch.trash.native());
+  if (name == "tree.setting-aside") {
+    return watch.no_direct_move && into_trash ? EXDEV : 0;
+  }
+  if (name == "tree.set-aside" && watch.set_aside.fetch_add(1) == 0) {
+    watch.waited_beside_the_tree = what.starts_with(watch.waiting.native());
+    watch.listed_when_it_left = !platform::ListTrashFolder(watch.trash).empty();
+    std::error_code ignored;
+    std::filesystem::create_directories(watch.image, ignored);
+    std::filesystem::copy(watch.trash, watch.trash_image, std::filesystem::copy_options::recursive, ignored);
+    std::filesystem::copy(watch.waiting, watch.image / "waiting", std::filesystem::copy_options::recursive, ignored);
+  }
+  return 0;
+}
+
+struct TrashedDelete {
+  MirrorSession session;
+  TrashedDeleteWatch watch{.trash = session.temp.path() / "trash",
+                           .waiting = session.mirror_dir / "meta" / "recently-deleted",
+                           .image = session.temp.path() / "image",
+                           .trash_image = session.temp.path() / "image" / "trash"};
+
+  explicit TrashedDelete(bool no_direct_move, const std::filesystem::path& trash = {}) {
+    watch.no_direct_move = no_direct_move;
+    if (!trash.empty()) {
+      watch.trash = trash;
+      watch.trash_image = trash.parent_path() / "trash-image";
+    }
+    WriteFile(session.host / "plan.md", "the plan\n");
+    remote::MirrorSyncEngine::Options options;
+    options.policy.trash_pulled_delete = [](std::string_view) { return true; };
+    options.policy.trash = watch.trash;
+    session.Connect(options);
+    session.Sync();
+    std::filesystem::remove(session.host / "plan.md");
+    g_trashed_delete = &watch;
+    util::SetCrashPointHook(&WatchATrashedDelete);
+    session.Sync();
+    util::SetCrashPointHook(nullptr);
+    g_trashed_delete = nullptr;
+    Expect(!std::filesystem::exists(session.Tree("plan.md")) && TrashHolds(watch.trash, session.Tree("plan.md")),
+           "the file the host deleted is in the trash under its name");
+  }
+};
+
+void TestMirrorADeletedFileIsInTheTrashTheMomentItLeavesTheTree() {
+  TrashedDelete deleted(false);
+  Expect(deleted.watch.set_aside == 1 && deleted.watch.listed_when_it_left,
+         "one move takes it from the tree to the trash, where its record waited");
+}
+
+void TestMirrorADeleteCutShortOnItsWayToAnotherDiskIsFinishedUnderItsName() {
+  TrashedDelete deleted(true);
+  const std::filesystem::path trash = deleted.watch.trash_image;
+  Expect(!TrashHolds(trash, deleted.session.Tree("plan.md")), "the cut comes before the file is in the trash");
+  remote::RecentlyDeleted(deleted.watch.image / "waiting").TrashLeftovers(trash, deleted.session.mirror_dir / "tree");
+  Expect(TrashHolds(trash, deleted.session.Tree("plan.md")),
+         "the next start finishes the move, and the file keeps its name and where it was deleted from");
+}
+
+void TestMirrorADeleteToATrashOnAnotherFilesystemIsFinishedUnderItsName() {
+  const TemporaryDirectory here;
+  const std::optional<std::filesystem::path> elsewhere = DirectoryOnAnotherFilesystem(here.path());
+  if (!elsewhere.has_value()) {
+    SkipHere("no writable directory on a second filesystem (/dev/shm, XDG_RUNTIME_DIR)");
+    return;
+  }
+  const RemovedAtTheEnd other{*elsewhere / here.path().filename()};
+  TrashedDelete deleted(false, other.path / "trash");
+  Expect(deleted.watch.waited_beside_the_tree, "the file cannot be renamed into that trash, so it waits beside the tree");
+  Expect(ReadFile(platform::ListTrashFolder(deleted.watch.trash).front().trashed) == "the plan\n",
+         "and is then copied there whole");
+  const std::filesystem::path trash = deleted.watch.trash_image;
+  Expect(!TrashHolds(trash, deleted.session.Tree("plan.md")) && Holds(deleted.watch.image / "waiting" / "to-trash" / "plan.md", "the plan\n"),
+         "cut there, the file waits beside the tree and its record in the trash");
+  remote::RecentlyDeleted(deleted.watch.image / "waiting").TrashLeftovers(trash, deleted.session.mirror_dir / "tree");
+  Expect(TrashHolds(trash, deleted.session.Tree("plan.md")) &&
+             ReadFile(platform::ListTrashFolder(trash).front().trashed) == "the plan\n" &&
+             !std::filesystem::exists(deleted.watch.image / "waiting"),
+         "a start after that cut finishes the move to the other filesystem under the file's name");
+}
+
 struct DeleteHeldHalfway {
   std::promise<void> reached;
   std::promise<void> released;
@@ -2996,6 +3103,45 @@ void TestMirrorAFileThatCannotBePutBackGoesToTheTrash() {
          "the new file keeps its name and the others are back");
   Expect(std::filesystem::exists(trash.files / "f0") && ReadFile(trash.files / "f0") == "x0",
          "the deleted file whose name was taken is in the desktop trash");
+}
+
+void TestMirrorATransferThatWaitsIsLeftUntilItMayGo() {
+  MirrorSession session;
+  WriteFile(session.host / "small.txt", "tiny\n");
+  WriteFile(session.host / "big.bin", std::string(64, 'h'));
+  std::atomic<bool> waits{true};
+  remote::MirrorSyncEngine::Options options;
+  options.transfer_waits = [&waits](std::uint64_t bytes) { return waits.load() && bytes > 32; };
+  session.Connect(options);
+  session.Sync();
+  Expect(ReadFile(session.Tree("small.txt")) == "tiny\n", "a file under the limit is pulled");
+  Expect(!std::filesystem::exists(session.Tree("big.bin")), "a file over the limit is not pulled while it waits");
+  Expect(session.engine->status().error.empty() && !session.engine->status().Busy(),
+         "a pull that waits is no error and leaves the engine idle: " + session.engine->status().error);
+
+  WriteFile(session.Tree("small.txt"), "edited here\n");
+  session.engine->NotifyLocalWrite("small.txt");
+  WriteFile(session.Tree("mine.bin"), std::string(64, 'm'));
+  session.engine->RescanLocalAndSync();
+  session.Settle();
+  Expect(ReadFile(session.host / "small.txt") == "edited here\n", "an edit under the limit is pushed");
+  Expect(!std::filesystem::exists(session.host / "mine.bin"), "a file over the limit is not pushed while it waits");
+  auto status = session.engine->status();
+  Expect(status.pushes_held == 1 && status.dirty == 1,
+         "the push that waits is counted as held: " + std::to_string(status.pushes_held) + " of " +
+             std::to_string(status.dirty));
+  session.Sync();
+  Expect(!std::filesystem::exists(session.host / "mine.bin") && !std::filesystem::exists(session.Tree("big.bin")),
+         "another sync under the same rule moves neither");
+  Expect(session.engine->status().pushes_held == 1, "and counts the held push once");
+
+  waits = false;
+  session.Sync();
+  session.Settle();
+  Expect(ReadFile(session.Tree("big.bin")) == std::string(64, 'h'), "once it may go, the held pull arrives");
+  Expect(ReadFile(session.host / "mine.bin") == std::string(64, 'm'), "and the held push reaches the host");
+  status = session.engine->status();
+  Expect(status.pushes_held == 0 && status.dirty == 0, "nothing is held any more");
 }
 
 void TestMirrorAPullOfAFileTheHostDeletedDropsTheRow() {
@@ -3515,9 +3661,17 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/ASyncThatFailsDoesNotWalkTheTreeAgain",
           TestMirrorASyncThatFailsDoesNotWalkTheTreeAgain);
   AddTest(tests, "MirrorSyncEngine/WriteGateReachesTheHost", TestMirrorWriteGateReachesTheHost);
+  AddTest(tests, "MirrorSyncEngine/ATransferThatWaitsIsLeftUntilItMayGo",
+          TestMirrorATransferThatWaitsIsLeftUntilItMayGo);
   AddTest(tests, "MirrorSyncEngine/TreeOpsMadeOfflineReplay", TestMirrorTreeOpsMadeOfflineReplay);
   AddTest(tests, "MirrorSyncEngine/FollowsTheHostWatch", TestMirrorFollowsTheHostWatch);
   AddTest(tests, "MirrorSyncEngine/IsBusyWhileAWatchedDeleteApplies", TestMirrorIsBusyWhileAWatchedDeleteApplies);
+  AddTest(tests, "MirrorSyncEngine/ADeletedFileIsInTheTrashTheMomentItLeavesTheTree",
+          TestMirrorADeletedFileIsInTheTrashTheMomentItLeavesTheTree);
+  AddTest(tests, "MirrorSyncEngine/ADeleteCutShortOnItsWayToAnotherDiskIsFinishedUnderItsName",
+          TestMirrorADeleteCutShortOnItsWayToAnotherDiskIsFinishedUnderItsName);
+  AddTest(tests, "MirrorSyncEngine/ADeleteToATrashOnAnotherFilesystemIsFinishedUnderItsName",
+          TestMirrorADeleteToATrashOnAnotherFilesystemIsFinishedUnderItsName);
   AddTest(tests, "MirrorSyncEngine/IsBusyWhileAnApprovedMassDeleteApplies",
           TestMirrorIsBusyWhileAnApprovedMassDeleteApplies);
   AddTest(tests, "MirrorSyncEngine/RecordsWatchedPullsBeforeAQuit", TestMirrorRecordsWatchedPullsBeforeAQuit);

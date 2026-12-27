@@ -22,6 +22,7 @@
 
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace microide::tests {
@@ -34,6 +35,40 @@ void Expect(bool condition, std::string_view message) {
   if (!condition) {
     throw std::runtime_error(std::string(message));
   }
+}
+
+namespace {
+
+std::mutex g_skips_mutex;
+std::vector<std::string> g_skips;
+
+}
+
+void SkipHere(std::string_view reason) {
+  const std::lock_guard lock(g_skips_mutex);
+  g_skips.emplace_back(reason);
+}
+
+std::optional<std::filesystem::path> DirectoryOnAnotherFilesystem(const std::filesystem::path& than) {
+  struct stat here {};
+  if (::stat(than.c_str(), &here) != 0) {
+    return std::nullopt;
+  }
+  const char* runtime = std::getenv("XDG_RUNTIME_DIR");
+  for (const std::filesystem::path& candidate :
+       {std::filesystem::path("/dev/shm"), std::filesystem::path(runtime != nullptr ? runtime : "")}) {
+    struct stat there {};
+    if (!candidate.empty() && ::stat(candidate.c_str(), &there) == 0 && there.st_dev != here.st_dev &&
+        ::access(candidate.c_str(), W_OK | X_OK) == 0) {
+      return candidate;
+    }
+  }
+  return std::nullopt;
+}
+
+std::vector<std::string> TakeSkips() {
+  const std::lock_guard lock(g_skips_mutex);
+  return std::exchange(g_skips, {});
 }
 
 namespace {

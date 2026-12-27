@@ -20,18 +20,6 @@ namespace {
 
 using LocalState = MirrorStore::LocalState;
 
-std::optional<std::vector<RemoteWorkspace::FetchedObject>> SingleFetchedBatch(
-    RemoteWorkspace::FetchedObject object, const std::string& error) {
-  std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects;
-  if (error.empty()) {
-    objects.emplace().push_back(std::move(object));
-  } else if (!object.staged_file.empty()) {
-    std::error_code ignored_error;
-    std::filesystem::remove(object.staged_file, ignored_error);
-  }
-  return objects;
-}
-
 }
 
 MirrorPuller::MirrorPuller(RemoteWorkspace& workspace, MirrorStore& store, MirrorObjects& objects,
@@ -78,7 +66,7 @@ void MirrorPuller::StreamPriorityPull(std::string path, std::function<void()> do
           return;
         }
         std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects =
-            SingleFetchedBatch(std::move(object), error);
+            RemoteWorkspace::SingleFetchedBatch(std::move(object), error);
         puller->queue_.PostFront(
             [puller, done, epoch, objects = std::move(objects), error = std::move(error)]() mutable {
               puller->ApplyFetched(std::move(objects), error, epoch);
@@ -112,7 +100,7 @@ void MirrorPuller::LaunchPulls(const MirrorPullSchedule::RunPtr& run) {
           [alive = alive_, run, epoch = engine_.epoch(), claims = std::move(batch.claims)](
               RemoteWorkspace::FetchedObject object, std::string error) mutable {
             std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects =
-                SingleFetchedBatch(std::move(object), error);
+                RemoteWorkspace::SingleFetchedBatch(std::move(object), error);
             PullsArrived(alive, run, epoch, std::move(claims), std::move(objects), std::move(error));
           });
       continue;

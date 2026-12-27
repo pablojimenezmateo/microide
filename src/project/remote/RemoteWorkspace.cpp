@@ -754,4 +754,16 @@ RemoteWorkspace::WriteResult RemoteWorkspace::ApplyTreeOpSync(TreeOp op, std::st
       WriteResult{.error = "timed out waiting for fs/op", .unreachable = true, .may_have_applied = true});
 }
 
+std::optional<std::vector<RemoteWorkspace::FetchedObject>> RemoteWorkspace::SingleFetchedBatch(
+    FetchedObject object, const std::string& error) {
+  std::optional<std::vector<RemoteWorkspace::FetchedObject>> objects;
+  if (error.empty()) {
+    objects.emplace().push_back(std::move(object));
+  } else if (!object.staged_file.empty()) {
+    std::error_code ignored_error;
+    std::filesystem::remove(object.staged_file, ignored_error);
+  }
+  return objects;
+}
+
 }

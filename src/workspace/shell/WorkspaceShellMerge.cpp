@@ -219,57 +219,6 @@ workspace::MergeInteractionLayout WorkspaceShell::BuildMergeInteractionLayout(co
   };
 }
 
-std::optional<SDL_FRect> WorkspaceShell::CurrentMergeConflictRect(std::size_t conflict_index) const {
-  const auto layout = CurrentWorkspaceLayout();
-  MergeTabState* merge_tab = const_cast<WorkspaceShell*>(this)->ActiveMergeTab();
-  if (!layout.has_value() || merge_tab == nullptr || conflict_index >= merge_tab->conflicts.size()) {
-    return std::nullopt;
-  }
-
-  const SDL_FRect surface = ActiveTabSurface(*layout);
-  const MergeSurfaceLayout surface_layout = ComputeMergeSurfaceLayout(surface, *merge_tab);
-  const MergeInteractionLayout interaction =
-      BuildMergeInteractionLayout(surface, surface_layout, *merge_tab);
-  const MergeTrackedConflict& conflict = MergeVisualConflicts(*merge_tab)[conflict_index];
-  const VisibleLineRangeLayout source_lines = {
-      .first_line_y = surface_layout.rows_y,
-      .line_height = surface_layout.line_height,
-      .scroll_line = static_cast<std::size_t>(std::max(0, merge_tab->scroll_row)),
-      .visible_rows = static_cast<std::size_t>(surface_layout.visible_rows),
-  };
-  const TextGridInteractionLayout incoming_layout =
-      BuildMergeSourceInteractionLayout(surface_layout, *merge_tab, true);
-  const TextGridInteractionLayout current_layout =
-      BuildMergeSourceInteractionLayout(surface_layout, *merge_tab, false);
-
-  std::optional<SDL_FRect> rect = ComputeVisibleLineRangeRect(
-      incoming_layout.rect, source_lines, conflict.incoming_start_line,
-      std::max(conflict.incoming_end_line, conflict.incoming_start_line + std::size_t{1}));
-  if (const auto current_rect = ComputeVisibleLineRangeRect(
-          current_layout.rect, source_lines, conflict.current_start_line,
-          std::max(conflict.current_end_line, conflict.current_start_line + std::size_t{1}));
-      current_rect.has_value()) {
-    rect = UnionOptionalRects(rect, *current_rect);
-  }
-  if (const auto result_rect = ComputeVisibleLineRangeRect(
-          interaction.result.rect, interaction.result.lines, conflict.start_line,
-          std::max(conflict.end_line, conflict.start_line + std::size_t{1}));
-      result_rect.has_value()) {
-    rect = UnionOptionalRects(rect, *result_rect);
-  }
-  rect = UnionOptionalRects(rect,
-                            BuildMergeSourceActionButtonRect(surface_layout, interaction, conflict, true));
-  rect = UnionOptionalRects(rect,
-                            BuildMergeSourceActionButtonRect(surface_layout, interaction, conflict, false));
-  if (conflict.valid) {
-    for (const SDL_FRect action_rect :
-         BuildMergeResultActionButtonRects(surface_layout, interaction, conflict)) {
-      rect = UnionOptionalRects(rect, action_rect);
-    }
-  }
-  return rect;
-}
-
 SDL_FRect WorkspaceShell::BuildMergeSourceActionButtonRect(
     const MergeSurfaceLayout& surface,
     const MergeInteractionLayout& interaction,
@@ -340,8 +289,8 @@ void WorkspaceShell::RevealActiveMergeSelection() {
       ComputeMergeSurfaceLayout(ActiveTabSurface(layout), *merge_tab);
   ClampMergeScrollRow(*merge_tab, surface_layout.visible_rows);
   ClampMergeHorizontalScroll(*merge_tab, surface_layout.visible_columns);
-  const auto& selected_conflict =
-      merge_tab->conflicts[std::min(merge_tab->selected_hunk, merge_tab->conflicts.size() - 1)];
+  const std::span<const MergeTrackedConflict> conflicts = MergeVisualConflicts(*merge_tab);
+  const auto& selected_conflict = conflicts[std::min(merge_tab->selected_hunk, conflicts.size() - 1)];
   const int start_row = static_cast<int>(std::min(
       {selected_conflict.incoming_start_line, selected_conflict.start_line,
        selected_conflict.current_start_line}));

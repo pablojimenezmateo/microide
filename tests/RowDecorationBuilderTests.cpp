@@ -331,6 +331,48 @@ void TestChangedSpanFillsUseGridWhenLayoutSet() {
          "fill must carry the caller's emphasis color unchanged");
 }
 
+void TestARangeFillOverAWideGlyphCutByTheRightEdgeReachesTheEdge() {
+  oracle::EnsureDummyVideo();
+  oracle::OracleCanvas init_canvas(kCanvasWidth, kCanvasHeight);
+  render::TextRenderer text_renderer;
+  text_renderer.EnsureInitialized(init_canvas.renderer());
+  const render::Theme& theme = OracleTheme();
+
+  const std::string text = "ab\xE4\xB8\xAD" "cd";
+  const LayoutLine layout = TextLayout::BuildVisibleLine(text, 0, 3, kTabSize);
+  Expect(layout.source_columns.size() == 3 && layout.end_visual_column == 4,
+         "fixture: the wide glyph starts in the last column and ends past it, cells " +
+             std::to_string(layout.source_columns.size()));
+  const std::vector<SyntaxTokenKind> tokens;
+  const std::vector<RowFillSpan> fills = {RowFillSpan{.start_column = 0,
+                                                      .end_column = 5,
+                                                      .color = theme.selection_fill,
+                                                      .geometry = RowFillSpan::Geometry::kRange}};
+  RowDecorationInput input;
+  input.text_x = 10.0f;
+  input.y = 5.0f;
+  input.char_width = 8.0f;
+  input.line_height = 16.0f;
+  input.row_visual_start = 0;
+  input.row_visual_end = 3;
+  input.text = text;
+  input.tokens = &tokens;
+  input.plain_color = theme.text_secondary;
+  input.layout = &layout;
+  input.column_fills = fills;
+  input.text_renderer = &text_renderer;
+  input.theme = &theme;
+
+  DecoratedTextRow row;
+  editor::BuildDecoratedRow(row, input);
+  Expect(row.fills.size() == 1, "fixture: the range is one fill, got " + std::to_string(row.fills.size()));
+  if (row.fills.size() == 1) {
+    Expect(row.fills.front().rect.x == 10.0f && row.fills.front().rect.w == 3.0f * 8.0f,
+           "a range that goes on through the glyph the edge cuts is filled to the edge, width " +
+               std::to_string(row.fills.front().rect.w));
+  }
+}
+
 void TestTextStyleUnderlinesUseGridWhenLayoutSet() {
   oracle::EnsureDummyVideo();
   oracle::OracleCanvas init_canvas(kCanvasWidth, kCanvasHeight);
@@ -652,6 +694,8 @@ void RegisterRowDecorationBuilderTests(std::vector<TestCase>& tests) {
           TestAnUnderlineAcrossAnInlayHintReachesItsLastCharacter);
   AddTest(tests, "RowDecorationBuilder inlay hints shift runs and draw the glyph",
           TestInlayHintsShiftRunsAndDrawGlyph);
+  AddTest(tests, "RowDecorationBuilder/ARangeFillOverAWideGlyphCutByTheRightEdgeReachesTheEdge",
+          TestARangeFillOverAWideGlyphCutByTheRightEdgeReachesTheEdge);
   AddTest(tests, "RowDecorationBuilder text-style underlines use the grid under a layout",
           TestTextStyleUnderlinesUseGridWhenLayoutSet);
   AddTest(tests, "RowDecorationBuilder novel-token fills use the grid under a layout",

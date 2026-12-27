@@ -51,7 +51,8 @@ struct HighlightedLine {
 
 class SyntaxHighlighter {
  public:
-  static SyntaxState InitialState(const std::filesystem::path& path, LineSpan lines);
+  static SyntaxState InitialState(const std::filesystem::path& path, LineSpan lines,
+                                  bool* content_consulted = nullptr);
   static SyntaxState InitialState(const std::filesystem::path& path, std::string_view text);
   static HighlightedLine HighlightLine(std::string_view line,
                                        const std::filesystem::path& path,

@@ -1103,6 +1103,7 @@ void RunAllRuleFixtures() {
   RunActionIdReachabilityRuleFixtures();
   RunRegisteredSettingsAreReadRuleFixtures();
   RunCoordinatorOperationsAreCalledRuleFixtures();
+  RunClosedContentRuleFixtures();
   RunRenderTuTextCompositionRuleFixtures();
   RunPaintedScrollbarRuleFixtures();
   RunWheelFocusRuleFixtures();

@@ -32,6 +32,15 @@ internal class TerminalPainter(typeface: Typeface) {
     private var rowNodes: Array<RenderNode> = emptyArray()
     private val cursor = IntArray(TerminalFrame.HEADER_INTS)
     private var background = 0
+    private var notYetTyped = ""
+
+    fun show(notYetTyped: String): Boolean {
+        if (notYetTyped == this.notYetTyped) {
+            return false
+        }
+        this.notYetTyped = notYetTyped
+        return true
+    }
 
     fun setTextSize(size: Float) {
         for (paint in faces) {
@@ -173,6 +182,24 @@ internal class TerminalPainter(typeface: Typeface) {
             canvas.drawRenderNode(node)
         }
         drawCursor(canvas)
+        drawNotYetTyped(canvas, width)
+    }
+
+    private fun drawNotYetTyped(canvas: Canvas, width: Int) {
+        if (notYetTyped.isEmpty()) {
+            return
+        }
+        val paint = faces[0]
+        val wide = paint.measureText(notYetTyped)
+        val left = (cursor[TerminalFrame.CURSOR_COLUMN] * cellWidth).coerceAtMost(max(0f, width - wide))
+        val top = (cursor[TerminalFrame.CURSOR_ROW] * lineHeight).roundToInt().toFloat()
+        val thickness = max(1f, (lineHeight / 14f).roundToInt().toFloat())
+        fill.color = background
+        canvas.drawRect(left, top, left + wide, top + lineHeight, fill)
+        paint.color = cursor[TerminalFrame.CURSOR_COLOR]
+        canvas.drawText(notYetTyped, left, top + baseline, paint)
+        fill.color = cursor[TerminalFrame.CURSOR_COLOR]
+        canvas.drawRect(left, top + lineHeight - thickness, left + wide, top + lineHeight, fill)
     }
 
     private fun drawCursor(canvas: Canvas) {

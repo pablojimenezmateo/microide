@@ -115,6 +115,20 @@ def _doc_key(doc: dict[str, Any]) -> tuple[str, str]:
     within its project, since each project numbers its own Untitled-N."""
     return (str(doc.get("project") or ""), str(doc.get("path") or doc.get("title")))  # pragma: no mutate
 
+def _buffer_key(doc: dict[str, Any]) -> tuple[tuple[str, str], bool]:
+    """A buffer across a relaunch: a merge's result and its file's own buffer
+    are two texts on one path."""
+    return _doc_key(doc), doc.get("surface") == "merge"
+
+
+def _back_of(doc: dict[str, Any], docs: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """What `doc` came back as among `docs`: itself, or, for a merge's result
+    whose merge is not kept, its file's buffer."""
+    by_buffer = {_buffer_key(d): d for d in docs}
+    key, merge = _buffer_key(doc)
+    return by_buffer.get((key, merge)) or by_buffer.get((key, False))
+
+
 def _logged_history(app: Any, prefix: str, path: str, keep: int = 200) -> list[str]:
     """The app log's `prefix` lines about `path` (a ` path=<path> ` field), across
     the run's launches, newest last: what a trace flag recorded for one file."""
@@ -575,9 +589,9 @@ class DataOracle:
             died, after_trigger, saved_path = self._kill_at(point)
             for doc in after_trigger:
                 newer[_doc_key(doc)].add(str(doc.get("sha256")))
-            was = {_doc_key(doc): doc.get("sha256") for doc in before}
+            was = {_buffer_key(doc): doc.get("sha256") for doc in before}
             touched = {str(doc["path"]) for doc in after_trigger
-                       if doc.get("path") and was.get(_doc_key(doc)) != doc.get("sha256")}
+                       if doc.get("path") and was.get(_buffer_key(doc)) != doc.get("sha256")}
             if saved_path is not None:
                 touched.add(saved_path)
             killed_at = f" (killed at {point.partition('|')[0].split(':', 1)[-1]})" if died else ""
@@ -605,10 +619,10 @@ class DataOracle:
         # what the one it left had).
         saving = self._load_restored_projects(dirty)
         after = self._wait_restored(dirty) if saving is not None else restored  # pragma: no mutate
-        by_first = {_doc_key(d): d for d in restored}
-        after_lap = {_doc_key(d): d for d in after}
-        after = [by_first.get(_doc_key(d), d) for d in after] + \
-                [d for d in restored if _doc_key(d) not in {_doc_key(a) for a in after}]
+        by_first = {_buffer_key(d): d for d in restored}
+        lapped = after
+        after = [by_first.get(_buffer_key(d), d) for d in after] + \
+                [d for d in restored if _buffer_key(d) not in {_buffer_key(a) for a in after}]
         self.last_kill = {"before": before, "after": after, "staging": self.last_staging}
         # The files a dirty buffer was saved to before the kill, by the file they
         # resolve to: back clean, and its file holds what it came back with. An
@@ -638,7 +652,6 @@ class DataOracle:
             return out
         saved_before_kill: set[str] = {os.path.realpath(path) for path in logged_saves}
         if waited:
-            by_key = {_doc_key(d): d for d in after}
             for doc in dirty:
                 key = doc.get("path") or doc.get("title")
                 beside_the_buffer = _result_beside_its_files_buffer(doc, dirty)
@@ -646,7 +659,8 @@ class DataOracle:
                     # Not the file's text until it is kept: it comes back in an
                     # Untitled tab, and the file's own buffer on the file. With
                     # no unsaved buffer of the file, one of several merges'
-                    # results comes back on the file and the others Untitled.
+                    # results comes back on the file and the others Untitled. A
+                    # merge the session keeps comes back as the merge it was.
                     # Unless a save before the kill kept it: the killed process
                     # logged writing the result and its file holds it (an
                     # autosave writes both buffers, the last one stays; soak
@@ -657,14 +671,15 @@ class DataOracle:
                     shas = {doc.get("sha256"), *newer.get(_doc_key(doc), ())}
                     if not any(d.get("dirty") and d.get("sha256") in shas and
                                d.get("project") == doc.get("project") and
-                               (not d.get("path") or (not beside_the_buffer and _doc_key(d) == _doc_key(doc)))
+                               (not d.get("path") or (_doc_key(d) == _doc_key(doc) and
+                                                      (not beside_the_buffer or d.get("surface") == "merge")))
                                for d in after):
                         beside = "its file's own buffer holds other unsaved text" if beside_the_buffer else \
                             "another merge of the file holds another unsaved result"
                         out.append(("data", f"the unsaved merge result for {Path(str(key)).name} did not come back "
                                             f"after a kill -9 ({beside}){killed_at}"))
                     continue
-                back = by_key.get(_doc_key(doc))
+                back = _back_of(doc, after)
                 if back is None and doc.get("path") and doc.get("sha256") and \
                         _sha256_file(Path(doc["path"])) == doc["sha256"]:
                     # Saved before the kill -- an autosave the kill landed in or after
@@ -684,7 +699,7 @@ class DataOracle:
                                         f"(the crash-safety flush had {CRASH_SAFETY_QUIET_S:.1f}s of quiet)"
                                         f"{killed_at}"))
                 elif not back.get("dirty") and saving and doc.get("project") in saving and \
-                        _doc_key(doc) not in by_first:
+                        _back_of(doc, restored) is None:
                     continue  # back, then saved by the lap's own project switch, as configured
                 elif doc.get("path") in touched and not back.get("dirty"):
                     # A buffer the trigger changed, back clean: a save -- the
@@ -722,8 +737,8 @@ class DataOracle:
         # and a second project's clean tab on the same file "changed on disk").
         saved_files = {os.path.realpath(doc["path"]) for doc in dirty
                        if doc.get("path") and saving and doc.get("project") in saving
-                       and ((first := by_first.get(_doc_key(doc))) is None or first.get("dirty"))
-                       and (last := after_lap.get(_doc_key(doc))) is not None
+                       and ((first := _back_of(doc, restored)) is None or first.get("dirty"))
+                       and (last := _back_of(doc, lapped)) is not None
                        and not last.get("dirty")} | saved_before_kill
         for path, sha in disk_before.items():
             if os.path.realpath(path) in saved_files:
@@ -740,8 +755,7 @@ class DataOracle:
         deadline = time.monotonic() + 10 * q.SLOW_FACTOR
         after = self.documents(all_projects=True)
         while not _past(deadline):
-            keys = {_doc_key(d) for d in after}
-            if all(_doc_key(d) in keys for d in dirty):
+            if all(_back_of(d, after) is not None for d in dirty):
                 break
             time.sleep(0.2)
             after = self.documents(all_projects=True)

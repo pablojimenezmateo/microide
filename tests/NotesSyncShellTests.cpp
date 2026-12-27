@@ -1203,6 +1203,13 @@ void TestAConflictCopyIsAnnouncedAndMarked() {
            return row != nullptr && row->mark == Mark::Attention;
          },
       "the copy's row wants attention");
+  fixture.SetHub("");
+  Expect(fixture.Toast(workspace::kNotesSyncNoticeKey) != nullptr && fixture.Sync().WantsAttention(*copy()),
+         "a copy nobody opened is still announced and marked when the notes are unlinked");
+  fixture.Link();
+  fixture.Reaches(State::Synced, [&] { return "linked again: " + fixture.LineText(); });
+  Expect(fixture.Toast(workspace::kNotesSyncNoticeKey) != nullptr && fixture.Sync().WantsAttention(*copy()),
+         "and when they are linked again");
   fixture.EnterOn(kNotesSyncLineRowId);
   const std::string row = fixture.ProblemRow(NotesSyncProblem::Kind::ConflictCopy, *copy());
   Expect(fixture.Toast(workspace::kNotesSyncNoticeKey) == nullptr, "opening the sync line closes the notice");

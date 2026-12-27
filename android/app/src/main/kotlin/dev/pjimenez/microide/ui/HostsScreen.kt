@@ -4,7 +4,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import dev.pjimenez.microide.bridge.Bridge
 import dev.pjimenez.microide.bridge.Endpoint
 import dev.pjimenez.microide.bridge.Host
@@ -24,7 +23,8 @@ fun Host.route(): String = target.label() + (jump?.let { " through ${it.label()}
 
 @Composable
 fun HostsScreen(bridge: Bridge, links: HostLinks, onOpen: (String) -> Unit, onAdd: () -> Unit) {
-    val hosts = when (val loaded = remember { load { bridge.hosts() } }) {
+    val hosts = when (val loaded = loadedOffScreen { bridge.hosts() }) {
+        null -> return
         is Loaded.Failed -> {
             Page { Line(loaded.message, Tone.Error) }
             return

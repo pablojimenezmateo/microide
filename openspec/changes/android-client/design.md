@@ -284,9 +284,35 @@ list. With the setting off no link and no service exist.
   tree. A delete moves the note, and the attachments only it used, to Recently
   deleted.
 - **When.** On opening the app, after an edit settles, on pull-to-refresh, live
-  while the app is open (the hub's watch), and about hourly while closed through
-  WorkManager on any network. An attachment over 5 MB waits for Wi-Fi in the
-  background and syncs on any network while the app is open.
+  while the app is open (the hub's watch), and about hourly while closed on any
+  network. An attachment over 5 MB waits for Wi-Fi in the background and syncs
+  on any network while the app is open.
+- **While closed.** The platform's `JobScheduler` runs one periodic job (an
+  hour, any network, kept over a reboot); the app has no service of its own for
+  it, holds no wake lock and adds no library. The job is scheduled only while
+  the setting is on, a host is the notes hub and the background key exists, so
+  a phone that cannot sync is never woken; the app checks this each time it
+  leaves the screen and the job checks it again when it starts. A run links the
+  notes afresh, waits until the link is no longer syncing, and ends; with the
+  app on screen it does nothing, since the sync is live. The notes of a process
+  that is still alive are used rather than opened twice, and a run of its own
+  gives way when the app is opened.
+- **Off the screen.** A stopped app holds no link. When the activity stops (not
+  for a rotation) the open editors save, the link is kept until it is no longer
+  syncing, and then it is ended (`mi_notes_unlink`): ending a link first sends
+  what still waits, within the link's quit budget. Back on the screen the notes
+  are linked again, which is the sync on opening the app. The hourly job of a
+  process that is still alive links the same notes for its run and ends the
+  link with it. So the only link a phone holds off the screen is the one a sync
+  in progress needs.
+- **The 5 MB rule.** The sync engine takes one option, `transfer_waits(bytes)`:
+  a pull that waits is not planned and a push that waits is not read, from the
+  sizes it already holds, so the rule costs no request. The phone tells the
+  bridge two facts (`mi_notes_sync_under`: in the background or not, on Wi-Fi
+  or not) and the bridge holds the limit. Wi-Fi means the Wi-Fi transport and
+  not metered: a hotspot marked metered counts as mobile data. The size is the
+  file's, whatever its kind. What waited goes at the next sync that may carry
+  it; leaving the background or reaching Wi-Fi starts one.
 - **Reading and editing.** The tree as on the desktop (folders by name, notes
   newest first), a filter over the whole tree. A note opens rendered; task
   checkboxes can be ticked there. Edit shows the text with a small toolbar; it
@@ -706,11 +732,40 @@ use-after-free the jump's timing decides). The app runs the hop itself instead:
   pump writes to its pair with `send(MSG_NOSIGNAL)`: a pair whose other end is
   gone is a routine end, never a signal, whatever the process does with SIGPIPE.
   Stopping a pump shuts its pair down before joining it, so a pump blocked on a
-  pair nobody reads fails that write and ends; one inside `ssh_channel_write`
-  waiting for the host's window waits at most the 15 s a stalled write is given.
+  pair nobody reads fails that write and ends, and it shuts the session's socket
+  down too, so one inside `ssh_channel_write` waiting for the host's window
+  fails that write instead of waiting the 15 s a stalled write is given.
 - **One budget for the whole open** (`kOpenBudget`, 30 s): the jump's connect,
   key exchange, login and channel, then the host's, each wait only what is left
   of it. Before, each step had 15 s of its own.
+- **What the open's budget does not cover, and why those numbers.** The budget
+  ends when the stream is open; two waits come after it, each with a bound of
+  its own and each ended at once by the attempt's cancel:
+  - The hello waits 30 s (`RemoteServerClient::Handshake`). It is the same call
+    with the same bound the desktop makes, and it is the first thing a server
+    answers that the `attach` command may have just started on a slow host, so it
+    is not given the little that an open through a jump leaves of its own 30 s.
+    It is not the only bound: the link's heartbeat pings from the moment the
+    stream is up, and a host that answers nothing at all is declared dead after
+    three missed pings (2 s apart). The 30 s is what a host gets that is alive
+    but slow to say hello. An attempt therefore takes at most the open's 30 s
+    plus the hello's 30 s, and leaving the screen ends either.
+  - A stalled write waits 15 s (`kStalledWriteSeconds`, the session's timeout
+    once its pump runs). It bounds one thing: a pump inside `ssh_channel_write`
+    while the host's window stays shut, which no poll interrupts. Closing does
+    not wait for it: stopping a pump shuts its session's socket down, and the
+    write fails at once. The number therefore only decides when a host that
+    stopped reading is given up while its screen stays open, and the session
+    ends with an error the link reconnects from. It is not shorter because a
+    stalled write is also what a slow uplink looks like, and ending the session
+    on it loses the terminal's connection; it is not tied to the open's budget
+    because it starts after the open, once per write.
+- **A question on an open link** (`mi_link_terminals`, `mi_link_folders`) and a
+  **key check** (`mi_key_check`) take a `MiCancel`, as the connect does: leaving
+  the screen that asked ends them. A link question otherwise waits `kAskBudget`
+  (30 s, the client's default for a call) and, on a host that went silent, the
+  heartbeat's three missed pings; a cancelled question reports "cancelled", as a
+  cancelled open does at whatever step it was in.
 - Measured on Linux through a loopback jump: a keystroke's echo is unchanged
   (median 75–121 µs against 80–115 µs before); the pumps make no wakeups while
   idle.

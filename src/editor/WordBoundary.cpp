@@ -60,6 +60,9 @@ WordClass ClassifyWordCodepointAt(std::string_view text, std::size_t index) {
   }
   const char32_t codepoint =
       util::DecodeUtf8Codepoint(text.substr(index, ScalarLengthAt(text, index)));
+  if (util::Utf8IsSpaceSeparatorCodepoint(codepoint)) {
+    return WordClass::kWhitespace;
+  }
   return util::Utf8IsIdentifierCodepoint(codepoint) ? WordClass::kWord : WordClass::kSeparator;
 }
 

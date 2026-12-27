@@ -345,7 +345,7 @@ bool LoadDefinitionFile(const std::filesystem::path& source_path,
     }
   };
 
-  if (luaL_loadfile(state, source_path.string().c_str()) != LUA_OK) {
+  if (luaL_loadfilex(state, source_path.string().c_str(), "t") != LUA_OK) {
     if (error_message != nullptr) {
       *error_message = "failed to load syntax definition " + source_path.string() + ": " +
                        LuaErrorString(state);

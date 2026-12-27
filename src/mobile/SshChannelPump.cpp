@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <poll.h>
+#include <utility>
 #include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -92,13 +93,6 @@ int OnWake(socket_t fd, int, void*) {
 
 bool SessionEnded(ssh_session session) { return (ssh_get_status(session) & (SSH_CLOSED | SSH_CLOSED_ERROR)) != 0; }
 
-}
-
-void SetTimeout(ssh_session session, long seconds, long microseconds) {
-  ssh_options_set(session, SSH_OPTIONS_TIMEOUT, &seconds);
-  ssh_options_set(session, SSH_OPTIONS_TIMEOUT_USEC, &microseconds);
-}
-
 void RunChannelPump(ChannelPump& pump) {
   ssh_event event = ssh_event_new();
   ssh_event_add_session(event, pump.session);
@@ -123,10 +117,18 @@ void RunChannelPump(ChannelPump& pump) {
   ::shutdown(pump.local_fd, SHUT_RDWR);
 }
 
+}
+
+void SetTimeout(ssh_session session, long seconds, long microseconds) {
+  ssh_options_set(session, SSH_OPTIONS_TIMEOUT, &seconds);
+  ssh_options_set(session, SSH_OPTIONS_TIMEOUT_USEC, &microseconds);
+}
+
 bool PreparePump(ChannelPump& pump, ssh_session session, ssh_channel channel, int local_fd) {
   pump.session = session;
   pump.channel = channel;
   pump.local_fd = local_fd;
+  pump.session_fd = ssh_get_fd(session);
   pump.wake = util::UniqueFd(::eventfd(0, EFD_CLOEXEC));
   if (!pump.wake.IsValid()) {
     return false;
@@ -139,8 +141,17 @@ bool PreparePump(ChannelPump& pump, ssh_session session, ssh_channel channel, in
   pump.callbacks.channel_exit_signal_function = OnExitSignal;
   ssh_callbacks_init(&pump.callbacks);
   ssh_set_channel_callbacks(channel, &pump.callbacks);
-  SetTimeout(session, kStalledWriteSeconds, 0);
   return true;
+}
+
+void StartPump(ChannelPump& pump, std::function<void()> finished) {
+  SetTimeout(pump.session, kStalledWriteSeconds, 0);
+  pump.thread = std::thread([&pump, finished = std::move(finished)] {
+    RunChannelPump(pump);
+    if (finished) {
+      finished();
+    }
+  });
 }
 
 void StopPump(ChannelPump& pump) {
@@ -151,6 +162,9 @@ void StopPump(ChannelPump& pump) {
   }
   if (pump.local_fd >= 0) {
     ::shutdown(pump.local_fd, SHUT_RDWR);
+  }
+  if (pump.session_fd >= 0) {
+    ::shutdown(pump.session_fd, SHUT_RDWR);
   }
   if (pump.thread.joinable()) {
     pump.thread.join();

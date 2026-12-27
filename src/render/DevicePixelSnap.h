@@ -61,15 +61,20 @@ inline Span SnapOutward(int start, int length, int k) {
 }
 
 inline constexpr float kSnapEdgeNoise = 1.0f / 256.0f;
+inline constexpr float kSnapCoordinateLimit = 16777216.0f;
 
 inline SDL_Rect SnapToDevicePixels(const SDL_FRect& rect, SDL_FPoint scale) {
-  if (!(rect.w > 0.0f) || !(rect.h > 0.0f) || std::isnan(rect.x) || std::isnan(rect.y)) {
+  const float far_x = rect.x + rect.w;
+  const float far_y = rect.y + rect.h;
+  if (!(rect.w > 0.0f) || !(rect.h > 0.0f) || std::isnan(rect.x) || std::isnan(rect.y) || std::isnan(far_x) ||
+      std::isnan(far_y)) {
     return SDL_Rect{0, 0, 0, 0};
   }
-  const int left = static_cast<int>(std::floor(rect.x + kSnapEdgeNoise));
-  const int top = static_cast<int>(std::floor(rect.y + kSnapEdgeNoise));
-  const int right = std::max(left + 1, static_cast<int>(std::ceil(rect.x + rect.w - kSnapEdgeNoise)));
-  const int bottom = std::max(top + 1, static_cast<int>(std::ceil(rect.y + rect.h - kSnapEdgeNoise)));
+  const auto in_range = [](float value) { return std::clamp(value, -kSnapCoordinateLimit, kSnapCoordinateLimit); };
+  const int left = static_cast<int>(std::floor(in_range(rect.x) + kSnapEdgeNoise));
+  const int top = static_cast<int>(std::floor(in_range(rect.y) + kSnapEdgeNoise));
+  const int right = std::max(left + 1, static_cast<int>(std::ceil(in_range(far_x) - kSnapEdgeNoise)));
+  const int bottom = std::max(top + 1, static_cast<int>(std::ceil(in_range(far_y) - kSnapEdgeNoise)));
   const auto x = device_pixel_snap_detail::SnapOutward(
       left, right - left, device_pixel_snap_detail::DevicePixelAlignment(scale.x));
   const auto y = device_pixel_snap_detail::SnapOutward(

@@ -16,6 +16,12 @@ inline bool IsIdentifierByte(char c) {
 }
 
 
+enum class TextEncoding {
+  ASCII,
+  UTF8,
+  Bytes,
+};
+
 struct TextPosition {
   std::size_t line = 0;
   std::size_t column = 0;
@@ -94,6 +100,7 @@ struct AppliedLineMove {
   std::size_t last_line = 0;
   std::size_t new_last_line = 0;
   bool pushes_first_line_down = false;
+  bool empties_first_line = false;
 
   bool MovesNoLine() const { return first_line == last_line && new_last_line == last_line; }
 };
@@ -106,6 +113,7 @@ inline AppliedLineMove LineMoveOfReplacing(const SelectionRange& removed, std::s
       .new_last_line = before.start.line + inserted_breaks,
       .pushes_first_line_down =
           before.start.line == before.end.line && before.start.column == 0 && before.end.column == 0,
+      .empties_first_line = before.start.line < before.end.line && before.start.column == 0,
   };
 }
 

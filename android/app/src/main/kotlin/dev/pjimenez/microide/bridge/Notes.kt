@@ -9,6 +9,8 @@ enum class NotesState(val wire: String) {
     Stopped("stopped"),
 }
 
+data class SyncConditions(val inBackground: Boolean, val onWifi: Boolean)
+
 data class KeptTwice(val path: String, val copy: String)
 
 data class BlockedNote(val path: String, val reason: String)
@@ -106,6 +108,10 @@ class Notes internal constructor(internal val handle: Long) {
     fun news(): NotesNews = notesNewsFrom(answer(NativeBridge.notesStatus(handle)))
 
     fun sync() = NativeBridge.notesSync(handle)
+
+    fun unlink() = NativeBridge.notesUnlink(handle)
+
+    fun syncUnder(conditions: SyncConditions) = NativeBridge.notesSyncUnder(handle, conditions.inBackground, conditions.onWifi)
 
     fun keepHeldDeletes() = NativeBridge.notesKeepHeldDeletes(handle)
 

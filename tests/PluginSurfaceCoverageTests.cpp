@@ -266,10 +266,18 @@ void TestPluginSurfaceCoverageRegistersEverySurface() {
          "completion provider should dispatch");
   Expect(!host.QueryCodeActions(lang, readme, 1, 1, 1, 1, &err).empty(),
          "code-action provider should dispatch");
-  Expect(!host.QueryDefinition(lang, readme, 1, 1, &err).empty(),
-         "definition provider should dispatch");
-  Expect(!host.QueryReferences(lang, readme, 1, 1, true, &err).empty(),
-         "references provider should dispatch");
+  std::size_t definitions = 0;
+  host.QueryDefinitionAsync(std::string(lang), readme, 1, 1,
+                            [&](std::vector<PluginHost::LocationResult> found, std::string) {
+                              definitions = found.size();
+                            });
+  Expect(definitions != 0, "definition provider should dispatch");
+  std::size_t references = 0;
+  host.QueryReferencesAsync(std::string(lang), readme, 1, 1, true,
+                            [&](std::vector<PluginHost::LocationResult> found, std::string) {
+                              references = found.size();
+                            });
+  Expect(references != 0, "references provider should dispatch");
   PluginHost::SignatureHelpResult signature;
   Expect(host.QuerySignatureHelp(lang, readme, 1, 1, &signature, &err) &&
              !signature.signatures.empty(),

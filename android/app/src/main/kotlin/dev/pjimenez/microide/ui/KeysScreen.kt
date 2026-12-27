@@ -19,9 +19,7 @@ import dev.pjimenez.microide.ui.theme.PickOne
 import dev.pjimenez.microide.ui.theme.PrimaryAction
 import dev.pjimenez.microide.ui.theme.SectionTitle
 import dev.pjimenez.microide.ui.theme.Tone
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 internal sealed interface KeysPage {
     data class Failed(val message: String) : KeysPage
@@ -31,8 +29,8 @@ internal sealed interface KeysPage {
     data object Made : KeysPage
 }
 
-internal fun keysPage(saved: () -> Map<KeyKind, SavedKey?>): KeysPage =
-    when (val loaded = load(saved)) {
+internal fun keysPage(loaded: Loaded<Map<KeyKind, SavedKey?>>): KeysPage =
+    when (loaded) {
         is Loaded.Failed -> KeysPage.Failed(loaded.message)
         is Loaded.Ready -> if (loaded.value.values.any { it == null }) KeysPage.MakeKeys else KeysPage.Made
     }
@@ -42,7 +40,7 @@ fun KeysScreen(keys: KeyRing, unlock: suspend () -> Boolean) {
     var generation by remember { mutableIntStateOf(0) }
     var problem by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    val page = remember(generation) { keysPage(keys::saved) }
+    val page = keysPage(loadedOffScreen(generation) { keys.saved() } ?: return)
     val context = LocalContext.current
     val locked = remember(generation) { context.getSystemService(KeyguardManager::class.java).isDeviceSecure }
 
@@ -57,12 +55,12 @@ fun KeysScreen(keys: KeyRing, unlock: suspend () -> Boolean) {
             PrimaryAction("Make keys", enabled = locked) {
                 scope.launch {
                     problem = attempt({ it }) {
-                        for (kind in withContext(Dispatchers.IO) { keys.missing() }) {
-                            val keystore = withContext(Dispatchers.IO) { keys.prepare(kind) }
+                        for (kind in offScreen { keys.missing() }) {
+                            val keystore = offScreen { keys.prepare(kind) }
                             if (KeystoreKeys.needsUnlock(keystore) && !unlock()) {
                                 return@attempt "The terminal key is made once you unlock the phone."
                             }
-                            withContext(Dispatchers.IO) { keys.create(kind, keystore) }
+                            offScreen { keys.create(kind, keystore) }
                         }
                         ""
                     }
@@ -72,21 +70,21 @@ fun KeysScreen(keys: KeyRing, unlock: suspend () -> Boolean) {
         } else {
             Line("Both keys are made. Each host's page shows the lines to add on it.", Tone.Muted)
             SectionTitle("Terminal key unlock window")
-            val window = remember(generation) { load { keys.terminalWindowSeconds() } }
+            val window = loadedOffScreen(generation) { keys.terminalWindowSeconds() }
             if (window is Loaded.Failed) {
                 Line(window.message, Tone.Error)
             }
             PickOne(KeystoreKeys.WINDOWS_SECONDS.map { it to "${it / 60} min" }, (window as? Loaded.Ready)?.value) { seconds ->
                 scope.launch {
                     problem = attempt({ it }) {
-                        val current = withContext(Dispatchers.IO) { keys.keystoreKey(KeyKind.Terminal) }
-                        val next = withContext(Dispatchers.IO) { keys.prepare(KeyKind.Terminal, seconds) }
+                        val current = offScreen { keys.keystoreKey(KeyKind.Terminal) }
+                        val next = offScreen { keys.prepare(KeyKind.Terminal, seconds) }
                         val locked = KeystoreKeys.needsUnlock(current) || KeystoreKeys.needsUnlock(next)
                         if (locked && !unlock()) {
-                            withContext(Dispatchers.IO) { keys.forgetUnused() }
+                            offScreen { keys.forgetUnused() }
                             "The window changes once you unlock the terminal key."
                         } else {
-                            withContext(Dispatchers.IO) { keys.setTerminalWindow(current, next) }
+                            offScreen { keys.setTerminalWindow(current, next) }
                             ""
                         }
                     }

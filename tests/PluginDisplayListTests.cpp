@@ -2,6 +2,7 @@
 
 #include "render/PluginDisplayList.h"
 
+#include <cmath>
 #include <limits>
 #include <string>
 
@@ -22,6 +23,34 @@ PluginDisplayList RectList() {
   list.content_width = 10;
   list.content_height = 10;
   return list;
+}
+
+void TestCoordinatesBeyondTheDrawableRangeAreRejected() {
+  for (const float huge : {1.0e30f, -1.0e30f, 3.0e9f}) {
+    for (int field = 0; field < 4; ++field) {
+      PluginDisplayList list = RectList();
+      float* fields[] = {&list.ops[0].rect.x, &list.ops[0].rect.y, &list.ops[0].rect.w, &list.ops[0].rect.h};
+      *fields[field] = huge;
+      std::string error;
+      Expect(!ValidateDisplayList(list, &error),
+             "a rectangle field of " + std::to_string(huge) + " is no drawable coordinate (field " +
+                 std::to_string(field) + ")");
+    }
+    PluginDisplayList line = RectList();
+    line.ops[0].op = DrawOp::Line;
+    line.ops[0].rect.w = huge;
+    Expect(!ValidateDisplayList(line, nullptr), "a line may not end beyond the drawable range");
+    PluginDisplayList polyline = RectList();
+    polyline.point_arena = {SDL_FPoint{0.0f, 0.0f}, SDL_FPoint{huge, 1.0f}};
+    polyline.ops[0] = DisplayOp{.op = DrawOp::Polyline, .data_offset = 0, .data_count = 2};
+    Expect(!ValidateDisplayList(polyline, nullptr), "a polyline point may not lie beyond the drawable range");
+    PluginDisplayList wide = RectList();
+    wide.content_width = std::abs(huge);
+    Expect(!ValidateDisplayList(wide, nullptr), "content may not be wider than the drawable range");
+  }
+  PluginDisplayList edge = RectList();
+  edge.ops[0].rect = SDL_FRect{-render::kMaxDisplayCoordinate, render::kMaxDisplayCoordinate, 10.0f, 10.0f};
+  Expect(ValidateDisplayList(edge, nullptr), "a coordinate at the limit is still drawable");
 }
 
 void TestValidListPasses() {
@@ -166,6 +195,8 @@ void RegisterPluginDisplayListTests(std::vector<TestCase>& tests) {
   AddTest(tests, "PluginDisplayList/NonFiniteContentDimensionRejected",
           TestNonFiniteContentDimensionRejected);
   AddTest(tests, "PluginDisplayList/NonFiniteRectRejected", TestNonFiniteRectRejected);
+  AddTest(tests, "PluginDisplayList/CoordinatesBeyondTheDrawableRangeAreRejected",
+          TestCoordinatesBeyondTheDrawableRangeAreRejected);
   AddTest(tests, "PluginDisplayList/NonFinitePolylinePointRejected",
           TestNonFinitePolylinePointRejected);
   AddTest(tests, "PluginDisplayList/ValidListPasses", TestValidListPasses);

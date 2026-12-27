@@ -1,7 +1,9 @@
 # The phone app's bridge (openspec/changes/android-client, design D1/D2).
 #
 # microide_mobile_core is the part with no ssh in it (the hosts record, the
-# authorized_keys block). It is built and tested in every configure, through
+# authorized_keys block, and the stream link with the notes hub over it, which
+# only the phone uses: the desktop reaches a hub through a host session, so
+# these two units are not in its binary). It is built and tested in every configure, through
 # microide_kernel_tests, so its tests never depend on a configure flag.
 #
 # With MICROIDE_MOBILE_BRIDGE on (always on Android): OpenSSL and libssh from
@@ -27,6 +29,8 @@ add_library(microide_mobile_core OBJECT
   src/mobile/HostsRecord.cpp
   src/mobile/HostsStore.cpp
   src/mobile/KeyFiles.cpp
+  src/project/remote/NotesHubOverStream.cpp
+  src/project/remote/RemoteStreamLink.cpp
 )
 target_include_directories(microide_mobile_core PRIVATE src)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
@@ -131,15 +135,19 @@ add_dependencies(microide_ssh microide_libssh)
 
 set(MICROIDE_MOBILE_SOURCES
   src/mobile/BridgeSupport.cpp
+  src/mobile/CancelSignal.cpp
   src/mobile/KeyCheck.cpp
+  src/mobile/LinkAsk.cpp
   src/mobile/LinkTerminalHost.cpp
   src/mobile/MobileBridge.cpp
   src/mobile/NotesBridge.cpp
   src/mobile/NoteRewrite.cpp
   src/mobile/NoteView.cpp
+  src/mobile/ShownText.cpp
   src/mobile/PhoneNotes.cpp
   src/mobile/RecordedTerminalHost.cpp
   src/mobile/SshKeys.cpp
+  src/mobile/SocketDial.cpp
   src/mobile/SshChannelPump.cpp
   src/mobile/SshLink.cpp
   src/mobile/TerminalBridge.cpp

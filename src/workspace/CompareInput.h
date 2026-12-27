@@ -1,8 +1,11 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
+
+#include "util/OwnedText.h"
 
 namespace microide::workspace {
 
@@ -14,7 +17,7 @@ struct CompareRenderProjectInputs {
 
 
 struct CompareInput {
-  std::string content;
+  std::shared_ptr<const util::OwnedText> content;
   std::string label;
   std::filesystem::path path;
   bool editable = false;

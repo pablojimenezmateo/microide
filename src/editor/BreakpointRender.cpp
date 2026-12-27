@@ -9,21 +9,13 @@
 
 namespace microide::editor {
 
-SDL_FRect BreakpointGutterMarkerRect(float gutter_x, float y, float ,
-                                     float line_height) {
-  const float diameter = std::clamp(line_height * 0.55f, 6.0f, kGutterMarkerMaxExtent);
-  const float x = gutter_x + kGutterMarkerInset;
-  const float top = y + std::max(0.0f, (line_height - diameter) * 0.5f);
-  return SDL_FRect{x, top, diameter, diameter};
-}
-
 void DrawBreakpointGutterMarker(SDL_Renderer* renderer, const render::Theme& theme, float gutter_x,
                                 float y, float gutter_width, float line_height, bool verified,
                                 BreakpointGutterKind kind, bool enabled) {
   if (renderer == nullptr || gutter_width <= 0.0f || line_height <= 0.0f) {
     return;
   }
-  const SDL_FRect bounds = BreakpointGutterMarkerRect(gutter_x, y, gutter_width, line_height);
+  const SDL_FRect bounds = GutterMarkerRect(gutter_x, y, line_height);
   const float radius = bounds.w * 0.5f;
   const float cx = bounds.x + radius;
   const float cy = bounds.y + radius;

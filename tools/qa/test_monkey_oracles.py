@@ -248,6 +248,46 @@ class Kill9OracleTests(unittest.TestCase):
         self.assertEqual(len(found), 1, found)
         self.assertIn("the unsaved merge result for scheduler.cpp did not come back", found[0])
 
+    def _merge_tab_beside_the_files_buffer(self, back: list[tuple[str, str]]) -> list:
+        """A merge opened on its four files, which the session brings back as
+        the merge it was, beside the file's own unsaved buffer. `back`: the
+        (surface, sha) of the unsaved buffers on the file after the relaunch."""
+        def docs(texts):
+            return [{"path": "/p/b/out.txt", "dirty": True, "sha256": sha, "bytes": 2826 if sha == "file" else 2163,
+                     "project": "/p/b", "title": "out.txt", "surface": surface} for surface, sha in texts]
+        app = _RelaunchingApp()
+        app.docs[1] = docs([("editor", "file"), ("merge", "result")])
+        relaunch = app.crash_and_relaunch
+
+        def restore(*args, **kwargs):
+            relaunch(*args, **kwargs)
+            app.docs[1] = docs(back)
+        app.crash_and_relaunch = restore
+        oracle = monkey_oracles.DataOracle(app)
+        clock = _FaultClock(mock.Mock())
+        with mock.patch.object(monkey_oracles, "CRASH_SAFETY_QUIET_S", 0.0), \
+                mock.patch.object(monkey_oracles.time, "monotonic", clock.monotonic), \
+                mock.patch.object(monkey_oracles.time, "sleep", clock.sleep):
+            return [f[1] for f in oracle.kill9_and_check(random.Random(1), waited=True)]
+
+    def test_a_merge_that_comes_back_as_itself_beside_the_files_buffer_is_clean(self) -> None:
+        # Both were keyed by the one path: the merge read as the file's buffer
+        # with other content, and as a result that had not come back.
+        self.assertEqual(self._merge_tab_beside_the_files_buffer([("editor", "file"), ("merge", "result")]), [])
+        self.assertEqual(self._merge_tab_beside_the_files_buffer([("merge", "result"), ("editor", "file")]), [])
+
+    def test_either_text_lost_or_changed_beside_a_merge_that_comes_back_is_reported(self) -> None:
+        lost = self._merge_tab_beside_the_files_buffer([("merge", "result")])
+        self.assertEqual(len(lost), 1, lost)
+        self.assertIn("the unsaved buffer out.txt did not come back after a kill -9", lost[0])
+        for back in ([("editor", "file")], [("editor", "file"), ("merge", "other")]):
+            self.assertEqual(self._merge_tab_beside_the_files_buffer(back),
+                             ["the unsaved merge result for out.txt did not come back after a kill -9 (its file's own "
+                              "buffer holds other unsaved text)"], back)
+        self.assertEqual(self._merge_tab_beside_the_files_buffer([("editor", "other"), ("merge", "result")]),
+                         ["the unsaved buffer out.txt came back after a kill -9 with different content (2826 -> 2163 "
+                          "bytes)"])
+
     def _two_merge_results_for_one_file(self, back: tuple) -> list:
         """Two merges of one conflict, each with its own typed result and no
         unsaved buffer of the file. `back` is what the relaunch restores: (the

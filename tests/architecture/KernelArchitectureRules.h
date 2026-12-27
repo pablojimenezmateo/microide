@@ -26,6 +26,8 @@ RuleResult CheckNotesSyncServiceReachesSyncOnlyThroughItsLink(const std::filesys
 RuleResult CheckThePhoneCallsOnlyItsListedMethods(const std::filesystem::path& repo_root);
 RuleResult CheckWorkerRunUnitsReadNoEnvironment(const std::filesystem::path& repo_root);
 RuleResult CheckTraceFlagsAreReadAtStartup(const std::filesystem::path& repo_root);
+RuleResult CheckJniCallsThatCanThrowAreChecked(const std::filesystem::path& repo_root);
+RuleResult CheckJniHandsTextOverWithItsLength(const std::filesystem::path& repo_root);
 
 const std::vector<NamedRule>& KernelArchitectureRuleList();
 

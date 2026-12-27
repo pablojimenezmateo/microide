@@ -34,7 +34,11 @@ class HostLinks {
         val watched = links.remove(id) ?: return
         statuses.remove(id)
         watched.wake.close()
-        Thread(watched.link::close, "link-close").start()
+        discard(watched.link)
+    }
+
+    fun discard(link: HostLink) {
+        Thread(link::close, "link-close").start()
     }
 
     fun closeAll() = links.keys.toList().forEach(::close)

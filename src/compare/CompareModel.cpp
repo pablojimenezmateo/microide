@@ -634,7 +634,7 @@ bool CompareRowIsLayoutOnly(const CompareRow& row) {
 }
 
 const CompareTextBuffer& EmptyCompareText() {
-  static const CompareTextBuffer empty = std::make_shared<const std::string>();
+  static const CompareTextBuffer empty = std::make_shared<const util::OwnedText>();
   return empty;
 }
 
@@ -642,7 +642,14 @@ CompareTextBuffer MakeCompareText(std::string text) {
   if (text.empty()) {
     return EmptyCompareText();
   }
-  return std::make_shared<const std::string>(std::move(text));
+  return std::make_shared<const util::OwnedText>(std::move(text));
+}
+
+CompareTextBuffer MakeCompareText(util::LargeVector<char> bytes) {
+  if (bytes.empty()) {
+    return EmptyCompareText();
+  }
+  return std::make_shared<const util::OwnedText>(std::move(bytes));
 }
 
 DiffOps BuildLineDiffOps(std::span<const std::string_view> left_lines,
@@ -761,12 +768,12 @@ detail::CompareBuildScratch& EnsureBuildScratch(CompareModel& model) {
 
 namespace {
 
-std::size_t LineStartOffset(const std::string& text, std::string_view line) {
+std::size_t LineStartOffset(const std::string_view text, std::string_view line) {
   return static_cast<std::size_t>(line.data() - text.data());
 }
 
-std::optional<DiffLexState> RebasedLexState(const DiffLexState& state, const std::string& before,
-                                            const std::string& after, std::size_t prefix, std::size_t suffix) {
+std::optional<DiffLexState> RebasedLexState(const DiffLexState& state, const std::string_view before,
+                                            const std::string_view after, std::size_t prefix, std::size_t suffix) {
   if (state.delimiter.empty()) {
     return state;
   }
@@ -784,12 +791,39 @@ std::optional<DiffLexState> RebasedLexState(const DiffLexState& state, const std
   return std::nullopt;
 }
 
-void CarryRightCheckpointsAcrossAnEdit(detail::CompareBuildScratch& scratch, const std::string& after) {
-  const std::string& before = *scratch.right_lex.source;
+bool MayOpenOrCloseABacktickString(std::string_view text) {
+  return text.find_first_of("`\\") != std::string_view::npos;
+}
+
+std::size_t EndOfBytesNoBacktickStringLooksPast(std::string_view before, std::string_view after, std::size_t prefix,
+                                                std::size_t suffix) {
+  const bool escape_reaches_the_edit = prefix > 0 && before[prefix - 1] == '\\';
+  if (!escape_reaches_the_edit &&
+      !MayOpenOrCloseABacktickString(before.substr(prefix, before.size() - suffix - prefix)) &&
+      !MayOpenOrCloseABacktickString(after.substr(prefix, after.size() - suffix - prefix))) {
+    return prefix;
+  }
+  std::size_t settled = prefix;
+  for (std::size_t backtick = before.rfind('`', prefix == 0 ? 0 : prefix - 1);
+       backtick != std::string_view::npos && backtick < prefix;
+       backtick = backtick == 0 ? std::string_view::npos : before.rfind('`', backtick - 1)) {
+    settled = backtick;
+    if (backtick == 0 || before[backtick - 1] != '\\') {
+      break;
+    }
+  }
+  return settled;
+}
+
+void CarryRightCheckpointsAcrossAnEdit(detail::CompareBuildScratch& scratch, const std::string_view after) {
+  const std::string_view before = *scratch.right_lex.source;
   const util::LargeVector<std::string_view>& before_lines = scratch.right_lines;
   const std::size_t prefix = util::CommonPrefixBytes(before, after);
   const std::size_t suffix =
       util::CommonSuffixBytes(std::string_view(before).substr(prefix), std::string_view(after).substr(prefix));
+  const bool looks_ahead = scratch.right_lex.syntax->string_quotes.find('`') != std::string::npos;
+  const std::size_t settled =
+      looks_ahead ? EndOfBytesNoBacktickStringLooksPast(before, after, prefix, suffix) : prefix;
   std::vector<detail::LexCheckpoint> kept;
   scratch.right_tail_offsets.clear();
   for (const detail::LexCheckpoint& checkpoint : scratch.right_lex.at_strides) {
@@ -801,7 +835,7 @@ void CarryRightCheckpointsAcrossAnEdit(detail::CompareBuildScratch& scratch, con
     if (!state.has_value()) {
       continue;
     }
-    if (start <= prefix) {
+    if (start <= settled) {
       kept.push_back(detail::LexCheckpoint{.line = checkpoint.line, .state = *state});
     } else if (start > before.size() - suffix) {
       scratch.right_tail_offsets.push_back(
@@ -811,7 +845,7 @@ void CarryRightCheckpointsAcrossAnEdit(detail::CompareBuildScratch& scratch, con
   scratch.right_lex.at_strides = std::move(kept);
 }
 
-void PlaceRightTailOnLines(detail::CompareBuildScratch& scratch, const std::string& after) {
+void PlaceRightTailOnLines(detail::CompareBuildScratch& scratch, const std::string_view after) {
   const util::LargeVector<std::string_view>& lines = scratch.right_lines;
   scratch.right_tail.clear();
   for (const detail::OffsetLexCheckpoint& carried : scratch.right_tail_offsets) {
@@ -849,16 +883,16 @@ static CompareBuildProfile BuildCompareModelProfiledInto(CompareModel& model,
   } else {
     model.right_source = EmptyCompareText();
   }
-  const std::string& left = *model.left_source;
-  const std::string& right = *model.right_source;
+  const std::string_view left = *model.left_source;
+  const std::string_view right = *model.right_source;
 
   model.left_final_newline_missing = !left.empty() && left.back() != '\n';
   model.right_final_newline_missing = !right.empty() && right.back() != '\n';
   model.left_absent = options.left_exists.has_value() ? !*options.left_exists : left.empty();
   model.right_absent = options.right_exists.has_value() ? !*options.right_exists : right.empty();
-  const auto uses_crlf = [](const std::string& buffer) {
+  const auto uses_crlf = [](const std::string_view buffer) {
     const std::size_t newline = buffer.find('\n');
-    return newline != std::string::npos && newline > 0 && buffer[newline - 1] == '\r';
+    return newline != std::string_view::npos && newline > 0 && buffer[newline - 1] == '\r';
   };
   model.left_uses_crlf = uses_crlf(left);
   model.right_uses_crlf = uses_crlf(right);

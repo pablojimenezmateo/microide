@@ -6,10 +6,19 @@ enum class LinePrefix(val mark: String) { Heading("# "), Bullet("- "), Task("- [
 
 private val linePrefix = Regex("""^(#{1,6} |[-*+] \[[ xX]] |[-*+] )""")
 
+private fun isWrappedIn(text: String, start: Int, end: Int, mark: String): Boolean {
+    val from = start - mark.length
+    if (from < 0 || !text.startsWith(mark, from) || !text.startsWith(mark, end)) {
+        return false
+    }
+    val one = mark.toSet().singleOrNull() ?: return true
+    val around = minOf(text.substring(0, start).takeLastWhile { it == one }.length, text.substring(end).takeWhile { it == one }.length)
+    return (around / mark.length) % 2 == 1
+}
+
 fun wrapSelection(text: String, start: Int, end: Int, mark: String): Shaped {
     val from = start - mark.length
-    val isWrapped = from >= 0 && text.startsWith(mark, from) && text.startsWith(mark, end)
-    return if (isWrapped) {
+    return if (isWrappedIn(text, start, end, mark)) {
         Shaped(text.removeRange(end, end + mark.length).removeRange(from, start), from, end - mark.length)
     } else {
         Shaped(text.substring(0, start) + mark + text.substring(start, end) + mark + text.substring(end), start + mark.length, end + mark.length)

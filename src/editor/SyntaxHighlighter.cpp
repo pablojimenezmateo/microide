@@ -5,9 +5,10 @@
 
 namespace microide::editor {
 
-SyntaxState SyntaxHighlighter::InitialState(const std::filesystem::path& path, LineSpan lines) {
+SyntaxState SyntaxHighlighter::InitialState(const std::filesystem::path& path, LineSpan lines,
+                                            bool* content_consulted) {
   util::PerformanceTrace::Scope perf_scope("SyntaxHighlighter::InitialState");
-  return runtime_syntax::DetectState(path, lines);
+  return runtime_syntax::DetectState(path, lines, content_consulted);
 }
 
 SyntaxState SyntaxHighlighter::InitialState(const std::filesystem::path& path,

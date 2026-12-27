@@ -709,6 +709,11 @@ std::size_t Utf8IdentifierRunEnd(std::string_view text, std::size_t start) {
   return end;
 }
 
+bool Utf8IsSpaceSeparatorCodepoint(char32_t cp) {
+  return cp == 0xA0 || cp == 0x1680 || (cp >= 0x2000 && cp <= 0x200A) || cp == 0x202F || cp == 0x205F ||
+         cp == 0x3000;
+}
+
 bool Utf8IsIdentifierCodepoint(char32_t cp) {
   if (cp < 0x80) {
     return (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z') ||

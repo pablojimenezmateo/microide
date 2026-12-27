@@ -1,5 +1,6 @@
 #include "workspace/persistence/PersistenceService.h"
 
+#include <algorithm>
 #include <iterator>
 #include <memory>
 
@@ -19,6 +20,7 @@
 #include "util/Log.h"
 #include "util/PerformanceTrace.h"
 #include "util/TextFileIO.h"
+#include "workspace/persistence/EarlierCopyEdits.h"
 
 namespace microide::workspace {
 namespace {
@@ -52,6 +54,7 @@ struct LoadedRecord {
   std::vector<RecordLoadNews> news;
   bool may_be_replaced = true;
   bool read_whole = false;
+  bool from_earlier_copy = false;
 };
 
 template <typename PersistedState, typename DecodeBinary>
@@ -82,6 +85,7 @@ LoadedRecord<PersistedState> LoadStructuredRecord(const std::filesystem::path& p
         write_queue.NoteOnDiskBody(path, record->body);
         loaded.read_whole = true;
       }
+      loaded.from_earlier_copy = copy != primary;
       loaded.state = std::move(state);
       break;
     }
@@ -143,7 +147,8 @@ bool PersistenceService::Adopt(const std::filesystem::path& path, Loaded loaded,
   }
   const bool told_before = !loaded.may_be_replaced && !unread_records_.insert(GuardKey(path)).second;
   for (RecordLoadNews& news : loaded.news) {
-    if (!told_before || news.kind == RecordLoadNews::Kind::SetAside) {
+    if (news.kind == RecordLoadNews::Kind::OlderEditsLeftOut ? !ToldOfEditsLeftOut(news.name)
+                                                             : !told_before || news.kind == RecordLoadNews::Kind::SetAside) {
       untold_load_news_.push_back(std::move(news));
     }
   }
@@ -152,6 +157,13 @@ bool PersistenceService::Adopt(const std::filesystem::path& path, Loaded loaded,
   }
   *state = std::move(*loaded.state);
   return true;
+}
+
+bool PersistenceService::ToldOfEditsLeftOut(std::string_view name) const {
+  const auto names_it = [name](const RecordLoadNews& news) {
+    return news.kind == RecordLoadNews::Kind::OlderEditsLeftOut && news.name == name;
+  };
+  return std::ranges::any_of(untold_load_news_, names_it) || std::ranges::any_of(told_load_news_, names_it);
 }
 
 bool PersistenceService::QueueWrite(const std::filesystem::path& path, std::vector<std::byte> body,
@@ -226,14 +238,24 @@ bool PersistenceService::SaveProjectConfig(const std::filesystem::path& target_p
 }
 
 bool PersistenceService::LoadProjectSession(const std::filesystem::path& target_path,
-                                            PersistedProjectSessionState* state) const {
+                                            PersistedProjectSessionState* state,
+                                            const std::filesystem::path& project_root) const {
   if (target_path.empty() || state == nullptr) {
     return false;
   }
   RemoveLegacyPersistenceArtifactsFor(target_path);
-  return Adopt(target_path,
-               LoadStructuredRecord<PersistedProjectSessionState>(target_path, kProjectSessionText, DecodeProjectSessionRecord, write_queue_),
-               state);
+  auto loaded = LoadStructuredRecord<PersistedProjectSessionState>(target_path, kProjectSessionText,
+                                                                   DecodeProjectSessionRecord, write_queue_);
+  if (loaded.state.has_value() && loaded.from_earlier_copy) {
+    for (std::string& name : LeaveOutEditsOlderThanTheirFiles(*loaded.state, project_root)) {
+      loaded.news.push_back(RecordLoadNews{.kind = RecordLoadNews::Kind::OlderEditsLeftOut,
+                                           .name = std::move(name),
+                                           .file = {},
+                                           .reason = {},
+                                           .earlier_copy_used = true});
+    }
+  }
+  return Adopt(target_path, std::move(loaded), state);
 }
 
 bool PersistenceService::SaveProjectSession(const std::filesystem::path& target_path,

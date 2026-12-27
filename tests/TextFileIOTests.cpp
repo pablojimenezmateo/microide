@@ -258,9 +258,36 @@ void TestReadFileLineWindowRejectsBinary() {
   Expect(window.empty(), "a binary prefix must yield an empty window, not garbage");
 }
 
+void TestThePooledReadClassifiesAFileAsTheStringReadDoes() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path text = temp_dir.path() / "text.txt";
+  WriteFile(text, std::string(300 * 1024, 'x') + "\r\nend\n");
+  const std::filesystem::path empty = temp_dir.path() / "empty.txt";
+  WriteFile(empty, "");
+  const std::filesystem::path binary = temp_dir.path() / "late.bin";
+  WriteFile(binary, std::string("abcdef\0", 7));
+  const std::filesystem::path huge = temp_dir.path() / "huge.txt";
+  WriteFile(huge, "seed");
+  std::error_code ec;
+  std::filesystem::resize_file(huge, kMaxTextFileBytes + 1, ec);
+  Expect(!ec, "sparse resize should succeed");
+  for (const std::filesystem::path& path : {text, empty, binary, huge, temp_dir.path() / "absent.txt"}) {
+    const auto as_string = ReadTextFileClassified(path);
+    const auto pooled = microide::util::ReadTextFilePooled(path);
+    Expect(pooled.status == as_string.status, "the pooled read gives the same status: " + path.filename().string());
+    Expect(std::string_view(pooled.content.data(), pooled.content.size()) == as_string.content,
+           "and the same bytes: " + path.filename().string());
+  }
+  Expect(ReadTextFileClassified(text).ok() && ReadTextFileClassified(binary).status == TextFileReadStatus::Binary &&
+             ReadTextFileClassified(huge).is_error() && ReadTextFileClassified(empty).ok(),
+         "fixture: the files cover text, empty, binary and too large");
+}
+
 }
 
 void RegisterTextFileIOTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "TextFileIO/ThePooledReadClassifiesAFileAsTheStringReadDoes",
+          TestThePooledReadClassifiesAFileAsTheStringReadDoes);
   AddTest(tests, "TextFileIO/ReadTextFileRoundTrip", TestReadTextFileRoundTrip);
   AddTest(tests, "TextFileIO/ReadTextFileAcceptsBinaryBytes", TestReadTextFileAcceptsBinaryBytes);
   AddTest(tests, "TextFileIO/ReadTextFileRejectsOversize", TestReadTextFileRejectsOversize);

@@ -37,7 +37,6 @@ struct SidebarViewRequest {
 std::span<const SidebarViewSpec> BuiltinSidebarViewSpecs();
 const SidebarViewSpec* FindBuiltinSidebarView(std::string_view id);
 const SidebarViewSpec* FindBuiltinSidebarView(SidebarMode mode);
-std::vector<SidebarViewInfo> SidebarViews(const plugin::PluginHost& plugin_host);
 std::optional<SidebarViewInfo> FindSidebarView(std::string_view id,
                                                const plugin::PluginHost& plugin_host);
 

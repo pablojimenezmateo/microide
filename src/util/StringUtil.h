@@ -294,6 +294,7 @@ class LiteralNeedle {
 };
 
 bool Utf8IsIdentifierCodepoint(char32_t cp);
+bool Utf8IsSpaceSeparatorCodepoint(char32_t cp);
 std::size_t Utf8CodepointStartAt(std::string_view text, std::size_t index);
 bool Utf8IdentifierCodepointAt(std::string_view text, std::size_t start, std::size_t* length);
 std::size_t Utf8IdentifierRunStart(std::string_view text, std::size_t end);

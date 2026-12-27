@@ -153,6 +153,10 @@ Quitting microide and closing a remote project's tab SHALL leave every running h
 - **WHEN** a terminal tab was closed and the user disconnects, closes the project or quits before the link has carried its `term/close`
 - **THEN** the client sends what it had queued before it drops the link, and gives up once the link carried nothing for 500 ms or after 5 s in all; a quit gives up no later than its own 2 s budget, the one the mirror saves share, so a quit never waits longer for a slow link than for a slow disk
 
+#### Scenario: The ssh command still holds the close when the link is dropped
+- **WHEN** the client has handed everything it had queued to its ssh command and drops the link, and the command has not delivered it to the host yet
+- **THEN** the client waits for the command to end under the same deadline the send had (5 s in all from the start of the end, at a quit the quit's own deadline), and only then ends the command; a client whose send gave up, or whose link was already down, ends its command at once
+
 #### Scenario: The close never arrived
 - **WHEN** the link carried nothing until the client gave up
 - **THEN** the terminal stays on the host with no client, and the next connect of its project reopens it in a tab and says so in the connect's row ("1 terminal left running with no tab, reopened")

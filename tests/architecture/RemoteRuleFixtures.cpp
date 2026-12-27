@@ -316,6 +316,78 @@ void RunTraceFlagRuleFixtures() {
          "a flags header that reads no flag must report a missing target");
 }
 
+void RunJniCallsRuleFixtures() {
+  TemporaryDirectory dir;
+  const std::filesystem::path& root = dir.path();
+  const auto bridge = root / "src/mobile/JniBridge.cpp";
+  Expect(!CheckJniCallsThatCanThrowAreChecked(root).missing_targets.empty(),
+         "a tree without the JNI bridge must report a missing target");
+  WriteFile(bridge,
+            "jobject NewCipher(JNIEnv* env) {\n"
+            "  jclass cipher_class = Checked(env, env->FindClass(\"javax/crypto/Cipher\"));\n"
+            "  jmethodID init = cipher_class != nullptr\n"
+            "                       ? Checked(env, env->GetMethodID(cipher_class, \"init\", \"()V\"))\n"
+            "                       : nullptr;\n"
+            "  env->CallVoidMethod(cipher_class, init);\n"
+            "  if (Failed(env)) {\n"
+            "    return nullptr;\n"
+            "  }\n"
+            "  return env->NewStringUTF(\"done\");\n"
+            "}\n");
+  Expect(CheckJniCallsThatCanThrowAreChecked(root).violations.empty() &&
+             CheckJniCallsThatCanThrowAreChecked(root).missing_targets.empty(),
+         "calls that are checked, tested in the next statement or returned to Java must pass");
+
+  WriteFile(bridge,
+            "jobject NewCipher(JNIEnv* env) {\n"
+            "  jclass cipher_class = env->FindClass(\"javax/crypto/Cipher\");\n"
+            "  jmethodID init = env->GetMethodID(cipher_class, \"init\", \"()V\");\n"
+            "  env->CallVoidMethod(cipher_class, init);\n"
+            "  jbyteArray plain = env->NewByteArray(4);\n"
+            "  return Checked(env, env->CallObjectMethod(cipher_class, init, plain));\n"
+            "}\n");
+  Expect(CheckJniCallsThatCanThrowAreChecked(root).violations.size() == 4,
+         "an unchecked FindClass, GetMethodID, CallVoidMethod and NewByteArray must each be flagged");
+
+  WriteFile(root / "src/mobile/JniTerminal.cpp", "jlong Open(JNIEnv* env) { jclass c = env->FindClass(\"a/B\"); return 0; }\n");
+  Expect(CheckJniCallsThatCanThrowAreChecked(root).violations.size() == 5,
+         "every Jni source of the bridge is read, not only the first");
+
+  WriteFile(root / "src/mobile/JniTerminal.cpp", "jlong Open(JNIEnv*) { return 0; }\n");
+  WriteFile(bridge, "jint Size(JNIEnv* env, jbyteArray bytes) { return env->GetArrayLength(bytes); }\n");
+  Expect(!CheckJniCallsThatCanThrowAreChecked(root).missing_targets.empty(),
+         "a bridge with no call that can throw must report that the rule checks nothing");
+}
+
+void RunJniTextRuleFixtures() {
+  TemporaryDirectory dir;
+  const std::filesystem::path& root = dir.path();
+  const auto header = root / "src/mobile/MobileBridge.h";
+  const auto bridge = root / "src/mobile/JniBridge.cpp";
+  Expect(!CheckJniHandsTextOverWithItsLength(root).missing_targets.empty(),
+         "a tree without the bridge's header must report a missing target");
+  const std::string text_type =
+      "typedef struct MiText {\n  const char* bytes;\n  size_t size;\n"
+      "  MiText(const char* text) : bytes(text), size(0) {}\n} MiText;\n";
+  WriteFile(header, text_type + "char* mi_notes_create(MiNotes* notes, MiText folder, MiText name);\n");
+  WriteFile(bridge, "jstring Create(JNIEnv* env, jstring name) { return Answer(env, mi_notes_create(Utf8(env, name))); }\n");
+  Expect(CheckJniHandsTextOverWithItsLength(root).violations.empty() &&
+             CheckJniHandsTextOverWithItsLength(root).missing_targets.empty(),
+         "an API of MiText called with whole strings must pass");
+
+  WriteFile(header, text_type + "char* mi_notes_create(MiNotes* notes, const char* folder, MiText name);\n");
+  Expect(CheckJniHandsTextOverWithItsLength(root).violations.size() == 1, "a C string parameter must be flagged");
+
+  WriteFile(header, text_type);
+  WriteFile(bridge, "jstring Create(JNIEnv* env, jstring name) { return Answer(env, mi_notes_create(Utf8(env, name).c_str())); }\n");
+  Expect(CheckJniHandsTextOverWithItsLength(root).violations.size() == 1, "a c_str() in the JNI layer must be flagged");
+
+  WriteFile(bridge, "jstring Create(JNIEnv* env, jstring name) { return nullptr; }\n");
+  WriteFile(header, "char* mi_hosts_list(void);\n");
+  Expect(!CheckJniHandsTextOverWithItsLength(root).missing_targets.empty(),
+         "a header without MiText must report that the rule guards nothing");
+}
+
 void RunRemoteRuleFixtures() {
   RunTraceFlagRuleFixtures();
   RunWorkerRunUnitsRuleFixtures();
@@ -323,5 +395,7 @@ void RunRemoteRuleFixtures() {
   RunRemoteProjectLoadRuleFixtures();
   RunNotesSyncRuleFixtures();
   RunPhoneMethodListRuleFixtures();
+  RunJniCallsRuleFixtures();
+  RunJniTextRuleFixtures();
 }
 }

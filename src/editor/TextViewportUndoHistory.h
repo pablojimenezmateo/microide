@@ -39,6 +39,7 @@ class TextViewportUndoHistory {
     std::vector<SecondaryCaret> secondary_carets;
     bool placeholder = false;
     bool dirty = false;
+    TextEncoding encoding = TextEncoding::ASCII;
   };
 
   struct DisjointPart {

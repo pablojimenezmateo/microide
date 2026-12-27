@@ -174,25 +174,6 @@ TerminalSelectionEnds ExtendTerminalSelection(TerminalSelectionUnit unit,
   return TerminalSelectionEnds{.anchor = origin.start, .head = before(origin.end, target.end) ? target.end : origin.end};
 }
 
-bool TerminalSelectionContainsCell(const TerminalSelectionBounds& selection,
-                                   std::size_t row,
-                                   std::size_t column) {
-  if (row < selection.start.row || row > selection.end.row) {
-    return false;
-  }
-  if (selection.start.row == selection.end.row) {
-    return row == selection.start.row && column >= selection.start.column &&
-           column < selection.end.column;
-  }
-  if (row == selection.start.row) {
-    return column >= selection.start.column;
-  }
-  if (row == selection.end.row) {
-    return column < selection.end.column;
-  }
-  return true;
-}
-
 std::string TrimTrailingTerminalBlanks(std::string text) {
   while (!text.empty() && (text.back() == '\0' || text.back() == ' ')) {
     text.pop_back();

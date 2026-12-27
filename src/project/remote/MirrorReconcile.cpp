@@ -42,12 +42,12 @@ void ReconcileListedFile(const ReconcileInputs& inputs, const std::string& path,
     }
     entry.base.reset();
     entry.local_known = false;
-    if (entry.remote.size <= inputs.max_file_bytes) {
+    if (entry.remote.size <= inputs.max_file_bytes && !inputs.pull_waits(entry.remote.size)) {
       plan.pulls.push_back(MirrorPullSchedule::Item{
           .path = path, .size = entry.remote.size, .base = {}, .want = entry.remote.hash});
     }
   } else if (local == LocalState::MatchesBase) {
-    if (host_moved) {
+    if (host_moved && !inputs.pull_waits(entry.remote.size)) {
       plan.pulls.push_back(MirrorPullSchedule::Item{
           .path = path, .size = entry.remote.size, .base = entry.base, .want = entry.remote.hash});
     }

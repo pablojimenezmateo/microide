@@ -25,11 +25,11 @@ TD-459, 474, 475 and 479 (resolved) moved on 2026-12-22 to
 TD-481 (resolved) moved on 2026-12-27 to
 `guidelines/tech-debt/archive/2026-12-27-resolved-debt-ledger.md`.
 
-### TD-2026-12-11-464 — 103 spacings written as a bare number in an expression are off the token grid.
+### TD-2026-12-11-464 — 102 spacings written as a bare number in an expression are off the token grid.
 
 `CheckInlineSpacingRatchetsDown` counts an `8`, `12`, `14`, `16` or `18` float
 literal used as the operand of `+`, `-` or `*` in `src/workspace` and holds the
-count at its cap, 103 (`kMaxInlineOffGridSpacings`); the rule's violation list names
+count at its cap, 102 (`kMaxInlineOffGridSpacings`); the rule's violation list names
 every site. The ones that were an on-grid inset counted twice are gone and changed
 no pixel: a text field's text width (`TextFieldTextWidth`, nine fields), and the
 status-bar hover, the editor's inline-control hover and the compare row rect
@@ -84,6 +84,21 @@ together with the budget and a socket registered with the cancel, and
 `android_res_cancel` drops the query. Its cost is a second, Android-only resolver
 path that the desktop tests cannot reach.
 
+Looked at again on 2026-12-27, and not fixed, because every cancellable lookup
+resolves fewer names than `getaddrinfo` does. `android_res_nquery` and the Java
+`DnsResolver.query` (API 29, with a `CancellationSignal`) are the same path in the
+platform: one raw query through `resolv_res_nsend`. In the DnsResolver module's
+sources that path sets no mDNS flag, walks no search domains and reads no hosts
+table; all three live in `getaddrinfo.cpp` only (`setMdnsFlag` and `res_searchN`
+in `dns_getaddrinfo`, `files_getaddrinfo`). So a host saved as `desk.local`, or by
+a short name that the network's search domain completes, would stop resolving.
+`android_getaddrinfofornetwork` keeps the semantics and blocks like `getaddrinfo`.
+What keeps every name is the blocking platform lookup on a thread that the attempt
+does not wait for (on the Kotlin side `InetAddress.getAllByName`, the addresses
+handed to the bridge), which is the parked thread that was rejected. The choice is
+the user's: fewer names with a real cancel, or every name with a pool thread held
+until the platform gives up (10 s measured).
+
 ### TD-2026-12-27-485 — what the soak still does not reach on purpose.
 
 Left from the 2026-12-27 coverage round (`tools/qa/README.md` names what was added):
@@ -103,57 +118,6 @@ Left from the 2026-12-27 coverage round (`tools/qa/README.md` names what was add
   per-client state (`NotesHubRecord`, the tombstone and conflict-copy paths of `NotesSyncPolicy`
   that need two tables) is reached only by `remote.py`'s NC group in the qa-remote lane. Needed: a
   second headless app (`--control`) with its own notes folder linked to the same hub.
-
-### TD-2026-12-27-484 — product functions that only tests call.
-
-The soak's function coverage (2026-12-27, `tools/soak/codecov.py`) lists these as never
-called, and no code under `src/` calls them: each is reached only through a test or the
-test access. The first three are how eleven tests each find a rect the product computes
-another way, so those tests check geometry the app does not use.
-
-| function | lines | tests that use it |
-| --- | --- | --- |
-| `WorkspaceShell::CurrentEditorLineRangeRect` (`shell/WorkspaceShellRedraw.cpp`) | 53 | 11 uses through `ActiveEditorLineRangeRect` |
-| `WorkspaceShell::CurrentMergeConflictRect` (`shell/WorkspaceShellMerge.cpp`) | 50 | 2, one test of `WorkspaceShellSessionTests.cpp` |
-| `TabStripService::ComputeVisibleTerminalTabs` (`services/TabStripService.cpp`) | 39 | 11 uses through `TerminalTabRect` / `ActiveTerminalTabRect`, with a header height of its own (28) |
-| `PluginHost::QueryDefinition`, `QueryReferences`, the synchronous ones (`plugin/PluginHostPublicApi.inc`) | 40 | 5; the app asks through the `Async` pair |
-| `SidebarViews` (`registries/WorkspaceSidebarRegistry.cpp`) | 21 | 2; the app lists through `OrderedSidebarViews` / `RailSidebarViews` |
-| `TerminalSelectionContainsCell` (`terminal/TerminalSelection.cpp`) | 16 | 7 |
-| `DocumentSnapshot::FromLines` (`editor/DocumentSnapshot.cpp`) | 15 | 3, as a fixture builder |
-
-To fix it, move each test to what the product reads (the prepared frame's rects, the
-strip's own cache, the asynchronous query) and delete the function; `FromLines` moves to
-the tests' support. `util::Sha256FileHex` and `DiagnosticsStore::SnapshotForOwner`, which
-had only a test of themselves, were deleted on 2026-12-27.
-
-### TD-2026-12-27-486 — the text of a big document stays in the main heap after its tab closes.
-
-A document's tables are `util::LargeVector`s and go back to the system when content
-closes (`guidelines/performance.md` § Memory The Allocator Keeps). Its text is not: a
-`std::string` of 2 to 32 MB is a chunk of the main arena once glibc's mmap threshold has
-risen, and a freed one below the top of the heap stays resident. A round of diffs of 50,
-16, 8, 4 and 2 MB files, closed, leaves 273 to 311 MB resident where the process started
-at 168 MB (704 to 723 MB before the pool; 176 to 203 MB with the `malloc_trim` the pool
-replaced, which could hold the shell thread past a frame). 350 MB of such strings are
-allocated per round, by site: `TextViewport::SerializeDocumentText` from
-`DiffTabCoordinator::StartCompareModelBuild` (220 MB: the whole right side again for
-every rebuild after an edit), `util::ReadClassified`, `ReadFileCompareInput`, and
-`CanonicalizeLineEndingsToLf` in `TextViewport::LoadContent`.
-
-To fix it, give content text one owning type whose buffer comes from
-`util::LargeBlockPool` (a `basic_string` with `LargeBlockAllocator`), from the file read
-through `compare::CompareTextBuffer` and the serialized document, with no copy at a
-boundary; a rebuild that serializes only what changed would remove most of the volume.
-
-### TD-2026-12-27-487 — closing a huge diff frees its buffers on the shell thread.
-
-The tab's content is destroyed inside the close: the buffers over 32 MB are unmapped by
-the `free` that the shell thread makes. On a 50 MB diff the longest such call is 7.4 ms
-(median of 20 closes, 10.7 ms worst, on a loaded machine) and the calls over 0.2 ms sum
-to 15 ms (26 ms worst); it was 46 ms before the tables moved to the pool.
-
-To fix it, move the closed tab's content out of the tab and destroy it on the media
-executor, before the pool's release that the close already posts there.
 
 ## Guardrails — rejected experiments, do not retry
 

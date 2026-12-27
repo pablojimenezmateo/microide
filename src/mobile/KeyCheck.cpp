@@ -4,6 +4,7 @@
 #include <memory>
 #include <variant>
 
+#include "mobile/CancelSignal.h"
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteServerCommand.h"
 
@@ -63,6 +64,31 @@ std::string_view WrongScopeMessage(project::remote::LinkScope expected) {
                "here.";
 }
 
+KeyCheckResult Reached(const Host& host, const SecretBytes& private_key, project::remote::LinkScope expected,
+                       std::string_view release, const std::shared_ptr<project::remote::StreamCancel>& cancel) {
+  auto opened = OpenExecStream(host, private_key, project::remote::ServerChainCommand("attach"), kOpenBudget, cancel);
+  if (SshFailure* failure = std::get_if<SshFailure>(&opened)) {
+    return FromFailure(std::move(*failure));
+  }
+  std::unique_ptr<SshStream> stream = std::move(std::get<std::unique_ptr<SshStream>>(opened));
+  project::remote::StreamAttach attach = project::remote::AttachOverStream(
+      *stream, project::remote::MobileHello(std::string(release)));
+  KeyCheckResult result{.outcome = FromAttach(attach.outcome), .message = std::move(attach.message)};
+  if (attach.client == nullptr) {
+    result.exit = std::move(attach.exit);
+    return result;
+  }
+  result.protocol = attach.client->hello().protocol;
+  result.release = attach.client->hello().release;
+  if (ScopeOf(attach.client->hello()) != expected) {
+    result.outcome = KeyCheckOutcome::WrongScope;
+    result.message = WrongScopeMessage(expected);
+  }
+  attach.client.reset();
+  result.exit = stream->WaitForExit(kExitWait);
+  return result;
+}
+
 }
 
 std::string_view KeyCheckOutcomeName(KeyCheckOutcome outcome) {
@@ -88,28 +114,11 @@ std::string_view KeyCheckOutcomeName(KeyCheckOutcome outcome) {
 }
 
 KeyCheckResult CheckKey(const Host& host, const SecretBytes& private_key, project::remote::LinkScope expected,
-                        std::string_view release) {
-  auto opened = OpenExecStream(host, private_key, project::remote::ServerChainCommand("attach"), kOpenBudget,
-                               std::make_shared<project::remote::StreamCancel>());
-  if (SshFailure* failure = std::get_if<SshFailure>(&opened)) {
-    return FromFailure(std::move(*failure));
+                        std::string_view release, const std::shared_ptr<project::remote::StreamCancel>& cancel) {
+  KeyCheckResult result = Reached(host, private_key, expected, release, cancel);
+  if (cancel->cancelled()) {
+    return KeyCheckResult{.outcome = KeyCheckOutcome::Failed, .message = std::string(kCancelled)};
   }
-  std::unique_ptr<SshStream> stream = std::move(std::get<std::unique_ptr<SshStream>>(opened));
-  project::remote::StreamAttach attach = project::remote::AttachOverStream(
-      *stream, project::remote::MobileHello(std::string(release)));
-  KeyCheckResult result{.outcome = FromAttach(attach.outcome), .message = std::move(attach.message)};
-  if (attach.client == nullptr) {
-    result.exit = std::move(attach.exit);
-    return result;
-  }
-  result.protocol = attach.client->hello().protocol;
-  result.release = attach.client->hello().release;
-  if (ScopeOf(attach.client->hello()) != expected) {
-    result.outcome = KeyCheckOutcome::WrongScope;
-    result.message = WrongScopeMessage(expected);
-  }
-  attach.client.reset();
-  result.exit = stream->WaitForExit(kExitWait);
   return result;
 }
 

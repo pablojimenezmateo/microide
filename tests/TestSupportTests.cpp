@@ -119,7 +119,15 @@ void TestTimingWindowSeesAStarvedStretch() {
 
 }
 
+void TestASkipIsKeptWithItsReasonUntilItIsTaken() {
+  SkipHere("no second filesystem");
+  SkipHere("no display");
+  Expect(TakeSkips() == std::vector<std::string>{"no second filesystem", "no display"}, "the runner reads each reason once");
+  Expect(TakeSkips().empty(), "and a test that skipped nothing reports none");
+}
+
 void RegisterTestSupportTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "TestSupport/ASkipIsKeptWithItsReasonUntilItIsTaken", TestASkipIsKeptWithItsReasonUntilItIsTaken);
   AddTest(tests, "TestSupport/WaitUntilReturnsPromptlyWhenPredicateFlips",
           TestWaitUntilReturnsPromptlyWhenPredicateFlips);
   AddTest(tests, "TestSupport/WaitUntilReturnsFalseOnTimeout",

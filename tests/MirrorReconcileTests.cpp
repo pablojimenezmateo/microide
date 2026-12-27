@@ -5,6 +5,7 @@
 #include "project/remote/MirrorStore.h"
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <set>
@@ -28,6 +29,7 @@ struct Mirror {
   std::set<std::string> underway;
   std::set<std::string> waiting_saves;
   bool synced_once = true;
+  bool transfers_wait = false;
   MirrorPlan plan;
 
   Mirror() {
@@ -40,7 +42,8 @@ struct Mirror {
             .max_file_bytes = 1024,
             .synced_once = synced_once,
             .change_underway = [this](const std::string& path) { return underway.contains(path); },
-            .save_waits = [this](const std::string& path) { return waiting_saves.contains(path); }};
+            .save_waits = [this](const std::string& path) { return waiting_saves.contains(path); },
+            .pull_waits = [this](std::uint64_t) { return transfers_wait; }};
   }
 
   MirrorStore::Entry Agreed(const std::string& path, const std::string& text) {
@@ -69,6 +72,20 @@ struct Mirror {
 };
 
 bool Put(const Reconciled& reconciled) { return reconciled.write == Reconciled::Write::Put; }
+
+void TestAListedRowWhoseTransferMustWaitPlansNoPull() {
+  Mirror mirror;
+  mirror.transfers_wait = true;
+  const Reconciled fresh = mirror.Listed("new.txt", "host\n", nullptr);
+  Expect(Put(fresh) && fresh.entry.has_remote && mirror.plan.pulls.empty(),
+         "a file only the host holds is listed, and not pulled while its transfer must wait");
+  const MirrorStore::Entry agreed = mirror.Agreed("a.txt", "one\n");
+  const Reconciled moved = mirror.Listed("a.txt", "two\n", &agreed);
+  Expect(Put(moved) && !moved.entry.conflict && mirror.plan.pulls.empty(), "nor is a file the host changed");
+  mirror.transfers_wait = false;
+  Expect(Put(mirror.Listed("a.txt", "two\n", &agreed)) && mirror.plan.pulls.size() == 1,
+         "the next listing pulls it once nothing has to wait");
+}
 
 void TestAListedRowPlansAPullOnlyWhenTheHostMoved() {
   Mirror mirror;
@@ -329,6 +346,8 @@ void TestAnEditHereWaitsWhileTheHostCannotReadTheFile() {
 }
 
 void RegisterMirrorReconcileTests(std::vector<TestCase>& tests) {
+  AddTest(tests, "MirrorReconcile/AListedRowWhoseTransferMustWaitPlansNoPull",
+          TestAListedRowWhoseTransferMustWaitPlansNoPull);
   AddTest(tests, "MirrorReconcile/AListedRowPlansAPullOnlyWhenTheHostMoved",
           TestAListedRowPlansAPullOnlyWhenTheHostMoved);
   AddTest(tests, "MirrorReconcile/AListedRowMeetsAChangeHere", TestAListedRowMeetsAChangeHere);

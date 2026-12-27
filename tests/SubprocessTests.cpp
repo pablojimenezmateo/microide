@@ -267,7 +267,7 @@ void TestAsyncSubprocessFinishLetsTheChildReadWhatWasWrittenLast() {
   microide::platform::AsyncSubprocess process;
   Expect(process.Start({"sh", "-c", "sleep 0.3; cat > '" + out.string() + "'"}), "the child starts");
   Expect(process.Write("the last frame\n"), "the write lands in the pipe");
-  process.Finish(5000, 2000);
+  process.FinishBy(std::chrono::steady_clock::now() + std::chrono::seconds(5), 2000);
   Expect(!process.IsRunning(), "and the child is gone");
   std::ifstream in(out);
   const std::string got((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -276,7 +276,7 @@ void TestAsyncSubprocessFinishLetsTheChildReadWhatWasWrittenLast() {
   microide::platform::AsyncSubprocess stuck;
   Expect(stuck.Start({"sh", "-c", "trap '' HUP; exec sleep 30"}), "the stuck child starts");
   const auto start = std::chrono::steady_clock::now();
-  stuck.Finish(100, 2000);
+  stuck.FinishBy(std::chrono::steady_clock::now() + std::chrono::milliseconds(100), 2000);
   Expect(!stuck.IsRunning(), "a child that ignores EOF is ended");
   Expect(std::chrono::steady_clock::now() - start < std::chrono::seconds(5), "within the bounds");
 }

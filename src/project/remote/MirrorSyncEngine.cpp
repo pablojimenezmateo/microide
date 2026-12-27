@@ -2,26 +2,19 @@
 
 #include <unordered_set>
 #include "util/HeapUsage.h"
-#include "util/ContentHash.h"
-#include "util/Log.h"
 #include "util/PerformanceTrace.h"
 #include "util/PerformanceCounters.h"
-#include "util/DurableFile.h"
 #include "util/TextFileIO.h"
-#include "util/Zstd.h"
 
 #include <algorithm>
 #include <format>
 #include <future>
-#include <iterator>
-#include <set>
 #include <string_view>
 #include <tuple>
 #include <utility>
 
 #include "project/remote/HostListing.h"
 #include "project/remote/MirrorTrace.h"
-#include "project/remote/RemoteTrace.h"
 #include "project/remote/TreeFiles.h"
 #include "util/InvokeIfSet.h"
 
@@ -29,7 +22,6 @@ namespace microide::project::remote {
 namespace {
 
 using LocalState = MirrorStore::LocalState;
-
 
 }
 
@@ -51,6 +43,10 @@ MirrorSyncEngine::MirrorSyncEngine(RemoteWorkspace& workspace, MirrorStore& stor
                   .push_later =
                       [this](std::string path) {
                         queue_.Post([this, path = std::move(path)]() { pusher_.PushBatch({path}); });
+                      },
+                  .push_waits =
+                      [this](const std::string& path, std::uint64_t bytes) {
+                        return held_transfers_.PushWaits(path, bytes);
                       }}),
       settler_(workspace_, store_, objects_, copies_, removed_on_host_,
                MirrorConflictSettler::Policy{.settle_conflict = options_.policy.settle_conflict,
@@ -137,7 +133,7 @@ MirrorSyncEngine::MirrorSyncEngine(RemoteWorkspace& workspace, MirrorStore& stor
   }
   queue_.Post([this]() {
     if (options_.policy.trash_pulled_delete) {
-      recently_deleted_.TrashLeftovers(options_.policy.trash);
+      recently_deleted_.TrashLeftovers(options_.policy.trash, store_.tree());
     } else {
       recently_deleted_.EraseLeftovers();
     }
@@ -672,6 +668,7 @@ MirrorSyncEngine::Status MirrorSyncEngine::status() const {
     status = status_;
     status.host_changes = host_changes_.recorded();
     status.host_changed_files = host_changes_.files();
+    status.pushes_held = held_transfers_.Pushes([this](const std::string& path) { return store_.WaitsToPush(path); });
   }
   status.pulled_as_delta = puller_.pulled_as_delta();
   status.pulled_from_store = puller_.pulled_from_store();
@@ -839,7 +836,8 @@ ReconcileInputs MirrorSyncEngine::InputsOfReconcile() const {
       .max_file_bytes = options_.max_file_bytes,
       .synced_once = passes_completed_ > 0,
       .change_underway = [this](const std::string& path) { return local_changes_underway_.Covers(path); },
-      .save_waits = [this](const std::string& path) { return SaveWaits(path); }};
+      .save_waits = [this](const std::string& path) { return SaveWaits(path); },
+      .pull_waits = [this](std::uint64_t bytes) { return held_transfers_.PullWaits(bytes); }};
 }
 
 void MirrorSyncEngine::WriteReconciled(const std::string& path, Reconciled reconciled) {
