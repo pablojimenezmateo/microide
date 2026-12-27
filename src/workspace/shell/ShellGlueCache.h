@@ -3,6 +3,7 @@
 #include <memory>
 #include <optional>
 
+#include "util/HeapUsage.h"
 #include "workspace/actions/WorkspaceActionAvailability.h"
 #include "workspace/services/NoteClock.h"
 
@@ -77,6 +78,8 @@ struct ShellGlueCache {
   std::unique_ptr<DebugPaneMouseCoordinator> debug_pane_mouse_coordinator;
   std::unique_ptr<CommandLineCoordinator> command_line_coordinator;
   std::unique_ptr<LifecycleCoordinator> lifecycle_coordinator;
+
+  util::FreedHeapTally closed_tab_heap;
 
   ShellGlueCache();
   ~ShellGlueCache();

@@ -1428,7 +1428,7 @@ void TestCompareLineDiffOpsMatchWeightedLcsOracle() {
   for (int iteration = 0; iteration < 600 && mismatches == 0; ++iteration) {
     const std::vector<std::string_view> left = random_doc(18);
     const std::vector<std::string_view> right = random_doc(18);
-    const std::vector<DiffOp> ops = BuildLineDiffOps(left, right);
+    const auto ops = BuildLineDiffOps(left, right);
     std::vector<std::string_view> middle_left = left;
     std::vector<std::string_view> middle_right = right;
     const std::size_t trimmed = trim_common(middle_left, middle_right);

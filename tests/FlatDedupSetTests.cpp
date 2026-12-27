@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -21,7 +22,7 @@ void TestFlatDedupSetKeepsFirstOccurrenceOrder() {
   Expect(seen.Insert("c"), "a third new key inserts");
   Expect(!seen.Insert("a"), "a repeat of the second key is rejected");
   Expect(seen.size() == 3, "only distinct keys are stored");
-  Expect(seen.keys() == std::vector<std::string>({"b", "a", "c"}),
+  Expect(std::ranges::equal(seen.keys(), std::vector<std::string>({"b", "a", "c"})),
          "keys read back in first-occurrence order, not hash order");
 }
 
@@ -78,7 +79,7 @@ void TestFlatDedupSetAgreesWithUnorderedSet() {
   }
   Expect(flat_order == reference_order,
          "the flat set accepts and rejects exactly what unordered_set does, in the same order");
-  Expect(flat.keys() == reference_order, "the stored key order matches the accept order");
+  Expect(std::ranges::equal(flat.keys(), reference_order), "the stored key order matches the accept order");
 }
 
 void TestFlatDedupSetRejectionDoesNotStoreTheKey() {

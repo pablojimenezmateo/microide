@@ -453,7 +453,7 @@ void WorkspaceShell::PopulateCompareSyntaxTokensForWindow(CompareTabState& compa
     compare_tab.token_windows_stale = false;
   }
 
-  const std::vector<compare::CompareRow>& rows = compare_tab.model.rows;
+  const util::LargeVector<compare::CompareRow>& rows = compare_tab.model.rows;
   const auto lines_of = [&](int compare::CompareRow::* line, std::size_t line_count) {
     std::size_t first = line_count;
     for (std::size_t row = window_start; row < window_end; ++row) {

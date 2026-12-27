@@ -65,7 +65,7 @@ class PaintElement {
   SDL_Rect snapped_{};
   std::string_view name_;
   PaintElement* parent_ = nullptr;
-  std::optional<ScopedRenderClip> clip_;
+  ScopedRenderClip clip_;
 };
 
 }

@@ -1812,6 +1812,7 @@ add_executable(microide_kernel_tests
   tests/DirectoryWalkTests.cpp
   tests/FilesystemTests.cpp
   tests/FlatDedupSetTests.cpp
+  tests/LargeBlockPoolTests.cpp
   tests/GenerationTests.cpp
   tests/GitBlameServiceTests.cpp
   tests/GitBranchOperationsTests.cpp

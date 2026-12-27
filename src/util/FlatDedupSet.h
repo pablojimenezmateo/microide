@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "util/LargeBlockPool.h"
+
 namespace microide::util {
 
 template <typename Key, typename Hash = std::hash<Key>, typename Eq = std::equal_to<Key>>
@@ -55,7 +57,7 @@ class FlatDedupSet {
 
   std::size_t size() const { return keys_.size(); }
   bool empty() const { return keys_.empty(); }
-  const std::vector<Key>& keys() const { return keys_; }
+  const LargeVector<Key>& keys() const { return keys_; }
 
  private:
   struct Slot {
@@ -105,8 +107,8 @@ class FlatDedupSet {
     }
   }
 
-  std::vector<Slot> slots_;
-  std::vector<Key> keys_;
+  LargeVector<Slot> slots_;
+  LargeVector<Key> keys_;
   std::size_t mask_ = 0;
 };
 

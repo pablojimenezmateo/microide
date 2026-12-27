@@ -280,7 +280,7 @@ void TestLineDiffOpsReplayBothSides() {
     const std::vector<std::string_view> left_lines = util::SplitLineViews(left);
     const std::vector<std::string_view> right_lines = util::SplitLineViews(right);
 
-    const std::vector<compare::DiffOp> ops = compare::BuildLineDiffOps(left_lines, right_lines);
+    const compare::DiffOps ops = compare::BuildLineDiffOps(left_lines, right_lines);
 
     std::size_t left_index = 0;
     std::size_t right_index = 0;
@@ -340,7 +340,7 @@ void TestLineDiffOpsStayShortInDocumentsWithNoUniqueLine() {
           break;
       }
     }
-    const std::vector<compare::DiffOp> ops = compare::BuildLineDiffOps(left_lines, right_lines);
+    const compare::DiffOps ops = compare::BuildLineDiffOps(left_lines, right_lines);
     std::size_t left_index = 0;
     std::size_t right_index = 0;
     std::size_t changed = 0;

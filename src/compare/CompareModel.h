@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "compare/CompareReviewTypes.h"
+#include "util/LargeBlockPool.h"
 
 namespace microide::compare {
 
@@ -94,7 +95,7 @@ class CompareBuildScratchHandle {
 struct CompareModel {
   CompareTextBuffer left_source = EmptyCompareText();
   CompareTextBuffer right_source = EmptyCompareText();
-  std::vector<CompareRow> rows;
+  util::LargeVector<CompareRow> rows;
   std::vector<CompareHunk> hunks;
   bool left_final_newline_missing = false;
   bool right_final_newline_missing = false;
@@ -136,6 +137,8 @@ struct DiffOp {
   std::string_view right_text;
 };
 
+using DiffOps = util::LargeVector<DiffOp>;
+
 struct LineDiffBuildStats {
   std::size_t exact_alignment_calls = 0;
   std::size_t anchored_alignment_calls = 0;
@@ -158,10 +161,10 @@ CompareBuildResult BuildCompareModelProfiled(const std::string& left, const std:
 CompareBuildResult BuildCompareModelProfiled(const std::string& left,
                                              const std::string& right,
                                              const CompareBuildOptions& options);
-std::vector<DiffOp> BuildLineDiffOps(std::span<const std::string_view> left_lines,
+DiffOps BuildLineDiffOps(std::span<const std::string_view> left_lines,
                                      std::span<const std::string_view> right_lines,
                                      LineDiffBuildStats* stats = nullptr);
-std::vector<DiffOp> BuildLineDiffOps(std::span<const std::string_view> left_lines,
+DiffOps BuildLineDiffOps(std::span<const std::string_view> left_lines,
                                      std::span<const std::string_view> right_lines,
                                      const CompareBuildOptions& options,
                                      LineDiffBuildStats* stats = nullptr);
@@ -169,7 +172,7 @@ void BuildLineDiffOpsInto(std::span<const std::string_view> left_lines,
                           std::span<const std::string_view> right_lines,
                           const CompareBuildOptions& options,
                           detail::DiffScratch& scratch,
-                          std::vector<DiffOp>& ops,
+                          DiffOps& ops,
                           LineDiffBuildStats* stats = nullptr);
 
 }

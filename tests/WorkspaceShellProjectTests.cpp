@@ -1,3 +1,4 @@
+#include "util/HeapUsage.h"
 #include "TestSupport.h"
 #include "project/FileWriteGate.h"
 #include "support/ProjectSearchWait.h"
@@ -8526,6 +8527,52 @@ void TestWorkspaceShellAnIndexLandingBesideARepositoryChangeRefreshesGoToFile() 
          "an index that lands in the reload that applies a repository-only change still refreshes Go to File");
 }
 
+void TestHeapUsageATallyAsksForAReleaseAtItsThresholdAndStartsAgain() {
+  util::FreedHeapTally tally;
+  const std::uint64_t half = util::FreedHeapTally::kReleaseAfterBytes / 2;
+  Expect(!tally.NoteFreed(half), "half the threshold asks for nothing");
+  Expect(!tally.NoteFreed(half - 1), "one byte short of the threshold asks for nothing");
+  Expect(tally.NoteFreed(1), "the byte that reaches the threshold asks for the release");
+  Expect(!tally.NoteFreed(half), "and the count starts again from nothing");
+  Expect(tally.NoteFreed(10 * util::FreedHeapTally::kReleaseAfterBytes), "one big free asks at once");
+  Expect(tally.releases_due() == 2, "two releases were asked for");
+}
+
+void TestWorkspaceShellClosingBigContentReleasesTheFreedHeap() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "small.txt", "small\n");
+  WriteFile(root / "big.txt", "big\n");
+
+  WorkspaceShell shell;
+  Expect(WorkspaceShellTestAccess::OpenProjectTab(shell, root, false, false),
+         "the fixture should open the project");
+  WorkspaceShellTestAccess::OpenFile(shell, root / "small.txt");
+  WorkspaceShellTestAccess::OpenFile(shell, root / "big.txt");
+  Expect(WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell) == 2, "the fixture has two tabs");
+  std::string text;
+  const std::string line = std::string(79, 'x') + "\n";
+  while (text.size() < util::FreedHeapTally::kReleaseAfterBytes) {
+    text += line;
+  }
+  WorkspaceShellTestAccess::FocusedGroupTabEditor(shell, 1).InsertText(text);
+  const std::uint64_t before = WorkspaceShellTestAccess::ClosedTabHeapReleasesDue(shell);
+
+  WorkspaceShellTestAccess::CloseTab(shell, 0);
+  Expect(WorkspaceShellTestAccess::ClosedTabHeapReleasesDue(shell) == before,
+         "closing a small file asks the allocator for nothing");
+  WorkspaceShellTestAccess::CloseTab(shell, 0);
+  Expect(WorkspaceShellTestAccess::FocusedGroupOpenTabCount(shell) == 0, "both tabs are closed");
+  Expect(WorkspaceShellTestAccess::ClosedTabHeapReleasesDue(shell) == before + 1,
+         "closing megabytes of content hands what the allocator kept of it back to the system");
+
+  WorkspaceShellTestAccess::OpenFile(shell, root / "big.txt");
+  WorkspaceShellTestAccess::FocusedGroupTabEditor(shell, 0).InsertText(text);
+  WorkspaceShellTestAccess::ResetProjectScopedState(shell, true);
+  Expect(WorkspaceShellTestAccess::ClosedTabHeapReleasesDue(shell) == before + 2,
+         "closing the project with that content open does the same");
+}
+
 void TestWorkspaceShellTruncatedIndexBatchNotifiesOnce() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -9899,6 +9946,10 @@ void RegisterWorkspaceShellProjectTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellTruncatedIndexBatchNotifiesOnce);
   AddTest(tests, "WorkspaceShell/AnOpenGoToFileListsWhatTheInitialIndexBrings",
           TestWorkspaceShellAnOpenGoToFileListsWhatTheInitialIndexBrings);
+  AddTest(tests, "HeapUsage/ATallyAsksForAReleaseAtItsThresholdAndStartsAgain",
+          TestHeapUsageATallyAsksForAReleaseAtItsThresholdAndStartsAgain);
+  AddTest(tests, "WorkspaceShell/ClosingBigContentReleasesTheFreedHeap",
+          TestWorkspaceShellClosingBigContentReleasesTheFreedHeap);
   AddTest(tests, "WorkspaceShell/AnIndexLandingBesideARepositoryChangeRefreshesGoToFile",
           TestWorkspaceShellAnIndexLandingBesideARepositoryChangeRefreshesGoToFile);
   AddTest(tests, "WorkspaceShell/AProjectWhoseFolderIsDeletedSaysSo", TestWorkspaceShellAProjectWhoseFolderIsDeletedSaysSo);
