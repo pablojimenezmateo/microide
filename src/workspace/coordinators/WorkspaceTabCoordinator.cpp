@@ -491,8 +491,7 @@ bool TabCoordinator::OpenNewBufferInNewTab(const std::filesystem::path& path) {
 }
 
 bool TabCoordinator::OpenVirtualDocumentInNewTab(const std::filesystem::path& virtual_path,
-                                                 std::string_view content,
-                                                 std::string_view title) {
+                                                 std::string_view content) {
   if (state_.root.empty() || virtual_path.empty()) {
     return false;
   }
@@ -524,7 +523,7 @@ bool TabCoordinator::OpenVirtualDocumentInNewTab(const std::filesystem::path& vi
   state_.focused_group().open_tabs.push_back(TabEntry{
       .kind = TabEntry::Kind::Editor,
       .path = virtual_path,
-      .title = std::string(title),
+      .title = TabTitleForPath(virtual_path, 0),
       .editor_state = operations_.make_editor_tab_state(viewport),
       .deferred_handle = std::nullopt,
       .compare = std::nullopt,

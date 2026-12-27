@@ -689,7 +689,7 @@ bool WorkspaceShell::OpenVirtualDocumentInNewTab(std::string_view uri) {
     return false;
   }
   return MakeEditorTabService().OpenVirtualDocumentInNewTab(std::filesystem::path(document->uri),
-                                                            document->content, document->uri);
+                                                            document->content);
 }
 
 void WorkspaceShell::ReloadVirtualDocumentTabs(std::string_view uri) {

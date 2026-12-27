@@ -939,6 +939,9 @@ return ide.plugin({
   Expect(!WorkspaceShellTestAccess::ActiveEditor(shell).lines().empty() &&
              WorkspaceShellTestAccess::ActiveEditor(shell).lines().front() == "from the plugin",
          "the opened tab should hold the content the plugin contributed");
+  const auto& group = WorkspaceShellTestAccess::CurrentProjectState(shell).focused_group();
+  Expect(group.open_tabs[group.active_tab_index].title == "notes.md",
+         "its title is its name, not its address: " + group.open_tabs[group.active_tab_index].title);
   Expect(!WorkspaceShellTestAccess::HandleTextInput(shell, "edit"),
          "a non-editable contributed document stays read-only");
 

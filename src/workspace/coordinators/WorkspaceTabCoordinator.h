@@ -147,9 +147,7 @@ class TabCoordinator {
                                                  editor::TextViewport& view) const;
   bool OpenFileInNewTab(const std::filesystem::path& path);
   bool OpenNewBufferInNewTab(const std::filesystem::path& path);
-  bool OpenVirtualDocumentInNewTab(const std::filesystem::path& virtual_path,
-                                   std::string_view content,
-                                   std::string_view title);
+  bool OpenVirtualDocumentInNewTab(const std::filesystem::path& virtual_path, std::string_view content);
   void ReloadVirtualDocumentTabs(const std::filesystem::path& virtual_path,
                                  std::string_view content);
   void Close(std::size_t index);
