@@ -212,7 +212,7 @@ same id is one switch.
 
 To fix it, keep the choice per adapter type, in the panel and in the persisted record.
 
-### TD-2026-12-27-483 — the text of a big document stays in the main heap after its tab closes.
+### TD-2026-12-27-485 — the text of a big document stays in the main heap after its tab closes.
 
 A document's tables are `util::LargeVector`s and go back to the system when content
 closes (`guidelines/performance.md` § Memory The Allocator Keeps). Its text is not: a
@@ -231,7 +231,7 @@ To fix it, give content text one owning type whose buffer comes from
 through `compare::CompareTextBuffer` and the serialized document, with no copy at a
 boundary; a rebuild that serializes only what changed would remove most of the volume.
 
-### TD-2026-12-27-484 — closing a huge diff frees its buffers on the shell thread.
+### TD-2026-12-27-486 — closing a huge diff frees its buffers on the shell thread.
 
 The tab's content is destroyed inside the close: the buffers over 32 MB are unmapped by
 the `free` that the shell thread makes. On a 50 MB diff the longest such call is 7.4 ms
