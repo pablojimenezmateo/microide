@@ -448,6 +448,28 @@ one that is a header and nothing else, and one whose header claims 70000 x
 without a texture of the claimed size; the standing oracles judge it (memory,
 stall, crash, stale paint).
 
+**Five sources that work a surface the random draws only brush.** Each exists
+because a coverage build showed the surface's code entered but its branches
+never taken: the right keys in the right state are a sequence, and independent
+draws do not make it. `merge` (profile `diff`) writes the four files of a
+three-way merge (`merge_set`: two to five conflicts, one a delete against a
+change, rows to scroll and a line wider than a pane), opens them with `merge`,
+and then plays one row of `MERGE_STEPS` a step while the merge is in front --
+the conflict keys (Alt+[ ] i c b m 1 2 r o), the merge commands, typing in the
+result, Mark Resolved with conflicts open and with none. `find` (profile
+`editing`) opens the find widget on a source file with a needle the file holds
+(`FIND_NEEDLES`, among them patterns that match the empty string), then
+toggles, walks the matches, selects them all (Alt+Enter) and presses the
+widget's own buttons, Replace All among them. `complete` types a line into the
+command palette up to a point (`PALETTE_PREFIXES`: every argument kind the
+palette completes, with a prefix, with none, with one nothing starts with) and
+presses Tab one to three times. `drag` takes a scrollbar's thumb (any element
+of kind `scrollbar` with a thumb) and lets it go along its track or past
+either end. And the scripted language server of `qa-lsp` answers call
+hierarchy, which the `plugin` and `tooling` sources now ask for
+(`call-hierarchy incoming|outgoing`). None has an oracle of its own: the
+standing ones judge what they reach.
+
 **Kills at a named boundary.** Half of the `kill9` source's kills are the app's
 own: after the crash-safety flush has staged everything, the oracle picks a
 durable-write boundary the app has passed (the `crash-points` query: by site and

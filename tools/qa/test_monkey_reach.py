@@ -3,6 +3,7 @@ build/soak/code-coverage.md): the files they seed are what they say, and every
 line and key they send is one the app has."""
 from __future__ import annotations
 
+import os
 import random
 import re
 import subprocess
@@ -89,6 +90,276 @@ def _monkey(seed: int, project: Path | None, panel: list[int] | None = None) -> 
     monkey._command_follow_up = None
     monkey._commands = ["notes-remind"]
     return monkey
+
+
+class _ShownApp(_App):
+    """An app whose ui answer holds the given elements."""
+
+    def __init__(self, elements: list[dict]) -> None:
+        super().__init__()
+        self.elements = elements
+        self.drags: list[tuple[float, float, float, float]] = []
+
+    def ui(self):
+        return {**super().ui(), "elements": self.elements}
+
+    def center(self, element):
+        x, y, w, h = element["rect"]
+        return x + w / 2, y + h / 2
+
+    def current_size(self):
+        return 1280, 800
+
+    def drag(self, x0, y0, x1, y1, steps=8, **_) -> None:
+        self.drags.append((x0, y0, x1, y1))
+
+
+def _shown(monkey: mk.Monkey, elements: list[dict]) -> _ShownApp:
+    monkey.app = _ShownApp(elements)
+    monkey._ui = monkey.app.ui
+    monkey._forbidden = lambda element: False
+    monkey.host = None
+    return monkey.app
+
+
+class MergeSourceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.project = Path(scratch.name)
+
+    def test_the_merge_set_is_what_a_merge_tool_is_handed(self) -> None:
+        for counter in range(1, 9):
+            files = mk.merge_set(counter)
+            conflicts = 2 + counter % 4
+            self.assertEqual(sorted(files), sorted(mk.MERGE_NAMES))
+            out = files["out.txt"].splitlines()
+            self.assertEqual([out.count("<<<<<<< ours"), out.count("======="), out.count(">>>>>>> theirs")],
+                             [conflicts] * 3)
+            # The output with every conflict resolved to a side is that side.
+            for side, keep in (("local.txt", "ours"), ("remote.txt", "theirs")):
+                resolved, taking = [], None
+                for line in out:
+                    if line == "<<<<<<< ours":
+                        taking = "ours"
+                    elif line == "=======":
+                        taking = "theirs"
+                    elif line == ">>>>>>> theirs":
+                        taking = None
+                    elif taking in (None, keep):
+                        resolved.append(line)
+                self.assertEqual("\n".join(resolved) + "\n", files[side], (counter, side))
+            self.assertNotIn(f"local {counter}.1\n", files["local.txt"], "one side deleted what the other changed")
+            self.assertGreater(max(len(line) for line in out), 300, "a line wider than a pane")
+            self.assertGreater(len(out), 40, "more rows than a pane shows")
+        self.assertNotEqual(mk.merge_set(1), mk.merge_set(5), "the same shape, other text")
+
+    def test_a_merge_is_opened_when_none_is_in_front_and_recorded_first(self) -> None:
+        monkey = _monkey(1, self.project)
+        monkey.host = None
+        self.assertEqual(monkey.merge_action(), "merge:open")
+        folder = self.project / mk.MERGE_DIR
+        self.assertEqual(monkey.app.sent, [
+            ("external", {"external": "merge-set", "target": "", "counter": 1}),
+            ("line", "merge " + " ".join(str(folder / name) for name in mk.MERGE_NAMES))])
+        self.assertEqual({name: (folder / name).read_text() for name in mk.MERGE_NAMES}, mk.merge_set(1))
+        replayed = Path(tempfile.mkdtemp(dir=self.project))
+        mk.apply_external(replayed, "merge-set", "", 1)
+        self.assertEqual((replayed / mk.MERGE_DIR / "out.txt").read_text(), mk.merge_set(1)["out.txt"])
+
+    def test_with_a_merge_in_front_every_step_is_played_as_written(self) -> None:
+        seen: dict[str, list] = {}
+        for seed in range(400):
+            monkey = _monkey(seed, self.project)
+            monkey.host = None
+            monkey.state = "f=editor|t=merge"
+            seen.setdefault(monkey.merge_action(), monkey.app.sent)
+        self.assertEqual(set(seen), {f"merge:{name}" for name in mk.MERGE_STEPS} | {"merge:open"})
+        self.assertEqual(seen["merge:take-remote"], [("key", "alt+i")])
+        self.assertEqual(seen["merge:type"], [("type", "merged by hand\n")])
+        self.assertEqual(seen["merge:mark-with-conflicts-open"], [("line", "merge-mark-resolved"), ("key", "Return")])
+        self.assertEqual(seen["merge:resolve-all-and-mark"],
+                         [("key", "alt+i"), ("line", "merge-next-unresolved")] * 5 + [("line", "merge-mark-resolved")])
+        commands = _commands()
+        for name, steps in mk.MERGE_STEPS.items():
+            for step in steps:
+                how, _, what = step.partition(":")
+                self.assertIn(how, ("key", "type", "line"), name)
+                if how == "line":
+                    self.assertIn(what, commands, f"{name}: the app has no such command")
+        self.assertIn("merge", commands)
+
+    def test_without_a_project_it_is_a_command(self) -> None:
+        monkey = _monkey(1, None)
+        monkey.command_action = lambda: "cmd:stand-in"
+        self.assertEqual((monkey.merge_action(), monkey.find_action()), ("cmd:stand-in", "cmd:stand-in"))
+
+    def test_the_sources_are_drawn_where_their_surface_is(self) -> None:
+        self.assertGreater(mk.PROFILES["diff"]["merge"], 0)
+        self.assertGreater(mk.PROFILES["diff"]["drag"], 0)
+        self.assertGreater(mk.PROFILES["editing"]["find"], 0)
+
+
+class FindSourceTests(unittest.TestCase):
+    BUTTONS = [{"kind": "button", "name": f"button:{name}", "rect": [100 + 30 * index, 40, 20, 20]}
+               for index, name in enumerate(mk.FIND_BUTTONS)]
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.project = Path(scratch.name)
+
+    def test_a_closed_widget_is_opened_and_a_needle_typed(self) -> None:
+        seen: dict[str, list] = {}
+        for seed in range(60):
+            monkey = _monkey(seed, self.project)
+            _shown(monkey, [{"kind": "button", "name": "button:tab/close", "rect": [0, 0, 10, 10]}])
+            seen.setdefault(monkey.find_action(), monkey.app.sent)
+        self.assertEqual(set(seen), {"find:open", "find:replace"})
+        opened = [entry for entry in seen["find:open"] if entry[0] != "line"]
+        self.assertEqual(opened[0], ("key", "ctrl+f"))
+        self.assertIn(opened[1][1], mk.FIND_NEEDLES)
+        self.assertEqual(len(opened), 2)
+        replacing = [entry for entry in seen["find:replace"] if entry[0] != "line"]
+        self.assertEqual([entry[0] for entry in replacing], ["key", "type", "key", "type"])
+        self.assertEqual((replacing[0], replacing[2]), (("key", "ctrl+h"), ("key", "Tab")))
+        lines = [entry[1] for found in seen.values() for entry in found if entry[0] == "line"]
+        self.assertTrue(all(line == f"open {self.project / 'README.md'}" for line in lines))
+
+    def test_a_shown_widget_takes_toggles_keys_and_its_buttons(self) -> None:
+        seen: dict[str, list] = {}
+        for seed in range(600):
+            monkey = _monkey(seed, self.project)
+            _shown(monkey, self.BUTTONS + [{"kind": "button", "name": "button:tab/close", "rect": [0, 0, 10, 10]},
+                                           {"kind": "field", "name": "field:find/replace", "rect": [0, 0, 9, 9]}])
+            seen.setdefault(monkey.find_action(), monkey.app.sent)
+        self.assertLessEqual({f"find:{key}" for key in mk.FIND_KEYS} | {"find:toggle"}, set(seen))
+        self.assertLessEqual({"find:replace-all", "find:next", "find:previous", "find:toggle-replace"}, set(seen))
+        self.assertEqual(seen["find:replace-all"], [("pointer", (110.0, 50.0))], "the button's middle, not the field's")
+        self.assertEqual(seen["find:alt+Return"], [("key", "alt+Return")])
+        self.assertIn(seen["find:toggle"][0][1], mk.FIND_TOGGLES)
+        self.assertNotIn("find:close", set(seen), "a button of another surface is not the widget's")
+
+    def test_the_needles_include_the_patterns_that_match_nothing_wide(self) -> None:
+        import re as regex
+        for needle in ("x*", "^", "$"):
+            self.assertIn(needle, mk.FIND_NEEDLES)
+            self.assertIsNotNone(regex.search(needle.replace("\\\\", "\\"), ""), "matches the empty string")
+
+
+class PaletteCompletionTests(unittest.TestCase):
+    def test_a_prefix_is_typed_into_the_palette_and_completed(self) -> None:
+        seen: dict[str, list] = {}
+        tabs, ends = set(), set()
+        for seed in range(500):
+            monkey = _monkey(seed, None)
+            key = monkey.complete_action()
+            sent = monkey.app.sent
+            seen.setdefault(key, sent)
+            self.assertEqual(sent[0], ("line", "command-palette"))
+            self.assertEqual(sent[1][0], "type")
+            self.assertIn(sent[1][1], mk.PALETTE_PREFIXES)
+            self.assertEqual(key, f"complete:{sent[1][1].split(' ', 1)[0] or 'empty'}")
+            pressed = [what for how, what in sent[2:] if how == "key"]
+            self.assertEqual(len(pressed), len(sent) - 2, "nothing but keys after the text")
+            tabs.add(pressed.count("Tab"))
+            ends.add(pressed[-1])
+            self.assertEqual(pressed[:-1], ["Tab"] * (len(pressed) - 1))
+        self.assertEqual((tabs, ends), ({1, 2, 3}, {"Return", "Escape"}))
+        self.assertIn("complete:empty", seen)
+
+    def test_every_completed_command_is_one_the_app_has_and_the_palette_completes(self) -> None:
+        completer = (REPO / "src/workspace/coordinators/WorkspaceCommandLineCoordinator.cpp").read_text()
+        completed = set(re.findall(r'command == "([a-z-]+)"', completer))
+        self.assertGreater(len(completed), 10, "the completer's commands were not read")
+        typed = {prefix.split(" ", 1)[0] for prefix in mk.PALETTE_PREFIXES if " " in prefix}
+        self.assertLessEqual(typed, completed, "an argument is typed for a command the palette completes none for")
+        self.assertLessEqual(typed, _commands())
+        self.assertLessEqual(completed - {"tab", "compare", "tree", "files", "project-open"}, typed | {"tab", "compare"},
+                             "a command whose arguments complete has no prefix here")
+        self.assertGreater(mk.PROFILES["editing"]["complete"], 0)
+
+
+class ScrollbarDragTests(unittest.TestCase):
+    def drags(self, bar: dict) -> list[tuple[float, float, float, float]]:
+        out = []
+        for seed in range(80):
+            monkey = _monkey(seed, None)
+            app = _shown(monkey, [bar])
+            self.assertEqual(monkey.drag_action(), "drag:scrollbar")
+            out += app.drags
+        return out
+
+    def test_a_thumb_is_taken_at_its_middle_and_moved_along_its_track(self) -> None:
+        vertical = self.drags({"kind": "scrollbar", "name": "scrollbar:merge", "rect": [1200, 100, 12, 500],
+                               "thumb": [1200, 150, 12, 60]})
+        self.assertEqual({(x0, y0, x1) for x0, y0, x1, _ in vertical}, {(1206.0, 180.0, 1206.0)})
+        ends = [y1 for *_, y1 in vertical]
+        self.assertLess(min(ends), 100, "past the top")
+        self.assertGreater(max(ends), 600, "past the bottom")
+        self.assertTrue(any(100 < y < 600 for y in ends))
+        self.assertGreaterEqual(min(ends), 1.0, "never off the window")
+        horizontal = self.drags({"kind": "scrollbar", "name": "scrollbar:merge/h", "rect": [100, 700, 800, 12],
+                                 "thumb": [300, 700, 80, 12]})
+        self.assertEqual({(x0, y0, y1) for x0, y0, _, y1 in horizontal}, {(340.0, 706.0, 706.0)})
+        self.assertGreater(max(x1 for _, _, x1, _ in horizontal) - min(x1 for _, _, x1, _ in horizontal), 600)
+
+    def test_a_scrollbar_without_a_thumb_is_not_a_handle(self) -> None:
+        monkey = _monkey(1, None)
+        _shown(monkey, [{"kind": "scrollbar", "name": "scrollbar:merge", "rect": [1200, 100, 12, 500]}])
+        monkey.wheel_action = lambda: "wheel:stand-in"
+        self.assertEqual(monkey.drag_action(), "wheel:stand-in")
+
+
+class ScriptedServerTests(unittest.TestCase):
+    """tools/qa/plugins/qa-lsp's server, spoken to as the app speaks to it."""
+
+    def ask(self, messages: list[dict]) -> dict[int, object]:
+        import json
+        source = (REPO / "tools/qa/plugins/qa-lsp/init.lua").read_text()
+        server = source[source.index("[==[") + 4:source.index("]==]")]
+        sent = b""
+        for message in messages:
+            body = json.dumps({"jsonrpc": "2.0", **message}).encode()
+            sent += b"Content-Length: %d\r\n\r\n" % len(body) + body
+        ran = subprocess.run([sys.executable, "-c", server], input=sent, capture_output=True, timeout=30)
+        self.assertEqual((ran.returncode, ran.stderr), (0, b""))
+        answers, rest = {}, ran.stdout
+        while rest:
+            head, _, rest = rest.partition(b"\r\n\r\n")
+            length = int(head.split(b":")[1])
+            answer = json.loads(rest[:length])
+            rest = rest[length:]
+            if "method" not in answer:
+                answers[answer["id"]] = answer.get("result")
+        return answers
+
+    def test_call_hierarchy_is_advertised_prepared_and_answered_both_ways(self) -> None:
+        uri = "file:///p/main.qalsp"
+        at = {"textDocument": {"uri": uri}, "position": {"line": 1, "character": 5}}
+        item = {"name": "qa_name", "kind": 12, "uri": uri,
+                "range": {"start": {"line": 1, "character": 0}, "end": {"line": 1, "character": 7}},
+                "selectionRange": {"start": {"line": 1, "character": 0}, "end": {"line": 1, "character": 7}}}
+        answers = self.ask([
+            {"id": 1, "method": "initialize", "params": {}},
+            {"method": "textDocument/didOpen",
+             "params": {"textDocument": {"uri": uri, "text": mk.PLUGIN_FILES["qa-plugins/main.qalsp"]}}},
+            {"id": 2, "method": "textDocument/prepareCallHierarchy", "params": at},
+            {"id": 3, "method": "callHierarchy/incomingCalls", "params": {"item": item}},
+            {"id": 4, "method": "callHierarchy/outgoingCalls", "params": {"item": item}},
+            {"id": 5, "method": "textDocument/prepareCallHierarchy",
+             "params": {**at, "position": {"line": 0, "character": 8}}},
+            {"method": "exit"}])
+        self.assertIs(answers[1]["capabilities"]["callHierarchyProvider"], True)
+        self.assertEqual([(found["name"], found["uri"], found["range"]["start"]["line"]) for found in answers[2]],
+                         [("qa_name", uri, 1)], "the monkey's goto 2:6 is on the symbol")
+        self.assertEqual([call["from"]["name"] for call in answers[3]], ["qa_name_from_0", "qa_name_from_1"])
+        self.assertEqual([call["to"]["name"] for call in answers[4]], ["qa_name_to_0", "qa_name_to_1"])
+        for call in answers[3] + answers[4]:
+            self.assertEqual(len(call["fromRanges"]), 1)
+            self.assertEqual(set(call.get("from", call.get("to"))), {"name", "kind", "detail", "uri", "range",
+                                                                    "selectionRange"})
+        self.assertIsNone(answers[5], "no symbol there, nothing prepared")
 
 
 class SeededFilesTests(unittest.TestCase):
