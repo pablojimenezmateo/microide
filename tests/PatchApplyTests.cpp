@@ -59,7 +59,7 @@ std::string ExpectedSingleHunkResult(const CompareModel& model,
       lines.push_back(compare_row.left_text);
     }
   }
-  const std::string_view terminator = model.left_uses_crlf ? "\r\n" : "\n";
+  const std::string_view terminator = model.left_source->find("\r\n") != std::string::npos ? "\r\n" : "\n";
   std::string out;
   for (std::size_t i = 0; i < lines.size(); ++i) {
     if (i > 0) {
@@ -328,8 +328,9 @@ void TestPatchGeneratorNonTerminalHunkNoNewlineMarkerApplies() {
       .model = model,
   };
   const auto result = ApplyPatchRequest(microide::platform::LocalProcessLauncher(), request, *patch);
-  Expect(result.category == PatchApplyResultCategory::Success,
-         "git apply should accept the non-terminal hunk without a stray no-newline marker");
+  Expect(result.category == PatchApplyResultCategory::Success, "git apply accepts the first hunk alone");
+  Expect(GitRepository(repo_path, microide::platform::LocalProcessLauncher()).Execute({"show", ":f.txt"}).output == "P\nalpha\nq",
+         "and the index holds that hunk only, the last line as unterminated as it was");
 }
 
 void TestPatchFailureCategoryForAMissingRepository() {
@@ -391,13 +392,6 @@ void TestPatchLineSelectionHelpers() {
   Expect(selection.has_value(), "selection helper should succeed");
   Expect(PatchLineSelectionHasChanges(model, *selection),
          "selection spanning the hunk should include changes");
-}
-
-CompareModel MakePatchModel(std::initializer_list<CompareRow> rows, int hunk_start, int hunk_end) {
-  CompareModel model;
-  model.rows.assign(rows);
-  model.hunks.push_back({.index = 0, .start_row = hunk_start, .end_row = hunk_end});
-  return model;
 }
 
 struct ParsedPatchHunkHeader {
@@ -496,16 +490,7 @@ void TestPatchHunkHeaderOracle() {
 }
 
 void TestPatchGeneratorPreservesBlankContextLines() {
-  const CompareModel model = MakePatchModel(
-      {
-          {.left_text = "before", .right_text = "before", .left_line = 1, .right_line = 1,
-           .kind = CompareRowKind::Unchanged, .left_changed_spans = {}, .right_changed_spans = {}},
-          {.left_text = "", .right_text = "", .left_line = 2, .right_line = 2,
-           .kind = CompareRowKind::Unchanged, .left_changed_spans = {}, .right_changed_spans = {}},
-          {.left_text = "old", .right_text = "new", .left_line = 3, .right_line = 3,
-           .kind = CompareRowKind::Modified, .left_changed_spans = {}, .right_changed_spans = {}},
-      },
-      1, 2);
+  const CompareModel model = BuildCompareModel("before\n\nold\n", "before\n\nnew\n");
   const auto patch = GenerateComparePatch(model, "file.txt", 0);
   Expect(patch.has_value(), "patch with blank context should be generated");
   Expect(patch->find("\n \n") != std::string::npos || patch->find("\n+ \n") != std::string::npos ||
@@ -515,16 +500,7 @@ void TestPatchGeneratorPreservesBlankContextLines() {
 }
 
 void TestPatchGeneratorPreservesRepeatedContextLines() {
-  const CompareModel model = MakePatchModel(
-      {
-          {.left_text = "same", .right_text = "same", .left_line = 1, .right_line = 1,
-           .kind = CompareRowKind::Unchanged, .left_changed_spans = {}, .right_changed_spans = {}},
-          {.left_text = "same", .right_text = "same", .left_line = 2, .right_line = 2,
-           .kind = CompareRowKind::Unchanged, .left_changed_spans = {}, .right_changed_spans = {}},
-          {.left_text = "old", .right_text = "new", .left_line = 3, .right_line = 3,
-           .kind = CompareRowKind::Modified, .left_changed_spans = {}, .right_changed_spans = {}},
-      },
-      0, 2);
+  const CompareModel model = BuildCompareModel("same\nsame\nold\n", "same\nsame\nnew\n");
   const auto patch = GenerateComparePatch(model, "file.txt", 0);
   Expect(patch.has_value(), "patch with repeated context should be generated");
   Expect(patch->find(" same\n same\n") != std::string::npos,
@@ -533,16 +509,7 @@ void TestPatchGeneratorPreservesRepeatedContextLines() {
 }
 
 void TestPatchGeneratorSelectedLinesBesideBlankContext() {
-  const CompareModel model = MakePatchModel(
-      {
-          {.left_text = "keep", .right_text = "keep", .left_line = 1, .right_line = 1,
-           .kind = CompareRowKind::Unchanged, .left_changed_spans = {}, .right_changed_spans = {}},
-          {.left_text = "", .right_text = "", .left_line = 2, .right_line = 2,
-           .kind = CompareRowKind::Unchanged, .left_changed_spans = {}, .right_changed_spans = {}},
-          {.left_text = "old", .right_text = "new", .left_line = 3, .right_line = 3,
-           .kind = CompareRowKind::Modified, .left_changed_spans = {}, .right_changed_spans = {}},
-      },
-      2, 2);
+  const CompareModel model = BuildCompareModel("keep\n\nold\n", "keep\n\nnew\n");
   const auto patch = GenerateComparePatchForRows(model, "file.txt", 2, 2);
   Expect(patch.has_value(), "selected-line patch beside blank context should be generated");
   Expect(patch->find("\n \n") != std::string::npos || patch->find("+\n \n") != std::string::npos,
@@ -551,7 +518,6 @@ void TestPatchGeneratorSelectedLinesBesideBlankContext() {
 
 void TestPatchGeneratorCrlfContextLines() {
   const CompareModel model = BuildCompareModel("keep\r\n\r\nold\r\n", "keep\r\n\r\nnew\r\n");
-  Expect(model.left_uses_crlf && model.right_uses_crlf, "model should classify both sides as CRLF");
   const auto patch = GenerateComparePatch(model, "file.txt", 0);
   Expect(patch.has_value(), "CRLF compare patch should be generated");
   Expect(PatchHunkCountsMatchBody(*patch), "CRLF context should keep hunk counts aligned");
@@ -576,7 +542,6 @@ void TestPatchStageCrlfFileApplies() {
   WriteFile(file_path, "line1\r\nline2\r\nline3\r\n");
   const CompareModel model =
       BuildCompareModel("line1\r\nline2\r\n", "line1\r\nline2\r\nline3\r\n");
-  Expect(model.right_uses_crlf, "model should detect a CRLF right side");
   const auto patch = GenerateComparePatch(model, "crlf.txt", 0);
   Expect(patch.has_value(), "CRLF stage patch should be generated");
   Expect(patch->find("+line3\r\n") != std::string::npos,
@@ -832,8 +797,9 @@ void TestPatchStagePureInsertionWithNoContextApplies() {
 
   const auto patch = GenerateComparePatchForRows(model, "file.txt", first_added, last_added);
   Expect(patch.has_value(), "a pure-insertion patch should be generated");
-  Expect(patch->find("@@ -2,0 ") != std::string::npos,
-         "pure insertion after old line 2 must emit a zero-length old range at line 2");
+  Expect(patch->ends_with("@@ -1,2 +1,4 @@\n a\n b\n+c\n+d\n"),
+         "the insertion is placed after the lines it follows in the index, the line left unstaged among them: " +
+             *patch);
 
   PatchApplyRequest request{
       .operation = PatchOperationKind::StageHunk,
@@ -1323,6 +1289,203 @@ void TestAHunkIsStagedOnlyFromADiffAgainstHead() {
          "a hunk of it can still be discarded from the working tree");
 }
 
+struct EndingsRepo {
+  TemporaryDirectory temp_dir;
+  std::filesystem::path path = temp_dir.path() / "repo";
+  std::filesystem::path file = path / "f.txt";
+
+  EndingsRepo() {
+    std::filesystem::create_directories(path);
+    InitializeGitRepo(path);
+    RequireGitCommandSuccess(path, {"config", "core.autocrlf", "false"}, "disable autocrlf");
+  }
+
+  std::string Index() const {
+    return GitRepository(path, microide::platform::LocalProcessLauncher()).Execute({"show", ":f.txt"}).output;
+  }
+
+  void ExpectEveryHunkStages(const std::string& base, const std::string& modified, const std::string& label) {
+    const GitRepository repo(path, microide::platform::LocalProcessLauncher());
+    WriteFile(file, base);
+    CommitAll(path, "base", "base");
+    WriteFile(file, modified);
+    microide::compare::CompareBuildOptions both_exist;
+    both_exist.left_exists = true;
+    both_exist.right_exists = true;
+    const CompareModel model = BuildCompareModel(base, modified, both_exist);
+    for (std::size_t hunk = 0; hunk < model.hunks.size(); ++hunk) {
+      Expect(repo.Execute({"reset", "-q"}).success(), "index reset");
+      const auto patch = GenerateComparePatch(model, "f.txt", static_cast<int>(hunk));
+      Expect(patch.has_value(), "a patch is generated: " + label);
+      if (!patch.has_value()) {
+        continue;
+      }
+      const auto outcome = microide::project::ApplyGitPatch(microide::platform::LocalProcessLauncher(), path, *patch,
+                                                            {.apply_to_index = true});
+      Expect(outcome.ok, "hunk " + std::to_string(hunk) + " stages alone: " + label + " patch=[" + *patch +
+                             "] error=[" + outcome.output + "]");
+    }
+    Expect(repo.Execute({"reset", "-q"}).success(), "index reset");
+    for (std::size_t hunk = 0; hunk < model.hunks.size(); ++hunk) {
+      const auto& h = model.hunks[hunk];
+      const PatchApplyRequest request{
+          .operation = PatchOperationKind::StageHunk,
+          .target{.repository_root = path,
+                  .relative_path = std::filesystem::path("f.txt"),
+                  .hunk = microide::project::PatchHunkTarget{.hunk_index = static_cast<int>(hunk)},
+                  .line_selection = std::nullopt,
+                  .change_span = microide::project::ChangeSpanForRows(
+                      model, static_cast<std::size_t>(std::max(0, h.start_row)),
+                      static_cast<std::size_t>(std::max(0, h.end_row))),
+                  .working_tree_source = model.right_source},
+      };
+      const auto result = ApplyPatchRequest(microide::platform::LocalProcessLauncher(), request, "unused");
+      Expect(result.category == PatchApplyResultCategory::Success,
+             "hunk " + std::to_string(hunk) + " stages after the hunks before it: " + label + " error=[" +
+                 result.detail + "]");
+    }
+    Expect(Index() == modified, "every hunk staged leaves the index with the file's bytes: " + label);
+    Expect(repo.Execute({"reset", "-q"}).success(), "index reset");
+  }
+};
+
+void TestAHunkBesideALineWithAnotherEndingStages() {
+  EndingsRepo repo;
+  repo.ExpectEveryHunkStages("a\r\nb\nc\n", "a\r\nB\nc\n", "a CRLF line above an LF hunk");
+  repo.ExpectEveryHunkStages("a\nb\r\nc\n", "a\nB\r\nc\nd\r\n", "a CRLF hunk in an LF file");
+  repo.ExpectEveryHunkStages("a\r\nb\r\n", "a\r\nb\r\nc\n", "an LF line added to a CRLF file");
+}
+
+void TestAHunkOfAFileWithLoneCarriageReturnsStages() {
+  EndingsRepo repo;
+  repo.ExpectEveryHunkStages("a\r", "a\n", "a text that ended in a lone carriage return");
+  repo.ExpectEveryHunkStages("x\ra\r\nb\nc\n", "x\ra\r\nB\nc\n", "a hunk below a lone carriage return");
+  repo.ExpectEveryHunkStages("p\rq\nr\n", "p\rQ\nr\n", "a change after a lone carriage return in its line");
+  repo.ExpectEveryHunkStages("p\rq\nr\ns\nt\nu\n", "P\rq\nr\ns\nt\nU\n", "a change before a lone carriage return");
+}
+
+void TestRandomEditsWithMixedLineEndingsStage() {
+  EndingsRepo repo;
+  static constexpr const char* kLines[] = {"alpha\n", "beta\r\n", "\r\n", "  x\r", "}\n", "delta\r\n", "gamma\r"};
+  std::uint64_t state = 0x2545F4914F6CDD1Dull;
+  const auto next = [&state](std::uint64_t bound) {
+    state ^= state << 13;
+    state ^= state >> 7;
+    state ^= state << 17;
+    return static_cast<std::size_t>(state % bound);
+  };
+  const auto line = [&]() { return std::string(kLines[next(std::size(kLines))]); };
+  const auto join = [&](const std::vector<std::string>& lines, bool final_ending) {
+    std::string text;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+      text += i + 1 < lines.size() || final_ending ? lines[i]
+                                                    : lines[i].substr(0, lines[i].find_first_of("\r\n"));
+    }
+    return text;
+  };
+  int trials = 0;
+  for (int trial = 0; trial < 60; ++trial) {
+    std::vector<std::string> base;
+    for (std::size_t i = 0, count = 1 + next(8); i < count; ++i) {
+      base.push_back(line());
+    }
+    std::vector<std::string> edited = base;
+    for (std::size_t e = 0, edits = 1 + next(3); e < edits; ++e) {
+      const std::size_t kind = next(3);
+      if (kind == 0 || edited.empty()) {
+        edited.insert(edited.begin() + static_cast<std::ptrdiff_t>(next(edited.size() + 1)), line());
+      } else if (kind == 1) {
+        edited.erase(edited.begin() + static_cast<std::ptrdiff_t>(next(edited.size())));
+      } else {
+        edited[next(edited.size())] = line();
+      }
+    }
+    const std::string before = join(base, next(4) != 0);
+    const std::string after = join(edited, next(4) != 0);
+    if (before == after || before.empty() || after.empty() || before.ends_with('\r') || after.ends_with('\r')) {
+      continue;
+    }
+    ++trials;
+    std::string shown;
+    for (const char byte : before + " => " + after) {
+      shown += byte == '\r' ? "\\r" : byte == '\n' ? "\\n" : std::string(1, byte);
+    }
+    repo.ExpectEveryHunkStages(before, after, "trial " + std::to_string(trial) + " [" + shown + "]");
+  }
+  Expect(trials >= 40, "the generator produced enough distinct edits to mean anything");
+}
+
+void TestSomeLinesOfAnAddedOrDeletedFileAreAppliedAlone() {
+  EndingsRepo repo;
+  const std::string text = "l1\nl2\nl3\n";
+  const auto launcher = []() -> const microide::platform::ProcessLauncher& {
+    return microide::platform::LocalProcessLauncher();
+  };
+  microide::compare::CompareBuildOptions added;
+  added.left_exists = false;
+  const CompareModel added_model = BuildCompareModel("", text, added);
+  WriteFile(repo.path / "keep.txt", "keep\n");
+  CommitAll(repo.path, "base", "base");
+
+  WriteFile(repo.file, text);
+  const auto discard = GenerateComparePatchForRows(
+      added_model, "f.txt", 1, 1, microide::project::PatchOptionsFor(PatchOperationKind::DiscardSelectedLines));
+  Expect(discard.has_value(), "a patch for one line of an untracked file");
+  const auto discarded =
+      microide::project::ApplyGitPatch(launcher(), repo.path, discard.value_or(""),
+                                       {.apply_to_index = false, .reverse = true});
+  Expect(discarded.ok && ReadFileOrEmptyIfDeleted(repo.file) == "l1\nl3\n",
+         "discarding one line of an untracked file removes that line: [" + ReadFileOrEmptyIfDeleted(repo.file) +
+             "] " + discarded.output + " patch=[" + discard.value_or("none") + "]");
+
+  WriteFile(repo.file, text);
+  RequireGitCommandSuccess(repo.path, {"add", "f.txt"}, "stage the new file");
+  const auto unstage = GenerateComparePatchForRows(
+      added_model, "f.txt", 1, 1, microide::project::PatchOptionsFor(PatchOperationKind::UnstageSelectedLines));
+  const auto unstaged = microide::project::ApplyGitPatch(launcher(), repo.path, unstage.value_or(""),
+                                                         {.apply_to_index = true, .reverse = true});
+  Expect(unstaged.ok && repo.Index() == "l1\nl3\n",
+         "unstaging one line of a newly added file leaves the others staged: [" + repo.Index() + "] " +
+             unstaged.output + " patch=[" + unstage.value_or("none") + "]");
+
+  CommitAll(repo.path, "whole", "whole");
+  std::filesystem::remove(repo.file);
+  microide::compare::CompareBuildOptions deleted;
+  deleted.right_exists = false;
+  const CompareModel deleted_model = BuildCompareModel(text, "", deleted);
+  const auto stage = GenerateComparePatchForRows(
+      deleted_model, "f.txt", 1, 1, microide::project::PatchOptionsFor(PatchOperationKind::StageSelectedLines));
+  const auto staged =
+      microide::project::ApplyGitPatch(launcher(), repo.path, stage.value_or(""), {.apply_to_index = true});
+  Expect(staged.ok && repo.Index() == "l1\nl3\n",
+         "staging one deleted line of a deleted file leaves the others in the index: [" + repo.Index() + "] " +
+             staged.output + " patch=[" + stage.value_or("none") + "]");
+}
+
+void TestLinesStagedAtTheEndOfTheIndexKeepTheirNewline() {
+  EndingsRepo repo;
+  WriteFile(repo.path / "keep.txt", "keep\n");
+  CommitAll(repo.path, "base", "base");
+  const std::string text = "one\ntwo\nthree\n";
+  WriteFile(repo.file, text);
+  microide::compare::CompareBuildOptions added;
+  added.left_exists = false;
+  const CompareModel model = BuildCompareModel("", text, added);
+  const PatchApplyRequest request{
+      .operation = PatchOperationKind::StageSelectedLines,
+      .target{.repository_root = repo.path,
+              .relative_path = std::filesystem::path("f.txt"),
+              .hunk = std::nullopt,
+              .line_selection = microide::project::PatchLineSelectionFromModelRows(model, 0, 1),
+              .change_span = microide::project::ChangeSpanForRows(model, 0, 1),
+              .working_tree_source = model.right_source},
+  };
+  const auto result = ApplyPatchRequest(microide::platform::LocalProcessLauncher(), request, "unused");
+  Expect(result.category == PatchApplyResultCategory::Success, "the first two lines are staged: " + result.detail);
+  Expect(repo.Index() == "one\ntwo\n",
+         "each with the newline it has in the file, the last one too: [" + repo.Index() + "]");
+}
+
 void TestPatchLineScopeSelectionExcludesExclusiveEndLine() {
   TemporaryDirectory temp_dir;
   const auto repo_path = temp_dir.path();
@@ -1633,6 +1796,14 @@ void RegisterPatchApplyTests(std::vector<TestCase>& tests) {
   tests.push_back({"PatchApply/HeaderQuotesUnsafePaths", TestPatchHeaderQuotesUnsafePaths});
   tests.push_back({"PatchApply/RequestDoesNotCopyModel", TestPatchApplyRequestDoesNotCopyModel});
   tests.push_back({"PatchApply/AHunkIsStagedOnlyFromADiffAgainstHead", TestAHunkIsStagedOnlyFromADiffAgainstHead});
+  tests.push_back({"PatchApply/AHunkBesideALineWithAnotherEndingStages", TestAHunkBesideALineWithAnotherEndingStages});
+  tests.push_back({"PatchApply/AHunkOfAFileWithLoneCarriageReturnsStages",
+                   TestAHunkOfAFileWithLoneCarriageReturnsStages});
+  tests.push_back({"PatchApply/RandomEditsWithMixedLineEndingsStage", TestRandomEditsWithMixedLineEndingsStage});
+  tests.push_back({"PatchApply/SomeLinesOfAnAddedOrDeletedFileAreAppliedAlone",
+                   TestSomeLinesOfAnAddedOrDeletedFileAreAppliedAlone});
+  tests.push_back({"PatchApply/LinesStagedAtTheEndOfTheIndexKeepTheirNewline",
+                   TestLinesStagedAtTheEndOfTheIndexKeepTheirNewline});
   tests.push_back({"PatchApply/LineScopeExcludesExclusiveEndLine",
                    TestPatchLineScopeSelectionExcludesExclusiveEndLine});
   tests.push_back({"PatchApply/GeneratedPatchesApplyWithRealGit",

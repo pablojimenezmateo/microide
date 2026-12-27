@@ -32,6 +32,14 @@ MicroIDE SHALL support staging and unstaging at file, hunk, and selected-line gr
 - **WHEN** a working-tree diff compares against a base other than HEAD or the index, as a branch review does
 - **THEN** MicroIDE SHALL NOT offer to stage or unstage its hunks or lines, because their line numbers are the base's and not HEAD's, and SHALL still offer to discard them
 
+#### Scenario: Lines end differently in one file
+- **WHEN** a hunk is staged, unstaged or discarded in a file that mixes LF, CRLF and lone CR line endings
+- **THEN** the patch SHALL carry each line's own bytes, SHALL break and count lines as Git does (at LF only), and the target SHALL end up with exactly the bytes of the chosen side for those lines
+
+#### Scenario: Some lines of a new or deleted file
+- **WHEN** the user stages, unstages or discards only some lines of a file that one side does not have
+- **THEN** MicroIDE SHALL apply those lines alone, and SHALL NOT create or delete the file unless every line is taken
+
 ### Requirement: Discard Operations Require Preview And Confirmation
 Discard hunk and discard selected-line operations SHALL show the reverse patch or an equivalent exact preview before modifying the worktree. Confirmation SHALL be required for every discard operation.
 

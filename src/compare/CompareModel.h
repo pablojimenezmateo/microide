@@ -101,8 +101,6 @@ struct CompareModel {
   bool right_final_newline_missing = false;
   bool left_absent = false;
   bool right_absent = false;
-  bool left_uses_crlf = false;
-  bool right_uses_crlf = false;
   CompareBuildScratchHandle build_scratch;
 };
 

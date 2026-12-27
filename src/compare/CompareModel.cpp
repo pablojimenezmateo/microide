@@ -883,12 +883,6 @@ static CompareBuildProfile BuildCompareModelProfiledInto(CompareModel& model,
   model.right_final_newline_missing = !right.empty() && right.back() != '\n';
   model.left_absent = options.left_exists.has_value() ? !*options.left_exists : left.empty();
   model.right_absent = options.right_exists.has_value() ? !*options.right_exists : right.empty();
-  const auto uses_crlf = [](const std::string& buffer) {
-    const std::size_t newline = buffer.find('\n');
-    return newline != std::string::npos && newline > 0 && buffer[newline - 1] == '\r';
-  };
-  model.left_uses_crlf = uses_crlf(left);
-  model.right_uses_crlf = uses_crlf(right);
 
   const Clock::time_point total_start = Clock::now();
 

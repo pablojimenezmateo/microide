@@ -198,11 +198,12 @@ std::optional<std::string> PatchApplyService::BuildPatchForRequest(
     const auto& selection = *request.target.line_selection;
     return project::GenerateComparePatchForRows(
         model, request.target.relative_path, selection.first_model_row,
-        selection.last_model_row);
+        selection.last_model_row, project::PatchOptionsFor(request.operation));
   }
   if (request.target.hunk.has_value()) {
     return project::GenerateComparePatch(model, request.target.relative_path,
-                                         request.target.hunk->hunk_index);
+                                         request.target.hunk->hunk_index,
+                                         project::PatchOptionsFor(request.operation));
   }
   return std::nullopt;
 }

@@ -1125,9 +1125,7 @@ void TestBuildCompareModelIntoMatchesAFreshBuild() {
     Expect(rows_equal(recycled, fresh),
            "a recycled rebuild must equal a fresh build of the same inputs");
     Expect(recycled.left_final_newline_missing == fresh.left_final_newline_missing &&
-               recycled.right_final_newline_missing == fresh.right_final_newline_missing &&
-               recycled.left_uses_crlf == fresh.left_uses_crlf &&
-               recycled.right_uses_crlf == fresh.right_uses_crlf,
+               recycled.right_final_newline_missing == fresh.right_final_newline_missing,
            "the whole-model flags are rebuilt too, not carried over");
   }
 }

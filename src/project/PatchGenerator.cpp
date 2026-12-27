@@ -2,7 +2,9 @@
 
 
 #include <algorithm>
+#include <functional>
 #include <limits>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -68,14 +70,6 @@ std::string QuoteGitHeaderPath(std::string_view prefix, std::string_view path) {
   return out;
 }
 
-void AppendPatchLine(std::ostringstream& stream, char prefix, std::string_view text, bool crlf) {
-  stream << prefix << text;
-  if (crlf) {
-    stream << '\r';
-  }
-  stream << '\n';
-}
-
 constexpr std::string_view kNoNewlineMarker = "\\ No newline at end of file\n";
 
 std::size_t ExpandRangeStart(const compare::CompareModel& model,
@@ -108,210 +102,185 @@ std::size_t ExpandRangeEnd(const compare::CompareModel& model,
   return end_row;
 }
 
-int FirstPatchLineNumber(const compare::CompareModel& model,
-                         std::size_t start_row,
-                         std::size_t end_row,
-                         bool right_side) {
-  for (std::size_t row = start_row; row <= end_row; ++row) {
-    const CompareRow& compare_row = model.rows[row];
-    const bool participates =
-        right_side ? compare_row.kind == CompareRowKind::Unchanged ||
-                         compare_row.kind == CompareRowKind::Added ||
-                         compare_row.kind == CompareRowKind::Modified
-                   : compare_row.kind == CompareRowKind::Unchanged ||
-                         compare_row.kind == CompareRowKind::Deleted ||
-                         compare_row.kind == CompareRowKind::Modified;
-    if (!participates) {
-      continue;
-    }
-    const int line = right_side ? compare_row.right_line : compare_row.left_line;
-    if (line > 0) {
-      return line;
-    }
+constexpr std::string_view kLoneCarriageReturn = "\r";
+
+struct SourceLine {
+  std::string_view text;
+  std::string_view terminator;
+  std::size_t offset = 0;
+
+  std::size_t end() const { return offset + text.size() + terminator.size(); }
+  bool LeavesItsGitLineOpen() const { return terminator == kLoneCarriageReturn; }
+};
+
+std::string_view TerminatorAt(std::string_view source, std::size_t offset) {
+  const std::string_view rest = source.substr(offset);
+  if (rest.starts_with("\r\n")) {
+    return rest.substr(0, 2);
   }
-  return 1;
+  return rest.substr(0, rest.starts_with('\n') || rest.starts_with('\r') ? 1 : 0);
 }
 
-int PrecedingSideLine(const compare::CompareModel& model, std::size_t start_row, bool right_side) {
-  for (std::size_t row = start_row; row-- > 0;) {
-    const CompareRow& compare_row = model.rows[row];
-    const int line = right_side ? compare_row.right_line : compare_row.left_line;
-    if (line > 0) {
-      return line;
+bool HasSide(const CompareRow& row, bool right_side) {
+  return (right_side ? row.right_line : row.left_line) > 0;
+}
+
+std::optional<SourceLine> SourceLineOf(const compare::CompareModel& model, const CompareRow& row, bool right_side) {
+  const std::string_view source = right_side ? *model.right_source : *model.left_source;
+  const std::string_view text = right_side ? row.right_text : row.left_text;
+  const std::less<const char*> before;
+  const bool inside = text.data() != nullptr && !before(text.data(), source.data()) &&
+                      !before(source.data() + source.size(), text.data() + text.size());
+  if (!inside) {
+    return text.empty() ? std::optional<SourceLine>(SourceLine{.offset = source.size()}) : std::nullopt;
+  }
+  const auto offset = static_cast<std::size_t>(text.data() - source.data());
+  return SourceLine{.text = text, .terminator = TerminatorAt(source, offset + text.size()), .offset = offset};
+}
+
+bool GitLineIsOpenBefore(const compare::CompareModel& model, std::size_t row, bool right_side) {
+  while (row-- > 0) {
+    if (HasSide(model.rows[row], right_side)) {
+      const std::optional<SourceLine> line = SourceLineOf(model, model.rows[row], right_side);
+      return line.has_value() && line->LeavesItsGitLineOpen();
     }
   }
-  return 0;
+  return false;
 }
+
+std::size_t SideOffsetAtRow(const compare::CompareModel& model, std::size_t row, bool right_side) {
+  for (; row < model.rows.size(); ++row) {
+    if (HasSide(model.rows[row], right_side)) {
+      if (const std::optional<SourceLine> line = SourceLineOf(model, model.rows[row], right_side)) {
+        return line->offset;
+      }
+    }
+  }
+  return (right_side ? *model.right_source : *model.left_source).size();
+}
+
+int GitLinesBefore(std::string_view source, std::size_t offset) {
+  return static_cast<int>(std::ranges::count(source.substr(0, offset), '\n'));
+}
+
+struct PatchBodyLine {
+  char prefix = ' ';
+  std::string_view text;
+  bool no_newline_after = false;
+};
+
+struct PatchBody {
+  std::vector<PatchBodyLine> lines;
+  int old_count = 0;
+  int new_count = 0;
+  bool has_change = false;
+
+  void Append(char prefix, std::string_view bytes) {
+    while (!bytes.empty()) {
+      const std::size_t newline = bytes.find('\n');
+      const bool unterminated = newline == std::string_view::npos;
+      lines.push_back(PatchBodyLine{prefix, bytes.substr(0, newline), unterminated});
+      bytes.remove_prefix(unterminated ? bytes.size() : newline + 1);
+      old_count += prefix != '+' ? 1 : 0;
+      new_count += prefix != '-' ? 1 : 0;
+      has_change = has_change || prefix != ' ';
+    }
+  }
+};
+
+struct PendingGitLines {
+  std::string_view source;
+  std::size_t begin = std::string_view::npos;
+  std::size_t end = 0;
+  bool open = false;
+
+  void Take(const SourceLine& line) {
+    if (begin == std::string_view::npos) {
+      begin = line.offset;
+    }
+    end = line.end();
+    open = line.LeavesItsGitLineOpen();
+  }
+  std::string_view bytes() const {
+    return begin == std::string_view::npos ? std::string_view() : source.substr(begin, end - begin);
+  }
+  void Clear() {
+    begin = std::string_view::npos;
+    open = false;
+  }
+};
+
+struct PatchContext {
+  std::size_t before = 0;
+  std::size_t after = 0;
+};
 
 std::optional<std::string> BuildUnifiedPatch(const compare::CompareModel& model,
                                              const std::filesystem::path& relative_path,
                                              std::size_t start_row,
                                              std::size_t end_row,
-                                             const PatchGenerationOptions& options) {
+                                             const PatchGenerationOptions& options,
+                                             PatchContext context) {
   if (model.rows.empty() || start_row >= model.rows.size()) {
     return std::nullopt;
   }
   end_row = std::min(end_row, model.rows.size() - 1);
-  start_row = ExpandRangeStart(model, start_row, options.context_lines);
-  end_row = ExpandRangeEnd(model, end_row, options.context_lines);
-
-  const bool is_new_file = model.left_absent && !model.right_absent;
-  const bool is_deleted_file = !model.left_absent && model.right_absent;
-
-  int last_left_line = 0;
-  int last_right_line = 0;
-  for (const CompareRow& row : model.rows) {
-    last_left_line = std::max(last_left_line, row.left_line);
-    last_right_line = std::max(last_right_line, row.right_line);
+  start_row = ExpandRangeStart(model, start_row, context.before);
+  end_row = ExpandRangeEnd(model, end_row, context.after);
+  while (start_row > 0 &&
+         (GitLineIsOpenBefore(model, start_row, false) || GitLineIsOpenBefore(model, start_row, true))) {
+    --start_row;
   }
 
-  const auto left_no_newline = [&](int left_line) {
-    return left_line == last_left_line && model.left_final_newline_missing;
+  PatchBody body;
+  PendingGitLines old_side{.source = *model.left_source};
+  PendingGitLines new_side{.source = *model.right_source};
+  bool every_row_unchanged = true;
+  std::size_t pending_rows = 0;
+  const auto flush = [&] {
+    const std::string_view old_bytes = old_side.bytes();
+    const std::string_view new_bytes = new_side.bytes();
+    const bool differs_by_line_ending_only =
+        pending_rows == 1 && old_bytes.ends_with('\n') && new_bytes.ends_with('\n');
+    if (every_row_unchanged && (old_bytes == new_bytes || differs_by_line_ending_only)) {
+      body.Append(' ', options.applied_in_reverse ? new_bytes : old_bytes);
+    } else {
+      body.Append('-', old_bytes);
+      body.Append('+', new_bytes);
+    }
+    old_side.Clear();
+    new_side.Clear();
+    every_row_unchanged = true;
+    pending_rows = 0;
   };
-  const auto right_no_newline = [&](int right_line) {
-    return right_line == last_right_line && model.right_final_newline_missing;
-  };
-
-  struct PatchBodyLine {
-    char prefix = ' ';
-    std::string_view text;
-    bool no_newline_after = false;
-  };
-  std::vector<PatchBodyLine> body_lines;
-  if (end_row >= start_row) {
-    body_lines.reserve(end_row - start_row + 2);
-  }
-  std::vector<std::uint8_t> adds_after(end_row - start_row + 2, 0);
-  std::vector<std::uint8_t> deletes_after(end_row - start_row + 2, 0);
-  for (std::size_t row = end_row + 1; row-- > start_row;) {
-    const std::size_t slot = row - start_row;
-    const CompareRowKind kind = model.rows[row].kind;
-    adds_after[slot] = adds_after[slot + 1] ||
-                       ((kind == CompareRowKind::Added || kind == CompareRowKind::Modified) ? 1 : 0);
-    deletes_after[slot] =
-        deletes_after[slot + 1] ||
-        ((kind == CompareRowKind::Deleted || kind == CompareRowKind::Modified) ? 1 : 0);
-  }
-  bool has_change = false;
-  for (std::size_t row = start_row; row <= end_row; ++row) {
+  for (std::size_t row = start_row;
+       row < model.rows.size() && (row <= end_row || old_side.open || new_side.open); ++row) {
     const CompareRow& compare_row = model.rows[row];
-    switch (compare_row.kind) {
-      case CompareRowKind::Unchanged: {
-        const std::string_view context_text =
-            compare_row.left_text.empty() ? std::string_view(compare_row.right_text)
-                                          : std::string_view(compare_row.left_text);
-        if (context_text.empty()) {
-          const bool left_is_phantom = compare_row.left_line == last_left_line &&
-                                       !model.left_final_newline_missing;
-          const bool right_is_phantom = compare_row.right_line == last_right_line &&
-                                        !model.right_final_newline_missing;
-          if (left_is_phantom && right_is_phantom) {
-            break;
-          }
-          if (left_is_phantom) {
-            body_lines.push_back(PatchBodyLine{'+', std::string_view(compare_row.right_text),
-                                               right_no_newline(compare_row.right_line)});
-            has_change = true;
-            break;
-          }
-          if (right_is_phantom) {
-            body_lines.push_back(PatchBodyLine{'-', std::string_view(compare_row.left_text),
-                                               left_no_newline(compare_row.left_line)});
-            has_change = true;
-            break;
-          }
-        }
-        const bool left_last_no_nl = left_no_newline(compare_row.left_line);
-        const bool right_last_no_nl = right_no_newline(compare_row.right_line);
-        const bool new_side_continues = adds_after[row - start_row + 1] != 0;
-        const bool old_side_continues = deletes_after[row - start_row + 1] != 0;
-        if (left_last_no_nl && new_side_continues) {
-          body_lines.push_back(PatchBodyLine{'-', context_text, true});
-          body_lines.push_back(PatchBodyLine{'+', context_text, right_last_no_nl});
-          has_change = true;
-          break;
-        }
-        if (right_last_no_nl && old_side_continues) {
-          body_lines.push_back(PatchBodyLine{'-', context_text, false});
-          body_lines.push_back(PatchBodyLine{'+', context_text, true});
-          has_change = true;
-          break;
-        }
-        body_lines.push_back(PatchBodyLine{' ', context_text, left_last_no_nl});
-        break;
+    for (const bool right_side : {false, true}) {
+      if (!HasSide(compare_row, right_side)) {
+        continue;
       }
-      case CompareRowKind::Deleted:
-        if (compare_row.left_text.empty() && compare_row.left_line == last_left_line &&
-            !model.left_final_newline_missing) {
-          break;
-        }
-        body_lines.push_back(
-            PatchBodyLine{'-', compare_row.left_text, left_no_newline(compare_row.left_line)});
-        has_change = true;
-        break;
-      case CompareRowKind::Added:
-        if (compare_row.right_text.empty() && compare_row.right_line == last_right_line &&
-            !model.right_final_newline_missing) {
-          break;
-        }
-        body_lines.push_back(
-            PatchBodyLine{'+', compare_row.right_text, right_no_newline(compare_row.right_line)});
-        has_change = true;
-        break;
-      case CompareRowKind::Modified: {
-        const bool left_is_phantom = compare_row.left_text.empty() &&
-                                     compare_row.left_line == last_left_line &&
-                                     !model.left_final_newline_missing;
-        const bool right_is_phantom = compare_row.right_text.empty() &&
-                                      compare_row.right_line == last_right_line &&
-                                      !model.right_final_newline_missing;
-        if (!left_is_phantom) {
-          body_lines.push_back(
-              PatchBodyLine{'-', compare_row.left_text, left_no_newline(compare_row.left_line)});
-        }
-        if (!right_is_phantom) {
-          body_lines.push_back(PatchBodyLine{'+', compare_row.right_text,
-                                             right_no_newline(compare_row.right_line)});
-        }
-        has_change = has_change || !left_is_phantom || !right_is_phantom;
-        break;
+      const std::optional<SourceLine> line = SourceLineOf(model, compare_row, right_side);
+      if (!line.has_value()) {
+        return std::nullopt;
       }
+      (right_side ? new_side : old_side).Take(*line);
+    }
+    every_row_unchanged = every_row_unchanged && compare_row.kind == CompareRowKind::Unchanged;
+    ++pending_rows;
+    if (!old_side.open && !new_side.open) {
+      flush();
     }
   }
-
-  if (!has_change) {
+  flush();
+  if (!body.has_change) {
     return std::nullopt;
   }
 
-  if (is_new_file) {
-    std::erase_if(body_lines, [](const PatchBodyLine& line) { return line.prefix != '+'; });
-  } else if (is_deleted_file) {
-    std::erase_if(body_lines, [](const PatchBodyLine& line) { return line.prefix != '-'; });
-  }
-
-  int old_count = 0;
-  int new_count = 0;
-  for (const PatchBodyLine& line : body_lines) {
-    if (line.prefix == ' ' || line.prefix == '-') {
-      ++old_count;
-    }
-    if (line.prefix == ' ' || line.prefix == '+') {
-      ++new_count;
-    }
-  }
-
-  const int old_range_count = is_new_file ? 0 : old_count;
-  const int new_range_count = is_deleted_file ? 0 : new_count;
-  const int old_range_start =
-      is_new_file ? 0
-      : old_range_count == 0 ? PrecedingSideLine(model, start_row, false)
-                             : FirstPatchLineNumber(model, start_row, end_row, false);
-  const int new_range_start =
-      is_deleted_file ? 0
-      : is_new_file   ? 1
-      : old_range_count == 0 ? old_range_start + 1
-      : new_range_count == 0 ? (old_range_start > 0 ? old_range_start - 1 : 0)
-                             : old_range_start;
+  const int old_lines_before = GitLinesBefore(*model.left_source, SideOffsetAtRow(model, start_row, false));
+  const int new_lines_before = GitLinesBefore(*model.right_source, SideOffsetAtRow(model, start_row, true));
+  const int old_range_start = old_lines_before + (body.old_count > 0 ? 1 : 0);
+  const int new_range_start = new_lines_before + (body.new_count > 0 ? 1 : 0);
 
   const std::string path = relative_path.generic_string();
   const std::string a_path = QuoteGitHeaderPath("a/", path);
@@ -319,11 +288,11 @@ std::optional<std::string> BuildUnifiedPatch(const compare::CompareModel& model,
 
   std::ostringstream stream;
   stream << "diff --git " << a_path << ' ' << b_path << '\n';
-  if (is_new_file) {
+  if (model.left_absent && !model.right_absent) {
     stream << "new file mode 100644\n";
     stream << "--- /dev/null\n";
     stream << "+++ " << b_path << '\n';
-  } else if (is_deleted_file) {
+  } else if (!model.left_absent && model.right_absent) {
     stream << "deleted file mode 100644\n";
     stream << "--- " << a_path << '\n';
     stream << "+++ /dev/null\n";
@@ -331,12 +300,11 @@ std::optional<std::string> BuildUnifiedPatch(const compare::CompareModel& model,
     stream << "--- " << a_path << '\n';
     stream << "+++ " << b_path << '\n';
   }
-  stream << "@@ -" << old_range_start << ',' << old_range_count << " +" << new_range_start << ','
-         << new_range_count << " @@\n";
+  stream << "@@ -" << old_range_start << ',' << body.old_count << " +" << new_range_start << ','
+         << body.new_count << " @@\n";
 
-  for (const PatchBodyLine& line : body_lines) {
-    const bool side_crlf = line.prefix == '+' ? model.right_uses_crlf : model.left_uses_crlf;
-    AppendPatchLine(stream, line.prefix, line.text, side_crlf && !line.no_newline_after);
+  for (const PatchBodyLine& line : body.lines) {
+    stream << line.prefix << line.text << '\n';
     if (line.no_newline_after) {
       stream << kNoNewlineMarker;
     }
@@ -348,41 +316,173 @@ std::optional<std::string> BuildUnifiedPatch(const compare::CompareModel& model,
   return stream.str();
 }
 
+struct ChangedRows {
+  std::size_t first = 0;
+  std::size_t last = 0;
+  bool any = false;
+  bool any_outside = false;
+};
+
+ChangedRows ChangedRowsOf(const compare::CompareModel& model, std::size_t first_row, std::size_t last_row) {
+  ChangedRows changed;
+  for (std::size_t row = 0; row < model.rows.size(); ++row) {
+    if (model.rows[row].kind == CompareRowKind::Unchanged) {
+      continue;
+    }
+    if (row < first_row || row > last_row) {
+      changed.any_outside = true;
+      continue;
+    }
+    changed.first = changed.any ? changed.first : row;
+    changed.last = row;
+    changed.any = true;
+  }
+  return changed;
 }
 
-namespace {
+PatchContext ContextOnBothSides(const PatchGenerationOptions& options) {
+  return PatchContext{.before = options.context_lines, .after = options.context_lines};
+}
+
+bool AGitLineStartsAmong(const compare::CompareModel& model, std::size_t first_row, std::size_t end_row) {
+  for (std::size_t row = first_row; row < end_row; ++row) {
+    if (!GitLineIsOpenBefore(model, row, false) && !GitLineIsOpenBefore(model, row, true)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+PatchContext ContextShortOfOtherChanges(const compare::CompareModel& model,
+                                        const ChangedRows& changed,
+                                        std::size_t limit) {
+  const std::size_t first_before = ExpandRangeStart(model, changed.first, limit);
+  const std::size_t last_after = ExpandRangeEnd(model, changed.last, limit);
+  const bool a_whole_line_before = AGitLineStartsAmong(model, first_before + 1, changed.first + 1);
+  const bool a_whole_line_after = AGitLineStartsAmong(model, changed.last + 1, last_after + 1);
+  return PatchContext{.before = a_whole_line_before ? changed.first - first_before : limit,
+                      .after = a_whole_line_after ? last_after - changed.last : limit};
+}
+
+std::optional<std::string> PatchOfEveryChange(const compare::CompareModel& model,
+                                              const std::filesystem::path& relative_path,
+                                              const PatchGenerationOptions& options,
+                                              PatchContext context) {
+  const ChangedRows changed = ChangedRowsOf(model, 0, model.rows.size());
+  return changed.any ? BuildUnifiedPatch(model, relative_path, changed.first, changed.last, options, context)
+                     : std::nullopt;
+}
+
+struct TextLine {
+  std::string_view text;
+  std::string_view terminator;
+};
+
+std::string_view TerminatorToJoinOn(std::span<const TextLine> lines, std::size_t index) {
+  for (std::size_t next = index; next < lines.size(); ++next) {
+    if (!lines[next].terminator.empty()) {
+      return lines[next].terminator;
+    }
+  }
+  while (index-- > 0) {
+    if (!lines[index].terminator.empty()) {
+      return lines[index].terminator;
+    }
+  }
+  return "\n";
+}
+
+std::string JoinLineText(std::span<const TextLine> lines, bool final_newline) {
+  std::string out;
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    out.append(lines[i].text);
+    if (i + 1 < lines.size() || final_newline) {
+      out.append(TerminatorToJoinOn(lines, i));
+    }
+  }
+  return out;
+}
+
+std::optional<std::string> TextWithRowsTakenFromTheOtherSide(const compare::CompareModel& model,
+                                                             std::size_t first_row,
+                                                             std::size_t last_row,
+                                                             bool kept_side_is_right) {
+  std::vector<TextLine> lines;
+  lines.reserve(model.rows.size());
+  for (std::size_t row = 0; row < model.rows.size(); ++row) {
+    const CompareRow& compare_row = model.rows[row];
+    const bool taken = row >= first_row && row <= last_row && compare_row.kind != CompareRowKind::Unchanged;
+    const bool side = taken ? !kept_side_is_right : kept_side_is_right;
+    if (!HasSide(compare_row, side)) {
+      continue;
+    }
+    const std::optional<SourceLine> line = SourceLineOf(model, compare_row, side);
+    const std::optional<SourceLine> other =
+        HasSide(compare_row, !side) ? SourceLineOf(model, compare_row, !side) : std::nullopt;
+    if (!line.has_value()) {
+      return std::nullopt;
+    }
+    lines.push_back(TextLine{line->text, line->terminator.empty() && other.has_value() ? other->terminator
+                                                                                        : line->terminator});
+  }
+  return JoinLineText(lines, false);
+}
+
+std::optional<std::string> PatchOfRowsAlone(const compare::CompareModel& model,
+                                            const std::filesystem::path& relative_path,
+                                            const ChangedRows& changed,
+                                            const PatchGenerationOptions& options) {
+  const std::size_t first_row = changed.first;
+  const std::size_t last_row = changed.last;
+  const bool reverse = options.applied_in_reverse;
+  const std::optional<std::string> composed = TextWithRowsTakenFromTheOtherSide(model, first_row, last_row, reverse);
+  if (!composed.has_value()) {
+    return std::nullopt;
+  }
+  const bool composed_exists = !composed->empty() || !(reverse ? model.left_absent : model.right_absent);
+  compare::CompareBuildOptions build;
+  build.refine_hunks = false;
+  build.left_exists = reverse ? composed_exists : !model.left_absent;
+  build.right_exists = reverse ? !model.right_absent : composed_exists;
+  compare::CompareModel alone;
+  compare::CompareTextBuffer composed_text = compare::MakeCompareText(*composed);
+  (void)compare::BuildCompareModelInto(alone, reverse ? composed_text : model.left_source,
+                                       reverse ? model.right_source : composed_text, build);
+  return PatchOfEveryChange(alone, relative_path, options,
+                            ContextShortOfOtherChanges(model, changed, options.context_lines));
+}
+
+std::optional<std::string> PatchOfRows(const compare::CompareModel& model,
+                                       const std::filesystem::path& relative_path,
+                                       std::size_t first_row,
+                                       std::size_t last_row,
+                                       const PatchGenerationOptions& options) {
+  const ChangedRows changed = ChangedRowsOf(model, first_row, last_row);
+  if (!changed.any) {
+    return std::nullopt;
+  }
+  return changed.any_outside ? PatchOfRowsAlone(model, relative_path, changed, options)
+                             : BuildUnifiedPatch(model, relative_path, changed.first, changed.last, options,
+                                                 ContextOnBothSides(options));
+}
 
 struct LineText {
-  std::vector<std::string_view> lines;
+  std::vector<TextLine> lines;
   bool final_newline = false;
 };
 
 LineText SplitLineText(std::string_view text) {
   LineText out;
-  if (text.empty()) {
-    return out;
-  }
-  out.final_newline = text.back() == '\n';
+  out.final_newline = text.ends_with('\n');
   std::size_t start = 0;
   while (start < text.size()) {
-    const std::size_t newline = text.find('\n', start);
-    if (newline == std::string_view::npos) {
-      out.lines.push_back(text.substr(start));
-      break;
-    }
-    out.lines.push_back(text.substr(start, newline - start));
-    start = newline + 1;
+    const std::size_t end = std::min(text.find_first_of("\r\n", start), text.size());
+    const std::string_view terminator = TerminatorAt(text, end);
+    out.lines.push_back(TextLine{text.substr(start, end - start), terminator});
+    start = end + terminator.size();
   }
-  return out;
-}
-
-std::string JoinLineText(const std::vector<std::string_view>& lines, bool final_newline) {
-  std::string out;
-  for (std::size_t i = 0; i < lines.size(); ++i) {
-    out.append(lines[i]);
-    if (i + 1 < lines.size() || final_newline) {
-      out.push_back('\n');
-    }
+  if (!text.empty() && !out.lines.back().terminator.empty() && !out.final_newline) {
+    out.lines.push_back(TextLine{});
   }
   return out;
 }
@@ -554,20 +654,28 @@ StagingPatchOutcome BuildStagingPatch(std::string_view head_text,
     return outcome;
   }
 
-  std::vector<std::string_view> desired;
+  std::vector<TextLine> desired;
   desired.reserve(index.lines.size() + (to_last + 1 - to_first));
   for (std::size_t i = 1; i < index_first; ++i) {
     desired.push_back(index.lines[i - 1]);
   }
+  if (!desired.empty() && desired.back().terminator.empty() && to_first > 1) {
+    desired.back().terminator = to.lines[to_first - 2].terminator;
+  }
   for (std::size_t i = to_first; i <= to_last; ++i) {
     desired.push_back(to.lines[i - 1]);
+  }
+  if (to_last >= to_first && desired.back().terminator.empty() && index_last > 0) {
+    desired.back().terminator = index.lines[index_last - 1].terminator;
   }
   for (std::size_t i = index_last + 1; i <= index.lines.size(); ++i) {
     desired.push_back(index.lines[i - 1]);
   }
-  const bool desired_final_newline =
-      span.covers_end ? (desired.empty() ? false : to.final_newline) : index.final_newline;
-  const std::string desired_joined = JoinLineText(desired, desired_final_newline);
+  if (span.covers_end && !desired.empty() && !to.lines.empty()) {
+    desired.back().terminator = to.lines.back().terminator;
+  }
+  const bool desired_ends_terminated = !desired.empty() && !desired.back().terminator.empty();
+  const std::string desired_joined = JoinLineText(desired, desired_ends_terminated);
   if (desired_joined == index_joined) {
     outcome.already_applied = true;
     return outcome;
@@ -580,24 +688,16 @@ StagingPatchOutcome BuildStagingPatch(std::string_view head_text,
       !desired_joined.empty() || (stage ? worktree_exists : head_exists);
   const compare::CompareModel index_to_desired =
       compare::BuildCompareModel(index_joined, desired_joined, existence);
-  std::optional<std::size_t> first_change;
-  std::optional<std::size_t> last_change;
-  for (std::size_t row = 0; row < index_to_desired.rows.size(); ++row) {
-    if (index_to_desired.rows[row].kind == CompareRowKind::Unchanged) {
-      continue;
-    }
-    if (!first_change.has_value()) {
-      first_change = row;
-    }
-    last_change = row;
-  }
-  if (!first_change.has_value()) {
+  if (!ChangedRowsOf(index_to_desired, 0, index_to_desired.rows.size()).any) {
     outcome.already_applied = true;
     return outcome;
   }
-  outcome.patch = GenerateComparePatchForRows(index_to_desired, relative_path, *first_change,
-                                              *last_change, options);
+  outcome.patch = PatchOfEveryChange(index_to_desired, relative_path, options, ContextOnBothSides(options));
   return outcome;
+}
+
+PatchGenerationOptions PatchOptionsFor(PatchOperationKind operation) {
+  return PatchGenerationOptions{.applied_in_reverse = PatchOperationReversesPatch(operation)};
 }
 
 std::optional<std::string> GenerateComparePatch(const compare::CompareModel& model,
@@ -608,9 +708,8 @@ std::optional<std::string> GenerateComparePatch(const compare::CompareModel& mod
     return std::nullopt;
   }
   const compare::CompareHunk& hunk = model.hunks[static_cast<std::size_t>(hunk_index)];
-  return BuildUnifiedPatch(model, relative_path,
-                           static_cast<std::size_t>(std::max(0, hunk.start_row)),
-                           static_cast<std::size_t>(std::max(0, hunk.end_row)), options);
+  return PatchOfRows(model, relative_path, static_cast<std::size_t>(std::max(0, hunk.start_row)),
+                     static_cast<std::size_t>(std::max(0, hunk.end_row)), options);
 }
 
 std::optional<std::string> GenerateComparePatchForRows(
@@ -624,7 +723,7 @@ std::optional<std::string> GenerateComparePatchForRows(
   }
   last_model_row = std::min(last_model_row, model.rows.size() - 1);
   first_model_row = std::min(first_model_row, last_model_row);
-  return BuildUnifiedPatch(model, relative_path, first_model_row, last_model_row, options);
+  return PatchOfRows(model, relative_path, first_model_row, last_model_row, options);
 }
 
 std::optional<PatchLineSelection> PatchLineSelectionFromModelRows(
