@@ -1,4 +1,5 @@
 """The latency oracle's profile of a late reply: perf of the app's main thread."""
+import os
 import shutil
 import subprocess
 import sys
@@ -6,6 +7,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import microide_qa as q
 
@@ -58,6 +60,19 @@ class MainThreadProfilerTests(unittest.TestCase):
         finally:
             busy.kill()
             busy.wait()
+
+    def test_the_report_asks_no_server_for_debug_info(self) -> None:
+        # A slow debuginfod answer took the report's whole time and left it empty.
+        with tempfile.TemporaryDirectory() as work:
+            data = Path(work) / "latency.perf.data"
+            data.write_bytes(b"")
+            recorded = mock.Mock()
+            profiler = q.MainThreadProfiler(recorded, data, Path(sys.executable))
+            with mock.patch.dict(os.environ, {"DEBUGINFOD_URLS": "https://debuginfod.example"}), \
+                    mock.patch.object(q.subprocess, "run", return_value=mock.Mock(stdout=b"Samples")) as run:
+                self.assertEqual(profiler.finish(), "Samples")
+            self.assertNotIn("DEBUGINFOD_URLS", run.call_args.kwargs["env"])
+            self.assertIn("PATH", run.call_args.kwargs["env"])
 
     def test_no_profile_under_rr(self) -> None:
         # The recorder owns the tracee's counters; the recording replays the turn.

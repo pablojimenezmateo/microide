@@ -685,14 +685,19 @@ class MainThreadProfiler:
             self.data.unlink()
 
     def finish(self) -> str:
-        """The main thread's hottest functions (self time) and their callers."""
+        """The main thread's hottest functions (self time) and their callers.
+
+        Without DEBUGINFOD_URLS: with it perf asks Ubuntu's server for the debug
+        info of every library in a sample, and a slow answer took the report's
+        whole 120 s and left nothing to show."""
+        offline = {name: value for name, value in os.environ.items() if name != "DEBUGINFOD_URLS"}
         try:
             if not self._stop():
                 return ""
             report = subprocess.run(
                 ["perf", "report", "-i", str(self.data), "--stdio", "--no-children", "--sort", "dso,symbol",
                  "--percent-limit", "2", "-g", "caller,2,callee,function,percent", "--max-stack", "16"],
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120, check=False)
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120, check=False, env=offline)
             text = report.stdout.decode("utf-8", "replace")
             return text[:self.REPORT_BYTES]
         except (OSError, subprocess.TimeoutExpired):
