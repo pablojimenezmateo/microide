@@ -162,12 +162,7 @@ void PrepareBottomPanelHeaderFrame(PreparedFrameState& frame, const BottomPanelH
         .rect = render::SnapToDevicePixelsF(inputs.renderer, header.divider),
         .fingerprint = PaintFingerprint().Add(header.divider).Add(header.divider_active).Add(palette_key).value()});
     units.push_back(DerivedDamage::Unit{.rect = render::SnapToDevicePixelsF(inputs.renderer, header.header),
-                                        .fingerprint = PaintFingerprint()
-                                                           .Add(strip.dragging)
-                                                           .Add(strip.drag_source)
-                                                           .Add(strip.drag_pointer_x)
-                                                           .Add(strip.drag_grab_offset_x)
-                                                           .value()});
+                                        .fingerprint = FingerprintOfStripDrag(strip)});
     const SDL_FRect body = BottomPanelContentRect(*inputs.layout);
     units.push_back(DerivedDamage::Unit{
         .rect = render::SnapToDevicePixelsF(inputs.renderer, body),

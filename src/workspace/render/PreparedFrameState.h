@@ -1065,21 +1065,34 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::PanelButtonPaint& b
   return PaintFingerprint().Add(rect).Add(hovered).Add(hidden).Add(palette).value();
 }
 
+inline std::uint64_t FingerprintOfStripDrag(const PreparedFrameState::TabStripPaint& strip) {
+  PaintFingerprint key;
+  key.Add(strip.dragging);
+  if (!strip.dragging) {
+    return key.value();
+  }
+  key.Add(strip.drag_tabs_strip).Add(strip.drag_source).Add(strip.drag_pointer_x).Add(strip.drag_grab_offset_x);
+  if (const VisibleStripTab* ghost = DraggedStripTab(strip.drag_tabs, strip.drag_source); ghost != nullptr) {
+    key.Add(ghost->rect).Add(std::string_view(ghost->display_title)).Add(std::string_view(ghost->badge_text));
+    key.Add(ghost->badge_color).Add(ghost->show_badge).Add(ghost->remote_state.has_value());
+    key.Add(ghost->remote_state.value_or(editor::WelcomeStageState::Done)).Add(ghost->leading_glyph);
+  }
+  return key.value();
+}
+
 inline std::uint64_t FingerprintOfStripChrome(const PreparedFrameState::TabStripPaint& strip, std::uint64_t palette) {
   const auto& [shown, placeholder, tabs, text, group_divider, overflow, dragging, drag_tabs, drag_tabs_strip,
                drag_source, drag_pointer_x, drag_grab_offset_x] = strip;
   (void)text;
+  (void)dragging;
+  (void)drag_tabs;
+  (void)drag_tabs_strip;
+  (void)drag_source;
+  (void)drag_pointer_x;
+  (void)drag_grab_offset_x;
   PaintFingerprint key;
   key.Add(shown).Add(placeholder).Add(tabs.size()).Add(group_divider);
-  key.Add(FingerprintOf(overflow, palette)).Add(dragging);
-  if (dragging) {
-    key.Add(drag_tabs_strip).Add(drag_source).Add(drag_pointer_x).Add(drag_grab_offset_x);
-    if (const VisibleStripTab* ghost = DraggedStripTab(drag_tabs, drag_source); ghost != nullptr) {
-      key.Add(ghost->rect).Add(std::string_view(ghost->display_title)).Add(std::string_view(ghost->badge_text));
-      key.Add(ghost->badge_color).Add(ghost->show_badge).Add(ghost->remote_state.has_value());
-      key.Add(ghost->remote_state.value_or(editor::WelcomeStageState::Done)).Add(ghost->leading_glyph);
-    }
-  }
+  key.Add(FingerprintOf(overflow, palette)).Add(FingerprintOfStripDrag(strip));
   return key.value();
 }
 

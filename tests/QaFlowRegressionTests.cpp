@@ -9167,6 +9167,49 @@ void TestADragAcrossPanelTabsLeavesNoHoveredCloseButton() {
       "its release");
 }
 
+void TestADraggedTerminalTabShowsTheTitleItsProgramSets() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("notes.txt", "notes\n");
+  for (int shell = 0; shell < 3; ++shell) {
+    TestAccess::OpenTerminalViaService(fixture.shell);
+  }
+  const auto set_title = [&](std::size_t tab, std::string_view title) {
+    TerminalSessionTestAccess::AppendOutput(TestAccess::TerminalTabSession(fixture.shell, tab),
+                                            "\x1b]0;" + std::string(title) + "\x07");
+    TestAccess::ConsumeTerminalSessionUpdates(fixture.shell);
+  };
+  for (std::size_t tab = 0; tab < 3; ++tab) {
+    set_title(tab, "title-one");
+  }
+  TestAccess::NoteLayoutInputsChanged(fixture.shell);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "three titled shells");
+  std::vector<SDL_FRect> tabs;
+  const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+  for (const util::JsonValue& entry : ui["elements"].AsArray()) {
+    if (entry["kind"].AsString() == "panel-tab" && entry["name"].AsString().find("title-one") != std::string::npos) {
+      const auto& r = entry["rect"].AsArray();
+      tabs.push_back(SDL_FRect{static_cast<float>(r[0].AsInt()), static_cast<float>(r[1].AsInt()),
+                               static_cast<float>(r[2].AsInt()), static_cast<float>(r[3].AsInt())});
+    }
+  }
+  Expect(tabs.size() == 3, "the panel shows the three titles");
+  if (tabs.size() != 3) {
+    return;
+  }
+  const float x = tabs[1].x + 12.0f;
+  const float y = tabs[1].y + tabs[1].h * 0.5f;
+  SDL_Event motion = MouseMotionEvent(x + 20.0f, y);
+  motion.motion.state = SDL_BUTTON_LMASK;
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(x, y),
+                                                     MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y), motion}),
+                      "the second tab lifted");
+  Expect(TestAccess::TabDragActive(fixture.shell), "it is being dragged");
+  set_title(1, "title-two");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "its program naming itself during the drag");
+}
+
 void TestADraggedTabsGhostAndItsShadowPaintInsideTheStrip() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -14196,6 +14239,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestADragAcrossPanelTabsLeavesNoHoveredCloseButton);
   AddTest(tests, "QaFlowRegression/TheActiveIndentGuideRepaintsTheRowsItLeavesAndReaches",
           TestTheActiveIndentGuideRepaintsTheRowsItLeavesAndReaches);
+  AddTest(tests, "QaFlowRegression/ADraggedTerminalTabShowsTheTitleItsProgramSets",
+          TestADraggedTerminalTabShowsTheTitleItsProgramSets);
   AddTest(tests, "QaFlowRegression/ADraggedTabsGhostAndItsShadowPaintInsideTheStrip",
           TestADraggedTabsGhostAndItsShadowPaintInsideTheStrip);
   AddTest(tests, "QaFlowRegression/SearchResultsCaughtUpAtFramePrepRepaintTheirCount",
