@@ -8,6 +8,10 @@
 #include "support/SoftwareCanvas.h"
 #include "workspace/render/PreparedFrameState.h"
 
+#include <algorithm>
+#include <cstdlib>
+#include <random>
+#include <utility>
 #include <string>
 #include <cmath>
 #include <vector>
@@ -444,6 +448,76 @@ void TestAClipStableLineAboveTheCanvasPaintsNoRowOfIt() {
   Expect(canvas.PixelAt(3, 5).r == 255 && canvas.PixelAt(9, 5).r == 255, "a line inside is on the row it starts in");
 }
 
+void TestALineIsWalkedOnlyAcrossTheBoundsAndKeepsItsPixels() {
+  std::mt19937 rng(20261228u);
+  const auto between = [&rng](int low, int high) {
+    return low + static_cast<int>(rng() % static_cast<unsigned>(high - low + 1));
+  };
+  for (int round = 0; round < 2000; ++round) {
+    const SDL_Rect bounds{between(-20, 20), between(-20, 20), between(0, 60), between(0, 60)};
+    const int x1 = between(-300, 300);
+    const int y1 = between(-300, 300);
+    const int x2 = between(-300, 300);
+    const int y2 = between(-300, 300);
+    const bool x_major = std::abs(x2 - x1) >= std::abs(y2 - y1);
+    const auto in_the_band = [&](int x, int y) {
+      return x_major ? x >= bounds.x && x < bounds.x + bounds.w : y >= bounds.y && y < bounds.y + bounds.h;
+    };
+    std::vector<std::pair<int, int>> whole;
+    render::ForEachLinePixel(x1, y1, x2, y2, [&](int x, int y) {
+      if (in_the_band(x, y)) {
+        whole.emplace_back(x, y);
+      }
+    });
+    std::vector<std::pair<int, int>> across;
+    const render::LineSteps steps = render::LineStepsAcross(x1, y1, x2, y2, bounds);
+    render::ForEachLinePixel(x1, y1, x2, y2, steps, [&](int x, int y) { across.emplace_back(x, y); });
+    if (across != whole || steps.count > std::max(bounds.w, bounds.h)) {
+      Expect(false, "round " + std::to_string(round) + ": the walk across the bounds visits " +
+                        std::to_string(across.size()) + " pixels, the whole line has " + std::to_string(whole.size()) +
+                        " there");
+      return;
+    }
+  }
+}
+
+void TestAClipStableLineFarLongerThanTheCanvasWalksOnlyTheCanvas() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(40, 20);
+  SDL_Renderer* renderer = canvas.renderer();
+  const int far = 1'000'000;
+  const render::LineSteps steps = render::LineStepsAcross(-far, -far / 3, far, far / 3 + 17, SDL_Rect{0, 0, 40, 20});
+  Expect(steps.count <= 40, "a line of two million pixels is walked for the canvas's forty columns: " +
+                                std::to_string(steps.count));
+  SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+  SDL_RenderClear(renderer);
+  SDL_SetRenderDrawColor(renderer, 255, 0, 0, 255);
+  render::RenderClipStableLine(renderer, static_cast<float>(-far), static_cast<float>(-far / 3),
+                               static_cast<float>(far), static_cast<float>(far / 3 + 17));
+  int lit = 0;
+  int expected = 0;
+  bool same = true;
+  render::ForEachLinePixel(-far, -far / 3, far, far / 3 + 17, [&](int x, int y) {
+    if (x >= 0 && x < 40 && y >= 0 && y < 20) {
+      ++expected;
+      same = same && canvas.PixelAt(x, y).r == 255;
+    }
+  });
+  for (int y = 0; y < 20; ++y) {
+    for (int x = 0; x < 40; ++x) {
+      lit += canvas.PixelAt(x, y).r == 255 ? 1 : 0;
+    }
+  }
+  Expect(expected > 0 && same && lit == expected,
+         "and it lights the pixels the whole line has on the canvas: " + std::to_string(lit) + " of " +
+             std::to_string(expected));
+  const SDL_Rect clip{10, 0, 5, 20};
+  SDL_SetRenderClipRect(renderer, &clip);
+  Expect(render::LineStepsAcross(-far, 3, far, 3, render::DrawableBounds(renderer)).count == 5,
+         "under a clip it is walked for the clip's columns");
+  SDL_SetRenderClipRect(renderer, nullptr);
+}
+
 void TestAPaintElementClipsAndReportsADrawPastItsRect() {
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(100, 60);
@@ -572,6 +646,10 @@ void RegisterScopedRenderClipTests(std::vector<TestCase>& tests) {
           TestSnapToDevicePixelsKeepsARectFarOutsideInRange);
   AddTest(tests, "ScopedRenderClip/AClipStableLineAboveTheCanvasPaintsNoRowOfIt",
           TestAClipStableLineAboveTheCanvasPaintsNoRowOfIt);
+  AddTest(tests, "ScopedRenderClip/ALineIsWalkedOnlyAcrossTheBoundsAndKeepsItsPixels",
+          TestALineIsWalkedOnlyAcrossTheBoundsAndKeepsItsPixels);
+  AddTest(tests, "ScopedRenderClip/AClipStableLineFarLongerThanTheCanvasWalksOnlyTheCanvas",
+          TestAClipStableLineFarLongerThanTheCanvasWalksOnlyTheCanvas);
   AddTest(tests, "ScopedRenderClip/NarrowsInDevicePixelsAtAFractionalScale",
           TestNarrowsInDevicePixelsAtAFractionalScale);
   AddTest(tests, "ScopedRenderClip/PartialAndFullFramesClipASurfaceAlikeAtWideGrids",
