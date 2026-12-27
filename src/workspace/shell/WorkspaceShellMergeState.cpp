@@ -493,6 +493,9 @@ void WorkspaceShell::InvalidateStaleMergeTabs() {
                                       : std::nullopt;
           current.has_value()) {
         if (!merge_tab.expected_index.has_value()) {
+          if (!current->conflicted) {
+            continue;
+          }
           merge_tab.expected_index = current;
         }
         if (!merge_tab.index_stale && IsTheSameConflictWithItsMergeHead(*merge_tab.expected_index, *current)) {
@@ -543,7 +546,9 @@ void WorkspaceShell::FinalizeGitMergeTab(MergeTabState& merge_tab,
   merge_tab.file_conflict = merge_tab.model.file_conflict;
 
   merge_tab.follows_index = true;
-  merge_tab.expected_index = IndexConflictOf(repository_state, context_.current_project_state.root, path);
+  merge_tab.expected_index = entry.has_value()
+                                 ? IndexConflictOf(repository_state, context_.current_project_state.root, path)
+                                 : std::nullopt;
   std::size_t remaining_files = 0;
   for (const project::GitRepositoryEntry& repository_entry : repository_state.entries) {
     if (repository_entry.conflicted) {

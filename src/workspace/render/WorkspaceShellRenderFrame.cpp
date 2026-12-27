@@ -857,7 +857,7 @@ void WorkspaceShell::PrepareFrameCompletions(FramePrepPass& pass) {
       if (tab.kind == TabEntry::Kind::Compare && tab.compare.has_value()) {
         PopulateCompareSyntaxTokensForWindow(*tab.compare, group_rects.groups[gi].editor_surface);
       } else if (tab.kind == TabEntry::Kind::Merge && tab.merge.has_value()) {
-        PopulateMergeSyntaxTokensForWindow(*tab.merge, group_rects.groups[gi].editor_surface);
+        PopulateMergeSyntaxTokensForWindow(*tab.merge, ActiveTabSurface(layout, &*tab.merge));
       }
     }
   }
@@ -1223,7 +1223,7 @@ void WorkspaceShell::PrepareEditorPaneUnits(FramePrepPass& pass) {
           .kind = compare ? PreparedFrameState::EditorPassPane::Kind::Compare
                           : PreparedFrameState::EditorPassPane::Kind::Merge,
           .group = gi,
-          .area = group_rects.groups[gi].editor_surface,
+          .area = merge ? ActiveTabSurface(layout, &*tab.merge) : group_rects.groups[gi].editor_surface,
           .focused = focused,
           .compare = compare ? &*tab.compare : nullptr,
           .merge = merge ? &*tab.merge : nullptr,
@@ -1393,7 +1393,7 @@ void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanes
     panes.AppendDiffBars(group_index, tab, area, scroll, paint, build_markers);
   };
   const std::uint64_t marker_theme_token = panes.marker_theme_token;
-  const SDL_FRect area = ComputeEditorGroupRectsForState(layout).groups[gi].editor_surface;
+  const SDL_FRect area = ActiveTabSurface(layout, &merge);
   const MergeSurfaceLayout merge_surface = ComputeMergeSurfaceLayout(area, merge);
   ClampMergeScrollRow(merge, merge_surface.visible_rows);
   ClampMergeHorizontalScroll(merge, merge_surface.visible_columns);

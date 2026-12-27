@@ -211,6 +211,54 @@ void TestOnlyThisFilesConflictStateRaisesTheIndexBanner() {
          "the resolve microide staged itself does not make the merge stale");
 }
 
+void TestAMergeOpenedBeforeAStatusSawItsConflictIsNotStale() {
+  EnsureDummySdlVideoInitialized();
+  const GitMergeConflictFixture conflict = CreateBothModifiedConflictRepo();
+  RequireGitCommandSuccess(conflict.root, {"merge", "--abort"}, "abort the merge");
+  WorkspaceShell shell;
+  TestAccess::SetProjectRoot(shell, conflict.root);
+  TestAccess::SetWindowSize(shell, kWidth, kHeight);
+  TestAccess::RefreshGitSidebar(shell);
+  Expect(SettleGitSidebarRefresh(shell), "the refresh before the merge settles");
+
+  Expect(RunGitCommand(conflict.root, {"merge", "incoming"}) != 0, "the merge conflicts");
+  Expect(TestAccess::OpenGitConflictMerge(shell, conflict.output), "the conflict's merge opens");
+  TestAccess::FlushPendingFileReads(shell);
+  Expect(TestAccess::ActiveTabIsMerge(shell), "the merge tab is in front");
+  TestAccess::RefreshGitSidebar(shell);
+  Expect(SettleGitSidebarRefresh(shell), "the first refresh that sees the conflict settles");
+  Expect(!TestAccess::ActiveEditorBanner(shell).has_value(),
+         "the conflict the merge was opened on is no change of git's state");
+
+  RequireGitCommandSuccess(conflict.root, {"merge", "--abort"}, "abort the merge again");
+  TestAccess::RefreshGitSidebar(shell);
+  Expect(SettleGitSidebarRefresh(shell), "the refresh after the abort settles");
+  Expect(TestAccess::ActiveEditorBanner(shell).has_value(), "a conflict that then went away is one");
+}
+
+void TestAMergeUnderItsBannerIsPaintedWhereItIsClicked() {
+  OpenConflictMerge open(CreateBothModifiedConflictRepo());
+  open.WriteTheResultElsewhere("written elsewhere\n");
+  open.Paint();
+  const SDL_FRect surface = TestAccess::ActiveTabSurface(open.shell);
+  const std::vector<SDL_FRect> painted =
+      TestAccess::DerivedUnitRects(open.shell, workspace::DerivedSurface::EditorPane0);
+  Expect(!painted.empty(), "the merge pane lays out what it paints");
+  float top = surface.y + surface.h;
+  for (const SDL_FRect& unit : painted) {
+    top = std::min(top, unit.y);
+  }
+  Expect(top == surface.y, "the merge is painted from " + std::to_string(top) + " down and clicked from " +
+                               std::to_string(surface.y));
+  const std::optional<SDL_FRect> resolved = open.ElementRect("button:merge/merge-mark-resolved");
+  Expect(resolved.has_value() && std::any_of(painted.begin(), painted.end(),
+                                             [&](const SDL_FRect& unit) {
+                                               return unit.x <= resolved->x && unit.y <= resolved->y &&
+                                                      unit.h < 2.0f * resolved->h && unit.w < 2.0f * resolved->w;
+                                             }),
+         "Mark Resolved is painted where it answers a click");
+}
+
 void TestAMergeHeadWrittenAfterTheConflictIsNoOtherMerge() {
   GitMergeConflictFixture conflict = CreateBothModifiedConflictRepo();
   const std::filesystem::path merge_head = conflict.root / ".git" / "MERGE_HEAD";
@@ -239,6 +287,10 @@ void RegisterMergeStaleBannerTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MergeStale/ReloadTakesTheResultFromDisk", TestReloadTakesTheResultFromDisk);
   AddTest(tests, "MergeStale/OnlyThisFilesConflictStateRaisesTheIndexBanner",
           TestOnlyThisFilesConflictStateRaisesTheIndexBanner);
+  AddTest(tests, "MergeStale/AMergeOpenedBeforeAStatusSawItsConflictIsNotStale",
+          TestAMergeOpenedBeforeAStatusSawItsConflictIsNotStale);
+  AddTest(tests, "MergeStale/AMergeUnderItsBannerIsPaintedWhereItIsClicked",
+          TestAMergeUnderItsBannerIsPaintedWhereItIsClicked);
   AddTest(tests, "MergeStale/AMergeHeadWrittenAfterTheConflictIsNoOtherMerge",
           TestAMergeHeadWrittenAfterTheConflictIsNoOtherMerge);
 }
