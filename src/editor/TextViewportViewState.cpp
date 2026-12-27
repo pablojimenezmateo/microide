@@ -699,7 +699,7 @@ void TextViewport::EnsureCursorVisible() {
   }
 
   const std::size_t vertical_margin =
-      std::min(kScrollMargin, visible_lines_ > 0 ? visible_lines_ - 1 : 0);
+      std::min(kScrollMargin, visible_lines_ > 0 ? (visible_lines_ - 1) / 2 : 0);
   if (cursor_visual_row < scroll_line_ + vertical_margin) {
     scroll_line_ = cursor_visual_row > vertical_margin ? cursor_visual_row - vertical_margin : 0;
   } else {

@@ -6960,6 +6960,31 @@ void TestSerializingADocumentJoinsItsLinesWithItsLineEnding() {
   }
 }
 
+void TestTextViewportRevealingAnUnmovedCaretDoesNotScroll() {
+  for (const std::size_t visible : {std::size_t{2}, std::size_t{3}, std::size_t{4}, std::size_t{5},
+                                    std::size_t{6}, std::size_t{7}}) {
+    std::string content;
+    for (int line = 0; line < 30; ++line) {
+      content += "l\n";
+    }
+    TextViewport viewport;
+    viewport.LoadContent(content, "/tmp/reveal-idempotent.txt");
+    viewport.SetViewportSize(visible, 80);
+    viewport.MoveCursorTo(10, 0);
+    const std::string where = "with " + std::to_string(visible) + " visible lines: ";
+    Expect(viewport.cursor_line() == 10, where + "the caret is on line 10");
+    const std::size_t first = viewport.scroll_line();
+    viewport.RevealCaret();
+    Expect(viewport.scroll_line() == first,
+           where + "revealing a caret that did not move scrolls from " + std::to_string(first) + " to " +
+               std::to_string(viewport.scroll_line()));
+    viewport.RevealCaret();
+    Expect(viewport.scroll_line() == first,
+           where + "revealing it a second time scrolls from " + std::to_string(first) + " to " +
+               std::to_string(viewport.scroll_line()));
+  }
+}
+
 void RegisterTextViewportTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TextViewport/SerializingADocumentJoinsItsLinesWithItsLineEnding",
           TestSerializingADocumentJoinsItsLinesWithItsLineEnding);
@@ -7435,6 +7460,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportCenterLinePutsTheLineMidViewportAndClamps);
   AddTest(tests, "TextViewport/EmptyLineDeleteIsNotTreatedAsNoOp",
           TestTextViewportEmptyLineDeleteIsNotTreatedAsNoOp);
+  AddTest(tests, "TextViewport/RevealingAnUnmovedCaretDoesNotScroll",
+          TestTextViewportRevealingAnUnmovedCaretDoesNotScroll);
 }
 
 }

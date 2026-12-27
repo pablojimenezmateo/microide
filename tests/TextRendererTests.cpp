@@ -3923,7 +3923,7 @@ void TestACaretMoveThatGrowsTheStickyBandKeepsTheCaretInView() {
   Expect(size(6.0f).visible_rows == 6, "above the band's scopes the pane shows its six rows");
 
   viewport.MoveCursorTo(20, 0);
-  Expect(viewport.scroll_line() == 18, "the move scrolls the six rows to the caret");
+  Expect(viewport.scroll_line() == 17, "the move scrolls the six rows to the caret");
   const auto metrics = size(6.0f);
   Expect(metrics.sticky_scroll_rows == 4 && metrics.visible_rows == 2, "the band takes four rows there");
   Expect(caret_in_view(), "and the caret that brought the view there is still in it, not under row " +
@@ -3935,8 +3935,11 @@ void TestACaretMoveThatGrowsTheStickyBandKeepsTheCaretInView() {
 
   viewport.MoveCursorTo(5, 0);
   (void)size(6.0f);
+  Expect(caret_in_view(), "a move back shows the caret");
+  viewport.MoveCursorTo(6, 0);
+  (void)size(6.0f);
   const std::size_t scroll = viewport.scroll_line();
-  Expect(caret_in_view() && viewport.cursor_visual_row() > scroll, "a move back shows the caret under the top row");
+  Expect(caret_in_view() && viewport.cursor_visual_row() > scroll, "and a move down leaves it under the top row");
   (void)size(1.0f);
   Expect(viewport.scroll_line() == scroll && !caret_in_view(), "a pane made shorter afterwards does not move the view");
 }
