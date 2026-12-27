@@ -783,11 +783,39 @@ void TestATableWiderThanTheViewStaysInsideItsRows() {
                   "a table wider than the view");
 }
 
+workspace::RenderInvalidation DamageOfAPrepare(PaintFixture& p) {
+  (void)p.f.shell.PrepareFrameOnce(p.canvas.renderer(), PaintFixture::kWidth, PaintFixture::kHeight);
+  return p.f.shell.ConsumePendingRenderInvalidation();
+}
+
 void TestASettledViewDerivesNoDamage() {
   PaintFixture p;
-  (void)p.f.shell.PrepareFrameOnce(p.canvas.renderer(), PaintFixture::kWidth, PaintFixture::kHeight);
-  const workspace::RenderInvalidation again = p.f.shell.ConsumePendingRenderInvalidation();
-  Expect(!again.full && again.rects.empty(), "preparing a settled reading view again derives no damage");
+  WorkspaceShellTestAccess::HoldCaretLit(p.f.shell);
+  (void)DamageOfAPrepare(p);
+  WorkspaceShellTestAccess::HoldCaretLit(p.f.shell);
+  const workspace::RenderInvalidation again = DamageOfAPrepare(p);
+  Expect(!again.full && again.rects.empty(),
+         "preparing a settled reading view again derives no damage; damaged " +
+             std::string(again.full ? "everything" : DescribeRects(again.rects)));
+}
+
+void TestTheSourcesCaretBlinkingBesideASettledViewDamagesOnlyTheCaret() {
+  PaintFixture p;
+  WorkspaceShellTestAccess::HoldCaretLit(p.f.shell);
+  (void)DamageOfAPrepare(p);
+  WorkspaceShellTestAccess::HoldCaretHidden(p.f.shell);
+  const workspace::RenderInvalidation blink = DamageOfAPrepare(p);
+  Expect(!blink.full && blink.rects.size() == 1,
+         "the caret going dark in the source is one damaged rect; damaged " +
+             std::string(blink.full ? "everything" : DescribeRects(blink.rects)));
+  if (blink.full || blink.rects.size() != 1) {
+    return;
+  }
+  const SDL_FRect row = blink.rects.front();
+  const SDL_FRect view = p.View().rect;
+  Expect(row.x + row.w <= view.x, "the damage is in the source's pane, left of the view");
+  Expect(row.h <= WorkspaceShellTestAccess::TextLineHeight(p.f.shell) + 2.0f,
+         "and is the caret's one row: " + DescribeRects(blink.rects));
 }
 
 void TestTheWheelAndKeysScrollTheView() {
@@ -1537,6 +1565,8 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/HeadingFacesLiveOnlyWhileAViewIsOpen", TestHeadingFacesLiveOnlyWhileAViewIsOpen);
   AddTest(tests, "MarkdownView/RowDamageFollowsEveryStateTransition", TestMarkdownViewRowDamageFollowsEveryStateTransition);
   AddTest(tests, "MarkdownView/ASettledViewDerivesNoDamage", TestASettledViewDerivesNoDamage);
+  AddTest(tests, "MarkdownView/TheSourcesCaretBlinkingBesideASettledViewDamagesOnlyTheCaret",
+          TestTheSourcesCaretBlinkingBesideASettledViewDamagesOnlyTheCaret);
   AddTest(tests, "MarkdownView/ANarrowedViewPaintsInsideItsRowsBeforeItsReflow",
           TestANarrowedViewPaintsInsideItsRowsBeforeItsReflow);
   AddTest(tests, "MarkdownView/AViewPaintsInsideItsRowsWhenItsFacesChangeBeforeItsReflow",
