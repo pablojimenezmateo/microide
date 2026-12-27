@@ -3,7 +3,10 @@ package dev.pjimenez.microide
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import dev.pjimenez.microide.ui.terminal.HardwareKeys
+import dev.pjimenez.microide.bridge.TerminalNative
 import dev.pjimenez.microide.ui.terminal.KeyAction
+import dev.pjimenez.microide.ui.terminal.TerminalKeyState
+import dev.pjimenez.microide.ui.terminal.withHeldShift
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -59,7 +62,22 @@ class AHardwareKeyTypesWhatItsLayoutSaysTest {
         assertEquals(KeyAction.Text("´"), keys.press(0, accent(GRAVE)))
         assertEquals(KeyAction.Text("`x"), keys.press(0, plain('x')))
         keys.press(0, accent(ACUTE))
-        assertEquals("a command drops the accent", press(CTRL, 'c', 'c'), keys.press(CTRL, plain('c')))
+        assertEquals("´", keys.heldAccent)
+        assertEquals("an accent is typed before the command it cannot join", KeyAction.Press(CTRL, 'c'.code, 'c'.code, "´"), keys.press(CTRL, plain('c')))
+        assertEquals("", keys.heldAccent)
         assertEquals(press(0, 'e', 'e'), keys.press(0, plain('e')))
+        keys.press(0, accent(ACUTE))
+        assertEquals("and before a key that types nothing", KeyAction.Press(0, 0, 0, "´"), keys.press(0) { 0 })
+        assertEquals(press(0, 'e', 'e'), keys.press(0, plain('e')))
+    }
+
+    @Test
+    fun shiftHeldOnTheKeyRowShiftsWhatTheLayoutSays() {
+        val one = { meta: Int -> if (meta and KeyEvent.META_SHIFT_ON != 0) '!'.code else '1'.code }
+        val armed = TerminalKeyState(armed = TerminalNative.MODIFIER_SHIFT)
+        val locked = TerminalKeyState(locked = TerminalNative.MODIFIER_SHIFT)
+        assertEquals(press(KeyEvent.META_SHIFT_ON, '!', '1'), keys.press(withHeldShift(0, armed), one))
+        assertEquals(press(KeyEvent.META_SHIFT_ON, '!', '1'), keys.press(withHeldShift(0, locked), one))
+        assertEquals(press(0, '1', '1'), keys.press(withHeldShift(0, TerminalKeyState(armed = TerminalNative.MODIFIER_CTRL)), one))
     }
 }
