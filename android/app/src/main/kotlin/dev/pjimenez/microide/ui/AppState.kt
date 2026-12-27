@@ -71,7 +71,7 @@ class AppState(saved: SavedStateHandle = SavedStateHandle()) : ViewModel() {
         stack = next
         ending = Ending.No
         for (owner in terminals.keys.filter { it !in next }) {
-            terminals.remove(owner)?.let { TerminalNative.close(it.handle) }
+            terminals.remove(owner)?.end()
         }
     }
 
@@ -81,7 +81,7 @@ class AppState(saved: SavedStateHandle = SavedStateHandle()) : ViewModel() {
     override fun onCleared() {
         links.closeAll()
         notes.shutDown()
-        terminals.values.forEach { TerminalNative.close(it.handle) }
+        terminals.values.forEach { it.end() }
         terminals.clear()
     }
 }

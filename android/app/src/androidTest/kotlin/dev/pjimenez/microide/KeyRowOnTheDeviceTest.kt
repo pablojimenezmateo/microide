@@ -70,7 +70,7 @@ class KeyRowOnTheDeviceTest {
         TerminalSettings.setKeyRowWithHardwareKeyboard(compose.activity, rowWithHardwareKeyboard)
         shown = false
         compose.waitForIdle()
-        TerminalNative.close(terminal.handle)
+        terminal.end()
     }
 
     @Test

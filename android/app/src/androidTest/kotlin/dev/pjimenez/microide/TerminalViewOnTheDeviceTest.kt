@@ -48,7 +48,7 @@ class TerminalViewOnTheDeviceTest {
         instrumentation.runOnMainSync {
             view?.let {
                 it.release()
-                TerminalNative.close(it.terminal.handle)
+                it.terminal.end()
             }
         }
         recording.delete()
@@ -103,6 +103,24 @@ class TerminalViewOnTheDeviceTest {
         bells.delete()
         assertTrue("the recording reached its second line", lines >= 2)
         assertEquals("bells rung for one burst of three", 1, rung)
+    }
+
+    @Test
+    fun aTerminalEndedWhileItsViewShowsItIsClosedWhenTheViewIsReleased() {
+        val handle = openAndWaitForLines(1)
+        val closed = ArrayList<Long>()
+        val terminal = RetainedTerminal(handle) {
+            closed += it
+            TerminalNative.close(it)
+        }
+        instrumentation.runOnMainSync {
+            val shown = TerminalView(context, terminal, Typeface.MONOSPACE, onLink = {}, onState = {}, onBell = {})
+            terminal.end()
+            assertEquals("the view still reads the terminal", emptyList<Long>(), closed)
+            shown.setColors(darkTerminalColors)
+            shown.release()
+            assertEquals(listOf(handle), closed)
+        }
     }
 
     @Suppress("DEPRECATION")

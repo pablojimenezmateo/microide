@@ -50,6 +50,7 @@ class TerminalView(
     }
 
     init {
+        terminal.hold()
         isFocusable = true
         isFocusableInTouchMode = true
         if (terminal.textSize == 0f) {
@@ -70,6 +71,7 @@ class TerminalView(
     fun release() {
         context.mainLooper.queue.removeOnFileDescriptorEventListener(wake.fileDescriptor)
         wake.close()
+        terminal.letGo()
     }
 
     fun sendKey(keycode: Int) {
