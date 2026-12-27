@@ -29,6 +29,7 @@
 #include "render/SurfaceTextureCache.h"
 #include "render/GlyphSurfaceFormat.h"
 #include "render/PixelAlign.h"
+#include "render/SurfacePrimitives.h"
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
 #include "workspace/PickerLayout.h"
@@ -4216,6 +4217,44 @@ void TestClipStableLineKeepsItsPixelsUnderAClip() {
   Expect(inside(paint(true, clip), paint(true, std::nullopt)),
          "under a clip, the stable line keeps the pixels it has unclipped");
 }
+void TestAPolylineKeepsItsPixelsUnderAClip() {
+  constexpr int kSize = 24;
+  const auto paint = [&](std::optional<SDL_Rect> clip, SDL_Color color) {
+    SoftwareCanvas canvas(kSize, kSize);
+    SDL_SetRenderDrawColor(canvas.renderer(), 0, 0, 0, 255);
+    SDL_RenderClear(canvas.renderer());
+    SDL_SetRenderClipRect(canvas.renderer(), clip ? &*clip : nullptr);
+    SDL_SetRenderDrawBlendMode(canvas.renderer(), SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(canvas.renderer(), color.r, color.g, color.b, color.a);
+    const std::array<SDL_FPoint, 4> points{SDL_FPoint{2.0f, 3.0f}, SDL_FPoint{21.0f, 11.0f}, SDL_FPoint{9.0f, 20.7f},
+                                           SDL_FPoint{3.0f, 14.0f}};
+    render::DrawPolyline(canvas.renderer(), points.data(), static_cast<int>(points.size()));
+    std::vector<std::uint8_t> lit;
+    for (int y = 0; y < kSize; ++y) {
+      for (int x = 0; x < kSize; ++x) {
+        lit.push_back(canvas.PixelAt(x, y).r);
+      }
+    }
+    return lit;
+  };
+  const SDL_Rect clip{11, 5, 9, 13};
+  const std::vector<std::uint8_t> whole = paint(std::nullopt, SDL_Color{255, 255, 255, 255});
+  const std::vector<std::uint8_t> clipped = paint(clip, SDL_Color{255, 255, 255, 255});
+  bool same = true;
+  for (int y = clip.y; y < clip.y + clip.h; ++y) {
+    for (int x = clip.x; x < clip.x + clip.w; ++x) {
+      const std::size_t at = static_cast<std::size_t>(y * kSize + x);
+      same = same && whole[at] == clipped[at];
+    }
+  }
+  Expect(same, "under a clip, a polyline keeps the pixels it has unclipped");
+  const std::vector<std::uint8_t> translucent = paint(std::nullopt, SDL_Color{255, 255, 255, 128});
+  std::vector<std::uint8_t> tones = translucent;
+  std::sort(tones.begin(), tones.end());
+  tones.erase(std::unique(tones.begin(), tones.end()), tones.end());
+  Expect(tones.size() == 2, "and a translucent one blends each joint once, not twice");
+}
+
 void TestAStickyBandThatCannotSettleTakesItsSmallerSize() {
   microide::render::TextRenderer text_renderer;
   TextRendererTestAccess::SetBackend(text_renderer, std::make_unique<CountingTextBackend>());
@@ -4311,6 +4350,8 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
           TestTheFallbackBackendDrawsItsFixedCellsWithoutAFont);
   AddTest(tests, "TextRenderer/TheTestBinaryMeasuresTextInTheFontTheAppShips",
           TestTheTestBinaryMeasuresTextInTheFontTheAppShips);
+  AddTest(tests, "TextRenderer/APolylineKeepsItsPixelsUnderAClip",
+          TestAPolylineKeepsItsPixelsUnderAClip);
   AddTest(tests, "TextRenderer clip-stable line keeps its pixels under a clip",
           TestClipStableLineKeepsItsPixelsUnderAClip);
   AddTest(tests, "TextRenderer/SdlTtfALeadingCombiningMarkTakesNoCell",

@@ -86,6 +86,49 @@ inline SDL_Rect DrawableBounds(SDL_Renderer* renderer) {
   return bounds;
 }
 
+inline bool RendererWalksLinesByPixel(SDL_Renderer* renderer) {
+  float scale_x = 1.0f;
+  float scale_y = 1.0f;
+  SDL_RendererLogicalPresentation mode = SDL_LOGICAL_PRESENTATION_DISABLED;
+  return !RendererIsGpu(renderer) && SDL_GetRenderScale(renderer, &scale_x, &scale_y) && scale_x == 1.0f &&
+         scale_y == 1.0f && SDL_GetRenderLogicalPresentation(renderer, nullptr, nullptr, &mode) &&
+         mode == SDL_LOGICAL_PRESENTATION_DISABLED;
+}
+
+enum class LineStart : std::uint8_t { Drawn, SharedWithTheLineBefore };
+
+template <typename DrawPoints>
+void ForEachLinePixelBatch(const SDL_Rect& bounds, SDL_FPoint from, SDL_FPoint to, LineStart start,
+                           DrawPoints&& draw_points) {
+  if (!std::isfinite(from.x) || !std::isfinite(from.y) || !std::isfinite(to.x) || !std::isfinite(to.y)) {
+    return;
+  }
+  const auto pixel_of = [](float coordinate) {
+    return static_cast<int>(std::floor(std::clamp(coordinate, -kSnapCoordinateLimit, kSnapCoordinateLimit)));
+  };
+  const int x1 = pixel_of(from.x);
+  const int y1 = pixel_of(from.y);
+  const int x2 = pixel_of(to.x);
+  const int y2 = pixel_of(to.y);
+  LineSteps steps = LineStepsAcross(x1, y1, x2, y2, bounds);
+  if (start == LineStart::SharedWithTheLineBefore && steps.first == 0 && steps.count > 0) {
+    ++steps.first;
+    --steps.count;
+  }
+  std::array<SDL_FPoint, 64> batch{};
+  std::size_t used = 0;
+  ForEachLinePixel(x1, y1, x2, y2, steps, [&](int x, int y) {
+    batch[used++] = SDL_FPoint{static_cast<float>(x), static_cast<float>(y)};
+    if (used == batch.size()) {
+      draw_points(batch.data(), static_cast<int>(used));
+      used = 0;
+    }
+  });
+  if (used > 0) {
+    draw_points(batch.data(), static_cast<int>(used));
+  }
+}
+
 inline void RenderClipStableLine(SDL_Renderer* renderer, float x1, float y1, float x2, float y2) {
   if (DrawRecorder* recorder = ActiveDrawRecorder()) [[unlikely]] {
     recorder->RectInDrawColor(renderer, DrawRecorder::Op::Line, SDL_FRect{std::min(x1, x2), std::min(y1, y2),
@@ -94,38 +137,12 @@ inline void RenderClipStableLine(SDL_Renderer* renderer, float x1, float y1, flo
   }
   NotePaint(renderer, SDL_FRect{std::min(x1, x2), std::min(y1, y2), std::abs(x2 - x1) + 1.0f,
                                 std::abs(y2 - y1) + 1.0f});
-  float scale_x = 1.0f;
-  float scale_y = 1.0f;
-  SDL_RendererLogicalPresentation mode = SDL_LOGICAL_PRESENTATION_DISABLED;
-  if (RendererIsGpu(renderer) || !SDL_GetRenderScale(renderer, &scale_x, &scale_y) || scale_x != 1.0f ||
-      scale_y != 1.0f || !SDL_GetRenderLogicalPresentation(renderer, nullptr, nullptr, &mode) ||
-      mode != SDL_LOGICAL_PRESENTATION_DISABLED) {
+  if (!RendererWalksLinesByPixel(renderer)) {
     SDL_RenderLine(renderer, x1, y1, x2, y2);
     return;
   }
-  std::array<SDL_FPoint, 64> batch{};
-  std::size_t used = 0;
-  if (!std::isfinite(x1) || !std::isfinite(y1) || !std::isfinite(x2) || !std::isfinite(y2)) {
-    return;
-  }
-  const auto pixel_of = [](float coordinate) {
-    return static_cast<int>(std::floor(std::clamp(coordinate, -kSnapCoordinateLimit, kSnapCoordinateLimit)));
-  };
-  const int px1 = pixel_of(x1);
-  const int py1 = pixel_of(y1);
-  const int px2 = pixel_of(x2);
-  const int py2 = pixel_of(y2);
-  ForEachLinePixel(px1, py1, px2, py2, LineStepsAcross(px1, py1, px2, py2, DrawableBounds(renderer)),
-                   [&](int x, int y) {
-                     batch[used++] = SDL_FPoint{static_cast<float>(x), static_cast<float>(y)};
-                     if (used == batch.size()) {
-                       SDL_RenderPoints(renderer, batch.data(), static_cast<int>(used));
-                       used = 0;
-                     }
-                   });
-  if (used > 0) {
-    SDL_RenderPoints(renderer, batch.data(), static_cast<int>(used));
-  }
+  ForEachLinePixelBatch(DrawableBounds(renderer), SDL_FPoint{x1, y1}, SDL_FPoint{x2, y2}, LineStart::Drawn,
+                        [renderer](const SDL_FPoint* points, int count) { SDL_RenderPoints(renderer, points, count); });
 }
 
 }
