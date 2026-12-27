@@ -2119,24 +2119,23 @@ void MirrorSyncEngine::DeleteNow(const std::vector<std::string>& paths, bool und
                                                        : Precondition::Anything();
     FileOpResult result;
     if (undoable || trash) {
-      std::filesystem::path aside = recently_deleted_.NextPlace();
+      std::filesystem::path aside;
       bool moved = false;
-      result = SetAsideTreeEntry(store_.tree(), path, expect, aside, &moved);
-      if (result.status == FileOpResult::Status::Error) {
-        if (trash) {
-          trash_failures_.Note(path, result.error);
+      if (trash) {
+        RecentlyDeleted::Trashed trashed = recently_deleted_.MoveToTrash(store_.tree(), path, expect, options_.policy.trash);
+        if (!trashed.failure.empty()) {
+          trash_failures_.Note(path, trashed.failure);
           continue;
         }
-        result = DeleteTreeEntry(store_.tree(), path, expect);
-      } else if (result.ok() && moved && trash) {
-        const auto trashed = platform::MovePathToTrashFolder(options_.policy.trash, aside, store_.tree() / path);
-        if (!trashed.ok) {
-          const bool back = RestoreTreeEntry(store_.tree(), path, aside).ok();
-          trash_failures_.Note(
-              path, trashed.error_message + (back ? std::string() : "; it is kept at " + aside.string()));
-          continue;
+        result = std::move(trashed.result);
+        moved = trashed.moved;
+        aside = std::move(trashed.place);
+      } else {
+        aside = recently_deleted_.NextPlace();
+        result = SetAsideTreeEntry(store_.tree(), path, expect, aside, &moved);
+        if (result.status == FileOpResult::Status::Error) {
+          result = DeleteTreeEntry(store_.tree(), path, expect);
         }
-        aside = trashed.resulting_path;
       }
       if (result.ok() && moved && undoable) {
         recently_deleted_.Keep({.path = path,

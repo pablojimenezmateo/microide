@@ -4,6 +4,7 @@
 #include "support/MirrorSession.h"
 #include "support/StoppedProcess.h"
 
+#include "platform/Trash.h"
 #include "project/FileWriteGate.h"
 #include "project/remote/MirrorObjects.h"
 #include "project/remote/MirrorPush.h"
@@ -11,6 +12,7 @@
 #include "project/remote/MirrorStore.h"
 #include "project/remote/MirrorSyncEngine.h"
 #include "project/remote/MirrorWriteGate.h"
+#include "project/remote/RecentlyDeleted.h"
 #include "project/remote/RemoteConnection.h"
 #include "project/remote/RemoteServerClient.h"
 #include "project/remote/RemoteWorkspace.h"
@@ -22,6 +24,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <filesystem>
@@ -2508,6 +2511,80 @@ void TestMirrorMergesAConflictThreeWays() {
          "merged against the current version, the result reaches the host");
 }
 
+struct TrashedDeleteWatch {
+  std::filesystem::path trash;
+  std::filesystem::path waiting;
+  std::filesystem::path image;
+  bool no_direct_move = false;
+  std::atomic<int> set_aside{0};
+  std::atomic<bool> listed_when_it_left{false};
+};
+
+TrashedDeleteWatch* g_trashed_delete = nullptr;
+
+bool TrashHolds(const std::filesystem::path& trash, const std::filesystem::path& deleted_from) {
+  const std::vector<platform::TrashedPath> items = platform::ListTrashFolder(trash);
+  return items.size() == 1 && items.front().deleted_from == deleted_from &&
+         items.front().trashed.filename() == deleted_from.filename();
+}
+
+int WatchATrashedDelete(const char* site, std::string_view what) {
+  TrashedDeleteWatch& watch = *g_trashed_delete;
+  const std::string_view name(site);
+  const bool into_trash = what.starts_with(watch.trash.native());
+  if (name == "tree.setting-aside") {
+    return watch.no_direct_move && into_trash ? EXDEV : 0;
+  }
+  if (name == "tree.set-aside" && watch.set_aside.fetch_add(1) == 0) {
+    watch.listed_when_it_left = !platform::ListTrashFolder(watch.trash).empty();
+    std::error_code ignored;
+    std::filesystem::create_directories(watch.image, ignored);
+    std::filesystem::copy(watch.trash, watch.image / "trash", std::filesystem::copy_options::recursive, ignored);
+    std::filesystem::copy(watch.waiting, watch.image / "waiting", std::filesystem::copy_options::recursive, ignored);
+  }
+  return 0;
+}
+
+struct TrashedDelete {
+  MirrorSession session;
+  TrashedDeleteWatch watch{.trash = session.temp.path() / "trash",
+                           .waiting = session.mirror_dir / "meta" / "recently-deleted",
+                           .image = session.temp.path() / "image"};
+
+  explicit TrashedDelete(bool no_direct_move) {
+    watch.no_direct_move = no_direct_move;
+    WriteFile(session.host / "plan.md", "the plan\n");
+    remote::MirrorSyncEngine::Options options;
+    options.policy.trash_pulled_delete = [](std::string_view) { return true; };
+    options.policy.trash = watch.trash;
+    session.Connect(options);
+    session.Sync();
+    std::filesystem::remove(session.host / "plan.md");
+    g_trashed_delete = &watch;
+    util::SetCrashPointHook(&WatchATrashedDelete);
+    session.Sync();
+    util::SetCrashPointHook(nullptr);
+    g_trashed_delete = nullptr;
+    Expect(!std::filesystem::exists(session.Tree("plan.md")) && TrashHolds(watch.trash, session.Tree("plan.md")),
+           "the file the host deleted is in the trash under its name");
+  }
+};
+
+void TestMirrorADeletedFileIsInTheTrashTheMomentItLeavesTheTree() {
+  TrashedDelete deleted(false);
+  Expect(deleted.watch.set_aside == 1 && deleted.watch.listed_when_it_left,
+         "one move takes it from the tree to the trash, where its record waited");
+}
+
+void TestMirrorADeleteCutShortOnItsWayToAnotherDiskIsFinishedUnderItsName() {
+  TrashedDelete deleted(true);
+  const std::filesystem::path trash = deleted.watch.image / "trash";
+  Expect(!TrashHolds(trash, deleted.session.Tree("plan.md")), "the cut comes before the file is in the trash");
+  remote::RecentlyDeleted(deleted.watch.image / "waiting").TrashLeftovers(trash);
+  Expect(TrashHolds(trash, deleted.session.Tree("plan.md")),
+         "the next start finishes the move, and the file keeps its name and where it was deleted from");
+}
+
 struct DeleteHeldHalfway {
   std::promise<void> reached;
   std::promise<void> released;
@@ -3481,6 +3558,10 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MirrorSyncEngine/TreeOpsMadeOfflineReplay", TestMirrorTreeOpsMadeOfflineReplay);
   AddTest(tests, "MirrorSyncEngine/FollowsTheHostWatch", TestMirrorFollowsTheHostWatch);
   AddTest(tests, "MirrorSyncEngine/IsBusyWhileAWatchedDeleteApplies", TestMirrorIsBusyWhileAWatchedDeleteApplies);
+  AddTest(tests, "MirrorSyncEngine/ADeletedFileIsInTheTrashTheMomentItLeavesTheTree",
+          TestMirrorADeletedFileIsInTheTrashTheMomentItLeavesTheTree);
+  AddTest(tests, "MirrorSyncEngine/ADeleteCutShortOnItsWayToAnotherDiskIsFinishedUnderItsName",
+          TestMirrorADeleteCutShortOnItsWayToAnotherDiskIsFinishedUnderItsName);
   AddTest(tests, "MirrorSyncEngine/IsBusyWhileAnApprovedMassDeleteApplies",
           TestMirrorIsBusyWhileAnApprovedMassDeleteApplies);
   AddTest(tests, "MirrorSyncEngine/RecordsWatchedPullsBeforeAQuit", TestMirrorRecordsWatchedPullsBeforeAQuit);

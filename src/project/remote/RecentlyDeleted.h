@@ -6,10 +6,12 @@
 #include <deque>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "project/remote/MirrorStore.h"
+#include "project/remote/TreeFiles.h"
 
 namespace microide::project::remote {
 
@@ -32,6 +34,15 @@ class RecentlyDeleted {
   void EraseLeftovers() const;
   void TrashLeftovers(const std::filesystem::path& trash) const;
   std::filesystem::path NextPlace();
+
+  struct Trashed {
+    FileOpResult result;
+    bool moved = false;
+    std::filesystem::path place;
+    std::string failure;
+  };
+  Trashed MoveToTrash(const std::filesystem::path& tree, std::string_view path, const Precondition& expect,
+                      const std::filesystem::path& trash);
   void Keep(Item item) { items_.push_back(std::move(item)); }
   std::size_t size() const { return items_.size(); }
   void ExpireBefore(TimePoint cutoff);

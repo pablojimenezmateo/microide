@@ -279,12 +279,9 @@ void TestANoteDeletedOnTheHubIsRecentlyDeletedAndComesBack() {
   const auto before = std::chrono::system_clock::now() - std::chrono::minutes(1);
   fs::remove(phone.hub / "Work" / "plan.md");
   mi_notes_sync(phone.get());
-  JsonValue listed;
-  Expect(phone.Wait([&](const JsonValue&) {
-    listed = Call(mi_notes_deleted(phone.get()));
-    return !fs::exists(phone.notes() / "Work" / "plan.md") && !listed["deleted"].AsArray().empty();
-  }),
+  Expect(phone.Wait([&](const JsonValue&) { return !fs::exists(phone.notes() / "Work" / "plan.md"); }),
          [&] { return "the hub's delete reaches the phone:\n" + phone.Describe(); });
+  const JsonValue listed = Call(mi_notes_deleted(phone.get()));
   const auto& deleted = listed["deleted"].AsArray();
   Expect(deleted.size() == 1, "the note is in Recently deleted: " + util::SerializeJson(listed));
   if (deleted.size() != 1) {
