@@ -359,6 +359,47 @@ void TestMultiCaretEditInTheResultPaneIsValidated() {
          "the restored conflict blocks again");
 }
 
+void TestAMarkerIsSevenCharactersAloneOrBeforeALabel() {
+  using microide::util::IsConflictBaseLine;
+  using microide::util::IsConflictEndLine;
+  using microide::util::IsConflictSeparatorLine;
+  using microide::util::IsConflictStartLine;
+  Expect(IsConflictStartLine("<<<<<<< HEAD") && IsConflictStartLine("<<<<<<<") && IsConflictStartLine("<<<<<<<\r"),
+         "a start marker, with a label, alone, and before a carriage return");
+  Expect(!IsConflictStartLine("<<<<<<<x") && !IsConflictStartLine("<<<<<<<<") && !IsConflictStartLine("<<<<<<"),
+         "seven and then anything but a space is not a start marker");
+  Expect(IsConflictSeparatorLine("=======") && IsConflictSeparatorLine("=======\r") &&
+             IsConflictSeparatorLine("======= label"),
+         "a separator, alone or before a label");
+  Expect(!IsConflictSeparatorLine("========") && !IsConflictSeparatorLine("==========") &&
+             !IsConflictSeparatorLine("=======x"),
+         "a heading's underline of another length is not a separator");
+  Expect(IsConflictBaseLine("||||||| base") && IsConflictBaseLine("|||||||") && !IsConflictBaseLine("||||||||"),
+         "a base marker is seven bars");
+  Expect(IsConflictEndLine(">>>>>>> theirs") && IsConflictEndLine(">>>>>>>") && !IsConflictEndLine(">>>>>>>>"),
+         "an end marker is seven");
+}
+
+void TestAStartOrEndMarkerAloneBlocksTheResult() {
+  for (const std::string_view text : {"<<<<<<< HEAD\na\n>>>>>>> x\n", "a\n>>>>>>> x\n", "<<<<<<< HEAD\na\n"}) {
+    MergeTabState merge_tab;
+    merge_tab.result_viewport.LoadContent(std::string(text), {}, merge_tab.result_line_ending);
+    merge_tab.result_viewport.SetDirty(false);
+    const MergeValidationResult validation = ValidateMergeResult(MergeValidationRequest{
+        .merge_tab = merge_tab,
+        .project_root = {},
+        .result_should_exist = true,
+    });
+    Expect(!validation.ok && validation.issue == MergeValidationIssue::ConflictMarkers,
+           "a result that still holds a marker line is not resolved: " + std::string(text));
+    Expect(validation.marker_line == std::optional<std::size_t>(text.starts_with("a") ? 1 : 0),
+           "and the first marker line is named");
+    Expect(microide::workspace::ComputeMergeResultState(merge_tab, merge_tab.file_conflict) ==
+               microide::workspace::MergeResultState::Invalid,
+           "and the header says so");
+  }
+}
+
 void TestABinarySideDoesNotHideWhatKindOfConflictItIs() {
   const std::string binary("a\0b", 3);
   project::GitRepositoryEntry submodule;
@@ -434,10 +475,10 @@ void TestScanConflictMarkersMatchesLegacyBehavior() {
 
   Expect(ContainsCompleteConflictMarkers("<<<<<<< HEAD\r\na\r\n=======\r\nb\r\n>>>>>>> x\r\n"),
          "a CRLF conflict is one");
-  Expect(ScanConflictMarkers(std::vector<std::string>{"<<<<<<<<<< HEAD", "a", "==========", "b",
-                                                      ">>>>>>>>>> x"})
-             .complete,
-         "ten-character markers are one too");
+  Expect(!ScanConflictMarkers(std::vector<std::string>{"<<<<<<<<<< HEAD", "a", "==========", "b",
+                                                       ">>>>>>>>>> x"})
+              .complete,
+         "ten of a marker's character are not a marker: git writes seven");
 
   Expect(!ScanConflictMarkers(std::vector<std::string>{}).complete,
          "empty input has no conflict markers");
@@ -839,6 +880,9 @@ void RegisterMergeConflictResolutionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MergeConflict/CrlfHeavyClassification", TestCrlfHeavyClassification);
   AddTest(tests, "MergeConflict/SidesThatAreTheSameBytesDoNotDifferByLineEndings",
           TestSidesThatAreTheSameBytesDoNotDifferByLineEndings);
+  AddTest(tests, "MergeConflict/AMarkerIsSevenCharactersAloneOrBeforeALabel",
+          TestAMarkerIsSevenCharactersAloneOrBeforeALabel);
+  AddTest(tests, "MergeConflict/AStartOrEndMarkerAloneBlocksTheResult", TestAStartOrEndMarkerAloneBlocksTheResult);
   AddTest(tests, "MergeConflict/ABinarySideDoesNotHideWhatKindOfConflictItIs",
           TestABinarySideDoesNotHideWhatKindOfConflictItIs);
   AddTest(tests, "MergeConflict/LineEndingHeavyRequiresBothSides",

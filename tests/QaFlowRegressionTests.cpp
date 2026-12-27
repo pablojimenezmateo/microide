@@ -2733,6 +2733,23 @@ void TestAConflictGitSplitInTwoBlocksOpensUnresolved() {
          "accepting Remote leaves Remote's text: " + merge.result_viewport.SerializeDocumentText());
 }
 
+void TestAHeadingUnderlineInsideAConflictIsNotItsSeparator() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  const std::string local = "Title\n==========\nmine\n";
+  WriteFile(fixture.root / "base.txt", "t\n");
+  WriteFile(fixture.root / "incoming.txt", "theirs\n");
+  WriteFile(fixture.root / "current.txt", local);
+  WriteFile(fixture.root / "result.txt", "<<<<<<< HEAD\n" + local + "=======\ntheirs\n>>>>>>> in\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  const auto& merge = TestAccess::ActiveMerge(fixture.shell);
+  Expect(merge.conflicts.size() == 1 && !merge.conflicts.front().resolved, "the conflict is still to resolve");
+  TestAccess::ApplyMergeChoice(fixture.shell, compare::MergeChoice::Current);
+  Expect(merge.result_viewport.SerializeDocumentText() == local,
+         "accepting Local leaves Local's text, underline included: " + merge.result_viewport.SerializeDocumentText());
+}
+
 void TestTheNextConflictIsRevealedUnderWordWrap() {
   FlowFixture fixture("notes.txt", "notes\n");
   std::string filler;
@@ -13728,6 +13745,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestAConflictGitTrimmedToItsDifferingLinesOpensUnresolved);
   AddTest(tests, "QaFlowRegression/AConflictGitSplitInTwoBlocksOpensUnresolved",
           TestAConflictGitSplitInTwoBlocksOpensUnresolved);
+  AddTest(tests, "QaFlowRegression/AHeadingUnderlineInsideAConflictIsNotItsSeparator",
+          TestAHeadingUnderlineInsideAConflictIsNotItsSeparator);
   AddTest(tests, "QaFlowRegression/TheNextConflictIsRevealedUnderWordWrap", TestTheNextConflictIsRevealedUnderWordWrap);
   AddTest(tests, "QaFlowRegression/AConflictWithWindowsLineEndingsOpensUnresolved",
           TestAConflictWithWindowsLineEndingsOpensUnresolved);

@@ -287,7 +287,7 @@ struct MergeTabState {
   mutable const void* marker_scan_document = nullptr;
   mutable std::uint64_t marker_scan_revision = 0;
   mutable bool marker_scan_valid = false;
-  mutable bool marker_scan_complete = false;
+  mutable bool marker_scan_found_marker = false;
   std::optional<MergeHoverState> hover_state;
   std::size_t selected_hunk = 0;
   int scroll_row = 0;

@@ -8,15 +8,19 @@
 
 namespace microide::util {
 
-inline bool IsConflictStartLine(std::string_view line) { return line.starts_with("<<<<<<<"); }
-inline bool IsConflictBaseLine(std::string_view line) { return line.starts_with("|||||||"); }
-inline bool IsConflictEndLine(std::string_view line) { return line.starts_with(">>>>>>>"); }
-inline bool IsConflictSeparatorLine(std::string_view line) {
-  if (!line.empty() && line.back() == '\r') {
-    line.remove_suffix(1);
+inline constexpr std::size_t kConflictMarkerSize = 7;
+
+inline bool IsConflictMarkerLine(std::string_view line, char marker) {
+  if (line.size() < kConflictMarkerSize || line.find_first_not_of(marker) < kConflictMarkerSize) {
+    return false;
   }
-  return line.size() >= 7 && line.find_first_not_of('=') == std::string_view::npos;
+  line.remove_prefix(kConflictMarkerSize);
+  return line.empty() || line.front() == ' ' || line.front() == '\t' || line.front() == '\r';
 }
+inline bool IsConflictStartLine(std::string_view line) { return IsConflictMarkerLine(line, '<'); }
+inline bool IsConflictBaseLine(std::string_view line) { return IsConflictMarkerLine(line, '|'); }
+inline bool IsConflictEndLine(std::string_view line) { return IsConflictMarkerLine(line, '>'); }
+inline bool IsConflictSeparatorLine(std::string_view line) { return IsConflictMarkerLine(line, '='); }
 
 bool ContainsCompleteConflictMarkers(std::string_view text);
 bool StagedDiffIntroducesConflictMarker(std::string_view diff);
@@ -39,13 +43,16 @@ ConflictMarkerScan ScanConflictMarkers(const LinesLike& lines) {
     const std::string_view line = lines[i];
     if (IsConflictStartLine(line)) {
       has_ours = true;
-      if (!first_line.has_value()) {
-        first_line = i;
-      }
     } else if (IsConflictSeparatorLine(line)) {
       has_base = true;
+      continue;
     } else if (IsConflictEndLine(line)) {
       has_theirs = true;
+    } else {
+      continue;
+    }
+    if (!first_line.has_value()) {
+      first_line = i;
     }
   }
   return ConflictMarkerScan{has_ours && has_base && has_theirs, first_line};

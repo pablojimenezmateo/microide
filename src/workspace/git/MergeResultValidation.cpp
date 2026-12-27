@@ -47,12 +47,12 @@ MergeResultState ComputeMergeResultState(const MergeTabState& merge_tab,
   const editor::TextViewport& result = merge_tab.result_viewport;
   if (!merge_tab.marker_scan_valid || merge_tab.marker_scan_document != result.document_identity() ||
       merge_tab.marker_scan_revision != result.content_revision()) {
-    merge_tab.marker_scan_complete = util::ScanConflictMarkers(result.lines()).complete;
+    merge_tab.marker_scan_found_marker = util::ScanConflictMarkers(result.lines()).first_marker_line.has_value();
     merge_tab.marker_scan_document = result.document_identity();
     merge_tab.marker_scan_revision = result.content_revision();
     merge_tab.marker_scan_valid = true;
   }
-  return merge_tab.marker_scan_complete ? MergeResultState::Invalid : MergeResultState::Saved;
+  return merge_tab.marker_scan_found_marker ? MergeResultState::Invalid : MergeResultState::Saved;
 }
 
 bool MergeResultChangedOnDisk(const MergeTabState& merge_tab) {
@@ -116,7 +116,7 @@ MergeValidationResult ValidateMergeResult(const MergeValidationRequest& request)
 
   const util::ConflictMarkerScan conflicts =
       util::ScanConflictMarkers(merge_tab.result_viewport.lines());
-  if (conflicts.complete && !request.allow_conflict_marker_override) {
+  if (conflicts.first_marker_line.has_value() && !request.allow_conflict_marker_override) {
     return MergeValidationResult{
         .ok = false,
         .issue = MergeValidationIssue::ConflictMarkers,
