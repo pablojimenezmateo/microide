@@ -1492,7 +1492,6 @@ void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanes
       conflict_lines.emplace_back(line, state.value());
     }
   }
-  std::sort(conflict_lines.begin(), conflict_lines.end());
   AppendEditorRowUnits(EditorRowKeyInputs{.viewport = &merge.result_viewport,
                                           .pane_rect = interaction.result.rect,
                                           .metrics = interaction.result.metrics,
