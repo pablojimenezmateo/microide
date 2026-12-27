@@ -2,9 +2,10 @@
 
 #include "workspace/WorkspaceUiText.h"
 #include "workspace/actions/WorkspaceActionCoordinator.h"
+#include "workspace/render/EditorHoverCardLayout.h"
 #include "workspace/render/CompareMergeRender.h"
-#include "workspace/services/CompareMergeService.h"
 #include "workspace/coordinators/WorkspacePathMutationCoordinator.h"
+#include "workspace/services/CompareMergeService.h"
 #include "workspace/services/EditorTabService.h"
 #include "workspace/state/ToolTab.h"
 #include "workspace/markdown/MarkdownViewService.h"

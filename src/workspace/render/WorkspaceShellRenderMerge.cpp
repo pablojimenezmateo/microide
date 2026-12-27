@@ -81,6 +81,233 @@ void PaintMergeDividers(SDL_Renderer* renderer, const render::Theme& theme, cons
   }
 }
 
+struct MergePaintPass {
+  SDL_Renderer* renderer;
+  const render::Theme& theme;
+  const render::TextRenderer& editor_text;
+  MergeTabState& merge_tab;
+  const DiffSurfacePaint& paint;
+  const MergeSurfaceLayout& surface;
+  const MergeInteractionLayout& interaction;
+  std::size_t selected_hunk;
+};
+
+void PaintMergeBaseBand(const MergePaintPass& pass, float content_width) {
+  const MergeTabState& merge_tab = pass.merge_tab;
+  const MergeSurfaceLayout& surface = pass.surface;
+  const float base_y = surface.base_band_y;
+  const float base_band_height = surface.header_y - base_y;
+  if (base_band_height > 0.5f) {
+    render::FillRect(pass.renderer, MakeRect(surface.left_x, base_y, content_width, base_band_height),
+                   pass.theme.surface_raised);
+    pass.editor_text.DrawString(pass.renderer, surface.left_x + surface.gutter_width, base_y + 2.0f,
+                              pass.theme.text_secondary,
+                              pass.editor_text.TruncateToWidthEphemeralView(merge_tab.base_label, content_width - 2.0f * kDiffPaneInset));
+    for (std::size_t row = 0; row < merge_tab.model.base_lines.size() && row < 4; ++row) {
+      const float y = base_y + 2.0f + surface.line_height * static_cast<float>(row + 1);
+      pass.editor_text.DrawString(pass.renderer, surface.left_x + surface.gutter_width, y,
+                                pass.theme.text_secondary,
+                                pass.editor_text.TruncateToWidthEphemeralView(merge_tab.model.base_lines[row],
+                                                  content_width - 2.0f * kDiffPaneInset));
+    }
+  }
+}
+
+void PaintMergeColumnTitles(const MergePaintPass& pass) {
+  const MergeSurfaceLayout& surface = pass.surface;
+  const auto draw_title = [&](float column_x, float width, std::string_view label) {
+    pass.editor_text.DrawString(pass.renderer, column_x + surface.gutter_width, surface.header_y,
+                                pass.theme.text_secondary,
+                                pass.editor_text.TruncateToWidthEphemeralView(label, width - kDiffPaneInset));
+  };
+  draw_title(surface.left_x, surface.left_width, pass.merge_tab.incoming_label);
+  draw_title(surface.center_x, surface.center_width, pass.merge_tab.result_label);
+  draw_title(surface.right_x, surface.right_width, pass.merge_tab.current_label);
+}
+
+std::optional<std::size_t> MergeConflictAtSourceRow(const MergeTabState& merge_tab, std::size_t visual_row,
+                                                    bool incoming) {
+  const auto conflict_index = FindMergeTrackedConflictAtSourceLine(merge_tab, visual_row, incoming);
+  return conflict_index.has_value() && *conflict_index < MergeVisualConflicts(merge_tab).size() ? conflict_index
+                                                                                                : std::nullopt;
+}
+
+struct MergeSideRow {
+  const std::vector<std::string_view>* lines = nullptr;
+  const MergeTrackedConflict* conflict = nullptr;
+  bool selected = false;
+  bool present = false;
+  float pane_x = 0.0f;
+  float pane_width = 0.0f;
+  std::size_t indent = 0;
+  std::size_t visual_start = 0;
+  std::size_t visual_end = 0;
+  SDL_Color valid_conflict_tint{};
+};
+
+void PaintMergeSideRow(const MergePaintPass& pass, const MergeSideRow& side, const SurfaceTokenWindow& token_window,
+                       editor::DecoratedTextRow& scratch_row, std::size_t line_index, bool first_wrap_row, float y) {
+  const float char_width = pass.editor_text.CharWidth();
+  if (line_index >= side.lines->size() || !side.present) {
+    return;
+  }
+  const SDL_Color base = side.selected ? pass.theme.row_highlight : pass.theme.editor_background;
+  const SDL_Color background =
+      side.conflict != nullptr
+          ? render::BlendColors(base, side.conflict->valid ? side.valid_conflict_tint : pass.theme.diff_deleted,
+                                side.selected ? kMergeDiffRowTintSelected : kMergeDiffRowTint)
+          : base;
+  editor::RowDecorationInput input;
+  input.text_x = side.pane_x + pass.surface.gutter_width + static_cast<float>(side.indent) * char_width;
+  input.y = y;
+  input.char_width = char_width;
+  input.line_height = pass.surface.line_height;
+  input.row_visual_start = side.visual_start;
+  input.row_visual_end = side.visual_end;
+  input.text = (*side.lines)[line_index];
+  input.line_length = input.text.size();
+  thread_local editor::LayoutLine layout;
+  editor::TextLayout::BuildVisibleLineInto(input.text, side.visual_start, side.visual_end - side.visual_start,
+                                           pass.merge_tab.result_viewport.tab_size(), layout);
+  input.layout = &layout;
+  input.tokens = &token_window.Tokens(line_index);
+  input.plain_color = side.selected ? pass.theme.text_primary : pass.theme.text_secondary;
+  input.has_background_fill = true;
+  input.background_fill = editor::DecoratedTextFill{
+      .rect = MakeRect(side.pane_x, y - 1.0f, pass.surface.gutter_width + side.pane_width,
+                       pass.surface.line_height),
+      .color = background,
+  };
+  input.text_renderer = &pass.editor_text;
+  input.theme = &pass.theme;
+  editor::BuildDecoratedRow(scratch_row, input);
+  editor::DecoratedTextGridRenderer().RenderRow(pass.renderer, pass.editor_text, scratch_row);
+  if (first_wrap_row) {
+    std::array<char, 20> line_number_buf;
+    pass.editor_text.DrawString(
+        pass.renderer, side.pane_x, y, side.selected ? pass.theme.current_line_number : pass.theme.line_number,
+        FormatLineNumber(line_index + 1, line_number_buf));
+  }
+}
+
+void PaintMergeSideRows(const MergePaintPass& pass, editor::DecoratedTextRow& incoming_row,
+                        editor::DecoratedTextRow& current_row) {
+  util::PerformanceTrace::Scope side_rows_scope("WorkspaceShell::RenderMergeSurface::SideRows");
+  MergeTabState& merge_tab = pass.merge_tab;
+  const MergeSurfaceLayout& surface = pass.surface;
+  const bool wrapped = merge_tab.wrap_layout.active();
+  for (int row = 0; row < surface.visible_rows; ++row) {
+    const std::size_t visual_row =
+        static_cast<std::size_t>(std::max(0, merge_tab.scroll_row + row));
+    if (visual_row >= MergeSourceVisualRowCount(merge_tab)) {
+      break;
+    }
+    const DiffWrapRow wrap_row = merge_tab.wrap_layout.RowAt(visual_row);
+    const std::size_t line_index = wrap_row.unit;
+    const float y = surface.rows_y + static_cast<float>(row) * surface.line_height;
+    const std::optional<std::size_t> incoming_conflict_index =
+        MergeConflictAtSourceRow(merge_tab, visual_row, true);
+    const std::optional<std::size_t> current_conflict_index =
+        MergeConflictAtSourceRow(merge_tab, visual_row, false);
+    const MergeSideRow incoming{
+        .lines = &merge_tab.model.incoming_lines,
+        .conflict = incoming_conflict_index.has_value()
+                        ? &merge_tab.conflicts[*incoming_conflict_index]
+                        : nullptr,
+        .selected = incoming_conflict_index.has_value() && *incoming_conflict_index == pass.selected_hunk,
+        .present = wrap_row.left_present,
+        .pane_x = surface.left_x,
+        .pane_width = surface.left_width,
+        .indent = wrap_row.left_indent,
+        .visual_start = wrapped ? wrap_row.left_start : merge_tab.horizontal_scroll,
+        .visual_end = wrapped ? wrap_row.left_end
+                              : merge_tab.horizontal_scroll + surface.visible_columns,
+        .valid_conflict_tint = pass.theme.diff_added,
+    };
+    const MergeSideRow current{
+        .lines = &merge_tab.model.current_lines,
+        .conflict = current_conflict_index.has_value()
+                        ? &merge_tab.conflicts[*current_conflict_index]
+                        : nullptr,
+        .selected = current_conflict_index.has_value() && *current_conflict_index == pass.selected_hunk,
+        .present = wrap_row.right_present,
+        .pane_x = surface.right_x,
+        .pane_width = surface.right_width,
+        .indent = wrap_row.right_indent,
+        .visual_start = wrapped ? wrap_row.right_start : merge_tab.horizontal_scroll,
+        .visual_end = wrapped ? wrap_row.right_end
+                              : merge_tab.horizontal_scroll + surface.visible_columns,
+        .valid_conflict_tint = pass.theme.diff_modified,
+    };
+    PaintMergeSideRow(pass, incoming, merge_tab.incoming_token_window, incoming_row,
+                   line_index, wrap_row.first, y);
+    PaintMergeSideRow(pass, current, merge_tab.current_token_window, current_row,
+                   line_index, wrap_row.first, y);
+  }
+}
+
+void PaintMergeConflictFrames(const MergePaintPass& pass) {
+  const std::span<const MergeTrackedConflict> visual_conflicts = MergeVisualConflicts(pass.merge_tab);
+  for (std::size_t i = 0; i < visual_conflicts.size(); ++i) {
+    const MergeTrackedConflict& conflict = visual_conflicts[i];
+    const std::optional<SDL_FRect> conflict_rect = ComputeVisibleLineRangeRect(
+        pass.interaction.result.rect, pass.interaction.result.lines, conflict.start_line,
+        std::max(conflict.end_line, conflict.start_line + std::size_t{1}));
+    if (!conflict_rect.has_value()) {
+      continue;
+    }
+    render::OutlineRect(pass.renderer, *conflict_rect,
+             !conflict.valid           ? pass.theme.diff_deleted
+             : i == pass.selected_hunk ? pass.theme.accent
+                                       : pass.theme.border);
+  }
+}
+
+std::optional<std::pair<std::size_t, compare::MergeChoice>> HoveredMergePreview(const MergeTabState& merge_tab) {
+  if (!merge_tab.hover_state.has_value()) {
+    return std::nullopt;
+  }
+  switch (merge_tab.hover_state->kind) {
+    case MergeHoverState::Kind::IncomingConflict:
+    case MergeHoverState::Kind::IncomingAccept:
+    case MergeHoverState::Kind::CurrentConflict:
+    case MergeHoverState::Kind::CurrentAccept:
+    case MergeHoverState::Kind::ResultAction:
+      return std::pair{merge_tab.hover_state->conflict_index, merge_tab.hover_state->preview_choice};
+    case MergeHoverState::Kind::None:
+    case MergeHoverState::Kind::ResultConflict:
+    default:
+      return std::nullopt;
+  }
+}
+
+void PaintMergeConflictAction(const MergePaintPass& pass, const SDL_FRect& rect, std::string_view label, bool chosen) {
+  if (rect.w <= 0.0f || rect.h <= 0.0f) {
+    return;
+  }
+  const std::optional<SDL_FPoint>& pointer = pass.paint.pointer;
+  render::FillRect(pass.renderer, rect, pass.theme.surface_raised);
+  detail::DrawTextAction(
+      pass.editor_text, pass.renderer, pass.theme, rect, pass.editor_text.TruncateToWidthEphemeralView(label, rect.w - 2.0f * ui::kGapL),
+      detail::TextActionState{.hovered = chosen || (pointer.has_value() && Contains(rect, pointer->x, pointer->y))});
+}
+
+void PaintMergeResultActions(const MergePaintPass& pass, const MergeTrackedConflict& conflict,
+                             const MergeHoverState& hover) {
+  const std::array<SDL_FRect, 4> rects = BuildMergeResultActionButtonRects(pass.surface, pass.interaction, conflict);
+  constexpr std::array<std::pair<std::string_view, compare::MergeChoice>, 4> kActions{{
+      {"Base", compare::MergeChoice::Base},
+      {"Remote", compare::MergeChoice::Incoming},
+      {"Local", compare::MergeChoice::Current},
+      {"Both", compare::MergeChoice::Both},
+  }};
+  for (std::size_t i = 0; i < kActions.size(); ++i) {
+    PaintMergeConflictAction(
+        pass, rects[i], kActions[i].first,
+        hover.kind == MergeHoverState::Kind::ResultAction && hover.preview_choice == kActions[i].second);
+  }
+}
+
 }
 
 void EnsureMergeOverviewMarkers(const render::Theme& theme,
@@ -194,7 +421,7 @@ void WorkspaceShell::PaintMergePreview(SDL_Renderer* renderer, const MergeResult
   if (!preview_rect.has_value()) {
     return;
   }
-  DrawFilledRect(renderer, *preview_rect,
+  render::FillRect(renderer, *preview_rect,
                  render::BlendColors(theme_.editor_background, theme_.diff_modified, 0.18f));
   for (std::size_t line = 0; line < preview_lines.size(); ++line) {
     std::array<char, 20> line_number_buf;
@@ -238,312 +465,95 @@ void WorkspaceShell::PaintMergePreview(SDL_Renderer* renderer, const MergeResult
     editor::BuildDecoratedRow(preview_row, preview_input);
     editor::DecoratedTextGridRenderer().RenderRow(renderer, editor_text_renderer_, preview_row);
   }
-  DrawRect(renderer, *preview_rect, theme_.accent);
+  render::OutlineRect(renderer, *preview_rect, theme_.accent);
 }
 
 void WorkspaceShell::RenderMergeSurface(SDL_Renderer* renderer,
                                         const SDL_FRect& rect,
-                                        MergeTabState& merge_tab_state,
+                                        MergeTabState& merge_tab,
                                         bool focused,
                                         const DiffSurfacePaint& paint) {
-  MergeTabState* merge_tab = &merge_tab_state;
   if (renderer == nullptr || rect.w <= 0.0f || rect.h <= 0.0f) {
     return;
   }
 
   util::PerformanceTrace::Scope trace_scope("WorkspaceShell::RenderMergeSurface");
-  static const editor::DecoratedTextGridRenderer kDecoratedRowRenderer;
-
   DrawFilledRect(renderer, rect, theme_.editor_background);
 
-  const MergeSurfaceLayout surface = ComputeMergeSurfaceLayout(rect, *merge_tab);
-  const float bottom_reserved =
-      surface.show_horizontal ? kWorkspaceDiffScrollbarReserve : 0.0f;
-  const float right_reserved =
-      surface.show_vertical ? kWorkspaceDiffScrollbarReserve : 0.0f;
-  const float content_width = std::max(0.0f, rect.w - right_reserved);
-  const float content_height = std::max(0.0f, rect.h - bottom_reserved);
-  const MergeInteractionLayout interaction = BuildMergeInteractionLayout(rect, surface, *merge_tab);
-  const std::size_t selected_hunk =
-      merge_tab->conflicts.empty() ? 0 : std::min(merge_tab->selected_hunk, merge_tab->conflicts.size() - 1);
-
-  const auto draw_conflict_action = [&](const SDL_FRect& action_rect, std::string_view label, bool chosen) {
-    if (action_rect.w <= 0.0f || action_rect.h <= 0.0f) {
-      return;
-    }
-    render::FillRect(renderer, action_rect, theme_.surface_raised);
-    detail::DrawTextAction(
-        editor_text_renderer_, renderer, theme_, action_rect, TruncateLabelView(editor_text_renderer_, label, action_rect.w - 2.0f * ui::kGapL),
-        detail::TextActionState{.hovered = chosen || (paint.pointer.has_value() &&
-                                                      Contains(action_rect, paint.pointer->x, paint.pointer->y))});
+  const MergeSurfaceLayout surface = ComputeMergeSurfaceLayout(rect, merge_tab);
+  const float content_width =
+      std::max(0.0f, rect.w - (surface.show_vertical ? kWorkspaceDiffScrollbarReserve : 0.0f));
+  const float content_height =
+      std::max(0.0f, rect.h - (surface.show_horizontal ? kWorkspaceDiffScrollbarReserve : 0.0f));
+  const MergeInteractionLayout interaction = BuildMergeInteractionLayout(rect, surface, merge_tab);
+  const MergePaintPass pass{
+      .renderer = renderer,
+      .theme = theme_,
+      .editor_text = editor_text_renderer_,
+      .merge_tab = merge_tab,
+      .paint = paint,
+      .surface = surface,
+      .interaction = interaction,
+      .selected_hunk = merge_tab.conflicts.empty() ? 0 : std::min(merge_tab.selected_hunk, merge_tab.conflicts.size() - 1),
   };
-  const std::span<const MergeTrackedConflict> visual_conflicts = MergeVisualConflicts(*merge_tab);
-  const auto conflict_at_source_row =
-      [&](std::size_t visual_row, bool incoming) -> std::optional<std::size_t> {
-    const auto conflict_index =
-        FindMergeTrackedConflictAtSourceLine(*merge_tab, visual_row, incoming);
-    return conflict_index.has_value() && *conflict_index < visual_conflicts.size()
-               ? conflict_index
-               : std::nullopt;
-  };
-  const auto source_button_rect = [&](const MergeTrackedConflict& conflict, bool incoming) {
-    return BuildMergeSourceActionButtonRect(surface, interaction, conflict, incoming);
-  };
-  const auto result_action_rects =
-      [&](const MergeTrackedConflict& conflict) -> std::array<SDL_FRect, 4> {
-    return BuildMergeResultActionButtonRects(surface, interaction, conflict);
-  };
-  const auto preview_choice = [&]() -> std::optional<std::pair<std::size_t, compare::MergeChoice>> {
-    if (!merge_tab->hover_state.has_value()) {
-      return std::nullopt;
-    }
-    switch (merge_tab->hover_state->kind) {
-      case MergeHoverState::Kind::IncomingConflict:
-        case MergeHoverState::Kind::IncomingAccept:
-        case MergeHoverState::Kind::CurrentConflict:
-        case MergeHoverState::Kind::CurrentAccept:
-        case MergeHoverState::Kind::ResultAction:
-        return std::pair<std::size_t, compare::MergeChoice>{
-            merge_tab->hover_state->conflict_index,
-            merge_tab->hover_state->preview_choice,
-        };
-      case MergeHoverState::Kind::None:
-      case MergeHoverState::Kind::ResultConflict:
-      default:
-        return std::nullopt;
-    }
-  }();
 
   {
-  util::PerformanceTrace::Scope chrome_scope("WorkspaceShell::RenderMergeSurface::Chrome");
-  const MergeResolverStatus resolver_status = BuildMergeResolverStatus(
-      merge_tab->resolver_progress_buffer, *merge_tab, merge_tab->remaining_conflicted_files);
-  PaintMergeHeader(renderer, theme_, text_renderer_, ComputeMergeHeader(rect, *merge_tab),
-                   merge_tab->status_message.empty() ? resolver_status.progress_label
-                                                     : std::string_view(merge_tab->status_message),
-                   paint);
-
-  const float base_y = surface.base_band_y;
-  const float base_band_height = surface.header_y - base_y;
-  if (base_band_height > 0.5f) {
-    DrawFilledRect(renderer, MakeRect(surface.left_x, base_y, content_width, base_band_height),
-                   theme_.surface_raised);
-    editor_text_renderer_.DrawString(renderer, surface.left_x + surface.gutter_width, base_y + 2.0f,
-                              theme_.text_secondary,
-                              TruncateLabelView(editor_text_renderer_, merge_tab->base_label, content_width - 2.0f * kDiffPaneInset));
-    for (std::size_t row = 0; row < merge_tab->model.base_lines.size() && row < 4; ++row) {
-      const float y = base_y + 2.0f + surface.line_height * static_cast<float>(row + 1);
-      editor_text_renderer_.DrawString(renderer, surface.left_x + surface.gutter_width, y,
-                                theme_.text_secondary,
-                                TruncateLabelView(editor_text_renderer_, merge_tab->model.base_lines[row],
-                                                  content_width - 2.0f * kDiffPaneInset));
-    }
+    util::PerformanceTrace::Scope chrome_scope("WorkspaceShell::RenderMergeSurface::Chrome");
+    const MergeResolverStatus resolver_status =
+        BuildMergeResolverStatus(merge_tab.resolver_progress_buffer, merge_tab, merge_tab.remaining_conflicted_files);
+    PaintMergeHeader(renderer, theme_, text_renderer_, ComputeMergeHeader(rect, merge_tab),
+                     merge_tab.status_message.empty() ? resolver_status.progress_label
+                                                      : std::string_view(merge_tab.status_message),
+                     paint);
+    PaintMergeBaseBand(pass, content_width);
+    render::FillHairline(renderer, MakeRect(rect.x, surface.rows_y - 6.0f, content_width, 1.0f), theme_.border);
+    PaintMergeDividers(renderer, theme_, rect, content_height, surface, paint);
   }
-
-  render::FillHairline(renderer, MakeRect(rect.x, surface.rows_y - 6.0f, content_width, 1.0f),
-                 theme_.border);
-  PaintMergeDividers(renderer, theme_, rect, content_height, surface, paint);
-  }
-  const auto draw_title = [&](float column_x, float width, std::string_view label) {
-    editor_text_renderer_.DrawString(renderer, column_x + surface.gutter_width, surface.header_y,
-                                     theme_.text_secondary, TruncateLabelView(editor_text_renderer_, label, width - kDiffPaneInset));
-  };
-  draw_title(surface.left_x, surface.left_width, merge_tab->incoming_label);
-  draw_title(surface.center_x, surface.center_width, merge_tab->result_label);
-  draw_title(surface.right_x, surface.right_width, merge_tab->current_label);
+  PaintMergeColumnTitles(pass);
+  PaintMergeSideRows(pass, merge_incoming_scratch_row_, merge_current_scratch_row_);
 
   {
-  util::PerformanceTrace::Scope side_rows_scope("WorkspaceShell::RenderMergeSurface::SideRows");
-  const bool wrapped = merge_tab->wrap_layout.active();
-  const float char_width_px = editor_text_renderer_.CharWidth();
-  struct MergeSideRow {
-    const std::vector<std::string_view>* lines = nullptr;
-    const MergeTrackedConflict* conflict = nullptr;
-    bool selected = false;
-    bool present = false;
-    float pane_x = 0.0f;
-    float pane_width = 0.0f;
-    std::size_t indent = 0;
-    std::size_t visual_start = 0;
-    std::size_t visual_end = 0;
-    SDL_Color valid_conflict_tint{};
-  };
-  const auto paint_side_row = [&](const MergeSideRow& side, const SurfaceTokenWindow& token_window,
-                                  editor::DecoratedTextRow& scratch_row, std::size_t line_index,
-                                  bool first_wrap_row, float y) {
-    if (line_index >= side.lines->size() || !side.present) {
-      return;
-    }
-    const SDL_Color base = side.selected ? theme_.row_highlight : theme_.editor_background;
-    const SDL_Color background =
-        side.conflict != nullptr
-            ? render::BlendColors(base, side.conflict->valid ? side.valid_conflict_tint : theme_.diff_deleted,
-                                  side.selected ? kMergeDiffRowTintSelected : kMergeDiffRowTint)
-            : base;
-    editor::RowDecorationInput input;
-    input.text_x = side.pane_x + surface.gutter_width + static_cast<float>(side.indent) * char_width_px;
-    input.y = y;
-    input.char_width = char_width_px;
-    input.line_height = surface.line_height;
-    input.row_visual_start = side.visual_start;
-    input.row_visual_end = side.visual_end;
-    input.text = (*side.lines)[line_index];
-    input.line_length = input.text.size();
-    thread_local editor::LayoutLine layout;
-    editor::TextLayout::BuildVisibleLineInto(input.text, side.visual_start, side.visual_end - side.visual_start,
-                                             merge_tab->result_viewport.tab_size(), layout);
-    input.layout = &layout;
-    input.tokens = &token_window.Tokens(line_index);
-    input.plain_color = side.selected ? theme_.text_primary : theme_.text_secondary;
-    input.has_background_fill = true;
-    input.background_fill = editor::DecoratedTextFill{
-        .rect = MakeRect(side.pane_x, y - 1.0f, surface.gutter_width + side.pane_width,
-                         surface.line_height),
-        .color = background,
-    };
-    input.text_renderer = &editor_text_renderer_;
-    input.theme = &theme_;
-    editor::BuildDecoratedRow(scratch_row, input);
-    kDecoratedRowRenderer.RenderRow(renderer, editor_text_renderer_, scratch_row);
-    if (first_wrap_row) {
-      std::array<char, 20> line_number_buf;
-      editor_text_renderer_.DrawString(
-          renderer, side.pane_x, y, side.selected ? theme_.current_line_number : theme_.line_number,
-          FormatLineNumber(line_index + 1, line_number_buf));
-    }
-  };
-  for (int row = 0; row < surface.visible_rows; ++row) {
-    const std::size_t visual_row =
-        static_cast<std::size_t>(std::max(0, merge_tab->scroll_row + row));
-    if (visual_row >= MergeSourceVisualRowCount(*merge_tab)) {
+    const render::ScopedRenderClip result_clip(renderer, interaction.result.rect);
+    editor_view_renderer_.Render(renderer, editor_text_renderer_, theme_, merge_tab.result_viewport,
+                                 interaction.result.rect, focused && prepared_frame_draw_editor_caret_, "",
+                                 std::nullopt, paint.blame, paint.diagnostics, nullptr, paint.bracket_match,
+                                 paint.indent_guides, paint.render_whitespace, nullptr, nullptr, nullptr,
+                                 paint.line_numbers);
+  }
+
+  PaintMergeConflictFrames(pass);
+  const std::span<const MergeTrackedConflict> visual_conflicts = MergeVisualConflicts(merge_tab);
+  if (const auto preview = HoveredMergePreview(merge_tab);
+      preview.has_value() && preview->first < visual_conflicts.size()) {
+    PaintMergePreview(renderer, interaction.result, *preview, merge_tab);
+  }
+
+  if (!merge_tab.hover_state.has_value() || merge_tab.hover_state->conflict_index >= visual_conflicts.size()) {
+    return;
+  }
+  const MergeHoverState& hover = *merge_tab.hover_state;
+  const MergeTrackedConflict& conflict = visual_conflicts[hover.conflict_index];
+  if (!conflict.valid) {
+    return;
+  }
+  switch (hover.kind) {
+    case MergeHoverState::Kind::IncomingConflict:
+    case MergeHoverState::Kind::IncomingAccept:
+      PaintMergeConflictAction(pass, BuildMergeSourceActionButtonRect(surface, interaction, conflict, true),
+                               "Accept Remote", hover.kind == MergeHoverState::Kind::IncomingAccept);
       break;
-    }
-    const DiffWrapRow wrap_row = merge_tab->wrap_layout.RowAt(visual_row);
-    const std::size_t line_index = wrap_row.unit;
-    const float y = surface.rows_y + static_cast<float>(row) * surface.line_height;
-    const std::optional<std::size_t> incoming_conflict_index =
-        conflict_at_source_row(visual_row, true);
-    const std::optional<std::size_t> current_conflict_index =
-        conflict_at_source_row(visual_row, false);
-    const MergeSideRow incoming{
-        .lines = &merge_tab->model.incoming_lines,
-        .conflict = incoming_conflict_index.has_value()
-                        ? &merge_tab->conflicts[*incoming_conflict_index]
-                        : nullptr,
-        .selected = incoming_conflict_index.has_value() && *incoming_conflict_index == selected_hunk,
-        .present = wrap_row.left_present,
-        .pane_x = surface.left_x,
-        .pane_width = surface.left_width,
-        .indent = wrap_row.left_indent,
-        .visual_start = wrapped ? wrap_row.left_start : merge_tab->horizontal_scroll,
-        .visual_end = wrapped ? wrap_row.left_end
-                              : merge_tab->horizontal_scroll + surface.visible_columns,
-        .valid_conflict_tint = theme_.diff_added,
-    };
-    const MergeSideRow current{
-        .lines = &merge_tab->model.current_lines,
-        .conflict = current_conflict_index.has_value()
-                        ? &merge_tab->conflicts[*current_conflict_index]
-                        : nullptr,
-        .selected = current_conflict_index.has_value() && *current_conflict_index == selected_hunk,
-        .present = wrap_row.right_present,
-        .pane_x = surface.right_x,
-        .pane_width = surface.right_width,
-        .indent = wrap_row.right_indent,
-        .visual_start = wrapped ? wrap_row.right_start : merge_tab->horizontal_scroll,
-        .visual_end = wrapped ? wrap_row.right_end
-                              : merge_tab->horizontal_scroll + surface.visible_columns,
-        .valid_conflict_tint = theme_.diff_modified,
-    };
-    paint_side_row(incoming, merge_tab->incoming_token_window, merge_incoming_scratch_row_,
-                   line_index, wrap_row.first, y);
-    paint_side_row(current, merge_tab->current_token_window, merge_current_scratch_row_,
-                   line_index, wrap_row.first, y);
-  }
-  }
-
-  const std::optional<editor::EditorBlameOverlay>& merge_blame_overlay = paint.blame;
-  const bool bracket_match_highlight_enabled = paint.bracket_match;
-  const bool indent_guides_enabled = paint.indent_guides;
-  const bool render_whitespace_enabled = paint.render_whitespace;
-  const bool line_numbers_enabled = paint.line_numbers;
-  {
-  const render::ScopedRenderClip result_clip(renderer, interaction.result.rect);
-  editor_view_renderer_.Render(renderer, editor_text_renderer_, theme_, merge_tab->result_viewport,
-                               interaction.result.rect,
-                               focused && prepared_frame_draw_editor_caret_, "", std::nullopt,
-                               merge_blame_overlay,
-                               paint.diagnostics,
-                               nullptr,
-                               bracket_match_highlight_enabled,
-                               indent_guides_enabled, render_whitespace_enabled,
-                               nullptr,
-                               nullptr,
-                               nullptr,
-                               line_numbers_enabled);
-  }
-
-  for (std::size_t i = 0; i < visual_conflicts.size(); ++i) {
-    const auto& conflict = visual_conflicts[i];
-    const std::optional<SDL_FRect> conflict_rect = ComputeVisibleLineRangeRect(
-        interaction.result.rect, interaction.result.lines, conflict.start_line,
-        std::max(conflict.end_line, conflict.start_line + std::size_t{1}));
-    if (!conflict_rect.has_value()) {
-      continue;
-    }
-    const SDL_Color border =
-        !conflict.valid ? theme_.diff_deleted
-        : i == selected_hunk ? theme_.accent
-                             : theme_.border;
-    DrawRect(renderer, *conflict_rect, border);
-  }
-
-  if (preview_choice.has_value() && preview_choice->first < visual_conflicts.size()) {
-    PaintMergePreview(renderer, interaction.result, *preview_choice, *merge_tab);
-  }
-
-  if (merge_tab->hover_state.has_value() &&
-      (merge_tab->hover_state->kind == MergeHoverState::Kind::IncomingConflict ||
-       merge_tab->hover_state->kind == MergeHoverState::Kind::IncomingAccept) &&
-      merge_tab->hover_state->conflict_index < visual_conflicts.size()) {
-    const auto& conflict = visual_conflicts[merge_tab->hover_state->conflict_index];
-    if (conflict.valid) {
-      draw_conflict_action(source_button_rect(conflict, true), "Accept Remote",
-                           merge_tab->hover_state->kind == MergeHoverState::Kind::IncomingAccept);
-    }
-  }
-
-  if (merge_tab->hover_state.has_value() &&
-      (merge_tab->hover_state->kind == MergeHoverState::Kind::CurrentConflict ||
-       merge_tab->hover_state->kind == MergeHoverState::Kind::CurrentAccept) &&
-      merge_tab->hover_state->conflict_index < visual_conflicts.size()) {
-    const auto& conflict = visual_conflicts[merge_tab->hover_state->conflict_index];
-    if (conflict.valid) {
-      draw_conflict_action(source_button_rect(conflict, false), "Accept Local",
-                           merge_tab->hover_state->kind == MergeHoverState::Kind::CurrentAccept);
-    }
-  }
-
-  if (merge_tab->hover_state.has_value() &&
-      (merge_tab->hover_state->kind == MergeHoverState::Kind::ResultConflict ||
-       merge_tab->hover_state->kind == MergeHoverState::Kind::ResultAction) &&
-      merge_tab->hover_state->conflict_index < visual_conflicts.size()) {
-    const auto& conflict = visual_conflicts[merge_tab->hover_state->conflict_index];
-    if (conflict.valid) {
-      const auto action_rects = result_action_rects(conflict);
-      draw_conflict_action(action_rects[0], "Base",
-                           merge_tab->hover_state->kind == MergeHoverState::Kind::ResultAction &&
-                               merge_tab->hover_state->preview_choice == compare::MergeChoice::Base);
-      draw_conflict_action(action_rects[1], "Remote",
-                           merge_tab->hover_state->kind == MergeHoverState::Kind::ResultAction &&
-                               merge_tab->hover_state->preview_choice == compare::MergeChoice::Incoming);
-      draw_conflict_action(action_rects[2], "Local",
-                           merge_tab->hover_state->kind == MergeHoverState::Kind::ResultAction &&
-                               merge_tab->hover_state->preview_choice == compare::MergeChoice::Current);
-      draw_conflict_action(action_rects[3], "Both",
-                           merge_tab->hover_state->kind == MergeHoverState::Kind::ResultAction &&
-                               merge_tab->hover_state->preview_choice == compare::MergeChoice::Both);
-    }
+    case MergeHoverState::Kind::CurrentConflict:
+    case MergeHoverState::Kind::CurrentAccept:
+      PaintMergeConflictAction(pass, BuildMergeSourceActionButtonRect(surface, interaction, conflict, false),
+                               "Accept Local", hover.kind == MergeHoverState::Kind::CurrentAccept);
+      break;
+    case MergeHoverState::Kind::ResultConflict:
+    case MergeHoverState::Kind::ResultAction:
+      PaintMergeResultActions(pass, conflict, hover);
+      break;
+    case MergeHoverState::Kind::None:
+    default:
+      break;
   }
 }
 

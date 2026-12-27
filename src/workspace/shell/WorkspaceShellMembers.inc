@@ -703,15 +703,6 @@
   std::optional<EditorHoverPopupLayout> ActiveEditorHoverPopupLayout() const;
   SDL_FRect EditorHoverPopupPrimaryActionHitRect(const EditorHoverPopupLayout& popup) const;
   bool EditorHoverPopupPrimaryActionHovered(float x, float y) const;
-  std::vector<std::string> WrapEditorHoverPopupText(std::string_view text,
-                                                    float max_width,
-                                                    std::size_t max_lines) const;
-  SDL_FRect ComputeTwoBlockHoverCardRect(std::string_view title,
-                                         std::string_view content,
-                                         std::size_t max_title_lines,
-                                         std::size_t max_content_lines,
-                                         const SDL_FRect& anchor_rect,
-                                         const SDL_FRect& editor_surface, PopupSide side) const;
   void LayOutTwoBlockHoverCard(CardPaint& card,
                                const SDL_FRect& area,
                                std::string_view title,
