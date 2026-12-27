@@ -89,7 +89,7 @@ What it checks, each as the user would see it, with the measured latencies:
   TF folders in the sidebar     a folder copied, moved, renamed and deleted with the
                                 files in it by the tree's own keys: each lands on the
                                 host whole, and both trees are equal after every one
-  TG output outruns the link   a host terminal prints 60000 lines at once; scrolled up,
+  TG output outruns the link   a host terminal prints 18000 lines at once; scrolled up,
                                 what the link left out is fetched, no line is shown
                                 twice or out of order, and no gap stays in view
   TH tools on the host         a save runs the plugin's formatter on the host's file; a
@@ -217,7 +217,7 @@ class Host:
                               text=True, timeout=timeout).stdout
 
     def file(self, rel: str) -> str:
-        return self.ssh(f"cat {self.root}/{rel}")
+        return self.ssh(f"cat {shlex.quote(f'{self.root}/{rel}')}")
 
     def tree_hashes(self) -> dict[str, str]:
         out = self.ssh(f"cd {self.root} && git ls-files -z --cached --others --exclude-standard | "
@@ -996,33 +996,52 @@ class Suite:
 
     # ---- group TG: a terminal that prints faster than the link carries ----
     def run_output_outruns_link(self) -> None:
-        app, mark, last = self.app, f"QA-TG-{self.token}", 60000
+        app, mark, last = self.app, f"QA-TG-{self.token}", 18000
         self.close_all_terminals()
         app.send("set-setting", "terminal.scrollback_lines", str(last + 2000))
-        self.new_terminal(f"seq 1 {last} | sed 's/^/{mark}-/'")
-        done, dt = wait_for(lambda: f"{mark}-{last}" in self.term_text(0), 60, 0.3)
+        filler = "x" * 100
+        self.new_terminal(f"echo {mark}-ready")
+        self.record("TG.terminal-open", bool(wait_for(lambda: f"\n{mark}-ready" in self.term_text(0), 20, 0.2)[0]))
+        app.type(f"seq 1 {last} | sed 's/^/{mark}-/; s/$/ {filler}/'\n")
+        done, dt = wait_for(lambda: f"{mark}-{last} " in self.term_text(0), 60, 0.3)
         self.record("TG.the-end-arrives", bool(done), f"{dt:.1f}s")
 
-        def numbers() -> list[int]:
-            text = app.query("terminal-output", {"tab": 0, "pane": 0, "lines": last + 2000}).get("text", "")
-            return [int(n) for n in re.findall(rf"^{mark}-(\d+)$", text, re.MULTILINE)]
-        held = numbers()
+        def transcript() -> list[str]:
+            return app.query("terminal-output", {"tab": 0, "pane": 0, "lines": 20000}).get("text", "").split("\n")
+
+        def numbers(lines: list[str]) -> list[int]:
+            return [int(m[1]) for line in lines if (m := re.match(rf"{mark}-(\d+)( |$)", line))]
+        held = numbers(transcript())
         self.info("TG.held-before-scrolling", f"{len(held)} of {last} lines")
         self.record("TG.in-order", held == sorted(set(held)), f"{len(held)} rows, {len(set(held))} different")
-        term = app.ui().get("terminal")
-        if not term:
-            self.record("TG.terminal-geometry", False, "no terminal in the ui query")
-            return
-        x, y, w, h = term["rect"]
+        app.send("focus", "panel")
+        app.send("panel-maximize")
 
-        def all_of_it() -> list[int] | None:
-            app.wheel(x + w / 2, y + h / 2, -400)
-            rows = numbers()
-            return rows if len(rows) >= last else None
-        rows, dt = wait_for(all_of_it, 120, 0.1)
+        def filled() -> list[int] | None:
+            """Brings the nearest gap into view -- the first row once no gap is
+            left -- by the scrollbar's thumb and then the wheel."""
+            lines = transcript()
+            gaps = [row for row, line in enumerate(lines) if "not received yet" in line]
+            if not gaps and len(numbers(lines)) >= last:
+                return numbers(lines)
+            term, bar = app.ui().get("terminal") or {}, app.element("scrollbar:terminal/0")
+            if not term or bar is None:
+                return None
+            x, y, w, h = term["rect"]
+            away = (gaps[-1] if gaps else 0) - term["firstRow"]
+            if abs(away) > 100:
+                tx, ty, tw, th = bar["thumb"]
+                app.drag(tx + tw / 2, ty + th / 2, tx + tw / 2,
+                         ty + th / 2 + away * (bar["rect"][3] - th) / max(1, len(lines)))
+            elif not 0 <= away < 5:
+                app.wheel(x + w / 2, y + h / 2, int(away / 3) or (1 if away > 0 else -1))
+            return None
+        rows, dt = wait_for(filled, 60, 0.05)
         self.record("TG.scrolling-up-fetches-the-rest", rows == list(range(1, last + 1)),
-                    f"{dt:.1f}s {len(numbers())} rows")
+                    f"{dt:.1f}s {len(rows or numbers(transcript()))} rows; not numbered: "
+                    f"{[(row, line[:90]) for row, line in enumerate(transcript()) if not numbers([line])][:8]}")
         app.screenshot("TG-top")
+        app.send("panel-maximize")
         app.send("set-setting", "terminal.scrollback_lines", "2000")
         self.close_all_terminals()
         app.check("TG")
@@ -1033,7 +1052,7 @@ class Suite:
         files = {"a.txt": "alpha", "deep/b.txt": "beta", "deep/er/c.txt": "gamma"}
         made = " && ".join(f"mkdir -p $(dirname {rel}) && echo {text} > {rel}" for rel, text in files.items())
         host.ssh(f"mkdir -p {host.root}/{base}/box {host.root}/{base}/dest && cd {host.root}/{base} && "
-                 f"echo keep > dest/keep.txt && cd box && {made}")
+                 f"echo beside > beside.txt && echo keep > dest/keep.txt && cd box && {made}")
         self.mirror_has(f"{base}/box/deep/er/c.txt", "gamma", 30)
         self.mirror_has(f"{base}/dest/keep.txt", "keep", 30)
         app.send("open", f"{base}/dest/keep.txt"); app.settle(0.5)
@@ -1062,16 +1081,16 @@ class Suite:
 
         def under(folder: str) -> dict[str, str]:
             return {f"{folder}/{rel}": text for rel, text in files.items()}
-        keep = {"dest/keep.txt": "keep"}
-        select("box"); app.key("ctrl+c"); app.key("ctrl+v")
-        landed("copy-beside-itself", {**keep, **under("box"), **under("box copy")})
+        keep, beside = {"dest/keep.txt": "keep"}, {"beside.txt": "beside"}
+        select("box"); app.key("ctrl+c"); select("beside.txt"); app.key("ctrl+v")
+        landed("copy-beside-itself", {**keep, **beside, **under("box"), **under("box copy")})
         select("box copy"); app.key("ctrl+x"); select("dest"); app.key("ctrl+v")
-        landed("move-into-a-folder", {**keep, **under("box"), **under("dest/box copy")}, ("box copy",))
+        landed("move-into-a-folder", {**keep, **beside, **under("box"), **under("dest/box copy")}, ("box copy",))
         select("box"); app.key("F2"); app.settle(0.4)
         app.key("ctrl+a"); app.type("crate\n")
-        landed("rename", {**keep, **under("crate"), **under("dest/box copy")}, ("box",))
+        landed("rename", {**keep, **beside, **under("crate"), **under("dest/box copy")}, ("box",))
         select("dest"); app.key("Delete"); app.settle(0.4); app.key("Return")
-        landed("delete", under("crate"), ("dest",))
+        landed("delete", {**beside, **under("crate")}, ("dest",))
         self.record("TF.nothing-waits", self.remote().get("conflicts") == 0 and self.remote().get("unsentPushes") == 0,
                     f"{self.remote()}")
         app.check("TF")
