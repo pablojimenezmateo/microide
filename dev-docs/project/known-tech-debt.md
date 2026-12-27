@@ -220,7 +220,7 @@ together with the budget and a socket registered with the cancel, and
 `android_res_cancel` drops the query. Its cost is a second, Android-only resolver
 path that the desktop tests cannot reach.
 
-### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 2183 code lines and does three jobs.
+### TD-2026-12-20-481 — `MirrorSyncEngine.cpp` is 2126 code lines and does three jobs.
 
 Notes sync grew the engine from 2131 to 2773 lines. It decides what to do with each
 listed row, executes the pulls, pushes, deletes and tree ops on the host, and owns
@@ -250,23 +250,29 @@ listing answers and no longer names is `AgainstListing`, what a delta removes is
 mass-delete rule is `HeldDeletes`: the held paths, when they were held and when the
 repository moved, with the time passed in; it reads `RecentlyDeleted` and the plan.
 
-What is left: the engine still drives the pass. `SyncNow` and `ApplyWatchDelta` call the
-unit row by row and write each result at once (`ReconcileRow`, `ReconcileDelete`,
-`WriteReconciled`), with the bookkeeping between the calls: `removed_on_host_`,
-`host_unreadable_` and `trash_failures_`. One function from a snapshot to every write
-has two honest shapes. It can return a list of writes, which holds a copy of every entry
-of a first listing at once (the remote client is meant to stay lean; measure with
-`remote.py` before choosing it). Or it can take a sink the engine supplies, which is the
-loop of today moved, with the three records passed in as predicates and their updates
-returned per row. Neither changes the order of writes the fault matrix pins, because a
-row reads only its own path. Beyond the pass, the file is still far over the general
-limit because of the second and third job: execution (`Execute`, `PullNow`,
-`ApplyFetched`, `PushBatch`, `DeleteTreeNow`, `DeleteNow`, `TreeOpNow`, `RestoreNow`,
-the rename carrying `CarryToHostRename` … `RenameOnHostFirst`, `ReconcileMissingPulls`)
-and the conflict settling. Those call the host and the queue; the next cut is the push
-side (`PushBatch` and what it decides from a write result) into a unit like
-`MirrorReconcile`. The engine keeps the queue and stays the table's one writer (the
-mutex invariant `CheckMirrorEngineHoldsItsMutexOverNoBlockingWork` stays on the engine).
+Settled (2026-12-27): the engine drives the pass, row by row, and that is the design, not
+a remainder. One function from a snapshot to a list of every write was measured for a
+first listing of 50,000 files (a counting harness over `ReconcileListedRow` and
+`MirrorStore::Put`, the two built the same way). The listing's rows hold 8.4 MB. Today's
+loop peaks 30.5 MB over its start, all of it the table and the pulls it plans. The list
+peaks at 49.3 MB with its size reserved and 54.6 MB without, so it costs 18.8 to 24.0 MB
+more at the peak, two to three times the listing itself, and 20 to 50 % more bytes
+allocated (the count of allocations is the same). A row reads only its own path, so the
+loop loses nothing by writing each result at once. Do not buffer the writes.
+
+Done (2026-12-27, third step): sending is `MirrorPusher` (read what waits, write the
+batch to the host, record the answer through `SettlePush`). It reaches the table only
+through the engine's writer (`MirrorPusher::Engine`: `put_entry`, `save`, `push_later`
+…), so the engine is still the one writer and its mutex invariant is unchanged.
+
+What is left is execution and conflict settling: `Execute`, `PullNow`, `ApplyFetched`,
+`DeleteTreeNow`, `DeleteNow`, `TreeOpNow`, `RestoreNow`, `ReconcileMissingPulls`, the
+rename carrying (`CarryToHostRename` … `RenameOnHostFirst`) and `SettleConflicts` /
+`SettleConflict`. Each can leave the way sending did, as a unit that is handed the
+engine's writer; the deletes (`DeleteTreeNow`, `DeleteNow`, `RestoreNow`, about 230
+lines) and the conflict settling (about 190) are the two largest. The engine keeps the
+queue, the pass and the table's one writer
+(`CheckMirrorEngineHoldsItsMutexOverNoBlockingWork` stays on the engine).
 
 ### TD-2026-12-23-482 — the exception filters of the breakpoints panel are shared by all adapters.
 

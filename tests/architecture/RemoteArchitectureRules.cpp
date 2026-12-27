@@ -99,6 +99,24 @@ RuleResult CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(const std::filesyste
         .message = "MirrorSyncEngine.cpp no longer locks mutex_ or no longer writes the table through "
                    "store_.Put / store_.Erase / store_.Adopt; the rule scans nothing"});
   }
+  static constexpr std::array<std::string_view, 1> kUnitsHandedTheWriter = {"src/project/remote/MirrorPusher.cpp"};
+  for (const std::string_view unit : kUnitsHandedTheWriter) {
+    const std::filesystem::path unit_path = repo_root / unit;
+    if (!RequireRuleTarget(result, unit_path)) {
+      continue;
+    }
+    const std::string unit_text = ReadRuleTarget(result, unit_path);
+    for (const std::string_view write : kTableWrites) {
+      for (const std::size_t at : FindCodeLiteralOccurrences(unit_text, write)) {
+        result.violations.push_back(Violation{
+            .path = unit_path,
+            .line = LineNumberAt(unit_text, at),
+            .message = std::string(write) +
+                       " in a unit the engine runs: the engine is the table's one writer, so the unit writes "
+                       "through the writer it was handed (put_entry)."});
+      }
+    }
+  }
   return result;
 }
 

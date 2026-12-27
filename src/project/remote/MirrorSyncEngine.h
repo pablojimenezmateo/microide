@@ -30,6 +30,7 @@
 #include "project/remote/MirrorLock.h"
 #include "project/remote/MirrorPullSchedule.h"
 #include "project/remote/MirrorPush.h"
+#include "project/remote/MirrorPusher.h"
 #include "project/remote/MirrorReconcile.h"
 #include "project/remote/MirrorStore.h"
 #include "project/remote/RecentlyDeleted.h"
@@ -234,10 +235,6 @@ class MirrorSyncEngine {
   void EndExternalWork();
   void PullNow(std::vector<MirrorPullSchedule::Item> items, Lane lane);
   void StreamPriorityPull(std::string path, std::function<void()> done);
-  void PushAll(std::vector<std::string> paths);
-  void PushBatch(const std::vector<std::string>& paths);
-  [[nodiscard]] std::optional<MirrorPush> ReadPush(const std::string& path);
-  void RecordUnanswered(const std::vector<MirrorPush>& batch);
   void DeleteNow(const std::vector<std::string>& paths, bool undoable);
   void RestoreNow(std::vector<RecentlyDeleted::Item> restores);
   void TrashWhatCannotGoBack(const RecentlyDeleted::Item& item);
@@ -282,6 +279,7 @@ class MirrorSyncEngine {
   void SweepObjects();
   Options options_;
   Callbacks callbacks_;
+  MirrorPusher pusher_;
 
   [[nodiscard]] bool SaveWaits(const std::string& path) const;
 

@@ -17,6 +17,9 @@ void RunMirrorEngineMutexRuleFixtures() {
   Expect(!CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(root).missing_targets.empty(),
          "a tree without the engine must report a missing target");
 
+  const auto pusher = root / "src/project/remote/MirrorPusher.cpp";
+  WriteFile(pusher, "void P::Record() { engine_.put_entry(path, entry); objects_.Put(hash, content); }\n");
+
   const std::string door =
       "void E::PutEntry(std::string_view path, Entry entry) {\n"
       "  std::lock_guard lock(mutex_);\n"
@@ -53,6 +56,18 @@ void RunMirrorEngineMutexRuleFixtures() {
   WriteFile(engine, door + "void E::Forget() { store_.Erase(path); }\n");
   Expect(CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(root).violations.size() == 1,
          "a table write outside the mutex must be flagged");
+
+  WriteFile(engine, door);
+  WriteFile(pusher, "void P::Record() { store_.Put(path, entry); }\n");
+  Expect(CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(root).violations.size() == 1,
+         "a unit the engine runs that writes the table itself must be flagged");
+  std::filesystem::remove(pusher);
+  Expect(!CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(root).missing_targets.empty(),
+         "a tree without the unit must report a missing target");
+  WriteFile(pusher, "void P::Record() { engine_.put_entry(path, entry); }\n");
+  Expect(CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(root).violations.empty() &&
+             CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(root).missing_targets.empty(),
+         "a unit that writes through the writer it was handed must pass");
 
   WriteFile(engine, "void E::Status() { std::lock_guard lock(mutex_); }\n");
   Expect(!CheckMirrorEngineHoldsItsMutexOverNoBlockingWork(root).missing_targets.empty(),
