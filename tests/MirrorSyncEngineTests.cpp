@@ -3206,15 +3206,22 @@ void TestMirrorRoutingChangesHandsWithoutWaitingForAWriter() {
 
 void TestMirrorAHostChangeDoesNotRewriteTheWholeState() {
   MirrorSession session;
+  const auto an_hour_ago = std::filesystem::file_time_type::clock::now() - std::chrono::hours(1);
+  const auto write_on_host_an_hour_ago = [&](const std::string& name, const std::string& text) {
+    WriteFile(session.host / name, text);
+    std::filesystem::last_write_time(session.host / name, an_hour_ago);
+  };
   for (int i = 0; i < 300; ++i) {
-    WriteFile(session.host / ("src/f" + std::to_string(i) + ".c"), "int f" + std::to_string(i) + ";\n");
+    write_on_host_an_hour_ago("src/f" + std::to_string(i) + ".c", "int f" + std::to_string(i) + ";\n");
   }
   session.Connect();
   session.Sync();
   Expect(session.engine->status().absent == 0, "the first sync fetches all 300");
+  Expect(session.store->Find("src/f0.c")->local_known && session.store->Find("src/f299.c")->local_known,
+         "and trusts each at once, so no later sync has their signatures to record");
   const std::string state = ReadFile(session.store->state_path());
 
-  WriteFile(session.host / "src/f7.c", "int changed;\n");
+  write_on_host_an_hour_ago("src/f7.c", "int changed;\n");
   session.Sync();
   Expect(ReadFile(session.Tree("src/f7.c")) == "int changed;\n", "the change is pulled");
   Expect(ReadFile(session.store->state_path()) == state,
