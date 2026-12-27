@@ -481,14 +481,15 @@ void TestARowsMenuActsOnItsRowWhereverTheKeyboardIs() {
 }
 
 void TestThePaletteActsOnWhatHadTheKeyboard() {
-  TwoNotesFixture from_place;
-  from_place.Run("focus sidebar");
-  from_place.Run("command-palette");
-  Expect(!Access::IsActionEnabled(from_place.flow.shell, ActionId::RemoveNoteReminder), "own has no reminder yet");
-  Expect(from_place.Reminders().Remind(from_place.Own(), "2h").empty(), "own is reminded");
-  Expect(Access::IsActionEnabled(from_place.flow.shell, ActionId::RemoveNoteReminder),
-         "the palette opened from the place offers what the selected row can do");
-
+  {
+    TwoNotesFixture from_place;
+    from_place.Run("focus sidebar");
+    from_place.Run("command-palette");
+    Expect(!Access::IsActionEnabled(from_place.flow.shell, ActionId::RemoveNoteReminder), "own has no reminder yet");
+    Expect(from_place.Reminders().Remind(from_place.Own(), "2h").empty(), "own is reminded");
+    Expect(Access::IsActionEnabled(from_place.flow.shell, ActionId::RemoveNoteReminder),
+           "the palette opened from the place offers what the selected row can do");
+  }
   TwoNotesFixture from_editor;
   Expect(from_editor.Reminders().Remind(from_editor.Own(), "2h").empty(), "own is reminded");
   from_editor.Run("focus editor");
