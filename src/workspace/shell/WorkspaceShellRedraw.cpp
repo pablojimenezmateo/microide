@@ -75,6 +75,11 @@ void WorkspaceShell::NoteLayoutInputsChanged() {
   InvalidateCursorKindFingerprint();
 }
 
+void WorkspaceShell::DropRenderDeviceTextures() {
+  text_renderer_.backend_pool()->DropTextures();
+  surface_texture_cache_.DropTextures();
+}
+
 void WorkspaceShell::SetWindowPresentationState(WindowPresentationState state) {
   const int previous_width = window_presentation_.logical_width;
   const int previous_height = window_presentation_.logical_height;

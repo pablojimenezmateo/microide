@@ -56,6 +56,7 @@ class SurfaceTextureCache {
     return entries_.contains(hash) || in_flight_or_failed_.contains(hash);
   }
 
+  void DropTextures();
   void Clear();
 
   struct RasterSize {

@@ -1350,7 +1350,7 @@
   }
   static void RegisterDebugAdapterForTest(WorkspaceShell& shell, const std::string& type,
                                           const std::vector<std::string>& command) {
-    shell.CurrentDapManager().RegisterAdapter(type, platform::LocalProcessLauncher(), command);
+    shell.CurrentDapManager().RegisterAdapter(type, platform::SharedLocalProcessLauncher(), command);
   }
   static void ConsumeDapCallbacks(WorkspaceShell& shell) { shell.debug_service_.ConsumeDapCallbacks(); }
   static bool DebugSessionStopped(const WorkspaceShell& shell) { return shell.IsDebugSessionStopped(); }

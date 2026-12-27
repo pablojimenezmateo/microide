@@ -346,11 +346,15 @@ PromptSurfaceGeometry WorkspaceShell::PromptGeometry(const WorkspaceLayout& layo
     const std::optional<SDL_FRect> caret = ActiveEditorCaretRect(layout);
     const SDL_FRect pane = ActiveTabSurface(layout);
     if (viewport != nullptr && caret.has_value() && caret->y >= pane.y && caret->y + caret->h <= pane.y + pane.h) {
-      const float char_width = editor_text_renderer_.CharWidth();
-      const SDL_FRect start = CaretRectAt(*caret, *viewport, surface.in_place_anchor->start, char_width);
-      const SDL_FRect end = CaretRectAt(*caret, *viewport, surface.in_place_anchor->end, char_width);
-      const float shown_width = start.y == end.y ? end.x - start.x : 0.0f;
-      const SDL_FRect symbol = MakeRect(start.x, start.y, std::max(0.0f, shown_width), caret->h);
+      const editor::TextPosition& start = surface.in_place_anchor->start;
+      const editor::TextPosition& end = surface.in_place_anchor->end;
+      const SDL_FRect shown = CaretRectAt(*caret, context_.current_project_state, *viewport, start, editor_text_renderer_);
+      const bool on_one_row = viewport->CursorVisualRowForCaret(start) == viewport->CursorVisualRowForCaret(end);
+      const std::size_t columns = on_one_row ? viewport->VisualColumnAt(end.line, end.column) -
+                                                   viewport->VisualColumnAt(start.line, start.column)
+                                             : 0;
+      const SDL_FRect symbol =
+          MakeRect(shown.x, shown.y, static_cast<float>(columns) * editor_text_renderer_.CharWidth(), caret->h);
       return InPlacePromptGeometry(symbol, text_renderer_.LineHeight(), text_renderer_.MeasureWidth(surface.input.text()),
                                    surface.detail.empty() ? 0.0f : text_renderer_.MeasureWidth(surface.detail),
                                    pane);

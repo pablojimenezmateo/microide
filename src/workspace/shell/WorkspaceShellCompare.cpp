@@ -43,58 +43,6 @@ std::size_t CompareMaxVisualColumns(const compare::CompareModel& model) {
   return max_columns;
 }
 
-struct CompareSideTexts {
-  std::string left;
-  std::string right;
-  bool left_exists = true;
-  bool right_exists = true;
-};
-
-std::optional<CompareSideTexts> ReadCompareSides(const std::filesystem::path& root,
-                                                 const platform::ProcessLauncher& launcher,
-                                                 const CompareTabState& compare_tab,
-                                                 const std::filesystem::path& left_path,
-                                                 const std::filesystem::path& right_path,
-                                                 const CompareTabLoadResult* loaded) {
-  CompareSideTexts sides;
-  const auto read_commit = [&](const std::filesystem::path& path, const std::string& ref, std::string& text,
-                               bool& exists) {
-    std::optional<project::GitFileContentAtCommit> read = project::ReadGitFileAtCommit(root, launcher, path, ref);
-    if (!read.has_value() || read->truncated) {
-      return false;
-    }
-    exists = read->exists;
-    text = exists ? std::move(read->content) : std::string();
-    return true;
-  };
-  const bool left_loaded = loaded != nullptr && loaded->left_ok;
-  if (left_loaded || CompareLeftSideIsHeld(compare_tab)) {
-    const std::optional<bool> exists =
-        left_loaded ? loaded->built_options.left_exists : compare_tab.build_options.left_exists;
-    sides.left_exists = exists.value_or(false);
-    sides.left = sides.left_exists ? std::string((left_loaded ? loaded->left : compare_tab.left_content)->view())
-                                   : std::string();
-  } else if (!read_commit(left_path, compare_tab.commit_hash, sides.left, sides.left_exists)) {
-    return std::nullopt;
-  }
-  if (compare_tab.right_ref != "WORKTREE") {
-    return read_commit(right_path, compare_tab.right_ref, sides.right, sides.right_exists)
-               ? std::optional<CompareSideTexts>(std::move(sides))
-               : std::nullopt;
-  }
-  if (compare_tab.right_viewport.dirty()) {
-    sides.right = compare_tab.right_viewport.SerializeDocumentText();
-    return sides;
-  }
-  util::TextFileReadResult working = util::ReadTextFileClassified(right_path);
-  if (working.is_error()) {
-    return std::nullopt;
-  }
-  sides.right = std::move(working.content);
-  sides.right_exists = working.status != util::TextFileReadStatus::Missing;
-  return sides;
-}
-
 TabEntry CompareTabFromLoad(const std::filesystem::path& path, const CompareTabState& previous,
                             CompareTabLoadResult& loaded) {
   CompareTabState compare_tab;
@@ -126,8 +74,8 @@ TabEntry CompareTabFromLoad(const std::filesystem::path& path, const CompareTabS
 std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildCompareTabEntry(
     const std::filesystem::path& path,
     const CompareTabState& compare_tab,
-    CompareTabLoadResult* loaded) {
-  if (compare_tab.load_pending) {
+    CompareTabLoadResult& loaded) {
+  if (compare_tab.load_pending || !loaded.left_ok || !loaded.right_ok) {
     return std::nullopt;
   }
   const std::filesystem::path normalized_path = path.lexically_normal();
@@ -136,16 +84,14 @@ std::optional<WorkspaceShell::TabEntry> WorkspaceShell::BuildCompareTabEntry(
   const std::filesystem::path right_source_path =
       (compare_tab.right_path.empty() ? normalized_path : compare_tab.right_path).lexically_normal();
   std::optional<TabEntry> rebuilt;
-  if (loaded != nullptr && loaded->model_built && !compare_tab.right_viewport.dirty()) {
-    rebuilt = CompareTabFromLoad(normalized_path, compare_tab, *loaded);
+  if (loaded.model_built && !compare_tab.right_viewport.dirty()) {
+    rebuilt = CompareTabFromLoad(normalized_path, compare_tab, loaded);
     ApplyEditorPreferences(rebuilt->compare->right_viewport);
-  } else if (std::optional<CompareSideTexts> sides =
-                 ReadCompareSides(context_.current_project_state.root, context_.current_project_state.launcher(),
-                                  compare_tab, left_source_path, right_source_path, loaded);
-             sides.has_value()) {
-    rebuilt = BuildCompareTabFromBuffers(normalized_path, std::move(sides->left), std::move(sides->right),
-                                         compare_tab.left_label, compare_tab.right_label, compare_tab.selected_row,
-                                         compare_tab.persistable, sides->left_exists, sides->right_exists);
+  } else {
+    rebuilt = BuildCompareTabFromBuffers(normalized_path, std::string(loaded.left->view()),
+                                         compare_tab.right_viewport.SerializeDocumentText(), compare_tab.left_label,
+                                         compare_tab.right_label, compare_tab.selected_row, compare_tab.persistable,
+                                         loaded.built_options.left_exists.value_or(false), true);
   }
   if (!rebuilt.has_value() || !rebuilt->compare.has_value()) {
     return std::nullopt;

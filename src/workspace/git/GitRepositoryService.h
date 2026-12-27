@@ -10,7 +10,6 @@
 #include "platform/ProcessLauncher.h"
 #include "project/GitRepositoryState.h"
 #include "project/ProjectBackgroundExecutor.h"
-#include "project/ProjectLocality.h"
 #include "workspace/git/WorkspaceGitOutgoingBase.h"
 #include "workspace/state/WorkspaceSidebarState.h"
 
@@ -69,7 +68,7 @@ class GitRepositoryService {
  private:
   struct RefreshRequest {
     std::filesystem::path project_root;
-    std::shared_ptr<const platform::ProcessLauncher> launcher = project::BorrowLauncher(platform::LocalProcessLauncher());
+    std::shared_ptr<const platform::ProcessLauncher> launcher = platform::SharedLocalProcessLauncher();
     GitSidebarRefreshScope scope = GitSidebarRefreshScope::Full;
     OutgoingBaseChoice outgoing_base_choice;
     bool tree_git_badges_materialized = false;

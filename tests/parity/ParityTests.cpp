@@ -468,7 +468,7 @@ return ide.plugin({
   AddTest(tests, "HostPathTranslator/RewritesPathKeysAndNothingElse", [] {
     const parity::LoopbackProcessLauncher launcher(
         parity::LoopbackPathMap("/m/project", "/h/project"));
-    const workspace::HostPathTranslator translator(launcher);
+    const workspace::HostPathTranslator translator(project::BorrowLauncher(launcher));
     Expect(translator.active(), "a non-local launcher's translator is active");
     const std::string mirror_uri = workspace::FileUriForPath("/m/project/a.md");
     const std::string host_uri = workspace::FileUriForPath("/h/project/a.md");
@@ -509,7 +509,7 @@ return ide.plugin({
     Expect(frames_value[1]["path"].AsString() == "/usr/include/stdio.h",
            "a path outside the project is left alone");
 
-    const workspace::HostPathTranslator local(platform::LocalProcessLauncher());
+    const workspace::HostPathTranslator local(platform::SharedLocalProcessLauncher());
     Expect(!local.active(), "a local project's translator is inactive: no walk at all");
   });
 

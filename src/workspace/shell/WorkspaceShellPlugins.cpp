@@ -194,7 +194,7 @@ void WorkspaceShell::RebuildPhase3Registries(bool reconcile_language_servers) {
       }
       std::vector<std::string> command = std::move(plan.command);
       CurrentLspManager().RegisterServer(language_server.language_ids,
-                                         context_.current_project_state.launcher(), command,
+                                         context_.current_project_state.shared_launcher(), command,
                                          FileUriForPath(root), root.generic_string(),
                                          language_server.eager_start && servers_enabled,
                                          language_server.initialization_options,
@@ -210,7 +210,7 @@ void WorkspaceShell::RebuildPhase3Registries(bool reconcile_language_servers) {
       }
       active_debug_adapter_types.insert(adapter.type);
       CurrentDapManager().RegisterAdapter(
-          adapter.type, context_.current_project_state.launcher(),
+          adapter.type, context_.current_project_state.shared_launcher(),
           platform::ExpandWorkspaceFolder(adapter.command, root, context_.current_project_state.launcher()),
           platform::WithWritableRoot(adapter.sandbox, root));
     }

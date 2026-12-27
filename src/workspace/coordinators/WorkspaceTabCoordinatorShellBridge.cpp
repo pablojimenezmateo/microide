@@ -162,49 +162,15 @@ TabCoordinator WorkspaceShell::MakeTabCoordinator() {
                 if (FileIsBigEnoughToAnnounceTheRead(path)) {
                   Notify(FileOpenInProgressNotification(path));
                 }
-                auto loaded = std::make_shared<editor::TextViewport>();
-                const EditorPreferenceSettings settings = ResolveEditorPreferenceSettings(
-                    [this](std::string_view id) { return GetSettingValue(id); });
-                project::EditorConfigProperties editor_config;
-                if (settings.editorconfig_enabled) {
-                  context_.current_project_state.editor_config.EnsureProjectRoot(
-                      context_.current_project_state.root);
-                  editor_config = context_.current_project_state.editor_config.Resolve(path);
-                }
-                const EditorPreferences preferences = context_.current_project_state.editor_preferences;
-                std::optional<std::string> detect_on_open = GetSettingValue("editor.indent.detect_on_open");
-                return file_io_.reads.Begin({
-                    .path = path,
-                    .on_worker =
-                        [loaded, path, editor_config = editor_config, preferences,
-                         detect_on_open = std::move(detect_on_open)](std::string& bytes) {
-                          if (!loaded->AdoptFileContent(path, std::move(bytes))) {
-                            return;
-                          }
-                          if (preferences.soft_wrap) {
-                            return;
-                          }
-                          loaded->SetTabSize(editor_config.tab_size.value_or(preferences.tab_size));
-                          loaded->SetIndentWidth(
-                              editor_config.indent_width.value_or(preferences.indent_width));
-                          loaded->SetSoftTabs(editor_config.soft_tabs.value_or(preferences.soft_tabs));
-                          ApplyDetectedIndentAfterPreferences(
-                              *loaded, [&](std::string_view) { return detect_on_open; },
-                              editor_config);
-                          loaded->PrebuildLineWidths();
-                        },
-                    .on_complete =
-                        [this, loaded](project::FileReadService::Completion completion) {
-                          if (notification_service_.DismissKey(
-                                  kFileOpenInProgressNotificationKey)) {
-                            RequestFullRedraw();
-                          }
-                          const bool worker_done = completion.status != project::FileReadService::Status::Cancelled;
-                          ApplyAsyncFileRead(std::move(completion),
-                                             worker_done ? std::move(*loaded) : editor::TextViewport{});
-                        },
-                });
+                return BeginEditorFileRead(
+                    path, [this](project::FileReadService::Completion completion, editor::TextViewport loaded) {
+                      if (notification_service_.DismissKey(kFileOpenInProgressNotificationKey)) {
+                        RequestFullRedraw();
+                      }
+                      ApplyAsyncFileRead(std::move(completion), std::move(loaded));
+                    });
               },
+          .begin_async_reload = [this](const std::filesystem::path& path) { BeginLargeFileReload(path); },
           .cancel_async_file_read = [this](std::uint64_t id) { file_io_.reads.Cancel(id); },
           .settle_save =
               [this](std::uint64_t tab_id, bool saved) {
@@ -366,6 +332,79 @@ void WorkspaceShell::ApplyDeferredSaveFormat(
   EditorTabService& editor_tabs = MakeEditorTabService();
   PromptSurfaceService& prompt_surfaces = MakePromptSurfaceService();
   MakeDirtyPromptCoordinator(editor_tabs, prompt_surfaces).SettleOrphanedRun(completion.id);
+}
+
+std::uint64_t WorkspaceShell::BeginEditorFileRead(
+    const std::filesystem::path& path,
+    std::function<void(project::FileReadService::Completion, editor::TextViewport)> landed) {
+  auto loaded = std::make_shared<editor::TextViewport>();
+  const EditorPreferenceSettings settings = ResolveEditorPreferenceSettings(
+      [this](std::string_view id) { return GetSettingValue(id); });
+  project::EditorConfigProperties editor_config;
+  if (settings.editorconfig_enabled) {
+    context_.current_project_state.editor_config.EnsureProjectRoot(
+        context_.current_project_state.root);
+    editor_config = context_.current_project_state.editor_config.Resolve(path);
+  }
+  const EditorPreferences preferences = context_.current_project_state.editor_preferences;
+  std::optional<std::string> detect_on_open = GetSettingValue("editor.indent.detect_on_open");
+  return file_io_.reads.Begin({
+      .path = path,
+      .on_worker =
+          [loaded, path, editor_config = editor_config, preferences,
+           detect_on_open = std::move(detect_on_open)](std::string& bytes) {
+            if (!loaded->AdoptFileContent(path, std::move(bytes))) {
+              return;
+            }
+            if (preferences.soft_wrap) {
+              return;
+            }
+            loaded->SetTabSize(editor_config.tab_size.value_or(preferences.tab_size));
+            loaded->SetIndentWidth(
+                editor_config.indent_width.value_or(preferences.indent_width));
+            loaded->SetSoftTabs(editor_config.soft_tabs.value_or(preferences.soft_tabs));
+            ApplyDetectedIndentAfterPreferences(
+                *loaded, [&](std::string_view) { return detect_on_open; },
+                editor_config);
+            loaded->PrebuildLineWidths();
+          },
+      .on_complete =
+          [loaded, landed = std::move(landed)](project::FileReadService::Completion completion) {
+            const bool worker_done = completion.status != project::FileReadService::Status::Cancelled;
+            landed(std::move(completion), worker_done ? std::move(*loaded) : editor::TextViewport{});
+          },
+  });
+}
+
+void WorkspaceShell::BeginLargeFileReload(const std::filesystem::path& path) {
+  if (const auto [pending, first] = pending_large_reloads_.try_emplace(path, LargeReload::Reading); !first) {
+    pending->second = LargeReload::ReadingAndChangedAgain;
+    return;
+  }
+  const auto shown_revision = [this](const std::filesystem::path& file) -> std::optional<std::uint64_t> {
+    const editor::TextViewport* live = LiveBufferViewOfPath(context_.current_project_state.editor_groups, file);
+    return live != nullptr ? std::optional(live->content_revision()) : std::nullopt;
+  };
+  const std::uint64_t id = BeginEditorFileRead(
+      path, [this, shown_revision, asked_at = shown_revision(path)](
+                const project::FileReadService::Completion& completion, editor::TextViewport loaded) {
+        const auto pending = pending_large_reloads_.extract(completion.path);
+        if (completion.status == project::FileReadService::Status::Cancelled || pending.empty() ||
+            MakeEditorTabService().DiskSignatureMatchesOpenView(completion.path)) {
+          return;
+        }
+        const bool read = completion.ok() && loaded.path() == completion.path;
+        if (read) {
+          const bool edited_since = asked_at.has_value() && shown_revision(completion.path) != asked_at;
+          ApplyExternalFileChangeNow(completion.path, edited_since ? nullptr : &loaded);
+        }
+        if (read || pending.mapped() == LargeReload::ReadingAndChangedAgain) {
+          ReloadCleanEditorTabsForPath(completion.path);
+        }
+      });
+  if (id == 0) {
+    pending_large_reloads_.erase(path);
+  }
 }
 
 void WorkspaceShell::ApplyAsyncFileRead(project::FileReadService::Completion completion,

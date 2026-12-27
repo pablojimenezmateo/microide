@@ -32,7 +32,7 @@ class DapClient {
 
   void SetEventCallback(EventCallback callback);
 
-  bool Start(const platform::ProcessLauncher& launcher, const std::vector<std::string>& command,
+  bool Start(std::shared_ptr<const platform::ProcessLauncher> launcher, const std::vector<std::string>& command,
              const std::string& adapter_id,
              const std::string& cwd = {}, const platform::SubprocessSandbox& sandbox = {});
 

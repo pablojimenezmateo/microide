@@ -1492,7 +1492,6 @@ void WorkspaceShell::PrepareMergeFrontPaneUnits(FramePrepPass& pass, EditorPanes
       conflict_lines.emplace_back(line, state.value());
     }
   }
-  std::sort(conflict_lines.begin(), conflict_lines.end());
   AppendEditorRowUnits(EditorRowKeyInputs{.viewport = &merge.result_viewport,
                                           .pane_rect = interaction.result.rect,
                                           .metrics = interaction.result.metrics,
@@ -3025,7 +3024,7 @@ void WorkspaceShell::PrepareHoverFrame(FramePrepPass& pass) {
       const editor::TextViewport* viewport = ActiveEditableViewport();
       if (const std::optional<SDL_FRect> caret = ActiveEditorCaretRect(layout); caret.has_value() && viewport != nullptr) {
         const HoverCardFonts fonts{.ui = text_renderer_, .code = editor_text_renderer_};
-        const SDL_FRect anchor = CaretRectAt(*caret, *viewport, help->open_paren, editor_text_renderer_.CharWidth());
+        const SDL_FRect anchor = CaretRectAt(*caret, project_state, *viewport, help->open_paren, editor_text_renderer_);
         const SDL_FPoint size = MeasureSignatureHelpCard(
             help->view, fonts, PopupMaxWidth(editor_text_renderer_.CharWidth(), layout.editor_surface));
         const SDL_FRect placed =

@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstring>
 #include <limits>
+#include <ranges>
 #include <utility>
 
 #include "util/PerformanceCounters.h"
@@ -377,6 +378,84 @@ std::string_view PieceTree::PieceFrom(std::uint32_t pos) const {
     }
   }
   return {};
+}
+
+bool PieceTree::SameBytes(std::uint32_t pos, const PieceTree& other, std::uint32_t other_pos,
+                          std::uint32_t length) const {
+  while (length > 0) {
+    const std::string_view mine = PieceFrom(pos);
+    const std::string_view theirs = other.PieceFrom(other_pos);
+    const auto run = static_cast<std::uint32_t>(std::min({mine.size(), theirs.size(), std::size_t{length}}));
+    if (run == 0 || std::memcmp(mine.data(), theirs.data(), run) != 0) {
+      return false;
+    }
+    pos += run;
+    other_pos += run;
+    length -= run;
+  }
+  return true;
+}
+
+bool PieceTree::SameTextAs(const PieceTree& other) const {
+  return line_count_ == other.line_count_ && ByteSize() == other.ByteSize() &&
+         SameBytes(0, other, 0, TreeLength(root_));
+}
+
+namespace {
+
+template <typename IsSame>
+std::uint32_t LongestSameRun(std::uint32_t limit, IsSame&& is_same) {
+  constexpr std::uint32_t kBlockBytes = 64u * 1024u;
+  std::uint32_t same = 0;
+  while (same < limit && is_same(same, std::min(kBlockBytes, limit - same))) {
+    same += std::min(kBlockBytes, limit - same);
+  }
+  std::uint32_t untested = std::min(kBlockBytes, limit - same);
+  while (untested > 0) {
+    const std::uint32_t half = (untested + 1) / 2;
+    if (is_same(same, half)) {
+      same += half;
+      untested -= half;
+    } else {
+      untested = half - 1;
+    }
+  }
+  return same;
+}
+
+}
+
+std::size_t PieceTree::CommonPrefixLines(const PieceTree& other) const {
+  const std::size_t common = std::min(line_count_, other.line_count_);
+  const std::uint32_t same =
+      LongestSameRun(std::min(TreeLength(root_), other.TreeLength(other.root_)),
+                     [&](std::uint32_t from, std::uint32_t length) { return SameBytes(from, other, from, length); });
+  const auto lines = std::views::iota(std::size_t{0}, common);
+  const std::size_t started = static_cast<std::size_t>(
+      std::ranges::partition_point(lines, [&](std::size_t line) { return LineStartByte(line) <= same; }) -
+      lines.begin());
+  const bool last_is_whole =
+      started > 0 && LineEndByte(started - 1) <= same && other.LineEndByte(started - 1) == LineEndByte(started - 1);
+  return started == 0 || last_is_whole ? started : started - 1;
+}
+
+std::size_t PieceTree::CommonSuffixLines(const PieceTree& other, std::size_t max_lines) const {
+  if (max_lines == 0) {
+    return 0;
+  }
+  const std::uint32_t mine = TreeLength(root_);
+  const std::uint32_t theirs = other.TreeLength(other.root_);
+  const std::uint32_t same = LongestSameRun(std::min(mine, theirs), [&](std::uint32_t from, std::uint32_t length) {
+    return SameBytes(mine - from - length, other, theirs - from - length, length);
+  });
+  const auto bytes_of_last = [&](std::size_t lines) { return mine - LineStartByte(line_count_ - lines); };
+  const auto counts = std::views::iota(std::size_t{1}, max_lines + 1);
+  const std::size_t inside = static_cast<std::size_t>(
+      std::ranges::partition_point(counts, [&](std::size_t lines) { return bytes_of_last(lines) <= same; }) -
+      counts.begin());
+  const bool first_is_whole =
+      inside > 0 && theirs - other.LineStartByte(other.line_count_ - inside) == bytes_of_last(inside);
+  return inside == 0 || first_is_whole ? inside : inside - 1;
 }
 
 std::string_view PieceTree::TryViewRange(std::uint32_t pos, std::uint32_t length,

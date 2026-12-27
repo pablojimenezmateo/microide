@@ -1,7 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <utility>
 #include <optional>
 #include <cstddef>
@@ -27,6 +29,7 @@ class FlushPatience {
       : stall_(stall), lowest_(unwritten), stalled_at_(start + stall), limit_at_(start + limit) {}
 
   [[nodiscard]] bool RunsOut(std::size_t unwritten, Clock::time_point now);
+  [[nodiscard]] Clock::time_point EndsAt() const { return std::min(stalled_at_, limit_at_); }
 
  private:
   std::chrono::milliseconds stall_;
@@ -70,6 +73,8 @@ class RemoteFrameTransport {
   bool Send(FrameType type, Lane lane, std::uint64_t id, std::string_view payload);
 
   bool Flush(std::chrono::milliseconds stall, std::chrono::milliseconds limit);
+  [[nodiscard]] bool AwaitUnwrittenAtMost(std::size_t bytes, const std::function<bool()>& abandoned);
+  void RecheckAbandonedWaits();
 
   void Stop();
   void Fail(std::string_view reason);
@@ -93,6 +98,8 @@ class RemoteFrameTransport {
 
   void Run();
   void Close(std::string_view reason);
+  void MarkClosed();
+  void NoteWritten(std::size_t bytes);
   bool FlushWrites();
   bool ReadAvailable();
   void HandleAck(std::string_view payload);
@@ -115,6 +122,7 @@ class RemoteFrameTransport {
   std::atomic<std::size_t> fixed_bulk_window_{0};
 
   std::mutex queue_mutex_;
+  std::condition_variable outbound_changed_;
   Queue interactive_;
   Queue bulk_;
   std::size_t queued_bytes_ = 0;

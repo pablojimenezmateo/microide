@@ -149,6 +149,8 @@ class CountingTextBackend final : public microide::render::TextRendererBackend {
     scale_x_ = scale_x;
     scale_y_ = scale_y;
   }
+  void DropTextures() override { ++texture_drops_; }
+  int texture_drops() const { return texture_drops_; }
 
   float CharWidth() const override { return scale_x_; }
   float LineHeight() const override { return 14.0f * scale_y_; }
@@ -201,6 +203,7 @@ class CountingTextBackend final : public microide::render::TextRendererBackend {
 
  private:
   mutable int measure_width_calls_ = 0;
+  int texture_drops_ = 0;
   float scale_x_ = 1.0f;
   float scale_y_ = 1.0f;
   std::vector<DrawCall> draw_calls_;
@@ -3200,6 +3203,19 @@ void TestTextBackendPoolRescaleInvalidatesEverySharersWidthCache() {
          "a width memoized before another renderer's rescale must not be returned after it");
 }
 
+void TestDroppingTexturesReachesTheBackendAndEveryCache() {
+  microide::render::TextRenderer renderer;
+  auto owned = std::make_unique<CountingTextBackend>();
+  const CountingTextBackend& backend = *owned;
+  TextRendererTestAccess::SetBackend(renderer, std::move(owned));
+  (void)renderer.MeasureWidth("status");
+  const std::size_t generation = renderer.MetricsGeneration();
+
+  renderer.backend_pool()->DropTextures();
+  Expect(backend.texture_drops() == 1, "the glyph atlas belongs to the device that went away");
+  Expect(renderer.MetricsGeneration() != generation, "and so do the string textures of each renderer that shares it");
+}
+
 void TestMeasureWidthCacheStatsTrackQueriesAndHits() {
   microide::render::TextRenderer renderer;
   auto backend = std::make_unique<CountingTextBackend>();
@@ -4524,6 +4540,8 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
           TestTextBackendPoolResolvesEarlyRequestsOnBind);
   AddTest(tests, "TextRenderer backend pool rescale invalidates every sharer's width cache",
           TestTextBackendPoolRescaleInvalidatesEverySharersWidthCache);
+  AddTest(tests, "TextRenderer/DroppingTexturesReachesTheBackendAndEveryCache",
+          TestDroppingTexturesReachesTheBackendAndEveryCache);
   AddTest(tests,
           "TextRenderer cache stats track width queries and hits",
           TestMeasureWidthCacheStatsTrackQueriesAndHits);

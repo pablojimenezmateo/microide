@@ -13759,6 +13759,34 @@ void TestARenamePromptStandsOnTheWrappedRowOfItsSymbol() {
              std::to_string(beside.y));
 }
 
+void TestARenamePromptStandsOnItsSymbolBesideAHint() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("hint.c", "call(value);\n");
+  editor::PluginDecorationData data;
+  data.inline_texts.push_back(editor::InlineTextDecoration{.line = 0, .anchor_column = 5, .text = "name: "});
+  data.inline_texts.push_back(editor::InlineTextDecoration{.line = 0, .anchor_column = 10, .text = ": int"});
+  TestAccess::PublishPluginDecorationsForTest(fixture.shell, "qa", fixture.file, std::move(data));
+  TestAccess::RequestPreparedFrame(fixture.shell);
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "the hints");
+  const auto prompt_with_caret_at = [&](std::size_t column) {
+    TestAccess::ActiveEditor(fixture.shell).MoveCursorTo(0, column);
+    TestAccess::OpenPromptSurfaceForTest(fixture.shell, workspace::PromptSurfaceState::Action::RenameSymbol,
+                                         workspace::PromptSurfaceState::Kind::TextInput, fixture.file, {}, "value");
+    TestAccess::PlacePromptBesideSymbol(
+        fixture.shell, editor::SelectionRange{editor::TextPosition{0, 5}, editor::TextPosition{0, 10}});
+    return TestAccess::PromptGeometry(fixture.shell).input;
+  };
+  const SDL_FRect at_start = prompt_with_caret_at(5);
+  for (const std::size_t column : {std::size_t{0}, std::size_t{10}}) {
+    const SDL_FRect elsewhere = prompt_with_caret_at(column);
+    Expect(std::fabs(at_start.x - elsewhere.x) < 1.0f && std::fabs(at_start.w - elsewhere.w) < 1.0f,
+           "the box covers its symbol with the caret at column " + std::to_string(column) + ": " +
+               std::to_string(elsewhere.x) + " instead of " + std::to_string(at_start.x));
+  }
+}
+
 void TestTheStepToolbarFloatsOverNoToolTab() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -14303,6 +14331,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestTypingOffAWordRepaintsItsOccurrences);
   AddTest(tests, "QaFlowRegression/HoverBelowAFoldReadsTheLineUnderThePointer", TestHoverBelowAFoldReadsTheLineUnderThePointer);
   AddTest(tests, "QaFlowRegression/HoverOnAWrappedLineReadsTheRowUnderThePointer", TestHoverOnAWrappedLineReadsTheRowUnderThePointer);
+  AddTest(tests, "QaFlowRegression/ARenamePromptStandsOnItsSymbolBesideAHint",
+          TestARenamePromptStandsOnItsSymbolBesideAHint);
   AddTest(tests, "QaFlowRegression/HoverAndClicksFollowInlayHints", TestHoverAndClicksFollowInlayHints);
   AddTest(tests, "QaFlowRegression/HintsAreShownInWrappedLinesAndWrapThem", TestHintsAreShownInWrappedLinesAndWrapThem);
   AddTest(tests, "QaFlowRegression/TypingInAWrappedLineDropsItsHintsAndUndoBringsThemBack",

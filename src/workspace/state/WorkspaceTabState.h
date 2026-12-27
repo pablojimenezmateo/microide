@@ -477,11 +477,6 @@ inline std::uint64_t EnsureTabStableId(TabEntry& tab) {
   return compare_tab.right_editable && (!compare_tab.load_pending || compare_tab.right_viewport.dirty());
 }
 
-[[nodiscard]] inline bool CompareRefreshReadsGit(const CompareTabState& compare_tab) {
-  return !compare_tab.plain_compare &&
-         (!CompareLeftSideIsHeld(compare_tab) || compare_tab.right_ref != "WORKTREE");
-}
-
 static_assert(std::is_default_constructible_v<TabEntry::EditorTabState>);
 
 inline bool TabEntryIsDirty(const TabEntry& tab) {

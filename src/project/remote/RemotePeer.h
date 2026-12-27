@@ -71,6 +71,7 @@ class RemotePeer {
   bool Flush(std::chrono::milliseconds stall, std::chrono::milliseconds limit) {
     return transport_.Flush(stall, limit);
   }
+  [[nodiscard]] bool AwaitSendRoom(std::uint64_t request_id, std::size_t max_unwritten);
   bool FlushForTeardown(std::optional<std::chrono::steady_clock::time_point> give_up_at = std::nullopt) {
     return Flush(teardown_.stall, TeardownLimitBefore(give_up_at, std::chrono::steady_clock::now()));
   }

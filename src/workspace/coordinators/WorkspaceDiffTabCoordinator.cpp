@@ -205,27 +205,18 @@ void DiffTabCoordinator::ActivateMergeTab(std::size_t index) {
   operations_.request_frame();
 }
 
-void DiffTabCoordinator::RefreshExistingCompareTab(std::size_t index,
-                                                   const std::filesystem::path& normalized_path,
-                                                   bool only_when_clean) {
+void DiffTabCoordinator::RefreshExistingCompareTab(std::size_t index, bool only_when_clean) {
   std::optional<CompareTabState>& held = state_.focused_group().open_tabs[index].compare;
   if (!held.has_value()) {
     return;
   }
   CompareTabState& compare = *held;
-  if ((only_when_clean && compare.right_viewport.dirty()) || compare.load_pending ||
+  if ((only_when_clean && compare.right_viewport.dirty()) || compare.load_pending || compare.plain_compare ||
       ComparesTwoFixedRevisions(compare)) {
     return;
   }
-  if (CompareRefreshReadsGit(compare) && operations_.begin_compare_tab_refresh) {
-    compare.refresh_owed = true;
-    (void)StartCompareTabRefresh(compare);
-    return;
-  }
-  auto rebuilt = operations_.rebuild_compare_tab_entry(normalized_path, compare, nullptr);
-  if (rebuilt.has_value() && rebuilt->compare.has_value()) {
-    ReplaceRebuiltTab(state_.focused_group().open_tabs[index], std::move(*rebuilt));
-  }
+  compare.refresh_owed = true;
+  (void)StartCompareTabRefresh(compare);
 }
 
 void DiffTabCoordinator::OpenComparison(const project::GitCommitEntry& commit) {
@@ -233,7 +224,7 @@ void DiffTabCoordinator::OpenComparison(const project::GitCommitEntry& commit) {
   if (const auto existing_index = FindOpenCompareTabIndex(path, commit.hash, "WORKTREE");
       existing_index.has_value()) {
     operations_.sync_active_editor_tab();
-    RefreshExistingCompareTab(*existing_index, util::NormalizedPath(path), false);
+    RefreshExistingCompareTab(*existing_index, false);
     ActivateCompareTab(*existing_index, true);
     return;
   }
@@ -279,18 +270,13 @@ bool DiffTabCoordinator::ShowFileInOpenReview(const std::filesystem::path& path)
   const std::string left_label = review.left_label;
   const std::string right_ref = review.right_ref;
   const std::string right_label = review.right_label;
-  std::optional<std::size_t> index = FindOpenCompareTabIndex(normalized_path, left_ref, right_ref);
-  if (index.has_value()) {
-    ActivateCompareTab(*index, false);
-  } else {
-    const bool opened = right_ref == "WORKTREE"
-                            ? OpenWorkingTreeComparison(normalized_path, left_ref, left_label)
-                            : OpenBranchHeadComparison(normalized_path, left_ref, left_label, right_ref, right_label,
-                                                       &files);
-    index = FindOpenCompareTabIndex(normalized_path, left_ref, right_ref);
-    if (!opened || !index.has_value()) {
-      return false;
-    }
+  const bool opened = right_ref == "WORKTREE"
+                          ? OpenWorkingTreeComparison(normalized_path, left_ref, left_label)
+                          : OpenBranchHeadComparison(normalized_path, left_ref, left_label, right_ref, right_label,
+                                                     &files);
+  const std::optional<std::size_t> index = FindOpenCompareTabIndex(normalized_path, left_ref, right_ref);
+  if (!opened || !index.has_value()) {
+    return false;
   }
   CompareTabState& shown = *state_.focused_group().open_tabs[*index].compare;
   if (shown.review_kind == compare::ReviewKind::None) {
@@ -314,7 +300,7 @@ bool DiffTabCoordinator::ReloadActiveMerge() {
   }
   MergeTabState& merge = *held;
   if (merge.follows_index) {
-    return OpenGitConflictMerge(std::filesystem::path(merge.output_path), nullptr, MergeEdits::Discard);
+    return RequestGitConflictMerge(std::filesystem::path(merge.output_path), MergeEdits::Discard);
   }
   auto rebuilt = operations_.build_merge_tab_entry(merge.base_path, merge.incoming_path, merge.current_path,
                                                    merge.output_path);
@@ -393,7 +379,7 @@ bool DiffTabCoordinator::OpenWorkingTreeComparison(
   if (const auto existing_index = FindOpenCompareTabIndex(normalized_path, left_ref, "WORKTREE");
       existing_index.has_value()) {
     operations_.sync_active_editor_tab();
-    RefreshExistingCompareTab(*existing_index, normalized_path, true);
+    RefreshExistingCompareTab(*existing_index, true);
     if (opening == TabOpening::Foreground) {
       ActivateCompareTab(*existing_index, false);
     }
@@ -421,8 +407,7 @@ bool DiffTabCoordinator::OpenWorkingTreeComparison(
 }
 
 void DiffTabCoordinator::RefreshCompareTabsForPath(const std::filesystem::path& normalized_path) {
-  for (std::size_t group_index = 0; group_index < state_.editor_groups.size(); ++group_index) {
-    EditorGroup& group = state_.editor_groups[group_index];
+  for (EditorGroup& group : state_.editor_groups) {
     for (std::size_t index = 0; index < group.open_tabs.size(); ++index) {
       TabEntry& tab = group.open_tabs[index];
       if (tab.kind != TabEntry::Kind::Compare || !tab.compare.has_value() || tab.compare->plain_compare ||
@@ -442,27 +427,13 @@ void DiffTabCoordinator::RefreshCompareTabsForPath(const std::filesystem::path& 
       }
       const bool shown = index == group.active_tab_index;
       const bool waits_until_shown = !shown && !CompareTabTakesReviewMarks(compare);
-      if (operations_.begin_compare_tab_refresh) {
-        if (compare.pending_refresh.armed()) {
-          operations_.cancel_file_read(compare.pending_refresh.id());
-          compare.pending_refresh.Disarm();
-        }
-        compare.refresh_owed = true;
-        if (!waits_until_shown) {
-          (void)StartCompareTabRefresh(compare);
-        }
-        continue;
+      if (compare.pending_refresh.armed()) {
+        operations_.cancel_file_read(compare.pending_refresh.id());
+        compare.pending_refresh.Disarm();
       }
-      auto rebuilt = operations_.rebuild_compare_tab_entry(normalized_path, compare, nullptr);
-      if (!rebuilt.has_value() || !rebuilt->compare.has_value()) {
-        continue;
-      }
-      ReplaceRebuiltTab(group.open_tabs[index], std::move(*rebuilt));
-      if (shown) {
-        if (group_index == state_.focused_group_index) {
-          operations_.reveal_active_compare_selection();
-        }
-        operations_.request_frame();
+      compare.refresh_owed = true;
+      if (!waits_until_shown) {
+        (void)StartCompareTabRefresh(compare);
       }
     }
   }
@@ -496,7 +467,7 @@ bool DiffTabCoordinator::ApplyCompareTabRefresh(const std::uint64_t id, const bo
         return true;
       }
       compare.refresh_owed = false;
-      auto rebuilt = operations_.rebuild_compare_tab_entry(compare.path, compare, &loaded);
+      auto rebuilt = operations_.rebuild_compare_tab_entry(compare.path, compare, loaded);
       if (!rebuilt.has_value() || !rebuilt->compare.has_value()) {
         return true;
       }
@@ -683,7 +654,7 @@ bool DiffTabCoordinator::OpenBranchHeadComparison(
   if (const auto existing_index = FindOpenCompareTabIndex(normalized_path, left_ref, right_ref);
       existing_index.has_value()) {
     operations_.sync_active_editor_tab();
-    RefreshExistingCompareTab(*existing_index, normalized_path, true);
+    RefreshExistingCompareTab(*existing_index, true);
     if (opening == TabOpening::Foreground) {
       ActivateCompareTab(*existing_index, false);
     }
@@ -711,35 +682,41 @@ bool DiffTabCoordinator::OpenBranchHeadComparison(
   return AddCompareTab(std::move(*compare_tab), opening);
 }
 
-bool DiffTabCoordinator::OpenGitConflictMerge(const std::filesystem::path& path,
-                                              const project::GitRevisionBlobCache* prefetched, MergeEdits edits) {
-  const std::filesystem::path normalized_path = util::NormalizedPath(path);
-  if (const auto existing_index = FindOpenMergeTabIndex(normalized_path);
-      edits == MergeEdits::Keep && existing_index.has_value() &&
-      state_.focused_group().open_tabs[*existing_index].merge.has_value() &&
-      state_.focused_group().open_tabs[*existing_index].merge->result_viewport.dirty()) {
-    operations_.sync_active_editor_tab();
-    ActivateMergeTab(*existing_index);
-    return true;
-  }
-
-  if (prefetched == nullptr && operations_.begin_git_conflict_prefetch) {
-    operations_.begin_git_conflict_prefetch(normalized_path, edits == MergeEdits::Discard);
-    return true;
-  }
-
-  const auto base_content =
-      project::ReadGitFileAtCommit(state_.root, state_.launcher(), normalized_path, ":1", prefetched);
-  const auto current_content =
-      project::ReadGitFileAtCommit(state_.root, state_.launcher(), normalized_path, ":2", prefetched);
-  const auto incoming_content =
-      project::ReadGitFileAtCommit(state_.root, state_.launcher(), normalized_path, ":3", prefetched);
-  if (!current_content.has_value() || !incoming_content.has_value() ||
-      current_content->truncated || incoming_content->truncated ||
-      (base_content.has_value() && base_content->truncated)) {
+bool DiffTabCoordinator::ShowMergeWithUnsavedEdits(const std::filesystem::path& path) {
+  const auto existing_index = FindOpenMergeTabIndex(path);
+  if (!existing_index.has_value() ||
+      !state_.focused_group().open_tabs[*existing_index].merge->result_viewport.dirty()) {
     return false;
   }
-  const compare::MergeSidesPresent sides_present{.base = base_content.has_value() && base_content->exists,
+  operations_.sync_active_editor_tab();
+  ActivateMergeTab(*existing_index);
+  return true;
+}
+
+bool DiffTabCoordinator::RequestGitConflictMerge(const std::filesystem::path& path, MergeEdits edits) {
+  const std::filesystem::path normalized_path = util::NormalizedPath(path);
+  if (edits == MergeEdits::Keep && ShowMergeWithUnsavedEdits(normalized_path)) {
+    return true;
+  }
+  operations_.begin_git_conflict_prefetch(normalized_path, edits == MergeEdits::Discard);
+  return true;
+}
+
+bool DiffTabCoordinator::OpenGitConflictMerge(const std::filesystem::path& path,
+                                              const project::GitRevisionBlobCache& stages, MergeEdits edits) {
+  const std::filesystem::path normalized_path = util::NormalizedPath(path);
+  if (edits == MergeEdits::Keep && ShowMergeWithUnsavedEdits(normalized_path)) {
+    return true;
+  }
+
+  const project::GitFileContentAtCommit* const base_content = stages.Find(state_.root, ":1", normalized_path);
+  const project::GitFileContentAtCommit* const current_content = stages.Find(state_.root, ":2", normalized_path);
+  const project::GitFileContentAtCommit* const incoming_content = stages.Find(state_.root, ":3", normalized_path);
+  if (current_content == nullptr || incoming_content == nullptr || current_content->truncated ||
+      incoming_content->truncated || (base_content != nullptr && base_content->truncated)) {
+    return false;
+  }
+  const compare::MergeSidesPresent sides_present{.base = base_content != nullptr && base_content->exists,
                                                  .incoming = incoming_content->exists,
                                                  .current = current_content->exists};
   if (!sides_present.base && !sides_present.incoming && !sides_present.current) {

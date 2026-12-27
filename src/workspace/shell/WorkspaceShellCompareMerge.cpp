@@ -32,7 +32,7 @@ DiffTabCoordinator WorkspaceShell::MakeDiffTabCoordinator() {
           .request_frame = [this]() { RequestPreparedFrame(); },
           .rebuild_compare_tab_entry =
               [this](const std::filesystem::path& path, const CompareTabState& compare_state,
-                     CompareTabLoadResult* loaded) {
+                     CompareTabLoadResult& loaded) {
                 return BuildCompareTabEntry(path, compare_state, loaded);
               },
           .build_compare_tab_from_buffers =
@@ -158,7 +158,7 @@ DiffTabCoordinator WorkspaceShell::MakeDiffTabCoordinator() {
                           }
                           using MergeEdits = DiffTabCoordinator::MergeEdits;
                           if (!MakeDiffTabCoordinator().OpenGitConflictMerge(
-                                  path, cache.get(), discard_edits ? MergeEdits::Discard : MergeEdits::Keep)) {
+                                  path, *cache, discard_edits ? MergeEdits::Discard : MergeEdits::Keep)) {
                             Notify(NotificationService::Tone::Error,
                                    path.filename().string() +
                                        " is no longer in conflict, or its sides could not be read");
@@ -398,7 +398,7 @@ bool WorkspaceShell::OpenBranchHeadComparison(
 }
 
 bool WorkspaceShell::OpenGitConflictMerge(const std::filesystem::path& path) {
-  return MakeCompareMergeService().diff_tabs().OpenGitConflictMerge(path);
+  return MakeCompareMergeService().diff_tabs().RequestGitConflictMerge(path);
 }
 
 bool WorkspaceShell::OpenComparePickerForPath(const std::filesystem::path& path,

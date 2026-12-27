@@ -76,7 +76,7 @@ bool DebugSession::IsActive() const {
   return false;
 }
 
-bool DebugSession::Start(const platform::ProcessLauncher& launcher,
+bool DebugSession::Start(std::shared_ptr<const platform::ProcessLauncher> launcher,
                          const std::vector<std::string>& command, const LaunchConfig& config,
                          const std::string& cwd, const platform::SubprocessSandbox& sandbox) {
   config_ = config;
@@ -84,7 +84,7 @@ bool DebugSession::Start(const platform::ProcessLauncher& launcher,
   launch_sent_ = false;
   configuration_done_sent_ = false;
   configuration_done_answered_ = false;
-  local_adapter_ = launcher.is_local();
+  local_adapter_ = launcher->is_local();
   debuggee_pid_ = 0;
   last_error_.clear();
   is_gdb_adapter_ = CommandLooksLikeGdb(command, config.type);
@@ -93,7 +93,7 @@ bool DebugSession::Start(const platform::ProcessLauncher& launcher,
   client_->SetEventCallback(
       [this](const std::string& event, const util::JsonValue& body) { HandleEvent(event, body); });
 
-  if (!client_->Start(launcher, command, config_.type, cwd, sandbox)) {
+  if (!client_->Start(std::move(launcher), command, config_.type, cwd, sandbox)) {
     std::string reason = client_->LastError();
     if (reason.empty()) {
       reason = "debug adapter failed to start";

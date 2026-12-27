@@ -424,7 +424,7 @@ void TextRenderer::DrawStringOn(SDL_Renderer* renderer,
 
 void TextRenderer::ValidateCaches() const {
   if (width_cache_backend_ != backend_.get() ||
-      width_cache_scale_epoch_ != pool_->ScaleEpoch()) {
+      cache_texture_epoch_ != pool_->TextureEpoch()) {
     ClearCaches();
   }
 }
@@ -434,7 +434,7 @@ void TextRenderer::ClearCaches() const {
   width_cache_order_.clear();
   texture_cache_.Clear();
   width_cache_backend_ = backend_.get();
-  width_cache_scale_epoch_ = pool_->ScaleEpoch();
+  cache_texture_epoch_ = pool_->TextureEpoch();
   ++metrics_generation_;
 }
 

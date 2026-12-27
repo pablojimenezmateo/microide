@@ -98,6 +98,56 @@ SDL_Color CompareMarkerColor(const render::Theme& theme, compare::CompareRowKind
   }
 }
 
+char CompareRowMarker(compare::CompareRowKind kind) {
+  switch (kind) {
+    case compare::CompareRowKind::Added:
+      return '+';
+    case compare::CompareRowKind::Deleted:
+      return '-';
+    case compare::CompareRowKind::Modified:
+      return '~';
+    case compare::CompareRowKind::Unchanged:
+    default:
+      return ' ';
+  }
+}
+
+bool AnySelectionSpansLines(std::span<const editor::TextViewportUndoHistory::SecondaryCaret> carets) {
+  return std::ranges::any_of(carets, [](const auto& caret) {
+    return caret.selection_anchor.has_value() && caret.selection_anchor->line != caret.position.line;
+  });
+}
+
+void PaintCompareRowMarker(SDL_Renderer* renderer, const render::Theme& theme, const render::TextRenderer& text,
+                           const CompareSurfaceLayout& surface, const compare::CompareRow& compare_row, float y,
+                           bool selected) {
+  const char marker = CompareRowMarker(compare_row.kind);
+  const bool changed =
+      compare_row.kind != compare::CompareRowKind::Unchanged && !compare::CompareRowIsLayoutOnly(compare_row);
+  const SDL_Color color = changed    ? CompareMarkerColor(theme, compare_row.kind)
+                          : selected ? theme.text_secondary
+                                     : theme.text_muted;
+  const float x = surface.center_x + std::min(1.0f, std::max(0.0f, surface.divider_width - 1.0f));
+  DrawFittedText(text, renderer, SDL_FPoint{x, y}, surface.divider_width, color, std::string_view(&marker, 1));
+}
+
+void PaintCompareFrame(SDL_Renderer* renderer, const render::Theme& theme, const render::TextRenderer& text,
+                       const SDL_FRect& rect, const CompareSurfaceLayout& surface, const CompareTabState& compare_tab,
+                       float content_width, float content_height) {
+  render::FillHairline(renderer, MakeRect(rect.x, surface.rows_y - 6.0f, content_width, 1.0f), theme.border);
+  const float divider_top = DiffDividerTop(rect, surface.header_y);
+  const float divider_height = std::max(0.0f, content_height - (divider_top - rect.y));
+  for (const float x : {surface.center_x, surface.right_x - 1.0f}) {
+    render::FillHairline(renderer, MakeRect(x, divider_top, 1.0f, divider_height), theme.border);
+  }
+  const auto draw_label = [&](float x, float width, std::string_view label) {
+    text.DrawString(renderer, x + surface.gutter_width, surface.header_y, theme.text_secondary,
+                    text.TruncateToWidthEphemeralView(label, width - kDiffPaneInset));
+  };
+  draw_label(surface.left_x, surface.left_width, compare_tab.left_label);
+  draw_label(surface.right_x, surface.right_width, compare_tab.right_label);
+}
+
 void ComputeCompareIndentGuides(const CompareTabState* compare_tab, const CompareSurfaceLayout& surface,
                                 std::vector<editor::IndentGuideRun>& compare_guide_left_runs_,
                                 std::vector<editor::IndentGuideRun>& compare_guide_right_runs_) {
@@ -327,6 +377,30 @@ void EnsureCompareOverviewMarkers(const render::Theme& theme,
   compare_tab.scrollbar_marker_cache_valid = true;
 }
 
+class CompareRowColumnMap {
+ public:
+  CompareRowColumnMap(std::string_view text, std::size_t tab_size)
+      : text_(text),
+        tab_size_(tab_size),
+        needed_(text.size() <= kMaxMappedBytes && !editor::TextLayout::VisualColumnsAreIdentity(text)) {}
+
+  const editor::TextLayout::LineVisualColumnMap* Ensure() {
+    if (needed_ && !map_.has_value()) {
+      map_.emplace(text_, tab_size_);
+    }
+    return Built();
+  }
+  const editor::TextLayout::LineVisualColumnMap* Built() const { return map_.has_value() ? &*map_ : nullptr; }
+
+ private:
+  static constexpr std::size_t kMaxMappedBytes = 1u << 20;
+
+  std::string_view text_;
+  std::size_t tab_size_ = 0;
+  bool needed_ = false;
+  std::optional<editor::TextLayout::LineVisualColumnMap> map_;
+};
+
 struct WorkspaceShell::CompareRowsPass {
   SDL_Renderer* renderer = nullptr;
   CompareTabState* compare_tab = nullptr;
@@ -381,6 +455,15 @@ struct WorkspaceShell::CompareRowsPass {
       });
     }
   }
+
+  void AppendRightColumnFills(const compare::CompareRow& compare_row, std::size_t line, CompareRowColumnMap& columns,
+                              const render::Theme& theme, std::vector<editor::RowFillSpan>& fills) const;
+  void DrawRightGutter(const CompareSidePaint& side, std::size_t line, const render::Theme& theme,
+                       const render::TextRenderer& text) const;
+  void DrawRightCarets(const CompareSidePaint& side, std::size_t line, CompareRowColumnMap& columns,
+                       const render::Theme& theme) const;
+  void DrawRightBlame(const CompareSidePaint& side, std::size_t line, const render::Theme& theme,
+                      const render::TextRenderer& text) const;
 };
 
 struct WorkspaceShell::CompareSidePaint {
@@ -400,6 +483,125 @@ struct WorkspaceShell::CompareSidePaint {
   bool line_number_hidden = false;
 };
 
+void WorkspaceShell::CompareRowsPass::AppendRightColumnFills(const compare::CompareRow& compare_row, std::size_t line,
+                                                             CompareRowColumnMap& columns, const render::Theme& theme,
+                                                             std::vector<editor::RowFillSpan>& fills) const {
+  const auto append_selection = [&](const editor::SelectionRange& sel) {
+    if (line < sel.start.line || line > sel.end.line) {
+      return;
+    }
+    columns.Ensure();
+    fills.push_back(editor::RowFillSpan{
+        .start_column = line == sel.start.line ? sel.start.column : 0,
+        .end_column = line == sel.end.line ? sel.end.column : compare_row.right_text.size(),
+        .color = theme.selection_fill,
+        .geometry = editor::RowFillSpan::Geometry::kRange,
+    });
+  };
+  if (right_selection.has_value()) {
+    append_selection(*right_selection);
+  }
+  for (const auto& caret : RightSecondariesOnLine(line)) {
+    if (!caret.selection_anchor.has_value()) {
+      continue;
+    }
+    editor::SelectionRange sel{*caret.selection_anchor, caret.position};
+    if (sel.end.line < sel.start.line || (sel.end.line == sel.start.line && sel.end.column < sel.start.column)) {
+      std::swap(sel.start, sel.end);
+    }
+    append_selection(sel);
+  }
+  if (bracket_match_pair.has_value()) {
+    const auto append_bracket_cell = [&](std::size_t bracket_line, std::size_t bracket_column) {
+      if (bracket_line != line || bracket_column >= compare_row.right_text.size()) {
+        return;
+      }
+      columns.Ensure();
+      fills.push_back(editor::RowFillSpan{
+          .start_column = bracket_column,
+          .end_column = bracket_column + 1,
+          .color = theme.bracket_match_background,
+          .geometry = editor::RowFillSpan::Geometry::kSingleCell,
+      });
+    };
+    append_bracket_cell(bracket_match_pair->open_line, bracket_match_pair->open_column);
+    append_bracket_cell(bracket_match_pair->close_line, bracket_match_pair->close_column);
+  }
+}
+
+void WorkspaceShell::CompareRowsPass::DrawRightGutter(const CompareSidePaint& side, std::size_t line,
+                                                      const render::Theme& theme,
+                                                      const render::TextRenderer& text) const {
+  if (const auto severity = editor::HighestDiagnosticSeverityForLine(right_diagnostics, line); severity.has_value()) {
+    editor::DrawDiagnosticGutterMarker(renderer, theme, surface->right_x, side.y, surface->gutter_width,
+                                       surface->line_height, *severity);
+  }
+  if (right_plugin_decorations != nullptr) {
+    const std::span<const editor::GutterMarkDecoration> marks =
+        right_plugin_decorations->GutterMarksForLine(static_cast<std::uint32_t>(line));
+    if (!marks.empty()) {
+      editor::GutterIconRegistry::Draw(renderer, marks.front().shape, marks.front().color, surface->right_x, side.y,
+                                       surface->gutter_width, surface->line_height);
+    }
+  }
+  std::array<char, 20> line_number_buf;
+  DrawFittedText(text, renderer, SDL_FPoint{surface->right_x + kDiffGutterNumberInset, side.y},
+                 surface->gutter_width - 4.0f - kDiffGutterNumberInset,
+                 side.selected ? theme.current_line_number : theme.line_number,
+                 FormatLineNumber(line + 1, line_number_buf));
+}
+
+void WorkspaceShell::CompareRowsPass::DrawRightCarets(const CompareSidePaint& side, std::size_t line,
+                                                      CompareRowColumnMap& columns, const render::Theme& theme) const {
+  const auto draw_caret = [&](std::size_t column) {
+    const editor::TextLayout::LineVisualColumnMap* caret_map = columns.Ensure();
+    const std::size_t caret_visual =
+        caret_map != nullptr ? caret_map->VisualColumnFor(column) : std::min(column, side.compare_row->right_text.size());
+    const bool on_this_row =
+        wrapped ? compare_tab->wrap_layout.RowForUnitColumn(side.presentation_index, caret_visual, true) ==
+                      static_cast<std::size_t>(side.visual_index)
+                : caret_visual >= side.row_start && caret_visual <= side.row_end;
+    if (!on_this_row) {
+      return;
+    }
+    const std::size_t caret_cell = wrapped ? side.wrap_row.right_indent + (caret_visual - side.row_start) : caret_visual;
+    render::FillRect(renderer,
+                   MakeRect(TextGridCursorX(*right_interaction, caret_cell), side.y - 1.0f, 1.5f, surface->line_height),
+                   theme.cursor);
+  };
+  if (line == compare_tab->right_viewport.cursor_line()) {
+    draw_caret(compare_tab->right_viewport.cursor_column());
+  }
+  for (const auto& caret : RightSecondariesOnLine(line)) {
+    if (caret.position.line == line) {
+      draw_caret(caret.position.column);
+    }
+  }
+}
+
+void WorkspaceShell::CompareRowsPass::DrawRightBlame(const CompareSidePaint& side, std::size_t line,
+                                                     const render::Theme& theme,
+                                                     const render::TextRenderer& text) const {
+  if (!blame_overlay->has_value() || !(*blame_overlay)->visible) {
+    return;
+  }
+  const bool last_row_of_line =
+      !wrapped || compare_tab->wrap_layout.RowForUnitColumn(side.presentation_index,
+                                                            std::numeric_limits<std::size_t>::max(),
+                                                            true) == static_cast<std::size_t>(side.visual_index);
+  if (!last_row_of_line) {
+    return;
+  }
+  const auto& lines = (*blame_overlay)->lines;
+  while (*blame_index < lines.size() && lines[*blame_index].line_index < line) {
+    ++*blame_index;
+  }
+  if (*blame_index < lines.size() && lines[*blame_index].line_index == line) {
+    const editor::EditorBlameLine& blame = lines[*blame_index];
+    text.DrawStringOn(renderer, blame.rect.x, blame.rect.y, theme.text_disabled, side.row_background, blame.text);
+  }
+}
+
 void WorkspaceShell::RenderCompareSurface(SDL_Renderer* renderer,
                                           const SDL_FRect& rect,
                                           CompareTabState& compare_tab_state,
@@ -414,7 +616,6 @@ void WorkspaceShell::RenderCompareSurface(SDL_Renderer* renderer,
   if (render::ActiveDrawRecorder() == nullptr) {
     ++render_compare_surface_invocation_count_;
   }
-  static const std::vector<editor::SyntaxTokenKind> kEmptyTokens;
   static const editor::DecoratedTextGridRenderer kDecoratedRowRenderer;
 
   DrawFilledRect(renderer, rect, theme_.editor_background);
@@ -437,59 +638,34 @@ void WorkspaceShell::RenderCompareSurface(SDL_Renderer* renderer,
       compare_tab->right_view_active
           ? compare_tab->right_viewport.secondary_caret_range_view()
           : std::span<const editor::TextViewportUndoHistory::SecondaryCaret>{};
-  const bool right_secondaries_span_lines =
-      std::any_of(right_secondaries.begin(), right_secondaries.end(), [](const auto& caret) {
-        return caret.selection_anchor.has_value() &&
-               caret.selection_anchor->line != caret.position.line;
-      });
   const DiffSurfacePaint& paint = *project_inputs.paint;
-  const std::optional<editor::EditorBlameOverlay>& blame_overlay = paint.blame;
-  const std::span<const editor::PublishedDiagnostic> right_diagnostics = paint.diagnostics;
-  const editor::FileDecorations* const right_plugin_decorations = paint.decorations;
   const float bottom_reserved =
       surface.show_horizontal ? kWorkspaceDiffScrollbarReserve : 0.0f;
   const float right_reserved =
       surface.show_vertical ? kWorkspaceDiffScrollbarReserve : 0.0f;
   const float content_width = std::max(0.0f, rect.w - right_reserved);
   const float content_height = std::max(0.0f, rect.h - bottom_reserved);
-  const float divider_x = surface.center_x + std::min(1.0f, std::max(0.0f, surface.divider_width - 1.0f));
   std::size_t blame_index = 0;
-
-  render::FillHairline(renderer, MakeRect(rect.x, surface.rows_y - 6.0f, content_width, 1.0f), theme_.border);
-  const float divider_top = DiffDividerTop(rect, surface.header_y);
-  const float divider_height = std::max(0.0f, content_height - (divider_top - rect.y));
-  render::FillHairline(renderer, MakeRect(surface.center_x, divider_top, 1.0f, divider_height), theme_.border);
-  render::FillHairline(renderer, MakeRect(surface.right_x - 1.0f, divider_top, 1.0f, divider_height), theme_.border);
-
-  const CompareControlGeometry control_geometry = MakeCompareControlGeometry(rect, surface);
-  const CompareControlPainter control_painter{
-      .renderer = renderer, .theme = theme_, .text = editor_text_renderer_, .compare_tab = *compare_tab};
+  PaintCompareFrame(renderer, theme_, editor_text_renderer_, rect, surface, *compare_tab, content_width,
+                    content_height);
   PaintCompareHeader(CompareControlPainter{.renderer = renderer,
                                            .theme = theme_,
                                            .text = text_renderer_,
                                            .compare_tab = *compare_tab},
                      ComputeCompareHeader(rect, *compare_tab), paint);
-  editor_text_renderer_.DrawString(renderer, surface.left_x + surface.gutter_width, surface.header_y,
-                            theme_.text_secondary,
-                            TruncateLabelView(editor_text_renderer_, compare_tab->left_label, surface.left_width - kDiffPaneInset));
-  editor_text_renderer_.DrawString(renderer, surface.right_x + surface.gutter_width, surface.header_y,
-                            theme_.text_secondary,
-                            TruncateLabelView(editor_text_renderer_, compare_tab->right_label, surface.right_width - kDiffPaneInset));
+  const CompareControlGeometry control_geometry = MakeCompareControlGeometry(rect, surface);
+  const CompareControlPainter control_painter{
+      .renderer = renderer, .theme = theme_, .text = editor_text_renderer_, .compare_tab = *compare_tab};
 
-  {
   util::PerformanceTrace::Scope side_rows_scope("WorkspaceShell::RenderCompareSurface::SideRows");
   const bool wrapped = compare_tab->wrap_layout.active();
-  const float char_width_px = editor_text_renderer_.CharWidth();
-  const bool render_whitespace_enabled = paint.render_whitespace;
-  const bool indent_guides_enabled = paint.indent_guides;
-
   const std::optional<editor::BracketMatchPair> bracket_match_pair = CompareBracketMatch(*compare_tab, paint.bracket_match);
 
   thread_local std::vector<editor::IndentGuideRun> compare_guide_left_runs_;
   thread_local std::vector<editor::IndentGuideRun> compare_guide_right_runs_;
   compare_guide_left_runs_.clear();
   compare_guide_right_runs_.clear();
-  if (indent_guides_enabled) {
+  if (paint.indent_guides) {
     ComputeCompareIndentGuides(compare_tab, surface, compare_guide_left_runs_, compare_guide_right_runs_);
   }
 
@@ -501,18 +677,18 @@ void WorkspaceShell::RenderCompareSurface(SDL_Renderer* renderer,
       .surface = &surface,
       .row_renderer = &kDecoratedRowRenderer,
       .wrapped = wrapped,
-      .render_whitespace_enabled = render_whitespace_enabled,
+      .render_whitespace_enabled = paint.render_whitespace,
       .draw_compare_caret = draw_compare_caret,
-      .char_width_px = char_width_px,
-      .right_diagnostics = right_diagnostics,
-      .right_plugin_decorations = right_plugin_decorations,
-      .blame_overlay = &blame_overlay,
+      .char_width_px = editor_text_renderer_.CharWidth(),
+      .right_diagnostics = paint.diagnostics,
+      .right_plugin_decorations = paint.decorations,
+      .blame_overlay = &paint.blame,
       .blame_index = &blame_index,
       .bracket_match_pair = bracket_match_pair,
       .right_interaction = &right_interaction,
       .right_selection = right_selection,
       .right_secondaries = right_secondaries,
-      .right_secondaries_span_lines = right_secondaries_span_lines,
+      .right_secondaries_span_lines = AnySelectionSpansLines(right_secondaries),
       .left_guides = &compare_guide_left_runs_,
       .right_guides = &compare_guide_right_runs_,
       .left_whitespace_cursor = &left_whitespace_cursor,
@@ -556,87 +732,38 @@ void WorkspaceShell::RenderCompareSurface(SDL_Renderer* renderer,
                      theme_.accent);
     }
 
-    const SDL_Color neutral_text_color = selected ? theme_.text_primary : theme_.text_secondary;
-    SDL_Color left_color = neutral_text_color;
-    SDL_Color right_color = neutral_text_color;
-    const compare::CompareSideChange left_change = compare::LeftSideChange(compare_row);
-    const compare::CompareSideChange right_change = compare::RightSideChange(compare_row);
-    const DiffSideStyle left_style =
-        StyleDiffSide(theme_, left_change, theme_.diff_deleted, selected);
-    const DiffSideStyle right_style =
-        StyleDiffSide(theme_, right_change, theme_.diff_added, selected);
-    SDL_Color marker_color = selected ? theme_.text_secondary : theme_.text_muted;
-    char marker = ' ';
-    switch (compare_row.kind) {
-      case compare::CompareRowKind::Added:
-        marker = '+';
-        break;
-      case compare::CompareRowKind::Deleted:
-        marker = '-';
-        break;
-      case compare::CompareRowKind::Modified:
-        marker = '~';
-        break;
-      case compare::CompareRowKind::Unchanged:
-      default:
-        break;
-    }
-    if (compare_row.kind != compare::CompareRowKind::Unchanged &&
-        !compare::CompareRowIsLayoutOnly(compare_row)) {
-      marker_color = CompareMarkerColor(theme_, compare_row.kind);
-    }
-    const SDL_Color left_row_background = left_style.background;
-    const SDL_Color right_row_background = right_style.background;
-
-    const std::size_t left_row_start = wrapped ? wrap_row.left_start : compare_tab->horizontal_scroll;
-    const std::size_t left_row_end =
-        wrapped ? wrap_row.left_end : compare_tab->horizontal_scroll + surface.left_visible_columns;
-    const std::size_t right_row_start =
-        wrapped ? wrap_row.right_start : compare_tab->horizontal_scroll;
-    const std::size_t right_row_end = wrapped
-                                          ? wrap_row.right_end
-                                          : compare_tab->horizontal_scroll +
-                                                surface.right_visible_columns;
-    PaintCompareLeftSide(rows, CompareSidePaint{.row = row,
-                                                .y = y,
-                                                .selected = selected,
-                                                .model_index = model_index,
-                                                .visual_index = visual_index,
-                                                .presentation_index = presentation_index,
-                                                .wrap_row = wrap_row,
-                                                .compare_row = &compare_row,
-                                                .color = left_color,
-                                                .row_background = left_row_background,
-                                                .row_start = left_row_start,
-                                                .row_end = left_row_end,
-                                                .style = left_style});
+    CompareSidePaint side{.row = row,
+                          .y = y,
+                          .selected = selected,
+                          .model_index = model_index,
+                          .visual_index = visual_index,
+                          .presentation_index = presentation_index,
+                          .wrap_row = wrap_row,
+                          .compare_row = &compare_row,
+                          .color = selected ? theme_.text_primary : theme_.text_secondary,
+                          .row_start = wrapped ? wrap_row.left_start : compare_tab->horizontal_scroll,
+                          .row_end = wrapped ? wrap_row.left_end
+                                             : compare_tab->horizontal_scroll + surface.left_visible_columns,
+                          .style = StyleDiffSide(theme_, compare::LeftSideChange(compare_row), theme_.diff_deleted,
+                                                 selected)};
+    side.row_background = side.style.background;
+    PaintCompareLeftSide(rows, side);
     const int hunk_controls_hunk = CompareHunkControlsOnRow(*compare_tab, wrap_row, row);
     const CompareHunkReviewRects hunk_controls =
         hunk_controls_hunk >= 0 ? BuildCompareHunkReviewRects(control_geometry, *compare_tab, hunk_controls_hunk, row)
                                 : CompareHunkReviewRects{};
-    PaintCompareRightSide(rows, CompareSidePaint{.row = row,
-                                                 .y = y,
-                                                 .selected = selected,
-                                                 .model_index = model_index,
-                                                 .visual_index = visual_index,
-                                                 .presentation_index = presentation_index,
-                                                 .wrap_row = wrap_row,
-                                                 .compare_row = &compare_row,
-                                                 .color = right_color,
-                                                 .row_background = right_row_background,
-                                                 .row_start = right_row_start,
-                                                 .row_end = right_row_end,
-                                                 .style = right_style,
-                                                 .line_number_hidden = hunk_controls.toggle.has_value() ||
-                                                                       hunk_controls.comment.has_value()});
+    side.style = StyleDiffSide(theme_, compare::RightSideChange(compare_row), theme_.diff_added, selected);
+    side.row_background = side.style.background;
+    side.row_start = wrapped ? wrap_row.right_start : compare_tab->horizontal_scroll;
+    side.row_end = wrapped ? wrap_row.right_end : compare_tab->horizontal_scroll + surface.right_visible_columns;
+    side.line_number_hidden = hunk_controls.toggle.has_value() || hunk_controls.comment.has_value();
+    PaintCompareRightSide(rows, side);
     if (wrap_row.first) {
-      DrawFittedText(editor_text_renderer_, renderer, SDL_FPoint{divider_x, y}, surface.divider_width,
-                     marker_color, std::string_view(&marker, 1));
+      PaintCompareRowMarker(renderer, theme_, editor_text_renderer_, surface, compare_row, y, selected);
     }
     if (hunk_controls_hunk >= 0) {
       PaintCompareHunkControls(control_painter, hunk_controls, presentation_index, hunk_controls_hunk);
     }
-  }
   }
 }
 
@@ -734,86 +861,24 @@ void WorkspaceShell::PaintCompareRightSide(const CompareRowsPass& rows, const Co
   const editor::DecoratedTextGridRenderer& kDecoratedRowRenderer = *rows.row_renderer;
   const bool wrapped = rows.wrapped;
   const bool render_whitespace_enabled = rows.render_whitespace_enabled;
-  const bool draw_compare_caret = rows.draw_compare_caret;
   const float char_width_px = rows.char_width_px;
   const std::span<const editor::PublishedDiagnostic> right_diagnostics = rows.right_diagnostics;
   const editor::FileDecorations* const right_plugin_decorations = rows.right_plugin_decorations;
-  const std::optional<editor::EditorBlameOverlay>& blame_overlay = *rows.blame_overlay;
-  std::size_t& blame_index = *rows.blame_index;
-  const std::optional<editor::BracketMatchPair>& bracket_match_pair = rows.bracket_match_pair;
   const TextGridInteractionLayout& right_interaction = *rows.right_interaction;
-  const std::optional<editor::SelectionRange>& right_selection = rows.right_selection;
   const std::vector<editor::IndentGuideRun>& compare_guide_right_runs_ = *rows.right_guides;
   editor::WhitespaceWalkCursor& right_whitespace_cursor = *rows.right_whitespace_cursor;
   const int row = side.row;
   const float y = side.y;
   const bool selected = side.selected;
   const std::size_t model_index = side.model_index;
-  const int visual_index = side.visual_index;
-  const std::size_t presentation_index = side.presentation_index;
   const DiffWrapRow& wrap_row = side.wrap_row;
   const compare::CompareRow& compare_row = *side.compare_row;
-  const auto right_secondaries_on_line = [&rows](std::size_t line) { return rows.RightSecondariesOnLine(line); };
   if (compare_row.right_line > 0 && wrap_row.right_present) {
-    std::array<char, 20> line_number_buf;
     const std::size_t right_line_index = static_cast<std::size_t>(compare_row.right_line - 1);
-    constexpr std::size_t kMaxCompareVisualMapBytes = 1u << 20;
-    const bool right_map_allowed = compare_row.right_text.size() <= kMaxCompareVisualMapBytes &&
-                                   !editor::TextLayout::VisualColumnsAreIdentity(compare_row.right_text);
-    std::optional<editor::TextLayout::LineVisualColumnMap> right_visual_map;
-    auto ensure_right_visual_map = [&]() -> const editor::TextLayout::LineVisualColumnMap* {
-      if (!right_map_allowed) {
-        return nullptr;
-      }
-      if (!right_visual_map.has_value()) {
-        right_visual_map.emplace(compare_row.right_text, compare_tab->right_viewport.tab_size());
-      }
-      return &*right_visual_map;
-    };
+    CompareRowColumnMap columns(compare_row.right_text, compare_tab->right_viewport.tab_size());
     std::vector<editor::RowFillSpan>& right_column_fills = compare_right_fill_scratch_;
     right_column_fills.clear();
-    const auto append_selection = [&](const editor::SelectionRange& sel) {
-      if (right_line_index < sel.start.line || right_line_index > sel.end.line) {
-        return;
-      }
-      ensure_right_visual_map();
-      right_column_fills.push_back(editor::RowFillSpan{
-          .start_column = right_line_index == sel.start.line ? sel.start.column : 0,
-          .end_column = right_line_index == sel.end.line ? sel.end.column : compare_row.right_text.size(),
-          .color = theme_.selection_fill,
-          .geometry = editor::RowFillSpan::Geometry::kRange,
-      });
-    };
-    if (right_selection.has_value()) {
-      const editor::SelectionRange sel = *right_selection;
-      append_selection(sel);
-    }
-    const auto row_secondaries = right_secondaries_on_line(right_line_index);
-    for (const auto& caret : row_secondaries) {
-      if (!caret.selection_anchor.has_value())
-        continue;
-      editor::SelectionRange sel{*caret.selection_anchor, caret.position};
-      if (sel.end.line < sel.start.line || (sel.end.line == sel.start.line && sel.end.column < sel.start.column)) {
-        std::swap(sel.start, sel.end);
-      }
-      append_selection(sel);
-    }
-    if (bracket_match_pair.has_value()) {
-      const auto append_bracket_cell = [&](std::size_t bracket_line, std::size_t bracket_column) {
-        if (bracket_line != right_line_index || bracket_column >= compare_row.right_text.size()) {
-          return;
-        }
-        ensure_right_visual_map();
-        right_column_fills.push_back(editor::RowFillSpan{
-            .start_column = bracket_column,
-            .end_column = bracket_column + 1,
-            .color = theme_.bracket_match_background,
-            .geometry = editor::RowFillSpan::Geometry::kSingleCell,
-        });
-      };
-      append_bracket_cell(bracket_match_pair->open_line, bracket_match_pair->open_column);
-      append_bracket_cell(bracket_match_pair->close_line, bracket_match_pair->close_column);
-    }
+    rows.AppendRightColumnFills(compare_row, right_line_index, columns, theme_, right_column_fills);
     const std::vector<editor::SyntaxTokenKind>* cached_tokens =
         CompareRowRightTokensAliasLeft(*compare_tab, static_cast<std::size_t>(model_index))
             ? &CompareRowLeftTokens(*compare_tab, compare_row)
@@ -830,7 +895,7 @@ void WorkspaceShell::PaintCompareRightSide(const CompareRowsPass& rows, const Co
     right_input.line_length = right_input.text.size();
     right_input.tokens = cached_tokens;
     right_input.plain_color = selected ? theme_.text_primary : right_color;
-    right_input.visual_map = right_visual_map.has_value() ? &*right_visual_map : nullptr;
+    right_input.visual_map = columns.Built();
     right_input.has_background_fill = true;
     right_input.background_fill = editor::DecoratedTextFill{
         .rect = MakeRect(surface.right_x, y - 1.0f, surface.gutter_width + surface.right_width, surface.line_height),
@@ -876,68 +941,13 @@ void WorkspaceShell::PaintCompareRightSide(const CompareRowsPass& rows, const Co
     editor::DecoratedTextRow& right_row = compare_right_scratch_row_;
     editor::BuildDecoratedRow(right_row, right_input);
     kDecoratedRowRenderer.RenderRow(renderer, editor_text_renderer_, right_row);
-    if (!right_diagnostics.empty() && wrap_row.first && !side.line_number_hidden) {
-      if (const auto severity = editor::HighestDiagnosticSeverityForLine(right_diagnostics, right_line_index);
-          severity.has_value()) {
-        editor::DrawDiagnosticGutterMarker(renderer, theme_, surface.right_x, y, surface.gutter_width,
-                                           surface.line_height, *severity);
-      }
-    }
-    if (right_plugin_decorations != nullptr && wrap_row.first && !side.line_number_hidden) {
-      const std::span<const editor::GutterMarkDecoration> marks =
-          right_plugin_decorations->GutterMarksForLine(static_cast<std::uint32_t>(right_line_index));
-      if (!marks.empty()) {
-        editor::GutterIconRegistry::Draw(renderer, marks.front().shape, marks.front().color, surface.right_x, y,
-                                         surface.gutter_width, surface.line_height);
-      }
-    }
     if (wrap_row.first && !side.line_number_hidden) {
-      DrawFittedText(editor_text_renderer_, renderer, SDL_FPoint{surface.right_x + kDiffGutterNumberInset, y},
-                     surface.gutter_width - 4.0f - kDiffGutterNumberInset,
-                     selected ? theme_.current_line_number : theme_.line_number,
-                     FormatLineNumber(static_cast<std::size_t>(compare_row.right_line), line_number_buf));
+      rows.DrawRightGutter(side, right_line_index, theme_, editor_text_renderer_);
     }
-    const auto draw_caret = [&](std::size_t column) {
-      const editor::TextLayout::LineVisualColumnMap* caret_map = ensure_right_visual_map();
-      const std::size_t caret_visual =
-          caret_map != nullptr ? caret_map->VisualColumnFor(column) : std::min(column, compare_row.right_text.size());
-      const bool on_this_row =
-          wrapped ? compare_tab->wrap_layout.RowForUnitColumn(presentation_index, caret_visual, true) ==
-                        static_cast<std::size_t>(visual_index)
-                  : caret_visual >= right_row_start && caret_visual <= right_row_end;
-      if (!on_this_row) {
-        return;
-      }
-      const std::size_t caret_cell = wrapped ? wrap_row.right_indent + (caret_visual - right_row_start) : caret_visual;
-      DrawFilledRect(renderer,
-                     MakeRect(TextGridCursorX(right_interaction, caret_cell), y - 1.0f, 1.5f, surface.line_height),
-                     theme_.cursor);
-    };
-    if (draw_compare_caret && right_line_index == compare_tab->right_viewport.cursor_line()) {
-      draw_caret(compare_tab->right_viewport.cursor_column());
+    if (rows.draw_compare_caret) {
+      rows.DrawRightCarets(side, right_line_index, columns, theme_);
     }
-    if (draw_compare_caret) {
-      for (const auto& caret : row_secondaries) {
-        if (caret.position.line == right_line_index) {
-          draw_caret(caret.position.column);
-        }
-      }
-    }
-    const bool blame_row = !wrapped || compare_tab->wrap_layout.RowForUnitColumn(
-                                           presentation_index, std::numeric_limits<std::size_t>::max(),
-                                           true) == static_cast<std::size_t>(visual_index);
-    if (blame_row && blame_overlay.has_value() && blame_overlay->visible) {
-      while (blame_index < blame_overlay->lines.size() &&
-             blame_overlay->lines[blame_index].line_index < right_line_index) {
-        ++blame_index;
-      }
-      if (blame_index < blame_overlay->lines.size() &&
-          blame_overlay->lines[blame_index].line_index == right_line_index) {
-        editor_text_renderer_.DrawStringOn(renderer, blame_overlay->lines[blame_index].rect.x,
-                                           blame_overlay->lines[blame_index].rect.y, theme_.text_disabled,
-                                           right_row_background, blame_overlay->lines[blame_index].text);
-      }
-    }
+    rows.DrawRightBlame(side, right_line_index, theme_, editor_text_renderer_);
   } else if (wrapped && compare_row.right_line > 0) {
     DrawFilledRect(renderer,
                    MakeRect(surface.right_x, y - 1.0f, surface.gutter_width + surface.right_width, surface.line_height),

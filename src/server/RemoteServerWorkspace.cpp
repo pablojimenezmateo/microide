@@ -6,7 +6,6 @@
 #include <chrono>
 #include <cstring>
 #include <span>
-#include <thread>
 #include <map>
 #include <utility>
 
@@ -141,23 +140,13 @@ bool RemoteServer::RequestLive(std::uint64_t connection_id, std::uint64_t reques
   return live;
 }
 
-bool RemoteServer::AwaitSendRoom(std::uint64_t connection_id, std::uint64_t request_id,
-                                 const std::atomic<bool>& closing) {
-  for (;;) {
-    bool live = false;
-    bool room = false;
-    WithPeer(connection_id, [&](remote::RemotePeer& peer) {
-      live = !peer.closed() && !peer.IsCancelled(request_id);
-      room = peer.unwritten() <= kStreamHighWaterBytes;
-    });
-    if (!live || closing.load()) {
-      return false;
-    }
-    if (room) {
-      return true;
-    }
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+bool RemoteServer::AwaitSendRoom(std::uint64_t connection_id, std::uint64_t request_id) {
+  std::shared_ptr<Connection> connection;
+  {
+    std::lock_guard lock(mutex_);
+    connection = OpenConnectionLocked(connection_id);
   }
+  return connection && connection->peer.AwaitSendRoom(request_id, kStreamHighWaterBytes);
 }
 
 void RemoteServer::InstallTreeHandlers(Connection& connection) {
@@ -853,7 +842,7 @@ void RemoteServer::HandleObjectFetch(Connection& connection, std::uint64_t id,
       }
       const auto send = [&](std::string_view frame) {
         sent_bytes += frame.size();
-        if (!AwaitSendRoom(connection_id, id, tree->closing)) {
+        if (!AwaitSendRoom(connection_id, id)) {
           return;
         }
         WithPeer(connection_id, [&](remote::RemotePeer& peer) {

@@ -3226,6 +3226,27 @@ void TestAnUndoneCaretKeepsItsColumnAfterWrapWasTurnedOff() {
          "Down keeps the caret's column, not " + std::to_string(viewport.cursor_column()));
 }
 
+void TestAnUndoScrollsToTheLineItWasTypedAtAfterARewrap() {
+  std::string text;
+  for (int line = 0; line < 100; ++line) {
+    text += std::string(80, 'x') + "\n";
+  }
+  TextViewport viewport;
+  viewport.LoadContent(text, "/tmp/undo-rewrap.txt");
+  viewport.SetSoftWrap(true);
+  viewport.SetViewportSize(40, 20);
+  viewport.MoveCursorTo(55, 0);
+  viewport.SetScrollLine(viewport.VisualRowForLine(50));
+  viewport.InsertText("y");
+  viewport.SetViewportSize(40, 40);
+  viewport.MoveCursorTo(0, 0);
+  viewport.SetScrollLine(0);
+  Expect(viewport.Undo(), "the letter is undone");
+  Expect(viewport.VisualRowLineIndex(viewport.scroll_line()) == 50,
+         "the line that was on top when it was typed is on top again, not line " +
+             std::to_string(viewport.VisualRowLineIndex(viewport.scroll_line())));
+}
+
 void TestAnUndoneCaretKeepsItsColumnAfterTheTabSizeChanged() {
   TextViewport viewport;
   viewport.LoadContent("\twords\n\twords\n", "/tmp/undo-tab-column.txt");
@@ -7683,6 +7704,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestAVisibleCaretStaysVisibleWhenWrapIsTurnedOnAtTheTop);
   AddTest(tests, "TextViewport/ATabSizeChangeLeavesAViewScrolledAwayFromItsCaret",
           TestATabSizeChangeLeavesAViewScrolledAwayFromItsCaret);
+  AddTest(tests, "TextViewport/AnUndoScrollsToTheLineItWasTypedAtAfterARewrap",
+          TestAnUndoScrollsToTheLineItWasTypedAtAfterARewrap);
   AddTest(tests, "TextViewport/AnUndoneCaretKeepsItsColumnAfterWrapWasTurnedOff",
           TestAnUndoneCaretKeepsItsColumnAfterWrapWasTurnedOff);
   AddTest(tests, "TextViewport/AnUndoneCaretKeepsItsColumnAfterTheTabSizeChanged",

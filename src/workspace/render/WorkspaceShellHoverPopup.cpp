@@ -3,6 +3,7 @@
 #include "workspace/assist/AssistHost.h"
 #include "workspace/render/WorkspaceShellRenderPrimitives.h"
 
+#include "workspace/render/EditorHoverCardLayout.h"
 #include "workspace/render/HoverCardLimits.h"
 #include "workspace/render/MarkdownHoverCard.h"
 #include "workspace/lsp/HoverPresentation.h"
@@ -36,22 +37,15 @@ using namespace detail;
 
 namespace {
 
-constexpr std::size_t kMaxHoverTextBytes = 8192;
-
 void TruncateHoverText(std::string& text) {
   if (text.size() > kMaxHoverTextBytes) {
     text.resize(util::PreviousUtf8Boundary(text, kMaxHoverTextBytes));
   }
 }
 
-constexpr float kEditorHoverPopupGap = ui::kGapM;
-constexpr float kEditorHoverPopupMinWidth = 280.0f;
 constexpr float kEditorHoverPopupHoverMargin = ui::kGapS;
-constexpr std::size_t kEditorHoverPopupMaxSummaryLines = 4;
-constexpr std::size_t kEditorHoverPopupMaxDiagnosticLines = 10;
 constexpr float kEditorHoverPopupPrimaryActionHitPaddingX = ui::kGapL;
 constexpr float kEditorHoverPopupPrimaryActionHitPaddingY = 6.0f;
-constexpr std::string_view kQuickFixShortcutHint = "Ctrl+.";
 
 MarkdownRenderer& HoverMarkdownRenderer() {
   static thread_local MarkdownRenderer renderer;
@@ -69,13 +63,6 @@ SDL_FRect HoverPopupHoverZoneRect(const SDL_FRect& anchor_rect, const SDL_FRect&
       kEditorHoverPopupHoverMargin;
   return MakeRect(left, top, std::max(0.0f, right - left), std::max(0.0f, bottom - top));
 }
-
-float ClampPopupWidth(float preferred_width, float minimum_width, float max_width) {
-  const float clamped_max = std::max(1.0f, max_width);
-  const float clamped_min = std::min(minimum_width, clamped_max);
-  return std::max(clamped_min, std::min(preferred_width, clamped_max));
-}
-
 
 }
 
@@ -95,201 +82,25 @@ std::optional<EditorHoverPopupLayout> WorkspaceShell::ActiveEditorHoverPopupLayo
   if (!layout_state.has_value()) {
     return std::nullopt;
   }
-  const WorkspaceLayout layout = *layout_state;
-  const float max_card_width = PopupMaxWidth(editor_text_renderer_.CharWidth(), layout.editor_surface);
-  const float line_height = text_renderer_.LineHeight();
-
-  if (active_editor_hover_target_->kind == EditorHoverTarget::Kind::Blame) {
-    const editor::EditorBlameLine* blame_line =
-        editor_blame_overlay_service_.VisibleLine(active_editor_hover_target_->blame_line_index);
-    if (blame_line == nullptr || !blame_line->interactive ||
-        !RectsEqual(blame_line->rect, active_editor_hover_target_->anchor_rect)) {
-      return std::nullopt;
+  const HoverCardSpace space{.ui = text_renderer_,
+                             .code = editor_text_renderer_,
+                             .editor_surface = layout_state->editor_surface};
+  const EditorHoverTarget& target = *active_editor_hover_target_;
+  switch (target.kind) {
+    case EditorHoverTarget::Kind::Blame: {
+      const editor::EditorBlameLine* blame_line = editor_blame_overlay_service_.VisibleLine(target.blame_line_index);
+      return blame_line != nullptr && blame_line->interactive && RectsEqual(blame_line->rect, target.anchor_rect)
+                 ? std::optional(LayOutBlameHoverPopup(space, *blame_line))
+                 : std::nullopt;
     }
-
-    const float copy_width = std::max(84.0f, text_renderer_.MeasureWidth("Copy SHA") + 2.0f * ui::kGapL);
-    const float base_content_width = std::max(
-        {text_renderer_.MeasureWidth(blame_line->author), text_renderer_.MeasureWidth(blame_line->date),
-         copy_width});
-    const float summary_content_width =
-        std::min(max_card_width - kEditorHoverPopupPadding * 2.0f,
-                 text_renderer_.MeasureWidth(blame_line->summary));
-    const float preferred_width = std::max(
-        kEditorHoverPopupMinWidth,
-        std::max(base_content_width, summary_content_width) + kEditorHoverPopupPadding * 2.0f);
-    const float card_width = ClampPopupWidth(
-        preferred_width, base_content_width + kEditorHoverPopupPadding * 2.0f, max_card_width);
-    const auto summary_lines = WrapEditorHoverPopupText(
-        blame_line->summary, std::max(0.0f, card_width - kEditorHoverPopupPadding * 2.0f),
-        kEditorHoverPopupMaxSummaryLines);
-    const float button_height = line_height + 2.0f * ui::kGapS;
-    const float summary_height =
-        static_cast<float>(summary_lines.size()) * line_height +
-        (summary_lines.empty() ? 0.0f
-                               : static_cast<float>(summary_lines.size() - 1) *
-                                     kEditorHoverPopupLineGap);
-    const float card_height =
-        kEditorHoverPopupPadding * 2.0f + line_height * 2.0f + kEditorHoverPopupLineGap +
-        (summary_lines.empty() ? 0.0f : kEditorHoverPopupSectionGap + summary_height) +
-        kEditorHoverPopupSectionGap + button_height;
-    const SDL_FRect card_rect =
-        PlacePopup(active_editor_hover_target_->anchor_rect, card_width, card_height, layout.editor_surface,
-                   PopupSide::Above)
-            .rect;
-    const SDL_FRect action_rect = MakeRect(
-        card_rect.x + kEditorHoverPopupPadding,
-        card_rect.y + card_rect.h - button_height - kEditorHoverPopupPadding, copy_width,
-        button_height);
-    return EditorHoverPopupLayout{
-        .kind = EditorHoverTarget::Kind::Blame,
-        .anchor_rect = active_editor_hover_target_->anchor_rect,
-        .rect = card_rect,
-        .blame_line_index = blame_line->line_index,
-        .diagnostic = std::nullopt,
-        .plugin_hover = std::nullopt,
-        .primary_action_rect = action_rect,
-    };
+    case EditorHoverTarget::Kind::Plugin:
+      return LayOutPluginHoverPopup(space, target);
+    case EditorHoverTarget::Kind::DebugValue:
+      return LayOutDebugValueHoverPopup(space, target);
+    case EditorHoverTarget::Kind::Diagnostic:
+    default:
+      return LayOutDiagnosticHoverPopup(space, target);
   }
-
-  if (active_editor_hover_target_->kind == EditorHoverTarget::Kind::Plugin) {
-    if (!active_editor_hover_target_->plugin_hover.has_value()) {
-      return std::nullopt;
-    }
-    const plugin::PluginHost::HoverResult& hover = *active_editor_hover_target_->plugin_hover;
-    if (const auto& markdown = active_editor_hover_target_->markdown; markdown != nullptr) {
-      const SDL_FPoint size =
-          MeasureMarkdownHoverCard(*markdown, HoverCardFonts{.ui = text_renderer_, .code = editor_text_renderer_},
-                                   max_card_width);
-      return EditorHoverPopupLayout{
-          .kind = EditorHoverTarget::Kind::Plugin,
-          .anchor_rect = active_editor_hover_target_->anchor_rect,
-          .rect = PlacePopup(active_editor_hover_target_->anchor_rect, std::ceil(size.x), std::ceil(size.y),
-                             layout.editor_surface, PopupSide::Above)
-                      .rect,
-          .plugin_hover = hover,
-          .markdown = markdown,
-      };
-    }
-    return EditorHoverPopupLayout{
-        .kind = EditorHoverTarget::Kind::Plugin,
-        .anchor_rect = active_editor_hover_target_->anchor_rect,
-        .rect = ComputeTwoBlockHoverCardRect(
-            hover.title, hover.content, kEditorHoverPopupMaxPluginTitleLines,
-            kEditorHoverPopupMaxPluginContentLines, active_editor_hover_target_->anchor_rect,
-            layout.editor_surface, PopupSide::Above),
-        .blame_line_index = 0,
-        .diagnostic = std::nullopt,
-        .plugin_hover = hover,
-        .debug_value = std::nullopt,
-        .primary_action_rect = std::nullopt,
-    };
-  }
-
-  if (active_editor_hover_target_->kind == EditorHoverTarget::Kind::DebugValue) {
-    if (!active_editor_hover_target_->debug_value.has_value()) {
-      return std::nullopt;
-    }
-    const DebugHoverValue& debug_value = *active_editor_hover_target_->debug_value;
-    if (debug_value.value.empty() && debug_value.type.empty()) {
-      return std::nullopt;
-    }
-    return EditorHoverPopupLayout{
-        .kind = EditorHoverTarget::Kind::DebugValue,
-        .anchor_rect = active_editor_hover_target_->anchor_rect,
-        .rect = ComputeTwoBlockHoverCardRect(
-            debug_value.type, debug_value.value, kEditorHoverPopupMaxPluginTitleLines,
-            kEditorHoverPopupMaxPluginContentLines, active_editor_hover_target_->anchor_rect,
-            layout.editor_surface, PopupSide::Above),
-        .blame_line_index = 0,
-        .diagnostic = std::nullopt,
-        .plugin_hover = std::nullopt,
-        .debug_value = debug_value,
-        .primary_action_rect = std::nullopt,
-    };
-  }
-
-  if (!active_editor_hover_target_->diagnostic.has_value()) {
-    return std::nullopt;
-  }
-  const editor::PublishedDiagnostic& diagnostic = *active_editor_hover_target_->diagnostic;
-  const bool offer_quick_fix = diagnostic.owner == "lsp";
-  const float button_height = line_height + 2.0f * ui::kGapS;
-  const float quick_fix_width =
-      offer_quick_fix ? std::max(96.0f, text_renderer_.MeasureWidth("Quick Fix") + 2.0f * ui::kGapL) : 0.0f;
-  const float quick_fix_hint_width =
-      offer_quick_fix ? text_renderer_.MeasureWidth(kQuickFixShortcutHint) : 0.0f;
-  const float button_row_width =
-      offer_quick_fix ? quick_fix_width + kEditorHoverPopupGap + quick_fix_hint_width : 0.0f;
-  const std::string_view severity = DiagnosticSeverityLabel(diagnostic.severity);
-  const float severity_width = text_renderer_.MeasureWidth(severity);
-  const float max_text_width = max_card_width - kEditorHoverPopupPadding * 2.0f;
-  const float message_width =
-      std::min(max_text_width, text_renderer_.MeasureWidth(diagnostic.message));
-  const std::optional<plugin::PluginHost::HoverResult>& symbol =
-      active_editor_hover_target_->plugin_hover;
-  const float symbol_width =
-      symbol.has_value()
-          ? std::min(max_text_width, std::max(text_renderer_.MeasureWidth(symbol->title),
-                                              text_renderer_.MeasureWidth(symbol->content)))
-          : 0.0f;
-  const float preferred_width = std::max(
-      kEditorHoverPopupMinWidth,
-      std::max({severity_width, message_width, symbol_width, button_row_width}) +
-          kEditorHoverPopupPadding * 2.0f);
-  const float card_width = ClampPopupWidth(
-      preferred_width,
-      std::max(severity_width, button_row_width) + kEditorHoverPopupPadding * 2.0f, max_card_width);
-  const auto message_lines = WrapEditorHoverPopupText(
-      diagnostic.message, std::max(0.0f, card_width - kEditorHoverPopupPadding * 2.0f),
-      kEditorHoverPopupMaxDiagnosticLines);
-  const float message_height =
-      static_cast<float>(message_lines.size()) * line_height +
-      (message_lines.empty() ? 0.0f
-                             : static_cast<float>(message_lines.size() - 1) *
-                                   kEditorHoverPopupLineGap);
-  float symbol_height = 0.0f;
-  if (symbol.has_value()) {
-    const float wrap_width = std::max(0.0f, card_width - kEditorHoverPopupPadding * 2.0f);
-    const auto block_height = [&](std::string_view text, std::size_t max_lines) {
-      if (text.empty()) {
-        return 0.0f;
-      }
-      const std::size_t lines = WrapEditorHoverPopupText(text, wrap_width, max_lines).size();
-      return static_cast<float>(lines) * line_height +
-             (lines == 0 ? 0.0f : static_cast<float>(lines - 1) * kEditorHoverPopupLineGap);
-    };
-    const float title_height = block_height(symbol->title, kEditorHoverPopupMaxPluginTitleLines);
-    const float content_height =
-        block_height(symbol->content, kEditorHoverPopupMaxPluginContentLines);
-    symbol_height = kEditorHoverPopupSectionGap + title_height +
-                    (title_height > 0.0f && content_height > 0.0f ? kEditorHoverPopupSectionGap
-                                                                   : 0.0f) +
-                    content_height;
-  }
-  const float card_height = kEditorHoverPopupPadding * 2.0f + line_height +
-                            (message_lines.empty() ? 0.0f
-                                                   : kEditorHoverPopupSectionGap + message_height) +
-                            symbol_height +
-                            (offer_quick_fix ? kEditorHoverPopupSectionGap + button_height : 0.0f);
-  const SDL_FRect card_rect =
-      PlacePopup(active_editor_hover_target_->anchor_rect, card_width, card_height, layout.editor_surface,
-                   PopupSide::Above)
-            .rect;
-  std::optional<SDL_FRect> action_rect;
-  if (offer_quick_fix) {
-    action_rect = MakeRect(card_rect.x + kEditorHoverPopupPadding,
-                           card_rect.y + card_rect.h - button_height - kEditorHoverPopupPadding,
-                           quick_fix_width, button_height);
-  }
-  return EditorHoverPopupLayout{
-      .kind = EditorHoverTarget::Kind::Diagnostic,
-      .anchor_rect = active_editor_hover_target_->anchor_rect,
-      .rect = card_rect,
-      .blame_line_index = 0,
-      .diagnostic = diagnostic,
-      .plugin_hover = symbol,
-      .primary_action_rect = action_rect,
-  };
 }
 
 SDL_FRect WorkspaceShell::EditorHoverPopupPrimaryActionHitRect(
@@ -311,101 +122,6 @@ bool WorkspaceShell::EditorHoverPopupPrimaryActionHovered(float x, float y) cons
          Contains(EditorHoverPopupPrimaryActionHitRect(*popup), x, y);
 }
 
-std::vector<std::string> WorkspaceShell::WrapEditorHoverPopupText(std::string_view text,
-                                                                  float max_width,
-                                                                  std::size_t max_lines) const {
-  struct WrapMemoEntry {
-    std::string text;
-    float max_width = 0.0f;
-    std::size_t max_lines = 0;
-    std::size_t metrics_generation = 0;
-    std::vector<std::string> lines;
-    bool valid = false;
-  };
-  static thread_local std::array<WrapMemoEntry, 4> memo;
-  static thread_local std::size_t memo_next = 0;
-
-  std::vector<std::string> lines;
-  if (max_lines == 0 || max_width <= 0.0f) {
-    return lines;
-  }
-
-  const std::string_view key_text = text;
-  const std::size_t metrics_generation = text_renderer_.MetricsGeneration();
-  for (const WrapMemoEntry& entry : memo) {
-    if (entry.valid && entry.max_width == max_width && entry.max_lines == max_lines &&
-        entry.metrics_generation == metrics_generation && entry.text == key_text) {
-      return entry.lines;
-    }
-  }
-
-  const auto remember = [&](std::vector<std::string> wrapped) {
-    WrapMemoEntry& slot = memo[memo_next];
-    memo_next = (memo_next + 1) % memo.size();
-    slot.text.assign(key_text);
-    slot.max_width = max_width;
-    slot.max_lines = max_lines;
-    slot.metrics_generation = metrics_generation;
-    slot.lines = std::move(wrapped);
-    slot.valid = true;
-    return slot.lines;
-  };
-
-  if (text.size() > kMaxHoverTextBytes) {
-    text = text.substr(0, util::PreviousUtf8Boundary(text, kMaxHoverTextBytes));
-  }
-
-  return remember(WrapHoverText(
-      text, max_width, max_lines,
-      HoverTextMeasure{
-          .width = [this](std::string_view t) { return text_renderer_.MeasureWidth(t); },
-          .truncate =
-              [this](std::string_view t, float width) {
-                return std::string(text_renderer_.TruncateToWidthEphemeralView(t, width));
-              },
-      }));
-}
-
-SDL_FRect WorkspaceShell::ComputeTwoBlockHoverCardRect(std::string_view title,
-                                                       std::string_view content,
-                                                       std::size_t max_title_lines,
-                                                       std::size_t max_content_lines,
-                                                       const SDL_FRect& anchor_rect,
-                                                       const SDL_FRect& editor_surface,
-                                                       PopupSide side) const {
-  const float max_card_width = PopupMaxWidth(editor_text_renderer_.CharWidth(), editor_surface);
-  const float line_height = text_renderer_.LineHeight();
-  const float title_width =
-      title.empty() ? 0.0f
-                    : std::min(max_card_width - kEditorHoverPopupPadding * 2.0f,
-                               text_renderer_.MeasureWidth(title));
-  const float content_width =
-      content.empty() ? 0.0f
-                      : std::min(max_card_width - kEditorHoverPopupPadding * 2.0f,
-                                 text_renderer_.MeasureWidth(content));
-  const float minimum_width =
-      std::max(title_width, content_width) + kEditorHoverPopupPadding * 2.0f;
-  const float preferred_width = std::max(kEditorHoverPopupMinWidth, minimum_width);
-  const float card_width = ClampPopupWidth(preferred_width, minimum_width, max_card_width);
-  const float wrap_width = std::max(0.0f, card_width - kEditorHoverPopupPadding * 2.0f);
-  const auto title_lines = title.empty()
-                               ? std::vector<std::string>{}
-                               : WrapEditorHoverPopupText(title, wrap_width, max_title_lines);
-  const auto content_lines = content.empty()
-                                 ? std::vector<std::string>{}
-                                 : WrapEditorHoverPopupText(content, wrap_width, max_content_lines);
-  const auto block_height = [line_height](const std::vector<std::string>& lines) {
-    return static_cast<float>(lines.size()) * line_height +
-           (lines.empty() ? 0.0f
-                          : static_cast<float>(lines.size() - 1) * kEditorHoverPopupLineGap);
-  };
-  const float card_height =
-      kEditorHoverPopupPadding * 2.0f + block_height(title_lines) +
-      (title_lines.empty() || content_lines.empty() ? 0.0f : kEditorHoverPopupSectionGap) +
-      block_height(content_lines);
-  return PlacePopup(anchor_rect, card_width, card_height, editor_surface, side).rect;
-}
-
 void WorkspaceShell::LayOutTwoBlockHoverCard(CardPaint& card,
                                              const SDL_FRect& area,
                                              std::string_view title,
@@ -416,10 +132,10 @@ void WorkspaceShell::LayOutTwoBlockHoverCard(CardPaint& card,
   const float text_width = std::max(0.0f, area.w);
   const auto title_lines = title.empty()
                                ? std::vector<std::string>{}
-                               : WrapEditorHoverPopupText(title, text_width, max_title_lines);
+                               : WrapEditorHoverPopupText(text_renderer_, title, text_width, max_title_lines);
   const auto content_lines = content.empty()
                                  ? std::vector<std::string>{}
-                                 : WrapEditorHoverPopupText(content, text_width, max_content_lines);
+                                 : WrapEditorHoverPopupText(text_renderer_, content, text_width, max_content_lines);
   card.Lines(text_renderer_, area.x, &text_y, theme_.text_secondary, title_lines, kEditorHoverPopupLineGap);
   if (!title_lines.empty() && !content_lines.empty()) {
     text_y += kEditorHoverPopupSectionGap;
@@ -437,7 +153,7 @@ void WorkspaceShell::LayOutEditorHoverCard(const EditorHoverPopupLayout& popup, 
     const editor::EditorBlameLine* blame_line = editor_blame_overlay_service_.VisibleLine(popup.blame_line_index);
     if (blame_line != nullptr) {
       const auto summary_lines =
-          WrapEditorHoverPopupText(blame_line->summary, text_width, kEditorHoverPopupMaxSummaryLines);
+          WrapEditorHoverPopupText(text_renderer_, blame_line->summary, text_width, kEditorHoverPopupMaxSummaryLines);
       card.Text(text_x, text_y, theme_.text_primary,
                 text_renderer_.TruncateToWidthEphemeralView(blame_line->author, text_width));
       text_y += text_renderer_.LineHeight() + kEditorHoverPopupLineGap;
@@ -462,7 +178,7 @@ void WorkspaceShell::LayOutEditorHoverCard(const EditorHoverPopupLayout& popup, 
   } else if (popup.diagnostic.has_value()) {
     const SDL_Color severity_color = editor::DiagnosticSeverityColor(theme_, popup.diagnostic->severity);
     const auto message_lines =
-        WrapEditorHoverPopupText(popup.diagnostic->message, text_width, kEditorHoverPopupMaxDiagnosticLines);
+        WrapEditorHoverPopupText(text_renderer_, popup.diagnostic->message, text_width, kEditorHoverPopupMaxDiagnosticLines);
     card.Text(text_x, text_y, severity_color,
               text_renderer_.TruncateToWidthEphemeralView(DiagnosticSeverityLabel(popup.diagnostic->severity),
                                                           text_width));

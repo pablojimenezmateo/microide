@@ -777,11 +777,11 @@ class TextViewport {
   };
   std::optional<ScrolledView> CaptureScrolledView() const;
   void KeepViewAfterRewrap(const std::optional<ScrolledView>& before);
-  struct RowPlace {
-    std::size_t line = 0;
-    std::size_t visual_start = 0;
-  };
+  using RowPlace = TextViewportUndoHistory::RowPlace;
+  RowPlace PlaceOfRow(std::size_t visual_row) const;
   std::optional<RowPlace> TopRowPlace() const;
+  RowPlace TopPlaceForHistory() const;
+  void ScrollToPlace(const RowPlace& place);
   std::size_t VisualRowAtPlace(const RowPlace& place) const;
 
   bool TryAutoCloseInsert(char ch);

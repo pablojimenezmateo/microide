@@ -124,7 +124,7 @@ void RemoteFrameTransport::Stop() {
   read_fd_ = -1;
   write_fd_ = -1;
   wake_.Close();
-  closed_.store(true, std::memory_order_release);
+  MarkClosed();
 }
 
 bool FlushPatience::RunsOut(std::size_t unwritten, Clock::time_point now) {
@@ -136,16 +136,47 @@ bool FlushPatience::RunsOut(std::size_t unwritten, Clock::time_point now) {
 }
 
 bool RemoteFrameTransport::Flush(std::chrono::milliseconds stall, std::chrono::milliseconds limit) {
-  std::size_t unwritten = unwritten_.load(std::memory_order_acquire);
-  FlushPatience patience(stall, limit, unwritten, std::chrono::steady_clock::now());
   wake_.Wake();
-  for (; unwritten > 0; unwritten = unwritten_.load(std::memory_order_acquire)) {
-    if (closed() || patience.RunsOut(unwritten, std::chrono::steady_clock::now())) {
+  std::unique_lock lock(queue_mutex_);
+  FlushPatience patience(stall, limit, unwritten(), std::chrono::steady_clock::now());
+  while (unwritten() > 0) {
+    if (closed() || patience.RunsOut(unwritten(), std::chrono::steady_clock::now())) {
       return false;
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    outbound_changed_.wait_until(lock, patience.EndsAt());
   }
   return true;
+}
+
+bool RemoteFrameTransport::AwaitUnwrittenAtMost(std::size_t bytes, const std::function<bool()>& abandoned) {
+  std::unique_lock lock(queue_mutex_);
+  bool given_up = false;
+  outbound_changed_.wait(lock, [&] {
+    given_up = closed() || abandoned();
+    return given_up || unwritten() <= bytes;
+  });
+  return !given_up;
+}
+
+void RemoteFrameTransport::RecheckAbandonedWaits() {
+  { std::lock_guard lock(queue_mutex_); }
+  outbound_changed_.notify_all();
+}
+
+void RemoteFrameTransport::MarkClosed() {
+  {
+    std::lock_guard lock(queue_mutex_);
+    closed_.store(true, std::memory_order_release);
+  }
+  outbound_changed_.notify_all();
+}
+
+void RemoteFrameTransport::NoteWritten(std::size_t bytes) {
+  {
+    std::lock_guard lock(queue_mutex_);
+    unwritten_.fetch_sub(std::min(unwritten(), bytes), std::memory_order_acq_rel);
+  }
+  outbound_changed_.notify_all();
 }
 
 void RemoteFrameTransport::Fail(std::string_view reason) {
@@ -155,7 +186,7 @@ void RemoteFrameTransport::Fail(std::string_view reason) {
 }
 
 void RemoteFrameTransport::Close(std::string_view reason) {
-  closed_.store(true, std::memory_order_release);
+  MarkClosed();
   if (!close_reported_.exchange(true) && callbacks_.on_closed) {
     callbacks_.on_closed(reason);
   }
@@ -275,9 +306,7 @@ bool RemoteFrameTransport::FlushWrites() {
         ::write(write_fd_, writing_.data() + writing_offset_, writing_.size() - writing_offset_);
     if (written > 0) {
       writing_offset_ += static_cast<std::size_t>(written);
-      unwritten_.fetch_sub(std::min(unwritten_.load(std::memory_order_acquire),
-                                    static_cast<std::size_t>(written)),
-                           std::memory_order_acq_rel);
+      NoteWritten(static_cast<std::size_t>(written));
       util::AddPerformanceCounter(util::PerfCounterId::RemoteBytesSent,
                                   static_cast<std::uint64_t>(written));
       continue;

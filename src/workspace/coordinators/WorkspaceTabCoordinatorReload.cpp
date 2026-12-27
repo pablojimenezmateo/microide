@@ -15,8 +15,9 @@ namespace microide::workspace {
 
 bool TabCoordinator::ReloadCleanEditorTabsForPath(const std::filesystem::path& path,
                                                   EchoGuard echo_guard,
-                                                  std::vector<std::filesystem::path>* reloaded_paths) {
-  bool reloaded = ReloadEditorTabsForPath(path, true, echo_guard);
+                                                  std::vector<std::filesystem::path>* reloaded_paths,
+                                                  editor::TextViewport* loaded) {
+  bool reloaded = ReloadEditorTabsForPath(path, true, echo_guard, loaded);
   std::filesystem::path scratch;
   const std::filesystem::path& normal = util::NormalizedPathView(path, scratch);
   if (reloaded && reloaded_paths != nullptr) {
@@ -104,7 +105,7 @@ bool TabCoordinator::NoteMissedDiskChangeUnderEdits(const std::filesystem::path&
 }
 
 bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, bool clean_only,
-                                             EchoGuard echo_guard) {
+                                             EchoGuard echo_guard, editor::TextViewport* loaded) {
   const std::filesystem::path normalized_path = path.lexically_normal();
   operations_.invalidate_editor_blame_path(normalized_path);
 
@@ -138,8 +139,14 @@ bool TabCoordinator::ReloadEditorTabsForPath(const std::filesystem::path& path, 
     return false;
   }
 
+  if (loaded == nullptr && clean_only && operations_.begin_async_reload && IsReadOffThread(normalized_path)) {
+    operations_.begin_async_reload(normalized_path);
+    return false;
+  }
   editor::TextViewport reopened_view;
-  if (!reopened_view.OpenFile(normalized_path)) {
+  if (loaded != nullptr) {
+    reopened_view = std::move(*loaded);
+  } else if (!reopened_view.OpenFile(normalized_path)) {
     return false;
   }
   operations_.apply_editor_preferences(reopened_view);

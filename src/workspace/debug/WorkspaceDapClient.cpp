@@ -21,7 +21,7 @@ void DapClient::SetEventCallback(EventCallback callback) {
   impl_->event_callback = std::move(callback);
 }
 
-bool DapClient::Start(const platform::ProcessLauncher& launcher,
+bool DapClient::Start(std::shared_ptr<const platform::ProcessLauncher> launcher,
                       const std::vector<std::string>& command, const std::string& adapter_id,
                       const std::string& cwd, const platform::SubprocessSandbox& sandbox) {
   impl_->last_error.clear();
@@ -31,7 +31,7 @@ bool DapClient::Start(const platform::ProcessLauncher& launcher,
     return true;
   }
   impl_->SetPathTranslator(HostPathTranslator(launcher));
-  if (!launcher.StartAsync(impl_->proc, command, cwd, sandbox)) {
+  if (!launcher->StartAsync(impl_->proc, command, cwd, sandbox)) {
     impl_->last_error = "failed to start debug adapter process";
     return false;
   }

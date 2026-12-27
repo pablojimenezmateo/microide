@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -37,6 +38,7 @@ class ProcessLauncher {
 };
 
 const ProcessLauncher& LocalProcessLauncher();
+std::shared_ptr<const ProcessLauncher> SharedLocalProcessLauncher();
 
 inline const ProcessLauncher& LauncherOrLocal(const ProcessLauncher* launcher) {
   return launcher != nullptr ? *launcher : LocalProcessLauncher();

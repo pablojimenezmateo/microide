@@ -62,7 +62,7 @@ std::optional<SDL_FRect> EditorDropMark(const render::TextRenderer& editor_text,
                                         const SettingValueGetter& get_setting_value,
                                         const editor::TextViewport& viewport, const SDL_FRect& pane, bool line_numbers,
                                         const editor::TextPosition& at);
-SDL_FRect CaretRectAt(SDL_FRect caret, const editor::TextViewport& viewport, const editor::TextPosition& at,
-                      float char_width);
+SDL_FRect CaretRectAt(SDL_FRect caret, const ProjectWorkspaceState& state, const editor::TextViewport& viewport,
+                      const editor::TextPosition& at, const render::TextRenderer& editor_text);
 
 }

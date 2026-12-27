@@ -113,6 +113,7 @@
   float UiScale() const { return ui_scale_; }
   render::TextClipPadding PartialRedrawClipPadding() const;
   void SetWindowPresentationState(WindowPresentationState state);
+  void DropRenderDeviceTextures();
   std::optional<WindowPresentationState> CurrentWindowPresentationState() const;
   void SetDialogWindow(SDL_Window* window) { dialog_window_ = window; }
   SDL_HitTestResult WindowHitTest(float x, float y) const;
@@ -357,7 +358,15 @@
   void RefreshProjectFileViews();
   void ApplyExternalFileChange(const std::filesystem::path& normalized_path,
                                std::set<std::filesystem::path>& dirty_external_paths,
-                               std::set<std::filesystem::path>& refresh_compare_paths);
+                               std::set<std::filesystem::path>& refresh_compare_paths,
+                               editor::TextViewport* loaded = nullptr);
+  void ApplyExternalFileChangeNow(const std::filesystem::path& normalized_path, editor::TextViewport* loaded = nullptr);
+  std::uint64_t BeginEditorFileRead(
+      const std::filesystem::path& path,
+      std::function<void(project::FileReadService::Completion, editor::TextViewport)> landed);
+  void BeginLargeFileReload(const std::filesystem::path& path);
+  enum class LargeReload { Reading, ReadingAndChangedAgain };
+  std::map<std::filesystem::path, LargeReload> pending_large_reloads_;
   void BeginExternalChangeConfirm(const std::filesystem::path& normalized_path);
   void ApplyExternalChangeConfirm(const std::filesystem::path& normalized_path, bool read_ok,
                                   const std::optional<std::uint64_t>& digest,
@@ -517,7 +526,7 @@
   bool ComparePickerRequestCurrent(std::uint64_t generation) const;
   SidebarMode ActiveSidebarMode() const;
   std::optional<TabEntry> BuildCompareTabEntry(const std::filesystem::path& path, const CompareTabState& compare_tab,
-                                               CompareTabLoadResult* loaded = nullptr);
+                                               CompareTabLoadResult& loaded);
   void RefreshCompareTabDerivedState(CompareTabState& compare_tab);
   void SyncCompareViewportScroll(CompareTabState& compare_tab) const;
   void SyncCompareSelectionFromViewport(CompareTabState& compare_tab,
@@ -694,15 +703,6 @@
   std::optional<EditorHoverPopupLayout> ActiveEditorHoverPopupLayout() const;
   SDL_FRect EditorHoverPopupPrimaryActionHitRect(const EditorHoverPopupLayout& popup) const;
   bool EditorHoverPopupPrimaryActionHovered(float x, float y) const;
-  std::vector<std::string> WrapEditorHoverPopupText(std::string_view text,
-                                                    float max_width,
-                                                    std::size_t max_lines) const;
-  SDL_FRect ComputeTwoBlockHoverCardRect(std::string_view title,
-                                         std::string_view content,
-                                         std::size_t max_title_lines,
-                                         std::size_t max_content_lines,
-                                         const SDL_FRect& anchor_rect,
-                                         const SDL_FRect& editor_surface, PopupSide side) const;
   void LayOutTwoBlockHoverCard(CardPaint& card,
                                const SDL_FRect& area,
                                std::string_view title,

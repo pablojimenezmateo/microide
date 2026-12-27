@@ -94,7 +94,7 @@ class StdioJsonRpcClientTransport {
     return SerializeTranslated(msg);
   }
 
-  void SetPathTranslator(HostPathTranslator translator) { path_translator_ = translator; }
+  void SetPathTranslator(HostPathTranslator translator) { path_translator_ = std::move(translator); }
 
  private:
   std::string SerializeTranslated(const util::JsonValue& msg) const {

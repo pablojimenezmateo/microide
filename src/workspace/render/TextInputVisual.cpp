@@ -1,9 +1,12 @@
 #include "workspace/render/TextInputVisual.h"
 
 #include "editor/EditorViewRenderer.h"
+#include "editor/InlayHintColumns.h"
 #include "editor/TextViewport.h"
 #include "render/TextRenderer.h"
+#include "workspace/coordinators/EditorPointerHit.h"
 #include "workspace/render/EditorTextRow.h"
+#include "workspace/state/WorkspaceProjectState.h"
 
 namespace microide::workspace {
 
@@ -79,16 +82,30 @@ std::optional<SDL_FRect> EditorDropMark(const render::TextRenderer& editor_text,
   return MakeRect(cell.area.x, cell.text_y, 2.0f, cell.area.h);
 }
 
-SDL_FRect CaretRectAt(SDL_FRect caret, const editor::TextViewport& viewport, const editor::TextPosition& at,
-                      float char_width) {
+SDL_FRect CaretRectAt(SDL_FRect caret, const ProjectWorkspaceState& state, const editor::TextViewport& viewport,
+                      const editor::TextPosition& at, const render::TextRenderer& editor_text) {
   if (at.line != viewport.cursor_line()) {
     return caret;
   }
   const std::size_t caret_row = viewport.cursor_visual_row();
   const std::size_t row = viewport.CursorVisualRowForCaret(at);
-  const auto column_shown = [&viewport](std::size_t visual_row, std::size_t visual_column) {
+  const float char_width = editor_text.CharWidth();
+  const editor::FileDecorations* decorations =
+      state.focused_group().has_active_tab() && state.focused_group().active_tab().kind == TabEntry::Kind::Editor
+          ? DrawnEditorDecorations(state, viewport)
+          : nullptr;
+  std::vector<editor::InlayCellSpan> hints;
+  const auto column_shown = [&](std::size_t visual_row, std::size_t visual_column) {
     const auto placed = viewport.WrappedVisualRowLayout(visual_row);
-    return static_cast<double>(visual_column + placed.indent) - static_cast<double>(placed.visual_start);
+    const std::size_t row_start = viewport.soft_wrap() ? placed.visual_start : viewport.horizontal_scroll();
+    std::size_t hint_cells = 0;
+    if (decorations != nullptr && visual_column >= row_start) {
+      editor::BuildShownRowInlaySpans(viewport, visual_row,
+                                      decorations->InlineTextsForLine(static_cast<std::uint32_t>(at.line)),
+                                      editor_text, char_width, hints);
+      hint_cells = editor::InlayRowDisplacement(hints).CellsInsertedBefore(visual_column - row_start);
+    }
+    return static_cast<double>(visual_column + placed.indent + hint_cells) - static_cast<double>(placed.visual_start);
   };
   caret.x += static_cast<float>(column_shown(row, viewport.VisualColumnAt(at.line, at.column)) -
                                 column_shown(caret_row, viewport.cursor_visual_column())) *

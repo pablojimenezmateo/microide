@@ -222,11 +222,12 @@ void TestAClientWaitingForADescriptorCostsFewWakeups() {
   Expect(SendAll(asking.Get(), "{\"id\":1,\"query\":\"idle\"}\n") && DrainOne(server, 2s).has_value(),
          "a client asks and");
   const util::UniqueFd late(::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0));
-  const NoDescriptorLeft none;
+  std::optional<NoDescriptorLeft> none(std::in_place);
   ::shutdown(asking.Get(), SHUT_WR);
   Expect(ConnectTo(late.Get(), socket_path) && SendAll(late.Get(), "{\"id\":2,\"query\":\"idle\"}\n"),
          "another connects with no descriptor left to accept it with");
   Expect(DrainOne(server, 5s).has_value(), "it is accepted once the first is let go");
+  none.reset();
   Expect(server.IoWakeups() < 64,
          "the server slept while it had no descriptor: " + std::to_string(server.IoWakeups()) + " wakeups");
   server.Stop();
