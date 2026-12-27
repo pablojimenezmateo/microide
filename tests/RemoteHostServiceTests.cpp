@@ -25,6 +25,7 @@
 #include "project/remote/MirrorWriteGate.h"
 #include "project/remote/RemoteProject.h"
 #include "support/CounterDelta.h"
+#include "support/FlowFixture.h"
 #include "support/MirrorSession.h"
 #include "support/RemoteHostServiceTestAccess.h"
 #include "support/RetainedRedraw.h"
@@ -1182,6 +1183,70 @@ void TestASaveTheHostRefusesHasARowWithRetry() {
          "nothing is blocked any more");
   Expect(!WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-blocked " + file.string() + " retry"),
          "a Retry with nothing blocked is refused");
+}
+
+void TestTickingAConflictKeepsTheFloatingChangesPanelOpen() {
+  FakeSshHost host;
+  const std::filesystem::path host_root = host.home / "src" / "narrow";
+  WriteFile(host_root / "a.txt", "a\n");
+  const std::string target = "dev@fake-narrow-" + std::to_string(::getpid());
+  constexpr int kCompactWidth = 600;
+  constexpr int kHeight = 800;
+  FlowFixture flow{"local.txt", "local\n", kCompactWidth, kHeight};
+  WorkspaceShell& shell = flow.shell;
+  PointAtFakeHost(shell, host);
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-open " + target + ":" + host_root.string()),
+         "the command is accepted");
+  const std::filesystem::path mirror = WorkspaceShellTestAccess::ProjectRoot(shell);
+  Await([&] {
+               Pump(shell);
+               return std::filesystem::exists(mirror / "a.txt") && MirrorIsSynced(shell);
+             },
+        "the mirror fills");
+  DisconnectAndWait(shell, target);
+  WorkspaceShellTestAccess::OpenFile(shell, mirror / "a.txt");
+  WorkspaceShellTestAccess::ActiveEditor(shell).MoveCursorTo(0, 0);
+  WorkspaceShellTestAccess::ActiveEditor(shell).InsertText("mine ");
+  ExpectSavedLocally(shell, 0, "the offline save succeeds locally");
+  WriteFile(host_root / "a.txt", "agent\n");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-reconnect " + target), "reconnects");
+  using Section = workspace::GitSidebarEntry::Section;
+  const auto rows = [&]() { return WorkspaceShellTestAccess::HostSectionRows(shell, Section::HostConflicts); };
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "sidebar-show git"), "Changes opens");
+  Await([&] {
+               Pump(shell);
+               return rows().size() == 5;
+             },
+        "the conflict is listed");
+  Expect(WorkspaceShellTestAccess::ExecuteCommandLine(shell, "remote-conflicts"), "the Host Conflicts section opens");
+  const auto click = [&](std::string_view name, Uint8 clicks) {
+    shell.Render(flow.canvas.renderer(), flow.width, flow.height);
+    const std::optional<SDL_FRect> row = flow.ElementRect(name);
+    Expect(row.has_value(), "the row " + std::string(name) + " is on screen");
+    if (row.has_value()) {
+      (void)flow.Click(*row, clicks);
+    }
+  };
+  const auto panel_is_open = [&]() {
+    const workspace::WorkspaceLayout layout = WorkspaceShellTestAccess::CurrentLayout(shell);
+    return layout.sidebar_floats && layout.sidebar.w > 0.0f &&
+           WorkspaceShellTestAccess::CurrentProjectState(shell).surface.focus == workspace::FocusTarget::Sidebar;
+  };
+  Expect(panel_is_open(), "the narrow window shows Changes as a floating panel");
+  click("row:git/[ ] a.txt", 1);
+  Expect(rows()[4].label == "[x] a.txt" && panel_is_open(), "a click ticks the file and leaves the panel open");
+  click("row:git/[x] a.txt", 2);
+  Expect(rows()[4].label == "[ ] a.txt" && panel_is_open(), "so does the second click of a double click");
+  click("row:git/Select all", 1);
+  Expect(rows()[4].label == "[x] a.txt" && panel_is_open(), "and Select all");
+  click("row:git/Merge", 1);
+  Await([&] {
+               Pump(shell);
+               return WorkspaceShellTestAccess::ActiveTabIsMerge(shell);
+             },
+        "Merge opens the merge tab");
+  Expect(!panel_is_open(), "which takes the keyboard and closes the panel");
+  RemoveFakeMaster(target);
 }
 
 void TestConflictsBatchIntoOneRowAndTheConflictsView() {
@@ -3135,6 +3200,8 @@ void RegisterRemoteHostServiceTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteHostService/ConflictMergesThreeWaysToTheHost", TestConflictMergesThreeWaysToTheHost);
   AddTest(tests, "RemoteHostService/ConflictsBatchIntoOneRowAndTheConflictsView",
           TestConflictsBatchIntoOneRowAndTheConflictsView);
+  AddTest(tests, "RemoteHostService/TickingAConflictKeepsTheFloatingChangesPanelOpen",
+          TestTickingAConflictKeepsTheFloatingChangesPanelOpen);
   AddTest(tests, "RemoteHostService/AOneSidedConflictOffersNoMerge", TestAOneSidedConflictOffersNoMerge);
   AddTest(tests, "RemoteHostService/ASaveTheHostRefusesHasARowWithRetry", TestASaveTheHostRefusesHasARowWithRetry);
   AddTest(tests, "RemoteHostService/TwoProjectsOnAHostSubscribeToItsPortsOnceEach",
