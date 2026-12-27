@@ -104,3 +104,47 @@ by operation (the pulls already need fourteen for 310 lines). The family limit o
 to 900 lines does not apply; `CheckSplitPendingFilesRatchetDown` holds the file at 1240
 with that reason in its message, the cap only goes down, and a new job goes into a unit
 of its own.
+
+### TD-2026-12-11-464 — 102 spacings written as a bare number in an expression are off the token grid. [RESOLVED 2026-12-27]
+
+`CheckInlineSpacingRatchetsDown` counts an `8`, `12`, `14`, `16` or `18` float
+literal used as the operand of `+`, `-` or `*` in `src/workspace` and holds the
+count at its cap, 102 (`kMaxInlineOffGridSpacings`); the rule's violation list names
+every site. The ones that were an on-grid inset counted twice are gone and changed
+no pixel: a text field's text width (`TextFieldTextWidth`, nine fields), and the
+status-bar hover, the editor's inline-control hover and the compare row rect
+(`2.0f * ui::kGapS` / `kGapM`).
+
+What is left moves pixels when it moves, and each is a judgment the 4A.4 policy
+states only in general ("each 8 and 12 becomes 6 or 10, each 16 becomes 10 or a
+sum of tokens; a glyph's own extent is not a gap and stays"):
+
+- compare and merge geometry, 25 sites in eight files (`shell/WorkspaceShellCompare.cpp`,
+  `shell/WorkspaceShellMerge.cpp`, `render/WorkspaceShellRenderCompare.cpp`,
+  `render/WorkspaceShellRenderMerge.cpp`, `WorkspaceLayoutMergeAndChrome.cpp`, the
+  two mouse coordinators, `services/EditorBlameOverlayService.cpp`): the pane inset
+  of 8, the 8 under the header row and the 16 that is both insets are one layout
+  written in three places (layout, hit test, paint). They move together, behind
+  named constants in one header, or not at all;
+- the menu bar and its popups, 16 (`shell/WorkspaceShellMenu.cpp`,
+  `render/WorkspaceShellRenderPrimitives.h` `WindowDragRegion`, `MenuPopupPaint.cpp`,
+  `WorkspaceLayout.cpp`): the bar's edge inset of 8 against the content inset of 10;
+- the tab strips, 9 (`services/TabStripService.cpp`): the 8 and 12 before the
+  overflow and new-tab buttons;
+- the settings overlay, 16 (`render/WorkspaceShellRenderSettingsOverlay.cpp`,
+  `render/RenderViewModelBuilder.h`, `RenderViewModelBuilderSettings.cpp`): row text
+  at 12, the footer at 14, the empty label at 18 -- `workspace-surfaces-redesign`
+  rebuilt this surface and kept them;
+- the debug pane's columns, 5; the hover popup's buttons, 4 (`+ 18.0f` is the
+  button's padding around its label); the picker rows, 7 (`OverlayPaint.cpp`,
+  `RenderViewModelBuilder.cpp`); the prompt dialog's 16 inset, 3; and eighteen
+  single ones, some of which are a glyph's extent and only need a name
+  (`DrawCheckGlyph`, the fold hit strip of 18, the drag ghost's offset of 14).
+
+The count comes down by surface: one surface per change, its layout, hit test and
+paint together, checked on screen (`tools/run-checks.sh qa`, and the media
+regenerated where a screenshot shows it), the cap lowered to the new count.
+
+Closed on 2026-12-27, the user having decided that they move to the grid: all 102 moved in
+one change, with the shared geometry named (`kDiffPaneInset`, `kPromptDialogInset`,
+`kStatusItemPadding`, the editor's text insets), and the cap is zero.

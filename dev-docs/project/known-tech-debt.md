@@ -22,7 +22,7 @@ TD-462 (won't-do) and TD-463 (resolved) moved on 2026-12-09 to
 `guidelines/tech-debt/archive/2026-12-09-resolved-debt-ledger.md`.
 TD-459, 474, 475 and 479 (resolved) moved on 2026-12-22 to
 `guidelines/tech-debt/archive/2026-12-22-resolved-debt-ledger.md`.
-TD-481 (resolved) moved on 2026-12-27 to
+TD-464 and TD-481 (resolved) moved on 2026-12-27 to
 `guidelines/tech-debt/archive/2026-12-27-resolved-debt-ledger.md`.
 
 ### TD-2026-12-20-478 — a hung name lookup holds a phone's connection attempt past its budget and its cancel.
@@ -76,6 +76,29 @@ history of a host terminal and a pull cut inside a file are now faults of the `r
 - **Three failures no fault makes**: the control socket's path taken away under a running app
   (`ControlSocketServer.cpp`), a git commit that fails (`GitCommitExecutor.cpp`), and a tree
   operation rolled back half way (`LocalTreeOps.cpp`).
+
+### TD-2026-12-27-489 — what the full read of `src/project/remote` and `src/server` left unfixed.
+
+Read against the code and true:
+
+- `RemoteServer::RunListener` leaves its accept loop on any error, so with no descriptor left
+  (`EMFILE`) the waiting client keeps the listener readable and the loop spins.
+- `RemoteHostSession::CancelForward` drops the result of the cancel and answers true, so a forward
+  that is still open is gone from the list.
+- `microide-edit` writes a file in place with `O_TRUNC`, so a write cut short loses the old text.
+
+Reported by the reader, not checked by a second one:
+
+- with `follow_host_renames` (notes), a local-only file that the host ignores could be taken for a
+  rename when an identical new file appears on the host;
+- a `RemoteServerClient::Spawn` that times out leaves a host process nobody holds a handle to;
+- the output of an orphan past 4 MiB is dropped without a word;
+- `HashAt` and `RowsFor` guard only the last component of a path against symbolic links;
+- a mirror's folder maps `:` to `_`, so the hosts `h:22` and `h_22` share one;
+- `Flush` and `AwaitSendRoom` poll every millisecond;
+- the server's status table prints process arguments with their control characters;
+- `SafeRelativePath` repeats `IsSafeRelativePath`, and `MirrorTreeOps::TreeOpNow` has a Delete
+  branch nothing reaches.
 
 ## Guardrails — rejected experiments, do not retry
 
