@@ -85,16 +85,12 @@ old text to a write cut short.
 
 Reported by the reader, not checked by a second one:
 
-- with `follow_host_renames` (notes), a local-only file that the host ignores could be taken for a
-  rename when an identical new file appears on the host;
 - a `RemoteServerClient::Spawn` that times out leaves a host process nobody holds a handle to;
 - the output of an orphan past 4 MiB is dropped without a word;
 - `HashAt` and `RowsFor` guard only the last component of a path against symbolic links;
 - a mirror's folder maps `:` to `_`, so the hosts `h:22` and `h_22` share one;
 - `Flush` and `AwaitSendRoom` poll every millisecond;
-- the server's status table prints process arguments with their control characters;
-- `SafeRelativePath` repeats `IsSafeRelativePath`, and `MirrorTreeOps::TreeOpNow` has a Delete
-  branch nothing reaches.
+- the server's status table prints process arguments with their control characters.
 
 ## Guardrails — rejected experiments, do not retry
 
