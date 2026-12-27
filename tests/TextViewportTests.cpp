@@ -7019,6 +7019,46 @@ void TestTextViewportSoftWrapClickOnARowEndingInATabStaysOnThatRow() {
              std::to_string(viewport.cursor_column()));
 }
 
+void TestTextViewportShrinkSelectionAfterAnEditStaysInTheDocument() {
+  TextViewport viewport;
+  viewport.LoadContent("  foo bar  \nz", "/tmp/shrink-after-edit.txt");
+  viewport.MoveCursorTo(0, 3);
+  const SelectionRange whole_line{{0, 0}, {1, 0}};
+  std::size_t expansions = 0;
+  for (; expansions < 3; ++expansions) {
+    Expect(viewport.ExpandSelection(), "expansion " + std::to_string(expansions + 1) + " applies");
+  }
+  while (viewport.selection_range() != std::optional<SelectionRange>(whole_line) && expansions < 8 &&
+         viewport.ExpandSelection()) {
+    ++expansions;
+  }
+  Expect(viewport.selection_range() == std::optional<SelectionRange>(whole_line),
+         "the selection reaches the whole first line after " + std::to_string(expansions) + " expansions");
+  Expect(expansions == 3, "the whole line is the third expansion, not number " + std::to_string(expansions));
+
+  Expect(viewport.ReplaceAllRanges({SelectionRange{{0, 2}, {0, 9}}}, "x").value_or(0) == 1,
+         "the replacement applies");
+  Expect(viewport.lines().LineView(0) == "  x  ", "the first line is shortened");
+
+  const bool shrunk = viewport.ShrinkSelection();
+  const auto inside = [&viewport](const TextPosition& position) {
+    return position.line < viewport.line_count() &&
+           position.column <= viewport.lines().LineLength(position.line);
+  };
+  const TextPosition caret{viewport.cursor_line(), viewport.cursor_column()};
+  const std::optional<TextPosition> anchor = viewport.selection_anchor();
+  Expect(!shrunk || inside(caret),
+         "a shrink after an edit leaves the caret in the document, not at " + std::to_string(caret.line) +
+             ":" + std::to_string(caret.column));
+  Expect(!shrunk || !anchor.has_value() || inside(*anchor),
+         "a shrink after an edit leaves the anchor in the document" +
+             (anchor.has_value()
+                  ? ", not at " + std::to_string(anchor->line) + ":" + std::to_string(anchor->column)
+                  : std::string()));
+  Expect(!shrunk || viewport.CaretBoundsFault().empty(),
+         "a shrink after an edit leaves no caret fault: " + viewport.CaretBoundsFault());
+}
+
 void RegisterTextViewportTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TextViewport/SerializingADocumentJoinsItsLinesWithItsLineEnding",
           TestSerializingADocumentJoinsItsLinesWithItsLineEnding);
@@ -7500,6 +7540,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportSoftWrapUpLeavesARowBelowOneEndingInATab);
   AddTest(tests, "TextViewport/SoftWrapClickOnARowEndingInATabStaysOnThatRow",
           TestTextViewportSoftWrapClickOnARowEndingInATabStaysOnThatRow);
+  AddTest(tests, "TextViewport/ShrinkSelectionAfterAnEditStaysInTheDocument",
+          TestTextViewportShrinkSelectionAfterAnEditStaysInTheDocument);
 }
 
 }

@@ -1091,23 +1091,27 @@ bool TextViewport::ExpandSelection() {
   if (!next.has_value()) {
     return false;
   }
-  const bool continues = !expand_selection_history_.empty() &&
-                         expand_selection_history_.back().start == current.start &&
-                         expand_selection_history_.back().end == current.end;
-  if (!continues) {
+  if (!ExpandSelectionHistoryEndsAt(current)) {
     expand_selection_history_.assign(1, current);
+    expand_selection_history_revision_ = document_->content_revision;
   }
   expand_selection_history_.push_back(*next);
   SelectRangeForExpansion(*next);
   return true;
 }
 
+bool TextViewport::ExpandSelectionHistoryEndsAt(const SelectionRange& current) const {
+  return !expand_selection_history_.empty() &&
+         expand_selection_history_revision_ == document_->content_revision &&
+         expand_selection_history_.back().start == current.start &&
+         expand_selection_history_.back().end == current.end;
+}
+
 bool TextViewport::ShrinkSelection() {
   SyncCaretsIfDocumentChangedElsewhere();
   const TextPosition caret{cursor_line_, cursor_column_};
   const SelectionRange current = selection_range().value_or(SelectionRange{caret, caret});
-  if (expand_selection_history_.size() < 2 || !(expand_selection_history_.back().start == current.start) ||
-      !(expand_selection_history_.back().end == current.end)) {
+  if (expand_selection_history_.size() < 2 || !ExpandSelectionHistoryEndsAt(current)) {
     expand_selection_history_.clear();
     return false;
   }

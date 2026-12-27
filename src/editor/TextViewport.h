@@ -951,6 +951,8 @@ class TextViewport {
   std::optional<TextPosition> selection_anchor_;
   mutable bool caret_bounds_reported_ = false;
   std::vector<SelectionRange> expand_selection_history_;
+  std::uint64_t expand_selection_history_revision_ = 0;
+  bool ExpandSelectionHistoryEndsAt(const SelectionRange& current) const;
   std::optional<AppliedEdit> last_applied_edit_;
   std::uint64_t last_applied_edit_base_revision_ = 0;
   std::uint64_t last_applied_edit_revision_ = 0;
