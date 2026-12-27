@@ -11,7 +11,7 @@ tests/GitBlameServiceTests.cpp	3
 tests/LspRealServerE2ETests.cpp	1
 tests/LspServerReadinessTests.cpp	2
 tests/MobileProfileTests.cpp	7
-tests/MobileSshTests.cpp	30
+tests/MobileSshTests.cpp	1
 tests/NotesPlaceWatchTests.cpp	1
 tests/NotesServiceTests.cpp	3
 tests/OpenFileWatcherTests.cpp	11
@@ -26,16 +26,13 @@ tests/QaFlowRegressionTests.cpp	18
 tests/RemoteBackgroundScopeTests.cpp	1
 tests/RemoteFrameTransportTests.cpp	15
 tests/RemoteHostActivityTests.cpp	8
-tests/RemoteHostSessionTests.cpp	19
 tests/RemoteHostViewTests.cpp	2
 tests/RemoteLauncherTests.cpp	21
 tests/RemotePeerTests.cpp	15
 tests/RemoteProcessTests.cpp	7
 tests/RemoteServerTests.cpp	28
-tests/RemoteStreamLinkTestSupport.h	1
-tests/RemoteStreamLinkTests.cpp	4
 tests/RemoteTerminalRestoreTests.cpp	19
-tests/RemoteTerminalTests.cpp	65
+tests/RemoteTerminalTests.cpp	64
 tests/RemoteWorkspaceTests.cpp	6
 tests/ReviewSessionTests.cpp	5
 tests/SerialWorkQueueTests.cpp	19

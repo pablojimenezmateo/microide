@@ -116,14 +116,14 @@ struct StateLog {
   }
 };
 
-bool WaitForState(const RemoteHostSession& session, State state) {
-  return WaitUntil([&] { return session.status().state == state; }, std::chrono::seconds(20),
-                   std::chrono::milliseconds(5));
+template <typename What>
+void AwaitState(const RemoteHostSession& session, State state, What&& what) {
+  Await([&] { return session.status().state == state; }, std::forward<What>(what));
 }
 
-bool WaitForText(const terminal::TerminalSession& session, std::string_view needle) {
-  return WaitUntil([&] { return ScreenText(session).find(needle) != std::string::npos; },
-                   std::chrono::seconds(15), std::chrono::milliseconds(5));
+void AwaitText(const terminal::TerminalSession& session, std::string_view needle, std::string_view what) {
+  Await([&] { return ScreenText(session).find(needle) != std::string::npos; },
+        [&] { return std::string(what) + ":\n" + ScreenText(session); });
 }
 
 void TestFirstConnectInstallsTheServerAndReachesReady() {
@@ -131,7 +131,7 @@ void TestFirstConnectInstallsTheServerAndReachesReady() {
   StateLog log;
   RemoteHostSession session(host.Config(), log.Listener());
   session.Connect();
-  Expect(WaitForState(session, State::Ready), "the session is ready: " + log.Error());
+  AwaitState(session, State::Ready, [&] { return "the session is ready: " + log.Error(); });
   Expect(log.Saw(State::Installing), "it installed the server on the way");
   const std::filesystem::path installed = host.home / ".local/share/microide/server/microide-server";
   struct stat st{};
@@ -144,11 +144,10 @@ void TestFirstConnectInstallsTheServerAndReachesReady() {
   terminal::TerminalSession terminal;
   Expect(terminal.Start(launcher, "/nowhere/local", {}, "sh"), "a host terminal opens");
   terminal.SendBytes("echo HOME-IS-$HOME\n");
-  Expect(WaitForText(terminal, "HOME-IS-" + host.home.string()),
-         "the shell runs on the host, in its home:\n" + ScreenText(terminal));
+  AwaitText(terminal, "HOME-IS-" + host.home.string(), "the shell runs on the host, in its home");
   terminal.Stop();
   session.Disconnect();
-  Expect(WaitForState(session, State::Disconnected), "it disconnects");
+  AwaitState(session, State::Disconnected, "it disconnects");
 }
 
 void TestTheShownInstallCommandInstallsWhenPasted() {
@@ -180,7 +179,7 @@ void TestTheClientsOwnServerVariablesDoNotReachTheHost() {
   StateLog log;
   RemoteHostSession session(host.Config(), log.Listener());
   session.Connect();
-  Expect(WaitForState(session, State::Ready), "the session is ready: " + log.Error());
+  AwaitState(session, State::Ready, [&] { return "the session is ready: " + log.Error(); });
   Expect(!std::filesystem::exists(decoy / "server.sock"), "no server answers in the client's server directory");
   const std::filesystem::path own = host.home / ".local/state/microide/server";
   Expect(std::filesystem::exists(own / "server.sock"), "the host's own server answers in its home");
@@ -190,11 +189,10 @@ void TestTheClientsOwnServerVariablesDoNotReachTheHost() {
   terminal::TerminalSession terminal;
   Expect(terminal.Start(launcher, "/nowhere/local", {}, "sh"), "a host terminal opens");
   terminal.SendBytes("echo SERVER-IS-$MICROIDE_SERVER_SOCKET_DIR\n");
-  Expect(WaitForText(terminal, "SERVER-IS-" + own.string()),
-         "and its shell names the host's server:\n" + ScreenText(terminal));
+  AwaitText(terminal, "SERVER-IS-" + own.string(), "and its shell names the host's server");
   terminal.Stop();
   session.Disconnect();
-  Expect(WaitForState(session, State::Disconnected), "it disconnects");
+  AwaitState(session, State::Disconnected, "it disconnects");
 }
 
 void TestTheServerInstallsUnderHomeWhereverTheSessionStarts() {
@@ -204,12 +202,12 @@ void TestTheServerInstallsUnderHomeWhereverTheSessionStarts() {
   StateLog log;
   RemoteHostSession session(host.Config(), log.Listener());
   session.Connect();
-  Expect(WaitForState(session, State::Ready), "the session is ready: " + log.Error());
+  AwaitState(session, State::Ready, [&] { return "the session is ready: " + log.Error(); });
   Expect(std::filesystem::exists(host.home / ".local/share/microide/server/microide-server"),
          "the server is installed under $HOME, where the launch looks");
   Expect(!std::filesystem::exists(host.login_dir / ".local"), "and nothing lands in the login directory");
   session.Disconnect();
-  Expect(WaitForState(session, State::Disconnected), "it disconnects");
+  AwaitState(session, State::Disconnected, "it disconnects");
 }
 
 void TestAnOlderServerGetsTheNewBinaryBesideIt() {
@@ -221,10 +219,10 @@ void TestAnOlderServerGetsTheNewBinaryBesideIt() {
     config.release = "0.0.1";
     RemoteHostSession session(config, log.Listener());
     session.Connect();
-    Expect(WaitForState(session, State::Ready), "ready: " + log.Error());
+    AwaitState(session, State::Ready, [&] { return "ready: " + log.Error(); });
     Expect(!session.update_installed(), "a newer server is left alone");
     session.Disconnect();
-    Expect(WaitForState(session, State::Disconnected), "disconnects");
+    AwaitState(session, State::Disconnected, "disconnects");
   }
   std::filesystem::remove(installed);
   {
@@ -233,12 +231,12 @@ void TestAnOlderServerGetsTheNewBinaryBesideIt() {
     config.release = "999.0.0";
     RemoteHostSession session(config, log.Listener());
     session.Connect();
-    Expect(WaitForState(session, State::Ready), "ready: " + log.Error());
+    AwaitState(session, State::Ready, [&] { return "ready: " + log.Error(); });
     Expect(session.update_installed(), "the older server is reported as having an update waiting");
     Expect(std::filesystem::exists(installed), "with this release's binary installed beside it");
     Expect(session.connection()->client() != nullptr, "while the old server keeps serving");
     session.Disconnect();
-    Expect(WaitForState(session, State::Disconnected), "disconnects");
+    AwaitState(session, State::Disconnected, "disconnects");
   }
 }
 
@@ -256,13 +254,13 @@ void TestInstallPicksTheBinaryForTheHostsArchitecture() {
     };
     RemoteHostSession session(config, log.Listener());
     session.Connect();
-    Expect(WaitForState(session, State::Ready), "ready: " + log.Error());
+    AwaitState(session, State::Ready, [&] { return "ready: " + log.Error(); });
     std::lock_guard lock(mutex);
     Expect(!asked.empty() && asked.front() == platform::ThisMachineArchitecture(),
            "the binary was chosen for the host's own architecture (the fake host is this "
            "machine): " + (asked.empty() ? std::string("none") : asked.front()));
     session.Disconnect();
-    Expect(WaitForState(session, State::Disconnected), "disconnects");
+    AwaitState(session, State::Disconnected, "disconnects");
   }
   {
     FakeHost host;
@@ -271,8 +269,8 @@ void TestInstallPicksTheBinaryForTheHostsArchitecture() {
     config.server_binary = [](std::string_view) { return std::filesystem::path(); };
     RemoteHostSession session(config, log.Listener());
     session.Connect();
-    Expect(WaitUntil([&] { return !log.Error().empty(); }, std::chrono::seconds(20)),
-           "an unpackaged architecture fails");
+    Await([&] { return !log.Error().empty(); },
+          "an unpackaged architecture fails");
     Expect(log.Error().find("no microide-server for " + platform::ThisMachineArchitecture()) !=
                std::string::npos,
            "naming the architecture: " + log.Error());
@@ -288,13 +286,13 @@ void TestNeedsAuthWaitsForTheInteractiveMaster() {
   StateLog log;
   RemoteHostSession session(host.Config(true), log.Listener());
   session.Connect();
-  Expect(WaitForState(session, State::NeedsAuth), "the session asks for authentication");
+  AwaitState(session, State::NeedsAuth, "the session asks for authentication");
   const std::vector<std::string> interactive = session.InteractiveMasterArgv();
   Expect(std::find(interactive.begin(), interactive.end(), "BatchMode=yes") == interactive.end(),
          "the terminal's ssh is not in batch mode, so it can prompt");
   Expect(platform::LocalProcessLauncher().Run(interactive, {}).success(),
          "the user authenticates in the terminal");
-  Expect(WaitForState(session, State::Ready), "and the session reaches Ready: " + log.Error());
+  AwaitState(session, State::Ready, [&] { return "and the session reaches Ready: " + log.Error(); });
 }
 
 void Touch(const std::filesystem::path& path) { std::ofstream{path}; }
@@ -314,18 +312,18 @@ void TestAMasterWhoseLinkDiedIsReplaced() {
   Touch(control);
   Touch(control.string() + ".dead");
   session.Connect();
-  Expect(WaitForState(session, State::Ready),
-         "a stale master left by an earlier run is closed and a new one opened: " + log.Error());
+  AwaitState(session, State::Ready,
+         [&] { return "a stale master left by an earlier run is closed and a new one opened: " + log.Error(); });
   Expect(!std::filesystem::exists(control.string() + ".dead"), "the dead master is gone");
 
   Touch(control.string() + ".dead");
   const auto client = session.connection()->client();
   client->peer().Fail("the network behind the master went away");
-  Expect(WaitUntil([&] { return log.Saw(State::Reconnecting); }, std::chrono::seconds(10)),
-         "the session notices and reconnects");
+  Await([&] { return log.Saw(State::Reconnecting); },
+        "the session notices and reconnects");
   Expect(log.ReconnectReason() == "the network behind the master went away",
          "and says why the link was lost: " + log.ReconnectReason());
-  Expect(WaitForState(session, State::Ready), "through a new master: " + log.Error());
+  AwaitState(session, State::Ready, [&] { return "through a new master: " + log.Error(); });
   Expect(session.connection()->client() != client &&
              !std::filesystem::exists(control.string() + ".dead"),
          "the reconnect replaced the master instead of hanging on it");
@@ -336,16 +334,15 @@ void TestAMasterThatBreaksAfterItsProbeIsReplaced() {
   StateLog log;
   RemoteHostSession session(host.Config(), log.Listener());
   session.Connect();
-  Expect(WaitForState(session, State::Ready), "ready: " + log.Error());
+  AwaitState(session, State::Ready, [&] { return "ready: " + log.Error(); });
   session.Disconnect();
-  Expect(WaitForState(session, State::Disconnected), "disconnected on request");
+  AwaitState(session, State::Disconnected, "disconnected on request");
 
   const std::string breaks = session.control_path().string() + ".breaks";
   Touch(breaks);
   session.Connect();
-  Expect(WaitUntil([&] { return session.status().state == State::Ready || !log.Error().empty(); },
-                   std::chrono::seconds(20), std::chrono::milliseconds(5)),
-         "the reconnect ends");
+  Await([&] { return session.status().state == State::Ready || !log.Error().empty(); },
+        "the reconnect ends");
   Expect(!std::filesystem::exists(breaks), "the master broke under the reconnect");
   Expect(session.status().state == State::Ready,
          "a reconnect the user asked for opens a new master instead of giving up: " + log.Error());
@@ -356,9 +353,6 @@ int FakeMasterPid(const std::filesystem::path& control) {
       .value_or(0);
 }
 
-bool ProcessGone(int pid) {
-  return WaitUntil([&] { return ::kill(pid, 0) != 0; }, std::chrono::seconds(5), std::chrono::milliseconds(10));
-}
 
 RemoteHostSession::Config QuickMasterProbes(RemoteHostSession::Config config) {
   config.master_check_timeout = std::chrono::milliseconds(300);
@@ -371,7 +365,7 @@ void TestAFrozenMasterTheSessionUsedIsEndedAndReplaced() {
   StateLog log;
   RemoteHostSession session(QuickMasterProbes(host.Config()), log.Listener());
   session.Connect();
-  Expect(WaitForState(session, State::Ready), "ready: " + log.Error());
+  AwaitState(session, State::Ready, [&] { return "ready: " + log.Error(); });
   const std::filesystem::path control = session.control_path();
   const int frozen = FakeMasterPid(control);
   Expect(frozen > 0 && util::ReadTextFile(control.string() + ".pid") == std::to_string(frozen),
@@ -380,11 +374,11 @@ void TestAFrozenMasterTheSessionUsedIsEndedAndReplaced() {
   Touch(control.string() + ".hung");
   const auto client = session.connection()->client();
   client->peer().Fail("the master froze");
-  Expect(WaitUntil([&] { return log.Saw(State::Reconnecting); }, std::chrono::seconds(10)),
-         "the session notices and reconnects");
-  Expect(WaitForState(session, State::Ready), "through a new master: " + log.Error());
+  Await([&] { return log.Saw(State::Reconnecting); },
+        "the session notices and reconnects");
+  AwaitState(session, State::Ready, [&] { return "through a new master: " + log.Error(); });
   Expect(session.connection()->client() != client, "over a new connection");
-  Expect(ProcessGone(frozen), "the frozen master is ended");
+  Await([&] { return ::kill(frozen, 0) != 0; }, "the frozen master is ended");
   Expect(FakeMasterPid(control) != frozen, "a new master holds the socket");
   Expect(!std::filesystem::exists(control.string() + ".strays"),
          "and no connection was opened beside the frozen one");
@@ -395,21 +389,20 @@ void TestAFrozenMasterTheSessionDidNotRecordIsLeftAlone() {
   StateLog log;
   RemoteHostSession session(QuickMasterProbes(host.Config()), log.Listener());
   session.Connect();
-  Expect(WaitForState(session, State::Ready), "ready: " + log.Error());
+  AwaitState(session, State::Ready, [&] { return "ready: " + log.Error(); });
   const std::filesystem::path control = session.control_path();
   const int frozen = FakeMasterPid(control);
   std::filesystem::remove(control.string() + ".pid");
 
   Touch(control.string() + ".hung");
   session.connection()->client()->peer().Fail("the master froze");
-  Expect(WaitUntil([&] { return log.Error().find("microide did not start it") != std::string::npos; },
-                   std::chrono::seconds(10)),
-         [&] { return "the session says which ssh process holds the socket: " + log.Error(); });
+  Await([&] { return log.Error().find("microide did not start it") != std::string::npos; },
+        [&] { return "the session says which ssh process holds the socket: " + log.Error(); });
   Expect(::kill(frozen, 0) == 0, "and does not end a process it has no record of");
   Expect(!std::filesystem::exists(control.string() + ".strays"),
          "nor opens a connection beside it");
   ::kill(frozen, SIGKILL);
-  Expect(ProcessGone(frozen), "the test ends the fake master it froze");
+  Await([&] { return ::kill(frozen, 0) != 0; }, "the test ends the fake master it froze");
 }
 
 void TestLinkDeathReconnectsAndTerminalsResume() {
@@ -417,23 +410,22 @@ void TestLinkDeathReconnectsAndTerminalsResume() {
   StateLog log;
   RemoteHostSession session(host.Config(), log.Listener());
   session.Connect();
-  Expect(WaitForState(session, State::Ready), "ready: " + log.Error());
+  AwaitState(session, State::Ready, [&] { return "ready: " + log.Error(); });
   const remote::RemoteProcessLauncher launcher(session.connection(), remote::RemotePathMap({}, {}),
                                                {.description = "fake-host"});
   terminal::TerminalSession terminal;
   Expect(terminal.Start(launcher, {}, {}, "sh"), "a host terminal opens");
   terminal.SendBytes("echo before-$((2*3)); sleep 1; echo during-$((3*3))\n");
-  Expect(WaitForText(terminal, "before-6"), "output before the link dies");
+  AwaitText(terminal, "before-6", "output before the link dies");
   const auto client = session.connection()->client();
   client->peer().Fail("simulated link death");
-  Expect(WaitUntil([&] { return log.Saw(State::Reconnecting); }, std::chrono::seconds(10)),
-         "the session notices and reconnects");
-  Expect(WaitForState(session, State::Ready), "ready again: " + log.Error());
+  Await([&] { return log.Saw(State::Reconnecting); },
+        "the session notices and reconnects");
+  AwaitState(session, State::Ready, [&] { return "ready again: " + log.Error(); });
   Expect(session.connection()->client() != client, "over a new connection");
-  Expect(WaitForText(terminal, "during-9"), "the terminal resumed, with what it printed meanwhile:\n" +
-                                                ScreenText(terminal));
+  AwaitText(terminal, "during-9", "the terminal resumed, with what it printed meanwhile");
   terminal.SendBytes("echo after-$((4*4))\n");
-  Expect(WaitForText(terminal, "after-16"), "and it takes input again");
+  AwaitText(terminal, "after-16", "and it takes input again");
   const std::string text = ScreenText(terminal);
   Expect(text.find("before-6") == text.rfind("before-6"), "nothing repeated:\n" + text);
   terminal.Stop();
@@ -456,14 +448,12 @@ void TestAReconnectRequestDoesNotHideALinkThatDied() {
   });
   live = &session;
   session.Connect();
-  Expect(WaitUntil([&] { return first_link_failed.load(); }, std::chrono::seconds(20)), "ready once");
-  Expect(WaitUntil(
-             [&] {
-               const auto client = session.connection()->client();
-               return session.status().state == State::Ready && client != nullptr && client->connected();
-             },
-             std::chrono::seconds(8), std::chrono::milliseconds(5)),
-         "a reconnect asked for as the link dies still leaves the session on a live connection");
+  Await([&] { return first_link_failed.load(); },
+        "ready once");
+  Await([&] {
+    const auto client = session.connection()->client();
+    return session.status().state == State::Ready && client != nullptr && client->connected();
+  }, "a reconnect asked for as the link dies still leaves the session on a live connection");
   Expect(session.connection()->client() != first_client, "over a new connection");
 }
 
@@ -472,7 +462,7 @@ void TestPortForwardsRideTheMasterAndSurviveANewOne() {
   StateLog log;
   RemoteHostSession session(host.Config(), log.Listener());
   session.Connect();
-  Expect(WaitForState(session, State::Ready), "ready: " + log.Error());
+  AwaitState(session, State::Ready, [&] { return "ready: " + log.Error(); });
   std::string error;
   const auto forward = session.ForwardPort(39217, &error);
   Expect(forward.has_value() && forward->host_port == 39217 && forward->local_port != 0,
@@ -487,16 +477,16 @@ void TestPortForwardsRideTheMasterAndSurviveANewOne() {
 
   std::filesystem::remove(session.control_path());
   session.connection()->client()->peer().Fail("simulated link death");
-  Expect(WaitUntil([&] { return log.Saw(State::Reconnecting); }, std::chrono::seconds(10)),
-         "the session reconnects");
-  Expect(WaitForState(session, State::Ready), "ready again: " + log.Error());
+  Await([&] { return log.Saw(State::Reconnecting); },
+        "the session reconnects");
+  AwaitState(session, State::Ready, [&] { return "ready again: " + log.Error(); });
   Expect(ReadFile(held) == spec + "\n", "the new master forwards it too: '" + ReadFile(held) + "'");
 
   session.Disconnect();
-  Expect(WaitForState(session, State::Disconnected), "disconnected");
+  AwaitState(session, State::Disconnected, "disconnected");
   Expect(ReadFile(held).empty(), "no listener while disconnected: '" + ReadFile(held) + "'");
   session.Connect();
-  Expect(WaitForState(session, State::Ready), "ready once more: " + log.Error());
+  AwaitState(session, State::Ready, [&] { return "ready once more: " + log.Error(); });
   Expect(ReadFile(held) == spec + "\n", "and forwarded again: '" + ReadFile(held) + "'");
 
   Expect(session.CancelForward(39217, &error), "cancel: " + error);
@@ -513,9 +503,9 @@ void TestPortForwardsAreTheHosts() {
   RemoteHostSession a(config, log_a.Listener());
   RemoteHostSession b(config, log_b.Listener());
   a.Connect();
-  Expect(WaitForState(a, State::Ready), "a is ready: " + log_a.Error());
+  AwaitState(a, State::Ready, [&] { return "a is ready: " + log_a.Error(); });
   b.Connect();
-  Expect(WaitForState(b, State::Ready), "b is ready: " + log_b.Error());
+  AwaitState(b, State::Ready, [&] { return "b is ready: " + log_b.Error(); });
   std::string error;
   const auto forward = a.ForwardPort(39219, &error);
   Expect(forward.has_value(), "a forwards the port: " + error);
@@ -526,10 +516,10 @@ void TestPortForwardsAreTheHosts() {
                                ? "127.0.0.1:" + std::to_string(forward->local_port) + ":localhost:39219\n"
                                : std::string();
   a.Disconnect();
-  Expect(WaitForState(a, State::Disconnected), "a disconnects");
+  AwaitState(a, State::Disconnected, "a disconnects");
   Expect(ReadFile(held) == spec, "b still holds the host, so the port stays up: '" + ReadFile(held) + "'");
   b.Disconnect();
-  Expect(WaitForState(b, State::Disconnected), "b disconnects");
+  AwaitState(b, State::Disconnected, "b disconnects");
   Expect(ReadFile(held).empty(), "the last one closes it: '" + ReadFile(held) + "'");
   Expect(a.forwards().size() == 1, "and the list is kept for the next connection");
 }
@@ -566,7 +556,7 @@ void TestHostProcessSurvivesAReconnectAndEndsOnDisconnect() {
   StateLog log;
   RemoteHostSession session(host.Config(), log.Listener());
   session.Connect();
-  Expect(WaitForState(session, State::Ready), "ready: " + log.Error());
+  AwaitState(session, State::Ready, [&] { return "ready: " + log.Error(); });
   const remote::RemoteProcessLauncher launcher(session.connection(), remote::RemotePathMap({}, {}),
                                                {.description = "fake-host"});
   platform::AsyncSubprocess process;
@@ -583,15 +573,15 @@ void TestHostProcessSurvivesAReconnectAndEndsOnDisconnect() {
   };
   Expect(process.Write("one\n") && read_line("one"), "it echoes before the drop");
   session.connection()->client()->peer().Fail("simulated link death");
-  Expect(WaitUntil([&] { return log.Saw(State::Reconnecting); }, std::chrono::seconds(10)),
-         "the link is down");
+  Await([&] { return log.Saw(State::Reconnecting); },
+        "the link is down");
   Expect(process.Write("two\n"), "the consumer can still write during the outage");
-  Expect(WaitForState(session, State::Ready), "ready again: " + log.Error());
+  AwaitState(session, State::Ready, [&] { return "ready again: " + log.Error(); });
   Expect(read_line("two"), "what was written during the outage reached the same process");
   Expect(process.IsRunning(), "the host process survived the reconnect");
   session.Disconnect();
-  Expect(WaitUntil([&] { return !process.IsRunning(); }, std::chrono::seconds(10)),
-         "a Disconnect ends it");
+  Await([&] { return !process.IsRunning(); },
+        "a Disconnect ends it");
 }
 
 constexpr remote::ClientTeardownLimits kWaitsForTheHost{
@@ -614,7 +604,7 @@ struct SessionWithAQueuedClose {
     config.heartbeat.interval_ms = std::chrono::milliseconds(kWaitsForTheHost.flush.total).count();
     session = std::make_unique<RemoteHostSession>(std::move(config), log.Listener());
     session->Connect();
-    Expect(WaitForState(*session, State::Ready), "ready: " + log.Error());
+    AwaitState(*session, State::Ready, [&] { return "ready: " + log.Error(); });
     const auto client = session->connection()->client();
     TerminalSessionTestAccess::Reset(terminal, 24, 80);
     const auto channel = remote::RemoteTerminalChannel::Open(
@@ -622,7 +612,8 @@ struct SessionWithAQueuedClose {
         [](const std::filesystem::path& path) { return path; });
     Expect(channel != nullptr, "a host terminal opens");
     TerminalSessionTestAccess::EnterHostMode(terminal, channel);
-    Expect(WaitUntil([&] { return channel->handle() != 0; }, std::chrono::seconds(20)), "it is answered");
+    Await([&] { return channel->handle() != 0; },
+          "it is answered");
     handle = channel->handle();
 
     host.HoldRequests();
@@ -640,17 +631,14 @@ struct SessionWithAQueuedClose {
   }
 
   enum class Close { Arrived, Lost };
-  Close WaitForTheHostToSeeTheClientGo() const {
+  Close CloseOnceTheHostSeesTheClientGo() const {
     Close result = Close::Lost;
-    const bool seen = WaitUntil(
-        [&] {
-          const auto rows = HostTerminals(host);
-          const remote::ServerTerminal* row = Listed(rows, handle);
-          result = row == nullptr ? Close::Arrived : Close::Lost;
-          return row == nullptr || row->clients == 0;
-        },
-        kWaitsForTheHost.flush.total, std::chrono::milliseconds(20));
-    Expect(seen, "the host sees the client go");
+    Await([&] {
+      const auto rows = HostTerminals(host);
+      const remote::ServerTerminal* row = Listed(rows, handle);
+      result = row == nullptr ? Close::Arrived : Close::Lost;
+      return row == nullptr || row->clients == 0;
+    }, "the host sees the client go");
     return result;
   }
 };
@@ -662,10 +650,11 @@ void TestASessionThatEndsSendsWhatWasQueuedFirst() {
     ending = true;
     queued.session.reset();
   });
-  Expect(WaitUntil([&] { return ending.load(); }), "the session ends, as at a quit");
+  Await([&] { return ending.load(); },
+        "the session ends, as at a quit");
   queued.host.ReleaseRequests();
   quit.join();
-  Expect(queued.WaitForTheHostToSeeTheClientGo() == SessionWithAQueuedClose::Close::Arrived,
+  Expect(queued.CloseOnceTheHostSeesTheClientGo() == SessionWithAQueuedClose::Close::Arrived,
          "the terminal closed before the session ended is closed on the host");
 }
 
@@ -673,7 +662,7 @@ void TestASessionThatEndsAtAQuitGivesUpWhenTheQuitDoes() {
   SessionWithAQueuedClose queued(kWaitsForTheHostButNotForItsCommand);
   queued.session->EndBy(std::chrono::steady_clock::now());
   queued.session.reset();
-  Expect(queued.WaitForTheHostToSeeTheClientGo() == SessionWithAQueuedClose::Close::Lost,
+  Expect(queued.CloseOnceTheHostSeesTheClientGo() == SessionWithAQueuedClose::Close::Lost,
          "a link that carried nothing until the quit's deadline leaves the terminal on the host, with no client");
 }
 
@@ -685,8 +674,8 @@ void TestABrokenServerCommandFailsFastWithAReason() {
   RemoteHostSession session(config, log.Listener());
   const auto started = std::chrono::steady_clock::now();
   session.Connect();
-  Expect(WaitUntil([&] { return !log.Error().empty(); }, std::chrono::seconds(20)),
-         "the attempt reports an error");
+  Await([&] { return !log.Error().empty(); },
+        "the attempt reports an error");
   Expect(std::chrono::steady_clock::now() - started < std::chrono::seconds(5),
          "promptly: the server's exit is the answer, not a timeout");
   Expect(session.status().state == State::Disconnected, "and ends Disconnected");
@@ -706,7 +695,7 @@ void TestSocketDirAndBackfillBoundReachTheServer() {
   {
     RemoteHostSession session(config, log.Listener());
     session.Connect();
-    Expect(WaitForState(session, State::Ready), "ready: " + log.Error());
+    AwaitState(session, State::Ready, [&] { return "ready: " + log.Error(); });
     Expect(std::filesystem::exists(remote::ServerSocketPath(socket_dir)),
            "the server bound its socket in the configured directory");
     const auto client = session.connection()->client();
@@ -724,8 +713,8 @@ void TestSocketDirAndBackfillBoundReachTheServer() {
   config.server_socket_dir = "/tmp/x; rm -rf ~";
   RemoteHostSession refused(config, bad_log.Listener());
   refused.Connect();
-  Expect(WaitUntil([&] { return !bad_log.Error().empty(); }, std::chrono::seconds(10)),
-         "an unsafe socket directory is refused");
+  Await([&] { return !bad_log.Error().empty(); },
+        "an unsafe socket directory is refused");
   Expect(bad_log.Error().find("remote.server_socket_dir") != std::string::npos,
          "naming the setting: " + bad_log.Error());
 }
