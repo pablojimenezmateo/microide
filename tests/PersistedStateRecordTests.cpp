@@ -415,7 +415,7 @@ PersistedProjectSessionState BuildProjectSessionFixture() {
   editor_tab.horizontal_scroll = 2;
   editor_tab.dirty_snapshot = true;
   editor_tab.line_ending = microide::util::LineEnding::CRLF;
-  editor_tab.buffer = microide::editor::DocumentSnapshot::FromLines({"line1", "line2"});
+  editor_tab.buffer = microide::editor::DocumentSnapshot::FromText("line1\nline2", 2);
 
   PersistedEditorTabState compare_tab;
   compare_tab.kind = "compare";
@@ -906,6 +906,14 @@ void TestPersistedStateProjectSessionRoundTripsRandomContent() {
     }
     return lines;
   };
+  const auto random_buffer = [&](std::size_t max_lines) {
+    const std::vector<std::string> lines = random_lines(max_lines);
+    std::string text;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+      text.append(i == 0 ? "" : "\n").append(lines[i]);
+    }
+    return microide::editor::DocumentSnapshot::FromText(std::move(text), lines.size());
+  };
   const auto same_tab = [](const PersistedEditorTabState& a, const PersistedEditorTabState& b) {
     return a.kind == b.kind && a.path == b.path && a.cursor_line == b.cursor_line &&
            a.cursor_column == b.cursor_column && a.scroll_line == b.scroll_line &&
@@ -983,7 +991,7 @@ void TestPersistedStateProjectSessionRoundTripsRandomContent() {
             tab.line_ending = next(2) == 0 ? microide::util::LineEnding::LF
                                            : microide::util::LineEnding::CRLF;
             if (tab.dirty_snapshot) {
-              tab.buffer = microide::editor::DocumentSnapshot::FromLines(random_lines(6));
+              tab.buffer = random_buffer(6);
               if (next(3) != 0) {
                 tab.disk_baseline = microide::workspace::PersistedEditorTabState::DiskBaseline{
                     .exists = next(2) == 0, .mtime_ticks = random_size(), .size = random_size()};
@@ -1026,7 +1034,7 @@ void TestPersistedStateProjectSessionRoundTripsRandomContent() {
             if (next(2) == 0) {
               tab.dirty_snapshot = true;
               tab.path = tab.merge_output_path;
-              tab.buffer = microide::editor::DocumentSnapshot::FromLines(random_lines(6));
+              tab.buffer = random_buffer(6);
               for (std::size_t span = next(4); span > 0; --span) {
                 tab.merge_conflict_spans.push_back(microide::workspace::PersistedMergeConflictSpan{
                     .hunk_index = random_size(),

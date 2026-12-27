@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 
@@ -27,7 +28,8 @@ class PersistenceService {
                          const PersistedProjectConfigState& state) const;
 
   bool LoadProjectSession(const std::filesystem::path& target_path,
-                          PersistedProjectSessionState* state) const;
+                          PersistedProjectSessionState* state,
+                          const std::filesystem::path& project_root) const;
   bool SaveProjectSession(const std::filesystem::path& target_path, PersistedProjectSessionState state) const;
 
   bool LoadWorkspaceSession(const std::filesystem::path& target_path,
@@ -72,6 +74,7 @@ class PersistenceService {
   template <typename Loaded, typename PersistedState>
   bool Adopt(const std::filesystem::path& path, Loaded loaded, PersistedState* state) const;
   bool QueueWrite(const std::filesystem::path& path, std::vector<std::byte> body, std::uint32_t capability_flags) const;
+  bool ToldOfEditsLeftOut(std::string_view name) const;
 
   mutable std::unordered_set<std::string> unread_records_;
   mutable std::vector<RecordLoadNews> untold_load_news_;

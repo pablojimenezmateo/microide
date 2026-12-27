@@ -88,7 +88,8 @@ class PersistenceCoordinator {
   std::filesystem::path WorkspaceSessionStatePath() const;
   std::filesystem::path SessionOfNoProjectPath() const;
   static bool HoldsUnsavedWork(const PersistedProjectSessionState& session);
-  bool StoredSessionMayHoldUnsavedWork(const std::filesystem::path& session_path) const;
+  bool StoredSessionMayHoldUnsavedWork(const std::filesystem::path& session_path,
+                                       const std::filesystem::path& project_root) const;
   std::filesystem::path DebugStatePath() const;
   void SaveDebugState();
   void RestoreDebugState();

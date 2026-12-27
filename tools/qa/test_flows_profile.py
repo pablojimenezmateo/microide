@@ -26,8 +26,8 @@ class _App:
         return ""
 
 
-def _args(out: Path, steps: int, budget: float | None = None) -> argparse.Namespace:
-    return argparse.Namespace(profile=run.FLOWS_PROFILE, seeds="", seed=5, steps=steps, out=out,
+def _args(out: Path, steps: int, budget: float | None = None, profile: str = run.FLOWS_PROFILE) -> argparse.Namespace:
+    return argparse.Namespace(profile=profile, seeds="", seed=5, steps=steps, out=out,
                               binary=Path("/nonexistent/microide"), time_budget=budget)
 
 
@@ -59,11 +59,14 @@ class BookTest(unittest.TestCase):
 
 
 class FlowsRunTest(unittest.TestCase):
-    def run_flows(self, tmp: str, steps: int, failing: set[str], budget: float | None = None):
+    def run_flows(self, tmp: str, steps: int, failing: set[str], budget: float | None = None,
+                  profile: str = run.FLOWS_PROFILE):
         played: list[str] = []
+        self.profiles: set[str] = set()
 
-        def play(name, binary, shots, fixtures, signatures, step):
+        def play(name, binary, shots, fixtures, signatures, step, profile):
             played.append(name)
+            self.profiles.add(profile)
             found = [q.Finding("expect", f"{name}: it did not")] if name in failing else []
             app = _App(found)
             fnd.book(app, 0, signatures, step=step, state=name)
@@ -72,7 +75,7 @@ class FlowsRunTest(unittest.TestCase):
         with mock.patch.object(run, "play_scenario", play), \
                 mock.patch.object(run.q, "finish_recordings", lambda *a, **k: []), \
                 mock.patch("builtins.print"):
-            status = run.cmd_flows(_args(out, steps, budget))
+            status = run.cmd_flows(_args(out, steps, budget, profile))
         return status, played, json.loads((out / "seed-5" / "findings.json").read_text())
 
     def test_a_seed_plays_its_scenarios_and_leaves_a_monkey_summary(self) -> None:
@@ -102,6 +105,14 @@ class FlowsRunTest(unittest.TestCase):
         self.assertEqual(sorted(everything), sorted(n for n in s.SCENARIOS if n not in s.UNSUPPORTED.get(q.BACKEND, {})))
         self.assertNotEqual(run.flow_names(3, 20), run.flow_names(4, 20))
 
+    def test_the_cli_profile_plays_the_command_line_scenarios_whatever_the_steps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            status, played, summary = self.run_flows(tmp, 1, set(), profile=run.CLI_PROFILE)
+        self.assertEqual((status, played), (0, list(run.CLI_SCENARIOS)))
+        self.assertIn("cli-modes", played)
+        self.assertEqual((summary["profile"], summary["header"]["profile"], self.profiles),
+                         (run.CLI_PROFILE, run.CLI_PROFILE, {run.CLI_PROFILE}))
+
 
 class ScenarioReplayTest(unittest.TestCase):
     def test_a_record_of_a_scenario_is_replayed_by_playing_it(self) -> None:
@@ -120,10 +131,11 @@ class ScenarioReplayTest(unittest.TestCase):
         self.assertTrue(app.replay_completed)
         self.assertEqual(app.divergence.summary()["verdict"], "unknown")
 
-    def test_the_monkey_mode_hands_the_flows_profile_to_the_flows_runner(self) -> None:
-        with mock.patch.object(run, "cmd_flows", return_value=7) as flows:
-            self.assertEqual(run.cmd_monkey(argparse.Namespace(profile=run.FLOWS_PROFILE)), 7)
-        flows.assert_called_once()
+    def test_the_monkey_mode_hands_the_scenario_profiles_to_the_flows_runner(self) -> None:
+        for profile in (run.FLOWS_PROFILE, run.CLI_PROFILE):
+            with mock.patch.object(run, "cmd_flows", return_value=7) as flows:
+                self.assertEqual(run.cmd_monkey(argparse.Namespace(profile=profile)), 7)
+            flows.assert_called_once()
 
 
 if __name__ == "__main__":

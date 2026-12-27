@@ -10,6 +10,7 @@
 #include "platform/HostPlatform.h"
 #include "platform/UnixSocket.h"
 #include "project/remote/MirrorLock.h"
+#include "project/remote/NotesHubOverStream.h"
 #include "project/remote/NotesSyncLink.h"
 #include "project/remote/RemoteManifest.h"
 #include "project/remote/RemoteServerClient.h"

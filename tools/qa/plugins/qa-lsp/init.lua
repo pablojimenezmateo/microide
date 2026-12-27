@@ -65,6 +65,10 @@ def occurrences(text, word, new_text):
                           "newText": new_text})
     return edits
 
+def call_item(uri, name, line):
+    span = {"start": {"line": line, "character": 0}, "end": {"line": line, "character": max(1, len(name))}}
+    return {"name": name, "kind": 12, "detail": "qa", "uri": uri, "range": span, "selectionRange": span}
+
 while True:
     message = read()
     if message is None:
@@ -74,7 +78,7 @@ while True:
     if method == "initialize":
         send({"jsonrpc": "2.0", "id": message["id"], "result": {"capabilities": {
             "textDocumentSync": 1, "renameProvider": True, "codeActionProvider": True,
-            "codeLensProvider": {"resolveProvider": False},
+            "codeLensProvider": {"resolveProvider": False}, "callHierarchyProvider": True,
             "executeCommandProvider": {"commands": ["qa.lens"]}}}})
     elif method == "textDocument/didOpen":
         docs[params["textDocument"]["uri"]] = params["textDocument"]["text"]
@@ -112,6 +116,20 @@ while True:
         send({"jsonrpc": "2.0", "id": message["id"], "result": [{
             "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}},
             "command": {"title": "QA lens", "command": "qa.lens", "arguments": [uri]}}]})
+    elif method == "textDocument/prepareCallHierarchy":
+        uri = params["textDocument"]["uri"]
+        position = params["position"]
+        word = word_at(text_of(uri), position["line"], position["character"])
+        send({"jsonrpc": "2.0", "id": message["id"], "result": [call_item(uri, word, position["line"])] if word else None})
+    elif method in ("callHierarchy/incomingCalls", "callHierarchy/outgoingCalls"):
+        item = params["item"]
+        uri, word = item["uri"], item["name"]
+        rows = [number for number, row in enumerate(text_of(uri).split("\n")) if re.search(r"\b%s\b" % re.escape(word), row)]
+        side = "from" if method.endswith("incomingCalls") else "to"
+        send({"jsonrpc": "2.0", "id": message["id"], "result": [
+            {side: call_item(uri, "%s_%s_%d" % (word, side, number), number),
+             "fromRanges": [{"start": {"line": number, "character": 0}, "end": {"line": number, "character": 3}}]}
+            for number in rows]})
     elif method == "workspace/executeCommand":
         uri = (params.get("arguments") or [""])[0]
         next_id[0] += 1

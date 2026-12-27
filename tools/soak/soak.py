@@ -543,6 +543,11 @@ JobType("window-manager", 2, "default", "layout", env=(("MQA_WM", "openbox"),)),
     # debug session's steps, a note's reminder -- sequences no random walk
     # composes, here under every build the coverage job draws this profile for.
     JobType("flows", 4, "default", "flows", steps=20, timeout=3600, matrix=False),
+    # The binary's command-line modes (run.py CLI_PROFILE): the reference, the
+    # manual page, the record dump and each refused command line, judged by exit
+    # code and the shape of the text. Minutes long, and the only job that starts
+    # the binary for anything but a window.
+    JobType("cli", 1, "default", "cli", steps=1, timeout=900, matrix=False),
     JobType("commands", 4, "default", "commands", steps=600, project="repo", matrix=False),
     JobType("editor", 3, "default", "editor", steps=600, project="repo", matrix=False),
     JobType("release", 6, "release"),

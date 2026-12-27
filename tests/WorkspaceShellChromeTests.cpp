@@ -955,7 +955,7 @@ void TestWorkspaceShellEditorTypingReturnsPartialEditorInvalidation() {
   const auto result = shell.HandleEvent(event);
   const auto damage = FrameDamage(shell, canvas, 1280, 720, result.redraw);
   const SDL_FRect active_pane = WorkspaceShellTestAccess::ActiveEditorPaneRect(shell);
-  const auto edited_line_rect = WorkspaceShellTestAccess::ActiveEditorLineRangeRect(shell, 0, 1);
+  const auto edited_line_rect = WorkspaceShellTestAccess::ActiveEditorLineRect(shell, 0);
 
   Expect(result.handled, "editor typing should be handled");
   Expect(!damage.full && !damage.rects.empty(),
@@ -994,31 +994,6 @@ void TestWorkspaceShellActionWithNoTreeMenuOpenLeavesTheChromeAlone() {
          "an action with no tree context menu open should not repaint the menu bar");
 }
 
-void TestWorkspaceShellWrappedEditorLineRangeRectCoversContinuationRows() {
-  TemporaryDirectory temp_dir;
-  const std::filesystem::path root = temp_dir.path() / "project";
-  const std::filesystem::path source = root / "wrap.cpp";
-  WriteFile(source, "abcdefghij klmnopqrst uvwxyz 0123456789 ABCDEFGHIJ\nshort\n");
-
-  WorkspaceShell shell;
-  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
-  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
-  WorkspaceShellTestAccess::OpenFile(shell, source);
-  auto& viewport = WorkspaceShellTestAccess::ActiveEditor(shell);
-  viewport.SetSoftWrap(true);
-  viewport.SetViewportSize(40, 8);
-  (void)shell.ConsumePendingRenderInvalidation();
-
-  const auto line_rect = WorkspaceShellTestAccess::ActiveEditorLineRangeRect(shell, 0, 1);
-  const auto single_row_rect = WorkspaceShellTestAccess::ActiveEditorLineRangeRect(shell, 1, 2);
-  Expect(line_rect.has_value(),
-         "wrapped editor line-range rect fixture should return a redraw rect");
-  Expect(single_row_rect.has_value(),
-         "wrapped editor line-range rect fixture should expose a single-row rect for comparison");
-  Expect(line_rect->h > single_row_rect->h,
-         "a wrapped logical line should invalidate every continuation row, not only the opener row");
-}
-
 void TestWorkspaceShellWrappedTypingReturnsFocusedPaneInvalidation() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -1051,7 +1026,7 @@ void TestWorkspaceShellWrappedTypingReturnsFocusedPaneInvalidation() {
          "wrapped typing should stay on the partial redraw path");
   Expect(AnyRectIntersects(damage.rects, active_pane),
          "wrapped typing redraws should include the active editor pane");
-  const auto edited_row = WorkspaceShellTestAccess::ActiveEditorLineRangeRect(shell, 0, 1);
+  const auto edited_row = WorkspaceShellTestAccess::ActiveEditorLineRect(shell, 0);
   Expect(edited_row.has_value() && AnyRectIntersects(damage.rects, *edited_row),
          "wrapped typing should repaint the edited line's rows");
 }
@@ -1521,35 +1496,6 @@ void TestWorkspaceShellSettingsAndAboutDimTheEditorBehindThem() {
 
   sample_editor_area(false);
   sample_editor_area(true);
-}
-
-void TestWorkspaceShellEditorLineRangeDirtyRectCoversItsLines() {
-  TemporaryDirectory temp_dir;
-  const std::filesystem::path root = temp_dir.path() / "project";
-  const std::filesystem::path source = root / "src" / "main.cpp";
-  WriteFile(source, "one\ntwo\nthree\nfour\nfive\nsix\n");
-
-  WorkspaceShell shell;
-  WorkspaceShellTestAccess::SetProjectRoot(shell, root);
-  WorkspaceShellTestAccess::SetWindowSize(shell, 1280, 720);
-  WorkspaceShellTestAccess::OpenFile(shell, source);
-
-  const auto metrics = WorkspaceShellTestAccess::ActiveEditorRenderMetrics(shell);
-  Expect(metrics.line_height > 0.0f, "the fixture should resolve editor render metrics");
-
-  for (const std::size_t span : {std::size_t{1}, std::size_t{3}}) {
-    const std::size_t start_line = 1;
-    const auto rect =
-        WorkspaceShellTestAccess::ActiveEditorLineRangeRect(shell, start_line, start_line + span);
-    Expect(rect.has_value(), "a visible line range should resolve a dirty rect");
-    const float content_top =
-        metrics.first_line_y + static_cast<float>(start_line) * metrics.line_height;
-    const float content_bottom = content_top + static_cast<float>(span) * metrics.line_height;
-    Expect(rect->y <= content_top,
-           "a line-range dirty rect should start at or above its first row");
-    Expect(rect->y + rect->h >= content_bottom,
-           "a line-range dirty rect should extend past the bottom of its last row");
-  }
 }
 
 void TestWorkspaceShellFindWidgetHoverRepaintsTheCard() {
@@ -6561,8 +6507,6 @@ void RegisterWorkspaceShellChromeTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellSearchSidebarHeaderHoverReturnsButtonOnlyInvalidation);
   AddTest(tests, "WorkspaceShell/GitSidebarHeaderHoverReturnsButtonOnlyInvalidation",
           TestWorkspaceShellGitSidebarHeaderHoverReturnsButtonOnlyInvalidation);
-  AddTest(tests, "WorkspaceShell/EditorLineRangeDirtyRectCoversItsLines",
-          TestWorkspaceShellEditorLineRangeDirtyRectCoversItsLines);
   AddTest(tests, "WorkspaceShell/FindWidgetHoverRepaintsTheCard",
           TestWorkspaceShellFindWidgetHoverRepaintsTheCard);
   AddTest(tests, "WorkspaceShell/StatusBarSegmentsExplainThemselvesOnHover",
@@ -6587,8 +6531,6 @@ void RegisterWorkspaceShellChromeTests(std::vector<TestCase>& tests) {
           TestWorkspaceShellEditorTypingReturnsPartialEditorInvalidation);
   AddTest(tests, "WorkspaceShell/ActionWithNoTreeMenuOpenLeavesTheChromeAlone",
           TestWorkspaceShellActionWithNoTreeMenuOpenLeavesTheChromeAlone);
-  AddTest(tests, "WorkspaceShell/WrappedEditorLineRangeRectCoversContinuationRows",
-          TestWorkspaceShellWrappedEditorLineRangeRectCoversContinuationRows);
   AddTest(tests, "WorkspaceShell/CommandTextInputReturnsPartialCommandInvalidation",
           TestWorkspaceShellCommandTextInputReturnsPartialCommandInvalidation);
   AddTest(tests, "WorkspaceShell/CommandPasteShortcutUsesSharedTextInputPath",

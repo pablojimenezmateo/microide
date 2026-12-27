@@ -12,7 +12,7 @@
 #include "mobile/HostsStore.h"
 #include "mobile/MobileBridge.h"
 #include "mobile/PhoneNotes.h"
-#include "project/remote/NotesHubConnection.h"
+#include "project/remote/NotesHubOverStream.h"
 #include "util/JsonValue.h"
 #include "util/WakePipe.h"
 

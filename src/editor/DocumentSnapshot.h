@@ -14,7 +14,6 @@ class DocumentSnapshot {
   DocumentSnapshot() = default;
 
   static DocumentSnapshot FromText(std::string text, std::size_t line_count);
-  static DocumentSnapshot FromLines(const std::vector<std::string>& lines);
 
   static DocumentSnapshot FromSpans(std::vector<std::string_view> spans,
                                     std::vector<std::shared_ptr<const void>> owners,

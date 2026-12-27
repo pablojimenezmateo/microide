@@ -1076,11 +1076,8 @@
     if (damage_generation_ == since) request_redraw();
   }
   void QueueEditorHoverRefresh();
-  std::optional<SDL_FRect> CurrentEditorLineRangeRect(std::size_t start_line,
-                                                      std::size_t end_line) const;
   std::optional<SDL_FRect> CurrentCompareRowRangeRect(std::size_t start_row,
                                                       std::size_t end_row) const;
-  std::optional<SDL_FRect> CurrentMergeConflictRect(std::size_t conflict_index) const;
   std::optional<Uint32> NextCaretBlinkDelayMs() const;
   Uint64 AutosaveDelayMs() const;
   void MaybeArmAutosaveTimer();

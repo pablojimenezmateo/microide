@@ -359,7 +359,7 @@ bool PersistenceCoordinator::SaveTerminalLayout(const std::filesystem::path& roo
   const std::filesystem::path session_path = ProjectStateDirectory(root) / "session";
   PersistedProjectSessionState persisted_session;
   if (operations_.persistence_service->KeepsUnreadRecord(session_path) ||
-      !operations_.persistence_service->LoadProjectSession(session_path, &persisted_session)) {
+      !operations_.persistence_service->LoadProjectSession(session_path, &persisted_session, root)) {
     return false;
   }
   persisted_session.terminal_layout = std::move(layout);

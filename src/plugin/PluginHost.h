@@ -616,17 +616,6 @@ class PluginHost {
                                                     std::size_t end_line,
                                                     std::size_t end_column,
                                                     std::string* error_message = nullptr) const;
-  std::vector<LocationResult> QueryDefinition(std::string_view language_id,
-                                              const std::filesystem::path& path,
-                                              std::size_t line,
-                                              std::size_t column,
-                                              std::string* error_message = nullptr) const;
-  std::vector<LocationResult> QueryReferences(std::string_view language_id,
-                                              const std::filesystem::path& path,
-                                              std::size_t line,
-                                              std::size_t column,
-                                              bool include_declaration,
-                                              std::string* error_message = nullptr) const;
   bool QuerySignatureHelp(std::string_view language_id,
                           const std::filesystem::path& path,
                           std::size_t line,

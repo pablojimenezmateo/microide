@@ -171,28 +171,6 @@ Left from the 2026-12-27 coverage round (`tools/qa/README.md` names what was add
   that need two tables) is reached only by `remote.py`'s NC group in the qa-remote lane. Needed: a
   second headless app (`--control`) with its own notes folder linked to the same hub.
 
-### TD-2026-12-27-484 — product functions that only tests call.
-
-The soak's function coverage (2026-12-27, `tools/soak/codecov.py`) lists these as never
-called, and no code under `src/` calls them: each is reached only through a test or the
-test access. The first three are how eleven tests each find a rect the product computes
-another way, so those tests check geometry the app does not use.
-
-| function | lines | tests that use it |
-| --- | --- | --- |
-| `WorkspaceShell::CurrentEditorLineRangeRect` (`shell/WorkspaceShellRedraw.cpp`) | 53 | 11 uses through `ActiveEditorLineRangeRect` |
-| `WorkspaceShell::CurrentMergeConflictRect` (`shell/WorkspaceShellMerge.cpp`) | 50 | 2, one test of `WorkspaceShellSessionTests.cpp` |
-| `TabStripService::ComputeVisibleTerminalTabs` (`services/TabStripService.cpp`) | 39 | 11 uses through `TerminalTabRect` / `ActiveTerminalTabRect`, with a header height of its own (28) |
-| `PluginHost::QueryDefinition`, `QueryReferences`, the synchronous ones (`plugin/PluginHostPublicApi.inc`) | 40 | 5; the app asks through the `Async` pair |
-| `SidebarViews` (`registries/WorkspaceSidebarRegistry.cpp`) | 21 | 2; the app lists through `OrderedSidebarViews` / `RailSidebarViews` |
-| `TerminalSelectionContainsCell` (`terminal/TerminalSelection.cpp`) | 16 | 7 |
-| `DocumentSnapshot::FromLines` (`editor/DocumentSnapshot.cpp`) | 15 | 3, as a fixture builder |
-
-To fix it, move each test to what the product reads (the prepared frame's rects, the
-strip's own cache, the asynchronous query) and delete the function; `FromLines` moves to
-the tests' support. `util::Sha256FileHex` and `DiagnosticsStore::SnapshotForOwner`, which
-had only a test of themselves, were deleted on 2026-12-27.
-
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and

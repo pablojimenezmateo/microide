@@ -7,7 +7,7 @@
 namespace microide::workspace {
 
 struct RecordLoadNews {
-  enum class Kind { NotRead, SetAside };
+  enum class Kind { NotRead, SetAside, OlderEditsLeftOut };
 
   Kind kind = Kind::NotRead;
   std::string name;
