@@ -8183,6 +8183,49 @@ void TestHoverAndClicksFollowInlayHints() {
              std::to_string(viewport.cursor_column()));
 }
 
+void TestTheTextInputAreaIsOnTheWrappedRowOfTheCaret() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  const std::string text = "  " + std::string(600, 'x') + "\nlast\n";
+  const auto expect_on_its_row = [](const std::optional<SDL_FRect>& area, const editor::TextViewport& viewport,
+                                    float text_x, float first_line_y, float char_width, float line_height,
+                                    const std::string& what) {
+    const auto row = viewport.WrappedVisualRowLayout(viewport.cursor_visual_row());
+    Expect(row.visual_start > 0 && row.indent == 2, what + ": the caret is on a row below the first");
+    const float x = text_x + static_cast<float>(row.indent + viewport.cursor_visual_column() - row.visual_start) * char_width;
+    const float y = first_line_y + static_cast<float>(viewport.cursor_visual_row() - viewport.scroll_line()) * line_height;
+    Expect(area.has_value() && std::fabs(area->x - x) < 1.0f && std::fabs(area->y + 1.0f - y) < 1.0f,
+           what + ": the text-input area is where the caret is drawn, at " + std::to_string(x) + "," + std::to_string(y) +
+               ", not at " + (area.has_value() ? std::to_string(area->x) + "," + std::to_string(area->y + 1.0f) : "nothing"));
+  };
+  FlowFixture fixture("wrap.txt", text);
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.wrap word"), "word wrap is on");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the wrapped file");
+  editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+  viewport.MoveCursorTo(0, 300);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the caret in the wrapped line");
+  const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+  const util::JsonValue& pane = ui["editors"][std::size_t{0}];
+  const auto number = [&pane](const char* name) { return static_cast<float>(pane[name].AsDouble()); };
+  expect_on_its_row(TestAccess::ActiveTextInputArea(fixture.shell), viewport, number("textX"), number("firstLineY"),
+                    number("charWidth"), number("lineHeight"), "an editor");
+
+  for (const char* side : {"base.txt", "incoming.txt", "current.txt", "result.txt"}) {
+    WriteFile(fixture.root / side, text);
+  }
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the wrapped merge");
+  auto& merge = TestAccess::ActiveMerge(fixture.shell);
+  merge.result_viewport.MoveCursorTo(0, 300);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the caret in the merge's wrapped line");
+  const auto grid = TestAccess::ActiveMergeInteractionLayout(fixture.shell).result.text;
+  expect_on_its_row(TestAccess::ActiveTextInputArea(fixture.shell), merge.result_viewport, grid.text_x, grid.first_line_y,
+                    grid.char_width, grid.line_height, "a merge");
+}
+
 void TestACodeLensBelowAFoldTakesItsClick() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -13755,6 +13798,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/HoverBelowAFoldReadsTheLineUnderThePointer", TestHoverBelowAFoldReadsTheLineUnderThePointer);
   AddTest(tests, "QaFlowRegression/HoverOnAWrappedLineReadsTheRowUnderThePointer", TestHoverOnAWrappedLineReadsTheRowUnderThePointer);
   AddTest(tests, "QaFlowRegression/HoverAndClicksFollowInlayHints", TestHoverAndClicksFollowInlayHints);
+  AddTest(tests, "QaFlowRegression/TheTextInputAreaIsOnTheWrappedRowOfTheCaret",
+          TestTheTextInputAreaIsOnTheWrappedRowOfTheCaret);
   AddTest(tests, "QaFlowRegression/ACodeLensBelowAFoldTakesItsClick", TestACodeLensBelowAFoldTakesItsClick);
   AddTest(tests, "QaFlowRegression/HoverUnderAStickyBandResolvesThePointersLine",
           TestHoverUnderAStickyBandResolvesThePointersLine);

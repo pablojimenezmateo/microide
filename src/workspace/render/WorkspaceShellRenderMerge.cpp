@@ -130,10 +130,11 @@ std::optional<WorkspaceShell::TextInputVisual> WorkspaceShell::BuildMergeTextInp
 
   const MergeSurfaceLayout surface_layout =
       ComputeMergeSurfaceLayout(editor_surface, *merge_tab);
-  const MergeResultInteractionLayout interaction =
-      BuildMergeResultInteractionLayout(editor_surface, surface_layout, *merge_tab);
-  return CaretTextInputVisual(interaction.text, merge_tab->result_viewport.cursor_visual_column(),
-                              merge_tab->result_viewport.cursor_line(), theme_.text_primary,
+  TextGridInteractionLayout grid =
+      BuildMergeResultInteractionLayout(editor_surface, surface_layout, *merge_tab).text;
+  PlaceGridOnCaretRow(grid, merge_tab->result_viewport);
+  return CaretTextInputVisual(grid, merge_tab->result_viewport.cursor_visual_column(),
+                              merge_tab->result_viewport.cursor_visual_row(), theme_.text_primary,
                               theme_.editor_background);
 }
 
