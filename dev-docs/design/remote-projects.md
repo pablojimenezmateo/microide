@@ -1649,7 +1649,10 @@ manifest hash. So:
 - **Syncing** is § 6.2's population; the project is usable from the manifest on.
 - **Reconnecting** begins when three `link/ping`s in a row go unanswered (§ 6.4)
   or ssh exits — about six seconds after a link actually dies — and applies
-  exponential backoff from 1 s to 30 s while the tree stays editable. Every
+  exponential backoff from 1 s to 30 s while the tree stays editable. A link that
+  was up is reconnected at once; one that then dies within 30 s of coming up waits
+  1 s, 2 s, ... first (`ReconnectPace`), so a server that drops every client is not
+  called in a loop. Every
   reconnect is `server/attach` with the resume offsets (§ 6.12). **Offline** is
   the user-visible name after the first failed retry, and after `Disconnect`.
   Reconnect is automatic unless `remote.reconnect` is off.
