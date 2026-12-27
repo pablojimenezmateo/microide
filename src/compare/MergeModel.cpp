@@ -115,7 +115,7 @@ std::vector<TaggedChange> TaggedChanges(std::vector<SideChange>&& changes, Merge
 }
 
 std::span<const std::string_view> LinesWithText(const std::vector<std::string_view>& lines,
-                                                const std::string& source) {
+                                                std::string_view source) {
   const bool ends_with_an_empty_line = source.empty() || source.back() == '\n';
   return std::span<const std::string_view>(lines).first(
       ends_with_an_empty_line && !lines.empty() ? lines.size() - 1 : lines.size());
