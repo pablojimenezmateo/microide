@@ -315,7 +315,7 @@ void PaintGitRow(SDL_Renderer* renderer, const GitPanelRowPaint& row, const rend
                     row.base_menu_open        ? theme.accent
                     : row.base_button_hovered ? theme.text_secondary
                                               : theme.border);
-        DrawChevron(renderer, std::floor(button.x + (button.w - 8.0f) * 0.5f), std::floor(button.y + button.h * 0.5f),
+        DrawChevron(renderer, std::floor(button.x + (button.w - ui::kChevronWidth) * 0.5f), std::floor(button.y + button.h * 0.5f),
                     true, lit ? theme.text_primary : theme.text_muted);
         label_width = std::max(0.0f, button.x - rect.x - kSidebarRowLabelInset);
       }

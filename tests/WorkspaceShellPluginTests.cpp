@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 #include "TestSupportSdl.h"
 #include "perf/AllocationCounter.h"
+#include "render/DrawRecorder.h"
 #include "util/PerformanceCounters.h"
 #include "workspace/render/SidebarListPaint.h"
 #include "workspace/render/RowKeyVerification.h"
@@ -23,6 +24,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -258,6 +260,26 @@ return ide.plugin({
              (messages.empty() ? std::string("no message") : messages.back()));
 }
 
+void ExpectStatusLabelsAreCentered(const std::vector<render::RecordedDraw>& draws,
+                                   const std::vector<WorkspaceShell::VisibleStatusItem>& items) {
+  std::size_t labels = 0;
+  for (const WorkspaceShell::VisibleStatusItem& item : items) {
+    for (const render::RecordedDraw& draw : draws) {
+      const float left = draw.extent.x - item.rect.x;
+      const float right = item.rect.x + item.rect.w - (draw.extent.x + draw.extent.w);
+      const bool inside = left >= 0.0f && right >= 0.0f && draw.extent.y >= item.rect.y &&
+                          draw.extent.y < item.rect.y + item.rect.h;
+      if (!inside || draw.what.starts_with("fill") || draw.what.starts_with("outline")) {
+        continue;
+      }
+      ++labels;
+      Expect(std::abs(left - right) <= 1.0f, "a status label sits in the middle of its item: " + std::to_string(left) +
+                                                 "px left, " + std::to_string(right) + "px right; " + draw.what);
+    }
+  }
+  Expect(labels > 0, "the frame should draw the status item's label");
+}
+
 void TestWorkspaceShellPluginStatusItemsRenderAndRedraw() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -353,9 +375,15 @@ return ide.plugin({
     SoftwareCanvas canvas{1280, 720};
     const auto pin_caret = [&]() { WorkspaceShellTestAccess::HoldCaretLit(shell); };
     pin_caret();
+    std::vector<render::RecordedDraw> draws;
+    {
+      const render::DrawRecorder recorder(draws, true);
+      shell.Render(canvas.renderer(), 1280, 720);
+    }
     shell.Render(canvas.renderer(), 1280, 720);
     (void)shell.ConsumePendingRenderInvalidation();
     const auto before = WorkspaceShellTestAccess::VisibleStatusItems(shell);
+    ExpectStatusLabelsAreCentered(draws, before);
     const auto item = std::find_if(before.begin(), before.end(), [](const auto& candidate) {
       return candidate.item.plugin_id == "status";
     });

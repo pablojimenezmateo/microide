@@ -68,7 +68,7 @@ void PaintOverlaySurface(SDL_Renderer* renderer, const SDL_FRect& backdrop, cons
   }
 
   if (!overlay_vm.title.empty()) {
-    DrawTextOn(text_renderer, renderer, overlay.x + kOverlayInset, overlay.y + 8.0f,
+    DrawTextOn(text_renderer, renderer, overlay.x + kOverlayInset, overlay.y + ui::kGapM,
                theme.text_primary, theme.chrome_background, overlay_vm.title);
   }
   if (overlay_vm.has_query_field) {
@@ -95,7 +95,7 @@ void PaintOverlaySurface(SDL_Renderer* renderer, const SDL_FRect& backdrop, cons
   const ScrollableListLayout& list_layout = overlay_vm.list_layout;
   if (!overlay_vm.error_line.empty()) {
     if (overlay_vm.error_at_title_row) {
-      DrawTextOn(text_renderer, renderer, overlay.x + kOverlayInset, overlay.y + 8.0f,
+      DrawTextOn(text_renderer, renderer, overlay.x + kOverlayInset, overlay.y + ui::kGapM,
                  theme.diff_deleted, theme.overlay_background, overlay_vm.error_line);
     } else {
       DrawTextOn(text_renderer, renderer, overlay.x + kOverlayInset,
@@ -136,7 +136,7 @@ void PaintOverlaySurface(SDL_Renderer* renderer, const SDL_FRect& backdrop, cons
                           0.0f, theme.text_muted, row_bg, item.kind);
     }
     const float primary_width =
-        std::max(20.0f, row_rect.w - 12.0f - item.secondary_width - overlay_vm.kind_width);
+        std::max(20.0f, row_rect.w - (ui::kGapL + ui::kGapXs) - item.secondary_width - overlay_vm.kind_width);
     const SDL_FRect label_rect =
         MakeRect(row_rect.x + 10.0f + overlay_vm.kind_width, row_rect.y, primary_width, row_rect.h);
     DrawMatchedLabel(text_renderer, renderer, label_rect, emphasized ? theme.text_primary : theme.text_secondary,

@@ -25,7 +25,6 @@ namespace microide::workspace {
 
 namespace {
 
-constexpr float kCompareScrollbarReserve = 12.0f;
 
 }
 
@@ -289,10 +288,7 @@ bool CompareMouseCoordinator::HandleDrag(const SDL_Event& event,
 
   const auto [surface_layout, scroll_layout] = ClampScrollToLayout(surface, *compare_tab);
   if (interaction_state_.drag_target == DragTarget::CompareDivider) {
-    const float content_width = std::max(
-        1.0f, surface.w -
-                   (surface_layout.show_vertical ? kCompareScrollbarReserve : 0.0f) -
-                   surface_layout.gutter_width * 2.0f - surface_layout.divider_width - 16.0f);
+    const float content_width = std::max(1.0f, surface_layout.left_width + surface_layout.right_width);
     const float desired_left_width =
         static_cast<float>(event.motion.x) - surface_layout.left_x - surface_layout.gutter_width -
         surface_layout.divider_width * 0.5f;
