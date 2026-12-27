@@ -24,19 +24,6 @@ constexpr std::optional<std::uint8_t> ParseHexByte(char hi, char lo) {
   return static_cast<std::uint8_t>((high << 4) | low);
 }
 
-constexpr std::optional<std::array<std::uint8_t, 3>> DecodeHexColor(std::string_view text) {
-  if (text.size() != 7 || text.front() != '#') {
-    return std::nullopt;
-  }
-  const auto red = ParseHexByte(text[1], text[2]);
-  const auto green = ParseHexByte(text[3], text[4]);
-  const auto blue = ParseHexByte(text[5], text[6]);
-  if (!red || !green || !blue) {
-    return std::nullopt;
-  }
-  return std::array<std::uint8_t, 3>{*red, *green, *blue};
-}
-
 inline void AppendHexByte(std::string& out, std::uint8_t byte) {
   static constexpr char kDigits[] = "0123456789ABCDEF";
   out.push_back(kDigits[byte >> 4]);

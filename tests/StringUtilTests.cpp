@@ -346,21 +346,6 @@ void TestHexDigitAndByteParsing() {
          "an invalid high nibble rejects the byte");
 }
 
-void TestDecodeHexColor() {
-  const auto white = microide::util::DecodeHexColor("#ffffff");
-  Expect(white.has_value() && (*white)[0] == 0xFF && (*white)[1] == 0xFF && (*white)[2] == 0xFF,
-         "#ffffff decodes to all-255 components");
-  const auto mixed = microide::util::DecodeHexColor("#1F2a3B");
-  Expect(mixed.has_value() && (*mixed)[0] == 0x1F && (*mixed)[1] == 0x2A && (*mixed)[2] == 0x3B,
-         "mixed-case hex colour decodes case-insensitively");
-  Expect(!microide::util::DecodeHexColor("1f2a3b").has_value(),
-         "missing leading '#' rejects the colour");
-  Expect(!microide::util::DecodeHexColor("#1f2a3").has_value(),
-         "short colour strings are rejected");
-  Expect(!microide::util::DecodeHexColor("#1f2a3g").has_value(),
-         "non-hex digits reject the colour");
-}
-
 void TestPercentDecode() {
   Expect(microide::util::PercentDecode("/a%20b") == "/a b",
          "percent escapes decode to their byte");
@@ -1067,7 +1052,6 @@ void RegisterStringUtilTests(std::vector<TestCase>& tests) {
   AddTest(tests, "StringUtil/MeasureLinesAgreesWithSplitLines",
           TestMeasureLinesAgreesWithSplitLines);
   AddTest(tests, "Hex/DigitAndByteParsing", TestHexDigitAndByteParsing);
-  AddTest(tests, "Hex/DecodeHexColor", TestDecodeHexColor);
   AddTest(tests, "Hex/PercentDecode", TestPercentDecode);
   AddTest(tests, "StringUtil/CollapseWhitespaceTracksMatchRange",
           TestStringUtilCollapseWhitespaceTracksMatchRange);
