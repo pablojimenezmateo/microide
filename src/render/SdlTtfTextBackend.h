@@ -113,6 +113,10 @@ class SdlTtfTextBackend final : public TextRendererBackend {
   SurfacePtr BuildGridCompositeSurface(std::string_view text, SDL_Color color);
   const StringTextureCache::Entry* ResolveEntry(StringTextureCache& cache, std::string_view text,
                                                 SDL_Color color);
+  std::size_t MaxPieceBytes() const;
+  bool FitsOneTexture(std::size_t bytes) const;
+  std::size_t PieceBytes(std::string_view text) const;
+  void DrawPiece(StringTextureCache& cache, float x, float y, SDL_Color color, std::string_view text);
   bool EnsureAtlasTexture();
   int AsciiRunSurfaceWidthPx(std::size_t char_count) const;
   bool AppendAsciiRunGeometry(float x, float y, SDL_Color color, std::string_view text);
@@ -143,6 +147,8 @@ class SdlTtfTextBackend final : public TextRendererBackend {
 
   std::unique_ptr<GlyphClusterAtlas> cluster_atlas_;
 
+  static constexpr std::size_t kMaxPieceBytes = 8192;
+  int max_texture_size_ = 0;
   bool is_gpu_renderer_ = false;
   bool glyph_atlas_enabled_ = false;
   SDL_Texture* atlas_texture_ = nullptr;

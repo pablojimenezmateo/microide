@@ -131,6 +131,8 @@ bool SdlTtfTextBackend::Initialize(SDL_Renderer* renderer) {
   }
 
   is_gpu_renderer_ = RendererIsGpu(renderer_);
+  max_texture_size_ = static_cast<int>(SDL_GetNumberProperty(SDL_GetRendererProperties(renderer_),
+                                                             SDL_PROP_RENDERER_MAX_TEXTURE_SIZE_NUMBER, 0));
   const char* atlas_env = SDL_getenv("MICROIDE_RENDER_GLYPH_ATLAS");
   glyph_atlas_enabled_ = (atlas_env == nullptr) || (atlas_env[0] != '0');
 
@@ -388,7 +390,62 @@ void SdlTtfTextBackend::DrawString(SDL_Renderer* renderer,
   if (renderer == nullptr || renderer != renderer_ || text.empty()) {
     return;
   }
+  if (text.size() <= kMaxPieceBytes && FitsOneTexture(text.size())) {
+    DrawPiece(cache, x, y, color, text);
+    return;
+  }
+  SDL_Rect viewport{};
+  const bool bounded = SDL_GetRenderViewport(renderer_, &viewport) && viewport.w > 0;
+  float pen = x;
+  while (!text.empty()) {
+    const std::string_view piece = text.substr(0, PieceBytes(text));
+    text.remove_prefix(piece.size());
+    const float width = MeasureWidth(piece);
+    if (bounded && pen >= static_cast<float>(viewport.w)) {
+      return;
+    }
+    if (!bounded || pen + width > 0.0f) {
+      DrawPiece(cache, pen, y, color, piece);
+    }
+    pen += width;
+  }
+}
 
+std::size_t SdlTtfTextBackend::MaxPieceBytes() const {
+  if (max_texture_size_ <= 0) {
+    return kMaxPieceBytes;
+  }
+  const float cell_width_px = std::ceil(char_width_ * std::max(kMinPresentationScale, presentation_scale_x_));
+  const std::size_t cells = static_cast<std::size_t>(static_cast<float>(max_texture_size_) / std::max(1.0f, cell_width_px));
+  return std::clamp<std::size_t>(cells, 1, kMaxPieceBytes);
+}
+
+bool SdlTtfTextBackend::FitsOneTexture(std::size_t bytes) const { return bytes <= MaxPieceBytes(); }
+
+std::size_t SdlTtfTextBackend::PieceBytes(std::string_view text) const {
+  const std::size_t limit = MaxPieceBytes();
+  if (text.size() <= limit) {
+    return text.size();
+  }
+  const auto continues_a_code_point = [&](std::size_t at) {
+    return (static_cast<unsigned char>(text[at]) & 0xC0u) == 0x80u;
+  };
+  std::size_t cut = limit;
+  while (cut > 0 && continues_a_code_point(cut)) {
+    --cut;
+  }
+  if (cut > 0) {
+    return cut;
+  }
+  cut = limit;
+  while (cut < text.size() && continues_a_code_point(cut)) {
+    ++cut;
+  }
+  return cut;
+}
+
+void SdlTtfTextBackend::DrawPiece(StringTextureCache& cache, float x, float y, SDL_Color color,
+                                  std::string_view text) {
   const StringTextureCache::Entry* entry = ResolveEntry(cache, text, color);
   if (entry == nullptr || entry->texture == nullptr) {
     return;
@@ -1538,10 +1595,6 @@ void SdlTtfTextBackend::DrawRuns(SDL_Renderer* renderer, StringTextureCache& cac
 const StringTextureCache::Entry* SdlTtfTextBackend::ResolveEntry(StringTextureCache& cache,
                                                                 std::string_view text,
                                                                 SDL_Color color) {
-  constexpr std::size_t kMaxRenderTextChars = 8192;
-  if (text.size() > kMaxRenderTextChars) {
-    text = text.substr(0, kMaxRenderTextChars);
-  }
   if (const StringTextureCache::Entry* cached = cache.Find(text, color); cached != nullptr) {
     return cached;
   }

@@ -611,6 +611,51 @@ void TestSdlTtfARegularFileSharingTheOpenStyledFaceKeepsIt() {
          "of the file that was asked for last: asking for it again changes nothing");
 }
 
+std::vector<std::uint32_t> PixelsOfADrawnString(SoftwareCanvas& canvas, microide::render::SdlTtfTextBackend& backend,
+                                                microide::render::StringTextureCache& cache, float x,
+                                                std::string_view text) {
+  Expect(SDL_SetRenderDrawColor(canvas.renderer(), 0, 0, 0, 0xff) && SDL_RenderClear(canvas.renderer()),
+         "the canvas clears");
+  backend.DrawString(canvas.renderer(), cache, x, 5.0f, SDL_Color{0xff, 0xff, 0xff, 0xff}, text);
+  SDL_Surface* read = SDL_RenderReadPixels(canvas.renderer(), nullptr);
+  SDL_Surface* pixels = read != nullptr ? SDL_ConvertSurface(read, SDL_PIXELFORMAT_RGBA32) : nullptr;
+  std::vector<std::uint32_t> out;
+  for (int y = 0; pixels != nullptr && y < pixels->h; ++y) {
+    const auto* row = reinterpret_cast<const std::uint32_t*>(static_cast<const std::uint8_t*>(pixels->pixels) +
+                                                             static_cast<std::size_t>(y) * pixels->pitch);
+    out.insert(out.end(), row, row + pixels->w);
+  }
+  SDL_DestroySurface(pixels);
+  SDL_DestroySurface(read);
+  return out;
+}
+
+void TestSdlTtfALineOverThePieceLimitIsDrawnToItsEndInWholeCodePoints() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(160, 40);
+  auto backend = microide::render::SdlTtfTextBackend::Create(canvas.renderer());
+  Expect(backend != nullptr, "the real SDL_ttf backend builds");
+  const std::array<std::string_view, 3> marks{"\xE2\x94\x80", "\xE2\x94\x82", "\xE2\x94\xBC"};
+  std::string line;
+  for (std::size_t i = 0; i < 3000; ++i) {
+    line += marks[(i * i + i / 7) % marks.size()];
+  }
+  const auto drawn_from = [&](std::size_t first_mark) {
+    microide::render::StringTextureCache long_cache;
+    microide::render::StringTextureCache short_cache;
+    const std::string_view shown = std::string_view(line).substr(first_mark * 3, 30 * 3);
+    const std::vector<std::uint32_t> of_the_line = PixelsOfADrawnString(
+        canvas, *backend, long_cache, -backend->MeasureWidth(std::string_view(line).substr(0, first_mark * 3)), line);
+    const std::vector<std::uint32_t> alone = PixelsOfADrawnString(canvas, *backend, short_cache, 0.0f, shown);
+    const bool lit = std::any_of(alone.begin(), alone.end(), [&](std::uint32_t pixel) { return pixel != alone[0]; });
+    Expect(lit, "fixture: thirty box-drawing marks light the canvas");
+    return of_the_line == alone;
+  };
+  Expect(drawn_from(0), "the start of a 9000-byte line is drawn as those marks alone are");
+  Expect(drawn_from(8192 / 3 - 4), "the marks around byte 8192 are whole, none cut inside its three bytes");
+  Expect(drawn_from(3000 - 30), "and the line is drawn to its end");
+}
+
 void TestAGlyphNoFallbackHasIsFoundWithFontconfig() {
   EnsureDummySdlVideoInitialized();
   if (microide::render::SdlTtfTextBackend::FaceCoveringCodepointForTesting(0x274C).empty()) {
@@ -4231,6 +4276,8 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TextRenderer/TheUiFontFitsAChromeRowAtEveryScale", TestTheUiFontFitsAChromeRowAtEveryScale);
   AddTest(tests, "TextRenderer/SdlTtfARegularFileSharingTheOpenStyledFaceKeepsIt",
           TestSdlTtfARegularFileSharingTheOpenStyledFaceKeepsIt);
+  AddTest(tests, "TextRenderer/SdlTtfALineOverThePieceLimitIsDrawnToItsEndInWholeCodePoints",
+          TestSdlTtfALineOverThePieceLimitIsDrawnToItsEndInWholeCodePoints);
   AddTest(tests,
           "TextRenderer SDL_ttf ASCII glyphs stay within line bands",
           TestSdlTtfAsciiGlyphsStayWithinLineBands);
