@@ -38,6 +38,17 @@ void TestLinesAppendedToANoteWithoutAFinalNewlineLeaveNoBlankLine() {
          "two first lines of an empty note are both kept: " + first_lines.value_or("overlap"));
 }
 
+void TestANoteWithWindowsLineEndingsMergesWithThem() {
+  const auto merged =
+      notes::MergeNoteTexts("one\r\ntwo\r\nthree\r\n", "ONE\r\ntwo\r\nthree\r\n", "one\r\ntwo\r\nTHREE\r\n");
+  std::string shown;
+  for (const char byte : merged.value_or("overlap")) {
+    shown += byte == '\r' ? "\\r" : byte == '\n' ? "\\n" : std::string(1, byte);
+  }
+  Expect(merged == std::optional<std::string>("ONE\r\ntwo\r\nTHREE\r\n"),
+         "a merged note keeps the line endings its sides share: " + shown);
+}
+
 void TestChangesToDifferentLinesAreBothKept() {
   const auto merged = notes::MergeNoteTexts("one\ntwo\nthree\nfour\n", "ONE\ntwo\nthree\nfour\n",
                                             "one\ntwo\nthree\nFOUR\n");
@@ -418,6 +429,8 @@ void RegisterNotesSyncPolicyTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncPolicy/TheReminderRuleKeepsTheUsersChangeThenTheLater", TestTheReminderRuleKeepsTheUsersChangeThenTheLater);
   AddTest(tests, "NotesSyncPolicy/LinesAppendedToANoteWithoutAFinalNewlineLeaveNoBlankLine",
           TestLinesAppendedToANoteWithoutAFinalNewlineLeaveNoBlankLine);
+  AddTest(tests, "NotesSyncPolicy/ANoteWithWindowsLineEndingsMergesWithThem",
+          TestANoteWithWindowsLineEndingsMergesWithThem);
   AddTest(tests, "NotesSyncPolicy/ChangesToDifferentLinesAreBothKept", TestChangesToDifferentLinesAreBothKept);
   AddTest(tests, "NotesSyncPolicy/LinesAppendedOnBothSidesAreKeptHubFirst", TestLinesAppendedOnBothSidesAreKeptHubFirst);
   AddTest(tests, "NotesSyncPolicy/TheSameLineChangedTwiceIsAnOverlap", TestTheSameLineChangedTwiceIsAnOverlap);

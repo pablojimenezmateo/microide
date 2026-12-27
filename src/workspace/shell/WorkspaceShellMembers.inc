@@ -746,7 +746,7 @@
   std::optional<TabEntry> BuildMergeTabFromBuffers(const std::filesystem::path& output_path,
                                                    std::string base_content,
                                                    std::string incoming_content,
-                                                   std::string current_content,
+                                                   std::string current_content, compare::MergeSidesPresent sides_present,
                                                    std::string incoming_label,
                                                    std::string result_label,
                                                    std::string current_label,

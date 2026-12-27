@@ -170,7 +170,8 @@ std::vector<CommitPreCheck> RunCommitPreChecks(
     const std::string_view body,
     const std::unordered_set<std::string>& acknowledged_warning_ids,
     const CommitStagedSummary* precomputed_summary,
-    const bool scan_staged_diff_for_conflict_markers) {
+    const bool scan_staged_diff_for_conflict_markers,
+    const CommitOperationKind operation) {
   (void)body;
   (void)acknowledged_warning_ids;
   std::vector<CommitPreCheck> checks;
@@ -187,7 +188,7 @@ std::vector<CommitPreCheck> RunCommitPreChecks(
     summary_view = &owned_summary;
   }
   const CommitStagedSummary& staged_summary = *summary_view;
-  if (staged_summary.file_count == 0) {
+  if (staged_summary.file_count == 0 && operation != CommitOperationKind::Amend) {
     checks.push_back(MakeCheck(CommitPreCheckKind::EmptySubject, CommitPreCheckSeverity::Blocking,
                                "Nothing is staged for commit"));
     return checks;

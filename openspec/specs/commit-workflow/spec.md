@@ -76,6 +76,10 @@ Commit amend and commit-without-hooks actions SHALL require explicit confirmatio
 - **WHEN** the user requests commit amend
 - **THEN** MicroIDE SHALL explain that the previous commit will be rewritten and require confirmation
 
+#### Scenario: Amend of the message only
+- **WHEN** the user confirms an amend while nothing is staged
+- **THEN** MicroIDE SHALL rewrite the last commit's message, and SHALL NOT refuse because nothing is staged
+
 #### Scenario: Commit without hooks requested
 - **WHEN** the user requests commit without hooks
 - **THEN** MicroIDE SHALL explain that hooks will be bypassed and require confirmation

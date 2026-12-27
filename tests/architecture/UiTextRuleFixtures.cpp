@@ -198,6 +198,7 @@ void RunHintSeparatorRuleFixtures() {
   const std::filesystem::path root = temp_dir.path();
   std::filesystem::create_directories(root / "src/workspace/git");
   std::filesystem::create_directories(root / "src/workspace/control");
+  std::filesystem::create_directories(root / "src/compare");
   std::filesystem::create_directories(root / "src/editor");
 
   WriteFile(root / "src/workspace/WorkspaceUiText.h",
@@ -245,8 +246,18 @@ void RunHintSeparatorRuleFixtures() {
                 "void F(std::string& text) { text += \" | \"; text += \" -> \"; }\n"),
          "the separator rule must exempt protocol text under control/");
   Expect(passes(root / "src/editor/Probe.cpp", "std::string F(std::string a){ return a + \" | \" + a + \"  |  \"; }\n"),
-         "the separator rule's joiner half must stay inside src/workspace");
+         "the separator rule's joiner half must stay inside src/workspace and src/compare");
+  Expect(flags(root / "src/compare/Probe.cpp", "void F(std::string& text) { text += \" -> \"; }\n"),
+         "the separator rule must flag an ASCII arrow joiner in compare text");
+  Expect(passes(root / "src/compare/Probe.cpp", "void F(std::string& text) { text += util::kDirectionArrow; }\n"),
+         "the separator rule must pass compare text joined with the shared constant");
 
+  std::filesystem::remove_all(root / "src/compare");
+  {
+    const RuleResult moved = CheckHintSegmentsUseTheSharedSeparator(root);
+    Expect(!moved.missing_targets.empty(), "the separator rule must report a missing compare/ directory");
+  }
+  std::filesystem::create_directories(root / "src/compare");
   std::filesystem::remove_all(root / "src/workspace/control");
   {
     const RuleResult moved = CheckHintSegmentsUseTheSharedSeparator(root);

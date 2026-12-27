@@ -10,6 +10,8 @@
 
 namespace microide::editor {
 
+class TextViewport;
+
 struct InlayCellSpan {
   std::size_t anchor_visual_column = 0;
   std::size_t cell_width = 0;
@@ -46,10 +48,12 @@ void BuildInlayRowSpans(std::span<const InlineTextDecoration> inline_texts,
                         const render::TextRenderer& text_renderer, float char_width,
                         std::vector<InlayCellSpan>& out_spans);
 
-std::size_t RealVisualColumnForDisplayColumn(
-    std::span<const InlineTextDecoration> inline_texts, const LayoutLine* layout,
-    const TextLayout::LineVisualColumnMap* visual_map, std::size_t row_visual_start,
-    std::size_t row_visual_end, const render::TextRenderer& text_renderer, float char_width,
-    std::size_t display_visual_column);
+void BuildShownRowInlaySpans(const TextViewport& viewport, std::size_t visual_row,
+                             std::span<const InlineTextDecoration> line_inline_texts,
+                             const render::TextRenderer& text_renderer, float char_width,
+                             std::vector<InlayCellSpan>& out_spans);
+
+void SyncRowInsets(TextViewport& viewport, const FileDecorations* shown_decorations,
+                   const render::TextRenderer& text_renderer);
 
 }

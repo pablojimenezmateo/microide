@@ -512,7 +512,7 @@ void SidebarCoordinator::OpenDiscardGitEntryPrompt(const std::size_t entry_index
   operations_.open_prompt_surface(PromptSurfaceState::Action::DiscardGitEntry,
                                   PromptSurfaceState::Kind::Confirm, entry->path,
                                   std::to_string(entry_index),
-                                  BuildGitDiscardPreviewSummary(*entry, {}));
+                                  BuildGitDiscardPreviewSummary(*entry));
 }
 
 bool SidebarCoordinator::DiscardAllGitEntries() {

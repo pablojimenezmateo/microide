@@ -122,7 +122,6 @@ class DiffContentInterner {
 
   std::vector<Entry> entries_;
   std::vector<std::uint32_t> buckets_;
-  std::vector<std::uint64_t> node_hash_scratch_;
 };
 
 void BuildDiffSyntaxTree(std::span<const std::string_view> lines,

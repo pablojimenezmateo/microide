@@ -241,6 +241,14 @@ Before a merge file is marked resolved, MicroIDE SHALL verify that the result is
 - **WHEN** the user attempts to mark a file resolved while conflict markers remain in the result
 - **THEN** MicroIDE SHALL block the action, jump to the first marker when requested, and offer an explicit override path rather than silently marking resolved
 
+#### Scenario: What counts as a conflict marker
+- **WHEN** a line of the result starts with exactly seven `<` or seven `>` and nothing, or whitespace, follows them
+- **THEN** it SHALL count as a remaining marker, with or without a separator line, and a longer run of the same character SHALL NOT
+
+#### Scenario: Conflicts are left unresolved
+- **WHEN** the user marks a file resolved while conflicts are unresolved
+- **THEN** MicroIDE SHALL ask once, SHALL mark the file on the next request for the same result, and SHALL ask again when the result was edited or a conflict's choice changed in between
+
 #### Scenario: Index changed under resolver
 - **WHEN** the Git index conflict state changes after the merge tab opens
 - **THEN** mark-resolved SHALL fail with a stale conflict state, the stale banner SHALL be shown, and its Reload SHALL refresh the resolver

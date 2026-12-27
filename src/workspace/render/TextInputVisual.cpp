@@ -7,6 +7,15 @@
 
 namespace microide::workspace {
 
+void PlaceGridOnCaretRow(TextGridInteractionLayout& grid, const editor::TextViewport& viewport) {
+  if (!viewport.soft_wrap()) {
+    return;
+  }
+  const auto row = viewport.WrappedVisualRowLayout(viewport.cursor_visual_row());
+  grid.text_x += static_cast<float>(row.indent) * grid.char_width;
+  grid.horizontal_scroll = row.visual_start;
+}
+
 TextInputVisual EditorCaretVisual(const render::TextRenderer& editor_text, const ProjectWorkspaceState& state,
                                   const SettingValueGetter& get_setting_value,
                                   const editor::TextViewport& viewport, const SDL_FRect& pane, bool line_numbers,
@@ -24,6 +33,7 @@ TextInputVisual EditorCaretVisual(const render::TextRenderer& editor_text, const
       .visible_rows = metrics.visible_rows,
       .visible_columns = metrics.visible_columns,
   };
+  PlaceGridOnCaretRow(grid, viewport);
   const std::size_t caret_row = viewport.cursor_visual_row();
   const std::size_t caret_column = viewport.cursor_visual_column();
   if (caret_row >= grid.scroll_line && caret_row - grid.scroll_line < metrics.visible_rows) {

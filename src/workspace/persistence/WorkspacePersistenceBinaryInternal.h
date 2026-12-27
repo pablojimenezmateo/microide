@@ -51,7 +51,7 @@ enum class BranchReviewTargetTag : std::uint16_t {
   BaseCommit = 2,
   HeadCommit = 3,
   RetiredMergeBaseCommit = 4,
-  SnapshotGeneration = 5,
+  RetiredSnapshotGeneration = 5,
   LastAccessedUnixMs = 6,
   ReviewedFile = 7,
   ReviewedHunk = 8,
@@ -850,8 +850,6 @@ bool ReadScrollWithFoldsOpen(PrimitiveReader& reader, PersistedEditorTabState* t
                     [&](PrimitiveWriter& w) { return w.WriteString(target.base_commit); }, out) ||
       !AppendRecord(BranchReviewTargetTag::HeadCommit,
                     [&](PrimitiveWriter& w) { return w.WriteString(target.head_commit); }, out) ||
-      !AppendRecord(BranchReviewTargetTag::SnapshotGeneration,
-                    [&](PrimitiveWriter& w) { return w.WriteI64(target.snapshot_generation); }, out) ||
       !AppendRecord(BranchReviewTargetTag::LastAccessedUnixMs,
                     [&](PrimitiveWriter& w) { return w.WriteI64(target.last_accessed_unix_ms); }, out)) {
     return false;
@@ -949,12 +947,8 @@ bool ReadScrollWithFoldsOpen(PrimitiveReader& reader, PersistedEditorTabState* t
           case BranchReviewTargetTag::HeadCommit:
             return reader.ReadString(&target->head_commit) && reader.remaining() == 0;
           case BranchReviewTargetTag::RetiredMergeBaseCommit:
+          case BranchReviewTargetTag::RetiredSnapshotGeneration:
             return true;
-          case BranchReviewTargetTag::SnapshotGeneration: {
-            std::int64_t value = 0;
-            return reader.ReadI64(&value) && reader.remaining() == 0 && value >= 0 &&
-                   (target->snapshot_generation = static_cast<std::uint64_t>(value), true);
-          }
           case BranchReviewTargetTag::LastAccessedUnixMs: {
             std::int64_t value = 0;
             return reader.ReadI64(&value) && reader.remaining() == 0 && value >= 0 &&

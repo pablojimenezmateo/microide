@@ -145,9 +145,8 @@ void GitOperationService::Publish(const std::uint64_t generation,
   }
 }
 
-const platform::ProcessLauncher& GitOperationService::ProjectLauncher() const {
-  return platform::LauncherOrLocal(callbacks_.project_launcher ? callbacks_.project_launcher()
-                                                                 : nullptr);
+std::shared_ptr<const platform::ProcessLauncher> GitOperationService::ProjectLauncher() const {
+  return project::SharedLauncherOrLocal(callbacks_.project_launcher);
 }
 
 bool GitOperationService::SwitchBranch(const std::filesystem::path& repository_root,
@@ -157,7 +156,7 @@ bool GitOperationService::SwitchBranch(const std::filesystem::path& repository_r
   }
   std::string success = "Switched to " + branch;
   return Dispatch(repository_root, "Switching branch…", std::move(success),
-                  [repository_root, launcher = &ProjectLauncher(),
+                  [repository_root, launcher = ProjectLauncher(),
                    branch = std::move(branch)]() {
                     return project::SwitchGitBranch(repository_root, *launcher, branch);
                   });
@@ -171,7 +170,7 @@ bool GitOperationService::CreateBranch(const std::filesystem::path& repository_r
   }
   std::string success = "Created and switched to " + branch;
   return Dispatch(repository_root, "Creating branch…", std::move(success),
-                  [repository_root, launcher = &ProjectLauncher(), branch = std::move(branch),
+                  [repository_root, launcher = ProjectLauncher(), branch = std::move(branch),
                    start_point = std::move(start_point)]() {
                     return project::CreateGitBranch(repository_root, *launcher, branch,
                                                     start_point);
@@ -180,7 +179,7 @@ bool GitOperationService::CreateBranch(const std::filesystem::path& repository_r
 
 bool GitOperationService::Fetch(const std::filesystem::path& repository_root) {
   return Dispatch(repository_root, "Fetching…", "Fetched from remote",
-                  [repository_root, launcher = &ProjectLauncher()]() {
+                  [repository_root, launcher = ProjectLauncher()]() {
                     return project::RunGitRemoteOperation(
                         repository_root, *launcher, project::GitRemoteOperationKind::Fetch);
                   });
@@ -188,7 +187,7 @@ bool GitOperationService::Fetch(const std::filesystem::path& repository_root) {
 
 bool GitOperationService::Pull(const std::filesystem::path& repository_root) {
   return Dispatch(repository_root, "Pulling…", "Pulled from remote",
-                  [repository_root, launcher = &ProjectLauncher()]() {
+                  [repository_root, launcher = ProjectLauncher()]() {
                     return project::RunGitRemoteOperation(
                         repository_root, *launcher, project::GitRemoteOperationKind::Pull);
                   });
@@ -202,7 +201,7 @@ bool GitOperationService::Push(const std::filesystem::path& repository_root,
   }
   const std::string success = set_upstream ? "Published " + branch : "Pushed to remote";
   return Dispatch(repository_root, set_upstream ? "Publishing branch…" : "Pushing…", success,
-                  [repository_root, launcher = &ProjectLauncher(), branch = std::move(branch),
+                  [repository_root, launcher = ProjectLauncher(), branch = std::move(branch),
                    set_upstream]() {
                     return project::RunGitRemoteOperation(
                         repository_root, *launcher, project::GitRemoteOperationKind::Push, branch,
@@ -212,7 +211,7 @@ bool GitOperationService::Push(const std::filesystem::path& repository_root,
 
 bool GitOperationService::Sync(const std::filesystem::path& repository_root) {
   return Dispatch(repository_root, "Syncing…", "Synced with remote",
-                  [repository_root, launcher = &ProjectLauncher()]() {
+                  [repository_root, launcher = ProjectLauncher()]() {
     project::GitOperationReport pull = project::RunGitRemoteOperation(
         repository_root, *launcher, project::GitRemoteOperationKind::Pull);
     if (!pull.success()) {
@@ -241,7 +240,7 @@ bool GitOperationService::AddRemote(const std::filesystem::path& repository_root
   }
   std::string success = "Added remote " + name;
   return Dispatch(repository_root, "Adding remote…", std::move(success),
-                  [repository_root, launcher = &ProjectLauncher(), url = std::move(url), name = std::move(name)]() {
+                  [repository_root, launcher = ProjectLauncher(), url = std::move(url), name = std::move(name)]() {
                     return project::AddGitRemote(repository_root, *launcher, name, url);
                   });
 }
@@ -250,7 +249,7 @@ bool GitOperationService::Stash(const std::filesystem::path& repository_root,
                                 std::string message,
                                 const bool include_untracked) {
   return Dispatch(repository_root, "Stashing…", "Stashed local changes",
-                  [repository_root, launcher = &ProjectLauncher(),
+                  [repository_root, launcher = ProjectLauncher(),
                    message = std::move(message), include_untracked]() {
                     return project::StashGitChanges(repository_root, *launcher, message,
                                                     include_untracked);
@@ -259,14 +258,14 @@ bool GitOperationService::Stash(const std::filesystem::path& repository_root,
 
 bool GitOperationService::StashPop(const std::filesystem::path& repository_root) {
   return Dispatch(repository_root, "Popping stash…", "Restored stashed changes",
-                  [repository_root, launcher = &ProjectLauncher()]() {
+                  [repository_root, launcher = ProjectLauncher()]() {
                     return project::PopGitStash(repository_root, *launcher);
                   });
 }
 
 bool GitOperationService::Init(const std::filesystem::path& folder) {
   return Dispatch(folder, "Initializing repository…", "Initialized a git repository",
-                  [folder, launcher = &ProjectLauncher()]() { return project::InitGitRepository(folder, *launcher); });
+                  [folder, launcher = ProjectLauncher()]() { return project::InitGitRepository(folder, *launcher); });
 }
 
 bool GitOperationService::ResolveConflict(const std::filesystem::path& repository_root,
@@ -277,7 +276,7 @@ bool GitOperationService::ResolveConflict(const std::filesystem::path& repositor
   std::string success = (current ? "Kept the local version of " : "Took the remote version of ") +
                         relative_path;
   return Dispatch(repository_root, "Resolving conflict…", std::move(success),
-                  [repository_root, launcher = &ProjectLauncher(),
+                  [repository_root, launcher = ProjectLauncher(),
                    relative_path = std::move(relative_path), side]() {
                     return project::ResolveGitConflictWithSide(repository_root, *launcher,
                                                                relative_path, side);

@@ -359,7 +359,7 @@ void TestAReviewedFileIsCheckedInEverySectionItHasARow() {
       GitSidebarEntry{.section = Section::Outgoing, .path = "/repo/src/a.cpp", .relative_path = "src/a.cpp",
                       .status = GitFileStatus::Modified},
   };
-  const auto target = microide::compare::MakeBranchReviewTargetIdentity("/repo", "base", "head", 1);
+  const auto target = microide::compare::MakeBranchReviewTargetIdentity("/repo", "base", "head");
   BranchReviewStateService branch_review;
   branch_review.SetFileReviewed(target, "src/a.cpp", microide::compare::BuildCompareModel("a\n", "b\n"), true);
   const auto checked_rows = [&] {
@@ -468,7 +468,7 @@ void TestGitDiscardPreviewSummaryMentionsUntrackedPolicy() {
       .provider_id = {},
       .provider_label = {},
   };
-  const std::string summary = BuildGitDiscardPreviewSummary(entry, "fixture");
+  const std::string summary = BuildGitDiscardPreviewSummary(entry);
   Expect(summary.find("untracked") != std::string::npos,
          "discard preview should identify untracked removal");
   Expect(summary.find("trash") != std::string::npos,
@@ -642,8 +642,7 @@ void TestGitSidebarCacheMatchesUncachedAcrossMutations() {
     GitSidebarState git = MakePopulatedGitState();
     BranchReviewStateService branch_review;
     const auto review_target = [&]() {
-      return MakeBranchReviewTargetIdentity(root, git.base_ref, "HEAD",
-                                            git.snapshot_generation);
+      return MakeBranchReviewTargetIdentity(root, git.base_ref, "HEAD");
     };
     for (int step = 0; step < 300; ++step) {
       Expect(DigestCached(git, root) == DigestUncached(git),
@@ -749,7 +748,7 @@ void TestGitSidebarCacheIgnoresSelectionAndReviewMarks() {
     git.selected_index = index;
     (void)CachedGitSidebarPresentation(git, root);
   }
-  const auto target = MakeBranchReviewTargetIdentity(root, git.base_ref, "HEAD", git.snapshot_generation);
+  const auto target = MakeBranchReviewTargetIdentity(root, git.base_ref, "HEAD");
   git.review_marks_target = target;
   (void)CachedGitSidebarPresentation(git, root);
   const GitSidebarEntry& outgoing = git.entries.back();

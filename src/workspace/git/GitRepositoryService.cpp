@@ -309,7 +309,8 @@ ResolvedGitOutgoingBase GitRepositoryService::ResolveOutgoingBaseCached(
       .upstream = repository_state.branch.upstream,
       .repo_available = repository_state.repo_available,
   };
-  if (outgoing_base_cache_valid_ && outgoing_base_cache_key_ == key) {
+  const bool shows_the_base = request.scope == GitSidebarRefreshScope::Full;
+  if (!shows_the_base && outgoing_base_cache_valid_ && outgoing_base_cache_key_ == key) {
     return outgoing_base_cache_value_;
   }
   ++outgoing_base_resolve_count_;
@@ -323,7 +324,7 @@ ResolvedGitOutgoingBase GitRepositoryService::ResolveOutgoingBaseCached(
 }
 
 void GitRepositoryService::RequestRefresh(const std::filesystem::path& project_root,
-                                          const platform::ProcessLauncher& launcher,
+                                          std::shared_ptr<const platform::ProcessLauncher> launcher,
                                           GitSidebarRefreshScope scope,
                                           OutgoingBaseChoice outgoing_base_choice,
                                           bool tree_git_badges_materialized) {
@@ -334,7 +335,7 @@ void GitRepositoryService::RequestRefresh(const std::filesystem::path& project_r
 
   RefreshRequest request{
       .project_root = project_root,
-      .launcher = &launcher,
+      .launcher = std::move(launcher),
       .scope = scope,
       .outgoing_base_choice = outgoing_base_choice,
       .tree_git_badges_materialized = tree_git_badges_materialized,
@@ -379,7 +380,7 @@ void GitRepositoryService::RunRefreshSynchronouslyForTesting(
 
   RefreshRequest request{
       .project_root = project_root,
-      .launcher = &launcher,
+      .launcher = project::BorrowLauncher(launcher),
       .scope = scope,
       .outgoing_base_choice = outgoing_base_choice,
       .tree_git_badges_materialized = tree_git_badges_materialized,

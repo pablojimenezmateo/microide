@@ -47,6 +47,7 @@ class DiffTabCoordinator {
                                           const std::string&,
                                           const std::string&,
                                           const std::string&,
+                                          compare::MergeSidesPresent,
                                           const std::string&,
                                           const std::string&,
                                           const std::string&,

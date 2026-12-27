@@ -187,8 +187,7 @@ std::optional<project::PatchApplyRequest> PatchApplyService::BuildRequest(
   return project::PatchApplyRequest{
       .operation = operation,
       .target = std::move(target),
-      .launcher = &platform::LauncherOrLocal(
-          callbacks_.project_launcher ? callbacks_.project_launcher() : nullptr),
+      .launcher = project::SharedLauncherOrLocal(callbacks_.project_launcher),
   };
 }
 
@@ -199,11 +198,12 @@ std::optional<std::string> PatchApplyService::BuildPatchForRequest(
     const auto& selection = *request.target.line_selection;
     return project::GenerateComparePatchForRows(
         model, request.target.relative_path, selection.first_model_row,
-        selection.last_model_row);
+        selection.last_model_row, project::PatchOptionsFor(request.operation));
   }
   if (request.target.hunk.has_value()) {
     return project::GenerateComparePatch(model, request.target.relative_path,
-                                         request.target.hunk->hunk_index);
+                                         request.target.hunk->hunk_index,
+                                         project::PatchOptionsFor(request.operation));
   }
   return std::nullopt;
 }
@@ -291,13 +291,23 @@ bool PatchApplyService::RejectIgnoreWhitespaceApply(const CompareTabState& compa
   return true;
 }
 
+bool PatchApplyService::RejectApplyOverUnsavedEdits(const CompareTabState& compare_tab) {
+  if (!compare_tab.right_viewport.dirty()) {
+    return false;
+  }
+  ReportResult({.category = PatchApplyResultCategory::UnsupportedTarget,
+                .detail = "Save the file first: staging, unstaging and discarding act on the file on disk, "
+                          "and this one has edits that are not saved."});
+  return true;
+}
+
 std::optional<PatchApplyService::ResolvedPatch> PatchApplyService::ResolvePatch(
     CompareTabState& compare_tab,
     PatchOperationKind operation,
     bool line_scope,
     std::string_view unavailable_detail,
     std::string_view empty_patch_detail) {
-  if (RejectIgnoreWhitespaceApply(compare_tab)) {
+  if (RejectIgnoreWhitespaceApply(compare_tab) || RejectApplyOverUnsavedEdits(compare_tab)) {
     return std::nullopt;
   }
   auto request = BuildRequest(compare_tab, operation, line_scope);

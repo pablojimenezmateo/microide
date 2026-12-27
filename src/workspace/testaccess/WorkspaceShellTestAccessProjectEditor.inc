@@ -229,6 +229,7 @@
   static WorkspaceShell::MergeTabState& ActiveMerge(WorkspaceShell& shell) {
     return shell.context_.current_project_state.focused_group().active_tab().merge.value();
   }
+  static void InvalidateStaleMergeTabs(WorkspaceShell& shell) { shell.InvalidateStaleMergeTabs(); }
   static void InvalidateMergeTabsForPath(WorkspaceShell& shell,
                                          const std::filesystem::path& path) {
     shell.InvalidateMergeTabsForPath(path);
@@ -396,7 +397,7 @@
     auto& merge = ActiveMerge(shell);
     const auto surface = ActiveMergeSurfaceLayout(shell);
     const auto interaction = ActiveMergeInteractionLayout(shell);
-    const auto& conflict = merge.conflicts[conflict_index];
+    const auto& conflict = MergeVisualConflicts(merge)[conflict_index];
     return shell.BuildMergeSourceActionButtonRect(surface, interaction, conflict, incoming);
   }
   static std::array<SDL_FRect, 4> MergeResultActionRects(WorkspaceShell& shell,

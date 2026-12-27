@@ -31,9 +31,7 @@ void ForEachLineCodeLens(const render::TextRenderer& text_renderer,
     return;
   }
   const std::span<const editor::InlineTextDecoration> inline_texts = decorations.InlineTextsForLine(line);
-  const std::size_t line_cells =
-      viewport.soft_wrap() ? viewport.LogicalLineVisualWidth(row.line)
-                           : viewport.VisibleLineLayoutRef(row.line).visual_columns +
+  const std::size_t line_cells = viewport.LogicalLineVisualWidth(row.line) +
                                  editor::InlayRowDisplacement(row.hints).TotalInsertedCells();
   segments_scratch.clear();
   editor::BuildEolDecorationSegments(text_renderer, inline_texts, code_lenses,

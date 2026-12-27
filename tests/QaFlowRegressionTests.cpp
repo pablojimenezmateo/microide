@@ -173,8 +173,7 @@ void TestMarkingAnOutgoingFileReviewedMarksItsRow() {
   const auto sidebar = microide::workspace::OutgoingBranchReviewTarget(
       TestAccess::CurrentProjectState(shell).sidebar.git, root);
   const auto describe = [](const microide::compare::BranchReviewTargetIdentity& t) {
-    return t.repository_root.string() + " base=" + t.base_commit + " head=" + t.head_commit +
-           " gen=" + std::to_string(t.snapshot_generation);
+    return t.repository_root.string() + " base=" + t.base_commit + " head=" + t.head_commit;
   };
   Expect(sidebar.has_value() && *sidebar == tab.branch_target,
          "the diff should mark the target the git view reads: tab {" + describe(tab.branch_target) +
@@ -2683,6 +2682,20 @@ void TestAConflictWithWindowsLineEndingsOpensUnresolved() {
          "the result holds one side of it, not both: " + std::to_string(merge.result_viewport.line_count()) + " lines");
 }
 
+void TestAnEmptySideOfAMergeIsAFileThatExists() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  WriteFile(fixture.root / "base.txt", "one\n");
+  WriteFile(fixture.root / "incoming.txt", "");
+  WriteFile(fixture.root / "current.txt", "one changed\n");
+  WriteFile(fixture.root / "result.txt", "one changed\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  const auto& conflict = TestAccess::ActiveMerge(fixture.shell).file_conflict;
+  Expect(!conflict.requires_existence_choice && conflict.kind != compare::MergeFileConflictKind::DeletedByThem,
+         "a side that is an empty file was not deleted: " + conflict.summary);
+}
+
 void TestAConflictGitTrimmedToItsDifferingLinesOpensUnresolved() {
   FlowFixture fixture("notes.txt", "notes\n");
   WriteFile(fixture.root / "base.txt", "1\n2\n3\n");
@@ -2717,6 +2730,116 @@ void TestAConflictGitSplitInTwoBlocksOpensUnresolved() {
   TestAccess::ApplyMergeChoice(fixture.shell, compare::MergeChoice::Incoming);
   Expect(merge.result_viewport.SerializeDocumentText() == "1\nY1\n" + shared + "Y2\n9\n",
          "accepting Remote leaves Remote's text: " + merge.result_viewport.SerializeDocumentText());
+}
+
+void TestAHeadingUnderlineInsideAConflictIsNotItsSeparator() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  const std::string local = "Title\n==========\nmine\n";
+  WriteFile(fixture.root / "base.txt", "t\n");
+  WriteFile(fixture.root / "incoming.txt", "theirs\n");
+  WriteFile(fixture.root / "current.txt", local);
+  WriteFile(fixture.root / "result.txt", "<<<<<<< HEAD\n" + local + "=======\ntheirs\n>>>>>>> in\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  const auto& merge = TestAccess::ActiveMerge(fixture.shell);
+  Expect(merge.conflicts.size() == 1 && !merge.conflicts.front().resolved, "the conflict is still to resolve");
+  TestAccess::ApplyMergeChoice(fixture.shell, compare::MergeChoice::Current);
+  Expect(merge.result_viewport.SerializeDocumentText() == local,
+         "accepting Local leaves Local's text, underline included: " + merge.result_viewport.SerializeDocumentText());
+}
+
+void TestMarkResolvedAsksAgainAfterTheResultIsEdited() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  WriteFile(fixture.root / "base.txt", "zero\none\ntwo\n");
+  WriteFile(fixture.root / "incoming.txt", "zero\none incoming\ntwo\n");
+  WriteFile(fixture.root / "current.txt", "zero\none current\ntwo\n");
+  WriteFile(fixture.root / "result.txt", "zero\n<<<<<<< HEAD\none current\n=======\none incoming\n>>>>>>> in\ntwo\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  auto& merge = TestAccess::ActiveMerge(fixture.shell);
+  TestAccess::MarkMergeResolved(fixture.shell);
+  Expect(merge.status_message.find("still unresolved") != std::string::npos, "the first Mark Resolved asks");
+  merge.status_message.clear();
+  merge.result_viewport.MoveCursorTo(0, 0);
+  merge.result_viewport.InsertText("x");
+  TestAccess::MarkMergeResolved(fixture.shell);
+  Expect(merge.status_message.find("still unresolved") != std::string::npos && !merge.marked_resolved,
+         "Mark Resolved after an edit asks again about the conflict still unresolved: " + merge.status_message);
+}
+
+void TestScrollingTheMergeMovesTheHoverToWhatIsUnderThePointer() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  std::string tail;
+  for (int line = 0; line < 400; ++line) {
+    tail += "line " + std::to_string(line) + "\n";
+  }
+  const auto text = [&](std::string_view side) { return "one " + std::string(side) + "\n" + tail; };
+  WriteFile(fixture.root / "base.txt", text("base"));
+  WriteFile(fixture.root / "incoming.txt", text("incoming"));
+  WriteFile(fixture.root / "current.txt", text("current"));
+  WriteFile(fixture.root / "result.txt", "<<<<<<< HEAD\none current\n=======\none incoming\n>>>>>>> in\n" + tail);
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the merge");
+  const auto& merge = TestAccess::ActiveMerge(fixture.shell);
+  const SDL_FRect accept = TestAccess::MergeSourceAcceptRect(fixture.shell, 0, true);
+  const float x = accept.x + accept.w / 2.0f;
+  const float y = accept.y + accept.h / 2.0f;
+  (void)DispatchEvents(fixture.shell, {MouseMotionEvent(x, y)});
+  Expect(merge.hover_state.has_value() && merge.hover_state->kind == workspace::MergeHoverState::Kind::IncomingAccept,
+         "the pointer rests on Accept Remote");
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseWheelEvent(x, y, -20.0f)}), "the scrolled merge");
+  Expect(merge.scroll_row > 10, "the conflict scrolled out of view");
+  Expect(!merge.hover_state.has_value(),
+         "after the scroll nothing of the conflict is under the pointer, so nothing of it is hovered");
+}
+
+void TestAMergeOpensWithTheSettingsOfTheEditor() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.wrap word") &&
+             TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.tab_size 7"),
+         "the editor wraps, with tabs of seven columns");
+  for (const char* side : {"base.txt", "incoming.txt", "current.txt", "result.txt"}) {
+    WriteFile(fixture.root / side, "\tone\n");
+  }
+  for (const char* result : {"result.txt", "new_result.txt"}) {
+    Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                       fixture.root / "current.txt", fixture.root / result),
+           "the merge editor opens");
+    const editor::TextViewport& viewport = TestAccess::ActiveMerge(fixture.shell).result_viewport;
+    Expect(viewport.soft_wrap() && viewport.tab_size() == 7,
+           std::string(result) + " wraps and has tabs of seven columns, not " + std::to_string(viewport.tab_size()));
+  }
+}
+
+void TestAnAcceptButtonIsPressedWhereItIsPaintedUnderWordWrap() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  const std::string filler = std::string(600, 'w') + "\n";
+  const auto text = [&](std::string_view side) { return filler + "one " + std::string(side) + "\nlast\n"; };
+  WriteFile(fixture.root / "base.txt", text("base"));
+  WriteFile(fixture.root / "incoming.txt", text("incoming"));
+  WriteFile(fixture.root / "current.txt", text("current"));
+  WriteFile(fixture.root / "result.txt",
+            filler + "<<<<<<< HEAD\none current\n=======\none incoming\n>>>>>>> in\nlast\n");
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.wrap word"), "word wrap is on");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the wrapped merge");
+  const auto& merge = TestAccess::ActiveMerge(fixture.shell);
+  Expect(merge.conflicts.size() == 1 && workspace::MergeVisualConflicts(merge)[0].incoming_start_line > 1,
+         "the conflict sits below a line that wraps");
+  const SDL_FRect accept = TestAccess::MergeSourceAcceptRect(fixture.shell, 0, true);
+  const float x = accept.x + accept.w / 2.0f;
+  const float y = accept.y + accept.h / 2.0f;
+  (void)DispatchEvents(fixture.shell, {MouseMotionEvent(x, y)});
+  (void)fixture.Click(accept);
+  Expect(merge.result_viewport.SerializeDocumentText() == text("incoming"),
+         "a click on Accept Remote where it is painted takes Remote: " +
+             merge.result_viewport.SerializeDocumentText().substr(filler.size()));
 }
 
 void TestTheNextConflictIsRevealedUnderWordWrap() {
@@ -8058,6 +8181,162 @@ void TestHoverAndClicksFollowInlayHints() {
   Expect(viewport.cursor_line() == 0 && viewport.cursor_column() == 10,
          "a click in an edited file ignores the hints it no longer shows: column " +
              std::to_string(viewport.cursor_column()));
+}
+
+std::string WordsOfFour(std::size_t count) {
+  std::string line;
+  for (std::size_t i = 0; i < count; ++i) {
+    line += "word ";
+  }
+  return line;
+}
+
+struct WrappedHints {
+  FlowFixture fixture{"wrapped_hint.c", WordsOfFour(60) + "\nint x;\n"};
+  editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+
+  WrappedHints() {
+    viewport.SetSoftWrap(true);
+    fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the wrapped line");
+  }
+
+  void Publish(std::vector<std::pair<std::uint32_t, std::string>> hints) {
+    editor::PluginDecorationData data;
+    for (auto& [column, text] : hints) {
+      data.inline_texts.push_back(editor::InlineTextDecoration{.line = 0, .anchor_column = column, .text = std::move(text)});
+    }
+    data.code_lenses.push_back(editor::CodeLensDecoration{.line = 0, .text = "2 uses", .command = "refs.show"});
+    auto& decorations = TestAccess::CurrentProjectState(fixture.shell).EnsurePluginPresentation().decorations;
+    (void)decorations.ReplaceForOwnerFile("qa", fixture.file, std::move(data));
+    workspace::RenderInvalidation frame;
+    frame.frame = true;
+    fixture.ExpectFresh(frame, "the published hints");
+  }
+
+  std::size_t EndOfRow(std::size_t row) const { return viewport.WrappedVisualRowLayout(row).visual_end; }
+
+  std::size_t ColumnClickedAt(std::size_t row, float display_column) {
+    const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+    const util::JsonValue& pane = ui["editors"][std::size_t{0}];
+    const float x = static_cast<float>(pane["textX"].AsDouble() + display_column * pane["charWidth"].AsDouble());
+    const float y = static_cast<float>(pane["rows"][row]["y"].AsDouble() + 0.5 * pane["lineHeight"].AsDouble());
+    (void)DispatchEvents(fixture.shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y),
+                                         MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, x, y)});
+    return viewport.cursor_column();
+  }
+
+  std::string HintsOfRow(std::size_t row) {
+    std::string text;
+    const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+    for (const util::JsonValue& hint : ui["editors"][std::size_t{0}]["rows"][row]["hints"].AsArray()) {
+      text += std::to_string(hint["cells"].AsInt()) + "@" + std::to_string(hint["column"].AsInt()) + " ";
+    }
+    return text;
+  }
+};
+
+void TestHintsAreShownInWrappedLinesAndWrapThem() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  WrappedHints hints;
+  const std::size_t plain_end = hints.EndOfRow(0);
+  hints.Publish({{5, "name: "}});
+  Expect(hints.HintsOfRow(0) == "6@6 ", "the hint is on the first row: " + hints.HintsOfRow(0));
+  const std::size_t end = hints.EndOfRow(0);
+  Expect(end < plain_end && end + 6 <= hints.viewport.visible_columns(),
+         "whose text ends sooner by what the hint takes: " + std::to_string(end) + " after " + std::to_string(plain_end));
+  Expect(hints.ColumnClickedAt(0, 3.0f) == 3, "a click left of the hint is where it is");
+  Expect(hints.ColumnClickedAt(0, 7.0f) == 5, "a click on the hint is at its place in the text");
+  Expect(hints.ColumnClickedAt(0, 13.0f) == 7, "a click right of the hint is on the character drawn there");
+  PublishProblem(hints.fixture, 0, 10, 14);
+  Expect(ProblemAtColumn(hints.fixture, ShownRowOfLine(hints.fixture, 1), 13.0f + 6.0f),
+         "the problem is found where its last letter is drawn");
+
+  hints.Publish({{5, "name: "}, {static_cast<std::uint32_t>(end), "to: "}});
+  Expect(hints.EndOfRow(0) == end, "a hint where a row ends leaves that row as it is");
+  Expect(hints.HintsOfRow(0) == "6@6 " && hints.HintsOfRow(1) == "4@" + std::to_string(end + 1) + " ",
+         "and begins the next one: " + hints.HintsOfRow(0) + "/ " + hints.HintsOfRow(1));
+  Expect(hints.ColumnClickedAt(1, 7.0f) == end + 3, "where a click is on the character drawn there too");
+  const auto caret = TestAccess::ActiveTextInputArea(hints.fixture.shell);
+  const ShownRow row = ShownRowOfLine(hints.fixture, 1);
+  Expect(caret.has_value() && std::fabs(caret->x - (row.x_of_first_column + 7.0f * row.char_width)) < 1.0f,
+         "and a popup at the caret opens where the caret is drawn");
+}
+
+void TestTypingInAWrappedLineDropsItsHintsAndUndoBringsThemBack() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  WrappedHints hints;
+  const std::size_t plain_end = hints.EndOfRow(0);
+  hints.Publish({{5, "name: "}});
+  const std::size_t end = hints.EndOfRow(0);
+  hints.viewport.MoveCursorTo(1, 0);
+  hints.fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the caret below the hints");
+  hints.fixture.ExpectFresh(DispatchEvents(hints.fixture.shell, {TextInputEvent("y")}), "typing below the hints");
+  Expect(hints.HintsOfRow(0).empty() && hints.EndOfRow(0) == plain_end, "an edited file shows no hints and no room for them");
+  hints.fixture.ExpectFresh(DispatchEvents(hints.fixture.shell, {KeyDownEvent(SDLK_Z, SDL_KMOD_CTRL)}),
+                            "undo back to the saved text");
+  Expect(hints.HintsOfRow(0) == "6@6 " && hints.EndOfRow(0) == end, "and they are back with the text they were for");
+}
+
+void TestALensFollowsTheHintsOfTheLastWrappedRow() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  WrappedHints hints;
+  hints.Publish({});
+  const std::optional<SDL_FRect> alone = hints.fixture.ElementRect("button:lens/2 uses");
+  hints.Publish({{298, "name: "}});
+  const std::optional<SDL_FRect> beside_a_hint = hints.fixture.ElementRect("button:lens/2 uses");
+  const float char_width = ShownRowOfLine(hints.fixture, 1).char_width;
+  Expect(alone.has_value() && beside_a_hint.has_value() &&
+             std::fabs(beside_a_hint->x - alone->x - 6.0f * char_width) < 1.0f,
+         "the lens is drawn and pressed after the text, the hint in it included");
+}
+
+void TestTheTextInputAreaIsOnTheWrappedRowOfTheCaret() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  const std::string text = "  " + std::string(600, 'x') + "\nlast\n";
+  const auto expect_on_its_row = [](const std::optional<SDL_FRect>& area, const editor::TextViewport& viewport,
+                                    float text_x, float first_line_y, float char_width, float line_height,
+                                    const std::string& what) {
+    const auto row = viewport.WrappedVisualRowLayout(viewport.cursor_visual_row());
+    Expect(row.visual_start > 0 && row.indent == 2, what + ": the caret is on a row below the first");
+    const float x = text_x + static_cast<float>(row.indent + viewport.cursor_visual_column() - row.visual_start) * char_width;
+    const float y = first_line_y + static_cast<float>(viewport.cursor_visual_row() - viewport.scroll_line()) * line_height;
+    Expect(area.has_value() && std::fabs(area->x - x) < 1.0f && std::fabs(area->y + 1.0f - y) < 1.0f,
+           what + ": the text-input area is where the caret is drawn, at " + std::to_string(x) + "," + std::to_string(y) +
+               ", not at " + (area.has_value() ? std::to_string(area->x) + "," + std::to_string(area->y + 1.0f) : "nothing"));
+  };
+  FlowFixture fixture("wrap.txt", text);
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.wrap word"), "word wrap is on");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the wrapped file");
+  editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+  viewport.MoveCursorTo(0, 300);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the caret in the wrapped line");
+  const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+  const util::JsonValue& pane = ui["editors"][std::size_t{0}];
+  const auto number = [&pane](const char* name) { return static_cast<float>(pane[name].AsDouble()); };
+  expect_on_its_row(TestAccess::ActiveTextInputArea(fixture.shell), viewport, number("textX"), number("firstLineY"),
+                    number("charWidth"), number("lineHeight"), "an editor");
+
+  for (const char* side : {"base.txt", "incoming.txt", "current.txt", "result.txt"}) {
+    WriteFile(fixture.root / side, text);
+  }
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the wrapped merge");
+  auto& merge = TestAccess::ActiveMerge(fixture.shell);
+  merge.result_viewport.MoveCursorTo(0, 300);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the caret in the merge's wrapped line");
+  const auto grid = TestAccess::ActiveMergeInteractionLayout(fixture.shell).result.text;
+  expect_on_its_row(TestAccess::ActiveTextInputArea(fixture.shell), merge.result_viewport, grid.text_x, grid.first_line_y,
+                    grid.char_width, grid.line_height, "a merge");
 }
 
 void TestACodeLensBelowAFoldTakesItsClick() {
@@ -13632,6 +13911,13 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/HoverBelowAFoldReadsTheLineUnderThePointer", TestHoverBelowAFoldReadsTheLineUnderThePointer);
   AddTest(tests, "QaFlowRegression/HoverOnAWrappedLineReadsTheRowUnderThePointer", TestHoverOnAWrappedLineReadsTheRowUnderThePointer);
   AddTest(tests, "QaFlowRegression/HoverAndClicksFollowInlayHints", TestHoverAndClicksFollowInlayHints);
+  AddTest(tests, "QaFlowRegression/HintsAreShownInWrappedLinesAndWrapThem", TestHintsAreShownInWrappedLinesAndWrapThem);
+  AddTest(tests, "QaFlowRegression/TypingInAWrappedLineDropsItsHintsAndUndoBringsThemBack",
+          TestTypingInAWrappedLineDropsItsHintsAndUndoBringsThemBack);
+  AddTest(tests, "QaFlowRegression/ALensFollowsTheHintsOfTheLastWrappedRow",
+          TestALensFollowsTheHintsOfTheLastWrappedRow);
+  AddTest(tests, "QaFlowRegression/TheTextInputAreaIsOnTheWrappedRowOfTheCaret",
+          TestTheTextInputAreaIsOnTheWrappedRowOfTheCaret);
   AddTest(tests, "QaFlowRegression/ACodeLensBelowAFoldTakesItsClick", TestACodeLensBelowAFoldTakesItsClick);
   AddTest(tests, "QaFlowRegression/HoverUnderAStickyBandResolvesThePointersLine",
           TestHoverUnderAStickyBandResolvesThePointersLine);
@@ -13709,10 +13995,20 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestDividersDraggedOverAStackedDiffDamageAllItsBackgroundPaints);
   AddTest(tests, "QaFlowRegression/DividersDraggedOverAStackedMergeDamageAllItsBackgroundPaints",
           TestDividersDraggedOverAStackedMergeDamageAllItsBackgroundPaints);
+  AddTest(tests, "QaFlowRegression/AnEmptySideOfAMergeIsAFileThatExists", TestAnEmptySideOfAMergeIsAFileThatExists);
   AddTest(tests, "QaFlowRegression/AConflictGitTrimmedToItsDifferingLinesOpensUnresolved",
           TestAConflictGitTrimmedToItsDifferingLinesOpensUnresolved);
   AddTest(tests, "QaFlowRegression/AConflictGitSplitInTwoBlocksOpensUnresolved",
           TestAConflictGitSplitInTwoBlocksOpensUnresolved);
+  AddTest(tests, "QaFlowRegression/AHeadingUnderlineInsideAConflictIsNotItsSeparator",
+          TestAHeadingUnderlineInsideAConflictIsNotItsSeparator);
+  AddTest(tests, "QaFlowRegression/MarkResolvedAsksAgainAfterTheResultIsEdited",
+          TestMarkResolvedAsksAgainAfterTheResultIsEdited);
+  AddTest(tests, "QaFlowRegression/ScrollingTheMergeMovesTheHoverToWhatIsUnderThePointer",
+          TestScrollingTheMergeMovesTheHoverToWhatIsUnderThePointer);
+  AddTest(tests, "QaFlowRegression/AMergeOpensWithTheSettingsOfTheEditor", TestAMergeOpensWithTheSettingsOfTheEditor);
+  AddTest(tests, "QaFlowRegression/AnAcceptButtonIsPressedWhereItIsPaintedUnderWordWrap",
+          TestAnAcceptButtonIsPressedWhereItIsPaintedUnderWordWrap);
   AddTest(tests, "QaFlowRegression/TheNextConflictIsRevealedUnderWordWrap", TestTheNextConflictIsRevealedUnderWordWrap);
   AddTest(tests, "QaFlowRegression/AConflictWithWindowsLineEndingsOpensUnresolved",
           TestAConflictWithWindowsLineEndingsOpensUnresolved);

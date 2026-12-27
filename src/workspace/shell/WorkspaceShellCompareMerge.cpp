@@ -100,13 +100,14 @@ DiffTabCoordinator WorkspaceShell::MakeDiffTabCoordinator() {
                      const std::string& base_content,
                      const std::string& incoming_content,
                      const std::string& current_content,
+                     compare::MergeSidesPresent sides_present,
                      const std::string& incoming_label,
                      const std::string& result_label,
                      const std::string& current_label,
                      std::size_t selected_hunk,
                      bool persistable) {
                 return BuildMergeTabFromBuffers(output_path, base_content, incoming_content,
-                                                current_content, incoming_label, result_label,
+                                                current_content, sides_present, incoming_label, result_label,
                                                 current_label, selected_hunk, persistable);
               },
           .finalize_git_merge_tab =
@@ -139,8 +140,7 @@ DiffTabCoordinator WorkspaceShell::MakeDiffTabCoordinator() {
           .begin_git_conflict_prefetch =
               [this](const std::filesystem::path& path, bool discard_edits) {
                 const std::filesystem::path root = context_.current_project_state.root;
-                std::shared_ptr<const platform::ProcessLauncher> launcher =
-                    context_.current_project_state.shared_launcher();
+                auto launcher = context_.current_project_state.shared_launcher();
                 auto cache = std::make_shared<project::GitRevisionBlobCache>();
                 (void)file_io_.reads.Begin({
                     .path = path,
@@ -412,7 +412,8 @@ void WorkspaceShell::RequestComparePickerFileHistory(const std::filesystem::path
   picker.active_request_generation = generation;
 
   const std::filesystem::path root = context_.current_project_state.root;
-  const platform::ProcessLauncher* launcher = &context_.current_project_state.launcher();
+  const std::shared_ptr<const platform::ProcessLauncher> launcher =
+      context_.current_project_state.shared_launcher();
   auto provider = compare_picker_file_history_provider_
                       ? compare_picker_file_history_provider_
                       : std::function<project::GitFileHistoryResult(
@@ -439,7 +440,8 @@ void WorkspaceShell::RequestComparePickerRefs(const bool include_commits) {
   picker.active_request_generation = generation;
 
   const std::filesystem::path root = context_.current_project_state.root;
-  const platform::ProcessLauncher* launcher = &context_.current_project_state.launcher();
+  const std::shared_ptr<const platform::ProcessLauncher> launcher =
+      context_.current_project_state.shared_launcher();
   auto branches_provider =
       compare_picker_branches_provider_
           ? compare_picker_branches_provider_

@@ -599,7 +599,7 @@ void CompareInteractionCoordinator::ApplyMergeChoice(compare::MergeChoice choice
   conflict.valid = true;
   conflict.resolved = true;
   merge_tab->marked_resolved = false;
-  merge_tab->unresolved_override_prompt_pending = false;
+  merge_tab->unresolved_override_prompt.reset();
   const long long line_delta =
       static_cast<long long>(conflict.end_line) - static_cast<long long>(previous_end);
   for (std::size_t i = selected_hunk + 1; i < merge_tab->conflicts.size(); ++i) {
@@ -635,7 +635,7 @@ void CompareInteractionCoordinator::ResetMergeHunk() {
   ApplyMergeChoice(conflict.bootstrap_choice);
   conflict.resolved = false;
   merge_tab->marked_resolved = false;
-  merge_tab->unresolved_override_prompt_pending = false;
+  merge_tab->unresolved_override_prompt.reset();
 }
 
 void CompareInteractionCoordinator::JumpNextUnresolvedMergeConflict() {
@@ -699,8 +699,10 @@ void CompareInteractionCoordinator::MarkMergeResolved() {
   const auto unresolved = static_cast<std::size_t>(
       std::count_if(merge_tab->conflicts.begin(), merge_tab->conflicts.end(),
                     [](const MergeTrackedConflict& conflict) { return conflict.valid && !conflict.resolved; }));
-  if (unresolved > 0 && !merge_tab->unresolved_override_prompt_pending) {
-    merge_tab->unresolved_override_prompt_pending = true;
+  const MergeUnresolvedPrompt prompt{.result_revision = merge_tab->result_viewport.content_revision(),
+                                     .unresolved = unresolved};
+  if (unresolved > 0 && merge_tab->unresolved_override_prompt != prompt) {
+    merge_tab->unresolved_override_prompt = prompt;
     merge_tab->status_message =
         std::to_string(unresolved) + (unresolved == 1 ? " conflict is" : " conflicts are") +
         " still unresolved. Choose Mark Resolved again to keep the result as shown.";
@@ -710,7 +712,7 @@ void CompareInteractionCoordinator::MarkMergeResolved() {
     operations_.request_frame();
     return;
   }
-  merge_tab->unresolved_override_prompt_pending = false;
+  merge_tab->unresolved_override_prompt.reset();
 
   const bool result_should_exist = ResolvedResultShouldExist(*merge_tab);
 

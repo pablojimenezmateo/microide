@@ -52,7 +52,6 @@ PersistedBranchReviewTarget ToPersistedTarget(const compare::BranchReviewTargetS
       .repository_root = target_state.target.repository_root,
       .base_commit = target_state.target.base_commit,
       .head_commit = target_state.target.head_commit,
-      .snapshot_generation = target_state.target.snapshot_generation,
       .last_accessed_unix_ms = target_state.last_accessed_unix_ms,
       .reviewed_files = {},
       .reviewed_hunks = {},
@@ -102,7 +101,6 @@ compare::BranchReviewTargetState FromPersistedTarget(const PersistedBranchReview
               .repository_root = persisted.repository_root,
               .base_commit = persisted.base_commit,
               .head_commit = persisted.head_commit,
-              .snapshot_generation = persisted.snapshot_generation,
           },
       .reviewed_files = {},
       .reviewed_hunks = {},
@@ -207,7 +205,7 @@ std::optional<compare::BranchReviewTargetIdentity> OutgoingBranchReviewTarget(
   if (!git_state.repo_available || git_state.base_ref.empty() || repository_root.empty()) {
     return std::nullopt;
   }
-  return compare::MakeBranchReviewTargetIdentity(repository_root, git_state.base_ref, "HEAD", git_state.snapshot_generation);
+  return compare::MakeBranchReviewTargetIdentity(repository_root, git_state.base_ref, "HEAD");
 }
 
 }

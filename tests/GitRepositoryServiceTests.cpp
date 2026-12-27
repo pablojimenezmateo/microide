@@ -295,7 +295,7 @@ void TestAsyncRefreshCountsGlobalCounterOnce() {
   const int before = microide::util::GetBackgroundTaskCount();
   Expect(before == base + 1, "the occupying task should raise the global counter by one");
 
-  service.RequestRefresh(repo_path, platform::LocalProcessLauncher(),
+  service.RequestRefresh(repo_path, microide::project::BorrowLauncher(platform::LocalProcessLauncher()),
                          GitSidebarRefreshScope::StatusOnly, OutgoingBaseChoice{}, false);
   Expect(microide::util::GetBackgroundTaskCount() == before + 1,
          "an async git refresh must raise the global counter by exactly one (no double-count)");
@@ -344,7 +344,7 @@ void TestConcurrentRefreshBurstStaysLiveAndBalanced() {
   for (int t = 0; t < kThreads; ++t) {
     threads.emplace_back([&]() {
       for (int i = 0; i < kPerThread; ++i) {
-        service.RequestRefresh(repo_path, platform::LocalProcessLauncher(),
+        service.RequestRefresh(repo_path, microide::project::BorrowLauncher(platform::LocalProcessLauncher()),
                                GitSidebarRefreshScope::StatusOnly,
                                OutgoingBaseChoice{}, false);
       }
@@ -363,7 +363,7 @@ void TestConcurrentRefreshBurstStaysLiveAndBalanced() {
          "concurrent refresh burst must drain the global background-task counter to baseline");
 
   const std::uint64_t generation_before = service.CurrentState().generation;
-  service.RequestRefresh(repo_path, platform::LocalProcessLauncher(), GitSidebarRefreshScope::Full,
+  service.RequestRefresh(repo_path, microide::project::BorrowLauncher(platform::LocalProcessLauncher()), GitSidebarRefreshScope::Full,
                          OutgoingBaseChoice{}, false);
   bool published = false;
   for (int i = 0; i < 1000 && !published; ++i) {
@@ -413,7 +413,7 @@ void TestBlockingRepositoryStateProviderIsAsync() {
   OutgoingBaseChoice choice;
   choice.kind = OutgoingBaseChoice::Kind::SpecificRef;
   choice.custom_ref = "HEAD~1";
-  service.RequestRefresh("/fake/repo", platform::LocalProcessLauncher(),
+  service.RequestRefresh("/fake/repo", microide::project::BorrowLauncher(platform::LocalProcessLauncher()),
                          GitSidebarRefreshScope::StatusOnly, choice, false);
 
   for (int i = 0; i < 2000 && provider_calls.load() == 0; ++i) {
@@ -467,7 +467,7 @@ void TestAStatusOfTheProjectLeftIsNotTheNextProjects() {
         return state;
       });
   const auto refresh = [&](const char* root) {
-    service.RequestRefresh(root, platform::LocalProcessLauncher(), GitSidebarRefreshScope::StatusOnly,
+    service.RequestRefresh(root, microide::project::BorrowLauncher(platform::LocalProcessLauncher()), GitSidebarRefreshScope::StatusOnly,
                            OutgoingBaseChoice{}, false);
   };
 
@@ -520,9 +520,9 @@ void TestALaterSmallerRefreshStillAnswersTheLargerOne() {
   OutgoingBaseChoice choice;
   choice.kind = OutgoingBaseChoice::Kind::SpecificRef;
   choice.custom_ref = "HEAD~1";
-  service.RequestRefresh(repo_path, platform::LocalProcessLauncher(), GitSidebarRefreshScope::Full, choice, false);
+  service.RequestRefresh(repo_path, microide::project::BorrowLauncher(platform::LocalProcessLauncher()), GitSidebarRefreshScope::Full, choice, false);
   started.get_future().wait();
-  service.RequestRefresh(repo_path, platform::LocalProcessLauncher(), GitSidebarRefreshScope::StatusOnly, choice,
+  service.RequestRefresh(repo_path, microide::project::BorrowLauncher(platform::LocalProcessLauncher()), GitSidebarRefreshScope::StatusOnly, choice,
                          false);
   release.set_value();
   published.get_future().wait();
@@ -556,6 +556,30 @@ void TestOutgoingFilesGitCannotListAreAnError() {
   Expect(refresh_against("HEAD").empty(), "nothing outgoing is no error");
   Expect(refresh_against("gone").find("gone") != std::string::npos,
          "a base git cannot compare with is one, not an empty list");
+}
+
+void TestABaseBranchCreatedLaterIsFoundByTheNextFullRefresh() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path repo_path = temp_dir.path() / "repo";
+  InitializeGitRepo(repo_path);
+  WriteFile(repo_path / "seed.txt", "seed\n");
+  CommitAll(repo_path, "base", "base");
+  RequireGitCommandSuccess(repo_path, {"checkout", "-q", "-b", "feature"}, "work on a feature branch");
+  RequireGitCommandSuccess(repo_path, {"branch", "-D", "main"}, "with no main branch");
+
+  ProjectBackgroundExecutor executor;
+  GitRepositoryService service(executor);
+  const auto base_label = [&] {
+    service.RunRefreshSynchronouslyForTesting(repo_path, platform::LocalProcessLauncher(),
+                                              GitSidebarRefreshScope::Full, OutgoingBaseChoice{}, false);
+    GitSidebarState::RefreshSnapshot snapshot;
+    Expect(service.ConsumePendingSidebarSnapshot(&snapshot), "the refresh is published");
+    return snapshot.base_label;
+  };
+  Expect(base_label().empty(), "no base branch to compare with yet");
+  RequireGitCommandSuccess(repo_path, {"branch", "main"}, "main is created at the same commit");
+  Expect(base_label() == "main", "the next full refresh compares with the new main");
+  executor.Shutdown();
 }
 
 void TestOutgoingBaseResolutionIsMemoizedByRepositoryIdentity() {
@@ -692,6 +716,8 @@ void RegisterGitRepositoryServiceTests(std::vector<TestCase>& tests) {
           TestALaterSmallerRefreshStillAnswersTheLargerOne);
   AddTest(tests, "GitRepositoryService/AStatusOfTheProjectLeftIsNotTheNextProjects",
           TestAStatusOfTheProjectLeftIsNotTheNextProjects);
+  AddTest(tests, "GitRepositoryService/ABaseBranchCreatedLaterIsFoundByTheNextFullRefresh",
+          TestABaseBranchCreatedLaterIsFoundByTheNextFullRefresh);
   AddTest(tests, "GitRepositoryService/OutgoingBaseResolutionIsMemoizedByRepositoryIdentity",
           TestOutgoingBaseResolutionIsMemoizedByRepositoryIdentity);
 }

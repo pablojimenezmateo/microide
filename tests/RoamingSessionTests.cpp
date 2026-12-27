@@ -133,7 +133,7 @@ void TestARoamingCommentKeepsItsSentStamp() {
   const std::filesystem::path work_mirror = "/home/work/repo";
   const std::filesystem::path home_mirror = "/home/me/repo";
   BranchReviewStateService work;
-  const auto review = MakeBranchReviewTargetIdentity(work_mirror, "origin/main", "HEAD", 1);
+  const auto review = MakeBranchReviewTargetIdentity(work_mirror, "origin/main", "HEAD");
   work.SetNote(review, BranchReviewNoteScope::File, "a.cpp", std::nullopt, "sent one");
   Expect(work.MarkNotesSent(review) == 1, "the comment is sent");
   work.SetNote(review, BranchReviewNoteScope::File, "b.cpp", std::nullopt, "unsent one");
@@ -144,7 +144,7 @@ void TestARoamingCommentKeepsItsSentStamp() {
   Expect(theirs.has_value() && microide::workspace::MergeRoamingReview(*theirs, &home_state), "the review arrives");
   BranchReviewStateService home;
   microide::workspace::LoadBranchReviewStateFromPersisted(home_state, &home);
-  const auto home_review = MakeBranchReviewTargetIdentity(home_mirror, "origin/main", "HEAD", 0);
+  const auto home_review = MakeBranchReviewTargetIdentity(home_mirror, "origin/main", "HEAD");
   Expect(home.NoteCount(home_review) == 1 && home.NotesAsReferences(home_review) == "b.cpp: unsent one",
          "the other machine sends only the comment not sent yet: " + home.NotesAsReferences(home_review));
 }
@@ -158,7 +158,7 @@ void TestARoamingLineCommentKeepsItsLines() {
   const std::filesystem::path home_mirror = "/home/me/repo";
   const auto model = microide::compare::BuildCompareModel("a\nb\nc\n", "a\nB1\nB2\nB3\nc\n");
   BranchReviewStateService work;
-  const auto review = MakeBranchReviewTargetIdentity(work_mirror, "origin/main", "HEAD", 1);
+  const auto review = MakeBranchReviewTargetIdentity(work_mirror, "origin/main", "HEAD");
   work.SetLineNote(review, "a.cpp", microide::compare::ComputeBranchReviewHunkIdentity(model, 0, "a.cpp"),
                    BranchReviewLineSpan{.side = BranchReviewLineSide::New,
                                         .first_offset = 1,
@@ -173,7 +173,7 @@ void TestARoamingLineCommentKeepsItsLines() {
   Expect(theirs.has_value() && microide::workspace::MergeRoamingReview(*theirs, &home_state), "the review arrives");
   BranchReviewStateService home;
   microide::workspace::LoadBranchReviewStateFromPersisted(home_state, &home);
-  const auto home_review = MakeBranchReviewTargetIdentity(home_mirror, "origin/main", "HEAD", 0);
+  const auto home_review = MakeBranchReviewTargetIdentity(home_mirror, "origin/main", "HEAD");
   Expect(home.NotesAsReferences(home_review) == "a.cpp:3-4: these two",
          "the other machine has the comment on the same lines: " + home.NotesAsReferences(home_review));
 }
@@ -192,10 +192,10 @@ void TestRoamingReviewMergesTheNewerCopyOfEachTarget() {
   const std::filesystem::path home_mirror = "/home/me/.local/share/microide/remote/build/src/repo";
 
   BranchReviewStateService work;
-  const auto main_review = MakeBranchReviewTargetIdentity(work_mirror, "origin/main", "HEAD", 3);
+  const auto main_review = MakeBranchReviewTargetIdentity(work_mirror, "origin/main", "HEAD");
   const auto checkpoint = MakeBranchReviewTargetIdentity(work_mirror, "refs/worktree/microide/review-checkpoint",
-                                                         "WORKTREE", 9);
-  const auto elsewhere = MakeBranchReviewTargetIdentity("/somewhere/else", "main", "HEAD", 1);
+                                                         "WORKTREE");
+  const auto elsewhere = MakeBranchReviewTargetIdentity("/somewhere/else", "main", "HEAD");
   work.MarkFileReviewed(main_review, work_mirror / "src/a.cpp", 0xfeedfacecafebeefULL);
   work.MarkHunkReviewed(main_review, {.path = "src/b.cpp", .old_start = 4, .old_count = 2, .new_start = 4,
                                       .new_count = 5, .content_hash = 0xffffffffffffffffULL});
@@ -218,9 +218,9 @@ void TestRoamingReviewMergesTheNewerCopyOfEachTarget() {
   Expect(theirs.has_value() && MergeRoamingReview(*theirs, &home_state), "a machine with none takes them");
   BranchReviewStateService home;
   microide::workspace::LoadBranchReviewStateFromPersisted(home_state, &home);
-  const auto home_main = MakeBranchReviewTargetIdentity(home_mirror, "origin/main", "HEAD", 0);
+  const auto home_main = MakeBranchReviewTargetIdentity(home_mirror, "origin/main", "HEAD");
   const auto home_checkpoint = MakeBranchReviewTargetIdentity(home_mirror, "refs/worktree/microide/review-checkpoint",
-                                                              "WORKTREE", 0);
+                                                              "WORKTREE");
   Expect(home.NotesAsReferences(home_main) == "src/b.cpp:4-8: this leaks \"the\" handle" &&
              home.NotesAsReferences(home_checkpoint) == "docs/plan.md: tighten this",
          "as targets of its own mirror, notes and all: " + home.NotesAsReferences(home_main));

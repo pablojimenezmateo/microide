@@ -103,8 +103,6 @@ struct CompareModel {
   bool right_final_newline_missing = false;
   bool left_absent = false;
   bool right_absent = false;
-  bool left_uses_crlf = false;
-  bool right_uses_crlf = false;
   CompareBuildScratchHandle build_scratch;
 };
 
@@ -176,5 +174,19 @@ void BuildLineDiffOpsInto(std::span<const std::string_view> left_lines,
                           detail::DiffScratch& scratch,
                           DiffOps& ops,
                           LineDiffBuildStats* stats = nullptr);
+
+class ReusedLineDiff {
+ public:
+  ReusedLineDiff();
+  ~ReusedLineDiff();
+  ReusedLineDiff(ReusedLineDiff&&) noexcept;
+  ReusedLineDiff& operator=(ReusedLineDiff&&) noexcept;
+
+  const DiffOps& Between(std::span<const std::string_view> left_lines, std::span<const std::string_view> right_lines);
+
+ private:
+  std::unique_ptr<detail::DiffScratch> scratch_;
+  DiffOps ops_;
+};
 
 }

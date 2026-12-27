@@ -84,15 +84,6 @@ std::span<const MergeTrackedConflict> MergeVisualConflicts(const MergeTabState& 
   const std::size_t source_rows = MergeSourceVisualRowCount(merge_tab);
   const std::size_t result_rows =
       static_cast<std::size_t>(std::max(0, merge_tab.result_viewport.VisualRowCount()));
-  const std::uint64_t key = merge_tab.model_revision * 0x9E3779B97F4A7C15ull ^
-                            merge_tab.result_viewport.content_revision() ^
-                            (static_cast<std::uint64_t>(source_rows) << 20) ^
-                            (static_cast<std::uint64_t>(result_rows) << 40);
-  if (merge_tab.visual_conflicts_valid && merge_tab.visual_conflicts_key == key &&
-      merge_tab.visual_conflicts.size() == merge_tab.conflicts.size()) {
-    return std::span<const MergeTrackedConflict>(merge_tab.visual_conflicts);
-  }
-
   const std::size_t source_units =
       std::max(merge_tab.model.incoming_lines.size(), merge_tab.model.current_lines.size());
   const std::size_t result_units = merge_tab.result_viewport.line_count();
@@ -110,8 +101,6 @@ std::span<const MergeTrackedConflict> MergeVisualConflicts(const MergeTabState& 
     conflict.end_line = ProjectRangeEnd(conflict.end_line, result_units, result_rows, merge_tab,
                                         false);
   }
-  merge_tab.visual_conflicts_key = key;
-  merge_tab.visual_conflicts_valid = true;
   return std::span<const MergeTrackedConflict>(merge_tab.visual_conflicts);
 }
 

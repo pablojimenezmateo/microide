@@ -1,8 +1,10 @@
 #include "TestSupport.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <optional>
 #include <thread>
 #include <unordered_set>
 
@@ -842,7 +844,7 @@ struct TwoProjectsToCommit {
 
   void Show(const std::filesystem::path& root) {
     front = root;
-    git_service.RequestRefresh(root, Local(), microide::workspace::GitSidebarRefreshScope::Full,
+    git_service.RequestRefresh(root, microide::project::BorrowLauncher(Local()), microide::workspace::GitSidebarRefreshScope::Full,
                                microide::workspace::OutgoingBaseChoice{}, false);
     Expect(WaitUntil([&] { return !git_service.IsRefreshing(); }, std::chrono::seconds(60),
                      std::chrono::milliseconds(1)),
@@ -874,6 +876,68 @@ void TestCommitsRunningInTwoProjectsBothFinish() {
   Expect(!projects.second_state.operation_in_flight && !projects.second_state.open, "the later commit finishes");
   Expect(!projects.first_state.operation_in_flight && !projects.first_state.open,
          "and so does the one started before it in the other project");
+}
+
+void TestAmendingOnlyTheMessageNeedsNothingStaged() {
+  TwoProjectsToCommit projects;
+  RequireGitCommandSuccess(projects.first, {"reset", "-q"}, "nothing is staged");
+  projects.Show(projects.first);
+  projects.service.Open(projects.first_state);
+  projects.first_state.subject.SetText("Reworded");
+  Expect(projects.service.RequestCommit(projects.first_state, CommitOperationKind::Amend),
+         "amending with nothing staged is accepted: it rewrites the message");
+  Expect(projects.service.ConfirmPendingOperation(projects.first_state) && projects.first_state.operation_in_flight,
+         "and runs once confirmed");
+  if (!projects.first_state.operation_in_flight) {
+    return;
+  }
+  projects.Finish();
+  const std::string subject = microide::project::GitRepository(projects.first, Local())
+                                  .Execute({"log", "-1", "--format=%s"})
+                                  .output;
+  Expect(subject == "Reworded\n", "the last commit carries the new message: " + subject);
+}
+
+void TestACommitThatFinishesPublishesWithoutHoldingTheServiceLock() {
+  using microide::workspace::CommitWorkflowState;
+  TwoProjectsToCommit projects;
+  std::atomic<bool> closed = false;
+  std::thread closer;
+  std::optional<CommitWorkflowState> first_form(std::in_place);
+  std::optional<CommitWorkflowState> second_form(std::in_place);
+  projects.service.SetCallbacks(microide::workspace::CommitWorkflowService::Callbacks{
+      .notify =
+          [&](const microide::workspace::NotificationService::Request&) {
+            if (closer.joinable()) {
+              return;
+            }
+            std::optional<CommitWorkflowState>& still_committing =
+                first_form.has_value() && first_form->operation_in_flight ? first_form : second_form;
+            closer = std::thread([&] {
+              still_committing.reset();
+              closed = true;
+            });
+            Await([&] { return closed.load(); },
+                  "the form of a commit still running to close while a finished one is published, which it cannot "
+                  "if the service holds its lock over that");
+          },
+      .is_in_front = [&](const std::filesystem::path& root) { return root == projects.front; },
+      .front_project_root = [&] { return projects.front; },
+      .state_for_project =
+          [&](const std::filesystem::path& root) {
+            std::optional<CommitWorkflowState>& form = root == projects.first ? first_form : second_form;
+            return form.has_value() ? &*form : nullptr;
+          },
+  });
+  projects.Show(projects.first);
+  projects.StartCommit(*first_form);
+  projects.Show(projects.second);
+  projects.StartCommit(*second_form);
+  projects.Finish(2);
+  Expect(closer.joinable(), "the first commit to finish is announced");
+  if (closer.joinable()) {
+    closer.join();
+  }
 }
 
 void TestReopeningTheFormDoesNotAllowASecondCommit() {
@@ -961,6 +1025,10 @@ void TestFailedCommitHookIsSaidOnceWithDetails() {
 
 void RegisterCommitWorkflowTests(std::vector<TestCase>& tests) {
   AddTest(tests, "CommitWorkflow/CommitsRunningInTwoProjectsBothFinish", TestCommitsRunningInTwoProjectsBothFinish);
+  AddTest(tests, "CommitWorkflow/ACommitThatFinishesPublishesWithoutHoldingTheServiceLock",
+          TestACommitThatFinishesPublishesWithoutHoldingTheServiceLock);
+  AddTest(tests, "CommitWorkflow/AmendingOnlyTheMessageNeedsNothingStaged",
+          TestAmendingOnlyTheMessageNeedsNothingStaged);
   AddTest(tests, "CommitWorkflow/ReopeningTheFormDoesNotAllowASecondCommit",
           TestReopeningTheFormDoesNotAllowASecondCommit);
   AddTest(tests, "CommitWorkflow/TextTypedWhileACommitRunsIsKept", TestTextTypedWhileACommitRunsIsKept);

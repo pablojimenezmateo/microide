@@ -6,6 +6,7 @@
 
 #include "editor/EditorInsetLayout.h"
 #include "editor/EditorViewRenderer.h"
+#include "editor/InlayHintColumns.h"
 #include "editor/PluginSurfaceStore.h"
 #include "editor/TextViewport.h"
 #include "render/TextRenderer.h"
@@ -108,25 +109,26 @@ int CorrectClickVisualColumnForInlay(const editor::TextViewport& viewport,
                                      const ProjectWorkspaceState& state,
                                      const render::TextRenderer& text_renderer,
                                      std::size_t visual_row, int display_visual_column) {
-  if (display_visual_column < 0 || viewport.soft_wrap() ||
-      visual_row >= viewport.visual_line_count()) {
+  if (display_visual_column < 0 || visual_row >= viewport.visual_line_count()) {
     return display_visual_column;
   }
   const editor::FileDecorations* file_dec = DrawnEditorDecorations(state, viewport);
   if (file_dec == nullptr) {
     return display_visual_column;
   }
-  const std::size_t line_index = viewport.VisualRowLineIndex(visual_row);
-  const auto inline_texts = file_dec->InlineTextsForLine(static_cast<std::uint32_t>(line_index));
-  if (inline_texts.empty()) {
+  const auto row = viewport.WrappedVisualRowLayout(visual_row);
+  const std::size_t text_begins_at = viewport.soft_wrap() ? row.indent : viewport.horizontal_scroll();
+  const auto display_column = static_cast<std::size_t>(display_visual_column);
+  if (display_column < text_begins_at) {
     return display_visual_column;
   }
-  const editor::LayoutLine& layout = viewport.VisibleLineLayoutRef(line_index);
-  const std::size_t row_start = viewport.horizontal_scroll();
-  const std::size_t row_end = row_start + viewport.visible_columns();
-  return static_cast<int>(editor::RealVisualColumnForDisplayColumn(
-      inline_texts, &layout, nullptr, row_start, row_end, text_renderer,
-      text_renderer.CharWidth(), static_cast<std::size_t>(display_visual_column)));
+  thread_local std::vector<editor::InlayCellSpan> hints;
+  editor::BuildShownRowInlaySpans(viewport, visual_row,
+                                  file_dec->InlineTextsForLine(static_cast<std::uint32_t>(row.line_index)),
+                                  text_renderer, text_renderer.CharWidth(), hints);
+  return static_cast<int>(
+      text_begins_at +
+      editor::InlayRowDisplacement(hints).VisualColumnForDisplayColumn(display_column - text_begins_at));
 }
 
 EditorPointerHit ResolveEditorPointerHit(const ProjectWorkspaceState& state,

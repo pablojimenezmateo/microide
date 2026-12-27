@@ -38,6 +38,7 @@ void RegisterEditorRowYLayoutTests(std::vector<TestCase>& tests);
 void RegisterEditorInsetLayoutTests(std::vector<TestCase>& tests);
 void RegisterEolDecorationLayoutTests(std::vector<TestCase>& tests);
 void RegisterInlayHintColumnsTests(std::vector<TestCase>& tests);
+void RegisterRowInsetsTests(std::vector<TestCase>& tests);
 void RegisterBreakpointStoreTests(std::vector<TestCase>& tests);
 void RegisterDirtyRegionPolicyTests(std::vector<TestCase>& tests);
 void RegisterPixelDiffTests(std::vector<TestCase>& tests);
@@ -257,6 +258,7 @@ void RegisterShellTests(std::vector<TestCase>& tests) {
   RegisterEditorInsetLayoutTests(tests);
   RegisterEolDecorationLayoutTests(tests);
   RegisterInlayHintColumnsTests(tests);
+  RegisterRowInsetsTests(tests);
   RegisterBreakpointStoreTests(tests);
   RegisterDirtyRegionPolicyTests(tests);
   RegisterPixelDiffTests(tests);

@@ -350,16 +350,17 @@ RuleResult CheckHintSegmentsUseTheSharedSeparator(const std::filesystem::path& r
   }
 
   const std::string workspace_text = "src/workspace/";
+  const std::string compare_text = "src/compare/";
   const std::string protocol_text = "src/workspace/control/";
-  if (!RequireRuleTarget(result, repo_root / workspace_text) ||
+  if (!RequireRuleTarget(result, repo_root / workspace_text) || !RequireRuleTarget(result, repo_root / compare_text) ||
       !RequireRuleTarget(result, repo_root / protocol_text)) {
     return result;
   }
 
   const auto scan_separator_literals = [&](const std::filesystem::path& path, const std::string& text) {
     const std::string relative = path.lexically_relative(repo_root).generic_string();
-    const bool user_visible_workspace_text =
-        relative.starts_with(workspace_text) && !relative.starts_with(protocol_text);
+    const bool user_visible_text = relative.starts_with(compare_text) ||
+                                   (relative.starts_with(workspace_text) && !relative.starts_with(protocol_text));
     ForEachStringLiteral(text, [&](std::string_view literal, std::size_t literal_start) {
       const bool composed_pipe = literal != kDoubleSpacedPipe && literal.find(kDoubleSpacedPipe) != std::string_view::npos;
       if (composed_pipe) {
@@ -371,13 +372,13 @@ RuleResult CheckHintSegmentsUseTheSharedSeparator(const std::filesystem::path& r
         });
         return;
       }
-      if (user_visible_workspace_text && (literal == kDoubleSpacedPipe || JoinsOnARetiredSeparator(literal))) {
+      if (user_visible_text && (literal == kDoubleSpacedPipe || JoinsOnARetiredSeparator(literal))) {
         result.violations.push_back(Violation{
             .path = path,
             .line = LineNumberAt(text, literal_start),
-            .message = "this literal joins workspace text on a pipe or an ASCII arrow — use kFactSeparator "
+            .message = "this literal joins user-visible text on a pipe or an ASCII arrow — use kFactSeparator "
                        "(\" · \") between facts, kHierarchySeparator (\" › \") between levels and "
-                       "kDirectionArrow (\" → \") from one side to the other (WorkspaceUiText.h)",
+                       "kDirectionArrow (\" → \") from one side to the other (util/TextSeparators.h)",
         });
       }
     });

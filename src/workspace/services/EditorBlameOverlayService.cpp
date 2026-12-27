@@ -65,13 +65,14 @@ bool BlameableBuffer(const std::filesystem::path& project_root,
 }
 
 bool FillBlameRequest(project::GitBlameRequest& request,
-                      const platform::ProcessLauncher* launcher,
+                      std::shared_ptr<const platform::ProcessLauncher> launcher,
                       const std::filesystem::path& project_root,
                       const editor::TextViewport& viewport,
                       std::size_t visible_start_line,
                       std::size_t visible_line_count,
                       CaretLines caret) {
-  const bool launcher_changed = std::exchange(request.launcher, launcher) != launcher;
+  const bool launcher_changed = request.launcher != launcher;
+  request.launcher = std::move(launcher);
   const bool root_changed = AssignPathIfChanged(request.root, project_root);
   const bool path_changed = AssignPathIfChanged(request.absolute_path, viewport.path());
   request.visible_start_line = visible_start_line;
@@ -118,11 +119,6 @@ void AppendBlameLine(editor::EditorBlameOverlay& overlay,
 
 }
 
-const platform::ProcessLauncher* EditorBlameOverlayService::ProjectLauncher() const {
-  const platform::ProcessLauncher* launcher = project_launcher_ ? project_launcher_() : nullptr;
-  return launcher != nullptr ? launcher : &platform::LocalProcessLauncher();
-}
-
 bool EditorBlameOverlayService::FitsPane(render::TextRenderer& text_renderer,
                                          const editor::TextViewport& viewport,
                                          const SDL_FRect& rect,
@@ -156,8 +152,8 @@ std::optional<EditorBlameOverlayService::EditorPlacement> EditorBlameOverlayServ
   viewport.SetViewportSize(metrics.visible_rows, metrics.visible_columns);
   const std::size_t visible_start_line = viewport.VisualRowLineIndex(viewport.scroll_line());
   const CaretLines caret = CaretBlameLines(viewport);
-  const bool file_changed = FillBlameRequest(editor_request_, ProjectLauncher(), project_root, viewport,
-                                             visible_start_line, metrics.visible_rows, caret);
+  const bool file_changed = FillBlameRequest(editor_request_, project::SharedLauncherOrLocal(project_launcher_),
+                                             project_root, viewport, visible_start_line, metrics.visible_rows, caret);
   git_blame_service.Request(editor_request_);
 
   std::uint64_t anchors = 14695981039346656037ull;
@@ -256,7 +252,7 @@ std::optional<editor::EditorBlameOverlay> EditorBlameOverlayService::BuildCompar
 
   viewport.SetViewportSize(static_cast<std::size_t>(layout.visible_rows), layout.visible_columns);
   const CaretLines caret = CaretBlameLines(viewport);
-  FillBlameRequest(compare_request_, ProjectLauncher(), project_root, viewport,
+  FillBlameRequest(compare_request_, project::SharedLauncherOrLocal(project_launcher_), project_root, viewport,
                    viewport.scroll_line(), static_cast<std::size_t>(layout.visible_rows), caret);
 
   git_blame_service.Request(compare_request_);

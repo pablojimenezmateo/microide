@@ -131,6 +131,58 @@ void TextViewport::KeepViewAfterRewrap(const std::optional<ScrolledView>& before
   }
 }
 
+std::optional<TextViewport::RowPlace> TextViewport::TopRowPlace() const {
+  const std::uint64_t held = layout_cache_.wrapped_rows_content_revision();
+  if (held == 0) {
+    return std::nullopt;
+  }
+  const WrappedRowLayout top = WrappedRowAt(scroll_line_);
+  RowPlace place{.line = top.line_index, .visual_start = top.visual_start};
+  if (held == document_->content_revision) {
+    return place;
+  }
+  const std::optional<DocumentLineSplice> splice =
+      document_->splice_log.Covering(held, document_->content_revision);
+  if (!splice.has_value()) {
+    return std::nullopt;
+  }
+  if (place.line >= splice->start_line + splice->removed_count) {
+    place.line = place.line - splice->removed_count + splice->inserted_count;
+  } else if (place.line >= splice->start_line + std::max<std::size_t>(1, splice->inserted_count)) {
+    place = {.line = std::min(splice->start_line, document_->lines.size() - 1)};
+  }
+  return place;
+}
+
+std::size_t TextViewport::VisualRowAtPlace(const RowPlace& place) const {
+  EnsureWrappedRowLayouts();
+  const auto [first_row, last_row] = layout_cache_.WrappedRowRangeForLine(place.line, document_->lines.size());
+  return layout_cache_.WrappedRowForVisualColumn(first_row, last_row, place.visual_start, false);
+}
+
+void TextViewport::SetRowInsets(std::shared_ptr<const RowInsets> insets) {
+  if (insets == layout_cache_.row_insets()) {
+    return;
+  }
+  if (document_ == nullptr || !soft_wrap_) {
+    layout_cache_.SetRowInsets(std::move(insets));
+    return;
+  }
+  const std::optional<RowPlace> top = TopRowPlace();
+  const bool caret_was_visible =
+      layout_cache_.wrapped_rows_content_revision() == document_->content_revision && CaretRowInView();
+  layout_cache_.SetRowInsets(std::move(insets));
+  if (!top.has_value()) {
+    return;
+  }
+  scroll_line_ = VisualRowAtPlace(*top);
+  ClampScrollState();
+  if (caret_was_visible && !CaretRowInView()) {
+    EnsureCursorVisible();
+  }
+  preferred_columns_stale_ = true;
+}
+
 void TextViewport::SetTabSize(std::size_t tab_size) {
   const std::size_t next_tab_size = std::clamp<std::size_t>(tab_size, 1, 16);
   if (tab_size_ == next_tab_size) {

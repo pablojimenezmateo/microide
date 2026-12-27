@@ -1440,6 +1440,7 @@ add_executable(microide_tests
   tests/EditorInsetLayoutTests.cpp
   tests/EolDecorationLayoutTests.cpp
   tests/InlayHintColumnsTests.cpp
+  tests/RowInsetsTests.cpp
   tests/DirtyRegionPolicyTests.cpp
   tests/PixelDiffTests.cpp
   tests/ControlUiQueryTests.cpp

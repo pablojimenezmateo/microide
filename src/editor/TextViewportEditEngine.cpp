@@ -16,15 +16,17 @@
 namespace microide::editor {
 
 
-bool TextViewport::RefusesEdit() {
+bool TextViewport::AdmitsEdit() {
   if (read_only_) {
     ++refused_edits_;
+    return false;
   }
-  return read_only_;
+  RetireRowInsets();
+  return true;
 }
 
 void TextViewport::InsertCharacter(char character) {
-  if (RefusesEdit()) {
+  if (!AdmitsEdit()) {
     return;
   }
   SyncCaretsIfDocumentChangedElsewhere();
@@ -294,7 +296,7 @@ void TextViewport::DeleteForward() {
 }
 
 bool TextViewport::ApplyHistoryStep(bool redo) {
-  if (RefusesEdit()) {
+  if (!AdmitsEdit()) {
     return false;
   }
   SyncCaretsIfDocumentChangedElsewhere();
@@ -425,7 +427,7 @@ void TextViewport::CommitLineRangeEdit(std::size_t first_changed_line,
 
 std::optional<std::size_t> TextViewport::ReplaceAllRanges(
     const std::vector<SelectionRange>& matches, std::string_view replacement) {
-  if (matches.empty() || document_->lines.empty() || RefusesEdit()) {
+  if (matches.empty() || document_->lines.empty() || !AdmitsEdit()) {
     return std::size_t{0};
   }
 
@@ -625,6 +627,7 @@ void TextViewport::BeginUndoGroup() {
   if (!UndoGroupActive()) {
     undo_group_base_revision_ = document_->content_revision;
   }
+  RetireRowInsets();
   document_->undo_history.BeginGroup(CaptureViewState());
 }
 
@@ -921,7 +924,7 @@ bool TextViewport::ApplyRangeEdit(const SelectionRange& range,
                                   std::string_view replacement,
                                   bool record_undo,
                                   CoalesceHint hint) {
-  if (RefusesEdit()) {
+  if (!AdmitsEdit()) {
     return false;
   }
   EnsureDocument();
@@ -951,7 +954,7 @@ bool TextViewport::ApplyRangeEdit(const SelectionRange& range,
 }
 
 bool TextViewport::SetLineEnding(LineEnding ending) {
-  if (RefusesEdit()) {
+  if (!AdmitsEdit()) {
     return false;
   }
   EnsureDocument();
@@ -980,7 +983,7 @@ bool TextViewport::ApplyLineEdit(std::size_t start_line,
                                  std::size_t end_line,
                                  LineBlob replacement,
                                  bool record_undo) {
-  if (RefusesEdit()) {
+  if (!AdmitsEdit()) {
     return false;
   }
   EnsureDocument();
