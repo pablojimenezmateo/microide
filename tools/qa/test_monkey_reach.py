@@ -226,6 +226,19 @@ class ReachSourceTests(unittest.TestCase):
         opened = self.lines(monkey)[0].split(" ", 1)[1].strip('"')
         self.assertIn(str(Path(opened).relative_to(self.project)), mk.PLUGIN_FILES)
 
+    def test_a_scripted_servers_file_is_asked_for_a_workspace_edit(self) -> None:
+        asked = set()
+        for seed in range(300):
+            monkey = _monkey(seed, self.project)
+            key = monkey.plugin_action()
+            if key.startswith("plugin:qalsp-"):
+                asked.add(key)
+                lines = self.lines(monkey)
+                self.assertTrue(lines[0].endswith('.qalsp"') or lines[0].endswith(".qalsp"), lines[0])
+                self.assertEqual(lines[1], "goto 2:6")
+            self.expect_known_lines(monkey, f"seed {seed}")
+        self.assertLessEqual({"plugin:qalsp-rename-symbol", "plugin:qalsp-code-actions"}, asked)
+
     def test_a_reminder_is_asked_for_with_a_note_in_front(self) -> None:
         whens = set()
         for seed in range(400):

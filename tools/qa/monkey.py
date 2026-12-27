@@ -617,6 +617,7 @@ PLUGIN_FILES = {
     "qa-plugins/pipe.qasave": "keep qa-todo here\nand qa-todo there\n",
     "qa-plugins/main.qalsp": "qa_name = 1\nuse qa_name\n",
     "qa-plugins/other.qalsp": "use qa_name\nuse qa_name\n",
+    "qa-plugins/old.qalsp": "old\n",
     "qa-plugins/snip.cpp": "#include <vector>\n\nint snip() {\n\n\n\n  return 0;\n}\n",
 }
 SNIPPET_FILE = "qa-plugins/snip.cpp"
@@ -2172,6 +2173,19 @@ class Monkey:
             self._seed_plugin_files()
             name = self.rng.choice(sorted(PLUGIN_FILES))
             self.app.send_line(f"open {q.quote_arg(str(self.project / name))}")
+            if name.endswith(".qalsp"):
+                # On the symbol the scripted server knows, then a request whose
+                # answer is a workspace edit: a rename reaching the file that
+                # is not open (it asks first; the prompt is the next steps'),
+                # a code action that creates and renames files.
+                self.app.send_line("goto 2:6")
+                request = self.rng.choice((f"rename-symbol qa_name{self.counter % 3}", "code-actions",
+                                           "find-references", "goto-definition", ""))
+                if request:
+                    self.app.send_line(request)
+                if request == "code-actions":
+                    self.app.key("Return")
+                return f"plugin:qalsp-{request.split(' ', 1)[0]}"
             return f"plugin:open-{Path(name).suffix}"
         roll = self.rng.random()
         if roll < 0.08 or not self._plugin_commands:
