@@ -100,7 +100,15 @@ NotesService::NotesService(project::FileWriteService& writes, project::FileReadS
                                    util::InvokeIfSet(operations_.reload_note, note);
                                    Changed(note.string());
                                  },
-                         }) {}
+                         }),
+      delete_undo_(writes_, listings_,
+                   NoteDeleteUndo::Inputs{
+                       .notify = operations_.notify,
+                       .sync_expect = operations_.sync_expect,
+                       .sync_settle = operations_.sync_settle,
+                       .sync_changes = [this](notes::SyncedChanges changes) { SyncChanges(std::move(changes)); },
+                       .restore_reminders = operations_.restore_reminders,
+                       .changed = [this](std::string_view row) { Changed(row); }}) {}
 
 void NotesService::ShowCreatedNote(const std::filesystem::path& note, const std::string& folder) {
   listings_.RecordCreatedNote(folder, note.stem().string());
@@ -372,8 +380,11 @@ NotesService::SyncSettle::SyncSettle(const NotesService& service, std::vector<st
 
 NotesService::SyncSettle::~SyncSettle() { util::InvokeIfSet(service_.operations_.sync_settle, std::move(paths_)); }
 
-void NotesService::SyncMovedNote(const notes::NoteMove& moved) const {
-  notes::SyncedChanges changes = notes::ChangesOf(moved);
+std::vector<notes::ReminderFile> NotesService::CloseDeleted(const std::filesystem::path& path) const {
+  return operations_.close_deleted ? operations_.close_deleted(path) : std::vector<notes::ReminderFile>{};
+}
+
+void NotesService::SyncChanges(notes::SyncedChanges changes) const {
   SyncTreeOps(std::move(changes.ops));
   for (const std::filesystem::path& written : changes.written) {
     SyncWrote(written);
@@ -557,19 +568,11 @@ void NotesService::DeleteNote(const std::filesystem::path& note) {
         return;
       }
       SyncTreeOps(std::move(trashed.ops));
-      if (trashed.kept_attachments.empty()) {
-        Notify(NotificationService::Tone::Info, "Moved " + QuotedNoteName(name) + " to the trash");
-      } else {
-        Notify(NotificationService::Tone::Warning,
-               "Could not move the attachment " + QuotedNoteName(trashed.kept_attachments.front()) + " of the note " +
-                   QuotedNoteName(name) + " to the trash");
-      }
       if (FolderListing* const listed_here = listings_.Edit(folder)) {
         std::erase_if(listed_here->notes, [&name](const NoteEntry& entry) { return entry.name == name; });
       }
-      if (operations_.close_deleted) {
-        operations_.close_deleted(note);
-      }
+      delete_undo_.Offer({.name = name, .folder = false, .moved = std::move(trashed.moved),
+                          .reminders = CloseDeleted(note), .kept_attachments = std::move(trashed.kept_attachments)});
       Land(unsaved);
       Changed();
     };
@@ -625,15 +628,13 @@ void NotesService::TrashFolder(const std::filesystem::path& folder_path) {
         return;
       }
       SyncTreeOps({TreeOp{.kind = TreeOp::Kind::Trash, .path = folder_path}});
-      Notify(NotificationService::Tone::Info, "Moved the folder " + QuotedNoteName(name) + " to the trash");
       if (FolderListing* const listed_here = listings_.Edit(notes::ParentFolder(folder))) {
         std::erase_if(listed_here->folders,
                       [&name](const notes::FolderEntry& entry) { return entry.name == name; });
       }
       ForgetFolderListings(folder);
-      if (operations_.close_deleted) {
-        operations_.close_deleted(folder_path);
-      }
+      delete_undo_.Offer({.name = name, .folder = true, .moved = {notes::MovedToTrash(folder_path, result)},
+                          .reminders = CloseDeleted(folder_path), .kept_attachments = {}});
       Land(unsaved);
       Changed();
     };
@@ -718,7 +719,7 @@ void NotesService::MoveNote(const std::filesystem::path& note, std::string desti
                "Could not remove the attachment " + QuotedNoteName(result.moved->left_in_source.front()) +
                    " from the note's old folder");
       }
-      SyncMovedNote(*result.moved);
+      SyncChanges(notes::ChangesOf(*result.moved));
       if (operations_.follow_rename) {
         operations_.follow_rename(result.moved->from, result.moved->to);
       }

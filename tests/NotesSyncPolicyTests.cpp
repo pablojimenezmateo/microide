@@ -5,10 +5,12 @@
 #include "project/NotesLibrary.h"
 #include "project/NoteReminderFiles.h"
 #include "project/NotesSyncPolicy.h"
+#include "util/TextFileIO.h"
 
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <random>
 #include <set>
 #include <string>
@@ -255,6 +257,49 @@ void TestASaveKeepsTheOldTextAtMostOncePerInterval() {
   Expect(save("seven", 12), "a last version from the future, after a clock change, does not stop the history");
 }
 
+std::string TailOf(const std::filesystem::path& file, std::size_t bytes) {
+  std::ifstream in(file, std::ios::binary);
+  in.seekg(-static_cast<std::streamoff>(bytes), std::ios::end);
+  std::string tail(bytes, '\0');
+  in.read(tail.data(), static_cast<std::streamsize>(bytes));
+  return in.gcount() == static_cast<std::streamsize>(bytes) ? tail : std::string();
+}
+
+void TestSyncKeepsTheBytesOfANoteOfAnySizeBeforeReplacingIt() {
+  TemporaryDirectory root;
+  const remote::MirrorSyncEngine::Options options = notes::NotesSyncOptions("laptop", root.path(), {});
+  const std::filesystem::path plan = root.path() / "plan.md";
+  const std::string not_text("a\0b\xff\r\n", 6);
+  WriteFile(plan, not_text);
+  Expect(options.policy.before_replace("plan.md", plan).empty(), "a note that is no text is kept before it is replaced");
+  std::vector<notes::NoteVersion> kept = notes::ListVersions(root.path(), "plan.md");
+  Expect(kept.size() == 1 && ReadFile(kept.front().file) == not_text, "byte for byte");
+
+  const std::filesystem::path large = root.path() / "large.md";
+  const std::string_view tail = "the last line\n";
+  WriteFile(large, "# large\n");
+  std::filesystem::resize_file(large, util::kMaxTextFileBytes + 1 - tail.size());
+  std::ofstream(large, std::ios::binary | std::ios::app) << tail;
+  const std::string refused = options.policy.before_replace("large.md", large);
+  Expect(refused.empty(), "a note over the text limit is kept before it is replaced: " + refused);
+  kept = notes::ListVersions(root.path(), "large.md");
+  std::error_code error;
+  Expect(kept.size() == 1 && std::filesystem::file_size(kept.front().file, error) == util::kMaxTextFileBytes + 1 &&
+             TailOf(kept.front().file, tail.size()) == tail,
+         "whole, to its last byte");
+  for (const std::filesystem::directory_entry& entry :
+       std::filesystem::directory_iterator(kept.front().file.parent_path())) {
+    Expect(entry.path() == kept.front().file, "and nothing is left beside the version: " + entry.path().string());
+  }
+
+  Expect(options.policy.before_replace("gone.md", root.path() / "gone.md").empty() &&
+             notes::ListVersions(root.path(), "gone.md").empty(),
+         "a note that is not there has nothing to keep");
+  std::filesystem::create_directory(root.path() / "folder.md");
+  Expect(options.policy.before_replace("folder.md", root.path() / "folder.md") == "cannot read it",
+         "what cannot be read as a file is told so");
+}
+
 void TestAVersionOutsideTheHistoryNamesNoNote() {
   TemporaryDirectory root;
   const std::filesystem::path history = notes::HistoryRoot(root.path());
@@ -368,6 +413,8 @@ void RegisterNotesSyncPolicyTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncPolicy/AVersionThatCannotMoveStaysWhereItIs", TestAVersionThatCannotMoveStaysWhereItIs);
   AddTest(tests, "NotesSyncPolicy/ARestoredCopyIsNamedAfterItsNote", TestARestoredCopyIsNamedAfterItsNote);
   AddTest(tests, "NotesSyncPolicy/AVersionOutsideTheHistoryNamesNoNote", TestAVersionOutsideTheHistoryNamesNoNote);
+  AddTest(tests, "NotesSyncPolicy/SyncKeepsTheBytesOfANoteOfAnySizeBeforeReplacingIt",
+          TestSyncKeepsTheBytesOfANoteOfAnySizeBeforeReplacingIt);
 }
 
 }

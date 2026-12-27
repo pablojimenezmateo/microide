@@ -714,6 +714,18 @@ void WorkspaceShell::Bootstrapper::WireNoteReminders() const {
                   return {};
                 });
               },
+          .claim_rings =
+              [shell, notes_root](std::vector<project::notes::ReminderRingClaim> claims) {
+                project::FileWriteGate* gate = &shell->MakeRemoteHostService().LocalProjectWriteGate();
+                shell->file_io_.writes.Begin(
+                    [shell, gate, notes_root, claims = std::move(claims)]() -> project::FileWriteService::Continuation {
+                      return [shell, outcomes = project::notes::ClaimReminderRings(*gate, notes_root, claims)]() {
+                        if (shell->glue_->note_reminders != nullptr) {
+                          shell->glue_->note_reminders->RingsClaimed(outcomes);
+                        }
+                      };
+                    });
+              },
           .changed = [shell]() { RefreshNotesPlace(shell); },
       });
   shell->glue_->note_reminder_sync = std::make_unique<NoteReminderSyncService>(
@@ -818,7 +830,7 @@ void WorkspaceShell::Bootstrapper::ApplyPulledNotes(WorkspaceShell* shell, std::
     if (open != nullptr && open->dirty()) {
       continue;
     }
-    shell->glue_->note_reminders->Forget(path);
+    (void)shell->glue_->note_reminders->Forget(path);
     EditorTabService& editor_tabs = shell->MakeEditorTabService();
     PromptSurfaceService& prompt_surfaces = shell->MakePromptSurfaceService();
     shell->MakePathMutationCoordinator(editor_tabs, prompt_surfaces).ReconcileAfterExternalDelete(path);

@@ -19,6 +19,10 @@ Opening `[user@]host[:port]:/path` SHALL open a local mirror of the host directo
 - **WHEN** a process on the host rewrites a file git tracks though the host's `.gitignore` matches it (a force-added fixture or config)
 - **THEN** the mirror's copy holds the new bytes as it would for any other tracked file: git's ignore rules do not apply to a file git tracks, so the host server's file watch reports its events, at no cost while it does not change
 
+#### Scenario: A host process writes a tracked file under a directory the watch skips
+- **WHEN** a process on the host rewrites a file git tracks under a directory the file watch leaves out (`build/`, `out/`, `node_modules/`, a directory `.gitignore` excludes), however many such files the project tracks
+- **THEN** the mirror's copy holds the new bytes as it would for any other tracked file: the host server watches a skipped directory while it holds tracked files and reports only their events, with no periodic scan and no limit on their number
+
 ### Requirement: A save lands locally and is pushed under compare-and-swap
 A save in a remote project SHALL write the mirror first and return, then push the bytes to the host with the mirror's recorded base hash as the precondition. The push SHALL never overwrite a host version the mirror had not seen. While the project is disconnected (deliberately or by a dead link) a save SHALL still succeed locally, be journaled, and be replayed in order on the next Ready.
 

@@ -484,10 +484,15 @@ NotesService& WorkspaceShell::MakeNotesService() {
               },
           .close_deleted =
               [this](const std::filesystem::path& path) {
-                glue_->note_reminders->Forget(path);
+                std::vector<project::notes::ReminderFile> forgotten = glue_->note_reminders->Forget(path);
                 EditorTabService& editor_tabs = MakeEditorTabService();
                 PromptSurfaceService& prompt_surfaces = MakePromptSurfaceService();
                 MakePathMutationCoordinator(editor_tabs, prompt_surfaces).ReconcileAfterExternalDelete(path);
+                return forgotten;
+              },
+          .restore_reminders =
+              [this](std::vector<project::notes::ReminderFile> reminders) {
+                glue_->note_reminders->PutBack(std::move(reminders));
               },
           .rewrite_links =
               [this](const std::filesystem::path& note,

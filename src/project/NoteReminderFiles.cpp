@@ -7,9 +7,16 @@
 #include <system_error>
 #include <utility>
 
+#include <cerrno>
+
+#include <fcntl.h>
+#include <sys/file.h>
+
 #include "persistence/PersistedRecord.h"
 #include "project/NotesLibrary.h"
+#include "util/Log.h"
 #include "util/PathMatch.h"
+#include "util/PosixFd.h"
 
 namespace microide::project::notes {
 
@@ -228,6 +235,75 @@ bool StoreReminderFile(FileWriteGate& gate, const std::filesystem::path& notes_r
     return gate.ApplyTreeOp(FileWriteGate::TreeOp{.kind = FileWriteGate::TreeOp::Kind::Delete, .path = file}).ok;
   }
   return PlaceReminderFile(gate, file, *record);
+}
+
+ReminderRecord RungReminder(const ReminderRecord& due, std::int64_t now) {
+  ReminderRecord rung = due;
+  rung.unseen = true;
+  rung.changed = due.due;
+  rung.due = due.repeat.has_value() ? NextReminderOccurrence(*due.repeat, now) : 0;
+  if (rung.due == 0) {
+    rung.repeat.reset();
+  }
+  return rung;
+}
+
+namespace {
+
+class RingLock {
+ public:
+  explicit RingLock(const std::filesystem::path& notes_root) {
+    const std::filesystem::path meta = notes_root / std::string(kSyncFolderName);
+    std::error_code error;
+    std::filesystem::create_directories(meta, error);
+    if (error) {
+      return;
+    }
+    fd_.Reset(::open((meta / "reminders.lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600));
+    if (!fd_.IsValid()) {
+      return;
+    }
+    int locked = 0;
+    while ((locked = ::flock(fd_.Get(), LOCK_EX)) != 0 && errno == EINTR) {
+    }
+    held_ = locked == 0;
+  }
+  ~RingLock() {
+    if (held_) {
+      ::flock(fd_.Get(), LOCK_UN);
+    }
+  }
+  RingLock(const RingLock&) = delete;
+  RingLock& operator=(const RingLock&) = delete;
+
+  [[nodiscard]] bool held() const { return held_; }
+
+ private:
+  util::UniqueFd fd_;
+  bool held_ = false;
+};
+
+}
+
+std::vector<ReminderRingOutcome> ClaimReminderRings(FileWriteGate& gate, const std::filesystem::path& notes_root,
+                                                    std::span<const ReminderRingClaim> claims) {
+  std::vector<ReminderRingOutcome> outcomes;
+  if (claims.empty()) {
+    return outcomes;
+  }
+  outcomes.reserve(claims.size());
+  const RingLock lock(notes_root);
+  for (const ReminderRingClaim& claim : claims) {
+    std::optional<ReminderRecord> on_disk =
+        ReadReminderFile(notes_root / std::filesystem::path(ReminderFilePath(claim.note)));
+    const bool won = !lock.held() || on_disk == claim.expected;
+    if (won && !StoreReminderFile(gate, notes_root, claim.note, claim.rung)) {
+      util::Log("note reminders: the rung reminder of " + claim.note + " could not be stored");
+    }
+    outcomes.push_back(
+        ReminderRingOutcome{.note = claim.note, .won = won, .on_disk = won ? claim.rung : std::move(on_disk)});
+  }
+  return outcomes;
 }
 
 }

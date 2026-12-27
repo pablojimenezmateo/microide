@@ -100,7 +100,11 @@ A note deleted on one side and changed on the other since the last agreed versio
 - **THEN** `plan` exists on both machines with B's text
 
 ### Requirement: A note is replaced only when its text is kept
-Before sync replaces a note's text here with the hub's or with a merge, the text SHALL be kept in Note History. When it cannot be kept, a pull SHALL leave the note as it is and try again at the next sync, and a merge SHALL instead keep both: the hub's text in the note and this machine's in a conflict copy. Each note left this way SHALL be counted in one news row, which SHALL stop counting it when the note is updated or gone.
+Before sync replaces a note's text here with the hub's or with a merge, the text SHALL be kept in Note History. The kept version SHALL be the note's bytes as they are on disk, whatever their size or encoding. When it cannot be kept, a pull SHALL leave the note as it is and try again at the next sync, and a merge SHALL instead keep both: the hub's text in the note and this machine's in a conflict copy. Each note left this way SHALL be counted in one news row, which SHALL stop counting it when the note is updated or gone.
+
+#### Scenario: A note larger than the editor opens
+- **WHEN** a note of 600 MiB changed on the hub and this machine pulls it
+- **THEN** the 600 MiB it replaces here are kept whole as a version and the note is updated
 
 #### Scenario: Note History cannot be written
 - **WHEN** the hub holds a newer `plan` and this machine cannot write a version of its own `plan`

@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "platform/Filesystem.h"
 #include "platform/OpenFileWatcher.h"
 
 namespace microide::platform {
@@ -47,7 +48,9 @@ class FileIndexWatcher {
 
   void SetExcludeGlobs(std::vector<std::string> globs);
 
-  void SetTrackedFiles(std::function<bool(std::string_view relative)> tracked);
+  void SetTracked(std::function<bool(std::string_view relative, PathType type)> tracked);
+
+  void WalkTrackedDirectories(std::vector<std::filesystem::path> relative_directories);
 
   void SetEntryBudget(std::size_t max_entries);
 

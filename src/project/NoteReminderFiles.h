@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -30,6 +31,18 @@ struct ReminderFile {
   ReminderRecord record;
 };
 
+struct ReminderRingClaim {
+  std::string note;
+  ReminderRecord expected;
+  ReminderRecord rung;
+};
+
+struct ReminderRingOutcome {
+  std::string note;
+  bool won = false;
+  std::optional<ReminderRecord> on_disk;
+};
+
 struct ReminderFolder {
   std::vector<ReminderFile> reminders;
   std::vector<std::string> orphans;
@@ -47,5 +60,10 @@ struct ReminderFolder {
 [[nodiscard]] ReminderFolder ReadReminderFolder(const std::filesystem::path& notes_root);
 [[nodiscard]] bool StoreReminderFile(FileWriteGate& gate, const std::filesystem::path& notes_root,
                                      std::string_view note, const std::optional<ReminderRecord>& record);
+
+[[nodiscard]] ReminderRecord RungReminder(const ReminderRecord& due, std::int64_t now);
+[[nodiscard]] std::vector<ReminderRingOutcome> ClaimReminderRings(FileWriteGate& gate,
+                                                                  const std::filesystem::path& notes_root,
+                                                                  std::span<const ReminderRingClaim> claims);
 
 }

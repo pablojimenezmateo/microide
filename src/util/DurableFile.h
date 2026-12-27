@@ -10,6 +10,8 @@
 
 #include <sys/stat.h>
 
+#include "util/PosixFd.h"
+
 namespace microide::util {
 
 struct FilePermissions {
@@ -30,6 +32,11 @@ bool WriteFileBytesDurable(const std::filesystem::path& path, std::span<const st
                            std::error_code* error = nullptr, const FilePermissions& permissions = {});
 
 [[nodiscard]] bool CopyDescriptorContents(int from_fd, int to_fd, std::error_code* error = nullptr);
+[[nodiscard]] UniqueFd OpenRegularFileForReading(const std::filesystem::path& file, std::error_code* error = nullptr);
+[[nodiscard]] bool CopyOpenFileDurably(int from_fd, const std::filesystem::path& staging,
+                                       std::error_code* error = nullptr);
+[[nodiscard]] bool CopyRegularFileDurably(const std::filesystem::path& source, const std::filesystem::path& staging,
+                                          std::error_code* error = nullptr);
 
 bool RenameReplacing(const std::filesystem::path& from, const std::filesystem::path& to,
                      std::error_code* error = nullptr);

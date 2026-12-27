@@ -55,14 +55,14 @@ class WorkspaceTree {
 
   std::optional<std::vector<std::string>> SearchPaths(std::string* error);
 
-  std::vector<std::string> UnwatchedMembers() const {
+  struct FilteredMembers {
+    std::vector<std::string> ignored;
+    std::vector<std::string> in_skipped_directories;
+    std::vector<std::string> skipped_directories;
+  };
+  FilteredMembers MembersTheTraversalFilterDrops() const {
     std::lock_guard lock(mutex_);
-    return unwatched_members_;
-  }
-
-  std::vector<std::string> IgnoredMembers() const {
-    std::lock_guard lock(mutex_);
-    return ignored_members_;
+    return filtered_members_;
   }
 
   const std::filesystem::path& root() const { return root_; }
@@ -107,7 +107,7 @@ class WorkspaceTree {
                          const std::string& prefix = {});
   std::string OverLimitMessage() const;
   void PublishCountsLocked();
-  void CollectUnwatchedMembersLocked();
+  void CollectFilteredMembersLocked(const std::vector<std::string>& members);
   std::optional<Manifest> UpdateManifestLocked(const Changes& changes, std::string* error,
                                                const std::function<bool()>& cancelled);
   void LoadCache();
@@ -124,8 +124,7 @@ class WorkspaceTree {
   bool last_git_ = false;
   std::vector<std::string> submodule_roots_;
   std::vector<std::string> unpopulated_gitlinks_;
-  std::vector<std::string> unwatched_members_;
-  std::vector<std::string> ignored_members_;
+  FilteredMembers filtered_members_;
   std::unordered_map<std::string, std::vector<std::string>> link_followers_;
   bool built_ = false;
   bool last_update_relisted_ = false;

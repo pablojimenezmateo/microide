@@ -30,15 +30,9 @@ namespace {
 
 using LocalState = MirrorStore::LocalState;
 
-bool UsersState(const MirrorStore::Entry& entry) {
-  return entry.push_pending || entry.conflict || entry.local_only || !entry.blocked.empty();
-}
-
 constexpr std::uint64_t kMaxPushBytes = 256u * 1024 * 1024;
 constexpr int kMaxSettleAttempts = 3;
 constexpr int kMaxConflictCopyNames = 100;
-
-constexpr auto kSameCheckout = std::chrono::seconds(10);
 
 std::optional<std::vector<RemoteWorkspace::FetchedObject>> SingleFetchedBatch(
     RemoteWorkspace::FetchedObject object, const std::string& error) {
@@ -849,8 +843,7 @@ void MirrorSyncEngine::ResolveNow(const std::string& path, Resolution resolution
 
 void MirrorSyncEngine::KeepHeldDeletes() {
   queue_.Post([this]() {
-    std::vector<std::string> kept(held_deletes_.begin(), held_deletes_.end());
-    held_deletes_.clear();
+    std::vector<std::string> kept = held_deletes_.TakeAll();
     PublishHeldDeletes();
     for (const std::string& path : kept) {
       const MirrorStore::Entry* held = store_.Find(path);
@@ -872,8 +865,7 @@ void MirrorSyncEngine::KeepHeldDeletes() {
 
 void MirrorSyncEngine::ApproveHeldDeletes() {
   PostHostChange([this]() {
-    const std::vector<std::string> deletes(held_deletes_.begin(), held_deletes_.end());
-    held_deletes_.clear();
+    const std::vector<std::string> deletes = held_deletes_.TakeAll();
     PublishHeldDeletes();
     DeleteNow(deletes, false);
     ListPending();
@@ -1111,179 +1103,48 @@ void MirrorSyncEngine::ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t m
   }
   if (row.kind == ManifestEntryKind::Unreadable) {
     NoteHostUnreadable(row.path);
-    HoldAnEditHereWhileTheHostCannotRead(row.path);
+    WriteReconciled(row.path, ReconcileUnreadableRow(InputsOfReconcile(), row.path, store_.Find(row.path)));
     return;
   }
   trash_failures_.Forget(row.path);
   const bool readable_again = ForgetHostUnreadable(row.path);
-  const MirrorStore::Entry* held = store_.Find(row.path);
-  const bool listed_before = held != nullptr && held->has_remote;
-  MirrorStore::Entry entry = held != nullptr ? *held : MirrorStore::Entry{};
-  const std::string path = std::move(row.path);
-  if (held != nullptr && (UsersState(entry) || !entry.has_remote || entry.remote.hash != row.hash)) {
-    std::string hash;
-    TraceMirror("host-row", path, &entry,
-                std::format("before: row={} manifest={}", HashPrefix(row.hash, hash), manifest_id));
-  }
-  if (held != nullptr && manifest_id != 0 && manifest_id <= entry.pushed_manifest) {
-    return;
-  }
-  const MirrorStore::RemoteContent listed_as = entry.remote;
-  if (synced_once_ && row.kind == ManifestEntryKind::File && !IsAnUnansweredPush(entry, row.hash)) {
-    const std::optional<util::ContentHash> host_held =
-        listed_before && entry.remote.kind == ManifestEntryKind::File ? std::optional(entry.remote.hash)
-        : entry.local_only                                             ? entry.base
-                                                                       : std::nullopt;
-    if (!host_held.has_value()) {
-      RecordHostChange(path, HostChange::Kind::Added, std::nullopt);
-    } else if (*host_held != row.hash) {
-      RecordHostChange(path, HostChange::Kind::Modified, host_held);
-    }
-  }
-  entry.has_remote = true;
-  entry.local_only = false;
-  entry.remote = MirrorStore::RemoteContent(std::move(row));
-  switch (entry.remote.kind) {
-    case ManifestEntryKind::Symlink:
-      plan.links.emplace_back(path, entry.remote.link_target);
-      break;
-    case ManifestEntryKind::Submodule:
-      plan.directories.push_back(path);
-      break;
-    case ManifestEntryKind::File:
-      ReconcileListedFile(path, entry, listed_before && !readable_again, listed_as, plan);
-      break;
-    case ManifestEntryKind::Unreadable:
-      break;
-  }
-  PutEntry(path, std::move(entry));
-}
-
-void MirrorSyncEngine::ReconcileListedFile(const std::string& path, MirrorStore::Entry& entry,
-                                           bool listed_before, const MirrorStore::RemoteContent& listed_as,
-                                           Plan& plan) {
-  AgreeOnAPushTheHostHolds(entry);
-  const bool host_moved = !entry.base.has_value() || *entry.base != entry.remote.hash;
-  if (entry.push_pending) {
-    if (host_moved && store_.TakeLocalIfItIsTheHosts(path, entry)) {
-      return;
-    }
-    if (!entry.blocked.empty()) {
-      if (listed_before && listed_as == entry.remote) {
-        return;
-      }
-      entry.blocked.clear();
-    }
-    plan.pushes.push_back(path);
-    return;
-  }
-  if (entry.conflict) {
-    (void)store_.TakeLocalIfItIsTheHosts(path, entry);
-    return;
-  }
-  const LocalState local = store_.CheckLocal(path, entry);
-  if (local == LocalState::Missing) {
-    if (local_changes_underway_.Covers(path)) {
-      return;
-    }
-    entry.base.reset();
-    entry.local_known = false;
-    if (entry.remote.size <= options_.max_file_bytes) {
-      plan.pulls.push_back(MirrorPullSchedule::Item{
-          .path = path, .size = entry.remote.size, .base = {}, .want = entry.remote.hash});
-    }
-  } else if (local == LocalState::MatchesBase) {
-    if (host_moved) {
-      plan.pulls.push_back(MirrorPullSchedule::Item{
-          .path = path, .size = entry.remote.size, .base = entry.base, .want = entry.remote.hash});
-    }
-  } else if (store_.TakeLocalIfItIsTheHosts(path, entry)) {
-    return;
-  } else if (!host_moved) {
-    if (SaveWaits(path)) {
-      return;
-    }
-    entry.push_pending = true;
-    plan.pushes.push_back(path);
-  } else {
-    entry.conflict = true;
-  }
+  const std::string path = row.path;
+  WriteReconciled(path, ReconcileListedRow(InputsOfReconcile(), std::move(row), store_.Find(path), readable_again,
+                                           manifest_id, plan));
 }
 
 void MirrorSyncEngine::ReconcileDelete(const std::string& path, Plan& plan, HostHeld host_held) {
   ForgetHostUnreadable(path);
-  const MirrorStore::Entry* held = store_.Find(path);
-  if (held == nullptr) {
-    return;
+  if (const MirrorStore::Entry* held = store_.Find(path)) {
+    WriteReconciled(path, ReconcileUnlisted(InputsOfReconcile(), path, *held, host_held, plan));
   }
-  MirrorStore::Entry entry = *held;
-  if (host_held == HostHeld::ThePushToo && entry.local_only && !entry.push_pending && !entry.conflict &&
-      entry.blocked.empty() && entry.base.has_value()) {
-    entry.local_only = false;
-    entry.has_remote = true;
-    entry.remote = MirrorStore::RemoteContent{};
-    entry.remote.hash = *entry.base;
+}
+
+ReconcileInputs MirrorSyncEngine::InputsOfReconcile() const {
+  return ReconcileInputs{
+      .store = store_,
+      .max_file_bytes = options_.max_file_bytes,
+      .synced_once = synced_once_,
+      .change_underway = [this](const std::string& path) { return local_changes_underway_.Covers(path); },
+      .save_waits = [this](const std::string& path) { return SaveWaits(path); }};
+}
+
+void MirrorSyncEngine::WriteReconciled(const std::string& path, Reconciled reconciled) {
+  if (reconciled.host_change.has_value()) {
+    RecordHostChange(path, reconciled.host_change->kind, reconciled.host_change->previous);
   }
-  if (synced_once_ && entry.has_remote && entry.remote.kind == ManifestEntryKind::File) {
-    RecordHostChange(path, HostChange::Kind::Deleted, entry.remote.hash);
-  }
-  if (UsersState(entry)) {
-    TraceMirror("host-delete", path, &entry, "before");
-  }
-  if (entry.local_only || entry.push_pending || entry.conflict) {
-    if (!entry.blocked.empty() && !entry.has_remote) {
-      TraceMirror("host-delete", path, &entry, "kept: blocked and never listed");
-      PutEntry(path, std::move(entry));
-      return;
-    }
-    entry.blocked.clear();
-    if (entry.has_remote) {
-      entry.has_remote = false;
-      if (!entry.local_only && !entry.push_pending) {
-        entry.conflict = true;
-      }
-    }
-    if (entry.push_pending) {
-      plan.pushes.push_back(path);
-    }
-    TraceMirror("host-delete", path, &entry, entry.push_pending ? "kept: push planned" : "kept");
-    PutEntry(path, std::move(entry));
-    return;
-  }
-  if (!entry.has_remote) {
+  if (reconciled.write == Reconciled::Write::Put) {
+    PutEntry(path, std::move(reconciled.entry));
+  } else if (reconciled.write == Reconciled::Write::Erase) {
     EraseEntry(path);
-    return;
   }
-  const LocalState local = entry.remote.kind == ManifestEntryKind::File ? store_.CheckLocal(path, entry)
-                                                                        : LocalState::MatchesBase;
-  if (local == LocalState::Missing) {
-    EraseEntry(path);
-    return;
-  }
-  if (local == LocalState::Differs) {
-    entry.has_remote = false;
-    entry.conflict = true;
-    TraceMirror("host-delete", path, &entry, "conflict: changed here");
-  } else {
-    plan.deletes.push_back(path);
-  }
-  PutEntry(path, std::move(entry));
 }
 
 void MirrorSyncEngine::HoldMassDelete(Plan& plan, std::size_t previously_remote) {
-  recently_deleted_.ExpireBefore(std::chrono::steady_clock::now() - kSameCheckout);
-  if (!InBranchEvent()) {
-    const std::size_t window = recently_deleted_.size();
-    const std::size_t removing = plan.deletes.size() + window;
-    const double share = options_.mass_delete_fraction * static_cast<double>(previously_remote + window);
-    if (!plan.deletes.empty() && removing >= options_.mass_delete_min_rows &&
-        static_cast<double>(removing) > share) {
-      held_deletes_.insert(plan.deletes.begin(), plan.deletes.end());
-      held_at_ = std::chrono::steady_clock::now();
-      plan.deletes.clear();
-      plan.restores = recently_deleted_.TakeAll();
-    }
-  }
+  held_deletes_.HoldAMassDelete(
+      plan, previously_remote, recently_deleted_,
+      {.min_rows = options_.mass_delete_min_rows, .fraction = options_.mass_delete_fraction},
+      std::chrono::steady_clock::now());
   PublishHeldDeletes();
 }
 
@@ -1293,19 +1154,11 @@ void MirrorSyncEngine::PublishHeldDeletes() {
 }
 
 void MirrorSyncEngine::OnRepositoryMoved(Plan& plan) {
-  const auto now = std::chrono::steady_clock::now();
-  repository_moved_at_ = now;
-  if (!held_deletes_.empty() && now - held_at_ <= kSameCheckout) {
-    plan.deletes.insert(plan.deletes.end(), held_deletes_.begin(), held_deletes_.end());
-    held_deletes_.clear();
-  }
+  held_deletes_.RepositoryMoved(plan, std::chrono::steady_clock::now());
   PublishHeldDeletes();
 }
 
-bool MirrorSyncEngine::InBranchEvent() const {
-  return repository_moved_at_.has_value() &&
-         std::chrono::steady_clock::now() - *repository_moved_at_ <= kSameCheckout;
-}
+bool MirrorSyncEngine::InBranchEvent() const { return held_deletes_.InBranchEvent(std::chrono::steady_clock::now()); }
 
 void MirrorSyncEngine::SetSyncing(bool syncing) {
   std::lock_guard lock(mutex_);
@@ -1344,11 +1197,11 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
   }
   DropRefusedHostPaths(manifest->rows, nullptr);
   if (options_.policy.follow_host_renames) {
-    FollowHostRenames(manifest->rows, RemovedFromHost(manifest->rows, nullptr));
+    FollowHostRenames(manifest->rows, RemovedFromHost(store_, manifest->rows, nullptr));
   }
   Plan plan;
   const std::size_t previously_remote = store_.tally().remote;
-  held_deletes_.clear();
+  held_deletes_.Clear();
   {
     std::lock_guard lock(mutex_);
     status_.unreadable = 0;
@@ -1356,25 +1209,8 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
     host_unreadable_.StartListing();
     PublishEditsHeldUntilTheHostReadsLocked();
   }
-  std::vector<std::string> acknowledged;
-  std::set<std::string, std::less<>> pushed_before_this_manifest;
-  std::vector<std::string> unlisted;
-  auto listed = manifest->rows.cbegin();
-  for (const auto& [path, entry] : store_.entries()) {
-    if (entry.pushed_manifest != 0) {
-      acknowledged.push_back(path);
-      if (manifest->id > entry.pushed_manifest) {
-        pushed_before_this_manifest.insert(path);
-      }
-    }
-    while (listed != manifest->rows.cend() && listed->path < path) {
-      ++listed;
-    }
-    if (listed == manifest->rows.cend() || listed->path != path) {
-      unlisted.push_back(path);
-    }
-  }
-  for (const std::string& path : acknowledged) {
+  const ListingDiff diff = AgainstListing(store_, manifest->rows, manifest->id);
+  for (const std::string& path : diff.acknowledged) {
     MirrorStore::Entry entry = EntryAt(path);
     entry.pushed_manifest = 0;
     PutEntry(path, std::move(entry));
@@ -1386,16 +1222,15 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
     std::lock_guard lock(mutex_);
     host_unreadable_.EndListing();
   }
-  for (const std::string& path : unlisted) {
-    ReconcileDelete(path, plan,
-                    pushed_before_this_manifest.contains(path) ? HostHeld::ThePushToo : HostHeld::AsListed);
+  for (const Unlisted& gone : diff.unlisted) {
+    ReconcileDelete(gone.path, plan, gone.host_held);
   }
   HoldMassDelete(plan, previously_remote);
   TraceListing({.event = "listing",
                 .manifest = manifest->id,
                 .stored_manifest = store_.manifest_id(),
                 .rows = manifest->rows.size(),
-                .gone = unlisted.size(),
+                .gone = diff.unlisted.size(),
                 .pulls = plan.pulls.size(),
                 .deletes = plan.deletes.size(),
                 .restores = plan.restores.size(),
@@ -1544,20 +1379,15 @@ void MirrorSyncEngine::ApplyWatchDelta(RemoteWorkspace::WatchDelta delta) {
     }
     DropRefusedHostPaths(delta.rows, &delta.deleted);
     if (options_.policy.follow_host_renames) {
-      FollowHostRenames(delta.rows, RemovedFromHost(delta.rows, &delta.deleted));
+      FollowHostRenames(delta.rows, RemovedFromHost(store_, delta.rows, &delta.deleted));
     }
     const std::size_t previously_remote = store_.tally().remote;
     for (ManifestRow& row : delta.rows) {
-      if (!held_deletes_.empty()) {
-        held_deletes_.erase(row.path);
-      }
+      held_deletes_.Release(row.path);
       ReconcileRow(std::move(row), plan, delta.manifest_id);
     }
-    for (const std::string& path : delta.deleted) {
-      const MirrorStore::Entry* held = store_.Find(path);
-      if (held != nullptr && delta.manifest_id > held->pushed_manifest) {
-        ReconcileDelete(path, plan, held->pushed_manifest != 0 ? HostHeld::ThePushToo : HostHeld::AsListed);
-      }
+    for (const Unlisted& gone : UnlistedByDelta(store_, delta.deleted, delta.manifest_id)) {
+      ReconcileDelete(gone.path, plan, gone.host_held);
     }
     HoldMassDelete(plan, previously_remote);
     TraceListing({.event = "delta",
@@ -1767,20 +1597,6 @@ void MirrorSyncEngine::NoteHostUnreadable(const std::string& path) {
   }
   if (added) {
     NoteUnreadable(path, "the host cannot read it");
-  }
-}
-
-void MirrorSyncEngine::HoldAnEditHereWhileTheHostCannotRead(const std::string& path) {
-  const MirrorStore::Entry* held = store_.Find(path);
-  if (held == nullptr || held->conflict || !held->has_remote || held->remote.kind != ManifestEntryKind::File) {
-    return;
-  }
-  MirrorStore::Entry entry = *held;
-  if (!entry.push_pending && store_.CheckLocal(path, entry) == LocalState::Differs) {
-    entry.push_pending = true;
-  }
-  if (entry != *held) {
-    PutEntry(path, std::move(entry));
   }
 }
 
@@ -2184,7 +2000,7 @@ void MirrorSyncEngine::RestoreNow(std::vector<RecentlyDeleted::Item> restores) {
         platform::ForgetTrashInfo(item.aside);
       }
       PutEntry(item.path, std::move(item.entry));
-      held_deletes_.insert(item.path);
+      held_deletes_.Hold(item.path);
       restored.push_back(item.path);
       continue;
     }
@@ -2417,50 +2233,9 @@ std::optional<std::string> MirrorSyncEngine::KeepLocalCopy(const std::string& pa
 }
 
 
-MirrorSyncEngine::RemovedByBase MirrorSyncEngine::RemovedFromHost(const std::vector<ManifestRow>& rows,
-                                                                 const std::vector<std::string>* deleted) const {
-  RemovedByBase gone;
-  const auto consider = [&](const std::string& path) {
-    const MirrorStore::Entry* entry = store_.Find(path);
-    if (entry != nullptr && entry->base.has_value() &&
-        ((entry->has_remote && entry->remote.kind == ManifestEntryKind::File) || entry->local_only)) {
-      gone[*entry->base].push_back(path);
-    }
-  };
-  if (deleted != nullptr) {
-    for (const std::string& path : *deleted) {
-      consider(path);
-    }
-    return gone;
-  }
-  auto listed = rows.cbegin();
-  for (const auto& [path, entry] : store_.entries()) {
-    (void)entry;
-    while (listed != rows.cend() && listed->path < path) {
-      ++listed;
-    }
-    if (listed == rows.cend() || listed->path != path) {
-      consider(path);
-    }
-  }
-  return gone;
-}
-
 void MirrorSyncEngine::FollowHostRenames(const std::vector<ManifestRow>& rows, const RemovedByBase& gone) {
-  if (gone.empty()) {
-    return;
-  }
-  RemovedByBase added;
-  for (const ManifestRow& row : rows) {
-    if (row.kind == ManifestEntryKind::File && gone.contains(row.hash) && store_.Find(row.path) == nullptr) {
-      added[row.hash].push_back(row.path);
-    }
-  }
-  for (const auto& [hash, from] : gone) {
-    const auto to = added.find(hash);
-    if (to != added.end() && from.size() == 1 && to->second.size() == 1) {
-      CarryToHostRename(from.front(), to->second.front());
-    }
+  for (const HostRename& rename : HostRenamesAmong(store_, rows, gone)) {
+    CarryToHostRename(rename.from, rename.to);
   }
 }
 

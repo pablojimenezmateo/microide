@@ -517,7 +517,9 @@ set(MICROIDE_KERNEL_SOURCES
   src/project/remote/HostRemovals.cpp
   src/project/remote/LocalChangesUnderway.cpp
   src/project/remote/MirrorPullSchedule.cpp
+  src/project/remote/HeldDeletes.cpp
   src/project/remote/MirrorPush.cpp
+  src/project/remote/MirrorReconcile.cpp
   src/project/remote/MirrorTrace.cpp
   src/project/remote/RecentlyDeleted.cpp
   src/project/remote/MirrorSyncEngine.cpp
@@ -907,6 +909,7 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/notes/NotesSearch.cpp
   src/workspace/notes/NotesSyncProblems.cpp
   src/workspace/notes/NotesSyncRows.cpp
+  src/workspace/notes/NoteDeleteUndo.cpp
   src/workspace/notes/NoteVersions.cpp
   src/workspace/services/NoteReminderService.cpp
   src/workspace/services/NoteReminderSyncService.cpp
@@ -1744,11 +1747,13 @@ add_executable(microide_kernel_tests
   tests/MirrorStoreTests.cpp
   tests/HostRemovalsTests.cpp
   tests/MirrorPullScheduleTests.cpp
+  tests/MirrorReconcileTests.cpp
   tests/RecentlyDeletedTests.cpp
   tests/MirrorSyncEngineTests.cpp
   tests/NotesHubTests.cpp
   tests/NotesSyncLinkTests.cpp
   tests/NotesSyncPolicyTests.cpp
+  tests/NoteChangesTests.cpp
   tests/NotesSyncTests.cpp
   tests/MirrorSyncMatrixTests.cpp
   tests/MirrorFaultMatrixTests.cpp

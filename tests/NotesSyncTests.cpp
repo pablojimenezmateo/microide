@@ -5,13 +5,17 @@
 
 #include "persistence/PersistedRecordWriter.h"
 #include "platform/Trash.h"
+#include "project/NoteChanges.h"
 #include "project/NoteHistory.h"
 #include "project/NoteReminderFiles.h"
 #include "project/NotesSyncPolicy.h"
+#include "project/remote/MirrorWriteGate.h"
 
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -521,6 +525,121 @@ void TestEditedHereDeletedThere() {
          "the edit is kept on every machine and on the hub");
 }
 
+struct UserChanges {
+  explicit UserChanges(Machine& on) : machine(on) {}
+
+  Machine& machine;
+  remote::MirrorWriteGate gate{*machine.session.store, *machine.session.engine};
+
+  void Report(const notes::SyncedChanges& done) {
+    gate.NotifyApplied(done.ops);
+    for (const std::filesystem::path& written : done.written) {
+      const std::optional<std::string> relative = gate.HostRelative(written);
+      Expect(relative.has_value(), "a restored file is inside the notes: " + written.string());
+      machine.session.engine->NotifyLocalWrite(relative.value_or(std::string()));
+    }
+    machine.session.engine->Flush();
+  }
+
+  [[nodiscard]] notes::TrashedNote TrashNote(std::string_view relative, std::vector<std::string> attachments) {
+    notes::TrashedNote trashed =
+        notes::TrashNoteWithAttachments(machine.session.Note(relative), attachments, platform::MovePathToTrash);
+    Expect(trashed.result.ok && trashed.kept_attachments.empty(), "the note goes to the trash");
+    Report({.ops = trashed.ops, .written = {}});
+    return trashed;
+  }
+
+  void Restore(std::span<const platform::TrashedPath> moved) {
+    const notes::RestoredFromTrash restored = notes::RestoreTrashed(moved);
+    Expect(restored.ok(), "the delete is undone: " + restored.refusal);
+    Report(restored.changes);
+  }
+};
+
+enum class UndoneWhen { BeforeTheDeleteReachedTheHub, AfterTheOtherMachinePulledTheDelete };
+
+void ExpectAnUndoneDeleteComesBackAsTheNote(UndoneWhen when) {
+  DesktopTrash trash;
+  Machine laptop("laptop");
+  laptop.Write("plan.md", "plan ![[sketch.png]]\n");
+  laptop.Write("attachments/sketch.png", "png bytes");
+  laptop.Link();
+  Machine desk("desk", laptop);
+  desk.Link();
+  Expect(desk.Has("plan.md", "plan ![[sketch.png]]\n") && desk.Has("attachments/sketch.png", "png bytes"),
+         "both machines hold the note and its attachment");
+
+  UserChanges user(laptop);
+  const notes::TrashedNote trashed = user.TrashNote("plan.md", {"sketch.png"});
+  if (when == UndoneWhen::AfterTheOtherMachinePulledTheDelete) {
+    laptop.Sync();
+    desk.Sync();
+    Expect(!std::filesystem::exists(laptop.session.HubNote("plan.md")) && !desk.Exists("plan.md") &&
+               !desk.Exists("attachments/sketch.png"),
+           "the delete reached the hub and the other machine");
+  }
+  user.Restore(trashed.moved);
+  laptop.Sync();
+  desk.Sync();
+  laptop.Sync();
+  for (const Machine* machine : {&laptop, &desk}) {
+    Expect(machine->Has("plan.md", "plan ![[sketch.png]]\n") && machine->Has("attachments/sketch.png", "png bytes"),
+           "the note and its attachment are back on the " + machine->name);
+    Expect(ConflictCopies(machine->session.notes, "laptop").empty() &&
+               ConflictCopies(machine->session.notes, "desk").empty() && machine->kept_twice.empty() &&
+               machine->Status().conflicts == 0 && machine->Status().dirty == 0,
+           "as the note itself, with no conflict copy and nothing left to send on the " + machine->name);
+  }
+  Expect(Holds(laptop.session.HubNote("plan.md"), "plan ![[sketch.png]]\n") &&
+             Holds(laptop.session.HubNote("attachments/sketch.png"), "png bytes"),
+         "and on the hub");
+}
+
+void TestADeleteUndoneBeforeItSyncedLeavesTheNote() {
+  ExpectAnUndoneDeleteComesBackAsTheNote(UndoneWhen::BeforeTheDeleteReachedTheHub);
+}
+
+void TestADeleteUndoneAfterItSyncedBringsTheNoteBackEverywhere() {
+  ExpectAnUndoneDeleteComesBackAsTheNote(UndoneWhen::AfterTheOtherMachinePulledTheDelete);
+}
+
+void TestAFolderDeleteUndoneAfterItSyncedBringsItsNotesBack() {
+  DesktopTrash trash;
+  Machine laptop("laptop");
+  laptop.Write("Work/plan.md", "plan\n");
+  laptop.Write("Work/Old/ideas.md", "ideas\n");
+  laptop.Write("Work/attachments/sketch.png", "png bytes");
+  laptop.Link();
+  Machine desk("desk", laptop);
+  desk.Link();
+  Expect(desk.Has("Work/Old/ideas.md", "ideas\n"), "both machines hold the folder");
+
+  UserChanges user(laptop);
+  const std::filesystem::path work = laptop.session.Note("Work");
+  const platform::TrashOperationResult result = platform::MovePathToTrash(work);
+  Expect(result.ok, "the folder goes to the trash");
+  using TreeOp = project::FileWriteGate::TreeOp;
+  user.Report({.ops = {TreeOp{.kind = TreeOp::Kind::Trash, .path = work}}, .written = {}});
+  laptop.Sync();
+  desk.Sync();
+  Expect(!desk.Exists("Work/plan.md") && !std::filesystem::exists(laptop.session.HubNote("Work/plan.md")),
+         "the delete reached the hub and the other machine");
+
+  const std::vector<platform::TrashedPath> moved = {notes::MovedToTrash(work, result)};
+  user.Restore(moved);
+  laptop.Sync();
+  desk.Sync();
+  for (const Machine* machine : {&laptop, &desk}) {
+    Expect(machine->Has("Work/plan.md", "plan\n") && machine->Has("Work/Old/ideas.md", "ideas\n") &&
+               machine->Has("Work/attachments/sketch.png", "png bytes"),
+           "the folder is back with everything in it on the " + machine->name);
+    Expect(ConflictCopies(machine->session.notes / "Work", "laptop").empty() &&
+               ConflictCopies(machine->session.notes / "Work", "desk").empty() && machine->Status().conflicts == 0 &&
+               machine->Status().dirty == 0,
+           "with no conflict copy on the " + machine->name);
+  }
+}
+
 void TestAPulledDeleteGoesToTheTrash() {
   DesktopTrash trash;
   Machine laptop("laptop");
@@ -820,6 +939,11 @@ void RegisterNotesSyncTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSync/AnAttachmentChangedOnBothSides", TestAnAttachmentChangedOnBothSides);
   AddTest(tests, "NotesSync/DeletedHereEditedThere", TestDeletedHereEditedThere);
   AddTest(tests, "NotesSync/EditedHereDeletedThere", TestEditedHereDeletedThere);
+  AddTest(tests, "NotesSync/ADeleteUndoneBeforeItSyncedLeavesTheNote", TestADeleteUndoneBeforeItSyncedLeavesTheNote);
+  AddTest(tests, "NotesSync/ADeleteUndoneAfterItSyncedBringsTheNoteBackEverywhere",
+          TestADeleteUndoneAfterItSyncedBringsTheNoteBackEverywhere);
+  AddTest(tests, "NotesSync/AFolderDeleteUndoneAfterItSyncedBringsItsNotesBack",
+          TestAFolderDeleteUndoneAfterItSyncedBringsItsNotesBack);
   AddTest(tests, "NotesSync/APulledDeleteGoesToTheTrash", TestAPulledDeleteGoesToTheTrash);
   AddTest(tests, "NotesSync/WithNoTrashAPulledDeleteStays", TestWithNoTrashAPulledDeleteStays);
   AddTest(tests, "NotesSync/APullThatCannotKeepAVersionLeavesTheNote", TestAPullThatCannotKeepAVersionLeavesTheNote);
