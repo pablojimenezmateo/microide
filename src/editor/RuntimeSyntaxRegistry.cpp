@@ -100,16 +100,54 @@ util::RegexMatchData& ReusableMatchData(const CompiledRegex& pattern, std::size_
   return data;
 }
 
+class CharacterClassTracker {
+ public:
+  bool inside() const { return inside_; }
+
+  void Escaped() { at_class_start_ = false; }
+
+  void Plain(std::string_view pattern, std::size_t at) {
+    const char c = pattern[at];
+    if (!inside_) {
+      inside_ = c == '[';
+      at_class_start_ = inside_;
+      return;
+    }
+    if (in_named_set_) {
+      in_named_set_ = !(c == ']' && pattern[at - 1] == ':');
+      return;
+    }
+    if (c == '^' && at_class_start_ && pattern[at - 1] == '[') {
+      return;
+    }
+    if (c == ']' && !at_class_start_) {
+      inside_ = false;
+      return;
+    }
+    in_named_set_ = c == '[' && at + 1 < pattern.size() && pattern[at + 1] == ':';
+    at_class_start_ = false;
+  }
+
+ private:
+  bool inside_ = false;
+  bool at_class_start_ = false;
+  bool in_named_set_ = false;
+};
+
 std::string NormalizePattern(std::string_view pattern) {
   std::string normalized;
   normalized.reserve(pattern.size());
+  CharacterClassTracker character_class;
   for (std::size_t i = 0; i < pattern.size(); ++i) {
     if (pattern[i] == '\\' && i + 1 < pattern.size()) {
       const char escaped = pattern[++i];
+      const bool word_edge = (escaped == '<' || escaped == '>') && !character_class.inside();
       normalized.push_back('\\');
-      normalized.push_back(escaped == '<' || escaped == '>' ? 'b' : escaped);
+      normalized.push_back(word_edge ? 'b' : escaped);
+      character_class.Escaped();
       continue;
     }
+    character_class.Plain(pattern, i);
     normalized.push_back(pattern[i]);
   }
   return normalized;

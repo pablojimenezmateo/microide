@@ -262,6 +262,21 @@ void TestAnEscapedBackslashBeforeAnAngleBracketStaysOne() {
   Expect(kinds == "..KK..", "the pattern for a backslash and < colours them: " + kinds);
 }
 
+void TestAnEscapedAngleBracketInACharacterClassIsTheCharacter() {
+  RuntimeSyntaxDefinitionData definition = ScopedWordBoundaryGrammar::MakeDefinition();
+  definition.rules.front().pattern = R"([\<\>=]+)";
+  ReloadDefinitions({definition});
+  const std::string in_a_class = RenderWordKinds("a <= b >c");
+  definition.rules.front().pattern = R"([]\>]|[^\<a]\<c)";
+  ReloadDefinitions({definition});
+  const std::string after_a_first_bracket = RenderWordKinds("a]>b c");
+  ReloadDefinitions({});
+  Expect(in_a_class == "..KK...K.", "the class matches the brackets themselves: " + in_a_class);
+  Expect(after_a_first_bracket == ".KK.KK",
+         "a ] that opens a class does not close it, and a word start after a class is still one: " +
+             after_a_first_bracket);
+}
+
 void TestAsciiAndUnicodeCompilationsAgreeOnAsciiInput() {
   ScopedWordBoundaryGrammar grammar;
   Expect(RenderWordKinds("int x") == "KKK..",
@@ -369,6 +384,8 @@ void RegisterRuntimeSyntaxSkipTests(std::vector<TestCase>& tests) {
           TestSyntaxHighlighterRandomLinesKeepPerByteCoverage);
   AddTest(tests, "RuntimeSyntaxSkip/AnEscapedBackslashBeforeAnAngleBracketStaysOne",
           TestAnEscapedBackslashBeforeAnAngleBracketStaysOne);
+  AddTest(tests, "RuntimeSyntax/AnEscapedAngleBracketInACharacterClassIsTheCharacter",
+          TestAnEscapedAngleBracketInACharacterClassIsTheCharacter);
   AddTest(tests, "RuntimeSyntaxSkip/AsciiAndUnicodeCompilationsAgreeOnAsciiInput",
           TestAsciiAndUnicodeCompilationsAgreeOnAsciiInput);
   AddTest(tests, "RuntimeSyntaxSkip/NonAsciiLineKeepsUnicodeWordBoundaries",
