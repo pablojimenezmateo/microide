@@ -196,6 +196,22 @@ class ANoteIsEditedSafelyTest {
     }
 
     @Test
+    fun textThatWasSavedJustBeforeTheAppEndedIsNotUnsavedWhenItComesBack() {
+        val afterwards = NoteEditors { path -> newEditor(path) }
+        disk = "mine"
+        afterwards.restore(listOf(UnsavedText("n.md", "first", "mine")))
+
+        afterwards.saveAll()
+
+        assertEquals("the save reached the disk before the app ended: nothing is written again", emptyList<Pair<String, String>>(), writes)
+        assertEquals(emptyList<UnsavedText>(), afterwards.unsaved())
+        val restored = afterwards.open("n.md")
+        restored.content.edit { replace(0, length, "mine and more") }
+        restored.save()
+        assertEquals("and the next edit begins from what is on disk", listOf("mine" to "mine and more"), writes)
+    }
+
+    @Test
     fun aTextTooLongToKeepIsKnownBeforeTheAppEnds() {
         val long = refuse("long.md", "x".repeat(MAX_KEPT_CHARACTERS))
         val short = refuse("short.md", "mine")
