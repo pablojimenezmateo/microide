@@ -234,11 +234,11 @@ SdlTtfTextBackend::FaceOpen SdlTtfTextBackend::UseRegularFace(const std::filesys
   }
   const std::filesystem::path previous_regular = regular_font_path_;
   regular_font_path_ = regular;
-  if (!OpenFaceForStyle()) {
+  const FaceOpen opened = OpenFaceForStyle();
+  if (opened == FaceOpen::Failed) {
     regular_font_path_ = previous_regular;
-    return FaceOpen::Failed;
   }
-  return FaceOpen::Changed;
+  return opened;
 }
 
 bool SdlTtfTextBackend::SetFontStyle(util::FontStyle style) {
@@ -248,14 +248,14 @@ bool SdlTtfTextBackend::SetFontStyle(util::FontStyle style) {
   }
   const util::FontStyle previous = font_style_;
   font_style_ = style;
-  if (!OpenFaceForStyle()) {
+  const FaceOpen opened = OpenFaceForStyle();
+  if (opened == FaceOpen::Failed) {
     font_style_ = previous;
-    return false;
   }
-  return true;
+  return opened == FaceOpen::Changed;
 }
 
-bool SdlTtfTextBackend::OpenFaceForStyle() {
+SdlTtfTextBackend::FaceOpen SdlTtfTextBackend::OpenFaceForStyle() {
   std::filesystem::path path = font_style_ == util::FontStyle::Regular
                                    ? regular_font_path_
                                    : StyledFaceFile(regular_font_path_, font_style_);
@@ -266,10 +266,10 @@ bool SdlTtfTextBackend::OpenFaceForStyle() {
                 ((static_cast<int>(font_style_) & 2) != 0 ? TTF_STYLE_ITALIC : 0);
   }
   if (path == font_path_ && synthetic == synthetic_style_ && font_ != nullptr) {
-    return false;
+    return FaceOpen::Unchanged;
   }
   if (!OpenPrimaryFont(path)) {
-    return false;
+    return FaceOpen::Failed;
   }
   synthetic_style_ = synthetic;
   TTF_SetFontStyle(font_, synthetic);
@@ -279,7 +279,7 @@ bool SdlTtfTextBackend::OpenFaceForStyle() {
     CloseFallbackFonts();
   }
   ApplyFontSizeAtCurrentScale();
-  return true;
+  return FaceOpen::Changed;
 }
 
 SdlTtfTextBackend::PixelMetrics SdlTtfTextBackend::MeasurePixelMetrics(TTF_Font* font,

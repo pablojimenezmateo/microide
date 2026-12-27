@@ -545,6 +545,35 @@ void TestInsertingAKeyTheFullCacheAlreadyHoldsReplacesItsEntry() {
          "and the entries older than a cache's worth of inserts are gone");
 }
 
+void TestSdlTtfARegularFileSharingTheOpenStyledFaceKeepsIt() {
+  EnsureDummySdlVideoInitialized();
+  const std::filesystem::path fonts = "/usr/share/fonts/truetype/dejavu";
+  std::error_code missing;
+  if (!std::filesystem::exists(fonts / "DejaVuSansMono.ttf", missing) ||
+      !std::filesystem::exists(fonts / "DejaVuSansMono-Bold.ttf", missing)) {
+    std::fprintf(stderr, "skipped: this machine has no DejaVu Sans Mono files\n");
+    return;
+  }
+  TemporaryDirectory temp;
+  std::filesystem::copy_file(fonts / "DejaVuSansMono.ttf", temp.path() / "Probe-Regular.ttf");
+  std::filesystem::copy_file(fonts / "DejaVuSansMono.ttf", temp.path() / "Probe-Book.ttf");
+  std::filesystem::copy_file(fonts / "DejaVuSansMono-Bold.ttf", temp.path() / "Probe-Bold.ttf");
+  SoftwareCanvas canvas(160, 40);
+  auto backend = microide::render::SdlTtfTextBackend::Create(canvas.renderer());
+  Expect(backend != nullptr, "the real SDL_ttf backend builds");
+  Expect(backend->SetFontFamily((temp.path() / "Probe-Regular.ttf").string()), "the regular file opens");
+  Expect(backend->SetFontStyle(microide::util::FontStyle::Bold), "its bold face is the file beside it");
+  const float bold_width = backend->MeasureWidth("mmmmmmmm");
+  const float bold_line = backend->LineHeight();
+  Expect(!backend->SetFontFamily((temp.path() / "Probe-Book.ttf").string()),
+         "another regular file whose bold face is the one already open changes no face");
+  Expect(backend->MeasureWidth("mmmmmmmm") == bold_width && backend->LineHeight() == bold_line,
+         "and the open face is kept, not replaced by the default font");
+  Expect(backend->SetFontStyle(microide::util::FontStyle::Regular), "the regular style then opens a face");
+  Expect(!backend->SetFontFamily((temp.path() / "Probe-Book.ttf").string()),
+         "of the file that was asked for last: asking for it again changes nothing");
+}
+
 void TestAGlyphNoFallbackHasIsFoundWithFontconfig() {
   EnsureDummySdlVideoInitialized();
   if (microide::render::SdlTtfTextBackend::FaceCoveringCodepointForTesting(0x274C).empty()) {
@@ -3975,6 +4004,8 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
           "TextRenderer SDL_ttf ASCII UI labels avoid extra glyph gaps",
           TestSdlTtfAsciiUiLabelsDoNotIntroduceExtraGlyphGaps);
   AddTest(tests, "TextRenderer/TheUiFontFitsAChromeRowAtEveryScale", TestTheUiFontFitsAChromeRowAtEveryScale);
+  AddTest(tests, "TextRenderer/SdlTtfARegularFileSharingTheOpenStyledFaceKeepsIt",
+          TestSdlTtfARegularFileSharingTheOpenStyledFaceKeepsIt);
   AddTest(tests,
           "TextRenderer SDL_ttf ASCII glyphs stay within line bands",
           TestSdlTtfAsciiGlyphsStayWithinLineBands);
