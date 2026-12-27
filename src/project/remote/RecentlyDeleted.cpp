@@ -76,9 +76,9 @@ std::filesystem::path RecentlyDeleted::NextPlace() {
   return directory_ / std::to_string(++serial_);
 }
 
-RecentlyDeleted::Trashed RecentlyDeleted::MoveToTrash(const std::filesystem::path& tree, std::string_view path,
-                                                      const Precondition& expect,
-                                                      const std::filesystem::path& trash) {
+RecentlyDeleted::Trashed RecentlyDeleted::SetAsideInTrash(const std::filesystem::path& tree, std::string_view path,
+                                                          const Precondition& expect,
+                                                          const std::filesystem::path& trash) {
   Trashed out;
   const platform::TrashOperationResult reserved = platform::ReserveTrashPlace(trash, tree / path);
   if (!reserved.ok) {
