@@ -26,7 +26,7 @@
 #include "project/remote/HostCopies.h"
 #include "project/remote/HostChangeList.h"
 #include "project/remote/HostRemovals.h"
-#include "project/remote/HostUnreadablePaths.h"
+#include "project/remote/UnreadablePaths.h"
 #include "project/remote/LocalChangesUnderway.h"
 #include "project/remote/MirrorObjects.h"
 #include "project/remote/MirrorLock.h"
@@ -199,7 +199,6 @@ class MirrorSyncEngine {
   void PostHostChange(std::function<void()> apply);
   void NoteUnreadable(const std::string& path, std::string_view reason);
   void NoteHostUnreadable(const std::string& path);
-  void ForgetFailedPull(std::string_view path);
   bool ForgetHostUnreadable(std::string_view path);
   void SaveIfUnsaved();
   void ReconcileRow(ManifestRow row, Plan& plan, std::uint64_t manifest_id);
@@ -256,13 +255,12 @@ class MirrorSyncEngine {
   bool history_unsaved_ = false;
   bool state_save_queued_ = false;
   MirrorPuller puller_;
-  HostUnreadablePaths host_unreadable_;
+  UnreadablePaths unreadable_;
   HeldTransfers held_transfers_{options_.transfer_waits};
   PathFailures trash_failures_{"cannot move ", " to the trash: "};
   MirrorDeleter deleter_;
   MirrorTreeOps tree_ops_;
   PathFailures unkept_versions_{"", ": "};
-  PathFailures unreadable_{"", ": "};
   bool rescan_owed_ = false;
   std::atomic<std::size_t> host_changes_queued_{0};
   std::atomic<bool> sync_requested_{false};

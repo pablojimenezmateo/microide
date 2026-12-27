@@ -187,7 +187,7 @@ void MirrorSyncEngine::PutEntry(std::string_view path, MirrorStore::Entry entry)
   const bool settle = entry.conflict && options_.policy.settle_conflict;
   if (!entry.conflict && entry.base == std::optional(entry.remote.hash)) {
     unkept_versions_.Forget(path);
-    ForgetFailedPull(path);
+    unreadable_.ForgetFailedPull(path);
   }
   {
     std::lock_guard lock(mutex_);
@@ -222,7 +222,7 @@ void MirrorSyncEngine::PublishTallyLocked() {
 
 void MirrorSyncEngine::PublishEditsHeldUntilTheHostReadsLocked() {
   std::size_t held = 0;
-  host_unreadable_.ForEach([this, &held](const std::string& path) { held += store_.WaitsToPush(path) ? 1 : 0; });
+  unreadable_.ForEachOnHost([this, &held](const std::string& path) { held += store_.WaitsToPush(path) ? 1 : 0; });
   status_.dirty_until_host_reads = held;
 }
 
@@ -686,7 +686,7 @@ MirrorSyncEngine::ContentState MirrorSyncEngine::StateOf(std::string_view path) 
   std::lock_guard lock(mutex_);
   const auto it = store_.entries().find(path);
   if (it == store_.entries().end()) {
-    return host_unreadable_.Contains(path) ? ContentState::HostUnreadable : ContentState::Unknown;
+    return unreadable_.OnHost(path) ? ContentState::HostUnreadable : ContentState::Unknown;
   }
   const MirrorStore::Entry& entry = it->second;
   if (entry.conflict) {
@@ -916,10 +916,9 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
   Plan plan;
   const std::size_t previously_remote = store_.tally().remote;
   held_deletes_.Clear();
-  unreadable_.Clear();
   {
     std::lock_guard lock(mutex_);
-    host_unreadable_.StartListing();
+    unreadable_.StartListing();
     PublishEditsHeldUntilTheHostReadsLocked();
   }
   const ListingDiff diff = AgainstListing(store_, manifest->rows);
@@ -931,10 +930,7 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
   for (ManifestRow& row : manifest->rows) {
     ReconcileRow(std::move(row), plan, manifest->id);
   }
-  {
-    std::lock_guard lock(mutex_);
-    host_unreadable_.EndListing();
-  }
+  unreadable_.EndListing();
   for (const Unlisted& gone : diff.unlisted) {
     ReconcileDelete(gone.path, plan, manifest->held_unlisted.contains(gone.path) ? HostHeld::AsListed : gone.host_held);
   }
@@ -1175,37 +1171,27 @@ void MirrorSyncEngine::SweepObjects() {
 }
 
 void MirrorSyncEngine::NoteHostUnreadable(const std::string& path) {
-  bool added = false;
-  {
-    std::lock_guard lock(mutex_);
-    added = host_unreadable_.Note(path);
-    PublishEditsHeldUntilTheHostReadsLocked();
+  if (unreadable_.OnHost(path)) {
+    return;
   }
-  if (added) {
-    NoteUnreadable(path, "the host cannot read it");
-  }
+  TraceMirror("pull-skipped", path, store_.Find(path), UnreadablePaths::kHostCannotRead);
+  std::lock_guard lock(mutex_);
+  unreadable_.NoteOnHost(path);
+  PublishEditsHeldUntilTheHostReadsLocked();
 }
 
 bool MirrorSyncEngine::ForgetHostUnreadable(std::string_view path) {
   std::lock_guard lock(mutex_);
-  const bool forgotten = host_unreadable_.Forget(path);
+  const bool forgotten = unreadable_.ForgetOnHost(path);
   if (forgotten) {
-    unreadable_.Forget(path);
     PublishEditsHeldUntilTheHostReadsLocked();
   }
   return forgotten;
 }
 
-void MirrorSyncEngine::ForgetFailedPull(std::string_view path) {
-  std::lock_guard lock(mutex_);
-  if (!host_unreadable_.Contains(path)) {
-    unreadable_.Forget(path);
-  }
-}
-
 void MirrorSyncEngine::NoteUnreadable(const std::string& path, std::string_view reason) {
   TraceMirror("pull-skipped", path, store_.Find(path), reason);
-  unreadable_.Note(path, reason);
+  unreadable_.NoteFailedPull(path, reason);
 }
 
 void MirrorSyncEngine::ReconcileMissingPulls(const std::vector<std::string>& paths) {
