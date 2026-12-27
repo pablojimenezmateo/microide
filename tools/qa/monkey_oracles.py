@@ -977,7 +977,7 @@ class RequestsSettle:
         self.oldest_field = oldest_field
 
     def _oldest_ms(self, status: dict[str, Any]) -> int:
-        ages = status.get(self.oldest_field) if self.oldest_field is not None else None
+        ages = status.get(self.oldest_field)
         return int(ages.get(CHAOS_SERVER) or 0) if isinstance(ages, dict) else 0
 
     def _unsettled(self, status: dict[str, Any]) -> tuple[int, int]:
@@ -996,7 +996,7 @@ class RequestsSettle:
         started = time.monotonic()
         deadline = started + SETTLE_S * q.SLOW_FACTOR
         last_deadline = started + SETTLE_CHAIN_S * q.SLOW_FACTOR
-        last_held = last_oldest = None
+        last = None
         while True:
             try:
                 status = self.app.query("status")
@@ -1004,9 +1004,9 @@ class RequestsSettle:
                 return []
             held, dropped = self._unsettled(status)
             oldest = self._oldest_ms(status)
-            if last_held is not None and self.oldest_field in status and (held != last_held or oldest < last_oldest):
+            if last is not None and self.oldest_field in status and (held != last[0] or oldest < last[1]):
                 deadline = min(time.monotonic() + SETTLE_S * q.SLOW_FACTOR, last_deadline)
-            last_held, last_oldest = held, oldest
+            last = held, oldest
             if (held == 0 and dropped == 0) or _past(deadline):
                 break
             time.sleep(0.02)
@@ -4044,7 +4044,7 @@ class RemoteConvergence:
             except q.QaFailure:
                 pass
             remote = self._remote()
-        asked_back = False
+        asked_back = False  # pragma: no mutate
         least_owed = self.owed(remote)
         while True:
             if remote.get("state") == "disconnected" and not asked_back:
@@ -4072,7 +4072,7 @@ class RemoteConvergence:
                 # and what the deadline catches is a project that stopped.
                 least_owed = owed
                 deadline = self._wait_end(settle_seconds)
-        if (remote.get("elsewhere") or not self.settled(remote)) and self._out_of_time():
+        if not self.settled(remote) and self._out_of_time():
             # The job ends: the wait was cut short of its window (soak a4d46bd5fdb4
             # waited the whole 450 s past the job's hard timeout, was killed, and
             # the job had no result at all).
@@ -4105,7 +4105,6 @@ class RemoteConvergence:
             self.outcomes["blocked"] += 1
             return []
         agree_seconds = self.AGREE_SECONDS * q.SLOW_FACTOR
-        deadline = self._wait_end(agree_seconds)
         fewest = None
         while True:
             host, mirror = remote_host.content_set(self.host_root, self.mirror)

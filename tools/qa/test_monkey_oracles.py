@@ -1170,6 +1170,19 @@ class FrameLatencyTest(unittest.TestCase):
         self.assertEqual(len(oracle.check()), 1)
         self.assertIn(b"waited for 300 pages from the disk", oracle.evidence["frame-latency.txt"])
 
+    def test_the_pages_read_are_told_beside_the_frames_own_time(self) -> None:
+        app = self.FakeApp()
+        reads = iter([0, 7])
+        app._main_thread_page_reads = lambda: next(reads)  # type: ignore[attr-defined]
+        oracle = monkey_oracles.FrameLatency(app, budget=0.5)
+        oracle.budget_ms = 500.0
+        oracle.check()
+        app.log += self.frame(1, 900.0).rstrip("\n") + " mono=1.000 prepare=20.00 verify=0.00 present=0.00\n"
+        self.assertEqual(len(oracle.check()), 1)
+        told = oracle.evidence["frame-latency.txt"]
+        self.assertIn(b"900 ms of the frame's own: prepare 20", told)
+        self.assertIn(b"waited for 7 pages from the disk", told)
+
     class StarvedApp(FakeApp):
         def __init__(self, main_queued: float, helpers_queued: float) -> None:
             super().__init__()
@@ -1389,6 +1402,18 @@ class LivenessTests(unittest.TestCase):
             blocked = self.oracle(self.app(seconds=8.26, sched=(0.15, 0.01), waits=held))
             self.assertEqual(len(blocked.check()), 1, f"a wait inside a system call is filed: {held!r}")
             self.assertEqual(blocked.starved, 0)
+
+    def test_each_wait_for_pages_is_counted_and_only_a_wait_that_outlasts_the_computing(self):
+        faults = "   8 x wchan=folio_wait_bit_common syscall=-1 0x7fff4364a298"
+        app = self.app(seconds=4.0, sched=(0.5, 0.5), waits=faults)
+        oracle = self.oracle(app)
+        self.assertEqual(oracle.check(), [])
+        app.slowest_answer, app.slowest_sched, app.slowest_waits = ("query 'ui'", 4.0), (0.5, 0.5), faults
+        self.assertEqual(oracle.check(), [])
+        self.assertEqual(oracle.starved, 2)
+        as_long = self.oracle(self.app(seconds=3.0, sched=(1.0, 1.0), waits=faults))
+        self.assertEqual(len(as_long.check()), 1)
+        self.assertEqual(as_long.starved, 0)
 
     def test_a_wait_on_starved_helper_threads_is_counted_not_filed(self):
         oracle = self.oracle(self.app(seconds=4.0, sched=(0.5, 0.5), helpers=(2.5, 4.0)))
@@ -1957,6 +1982,11 @@ class RemoteConvergenceTests(unittest.TestCase):
         _, app, found = self.check([{"state": "disconnected"}], slow=1.0, end_by=2.0)
         self.assertEqual((found, self.slept), ([], [0.5] * 4), "and so does asking it back")
         app.send_line.assert_called_once_with("remote-reconnect", record=False)
+
+    def test_each_check_the_jobs_end_cuts_short_is_counted(self):
+        self.oracle, _, _ = self.check([self.STUCK], slow=1.0, end_by=2.0)
+        self.check([self.STUCK], slow=1.0, end_by=2.0)
+        self.assertEqual(self.oracle.outcomes["out-of-time"], 2)
 
     def test_a_project_elsewhere_at_the_jobs_end_is_no_verdict(self):
         oracle, _, found = self.check([{"elsewhere": True}], slow=1.0, end_by=2.0)
@@ -5138,6 +5168,31 @@ class RequestsSettleTests(unittest.TestCase):
         self.assertEqual([rule for rule, _ in found], ["dap-settle"])
         self.assertAlmostEqual(sum(clock.slept), monkey_oracles.SETTLE_CHAIN_S, delta=0.03)
 
+    def seconds_to_a_finding(self, statuses, slow):
+        clock = _FakeClock()
+        with clock.patch(), mock.patch.object(monkey_oracles.q, "SLOW_FACTOR", slow):
+            found = self.oracle(statuses, make=monkey_oracles.dap_settle).check()
+        self.assertEqual([rule for rule, _ in found], ["dap-settle"])
+        return sum(clock.slept)
+
+    def test_a_request_whose_age_stands_still_does_not_begin_the_wait_again(self):
+        waited = self.seconds_to_a_finding([self.adapter_status(1, 700)] * 9000, slow=1.0)
+        self.assertAlmostEqual(waited, monkey_oracles.SETTLE_S, delta=0.03)
+
+    def test_every_wait_is_stretched_for_a_slow_app(self):
+        follows_once = [self.adapter_status(1, 900)] * 50 + [self.adapter_status(1, 0)] * 9000
+        self.assertAlmostEqual(self.seconds_to_a_finding(follows_once, slow=3.0),
+                               1.0 + monkey_oracles.SETTLE_S * 3.0, delta=0.03)
+        never_stops = [self.adapter_status(1, 20 * (n % 50)) for n in range(9000)]
+        self.assertAlmostEqual(self.seconds_to_a_finding(never_stops, slow=0.5),
+                               monkey_oracles.SETTLE_CHAIN_S * 0.5, delta=0.03)
+
+    def test_the_age_of_no_request_is_nothing(self):
+        oracle = monkey_oracles.dap_settle(mock.Mock())
+        self.assertEqual(oracle._oldest_ms({"dapOldestPendingMs": {"qachaos": 40, "gdb": 900}}), 40)
+        self.assertEqual(oracle._oldest_ms({"dapOldestPendingMs": {"gdb": 900}}), 0)
+        self.assertEqual(oracle._oldest_ms({"dapOldestPendingMs": None}), 0)
+
     def test_the_wait_is_the_longest_chaos_reply_and_a_margin(self):
         self.assertEqual(monkey_oracles.CHAOS_LONGEST_S, 2.0)
         self.assertEqual(monkey_oracles.SETTLE_S, 10.0)
@@ -5216,6 +5271,7 @@ class FreshOracleTests(unittest.TestCase):
                        monkey_oracles.StructuralDiffOracle(app),
                        monkey_oracles.RemoteConvergence(app, Path("/m"), Path("/h"), "x")):
             self.assertEqual(oracle.evidence, {}, type(oracle).__name__)
+        self.assertIsNone(monkey_oracles.RemoteConvergence(app, Path("/m"), Path("/h"), "x").end_by)
         self.assertIs(monkey_oracles.InvariantOracle(app).unavailable, False)
         self.assertIs(monkey_oracles.IdleOracle(app).reported, False)
         self.assertIsNone(monkey_oracles.ResourceOracle(app).rss_pid)
@@ -5769,6 +5825,22 @@ class IdleWindowTests(IdleOracleCheckTests):
                                   {"tab": 2}, "not a tab"]
         self.assertEqual(monkey_oracles.IdleOracle(app)._terminal_screens(), {(0, 0): 7, (0, 1): 3, (1, 0): 5})
         app.query.assert_called_once_with("terminals")
+
+    def test_exactly_a_budget_is_within_it(self):
+        def checked(wakes=0, frames=0):
+            app = self.app([], log_text="")
+            text = (self.FRAME + "\n") * frames
+            return self.busy_check(app, lambda: app.log_path.write_text(text), wakes=(0, wakes), slow=2.0)
+        self.assertEqual(checked(wakes=1000)[1], [], "500 a second is 250 times the slow factor")
+        oracle, found = checked(wakes=1002)
+        self.assertEqual(len(found), 1)
+        self.assertIn("[mirror-sync 350.0/s 1.000%]", oracle.evidence, "700 over the two seconds")
+        self.assertEqual(checked(frames=80)[1], [], "40 frames a second is 20 times the slow factor")
+        self.assertEqual(len(checked(frames=82)[1]), 1)
+
+    def test_an_app_with_no_log_has_logged_nothing(self):
+        for app in (mock.Mock(spec=[]), mock.Mock(log_path=Path("/nonexistent/app.log"))):
+            self.assertEqual(monkey_oracles.IdleOracle(app)._log_size(), 0)
 
     def test_a_slow_build_is_allowed_more_frames_not_fewer(self):
         def painted(frames):
