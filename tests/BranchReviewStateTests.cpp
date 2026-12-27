@@ -632,6 +632,28 @@ void RegisterBranchReviewStateTests(std::vector<TestCase>& tests) {
                             "active target should survive pruning");
                    }});
 
+  tests.push_back({"BranchReviewState/PruneKeepsTheMarksOfAnActiveTargetOlderThanTheKeptOnes",
+                   [] {
+                     BranchReviewStateService service;
+                     const std::filesystem::path repo = "/repo";
+                     const BranchReviewTargetIdentity active = MakeBranchReviewTargetIdentity(repo, "base-active", "HEAD", 1);
+                     service.MarkFileReviewed(active, std::filesystem::path("file.cpp"));
+                     for (std::size_t i = 0; i < BranchReviewStateService::kMaxTargetsPerRepository + 2; ++i) {
+                       service.MarkFileReviewed(MakeBranchReviewTargetIdentity(repo, "base-" + std::to_string(i), "HEAD", 1),
+                                                std::filesystem::path("file.cpp"));
+                     }
+                     for (std::size_t i = 0; i < service.targets().size(); ++i) {
+                       service.targets()[i].last_accessed_unix_ms = 1000 + i;
+                     }
+                     service.PruneForRepository(repo, &active);
+                     Expect(service.targets().size() == BranchReviewStateService::kMaxTargetsPerRepository,
+                            "the repository keeps its cap of targets");
+                     Expect(service.FileStatus(BranchReviewStateQueryInput{.target = active,
+                                                                           .path = std::filesystem::path("file.cpp")}) ==
+                                BranchReviewMarkerStatus::Reviewed,
+                            "the active target keeps its marks however long ago it was last used");
+                   }});
+
   tests.push_back({"BranchReviewState/NoteRoundTrip",
                    [] {
                      const BranchReviewTargetIdentity target =

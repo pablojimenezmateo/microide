@@ -516,34 +516,24 @@ void BranchReviewStateService::PruneForRepository(
               return left.last_accessed_unix_ms > right.last_accessed_unix_ms;
             });
 
-  if (matching.size() > kMaxTargetsPerRepository) {
-    matching.resize(kMaxTargetsPerRepository);
-  }
   if (active_target != nullptr) {
     const auto preserved_it = std::find_if(
         matching.begin(), matching.end(),
         [&](const BranchReviewTargetState& target_state) { return target_state.target == *active_target; });
     if (preserved_it == matching.end()) {
-      if (matching.size() == kMaxTargetsPerRepository) {
-        matching.back() = BranchReviewTargetState{
-            .target = *active_target,
-            .reviewed_files = {},
-            .reviewed_hunks = {},
-            .notes = {},
-            .last_accessed_unix_ms = NowUnixMs(),
-        };
-      } else {
-        matching.push_back(BranchReviewTargetState{
-            .target = *active_target,
-            .reviewed_files = {},
-            .reviewed_hunks = {},
-            .notes = {},
-            .last_accessed_unix_ms = NowUnixMs(),
-        });
-      }
+      matching.insert(matching.begin(), BranchReviewTargetState{
+                                            .target = *active_target,
+                                            .reviewed_files = {},
+                                            .reviewed_hunks = {},
+                                            .notes = {},
+                                            .last_accessed_unix_ms = NowUnixMs(),
+                                        });
     } else if (preserved_it != matching.begin()) {
       std::rotate(matching.begin(), preserved_it, preserved_it + 1);
     }
+  }
+  if (matching.size() > kMaxTargetsPerRepository) {
+    matching.resize(kMaxTargetsPerRepository);
   }
   for (BranchReviewTargetState& target_state : matching) {
     PruneTarget(target_state);
