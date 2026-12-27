@@ -749,6 +749,30 @@ void TestRemovalsInQuickSuccessionAreHeldTogether() {
          "and the first 15 are taken back out of the trash");
 }
 
+void TestRemovalsMoreThanTenSecondsApartAreCountedApart() {
+  DesktopTrash trash;
+  Machine laptop("laptop");
+  for (int i = 0; i < 40; ++i) {
+    laptop.Write("n" + std::to_string(i) + ".md", "note " + std::to_string(i) + "\n");
+  }
+  laptop.Link();
+  for (int i = 0; i < 5; ++i) {
+    std::filesystem::remove(laptop.session.HubNote("n" + std::to_string(i) + ".md"));
+  }
+  laptop.Sync();
+  Expect(!laptop.Exists("n0.md") && Holds(trash.files / "n0.md", "note 0\n") && laptop.Status().held_deletes == 0,
+         "5 removals are under the line and go to the trash");
+  laptop.session.hold_clock.Advance(remote::HeldDeletes::kSameCheckout + std::chrono::seconds(1));
+  for (int i = 5; i < 30; ++i) {
+    std::filesystem::remove(laptop.session.HubNote("n" + std::to_string(i) + ".md"));
+  }
+  laptop.Sync();
+  Expect(laptop.Status().held_deletes == 25 && laptop.Has("n5.md", "note 5\n") && laptop.Has("n29.md", "note 29\n"),
+         "25 more, later than ten seconds, are held alone: " + std::to_string(laptop.Status().held_deletes));
+  Expect(!laptop.Exists("n0.md") && Holds(trash.files / "n0.md", "note 0\n"),
+         "and the first 5 stay in the trash");
+}
+
 void TestNineteenRemovalsAreNotHeld() {
   DesktopTrash trash;
   Machine laptop("laptop");
@@ -952,6 +976,8 @@ void RegisterNotesSyncTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSync/AMassDeleteIsHeldAndDeleteThemTrashesThem", [] { TestAMassDeleteIsHeldAtTwentyNotes(false); });
   AddTest(tests, "NotesSync/NineteenRemovalsAreNotHeld", TestNineteenRemovalsAreNotHeld);
   AddTest(tests, "NotesSync/RemovalsInQuickSuccessionAreHeldTogether", TestRemovalsInQuickSuccessionAreHeldTogether);
+  AddTest(tests, "NotesSync/RemovalsMoreThanTenSecondsApartAreCountedApart",
+          TestRemovalsMoreThanTenSecondsApartAreCountedApart);
   AddTest(tests, "NotesSync/AHubListingItsSyncFolderIsRefused", TestAHubListingItsSyncFolderIsRefused);
   AddTest(tests, "NotesSync/ANoteRemovedOutsideComesBack", TestANoteRemovedOutsideComesBack);
   AddTest(tests, "NotesSync/ARenameMadeWhileClosedIsARename", TestARenameMadeWhileClosedIsARename);
