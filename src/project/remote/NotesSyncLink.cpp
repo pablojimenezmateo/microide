@@ -12,6 +12,7 @@
 #include "project/remote/NotesHubRecord.h"
 #include "project/remote/RemoteManifest.h"
 #include "project/remote/RemoteProtocol.h"
+#include "util/CrashPoint.h"
 #include "util/PerformanceCounters.h"
 
 namespace microide::project::remote {
@@ -176,6 +177,7 @@ void NotesSyncLink::Quit() {
     closing_ = true;
   }
   worker_.request_stop();
+  util::CrashPoint("notes-link.quitting");
   if (worker_.joinable()) {
     worker_.join();
   }
@@ -533,7 +535,11 @@ bool NotesSyncLink::HoldSyncLock() {
 }
 
 void NotesSyncLink::WatchSyncLock() {
+  if (Closing()) {
+    return;
+  }
   if (sync_lock_watch_ == nullptr) {
+    util::CrashPoint("notes-link.sync-lock-watched");
     sync_lock_watch_ = std::make_unique<platform::OpenFileWatcher>(
         [this](const std::vector<std::filesystem::path>&) { Post([this]() { RetrySyncLock(); }); });
     sync_lock_watch_->SetFiles(1, {sync_lock_->path()});

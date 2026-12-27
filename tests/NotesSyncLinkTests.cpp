@@ -16,6 +16,7 @@
 #include "project/remote/RemoteServerCommand.h"
 #include "project/remote/RemoteServerPaths.h"
 #include "support/TestPaths.h"
+#include "util/CrashPoint.h"
 #include "util/PosixFd.h"
 
 #include <atomic>
@@ -484,6 +485,45 @@ void TestASecondWindowOnTheSameNotesStartsNoEngineAndWritesNothing() {
          "it pushed nothing to the hub");
 }
 
+std::atomic<bool> g_link_is_quitting{false};
+std::atomic<int> g_lock_watches_started_by_a_quit{0};
+
+int NoteWhatAQuittingLinkStarts(const char* site, std::string_view) {
+  const std::string_view reached(site);
+  if (reached == "notes-link.quitting") {
+    g_link_is_quitting.store(true);
+    g_link_is_quitting.notify_all();
+  } else if (reached == "notes-link.sync-lock-watched" && g_link_is_quitting.load()) {
+    ++g_lock_watches_started_by_a_quit;
+  }
+  return 0;
+}
+
+void TestALinkThatQuitsStartsNoWatchOnTheSyncLock() {
+  LinkedMachine machine;
+  machine.LinkAndClose();
+  project::remote::MirrorLock first_window(machine.SyncFolder());
+  std::string error;
+  Expect(first_window.Take(&error) == project::remote::MirrorLock::Result::Held, "the first window holds: " + error);
+  g_link_is_quitting.store(false);
+  g_lock_watches_started_by_a_quit.store(0);
+  util::SetCrashPointHook(NoteWhatAQuittingLinkStarts);
+  std::atomic<bool> worker_is_held{false};
+  machine.link = std::make_unique<NotesSyncLink>(machine.Config(), NotesSyncLink::Callbacks{.changed = [&]() {
+                                                   worker_is_held.store(true);
+                                                   g_link_is_quitting.wait(false);
+                                                 }});
+  machine.link->Start();
+  Expect(WaitUntil([&]() { return worker_is_held.load(); }, 10s),
+         "the worker reports the refusal, the watch it asked for still waiting behind it");
+  Expect(machine.Refused(), [&] { return "the second window is refused: " + machine.link->status().reason; });
+  machine.link->Quit();
+  util::SetCrashPointHook(nullptr);
+  Expect(g_lock_watches_started_by_a_quit.load() == 0,
+         "a link that quits runs what was waiting but starts no watcher whose worker would post into it as it dies");
+  machine.link.reset();
+}
+
 void TestARefusedLinkTakesOverWhenTheHolderCloses() {
   LinkedMachine machine;
   auto first_window = std::make_unique<project::remote::MirrorLock>(machine.SyncFolder());
@@ -601,6 +641,7 @@ void TestALinkThatSyncsKeepsItsEngineWhenTheLockFileIsTouched() {
 void RegisterNotesSyncLinkTests(std::vector<TestCase>& tests) {
   AddTest(tests, "NotesSyncLink/ASecondWindowOnTheSameNotesStartsNoEngineAndWritesNothing",
           TestASecondWindowOnTheSameNotesStartsNoEngineAndWritesNothing);
+  AddTest(tests, "NotesSyncLink/ALinkThatQuitsStartsNoWatchOnTheSyncLock", TestALinkThatQuitsStartsNoWatchOnTheSyncLock);
   AddTest(tests, "NotesSyncLink/ALinkThatSyncsKeepsItsEngineWhenTheLockFileIsTouched",
           TestALinkThatSyncsKeepsItsEngineWhenTheLockFileIsTouched);
   AddTest(tests, "NotesSyncLink/ARefusedLinkTakesOverWhenTheHolderCloses", TestARefusedLinkTakesOverWhenTheHolderCloses);
