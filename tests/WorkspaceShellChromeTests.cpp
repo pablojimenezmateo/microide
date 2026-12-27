@@ -2493,7 +2493,7 @@ void TestWorkspaceShellMenuBarFitsOrOverflowsNeverTruncates() {
       needed = right - bar.x;
     }
   }
-  constexpr int kMenusExtentPx = 628;
+  constexpr int kMenusExtentPx = 630;
   Expect(fits_from == 720, "every bar menu should fit at the narrowest Normal width, fits from " +
                                std::to_string(fits_from));
   Expect(static_cast<int>(needed + 0.5f) == kMenusExtentPx,

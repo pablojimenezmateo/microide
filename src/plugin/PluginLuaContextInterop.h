@@ -54,12 +54,7 @@ struct ApiFns {
   lua_CFunction lsp_add;
   lua_CFunction debug_add;
   lua_CFunction debug_add_config;
-  lua_CFunction task_add;
-  lua_CFunction tool_add;
   lua_CFunction test_provider_add;
-  lua_CFunction scm_provider_add;
-  lua_CFunction annotation_provider_add;
-  lua_CFunction auth_provider_add;
   lua_CFunction brackets_add;
   lua_CFunction comments_add;
   lua_CFunction indents_add;

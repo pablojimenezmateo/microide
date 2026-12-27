@@ -5,7 +5,6 @@
 #include "workspace/WorkspaceSaveParticipants.h"
 #include "workspace/registries/WorkspaceCompletionRegistry.h"
 #include "workspace/registries/WorkspaceCodeActionRegistry.h"
-#include "workspace/registries/WorkspaceToolRegistry.h"
 
 namespace microide::tests {
 
@@ -129,55 +128,6 @@ static void TestCodeActionRegistry() {
          "code-action registry should resolve rust provider");
 }
 
-static void TestToolRegistry() {
-  ToolRegistry reg;
-  ToolSpec spec{
-      .id = "rust-analyzer",
-      .plugin_id = "rust-tools",
-      .label = "Rust Analyzer",
-      .platform = "linux",
-      .download_url = "https://example.com/rust-analyzer",
-      .sha256 = "abcdef",
-      .install_dir = ".cache/tools",
-  };
-  reg.Register(spec);
-  Expect(FindTool(reg, "rust-analyzer", "linux") != nullptr,
-         "tool registry should resolve linux rust-analyzer");
-  Expect(FindTool(reg, "rust-analyzer", "linux")->label == "Rust Analyzer",
-         "resolved tool label should match registration");
-}
-
-static void TestToolRegistryMultiplePlatforms() {
-  ToolRegistry reg;
-  ToolSpec linux_spec{
-      .id = "tool",
-      .plugin_id = "plugin",
-      .label = "Tool",
-      .platform = "linux",
-      .download_url = "https://example.com/linux",
-      .sha256 = "abc",
-      .install_dir = "",
-  };
-  ToolSpec macos_spec{
-      .id = "tool",
-      .plugin_id = "plugin",
-      .label = "Tool",
-      .platform = "macos",
-      .download_url = "https://example.com/macos",
-      .sha256 = "def",
-      .install_dir = "",
-  };
-  reg.Register(linux_spec);
-  reg.Register(macos_spec);
-  Expect(reg.Specs().size() == 2, "tool registry should retain both platform specs");
-  Expect(FindTool(reg, "tool", "linux") != nullptr,
-         "tool registry should resolve linux variant");
-  Expect(FindTool(reg, "tool", "macos") != nullptr,
-         "tool registry should resolve macos variant");
-  Expect(FindTool(reg, "tool", "windows") == nullptr,
-         "tool registry should not resolve unregistered windows variant");
-}
-
 void RegisterPhase3Tests(std::vector<TestCase>& tests) {
   tests.emplace_back("Phase3.JsonParseBasic", &TestJsonParseBasic);
   tests.emplace_back("Phase3.JsonParseArray", &TestJsonParseArray);
@@ -191,8 +141,6 @@ void RegisterPhase3Tests(std::vector<TestCase>& tests) {
   tests.emplace_back("Phase3.SaveParticipantRegistry", &TestSaveParticipantRegistry);
   tests.emplace_back("Phase3.CompletionRegistry", &TestCompletionRegistry);
   tests.emplace_back("Phase3.CodeActionRegistry", &TestCodeActionRegistry);
-  tests.emplace_back("Phase3.ToolRegistry", &TestToolRegistry);
-  tests.emplace_back("Phase3.ToolRegistryMultiplePlatforms", &TestToolRegistryMultiplePlatforms);
 }
 
 }

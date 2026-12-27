@@ -493,10 +493,10 @@ struct SettingsRowViewModel {
   bool modified = false;
 };
 
-inline float SettingsRowTextX(const SettingsRowViewModel& row) { return row.row_rect.x + 12.0f; }
+inline float SettingsRowTextX(const SettingsRowViewModel& row) { return row.row_rect.x + ui::kGapL; }
 
 inline float SettingsRowTextWidth(const SettingsRowViewModel& row) {
-  return std::max(0.0f, row.label_right - 8.0f - SettingsRowTextX(row));
+  return std::max(0.0f, row.label_right - ui::kGapM - SettingsRowTextX(row));
 }
 
 struct SettingsPickerItemViewModel {

@@ -129,7 +129,6 @@ void WorkspaceShell::RebuildPhase3Registries(bool reconcile_language_servers) {
   save_participant_registry_ = SaveParticipantRegistry{};
   completion_registry_ = CompletionRegistry{};
   code_action_registry_ = CodeActionRegistry{};
-  tool_registry_ = ToolRegistry{};
   test_controller_.Clear();
   std::unordered_set<std::string> active_language_servers;
 
@@ -240,42 +239,8 @@ void WorkspaceShell::RebuildPhase3Registries(bool reconcile_language_servers) {
             ? 0
             : std::min(previous_selected, project_state.launch_configs.size() - 1);
   }
-  for (const auto& tool : host.ContributedTools()) {
-    tool_registry_.Register(ToolSpec{
-        .id = tool.id,
-        .plugin_id = tool.plugin_id,
-        .label = tool.label,
-        .platform = tool.platform,
-        .download_url = tool.download_url,
-        .sha256 = tool.sha256,
-        .install_dir = tool.install_dir,
-    });
-  }
 
   ApplyEditorPreferencesToAllTabs();
-}
-
-void WorkspaceShell::RebuildPhase4Registries() {
-  scm_registry_ = ScmRegistry{};
-  annotation_registry_ = AnnotationRegistry{};
-
-  const auto& host = plugin_runtime_.Host();
-  for (const auto& provider : host.ContributedScmProviders()) {
-    scm_registry_.Register(ScmProviderSpec{
-        .id = provider.id,
-        .label = provider.label,
-        .plugin_id = provider.plugin_id,
-    });
-  }
-  for (const auto& provider : host.ContributedAnnotationProviders()) {
-    annotation_registry_.Register(AnnotationProviderSpec{
-        .id = provider.id,
-        .label = provider.label,
-        .type = provider.type,
-        .language_id = provider.language_id,
-        .plugin_id = provider.plugin_id,
-    });
-  }
 }
 
 void WorkspaceShell::RebuildPresentationRegistries() {
@@ -336,7 +301,6 @@ void WorkspaceShell::ConsumeReloadResult(PluginReloadRequest request, bool clean
     util::PerformanceTrace::Scope perf_registry_scope(
         "WorkspaceShell::ReloadPluginsForCurrentProject::RebuildRegistries");
     RebuildPhase3Registries();
-    RebuildPhase4Registries();
     RebuildPresentationRegistries();
     RefreshPluginEditorEventInterest();
   }
@@ -423,7 +387,6 @@ void WorkspaceShell::RefreshPluginSurfacesForReactivation() {
     }
     RebuildPhase3Registries(context_.current_project_state.plugin_load_of_servers !=
                             plugin_runtime_.LoadGeneration());
-    RebuildPhase4Registries();
     RebuildPresentationRegistries();
     RefreshPluginEditorEventInterest();
     NormalizeSidebarViewSelection();

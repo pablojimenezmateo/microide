@@ -7,6 +7,7 @@
 #include "workspace/shell/WorkspaceShell.h"
 #include "workspace/SidebarMetrics.h"
 
+#include "editor/GutterMetrics.h"
 #include "workspace/ProjectSearchPanelLayout.h"
 #include "workspace/git/GitSidebarHeaderLayout.h"
 
@@ -833,7 +834,7 @@ WorkspaceShell::CursorKind WorkspaceShell::CursorKindOverEditorArea(float x, flo
   }
   if (x < metrics.text_x) {
     const float gutter_right = pane_it->rect.x + metrics.gutter_width;
-    const float fold_hit_left = gutter_right - 18.0f;
+    const float fold_hit_left = editor::kGutterFoldHitLeft(pane_it->rect.x, metrics.gutter_width);
     if (x >= fold_hit_left && x < gutter_right && y >= metrics.first_line_y) {
       const std::size_t visual_row =
           viewport->scroll_line() +

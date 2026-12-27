@@ -1240,7 +1240,7 @@ void TestWorkspaceEditorGroupRects() {
 void TestWorkspaceSharedMergeInteractionGeometry() {
   Expect(ComputeChromeButtonWidth(4.0f) == 64.0f,
          "chrome button width should clamp to the minimum width");
-  Expect(ComputeChromeButtonWidth(90.0f) == 108.0f,
+  Expect(ComputeChromeButtonWidth(90.0f) == 110.0f,
          "chrome button width should preserve measured width plus padding");
   Expect(ComputeChromeButtonWidth(240.0f) == 160.0f,
          "chrome button width should clamp to the maximum width");

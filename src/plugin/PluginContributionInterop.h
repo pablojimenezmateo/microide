@@ -50,12 +50,6 @@ bool RegisterLanguageQuery(lua_State* state,
                            std::vector<runtime_types::LanguageQueryRuntime>* runtimes,
                            std::string* error_message);
 
-bool RegisterTask(lua_State* state,
-                  std::string_view plugin_id,
-                  std::vector<PluginHost::ContributedTask>* tasks,
-                  std::unordered_set<std::string>* id_index,
-                  std::string* error_message);
-
 bool RegisterLanguageServer(lua_State* state,
                             std::string_view plugin_id,
                             const std::function<bool(const std::vector<std::string>&)>& command_allowed,
@@ -75,35 +69,10 @@ bool RegisterLaunchConfig(lua_State* state,
                           std::unordered_set<std::string>* id_index,
                           std::string* error_message);
 
-bool RegisterTool(lua_State* state,
-                  std::string_view plugin_id,
-                  std::vector<PluginHost::ContributedTool>* tools,
-                  std::unordered_set<std::string>* id_index,
-                  std::string* error_message);
-
 bool RegisterTestProvider(lua_State* state,
                           std::string_view plugin_id,
                           std::vector<PluginHost::ContributedTestProvider>* providers,
                           std::vector<runtime_types::TestProviderRuntime>* runtimes,
-                          std::string* error_message);
-
-bool RegisterScmProvider(lua_State* state,
-                         std::string_view plugin_id,
-                         std::vector<PluginHost::ContributedScmProvider>* providers,
-                         std::vector<runtime_types::ScmProviderRuntime>* runtimes,
-                         std::string* error_message);
-
-bool RegisterAnnotationProvider(
-    lua_State* state,
-    std::string_view plugin_id,
-    std::vector<PluginHost::ContributedAnnotationProvider>* providers,
-    std::vector<runtime_types::AnnotationProviderRuntime>* runtimes,
-    std::string* error_message);
-
-bool RegisterAuthProvider(lua_State* state,
-                          std::string_view plugin_id,
-                          std::vector<PluginHost::ContributedAuthProvider>* providers,
-                          std::vector<runtime_types::AuthProviderRuntime>* runtimes,
                           std::string* error_message);
 
 bool RegisterBracketSet(lua_State* state,

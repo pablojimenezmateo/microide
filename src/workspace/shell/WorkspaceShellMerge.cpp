@@ -54,17 +54,17 @@ workspace::MergeSurfaceLayout WorkspaceShell::ComputeMergeSurfaceLayout(const SD
                  editor_text_renderer_.MeasureWidth(std::string_view{
                      line_count_buf.data(),
                      static_cast<std::size_t>(line_count_end - line_count_buf.data())}) +
-                     12.0f);
+                     2.0f * ui::kGapM);
     layout.divider_width = 16.0f;
     layout.base_band_y = rect.y + std::min(ui::kHeaderHeight, rect.h) + kMergeHeaderRowGap;
     const float base_band_height =
         merge_tab.base_pane_visible && !merge_tab.model.base_lines.empty()
             ? layout.line_height *
                       static_cast<float>(std::min<std::size_t>(4, merge_tab.model.base_lines.size()) + 1) +
-                  8.0f
+                  ui::kGapXs + ui::kGapM
             : 0.0f;
     layout.header_y = layout.base_band_y + base_band_height;
-    layout.rows_y = layout.header_y + layout.line_height + 8.0f;
+    layout.rows_y = layout.header_y + layout.line_height + editor::kEditorTextTopInset;
 
     const float reserved_width = reserve_vertical
                                      ? (kWorkspaceScrollbarThickness +
@@ -75,10 +75,10 @@ workspace::MergeSurfaceLayout WorkspaceShell::ComputeMergeSurfaceLayout(const SD
                                          kWorkspaceScrollbarInset)
                                       : 0.0f;
     const float char_width = std::max(1.0f, editor_text_renderer_.CharWidth());
-    const float min_pane_width = 8.0f + char_width;
+    const float min_pane_width = kDiffPaneInset + char_width;
     layout.divider_width = std::min(layout.divider_width, std::max(1.0f, (rect.w - reserved_width) * 0.5f));
     const float margin =
-        std::clamp((rect.w - reserved_width - layout.divider_width * 2.0f) * 0.5f, 0.0f, 8.0f);
+        std::clamp((rect.w - reserved_width - layout.divider_width * 2.0f) * 0.5f, 0.0f, kDiffPaneInset);
     layout.left_x = rect.x + margin;
     const float fixed_width = reserved_width + layout.divider_width * 2.0f + margin * 2.0f;
     layout.gutter_width = std::min(layout.gutter_width, std::max(0.0f, (rect.w - fixed_width) / 3.0f));
@@ -101,12 +101,12 @@ workspace::MergeSurfaceLayout WorkspaceShell::ComputeMergeSurfaceLayout(const SD
     layout.right_x =
         layout.center_x + layout.gutter_width + layout.center_width + layout.divider_width;
 
-    const float row_region_height = rect.h - reserved_height - (layout.rows_y - rect.y) - 8.0f;
+    const float row_region_height = rect.h - reserved_height - (layout.rows_y - rect.y) - kDiffPaneInset;
     layout.visible_rows = std::max(
         1, static_cast<int>(row_region_height / std::max(1.0f, layout.line_height)));
 
     const float pane_text_width = std::max(
-        0.0f, std::min({layout.left_width, layout.center_width, layout.right_width}) - 8.0f);
+        0.0f, std::min({layout.left_width, layout.center_width, layout.right_width}) - kDiffPaneInset);
     layout.visible_columns = std::max<std::size_t>(
         1, static_cast<std::size_t>(
                std::floor(pane_text_width / std::max(1.0f, editor_text_renderer_.CharWidth()))));

@@ -43,16 +43,8 @@ struct ContributionLists {
   std::vector<PluginHost::ContributedLanguageServer>* language_servers = nullptr;
   std::vector<PluginHost::ContributedDebugAdapter>* debug_adapters = nullptr;
   std::vector<PluginHost::ContributedLaunchConfig>* launch_configs = nullptr;
-  std::vector<PluginHost::ContributedTask>* tasks = nullptr;
-  std::vector<PluginHost::ContributedTool>* tools = nullptr;
   std::vector<PluginHost::ContributedTestProvider>* test_providers = nullptr;
   std::vector<runtime_types::TestProviderRuntime>* test_provider_runtimes = nullptr;
-  std::vector<PluginHost::ContributedScmProvider>* scm_providers = nullptr;
-  std::vector<runtime_types::ScmProviderRuntime>* scm_provider_runtimes = nullptr;
-  std::vector<PluginHost::ContributedAnnotationProvider>* annotation_providers = nullptr;
-  std::vector<runtime_types::AnnotationProviderRuntime>* annotation_provider_runtimes = nullptr;
-  std::vector<PluginHost::ContributedAuthProvider>* auth_providers = nullptr;
-  std::vector<runtime_types::AuthProviderRuntime>* auth_provider_runtimes = nullptr;
   std::vector<PluginHost::ContributedBracketSet>* bracket_sets = nullptr;
   std::vector<PluginHost::ContributedCommentMarkers>* comment_markers = nullptr;
   std::vector<PluginHost::ContributedIndentRules>* indent_rules = nullptr;

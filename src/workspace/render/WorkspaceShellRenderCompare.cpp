@@ -164,7 +164,7 @@ void PaintCompareSummaryRow(const CompareControlPainter& control_painter,
   const SDL_FRect row_rect = MakeRect(rect.x, y - 1.0f, content_width, surface.line_height);
   render::FillRect(renderer, row_rect, summary_background);
   const std::string& summary = presentation_row->display_summary_text;
-  float summary_width = content_width - 16.0f;
+  float summary_width = content_width - 2.0f * kDiffPaneInset;
   if (presentation_row->kind == compare::ComparePresentationRowKind::ReviewNote) {
     const CompareNoteActionRects note = BuildCompareNoteActionRects(text, control_geometry, row);
     const SDL_Color block_fill = render::BlendColors(theme.editor_background, theme.accent, 0.16f);
@@ -206,7 +206,7 @@ void PaintCompareSummaryRow(const CompareControlPainter& control_painter,
                  presentation_row->collapsed_run_start_model_row &&
              compare_tab->hover_state->collapsed_run_length == presentation_row->collapsed_run_length;
     };
-    const float summary_x = block_rect.x + 8.0f;
+    const float summary_x = block_rect.x + kDiffPaneInset;
     summary_width = std::max(0.0f, action_rects.text_right_edge - summary_x);
     if (action_rects.previous_rect.has_value()) {
       control_painter.DrawRowAction(*action_rects.previous_rect, "Show previous 20",
@@ -461,10 +461,10 @@ void WorkspaceShell::RenderCompareSurface(SDL_Renderer* renderer,
                      ComputeCompareHeader(rect, *compare_tab), paint);
   editor_text_renderer_.DrawString(renderer, surface.left_x + surface.gutter_width, surface.header_y,
                             theme_.text_secondary,
-                            TruncateLabelView(compare_tab->left_label, surface.left_width - 8.0f));
+                            TruncateLabelView(compare_tab->left_label, surface.left_width - kDiffPaneInset));
   editor_text_renderer_.DrawString(renderer, surface.right_x + surface.gutter_width, surface.header_y,
                             theme_.text_secondary,
-                            TruncateLabelView(compare_tab->right_label, surface.right_width - 8.0f));
+                            TruncateLabelView(compare_tab->right_label, surface.right_width - kDiffPaneInset));
 
   {
   util::PerformanceTrace::Scope side_rows_scope("WorkspaceShell::RenderCompareSurface::SideRows");

@@ -184,7 +184,7 @@ class SettingsPageLayout {
     if (footer.y >= (filter_fits_ ? filter.y + filter.h : vm_.rect.y)) {
       vm_.footer_rect = footer;
     }
-    content_top_ = filter.y + filter.h + 8.0f;
+    content_top_ = filter.y + filter.h + ui::kGapM;
     content_height_ = std::max(0.0f, footer.y - kSettingsPad - content_top_);
     vm_.footer_summary = BuildFilteredCountSummary(service_.VisibleRowCount(), service_.TotalRowCount(), "settings");
     vm_.footer_hint = "Tab pane · Up/Down move · Enter edit";

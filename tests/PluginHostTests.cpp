@@ -1748,53 +1748,6 @@ return ide.plugin({
          "document-symbol harvest must clamp to kMaxSymbolNodes (8192), not the raw array length");
 }
 
-void TestPluginHostPhase4ContributionApis() {
-#if !MICROIDE_HAS_LUA_PLUGINS
-  return;
-#endif
-  TemporaryDirectory temp_dir;
-  const std::filesystem::path config_home = temp_dir.path() / "config";
-  const std::filesystem::path global_plugins = config_home / "microide" / "plugins";
-  const std::filesystem::path project_root = temp_dir.path() / "project";
-  WriteFile(project_root / "README.md", "phase4 contributions\n");
-
-  WritePluginInit(
-      global_plugins, "phase4-contrib",
-      R"(local ide = require("microide")
-return ide.plugin({
-  id = "phase4-contrib",
-  setup = function(ctx)
-    ctx.scm.add("sample", "Sample SCM")
-    ctx.annotations.add({
-      id = "blame",
-      label = "Plugin Blame",
-      type = "blame",
-      language_id = "todo"
-    })
-    ctx.auth.add("github", "GitHub")
-  end
-})
-)");
-
-  ScopedPluginConfigHomeEnv config_env(config_home);
-
-  PluginHost host;
-  host.SetCallbacks(MakePluginHostCallbacks());
-
-  Expect(host.Reload(project_root), "phase4 contribution plugin should reload successfully");
-  Expect(host.ContributedScmProviders().size() == 1,
-         "phase4 contribution plugin should register one SCM provider");
-  Expect(host.ContributedScmProviders().front().id == "phase4-contrib.sample",
-         "SCM providers should be plugin-prefixed");
-  Expect(host.ContributedAnnotationProviders().size() == 1 &&
-             host.ContributedAnnotationProviders().front().type == "blame" &&
-             host.ContributedAnnotationProviders().front().language_id == "todo",
-         "annotation providers should preserve type and language metadata");
-  Expect(host.ContributedAuthProviders().size() == 1 &&
-             host.ContributedAuthProviders().front().id == "phase4-contrib.github",
-         "auth providers should be registered with plugin-prefixed ids");
-}
-
 void TestPluginHostShorthandRejectsBadArgsWithoutLongjmp() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -1805,8 +1758,6 @@ void TestPluginHostShorthandRejectsBadArgsWithoutLongjmp() {
     std::string expected_error_fragment;
   };
   const std::vector<Case> cases = {
-      {"scm-bad", R"(ctx.scm.add("only-id"))", "requires string arguments"},
-      {"auth-bad", R"(ctx.auth.add("only-id"))", "requires string arguments"},
       {"save-bad-id", R"(ctx.save_participants.add(true, function() end))",
        "requires a string id"},
       {"save-bad-fn", R"(ctx.save_participants.add("id", "not-a-function"))",
@@ -1843,8 +1794,8 @@ void TestPluginHostShorthandRejectsBadArgsWithoutLongjmp() {
       }
     }
     Expect(matched, "the bad-argument setup error should describe the argument requirement");
-    Expect(host.ContributedScmProviders().empty() && host.ContributedAuthProviders().empty(),
-           "a rejected shorthand registration must not contribute a provider");
+    Expect(host.ContributedSaveParticipants().empty(),
+           "a rejected shorthand registration must not contribute a participant");
   }
 
   {
@@ -1853,13 +1804,12 @@ void TestPluginHostShorthandRejectsBadArgsWithoutLongjmp() {
     const std::filesystem::path global_plugins = config_home / "microide" / "plugins";
     const std::filesystem::path project_root = temp_dir.path() / "project";
     WriteFile(project_root / "README.md", "shorthand good-arg fixture\n");
-    WritePluginInit(global_plugins, "scm-good",
+    WritePluginInit(global_plugins, "save-good",
                     R"(local ide = require("microide")
 return ide.plugin({
-  id = "scm-good",
+  id = "save-good",
   setup = function(ctx)
-    ctx.scm.add("sample", "Sample SCM")
-    ctx.auth.add("github", "GitHub")
+    ctx.save_participants.add("upper", function(buffer) return { text = buffer.text } end)
   end
 })
 )");
@@ -1867,12 +1817,9 @@ return ide.plugin({
     PluginHost host;
     host.SetCallbacks(MakePluginHostCallbacks());
     Expect(host.Reload(project_root), "a well-formed shorthand plugin should still load");
-    Expect(host.ContributedScmProviders().size() == 1 &&
-               host.ContributedScmProviders().front().id == "scm-good.sample",
-           "the well-formed scm shorthand should register after the longjmp fix");
-    Expect(host.ContributedAuthProviders().size() == 1 &&
-               host.ContributedAuthProviders().front().id == "scm-good.github",
-           "the well-formed auth shorthand should register after the longjmp fix");
+    Expect(host.ContributedSaveParticipants().size() == 1 &&
+               host.ContributedSaveParticipants().front().id == "save-good.upper",
+           "the well-formed save-participant shorthand should register");
   }
 }
 
@@ -2251,57 +2198,6 @@ return ide.plugin({
          "ctx.debug.addConfig without capabilities.process.exec should register nothing");
 }
 
-void TestPluginHostToolRegistrationValidatesSha256() {
-#if !MICROIDE_HAS_LUA_PLUGINS
-  return;
-#endif
-  TemporaryDirectory temp_dir;
-  const std::filesystem::path config_home = temp_dir.path() / "config";
-  const std::filesystem::path global_plugins = config_home / "microide" / "plugins";
-  const std::filesystem::path project_root = temp_dir.path() / "project";
-  WriteFile(project_root / "README.md", "tool sha256 fixture\n");
-
-  WritePluginInit(
-      global_plugins, "tool-sha",
-      R"(local ide = require("microide")
-local function adder(id, sha)
-  return function(ctx)
-    ctx.tools.add({ id = id, label = id, platform = "linux-x64",
-                    url = "file:///tmp/" .. id, sha256 = sha, install_dir = id })
-  end
-end
-return ide.plugin({
-  id = "tool.sha",
-  setup = function(ctx)
-    pcall(adder("valid-lower", string.rep("a", 64)), ctx)
-    pcall(adder("valid-upper", string.rep("A", 64)), ctx)
-    pcall(adder("empty", ""), ctx)
-    pcall(adder("short", "abc"), ctx)
-    pcall(adder("nonhex", string.rep("z", 64)), ctx)
-  end
-})
-)");
-
-  ScopedPluginConfigHomeEnv config_env(config_home);
-
-  PluginHost host;
-  host.SetCallbacks(MakePluginHostCallbacks());
-  host.Reload(project_root);
-
-  const auto& tools = host.ContributedTools();
-  Expect(tools.size() == 2,
-         "only the two valid 64-hex tool registrations should be contributed");
-  for (const auto& tool : tools) {
-    Expect(tool.sha256.size() == 64,
-           "every contributed tool must carry a 64-character hex sha256");
-  }
-  const bool has_bad_hash = std::any_of(tools.begin(), tools.end(), [](const auto& tool) {
-    return tool.sha256.size() != 64;
-  });
-  Expect(!has_bad_hash,
-         "empty/short/non-hex sha256 registrations must be rejected at registration time");
-}
-
 void TestPluginHostRejectsDuplicateContributionId() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -2317,13 +2213,11 @@ void TestPluginHostRejectsDuplicateContributionId() {
       R"(local ide = require("microide")
 return ide.plugin({
   id = "dup.id",
+  capabilities = { process = { exec = true } },
   setup = function(ctx)
-    local sha = string.rep("a", 64)
-    pcall(function() ctx.tools.add({ id = "dup", label = "first", platform = "linux-x64",
-      url = "file:///tmp/dup", sha256 = sha, install_dir = "dup" }) end)
+    pcall(function() ctx.debug.addConfig({ id = "dup", name = "first", type = "qa-dap" }) end)
     -- Same local id: must be rejected so first-match lookups are deterministic.
-    pcall(function() ctx.tools.add({ id = "dup", label = "second", platform = "linux-x64",
-      url = "file:///tmp/dup2", sha256 = sha, install_dir = "dup2" }) end)
+    pcall(function() ctx.debug.addConfig({ id = "dup", name = "second", type = "qa-dap" }) end)
   end
 })
 )");
@@ -2333,9 +2227,9 @@ return ide.plugin({
   host.SetCallbacks(MakePluginHostCallbacks());
   host.Reload(project_root);
 
-  const auto& tools = host.ContributedTools();
-  Expect(tools.size() == 1, "a duplicate tool id must be rejected; only the first survives");
-  Expect(tools[0].label == "first", "the first registration with a given id wins");
+  const auto& configs = host.ContributedLaunchConfigs();
+  Expect(configs.size() == 1, "a duplicate launch config id must be rejected; only the first survives");
+  Expect(configs[0].name == "first", "the first registration with a given id wins");
 }
 
 void TestPluginHostContributionIdIndexResetsAcrossReload() {
@@ -2353,13 +2247,11 @@ void TestPluginHostContributionIdIndexResetsAcrossReload() {
       R"(local ide = require("microide")
 return ide.plugin({
   id = "id.index",
+  capabilities = { process = { exec = true } },
   setup = function(ctx)
-    local sha = string.rep("a", 64)
-    ctx.tools.add({ id = "only", label = "only", platform = "linux-x64",
-      url = "file:///tmp/only", sha256 = sha, install_dir = "only" })
+    ctx.debug.addConfig({ id = "only", name = "only", type = "qa-dap" })
     -- A same-id second add must still be rejected within this reload.
-    pcall(function() ctx.tools.add({ id = "only", label = "dupe", platform = "linux-x64",
-      url = "file:///tmp/dupe", sha256 = sha, install_dir = "dupe" }) end)
+    pcall(function() ctx.debug.addConfig({ id = "only", name = "dupe", type = "qa-dap" }) end)
   end
 })
 )");
@@ -2369,14 +2261,14 @@ return ide.plugin({
   host.SetCallbacks(MakePluginHostCallbacks());
 
   host.Reload(project_root);
-  Expect(host.ContributedTools().size() == 1,
-         "first reload registers the tool once (duplicate rejected)");
+  Expect(host.ContributedLaunchConfigs().size() == 1,
+         "first reload registers the config once (duplicate rejected)");
 
   host.Reload(project_root);
-  Expect(host.ContributedTools().size() == 1,
-         "the tool re-registers after a reload (id index reset on teardown)");
-  Expect(host.ContributedTools()[0].label == "only",
-         "the surviving tool is the valid first registration");
+  Expect(host.ContributedLaunchConfigs().size() == 1,
+         "the config re-registers after a reload (id index reset on teardown)");
+  Expect(host.ContributedLaunchConfigs()[0].name == "only",
+         "the surviving config is the valid first registration");
 }
 
 void TestRepoTypescriptLspPluginResolvesItsServerPerProject() {
@@ -4215,7 +4107,7 @@ return ide.plugin({
     ctx.commands.add("visitor." .. project.name, function(ctx) ctx.log("in " .. project.name) end)
     ctx.sidebar.add({ id = "visitor-" .. project.name, label = project.name, snapshot = function() return {} end })
     ctx.status.add({ id = "project", text = project.name })
-    ctx.tasks.add({ id = "build", label = project.name, command = {"make"} })
+    ctx.debug.addConfig({ id = "run", name = project.name, type = "qa-dap" })
   end,
 })
 )");
@@ -4235,8 +4127,8 @@ return ide.plugin({
     const auto status = host.ContributedStatusItems();
     Expect(status.size() == 2 && status[0].text == "busy" && status[1].text == here,
            "the status item of " + here + " follows the plugin's own, which kept its text");
-    const auto tasks = host.ContributedTasks();
-    Expect(tasks.size() == 1 && tasks.front().label == here, "only the task of " + here + " is there");
+    const auto configs = host.ContributedLaunchConfigs();
+    Expect(configs.size() == 1 && configs.front().name == here, "only the launch config of " + here + " is there");
   };
   expect_visit("first", "second");
   for (const auto& [here, elsewhere] : {std::pair{second, first}, std::pair{first, second}}) {
@@ -4962,7 +4854,6 @@ void RegisterPluginHostTests(std::vector<TestCase>& tests) {
           TestPluginHostReloadAsyncPublishesOnDrain);
   AddTest(tests, "PluginHost/SaveParticipantsBoundedRoundTrip",
           TestPluginHostSaveParticipantsBoundedRoundTrip);
-  AddTest(tests, "PluginHost/Phase4ContributionApis", TestPluginHostPhase4ContributionApis);
   AddTest(tests, "PluginHost/ShorthandRejectsBadArgsWithoutLongjmp",
           TestPluginHostShorthandRejectsBadArgsWithoutLongjmp);
   AddTest(tests, "PluginHost/Phase5WorkspaceApis", TestPluginHostPhase5WorkspaceApis);
@@ -4975,8 +4866,6 @@ void RegisterPluginHostTests(std::vector<TestCase>& tests) {
   AddTest(tests, "PluginHost/DebugAdapterRequiresProcessExec",
           TestPluginHostDebugAdapterRequiresProcessExec);
   AddTest(tests, "PluginHost/LaunchConfigRegistration", TestPluginHostLaunchConfigRegistration);
-  AddTest(tests, "PluginHost/ToolRegistrationValidatesSha256",
-          TestPluginHostToolRegistrationValidatesSha256);
   AddTest(tests, "PluginHost/RejectsDuplicateContributionId",
           TestPluginHostRejectsDuplicateContributionId);
   AddTest(tests, "PluginHost/ContributionIdIndexResetsAcrossReload",

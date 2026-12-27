@@ -73,11 +73,11 @@ void PaintSettingsFooter(const SettingsPainter& p, const SettingsOverlayViewMode
   p.Fill(vm.footer_rect, theme.chrome_background);
   p.FillHairline(MakeRect(vm.footer_rect.x, vm.footer_rect.y, vm.footer_rect.w, 1.0f), theme.border);
   const float footer_y = vm.footer_rect.y + 5.0f;
-  p.text.DrawStringOn(p.renderer, vm.footer_rect.x + 14.0f, footer_y, theme.text_muted, theme.chrome_background,
-                      p.Truncate(vm.footer_summary, std::max(0.0f, vm.footer_rect.w - 2.0f * 14.0f)));
+  p.text.DrawStringOn(p.renderer, vm.footer_rect.x + ui::kGapL, footer_y, theme.text_muted, theme.chrome_background,
+                      p.Truncate(vm.footer_summary, std::max(0.0f, vm.footer_rect.w - 2.0f * ui::kGapL)));
   const float hint_w = p.text.MeasureWidth(vm.footer_hint);
-  const float hint_x = vm.footer_rect.x + vm.footer_rect.w - 14.0f - hint_w;
-  if (hint_x > vm.footer_rect.x + 14.0f + p.text.MeasureWidth(vm.footer_summary) + 12.0f) {
+  const float hint_x = vm.footer_rect.x + vm.footer_rect.w - ui::kGapL - hint_w;
+  if (hint_x > vm.footer_rect.x + ui::kGapL + p.text.MeasureWidth(vm.footer_summary) + ui::kGapL) {
     p.text.DrawStringOn(p.renderer, hint_x, footer_y, theme.text_disabled, theme.chrome_background, vm.footer_hint);
   }
 }
@@ -111,7 +111,7 @@ void PaintSettingsCategories(const SettingsPainter& p, const PreparedFrameState:
         DrawFocusRing(p.renderer, cat.rect, theme.accent);
       }
     }
-    const float label_x = cat.rect.x + 12.0f;
+    const float label_x = cat.rect.x + ui::kGapL;
     const float count_x = cat.rect.x + cat.rect.w - ui::kGapL - p.text.MeasureWidth(cat.count_text);
     const bool count_fits = count_x >= label_x;
     if (count_fits) {
@@ -134,12 +134,12 @@ void PaintSettingsSectionHeader(const SettingsPainter& p, const SettingsOverlayV
   const render::Theme& theme = p.theme;
   const float line_height = p.text.LineHeight();
   p.Fill(vm.section_header_rect, theme.surface_background);
-  const float header_x = vm.section_header_rect.x + 12.0f;
+  const float header_x = vm.section_header_rect.x + ui::kGapL;
   p.text.DrawStringOn(p.renderer, header_x, vm.section_header_rect.y + 6.0f, theme.accent, theme.surface_background,
-                      p.Truncate(vm.section_title, vm.section_header_rect.w - 24.0f));
+                      p.Truncate(vm.section_title, vm.section_header_rect.w - 2.0f * ui::kGapL));
   if (!vm.section_subtitle.empty()) {
     p.text.DrawStringOn(p.renderer, header_x, vm.section_header_rect.y + 6.0f + line_height, theme.text_muted,
-                        theme.surface_background, p.Truncate(vm.section_subtitle, vm.section_header_rect.w - 24.0f));
+                        theme.surface_background, p.Truncate(vm.section_subtitle, vm.section_header_rect.w - 2.0f * ui::kGapL));
   }
   p.FillHairline(MakeRect(vm.section_header_rect.x, vm.section_header_rect.y + vm.section_header_rect.h - 1.0f,
                   vm.section_header_rect.w, 1.0f),
@@ -157,7 +157,7 @@ float SettingsControlLeft(const SettingsRowViewModel& row) {
     case SettingsControlKind::Stepper:
       return control.dec_rect.x;
     case SettingsControlKind::None:
-      return row.row_rect.x + row.row_rect.w - 8.0f;
+      return row.row_rect.x + row.row_rect.w - ui::kGapM;
   }
   return row.row_rect.x + row.row_rect.w;
 }
@@ -213,8 +213,8 @@ void PaintSettingsRow(const SettingsPainter& p, const SettingsOverlayViewModel& 
   const render::Theme& theme = p.theme;
   const float line_height = p.text.LineHeight();
   if (!row.group_subheader.empty() && row.row_rect.y - line_height >= vm.right_pane_rect.y - 0.5f) {
-    p.text.DrawStringOn(p.renderer, row.row_rect.x + 12.0f, row.row_rect.y - line_height + 3.0f, theme.text_muted,
-                        theme.surface_background, p.Truncate(row.group_subheader, row.row_rect.w - 24.0f));
+    p.text.DrawStringOn(p.renderer, row.row_rect.x + ui::kGapL, row.row_rect.y - line_height + 3.0f, theme.text_muted,
+                        theme.surface_background, p.Truncate(row.group_subheader, row.row_rect.w - 2.0f * ui::kGapL));
   }
   const SDL_Color background = row.selected ? theme.selection_strong
                                : hovered    ? theme.row_highlight
@@ -292,8 +292,8 @@ void PaintSettingsPicker(const SettingsPainter& p, const PreparedFrameState::Set
       p.FillHairline(MakeRect(item.rect.x, item.rect.y, item.rect.w, 1.0f), theme.border);
     }
     const SDL_Color foreground = item.is_choose_file ? theme.accent : theme.text_primary;
-    p.text.DrawStringOn(p.renderer, item.rect.x + 8.0f, item.rect.y + (item.rect.h - line_height) * 0.5f, foreground,
-                        background, p.Truncate(item.text, item.rect.w - 16.0f));
+    p.text.DrawStringOn(p.renderer, item.rect.x + ui::kGapM, item.rect.y + (item.rect.h - line_height) * 0.5f, foreground,
+                        background, p.Truncate(item.text, item.rect.w - 2.0f * ui::kGapM));
   }
   if (picker.scrollbar.has_value()) {
     DrawScrollbar(p.renderer, theme, picker.scrollbar->track, picker.scrollbar->thumb, card.picker_scrollbar_active);
@@ -311,9 +311,9 @@ void WorkspaceShell::RenderSettingsOverlay(SDL_Renderer* renderer) const {
   const SettingsPainter painter{.renderer = renderer, .text = text_renderer_, .theme = theme_};
   PaintSettingsFrame(painter, card);
   if (!vm.empty_label.empty()) {
-    text_renderer_.DrawStringOn(renderer, vm.rect.x + 18.0f, vm.left_pane_rect.y + ui::kGapS,
+    text_renderer_.DrawStringOn(renderer, vm.rect.x + ui::kGapL, vm.left_pane_rect.y + ui::kGapS,
                                 theme_.text_muted, theme_.surface_background,
-                                painter.Truncate(vm.empty_label, std::max(0.0f, vm.rect.w - 2.0f * 18.0f)));
+                                painter.Truncate(vm.empty_label, std::max(0.0f, vm.rect.w - 2.0f * ui::kGapL)));
     return;
   }
   PaintSettingsCategories(painter, card);

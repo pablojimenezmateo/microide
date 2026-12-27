@@ -466,30 +466,6 @@
     return LuaLanguageQueryAdd(state, runtime_types::LanguageQueryKind::DocumentSymbol);
   }
 
-  static int LuaTaskAdd(lua_State* state) {
-    return RegisterTableContribution(
-        state, "task registration requires an active plugin state",
-        "failed to parse task registration",
-        [state](Impl* host, const PluginInstance* plugin, std::string* error_message) {
-          if (!plugin->capabilities.process_exec) {
-            *error_message = "task requires capabilities.process.exec";
-            return false;
-          }
-          if (!contribution_interop::RegisterTask(
-                  state, plugin->id, &host->tasks, &host->task_ids, error_message)) {
-            return false;
-          }
-          if (!host->tasks.empty() &&
-              !CommandAllowed(plugin->capabilities, host->tasks.back().command)) {
-            host->task_ids.erase(host->tasks.back().id);
-            host->tasks.pop_back();
-            *error_message = "task program not in capabilities.process.allow";
-            return false;
-          }
-          return true;
-        });
-  }
-
   static int LuaLspAdd(lua_State* state) {
     return RegisterTableContribution(
         state, "language server registration requires an active plugin state",
@@ -554,16 +530,6 @@
         });
   }
 
-  static int LuaToolAdd(lua_State* state) {
-    return RegisterTableContribution(
-        state, "tool registration requires an active plugin state",
-        "failed to parse tool registration",
-        [state](Impl* host, const PluginInstance* plugin, std::string* error_message) {
-          return contribution_interop::RegisterTool(
-              state, plugin->id, &host->tools, &host->tool_ids, error_message);
-        });
-  }
-
   static int LuaTestProviderAdd(lua_State* state) {
     return RegisterTableContribution(
         state, "test provider registration requires an active plugin state",
@@ -572,83 +538,6 @@
           return contribution_interop::RegisterTestProvider(
               state, plugin->id, &host->test_providers, &host->test_provider_runtimes,
               error_message);
-        });
-  }
-
-  static int LuaScmProviderAdd(lua_State* state) {
-    return RegisterTableContribution(
-        state, "scm provider registration requires an active plugin state",
-        "failed to parse scm provider registration",
-        [state](Impl* host, const PluginInstance* plugin, std::string* error_message) {
-          if (lua_istable(state, 1)) {
-            return contribution_interop::RegisterScmProvider(
-                state, plugin->id, &host->scm_providers, &host->scm_provider_runtimes,
-                error_message);
-          }
-          if (!lua_isstring(state, 1) || !lua_isstring(state, 2)) {
-            *error_message = "register_scm_provider(id, label) requires string arguments";
-            return false;
-          }
-          if (microide::plugin::ContributionLimitReached(&host->scm_providers,
-                                                             error_message)) {
-            return false;
-          }
-          std::optional<std::string> id = lua_interop::ToHostString(state, 1);
-          std::optional<std::string> label = lua_interop::ToHostString(state, 2);
-          if (!id || !label) {
-            *error_message = "register_scm_provider(id, label) requires NUL-free strings";
-            return false;
-          }
-          host->scm_providers.push_back(PluginHost::ContributedScmProvider{
-              .id = plugin->id + "." + *id,
-              .label = *label,
-              .plugin_id = plugin->id,
-          });
-          return true;
-        });
-  }
-
-  static int LuaAnnotationProviderAdd(lua_State* state) {
-    return RegisterTableContribution(
-        state, "annotation provider registration requires an active plugin state",
-        "failed to parse annotation provider registration",
-        [state](Impl* host, const PluginInstance* plugin, std::string* error_message) {
-          return contribution_interop::RegisterAnnotationProvider(
-              state, plugin->id, &host->annotation_providers, &host->annotation_provider_runtimes,
-              error_message);
-        });
-  }
-
-  static int LuaAuthProviderAdd(lua_State* state) {
-    return RegisterTableContribution(
-        state, "auth provider registration requires an active plugin state",
-        "failed to parse auth provider registration",
-        [state](Impl* host, const PluginInstance* plugin, std::string* error_message) {
-          if (lua_istable(state, 1)) {
-            return contribution_interop::RegisterAuthProvider(
-                state, plugin->id, &host->auth_providers, &host->auth_provider_runtimes,
-                error_message);
-          }
-          if (!lua_isstring(state, 1) || !lua_isstring(state, 2)) {
-            *error_message = "register_auth_provider(id, label) requires string arguments";
-            return false;
-          }
-          if (microide::plugin::ContributionLimitReached(&host->auth_providers,
-                                                             error_message)) {
-            return false;
-          }
-          std::optional<std::string> id = lua_interop::ToHostString(state, 1);
-          std::optional<std::string> label = lua_interop::ToHostString(state, 2);
-          if (!id || !label) {
-            *error_message = "register_auth_provider(id, label) requires NUL-free strings";
-            return false;
-          }
-          host->auth_providers.push_back(PluginHost::ContributedAuthProvider{
-              .id = plugin->id + "." + *id,
-              .label = *label,
-              .plugin_id = plugin->id,
-          });
-          return true;
         });
   }
 
@@ -961,12 +850,7 @@
             .lsp_add = &LuaLspAdd,
             .debug_add = &LuaDebugAdd,
             .debug_add_config = &LuaDebugAddConfig,
-            .task_add = &LuaTaskAdd,
-            .tool_add = &LuaToolAdd,
             .test_provider_add = &LuaTestProviderAdd,
-            .scm_provider_add = &LuaScmProviderAdd,
-            .annotation_provider_add = &LuaAnnotationProviderAdd,
-            .auth_provider_add = &LuaAuthProviderAdd,
             .brackets_add = &LuaBracketsAdd,
             .comments_add = &LuaCommentsAdd,
             .indents_add = &LuaIndentsAdd,
@@ -1131,16 +1015,8 @@
         .language_servers = &language_servers,
         .debug_adapters = &debug_adapters,
         .launch_configs = &launch_configs,
-        .tasks = &tasks,
-        .tools = &tools,
         .test_providers = &test_providers,
         .test_provider_runtimes = &test_provider_runtimes,
-        .scm_providers = &scm_providers,
-        .scm_provider_runtimes = &scm_provider_runtimes,
-        .annotation_providers = &annotation_providers,
-        .annotation_provider_runtimes = &annotation_provider_runtimes,
-        .auth_providers = &auth_providers,
-        .auth_provider_runtimes = &auth_provider_runtimes,
         .bracket_sets = &bracket_sets,
         .comment_markers = &comment_markers,
         .indent_rules = &indent_rules,
@@ -1174,8 +1050,6 @@
     rebuild(&language_server_ids, language_servers);
     rebuild(&debug_adapter_ids, debug_adapters);
     rebuild(&launch_config_ids, launch_configs);
-    rebuild(&task_ids, tasks);
-    rebuild(&tool_ids, tools);
   }
 
   bool InitializeState(PluginInstance* plugin, std::string* error_message) {

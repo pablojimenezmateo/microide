@@ -1056,8 +1056,8 @@ set(MICROIDE_CORE_SOURCES
   src/workspace/render/DiffDividerGeometry.cpp
   src/workspace/debug/DebugPaneService.cpp
   src/workspace/debug/DebugPaneMouseCoordinator.cpp
-  # Provider registries (completion/code-action/formatter/annotation/tool/scm/
-  # save-participant) are header-only ProviderRegistry<Spec> aliases; no .cpp.
+  # Provider registries (completion/code-action/formatter/save-participant)
+  # are header-only ProviderRegistry<Spec> aliases; no .cpp.
   src/workspace/WorkspaceTestController.cpp
   src/workspace/WorkspaceVirtualDocument.cpp
   src/workspace/WorkspaceTerminalSelection.cpp

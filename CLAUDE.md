@@ -208,7 +208,7 @@ User-visible text
 
 Design system (vocabulary and component catalog: `guidelines/ui-shell.md` § Design system)
 - UI sizes are the tokens of `workspace/UiMetrics.h`, or expressions of them; a named literal size elsewhere in `src/workspace` counts against a cap that ratchets DOWN (read it from the test). `CheckChromeSizeConstantsRatchetDown`
-- A spacing written inline is a gap token or a sum of them; an inline `8`, `12`, `14`, `16` or `18` operand in `src/workspace` counts against a cap that ratchets DOWN (read it from the test). `CheckInlineSpacingRatchetsDown`
+- A spacing written inline is a gap token or a sum of them; an inline `8`, `12`, `14`, `16` or `18` operand in `src/workspace` fails (the cap is 0). `CheckInlineSpacingRatchetsDown`
 - Colours are `render::Theme` roles, and a state colour is a tone through `render/TonePaint.h`; `SDL_Color` literals in `src/workspace` are capped. `CheckChromeColorLiteralsRatchetDown`
 - A mark is a drawn glyph, never a typed character: none of `◆ ◐ ● ○ ◌ ✓ ✕ × ■ ▸ ▾ ⌄ ⌃ ‹ ↑ ↓ ⋯ ⇅` in a `src/workspace` string literal (exempt: `control/` protocol text, `WindowTitleText.h`). `CheckMarksAreDrawnNotTyped`
 - A text action is the one filled primary of its surface (`DrawPrimaryAction`) or a plain text action (`DrawTextAction`), a toggle shows "on" as a neutral fill (`DrawTextToggle`), and nothing is a bordered box: the bordered style is deleted and no site may draw one again. `CheckNoBorderedButtons`
