@@ -288,6 +288,60 @@ def roaming_session_text(files: list[str], counter: int, own_name: str = "") -> 
     return json.dumps(session(named[:3]))
 
 
+def roaming_review_text(files: list[str], counter: int) -> str:
+    """What another machine left on the host as its branch reviews (the editor's
+    `state/put`, key `review`; RoamingReview.cpp is the format), by `counter`:
+    a review with files and hunks marked reviewed and notes on a hunk and on
+    lines; rows that are no review (paths no client may be sent to, a hunk of
+    three numbers, a note without text, refs that are not text); more targets
+    than a repository keeps; a text that is not JSON at all.
+
+    >>> import json
+    >>> target = json.loads(roaming_review_text(["a.txt", "b.txt"], 0))["targets"][0]
+    >>> target["base"], target["files"][0], target["hunks"][0]["hunk"]
+    ('main', {'path': 'a.txt', 'diff': '1700000000', 'at': 1700000000000}, {'lines': [1, 2, 1, 3], 'hash': '77'})
+    >>> [sorted(note) for note in target["notes"]]
+    [['at', 'hunk', 'path', 'text'], ['at', 'lines', 'path', 'sent', 'text'], ['at', 'path', 'text']]
+    >>> [row.get("base") for row in json.loads(roaming_review_text(["a.txt"], 1))["targets"]]
+    ['main', '', 7, 'main']
+    >>> len(json.loads(roaming_review_text(["a.txt"], 2))["targets"])
+    400
+    >>> roaming_review_text(["a.txt"], 3)
+    '{"version": 1, "targets": [{"bas'
+    """
+    named = [name for name in files if name] or ["README.md"]
+    at = 1_700_000_000_000 + counter
+
+    def target(base: str = "main", head: str = "HEAD", paths: list[str] | None = None) -> dict:
+        paths = named[:3] if paths is None else paths
+        first = paths[0] if paths else ""
+        return {"base": base, "head": head, "changed_at": at,
+                "files": [{"path": path, "diff": str(1_700_000_000 + counter + index), "at": at}
+                          for index, path in enumerate(paths)],
+                "hunks": [{"path": first, "hunk": {"lines": [1, 2, 1, 3], "hash": "77"}, "at": at}],
+                "notes": [{"path": first, "hunk": {"lines": [1, 2, 1, 3], "hash": "77"},
+                           "text": f"from the other machine {counter}", "at": at},
+                          {"path": first, "lines": {"side": "new", "offset": 1, "count": 2, "hash": "5"},
+                           "text": "on two lines", "at": at, "sent": at},
+                          {"path": first, "text": "on the file", "at": at}]}
+
+    kind = counter % 4
+    if kind == 1:
+        broken = target(paths=["../../etc/passwd", "/etc/passwd", *named[:1]])
+        broken["hunks"] = [{"path": named[0], "hunk": {"lines": [1, 2, 3], "hash": "77"}, "at": at},
+                           {"path": named[0], "hunk": {"lines": [1, 2, 1, 3], "hash": "not a number"}}]
+        broken["notes"] = [{"path": named[0], "text": ""}, {"path": named[0]}, "no row",
+                           {"path": named[0], "text": "kept", "lines": {"side": "both", "offset": 1, "count": 1,
+                                                                        "hash": "5"}}]
+        return json.dumps({"version": 1, "targets": [broken, target(base=""), {"base": 7, "head": "HEAD"},
+                                                      target()]})
+    if kind == 2:
+        return json.dumps({"version": 1, "targets": [target(base=f"branch-{index}") for index in range(400)]})
+    if kind == 3:
+        return json.dumps({"version": 1, "targets": [target()]})[:32]
+    return json.dumps({"version": 1, "targets": [target()]})
+
+
 class LoopbackHost:
     """Start with `start()`, end with `stop()` (or use it as a context manager)."""
 
@@ -343,16 +397,19 @@ class LoopbackHost:
         return f"remote-open {self.name}:{self.root}"
 
     def leave_session(self, files: list[str], counter: int) -> int:
-        """Another machine was here: its open files (roaming_session_text) put
-        where the host's server keeps each workspace's, for the editor's next
-        connection to be offered. How many were written -- none before the
-        editor has left its own, which is what makes the workspace's directory
-        (named by the server, after a hash of the root)."""
+        """Another machine was here: its open files (roaming_session_text) and
+        its branch reviews (roaming_review_text) put where the host's server
+        keeps each workspace's, for the editor's next connection to be offered
+        the one and to take over the other. How many sessions were written --
+        none before the editor has left its own, which is what makes the
+        workspace's directory (named by the server, after a hash of the root)."""
         text = roaming_session_text(files, counter)
+        review = roaming_review_text(files, counter)
         written = 0
         for held in self.home.rglob("workspace-state/*/session"):
             try:
                 held.write_text(text)
+                held.with_name("review").write_text(review)
                 written += 1
             except OSError:
                 pass

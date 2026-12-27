@@ -60,10 +60,12 @@ import os
 import random
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import threading
 import time
+import zlib
 from pathlib import Path
 from typing import Any, Callable
 
@@ -268,6 +270,14 @@ TERMINAL_SCREEN = [
     "printf '\\033[?25l'; sleep 0.2; printf '\\033[?25h\\033[?7l%0.sx' $(seq 1 300); printf '\\033[?7h\\n'",
     "for i in 0 9 16 100 231 232 255 256; do printf '\\033[38;5;%sm#\\033[48;5;%sm \\033[0m' $i $i; done; "
     "printf '\\033[38;2;10;200;30mtrue colour\\033[0m\\n'",
+    # The kitty keyboard protocol as a full-screen program uses it: flags
+    # pushed, asked for (the answer read), set, added to and taken from, and
+    # popped -- once more than were pushed, and 20 pushes against the stack's
+    # depth. The keys the run types meanwhile are encoded by those flags.
+    "printf '\\033[>1u\\033[?u'; read -rs -t 1 -d u at; printf '\\033[=5;1u\\033[=2;2u\\033[=1;3u'; "
+    "sleep 0.3; printf '\\033[<u\\033[<3u\\n'",
+    "for i in $(seq 1 20); do printf '\\033[>%su' $i; done; sleep 0.3; printf '\\033[<20u\\033[?u'; "
+    "read -rs -t 1 -d u at; echo",
 ]
 TERMINAL_LINES += [line + "\n" for line in TERMINAL_SCREEN]
 # A program that asks for the mouse: each reporting mode with each encoding, held
@@ -576,6 +586,11 @@ still inside
 
 ![an image](missing.png "title")
 
+![a picture that is there](picture.png) and ![one in a folder](sub/wide.png "wide") beside
+![a file cut short](cut-short.png), ![a header with no picture](header-only.png),
+![one too large to draw](huge.png), ![text named as a picture](ec-tabs.txt) and
+![one on the web](https://example.com/badge.svg).
+
 <details><summary>html</summary>raw</details>
 
 Term
@@ -591,6 +606,35 @@ CONTENT_OPENABLE = [MARKDOWN_FILE, "ec-tabs.txt", "ec-2.txt", "ec-09.txt", "ec-0
                     "sub/ec-a.txt", "sub/ec-d.txt", "sub/deeper/plain.txt", "Makefile"]
 
 
+def png_bytes(width: int, height: int, declared: tuple[int, int] | None = None) -> bytes:
+    """A PNG of one colour, `width` x `height`; `declared` is the size its
+    header claims when that is not the truth.
+
+    >>> data = png_bytes(3, 2)
+    >>> data[1:4], struct.unpack(">II", data[16:24]), data[-8:-4]
+    (b'PNG', (3, 2), b'IEND')
+    >>> struct.unpack(">II", png_bytes(1, 1, declared=(70000, 9))[16:24])
+    (70000, 9)
+    """
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    rows = b"".join(b"\x00" + bytes([40, 120, 200]) * width for _ in range(height))
+    header = struct.pack(">IIBBBBB", *(declared or (width, height)), 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+def seed_markdown_images(root: Path) -> None:
+    """The pictures MARKDOWN_BLOCKS names: two that draw, one cut short in its
+    pixels, one that is a header and nothing else, and one whose header claims
+    a size no texture has."""
+    whole = png_bytes(320, 120)
+    (root / "picture.png").write_bytes(whole)
+    (root / "sub" / "wide.png").write_bytes(png_bytes(1600, 40))
+    (root / "cut-short.png").write_bytes(whole[:len(whole) // 2])
+    (root / "header-only.png").write_bytes(whole[:33])
+    (root / "huge.png").write_bytes(png_bytes(1, 1, declared=(70000, 70000)))
+
+
 def seed_content_files(project: Path) -> None:
     """The files of CONTENT_OPENABLE with the two .editorconfig files that govern
     them: every glob form a section may have (braces, nested braces, numeric
@@ -603,6 +647,7 @@ def seed_content_files(project: Path) -> None:
     (root / ".editorconfig").write_text(EDITORCONFIG)
     (root / "sub" / ".editorconfig").write_text(EDITORCONFIG_NESTED)
     (root / MARKDOWN_FILE).write_text(MARKDOWN_BLOCKS)
+    seed_markdown_images(root)
     for name in CONTENT_OPENABLE:
         path = root / name
         if not path.exists():
@@ -1156,7 +1201,7 @@ PROFILES: dict[str, dict[str, float]] = {
     # profiles kill three times in 1500 steps; the restore that loses a buffer
     # was the soak's largest severe family on a budget of a few kills a day.
     "crash": {"type": 22, "text": 8, "chord": 12, "file": 8, "command": 5, "element": 8, "burst": 4,
-              "external": 3, "setting": 2, "kill9": 8, "diskfull": 3, "statefault": 2},
+              "external": 3, "setting": 2, "kill9": 8, "diskfull": 3, "statefault": 2, "coldstart": 1},
     # The Lua plugin host: the bundled data-only plugins loaded, their commands
     # run, their surfaces (a panel tab, inline insets, lenses, highlights) under
     # the pointer and the keys, and the host reloaded under all of it.
@@ -1223,6 +1268,10 @@ PROFILE_RELAUNCHES = {"crash": 12}
 # The remote faults with an oracle of their own, beside remote_host.FAULTS: the
 # host stops answering (mo.HostStall), the host refuses a save (mo.PushRefused).
 JUDGED_REMOTE_FAULTS = ("stall", "refuse")
+# What follows a reminder the run set: the note clock moved to it (mo.ReminderClock).
+NOTE_CLOCK_FOLLOW_UP = "@note-clock"
+# Where a machine keeps its notes, under its home: the hub's, on the run's host.
+NOTES_UNDER_HOME = Path(".local") / "share" / "microide" / "notes"
 DEFAULT_RELAUNCHES = 3
 COMMAND_PROFILES = ("commands", "editor")
 ALL_PROFILES = tuple(PROFILES) + COMMAND_PROFILES
@@ -1244,6 +1293,7 @@ class Monkey:
     # What each outside-world step did to a remote project's host; None for a
     # local project.
     host_journal: rh.HostJournal | None = None
+    notes_converge: mo.NotesConvergence | None = None
 
     def __init__(self, app: q.App, seed: int, profile: str = "default", project: Path | None = None,
                  coverage: mm.Coverage | None = None, corpus: mm.Corpus | None = None,
@@ -1295,7 +1345,7 @@ class Monkey:
             "tooling": self.tooling_action, "remote": self.remote_action, "plugin": self.plugin_action,
             "scale": self.scale_action, "diskfull": self.diskfull_action, "ime": self.ime_action,
             "project": self.project_action, "content": self.content_action, "snippet": self.snippet_action,
-            "statefault": self.statefault_action,
+            "statefault": self.statefault_action, "coldstart": self.coldstart_action,
         }
         self._plugin_commands: list[str] | None = None
         self._content_ready = False
@@ -1306,6 +1356,8 @@ class Monkey:
         self._ime_buffer: dict[str, Any] | None = None
         self.state_faults = mo.StateLoadFault(app)
         self.self_account = mo.SelfAccount(app)
+        self.reminder_clock = mo.ReminderClock(app)
+        self.cold_start = mo.ColdStartSpec(app)
         self.resources = mo.ResourceOracle(app)
         self.liveness = mo.Liveness(app)
         self.frames = mo.FrameLatency(app)
@@ -1319,6 +1371,15 @@ class Monkey:
         remote = host is not None and project is not None
         self.host_stall = mo.HostStall(app, host, project) if remote else None
         self.push_refused = mo.PushRefused(app, project, host.root) if remote else None
+        self.notes_converge = None
+        self.notes_hub_steps: list[str] = []
+        if remote:
+            # The app's notes linked to the run's host as their hub: the second
+            # client's changes arrive there (remote_action), and both folders
+            # are compared whenever the project's trees are.
+            self.notes_converge = mo.NotesConvergence(app, host.home / NOTES_UNDER_HOME,
+                                                      Path(app.work) / "data" / "microide" / "notes")
+            app.send_line(f"set-setting notes.sync_host {host.name}", record=False)
         self.new_states = 0
         self.new_transitions = 0
         # The state after each step, stamped on the run's actions: what a replay
@@ -1573,6 +1634,13 @@ class Monkey:
             command = mixed_command(self.rng, self.files)
         elif follow_up := self._command_follow_up:
             self._command_follow_up = None
+            if follow_up == NOTE_CLOCK_FOLLOW_UP:
+                self.app.record_external({"external": "note-clock"})
+                self._report(f"the note clock moved at step {self.step_index}", self.reminder_clock.run())
+                return "cmd:note-clock"
+            if follow_up.startswith("notes-remind"):
+                # Its time comes next, by the clock moved to it rather than waited for.
+                self._command_follow_up = NOTE_CLOCK_FOLLOW_UP
             command = follow_up
         else:
             _, verb = self._pick([(f"cmd:{v}", v) for v in self._command_list()])
@@ -2298,6 +2366,19 @@ class Monkey:
             self.app.record_external({"external": "remote-fault", "target": target, "counter": self.counter})
             self._remote_fault(target, self.counter)
             return f"remote:fault-{kind}"
+        if self.notes_converge is not None and self.rng.random() < 0.2:
+            # The second client of the notes hub changes a note there, and now
+            # and then this machine edits one of its own or asks for a sync.
+            self.counter += 1
+            op = self.rng.choice(mo.NOTES_HUB_OPS)
+            self.app.record_external({"external": "notes-hub", "target": op, "counter": self.counter})
+            self._note_host_step(mo.apply_to_notes_hub(self.notes_converge.hub, op, self.counter))
+            follow = self.rng.choice(("", "", "notes-sync", "quick-note"))
+            if follow:
+                self.app.send_line(follow)
+            if follow == "quick-note":
+                self.app.type(self.rng.choice(("# Mine\n", "a line of this machine\n", "- [ ] a task\n")))
+            return f"remote:notes-{op}"
         roll = self.rng.random()
         if roll < 0.08:
             # Another machine left its open files on the host; this one connects
@@ -2366,6 +2447,17 @@ class Monkey:
         if found and self.host_journal is not None:
             evidence = {**evidence, "host-steps.txt": self.host_journal.text().encode()}
         self._report_with_evidence(label, found, evidence)
+        if self.notes_converge is not None:
+            found = self.notes_converge.check()
+            evidence = self.notes_converge.evidence
+            self.notes_converge.evidence = {}
+            if found:
+                evidence = {**evidence, "notes-hub-steps.txt": ("\n".join(self.notes_hub_steps) + "\n").encode()}
+            self._report_with_evidence(label, found, evidence)
+
+    def _note_host_step(self, what: str) -> None:
+        """What the second client did to the hub's notes, for a finding's evidence."""
+        self.notes_hub_steps.append(f"step {self.step_index}: {what}")
 
     def _remote_fault(self, target: str, counter: int) -> None:
         """One fault of the connection, as a run makes it and a replay makes it
@@ -2464,12 +2556,8 @@ class Monkey:
         if self.relaunches >= self.max_relaunches:
             return self.type_action()
 
-        def unsaved() -> bool:
-            return any(doc.get("dirty") for doc in self.data.documents(all_projects=True))
-        if unsaved():
-            self.app.send_line("save-all")
-            if unsaved():
-                return "statefault:unsaved"
+        if not self._nothing_unsaved():
+            return "statefault:unsaved"
         self.relaunches += 1
         kind = self.rng.choice(mo.STATE_FAULT_KINDS)
         role = self.rng.choice(sorted(mo.STATE_FAULT_RECORDS))
@@ -2477,6 +2565,30 @@ class Monkey:
         self._report(f"state record {kind} at step {self.step_index}", self.state_faults.run(kind, role))
         self.state = "relaunched"
         return f"statefault:{kind}-{role}"
+
+    def coldstart_action(self) -> str:
+        """A cold start from a control spec (mo.ColdStartSpec), with nothing
+        unsaved. The spec is in the recorded row, so a replay starts on the
+        same one."""
+        if self.relaunches >= self.max_relaunches:
+            return self.type_action()
+        if not self._nothing_unsaved():
+            return "coldstart:unsaved"
+        self.relaunches += 1
+        spec = mo.cold_start_spec(self.rng, [name for name in self.files
+                                             if self.project is not None and (self.project / name).is_file()])
+        self.app.record_external({"external": "cold-start", "target": json.dumps(spec, sort_keys=True)})
+        self._report(f"a cold start from a control spec at step {self.step_index}", self.cold_start.run(spec))
+        self.state = "relaunched"
+        return "coldstart:spec"
+
+    def _nothing_unsaved(self) -> bool:
+        """Whether a quit asks nothing, after a save of everything if need be."""
+        def unsaved() -> bool:
+            return any(doc.get("dirty") for doc in self.data.documents(all_projects=True))
+        if unsaved():
+            self.app.send_line("save-all")
+        return not unsaved()
 
     def _state_write_notice(self) -> str | None:
         for row in self.app.query("notifications"):
@@ -2601,6 +2713,15 @@ class Monkey:
             kind, _, role = row.get("target", "").partition(":")
             if kind in mo.STATE_FAULT_KINDS and role in mo.STATE_FAULT_RECORDS:
                 self._report("state record fault (replayed)", self.state_faults.run(kind, role))
+        elif row.get("external") == "cold-start":
+            self._report("a cold start from a control spec (replayed)",
+                         self.cold_start.run(json.loads(row.get("target") or "{}")))
+        elif row.get("external") == "notes-hub":
+            if self.notes_converge is not None:
+                self._note_host_step(mo.apply_to_notes_hub(self.notes_converge.hub, row.get("target", ""),
+                                                           int(row.get("counter", 0))))
+        elif row.get("external") == "note-clock":
+            self._report("the note clock moved (replayed)", self.reminder_clock.run())
         elif row.get("external") == "slowread":
             self._hold_next_read(row.get("target", ""))
         elif row.get("external") == "remote-fault":
@@ -2801,6 +2922,8 @@ class Monkey:
         reserve = finish
         if self.converge is not None:
             self.converge.end_by = q.JOB_DEADLINE - finish
+            if self.notes_converge is not None:
+                self.notes_converge.end_by = self.converge.end_by
             reserve += self.converge.window_seconds()
         return step_budget(time_budget, q.JOB_DEADLINE - now, reserve)
 
@@ -2888,5 +3011,8 @@ class Monkey:
                 "kill_points": dict(self.data.point_outcomes), "invariant_checks": self.invariants.checks,
                 "starved": self.liveness.starved, "state_faults": dict(self.state_faults.outcomes),
                 "self_account": dict(self.self_account.outcomes),
+                "reminder_clock": dict(self.reminder_clock.outcomes),
+                "cold_start": dict(self.cold_start.outcomes),
                 **({"converge": dict(self.converge.outcomes), "host_stall": dict(self.host_stall.outcomes),
-                    "push_refused": dict(self.push_refused.outcomes)} if self.converge is not None else {})}
+                    "push_refused": dict(self.push_refused.outcomes),
+                    "notes_converge": dict(self.notes_converge.outcomes)} if self.converge is not None else {})}

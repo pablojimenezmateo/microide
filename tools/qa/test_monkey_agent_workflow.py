@@ -228,6 +228,10 @@ class RoamingTests(unittest.TestCase):
             left = json.loads(held.read_text())
             self.assertEqual(left["client"], "qa-other-machine")
             self.assertEqual([entry["path"] for entry in left["files"]], ["a.txt", "b.txt"])
+            review = json.loads(held.with_name("review").read_text())
+            self.assertEqual([(target["base"], [entry["path"] for entry in target["files"]])
+                              for target in review["targets"]], [("main", ["a.txt", "b.txt"])],
+                             "and its branch reviews are left beside it")
 
     def test_the_remote_source_leaves_one_and_connects_again(self) -> None:
         app = RecordingApp()

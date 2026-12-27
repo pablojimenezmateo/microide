@@ -177,6 +177,16 @@ class ReachSourceTests(unittest.TestCase):
             monkey.replay_external({"external": op, "target": "", "counter": 1})
         self.assertTrue((self.project / mk.CONTENT_DIR / mk.MARKDOWN_FILE).is_file())
         self.assertTrue((self.project / mk.SNIPPET_FILE).is_file())
+        content = self.project / mk.CONTENT_DIR
+        named = re.findall(r"!\[[^\]]*\]\(([^) ]+)", mk.MARKDOWN_BLOCKS)
+        self.assertEqual({name: (content / name).is_file() for name in named if "://" not in name},
+                         {"missing.png": False, "picture.png": True, "sub/wide.png": True, "cut-short.png": True,
+                          "header-only.png": True, "huge.png": True, "ec-tabs.txt": True},
+                         "every picture the markdown file names is seeded, but the one that is to be missing")
+        whole = (content / "picture.png").read_bytes()
+        self.assertEqual(whole, mk.png_bytes(320, 120))
+        self.assertEqual((content / "cut-short.png").read_bytes(), whole[:len(whole) // 2])
+        self.assertEqual(len((content / "header-only.png").read_bytes()), 33, "the signature and the header chunk")
         themes = monkey.app.work / "config" / "microide" / "themes"
         self.assertEqual(sorted(path.stem for path in themes.glob("*.theme")), sorted(mk.USER_THEMES))
 
@@ -251,6 +261,20 @@ class ReachSourceTests(unittest.TestCase):
             whens.add(second[len("notes-remind"):].strip())
         self.assertEqual(whens, set(mk.REMINDER_WHENS))
 
+    def test_a_reminder_set_is_followed_by_the_clock_moved_to_it(self) -> None:
+        monkey = _monkey(3, self.project)
+        ran: list[str] = []
+        monkey.step_index = 5
+        monkey.reminder_clock = type("Clock", (), {"run": lambda self: ran.append("run") or [("state", "late")]})()
+        monkey._report = lambda label, found: ran.append((label, found))
+        keys = [monkey.command_action() for _ in range(3)]
+        self.assertEqual(keys[1:], ["cmd:notes-remind", "cmd:note-clock"])
+        self.assertEqual(monkey.app.sent[-1], ("external", {"external": "note-clock"}))
+        self.assertEqual(ran, ["run", ("the note clock moved at step 5", [("state", "late")])])
+        self.assertIsNone(monkey._command_follow_up)
+        monkey.replay_external({"external": "note-clock"})
+        self.assertEqual(ran[-1], ("the note clock moved (replayed)", [("state", "late")]))
+
     def test_a_program_holding_the_mouse_gets_the_pointer_inside_the_terminal(self) -> None:
         panel = [0, 500, 1000, 300]
         modes = set()
@@ -278,6 +302,9 @@ class ReachSourceTests(unittest.TestCase):
             checked = subprocess.run(["bash", "-n", "-c", line], capture_output=True, text=True)
             self.assertEqual(checked.returncode, 0, f"{line!r}: {checked.stderr}")
             self.assertIn(line + "\n", mk.TERMINAL_LINES)
+        typed = "".join(mk.TERMINAL_SCREEN)
+        for form in ("\\033[>1u", "\\033[?u", "\\033[=5;1u", "\\033[=2;2u", "\\033[=1;3u", "\\033[<u", "\\033[<20u"):
+            self.assertIn(form, typed, "every form of the kitty keyboard protocol is typed")
 
     def test_every_source_a_profile_weighs_is_one_the_monkey_has(self) -> None:
         names = set(re.findall(r'"(\w+)": self\.\w+_action', Path(mk.__file__).read_text()))

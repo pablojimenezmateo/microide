@@ -81,6 +81,30 @@ class StateFaultActionTest(unittest.TestCase):
         self.assertEqual(monkey.statefault_action(), "type:instead")
         self.assertEqual(monkey.state_faults.ran, [])
 
+    def test_a_cold_start_is_drawn_over_the_projects_files_recorded_whole_and_replayed_alike(self) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+        project = Path(tempfile.mkdtemp(prefix="cold-"))
+        (project / "src").mkdir()
+        (project / "src" / "main.cpp").write_text("int main() {}\n")
+        monkey = self.monkey(4)
+        monkey.project = project
+        monkey.files = ["src", "src/main.cpp", "gone.txt"]
+        ran: list = []
+        monkey.cold_start = type("Cold", (), {"run": lambda self, spec: ran.append(spec) or [("state", "late")]})()
+        self.assertEqual(monkey.coldstart_action(), "coldstart:spec")
+        self.assertEqual(ran[0]["open"], ["src/main.cpp"], "a folder or a file that is gone is not opened")
+        self.assertEqual(monkey.sent, [{"external": "cold-start", "target": json.dumps(ran[0], sort_keys=True)}])
+        self.assertEqual(monkey.reported, [("a cold start from a control spec at step 9", [("state", "late")])])
+        self.assertEqual((monkey.relaunches, monkey.state), (1, "relaunched"))
+        monkey.replay_external(monkey.sent[0])
+        self.assertEqual(ran[1], ran[0])
+        unsaved = self.monkey(4, dirty=True, saves_take=False)
+        self.assertEqual(unsaved.coldstart_action(), "coldstart:unsaved")
+        spent = self.monkey(4, relaunches=3)
+        self.assertEqual(spent.coldstart_action(), "type:instead")
+
     def test_a_replay_runs_the_recorded_fault_and_ignores_one_it_does_not_know(self) -> None:
         monkey = self.monkey(1)
         monkey.replay_external({"external": "state-fault", "target": "short:project-session"})

@@ -1013,16 +1013,18 @@ class App:
         return total
 
     def restart(self, project: Path | None = None, quit_timeout: float = 15.0,
-                between: Callable[[], None] | None = None) -> None:
+                between: Callable[[], None] | None = None, record: bool = True) -> None:
         """Quits the app the way a person does (the `quit` command, so session state
         is written as on a real exit) and starts it again on the same display, XDG
         tree and project -- the session-restore path. An unsaved buffer makes quit
         ask first; a scenario that wants that prompt drives it before calling this.
         `between` runs once the old process is gone and before the new one starts
-        (what happens while the app is closed: a host server restarted, a wait)."""
+        (what happens while the app is closed: a host server restarted, a wait).
+        `record` False leaves the quit out of the recorded actions: the restart
+        is then part of a row that redoes it (an oracle's external row)."""
         self._bank_action_counts()
         if self.alive():
-            self.send("quit")
+            self.send("quit", record=record)
             deadline = time.monotonic() + quit_timeout
             while self.alive() and time.monotonic() < deadline:
                 time.sleep(0.1)
@@ -1469,9 +1471,12 @@ class App:
         result = self._control(["control-list"], timeout=3.0)
         return result.returncode == 0 and bool(result.stdout.strip())
 
-    def send(self, *words: str) -> dict[str, Any]:
-        """Runs a control command; returns the reply. Records it for replay."""
-        self._record({"send": list(words)})
+    def send(self, *words: str, record: bool = True) -> dict[str, Any]:
+        """Runs a control command; returns the reply. Records it for replay
+        unless `record` is False (a step of something recorded as one row,
+        which a replay makes again by itself)."""
+        if record:
+            self._record({"send": list(words)})
         result = self._control(["control-send", *words])
         return _last_json(result.stdout) or {"ok": False, "raw": result.stdout + result.stderr}
 
