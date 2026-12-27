@@ -5464,6 +5464,9 @@ return ide.plugin({
   WorkspaceShellTestAccess::ConsumeLspCallbacks(shell);
   Expect(!WorkspaceShellTestAccess::PromptSurfaceVisible(shell),
          "a non-renameable position must dismiss the rename prompt");
+  Expect(std::ranges::any_of(WorkspaceShellTestAccess::ActiveNotifications(shell),
+                             [](const auto& toast) { return toast.message == "You cannot rename this element"; }),
+         "and say why it went");
 }
 
 void TestWorkspaceShellServerApplyEditEditsOpenAndClosedFiles() {
