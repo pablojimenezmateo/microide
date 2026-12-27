@@ -68,6 +68,7 @@ struct BranchReviewHunkIdentity {
   std::uint64_t content_hash = 0;
 
   bool operator==(const BranchReviewHunkIdentity& other) const;
+  bool ChangeIsGone() const { return old_count == 0 && new_count == 0; }
 };
 
 struct BranchReviewFileReviewEntry {
@@ -92,6 +93,14 @@ struct BranchReviewNote {
 };
 
 int BranchReviewNoteFirstLine(const BranchReviewNote& note);
+
+struct BranchReviewPlaceOfGoneChange {
+  std::optional<std::size_t> row;
+  int new_line = 1;
+};
+
+BranchReviewPlaceOfGoneChange PlaceOfGoneChange(const CompareModel& model, const BranchReviewHunkIdentity& stored);
+BranchReviewHunkIdentity GoneChangeAt(BranchReviewHunkIdentity stored, int new_line);
 std::string BranchReviewLineRangeText(int first, int count);
 
 struct BranchReviewLineNotePlacement {

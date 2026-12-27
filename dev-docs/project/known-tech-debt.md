@@ -171,23 +171,6 @@ place by tab rather than rebuilt (9), and the sanitize writing into the session'
 existing title (2). Not worth doing until terminal title churn shows in a profile.
 
 
-### TD-2026-12-15-469 — a line comment whose change is gone shows at the top of the diff with its stored line.
-
-A line comment finds its change by position, by text, or by the base lines the
-change covers (batch R, "a comment whose code changed stays visible"). When none
-of the three finds a change, as when the agent deletes every line of an addition
-the comment was on, the comment is detached: it shows at the top of the file's
-diff as "line N: text", editable and deletable, and is sent with N, its stored
-new-side line. After lines were added above it, N names different code.
-
-The fix: place a detached line comment at the place its change was, by mapping
-its stored base line (`old_start`) through the current model's rows to the
-new-side line there. Draw it under that row and send it with that line. A line
-comment would then need an anchor that is not a hunk. `ResolveLineNotes` and the
-presentation's line-note anchors are where it goes, and
-`ReviewSession/ACommentWhoseCodeChangedStaysWhereItIsSent` is the harness: add an
-addition-deleted case.
-
 ### TD-2026-12-15-470 — sending review comments uses the place each comment had when its diff last loaded.
 
 `NotesAsReferences` reads each comment's stored change and lines. A comment's

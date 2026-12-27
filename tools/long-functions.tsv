@@ -50,5 +50,4 @@ src/workspace/coordinators/WorkspaceKeyInputCoordinator.cpp	KeyInputCoordinator:
 src/plugin/PluginHostCallbacks.cpp	PluginHost::Impl::BuildRoutedCallbacks	157
 src/workspace/shell/WorkspaceShellPrompts.cpp	WorkspaceShell::ConfirmPromptSurface	156
 src/workspace/coordinators/WorkspaceKeyInputCoordinatorSurfaces.cpp	KeyInputCoordinator::HandleOverlayKeyDown	156
-src/compare/ComparePresentationModel.cpp	BuildComparePresentationModelInto	153
 src/terminal/TerminalHostWire.cpp	DecodeTerminalHostFrame	153

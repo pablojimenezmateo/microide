@@ -81,6 +81,58 @@ ComparePresentationRow& ClaimRow(ComparePresentationModel& presentation, std::si
   return row;
 }
 
+struct NoteAnchor {
+  std::size_t row = 0;
+  int note = 0;
+  int line = 0;
+  auto operator<=>(const NoteAnchor&) const = default;
+};
+
+BranchReviewPlaceOfGoneChange AnchorOfDetachedNote(const CompareModel& model, const BranchReviewNote& detached) {
+  return detached.hunk_identity.has_value() ? PlaceOfGoneChange(model, *detached.hunk_identity)
+                                            : BranchReviewPlaceOfGoneChange{};
+}
+
+std::vector<NoteAnchor> NoteAnchorsOf(const CompareModel& model, const ComparePresentationOptions& options) {
+  std::vector<NoteAnchor> anchors;
+  if (options.detached_notes != nullptr) {
+    for (std::size_t i = 0; i < options.detached_notes->size(); ++i) {
+      const BranchReviewPlaceOfGoneChange place = AnchorOfDetachedNote(model, (*options.detached_notes)[i]);
+      if (place.row.has_value()) {
+        anchors.push_back(NoteAnchor{.row = *place.row, .note = CompareDetachedNoteHunk(i), .line = place.new_line});
+      }
+    }
+  }
+  if (options.line_notes != nullptr) {
+    anchors.reserve(anchors.size() + options.line_notes->size());
+    for (std::size_t i = 0; i < options.line_notes->size(); ++i) {
+      const BranchReviewLineNotePlacement& placed = (*options.line_notes)[i];
+      if (placed.hunk >= model.hunks.size()) {
+        continue;
+      }
+      const CompareHunk& hunk = model.hunks[placed.hunk];
+      const std::optional<std::size_t> row = BranchReviewHunkSideRow(
+          model, hunk, placed.span.side, placed.span.first_offset + placed.span.line_count - 1);
+      anchors.push_back(NoteAnchor{.row = row.value_or(static_cast<std::size_t>(std::max(0, hunk.end_row))),
+                                   .note = CompareLineNoteHunk(i)});
+    }
+  }
+  std::ranges::sort(anchors);
+  return anchors;
+}
+
+ComparePresentationRow& ClaimDetachedNote(ComparePresentationModel& presentation, std::size_t& cursor,
+                                          std::size_t index, const BranchReviewNote& detached, int line) {
+  ComparePresentationRow& note = ClaimRow(presentation, cursor);
+  note.kind = ComparePresentationRowKind::ReviewNote;
+  note.hunk_index = CompareDetachedNoteHunk(index);
+  note.summary_text.assign("line ");
+  util::AppendUnsigned(note.summary_text, static_cast<std::size_t>(std::max(0, line)));
+  note.summary_text += ": ";
+  note.summary_text += detached.text;
+  return note;
+}
+
 void FinishPresentationRows(ComparePresentationModel& presentation, std::size_t cursor) {
   presentation.rows.resize(cursor);
   for (ComparePresentationRow& row : presentation.rows) {
@@ -151,52 +203,45 @@ void BuildComparePresentationModelInto(ComparePresentationModel& presentation,
     note.hunk_index = kCompareFileNoteHunk;
     note.summary_text.assign(options.file_note);
   }
+  const bool binary = semantic.file_kind == CompareSemanticFileKind::Binary;
+  const std::vector<NoteAnchor> note_anchors =
+      binary ? std::vector<NoteAnchor>() : NoteAnchorsOf(model, options);
   if (options.detached_notes != nullptr) {
     for (std::size_t i = 0; i < options.detached_notes->size(); ++i) {
       const BranchReviewNote& detached = (*options.detached_notes)[i];
-      ComparePresentationRow& note = ClaimRow(presentation, cursor);
-      note.kind = ComparePresentationRowKind::ReviewNote;
-      note.hunk_index = CompareDetachedNoteHunk(i);
-      note.summary_text.assign("line ");
-      if (detached.hunk_identity.has_value()) {
-        util::AppendUnsigned(note.summary_text, static_cast<std::size_t>(std::max(0, BranchReviewNoteFirstLine(detached))));
+      if (binary) {
+        ClaimDetachedNote(presentation, cursor, i, detached, BranchReviewNoteFirstLine(detached));
+      } else if (!AnchorOfDetachedNote(model, detached).row.has_value()) {
+        ClaimDetachedNote(presentation, cursor, i, detached, 1);
       }
-      note.summary_text += ": ";
-      note.summary_text += detached.text;
     }
   }
 
-  if (semantic.file_kind == CompareSemanticFileKind::Binary) {
+  if (binary) {
     FinishPresentationRows(presentation, cursor);
     return;
   }
 
-  std::vector<std::pair<std::size_t, std::size_t>> line_note_anchors;
-  if (options.line_notes != nullptr) {
-    line_note_anchors.reserve(options.line_notes->size());
-    for (std::size_t i = 0; i < options.line_notes->size(); ++i) {
-      const BranchReviewLineNotePlacement& placed = (*options.line_notes)[i];
-      if (placed.hunk >= model.hunks.size()) {
-        continue;
-      }
-      const CompareHunk& hunk = model.hunks[placed.hunk];
-      const std::optional<std::size_t> row = BranchReviewHunkSideRow(
-          model, hunk, placed.span.side, placed.span.first_offset + placed.span.line_count - 1);
-      line_note_anchors.emplace_back(row.value_or(static_cast<std::size_t>(std::max(0, hunk.end_row))), i);
-    }
-    std::ranges::sort(line_note_anchors);
-  }
-  std::size_t next_line_note = 0;
+  std::size_t next_note = 0;
   const auto claim_line_notes_through = [&](std::size_t index) {
-    while (next_line_note < line_note_anchors.size() && line_note_anchors[next_line_note].first <= index) {
-      const std::size_t i = line_note_anchors[next_line_note].second;
-      ComparePresentationRow& note = ClaimRow(presentation, cursor);
-      note.kind = ComparePresentationRowKind::ReviewNote;
-      note.hunk_index = CompareLineNoteHunk(i);
-      note.model_row_index = line_note_anchors[next_line_note].first;
-      note.summary_text.assign((*options.line_notes)[i].text);
-      ++next_line_note;
+    while (next_note < note_anchors.size() && note_anchors[next_note].row <= index) {
+      const NoteAnchor& anchor = note_anchors[next_note];
+      if (IsCompareDetachedNoteHunk(anchor.note)) {
+        const std::size_t detached = CompareDetachedNoteIndex(anchor.note);
+        ClaimDetachedNote(presentation, cursor, detached, (*options.detached_notes)[detached], anchor.line)
+            .model_row_index = anchor.row;
+      } else {
+        ComparePresentationRow& note = ClaimRow(presentation, cursor);
+        note.kind = ComparePresentationRowKind::ReviewNote;
+        note.hunk_index = anchor.note;
+        note.model_row_index = anchor.row;
+        note.summary_text.assign((*options.line_notes)[CompareLineNoteIndex(anchor.note)].text);
+      }
+      ++next_note;
     }
+  };
+  const auto a_note_is_anchored_before = [&](std::size_t row) {
+    return next_note < note_anchors.size() && note_anchors[next_note].row < row;
   };
 
   const auto claim_model_row = [&](std::size_t index) {
@@ -256,7 +301,8 @@ void BuildComparePresentationModelInto(ComparePresentationModel& presentation,
       for (std::size_t i = 0; i < visible_prefix; ++i) {
         claim_model_row(run_start + i);
       }
-      if (collapsed_count >= options.collapse_threshold) {
+      if (collapsed_count >= options.collapse_threshold &&
+          !a_note_is_anchored_before(run_start + run_length - visible_suffix)) {
         ComparePresentationRow& summary = ClaimRow(presentation, cursor);
         summary.kind = ComparePresentationRowKind::CollapsedContext;
         util::AppendUnsigned(summary.summary_text, collapsed_count);

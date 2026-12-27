@@ -28,7 +28,7 @@ std::string DescribeCommentPlace(const std::filesystem::path& repository_root, c
   if (!hunk.has_value()) {
     return place;
   }
-  const bool removal_only = hunk->new_count == 0;
+  const bool removal_only = hunk->new_count == 0 && !hunk->ChangeIsGone();
   const int start = removal_only ? hunk->old_start : hunk->new_start;
   const int count = removal_only ? hunk->old_count : hunk->new_count;
   place += removal_only ? ", removed line" : ", line";
@@ -102,6 +102,9 @@ std::string LineSpanText(int first, int count) {
 std::string LineCommentTitle(const NotePlace& place) {
   if (!place.identity.has_value() || !place.lines.has_value()) {
     return {};
+  }
+  if (place.identity->ChangeIsGone()) {
+    return "Comment on " + LineSpanText(place.identity->new_start, 1);
   }
   const bool old_side = place.lines->side == compare::BranchReviewLineSide::Old;
   const int start = (old_side ? place.identity->old_start : place.identity->new_start) + place.lines->first_offset;
