@@ -193,12 +193,25 @@ With the texts pooled the pool is level with the trim over three rounds: 181 to
 218 MB in two runs against the trim's 176 to 203 MB, the two runs further apart
 than the two arms. The main arena holds 92 MB with 65 MB in use after the rounds (155 MB held
 while the files were read into `std::string`s); what it still keeps free, 14 to
-53 MB by `heap.free`, is not text. By reading the code, not by measurement, it
-is the small allocations of a big view (the presentation rows' strings, the
-highlight states, the layout's width tables), freed into the arena they came
-from. It creeps: a third run of six rounds ended them at 178, 177, 178, 184, 192
-and 197 MB, `heap.free` going from 12 to 31 MB, and nothing here says where it
-levels off. The runs that keep less fault more: the second run and the first
+53 MB by `heap.free`, is not text.
+
+It levels off after five rounds at about 208 MB. A run of twenty (2026-12-27)
+ended its first five at 179, 196, 196, 203 and 208 MB and the fifteen after them
+between 207.6 and 207.9 MB, with one at 200 MB. That is the ceiling to compare
+with: a build that passes it by more than one buffer of the largest file has
+something new that stays.
+
+It is fragmentation, not a leak. A shim that records each block of the main
+arena with its call stack found 63.9 MB in the same 60 200 blocks after every
+round from the first to the seventh, in an arena that stops growing at the second
+(92.5 MB). Of the 27 MB free in it, 18 to 21 MB is one run at the top, below glibc's
+trim threshold, which rises with the largest buffer it ever unmapped; most of
+the rest is held apart by what the first frames of the first diff allocate and
+keep: the driver's slabs (two of 1 MB) and the 336 textures of the string cache,
+with SDL's property tables for each. No block of the editor's own above 100 KB is
+among them.
+
+The runs that keep less fault more: the second run and the first
 rounds of the third took about a million faults a round, against the trim's 833k
 to 915k. Serializing the rebuild's text into a `std::string`
 on the worker was measured too and rejected: its arena kept a 53 MB heap after

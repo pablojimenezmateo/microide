@@ -137,6 +137,22 @@ std::optional<SurfaceTextureCache::RasterSize> SurfaceTextureCache::DecodedSize(
   return std::nullopt;
 }
 
+SDL_Texture* SurfaceTextureCache::CreateFilledTexture(SDL_Renderer* renderer, const Decoded& decoded) const {
+  SDL_Texture* const texture =
+      texture_factory_for_testing_
+          ? texture_factory_for_testing_(renderer, decoded.width, decoded.height)
+          : SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, decoded.width, decoded.height);
+  if (texture == nullptr) {
+    return nullptr;
+  }
+  if (!SDL_UpdateTexture(texture, nullptr, decoded.rgba.data(), decoded.width * 4)) {
+    SDL_DestroyTexture(texture);
+    return nullptr;
+  }
+  SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+  return texture;
+}
+
 void SurfaceTextureCache::Upload(SDL_Renderer* renderer) {
   std::vector<Decoded> ready;
   {
@@ -166,11 +182,7 @@ void SurfaceTextureCache::Upload(SDL_Renderer* renderer) {
       continue;
     }
 
-    SDL_Texture* texture =
-        texture_factory_for_testing_
-            ? texture_factory_for_testing_(renderer, decoded.width, decoded.height)
-            : SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
-                                decoded.width, decoded.height);
+    SDL_Texture* const texture = CreateFilledTexture(renderer, decoded);
     if (texture == nullptr) {
       constexpr int kMaxTextureCreateRetries = 3;
       if (++texture_create_failures_[decoded.hash] < kMaxTextureCreateRetries) {
@@ -181,10 +193,6 @@ void SurfaceTextureCache::Upload(SDL_Renderer* renderer) {
       continue;
     }
     texture_create_failures_.erase(decoded.hash);
-    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-    SDL_UpdateTexture(texture, nullptr, decoded.rgba.data(),
-                      decoded.width * 4);
-
     in_flight_or_failed_.erase(pending);
     Entry entry{texture, decoded.width, decoded.height};
     entries_[decoded.hash] = entry;

@@ -549,6 +549,10 @@ void WorkspaceShell::UpdateEditorHover(float x, float y) {
       target = EditorHoverTargetAtPosition(x, y);
     }
   }
+  const auto pointer_keeps_card = [&](const EditorHoverPopupLayout& card) {
+    return (Contains(card.rect, x, y) || Contains(HoverPopupHoverZoneRect(card.anchor_rect, card.rect), x, y)) &&
+           HoverCardStillApplies(*previous_target);
+  };
   if (target.has_value()) {
     const bool same_card = previous_target.has_value() &&
                            previous_target->kind == target->kind &&
@@ -557,9 +561,7 @@ void WorkspaceShell::UpdateEditorHover(float x, float y) {
     if (previous_target.has_value() && *previous_target != *target && !same_card &&
         previous_target->kind == EditorHoverTarget::Kind::Diagnostic) {
       if (const auto sticky = ActiveEditorHoverPopupLayout();
-          sticky.has_value() && sticky->primary_action_rect.has_value() &&
-          (Contains(sticky->rect, x, y) ||
-           Contains(HoverPopupHoverZoneRect(sticky->anchor_rect, sticky->rect), x, y))) {
+          sticky.has_value() && sticky->primary_action_rect.has_value() && pointer_keeps_card(*sticky)) {
         return;
       }
     }
@@ -570,11 +572,9 @@ void WorkspaceShell::UpdateEditorHover(float x, float y) {
     return;
   }
 
-  if (const auto popup = ActiveEditorHoverPopupLayout(); popup.has_value()) {
-    if (Contains(popup->rect, x, y) ||
-        Contains(HoverPopupHoverZoneRect(popup->anchor_rect, popup->rect), x, y)) {
-      return;
-    }
+  if (const auto popup = ActiveEditorHoverPopupLayout();
+      popup.has_value() && previous_target.has_value() && pointer_keeps_card(*popup)) {
+    return;
   }
 
   if (previous_target.has_value()) {

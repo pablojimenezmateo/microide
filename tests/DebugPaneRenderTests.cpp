@@ -313,6 +313,29 @@ void ExpectAnEditedValueTakesTheKeyboardAndThePointer(WorkspaceShell& shell, Sof
   Expect(WorkspaceShellTestAccess::EditedDebugValueField(shell).w == 0.0f, where + ": a field that ended takes no clicks");
 }
 
+void TestAValueBesideALongNameIsStillEditedInAField() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  const std::filesystem::path source = MakeProject(root);
+  SoftwareCanvas canvas(kWindowWidth, kWindowHeight);
+  WorkspaceShell shell;
+  OpenDebugShell(shell, root, source);
+  SeedCallStack(shell, source, 3);
+  SeedVariables(shell, 2);
+  dap::DapVariable variable;
+  variable.name = std::string(80, 'n');
+  variable.value = "7";
+  variable.type = "int";
+  auto& variables = WorkspaceShellTestAccess::DebugVariables(shell);
+  (void)variables.ApplyVariables(1000, {variable}, 0);
+  WorkspaceShellTestAccess::SetDebugPaneMode(shell, DebugPaneMode::Variables);
+  Expect(variables.BeginEdit(1), "the variable's value can be edited");
+  WorkspaceShellTestAccess::RenderFrameWithRenderer(shell, canvas.renderer());
+  Expect(WorkspaceShellTestAccess::EditedDebugValueField(shell).w >= 48.0f,
+         "a name wider than the row leaves room for the field: " +
+             std::to_string(WorkspaceShellTestAccess::EditedDebugValueField(shell).w));
+}
+
 void TestAnEditedDebugValueIsAnInputInEitherSection() {
   TemporaryDirectory temp_dir;
   const std::filesystem::path root = temp_dir.path() / "project";
@@ -641,6 +664,8 @@ void RegisterDebugPaneRenderTests(std::vector<TestCase>& tests) {
           TestDebugPaneSectionHeadersInAShortPaneAreWholeOrAbsent);
   AddTest(tests, "DebugPaneRender/AChangeInACollapsedSectionRepaintsOnlyItsCount",
           TestAChangeInACollapsedDebugSectionRepaintsOnlyItsCount);
+  AddTest(tests, "DebugPaneRender/AValueBesideALongNameIsStillEditedInAField",
+          TestAValueBesideALongNameIsStillEditedInAField);
   AddTest(tests, "DebugPaneRender/AnEditedValueIsAnInputInEitherSection",
           TestAnEditedDebugValueIsAnInputInEitherSection);
 }

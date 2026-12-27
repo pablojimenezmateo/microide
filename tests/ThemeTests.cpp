@@ -126,6 +126,9 @@ void ExpectAThemeFileIsCompleteOrRefusedWithTheLineAndKey() {
   refused(Replaced(dark, "dark Dark", "dusk Dark"), "line 11: the first line names the theme", "an unknown polarity");
   refused(Replaced(dark, "dark Dark", "dark"), "line 11: the first line names the theme", "a header with no name");
   refused("# only a comment\n\n", "the file is empty", "an empty file");
+  const std::string marked = "\xEF\xBB\xBF" + dark.substr(dark.find("dark Dark"));
+  Expect(render::ParseThemeFile(marked, &error).has_value(), "a file saved with a byte order mark parses: " + error);
+  Expect(render::ReadThemeFilePolarity(marked) == render::ThemePolarity::Dark, "and gives its polarity");
 }
 
 void ExpectUserThemesFollowTheBuiltInsAndReplaceThemByName() {
@@ -212,6 +215,9 @@ void ExpectTheGateNamesThePairTheVariantAndTheColumn() {
   const std::string sharp = first_failure(Replaced(dark, "dark Dark", "dark-contrast Sharp"));
   Expect(sharp == "no project open: text_muted on editor_background 6.36 < 7.00",
          "a high-contrast theme is held to the second column: " + sharp);
+  const std::string faint = first_failure(Replaced(dark, "text_muted               #8b98ab", "text_muted #8b98ab08"));
+  Expect(faint.starts_with("no project open: text_muted on editor_background 1."),
+         "a text colour is judged as it is seen, blended on what is below it: " + faint);
 }
 
 void ExpectAUserThemeFailingTheGateLoadsWithItsWarnings() {

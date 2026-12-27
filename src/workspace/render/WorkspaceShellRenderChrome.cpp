@@ -215,7 +215,7 @@ void WorkspaceShell::RenderWindowChrome(SDL_Renderer* renderer,
     render::OutlineRect(renderer, ghost, theme_.border);
     DrawVCenteredTextOn(text_renderer_, renderer, ghost, kPathDragGhostPaddingPx, theme_.text_primary,
                         theme_.surface_raised,
-                        TruncateLabelView(chrome.path_label, ghost.w - 2.0f * kPathDragGhostPaddingPx));
+                        TruncateLabelView(text_renderer_, chrome.path_label, ghost.w - 2.0f * kPathDragGhostPaddingPx));
   }
 }
 

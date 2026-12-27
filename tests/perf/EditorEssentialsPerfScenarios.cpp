@@ -2,6 +2,7 @@
 #include "perf/PerfHarness.h"
 
 #include "editor/IndentDetect.h"
+#include "editor/PluginDecorationStore.h"
 #include "editor/ShapingActions.h"
 #include "editor/TextViewport.h"
 #include "util/PerformanceCounters.h"
@@ -766,6 +767,77 @@ void RunEditorSoftWrapLargeFileWidthChange(ScenarioContext& context) {
   std::filesystem::remove_all(file.parent_path(), ec);
 }
 
+editor::PluginDecorationData AHintOnEachLine(std::size_t lines) {
+  editor::PluginDecorationData data;
+  data.inline_texts.reserve(lines);
+  for (std::size_t line = 0; line < lines; ++line) {
+    data.inline_texts.push_back(editor::InlineTextDecoration{
+        .line = static_cast<std::uint32_t>(line), .anchor_column = 12, .text = ": Type" + std::to_string(line % 97)});
+  }
+  return data;
+}
+
+void RunEditorWrappedInlayHints(ScenarioContext& context) {
+  using TA = workspace::WorkspaceShell::TestAccess;
+  using util::PerfCounterId;
+  static constexpr std::string_view kScenario = "editor_wrapped_inlay_hints";
+  static constexpr std::size_t kLines = 10000;
+  static constexpr int kFrames = 32;
+  static int runs = 0;
+  const auto require = [](bool held, const std::string& what) {
+    if (!held) {
+      throw std::runtime_error(std::string(kScenario) + ": " + what);
+    }
+  };
+  std::error_code ec;
+  const std::filesystem::path file =
+      std::filesystem::temp_directory_path(ec) / ("microide_perf_" + std::string(kScenario)) / ("hints_" + std::to_string(++runs) + ".txt");
+  std::filesystem::create_directories(file.parent_path(), ec);
+  {
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    for (std::size_t line = 0; line < kLines; ++line) {
+      out << "const value_" << line << " = compute(first, second);\n";
+    }
+  }
+  (void)context.Open("tests/perf/fixtures/small_project");
+  context.OpenTab(file);
+  context.SetSetting("editor.wrap", "word");
+  context.PumpFrames(2);
+  require(context.ActiveViewport().soft_wrap(), "editor.wrap=word did not reach the viewport");
+
+  const auto moved = [](PerfCounterId counter, auto&& work) {
+    const std::uint64_t before = util::ReadPerformanceCounter(counter);
+    work();
+    return util::ReadPerformanceCounter(counter) - before;
+  };
+  const std::uint64_t wrapped = moved(PerfCounterId::EditorRowInsetLinesRewrapped, [&] {
+    context.Measure("wrapped_hints.batch", [&] {
+      TA::PublishPluginDecorationsForTest(context.Shell(), "perf", file, AHintOnEachLine(kLines));
+      context.PumpFrames(1);
+    });
+  });
+  require(wrapped == kLines, "a batch wrapped " + std::to_string(wrapped) + " lines around their hints");
+
+  const auto require_no_hint_measured = [&](const char* phase, auto&& step) {
+    const std::uint64_t measured = moved(PerfCounterId::RenderTextWidthCacheQueries, [&] {
+      context.Measure(phase, [&] {
+        for (int i = 0; i < kFrames; ++i) {
+          step();
+          context.PumpFrames(1);
+        }
+      });
+    });
+    require(measured < kFrames * kLines / 4, std::string(phase) + " measured " + std::to_string(measured) +
+                                                 " texts: every hint again in each frame");
+  };
+  require_no_hint_measured("wrapped_hints.scroll_frames", [&] { context.Scroll(-3); });
+  require_no_hint_measured("wrapped_hints.type_burst", [&] { context.Type("x"); });
+
+  context.SetSetting("editor.wrap", "off");
+  context.PumpFrames(1);
+  std::filesystem::remove_all(file.parent_path(), ec);
+}
+
 void RunSettingsChangeManyTabs(ScenarioContext& context) {
   const std::filesystem::path project = "tests/perf/fixtures/settings_tabs_project";
   if (!RequireFixture(context, project, "settings_change_many_tabs")) {
@@ -1446,6 +1518,12 @@ const ScenarioRegistration g_perf_editor_soft_wrap_large_file_width_change({Scen
     .smoke = false,
     .baseline_gated = false,
     .run = RunEditorSoftWrapLargeFileWidthChange,
+}});
+const ScenarioRegistration g_perf_editor_wrapped_inlay_hints({Scenario{
+    .name = "editor_wrapped_inlay_hints",
+    .smoke = false,
+    .baseline_gated = false,
+    .run = RunEditorWrappedInlayHints,
 }});
 const ScenarioRegistration g_perf_problems_view_2000_diagnostics({Scenario{
     .name = "problems_view_2000_diagnostics",

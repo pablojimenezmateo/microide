@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <limits>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -65,6 +66,38 @@ bool ForEachAtlasGlyph(AsciiGlyphAtlas& atlas, std::string_view text, float cell
   return true;
 }
 
+TTF_Font* OpenFace(const FontFace& face, float point_size) {
+  const SDL_PropertiesID wanted = SDL_CreateProperties();
+  SDL_SetStringProperty(wanted, TTF_PROP_FONT_CREATE_FILENAME_STRING, face.file.string().c_str());
+  SDL_SetFloatProperty(wanted, TTF_PROP_FONT_CREATE_SIZE_FLOAT, point_size);
+  SDL_SetNumberProperty(wanted, TTF_PROP_FONT_CREATE_FACE_NUMBER, face.index);
+  TTF_Font* const font = TTF_OpenFontWithProperties(wanted);
+  SDL_DestroyProperties(wanted);
+  if (font != nullptr) {
+    TTF_SetFontHinting(font, TTF_HINTING_LIGHT_SUBPIXEL);
+    TTF_SetFontKerning(font, false);
+  }
+  return font;
+}
+
+std::filesystem::path ResolvedFile(const std::filesystem::path& file) {
+  std::error_code ec;
+  std::filesystem::path resolved = std::filesystem::weakly_canonical(file, ec);
+  return ec ? file.lexically_normal() : resolved;
+}
+
+#if MICROIDE_HAS_FONTCONFIG
+FontFace FaceOf(FcPattern* font) {
+  constexpr int kFaceIndexMask = 0xFFFF;
+  FcChar8* file = nullptr;
+  if (FcPatternGetString(font, FC_FILE, 0, &file) != FcResultMatch || file == nullptr) {
+    return {};
+  }
+  int index = 0;
+  (void)FcPatternGetInteger(font, FC_INDEX, 0, &index);
+  return FontFace{.file = reinterpret_cast<const char*>(file), .index = index & kFaceIndexMask};
+}
+#endif
 
 }
 
@@ -102,24 +135,24 @@ bool SdlTtfTextBackend::Initialize(SDL_Renderer* renderer) {
   ttf_initialized_ = true;
   renderer_ = renderer;
 
-  std::filesystem::path font_path;
+  FontFace face;
   {
     util::PerformanceTrace::Scope locate_scope("SdlTtfTextBackend::Initialize::LocateFontFile");
-    font_path = LocateFontFile();
+    face = LocateDefaultFace();
   }
-  if (font_path.empty()) {
+  if (face.empty()) {
     SDL_Log("microide text: no usable font found for SDL_ttf backend");
     return false;
   }
 
   {
     util::PerformanceTrace::Scope open_scope("SdlTtfTextBackend::Initialize::OpenPrimaryFont");
-    if (!OpenPrimaryFont(font_path)) {
-      SDL_Log("microide text: TTF_OpenFont failed for %s: %s", font_path.string().c_str(),
+    if (!OpenPrimaryFont(face)) {
+      SDL_Log("microide text: TTF_OpenFont failed for %s: %s", face.file.string().c_str(),
               SDL_GetError());
       return false;
     }
-    regular_font_path_ = font_path;
+    regular_face_ = face;
   }
 
   texture_format_ = SDL_PIXELFORMAT_RGBA32;
@@ -196,11 +229,11 @@ void SdlTtfTextBackend::SetFontPointSize(float points) {
   ApplyFontSizeAtCurrentScale();
 }
 
-bool SdlTtfTextBackend::OpenPrimaryFont(const std::filesystem::path& path) {
+bool SdlTtfTextBackend::OpenPrimaryFont(const FontFace& face) {
   if (renderer_ == nullptr) {
     return false;
   }
-  TTF_Font* opened = TTF_OpenFont(path.string().c_str(), font_point_size_);
+  TTF_Font* opened = OpenFace(face, font_point_size_);
   if (opened == nullptr) {
     return false;
   }
@@ -208,9 +241,7 @@ bool SdlTtfTextBackend::OpenPrimaryFont(const std::filesystem::path& path) {
     TTF_CloseFont(font_);
   }
   font_ = opened;
-  font_path_ = path;
-  TTF_SetFontHinting(font_, TTF_HINTING_LIGHT_SUBPIXEL);
-  TTF_SetFontKerning(font_, false);
+  face_ = face;
   return true;
 }
 
@@ -219,26 +250,26 @@ bool SdlTtfTextBackend::SetFontFamily(std::string_view family) {
     return false;
   }
   requested_font_family_ = std::string(family);
-  const std::filesystem::path named = ResolveFamilyToFile(family);
+  const FontFace named = ResolveFamily(family);
   FaceOpen opened = named.empty() ? FaceOpen::Failed : UseRegularFace(named);
   if (opened == FaceOpen::Failed) {
     SDL_Log("microide text: font family \"%.*s\" %s; using the default font", static_cast<int>(family.size()),
             family.data(), named.empty() ? "not found" : "could not be opened");
-    const std::filesystem::path fallback = LocateFontFile();
+    const FontFace fallback = LocateDefaultFace();
     opened = fallback.empty() ? FaceOpen::Failed : UseRegularFace(fallback);
   }
   return opened == FaceOpen::Changed;
 }
 
-SdlTtfTextBackend::FaceOpen SdlTtfTextBackend::UseRegularFace(const std::filesystem::path& regular) {
-  if (regular == regular_font_path_ && font_ != nullptr) {
+SdlTtfTextBackend::FaceOpen SdlTtfTextBackend::UseRegularFace(const FontFace& regular) {
+  if (regular == regular_face_ && font_ != nullptr) {
     return FaceOpen::Unchanged;
   }
-  const std::filesystem::path previous_regular = regular_font_path_;
-  regular_font_path_ = regular;
+  const FontFace previous_regular = regular_face_;
+  regular_face_ = regular;
   const FaceOpen opened = OpenFaceForStyle();
   if (opened == FaceOpen::Failed) {
-    regular_font_path_ = previous_regular;
+    regular_face_ = previous_regular;
   }
   return opened;
 }
@@ -258,19 +289,17 @@ bool SdlTtfTextBackend::SetFontStyle(util::FontStyle style) {
 }
 
 SdlTtfTextBackend::FaceOpen SdlTtfTextBackend::OpenFaceForStyle() {
-  std::filesystem::path path = font_style_ == util::FontStyle::Regular
-                                   ? regular_font_path_
-                                   : StyledFaceFile(regular_font_path_, font_style_);
+  FontFace face = font_style_ == util::FontStyle::Regular ? regular_face_ : StyledFace(regular_face_, font_style_);
   int synthetic = TTF_STYLE_NORMAL;
-  if (path.empty()) {
-    path = regular_font_path_;
+  if (face.empty()) {
+    face = regular_face_;
     synthetic = ((static_cast<int>(font_style_) & 1) != 0 ? TTF_STYLE_BOLD : 0) |
                 ((static_cast<int>(font_style_) & 2) != 0 ? TTF_STYLE_ITALIC : 0);
   }
-  if (path == font_path_ && synthetic == synthetic_style_ && font_ != nullptr) {
+  if (face == face_ && synthetic == synthetic_style_ && font_ != nullptr) {
     return FaceOpen::Unchanged;
   }
-  if (!OpenPrimaryFont(path)) {
+  if (!OpenPrimaryFont(face)) {
     return FaceOpen::Failed;
   }
   synthetic_style_ = synthetic;
@@ -338,7 +367,7 @@ void SdlTtfTextBackend::RefreshMetrics() {
   const float scale_x = std::max(kMinPresentationScale, presentation_scale_x_);
   const float scale_y = std::max(kMinPresentationScale, presentation_scale_y_);
   const PixelMetrics pixels = MeasurePixelMetrics(
-      font_, MetricsKey{.font_path = font_path_.string(),
+      font_, MetricsKey{.face = face_,
                         .point_size = font_point_size_,
                         .hdpi = CurrentHorizontalDpi(),
                         .vdpi = CurrentVerticalDpi(),
@@ -433,6 +462,9 @@ std::size_t SdlTtfTextBackend::PieceBytes(std::string_view text) const {
   std::size_t cut = limit;
   while (cut > 0 && continues_a_code_point(cut)) {
     --cut;
+  }
+  if (const std::size_t before_letter = util::Utf8LetterOfMarks(text, cut); before_letter > 0) {
+    return before_letter;
   }
   if (cut > 0) {
     return cut;
@@ -592,29 +624,15 @@ SurfacePtr SdlTtfTextBackend::BuildGridCompositeSurface(std::string_view text,
 
   util::PerformanceTrace::Scope blit_scope("render::TextBackend::CompositeGlyphBlits");
   std::size_t cell = 0;
-  for (std::size_t offset = 0; offset < text.size();) {
+  for (std::size_t offset = util::Utf8PastMarks(text, 0); offset < text.size();) {
     const std::size_t base_length =
         static_cast<unsigned char>(text[offset]) < 0x80 ? 1 : util::Utf8SequenceLength(text, offset);
     const char32_t base =
         base_length == 1 && static_cast<unsigned char>(text[offset]) < 0x80
             ? static_cast<char32_t>(static_cast<unsigned char>(text[offset]))
             : util::DecodeUtf8Codepoint(text.substr(offset, base_length));
-    std::size_t width = util::GridCellWidth(base);
-    std::size_t end = offset + base_length;
-    while (end < text.size()) {
-      const std::size_t mark_length =
-          static_cast<unsigned char>(text[end]) < 0x80 ? 1 : util::Utf8SequenceLength(text, end);
-      if (mark_length == 1 && static_cast<unsigned char>(text[end]) < 0x80) {
-        break;
-      }
-      if (util::GridCellWidth(util::DecodeUtf8Codepoint(text.substr(end, mark_length))) != 0) {
-        break;
-      }
-      end += mark_length;
-    }
-    if (width == 0) {
-      width = 1;
-    }
+    const std::size_t width = util::GridCellWidth(base);
+    const std::size_t end = util::Utf8PastMarks(text, offset + base_length);
     const std::string_view cluster = text.substr(offset, end - offset);
     const int dst_x = static_cast<int>(std::lround(static_cast<float>(cell) * cell_width_px));
     std::size_t blank_after = 0;
@@ -626,7 +644,9 @@ SurfacePtr SdlTtfTextBackend::BuildGridCompositeSurface(std::string_view text,
         dst_x;
     const bool ascii_cell = cluster.size() == 1 && base >= 0x20 && base <= 0x7E;
     if (!ascii_cell) {
-      EnsureCodepointCovered(base);
+      for (std::size_t at = 0; at < cluster.size(); at += util::Utf8SequenceLength(cluster, at)) {
+        EnsureCodepointCovered(util::DecodeUtf8Codepoint(cluster.substr(at, util::Utf8SequenceLength(cluster, at))));
+      }
     }
     if (ascii_cell && base == ' ') {
     } else if (ascii_cell && atlas_ok && ascii_atlas_ != nullptr &&
@@ -655,7 +675,7 @@ SurfacePtr SdlTtfTextBackend::BuildGridCompositeSurface(std::string_view text,
   return composite;
 }
 
-std::filesystem::path SdlTtfTextBackend::LocateFontFile() {
+FontFace SdlTtfTextBackend::LocateDefaultFace() {
   static constexpr std::array<const char*, 5> kSystemCandidates = {
       "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
       "/usr/share/fonts/truetype/liberation2/LiberationMono-Regular.ttf",
@@ -668,14 +688,14 @@ std::filesystem::path SdlTtfTextBackend::LocateFontFile() {
   std::filesystem::path bundled_font =
       platform::ResolveBundledAssetPath("fonts/JetBrainsMono-Regular.ttf");
   if (!bundled_font.empty() && std::filesystem::exists(bundled_font, font_ec) && !font_ec) {
-    return bundled_font;
+    return FontFace{.file = std::move(bundled_font)};
   }
 
   for (const char* candidate : kSystemCandidates) {
     const std::filesystem::path path(candidate);
     font_ec.clear();
     if (std::filesystem::exists(path, font_ec) && !font_ec) {
-      return path;
+      return FontFace{.file = path};
     }
   }
   return {};
@@ -969,23 +989,22 @@ std::string SdlTtfTextBackend::FontDisplayNameFromStemForTesting(std::string_vie
   return FontDisplayNameFromStem(stem);
 }
 
-std::filesystem::path SdlTtfTextBackend::StyledFaceFile(const std::filesystem::path& regular,
-                                                     util::FontStyle style) {
+FontFace SdlTtfTextBackend::StyledFace(const FontFace& regular, util::FontStyle style) {
   if (regular.empty() || style == util::FontStyle::Regular) {
     return {};
   }
-  static std::map<std::pair<std::string, int>, std::filesystem::path> cache;
-  const auto key = std::make_pair(regular.string(), static_cast<int>(style));
+  static std::map<std::pair<FontFace, int>, FontFace> cache;
+  const auto key = std::make_pair(regular, static_cast<int>(style));
   if (const auto it = cache.find(key); it != cache.end()) {
     return it->second;
   }
-  util::PerformanceTrace::Scope perf_scope("SdlTtfTextBackend::StyledFaceFile");
+  util::PerformanceTrace::Scope perf_scope("SdlTtfTextBackend::StyledFace");
   const bool bold = (static_cast<int>(style) & 1) != 0;
   const bool italic = (static_cast<int>(style) & 2) != 0;
-  std::filesystem::path found;
+  FontFace found;
 
   {
-    std::string base = regular.stem().string();
+    std::string base = regular.file.stem().string();
     for (const std::string_view tail : {"-Regular", "Regular", "-Book", "-Roman"}) {
       if (base.size() > tail.size() && base.ends_with(tail)) {
         base.resize(base.size() - tail.size());
@@ -1002,10 +1021,10 @@ std::filesystem::path SdlTtfTextBackend::StyledFaceFile(const std::filesystem::p
     }
     for (const std::string& suffix : suffixes) {
       const std::filesystem::path candidate =
-          regular.parent_path() / (base + suffix + regular.extension().string());
+          regular.file.parent_path() / (base + suffix + regular.file.extension().string());
       std::error_code ec;
-      if (candidate != regular && std::filesystem::is_regular_file(candidate, ec) && !ec) {
-        found = candidate;
+      if (candidate != regular.file && std::filesystem::is_regular_file(candidate, ec) && !ec) {
+        found = FontFace{.file = candidate, .index = regular.index};
         break;
       }
     }
@@ -1016,12 +1035,13 @@ std::filesystem::path SdlTtfTextBackend::StyledFaceFile(const std::filesystem::p
     if (FcConfig* config = FcInitLoadConfigAndFonts()) {
       std::string family;
       if (FcPattern* by_file = FcPatternCreate()) {
-        FcPatternAddString(by_file, FC_FILE, reinterpret_cast<const FcChar8*>(regular.c_str()));
-        if (FcObjectSet* objects = FcObjectSetBuild(FC_FAMILY, nullptr)) {
+        FcPatternAddString(by_file, FC_FILE, reinterpret_cast<const FcChar8*>(regular.file.c_str()));
+        if (FcObjectSet* objects = FcObjectSetBuild(FC_FAMILY, FC_FILE, FC_INDEX, nullptr)) {
           if (FcFontSet* set = FcFontList(config, by_file, objects)) {
+            const std::span<FcPattern*> faces(set->fonts, static_cast<std::size_t>(set->nfont));
+            const auto it = std::ranges::find(faces, regular.index, [](FcPattern* face) { return FaceOf(face).index; });
             FcChar8* name = nullptr;
-            if (set->nfont > 0 && FcPatternGetString(set->fonts[0], FC_FAMILY, 0, &name) == FcResultMatch &&
-                name != nullptr) {
+            if (it != faces.end() && FcPatternGetString(*it, FC_FAMILY, 0, &name) == FcResultMatch && name != nullptr) {
               family = reinterpret_cast<const char*>(name);
             }
             FcFontSetDestroy(set);
@@ -1040,7 +1060,6 @@ std::filesystem::path SdlTtfTextBackend::StyledFaceFile(const std::filesystem::p
           FcResult result = FcResultNoMatch;
           if (FcPattern* matched = FcFontMatch(config, wanted, &result)) {
             FcChar8* matched_family = nullptr;
-            FcChar8* file = nullptr;
             int weight = FC_WEIGHT_REGULAR;
             int slant = FC_SLANT_ROMAN;
             (void)FcPatternGetInteger(matched, FC_WEIGHT, 0, &weight);
@@ -1049,10 +1068,10 @@ std::filesystem::path SdlTtfTextBackend::StyledFaceFile(const std::filesystem::p
                 matched_family != nullptr &&
                 NormalizeFontToken(reinterpret_cast<const char*>(matched_family)) ==
                     NormalizeFontToken(family) &&
-                (weight >= FC_WEIGHT_DEMIBOLD) == bold && (slant != FC_SLANT_ROMAN) == italic &&
-                FcPatternGetString(matched, FC_FILE, 0, &file) == FcResultMatch && file != nullptr &&
-                std::filesystem::path(reinterpret_cast<const char*>(file)) != regular) {
-              found = std::filesystem::path(reinterpret_cast<const char*>(file));
+                (weight >= FC_WEIGHT_DEMIBOLD) == bold && (slant != FC_SLANT_ROMAN) == italic) {
+              if (FontFace face = FaceOf(matched); face != regular) {
+                found = std::move(face);
+              }
             }
             FcPatternDestroy(matched);
           }
@@ -1067,21 +1086,21 @@ std::filesystem::path SdlTtfTextBackend::StyledFaceFile(const std::filesystem::p
   return found;
 }
 
-std::filesystem::path SdlTtfTextBackend::ResolveFamilyToFile(std::string_view family) {
+FontFace SdlTtfTextBackend::ResolveFamily(std::string_view family) {
   if (family.empty()) {
-    return LocateFontFile();
+    return LocateDefaultFace();
   }
   {
     const std::filesystem::path direct(family);
     std::error_code ec;
     if (std::filesystem::exists(direct, ec) && !std::filesystem::is_directory(direct, ec)) {
-      return direct;
+      return FontFace{.file = direct};
     }
   }
 
 #if MICROIDE_HAS_FONTCONFIG
   if (FcConfig* config = FcInitLoadConfigAndFonts()) {
-    std::filesystem::path result;
+    FontFace result;
     const std::string family_str(family);
     FcPattern* pattern = FcNameParse(reinterpret_cast<const FcChar8*>(family_str.c_str()));
     if (pattern != nullptr) {
@@ -1102,11 +1121,7 @@ std::filesystem::path SdlTtfTextBackend::ResolveFamilyToFile(std::string_view fa
           family_matches = FamilyNameMatches(needle, cand);
         }
         if (family_matches) {
-          FcChar8* file = nullptr;
-          if (FcPatternGetString(matched, FC_FILE, 0, &file) == FcResultMatch &&
-              file != nullptr) {
-            result = std::filesystem::path(reinterpret_cast<const char*>(file));
-          }
+          result = FaceOf(matched);
         }
         FcPatternDestroy(matched);
       }
@@ -1121,7 +1136,7 @@ std::filesystem::path SdlTtfTextBackend::ResolveFamilyToFile(std::string_view fa
 
   const std::string needle = NormalizeFontToken(family);
   if (needle.empty()) {
-    return LocateFontFile();
+    return LocateDefaultFace();
   }
   std::filesystem::path exact;
   std::filesystem::path regular;
@@ -1159,17 +1174,13 @@ std::filesystem::path SdlTtfTextBackend::ResolveFamilyToFile(std::string_view fa
     }
   }
   if (!exact.empty()) {
-    return exact;
+    return FontFace{.file = exact};
   }
-  if (!regular.empty()) {
-    return regular;
-  }
-  return same_family;
+  return FontFace{.file = regular.empty() ? same_family : regular};
 }
 
-std::vector<std::filesystem::path> SdlTtfTextBackend::LocateFallbackFontFiles(
-    const std::filesystem::path& primary_font) {
-  static const std::vector<std::filesystem::path> kResolvedFallbacks = [] {
+std::vector<FontFace> SdlTtfTextBackend::LocateFallbackFaces(const FontFace& primary) {
+  static const std::vector<FontFace> kResolvedFallbacks = [] {
     struct Fallback {
       const char* family;
       const char* debian_path;
@@ -1183,50 +1194,35 @@ std::vector<std::filesystem::path> SdlTtfTextBackend::LocateFallbackFontFiles(
         Fallback{"DejaVu Sans", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"},
         Fallback{"FreeSans", "/usr/share/fonts/truetype/freefont/FreeSans.ttf"},
     };
-    std::vector<std::filesystem::path> resolved;
-    std::unordered_set<std::string> seen;
-    const auto push = [&](std::filesystem::path candidate) {
+    std::vector<FontFace> resolved;
+    const auto push = [&](FontFace face) {
       std::error_code exists_ec;
-      if (candidate.empty() || !std::filesystem::exists(candidate, exists_ec) || exists_ec) {
+      if (face.empty() || !std::filesystem::exists(face.file, exists_ec) || exists_ec) {
         return;
       }
-      std::error_code ec;
-      std::filesystem::path normalized = std::filesystem::weakly_canonical(candidate, ec);
-      if (ec) {
-        normalized = candidate.lexically_normal();
-      }
-      if (seen.insert(normalized.string()).second) {
-        resolved.push_back(std::move(normalized));
+      face.file = ResolvedFile(face.file);
+      if (std::ranges::find(resolved, face) == resolved.end()) {
+        resolved.push_back(std::move(face));
       }
     };
-    push(platform::ResolveBundledAssetPath("fonts/JetBrainsMono-Regular.ttf"));
+    push(FontFace{.file = platform::ResolveBundledAssetPath("fonts/JetBrainsMono-Regular.ttf")});
     for (const Fallback& fallback : kFallbacks) {
       const std::filesystem::path debian(fallback.debian_path);
       std::error_code debian_ec;
       if (std::filesystem::exists(debian, debian_ec) && !debian_ec) {
-        push(debian);
+        push(FontFace{.file = debian});
       } else {
-        push(ResolveFamilyToFile(fallback.family));
+        push(ResolveFamily(fallback.family));
       }
     }
     return resolved;
   }();
 
-  std::filesystem::path primary_resolved;
-  if (!primary_font.empty()) {
-    std::error_code ec;
-    const std::filesystem::path normalized = std::filesystem::weakly_canonical(primary_font, ec);
-    primary_resolved = ec ? primary_font.lexically_normal() : normalized;
+  std::vector<FontFace> faces = kResolvedFallbacks;
+  if (!primary.empty()) {
+    std::erase(faces, FontFace{.file = ResolvedFile(primary.file), .index = primary.index});
   }
-  std::vector<std::filesystem::path> candidates;
-  candidates.reserve(kResolvedFallbacks.size());
-  for (const std::filesystem::path& path : kResolvedFallbacks) {
-    if (!primary_resolved.empty() && path == primary_resolved) {
-      continue;
-    }
-    candidates.push_back(path);
-  }
-  return candidates;
+  return faces;
 }
 
 void SdlTtfTextBackend::CloseFallbackFonts() {
@@ -1262,13 +1258,11 @@ void SdlTtfTextBackend::LoadFallbackFonts() {
 
   const int hdpi = CurrentHorizontalDpi();
   const int vdpi = CurrentVerticalDpi();
-  for (const auto& fallback_path : LocateFallbackFontFiles(font_path_)) {
-    TTF_Font* fallback_font = TTF_OpenFont(fallback_path.string().c_str(), font_point_size_);
+  for (const FontFace& face : LocateFallbackFaces(face_)) {
+    TTF_Font* fallback_font = OpenFace(face, font_point_size_);
     if (fallback_font == nullptr) {
       continue;
     }
-    TTF_SetFontHinting(fallback_font, TTF_HINTING_LIGHT_SUBPIXEL);
-    TTF_SetFontKerning(fallback_font, false);
     TTF_SetFontSizeDPI(fallback_font, font_point_size_, hdpi, vdpi);
     if (!TTF_AddFallbackFont(font_, fallback_font)) {
       TTF_CloseFont(fallback_font);
@@ -1281,7 +1275,7 @@ void SdlTtfTextBackend::LoadFallbackFonts() {
 namespace {
 
 #if MICROIDE_HAS_FONTCONFIG
-std::filesystem::path OutlineFileCovering(FcPattern* font, char32_t codepoint) {
+FontFace OutlineFaceCovering(FcPattern* font, char32_t codepoint) {
   FcCharSet* has = nullptr;
   if (FcPatternGetCharSet(font, FC_CHARSET, 0, &has) != FcResultMatch || has == nullptr ||
       FcCharSetHasChar(has, codepoint) != FcTrue) {
@@ -1293,35 +1287,30 @@ std::filesystem::path OutlineFileCovering(FcPattern* font, char32_t codepoint) {
 #endif
   FcBool scalable = FcTrue;
   (void)FcPatternGetBool(font, FC_SCALABLE, 0, &scalable);
-  FcChar8* file = nullptr;
-  if (color == FcTrue || scalable != FcTrue ||
-      FcPatternGetString(font, FC_FILE, 0, &file) != FcResultMatch || file == nullptr) {
-    return {};
-  }
-  return std::filesystem::path(reinterpret_cast<const char*>(file));
+  return color == FcTrue || scalable != FcTrue ? FontFace{} : FaceOf(font);
 }
 
-std::filesystem::path FirstOutlineFileCovering(const FcFontSet* fonts, char32_t codepoint) {
+FontFace FirstOutlineFaceCovering(const FcFontSet* fonts, char32_t codepoint) {
   for (int i = 0; fonts != nullptr && i < fonts->nfont; ++i) {
-    if (std::filesystem::path file = OutlineFileCovering(fonts->fonts[i], codepoint); !file.empty()) {
-      return file;
+    if (FontFace face = OutlineFaceCovering(fonts->fonts[i], codepoint); !face.empty()) {
+      return face;
     }
   }
   return {};
 }
 
 bool AnyInstalledFaceCovers(FcConfig* config, char32_t codepoint) {
-  return !FirstOutlineFileCovering(FcConfigGetFonts(config, FcSetSystem), codepoint).empty() ||
-         !FirstOutlineFileCovering(FcConfigGetFonts(config, FcSetApplication), codepoint).empty();
+  return !FirstOutlineFaceCovering(FcConfigGetFonts(config, FcSetSystem), codepoint).empty() ||
+         !FirstOutlineFaceCovering(FcConfigGetFonts(config, FcSetApplication), codepoint).empty();
 }
 
-std::filesystem::path FaceCoveringCodepoint(char32_t codepoint) {
+FontFace FaceCoveringCodepoint(char32_t codepoint) {
   static const bool initialized = FcInit() == FcTrue;
   FcConfig* config = initialized ? FcConfigGetCurrent() : nullptr;
   if (config == nullptr || !AnyInstalledFaceCovers(config, codepoint)) {
     return {};
   }
-  std::filesystem::path result;
+  FontFace result;
   FcPattern* pattern = FcPatternCreate();
   FcCharSet* wanted = FcCharSetCreate();
   if (pattern != nullptr && wanted != nullptr && FcCharSetAddChar(wanted, codepoint) == FcTrue) {
@@ -1331,7 +1320,7 @@ std::filesystem::path FaceCoveringCodepoint(char32_t codepoint) {
     FcDefaultSubstitute(pattern);
     FcResult sort_result = FcResultNoMatch;
     if (FcFontSet* sorted = FcFontSort(config, pattern, FcFalse, nullptr, &sort_result)) {
-      result = FirstOutlineFileCovering(sorted, codepoint);
+      result = FirstOutlineFaceCovering(sorted, codepoint);
       FcFontSetDestroy(sorted);
     }
   }
@@ -1349,7 +1338,7 @@ std::filesystem::path FaceCoveringCodepoint(char32_t codepoint) {
 
 std::filesystem::path SdlTtfTextBackend::FaceCoveringCodepointForTesting(char32_t codepoint) {
 #if MICROIDE_HAS_FONTCONFIG
-  return FaceCoveringCodepoint(codepoint);
+  return FaceCoveringCodepoint(codepoint).file;
 #else
   (void)codepoint;
   return {};
@@ -1380,16 +1369,14 @@ void SdlTtfTextBackend::EnsureCodepointCovered(char32_t codepoint) const {
   }
 #if MICROIDE_HAS_FONTCONFIG
   util::AddPerformanceCounter(util::PerfCounterId::RenderFontFallbackQueries);
-  const std::filesystem::path face = FaceCoveringCodepoint(codepoint);
-  if (face.empty() || face == font_path_) {
+  const FontFace face = FaceCoveringCodepoint(codepoint);
+  if (face.empty() || face == face_) {
     return;
   }
-  TTF_Font* added = TTF_OpenFont(face.string().c_str(), font_point_size_);
+  TTF_Font* added = OpenFace(face, font_point_size_);
   if (added == nullptr) {
     return;
   }
-  TTF_SetFontHinting(added, TTF_HINTING_LIGHT_SUBPIXEL);
-  TTF_SetFontKerning(added, false);
   TTF_SetFontSizeDPI(added, font_point_size_, CurrentHorizontalDpi(), CurrentVerticalDpi());
   if (!TTF_AddFallbackFont(font_, added)) {
     TTF_CloseFont(added);

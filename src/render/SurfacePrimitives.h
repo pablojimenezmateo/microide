@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/ClipStableLine.h"
 #include "render/DevicePixelSnap.h"
 #include "render/DrawRecorder.h"
 #include "render/PaintElement.h"
@@ -155,7 +156,16 @@ inline void DrawPolyline(SDL_Renderer* renderer, const SDL_FPoint* points, int c
   if (PaintOverrunRecordingEnabled()) {
     NotePaint(renderer, BoundsOf(count, [points](int i) { return points[i]; }));
   }
-  SDL_RenderLines(renderer, points, count);
+  if (!RendererWalksLinesByPixel(renderer)) {
+    SDL_RenderLines(renderer, points, count);
+    return;
+  }
+  const SDL_Rect bounds = DrawableBounds(renderer);
+  for (int i = 1; i < count; ++i) {
+    ForEachLinePixelBatch(bounds, points[i - 1], points[i],
+                          i == 1 ? LineStart::Drawn : LineStart::SharedWithTheLineBefore,
+                          [renderer](const SDL_FPoint* batch, int size) { SDL_RenderPoints(renderer, batch, size); });
+  }
 }
 
 inline void DrawGeometry(SDL_Renderer* renderer, SDL_Texture* texture, const SDL_Vertex* vertices, int vertex_count,

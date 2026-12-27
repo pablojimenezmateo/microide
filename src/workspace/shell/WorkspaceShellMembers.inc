@@ -687,6 +687,7 @@
   std::optional<HoverRow> HoverRowAtPosition(float x, float y) const;
   std::optional<EditorHoverTarget> DiagnosticHoverTarget(const HoverRow& hover, float x, float y) const;
   std::optional<EditorHoverTarget> PluginHoverTarget(const HoverRow& hover, float x) const;
+  bool HoverCardStillApplies(const EditorHoverTarget& target) const;
   std::optional<EditorHoverTarget> DebugValueHoverTarget(const HoverRow& hovered, float x) const;
   std::optional<editor::CodeLensDecoration> CodeLensAtPosition(float x, float y) const;
   std::optional<editor::CodeLensDecoration> AboveLensAtPosition(float x, float y) const;
@@ -1045,7 +1046,7 @@
   void ControlUiDetails(const WorkspaceLayout& layout, util::JsonObject& root);
   std::string ProjectTabDisplayTitle(std::size_t index) const;
   std::string ProjectTabTooltipLabel(std::size_t index) const;
-  std::string_view TruncateLabelView(std::string_view text, float max_width) const;
+  static std::string_view TruncateLabelView(const render::TextRenderer& font, std::string_view text, float max_width);
   std::optional<SDL_FRect> CurrentWindowRect() const;
   std::optional<WorkspaceLayout> CurrentWorkspaceLayout() const;
   WorkspaceLayoutInputs CurrentLayoutInputs(float window_width, float window_height) const;

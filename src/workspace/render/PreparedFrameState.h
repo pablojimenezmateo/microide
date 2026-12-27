@@ -127,6 +127,7 @@ struct GitPanelTextPaint {
 };
 struct GitPanelFieldLine {
   float y = 0.0f;
+  float indent = 0.0f;
   std::string_view text;
   SDL_FRect selection{};
 };
@@ -313,6 +314,7 @@ struct DiffSurfacePaint {
   bool header_menu_open = false;
   std::optional<SDL_FPoint> pointer;
   std::optional<editor::EditorBlameOverlay> blame;
+  std::vector<editor::PublishedDiagnostic> filtered_diagnostics;
   std::span<const editor::PublishedDiagnostic> diagnostics;
   const editor::FileDecorations* decorations = nullptr;
 };
@@ -601,7 +603,7 @@ struct PreparedFrameState {
     editor::DiagnosticSeverity diagnostics_min_severity = editor::DiagnosticSeverity::Hint;
     const BufferSearchState* ruler_search = nullptr;
     EditorBarsPaint bars;
-    std::optional<editor::TextPosition> drop_indicator;
+    std::optional<SDL_FRect> drop_mark;
   };
   std::array<EditorPanePaint, kMaxEditorGroups> editor_pane_paint{};
   std::array<RowKeyHistory, kMaxEditorGroups> editor_row_key_history{};
@@ -1063,21 +1065,34 @@ inline std::uint64_t FingerprintOf(const PreparedFrameState::PanelButtonPaint& b
   return PaintFingerprint().Add(rect).Add(hovered).Add(hidden).Add(palette).value();
 }
 
+inline std::uint64_t FingerprintOfStripDrag(const PreparedFrameState::TabStripPaint& strip) {
+  PaintFingerprint key;
+  key.Add(strip.dragging);
+  if (!strip.dragging) {
+    return key.value();
+  }
+  key.Add(strip.drag_tabs_strip).Add(strip.drag_source).Add(strip.drag_pointer_x).Add(strip.drag_grab_offset_x);
+  if (const VisibleStripTab* ghost = DraggedStripTab(strip.drag_tabs, strip.drag_source); ghost != nullptr) {
+    key.Add(ghost->rect).Add(std::string_view(ghost->display_title)).Add(std::string_view(ghost->badge_text));
+    key.Add(ghost->badge_color).Add(ghost->show_badge).Add(ghost->remote_state.has_value());
+    key.Add(ghost->remote_state.value_or(editor::WelcomeStageState::Done)).Add(ghost->leading_glyph);
+  }
+  return key.value();
+}
+
 inline std::uint64_t FingerprintOfStripChrome(const PreparedFrameState::TabStripPaint& strip, std::uint64_t palette) {
   const auto& [shown, placeholder, tabs, text, group_divider, overflow, dragging, drag_tabs, drag_tabs_strip,
                drag_source, drag_pointer_x, drag_grab_offset_x] = strip;
   (void)text;
+  (void)dragging;
+  (void)drag_tabs;
+  (void)drag_tabs_strip;
+  (void)drag_source;
+  (void)drag_pointer_x;
+  (void)drag_grab_offset_x;
   PaintFingerprint key;
   key.Add(shown).Add(placeholder).Add(tabs.size()).Add(group_divider);
-  key.Add(FingerprintOf(overflow, palette)).Add(dragging);
-  if (dragging) {
-    key.Add(drag_tabs_strip).Add(drag_source).Add(drag_pointer_x).Add(drag_grab_offset_x);
-    if (const VisibleStripTab* ghost = DraggedStripTab(drag_tabs, drag_source); ghost != nullptr) {
-      key.Add(ghost->rect).Add(std::string_view(ghost->display_title)).Add(std::string_view(ghost->badge_text));
-      key.Add(ghost->badge_color).Add(ghost->show_badge).Add(ghost->remote_state.has_value());
-      key.Add(ghost->remote_state.value_or(editor::WelcomeStageState::Done)).Add(ghost->leading_glyph);
-    }
-  }
+  key.Add(FingerprintOf(overflow, palette)).Add(FingerprintOfStripDrag(strip));
   return key.value();
 }
 
@@ -1222,8 +1237,8 @@ inline std::uint64_t FingerprintOf(const GitPanelFieldPaint& field, std::uint64_
   fingerprint.Add(frame).Add(focused).Add(text_x).Add(text_width).Add(placeholder).Add(placeholder_y);
   fingerprint.Add(lines.size());
   for (const GitPanelFieldLine& line : lines) {
-    const auto& [y, text, selection] = line;
-    fingerprint.Add(y).Add(text).Add(selection);
+    const auto& [y, indent, text, selection] = line;
+    fingerprint.Add(y).Add(indent).Add(text).Add(selection);
   }
   return fingerprint.Add(style).value();
 }

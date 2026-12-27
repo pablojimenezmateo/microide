@@ -193,6 +193,7 @@ struct CompareTabState {
   bool scrollbar_marker_cache_valid = false;
   std::uint64_t scrollbar_marker_cache_revision = 0;
   std::size_t scrollbar_marker_cache_rows = 0;
+  std::pair<std::size_t, std::size_t> scrollbar_marker_cache_columns{};
   std::uint64_t scrollbar_marker_cache_theme_token = 0;
   SDL_FRect scrollbar_marker_cache_track{};
   std::vector<overview::Marker> scrollbar_marker_cache;

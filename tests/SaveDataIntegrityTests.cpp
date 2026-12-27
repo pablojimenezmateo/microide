@@ -56,6 +56,25 @@ bool NoStagingTempLeftBehind(const std::filesystem::path& path) {
   return true;
 }
 
+void TestAFileWithTheLongestLegalNameIsSaved() {
+  TemporaryDirectory temp_dir;
+  for (const std::size_t length : {std::size_t{227}, std::size_t{255}}) {
+    const std::filesystem::path path = temp_dir.path() / std::string(length, 'n');
+    Expect(WriteTextFileAtomically(path, "v1\n") && WriteTextFileAtomically(path, "v2\n"),
+           "a name of " + std::to_string(length) + " bytes is saved");
+    Expect(ReadFile(path) == "v2\n", "with what was written last");
+  }
+  std::string wide;
+  while (wide.size() + 3 <= 255) {
+    wide += "\xE6\xBC\xA2";
+  }
+  Expect(WriteTextFileAtomically(temp_dir.path() / wide, "v1\n"), "and so is a long name in another script");
+  const std::string staging = util::UniqueTemporaryPath(temp_dir.path() / wide).filename().string();
+  Expect(staging.size() <= 255 && util::IsTemporaryStagingFilename(staging) &&
+             !util::TemporaryStagingIsAbandoned(staging),
+         "its staging name fits, and is known as a live one");
+}
+
 void TestStagingTempNameIsRecognizedByItsOwnPredicate() {
   const std::filesystem::path target = std::filesystem::path("/tmp/project") / "main.cpp";
   const std::filesystem::path staging = util::UniqueTemporaryPath(target);
@@ -607,6 +626,8 @@ void RegisterSaveDataIntegrityTests(std::vector<TestCase>& tests) {
   AddTest(tests, "SaveDataIntegrity/FsyncDirectoryFlushesARealDirectory", TestFsyncDirectoryFlushesARealDirectory);
   AddTest(tests, "SaveDataIntegrity/DescribeWriteErrorWordsTheCommonCauses",
           TestDescribeWriteErrorWordsTheCommonCauses);
+  AddTest(tests, "SaveDataIntegrity/AFileWithTheLongestLegalNameIsSaved",
+          TestAFileWithTheLongestLegalNameIsSaved);
   AddTest(tests, "SaveDataIntegrity/StagingTempNameIsRecognizedByItsOwnPredicate",
           TestStagingTempNameIsRecognizedByItsOwnPredicate);
   AddTest(tests, "SaveDataIntegrity/AtomicWriteRefusesDirectoryDestination",

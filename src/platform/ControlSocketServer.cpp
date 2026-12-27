@@ -1,4 +1,5 @@
 #include "platform/ControlSocketServer.h"
+#include "platform/ListenerGate.h"
 #include "platform/UnixSocket.h"
 
 #include "platform/ControlSocketLimits.h"
@@ -7,11 +8,13 @@
 
 #include "util/Waker.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstring>
 #include <mutex>
+#include <span>
 #include <string_view>
 #include <thread>
 #include <unordered_map>
@@ -64,6 +67,8 @@ namespace {
 
 constexpr int kLingerGraceMs = 2000;
 
+constexpr int kRebindCheckMs = 1000;
+
 constexpr std::size_t kMaxRequestLineBytes = kMaxControlRequestLineBytes;
 
 constexpr std::size_t kMaxInboundQueued = 4096;
@@ -98,11 +103,13 @@ struct ControlSocketServer::Impl {
 
   std::filesystem::path socket_path;
   int listen_fd = -1;
+  ListenerGate gate{-1};
   int wake_pipe[2] = {-1, -1};
   std::thread io_thread;
   std::atomic<bool> stop{false};
   std::atomic<bool> running{false};
   std::atomic<bool> rebound{false};
+  std::atomic<std::uint64_t> io_wakeups{0};
   std::atomic<util::WakeChannel> wake_channel{0};
 
   std::mutex conn_mutex;
@@ -160,34 +167,32 @@ struct ControlSocketServer::Impl {
     return !overflow;
   }
 
-  static void QueueLine(Connection& conn, std::string_view line) {
-    std::lock_guard<std::mutex> lock(conn.out_mutex);
+  static bool AppendWithin(std::size_t cap, Connection& conn, std::string_view line) {
     const std::size_t pending = conn.write_buf.size() - conn.write_offset;
     const std::string notice = conn.events_dropped == 0 ? std::string() : DroppedEventsNotice(conn.events_dropped);
-    if (pending + notice.size() + line.size() + 1 > ControlSocketServer::kMaxWriteBufferBytes) {
-      conn.write_overflow.store(true, std::memory_order_release);
-      return;
+    if (pending + notice.size() + line.size() + 1 > cap) {
+      return false;
     }
     CompactWriteBuffer(conn);
     conn.write_buf.append(notice);
     conn.events_dropped = 0;
     conn.write_buf.append(line);
     conn.write_buf.push_back('\n');
+    return true;
+  }
+
+  static void QueueLine(Connection& conn, std::string_view line) {
+    std::lock_guard<std::mutex> lock(conn.out_mutex);
+    if (!AppendWithin(ControlSocketServer::kMaxWriteBufferBytes, conn, line)) {
+      conn.write_overflow.store(true, std::memory_order_release);
+    }
   }
 
   static void QueueEvent(Connection& conn, std::string_view line) {
     std::lock_guard<std::mutex> lock(conn.out_mutex);
-    const std::size_t pending = conn.write_buf.size() - conn.write_offset;
-    const std::string notice = conn.events_dropped == 0 ? std::string() : DroppedEventsNotice(conn.events_dropped);
-    if (pending + notice.size() + line.size() + 1 > ControlSocketServer::kMaxEventBufferBytes) {
+    if (!AppendWithin(ControlSocketServer::kMaxEventBufferBytes, conn, line)) {
       ++conn.events_dropped;
-      return;
     }
-    CompactWriteBuffer(conn);
-    conn.write_buf.append(notice);
-    conn.events_dropped = 0;
-    conn.write_buf.append(line);
-    conn.write_buf.push_back('\n');
   }
 
   static void CompactWriteBuffer(Connection& conn) {
@@ -237,6 +242,18 @@ struct ControlSocketServer::Impl {
     }
   }
 
+  static int MillisecondsUntilALingerEnds(std::span<const std::shared_ptr<Connection>> open) {
+    auto wait = std::chrono::milliseconds(kRebindCheckMs);
+    const auto now = std::chrono::steady_clock::now();
+    for (const std::shared_ptr<Connection>& conn : open) {
+      if (conn->read_closed) {
+        wait = std::clamp(std::chrono::ceil<std::chrono::milliseconds>(conn->linger_deadline - now),
+                          std::chrono::milliseconds(0), wait);
+      }
+    }
+    return static_cast<int>(wait.count());
+  }
+
   void IoMain() {
     while (!stop.load(std::memory_order_acquire)) {
       std::vector<std::shared_ptr<Connection>> snapshot;
@@ -249,10 +266,10 @@ struct ControlSocketServer::Impl {
       }
 
       std::vector<pollfd> fds;
-      fds.push_back(pollfd{listen_fd, POLLIN, 0});
+      fds.push_back(gate.Watched());
       fds.push_back(pollfd{wake_pipe[0], POLLIN, 0});
       for (const std::shared_ptr<Connection>& conn : snapshot) {
-        short events = POLLIN;
+        short events = conn->read_closed ? 0 : POLLIN;
         {
           std::lock_guard<std::mutex> lock(conn->out_mutex);
           if (!conn->write_buf.empty()) {
@@ -262,7 +279,8 @@ struct ControlSocketServer::Impl {
         fds.push_back(pollfd{conn->fd, events, 0});
       }
 
-      const int ready = ::poll(fds.data(), fds.size(), 1000);
+      const int ready = ::poll(fds.data(), fds.size(), gate.TimeoutMs(MillisecondsUntilALingerEnds(snapshot)));
+      io_wakeups.fetch_add(1, std::memory_order_relaxed);
       if (stop.load(std::memory_order_acquire)) {
         break;
       }
@@ -277,7 +295,7 @@ struct ControlSocketServer::Impl {
         DrainWakePipe();
       }
 
-      if ((fds[0].revents & POLLIN) != 0) {
+      if ((fds[0].revents & POLLIN) != 0 || gate.out_of_resources()) {
         AcceptPending();
       }
 
@@ -308,8 +326,9 @@ struct ControlSocketServer::Impl {
             drop_reason = "unterminated request over the size cap";
           }
         }
-        if ((revents & POLLHUP) != 0 && conn->read_buf.empty()) {
-          conn->read_closed = true;
+        if (drop_reason == nullptr && (revents & POLLHUP) != 0) {
+          RemoveConnection(conn->id);
+          continue;
         }
         if (drop_reason == nullptr && conn->write_overflow.load(std::memory_order_acquire)) {
           drop_reason = "client not reading: replies and events over the write buffer cap";
@@ -344,68 +363,51 @@ struct ControlSocketServer::Impl {
     }
   }
 
+  void ListenOn(int fd) {
+    listen_fd = fd;
+    gate = ListenerGate(fd);
+  }
+
   void MaybeRebindSocket() {
     if (!running.load(std::memory_order_acquire) || socket_path.empty()) {
       return;
     }
-    const std::string path_string = socket_path.string();
     struct stat st {};
-    if (::stat(path_string.c_str(), &st) == 0) {
+    if (::stat(socket_path.c_str(), &st) == 0 || !EnsureSecurePrivateDirectory(socket_path.parent_path())) {
       return;
     }
-    if (path_string.size() + 1 > sizeof(sockaddr_un::sun_path)) {
-      return;
-    }
-    if (!EnsureSecurePrivateDirectory(socket_path.parent_path())) {
-      return;
-    }
-    ::unlink(path_string.c_str());
-
-    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    std::string error;
+    const int fd = ListenUnixSocket(socket_path, &error);
     if (fd < 0) {
       return;
     }
-    sockaddr_un address{};
-    address.sun_family = AF_UNIX;
-    std::memcpy(address.sun_path, path_string.c_str(), path_string.size() + 1);
-    if (::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
-      ::close(fd);
-      return;
-    }
-    ::chmod(path_string.c_str(), S_IRUSR | S_IWUSR);
-    if (::listen(fd, 8) != 0) {
-      ::close(fd);
-      ::unlink(path_string.c_str());
-      return;
-    }
-    SetNonBlocking(fd);
     if (listen_fd >= 0) {
       ::close(listen_fd);
     }
-    listen_fd = fd;
+    ListenOn(fd);
     rebound.store(true, std::memory_order_release);
     PushWakeEvent();
   }
 
   void AcceptPending() {
-    while (true) {
-      const int client_fd = ::accept4(listen_fd, nullptr, nullptr, SOCK_CLOEXEC);
-      if (client_fd < 0) {
-        break;
-      }
-      SetNonBlocking(client_fd);
-      auto conn = std::make_shared<Connection>();
-      conn->fd = client_fd;
-      {
-        std::lock_guard<std::mutex> lock(conn_mutex);
-        if (connections.size() >= kMaxConnections) {
-          ::close(client_fd);
-          continue;
-        }
-        conn->id = next_conn_id++;
-        connections.emplace(conn->id, conn);
-      }
+    const bool was_out = gate.out_of_resources();
+    gate.AcceptWaiting([this](int client_fd) { AddConnection(client_fd); });
+    if (gate.out_of_resources() && !was_out) {
+      util::Log("control channel: no file descriptor or memory left for a waiting client");
     }
+  }
+
+  void AddConnection(int client_fd) {
+    SetNonBlocking(client_fd);
+    auto conn = std::make_shared<Connection>();
+    conn->fd = client_fd;
+    std::lock_guard<std::mutex> lock(conn_mutex);
+    if (connections.size() >= kMaxConnections) {
+      ::close(client_fd);
+      return;
+    }
+    conn->id = next_conn_id++;
+    connections.emplace(conn->id, conn);
   }
 
   void RemoveConnection(std::uint64_t id) {
@@ -465,7 +467,7 @@ bool ControlSocketServer::Start(const std::filesystem::path& socket_path) {
     return false;
   }
 
-  impl_->listen_fd = fd;
+  impl_->ListenOn(fd);
   impl_->socket_path = socket_path;
   impl_->stop.store(false, std::memory_order_release);
   impl_->running.store(true, std::memory_order_release);
@@ -563,6 +565,8 @@ std::size_t ControlSocketServer::ConnectionCount() const {
   std::lock_guard<std::mutex> lock(impl_->conn_mutex);
   return impl_->connections.size();
 }
+
+std::uint64_t ControlSocketServer::IoWakeups() const { return impl_->io_wakeups.load(std::memory_order_relaxed); }
 
 bool ControlSocketServer::ConsumeRebound() {
   return impl_->rebound.exchange(false, std::memory_order_acq_rel);

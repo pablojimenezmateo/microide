@@ -56,7 +56,9 @@ CaretWindow WindowEndingAtCaret(const render::TextRenderer& text_renderer, const
       break;
     }
     window.caret_x += entry->width;
-    window.start = entry->start;
+    if (entry->width > 0.0f || entry->start == 0) {
+      window.start = entry->start;
+    }
   }
   return window;
 }
@@ -152,7 +154,7 @@ std::size_t FittingTailStart(std::string_view text, float available_width,
     }
     start = previous;
   }
-  return start;
+  return util::Utf8PastMarks(text, start);
 }
 
 }

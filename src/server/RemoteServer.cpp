@@ -1,4 +1,3 @@
-#include "server/ListenerGate.h"
 #include "server/RemoteServer.h"
 
 #include <algorithm>
@@ -8,6 +7,7 @@
 #include <cerrno>
 #include <utility>
 
+#include "platform/ListenerGate.h"
 #include "platform/HostPlatform.h"
 #include "project/GitMetadataSource.h"
 #include "project/NotesLibrary.h"
@@ -1112,7 +1112,7 @@ bool RemoteServer::Idle() {
 int RemoteServer::RunListener(int listen_fd) {
   util::Log("listening on " + config_.socket_path.string() + " (epoch " + epoch_ +
             (config_.on_demand ? ", on demand)" : ", started by hand)"));
-  ListenerGate gate(listen_fd);
+  platform::ListenerGate gate(listen_fd);
   while (!shutdown_.load(std::memory_order_acquire)) {
     const bool connected = ReapClosed();
     if (Idle()) {

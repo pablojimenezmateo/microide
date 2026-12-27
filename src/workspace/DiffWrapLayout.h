@@ -186,6 +186,13 @@ class DiffWrapLayout {
     return first_row_[std::min(unit, first_row_.size() - 2)];
   }
 
+  std::size_t FirstRowPastUnits(std::size_t unit_end) const {
+    if (!active_ || first_row_.empty()) {
+      return unit_end;
+    }
+    return first_row_[std::min(unit_end, first_row_.size() - 1)];
+  }
+
   std::size_t RowForUnitColumn(std::size_t unit, std::size_t visual_column, bool right_side) const {
     if (!active_) {
       return unit;

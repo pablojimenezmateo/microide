@@ -648,6 +648,30 @@ struct PaintFixture {
   }
 };
 
+void TestAnotherViewOfEqualGenerationBroughtToThePaneIsPainted() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  PaintFixture p;
+  std::string other = RichDocument();
+  std::replace(other.begin(), other.end(), 'e', 'a');
+  WriteFile(p.f.plan, other);
+  p.f.State().focused_group_index = 0;
+  Expect(WorkspaceShellTestAccess::OpenFileInNewTab(p.f.shell, p.f.plan), "a second document opens");
+  Expect(p.f.Toggle(), "its view opens beside the first one's");
+  auto& group = p.f.State().editor_groups[1];
+  Expect(group.open_tabs.size() == 2, "fixture: both views share the group");
+  for (const std::size_t tab : {std::size_t{0}, std::size_t{1}}) {
+    group.active_tab_index = tab;
+    p.Settle();
+  }
+  Expect(p.Service().LayoutGeneration(group.open_tabs[0].stable_id) ==
+             p.Service().LayoutGeneration(group.open_tabs[1].stable_id),
+         "fixture: the two views were laid out equally often");
+  group.active_tab_index = 0;
+  p.ExpectFresh("the first document's view brought back to the pane");
+}
+
 void TestMarkdownViewRowDamageFollowsEveryStateTransition() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -1295,6 +1319,26 @@ struct LinkFixture {
   const TabEntry& SourceGroupTab() { return f.State().editor_groups[0].active_tab(); }
 };
 
+void TestTheHoveredLinkIsTheOneUnderAStillPointer() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  LinkFixture p;
+  p.f.shell.Render(p.canvas.renderer(), LinkFixture::kWidth, LinkFixture::kHeight);
+  const SDL_FPoint guide = p.PointOf("guide");
+  (void)DispatchEvents(p.f.shell, {MouseMotionEvent(guide.x, guide.y)});
+  Expect(p.Service().HoveredLink(p.View().id) != 0, "the pointer over a link hovers it");
+  Expect(p.Service().MaxScroll(p.View().id) >= p.View().layout->metrics.ui.line, "fixture: the view scrolls");
+  p.Service().ScrollLines(p.View().id, 1);
+  p.f.shell.Render(p.canvas.renderer(), LinkFixture::kWidth, LinkFixture::kHeight);
+  Expect(p.View().hovered_link == p.View().layout->LinkAt(guide.x - p.View().content.x,
+                                                          guide.y - p.View().content.y + p.View().scroll),
+         "the link is let go in the frame that scrolls it away from the pointer");
+  p.Service().ScrollLines(p.View().id, -1);
+  p.f.shell.Render(p.canvas.renderer(), LinkFixture::kWidth, LinkFixture::kHeight);
+  Expect(p.View().hovered_link != 0, "and hovered again in the one that brings it back");
+}
+
 void TestHoveringALinkShowsWhereItGoes() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -1563,6 +1607,8 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/TheViewShowsUnsavedText", TestTheViewShowsUnsavedText);
   AddTest(tests, "MarkdownView/AViewOffScreenStartsNoJobAndCatchesUp", TestAViewOffScreenStartsNoJobAndCatchesUp);
   AddTest(tests, "MarkdownView/HeadingFacesLiveOnlyWhileAViewIsOpen", TestHeadingFacesLiveOnlyWhileAViewIsOpen);
+  AddTest(tests, "MarkdownView/AnotherViewOfEqualGenerationBroughtToThePaneIsPainted",
+          TestAnotherViewOfEqualGenerationBroughtToThePaneIsPainted);
   AddTest(tests, "MarkdownView/RowDamageFollowsEveryStateTransition", TestMarkdownViewRowDamageFollowsEveryStateTransition);
   AddTest(tests, "MarkdownView/ASettledViewDerivesNoDamage", TestASettledViewDerivesNoDamage);
   AddTest(tests, "MarkdownView/TheSourcesCaretBlinkingBesideASettledViewDamagesOnlyTheCaret",
@@ -1581,6 +1627,8 @@ void RegisterMarkdownViewTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MarkdownView/AnImageShorterThanALineHasNoTextPlaceholder",
           TestAnImageShorterThanALineHasNoTextPlaceholder);
   AddTest(tests, "MarkdownView/AnEditedImageIsPickedUp", TestAnEditedImageIsPickedUp);
+  AddTest(tests, "MarkdownView/TheHoveredLinkIsTheOneUnderAStillPointer",
+          TestTheHoveredLinkIsTheOneUnderAStillPointer);
   AddTest(tests, "MarkdownView/HoveringALinkShowsWhereItGoes", TestHoveringALinkShowsWhereItGoes);
   AddTest(tests, "MarkdownView/ClickingALinkOpensWhatItPointsAt", TestClickingALinkOpensWhatItPointsAt);
   AddTest(tests, "MarkdownView/TheUiQueryReadsTheViewsRows", TestTheUiQueryReadsTheViewsRows);

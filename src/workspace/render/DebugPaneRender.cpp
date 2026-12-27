@@ -133,18 +133,20 @@ class DebugPaneRowLayout {
       Disclose(painted, row_x, var.expanded);
     }
     const float name_w = text_.MeasureWidth(var.display_name);
-    const bool editing =
-        model.IsEditing() && model.EditingNodeId().has_value() && *model.EditingNodeId() == var.node_id;
-    Run(painted, name_x, name_avail, theme_.text_primary, var.display_name);
-    if (editing) {
-      Edit(painted, model.EditBuffer(), name_x + std::min(name_w, name_avail) + ui::kGapL);
+    constexpr float kMinValueRoom = 48.0f;
+    if (model.IsEditing() && model.EditingNodeId().has_value() && *model.EditingNodeId() == var.node_id) {
+      const float name_room = std::min(name_w, name_avail - ui::kGapL - kMinValueRoom);
+      if (name_room > 0.0f) {
+        Run(painted, name_x, name_room, theme_.text_primary, var.display_name);
+      }
+      Edit(painted, model.EditBuffer(), name_room > 0.0f ? name_x + name_room + ui::kGapL : name_x);
       return;
     }
+    Run(painted, name_x, name_avail, theme_.text_primary, var.display_name);
     float values_right = content_right;
     if (!var.display_type.empty()) {
       const float type_w = text_.MeasureWidth(var.display_type);
       const float type_x = content_right - type_w;
-      constexpr float kMinValueRoom = 48.0f;
       if (type_x > name_x + name_w + ui::kGapL + kMinValueRoom) {
         Run(painted, type_x, type_w, theme_.text_muted, var.display_type);
         values_right = type_x - ui::kGapM;

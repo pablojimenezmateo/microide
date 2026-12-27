@@ -3552,6 +3552,133 @@ void TestMergeRowDamageFollowsEveryStateTransition() {
   }
 }
 
+void TestSelectingAnotherConflictRepaintsTheOneWithAnEmptySide() {
+  FlowFixture fixture("notes.txt", "notes\n");
+  const auto side = [](std::string_view above, std::string_view twentieth, std::string_view fortieth) {
+    std::string text(above);
+    for (int i = 1; i <= 50; ++i) {
+      text += i == 20 ? std::string(twentieth) : i == 40 ? std::string(fortieth) : "line" + std::to_string(i) + "\n";
+    }
+    return text;
+  };
+  const std::string added = "one\ntwo\nthree\n";
+  WriteFile(fixture.root / "base.txt", side("", "line20\n", "line40\n"));
+  WriteFile(fixture.root / "incoming.txt", side("", "", "theirs\n"));
+  WriteFile(fixture.root / "current.txt", side(added, "ours\n", "ours too\n"));
+  WriteFile(fixture.root / "result.txt",
+            side(added, "<<<<<<< HEAD\nours\n=======\n>>>>>>> in\n",
+                 "<<<<<<< HEAD\nours too\n=======\ntheirs\n>>>>>>> in\n"));
+  Expect(TestAccess::OpenMergeEditor(fixture.shell, fixture.root / "base.txt", fixture.root / "incoming.txt",
+                                     fixture.root / "current.txt", fixture.root / "result.txt"),
+         "the merge editor opens");
+  auto& merge = TestAccess::ActiveMerge(fixture.shell);
+  Expect(merge.conflicts.size() == 2 &&
+             merge.conflicts.front().incoming_start_line == merge.conflicts.front().incoming_end_line,
+         "fixture: two conflicts, the first with nothing on the incoming side");
+  if (merge.conflicts.size() != 2) {
+    return;
+  }
+  for (const std::size_t selected : {std::size_t{0}, std::size_t{1}, std::size_t{0}}) {
+    merge.selected_hunk = selected;
+    fixture.ExpectFresh(workspace::RenderInvalidation{.full = selected == 0 && merge.scroll_row == 0,
+                                                      .rects = {SDL_FRect{0.0f, 0.0f, 1.0f, 1.0f}}},
+                        "conflict " + std::to_string(selected) + " selected");
+  }
+  merge.selected_hunk = 1;
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = false, .rects = {SDL_FRect{0.0f, 0.0f, 1.0f, 1.0f}}},
+                      "the conflict with an empty side no longer selected");
+}
+
+void TestTheDiagnosticSeverityFloorHoldsInAComparison() {
+  FlowFixture fixture("left.cpp", "int alpha = 1;\n");
+  const std::filesystem::path right = fixture.root / "right.cpp";
+  WriteFile(right, "int beta = 1;\n");
+  (void)TestAccess::PublishDiagnostics(
+      fixture.shell, "qa", right,
+      {editor::Diagnostic{.range = editor::SelectionRange{.start = {.line = 0, .column = 4},
+                                                          .end = {.line = 0, .column = 8}},
+                          .severity = editor::DiagnosticSeverity::Hint,
+                          .message = "unused"}});
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "compare-files left.cpp right.cpp"), "the comparison opens");
+  TestAccess::SettleCompareLoads(fixture.shell);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the comparison");
+  Expect(TestAccess::DiffPaneDiagnosticCount(fixture.shell, 0) == 1, "fixture: the hint is shown");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting diagnostics.min_severity error"),
+         "only errors are asked for");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "the hint withdrawn from the comparison");
+  Expect(TestAccess::DiffPaneDiagnosticCount(fixture.shell, 0) == 0, "a hint is under the floor in a comparison too");
+}
+
+void TestAComparisonsTitleIsFittedInTheFontItIsDrawnIn() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  const std::string title = "left" + std::string(120, 'm') + ".txt";
+  FlowFixture fixture(title, "one\n");
+  WriteFile(fixture.root / "right.txt", "two\n");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.font_size 32"), "a big editor font");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "compare-files " + title + " right.txt"), "the comparison opens");
+  TestAccess::SettleCompareLoads(fixture.shell);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "the comparison");
+  std::vector<render::RecordedDraw> draws;
+  {
+    const render::DrawRecorder recorder(draws, true);
+    fixture.shell.Render(fixture.canvas.renderer(), fixture.width, fixture.height);
+  }
+  const workspace::CompareSurfaceLayout surface = TestAccess::ActiveCompareSurfaceLayout(fixture.shell);
+  int titles = 0;
+  for (const render::RecordedDraw& draw : draws) {
+    if (draw.extent.y != surface.header_y || !draw.what.starts_with("leftmmm")) {
+      continue;
+    }
+    ++titles;
+    Expect(draw.extent.x + draw.extent.w <= surface.right_x,
+           "the left title ends in its own pane, at " + std::to_string(draw.extent.x + draw.extent.w) + " of " +
+               std::to_string(surface.right_x));
+  }
+  Expect(titles == 1, "fixture: the left title is drawn once, not " + std::to_string(titles) + " times");
+}
+
+void TestADraggedTextsDropMarkStandsAtTheWrappedRowUnderThePointer() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("wrap.txt", "moved " + std::string(600, 'w') + "\nlast\n");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.wrap word"), "word wrap is on");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "a wrapped line");
+  editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+  Expect(viewport.VisualRowForLine(1) >= 3, "fixture: the first line wraps over three rows");
+  viewport.MoveCursorTo(0, 0);
+  viewport.MoveCursorTo(0, 5, true);
+  const editor::EditorViewMetrics metrics = TestAccess::ActiveEditorMetrics(fixture.shell);
+  const float cell = TestAccess::TextCharWidth(fixture.shell);
+  const float from_x = metrics.text_x + 2.5f * cell;
+  const float from_y = metrics.first_line_y + metrics.line_height * 0.5f;
+  const float to_x = metrics.text_x + 20.0f * cell;
+  const float to_y = metrics.first_line_y + metrics.line_height * 1.5f;
+  const auto held = [](float x, float y) {
+    SDL_Event motion = MouseMotionEvent(x, y);
+    motion.motion.state = SDL_BUTTON_LMASK;
+    return motion;
+  };
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(from_x, from_y),
+                                                     MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, from_x, from_y),
+                                                     held(from_x + 20.0f, from_y), held(to_x, to_y)}),
+                      "the selection dragged onto the line's second row");
+  const SDL_Color accent = TestAccess::PaintTheme(fixture.shell).accent;
+  const auto marked = [&](float row) {
+    const int y = static_cast<int>(metrics.first_line_y + metrics.line_height * (row + 0.5f));
+    for (int x = static_cast<int>(to_x - 2.0f * cell); x < static_cast<int>(to_x + 2.0f * cell); ++x) {
+      const SDL_Color pixel = fixture.canvas.PixelAt(x, y);
+      if (pixel.r == accent.r && pixel.g == accent.g && pixel.b == accent.b) {
+        return true;
+      }
+    }
+    return false;
+  };
+  Expect(marked(1.0f), "the drop mark stands where the text would land");
+}
+
 void TestADiagnosticThatGainsAFixRepaintsItsGutter() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -4598,6 +4725,51 @@ void TestTheHoverCardFollowsARepublishedDiagnosticUnderAStillPointer() {
          "the card follows the diagnostic republished under a still pointer");
 }
 
+void TestAHoverCardUnderThePointerClosesWhenWhatItDescribesIsGone() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  for (const bool another_file : {false, true}) {
+    FlowFixture fixture("hover.cpp", "int alpha = 1;\nint beta = 2;\n");
+    WriteFile(fixture.root / "other.txt", "plain\n");
+    (void)TestAccess::PublishDiagnostics(
+        fixture.shell, "qa", fixture.file,
+        {editor::Diagnostic{.range = editor::SelectionRange{.start = {.line = 0, .column = 4},
+                                                            .end = {.line = 0, .column = 9}},
+                            .severity = editor::DiagnosticSeverity::Warning,
+                            .message = "about alpha"}});
+    const auto render = [&] {
+      TestAccess::RequestPreparedFrame(fixture.shell);
+      fixture.shell.Render(fixture.canvas.renderer(), fixture.width, fixture.height);
+      (void)fixture.shell.ConsumePendingRenderInvalidation();
+    };
+    render();
+    const editor::EditorViewMetrics metrics = TestAccess::ActiveEditorMetrics(fixture.shell);
+    (void)DispatchEvents(fixture.shell,
+                         {MouseMotionEvent(metrics.text_x + TestAccess::TextCharWidth(fixture.shell) * 6.0f,
+                                           metrics.first_line_y + metrics.line_height - 1.5f)});
+    render();
+    const std::optional<SDL_FRect> card = TestAccess::ActiveEditorHoverPopupRect(fixture.shell);
+    Expect(card.has_value(), "the diagnostic's card opens");
+    if (!card.has_value()) {
+      return;
+    }
+    (void)DispatchEvents(fixture.shell, {MouseMotionEvent(card->x + card->w * 0.5f, card->y + card->h * 0.5f)});
+    render();
+    Expect(TestAccess::ActiveEditorDiagnosticHoverMessage(fixture.shell) == std::optional<std::string>("about alpha"),
+           "the pointer may move onto the card, to reach its button");
+    if (another_file) {
+      Expect(TestAccess::OpenFileInNewTab(fixture.shell, fixture.root / "other.txt"), "another file comes to the front");
+    } else {
+      (void)TestAccess::PublishDiagnostics(fixture.shell, "qa", fixture.file, {});
+    }
+    render();
+    Expect(!TestAccess::ActiveEditorDiagnosticHoverMessage(fixture.shell).has_value(),
+           another_file ? "the card of one file is not shown over another"
+                        : "the card of a diagnostic that was withdrawn closes");
+  }
+}
+
 void TestATransientStatusMessageDamagesOnlyItsSlot() {
   using workspace::StatusTone;
   FlowFixture fixture("notes.txt", "notes\n");
@@ -5002,6 +5174,35 @@ void TestAnImePreeditRepaintsAsItChanges() {
   fixture.ExpectFresh(preedit("kat", 1), "the preedit's caret moving in");
   fixture.ExpectFresh(preedit("kat", 2), "the preedit's caret moving inside it");
   fixture.ExpectFresh(preedit("", 0), "the preedit ending");
+}
+
+void TestAnImePreeditCoversTheTextItStandsOver() {
+  FlowFixture fixture("ime.cpp", "int alpha = 1;\n");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "search alphabetical"), "the find widget opens");
+  SendKeyDown(fixture.shell, SDLK_HOME, SDL_KMOD_NONE);
+  const auto preedit = [&](const std::string& text) {
+    SDL_Event event{};
+    event.type = SDL_EVENT_TEXT_EDITING;
+    event.edit.text = text.c_str();
+    event.edit.start = static_cast<Sint32>(text.size());
+    fixture.ExpectFresh(DispatchEvents(fixture.shell, {event}), "a preedit of " + std::to_string(text.size()));
+  };
+  preedit("kata");
+  const std::optional<SDL_FRect> area = TestAccess::ActiveTextInputArea(fixture.shell);
+  Expect(area.has_value(), "the field takes text");
+  const float width = 4.0f * TestAccess::TextCharWidth(fixture.shell);
+  const SDL_Color ground = TestAccess::PaintTheme(fixture.shell).surface_background;
+  const auto& marks = TestAccess::TextInputMarks(fixture.shell);
+  Expect(std::any_of(marks.fills.begin(), marks.fills.end(), [&](const auto& fill) {
+           return fill.color.r == ground.r && fill.color.g == ground.g && fill.color.b == ground.b &&
+                  fill.rect.x <= area->x + 0.5f && fill.rect.x + fill.rect.w >= area->x + width - 0.5f;
+         }),
+         "the field's text under the preedit is covered, not drawn over");
+  preedit(std::string(200, 'k'));
+  const SDL_FRect painted = TestAccess::TextInputMarks(fixture.shell).rect;
+  Expect(painted.x >= area->x - 1.0f && painted.x + painted.w <= area->x + area->w + 2.0f,
+         "a preedit longer than the field stays in it: " + std::to_string(painted.x) + "+" +
+             std::to_string(painted.w));
 }
 
 void TestThePanelHeaderRepaintsWhatChangedWithNoDamageRequest() {
@@ -9025,6 +9226,49 @@ void TestADragAcrossPanelTabsLeavesNoHoveredCloseButton() {
       "its release");
 }
 
+void TestADraggedTerminalTabShowsTheTitleItsProgramSets() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("notes.txt", "notes\n");
+  for (int shell = 0; shell < 3; ++shell) {
+    TestAccess::OpenTerminalViaService(fixture.shell);
+  }
+  const auto set_title = [&](std::size_t tab, std::string_view title) {
+    TerminalSessionTestAccess::AppendOutput(TestAccess::TerminalTabSession(fixture.shell, tab),
+                                            "\x1b]0;" + std::string(title) + "\x07");
+    TestAccess::ConsumeTerminalSessionUpdates(fixture.shell);
+  };
+  for (std::size_t tab = 0; tab < 3; ++tab) {
+    set_title(tab, "title-one");
+  }
+  TestAccess::NoteLayoutInputsChanged(fixture.shell);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "three titled shells");
+  std::vector<SDL_FRect> tabs;
+  const util::JsonValue ui = TestAccess::ControlUi(fixture.shell);
+  for (const util::JsonValue& entry : ui["elements"].AsArray()) {
+    if (entry["kind"].AsString() == "panel-tab" && entry["name"].AsString().find("title-one") != std::string::npos) {
+      const auto& r = entry["rect"].AsArray();
+      tabs.push_back(SDL_FRect{static_cast<float>(r[0].AsInt()), static_cast<float>(r[1].AsInt()),
+                               static_cast<float>(r[2].AsInt()), static_cast<float>(r[3].AsInt())});
+    }
+  }
+  Expect(tabs.size() == 3, "the panel shows the three titles");
+  if (tabs.size() != 3) {
+    return;
+  }
+  const float x = tabs[1].x + 12.0f;
+  const float y = tabs[1].y + tabs[1].h * 0.5f;
+  SDL_Event motion = MouseMotionEvent(x + 20.0f, y);
+  motion.motion.state = SDL_BUTTON_LMASK;
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(x, y),
+                                                     MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y), motion}),
+                      "the second tab lifted");
+  Expect(TestAccess::TabDragActive(fixture.shell), "it is being dragged");
+  set_title(1, "title-two");
+  fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), "its program naming itself during the drag");
+}
+
 void TestADraggedTabsGhostAndItsShadowPaintInsideTheStrip() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -9206,6 +9450,62 @@ void TestLeavingTheCommitSubjectFieldRepaintsItsCaret() {
                              MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, x, below)});
   TestAccess::SettleCompareLoads(shell);
   expect_fresh(click, "a click lower in the sidebar, and the diff it opened once loaded");
+}
+
+void TestALongCommitBodyLineIsReadableToItsEnd() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("notes.txt", "base\n");
+  InitializeGitRepo(fixture.root);
+  CommitAll(fixture.root, "base", "base");
+  WriteFile(fixture.file, "changed\n");
+  RequireGitCommandSuccess(fixture.root, {"add", "notes.txt"}, "git add notes.txt");
+  WorkspaceShell shell;
+  Expect(TestAccess::OpenProjectTab(shell, fixture.root, false, false), "the repository opens");
+  TestAccess::SetWindowSize(shell, FlowFixture::kWidth, FlowFixture::kHeight);
+  TestAccess::ShowGitSidebar(shell);
+  Expect(WaitForGitSidebarEntryCount(shell, 1), "the git view lists the change");
+  Expect(TestAccess::ExecuteCommandLine(shell, "git-commit"), "the commit form opens");
+  const auto render = [&] {
+    TestAccess::HoldCaretLit(shell);
+    shell.Render(fixture.canvas.renderer(), FlowFixture::kWidth, FlowFixture::kHeight);
+    (void)shell.ConsumePendingRenderInvalidation();
+  };
+  render();
+  const SDL_FRect field = TestAccess::GitPanel(shell).body.frame;
+  Expect(field.w > 0.0f, "the form has a body field");
+  (void)DispatchEvents(shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, field.x + 10.0f, field.y + 8.0f),
+                               MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, field.x + 10.0f, field.y + 8.0f)});
+  std::string typed;
+  for (int word = 0; word < 12; ++word) {
+    typed += "word" + std::string(1, static_cast<char>('a' + word)) + " ";
+  }
+  typed += "end";
+  (void)DispatchEvents(shell, {TextInputEvent(typed.c_str())});
+  render();
+  const auto shown = [&] {
+    std::string text;
+    for (const auto& line : TestAccess::GitPanel(shell).body.lines) {
+      text += line.text;
+    }
+    return text;
+  };
+  Expect(shown() == typed, "every character typed is laid out: " + shown());
+  Expect(TestAccess::GitPanel(shell).body.lines.size() > 1, "over as many rows as it needs");
+  const SDL_FRect at_end = TestAccess::GitPanel(shell).caret;
+  Expect(at_end.x < field.x + field.w - 4.0f, "the caret stands after the last character, not at the field's edge");
+  SendKeyDown(shell, SDLK_LEFT, SDL_KMOD_NONE);
+  render();
+  const SDL_FRect before = TestAccess::GitPanel(shell).caret;
+  Expect(before.x < at_end.x && before.y == at_end.y, "and moves when Left is pressed");
+  const SDL_FRect first = TestAccess::GitPanel(shell).body.lines.front().selection;
+  Expect(first.w == 0.0f, "nothing is selected");
+  (void)DispatchEvents(shell, {MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, field.x + 7.0f, before.y + 4.0f),
+                               MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_UP, field.x + 7.0f, before.y + 4.0f)});
+  render();
+  const SDL_FRect clicked = TestAccess::GitPanel(shell).caret;
+  Expect(clicked.y == before.y && clicked.x < before.x, "a click on a continuation row puts the caret there");
 }
 
 void TestACommitBodySelectionStaysInsideItsField() {
@@ -11462,6 +11762,64 @@ void TestTheDebugDockOpensAndClosesFromAFrame() {
   Expect(!TestAccess::CurrentProjectState(fixture.shell).debug_pane.visible, "the dock is closed");
   run("debug-pane-breakpoints", "the dock opening on its Breakpoints");
   run("debug-pane-toggle", "the dock closing again");
+}
+
+void TestTheHoveredTerminalLinkIsTheOneUnderAStillPointer() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("link.txt", "text\n");
+  TestAccess::EnsureTerminalTab(fixture.shell);
+  auto& session = TestAccess::ActiveTerminalSession(fixture.shell);
+  TerminalSessionTestAccess::Reset(session, 4, 80);
+  TerminalSessionTestAccess::AppendOutput(session, "go to https://example.com/x now");
+  TestAccess::NoteLayoutInputsChanged(fixture.shell);
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "a terminal with a link");
+  const SDL_FPoint url = TestAccess::TerminalCellPoint(fixture.shell, 0, 12);
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(url.x, url.y)}), "the pointer onto the link");
+  Expect(TestAccess::TerminalHoveredLink(fixture.shell).has_value(), "the link is hovered");
+  const auto prints = [&](std::string_view output, const std::string& what) {
+    TerminalSessionTestAccess::AppendOutput(session, output);
+    TestAccess::ConsumeTerminalSessionUpdates(fixture.shell);
+    fixture.ExpectFresh(fixture.shell.ConsumePendingRenderInvalidation(), what);
+  };
+  prints("\x1b[2J\x1b[Hplain text, no link in it", "the screen cleared under a still pointer");
+  Expect(!TestAccess::TerminalHoveredLink(fixture.shell).has_value(), "the link that was cleared is not underlined");
+  prints("\x1b[2J\x1b[Hsee https://example.com/y", "another link printed under a still pointer");
+  Expect(TestAccess::TerminalHoveredLink(fixture.shell).has_value(), "the link now under the pointer is");
+}
+
+void TestTheBlockCaretKeepsItsCellsLook() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("caret.txt", "text\n");
+  TestAccess::EnsureTerminalTab(fixture.shell);
+  auto& session = TestAccess::ActiveTerminalSession(fixture.shell);
+  const auto caret_cell = [&](std::string_view output) {
+    TerminalSessionTestAccess::Reset(session, 4, 80);
+    TerminalSessionTestAccess::AppendOutput(session, output);
+    TestAccess::NoteLayoutInputsChanged(fixture.shell);
+    TestAccess::SetFocusPanel(fixture.shell);
+    fixture.PinCaret();
+    fixture.shell.Render(fixture.canvas.renderer(), fixture.width, fixture.height);
+    (void)fixture.shell.ConsumePendingRenderInvalidation();
+    const SDL_FPoint cell = TestAccess::TerminalCellPoint(fixture.shell, 0, 0);
+    std::vector<std::uint8_t> greens;
+    for (int y = static_cast<int>(cell.y) - 6; y < static_cast<int>(cell.y) + 6; ++y) {
+      for (int x = static_cast<int>(cell.x); x < static_cast<int>(cell.x) + 6; ++x) {
+        greens.push_back(fixture.canvas.PixelAt(x, y).g);
+      }
+    }
+    return greens;
+  };
+  const auto uniform = [](const std::vector<std::uint8_t>& cell) {
+    return std::all_of(cell.begin(), cell.end(), [&](std::uint8_t value) { return value == cell.front(); });
+  };
+  const std::vector<std::uint8_t> shown = caret_cell("M\x1b[D");
+  Expect(!uniform(shown), "fixture: the letter under the block caret is drawn");
+  Expect(uniform(caret_cell("\x1b[8mM\x1b[0m\x1b[D")), "a concealed letter stays concealed under the caret");
+  Expect(caret_cell("\x1b[1mM\x1b[0m\x1b[D") != shown, "a bold letter stays bold under the caret");
 }
 
 void TestAHoveredTerminalLinkRepaintsItsRow() {
@@ -13848,6 +14206,10 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestARemoteProjectTabsTooltipSaysTheConnectionsState);
   AddTest(tests, "QaFlowRegression/ATerminalRowCutByAShortPanelStaysInsideItsElement",
           TestATerminalRowCutByAShortPanelStaysInsideItsElement);
+  AddTest(tests, "QaFlowRegression/TheHoveredTerminalLinkIsTheOneUnderAStillPointer",
+          TestTheHoveredTerminalLinkIsTheOneUnderAStillPointer);
+  AddTest(tests, "QaFlowRegression/TheBlockCaretKeepsItsCellsLook",
+          TestTheBlockCaretKeepsItsCellsLook);
   AddTest(tests, "QaFlowRegression/AHoveredTerminalLinkRepaintsItsRow", TestAHoveredTerminalLinkRepaintsItsRow);
   AddTest(tests, "QaFlowRegression/ATerminalsEchoRepaintsItsRowNotItsPane",
           TestATerminalsEchoRepaintsItsRowNotItsPane);
@@ -13971,6 +14333,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestADragAcrossPanelTabsLeavesNoHoveredCloseButton);
   AddTest(tests, "QaFlowRegression/TheActiveIndentGuideRepaintsTheRowsItLeavesAndReaches",
           TestTheActiveIndentGuideRepaintsTheRowsItLeavesAndReaches);
+  AddTest(tests, "QaFlowRegression/ADraggedTerminalTabShowsTheTitleItsProgramSets",
+          TestADraggedTerminalTabShowsTheTitleItsProgramSets);
   AddTest(tests, "QaFlowRegression/ADraggedTabsGhostAndItsShadowPaintInsideTheStrip",
           TestADraggedTabsGhostAndItsShadowPaintInsideTheStrip);
   AddTest(tests, "QaFlowRegression/SearchResultsCaughtUpAtFramePrepRepaintTheirCount",
@@ -13979,6 +14343,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestAKeyInAMenuUnderARestingPointerRepaintsTheRows);
   AddTest(tests, "QaFlowRegression/LeavingTheCommitSubjectFieldRepaintsItsCaret",
           TestLeavingTheCommitSubjectFieldRepaintsItsCaret);
+  AddTest(tests, "QaFlowRegression/ALongCommitBodyLineIsReadableToItsEnd",
+          TestALongCommitBodyLineIsReadableToItsEnd);
   AddTest(tests, "QaFlowRegression/ACommitBodySelectionStaysInsideItsField",
           TestACommitBodySelectionStaysInsideItsField);
   AddTest(tests, "QaFlowRegression/APanelTabSaysWhatItShows", TestAPanelTabSaysWhatItShows);
@@ -14066,6 +14432,14 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestCompareRowDamageFollowsEveryStateTransition);
   AddTest(tests, "QaFlowRegression/GitSidebarRowDamageFollowsEveryStateTransition",
           TestGitSidebarRowDamageFollowsEveryStateTransition);
+  AddTest(tests, "QaFlowRegression/SelectingAnotherConflictRepaintsTheOneWithAnEmptySide",
+          TestSelectingAnotherConflictRepaintsTheOneWithAnEmptySide);
+  AddTest(tests, "QaFlowRegression/AComparisonsTitleIsFittedInTheFontItIsDrawnIn",
+          TestAComparisonsTitleIsFittedInTheFontItIsDrawnIn);
+  AddTest(tests, "QaFlowRegression/TheDiagnosticSeverityFloorHoldsInAComparison",
+          TestTheDiagnosticSeverityFloorHoldsInAComparison);
+  AddTest(tests, "QaFlowRegression/ADraggedTextsDropMarkStandsAtTheWrappedRowUnderThePointer",
+          TestADraggedTextsDropMarkStandsAtTheWrappedRowUnderThePointer);
   AddTest(tests, "QaFlowRegression/MergeRowDamageFollowsEveryStateTransition",
           TestMergeRowDamageFollowsEveryStateTransition);
   AddTest(tests, "QaFlowRegression/ADiagnosticThatGainsAFixRepaintsItsGutter",
@@ -14113,9 +14487,13 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "QaFlowRegression/AnEditUnderAPlainFindDamagesOnlyItsRow", TestAnEditUnderAPlainFindDamagesOnlyItsRow);
   AddTest(tests, "QaFlowRegression/AMatchCaseFindHighlightsOnlyWhatItMatches",
           TestAMatchCaseFindHighlightsOnlyWhatItMatches);
+  AddTest(tests, "QaFlowRegression/AnImePreeditCoversTheTextItStandsOver",
+          TestAnImePreeditCoversTheTextItStandsOver);
   AddTest(tests, "QaFlowRegression/AnImePreeditRepaintsAsItChanges", TestAnImePreeditRepaintsAsItChanges);
   AddTest(tests, "QaFlowRegression/ADiagnosticInAnotherFileRepaintsNoEditorPane",
           TestADiagnosticInAnotherFileRepaintsNoEditorPane);
+  AddTest(tests, "QaFlowRegression/AHoverCardUnderThePointerClosesWhenWhatItDescribesIsGone",
+          TestAHoverCardUnderThePointerClosesWhenWhatItDescribesIsGone);
   AddTest(tests, "QaFlowRegression/TheHoverCardFollowsARepublishedDiagnosticUnderAStillPointer",
           TestTheHoverCardFollowsARepublishedDiagnosticUnderAStillPointer);
   AddTest(tests, "QaFlowRegression/EditorRowsRepaintWhatChangedWithNoDamageRequest",

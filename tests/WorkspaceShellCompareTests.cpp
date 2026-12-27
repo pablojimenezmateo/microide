@@ -148,7 +148,7 @@ void TestAnEditComparesAgainWithoutSerializingTheDocumentOnTheCallingThread() {
   workspace::CompareTabState& compare = *state.focused_group().open_tabs.back().compare;
   Expect(workspace::DiffTabCoordinator::RebuildsOffTheMainThread(compare), "a comparison this big is built on a worker");
   const auto serialized = [] {
-    return util::ReadPerformanceCounter(util::PerfCounterId::EditorDocumentSerializedBytes);
+    return util::ReadPerformanceCounterOfThisThread(util::PerfCounterId::EditorDocumentSerializedBytes);
   };
 
   compare.right_viewport.InsertText("x");

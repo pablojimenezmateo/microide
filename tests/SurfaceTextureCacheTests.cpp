@@ -195,6 +195,28 @@ void TestTextureCreateFailureFoldsIntoBoundedFifo() {
   executor.Shutdown();
 }
 
+void TestATextureThatTookNoPixelsIsNotKept() {
+  ProjectBackgroundExecutor executor;
+  SurfaceTextureCache cache(executor);
+  SoftwareCanvas canvas(16, 16);
+  int created = 0;
+  cache.SetTextureFactoryForTesting([&created](SDL_Renderer* renderer, int width, int height) {
+    SDL_Texture* const gone =
+        SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, width, height);
+    SDL_DestroyTexture(gone);
+    ++created;
+    return gone;
+  });
+  cache.Request(7, SurfaceTextureCache::RasterFormat::Rgba8, std::vector<std::byte>(16, std::byte{0x40}), 2, 2);
+  std::promise<void> decoded;
+  executor.Post([&decoded] { decoded.set_value(); });
+  decoded.get_future().wait();
+  cache.Upload(canvas.renderer());
+  Expect(created == 1, "fixture: the image was decoded and a texture made for it");
+  Expect(cache.Lookup(7) == nullptr && !cache.Requested(7),
+         "a texture that did not take the image's pixels is let go, and the image can be asked for again");
+}
+
 void UploadRasters(SurfaceTextureCache& cache, SDL_Renderer* renderer, std::uint64_t first_hash,
                    int count) {
   constexpr int kW = 8;
@@ -348,6 +370,7 @@ void RegisterSurfaceTextureCacheTests(std::vector<TestCase>& tests) {
           TestPendingDecodedBytesAreBounded);
   AddTest(tests, "SurfaceTextureCache/TextureCreateFailureFoldsIntoBoundedFifo",
           TestTextureCreateFailureFoldsIntoBoundedFifo);
+  AddTest(tests, "SurfaceTextureCache/ATextureThatTookNoPixelsIsNotKept", TestATextureThatTookNoPixelsIsNotKept);
   AddTest(tests, "SurfaceTextureCache/InFlightEncodedBytesAreBounded",
           TestInFlightEncodedBytesAreBounded);
   AddTest(tests, "SurfaceTextureCache/DecodeReportsTheEncodedSizeAndWakes",

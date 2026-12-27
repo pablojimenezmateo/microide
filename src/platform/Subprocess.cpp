@@ -2,6 +2,7 @@
 
 #include "platform/ChildSignals.h"
 #include "platform/OpenFileLimit.h"
+#include "platform/PidFd.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -9,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string_view>
+#include <thread>
 
 #include "util/PerformanceCounters.h"
 #include "util/PerformanceTrace.h"
@@ -18,12 +20,14 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "util/Log.h"
 #include "util/PosixFd.h"
 #include "util/PosixPipe.h"
+#include "util/ScopeExit.h"
+#include "util/ThreadName.h"
 
 extern "C" char** environ;
 
@@ -36,18 +40,9 @@ bool IsValidEnvironmentName(const std::string& name) {
          name.find('\0') == std::string::npos;
 }
 
+using util::ScopeExit;
 using util::SetNonBlocking;
 using util::UniqueFd;
-
-int OpenPidFd(pid_t pid) {
-#if defined(SYS_pidfd_open)
-  const long fd = syscall(SYS_pidfd_open, pid, 0u);
-  return fd < 0 ? -1 : static_cast<int>(fd);
-#else
-  (void)pid;
-  return -1;
-#endif
-}
 
 bool OpenPipe(bool enabled, std::array<UniqueFd, 2>* pipe_fds) {
   if (pipe_fds == nullptr) {
@@ -219,18 +214,6 @@ void RecordSpawnPhaseNs(const char* phase, std::chrono::steady_clock::time_point
           std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count()));
 }
 
-template <typename Fn>
-class ScopeExit {
- public:
-  explicit ScopeExit(Fn fn) : fn_(std::move(fn)) {}
-  ~ScopeExit() { fn_(); }
-  ScopeExit(const ScopeExit&) = delete;
-  ScopeExit& operator=(const ScopeExit&) = delete;
-
- private:
-  Fn fn_;
-};
-
 void BuildChildEnvironment(const std::vector<SubprocessEnvironmentOverride>& overrides,
                            std::vector<std::string>& storage, std::vector<char*>& pointers) {
   storage.clear();
@@ -270,6 +253,13 @@ std::string SearchPathIn(const std::vector<std::string>& environment) {
   return {};
 }
 
+int ReapChild(pid_t pid) {
+  int status = 0;
+  while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+  }
+  return status;
+}
+
 SubprocessResult RunSubprocessUninstrumented(const std::vector<std::string>& argv,
                                              const SubprocessOptions& options) {
   SubprocessResult result;
@@ -293,12 +283,7 @@ SubprocessResult RunSubprocessUninstrumented(const std::vector<std::string>& arg
   if (has_env_overrides) {
     BuildChildEnvironment(options.environment_overrides, child_env_storage, child_envp);
   }
-  std::vector<char*> raw_argv;
-  raw_argv.reserve(argv.size() + 1);
-  for (const std::string& arg : argv) {
-    raw_argv.push_back(const_cast<char*>(arg.c_str()));
-  }
-  raw_argv.push_back(nullptr);
+  std::vector<char*> raw_argv = RawArguments(argv);
   const std::string cwd_string = options.cwd.empty() ? std::string() : options.cwd.string();
   const std::string program =
       has_env_overrides ? ResolveExecutable(argv.front(), child_env_storage, cwd_string) : argv.front();
@@ -497,6 +482,52 @@ SubprocessResult RunSubprocess(const std::vector<std::string>& argv,
     util::AddPerformanceCounter(util::PerfCounterId::SubprocessTimeouts);
   }
   return result;
+}
+
+std::vector<char*> RawArguments(const std::vector<std::string>& argv) {
+  std::vector<char*> raw;
+  raw.reserve(argv.size() + 1);
+  for (const std::string& word : argv) {
+    raw.push_back(const_cast<char*>(word.c_str()));
+  }
+  raw.push_back(nullptr);
+  return raw;
+}
+
+int StartDetachedProcess(const std::vector<std::string>& argv) {
+  if (argv.empty()) {
+    return EINVAL;
+  }
+  const UniqueFd devnull(open("/dev/null", O_RDWR | O_CLOEXEC));
+  if (!devnull.IsValid()) {
+    return errno;
+  }
+  std::vector<char*> raw_argv = RawArguments(argv);
+  volatile int exec_error = 0;
+  const pid_t pid = StartChildSharingMemory([&] {
+    setsid();
+    for (const int stream : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) {
+      dup2(devnull.Get(), stream);
+    }
+    RestoreDefaultSignalsInChild();
+    RestoreInheritedOpenFileLimitInChild();
+    execvp(raw_argv[0], raw_argv.data());
+    exec_error = errno;
+  });
+  if (pid < 0) {
+    return errno;
+  }
+  if (exec_error != 0) {
+    (void)ReapChild(pid);
+    return exec_error;
+  }
+  std::thread([pid, program = argv.front()]() {
+    util::NameCurrentThread("child-reap");
+    if (const int status = ReapChild(pid); WIFEXITED(status) && WEXITSTATUS(status) != 0) {
+      util::Log(program + " exited with " + std::to_string(WEXITSTATUS(status)));
+    }
+  }).detach();
+  return 0;
 }
 
 }

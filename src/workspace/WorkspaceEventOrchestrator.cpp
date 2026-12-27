@@ -5,26 +5,9 @@
 #include "util/PerformanceCounters.h"
 #include "util/PerformanceTrace.h"
 #include "util/InvokeIfSet.h"
+#include "util/ScopeExit.h"
 
 namespace microide::workspace {
-
-namespace {
-
-class ScopeExit {
- public:
-  explicit ScopeExit(std::function<void()> on_exit) : on_exit_(std::move(on_exit)) {}
-
-  ~ScopeExit() {
-    if (on_exit_) {
-      on_exit_();
-    }
-  }
-
- private:
-  std::function<void()> on_exit_;
-};
-
-}
 
 WorkspaceEventDispatcher::WorkspaceEventDispatcher(Runtime runtime,
                                                    State state,
@@ -33,7 +16,7 @@ WorkspaceEventDispatcher::WorkspaceEventDispatcher(Runtime runtime,
 
 EventResult WorkspaceEventDispatcher::Handle(const SDL_Event& event) const {
   util::PerformanceTrace::Scope perf_scope("WorkspaceEventDispatcher::Handle");
-  const ScopeExit sync_terminal_focus{operations_.sync_terminal_focus};
+  const util::ScopeExit sync_terminal_focus{[this] { util::InvokeIfSet(operations_.sync_terminal_focus); }};
   if (std::optional<EventResult> woke = HandleWakeEvent(event); woke.has_value()) {
     return std::move(*woke);
   }

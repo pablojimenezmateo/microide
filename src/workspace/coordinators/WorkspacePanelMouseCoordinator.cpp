@@ -519,18 +519,7 @@ bool PanelMouseCoordinator::HandleMotion(const SDL_Event& event) {
         link = services_.terminal_panel.TerminalLinkAtPoint(event.motion.x, event.motion.y);
       }
     }
-    bool changed = false;
-    for (std::size_t i = 0; i < tab->pane_count(); ++i) {
-      std::optional<terminal::TerminalLinkSpan> hovered;
-      if (link.has_value() && link->pane == i) {
-        hovered = link->span;
-      }
-      if (hovered != tab->panes[i]->hovered_link) {
-        tab->panes[i]->hovered_link = hovered;
-        changed = true;
-      }
-    }
-    if (changed) {
+    if (TerminalPanelService::HoverLink(*tab, link)) {
       return true;
     }
   }

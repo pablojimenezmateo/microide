@@ -145,6 +145,7 @@ SplitLine SplitFirstWord(std::string_view line) {
 template <typename Visit>
 void ForEachContentLine(std::string_view text, Visit&& visit) {
   std::size_t number = 0;
+  text = util::WithoutUtf8Bom(text);
   while (!text.empty()) {
     const std::size_t end = text.find('\n');
     const std::string_view raw = text.substr(0, end);

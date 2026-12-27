@@ -26,6 +26,14 @@ struct DebugHoverValue {
   bool operator==(const DebugHoverValue&) const = default;
 };
 
+struct HoveredText {
+  const editor::TextViewport* viewport = nullptr;
+  std::uint64_t content_revision = 0;
+  std::size_t line = 0;
+
+  bool operator==(const HoveredText&) const = default;
+};
+
 struct EditorHoverTarget {
   enum class Kind {
     Blame,
@@ -41,6 +49,7 @@ struct EditorHoverTarget {
   std::optional<plugin::PluginHost::HoverResult> plugin_hover;
   std::optional<DebugHoverValue> debug_value;
   std::shared_ptr<const HoverPresentation> markdown;
+  HoveredText text{};
 
   bool operator==(const EditorHoverTarget& other) const {
     return kind == other.kind && anchor_rect.x == other.anchor_rect.x &&

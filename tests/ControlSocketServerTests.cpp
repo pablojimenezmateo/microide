@@ -10,10 +10,13 @@
 #include <vector>
 
 #include "platform/ControlSocketServer.h"
+#include "support/ScopedOpenFileLimit.h"
 #include "util/Log.h"
+#include "util/PosixFd.h"
 
 #include <mutex>
 
+#include <fcntl.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -70,20 +73,17 @@ using microide::platform::ControlInboundMessage;
 using microide::platform::ControlSocketServer;
 using namespace std::chrono_literals;
 
-int ConnectUnix(const std::filesystem::path& path) {
-  const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
-  if (fd < 0) {
-    return -1;
-  }
+bool ConnectTo(int fd, const std::filesystem::path& path) {
   sockaddr_un address{};
   address.sun_family = AF_UNIX;
   const std::string path_string = path.string();
   std::memcpy(address.sun_path, path_string.c_str(), path_string.size() + 1);
-  if (::connect(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
-    ::close(fd);
-    return -1;
-  }
-  return fd;
+  return ::connect(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0;
+}
+
+int ConnectUnix(const std::filesystem::path& path) {
+  util::UniqueFd fd(::socket(AF_UNIX, SOCK_STREAM, 0));
+  return fd.IsValid() && ConnectTo(fd.Get(), path) ? fd.Release() : -1;
 }
 
 std::optional<std::string> ReadLine(int fd, std::chrono::milliseconds timeout) {
@@ -176,6 +176,59 @@ void TestHalfClosedClientStillReceivesReply() {
   ::close(client);
   Expect(WaitForConnectionCount(server, 0, 2s),
          "the connection should be reaped once drained");
+  server.Stop();
+}
+
+void TestAHalfClosedClientAwaitingItsReplyCostsNoWakeups() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path socket_path = temp_dir.path() / "control.sock";
+  ControlSocketServer server;
+  Expect(server.Start(socket_path), "server should start");
+  const int client = ConnectUnix(socket_path);
+  Expect(client >= 0 && SendAll(client, "{\"id\":1,\"query\":\"idle\"}\n"), "a client asks and");
+  ::shutdown(client, SHUT_WR);
+  Expect(DrainOne(server, 2s).has_value(), "its request arrives");
+  Expect(WaitForConnectionCount(server, 0, 5s), "unanswered, it is let go after the grace period");
+  Expect(server.IoWakeups() < 32, "the wait for the reply sleeps instead of polling a closed side again and again: " +
+                                      std::to_string(server.IoWakeups()) + " wakeups");
+  ::close(client);
+  server.Stop();
+}
+
+class NoDescriptorLeft {
+ public:
+  NoDescriptorLeft() {
+    int highest = -1;
+    while (highest < static_cast<int>(kLimit)) {
+      highest = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+      Expect(highest >= 0, "the descriptors under the limit can be taken");
+      taken_.emplace_back(highest);
+    }
+    limit_.emplace(kLimit);
+  }
+
+ private:
+  static constexpr rlim_t kLimit = 64;
+  std::vector<util::UniqueFd> taken_;
+  std::optional<ScopedOpenFileLimit> limit_;
+};
+
+void TestAClientWaitingForADescriptorCostsFewWakeups() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path socket_path = temp_dir.path() / "control.sock";
+  ControlSocketServer server;
+  Expect(server.Start(socket_path), "server should start");
+  const util::UniqueFd asking(ConnectUnix(socket_path));
+  Expect(SendAll(asking.Get(), "{\"id\":1,\"query\":\"idle\"}\n") && DrainOne(server, 2s).has_value(),
+         "a client asks and");
+  const util::UniqueFd late(::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0));
+  const NoDescriptorLeft none;
+  ::shutdown(asking.Get(), SHUT_WR);
+  Expect(ConnectTo(late.Get(), socket_path) && SendAll(late.Get(), "{\"id\":2,\"query\":\"idle\"}\n"),
+         "another connects with no descriptor left to accept it with");
+  Expect(DrainOne(server, 5s).has_value(), "it is accepted once the first is let go");
+  Expect(server.IoWakeups() < 64,
+         "the server slept while it had no descriptor: " + std::to_string(server.IoWakeups()) + " wakeups");
   server.Stop();
 }
 
@@ -507,6 +560,10 @@ void RegisterControlSocketServerTests(std::vector<TestCase>& tests) {
           TestOversizedCompleteLineIsShed);
   AddTest(tests, "ControlSocketServer/HalfClosedClientStillReceivesReply",
           TestHalfClosedClientStillReceivesReply);
+  AddTest(tests, "ControlSocketServer/AClientWaitingForADescriptorCostsFewWakeups",
+          TestAClientWaitingForADescriptorCostsFewWakeups);
+  AddTest(tests, "ControlSocketServer/AHalfClosedClientAwaitingItsReplyCostsNoWakeups",
+          TestAHalfClosedClientAwaitingItsReplyCostsNoWakeups);
   AddTest(tests, "ControlSocketServer/PartialLineAtEofReapsCleanly",
           TestPartialLineAtEofReapsCleanly);
   AddTest(tests, "ControlSocketServer/UnansweredRequestReapsAfterGrace",

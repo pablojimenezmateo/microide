@@ -71,6 +71,25 @@ one:
 - `CaretRectAt` does not count the hints between the caret and the place it is asked about;
 - undo restores a numeric scroll row, which is another place when the rows wrap differently.
 
+### TD-2026-12-27-491 — what the full read of `src/render`, `src/platform` and the workspace's paint left unfixed.
+
+Its confirmed defects are fixed (2026-12-27) except these, each read in the code and none seen in a run:
+
+- **Textures of a lost render device.** `SDL_EVENT_RENDER_DEVICE_RESET` (`Application.cpp`)
+  destroys the scene texture alone. The glyph atlases, the string textures and the pictures of
+  `SurfaceTextureCache` belong to the device that went away. Only the renderers that can lose
+  a device send the event; the OpenGL one, which Linux gets by default, does not. Needed: the text
+  renderers and the cache drop what they hold, and a test that sends the event.
+- **A plugin's picture that the cache evicted** comes back only when the plugin publishes it again:
+  the encoded bytes are not kept.
+- `MeasureWidth` of more than 8192 continuation bytes in a row, and an arc drawn with a colour that
+  has an alpha (`GlyphPen.h`), whose segments overlap.
+- Work done again in each frame that is prepared, in proportion to what a list holds and not to what
+  it shows: `SidebarListWrapKey` reads every row of a wrapped sidebar list, `LayOutGitList` indexes
+  every changed file, and the merge's frame sorts the lines of all conflicts. None was measured slow.
+- Long functions: `RenderMergeSurface` (305 lines), `RenderCompareSurface` (245),
+  `PaintCompareRightSide` (233), `ActiveEditorHoverPopupLayout` (210) and `RenderWindowChrome` (200).
+
 ## Guardrails — rejected experiments, do not retry
 
 These are dead ends proven by the perf gate. Re-attempting them in the same shape wastes effort and

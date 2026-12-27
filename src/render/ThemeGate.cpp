@@ -63,7 +63,8 @@ class Gate {
       : high_contrast_(high_contrast), variant_(std::move(variant)), failures_(failures) {}
 
   void Text(Named text, Named background, Level level) {
-    Pair(text, " on ", background, Contrast(text.color, background.color), Minimum(level, high_contrast_));
+    Pair(text, " on ", background, Contrast(CompositeOver(text.color, background.color), background.color),
+         Minimum(level, high_contrast_));
   }
 
   void Apart(Named a, Named b, float minimum) { Pair(a, " against ", b, Contrast(a.color, b.color), minimum); }

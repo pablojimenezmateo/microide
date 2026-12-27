@@ -78,6 +78,21 @@ std::optional<TerminalLinkHit> TerminalPanelService::TerminalLinkAtPoint(float x
   return operations_.terminal_link_at_point(x, y);
 }
 
+bool TerminalPanelService::HoverLink(TerminalTabState& tab, const std::optional<TerminalLinkHit>& link) {
+  bool changed = false;
+  for (std::size_t i = 0; i < tab.pane_count(); ++i) {
+    std::optional<terminal::TerminalLinkSpan> hovered;
+    if (link.has_value() && link->pane == i) {
+      hovered = link->span;
+    }
+    if (hovered != tab.panes[i]->hovered_link) {
+      tab.panes[i]->hovered_link = hovered;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 bool TerminalPanelService::OpenExternalUrl(std::string_view url) const {
   return operations_.open_external_url(url);
 }

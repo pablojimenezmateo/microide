@@ -244,7 +244,7 @@ std::size_t TextRenderer::FittingSuffixStart(std::string_view text, float max_wi
       low = mid + 1;
     }
   }
-  return starts[low];
+  return util::Utf8PastMarks(text, starts[low]);
 }
 
 std::size_t TextRenderer::FittingPrefixLength(std::string_view text, float max_width) const {

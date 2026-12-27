@@ -29,6 +29,7 @@
 #include "render/SurfaceTextureCache.h"
 #include "render/GlyphSurfaceFormat.h"
 #include "render/PixelAlign.h"
+#include "render/SurfacePrimitives.h"
 #include "render/TextRenderer.h"
 #include "render/Theme.h"
 #include "workspace/PickerLayout.h"
@@ -664,6 +665,38 @@ std::string LetterWithAMark(std::size_t index) {
                      static_cast<char>(0x80 | (mark & 0x3F))};
 }
 
+void TestSdlTtfALeadingCombiningMarkTakesNoCell() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(160, 40);
+  auto backend = microide::render::SdlTtfTextBackend::Create(canvas.renderer());
+  Expect(backend != nullptr, "the real SDL_ttf backend builds");
+  microide::render::StringTextureCache cache;
+  Expect(PixelsOfADrawnString(canvas, *backend, cache, 0.0f, "\xCC\x81" "abc") ==
+             PixelsOfADrawnString(canvas, *backend, cache, 0.0f, "abc"),
+         "a mark with no letter before it is left out, and the letters keep their cells");
+  std::string line(8191, 'a');
+  line += "\xCC\x81" "xyz";
+  const float seam = backend->MeasureWidth(std::string_view(line).substr(0, 8188));
+  Expect(PixelsOfADrawnString(canvas, *backend, cache, -seam, line) ==
+             PixelsOfADrawnString(canvas, *backend, cache, 0.0f, "aaa\xCC\x81" "xyz"),
+         "a long line is never cut between a letter and its mark");
+}
+
+void TestSdlTtfACombiningMarkIsLookedForInTheSystemFonts() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(160, 40);
+  auto backend = microide::render::SdlTtfTextBackend::Create(canvas.renderer());
+  Expect(backend != nullptr, "the real SDL_ttf backend builds");
+  microide::render::StringTextureCache cache;
+  (void)PixelsOfADrawnString(canvas, *backend, cache, 0.0f, "\xD7\x90");
+  const auto queries = [] {
+    return microide::util::ReadPerformanceCounter(microide::util::PerfCounterId::RenderFontFallbackQueries);
+  };
+  const std::uint64_t before = queries();
+  (void)PixelsOfADrawnString(canvas, *backend, cache, 0.0f, "\xD7\x90\xF3\xA0\x87\xAF");
+  Expect(queries() > before, "a mark no open face has is asked for, as a letter is");
+}
+
 void TestSdlTtfClustersPastTheAtlasAreDrawnAndNoFrameRasterizesThemOneByOne() {
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(600, 40);
@@ -1211,6 +1244,20 @@ void TestAPathTooLongIsShortenedInTheMiddle() {
   Expect(renderer.MeasureWidth(shown) <= renderer.MeasureWidth("/srv/wor\xe2\x80\xa6" "askflow"), "and it fits");
 }
 
+void TestAPathShortenedInTheMiddleKeepsItsAccentsOnTheirLetters() {
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(320, 120);
+  microide::render::TextRenderer renderer;
+  renderer.EnsureInitialized(canvas.renderer());
+  const std::string path = "/srv/work/projects/cafe\xCC\x81.txt";
+  for (std::size_t cells = 2; cells < 24; ++cells) {
+    const std::string shown(
+        renderer.TruncateMiddleEphemeralView(path, static_cast<float>(cells) * renderer.CharWidth()));
+    Expect(shown.find("\xe2\x80\xa6\xCC\x81") == std::string::npos,
+           "at " + std::to_string(cells) + " cells no accent sits on the ellipsis: " + shown);
+  }
+}
+
 void TestSdlTtfTextureCacheLruProtectsARepeatedlyDrawnString() {
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 96);
@@ -1463,17 +1510,17 @@ void TestSdlTtfStyledFacesResolveToTheFamilysFilesOrSynthesize() {
   using microide::util::FontStyle;
   using microide::render::SdlTtfTextBackend;
   TemporaryDirectory temp_dir;
-  const std::filesystem::path regular = temp_dir.path() / "Fam-Regular.ttf";
-  WriteFile(regular, "");
+  const microide::render::FontFace regular{.file = temp_dir.path() / "Fam-Regular.ttf"};
+  WriteFile(regular.file, "");
   WriteFile(temp_dir.path() / "Fam-Bold.ttf", "");
   WriteFile(temp_dir.path() / "Fam-Oblique.ttf", "");
-  Expect(SdlTtfTextBackend::StyledFaceFile(regular, util::FontStyle::Bold) == temp_dir.path() / "Fam-Bold.ttf",
+  Expect(SdlTtfTextBackend::StyledFace(regular, util::FontStyle::Bold).file == temp_dir.path() / "Fam-Bold.ttf",
          "-Regular's bold sibling is -Bold");
-  Expect(SdlTtfTextBackend::StyledFaceFile(regular, util::FontStyle::Italic) == temp_dir.path() / "Fam-Oblique.ttf",
+  Expect(SdlTtfTextBackend::StyledFace(regular, util::FontStyle::Italic).file == temp_dir.path() / "Fam-Oblique.ttf",
          "an -Oblique sibling is the italic");
-  Expect(SdlTtfTextBackend::StyledFaceFile(regular, util::FontStyle::BoldItalic).empty(),
+  Expect(SdlTtfTextBackend::StyledFace(regular, util::FontStyle::BoldItalic).empty(),
          "no bold italic file: synthesized");
-  Expect(SdlTtfTextBackend::StyledFaceFile(regular, util::FontStyle::Regular).empty(), "regular is the file itself");
+  Expect(SdlTtfTextBackend::StyledFace(regular, util::FontStyle::Regular).empty(), "regular is the file itself");
 
   EnsureDummySdlVideoInitialized();
   SoftwareCanvas canvas(320, 60);
@@ -1500,6 +1547,24 @@ void TestSdlTtfStyledFacesResolveToTheFamilysFilesOrSynthesize() {
   Expect(regular_ink > 0 && bold_ink > regular_ink + regular_ink / 20,
          "the bold face draws heavier: regular " + std::to_string(regular_ink) + ", bold " +
              std::to_string(bold_ink));
+}
+
+void TestSdlTtfAFamilyInsideAFontCollectionOpensItsOwnFace() {
+#if MICROIDE_HAS_SDL3_TTF
+  EnsureDummySdlVideoInitialized();
+  SoftwareCanvas canvas(64, 32);
+  auto backend = microide::render::SdlTtfTextBackend::Create(canvas.renderer());
+  Expect(backend != nullptr, "the real SDL_ttf backend builds");
+  if (!std::filesystem::exists("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")) {
+    std::fprintf(stderr, "skipped: this machine has no Noto Sans CJK collection\n");
+    return;
+  }
+  Expect(backend->SetFontFamily("Noto Sans CJK JP"), "the first family of the collection opens");
+  const float proportional = backend->CharWidth();
+  Expect(backend->SetFontFamily("Noto Sans Mono CJK JP"), "another family of the same file is another face");
+  Expect(backend->CharWidth() < proportional,
+         "with its own cell: " + std::to_string(backend->CharWidth()) + " of " + std::to_string(proportional));
+#endif
 }
 
 void TestSdlTtfSetFontFamilyResilientToUnresolved() {
@@ -4170,6 +4235,44 @@ void TestClipStableLineKeepsItsPixelsUnderAClip() {
   Expect(inside(paint(true, clip), paint(true, std::nullopt)),
          "under a clip, the stable line keeps the pixels it has unclipped");
 }
+void TestAPolylineKeepsItsPixelsUnderAClip() {
+  constexpr int kSize = 24;
+  const auto paint = [&](std::optional<SDL_Rect> clip, SDL_Color color) {
+    SoftwareCanvas canvas(kSize, kSize);
+    SDL_SetRenderDrawColor(canvas.renderer(), 0, 0, 0, 255);
+    SDL_RenderClear(canvas.renderer());
+    SDL_SetRenderClipRect(canvas.renderer(), clip ? &*clip : nullptr);
+    SDL_SetRenderDrawBlendMode(canvas.renderer(), SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(canvas.renderer(), color.r, color.g, color.b, color.a);
+    const std::array<SDL_FPoint, 4> points{SDL_FPoint{2.0f, 3.0f}, SDL_FPoint{21.0f, 11.0f}, SDL_FPoint{9.0f, 20.7f},
+                                           SDL_FPoint{3.0f, 14.0f}};
+    render::DrawPolyline(canvas.renderer(), points.data(), static_cast<int>(points.size()));
+    std::vector<std::uint8_t> lit;
+    for (int y = 0; y < kSize; ++y) {
+      for (int x = 0; x < kSize; ++x) {
+        lit.push_back(canvas.PixelAt(x, y).r);
+      }
+    }
+    return lit;
+  };
+  const SDL_Rect clip{11, 5, 9, 13};
+  const std::vector<std::uint8_t> whole = paint(std::nullopt, SDL_Color{255, 255, 255, 255});
+  const std::vector<std::uint8_t> clipped = paint(clip, SDL_Color{255, 255, 255, 255});
+  bool same = true;
+  for (int y = clip.y; y < clip.y + clip.h; ++y) {
+    for (int x = clip.x; x < clip.x + clip.w; ++x) {
+      const std::size_t at = static_cast<std::size_t>(y * kSize + x);
+      same = same && whole[at] == clipped[at];
+    }
+  }
+  Expect(same, "under a clip, a polyline keeps the pixels it has unclipped");
+  const std::vector<std::uint8_t> translucent = paint(std::nullopt, SDL_Color{255, 255, 255, 128});
+  std::vector<std::uint8_t> tones = translucent;
+  std::sort(tones.begin(), tones.end());
+  tones.erase(std::unique(tones.begin(), tones.end()), tones.end());
+  Expect(tones.size() == 2, "and a translucent one blends each joint once, not twice");
+}
+
 void TestAStickyBandThatCannotSettleTakesItsSmallerSize() {
   microide::render::TextRenderer text_renderer;
   TextRendererTestAccess::SetBackend(text_renderer, std::make_unique<CountingTextBackend>());
@@ -4265,8 +4368,14 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
           TestTheFallbackBackendDrawsItsFixedCellsWithoutAFont);
   AddTest(tests, "TextRenderer/TheTestBinaryMeasuresTextInTheFontTheAppShips",
           TestTheTestBinaryMeasuresTextInTheFontTheAppShips);
+  AddTest(tests, "TextRenderer/APolylineKeepsItsPixelsUnderAClip",
+          TestAPolylineKeepsItsPixelsUnderAClip);
   AddTest(tests, "TextRenderer clip-stable line keeps its pixels under a clip",
           TestClipStableLineKeepsItsPixelsUnderAClip);
+  AddTest(tests, "TextRenderer/SdlTtfALeadingCombiningMarkTakesNoCell",
+          TestSdlTtfALeadingCombiningMarkTakesNoCell);
+  AddTest(tests, "TextRenderer/SdlTtfACombiningMarkIsLookedForInTheSystemFonts",
+          TestSdlTtfACombiningMarkIsLookedForInTheSystemFonts);
   AddTest(tests, "TextRenderer/AGlyphNoFallbackHasIsFoundWithFontconfig", TestAGlyphNoFallbackHasIsFoundWithFontconfig);
   AddTest(tests, "TextRenderer/AFallbackQueryIsAskedOncePerCodepoint", TestAFallbackQueryIsAskedOncePerCodepoint);
   AddTest(tests, "TextRenderer/FontSizeSetBeforeInitializeIsKept", TestSdlTtfFontSizeSetBeforeInitializeIsKept);
@@ -4447,6 +4556,8 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TextRenderer/ALineOfFactsDropsWholeFactsFromItsEnd", TestALineOfFactsDropsWholeFactsFromItsEnd);
   AddTest(tests, "TextRenderer/InsertingAKeyTheFullCacheAlreadyHoldsReplacesItsEntry",
           TestInsertingAKeyTheFullCacheAlreadyHoldsReplacesItsEntry);
+  AddTest(tests, "TextRenderer/APathShortenedInTheMiddleKeepsItsAccentsOnTheirLetters",
+          TestAPathShortenedInTheMiddleKeepsItsAccentsOnTheirLetters);
   AddTest(tests, "TextRenderer/APathTooLongIsShortenedInTheMiddle", TestAPathTooLongIsShortenedInTheMiddle);
   AddTest(tests,
           "TextRenderer SDL_ttf texture cache LRU protects a repeatedly drawn string",
@@ -4454,6 +4565,8 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
   AddTest(tests,
           "TextRenderer SDL_ttf SetFontPointSize resizes glyph metrics",
           TestSdlTtfSetFontPointSizeResizesGlyphMetrics);
+  AddTest(tests, "TextRenderer SDL_ttf a family inside a font collection opens its own face",
+          TestSdlTtfAFamilyInsideAFontCollectionOpensItsOwnFace);
   AddTest(tests,
           "TextRenderer SDL_ttf SetFontFamily resilient to unresolved family",
           TestSdlTtfSetFontFamilyResilientToUnresolved);

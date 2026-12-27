@@ -409,7 +409,6 @@ struct FileIndexWatcher::Impl {
   int inotify_fd = -1;
   int control_pipe[2] = {-1, -1};
   std::map<int, std::filesystem::path> wd_to_path;
-  std::set<int> rebound_watches;
   std::map<int, std::filesystem::path> unborn_repositories;
   std::set<std::filesystem::path> unborn_repositories_deleted;
   std::thread worker;
@@ -535,11 +534,7 @@ struct FileIndexWatcher::Impl {
       }
       return true;
     }
-    const auto [slot, inserted] = wd_to_path.try_emplace(wd, dir);
-    if (!inserted && slot->second != dir) {
-      slot->second = dir;
-      rebound_watches.insert(wd);
-    }
+    wd_to_path.insert_or_assign(wd, dir);
     out_added = true;
     return true;
   }
@@ -785,7 +780,6 @@ struct FileIndexWatcher::Impl {
     }
     if ((ev.mask & IN_IGNORED) != 0) {
       wd_to_path.erase(it);
-      rebound_watches.erase(ev.wd);
       return;
     }
     const std::filesystem::path& dir = it->second;
@@ -863,9 +857,10 @@ struct FileIndexWatcher::Impl {
     }
   }
 
-  void HandleWatchedDirectoryGone(const struct inotify_event& ev, const std::filesystem::path& dir,
-                                  DrainCycle& cycle) {
-    if ((ev.mask & IN_MOVE_SELF) != 0 && rebound_watches.erase(ev.wd) != 0) {
+  void HandleWatchedDirectoryGone(const struct inotify_event& ev, const std::filesystem::path dir, DrainCycle& cycle) {
+    const bool moved = (ev.mask & IN_MOVE_SELF) != 0 && inotify_fd >= 0;
+    const int standing = moved ? inotify_add_watch(inotify_fd, dir.c_str(), kInotifyMask) : -1;
+    if (standing == ev.wd && moved) {
       return;
     }
     cycle.structure_changed = true;
@@ -879,7 +874,6 @@ struct FileIndexWatcher::Impl {
           if (inotify_fd >= 0) {
             inotify_rm_watch(inotify_fd, watch->first);
           }
-          rebound_watches.erase(watch->first);
           watch = wd_to_path.erase(watch);
         } else {
           ++watch;
@@ -890,7 +884,12 @@ struct FileIndexWatcher::Impl {
       inotify_rm_watch(inotify_fd, ev.wd);
     }
     wd_to_path.erase(ev.wd);
-    rebound_watches.erase(ev.wd);
+    if (standing >= 0 && dir != root) {
+      project::ProjectTraversalFilter filter = filter_spec.Make(root);
+      WalkSubtree(dir, &filter, &cycle.changes);
+    } else if (standing >= 0) {
+      inotify_rm_watch(inotify_fd, standing);
+    }
   }
 
   void AppendRecursiveDeletion(const std::filesystem::path& abs_path, DrainCycle& cycle) {
@@ -955,7 +954,6 @@ struct FileIndexWatcher::Impl {
     for (auto watch = wd_to_path.begin(); watch != wd_to_path.end();) {
       if (watch->second != root && ShouldSkipWatchedDirectory(watch->second, &filter)) {
         inotify_rm_watch(inotify_fd, watch->first);
-        rebound_watches.erase(watch->first);
         watch = wd_to_path.erase(watch);
       } else {
         ++watch;

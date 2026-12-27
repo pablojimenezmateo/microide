@@ -7,10 +7,15 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
+#include "compare/CompareModel.h"
 #include "compare/MergeModel.h"
 #include "platform/Subprocess.h"
 #include "project/GitStatusService.h"
+#include "util/PerformanceCounters.h"
+#include "workspace/CompareInput.h"
+#include "workspace/coordinators/WorkspaceDiffTabCoordinator.h"
 #include "workspace/git/CompareTabReview.h"
 #include "workspace/git/ReviewSessionCoordinator.h"
 #include "workspace/git/WorkspaceGitSidebarPresentation.h"
@@ -391,6 +396,76 @@ void RunCompareTypeInWrappedDiff(ScenarioContext& context) {
   });
 }
 
+std::string LinesOfABigFile(std::size_t bytes) {
+  std::string text;
+  text.reserve(bytes + 64);
+  while (text.size() < bytes) {
+    text += "line " + std::to_string(text.size()) + " of a file compared with a copy of itself\n";
+  }
+  return text;
+}
+
+void RequireBuiltComparison(ScenarioContext& context, std::string_view after) {
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+  while (TA::ActiveCompare(context.Shell()).pending_build.armed() ||
+         TA::ActiveCompare(context.Shell()).model.rows.empty()) {
+    if (std::chrono::steady_clock::now() > deadline) {
+      throw std::runtime_error("compare_type_in_big_comparison: no built comparison after " + std::string(after));
+    }
+    (void)context.Wait(std::chrono::milliseconds(1));
+  }
+}
+
+void RunCompareTypeInBigComparison(ScenarioContext& context) {
+  constexpr std::size_t kFileBytes = 4 * workspace::DiffTabCoordinator::kAsyncCompareRebuildBytes;
+  if (!context.Open("tests/perf/fixtures/small_project")) {
+    throw std::runtime_error("compare_type_in_big_comparison: the small project did not open");
+  }
+  const std::string text = LinesOfABigFile(kFileBytes);
+  static int runs = 0;
+  const std::filesystem::path copy = std::filesystem::temp_directory_path() / "microide_perf_big_comparison" /
+                                     ("copy_" + std::to_string(++runs) + ".txt");
+  std::filesystem::create_directories(copy.parent_path());
+  std::ofstream(copy, std::ios::binary) << text;
+  if (!TA::OpenPlainComparison(
+          context.Shell(),
+          workspace::CompareInput{.content = compare::MakeCompareText(text), .label = "left", .path = {}, .editable = false},
+          workspace::CompareInput{.content = compare::MakeCompareText(text), .label = "right", .path = copy, .editable = true})) {
+    throw std::runtime_error("compare_type_in_big_comparison: compare open failed");
+  }
+  context.PumpFrames(2);
+  RequireBuiltComparison(context, "opening");
+  if (!TA::ActiveCompare(context.Shell()).right_editable) {
+    throw std::runtime_error("compare_type_in_big_comparison: the right side cannot be typed in");
+  }
+  TA::ActiveCompare(context.Shell()).right_view_active = true;
+
+  constexpr auto kSerialized = util::PerfCounterId::EditorDocumentSerializedBytes;
+  constexpr int kKeystrokes = 4;
+  std::uint64_t on_this_thread = 0;
+  const std::uint64_t before = util::ReadPerformanceCounter(kSerialized);
+  for (int i = 0; i < kKeystrokes; ++i) {
+    context.Measure("compare.type_in_big_comparison", [&] {
+      const std::uint64_t before_key = util::ReadPerformanceCounterOfThisThread(kSerialized);
+      context.Type("x");
+      context.PumpFrames(1);
+      on_this_thread += util::ReadPerformanceCounterOfThisThread(kSerialized) - before_key;
+    });
+    RequireBuiltComparison(context, "a keystroke");
+  }
+  if (on_this_thread != 0) {
+    throw std::runtime_error("compare_type_in_big_comparison: " + std::to_string(kKeystrokes) +
+                             " keystrokes serialized " + std::to_string(on_this_thread) +
+                             " bytes of the document on the shell thread");
+  }
+  const std::uint64_t everywhere = util::ReadPerformanceCounter(kSerialized) - before;
+  if (everywhere < kKeystrokes * kFileBytes) {
+    throw std::runtime_error("compare_type_in_big_comparison: the comparison was not rebuilt for every keystroke: " +
+                             std::to_string(everywhere) + " bytes serialized in all");
+  }
+  std::filesystem::remove_all(copy.parent_path());
+}
+
 void RunCommitOpenWithLargeStagedSet(ScenarioContext& context) {
   PrimeGitWorkstationFixture(context, kLargeStagedFixture, "commit_open_with_large_staged_set");
   context.PumpFrames(2);
@@ -573,6 +648,12 @@ const ScenarioRegistration g_perf_git_workstation_compare_type_in_wrapped_diff({
     .run_by_default = true,
     .measurement_revision = 3,
     .run = RunCompareTypeInWrappedDiff,
+});
+const ScenarioRegistration g_perf_git_workstation_compare_type_in_big_comparison({
+    .name = "compare_type_in_big_comparison",
+    .smoke = true,
+    .baseline_gated = false,
+    .run = RunCompareTypeInBigComparison,
 });
 REGISTER_GIT_WORKSTATION_SCENARIO(commit_open_with_large_staged_set, RunCommitOpenWithLargeStagedSet);
 const ScenarioRegistration g_perf_git_workstation_external_change_refresh_open_diff({

@@ -1,4 +1,5 @@
 #include "platform/AsyncSubprocess.h"
+#include "platform/Subprocess.h"
 
 #include <atomic>
 #include <cerrno>
@@ -115,12 +116,7 @@ bool AsyncSubprocess::Start(const std::vector<std::string>& argv, const std::str
   util::SetNonBlocking(stdin_pipe[1]);
   util::SetNonBlocking(stdout_pipe[0]);
 
-  std::vector<char*> raw_argv;
-  raw_argv.reserve(argv.size() + 1);
-  for (const std::string& arg : argv) {
-    raw_argv.push_back(const_cast<char*>(arg.c_str()));
-  }
-  raw_argv.push_back(nullptr);
+  const std::vector<char*> raw_argv = RawArguments(argv);
 
   const pid_t pid = StartChildSharingMemory([&] {
     dup2(stdin_pipe[0], STDIN_FILENO);

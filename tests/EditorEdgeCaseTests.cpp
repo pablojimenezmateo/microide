@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <optional>
 #include <random>
+#include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "editor/FoldingModel.h"
@@ -688,6 +690,143 @@ void TestTabAtRandomCaretsOnListLinesIsTabCaretByCaretFromTheBottomUp() {
       return;
     }
   }
+}
+
+std::vector<SelectionRange> TabSitesOf(const TextViewport& viewport) {
+  const TextPosition caret{viewport.cursor_line(), viewport.cursor_column()};
+  std::vector<SelectionRange> sites{viewport.selection_range().value_or(SelectionRange{caret, caret})};
+  for (const auto& secondary : viewport.secondary_caret_range_view()) {
+    sites.push_back(SelectionRange{secondary.selection_anchor.value_or(secondary.position), secondary.position});
+  }
+  const auto key = [](const SelectionRange& site) {
+    return std::tuple{site.start.line, site.start.column, site.end.line, site.end.column};
+  };
+  std::sort(sites.begin(), sites.end(),
+            [&](const SelectionRange& a, const SelectionRange& b) { return key(a) < key(b); });
+  return sites;
+}
+
+TabbedCarets TabSiteBySiteFromTheBottomUp(std::string_view content, std::vector<SelectionRange> pending,
+                                          bool soft_tabs, std::size_t indent_width) {
+  TextViewport viewport = ListViewport(content, soft_tabs, indent_width);
+  const std::size_t step = soft_tabs ? indent_width : 1;
+  std::vector<TextPosition> done;
+  while (!pending.empty()) {
+    const SelectionRange site = pending.back();
+    pending.pop_back();
+    const std::string before = viewport.lines()[site.end.line];
+    viewport.SetSecondaryCarets({});
+    viewport.MoveCursorTo(site.start.line, site.start.column);
+    if (!(site.start == site.end)) {
+      viewport.MoveCursorTo(site.end.line, site.end.column, true);
+    }
+    viewport.InsertTab();
+    const TextPosition landed{viewport.cursor_line(), viewport.cursor_column()};
+    const std::string after = viewport.lines()[landed.line];
+    if (site.start == site.end && after.compare(0, site.end.column, before, 0, site.end.column) != 0) {
+      const std::string_view prefix = std::string_view(before).substr(0, site.end.column);
+      const std::string_view nested_prefix = std::string_view(after).substr(0, landed.column);
+      for (SelectionRange& earlier : pending) {
+        for (TextPosition* position : {&earlier.start, &earlier.end}) {
+          if (position->line == site.end.line) {
+            position->column = ColumnFollowingItsText(position->column, prefix, nested_prefix, step);
+          }
+        }
+      }
+      pending.erase(std::unique(pending.begin(), pending.end()), pending.end());
+    }
+    for (TextPosition& later : done) {
+      later.column = later.line == site.end.line ? later.column - site.end.column + landed.column : later.column;
+      later.line -= site.end.line - site.start.line;
+    }
+    done.push_back(landed);
+  }
+  return TabbedCarets{JoinLines(viewport), SortedDistinct(std::move(done))};
+}
+
+TextViewport ListViewportWithSites(std::string_view content, const std::vector<SelectionRange>& sites, bool soft_tabs,
+                                   std::size_t indent_width) {
+  TextViewport viewport = ListViewport(content, soft_tabs, indent_width);
+  viewport.MoveCursorTo(sites.front().start.line, sites.front().start.column);
+  if (!(sites.front().start == sites.front().end)) {
+    viewport.MoveCursorTo(sites.front().end.line, sites.front().end.column, true);
+  }
+  viewport.SetSecondaryCaretsWithRanges(std::span(sites).subspan(1));
+  return viewport;
+}
+
+TabbedCarets TabAtOnce(TextViewport& viewport) {
+  viewport.InsertTab();
+  std::vector<TextPosition> after = viewport.secondary_carets();
+  after.push_back(TextPosition{viewport.cursor_line(), viewport.cursor_column()});
+  return TabbedCarets{JoinLines(viewport), SortedDistinct(std::move(after))};
+}
+
+void TestACaretThatNestsAnItemAndASelectionInItsMarkerTabLikeOneAfterTheOther() {
+  const std::vector<SelectionRange> sites{{{0, 0}, {0, 1}}, {{0, 2}, {0, 2}}};
+  TextViewport viewport = ListViewportWithSites("- one", sites, true, 2);
+  const TabbedCarets in_turn = TabSiteBySiteFromTheBottomUp("- one", sites, true, 2);
+  Expect(in_turn.text == "   one", "fixture: the item nests, then its indent and marker give way to a tab: " +
+                                       Describe(in_turn));
+  const TabbedCarets at_once = TabAtOnce(viewport);
+  Expect(at_once.text == in_turn.text && at_once.carets == in_turn.carets,
+         "Tab at both is Tab at each from the bottom up: " + Describe(at_once) + " against " + Describe(in_turn));
+}
+
+void TestTabAtRandomCaretsAndSelectionsOnListLinesIsTabSiteBySiteFromTheBottomUp() {
+  const std::vector<std::string_view> lines{"- one",      "  * deep",  "3. three", "12. twelve", "- [ ] task",
+                                            "plain text", "\t- tabbed", "1. a",     "123. big",   "",
+                                            "  7) seven", "+ plus",     "-  wide"};
+  std::mt19937 rng(20261229u);
+  const auto below = [&rng](std::size_t bound) { return static_cast<std::size_t>(rng() % bound); };
+  int shared_lines = 0;
+  for (int round = 0; round < 6000; ++round) {
+    std::vector<std::string_view> document(1 + below(4));
+    std::string content;
+    for (std::size_t i = 0; i < document.size(); ++i) {
+      document[i] = lines[below(lines.size())];
+      content += (i == 0 ? "" : "\n");
+      content += document[i];
+    }
+    std::vector<TextPosition> points(2 + below(6));
+    for (TextPosition& point : points) {
+      point.line = below(document.size());
+      point.column = below(std::min<std::size_t>(document[point.line].size(), 8) + 1);
+    }
+    points = SortedDistinct(std::move(points));
+    std::vector<SelectionRange> asked;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+      const bool selects = i + 1 < points.size() && below(2) == 0;
+      asked.push_back(SelectionRange{points[i], selects ? points[i + 1] : points[i]});
+      i += selects && below(3) != 0 ? 1 : 0;
+    }
+    if (asked.size() < 2) {
+      continue;
+    }
+    const bool soft_tabs = below(4) != 0;
+    const std::size_t indent_width = below(2) == 0 ? 2 : 4;
+    TextViewport viewport = ListViewportWithSites(content, asked, soft_tabs, indent_width);
+    const std::vector<SelectionRange> sites = TabSitesOf(viewport);
+    for (std::size_t i = 1; i < sites.size(); ++i) {
+      const bool mixed = (sites[i].start == sites[i].end) != (sites[i - 1].start == sites[i - 1].end);
+      shared_lines += mixed && sites[i].start.line == sites[i - 1].end.line ? 1 : 0;
+    }
+    const TabbedCarets in_turn = TabSiteBySiteFromTheBottomUp(content, sites, soft_tabs, indent_width);
+    const TabbedCarets at_once = TabAtOnce(viewport);
+    if (at_once.text != in_turn.text || at_once.carets != in_turn.carets) {
+      std::string described;
+      for (const SelectionRange& site : sites) {
+        described += Describe(TabbedCarets{"", {site.start, site.end}}) + ";";
+      }
+      Expect(false, "round " + std::to_string(round) + (soft_tabs ? " soft " : " hard ") +
+                        std::to_string(indent_width) + " '" + content + "' sites " + described + " at once " +
+                        Describe(at_once) + ", in turn " + Describe(in_turn));
+      return;
+    }
+    viewport.Undo();
+    Expect(JoinLines(viewport) == content, "one undo brings the text back, round " + std::to_string(round));
+  }
+  Expect(shared_lines > 1000, "fixture: carets and selections share lines: " + std::to_string(shared_lines));
 }
 
 void TestListsContinueOnlyWhereTheLanguageAsksAndSmartIndentIsOn() {
@@ -1885,6 +2024,10 @@ void RegisterEditorEdgeCaseTests(std::vector<TestCase>& tests) {
           TestACaretInsideAListMarkerAndOneAfterItTabLikeOneAfterTheOther);
   AddTest(tests, "EditorEdgeCase/TabAtRandomCaretsOnListLinesIsTabCaretByCaretFromTheBottomUp",
           TestTabAtRandomCaretsOnListLinesIsTabCaretByCaretFromTheBottomUp);
+  AddTest(tests, "EditorEdgeCase/ACaretThatNestsAnItemAndASelectionInItsMarkerTabLikeOneAfterTheOther",
+          TestACaretThatNestsAnItemAndASelectionInItsMarkerTabLikeOneAfterTheOther);
+  AddTest(tests, "EditorEdgeCase/TabAtRandomCaretsAndSelectionsOnListLinesIsTabSiteBySiteFromTheBottomUp",
+          TestTabAtRandomCaretsAndSelectionsOnListLinesIsTabSiteBySiteFromTheBottomUp);
   AddTest(tests, "EditorEdgeCase/ListsContinueOnlyWhereTheLanguageAsksAndSmartIndentIsOn",
           TestListsContinueOnlyWhereTheLanguageAsksAndSmartIndentIsOn);
   AddTest(tests, "EditorEdgeCase/MultiCaretBackspaceMergesAnErasedPairWithTheCaretAfterIt",

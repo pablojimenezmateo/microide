@@ -1282,6 +1282,13 @@
     const auto layout = shell.CurrentWorkspaceLayout();
     return layout.has_value() ? shell.DebugPaneSections(*layout) : DebugPaneSectionsLayout{};
   }
+  static const CardPaint& TextInputMarks(const WorkspaceShell& shell) { return shell.frame_state_.text_input_marks; }
+  static const PreparedFrameState::GitPanelPaint& GitPanel(const WorkspaceShell& shell) {
+    return shell.frame_state_.git_panel;
+  }
+  static std::size_t DiffPaneDiagnosticCount(const WorkspaceShell& shell, std::size_t group) {
+    return shell.frame_state_.diff_surface_paint[group].diagnostics.size();
+  }
   static SDL_FRect EditedDebugValueField(const WorkspaceShell& shell) {
     const DebugPaneMode section = shell.context_.current_project_state.debug_pane.mode;
     return shell.frame_state_.debug_pane.edits[DebugPaneSectionIndex(section)].field;

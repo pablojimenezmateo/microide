@@ -137,13 +137,6 @@ bool CopyIsOnDisk(const std::filesystem::path& copy) {
   return opened.IsValid() && (one_file ? ::fsync(opened.Get()) : ::syncfs(opened.Get())) == 0;
 }
 
-void SyncFolder(const std::filesystem::path& folder) {
-  const util::UniqueFd opened(::open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-  if (opened.IsValid()) {
-    (void)::fsync(opened.Get());
-  }
-}
-
 }
 
 bool MovePathNoOverwrite(const std::filesystem::path& source,
@@ -157,7 +150,7 @@ bool MovePathNoOverwrite(const std::filesystem::path& source,
     RemovePath(staged);
     return false;
   }
-  SyncFolder(destination.parent_path());
+  (void)util::FsyncDirectory(destination.parent_path());
   return ReleaseCopiedOriginal(source, destination);
 }
 

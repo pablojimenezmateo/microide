@@ -45,6 +45,13 @@ constexpr float kDiffTokenTint = 0.42f;
 constexpr float kDiffEdgeStripeWidth = 3.0f;
 constexpr float kDiffGutterNumberInset = kDiffEdgeStripeWidth + 3.0f;
 
+void DrawFittedText(const render::TextRenderer& font, SDL_Renderer* renderer, SDL_FPoint at, float width,
+                    SDL_Color color, std::string_view text) {
+  if (const std::string_view fitted = font.TruncateToWidthEphemeralView(text, width); !fitted.empty()) {
+    font.DrawString(renderer, at.x, at.y, color, fitted);
+  }
+}
+
 struct DiffSideStyle {
   SDL_Color background{};
   bool stripe = false;
@@ -283,9 +290,11 @@ void EnsureCompareOverviewMarkers(const render::Theme& theme,
                                   std::uint64_t theme_token,
                                   CompareTabState& compare_tab) {
   const std::size_t marker_rows = CompareTabVisualRowCount(compare_tab);
+  const std::pair columns{compare_tab.wrap_layout.built_left_columns(), compare_tab.wrap_layout.built_right_columns()};
   if (compare_tab.scrollbar_marker_cache_valid &&
       compare_tab.scrollbar_marker_cache_revision == compare_tab.presentation_revision &&
       compare_tab.scrollbar_marker_cache_rows == marker_rows &&
+      compare_tab.scrollbar_marker_cache_columns == columns &&
       compare_tab.scrollbar_marker_cache_theme_token == theme_token &&
       RectsEqual(compare_tab.scrollbar_marker_cache_track, inner_lane)) {
     return;
@@ -301,8 +310,8 @@ void EnsureCompareOverviewMarkers(const render::Theme& theme,
     inputs.push_back(overview::MarkerInput{
         .start_row = static_cast<int>(ComparePresentationRowToVisualRow(
             compare_tab, static_cast<std::size_t>(std::max(0, run.start_row)))),
-        .end_row = static_cast<int>(ComparePresentationRowToVisualRow(
-            compare_tab, static_cast<std::size_t>(std::max(0, run.end_row)))),
+        .end_row = static_cast<int>(
+            compare_tab.wrap_layout.FirstRowPastUnits(static_cast<std::size_t>(std::max(0, run.end_row)))),
         .color = run.layout_only ? theme.text_disabled
                  : run.moved     ? theme.diff_moved
                                  : CompareMarkerColor(theme, run.kind),
@@ -313,6 +322,7 @@ void EnsureCompareOverviewMarkers(const render::Theme& theme,
   compare_tab.scrollbar_marker_cache_track = inner_lane;
   compare_tab.scrollbar_marker_cache_revision = compare_tab.presentation_revision;
   compare_tab.scrollbar_marker_cache_rows = marker_rows;
+  compare_tab.scrollbar_marker_cache_columns = columns;
   compare_tab.scrollbar_marker_cache_theme_token = theme_token;
   compare_tab.scrollbar_marker_cache_valid = true;
 }
@@ -461,10 +471,10 @@ void WorkspaceShell::RenderCompareSurface(SDL_Renderer* renderer,
                      ComputeCompareHeader(rect, *compare_tab), paint);
   editor_text_renderer_.DrawString(renderer, surface.left_x + surface.gutter_width, surface.header_y,
                             theme_.text_secondary,
-                            TruncateLabelView(compare_tab->left_label, surface.left_width - kDiffPaneInset));
+                            TruncateLabelView(editor_text_renderer_, compare_tab->left_label, surface.left_width - kDiffPaneInset));
   editor_text_renderer_.DrawString(renderer, surface.right_x + surface.gutter_width, surface.header_y,
                             theme_.text_secondary,
-                            TruncateLabelView(compare_tab->right_label, surface.right_width - kDiffPaneInset));
+                            TruncateLabelView(editor_text_renderer_, compare_tab->right_label, surface.right_width - kDiffPaneInset));
 
   {
   util::PerformanceTrace::Scope side_rows_scope("WorkspaceShell::RenderCompareSurface::SideRows");
@@ -546,13 +556,6 @@ void WorkspaceShell::RenderCompareSurface(SDL_Renderer* renderer,
                      theme_.accent);
     }
 
-    const auto draw_text = [&](float x, float width, SDL_Color color, std::string_view text) {
-      const std::string_view display_text = TruncateLabelView(text, width);
-      if (display_text.empty()) {
-        return;
-      }
-      editor_text_renderer_.DrawString(renderer, x, y, color, display_text);
-    };
     const SDL_Color neutral_text_color = selected ? theme_.text_primary : theme_.text_secondary;
     SDL_Color left_color = neutral_text_color;
     SDL_Color right_color = neutral_text_color;
@@ -627,7 +630,8 @@ void WorkspaceShell::RenderCompareSurface(SDL_Renderer* renderer,
                                                  .line_number_hidden = hunk_controls.toggle.has_value() ||
                                                                        hunk_controls.comment.has_value()});
     if (wrap_row.first) {
-      draw_text(divider_x, surface.divider_width, marker_color, std::string_view(&marker, 1));
+      DrawFittedText(editor_text_renderer_, renderer, SDL_FPoint{divider_x, y}, surface.divider_width,
+                     marker_color, std::string_view(&marker, 1));
     }
     if (hunk_controls_hunk >= 0) {
       PaintCompareHunkControls(control_painter, hunk_controls, presentation_index, hunk_controls_hunk);
@@ -657,18 +661,6 @@ void WorkspaceShell::PaintCompareLeftSide(const CompareRowsPass& rows, const Com
   const std::size_t model_index = side.model_index;
   const DiffWrapRow& wrap_row = side.wrap_row;
   const compare::CompareRow& compare_row = *side.compare_row;
-  const auto append_guides = [&](std::vector<editor::DecoratedTextFill>& fills,
-                                 const std::vector<editor::IndentGuideRun>& runs, std::size_t visible_row,
-                                 std::size_t row_start, std::size_t row_end, float text_x, float row_y) {
-    rows.AppendGuides(fills, runs, visible_row, row_start, row_end, text_x, row_y, theme_.border);
-  };
-  const auto draw_text = [&](float x, float width, SDL_Color color, std::string_view text) {
-    const std::string_view display_text = TruncateLabelView(text, width);
-    if (display_text.empty()) {
-      return;
-    }
-    editor_text_renderer_.DrawString(renderer, x, y, color, display_text);
-  };
   if (compare_row.left_line > 0 && wrap_row.left_present) {
     std::array<char, 20> line_number_buf;
     const std::vector<editor::SyntaxTokenKind>* cached_tokens = &CompareRowLeftTokens(*compare_tab, compare_row);
@@ -709,8 +701,8 @@ void WorkspaceShell::PaintCompareLeftSide(const CompareRowsPass& rows, const Com
                                       left_input.text_x, char_width_px, y, surface.line_height, theme_.text_disabled,
                                       editor::WhitespaceRowResume{&left_whitespace_cursor, model_index});
     }
-    append_guides(compare_whitespace_scratch_, compare_guide_left_runs_, static_cast<std::size_t>(row), left_row_start,
-                  left_row_end, left_input.text_x, y);
+    rows.AppendGuides(compare_whitespace_scratch_, compare_guide_left_runs_, static_cast<std::size_t>(row),
+                      left_row_start, left_row_end, left_input.text_x, y, theme_.border);
     left_input.prepositioned_fills = std::span<const editor::DecoratedTextFill>(compare_whitespace_scratch_);
     left_input.text_renderer = &editor_text_renderer_;
     left_input.theme = &theme_;
@@ -718,9 +710,10 @@ void WorkspaceShell::PaintCompareLeftSide(const CompareRowsPass& rows, const Com
     editor::BuildDecoratedRow(left_row, left_input);
     kDecoratedRowRenderer.RenderRow(renderer, editor_text_renderer_, left_row);
     if (wrap_row.first) {
-      draw_text(surface.left_x + kDiffGutterNumberInset, surface.gutter_width - 4.0f - kDiffGutterNumberInset,
-                selected ? theme_.current_line_number : theme_.line_number,
-                FormatLineNumber(static_cast<std::size_t>(compare_row.left_line), line_number_buf));
+      DrawFittedText(editor_text_renderer_, renderer, SDL_FPoint{surface.left_x + kDiffGutterNumberInset, y},
+                     surface.gutter_width - 4.0f - kDiffGutterNumberInset,
+                     selected ? theme_.current_line_number : theme_.line_number,
+                     FormatLineNumber(static_cast<std::size_t>(compare_row.left_line), line_number_buf));
     }
   } else if (wrapped && compare_row.left_line > 0) {
     DrawFilledRect(renderer,
@@ -761,18 +754,6 @@ void WorkspaceShell::PaintCompareRightSide(const CompareRowsPass& rows, const Co
   const DiffWrapRow& wrap_row = side.wrap_row;
   const compare::CompareRow& compare_row = *side.compare_row;
   const auto right_secondaries_on_line = [&rows](std::size_t line) { return rows.RightSecondariesOnLine(line); };
-  const auto append_guides = [&](std::vector<editor::DecoratedTextFill>& fills,
-                                 const std::vector<editor::IndentGuideRun>& runs, std::size_t visible_row,
-                                 std::size_t row_start, std::size_t row_end, float text_x, float row_y) {
-    rows.AppendGuides(fills, runs, visible_row, row_start, row_end, text_x, row_y, theme_.border);
-  };
-  const auto draw_text = [&](float x, float width, SDL_Color color, std::string_view text) {
-    const std::string_view display_text = TruncateLabelView(text, width);
-    if (display_text.empty()) {
-      return;
-    }
-    editor_text_renderer_.DrawString(renderer, x, y, color, display_text);
-  };
   if (compare_row.right_line > 0 && wrap_row.right_present) {
     std::array<char, 20> line_number_buf;
     const std::size_t right_line_index = static_cast<std::size_t>(compare_row.right_line - 1);
@@ -875,8 +856,8 @@ void WorkspaceShell::PaintCompareRightSide(const CompareRowsPass& rows, const Co
                                       right_input.text_x, char_width_px, y, surface.line_height, theme_.text_disabled,
                                       editor::WhitespaceRowResume{&right_whitespace_cursor, model_index});
     }
-    append_guides(compare_whitespace_scratch_, compare_guide_right_runs_, static_cast<std::size_t>(row),
-                  right_row_start, right_row_end, right_input.text_x, y);
+    rows.AppendGuides(compare_whitespace_scratch_, compare_guide_right_runs_, static_cast<std::size_t>(row),
+                      right_row_start, right_row_end, right_input.text_x, y, theme_.border);
     right_input.prepositioned_fills = std::span<const editor::DecoratedTextFill>(compare_whitespace_scratch_);
     if (right_plugin_decorations != nullptr) {
       right_input.text_styles =
@@ -911,9 +892,10 @@ void WorkspaceShell::PaintCompareRightSide(const CompareRowsPass& rows, const Co
       }
     }
     if (wrap_row.first && !side.line_number_hidden) {
-      draw_text(surface.right_x + kDiffGutterNumberInset, surface.gutter_width - 4.0f - kDiffGutterNumberInset,
-                selected ? theme_.current_line_number : theme_.line_number,
-                FormatLineNumber(static_cast<std::size_t>(compare_row.right_line), line_number_buf));
+      DrawFittedText(editor_text_renderer_, renderer, SDL_FPoint{surface.right_x + kDiffGutterNumberInset, y},
+                     surface.gutter_width - 4.0f - kDiffGutterNumberInset,
+                     selected ? theme_.current_line_number : theme_.line_number,
+                     FormatLineNumber(static_cast<std::size_t>(compare_row.right_line), line_number_buf));
     }
     const auto draw_caret = [&](std::size_t column) {
       const editor::TextLayout::LineVisualColumnMap* caret_map = ensure_right_visual_map();

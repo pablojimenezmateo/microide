@@ -17,6 +17,7 @@
 #include <system_error>
 
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -47,7 +48,7 @@ TrashOperationResult Success(const std::filesystem::path& path) {
   };
 }
 
-[[maybe_unused]] std::string PercentEncodeTrashPath(const std::string& path) {
+std::string PercentEncodeTrashPath(const std::string& path) {
   static constexpr char kHex[] = "0123456789ABCDEF";
   std::string out;
   out.reserve(path.size());
@@ -111,17 +112,21 @@ std::optional<TrashedPath> RecordOf(const std::filesystem::path& place) {
   return TrashedPath{.trashed = place, .deleted_from = util::PercentDecode(*from), .deleted_at = *deleted_at};
 }
 
+bool MakePrivateDirectory(const std::filesystem::path& directory) {
+  std::error_code error;
+  return ::mkdir(directory.c_str(), 0700) == 0 || std::filesystem::is_directory(directory, error);
+}
+
 TrashOperationResult ReservePlace(const std::filesystem::path& trash_root, const std::filesystem::path& deleted_from) {
   const std::filesystem::path trash_files = trash_root / "files";
   const std::filesystem::path trash_info = trash_root / "info";
 
   std::error_code error;
-  std::filesystem::create_directories(trash_files, error);
-  if (error) {
+  std::filesystem::create_directories(trash_root.parent_path(), error);
+  if (error || !MakePrivateDirectory(trash_root) || !MakePrivateDirectory(trash_files)) {
     return Failure("Failed to prepare the trash directory");
   }
-  std::filesystem::create_directories(trash_info, error);
-  if (error) {
+  if (!MakePrivateDirectory(trash_info)) {
     return Failure("Failed to prepare trash metadata");
   }
 

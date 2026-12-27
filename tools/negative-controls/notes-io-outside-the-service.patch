@@ -6,7 +6,7 @@ index db37d672a..1913e1fe1 100644
      return *glue_->notes_service;
    }
    NotesService::Io notes_io = NotesService::LocalIo();
-+  (void)project::notes::TrashNote(project::notes::NotesRoot());
++  (void)project::notes::TrashNote(platform::SystemTrashFolder(), project::notes::NotesRoot());
    glue_->notes_service = std::make_unique<NotesService>(
        file_io_.writes, file_io_.reads, NotesService::Services{.prompt_surfaces = MakePromptSurfaceService()},
        NotesService::Operations{

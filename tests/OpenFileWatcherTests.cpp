@@ -12,6 +12,9 @@
 #include <thread>
 #include <vector>
 
+#include <sys/resource.h>
+#include <unistd.h>
+
 namespace microide::tests {
 namespace {
 
@@ -60,6 +63,27 @@ void TestOpenFileWatcherReportsAnAtomicReplaceInsideGitMetadata() {
   std::filesystem::rename(head.parent_path() / "HEAD.lock", head);
   Expect(reports.WaitFor(head), "a rename over the open file is reported");
   Expect(!reports.Holds(other), "a file nobody has open is not");
+}
+
+void TestOpenFileWatcherThatCouldNotStartIsAskedAgain() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path file = temp_dir.path() / "outside.txt";
+  WriteFile(file, "one\n");
+  Reports reports;
+  OpenFileWatcher watcher(reports.Callback());
+  const int next = ::dup(0);
+  ::close(next);
+  rlimit before{};
+  Expect(::getrlimit(RLIMIT_NOFILE, &before) == 0, "the limit is read");
+  const rlimit none{.rlim_cur = static_cast<rlim_t>(next), .rlim_max = before.rlim_max};
+  Expect(::setrlimit(RLIMIT_NOFILE, &none) == 0, "no descriptor is left");
+  watcher.SetFiles(7, {file});
+  Expect(::setrlimit(RLIMIT_NOFILE, &before) == 0, "the limit is put back");
+  Expect(watcher.files_signature() != 7, "files that are not watched are not taken for watched");
+  watcher.SetFiles(7, {file});
+  Expect(watcher.files_signature() == 7, "asked again, they are");
+  WriteFile(file, "two\n");
+  Await([&] { return reports.Holds(file); }, "a change to the file asked for again is reported");
 }
 
 void TestOpenFileWatcherReportsASymlinkedFileUnderItsOpenPath() {
@@ -178,6 +202,8 @@ void TestOpenFileWatcherReportsAWriterThatNeverPausesInFewBatches() {
 void RegisterOpenFileWatcherTests(std::vector<TestCase>& tests) {
   AddTest(tests, "OpenFileWatcher/ReportsAnAtomicReplaceInsideGitMetadata",
           TestOpenFileWatcherReportsAnAtomicReplaceInsideGitMetadata);
+  AddTest(tests, "OpenFileWatcher/OpenFileWatcherThatCouldNotStartIsAskedAgain",
+          TestOpenFileWatcherThatCouldNotStartIsAskedAgain);
   AddTest(tests, "OpenFileWatcher/ReportsASymlinkedFileUnderItsOpenPath",
           TestOpenFileWatcherReportsASymlinkedFileUnderItsOpenPath);
   AddTest(tests, "OpenFileWatcher/ReArmsAfterItsDirectoryGoes",
