@@ -75,7 +75,6 @@ void TestPromptSurfacePaintsEveryAction() {
       {Action::DiscardGitChanges, Kind::Confirm},
       {Action::DiscardGitEntry, Kind::Confirm},
       {Action::DiscardPatchPreview, Kind::Confirm},
-      {Action::SetGitOutgoingBaseRef, Kind::TextInput},
       {Action::ConfirmCommitAmend, Kind::Confirm},
       {Action::ConfirmCommitNoVerify, Kind::Confirm},
       {Action::ConfirmCommitWarnings, Kind::Confirm},

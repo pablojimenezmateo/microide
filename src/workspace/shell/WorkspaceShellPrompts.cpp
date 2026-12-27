@@ -200,8 +200,6 @@ std::string_view WorkspaceShell::PromptSurfaceTitle() const {
       return "Discard Git Changes";
     case PromptSurfaceState::Action::DiscardPatchPreview:
       return "Discard Patch";
-    case PromptSurfaceState::Action::SetGitOutgoingBaseRef:
-      return "Outgoing Base Ref";
     case PromptSurfaceState::Action::ConfirmCommitAmend:
       return "Amend Commit";
     case PromptSurfaceState::Action::ConfirmCommitNoVerify:
@@ -276,8 +274,6 @@ std::string WorkspaceShell::PromptSurfaceMessage() const {
       return context_.prompts.surface.detail.empty()
                  ? "Discard the selected changes from the working tree?"
                  : context_.prompts.surface.detail;
-    case PromptSurfaceState::Action::SetGitOutgoingBaseRef:
-      return "Compare outgoing files against this ref.";
     case PromptSurfaceState::Action::ConfirmCommitAmend:
     case PromptSurfaceState::Action::ConfirmCommitNoVerify:
     case PromptSurfaceState::Action::ConfirmCommitWarnings:
@@ -328,7 +324,6 @@ std::string WorkspaceShell::PromptSurfaceMessage() const {
 
 std::string_view WorkspaceShell::PromptSurfaceDetail() const {
   switch (context_.prompts.surface.action) {
-    case PromptSurfaceState::Action::SetGitOutgoingBaseRef:
     case PromptSurfaceState::Action::RenameSymbol:
     case PromptSurfaceState::Action::NewNote:
     case PromptSurfaceState::Action::NewNoteFolder:
@@ -397,8 +392,6 @@ std::array<std::string_view, 2> WorkspaceShell::PromptSurfaceActionLabels() cons
       return {"Discard", "Cancel"};
     case PromptSurfaceState::Action::DiscardPatchPreview:
       return {"Discard", "Cancel"};
-    case PromptSurfaceState::Action::SetGitOutgoingBaseRef:
-      return {"Use Ref", "Cancel"};
     case PromptSurfaceState::Action::ConfirmCommitAmend:
       return {"Amend", "Cancel"};
     case PromptSurfaceState::Action::ConfirmCommitNoVerify:
@@ -533,21 +526,6 @@ void WorkspaceShell::ConfirmPromptSurface(DirtyPathResolution resolution) {
     context_.current_project_state.surface.focus =
         FocusBackTo(context_.current_project_state, FocusTarget::Sidebar);
     commit_workflow_service_.ConfirmPendingOperation(context_.current_project_state.sidebar.git.commit_workflow);
-    return;
-  }
-  if (action == Action::SetGitOutgoingBaseRef) {
-    const std::string ref = context_.prompts.surface.input.text();
-    if (ref.empty()) {
-      MakePromptSurfaceService().RefuseInput("Type a branch, tag or commit");
-      return;
-    }
-    MakePromptSurfaceService().DismissPromptSurface(false);
-    SetGitOutgoingBaseChoice(OutgoingBaseChoice{
-        .kind = OutgoingBaseChoice::Kind::SpecificRef,
-        .custom_ref = ref,
-    });
-    context_.current_project_state.surface.focus =
-        FocusBackTo(context_.current_project_state, FocusTarget::Sidebar);
     return;
   }
   if (action == Action::SetBreakpointCondition || action == Action::SetBreakpointHitCondition ||
