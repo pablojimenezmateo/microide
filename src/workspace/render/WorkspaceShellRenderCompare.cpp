@@ -701,8 +701,8 @@ void WorkspaceShell::PaintCompareLeftSide(const CompareRowsPass& rows, const Com
                                       left_input.text_x, char_width_px, y, surface.line_height, theme_.text_disabled,
                                       editor::WhitespaceRowResume{&left_whitespace_cursor, model_index});
     }
-    append_guides(compare_whitespace_scratch_, compare_guide_left_runs_, static_cast<std::size_t>(row), left_row_start,
-                  left_row_end, left_input.text_x, y);
+    rows.AppendGuides(compare_whitespace_scratch_, compare_guide_left_runs_, static_cast<std::size_t>(row),
+                      left_row_start, left_row_end, left_input.text_x, y, theme_.border);
     left_input.prepositioned_fills = std::span<const editor::DecoratedTextFill>(compare_whitespace_scratch_);
     left_input.text_renderer = &editor_text_renderer_;
     left_input.theme = &theme_;
@@ -856,8 +856,8 @@ void WorkspaceShell::PaintCompareRightSide(const CompareRowsPass& rows, const Co
                                       right_input.text_x, char_width_px, y, surface.line_height, theme_.text_disabled,
                                       editor::WhitespaceRowResume{&right_whitespace_cursor, model_index});
     }
-    append_guides(compare_whitespace_scratch_, compare_guide_right_runs_, static_cast<std::size_t>(row),
-                  right_row_start, right_row_end, right_input.text_x, y);
+    rows.AppendGuides(compare_whitespace_scratch_, compare_guide_right_runs_, static_cast<std::size_t>(row),
+                      right_row_start, right_row_end, right_input.text_x, y, theme_.border);
     right_input.prepositioned_fills = std::span<const editor::DecoratedTextFill>(compare_whitespace_scratch_);
     if (right_plugin_decorations != nullptr) {
       right_input.text_styles =
