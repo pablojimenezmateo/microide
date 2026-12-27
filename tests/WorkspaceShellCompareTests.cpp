@@ -111,6 +111,58 @@ void TestAComparisonReadyOnAWorkerIsNotCountedAgainOnTheMainThread() {
   Expect(counted() == after_build, "and showing it counts nothing");
 }
 
+void TestAnEditComparesAgainWithoutSerializingTheDocumentOnTheCallingThread() {
+  TemporaryDirectory temp;
+  const std::filesystem::path file = temp.path() / "right.txt";
+  std::string content;
+  while (content.size() < 2 * workspace::DiffTabCoordinator::kAsyncCompareRebuildBytes) {
+    content += "a line of the right side " + std::to_string(content.size()) + "\r\n";
+  }
+  workspace::ProjectWorkspaceState state;
+  state.root = temp.path();
+  std::shared_ptr<workspace::CompareModelBuild> build;
+  workspace::DiffTabCoordinator::Operations operations;
+  operations.request_frame = [] {};
+  operations.refresh_compare_tab_derived_state = [](workspace::CompareTabState& tab) {
+    workspace::ApplyCompareTabReviewMetadata(tab, {});
+  };
+  operations.begin_compare_model_build = [&](std::shared_ptr<workspace::CompareModelBuild> begun) -> std::uint64_t {
+    build = std::move(begun);
+    return 8;
+  };
+  workspace::DiffTabCoordinator diff_tabs(state, std::move(operations));
+  workspace::CompareTabState opened;
+  opened.path = file;
+  opened.right_path = file;
+  opened.right_ref = "WORKTREE";
+  opened.right_editable = true;
+  opened.left_content = compare::MakeCompareText(content);
+  opened.right_viewport.LoadContent("\xEF\xBB\xBF" + content, file);
+  state.focused_group().open_tabs.push_back(workspace::TabEntry{.kind = workspace::TabEntry::Kind::Compare,
+                                                                .path = file,
+                                                                .title = "compare",
+                                                                .editor_state = std::nullopt,
+                                                                .deferred_handle = std::nullopt,
+                                                                .compare = std::move(opened),
+                                                                .merge = std::nullopt});
+  workspace::CompareTabState& compare = *state.focused_group().open_tabs.back().compare;
+  Expect(workspace::DiffTabCoordinator::RebuildsOffTheMainThread(compare), "a comparison this big is built on a worker");
+  const auto serialized = [] {
+    return util::ReadPerformanceCounter(util::PerfCounterId::EditorDocumentSerializedBytes);
+  };
+
+  compare.right_viewport.InsertText("x");
+  const std::uint64_t before_start = serialized();
+  Expect(diff_tabs.StartCompareModelBuild(compare) && build != nullptr, "an edit compares again on a worker");
+  Expect(serialized() == before_start, "starting it copies no byte of the document on the calling thread: " +
+                                           std::to_string(serialized() - before_start));
+  workspace::RunCompareModelBuild(*build);
+  diff_tabs.ApplyCompareModelBuild(8, *build);
+  Expect(*compare.model.right_source == compare.right_viewport.SerializeDocumentText(),
+         "the worker compares the document as it is saved: its byte order mark and line endings");
+  Expect(compare.model.hunks.size() == 1, "and finds the one edit");
+}
+
 bool SettleComparePicker(WorkspaceShell& shell) {
   return WaitUntil(
       [&shell]() { return !WorkspaceShellTestAccess::ComparePickerLoading(shell); },
@@ -4045,6 +4097,8 @@ void TestWorkspaceShellCompareMultiCaretIsPainted() {
 void RegisterWorkspaceShellCompareTests(std::vector<TestCase>& tests) {
 AddTest(tests, "WorkspaceShell/AComparisonReadyOnAWorkerIsNotCountedAgainOnTheMainThread",
         TestAComparisonReadyOnAWorkerIsNotCountedAgainOnTheMainThread);
+  AddTest(tests, "WorkspaceShell/AnEditComparesAgainWithoutSerializingTheDocumentOnTheCallingThread",
+          TestAnEditComparesAgainWithoutSerializingTheDocumentOnTheCallingThread);
   AddTest(tests, "WorkspaceShell/CompareCollapsedBarButtonsStayInsideANarrowRow",
           TestCompareCollapsedBarButtonsStayInsideANarrowRow);
   AddTest(tests, "WorkspaceShell/CompareCollapsedBarButtonsStayInsideTheirRow",

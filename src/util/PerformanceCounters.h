@@ -103,6 +103,7 @@ namespace microide::util {
   X(CompareCensusBytes, "compare.census_bytes")                                                  \
   X(EditorLineMaterializations, "editor.line_materializations")                                  \
   X(EditorLineMaterializedBytes, "editor.line_materialized_bytes")                               \
+  X(EditorDocumentSerializedBytes, "editor.document_serialized_bytes")                           \
   X(EditorLineWidthFullMeasures, "editor.line_width_full_measures")                              \
   X(EditorLineWidthSpliceUpdates, "editor.line_width_splice_updates")                            \
          \

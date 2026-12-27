@@ -1355,7 +1355,7 @@ void TestCompareModelRowsSurviveCopyMoveAndTemporaryInputs() {
   Expect(model.rows[0].left_text == "alpha" && model.rows[1].right_text == "beta2",
          "rows read correctly after the inputs are gone");
 
-  const auto inside = [](std::string_view view, const std::string& buffer) {
+  const auto inside = [](std::string_view view, const std::string_view buffer) {
     if (view.empty()) {
       return true;
     }

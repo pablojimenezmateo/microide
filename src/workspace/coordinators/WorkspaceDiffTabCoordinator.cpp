@@ -526,7 +526,7 @@ bool DiffTabCoordinator::StartCompareModelBuild(CompareTabState& compare_tab) {
   auto build = std::make_shared<CompareModelBuild>();
   build->left = compare_tab.left_content;
   build->right_line_ending = compare_tab.right_viewport.line_ending();
-  build->right = compare_tab.right_viewport.SerializeDocumentText(build->right_line_ending);
+  build->right = compare_tab.right_viewport.SnapshotDocumentText(build->right_line_ending);
   build->right_content_revision = revision;
   build->options = compare_tab.build_options;
   build->census = compare_tab.census;

@@ -179,7 +179,7 @@ MergeModel BuildMergeModel(const std::string& base,
     model.current_lines = util::SplitLineViews(*model.current_source);
   }
 
-  const auto has_phantom = [](const std::string& source) {
+  const auto has_phantom = [](const std::string_view source) {
     return source.empty() || source.back() == '\n';
   };
   const bool phantoms_agree = has_phantom(*model.base_source) &&

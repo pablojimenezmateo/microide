@@ -14,11 +14,36 @@
 
 namespace microide::compare {
 
-using CompareTextBuffer = std::shared_ptr<const std::string>;
+class CompareText {
+ public:
+  CompareText() = default;
+  explicit CompareText(std::string text) : string_(std::move(text)) {}
+  explicit CompareText(util::LargeVector<char> bytes) : bytes_(std::move(bytes)), pooled_(true) {}
+  CompareText(const CompareText&) = delete;
+  CompareText& operator=(const CompareText&) = delete;
+
+  std::string_view view() const {
+    return pooled_ ? std::string_view(bytes_.data(), bytes_.size()) : std::string_view(string_);
+  }
+  operator std::string_view() const { return view(); }  // NOLINT(google-explicit-constructor): a text reads as its bytes
+  std::size_t size() const { return view().size(); }
+  std::size_t capacity() const { return pooled_ ? bytes_.capacity() : string_.capacity(); }
+  bool empty() const { return view().empty(); }
+  bool starts_with(std::string_view prefix) const { return view().starts_with(prefix); }
+  friend bool operator==(const CompareText& text, std::string_view other) { return text.view() == other; }
+
+ private:
+  std::string string_;
+  util::LargeVector<char> bytes_;
+  bool pooled_ = false;
+};
+
+using CompareTextBuffer = std::shared_ptr<const CompareText>;
 
 const CompareTextBuffer& EmptyCompareText();
 
 CompareTextBuffer MakeCompareText(std::string text);
+CompareTextBuffer MakeCompareText(util::LargeVector<char> bytes);
 
 enum class CompareRowKind {
   Unchanged,

@@ -370,11 +370,37 @@ class TextViewport {
   struct TextSnapshot {
     DocumentSnapshot lines;
     util::LineEnding line_ending = util::LineEnding::LF;
+    bool utf8_bom = false;
     std::string Serialize() const;
+    template <typename Bytes>
+    void AppendTo(Bytes& out) const {
+      const std::string_view separator = util::LineEndingSeparator(line_ending);
+      const std::string_view bom = utf8_bom ? util::kUtf8Bom : std::string_view{};
+      const std::size_t before = out.size();
+      out.reserve(before + bom.size() + lines.ByteSize() + lines.LineCount() * separator.size());
+      out.insert(out.end(), bom.begin(), bom.end());
+      bool first = true;
+      lines.ForEachLine([&](std::string_view line) {
+        if (!first) {
+          out.insert(out.end(), separator.begin(), separator.end());
+        }
+        first = false;
+        out.insert(out.end(), line.begin(), line.end());
+      });
+      CountSerialized(out.size() - before);
+    }
+
+   private:
+    static void CountSerialized(std::size_t bytes);
   };
   TextSnapshot SnapshotText() const {
     return TextSnapshot{.lines = document_->lines.SnapshotDocument(),
                         .line_ending = document_->line_ending};
+  }
+  TextSnapshot SnapshotDocumentText(LineEnding line_ending) const {
+    return TextSnapshot{.lines = document_->lines.SnapshotDocument(),
+                        .line_ending = line_ending,
+                        .utf8_bom = document_->utf8_bom};
   }
   std::string LineEndingLabel() const;
   std::string EncodingLabel() const;

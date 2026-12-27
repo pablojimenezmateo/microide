@@ -68,7 +68,7 @@ std::size_t CountCompareTextLines(std::string_view text);
 
 struct CompareModelBuild {
   compare::CompareTextBuffer left = compare::EmptyCompareText();
-  std::string right;
+  editor::TextViewport::TextSnapshot right;
   std::uint64_t right_content_revision = 0;
   util::LineEnding right_line_ending = util::LineEnding::LF;
   compare::CompareBuildOptions options;

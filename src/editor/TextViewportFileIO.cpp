@@ -622,11 +622,12 @@ std::string TextViewport::SerializeDocumentText(std::optional<LineEnding> line_e
   std::string text(document_->utf8_bom ? util::kUtf8Bom : std::string_view{});
   if (separator == "\n") {
     document_->lines.AppendWholeText(text);
-    return text;
+  } else {
+    std::string newline_joined;
+    document_->lines.AppendWholeText(newline_joined);
+    util::AppendWithNewlinesAs(newline_joined, separator, text);
   }
-  std::string newline_joined;
-  document_->lines.AppendWholeText(newline_joined);
-  util::AppendWithNewlinesAs(newline_joined, separator, text);
+  util::AddPerformanceCounter(util::PerfCounterId::EditorDocumentSerializedBytes, text.size());
   return text;
 }
 
@@ -771,18 +772,13 @@ TextViewport::TextEncoding TextViewport::DetectEncoding(LineSpan lines) {
   return ascii_only ? TextEncoding::ASCII : TextEncoding::UTF8;
 }
 
+void TextViewport::TextSnapshot::CountSerialized(std::size_t bytes) {
+  util::AddPerformanceCounter(util::PerfCounterId::EditorDocumentSerializedBytes, bytes);
+}
+
 std::string TextViewport::TextSnapshot::Serialize() const {
-  const std::string_view separator = util::LineEndingSeparator(line_ending);
   std::string text;
-  text.reserve(lines.ByteSize() + lines.LineCount() * separator.size());
-  bool first = true;
-  lines.ForEachLine([&](std::string_view line) {
-    if (!first) {
-      text += separator;
-    }
-    first = false;
-    text += line;
-  });
+  AppendTo(text);
   return text;
 }
 

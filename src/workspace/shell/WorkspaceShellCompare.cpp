@@ -72,7 +72,8 @@ std::optional<CompareSideTexts> ReadCompareSides(const std::filesystem::path& ro
     const std::optional<bool> exists =
         left_loaded ? loaded->built_options.left_exists : compare_tab.build_options.left_exists;
     sides.left_exists = exists.value_or(false);
-    sides.left = sides.left_exists ? *(left_loaded ? loaded->left : compare_tab.left_content) : std::string();
+    sides.left = sides.left_exists ? std::string((left_loaded ? loaded->left : compare_tab.left_content)->view())
+                                   : std::string();
   } else if (!read_commit(left_path, compare_tab.commit_hash, sides.left, sides.left_exists)) {
     return std::nullopt;
   }
@@ -574,7 +575,7 @@ void WorkspaceShell::RefreshCompareTabDerivedState(CompareTabState& compare_tab)
             ? std::numeric_limits<std::size_t>::max()
             : 0;
     if (windows_describe_model) {
-      const std::string& before = *compare_tab.model.right_source;
+      const std::string_view before = *compare_tab.model.right_source;
       const std::size_t shared = util::CommonPrefixBytes(before, right_content);
       right_first_changed_line =
           shared == before.size() && shared == right_content.size()
