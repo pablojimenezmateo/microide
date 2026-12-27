@@ -3,6 +3,7 @@
 #include "project/remote/RemoteProcessLauncher.h"
 
 #include "platform/Subprocess.h"
+#include "project/ProjectLocality.h"
 #include "util/JsonValue.h"
 #include "workspace/debug/WorkspaceDapClient.h"
 
@@ -123,7 +124,7 @@ void TestDapRealAdapterGdbHandshakeAndShutdown() {
     events.push_back(event);
   });
 
-  if (!client.Start(platform::LocalProcessLauncher(), {gdb, "--interpreter=dap"}, "gdb")) {
+  if (!client.Start(platform::SharedLocalProcessLauncher(), {gdb, "--interpreter=dap"}, "gdb")) {
     std::fprintf(stderr, "[dap-e2e] SKIP: gdb could not be started as a DAP adapter\n");
     return;
   }
@@ -192,7 +193,7 @@ GdbCycleResult RunGdbBreakpointCycle(const std::string& gdb,
     std::lock_guard lock(event_mutex);
     saw_stopped = saw_stopped || event == "stopped";
   });
-  if (!client.Start(launcher, {gdb, "--interpreter=dap"}, "gdb", cwd.string()) ||
+  if (!client.Start(project::BorrowLauncher(launcher), {gdb, "--interpreter=dap"}, "gdb", cwd.string()) ||
       !PumpUntil(client, [&]() { return client.IsInitialized() || !client.IsRunning(); }, 15000) ||
       !client.IsInitialized()) {
     client.Shutdown();
@@ -340,7 +341,7 @@ void TestDapRealAdapterGdbLaunchBreakpointStopCycle() {
     }
   });
 
-  if (!client.Start(platform::LocalProcessLauncher(), {gdb, "--interpreter=dap"}, "gdb")) {
+  if (!client.Start(platform::SharedLocalProcessLauncher(), {gdb, "--interpreter=dap"}, "gdb")) {
     std::fprintf(stderr, "[dap-e2e] SKIP: gdb could not be started as a DAP adapter\n");
     return;
   }

@@ -1,6 +1,7 @@
 #include "TestSupport.h"
 #include "ScriptedProcessLauncher.h"
 
+#include "project/ProjectLocality.h"
 #include "util/JsonValue.h"
 #include "workspace/FileUri.h"
 #include "workspace/JsonRpcMessageFraming.h"
@@ -39,7 +40,7 @@ bool WaitForLspReadinessState(LspClient& client,
 
 void TestWorkspaceLspManagerReportsAServerThatDiesAtStartup() {
   workspace::LspManager manager;
-  manager.RegisterServer({"qa"}, platform::LocalProcessLauncher(),
+  manager.RegisterServer({"qa"}, platform::SharedLocalProcessLauncher(),
                          {"/bin/sh", "-c", "echo cannot start >&2; exit 126"}, "file:///tmp", {},
                          true);
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
@@ -58,7 +59,7 @@ void TestWorkspaceLspManagerAnswersTheRequestsOfAServerThatDied() {
   const std::filesystem::path end = folder.path() / "end";
   Expect(::mkfifo(end.c_str(), 0600) == 0, "the pipe that ends the server is there");
   workspace::LspManager manager;
-  manager.RegisterServer({"qa"}, platform::LocalProcessLauncher(), {"/bin/sh", "-c", "read line < " + end.string()},
+  manager.RegisterServer({"qa"}, platform::SharedLocalProcessLauncher(), {"/bin/sh", "-c", "read line < " + end.string()},
                          "file:///tmp", {}, false);
   LspClient* const client = manager.GetServer("qa");
   Expect(client != nullptr, "the server starts");
@@ -98,7 +99,7 @@ void TestWorkspaceLspManagerStopsStartingAServerThatKeepsFailing() {
   launcher.refuses_to_start = true;
   workspace::LspManager manager;
   const auto register_server = [&](const std::string& program) {
-    manager.RegisterServer({"qa"}, launcher, {program}, "file:///tmp", {}, false);
+    manager.RegisterServer({"qa"}, project::BorrowLauncher(launcher), {program}, "file:///tmp", {}, false);
   };
   const auto starts_during_many_frames = [&] {
     const std::size_t before = launcher.async_starts;
@@ -171,7 +172,7 @@ while True:
         break
 )py"));
   LspClient client;
-  Expect(client.Start(platform::LocalProcessLauncher(),
+  Expect(client.Start(platform::SharedLocalProcessLauncher(),
                       {"python3", server_path.string(), capabilities_path.string(), folders_path.string()},
                       "file:///tmp", "typescript"),
          "the capability fixture should start");
@@ -234,7 +235,7 @@ sys.stdout.buffer.flush()
 sys.stdin.buffer.read()
 )py"));
   LspClient client;
-  Expect(client.Start(launcher, {"python3", server_path.string(), recorded_path.string()}, "file:///tmp", "python"),
+  Expect(client.Start(project::BorrowLauncher(launcher), {"python3", server_path.string(), recorded_path.string()}, "file:///tmp", "python"),
          "the server starts");
   Expect(WaitUntil([&] { return client.IsInitialized(); }, kServerProcessDeadline), "the server initializes");
   client.Shutdown();
@@ -295,7 +296,7 @@ while True:
         break
 )py"));
   LspClient client;
-  Expect(client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string(), opened_path.string()},
+  Expect(client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string(), opened_path.string()},
                       "file:///tmp", "cpp"),
          "the fixture server should start");
   Expect(WaitUntil([&] { return client.IsInitialized(); }, std::chrono::seconds(5)),
@@ -314,7 +315,7 @@ void TestWorkspaceLspClientShutdownDoesNotRaceInitialization() {
   for (int iteration = 0; iteration < 200; ++iteration) {
     LspClient client;
     const bool started =
-        client.Start(platform::LocalProcessLauncher(), {"/bin/sh", "-c", "sleep 0.01"}, "file:///tmp", "sh");
+        client.Start(platform::SharedLocalProcessLauncher(), {"/bin/sh", "-c", "sleep 0.01"}, "file:///tmp", "sh");
     Expect(started, "lsp lifecycle stress fixture should start");
     client.Shutdown();
   }
@@ -377,7 +378,7 @@ while True:
 )py"));
 
   LspClient client;
-  const bool started = client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string(), marker_path.string()},
+  const bool started = client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string(), marker_path.string()},
                                     "file:///tmp", "python");
   Expect(started, "graceful shutdown fixture should start");
   Expect(WaitUntil([&] { return client.IsInitialized(); }, kServerProcessDeadline),
@@ -445,7 +446,7 @@ while True:
 )py"));
 
   LspClient client;
-  const bool started = client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string(), marker_path.string()},
+  const bool started = client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string(), marker_path.string()},
                                     "file:///tmp", "python");
   Expect(started, "async graceful shutdown fixture should start");
   Expect(WaitUntil([&] { return client.IsInitialized(); }, kServerProcessDeadline),
@@ -522,7 +523,7 @@ while True:
 )py"));
 
   LspClient client;
-  const bool started = client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string(), marker_path.string()},
+  const bool started = client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string(), marker_path.string()},
                                     "file:///tmp", "python");
   Expect(started, "stdin close fixture should start");
   Expect(WaitUntil([&] { return client.IsInitialized(); }, kServerProcessDeadline),
@@ -550,7 +551,7 @@ time.sleep(10)
 )py"));
 
   LspClient client;
-  const bool started = client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string(), marker_path.string()},
+  const bool started = client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string(), marker_path.string()},
                                     "file:///tmp", "python");
   Expect(started, "preinit cancel fixture should start");
   Expect(WaitUntil([&] { return std::filesystem::exists(marker_path); }, kServerProcessDeadline),
@@ -583,7 +584,7 @@ time.sleep(10)
 )py"));
 
   LspClient client;
-  Expect(client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string(), marker_path.string()},
+  Expect(client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string(), marker_path.string()},
                       "file:///tmp", "python"),
          "the silent server should start");
   Expect(WaitUntil([&] { return std::filesystem::exists(marker_path); }, kServerProcessDeadline),
@@ -670,7 +671,7 @@ while True:
 )py"));
 
   LspClient client;
-  const bool started = client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python");
+  const bool started = client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python");
   Expect(started, "readiness snapshot fixture should start");
   Expect(WaitForLspReadinessState(client, LspClient::ReadinessSnapshot::State::Starting, 200),
          "readiness snapshot should report starting before initialize completes");
@@ -762,7 +763,7 @@ while True:
   }
 
   LspClient client;
-  const bool started = client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string(), marker_path.string()},
+  const bool started = client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string(), marker_path.string()},
                                     "file:///tmp", "python");
   Expect(started, "didOpen queue fixture should start");
   Expect(client.DidOpen("file:///tmp/sample.py", "python", full_text),
@@ -837,7 +838,7 @@ while True:
 )py"));
 
   LspClient client;
-  Expect(client.Start(platform::LocalProcessLauncher(),
+  Expect(client.Start(platform::SharedLocalProcessLauncher(),
                       {"python3", server_path.string(), marker_path.string()}, "file:///tmp", "python"),
          "the server starts");
   Expect(WaitForLspReadinessState(client, LspClient::ReadinessSnapshot::State::Ready, 5000),
@@ -934,7 +935,7 @@ while True:
   Expect(init_options.has_value() && settings.has_value(), "fixture JSON should parse");
 
   LspClient client;
-  const bool started = client.Start(platform::LocalProcessLauncher(), 
+  const bool started = client.Start(platform::SharedLocalProcessLauncher(), 
       {"python3", server_path.string(), init_marker.string(), config_marker.string(),
        error_marker.string()},
       "file:///tmp", "cpp", {}, *init_options, *settings);
@@ -1029,7 +1030,7 @@ while True:
 )py"));
 
   LspClient client;
-  const bool started = client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "cpp");
+  const bool started = client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "cpp");
   Expect(started, "utf-8 negotiation fixture should start");
 
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
@@ -1047,7 +1048,7 @@ while True:
 void TestLspManagerRestartsAServerWhoseSandboxChanged() {
   microide::workspace::LspManager manager;
   const auto add_server = [&](const platform::SubprocessSandbox& sandbox) {
-    manager.RegisterServer({"cpp"}, platform::LocalProcessLauncher(), {"cpp-server"}, "file:///p", "/p", false,
+    manager.RegisterServer({"cpp"}, platform::SharedLocalProcessLauncher(), {"cpp-server"}, "file:///p", "/p", false,
                            util::JsonValue(), util::JsonValue(), sandbox);
   };
   add_server({});
@@ -1069,7 +1070,7 @@ void TestLspManagerRestartsAServerWhoseSandboxChanged() {
 void TestLspManagerGivesALanguageBackWhenItsServerIsRemoved() {
   microide::workspace::LspManager manager;
   const auto add_server = [&](const std::vector<std::string>& languages, const std::string& command) {
-    manager.RegisterServer(languages, platform::LocalProcessLauncher(), {command}, "file:///p", "/p", false,
+    manager.RegisterServer(languages, platform::SharedLocalProcessLauncher(), {command}, "file:///p", "/p", false,
                            util::JsonValue(), util::JsonValue(), {});
   };
   const auto install = [&](const std::string& language) {
@@ -1422,7 +1423,7 @@ while True:
         }
       });
   const bool started =
-      client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python");
+      client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python");
   Expect(started, "oversized-frame fixture should start");
   Expect(WaitForLspReadinessState(client, LspClient::ReadinessSnapshot::State::Ready, 2000) ||
              client.IsInitialized(),
@@ -1508,7 +1509,7 @@ while True:
           got_preinit_diag = true;
         }
       });
-  Expect(client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python"),
+  Expect(client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python"),
          "pre-initialize fixture should start");
 
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -1549,7 +1550,7 @@ sys.stdout.buffer.flush()
 )py"));
 
   LspClient client;
-  (void)client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp",
+  (void)client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp",
                      "typescript");
   std::string message;
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -1622,7 +1623,7 @@ while True:
 )py"));
 
   LspClient client;
-  Expect(client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python"),
+  Expect(client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python"),
          "pre-initialize flood fixture should start");
 
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -1713,7 +1714,7 @@ while True:
           received.push_back(diags.front().message);
         }
       });
-  Expect(client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python"),
+  Expect(client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python"),
          "stale-diagnostics fixture should start");
   Expect(WaitForLspReadinessState(client, LspClient::ReadinessSnapshot::State::Ready, 2000) ||
              client.IsInitialized(),
@@ -1814,7 +1815,7 @@ while True:
           received.push_back(diags.front().message);
         }
       });
-  Expect(client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python"),
+  Expect(client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python"),
          "float-version stale-diagnostics fixture should start");
   Expect(WaitForLspReadinessState(client, LspClient::ReadinessSnapshot::State::Ready, 2000) ||
              client.IsInitialized(),
@@ -1978,7 +1979,7 @@ while True:
           received.push_back(diags.front().message);
         }
       });
-  Expect(client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python"),
+  Expect(client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python"),
          "reopen-diagnostics fixture should start");
   Expect(WaitForLspReadinessState(client, LspClient::ReadinessSnapshot::State::Ready, 2000) ||
              client.IsInitialized(),
@@ -2062,12 +2063,12 @@ void TestLspClientDidOpenCloseCommitAfterSuccess() {
 
 void TestLspManagerReRegistrationDropsStaleAliases() {
   workspace::LspManager manager;
-  manager.RegisterServer({"cpp", "c"}, platform::LocalProcessLauncher(), {"true"}, "file:///tmp", {},
+  manager.RegisterServer({"cpp", "c"}, platform::SharedLocalProcessLauncher(), {"true"}, "file:///tmp", {},
                          false);
   Expect(manager.HasServer("cpp"), "the C++ server registers under its primary id");
   Expect(manager.HasServer("c"), "the secondary language id also resolves");
 
-  manager.RegisterServer({"cpp"}, platform::LocalProcessLauncher(), {"true"}, "file:///tmp", {},
+  manager.RegisterServer({"cpp"}, platform::SharedLocalProcessLauncher(), {"true"}, "file:///tmp", {},
                          false);
   Expect(manager.HasServer("cpp"), "the C++ server still resolves under cpp");
   Expect(!manager.HasServer("c"),
@@ -2215,7 +2216,7 @@ while True:
 )py"));
 
   LspClient client;
-  const bool started = client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string(), log_path.string()},
+  const bool started = client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string(), log_path.string()},
                                     "file:///tmp", "python");
   Expect(started, "didChange order fixture should start");
 
@@ -2317,7 +2318,7 @@ while True:
 
   LspClient client;
   const bool started =
-      client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python");
+      client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python");
   Expect(started, "completion fixture should start");
 
   std::optional<std::vector<LspClient::CompletionItem>> received;
@@ -2408,7 +2409,7 @@ while True:
 
   LspClient client;
   const bool started =
-      client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python");
+      client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python");
   Expect(started, "float-id fixture should start");
 
   std::optional<std::vector<LspClient::CompletionItem>> received;
@@ -2453,7 +2454,7 @@ time.sleep(0.3)
 )py"));
 
   LspClient client;
-  const bool started = client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python");
+  const bool started = client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python");
   Expect(started, "init-failure fixture should start");
 
   std::atomic<bool> hover_called{false};
@@ -2554,7 +2555,7 @@ void TestWorkspaceLspClientTimeoutReportsTimeoutOutcome() {
 
   LspClient client;
   client.SetRequestTimeoutForTesting(std::chrono::milliseconds(150));
-  Expect(client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python"),
+  Expect(client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python"),
          "outcome fixture should start");
 
   std::atomic<bool> done{false};
@@ -2582,7 +2583,7 @@ void TestWorkspaceLspClientOutcomeTaxonomy() {
   WriteFile(server_path, std::string(kOutcomeFixtureServer));
 
   LspClient client;
-  Expect(client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python"),
+  Expect(client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string()}, "file:///tmp", "python"),
          "outcome fixture should start");
 
   std::atomic<bool> sig_done{false};
@@ -2766,7 +2767,7 @@ while True:
 )py"));
   for (const int seed : {1, 2, 3, 4}) {
     LspClient client;
-    Expect(client.Start(platform::LocalProcessLauncher(), {"python3", server_path.string(), std::to_string(seed)},
+    Expect(client.Start(platform::SharedLocalProcessLauncher(), {"python3", server_path.string(), std::to_string(seed)},
                         "file:///tmp", "cpp"),
            "the scripted server starts");
     Expect(WaitUntil([&] { return client.IsInitialized(); }, std::chrono::seconds(5)), "the server initializes");

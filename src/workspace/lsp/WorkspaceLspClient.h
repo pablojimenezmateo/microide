@@ -299,7 +299,7 @@ class LspClient {
 
   void SetWakeChannel(Uint32 event_type);
 
-  bool Start(const platform::ProcessLauncher& launcher, const std::vector<std::string>& command,
+  bool Start(std::shared_ptr<const platform::ProcessLauncher> launcher, const std::vector<std::string>& command,
              const std::string& root_uri,
              const std::string& language_id, const std::string& cwd = {},
              const util::JsonValue& initialization_options = {},

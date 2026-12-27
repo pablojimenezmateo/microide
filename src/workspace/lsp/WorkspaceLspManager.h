@@ -24,7 +24,7 @@ class LspManager {
   void SetWakeChannel(Uint32 event_type);
 
   void RegisterServer(const std::vector<std::string>& language_ids,
-                      const platform::ProcessLauncher& launcher,
+                      std::shared_ptr<const platform::ProcessLauncher> launcher,
                       const std::vector<std::string>& command,
                       const std::string& root_uri,
                       const std::string& cwd = {},
@@ -79,7 +79,7 @@ class LspManager {
  private:
   struct ServerEntry {
     std::vector<std::string> language_ids;
-    const platform::ProcessLauncher* launcher = &platform::LocalProcessLauncher();
+    std::shared_ptr<const platform::ProcessLauncher> launcher = platform::SharedLocalProcessLauncher();
     std::vector<std::string> command;
     std::string root_uri;
     std::string cwd;

@@ -75,7 +75,7 @@ class DebugSession {
   void SetWakeChannel(Uint32 event_type);
   void SetCallbacks(Callbacks callbacks);
 
-  bool Start(const platform::ProcessLauncher& launcher, const std::vector<std::string>& command,
+  bool Start(std::shared_ptr<const platform::ProcessLauncher> launcher, const std::vector<std::string>& command,
              const LaunchConfig& config,
              const std::string& cwd = {}, const platform::SubprocessSandbox& sandbox = {});
 

@@ -295,7 +295,7 @@ void TestAsyncRefreshCountsGlobalCounterOnce() {
   const int before = microide::util::GetBackgroundTaskCount();
   Expect(before == base + 1, "the occupying task should raise the global counter by one");
 
-  service.RequestRefresh(repo_path, microide::project::BorrowLauncher(platform::LocalProcessLauncher()),
+  service.RequestRefresh(repo_path, platform::SharedLocalProcessLauncher(),
                          GitSidebarRefreshScope::StatusOnly, OutgoingBaseChoice{}, false);
   Expect(microide::util::GetBackgroundTaskCount() == before + 1,
          "an async git refresh must raise the global counter by exactly one (no double-count)");
@@ -344,7 +344,7 @@ void TestConcurrentRefreshBurstStaysLiveAndBalanced() {
   for (int t = 0; t < kThreads; ++t) {
     threads.emplace_back([&]() {
       for (int i = 0; i < kPerThread; ++i) {
-        service.RequestRefresh(repo_path, microide::project::BorrowLauncher(platform::LocalProcessLauncher()),
+        service.RequestRefresh(repo_path, platform::SharedLocalProcessLauncher(),
                                GitSidebarRefreshScope::StatusOnly,
                                OutgoingBaseChoice{}, false);
       }
@@ -363,7 +363,7 @@ void TestConcurrentRefreshBurstStaysLiveAndBalanced() {
          "concurrent refresh burst must drain the global background-task counter to baseline");
 
   const std::uint64_t generation_before = service.CurrentState().generation;
-  service.RequestRefresh(repo_path, microide::project::BorrowLauncher(platform::LocalProcessLauncher()), GitSidebarRefreshScope::Full,
+  service.RequestRefresh(repo_path, platform::SharedLocalProcessLauncher(), GitSidebarRefreshScope::Full,
                          OutgoingBaseChoice{}, false);
   bool published = false;
   for (int i = 0; i < 1000 && !published; ++i) {
@@ -413,7 +413,7 @@ void TestBlockingRepositoryStateProviderIsAsync() {
   OutgoingBaseChoice choice;
   choice.kind = OutgoingBaseChoice::Kind::SpecificRef;
   choice.custom_ref = "HEAD~1";
-  service.RequestRefresh("/fake/repo", microide::project::BorrowLauncher(platform::LocalProcessLauncher()),
+  service.RequestRefresh("/fake/repo", platform::SharedLocalProcessLauncher(),
                          GitSidebarRefreshScope::StatusOnly, choice, false);
 
   for (int i = 0; i < 2000 && provider_calls.load() == 0; ++i) {
@@ -467,7 +467,7 @@ void TestAStatusOfTheProjectLeftIsNotTheNextProjects() {
         return state;
       });
   const auto refresh = [&](const char* root) {
-    service.RequestRefresh(root, microide::project::BorrowLauncher(platform::LocalProcessLauncher()), GitSidebarRefreshScope::StatusOnly,
+    service.RequestRefresh(root, platform::SharedLocalProcessLauncher(), GitSidebarRefreshScope::StatusOnly,
                            OutgoingBaseChoice{}, false);
   };
 
@@ -520,9 +520,9 @@ void TestALaterSmallerRefreshStillAnswersTheLargerOne() {
   OutgoingBaseChoice choice;
   choice.kind = OutgoingBaseChoice::Kind::SpecificRef;
   choice.custom_ref = "HEAD~1";
-  service.RequestRefresh(repo_path, microide::project::BorrowLauncher(platform::LocalProcessLauncher()), GitSidebarRefreshScope::Full, choice, false);
+  service.RequestRefresh(repo_path, platform::SharedLocalProcessLauncher(), GitSidebarRefreshScope::Full, choice, false);
   started.get_future().wait();
-  service.RequestRefresh(repo_path, microide::project::BorrowLauncher(platform::LocalProcessLauncher()), GitSidebarRefreshScope::StatusOnly, choice,
+  service.RequestRefresh(repo_path, platform::SharedLocalProcessLauncher(), GitSidebarRefreshScope::StatusOnly, choice,
                          false);
   release.set_value();
   published.get_future().wait();

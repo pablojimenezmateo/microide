@@ -28,7 +28,7 @@ void LspClient::SetWakeChannel(Uint32 event_type) {
   impl_->main_mailbox.SetWakeChannel(event_type);
 }
 
-bool LspClient::Start(const platform::ProcessLauncher& launcher,
+bool LspClient::Start(std::shared_ptr<const platform::ProcessLauncher> launcher,
                       const std::vector<std::string>& command, const std::string& root_uri,
                       const std::string& language_id, const std::string& cwd,
                       const util::JsonValue& initialization_options,
@@ -49,7 +49,7 @@ bool LspClient::Start(const platform::ProcessLauncher& launcher,
   {
     util::StartupTrace::Scope start_proc_scope("LspClient::Start::StartProcess");
     impl_->SetPathTranslator(HostPathTranslator(launcher));
-    if (!launcher.StartAsync(impl_->proc, command, cwd, sandbox)) {
+    if (!launcher->StartAsync(impl_->proc, command, cwd, sandbox)) {
       impl_->last_error = "failed to start language server process";
       {
         std::lock_guard lock(impl_->mutex);

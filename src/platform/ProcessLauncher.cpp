@@ -112,4 +112,8 @@ const ProcessLauncher& LocalProcessLauncher() {
   return launcher;
 }
 
+std::shared_ptr<const ProcessLauncher> SharedLocalProcessLauncher() {
+  return {std::shared_ptr<const ProcessLauncher>{}, &LocalProcessLauncher()};
+}
+
 }

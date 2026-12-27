@@ -139,7 +139,7 @@ void TestMenuReadDoesNotStartLspServer() {
   WorkspaceShellTestAccess::OpenFile(shell, file);
 
   workspace::LspManager& manager = WorkspaceShellTestAccess::LspManagerForTesting(shell);
-  manager.RegisterServer({"python"}, platform::LocalProcessLauncher(), {"/bin/cat"}, "file://" + project.string(),
+  manager.RegisterServer({"python"}, platform::SharedLocalProcessLauncher(), {"/bin/cat"}, "file://" + project.string(),
                          project.string(), false);
   Expect(manager.HasServer("python"), "server is registered");
   Expect(!manager.IsServerRunning("python"), "server is not started yet");
