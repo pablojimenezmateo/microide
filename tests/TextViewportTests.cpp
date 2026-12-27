@@ -7155,6 +7155,24 @@ void TestTextViewportAHeadLineEditThatChangesTheLanguageRehighlights() {
          "an edit to a head line that changes the language rehighlights in the new language");
 }
 
+void TestTextViewportReplaceAllWithALoneCarriageReturnKeepsTheCaretInTheDocument() {
+  TextViewport viewport;
+  viewport.LoadContent("ab c", "/tmp/replace-all-lone-cr.txt");
+  viewport.MoveCursorTo(0, 4);
+  Expect(viewport.ReplaceAllRanges({SelectionRange{{0, 1}, {0, 2}}}, "X\rY").value_or(0) == 1,
+         "the replacement applies");
+
+  const std::string caret =
+      std::to_string(viewport.cursor_line()) + ":" + std::to_string(viewport.cursor_column());
+  Expect(viewport.cursor_line() < viewport.line_count() &&
+             viewport.cursor_column() <= viewport.lines().LineLength(viewport.cursor_line()),
+         "the caret is inside the document, not at " + caret + " of " +
+             std::to_string(viewport.line_count()) + " lines");
+  Expect(viewport.line_count() != 2 || (viewport.cursor_line() == 1 && viewport.cursor_column() == 3),
+         "a caret after the replaced text follows it onto the new line's end, not " + caret);
+  Expect(viewport.CaretBoundsFault().empty(), "no caret fault: " + viewport.CaretBoundsFault());
+}
+
 void RegisterTextViewportTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TextViewport/SerializingADocumentJoinsItsLinesWithItsLineEnding",
           TestSerializingADocumentJoinsItsLinesWithItsLineEnding);
@@ -7646,6 +7664,8 @@ AddTest(tests, "TextViewport/UndoThenRedoIsTheIdentityOverEveryEditKind",
           TestTextViewportAPathChangeRehighlightsInTheNewLanguage);
   AddTest(tests, "TextViewport/AHeadLineEditThatChangesTheLanguageRehighlights",
           TestTextViewportAHeadLineEditThatChangesTheLanguageRehighlights);
+  AddTest(tests, "TextViewport/ReplaceAllWithALoneCarriageReturnKeepsTheCaretInTheDocument",
+          TestTextViewportReplaceAllWithALoneCarriageReturnKeepsTheCaretInTheDocument);
 }
 
 }

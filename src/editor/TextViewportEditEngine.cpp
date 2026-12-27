@@ -446,9 +446,12 @@ std::optional<std::size_t> TextViewport::ReplaceAllRanges(
   }
 
   const ViewState before_state = CaptureViewState();
-  const bool replacement_has_break =
-      replacement.find('\n') != std::string_view::npos ||
-      replacement.find('\r') != std::string_view::npos;
+  const std::string with_document_line_breaks =
+      replacement.find('\r') != std::string_view::npos ? util::NormalizeLineEndings(replacement) : std::string();
+  if (!with_document_line_breaks.empty()) {
+    replacement = with_document_line_breaks;
+  }
+  const bool replacement_has_break = replacement.find('\n') != std::string_view::npos;
 
   const std::size_t first_changed_line = matches.front().start.line;
   const std::size_t last_changed_line = matches.back().start.line;
