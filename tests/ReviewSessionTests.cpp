@@ -578,6 +578,98 @@ void TestAGatherHeldOnItsWorkerDoesNotHoldUpProjectClose() {
   gate.Release();
 }
 
+class HeldReader {
+ public:
+  static constexpr auto kGiveUpAfter = std::chrono::seconds(5);
+  void HoldUntilReleased() {
+    std::unique_lock lock(mutex_);
+    held_ = true;
+    changed_.notify_all();
+    gave_up_ = !changed_.wait_for(lock, kGiveUpAfter, [this] { return released_; });
+  }
+  bool WaitUntilHeld() {
+    std::unique_lock lock(mutex_);
+    return changed_.wait_for(lock, kGiveUpAfter, [this] { return held_; });
+  }
+  void Release() {
+    const std::lock_guard lock(mutex_);
+    released_ = true;
+    changed_.notify_all();
+  }
+  bool GaveUp() {
+    const std::lock_guard lock(mutex_);
+    return gave_up_;
+  }
+
+ private:
+  std::mutex mutex_;
+  std::condition_variable changed_;
+  bool held_ = false;
+  bool released_ = false;
+  bool gave_up_ = false;
+};
+
+struct ReadsOfAProject {
+  std::shared_ptr<HeldReader> reader = std::make_shared<HeldReader>();
+  std::vector<project::FileReadService::Status> held;
+  std::vector<project::FileReadService::Status> queued;
+
+  void Begin(WorkspaceShell& shell, const std::filesystem::path& file) {
+    (void)TestAccess::BeginFileRead(
+        shell, {.path = file,
+                .on_worker = [reader = reader](std::string&) { reader->HoldUntilReleased(); },
+                .on_complete = [this](project::FileReadService::Completion done) { held.push_back(done.status); }});
+    (void)TestAccess::BeginFileRead(
+        shell,
+        {.path = file,
+         .on_complete = [this](project::FileReadService::Completion done) { queued.push_back(done.status); }});
+  }
+  [[nodiscard]] bool BothWereCancelledOnce() const {
+    const std::vector<project::FileReadService::Status> once{project::FileReadService::Status::Cancelled};
+    return held == once && queued == once;
+  }
+};
+
+void TestAReadHeldOnItsWorkerDoesNotHoldUpProjectClose() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "a.txt", "a1\n");
+  WorkspaceShell shell;
+  Expect(TestAccess::OpenProjectTab(shell, root), "the project opens");
+  ReadsOfAProject reads;
+  reads.Begin(shell, root / "a.txt");
+  Expect(reads.reader->WaitUntilHeld(), "the reader is inside the first read's worker step");
+  TestAccess::CloseProject(shell, 0);
+  Expect(!reads.reader->GaveUp(), "closing the project did not wait for the read in flight");
+  Expect(reads.BothWereCancelledOnce(),
+         "the close told both reads' owners they were cancelled, while their project was still there");
+  Expect(TestAccess::PendingFileReadCount(shell) == 0, "and nothing is left pending");
+  reads.reader->Release();
+  TestAccess::FlushFileReadsLeavingGathers(shell);
+  Expect(reads.BothWereCancelledOnce() && TestAccess::PendingFileReadCount(shell) == 0,
+         "the read that finished after the close reached nobody");
+}
+
+void TestAReadHeldOnItsWorkerDoesNotHoldUpAQuitRequest() {
+  TemporaryDirectory temp_dir;
+  const std::filesystem::path root = temp_dir.path() / "project";
+  WriteFile(root / "a.txt", "a1\n");
+  ReadsOfAProject reads;
+  {
+    WorkspaceShell shell;
+    Expect(TestAccess::OpenProjectTab(shell, root), "the project opens");
+    reads.Begin(shell, root / "a.txt");
+    Expect(reads.reader->WaitUntilHeld(), "the reader is inside the first read's worker step");
+    shell.RequestQuit();
+    Expect(!reads.reader->GaveUp() && shell.ConsumeQuitRequested(),
+           "asking to quit did not wait for the read in flight");
+    Expect(reads.BothWereCancelledOnce(), "and cancelled both reads");
+    reads.reader->Release();
+    shell.Shutdown();
+  }
+  Expect(reads.BothWereCancelledOnce() && !reads.reader->GaveUp(), "the quit ended with the reader joined");
+}
+
 void TestAFileReadIsServedWhileAGatherIsHeld() {
   TemporaryDirectory temp_dir;
   const RepoWithTwoTrees trees(temp_dir.path());
@@ -1760,6 +1852,10 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
           TestWorktreePickListsTheTreesAndOpensTheChosenOne);
   AddTest(tests, "ReviewSession/AGatherHeldOnItsWorkerDoesNotHoldUpProjectClose",
           TestAGatherHeldOnItsWorkerDoesNotHoldUpProjectClose);
+  AddTest(tests, "ReviewSession/AReadHeldOnItsWorkerDoesNotHoldUpProjectClose",
+          TestAReadHeldOnItsWorkerDoesNotHoldUpProjectClose);
+  AddTest(tests, "ReviewSession/AReadHeldOnItsWorkerDoesNotHoldUpAQuitRequest",
+          TestAReadHeldOnItsWorkerDoesNotHoldUpAQuitRequest);
   AddTest(tests, "ReviewSession/AFileReadIsServedWhileAGatherIsHeld", TestAFileReadIsServedWhileAGatherIsHeld);
   AddTest(tests, "ReviewSession/AGatherCancelledByLeavingItsProjectRunsNoFurtherGitCall",
           TestAGatherCancelledByLeavingItsProjectRunsNoFurtherGitCall);

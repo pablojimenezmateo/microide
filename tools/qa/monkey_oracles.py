@@ -19,6 +19,7 @@ import ast
 
 import collections
 import contextlib
+import glob
 import hashlib
 import json
 import os
@@ -2224,6 +2225,876 @@ class IdleOracle:
             out.append(f"  {count:3d}  {text}  under: {', '.join(under[:12]) or '-'}")
         return out
 
+
+
+# What a state record can be found as at the next start: its first bytes
+# overwritten, cut in half, or not readable by this user.
+STATE_FAULT_KINDS = ("corrupt", "short", "unreadable")
+# The records a launch that names its project reads, as the files of the state
+# tree (under <state>/microide; `{project}` is the launched project's folder
+# name, which its records' directory starts with) and as the app's notice names
+# them (PersistenceService.cpp's RecordText). The list of open projects is read
+# only by a launch with no project, which the monkey's is not, and another
+# project's records only once it is switched to.
+STATE_FAULT_RECORDS = {
+    "recents": ("recents", "the recent projects and files"),
+    "project-session": ("projects/{project}-*/session", "the project session"),
+    "project-settings": ("projects/{project}-*/config", "the project settings"),
+}
+
+
+def _notice_texts(app: Any) -> list[str]:
+    """The text of every notification the app holds, oldest first."""
+    return [row.get("message") or "" for row in app.query("notifications")]
+
+
+def damage_state_record(path: Path, kind: str) -> bytes:
+    """Leaves the record at `path` as a fault of `kind` would; the bytes it then
+    holds (an unreadable record keeps its own).
+
+    >>> import tempfile
+    >>> record = Path(tempfile.mkdtemp()) / "recents"
+    >>> _ = record.write_bytes(bytes(range(40)))
+    >>> damage_state_record(record, "short") == bytes(range(20)) == record.read_bytes()
+    True
+    >>> damaged = damage_state_record(record, "corrupt")
+    >>> len(damaged), damaged[16:] == bytes(range(16, 20)), damaged[:16] != bytes(range(16))
+    (20, True, True)
+    >>> damage_state_record(record, "unreadable") == damaged, oct(record.stat().st_mode & 0o777)
+    (True, '0o0')
+    """
+    data = path.read_bytes()
+    if kind == "short":
+        data = data[:len(data) // 2]
+        path.write_bytes(data)
+    elif kind == "corrupt":
+        data = bytes(byte ^ 0x5A for byte in data[:16]) + data[16:]
+        path.write_bytes(data)
+    elif kind == "unreadable":
+        path.chmod(0)
+    else:
+        raise ValueError(f"unknown state fault {kind!r}")
+    return data
+
+
+class StateLoadFault:
+    """A state record damaged while the app is closed, and what the next start
+    owes the user (PersistenceService::LoadStructuredRecord): it starts, and it
+    says which record -- by the name a person knows it by. Damage it could tell
+    is set aside, the damaged bytes kept in the file the notice names; a record
+    it could not read is left exactly as it was, whatever the session then
+    does, and once it can be read again a start has nothing to say.
+
+    Run only with no unsaved buffer: the quit then asks nothing, and the
+    project session holds no text only it has. The start over the fault may
+    still come up with unsaved text -- the record's previous version (`.bak`),
+    which the reader falls back to, can hold a buffer since saved -- and a
+    session that is not written cannot keep it, so that quit asks; the oracle
+    answers Discard."""
+
+    NOTICE_SECONDS = 10.0
+    QUIT_SECONDS = 15.0
+
+    def __init__(self, app: q.App):
+        self.app = app
+        # How each fault ended, for the run's summary: one that found no record
+        # to damage judged nothing.
+        self.outcomes: collections.Counter[str] = collections.Counter()
+
+    def _state(self) -> Path:
+        return Path(self.app.work) / "state" / "microide"
+
+    def record(self, role: str) -> Path | None:
+        """The record of `role` the next start reads, if this run has written it
+        and it is the only one it can be: two projects of one folder name keep
+        their records side by side, and which is the launched one's is not in
+        the name."""
+        project = Path(self.app.project).name if self.app.project else ""
+        pattern = STATE_FAULT_RECORDS[role][0].format(project=glob.escape(project))
+        found = [path for path in self._state().glob(pattern) if path.is_file()]
+        return found[0] if len(found) == 1 else None
+
+    def _notices(self) -> list[str]:
+        return _notice_texts(self.app)
+
+    def _notice(self, *openings: str) -> str | None:
+        """The first notification that starts with one of `openings`, waited for."""
+        end = time.monotonic() + self.NOTICE_SECONDS * q.SLOW_FACTOR
+        while True:
+            for message in self._notices():
+                if message.startswith(openings):
+                    return message
+            if time.monotonic() >= end:
+                return None
+            time.sleep(0.1)
+
+    def run(self, kind: str, role: str) -> list[tuple[str, str]]:
+        app = self.app
+        name = STATE_FAULT_RECORDS[role][1]
+        damaged: dict[str, Any] = {}
+
+        def damage() -> None:
+            record = self.record(role)
+            if record is None:
+                return
+            damaged["record"] = record
+            damaged["bytes"] = damage_state_record(record, kind)
+        try:
+            app.restart(between=damage, record=False)
+            if "record" not in damaged:
+                self.outcomes["no record"] += 1
+                return []
+            self.outcomes[kind] += 1
+            what = f"{name} ({kind}: {damaged['record'].name})"
+            if not app.alive():
+                return [("data", f"the app did not start with a damaged state record: {what}")]
+            if kind == "unreadable":
+                return self._judge_unreadable(what, name, damaged["record"], damaged["bytes"])
+            return self._judge_damaged(what, name, damaged["record"], damaged["bytes"])
+        finally:
+            record = damaged.get("record")
+            if record is not None and record.exists() and not os.access(record, os.R_OK):
+                record.chmod(0o600)
+
+    def _judge_damaged(self, what: str, name: str, record: Path, damaged: bytes) -> list[tuple[str, str]]:
+        told = self._notice(f"Found damage in {name}", f"Could not read {name}")
+        if told is None:
+            return [("data", f"a start over a damaged state record said nothing of it: {what}; "
+                             f"the notifications: {self._notices()}")]
+        if told.startswith("Could not read"):
+            # Damage in the bytes that say which format it is: not set aside,
+            # because a later version may be what wrote it.
+            return self._left_alone(what, record, damaged)
+        kept = re.search(r"The damaged file is kept as (\S+?)\.(?= |$)", told)
+        aside = Path(kept.group(1)) if kept else None
+        if aside is None or not aside.is_file():
+            return [("data", f"the notice of a damaged state record names no file that exists: {what}; {told!r}")]
+        if aside.read_bytes() != damaged:
+            return [("data", f"the file kept of a damaged state record does not hold the damaged bytes: {what}; "
+                             f"{aside.name} has {len(aside.read_bytes())} bytes, the record had {len(damaged)}")]
+        return []
+
+    def _quit_discarding(self) -> bool:
+        """Quits the app, answering Discard if it asks about unsaved text;
+        whether it is gone."""
+        app = self.app
+        app.send("quit", record=False)
+        end = time.monotonic() + self.QUIT_SECONDS * q.SLOW_FACTOR
+        answered = False  # pragma: no mutate
+        while app.alive() and not _past(end):
+            try:
+                asks = app.ui().get("modal") == "unsaved-prompt"
+            except q.QaFailure:
+                asks = False  # pragma: no mutate
+            if asks and not answered:
+                answered = True
+                self.outcomes["asked before the quit"] += 1
+                with contextlib.suppress(q.QaFailure):
+                    app.send_line("key right", record=False)
+                    app.send_line("key return", record=False)
+            time.sleep(0.1)  # pragma: no mutate
+        return not app.alive()
+
+    def _left_alone(self, what: str, record: Path, before: bytes) -> list[tuple[str, str]]:
+        try:
+            mode = record.stat().st_mode & 0o777
+            record.chmod(0o600)  # pragma: no mutate
+            now = record.read_bytes()
+            record.chmod(mode)
+        except OSError as error:
+            return [("data", f"a state record the app could not read is gone: {what}; {error}")]
+        if now != before:
+            return [("data", f"a state record the app could not read was written over: {what}; "
+                             f"{len(before)} bytes before, {len(now)} after")]
+        return []
+
+    def _judge_unreadable(self, what: str, name: str, record: Path, before: bytes) -> list[tuple[str, str]]:
+        app = self.app
+        if self._notice(f"Could not read {name}") is None:
+            return [("data", f"a start over a state record it could not read said nothing of it: {what}; "
+                             f"the notifications: {self._notices()}")]
+        found: list[tuple[str, str]] = []
+
+        def readable_again() -> None:
+            # The quit wrote every record the session changed: not this one.
+            found.extend(self._left_alone(what, record, before))
+            if record.exists():
+                record.chmod(0o600)
+        if not self._quit_discarding():
+            return [("expect", f"an app that could not read a state record neither quit nor asked: {what}")]
+        app.restart(between=readable_again, record=False)
+        if found:
+            return found
+        if not app.alive():
+            return [("data", f"the app did not start once its state record could be read again: {what}")]
+        time.sleep(1.0 * q.SLOW_FACTOR)
+        still = [message for message in self._notices()
+                 if message.startswith((f"Could not read {name}", f"Found damage in {name}"))]
+        if still:
+            return [("data", f"a state record that can be read again is still reported: {what}; {still[0]!r}")]
+        return []
+
+
+class ReminderClock:
+    """A note's reminder when its time comes, without waiting for it: the
+    `note-clock` query moves the clock the reminders read (and the app's alarm
+    is set by) ahead to the earliest pending one.
+
+    What the app owes: every reminder due by the new time has rung -- it is
+    marked unseen, its next time is none or later, and a notice names its note
+    -- and none that is due later has. A reminder already overdue before the
+    move is not judged: one found overdue at a start is held until the notes
+    have synced (NoteReminderService's launch hold)."""
+
+    TOLD_SECONDS = 10.0
+
+    def __init__(self, app: q.App):
+        self.app = app
+        self.outcomes: collections.Counter[str] = collections.Counter()
+
+    def run(self) -> list[tuple[str, str]]:
+        try:
+            before = self.app.query("note-clock")
+            pending = [row["due"] for row in before.get("reminders") or [] if row.get("due", 0) > before["now"]]
+            if not pending:
+                self.outcomes["nothing pending"] += 1
+                return []
+            after = self.app.query("note-clock", {"advance": min(pending) - before["now"]})
+            found, rung = self.judge(before, after)
+            for note in rung:
+                name = Path(note).stem
+                if not self._told(f"Reminder: {name}"):
+                    found.append(f"the reminder of {note} rang and no notice names the note")
+        except q.QaFailure:
+            self.outcomes["no answer"] += 1
+            return []
+        self.outcomes["disagreed" if found else f"rang:{len(rung)}"] += 1
+        return [("state", detail) for detail in found]
+
+    def _told(self, opening: str) -> bool:
+        end = time.monotonic() + self.TOLD_SECONDS * q.SLOW_FACTOR
+        while True:
+            if any(message.startswith(opening) for message in _notice_texts(self.app)):
+                return True
+            if _past(end):
+                return False
+            time.sleep(0.1)  # pragma: no mutate
+
+    @staticmethod
+    def judge(before: dict[str, Any], after: dict[str, Any]) -> tuple[list[str], list[str]]:
+        """(what is wrong, the notes whose reminder rang) between two answers
+        of `note-clock`.
+
+        >>> before = {"now": 100, "reminders": [{"note": "a.md", "due": 160, "unseen": False},
+        ...     {"note": "b.md", "due": 9000, "unseen": False}, {"note": "late.md", "due": 50, "unseen": False}]}
+        >>> ReminderClock.judge(before, {"now": 161, "reminders": [{"note": "a.md", "due": 0, "unseen": True},
+        ...     {"note": "b.md", "due": 9000, "unseen": False}, {"note": "late.md", "due": 50, "unseen": False}]})
+        ([], ['a.md'])
+        >>> wrong, rung = ReminderClock.judge(before, {"now": 161, "reminders": [
+        ...     {"note": "a.md", "due": 160, "unseen": False}, {"note": "b.md", "due": 0, "unseen": True}]})
+        >>> for line in wrong:
+        ...     print(line)
+        the reminder of a.md was due at 160 and at 161 it has not rung (due 160, unseen False)
+        the reminder of b.md is due at 9000 and at 161 it has rung or moved (due 0, unseen True)
+        the reminder of late.md is gone after the clock moved
+        """
+        now = after["now"]
+        rows = {row["note"]: row for row in after.get("reminders") or []}
+        wrong: list[str] = []
+        rung: list[str] = []
+        for was in before.get("reminders") or []:
+            note, due = was["note"], was.get("due", 0)
+            row = rows.get(note)
+            if row is None:
+                wrong.append(f"the reminder of {note} is gone after the clock moved")
+            elif before["now"] < due <= now:
+                if row.get("unseen") and (row.get("due", 0) == 0 or row["due"] > now):
+                    rung.append(note)
+                else:
+                    wrong.append(f"the reminder of {note} was due at {due} and at {now} it has not rung "
+                                 f"(due {row.get('due')}, unseen {row.get('unseen')})")
+            elif due > now and (row.get("due") != due or row.get("unseen") != was.get("unseen")):
+                wrong.append(f"the reminder of {note} is due at {due} and at {now} it has rung or moved "
+                             f"(due {row.get('due')}, unseen {row.get('unseen')})")
+        return wrong, rung
+
+
+def cold_start_spec(rng: random.Random, files: list[str]) -> dict[str, Any]:
+    """A `--control-spec` for a cold start, drawn from `rng`: settings (one the
+    app does not have among them), files to open, breakpoints with every
+    option, function breakpoints, commands (one unknown). Paths are the
+    project's own, relative."""
+    named = [name for name in files if name and not name.endswith("/")] or ["README.md"]
+    spec: dict[str, Any] = {
+        "settings": {"editor.tab_size": rng.choice(("2", "3", "8")), "no.such_setting": "1"},
+        "open": rng.sample(named, min(len(named), rng.randint(1, 2))),
+        "commands": [rng.choice(("sidebar-show git", "sidebar-show search", "toggle-terminal")), "no-such-command"],
+    }
+    if rng.random() < 0.5:
+        spec["settings"]["editor.wrap"] = rng.choice(("word", "off"))
+    if rng.random() < 0.8:
+        spec["breakpoints"] = [
+            {"file": rng.choice(named), "line": rng.randint(1, 9),
+             **rng.choice(({}, {"condition": "argc > 1"}, {"hitCondition": "3"}, {"logMessage": "at {argc}"},
+                           {"enabled": False}, {"condition": "n == 2", "hitCondition": "2", "logMessage": "n"}))}
+            for _ in range(rng.randint(1, 3))]
+    if rng.random() < 0.6:
+        spec["functionBreakpoints"] = [{"name": "main"},
+                                       {"name": f"run_{rng.randint(1, 9)}", "condition": "x > 0", "enabled": False}]
+    return spec
+
+
+class ColdStartSpec:
+    """A cold start from `--control --control-spec <file>`: the app is quit with
+    nothing unsaved and started on a spec, as a script or an agent starts it.
+
+    What the start owes (dev-docs/control/control-channel.md, "Cold-start
+    spec"): it answers every entry on its output, `ok` or not with a reason;
+    a setting it has holds the value asked and one it does not have is
+    refused; every breakpoint and function breakpoint of the spec is set with
+    its condition, hit condition, log message and enabled state; every file
+    of `open` is a tab. And the settings are for that start only: the next
+    plain start has the values from before."""
+
+    def __init__(self, app: q.App):
+        self.app = app
+        self.outcomes: collections.Counter[str] = collections.Counter()
+
+    def _settings(self) -> dict[str, str]:
+        return {row["id"]: row.get("value") for row in self.app.query("settings") if row.get("id")}
+
+    def _applied(self) -> dict[str, dict[str, Any]]:
+        applied: dict[str, dict[str, Any]] = {}
+        if not self.app.log_path:
+            return applied
+        for line in self.app.log_path.read_text(errors="replace").splitlines():
+            if line.startswith("{") and '"applied"' in line:
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                applied[row.get("applied", "")] = row
+        return applied
+
+    def run(self, spec: dict[str, Any]) -> list[tuple[str, str]]:
+        app = self.app
+        try:
+            before = self._settings()
+            path = Path(app.work) / "cold-start-spec.json"
+            path.write_text(json.dumps(spec))
+            extra = list(app._extra_args)
+            app._extra_args = extra + ["--control", "--control-spec", str(path)]
+            try:
+                app.restart(record=False)
+            finally:
+                app._extra_args = extra
+            if not app.alive():
+                self.outcomes["did not start"] += 1
+                return [("state", "the app did not start from a control spec")]
+            found = self.judge(spec, Path(app.project), self._applied(), set(before), self._settings(),
+                               app.query("breakpoints"), app.query("function-breakpoints"),
+                               [tab["path"] for tab in app.query("tabs") if tab.get("path")])
+            app.restart(record=False)
+            after = self._settings()
+            found += [f"a control spec's setting outlived its start: {key} is {after.get(key)!r}, was {value!r}"
+                      for key, value in sorted(before.items()) if key in spec.get("settings", {})
+                      and after.get(key) != value]
+        except q.QaFailure:
+            self.outcomes["no answer"] += 1
+            return []
+        self.outcomes["disagreed" if found else "applied"] += 1
+        return [("state", detail) for detail in found]
+
+    @staticmethod
+    def judge(spec: dict[str, Any], project: Path, applied: dict[str, dict[str, Any]], known: set[str],
+              settings: dict[str, str], breakpoints: list[dict[str, Any]], functions: list[dict[str, Any]], tabs: list[str]) -> list[str]:
+        found = []
+
+        def answer(command: str) -> dict[str, Any] | None:
+            row = applied.get(command)
+            if row is None:
+                found.append(f"a control spec's entry was not answered: {command}")
+            elif not isinstance(row.get("ok"), bool) or (not row["ok"] and not row.get("error")):
+                found.append(f"a control spec's entry was answered without a verdict or a reason: {row}")
+            return row
+        for key, value in sorted((spec.get("settings") or {}).items()):
+            row = answer(f"set-setting {key} {value}")
+            if row is None:
+                continue
+            if key not in known:
+                if row.get("ok"):
+                    found.append(f"a control spec's setting the app does not have was taken: {key}")
+            elif row.get("ok") and settings.get(key) != value:
+                found.append(f"a control spec set {key} to {value} and it is {settings.get(key)!r}")
+        for command in spec.get("commands") or []:
+            answer(command)
+        for name in spec.get("open") or []:
+            if str(project / name) not in tabs:
+                found.append(f"a control spec's file is not open: {name}")
+        held = {(entry.get("file"), row.get("line")): row for entry in breakpoints for row in entry.get("breakpoints", [])}
+        last = {(str(project / want["file"]), want["line"]): want for want in spec.get("breakpoints") or []}
+        for (file, line), want in sorted(last.items()):
+            row = held.get((file, line))
+            asked = (want.get("enabled", True), want.get("condition"), want.get("hitCondition"), want.get("logMessage"))
+            if row is None:
+                found.append(f"a control spec's breakpoint is not set: {want['file']}:{line}")
+            elif (row.get("enabled"), row.get("condition"), row.get("hitCondition"), row.get("logMessage")) != asked:
+                found.append(f"a control spec's breakpoint {want['file']}:{line} is {row}, asked {want}")
+        named = {row.get("name"): row for row in functions}
+        for want in spec.get("functionBreakpoints") or []:
+            row = named.get(want["name"])
+            if row is None:
+                found.append(f"a control spec's function breakpoint is not set: {want['name']}")
+            elif (row.get("enabled"), row.get("condition")) != (want.get("enabled", True), want.get("condition")):
+                found.append(f"a control spec's function breakpoint {want['name']} is {row}, asked {want}")
+        return found
+
+
+class SelfAccount:
+    """The app's two accounts of itself, asked at the end of every run and held
+    against what the run can see.
+
+    The `surface` query is the inventory the monkey's coverage is measured
+    against, read from the app's registries "so it cannot drift": what the app
+    shows right now -- its focus, sidebar view, panel content, overlay mode,
+    every tab's kind, every command a menu row names -- must be in it. The
+    `memory` query is what the leak oracle subtracts from the process's memory
+    before it calls the rest a leak: its totals must be the sum of its rows,
+    with the text and history of a buffer counted once however many views show
+    it, or the budget moves by bytes nobody holds."""
+
+    BYTE_FIELDS = ("textBytes", "undoHistory", "layoutCache", "highlightTokens", "highlightStates",
+                   "caretCaches", "diff")
+    ONCE_PER_DOCUMENT = ("textBytes", "undoHistory")
+
+    def __init__(self, app: q.App):
+        self.app = app
+        self.outcomes: collections.Counter[str] = collections.Counter()
+
+    def check(self) -> list[tuple[str, str]]:
+        try:
+            surface = self.app.query("surface")
+            shown = self.shown(self.app.ui(), self.app.query("tabs"))
+            memory = self.app.query("memory")
+        except q.QaFailure:
+            self.outcomes["no answer"] += 1
+            return []
+        found = self.surface_findings(surface, shown) + self.memory_findings(memory)
+        self.outcomes["disagreed" if found else "agreed"] += 1
+        return [("state", detail) for detail in found]
+
+    @staticmethod
+    def shown(ui: dict[str, Any], tabs: list[dict[str, Any]]) -> dict[str, set[str]]:
+        """What the app shows now, by the inventory list that must name it."""
+        def visible(part: str, field: str) -> set[str]:
+            state = ui.get(part) or {}
+            return {state[field]} if state.get("visible") and state.get(field) else set()
+        return {
+            "focusTargets": {ui["focus"]} if ui.get("focus") else set(),
+            "sidebarViews": visible("sidebar", "view"),
+            "panelContents": visible("panel", "content"),
+            "overlayModes": visible("overlay", "mode"),
+            "tabKinds": {tab["kind"] for tab in tabs if tab.get("kind")},
+        }
+
+    @staticmethod
+    def surface_findings(surface: dict[str, Any], shown: dict[str, set[str]]) -> list[str]:
+        """
+        >>> inventory = {"commands": ["save"], "focusTargets": ["editor"], "tabKinds": ["editor"],
+        ...              "menus": {"File": [{"label": "Save", "command": "save"}, {"label": "More", "submenu": "Go"}]},
+        ...              "contextMenus": {"file": [{"label": "Open"}, {"label": "Cut", "command": "cut"}]}}
+        >>> for line in SelfAccount.surface_findings(inventory, {"focusTargets": {"editor"}, "tabKinds": {"notes"}}):
+        ...     print(line)
+        the app shows a notes the surface inventory's tabKinds does not list
+        the surface inventory's menu File opens a submenu Go it does not list
+        the surface inventory's context menu file runs cut, which is not one of its commands
+        """
+        found = []
+        for inventory, names in sorted(shown.items()):
+            for name in sorted(names - set(surface.get(inventory) or [])):
+                found.append(f"the app shows a {name} the surface inventory's {inventory} does not list")
+        commands = set(surface.get("commands") or [])
+        menus = surface.get("menus") or {}
+        for kind, table in (("menu", menus), ("context menu", surface.get("contextMenus") or {})):
+            for title, rows in sorted(table.items()):
+                for row in rows:
+                    if "command" in row and row["command"] not in commands:
+                        found.append(f"the surface inventory's {kind} {title} runs {row['command']}, "
+                                     "which is not one of its commands")
+                    if "submenu" in row and row["submenu"] not in menus:
+                        found.append(f"the surface inventory's {kind} {title} opens a submenu "
+                                     f"{row['submenu']} it does not list")
+        return found
+
+    @classmethod
+    def memory_findings(cls, memory: dict[str, Any]) -> list[str]:
+        """
+        >>> row = {"document": 0, "textBytes": 10, "undoHistory": 4, "layoutCache": 7, "path": "/p/a"}
+        >>> second = {**row, "textBytes": 10, "undoHistory": 0}
+        >>> for line in SelfAccount.memory_findings({"views": [row, second], "totals": {
+        ...         "documents": 2, "textBytes": 10, "undoHistory": 4, "layoutCache": 14}}):
+        ...     print(line)
+        the memory account counts textBytes of /p/a again for a second view of the same buffer (10 bytes)
+        the memory account's total textBytes is 10 and its rows add up to 20
+        the memory account's totals say 2 documents and its rows show 1
+        """
+        views = memory.get("views") or []
+        totals = memory.get("totals") or {}
+        found = []
+        seen: set[Any] = set()
+        for view in views:
+            if view.get("document") in seen:
+                for field in cls.ONCE_PER_DOCUMENT:
+                    if view.get(field):
+                        found.append(f"the memory account counts {field} of {view.get('path')} again for a second "
+                                     f"view of the same buffer ({view[field]} bytes)")
+            seen.add(view.get("document"))
+        for field in cls.BYTE_FIELDS:
+            added = sum(int(view.get(field) or 0) for view in views)
+            if int(totals.get(field) or 0) != added:
+                found.append(f"the memory account's total {field} is {totals.get(field)} and its rows add up to {added}")
+        if int(totals.get("documents") or 0) != len(seen):
+            found.append(f"the memory account's totals say {totals.get('documents')} documents and its rows "
+                         f"show {len(seen)}")
+        return found
+
+
+def _remote_of(app: Any, mirror: Path) -> dict[str, Any]:
+    """The status query's `remote` when the project at `mirror` is in front,
+    else {} (another project is, or the app did not answer)."""
+    try:
+        status = app.query("status")
+    except q.QaFailure:
+        return {}
+    root = status.get("projectRoot")
+    if not root or Path(root) != Path(mirror):
+        return {}
+    return status.get("remote") or {}
+
+
+class HostStall:
+    """The host stops answering: its server is stopped where it stands, so it
+    reads nothing, answers nothing and closes nothing -- a host that hangs, or
+    a network that drops packets without a reset. No kill tells the app; only
+    its own heartbeat can (LinkHeartbeat: a ping every 2 s, dead after three
+    unanswered).
+
+    What the app owes: it notices -- the project stops saying it is connected,
+    or a new session is up -- within the heartbeat's limit and some room. That
+    nothing was lost while it lasted is the convergence oracle's, which the
+    run asks next. (Whether a stalled session is gone from the host afterwards
+    is not judged: the notes link and the terminals hold sessions of their
+    own, which need not have given up in the seconds the stall lasts.)"""
+
+    NOTICE_SECONDS = 30.0
+
+    def __init__(self, app: q.App, host: Any, mirror: Path):
+        self.app = app
+        self.host = host
+        self.mirror = mirror
+        self.outcomes: collections.Counter[str] = collections.Counter()
+
+    def run(self) -> list[tuple[str, str]]:
+        if _remote_of(self.app, self.mirror).get("state") != "ready":
+            self.outcomes["not connected"] += 1
+            return []
+        stalled = set(self.host.server_pids())
+        if not stalled:
+            self.outcomes["no server"] += 1
+            return []
+        self.host.fault("stall")
+        try:
+            noticed = self._noticed(stalled)
+        finally:
+            self.host.fault("resume")
+        if not self.app.alive():
+            self.outcomes["app died"] += 1
+            return []
+        if not noticed:
+            self.outcomes["unnoticed"] += 1
+            seconds = self.NOTICE_SECONDS * q.SLOW_FACTOR
+            return [("remote", f"the host answered nothing for {seconds:.0f} s and the project went on "
+                               "saying it is connected")]
+        self.outcomes["noticed"] += 1
+        return []
+
+    def _noticed(self, stalled: set[int]) -> bool:
+        end = time.monotonic() + self.NOTICE_SECONDS * q.SLOW_FACTOR
+        while self.app.alive():
+            if _remote_of(self.app, self.mirror).get("state") != "ready":
+                return True
+            if set(self.host.server_pids()) - stalled:
+                return True
+            if _past(end):
+                return False
+            time.sleep(0.2)  # pragma: no mutate
+        return True  # pragma: no mutate
+
+
+class PushRefused:
+    """The host refuses a save: the file there is read-only in a directory that
+    takes no new file, as after a chmod or on a full or read-only disk. The
+    text is typed and saved in the editor all the same.
+
+    What the app owes: the user is told which file the host did not take (a
+    notice, and the project counts it blocked); the text is in the mirror --
+    what was typed is not lost; the host's file is what it was; and once the
+    host takes writes again the save arrives, by itself or at the latest by
+    the row's Retry."""
+
+    TOLD_SECONDS = 30.0
+    ARRIVE_SECONDS = 30.0
+
+    def __init__(self, app: q.App, mirror: Path, host_root: Path):
+        self.app = app
+        self.mirror = mirror
+        self.host_root = host_root
+        self.outcomes: collections.Counter[str] = collections.Counter()
+
+    def _remote(self) -> dict[str, Any]:
+        return _remote_of(self.app, self.mirror)
+
+    def candidate(self, files: list[str]) -> str | None:
+        """The first of `files` both sides hold alike as a regular file of text."""
+        for name in files:
+            host, mirror = self.host_root / name, self.mirror / name
+            try:
+                if host.is_symlink() or not host.is_file():
+                    continue
+                data = host.read_bytes()
+                if data != mirror.read_bytes():
+                    continue
+                data.decode("utf-8")  # pragma: no mutate
+            except (OSError, UnicodeDecodeError):
+                continue
+            return name
+        return None
+
+    def run(self, name: str, marker: str) -> list[tuple[str, str]]:
+        """Types `marker` as the first line of `name` and saves it while the
+        host refuses the write."""
+        remote = self._remote()
+        if not RemoteConvergence.settled(remote) or remote.get("blocked") or remote.get("conflicts"):
+            self.outcomes["not settled"] += 1
+            return []
+        host_file = self.host_root / name
+        before = host_file.read_bytes()
+        modes = (host_file.stat().st_mode & 0o7777, host_file.parent.stat().st_mode & 0o7777)
+        host_file.chmod(0o444)
+        host_file.parent.chmod(0o555)
+        try:
+            self.app.send_line(f"open {q.quote_arg(str(self.mirror / name))}", record=False)
+            self.app.send_line("goto 1:1", record=False)
+            self.app.send_line("type " + q.quote_arg(marker + "\n"), record=False)
+            self.app.send_line("save", record=False)
+            found = self._refused(name, marker, host_file, before)
+        except q.QaFailure as error:
+            self.outcomes["not typed"] += 1
+            found = [] if not self.app.alive() else [("remote", f"a save the host refuses could not be made: {error}")]
+        finally:
+            host_file.parent.chmod(modes[1])
+            host_file.chmod(modes[0])
+        if found or not self.app.alive():
+            return found
+        if not self._arrived(host_file, marker):
+            self.outcomes["not sent after"] += 1
+            return [("remote", f"a save the host refused was not sent once the host took it: {name} "
+                               f"({self._remote().get('blocked')} blocked)")]
+        self.outcomes["refused and sent"] += 1
+        return []
+
+    def _refused(self, name: str, marker: str, host_file: Path, before: bytes) -> list[tuple[str, str]]:
+        end = time.monotonic() + self.TOLD_SECONDS * q.SLOW_FACTOR
+        while True:
+            notices = _notice_texts(self.app)
+            told = any(message.startswith(f"Cannot save {name} on ") for message in notices)
+            if told and self._remote().get("blocked"):
+                break
+            if _past(end):
+                self.outcomes["not told"] += 1
+                return [("remote", f"a save the host refused was not reported: {name} "
+                                   f"({self._remote().get('blocked')} blocked; the notifications: {notices})")]
+            time.sleep(0.2)  # pragma: no mutate
+        if marker.encode() not in (self.mirror / name).read_bytes():
+            self.outcomes["text lost"] += 1
+            return [("data", f"the text of a save the host refused is not in the mirror: {name}")]
+        if host_file.read_bytes() != before:
+            self.outcomes["host changed"] += 1
+            return [("remote", f"the host's file changed under a save it refused: {name}")]
+        return []
+
+    def _arrived(self, host_file: Path, marker: str) -> bool:
+        seconds = self.ARRIVE_SECONDS * q.SLOW_FACTOR
+        for retry in (False, True):
+            if retry:
+                self.app.send_line(f"remote-blocked {q.quote_arg(str(self.mirror))} retry", record=False)
+            end = time.monotonic() + seconds
+            while not _past(end):
+                if marker.encode() in host_file.read_bytes() and not self._remote().get("blocked"):
+                    return True
+                time.sleep(0.2)  # pragma: no mutate
+        return False
+
+
+NOTES_HUB_OPS = ("create", "rewrite", "append", "delete", "folder", "rename")
+
+
+def apply_to_notes_hub(hub: Path, op: str, counter: int) -> str:
+    """One change of the second client: another machine's notes arriving on the
+    hub, as files in the hub's notes folder. Picks its note by `counter` among
+    the notes there (sorted), so a replay changes the same one; what it did.
+
+    >>> import tempfile
+    >>> hub = Path(tempfile.mkdtemp()) / "notes"
+    >>> apply_to_notes_hub(hub, "create", 1), apply_to_notes_hub(hub, "folder", 2)
+    ('created hub-1.md', 'created Hub 2/inside-2.md')
+    >>> apply_to_notes_hub(hub, "append", 3), (hub / "hub-1.md").read_text().splitlines()[1:]
+    ('appended to hub-1.md', ['written on another machine', 'added by the other machine 3'])
+    >>> apply_to_notes_hub(hub, "rewrite", 4), (hub / "Hub 2/inside-2.md").read_text().splitlines()
+    ('rewrote Hub 2/inside-2.md', ['# Rewritten 4', 'by the other machine'])
+    >>> apply_to_notes_hub(hub, "rename", 5), apply_to_notes_hub(hub, "delete", 6)
+    ('renamed hub-1.md to hub-1-moved-5.md', 'deleted Hub 2/inside-2.md')
+    >>> (hub / ".sync").mkdir(); _ = (hub / ".sync" / "state.md").write_text("the hub's own")
+    >>> apply_to_notes_hub(hub, "delete", 7), apply_to_notes_hub(hub, "delete", 8), sorted(p.name for p in hub.iterdir())
+    ('deleted hub-1-moved-5.md', 'nothing to delete', ['.sync', 'Hub 2'])
+    """
+    hub.mkdir(parents=True, exist_ok=True)
+    notes = sorted(path for path in hub.rglob("*.md")
+                   if path.is_file() and path.relative_to(hub).parts[0] != ".sync")
+    if op == "create":
+        (hub / f"hub-{counter}.md").write_text(f"# From the hub {counter}\nwritten on another machine\n")
+        return f"created hub-{counter}.md"
+    if op == "folder":
+        folder = hub / f"Hub {counter}"
+        folder.mkdir(exist_ok=True)
+        (folder / f"inside-{counter}.md").write_text(f"# Inside {counter}\nfrom the other machine\n")
+        return f"created Hub {counter}/inside-{counter}.md"
+    if not notes:
+        return f"nothing to {op}"
+    note = notes[counter % len(notes)]
+    name = note.relative_to(hub).as_posix()
+    if op == "rewrite":
+        note.write_text(f"# Rewritten {counter}\nby the other machine\n")
+        return f"rewrote {name}"
+    if op == "append":
+        with note.open("a") as out:
+            out.write(f"added by the other machine {counter}\n")
+        return f"appended to {name}"
+    if op == "delete":
+        note.unlink()
+        return f"deleted {name}"
+    if op == "rename":
+        moved = note.with_name(f"{note.stem}-moved-{counter}.md")
+        note.rename(moved)
+        return f"renamed {name} to {moved.relative_to(hub).as_posix()}"
+    raise ValueError(f"unknown notes hub change {op!r}")
+
+
+def notes_tree(root: Path) -> dict[str, str]:
+    """{relative path: sha256} of the notes under `root`; the sync's own folder
+    (`.sync`) is each side's and not compared."""
+    out = {}
+    if not root.is_dir():
+        return out
+    for path in root.rglob("*"):
+        rel = path.relative_to(root)
+        if path.is_file() and rel.parts[0] != ".sync":
+            out[rel.as_posix()] = _sha256_file(path) or "unreadable"
+    return out
+
+
+class NotesConvergence:
+    """The notes on this machine and on the hub are the same files once the
+    sync has nothing left to do: the `remote` profile links the app's notes to
+    its loopback host (`notes.sync_host`), the run edits notes in the app while
+    a second client changes the hub's (`apply_to_notes_hub`), and whatever
+    both did -- an edit of one note on both sides, a delete against an edit, a
+    rename -- the two folders must end alike: a merge on both, or the loser
+    kept as a conflict copy on both, never a change on one side only.
+
+    A note another program wrote here travels when the Notes place's watch
+    reports it or `notes-sync` runs (openspec/specs/notes-sync), and the place
+    need not be showing: so the check runs `notes-sync` first. It then waits
+    for the sync to say `synced` with nothing waiting, and compares only then. A sync that is stopped with a reason, or holds a problem row,
+    has asked the user: not compared. One that never settles is a finding."""
+
+    SETTLE_SECONDS = 90.0
+    AGREE_SECONDS = 15.0
+
+    def __init__(self, app: q.App, hub: Path, local: Path):
+        self.app = app
+        self.hub = hub
+        self.local = local
+        self.evidence: dict[str, bytes] = {}
+        self.outcomes: collections.Counter[str] = collections.Counter()
+        self.end_by: float | None = None
+
+    def _wait_end(self, seconds: float) -> float:
+        end = time.monotonic() + seconds * q.SLOW_FACTOR
+        return end if self.end_by is None else min(end, self.end_by)
+
+    def _sync(self) -> dict[str, Any] | None:
+        try:
+            return self.app.ui().get("notesSync")
+        except q.QaFailure:
+            return None
+
+    def check(self) -> list[tuple[str, str]]:
+        self.evidence = {}
+        if not self.app.alive():
+            return []
+        deadline = self._wait_end(self.SETTLE_SECONDS)
+        asked = False  # pragma: no mutate
+        while True:
+            sync = self._sync()
+            if sync is None:
+                self.outcomes["unlinked"] += 1
+                return []
+            if sync.get("state") == "stopped" or sync.get("problems"):
+                self.outcomes["asked the user"] += 1
+                return []
+            if not asked:
+                asked = True
+                try:
+                    self.app.send_line("notes-sync", record=False)
+                except q.QaFailure:
+                    self.outcomes["unlinked"] += 1
+                    return []
+                time.sleep(0.3)  # pragma: no mutate
+                continue
+            if sync.get("state") == "synced" and not sync.get("waiting"):
+                break
+            if _past(deadline):
+                if self.end_by is not None and _past(self.end_by):
+                    self.outcomes["out-of-time"] += 1
+                    return []
+                self.outcomes["unsettled"] += 1
+                self.evidence = {"notes-sync.json": json.dumps(sync, indent=1).encode()}
+                return [("remote", f"the notes did not sync within {self.SETTLE_SECONDS * q.SLOW_FACTOR:.0f} s "
+                                   f"(state {sync.get('state')}, {sync.get('waiting')} waiting: {sync.get('text')})")]
+            time.sleep(0.3)  # pragma: no mutate
+        deadline = self._wait_end(self.AGREE_SECONDS)
+        while True:
+            hub, local = notes_tree(self.hub), notes_tree(self.local)
+            diff = RemoteConvergence.differing(hub, local)
+            if not diff or _past(deadline):
+                break
+            time.sleep(0.3)  # pragma: no mutate
+        if not diff:
+            self.outcomes[f"agreed:{len(hub)}"] += 1
+            return []
+        again = self._sync() or {}
+        if again.get("state") != "synced" or again.get("waiting") or again.get("problems"):
+            self.outcomes["moved on"] += 1
+            return []
+        self.outcomes["differ"] += 1
+
+        def side(path: str) -> str:
+            return ("only on the hub" if path not in local else "only on this machine" if path not in hub
+                    else "differs")
+        self.evidence = {"notes-trees.json": json.dumps({"hub": hub, "local": local}, indent=1, sort_keys=True).encode()}
+        return [("remote", f"the notes are synced and the hub's differ from this machine's in {len(diff)} file(s): "
+                           + ", ".join(f"{path} ({side(path)})" for path in diff[:4]))]
 
 
 class RemoteConvergence:

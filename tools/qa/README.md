@@ -462,6 +462,64 @@ up again. The app installs the `microide-server` beside its binary
 (`$MICROIDE_SERVER_BINARY` overrides). A host whose driver died is stopped by
 the next one to start.
 
+Two of its faults have a verdict of their own, beside what the convergence
+oracle says after them. **The host stops answering** (`HostStall`, the fault
+`stall`): the host's end of the session is stopped where it stands (SIGSTOP),
+so nothing is closed and only the app's heartbeat can tell; the project must
+stop saying it is connected, or have a new session up, within the heartbeat's
+limit and some room. **The host refuses a save** (`PushRefused`,
+`refuse:<file>`): the file is made read-only in a directory that takes no new
+file, a line is typed and saved in the editor; the user must be told which file
+the host did not take (the notice and the project's `blocked` count), the typed
+text must be in the mirror, the host's file must be what it was, and once the
+host takes writes again the save must arrive (by itself, or at the latest by
+the row's Retry) and no longer count as blocked. Both are real faults of the
+host, not fault points in the app, and both are recorded
+(`{"external": "remote-fault", "target": "stall" | "refuse:<file>"}`).
+
+**The notes hub** (`NotesConvergence`). The `remote` profile also links the
+app's notes to its host (`notes.sync_host`), so the host is the notes hub. A
+second client is scripted: `apply_to_notes_hub` creates, rewrites, appends to,
+deletes, renames and files notes in the hub's folder as another machine's sync
+would leave them (`{"external": "notes-hub", "target": <op>, "counter": n}`),
+while the run makes and edits notes in the app and asks for a sync. Whenever
+the project's trees are compared the notes are too. The check runs
+`notes-sync` first: a note another program wrote into this machine's folder
+travels when the Notes place's watch reports it or a sync is asked for
+(openspec/specs/notes-sync), and the place need not be showing. Once the sync says
+`synced` with nothing waiting, the hub's notes and this machine's must be the
+same files -- an edit on both sides ends as a merge or a conflict copy on
+both, never a change on one side only. A sync that stopped with a reason or
+holds a problem row has asked the user and is not compared; one that never
+settles is a finding. The second client writes files; it is not a second app
+speaking the sync protocol (`remote.py`'s NC group is, in the qa-remote lane).
+
+**What the app says of itself** (`SelfAccount`, at the end of every run). The
+`surface` query is the inventory coverage is measured against, and the `memory`
+query what the leak oracle subtracts before it calls the rest a leak; neither
+was asked by an ordinary run. The focus, sidebar view, panel content, overlay
+mode and tab kinds the app shows must be in the inventory, and every command or
+submenu one of its menu rows names; the memory account's totals must be the sum
+of its rows, a buffer's text and history counted once however many views show
+it.
+
+**A cold start from a control spec** (`ColdStartSpec`, the `coldstart` source of
+the `crash` profile). With nothing unsaved the app is quit and started with
+`--control --control-spec <file>` on a spec drawn for the step: settings (one
+the app does not have), files to open, breakpoints with a condition, a hit
+condition, a log message or disabled, function breakpoints, commands (one
+unknown). The start must answer every entry on its output, `ok` or not with a
+reason; a setting it has holds the value asked and one it has not is refused;
+every breakpoint is set as asked; every file is a tab; and the next plain
+start has the settings from before. The row holds the spec
+(`{"external": "cold-start", "target": "<the spec>"}`).
+
+**A reminder's time, come without waiting** (`ReminderClock`). A `notes-remind`
+the run sets is followed by the `note-clock` query moving the reminders' clock
+to the earliest pending one: every reminder due by then must have rung (unseen,
+its next time none or later, a notice naming the note) and none due later may
+have. Recorded as `{"external": "note-clock"}`.
+
 **What the run never chooses.** Quit, the native dialogs, the window's own
 buttons -- and a row of the worktree pick that is another
 working tree (`WORKTREE_PREFIX`): choosing it opens that tree as the project
@@ -495,6 +553,26 @@ a payload for each tab's kind, one Untitled number per buffer, carets inside
 their buffers, and every twentieth step the focused editor's layout tables
 against a fresh build).
 
+**A state record damaged at the next start** (`StateLoadFault`, the `statefault`
+source of the `crash` profile). With nothing unsaved, the app is quit as a
+person quits it and, while it is down, one of the records its next start reads
+(the recents, the launched project's session or its settings) is left with its
+first bytes overwritten, cut in half, or unreadable. The start owes the user
+what `PersistenceService` promises: it starts and names the record; damage it
+could tell is set aside and the file the notice names holds the damaged bytes;
+a record it could not read is byte for byte what it was after the session's
+quit, and once it can be read again the next start has nothing to say. The
+fault is real (the file, not a compiled-in fault point) and recorded
+(`{"external": "state-fault", "target": "<kind>:<record>"}`), so a replay
+damages the same record the same way; the summary's `state_faults` counts
+each kind, and `no record` when the run had not written one to damage.
+The start over an unreadable session may come up with unsaved text all the
+same: the reader falls back to the record's previous version (`.bak`), which
+can hold a buffer that was saved since, and a session that is not written
+cannot keep it, so that quit asks. The oracle answers Discard (`asked before
+the quit` in the summary). Its restarts are not recorded beside its row: a
+replay redoes them by itself.
+
 **Scaling** (`scaling.py`, the `scaling` profile: `run.py monkey --profile scaling
 --steps 8`): each step times one operation -- typing and Backspace at a caret per
 line, an edit in a long file, a sort, a search with a match per line, an open
@@ -507,6 +585,18 @@ found before the input is large enough to hit the latency budget (a Backspace at
 probe's two timings are printed (`scaling: <probe> N: t, 2N: t`), so a run's log
 holds the curves. A probe whose setup is refused is skipped: this oracle measures
 time, the others own correctness.
+
+**Flows** (the `flows` profile: `run.py monkey --profile flows --seed N --steps
+20`): each step is one whole scenario of the suite on a fresh app, drawn by the
+seed without repeats, with the scenario's own expectations as its oracle beside
+the ones every launch has (the redraw verifier, the log, a crash). It is the
+soak's `flows` job, and one of the profiles its coverage job draws: the
+scenarios compose sequences no random walk does (a cold start from a
+`--control-spec`, a debug session stepped through, a note's reminder), and the
+soak plays them under its sanitizer, recorded and coverage builds. A seed
+leaves the summary a monkey seed leaves, a finding's `replay.json` names its
+`scenario`, and a replay of such a record plays the scenario again
+(`run.replay_scenario`); the minimiser keeps it whole.
 
 **Findings** are recorded and the run goes on (`--stop-at-first` for the old
 behaviour); a crash relaunches on the same profile, which exercises session

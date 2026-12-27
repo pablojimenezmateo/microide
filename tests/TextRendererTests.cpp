@@ -373,6 +373,43 @@ std::size_t CountPixelDifferencesInRect(SDL_Surface* lhs,
   return differences;
 }
 
+std::size_t PixelsOfColour(const SoftwareCanvas& canvas, SDL_FRect area, SDL_Color colour) {
+  std::size_t count = 0;
+  for (int y = static_cast<int>(area.y); y < static_cast<int>(area.y + area.h); ++y) {
+    for (int x = static_cast<int>(area.x); x < static_cast<int>(area.x + area.w); ++x) {
+      const SDL_Color pixel = canvas.PixelAt(x, y);
+      count += pixel.r == colour.r && pixel.g == colour.g && pixel.b == colour.b ? 1 : 0;
+    }
+  }
+  return count;
+}
+
+void TestTheFallbackBackendDrawsItsFixedCellsWithoutAFont() {
+  microide::render::DebugTextBackend backend;
+  Expect(std::string_view(backend.Name()) == "debug", "the backend without a font names itself");
+  Expect(backend.MeasureWidth("abc") == 3.0f * backend.CharWidth() &&
+             backend.MeasureWidthIfCheap("abc") == std::optional<float>(backend.MeasureWidth("abc")),
+         "it measures a cell per character, and that is always cheap");
+
+  SoftwareCanvas canvas{64, 32};
+  SDL_SetRenderDrawColor(canvas.renderer(), 0, 0, 0, 255);
+  SDL_RenderClear(canvas.renderer());
+  microide::render::StringTextureCache cache;
+  const SDL_Color red{255, 0, 0, 255};
+  const SDL_FRect whole{0.0f, 0.0f, 64.0f, 32.0f};
+  backend.DrawString(canvas.renderer(), cache, 8.0f, 8.0f, red, "");
+  backend.DrawString(nullptr, cache, 8.0f, 8.0f, red, "HH");
+  Expect(PixelsOfColour(canvas, whole, red) == 0, "an empty string or no renderer draws nothing");
+
+  backend.DrawString(canvas.renderer(), cache, 8.0f, 8.0f, red, "HH");
+  const SDL_FRect cells{8.0f, 8.0f, 2.0f * backend.CharWidth(), 8.0f};
+  const std::size_t inside = PixelsOfColour(canvas, cells, red);
+  Expect(inside > 0, "two characters are drawn in the colour asked for");
+  Expect(PixelsOfColour(canvas, whole, red) == inside, "and only inside the two cells they were given");
+  const SDL_FRect first_cell{8.0f, 8.0f, backend.CharWidth(), 8.0f};
+  Expect(PixelsOfColour(canvas, first_cell, red) * 2 == inside, "each in a cell of the width it measures");
+}
+
 void TestTheTestBinaryMeasuresTextInTheFontTheAppShips() {
   std::error_code ec;
   const std::filesystem::path beside = std::filesystem::read_symlink("/proc/self/exe", ec).parent_path() / "assets";
@@ -3790,6 +3827,8 @@ void TestACaretMoveThatGrowsTheStickyBandKeepsTheCaretInView() {
 void RegisterTextRendererTests(std::vector<TestCase>& tests) {
   AddTest(tests, "TextRenderer/ACaretMoveThatGrowsTheStickyBandKeepsTheCaretInView",
           TestACaretMoveThatGrowsTheStickyBandKeepsTheCaretInView);
+  AddTest(tests, "TextRenderer/TheFallbackBackendDrawsItsFixedCellsWithoutAFont",
+          TestTheFallbackBackendDrawsItsFixedCellsWithoutAFont);
   AddTest(tests, "TextRenderer/TheTestBinaryMeasuresTextInTheFontTheAppShips",
           TestTheTestBinaryMeasuresTextInTheFontTheAppShips);
   AddTest(tests, "TextRenderer clip-stable line keeps its pixels under a clip",

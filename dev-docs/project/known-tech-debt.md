@@ -172,23 +172,47 @@ side (`PushBatch` and what it decides from a write result) into a unit like
 `MirrorReconcile`. The engine keeps the queue and stays the table's one writer (the
 mutex invariant `CheckMirrorEngineHoldsItsMutexOverNoBlockingWork` stays on the engine).
 
-### TD-2026-12-27-483 — closing a project waits on the shell thread for a file read in flight.
+### TD-2026-12-27-485 — what the soak still does not reach on purpose.
 
-`WorkspaceShell::CloseProject` and the quit path call `SettleTabIoBeforeTeardown`, which
-ends in `FileReadService::FlushPendingReads()`: the shell thread sleeps until the one
-reader thread is idle. A read that is slow -- a 50 MB file, a disk under load -- is that
-long a freeze of the window. Soak 049ca74b0cee's second sighting is this wait: 2.64 s
-blocked in `TaskExecutor::WaitForIdle` under `CloseProject`, reached from a dirty
-prompt's save continuation. Its first sighting was the machine (page faults on the
-binary's own code), and the liveness oracle no longer files that kind.
+Left from the 2026-12-27 coverage round (`tools/qa/README.md` names what was added):
 
-The reads are cancelled first (`CancelAll`), so no completion lands on a project that is
-gone; the wait that remains is for the reader thread to leave the read it is in, which
-no flag interrupts, and the `on_worker` step that runs there. The flush is deliberate
-(`architecture-invariants.md`: close flushes only true file reads). To drop the wait,
-whatever an `on_worker` step touches has to be owned by the task itself, so that a
-project can be torn down while the reader finishes a read nobody wants. That moves the
-invariant, so it is a decision before it is a patch.
+- **Older rows of a host terminal** (`TerminalSessionHostHistory.cpp`: `RequestOlderHostHistory`,
+  `PrependHostHistory`, `FillHostGap`). They run when a terminal on the host holds more rows than
+  the attach sent (500 by default) and the user scrolls to its top. The `remote` profile opens host
+  terminals but never does the three steps in a row. Needed: a remote step that prints a few
+  thousand numbered lines, cuts the link, and scrolls to the top after the reattach, with an oracle
+  that the first line printed is reached (the host kept it) and no row is shown twice.
+- **A pull cut mid-transfer.** The link cut and server kill of the `remote` profile land between
+  operations far more often than inside one. A fault that stops the host's server (`SIGSTOP`, as
+  `HostStall` does) once a large file's transfer has started, then kills it, would aim at
+  `MirrorSyncEngine::ApplyFetched`'s partial paths; `RemoteConvergence` already judges the result.
+- **A second notes client that speaks the sync protocol.** `apply_to_notes_hub` writes the hub's
+  files as another machine's sync would leave them; it does not hold a session, so the hub's
+  per-client state (`NotesHubRecord`, the tombstone and conflict-copy paths of `NotesSyncPolicy`
+  that need two tables) is reached only by `remote.py`'s NC group in the qa-remote lane. Needed: a
+  second headless app (`--control`) with its own notes folder linked to the same hub.
+
+### TD-2026-12-27-484 — product functions that only tests call.
+
+The soak's function coverage (2026-12-27, `tools/soak/codecov.py`) lists these as never
+called, and no code under `src/` calls them: each is reached only through a test or the
+test access. The first three are how eleven tests each find a rect the product computes
+another way, so those tests check geometry the app does not use.
+
+| function | lines | tests that use it |
+| --- | --- | --- |
+| `WorkspaceShell::CurrentEditorLineRangeRect` (`shell/WorkspaceShellRedraw.cpp`) | 53 | 11 uses through `ActiveEditorLineRangeRect` |
+| `WorkspaceShell::CurrentMergeConflictRect` (`shell/WorkspaceShellMerge.cpp`) | 50 | 2, one test of `WorkspaceShellSessionTests.cpp` |
+| `TabStripService::ComputeVisibleTerminalTabs` (`services/TabStripService.cpp`) | 39 | 11 uses through `TerminalTabRect` / `ActiveTerminalTabRect`, with a header height of its own (28) |
+| `PluginHost::QueryDefinition`, `QueryReferences`, the synchronous ones (`plugin/PluginHostPublicApi.inc`) | 40 | 5; the app asks through the `Async` pair |
+| `SidebarViews` (`registries/WorkspaceSidebarRegistry.cpp`) | 21 | 2; the app lists through `OrderedSidebarViews` / `RailSidebarViews` |
+| `TerminalSelectionContainsCell` (`terminal/TerminalSelection.cpp`) | 16 | 7 |
+| `DocumentSnapshot::FromLines` (`editor/DocumentSnapshot.cpp`) | 15 | 3, as a fixture builder |
+
+To fix it, move each test to what the product reads (the prepared frame's rects, the
+strip's own cache, the asynchronous query) and delete the function; `FromLines` moves to
+the tests' support. `util::Sha256FileHex` and `DiagnosticsStore::SnapshotForOwner`, which
+had only a test of themselves, were deleted on 2026-12-27.
 
 ## Guardrails — rejected experiments, do not retry
 

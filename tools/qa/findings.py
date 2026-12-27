@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import hashlib
 import re
+import shutil
+from pathlib import Path
 
 # Run-specific parts of a message, in the order they are masked.
 _MASKS = (
@@ -285,6 +287,47 @@ def describe(kind: str, detail: str, context: str = "") -> str:
     if context:
         return f"{kind}: [{context}] {normalize(detail, kind)}"[:200]
     return f"{kind}: {normalize(detail, kind)}"[:200]
+
+
+def book(app, since: int, signatures: dict[str, dict], *, step: int, state: str) -> None:
+    """Books `app.findings[since:]` into `signatures` (signature -> the entry a
+    run's findings.json lists) and drops those whose signature the run has
+    seen, counting them; the first of each keeps its evidence directory. One
+    report's findings share a directory, so a repeated one gives it up only
+    when no first sighting is in it: removed under a new finding, the kill
+    report then wrote into nothing and the job died with every finding it
+    had (soak 66baa621cacb)."""
+    kept = app.findings[:since]
+    given_up: set[Path] = set()
+    ui = app.last_ui or {}
+    for finding in app.findings[since:]:
+        context = paint_context(finding.detail, ui.get("surfaces"), ui.get("elements"))
+        # A crash is keyed on the stack the app printed on its way down
+        # (App.crash_stack, resolved): "microide exited (-6)" was one
+        # signature for every assertion and segfault of an unsanitized build.
+        log_text = app.log_tail() if finding.kind in ("crash", "log") else ""
+        if finding.kind == "crash" and app.crash_stack:
+            log_text = app.crash_stack + "\n" + log_text
+        sig = signature(finding.kind, finding.detail, log_text, context)
+        entry = signatures.get(sig)
+        evidence = Path(finding.screenshot).parent if finding.screenshot else None
+        if entry is not None:
+            entry["count"] += 1
+            if evidence is not None and evidence.name.startswith("finding-"):
+                given_up.add(evidence)
+            continue
+        signatures[sig] = {
+            "signature": sig, "kind": finding.kind, "detail": finding.detail[:2000],
+            "label": describe(finding.kind, finding.detail, context), "count": 1,
+            "step": step, "evidence": str(evidence or ""), "state": state,
+            "actions": len(app.actions),
+        }
+        kept.append(finding)
+    app.findings[:] = kept
+    held = {entry.get("evidence") for entry in signatures.values()}
+    for evidence in given_up:
+        if str(evidence) not in held:
+            shutil.rmtree(evidence, ignore_errors=True)
 
 
 # Kinds whose findings say nothing about the app if the machine was overloaded:

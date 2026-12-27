@@ -667,12 +667,7 @@ void WorkspaceShell::Bootstrapper::WireNoteReminders() const {
   shell->glue_->note_reminders = std::make_unique<NoteReminderService>(
       project::notes::NotesRoot(),
       NoteReminderService::Operations{
-          .now =
-              []() {
-                return static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::seconds>(
-                                                     std::chrono::system_clock::now().time_since_epoch())
-                                                     .count());
-              },
+          .now = [shell]() { return shell->glue_->note_clock.Now(); },
           .arm =
               [shell, fire_on_the_shell_thread](std::optional<std::int64_t> due) {
                 std::unique_ptr<platform::WallClockAlarm>& alarm = shell->glue_->note_reminder_alarm;
@@ -682,7 +677,7 @@ void WorkspaceShell::Bootstrapper::WireNoteReminders() const {
                 if (alarm == nullptr) {
                   alarm = std::make_unique<platform::WallClockAlarm>(fire_on_the_shell_thread);
                 }
-                if (!alarm->Arm(due)) {
+                if (!alarm->Arm(shell->glue_->note_clock.WallTimeOf(due))) {
                   util::Log("note reminders: the wall-clock alarm could not be armed");
                   shell->Notify(NotificationService::Request{
                       .tone = NotificationService::Tone::Error,
@@ -1071,6 +1066,22 @@ void WorkspaceShell::Bootstrapper::WireControlChannel() const {
                     .file_writes_in_flight = shell->file_io_.writes.PendingCount(),
                     .file_reads_in_flight = shell->file_io_.reads.PendingCount(),
                 };
+              },
+          .note_clock =
+              [shell](std::int64_t advance_seconds) {
+                NoteClock& clock = shell->glue_->note_clock;
+                NoteReminderService* const reminders = shell->glue_->note_reminders.get();
+                clock.ahead_seconds += advance_seconds;
+                if (advance_seconds > 0 && reminders != nullptr) {
+                  reminders->FireDue();
+                }
+                ControlNoteClock answer{.now = clock.Now(), .ahead_seconds = clock.ahead_seconds, .reminders = {}};
+                if (reminders != nullptr) {
+                  for (const NoteReminderService::Reminder& reminder : reminders->Reminders()) {
+                    answer.reminders.push_back({reminder.note, reminder.due, reminder.unseen});
+                  }
+                }
+                return answer;
               },
           .lsp_readiness = [shell]() { return shell->lsp_service_.ActiveLspReadinessWord(); },
           .request_frame = [shell]() { shell->RequestPreparedFrame(); },

@@ -251,7 +251,7 @@ void WorkspaceShell::RequestCloseProject(std::size_t index) {
 
 void WorkspaceShell::CloseProject(std::size_t index) {
   const std::filesystem::path closed_root = ProjectCatalogRoot(index);
-  SettleTabIoBeforeTeardown(save_formatter_service_, file_io_, closed_root);
+  SettleTabIoBeforeLeavingAProject(save_formatter_service_, file_io_, closed_root);
   if (ProjectWorkspaceState* state = context_.ProjectStateForRoot(closed_root); state != nullptr) {
     MakeTerminalPanelService().ReleaseHostTerminals(*state);
   }

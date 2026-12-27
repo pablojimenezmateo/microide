@@ -538,6 +538,11 @@ JobType("window-manager", 2, "default", "layout", env=(("MQA_WM", "openbox"),)),
     # The Lua plugin host: the bundled data-only plugins, their commands and
     # surfaces. No other job runs a plugin's command.
     JobType("plugins", 4, "default", "plugins"),
+    # The QA suite's scenarios, twenty a job, each on a fresh app with its own
+    # expectations as the oracle (run.py cmd_flows): a cold start from a spec, a
+    # debug session's steps, a note's reminder -- sequences no random walk
+    # composes, here under every build the coverage job draws this profile for.
+    JobType("flows", 4, "default", "flows", steps=20, timeout=3600, matrix=False),
     JobType("commands", 4, "default", "commands", steps=600, project="repo", matrix=False),
     JobType("editor", 3, "default", "editor", steps=600, project="repo", matrix=False),
     JobType("release", 6, "release"),
