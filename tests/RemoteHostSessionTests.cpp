@@ -151,6 +151,24 @@ void TestFirstConnectInstallsTheServerAndReachesReady() {
   Expect(WaitForState(session, State::Disconnected), "it disconnects");
 }
 
+void TestTheShownInstallCommandInstallsWhenPasted() {
+  FakeHost host;
+  StateLog log;
+  RemoteHostSession::Config config = host.Config();
+  config.install = false;
+  RemoteHostSession session(config, log.Listener());
+  session.Connect();
+  Await([&] { return log.Error().find("install it with: ") != std::string::npos; },
+        "the session says how to install the server by hand");
+  const std::string shown = session.InstallCommandText();
+  Expect(log.Error().ends_with(shown), "it shows the command: " + log.Error());
+  const std::string command = shown.substr(0, shown.rfind(" < "));
+  const auto pasted = platform::RunSubprocess({"sh", "-c", command}, platform::SubprocessOptions{.stdin_text = "a server"});
+  Expect(pasted.success(), "the command runs in the user's shell: " + pasted.stderr_text + "\n" + command);
+  Expect(ReadFile(host.home / ".local/share/microide/server/microide-server") == "a server",
+         "and puts the binary where the launch looks for it");
+}
+
 void TestTheClientsOwnServerVariablesDoNotReachTheHost() {
   FakeHost host;
   const std::filesystem::path decoy = host.dir.scratch() / "decoy";
@@ -754,6 +772,8 @@ void TestConcurrentInstallsOnOneHostAllSucceed() {
 
 void RegisterRemoteHostSessionTests(std::vector<TestCase>& tests) {
   AddTest(tests, "RemoteServerCommand/TheServerChainIsOneShellCommand", TestTheServerChainIsOneShellCommand);
+  AddTest(tests, "RemoteHostSession/TheShownInstallCommandInstallsWhenPasted",
+          TestTheShownInstallCommandInstallsWhenPasted);
   AddTest(tests, "RemoteHostSession/ConcurrentInstallsOnOneHostAllSucceed",
           TestConcurrentInstallsOnOneHostAllSucceed);
   AddTest(tests, "RemoteHostSession/HostTargetsAreValidatedBeforeAnythingRuns",

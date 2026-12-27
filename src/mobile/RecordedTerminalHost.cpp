@@ -10,24 +10,11 @@
 #include "terminal/TerminalHostInput.h"
 #include "terminal/TerminalHostWire.h"
 #include "terminal/TerminalSession.h"
+#include "util/StringUtil.h"
 
 namespace microide::mobile {
 
 namespace {
-
-
-std::string ShellQuoted(const std::string& text) {
-  std::string quoted = "'";
-  for (const char ch : text) {
-    if (ch == '\'') {
-      quoted += "'\\''";
-    } else {
-      quoted.push_back(ch);
-    }
-  }
-  quoted.push_back('\'');
-  return quoted;
-}
 
 class RecordedChannel final : public terminal::TerminalHostChannel {
  public:
@@ -47,7 +34,7 @@ class RecordedChannel final : public terminal::TerminalHostChannel {
     local_.SetMaxScrollbackLines(request.scrollback_lines);
     local_.Resize(request.rows, request.columns);
     local_.SetOutputObserver([this] { Pump(); });
-    const std::string command = "cat " + ShellQuoted(recording.string()) + "; " + std::string(after);
+    const std::string command = "cat " + util::SingleQuotedForShell(recording.string()) + "; " + std::string(after);
     if (!local_.StartArgv(platform::LocalProcessLauncher(), recording.parent_path(), command, {shell.string()})) {
       if (error != nullptr) {
         *error = local_.start_failure();
