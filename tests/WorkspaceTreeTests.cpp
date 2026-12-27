@@ -63,6 +63,26 @@ void TestWorkspaceTreeGitContentSet() {
          "a row carries the BLAKE3 of the file's bytes and its size");
 }
 
+void TestWorkspaceTreeAFolderReplacedByALinkTakesItsFilesAway() {
+  TemporaryDirectory temp;
+  const std::filesystem::path root = temp.path() / "repo";
+  InitializeGitRepo(root);
+  WriteFile(root / "docs/deep/a.txt", "in the repository\n");
+  WriteFile(root / "kept/b.txt", "kept\n");
+  CommitAll(root, "init", "workspace tree");
+  WriteFile(temp.path() / "elsewhere/deep/a.txt", "outside the repository\n");
+  std::filesystem::remove_all(root / "docs");
+  std::filesystem::create_directory_symlink(temp.path() / "elsewhere", root / "docs");
+
+  WorkspaceTree tree(root);
+  std::string error;
+  const auto manifest = tree.BuildManifest(&error);
+  Expect(manifest.has_value(), "the manifest builds: " + error);
+  Expect(Find(*manifest, "docs/deep/a.txt") == nullptr,
+         "git's index still names docs/deep/a.txt, but docs is a link now, so the file behind it is not the repository's");
+  Expect(Find(*manifest, "kept/b.txt") != nullptr, "a file in a real folder stays");
+}
+
 void TestWorkspaceTreeWalksWithoutGit() {
   TemporaryDirectory temp;
   const std::filesystem::path root = temp.path() / "plain";
@@ -821,6 +841,8 @@ void RegisterWorkspaceTreeTests(std::vector<TestCase>& tests) {
           TestWorkspaceTreeAnAbsoluteLinkFollowsTheChainItNames);
   AddTest(tests, "WorkspaceTree/WriteTemporariesAreNotContent", TestWorkspaceTreeWriteTemporariesAreNotContent);
   AddTest(tests, "WorkspaceTree/FailsLoudly", TestWorkspaceTreeFailsLoudly);
+  AddTest(tests, "WorkspaceTree/AFolderReplacedByALinkTakesItsFilesAway",
+          TestWorkspaceTreeAFolderReplacedByALinkTakesItsFilesAway);
   AddTest(tests, "WorkspaceTree/ListsAFileItCannotReadAsUnreadable",
           TestWorkspaceTreeListsAFileItCannotReadAsUnreadable);
   AddTest(tests, "WorkspaceTree/CachePersists", TestWorkspaceTreeCachePersists);

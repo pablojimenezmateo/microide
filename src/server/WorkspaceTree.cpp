@@ -70,6 +70,42 @@ std::optional<std::string> RealInRootPath(const std::filesystem::path& root, con
   return text;
 }
 
+class RealFolders {
+ public:
+  explicit RealFolders(int root_fd) : root_fd_(root_fd) {}
+
+  bool Hold(std::string_view path) {
+    const std::size_t slash = path.rfind('/');
+    if (slash == std::string_view::npos) {
+      return true;
+    }
+    const std::string_view folder = path.substr(0, slash);
+    if (folder == last_folder_) {
+      return last_is_real_;
+    }
+    std::string key(folder);
+    const auto known = is_real_.find(key);
+    const bool real = known != is_real_.end() ? known->second : Hold(folder) && IsAFolder(key);
+    if (known == is_real_.end()) {
+      is_real_.emplace(key, real);
+    }
+    last_folder_ = std::move(key);
+    last_is_real_ = real;
+    return real;
+  }
+
+ private:
+  bool IsAFolder(const std::string& path) const {
+    struct stat info {};
+    return ::fstatat(root_fd_, path.c_str(), &info, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(info.st_mode);
+  }
+
+  int root_fd_;
+  std::unordered_map<std::string, bool> is_real_;
+  std::string last_folder_;
+  bool last_is_real_ = true;
+};
+
 constexpr int kMaxLinkHops = 40;
 
 struct HashedFile {
@@ -385,12 +421,13 @@ std::optional<std::vector<ManifestRow>> WorkspaceTree::RowsFor(
     }
     pending.push_back(PendingHash{rows.size(), follow});
   };
+  RealFolders folders(root_fd);
   for (std::string& path : paths) {
     if (cancelled && (rows.size() & 255) == 0 && cancelled()) {
       *error = "cancelled";
       return std::nullopt;
     }
-    if (!IsSafeRelativePath(path)) {
+    if (!IsSafeRelativePath(path) || !folders.Hold(path)) {
       continue;
     }
     struct stat info {};
