@@ -140,8 +140,7 @@ DiffTabCoordinator WorkspaceShell::MakeDiffTabCoordinator() {
           .begin_git_conflict_prefetch =
               [this](const std::filesystem::path& path, bool discard_edits) {
                 const std::filesystem::path root = context_.current_project_state.root;
-                std::shared_ptr<const platform::ProcessLauncher> launcher =
-                    context_.current_project_state.shared_launcher();
+                auto launcher = context_.current_project_state.shared_launcher();
                 auto cache = std::make_shared<project::GitRevisionBlobCache>();
                 (void)file_io_.reads.Begin({
                     .path = path,

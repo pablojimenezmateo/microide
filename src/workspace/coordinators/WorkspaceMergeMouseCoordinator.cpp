@@ -110,23 +110,18 @@ bool MergeMouseCoordinator::HandleButtonDown(const SDL_Event& event,
 
   if (merge_tab->hover_state.has_value() &&
       merge_tab->hover_state->conflict_index < merge_tab->conflicts.size()) {
-    const MergeTrackedConflict hovered_conflict =
-        MergeVisualConflicts(*merge_tab)[merge_tab->hover_state->conflict_index];
-    if (merge_tab->hover_state->kind == MergeHoverState::Kind::IncomingConflict ||
-        merge_tab->hover_state->kind == MergeHoverState::Kind::IncomingAccept) {
-      if (Contains(source_button_rect(hovered_conflict, true), event.button.x, event.button.y)) {
-        merge_tab->selected_hunk = merge_tab->hover_state->conflict_index;
-        services_.compare_merge.interactions().ApplyMergeChoice(compare::MergeChoice::Incoming);
-        return true;
-      }
-    }
-    if (merge_tab->hover_state->kind == MergeHoverState::Kind::CurrentConflict ||
-        merge_tab->hover_state->kind == MergeHoverState::Kind::CurrentAccept) {
-      if (Contains(source_button_rect(hovered_conflict, false), event.button.x, event.button.y)) {
-        merge_tab->selected_hunk = merge_tab->hover_state->conflict_index;
-        services_.compare_merge.interactions().ApplyMergeChoice(compare::MergeChoice::Current);
-        return true;
-      }
+    const MergeHoverState hover = *merge_tab->hover_state;
+    const MergeTrackedConflict hovered_conflict = MergeVisualConflicts(*merge_tab)[hover.conflict_index];
+    const bool incoming = hover.kind == MergeHoverState::Kind::IncomingConflict ||
+                          hover.kind == MergeHoverState::Kind::IncomingAccept;
+    const bool current = hover.kind == MergeHoverState::Kind::CurrentConflict ||
+                         hover.kind == MergeHoverState::Kind::CurrentAccept;
+    if ((incoming || current) &&
+        Contains(source_button_rect(hovered_conflict, incoming), event.button.x, event.button.y)) {
+      merge_tab->selected_hunk = hover.conflict_index;
+      services_.compare_merge.interactions().ApplyMergeChoice(incoming ? compare::MergeChoice::Incoming
+                                                                      : compare::MergeChoice::Current);
+      return true;
     }
     if ((merge_tab->hover_state->kind == MergeHoverState::Kind::ResultConflict ||
          merge_tab->hover_state->kind == MergeHoverState::Kind::ResultAction) &&

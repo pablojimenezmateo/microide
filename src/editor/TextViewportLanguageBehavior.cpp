@@ -491,10 +491,7 @@ bool TextViewport::InInsertionSuppressedScope(std::size_t line, std::size_t colu
 }
 
 bool TextViewport::TryMultiCaretPairInsert(char ch) {
-  if (!has_multiple_carets()) {
-    return false;
-  }
-  if (MultiCaretSelectionsOverlap()) {
+  if (!has_multiple_carets() || MultiCaretSelectionsOverlap()) {
     return false;
   }
   ClearLastAppliedEdit();

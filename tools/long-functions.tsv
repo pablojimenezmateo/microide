@@ -1,7 +1,7 @@
 # Functions of src over the limit of tools/function-size-check.py: path, name, lines, and `table` for one long initializer.
 src/workspace/registries/WorkspaceKeybindingRegistry.cpp	BuiltinKeybindingSpecs	1532	table
 src/workspace/registries/WorkspaceSettingsRegistry.cpp	BuiltinSettingSpecs	1380	table
-src/editor/EditorViewRenderer.cpp	EditorViewRenderer::RunRows	612
+src/editor/EditorViewRenderer.cpp	EditorViewRenderer::RunRows	609
 src/workspace/registries/WorkspaceCommandRegistry.cpp	WorkspaceCommandSpecs	585	table
 src/workspace/actions/WorkspaceActionServicesContextFactory.cpp	WorkspaceShell::MakeActionContext	387
 src/workspace/registries/WorkspaceMenuRegistry.cpp	WorkspaceMenuSpecs	321
@@ -16,7 +16,7 @@ src/workspace/coordinators/WorkspaceEditorMouseCoordinator.cpp	EditorMouseCoordi
 src/workspace/shell/WorkspaceShell.cpp	WorkspaceShell::MenuItems	216
 src/app/Application.cpp	Application::Render	208
 src/server/RemoteServer.cpp	RemoteServer::InstallTerminalHandlers	208
-src/editor/TextViewportLanguageBehavior.cpp	TextViewport::TryMultiCaretPairInsert	203
+src/editor/TextViewportLanguageBehavior.cpp	TextViewport::TryMultiCaretPairInsert	201
 src/workspace/render/WorkspaceShellHoverPopup.cpp	WorkspaceShell::ActiveEditorHoverPopupLayout	203
 src/workspace/control/ControlProtocol.cpp	ControlChannelHelpText	202
 src/workspace/shell/WorkspaceShellCompareMerge.cpp	WorkspaceShell::MakeDiffTabCoordinator	199
@@ -24,7 +24,6 @@ src/workspace/HoverTooltipSurface.cpp	WorkspaceShell::HoveredTooltip	198
 src/workspace/shell/WorkspaceShellBootstrapper.cpp	WorkspaceShell::Bootstrapper::BuildEventDispatcher	193
 src/workspace/coordinators/WorkspaceKeyInputCoordinatorEditor.cpp	KeyInputCoordinator::HandleDefaultEditorKeyDown	191
 src/workspace/coordinators/WorkspaceSidebarCoordinator.cpp	WorkspaceShell::MakeSidebarCoordinator	188
-src/project/PatchGenerator.cpp	BuildUnifiedPatch	187
 src/workspace/shell/WorkspaceShellSidebar.cpp	WorkspaceShell::MakeNotesService	191
 src/workspace/render/WorkspaceShellRenderChrome.cpp	WorkspaceShell::RenderWindowChrome	186
 src/workspace/control/ControlUiShellSources.cpp	WorkspaceShell::ControlUiSidebar	185
@@ -33,7 +32,7 @@ src/workspace/shell/WorkspaceShellBootstrapper.cpp	WorkspaceShell::Bootstrapper:
 src/server/WorkspaceTree.cpp	WorkspaceTree::RowsFor	181
 src/workspace/shell/WorkspaceShellRedraw.cpp	WorkspaceShell::HandleScheduledWakeSources	178
 src/project/ProjectSearchService.cpp	RunProjectSearch	174
-src/workspace/coordinators/WorkspaceMergeMouseCoordinator.cpp	MergeMouseCoordinator::HandleButtonDown	173
+src/workspace/coordinators/WorkspaceMergeMouseCoordinator.cpp	MergeMouseCoordinator::HandleButtonDown	169
 src/workspace/render/WorkspaceShellRenderFrame.cpp	WorkspaceShell::PrepareHoverFrame	170
 src/workspace/control/ControlSpec.cpp	ParseControlSpec	168
 src/workspace/render/WorkspaceShellRenderFrame.cpp	WorkspaceShell::PrepareTextPaneUnits	166
