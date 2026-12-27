@@ -102,6 +102,31 @@ return { filetype = "plain", files = { "%.plain$" }, rules = { { group = "commen
   Expect(definitions.size() == 1 && definitions.front().filetype == "plain", "and the other file still loads");
 }
 
+constexpr char kPrecompiledLua54Definition[] =
+    "\x1B\x4C\x75\x61\x54\x00\x19\x93\x0D\x0A\x1A\x0A\x04\x08\x08\x78\x56\x00\x00\x00\x00\x00\x00\x00"
+    "\x00\x00\x00\x00\x28\x77\x40\x01\x80\x80\x80\x00\x01\x03\x93\x51\x00\x00\x00\x13\x00\x03\x00\x52"
+    "\x00\x00\x00\x12\x80\x00\x01\x93\x00\x00\x01\x52\x00\x00\x00\x03\x81\x01\x00\xCE\x00\x01\x00\x12"
+    "\x00\x02\x01\x93\x00\x00\x01\x52\x00\x00\x00\x13\x01\x02\x00\x52\x00\x00\x00\x12\x81\x05\x06\x12"
+    "\x81\x07\x08\xCE\x00\x01\x00\x12\x00\x04\x01\x46\x00\x02\x01\x46\x00\x01\x01\x89\x04\x89\x66\x69"
+    "\x6C\x65\x74\x79\x70\x65\x04\x89\x63\x6F\x6D\x70\x69\x6C\x65\x64\x04\x86\x66\x69\x6C\x65\x73\x04"
+    "\x82\x78\x04\x86\x72\x75\x6C\x65\x73\x04\x86\x67\x72\x6F\x75\x70\x04\x88\x63\x6F\x6D\x6D\x65\x6E"
+    "\x74\x04\x88\x70\x61\x74\x74\x65\x72\x6E\x04\x82\x23\x81\x01\x00\x00\x80\x80\x80\x80\x80";
+
+void TestAPrecompiledDefinitionIsRefused() {
+#if !MICROIDE_HAS_LUA_PLUGINS
+  return;
+#endif
+  TemporaryDirectory dir;
+  WriteFile(dir.path() / "compiled.lua",
+            std::string(kPrecompiledLua54Definition, sizeof(kPrecompiledLua54Definition) - 1));
+  std::vector<std::string> errors;
+  const auto definitions = runtime_syntax::LoadDefinitionsFromDirectories({dir.path()}, &errors);
+  Expect(definitions.empty(), "bytecode is not verified by Lua, so a definition file is source text only; loaded " +
+                                  std::to_string(definitions.size()));
+  Expect(errors.size() == 1 && errors.front().find("compiled.lua") != std::string::npos,
+         "and the file is reported: " + (errors.empty() ? std::string("no error") : errors.front()));
+}
+
 void TestRulesNestAsDeepAsTheLimit() {
 #if !MICROIDE_HAS_LUA_PLUGINS
   return;
@@ -161,6 +186,7 @@ void RegisterSyntaxDefinitionLoaderTests(std::vector<TestCase>& tests) {
           TestCompileAndPrewarmDefinitionAreSafe);
   AddTest(tests, "SyntaxDefinitionLoader/ARuleThatListsItselfIsRefused", TestARuleThatListsItselfIsRefused);
   AddTest(tests, "SyntaxDefinitionLoader/RulesNestAsDeepAsTheLimit", TestRulesNestAsDeepAsTheLimit);
+  AddTest(tests, "SyntaxDefinitionLoader/APrecompiledDefinitionIsRefused", TestAPrecompiledDefinitionIsRefused);
   AddTest(tests, "SyntaxDefinitionLoader/DetectStateBoundsHeadCopyOnANewlineFreeBuffer",
           TestDetectStateBoundsHeadCopyOnANewlineFreeBuffer);
   AddTest(tests, "SyntaxDefinitionLoader/HighlightPrefetchServiceDestructorDrainsWithoutShutdown",
