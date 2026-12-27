@@ -25,6 +25,7 @@
 #include "project/NoteHistory.h"
 #include "project/FileWriteGate.h"
 #include "project/remote/NotesHubConnection.h"
+#include "project/remote/NotesHubOverStream.h"
 #include "project/remote/NotesSyncLink.h"
 #include "project/remote/RemoteProtocol.h"
 #include "support/PhoneFixture.h"

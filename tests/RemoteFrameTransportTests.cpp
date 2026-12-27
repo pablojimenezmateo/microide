@@ -17,6 +17,7 @@
 
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -531,6 +532,12 @@ void TestAPeerThatOnlyWritesIsOwedOneAck() {
   Expect(transport.Start(pair.a, pair.a, inbox.Callbacks()), "start");
   Expect(transport.Send(FrameType::ProcStdout, Lane::Interactive, 1, std::string(4 * 1024 * 1024, 'f')),
          "more than the socket holds is queued for a peer that reads nothing");
+  Await(
+      [&] {
+        int arrived = 0;
+        return ::ioctl(pair.b, FIONREAD, &arrived) == 0 && arrived > 0;
+      },
+      "it is being written, so no ack goes ahead of it");
   constexpr std::size_t kBursts = 50;
   std::string burst;
   Expect(AppendFrame(burst, FrameType::WriteData, Lane::Bulk, 7, "bulk"), "a bulk frame");
