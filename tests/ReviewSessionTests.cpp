@@ -933,6 +933,21 @@ void TestAStageKeepsTheLauncherOfAProjectClosedUnderIt() {
       "staging a hunk");
 }
 
+void TestAPickerQueryKeepsTheLauncherOfAProjectClosedUnderIt() {
+  ExpectAGitJobKeepsTheLauncherOfItsClosedProject(
+      "log",
+      [](WorkspaceShell& shell) {
+        return TestAccess::OpenComparePickerForPath(shell, TestAccess::ProjectRoot(shell) / "a.txt");
+      },
+      "a file's history");
+  ExpectAGitJobKeepsTheLauncherOfItsClosedProject(
+      "for-each-ref",
+      [](WorkspaceShell& shell) {
+        return TestAccess::ExecuteAction(shell, WorkspaceShell::ActionId::GitSwitchBranch, {});
+      },
+      "a branch list");
+}
+
 void TestABlameKeepsTheLauncherOfAProjectClosedUnderIt() {
   ExpectAGitJobKeepsTheLauncherOfItsClosedProject(
       "blame",
@@ -2174,6 +2189,8 @@ void RegisterReviewSessionTests(std::vector<TestCase>& tests) {
           TestACommitKeepsTheLauncherOfAProjectClosedUnderIt);
   AddTest(tests, "ReviewSession/AStageKeepsTheLauncherOfAProjectClosedUnderIt",
           TestAStageKeepsTheLauncherOfAProjectClosedUnderIt);
+  AddTest(tests, "ReviewSession/APickerQueryKeepsTheLauncherOfAProjectClosedUnderIt",
+          TestAPickerQueryKeepsTheLauncherOfAProjectClosedUnderIt);
   AddTest(tests, "ReviewSession/ABlameKeepsTheLauncherOfAProjectClosedUnderIt",
           TestABlameKeepsTheLauncherOfAProjectClosedUnderIt);
   AddTest(tests, "ReviewSession/AStatusRefreshKeepsTheLauncherOfAProjectClosedUnderIt",

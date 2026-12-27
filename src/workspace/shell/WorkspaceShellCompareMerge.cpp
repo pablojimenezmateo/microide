@@ -413,7 +413,8 @@ void WorkspaceShell::RequestComparePickerFileHistory(const std::filesystem::path
   picker.active_request_generation = generation;
 
   const std::filesystem::path root = context_.current_project_state.root;
-  const platform::ProcessLauncher* launcher = &context_.current_project_state.launcher();
+  const std::shared_ptr<const platform::ProcessLauncher> launcher =
+      context_.current_project_state.shared_launcher();
   auto provider = compare_picker_file_history_provider_
                       ? compare_picker_file_history_provider_
                       : std::function<project::GitFileHistoryResult(
@@ -440,7 +441,8 @@ void WorkspaceShell::RequestComparePickerRefs(const bool include_commits) {
   picker.active_request_generation = generation;
 
   const std::filesystem::path root = context_.current_project_state.root;
-  const platform::ProcessLauncher* launcher = &context_.current_project_state.launcher();
+  const std::shared_ptr<const platform::ProcessLauncher> launcher =
+      context_.current_project_state.shared_launcher();
   auto branches_provider =
       compare_picker_branches_provider_
           ? compare_picker_branches_provider_
