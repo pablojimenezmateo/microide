@@ -1,3 +1,5 @@
+#include "workspace/shell/ShellGlueCache.h"
+#include "workspace/services/ClosedTabHeapRelease.h"
 #include "workspace/coordinators/SelectionAutoscroll.h"
 #include "workspace/shell/WorkspaceShell.h"
 
@@ -224,7 +226,9 @@ void WorkspaceShell::ResetTransientInteractionState() {
 }
 
 void WorkspaceShell::ResetCurrentProjectStateStorage() {
+  const std::uint64_t closed_bytes = OpenTabContentBytes(context_.current_project_state);
   context_.ResetCurrentProjectStateStorage();
+  ReleaseHeapAfterClosedContent(glue_->closed_tab_heap, media_background_executor_, closed_bytes);
   context_.current_project_state.stored_records_unread = startup_options_.safe_mode;
   settings_store_.BindActiveProject(&context_.current_project_state.settings);
   ResetTransientInteractionState();

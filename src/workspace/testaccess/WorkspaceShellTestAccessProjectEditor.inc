@@ -696,6 +696,9 @@
     SettleFileWrites(shell);
   }
   static void CloseProject(WorkspaceShell& shell, std::size_t index) { shell.CloseProject(index); }
+  static std::uint64_t ClosedTabHeapReleasesDue(const WorkspaceShell& shell) {
+    return shell.glue_->closed_tab_heap.releases_due();
+  }
   static void OpenFile(WorkspaceShell& shell, const std::filesystem::path& path) {
     shell.OpenFile(path);
   }
