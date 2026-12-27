@@ -4,6 +4,7 @@
 #include <libssh/libssh.h>
 
 #include <atomic>
+#include <functional>
 #include <string>
 #include <thread>
 
@@ -29,7 +30,7 @@ struct ChannelPump {
 void SetTimeout(ssh_session session, long seconds, long microseconds);
 
 [[nodiscard]] bool PreparePump(ChannelPump& pump, ssh_session session, ssh_channel channel, int local_fd);
-void RunChannelPump(ChannelPump& pump);
+void StartPump(ChannelPump& pump, std::function<void()> finished = {});
 void StopPump(ChannelPump& pump);
 
 }

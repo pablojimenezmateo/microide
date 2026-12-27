@@ -15,11 +15,14 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <mutex>
+#include <functional>
 #include <fstream>
 #include <future>
 #include <iterator>
@@ -50,6 +53,7 @@
 #include "project/remote/RemoteServerPaths.h"
 #include "terminal/TerminalHostMode.h"
 #include "terminal/TerminalSession.h"
+#include "util/CrashPoint.h"
 #include "util/JsonValue.h"
 #include "util/PosixFd.h"
 #include "util/TextFileIO.h"
@@ -153,46 +157,74 @@ std::string OutputOf(const mobile::Host& host, const mobile::SecretBytes& key, s
   return output;
 }
 
-class LatencyProxy {
- public:
-  LatencyProxy(std::uint16_t target, std::chrono::milliseconds delay)
-      : listener_(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)), delay_(delay) {
-    sockaddr_in address{};
+struct LoopbackListener {
+  util::UniqueFd fd{::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)};
+  sockaddr_in address{};
+  std::uint16_t port = 0;
+
+  explicit LoopbackListener(int backlog) {
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     socklen_t length = sizeof address;
+    Expect(::bind(fd.Get(), reinterpret_cast<sockaddr*>(&address), sizeof address) == 0 &&
+               ::listen(fd.Get(), backlog) == 0 &&
+               ::getsockname(fd.Get(), reinterpret_cast<sockaddr*>(&address), &length) == 0,
+           "a loopback listener");
+    port = ntohs(address.sin_port);
+  }
+};
+
+class ListenerThread {
+ public:
+  std::uint16_t port() const { return listener_.port; }
+
+ protected:
+  ListenerThread() {
     int wake[2] = {-1, -1};
-    Expect(::bind(listener_.Get(), reinterpret_cast<sockaddr*>(&address), sizeof address) == 0 &&
-               ::listen(listener_.Get(), 1) == 0 &&
-               ::getsockname(listener_.Get(), reinterpret_cast<sockaddr*>(&address), &length) == 0 &&
-               ::pipe2(wake, O_CLOEXEC) == 0,
-           "a loopback proxy");
-    port_ = ntohs(address.sin_port);
+    Expect(::pipe2(wake, O_CLOEXEC) == 0, "a pipe that ends the listener's thread");
     wake_read_ = util::UniqueFd(wake[0]);
     wake_write_ = util::UniqueFd(wake[1]);
-    thread_ = std::thread([this, target] { Run(target); });
   }
-  ~LatencyProxy() {
+  ~ListenerThread() = default;
+  ListenerThread(const ListenerThread&) = delete;
+  ListenerThread& operator=(const ListenerThread&) = delete;
+
+  void Start(std::function<void()> run) { thread_ = std::thread(std::move(run)); }
+  void Stop() {
     (void)::write(wake_write_.Get(), "x", 1);
     thread_.join();
   }
-  LatencyProxy(const LatencyProxy&) = delete;
-  LatencyProxy& operator=(const LatencyProxy&) = delete;
-
-  std::uint16_t port() const { return port_; }
-
- private:
   bool Waits(int fd, std::chrono::milliseconds within) const {
     pollfd watched[2] = {{.fd = fd, .events = POLLIN, .revents = 0},
                          {.fd = wake_read_.Get(), .events = POLLIN, .revents = 0}};
     return ::poll(watched, 2, static_cast<int>(within.count())) > 0 && watched[1].revents == 0;
   }
+  util::UniqueFd Accepted() const {
+    return Waits(listener_.fd.Get(), std::chrono::milliseconds(-1))
+               ? util::UniqueFd(::accept4(listener_.fd.Get(), nullptr, nullptr, SOCK_CLOEXEC))
+               : util::UniqueFd();
+  }
 
+  LoopbackListener listener_{1};
+  util::UniqueFd wake_read_;
+  util::UniqueFd wake_write_;
+
+ private:
+  std::thread thread_;
+};
+
+class LatencyProxy : public ListenerThread {
+ public:
+  LatencyProxy(std::uint16_t target, std::chrono::milliseconds delay) : delay_(delay) {
+    Start([this, target] { Run(target); });
+  }
+  ~LatencyProxy() { Stop(); }
+
+  void DeliverTogether(std::size_t bytes) const { together_ = bytes; }
+
+ private:
   void Run(std::uint16_t target) {
-    if (!Waits(listener_.Get(), std::chrono::milliseconds(-1))) {
-      return;
-    }
-    const util::UniqueFd client(::accept4(listener_.Get(), nullptr, nullptr, SOCK_CLOEXEC));
+    const util::UniqueFd client = Accepted();
     const util::UniqueFd server(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0));
     sockaddr_in address{};
     address.sin_family = AF_INET;
@@ -203,6 +235,7 @@ class LatencyProxy {
       return;
     }
     char buffer[65536];
+    std::string to_client;
     for (;;) {
       pollfd watched[3] = {{.fd = client.Get(), .events = POLLIN, .revents = 0},
                            {.fd = server.Get(), .events = POLLIN, .revents = 0},
@@ -216,20 +249,89 @@ class LatencyProxy {
           continue;
         }
         const ssize_t n = ::read(from->fd, buffer, sizeof buffer);
-        if (n <= 0 || (slow && Waits(wake_read_.Get(), delay_)) ||
-            !SendAll(to, std::string_view(buffer, static_cast<std::size_t>(n)))) {
+        if (n <= 0) {
+          return;
+        }
+        std::string passing(buffer, static_cast<std::size_t>(n));
+        if (slow) {
+          to_client += passing;
+          if (to_client.size() < together_.load()) {
+            continue;
+          }
+          together_ = 0;
+          passing = std::exchange(to_client, {});
+        }
+        if ((slow && Waits(wake_read_.Get(), delay_)) || !SendAll(to, passing)) {
           return;
         }
       }
     }
   }
 
-  util::UniqueFd listener_;
-  util::UniqueFd wake_read_;
-  util::UniqueFd wake_write_;
   std::chrono::milliseconds delay_;
-  std::uint16_t port_ = 0;
-  std::thread thread_;
+  mutable std::atomic<std::size_t> together_{0};
+};
+
+class TargetThatOnlyGreets : public ListenerThread {
+ public:
+  explicit TargetThatOnlyGreets(std::string greeting) {
+    Start([this, greeting = std::move(greeting)] { Run(greeting); });
+  }
+  ~TargetThatOnlyGreets() { Stop(); }
+
+  std::string heard() const {
+    const std::lock_guard lock(mutex_);
+    return heard_;
+  }
+
+ private:
+  void Run(const std::string& greeting) {
+    const util::UniqueFd client = Accepted();
+    if (!client.IsValid() || !SendAll(client.Get(), greeting)) {
+      return;
+    }
+    char buffer[4096];
+    while (Waits(client.Get(), std::chrono::milliseconds(-1))) {
+      const ssize_t n = ::read(client.Get(), buffer, sizeof buffer);
+      if (n <= 0) {
+        return;
+      }
+      const std::lock_guard lock(mutex_);
+      heard_.append(buffer, static_cast<std::size_t>(n));
+    }
+  }
+
+  mutable std::mutex mutex_;
+  std::string heard_;
+};
+
+struct DeliveredTogether {
+  const LatencyProxy* proxy = nullptr;
+  std::string_view from_site;
+  std::size_t bytes = 0;
+};
+
+DeliveredTogether g_delivered_together;
+
+int HoldWhatTheServerSendsNext(const char* site, std::string_view) {
+  if (g_delivered_together.from_site == site) {
+    g_delivered_together.proxy->DeliverTogether(g_delivered_together.bytes);
+  }
+  return 0;
+}
+
+class RepliesArriveTogether {
+ public:
+  RepliesArriveTogether(const LatencyProxy& proxy, std::string_view from_site, std::size_t bytes) {
+    g_delivered_together = {.proxy = &proxy, .from_site = from_site, .bytes = bytes};
+    util::SetCrashPointHook(&HoldWhatTheServerSendsNext);
+  }
+  ~RepliesArriveTogether() {
+    util::SetCrashPointHook(nullptr);
+    g_delivered_together = {};
+  }
+  RepliesArriveTogether(const RepliesArriveTogether&) = delete;
+  RepliesArriveTogether& operator=(const RepliesArriveTogether&) = delete;
 };
 
 platform::SubprocessResult SshToJump(const Fixture& fixture, const fs::path& key_file,
@@ -389,6 +491,48 @@ void TestAServerThatCannotStartSaysWhy() {
   const JsonValue check = fixture.Check(id);
   Expect(check["outcome"].AsString() == "failed" && check["message"].AsString() == "microide-server: cannot start here",
          "the check shows the last thing the server said: " + check["message"].AsString());
+}
+
+void TestWhatAServerSaysWhileItsStartIsConfirmedIsNotLost() {
+  Fixture fixture;
+  const LatencyProxy proxy(fixture.target().port(), std::chrono::milliseconds(0));
+  const std::string id = fixture.AddHost(false, proxy.port());
+  Expect(fixture.Pin(id, "target", fixture.target().pin())["ok"].AsBool(), "the host's key is pinned");
+  fs::remove(fixture.target().InstalledServer());
+  const std::string reason = "microide-server: cannot start here " + std::string(1500, '0');
+  WriteFile(fixture.target().InstalledServer(),
+            "#!/bin/sh\nprintf 'microide-server: cannot start here %01500d\\n' 0 >&2\nexit 1\n");
+  fs::permissions(fixture.target().InstalledServer(), fs::perms::owner_all, fs::perm_options::replace);
+  const RepliesArriveTogether together(proxy, "ssh.exec-requesting", 1000);
+  const JsonValue check = fixture.Check(id);
+  Expect(check["outcome"].AsString() == "failed" && check["message"].AsString() == reason,
+         "what the server said arrives with the answer that it started, and the check still shows it: " +
+             check["message"].AsString());
+}
+
+mobile::Host SavedHost(const Fixture& fixture, const std::string& id);
+
+void TestWhatATargetSaysWhileTheForwardIsConfirmedIsNotLost() {
+  Fixture fixture;
+  const std::string start_of_a_long_packet = std::string("\0\0\x75\x30", 4) + std::string(1500, 'x');
+  const TargetThatOnlyGreets target("SSH-2.0-greets\r\n" + start_of_a_long_packet);
+  const LatencyProxy jump(fixture.jump().port(), std::chrono::milliseconds(0));
+  const std::string id = fixture.AddHost(true, target.port(), jump.port());
+  Expect(fixture.Pin(id, "jump", fixture.jump().pin())["ok"].AsBool(), "the jump host's key is pinned");
+  const mobile::SecretBytes key = fixture.UnwrappedKey("terminal");
+  const auto cancel = std::make_shared<project::remote::StreamCancel>();
+  const RepliesArriveTogether together(jump, "ssh.forward-opening", 1000);
+  std::thread opener([&] { (void)mobile::OpenExecStream(SavedHost(fixture, id), key, "true", mobile::kOpenBudget, cancel); });
+  const auto key_exchange_began = [&] {
+    const std::string heard = target.heard();
+    const std::size_t own_line = heard.find("\r\n");
+    return own_line != std::string::npos && heard.size() > own_line + 2;
+  };
+  const bool answered = WaitUntil(key_exchange_began, std::chrono::seconds(20));
+  cancel->Cancel();
+  opener.join();
+  Expect(answered,
+         "the target's greeting arrives with the answer that the forward is open, and the phone goes on to the key exchange");
 }
 
 mobile::Host SavedHost(const Fixture& fixture, const std::string& id) {
@@ -951,29 +1095,19 @@ class BlackHole {
  public:
   enum class Kind : std::uint8_t { DropsConnects, NeverSpeaks };
 
-  explicit BlackHole(Kind kind) : listener_(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) {
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    socklen_t length = sizeof address;
-    Expect(::bind(listener_.Get(), reinterpret_cast<sockaddr*>(&address), sizeof address) == 0 &&
-               ::listen(listener_.Get(), kind == Kind::DropsConnects ? 0 : 8) == 0 &&
-               ::getsockname(listener_.Get(), reinterpret_cast<sockaddr*>(&address), &length) == 0,
-           "a loopback listener that never accepts");
-    port_ = ntohs(address.sin_port);
+  explicit BlackHole(Kind kind) : listener_(kind == Kind::DropsConnects ? 0 : 8) {
     if (kind == Kind::DropsConnects) {
       filler_ = util::UniqueFd(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0));
-      Expect(::connect(filler_.Get(), reinterpret_cast<sockaddr*>(&address), sizeof address) == 0,
+      Expect(::connect(filler_.Get(), reinterpret_cast<const sockaddr*>(&listener_.address), sizeof listener_.address) == 0,
              "its accept queue is full, so every later connect is dropped");
     }
   }
 
-  std::uint16_t port() const { return port_; }
+  std::uint16_t port() const { return listener_.port; }
 
  private:
-  util::UniqueFd listener_;
+  LoopbackListener listener_;
   util::UniqueFd filler_;
-  std::uint16_t port_ = 0;
 };
 
 constexpr std::chrono::milliseconds kIntoTheHang{500};
@@ -1069,6 +1203,10 @@ void RegisterMobileSshTests(std::vector<TestCase>& tests) {
   AddTest(tests, "MobileSsh/AKeyTheHostDoesNotKnowIsRefused", TestAKeyTheHostDoesNotKnowIsRefused);
   AddTest(tests, "MobileSsh/AHostWithNoServerIsReportedAsSuch", TestAHostWithNoServerIsReportedAsSuch);
   AddTest(tests, "MobileSsh/AServerThatCannotStartSaysWhy", TestAServerThatCannotStartSaysWhy);
+  AddTest(tests, "MobileSsh/WhatAServerSaysWhileItsStartIsConfirmedIsNotLost",
+          TestWhatAServerSaysWhileItsStartIsConfirmedIsNotLost);
+  AddTest(tests, "MobileSsh/WhatATargetSaysWhileTheForwardIsConfirmedIsNotLost",
+          TestWhatATargetSaysWhileTheForwardIsConfirmedIsNotLost);
   AddTest(tests, "MobileSsh/TheSavedKeyIsOnlyEverTheWrappedOne", TestTheSavedKeyIsOnlyEverTheWrappedOne);
   AddTest(tests, "MobileSsh/TheLinkReattachesItsTerminalsAfterTheConnectionDrops",
           TestTheLinkReattachesItsTerminalsAfterTheConnectionDrops);

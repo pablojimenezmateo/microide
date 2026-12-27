@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include "mobile/SshChannelPump.h"
+#include "util/CrashPoint.h"
 #include "util/PosixFd.h"
 
 namespace microide::mobile {
@@ -294,10 +295,6 @@ std::variant<OpenedHop, SshFailure> OpenJumpHop(const HostEndpoint& jump, const 
     return Failure(SshStage::Connect, "Out of memory");
   }
   hop->pump.channel = channel;
-  if (!deadline.Arm(session) ||
-      ssh_channel_open_forward(channel, target.address.c_str(), target.port, "127.0.0.1", 0) != SSH_OK) {
-    return Unreached(session, deadline);
-  }
   util::UniqueFd forwarded;
   if (!OpenSocketPair(hop->local, forwarded)) {
     return Failure(SshStage::Connect, "No socket pair for the jump host");
@@ -305,7 +302,12 @@ std::variant<OpenedHop, SshFailure> OpenJumpHop(const HostEndpoint& jump, const 
   if (!PreparePump(hop->pump, session, channel, hop->local.Get())) {
     return Failure(SshStage::Connect, "No wake descriptor for the jump host");
   }
-  hop->pump.thread = std::thread(RunChannelPump, std::ref(hop->pump));
+  util::CrashPoint("ssh.forward-opening");
+  if (!deadline.Arm(session) ||
+      ssh_channel_open_forward(channel, target.address.c_str(), target.port, "127.0.0.1", 0) != SSH_OK) {
+    return Unreached(session, deadline);
+  }
+  StartPump(hop->pump);
   return OpenedHop{.hop = std::move(hop), .forwarded = std::move(forwarded)};
 }
 
@@ -376,20 +378,22 @@ std::optional<SshFailure> StartExec(SshStream::Parts& parts, std::string_view co
     return Failure(SshStage::Exec, "Out of memory");
   }
   parts.pump.channel = channel;
-  const std::string command_text(command);
-  if (!deadline.Arm(session) || ssh_channel_open_session(channel) != SSH_OK ||
-      ssh_channel_request_exec(channel, command_text.c_str()) != SSH_OK) {
-    return Failure(SshStage::Exec, deadline.Arm(session) ? std::string(ssh_get_error(session)) : std::string(kTimedOut));
-  }
   if (!OpenSocketPair(parts.local, parts.kernel)) {
     return Failure(SshStage::Exec, "No socket pair for the stream");
   }
   if (!PreparePump(parts.pump, session, channel, parts.local.Get())) {
     return Failure(SshStage::Exec, "No wake descriptor for the stream");
   }
+  const std::string command_text(command);
+  const auto request_exec = [&] {
+    util::CrashPoint("ssh.exec-requesting");
+    return ssh_channel_request_exec(channel, command_text.c_str());
+  };
+  if (!deadline.Arm(session) || ssh_channel_open_session(channel) != SSH_OK || request_exec() != SSH_OK) {
+    return Failure(SshStage::Exec, deadline.Arm(session) ? std::string(ssh_get_error(session)) : std::string(kTimedOut));
+  }
   SshStream::Parts* running = &parts;
-  parts.pump.thread = std::thread([running] {
-    RunChannelPump(running->pump);
+  StartPump(parts.pump, [running] {
     project::remote::StreamExit exit = running->pump.exit;
     exit.stderr_tail = std::move(running->pump.stderr_tail);
     running->finished.set_value(std::move(exit));
