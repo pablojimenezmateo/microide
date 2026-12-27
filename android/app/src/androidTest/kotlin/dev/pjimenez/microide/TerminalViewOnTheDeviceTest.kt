@@ -3,8 +3,15 @@ package dev.pjimenez.microide
 import android.graphics.RenderNode
 import android.graphics.Typeface
 import android.os.Debug
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
 import android.view.View
+import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.pjimenez.microide.bridge.TerminalFrame
@@ -103,6 +110,54 @@ class TerminalViewOnTheDeviceTest {
         bells.delete()
         assertTrue("the recording reached its second line", lines >= 2)
         assertEquals("bells rung for one burst of three", 1, rung)
+    }
+
+    private fun await(what: String, reached: () -> Boolean) {
+        val deadline = SystemClock.uptimeMillis() + 10_000
+        while (!reached()) {
+            assertTrue(what, SystemClock.uptimeMillis() < deadline)
+            SystemClock.sleep(20)
+        }
+    }
+
+    private fun linesInTheLastFrame(handle: Long): Int {
+        var lines = 0
+        instrumentation.runOnMainSync {
+            lines = TerminalNative.ops(handle).order(ByteOrder.nativeOrder()).asIntBuffer().get(TerminalFrame.LINE_COUNT)
+        }
+        return lines
+    }
+
+    @Test
+    fun outputThatComesBeforeTheViewHasASizeIsShownOnceItHasOne() {
+        val empty = File(context.cacheDir, "terminal-size-test.term").apply { writeText("") }
+        val handle = TerminalNative.openRecording(empty.path, "/system/bin/sh", "exec cat", 24, 80, RECORDING_PREFETCH_LINES)
+        assertTrue(handle != 0L)
+        ActivityScenario.launch(ComponentActivity::class.java).use { activity ->
+            activity.onActivity {
+                val shown = TerminalView(it, RetainedTerminal(handle), Typeface.MONOSPACE, onLink = {}, onState = {}, onBell = {})
+                view = shown
+                it.setContentView(FrameLayout(it).apply { addView(shown, FrameLayout.LayoutParams(0, 0)) })
+                shown.sendText("one\n")
+            }
+            val output = StructPollfd().apply {
+                fd = ParcelFileDescriptor.fromFd(TerminalNative.wakeFd(handle)).fileDescriptor
+                events = OsConstants.POLLIN.toShort()
+            }
+            assertEquals("the output waits", 1, Os.poll(arrayOf(output), 10_000))
+            instrumentation.waitForIdleSync()
+            assertEquals("no frame is taken by a view without a size", 0, linesInTheLastFrame(handle))
+
+            activity.onActivity {
+                view!!.layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            }
+            await("the first frame shows it") { linesInTheLastFrame(handle) >= 2 }
+            val before = linesInTheLastFrame(handle)
+            activity.onActivity { view!!.sendText("two\n") }
+            await("and later output is shown as it comes") { linesInTheLastFrame(handle) > before }
+            activity.onActivity { it.setContentView(View(it)) }
+        }
+        empty.delete()
     }
 
     @Test

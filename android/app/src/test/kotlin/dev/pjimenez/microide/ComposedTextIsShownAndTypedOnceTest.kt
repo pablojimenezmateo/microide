@@ -43,6 +43,16 @@ class ComposedTextIsShownAndTypedOnceTest {
     }
 
     @Test
+    fun anEmptyRegionFinishesWhatIsComposedAndAnotherKeepsIt() {
+        keyboard.compose("abc")
+        keyboard.composeRegion(0, 3)
+        assertEquals("the same word is composed on", listOf("shown [abc]"), seen)
+        keyboard.composeRegion(3, 3)
+        keyboard.compose("d")
+        assertEquals(listOf("shown [abc]", "shown []", "sent abc", "shown [d]"), seen)
+    }
+
+    @Test
     fun textTypedWithoutComposingShowsNothing() {
         keyboard.commit("x")
         assertEquals(listOf("sent x"), seen)
