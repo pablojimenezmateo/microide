@@ -28,6 +28,7 @@ class ANoteIsEditedSafelyTest {
     private val written = mutableListOf<String>()
     private var answer: suspend (String) -> Loaded<SavedNote> = { Loaded.Ready(SavedNote(it, "")) }
     private val replaced = mutableListOf<String>()
+    private var notOpen: Loaded.Failed? = null
     private val editors = NoteEditors { path -> newEditor(path) }
     private val editor = newEditor("n.md")
 
@@ -40,7 +41,7 @@ class ANoteIsEditedSafelyTest {
             written += editor.path
             answer(text)
         },
-        wasSaved = { _, kept -> Loaded.Ready(disk != kept.base && kept.text in replaced + disk) },
+        wasSaved = { _, kept -> notOpen ?: Loaded.Ready(disk != kept.base && kept.text in replaced + disk) },
         onSaved = {},
     )
 
@@ -278,6 +279,25 @@ class ANoteIsEditedSafelyTest {
         restored.save()
 
         assertEquals(listOf("mine" to "mine and more"), writes)
+    }
+
+    @Test
+    fun aRestoredTextIsStillLookedForOnceTheNotesOpenAtASecondTry() {
+        replaced += "mine"
+        disk = "theirs"
+        val afterwards = NoteEditors { path -> newEditor(path) }
+        afterwards.restore(listOf(UnsavedText("n.md", "first", "mine")))
+        notOpen = Loaded.Failed("no space")
+        answer = { Loaded.Failed("no space") }
+        afterwards.saveAll()
+        assertEquals("no space", afterwards.open("n.md").problem)
+        writes.clear()
+
+        notOpen = null
+        afterwards.saveAll()
+
+        assertEquals(emptyList<Pair<String, String>>(), writes)
+        assertEquals("theirs", afterwards.open("n.md").content.text.toString())
     }
 
     @Test

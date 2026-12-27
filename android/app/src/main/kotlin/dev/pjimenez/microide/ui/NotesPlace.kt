@@ -29,7 +29,8 @@ class NotesPlace {
     private val worker = executor.asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var openedOnWorker: Notes? = null
-    private var notes: Notes? = null
+    private val opening = OnceOpen<Notes>(worker)
+    private val notes: Notes? get() = opening.opened
     private var wake: WakeWatch? = null
     private var starting = false
     private var closed = false
@@ -39,8 +40,6 @@ class NotesPlace {
     private var pulled by mutableLongStateOf(0)
     private var changed by mutableIntStateOf(0)
 
-    var problem by mutableStateOf<String?>(null)
-        private set
     var sync by mutableStateOf<NotesStatus?>(null)
         private set
     var syncProblem by mutableStateOf<String?>(null)
@@ -66,18 +65,15 @@ class NotesPlace {
         Companion.open?.takeIf { it !== this }?.shutDown()
         Companion.open = this
         starting = true
-        problem = null
+        opening.begin()
         scope.launch {
-            val opening = withContext(worker) {
+            val opened = withContext(worker) {
                 load { open().also { openedOnWorker = it }.also { it.syncUnder(conditions) } }
             }
-            when (val opened = opening) {
-                is Loaded.Failed -> {
-                    problem = opened.message
-                    endBackgroundSync()
-                }
+            opening.end(opened)
+            when (opened) {
+                is Loaded.Failed -> endBackgroundSync()
                 is Loaded.Ready -> {
-                    notes = opened.value
                     wake = WakeWatch(opened.value.wakeFd) { readNews(opened.value) }
                     changed++
                     editors.saveAll()
@@ -155,10 +151,7 @@ class NotesPlace {
         dropWhenHidden(syncIsOver = true)
     }
 
-    suspend fun <T> read(ask: (Notes) -> T): Loaded<T>? {
-        val opened = notes ?: return null
-        return withContext(worker) { load { ask(opened) } }
-    }
+    suspend fun <T> read(ask: (Notes) -> T): Loaded<T> = opening.ask(ask)
 
     val editors = NoteEditors { path ->
         NoteEditor(
@@ -226,7 +219,7 @@ class NotesPlace {
         scope.cancel()
         wake?.close()
         wake = null
-        notes = null
+        opening.begin()
         executor.execute { openedOnWorker?.close() }
         executor.shutdown()
     }
