@@ -6,8 +6,10 @@ it records a finding unless MQA_ALLOW_MISSING_TOOLS=1.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
+from pathlib import Path
 from typing import Callable
 
 import microide_qa as q
@@ -447,11 +449,18 @@ def _batch_folder(app: q.App) -> dict[str, str]:
 
 
 def _tree_of(app: q.App) -> dict[str, str]:
-    """Every entry below lsp/batch: a file's text, a folder as "/"."""
+    """Every entry below lsp/batch: a file's text, a folder as "/". An entry the
+    app takes away while this reads is not there."""
     assert app.project is not None
     folder = app.project / "lsp" / "batch"
-    return {str(path.relative_to(folder)): "/" if path.is_dir() else path.read_text()
-            for path in sorted(folder.rglob("*"))}
+    tree = {}
+    for parent, folders, files in os.walk(folder):
+        below = Path(parent).relative_to(folder)
+        tree.update({str(below / name): "/" for name in folders})
+        for name in files:
+            with contextlib.suppress(FileNotFoundError):
+                tree[str(below / name)] = (Path(parent) / name).read_text()
+    return tree
 
 
 def _run_code_action(app: q.App, title: str) -> bool:

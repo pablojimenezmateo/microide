@@ -17,6 +17,16 @@ def _pixels(app: q.App, color: tuple[int, int, int]) -> int:
     return sum(count for count, pixel in image.getcolors(image.width * image.height) if near(pixel))
 
 
+def _drawn(app: q.App, color: tuple[int, int, int], opacity: float = 1.0) -> bool:
+    """Whether `color` is on screen, at `opacity` over one of the backgrounds
+    (the window's commonest colours)."""
+    image = app.grab().convert("RGB")
+    counts = sorted(image.getcolors(image.width * image.height), reverse=True)
+    wanted = [tuple(opacity * c + (1 - opacity) * under for c, under in zip(color, background))
+              for _, background in counts[:12]]
+    return any(all(abs(a - b) <= 2 for a, b in zip(pixel, want)) for _, pixel in counts for want in wanted)
+
+
 def flow_plugin_language(app: q.App) -> None:
     """A language a plugin describes behaves as it says: its bracket closes
     itself and surrounds a selection, its markers comment a line and a block,
@@ -57,20 +67,22 @@ def flow_plugin_paint(app: q.App) -> None:
     """A plugin's underline, strikethrough and gutter icons are on screen in the
     colours it gave and gone once it clears them; its image shows in the panel,
     and a click on it runs the command it named."""
-    lines = {"underline": (255, 0, 255), "strikethrough": (0, 255, 255), "check": (254, 1, 2),
-             "bookmark": (2, 254, 1), "diamond": (1, 2, 254), "dash": (254, 254, 3)}
+    line_opacity = 0.55
+    marks = {"underline": ((255, 0, 255), line_opacity), "strikethrough": ((0, 255, 255), line_opacity),
+             "check": ((254, 1, 2), 1.0), "bookmark": ((2, 254, 1), 1.0), "diamond": ((1, 2, 254), 1.0),
+             "dash": ((254, 254, 3), 1.0)}
     open_file(app, "qa-plugins/paint.qalang", "first line\nsecond line\nthird\nfourth\n")
-    app.expect(not any(_pixels(app, color) for color in lines.values()), "none of the colours is on screen before")
+    app.expect(not any(_drawn(app, *mark) for mark in marks.values()), "none of the colours is on screen before")
     app.send("qa.lang.decorate")
-    for name, color in lines.items():
-        app.wait_until(lambda color=color: _pixels(app, color) > 0, 5.0, f"the {name} in its colour")
+    for name, mark in marks.items():
+        app.wait_until(lambda mark=mark: _drawn(app, *mark), 5.0, f"the {name} in its colour")
     step(app, "decorated", 0.2)
     app.click_text(1, 1)
     app.type("x")
     step(app, "type on a decorated line", 0.2)
     app.key("ctrl+z")
     app.send("qa.lang.undecorate")
-    app.wait_until(lambda: not any(_pixels(app, color) for color in lines.values()), 5.0, "the decorations to go")
+    app.wait_until(lambda: not any(_drawn(app, *mark) for mark in marks.values()), 5.0, "the decorations to go")
 
     app.send("qa.lang.image")
     app.wait_until(lambda: _pixels(app, (17, 201, 94)) >= 1600, 5.0, "the plugin's image, every pixel of it")

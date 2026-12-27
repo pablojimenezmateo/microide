@@ -672,7 +672,7 @@ def _shown_sides(app: q.App) -> tuple[str, str, int]:
     rows, and how many rows it calls unchanged."""
     diff = app.query("compare")
     rows = diff.get("rows") or []
-    left, right = ("".join(f"{row[f'{side}Text']}\n" for row in rows if row.get(f"{side}Line", 0) > 0)
+    left, right = ("\n".join(row[f"{side}Text"] for row in rows if row.get(f"{side}Line", 0) > 0)
                    for side in ("left", "right"))
     return left, right, sum(row.get("kind") == "unchanged" for row in rows)
 
@@ -681,13 +681,14 @@ def flow_diff_large_files(app: q.App) -> None:
     """Two large files with no line of their own in common -- a log and its next
     version, and two unrelated ones -- and two shell scripts whose here-documents
     differ: the diff shows every line of both files once, in order, and as many
-    unchanged rows as the edits left."""
+    unchanged rows as the edits left, the empty one after the last newline among
+    them."""
     repeated = [f"value {i % 40}" for i in range(1600)]
     edited = repeated[:300] + ["inserted"] * 3 + repeated[300:900] + repeated[905:] + ["at the end"]
     script = "cat <<'EOF' | sort\n  $not a variable\nEOF\ncat <<-WORD\n\t'open quote\n\tWORD\necho done\n"
-    cases = (("the next version of a log", repeated, edited, len(repeated) - 5),
-             ("unrelated files", repeated + ["same"] * 2, [f"other {i % 40}" for i in range(1500)] + ["same"] * 2, 2),
-             ("here-documents", script.splitlines(), script.replace("not a", "still no").splitlines(), 6))
+    cases = (("the next version of a log", repeated, edited, len(repeated) - 4),
+             ("unrelated files", repeated + ["same"] * 2, [f"other {i % 40}" for i in range(1500)] + ["same"] * 2, 3),
+             ("here-documents", script.splitlines(), script.replace("not a", "still no").splitlines(), 7))
     for number, (what, before, after, unchanged) in enumerate(cases):
         left, right = ("".join(f"{line}\n" for line in lines) for lines in (before, after))
         names = [f"notes/{number}-{side}.sh" for side in ("before", "after")]
@@ -704,9 +705,10 @@ def flow_diff_large_files(app: q.App) -> None:
         app.key("ctrl+w")
 
 
-def _merge_files(app: q.App) -> dict[str, str]:
+def _merge_files(app: q.App, *, marked: bool = False) -> dict[str, str]:
     """A merge's four files (base, remote, local, output), long and wide enough
-    to scroll both ways, with a conflict at the top and one near the end."""
+    to scroll both ways, with a conflict at the top and one near the end; with
+    `marked` the output holds git's markers, so both are still to resolve."""
     base = [f"line {i}" + (" wide" * 80 if i == 30 else "") for i in range(1, 121)]
     sides = {}
     for side in ("base", "remote", "local"):
@@ -716,13 +718,16 @@ def _merge_files(app: q.App) -> dict[str, str]:
         sides[side] = "\n".join(lines) + "\n"
     for side, text in sides.items():
         write(app, f"merge/{side}.txt", text)
-    write(app, "merge/out.txt", sides["local"])
+    out = sides["local"].splitlines()
+    for at in (110, 2) if marked else ():
+        out[at:at + 1] = ["<<<<<<< HEAD", f"{base[at]} local", "=======", f"{base[at]} remote", ">>>>>>> remote"]
+    write(app, "merge/out.txt", "\n".join(out) + "\n")
     return sides
 
 
-def _open_merge(app: q.App) -> bool:
+def _open_merge(app: q.App, *, marked: bool = False) -> bool:
     assert app.project is not None
-    _merge_files(app)
+    _merge_files(app, marked=marked)
     app.send("merge", *(str(app.project / "merge" / f"{name}.txt") for name in ("base", "remote", "local", "out")))
     if not app.wait_until(lambda: _diff_tab(app).get("kind") == "merge", 8.0, "a merge tab"):
         return False
@@ -810,7 +815,7 @@ def flow_merge_crash(app: q.App) -> None:
     """Killed with a merge half done -- one conflict resolved, the result typed
     in -- the merge comes back as it was: the same text unsaved in its result,
     the same conflicts open, the file untouched; Save then writes it."""
-    if not _open_merge(app):
+    if not _open_merge(app, marked=True):
         return
     on_disk = read(app, "merge/out.txt")
     app.click_named("button:merge/0/accept-incoming")

@@ -447,7 +447,7 @@ def flow_save_formatter_fails(app: q.App) -> None:
     app.type("x")
     app.key("ctrl+s")
     app.wait_until(lambda: read(app, "notes/fails.qasave") == "xkeep\n", 5.0, "the text to be saved as typed")
-    row = "Formatter 'qa-upper' failed; saved unformatted — qa: cannot format"
+    row = "Formatter 'qa-save.qa-upper' failed; saved unformatted — qa: cannot format"
     app.wait_until(lambda: row in messages(app), 5.0, f"a row saying the formatter failed ({messages(app)})")
     app.expect(not app.buffer().get("dirty"), "the buffer is saved")
     step(app, "the formatter failed", 0.2)
@@ -472,6 +472,7 @@ def flow_terminal_hyperlinks(app: q.App) -> None:
     and on the one it wraps onto: a click opens the file it names, not the text
     it shows; a link to another machine's file opens nothing."""
     assert app.project is not None
+    open_file(app, "notes/in-front.txt", "in front\n")
     _focus_terminal(app)
     link = "\\033]8;;{}\\033\\\\{}\\033]8;;\\033\\\\"
     here = link.format(f"file://{app.project}/README.md", "the readme of it")
