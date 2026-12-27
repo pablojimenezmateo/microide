@@ -1911,6 +1911,41 @@ void TestEditorViewRendererPaintsASecondaryCaretAtTheEndOfALineScrolledOutOfView
              CaretPartText(before, 0) + ", after " + CaretPartText(after, 0));
 }
 
+void TestEditorViewRendererPaintsASecondaryCaretAtTheRightEdgeAndNoneBeyondIt() {
+  using Fingerprint = microide::editor::EditorRowRecordFingerprint;
+  EnsureDummySdlVideoInitialized();
+  microide::render::TextRenderer text_renderer;
+  TextRendererTestAccess::SetBackend(text_renderer, std::make_unique<CountingTextBackend>());
+  const microide::render::Theme theme = microide::render::MakeDefaultTheme();
+
+  microide::editor::TextViewport viewport;
+  const std::string long_line(1000, 'x');
+  viewport.LoadContent(long_line + "\n" + long_line + "\n", "/tmp/editor-right-edge-caret.txt");
+  viewport.MoveCursorTo(1, 2);
+  const SDL_FRect rect{0.0f, 0.0f, 220.0f, 120.0f};
+  const auto metrics = microide::editor::EditorViewRenderer::ComputeMetrics(text_renderer, viewport, rect);
+  viewport.SetViewportSize(metrics.visible_rows, metrics.visible_columns);
+  const std::size_t edge = viewport.visible_columns();
+  Expect(viewport.horizontal_scroll() == 0 && edge > 2, "fixture: the view starts at column 0");
+
+  const std::vector<Fingerprint> none = FingerprintEditorRowsWithCarets(text_renderer, theme, viewport, rect);
+  viewport.AddSecondaryCaret(0, edge);
+  const std::vector<Fingerprint> at_the_edge = FingerprintEditorRowsWithCarets(text_renderer, theme, viewport, rect);
+  viewport.ClearSecondaryCarets();
+  viewport.AddSecondaryCaret(0, edge + 1);
+  const std::vector<Fingerprint> beyond = FingerprintEditorRowsWithCarets(text_renderer, theme, viewport, rect);
+  Expect(viewport.horizontal_scroll() == 0, "fixture: adding the carets keeps the scroll");
+  Expect(!none.empty() && at_the_edge.size() == none.size() && beyond.size() == none.size(),
+         "fixture: the rows are fingerprinted");
+  if (none.empty() || at_the_edge.size() != none.size() || beyond.size() != none.size()) {
+    return;
+  }
+  Expect(at_the_edge[0].parts[Fingerprint::kCarets] != none[0].parts[Fingerprint::kCarets],
+         "a secondary caret right after the last visible cell is painted, as the primary is there");
+  Expect(beyond[0].parts[Fingerprint::kCarets] == none[0].parts[Fingerprint::kCarets],
+         "and one a column further is not");
+}
+
 void TestEditorViewRendererPaintsAPreviousRowSecondaryCaretOnOneWrappedRow() {
   using Fingerprint = microide::editor::EditorRowRecordFingerprint;
   EnsureDummySdlVideoInitialized();
@@ -3999,6 +4034,8 @@ void RegisterTextRendererTests(std::vector<TestCase>& tests) {
           TestEditorViewRendererPaintsASecondaryCaretOnAnEmptyLine);
   AddTest(tests, "TextRenderer editor view paints a secondary caret at the end of a line scrolled out of view",
           TestEditorViewRendererPaintsASecondaryCaretAtTheEndOfALineScrolledOutOfView);
+  AddTest(tests, "TextRenderer editor view paints a secondary caret at the right edge and none beyond it",
+          TestEditorViewRendererPaintsASecondaryCaretAtTheRightEdgeAndNoneBeyondIt);
   AddTest(tests, "TextRenderer editor view paints a previous-row secondary caret on one wrapped row",
           TestEditorViewRendererPaintsAPreviousRowSecondaryCaretOnOneWrappedRow);
   AddTest(tests,
