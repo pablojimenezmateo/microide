@@ -750,8 +750,7 @@ class TextViewport {
   bool MultiCaretSelectionsOverlap() const;
   bool ApplyMultiCaretSoftTab(bool record_undo);
   bool TabsNestListItems(MultiCaretEditKind kind, std::string_view insert_text) const;
-  std::string TabLineCaretsInTurn(std::size_t line, std::string text, std::vector<std::size_t>& columns,
-                                  bool soft_tab) const;
+  std::string TabSitesInTurn(std::vector<SelectionRange> sites, std::vector<std::size_t>& landed, bool soft_tab) const;
   bool ApplyMultiCaretBackspace(bool record_undo);
   bool ApplyMultiCaretDeleteForward(bool record_undo);
   bool ApplyRangeEdit(const SelectionRange& range, std::string_view replacement, bool record_undo,
