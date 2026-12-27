@@ -722,6 +722,27 @@ void TestMirrorAFileMadeAgainWhileTheLinkWasDownComesWithTheReconnect() {
          "a listing asked for after the delete holds the file, whatever number the delete was answered with");
 }
 
+void TestMirrorAPushedFileDeletedWhileTheLinkWasDownGoesWithTheReconnect() {
+  MirrorSession session;
+  WriteFile(session.host / "a.txt", "a\n");
+  session.Connect();
+  for (int i = 0; i < 6; ++i) {
+    session.Sync();
+  }
+  WriteFile(session.Tree("made-here.txt"), "mine\n");
+  session.engine->NotifyLocalWrite("made-here.txt");
+  session.engine->Flush();
+  Expect(session.store->Find("made-here.txt")->pushed_manifest > 3, "a file made here reaches the host");
+
+  session.connection->Replace(nullptr);
+  std::filesystem::remove(session.host / "made-here.txt");
+  session.client = session.StartServer();
+  session.connection->Replace(session.client);
+  session.Sync();
+  Expect(!std::filesystem::exists(session.Tree("made-here.txt")) && session.store->Find("made-here.txt") == nullptr,
+         "the host held it and no longer lists it, so it goes here too, whatever number the push was answered with");
+}
+
 pid_t PidIn(const std::filesystem::path& pid_file) {
   const std::string text = ReadFile(pid_file);
   const std::optional<std::int64_t> pid = util::ParseInt64(text.substr(0, text.find('\n')));
@@ -3360,6 +3381,8 @@ void RegisterMirrorSyncEngineTests(std::vector<TestCase>& tests) {
           TestMirrorIgnoresAWatchRowOlderThanItsKeepLocal);
   AddTest(tests, "MirrorSyncEngine/AFileMadeAgainWhileTheLinkWasDownComesWithTheReconnect",
           TestMirrorAFileMadeAgainWhileTheLinkWasDownComesWithTheReconnect);
+  AddTest(tests, "MirrorSyncEngine/APushedFileDeletedWhileTheLinkWasDownGoesWithTheReconnect",
+          TestMirrorAPushedFileDeletedWhileTheLinkWasDownGoesWithTheReconnect);
   AddTest(tests, "MirrorSyncEngine/ReconnectToANewServerFlushesTheJournal",
           TestMirrorReconnectToANewServerFlushesTheJournal);
   AddTest(tests, "MirrorSyncEngine/AClosedConnectionGivesAQueuedJobNoClient",

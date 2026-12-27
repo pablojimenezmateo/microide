@@ -921,7 +921,7 @@ void MirrorSyncEngine::SyncNow(std::optional<UntrackedFiles> swept) {
     host_unreadable_.StartListing();
     PublishEditsHeldUntilTheHostReadsLocked();
   }
-  const ListingDiff diff = AgainstListing(store_, manifest->rows, manifest->id);
+  const ListingDiff diff = AgainstListing(store_, manifest->rows);
   for (const std::string& path : diff.acknowledged) {
     MirrorStore::Entry entry = EntryAt(path);
     entry.pushed_manifest = 0;
