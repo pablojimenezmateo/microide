@@ -1543,10 +1543,13 @@ void WorkspaceShell::FillEditorPanePaint(FramePrepPass& pass, EditorPanesPass& p
       pane.active && context_.interaction_state.drag_target == DragTarget::EditorVerticalScrollbar;
   paint.bars.horizontal_dragged =
       pane.active && context_.interaction_state.drag_target == DragTarget::EditorHorizontalScrollbar;
-  paint.drop_indicator.reset();
+  paint.drop_mark.reset();
   if (pane.active && context_.interaction_state.text_dragging() && context_.interaction_state.text_drag_has_drop) {
-    paint.drop_indicator = editor::TextPosition{.line = context_.interaction_state.text_drag_drop_line,
-                                                .column = context_.interaction_state.text_drag_drop_column};
+    paint.drop_mark = EditorDropMark(
+        editor_text_renderer_, project_state, [this](std::string_view id) { return GetSettingValue(id); }, viewport,
+        paint.rect, paint.line_numbers,
+        editor::TextPosition{.line = context_.interaction_state.text_drag_drop_line,
+                             .column = context_.interaction_state.text_drag_drop_column});
   }
   const bool debug_on = DebugEnabled();
   if (viewport.is_placeholder()) {
@@ -1686,9 +1689,7 @@ void WorkspaceShell::PrepareTextPaneUnits(FramePrepPass& pass, EditorPanesPass& 
     if (vm.ghost_text_tail.has_value()) {
       pane_key.Add(vm.ghost_text_tail->visual_row).Add(vm.ghost_text_tail->text);
     }
-    if (paint.drop_indicator.has_value()) {
-      pane_key.Add(paint.drop_indicator->line).Add(paint.drop_indicator->column);
-    }
+    pane_key.Add(paint.drop_mark.value_or(SDL_FRect{}));
   }
   if (focused && find_shown) {
     pane_key.Add(std::string_view(buffer_search.query.text())).Add(buffer_search.HighlightsItsMatchList());
@@ -3239,19 +3240,8 @@ void WorkspaceShell::PaintEditorPane(SDL_Renderer* renderer, std::size_t group_i
     util::PerformanceTrace::Scope insets_scope("WorkspaceShell::Render::EditorPane::Insets");
     DrawEditorInsets(renderer, paint.rect, metrics, viewport.scroll_line(), paint.view_model);
   }
-  if (paint.drop_indicator.has_value()) {
-    const std::size_t visual_row = viewport.VisualRowForLine(paint.drop_indicator->line);
-    if (visual_row >= viewport.scroll_line() && visual_row < viewport.scroll_line() + metrics.visible_rows) {
-      const std::size_t visual_column = viewport.VisualColumnAt(paint.drop_indicator->line, paint.drop_indicator->column);
-      const float x = metrics.text_x +
-                      static_cast<float>(visual_column - std::min(visual_column, viewport.horizontal_scroll())) *
-                          editor_text_renderer_.CharWidth();
-      const float y =
-          metrics.first_line_y + static_cast<float>(visual_row - viewport.scroll_line()) * metrics.line_height;
-      if (x >= metrics.text_x && x < paint.rect.x + paint.rect.w) {
-        DrawFilledRect(renderer, MakeRect(x, y, 2.0f, metrics.line_height), theme_.accent);
-      }
-    }
+  if (paint.drop_mark.has_value()) {
+    DrawFilledRect(renderer, *paint.drop_mark, theme_.accent);
   }
   const EditorBarsPaint& bars = paint.bars;
   if (bars.vertical) {

@@ -29,7 +29,6 @@ struct TextInputVisual {
   float text_x = 0.0f;
   float text_y = 0.0f;
   float cursor_x = 0.0f;
-  float cursor_y = 0.0f;
   SDL_Color foreground{};
   SDL_Color background{};
   std::string displayed_text;
@@ -54,11 +53,15 @@ inline TextInputVisual CaretTextInputVisual(const TextGridInteractionLayout& gri
   };
 }
 
-void PlaceGridOnCaretRow(TextGridInteractionLayout& grid, const editor::TextViewport& viewport);
+void PlaceGridOnRow(TextGridInteractionLayout& grid, const editor::TextViewport& viewport, std::size_t visual_row);
 TextInputVisual EditorCaretVisual(const render::TextRenderer& editor_text, const ProjectWorkspaceState& state,
                                   const SettingValueGetter& get_setting_value,
                                   const editor::TextViewport& viewport, const SDL_FRect& pane, bool line_numbers,
                                   SDL_Color foreground, SDL_Color background);
+std::optional<SDL_FRect> EditorDropMark(const render::TextRenderer& editor_text, const ProjectWorkspaceState& state,
+                                        const SettingValueGetter& get_setting_value,
+                                        const editor::TextViewport& viewport, const SDL_FRect& pane, bool line_numbers,
+                                        const editor::TextPosition& at);
 SDL_FRect CaretRectAt(SDL_FRect caret, const editor::TextViewport& viewport, const editor::TextPosition& at,
                       float char_width);
 

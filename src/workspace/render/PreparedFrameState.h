@@ -601,7 +601,7 @@ struct PreparedFrameState {
     editor::DiagnosticSeverity diagnostics_min_severity = editor::DiagnosticSeverity::Hint;
     const BufferSearchState* ruler_search = nullptr;
     EditorBarsPaint bars;
-    std::optional<editor::TextPosition> drop_indicator;
+    std::optional<SDL_FRect> drop_mark;
   };
   std::array<EditorPanePaint, kMaxEditorGroups> editor_pane_paint{};
   std::array<RowKeyHistory, kMaxEditorGroups> editor_row_key_history{};

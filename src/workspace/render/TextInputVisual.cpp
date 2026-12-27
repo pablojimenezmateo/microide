@@ -7,19 +7,21 @@
 
 namespace microide::workspace {
 
-void PlaceGridOnCaretRow(TextGridInteractionLayout& grid, const editor::TextViewport& viewport) {
+void PlaceGridOnRow(TextGridInteractionLayout& grid, const editor::TextViewport& viewport, std::size_t visual_row) {
   if (!viewport.soft_wrap()) {
     return;
   }
-  const auto row = viewport.WrappedVisualRowLayout(viewport.cursor_visual_row());
+  const auto row = viewport.WrappedVisualRowLayout(visual_row);
   grid.text_x += static_cast<float>(row.indent) * grid.char_width;
   grid.horizontal_scroll = row.visual_start;
 }
 
-TextInputVisual EditorCaretVisual(const render::TextRenderer& editor_text, const ProjectWorkspaceState& state,
-                                  const SettingValueGetter& get_setting_value,
-                                  const editor::TextViewport& viewport, const SDL_FRect& pane, bool line_numbers,
-                                  SDL_Color foreground, SDL_Color background) {
+namespace {
+
+TextInputVisual CellVisualInPane(const render::TextRenderer& editor_text, const ProjectWorkspaceState& state,
+                                 const SettingValueGetter& get_setting_value, const editor::TextViewport& viewport,
+                                 const SDL_FRect& pane, bool line_numbers, std::size_t caret_row,
+                                 std::size_t caret_column, SDL_Color foreground, SDL_Color background) {
   const editor::EditorViewMetrics metrics = editor::EditorViewRenderer::ComputeMetrics(
       editor_text, viewport, pane, viewport.sticky_band_rows(), line_numbers);
   TextGridInteractionLayout grid{
@@ -33,9 +35,7 @@ TextInputVisual EditorCaretVisual(const render::TextRenderer& editor_text, const
       .visible_rows = metrics.visible_rows,
       .visible_columns = metrics.visible_columns,
   };
-  PlaceGridOnCaretRow(grid, viewport);
-  const std::size_t caret_row = viewport.cursor_visual_row();
-  const std::size_t caret_column = viewport.cursor_visual_column();
+  PlaceGridOnRow(grid, viewport, caret_row);
   if (caret_row >= grid.scroll_line && caret_row - grid.scroll_line < metrics.visible_rows) {
     const std::size_t shown_row = caret_row - grid.scroll_line;
     const float top = ShownRowTop(state, viewport, metrics, get_setting_value, shown_row);
@@ -49,6 +49,34 @@ TextInputVisual EditorCaretVisual(const render::TextRenderer& editor_text, const
     }
   }
   return CaretTextInputVisual(grid, caret_column, caret_row, foreground, background);
+}
+
+}
+
+TextInputVisual EditorCaretVisual(const render::TextRenderer& editor_text, const ProjectWorkspaceState& state,
+                                  const SettingValueGetter& get_setting_value,
+                                  const editor::TextViewport& viewport, const SDL_FRect& pane, bool line_numbers,
+                                  SDL_Color foreground, SDL_Color background) {
+  return CellVisualInPane(editor_text, state, get_setting_value, viewport, pane, line_numbers,
+                          viewport.cursor_visual_row(), viewport.cursor_visual_column(), foreground, background);
+}
+
+std::optional<SDL_FRect> EditorDropMark(const render::TextRenderer& editor_text, const ProjectWorkspaceState& state,
+                                        const SettingValueGetter& get_setting_value,
+                                        const editor::TextViewport& viewport, const SDL_FRect& pane, bool line_numbers,
+                                        const editor::TextPosition& at) {
+  const std::size_t row = viewport.CursorVisualRowForCaret(at);
+  const std::size_t column = viewport.VisualColumnAt(at.line, at.column);
+  if (row < viewport.scroll_line() || row >= viewport.scroll_line() + viewport.visible_lines() ||
+      (!viewport.soft_wrap() && column < viewport.horizontal_scroll())) {
+    return std::nullopt;
+  }
+  const TextInputVisual cell =
+      CellVisualInPane(editor_text, state, get_setting_value, viewport, pane, line_numbers, row, column, {}, {});
+  if (cell.area.x >= pane.x + pane.w) {
+    return std::nullopt;
+  }
+  return MakeRect(cell.area.x, cell.text_y, 2.0f, cell.area.h);
 }
 
 SDL_FRect CaretRectAt(SDL_FRect caret, const editor::TextViewport& viewport, const editor::TextPosition& at,

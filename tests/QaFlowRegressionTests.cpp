@@ -3589,6 +3589,46 @@ void TestSelectingAnotherConflictRepaintsTheOneWithAnEmptySide() {
                       "the conflict with an empty side no longer selected");
 }
 
+void TestADraggedTextsDropMarkStandsAtTheWrappedRowUnderThePointer() {
+#if !MICROIDE_HAS_SDL3_TTF
+  return;
+#endif
+  FlowFixture fixture("wrap.txt", "moved " + std::string(600, 'w') + "\nlast\n");
+  Expect(TestAccess::ExecuteCommandLine(fixture.shell, "set-setting editor.wrap word"), "word wrap is on");
+  fixture.ExpectFresh(workspace::RenderInvalidation{.full = true}, "a wrapped line");
+  editor::TextViewport& viewport = TestAccess::ActiveEditor(fixture.shell);
+  Expect(viewport.VisualRowForLine(1) >= 3, "fixture: the first line wraps over three rows");
+  viewport.MoveCursorTo(0, 0);
+  viewport.MoveCursorTo(0, 5, true);
+  const editor::EditorViewMetrics metrics = TestAccess::ActiveEditorMetrics(fixture.shell);
+  const float cell = TestAccess::TextCharWidth(fixture.shell);
+  const float from_x = metrics.text_x + 2.5f * cell;
+  const float from_y = metrics.first_line_y + metrics.line_height * 0.5f;
+  const float to_x = metrics.text_x + 20.0f * cell;
+  const float to_y = metrics.first_line_y + metrics.line_height * 1.5f;
+  const auto held = [](float x, float y) {
+    SDL_Event motion = MouseMotionEvent(x, y);
+    motion.motion.state = SDL_BUTTON_LMASK;
+    return motion;
+  };
+  fixture.ExpectFresh(DispatchEvents(fixture.shell, {MouseMotionEvent(from_x, from_y),
+                                                     MouseButtonEvent(SDL_EVENT_MOUSE_BUTTON_DOWN, from_x, from_y),
+                                                     held(from_x + 20.0f, from_y), held(to_x, to_y)}),
+                      "the selection dragged onto the line's second row");
+  const SDL_Color accent = TestAccess::PaintTheme(fixture.shell).accent;
+  const auto marked = [&](float row) {
+    const int y = static_cast<int>(metrics.first_line_y + metrics.line_height * (row + 0.5f));
+    for (int x = static_cast<int>(to_x - 2.0f * cell); x < static_cast<int>(to_x + 2.0f * cell); ++x) {
+      const SDL_Color pixel = fixture.canvas.PixelAt(x, y);
+      if (pixel.r == accent.r && pixel.g == accent.g && pixel.b == accent.b) {
+        return true;
+      }
+    }
+    return false;
+  };
+  Expect(marked(1.0f), "the drop mark stands where the text would land");
+}
+
 void TestADiagnosticThatGainsAFixRepaintsItsGutter() {
 #if !MICROIDE_HAS_SDL3_TTF
   return;
@@ -14105,6 +14145,8 @@ void RegisterQaFlowRegressionTests(std::vector<TestCase>& tests) {
           TestGitSidebarRowDamageFollowsEveryStateTransition);
   AddTest(tests, "QaFlowRegression/SelectingAnotherConflictRepaintsTheOneWithAnEmptySide",
           TestSelectingAnotherConflictRepaintsTheOneWithAnEmptySide);
+  AddTest(tests, "QaFlowRegression/ADraggedTextsDropMarkStandsAtTheWrappedRowUnderThePointer",
+          TestADraggedTextsDropMarkStandsAtTheWrappedRowUnderThePointer);
   AddTest(tests, "QaFlowRegression/MergeRowDamageFollowsEveryStateTransition",
           TestMergeRowDamageFollowsEveryStateTransition);
   AddTest(tests, "QaFlowRegression/ADiagnosticThatGainsAFixRepaintsItsGutter",
