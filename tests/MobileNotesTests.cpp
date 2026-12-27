@@ -3,6 +3,7 @@
 #include <poll.h>
 
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <filesystem>
 #include <functional>
@@ -37,8 +38,6 @@ namespace microide::tests {
 namespace {
 
 using namespace phone;
-
-constexpr std::chrono::seconds kNotesBudget{30};
 
 class PhoneNotes {
  public:
@@ -90,17 +89,16 @@ class PhoneNotes {
 
   template <typename Reached>
   bool Wait(const Reached& reached) {
-    const auto deadline = std::chrono::steady_clock::now() + kNotesBudget;
     while (true) {
       status = Call(mi_notes_status(notes_));
       seen_ += "  " + util::SerializeJson(status) + "\n";
       if (reached(status)) {
+        SetAwaited({});
         return true;
       }
-      const auto left =
-          std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+      SetAwaited(seen_);
       pollfd wake{.fd = mi_notes_wake_fd(notes_), .events = POLLIN, .revents = 0};
-      if (left.count() <= 0 || ::poll(&wake, 1, static_cast<int>(left.count())) != 1) {
+      if (::poll(&wake, 1, -1) != 1 && errno != EINTR) {
         return false;
       }
     }

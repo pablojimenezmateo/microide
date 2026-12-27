@@ -206,11 +206,11 @@ namespace {
 std::mutex g_awaited_mutex;
 std::string g_awaited;
 
+}
+
 void SetAwaited(std::string_view what) {
   std::lock_guard lock(g_awaited_mutex);
   g_awaited = what;
-}
-
 }
 
 void Await(const std::function<bool()>& met, std::string_view what) {

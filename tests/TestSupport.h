@@ -74,6 +74,7 @@ class CpuTimingWindow {
   std::chrono::nanoseconds start_{};
 };
 
+void SetAwaited(std::string_view what);
 void Await(const std::function<bool()>& met, std::string_view what);
 void Await(const std::function<bool()>& met, const std::function<std::string()>& describe);
 std::string WhatTheTestAwaits();
